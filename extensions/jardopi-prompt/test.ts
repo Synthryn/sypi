@@ -1,0 +1,71 @@
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { beforeEach, describe, expect, it } from "vitest";
+import { createHarness, type Harness } from "../../test/harness.ts";
+import extension, { buildSystemPrompt, collectRulesFiles, presetFor } from "./index.ts";
+
+describe("jardopi-prompt", () => {
+  let h: Harness;
+
+  beforeEach(async () => {
+    h = createHarness();
+    await h.load(extension);
+  });
+
+  it("appends the base block incl. caveman, plus a per-model preset", async () => {
+    h.model = { provider: "anthropic", id: "claude-opus", name: "Opus" };
+    const [result] = (await h.emit("before_agent_start", {
+      type: "before_agent_start",
+      prompt: "hi",
+      systemPrompt: "PI BASE",
+    })) as Array<{ systemPrompt: string }>;
+    expect(result?.systemPrompt).toContain("PI BASE");
+    expect(result?.systemPrompt).toContain("jardopi base");
+    expect(result?.systemPrompt).toContain("caveman ultra");
+    expect(result?.systemPrompt).toContain("Preset: Claude");
+  });
+
+  it("swaps the preset with the active model", () => {
+    expect(presetFor("claude-opus")).toContain("Claude");
+    expect(presetFor("deepseek-chat")).toContain("DeepSeek");
+    expect(presetFor("gpt-5")).toContain("GPT");
+    expect(presetFor("unknown-model")).toBeUndefined();
+    expect(buildSystemPrompt("BASE", "deepseek-chat")).toContain("DeepSeek");
+    expect(buildSystemPrompt("BASE", "deepseek-chat")).not.toContain("Preset: Claude");
+  });
+
+  it("injects nearest rules files via the context hook, once", async () => {
+    writeFileSync(join(h.cwd, "AGENTS.md"), "# repo rules\nbe careful");
+    const messages = [{ role: "user", content: "do the thing", timestamp: 1 }];
+    const [result] = (await h.emit("context", { type: "context", messages })) as Array<{
+      messages: Array<{ role: string; content: string }>;
+    }>;
+    expect(result?.messages[0]?.content).toContain("be careful");
+    expect(result?.messages[0]?.content).toContain("AGENTS.md");
+
+    // idempotent: a second pass with rules already present injects nothing new
+    const second = (await h.emit("context", {
+      type: "context",
+      messages: result?.messages ?? [],
+    })) as Array<unknown>;
+    expect(second[0]).toBeUndefined();
+  });
+
+  it("collects rules nearest-last walking up the tree", () => {
+    const sub = join(h.cwd, "a", "b");
+    mkdirSync(sub, { recursive: true });
+    writeFileSync(join(h.cwd, "CLAUDE.md"), "root");
+    writeFileSync(join(sub, "AGENTS.md"), "leaf");
+    const files = collectRulesFiles(sub);
+    expect(files.at(0)).toBe(join(h.cwd, "CLAUDE.md"));
+    expect(files.at(-1)).toBe(join(sub, "AGENTS.md"));
+  });
+
+  it("no rules → context hook returns nothing", async () => {
+    const result = (await h.emit("context", {
+      type: "context",
+      messages: [{ role: "user", content: [{ type: "text", text: "x" }] }],
+    })) as Array<unknown>;
+    expect(result[0]).toBeUndefined();
+  });
+});

@@ -1,0 +1,255 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import { writeProfile } from "../../core/index.ts";
+import { createHarness, type Harness } from "../../test/harness.ts";
+import { McpClient } from "./client.ts";
+import type { McpTransport, SpawnConfig } from "./client.ts";
+import { activate } from "./index.ts";
+import { encodeMessage, MessageDecoder } from "./rpc.ts";
+import type { JsonRpcMessage, JsonRpcResponse } from "./rpc.ts";
+
+/** Answer the MCP subset with canned results; drives the fake server below. */
+function respond(message: JsonRpcMessage): JsonRpcResponse | undefined {
+  if (!("id" in message) || typeof message.id !== "number") return undefined; // notification
+  const id = message.id;
+  if (!("method" in message)) return undefined;
+  if (message.method === "initialize") {
+    return {
+      jsonrpc: "2.0",
+      id,
+      result: {
+        protocolVersion: "2024-11-05",
+        capabilities: { tools: {} },
+        serverInfo: { name: "stub", version: "1.0.0" },
+      },
+    };
+  }
+  if (message.method === "tools/list") {
+    return {
+      jsonrpc: "2.0",
+      id,
+      result: {
+        tools: [
+          {
+            name: "echo",
+            description: "echoes text back",
+            inputSchema: {
+              type: "object",
+              properties: { text: { type: "string" } },
+              required: ["text"],
+            },
+          },
+        ],
+      },
+    };
+  }
+  if (message.method === "tools/call") {
+    const params = message.params;
+    const args =
+      typeof params === "object" && params !== null && "arguments" in params
+        ? (params as { name?: unknown; arguments?: { text?: unknown } })
+        : {};
+    if (args.name === "boom") {
+      return { jsonrpc: "2.0", id, error: { code: -32000, message: "tool blew up" } };
+    }
+    const text = typeof args.arguments?.text === "string" ? args.arguments.text : "";
+    return {
+      jsonrpc: "2.0",
+      id,
+      result: { content: [{ type: "text", text: `echo: ${text}` }], isError: false },
+    };
+  }
+  return {
+    jsonrpc: "2.0",
+    id,
+    error: { code: -32601, message: `method not found: ${message.method}` },
+  };
+}
+
+/**
+ * In-memory MCP server: decodes frames with the real codec and replies via
+ * `respond`. No subprocess, no timers — responses are delivered synchronously
+ * through the same NDJSON path a real server uses.
+ */
+function makeFakeServer(): McpTransport {
+  const decoder = new MessageDecoder();
+  let dataListener: ((chunk: string) => void) | undefined;
+  const transport: McpTransport = {
+    send(frame: string): void {
+      for (const message of decoder.push(frame)) {
+        const reply = respond(message);
+        if (reply !== undefined && dataListener !== undefined) dataListener(encodeMessage(reply));
+      }
+    },
+    onData(listener: (chunk: string) => void): void {
+      dataListener = listener;
+    },
+    onClose(): void {},
+    close(): void {},
+  };
+
+  return transport;
+}
+
+function makeFakeSpawn(): {
+  spawn: (config: SpawnConfig) => McpTransport;
+  spawns: SpawnConfig[];
+} {
+  const spawns: SpawnConfig[] = [];
+  return {
+    spawns,
+    spawn: (config: SpawnConfig): McpTransport => {
+      spawns.push(config);
+      return makeFakeServer();
+    },
+  };
+}
+
+async function startSession(h: Harness): Promise<void> {
+  await h.emit("session_start", { type: "session_start", reason: "startup" });
+}
+
+function failingSpawn(): never {
+  throw new Error("spawn nope ENOENT");
+}
+
+describe("jardopi-mcp rpc codec", () => {
+  it("encodes a message as a single newline-terminated frame", () => {
+    const frame = encodeMessage({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "ping",
+      params: { note: "a\nb" },
+    });
+    expect(frame.endsWith("\n")).toBe(true);
+    // The embedded newline in the param value must be escaped, not literal.
+    expect(frame.slice(0, -1).includes("\n")).toBe(false);
+  });
+
+  it("round-trips a framed message across arbitrary chunk boundaries", () => {
+    const original: JsonRpcMessage = {
+      jsonrpc: "2.0",
+      id: 7,
+      method: "tools/call",
+      params: { name: "echo", arguments: { text: "hi\nthere" } },
+    };
+    const frame = encodeMessage(original);
+    const decoder = new MessageDecoder();
+    const decoded: JsonRpcMessage[] = [];
+    for (const char of frame) decoded.push(...decoder.push(char)); // one char at a time
+    expect(decoded).toEqual([original]);
+  });
+
+  it("decodes several messages from one chunk and skips non-JSON noise", () => {
+    const a = encodeMessage({ jsonrpc: "2.0", id: 1, method: "a" });
+    const b = encodeMessage({ jsonrpc: "2.0", id: 2, method: "b" });
+    const decoder = new MessageDecoder();
+    const decoded = decoder.push(`server log line\n${a}${b}`);
+    expect(decoded.map((m) => ("method" in m ? m.method : undefined))).toEqual(["a", "b"]);
+  });
+});
+
+describe("jardopi-mcp McpClient", () => {
+  it("handshakes, lists tools, and routes a call through the fake transport", async () => {
+    const client = new McpClient(makeFakeServer(), { timeoutMs: 1000 });
+    await client.initialize();
+    const tools = await client.listTools();
+    expect(tools.map((t) => t.name)).toEqual(["echo"]);
+    const result = await client.callTool("echo", { text: "hello" });
+    expect(result.isError).toBe(false);
+    expect(result.content[0]?.text).toBe("echo: hello");
+  });
+
+  it("rejects with an McpError when the server returns a JSON-RPC error", async () => {
+    const client = new McpClient(makeFakeServer(), { timeoutMs: 1000 });
+    await client.initialize();
+    await expect(client.callTool("boom", {})).rejects.toThrow("tool blew up");
+  });
+});
+
+describe("jardopi-mcp extension", () => {
+  let h: Harness;
+
+  beforeEach(() => {
+    h = createHarness();
+  });
+
+  it("surfaces an enabled server's tools namespaced and callable", async () => {
+    writeProfile({ name: "personal", mcp: { stub: { command: "node", args: ["server.js"] } } });
+    const fake = makeFakeSpawn();
+    activate(h.pi, { spawn: fake.spawn, timeoutMs: 1000 });
+    await startSession(h);
+
+    expect([...h.tools.keys()]).toEqual(["stub__echo"]);
+    expect(fake.spawns[0]).toEqual({ command: "node", args: ["server.js"], env: undefined });
+
+    const result = await h.callTool("stub__echo", { text: "world" });
+    expect(result.isError).toBe(false);
+    expect(result.content[0]?.text).toBe("echo: world");
+  });
+
+  it("surfaces nothing when the server is disabled in the profile", async () => {
+    writeProfile({
+      name: "personal",
+      mcp: { stub: { command: "node", args: ["server.js"], enabled: false } },
+    });
+    const fake = makeFakeSpawn();
+    activate(h.pi, { spawn: fake.spawn, timeoutMs: 1000 });
+    await startSession(h);
+
+    expect([...h.tools.keys()]).toEqual([]);
+    expect(fake.spawns).toEqual([]);
+    await h.runCommand("mcp");
+    expect(h.notifications.at(-1)?.message).toBe("mcp: no active connections");
+  });
+
+  it("surfaces nothing when the active profile has no mcp servers", async () => {
+    writeProfile({ name: "personal" });
+    const fake = makeFakeSpawn();
+    activate(h.pi, { spawn: fake.spawn, timeoutMs: 1000 });
+    await startSession(h);
+    expect([...h.tools.keys()]).toEqual([]);
+  });
+
+  it("gates a server by its profiles allowlist (jira = work only)", async () => {
+    writeProfile({
+      name: "personal",
+      mcp: { jira: { command: "jira-mcp", args: [], profiles: ["work"] } },
+    });
+    const fake = makeFakeSpawn();
+    activate(h.pi, { spawn: fake.spawn, timeoutMs: 1000 });
+    await startSession(h);
+    expect([...h.tools.keys()]).toEqual([]);
+    expect(fake.spawns).toEqual([]);
+  });
+
+  it("lists active connections and tool counts via /mcp", async () => {
+    writeProfile({ name: "personal", mcp: { stub: { command: "node", args: [] } } });
+    activate(h.pi, { spawn: makeFakeSpawn().spawn, timeoutMs: 1000 });
+    await startSession(h);
+    await h.runCommand("mcp");
+    const message = h.notifications.at(-1)?.message ?? "";
+    expect(message).toContain("mcp connections:");
+    expect(message).toContain("stub: 1 tool(s)");
+  });
+
+  it("skips a server that fails to start without crashing the extension", async () => {
+    writeProfile({ name: "personal", mcp: { broken: { command: "nope", args: [] } } });
+    activate(h.pi, { spawn: failingSpawn, timeoutMs: 1000 });
+    await startSession(h);
+
+    expect([...h.tools.keys()]).toEqual([]);
+    const warning = h.notifications.at(-1);
+    expect(warning?.level).toBe("warning");
+    expect(warning?.message).toContain("broken");
+  });
+
+  it("loads as an extension without throwing", async () => {
+    writeProfile({ name: "personal", mcp: { stub: { command: "node", args: [] } } });
+    await expect(
+      (async () => {
+        activate(h.pi, { spawn: makeFakeSpawn().spawn, timeoutMs: 1000 });
+        await startSession(h);
+      })(),
+    ).resolves.toBeUndefined();
+  });
+});

@@ -1,0 +1,153 @@
+{
+  "core": {
+    "path": "core",
+    "installTo": "jardopi/core"
+  },
+  "extensions": [
+    {
+      "name": "jardopi-profile",
+      "tier": 1,
+      "ready": true,
+      "needsCore": ["profile", "paths"]
+    },
+    {
+      "name": "jardopi-anthropic-billing",
+      "tier": 1,
+      "ready": true,
+      "needsCore": ["usage", "paths"]
+    },
+    {
+      "name": "jardopi-cc-seed",
+      "tier": 1,
+      "ready": true,
+      "optional": true
+    },
+    {
+      "name": "jardopi-hashline",
+      "tier": 1,
+      "ready": true
+    },
+    {
+      "name": "jardopi-goal",
+      "tier": 1,
+      "ready": true,
+      "needsCore": ["paths"]
+    },
+    {
+      "name": "jardopi-prompt",
+      "tier": 1,
+      "ready": true,
+      "needsCore": ["caveman", "profile"]
+    },
+    {
+      "name": "jardopi-rtk",
+      "tier": 1,
+      "ready": true,
+      "needsCore": ["rtk", "paths"]
+    },
+    {
+      "name": "jardopi-statusline",
+      "tier": 1,
+      "ready": true,
+      "needsCore": ["usage", "profile", "paths"]
+    },
+    {
+      "name": "jardopi-permissions",
+      "tier": 2,
+      "ready": true,
+      "needsCore": ["perm-client", "profile", "paths"]
+    },
+    {
+      "name": "jardopi-checkpoint",
+      "tier": 2,
+      "ready": true,
+      "needsCore": ["paths"]
+    },
+    {
+      "name": "jardopi-compaction",
+      "tier": 2,
+      "ready": true,
+      "needsCore": ["paths"]
+    },
+    {
+      "name": "jardopi-memory",
+      "tier": 2,
+      "ready": true,
+      "needsCore": ["paths"],
+      "deps": ["fastembed", "sqlite-vec"]
+    },
+    {
+      "name": "jardopi-redact",
+      "tier": 2,
+      "ready": true,
+      "needsCore": ["secrets", "paths"]
+    },
+    {
+      "name": "jardopi-skills",
+      "tier": 3,
+      "ready": true,
+      "needsCore": ["profile", "paths"]
+    },
+    {
+      "name": "jardopi-mcp",
+      "tier": 3,
+      "ready": true,
+      "needsCore": ["profile", "paths"]
+    },
+    {
+      "name": "jardopi-codegraph",
+      "tier": 3,
+      "ready": true,
+      "needsCore": ["paths"]
+    },
+    {
+      "name": "jardopi-bash-timeout",
+      "tier": 3,
+      "ready": true
+    },
+    {
+      "name": "jardopi-tool-pair-guard",
+      "tier": 3,
+      "ready": true
+    },
+    {
+      "name": "jardopi-ast-edit",
+      "tier": 4,
+      "ready": true
+    },
+    {
+      "name": "jardopi-code-intel",
+      "tier": 4,
+      "ready": true,
+      "needsCore": ["paths"]
+    },
+    {
+      "name": "jardopi-applypatch",
+      "tier": 4,
+      "ready": true
+    },
+    {
+      "name": "jardopi-subagents",
+      "tier": 4,
+      "ready": true,
+      "needsCore": ["perm-client", "paths"]
+    },
+    {
+      "name": "jardopi-xai-oauth",
+      "tier": 4,
+      "ready": true,
+      "needsCore": ["oauth-device", "paths"]
+    },
+    {
+      "name": "jardopi-fff",
+      "tier": 4,
+      "ready": true
+    },
+    {
+      "name": "jardopi-sessions",
+      "tier": 4,
+      "ready": true,
+      "needsCore": ["paths"]
+    }
+  ]
+}

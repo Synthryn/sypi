@@ -1,0 +1,75 @@
+/**
+ * jardopi-core/paths — every filesystem location jardopi touches.
+ *
+ * Layout (PLAN Part 1): Pi owns `~/.pi/agent/` (override: PI_CODING_AGENT_DIR).
+ * All jardopi global state lives under `<agent>/jardopi/`; per-project data is
+ * keyed by a stable path slug. jardopi never writes into a user's repo — the
+ * only in-repo path ever *read* is the explicit `.pi/jardopi/` override.
+ */
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync } from "node:fs";
+import { homedir } from "node:os";
+import { basename, join, resolve } from "node:path";
+
+/** Pi's agent home (`~/.pi/agent` or PI_CODING_AGENT_DIR). */
+export function agentDir(): string {
+  const override = process.env["PI_CODING_AGENT_DIR"];
+  if (override !== undefined && override !== "") return override;
+  return join(homedir(), ".pi", "agent");
+}
+
+/** Where Pi loads extensions from. */
+export function extensionsDir(): string {
+  return join(agentDir(), "extensions");
+}
+
+/** Root of all jardopi global state. */
+export function jardopiHome(): string {
+  return join(agentDir(), "jardopi");
+}
+
+/** Stable slug for a project path: `<basename>-<8 hex of sha256(abs path)>`. */
+export function projectSlug(cwd: string): string {
+  const abs = resolve(cwd);
+  const hash = createHash("sha256").update(abs).digest("hex").slice(0, 8);
+  const name = basename(abs).replace(/[^a-zA-Z0-9._-]/g, "_");
+  return `${name}-${hash}`;
+}
+
+/** Global state subdir, created on demand: `<home>/jardopi/<sub>`. */
+export function stateDir(sub: string): string {
+  const dir = join(jardopiHome(), sub);
+  mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+/** Per-project state subdir, created on demand: `<home>/jardopi/<sub>/<slug>`. */
+export function projectDir(sub: string, cwd: string): string {
+  const dir = join(jardopiHome(), sub, projectSlug(cwd));
+  mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+/**
+ * Explicit user-created project override dir (`<cwd>/.pi/jardopi`) — the ONE
+ * in-repo path jardopi honors. Returns undefined when absent; never creates it.
+ */
+export function projectOverrideDir(cwd: string): string | undefined {
+  const dir = join(cwd, ".pi", "jardopi");
+  return existsSync(dir) ? dir : undefined;
+}
+
+/** Pi's settings.json path (patched by the installer). */
+export function settingsPath(): string {
+  return join(agentDir(), "settings.json");
+}
+
+/** Pi's native OAuth store. */
+export function authPath(): string {
+  return join(agentDir(), "auth.json");
+}
+
+/** jardopi's global state file (active profile, caches, misc switches). */
+export function statePath(): string {
+  return join(jardopiHome(), "state.json");
+}

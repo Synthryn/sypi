@@ -1,0 +1,3 @@
+# jardopi-statusline
+
+The detailed HUD (H2). A multi-line `setWidget` refreshed on `turn_end`, `model_select`, and `session_start`: line 1 is model · context% · tokens ↑/↓ · session cost · tps; line 2 is active profile · git branch with `↑N` unpushed-commit count (only when an upstream is set and N>0) · active goal; then one compact row per authed provider — `Claude  5h ▓▓░░░ 42%  7d ░░░░░ 18%  ↺2h04` — omitting the 7-day segment for providers that only expose a 5h window. Narrow terminals collapse the provider rows to a single line (`Claude 42%/18% ↺2h · Grok 61% ↺40m`). Usage windows come from `core/usage` (cached ~60s, no endpoint spam); all rendering is pure and unit-tested. Core deps: `usage`, `profile`, `paths`.

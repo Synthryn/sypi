@@ -1,0 +1,160 @@
+/**
+ * jardopi-prompt — system prompt assembly, per-model presets, rules injection
+ * (PLAN ext #6, G1/G2/G5, L4).
+ *
+ * before_agent_start: append the jardopi base block (identity, intent gate,
+ * exploration/verification discipline, and the forced caveman-ultra style
+ * from core) plus the active model-family preset.
+ * context: inject nearest-first project rules files (AGENTS.md/CLAUDE.md/
+ * .cursor rules) so they ride in as a user message, deduped per session.
+ */
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join, parse } from "node:path";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { CAVEMAN_ULTRA } from "../../core/index.ts";
+
+/** G1 components a–e,g,h (f — tool reference — omitted; the tool set is minimal). */
+const BASE_PROMPT = `# jardopi base
+
+## Identity
+You are a coding agent running on Pi. First-party, direct, no persona theatre.
+
+## Intent gate (before acting)
+State assumptions if uncertain; surface tradeoffs instead of silently picking.
+Simplest change that satisfies the request — nothing speculative.
+
+## Exploration discipline
+Locate before editing. Prefer the project's search/edit tools over ad-hoc shell.
+Read only what the task needs; don't dump whole files when a slice will do.
+
+## Parallel tool use
+Independent reads/searches go in one batch. Dependent calls wait for their input.
+
+## Verification
+Define done as a check you can run. Loop until it passes; report failures verbatim.
+
+## Policies
+Never write agent/tool state into the user's repo. Confirm irreversible/outward actions.
+
+${CAVEMAN_ULTRA}`;
+
+/** G2 — per-model-family presets layered over the base. */
+const PRESETS: Array<{ match: RegExp; preset: string }> = [
+  {
+    match: /opus|sonnet|claude/i,
+    preset:
+      "## Preset: Claude\nMore autonomy. Plan briefly, then execute end-to-end before checking in.",
+  },
+  {
+    match: /deepseek/i,
+    preset: "## Preset: DeepSeek\nBe terser still. Prefer code over prose. Minimal narration.",
+  },
+  {
+    match: /kimi|moonshot/i,
+    preset: "## Preset: Kimi\nStructured steps. Verify each before moving on.",
+  },
+  {
+    match: /gpt|codex|o[0-9]/i,
+    preset: "## Preset: GPT\nUse apply_patch-style edits. Keep diffs tight.",
+  },
+];
+
+export function presetFor(modelId: string): string | undefined {
+  return PRESETS.find((entry) => entry.match.test(modelId))?.preset;
+}
+
+const RULES_FILENAMES = ["AGENTS.md", "CLAUDE.md"];
+const RULES_SUBPATHS = [join(".cursor", "rules"), join(".claude", "rules")];
+
+/** Collect rules files from cwd up to filesystem root, nearest last. */
+export function collectRulesFiles(cwd: string): string[] {
+  const found: string[] = [];
+  const seen = new Set<string>();
+  let dir = cwd;
+  const root = parse(cwd).root;
+  const push = (path: string): void => {
+    if (existsSync(path) && !seen.has(path)) {
+      seen.add(path);
+      found.push(path);
+    }
+  };
+  // Walk root→cwd so nearer files land later (they win on read order).
+  const chain: string[] = [];
+  for (;;) {
+    chain.push(dir);
+    if (dir === root) break;
+    const parent = dirname(dir);
+    if (parent === dir) break;
+    dir = parent;
+  }
+  for (const d of chain.toReversed()) {
+    for (const name of RULES_FILENAMES) push(join(d, name));
+    for (const sub of RULES_SUBPATHS) push(join(d, sub));
+  }
+  return found;
+}
+
+export function buildSystemPrompt(current: string, modelId: string): string {
+  const preset = presetFor(modelId);
+  return [current, BASE_PROMPT, preset]
+    .filter((part) => part !== undefined && part !== "")
+    .join("\n\n");
+}
+
+const RULES_MARKER = "<rules source=";
+
+/** Does a message already carry the injected rules block? Content is string | parts. */
+function containsMarker(content: unknown): boolean {
+  if (typeof content === "string") return content.includes(RULES_MARKER);
+  if (Array.isArray(content)) {
+    return content.some(
+      (part) =>
+        typeof part === "object" &&
+        part !== null &&
+        "text" in part &&
+        typeof (part as { text: unknown }).text === "string" &&
+        (part as { text: string }).text.includes(RULES_MARKER),
+    );
+  }
+  return false;
+}
+
+export default function (pi: ExtensionAPI): void {
+  pi.on("before_agent_start", async (event, ctx) => {
+    const model = ctx.model;
+    const modelId =
+      typeof model === "object" && model !== null && "id" in model ? String(model.id) : "";
+    const current = typeof event.systemPrompt === "string" ? event.systemPrompt : "";
+    return { systemPrompt: buildSystemPrompt(current, modelId) };
+  });
+
+  pi.on("context", async (event, ctx) => {
+    const files = collectRulesFiles(ctx.cwd);
+    if (files.length === 0) return undefined;
+    const blocks: string[] = [];
+    for (const file of files) {
+      try {
+        const body = readFileSync(file, "utf8").trim();
+        if (body !== "") blocks.push(`<rules source="${file}">\n${body}\n</rules>`);
+      } catch {
+        // unreadable rules file — skip
+      }
+    }
+    if (blocks.length === 0) return undefined;
+    const alreadyInjected = event.messages.some(
+      (message) => "content" in message && containsMarker(message.content),
+    );
+    if (alreadyInjected) return undefined;
+
+    return {
+      messages: [
+        {
+          role: "user",
+          content: `Project rules (nearest last):\n\n${blocks.join("\n\n")}`,
+          timestamp: Date.now(),
+        },
+        ...event.messages,
+      ],
+    };
+  });
+}

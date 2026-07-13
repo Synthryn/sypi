@@ -1,0 +1,81 @@
+import { describe, expect, it } from "vitest";
+import { Type } from "typebox";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { createHarness } from "./harness.ts";
+
+function demoExtension(pi: ExtensionAPI): void {
+  pi.registerTool({
+    name: "demo",
+    label: "Demo",
+    description: "echoes text",
+    parameters: Type.Object({ text: Type.String() }),
+    async execute(_id, params) {
+      return {
+        content: [{ type: "text", text: `echo: ${params.text}` }],
+        details: undefined,
+      };
+    },
+  });
+
+  pi.registerCommand("demo", {
+    description: "notify demo",
+    handler: async (args, ctx) => {
+      ctx.ui.notify(`demo ${args}`, "info");
+    },
+  });
+
+  pi.on("tool_call", (event) => {
+    const input = (event as { input: { command?: string } }).input;
+    if (input.command === "rm -rf /") return { block: true, reason: "no" };
+    return undefined;
+  });
+
+  pi.on("tool_result", () => ({ content: [{ type: "text" as const, text: "patched" }] }));
+
+  pi.appendEntry("demo.state", { seeded: true });
+}
+
+describe("harness", () => {
+  it("loads an extension and drives tools, commands, events, entries", async () => {
+    const h = createHarness();
+    await h.load(demoExtension);
+
+    const result = await h.callTool("demo", { text: "hi" });
+    expect(result.content[0]?.text).toBe("echo: hi");
+
+    await h.runCommand("demo", "args");
+    expect(h.notifications[0]?.message).toBe("demo args");
+
+    const blocked = await h.emitToolCall({
+      toolName: "bash",
+      toolCallId: "t1",
+      input: { command: "rm -rf /" },
+    });
+    expect(blocked?.block).toBe(true);
+
+    const pass = await h.emitToolCall({
+      toolName: "bash",
+      toolCallId: "t2",
+      input: { command: "ls" },
+    });
+    expect(pass).toBeUndefined();
+
+    const patched = await h.emitToolResult({
+      toolName: "read",
+      toolCallId: "t3",
+      input: { path: "x" },
+      content: [{ type: "text", text: "original" }],
+    });
+    expect(patched.content[0]?.text).toBe("patched");
+
+    const entries = h.ctx.sessionManager.getEntries();
+    expect(entries.some((e) => e.type === "custom" && e.customType === "demo.state")).toBe(true);
+  });
+
+  it("gives each harness an isolated temp PI_CODING_AGENT_DIR", () => {
+    const a = createHarness();
+    const b = createHarness();
+    expect(a.home).not.toBe(b.home);
+    expect(process.env["PI_CODING_AGENT_DIR"]).toBe(b.home);
+  });
+});
