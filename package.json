@@ -1,10 +1,10 @@
 {
   "name": "jardopi",
   "private": true,
+  "keywords": [
+    "pi-package"
+  ],
   "license": "MIT",
-  "bin": {
-    "jardopi": "bin/jardopi"
-  },
   "type": "module",
   "scripts": {
     "typecheck": "tsc --noEmit",
@@ -16,11 +16,16 @@
     "check": "npm run typecheck && npm run lint && npm run format:check && npm run test"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^0.111.0",
+    "@extractus/article-extractor": "^8.1.0",
     "fastembed": "^2.1.0",
-    "sqlite-vec": "^0.1.9"
+    "sqlite-vec": "^0.1.9",
+    "unpdf": "^1.6.2"
   },
   "devDependencies": {
+    "@earendil-works/pi-ai": "^0.80.6",
     "@earendil-works/pi-coding-agent": "^0.80.6",
+    "@earendil-works/pi-tui": "^0.80.6",
     "@types/node": "^24",
     "oxfmt": "^0.58",
     "oxlint": "^1.73",
@@ -28,5 +33,51 @@
     "typebox": "^1",
     "typescript": "^5",
     "vitest": "^3"
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-ai": "*",
+    "@earendil-works/pi-coding-agent": "*",
+    "@earendil-works/pi-tui": "*",
+    "typebox": "*"
+  },
+  "pi": {
+    "extensions": [
+      "extensions/jardopi-anthropic-billing/index.ts",
+      "extensions/jardopi-applypatch/index.ts",
+      "extensions/jardopi-ask/index.ts",
+      "extensions/jardopi-ast-edit/index.ts",
+      "extensions/jardopi-atlassian/index.ts",
+      "extensions/jardopi-bash-timeout/index.ts",
+      "extensions/jardopi-cc-seed/index.ts",
+      "extensions/jardopi-checkpoint/index.ts",
+      "extensions/jardopi-code-intel/index.ts",
+      "extensions/jardopi-codegraph/index.ts",
+      "extensions/jardopi-compaction/index.ts",
+      "extensions/jardopi-effort/index.ts",
+      "extensions/jardopi-fff/index.ts",
+      "extensions/jardopi-goal/index.ts",
+      "extensions/jardopi-hashline/index.ts",
+      "extensions/jardopi-mcp/index.ts",
+      "extensions/jardopi-memory/index.ts",
+      "extensions/jardopi-permissions/index.ts",
+      "extensions/jardopi-profile/index.ts",
+      "extensions/jardopi-prompt/index.ts",
+      "extensions/jardopi-redact/index.ts",
+      "extensions/jardopi-rtk/index.ts",
+      "extensions/jardopi-scratch/index.ts",
+      "extensions/jardopi-sessions/index.ts",
+      "extensions/jardopi-skills/index.ts",
+      "extensions/jardopi-slashguard/index.ts",
+      "extensions/jardopi-statusline/index.ts",
+      "extensions/jardopi-subagents/index.ts",
+      "extensions/jardopi-tasks/index.ts",
+      "extensions/jardopi-tool-pair-guard/index.ts",
+      "extensions/jardopi-view/index.ts",
+      "extensions/jardopi-web/index.ts",
+      "extensions/jardopi-xai-oauth/index.ts"
+    ],
+    "themes": [
+      "extensions/jardopi-statusline/maple.json"
+    ]
   }
 }
