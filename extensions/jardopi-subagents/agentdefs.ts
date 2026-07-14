@@ -1,15 +1,89 @@
 /**
- * jardopi-subagents/agentdefs — markdown + frontmatter agent definitions (F2).
+ * jardopi-subagents/agentdefs — Claude-style markdown agent definitions (F2).
  *
- * An agent def is a `.md` file: YAML-ish frontmatter (`name, description, tools,
- * permissions, model`) then a body that is the agent's system prompt. User defs
- * live in `jardopi/agents/`, project defs in `.pi/jardopi/agents/` and win on
- * name collision. Parsing is pure and dependency-free (a tiny frontmatter
- * subset — no YAML dep, per L7): scalars, inline `[a, b]` lists, and `- item`
- * block lists.
+ * An agent def is a `.md` file: YAML frontmatter (`name, description, tools,
+ * permissions, model, effort, fallback`) then a body that is the agent's system
+ * prompt. Three sources are merged, later winning on name collision:
+ *   1. `<ext>/agents/*.md`       — the 14 built-in roster roles (bundled source of truth)
+ *   2. `~/.pi/agent/agents/*.md` — user overrides
+ *   3. `<cwd>/.pi/agents/*.md`   — project overrides (trust-gated; see README)
+ * Frontmatter is parsed by Pi's own `parseFrontmatter` (real YAML, the host's
+ * dep — L7-clean, not a dep of ours). Every parsed def is gated through a
+ * Typebox schema; a file whose YAML is malformed throws and is reported as a
+ * diagnostic, never crashing the load.
  */
 import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { Type } from "typebox";
+import { Check } from "typebox/value";
+import { parseFrontmatter } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { agentDir } from "../../core/index.ts";
+
+/**
+ * Pi's thinking-level union — the T-030 effort set. Derived directly from Pi's
+ * `getThinkingLevel` return type, so it stays compile-checked against the host
+ * (no parallel enum, no cross-extension import — L1).
+ */
+export type EffortLevel = ReturnType<ExtensionAPI["getThinkingLevel"]>;
+
+/** The T-030 effort levels (Pi's thinking-level set). */
+export const EFFORT_LEVELS = [
+  "off",
+  "minimal",
+  "low",
+  "medium",
+  "high",
+  "xhigh",
+  "max",
+] as const satisfies readonly EffortLevel[];
+
+export function isEffortLevel(value: string): value is EffortLevel {
+  return (EFFORT_LEVELS as readonly string[]).includes(value);
+}
+
+/**
+ * One step of an ordered fallback chain (primary → next → …). `model` may be a
+ * concrete provider model id or a user alias (Terra / Sol / Luna / Fable 5);
+ * `provider` is absent only while the model is an unresolved alias — concrete
+ * resolution happens at build time (roster.ts).
+ */
+export interface FallbackStep {
+  model: string;
+  /** Pi provider id (anthropic | openai-codex | xai | openrouter | …). */
+  provider?: string;
+  effort?: EffortLevel;
+}
+
+const EffortSchema = Type.Union(EFFORT_LEVELS.map((level) => Type.Literal(level)));
+
+export const FallbackStepSchema = Type.Object({
+  model: Type.String({ minLength: 1 }),
+  provider: Type.Optional(Type.String({ minLength: 1 })),
+  effort: Type.Optional(EffortSchema),
+});
+
+export const AgentDefSchema = Type.Object({
+  name: Type.String({ minLength: 1 }),
+  description: Type.String(),
+  tools: Type.Optional(Type.Array(Type.String())),
+  permissions: Type.Optional(Type.String()),
+  model: Type.Optional(Type.String()),
+  effort: Type.Optional(EffortSchema),
+  fallback: Type.Optional(Type.Array(FallbackStepSchema)),
+  prompt: Type.String(),
+});
+
+/** Typebox gate for anything def-shaped from outside (files, stores). */
+export function validateAgentDef(value: unknown): AgentDef | undefined {
+  return Check(AgentDefSchema, value) ? value : undefined;
+}
+
+/** Typebox gate for one fallback step from outside. */
+export function validateFallbackStep(value: unknown): FallbackStep | undefined {
+  return Check(FallbackStepSchema, value) ? value : undefined;
+}
 
 export interface AgentDef {
   name: string;
@@ -18,113 +92,165 @@ export interface AgentDef {
   /** Named permission ruleset this agent runs under. */
   permissions?: string;
   model?: string;
+  /** Thinking effort for this agent (T-030 level set). */
+  effort?: EffortLevel;
+  /** Ordered fallback chain, walked when the primary's provider isn't authed. */
+  fallback?: FallbackStep[];
   /** The body of the file — the agent's system prompt. */
   prompt: string;
 }
 
-function parseScalarOrList(value: string): string | string[] {
-  const trimmed = value.trim();
-  if (trimmed.startsWith("[") && trimmed.endsWith("]")) {
-    return trimmed
-      .slice(1, -1)
+/**
+ * Parse one fallback reference in compact string form:
+ * `provider/model[@effort]` — or a bare alias like `Terra@medium` (no `/`),
+ * whose provider is resolved at build time. OpenRouter models keep their inner
+ * slash: `openrouter/deepseek/deepseek-v4-flash`.
+ */
+export function parseFallbackRef(raw: string): FallbackStep | undefined {
+  let rest = raw.trim();
+  if (rest === "") return undefined;
+  let effort: EffortLevel | undefined;
+  const at = rest.lastIndexOf("@");
+  if (at > 0) {
+    const suffix = rest.slice(at + 1).trim();
+    if (isEffortLevel(suffix)) {
+      effort = suffix;
+      rest = rest.slice(0, at).trim();
+    }
+  }
+  if (rest === "") return undefined;
+  const slash = rest.indexOf("/");
+  const step: FallbackStep =
+    slash === -1
+      ? { model: rest }
+      : { provider: rest.slice(0, slash), model: rest.slice(slash + 1) };
+  if (step.model === "" || step.provider === "") return undefined;
+  if (effort !== undefined) step.effort = effort;
+  return step;
+}
+
+/** A YAML scalar coerced to a non-empty string, else undefined. */
+function asScalar(value: unknown): string | undefined {
+  if (typeof value === "string") return value === "" ? undefined : value;
+  if (typeof value === "number" || typeof value === "boolean") return String(value);
+  return undefined;
+}
+
+/**
+ * A YAML value normalised to a string list: a real sequence (`[a, b]` or a
+ * block `- a` list) or a comma-separated scalar (`a, b` — the Claude-Code
+ * `tools` form). Empty lists collapse to undefined.
+ */
+function asList(value: unknown): string[] | undefined {
+  let items: string[] | undefined;
+  if (Array.isArray(value)) {
+    items = value.map((item) => String(item).trim()).filter((item) => item.length > 0);
+  } else if (typeof value === "string") {
+    items = value
       .split(",")
       .map((item) => item.trim())
       .filter((item) => item.length > 0);
   }
-  return trimmed.replace(/^["']|["']$/g, "");
+  return items !== undefined && items.length > 0 ? items : undefined;
 }
 
-interface Frontmatter {
-  fields: Map<string, string | string[]>;
-  body: string;
-}
-
-function splitFrontmatter(text: string): Frontmatter {
-  const normalized = text.replace(/\r\n/g, "\n");
-  if (!normalized.startsWith("---\n")) return { fields: new Map(), body: normalized };
-  const end = normalized.indexOf("\n---", 4);
-  if (end === -1) return { fields: new Map(), body: normalized };
-  const header = normalized.slice(4, end);
-  const body = normalized.slice(end + 4).replace(/^\n/, "");
-  const fields = new Map<string, string | string[]>();
-  const lines = header.split("\n");
-  for (let i = 0; i < lines.length; i += 1) {
-    const line = lines[i] ?? "";
-    const match = /^([A-Za-z_][\w-]*):\s*(.*)$/.exec(line);
-    if (match?.[1] === undefined) continue;
-    const key = match[1];
-    const rawValue = match[2] ?? "";
-    if (rawValue.trim() === "") {
-      // Possible block list on the following `- item` lines.
-      const items: string[] = [];
-      while (i + 1 < lines.length && /^\s*-\s+/.test(lines[i + 1] ?? "")) {
-        items.push((lines[i + 1] ?? "").replace(/^\s*-\s+/, "").trim());
-        i += 1;
-      }
-      fields.set(key, items.length > 0 ? items : "");
-    } else {
-      fields.set(key, parseScalarOrList(rawValue));
-    }
-  }
-  return { fields, body };
-}
-
-function asString(value: string | string[] | undefined): string | undefined {
-  if (typeof value === "string") return value === "" ? undefined : value;
-  return undefined;
-}
-
-function asList(value: string | string[] | undefined): string[] | undefined {
-  if (Array.isArray(value)) return value;
-  if (typeof value === "string" && value !== "") return [value];
-  return undefined;
-}
-
-/** Parse one agent def; falls back to `fallbackName` when frontmatter omits it. */
+/**
+ * Parse one agent def from `.md` text via Pi's frontmatter parser; falls back
+ * to `fallbackName` when frontmatter omits `name`. Throws only when the YAML
+ * frontmatter is malformed (Pi's parser throws) — callers turn that into a
+ * diagnostic. Otherwise the result is Typebox-gated (never trusted raw).
+ */
 export function parseAgentDef(text: string, fallbackName: string): AgentDef {
-  const { fields, body } = splitFrontmatter(text);
-  const tools = asList(fields.get("tools"));
-  const permissions = asString(fields.get("permissions"));
-  const model = asString(fields.get("model"));
+  const { frontmatter, body } = parseFrontmatter(text);
   const def: AgentDef = {
-    name: asString(fields.get("name")) ?? fallbackName,
-    description: asString(fields.get("description")) ?? "",
+    name: asScalar(frontmatter["name"]) ?? fallbackName,
+    description: asScalar(frontmatter["description"]) ?? "",
     prompt: body.trim(),
   };
+  const tools = asList(frontmatter["tools"]);
   if (tools !== undefined) def.tools = tools;
+  const permissions = asScalar(frontmatter["permissions"]);
   if (permissions !== undefined) def.permissions = permissions;
+  const model = asScalar(frontmatter["model"]);
   if (model !== undefined) def.model = model;
-  return def;
+  const effort = asScalar(frontmatter["effort"]);
+  // Invalid effort / malformed fallback refs are dropped, not trusted (Typebox
+  // gates the final shape below); valid fields survive.
+  if (effort !== undefined && isEffortLevel(effort)) def.effort = effort;
+  const fallbackRefs = asList(frontmatter["fallback"]);
+  if (fallbackRefs !== undefined) {
+    const steps = fallbackRefs
+      .map(parseFallbackRef)
+      .filter((step): step is FallbackStep => step !== undefined);
+    if (steps.length > 0) def.fallback = steps;
+  }
+  return validateAgentDef(def) ?? { name: def.name, description: "", prompt: def.prompt };
 }
 
-function readDefsFrom(dir: string): Map<string, AgentDef> {
+/**
+ * Built-in `agents/` dir (the 14 roster roles, source of truth). Bundled inside
+ * this extension's own subtree (`<ext>/agents/`) and resolved relative to this
+ * file, so it points at the shipped roles whether jardopi runs from the repo or
+ * is installed as a Pi package (T-081). Critically it is NOT `<ext>/../../agents`
+ * — that would resolve to Pi's user agents dir (`~/.pi/agent/agents`) once
+ * installed and collide with `userAgentsDir()` override files.
+ */
+export function repoAgentsDir(): string {
+  return join(dirname(fileURLToPath(import.meta.url)), "agents");
+}
+
+/** User agent-def dir — Pi's native `~/.pi/agent/agents/` (override scope). */
+export function userAgentsDir(): string {
+  return join(agentDir(), "agents");
+}
+
+/** Project agent-def dir — `<cwd>/.pi/agents/` (project override scope). */
+export function projectAgentsDir(cwd: string): string {
+  return join(cwd, ".pi", "agents");
+}
+
+/** A `.md` file that could not be parsed — surfaced as a startup diagnostic. */
+export interface AgentDefDiagnostic {
+  file: string;
+  reason: string;
+}
+
+export interface LoadedDefs {
+  defs: Map<string, AgentDef>;
+  diagnostics: AgentDefDiagnostic[];
+}
+
+/**
+ * Load every `.md` def across `dirs` in order; later dirs win on name collision
+ * (callers pass `[user, project]` for project-over-user precedence). A file
+ * whose YAML frontmatter is malformed is skipped and recorded as a diagnostic —
+ * the load itself never throws.
+ */
+export function loadAgentDefsFromDirs(dirs: readonly string[]): LoadedDefs {
   const defs = new Map<string, AgentDef>();
-  let entries: string[];
-  try {
-    entries = readdirSync(dir);
-  } catch {
-    return defs;
-  }
-  for (const entry of entries) {
-    if (!entry.endsWith(".md")) continue;
+  const diagnostics: AgentDefDiagnostic[] = [];
+  for (const dir of dirs) {
+    let entries: string[];
     try {
-      const def = parseAgentDef(readFileSync(join(dir, entry), "utf8"), entry.replace(/\.md$/, ""));
-      defs.set(def.name, def);
+      entries = readdirSync(dir);
     } catch {
       continue;
     }
+    for (const entry of entries.toSorted()) {
+      if (!entry.endsWith(".md")) continue;
+      const file = join(dir, entry);
+      let def: AgentDef;
+      try {
+        def = parseAgentDef(readFileSync(file, "utf8"), entry.replace(/\.md$/, ""));
+      } catch (error) {
+        diagnostics.push({
+          file,
+          reason: error instanceof Error ? error.message : String(error),
+        });
+        continue;
+      }
+      defs.set(def.name, def);
+    }
   }
-  return defs;
-}
-
-/** Load user defs then project defs; project defs override on name collision. */
-export function loadAgentDefs(
-  userDir: string,
-  projectDir: string | undefined,
-): Map<string, AgentDef> {
-  const merged = readDefsFrom(userDir);
-  if (projectDir !== undefined) {
-    for (const [name, def] of readDefsFrom(projectDir)) merged.set(name, def);
-  }
-  return merged;
+  return { defs, diagnostics };
 }
