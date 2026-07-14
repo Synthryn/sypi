@@ -1,0 +1,755 @@
+import { describe, expect, it } from "vitest";
+import { createHarness } from "../../test/harness.ts";
+import { writeProfile, type Profile } from "../../core/index.ts";
+import {
+  Crawl4aiManager,
+  crawl4aiPaths,
+  runCrawl4aiInstall,
+  type Crawl4aiSpawner,
+  type ExecLike,
+} from "./crawl4ai.ts";
+import { capChars, decodeEntities, htmlToMarkdown } from "./markdown.ts";
+import { assertUrlAllowed, guardedFetch, MAX_REDIRECTS, SsrfError, type WebIO } from "./ssrf.ts";
+import { baseHeaders, DEFAULT_MAX_CHARS, fetchPage, USER_AGENT } from "./content.ts";
+import { parseDdgHtml, searxngSearch } from "./search.ts";
+import extension, { formatResults, registerWeb, webConfig } from "./index.ts";
+
+// ---------------------------------------------------------------------------
+// Test doubles: an injected transport + resolver. No real network, ever.
+// ---------------------------------------------------------------------------
+
+interface FakeRoute {
+  status?: number;
+  headers?: Record<string, string>;
+  body?: string | Uint8Array;
+}
+
+interface RecordedRequest {
+  url: string;
+  headers: Record<string, string>;
+}
+
+function fakeIO(
+  routes: Record<string, FakeRoute>,
+  hosts?: Record<string, string[]>,
+): { io: WebIO; requests: RecordedRequest[] } {
+  const requests: RecordedRequest[] = [];
+  const io: WebIO = {
+    transport: (url, init) => {
+      requests.push({ url, headers: init.headers });
+      const route = routes[url];
+      if (route === undefined) {
+        return Promise.reject(new Error(`fake transport: no route for ${url}`));
+      }
+      const body = route.body ?? null;
+      return Promise.resolve(
+        new Response(body, { status: route.status ?? 200, headers: route.headers ?? {} }),
+      );
+    },
+    resolve: (hostname) => Promise.resolve(hosts?.[hostname] ?? ["93.184.216.34"]),
+  };
+  return { io, requests };
+}
+
+/** Hand-built single-page PDF containing one text object. */
+function minimalPdf(text: string): Uint8Array {
+  const objects = [
+    "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n",
+    "2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n",
+    "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R " +
+      "/Resources << /Font << /F1 5 0 R >> >> >>\nendobj\n",
+  ];
+  const stream = `BT /F1 24 Tf 72 700 Td (${text}) Tj ET`;
+  objects.push(`4 0 obj\n<< /Length ${stream.length} >>\nstream\n${stream}\nendstream\nendobj\n`);
+  objects.push("5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n");
+  let body = "%PDF-1.4\n";
+  const offsets: number[] = [];
+  for (const object of objects) {
+    offsets.push(body.length);
+    body += object;
+  }
+  const xrefAt = body.length;
+  body += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  for (const at of offsets) body += `${String(at).padStart(10, "0")} 00000 n \n`;
+  body += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefAt}\n%%EOF\n`;
+  return new TextEncoder().encode(body);
+}
+
+const ARTICLE_HTML = `<!doctype html><html><head><title>My Great Article</title></head><body>
+<nav>Home | About | nav-boilerplate</nav>
+<article><h1>My Great Article</h1>
+<p>First paragraph with a <a href="https://example.com/x">useful link</a> and <strong>bold</strong> text.</p>
+<h2>Section two</h2>
+<p>${"Body sentence about interesting things. ".repeat(30)}</p>
+<pre><code>const x = 1;</code></pre>
+<ul><li>alpha</li><li>beta</li></ul>
+</article>
+<footer>Copyright footer-boilerplate 2026</footer>
+</body></html>`;
+
+const DDG_HTML = `<div class="results">
+<div class="result results_links results_links_deep web-result">
+  <h2 class="result__title">
+    <a rel="nofollow" class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.com%2Fguide&amp;rut=abc">Example &amp; Guide</a>
+  </h2>
+  <a class="result__snippet" href="//duckduckgo.com/l/?uddg=x">Best <b>guide</b> to examples.</a>
+</div>
+<div class="result result--ad">
+  <a rel="nofollow" class="result__a" href="https://duckduckgo.com/y.js?ad_provider=x">Sponsored Thing</a>
+  <a class="result__snippet" href="#">Buy now.</a>
+</div>
+<div class="result results_links results_links_deep web-result">
+  <a rel="nofollow" class="result__a" href="https://direct.example/page">Direct Result</a>
+  <a class="result__snippet" href="#">Second snippet.</a>
+</div>
+</div>`;
+
+// ---------------------------------------------------------------------------
+// SSRF policy
+// ---------------------------------------------------------------------------
+
+const deny = (raw: string): void => {
+  expect(() => assertUrlAllowed(new URL(raw)), raw).toThrow(SsrfError);
+};
+const allow = (raw: string): void => {
+  expect(() => assertUrlAllowed(new URL(raw)), raw).not.toThrow();
+};
+
+describe("jardopi-web ssrf", () => {
+  it("denies non-http(s) schemes", () => {
+    deny("ftp://example.com/file");
+    deny("file:///etc/passwd");
+    deny("gopher://example.com/");
+  });
+
+  it("blocks loopback, private, link-local and metadata literals", () => {
+    deny("http://127.0.0.1/");
+    deny("http://127.8.9.1/");
+    deny("http://localhost:8080/");
+    deny("http://api.localhost/");
+    deny("http://10.1.2.3/");
+    deny("http://172.16.0.1/");
+    deny("http://172.31.255.255/");
+    deny("http://192.168.1.1/");
+    deny("http://169.254.169.254/latest/meta-data/");
+    deny("http://0.0.0.0/");
+    deny("http://[::1]/");
+    deny("http://[fe80::1]/");
+    deny("http://[fc00::1]/");
+    deny("http://[fd12:3456::1]/");
+    deny("http://[::ffff:10.0.0.1]/");
+  });
+
+  it("allows public addresses and hostnames statically", () => {
+    allow("https://example.com/page");
+    allow("http://172.32.0.1/");
+    allow("http://8.8.8.8/");
+    allow("http://[2606:4700::1111]/");
+  });
+
+  it("re-validates after DNS resolution (rebinding defense)", async () => {
+    const { io } = fakeIO({}, { "internal.example": ["10.0.0.5"] });
+    await expect(guardedFetch("http://internal.example/", io, {})).rejects.toThrow(SsrfError);
+    // even one private address among public ones is a refusal
+    const mixed = fakeIO({}, { "mixed.example": ["93.184.216.34", "192.168.0.1"] });
+    await expect(guardedFetch("http://mixed.example/", mixed.io, {})).rejects.toThrow(SsrfError);
+  });
+
+  it("re-validates every redirect hop", async () => {
+    const toLoopback = fakeIO({
+      "https://ok.example/": { status: 302, headers: { location: "http://127.0.0.1/admin" } },
+    });
+    await expect(guardedFetch("https://ok.example/", toLoopback.io, {})).rejects.toThrow(SsrfError);
+
+    const toPrivateDns = fakeIO(
+      {
+        "https://ok.example/": { status: 301, headers: { location: "https://internal.example/" } },
+      },
+      { "ok.example": ["93.184.216.34"], "internal.example": ["10.0.0.5"] },
+    );
+    await expect(guardedFetch("https://ok.example/", toPrivateDns.io, {})).rejects.toThrow(
+      SsrfError,
+    );
+
+    const toScheme = fakeIO({
+      "https://ok.example/": { status: 302, headers: { location: "ftp://evil.example/" } },
+    });
+    await expect(guardedFetch("https://ok.example/", toScheme.io, {})).rejects.toThrow(SsrfError);
+  });
+
+  it("follows validated redirects and caps the hop count", async () => {
+    const { io, requests } = fakeIO({
+      "https://a.example/": { status: 301, headers: { location: "https://b.example/final" } },
+      "https://b.example/final": { body: "made it" },
+    });
+    const { response, finalUrl } = await guardedFetch("https://a.example/", io, {});
+    expect(finalUrl).toBe("https://b.example/final");
+    expect(await response.text()).toBe("made it");
+    expect(requests).toHaveLength(2);
+
+    const loop = fakeIO({
+      "https://loop.example/": { status: 302, headers: { location: "https://loop.example/" } },
+    });
+    await expect(guardedFetch("https://loop.example/", loop.io, {})).rejects.toThrow(
+      `more than ${MAX_REDIRECTS} redirects`,
+    );
+  });
+
+  it("rejects garbage URLs", async () => {
+    const { io } = fakeIO({});
+    await expect(guardedFetch("not a url", io, {})).rejects.toThrow(SsrfError);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Markdown rendering
+// ---------------------------------------------------------------------------
+
+describe("jardopi-web markdown", () => {
+  it("converts cleaned HTML to compact markdown", () => {
+    const md = htmlToMarkdown(
+      '<h2>Head</h2><p>Text with <a href="https://x.example/">link</a> and <strong>bold</strong>.</p>' +
+        "<ul><li>one</li><li>two</li></ul><pre><code>a &amp;&amp; b</code></pre>",
+    );
+    expect(md).toContain("## Head");
+    expect(md).toContain("[link](https://x.example/)");
+    expect(md).toContain("**bold**");
+    expect(md).toContain("- one");
+    expect(md).toContain("```\na && b\n```");
+    expect(md).not.toContain("<");
+  });
+
+  it("decodes entities and caps length with a marker", () => {
+    expect(decodeEntities("&lt;a&gt; &amp; &#189; &#x2603;")).toBe("<a> & ½ ☃");
+    const capped = capChars("x".repeat(100), 10);
+    expect(capped.truncated).toBe(true);
+    expect(capped.totalChars).toBe(100);
+    expect(capped.text).toContain("showing 10 of 100 chars");
+    expect(capChars("short", 10)).toEqual({ text: "short", truncated: false, totalChars: 5 });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Fetch pipeline (HTML, PDF, text, caps, honest UA)
+// ---------------------------------------------------------------------------
+
+describe("jardopi-web fetch pipeline", () => {
+  it("turns an HTML page into boilerplate-free markdown", async () => {
+    const { io, requests } = fakeIO({
+      "https://site.example/post": {
+        headers: { "content-type": "text/html; charset=utf-8" },
+        body: ARTICLE_HTML,
+      },
+    });
+    const page = await fetchPage("https://site.example/post", DEFAULT_MAX_CHARS, io);
+    expect(page.contentType).toBe("html");
+    expect(page.markdown).toContain("# My Great Article");
+    expect(page.markdown).toContain("https://site.example/post");
+    expect(page.markdown).toContain("[useful link](https://example.com/x)");
+    expect(page.markdown).toContain("**bold**");
+    expect(page.markdown).not.toContain("nav-boilerplate");
+    expect(page.markdown).not.toContain("footer-boilerplate");
+    // honest identity (L6): truthfully jardopi-web, impersonating nobody
+    expect(requests[0]?.headers["user-agent"]).toBe(USER_AGENT);
+    expect(USER_AGENT.startsWith("jardopi-web/")).toBe(true);
+    expect(USER_AGENT).not.toContain("Mozilla");
+    expect(baseHeaders()["user-agent"]).toBe(USER_AGENT);
+  });
+
+  it("caps HTML output at maxChars", async () => {
+    const { io } = fakeIO({
+      "https://site.example/post": { headers: { "content-type": "text/html" }, body: ARTICLE_HTML },
+    });
+    const page = await fetchPage("https://site.example/post", 200, io);
+    expect(page.truncated).toBe(true);
+    expect(page.markdown).toContain("refetch with a higher maxChars");
+  });
+
+  it("extracts text from a PDF", async () => {
+    const { io } = fakeIO({
+      "https://site.example/doc.pdf": {
+        headers: { "content-type": "application/pdf" },
+        body: minimalPdf("Hello PDF"),
+      },
+    });
+    const page = await fetchPage("https://site.example/doc.pdf", DEFAULT_MAX_CHARS, io);
+    expect(page.contentType).toBe("pdf");
+    expect(page.markdown).toContain("Hello PDF");
+    expect(page.markdown).toContain("1 page");
+  });
+
+  it("passes plain text through squeezed", async () => {
+    const { io } = fakeIO({
+      "https://site.example/robots.txt": {
+        headers: { "content-type": "text/plain" },
+        body: "User-agent: *\n\n\n\nDisallow:   /private\n",
+      },
+    });
+    const page = await fetchPage("https://site.example/robots.txt", DEFAULT_MAX_CHARS, io);
+    expect(page.contentType).toBe("text");
+    expect(page.markdown).toContain("Disallow: /private");
+  });
+
+  it("throws on HTTP errors", async () => {
+    const { io } = fakeIO({ "https://site.example/gone": { status: 404, body: "nope" } });
+    await expect(fetchPage("https://site.example/gone", DEFAULT_MAX_CHARS, io)).rejects.toThrow(
+      "HTTP 404",
+    );
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Search backends
+// ---------------------------------------------------------------------------
+
+describe("jardopi-web search", () => {
+  it("parses DDG results, decodes uddg redirects, and drops ads", () => {
+    const items = parseDdgHtml(DDG_HTML, 5);
+    expect(items).toHaveLength(2);
+    expect(items[0]).toEqual({
+      title: "Example & Guide",
+      url: "https://example.com/guide",
+      snippet: "Best guide to examples.",
+    });
+    expect(items[1]?.url).toBe("https://direct.example/page");
+    expect(parseDdgHtml(DDG_HTML, 1)).toHaveLength(1);
+    expect(parseDdgHtml("<html>anomaly page</html>", 5)).toHaveLength(0);
+  });
+
+  it("queries a local SearXNG instance when selected", async () => {
+    const { io, requests } = fakeIO({
+      "http://127.0.0.1:8888/search?q=pi+agent&format=json": {
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          results: [
+            { url: "https://a.example/", title: "A", content: "first" },
+            { url: "https://b.example/", title: "B" },
+            { bogus: true },
+          ],
+        }),
+      },
+    });
+    const items = await searxngSearch("pi agent", 5, "http://127.0.0.1:8888", io);
+    expect(items).toEqual([
+      { title: "A", url: "https://a.example/", snippet: "first" },
+      { title: "B", url: "https://b.example/", snippet: "" },
+    ]);
+    expect(requests[0]?.url).toContain("format=json");
+  });
+
+  it("formats results compactly and explains empty results", () => {
+    const text = formatResults([{ title: "T", url: "https://u.example/", snippet: "s" }]);
+    expect(text).toBe("1. T — https://u.example/\n   s");
+    expect(formatResults([])).toContain("no results");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Config + tool wiring (temp PI_CODING_AGENT_DIR via the harness)
+// ---------------------------------------------------------------------------
+
+describe("jardopi-web config", () => {
+  it("defaults to plain fetch + ddg search with no profile", () => {
+    const h = createHarness();
+    expect(webConfig(h.cwd)).toEqual({
+      fetchBackend: "plain",
+      searchBackend: "ddg",
+      cookieReuse: false,
+    });
+  });
+
+  it("reads backend selection (never keys) from the active profile", () => {
+    const h = createHarness();
+    const profile = {
+      name: "personal",
+      web: { searchBackend: "searxng", searxngUrl: "http://127.0.0.1:8888", cookieReuse: true },
+    };
+    writeProfile(profile as Profile);
+    const config = webConfig(h.cwd);
+    expect(config.searchBackend).toBe("searxng");
+    expect(config.searxngUrl).toBe("http://127.0.0.1:8888");
+    expect(config.cookieReuse).toBe(true);
+    expect(config.fetchBackend).toBe("plain");
+  });
+});
+
+describe("jardopi-web tool", () => {
+  it("registers exactly one tool and loads as an extension", async () => {
+    const h = createHarness();
+    await h.load(extension);
+    expect([...h.tools.keys()]).toEqual(["web"]);
+  });
+
+  it("dispatches op:fetch and op:search through the injected transport", async () => {
+    const h = createHarness();
+    const { io } = fakeIO({
+      "https://site.example/post": { headers: { "content-type": "text/html" }, body: ARTICLE_HTML },
+      "https://html.duckduckgo.com/html/?q=pi%20agent": {
+        headers: { "content-type": "text/html" },
+        body: DDG_HTML,
+      },
+    });
+    registerWeb(h.pi, io);
+
+    const fetched = await h.callTool("web", { op: "fetch", url: "https://site.example/post" });
+    expect(fetched.isError).toBeFalsy();
+    expect(fetched.content[0]?.text).toContain("My Great Article");
+    expect(fetched.details).toMatchObject({ op: "fetch", backend: "plain", status: 200 });
+
+    const searched = await h.callTool("web", { op: "search", query: "pi agent" });
+    expect(searched.isError).toBeFalsy();
+    expect(searched.content[0]?.text).toContain("1. Example & Guide — https://example.com/guide");
+    expect(searched.details).toMatchObject({ op: "search", backend: "ddg", count: 2 });
+  });
+
+  it("surfaces SSRF refusals as tool errors", async () => {
+    const h = createHarness();
+    const { io, requests } = fakeIO({});
+    registerWeb(h.pi, io);
+    const result = await h.callTool("web", {
+      op: "fetch",
+      url: "http://169.254.169.254/latest/meta-data/",
+    });
+    expect(result.isError).toBe(true);
+    expect(result.content[0]?.text).toContain("blocked");
+    expect(requests).toHaveLength(0); // refused before any request went out
+  });
+
+  it("errors on missing url/query", async () => {
+    const h = createHarness();
+    registerWeb(h.pi, fakeIO({}).io);
+    expect((await h.callTool("web", { op: "fetch" })).isError).toBe(true);
+    expect((await h.callTool("web", { op: "search", query: "  " })).isError).toBe(true);
+  });
+
+  it("routes search to SearXNG when the profile selects it", async () => {
+    const h = createHarness();
+    writeProfile({
+      name: "personal",
+      web: { searchBackend: "searxng", searxngUrl: "http://127.0.0.1:8888" },
+    } as Profile);
+    const { io } = fakeIO({
+      "http://127.0.0.1:8888/search?q=x&format=json": {
+        body: JSON.stringify({ results: [{ url: "https://a.example/", title: "A" }] }),
+      },
+    });
+    registerWeb(h.pi, io);
+    const result = await h.callTool("web", { op: "search", query: "x" });
+    expect(result.isError).toBeFalsy();
+    expect(result.details).toMatchObject({ backend: "searxng", count: 1 });
+  });
+
+  it("fails clearly when searxng is selected without a URL", async () => {
+    const h = createHarness();
+    writeProfile({ name: "personal", web: { searchBackend: "searxng" } } as Profile);
+    registerWeb(h.pi, fakeIO({}).io);
+    const result = await h.callTool("web", { op: "search", query: "x" });
+    expect(result.isError).toBe(true);
+    expect(result.content[0]?.text).toContain("searxngUrl");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Crawl4AI tier: install command, lazy spawn, idle reap, session_shutdown
+// ---------------------------------------------------------------------------
+
+interface FakeCrawlProc {
+  killed: boolean;
+  sent: Array<{ id: number; url: string }>;
+  lineHandlers: Array<(line: string) => void>;
+  exitHandlers: Array<() => void>;
+}
+
+/** Fake spawner: answers each request via `respond(url)`, records everything. */
+function fakeCrawler(respond: (url: string) => Record<string, unknown>): {
+  spawner: Crawl4aiSpawner;
+  procs: FakeCrawlProc[];
+} {
+  const procs: FakeCrawlProc[] = [];
+  const spawner: Crawl4aiSpawner = () => {
+    const proc: FakeCrawlProc = { killed: false, sent: [], lineHandlers: [], exitHandlers: [] };
+    procs.push(proc);
+    return {
+      send: (line) => {
+        const request = JSON.parse(line) as { id: number; url: string };
+        proc.sent.push(request);
+        queueMicrotask(() => {
+          const payload = JSON.stringify({ id: request.id, ...respond(request.url) });
+          for (const handler of proc.lineHandlers) handler(payload);
+        });
+      },
+      onLine: (handler) => {
+        proc.lineHandlers.push(handler);
+      },
+      onExit: (handler) => {
+        proc.exitHandlers.push(handler);
+      },
+      kill: () => {
+        proc.killed = true;
+        for (const handler of proc.exitHandlers) handler();
+      },
+    };
+  };
+  return { spawner, procs };
+}
+
+const CRAWL_OK = {
+  ok: true,
+  markdown: "# Crawled Page\n\nRendered body text.",
+  html: "",
+  status: 200,
+  error: "",
+};
+
+function crawlProfile(web: Record<string, unknown>): void {
+  writeProfile({ name: "personal", web } as Profile);
+}
+
+describe("jardopi-web crawl4ai", () => {
+  it("registers no slash command — provisioning is automatic, not a command", async () => {
+    const h = createHarness();
+    await h.load(extension);
+    expect(h.commands.has("crawl4ai-install")).toBe(false);
+    expect(h.commands.size).toBe(0);
+    // still exactly ONE tool (L2)
+    expect([...h.tools.keys()]).toEqual(["web"]);
+  });
+
+  it("installs disk-only: venv → pip install crawl4ai → crawl4ai-setup (browser)", async () => {
+    createHarness(); // temp PI_CODING_AGENT_DIR for crawl4aiPaths()
+    const paths = crawl4aiPaths();
+    const calls: Array<{ command: string; args: string[] }> = [];
+    const exec: ExecLike = (command, args) => {
+      calls.push({ command, args });
+      return Promise.resolve({ stdout: "", stderr: "", code: 0 });
+    };
+    const notes: string[] = [];
+    await runCrawl4aiInstall(exec, paths, (message) => notes.push(message));
+    expect(calls[0]).toEqual({ command: "python3", args: ["--version"] });
+    expect(calls[1]).toEqual({ command: "python3", args: ["-m", "venv", paths.venv] });
+    expect(calls[2]).toEqual({
+      command: paths.python,
+      args: ["-m", "pip", "install", "--quiet", "crawl4ai"],
+    });
+    expect(calls[3]).toEqual({ command: paths.setup, args: [] });
+    expect(calls).toHaveLength(4); // install runs NOTHING beyond provisioning
+    expect(notes.at(-1)).toContain("disk only");
+  });
+
+  it("fails the install clearly when no Python is on PATH", async () => {
+    createHarness();
+    await expect(
+      runCrawl4aiInstall(
+        () => Promise.resolve({ stdout: "", stderr: "", code: 127 }),
+        crawl4aiPaths(),
+        () => {},
+      ),
+    ).rejects.toThrow("Python 3");
+  });
+
+  it("spawns lazily on a Crawl4AI-tier call only, then reuses the process", async () => {
+    const h = createHarness();
+    crawlProfile({ fetchBackend: "crawl4ai" });
+    const { spawner, procs } = fakeCrawler(() => CRAWL_OK);
+    const crawler = new Crawl4aiManager({ spawner, isInstalled: () => true, idleTtlMs: 60_000 });
+    const { io } = fakeIO({
+      "https://html.duckduckgo.com/html/?q=pi%20agent": {
+        headers: { "content-type": "text/html" },
+        body: DDG_HTML,
+      },
+    });
+    registerWeb(h.pi, io, crawler);
+
+    // default tier (ddg search) never launches the crawler
+    const searched = await h.callTool("web", { op: "search", query: "pi agent" });
+    expect(searched.isError).toBeFalsy();
+    expect(procs).toHaveLength(0);
+
+    const first = await h.callTool("web", { op: "fetch", url: "https://js-heavy.example/app" });
+    expect(first.isError).toBeFalsy();
+    expect(first.content[0]?.text).toContain("Crawled Page");
+    expect(first.details).toMatchObject({ op: "fetch", backend: "crawl4ai", status: 200 });
+    expect(procs).toHaveLength(1);
+
+    const second = await h.callTool("web", { op: "fetch", url: "https://js-heavy.example/two" });
+    expect(second.isError).toBeFalsy();
+    expect(procs).toHaveLength(1); // warm process reused, no respawn
+    expect(procs[0]?.sent).toHaveLength(2);
+    crawler.shutdown();
+  });
+
+  it("runs a Crawl4AI-driven SERP when the profile selects it", async () => {
+    const h = createHarness();
+    crawlProfile({ searchBackend: "crawl4ai" });
+    const { spawner, procs } = fakeCrawler(() => ({ ...CRAWL_OK, markdown: "", html: DDG_HTML }));
+    const crawler = new Crawl4aiManager({ spawner, isInstalled: () => true, idleTtlMs: 60_000 });
+    registerWeb(h.pi, fakeIO({}).io, crawler);
+    const result = await h.callTool("web", { op: "search", query: "pi agent" });
+    expect(result.isError).toBeFalsy();
+    expect(result.details).toMatchObject({ op: "search", backend: "crawl4ai", count: 2 });
+    expect(result.content[0]?.text).toContain("https://example.com/guide");
+    expect(procs[0]?.sent[0]?.url).toContain("html.duckduckgo.com");
+    crawler.shutdown();
+  });
+
+  it("reaps the crawler after the idle TTL — no persistent daemon", async () => {
+    createHarness();
+    const { spawner, procs } = fakeCrawler(() => CRAWL_OK);
+    const crawler = new Crawl4aiManager({ spawner, isInstalled: () => true, idleTtlMs: 20 });
+    await crawler.crawl("https://js-heavy.example/app");
+    expect(crawler.running).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    expect(procs[0]?.killed).toBe(true);
+    expect(crawler.running).toBe(false);
+  });
+
+  it("reaps the crawler on session_shutdown", async () => {
+    const h = createHarness();
+    crawlProfile({ fetchBackend: "crawl4ai" });
+    const { spawner, procs } = fakeCrawler(() => CRAWL_OK);
+    const crawler = new Crawl4aiManager({ spawner, isInstalled: () => true, idleTtlMs: 60_000 });
+    registerWeb(h.pi, fakeIO({}).io, crawler);
+    await h.callTool("web", { op: "fetch", url: "https://js-heavy.example/app" });
+    expect(crawler.running).toBe(true);
+    await h.emit("session_shutdown", { type: "session_shutdown" });
+    expect(procs[0]?.killed).toBe(true);
+    expect(crawler.running).toBe(false);
+  });
+
+  it("provisions the installer inline (fake exec) on the first crawl4ai call, then skips", async () => {
+    const h = createHarness();
+    crawlProfile({ fetchBackend: "crawl4ai" });
+    let installed = false;
+    const execCalls: Array<{ command: string; args: string[] }> = [];
+    const exec: ExecLike = (command, args) => {
+      execCalls.push({ command, args });
+      return Promise.resolve({ stdout: "", stderr: "", code: 0 });
+    };
+    const { spawner, procs } = fakeCrawler(() => CRAWL_OK);
+    const crawler = new Crawl4aiManager({
+      spawner,
+      isInstalled: () => installed,
+      idleTtlMs: 60_000,
+      provision: async (_exec, paths, notify) => {
+        await runCrawl4aiInstall(exec, paths, notify);
+        installed = true;
+      },
+    });
+    registerWeb(h.pi, fakeIO({}).io, crawler);
+
+    const first = await h.callTool("web", { op: "fetch", url: "https://js-heavy.example/app" });
+    expect(first.isError).toBeFalsy();
+    expect(first.content[0]?.text).toContain("Crawled Page");
+    // the installer ran venv → pip → setup through the injected fake exec
+    expect(execCalls.map((call) => call.command)).toContain(crawl4aiPaths().python);
+    expect(procs).toHaveLength(1); // crawler spawns only AFTER provisioning
+    // the one-time headline surfaced to the user
+    expect(h.notifications.some((note) => note.message.includes("provisioning crawl4ai"))).toBe(
+      true,
+    );
+    const execCallsAfterFirst = execCalls.length;
+
+    const second = await h.callTool("web", { op: "fetch", url: "https://js-heavy.example/two" });
+    expect(second.isError).toBeFalsy();
+    expect(procs).toHaveLength(1); // warm crawler reused; install NOT repeated
+    expect(procs[0]?.sent).toHaveLength(2);
+    expect(execCalls).toHaveLength(execCallsAfterFirst); // provisioning did not re-run
+    crawler.shutdown();
+  });
+
+  it("single-flights concurrent provisioning — installs once for simultaneous calls", async () => {
+    const h = createHarness();
+    crawlProfile({ fetchBackend: "crawl4ai", searchBackend: "crawl4ai" });
+    let installed = false;
+    let provisionCalls = 0;
+    let resolveGate: (() => void) | undefined;
+    const gate = new Promise<void>((resolve) => {
+      resolveGate = resolve;
+    });
+    const { spawner } = fakeCrawler((url) =>
+      url.includes("duckduckgo") ? { ...CRAWL_OK, markdown: "", html: DDG_HTML } : CRAWL_OK,
+    );
+    const crawler = new Crawl4aiManager({
+      spawner,
+      isInstalled: () => installed,
+      idleTtlMs: 60_000,
+      provision: async () => {
+        provisionCalls += 1;
+        await gate; // hold provisioning open until both calls have arrived
+        installed = true;
+      },
+    });
+    registerWeb(h.pi, fakeIO({}).io, crawler);
+
+    const fetching = h.callTool("web", { op: "fetch", url: "https://js-heavy.example/app" });
+    const searching = h.callTool("web", { op: "search", query: "pi agent" });
+    resolveGate?.();
+    const [fetched, searched] = await Promise.all([fetching, searching]);
+    expect(fetched.isError).toBeFalsy();
+    expect(searched.isError).toBeFalsy();
+    expect(provisionCalls).toBe(1); // both waited on ONE install
+    crawler.shutdown();
+  });
+
+  it("surfaces a provisioning failure, names the install dir, and retries next call", async () => {
+    const h = createHarness();
+    crawlProfile({ fetchBackend: "crawl4ai" });
+    let installed = false;
+    let attempts = 0;
+    const { spawner, procs } = fakeCrawler(() => CRAWL_OK);
+    const crawler = new Crawl4aiManager({
+      spawner,
+      isInstalled: () => installed,
+      idleTtlMs: 60_000,
+      provision: async () => {
+        attempts += 1;
+        if (attempts === 1) throw new Error("pip install crawl4ai failed: network down");
+        installed = true; // the retry succeeds
+      },
+    });
+    registerWeb(h.pi, fakeIO({}).io, crawler);
+
+    const failed = await h.callTool("web", { op: "fetch", url: "https://js-heavy.example/app" });
+    expect(failed.isError).toBe(true);
+    expect(failed.content[0]?.text).toContain("provisioning failed");
+    expect(failed.content[0]?.text).toContain("network down");
+    expect(failed.content[0]?.text).toContain(crawl4aiPaths().root); // names the install location
+    expect(procs).toHaveLength(0); // never spawned on a failed install
+
+    const recovered = await h.callTool("web", { op: "fetch", url: "https://js-heavy.example/two" });
+    expect(recovered.isError).toBeFalsy();
+    expect(attempts).toBe(2); // the next call retried provisioning
+    expect(procs).toHaveLength(1);
+    crawler.shutdown();
+  });
+
+  it("applies the SSRF policy before any URL reaches the crawler", async () => {
+    const h = createHarness();
+    crawlProfile({ fetchBackend: "crawl4ai" });
+    const { spawner, procs } = fakeCrawler(() => CRAWL_OK);
+    const crawler = new Crawl4aiManager({ spawner, isInstalled: () => true });
+    registerWeb(h.pi, fakeIO({}, { "internal.example": ["10.0.0.5"] }).io, crawler);
+    const literal = await h.callTool("web", {
+      op: "fetch",
+      url: "http://169.254.169.254/latest/meta-data/",
+    });
+    expect(literal.isError).toBe(true);
+    expect(literal.content[0]?.text).toContain("blocked");
+    const rebound = await h.callTool("web", { op: "fetch", url: "https://internal.example/" });
+    expect(rebound.isError).toBe(true);
+    expect(rebound.content[0]?.text).toContain("blocked");
+    expect(procs).toHaveLength(0); // refused before any spawn
+  });
+
+  it("surfaces crawler failures as tool errors", async () => {
+    const h = createHarness();
+    crawlProfile({ fetchBackend: "crawl4ai" });
+    const { spawner } = fakeCrawler(() => ({ ...CRAWL_OK, ok: false, error: "net::ERR_FAILED" }));
+    const crawler = new Crawl4aiManager({ spawner, isInstalled: () => true });
+    registerWeb(h.pi, fakeIO({}).io, crawler);
+    const result = await h.callTool("web", { op: "fetch", url: "https://site.example/" });
+    expect(result.isError).toBe(true);
+    expect(result.content[0]?.text).toContain("net::ERR_FAILED");
+    crawler.shutdown();
+  });
+});

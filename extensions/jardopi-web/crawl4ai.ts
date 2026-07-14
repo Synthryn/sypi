@@ -1,0 +1,452 @@
+/**
+ * jardopi-web/crawl4ai — the optional, key-free power backend (T-050).
+ *
+ * Lifecycle contract: the Python venv + headless Chromium under
+ * `<state>/web/crawl4ai` are provisioned AUTOMATICALLY on the first Crawl4AI-tier
+ * call (single-flight, `Crawl4aiManager.ensureProvisioned`) — provisioning is
+ * DISK ONLY, nothing runs. The crawler process then spawns lazily on that same
+ * call, is reaped after an idle TTL and on `session_shutdown`, and is never a
+ * daemon. The default fetch/search tier never touches any of this. The spawner,
+ * installed check, provisioner, and exec are injected seams so every behavior is
+ * testable offline.
+ */
+import { spawn } from "node:child_process";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { stateDir } from "../../core/index.ts";
+import type { PageResult } from "./content.ts";
+import { capChars, htmlToMarkdown, squeezeText } from "./markdown.ts";
+import { DDG_ENDPOINT, parseDdgHtml, type SearchItem } from "./search.ts";
+import { assertResolvedAllowed, assertUrlAllowed, SsrfError, type WebIO } from "./ssrf.ts";
+
+// ---------------------------------------------------------------------------
+// Paths + installed check (all under global state — never a repo, L3)
+// ---------------------------------------------------------------------------
+
+export interface Crawl4aiPaths {
+  /** `<state>/web/crawl4ai` — everything Crawl4AI lives here. */
+  root: string;
+  /** The Python venv directory. */
+  venv: string;
+  /** The venv's python binary (also the installed marker). */
+  python: string;
+  /** The venv's `crawl4ai-setup` console script (installs Playwright Chromium). */
+  setup: string;
+  /** The line-delimited-JSON crawler server script, written at spawn time. */
+  server: string;
+}
+
+/** Resolve every Crawl4AI path under `stateDir("web")/crawl4ai`. */
+export function crawl4aiPaths(): Crawl4aiPaths {
+  const root = join(stateDir("web"), "crawl4ai");
+  const venv = join(root, "venv");
+  return {
+    root,
+    venv,
+    python: join(venv, "bin", "python"),
+    setup: join(venv, "bin", "crawl4ai-setup"),
+    server: join(root, "server.py"),
+  };
+}
+
+/** Installed = the venv's python exists (install is disk-only, so this is it). */
+export function crawl4aiInstalled(): boolean {
+  return existsSync(crawl4aiPaths().python);
+}
+
+// ---------------------------------------------------------------------------
+// Auto-provisioner (venv + browser, run inline on first use — NO keys)
+// ---------------------------------------------------------------------------
+
+/** Exec seam: `pi.exec` in production, a recording fake in tests. */
+export type ExecLike = (
+  command: string,
+  args: string[],
+  options?: { timeout?: number },
+) => Promise<{ stdout: string; stderr: string; code: number }>;
+
+/** Provision seam: build the venv + browser. Default `runCrawl4aiInstall`. */
+export type Provisioner = (
+  exec: ExecLike,
+  paths: Crawl4aiPaths,
+  notify: (message: string) => void,
+) => Promise<void>;
+
+function tail(text: string): string {
+  const trimmed = text.trim();
+  return trimmed.length <= 400 ? trimmed : `…${trimmed.slice(-400)}`;
+}
+
+/**
+ * Build the Crawl4AI venv + headless browser: python3 -m venv → pip install
+ * crawl4ai → crawl4ai-setup (Playwright Chromium). Everything lands under
+ * `paths.root`; nothing is started. Throws with the failing step's stderr.
+ */
+export async function runCrawl4aiInstall(
+  exec: ExecLike,
+  paths: Crawl4aiPaths,
+  notify: (message: string) => void,
+): Promise<void> {
+  let python: string | undefined;
+  for (const candidate of ["python3", "python"]) {
+    try {
+      const probe = await exec(candidate, ["--version"]);
+      if (probe.code === 0) {
+        python = candidate;
+        break;
+      }
+    } catch {
+      // candidate missing entirely — try the next one
+    }
+  }
+  if (python === undefined) {
+    throw new Error("Crawl4AI needs Python 3 on PATH (neither python3 nor python found)");
+  }
+  mkdirSync(paths.root, { recursive: true });
+  notify(`building Python venv at ${paths.venv} …`);
+  const venv = await exec(python, ["-m", "venv", paths.venv], { timeout: 120_000 });
+  if (venv.code !== 0) throw new Error(`venv creation failed: ${tail(venv.stderr)}`);
+  notify("installing crawl4ai into the venv (pip, may take a few minutes) …");
+  const pip = await exec(paths.python, ["-m", "pip", "install", "--quiet", "crawl4ai"], {
+    timeout: 900_000,
+  });
+  if (pip.code !== 0) throw new Error(`pip install crawl4ai failed: ${tail(pip.stderr)}`);
+  notify("installing the headless browser (crawl4ai-setup → Playwright Chromium) …");
+  const setup = await exec(paths.setup, [], { timeout: 900_000 });
+  if (setup.code !== 0) throw new Error(`crawl4ai-setup failed: ${tail(setup.stderr)}`);
+  notify("Crawl4AI installed — disk only; nothing runs until a Crawl4AI-tier call");
+}
+
+// ---------------------------------------------------------------------------
+// Lazy crawler process: line-delimited JSON over stdio, idle-TTL reaped
+// ---------------------------------------------------------------------------
+
+/**
+ * The crawler server: one JSON request per stdin line (`{id, url}`), one JSON
+ * response per stdout line. Each crawl opens and closes its own
+ * AsyncWebCrawler, so Chromium only runs DURING a crawl — between calls the
+ * warm process holds no browser.
+ */
+export const SERVER_PY = `import asyncio
+import json
+import sys
+
+
+async def crawl(url):
+    from crawl4ai import AsyncWebCrawler, CacheMode, CrawlerRunConfig
+    async with AsyncWebCrawler() as crawler:
+        return await crawler.arun(url=url, config=CrawlerRunConfig(cache_mode=CacheMode.BYPASS))
+
+
+for raw in sys.stdin:
+    raw = raw.strip()
+    if not raw:
+        continue
+    request_id = 0
+    try:
+        request = json.loads(raw)
+        request_id = request.get("id", 0)
+        result = asyncio.run(crawl(request["url"]))
+        response = {
+            "id": request_id,
+            "ok": bool(getattr(result, "success", False)),
+            "markdown": str(getattr(result, "markdown", "") or ""),
+            "html": str(getattr(result, "html", "") or ""),
+            "status": int(getattr(result, "status_code", 0) or 0),
+            "error": str(getattr(result, "error_message", "") or ""),
+        }
+    except Exception as exc:
+        response = {"id": request_id, "ok": False, "markdown": "", "html": "", "status": 0, "error": str(exc)}
+    sys.stdout.write(json.dumps(response) + "\\n")
+    sys.stdout.flush()
+`;
+
+/** Minimal process handle; the default is a real child, tests fake it. */
+export interface Crawl4aiProc {
+  send(line: string): void;
+  onLine(handler: (line: string) => void): void;
+  onExit(handler: () => void): void;
+  kill(): void;
+}
+
+export type Crawl4aiSpawner = () => Crawl4aiProc;
+
+/** Spawn the real crawler: write the server script, run it with the venv python. */
+export function defaultSpawner(): Crawl4aiProc {
+  const paths = crawl4aiPaths();
+  mkdirSync(paths.root, { recursive: true });
+  writeFileSync(paths.server, SERVER_PY);
+  const child = spawn(paths.python, [paths.server], { stdio: ["pipe", "pipe", "pipe"] });
+  const lineHandlers: Array<(line: string) => void> = [];
+  let buffer = "";
+  child.stdout?.on("data", (chunk: Buffer) => {
+    buffer += chunk.toString("utf8");
+    let newline = buffer.indexOf("\n");
+    while (newline !== -1) {
+      const line = buffer.slice(0, newline);
+      buffer = buffer.slice(newline + 1);
+      for (const handler of lineHandlers) handler(line);
+      newline = buffer.indexOf("\n");
+    }
+  });
+  return {
+    send: (line) => {
+      child.stdin?.write(`${line}\n`);
+    },
+    onLine: (handler) => {
+      lineHandlers.push(handler);
+    },
+    onExit: (handler) => {
+      child.on("exit", handler);
+    },
+    kill: () => {
+      child.kill();
+    },
+  };
+}
+
+export interface CrawlResult {
+  ok: boolean;
+  markdown: string;
+  html: string;
+  status: number;
+  error: string;
+}
+
+/** Reap the warm crawler after this much idle time (option b in T-050). */
+export const DEFAULT_IDLE_TTL_MS = 300_000;
+
+export interface Crawl4aiManagerOptions {
+  spawner?: Crawl4aiSpawner;
+  idleTtlMs?: number;
+  isInstalled?: () => boolean;
+  provision?: Provisioner;
+}
+
+interface Waiter {
+  resolve: (result: CrawlResult) => void;
+  reject: (error: Error) => void;
+}
+
+/**
+ * Owns the crawler's lifecycle: lazy spawn on first use, request/response
+ * correlation by id, idle-TTL reaping, and explicit shutdown (wired to
+ * `session_shutdown`). Never spawns unless a Crawl4AI-tier call arrives.
+ */
+export class Crawl4aiManager {
+  private proc: Crawl4aiProc | undefined;
+  private nextId = 1;
+  private readonly pending = new Map<number, Waiter>();
+  private idleTimer: ReturnType<typeof setTimeout> | undefined;
+  private provisioning: Promise<void> | undefined;
+  private readonly spawner: Crawl4aiSpawner;
+  private readonly idleTtlMs: number;
+  private readonly isInstalled: () => boolean;
+  private readonly provision: Provisioner;
+
+  constructor(options?: Crawl4aiManagerOptions) {
+    this.spawner = options?.spawner ?? defaultSpawner;
+    this.idleTtlMs = options?.idleTtlMs ?? DEFAULT_IDLE_TTL_MS;
+    this.isInstalled = options?.isInstalled ?? crawl4aiInstalled;
+    this.provision = options?.provision ?? runCrawl4aiInstall;
+  }
+
+  /** True while a crawler process is alive (tests + reap assertions). */
+  get running(): boolean {
+    return this.proc !== undefined;
+  }
+
+  /**
+   * Ensure the venv + headless browser exist, provisioning INLINE on the first
+   * Crawl4AI-tier call. Single-flight: concurrent callers await one shared
+   * provisioning promise. On failure the promise is cleared so the next call
+   * retries; the error names the install location. Returns immediately (no
+   * work) once provisioned.
+   */
+  async ensureProvisioned(exec: ExecLike, notify: (message: string) => void): Promise<void> {
+    if (this.isInstalled()) return;
+    if (this.provisioning === undefined) {
+      const paths = crawl4aiPaths();
+      notify("provisioning crawl4ai (one-time, ~2-3 min)…");
+      this.provisioning = this.provision(exec, paths, notify)
+        .catch((error: unknown) => {
+          const detail = error instanceof Error ? error.message : String(error);
+          throw new Error(
+            `crawl4ai provisioning failed: ${detail} (install dir: ${paths.root}; ` +
+              "the next crawl4ai call retries)",
+          );
+        })
+        .finally(() => {
+          this.provisioning = undefined;
+        });
+    }
+    await this.provisioning;
+  }
+
+  /** Crawl one URL, spawning the crawler lazily on this first-tier call. */
+  async crawl(url: string, signal?: AbortSignal): Promise<CrawlResult> {
+    if (!this.isInstalled()) {
+      throw new Error(
+        "crawl4ai backend selected but not provisioned — provisioning runs " +
+          "automatically on the first crawl4ai call (a local Python venv + headless " +
+          `Chromium under ${crawl4aiPaths().root}, disk-only until used, no API keys). ` +
+          "Or drop web.fetchBackend/web.searchBackend from the profile to use the " +
+          "built-in key-free default.",
+      );
+    }
+    const proc = this.ensureProc();
+    if (this.idleTimer !== undefined) {
+      clearTimeout(this.idleTimer);
+      this.idleTimer = undefined;
+    }
+    const id = this.nextId;
+    this.nextId += 1;
+    try {
+      return await new Promise<CrawlResult>((resolve, reject) => {
+        this.pending.set(id, { resolve, reject });
+        if (signal !== undefined) {
+          signal.addEventListener(
+            "abort",
+            () => {
+              if (this.pending.delete(id)) reject(new Error("crawl aborted"));
+            },
+            { once: true },
+          );
+        }
+        proc.send(JSON.stringify({ id, url }));
+      });
+    } finally {
+      this.pending.delete(id);
+      this.scheduleReap();
+    }
+  }
+
+  /** Kill the crawler (idle reap, session_shutdown) and fail anything pending. */
+  shutdown(): void {
+    if (this.idleTimer !== undefined) {
+      clearTimeout(this.idleTimer);
+      this.idleTimer = undefined;
+    }
+    const proc = this.proc;
+    this.proc = undefined;
+    const waiting = [...this.pending.values()];
+    this.pending.clear();
+    for (const waiter of waiting) waiter.reject(new Error("crawl4ai crawler shut down"));
+    proc?.kill();
+  }
+
+  private ensureProc(): Crawl4aiProc {
+    if (this.proc !== undefined) return this.proc;
+    const proc = this.spawner();
+    proc.onLine((line) => {
+      this.handleLine(line);
+    });
+    proc.onExit(() => {
+      if (this.proc === proc) this.proc = undefined;
+      if (this.idleTimer !== undefined) {
+        clearTimeout(this.idleTimer);
+        this.idleTimer = undefined;
+      }
+      const waiting = [...this.pending.values()];
+      this.pending.clear();
+      for (const waiter of waiting) waiter.reject(new Error("crawl4ai crawler exited"));
+    });
+    this.proc = proc;
+    return proc;
+  }
+
+  private handleLine(line: string): void {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(line);
+    } catch {
+      return; // stray non-JSON output (warnings etc.) — ignore
+    }
+    if (typeof parsed !== "object" || parsed === null) return;
+    const record = parsed as Record<string, unknown>;
+    const id = record["id"];
+    if (typeof id !== "number") return;
+    const waiter = this.pending.get(id);
+    if (waiter === undefined) return;
+    this.pending.delete(id);
+    waiter.resolve({
+      ok: record["ok"] === true,
+      markdown: typeof record["markdown"] === "string" ? record["markdown"] : "",
+      html: typeof record["html"] === "string" ? record["html"] : "",
+      status: typeof record["status"] === "number" ? record["status"] : 0,
+      error: typeof record["error"] === "string" ? record["error"] : "",
+    });
+  }
+
+  private scheduleReap(): void {
+    if (this.proc === undefined || this.pending.size > 0) return;
+    if (this.idleTimer !== undefined) clearTimeout(this.idleTimer);
+    const timer = setTimeout(() => {
+      this.shutdown();
+    }, this.idleTtlMs);
+    timer.unref();
+    this.idleTimer = timer;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Crawl4AI-tier backends (same SSRF policy up front; see caveat below)
+// ---------------------------------------------------------------------------
+
+/**
+ * Fetch via the crawler. The SSRF policy runs BEFORE the URL reaches the
+ * browser (static checks + DNS re-validation); redirects followed inside the
+ * headless browser cannot be re-validated per hop — that guarantee is only for
+ * the default `plain` tier, which is why Crawl4AI stays opt-in.
+ */
+export async function crawl4aiFetchPage(
+  rawUrl: string,
+  maxChars: number,
+  io: WebIO,
+  crawler: Crawl4aiManager,
+  signal?: AbortSignal,
+): Promise<PageResult> {
+  let url: URL;
+  try {
+    url = new URL(rawUrl);
+  } catch {
+    throw new SsrfError(`blocked: "${rawUrl}" is not a valid absolute URL`);
+  }
+  assertUrlAllowed(url);
+  await assertResolvedAllowed(url, io.resolve);
+  const result = await crawler.crawl(url.toString(), signal);
+  if (!result.ok) {
+    const detail = result.error === "" ? "" : `: ${result.error}`;
+    throw new Error(`crawl4ai could not fetch ${url.toString()}${detail}`);
+  }
+  const body =
+    result.markdown.trim() === "" ? htmlToMarkdown(result.html) : squeezeText(result.markdown);
+  const capped = capChars(body, maxChars);
+  return {
+    url: url.toString(),
+    status: result.status,
+    contentType: "html",
+    markdown: `${url.toString()}\n\n${capped.text}`,
+    truncated: capped.truncated,
+    totalChars: capped.totalChars,
+  };
+}
+
+/** Crawl4AI-driven SERP: render the DDG HTML endpoint in the browser, parse it. */
+export async function crawl4aiSearch(
+  query: string,
+  limit: number,
+  io: WebIO,
+  crawler: Crawl4aiManager,
+  signal?: AbortSignal,
+): Promise<SearchItem[]> {
+  const target = new URL(`${DDG_ENDPOINT}?q=${encodeURIComponent(query)}`);
+  assertUrlAllowed(target);
+  await assertResolvedAllowed(target, io.resolve);
+  const result = await crawler.crawl(target.toString(), signal);
+  if (!result.ok) {
+    const detail = result.error === "" ? "" : `: ${result.error}`;
+    throw new Error(`crawl4ai search failed${detail}`);
+  }
+  return parseDdgHtml(result.html, limit);
+}
