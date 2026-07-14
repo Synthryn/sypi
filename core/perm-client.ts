@@ -7,7 +7,7 @@
  * The interactive prompt + parser-aware bash analysis live in
  * jardopi-permissions; this client stays small and dependency-free.
  */
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { activeProfile, readProfile, rulesetFor } from "./profile.ts";
 import { stateDir } from "./paths.ts";
@@ -78,6 +78,14 @@ function commandMatches(glob: string, command: string): boolean {
   return commandGlobToRegExp(glob.endsWith("*") ? glob : `${glob}*`).test(command);
 }
 
+/**
+ * Public command-glob matcher (prefix-tolerant, `*` crosses spaces and `/`).
+ * Used by jardopi-permissions' semantic guard for custom per-profile patterns.
+ */
+export function commandGlobMatches(glob: string, command: string): boolean {
+  return commandMatches(glob, command);
+}
+
 /** Does a single rule match a query? */
 export function ruleMatches(rule: PermissionRule, query: PermissionQuery): boolean {
   if (rule.tool !== undefined && rule.tool !== "*" && rule.tool !== query.tool) return false;
@@ -137,6 +145,27 @@ export function loadRuleset(name: string): PermissionRule[] {
     }
   }
   return rules;
+}
+
+/** Names of all ruleset files on disk (sorted). */
+export function listRulesets(): string[] {
+  try {
+    return readdirSync(stateDir("permissions"))
+      .filter((f) => f.endsWith(".jsonl"))
+      .map((f) => f.slice(0, -".jsonl".length))
+      .toSorted();
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Overwrite a ruleset file with `rules` (full-file rewrite, JSONL). Unlike an
+ * append, this can remove or replace rules — the interactive editor needs it.
+ */
+export function writeRuleset(name: string, rules: readonly PermissionRule[]): void {
+  const body = rules.map((rule) => JSON.stringify(rule)).join("\n");
+  writeFileSync(rulesetPath(name), rules.length > 0 ? `${body}\n` : "");
 }
 
 /**

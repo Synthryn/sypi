@@ -30,6 +30,8 @@ export interface Profile {
   prompt?: string;
   /** Preferred model, e.g. "anthropic/claude-...". */
   model?: string;
+  /** TUI theme name applied at session start (jardopi-statusline; default "maple"). */
+  theme?: string;
 }
 
 export interface JardopiState {

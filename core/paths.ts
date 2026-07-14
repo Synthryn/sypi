@@ -50,6 +50,24 @@ export function projectDir(sub: string, cwd: string): string {
   return dir;
 }
 
+/** Root of every per-session scratch dir: `<home>/jardopi/scratch`. */
+export function scratchRoot(): string {
+  return stateDir("scratch");
+}
+
+/**
+ * Per-session throwaway scratch dir, created on demand:
+ * `<home>/jardopi/scratch/<session>`. The session component is reduced to a
+ * single safe path segment so a caller can never escape the scratch root.
+ */
+export function scratchDir(session: string): string {
+  const safe = basename(session).replace(/[^a-zA-Z0-9._-]/g, "_");
+  const segment = safe === "" || safe === "." || safe === ".." ? "default" : safe;
+  const dir = join(scratchRoot(), segment);
+  mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
 /**
  * Explicit user-created project override dir (`<cwd>/.pi/jardopi`) — the ONE
  * in-repo path jardopi honors. Returns undefined when absent; never creates it.
