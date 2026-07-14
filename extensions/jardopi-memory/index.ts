@@ -7,7 +7,9 @@
  * shared `global` namespace), embedded with bge-small-en-v1.5, and stored in a
  * single sqlite-vec file under `~/.pi/agent/jardopi/memory/`. Nothing is ever
  * written into the user's repo (L3). The store/embedder are injected so the
- * whole surface is testable without a model download.
+ * whole surface is testable without a model download. A human-facing `/memory`
+ * command (bare = list recent · `<query>` = search · `forget <id>` = delete)
+ * shares the same store closure, so tool and command never diverge (T-051).
  */
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
@@ -15,7 +17,13 @@ import { Type } from "typebox";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { projectSlug, stateDir } from "../../core/index.ts";
 import { BGE_SMALL_DIM, createFastEmbedder, type Embedder } from "./embed.ts";
-import { GLOBAL_NAMESPACE, type MemoryStore, type SearchHit, SqliteVecStore } from "./store.ts";
+import {
+  GLOBAL_NAMESPACE,
+  type MemoryRecord,
+  type MemoryStore,
+  type SearchHit,
+  SqliteVecStore,
+} from "./store.ts";
 
 /** How many notes the context hook injects per turn. */
 export const RETRIEVE_K = 3;
@@ -23,6 +31,10 @@ export const RETRIEVE_K = 3;
 export const INJECT_FLOOR = 0.1;
 /** Marks injected notes so they're recognizable in the transcript. */
 export const MEMORY_MARKER = "⟦jardopi-memory⟧";
+/** How many recent notes bare `/memory` lists. */
+export const LIST_LIMIT = 10;
+/** Result cap for `/memory <query>` (matches the tool's search default). */
+export const SEARCH_K = 5;
 
 export interface MemoryDeps {
   store: MemoryStore;
@@ -67,6 +79,12 @@ export async function opSearch(
 ): Promise<SearchHit[]> {
   const vector = await deps.embedder.embedQuery(query);
   return deps.store.search(namespacesFor(cwd), vector, k);
+}
+
+/** Recent notes across the project + global namespaces, newest first, capped. */
+export function opList(deps: MemoryDeps, cwd: string, limit: number): MemoryRecord[] {
+  const notes = namespacesFor(cwd).flatMap((namespace) => deps.store.list(namespace));
+  return notes.toSorted((a, b) => b.createdAt - a.createdAt).slice(0, Math.max(0, limit));
 }
 
 /** Forget one fact by id. */
@@ -165,7 +183,12 @@ function fail(message: string): {
   return { content: [{ type: "text", text: message }], details: undefined, isError: true };
 }
 
-/** Wire the `memory` tool + context hook onto Pi, using injected deps. */
+/** One compact line per note: id + text. Shared by /memory list + search. */
+function formatMemoryLine(note: { id: string; text: string }): string {
+  return `${note.id}  ${note.text}`;
+}
+
+/** Wire the `memory` tool + `/memory` command + context hook onto Pi, using injected deps. */
 export function registerMemory(pi: ExtensionAPI, getDeps: () => Promise<MemoryDeps>): void {
   pi.registerTool({
     name: "memory",
@@ -203,6 +226,40 @@ export function registerMemory(pi: ExtensionAPI, getDeps: () => Promise<MemoryDe
         op: "forget",
         count: removed ? 1 : 0,
       });
+    },
+  });
+
+  // Human-facing /memory — shares the one `getDeps` closure (same store/db) with
+  // the tool above, so command and tool never diverge (T-051 pattern).
+  pi.registerCommand("memory", {
+    description: "List, search, or forget memories: /memory [<query> | forget <id>]",
+    handler: async (args, ctx): Promise<void> => {
+      const trimmed = args.trim();
+      const deps = await getDeps();
+      if (trimmed === "") {
+        const notes = opList(deps, ctx.cwd, LIST_LIMIT);
+        ctx.ui.notify(
+          notes.length === 0 ? "no memories" : notes.map(formatMemoryLine).join("\n"),
+          "info",
+        );
+        return;
+      }
+      const [keyword, ...rest] = trimmed.split(/\s+/);
+      if (keyword?.toLowerCase() === "forget") {
+        const id = rest.join(" ").trim();
+        if (id === "") {
+          ctx.ui.notify("usage: /memory forget <id>", "error");
+          return;
+        }
+        const removed = opForget(deps, id);
+        ctx.ui.notify(removed ? `forgot ${id}` : `no note with id ${id}`, "info");
+        return;
+      }
+      const hits = await opSearch(deps, ctx.cwd, trimmed, SEARCH_K);
+      ctx.ui.notify(
+        hits.length === 0 ? "no matching notes" : hits.map(formatMemoryLine).join("\n"),
+        "info",
+      );
     },
   });
 

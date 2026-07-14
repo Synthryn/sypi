@@ -8,11 +8,13 @@ import { GLOBAL_NAMESPACE, InMemoryStore, SqliteVecStore } from "./store.ts";
 import extension, {
   formatInjection,
   lastUserText,
+  LIST_LIMIT,
   MEMORY_MARKER,
   type MemoryDeps,
   namespacesFor,
   opAdd,
   opForget,
+  opList,
   opSearch,
   registerMemory,
   RETRIEVE_K,
@@ -184,5 +186,94 @@ describe("jardopi-memory tool + hook wiring", () => {
   it("loads as an extension without throwing", async () => {
     const h = createHarness();
     await expect(h.load(extension)).resolves.toBeUndefined();
+  });
+});
+
+describe("jardopi-memory opList", () => {
+  it("merges project + global namespaces, newest first, capped at the limit", async () => {
+    const deps = memDeps();
+    const [proj, glob] = namespacesFor("/repo/app");
+    expect(proj).toBeDefined();
+    expect(glob).toBeDefined();
+    if (proj === undefined || glob === undefined) return;
+    const [vec] = await deps.embedder.embedDocuments(["seed"]);
+    expect(vec).toBeDefined();
+    if (vec === undefined) return;
+    deps.store.add({ id: "a", namespace: proj, text: "oldest", createdAt: 1 }, vec);
+    deps.store.add({ id: "b", namespace: glob, text: "middle", createdAt: 2 }, vec);
+    deps.store.add({ id: "c", namespace: proj, text: "newest", createdAt: 3 }, vec);
+    expect(opList(deps, "/repo/app", 2).map((n) => n.id)).toEqual(["c", "b"]);
+    // A different project sees only the shared global note.
+    expect(opList(deps, "/repo/other", 10).map((n) => n.id)).toEqual(["b"]);
+  });
+});
+
+describe("jardopi-memory /memory command", () => {
+  it("bare /memory lists a note saved via the memory tool (one shared store)", async () => {
+    const h = createHarness();
+    const deps = memDeps();
+    registerMemory(h.pi, async () => deps);
+    const add = await h.callTool("memory", { op: "add", text: FACTS[0] });
+    const id = (add.details as { id: string }).id;
+    await h.runCommand("memory");
+    const shown = h.notifications.at(-1)?.message ?? "";
+    expect(shown).toContain(id);
+    expect(shown).toContain("Deploy to production");
+  });
+
+  it("bare /memory caps the recent list at LIST_LIMIT", async () => {
+    const h = createHarness();
+    const deps = memDeps();
+    registerMemory(h.pi, async () => deps);
+    for (let i = 0; i < LIST_LIMIT + 3; i += 1) {
+      await h.callTool("memory", { op: "add", text: `note number ${i}` });
+    }
+    await h.runCommand("memory");
+    const shown = h.notifications.at(-1)?.message ?? "";
+    expect(shown.split("\n")).toHaveLength(LIST_LIMIT);
+  });
+
+  it("bare /memory on an empty store reports no memories", async () => {
+    const h = createHarness();
+    registerMemory(h.pi, async () => memDeps());
+    await h.runCommand("memory");
+    expect(h.notifications.at(-1)?.message).toBe("no memories");
+  });
+
+  it("/memory <query> semantically searches the shared store", async () => {
+    const h = createHarness();
+    const deps = memDeps();
+    registerMemory(h.pi, async () => deps);
+    for (const fact of FACTS) await h.callTool("memory", { op: "add", text: fact });
+    await h.runCommand("memory", "how do I deploy to production");
+    expect(h.notifications.at(-1)?.message).toContain("Deploy to production");
+  });
+
+  it("/memory forget <id> deletes from the store the tool shares", async () => {
+    const h = createHarness();
+    const deps = memDeps();
+    registerMemory(h.pi, async () => deps);
+    const add = await h.callTool("memory", { op: "add", text: FACTS[0] });
+    const id = (add.details as { id: string }).id;
+    await h.runCommand("memory", `forget ${id}`);
+    expect(h.notifications.at(-1)?.message).toBe(`forgot ${id}`);
+    // The tool shares the same store — the note is gone from its search too.
+    const search = await h.callTool("memory", { op: "search", query: "deploy to production" });
+    expect(search.content[0]?.text).not.toContain("Deploy to production");
+  });
+
+  it("/memory forget with no id reports usage as an error", async () => {
+    const h = createHarness();
+    registerMemory(h.pi, async () => memDeps());
+    await h.runCommand("memory", "forget");
+    expect(h.notifications.at(-1)?.level).toBe("error");
+    expect(h.notifications.at(-1)?.message).toContain("usage");
+  });
+
+  it("/memory forget <unknown> reports no matching note", async () => {
+    const h = createHarness();
+    registerMemory(h.pi, async () => memDeps());
+    await h.runCommand("memory", "forget nope");
+    expect(h.notifications.at(-1)?.message).toBe("no note with id nope");
   });
 });
