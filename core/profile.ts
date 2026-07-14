@@ -16,12 +16,20 @@ import {
   type FSWatcher,
 } from "node:fs";
 import { join } from "node:path";
+import { Type } from "typebox";
+import { Check } from "typebox/value";
 import { projectOverrideDir, statePath, stateDir } from "./paths.ts";
+
+/** On/off gate over a set of names: `enabled` is a whitelist when present, else `disabled` subtracts. */
+export interface ToggleGate {
+  enabled?: string[];
+  disabled?: string[];
+}
 
 export interface Profile {
   name: string;
   /** Extension gating: `enabled` acts as a whitelist when present, else `disabled` subtracts. */
-  extensions?: { enabled?: string[]; disabled?: string[] };
+  extensions?: ToggleGate;
   /** Permission ruleset name (jardopi/permissions/<name>.jsonl). */
   permissions?: string;
   /** MCP server configs active under this profile. */
@@ -32,7 +40,35 @@ export interface Profile {
   model?: string;
   /** TUI theme name applied at session start (jardopi-statusline; default "maple"). */
   theme?: string;
+  /** Skill gating (jardopi-skills), same semantics as `extensions` (T-085). */
+  skills?: ToggleGate;
+  /** Subagent preset name (jardopi-subagents; overrides the stored preset when set, T-085). */
+  subagentPreset?: string;
+  /** Default thinking level (jardopi-effort; a live /effort choice wins over it, T-085). */
+  effort?: string;
 }
+
+const GATE_SCHEMA = Type.Object({
+  enabled: Type.Optional(Type.Array(Type.String())),
+  disabled: Type.Optional(Type.Array(Type.String())),
+});
+
+/**
+ * Everything in a profile file except `name` (which is the filename). Unknown
+ * extra keys are allowed (forward-compatible); a known key with the wrong
+ * shape makes the whole profile invalid.
+ */
+const PROFILE_BODY_SCHEMA = Type.Object({
+  extensions: Type.Optional(GATE_SCHEMA),
+  permissions: Type.Optional(Type.String()),
+  mcp: Type.Optional(Type.Record(Type.String(), Type.Unknown())),
+  prompt: Type.Optional(Type.String()),
+  model: Type.Optional(Type.String()),
+  theme: Type.Optional(Type.String()),
+  skills: Type.Optional(GATE_SCHEMA),
+  subagentPreset: Type.Optional(Type.String()),
+  effort: Type.Optional(Type.String()),
+});
 
 export interface JardopiState {
   activeProfile?: string;
@@ -98,11 +134,11 @@ export function listProfiles(): string[] {
   }
 }
 
-/** Read one profile; undefined when the file is missing or invalid. */
+/** Read one profile; undefined when the file is missing or fails schema validation. */
 export function readProfile(name: string): Profile | undefined {
   try {
     const parsed: unknown = JSON.parse(readFileSync(profilePath(name), "utf8"));
-    if (typeof parsed === "object" && parsed !== null) {
+    if (Check(PROFILE_BODY_SCHEMA, parsed)) {
       return { name, ...(parsed as Omit<Profile, "name">) };
     }
   } catch {
@@ -117,14 +153,38 @@ export function writeProfile(profile: Profile): void {
   writeFileSync(profilePath(name), `${JSON.stringify(body, null, 2)}\n`);
 }
 
+/** Does a gate allow a name? Default (no gate / empty gate): yes. */
+export function gateAllows(gate: ToggleGate | undefined, name: string): boolean {
+  if (gate === undefined) return true;
+  if (gate.enabled !== undefined) return gate.enabled.includes(name);
+  if (gate.disabled !== undefined) return !gate.disabled.includes(name);
+  return true;
+}
+
+/**
+ * Return a gate with `name` explicitly turned on or off, preserving the gate's
+ * mode: a whitelist gate edits `enabled`, otherwise `disabled` is edited.
+ */
+export function setGateEntry(
+  gate: ToggleGate | undefined,
+  name: string,
+  enabled: boolean,
+): ToggleGate {
+  if (gate?.enabled !== undefined) {
+    const next = enabled
+      ? [...new Set([...gate.enabled, name])].toSorted()
+      : gate.enabled.filter((entry) => entry !== name);
+    return { ...gate, enabled: next };
+  }
+  const disabled = new Set(gate?.disabled ?? []);
+  if (enabled) disabled.delete(name);
+  else disabled.add(name);
+  return { ...gate, disabled: [...disabled].toSorted() };
+}
+
 /** Is an extension enabled under the active profile? Default: yes. */
 export function isEnabled(extension: string, cwd?: string): boolean {
-  const profile = readProfile(activeProfile(cwd));
-  if (profile?.extensions === undefined) return true;
-  const { enabled, disabled } = profile.extensions;
-  if (enabled !== undefined) return enabled.includes(extension);
-  if (disabled !== undefined) return !disabled.includes(extension);
-  return true;
+  return gateAllows(readProfile(activeProfile(cwd))?.extensions, extension);
 }
 
 /** Permission ruleset name for a profile (default ruleset when unset). */
