@@ -59,6 +59,7 @@
       "extensions/jardopi-hashline/index.ts",
       "extensions/jardopi-mcp/index.ts",
       "extensions/jardopi-memory/index.ts",
+      "extensions/jardopi-openrouter/index.ts",
       "extensions/jardopi-permissions/index.ts",
       "extensions/jardopi-profile/index.ts",
       "extensions/jardopi-prompt/index.ts",
