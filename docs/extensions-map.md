@@ -46,6 +46,31 @@ host install, never bundled.
 | jardopi-view              | 4    | markdown                                 | —                                   |                                           |
 | jardopi-xai-oauth         | 4    | oauth-device, paths                      | —                                   |                                           |
 
+## Picker UI convention (T-089)
+
+**Finding:** Pi does support anchored, native-style extension pickers — this was not a Pi
+limitation. `ctx.ui.custom()`'s `overlay` option (`ExtensionUIContext.custom`,
+`node_modules/@earendil-works/pi-coding-agent/dist/core/extensions/types.d.ts`) defaults to
+`false`, and `false` is exactly the code path Pi's own builtins use: `interactive-mode.js`'s
+`showSelector()` — the shared helper behind `/model`, `/permissions`, `/settings`, etc. —
+clears the editor container and mounts the picker component in its place
+(`this.editorContainer.clear(); this.editorContainer.addChild(component); this.ui.setFocus
+(component)`), and `showExtensionCustom()` (the implementation behind `ctx.ui.custom`) runs the
+identical branch when `overlay` is falsy. `overlay: true` instead calls `TUI.showOverlay()`
+with `OverlayOptions` (`node_modules/@earendil-works/pi-tui/dist/tui.d.ts`) — a
+centered/anchored-by-`anchor:`-option floating pane composited over existing content, which is
+what produced the "opens in the center of the screen" complaint.
+
+**Fix:** every jardopi `SelectList`-style picker (`/effort`, `/profile` incl. its profile
+editor, `/skills`, `/agents`) now calls `ctx.ui.custom(factory, { overlay: false })` instead of
+`{ overlay: true }`, so they render anchored above the prompt exactly like native `/model` —
+no core helper was added since the change is a one-flag flip at each of the four call sites,
+not shared logic. `jardopi-permissions`'s `/permissions` was already out of this family (it
+uses `ctx.ui.select`/`ctx.ui.input`, Pi's own native dialog primitives, not a jardopi
+`SelectList` overlay) and needed no change. `jardopi-ask`'s multi-question form (`overlay:
+true`, custom `overlayOptions` sizing) is a deliberately different UI — a floating form, not a
+single-select list mimicking a builtin picker — and stays an overlay by design.
+
 **Self-seeding on first session (formerly done by `jardopi install`):**
 
 - `jardopi-profile` seeds `~/.pi/agent/jardopi/profiles/{personal,work}.json` + `state.json`.
