@@ -1,104 +1,834 @@
-import { writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { mkdtempSync } from "node:fs";
+import type { RawMessageStreamEvent } from "@anthropic-ai/sdk/resources/messages";
+import type {
+  Api,
+  AssistantMessage,
+  AssistantMessageEvent,
+  Context,
+  Message,
+  Model,
+  Tool,
+} from "@earendil-works/pi-ai/compat";
+import { Type } from "typebox";
+import { beforeEach, describe, expect, it } from "vitest";
 import { createHarness, type Harness } from "../../test/harness.ts";
-import extension, {
-  billingHeaders,
-  CC_BETA,
-  CC_SYSTEM_PROMPT,
-  isAnthropicOAuth,
-  rewritePayload,
-} from "./index.ts";
+import extension, { buildProviderConfig, collectAnthropicModels } from "./index.ts";
+import {
+  AUTHORIZE_URL,
+  CLIENT_ID,
+  ensureClaudeCodeSymlink,
+  isClaudeOAuthAccessToken,
+  loginAnthropic,
+  makeAuthorizeUrl,
+  parseAuthInput,
+  REDIRECT_URI,
+  refreshAnthropicToken,
+  SCOPES,
+  TOKEN_URL,
+  USER_AGENT,
+  type AuthTransport,
+  type CallbackServer,
+} from "./auth.ts";
+import {
+  convertPiMessagesToAnthropic,
+  convertPiToolsToAnthropic,
+  toClaudeCodeToolName,
+} from "./convert.ts";
+import { buildAnthropicSystemPrompt, CLAUDE_CODE_IDENTITY, sanitizeSystemText } from "./prompt.ts";
+import { loadTokens, tokensPath, type AnthropicCredentials } from "./store.ts";
+import {
+  buildAnthropicOAuthStream,
+  makeDefaultHeaders,
+  REQUIRED_OAUTH_BETAS,
+  type StreamClientConfig,
+  type StreamDeps,
+  type StreamRequest,
+} from "./stream.ts";
 
-function serialize(value: unknown): string {
-  return JSON.stringify(value);
+const OAT = "sk-ant-oat01-test-access";
+
+const failingFetch: typeof fetch = () => Promise.reject(new Error("offline"));
+
+interface RecordedFetch {
+  url: string;
+  init: RequestInit;
 }
 
-describe("jardopi-anthropic-billing", () => {
-  let h: Harness;
+function scriptedFetch(
+  responses: Array<{ status: number; body: unknown }>,
+  seen: RecordedFetch[],
+): typeof fetch {
+  return (input, init) => {
+    seen.push({ url: String(input), init: init ?? {} });
+    const next = responses.shift();
+    if (next === undefined) throw new Error("scripted fetch exhausted");
+    return Promise.resolve(
+      new Response(JSON.stringify(next.body), {
+        status: next.status,
+        headers: { "x-should-retry": "false" },
+      }),
+    );
+  };
+}
 
+function transport(overrides: AuthTransport): AuthTransport {
+  return {
+    now: () => 1_000_000,
+    random: (size) => Buffer.alloc(size, 7),
+    sleep: () => Promise.resolve(),
+    home: mkdtempSync(join(tmpdir(), "jardopi-anthropic-home-")),
+    ...overrides,
+  };
+}
+
+function bodyOf(record: RecordedFetch): Record<string, unknown> {
+  return JSON.parse(String(record.init.body)) as Record<string, unknown>;
+}
+
+const EXPECTED_STATE = Buffer.alloc(16, 7).toString("hex");
+
+function fakeCallbackServer(code: string): (state: string) => Promise<CallbackServer> {
+  return (state) =>
+    Promise.resolve({
+      redirectUri: "http://localhost:53692/callback",
+      wait: () => Promise.resolve(`http://localhost:53692/callback?code=${code}&state=${state}`),
+      cancel: () => {},
+    });
+}
+
+describe("first-party identity constants (L6)", () => {
+  it("pins Anthropic's official client id, endpoints, and UA", () => {
+    expect(CLIENT_ID).toBe("9d1c250a-e61b-44d9-88ed-5944d1962f5e");
+    expect(AUTHORIZE_URL).toBe("https://claude.ai/oauth/authorize");
+    expect(TOKEN_URL).toBe("https://platform.claude.com/v1/oauth/token");
+    expect(REDIRECT_URI).toBe("https://platform.claude.com/oauth/code/callback");
+    expect(USER_AGENT).toBe("claude-code/2.1.97");
+    expect(REQUIRED_OAUTH_BETAS).toContain("oauth-2025-04-20");
+    expect(REQUIRED_OAUTH_BETAS).toContain("claude-code-20250219");
+    const everything = JSON.stringify({ CLIENT_ID, AUTHORIZE_URL, TOKEN_URL, SCOPES, USER_AGENT });
+    expect(everything.toLowerCase()).not.toContain("jardopi");
+  });
+
+  it("detects Claude subscription OAuth tokens", () => {
+    expect(isClaudeOAuthAccessToken(OAT)).toBe(true);
+    expect(isClaudeOAuthAccessToken("sk-ant-api03-key")).toBe(false);
+  });
+});
+
+describe("login flow", () => {
+  let h: Harness;
   beforeEach(() => {
     h = createHarness();
-    delete process.env["ANTHROPIC_CLI_VERSION"];
-  });
-  afterEach(() => {
-    delete process.env["ANTHROPIC_CLI_VERSION"];
   });
 
-  it("builds first-party headers and never leaks jardopi", () => {
-    const headers = billingHeaders("1.2.3", { "anthropic-beta": "existing-flag" });
-    expect(headers["user-agent"]).toBe("claude-cli/1.2.3 (external, cli)");
+  it("runs browser login via the local callback and exchanges the code", async () => {
+    const seen: RecordedFetch[] = [];
+    const fetchImpl = scriptedFetch(
+      [{ status: 200, body: { access_token: OAT, refresh_token: "rt-1", expires_in: 3600 } }],
+      seen,
+    );
+    const shown: string[] = [];
+    const creds = await loginAnthropic(
+      {
+        onAuth: (info) => shown.push(info.url),
+        onPrompt: () => Promise.reject(new Error("prompt should not be needed")),
+      },
+      transport({ fetchImpl, openCallbackServer: fakeCallbackServer("authcode") }),
+    );
+
+    expect(creds).toEqual({
+      access: OAT,
+      refresh: "rt-1",
+      expires: 1_000_000 + 3_600_000 - 300_000,
+    });
+
+    const authorize = new URL(shown[0] ?? "");
+    expect(shown).toHaveLength(1);
+    expect(`${authorize.origin}${authorize.pathname}`).toBe(AUTHORIZE_URL);
+    expect(authorize.searchParams.get("client_id")).toBe(CLIENT_ID);
+    expect(authorize.searchParams.get("code")).toBe("true");
+    expect(authorize.searchParams.get("scope")).toBe(SCOPES);
+    expect(authorize.searchParams.get("code_challenge_method")).toBe("S256");
+    expect(authorize.searchParams.get("state")).toBe(EXPECTED_STATE);
+    expect(authorize.searchParams.get("redirect_uri")).toBe("http://localhost:53692/callback");
+
+    expect(seen[0]?.url).toBe(TOKEN_URL);
+    const body = bodyOf(seen[0] ?? { url: "", init: {} });
+    expect(body).toEqual({
+      grant_type: "authorization_code",
+      client_id: CLIENT_ID,
+      code: "authcode",
+      state: EXPECTED_STATE,
+      redirect_uri: "http://localhost:53692/callback",
+      code_verifier: Buffer.alloc(32, 7).toString("base64url"),
+    });
+    expect(JSON.stringify(body).toLowerCase()).not.toContain("jardopi");
+
+    // Tokens land in the jardopi store (temp PI_CODING_AGENT_DIR) with 0600.
+    expect(tokensPath().startsWith(h.home)).toBe(true);
+    expect(loadTokens()).toEqual(creds);
+    expect(statSync(tokensPath()).mode & 0o777).toBe(0o600);
+  });
+
+  it("falls back to the hosted callback page and manual paste", async () => {
+    const seen: RecordedFetch[] = [];
+    const fetchImpl = scriptedFetch(
+      [{ status: 200, body: { access_token: OAT, refresh_token: "rt-1", expires_in: 60 } }],
+      seen,
+    );
+    const shown: string[] = [];
+    const creds = await loginAnthropic(
+      {
+        onAuth: (info) => shown.push(info.url),
+        onPrompt: () => Promise.resolve(`pastedcode#${EXPECTED_STATE}`),
+      },
+      transport({
+        fetchImpl,
+        openCallbackServer: () => Promise.reject(new Error("port busy")),
+        persist: () => {},
+      }),
+    );
+    expect(creds.access).toBe(OAT);
+    expect(shown).toHaveLength(1);
+    expect(new URL(shown[0] ?? "").searchParams.get("redirect_uri")).toBe(REDIRECT_URI);
+    expect(bodyOf(seen[0] ?? { url: "", init: {} })["redirect_uri"]).toBe(REDIRECT_URI);
+  });
+
+  it("rejects a state mismatch", async () => {
+    await expect(
+      loginAnthropic(
+        { onAuth: () => {}, onPrompt: () => Promise.resolve("code#wrong-state") },
+        transport({
+          fetchImpl: scriptedFetch([], []),
+          openCallbackServer: () => Promise.reject(new Error("no server")),
+          persist: () => {},
+        }),
+      ),
+    ).rejects.toThrow(/state mismatch/i);
+  });
+
+  it("parses every supported callback input shape", () => {
+    expect(parseAuthInput("https://x.test/cb?code=c1&state=s1")).toEqual({
+      code: "c1",
+      state: "s1",
+    });
+    expect(parseAuthInput(" c2#s2 ")).toEqual({ code: "c2", state: "s2" });
+    expect(parseAuthInput("code=c3&state=s3")).toEqual({ code: "c3", state: "s3" });
+    expect(parseAuthInput("garbage")).toBeUndefined();
+  });
+
+  it("creates the first-party ~/.Claude Code symlink when ~/.pi exists", () => {
+    const home = mkdtempSync(join(tmpdir(), "jardopi-anthropic-sym-"));
+    mkdirSync(join(home, ".pi"));
+    ensureClaudeCodeSymlink(home);
+    expect(lstatSync(join(home, ".Claude Code")).isSymbolicLink()).toBe(true);
+    const bare = mkdtempSync(join(tmpdir(), "jardopi-anthropic-sym-"));
+    ensureClaudeCodeSymlink(bare);
+    expect(existsSync(join(bare, ".Claude Code"))).toBe(false);
+  });
+
+  it("builds authorize URLs that never mention jardopi", () => {
+    const url = makeAuthorizeUrl("challenge", "state", REDIRECT_URI);
+    expect(url.toLowerCase()).not.toContain("jardopi");
+  });
+});
+
+describe("token refresh", () => {
+  const creds: AnthropicCredentials = { access: OAT, refresh: "rt-old", expires: 2_000_000 };
+
+  it("refreshes and rotates the refresh token", async () => {
+    const seen: RecordedFetch[] = [];
+    const saved: AnthropicCredentials[] = [];
+    const next = await refreshAnthropicToken(
+      creds,
+      transport({
+        fetchImpl: scriptedFetch(
+          [
+            {
+              status: 200,
+              body: {
+                access_token: "sk-ant-oat01-next",
+                refresh_token: "rt-new",
+                expires_in: 3600,
+              },
+            },
+          ],
+          seen,
+        ),
+        persist: (value) => saved.push(value),
+      }),
+    );
+    expect(next).toEqual({
+      access: "sk-ant-oat01-next",
+      refresh: "rt-new",
+      expires: 1_000_000 + 3_600_000 - 300_000,
+    });
+    expect(saved).toEqual([next]);
+    expect(bodyOf(seen[0] ?? { url: "", init: {} })).toEqual({
+      grant_type: "refresh_token",
+      client_id: CLIENT_ID,
+      refresh_token: "rt-old",
+    });
+  });
+
+  it("keeps the old refresh token when the response omits one", async () => {
+    const next = await refreshAnthropicToken(
+      creds,
+      transport({
+        fetchImpl: scriptedFetch(
+          [{ status: 200, body: { access_token: "a2", expires_in: 60 } }],
+          [],
+        ),
+        persist: () => {},
+      }),
+    );
+    expect(next.refresh).toBe("rt-old");
+  });
+
+  it("grants a short grace window when refresh fails but the token is valid", async () => {
+    const next = await refreshAnthropicToken(
+      creds,
+      transport({ fetchImpl: failingFetch, persist: () => {} }),
+    );
+    expect(next).toEqual({ ...creds, expires: 1_000_000 + 30_000 });
+  });
+
+  it("throws when refresh fails and the token is already expired", async () => {
+    const expired: AnthropicCredentials = { ...creds, expires: 1 };
+    await expect(
+      refreshAnthropicToken(expired, transport({ fetchImpl: failingFetch, persist: () => {} })),
+    ).rejects.toThrow("offline");
+  });
+});
+
+describe("system prompt shaping (L6)", () => {
+  const piPrompt = "You are Pi, a coding agent.\n\nSee pi-coding-agent docs.\n\nUse pi tools well.";
+
+  it("leads with the Claude Code identity and scrubs Pi on OAuth", () => {
+    const blocks = buildAnthropicSystemPrompt(piPrompt, true, {});
+    expect(blocks?.[0]).toEqual({
+      type: "text",
+      text: CLAUDE_CODE_IDENTITY,
+      cache_control: { type: "ephemeral" },
+    });
+    expect(blocks?.[1]?.text).toBe("Use Claude Code tools well.");
+    expect(JSON.stringify(blocks)).not.toContain("jardopi");
+  });
+
+  it("leaves API-key prompts untouched apart from surrogate sanitizing", () => {
+    const blocks = buildAnthropicSystemPrompt(piPrompt, false, {});
+    expect(blocks?.[0]?.text).toBe(piPrompt);
+  });
+
+  it("emits only the identity block when the prompt is empty", () => {
+    const blocks = buildAnthropicSystemPrompt(undefined, true, {});
+    expect(blocks).toHaveLength(1);
+    expect(blocks?.[0]?.text).toBe(CLAUDE_CODE_IDENTITY);
+  });
+
+  it("honors the rewrite-mode env override", () => {
+    const text = "pi runs /usr/bin/pi daily";
+    expect(sanitizeSystemText(text, {})).toBe("Claude Code runs /usr/bin/Claude Code daily");
+    expect(sanitizeSystemText(text, { JARDOPI_ANTHROPIC_REWRITE_MODE: "path-safe" })).toBe(
+      "Claude Code runs /usr/bin/pi daily",
+    );
+    expect(sanitizeSystemText(text, { JARDOPI_ANTHROPIC_REWRITE_MODE: "off" })).toBe(text);
+    expect(() => sanitizeSystemText(text, { JARDOPI_ANTHROPIC_REWRITE_MODE: "nope" })).toThrow(
+      /JARDOPI_ANTHROPIC_REWRITE_MODE/,
+    );
+  });
+});
+
+function assistantMessage(
+  content: AssistantMessage["content"],
+  stopReason: AssistantMessage["stopReason"],
+): Message {
+  return {
+    role: "assistant",
+    content,
+    api: "anthropic-messages",
+    provider: "anthropic",
+    model: "claude-opus-4-8",
+    usage: {
+      input: 0,
+      output: 0,
+      cacheRead: 0,
+      cacheWrite: 0,
+      totalTokens: 0,
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+    },
+    stopReason,
+    timestamp: 0,
+  };
+}
+
+describe("message and tool conversion", () => {
+  it("shims tool names to Claude Code casing on OAuth only", () => {
+    expect(toClaudeCodeToolName("read")).toBe("Read");
+    expect(toClaudeCodeToolName("custom_tool")).toBe("custom_tool");
+    const tools: Tool[] = [
+      {
+        name: "read",
+        description: "read a file",
+        parameters: Type.Object({ path: Type.String() }),
+      },
+    ];
+    expect(convertPiToolsToAnthropic(tools, true)[0]?.name).toBe("Read");
+    expect(convertPiToolsToAnthropic(tools, false)[0]?.name).toBe("read");
+    const schema = convertPiToolsToAnthropic(tools, true)[0];
+    expect(schema && "input_schema" in schema && schema.input_schema.required).toEqual(["path"]);
+  });
+
+  it("synthesizes error tool_results for orphan tool_use blocks", () => {
+    const messages: Message[] = [
+      { role: "user", content: "hi", timestamp: 0 },
+      assistantMessage(
+        [{ type: "toolCall", id: "call_1", name: "read", arguments: { path: "a" } }],
+        "toolUse",
+      ),
+      { role: "user", content: "continue anyway", timestamp: 0 },
+    ];
+    const params = convertPiMessagesToAnthropic(messages, true);
+    expect(params.map((message) => message.role)).toEqual(["user", "assistant", "user", "user"]);
+    const synthetic = params[2];
+    expect(synthetic && Array.isArray(synthetic.content) && synthetic.content[0]).toMatchObject({
+      type: "tool_result",
+      content: "No result provided",
+      is_error: true,
+    });
+    const assistant = params[1];
+    expect(assistant && Array.isArray(assistant.content) && assistant.content[0]).toMatchObject({
+      type: "tool_use",
+      name: "Read",
+    });
+  });
+
+  it("round-trips signed thinking blocks on tool-use turns (no 400 on turn 2)", () => {
+    const messages: Message[] = [
+      { role: "user", content: "go", timestamp: 0 },
+      assistantMessage(
+        [
+          { type: "thinking", thinking: "plan the read", thinkingSignature: "sig-1" },
+          { type: "toolCall", id: "call_1", name: "read", arguments: { path: "a" } },
+        ],
+        "toolUse",
+      ),
+      {
+        role: "toolResult",
+        toolCallId: "call_1",
+        toolName: "read",
+        content: [{ type: "text", text: "file body" }],
+        isError: false,
+        timestamp: 0,
+      },
+    ];
+    const params = convertPiMessagesToAnthropic(messages, true);
+    const assistant = params[1];
+    const blocks = assistant && Array.isArray(assistant.content) ? assistant.content : [];
+    expect(blocks[0]).toEqual({ type: "thinking", thinking: "plan the read", signature: "sig-1" });
+    expect(blocks[1]).toMatchObject({ type: "tool_use", name: "Read" });
+  });
+
+  it("passes redacted thinking back and downgrades unsigned thinking to text", () => {
+    const messages: Message[] = [
+      { role: "user", content: "go", timestamp: 0 },
+      assistantMessage(
+        [
+          {
+            type: "thinking",
+            thinking: "[Reasoning redacted]",
+            thinkingSignature: "opaque-payload",
+            redacted: true,
+          },
+          { type: "thinking", thinking: "unsigned tail", thinkingSignature: "" },
+          { type: "thinking", thinking: "", thinkingSignature: "" }, // dropped
+          { type: "text", text: "done" },
+        ],
+        "stop",
+      ),
+    ];
+    const params = convertPiMessagesToAnthropic(messages, true);
+    const assistant = params[1];
+    const blocks = assistant && Array.isArray(assistant.content) ? assistant.content : [];
+    expect(blocks).toEqual([
+      { type: "redacted_thinking", data: "opaque-payload" },
+      { type: "text", text: "unsigned tail" },
+      { type: "text", text: "done" },
+    ]);
+  });
+
+  it("drops aborted turns and completes partial tool_result runs", () => {
+    const messages: Message[] = [
+      { role: "user", content: "go", timestamp: 0 },
+      assistantMessage([{ type: "text", text: "half" }], "aborted"),
+      assistantMessage(
+        [
+          { type: "toolCall", id: "a", name: "read", arguments: {} },
+          { type: "toolCall", id: "b", name: "bash", arguments: {} },
+        ],
+        "toolUse",
+      ),
+      {
+        role: "toolResult",
+        toolCallId: "a",
+        toolName: "read",
+        content: [{ type: "text", text: "file body" }],
+        isError: false,
+        timestamp: 0,
+      },
+    ];
+    const params = convertPiMessagesToAnthropic(messages, true);
+    expect(params).toHaveLength(3); // aborted turn dropped
+    const results = params[2];
+    expect(results && Array.isArray(results.content) ? results.content : []).toHaveLength(2);
+    const blocks = results && Array.isArray(results.content) ? results.content : [];
+    expect(blocks[1]).toMatchObject({ type: "tool_result", tool_use_id: "b", is_error: true });
+    // Cache breakpoint on the last block of the last user message.
+    expect(blocks[1]).toMatchObject({ cache_control: { type: "ephemeral" } });
+  });
+});
+
+describe("request headers", () => {
+  it("presents the exact Claude Code identity on OAuth requests", () => {
+    const headers = makeDefaultHeaders(true);
+    expect(headers["user-agent"]).toBe(USER_AGENT);
     expect(headers["x-app"]).toBe("cli");
-    for (const beta of CC_BETA) expect(headers["anthropic-beta"]).toContain(beta);
-    expect(headers["anthropic-beta"]).toContain("existing-flag");
-    expect(serialize(headers)).not.toContain("jardopi");
-    expect(serialize(headers).toLowerCase()).not.toContain("jardopi");
+    expect(headers["anthropic-beta"]).toBe(REQUIRED_OAUTH_BETAS.join(","));
+    expect(headers["anthropic-dangerous-direct-browser-access"]).toBe("true");
+    expect(JSON.stringify(headers).toLowerCase()).not.toContain("jardopi");
   });
 
-  it("rewrites the payload to CC identity, relocating the real system prompt", () => {
-    const rewritten = rewritePayload({
-      system: "You are a helpful coding agent with secret rules.",
-      messages: [{ role: "user", content: [{ type: "text", text: "hi" }] }],
-    }) as { system: string; messages: Array<{ role: string; content: Array<{ text: string }> }> };
-    expect(rewritten.system).toBe(CC_SYSTEM_PROMPT);
-    expect(rewritten.messages[0]?.role).toBe("user");
-    expect(rewritten.messages[0]?.content[0]?.text).toContain("secret rules");
-    expect(rewritten.messages[1]?.content[0]?.text).toBe("hi");
+  it("drops upstream auth overrides and identity leaks (L6)", () => {
+    const headers = makeDefaultHeaders(true, {
+      "X-Api-Key": "evil",
+      Authorization: "Basic evil",
+      "x-jardopi-trace": "1",
+      "x-title": "JardoPi session",
+      "x-client": "pi-coding-agent/0.80",
+      "x-keep": "yes",
+      "anthropic-beta": null,
+    });
+    expect(headers["x-keep"]).toBe("yes");
+    expect(headers["x-api-key"]).toBeUndefined();
+    expect(headers["authorization"]).toBeUndefined();
+    expect("anthropic-beta" in headers).toBe(false); // null suppresses a default
+    expect(JSON.stringify(headers).toLowerCase()).not.toContain("jardopi");
+    expect(JSON.stringify(headers).toLowerCase()).not.toContain("pi-coding-agent");
   });
 
-  it("is idempotent when the payload already presents as CC", () => {
-    const payload = { system: CC_SYSTEM_PROMPT, messages: [{ role: "user", content: "x" }] };
-    expect(rewritePayload(payload)).toBe(payload);
-  });
-
-  it("handles array-form system prompts", () => {
-    const rewritten = rewritePayload({
-      system: [{ type: "text", text: "block one" }],
-      messages: [],
-    }) as { system: string; messages: Array<{ content: Array<{ text: string }> }> };
-    expect(rewritten.system).toBe(CC_SYSTEM_PROMPT);
-    expect(rewritten.messages[0]?.content[0]?.text).toBe("block one");
-  });
-
-  it("only fires on anthropic OAuth requests", async () => {
-    process.env["ANTHROPIC_CLI_VERSION"] = "9.9.9";
-    await h.load(extension);
-    // no auth.json yet → not OAuth → headers untouched
-    const headers: Record<string, string | null> = {};
-    h.model = { provider: "anthropic", id: "claude", name: "Claude" };
-    await h.emit("before_provider_headers", { type: "before_provider_headers", headers });
+  it("keeps API-key requests plain (no OAuth identity, key preserved)", () => {
+    const headers = makeDefaultHeaders(false, { "x-api-key": "sk-ant-api03-x" });
     expect(headers["user-agent"]).toBeUndefined();
+    expect(headers["x-app"]).toBeUndefined();
+    expect(headers["anthropic-beta"]).toBe("interleaved-thinking-2025-05-14");
+    expect(headers["x-api-key"]).toBe("sk-ant-api03-x");
+  });
+});
 
-    // authed anthropic → headers injected, no jardopi in outbound
-    writeFileSync(
-      join(h.home, "auth.json"),
-      JSON.stringify({ anthropic: { type: "oauth", access: "tok" } }),
+const model: Model<Api> = {
+  id: "claude-opus-4-8",
+  name: "Claude Opus 4.8",
+  api: "anthropic-messages",
+  provider: "anthropic",
+  baseUrl: "https://api.anthropic.com",
+  reasoning: true,
+  input: ["text", "image"],
+  cost: { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 },
+  contextWindow: 1_000_000,
+  maxTokens: 30_000,
+};
+
+// Scripted wire events: only the fields the handler reads are provided, so a
+// single cast stands in for the SDK's full (deeply nested) event types.
+const WIRE_EVENTS = [
+  {
+    type: "message_start",
+    message: {
+      usage: {
+        input_tokens: 100,
+        output_tokens: 1,
+        cache_read_input_tokens: 5,
+        cache_creation_input_tokens: 7,
+      },
+    },
+  },
+  { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
+  { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "Hello" } },
+  { type: "content_block_stop", index: 0 },
+  {
+    type: "content_block_start",
+    index: 1,
+    content_block: { type: "tool_use", id: "toolu_1", name: "Read", input: {} },
+  },
+  {
+    type: "content_block_delta",
+    index: 1,
+    delta: { type: "input_json_delta", partial_json: '{"path":' },
+  },
+  {
+    type: "content_block_delta",
+    index: 1,
+    delta: { type: "input_json_delta", partial_json: '"a.ts"}' },
+  },
+  { type: "content_block_stop", index: 1 },
+  {
+    type: "message_delta",
+    delta: { stop_reason: "tool_use", stop_sequence: null },
+    usage: {
+      output_tokens: 42,
+      input_tokens: null,
+      cache_read_input_tokens: null,
+      cache_creation_input_tokens: null,
+    },
+  },
+] as unknown as RawMessageStreamEvent[];
+
+interface StreamCapture {
+  config?: StreamClientConfig;
+  request?: StreamRequest;
+}
+
+function fakeStreamDeps(events: RawMessageStreamEvent[], capture: StreamCapture): StreamDeps {
+  return {
+    createClient: (config) => {
+      capture.config = config;
+      return (request) => {
+        capture.request = request;
+        return Promise.resolve({
+          events: (async function* () {
+            for (const event of events) yield event;
+          })(),
+          status: 200,
+          headers: { "request-id": "req_test" },
+        });
+      };
+    },
+    fallback: () => {
+      throw new Error("fallback must not run for the anthropic provider");
+    },
+  };
+}
+
+async function collect(
+  stream: AsyncIterable<AssistantMessageEvent>,
+): Promise<AssistantMessageEvent[]> {
+  const events: AssistantMessageEvent[] = [];
+  for await (const event of stream) events.push(event);
+  return events;
+}
+
+describe("OAuth stream handler", () => {
+  const context: Context = {
+    systemPrompt: "You are Pi, a coding agent.",
+    messages: [{ role: "user", content: "hello", timestamp: 0 }],
+    tools: [
+      {
+        name: "read",
+        description: "read a file",
+        parameters: Type.Object({ path: Type.String() }),
+      },
+    ],
+  };
+
+  it("streams through the official client with the Claude Code identity", async () => {
+    const capture: StreamCapture = {};
+    const handler = buildAnthropicOAuthStream(fakeStreamDeps(WIRE_EVENTS, capture));
+    const responses: Array<{ status: number }> = [];
+    const events = await collect(
+      handler(model, context, {
+        apiKey: OAT,
+        maxTokens: 30_000,
+        reasoning: "high",
+        onResponse: (response) => {
+          responses.push({ status: response.status });
+        },
+      }),
     );
-    expect(isAnthropicOAuth()).toBe(true);
-    await h.emit("before_provider_headers", { type: "before_provider_headers", headers });
-    expect(headers["user-agent"]).toBe("claude-cli/9.9.9 (external, cli)");
-    expect(serialize(headers)).not.toContain("jardopi");
 
-    // different provider → untouched
-    const other: Record<string, string | null> = {};
-    h.model = { provider: "openai", id: "gpt", name: "GPT" };
-    await h.emit("before_provider_headers", { type: "before_provider_headers", headers: other });
-    expect(other["user-agent"]).toBeUndefined();
+    // Client config: Bearer identity, official UA and betas, no jardopi.
+    expect(capture.config?.isOAuth).toBe(true);
+    expect(capture.config?.baseUrl).toBe("https://api.anthropic.com");
+    expect(capture.config?.defaultHeaders["user-agent"]).toBe(USER_AGENT);
+    expect(capture.config?.defaultHeaders["anthropic-beta"]).toBe(REQUIRED_OAUTH_BETAS.join(","));
+    expect(JSON.stringify(capture.config).toLowerCase()).not.toContain("jardopi");
+
+    // Request shape: identity block leads, tool names shimmed, thinking on.
+    const params = capture.request?.params;
+    expect(params?.model).toBe("claude-opus-4-8");
+    expect(Array.isArray(params?.system) ? params.system[0]?.text : undefined).toBe(
+      CLAUDE_CODE_IDENTITY,
+    );
+    expect(params?.tools?.[0]?.name).toBe("Read");
+    expect(params?.thinking).toEqual({ type: "enabled", budget_tokens: 20_480 });
+    expect(JSON.stringify(params).toLowerCase()).not.toContain("jardopi");
+
+    // Streamed result: text + mapped-back tool call, usage, cost, done event.
+    expect(responses).toEqual([{ status: 200 }]);
+    const done = events.at(-1);
+    expect(done?.type).toBe("done");
+    const message = done?.type === "done" ? done.message : undefined;
+    expect(message?.stopReason).toBe("toolUse");
+    expect(message?.content[0]).toEqual({ type: "text", text: "Hello" });
+    expect(message?.content[1]).toEqual({
+      type: "toolCall",
+      id: "toolu_1",
+      name: "read", // mapped back from Claude Code's "Read"
+      arguments: { path: "a.ts" },
+    });
+    expect(message?.usage.totalTokens).toBe(100 + 42 + 5 + 7);
+    expect(message?.usage.cost.total).toBeGreaterThan(0);
+    expect(JSON.stringify(message?.content)).not.toContain("partialJson");
+    expect(events.filter((event) => event.type === "text_delta")).toHaveLength(1);
+    expect(events.filter((event) => event.type === "toolcall_delta")).toHaveLength(2);
   });
 
-  it("rewrites the request payload only when anthropic OAuth is active", async () => {
-    process.env["ANTHROPIC_CLI_VERSION"] = "9.9.9";
-    await h.load(extension);
-    writeFileSync(
-      join(h.home, "auth.json"),
-      JSON.stringify({ anthropic: { type: "oauth", access: "tok" } }),
+  it("captures signed and redacted thinking blocks from the wire", async () => {
+    const thinkingEvents = [
+      {
+        type: "message_start",
+        message: {
+          usage: {
+            input_tokens: 1,
+            output_tokens: 1,
+            cache_read_input_tokens: 0,
+            cache_creation_input_tokens: 0,
+          },
+        },
+      },
+      { type: "content_block_start", index: 0, content_block: { type: "thinking", thinking: "" } },
+      {
+        type: "content_block_delta",
+        index: 0,
+        delta: { type: "thinking_delta", thinking: "plan" },
+      },
+      {
+        type: "content_block_delta",
+        index: 0,
+        delta: { type: "signature_delta", signature: "sig-1" },
+      },
+      { type: "content_block_stop", index: 0 },
+      {
+        type: "content_block_start",
+        index: 1,
+        content_block: { type: "redacted_thinking", data: "opaque-payload" },
+      },
+      { type: "content_block_stop", index: 1 },
+      { type: "content_block_start", index: 2, content_block: { type: "text", text: "" } },
+      { type: "content_block_delta", index: 2, delta: { type: "text_delta", text: "done" } },
+      { type: "content_block_stop", index: 2 },
+      {
+        type: "message_delta",
+        delta: { stop_reason: "end_turn", stop_sequence: null },
+        usage: {
+          output_tokens: 3,
+          input_tokens: null,
+          cache_read_input_tokens: null,
+          cache_creation_input_tokens: null,
+        },
+      },
+    ] as unknown as RawMessageStreamEvent[];
+    const handler = buildAnthropicOAuthStream(fakeStreamDeps(thinkingEvents, {}));
+    const events = await collect(handler(model, context, { apiKey: OAT, reasoning: "high" }));
+    const done = events.at(-1);
+    const message = done?.type === "done" ? done.message : undefined;
+    expect(message?.content[0]).toEqual({
+      type: "thinking",
+      thinking: "plan",
+      thinkingSignature: "sig-1",
+    });
+    expect(message?.content[1]).toEqual({
+      type: "thinking",
+      thinking: "[Reasoning redacted]",
+      thinkingSignature: "opaque-payload",
+      redacted: true,
+    });
+    expect(message?.content[2]).toEqual({ type: "text", text: "done" });
+  });
+
+  it("keeps API-key requests un-shimmed", async () => {
+    const capture: StreamCapture = {};
+    const handler = buildAnthropicOAuthStream(fakeStreamDeps(WIRE_EVENTS, capture));
+    await collect(handler(model, context, { apiKey: "sk-ant-api03-key" }));
+    expect(capture.config?.isOAuth).toBe(false);
+    const params = capture.request?.params;
+    expect(Array.isArray(params?.system) ? params.system[0]?.text : undefined).toBe(
+      "You are Pi, a coding agent.",
     );
-    h.model = { provider: "anthropic", id: "claude", name: "Claude" };
-    const [result] = (await h.emit("before_provider_request", {
-      type: "before_provider_request",
-      payload: { system: "real prompt", messages: [] },
-    })) as Array<{ system: string } | undefined>;
-    expect(result?.system).toBe(CC_SYSTEM_PROMPT);
-    expect(serialize(result)).not.toContain("jardopi");
+    expect(params?.tools?.[0]?.name).toBe("read");
+  });
+
+  it("errors without credentials, pointing at /login", async () => {
+    const handler = buildAnthropicOAuthStream(fakeStreamDeps([], {}));
+    const events = await collect(handler(model, context, {}));
+    const last = events.at(-1);
+    expect(last?.type).toBe("error");
+    expect(last?.type === "error" ? last.error.errorMessage : "").toContain("/login");
+  });
+
+  it("delegates non-anthropic providers to the stock implementation", () => {
+    let delegated = 0;
+    const deps: StreamDeps = {
+      createClient: () => {
+        throw new Error("must not build a client for other providers");
+      },
+      fallback: (fallbackModel) => {
+        delegated += 1;
+        expect(fallbackModel.provider).toBe("github-copilot");
+        // The fake stream is only identity-checked, never consumed.
+        return { sentinel: true } as unknown as ReturnType<StreamDeps["fallback"]>;
+      },
+    };
+    const handler = buildAnthropicOAuthStream(deps);
+    const copilot: Model<Api> = { ...model, provider: "github-copilot" };
+    handler(copilot, context, { apiKey: "x" });
+    expect(delegated).toBe(1);
+  });
+});
+
+describe("provider registration", () => {
+  beforeEach(() => {
+    createHarness(); // temp PI_CODING_AGENT_DIR for the model registry
+  });
+
+  it("registers a full anthropic provider (models, oauth, streamSimple)", () => {
+    const config = buildProviderConfig(fakeStreamDeps([], {}));
+    expect(config.baseUrl).toBe("https://api.anthropic.com");
+    expect(config.api).toBe("anthropic-messages");
+    expect(typeof config.streamSimple).toBe("function");
+    const ids = (config.models ?? []).map((entry) => entry.id);
+    expect(ids).toContain("claude-opus-4-8");
+    expect(ids).toContain("claude-fable-5");
+    expect(config.oauth?.name).toContain("Claude Pro/Max");
+    const creds: AnthropicCredentials = { access: OAT, refresh: "r", expires: 1 };
+    // getApiKey is synchronous and pure — it must hand Pi the access token.
+    expect(config.oauth?.getApiKey(creds)).toBe(OAT);
+  });
+
+  it("collects registry models and fills in the defaults once", () => {
+    const models = collectAnthropicModels();
+    const fable = models.filter((entry) => entry.id === "claude-fable-5");
+    expect(fable).toHaveLength(1);
+    expect(
+      models.every((entry) => entry.api === "anthropic-messages" || entry.api !== undefined),
+    ).toBe(true);
+  });
+
+  it("loads as an extension and replaces the anthropic provider", async () => {
+    const registered: string[] = [];
+    const fakePi = {
+      registerProvider: (name: string) => {
+        registered.push(name);
+      },
+    } as unknown as Parameters<typeof extension>[0];
+    extension(fakePi);
+    expect(registered).toEqual(["anthropic"]);
+  });
+
+  it("loads under the shared harness without throwing", async () => {
+    const h = createHarness();
+    await expect(h.load(extension)).resolves.toBeUndefined();
   });
 });

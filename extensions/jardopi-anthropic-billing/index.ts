@@ -1,165 +1,97 @@
 /**
- * jardopi-anthropic-billing — make native Claude /login bill the subscription
- * (PLAN ext #2, B2, L6). Isolated so a Claude-Code protocol change breaks only
- * this extension.
+ * jardopi-anthropic-billing — jardopi-owned Claude Pro/Max OAuth
+ * (PLAN ext #2, B2, L6; T-039).
  *
- * On an Anthropic OAuth request it presents as Anthropic's official first-party
- * CLI — first-party User-Agent + `x-app: cli` + the Claude-Code `anthropic-beta`
- * flags — and relocates any non-Claude-Code system prompt into the first user
- * message so the OAuth endpoint accepts the request. **Never emits `jardopi`**
- * on these requests (L6). Honest identity on plain API calls (no OAuth token →
- * this does nothing).
+ * Pi's native Claude login proved unreliable, so this extension owns the full
+ * Anthropic OAuth flow end to end: browser/paste login (auth.ts), a 0600
+ * token store in jardopi state (store.ts, L3), token refresh, and a
+ * registered anthropic provider whose streamSimple handler drives the
+ * official @anthropic-ai/sdk client with the exact Claude Code identity on
+ * OAuth requests (stream.ts/prompt.ts/convert.ts) — deliberately replacing
+ * Pi's native anthropic OAuth + streaming path. Every wire detail presents as
+ * Anthropic's first-party client (client id, UA, betas, x-app, identity
+ * system block, tool-name shims); `jardopi` never appears in a request (L6).
+ * Tokens are never logged.
  */
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { readState, statePath, writeState } from "../../core/index.ts";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
-import { agentDir } from "../../core/index.ts";
+import {
+  AuthStorage,
+  ModelRegistry,
+  type ExtensionAPI,
+  type ProviderConfig,
+} from "@earendil-works/pi-coding-agent";
+import { loginAnthropic, refreshAnthropicToken } from "./auth.ts";
+import type { AnthropicCredentials } from "./store.ts";
+import { buildAnthropicOAuthStream, defaultStreamDeps, type StreamDeps } from "./stream.ts";
 
-/** The exact identity Anthropic's first-party CLI presents. */
-export const CC_SYSTEM_PROMPT = "You are Claude Code, Anthropic's official CLI for Claude.";
-/** Claude-Code beta flags; oauth flag is what routes billing to the subscription. */
-export const CC_BETA = ["claude-code-20250219", "oauth-2025-04-20"];
-/** Last-resort version if every runtime probe fails. Never the ONLY source. */
-export const FALLBACK_VERSION = "1.0.100";
+export const ANTHROPIC_BASE_URL = "https://api.anthropic.com";
 
-const VERSION_RE = /(\d+\.\d+\.\d+)/;
+type ProviderModels = NonNullable<ProviderConfig["models"]>;
 
-/** First-party headers for a Claude-Code-style request. Pure. */
-export function billingHeaders(
-  version: string,
-  existing: Record<string, string | null>,
-): Record<string, string | null> {
-  const betas = new Set<string>(CC_BETA);
-  const current = existing["anthropic-beta"];
-  if (typeof current === "string") {
-    for (const flag of current.split(",")) {
-      const trimmed = flag.trim();
-      if (trimmed !== "") betas.add(trimmed);
-    }
+/** Current Claude subscription models, added when Pi's registry lacks them. */
+const DEFAULT_MODELS: ProviderModels = [
+  {
+    id: "claude-opus-4-8",
+    name: "Claude Opus 4.8",
+    api: "anthropic-messages",
+    reasoning: true,
+    thinkingLevelMap: { xhigh: "xhigh" },
+    input: ["text", "image"],
+    cost: { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 },
+    contextWindow: 1_000_000,
+    maxTokens: 128_000,
+  },
+  {
+    id: "claude-fable-5",
+    name: "Claude Fable 5",
+    api: "anthropic-messages",
+    reasoning: true,
+    thinkingLevelMap: { xhigh: "xhigh" },
+    input: ["text", "image"],
+    cost: { input: 10, output: 50, cacheRead: 1, cacheWrite: 12.5 },
+    contextWindow: 1_000_000,
+    maxTokens: 128_000,
+  },
+];
+
+/** Pi's built-in anthropic models plus the DEFAULT_MODELS it doesn't know yet. */
+export function collectAnthropicModels(): ProviderModels {
+  const registry = ModelRegistry.create(AuthStorage.inMemory());
+  const models: ProviderModels = registry
+    .getAll()
+    .filter((model) => model.provider === "anthropic")
+    // Spread the full registry model so every field (thinkingLevelMap,
+    // headers, compat, …) propagates instead of being hand-picked.
+    .map((model) => ({ ...model, api: model.api ?? "anthropic-messages" }));
+  for (const fallback of DEFAULT_MODELS) {
+    if (!models.some((model) => model.id === fallback.id)) models.push(fallback);
   }
+  return models;
+}
+
+/** Full provider config; the stream/auth transports stay injectable for tests. */
+export function buildProviderConfig(deps: StreamDeps): ProviderConfig {
+  const oauth = {
+    name: "Claude Pro/Max (jardopi)",
+    usesCallbackServer: true,
+    login: (callbacks: Parameters<NonNullable<ProviderConfig["oauth"]>["login"]>[0]) =>
+      loginAnthropic(callbacks),
+    refreshToken: (credentials: AnthropicCredentials) => refreshAnthropicToken(credentials),
+    getApiKey: (credentials: AnthropicCredentials) => credentials.access,
+  };
   return {
-    "user-agent": `claude-cli/${version} (external, cli)`,
-    "x-app": "cli",
-    "anthropic-beta": [...betas].join(","),
+    baseUrl: ANTHROPIC_BASE_URL,
+    api: "anthropic-messages",
+    models: collectAnthropicModels(),
+    // Double-cast: our credential shape is structurally compatible with Pi's
+    // OAuthCredentials, and `usesCallbackServer` (honored by the registry,
+    // which spreads this object) is missing from ProviderConfig's oauth type.
+    oauth: oauth as unknown as NonNullable<ProviderConfig["oauth"]>,
+    streamSimple: buildAnthropicOAuthStream(deps),
   };
 }
 
-function systemToText(system: unknown): string {
-  if (typeof system === "string") return system;
-  if (Array.isArray(system)) {
-    return system
-      .map((block) =>
-        typeof block === "object" && block !== null && "text" in block
-          ? String((block as { text: unknown }).text)
-          : "",
-      )
-      .join("\n");
-  }
-  return "";
-}
-
-interface AnthropicPayload {
-  system?: unknown;
-  messages?: unknown[];
-  [key: string]: unknown;
-}
-
-/**
- * Rewrite an Anthropic payload to the Claude-Code shape: system becomes the CC
- * identity string, and any original system prompt is relocated into a new first
- * user message. Idempotent (a payload already starting with CC identity is left
- * alone). Pure — returns a new payload, never mutates the input.
- */
-export function rewritePayload(payload: unknown): unknown {
-  if (typeof payload !== "object" || payload === null) return payload;
-  const record = payload as AnthropicPayload;
-  const systemText = systemToText(record.system);
-  if (systemText.startsWith(CC_SYSTEM_PROMPT)) return payload;
-
-  const next: AnthropicPayload = { ...record, system: CC_SYSTEM_PROMPT };
-  if (systemText.trim() !== "") {
-    const messages = Array.isArray(record.messages) ? [...record.messages] : [];
-    messages.unshift({
-      role: "user",
-      content: [{ type: "text", text: systemText }],
-    });
-    next.messages = messages;
-  }
-  return next;
-}
-
-/** Is Anthropic authed via OAuth (subscription) rather than a bare API key? */
-export function isAnthropicOAuth(): boolean {
-  try {
-    const parsed: unknown = JSON.parse(readFileSync(join(agentDir(), "auth.json"), "utf8"));
-    if (typeof parsed !== "object" || parsed === null) return false;
-    const entry: unknown = (parsed as Record<string, unknown>)["anthropic"];
-    if (typeof entry !== "object" || entry === null) return false;
-    const record = entry as Record<string, unknown>;
-    return record["type"] === "oauth" || typeof record["access"] === "string";
-  } catch {
-    return false;
-  }
-}
-
-/**
- * Resolve the Claude-Code version at runtime — env → cached → `claude --version`
- * → `brew` → fallback. Never hardcode-only (B2). Caches the resolved value in
- * jardopi state so later sessions skip the probes.
- */
-export async function resolveVersion(pi: ExtensionAPI): Promise<string> {
-  const override = process.env["ANTHROPIC_CLI_VERSION"];
-  if (override !== undefined && VERSION_RE.test(override)) {
-    return VERSION_RE.exec(override)?.[1] ?? FALLBACK_VERSION;
-  }
-  const cached = readState().cache?.["anthropicCliVersion"];
-  if (typeof cached === "string" && VERSION_RE.test(cached)) return cached;
-
-  const probes: Array<[string, string[]]> = [
-    ["claude", ["--version"]],
-    ["brew", ["list", "--versions", "claude"]],
-  ];
-  for (const [command, args] of probes) {
-    try {
-      const result = await pi.exec(command, args, { timeout: 3000 });
-      const match = VERSION_RE.exec(result.stdout);
-      if (result.code === 0 && match?.[1] !== undefined) {
-        const version = match[1];
-        writeState({ cache: { ...readState().cache, anthropicCliVersion: version } });
-        return version;
-      }
-    } catch {
-      // probe unavailable — try the next
-    }
-  }
-  return FALLBACK_VERSION;
-}
-
-function isAnthropic(model: unknown): boolean {
-  return (
-    typeof model === "object" &&
-    model !== null &&
-    "provider" in model &&
-    (model as { provider: unknown }).provider === "anthropic"
-  );
-}
-
 export default function (pi: ExtensionAPI): void {
-  // Ensure state dir/file exist so the version cache has somewhere to live.
-  void statePath();
-
-  pi.on("before_provider_headers", async (event, ctx) => {
-    if (!isAnthropic(ctx.model) || !isAnthropicOAuth()) return;
-    const version = await resolveVersion(pi);
-    const patch = billingHeaders(version, event.headers as Record<string, string | null>);
-    for (const [key, value] of Object.entries(patch)) {
-      (event.headers as Record<string, string | null>)[key] = value;
-    }
-  });
-
-  pi.on("before_provider_request", async (event, ctx) => {
-    if (!isAnthropic(ctx.model) || !isAnthropicOAuth()) return undefined;
-    return rewritePayload((event as { payload: unknown }).payload);
-  });
+  // Registering under "anthropic" deliberately replaces Pi's native Claude
+  // OAuth provider and anthropic-messages stream handler with jardopi's own.
+  pi.registerProvider("anthropic", buildProviderConfig(defaultStreamDeps()));
 }
