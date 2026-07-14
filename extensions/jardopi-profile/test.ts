@@ -1,13 +1,24 @@
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { SelectItem, SelectListTheme } from "@earendil-works/pi-tui";
 import { describe, expect, it } from "vitest";
-import { activeProfile, writeProfile } from "../../core/index.ts";
+import { activeProfile, profilePath, readProfile, writeProfile } from "../../core/index.ts";
 import { createHarness, type Harness } from "../../test/harness.ts";
 import profileExtension, {
+  buildEditorRows,
   buildProfileMenu,
   createProfilePicker,
+  disabledExtensionsFor,
+  gatePatterns,
+  knownExtensions,
+  mcpServerOn,
+  mergeGatePatterns,
   profileSummary,
+  syncExtensionGate,
+  toggleMcpServer,
+  updateProfile,
 } from "./index.ts";
 
 /** Identity SelectListTheme so the picker builds without an initialized theme. */
@@ -19,12 +30,45 @@ const FAKE_THEME: SelectListTheme = {
   noMatch: (text) => text,
 };
 
+/** Repo root — the jardopi package root the extension gates against. */
+const PACKAGE_ROOT = resolve(fileURLToPath(new URL("../..", import.meta.url)));
+
 async function setup(): Promise<Harness> {
   const h = createHarness();
   writeProfile({ name: "work", theme: "maple", model: "anthropic/claude-x" });
   writeProfile({ name: "personal" });
   await h.load(profileExtension);
   return h;
+}
+
+/**
+ * Run /profile with a scripted command ctx: `overlays` feeds successive
+ * `ctx.ui.custom` results (picker + editor + sub-pickers), `inputs` feeds
+ * `ctx.ui.input`, and `reload` is stubbed (counted).
+ */
+async function runProfile(
+  h: Harness,
+  args: string,
+  overlays: Array<string | undefined> = [],
+  inputs: Array<string | undefined> = [],
+): Promise<number> {
+  const command = h.commands.get("profile");
+  if (command === undefined) throw new Error("profile command not registered");
+  let reloads = 0;
+  const base = h.ctx as unknown as Record<string, unknown>;
+  const ctx = {
+    ...base,
+    reload: async (): Promise<void> => {
+      reloads += 1;
+    },
+    ui: {
+      ...(base["ui"] as Record<string, unknown>),
+      custom: async (): Promise<string | undefined> => overlays.shift(),
+      input: async (): Promise<string | undefined> => inputs.shift(),
+    },
+  } as unknown as ExtensionContext;
+  await command.handler(args, ctx);
+  return reloads;
 }
 
 /** Read the getArgumentCompletions the extension registered (untyped on the harness). */
@@ -86,23 +130,25 @@ describe("jardopi-profile", () => {
     expect(resolved).toBeUndefined();
   });
 
-  it("switches and persists to state.json via the arg fast-path", async () => {
+  it("switches, persists to state.json, and reloads via the arg fast-path", async () => {
     const h = await setup();
 
-    await h.runCommand("profile", "work");
+    const reloads = await runProfile(h, "work");
 
     expect(activeProfile()).toBe("work");
     const state = readFileSync(join(h.home, "jardopi", "state.json"), "utf8");
     expect(state).toContain("work");
     expect(h.notifications.at(-1)).toEqual({ message: "profile: work", level: "info" });
+    // Extension set + MCP servers cannot hot-apply — a switch always reloads.
+    expect(reloads).toBe(1);
   });
 
   it("leaves the active profile unchanged when the picker is cancelled (custom returns undefined)", async () => {
     const h = await setup();
-    await h.runCommand("profile", "work");
+    await runProfile(h, "work");
     const before = h.notifications.length;
 
-    await h.runCommand("profile", "");
+    await runProfile(h, "", [undefined]);
 
     expect(activeProfile()).toBe("work");
     // Cancel path notifies nothing.
@@ -113,16 +159,16 @@ describe("jardopi-profile", () => {
     const h = createHarness();
     await h.load(profileExtension);
 
-    await h.runCommand("profile", "");
+    await runProfile(h, "");
 
     expect(h.notifications.at(-1)).toEqual({ message: "no profiles found", level: "warning" });
   });
 
   it("notifies at error level on an unknown profile and keeps the active one", async () => {
     const h = await setup();
-    await h.runCommand("profile", "work");
+    await runProfile(h, "work");
 
-    await h.runCommand("profile", "ghost");
+    await runProfile(h, "ghost");
 
     const last = h.notifications.at(-1);
     expect(last?.level).toBe("error");
@@ -169,5 +215,188 @@ describe("jardopi-profile seeding (session_start)", () => {
       theme: "custom",
       permissions: "readonly",
     });
+  });
+});
+
+describe("profile schema (T-085)", () => {
+  it("round-trips the new skills/subagentPreset/effort fields", async () => {
+    createHarness();
+    writeProfile({
+      name: "full",
+      skills: { disabled: ["deep-research"] },
+      subagentPreset: "work",
+      effort: "high",
+      extensions: { enabled: ["jardopi-web"] },
+    });
+    const read = readProfile("full");
+    expect(read?.skills).toEqual({ disabled: ["deep-research"] });
+    expect(read?.subagentPreset).toBe("work");
+    expect(read?.effort).toBe("high");
+    expect(read?.extensions).toEqual({ enabled: ["jardopi-web"] });
+  });
+
+  it("rejects a profile whose known field has the wrong shape", async () => {
+    createHarness();
+    writeFileSync(profilePath("broken"), JSON.stringify({ theme: 42 }));
+    expect(readProfile("broken")).toBeUndefined();
+  });
+
+  it("keeps unknown extra keys forward-compatible", async () => {
+    createHarness();
+    writeFileSync(profilePath("future"), JSON.stringify({ theme: "maple", future: { x: true } }));
+    expect(readProfile("future")?.theme).toBe("maple");
+  });
+});
+
+describe("extension gate (T-085 enforcement)", () => {
+  it("enumerates the package's extensions and computes the disabled set", () => {
+    const known = knownExtensions();
+    expect(known).toContain("jardopi-profile");
+    expect(known).toContain("jardopi-web");
+
+    expect(disabledExtensionsFor(undefined, known)).toEqual([]);
+    expect(disabledExtensionsFor({ name: "p" }, known)).toEqual([]);
+    expect(
+      disabledExtensionsFor({ name: "p", extensions: { disabled: ["jardopi-web"] } }, known),
+    ).toEqual(["jardopi-web"]);
+    // Whitelist mode: everything else is off — but never jardopi-profile itself.
+    const whitelisted = disabledExtensionsFor(
+      { name: "p", extensions: { enabled: ["jardopi-web"] } },
+      known,
+    );
+    expect(whitelisted).not.toContain("jardopi-web");
+    expect(whitelisted).not.toContain("jardopi-profile");
+    expect(whitelisted).toContain("jardopi-mcp");
+  });
+
+  it("builds Pi force-exclude patterns and merges them preserving foreign entries", () => {
+    expect(gatePatterns(["jardopi-web"])).toEqual(["-extensions/jardopi-web/index.ts"]);
+    const merged = mergeGatePatterns(
+      ["-extensions/jardopi-web/index.ts", "!custom/**"],
+      ["jardopi-web", "jardopi-mcp"],
+      ["-extensions/jardopi-mcp/index.ts"],
+    );
+    expect(merged).toEqual(["!custom/**", "-extensions/jardopi-mcp/index.ts"]);
+  });
+
+  it("syncExtensionGate writes the active profile's gate into the jardopi package entry", async () => {
+    const h = await setup();
+    writeFileSync(join(h.home, "settings.json"), JSON.stringify({ packages: [PACKAGE_ROOT] }));
+    updateProfile("personal", (p) => ({ ...p, extensions: { disabled: ["jardopi-web"] } }));
+
+    expect(await syncExtensionGate(h.cwd)).toBe(true);
+    const settings = JSON.parse(readFileSync(join(h.home, "settings.json"), "utf8")) as {
+      packages: Array<string | { source: string; extensions?: string[] }>;
+    };
+    expect(settings.packages[0]).toEqual({
+      source: PACKAGE_ROOT,
+      extensions: ["-extensions/jardopi-web/index.ts"],
+    });
+
+    // Idempotent: a second sync changes nothing.
+    expect(await syncExtensionGate(h.cwd)).toBe(false);
+
+    // Clearing the gate collapses the entry back to its string form.
+    updateProfile("personal", (p) => {
+      const next = { ...p };
+      delete next.extensions;
+      return next;
+    });
+    expect(await syncExtensionGate(h.cwd)).toBe(true);
+    const cleared = JSON.parse(readFileSync(join(h.home, "settings.json"), "utf8")) as {
+      packages: unknown[];
+    };
+    expect(cleared.packages[0]).toBe(PACKAGE_ROOT);
+  });
+
+  it("no-ops when jardopi is not configured as a Pi package (dev mode)", async () => {
+    const h = await setup();
+    expect(await syncExtensionGate(h.cwd)).toBe(false);
+  });
+
+  it("a switch syncs the new profile's gate before reloading", async () => {
+    const h = await setup();
+    writeFileSync(join(h.home, "settings.json"), JSON.stringify({ packages: [PACKAGE_ROOT] }));
+    updateProfile("work", (p) => ({ ...p, extensions: { disabled: ["jardopi-rtk"] } }));
+
+    const reloads = await runProfile(h, "work");
+
+    expect(reloads).toBe(1);
+    const settings = JSON.parse(readFileSync(join(h.home, "settings.json"), "utf8")) as {
+      packages: Array<{ extensions?: string[] }>;
+    };
+    expect(settings.packages[0]?.extensions).toEqual(["-extensions/jardopi-rtk/index.ts"]);
+  });
+});
+
+describe("/profile editor (T-085)", () => {
+  it("builds editor rows with per-domain summaries", () => {
+    const rows = buildEditorRows(
+      {
+        name: "work",
+        model: "anthropic/claude-x",
+        effort: "high",
+        mcp: { linear: { command: "npx" }, jira: { command: "npx", enabled: false } },
+        extensions: { disabled: ["jardopi-web"] },
+      },
+      { extensions: ["jardopi-profile", "jardopi-web", "jardopi-mcp"], skills: ["demo"] },
+    );
+    const byKey = new Map(rows.map((row) => [row.value, row]));
+    expect(byKey.get("use")?.description).toContain('"work"');
+    expect(byKey.get("extensions")?.description).toBe("1 on / 1 off");
+    expect(byKey.get("skills")?.description).toBe("1 on / 0 off");
+    expect(byKey.get("mcp")?.description).toBe("1 on / 1 off");
+    expect(byKey.get("subagentPreset")?.description).toBe("(stored preset)");
+    expect(byKey.get("model")?.description).toBe("anthropic/claude-x");
+    expect(byKey.get("effort")?.description).toBe("high");
+    expect(byKey.get("permissions")?.description).toBe("default");
+    expect(byKey.get("theme")?.description).toBe("(unset)");
+  });
+
+  it("toggleMcpServer flips the enabled flag without losing config", () => {
+    const mcp = { linear: { command: "npx", args: ["-y", "x"] } };
+    const off = toggleMcpServer(mcp, "linear");
+    expect(off["linear"]).toEqual({ command: "npx", args: ["-y", "x"], enabled: false });
+    expect(mcpServerOn(off, "linear")).toBe(false);
+    const on = toggleMcpServer(off, "linear");
+    expect(on["linear"]).toEqual({ command: "npx", args: ["-y", "x"] });
+    expect(mcpServerOn(on, "linear")).toBe(true);
+  });
+
+  it("selecting a profile opens the editor; toggling an extension persists to the JSON", async () => {
+    const h = await setup();
+
+    // picker → "work"; editor → "extensions"; toggle "jardopi-web"; Esc; Esc.
+    await runProfile(h, "", ["work", "extensions", "jardopi-web", undefined, undefined]);
+
+    expect(readProfile("work")?.extensions).toEqual({ disabled: ["jardopi-web"] });
+    // Editing a NON-active profile must not switch.
+    expect(activeProfile()).toBe("personal");
+  });
+
+  it("effort sub-picker and model input persist; '(unset)' clears", async () => {
+    const h = await setup();
+
+    await runProfile(h, "", ["work", "effort", "high", undefined]);
+    expect(readProfile("work")?.effort).toBe("high");
+
+    await runProfile(h, "", ["work", "model", undefined], ["openrouter/deepseek-v4"]);
+    expect(readProfile("work")?.model).toBe("openrouter/deepseek-v4");
+
+    // The empty sentinel value clears the field.
+    await runProfile(h, "", ["work", "effort", "", undefined]);
+    expect(readProfile("work")?.effort).toBeUndefined();
+  });
+
+  it("editing the ACTIVE profile re-applies (reload) on close; 'use' switches", async () => {
+    const h = await setup();
+
+    const reloads = await runProfile(h, "", ["personal", "effort", "low", undefined]);
+    expect(readProfile("personal")?.effort).toBe("low");
+    expect(reloads).toBe(1); // dirty edit to the active profile → apply
+
+    const switchReloads = await runProfile(h, "", ["work", "use"]);
+    expect(activeProfile()).toBe("work");
+    expect(switchReloads).toBe(1);
   });
 });

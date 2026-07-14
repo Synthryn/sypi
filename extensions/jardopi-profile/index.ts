@@ -1,17 +1,44 @@
 /**
- * jardopi-profile — active-context switcher (PLAN Part 5, extension #1).
+ * jardopi-profile — active-context switcher + profile editor (PLAN Part 5,
+ * extension #1; T-085 "home base").
  *
- * Bare `/profile` opens a navigable picker overlay (like `/model`): every
- * profile with a one-line theme/provider hint, the active one preselected and
- * marked `*`; selecting switches, Esc cancels. `/profile <name>` stays as a
- * fast-path (with argument completions). Switching writes `jardopi/state.json`
- * via core `setActiveProfile`; other extensions self-read the active profile
- * and react on their own (statusline re-applies theme, effort re-applies
- * level), so nothing here needs to poke them. Thin by design (P3).
+ * Bare `/profile` opens a navigable picker anchored like native `/model`
+ * (T-089: `ctx.ui.custom({overlay:false})`, in place of the editor — not a
+ * centered floating pane): every profile with a one-line theme/provider hint,
+ * the active one preselected and marked `*`. Selecting a profile opens an
+ * EDITOR (same mechanism) whose rows drill into sub-pickers — extensions
+ * on/off, skills on/off, mcp servers on/off,
+ * subagent preset, model, effort, permissions ruleset, theme — all persisted
+ * to the profile JSON via core `writeProfile`. The editor's `use` row (and the
+ * `/profile <name>` fast-path) switches via core `setActiveProfile`.
+ *
+ * Enforcement (T-085): Pi resolves WHICH extensions load only at (re)load
+ * time, from settings.json — a package entry's `extensions` filter patterns
+ * (`-<path>` force-excludes, exactly what `pi config` writes; applied by
+ * `DefaultPackageManager.resolve()` → `applyPatterns`). There is no runtime
+ * enable/disable API and `resources_discover` cannot contribute extension
+ * paths. So on every switch this extension syncs the active profile's
+ * extension gate into the jardopi package entry's filter and then does a clean
+ * `ctx.reload()` — extensions and MCP servers (jardopi-mcp reconnects on the
+ * reload's session_start) cannot hot-apply; theme/effort/preset/permissions
+ * re-read the active profile on their own (`onProfileChange` or per-call).
+ * jardopi-profile itself is never gated (self-lockout guard). When jardopi is
+ * not installed as a Pi package (dev `pi -e` paths), the gate is a no-op.
  */
-import { existsSync } from "node:fs";
-import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
-import { getSelectListTheme } from "@earendil-works/pi-coding-agent";
+import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import type {
+  ExtensionAPI,
+  ExtensionCommandContext,
+  PackageSource,
+} from "@earendil-works/pi-coding-agent";
+import {
+  DefaultPackageManager,
+  getSelectListTheme,
+  loadSkillsFromDir,
+  SettingsManager,
+} from "@earendil-works/pi-coding-agent";
 import type {
   AutocompleteItem,
   SelectItem,
@@ -19,15 +46,21 @@ import type {
   SelectListTheme,
 } from "@earendil-works/pi-tui";
 import { SelectList } from "@earendil-works/pi-tui";
-import type { Profile } from "../../core/index.ts";
+import type { Profile, ToggleGate } from "../../core/index.ts";
 import {
   activeProfile,
+  agentDir,
   DEFAULT_PROFILE,
+  gateAllows,
+  jardopiHome,
   listProfiles,
   profilePath,
+  projectOverrideDir,
   readProfile,
   readState,
   setActiveProfile,
+  setGateEntry,
+  stateDir,
   writeProfile,
   writeState,
 } from "../../core/index.ts";
@@ -71,7 +104,7 @@ export function buildProfileMenu(cwd?: string): ProfileMenu {
 
 /**
  * Wire a `SelectList` overlay component: active row preselected, `onSelect`
- * resolves with the chosen profile name, `onCancel` (Esc) resolves undefined.
+ * resolves with the chosen item's value, `onCancel` (Esc) resolves undefined.
  * `listTheme` is injected so tests can drive it without an initialized theme.
  */
 export function createProfilePicker(
@@ -91,8 +124,160 @@ export function createProfilePicker(
   return list;
 }
 
-/** Switch the active profile via core, notifying success or the failure. */
-function switchProfile(name: string, ctx: ExtensionCommandContext): void {
+/**
+ * Show a SelectList anchored like native `/model` (T-089: `overlay:false` —
+ * in place of the editor, not a centered floating pane) and resolve the
+ * chosen value (undefined on Esc).
+ */
+async function pickOverlay(
+  ctx: ExtensionCommandContext,
+  items: SelectItem[],
+  activeIndex: number,
+): Promise<string | undefined> {
+  return await ctx.ui.custom<string | undefined>(
+    (_tui, _theme, _keybindings, done) =>
+      createProfilePicker(items, activeIndex, getSelectListTheme(), done),
+    { overlay: false },
+  );
+}
+
+// ── extension gating (T-085 enforcement) ────────────────────────────────────
+
+/** Root of the jardopi package this extension is running from. */
+const PACKAGE_ROOT = resolve(fileURLToPath(new URL("../..", import.meta.url)));
+
+/** Names of every jardopi extension shipped in this package (folder names). */
+export function knownExtensions(root: string = PACKAGE_ROOT): string[] {
+  try {
+    const dir = join(root, "extensions");
+    return readdirSync(dir, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory() && existsSync(join(dir, entry.name, "index.ts")))
+      .map((entry) => entry.name)
+      .toSorted();
+  } catch {
+    // package layout unavailable — nothing to gate
+    return [];
+  }
+}
+
+/** Extensions a profile turns off. `jardopi-profile` itself is never gated. */
+export function disabledExtensionsFor(
+  profile: Profile | undefined,
+  known: readonly string[],
+): string[] {
+  return known.filter(
+    (name) => name !== "jardopi-profile" && !gateAllows(profile?.extensions, name),
+  );
+}
+
+/** Pi package-filter force-exclude patterns for a set of disabled extensions. */
+export function gatePatterns(disabled: readonly string[]): string[] {
+  return disabled.map((name) => `-extensions/${name}/index.ts`);
+}
+
+/**
+ * Replace the jardopi-managed patterns of a package `extensions` filter with
+ * `patterns`, preserving any pattern that does not target a jardopi extension
+ * (e.g. entries the user wrote via `pi config`).
+ */
+export function mergeGatePatterns(
+  existing: readonly string[],
+  known: readonly string[],
+  patterns: readonly string[],
+): string[] {
+  const managed = new Set(known.map((name) => `extensions/${name}/index.ts`));
+  const kept = existing.filter((entry) => {
+    const stripped =
+      entry.startsWith("!") || entry.startsWith("+") || entry.startsWith("-")
+        ? entry.slice(1)
+        : entry;
+    return !managed.has(stripped);
+  });
+  return [...kept, ...patterns];
+}
+
+function samePath(a: string, b: string): boolean {
+  try {
+    return realpathSync(a) === realpathSync(b);
+  } catch {
+    // one of the paths does not exist
+    return false;
+  }
+}
+
+function arraysEqual(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((value, index) => value === b[index]);
+}
+
+/**
+ * Sync the active profile's extension gate into Pi's global settings: find the
+ * jardopi package entry (the one whose installed path is this package) and set
+ * its `extensions` filter to force-exclude every disabled extension. Returns
+ * true when settings changed (a `ctx.reload()` is then needed to apply).
+ * No-ops when jardopi is not configured as a Pi package (dev `pi -e` mode).
+ */
+export async function syncExtensionGate(cwd: string): Promise<boolean> {
+  const known = knownExtensions();
+  if (known.length === 0) return false;
+  const patterns = gatePatterns(disabledExtensionsFor(readProfile(activeProfile(cwd)), known));
+  const settingsManager = SettingsManager.create(cwd, agentDir());
+  const packageManager = new DefaultPackageManager({
+    cwd,
+    agentDir: agentDir(),
+    settingsManager,
+  });
+  const entry = packageManager
+    .listConfiguredPackages()
+    .find(
+      (pkg) =>
+        pkg.scope === "user" &&
+        pkg.installedPath !== undefined &&
+        samePath(pkg.installedPath, PACKAGE_ROOT),
+    );
+  if (entry === undefined) return false;
+  const packages: PackageSource[] = [...(settingsManager.getGlobalSettings().packages ?? [])];
+  const index = packages.findIndex(
+    (pkg) => (typeof pkg === "string" ? pkg : pkg.source) === entry.source,
+  );
+  const raw = packages[index];
+  if (raw === undefined) return false;
+  const pkg = typeof raw === "string" ? { source: raw } : { ...raw };
+  const merged = mergeGatePatterns(pkg.extensions ?? [], known, patterns);
+  if (arraysEqual(merged, pkg.extensions ?? [])) return false;
+  if (merged.length > 0) pkg.extensions = merged;
+  else delete pkg.extensions;
+  const filtered =
+    pkg.autoload !== undefined ||
+    pkg.extensions !== undefined ||
+    pkg.skills !== undefined ||
+    pkg.prompts !== undefined ||
+    pkg.themes !== undefined;
+  packages[index] = filtered ? pkg : pkg.source;
+  settingsManager.setPackages(packages);
+  await settingsManager.flush();
+  return true;
+}
+
+/**
+ * Re-apply the active profile. The extension set and MCP servers cannot
+ * hot-apply — Pi resolves extensions from settings only at (re)load, and
+ * jardopi-mcp connects on session_start — so this syncs the extension gate
+ * and then does a clean `ctx.reload()` (documented T-085 behavior; the reload
+ * fires session_shutdown + session_start(reason:"reload"), re-running every
+ * domain). Hot domains (theme, effort) also follow `onProfileChange` directly.
+ */
+async function applyActiveProfile(ctx: ExtensionCommandContext): Promise<void> {
+  try {
+    await syncExtensionGate(ctx.cwd);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    ctx.ui.notify(`profile: extension gate not synced — ${message}`, "warning");
+  }
+  await ctx.reload();
+}
+
+/** Switch the active profile via core, then re-apply every profile domain. */
+async function switchProfile(name: string, ctx: ExtensionCommandContext): Promise<void> {
   try {
     setActiveProfile(name);
   } catch (error) {
@@ -100,6 +285,319 @@ function switchProfile(name: string, ctx: ExtensionCommandContext): void {
     return;
   }
   ctx.ui.notify(`profile: ${name}`, "info");
+  await applyActiveProfile(ctx);
+}
+
+// ── /profile editor (T-085) ─────────────────────────────────────────────────
+
+/** Mirrors Pi's thinking levels for the effort row (no cross-extension import, L1). */
+const EFFORT_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
+
+/** Sub-picker sentinel meaning "clear this profile field". */
+const UNSET = "";
+
+/** Is a configured MCP server on? (Absent or non-false `enabled` counts as on.) */
+export function mcpServerOn(mcp: Record<string, unknown> | undefined, name: string): boolean {
+  const raw = mcp?.[name];
+  if (typeof raw !== "object" || raw === null) return true;
+  return (raw as Record<string, unknown>)["enabled"] !== false;
+}
+
+/** Flip one MCP server's `enabled` flag (absent flag means on). */
+export function toggleMcpServer(
+  mcp: Record<string, unknown> | undefined,
+  name: string,
+): Record<string, unknown> {
+  const next = { ...mcp };
+  const raw = next[name];
+  const server: Record<string, unknown> =
+    typeof raw === "object" && raw !== null ? { ...(raw as Record<string, unknown>) } : {};
+  if (server["enabled"] === false) delete server["enabled"];
+  else server["enabled"] = false;
+  next[name] = server;
+  return next;
+}
+
+/** Read-modify-write one profile file; returns the written profile (undefined when unreadable). */
+export function updateProfile(
+  name: string,
+  patch: (profile: Profile) => Profile,
+): Profile | undefined {
+  const profile = readProfile(name);
+  if (profile === undefined) return undefined;
+  const next = patch(profile);
+  writeProfile(next);
+  return next;
+}
+
+function gateCounts(gate: ToggleGate | undefined, names: readonly string[]): string {
+  const off = names.filter((name) => !gateAllows(gate, name)).length;
+  return `${names.length - off} on / ${off} off`;
+}
+
+/** Rows of the profile editor overlay; each drills into a sub-picker. */
+export function buildEditorRows(
+  profile: Profile,
+  known: { extensions: readonly string[]; skills: readonly string[] },
+): SelectItem[] {
+  const gateable = known.extensions.filter((name) => name !== "jardopi-profile");
+  const mcpNames = Object.keys(profile.mcp ?? {});
+  const mcpOff = mcpNames.filter((name) => !mcpServerOn(profile.mcp, name)).length;
+  return [
+    { value: "use", label: "use", description: `switch to "${profile.name}" and reload` },
+    {
+      value: "extensions",
+      label: "extensions ▸",
+      description: gateCounts(profile.extensions, gateable),
+    },
+    { value: "skills", label: "skills ▸", description: gateCounts(profile.skills, known.skills) },
+    {
+      value: "mcp",
+      label: "mcp ▸",
+      description:
+        mcpNames.length === 0
+          ? "(no servers configured)"
+          : `${mcpNames.length - mcpOff} on / ${mcpOff} off`,
+    },
+    {
+      value: "subagentPreset",
+      label: "subagent preset ▸",
+      description: profile.subagentPreset ?? "(stored preset)",
+    },
+    { value: "model", label: "model ▸", description: profile.model ?? "(unset)" },
+    { value: "effort", label: "effort ▸", description: profile.effort ?? "(unset)" },
+    { value: "permissions", label: "permissions ▸", description: profile.permissions ?? "default" },
+    { value: "theme", label: "theme ▸", description: profile.theme ?? "(unset)" },
+  ];
+}
+
+/** Skill names under the jardopi skill roots (project root only when trusted). */
+function knownSkillNames(cwd: string, projectTrusted: boolean): string[] {
+  const names = new Set<string>();
+  const roots: Array<{ dir: string; source: "user" | "project" }> = [
+    { dir: stateDir("skills"), source: "user" },
+  ];
+  const override = projectOverrideDir(cwd);
+  if (projectTrusted && override !== undefined) {
+    roots.push({ dir: join(override, "skills"), source: "project" });
+  }
+  for (const root of roots) {
+    for (const skill of loadSkillsFromDir({ dir: root.dir, source: root.source }).skills) {
+      names.add(skill.name);
+    }
+  }
+  return [...names].toSorted();
+}
+
+/** Preset names from jardopi-subagents' store (read generically — L1, no import). */
+function knownPresets(): string[] {
+  const names = new Set<string>(["personal", "work"]);
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(join(jardopiHome(), "subagents.json"), "utf8"));
+    if (typeof parsed === "object" && parsed !== null) {
+      for (const prefs of Object.values(parsed)) {
+        if (typeof prefs !== "object" || prefs === null) continue;
+        const presets = (prefs as Record<string, unknown>)["presets"];
+        if (typeof presets === "object" && presets !== null) {
+          for (const key of Object.keys(presets)) names.add(key);
+        }
+      }
+    }
+  } catch {
+    // no subagents store yet — seed names only
+  }
+  return [...names].toSorted();
+}
+
+/** Ruleset names in jardopi/permissions/ plus the built-in default. */
+function knownRulesets(): string[] {
+  const names = new Set<string>(["default"]);
+  try {
+    for (const file of readdirSync(join(jardopiHome(), "permissions"))) {
+      if (file.endsWith(".jsonl")) names.add(file.slice(0, -6));
+    }
+  } catch {
+    // no rulesets dir yet
+  }
+  return [...names].toSorted();
+}
+
+/** Reopen a toggle list until Esc; every selection toggles + persists. Returns dirty. */
+async function toggleLoop(
+  ctx: ExtensionCommandContext,
+  getItems: () => SelectItem[],
+  onToggle: (value: string) => void,
+): Promise<boolean> {
+  let dirty = false;
+  let lastIndex = 0;
+  for (;;) {
+    const items = getItems();
+    if (items.length === 0) return dirty;
+    const chosen = await pickOverlay(ctx, items, Math.min(lastIndex, items.length - 1));
+    if (chosen === undefined) return dirty;
+    lastIndex = Math.max(
+      0,
+      items.findIndex((item) => item.value === chosen),
+    );
+    onToggle(chosen);
+    dirty = true;
+  }
+}
+
+function gateItems(names: readonly string[], gate: ToggleGate | undefined): SelectItem[] {
+  return names.map((name) => ({
+    value: name,
+    label: name,
+    description: gateAllows(gate, name) ? "on" : "off",
+  }));
+}
+
+/** Pick one value from `options` (or "(unset)" to clear); persists to `field`. */
+async function pickField(
+  ctx: ExtensionCommandContext,
+  name: string,
+  field: "subagentPreset" | "effort" | "permissions",
+  options: readonly string[],
+  current: string | undefined,
+): Promise<boolean> {
+  const items: SelectItem[] = [
+    { value: UNSET, label: "(unset)", description: "clear — use the default" },
+    ...options.map((option) => ({ value: option, label: option })),
+  ];
+  const activeIndex = current === undefined ? 0 : items.findIndex((item) => item.value === current);
+  const chosen = await pickOverlay(ctx, items, Math.max(0, activeIndex));
+  if (chosen === undefined) return false;
+  updateProfile(name, (profile) => {
+    const next = { ...profile };
+    if (chosen === UNSET) delete next[field];
+    else next[field] = chosen;
+    return next;
+  });
+  return true;
+}
+
+/** Free-text field editor (model, theme); empty input clears the field. */
+async function inputField(
+  ctx: ExtensionCommandContext,
+  name: string,
+  field: "model" | "theme",
+  placeholder: string,
+  current: string | undefined,
+): Promise<boolean> {
+  const value = await ctx.ui.input(`${field} for profile "${name}"`, current ?? placeholder);
+  if (value === undefined) return false;
+  updateProfile(name, (profile) => {
+    const next = { ...profile };
+    const trimmed = value.trim();
+    if (trimmed === "") delete next[field];
+    else next[field] = trimmed;
+    return next;
+  });
+  return true;
+}
+
+/** Run one editor row's sub-picker; returns whether the profile was written. */
+async function editDomain(
+  name: string,
+  key: string,
+  ctx: ExtensionCommandContext,
+): Promise<boolean> {
+  const profile = readProfile(name);
+  if (profile === undefined) return false;
+  switch (key) {
+    case "extensions":
+      return toggleLoop(
+        ctx,
+        () =>
+          gateItems(
+            knownExtensions().filter((ext) => ext !== "jardopi-profile"),
+            readProfile(name)?.extensions,
+          ),
+        (value) => {
+          updateProfile(name, (p) => ({
+            ...p,
+            extensions: setGateEntry(p.extensions, value, !gateAllows(p.extensions, value)),
+          }));
+        },
+      );
+    case "skills":
+      return toggleLoop(
+        ctx,
+        () =>
+          gateItems(knownSkillNames(ctx.cwd, ctx.isProjectTrusted()), readProfile(name)?.skills),
+        (value) => {
+          updateProfile(name, (p) => ({
+            ...p,
+            skills: setGateEntry(p.skills, value, !gateAllows(p.skills, value)),
+          }));
+        },
+      );
+    case "mcp": {
+      if (Object.keys(profile.mcp ?? {}).length === 0) {
+        ctx.ui.notify(
+          `no MCP servers configured — add "mcp" entries to jardopi/profiles/${name}.json (see /mcp)`,
+          "info",
+        );
+        return false;
+      }
+      return toggleLoop(
+        ctx,
+        () => {
+          const mcp = readProfile(name)?.mcp;
+          return Object.keys(mcp ?? {})
+            .toSorted()
+            .map((server) => ({
+              value: server,
+              label: server,
+              description: mcpServerOn(mcp, server) ? "on" : "off",
+            }));
+        },
+        (value) => {
+          updateProfile(name, (p) => ({ ...p, mcp: toggleMcpServer(p.mcp, value) }));
+        },
+      );
+    }
+    case "subagentPreset":
+      return pickField(ctx, name, "subagentPreset", knownPresets(), profile.subagentPreset);
+    case "effort":
+      return pickField(ctx, name, "effort", EFFORT_LEVELS, profile.effort);
+    case "permissions":
+      return pickField(ctx, name, "permissions", knownRulesets(), profile.permissions);
+    case "model":
+      return inputField(ctx, name, "model", "provider/model-id", profile.model);
+    case "theme":
+      return inputField(ctx, name, "theme", "maple", profile.theme);
+    default:
+      return false;
+  }
+}
+
+/**
+ * The per-profile editor overlay: rows drill into sub-pickers, Esc closes.
+ * Edits to the ACTIVE profile change what must be loaded (extension gate, MCP
+ * set, skill paths), so closing after a dirty edit re-applies like a switch.
+ */
+async function editProfile(name: string, ctx: ExtensionCommandContext): Promise<void> {
+  let dirty = false;
+  for (;;) {
+    const profile = readProfile(name);
+    if (profile === undefined) {
+      ctx.ui.notify(`profile "${name}" is missing or invalid`, "error");
+      break;
+    }
+    const rows = buildEditorRows(profile, {
+      extensions: knownExtensions(),
+      skills: knownSkillNames(ctx.cwd, ctx.isProjectTrusted()),
+    });
+    const chosen = await pickOverlay(ctx, rows, 0);
+    if (chosen === undefined) break;
+    if (chosen === "use") {
+      await switchProfile(name, ctx);
+      return;
+    }
+    dirty = (await editDomain(name, chosen, ctx)) || dirty;
+  }
+  if (dirty && name === activeProfile(ctx.cwd)) await applyActiveProfile(ctx);
 }
 
 /**
@@ -128,12 +626,21 @@ export function seedProfiles(): void {
 }
 
 export default function (pi: ExtensionAPI): void {
-  pi.on("session_start", async () => {
+  pi.on("session_start", async (_event, ctx) => {
     seedProfiles();
+    // Keep Pi's settings-level extension gate in step with the active profile
+    // (covers a profile hand-edited between sessions). The loaded extension
+    // set only changes on reload, so just point at /reload when it drifted.
+    try {
+      const changed = await syncExtensionGate(ctx.cwd);
+      if (changed) ctx.ui.notify("profile: extension gate updated — /reload to apply", "info");
+    } catch {
+      // Pi settings unavailable — the gate re-syncs on the next switch
+    }
   });
 
   pi.registerCommand("profile", {
-    description: "Switch profile: /profile opens a picker, /profile <name> is a fast-path",
+    description: "Profiles: /profile opens a picker+editor, /profile <name> switches directly",
     getArgumentCompletions: (prefix): AutocompleteItem[] | null => {
       const names = listProfiles().filter((name) => name.startsWith(prefix));
       if (names.length === 0) return null;
@@ -146,7 +653,7 @@ export default function (pi: ExtensionAPI): void {
     handler: async (args, ctx): Promise<void> => {
       const name = args.trim();
       if (name !== "") {
-        switchProfile(name, ctx);
+        await switchProfile(name, ctx);
         return;
       }
       const menu = buildProfileMenu(ctx.cwd);
@@ -154,12 +661,8 @@ export default function (pi: ExtensionAPI): void {
         ctx.ui.notify("no profiles found", "warning");
         return;
       }
-      const chosen = await ctx.ui.custom<string | undefined>(
-        (_tui, _theme, _keybindings, done) =>
-          createProfilePicker(menu.items, menu.activeIndex, getSelectListTheme(), done),
-        { overlay: true },
-      );
-      if (chosen !== undefined && chosen !== "") switchProfile(chosen, ctx);
+      const chosen = await pickOverlay(ctx, menu.items, menu.activeIndex);
+      if (chosen !== undefined && chosen !== "") await editProfile(chosen, ctx);
     },
   });
 }
