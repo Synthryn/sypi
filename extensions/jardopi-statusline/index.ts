@@ -25,8 +25,10 @@ import type {
   ExtensionAPI,
   ExtensionContext,
   ExtensionUIContext,
+  Theme,
   ThemeColor,
 } from "@earendil-works/pi-coding-agent";
+import { VERSION } from "@earendil-works/pi-coding-agent";
 import {
   activeProfile,
   agentDir,
@@ -507,6 +509,45 @@ export function getSysStats(
   return stats;
 }
 
+// ── startup header (JardoPi wordmark) ───────────────────────────────────────
+
+/** "JARDO" block-pixel rows, rendered in the theme's foreground colour. */
+const JARDO_ROWS: readonly string[] = [
+  "█████  ███  ████  ████   ███   ",
+  "   ██ █   █ █   █ █   █ █   █  ",
+  "   ██ █████ ████  █   █ █   █  ",
+  "█  ██ █   █ █  █  █   █ █   █  ",
+  " ███  █   █ █   █ ████   ███   ",
+];
+
+/** "PI" block-pixel rows, rendered in the theme accent to emphasise Pi. */
+const PI_ROWS: readonly string[] = [
+  "████  ███",
+  "█   █  █ ",
+  "████   █ ",
+  "█      █ ",
+  "█     ███",
+];
+
+const LOGO_WIDTH = 40;
+
+/**
+ * Build the JardoPi startup wordmark for `ctx.ui.setHeader`. "JARDO" renders in
+ * the theme foreground, "PI" in the accent. Falls back to a compact single-line
+ * mark when the terminal is narrower than the wordmark.
+ */
+export function renderLogo(theme: Theme, width: number): string[] {
+  const subtitle = `${theme.fg("muted", "personal pi coding-agent")}${theme.fg("dim", `  ·  v${VERSION}`)}`;
+  if (width < LOGO_WIDTH) {
+    return ["", `${theme.fg("text", "Jardo")}${theme.fg("accent", "Pi")}`, subtitle, ""];
+  }
+  const rows = JARDO_ROWS.map((jardo, i) => {
+    const pi = PI_ROWS[i] ?? "";
+    return `${theme.fg("text", jardo)}${theme.fg("accent", pi)}`;
+  });
+  return ["", ...rows, "", subtitle, ""];
+}
+
 // ── maple theme install + apply ─────────────────────────────────────────────
 
 const themeAssetPath = fileURLToPath(new URL("./maple.json", import.meta.url));
@@ -893,6 +934,10 @@ export default function (pi: ExtensionAPI): void {
     }
     applyProfileTheme(ctx);
     effort = readThinkingLevel(ctx.sessionManager.getEntries()) ?? effort;
+    ctx.ui.setHeader((_tui, theme) => ({
+      render: (width: number): string[] => renderLogo(theme, width),
+      invalidate(): void {},
+    }));
     ctx.ui.setFooter(footerFactory);
     await refresh(ctx);
     stopTimer();

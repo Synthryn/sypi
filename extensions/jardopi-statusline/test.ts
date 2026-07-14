@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ExtensionContext, ExtensionUIContext } from "@earendil-works/pi-coding-agent";
+import type { ExtensionContext, ExtensionUIContext, Theme } from "@earendil-works/pi-coding-agent";
 import { writeProfile, writeState, type ProviderUsage } from "../../core/index.ts";
 import statusline, {
   bar,
@@ -32,6 +32,7 @@ import statusline, {
   readThinkingLevel,
   readUltracode,
   renderHud,
+  renderLogo,
   sessionCost,
   sessionTotals,
   usageColor,
@@ -547,6 +548,28 @@ describe("maple theme asset", () => {
   });
 });
 
+describe("startup logo", () => {
+  const theme = { fg: (color: string, t: string): string => `«${color}:${t}»` } as unknown as Theme;
+
+  it("renders the two-tone JARDOPI wordmark at full width", () => {
+    const lines = renderLogo(theme, 80);
+    const art = lines.filter((l) => l.includes("█"));
+    expect(art).toHaveLength(5);
+    // JARDO painted in the foreground token, PI in the accent token
+    expect(art[0]).toContain("«text:");
+    expect(art[0]).toContain("«accent:");
+    // subtitle present
+    expect(lines.join("\n")).toContain("«muted:personal pi coding-agent»");
+  });
+
+  it("falls back to a compact mark on narrow terminals", () => {
+    const lines = renderLogo(theme, 20);
+    expect(lines.some((l) => l.includes("█"))).toBe(false);
+    expect(lines.join("")).toContain("«text:Jardo»");
+    expect(lines.join("")).toContain("«accent:Pi»");
+  });
+});
+
 // ── integration: session_start wires footer + theme, live refresh + cleanup ──
 
 type FooterFactory = NonNullable<Parameters<ExtensionUIContext["setFooter"]>[0]>;
@@ -559,6 +582,7 @@ interface World {
   ctx: ExtensionContext;
   emit: (event: string, payload: unknown) => Promise<void>;
   footer: () => ReturnType<FooterFactory> | undefined;
+  header: () => { render: (width: number) => string[] } | undefined;
   themesSet: string[];
   notifications: Array<{ message: string; level: string | undefined }>;
   renders: () => number;
@@ -574,6 +598,7 @@ function makeWorld(options?: { uiThemeName?: string; setThemeSuccess?: boolean }
   const themesSet: string[] = [];
   const notifications: Array<{ message: string; level: string | undefined }> = [];
   let footerComponent: ReturnType<FooterFactory> | undefined;
+  let headerComponent: { render: (width: number) => string[] } | undefined;
   let renderCount = 0;
 
   const world: World = {
@@ -581,6 +606,7 @@ function makeWorld(options?: { uiThemeName?: string; setThemeSuccess?: boolean }
     themesSet,
     notifications,
     footer: () => footerComponent,
+    header: () => headerComponent,
     renders: () => renderCount,
     setThemeSuccess: options?.setThemeSuccess ?? true,
     uiThemeName: options?.uiThemeName ?? "dark",
@@ -642,6 +668,13 @@ function makeWorld(options?: { uiThemeName?: string; setThemeSuccess?: boolean }
     getContextUsage: () => ({ tokens: 3700, contextWindow: 10_000, percent: 37 }),
     ui: {
       theme: fakeTheme,
+      setHeader: (
+        factory:
+          | ((tui: unknown, theme: unknown) => { render: (width: number) => string[] })
+          | undefined,
+      ): void => {
+        headerComponent = factory === undefined ? undefined : factory(fakeTui, fakeTheme);
+      },
       setTheme: (theme: string): { success: boolean; error?: string } => {
         themesSet.push(theme);
         return world.setThemeSuccess ? { success: true } : { success: false, error: "not found" };
@@ -713,6 +746,18 @@ describe("jardopi-statusline extension wiring", () => {
     const before = world.renders();
     await world.emit("turn_end", { type: "turn_end" });
     expect(world.renders()).toBeGreaterThan(before);
+  });
+
+  it("installs the JardoPi wordmark as the startup header", async () => {
+    const world = makeWorld();
+    statusline(world.pi as Parameters<typeof statusline>[0]);
+    await world.emit("session_start", { type: "session_start", reason: "startup" });
+
+    const header = world.header();
+    expect(header).toBeDefined();
+    const art = (header?.render(120) ?? []).filter((l) => l.includes("█"));
+    expect(art).toHaveLength(5);
+    expect(art[0]).toContain("«accent:");
   });
 
   it("polls on a 1s interval and clears the timer on shutdown", async () => {
