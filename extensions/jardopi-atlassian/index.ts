@@ -3,14 +3,18 @@
  *
  * The useful slice of the Atlassian MCP server as a direct Pi tool: no MCP
  * process, no SDK — plain Atlassian Cloud REST calls (api.ts). Auth is
- * Atlassian OAuth 2.0 (3LO): browser authorization-code + PKCE via core's
- * oauth-code helper — no pasted API keys; only the user-registered app's
- * clientId lives in `~/.pi/agent/jardopi/atlassian/config.json`. The tool is
+ * zero-config OAuth 2.1 via Atlassian's hosted MCP server (T-088, auth.ts):
+ * `/atlassian login` discovers the auth server, dynamically registers an
+ * ephemeral client (RFC 7591 — no manual app registration), and runs the
+ * browser PKCE flow. Read-only scopes by default; `/atlassian login --write`
+ * is the step-up re-auth that adds write scopes. The deprecated self-
+ * registered 3LO app remains behind `"legacy3lo": true` in
+ * `~/.pi/agent/jardopi/atlassian/config.json` during rollout. The tool is
  * gated: it registers only when OAuth tokens are present in jardopi state (and
  * the active profile doesn't set `atlassian: false`). Until T-038's preset
  * system lands, that token gate stands in for the work preset. The identity
- * presented to Atlassian is the user's own OAuth app — honest, never
- * impersonated (L6 first-party impersonation applies to model providers only).
+ * presented to Atlassian is honest — L6 first-party impersonation applies to
+ * model providers only.
  */
 import { Type, type Static } from "typebox";
 import { Check } from "typebox/value";
@@ -20,18 +24,17 @@ import {
   authCodeLogin,
   readProfile,
   type AuthCodeCallbackWaiter,
+  type OAuthTokens,
 } from "../../core/index.ts";
 import {
   ATLASSIAN_AUTH_URL,
   ATLASSIAN_TOKEN_URL,
   AtlassianError,
   clearAuth,
-  configPath,
   confluenceCreatePage,
   confluenceGetPage,
   confluenceSearch,
   confluenceUpdatePage,
-  DEFAULT_REDIRECT_URI,
   fetchAccessibleSites,
   jiraComment,
   jiraCreateIssue,
@@ -42,9 +45,12 @@ import {
   mergeTokens,
   readAuth,
   readConfig,
+  tokenAllowsWrite,
   writeAuth,
+  type AtlassianConfig,
   type HttpDeps,
 } from "./api.ts";
+import { mcpLogin } from "./auth.ts";
 
 /** Injectable seams so tests run fully offline (fake fetch + fake browser redirect). */
 export interface AtlassianDeps {
@@ -224,10 +230,13 @@ function need(value: string | undefined, op: string, name: string): string {
 
 async function dispatch(deps: HttpDeps, params: Params, readOnly: boolean): Promise<string> {
   // Defense in depth: the read-only schema already hides write ops from the
-  // model, but reject them here too — the schema is only advisory.
+  // model, but reject them here too — the schema is only advisory. (The real
+  // boundary is scope-level: a read-only login never mints write scopes.)
   if (readOnly && isWriteOp(params.op)) {
     throw new AtlassianError(
-      `op:${params.op} is a write operation, blocked by the active profile's atlassian read-only mode`,
+      `op:${params.op} is a write operation, blocked: atlassian is read-only ` +
+        "(profile readOnly, or the token was minted without write scopes — " +
+        "step up with /atlassian login --write)",
     );
   }
   switch (params.op) {
@@ -281,23 +290,29 @@ async function dispatch(deps: HttpDeps, params: Params, readOnly: boolean): Prom
 
 type NotifyUI = Pick<ExtensionUIContext, "notify" | "select">;
 
-async function login(
+/** What a login minted: tokens plus the client identity to persist with them. */
+interface MintedLogin {
+  tokens: OAuthTokens;
+  scopes: string[];
+  clientId?: string;
+  tokenUrl?: string;
+}
+
+/**
+ * DEPRECATED (T-088): the pre-MCP flow against a self-registered 3LO app from
+ * config.json. Kept as a rollout escape hatch behind `"legacy3lo": true`.
+ */
+async function legacy3loLogin(
   ui: NotifyUI,
-  hasUI: boolean,
   deps: HttpDeps,
   waitForCallback: AuthCodeCallbackWaiter | undefined,
-): Promise<boolean> {
-  const config = readConfig();
-  if (config === undefined) {
-    ui.notify(
-      "Atlassian: no OAuth app configured. Create an OAuth 2.0 (3LO) app at " +
-        `developer.atlassian.com/console, add callback URL ${DEFAULT_REDIRECT_URI}, ` +
-        `grant the Jira/Confluence scopes, then write {"clientId":"<your app's client id>"} ` +
-        `to ${configPath()} and rerun /atlassian login.`,
-      "error",
-    );
-    return false;
-  }
+  config: AtlassianConfig,
+): Promise<MintedLogin> {
+  ui.notify(
+    "Atlassian: using the DEPRECATED self-registered 3LO app (legacy3lo in " +
+      "config.json) — delete that flag for zero-config login",
+    "warning",
+  );
   const tokens = await authCodeLogin({
     authUrl: ATLASSIAN_AUTH_URL,
     tokenUrl: ATLASSIAN_TOKEN_URL,
@@ -313,7 +328,32 @@ async function login(
     now: deps.now,
     ...(waitForCallback !== undefined ? { waitForCallback } : {}),
   });
-  const sites = await fetchAccessibleSites(deps, tokens.access);
+  return { tokens, scopes: config.scopes };
+}
+
+async function login(
+  ui: NotifyUI,
+  hasUI: boolean,
+  deps: HttpDeps,
+  waitForCallback: AuthCodeCallbackWaiter | undefined,
+  write: boolean,
+): Promise<void> {
+  // readConfig() only returns a config when a clientId exists, so the legacy
+  // flag can never route to a clientId-less flow — it falls back to MCP.
+  const config = readConfig();
+  const minted: MintedLogin =
+    config !== undefined && config.legacy3lo
+      ? await legacy3loLogin(ui, deps, waitForCallback, config)
+      : await mcpLogin({
+          fetchImpl: deps.fetchImpl,
+          now: deps.now,
+          write,
+          onAuthUrl: (url) => {
+            ui.notify(`Atlassian: open ${url}`, "info");
+          },
+          ...(waitForCallback !== undefined ? { waitForCallback } : {}),
+        });
+  const sites = await fetchAccessibleSites(deps, minted.tokens.access);
   const first = sites[0];
   if (first === undefined) {
     throw new AtlassianError("no accessible Atlassian sites for this account");
@@ -326,9 +366,22 @@ async function login(
     );
     site = sites.find((s) => s.name === choice) ?? first;
   }
-  writeAuth(mergeTokens({ cloudId: site.id, siteUrl: site.url, siteName: site.name }, tokens));
-  ui.notify(`Atlassian: logged in to ${site.name} (${site.url})`, "info");
-  return true;
+  writeAuth(
+    mergeTokens(
+      {
+        cloudId: site.id,
+        siteUrl: site.url,
+        siteName: site.name,
+        scopes: minted.scopes,
+        ...(minted.clientId !== undefined ? { clientId: minted.clientId } : {}),
+        ...(minted.tokenUrl !== undefined ? { tokenUrl: minted.tokenUrl } : {}),
+      },
+      minted.tokens,
+    ),
+  );
+  const writable = minted.scopes.some((scope) => scope.startsWith("write:"));
+  const modeLabel = writable ? "read-write" : "read-only (/atlassian login --write to step up)";
+  ui.notify(`Atlassian: logged in to ${site.name} (${site.url}) — ${modeLabel}`, "info");
 }
 
 export function setup(pi: ExtensionAPI, deps?: AtlassianDeps): void {
@@ -367,22 +420,41 @@ export function setup(pi: ExtensionAPI, deps?: AtlassianDeps): void {
     });
   };
 
+  // Effective mode = profile readOnly OR the token lacks write scopes. The
+  // scope check is the real boundary (a read-only token cannot write even if
+  // the schema exposed the ops); hiding the ops just keeps the model honest.
+  const effectiveReadOnly = (): boolean =>
+    resolveAtlassianMode().readOnly || !tokenAllowsWrite(readAuth());
+
   const registerIfEnabled = (): void => {
     const mode = resolveAtlassianMode();
-    if (mode.enabled) registerAtlassianTool(mode.readOnly);
+    if (mode.enabled) registerAtlassianTool(mode.readOnly || !tokenAllowsWrite(readAuth()));
   };
 
   // Gate (interim work-preset stand-in): only visible once Atlassian is authed.
   if (readAuth() !== undefined) registerIfEnabled();
 
   pi.registerCommand("atlassian", {
-    description: "Atlassian OAuth: /atlassian login | logout | status",
+    description: "Atlassian OAuth: /atlassian login [--write] | logout | status",
     handler: async (args, ctx): Promise<void> => {
-      const action = args.trim() === "" ? "status" : args.trim();
+      const parts = args
+        .trim()
+        .split(/\s+/)
+        .filter((part) => part !== "");
+      const action = parts[0] ?? "status";
+      const flags = new Set(parts.slice(1));
       try {
         if (action === "login") {
-          const ok = await login(ctx.ui, ctx.hasUI, http, deps?.waitForCallback);
-          if (ok) registerIfEnabled();
+          await login(ctx.ui, ctx.hasUI, http, deps?.waitForCallback, flags.has("--write"));
+          registerIfEnabled();
+          if (registered && registeredReadOnly !== effectiveReadOnly()) {
+            ctx.ui.notify(
+              "Atlassian: the tool schema was registered in " +
+                `${registeredReadOnly ? "read-only" : "read-write"} mode — the new scopes ` +
+                "take effect next session",
+              "warning",
+            );
+          }
         } else if (action === "logout") {
           clearAuth();
           ctx.ui.notify("Atlassian: logged out (tokens cleared)", "info");
@@ -398,17 +470,17 @@ export function setup(pi: ExtensionAPI, deps?: AtlassianDeps): void {
             // Report the mode the tool actually enforces: the flag captured at
             // registration. Fall back to a live resolve only when the tool never
             // registered (e.g. profile-disabled), where nothing is exposed anyway.
-            const effectiveReadOnly = registered
-              ? registeredReadOnly
-              : resolveAtlassianMode().readOnly;
-            const modeLabel = effectiveReadOnly ? "read-only" : "read-write";
+            const readOnly = registered ? registeredReadOnly : effectiveReadOnly();
+            const stepUp =
+              readOnly && !tokenAllowsWrite(auth) ? " (write: /atlassian login --write)" : "";
+            const modeLabel = readOnly ? "read-only" : "read-write";
             ctx.ui.notify(
-              `Atlassian: ${auth.siteName} (${auth.siteUrl}) — ${modeLabel}${expiry}`,
+              `Atlassian: ${auth.siteName} (${auth.siteUrl}) — ${modeLabel}${stepUp}${expiry}`,
               "info",
             );
           }
         } else {
-          ctx.ui.notify("usage: /atlassian login | logout | status", "warning");
+          ctx.ui.notify("usage: /atlassian login [--write] | logout | status", "warning");
         }
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);

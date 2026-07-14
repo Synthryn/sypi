@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { createHarness, type Harness } from "../../test/harness.ts";
@@ -19,14 +20,17 @@ import {
   ATLASSIAN_AUTH_URL,
   ATLASSIAN_TOKEN_URL,
   configPath,
+  DEFAULT_REDIRECT_URI,
   DEFAULT_SCOPES,
   readAuth,
   storageToText,
   textToAdf,
+  tokenAllowsWrite,
   truncate,
   writeAuth,
   type StoredAuth,
 } from "./api.ts";
+import { MCP_METADATA_URL, MCP_SERVER_URL, READ_SCOPES, WRITE_SCOPES } from "./auth.ts";
 
 const SITE = "https://acme.atlassian.net";
 
@@ -83,6 +87,49 @@ const okWaiter: AuthCodeCallbackWaiter = (_uri, state) =>
 
 const badWaiter: AuthCodeCallbackWaiter = () => Promise.resolve({ code: "auth-1", state: "WRONG" });
 
+// --- zero-config MCP OAuth fixtures (discovery → DCR → token) ---------------
+
+const AUTH_ENDPOINT = "https://auth.example.com/authorize";
+const TOKEN_ENDPOINT = "https://auth.example.com/token";
+const REGISTER_ENDPOINT = "https://auth.example.com/register";
+
+function mcpDiscovery(): Scripted {
+  return {
+    status: 200,
+    body: {
+      // issuer intentionally mismatched — the flow must not validate it
+      // (Atlassian's live metadata has a known issuer-mismatch bug).
+      issuer: "https://mismatch.example.com",
+      authorization_endpoint: AUTH_ENDPOINT,
+      token_endpoint: TOKEN_ENDPOINT,
+      registration_endpoint: REGISTER_ENDPOINT,
+    },
+  };
+}
+
+function mcpRegistration(): Scripted {
+  return { status: 201, body: { client_id: "dcr-client-1" } };
+}
+
+function mcpToken(): Scripted {
+  return { status: 200, body: { access_token: "acc-1", refresh_token: "ref-1", expires_in: 3600 } };
+}
+
+function oneSite(): Scripted {
+  return { status: 200, body: [{ id: "cloud-1", url: SITE, name: "Acme" }] };
+}
+
+function mcpLoginScript(): Scripted[] {
+  return [mcpDiscovery(), mcpRegistration(), mcpToken(), oneSite()];
+}
+
+/** Parse the authorize URL out of the "Atlassian: open <url>" notification. */
+function authorizeUrl(h: Harness): URL {
+  const note = h.notifications.findLast((n) => n.message.startsWith("Atlassian: open "));
+  if (note === undefined) throw new Error("no authorize-URL notification recorded");
+  return new URL(note.message.slice("Atlassian: open ".length));
+}
+
 /** Seed a profile whose `atlassian` extra key is `setting`, then activate it. */
 function seedProfile(setting: unknown): void {
   const profile: Profile = { name: "work" };
@@ -117,7 +164,21 @@ describe("jardopi-atlassian", () => {
     expect(ATLASSIAN_AUTH_URL.startsWith("https://auth.atlassian.com/")).toBe(true);
     expect(ATLASSIAN_TOKEN_URL.startsWith("https://auth.atlassian.com/")).toBe(true);
     expect(ATLASSIAN_API_BASE).toBe("https://api.atlassian.com");
+    expect(MCP_METADATA_URL.startsWith("https://mcp.atlassian.com/")).toBe(true);
+    expect(MCP_SERVER_URL.startsWith("https://mcp.atlassian.com/")).toBe(true);
     expect(DEFAULT_SCOPES).toContain("offline_access");
+  });
+
+  it("keeps the scope sets least-privilege: reads never write, writes only write", () => {
+    expect(READ_SCOPES).toContain("offline_access");
+    expect(READ_SCOPES).toContain("read:jira-work");
+    expect(READ_SCOPES).toContain("read:confluence-content.all");
+    for (const scope of READ_SCOPES) expect(scope.startsWith("write:")).toBe(false);
+    expect([...WRITE_SCOPES]).toEqual([
+      "write:jira-work",
+      "write:confluence-content",
+      "write:confluence-space",
+    ]);
   });
 
   it("loads as an extension without throwing", async () => {
@@ -259,6 +320,29 @@ describe("jardopi-atlassian", () => {
       expect(result.content[0]?.text).toBe(`created X-9  ${SITE}/browse/X-9`);
     });
 
+    it("a token minted without write scopes forces read-only even in a read-write profile", async () => {
+      const { h, seen } = authedSetup([], {
+        auth: { ...baseAuth(), scopes: [...READ_SCOPES] },
+        profileAtlassian: { enabled: true, readOnly: false },
+      });
+      expect(opUnion(h.tools.get("atlassian")?.parameters)).toEqual([...READ_OPS]);
+      const result = await h.callTool("atlassian", {
+        op: "create_issue",
+        project: "X",
+        summary: "s",
+      });
+      expect(result.isError).toBe(true);
+      expect(result.content[0]?.text).toContain("--write");
+      expect(seen.length).toBe(0);
+    });
+
+    it("legacy tokens without recorded scopes stay write-capable", () => {
+      expect(tokenAllowsWrite(baseAuth())).toBe(true);
+      expect(tokenAllowsWrite(undefined)).toBe(false);
+      expect(tokenAllowsWrite({ ...baseAuth(), scopes: ["read:jira-work"] })).toBe(false);
+      expect(tokenAllowsWrite({ ...baseAuth(), scopes: ["write:jira-work"] })).toBe(true);
+    });
+
     it("status reports read-only mode", async () => {
       const { h } = authedSetup([], { profileAtlassian: { readOnly: true } });
       await h.runCommand("atlassian", "status");
@@ -281,57 +365,132 @@ describe("jardopi-atlassian", () => {
     });
   });
 
-  describe("/atlassian login (OAuth 3LO, offline)", () => {
-    it("runs the PKCE authorization-code flow and stores tokens + site", async () => {
+  describe("/atlassian login (zero-config MCP OAuth 2.1, offline)", () => {
+    it("discovers, registers a DCR client, runs PKCE, and stores tokens + site — no config.json", async () => {
       const h = createHarness();
-      seedConfig();
       const seen: Recorded[] = [];
-      const fetchImpl = scriptedFetch(
-        [
-          {
-            status: 200,
-            body: { access_token: "acc-1", refresh_token: "ref-1", expires_in: 3600 },
-          },
-          { status: 200, body: [{ id: "cloud-1", url: SITE, name: "Acme" }] },
-        ],
-        seen,
-      );
+      const fetchImpl = scriptedFetch(mcpLoginScript(), seen);
       setup(h.pi, { fetchImpl, now: () => 0, waitForCallback: okWaiter });
       expect(h.tools.has("atlassian")).toBe(false);
       await h.runCommand("atlassian", "login");
 
-      const authNote = h.notifications.find((n) =>
-        n.message.includes("auth.atlassian.com/authorize"),
-      );
-      expect(authNote).toBeDefined();
-      expect(authNote?.message).toContain("code_challenge=");
-      expect(authNote?.message).toContain("code_challenge_method=S256");
-      expect(authNote?.message).toContain("audience=api.atlassian.com");
-      expect(authNote?.message).toContain("client_id=test-client");
-      expect(authNote?.message).not.toContain("jardopi");
+      // 1. discovery
+      expect(seen[0]?.url).toBe(MCP_METADATA_URL);
+      expect(seen[0]?.method).toBe("GET");
 
-      expect(seen[0]?.url).toBe(ATLASSIAN_TOKEN_URL);
-      expect(seen[0]?.body).toContain("grant_type=authorization_code");
-      expect(seen[0]?.body).toContain("code_verifier=");
-      expect(seen[0]?.body).toContain("code=auth-1");
-      expect(seen[0]?.body).not.toContain("client_secret");
-      expect(seen[1]?.url).toContain("/oauth/token/accessible-resources");
+      // 2. dynamic client registration (public client, localhost callback)
+      expect(seen[1]?.url).toBe(REGISTER_ENDPOINT);
+      expect(seen[1]?.method).toBe("POST");
+      const registration = jsonBody(seen[1]);
+      expect(dig(registration, "redirect_uris")).toEqual([DEFAULT_REDIRECT_URI]);
+      expect(dig(registration, "token_endpoint_auth_method")).toBe("none");
+      expect(dig(registration, "grant_types")).toEqual(["authorization_code", "refresh_token"]);
 
+      // 3-4. authorize URL uses the DCR-minted client + PKCE
+      const authorize = authorizeUrl(h);
+      expect(authorize.toString().startsWith(AUTH_ENDPOINT)).toBe(true);
+      expect(authorize.searchParams.get("client_id")).toBe("dcr-client-1");
+      expect(authorize.searchParams.get("code_challenge_method")).toBe("S256");
+      expect(authorize.searchParams.get("code_challenge")).not.toBeNull();
+      expect(authorize.searchParams.get("audience")).toBe("api.atlassian.com");
+      expect(authorize.toString()).not.toContain("jardopi");
+
+      // 5-6. token exchange against the DISCOVERED endpoint, no client_secret
+      expect(seen[2]?.url).toBe(TOKEN_ENDPOINT);
+      expect(seen[2]?.body).toContain("grant_type=authorization_code");
+      expect(seen[2]?.body).toContain("client_id=dcr-client-1");
+      expect(seen[2]?.body).toContain("code=auth-1");
+      expect(seen[2]?.body).not.toContain("client_secret");
+      expect(seen[3]?.url).toContain("/oauth/token/accessible-resources");
+
+      // 7. persisted tokens carry the client identity for rotation-safe refresh
       const auth = readAuth();
       expect(auth?.access).toBe("acc-1");
       expect(auth?.refresh).toBe("ref-1");
       expect(auth?.cloudId).toBe("cloud-1");
       expect(auth?.siteUrl).toBe(SITE);
+      expect(auth?.clientId).toBe("dcr-client-1");
+      expect(auth?.tokenUrl).toBe(TOKEN_ENDPOINT);
+      expect(auth?.scopes).toEqual([...READ_SCOPES]);
       expect(h.tools.has("atlassian")).toBe(true);
     });
 
-    it("includes client_secret only when configured, and lets the user pick a site", async () => {
+    it("derives the PKCE challenge as S256(code_verifier)", async () => {
       const h = createHarness();
-      seedConfig({ clientSecret: "shh" });
+      const seen: Recorded[] = [];
+      setup(h.pi, {
+        fetchImpl: scriptedFetch(mcpLoginScript(), seen),
+        now: () => 0,
+        waitForCallback: okWaiter,
+      });
+      await h.runCommand("atlassian", "login");
+      const challenge = authorizeUrl(h).searchParams.get("code_challenge");
+      const verifier = new URLSearchParams(seen[2]?.body ?? "").get("code_verifier");
+      expect(verifier).not.toBeNull();
+      expect(
+        createHash("sha256")
+          .update(verifier ?? "")
+          .digest("base64url"),
+      ).toBe(challenge);
+    });
+
+    it("requests ONLY read scopes by default, so the tool registers read-only", async () => {
+      const h = createHarness();
+      setup(h.pi, {
+        fetchImpl: scriptedFetch(mcpLoginScript(), []),
+        now: () => 0,
+        waitForCallback: okWaiter,
+      });
+      await h.runCommand("atlassian", "login");
+      const scope = authorizeUrl(h).searchParams.get("scope") ?? "";
+      const requested = scope.split(" ");
+      expect(requested).toEqual([...READ_SCOPES]);
+      expect(requested.some((s) => s.startsWith("write:"))).toBe(false);
+      expect(tokenAllowsWrite(readAuth())).toBe(false);
+      expect(opUnion(h.tools.get("atlassian")?.parameters)).toEqual([...READ_OPS]);
+      expect(h.notifications.at(-1)?.message).toContain("read-only");
+    });
+
+    it("login --write steps up: read + write scopes, tool registers read-write", async () => {
+      const h = createHarness();
+      setup(h.pi, {
+        fetchImpl: scriptedFetch(mcpLoginScript(), []),
+        now: () => 0,
+        waitForCallback: okWaiter,
+      });
+      await h.runCommand("atlassian", "login --write");
+      const scope = authorizeUrl(h).searchParams.get("scope") ?? "";
+      expect(scope.split(" ")).toEqual([...READ_SCOPES, ...WRITE_SCOPES]);
+      expect(readAuth()?.scopes).toEqual([...READ_SCOPES, ...WRITE_SCOPES]);
+      expect(tokenAllowsWrite(readAuth())).toBe(true);
+      expect(opUnion(h.tools.get("atlassian")?.parameters)).toEqual([...READ_OPS, ...WRITE_OPS]);
+      expect(h.notifications.at(-1)?.message).toContain("read-write");
+    });
+
+    it("step-up after a read-only registration warns that the schema updates next session", async () => {
+      const h = createHarness();
+      setup(h.pi, {
+        fetchImpl: scriptedFetch([...mcpLoginScript(), ...mcpLoginScript()], []),
+        now: () => 0,
+        waitForCallback: okWaiter,
+      });
+      await h.runCommand("atlassian", "login");
+      expect(opUnion(h.tools.get("atlassian")?.parameters)).toEqual([...READ_OPS]);
+      await h.runCommand("atlassian", "login --write");
+      // tokens ARE stepped up immediately; only the already-registered schema lags
+      expect(tokenAllowsWrite(readAuth())).toBe(true);
+      expect(opUnion(h.tools.get("atlassian")?.parameters)).toEqual([...READ_OPS]);
+      expect(h.notifications.at(-1)?.message).toContain("next session");
+    });
+
+    it("lets the user pick a site when the account has several", async () => {
+      const h = createHarness();
       const seen: Recorded[] = [];
       const fetchImpl = scriptedFetch(
         [
-          { status: 200, body: { access_token: "acc-1", expires_in: 3600 } },
+          mcpDiscovery(),
+          mcpRegistration(),
+          mcpToken(),
           {
             status: 200,
             body: [
@@ -345,34 +504,64 @@ describe("jardopi-atlassian", () => {
       setup(h.pi, { fetchImpl, now: () => 0, waitForCallback: okWaiter });
       h.queueSelect("Beta");
       await h.runCommand("atlassian", "login");
-      expect(seen[0]?.body).toContain("client_secret=shh");
       expect(readAuth()?.cloudId).toBe("cloud-b");
     });
 
     it("aborts on OAuth state mismatch without exchanging the code", async () => {
       const h = createHarness();
-      seedConfig();
       const seen: Recorded[] = [];
       setup(h.pi, {
-        fetchImpl: scriptedFetch([], seen),
+        fetchImpl: scriptedFetch([mcpDiscovery(), mcpRegistration()], seen),
         now: () => 0,
         waitForCallback: badWaiter,
       });
       await h.runCommand("atlassian", "login");
-      expect(seen.length).toBe(0);
+      expect(seen.length).toBe(2); // discovery + registration only — no token call
       const errorNote = h.notifications.find((n) => n.level === "error");
       expect(errorNote?.message).toContain("state mismatch");
       expect(readAuth()).toBeUndefined();
     });
 
-    it("explains how to register an OAuth app when config is missing", async () => {
+    it("fails clearly when discovery metadata is malformed", async () => {
       const h = createHarness();
-      setup(h.pi, { fetchImpl: scriptedFetch([], []), now: () => 0, waitForCallback: okWaiter });
+      setup(h.pi, {
+        fetchImpl: scriptedFetch([{ status: 200, body: { issuer: "x" } }], []),
+        now: () => 0,
+        waitForCallback: okWaiter,
+      });
       await h.runCommand("atlassian", "login");
       const note = h.notifications.find((n) => n.level === "error");
-      expect(note?.message).toContain("developer.atlassian.com");
-      expect(note?.message).toContain(configPath());
-      expect(h.tools.has("atlassian")).toBe(false);
+      expect(note?.message).toContain("malformed");
+      expect(readAuth()).toBeUndefined();
+    });
+
+    it("fails clearly when dynamic client registration is rejected", async () => {
+      const h = createHarness();
+      setup(h.pi, {
+        fetchImpl: scriptedFetch([mcpDiscovery(), { status: 400, body: {} }], []),
+        now: () => 0,
+        waitForCallback: okWaiter,
+      });
+      await h.runCommand("atlassian", "login");
+      const note = h.notifications.find((n) => n.level === "error");
+      expect(note?.message).toContain("registration failed (HTTP 400)");
+    });
+
+    it("never leaks a token into a notification or session entry", async () => {
+      const h = createHarness();
+      setup(h.pi, {
+        fetchImpl: scriptedFetch(mcpLoginScript(), []),
+        now: () => 0,
+        waitForCallback: okWaiter,
+      });
+      await h.runCommand("atlassian", "login");
+      await h.runCommand("atlassian", "status");
+      for (const note of h.notifications) {
+        expect(note.message).not.toContain("acc-1");
+        expect(note.message).not.toContain("ref-1");
+      }
+      expect(JSON.stringify(h.entries)).not.toContain("acc-1");
+      expect(JSON.stringify(h.entries)).not.toContain("ref-1");
     });
 
     it("logout clears tokens and status reports the site", async () => {
@@ -383,6 +572,72 @@ describe("jardopi-atlassian", () => {
       expect(readAuth()).toBeUndefined();
       await h.runCommand("atlassian", "status");
       expect(h.notifications.at(-1)?.message).toContain("not logged in");
+    });
+  });
+
+  describe("legacy3lo escape hatch (deprecated)", () => {
+    it("uses the self-registered 3LO app when config.json sets legacy3lo:true", async () => {
+      const h = createHarness();
+      seedConfig({ legacy3lo: true, clientSecret: "shh" });
+      const seen: Recorded[] = [];
+      const fetchImpl = scriptedFetch(
+        [
+          {
+            status: 200,
+            body: { access_token: "acc-1", refresh_token: "ref-1", expires_in: 3600 },
+          },
+          { status: 200, body: [{ id: "cloud-1", url: SITE, name: "Acme" }] },
+        ],
+        seen,
+      );
+      setup(h.pi, { fetchImpl, now: () => 0, waitForCallback: okWaiter });
+      await h.runCommand("atlassian", "login");
+
+      const deprecation = h.notifications.find((n) => n.level === "warning");
+      expect(deprecation?.message).toContain("DEPRECATED");
+      const authorize = authorizeUrl(h);
+      expect(authorize.toString().startsWith(ATLASSIAN_AUTH_URL)).toBe(true);
+      expect(authorize.searchParams.get("client_id")).toBe("test-client");
+      expect(seen[0]?.url).toBe(ATLASSIAN_TOKEN_URL);
+      expect(seen[0]?.body).toContain("client_secret=shh");
+
+      const auth = readAuth();
+      expect(auth?.scopes).toEqual(DEFAULT_SCOPES);
+      expect(auth?.clientId).toBeUndefined();
+      expect(h.tools.has("atlassian")).toBe(true);
+      // legacy default scopes include writes → read-write, as before T-088
+      expect(opUnion(h.tools.get("atlassian")?.parameters)).toEqual([...READ_OPS, ...WRITE_OPS]);
+    });
+
+    it("a plain config.json WITHOUT the flag no longer forces the legacy flow", async () => {
+      const h = createHarness();
+      seedConfig(); // clientId present, legacy3lo absent
+      const seen: Recorded[] = [];
+      setup(h.pi, {
+        fetchImpl: scriptedFetch(mcpLoginScript(), seen),
+        now: () => 0,
+        waitForCallback: okWaiter,
+      });
+      await h.runCommand("atlassian", "login");
+      expect(seen[0]?.url).toBe(MCP_METADATA_URL);
+      expect(readAuth()?.clientId).toBe("dcr-client-1");
+    });
+
+    it("falls back to zero-config login when legacy3lo lacks a clientId", async () => {
+      const h = createHarness();
+      // readConfig() returns undefined without a clientId, so the flag can only
+      // be honored via a config that HAS one; a clientId-less config falls back
+      // to the MCP flow.
+      writeFileSync(configPath(), JSON.stringify({ legacy3lo: true }));
+      const seen: Recorded[] = [];
+      setup(h.pi, {
+        fetchImpl: scriptedFetch(mcpLoginScript(), seen),
+        now: () => 0,
+        waitForCallback: okWaiter,
+      });
+      await h.runCommand("atlassian", "login");
+      expect(seen[0]?.url).toBe(MCP_METADATA_URL);
+      expect(readAuth()?.access).toBe("acc-1");
     });
   });
 
@@ -669,6 +924,42 @@ describe("jardopi-atlassian", () => {
       expect(seen[2]?.headers["Authorization"]).toBe("Bearer acc-3");
       // rotating refresh: old refresh token is kept when none is returned
       expect(readAuth()?.refresh).toBe("ref-1");
+    });
+
+    it("refreshes MCP-flow tokens with the stored DCR client — no config.json needed", async () => {
+      const h = createHarness();
+      writeAuth({
+        ...baseAuth(),
+        clientId: "dcr-client-1",
+        tokenUrl: TOKEN_ENDPOINT,
+        scopes: [...READ_SCOPES],
+      });
+      const seen: Recorded[] = [];
+      const fetchImpl = scriptedFetch(
+        [
+          { status: 401, body: {} },
+          {
+            status: 200,
+            body: { access_token: "acc-2", refresh_token: "ref-2", expires_in: 3600 },
+          },
+          { status: 200, body: { issues: [] } },
+        ],
+        seen,
+      );
+      setup(h.pi, { fetchImpl, now: () => 0 });
+      const result = await h.callTool("atlassian", { op: "jira_search", jql: "x" });
+      expect(result.isError).toBeFalsy();
+      expect(seen[1]?.url).toBe(TOKEN_ENDPOINT);
+      expect(seen[1]?.body).toContain("grant_type=refresh_token");
+      expect(seen[1]?.body).toContain("client_id=dcr-client-1");
+      expect(seen[1]?.body).not.toContain("client_secret");
+      // rotation-safe: new tokens persisted WITH the client identity + scopes
+      const auth = readAuth();
+      expect(auth?.access).toBe("acc-2");
+      expect(auth?.refresh).toBe("ref-2");
+      expect(auth?.clientId).toBe("dcr-client-1");
+      expect(auth?.tokenUrl).toBe(TOKEN_ENDPOINT);
+      expect(auth?.scopes).toEqual([...READ_SCOPES]);
     });
 
     it("fails with a login hint when expired and unrefreshable", async () => {

@@ -88,6 +88,12 @@ export interface AtlassianConfig {
   clientSecret?: string;
   redirectUri: string;
   scopes: string[];
+  /**
+   * DEPRECATED escape hatch (T-088 rollout): set `"legacy3lo": true` to make
+   * `/atlassian login` use this self-registered 3LO app instead of the
+   * zero-config MCP DCR flow. Will be removed once the MCP path is proven.
+   */
+  legacy3lo: boolean;
 }
 
 export function configPath(): string {
@@ -110,6 +116,7 @@ export function readConfig(): AtlassianConfig | undefined {
     clientId,
     redirectUri: asString(record["redirectUri"]) ?? DEFAULT_REDIRECT_URI,
     scopes: stringArray(record["scopes"]) ?? DEFAULT_SCOPES,
+    legacy3lo: record["legacy3lo"] === true,
   };
   const secret = asString(record["clientSecret"]);
   if (secret !== undefined && secret !== "") config.clientSecret = secret;
@@ -126,6 +133,16 @@ export interface StoredAuth {
   /** e.g. https://acme.atlassian.net */
   siteUrl: string;
   siteName: string;
+  /**
+   * OAuth client id the tokens were minted for (the ephemeral DCR client in
+   * the MCP flow). Absent on legacy 3LO tokens, whose client lives in
+   * config.json.
+   */
+  clientId?: string;
+  /** token_endpoint to refresh against (MCP flow; legacy falls back to 3LO). */
+  tokenUrl?: string;
+  /** Scopes granted at login — the real read-only vs read-write boundary. */
+  scopes?: string[];
 }
 
 export function authStorePath(): string {
@@ -156,6 +173,12 @@ export function readAuth(): StoredAuth | undefined {
   if (refresh !== undefined) auth.refresh = refresh;
   const expires = asNumber(record["expires"]);
   if (expires !== undefined) auth.expires = expires;
+  const clientId = asString(record["clientId"]);
+  if (clientId !== undefined) auth.clientId = clientId;
+  const tokenUrl = asString(record["tokenUrl"]);
+  if (tokenUrl !== undefined) auth.tokenUrl = tokenUrl;
+  const scopes = stringArray(record["scopes"]);
+  if (scopes !== undefined) auth.scopes = scopes;
   return auth;
 }
 
@@ -167,9 +190,14 @@ export function clearAuth(): void {
   rmSync(authStorePath(), { force: true });
 }
 
-/** Combine fresh OAuth tokens with the selected site into a StoredAuth. */
+/**
+ * Combine fresh OAuth tokens with the selected site into a StoredAuth. The
+ * client identity (clientId/tokenUrl/scopes) is carried over so a refresh
+ * never drops it — rotation-safe.
+ */
 export function mergeTokens(
-  site: Pick<StoredAuth, "cloudId" | "siteUrl" | "siteName">,
+  site: Pick<StoredAuth, "cloudId" | "siteUrl" | "siteName"> &
+    Partial<Pick<StoredAuth, "clientId" | "tokenUrl" | "scopes">>,
   tokens: OAuthTokens,
 ): StoredAuth {
   const auth: StoredAuth = {
@@ -180,7 +208,21 @@ export function mergeTokens(
   };
   if (tokens.refresh !== undefined) auth.refresh = tokens.refresh;
   if (tokens.expires !== undefined) auth.expires = tokens.expires;
+  if (site.clientId !== undefined) auth.clientId = site.clientId;
+  if (site.tokenUrl !== undefined) auth.tokenUrl = site.tokenUrl;
+  if (site.scopes !== undefined) auth.scopes = site.scopes;
   return auth;
+}
+
+/**
+ * Whether the stored tokens can write at all (scope-level truth). Tokens
+ * without recorded scopes predate scope tracking (legacy 3LO logins, which
+ * were always minted with the write scopes) and stay write-capable.
+ */
+export function tokenAllowsWrite(auth: StoredAuth | undefined): boolean {
+  if (auth === undefined) return false;
+  if (auth.scopes === undefined) return true;
+  return auth.scopes.some((scope) => scope.startsWith("write:"));
 }
 
 // ---------------------------------------------------------------------------
@@ -202,16 +244,26 @@ async function refreshStored(deps: HttpDeps, auth: StoredAuth): Promise<StoredAu
   if (auth.refresh === undefined) {
     throw new AtlassianError("Atlassian token expired and no refresh token — run /atlassian login");
   }
-  const config = readConfig();
-  if (config === undefined) {
-    throw new AtlassianError(
-      `Atlassian OAuth config missing at ${configPath()} — run /atlassian login`,
-    );
+  // MCP-flow tokens carry their own client identity; legacy 3LO tokens fall
+  // back to the self-registered app in config.json (deprecated, T-088).
+  let clientId = auth.clientId;
+  let clientSecret: string | undefined;
+  let tokenUrl = auth.tokenUrl ?? ATLASSIAN_TOKEN_URL;
+  if (clientId === undefined) {
+    const config = readConfig();
+    if (config === undefined) {
+      throw new AtlassianError(
+        `Atlassian OAuth config missing at ${configPath()} — run /atlassian login`,
+      );
+    }
+    clientId = config.clientId;
+    clientSecret = config.clientSecret;
+    tokenUrl = ATLASSIAN_TOKEN_URL;
   }
   const tokens = await refreshAuthCodeTokens({
-    tokenUrl: ATLASSIAN_TOKEN_URL,
-    clientId: config.clientId,
-    ...(config.clientSecret !== undefined ? { clientSecret: config.clientSecret } : {}),
+    tokenUrl,
+    clientId,
+    ...(clientSecret !== undefined ? { clientSecret } : {}),
     refreshToken: auth.refresh,
     fetchImpl: deps.fetchImpl,
     now: deps.now,
