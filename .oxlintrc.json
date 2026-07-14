@@ -14,7 +14,7 @@
   },
   "overrides": [
     {
-      "files": ["src/cli/**", "scripts/**", "bin/**"],
+      "files": ["scripts/**"],
       "rules": { "no-console": "off" }
     }
   ],
