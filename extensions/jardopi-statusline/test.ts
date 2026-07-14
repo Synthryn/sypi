@@ -27,6 +27,7 @@ import statusline, {
   parseVmStatAvailable,
   providerCompact,
   providerRow,
+  readActiveAgent,
   readFuckit,
   readSubagentTps,
   readThinkingLevel,
@@ -269,6 +270,13 @@ describe("jardopi-statusline pure rendering", () => {
     const err = paint(renderHud({ ...base, contextPercent: 91 }, NOW, 120), markerStyle);
     expect(err[0]).toContain(`«error:${ICONS.context} 91%»`);
   });
+
+  it("renders the active-agent span (T-086) only when present", () => {
+    const painted = paint(renderHud({ ...base, activeAgent: "reviewer" }, NOW, 120), markerStyle);
+    expect(painted[1]).toContain(`«accent:${ICONS.agent} reviewer»`);
+    // absent → no active-agent span on line 2
+    expect(paint(renderHud(base, NOW, 120), markerStyle)[1]).not.toContain(ICONS.agent);
+  });
 });
 
 describe("jardopi-statusline session accounting", () => {
@@ -364,6 +372,21 @@ describe("jardopi-statusline session-entry contracts", () => {
       readUltracode([{ type: "custom", customType: "jardopi.ultracode", data: { on: true } }]),
     ).toBe(true);
     expect(readUltracode([])).toBe(false);
+  });
+
+  it("reads the active agent name (T-086), latest entry wins, absent = undefined", () => {
+    expect(
+      readActiveAgent([
+        { type: "custom", customType: "jardopi.subagents.active", data: { name: "reviewer" } },
+        { type: "custom", customType: "jardopi.subagents.active", data: { name: "planner" } },
+      ]),
+    ).toBe("planner");
+    expect(readActiveAgent([])).toBeUndefined();
+    expect(
+      readActiveAgent([
+        { type: "custom", customType: "jardopi.subagents.active", data: { name: "" } },
+      ]),
+    ).toBeUndefined();
   });
 
   it("reads subagent tokensLast10s, omitting zero and completion entries (T-067)", () => {

@@ -67,6 +67,7 @@ export const ICONS = {
   context: "",
   cache: "",
   ultra: "",
+  agent: "◈",
   claude: "",
   openai: "",
   grok: "",
@@ -107,6 +108,8 @@ export interface HudState {
   /** Session start epoch ms (for the elapsed clock). */
   sessionStartMs?: number;
   goal?: string;
+  /** The agent the session is acting as (jardopi.subagents.active); omitted for the neutral default. */
+  activeAgent?: string;
   usage: Array<{ label: string; icon?: string; usage: ProviderUsage }>;
   sys?: SysStats;
   /** /fuckit permission bypass is active. */
@@ -328,6 +331,9 @@ export function renderHud(state: HudState, now: number, columns: number): Span[]
   const l2: Span[][] = [];
   if (state.dir !== undefined) l2.push([{ color: "dim", text: state.dir }]);
   l2.push([{ color: "success", text: state.profile }]);
+  if (state.activeAgent !== undefined) {
+    l2.push([{ color: "accent", text: `${ICONS.agent} ${state.activeAgent}` }]);
+  }
   if (state.branch !== undefined) {
     const group: Span[] = [{ color: "text", text: `${ICONS.branch} ${state.branch}` }];
     if (state.unpushed !== undefined && state.unpushed > 0) {
@@ -697,6 +703,19 @@ export function readUltracode(entries: readonly unknown[]): boolean {
   return latestCustomData(entries, "jardopi.ultracode")?.["on"] === true;
 }
 
+/** The neutral default agent — a plain main session, not shown in the HUD. */
+export const DEFAULT_ACTIVE_AGENT = "general";
+
+/**
+ * The agent the session is acting as (T-086 `jardopi.subagents.active` contract:
+ * `{ name }`, written by jardopi-subagents on `/agents` "use"). Undefined when
+ * unset — the caller then treats the session as the neutral default.
+ */
+export function readActiveAgent(entries: readonly unknown[]): string | undefined {
+  const name = latestCustomData(entries, "jardopi.subagents.active")?.["name"];
+  return typeof name === "string" && name !== "" ? name : undefined;
+}
+
 /**
  * Subagent `tokensLast10s` from the latest `jardopi.subagents.usage` heartbeat
  * (T-067 contract). Undefined when zero, missing, or the latest entry is a
@@ -838,6 +857,7 @@ async function buildState(
   };
   const costUsd = sessionCost(entries, isOAuth);
   const goal = readActiveGoal(entries);
+  const activeAgent = readActiveAgent(entries);
   const subagentTps = readSubagentTps(entries);
   const contextUsage = ctx.getContextUsage();
   const contextPercent =
@@ -869,6 +889,7 @@ async function buildState(
     ...(readFuckit(entries) ? { bypass: true } : {}),
     ...(readUltracode(entries) ? { ultracode: true } : {}),
     ...(goal !== undefined ? { goal } : {}),
+    ...(activeAgent !== undefined && activeAgent !== DEFAULT_ACTIVE_AGENT ? { activeAgent } : {}),
   };
 }
 
