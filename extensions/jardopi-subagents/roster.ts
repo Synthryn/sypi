@@ -14,7 +14,7 @@
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { activeProfile, jardopiHome, stateDir } from "../../core/index.ts";
+import { activeProfile, jardopiHome, readProfile, stateDir } from "../../core/index.ts";
 import {
   type AgentDef,
   type EffortLevel,
@@ -82,8 +82,6 @@ export interface RoleConfig {
   fallback: FallbackStep[];
   /** Least-privilege tool allow-list — ONLY what the role's job requires. */
   tools: string[];
-  /** Named permission ruleset (core/perm-client). */
-  permissions: string;
   /** Hard-tier role — the work preset upgrades these to DeepSeek v4 Pro. */
   hard: boolean;
   /** User-added custom models (`provider/model` keys), offered when authed. */
@@ -139,7 +137,6 @@ function roleConfigFromDef(id: RoleId, def: AgentDef): RoleConfig {
     model,
     fallback: (def.fallback ?? []).map(resolveAlias),
     tools: def.tools ?? [],
-    permissions: def.permissions ?? "default",
     hard: HARD_ROLES.has(id),
     customModels: [],
   };
@@ -152,7 +149,6 @@ function fallbackRoleConfig(id: RoleId): RoleConfig {
     model: { provider: "anthropic", model: "claude-sonnet-5" },
     fallback: [],
     tools: ["read"],
-    permissions: "readonly",
     hard: HARD_ROLES.has(id),
     customModels: [],
   };
@@ -160,7 +156,7 @@ function fallbackRoleConfig(id: RoleId): RoleConfig {
 
 /**
  * The default roster (T-038 table) as the personal preset. Role data — model,
- * fallback chain, tools, permissions, description — is parsed from the repo
+ * fallback chain, tools, description — is parsed from the repo
  * `agents/*.md` files (T-080 source of truth), not hand-authored literals.
  */
 export function seedPersonalPreset(): PresetConfig {
@@ -217,7 +213,6 @@ function parseRoleConfig(value: unknown, seed: RoleConfig): RoleConfig {
   if (Array.isArray(record["tools"])) {
     config.tools = record["tools"].filter((tool): tool is string => typeof tool === "string");
   }
-  if (typeof record["permissions"] === "string") config.permissions = record["permissions"];
   if (typeof record["hard"] === "boolean") config.hard = record["hard"];
   if (Array.isArray(record["customModels"])) {
     config.customModels = record["customModels"].filter(
@@ -285,7 +280,12 @@ function readStateFile(): Record<string, unknown> {
 
 /** Read one profile's subagents prefs (seeded defaults when unset). */
 export function readPrefs(profile: string): SubagentsPrefs {
-  return parsePrefs(readStateFile()[profile]);
+  const prefs = parsePrefs(readStateFile()[profile]);
+  // T-085: the profile JSON's `subagentPreset` overrides the stored preset
+  // when it names a known preset (the /profile editor writes that field).
+  const declared = readProfile(profile)?.subagentPreset;
+  if (declared !== undefined && prefs.presets[declared] !== undefined) prefs.preset = declared;
+  return prefs;
 }
 
 /** Update one profile's prefs read-modify-write; other profiles untouched. */
@@ -375,16 +375,21 @@ export function rosterAgentDefs(cwd?: string): Map<string, AgentDef> {
   const defs = new Map<string, AgentDef>();
   for (const id of ROLE_IDS) {
     const config = preset.roles[id];
+    const repoDef = repo.get(id);
     const def: AgentDef = {
       name: id,
       description: config.description,
       tools: [...config.tools],
-      permissions: config.permissions,
       model: stepRef(config.model),
-      prompt: repo.get(id)?.prompt ?? "",
+      prompt: repoDef?.prompt ?? "",
     };
     if (config.model.effort !== undefined) def.effort = config.model.effort;
     if (config.fallback.length > 0) def.fallback = config.fallback.map((step) => ({ ...step }));
+    // `spawns` is a structural delegation constraint, so it stays sourced from
+    // the repo `.md` (T-080 source of truth), not the per-profile store.
+    if (repoDef?.spawns !== undefined && repoDef.spawns.length > 0) {
+      def.spawns = [...repoDef.spawns];
+    }
     defs.set(id, def);
   }
   return defs;

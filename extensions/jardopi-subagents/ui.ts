@@ -1,15 +1,17 @@
 /**
- * jardopi-subagents/ui — the `/roster` view/edit surface (T-058).
+ * jardopi-subagents/ui — the roster view/edit surface (T-058), folded into the
+ * `/agents` picker's `e` action (T-086; the standalone `/roster` command is
+ * gone).
  *
- * `ctx.ui.select` flows over the roster config: pick an agent, then edit its
- * model or effort, or add/remove custom models; the top level also switches
- * the active preset. The model picker offers ONLY models whose provider is
- * currently authed (T-057 gating) plus the agent's own authed custom models.
- * Effort options are the T-030 level set. Edits persist per profile through
- * the T-031-pattern store (roster.ts). `/roster show` (or no UI) prints the
- * table instead.
+ * `editRoster` flows `ctx.ui.select` over the roster config: pick an agent,
+ * then edit its model or effort, or add/remove custom models; the top level
+ * also switches the active preset. The model picker offers ONLY models whose
+ * provider is currently authed (T-057 gating) plus the agent's own authed
+ * custom models. Effort options are the T-030 level set. Edits persist per
+ * profile through the T-031-pattern store (roster.ts). `rosterTableText`
+ * renders the table for the non-interactive `/agents` fallback.
  */
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { activeProfile } from "../../core/index.ts";
 import { EFFORT_LEVELS, type FallbackStep } from "./agentdefs.ts";
 import { type AuthMap, gateOfferedModels, providerAuthed, readAuthMap } from "./auth.ts";
@@ -60,7 +62,11 @@ export function offeredModelKeys(
   return [...keys].toSorted();
 }
 
-async function editRole(ctx: ExtensionContext, profile: string, roleId: RoleId): Promise<void> {
+export async function editRole(
+  ctx: ExtensionContext,
+  profile: string,
+  roleId: RoleId,
+): Promise<void> {
   const prefs = readPrefs(profile);
   const preset = prefs.presets[prefs.preset];
   if (preset === undefined) return;
@@ -151,38 +157,39 @@ async function editRole(ctx: ExtensionContext, profile: string, roleId: RoleId):
   }
 }
 
-/** Register the `/roster` command. */
-export function registerRosterCommand(pi: ExtensionAPI): void {
-  pi.registerCommand("roster", {
-    description: "View/edit subagent roster: per-agent model + effort, custom models, presets",
-    handler: async (args, ctx): Promise<void> => {
-      const profile = activeProfile(ctx.cwd);
-      const prefs = readPrefs(profile);
-      const preset = prefs.presets[prefs.preset];
-      if (preset === undefined) return;
-      const table = ROLE_IDS.map((id) => describeRole(id, preset.roles[id])).join("\n");
-      if (args.trim() === "show" || !ctx.hasUI) {
-        ctx.ui.notify(
-          `subagents roster (profile ${profile} · preset ${prefs.preset} · routing ${preset.routing})\n${table}`,
-          "info",
-        );
-        return;
-      }
-      const top = await ctx.ui.select(`Roster (preset ${prefs.preset})`, [
-        `preset: ${prefs.preset} (switch)`,
-        ...ROLE_IDS.map((id) => `${id} — ${describeStep(preset.roles[id].model)}`),
-      ]);
-      if (top === undefined) return;
-      if (top.startsWith("preset:")) {
-        const names = Object.keys(prefs.presets).toSorted();
-        const choice = await ctx.ui.select("Switch preset", names);
-        if (choice === undefined || prefs.presets[choice] === undefined) return;
-        updatePrefs(profile, (current) => ({ ...current, preset: choice }));
-        ctx.ui.notify(`roster: preset -> ${choice} (profile ${profile})`, "info");
-        return;
-      }
-      const roleId = top.split(" — ")[0] ?? "";
-      if (isRoleId(roleId)) await editRole(ctx, profile, roleId);
-    },
-  });
+/** The roster table as text, for the non-interactive `/agents` fallback. */
+export function rosterTableText(profile: string): string {
+  const prefs = readPrefs(profile);
+  const preset = prefs.presets[prefs.preset];
+  if (preset === undefined) return `subagents roster (profile ${profile}) — unavailable`;
+  const table = ROLE_IDS.map((id) => describeRole(id, preset.roles[id])).join("\n");
+  return `subagents roster (profile ${profile} · preset ${prefs.preset} · routing ${preset.routing})\n${table}`;
+}
+
+/**
+ * The folded roster editor — reached via the `/agents` picker `e` action
+ * (T-086). Top level switches the active preset or drills into a role's
+ * model/effort/custom-model edit; all edits persist per profile (roster.ts
+ * store). TUI-only; the caller guards for a non-interactive context.
+ */
+export async function editRoster(ctx: ExtensionContext): Promise<void> {
+  const profile = activeProfile(ctx.cwd);
+  const prefs = readPrefs(profile);
+  const preset = prefs.presets[prefs.preset];
+  if (preset === undefined) return;
+  const top = await ctx.ui.select(`Roster (preset ${prefs.preset})`, [
+    `preset: ${prefs.preset} (switch)`,
+    ...ROLE_IDS.map((id) => `${id} — ${describeStep(preset.roles[id].model)}`),
+  ]);
+  if (top === undefined) return;
+  if (top.startsWith("preset:")) {
+    const names = Object.keys(prefs.presets).toSorted();
+    const choice = await ctx.ui.select("Switch preset", names);
+    if (choice === undefined || prefs.presets[choice] === undefined) return;
+    updatePrefs(profile, (current) => ({ ...current, preset: choice }));
+    ctx.ui.notify(`roster: preset -> ${choice} (profile ${profile})`, "info");
+    return;
+  }
+  const roleId = top.split(" — ")[0] ?? "";
+  if (isRoleId(roleId)) await editRole(ctx, profile, roleId);
 }

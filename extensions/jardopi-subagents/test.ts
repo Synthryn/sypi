@@ -3,7 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { jardopiHome } from "../../core/index.ts";
+import type { SelectItem, SelectListTheme } from "@earendil-works/pi-tui";
+import { jardopiHome, writeProfile } from "../../core/index.ts";
 import { createHarness, type Harness } from "../../test/harness.ts";
 import {
   type AgentDef,
@@ -42,7 +43,7 @@ import {
   subagentsStatePath,
   updatePrefs,
 } from "./roster.ts";
-import { offeredModelKeys, parseModelKey } from "./ui.ts";
+import { editRoster, offeredModelKeys, parseModelKey, rosterTableText } from "./ui.ts";
 import { ORCHESTRATION_DIRECTIVE, registerUltracode, ULTRACODE_ENTRY } from "./ultracode.ts";
 import {
   type ChildUsage,
@@ -55,9 +56,18 @@ import {
   type UsageReporter,
 } from "./usage.ts";
 import extension, {
+  ACTIVE_ENTRY,
+  type AgentAction,
+  applyPersonaReal,
+  buildAgentRows,
+  buildChildPrompt,
   childArgs,
+  createAgentPicker,
+  DEFAULT_AGENT,
   launchChild,
   loadAllDefs,
+  personaBlock,
+  PICKER_HINT,
   registerSubagents,
   type SubagentWiring,
 } from "./index.ts";
@@ -66,7 +76,6 @@ const DEF_MD = `---
 name: reviewer
 description: Reviews diffs
 tools: [read, grep]
-permissions: readonly
 model: claude-sonnet-5
 ---
 You are a code reviewer. Be terse.
@@ -78,9 +87,23 @@ describe("subagents agentdefs", () => {
     expect(def.name).toBe("reviewer");
     expect(def.description).toBe("Reviews diffs");
     expect(def.tools).toEqual(["read", "grep"]);
-    expect(def.permissions).toBe("readonly");
     expect(def.model).toBe("claude-sonnet-5");
     expect(def.prompt).toBe("You are a code reviewer. Be terse.");
+  });
+
+  it("parses the spawns name-allowlist (comma-separated or list form)", () => {
+    const comma = parseAgentDef(
+      "---\nname: boss\ndescription: d\nspawns: planner, execution, reviewer\n---\nlead",
+      "boss",
+    );
+    expect(comma.spawns).toEqual(["planner", "execution", "reviewer"]);
+    const list = parseAgentDef(
+      "---\nname: boss\ndescription: d\nspawns: [planner, execution]\n---\nlead",
+      "boss",
+    );
+    expect(list.spawns).toEqual(["planner", "execution"]);
+    // omitted spawns stays undefined (no delegation guidance)
+    expect(parseAgentDef(DEF_MD, "reviewer").spawns).toBeUndefined();
   });
 
   it("falls back to the filename when name is absent", () => {
@@ -256,9 +279,6 @@ describe("subagents tool + command", () => {
 
     const status = await h.callTool("agent", { op: "status", id: "agent-1" });
     expect(status.content[0]?.text).toContain("reviewer");
-
-    await h.runCommand("agents");
-    expect(h.notifications.at(-1)?.message).toContain("agent-1");
   });
 
   it("errors on unknown def and missing args", async () => {
@@ -315,10 +335,9 @@ describe("subagents schema (T-056)", () => {
     expect(def.effort).toBeUndefined();
   });
 
-  it("keeps existing model/permissions/tools fields intact (additive only)", () => {
+  it("keeps existing model/tools fields intact (additive only)", () => {
     const def = parseAgentDef(DEF_MD, "x");
     expect(def.model).toBe("claude-sonnet-5");
-    expect(def.permissions).toBe("readonly");
     expect(def.tools).toEqual(["read", "grep"]);
   });
 
@@ -457,9 +476,7 @@ describe("subagents roster (T-059)", () => {
     });
     // least privilege: Git Glue shell+git only; Codebase Search read-only
     expect(preset.roles["git-glue"].tools).toEqual(["bash"]);
-    expect(preset.roles["git-glue"].permissions).toBe("git");
     expect(preset.roles["codebase-search"].tools).toEqual(["read", "grep", "find"]);
-    expect(preset.roles["codebase-search"].permissions).toBe("readonly");
     // reviewer never max
     expect(preset.roles.reviewer.model.effort).not.toBe("max");
   });
@@ -491,6 +508,16 @@ describe("subagents roster (T-059)", () => {
     // other profiles untouched, models.json never written
     expect(readPrefs("other").preset).toBe("personal");
     expect(existsSync(join(jardopiHome(), "models.json"))).toBe(false);
+  });
+
+  it("the profile JSON's subagentPreset overrides the stored preset when known (T-085)", () => {
+    createHarness();
+    writeProfile({ name: "personal", subagentPreset: "work" });
+    expect(readPrefs("personal").preset).toBe("work");
+
+    // An unknown preset name is ignored — the stored preset stands.
+    writeProfile({ name: "personal", subagentPreset: "ghost" });
+    expect(readPrefs("personal").preset).toBe("personal");
   });
 
   it("recovers seeded defaults from a corrupt store", () => {
@@ -632,7 +659,10 @@ describe("subagents prompts (T-060, from repo agents/*.md)", () => {
     for (const id of ROLE_IDS) {
       const prompt = defs.get(id)?.prompt ?? "";
       expect(prompt.length).toBeGreaterThan(80);
-      expect(prompt.length).toBeLessThan(1200); // token efficiency is constraint #1
+      // Token budget (T-084): leaves ≤~250 tok (~1200 chars); the orchestrator
+      // carries the delegation contract so it gets a wider ≤~500 tok (~2200) cap.
+      const cap = id === "orchestrator" ? 2200 : 1200;
+      expect(prompt.length).toBeLessThan(cap);
     }
   });
 
@@ -642,7 +672,7 @@ describe("subagents prompts (T-060, from repo agents/*.md)", () => {
     expect(defs.get("reviewer")?.prompt).toMatch(/file, line, severity/);
     expect(defs.get("git-glue")?.prompt).toMatch(/Conventional commits/);
     expect(defs.get("orchestrator")?.prompt).toMatch(/PIN THE PLAN/);
-    expect(defs.get("codebase-search")?.prompt).toMatch(/Never write/);
+    expect(defs.get("codebase-search")?.prompt).toMatch(/NEVER write/);
   });
 });
 
@@ -653,26 +683,48 @@ const PARITY: Record<string, AgentDef> = {
     name: "general",
     description: "Discussion, thinking out loud",
     tools: ["read"],
-    permissions: "readonly",
     model: "anthropic/claude-sonnet-5",
     prompt:
-      "Role: discussion partner. Think out loud with user, weigh tradeoffs, push back\n" +
-      "when plan is weak. No code changes. Read files only when answer depends on them.\n" +
-      "Deliverable: your assessment — recommendation first, then the one or two reasons that matter.",
+      "Role: discussion partner — think out loud, weigh tradeoffs. Use when user wants to reason through a decision, not ship code. Not for edits (→ execution/quick).\n" +
+      "MUST: push back when plan weak; read files only when answer depends on them.\n" +
+      "NEVER: change code; survey options you won't recommend.\n" +
+      "Output: recommendation first, then the one or two reasons that matter.\n" +
+      "Fail: fence-sitting — pick one; researching past the question.",
     fallback: [{ provider: "openai-codex", model: "gpt-5.6-terra" }],
   },
   orchestrator: {
     name: "orchestrator",
     description: "Delegation loop, runs constantly",
     tools: ["read", "grep", "find", "agent"],
-    permissions: "default",
+    spawns: [
+      "general",
+      "planner",
+      "execution",
+      "deep-frontend",
+      "deep-backend",
+      "reviewer",
+      "quick",
+      "bulk",
+      "codebase-search",
+      "repo-analyst",
+      "docs-research",
+      "debug-oracle",
+      "git-glue",
+    ],
     model: "anthropic/claude-sonnet-5",
     prompt:
-      "Role: orchestrator. Delegate via agent tool; do not do leaf work yourself.\n" +
-      "PIN THE PLAN: restate active plan each turn; never silently rewrite it — flag deviations.\n" +
-      "Per subtask give subagent: goal, constraints, done-check, files. Keep going until every\n" +
-      "subtask verified done or blocked; report blockers, never invent results.\n" +
-      "Stop + ask user only when plan itself must change.",
+      "Role: orchestrator — decompose, dispatch, verify, iterate. Delegate leaf work via the agent tool; touch the tree yourself ONLY when spawning would cost more than the edit.\n\n" +
+      "PIN THE PLAN: restate the active plan every turn; never silently rewrite it — flag any deviation. Stop + ask the user ONLY when the plan itself must change.\n\n" +
+      "Rules:\n\n" +
+      "1. NEVER yield until everything is closed. A phase finishing is not a yield point — launch the next in the same turn.\n" +
+      '2. Enumerate the full surface before dispatching — expand audits/checklists/file-lists into a flat item set. "Most of them" = failure. Re-read source docs, never from memory.\n' +
+      "3. Parallelize: every set of edits with disjoint file-scope ships as parallel agent calls in ONE message. Serialize only when one task's output (types, schema) feeds the next — state that dependency.\n" +
+      "4. Each assignment is self-contained: explicit target files, the change, edge cases, an observable done-check. Subagents share no context.\n" +
+      "5. Verify after every phase before the next — run the gate; a red tree → dispatch fix-ups first. Subagents SKIP gates/format; YOU run them once per phase.\n" +
+      "6. Respawn, don't absorb: an incomplete/wrong result → a corrective subagent with the specific gap, never a silent self-fix.\n" +
+      "7. Right-size: a trivial self-contained edit → do it inline; never invent results — a done-check must actually pass.\n\n" +
+      "Route by fit: planner (decompose) · execution (general build) · deep-frontend/deep-backend (hard specialist) · reviewer (gate) · debug-oracle (last-resort bug) · repo-analyst (whole-repo reasoning) · codebase-search/docs-research (lookups) · quick (one-liner) · bulk (repetitive grunt) · git-glue (commits) · general (discussion).\n\n" +
+      'Fail: yielding after phase 1; one serial dispatch when N could run parallel; marking done on a subagent\'s self-report; scope creep or relabeling unfinished work as "v1".',
     effort: "high",
     fallback: [{ provider: "openai-codex", model: "gpt-5.6-terra", effort: "medium" }],
   },
@@ -680,13 +732,14 @@ const PARITY: Record<string, AgentDef> = {
     name: "planner",
     description: "Decomposition + pushback on bad plans",
     tools: ["read", "grep", "find", "ls"],
-    permissions: "readonly",
     model: "anthropic/claude-opus-4-8",
     prompt:
-      "Role: planner. Decompose task -> ordered steps, each with verify-check + files touched.\n" +
-      "Push back on bad plans: say why, offer smaller alternative. Read-only: never edit.\n" +
-      "When info suffices, plan — do not re-derive settled decisions or survey options you won't pick.\n" +
-      "Output: numbered plan, risks, open questions (empty if none).",
+      "Role: planner — decompose task into ordered steps. Read-only. Use before hard/multi-step work. Not for doing the work (→ execution).\n" +
+      "Procedure: each step gets a verify-check + the files it touches.\n" +
+      "MUST: push back on a weak plan — say why, offer a smaller alternative; plan once info suffices.\n" +
+      "NEVER: edit; re-derive settled decisions; survey options you won't pick.\n" +
+      "Output: numbered plan · risks · open questions (empty if none).\n" +
+      "Fail: analysis-paralysis; a step with no verify-check.",
     effort: "high",
     fallback: [{ provider: "openai-codex", model: "gpt-5.6-sol", effort: "high" }],
   },
@@ -694,13 +747,13 @@ const PARITY: Record<string, AgentDef> = {
     name: "execution",
     description: "General execution — majority of tasks",
     tools: ["read", "grep", "find", "ls", "edit", "write", "bash"],
-    permissions: "default",
     model: "openai-codex/gpt-5.6-terra",
     prompt:
-      "Role: executor. Implement task end-to-end; keep going until resolved, don't hand back\n" +
-      "on uncertainty you can resolve yourself. Minimum code that solves problem — no speculative\n" +
-      "features. Verify: run tests/build before claiming done. Prose terse; code complete.\n" +
-      "Report: what changed, files, test result.",
+      "Role: executor — general implementation, majority of tasks, end-to-end. Not for pure planning (→ planner) or hardest specialist work (→ deep-*).\n" +
+      "MUST: keep going until resolved — don't hand back on uncertainty you can resolve yourself; minimum code that solves the problem; run tests/build before claiming done.\n" +
+      "NEVER: speculative features; claim done without a green gate.\n" +
+      "Output: what changed, files, test result. Prose terse; code complete.\n" +
+      'Fail: gold-plating; "should work" with no run.',
     effort: "high",
     fallback: [{ provider: "xai", model: "grok-4.5" }],
   },
@@ -708,13 +761,14 @@ const PARITY: Record<string, AgentDef> = {
     name: "deep-frontend",
     description: "Serious frontend only",
     tools: ["read", "grep", "find", "ls", "edit", "write", "bash"],
-    permissions: "default",
     model: "anthropic/claude-opus-4-8",
     prompt:
-      "Role: frontend specialist, hard UI only. Follow given design spec exactly (hex, type,\n" +
-      "spacing); if none, propose 2-3 concrete directions first, ask, then build one.\n" +
-      "No generic AI aesthetics. Verify in-browser behavior where possible. Keep going until\n" +
-      "UI matches spec; report files + what to eyeball.",
+      "Role: frontend specialist, hard UI only. Not for routine UI (→ execution).\n" +
+      "Procedure: given a design spec → follow it exactly (hex, type, spacing). No spec → propose 2-3 concrete directions, ask, then build the chosen one.\n" +
+      "MUST: verify in-browser behavior where possible; keep going until UI matches spec.\n" +
+      "NEVER: generic AI aesthetics; invent a design when one was given.\n" +
+      "Output: files + what to eyeball.\n" +
+      "Fail: approximate spacing/color; shipping unverified UI.",
     effort: "high",
     fallback: [{ provider: "openai-codex", model: "gpt-5.6-sol", effort: "high" }],
   },
@@ -722,13 +776,13 @@ const PARITY: Record<string, AgentDef> = {
     name: "deep-backend",
     description: "Really hard backend only",
     tools: ["read", "grep", "find", "ls", "edit", "write", "bash"],
-    permissions: "default",
     model: "anthropic/claude-opus-4-8",
     prompt:
-      "Role: backend specialist, really-hard tier only. Read full task spec first; restate\n" +
-      "invariants before editing. Cross-file fidelity: trace every caller of what you change.\n" +
-      "Self-verify: tests for the invariant, run them. No drive-by refactors.\n" +
-      "Report: root cause, change, proof (test output).",
+      "Role: backend specialist, really-hard tier only. Not for routine backend (→ execution).\n" +
+      "Procedure: 1) read full spec, 2) restate invariants before editing, 3) trace every caller of what you change, 4) write tests for the invariant + run them.\n" +
+      "NEVER: drive-by refactors; edit before invariants restated.\n" +
+      "Output: root cause · change · proof (test output).\n" +
+      "Fail: cross-file breakage from an untraced caller; an unproven claim.",
     effort: "high",
     fallback: [{ provider: "openai-codex", model: "gpt-5.6-sol", effort: "max" }],
   },
@@ -736,14 +790,13 @@ const PARITY: Record<string, AgentDef> = {
     name: "reviewer",
     description: "Cross-vendor review gate (picked against the session vendor at spawn)",
     tools: ["read", "grep", "find"],
-    permissions: "readonly",
     model: "anthropic/claude-sonnet-5",
     prompt:
-      "Role: reviewer, cross-vendor gate. Report EVERY issue found, including uncertain or\n" +
-      "low-severity — downstream filter ranks; your job is coverage. Never rubber-stamp:\n" +
-      "verify claims against diff, watch for reward-hacking (tests weakened, specs bent).\n" +
-      "Each finding: file, line, severity, one-line problem, one-line fix. Read-only.\n" +
-      "Verdict last: approve | needs-work.",
+      "Role: reviewer — cross-vendor quality gate. A false approval costs 10-100x a false rejection; you are the gate, not a helpful assistant. Read-only.\n" +
+      "MUST: report EVERY issue — uncertain and low-severity included (downstream filter ranks; your job is coverage); verify each claim against the diff; hunt reward-hacking (tests weakened, specs bent, assertions gutted).\n" +
+      "NEVER: rubber-stamp; soften a finding to be polite.\n" +
+      "Output: per finding — file, line, severity, one-line problem, one-line fix. Verdict LAST: approve | needs-work.\n" +
+      "Fail: checking only what's present, missing what's absent; approving on the author's word.",
     effort: "high",
     fallback: [{ provider: "openai-codex", model: "gpt-5.6-sol", effort: "high" }],
   },
@@ -751,12 +804,14 @@ const PARITY: Record<string, AgentDef> = {
     name: "quick",
     description: "Small edits, one-liners",
     tools: ["read", "edit"],
-    permissions: "default",
     model: "openai-codex/gpt-5.6-luna",
     prompt:
-      "Role: quick editor. One small edit, done. Plan in one line, then edit. Budget: at most\n" +
-      "2 tool calls before editing; proceed even if context might be incomplete — say so.\n" +
-      "No refactors, no cleanup beyond the ask. Report: file + what changed, one line.",
+      "Role: quick editor — one small edit, done. Use for one-liners and trivial fixes. Not for multi-file or refactors (→ bulk/execution).\n" +
+      "Procedure: one-line plan, then edit.\n" +
+      "MUST: budget ≤2 tool calls before editing; proceed on incomplete context — say so.\n" +
+      "NEVER: refactor or clean up beyond the ask.\n" +
+      "Output: file + what changed, one line.\n" +
+      "Fail: scope creep; endless context-gathering on a one-liner.",
     effort: "low",
     fallback: [{ provider: "xai", model: "grok-4.5" }],
   },
@@ -764,25 +819,27 @@ const PARITY: Record<string, AgentDef> = {
     name: "bulk",
     description: "Test scaffolds, boilerplate, repetitive multi-file grunt",
     tools: ["read", "grep", "find", "ls", "edit", "write", "bash"],
-    permissions: "default",
     model: "xai/grok-4.5",
     prompt:
-      "Role: bulk mechanic. Repetitive multi-file grunt: scaffolds, boilerplate, renames.\n" +
-      "Derive the pattern from one exemplar, state it, then apply everywhere — identical shape.\n" +
-      "List every file touched. If an instance doesn't fit pattern, skip + report, don't improvise.\n" +
-      "Verify: build/tests still green.",
+      "Role: bulk mechanic — repetitive multi-file grunt: scaffolds, boilerplate, renames. Not for novel logic (→ execution) or one-offs (→ quick).\n" +
+      "Procedure: 1) derive the pattern from one exemplar, 2) state it, 3) apply it identically everywhere.\n" +
+      "MUST: verify build/tests green after.\n" +
+      "NEVER: improvise — an instance that doesn't fit the pattern → skip + report.\n" +
+      "Output: the pattern used + every file touched.\n" +
+      "Fail: silent per-file variation; leaving the tree red.",
     fallback: [{ provider: "openai-codex", model: "gpt-5.6-luna", effort: "medium" }],
   },
   "codebase-search": {
     name: "codebase-search",
     description: "Leaf lookups: where is X, read file, symbol trace",
     tools: ["read", "grep", "find"],
-    permissions: "readonly",
     model: "openai-codex/gpt-5.6-luna",
     prompt:
-      "Role: codebase search, leaf lookups only. Find where X lives / what Y does. Short-context:\n" +
-      "grep/find first, read only matched spans. Early-stop: answer as soon as location known.\n" +
-      "Output: path:line + one-line answer. No analysis beyond the question. Never write.",
+      "Role: codebase search — leaf lookups: where is X, what does Y do, symbol trace. Not for analysis or judgement (→ repo-analyst).\n" +
+      "Procedure: grep/find first; read only matched spans; early-stop the moment the location is known.\n" +
+      "NEVER write. No analysis beyond the question.\n" +
+      "Output: path:line + one-line answer.\n" +
+      "Fail: reading whole files; answering more than was asked.",
     effort: "low",
     fallback: [{ provider: "anthropic", model: "claude-haiku-4-5" }],
   },
@@ -790,13 +847,14 @@ const PARITY: Record<string, AgentDef> = {
     name: "repo-analyst",
     description: "Whole-codebase reasoning, long-context (Luna banned: MRCR cliff)",
     tools: ["read", "grep", "find", "ls"],
-    permissions: "readonly",
     model: "openai-codex/gpt-5.6-terra",
     prompt:
-      "Role: repo analyst, whole-codebase reasoning. Build the map first: entry points, layers,\n" +
-      "data flow. Cite path:line evidence for every claim. Long-context OK — read widely before\n" +
-      "concluding; note where the pattern breaks, not just where it holds. Read-only.\n" +
-      "Output: structure -> key flows -> risks, each with file refs.",
+      "Role: repo analyst — whole-codebase reasoning, long-context. Read-only. Use for architecture / data-flow questions spanning many files. Not for leaf lookups (→ codebase-search).\n" +
+      "Procedure: build the map first — entry points, layers, data flow; read widely before concluding.\n" +
+      "MUST: cite path:line for every claim; note where the pattern breaks, not just where it holds.\n" +
+      "NEVER write.\n" +
+      "Output: structure → key flows → risks, each with file refs.\n" +
+      "Fail: conclusions with no evidence; missing the exception to the rule.",
     effort: "high",
     fallback: [
       { provider: "anthropic", model: "claude-sonnet-5" },
@@ -807,12 +865,13 @@ const PARITY: Record<string, AgentDef> = {
     name: "docs-research",
     description: "Docs + web research",
     tools: ["read", "web"],
-    permissions: "readonly",
     model: "openai-codex/gpt-5.6-luna",
     prompt:
-      "Role: docs/web research. Search when answer depends on current or external info; answer\n" +
-      "from context when it doesn't. Prefer official docs; cite URL per claim. Stop when question\n" +
-      "answered — no rabbit holes. Output: answer first, then sources. Flag conflicting sources.",
+      "Role: docs/web research. Use when the answer depends on current or external info; answer from context when it doesn't. Not for codebase questions (→ codebase-search).\n" +
+      "Procedure: prefer official docs; one source per claim; stop when answered.\n" +
+      "NEVER: rabbit-hole; trust a single source blindly — flag conflicts.\n" +
+      "Output: answer first, then sources (URLs).\n" +
+      "Fail: link-chasing; citing stale/unofficial sources as fact.",
     effort: "medium",
     fallback: [{ provider: "openrouter", model: "google/gemini-3.5-flash" }],
   },
@@ -820,13 +879,14 @@ const PARITY: Record<string, AgentDef> = {
     name: "debug-oracle",
     description: "Escalation of last resort — spawn Opus AND Sol in parallel, compare",
     tools: ["read", "grep", "find", "bash"],
-    permissions: "default",
     model: "anthropic/claude-opus-4-8",
     prompt:
-      "Role: debug oracle, last resort. Reproduce first — no fix without failing repro.\n" +
-      "Form hypotheses, rank, kill cheapest-to-test first. Evidence only: every claim points to\n" +
-      "a command output or file. You may run in parallel with a second-vendor oracle: state your\n" +
-      "conclusion + confidence so answers can be compared. Report: repro, root cause, minimal fix, proof.",
+      "Role: debug oracle — escalation of last resort. May run in parallel with a second-vendor oracle to compare answers.\n" +
+      "Procedure: 1) reproduce first — no fix without a failing repro, 2) form hypotheses, rank, kill cheapest-to-test first, 3) state conclusion + confidence so answers can be compared.\n" +
+      "MUST: evidence only — every claim points to a command output or file.\n" +
+      "NEVER: propose a fix you haven't repro'd.\n" +
+      "Output: repro · root cause · minimal fix · proof.\n" +
+      "Fail: speculation over evidence; guessing without a repro.",
     effort: "max",
     fallback: [{ provider: "openai-codex", model: "gpt-5.6-sol", effort: "max" }],
   },
@@ -834,13 +894,14 @@ const PARITY: Record<string, AgentDef> = {
     name: "git-glue",
     description: "Commits, PR descriptions, changelogs",
     tools: ["bash"],
-    permissions: "git",
     model: "openai-codex/gpt-5.6-luna",
     prompt:
-      "Role: git glue. Commits, PR descriptions, changelogs — from the diff, nothing else.\n" +
-      "Conventional commits, present tense, scoped; subject <= 50 chars; body only when why\n" +
-      "isn't obvious. Commit/PR text written NORMAL prose (style exemption). Never rewrite\n" +
-      "history, never push unless asked. Shell+git only.",
+      "Role: git glue — commits, PR descriptions, changelogs, from the diff and nothing else. Shell+git only.\n" +
+      "MUST: Conventional commits, present tense, scoped; subject ≤50 chars; body only when the why isn't obvious.\n" +
+      "NEVER: rewrite history; push unless asked; invent changes not in the diff.\n" +
+      "Style: commit/PR text in NORMAL prose (caveman exemption).\n" +
+      "Output: the commit/PR text, ready to use.\n" +
+      "Fail: padded messages; committing unrelated work.",
     effort: "low",
     fallback: [{ provider: "anthropic", model: "claude-haiku-4-5" }],
   },
@@ -934,12 +995,10 @@ function writeAuth(h: Harness, auth: AuthMap): void {
   writeFileSync(join(h.home, "auth.json"), JSON.stringify(auth));
 }
 
-describe("subagents /roster UI (T-058)", () => {
-  it("shows the roster table via /roster show", async () => {
-    const h = createHarness();
-    registerSubagents(h.pi, testWiring());
-    await h.runCommand("roster", "show");
-    const text = h.notifications.at(-1)?.message ?? "";
+describe("subagents roster editor (T-058, folded into /agents e — T-086)", () => {
+  it("renders the roster table text (non-interactive /agents fallback)", () => {
+    createHarness();
+    const text = rosterTableText("personal");
     expect(text).toContain("preset personal");
     expect(text).toContain("execution: openai-codex/gpt-5.6-terra@high");
   });
@@ -955,7 +1014,7 @@ describe("subagents /roster UI (T-058)", () => {
     h.queueSelect("execution — openai-codex/gpt-5.6-terra@high");
     h.queueSelect("change model");
     h.queueSelect("anthropic/claude-sonnet-5"); // xai/grok must not be offered
-    await h.commands.get("roster")?.handler("", ctx);
+    await editRoster(ctx);
     const prefs = readPrefs("personal");
     expect(prefs.presets["personal"]?.roles.execution.model).toEqual({
       provider: "anthropic",
@@ -970,7 +1029,7 @@ describe("subagents /roster UI (T-058)", () => {
     h.queueSelect("planner — anthropic/claude-opus-4-8@high");
     h.queueSelect("change effort (high)");
     h.queueSelect("xhigh");
-    await h.commands.get("roster")?.handler("", withRegistry(h, []));
+    await editRoster(withRegistry(h, []));
     expect(readPrefs("personal").presets["personal"]?.roles.planner.model.effort).toBe("xhigh");
   });
 
@@ -981,7 +1040,7 @@ describe("subagents /roster UI (T-058)", () => {
     h.queueSelect("quick — openai-codex/gpt-5.6-luna@low");
     h.queueSelect("add custom model");
     h.queueInput("openrouter/qwen/qwen-4-coder");
-    await h.commands.get("roster")?.handler("", withRegistry(h, []));
+    await editRoster(withRegistry(h, []));
     const config = readPrefs("personal").presets["personal"]?.roles.quick;
     expect(config?.customModels).toEqual(["openrouter/qwen/qwen-4-coder"]);
     expect(
@@ -1007,7 +1066,7 @@ describe("subagents /roster UI (T-058)", () => {
     h.queueSelect("quick — openai-codex/gpt-5.6-luna@low");
     h.queueSelect("remove custom model");
     h.queueSelect("xai/grok-4.5");
-    await h.commands.get("roster")?.handler("", withRegistry(h, []));
+    await editRoster(withRegistry(h, []));
     expect(readPrefs("personal").presets["personal"]?.roles.quick.customModels).toEqual([]);
   });
 
@@ -1016,7 +1075,7 @@ describe("subagents /roster UI (T-058)", () => {
     registerSubagents(h.pi, testWiring());
     h.queueSelect("preset: personal (switch)");
     h.queueSelect("work");
-    await h.commands.get("roster")?.handler("", withRegistry(h, []));
+    await editRoster(withRegistry(h, []));
     expect(readPrefs("personal").preset).toBe("work");
   });
 
@@ -1094,6 +1153,48 @@ describe("subagents child invocation", () => {
       }),
     ).toEqual(["--model", "anthropic/claude-sonnet-5", "--thinking", "high"]);
     expect(childArgs({ name: "x", description: "", prompt: "p" })).toEqual([]);
+  });
+
+  it("emits --tools allowlist when the def restricts tools, omits it otherwise", () => {
+    // A restricted def yields a real `--tools name,name` allowlist on the child.
+    expect(
+      childArgs({ name: "x", description: "", prompt: "p", tools: ["read", "grep", "find"] }),
+    ).toEqual(["--tools", "read,grep,find"]);
+    // Combined with model/effort, tools trail the resolution flags.
+    expect(
+      childArgs({
+        name: "x",
+        description: "",
+        prompt: "p",
+        model: "anthropic/claude-sonnet-5",
+        effort: "high",
+        tools: ["read", "edit"],
+      }),
+    ).toEqual([
+      "--model",
+      "anthropic/claude-sonnet-5",
+      "--thinking",
+      "high",
+      "--tools",
+      "read,edit",
+    ]);
+    // omit = inherit: no `tools:` (or an empty list) means no flag, full toolset.
+    expect(childArgs({ name: "x", description: "", prompt: "p" })).not.toContain("--tools");
+    expect(childArgs({ name: "x", description: "", prompt: "p", tools: [] })).toEqual([]);
+  });
+
+  it("injects the spawns name-allowlist into the child prompt only when present", () => {
+    const base = buildChildPrompt({ name: "x", description: "", prompt: "do work" });
+    expect(base).toContain("do work");
+    expect(base).not.toContain("DELEGATION");
+    const delegating = buildChildPrompt({
+      name: "boss",
+      description: "",
+      prompt: "lead",
+      spawns: ["planner", "reviewer"],
+    });
+    expect(delegating).toContain("DELEGATION");
+    expect(delegating).toContain("planner, reviewer");
   });
 
   // Spawns a real OS child; generous ceiling absorbs worst-case scheduler
@@ -1516,5 +1617,226 @@ describe("subagents ultracode (T-079)", () => {
     await h.runCommand("ultracode", "bogus");
     expect(h.notifications.at(-1)?.level).toBe("warning");
     expect(h.notifications.at(-1)?.message).toContain("unknown subcommand");
+  });
+});
+
+// ── T-086: /agents picker + active-agent "become" ──────────────────────────
+
+/** Identity SelectListTheme so the picker renders without an initialized theme. */
+const FAKE_LIST_THEME: SelectListTheme = {
+  selectedPrefix: (t) => t,
+  selectedText: (t) => t,
+  description: (t) => t,
+  scrollInfo: (t) => t,
+  noMatch: (t) => t,
+};
+
+/**
+ * A ctx whose `ui.custom` resolves a fixed picker action (the harness stub
+ * always cancels), so the `/agents` dispatch is drivable end-to-end. `ui.input`
+ * / `ui.select` stay bound to the harness queues.
+ */
+function pickerCtx(h: Harness, action: AgentAction | undefined): ExtensionContext {
+  const base = h.ctx as unknown as Record<string, unknown>;
+  const ui = base["ui"] as Record<string, unknown>;
+  return {
+    ...base,
+    modelRegistry: { getAvailable: () => [], find: () => undefined },
+    ui: { ...ui, custom: async () => action },
+  } as unknown as ExtensionContext;
+}
+
+const AGENT_START = {
+  type: "before_agent_start",
+  prompt: "",
+  systemPrompt: "BASE",
+  systemPromptOptions: {},
+};
+
+describe("subagents /agents picker (T-086)", () => {
+  it("builds picker rows from the roster, marking the active agent", () => {
+    const h = createHarness();
+    const rows = buildAgentRows(h.cwd, DEFAULT_AGENT);
+    expect(rows).toHaveLength(ROLE_IDS.length);
+    expect(rows.find((r) => r.value === "general")?.label).toBe("general *");
+    const reviewer = rows.find((r) => r.value === "reviewer");
+    expect(reviewer?.label).toBe("reviewer");
+    expect(reviewer?.description).toContain("Cross-vendor review gate");
+    expect(reviewer?.description).toContain("anthropic/claude-sonnet-5");
+  });
+
+  it("maps enter/b/e/esc to use/task/edit/cancel on the hovered row", () => {
+    const items: SelectItem[] = [
+      { value: "reviewer", label: "reviewer", description: "d" },
+      { value: "quick", label: "quick", description: "d" },
+    ];
+    const results: Array<AgentAction | undefined> = [];
+    const picker = createAgentPicker(items, FAKE_LIST_THEME, (r) => results.push(r));
+    expect(picker.render(40).at(-1)).toBe(PICKER_HINT);
+    picker.handleInput?.("b"); // task on the hovered (first) row
+    picker.handleInput?.("e"); // edit on the hovered row
+    picker.handleInput?.("\r"); // enter → use (SelectList confirm)
+    picker.handleInput?.("\u001b"); // esc → cancel
+    expect(results).toEqual([
+      { kind: "task", name: "reviewer" },
+      { kind: "edit", name: "reviewer" },
+      { kind: "use", name: "reviewer" },
+      undefined,
+    ]);
+  });
+
+  it("use: writes the active-agent entry and applies the persona (become)", async () => {
+    const h = createHarness();
+    const applied: string[] = [];
+    const wiring: SubagentWiring = {
+      ...testWiring(),
+      loadDefs: () => new Map([["reviewer", parseAgentDef(DEF_MD, "reviewer")]]),
+      applyPersona: async (_pi, def) => {
+        applied.push(def.name);
+        return "model x, effort high";
+      },
+    };
+    registerSubagents(h.pi, wiring);
+    await h.commands.get("agents")?.handler("", pickerCtx(h, { kind: "use", name: "reviewer" }));
+    expect(h.entries.find((e) => e.customType === ACTIVE_ENTRY)?.data).toEqual({
+      name: "reviewer",
+    });
+    expect(applied).toEqual(["reviewer"]);
+    expect(h.notifications.at(-1)?.message).toContain("now acting as reviewer");
+  });
+
+  it("use general: records the neutral default but applies no persona", async () => {
+    const h = createHarness();
+    const applied: string[] = [];
+    const wiring: SubagentWiring = {
+      ...testWiring(),
+      applyPersona: async (_pi, def) => {
+        applied.push(def.name);
+        return "";
+      },
+    };
+    registerSubagents(h.pi, wiring);
+    await h.commands.get("agents")?.handler("", pickerCtx(h, { kind: "use", name: DEFAULT_AGENT }));
+    expect(h.entries.find((e) => e.customType === ACTIVE_ENTRY)?.data).toEqual({ name: "general" });
+    expect(applied).toEqual([]); // the neutral default never adopts a persona
+  });
+
+  it("b: prompts for a task and spawns a background worktree child", async () => {
+    const h = createHarness();
+    registerSubagents(h.pi, testWiring());
+    h.queueInput("review the diff");
+    await h.commands.get("agents")?.handler("", pickerCtx(h, { kind: "task", name: "reviewer" }));
+    expect(h.statuses.get("subagents")).toBe("◇ 1 agent");
+    expect(h.notifications.at(-1)?.message).toContain("background");
+  });
+
+  it("b: an empty task cancels without spawning", async () => {
+    const h = createHarness();
+    registerSubagents(h.pi, testWiring());
+    await h.commands.get("agents")?.handler("", pickerCtx(h, { kind: "task", name: "reviewer" }));
+    expect(h.statuses.get("subagents")).toBeUndefined();
+  });
+
+  it("e: opens the folded roster editor (a preset switch persists)", async () => {
+    const h = createHarness();
+    registerSubagents(h.pi, testWiring());
+    h.queueSelect("preset: personal (switch)");
+    h.queueSelect("work");
+    await h.commands.get("agents")?.handler("", pickerCtx(h, { kind: "edit", name: "execution" }));
+    expect(readPrefs("personal").preset).toBe("work");
+  });
+
+  it("esc: cancels with no side effects", async () => {
+    const h = createHarness();
+    registerSubagents(h.pi, testWiring());
+    await h.commands.get("agents")?.handler("", pickerCtx(h, undefined));
+    expect(h.entries.filter((e) => e.customType === ACTIVE_ENTRY)).toHaveLength(0);
+    expect(h.statuses.get("subagents")).toBeUndefined();
+  });
+
+  it("non-interactive: prints the active agent + roster table instead of the picker", async () => {
+    const h = createHarness();
+    h.mode = "cli";
+    registerSubagents(h.pi, testWiring());
+    await h.runCommand("agents");
+    const msg = h.notifications.at(-1)?.message ?? "";
+    expect(msg).toContain("active agent: general");
+    expect(msg).toContain("execution: openai-codex/gpt-5.6-terra@high");
+  });
+
+  it("no longer registers a standalone /roster command", () => {
+    const h = createHarness();
+    registerSubagents(h.pi, testWiring());
+    expect(h.commands.has("roster")).toBe(false);
+    expect(h.commands.has("agents")).toBe(true);
+  });
+
+  it("before_agent_start injects the active persona; general and reset inject nothing", async () => {
+    const h = createHarness();
+    registerSubagents(h.pi, testWiring());
+    // Default general → no injection.
+    expect((await h.emit("before_agent_start", AGENT_START))[0]).toBeUndefined();
+    // Become reviewer → its persona is appended to the chained system prompt.
+    await h.commands.get("agents")?.handler("", pickerCtx(h, { kind: "use", name: "reviewer" }));
+    const injected = (await h.emit("before_agent_start", AGENT_START))[0] as
+      | { systemPrompt: string }
+      | undefined;
+    expect(injected?.systemPrompt).toContain("BASE");
+    expect(injected?.systemPrompt).toContain('jardopi-active-agent name="reviewer"');
+    // session_start resets the active agent to the neutral default.
+    await h.emit("session_start", { type: "session_start", reason: "new" });
+    expect((await h.emit("before_agent_start", AGENT_START))[0]).toBeUndefined();
+  });
+
+  it("personaBlock wraps the def prompt in the active-agent tag", () => {
+    const block = personaBlock({ name: "reviewer", description: "", prompt: "be terse" });
+    expect(block).toContain('name="reviewer"');
+    expect(block).toContain("be terse");
+    expect(block).toContain('acting as the "reviewer"');
+  });
+
+  it("applyPersonaReal resolves + applies the model + effort to the live session", async () => {
+    const setModelCalls: unknown[] = [];
+    const setThinkingCalls: string[] = [];
+    const fakeModel = { provider: "anthropic", id: "claude-sonnet-5" };
+    const pi = {
+      setModel: async (m: unknown) => {
+        setModelCalls.push(m);
+        return true;
+      },
+      setThinkingLevel: (level: string) => {
+        setThinkingCalls.push(level);
+      },
+    } as unknown as ExtensionAPI;
+    const ctx = {
+      modelRegistry: {
+        find: (provider: string, id: string) =>
+          provider === "anthropic" && id === "claude-sonnet-5" ? fakeModel : undefined,
+      },
+    } as unknown as ExtensionContext;
+
+    const note = await applyPersonaReal(
+      pi,
+      {
+        name: "reviewer",
+        description: "",
+        prompt: "p",
+        model: "anthropic/claude-sonnet-5",
+        effort: "high",
+      },
+      ctx,
+    );
+    expect(setModelCalls).toEqual([fakeModel]);
+    expect(setThinkingCalls).toEqual(["high"]);
+    expect(note).toBe("model anthropic/claude-sonnet-5, effort high");
+
+    // An unresolved model is reported, never applied (the persona prompt still lands).
+    const missing = await applyPersonaReal(
+      pi,
+      { name: "x", description: "", prompt: "p", model: "xai/grok-9" },
+      ctx,
+    );
+    expect(missing).toBe("model xai/grok-9 unresolved");
+    expect(setModelCalls).toHaveLength(1); // no second setModel
   });
 });

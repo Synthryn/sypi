@@ -1,12 +1,18 @@
 /**
  * jardopi-subagents — Claude-Code-style background subagents (PLAN ext #22).
  *
- * ONE `agent` tool (op: spawn|list|status) + a `/agents` command. Each spawn
+ * ONE `agent` tool (op: spawn|list|status) + a `/agents` keybind picker
+ * (T-086): Enter "becomes" the hovered agent (the main session adopts its
+ * model + effort + system-prompt persona; default `general`, surfaced in the
+ * statusline via the `jardopi.subagents.active` entry), `b` spawns it as a
+ * background worktree child, `e` folds in the per-agent roster editor, esc
+ * closes. Each spawn
  * runs a subagent as a background child process in an isolated git worktree
  * (parallel edits never collide), tracked by a manager that drives a footer pill
  * (`◇ N` running, `◆` needs approval) via ctx.ui.setStatus. Subagents inherit
- * the base caveman-ultra prompt (L4) and their def's permission ruleset + tool
- * allow-list (core/perm-client). All state lives under `~/.pi/agent/jardopi/`
+ * the base caveman-ultra prompt (L4); their def's `tools` allow-list is enforced
+ * on the child via Pi's `--tools` flag, and its `spawns` name-allowlist is
+ * surfaced into the child's prompt. All state lives under `~/.pi/agent/jardopi/`
  * (L3). Every side effect is injected, so the lifecycle is tested without real
  * processes; the real launch/fork paths are exercised at runtime.
  */
@@ -15,6 +21,14 @@ import { join } from "node:path";
 import type { Readable } from "node:stream";
 import { Type } from "typebox";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { getSelectListTheme } from "@earendil-works/pi-coding-agent";
+import type {
+  Component,
+  SelectItem,
+  SelectListLayoutOptions,
+  SelectListTheme,
+} from "@earendil-works/pi-tui";
+import { SelectList } from "@earendil-works/pi-tui";
 import { activeProfile, CAVEMAN_ULTRA, projectDir } from "../../core/index.ts";
 import {
   type AgentDef,
@@ -33,7 +47,7 @@ import {
   resolveSpawnDef,
   rosterAgentDefs,
 } from "./roster.ts";
-import { registerRosterCommand } from "./ui.ts";
+import { editRoster, rosterTableText } from "./ui.ts";
 import { registerUltracode } from "./ultracode.ts";
 import { type ChildAccount, parseUsageLine, UsageAccountant, type UsageReporter } from "./usage.ts";
 
@@ -53,6 +67,16 @@ export interface SubagentWiring {
   resolveDef?: (def: AgentDef, ctx: ExtensionContext) => AgentDef | string;
   /** Malformed user/project `.md` defs, reported as startup diagnostics. */
   diagnostics?: (cwd: string) => AgentDefDiagnostic[];
+  /**
+   * "Become" an agent (the `/agents` Enter action): apply its model + effort to
+   * the LIVE session via `pi.setModel` / `pi.setThinkingLevel`. The active-agent
+   * entry + the per-turn system-prompt injection are wiring-agnostic
+   * (`appendEntry` / `before_agent_start`), so this seam covers only the
+   * model/effort application that needs the live `pi` + `ctx.modelRegistry`.
+   * Returns a short human-readable note of what was applied. Absent in
+   * lifecycle tests that don't drive the model surface.
+   */
+  applyPersona?: (pi: ExtensionAPI, def: AgentDef, ctx: ExtensionContext) => Promise<string>;
 }
 
 function gitRunner(args: readonly string[], cwd: string): Promise<void> {
@@ -62,15 +86,33 @@ function gitRunner(args: readonly string[], cwd: string): Promise<void> {
 }
 
 /**
- * CLI argv carrying the resolved model + effort to the child — Pi's own
- * `--model <provider>/<pattern>` and `--thinking <level>` flags, so the
- * auth-walked resolution actually drives which model the subagent runs.
+ * CLI argv carrying the resolved model + effort + tool allow-list to the child —
+ * Pi's own `--model <provider>/<pattern>`, `--thinking <level>`, and `--tools
+ * <name,name>` flags, so the auth-walked resolution drives which model runs AND
+ * the def's `tools:` is actually enforced (a real allowlist, not cosmetic). A
+ * def with no `tools:` omits the flag, inheriting Pi's full toolset (matching
+ * Claude Code's "omit = inherit").
  */
 export function childArgs(def: AgentDef): string[] {
   const args: string[] = [];
   if (def.model !== undefined) args.push("--model", def.model);
   if (def.effort !== undefined) args.push("--thinking", def.effort);
+  if (def.tools !== undefined && def.tools.length > 0) args.push("--tools", def.tools.join(","));
   return args;
+}
+
+/**
+ * The child's initial system-prompt block: caveman-ultra (L4) + the def's own
+ * prompt, with the `spawns` name-allowlist appended as delegation guidance when
+ * present (prompt-level enforcement of the second constraint axis).
+ */
+export function buildChildPrompt(def: AgentDef): string {
+  const base = `${CAVEMAN_ULTRA}\n\n${def.prompt}`.trim();
+  if (def.spawns === undefined || def.spawns.length === 0) return base;
+  return (
+    `${base}\n\nDELEGATION: via the agent tool you may spawn ONLY these agents: ` +
+    `${def.spawns.join(", ")}. Do not spawn any other agent.`
+  );
 }
 
 /**
@@ -114,14 +156,12 @@ export function launchChild(
   report?: UsageReporter,
 ): AgentHandle {
   const command = process.env["JARDOPI_SUBAGENT_CMD"] ?? "pi";
-  const prompt = `${CAVEMAN_ULTRA}\n\n${def.prompt}`.trim();
+  const prompt = buildChildPrompt(def);
   const child = spawn(command, [...JSON_MODE_ARGS, ...childArgs(def)], {
     cwd: record.worktree,
     stdio: ["pipe", "pipe", "ignore"],
     env: {
       ...process.env,
-      JARDOPI_AGENT_PERMISSIONS: def.permissions ?? "",
-      JARDOPI_AGENT_TOOLS: (def.tools ?? []).join(","),
       ...(def.model !== undefined ? { JARDOPI_AGENT_MODEL: def.model } : {}),
       ...(def.effort !== undefined ? { JARDOPI_AGENT_EFFORT: def.effort } : {}),
     },
@@ -176,6 +216,126 @@ export function loadAllDefs(cwd: string): Map<string, AgentDef> {
   return merged;
 }
 
+// ── /agents picker + active-agent "become" (T-086) ───────────────────────────
+
+/**
+ * Session-entry contract for the active agent — READ by jardopi-statusline
+ * (`latestCustomData(entries, "jardopi.subagents.active").name`). Keep the type
+ * string + `name` field byte-identical on both sides (grep both extensions).
+ */
+export const ACTIVE_ENTRY = "jardopi.subagents.active";
+/** Default/neutral persona: a plain main session (no prompt injection). */
+export const DEFAULT_AGENT = "general";
+
+/** One row action the `/agents` picker resolves to (undefined = esc/cancel). */
+export type AgentAction =
+  | { kind: "use"; name: string }
+  | { kind: "task"; name: string }
+  | { kind: "edit"; name: string };
+
+const PICKER_MAX_VISIBLE = 12;
+const PICKER_LAYOUT: SelectListLayoutOptions = {
+  minPrimaryColumnWidth: 12,
+  maxPrimaryColumnWidth: 24,
+};
+/** One-line key hint shown under the list. */
+export const PICKER_HINT = "enter use · b task · e edit · esc close";
+
+/**
+ * Picker rows from the active roster: value = agent name, subtitle = the def's
+ * description + its resolved model, the current `active` agent marked `*`.
+ */
+export function buildAgentRows(cwd: string, active: string = DEFAULT_AGENT): SelectItem[] {
+  const rows: SelectItem[] = [];
+  for (const [name, def] of rosterAgentDefs(cwd)) {
+    const subtitle =
+      def.model !== undefined && def.model !== ""
+        ? `${def.description}  ${def.model}`
+        : def.description;
+    rows.push({ value: name, label: name === active ? `${name} *` : name, description: subtitle });
+  }
+  return rows;
+}
+
+/**
+ * The picker component: a `SelectList` (Enter → `use`, Esc → cancel) wrapped so
+ * `b` / `e` on the hovered row resolve `task` / `edit` instead — every other key
+ * (arrows, enter, esc) delegates to the list. A key-hint footer trails the rows.
+ */
+export function createAgentPicker(
+  items: SelectItem[],
+  listTheme: SelectListTheme,
+  done: (result: AgentAction | undefined) => void,
+): Component {
+  const list = new SelectList(items, PICKER_MAX_VISIBLE, listTheme, PICKER_LAYOUT);
+  list.onSelect = (item): void => {
+    done({ kind: "use", name: item.value });
+  };
+  list.onCancel = (): void => {
+    done(undefined);
+  };
+  return {
+    render(width: number): string[] {
+      return [...list.render(width), PICKER_HINT];
+    },
+    handleInput(data: string): void {
+      if (data === "b" || data === "e") {
+        const item = list.getSelectedItem();
+        if (item !== null) done({ kind: data === "b" ? "task" : "edit", name: item.value });
+        return;
+      }
+      list.handleInput(data);
+    },
+    invalidate(): void {
+      list.invalidate();
+    },
+  };
+}
+
+/**
+ * The active agent's system-prompt persona, injected per turn via
+ * `before_agent_start` (chained onto Pi's assembled prompt). The neutral
+ * `general` default injects nothing — it is the normal main session.
+ */
+export function personaBlock(def: AgentDef): string {
+  return (
+    `<jardopi-active-agent name="${def.name}">\n` +
+    `You are now acting as the "${def.name}" agent for this session.\n${def.prompt}\n` +
+    `</jardopi-active-agent>`
+  );
+}
+
+/**
+ * Real "become" application: resolve the def's `provider/model` in the live
+ * registry and apply it + its effort to the session. Missing API keys make
+ * `setModel` return false — reported, not thrown (the persona prompt still
+ * applies, so the become degrades gracefully).
+ */
+export async function applyPersonaReal(
+  pi: ExtensionAPI,
+  def: AgentDef,
+  ctx: ExtensionContext,
+): Promise<string> {
+  const notes: string[] = [];
+  if (def.model !== undefined && def.model !== "") {
+    const slash = def.model.indexOf("/");
+    const model =
+      slash > 0
+        ? ctx.modelRegistry.find(def.model.slice(0, slash), def.model.slice(slash + 1))
+        : undefined;
+    if (model === undefined) notes.push(`model ${def.model} unresolved`);
+    else
+      notes.push(
+        (await pi.setModel(model)) ? `model ${def.model}` : `model ${def.model} unavailable`,
+      );
+  }
+  if (def.effort !== undefined) {
+    pi.setThinkingLevel(def.effort);
+    notes.push(`effort ${def.effort}`);
+  }
+  return notes.join(", ");
+}
+
 // Session-scoped "authed but engine unavailable" markers (openai/codex#31967,
 // GPT-5.6 Luna over ChatGPT OAuth) — distinct from not-authed in the walk.
 const quirks = createQuirkRegistry();
@@ -201,6 +361,7 @@ const realWiring: SubagentWiring = {
       idFor: (ordinal) => `agent-${ordinal + 1}`,
       onChange: (records) => onPill(renderPill(records)),
     }),
+  applyPersona: applyPersonaReal,
 };
 
 const parameters = Type.Object({
@@ -271,11 +432,86 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
     return created;
   };
 
+  // The agent the main session is currently ACTING AS (session-scoped, reset to
+  // `general` each session_start). Drives the per-turn persona injection below;
+  // the statusline reads it off the `jardopi.subagents.active` entry.
+  let activeAgent = DEFAULT_AGENT;
+
+  /**
+   * Resolve + cost-gate a def and spawn it as a background worktree child. The
+   * single spawn path shared by the `agent` tool and the picker's `b` action;
+   * returns the record on success or an error string.
+   */
+  const spawnAgent = async (
+    name: string,
+    task: string,
+    ctx: ExtensionContext,
+  ): Promise<AgentRecord | string> => {
+    const defs = wiring.loadDefs(ctx.cwd);
+    const def = defs.get(name);
+    if (def === undefined) {
+      const available = [...defs.keys()].join(", ") || "none";
+      return `no agent def "${name}". Available: ${available}`;
+    }
+    let spawnDef = def;
+    if (wiring.resolveDef !== undefined) {
+      const resolved = wiring.resolveDef(def, ctx);
+      if (typeof resolved === "string") return resolved;
+      spawnDef = resolved;
+    }
+    // T-059: Fable 5 is API-only (~$10/$50 per 1M) — gate the first spawn behind
+    // an explicit user confirmation, persisted per profile.
+    if (spawnDef.model !== undefined && requiresCostConfirmation(spawnDef.model)) {
+      const profile = activeProfile(ctx.cwd);
+      if (!isModelConfirmed(profile, spawnDef.model)) {
+        const confirmed = await ctx.ui.confirm(
+          "Confirm paid model",
+          `${spawnDef.model} is API-only (~$10 in / $50 out per 1M tokens). Spawn anyway?`,
+        );
+        if (!confirmed) return `spawn cancelled: ${spawnDef.model} not confirmed by user`;
+        confirmModel(profile, spawnDef.model);
+      }
+    }
+    return managerFor(ctx).spawn(spawnDef, task);
+  };
+
+  /**
+   * "Become" an agent: record it as active (session entry for the statusline)
+   * and, for a non-neutral agent, adopt its model + effort via the wiring seam.
+   * The persona system prompt is injected per-turn by the hook below.
+   */
+  const useAgent = async (name: string, ctx: ExtensionContext): Promise<void> => {
+    activeAgent = name;
+    pi.appendEntry(ACTIVE_ENTRY, { name });
+    let note = "";
+    if (name !== DEFAULT_AGENT && wiring.applyPersona !== undefined) {
+      const def = wiring.loadDefs(ctx.cwd).get(name);
+      if (def !== undefined) note = await wiring.applyPersona(pi, def, ctx);
+    }
+    ctx.ui.notify(
+      note === "" ? `agent: now acting as ${name}` : `agent: now acting as ${name} (${note})`,
+      "info",
+    );
+  };
+
+  // While a non-neutral agent is active, append its persona to this turn's
+  // (chained) system prompt — the durable half of "become". `general` is the
+  // neutral default and injects nothing (a plain main session). Fires per turn,
+  // so the persona tracks the live selection without a reload.
+  pi.on("before_agent_start", async (event, ctx) => {
+    if (activeAgent === DEFAULT_AGENT) return undefined;
+    const def = wiring.loadDefs(ctx.cwd).get(activeAgent);
+    if (def === undefined || def.prompt.trim() === "") return undefined;
+    return { systemPrompt: `${event.systemPrompt}\n\n${personaBlock(def)}` };
+  });
+
   // Refresh the live ctx on (re)start so the pill targets the current session,
-  // and surface any malformed agent `.md` as a startup diagnostic (skipped, not
-  // fatal — the def just doesn't load).
+  // reset the active agent to the neutral default (session-scoped), and surface
+  // any malformed agent `.md` as a startup diagnostic (skipped, not fatal — the
+  // def just doesn't load).
   pi.on("session_start", async (_event, ctx): Promise<void> => {
     liveCtx = ctx;
+    activeAgent = DEFAULT_AGENT;
     for (const diagnostic of wiring.diagnostics?.(ctx.cwd) ?? []) {
       ctx.ui.notify(
         `subagents: skipped malformed agent def ${diagnostic.file} — ${diagnostic.reason}`,
@@ -309,51 +545,52 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
       }
       if (params.name === undefined || params.name === "") return fail("op:spawn requires a name");
       if (params.task === undefined || params.task === "") return fail("op:spawn requires a task");
-      const defs = wiring.loadDefs(ctx.cwd);
-      const def = defs.get(params.name);
-      if (def === undefined) {
-        const available = [...defs.keys()].join(", ") || "none";
-        return fail(`no agent def "${params.name}". Available: ${available}`);
-      }
-      let spawnDef = def;
-      if (wiring.resolveDef !== undefined) {
-        const resolved = wiring.resolveDef(def, ctx);
-        if (typeof resolved === "string") return fail(resolved);
-        spawnDef = resolved;
-      }
-      // T-059: Fable 5 is API-only (~$10/$50 per 1M) — gate the first spawn
-      // behind an explicit user confirmation, persisted per profile.
-      if (spawnDef.model !== undefined && requiresCostConfirmation(spawnDef.model)) {
-        const profile = activeProfile(ctx.cwd);
-        if (!isModelConfirmed(profile, spawnDef.model)) {
-          const confirmed = await ctx.ui.confirm(
-            "Confirm paid model",
-            `${spawnDef.model} is API-only (~$10 in / $50 out per 1M tokens). Spawn anyway?`,
-          );
-          if (!confirmed) return fail(`spawn cancelled: ${spawnDef.model} not confirmed by user`);
-          confirmModel(profile, spawnDef.model);
-        }
-      }
-      const record = await manager.spawn(spawnDef, params.task);
-      return ok(`spawned ${record.id} (${record.name}) in ${record.worktree}`, {
+      const result = await spawnAgent(params.name, params.task, ctx);
+      if (typeof result === "string") return fail(result);
+      return ok(`spawned ${result.id} (${result.name}) in ${result.worktree}`, {
         op: "spawn",
-        id: record.id,
+        id: result.id,
       });
     },
   });
 
+  // T-086: `/agents` is a keybind picker. Enter "becomes" the hovered agent
+  // (adopts model/effort/persona), `b` spawns it as a background child, `e`
+  // folds in the roster editor, esc closes. Non-interactive contexts get a text
+  // roster + active-agent readout instead.
   pi.registerCommand("agents", {
-    description: "List background subagents",
+    description: "Agent roster picker: enter=use · b=bg task · e=edit · esc",
     handler: async (_args, ctx) => {
-      const records = managerFor(ctx).list();
-      ctx.ui.notify(
-        records.length === 0 ? "No active agents" : records.map(renderRecord).join("\n"),
+      if (ctx.mode !== "tui" || !ctx.hasUI) {
+        ctx.ui.notify(
+          `active agent: ${activeAgent}\n${rosterTableText(activeProfile(ctx.cwd))}`,
+          "info",
+        );
+        return;
+      }
+      const rows = buildAgentRows(ctx.cwd, activeAgent);
+      // T-089: `overlay:false` anchors the picker in place of the editor,
+      // like native `/model`, instead of a centered floating pane.
+      const action = await ctx.ui.custom<AgentAction | undefined>(
+        (_tui, _theme, _keybindings, done) => createAgentPicker(rows, getSelectListTheme(), done),
+        { overlay: false },
       );
+      if (action === undefined) return;
+      if (action.kind === "use") {
+        await useAgent(action.name, ctx);
+        return;
+      }
+      if (action.kind === "edit") {
+        await editRoster(ctx);
+        return;
+      }
+      const task = await ctx.ui.input(`Background task for ${action.name}`);
+      if (task === undefined || task.trim() === "") return;
+      const result = await spawnAgent(action.name, task.trim(), ctx);
+      if (typeof result === "string") ctx.ui.notify(result, "error");
+      else ctx.ui.notify(`spawned ${result.id} (${result.name}) — background`, "info");
     },
   });
-
-  // T-058: view/edit per-agent model + effort (+ custom models, presets).
-  registerRosterCommand(pi);
 
   // T-079: /ultracode session orchestration toggle (directive injection + reset).
   registerUltracode(pi);

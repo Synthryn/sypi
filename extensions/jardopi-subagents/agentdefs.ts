@@ -2,7 +2,7 @@
  * jardopi-subagents/agentdefs — Claude-style markdown agent definitions (F2).
  *
  * An agent def is a `.md` file: YAML frontmatter (`name, description, tools,
- * permissions, model, effort, fallback`) then a body that is the agent's system
+ * spawns, model, effort, fallback`) then a body that is the agent's system
  * prompt. Three sources are merged, later winning on name collision:
  *   1. `<ext>/agents/*.md`       — the 14 built-in roster roles (bundled source of truth)
  *   2. `~/.pi/agent/agents/*.md` — user overrides
@@ -68,7 +68,7 @@ export const AgentDefSchema = Type.Object({
   name: Type.String({ minLength: 1 }),
   description: Type.String(),
   tools: Type.Optional(Type.Array(Type.String())),
-  permissions: Type.Optional(Type.String()),
+  spawns: Type.Optional(Type.Array(Type.String())),
   model: Type.Optional(Type.String()),
   effort: Type.Optional(EffortSchema),
   fallback: Type.Optional(Type.Array(FallbackStepSchema)),
@@ -89,8 +89,12 @@ export interface AgentDef {
   name: string;
   description: string;
   tools?: string[];
-  /** Named permission ruleset this agent runs under. */
-  permissions?: string;
+  /**
+   * Agent names this agent may delegate to via the `agent` tool — a pure
+   * name-allowlist (the second constraint axis alongside `tools`), surfaced into
+   * the child's prompt. Omit = no delegation guidance injected.
+   */
+  spawns?: string[];
   model?: string;
   /** Thinking effort for this agent (T-030 level set). */
   effort?: EffortLevel;
@@ -169,8 +173,8 @@ export function parseAgentDef(text: string, fallbackName: string): AgentDef {
   };
   const tools = asList(frontmatter["tools"]);
   if (tools !== undefined) def.tools = tools;
-  const permissions = asScalar(frontmatter["permissions"]);
-  if (permissions !== undefined) def.permissions = permissions;
+  const spawns = asList(frontmatter["spawns"]);
+  if (spawns !== undefined) def.spawns = spawns;
   const model = asScalar(frontmatter["model"]);
   if (model !== undefined) def.model = model;
   const effort = asScalar(frontmatter["effort"]);
