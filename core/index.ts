@@ -4,6 +4,8 @@
  * shared between extensions.
  */
 export * from "./caveman.ts";
+export * from "./markdown.ts";
+export * from "./oauth-code.ts";
 export * from "./oauth-device.ts";
 export * from "./paths.ts";
 export * from "./perm-client.ts";
