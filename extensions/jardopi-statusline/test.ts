@@ -1,15 +1,47 @@
-import { describe, expect, it } from "vitest";
-import type { ProviderUsage } from "../../core/index.ts";
-import {
+import { existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ExtensionContext, ExtensionUIContext } from "@earendil-works/pi-coding-agent";
+import { writeProfile, writeState, type ProviderUsage } from "../../core/index.ts";
+import statusline, {
   bar,
+  barCells,
+  clearDiffCache,
+  clearSysCache,
+  computeTps,
+  contextColor,
+  cpuPercentBetween,
+  formatElapsed,
+  formatGib,
   formatReset,
+  formatTokens,
+  getSysStats,
+  ICONS,
+  installMapleTheme,
+  levelColor,
+  paint,
+  parseShortstat,
   providerCompact,
   providerRow,
+  readFuckit,
+  readSubagentTps,
+  readThinkingLevel,
+  readUltracode,
   renderHud,
+  sessionCost,
+  sessionTotals,
+  usageColor,
+  warningsRow,
   type HudState,
+  type HudStyle,
+  type Span,
+  type SysReaders,
 } from "./index.ts";
 
 const NOW = Date.parse("2026-07-13T12:00:00Z");
+const GIB = 2 ** 30;
 
 function usage(five: number, seven: number | undefined, resetsAt?: string): ProviderUsage {
   return {
@@ -19,37 +51,104 @@ function usage(five: number, seven: number | undefined, resetsAt?: string): Prov
   };
 }
 
-describe("jardopi-statusline rendering", () => {
-  it("draws 5-cell utilization bars", () => {
+/** Plain text of a span line (colors stripped). */
+function text(spans: Span[]): string {
+  return spans.map((span) => span.text).join("");
+}
+
+function texts(lines: Span[][]): string[] {
+  return lines.map(text);
+}
+
+/** Marker style so painted output shows which theme token colored each span. */
+const markerStyle: HudStyle = { fg: (color, t) => `«${color}:${t}»` };
+
+/** OAuth predicate fixture: anthropic (subscription) turns bill $0. */
+function isAnthropicOAuth(provider: string): boolean {
+  return provider === "anthropic";
+}
+
+describe("jardopi-statusline pure rendering", () => {
+  it("draws width-sized utilization bars", () => {
     expect(bar(0)).toBe("░░░░░");
     expect(bar(42)).toBe("▓▓░░░");
     expect(bar(100)).toBe("▓▓▓▓▓");
+    expect(bar(50, 10)).toBe("▓▓▓▓▓░░░░░");
+    expect(bar(100, 8)).toBe("▓▓▓▓▓▓▓▓");
   });
 
-  it("formats reset time as ↺HhMM or ↺Mm", () => {
-    expect(formatReset("2026-07-13T14:04:00Z", NOW)).toBe("↺2h04");
-    expect(formatReset("2026-07-13T12:40:00Z", NOW)).toBe("↺40m");
-    expect(formatReset("2026-07-13T11:00:00Z", NOW)).toBe("↺now");
+  it("scales bar cells with terminal width, clamped to [5, 20]", () => {
+    expect(barCells(80)).toBe(7);
+    expect(barCells(120)).toBe(10);
+    expect(barCells(200)).toBe(17);
+    expect(barCells(30)).toBe(5); // clamp min
+    expect(barCells(400)).toBe(20); // clamp max
+  });
+
+  it("formats reset time with a spaced reset icon", () => {
+    expect(formatReset("2026-07-13T14:04:00Z", NOW)).toBe(`${ICONS.reset} 2h04`);
+    expect(formatReset("2026-07-13T12:40:00Z", NOW)).toBe(`${ICONS.reset} 40m`);
+    expect(formatReset("2026-07-13T11:00:00Z", NOW)).toBe(`${ICONS.reset} now`);
     expect(formatReset(undefined, NOW)).toBe("");
   });
 
-  it("renders a full provider row and omits 7d when absent", () => {
-    const row = providerRow("Claude", usage(42, 18, "2026-07-13T14:04:00Z"), NOW);
-    expect(row).toContain("Claude");
-    expect(row).toContain("5h ▓▓░░░ 42%");
-    expect(row).toContain("7d ▓░░░░ 18%");
-    expect(row).toContain("↺2h04");
-    const noSeven = providerRow("Grok", usage(61, undefined, "2026-07-13T12:40:00Z"), NOW);
+  it("formats token counts and GiB compactly", () => {
+    expect(formatTokens(999)).toBe("999");
+    expect(formatTokens(1200)).toBe("1.2k");
+    expect(formatTokens(340_000)).toBe("340k");
+    expect(formatTokens(2_500_000)).toBe("2.5M");
+    expect(formatGib(16 * GIB)).toBe("16");
+    expect(formatGib(3.5 * GIB)).toBe("3.5");
+  });
+
+  it("formats session elapsed time", () => {
+    expect(formatElapsed(30_000)).toBe("<1m");
+    expect(formatElapsed(23 * 60_000)).toBe("23m");
+    expect(formatElapsed(83 * 60_000)).toBe("1h23m");
+    expect(formatElapsed(Number.NaN)).toBe("<1m");
+  });
+
+  it("maps utilization, load, and context levels to theme tokens", () => {
+    expect(usageColor(42)).toBe("success");
+    expect(usageColor(74)).toBe("warning");
+    expect(usageColor(92)).toBe("error");
+    expect(levelColor(50)).toBe("muted");
+    expect(levelColor(85)).toBe("warning");
+    expect(levelColor(95)).toBe("error");
+    expect(contextColor(50)).toBe("success");
+    expect(contextColor(70)).toBe("warning");
+    expect(contextColor(90)).toBe("error");
+  });
+
+  it("renders a full provider row (icon, wide bars) and omits 7d when absent", () => {
+    const row = providerRow("Claude", ICONS.claude, usage(42, 18, "2026-07-13T14:04:00Z"), NOW, 5);
+    const flat = text(row);
+    expect(flat).toContain(`${ICONS.claude} Claude`);
+    expect(flat).toContain("5h ▓▓░░░ 42%");
+    expect(flat).toContain("7d ▓░░░░ 18%");
+    expect(flat).toContain(`${ICONS.reset} 2h04`);
+    const bars = row.filter((span) => span.text.includes("▓") || span.text.includes("░"));
+    expect(bars.every((span) => span.color === "success")).toBe(true);
+
+    const noSeven = text(
+      providerRow("Grok", ICONS.grok, usage(61, undefined, "2026-07-13T12:40:00Z"), NOW, 5),
+    );
     expect(noSeven).not.toContain("7d");
     expect(noSeven).toContain("5h ▓▓▓░░ 61%");
   });
 
+  it("colors bars by utilization level", () => {
+    const hot = providerRow("Claude", ICONS.claude, usage(92, undefined), NOW, 5);
+    const barSpan = hot.find((span) => span.text.includes("▓"));
+    expect(barSpan?.color).toBe("error");
+  });
+
   it("renders the compact single-line provider form", () => {
-    expect(providerCompact("Claude", usage(42, 18, "2026-07-13T14:00:00Z"), NOW)).toBe(
-      "Claude 42%/18% ↺2h00",
+    expect(text(providerCompact("Claude", usage(42, 18, "2026-07-13T14:00:00Z"), NOW))).toBe(
+      `Claude 42%/18% ${ICONS.reset} 2h00`,
     );
-    expect(providerCompact("Grok", usage(61, undefined, "2026-07-13T12:40:00Z"), NOW)).toBe(
-      "Grok 61% ↺40m",
+    expect(text(providerCompact("Grok", usage(61, undefined, "2026-07-13T12:40:00Z"), NOW))).toBe(
+      `Grok 61% ${ICONS.reset} 40m`,
     );
   });
 
@@ -59,45 +158,596 @@ describe("jardopi-statusline rendering", () => {
     tokensUp: 1200,
     tokensDown: 800,
     costUsd: 0.42,
-    tps: 55,
     profile: "work",
+    dir: "~/proj",
     branch: "main",
     unpushed: 2,
     goal: "ship v1",
     usage: [
-      { label: "Claude", usage: usage(42, 18, "2026-07-13T14:04:00Z") },
-      { label: "OpenAI", usage: usage(8, undefined, "2026-07-13T16:00:00Z") },
-      { label: "Grok", usage: usage(61, undefined, "2026-07-13T12:40:00Z") },
+      { label: "Claude", icon: ICONS.claude, usage: usage(42, 18, "2026-07-13T14:04:00Z") },
+      { label: "OpenAI", icon: ICONS.openai, usage: usage(8, undefined, "2026-07-13T16:00:00Z") },
+      { label: "Grok", icon: ICONS.grok, usage: usage(61, undefined, "2026-07-13T12:40:00Z") },
     ],
-    columns: 120,
+    sys: { cpuPercent: 12, memPercent: 50, memUsedBytes: 16 * GIB, memTotalBytes: 32 * GIB },
   };
 
-  it("builds a wide multi-line HUD: one row per provider", () => {
-    const lines = renderHud(base, NOW);
+  it("builds a wide multi-line HUD: one row per provider plus CPU/MEM bars", () => {
+    const lines = texts(renderHud(base, NOW, 120));
     expect(lines[0]).toContain("Opus");
-    expect(lines[0]).toContain("ctx 37%");
-    expect(lines[0]).toContain("↑1200 ↓800");
+    expect(lines[0]).toContain(`${ICONS.context} 37%`);
+    expect(lines[0]).toContain("↑1.2k ↓800");
     expect(lines[0]).toContain("$0.42");
+    expect(lines[0]).toContain(`${ICONS.cpu} `);
+    expect(lines[0]).toContain("12%");
+    expect(lines[0]).toContain("16/32G");
+    expect(lines[1]).toContain("~/proj");
     expect(lines[1]).toContain("work");
-    expect(lines[1]).toContain("main ↑2");
+    expect(lines[1]).toContain("main");
+    expect(lines[1]).toContain("↑2");
     expect(lines[1]).toContain("◎ ship v1");
     expect(lines).toHaveLength(5); // l1, l2, + 3 provider rows
     expect(lines[2]).toContain("Claude");
     expect(lines[4]).toContain("Grok");
   });
 
-  it("collapses provider rows to one compact line when narrow", () => {
-    const lines = renderHud({ ...base, columns: 60 }, NOW);
+  it("collapses provider rows and hides CPU/MEM when narrow", () => {
+    const lines = texts(renderHud(base, NOW, 60));
     expect(lines).toHaveLength(3);
+    expect(lines[0]).not.toContain(ICONS.cpu);
+    expect(lines[0]).not.toContain(ICONS.mem);
     expect(lines[2]).toContain("Claude 42%/18%");
     expect(lines[2]).toContain("·");
     expect(lines[2]).toContain("Grok 61%");
   });
 
+  it("grows provider bars as the terminal widens", () => {
+    const barRun = (columns: number): number => {
+      const line = texts(renderHud(base, NOW, columns))[2] ?? "";
+      const run = /[▓░]+/.exec(line);
+      return run !== null ? run[0].length : 0;
+    };
+    expect(barRun(200)).toBeGreaterThan(barRun(120));
+    expect(barRun(120)).toBeGreaterThan(barRun(80));
+  });
+
   it("omits ↑N when nothing is unpushed and drops provider rows when unauthed", () => {
-    const lines = renderHud({ ...base, unpushed: 0, usage: [] }, NOW);
+    const lines = texts(renderHud({ ...base, unpushed: 0, usage: [] }, NOW, 120));
     expect(lines).toHaveLength(2);
     expect(lines[1]).toContain("main");
     expect(lines[1]).not.toContain("↑");
+  });
+
+  it("renders effort, cache, tps(+subagents), diff, elapsed, and warning rows", () => {
+    const state: HudState = {
+      ...base,
+      effort: "high",
+      cacheHitPercent: 75,
+      tps: 434,
+      subagentTps: 456,
+      diff: { files: 3, insertions: 42, deletions: 10 },
+      sessionStartMs: NOW - 83 * 60_000,
+      bypass: true,
+      ultracode: true,
+    };
+    const flat = paint(renderHud(state, NOW, 120), markerStyle).join("\n");
+    expect(flat).toContain(`${ICONS.effort} high`);
+    expect(flat).toContain(`${ICONS.cache} 75%`);
+    expect(flat).toContain("434 tok/s(+456)");
+    expect(flat).toContain(`${ICONS.elapsed} 1h23m`);
+    expect(flat).toContain("+42");
+    expect(flat).toContain("-10");
+    expect(flat).toContain(`«error:${ICONS.warning} PERMISSIONS BYPASSED (/fuckit off)»`);
+    expect(flat).toContain(`«accent:${ICONS.ultra} ULTRACODE»`);
+  });
+
+  it("shows a subagent-only tps suffix and omits tps entirely when nothing streams", () => {
+    expect(text(warningsRow(base))).toBe(""); // no warnings without bypass/ultracode
+    // base has no tps → subagent activity alone still renders a rate suffix
+    const subOnly = texts(renderHud({ ...base, subagentTps: 456 }, NOW, 120));
+    expect(subOnly[0]).toContain("0 tok/s(+456)");
+    const idle = texts(renderHud(base, NOW, 120));
+    expect(idle[0]).not.toContain("tok/s");
+  });
+
+  it("paints spans with theme tokens (colored, theme-driven)", () => {
+    const painted = paint(renderHud(base, NOW, 120), markerStyle);
+    expect(painted[0]).toContain("«accent:Opus»");
+    expect(painted[0]).toContain(`«success:${ICONS.context} 37%»`);
+    expect(painted[1]).toContain("«success:work»");
+    expect(painted[1]).toContain("«warning: ↑2»");
+    expect(painted[1]).toContain("«borderAccent:◎ ship v1»");
+    // separators are theme-dim, not plain text
+    expect(painted[0]).toContain("«dim: · »");
+  });
+
+  it("escalates context color at 70% and 90%", () => {
+    const warn = paint(renderHud({ ...base, contextPercent: 71 }, NOW, 120), markerStyle);
+    expect(warn[0]).toContain(`«warning:${ICONS.context} 71%»`);
+    const err = paint(renderHud({ ...base, contextPercent: 91 }, NOW, 120), markerStyle);
+    expect(err[0]).toContain(`«error:${ICONS.context} 91%»`);
+  });
+});
+
+describe("jardopi-statusline session accounting", () => {
+  it("sums assistant token usage like Pi's footer and ignores other entries", () => {
+    const entries = [
+      { type: "custom", customType: "x", data: {} },
+      { type: "message", message: { role: "user", content: "hi" } },
+      {
+        type: "message",
+        message: {
+          role: "assistant",
+          usage: { input: 1000, output: 500, cacheRead: 100, cost: { total: 0.3 } },
+        },
+      },
+      {
+        type: "message",
+        message: {
+          role: "assistant",
+          usage: { input: 200, output: 300, cacheRead: 50, cost: { total: 0.12 } },
+        },
+      },
+    ];
+    expect(sessionTotals(entries)).toEqual({ input: 1200, output: 800, cacheRead: 150 });
+  });
+
+  it("returns undefined when no assistant messages exist", () => {
+    expect(sessionTotals([{ type: "custom", customType: "x", data: {} }])).toBeUndefined();
+    expect(sessionTotals([])).toBeUndefined();
+  });
+
+  it("counts cost only on non-OAuth (API-billed) turns", () => {
+    const entries = [
+      {
+        type: "message",
+        message: {
+          role: "assistant",
+          provider: "anthropic",
+          model: "claude-opus",
+          usage: { input: 1, output: 1, cacheRead: 0, cost: { total: 5 } },
+        },
+      },
+      {
+        type: "message",
+        message: {
+          role: "assistant",
+          provider: "openrouter",
+          model: "some-model",
+          usage: { input: 1, output: 1, cacheRead: 0, cost: { total: 0.2 } },
+        },
+      },
+    ];
+    expect(sessionCost(entries, isAnthropicOAuth)).toBeCloseTo(0.2); // OAuth turn contributes $0
+    expect(sessionCost([], isAnthropicOAuth)).toBeUndefined();
+  });
+
+  it("computes main-agent tps from output tokens vs request-start timestamp", () => {
+    expect(computeTps({ usage: { output: 100 }, timestamp: 1000 }, 3000)).toBe(50);
+    expect(computeTps({ usage: { output: 100 }, timestamp: 3000 }, 3000)).toBeUndefined();
+    expect(computeTps({}, 1000)).toBeUndefined();
+  });
+});
+
+describe("jardopi-statusline session-entry contracts", () => {
+  it("parses git diff --shortstat", () => {
+    expect(parseShortstat(" 3 files changed, 42 insertions(+), 10 deletions(-)\n")).toEqual({
+      files: 3,
+      insertions: 42,
+      deletions: 10,
+    });
+    expect(parseShortstat(" 1 file changed, 2 deletions(-)")).toEqual({
+      files: 1,
+      insertions: 0,
+      deletions: 2,
+    });
+    expect(parseShortstat("")).toBeUndefined();
+  });
+
+  it("reads the latest /fuckit bypass state (T-066)", () => {
+    expect(
+      readFuckit([{ type: "custom", customType: "jardopi.fuckit", data: { bypass: true } }]),
+    ).toBe(true);
+    expect(
+      readFuckit([
+        { type: "custom", customType: "jardopi.fuckit", data: { bypass: true } },
+        { type: "custom", customType: "jardopi.fuckit", data: { bypass: false } },
+      ]),
+    ).toBe(false);
+    expect(readFuckit([])).toBe(false);
+  });
+
+  it("reads the ultracode on flag (T-079)", () => {
+    expect(
+      readUltracode([{ type: "custom", customType: "jardopi.ultracode", data: { on: true } }]),
+    ).toBe(true);
+    expect(readUltracode([])).toBe(false);
+  });
+
+  it("reads subagent tokensLast10s, omitting zero and completion entries (T-067)", () => {
+    expect(
+      readSubagentTps([
+        {
+          type: "custom",
+          customType: "jardopi.subagents.usage",
+          data: { active: 1, tokensLast10s: 456, at: 1 },
+        },
+      ]),
+    ).toBe(456);
+    expect(
+      readSubagentTps([
+        {
+          type: "custom",
+          customType: "jardopi.subagents.usage",
+          data: { active: 0, tokensLast10s: 0, at: 1 },
+        },
+      ]),
+    ).toBeUndefined();
+    // final completion entry carries no live rate
+    expect(
+      readSubagentTps([
+        {
+          type: "custom",
+          customType: "jardopi.subagents.usage",
+          data: { agent: "x", model: "m", input: 1, output: 2 },
+        },
+      ]),
+    ).toBeUndefined();
+  });
+
+  it("restores effort from the latest thinking_level_change entry", () => {
+    expect(readThinkingLevel([{ type: "thinking_level_change", thinkingLevel: "high" }])).toBe(
+      "high",
+    );
+    expect(
+      readThinkingLevel([
+        { type: "thinking_level_change", thinkingLevel: "high" },
+        { type: "thinking_level_change", thinkingLevel: "low" },
+      ]),
+    ).toBe("low");
+    expect(readThinkingLevel([])).toBeUndefined();
+  });
+});
+
+describe("jardopi-statusline host CPU/MEM sampling", () => {
+  beforeEach(() => {
+    clearSysCache();
+  });
+
+  it("computes CPU busy percentage between samples", () => {
+    expect(cpuPercentBetween({ idle: 0, total: 0 }, { idle: 50, total: 100 })).toBe(50);
+    expect(cpuPercentBetween({ idle: 100, total: 200 }, { idle: 110, total: 300 })).toBe(90);
+    expect(cpuPercentBetween({ idle: 0, total: 100 }, { idle: 0, total: 100 })).toBeUndefined();
+  });
+
+  it("uses normalized load on first sample, delta afterwards, cached ~3s", () => {
+    let cpuCalls = 0;
+    const samples = [
+      { idle: 100, total: 200 },
+      { idle: 110, total: 300 },
+    ];
+    const readers: SysReaders = {
+      cpu: () => {
+        const sample = samples[Math.min(cpuCalls, samples.length - 1)];
+        cpuCalls += 1;
+        return sample ?? { idle: 0, total: 0 };
+      },
+      mem: () => ({ total: 32 * GIB, free: 16 * GIB }),
+      load: () => ({ load1: 4, cores: 8 }),
+    };
+
+    const first = getSysStats(0, readers);
+    expect(first.cpuPercent).toBe(50); // 4 / 8 cores
+    expect(first.memPercent).toBe(50);
+    expect(first.memUsedBytes).toBe(16 * GIB);
+    expect(cpuCalls).toBe(1);
+
+    // within the 3s TTL: cached, no re-read
+    expect(getSysStats(2_000, readers)).toBe(first);
+    expect(cpuCalls).toBe(1);
+
+    // after TTL: sampled delta between the two cpu readings
+    const second = getSysStats(4_000, readers);
+    expect(cpuCalls).toBe(2);
+    expect(second.cpuPercent).toBe(90); // busy 90 of 100 delta
+  });
+});
+
+describe("maple theme asset", () => {
+  const schemaPath = fileURLToPath(
+    new URL(
+      "../../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme-schema.json",
+      import.meta.url,
+    ),
+  );
+  const schema = JSON.parse(readFileSync(schemaPath, "utf8")) as {
+    properties: { colors: { required: string[]; properties: Record<string, unknown> } };
+  };
+  const maple = JSON.parse(
+    readFileSync(fileURLToPath(new URL("./maple.json", import.meta.url)), "utf8"),
+  ) as {
+    name: string;
+    vars: Record<string, string | number>;
+    colors: Record<string, string | number>;
+    export?: Record<string, string | number>;
+  };
+
+  function isColorValue(value: unknown): boolean {
+    if (typeof value === "number") return Number.isInteger(value) && value >= 0 && value <= 255;
+    if (typeof value !== "string") return false;
+    if (value === "" || /^#[0-9a-fA-F]{6}$/.test(value)) return true;
+    return Object.hasOwn(maple.vars, value); // variable reference
+  }
+
+  it("is named maple and defines every color the schema requires", () => {
+    expect(maple.name).toBe("maple");
+    expect(maple.name).not.toContain("/");
+    for (const key of schema.properties.colors.required) {
+      expect(maple.colors, `missing required color "${key}"`).toHaveProperty(key);
+    }
+  });
+
+  it("only uses color keys the schema knows (additionalProperties: false)", () => {
+    const known = new Set(Object.keys(schema.properties.colors.properties));
+    for (const key of Object.keys(maple.colors)) {
+      expect(known.has(key), `unknown color key "${key}"`).toBe(true);
+    }
+  });
+
+  it("uses valid color values throughout (hex, palette index, or resolvable var)", () => {
+    for (const [key, value] of Object.entries(maple.vars)) {
+      expect(
+        typeof value === "number" || value === "" || /^#[0-9a-fA-F]{6}$/.test(String(value)),
+        `var "${key}" must be hex or palette index`,
+      ).toBe(true);
+    }
+    for (const [key, value] of Object.entries(maple.colors)) {
+      expect(isColorValue(value), `color "${key}" = ${String(value)} invalid`).toBe(true);
+    }
+    for (const [key, value] of Object.entries(maple.export ?? {})) {
+      expect(isColorValue(value), `export "${key}" = ${String(value)} invalid`).toBe(true);
+    }
+  });
+});
+
+// ── integration: session_start wires footer + theme, live refresh + cleanup ──
+
+type FooterFactory = NonNullable<Parameters<ExtensionUIContext["setFooter"]>[0]>;
+type FooterTheme = Parameters<FooterFactory>[1];
+type Handler = (event: unknown, ctx: unknown) => unknown;
+
+interface World {
+  home: string;
+  pi: unknown;
+  ctx: ExtensionContext;
+  emit: (event: string, payload: unknown) => Promise<void>;
+  footer: () => ReturnType<FooterFactory> | undefined;
+  themesSet: string[];
+  notifications: Array<{ message: string; level: string | undefined }>;
+  renders: () => number;
+  setThemeSuccess: boolean;
+  uiThemeName: string;
+}
+
+function makeWorld(options?: { uiThemeName?: string; setThemeSuccess?: boolean }): World {
+  const home = mkdtempSync(join(tmpdir(), "jardopi-statusline-"));
+  process.env["PI_CODING_AGENT_DIR"] = home;
+
+  const handlers = new Map<string, Handler[]>();
+  const themesSet: string[] = [];
+  const notifications: Array<{ message: string; level: string | undefined }> = [];
+  let footerComponent: ReturnType<FooterFactory> | undefined;
+  let renderCount = 0;
+
+  const world: World = {
+    home,
+    themesSet,
+    notifications,
+    footer: () => footerComponent,
+    renders: () => renderCount,
+    setThemeSuccess: options?.setThemeSuccess ?? true,
+    uiThemeName: options?.uiThemeName ?? "dark",
+    pi: undefined,
+    ctx: undefined as unknown as ExtensionContext,
+    emit: async (event, payload) => {
+      for (const handler of handlers.get(event) ?? []) {
+        await handler(payload, world.ctx);
+      }
+    },
+  };
+
+  const fakeTui = {
+    requestRender: (): void => {
+      renderCount += 1;
+    },
+  };
+  const fakeTheme = {
+    name: world.uiThemeName,
+    fg: (color: string, t: string): string => `«${color}:${t}»`,
+  };
+
+  world.pi = {
+    on: (event: string, handler: Handler): void => {
+      const list = handlers.get(event) ?? [];
+      list.push(handler);
+      handlers.set(event, list);
+    },
+    exec: (): Promise<{ stdout: string; stderr: string; code: number; killed: boolean }> =>
+      Promise.resolve({ stdout: "", stderr: "", code: 1, killed: false }),
+  };
+
+  const entries = [
+    {
+      type: "message",
+      message: { role: "assistant", usage: { input: 1200, output: 800, cost: { total: 0.42 } } },
+    },
+    { type: "custom", customType: "jardopi.goal", data: { goal: { text: "ship v1" } } },
+  ];
+
+  world.ctx = {
+    cwd: home,
+    hasUI: true,
+    mode: "tui",
+    model: { name: "Claude Test" },
+    sessionManager: {
+      getEntries: () => entries,
+      getHeader: () => ({
+        type: "session",
+        id: "s",
+        timestamp: new Date(NOW).toISOString(),
+        cwd: home,
+      }),
+    },
+    modelRegistry: {
+      find: () => undefined,
+      isUsingOAuth: () => false,
+    },
+    getContextUsage: () => ({ tokens: 3700, contextWindow: 10_000, percent: 37 }),
+    ui: {
+      theme: fakeTheme,
+      setTheme: (theme: string): { success: boolean; error?: string } => {
+        themesSet.push(theme);
+        return world.setThemeSuccess ? { success: true } : { success: false, error: "not found" };
+      },
+      setFooter: (factory: FooterFactory | undefined): void => {
+        footerComponent =
+          factory === undefined
+            ? undefined
+            : factory(
+                fakeTui as unknown as Parameters<FooterFactory>[0],
+                fakeTheme as unknown as FooterTheme,
+                undefined as unknown as Parameters<FooterFactory>[2],
+              );
+      },
+      notify: (message: string, level?: string): void => {
+        notifications.push({ message, level });
+      },
+    },
+  } as unknown as ExtensionContext;
+
+  return world;
+}
+
+describe("jardopi-statusline extension wiring", () => {
+  beforeEach(() => {
+    clearSysCache();
+    clearDiffCache();
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "setTimeout", "clearTimeout"] });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("installs maple into Pi's custom-themes dir and applies it on session_start", async () => {
+    const world = makeWorld();
+    await world.emit("noop", {}); // no handlers yet — sanity that emit is safe
+    statusline(world.pi as Parameters<typeof statusline>[0]);
+    await world.emit("session_start", { type: "session_start", reason: "startup" });
+
+    const installed = join(world.home, "themes", "maple.json");
+    expect(existsSync(installed)).toBe(true);
+    const asset = readFileSync(fileURLToPath(new URL("./maple.json", import.meta.url)), "utf8");
+    expect(readFileSync(installed, "utf8")).toBe(asset);
+    expect(world.themesSet).toEqual(["maple"]);
+    expect(world.notifications).toEqual([]);
+  });
+
+  it("replaces Pi's footer with a themed HUD that renders below the chat", async () => {
+    const world = makeWorld();
+    statusline(world.pi as Parameters<typeof statusline>[0]);
+    await world.emit("session_start", { type: "session_start", reason: "startup" });
+
+    const footer = world.footer();
+    expect(footer).toBeDefined();
+    const lines = footer?.render(120) ?? [];
+    expect(lines.length).toBeGreaterThanOrEqual(2);
+    expect(lines[0]).toContain("«accent:Claude Test»");
+    expect(lines[0]).toContain(`${ICONS.context} 37%`);
+    expect(lines[0]).toContain("↑1.2k ↓800");
+    expect(lines[0]).toContain("$0.42");
+    expect(lines[0]).toContain(ICONS.mem);
+    expect(lines[1]).toContain("«borderAccent:◎ ship v1»");
+
+    // narrow render hides host stats
+    const narrow = footer?.render(60) ?? [];
+    expect(narrow[0]).not.toContain(ICONS.mem);
+
+    // turn_end re-collects state and requests a re-render
+    const before = world.renders();
+    await world.emit("turn_end", { type: "turn_end" });
+    expect(world.renders()).toBeGreaterThan(before);
+  });
+
+  it("polls on a 1s interval and clears the timer on shutdown", async () => {
+    const world = makeWorld();
+    statusline(world.pi as Parameters<typeof statusline>[0]);
+    await world.emit("session_start", { type: "session_start", reason: "startup" });
+    expect(vi.getTimerCount()).toBeGreaterThan(0);
+
+    const before = world.renders();
+    vi.advanceTimersByTime(1000);
+    expect(world.renders()).toBeGreaterThan(before);
+
+    await world.emit("session_shutdown", { type: "session_shutdown", reason: "quit" });
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("updates tps live on message_update during streaming", async () => {
+    const world = makeWorld();
+    statusline(world.pi as Parameters<typeof statusline>[0]);
+    await world.emit("session_start", { type: "session_start", reason: "startup" });
+
+    const before = world.renders();
+    await world.emit("message_update", {
+      type: "message_update",
+      message: { role: "assistant", usage: { output: 100 }, timestamp: Date.now() - 2000 },
+    });
+    expect(world.renders()).toBeGreaterThan(before);
+    const lines = world.footer()?.render(120) ?? [];
+    expect(lines[0]).toContain("tok/s");
+  });
+
+  it("applies the active profile's theme instead of maple when set", async () => {
+    const world = makeWorld();
+    writeProfile({ name: "work", theme: "solarized" });
+    writeState({ activeProfile: "work" });
+    statusline(world.pi as Parameters<typeof statusline>[0]);
+    await world.emit("session_start", { type: "session_start", reason: "startup" });
+    expect(world.themesSet).toEqual(["solarized"]);
+  });
+
+  it("skips setTheme when the desired theme is already active", async () => {
+    const world = makeWorld({ uiThemeName: "maple" });
+    statusline(world.pi as Parameters<typeof statusline>[0]);
+    await world.emit("session_start", { type: "session_start", reason: "startup" });
+    expect(world.themesSet).toEqual([]);
+  });
+
+  it("warns when the desired theme cannot be applied", async () => {
+    const world = makeWorld({ setThemeSuccess: false });
+    statusline(world.pi as Parameters<typeof statusline>[0]);
+    await world.emit("session_start", { type: "session_start", reason: "startup" });
+    expect(world.notifications).toHaveLength(1);
+    expect(world.notifications[0]?.level).toBe("warning");
+    expect(world.notifications[0]?.message).toContain('"maple"');
+  });
+
+  it("does nothing outside the TUI (print/rpc modes)", async () => {
+    const world = makeWorld();
+    (world.ctx as { mode: string }).mode = "print";
+    statusline(world.pi as Parameters<typeof statusline>[0]);
+    await world.emit("session_start", { type: "session_start", reason: "startup" });
+    expect(existsSync(join(world.home, "themes", "maple.json"))).toBe(false);
+    expect(world.footer()).toBeUndefined();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("installMapleTheme is idempotent", () => {
+    const world = makeWorld();
+    const dir = join(world.home, "themes");
+    const first = installMapleTheme(dir);
+    const stampBefore = readFileSync(first, "utf8");
+    const second = installMapleTheme(dir);
+    expect(second).toBe(first);
+    expect(readFileSync(second, "utf8")).toBe(stampBefore);
   });
 });
