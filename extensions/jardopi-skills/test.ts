@@ -2,9 +2,11 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { formatSkillsForPrompt, type Skill } from "@earendil-works/pi-coding-agent";
+import type { SelectItem, SelectListTheme } from "@earendil-works/pi-tui";
 import { beforeEach, describe, expect, it } from "vitest";
+import { readProfile, writeProfile, writeState } from "../../core/index.ts";
 import { createHarness, Harness } from "../../test/harness.ts";
-import extension from "./index.ts";
+import extension, { buildSkillsMenu, createSkillsPicker, PICKER_HINT } from "./index.ts";
 
 /** Harness whose ctx reports a switchable project-trust state (default trusted). */
 class TrustHarness extends Harness {
@@ -112,6 +114,10 @@ describe("jardopi-skills", () => {
 
   beforeEach(async () => {
     h = createHarness();
+    // Bare `/skills` now opens a picker when interactive; most of this suite
+    // exercises the headless text-listing fast-path, so default `h` to
+    // non-interactive. The picker itself gets its own describe block below.
+    h.hasUI = false;
     demoPath = join(h.home, "jardopi", "skills", "demo", "SKILL.md");
     writeSkill(dirname(demoPath), DEMO_SKILL);
     await h.load(extension);
@@ -339,6 +345,7 @@ describe("jardopi-skills", () => {
     expect(expanded.text).not.toContain("Do the project steps.");
 
     // /skills listing hides project skills and says so.
+    th.hasUI = false;
     await th.runCommand("skills", "");
     const listing = th.notifications.at(-1)?.message ?? "";
     expect(listing).toContain("demo — a demo skill");
@@ -420,6 +427,77 @@ describe("jardopi-skills", () => {
     expect(content).toContain("Do the demo steps.");
   });
 
+  // ── per-profile gating (T-085) ────────────────────────────────────────────
+
+  it("the ACTIVE profile's skills gate drives what Pi gets (per-profile, not global)", async () => {
+    writeSkill(
+      join(h.home, "jardopi", "skills", "extra"),
+      "---\nname: extra\ndescription: e\n---\nE.\n",
+    );
+    writeProfile({ name: "personal", skills: { disabled: ["demo"] } });
+    writeProfile({ name: "work" });
+    writeState({ activeProfile: "personal" });
+
+    expect(await discover(h)).toEqual([join(h.home, "jardopi", "skills", "extra", "SKILL.md")]);
+
+    // Switching profile switches the gate — work has no gate, so all skills load.
+    writeState({ activeProfile: "work" });
+    expect(await discover(h)).toEqual(
+      expect.arrayContaining([demoPath, join(h.home, "jardopi", "skills", "extra", "SKILL.md")]),
+    );
+  });
+
+  it("a whitelist gate (skills.enabled) allows only the listed skills", async () => {
+    writeSkill(
+      join(h.home, "jardopi", "skills", "extra"),
+      "---\nname: extra\ndescription: e\n---\nE.\n",
+    );
+    writeProfile({ name: "personal", skills: { enabled: ["demo"] } });
+    writeState({ activeProfile: "personal" });
+    expect(await discover(h)).toEqual([demoPath]);
+  });
+
+  it("/skills disable persists to the ACTIVE profile JSON (migrating the legacy list)", async () => {
+    writeSkill(
+      join(h.home, "jardopi", "skills", "extra"),
+      "---\nname: extra\ndescription: e\n---\nE.\n",
+    );
+    // Legacy pre-T-085 global disable, and a profile without a skills field yet.
+    writeFileSync(join(h.home, "jardopi", "skills.json"), JSON.stringify({ disabled: ["extra"] }));
+    writeProfile({ name: "personal" });
+    writeState({ activeProfile: "personal" });
+
+    // Legacy list still applies while the profile has no skills field.
+    expect(await discover(h)).toEqual([demoPath]);
+
+    expect(await runSkills(h, "disable demo")).toBe(1);
+    // The write landed in the profile, carrying the legacy entry along.
+    expect(readProfile("personal")?.skills).toEqual({ disabled: ["demo", "extra"] });
+    expect(await discover(h)).toEqual([]);
+
+    expect(await runSkills(h, "enable extra")).toBe(1);
+    expect(readProfile("personal")?.skills).toEqual({ disabled: ["demo"] });
+    expect(h.notifications.at(-1)?.message).toContain("(profile personal)");
+
+    // /skills listing reports the profile-driven gate.
+    await runSkills(h, "");
+    const listing = h.notifications.at(-1)?.message ?? "";
+    expect(listing).toContain('toggles: profile "personal"');
+    expect(listing).toContain("off demo");
+    expect(listing).toContain("on  extra");
+  });
+
+  it("/skill:<name> honors the per-profile gate", async () => {
+    writeProfile({ name: "personal", skills: { disabled: ["demo"] } });
+    writeState({ activeProfile: "personal" });
+    const declined = (await emitInput(h, "/skill:demo")) as { action: string };
+    expect(declined.action).toBe("handled");
+
+    writeProfile({ name: "personal", skills: {} });
+    const expanded = (await emitInput(h, "/skill:demo")) as { action: string };
+    expect(expanded.action).toBe("transform");
+  });
+
   it("native validation applies: name falls back to folder, description is required", async () => {
     writeSkill(
       join(h.home, "jardopi", "skills", "folder-name"),
@@ -433,5 +511,133 @@ describe("jardopi-skills", () => {
     const listing = h.notifications.at(-1)?.message ?? "";
     expect(listing).toContain("folder-name — named by folder");
     expect(listing).not.toContain("bare");
+  });
+});
+
+// ── /skills toggle picker (T-087) ───────────────────────────────────────────
+
+/** Identity SelectListTheme so the picker renders without an initialized theme. */
+const FAKE_LIST_THEME: SelectListTheme = {
+  selectedPrefix: (t) => t,
+  selectedText: (t) => t,
+  description: (t) => t,
+  scrollInfo: (t) => t,
+  noMatch: (t) => t,
+};
+
+/**
+ * Run bare `/skills` with a ctx whose `ui.custom` resolves successive queued
+ * values — one per picker open, since the toggle loop reopens after every
+ * Enter — and whose `reload` is counted, so the toggle loop is drivable
+ * end-to-end without a real TUI.
+ */
+async function runSkillsPicker(h: Harness, overlays: Array<string | undefined>): Promise<number> {
+  const command = h.commands.get("skills");
+  if (command === undefined) throw new Error("skills command not registered");
+  let reloads = 0;
+  const base = h.ctx as unknown as Record<string, unknown>;
+  const ctx = {
+    ...base,
+    reload: async (): Promise<void> => {
+      reloads += 1;
+    },
+    ui: {
+      ...(base["ui"] as Record<string, unknown>),
+      custom: async (): Promise<string | undefined> => overlays.shift(),
+    },
+  } as unknown as ExtensionContext;
+  await command.handler("", ctx);
+  return reloads;
+}
+
+describe("jardopi-skills /skills toggle picker (T-087)", () => {
+  it("buildSkillsMenu rows show enabled/disabled + source; the active profile's gate flips them", async () => {
+    const h = createHarness();
+    const demo = join(h.home, "jardopi", "skills", "demo", "SKILL.md");
+    writeSkill(dirname(demo), DEMO_SKILL);
+    await h.load(extension);
+
+    expect(buildSkillsMenu(h.cwd, true)).toEqual([
+      { value: "demo", label: "demo", description: "on · user, trusted" },
+    ]);
+
+    writeProfile({ name: "personal", skills: { disabled: ["demo"] } });
+    expect(buildSkillsMenu(h.cwd, true)[0]?.description).toBe("off · user, trusted");
+  });
+
+  it("createSkillsPicker shows the key-hint footer and resolves on select / undefined on cancel", () => {
+    const items: SelectItem[] = [
+      { value: "demo", label: "demo", description: "on · user, trusted" },
+    ];
+    let resolved: string | undefined = "sentinel";
+    const picker = createSkillsPicker(items, 0, FAKE_LIST_THEME, (value) => {
+      resolved = value;
+    });
+    expect(picker.render(40).at(-1)).toBe(PICKER_HINT);
+
+    picker.handleInput?.("\r"); // enter -> select (the caller treats this as a toggle)
+    expect(resolved).toBe("demo");
+
+    resolved = "sentinel";
+    picker.handleInput?.("\u001b"); // esc -> cancel
+    expect(resolved).toBeUndefined();
+  });
+
+  it("toggles the ACTIVE profile per Enter, stays open across toggles, reloads once on Esc", async () => {
+    const h = createHarness();
+    h.hasUI = true;
+    const demo = join(h.home, "jardopi", "skills", "demo", "SKILL.md");
+    const extra = join(h.home, "jardopi", "skills", "extra", "SKILL.md");
+    writeSkill(dirname(demo), DEMO_SKILL);
+    writeSkill(dirname(extra), "---\nname: extra\ndescription: e\n---\nE.\n");
+    writeProfile({ name: "personal" });
+    await h.load(extension);
+
+    // Toggle demo off, toggle extra off, then Esc — one reload for the batch.
+    const reloads = await runSkillsPicker(h, ["demo", "extra", undefined]);
+
+    expect(reloads).toBe(1);
+    expect(readProfile("personal")?.skills).toEqual({ disabled: ["demo", "extra"] });
+  });
+
+  it("toggling the same skill twice in one session flips it back", async () => {
+    const h = createHarness();
+    h.hasUI = true;
+    const demo = join(h.home, "jardopi", "skills", "demo", "SKILL.md");
+    writeSkill(dirname(demo), DEMO_SKILL);
+    writeProfile({ name: "personal" });
+    await h.load(extension);
+
+    const reloads = await runSkillsPicker(h, ["demo", "demo", undefined]);
+
+    expect(reloads).toBe(1);
+    expect(readProfile("personal")?.skills).toEqual({ disabled: [] });
+  });
+
+  it("cancelling immediately persists nothing and never reloads", async () => {
+    // Default harness: hasUI true, and its `ui.custom` stub resolves undefined
+    // without invoking the builder — the picker's very first open is a cancel.
+    const h = createHarness();
+    const demo = join(h.home, "jardopi", "skills", "demo", "SKILL.md");
+    writeSkill(dirname(demo), DEMO_SKILL);
+    await h.load(extension);
+
+    await h.runCommand("skills", "");
+
+    expect(h.notifications.some((n) => n.message.includes("skills: on (global"))).toBe(true);
+    expect(readProfile("personal")?.skills).toBeUndefined();
+  });
+
+  it("falls back to the headless text listing when there is no interactive UI", async () => {
+    const h = createHarness();
+    h.hasUI = false;
+    const demo = join(h.home, "jardopi", "skills", "demo", "SKILL.md");
+    writeSkill(dirname(demo), DEMO_SKILL);
+    await h.load(extension);
+
+    await h.runCommand("skills", "");
+
+    const listing = h.notifications.at(-1)?.message ?? "";
+    expect(listing).toContain("on  demo — a demo skill [user, trusted]");
   });
 });

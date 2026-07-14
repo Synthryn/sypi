@@ -14,9 +14,24 @@
  *
  * `/skills` command: bare lists every skill (name, description, source, on/off,
  * trust, manual-invocation flag); `enable|disable <name>` persists a per-skill
- * toggle (Pi has no per-skill switch) in `~/.pi/agent/jardopi/skills.json` and
- * is enforced by filtering the paths handed to Pi; `on|off` is the global
- * switch, written to Pi's native `enableSkillCommands` setting.
+ * toggle (Pi has no per-skill switch) and is enforced by filtering the paths
+ * handed to Pi; `on|off` is the global switch, written to Pi's native
+ * `enableSkillCommands` setting.
+ *
+ * Per-profile gating (T-085): the toggle set keys off the ACTIVE profile — it
+ * lives in the profile JSON's `skills` field (`enabled` whitelist or `disabled`
+ * subtraction, core `ToggleGate` semantics) and is edited here and by the
+ * `/profile` editor. The legacy global `~/.pi/agent/jardopi/skills.json`
+ * disabled list is the fallback when no profile file exists or the profile has
+ * no `skills` field; the first per-profile toggle migrates it into the profile.
+ *
+ * `/skills` picker (T-087): bare, with an interactive UI, opens a toggle picker
+ * styled like `/profile`/`/effort` — one row per skill, Enter toggles it
+ * enabled/disabled for the ACTIVE profile and reopens the (updated) picker so
+ * several skills can be flipped before Esc closes it and a single `/reload`
+ * applies the batch (mirrors `jardopi-profile`'s toggleLoop; not imported,
+ * L1 — each extension owns its own copy). `on|off`, `enable|disable <name>`,
+ * and the headless (`!ctx.hasUI`) text listing are unchanged fast-paths.
  *
  * Isolation (T-040) — still required, verified against Pi dist: Pi's package
  * manager auto-discovers `.agents/skills/` (cwd + ancestors) and `.pi/skills/`
@@ -44,19 +59,38 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, sep } from "node:path";
 import {
   formatSkillsForPrompt,
+  getSelectListTheme,
   loadSkillsFromDir,
   SettingsManager,
   stripFrontmatter,
 } from "@earendil-works/pi-coding-agent";
 import type { ExtensionAPI, ExtensionCommandContext, Skill } from "@earendil-works/pi-coding-agent";
-import { agentDir, jardopiHome, projectOverrideDir, stateDir } from "../../core/index.ts";
+import type {
+  Component,
+  SelectItem,
+  SelectListLayoutOptions,
+  SelectListTheme,
+} from "@earendil-works/pi-tui";
+import { SelectList } from "@earendil-works/pi-tui";
+import type { ToggleGate } from "../../core/index.ts";
+import {
+  activeProfile,
+  agentDir,
+  gateAllows,
+  jardopiHome,
+  projectOverrideDir,
+  readProfile,
+  setGateEntry,
+  stateDir,
+  writeProfile,
+} from "../../core/index.ts";
 
 interface JardopiSkill {
   skill: Skill;
   source: "user" | "project";
 }
 
-/** Per-skill disable list, persisted in jardopi global state (L3). */
+/** LEGACY per-skill disable list (pre-T-085), persisted in jardopi global state (L3). */
 function togglePath(): string {
   return join(jardopiHome(), "skills.json");
 }
@@ -82,6 +116,16 @@ function writeDisabled(disabled: Set<string>): void {
     togglePath(),
     `${JSON.stringify({ disabled: [...disabled].toSorted() }, null, 2)}\n`,
   );
+}
+
+/**
+ * The effective per-skill gate (T-085): the ACTIVE profile's `skills` field
+ * when present, else the legacy global skills.json disabled list.
+ */
+function skillGate(cwd: string): ToggleGate {
+  const profile = readProfile(activeProfile(cwd));
+  if (profile?.skills !== undefined) return profile.skills;
+  return { disabled: [...readDisabled()].toSorted() };
 }
 
 /**
@@ -122,11 +166,13 @@ function loadJardopiSkills(cwd: string, projectTrusted: boolean): JardopiSkill[]
   return [...byName.values()];
 }
 
-/** Enabled jardopi skills: global switch on, per-skill toggle not set. */
+/** Enabled jardopi skills: global switch on, active profile's gate allows. */
 function enabledSkills(cwd: string, projectTrusted: boolean): JardopiSkill[] {
   if (!skillsGloballyOn(cwd)) return [];
-  const disabled = readDisabled();
-  return loadJardopiSkills(cwd, projectTrusted).filter((entry) => !disabled.has(entry.skill.name));
+  const gate = skillGate(cwd);
+  return loadJardopiSkills(cwd, projectTrusted).filter((entry) =>
+    gateAllows(gate, entry.skill.name),
+  );
 }
 
 /**
@@ -167,16 +213,138 @@ function stripForeignSkillBlocks(
 
 const USAGE = "/skills [on|off|enable <name>|disable <name>]";
 
-function formatSkillLine(
-  entry: JardopiSkill,
-  disabled: Set<string>,
-  projectTrusted: boolean,
-): string {
-  const state = disabled.has(entry.skill.name) ? "off" : "on";
+/** `[source, trust, manual?]` flags shared by the text listing and the picker rows. */
+function skillFlags(entry: JardopiSkill, projectTrusted: boolean): string[] {
   const trust = entry.source === "user" || projectTrusted ? "trusted" : "untrusted";
   const flags = [entry.source, trust];
   if (entry.skill.disableModelInvocation) flags.push("manual");
-  return `${state.padEnd(3)} ${entry.skill.name} — ${entry.skill.description} [${flags.join(", ")}]`;
+  return flags;
+}
+
+function formatSkillLine(entry: JardopiSkill, gate: ToggleGate, projectTrusted: boolean): string {
+  const state = gateAllows(gate, entry.skill.name) ? "on" : "off";
+  return `${state.padEnd(3)} ${entry.skill.name} — ${entry.skill.description} [${skillFlags(entry, projectTrusted).join(", ")}]`;
+}
+
+/** Bare `/skills` header line: global switch + which profile toggles apply to. */
+function skillsHeader(cwd: string): string {
+  const active = activeProfile(cwd);
+  const perProfile = readProfile(active)?.skills !== undefined;
+  const globalState = skillsGloballyOn(cwd) ? "on" : "off";
+  const suffix = perProfile ? ` · toggles: profile "${active}"` : "";
+  return `skills: ${globalState} (global — /skills on|off)${suffix}`;
+}
+
+// ── /skills toggle picker (T-087) ───────────────────────────────────────────
+
+const PICKER_MAX_VISIBLE = 10;
+const PICKER_LAYOUT: SelectListLayoutOptions = {
+  minPrimaryColumnWidth: 12,
+  maxPrimaryColumnWidth: 32,
+};
+export const PICKER_HINT = "enter toggle · esc close";
+
+/** Picker rows: value/label = skill name, subtitle = enabled/disabled + flags. */
+export function buildSkillsMenu(cwd: string, projectTrusted: boolean): SelectItem[] {
+  const gate = skillGate(cwd);
+  return loadJardopiSkills(cwd, projectTrusted).map((entry) => {
+    const state = gateAllows(gate, entry.skill.name) ? "on" : "off";
+    return {
+      value: entry.skill.name,
+      label: entry.skill.name,
+      description: `${state} · ${skillFlags(entry, projectTrusted).join(", ")}`,
+    };
+  });
+}
+
+/**
+ * Wire a `SelectList` overlay component with a key-hint footer: preselects
+ * `activeIndex`, `done(value)` on Enter (the caller re-renders a fresh picker
+ * to reflect the toggle and keep it "open" — see `skillsToggleLoop`), `done
+ * (undefined)` on Esc.
+ */
+export function createSkillsPicker(
+  items: SelectItem[],
+  activeIndex: number,
+  listTheme: SelectListTheme,
+  done: (value: string | undefined) => void,
+): Component {
+  const list = new SelectList(items, PICKER_MAX_VISIBLE, listTheme, PICKER_LAYOUT);
+  if (activeIndex >= 0) list.setSelectedIndex(activeIndex);
+  list.onSelect = (item): void => {
+    done(item.value);
+  };
+  list.onCancel = (): void => {
+    done(undefined);
+  };
+  return {
+    render(width: number): string[] {
+      return [...list.render(width), PICKER_HINT];
+    },
+    handleInput(data: string): void {
+      list.handleInput(data);
+    },
+    invalidate(): void {
+      list.invalidate();
+    },
+  };
+}
+
+/** Flip one skill for the ACTIVE profile (or the legacy global list, migrating it in). */
+function persistSkillToggle(cwd: string, name: string, enable: boolean): string | undefined {
+  const active = activeProfile(cwd);
+  const profile = readProfile(active);
+  if (profile !== undefined) {
+    const gate = profile.skills ?? { disabled: [...readDisabled()].toSorted() };
+    writeProfile({ ...profile, skills: setGateEntry(gate, name, enable) });
+    return active;
+  }
+  const disabled = readDisabled();
+  if (enable) disabled.delete(name);
+  else disabled.add(name);
+  writeDisabled(disabled);
+  return undefined;
+}
+
+/**
+ * Reopen the picker until Esc; every Enter toggles the hovered skill and
+ * persists it (per-profile, T-085), then rebuilds the rows so the reopened
+ * picker reflects the new state — the SelectList itself closes on Enter, so
+ * this loop is what keeps toggling feel "open" until the user backs out.
+ * Returns whether anything was toggled (a reload is only needed then).
+ */
+async function skillsToggleLoop(
+  ctx: ExtensionCommandContext,
+  projectTrusted: boolean,
+): Promise<boolean> {
+  let dirty = false;
+  let lastIndex = 0;
+  for (;;) {
+    const items = buildSkillsMenu(ctx.cwd, projectTrusted);
+    if (items.length === 0) {
+      if (!dirty) ctx.ui.notify("skills: no skills found", "warning");
+      return dirty;
+    }
+    // T-089: `overlay:false` anchors the picker in place of the editor, like
+    // native `/model`, instead of a centered floating pane.
+    const chosen = await ctx.ui.custom<string | undefined>(
+      (_tui, _theme, _keybindings, done) =>
+        createSkillsPicker(
+          items,
+          Math.min(lastIndex, items.length - 1),
+          getSelectListTheme(),
+          done,
+        ),
+      { overlay: false },
+    );
+    if (chosen === undefined) return dirty;
+    lastIndex = Math.max(
+      0,
+      items.findIndex((item) => item.value === chosen),
+    );
+    persistSkillToggle(ctx.cwd, chosen, !gateAllows(skillGate(ctx.cwd), chosen));
+    dirty = true;
+  }
 }
 
 export default function (pi: ExtensionAPI): void {
@@ -249,7 +417,7 @@ export default function (pi: ExtensionAPI): void {
     const entry = loadJardopiSkills(ctx.cwd, ctx.isProjectTrusted()).find(
       (candidate) => candidate.skill.name === name,
     );
-    if (entry === undefined || readDisabled().has(name)) {
+    if (entry === undefined || !gateAllows(skillGate(ctx.cwd), name)) {
       ctx.ui.notify(`skills: "${name}" is not an enabled jardopi skill — see /skills`, "warning");
       return { action: "handled" };
     }
@@ -273,21 +441,25 @@ export default function (pi: ExtensionAPI): void {
       const trimmed = args.trim();
       if (trimmed === "") {
         const projectTrusted = ctx.isProjectTrusted();
-        const skills = loadJardopiSkills(ctx.cwd, projectTrusted);
-        const disabled = readDisabled();
-        const globalState = skillsGloballyOn(ctx.cwd) ? "on" : "off";
-        const lines = [`skills: ${globalState} (global — /skills on|off)`];
-        if (skills.length === 0) lines.push("no skills found");
-        for (const entry of skills) {
-          lines.push(formatSkillLine(entry, disabled, projectTrusted));
-        }
-        if (!projectTrusted) {
-          const override = projectOverrideDir(ctx.cwd);
-          if (override !== undefined && existsSync(join(override, "skills"))) {
-            lines.push("project skills (.pi/jardopi/skills) hidden — project untrusted");
+        if (!ctx.hasUI) {
+          const skills = loadJardopiSkills(ctx.cwd, projectTrusted);
+          const gate = skillGate(ctx.cwd);
+          const lines = [skillsHeader(ctx.cwd)];
+          if (skills.length === 0) lines.push("no skills found");
+          for (const entry of skills) {
+            lines.push(formatSkillLine(entry, gate, projectTrusted));
           }
+          if (!projectTrusted) {
+            const override = projectOverrideDir(ctx.cwd);
+            if (override !== undefined && existsSync(join(override, "skills"))) {
+              lines.push("project skills (.pi/jardopi/skills) hidden — project untrusted");
+            }
+          }
+          ctx.ui.notify(lines.join("\n"), "info");
+          return;
         }
-        ctx.ui.notify(lines.join("\n"), "info");
+        ctx.ui.notify(skillsHeader(ctx.cwd), "info");
+        if (await skillsToggleLoop(ctx, projectTrusted)) await ctx.reload();
         return;
       }
       const spaceIndex = trimmed.indexOf(" ");
@@ -313,11 +485,14 @@ export default function (pi: ExtensionAPI): void {
           ctx.ui.notify(`skills: unknown skill "${name}"`, "warning");
           return;
         }
-        const disabled = readDisabled();
-        if (op === "disable") disabled.add(name);
-        else disabled.delete(name);
-        writeDisabled(disabled);
-        ctx.ui.notify(`skills: ${name} ${op}d`, "info");
+        // Per-profile toggle (T-085); the first write migrates the legacy list.
+        const persistedProfile = persistSkillToggle(ctx.cwd, name, op === "enable");
+        ctx.ui.notify(
+          persistedProfile !== undefined
+            ? `skills: ${name} ${op}d (profile ${persistedProfile})`
+            : `skills: ${name} ${op}d`,
+          "info",
+        );
         await ctx.reload();
         return;
       }
