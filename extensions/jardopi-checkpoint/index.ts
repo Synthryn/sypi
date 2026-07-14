@@ -93,6 +93,160 @@ const parameters = Type.Object({
   ),
 });
 
+const AGAINST = "against";
+/** Cap for how many diff lines a single `/review` render shows before truncating. */
+const MAX_DIFF_LINES = 400;
+
+interface ReviewRefs {
+  base: string | undefined;
+  compare: string | undefined;
+}
+
+/**
+ * Parse `<base> against <compare>` into ref names. Either side may be omitted:
+ * `""` → both default, `"main"` → base only, `"main against feat"` → both,
+ * `"against feat"` → compare only, `"main against"` → base only. The `against`
+ * keyword is matched case-insensitively as a standalone token.
+ */
+export function parseReviewArgs(raw: string): ReviewRefs {
+  const trimmed = raw.trim();
+  if (trimmed === "") return { base: undefined, compare: undefined };
+  const tokens = trimmed.split(/\s+/);
+  const idx = tokens.findIndex((token) => token.toLowerCase() === AGAINST);
+  if (idx === -1) return { base: trimmed, compare: undefined };
+  const base = tokens.slice(0, idx).join(" ").trim();
+  const compare = tokens
+    .slice(idx + 1)
+    .join(" ")
+    .trim();
+  return {
+    base: base === "" ? undefined : base,
+    compare: compare === "" ? undefined : compare,
+  };
+}
+
+/** Cap a diff at MAX_DIFF_LINES, appending a note pointing at the full command. */
+export function truncateDiff(diff: string, base: string, compare: string): string {
+  const lines = diff.split("\n");
+  if (lines.length <= MAX_DIFF_LINES) return diff;
+  const hidden = lines.length - MAX_DIFF_LINES;
+  const shown = lines.slice(0, MAX_DIFF_LINES);
+  shown.push(
+    `… (${hidden} more line(s) truncated — run \`git diff ${base}...${compare}\` for the full diff)`,
+  );
+  return shown.join("\n");
+}
+
+/**
+ * Register `/review` — a READ-ONLY three-dot branch diff (`git diff
+ * <base>...<compare>`, the merge-base "PR view" of what `compare` adds over
+ * `base`). Every git call here is read-only; nothing touches the repo,
+ * working tree, or index. Defaults: compare = current branch, base = the repo
+ * default branch (origin/HEAD, else local main/master).
+ */
+export function registerReviewCommands(pi: ExtensionAPI): void {
+  const projectGit = (cwd: string, args: string[]): Promise<ExecResult> =>
+    pi.exec("git", ["-C", cwd, ...args]);
+
+  const resolveDefaultBase = async (cwd: string): Promise<string | undefined> => {
+    const originHead = await projectGit(cwd, [
+      "symbolic-ref",
+      "--quiet",
+      "refs/remotes/origin/HEAD",
+    ]);
+    if (originHead.code === 0) {
+      const short = originHead.stdout.trim().replace(/^refs\/remotes\//, "");
+      if (short !== "") return short;
+    }
+    for (const name of ["main", "master"]) {
+      const verify = await projectGit(cwd, [
+        "rev-parse",
+        "--verify",
+        "--quiet",
+        `refs/heads/${name}`,
+      ]);
+      if (verify.code === 0) return name;
+    }
+    return undefined;
+  };
+
+  const resolveCurrentBranch = async (cwd: string): Promise<string | undefined> => {
+    const head = await projectGit(cwd, ["rev-parse", "--abbrev-ref", "HEAD"]);
+    if (head.code !== 0) return undefined;
+    const name = head.stdout.trim();
+    return name === "" ? undefined : name;
+  };
+
+  const refExists = async (cwd: string, ref: string): Promise<boolean> => {
+    const parsed = await projectGit(cwd, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]);
+    return parsed.code === 0;
+  };
+
+  const runReview = async (
+    invocation: string,
+    raw: string,
+    ctx: ExtensionContext,
+  ): Promise<void> => {
+    const { cwd } = ctx;
+    const inside = await projectGit(cwd, ["rev-parse", "--is-inside-work-tree"]);
+    if (inside.code !== 0 || inside.stdout.trim() !== "true") {
+      ctx.ui.notify(`${invocation}: not a git repository (${cwd})`, "error");
+      return;
+    }
+    const parsed = parseReviewArgs(raw);
+    const compare = parsed.compare ?? (await resolveCurrentBranch(cwd));
+    if (compare === undefined) {
+      ctx.ui.notify(
+        `${invocation}: could not determine the current branch — pass one: ` +
+          `/${invocation} <base> against <compare>`,
+        "error",
+      );
+      return;
+    }
+    const base = parsed.base ?? (await resolveDefaultBase(cwd));
+    if (base === undefined) {
+      ctx.ui.notify(
+        `${invocation}: no default branch found (looked for origin/HEAD, main, master) — ` +
+          `pass one: /${invocation} <base> against <compare>`,
+        "error",
+      );
+      return;
+    }
+    if (!(await refExists(cwd, base))) {
+      ctx.ui.notify(`${invocation}: base branch not found: ${base}`, "error");
+      return;
+    }
+    if (!(await refExists(cwd, compare))) {
+      ctx.ui.notify(`${invocation}: compare branch not found: ${compare}`, "error");
+      return;
+    }
+    const diff = await projectGit(cwd, ["diff", `${base}...${compare}`]);
+    if (diff.code !== 0) {
+      const detail = diff.stderr.trim() === "" ? `git exited ${diff.code}` : diff.stderr.trim();
+      ctx.ui.notify(`${invocation}: diff failed — ${detail}`, "error");
+      return;
+    }
+    const header = `${invocation}: ${base}...${compare} (what ${compare} adds over ${base})`;
+    const body = diff.stdout.replace(/\n+$/, "");
+    if (body === "") {
+      ctx.ui.notify(`${header}\nno differences — ${compare} adds nothing over ${base}`, "info");
+      return;
+    }
+    ctx.ui.notify(`${header}\n${truncateDiff(body, base, compare)}`, "info");
+  };
+
+  const makeHandler =
+    (invocation: string) =>
+    (args: string, ctx: ExtensionContext): Promise<void> =>
+      runReview(invocation, args, ctx);
+
+  pi.registerCommand("review", {
+    description:
+      "Read-only diff of what a branch adds over another: /review <base> against <compare>",
+    handler: makeHandler("review"),
+  });
+}
+
 export default function jardopiCheckpoint(pi: ExtensionAPI): void {
   /** Serializes shadow-repo mutations (parallel tool results share one index). */
   let chain: Promise<unknown> = Promise.resolve();
@@ -268,4 +422,6 @@ export default function jardopiCheckpoint(pi: ExtensionAPI): void {
     }
     return undefined;
   });
+
+  registerReviewCommands(pi);
 }
