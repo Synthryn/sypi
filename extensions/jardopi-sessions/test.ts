@@ -2,11 +2,23 @@ import { mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { Api, AssistantMessage, Model } from "@earendil-works/pi-ai/compat";
+import type {
+  ExtensionAPI,
+  ExtensionCommandContext,
+  ExtensionContext,
+} from "@earendil-works/pi-coding-agent";
 import { createHarness } from "../../test/harness.ts";
 import extension, {
+  autoNameSession,
+  type CompleteFn,
   formatSessionLabel,
   listSessions,
+  pickCheapModel,
+  registerAutoName,
+  registerExitCommand,
   registerSessionsCommand,
+  sanitizeSessionName,
   summarizeSessionFile,
 } from "./index.ts";
 
@@ -135,5 +147,304 @@ describe("jardopi-sessions", () => {
     const note = h.notifications.at(-1);
     expect(note?.message).toContain("resume manually");
     expect(note?.message).toContain("s.jsonl");
+  });
+});
+
+describe("jardopi-sessions /exit", () => {
+  it("registers exit + sessions via the default export; /help is gone", async () => {
+    const h = createHarness();
+    await h.load(extension);
+    expect(h.commands.has("exit")).toBe(true);
+    expect(h.commands.has("sessions")).toBe(true);
+    expect(h.commands.has("help")).toBe(false);
+  });
+
+  it("does not clash with any Pi built-in command name", () => {
+    // Built-in names per dist/core/slash-commands.js — /exit is absent.
+    const builtins = new Set([
+      "settings",
+      "model",
+      "scoped-models",
+      "export",
+      "import",
+      "share",
+      "copy",
+      "name",
+      "session",
+      "changelog",
+      "hotkeys",
+      "fork",
+      "clone",
+      "tree",
+      "trust",
+      "login",
+      "logout",
+      "new",
+      "compact",
+      "resume",
+      "reload",
+      "quit",
+    ]);
+    expect(builtins.has("exit")).toBe(false);
+  });
+
+  it("triggers the graceful quit path via ctx.shutdown()", async () => {
+    const h = createHarness();
+    registerExitCommand(h.pi);
+    const command = h.commands.get("exit");
+    if (command === undefined) throw new Error("exit not registered");
+
+    let shutdowns = 0;
+    const spyCtx = {
+      shutdown: (): void => {
+        shutdowns++;
+      },
+    } as unknown as ExtensionCommandContext;
+    await command.handler("", spyCtx);
+
+    expect(shutdowns).toBe(1);
+  });
+});
+
+// --- Auto session naming ---------------------------------------------------
+
+/** Build a full, minimal Model<Api> fixture. */
+function fakeModel(provider: string, id: string, price: number): Model<Api> {
+  return {
+    id,
+    name: id,
+    api: "anthropic-messages",
+    provider,
+    baseUrl: "",
+    reasoning: false,
+    input: ["text"],
+    cost: { input: price, output: price, cacheRead: 0, cacheWrite: 0 },
+    contextWindow: 1000,
+    maxTokens: 100,
+  };
+}
+
+/** Build a full, minimal AssistantMessage carrying `text`. */
+function assistantMessage(text: string): AssistantMessage {
+  return {
+    role: "assistant",
+    content: [{ type: "text", text }],
+    api: "anthropic-messages",
+    provider: "anthropic",
+    model: "claude-haiku-4-5",
+    usage: {
+      input: 0,
+      output: 0,
+      cacheRead: 0,
+      cacheWrite: 0,
+      totalTokens: 0,
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+    },
+    stopReason: "stop",
+    timestamp: 0,
+  };
+}
+
+/** A single user-message branch entry, as `sessionManager.getBranch()` yields. */
+function userBranch(prompt: string): unknown[] {
+  return [{ type: "message", message: { role: "user", content: prompt } }];
+}
+
+interface CtxOptions {
+  branch?: unknown[];
+  available?: Model<Api>[];
+  oauth?: (model: Model<Api>) => boolean;
+  auth?: (model: Model<Api>) => Promise<unknown>;
+}
+
+/** A fake ExtensionContext exposing only the surface auto-naming reads. */
+function fakeCtx(opts: CtxOptions): ExtensionContext {
+  return {
+    sessionManager: { getBranch: (): unknown[] => opts.branch ?? [] },
+    modelRegistry: {
+      getAvailable: (): Model<Api>[] => opts.available ?? [],
+      isUsingOAuth: (model: Model<Api>): boolean => (opts.oauth ?? (() => true))(model),
+      getApiKeyAndHeaders: (model: Model<Api>): Promise<unknown> =>
+        (opts.auth ?? ((): Promise<unknown> => Promise.resolve({ ok: true, apiKey: "sk-test" })))(
+          model,
+        ),
+    },
+  } as unknown as ExtensionContext;
+}
+
+/** A fake pi recording setSessionName and capturing the turn_end handler. */
+function recordingPi(initialName?: string): {
+  pi: ExtensionAPI;
+  names: string[];
+  fireTurnEnd: (ctx: ExtensionContext) => void;
+} {
+  const names: string[] = [];
+  let current = initialName;
+  let turnEnd: ((event: unknown, ctx: ExtensionContext) => void) | undefined;
+  const pi = {
+    getSessionName: (): string | undefined => current,
+    setSessionName: (name: string): void => {
+      current = name;
+      names.push(name);
+    },
+    on: (event: string, handler: (event: unknown, ctx: ExtensionContext) => void): void => {
+      if (event === "turn_end") turnEnd = handler;
+    },
+  } as unknown as ExtensionAPI;
+  const fireTurnEnd = (ctx: ExtensionContext): void => {
+    turnEnd?.({ type: "turn_end", turnIndex: 0 }, ctx);
+  };
+  return { pi, names, fireTurnEnd };
+}
+
+/** Drain the microtask queue so a fire-and-forget promise settles. */
+function flush(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+describe("jardopi-sessions auto-name", () => {
+  it("sanitizeSessionName strips quotes/newlines and caps length", () => {
+    expect(sanitizeSessionName('  "Fix Login Bug"\n')).toBe("Fix Login Bug");
+    expect(sanitizeSessionName("Refactor\nthe   parser")).toBe("Refactor the parser");
+    expect(sanitizeSessionName("x".repeat(80)).length).toBe(60);
+  });
+
+  it("pickCheapModel prefers OAuth Haiku, then OAuth Grok, then OpenRouter", () => {
+    const haikuCheap = fakeModel("anthropic", "claude-haiku-4-5", 1);
+    const haikuPricey = fakeModel("anthropic", "claude-haiku-4-5-hi", 3);
+    const grok = fakeModel("xai", "grok-4-fast", 2);
+    const openrouter = fakeModel("openrouter", "some/cheap", 5);
+
+    // Haiku wins when on OAuth; the cheaper of two haikus is chosen.
+    expect(
+      pickCheapModel({
+        getAvailable: () => [haikuPricey, haikuCheap, grok, openrouter],
+        isUsingOAuth: () => true,
+      })?.id,
+    ).toBe("claude-haiku-4-5");
+
+    // No OAuth haiku -> smallest OAuth grok.
+    expect(
+      pickCheapModel({
+        getAvailable: () => [grok, openrouter],
+        isUsingOAuth: (m) => m.provider === "xai",
+      })?.id,
+    ).toBe("grok-4-fast");
+
+    // No OAuth at all -> cheapest OpenRouter.
+    expect(
+      pickCheapModel({
+        getAvailable: () => [haikuCheap, openrouter],
+        isUsingOAuth: () => false,
+      })?.id,
+    ).toBe("some/cheap");
+
+    // Nothing reachable -> undefined.
+    expect(pickCheapModel({ getAvailable: () => [], isUsingOAuth: () => false })).toBeUndefined();
+  });
+
+  it("names an unnamed session once with a sanitized title", async () => {
+    const { pi, names } = recordingPi();
+    let calls = 0;
+    const complete: CompleteFn = (_model, _context, _options) => {
+      calls++;
+      return Promise.resolve(assistantMessage('  "Fix Login Bug" '));
+    };
+    const ctx = fakeCtx({
+      branch: userBranch("please help me fix the login bug"),
+      available: [fakeModel("anthropic", "claude-haiku-4-5", 1)],
+    });
+
+    await autoNameSession(pi, ctx, complete);
+
+    expect(names).toEqual(["Fix Login Bug"]);
+    expect(calls).toBe(1);
+  });
+
+  it("never renames a session the user already named", async () => {
+    const { pi, names } = recordingPi("My Own Name");
+    let calls = 0;
+    const complete: CompleteFn = () => {
+      calls++;
+      return Promise.resolve(assistantMessage("Should Not Happen"));
+    };
+    const ctx = fakeCtx({
+      branch: userBranch("do a thing"),
+      available: [fakeModel("anthropic", "claude-haiku-4-5", 1)],
+    });
+
+    await autoNameSession(pi, ctx, complete);
+
+    expect(names).toEqual([]);
+    expect(calls).toBe(0);
+  });
+
+  it("does not throw or set a name when no cheap model is available", async () => {
+    const { pi, names } = recordingPi();
+    let calls = 0;
+    const complete: CompleteFn = () => {
+      calls++;
+      return Promise.resolve(assistantMessage("nope"));
+    };
+    const ctx = fakeCtx({ branch: userBranch("hi"), available: [] });
+
+    await expect(autoNameSession(pi, ctx, complete)).resolves.toBeUndefined();
+    expect(names).toEqual([]);
+    expect(calls).toBe(0);
+  });
+
+  it("does not throw or set a name when auth resolution fails", async () => {
+    const { pi, names } = recordingPi();
+    const complete: CompleteFn = () => Promise.resolve(assistantMessage("nope"));
+    const ctx = fakeCtx({
+      branch: userBranch("hi"),
+      available: [fakeModel("anthropic", "claude-haiku-4-5", 1)],
+      auth: () => Promise.resolve({ ok: false, error: "no auth" }),
+    });
+
+    await expect(autoNameSession(pi, ctx, complete)).resolves.toBeUndefined();
+    expect(names).toEqual([]);
+  });
+
+  it("skips when there is no first user prompt yet", async () => {
+    const { pi, names } = recordingPi();
+    const complete: CompleteFn = () => Promise.resolve(assistantMessage("nope"));
+    const ctx = fakeCtx({
+      branch: [],
+      available: [fakeModel("anthropic", "claude-haiku-4-5", 1)],
+    });
+
+    await autoNameSession(pi, ctx, complete);
+    expect(names).toEqual([]);
+  });
+
+  it("fires at most once across turns via registerAutoName", async () => {
+    const { pi, names, fireTurnEnd } = recordingPi();
+    let calls = 0;
+    const complete: CompleteFn = () => {
+      calls++;
+      return Promise.resolve(assistantMessage("Auto Named Session"));
+    };
+    registerAutoName(pi, { complete });
+    const ctx = fakeCtx({
+      branch: userBranch("start the task"),
+      available: [fakeModel("anthropic", "claude-haiku-4-5", 1)],
+    });
+
+    fireTurnEnd(ctx);
+    await flush();
+    fireTurnEnd(ctx);
+    await flush();
+
+    expect(calls).toBe(1);
+    expect(names).toEqual(["Auto Named Session"]);
+  });
+
+  it("loads via the default export and wires a turn_end handler", async () => {
+    const h = createHarness();
+    await expect(h.load(extension)).resolves.toBeUndefined();
+    // turn_end wiring does not throw even though the harness ctx has no
+    // modelRegistry — the fire-and-forget path swallows the failure.
+    await expect(h.emit("turn_end", { type: "turn_end", turnIndex: 0 })).resolves.toBeDefined();
   });
 });

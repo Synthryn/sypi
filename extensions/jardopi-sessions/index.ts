@@ -1,9 +1,21 @@
 /**
- * jardopi-sessions — browse and resume past session transcripts (PLAN ext #25, J-α).
+ * jardopi-sessions — session-lifecycle commands + auto-naming (PLAN ext #25, J-α).
  *
  * `/sessions` lists this project's prior session files (most-recent first) and
  * resumes the chosen one via Pi's native session switch. `/history` is
  * intentionally dropped — scrolling up already surfaces old prompts.
+ *
+ * `/exit` is an exact alias for the built-in `/quit`, driving the identical
+ * teardown via `ctx.shutdown()` (Pi's supported "graceful shutdown and exit"
+ * action, wired to the same quit path).
+ *
+ * Auto-naming replaces Pi's unhideable native `/name` workflow: after the first
+ * completed turn of a new, still-unnamed session, a fire-and-forget completion
+ * on the cheapest reachable model (preferring subscription-OAuth providers, then
+ * OpenRouter) derives a short title and sets it via `pi.setSessionName`. It runs
+ * at most once per session, never renames a session the user already named, and
+ * routes through Pi's own auth/headers (L6 — first-party identity, never
+ * hand-rolled). If no cheap model is reachable it silently skips.
  *
  * Read-only: past sessions are Pi's JSONL transcript files on disk. The
  * read-only `ctx.sessionManager` has no `list()`, and Pi does not re-export its
@@ -13,6 +25,15 @@
  */
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
+import {
+  complete,
+  type Api,
+  type AssistantMessage,
+  type Context,
+  type Message,
+  type Model,
+  type ProviderStreamOptions,
+} from "@earendil-works/pi-ai/compat";
 import type {
   ExtensionAPI,
   ExtensionCommandContext,
@@ -212,6 +233,194 @@ export function registerSessionsCommand(pi: ExtensionAPI, deps: Partial<Sessions
   });
 }
 
+/**
+ * Register `/exit` — an exact alias for the built-in `/quit`. `ctx.shutdown()`
+ * is Pi's supported "gracefully shutdown and exit" action (available in every
+ * context) and drives the identical teardown path as `/quit`.
+ */
+export function registerExitCommand(pi: ExtensionAPI): void {
+  pi.registerCommand("exit", {
+    description: "Exit pi (alias for /quit)",
+    handler: (_args, ctx): Promise<void> => {
+      ctx.shutdown();
+      return Promise.resolve();
+    },
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Auto session naming — after the first turn, name a new unnamed session with a
+// cheap out-of-band completion. Replaces Pi's unhideable native /name workflow.
+// ---------------------------------------------------------------------------
+
+/** System prompt for the namer — terse, so the call stays cheap. */
+const NAME_SYSTEM_PROMPT =
+  "You name coding-assistant sessions. Read the user's first request and reply " +
+  "with ONLY a 3-6 word title for the session — no punctuation, no quotes, no " +
+  "preamble, just the title.";
+
+/** Longest name we set. Pi normalizes further, but pre-capping avoids its warning. */
+const NAME_MAX = 60;
+/** How much of the first user prompt to feed the namer. */
+const PROMPT_MAX = 500;
+
+/**
+ * Pre-sanitize a model-proposed title: collapse whitespace/newlines, strip
+ * wrapping quotes, and cap the length. Pi normalizes names internally too, but
+ * clean input avoids its truncation warning path.
+ */
+export function sanitizeSessionName(raw: string): string {
+  const collapsed = raw.replace(/\s+/g, " ").trim();
+  const dequoted = collapsed
+    .replace(/^["'`]+/, "")
+    .replace(/["'`]+$/, "")
+    .trim();
+  return dequoted.length > NAME_MAX ? dequoted.slice(0, NAME_MAX).trim() : dequoted;
+}
+
+/** First user prompt from the session branch, single-lined and truncated. */
+function firstUserText(entries: readonly unknown[]): string | undefined {
+  for (const entry of entries) {
+    if (typeof entry !== "object" || entry === null) continue;
+    const record = entry as Record<string, unknown>;
+    if (record["type"] !== "message") continue;
+    const message = record["message"];
+    if (typeof message !== "object" || message === null) continue;
+    const inner = message as Record<string, unknown>;
+    if (inner["role"] !== "user") continue;
+    const text = contentText(inner["content"]).replace(/\s+/g, " ").trim();
+    if (text !== "") return text.length > PROMPT_MAX ? text.slice(0, PROMPT_MAX) : text;
+  }
+  return undefined;
+}
+
+/** The registry surface the cheap-model probe needs (a subset of ModelRegistry). */
+export interface CheapModelSource {
+  getAvailable(): Model<Api>[];
+  isUsingOAuth(model: Model<Api>): boolean;
+}
+
+/** Per-request price proxy: input + output rate. Cheapest wins. */
+function modelPrice(model: Model<Api>): number {
+  return model.cost.input + model.cost.output;
+}
+
+/** The cheapest model in the list, or undefined when the list is empty. */
+function cheapest(models: readonly Model<Api>[]): Model<Api> | undefined {
+  return models.length === 0
+    ? undefined
+    : models.toSorted((a, b) => modelPrice(a) - modelPrice(b))[0];
+}
+
+/**
+ * Pick the cheapest reachable model to name a session, preferring
+ * subscription-OAuth providers: (a) Anthropic Haiku on OAuth, then (b) the
+ * smallest xAI Grok on OAuth, then (c) the cheapest OpenRouter model — its
+ * presence in `getAvailable()` already implies OpenRouter auth is configured.
+ * Returns undefined when nothing qualifies, so the caller silently skips.
+ */
+export function pickCheapModel(source: CheapModelSource): Model<Api> | undefined {
+  const available = source.getAvailable();
+  const haiku = cheapest(
+    available.filter(
+      (m) => m.provider === "anthropic" && /haiku/i.test(m.id) && source.isUsingOAuth(m),
+    ),
+  );
+  if (haiku !== undefined) return haiku;
+  const grok = cheapest(
+    available.filter((m) => m.provider === "xai" && /grok/i.test(m.id) && source.isUsingOAuth(m)),
+  );
+  if (grok !== undefined) return grok;
+  return cheapest(available.filter((m) => m.provider === "openrouter"));
+}
+
+/** Plain-text content of an assistant completion, joined across text blocks. */
+function assistantText(message: AssistantMessage): string {
+  return message.content
+    .filter((block): block is { type: "text"; text: string } => block.type === "text")
+    .map((block) => block.text)
+    .join(" ");
+}
+
+/** The out-of-band completion seam — Pi's real `complete`, faked in tests. */
+export type CompleteFn = (
+  model: Model<Api>,
+  context: Context,
+  options: ProviderStreamOptions,
+) => Promise<AssistantMessage>;
+
+/** Injectable deps for auto-naming (only the completion call needs faking). */
+export interface AutoNameDeps {
+  complete: CompleteFn;
+}
+
+/**
+ * Name the current session from its first user prompt, once. No-ops (never
+ * throws) when the session is already named, has no prompt yet, or no cheap
+ * model / auth is reachable. Auth + headers come from Pi's own resolver, so the
+ * request keeps first-party identity (L6) — nothing is hand-rolled.
+ */
+export async function autoNameSession(
+  pi: ExtensionAPI,
+  ctx: ExtensionContext,
+  runComplete: CompleteFn,
+): Promise<void> {
+  const existing = pi.getSessionName();
+  if (existing !== undefined && existing.trim() !== "") return;
+
+  const prompt = firstUserText(ctx.sessionManager.getBranch());
+  if (prompt === undefined) return;
+
+  const model = pickCheapModel(ctx.modelRegistry);
+  if (model === undefined) return;
+
+  const auth = await ctx.modelRegistry.getApiKeyAndHeaders(model);
+  if (!auth.ok || auth.apiKey === undefined || auth.apiKey === "") return;
+
+  const options: ProviderStreamOptions = { apiKey: auth.apiKey };
+  if (auth.headers !== undefined) options.headers = auth.headers;
+  if (auth.env !== undefined) options.env = auth.env;
+
+  const userMessage: Message = {
+    role: "user",
+    content: [{ type: "text", text: prompt }],
+    timestamp: Date.now(),
+  };
+  const response = await runComplete(
+    model,
+    { systemPrompt: NAME_SYSTEM_PROMPT, messages: [userMessage] },
+    options,
+  );
+  const title = sanitizeSessionName(assistantText(response));
+  if (title === "") return;
+
+  // Re-check the name now that the completion has resolved: the user may have
+  // named the session (e.g. native `/name`) while the model call was in flight.
+  // Only set our title if it is still unnamed — never clobber a name they set
+  // during that window.
+  const current = pi.getSessionName();
+  if (current === undefined || current.trim() === "") pi.setSessionName(title);
+}
+
+/**
+ * Wire auto-naming to `turn_end`. Fires at most once per session (closure flag —
+ * one factory call per Pi session) and never blocks the turn: the async naming
+ * work is dispatched fire-and-forget, with any failure swallowed.
+ */
+export function registerAutoName(pi: ExtensionAPI, deps: Partial<AutoNameDeps> = {}): void {
+  const runComplete: CompleteFn = deps.complete ?? complete;
+  let attempted = false;
+  pi.on("turn_end", (_event, ctx): void => {
+    if (attempted) return;
+    attempted = true;
+    void autoNameSession(pi, ctx, runComplete).catch(() => {
+      // Best-effort: naming failures never surface or interrupt the session.
+    });
+  });
+}
+
 export default function (pi: ExtensionAPI): void {
   registerSessionsCommand(pi);
+  registerExitCommand(pi);
+  registerAutoName(pi);
 }
