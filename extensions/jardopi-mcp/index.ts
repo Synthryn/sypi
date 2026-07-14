@@ -47,8 +47,30 @@ interface Connection {
   client: McpClient;
 }
 
+/** Why a configured server surfaced nothing (it was never spawned). */
+type InactiveReason =
+  | { kind: "disabled" }
+  | { kind: "gated"; profiles: string[] }
+  | { kind: "malformed"; detail: string };
+
+/** A `profile.mcp` entry that was skipped before any connection attempt. */
+interface InactiveServer {
+  name: string;
+  reason: InactiveReason;
+}
+
+/** A server that was spawnable but errored during spawn/handshake. */
+interface FailedServer {
+  server: string;
+  error: string;
+}
+
 interface McpState {
+  /** Active profile as of the connect pass (empty before the first session_start). */
+  profileName: string;
   connections: Connection[];
+  inactive: InactiveServer[];
+  failed: FailedServer[];
 }
 
 type ToolResult = {
@@ -75,39 +97,76 @@ function toStringRecord(value: unknown): Record<string, string> | undefined {
   return Object.keys(out).length > 0 ? out : undefined;
 }
 
+type ClassifiedServer =
+  | { status: "active"; config: ServerConfig }
+  | { status: "inactive"; inactive: InactiveServer };
+
 /**
- * Parse one `profile.mcp[name]` entry into a spawnable config, applying the
- * per-profile gates. Returns undefined when the entry is malformed or gated
- * off (disabled, or its `profiles` allowlist excludes the active profile).
+ * Classify one `profile.mcp[name]` entry: either a spawnable config, or an
+ * inactive server carrying the reason it was skipped (disabled, gated to other
+ * profiles, or malformed). Gate order matches the original silent-drop order —
+ * `enabled:false` wins over a profile gate wins over a missing command.
  */
-function parseServerConfig(
-  name: string,
-  raw: unknown,
-  activeName: string,
-): ServerConfig | undefined {
-  if (!isRecord(raw)) return undefined;
-  if (raw["enabled"] === false) return undefined;
+function classifyServer(name: string, raw: unknown, activeName: string): ClassifiedServer {
+  if (!isRecord(raw)) {
+    return {
+      status: "inactive",
+      inactive: { name, reason: { kind: "malformed", detail: "config is not an object" } },
+    };
+  }
+  if (raw["enabled"] === false) {
+    return { status: "inactive", inactive: { name, reason: { kind: "disabled" } } };
+  }
   const gate = toStringArray(raw["profiles"]);
-  if (gate.length > 0 && !gate.includes(activeName)) return undefined;
+  if (gate.length > 0 && !gate.includes(activeName)) {
+    return { status: "inactive", inactive: { name, reason: { kind: "gated", profiles: gate } } };
+  }
   const command = raw["command"];
-  if (typeof command !== "string" || command === "") return undefined;
+  if (typeof command !== "string" || command === "") {
+    return {
+      status: "inactive",
+      inactive: { name, reason: { kind: "malformed", detail: 'missing or empty "command"' } },
+    };
+  }
   return {
-    name,
-    command,
-    args: toStringArray(raw["args"]),
-    env: toStringRecord(raw["env"]),
+    status: "active",
+    config: { name, command, args: toStringArray(raw["args"]), env: toStringRecord(raw["env"]) },
   };
 }
 
-/** All active servers for a profile, sorted by name for stable ordering. */
-export function activeServers(profile: Profile | undefined, activeName: string): ServerConfig[] {
-  if (profile?.mcp === undefined) return [];
-  const servers: ServerConfig[] = [];
-  for (const [name, raw] of Object.entries(profile.mcp)) {
-    const config = parseServerConfig(name, raw, activeName);
-    if (config !== undefined) servers.push(config);
+/** Active + inactive split of a profile's `mcp` map, each sorted by name. */
+export interface ClassifiedServers {
+  active: ServerConfig[];
+  inactive: InactiveServer[];
+}
+
+/**
+ * Split a profile's configured MCP servers into the ones that will be spawned
+ * and the ones skipped (with reason). This is what lets `/mcp` surface the
+ * gated/disabled/malformed servers instead of dropping them silently.
+ */
+export function classifyServers(
+  profile: Profile | undefined,
+  activeName: string,
+): ClassifiedServers {
+  const active: ServerConfig[] = [];
+  const inactive: InactiveServer[] = [];
+  if (profile?.mcp !== undefined) {
+    for (const [name, raw] of Object.entries(profile.mcp)) {
+      const classified = classifyServer(name, raw, activeName);
+      if (classified.status === "active") active.push(classified.config);
+      else inactive.push(classified.inactive);
+    }
   }
-  return servers.toSorted((a, b) => a.name.localeCompare(b.name));
+  return {
+    active: active.toSorted((a, b) => a.name.localeCompare(b.name)),
+    inactive: inactive.toSorted((a, b) => a.name.localeCompare(b.name)),
+  };
+}
+
+/** All active (spawnable) servers for a profile, sorted by name. */
+export function activeServers(profile: Profile | undefined, activeName: string): ServerConfig[] {
+  return classifyServers(profile, activeName).active;
 }
 
 /** MCP `inputSchema` is JSON Schema; Pi forwards `parameters` to the model verbatim. */
@@ -175,8 +234,10 @@ async function connectServers(
   state: McpState,
 ): Promise<void> {
   const activeName = activeProfile(ctx.cwd);
-  const servers = activeServers(readProfile(activeName), activeName);
-  for (const server of servers) {
+  const { active, inactive } = classifyServers(readProfile(activeName), activeName);
+  state.profileName = activeName;
+  state.inactive = inactive;
+  for (const server of active) {
     try {
       const spawnConfig: SpawnConfig = { command: server.command, args: server.args };
       if (server.env !== undefined) spawnConfig.env = server.env;
@@ -188,12 +249,80 @@ async function connectServers(
       for (const tool of tools) registerMcpTool(pi, server.name, client, tool);
       state.connections.push({ server: server.name, toolCount: tools.length, client });
     } catch (error) {
-      ctx.ui.notify(
-        `mcp: server "${server.name}" unavailable — ${describeError(error)}`,
-        "warning",
-      );
+      const message = describeError(error);
+      state.failed.push({ server: server.name, error: message });
+      ctx.ui.notify(`mcp: server "${server.name}" unavailable — ${message}`, "warning");
     }
   }
+}
+
+/** One-line explanation of why a configured server is inactive. */
+function formatInactiveReason(reason: InactiveReason, activeName: string): string {
+  switch (reason.kind) {
+    case "disabled":
+      return 'disabled ("enabled": false)';
+    case "gated":
+      return `gated — active profile "${activeName}" not in [${reason.profiles.join(", ")}]`;
+    case "malformed":
+      return `ignored — ${reason.detail}`;
+  }
+}
+
+/** The `profile.mcp` shape, shown so an empty/broken state is self-explanatory. */
+function howToAddHint(profileName: string): string {
+  return [
+    `To add a server, edit "mcp" in jardopi/profiles/${profileName}.json:`,
+    '  "mcp": {',
+    '    "my-server": { "command": "npx", "args": ["-y", "@scope/mcp-server"] }',
+    "  }",
+    'Optional per-server keys: "env" (vars), "enabled": false (turn off), "profiles": ["work"] (restrict to profiles).',
+  ].join("\n");
+}
+
+/**
+ * Render the full `/mcp` status: active connections, configured-but-inactive
+ * servers (with reason), failed-to-start servers (with error), and a how-to-add
+ * hint. Distinguishes 0-configured from gated/disabled from failed-to-start.
+ */
+export function renderMcpStatus(state: McpState): string {
+  const { profileName, connections, inactive, failed } = state;
+  const totalConfigured = connections.length + inactive.length + failed.length;
+
+  if (totalConfigured === 0) {
+    return `mcp: no servers configured in profile "${profileName}".\n\n${howToAddHint(profileName)}`;
+  }
+
+  const sections: string[] = [`mcp — profile "${profileName}":`];
+
+  if (connections.length > 0) {
+    const lines = connections
+      .toSorted((a, b) => a.server.localeCompare(b.server))
+      .map((conn) => `  ${conn.server}: ${conn.toolCount} tool(s)`);
+    sections.push("", `active (${connections.length}):`, ...lines);
+  }
+
+  if (inactive.length > 0) {
+    const lines = inactive.map(
+      (server) => `  ${server.name}: ${formatInactiveReason(server.reason, profileName)}`,
+    );
+    sections.push("", `inactive (${inactive.length}):`, ...lines);
+  }
+
+  if (failed.length > 0) {
+    const lines = failed
+      .toSorted((a, b) => a.server.localeCompare(b.server))
+      .map((server) => `  ${server.server}: ${server.error}`);
+    sections.push("", `failed to start (${failed.length}):`, ...lines);
+  }
+
+  sections.push(
+    "",
+    connections.length === 0
+      ? howToAddHint(profileName)
+      : `Add more servers under "mcp" in jardopi/profiles/${profileName}.json.`,
+  );
+
+  return sections.join("\n");
 }
 
 /**
@@ -202,7 +331,7 @@ async function connectServers(
  * exposes `/mcp`, and closes clients on shutdown.
  */
 export function activate(pi: ExtensionAPI, deps: McpDeps): void {
-  const state: McpState = { connections: [] };
+  const state: McpState = { profileName: "", connections: [], inactive: [], failed: [] };
   let started = false;
 
   pi.on("session_start", async (_event, ctx): Promise<void> => {
@@ -212,22 +341,18 @@ export function activate(pi: ExtensionAPI, deps: McpDeps): void {
   });
 
   pi.registerCommand("mcp", {
-    description: "List active MCP server connections and their tool counts",
+    description: "Show MCP servers: active connections, inactive (why), and how to add one",
     handler: async (_args, ctx): Promise<void> => {
-      if (state.connections.length === 0) {
-        ctx.ui.notify("mcp: no active connections", "info");
-        return;
-      }
-      const lines = state.connections
-        .toSorted((a, b) => a.server.localeCompare(b.server))
-        .map((conn) => `  ${conn.server}: ${conn.toolCount} tool(s)`);
-      ctx.ui.notify(`mcp connections:\n${lines.join("\n")}`, "info");
+      ctx.ui.notify(renderMcpStatus(state), "info");
     },
   });
 
   pi.on("session_shutdown", (): void => {
     for (const conn of state.connections) conn.client.close();
     state.connections = [];
+    state.inactive = [];
+    state.failed = [];
+    state.profileName = "";
     started = false;
   });
 }

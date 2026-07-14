@@ -3,7 +3,7 @@ import { writeProfile } from "../../core/index.ts";
 import { createHarness, type Harness } from "../../test/harness.ts";
 import { McpClient } from "./client.ts";
 import type { McpTransport, SpawnConfig } from "./client.ts";
-import { activate } from "./index.ts";
+import { activate, classifyServers } from "./index.ts";
 import { encodeMessage, MessageDecoder } from "./rpc.ts";
 import type { JsonRpcMessage, JsonRpcResponse } from "./rpc.ts";
 
@@ -199,7 +199,10 @@ describe("jardopi-mcp extension", () => {
     expect([...h.tools.keys()]).toEqual([]);
     expect(fake.spawns).toEqual([]);
     await h.runCommand("mcp");
-    expect(h.notifications.at(-1)?.message).toBe("mcp: no active connections");
+    const message = h.notifications.at(-1)?.message ?? "";
+    expect(message).toContain("inactive (1):");
+    expect(message).toContain('stub: disabled ("enabled": false)');
+    expect(message).toContain("jardopi/profiles/personal.json");
   });
 
   it("surfaces nothing when the active profile has no mcp servers", async () => {
@@ -228,7 +231,8 @@ describe("jardopi-mcp extension", () => {
     await startSession(h);
     await h.runCommand("mcp");
     const message = h.notifications.at(-1)?.message ?? "";
-    expect(message).toContain("mcp connections:");
+    expect(message).toContain('mcp — profile "personal":');
+    expect(message).toContain("active (1):");
     expect(message).toContain("stub: 1 tool(s)");
   });
 
@@ -243,6 +247,80 @@ describe("jardopi-mcp extension", () => {
     expect(warning?.message).toContain("broken");
   });
 
+  it("shows a how-to-add hint when no servers are configured", async () => {
+    writeProfile({ name: "personal" });
+    activate(h.pi, { spawn: makeFakeSpawn().spawn, timeoutMs: 1000 });
+    await startSession(h);
+    await h.runCommand("mcp");
+    const message = h.notifications.at(-1)?.message ?? "";
+    expect(message).toContain('no servers configured in profile "personal"');
+    expect(message).toContain('"my-server": { "command": "npx"');
+    expect(message).toContain("jardopi/profiles/personal.json");
+  });
+
+  it("surfaces a profile-gated server as inactive with its allowlist", async () => {
+    writeProfile({
+      name: "personal",
+      mcp: { jira: { command: "jira-mcp", args: [], profiles: ["work"] } },
+    });
+    activate(h.pi, { spawn: makeFakeSpawn().spawn, timeoutMs: 1000 });
+    await startSession(h);
+    await h.runCommand("mcp");
+    const message = h.notifications.at(-1)?.message ?? "";
+    expect([...h.tools.keys()]).toEqual([]);
+    expect(message).toContain("inactive (1):");
+    expect(message).toContain('jira: gated — active profile "personal" not in [work]');
+  });
+
+  it("surfaces a server with no command as malformed", async () => {
+    writeProfile({ name: "personal", mcp: { oops: { args: [] } } });
+    activate(h.pi, { spawn: makeFakeSpawn().spawn, timeoutMs: 1000 });
+    await startSession(h);
+    await h.runCommand("mcp");
+    const message = h.notifications.at(-1)?.message ?? "";
+    expect([...h.tools.keys()]).toEqual([]);
+    expect(message).toContain("inactive (1):");
+    expect(message).toContain('oops: ignored — missing or empty "command"');
+  });
+
+  it("surfaces a failed-to-start server with its error via /mcp", async () => {
+    writeProfile({ name: "personal", mcp: { broken: { command: "nope", args: [] } } });
+    activate(h.pi, { spawn: failingSpawn, timeoutMs: 1000 });
+    await startSession(h);
+    await h.runCommand("mcp");
+    const message = h.notifications.at(-1)?.message ?? "";
+    expect(message).toContain("failed to start (1):");
+    expect(message).toContain("broken: spawn nope ENOENT");
+  });
+
+  it("distinguishes active, inactive, and failed servers in one report", async () => {
+    writeProfile({
+      name: "personal",
+      mcp: {
+        stub: { command: "node", args: [] },
+        off: { command: "node", args: [], enabled: false },
+        jira: { command: "jira-mcp", args: [], profiles: ["work"] },
+        broken: { command: "nope", args: [] },
+      },
+    });
+    // Only "broken" fails to spawn; the rest hand back a working fake server.
+    const spawn = (config: SpawnConfig): McpTransport => {
+      if (config.command === "nope") throw new Error("spawn nope ENOENT");
+      return makeFakeServer();
+    };
+    activate(h.pi, { spawn, timeoutMs: 1000 });
+    await startSession(h);
+    await h.runCommand("mcp");
+    const message = h.notifications.at(-1)?.message ?? "";
+    expect(message).toContain("active (1):");
+    expect(message).toContain("stub: 1 tool(s)");
+    expect(message).toContain("inactive (2):");
+    expect(message).toContain('off: disabled ("enabled": false)');
+    expect(message).toContain("jira: gated");
+    expect(message).toContain("failed to start (1):");
+    expect(message).toContain("broken: spawn nope ENOENT");
+  });
+
   it("loads as an extension without throwing", async () => {
     writeProfile({ name: "personal", mcp: { stub: { command: "node", args: [] } } });
     await expect(
@@ -251,5 +329,36 @@ describe("jardopi-mcp extension", () => {
         await startSession(h);
       })(),
     ).resolves.toBeUndefined();
+  });
+});
+
+describe("jardopi-mcp classifyServers", () => {
+  it("splits active from inactive and tags each skip reason", () => {
+    const { active, inactive } = classifyServers(
+      {
+        name: "personal",
+        mcp: {
+          good: { command: "node", args: [] },
+          off: { command: "node", enabled: false },
+          gated: { command: "node", profiles: ["work"] },
+          nocmd: { args: [] },
+          notobj: "nope",
+        },
+      },
+      "personal",
+    );
+    expect(active.map((s) => s.name)).toEqual(["good"]);
+    expect(inactive.map((s) => [s.name, s.reason.kind])).toEqual([
+      ["gated", "gated"],
+      ["nocmd", "malformed"],
+      ["notobj", "malformed"],
+      ["off", "disabled"],
+    ]);
+  });
+
+  it("returns empty splits when the profile has no mcp map", () => {
+    const { active, inactive } = classifyServers({ name: "personal" }, "personal");
+    expect(active).toEqual([]);
+    expect(inactive).toEqual([]);
   });
 });
