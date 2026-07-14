@@ -8,6 +8,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import {
   hashDir,
+  installDeps,
   installExtensionDir,
   patchSettings,
   readCatalog,
@@ -26,6 +27,7 @@ export interface SyncResult {
   removed: string[];
   ignored: string[];
   coreUpdated: boolean;
+  deps: string[];
 }
 
 export function sync(env: CliEnv, options?: { pull?: boolean }): SyncResult {
@@ -36,6 +38,7 @@ export function sync(env: CliEnv, options?: { pull?: boolean }): SyncResult {
     removed: [],
     ignored: [],
     coreUpdated: false,
+    deps: [],
   };
 
   // 1. pull (skippable; skipped automatically when the repo has no .git).
@@ -85,10 +88,9 @@ export function sync(env: CliEnv, options?: { pull?: boolean }): SyncResult {
     if (!ready.has(name)) result.removed.push(name);
   }
 
-  patchSettings(
-    env,
-    Object.keys(manifest.extensions).filter((n) => !result.removed.includes(n)),
-  );
+  const remaining = Object.keys(manifest.extensions).filter((n) => !result.removed.includes(n));
+  result.deps = installDeps(env, catalog, remaining);
+  patchSettings(env, remaining);
   seedProfiles(env);
   writeManifest(env, manifest);
   return result;
@@ -105,6 +107,7 @@ export async function syncCommand(env: CliEnv, options?: { pull?: boolean }): Pr
       `+${result.installed.length} installed, ~${result.updated.length} updated, ` +
       `-${result.removed.length} removed` +
       `${result.coreUpdated ? ", core updated" : ""}` +
+      `${result.deps.length > 0 ? `, deps: ${result.deps.join(", ")}` : ""}` +
       `${result.ignored.length > 0 ? ` (ignored: ${result.ignored.join(", ")})` : ""}`,
   );
   return 0;

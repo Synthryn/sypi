@@ -3,7 +3,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { install } from "../src/cli/install.ts";
-import { readManifest, writeManifest, type CliEnv } from "../src/cli/lib.ts";
+import {
+  installDeps,
+  readCatalog,
+  readManifest,
+  writeManifest,
+  type CliEnv,
+} from "../src/cli/lib.ts";
 import { sync, syncCommand } from "../src/cli/sync.ts";
 import { uninstall } from "../src/cli/uninstall.ts";
 
@@ -33,6 +39,87 @@ function makeEnv(): CliEnv {
   const agentDir = mkdtempSync(join(tmpdir(), "jardopi-agent-"));
   return { repoRoot, agentDir, yes: true };
 }
+
+/** makeEnv + a catalog where alpha declares a runtime dep pinned in package.json. */
+function depsEnv(): CliEnv {
+  const env = makeEnv();
+  writeFileSync(
+    join(env.repoRoot, "extensions.json"),
+    JSON.stringify({
+      core: { path: "core", installTo: "jardopi/core" },
+      extensions: [
+        { name: "jardopi-alpha", tier: 1, ready: true, deps: ["left-pad"] },
+        { name: "jardopi-beta", tier: 2, ready: true },
+      ],
+    }),
+  );
+  writeFileSync(
+    join(env.repoRoot, "package.json"),
+    JSON.stringify({ name: "fixture", dependencies: { "left-pad": "^1.3.0" } }),
+  );
+  return env;
+}
+
+const neverRun = (): void => {
+  throw new Error("npm should not run");
+};
+
+const fakeInstall = (_args: string[], cwd: string): void => {
+  mkdirSync(join(cwd, "node_modules", "left-pad"), { recursive: true });
+};
+
+describe("installDeps", () => {
+  it("writes the agent package.json and runs npm once for declared deps", () => {
+    const env = depsEnv();
+    const calls: Array<{ args: string[]; cwd: string }> = [];
+    const run = (args: string[], cwd: string): void => {
+      calls.push({ args, cwd });
+      mkdirSync(join(cwd, "node_modules", "left-pad"), { recursive: true });
+    };
+    const catalog = readCatalog(env.repoRoot);
+    expect(installDeps(env, catalog, ["jardopi-alpha"], run)).toEqual(["left-pad"]);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.cwd).toBe(env.agentDir);
+    expect(calls[0]?.args[0]).toBe("install");
+    const pkg = JSON.parse(readFileSync(join(env.agentDir, "package.json"), "utf8")) as {
+      dependencies?: Record<string, string>;
+    };
+    expect(pkg.dependencies).toEqual({ "left-pad": "^1.3.0" });
+    // already satisfied → npm not invoked again
+    expect(installDeps(env, catalog, ["jardopi-alpha"], run)).toEqual([]);
+    expect(calls).toHaveLength(1);
+  });
+
+  it("preserves machine-local package.json keys when rewriting", () => {
+    const env = depsEnv();
+    writeFileSync(
+      join(env.agentDir, "package.json"),
+      JSON.stringify({ allowScripts: { "some-pkg@1.0.0": true }, dependencies: {} }),
+    );
+    const catalog = readCatalog(env.repoRoot);
+    expect(installDeps(env, catalog, ["jardopi-alpha"], fakeInstall)).toEqual(["left-pad"]);
+    const pkg = JSON.parse(readFileSync(join(env.agentDir, "package.json"), "utf8")) as Record<
+      string,
+      unknown
+    >;
+    expect(pkg["allowScripts"]).toEqual({ "some-pkg@1.0.0": true });
+    expect(pkg["dependencies"]).toEqual({ "left-pad": "^1.3.0" });
+  });
+
+  it("no-ops when no installed extension declares deps", () => {
+    const env = depsEnv();
+    const catalog = readCatalog(env.repoRoot);
+    expect(installDeps(env, catalog, ["jardopi-beta"], neverRun)).toEqual([]);
+    expect(existsSync(join(env.agentDir, "package.json"))).toBe(false);
+  });
+
+  it("throws when a declared dep is missing from repo dependencies", () => {
+    const env = depsEnv();
+    writeFileSync(join(env.repoRoot, "package.json"), JSON.stringify({ name: "fixture" }));
+    const catalog = readCatalog(env.repoRoot);
+    expect(() => installDeps(env, catalog, ["jardopi-alpha"])).toThrow(/not in package.json/);
+  });
+});
 
 describe("jardopi CLI", () => {
   it("install copies core + ready extensions, seeds profiles, writes manifest", async () => {
@@ -100,6 +187,18 @@ describe("jardopi CLI", () => {
     rmSync(join(env.agentDir, "extensions", "jardopi-alpha"), { recursive: true });
     result = sync(env, { pull: false });
     expect(result.installed).toEqual(["jardopi-alpha"]);
+  });
+
+  it("install/sync converge deps without npm when already satisfied", async () => {
+    const env = depsEnv();
+    writeFileSync(
+      join(env.agentDir, "package.json"),
+      `${JSON.stringify({ name: "jardopi-agent-deps", private: true, dependencies: { "left-pad": "^1.3.0" } }, null, 2)}\n`,
+    );
+    mkdirSync(join(env.agentDir, "node_modules", "left-pad"), { recursive: true });
+    const result = await install(env);
+    expect(result.deps).toEqual([]);
+    expect(sync(env, { pull: false }).deps).toEqual([]);
   });
 
   it("uninstall removes everything but preserves state by default", async () => {

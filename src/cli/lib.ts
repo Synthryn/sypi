@@ -2,6 +2,7 @@
  * jardopi CLI shared plumbing: catalog + manifest IO, content hashing,
  * copy/remove, settings.json bookkeeping, profile seeding.
  */
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   cpSync,
@@ -147,6 +148,78 @@ function rewriteCoreImports(dir: string): void {
       if (patched !== content) writeFileSync(full, patched);
     }
   }
+}
+
+/**
+ * Converge runtime deps of installed extensions into `<agentDir>/node_modules`,
+ * where Node resolution finds them from `<agentDir>/extensions/<name>/`.
+ * Versions are pinned by the repo package.json `dependencies`. Returns the dep
+ * names npm was run for; empty when nothing was needed or already satisfied.
+ */
+export function installDeps(
+  env: CliEnv,
+  catalog: Catalog,
+  installed: string[],
+  run: (args: string[], cwd: string) => void = runNpm,
+): string[] {
+  const names = new Set(installed);
+  const declaring = catalog.extensions.filter(
+    (ext) => names.has(ext.name) && (ext.deps?.length ?? 0) > 0,
+  );
+  if (declaring.length === 0) return [];
+
+  const repoDeps = readRepoDependencies(env.repoRoot);
+  const wanted = new Map<string, string>();
+  for (const ext of declaring) {
+    for (const dep of ext.deps ?? []) {
+      const spec = repoDeps[dep];
+      if (spec === undefined) {
+        throw new Error(
+          `extension "${ext.name}" declares dep "${dep}" but it is not in package.json dependencies`,
+        );
+      }
+      wanted.set(dep, spec);
+    }
+  }
+
+  const desired = Object.fromEntries(
+    [...wanted.entries()].toSorted(([a], [b]) => a.localeCompare(b)),
+  );
+  const pkgPath = join(env.agentDir, "package.json");
+  let current: Record<string, unknown> = {};
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(pkgPath, "utf8"));
+    if (typeof parsed === "object" && parsed !== null) current = parsed as Record<string, unknown>;
+  } catch {
+    // no deps package.json yet
+  }
+  const satisfied =
+    JSON.stringify(current["dependencies"] ?? {}) === JSON.stringify(desired) &&
+    Object.keys(desired).every((dep) => existsSync(join(env.agentDir, "node_modules", dep)));
+  if (satisfied) return [];
+
+  mkdirSync(env.agentDir, { recursive: true });
+  // Merge so machine-local keys (e.g. npm's allowScripts approvals) survive.
+  const pkg = { ...current, name: "jardopi-agent-deps", private: true, dependencies: desired };
+  writeFileSync(pkgPath, `${JSON.stringify(pkg, null, 2)}\n`);
+  run(["install", "--no-fund", "--no-audit"], env.agentDir);
+  return Object.keys(desired);
+}
+
+function runNpm(args: string[], cwd: string): void {
+  execFileSync("npm", args, { cwd, stdio: "inherit" });
+}
+
+function readRepoDependencies(repoRoot: string): Record<string, string> {
+  const parsed: unknown = JSON.parse(readFileSync(join(repoRoot, "package.json"), "utf8"));
+  if (typeof parsed !== "object" || parsed === null) return {};
+  const deps = (parsed as Record<string, unknown>)["dependencies"];
+  if (typeof deps !== "object" || deps === null) return {};
+  const out: Record<string, string> = {};
+  for (const [name, spec] of Object.entries(deps)) {
+    if (typeof spec === "string") out[name] = spec;
+  }
+  return out;
 }
 
 /** Update the bookkeeping key in Pi's settings.json (never touches other keys). */

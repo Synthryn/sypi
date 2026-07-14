@@ -4,6 +4,7 @@ import { join } from "node:path";
 import {
   ask,
   hashDir,
+  installDeps,
   installExtensionDir,
   patchSettings,
   readCatalog,
@@ -18,13 +19,14 @@ export interface InstallResult {
   core: boolean;
   installed: string[];
   skipped: string[];
+  deps: string[];
 }
 
 /** Install core + the named extension, or every ready one. Idempotent. */
 export async function install(env: CliEnv, only?: string): Promise<InstallResult> {
   const catalog = readCatalog(env.repoRoot);
   const manifest = readManifest(env);
-  const result: InstallResult = { core: false, installed: [], skipped: [] };
+  const result: InstallResult = { core: false, installed: [], skipped: [], deps: [] };
 
   // 1. core — always converge.
   const coreSrc = join(env.repoRoot, catalog.core.path);
@@ -73,7 +75,10 @@ export async function install(env: CliEnv, only?: string): Promise<InstallResult
     result.installed.push(ext.name);
   }
 
-  // 4. settings bookkeeping + profile seed + manifest.
+  // 4. runtime deps for everything installed on this machine.
+  result.deps = installDeps(env, catalog, Object.keys(manifest.extensions));
+
+  // 5. settings bookkeeping + profile seed + manifest.
   patchSettings(env, Object.keys(manifest.extensions));
   seedProfiles(env);
   writeManifest(env, manifest);
@@ -86,6 +91,7 @@ export async function installCommand(env: CliEnv, only?: string): Promise<number
     [
       result.core ? "core: installed/updated" : "core: up to date",
       `extensions installed: ${result.installed.length > 0 ? result.installed.join(", ") : "none"}`,
+      result.deps.length > 0 ? `deps installed: ${result.deps.join(", ")}` : undefined,
       result.skipped.length > 0 ? `skipped: ${result.skipped.join(", ")}` : undefined,
     ]
       .filter((line) => line !== undefined)
