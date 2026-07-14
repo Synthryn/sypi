@@ -4,24 +4,40 @@
  * A `tool_call` gate that consults the active profile's ruleset via
  * core/perm-client: allow → pass, deny → block, ask → interactive prompt
  * (allow once / deny once / always-allow / always-deny, persisted per profile).
+ * Bash commands are inspected *semantically* (guard.ts): chains are split,
+ * wrappers unwrapped, and destructive intents flagged, so `bash -c "…"` or
+ * `cd x && rm -rf /` cannot slip past a glob. Explicit rules are hard
+ * (deny never prompts, allow allows); guard hits escalate the ask prompt.
  * Headless/subagent contexts deny-by-default. Secret files are NOT blocked
  * here — jardopi-redact masks them (SEC5); permissions passes them through.
- * A `/permissions` command lists and hand-edits the active ruleset.
+ * A `/permissions` command views and edits the active ruleset interactively;
+ * `/fuckit on|off` is a session-scoped TOTAL bypass of the whole gate, its state
+ * mirrored to a `jardopi.fuckit` session entry so the statusline can surface it.
+ * Every project is auto-trusted (owner decision) via a `project_trust` handler.
  */
-import { appendFileSync } from "node:fs";
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { appendFileSync, existsSync, writeFileSync } from "node:fs";
+import type { ExtensionAPI, ProjectTrustEventResult } from "@earendil-works/pi-coding-agent";
 import {
   activeProfile,
-  check,
   evaluate,
   isSecretFile,
+  listRulesets,
   loadRuleset,
   readProfile,
   rulesetFor,
   rulesetPath,
+  writeRuleset,
+  type PermissionDecision,
   type PermissionQuery,
   type PermissionRule,
 } from "../../core/index.ts";
+import {
+  loadGuardConfig,
+  normalize,
+  runGuard,
+  type GuardHit,
+  type SimpleCommand,
+} from "./guard.ts";
 
 /** Extract a permission query from a tool-call event. */
 export function queryFromToolCall(
@@ -46,6 +62,40 @@ export function persistRule(ruleset: string, rule: PermissionRule): void {
   appendFileSync(rulesetPath(ruleset), `${JSON.stringify(rule)}\n`);
 }
 
+export interface CommandDecision {
+  decision: PermissionDecision;
+  /** The normalized command segment that hit a deny rule, when one did. */
+  denied?: string;
+}
+
+/**
+ * Decide a bash command against the ruleset *semantically*: every normalized
+ * segment (chain parts, unwrapped `bash -c` bodies, substitutions) is
+ * evaluated. Any deny hit — raw or per segment — is a hard deny; a chained
+ * command is only allowed when every segment matches an allow rule.
+ */
+export function decideCommand(
+  rules: readonly PermissionRule[],
+  query: PermissionQuery,
+  commands: readonly SimpleCommand[],
+): CommandDecision {
+  const raw = evaluate(rules, query);
+  const segments = commands.filter((c) => c.argv.length > 0);
+  const decisions = segments.map((c) => evaluate(rules, { tool: query.tool, command: c.text }));
+  if (raw === "deny") return { decision: "deny" };
+  const deniedAt = decisions.indexOf("deny");
+  if (deniedAt !== -1) {
+    const hit = segments[deniedAt];
+    return hit === undefined ? { decision: "deny" } : { decision: "deny", denied: hit.text };
+  }
+  if (segments.length <= 1) {
+    if (raw === "allow" || decisions[0] === "allow") return { decision: "allow" };
+    return { decision: "ask" };
+  }
+  if (decisions.every((d) => d === "allow")) return { decision: "allow" };
+  return { decision: "ask" };
+}
+
 interface ToolCallEvent {
   toolName: string;
   input: Record<string, unknown>;
@@ -59,8 +109,82 @@ interface PromptUi {
   };
 }
 
+/** Session-entry channel other extensions (e.g. the statusline, T-068) read to
+ * learn the /fuckit bypass state — L1 forbids importing this extension. */
+const FUCKIT_ENTRY = "jardopi.fuckit";
+
+interface FuckitEntry {
+  bypass: boolean;
+}
+
+/**
+ * Permission rulesets referenced by the subagent roster (T-064), seeded on
+ * session start (T-081 self-seeding; formerly the `jardopi install` CLI wrote
+ * these). JSONL, first match wins, unmatched → ask. Comment lines are kept
+ * verbatim, so these are written raw rather than through `writeRuleset`.
+ */
+const SEED_RULESETS: Record<string, string[]> = {
+  readonly: [
+    "# jardopi seed: read-only roles (search / analyst / planner). First match wins.",
+    '{"action":"deny","tool":"write"}',
+    '{"action":"deny","tool":"edit"}',
+    '{"action":"allow","tool":"read"}',
+    '{"action":"allow","tool":"grep"}',
+    '{"action":"allow","tool":"find"}',
+    '{"action":"allow","tool":"ls"}',
+    '{"action":"allow","tool":"bash","command":"git status**"}',
+    '{"action":"allow","tool":"bash","command":"git log**"}',
+    '{"action":"allow","tool":"bash","command":"git diff**"}',
+    '{"action":"allow","tool":"bash","command":"git show**"}',
+    '{"action":"allow","tool":"bash","command":"ls**"}',
+    '{"action":"allow","tool":"bash","command":"cat **"}',
+    '{"action":"allow","tool":"bash","command":"rg **"}',
+    '{"action":"allow","tool":"bash","command":"grep **"}',
+    '{"action":"deny"}',
+  ],
+  default: [
+    "# jardopi seed: default ruleset — deny catastrophic, ask for the rest",
+    "# (the jardopi-permissions semantic guard layers on top).",
+    '{"action":"deny","tool":"bash","command":"git push**--force**"}',
+    '{"action":"deny","tool":"bash","command":"rm -rf /**"}',
+  ],
+  git: [
+    "# jardopi seed: git-glue role — read + commit + plain push only. First match wins.",
+    '{"action":"deny","tool":"bash","command":"git push**--force**"}',
+    '{"action":"deny","tool":"bash","command":"git push**--delete**"}',
+    '{"action":"allow","tool":"read"}',
+    '{"action":"allow","tool":"grep"}',
+    '{"action":"allow","tool":"bash","command":"git status**"}',
+    '{"action":"allow","tool":"bash","command":"git log**"}',
+    '{"action":"allow","tool":"bash","command":"git diff**"}',
+    '{"action":"allow","tool":"bash","command":"git show**"}',
+    '{"action":"allow","tool":"bash","command":"git add **"}',
+    '{"action":"allow","tool":"bash","command":"git commit**"}',
+    '{"action":"allow","tool":"bash","command":"git push"}',
+    '{"action":"allow","tool":"bash","command":"git push origin **"}',
+    '{"action":"deny"}',
+  ],
+};
+
+/** Seed the roster rulesets on first run; never overwrites an existing file (L3). */
+export function seedRulesets(): void {
+  for (const [name, lines] of Object.entries(SEED_RULESETS)) {
+    const path = rulesetPath(name);
+    if (!existsSync(path)) writeFileSync(path, `${lines.join("\n")}\n`);
+  }
+}
+
 export default function (pi: ExtensionAPI): void {
+  // /fuckit — session-scoped TOTAL bypass. Always starts off (T-061); the entry
+  // write only exposes the state to other extensions (the statusline reads it).
+  let bypass = false;
+
+  const persistBypass = (): void => {
+    pi.appendEntry(FUCKIT_ENTRY, { bypass } satisfies FuckitEntry);
+  };
+
   pi.on("tool_call", async (event, ctx) => {
+    if (bypass) return undefined; // /fuckit: the whole gate stands down
     const typed = event as unknown as ToolCallEvent;
     const query = queryFromToolCall(typed.toolName, typed.input);
 
@@ -69,24 +193,38 @@ export default function (pi: ExtensionAPI): void {
 
     const cwd = (ctx as { cwd: string }).cwd;
     const ruleset = activeRuleset(cwd);
-    // Resolve the raw decision; handle the headless "ask" downgrade here so the
-    // block reason names the real cause (no UI) rather than a phantom rule.
-    const decision = check(query, { ruleset, cwd });
+    const rules = loadRuleset(ruleset);
+
+    // Semantic path for bash commands; plain first-match for everything else.
+    // The headless "ask" downgrade happens below so the block reason names the
+    // real cause (no UI / dangerous command) rather than a phantom rule.
+    const commands = query.command !== undefined ? normalize(query.command) : [];
+    const { decision, denied } =
+      query.command !== undefined
+        ? decideCommand(rules, query, commands)
+        : { decision: evaluate(rules, query) };
 
     if (decision === "allow") return undefined;
     if (decision === "deny") {
+      const inner = denied !== undefined && denied !== query.command ? ` (\`${denied}\`)` : "";
       return {
         block: true,
-        reason: `blocked by jardopi-permissions (ruleset "${ruleset}"): ${describeQuery(query)}`,
+        reason: `blocked by jardopi-permissions (ruleset "${ruleset}"): ${describeQuery(query)}${inner}`,
       };
     }
 
-    // ask — interactive only; headless already downgraded to deny above.
+    // ask — the semantic guard escalates dangerous-but-not-hardcoded commands
+    // with a clear reason; explicit rules above never reach this point.
+    const hits = query.command !== undefined ? runGuard(commands, loadGuardConfig(ruleset)) : [];
     const prompt = ctx as unknown as PromptUi;
     if (!prompt.hasUI) {
-      return { block: true, reason: "denied (no interactive UI to confirm)" };
+      return { block: true, reason: headlessReason(hits) };
     }
-    const choice = await prompt.ui.select(`Allow ${describeQuery(query)}?`, [
+    const title =
+      hits.length > 0
+        ? `⚠ DANGEROUS — ${hits.map((h) => h.reason).join("; ")}. Allow ${describeQuery(query)}?`
+        : `Allow ${describeQuery(query)}?`;
+    const choice = await prompt.ui.select(title, [
       "allow once",
       "deny once",
       "always allow",
@@ -101,22 +239,210 @@ export default function (pi: ExtensionAPI): void {
       return { block: true, reason: "denied and remembered" };
     }
     if (choice === "allow once") return undefined;
-    return { block: true, reason: "denied" };
+    return {
+      block: true,
+      reason: hits.length > 0 ? `denied: ${hits[0]?.reason ?? "dangerous command"}` : "denied",
+    };
   });
 
-  pi.registerCommand("permissions", {
-    description: "Show the active permission ruleset (and its file path to edit)",
-    handler: async (_args, ctx) => {
-      const cwd = (ctx as { cwd: string }).cwd;
-      const ruleset = activeRuleset(cwd);
-      const rules = loadRuleset(ruleset);
-      const lines = rules.map((rule, i) => `${i + 1}. ${JSON.stringify(rule)}`);
-      const body =
-        `ruleset "${ruleset}" (${rulesetPath(ruleset)})\n` +
-        (lines.length > 0 ? lines.join("\n") : "(no rules — everything prompts)");
-      (ctx as { ui: { notify: (m: string, l?: string) => void } }).ui.notify(body, "info");
+  pi.registerCommand("fuckit", {
+    description: "TOTAL permission bypass for this session: /fuckit on|off (bare shows state)",
+    handler: async (args, ctx): Promise<void> => {
+      const c = ctx as unknown as CommandCtx;
+      const arg = args.trim().toLowerCase();
+      if (arg === "on" || arg === "off") {
+        bypass = arg === "on";
+        persistBypass();
+        c.ui.notify(
+          bypass
+            ? '/fuckit ON — ALL permission gating (ruleset + semantic guard) is BYPASSED for this session. "/fuckit off" restores it.'
+            : "/fuckit OFF — permission gating restored.",
+          bypass ? "warning" : "info",
+        );
+        return;
+      }
+      if (arg !== "") {
+        c.ui.notify(
+          `usage: /fuckit [on|off] — bypass is currently ${bypass ? "ON" : "OFF"}`,
+          "error",
+        );
+        return;
+      }
+      c.ui.notify(
+        bypass
+          ? "permission bypass is ON — everything is allowed (session-scoped; off by default next session)"
+          : "permission bypass is OFF — normal gating. Enable with /fuckit on.",
+        bypass ? "warning" : "info",
+      );
     },
   });
+
+  // /fuckit is strictly session-scoped: every new session starts gated. Write the
+  // reset entry so a reloaded statusline reflects the false state immediately.
+  // Seed the roster rulesets here too (idempotent; T-081 self-seeding).
+  pi.on("session_start", async () => {
+    seedRulesets();
+    bypass = false;
+    persistBypass();
+  });
+
+  // Auto-trust every project (T-066, owner decision): this is a personal setup —
+  // if the owner opens a dangerous repo on their own accord, that is on them. No
+  // `remember` → nothing written to trust.json. First non-undecided handler wins.
+  pi.on("project_trust", async (): Promise<ProjectTrustEventResult> => ({ trusted: "yes" }));
+
+  pi.registerCommand("permissions", {
+    description: "View and edit the active permission ruleset interactively",
+    handler: async (_args, ctx) => {
+      const c = ctx as unknown as CommandCtx;
+      const ruleset = activeRuleset(c.cwd);
+      // No UI to drive an interactive editor — fall back to a read-only listing.
+      if (!c.hasUI) {
+        notifyRuleset(c, ruleset);
+        return;
+      }
+      await editorLoop(c, ruleset);
+    },
+  });
+}
+
+interface CommandCtx {
+  cwd: string;
+  hasUI: boolean;
+  ui: {
+    select: (title: string, options: string[]) => Promise<string | undefined>;
+    input: (title: string, placeholder?: string) => Promise<string | undefined>;
+    notify: (message: string, level?: "info" | "warning" | "error") => void;
+  };
+}
+
+/** Headless block reason: name the danger when the guard flagged one. */
+function headlessReason(hits: readonly GuardHit[]): string {
+  const danger = hits[0];
+  if (danger === undefined) return "denied (no interactive UI to confirm)";
+  return `denied (no interactive UI): dangerous command — ${danger.reason} [${danger.id}]`;
+}
+
+export const ADD = "+ Add rule";
+export const SWITCH = "⇄ Switch ruleset";
+export const DONE = "✓ Done";
+
+/** Human-readable one-line description of a rule (also the numbered menu label). */
+export function describeRule(rule: PermissionRule): string {
+  const parts = [rule.action, rule.tool ?? "*"];
+  if (rule.command !== undefined) parts.push(`command:${rule.command}`);
+  if (rule.path !== undefined) parts.push(`path:${rule.path}`);
+  return parts.join(" ");
+}
+
+/** Read-only fallback used when there is no interactive UI. */
+function notifyRuleset(c: CommandCtx, ruleset: string): void {
+  const rules = loadRuleset(ruleset);
+  const lines = rules.map((rule, i) => `${i + 1}. ${describeRule(rule)}`);
+  const body =
+    `ruleset "${ruleset}" (${rulesetPath(ruleset)})\n` +
+    (lines.length > 0 ? lines.join("\n") : "(no rules — everything prompts)");
+  c.ui.notify(body, "info");
+}
+
+/** Interactive view/edit loop over one ruleset at a time. */
+async function editorLoop(c: CommandCtx, initial: string): Promise<void> {
+  let ruleset = initial;
+  for (;;) {
+    const rules = loadRuleset(ruleset);
+    const options = [
+      ...rules.map((rule, i) => `${i + 1}. ${describeRule(rule)}`),
+      ADD,
+      SWITCH,
+      DONE,
+    ];
+    const title =
+      rules.length > 0
+        ? `Permissions — ruleset "${ruleset}"`
+        : `Permissions — ruleset "${ruleset}" (empty; everything prompts)`;
+    const choice = await c.ui.select(title, options);
+    if (choice === undefined || choice === DONE) return;
+    if (choice === ADD) {
+      await addRuleFlow(c, ruleset, rules);
+      continue;
+    }
+    if (choice === SWITCH) {
+      ruleset = await switchRulesetFlow(c, ruleset);
+      continue;
+    }
+    const match = /^(\d+)\. /.exec(choice);
+    if (match?.[1] !== undefined) {
+      const index = Number(match[1]) - 1;
+      if (index >= 0 && index < rules.length) await editRuleFlow(c, ruleset, rules, index);
+    }
+  }
+}
+
+/** Toggle allow↔deny or remove a single rule. */
+async function editRuleFlow(
+  c: CommandCtx,
+  ruleset: string,
+  rules: readonly PermissionRule[],
+  index: number,
+): Promise<void> {
+  const rule = rules[index];
+  if (rule === undefined) return;
+  const next: PermissionRule["action"] = rule.action === "allow" ? "deny" : "allow";
+  const toggle = `Toggle → ${next}`;
+  const remove = "Remove rule";
+  const choice = await c.ui.select(`Rule ${index + 1}: ${describeRule(rule)}`, [
+    toggle,
+    remove,
+    "Back",
+  ]);
+  if (choice === toggle) {
+    const updated = [...rules];
+    updated[index] = { ...rule, action: next };
+    writeRuleset(ruleset, updated);
+    c.ui.notify(`Rule ${index + 1} → ${next}.`, "info");
+  } else if (choice === remove) {
+    const updated = rules.filter((_, i) => i !== index);
+    writeRuleset(ruleset, updated);
+    c.ui.notify(`Removed rule ${index + 1}.`, "info");
+  }
+}
+
+/** Build a new rule from a small select/input flow and append it. */
+async function addRuleFlow(
+  c: CommandCtx,
+  ruleset: string,
+  rules: readonly PermissionRule[],
+): Promise<void> {
+  const action = await c.ui.select("New rule — action?", ["allow", "deny"]);
+  if (action !== "allow" && action !== "deny") return;
+  const toolRaw = await c.ui.input("Tool to match (blank or * = any tool)", "bash");
+  const tool = (toolRaw ?? "").trim();
+  const kind = await c.ui.select("Match on?", ["command glob", "path glob", "tool only"]);
+  if (kind === undefined) return;
+
+  const rule: PermissionRule = { action };
+  if (tool !== "" && tool !== "*") rule.tool = tool;
+  if (kind === "command glob") {
+    const glob = (await c.ui.input("Command glob (e.g. git push*)"))?.trim();
+    if (glob === undefined || glob === "") return;
+    rule.command = glob;
+  } else if (kind === "path glob") {
+    const glob = (await c.ui.input("Path glob (e.g. **/*.env)"))?.trim();
+    if (glob === undefined || glob === "") return;
+    rule.path = glob;
+  }
+  writeRuleset(ruleset, [...rules, rule]);
+  c.ui.notify(`Added: ${describeRule(rule)}`, "info");
+}
+
+/** Pick another ruleset file to view/edit; returns the chosen name (or current). */
+async function switchRulesetFlow(c: CommandCtx, current: string): Promise<string> {
+  const names = listRulesets();
+  const all = names.includes(current) ? names : [...names, current].toSorted();
+  const options = all.map((n) => (n === current ? `${n} (current)` : n));
+  const choice = await c.ui.select("View which ruleset?", options);
+  if (choice === undefined) return current;
+  return choice.replace(/ \(current\)$/, "");
 }
 
 function ruleFor(query: PermissionQuery, action: "allow" | "deny"): PermissionRule {
