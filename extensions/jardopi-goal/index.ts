@@ -108,6 +108,43 @@ export default function (pi: ExtensionAPI): void {
     },
   });
 
+  // Human-facing /goal — shares the one `goal` var + persist()/render() with
+  // the tool above, so command, tool, footer, and continuation loop never diverge.
+  pi.registerCommand("goal", {
+    description: "Show, set, or clear the active goal: /goal [<text> | clear | done]",
+    handler: async (args, ctx): Promise<void> => {
+      const trimmed = args.trim();
+      if (trimmed === "") {
+        ctx.ui.notify(
+          goal === null
+            ? "no goal"
+            : `goal: ${goal.text}${goal.criteria !== undefined ? `\ncriteria: ${goal.criteria}` : ""}`,
+          "info",
+        );
+        return;
+      }
+      const keyword = trimmed.toLowerCase();
+      if (keyword === "clear" || keyword === "done") {
+        const had = goal?.text;
+        goal = null;
+        persist();
+        render(ctx);
+        ctx.ui.notify(had === undefined ? "no goal was active" : `goal cleared: ${had}`, "info");
+        return;
+      }
+      goal = { text: trimmed, continuations: 0 };
+      persist();
+      render(ctx);
+      ctx.ui.notify(`goal set: ${goal.text}`, "info");
+      // Claude Code style: /goal <text> immediately starts the turn, like typing the message.
+      if (ctx.isIdle()) {
+        pi.sendUserMessage(trimmed);
+      } else {
+        pi.sendUserMessage(trimmed, { deliverAs: "steer" });
+      }
+    },
+  });
+
   // Restore across reload/resume from session entries.
   pi.on("session_start", async (_event, ctx) => {
     for (const entry of ctx.sessionManager.getEntries()) {
