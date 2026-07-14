@@ -75,9 +75,6 @@
       "extensions/jardopi-view/index.ts",
       "extensions/jardopi-web/index.ts",
       "extensions/jardopi-xai-oauth/index.ts"
-    ],
-    "themes": [
-      "extensions/jardopi-statusline/maple.json"
     ]
   }
 }
