@@ -22,7 +22,9 @@ import statusline, {
   installMapleTheme,
   levelColor,
   paint,
+  parseMeminfo,
   parseShortstat,
+  parseVmStatAvailable,
   providerCompact,
   providerRow,
   readFuckit,
@@ -431,7 +433,7 @@ describe("jardopi-statusline host CPU/MEM sampling", () => {
         cpuCalls += 1;
         return sample ?? { idle: 0, total: 0 };
       },
-      mem: () => ({ total: 32 * GIB, free: 16 * GIB }),
+      mem: () => ({ total: 32 * GIB, available: 16 * GIB }),
       load: () => ({ load1: 4, cores: 8 }),
     };
 
@@ -449,6 +451,42 @@ describe("jardopi-statusline host CPU/MEM sampling", () => {
     const second = getSysStats(4_000, readers);
     expect(cpuCalls).toBe(2);
     expect(second.cpuPercent).toBe(90); // busy 90 of 100 delta
+  });
+});
+
+describe("memory availability parsers", () => {
+  const VM_STAT = `Mach Virtual Memory Statistics: (page size of 16384 bytes)
+Pages free:                               10000.
+Pages active:                             95292.
+Pages inactive:                           20000.
+Pages speculative:                         5000.
+Pages wired down:                        233688.
+Pages purgeable:                            1000.
+`;
+
+  it("parseVmStatAvailable sums reclaimable pages × page size", () => {
+    // (10000 + 20000 + 5000 + 1000) * 16384 = 36000 * 16384
+    expect(parseVmStatAvailable(VM_STAT)).toBe(36000 * 16384);
+  });
+
+  it("parseVmStatAvailable returns 0 on unparseable output", () => {
+    expect(parseVmStatAvailable("garbage")).toBe(0);
+    expect(parseVmStatAvailable("")).toBe(0);
+  });
+
+  it("parseMeminfo prefers MemAvailable, falls back to MemFree", () => {
+    const info =
+      "MemTotal:       16000000 kB\nMemFree:         1000000 kB\nMemAvailable:    8000000 kB\n";
+    expect(parseMeminfo(info)).toEqual({ total: 16_000_000 * 1024, available: 8_000_000 * 1024 });
+    const noAvail = "MemTotal:       16000000 kB\nMemFree:         1000000 kB\n";
+    expect(parseMeminfo(noAvail)).toEqual({
+      total: 16_000_000 * 1024,
+      available: 1_000_000 * 1024,
+    });
+  });
+
+  it("parseMeminfo returns undefined without MemTotal", () => {
+    expect(parseMeminfo("MemFree: 100 kB\n")).toBeUndefined();
   });
 });
 

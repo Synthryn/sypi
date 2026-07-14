@@ -16,6 +16,7 @@
  * uses node:os builtins only, cached ~3s. Cross-extension state (/fuckit,
  * subagent usage, ultracode) is read from session entries only (L1).
  */
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { cpus, freemem, homedir, loadavg, totalmem } from "node:os";
 import { join, sep } from "node:path";
@@ -382,7 +383,8 @@ export interface SysStats {
 
 export interface SysReaders {
   cpu: () => CpuTimes;
-  mem: () => { total: number; free: number };
+  /** total + genuinely-available bytes (available excludes only truly-used memory). */
+  mem: () => { total: number; available: number };
   load: () => { load1: number; cores: number };
 }
 
@@ -396,9 +398,63 @@ export function readCpuTimes(): CpuTimes {
   return { idle, total };
 }
 
+/**
+ * macOS `vm_stat` → available bytes = (free + inactive + speculative + purgeable)
+ * pages × page size. These are all reclaimable, unlike `os.freemem()` which
+ * counts only truly-free pages and so reports ~99% used on cache-heavy macOS.
+ * Returns 0 when the output can't be parsed (caller falls back).
+ */
+export function parseVmStatAvailable(out: string): number {
+  const pageSize = Number(/page size of (\d+) bytes/.exec(out)?.[1] ?? 0);
+  if (pageSize <= 0) return 0;
+  const pages = (label: string): number => {
+    const match = new RegExp(`Pages ${label}:\\s+(\\d+)`).exec(out);
+    return match?.[1] !== undefined ? Number(match[1]) : 0;
+  };
+  return (pages("free") + pages("inactive") + pages("speculative") + pages("purgeable")) * pageSize;
+}
+
+/** Linux `/proc/meminfo` → {total, available} bytes (MemAvailable, else MemFree). */
+export function parseMeminfo(text: string): { total: number; available: number } | undefined {
+  const kb = (label: string): number | undefined => {
+    const match = new RegExp(`^${label}:\\s+(\\d+)\\s+kB`, "m").exec(text);
+    return match?.[1] !== undefined ? Number(match[1]) * 1024 : undefined;
+  };
+  const total = kb("MemTotal");
+  if (total === undefined) return undefined;
+  return { total, available: kb("MemAvailable") ?? kb("MemFree") ?? 0 };
+}
+
+/**
+ * Real host memory. `available` counts reclaimable memory (file cache / inactive
+ * pages), so `used = total - available` reflects actual pressure. `os.freemem()`
+ * excludes that on macOS/Linux and hugely overstates used; Windows' `freemem()`
+ * already reports available physical memory, so it stays the fallback. One cheap
+ * `vm_stat` subprocess on macOS, cached with the 3s sample; any error falls back.
+ */
+export function readMemory(): { total: number; available: number } {
+  const total = totalmem();
+  try {
+    if (process.platform === "darwin") {
+      const available = parseVmStatAvailable(
+        execFileSync("vm_stat", [], { encoding: "utf8", timeout: 1_000 }),
+      );
+      if (available > 0) return { total, available: Math.min(total, available) };
+    } else if (process.platform === "linux") {
+      const parsed = parseMeminfo(readFileSync("/proc/meminfo", "utf8"));
+      if (parsed !== undefined) {
+        return { total: parsed.total, available: Math.min(parsed.total, parsed.available) };
+      }
+    }
+    return { total, available: freemem() };
+  } catch {
+    return { total, available: freemem() };
+  }
+}
+
 const defaultReaders: SysReaders = {
   cpu: readCpuTimes,
-  mem: () => ({ total: totalmem(), free: freemem() }),
+  mem: readMemory,
   load: () => ({ load1: loadavg()[0] ?? 0, cores: cpus().length }),
 };
 
@@ -421,7 +477,8 @@ export function clearSysCache(): void {
 /**
  * Host CPU/MEM stats, cached ~3s so the HUD visibly moves. CPU% is the busy
  * delta between the previous and current `os.cpus()` sample; the first sample
- * uses the normalized 1-minute load average. No subprocesses, ever.
+ * uses the normalized 1-minute load average. MEM uses real available memory
+ * (one cached `vm_stat`/`/proc/meminfo` read; see readMemory).
  */
 export function getSysStats(
   now: number = Date.now(),
@@ -438,8 +495,8 @@ export function getSysStats(
   } else {
     cpu = cpuPercentBetween(cached.sample, sample);
   }
-  const { total, free } = readers.mem();
-  const memUsedBytes = Math.max(0, total - free);
+  const { total, available } = readers.mem();
+  const memUsedBytes = Math.max(0, total - available);
   const stats: SysStats = {
     memUsedBytes,
     memTotalBytes: total,
