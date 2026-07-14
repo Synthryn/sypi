@@ -41,13 +41,15 @@ If a task seems to need a file in one of these paths, stop and flag it instead.
 
 ## 4. The gate — `npm run check`
 
-Before any extension is marked `ready:true` (installable/syncable), **`npm run check` must pass**:
+Before an extension ships (is listed in the `pi.extensions` manifest of `package.json`), **`npm run check` must pass**:
 
 ```
 npm run check   # = typecheck (tsc --noEmit) && lint (oxlint) && format:check (oxfmt) && test (vitest)
 ```
 
-A change isn't done until `check` is green. Don't flip `ready` on red.
+A change isn't done until `check` is green. Don't add an extension to the manifest on red.
+
+> Superseded by Pi packaging (T-081): the old `ready:true`/`extensions.json` catalog is gone. The install list is now the `pi.extensions` array in `package.json`; "shipped" = "listed there." Tier/core-module metadata lives in `docs/extensions-map.md`.
 
 ## 5. Architecture rules (from PLAN.md — enforced here)
 
@@ -67,7 +69,7 @@ A change isn't done until `check` is green. Don't flip `ready` on red.
 
 - Every extension ships a `test.ts` using `test/harness.ts` (fake `pi`/`ctx`): a mock-loop asserting tool/hook behavior + CLI smoke for anything shelling out (`sg`, `rtk`, LSP).
 - Tests run against a **temp `PI_CODING_AGENT_DIR`**, never your real `~/.pi`.
-- **Definition of done (L9):** `npm run check` green · one-paragraph `README.md` in the extension folder · flipped to `ready:true` in `extensions.json`. Only then does `jardopi sync` propagate it to my machines.
+- **Definition of done (L9):** `npm run check` green · one-paragraph `README.md` in the extension folder · listed in the `pi.extensions` manifest of `package.json`. Distribution is then Pi-native: `pi install git:github.com/jardo5/jardopi` on a fresh machine, `pi update --extensions` to refresh (superseded the old `jardopi sync`, T-081). User config (`settings.json`, profile edits) syncs via chezmoi, not this repo.
 
 ## 8. Commits
 
