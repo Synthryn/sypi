@@ -1,8 +1,10 @@
 /**
  * jardopi-effort — the thinking-level (“effort”) domain (T-069).
  *
- * `/effort` (no args) opens a native-feeling picker overlay (like `/model`):
- * every thinking level the current model supports, the CURRENT level
+ * `/effort` (no args) opens a picker anchored like native `/model` (T-089:
+ * `ctx.ui.custom({overlay:false})` renders in place of the editor, same as
+ * Pi's builtin selectors — not a centered floating pane): every thinking
+ * level the current model supports, the CURRENT level
  * preselected and the profile DEFAULT marked `(default)`; Esc cancels.
  * `/effort <level>` is a fast-path direct set (with argument completions).
  * The chosen level applies via Pi's `setThinkingLevel` and is persisted per
@@ -28,6 +30,7 @@ import {
   activeProfile,
   jardopiHome,
   onProfileChange,
+  readProfile,
   readState,
   stateDir,
   writeState,
@@ -111,6 +114,17 @@ export function updateEffort(profile: string, level: ThinkingLevel): void {
   const map = readEffortFile();
   map[profile] = level;
   writeEffortFile(map);
+}
+
+/**
+ * A profile's effective default level (T-085): a live /effort choice saved in
+ * effort.json wins; else the profile JSON's declared `effort` field.
+ */
+export function effortFor(profile: string): ThinkingLevel | undefined {
+  const stored = readStoredEffort(profile);
+  if (stored !== undefined) return stored;
+  const declared = readProfile(profile)?.effort;
+  return declared !== undefined && isThinkingLevel(declared) ? declared : undefined;
 }
 
 /** state.json cache flag marking the one-time models.json → effort.json migration done. */
@@ -231,9 +245,9 @@ function applyEffort(
   ctx.ui.notify(`effort: ${level} (saved to profile ${profile})`, "info");
 }
 
-/** Read the active profile's stored level and apply it (no-op when unset). */
+/** Read the active profile's effective level and apply it (no-op when unset). */
 function applyStoredEffort(pi: ExtensionAPI, cwd: string | undefined): void {
-  const level = readStoredEffort(activeProfile(cwd));
+  const level = effortFor(activeProfile(cwd));
   if (level !== undefined) pi.setThinkingLevel(level);
 }
 
@@ -294,13 +308,16 @@ export default function (pi: ExtensionAPI): void {
 
       const menu = buildEffortMenu(
         pi.getThinkingLevel(),
-        readStoredEffort(profile),
+        effortFor(profile),
         supportedLevels(ctx.model),
       );
+      // T-089: `overlay:false` renders in place of the editor — the same
+      // `showSelector` path native `/model` uses — instead of a centered
+      // floating pane. See docs/extensions-map.md "Picker UI convention".
       const chosen = await ctx.ui.custom<string | undefined>(
         (_tui, _theme, _keybindings, done) =>
           createEffortPicker(menu.items, menu.activeIndex, getSelectListTheme(), done),
-        { overlay: true },
+        { overlay: false },
       );
       if (chosen !== undefined && chosen !== "" && isThinkingLevel(chosen)) {
         applyEffort(pi, profile, chosen, ctx);

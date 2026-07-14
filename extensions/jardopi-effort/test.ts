@@ -2,10 +2,12 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { SelectItem, SelectListTheme } from "@earendil-works/pi-tui";
 import { describe, expect, it } from "vitest";
+import { writeProfile } from "../../core/index.ts";
 import { createHarness, type Harness } from "../../test/harness.ts";
 import effortExtension, {
   buildEffortMenu,
   createEffortPicker,
+  effortFor,
   LEVEL_DESCRIPTIONS,
   migrateFromModelsJson,
   readStoredEffort,
@@ -164,6 +166,24 @@ describe("jardopi-effort", () => {
     probe.applied.length = 0;
     await h.emit("model_select", {});
     expect(probe.applied).toEqual(["xhigh"]);
+  });
+
+  it("falls back to the profile JSON's effort field when effort.json has no entry (T-085)", async () => {
+    const h = createHarness();
+    const probe = await loadEffort(h);
+    writeProfile({ name: "personal", effort: "high" });
+
+    await h.emit("session_start", {});
+    expect(probe.applied).toEqual(["high"]); // declared default applies
+    expect(effortFor("personal")).toBe("high");
+
+    // A live /effort choice (effort.json) wins over the declared default.
+    updateEffort("personal", "low");
+    expect(effortFor("personal")).toBe("low");
+
+    // An invalid declared level is ignored.
+    writeProfile({ name: "work", effort: "bogus" });
+    expect(effortFor("work")).toBeUndefined();
   });
 
   it("migrates per-profile effort from legacy models.json, once and non-destructively", () => {
