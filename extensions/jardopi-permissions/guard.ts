@@ -568,6 +568,24 @@ const BUILTIN_PATTERNS: readonly BuiltinPattern[] = [
     },
   },
   {
+    id: "git-push-remote-delete",
+    test: (cmd) => {
+      if (base(cmd.argv[0]) !== "git") return undefined;
+      const { sub, rest } = gitSubcommand(cmd.argv);
+      if (sub !== "push") return undefined;
+      const longs = longFlags(rest);
+      if (longs.has("--delete") || flagChars(rest).has("d")) {
+        return "git push --delete (removes a remote branch/ref)";
+      }
+      if (longs.has("--mirror")) return "git push --mirror (force-syncs, can delete remote refs)";
+      // Deletion by refspec: a positional of the form `:ref` (empty source).
+      if (positionals(rest).some((token) => token.startsWith(":"))) {
+        return "git push :ref (deletes a remote ref)";
+      }
+      return undefined;
+    },
+  },
+  {
     id: "git-hard-reset",
     test: (cmd) => {
       if (base(cmd.argv[0]) !== "git") return undefined;
@@ -683,6 +701,12 @@ const GuardConfigSchema = Type.Object({
   disabled: Type.Optional(Type.Array(Type.String())),
   /** Extra patterns: command glob matched against each normalized command. */
   custom: Type.Optional(Type.Array(Type.Object({ id: Type.String(), pattern: Type.String() }))),
+  /**
+   * When true, the guard also runs on commands an *allowing* rule matched, and a
+   * hit becomes a hard deny. Lets a "trusted" ruleset (e.g. `work`) blanket-allow
+   * without waving catastrophic commands (force/delete push, `rm -rf /`) through.
+   */
+  enforceOnAllow: Type.Optional(Type.Boolean()),
 });
 
 export type GuardConfig = Static<typeof GuardConfigSchema>;

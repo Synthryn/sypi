@@ -108,8 +108,8 @@ function switchProfile(name: string, ctx: ExtensionCommandContext): void {
  * to a default when absent — so a maximal profile stays a deliberate edit.
  */
 const SEED_PROFILES: Record<string, Omit<Profile, "name">> = {
-  personal: { permissions: "default" },
-  work: { permissions: "default" },
+  personal: { permissions: "personal" },
+  work: { permissions: "work" },
 };
 
 /**

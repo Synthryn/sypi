@@ -151,7 +151,8 @@ describe("jardopi-profile seeding (session_start)", () => {
     const work = join(h.home, "jardopi", "profiles", "work.json");
     expect(existsSync(personal)).toBe(true);
     expect(existsSync(work)).toBe(true);
-    expect(JSON.parse(readFileSync(personal, "utf8"))).toEqual({ permissions: "default" });
+    expect(JSON.parse(readFileSync(personal, "utf8"))).toEqual({ permissions: "personal" });
+    expect(JSON.parse(readFileSync(work, "utf8"))).toEqual({ permissions: "work" });
     expect(activeProfile()).toBe("personal");
   });
 

@@ -32,6 +32,7 @@ import {
   type PermissionRule,
 } from "../../core/index.ts";
 import {
+  guardConfigPath,
   loadGuardConfig,
   normalize,
   runGuard,
@@ -164,13 +165,44 @@ const SEED_RULESETS: Record<string, string[]> = {
     '{"action":"allow","tool":"bash","command":"git push origin **"}',
     '{"action":"deny"}',
   ],
+  // Personal machine: deny the classic footguns explicitly, ask for everything
+  // else (the semantic guard escalates dangerous-but-unlisted commands). Cautious.
+  personal: [
+    "# jardopi seed: personal profile — deny destructive footguns; ask for the rest.",
+    '{"action":"deny","tool":"bash","command":"git push**--force**"}',
+    '{"action":"deny","tool":"bash","command":"git push**--delete**"}',
+    '{"action":"deny","tool":"bash","command":"git reset --hard**"}',
+    '{"action":"deny","tool":"bash","command":"git clean -**f**"}',
+    '{"action":"deny","tool":"bash","command":"rm -rf /**"}',
+    '{"action":"deny","tool":"bash","command":"rm -rf ~**"}',
+  ],
+  // Work machine: trusted/autonomous — allow code changes, reads, and shell with
+  // no prompts. The guard (enforceOnAllow → work.guard.json) still hard-denies
+  // destructive-to-remote git (force/delete/mirror push), history rewrites, and
+  // catastrophic filesystem/disk commands.
+  work: [
+    "# jardopi seed: work profile — trusted, no prompts; guard blocks destructive-to-remote git.",
+    '{"action":"allow"}',
+  ],
 };
 
-/** Seed the roster rulesets on first run; never overwrites an existing file (L3). */
+/**
+ * Per-ruleset guard configs seeded alongside the rulesets. `work` opts into
+ * `enforceOnAllow` so its blanket allow still routes bash through the guard.
+ */
+const SEED_GUARD_CONFIGS: Record<string, Record<string, unknown>> = {
+  work: { enforceOnAllow: true },
+};
+
+/** Seed the roster + profile rulesets on first run; never overwrites (L3). */
 export function seedRulesets(): void {
   for (const [name, lines] of Object.entries(SEED_RULESETS)) {
     const path = rulesetPath(name);
     if (!existsSync(path)) writeFileSync(path, `${lines.join("\n")}\n`);
+  }
+  for (const [name, config] of Object.entries(SEED_GUARD_CONFIGS)) {
+    const path = guardConfigPath(name);
+    if (!existsSync(path)) writeFileSync(path, `${JSON.stringify(config, null, 2)}\n`);
   }
 }
 
@@ -204,7 +236,23 @@ export default function (pi: ExtensionAPI): void {
         ? decideCommand(rules, query, commands)
         : { decision: evaluate(rules, query) };
 
-    if (decision === "allow") return undefined;
+    if (decision === "allow") {
+      // A "trusted" ruleset (enforceOnAllow) blanket-allows for zero-friction,
+      // but the guard still hard-denies catastrophic bash it would wave through.
+      if (query.command !== undefined) {
+        const guardConfig = loadGuardConfig(ruleset);
+        if (guardConfig.enforceOnAllow === true) {
+          const hits = runGuard(commands, guardConfig);
+          if (hits.length > 0) {
+            return {
+              block: true,
+              reason: `blocked by jardopi-permissions guard (ruleset "${ruleset}"): ${hits.map((h) => h.reason).join("; ")}`,
+            };
+          }
+        }
+      }
+      return undefined;
+    }
     if (decision === "deny") {
       const inner = denied !== undefined && denied !== query.command ? ` (\`${denied}\`)` : "";
       return {

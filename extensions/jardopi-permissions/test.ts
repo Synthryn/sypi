@@ -291,6 +291,27 @@ describe("jardopi-permissions", () => {
       }
     });
 
+    it("flags destructive-to-remote pushes (delete / mirror / refspec delete)", () => {
+      for (const command of [
+        "git push origin --delete main",
+        "git push -d origin feature",
+        "git push --mirror origin",
+        "git push origin :refs/heads/gone",
+        "git push origin :stale",
+      ]) {
+        expect(ids(command), command).toContain("git-push-remote-delete");
+      }
+      // Ordinary pushes (including a normal refspec) are left alone.
+      for (const command of [
+        "git push",
+        "git push origin main",
+        "git push origin HEAD:main",
+        "git push origin main:main",
+      ]) {
+        expect(ids(command), command).not.toContain("git-push-remote-delete");
+      }
+    });
+
     it("flags hard reset, forced clean, and history rewrite", () => {
       expect(ids("git reset --hard HEAD~2")).toContain("git-hard-reset");
       expect(ids("git clean -fdx")).toContain("git-clean-force");
@@ -462,6 +483,41 @@ describe("jardopi-permissions", () => {
       expect(result).toBeUndefined();
     });
 
+    it("enforceOnAllow: a blanket allow still hard-denies guard-dangerous bash (work profile)", async () => {
+      writeRules([{ action: "allow" }]);
+      writeFileSync(guardConfigPath("default"), JSON.stringify({ enforceOnAllow: true }));
+      // Safe commands pass through the blanket allow with no prompt.
+      expect(
+        await h.emitToolCall({ toolName: "bash", toolCallId: "t0", input: { command: "echo hi" } }),
+      ).toBeUndefined();
+      // Destructive-to-remote git is blocked with the guard reason (no prompt queued).
+      const forced = await h.emitToolCall({
+        toolName: "bash",
+        toolCallId: "t1",
+        input: { command: "git push -f origin main" },
+      });
+      expect(forced?.block).toBe(true);
+      expect(forced?.reason).toContain("guard");
+      expect(forced?.reason).toContain("git push --force");
+      const deleted = await h.emitToolCall({
+        toolName: "bash",
+        toolCallId: "t2",
+        input: { command: "git push origin :main" },
+      });
+      expect(deleted?.block).toBe(true);
+      expect(deleted?.reason).toContain("git push :ref");
+    });
+
+    it("enforceOnAllow off: a blanket allow never runs the guard (default)", async () => {
+      writeRules([{ action: "allow" }]);
+      const forced = await h.emitToolCall({
+        toolName: "bash",
+        toolCallId: "t1",
+        input: { command: "git push -f" },
+      });
+      expect(forced).toBeUndefined();
+    });
+
     it("guard config on the active ruleset disables a pattern", async () => {
       writeRules([]);
       writeFileSync(
@@ -558,16 +614,27 @@ describe("jardopi-permissions", () => {
 
 // Formerly the `jardopi install` CLI seeded the roster rulesets (ported per T-081).
 describe("jardopi-permissions ruleset seeding (session_start)", () => {
-  it("seeds readonly/default/git rulesets on first session, loadable as rules", async () => {
+  it("seeds roster + profile rulesets on first session, loadable as rules", async () => {
     const h = createHarness();
     await h.load(extension);
     await h.emit("session_start", {});
 
-    for (const name of ["readonly", "default", "git"]) {
+    for (const name of ["readonly", "default", "git", "personal", "work"]) {
       expect(existsSync(rulesetPath(name))).toBe(true);
     }
     // Comment lines survive; the JSONL rules parse (readonly denies write).
     expect(loadRuleset("readonly")).toContainEqual({ action: "deny", tool: "write" });
+    // personal denies the footguns; work blanket-allows.
+    expect(loadRuleset("personal")).toContainEqual({
+      action: "deny",
+      tool: "bash",
+      command: "git push**--force**",
+    });
+    expect(loadRuleset("work")).toEqual([{ action: "allow" }]);
+    // work opts into enforceOnAllow so its blanket allow still runs the guard.
+    expect(JSON.parse(readFileSync(guardConfigPath("work"), "utf8"))).toEqual({
+      enforceOnAllow: true,
+    });
   });
 
   it("never overwrites an edited ruleset on a later session", async () => {
