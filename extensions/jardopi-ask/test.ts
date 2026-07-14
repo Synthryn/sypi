@@ -1,0 +1,406 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { createHarness, type Harness, type ToolResultLike } from "../../test/harness.ts";
+import extension, {
+  answersFrom,
+  createState,
+  handleKey,
+  keyOf,
+  renderAsk,
+  validateAsk,
+  type AskDetails,
+  type AskQuestion,
+  type AskStyle,
+} from "./index.ts";
+
+// ── raw key sequences (legacy + kitty), spelled as escapes on purpose ────────
+
+const ESC = "\u001b";
+const DEL = "\u007f";
+const UP = `${ESC}[A`;
+const DOWN = `${ESC}[B`;
+const SHIFT_TAB = `${ESC}[Z`;
+const ENTER = "\r";
+const SPACE = " ";
+
+// ── fixtures ─────────────────────────────────────────────────────────────────
+
+const AUTH = {
+  question: "Which auth method should we use?",
+  header: "Auth",
+  options: [
+    { label: "OAuth (Recommended)", description: "Standards-based, more setup" },
+    { label: "API keys", description: "Simple, less secure" },
+  ],
+};
+
+const DB = {
+  question: "Which database should we use?",
+  header: "Database",
+  options: [
+    { label: "SQLite", description: "Zero-ops, single file" },
+    { label: "Postgres", description: "Full server, more power" },
+  ],
+};
+
+const MULTI = {
+  question: "Which platforms should we target?",
+  header: "Platforms",
+  multiSelect: true,
+  options: [
+    { label: "Alpha", description: "first" },
+    { label: "Beta", description: "second" },
+    { label: "Gamma", description: "third" },
+  ],
+};
+
+const PREVIEW = {
+  question: "Which config format should we use?",
+  header: "Config",
+  options: [
+    { label: "JSON", description: "Strict syntax", preview: '{\n  "a": 1\n}' },
+    { label: "TOML", description: "Supports comments", preview: "a = 1" },
+  ],
+};
+
+const authSpec: AskQuestion = { ...AUTH, multiSelect: false };
+const dbSpec: AskQuestion = { ...DB, multiSelect: false };
+const multiSpec: AskQuestion = { ...MULTI, multiSelect: true };
+const previewSpec: AskQuestion = { ...PREVIEW, multiSelect: false };
+
+/** Plain style — identity color functions so assertions see raw text. */
+const style: AskStyle = {
+  fg: (_color, text) => text,
+  bg: (_color, text) => text,
+  bold: (text) => text,
+};
+
+// ── a local scripted `ctx.ui.custom` (harness's is a stub; per CLAUDE.md the
+//    extra mock lives here, not in test/harness.ts) ──────────────────────────
+
+interface OverlayComponentLike {
+  render(width: number): string[];
+  handleInput?(data: string): void;
+  invalidate(): void;
+  dispose?(): void;
+}
+
+type OverlayFactory = (
+  tui: { requestRender: () => void },
+  theme: AskStyle,
+  keybindings: undefined,
+  done: (result: unknown) => void,
+) => OverlayComponentLike;
+
+/** Build a tui-mode ctx whose `ui.custom` renders frames and feeds a key script. */
+function overlayCtx(
+  h: Harness,
+  keys: readonly string[],
+  frames: string[][],
+  width: number,
+): ExtensionContext {
+  const base = h.ctx as unknown as Record<string, unknown>;
+  const baseUi = base["ui"] as Record<string, unknown>;
+  const custom = (factory: OverlayFactory): Promise<unknown> =>
+    new Promise((resolve, reject) => {
+      let settled = false;
+      const component = factory({ requestRender: () => {} }, style, undefined, (result) => {
+        settled = true;
+        resolve(result);
+      });
+      frames.push(component.render(width));
+      for (const key of keys) {
+        component.handleInput?.(key);
+        frames.push(component.render(width));
+        if (settled) {
+          component.dispose?.();
+          return;
+        }
+      }
+      component.dispose?.();
+      if (!settled) reject(new Error("overlay never finished — key script incomplete"));
+    });
+  // Partial fake over the harness ctx — same single-cast seam the harness uses.
+  return {
+    ...base,
+    mode: "tui",
+    hasUI: true,
+    ui: { ...baseUi, custom },
+  } as unknown as ExtensionContext;
+}
+
+async function callAsk(
+  h: Harness,
+  params: unknown,
+  keys: readonly string[],
+  width = 90,
+): Promise<{ result: ToolResultLike; frames: string[][] }> {
+  const tool = h.tools.get("ask_user");
+  if (tool === undefined) throw new Error("ask_user not registered");
+  const frames: string[][] = [];
+  const ctx = overlayCtx(h, keys, frames, width);
+  const result = await tool.execute("t1", params, undefined, undefined, ctx);
+  return { result, frames };
+}
+
+function details(result: ToolResultLike): AskDetails {
+  return result.details as AskDetails;
+}
+
+// ── tests ────────────────────────────────────────────────────────────────────
+
+describe("jardopi-ask", () => {
+  let h: Harness;
+
+  beforeEach(async () => {
+    h = createHarness();
+    await h.load(extension);
+  });
+
+  it("registers exactly one tool: ask_user (L2)", () => {
+    expect([...h.tools.keys()]).toEqual(["ask_user"]);
+  });
+
+  describe("keyOf", () => {
+    it("parses legacy escape sequences", () => {
+      expect(keyOf("\r")).toEqual({ kind: "enter" });
+      expect(keyOf("\t")).toEqual({ kind: "tab" });
+      expect(keyOf(SHIFT_TAB)).toEqual({ kind: "shiftTab" });
+      expect(keyOf(UP)).toEqual({ kind: "up" });
+      expect(keyOf(DOWN)).toEqual({ kind: "down" });
+      expect(keyOf(SPACE)).toEqual({ kind: "space" });
+      expect(keyOf(DEL)).toEqual({ kind: "backspace" });
+      expect(keyOf(ESC)).toEqual({ kind: "escape" });
+    });
+
+    it("parses kitty CSI-u sequences", () => {
+      expect(keyOf(`${ESC}[13u`)).toEqual({ kind: "enter" });
+      expect(keyOf(`${ESC}[9u`)).toEqual({ kind: "tab" });
+      expect(keyOf(`${ESC}[9;2u`)).toEqual({ kind: "shiftTab" });
+      expect(keyOf(`${ESC}[27u`)).toEqual({ kind: "escape" });
+      expect(keyOf(`${ESC}[32u`)).toEqual({ kind: "space" });
+      expect(keyOf(`${ESC}[127u`)).toEqual({ kind: "backspace" });
+      expect(keyOf(`${ESC}[120u`)).toEqual({ kind: "text", text: "x" });
+      expect(keyOf(`${ESC}[1;2A`)).toEqual({ kind: "up" });
+      expect(keyOf(`${ESC}[1;5B`)).toEqual({ kind: "down" });
+    });
+
+    it("treats printable input (including paste) as text and drops the rest", () => {
+      expect(keyOf("x")).toEqual({ kind: "text", text: "x" });
+      expect(keyOf("pasted words")).toEqual({ kind: "text", text: "pasted words" });
+      expect(keyOf(`${ESC}[5~`)).toBeUndefined();
+      expect(keyOf("\u0001")).toBeUndefined();
+      expect(keyOf("")).toBeUndefined();
+    });
+  });
+
+  describe("validateAsk", () => {
+    it("accepts a well-formed prompt", () => {
+      expect(validateAsk([authSpec, multiSpec])).toBeUndefined();
+    });
+
+    it("rejects duplicate question texts", () => {
+      expect(validateAsk([authSpec, authSpec])).toContain("duplicate question");
+    });
+
+    it("rejects duplicate option labels within a question", () => {
+      const q: AskQuestion = {
+        ...authSpec,
+        options: [
+          { label: "Same", description: "a" },
+          { label: "Same", description: "b" },
+        ],
+      };
+      expect(validateAsk([q])).toContain("duplicate option label");
+    });
+
+    it("rejects headers over 12 characters", () => {
+      expect(validateAsk([{ ...authSpec, header: "ThirteenChars" }])).toContain(
+        "over 12 characters",
+      );
+    });
+
+    it("rejects an explicit Other option", () => {
+      const q: AskQuestion = {
+        ...authSpec,
+        options: [
+          { label: "OAuth", description: "a" },
+          { label: "Other", description: "b" },
+        ],
+      };
+      expect(validateAsk([q])).toContain("added automatically");
+    });
+
+    it("rejects previews on multiSelect questions", () => {
+      const q: AskQuestion = { ...multiSpec, options: [...previewSpec.options] };
+      expect(validateAsk([q])).toContain("single-select only");
+    });
+
+    it("rejects a (Recommended) option that is not first", () => {
+      const q: AskQuestion = {
+        ...authSpec,
+        options: [
+          { label: "API keys", description: "a" },
+          { label: "OAuth (Recommended)", description: "b" },
+        ],
+      };
+      expect(validateAsk([q])).toContain("must be FIRST");
+    });
+
+    it("fails the tool call before any UI when validation trips", async () => {
+      const result = await h.callTool("ask_user", { questions: [AUTH, AUTH] });
+      expect(result.isError).toBe(true);
+      expect(result.content[0]?.text).toContain("duplicate question");
+    });
+  });
+
+  describe("overlay (tui mode)", () => {
+    it("answers a single-select question with arrows + return", async () => {
+      const { result } = await callAsk(h, { questions: [AUTH] }, [DOWN, ENTER]);
+      expect(result.isError ?? false).toBe(false);
+      expect(details(result).via).toBe("overlay");
+      expect(details(result).answers[AUTH.question]).toBe("API keys");
+      expect(result.content[0]?.text).toContain("A: API keys");
+    });
+
+    it("comma-joins multiSelect answers toggled with space", async () => {
+      const { result } = await callAsk(h, { questions: [MULTI] }, [SPACE, DOWN, SPACE, ENTER]);
+      expect(details(result).answers[MULTI.question]).toBe("Alpha, Beta");
+    });
+
+    it("takes free text through the auto-added Other row", async () => {
+      const keys = [DOWN, DOWN, ENTER, "custom auth", ENTER];
+      const { result } = await callAsk(h, { questions: [AUTH] }, keys);
+      expect(details(result).answers[AUTH.question]).toBe("custom auth");
+      expect(details(result).annotations[AUTH.question]?.notes).toBe("custom auth");
+    });
+
+    it("advances to the next unanswered question and submits when all are answered", async () => {
+      const { result, frames } = await callAsk(h, { questions: [AUTH, DB] }, [ENTER, DOWN, ENTER]);
+      // After answering Q1 the overlay shows Q2.
+      expect(frames[1]?.join("\n")).toContain(DB.question);
+      expect(details(result).answers[AUTH.question]).toBe("OAuth (Recommended)");
+      expect(details(result).answers[DB.question]).toBe("Postgres");
+    });
+
+    it("tab and shift+tab cycle between questions without answering", () => {
+      const questions = [authSpec, dbSpec];
+      const state = createState(questions);
+      handleKey(questions, state, { kind: "tab" });
+      expect(state.active).toBe(1);
+      handleKey(questions, state, { kind: "shiftTab" });
+      expect(state.active).toBe(0);
+      handleKey(questions, state, { kind: "shiftTab" });
+      expect(state.active).toBe(1);
+      expect(state.qs.every((qs) => !qs.answered)).toBe(true);
+    });
+
+    it("escape cancels and the tool reports an error result", async () => {
+      const { result } = await callAsk(h, { questions: [AUTH] }, [ESC]);
+      expect(result.isError).toBe(true);
+      expect(result.content[0]?.text).toContain("dismissed");
+    });
+
+    it("renders header chips, descriptions, and key hints", async () => {
+      const { frames } = await callAsk(h, { questions: [AUTH, DB] }, [ENTER, ENTER]);
+      const first = frames[0]?.join("\n") ?? "";
+      expect(first).toContain(" Auth ");
+      expect(first).toContain(" Database ");
+      expect(first).toContain(AUTH.question);
+      expect(first).toContain("Simple, less secure");
+      expect(first).toContain("Other…");
+      expect(first).toContain("tab: next question");
+    });
+
+    it("renders single-select previews side-by-side and follows the cursor", async () => {
+      const { frames } = await callAsk(h, { questions: [PREVIEW] }, [DOWN, ENTER], 100);
+      const first = frames[0]?.join("\n") ?? "";
+      expect(first).toContain('"a": 1');
+      expect(first).toContain("┌─ JSON");
+      // side-by-side: an option description row and a preview box row share one line
+      expect(
+        (frames[0] ?? []).some((line) => line.includes("Strict syntax") && line.includes("│")),
+      ).toBe(true);
+      const second = frames[1]?.join("\n") ?? "";
+      expect(second).toContain("┌─ TOML");
+      expect(second).toContain("a = 1");
+    });
+
+    it("stacks the preview below the options on narrow widths", () => {
+      const state = createState([previewSpec]);
+      const lines = renderAsk([previewSpec], state, 40, style);
+      expect(lines.join("\n")).toContain('"a": 1');
+      expect(lines.some((line) => line.includes("Strict syntax") && line.includes("│"))).toBe(
+        false,
+      );
+    });
+
+    it("multiSelect can combine options with an Other note", () => {
+      const questions = [multiSpec];
+      const state = createState(questions);
+      handleKey(questions, state, { kind: "space" }); // toggle Alpha
+      for (let i = 0; i < 3; i += 1) handleKey(questions, state, { kind: "down" });
+      handleKey(questions, state, { kind: "enter" }); // open Other editor
+      handleKey(questions, state, { kind: "text", text: "extra" });
+      handleKey(questions, state, { kind: "enter" }); // commit Other
+      const { answers, notes } = answersFrom(questions, state);
+      expect(answers[MULTI.question]).toBe("Alpha, extra");
+      expect(notes[MULTI.question]).toBe("extra");
+    });
+
+    it("echoes input annotations and metadata.source in the details", async () => {
+      const params = {
+        questions: [AUTH],
+        annotations: [{ question: AUTH.question, notes: "model note", preview: "sketch" }],
+        metadata: { source: "unit-test" },
+      };
+      const { result } = await callAsk(h, params, [ENTER]);
+      expect(details(result).annotations[AUTH.question]).toEqual({
+        notes: "model note",
+        preview: "sketch",
+      });
+      expect(details(result).source).toBe("unit-test");
+    });
+  });
+
+  describe("dialog fallback (hasUI, non-tui mode)", () => {
+    beforeEach(() => {
+      h.mode = "rpc";
+    });
+
+    it("answers single-select via ui.select", async () => {
+      h.queueSelect("API keys — Simple, less secure");
+      const result = await h.callTool("ask_user", { questions: [AUTH] });
+      expect(details(result).via).toBe("dialogs");
+      expect(details(result).answers[AUTH.question]).toBe("API keys");
+    });
+
+    it("answers multiSelect via toggle rounds and Done", async () => {
+      h.queueSelect("[ ] Alpha — first");
+      h.queueSelect("[ ] Beta — second");
+      h.queueSelect("✓ Done");
+      const result = await h.callTool("ask_user", { questions: [MULTI] });
+      expect(details(result).answers[MULTI.question]).toBe("Alpha, Beta");
+    });
+
+    it("routes Other through ui.input", async () => {
+      h.queueSelect("Other…");
+      h.queueInput("something else");
+      const result = await h.callTool("ask_user", { questions: [AUTH] });
+      expect(details(result).answers[AUTH.question]).toBe("something else");
+      expect(details(result).annotations[AUTH.question]?.notes).toBe("something else");
+    });
+  });
+
+  describe("headless degrade (no UI)", () => {
+    it("auto-selects each question's first option and says so", async () => {
+      h.hasUI = false;
+      const result = await h.callTool("ask_user", { questions: [AUTH, MULTI] });
+      expect(result.isError ?? false).toBe(false);
+      expect(details(result).via).toBe("headless-default");
+      expect(details(result).answers[AUTH.question]).toBe("OAuth (Recommended)");
+      expect(details(result).answers[MULTI.question]).toBe("Alpha");
+      expect(result.content[0]?.text).toContain("auto-selected");
+    });
+  });
+});
