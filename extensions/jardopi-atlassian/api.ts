@@ -1,11 +1,22 @@
 /**
- * jardopi-atlassian/api — config + token store, authed HTTP client, and the
+ * jardopi-atlassian/api — config + token store, MCP client, and the
  * Jira/Confluence operations behind the `atlassian` tool.
  *
- * Direct Atlassian Cloud REST calls (no MCP process, no SDK). All state lives
- * under `~/.pi/agent/jardopi/atlassian/` (L3). Every network call goes through
- * an injected `fetch`, so tests run fully offline. Output is compact text —
- * never raw JSON dumps.
+ * T-092: ops call Atlassian's hosted MCP server (`mcp.atlassian.com`) over
+ * MCP's streamable-http transport — NOT the classic Cloud REST API. The MCP
+ * login (T-088) mints tokens audience-bound to the MCP resource (RFC 8707),
+ * so they are invalid for classic REST (`/ex/jira/...` 401s); the MCP tools
+ * are the only surface those tokens can reach. The tiny MCP requester here is
+ * self-contained by design: L1 forbids importing the sibling `jardopi-mcp`
+ * extension, and streamable-http replies arrive in the POST response, so no
+ * decoupled transport is needed. The classic REST layer below is retained
+ * ONLY for the deprecated `legacy3lo` flow (self-registered 3LO app, whose
+ * tokens carry the classic REST audience); routing is by token provenance —
+ * a stored DCR `clientId` means MCP, its absence means legacy REST.
+ *
+ * All state lives under `~/.pi/agent/jardopi/atlassian/` (L3). Every network
+ * call goes through an injected `fetch`, so tests run fully offline. Output is
+ * compact text — never raw JSON dumps.
  */
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -14,6 +25,9 @@ import { refreshAuthCodeTokens, stateDir, type OAuthTokens } from "../../core/in
 export const ATLASSIAN_AUTH_URL = "https://auth.atlassian.com/authorize";
 export const ATLASSIAN_TOKEN_URL = "https://auth.atlassian.com/oauth/token";
 export const ATLASSIAN_API_BASE = "https://api.atlassian.com";
+/** Atlassian's hosted MCP endpoint — the streamable-http POST target AND the
+ * RFC 8707 resource the login mints tokens for. */
+export const MCP_ENDPOINT = "https://mcp.atlassian.com/v1/mcp";
 export const DEFAULT_REDIRECT_URI = "http://localhost:8976/atlassian/callback";
 /** Classic 3LO scopes for the ops this tool exposes (+ offline_access for refresh). */
 export const DEFAULT_SCOPES = [
@@ -30,6 +44,17 @@ export class AtlassianError extends Error {
   constructor(message: string) {
     super(message);
     this.name = "AtlassianError";
+  }
+}
+
+/** HTTP-status–carrying failure from the MCP endpoint (drives refresh-on-401). */
+export class AtlassianHttpError extends AtlassianError {
+  readonly status: number;
+
+  constructor(status: number) {
+    super(`Atlassian MCP endpoint returned HTTP ${status}`);
+    this.name = "AtlassianHttpError";
+    this.status = status;
   }
 }
 
@@ -226,7 +251,7 @@ export function tokenAllowsWrite(auth: StoredAuth | undefined): boolean {
 }
 
 // ---------------------------------------------------------------------------
-// Authed HTTP client (injected fetch; refresh on expiry and once on 401)
+// LEGACY classic-REST client (deprecated, `legacy3lo` only — see header note)
 // ---------------------------------------------------------------------------
 
 export interface HttpDeps {
@@ -321,7 +346,7 @@ export interface AccessibleSite {
   name: string;
 }
 
-/** List the Atlassian Cloud sites this token can access (post-login step). */
+/** LEGACY post-login site listing — needs a classic-REST-audience 3LO token. */
 export async function fetchAccessibleSites(
   deps: HttpDeps,
   access: string,
@@ -342,6 +367,280 @@ export async function fetchAccessibleSites(
     sites.push({ id, url, name: asString(get(item, "name")) ?? url });
   }
   return sites;
+}
+
+// ---------------------------------------------------------------------------
+// MCP requester (streamable-http): initialize → tools/call, refresh on 401
+// ---------------------------------------------------------------------------
+
+/** MCP protocol revision advertised during `initialize` (streamable-http era). */
+export const MCP_PROTOCOL_VERSION = "2025-03-26";
+
+interface McpSession {
+  nextId: number;
+  sessionId?: string;
+  initialized: boolean;
+}
+
+function newSession(): McpSession {
+  return { nextId: 1, initialized: false };
+}
+
+/** One cached MCP session per deps object (tests get a fresh one per setup). */
+const mcpSessions = new WeakMap<HttpDeps, McpSession>();
+
+function sessionFor(deps: HttpDeps): McpSession {
+  let session = mcpSessions.get(deps);
+  if (session === undefined) {
+    session = newSession();
+    mcpSessions.set(deps, session);
+  }
+  return session;
+}
+
+/** Parse the `data:` payloads out of an SSE body (one JSON-RPC message each). */
+function sseEvents(body: string): string[] {
+  const events: string[] = [];
+  let data: string[] = [];
+  const flush = (): void => {
+    if (data.length > 0) {
+      events.push(data.join("\n"));
+      data = [];
+    }
+  };
+  for (const raw of body.split(/\r?\n/)) {
+    if (raw === "") {
+      flush();
+      continue;
+    }
+    if (raw.startsWith("data:")) data.push(raw.slice(5).replace(/^ /, ""));
+  }
+  flush();
+  return events;
+}
+
+function parseJsonLoose(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The response matching `id`, unwrapped: throws on a JSON-RPC `error`, yields
+ * `{ value }` on a `result`, undefined when `message` is some other frame.
+ */
+function matchResponse(message: unknown, id: number): { value: unknown } | undefined {
+  const record = asRecord(message);
+  if (record === undefined || record["id"] !== id) return undefined;
+  const error = asRecord(record["error"]);
+  if (error !== undefined) {
+    const code = asNumber(error["code"]) ?? 0;
+    const detail = asString(error["message"]) ?? "unknown error";
+    throw new AtlassianError(`Atlassian MCP error ${code}: ${detail}`);
+  }
+  return { value: record["result"] };
+}
+
+/**
+ * POST one JSON-RPC message to the MCP endpoint and return the matching
+ * `result`. The response may be plain JSON or an SSE stream (`data:` events);
+ * the SSE case is streamed and returns as soon as the matching response
+ * arrives (the spec says a server SHOULD close the stream after responding,
+ * but one that holds it open must not hang the tool — there is no timeout
+ * here). Echoes the server-issued `Mcp-Session-Id`; throws
+ * `AtlassianHttpError` on HTTP failure (the 401 case drives token refresh)
+ * and `AtlassianError` on a JSON-RPC error.
+ */
+async function mcpRpc(
+  deps: HttpDeps,
+  session: McpSession,
+  access: string,
+  payload: Record<string, unknown>,
+): Promise<unknown> {
+  const headers: Record<string, string> = {
+    Authorization: `Bearer ${access}`,
+    "Content-Type": "application/json",
+    Accept: "application/json, text/event-stream",
+  };
+  if (session.sessionId !== undefined) headers["Mcp-Session-Id"] = session.sessionId;
+  const response = await deps.fetchImpl(MCP_ENDPOINT, {
+    method: "POST",
+    headers,
+    body: JSON.stringify(payload),
+  });
+  const issued = response.headers.get("mcp-session-id");
+  if (issued !== null && issued !== "") session.sessionId = issued;
+  if (!response.ok) throw new AtlassianHttpError(response.status);
+  const id = payload["id"];
+  if (typeof id !== "number") return undefined; // notification — 202, no body
+  const noResponse = (): AtlassianError =>
+    new AtlassianError("Atlassian MCP endpoint returned no response to the request");
+  const contentType = response.headers.get("content-type") ?? "";
+  if (!contentType.includes("text/event-stream")) {
+    const matched = matchResponse(parseJsonLoose(await response.text()), id);
+    if (matched === undefined) throw noResponse();
+    return matched.value;
+  }
+  const scanEvents = (block: string): { value: unknown } | undefined => {
+    for (const event of sseEvents(block)) {
+      const matched = matchResponse(parseJsonLoose(event), id);
+      if (matched !== undefined) return matched;
+    }
+    return undefined;
+  };
+  const body = response.body;
+  if (body === null) {
+    const matched = scanEvents(await response.text());
+    if (matched === undefined) throw noResponse();
+    return matched.value;
+  }
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      for (;;) {
+        const boundary = /\r?\n\r?\n/.exec(buffer);
+        if (boundary === null) break;
+        const block = buffer.slice(0, boundary.index);
+        buffer = buffer.slice(boundary.index + boundary[0].length);
+        const matched = scanEvents(`${block}\n`);
+        if (matched !== undefined) return matched.value;
+      }
+    }
+    buffer += decoder.decode();
+    const matched = scanEvents(buffer);
+    if (matched !== undefined) return matched.value;
+  } finally {
+    // Early return / error: abandon whatever is left of the stream.
+    await reader.cancel().catch(() => undefined);
+  }
+  throw noResponse();
+}
+
+async function mcpInitialize(deps: HttpDeps, session: McpSession, access: string): Promise<void> {
+  const id = session.nextId;
+  session.nextId += 1;
+  await mcpRpc(deps, session, access, {
+    jsonrpc: "2.0",
+    id,
+    method: "initialize",
+    params: {
+      protocolVersion: MCP_PROTOCOL_VERSION,
+      capabilities: {},
+      clientInfo: { name: "jardopi-atlassian", version: "0.1.0" },
+    },
+  });
+  await mcpRpc(deps, session, access, { jsonrpc: "2.0", method: "notifications/initialized" });
+  session.initialized = true;
+}
+
+/** `tools/call` on an initialized session; returns the joined text content. */
+async function mcpCallToolRaw(
+  deps: HttpDeps,
+  session: McpSession,
+  access: string,
+  name: string,
+  args: Record<string, unknown>,
+): Promise<string> {
+  if (!session.initialized) await mcpInitialize(deps, session, access);
+  const id = session.nextId;
+  session.nextId += 1;
+  const result = await mcpRpc(deps, session, access, {
+    jsonrpc: "2.0",
+    id,
+    method: "tools/call",
+    params: { name, arguments: args },
+  });
+  const record = asRecord(result);
+  const blocks = asArray(record?.["content"]) ?? [];
+  const text = blocks
+    .map((block) => asString(get(block, "text")))
+    .filter((part): part is string => part !== undefined)
+    .join("\n");
+  if (record?.["isError"] === true) {
+    throw new AtlassianError(
+      `Atlassian ${name} failed: ${truncate(text, 400) !== "" ? truncate(text, 400) : "unknown error"}`,
+    );
+  }
+  return text;
+}
+
+/**
+ * Call one Atlassian MCP tool with the stored auth: proactive refresh when
+ * expiring, `cloudId` injected into every call, and a single refresh + retry
+ * on 401 (with a fresh MCP session, since the old one was minted under the
+ * stale token).
+ */
+export async function mcpCallTool(
+  deps: HttpDeps,
+  name: string,
+  args: Record<string, unknown>,
+): Promise<string> {
+  let auth = readAuth();
+  if (auth === undefined) {
+    throw new AtlassianError("Atlassian: not logged in — run /atlassian");
+  }
+  const expiringSoon = auth.expires !== undefined && auth.expires - deps.now() < 60_000;
+  if (expiringSoon) auth = await refreshStored(deps, auth);
+  const withCloud = { cloudId: auth.cloudId, ...args };
+  try {
+    return await mcpCallToolRaw(deps, sessionFor(deps), auth.access, name, withCloud);
+  } catch (error) {
+    if (!(error instanceof AtlassianHttpError) || error.status !== 401) throw error;
+    auth = await refreshStored(deps, auth);
+    mcpSessions.set(deps, newSession());
+    return await mcpCallToolRaw(deps, sessionFor(deps), auth.access, name, withCloud);
+  }
+}
+
+/**
+ * Post-login site listing over MCP (`getAccessibleAtlassianResources`) with an
+ * explicit just-minted token — this is what fixes custom domains: the cloudId
+ * comes from the MCP server itself, never from a classic-REST lookup the
+ * MCP-audience token cannot reach.
+ */
+export async function fetchAccessibleSitesViaMcp(
+  deps: HttpDeps,
+  access: string,
+): Promise<AccessibleSite[]> {
+  const text = await mcpCallToolRaw(
+    deps,
+    newSession(),
+    access,
+    "getAccessibleAtlassianResources",
+    {},
+  );
+  const body = parseJsonLoose(text);
+  const items = asArray(body) ?? asArray(get(body, "results"));
+  if (items === undefined) {
+    throw new AtlassianError(
+      `could not list accessible Atlassian sites via MCP: ${truncate(text, 200)}`,
+    );
+  }
+  const sites: AccessibleSite[] = [];
+  for (const item of items) {
+    const id = asString(get(item, "id"));
+    const url = asString(get(item, "url"));
+    if (id === undefined || url === undefined) continue;
+    sites.push({ id, url, name: asString(get(item, "name")) ?? url });
+  }
+  return sites;
+}
+
+/**
+ * Token-provenance router: MCP-minted tokens carry the DCR `clientId`; legacy
+ * self-registered-3LO tokens do not (their client lives in config.json). Each
+ * kind is only valid against its own transport (RFC 8707 audience binding).
+ */
+function useClassicRest(): boolean {
+  const auth = readAuth();
+  return auth !== undefined && auth.clientId === undefined;
 }
 
 /** Compact error out of a Jira/Confluence error body. */
@@ -436,7 +735,9 @@ export function truncate(text: string, max = 1500): string {
 }
 
 // ---------------------------------------------------------------------------
-// Jira ops
+// Jira ops — MCP tools by default; classic REST only on the legacy3lo path.
+// MCP tool names/arg shapes follow github.com/atlassian/atlassian-mcp-server;
+// a live pilot against mcp.atlassian.com must confirm them (see README).
 // ---------------------------------------------------------------------------
 
 const JIRA_SEARCH_FIELDS = "summary,status,assignee,issuetype,priority,updated";
@@ -451,15 +752,9 @@ function wikiPath(auth: StoredAuth, rest: string): string {
   return `/ex/confluence/${auth.cloudId}/wiki/rest/api${rest}`;
 }
 
-export async function jiraSearch(deps: HttpDeps, jql: string, limit: number): Promise<string> {
-  const query = new URLSearchParams({
-    jql,
-    maxResults: String(limit),
-    fields: JIRA_SEARCH_FIELDS,
-  });
-  const result = await apiRequest(deps, "GET", (auth) => jiraPath(auth, `/search/jql?${query}`));
-  if (result.status !== 200) throw apiError("Jira search", result);
-  const issues = asArray(get(result.body, "issues")) ?? [];
+/** Compact one-line-per-issue rendering of a Jira search result body. */
+function renderIssueSearch(body: unknown): string {
+  const issues = asArray(get(body, "issues")) ?? [];
   if (issues.length === 0) return "no issues match";
   const lines = issues.map((issue) => {
     const key = asString(get(issue, "key")) ?? "?";
@@ -475,13 +770,29 @@ export async function jiraSearch(deps: HttpDeps, jql: string, limit: number): Pr
   return [`${issues.length} issue(s)`, ...lines].join("\n");
 }
 
-export async function jiraGetIssue(deps: HttpDeps, key: string): Promise<string> {
-  const result = await apiRequest(deps, "GET", (auth) =>
-    jiraPath(auth, `/issue/${encodeURIComponent(key)}?fields=${JIRA_ISSUE_FIELDS}`),
-  );
-  if (result.status === 404) throw new AtlassianError(`Jira issue ${key} not found`);
-  if (result.status !== 200) throw apiError(`Jira get_issue ${key}`, result);
-  const fields = get(result.body, "fields");
+export async function jiraSearch(deps: HttpDeps, jql: string, limit: number): Promise<string> {
+  if (useClassicRest()) {
+    const query = new URLSearchParams({
+      jql,
+      maxResults: String(limit),
+      fields: JIRA_SEARCH_FIELDS,
+    });
+    const result = await apiRequest(deps, "GET", (auth) => jiraPath(auth, `/search/jql?${query}`));
+    if (result.status !== 200) throw apiError("Jira search", result);
+    return renderIssueSearch(result.body);
+  }
+  const text = await mcpCallTool(deps, "searchJiraIssuesUsingJql", {
+    jql,
+    maxResults: limit,
+    fields: JIRA_SEARCH_FIELDS.split(","),
+  });
+  const body = parseJsonLoose(text);
+  return body === undefined ? truncate(text) : renderIssueSearch(body);
+}
+
+/** Compact multi-line rendering of one issue body (ADF description flattened). */
+function renderIssue(key: string, body: unknown): string {
+  const fields = get(body, "fields");
   const type = asString(get(fields, "issuetype", "name")) ?? "?";
   const status = asString(get(fields, "status", "name")) ?? "?";
   const priority = asString(get(fields, "priority", "name"));
@@ -501,6 +812,23 @@ export async function jiraGetIssue(deps: HttpDeps, key: string): Promise<string>
   return lines.join("\n");
 }
 
+export async function jiraGetIssue(deps: HttpDeps, key: string): Promise<string> {
+  if (useClassicRest()) {
+    const result = await apiRequest(deps, "GET", (auth) =>
+      jiraPath(auth, `/issue/${encodeURIComponent(key)}?fields=${JIRA_ISSUE_FIELDS}`),
+    );
+    if (result.status === 404) throw new AtlassianError(`Jira issue ${key} not found`);
+    if (result.status !== 200) throw apiError(`Jira get_issue ${key}`, result);
+    return renderIssue(key, result.body);
+  }
+  const text = await mcpCallTool(deps, "getJiraIssue", {
+    issueIdOrKey: key,
+    fields: JIRA_ISSUE_FIELDS.split(","),
+  });
+  const body = parseJsonLoose(text);
+  return body === undefined ? truncate(text) : renderIssue(key, body);
+}
+
 export interface CreateIssueArgs {
   project: string;
   summary: string;
@@ -509,16 +837,29 @@ export interface CreateIssueArgs {
 }
 
 export async function jiraCreateIssue(deps: HttpDeps, args: CreateIssueArgs): Promise<string> {
-  const fields: Record<string, unknown> = {
-    project: { key: args.project },
+  if (useClassicRest()) {
+    const fields: Record<string, unknown> = {
+      project: { key: args.project },
+      summary: args.summary,
+      issuetype: { name: args.issueType },
+    };
+    if (args.description !== undefined) fields["description"] = textToAdf(args.description);
+    const result = await apiRequest(deps, "POST", (auth) => jiraPath(auth, "/issue"), { fields });
+    if (result.status !== 201 && result.status !== 200) throw apiError("Jira create_issue", result);
+    const key = asString(get(result.body, "key")) ?? "?";
+    return `created ${key}  ${result.auth.siteUrl}/browse/${key}`;
+  }
+  const text = await mcpCallTool(deps, "createJiraIssue", {
+    projectKey: args.project,
+    issueTypeName: args.issueType,
     summary: args.summary,
-    issuetype: { name: args.issueType },
-  };
-  if (args.description !== undefined) fields["description"] = textToAdf(args.description);
-  const result = await apiRequest(deps, "POST", (auth) => jiraPath(auth, "/issue"), { fields });
-  if (result.status !== 201 && result.status !== 200) throw apiError("Jira create_issue", result);
-  const key = asString(get(result.body, "key")) ?? "?";
-  return `created ${key}  ${result.auth.siteUrl}/browse/${key}`;
+    ...(args.description !== undefined ? { description: args.description } : {}),
+  });
+  const key = asString(get(parseJsonLoose(text), "key"));
+  const siteUrl = readAuth()?.siteUrl;
+  return key !== undefined && siteUrl !== undefined
+    ? `created ${key}  ${siteUrl}/browse/${key}`
+    : `created issue: ${truncate(text, 300)}`;
 }
 
 export interface UpdateIssueArgs {
@@ -540,28 +881,28 @@ export async function jiraUpdateIssue(
       "update_issue: nothing to update — pass summary, description, or fields",
     );
   }
-  const result = await apiRequest(
-    deps,
-    "PUT",
-    (auth) => jiraPath(auth, `/issue/${encodeURIComponent(key)}`),
-    { fields },
-  );
-  if (result.status !== 204 && result.status !== 200) {
-    throw apiError(`Jira update_issue ${key}`, result);
+  if (useClassicRest()) {
+    const result = await apiRequest(
+      deps,
+      "PUT",
+      (auth) => jiraPath(auth, `/issue/${encodeURIComponent(key)}`),
+      { fields },
+    );
+    if (result.status !== 204 && result.status !== 200) {
+      throw apiError(`Jira update_issue ${key}`, result);
+    }
+    return `updated ${key}`;
   }
+  await mcpCallTool(deps, "editJiraIssue", { issueIdOrKey: key, fields });
   return `updated ${key}`;
 }
 
-export async function jiraTransition(
-  deps: HttpDeps,
+/** Resolve a transition name-or-id against the issue's available transitions. */
+function pickTransition(
+  transitions: unknown[],
   key: string,
   transition: string,
-): Promise<string> {
-  const listing = await apiRequest(deps, "GET", (auth) =>
-    jiraPath(auth, `/issue/${encodeURIComponent(key)}/transitions`),
-  );
-  if (listing.status !== 200) throw apiError(`Jira transitions for ${key}`, listing);
-  const transitions = asArray(get(listing.body, "transitions")) ?? [];
+): { id: string; target: string } {
   const wanted = transition.toLowerCase();
   const match = transitions.find((t) => {
     const id = asString(get(t, "id"));
@@ -576,30 +917,59 @@ export async function jiraTransition(
       `no transition "${transition}" for ${key} — available: ${names.join(", ") || "none"}`,
     );
   }
-  const id = asString(get(match, "id")) ?? transition;
-  const result = await apiRequest(
-    deps,
-    "POST",
-    (auth) => jiraPath(auth, `/issue/${encodeURIComponent(key)}/transitions`),
-    { transition: { id } },
-  );
-  if (result.status !== 204 && result.status !== 200) {
-    throw apiError(`Jira transition ${key}`, result);
+  return {
+    id: asString(get(match, "id")) ?? transition,
+    target: asString(get(match, "to", "name")) ?? asString(get(match, "name")) ?? transition,
+  };
+}
+
+export async function jiraTransition(
+  deps: HttpDeps,
+  key: string,
+  transition: string,
+): Promise<string> {
+  if (useClassicRest()) {
+    const listing = await apiRequest(deps, "GET", (auth) =>
+      jiraPath(auth, `/issue/${encodeURIComponent(key)}/transitions`),
+    );
+    if (listing.status !== 200) throw apiError(`Jira transitions for ${key}`, listing);
+    const transitions = asArray(get(listing.body, "transitions")) ?? [];
+    const picked = pickTransition(transitions, key, transition);
+    const result = await apiRequest(
+      deps,
+      "POST",
+      (auth) => jiraPath(auth, `/issue/${encodeURIComponent(key)}/transitions`),
+      { transition: { id: picked.id } },
+    );
+    if (result.status !== 204 && result.status !== 200) {
+      throw apiError(`Jira transition ${key}`, result);
+    }
+    return `${key} transitioned to ${picked.target}`;
   }
-  const target = asString(get(match, "to", "name")) ?? asString(get(match, "name")) ?? transition;
-  return `${key} transitioned to ${target}`;
+  const listing = await mcpCallTool(deps, "getTransitionsForJiraIssue", { issueIdOrKey: key });
+  const transitions = asArray(get(parseJsonLoose(listing), "transitions")) ?? [];
+  const picked = pickTransition(transitions, key, transition);
+  await mcpCallTool(deps, "transitionJiraIssue", {
+    issueIdOrKey: key,
+    transition: { id: picked.id },
+  });
+  return `${key} transitioned to ${picked.target}`;
 }
 
 export async function jiraComment(deps: HttpDeps, key: string, body: string): Promise<string> {
-  const result = await apiRequest(
-    deps,
-    "POST",
-    (auth) => jiraPath(auth, `/issue/${encodeURIComponent(key)}/comment`),
-    { body: textToAdf(body) },
-  );
-  if (result.status !== 201 && result.status !== 200) {
-    throw apiError(`Jira comment on ${key}`, result);
+  if (useClassicRest()) {
+    const result = await apiRequest(
+      deps,
+      "POST",
+      (auth) => jiraPath(auth, `/issue/${encodeURIComponent(key)}/comment`),
+      { body: textToAdf(body) },
+    );
+    if (result.status !== 201 && result.status !== 200) {
+      throw apiError(`Jira comment on ${key}`, result);
+    }
+    return `commented on ${key}`;
   }
+  await mcpCallTool(deps, "addCommentToJiraIssue", { issueIdOrKey: key, commentBody: body });
   return `commented on ${key}`;
 }
 
@@ -607,23 +977,15 @@ export async function jiraComment(deps: HttpDeps, key: string, body: string): Pr
 // Confluence ops
 // ---------------------------------------------------------------------------
 
-export async function confluenceSearch(
-  deps: HttpDeps,
-  cql: string,
-  limit: number,
-): Promise<string> {
-  const query = new URLSearchParams({ cql, limit: String(limit), expand: "space,version" });
-  const result = await apiRequest(deps, "GET", (auth) =>
-    wikiPath(auth, `/content/search?${query}`),
-  );
-  if (result.status !== 200) throw apiError("Confluence search", result);
-  const results = asArray(get(result.body, "results")) ?? [];
+/** Compact one-line-per-page rendering of a CQL search result body. */
+function renderPageSearch(body: unknown): string {
+  const results = asArray(get(body, "results")) ?? [];
   if (results.length === 0) return "no content matches";
   const lines = results.map((item) => {
     const id = asString(get(item, "id")) ?? "?";
     const title = asString(get(item, "title")) ?? "";
     const space = asString(get(item, "space", "key"));
-    const when = asString(get(item, "version", "when"));
+    const when = asString(get(item, "version", "when")) ?? asString(get(item, "lastModified"));
     const spacePart = space !== undefined ? `  (${space})` : "";
     const whenPart = when !== undefined ? `  ${when.slice(0, 10)}` : "";
     return `${id}  ${title}${spacePart}${whenPart}`;
@@ -631,24 +993,61 @@ export async function confluenceSearch(
   return [`${results.length} page(s)`, ...lines].join("\n");
 }
 
-export async function confluenceGetPage(deps: HttpDeps, id: string): Promise<string> {
-  const result = await apiRequest(deps, "GET", (auth) =>
-    wikiPath(auth, `/content/${encodeURIComponent(id)}?expand=body.storage,version,space`),
-  );
-  if (result.status === 404) throw new AtlassianError(`Confluence page ${id} not found`);
-  if (result.status !== 200) throw apiError(`Confluence get_page ${id}`, result);
-  const title = asString(get(result.body, "title")) ?? "";
-  const space = asString(get(result.body, "space", "key"));
-  const version = asNumber(get(result.body, "version", "number"));
-  const when = asString(get(result.body, "version", "when"));
-  const storage = asString(get(result.body, "body", "storage", "value")) ?? "";
+export async function confluenceSearch(
+  deps: HttpDeps,
+  cql: string,
+  limit: number,
+): Promise<string> {
+  if (useClassicRest()) {
+    const query = new URLSearchParams({ cql, limit: String(limit), expand: "space,version" });
+    const result = await apiRequest(deps, "GET", (auth) =>
+      wikiPath(auth, `/content/search?${query}`),
+    );
+    if (result.status !== 200) throw apiError("Confluence search", result);
+    return renderPageSearch(result.body);
+  }
+  const text = await mcpCallTool(deps, "searchConfluenceUsingCql", { cql, limit });
+  const body = parseJsonLoose(text);
+  return body === undefined ? truncate(text) : renderPageSearch(body);
+}
+
+/** Compact page rendering; body may be storage (v1) or ADF (v2) shaped. */
+function renderPage(id: string, body: unknown): string {
+  const title = asString(get(body, "title")) ?? "";
+  const space = asString(get(body, "space", "key"));
+  const version = asNumber(get(body, "version", "number"));
+  const when =
+    asString(get(body, "version", "when")) ?? asString(get(body, "version", "createdAt"));
+  const storage =
+    asString(get(body, "body", "storage", "value")) ?? asString(get(body, "body", "view", "value"));
+  const adf = asString(get(body, "body", "atlas_doc_format", "value"));
+  const content =
+    storage !== undefined
+      ? storageToText(storage)
+      : adf !== undefined
+        ? adfToText(parseJsonLoose(adf))
+        : "";
   const lines = [
     `${id}  ${title}${space !== undefined ? `  (${space})` : ""}${version !== undefined ? `  v${version}` : ""}`,
   ];
   if (when !== undefined) lines.push(`updated: ${when.slice(0, 10)}`);
-  const text = truncate(storageToText(storage), 1500);
+  const text = truncate(content, 1500);
   if (text !== "") lines.push("---", text);
   return lines.join("\n");
+}
+
+export async function confluenceGetPage(deps: HttpDeps, id: string): Promise<string> {
+  if (useClassicRest()) {
+    const result = await apiRequest(deps, "GET", (auth) =>
+      wikiPath(auth, `/content/${encodeURIComponent(id)}?expand=body.storage,version,space`),
+    );
+    if (result.status === 404) throw new AtlassianError(`Confluence page ${id} not found`);
+    if (result.status !== 200) throw apiError(`Confluence get_page ${id}`, result);
+    return renderPage(id, result.body);
+  }
+  const text = await mcpCallTool(deps, "getConfluencePage", { pageId: id });
+  const body = parseJsonLoose(text);
+  return body === undefined ? truncate(text) : renderPage(id, body);
 }
 
 export interface CreatePageArgs {
@@ -660,20 +1059,32 @@ export interface CreatePageArgs {
 }
 
 export async function confluenceCreatePage(deps: HttpDeps, args: CreatePageArgs): Promise<string> {
-  const payload: Record<string, unknown> = {
-    type: "page",
+  if (useClassicRest()) {
+    const payload: Record<string, unknown> = {
+      type: "page",
+      title: args.title,
+      space: { key: args.space },
+      body: { storage: { value: args.body, representation: "storage" } },
+    };
+    if (args.parent !== undefined) payload["ancestors"] = [{ id: args.parent }];
+    const result = await apiRequest(deps, "POST", (auth) => wikiPath(auth, "/content"), payload);
+    if (result.status !== 200 && result.status !== 201)
+      throw apiError("Confluence create_page", result);
+    const id = asString(get(result.body, "id")) ?? "?";
+    const webui = asString(get(result.body, "_links", "webui"));
+    const link = webui !== undefined ? `  ${result.auth.siteUrl}/wiki${webui}` : "";
+    return `created page ${id} "${args.title}"${link}`;
+  }
+  const text = await mcpCallTool(deps, "createConfluencePage", {
+    spaceId: args.space,
     title: args.title,
-    space: { key: args.space },
-    body: { storage: { value: args.body, representation: "storage" } },
-  };
-  if (args.parent !== undefined) payload["ancestors"] = [{ id: args.parent }];
-  const result = await apiRequest(deps, "POST", (auth) => wikiPath(auth, "/content"), payload);
-  if (result.status !== 200 && result.status !== 201)
-    throw apiError("Confluence create_page", result);
-  const id = asString(get(result.body, "id")) ?? "?";
-  const webui = asString(get(result.body, "_links", "webui"));
-  const link = webui !== undefined ? `  ${result.auth.siteUrl}/wiki${webui}` : "";
-  return `created page ${id} "${args.title}"${link}`;
+    body: args.body,
+    ...(args.parent !== undefined ? { parentId: args.parent } : {}),
+  });
+  const id = asString(get(parseJsonLoose(text), "id"));
+  return id !== undefined
+    ? `created page ${id} "${args.title}"`
+    : `created page: ${truncate(text, 300)}`;
 }
 
 export interface UpdatePageArgs {
@@ -689,6 +1100,14 @@ export async function confluenceUpdatePage(
 ): Promise<string> {
   if (args.title === undefined && args.body === undefined) {
     throw new AtlassianError("update_page: nothing to update — pass title or body");
+  }
+  if (!useClassicRest()) {
+    await mcpCallTool(deps, "updateConfluencePage", {
+      pageId: id,
+      ...(args.title !== undefined ? { title: args.title } : {}),
+      ...(args.body !== undefined ? { body: args.body } : {}),
+    });
+    return `updated page ${id}`;
   }
   const current = await apiRequest(deps, "GET", (auth) =>
     wikiPath(auth, `/content/${encodeURIComponent(id)}?expand=version`),
