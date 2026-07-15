@@ -799,6 +799,8 @@ describe("jardopi-atlassian", () => {
       expect(dig(call, "params", "name")).toBe("searchJiraIssuesUsingJql");
       expect(dig(call, "params", "arguments", "cloudId")).toBe("cloud-1");
       expect(dig(call, "params", "arguments", "jql")).toBe("project = X");
+      // Required by the live Rovo MCP server (pilot 2026-07-14).
+      expect(dig(call, "params", "arguments", "searchResultMode")).toBe("issues");
       const text = result.content[0]?.text ?? "";
       expect(text).toContain("1 issue(s)");
       expect(text).toContain("X-1  [In Progress] Bug  Fix login bug  @Jarod");

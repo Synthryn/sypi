@@ -790,6 +790,9 @@ export async function jiraSearch(deps: HttpDeps, jql: string, limit: number): Pr
     jql,
     maxResults: limit,
     fields: JIRA_SEARCH_FIELDS.split(","),
+    // Required by the live Rovo MCP server: "issues" returns the matched
+    // issues (vs "count" = totals only, "all" = issues + counts).
+    searchResultMode: "issues",
   });
   const body = parseJsonLoose(text);
   return body === undefined ? truncate(text) : renderIssueSearch(body);
