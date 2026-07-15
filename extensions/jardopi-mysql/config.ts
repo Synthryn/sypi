@@ -1,0 +1,129 @@
+/**
+ * jardopi-mysql/config — the connection registry and prod table allowlist.
+ *
+ * Lives at `~/.pi/agent/jardopi/mysql.json` (L3: never in a user's repo).
+ * Passwords are NEVER stored here — they live in the credential store, keyed by
+ * connection name. An invalid config refuses everything rather than falling back
+ * to a permissive default.
+ */
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { Type } from "typebox";
+import type { Static } from "typebox";
+import { Value } from "typebox/value";
+import { jardopiHome, stateDir } from "../../core/index.ts";
+import type { Env, Policy } from "./gate.ts";
+
+const ConnectionSchema = Type.Object({
+  host: Type.String({ minLength: 1 }),
+  port: Type.Integer({ minimum: 1, maximum: 65535 }),
+  user: Type.String({ minLength: 1 }),
+  schema: Type.String({ minLength: 1 }),
+  /**
+   * Extra database qualifiers this connection may name, beyond `schema`.
+   *
+   * Queries here are normally written schema-qualified (`SELECT * FROM
+   * orgtable.table`), and by default only the connection's own `schema` is
+   * permitted — otherwise an allowlisted table name would reach the same-named
+   * table in any other database on the host. Widen this only deliberately, and
+   * never to reach another org.
+   */
+  schemas: Type.Optional(Type.Array(Type.String({ minLength: 1 }))),
+});
+
+const ProdSchema = Type.Object({
+  tables: Type.Array(Type.String({ minLength: 1 })),
+  overrides: Type.Optional(
+    Type.Record(
+      Type.String(),
+      Type.Object({
+        add: Type.Optional(Type.Array(Type.String({ minLength: 1 }))),
+        remove: Type.Optional(Type.Array(Type.String({ minLength: 1 }))),
+      }),
+    ),
+  ),
+});
+
+const EnvPolicySchema = Type.Object({
+  deny: Type.Optional(Type.Array(Type.String({ minLength: 1 }))),
+});
+
+export const ConfigSchema = Type.Object({
+  connections: Type.Optional(Type.Record(Type.String(), ConnectionSchema)),
+  prod: Type.Optional(ProdSchema),
+  dev: Type.Optional(EnvPolicySchema),
+  test: Type.Optional(EnvPolicySchema),
+});
+
+export type Connection = Static<typeof ConnectionSchema>;
+export type Config = Static<typeof ConfigSchema>;
+
+/** Absolute path of the config file. */
+export function configPath(): string {
+  return join(jardopiHome(), "mysql.json");
+}
+
+/** Raised when the config exists but is unusable. Callers refuse on this. */
+export class ConfigError extends Error {
+  override name = "ConfigError";
+}
+
+/**
+ * Read and validate the config. A missing file is an empty config (dev/test are
+ * usable with only a connection entry). A malformed file throws — never
+ * degrades into a permissive default.
+ */
+export function readConfig(): Config {
+  let raw: string;
+  try {
+    raw = readFileSync(configPath(), "utf8");
+  } catch {
+    return {};
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    throw new ConfigError(`${configPath()} is not valid JSON: ${message}`);
+  }
+  if (!Value.Check(ConfigSchema, parsed)) {
+    const first = [...Value.Errors(ConfigSchema, parsed)][0];
+    throw new ConfigError(`${configPath()} is invalid: ${first?.message ?? "unknown error"}`);
+  }
+  return parsed;
+}
+
+/** Write the config back, creating the directory and restricting permissions. */
+export function writeConfig(config: Config): void {
+  stateDir(".");
+  writeFileSync(configPath(), `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
+}
+
+/** Look up one connection, or undefined when it is not configured. */
+export function getConnection(config: Config, name: string): Connection | undefined {
+  return config.connections?.[name];
+}
+
+/** Database qualifiers a connection's queries may name: its own schema, plus
+ * any deliberately configured extras. */
+export function schemasFor(conn: Connection): string[] {
+  return [conn.schema, ...(conn.schemas ?? [])];
+}
+
+/**
+ * Resolve the effective policy for a connection.
+ *
+ * prod → allowlist (shared `prod.tables` plus per-connection add/remove).
+ * dev/test → open, minus an optional deny list.
+ */
+export function policyFor(config: Config, name: string, env: Env): Policy {
+  if (env === "prod") {
+    const base = config.prod?.tables ?? [];
+    const override = config.prod?.overrides?.[name];
+    const removed = new Set(override?.remove ?? []);
+    const allow = [...base.filter((t) => !removed.has(t)), ...(override?.add ?? [])];
+    return { kind: "allowlist", allow };
+  }
+  return { kind: "open", deny: config[env]?.deny ?? [] };
+}

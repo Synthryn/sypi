@@ -298,9 +298,25 @@ function resultDiff(result: AgentToolResult<unknown>): string | undefined {
   return typeof diff === "string" ? diff : undefined;
 }
 
+/**
+ * Names of built-ins another extension already overrides (source !== "builtin").
+ * Pi refuses a second registration of the same tool name, so those are skipped —
+ * e.g. jardopi-hashline owns `edit`.
+ */
+export function ownedBuiltins(
+  all: ReadonlyArray<{ name: string; sourceInfo: { source: string } }>,
+): Set<string> {
+  return new Set(all.filter((t) => t.sourceInfo.source !== "builtin").map((t) => t.name));
+}
+
 /** Re-register one built-in with the compact renderer, inheriting everything else. */
-function override<P extends TSchema, D>(pi: ExtensionAPI, def: ToolDefinition<P, D>): void {
+function override<P extends TSchema, D>(
+  pi: ExtensionAPI,
+  owned: ReadonlySet<string>,
+  def: ToolDefinition<P, D>,
+): void {
   const name = def.name;
+  if (owned.has(name)) return; // another extension already owns this built-in
   pi.registerTool<P, D>({
     ...def,
     renderShell: "self",
@@ -325,11 +341,12 @@ function override<P extends TSchema, D>(pi: ExtensionAPI, def: ToolDefinition<P,
 
 export default function jardopiTools(pi: ExtensionAPI): void {
   const cwd = process.cwd();
-  override(pi, createReadToolDefinition(cwd));
-  override(pi, createGrepToolDefinition(cwd));
-  override(pi, createFindToolDefinition(cwd));
-  override(pi, createLsToolDefinition(cwd));
-  override(pi, createWriteToolDefinition(cwd));
-  override(pi, createEditToolDefinition(cwd));
-  override(pi, createBashToolDefinition(cwd));
+  const owned = ownedBuiltins(pi.getAllTools());
+  override(pi, owned, createReadToolDefinition(cwd));
+  override(pi, owned, createGrepToolDefinition(cwd));
+  override(pi, owned, createFindToolDefinition(cwd));
+  override(pi, owned, createLsToolDefinition(cwd));
+  override(pi, owned, createWriteToolDefinition(cwd));
+  override(pi, owned, createEditToolDefinition(cwd));
+  override(pi, owned, createBashToolDefinition(cwd));
 }
