@@ -7,8 +7,10 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { SelectListTheme } from "@earendil-works/pi-tui";
 import { describe, expect, it } from "vitest";
-import { createHarness } from "../../test/harness.ts";
+import { createHarness, type Harness } from "../../test/harness.ts";
 import { findOrdnaRoot, readConfig } from "./config.ts";
 import { parseTask, serializeTask } from "./frontmatter.ts";
 import {
@@ -24,7 +26,12 @@ import {
   utcToday,
 } from "./store.ts";
 import { parseYamlBlock } from "./yaml.ts";
-import extension from "./index.ts";
+import extension, {
+  BOARD_HINT,
+  type BoardAction,
+  buildTaskRows,
+  createTaskBoard,
+} from "./index.ts";
 
 const CONFIG_YAML = `# Ordna config — all keys optional.
 storage: file
@@ -358,12 +365,125 @@ describe("tasks tool + /tasks command", () => {
     expect(last?.level).toBe("info");
   });
 
-  it("/tasks command reports usage on bare invoke and warns on bad flags", async () => {
+  it("/tasks help reports usage; bad flags still warn", async () => {
     const h = createHarness({ cwd: makeProject() });
     await h.load(extension);
-    await h.runCommand("tasks", "");
+    await h.runCommand("tasks", "help");
     expect(h.notifications.at(-1)?.message).toContain("/tasks list");
     await h.runCommand("tasks", "create no title -x bad");
     expect(h.notifications.at(-1)?.level).toBe("warning");
+  });
+
+  it("bare /tasks falls back to USAGE when there is no interactive UI", async () => {
+    const h = createHarness({ cwd: makeProject() });
+    await h.load(extension);
+    h.hasUI = false;
+    await h.runCommand("tasks", "");
+    expect(h.notifications.at(-1)?.message).toContain("/tasks list");
+  });
+});
+
+// ── T-109: /tasks board-on-enter ────────────────────────────────────────────
+
+/** Identity SelectListTheme so the board renders without an initialized theme. */
+const FAKE_LIST_THEME: SelectListTheme = {
+  selectedPrefix: (t) => t,
+  selectedText: (t) => t,
+  description: (t) => t,
+  scrollInfo: (t) => t,
+  noMatch: (t) => t,
+};
+
+/**
+ * A ctx whose `ui.custom` resolves each queued board action in turn (undefined
+ * once the queue is empty, i.e. esc/cancel), so `/tasks`'s board loop is
+ * drivable end-to-end. `ui.input` stays bound to the harness's input queue.
+ */
+function boardCtx(h: Harness, actions: readonly (BoardAction | undefined)[]): ExtensionContext {
+  const queue = [...actions];
+  const base = h.ctx as unknown as Record<string, unknown>;
+  const ui = base["ui"] as Record<string, unknown>;
+  return {
+    ...base,
+    ui: { ...ui, custom: async () => (queue.length > 0 ? queue.shift() : undefined) },
+  } as unknown as ExtensionContext;
+}
+
+describe("/tasks board (T-109)", () => {
+  it("builds board rows from every task, showing id/status/title", () => {
+    const store = openStore(makeProject());
+    createTask(store, { title: "First task", priority: "high" });
+    createTask(store, { title: "Second", status: "doing" });
+    const rows = buildTaskRows(listTasks(store));
+    expect(rows.map((r) => r.label)).toEqual(["T-001 todo !high First task", "T-002 doing Second"]);
+  });
+
+  it("maps enter/c/m/a/esc to show/create/move/assign/cancel on the hovered row", () => {
+    const items = [
+      { value: "T-001", label: "T-001 todo First" },
+      { value: "T-002", label: "T-002 todo Second" },
+    ];
+    const results: Array<BoardAction | undefined> = [];
+    const board = createTaskBoard(items, FAKE_LIST_THEME, (r) => results.push(r));
+    expect(board.render(80).at(-1)).toBe(BOARD_HINT);
+    board.handleInput?.("c"); // create — no hovered-row requirement
+    board.handleInput?.("m"); // move on the hovered (first) row
+    board.handleInput?.("a"); // assign on the hovered row
+    board.handleInput?.("\r"); // enter → show (SelectList confirm)
+    board.handleInput?.(""); // esc → cancel
+    expect(results).toEqual([
+      { kind: "create" },
+      { kind: "move", id: "T-001" },
+      { kind: "assign", id: "T-001" },
+      { kind: "show", id: "T-001" },
+      undefined,
+    ]);
+  });
+
+  it("bare /tasks with a 'show' board action notifies that task's full detail", async () => {
+    const root = makeProject();
+    const h = createHarness({ cwd: root });
+    await h.load(extension);
+    const store = openStore(root);
+    createTask(store, { title: "First task", priority: "high" });
+
+    await h.commands.get("tasks")?.handler("", boardCtx(h, [{ kind: "show", id: "T-001" }]));
+    expect(h.notifications.at(-1)?.message).toContain("T-001 todo !high First task");
+  });
+
+  it("board create/move/assign each mutate the store and refresh the rows", async () => {
+    const root = makeProject();
+    const h = createHarness({ cwd: root });
+    await h.load(extension);
+    const store = openStore(root);
+    createTask(store, { title: "First task" });
+
+    h.queueInput("A new task");
+    await h.commands.get("tasks")?.handler("", boardCtx(h, [{ kind: "create" }]));
+    expect(listTasks(store).map((d) => d.meta.id)).toEqual(["T-001", "T-002"]);
+
+    h.queueInput("done");
+    await h.commands.get("tasks")?.handler("", boardCtx(h, [{ kind: "move", id: "T-001" }]));
+    expect(readTask(store, "T-001").meta.status).toBe("done");
+
+    h.queueInput("jarod");
+    await h.commands.get("tasks")?.handler("", boardCtx(h, [{ kind: "assign", id: "T-001" }]));
+    expect(readTask(store, "T-001").meta.assignee).toBe("jarod");
+
+    h.queueInput("");
+    await h.commands.get("tasks")?.handler("", boardCtx(h, [{ kind: "assign", id: "T-001" }]));
+    expect(readTask(store, "T-001").meta.assignee).toBeNull();
+  });
+
+  it("esc cancels the board with no mutation", async () => {
+    const root = makeProject();
+    const h = createHarness({ cwd: root });
+    await h.load(extension);
+    const store = openStore(root);
+    createTask(store, { title: "First task" });
+    const before = listTasks(store);
+
+    await h.commands.get("tasks")?.handler("", boardCtx(h, []));
+    expect(listTasks(store)).toEqual(before);
   });
 });

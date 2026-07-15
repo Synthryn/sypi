@@ -7,7 +7,16 @@
  * ordna (https://github.com/FreHilm/ordna, MIT).
  */
 import { type Static, Type } from "typebox";
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
+import { getSelectListTheme } from "@earendil-works/pi-coding-agent";
+import type {
+  Component,
+  SelectItem,
+  SelectListLayoutOptions,
+  SelectListTheme,
+} from "@earendil-works/pi-tui";
+import { SelectList } from "@earendil-works/pi-tui";
+import { clampLines } from "../../core/index.ts";
 import type { TaskDoc } from "./frontmatter.ts";
 import {
   assignTask,
@@ -136,6 +145,128 @@ function runOp(store: TaskStore, params: Params): string {
     }
     case "commit":
       return commitTasks(store, params.message);
+  }
+}
+
+// ── /tasks board (T-109: Convention-A board-on-enter) ───────────────────────
+
+/** One row action the board resolves to (undefined = esc/cancel). */
+export type BoardAction =
+  | { kind: "show"; id: string }
+  | { kind: "create" }
+  | { kind: "move"; id: string }
+  | { kind: "assign"; id: string };
+
+const BOARD_MAX_VISIBLE = 12;
+const BOARD_LAYOUT: SelectListLayoutOptions = {
+  minPrimaryColumnWidth: 12,
+  maxPrimaryColumnWidth: 48,
+};
+/** One-line key hint shown under the rows. */
+export const BOARD_HINT = "enter show · c create · m move · a assign · esc close";
+
+/** Board rows from the store's current tasks: value=id, label=the compact `line()` format. */
+export function buildTaskRows(docs: readonly TaskDoc[]): SelectItem[] {
+  return docs.map((doc) => ({ value: doc.meta.id, label: line(doc) }));
+}
+
+/**
+ * The board component: a `SelectList` (Enter → show the hovered task) wrapped
+ * so `c` / `m` / `a` resolve create / move / assign instead — every other key
+ * (arrows, enter, esc) delegates to the list. Mirrors `/agents`'s picker
+ * (`jardopi-subagents/index.ts`'s `createAgentPicker`).
+ */
+export function createTaskBoard(
+  items: SelectItem[],
+  listTheme: SelectListTheme,
+  done: (action: BoardAction | undefined) => void,
+): Component {
+  const list = new SelectList(items, BOARD_MAX_VISIBLE, listTheme, BOARD_LAYOUT);
+  list.onSelect = (item): void => {
+    done({ kind: "show", id: item.value });
+  };
+  list.onCancel = (): void => {
+    done(undefined);
+  };
+  return {
+    render(width: number): string[] {
+      return clampLines([...list.render(width), BOARD_HINT], width);
+    },
+    handleInput(data: string): void {
+      if (data === "c") {
+        done({ kind: "create" });
+        return;
+      }
+      if (data === "m" || data === "a") {
+        const item = list.getSelectedItem();
+        if (item !== null) done({ kind: data === "m" ? "move" : "assign", id: item.value });
+        return;
+      }
+      list.handleInput(data);
+    },
+    invalidate(): void {
+      list.invalidate();
+    },
+  };
+}
+
+/**
+ * Bare `/tasks` (interactive): open the board, loop until Esc. Enter shows a
+ * task's full detail; `c`/`m`/`a` create/move/assign then refresh the rows in
+ * place (re-fetching `listTasks`), matching the `/agents` board-on-enter
+ * convention (T-089: `overlay:false` anchors in place of the editor).
+ */
+async function runBoard(store: TaskStore, ctx: ExtensionCommandContext): Promise<void> {
+  for (;;) {
+    const rows = buildTaskRows(listTasks(store));
+    const action = await ctx.ui.custom<BoardAction | undefined>(
+      (_tui, _theme, _keybindings, done) => createTaskBoard(rows, getSelectListTheme(), done),
+      { overlay: false },
+    );
+    if (action === undefined) return;
+    if (action.kind === "show") {
+      try {
+        ctx.ui.notify(showTask(store, action.id), "info");
+      } catch (error) {
+        ctx.ui.notify((error as Error).message, "warning");
+      }
+      continue;
+    }
+    if (action.kind === "create") {
+      const title = (await ctx.ui.input("New task title"))?.trim();
+      if (title === undefined || title === "") continue;
+      try {
+        const doc = createTask(store, { title });
+        ctx.ui.notify(`${doc.meta.id} created`, "info");
+      } catch (error) {
+        ctx.ui.notify((error as Error).message, "warning");
+      }
+      continue;
+    }
+    if (action.kind === "move") {
+      const status = (await ctx.ui.input(`Move ${action.id} to status`))?.trim();
+      if (status === undefined || status === "") continue;
+      try {
+        moveTask(store, action.id, status);
+        ctx.ui.notify(`${action.id} → ${status}`, "info");
+      } catch (error) {
+        ctx.ui.notify((error as Error).message, "warning");
+      }
+      continue;
+    }
+    // action.kind === "assign" — empty input unassigns (matches commandParams'
+    // assign semantics, index.ts:230-234).
+    const name = (await ctx.ui.input(`Assign ${action.id} to (blank = unassign)`))?.trim();
+    if (name === undefined) continue;
+    try {
+      const doc = assignTask(store, action.id, name === "" ? null : name);
+      ctx.ui.notify(
+        name === "" ? `${doc.meta.id} unassigned` : `${doc.meta.id} → @${name}`,
+        "info",
+      );
+    } catch (error) {
+      ctx.ui.notify((error as Error).message, "warning");
+    }
   }
 }
 
@@ -280,8 +411,20 @@ export default function (pi: ExtensionAPI): void {
         .split(/\s+/)
         .filter((token) => token !== "");
       const [sub, ...rest] = tokens;
-      if (sub === undefined || sub === "help") {
+      if (sub === "help") {
         ctx.ui.notify(USAGE, "info");
+        return;
+      }
+      if (sub === undefined) {
+        if (!ctx.hasUI) {
+          ctx.ui.notify(USAGE, "info");
+          return;
+        }
+        try {
+          await runBoard(openStore(ctx.cwd), ctx);
+        } catch (error) {
+          ctx.ui.notify((error as Error).message, "warning");
+        }
         return;
       }
       try {
