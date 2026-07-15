@@ -3,9 +3,9 @@ import { visibleWidth } from "../../core/index.ts";
 import { createHarness } from "../../test/harness.ts";
 import extension, {
   describeTarget,
-  ownedBuiltins,
   renderCard,
   resultText,
+  SKIP,
   summarize,
   type CardInput,
   type Fg,
@@ -114,26 +114,21 @@ describe("resultText", () => {
   });
 });
 
-describe("ownedBuiltins", () => {
-  it("collects only built-ins another extension already owns", () => {
-    const owned = ownedBuiltins([
-      { name: "read", sourceInfo: { source: "builtin" } },
-      { name: "edit", sourceInfo: { source: "jardopi-hashline" } }, // hashline owns edit
-      { name: "goal", sourceInfo: { source: "jardopi-goal" } },
-    ]);
-    expect(owned.has("edit")).toBe(true);
-    expect(owned.has("read")).toBe(false); // still a native built-in → free to override
+describe("SKIP list", () => {
+  it("skips built-ins another extension owns (hashline → edit), not the rest", () => {
+    expect(SKIP.has("edit")).toBe(true);
+    expect(SKIP.has("read")).toBe(false);
   });
 });
 
 describe("extension registration (mock-loop)", () => {
-  it("overrides every built-in no other extension owns", async () => {
+  it("overrides the six free built-ins and skips edit (hashline owns it)", async () => {
     const h = createHarness();
     await h.load(extension);
-    // Nothing else is registered in the bare harness, so all seven are free.
-    for (const name of ["read", "grep", "find", "ls", "write", "edit", "bash"]) {
+    for (const name of ["read", "grep", "find", "ls", "write", "bash"]) {
       expect(h.tools.has(name)).toBe(true);
     }
+    expect(h.tools.has("edit")).toBe(false);
   });
 
   it("wires a compact, width-clamped card through renderResult", async () => {
