@@ -819,7 +819,12 @@ describe("jardopi-atlassian", () => {
                 description: "Get a Jira issue",
                 inputSchema: {
                   required: ["cloudId", "issueIdOrKey"],
-                  properties: { cloudId: {}, issueIdOrKey: {}, fields: {} },
+                  properties: {
+                    cloudId: { type: "string" },
+                    issueIdOrKey: { type: "string" },
+                    fields: { type: "array", items: { type: "string" } },
+                    expand: { type: "string" },
+                  },
                 },
               },
             ],
@@ -830,8 +835,10 @@ describe("jardopi-atlassian", () => {
       await h.runCommand("atlassian", "tools");
       const note = h.notifications.findLast((n) => n.message.includes("Atlassian MCP tools"));
       expect(note?.message).toContain("getJiraIssue");
-      expect(note?.message).toContain("required: cloudId, issueIdOrKey");
-      expect(note?.message).toContain("optional: fields");
+      // Types are shown so call sites match the exact shape (string vs array).
+      expect(note?.message).toContain("required: cloudId:string, issueIdOrKey:string");
+      expect(note?.message).toContain("fields:array<string>");
+      expect(note?.message).toContain("expand:string");
     });
 
     it("parses an SSE-framed tools/call response (multi-field events, keep-alives)", async () => {
@@ -1066,7 +1073,7 @@ describe("jardopi-atlassian", () => {
       const result = await h.callTool("atlassian", { op: "get_issue", key: "MEM-1" });
       const call = jsonBody(seen[2]);
       expect(dig(call, "params", "name")).toBe("getJiraIssue");
-      expect(dig(call, "params", "arguments", "expand")).toEqual(["changelog"]);
+      expect(dig(call, "params", "arguments", "expand")).toBe("changelog");
       const text = result.content[0]?.text ?? "";
       expect(text).toContain("Enable/disable the delegation feature."); // plain-string description
       expect(text).toContain("comments (2):");

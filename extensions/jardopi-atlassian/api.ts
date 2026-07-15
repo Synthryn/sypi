@@ -609,7 +609,23 @@ export interface McpToolSchema {
   name: string;
   description: string;
   required: readonly string[];
-  properties: readonly string[];
+  /** Each arg with its JSON-Schema type — so call sites match the exact shape. */
+  properties: ReadonlyArray<{ name: string; type: string }>;
+}
+
+/** JSON-Schema `type` of a property, coping with arrays/enums/unions. */
+function schemaType(prop: unknown): string {
+  const type = get(prop, "type");
+  if (typeof type === "string") {
+    if (type === "array") return `array<${schemaType(get(prop, "items"))}>`;
+    return type;
+  }
+  if (asArray(type) !== undefined) return stringArray(type)?.join("|") ?? "any";
+  if (asArray(get(prop, "enum")) !== undefined) return "enum";
+  if (asArray(get(prop, "anyOf")) !== undefined || asArray(get(prop, "oneOf")) !== undefined) {
+    return "union";
+  }
+  return "any";
 }
 
 async function mcpListToolsRaw(
@@ -632,12 +648,15 @@ async function mcpListToolsRaw(
     const required = (asArray(get(schema, "required")) ?? [])
       .map((entry) => asString(entry))
       .filter((entry): entry is string => entry !== undefined);
-    const propsRecord = asRecord(get(schema, "properties"));
+    const propsRecord = asRecord(get(schema, "properties")) ?? {};
     return {
       name: asString(get(tool, "name")) ?? "?",
       description: asString(get(tool, "description")) ?? "",
       required,
-      properties: propsRecord === undefined ? [] : Object.keys(propsRecord),
+      properties: Object.entries(propsRecord).map(([name, prop]) => ({
+        name,
+        type: schemaType(prop),
+      })),
     };
   });
 }
@@ -670,8 +689,13 @@ export function renderToolSchemas(tools: readonly McpToolSchema[]): string {
   const lines = tools
     .toSorted((a, b) => a.name.localeCompare(b.name))
     .map((tool) => {
-      const req = tool.required.length > 0 ? tool.required.join(", ") : "(none)";
-      const opt = tool.properties.filter((prop) => !tool.required.includes(prop));
+      const reqProps = tool.required.map(
+        (name) => `${name}:${tool.properties.find((p) => p.name === name)?.type ?? "any"}`,
+      );
+      const req = reqProps.length > 0 ? reqProps.join(", ") : "(none)";
+      const opt = tool.properties
+        .filter((prop) => !tool.required.includes(prop.name))
+        .map((prop) => `${prop.name}:${prop.type}`);
       const optPart = opt.length > 0 ? `\n    optional: ${opt.join(", ")}` : "";
       return `• ${tool.name}\n    required: ${req}${optPart}`;
     });
@@ -954,7 +978,8 @@ export async function jiraGetIssue(deps: HttpDeps, key: string): Promise<string>
     issueIdOrKey: key,
     fields: JIRA_ISSUE_FIELDS.split(","),
     // changelog carries the status-transition history (who approved/moved it).
-    expand: ["changelog"],
+    // `expand` is a comma-separated STRING here, not an array (server-validated).
+    expand: "changelog",
   });
   const body = parseJsonLoose(text);
   return body === undefined ? truncate(text) : renderIssue(key, body);
