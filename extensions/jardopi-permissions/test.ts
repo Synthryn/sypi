@@ -37,6 +37,14 @@ function fuckitEntries(h: Harness): unknown[] {
   return h.entries.filter((e) => e.customType === "jardopi.fuckit").map((e) => e.data);
 }
 
+/** Seed the profile rulesets, point a profile at its same-named ruleset, and activate it. */
+async function activate(profile: "personal" | "work"): Promise<void> {
+  seedRulesets();
+  writeProfile({ name: profile, permissions: profile });
+  const { setActiveProfile } = await import("../../core/index.ts");
+  setActiveProfile(profile);
+}
+
 describe("jardopi-permissions", () => {
   let h: Harness;
 
@@ -473,49 +481,22 @@ describe("jardopi-permissions", () => {
       expect(second?.reason).toContain('ruleset "default"');
     });
 
-    it("explicit allow rules still allow guard-dangerous commands (user decision)", async () => {
-      writeRules([{ action: "allow", tool: "bash", command: "git push*" }]);
-      const result = await h.emitToolCall({
-        toolName: "bash",
-        toolCallId: "t1",
-        input: { command: "git push --force" },
-      });
-      expect(result).toBeUndefined();
-    });
-
-    it("enforceOnAllow: a blanket allow still hard-denies guard-dangerous bash (work profile)", async () => {
+    it("the global floor hard-denies a catastrophe even under a blanket allow (T-093)", async () => {
       writeRules([{ action: "allow" }]);
-      writeFileSync(guardConfigPath("default"), JSON.stringify({ enforceOnAllow: true }));
-      // Safe commands pass through the blanket allow with no prompt.
+      // No prompt is queued: the floor is a hard deny, not an ask.
+      for (const command of ["rm -rf /", "git push --force", "git push origin :main"]) {
+        const result = await h.emitToolCall({
+          toolName: "bash",
+          toolCallId: command,
+          input: { command },
+        });
+        expect(result?.block, command).toBe(true);
+        expect(result?.reason, command).toContain("safety floor");
+      }
+      // A non-catastrophic command still flows through the blanket allow.
       expect(
-        await h.emitToolCall({ toolName: "bash", toolCallId: "t0", input: { command: "echo hi" } }),
+        await h.emitToolCall({ toolName: "bash", toolCallId: "ok", input: { command: "echo hi" } }),
       ).toBeUndefined();
-      // Destructive-to-remote git is blocked with the guard reason (no prompt queued).
-      const forced = await h.emitToolCall({
-        toolName: "bash",
-        toolCallId: "t1",
-        input: { command: "git push -f origin main" },
-      });
-      expect(forced?.block).toBe(true);
-      expect(forced?.reason).toContain("guard");
-      expect(forced?.reason).toContain("git push --force");
-      const deleted = await h.emitToolCall({
-        toolName: "bash",
-        toolCallId: "t2",
-        input: { command: "git push origin :main" },
-      });
-      expect(deleted?.block).toBe(true);
-      expect(deleted?.reason).toContain("git push :ref");
-    });
-
-    it("enforceOnAllow off: a blanket allow never runs the guard (default)", async () => {
-      writeRules([{ action: "allow" }]);
-      const forced = await h.emitToolCall({
-        toolName: "bash",
-        toolCallId: "t1",
-        input: { command: "git push -f" },
-      });
-      expect(forced).toBeUndefined();
     });
 
     it("guard config on the active ruleset disables a pattern", async () => {
@@ -533,6 +514,69 @@ describe("jardopi-permissions", () => {
       expect(result?.block).toBe(true);
       expect(result?.reason).toContain("no interactive UI");
       expect(result?.reason).not.toContain("dangerous");
+    });
+  });
+
+  describe("profiles + global floor (T-093)", () => {
+    it("personal is a loose blanket allow — ordinary commands flow with no prompt", async () => {
+      await activate("personal");
+      // No select queued: if this asked, it would be a footgun.
+      for (const command of ["git commit -m wip", "npm test", "rm -rf node_modules"]) {
+        expect(
+          await h.emitToolCall({ toolName: "bash", toolCallId: command, input: { command } }),
+        ).toBeUndefined();
+      }
+    });
+
+    it("the floor still blocks a catastrophe under personal", async () => {
+      await activate("personal");
+      const result = await h.emitToolCall({
+        toolName: "bash",
+        toolCallId: "t1",
+        input: { command: "rm -rf /" },
+      });
+      expect(result?.block).toBe(true);
+      expect(result?.reason).toContain("safety floor");
+    });
+
+    it("work denies a git verb and a database command, allows reads/edits", async () => {
+      await activate("work");
+      const commit = await h.emitToolCall({
+        toolName: "bash",
+        toolCallId: "t1",
+        input: { command: "git commit -m wip" },
+      });
+      expect(commit?.block).toBe(true);
+      expect(commit?.reason).toContain('ruleset "work"');
+      const db = await h.emitToolCall({
+        toolName: "bash",
+        toolCallId: "t2",
+        input: { command: "psql -c 'drop table users'" },
+      });
+      expect(db?.block).toBe(true);
+      // Reads and non-git/db shell run with no prompt.
+      expect(
+        await h.emitToolCall({ toolName: "read", toolCallId: "t3", input: { path: "/repo/x.ts" } }),
+      ).toBeUndefined();
+      expect(
+        await h.emitToolCall({
+          toolName: "bash",
+          toolCallId: "t4",
+          input: { command: "cat README.md" },
+        }),
+      ).toBeUndefined();
+    });
+
+    it("the floor still blocks a catastrophe under work, past its trailing allow", async () => {
+      await activate("work");
+      // `rm -rf /` matches no deny rule, hits the trailing allow, then the floor.
+      const result = await h.emitToolCall({
+        toolName: "bash",
+        toolCallId: "t1",
+        input: { command: "rm -rf /" },
+      });
+      expect(result?.block).toBe(true);
+      expect(result?.reason).toContain("safety floor");
     });
   });
 
@@ -612,38 +656,69 @@ describe("jardopi-permissions", () => {
   });
 });
 
-// Formerly the `jardopi install` CLI seeded the roster rulesets (ported per T-081).
 describe("jardopi-permissions ruleset seeding (session_start)", () => {
-  it("seeds roster + profile rulesets on first session, loadable as rules", async () => {
+  it("seeds exactly personal + work on first session (roles are retired)", async () => {
     const h = createHarness();
     await h.load(extension);
     await h.emit("session_start", {});
 
-    for (const name of ["readonly", "default", "git", "personal", "work"]) {
-      expect(existsSync(rulesetPath(name))).toBe(true);
+    expect(existsSync(rulesetPath("personal"))).toBe(true);
+    expect(existsSync(rulesetPath("work"))).toBe(true);
+    // Retired role rulesets are no longer seeded.
+    for (const name of ["readonly", "default", "git"]) {
+      expect(existsSync(rulesetPath(name)), name).toBe(false);
     }
-    // Comment lines survive; the JSONL rules parse (readonly denies write).
-    expect(loadRuleset("readonly")).toContainEqual({ action: "deny", tool: "write" });
-    // personal denies the footguns; work blanket-allows.
-    expect(loadRuleset("personal")).toContainEqual({
-      action: "deny",
-      tool: "bash",
-      command: "git push**--force**",
-    });
-    expect(loadRuleset("work")).toEqual([{ action: "allow" }]);
-    // work opts into enforceOnAllow so its blanket allow still runs the guard.
-    expect(JSON.parse(readFileSync(guardConfigPath("work"), "utf8"))).toEqual({
-      enforceOnAllow: true,
-    });
+    // personal is a blanket allow; work denies job-danger commands then allows.
+    expect(loadRuleset("personal")).toEqual([{ action: "allow" }]);
+    const work = loadRuleset("work");
+    expect(work).toContainEqual({ action: "deny", tool: "bash", command: "git push**" });
+    expect(work).toContainEqual({ action: "deny", tool: "bash", command: "psql**" });
+    expect(work.at(-1)).toEqual({ action: "allow" });
+    // No guard-config files are seeded any more (enforceOnAllow is gone).
+    expect(existsSync(guardConfigPath("work"))).toBe(false);
   });
 
   it("never overwrites an edited ruleset on a later session", async () => {
     const h = createHarness();
     seedRulesets();
-    writeFileSync(rulesetPath("readonly"), '{"action":"deny"}\n');
+    // A hand-edited personal ruleset matches neither the old nor the new seed.
+    writeFileSync(rulesetPath("personal"), '{"action":"deny"}\n');
     await h.load(extension);
     await h.emit("session_start", {});
 
-    expect(readFileSync(rulesetPath("readonly"), "utf8")).toBe('{"action":"deny"}\n');
+    expect(readFileSync(rulesetPath("personal"), "utf8")).toBe('{"action":"deny"}\n');
+  });
+
+  it("migrates a pre-T-093 machine: rewrites blanket-allow work, drops guard.json + dead roles", async () => {
+    const h = createHarness();
+    // Reproduce the exact pre-T-093 on-disk seeds byte-for-byte.
+    writeFileSync(
+      rulesetPath("work"),
+      "# jardopi seed: work profile — trusted, no prompts; guard blocks destructive-to-remote git.\n" +
+        '{"action":"allow"}\n',
+    );
+    writeFileSync(
+      guardConfigPath("work"),
+      `${JSON.stringify({ enforceOnAllow: true }, null, 2)}\n`,
+    );
+    writeFileSync(
+      rulesetPath("default"),
+      "# jardopi seed: default ruleset — deny catastrophic, ask for the rest\n" +
+        "# (the jardopi-permissions semantic guard layers on top).\n" +
+        '{"action":"deny","tool":"bash","command":"git push**--force**"}\n' +
+        '{"action":"deny","tool":"bash","command":"rm -rf /**"}\n',
+    );
+    await h.load(extension);
+    await h.emit("session_start", {});
+
+    // The old blanket-allow work seed is replaced by the strict deny-list.
+    expect(loadRuleset("work")).toContainEqual({
+      action: "deny",
+      tool: "bash",
+      command: "git push**",
+    });
+    // The stray guard config and the retired default role ruleset are removed.
+    expect(existsSync(guardConfigPath("work"))).toBe(false);
+    expect(existsSync(rulesetPath("default"))).toBe(false);
   });
 });

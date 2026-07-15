@@ -34,7 +34,7 @@ describe("core/profile", () => {
     expect(profile?.name).toBe("work");
     expect(profile?.model).toBe("anthropic/claude");
     expect(rulesetFor(profile)).toBe("strict");
-    expect(rulesetFor(undefined)).toBe("default");
+    expect(rulesetFor(undefined)).toBe("personal");
     expect(listProfiles()).toContain("work");
   });
 
