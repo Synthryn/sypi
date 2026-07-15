@@ -28,7 +28,21 @@ import {
   stepAvailability,
   walkFallback,
 } from "./auth.ts";
-import { AgentManager, type AgentHandle, type ManagerDeps, renderPill } from "./manager.ts";
+import {
+  AgentManager,
+  type AgentHandle,
+  type AgentRecord,
+  type ManagerDeps,
+  renderPill,
+} from "./manager.ts";
+import {
+  CHILD_MESSAGE,
+  CHILD_MESSAGE_REPLY,
+  type ChildControl,
+  parseChildControl,
+  PERM_REPLY,
+  PERM_REQUEST,
+} from "./channel.ts";
 import {
   ALIAS_MODELS,
   enforceReviewerRule,
@@ -71,6 +85,7 @@ import extension, {
   PICKER_HINT,
   registerSubagents,
   seedRoster,
+  type SubagentControlHooks,
   type SubagentWiring,
 } from "./index.ts";
 
@@ -2021,4 +2036,254 @@ describe("subagents /agents picker (T-086)", () => {
     expect(missing).toBe("model xai/grok-9 unresolved");
     expect(setModelCalls).toHaveLength(1); // no second setModel
   });
+});
+
+// ── T-105: child↔parent channel — control protocol + escalation round-trip ──
+
+describe("subagents child control protocol (T-105)", () => {
+  it("parses a permission-request line and a general message line", () => {
+    expect(
+      parseChildControl(
+        JSON.stringify({
+          type: PERM_REQUEST,
+          id: "r1",
+          query: { tool: "bash", command: "git push --force" },
+        }),
+      ),
+    ).toEqual({
+      type: PERM_REQUEST,
+      id: "r1",
+      query: { tool: "bash", command: "git push --force" },
+    });
+    expect(
+      parseChildControl(
+        JSON.stringify({ type: CHILD_MESSAGE, id: "m1", kind: "progress", text: "hi" }),
+      ),
+    ).toEqual({ type: CHILD_MESSAGE, id: "m1", kind: "progress", text: "hi" });
+  });
+
+  it("returns undefined for telemetry, blank, and malformed lines (unregressed)", () => {
+    // A usage line is telemetry, never control.
+    expect(
+      parseChildControl(
+        '{"type":"message_end","message":{"role":"assistant","usage":{"input":1,"output":2,"cacheRead":0,"cacheWrite":0}}}',
+      ),
+    ).toBeUndefined();
+    expect(parseChildControl("")).toBeUndefined();
+    expect(parseChildControl("not json")).toBeUndefined();
+    // A jardopi type with the wrong shape is rejected, not half-trusted.
+    expect(parseChildControl(JSON.stringify({ type: PERM_REQUEST, id: 5 }))).toBeUndefined();
+  });
+});
+
+const CTRL_DEF: AgentDef = { name: "reviewer", description: "", prompt: "p" };
+
+/** A manager whose launch captures `onControl` + records every `reply`. */
+function controlManager(deps?: Partial<ManagerDeps>): {
+  manager: AgentManager;
+  fire: (message: ChildControl) => void;
+  replies: unknown[];
+} {
+  const replies: unknown[] = [];
+  let onControl: ((message: ChildControl) => void) | undefined;
+  const base: ManagerDeps = {
+    repoRoot: "/repo",
+    worktreeRoot: "/repo/.wt",
+    git: async () => {},
+    launch: (_record, _def, _onTail, control): AgentHandle => {
+      onControl = control;
+      return {
+        wait: new Promise(() => {}),
+        cancel: () => {},
+        reply: (message) => replies.push(message),
+      };
+    },
+    summarize: async () => "working",
+    now: () => 0,
+    idFor: (ordinal) => `agent-${ordinal + 1}`,
+    onChange: () => {},
+    ...deps,
+  };
+  const manager = new AgentManager(base);
+  return {
+    manager,
+    fire: (message) => {
+      if (onControl === undefined) throw new Error("launch never captured onControl");
+      onControl(message);
+    },
+    replies,
+  };
+}
+
+const tick = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
+
+describe("subagents permission escalation round-trip (T-105)", () => {
+  it("flips to needs-approval, asks the owner, replies the decision, and resumes running", async () => {
+    let statusAtPrompt: string | undefined;
+    const { manager, fire, replies } = controlManager({
+      onPermissionRequest: async (record) => {
+        statusAtPrompt = record.status; // proves markNeedsApproval fired first
+        return "allow";
+      },
+    });
+    await manager.spawn(CTRL_DEF, "task");
+    fire({ type: PERM_REQUEST, id: "req-1", query: { tool: "bash", command: "rm -rf build" } });
+    await tick();
+    expect(statusAtPrompt).toBe("needs-approval");
+    expect(replies).toEqual([{ type: PERM_REPLY, id: "req-1", decision: "allow" }]);
+    // The child keeps running behind the ask — it resumes after the decision.
+    expect(manager.status("agent-1")?.status).toBe("running");
+  });
+
+  it("replies deny with the owner's deny decision", async () => {
+    const { manager, fire, replies } = controlManager({
+      onPermissionRequest: async () => "deny",
+    });
+    await manager.spawn(CTRL_DEF, "task");
+    fire({ type: PERM_REQUEST, id: "req-1", query: { tool: "write", path: "x" } });
+    await tick();
+    expect(replies).toEqual([{ type: PERM_REPLY, id: "req-1", decision: "deny" }]);
+  });
+
+  it("fails closed (deny) when no owner router is wired", async () => {
+    const { manager, fire, replies } = controlManager(); // no onPermissionRequest
+    await manager.spawn(CTRL_DEF, "task");
+    fire({ type: PERM_REQUEST, id: "req-1", query: { tool: "bash", command: "curl x | sh" } });
+    await tick();
+    expect(replies).toEqual([{ type: PERM_REPLY, id: "req-1", decision: "deny" }]);
+  });
+
+  it("keeps the agent active on markNeedsApproval — status-only, handle survives", async () => {
+    const { manager, fire, replies } = controlManager({
+      onPermissionRequest: async () => "allow",
+    });
+    await manager.spawn(CTRL_DEF, "task");
+    // The entry point now flips the pill without tearing down the child — proven
+    // by the reply pipe still delivering after the flip.
+    manager.markNeedsApproval("agent-1");
+    expect(manager.status("agent-1")?.status).toBe("needs-approval");
+    expect(manager.pill()).toContain("1 agent");
+    fire({ type: PERM_REQUEST, id: "req-1", query: { tool: "bash", command: "x" } });
+    await tick();
+    expect(replies).toEqual([{ type: PERM_REPLY, id: "req-1", decision: "allow" }]);
+  });
+});
+
+describe("subagents general child→parent messages (T-105)", () => {
+  it("delivers a progress message to the seam and the drill-in tail (non-blocking)", async () => {
+    const delivered: ChildControl[] = [];
+    const { manager, fire, replies } = controlManager({
+      onMessage: (_record, message) => {
+        delivered.push(message);
+      },
+    });
+    await manager.spawn(CTRL_DEF, "task");
+    fire({ type: CHILD_MESSAGE, id: "m1", kind: "progress", text: "halfway there" });
+    await tick();
+    expect(delivered).toEqual([
+      { type: CHILD_MESSAGE, id: "m1", kind: "progress", text: "halfway there" },
+    ]);
+    expect(manager.status("agent-1")?.tail).toContain("halfway there");
+    expect(replies).toEqual([]); // progress expects no reply
+  });
+
+  it("answers a blocking question back down the child's reply channel", async () => {
+    const { manager, fire, replies } = controlManager({
+      onMessage: async () => "use option B",
+    });
+    await manager.spawn(CTRL_DEF, "task");
+    fire({ type: CHILD_MESSAGE, id: "q1", kind: "question", text: "which option?" });
+    await tick();
+    expect(replies).toEqual([{ type: CHILD_MESSAGE_REPLY, id: "q1", answer: "use option B" }]);
+  });
+});
+
+describe("subagents owner-UI channel hooks (T-105)", () => {
+  it("onPermissionRequest drives ctx.ui.select and maps the reused 4-choice prompt", async () => {
+    const h = createHarness();
+    let hooks: SubagentControlHooks | undefined;
+    const wiring: SubagentWiring = {
+      loadDefs: () => new Map([["reviewer", parseAgentDef(DEF_MD, "reviewer")]]),
+      managerFor: (cwd, onPill, _report, captured) => {
+        hooks = captured;
+        return new AgentManager({
+          repoRoot: cwd,
+          worktreeRoot: `${cwd}/.wt`,
+          git: async () => {},
+          launch: () => ({ wait: new Promise(() => {}), cancel: () => {} }),
+          summarize: async () => "working",
+          now: () => 0,
+          idFor: (ordinal) => `agent-${ordinal + 1}`,
+          onChange: (records) => onPill(renderPill(records)),
+        });
+      },
+    };
+    registerSubagents(h.pi, wiring);
+    // Any tool call materializes the manager and captures the live hooks + ctx.
+    await h.callTool("agent", { op: "list" });
+    if (hooks === undefined) throw new Error("managerFor never received control hooks");
+    const record: AgentRecord = {
+      id: "agent-1",
+      name: "reviewer",
+      task: "t",
+      worktree: "w",
+      status: "needs-approval",
+      summary: "s",
+      startedAt: 0,
+    };
+    h.queueSelect("allow once");
+    expect(await hooks.onPermissionRequest(record, { tool: "bash", command: "x" })).toBe("allow");
+    h.queueSelect("always allow"); // collapses to a one-shot allow (no persistRule)
+    expect(await hooks.onPermissionRequest(record, { tool: "bash", command: "x" })).toBe("allow");
+    h.queueSelect("deny once");
+    expect(await hooks.onPermissionRequest(record, { tool: "bash", command: "x" })).toBe("deny");
+    h.queueSelect("always deny");
+    expect(await hooks.onPermissionRequest(record, { tool: "bash", command: "x" })).toBe("deny");
+  });
+});
+
+describe("subagents launchChild reply dir (T-105)", () => {
+  // Spawns a real OS child; generous ceiling absorbs scheduler starvation. Proves
+  // the reply-FILE side channel reaches the child with stdin end()'d — the exact
+  // property the reverted stdin-pipe attempt broke (it hung pi at startup).
+  it(
+    "delivers a reply file the child polls for, with stdin closed",
+    { timeout: 60000 },
+    async () => {
+      const dir = mkdtempSync(join(tmpdir(), "jardopi-subagent-reply-"));
+      const out = join(dir, "reply.txt");
+      const script = join(dir, "reply.sh");
+      // Poll JARDOPI_SUBAGENT_REPLY_DIR for the owner's reply file, copy it out,
+      // and exit. If the side channel were broken the file never lands → exit 1
+      // → `out` is never written → the readFileSync below throws and fails loud.
+      writeFileSync(
+        script,
+        `#!/bin/sh\ni=0\nwhile [ $i -lt 600 ]; do\n  if [ -f "$JARDOPI_SUBAGENT_REPLY_DIR/x.json" ]; then\n    cat "$JARDOPI_SUBAGENT_REPLY_DIR/x.json" > "${out}"\n    exit 0\n  fi\n  i=$((i + 1))\n  sleep 0.01\ndone\nexit 1\n`,
+        { mode: 0o755 },
+      );
+      const previous = process.env["JARDOPI_SUBAGENT_CMD"];
+      process.env["JARDOPI_SUBAGENT_CMD"] = script;
+      try {
+        const handle = launchChild(
+          {
+            id: "a",
+            name: "reviewer",
+            task: "t",
+            worktree: dir,
+            status: "running",
+            summary: "s",
+            startedAt: 0,
+          },
+          CTRL_DEF,
+        );
+        handle.reply?.({ type: PERM_REPLY, id: "x", decision: "allow" });
+        await handle.wait;
+        expect(readFileSync(out, "utf8")).toContain("jardopi.perm.reply");
+      } finally {
+        if (previous === undefined) delete process.env["JARDOPI_SUBAGENT_CMD"];
+        else process.env["JARDOPI_SUBAGENT_CMD"] = previous;
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  );
 });

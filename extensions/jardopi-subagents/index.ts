@@ -17,7 +17,16 @@
  * processes; the real launch/fork paths are exercised at runtime.
  */
 import { execFile, spawn } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import type { Readable } from "node:stream";
 import { Type } from "typebox";
@@ -30,7 +39,21 @@ import type {
   SelectListTheme,
 } from "@earendil-works/pi-tui";
 import { SelectList } from "@earendil-works/pi-tui";
-import { activeProfile, CAVEMAN_ULTRA, clampLines, projectDir } from "../../core/index.ts";
+import {
+  activeProfile,
+  CAVEMAN_ULTRA,
+  clampLines,
+  projectDir,
+  stateDir,
+} from "../../core/index.ts";
+import {
+  type ChildControl,
+  type ChildMessage,
+  describeQuery,
+  parseChildControl,
+  type PermDecision,
+  type PermQuery,
+} from "./channel.ts";
 import {
   type AgentDef,
   type AgentDefDiagnostic,
@@ -58,17 +81,31 @@ import { registerUltracode } from "./ultracode.ts";
 import { type ChildAccount, parseUsageLine, UsageAccountant, type UsageReporter } from "./usage.ts";
 import { hasActive, renderWidget } from "./widget.ts";
 
+/**
+ * The live-UI seams a manager needs to service a child's channel (T-105), built
+ * in `registerSubagents` where the current session ctx lives and passed down into
+ * the manager. Absent in lifecycle tests that don't drive the channel.
+ */
+export interface SubagentControlHooks {
+  /** Escalate a child's permission ask to the owner; resolves to the decision. */
+  onPermissionRequest: (record: AgentRecord, query: PermQuery) => Promise<PermDecision>;
+  /** Deliver a general child→parent message; blocking kinds return the answer. */
+  onMessage: (record: AgentRecord, message: ChildMessage) => Promise<string | void>;
+}
+
 export interface SubagentWiring {
   loadDefs: (cwd: string) => Map<string, AgentDef>;
   /**
    * Build a manager for `cwd`. `onPill` writes the footer pill via the LIVE ctx;
    * `report` is the shared usage accountant the child launch feeds token deltas
-   * into (T-067). Fakes may take fewer params — TS allows the narrower shape.
+   * into (T-067); `hooks` are the live-UI channel seams (T-105). Fakes may take
+   * fewer params — TS allows the narrower shape.
    */
   managerFor: (
     cwd: string,
     onPill: (text: string | undefined) => void,
     report: UsageReporter,
+    hooks?: SubagentControlHooks,
   ) => AgentManager;
   /** Spawn-time model resolution (auth walk + reviewer rule); string = error. */
   resolveDef?: (def: AgentDef, ctx: ExtensionContext) => AgentDef | string;
@@ -132,17 +169,28 @@ export function buildChildPrompt(def: AgentDef): string {
 const JSON_MODE_ARGS = ["--mode", "json", "-p", "--no-session"] as const;
 
 /**
- * Split the child's JSON-mode stdout into lines: feed each line's usage to the
- * account (T-067) AND its readable activity to `onTail` (the drill-in's live
- * view, T-091). Both sinks read the SAME stream — the tail costs no extra tokens.
+ * Split the child's JSON-mode stdout into lines and dispatch each by shape
+ * (T-105): a jardopi control envelope (`parseChildControl`) routes to `onControl`
+ * and stops there; every other line feeds usage accounting (T-067) and the tail
+ * (T-091) exactly as before. Telemetry and control lines are unambiguously
+ * distinguishable by their `type`, so ordinary runs are unregressed. All sinks
+ * read the SAME stream — the tail + channel cost no extra tokens.
  */
 function consumeChildStream(
   stdout: Readable,
   account: ChildAccount | undefined,
   onTail: ((lines: readonly string[]) => void) | undefined,
+  onControl: ((message: ChildControl) => void) | undefined,
 ): void {
   let buffer = "";
   const drain = (line: string): void => {
+    if (onControl !== undefined) {
+      const control = parseChildControl(line);
+      if (control !== undefined) {
+        onControl(control);
+        return;
+      }
+    }
     const usage = parseUsageLine(line);
     if (usage !== undefined) account?.observe(usage);
     if (onTail !== undefined) {
@@ -165,19 +213,38 @@ function consumeChildStream(
   });
 }
 
+/** A control reply carries the request `id` it answers; used to name its reply
+ *  file. `undefined` for a shape with no string id (dropped — child times out). */
+function replyId(message: unknown): string | undefined {
+  if (typeof message !== "object" || message === null) return undefined;
+  const id = (message as { id?: unknown }).id;
+  return typeof id === "string" ? id : undefined;
+}
+
 /**
  * Launch a real subagent child in its worktree, prompt fed on stdin, running in
  * JSON mode so `report` can account its per-message token usage back to the
  * parent session (T-067). `report` is absent only in low-level tests.
+ *
+ * T-105 channel: the child talks UP over stdout (control envelopes on the same
+ * event stream usage/tail already read) and the owner replies DOWN via a per-
+ * child REPLY DIR — `<replyDir>/<id>.json` files the child's gate polls for. The
+ * reply dir is a side channel independent of pi's stdio, so stdin still gets
+ * `end()`'d here (pi --mode json builds the prompt only after stdin EOF — keeping
+ * it open as a reply pipe would hang the child at startup). A lost reply fails
+ * closed via the child's own request timeout, so the dir is best-effort.
  */
 export function launchChild(
   record: AgentRecord,
   def: AgentDef,
   report?: UsageReporter,
   onTail?: (lines: readonly string[]) => void,
+  onControl?: (message: ChildControl) => void,
 ): AgentHandle {
   const command = process.env["JARDOPI_SUBAGENT_CMD"] ?? "pi";
   const prompt = buildChildPrompt(def);
+  // Per-child reply dir under jardopi's global state (L3 — never the repo).
+  const replyDir = mkdtempSync(join(stateDir("subagents"), "chan-"));
   const child = spawn(command, [...JSON_MODE_ARGS, ...childArgs(def)], {
     cwd: record.worktree,
     stdio: ["pipe", "pipe", "ignore"],
@@ -187,34 +254,72 @@ export function launchChild(
       // definition. jardopi-permissions reads this to collapse a headless
       // unmatched "ask" to allow (T-104) — the child has no UI to confirm.
       JARDOPI_SUBAGENT: "1",
+      // T-105: a live reply channel exists — the child's gate can ESCALATE an ask
+      // to the owner (writing a request up its stdout, awaiting a reply file in
+      // JARDOPI_SUBAGENT_REPLY_DIR) instead of self-deciding. The distinct marker
+      // keeps the T-104 no-channel fallback intact where it isn't set.
+      JARDOPI_SUBAGENT_CHANNEL: "1",
+      JARDOPI_SUBAGENT_REPLY_DIR: replyDir,
       ...(def.model !== undefined ? { JARDOPI_AGENT_MODEL: def.model } : {}),
       ...(def.effort !== undefined ? { JARDOPI_AGENT_EFFORT: def.effort } : {}),
     },
   });
+  // Deliver the prompt, then close stdin (see the note above — the reply channel
+  // is the reply dir, NOT this pipe).
   child.stdin?.write(`${prompt}\n\n${record.task}\n`);
   child.stdin?.end();
 
   const account = report?.begin(def.name, def.model ?? "");
   if (child.stdout !== null) {
     // Always drain stdout so the child never blocks on backpressure; parse usage
-    // when accounting and surface readable activity when a tail sink is present.
-    if (account === undefined && onTail === undefined) child.stdout.resume();
-    else consumeChildStream(child.stdout, account, onTail);
+    // when accounting, surface activity when a tail sink is present, and route
+    // control envelopes when a channel handler is present.
+    if (account === undefined && onTail === undefined && onControl === undefined)
+      child.stdout.resume();
+    else consumeChildStream(child.stdout, account, onTail, onControl);
   }
+
+  const cleanup = (): void => {
+    try {
+      rmSync(replyDir, { recursive: true, force: true });
+    } catch {
+      // Dir already gone / not writable — nothing to reclaim.
+    }
+  };
 
   const wait = new Promise<{ ok: boolean }>((resolve) => {
     // `close` (not `exit`) fires after stdout has fully drained, so every usage
     // line is observed before the completion entry is appended.
     child.on("close", (code) => {
       account?.end();
+      cleanup();
       resolve({ ok: code === 0 });
     });
     child.on("error", () => {
       account?.end();
+      cleanup();
       resolve({ ok: false });
     });
   });
-  return { wait, cancel: () => child.kill() };
+  return {
+    wait,
+    cancel: () => child.kill(),
+    // Owner→child reply: drop `<replyDir>/<id>.json` for the child's gate to poll
+    // (tmp+rename so a poll never reads a half-written file). Reply pipe gone /
+    // dir cleaned ⇒ the child fails closed via its request timeout.
+    reply: (message: unknown) => {
+      const id = replyId(message);
+      if (id === undefined) return;
+      const file = join(replyDir, `${id}.json`);
+      const tmp = `${file}.tmp`;
+      try {
+        writeFileSync(tmp, JSON.stringify(message));
+        renameSync(tmp, file);
+      } catch {
+        // Child exited / dir removed — drop it; the child fails closed.
+      }
+    },
+  };
 }
 
 /**
@@ -419,16 +524,21 @@ const realWiring: SubagentWiring = {
       sessionProvider: ctx.model?.provider ?? "",
       quirks,
     }),
-  managerFor: (cwd, onPill, report) =>
+  managerFor: (cwd, onPill, report, hooks) =>
     new AgentManager({
       repoRoot: cwd,
       worktreeRoot: join(projectDir("subagents", cwd), "worktrees"),
       git: gitRunner,
-      launch: (record, def, onTail) => launchChild(record, def, report, onTail),
+      launch: (record, def, onTail, onControl) =>
+        launchChild(record, def, report, onTail, onControl),
       summarize: heuristicSummary,
       now: () => Date.now(),
       idFor: (ordinal) => `agent-${ordinal + 1}`,
       onChange: (records) => onPill(renderPill(records)),
+      // Spread (not assign undefined) so exactOptionalPropertyTypes stays happy.
+      ...(hooks === undefined
+        ? {}
+        : { onPermissionRequest: hooks.onPermissionRequest, onMessage: hooks.onMessage }),
     }),
   applyPersona: applyPersonaReal,
 };
@@ -499,11 +609,47 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
     }
     pokeWidget?.();
   };
+  // T-105 channel seams — read the CURRENT liveCtx at call time (like setPill),
+  // so a child's ask surfaces in whatever session is live now, guarded the same
+  // way. Every failure path (no live ctx, stale ctx) FAILS CLOSED: deny.
+  const controlHooks: SubagentControlHooks = {
+    onPermissionRequest: async (record, query): Promise<PermDecision> => {
+      const ctx = liveCtx;
+      if (ctx === undefined) return "deny";
+      try {
+        // Reuse jardopi-permissions' 4-choice prompt; "always" collapses to a
+        // one-shot decision (persisting a child-scoped rule is out of scope).
+        const choice = await ctx.ui.select(
+          `Subagent ${record.name} — allow ${describeQuery(query)}?`,
+          ["allow once", "deny once", "always allow", "always deny"],
+        );
+        return choice === "allow once" || choice === "always allow" ? "allow" : "deny";
+      } catch {
+        return "deny";
+      }
+    },
+    onMessage: async (record, message): Promise<string | void> => {
+      const ctx = liveCtx;
+      if (message.kind === "progress") {
+        ctx?.ui.notify(`subagent ${record.name}: ${message.text}`, "info");
+        return;
+      }
+      if (ctx === undefined) return "";
+      try {
+        if (message.kind === "confirm") {
+          return (await ctx.ui.confirm(`Subagent ${record.name}`, message.text)) ? "yes" : "no";
+        }
+        return (await ctx.ui.input(`Subagent ${record.name}: ${message.text}`)) ?? "";
+      } catch {
+        return "";
+      }
+    },
+  };
   const managerFor = (ctx: ExtensionContext): AgentManager => {
     liveCtx = ctx;
     const existing = managers.get(ctx.cwd);
     if (existing !== undefined) return existing;
-    const created = wiring.managerFor(ctx.cwd, setPill, accountant);
+    const created = wiring.managerFor(ctx.cwd, setPill, accountant, controlHooks);
     managers.set(ctx.cwd, created);
     return created;
   };

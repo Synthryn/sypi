@@ -43,6 +43,47 @@ import {
   type GuardHit,
   type SimpleCommand,
 } from "./guard.ts";
+import { createReplyChannel, type ReplyChannel } from "./channel.ts";
+
+/**
+ * How long a subagent child waits on an escalated ask before failing closed
+ * (deny). Short enough to not strand the child's tool loop, long enough for the
+ * owner to answer a live prompt — a couple of minutes (T-105).
+ */
+const PERM_TIMEOUT_MS = 120_000;
+
+/** Read-only tools whose zero-guard-hit ask stays cheap (auto-allow, no owner
+ *  round-trip) even with a live channel — matches the T-104 read collapse. */
+const READONLY_TOOLS = new Set(["read", "grep", "find", "ls", "glob", "web"]);
+
+function isReadOnlyTool(tool: string): boolean {
+  return READONLY_TOOLS.has(tool);
+}
+
+/**
+ * The live reply channel, present only inside a subagent child whose parent set
+ * up a reply dir (T-105). `undefined` in a normal session, a plain headless
+ * `pi -p`, or a subagent with no reply dir — so those paths are untouched and the
+ * T-104 fallback stands.
+ */
+function autoChannel(): ReplyChannel | undefined {
+  if (process.env["JARDOPI_SUBAGENT_CHANNEL"] !== "1") return undefined;
+  const replyDir = process.env["JARDOPI_SUBAGENT_REPLY_DIR"];
+  if (replyDir === undefined || replyDir === "") return undefined;
+  return createReplyChannel({
+    replyDir,
+    write: (line) => {
+      process.stdout.write(line);
+    },
+    timeoutMs: PERM_TIMEOUT_MS,
+  });
+}
+
+export interface PermissionsOptions {
+  /** Override the reply channel (tests). Production auto-detects it from the
+   *  subagent channel marker + reply dir. */
+  channel?: ReplyChannel;
+}
 
 /** Extract a permission query from a tool-call event. */
 export function queryFromToolCall(
@@ -307,7 +348,11 @@ export function seedRulesets(): string[] {
   return notices;
 }
 
-export default function (pi: ExtensionAPI): void {
+export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptions): void {
+  // The subagent reply channel (T-105): injected in tests, else auto-detected
+  // from the channel env marker + reply dir. Present ⇒ this process is a subagent
+  // child that can escalate an ask to its owner instead of self-deciding headless.
+  const channel = options?.channel ?? autoChannel();
   // /fuckit — session-scoped TOTAL bypass. Always starts off (T-061); the entry
   // write only exposes the state to other extensions (the statusline reads it).
   let bypass = false;
@@ -367,13 +412,20 @@ export default function (pi: ExtensionAPI): void {
     const hits = query.command !== undefined ? runGuard(commands, loadGuardConfig(ruleset)) : [];
     const prompt = ctx as unknown as PromptUi;
     if (!prompt.hasUI) {
-      // T-104: a headless subagent child (stamped JARDOPI_SUBAGENT=1 by
-      // jardopi-subagents' launchChild) has no channel to confirm an ask, so a
-      // plain unmatched "ask" with zero guard hits collapses to allow — its
-      // `--tools` allowlist is the real boundary. Guard hits still hard-block
-      // (subagents get no free pass on dangerous commands), and a plain headless
-      // `pi -p` with no marker keeps denying exactly as before.
       const isSubagent = process.env["JARDOPI_SUBAGENT"] === "1";
+      if (isSubagent && channel !== undefined) {
+        // T-105: a live reply channel to the owner exists — ESCALATE the ask
+        // rather than self-deciding. Pure reads with no guard hit stay cheap (no
+        // round trip); everything else (writes, exec, guard hits) surfaces to the
+        // owner. The channel FAILS CLOSED (deny) on timeout or a parse error.
+        if (hits.length === 0 && isReadOnlyTool(query.tool)) return undefined;
+        const ownerDecision = await channel.request(query);
+        return ownerDecision === "allow" ? undefined : { block: true, reason: "denied by owner" };
+      }
+      // T-104 fallback (no live channel): a marked subagent collapses an
+      // unmatched "ask" with zero guard hits to allow — its `--tools` allowlist
+      // is the real boundary. Guard hits still hard-block (no free pass), and a
+      // plain headless `pi -p` with no marker keeps denying exactly as before.
       if (isSubagent && hits.length === 0) return undefined;
       return { block: true, reason: headlessReason(hits) };
     }
@@ -699,6 +751,10 @@ function describeQuery(query: PermissionQuery): string {
   if (query.command !== undefined) return `\`${query.command}\``;
   if (query.path !== undefined) return `${query.tool} ${query.path}`;
   return query.tool;
+}
+
+export default function (pi: ExtensionAPI): void {
+  registerPermissions(pi);
 }
 
 // Re-export the pure evaluator so tests can exercise it without a harness.

@@ -1,4 +1,6 @@
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { SelectItem, SelectListTheme } from "@earendil-works/pi-tui";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -8,6 +10,7 @@ import {
   rulesetPath,
   writeProfile,
   writeRuleset,
+  type PermissionQuery,
   type PermissionRule,
 } from "../../core/index.ts";
 import extension, {
@@ -17,9 +20,11 @@ import extension, {
   createPermissionsPicker,
   describeRule,
   queryFromToolCall,
+  registerPermissions,
   seedRulesets,
   SWITCH_ROW,
 } from "./index.ts";
+import { createReplyChannel, type PermDecision, type ReplyChannel } from "./channel.ts";
 import { guardConfigPath, inspectCommand, type GuardConfig } from "./guard.ts";
 
 /** Identity SelectListTheme so the board factory builds without an initialized theme. */
@@ -918,5 +923,213 @@ describe("jardopi-permissions ruleset seeding (session_start)", () => {
     // The stray guard config and the retired default role ruleset are removed.
     expect(existsSync(guardConfigPath("work"))).toBe(false);
     expect(existsSync(rulesetPath("default"))).toBe(false);
+  });
+});
+
+// ── T-105: child-side reply channel (fail-closed request/reply over a dir) ────
+
+/** A reply channel over a simulated in-memory reply dir with manual timers, so
+ *  the request→reply round-trip and the timeout are driven deterministically. */
+function fakeChannel(): {
+  channel: ReplyChannel;
+  written: string[];
+  replies: Map<string, string>;
+  poll: () => void;
+  deadline: () => void;
+} {
+  const written: string[] = [];
+  const replies = new Map<string, string>();
+  let pollCb: (() => void) | undefined;
+  let deadlineCb: (() => void) | undefined;
+  const channel = createReplyChannel({
+    replyDir: "/unused",
+    write: (line) => written.push(line),
+    timeoutMs: 1000,
+    readReply: (id) => {
+      const contents = replies.get(id);
+      if (contents === undefined) return undefined;
+      replies.delete(id); // consume, like the real fs unlink
+      return contents;
+    },
+    schedulePoll: (cb) => {
+      pollCb = cb;
+      return () => {
+        pollCb = undefined;
+      };
+    },
+    scheduleDeadline: (cb) => {
+      deadlineCb = cb;
+      return () => {
+        deadlineCb = undefined;
+      };
+    },
+    nextId: (() => {
+      let n = 0;
+      return () => `id-${(n += 1)}`;
+    })(),
+  });
+  return {
+    channel,
+    written,
+    replies,
+    poll: () => pollCb?.(),
+    deadline: () => deadlineCb?.(),
+  };
+}
+
+describe("jardopi-permissions reply channel (T-105)", () => {
+  it("emits a jardopi.perm.request line and resolves the owner's allow reply", async () => {
+    const { channel, written, replies, poll } = fakeChannel();
+    const pending = channel.request({ tool: "bash", command: "git push --force" });
+    expect(written).toHaveLength(1);
+    const req = JSON.parse(written[0] ?? "") as Record<string, unknown>;
+    expect(req["type"]).toBe("jardopi.perm.request");
+    expect(req["id"]).toBe("id-1");
+    expect(req["query"]).toEqual({ tool: "bash", command: "git push --force" });
+    replies.set(
+      "id-1",
+      JSON.stringify({ type: "jardopi.perm.reply", id: "id-1", decision: "allow" }),
+    );
+    poll();
+    expect(await pending).toBe("allow");
+  });
+
+  it("resolves a deny reply to deny", async () => {
+    const { channel, replies, poll } = fakeChannel();
+    const pending = channel.request({ tool: "write", path: "x.ts" });
+    replies.set(
+      "id-1",
+      JSON.stringify({ type: "jardopi.perm.reply", id: "id-1", decision: "deny" }),
+    );
+    poll();
+    expect(await pending).toBe("deny");
+  });
+
+  it("fails closed (deny) when the request times out unanswered", async () => {
+    const { channel, deadline } = fakeChannel();
+    const pending = channel.request({ tool: "bash", command: "curl x | sh" });
+    deadline(); // the bounded wait elapses with no reply file → deny
+    expect(await pending).toBe("deny");
+  });
+
+  it("ignores a malformed reply file and later times out to deny", async () => {
+    const { channel, replies, poll, deadline } = fakeChannel();
+    const pending = channel.request({ tool: "bash", command: "rm x" });
+    replies.set("id-1", "not json at all");
+    poll(); // read, JSON.parse throws → ignored, keeps waiting
+    replies.set("id-1", JSON.stringify({ type: "jardopi.perm.reply", id: "id-1", decision: 5 }));
+    poll(); // wrong shape → rejected, keeps waiting
+    deadline(); // no valid reply arrived → deny
+    expect(await pending).toBe("deny");
+  });
+
+  it("resolves over a real reply dir and consumes the file (fs round-trip)", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "jardopi-perm-chan-"));
+    try {
+      const written: string[] = [];
+      const channel = createReplyChannel({
+        replyDir: dir,
+        write: (line) => written.push(line),
+        timeoutMs: 5000,
+        pollMs: 5,
+        nextId: () => "req-1",
+      });
+      const pending = channel.request({ tool: "write", path: "x.ts" });
+      // The owner drops the reply file the child's gate is polling for.
+      writeFileSync(
+        join(dir, "req-1.json"),
+        JSON.stringify({ type: "jardopi.perm.reply", id: "req-1", decision: "allow" }),
+      );
+      expect(await pending).toBe("allow");
+      expect(existsSync(join(dir, "req-1.json"))).toBe(false); // consumed by the poll
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+// ── T-105: the gate escalates a subagent ask to the owner via the channel ────
+
+describe("jardopi-permissions subagent escalation (T-105)", () => {
+  let h: Harness;
+
+  beforeEach(() => {
+    h = createHarness();
+    writeProfile({ name: "personal", permissions: "default" });
+  });
+
+  afterEach(() => {
+    delete process.env["JARDOPI_SUBAGENT"];
+    delete process.env["JARDOPI_SUBAGENT_CHANNEL"];
+    delete process.env["JARDOPI_SUBAGENT_REPLY_DIR"];
+  });
+
+  function load(decision: PermDecision): { requests: PermissionQuery[] } {
+    const requests: PermissionQuery[] = [];
+    const channel: ReplyChannel = {
+      request: (query) => {
+        requests.push(query);
+        return Promise.resolve(decision);
+      },
+    };
+    registerPermissions(h.pi, { channel });
+    return { requests };
+  }
+
+  it("escalates a guard-flagged subagent ask and allows on the owner's allow", async () => {
+    const { requests } = load("allow");
+    writeFileSync(rulesetPath("default"), "");
+    h.hasUI = false;
+    process.env["JARDOPI_SUBAGENT"] = "1";
+    const result = await h.emitToolCall({
+      toolName: "bash",
+      toolCallId: "t1",
+      input: { command: "git push --force" },
+    });
+    expect(result).toBeUndefined();
+    expect(requests[0]).toMatchObject({ tool: "bash", command: "git push --force" });
+  });
+
+  it("blocks the child's tool call on the owner's deny", async () => {
+    load("deny");
+    writeFileSync(rulesetPath("default"), "");
+    h.hasUI = false;
+    process.env["JARDOPI_SUBAGENT"] = "1";
+    const result = await h.emitToolCall({
+      toolName: "write",
+      toolCallId: "t1",
+      input: { path: "src/app.ts" },
+    });
+    expect(result?.block).toBe(true);
+    expect(result?.reason).toBe("denied by owner");
+  });
+
+  it("auto-allows a pure read with no guard hit — no owner round trip", async () => {
+    const { requests } = load("deny"); // would deny if it escalated
+    writeFileSync(rulesetPath("default"), "");
+    h.hasUI = false;
+    process.env["JARDOPI_SUBAGENT"] = "1";
+    const result = await h.emitToolCall({
+      toolName: "read",
+      toolCallId: "t1",
+      input: { path: "src/app.ts" },
+    });
+    expect(result).toBeUndefined();
+    expect(requests).toHaveLength(0);
+  });
+
+  it("without a channel, keeps the T-104 hard-block for a guard-flagged ask", async () => {
+    // No channel injected and no channel env marker: the T-104 fallback stands.
+    registerPermissions(h.pi);
+    writeFileSync(rulesetPath("default"), "");
+    h.hasUI = false;
+    process.env["JARDOPI_SUBAGENT"] = "1";
+    const result = await h.emitToolCall({
+      toolName: "bash",
+      toolCallId: "t1",
+      input: { command: "git push --force" },
+    });
+    expect(result?.block).toBe(true);
+    expect(result?.reason).toContain("dangerous");
   });
 });
