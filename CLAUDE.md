@@ -54,7 +54,7 @@ A change isn't done until `check` is green. Don't add an extension to the manife
 ## 5. Architecture rules (from PLAN.md — enforced here)
 
 - **L1 Independence:** an extension imports **only** `jardopi-core`. Never import another extension. Removing one must break nothing else.
-- **L2 One tool per domain:** at most one `pi.registerTool` per extension; behaviors via an `op:` param. No tool floods.
+- **L2 One tool per domain:** at most one `pi.registerTool` per extension; behaviors via an `op:` param. No tool floods. **Carve-out:** an extension may re-register Pi's _own_ built-in tools (same names) purely to restyle their rendering — this overrides, adding **zero** tools to the model's surface, so the no-floods intent holds (`jardopi-tools`).
 - **L3 Zero in-repo state:** runtime state → `pi.appendEntry()` (session) or `~/.pi/agent/jardopi/` (global). Never a user's project. (And per §1, never _this_ repo either.)
 - **L7 TS + jiti:** no build step for extensions; they're loaded as TS. Keep them dependency-free except via core (only `jardopi-memory` has runtime deps).
 - **L6 First-party identity:** on subscription-OAuth provider requests, present as that provider's official client; **never emit `jardopi`**. (Security-sensitive — get it exactly right.)

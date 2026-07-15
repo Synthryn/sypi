@@ -6,7 +6,7 @@ packaging replaced the old `extensions.json` + `jardopi` CLI). This file preserv
 the design metadata that catalog carried — build **tier** (rough dependency order)
 and each extension's **core** modules — which the `pi` manifest has no place for.
 
-All 34 extensions ship. Runtime npm deps are installed automatically by Pi when it
+All 36 extensions ship. Runtime npm deps are installed automatically by Pi when it
 installs the package (`npm install --omit=dev` in the clone); the host libraries
 (`@earendil-works/*`, `typebox`) come from `peerDependencies` and are aliased to the
 host install, never bundled.
@@ -45,6 +45,7 @@ host install, never bundled.
 | jardopi-sessions          | 4    | paths                                    | —                                   |                                                                |
 | jardopi-subagents         | 4    | perm-client, paths                       | —                                   | bundles the 14-role `agents/` roster                           |
 | jardopi-tasks             | 4    | —                                        | —                                   | reads/writes a project's own `tasks/` dir (L3 ordna exception) |
+| jardopi-tools             | 4    | width                                    | —                                   | overrides the 7 built-in tools' rendering (L2 carve-out)       |
 | jardopi-view              | 4    | markdown                                 | —                                   |                                                                |
 | jardopi-xai-oauth         | 4    | oauth-device, paths                      | —                                   |                                                                |
 

@@ -18,7 +18,10 @@
   "dependencies": {
     "@anthropic-ai/sdk": "^0.111.0",
     "@extractus/article-extractor": "^8.1.0",
+    "@napi-rs/keyring": "1.3.0",
     "fastembed": "^2.1.0",
+    "mysql2": "3.23.0",
+    "node-sql-parser": "5.4.0",
     "sqlite-vec": "^0.1.9",
     "unpdf": "^1.6.2"
   },
@@ -60,6 +63,7 @@
       "extensions/jardopi-hashline/index.ts",
       "extensions/jardopi-mcp/index.ts",
       "extensions/jardopi-memory/index.ts",
+      "extensions/jardopi-mysql/index.ts",
       "extensions/jardopi-openrouter/index.ts",
       "extensions/jardopi-permissions/index.ts",
       "extensions/jardopi-profile/index.ts",
@@ -74,6 +78,7 @@
       "extensions/jardopi-subagents/index.ts",
       "extensions/jardopi-tasks/index.ts",
       "extensions/jardopi-tool-pair-guard/index.ts",
+      "extensions/jardopi-tools/index.ts",
       "extensions/jardopi-view/index.ts",
       "extensions/jardopi-web/index.ts",
       "extensions/jardopi-xai-oauth/index.ts"
