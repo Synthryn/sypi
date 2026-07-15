@@ -21,7 +21,12 @@
  */
 import { Type, type Static } from "typebox";
 import { Check } from "typebox/value";
-import type { ExtensionAPI, ExtensionUIContext } from "@earendil-works/pi-coding-agent";
+import type {
+  ExtensionAPI,
+  ExtensionCommandContext,
+  ExtensionUIContext,
+} from "@earendil-works/pi-coding-agent";
+import { getSelectListTheme } from "@earendil-works/pi-coding-agent";
 import {
   activeProfile,
   authCodeLogin,
@@ -57,6 +62,7 @@ import {
   type HttpDeps,
 } from "./api.ts";
 import { mcpLogin } from "./auth.ts";
+import { createAtlassianBoard, describeAuthStatus } from "./board.ts";
 
 /** Injectable seams so tests run fully offline (fake fetch + fake browser redirect). */
 export interface AtlassianDeps {
@@ -295,6 +301,8 @@ async function dispatch(deps: HttpDeps, params: Params, readOnly: boolean): Prom
 }
 
 type NotifyUI = Pick<ExtensionUIContext, "notify" | "select">;
+/** The command-context slice the fast-path actions need (bare notify + hasUI). */
+type NotifyCtx = Pick<ExtensionCommandContext, "ui" | "hasUI">;
 
 /** What a login minted: tokens plus the client identity to persist with them. */
 interface MintedLogin {
@@ -397,6 +405,12 @@ async function login(
   ui.notify(`Atlassian: logged in to ${site.name} (${site.url}) — ${modeLabel}`, "info");
 }
 
+// Shared by the fast-path `logout` action and the board's `l` key (T-111).
+function performLogout(ui: NotifyUI): void {
+  clearAuth();
+  ui.notify("Atlassian: logged out (tokens cleared)", "info");
+}
+
 export function setup(pi: ExtensionAPI, deps?: AtlassianDeps): void {
   const http: HttpDeps = {
     fetchImpl: deps?.fetchImpl ?? fetch,
@@ -447,10 +461,64 @@ export function setup(pi: ExtensionAPI, deps?: AtlassianDeps): void {
   // Gate (interim work-preset stand-in): only visible once Atlassian is authed.
   if (readAuth() !== undefined) registerIfEnabled();
 
+  // Shared by the fast-path `login` action and the board's auth/step-up rows,
+  // so both paths mint tokens and report the schema-mismatch warning the same
+  // way (T-111).
+  const performLogin = async (write: boolean, ui: NotifyUI, hasUI: boolean): Promise<void> => {
+    await login(ui, hasUI, http, deps?.waitForCallback, write);
+    registerIfEnabled();
+    if (registered && registeredReadOnly !== effectiveReadOnly()) {
+      ui.notify(
+        "Atlassian: the tool schema was registered in " +
+          `${registeredReadOnly ? "read-only" : "read-write"} mode — the new scopes ` +
+          "take effect next session",
+        "warning",
+      );
+    }
+  };
+
+  // The pre-board text actions (login/logout/status/tools), unchanged in
+  // behavior — reachable as fast-path args (`/atlassian login|logout|status|
+  // tools`) and, for `login`/`status`-with-no-args, as the fallback in
+  // non-interactive contexts where a board can't be mounted (T-111).
+  const runAction = async (action: string, flags: Set<string>, ctx: NotifyCtx): Promise<void> => {
+    try {
+      if (action === "login") {
+        await performLogin(flags.has("--write"), ctx.ui, ctx.hasUI);
+      } else if (action === "logout") {
+        performLogout(ctx.ui);
+      } else if (action === "status") {
+        const auth = readAuth();
+        if (auth === undefined) {
+          ctx.ui.notify("Atlassian: not logged in — run /atlassian to log in", "info");
+        } else {
+          // Report the mode the tool actually enforces: the flag captured at
+          // registration. Fall back to a live resolve only when the tool never
+          // registered (e.g. profile-disabled), where nothing is exposed anyway.
+          const readOnly = registered ? registeredReadOnly : effectiveReadOnly();
+          ctx.ui.notify(`Atlassian: ${describeAuthStatus(auth, readOnly)}`, "info");
+        }
+      } else if (action === "tools") {
+        // Ground-truth introspection: dump the live server's tool schemas so
+        // tool-call arg shapes are fixed from the real `tools/list`, not guessed.
+        if (readAuth() === undefined) {
+          ctx.ui.notify("Atlassian: not logged in — run /atlassian first", "warning");
+        } else {
+          ctx.ui.notify(renderToolSchemas(await mcpListTools(http)), "info");
+        }
+      } else {
+        ctx.ui.notify("usage: /atlassian [--write] | logout | status | tools", "warning");
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      ctx.ui.notify(`Atlassian: ${message}`, "error");
+    }
+  };
+
   pi.registerCommand("atlassian", {
     description:
-      "Atlassian auth (auto-detects: logs in when logged out, else shows status). " +
-      "/atlassian [--write step-up] | logout | status | tools",
+      "Atlassian: bare opens a board (auth state, scopes, tools, write step-up); " +
+      "/atlassian [--write step-up] | logout | status | tools stay as fast-path args",
     handler: async (args, ctx): Promise<void> => {
       const parts = args
         .trim()
@@ -458,62 +526,51 @@ export function setup(pi: ExtensionAPI, deps?: AtlassianDeps): void {
         .filter((part) => part !== "");
       const flags = new Set(parts.filter((part) => part.startsWith("--")));
       const words = parts.filter((part) => !part.startsWith("--"));
-      // Bare /atlassian auto-detects: not logged in (or --write step-up) →
-      // browser OAuth; logged in → status. `login` stays as an explicit alias.
       const bare = words[0] ?? "";
-      const action =
-        bare !== "" ? bare : flags.has("--write") || readAuth() === undefined ? "login" : "status";
-      try {
-        if (action === "login") {
-          await login(ctx.ui, ctx.hasUI, http, deps?.waitForCallback, flags.has("--write"));
-          registerIfEnabled();
-          if (registered && registeredReadOnly !== effectiveReadOnly()) {
-            ctx.ui.notify(
-              "Atlassian: the tool schema was registered in " +
-                `${registeredReadOnly ? "read-only" : "read-write"} mode — the new scopes ` +
-                "take effect next session",
-              "warning",
-            );
-          }
-        } else if (action === "logout") {
-          clearAuth();
-          ctx.ui.notify("Atlassian: logged out (tokens cleared)", "info");
-        } else if (action === "status") {
-          const auth = readAuth();
-          if (auth === undefined) {
-            ctx.ui.notify("Atlassian: not logged in — run /atlassian to log in", "info");
-          } else {
-            const expiry =
-              auth.expires !== undefined
-                ? `, token expires ${new Date(auth.expires).toISOString()}`
-                : "";
-            // Report the mode the tool actually enforces: the flag captured at
-            // registration. Fall back to a live resolve only when the tool never
-            // registered (e.g. profile-disabled), where nothing is exposed anyway.
-            const readOnly = registered ? registeredReadOnly : effectiveReadOnly();
-            const stepUp =
-              readOnly && !tokenAllowsWrite(auth) ? " (write: /atlassian login --write)" : "";
-            const modeLabel = readOnly ? "read-only" : "read-write";
-            ctx.ui.notify(
-              `Atlassian: ${auth.siteName} (${auth.siteUrl}) — ${modeLabel}${stepUp}${expiry}`,
-              "info",
-            );
-          }
-        } else if (action === "tools") {
-          // Ground-truth introspection: dump the live server's tool schemas so
-          // tool-call arg shapes are fixed from the real `tools/list`, not guessed.
-          if (readAuth() === undefined) {
-            ctx.ui.notify("Atlassian: not logged in — run /atlassian first", "warning");
-          } else {
-            ctx.ui.notify(renderToolSchemas(await mcpListTools(http)), "info");
-          }
-        } else {
-          ctx.ui.notify("usage: /atlassian [--write] | logout | status | tools", "warning");
-        }
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        ctx.ui.notify(`Atlassian: ${message}`, "error");
+
+      if (bare !== "") {
+        await runAction(bare, flags, ctx);
+        return;
       }
+
+      // `--write` with no word is the pre-board step-up shortcut
+      // (`/atlassian --write`, no "login" typed) — keeps working as a direct
+      // fast-path, additive to the board's own step-up row (T-111).
+      if (flags.has("--write")) {
+        await runAction("login", flags, ctx);
+        return;
+      }
+
+      // Non-interactive contexts (no board possible): keep the old
+      // auto-detect text behavior — not logged in → log in, else show status.
+      if (ctx.mode !== "tui" || !ctx.hasUI) {
+        await runAction(readAuth() === undefined ? "login" : "status", flags, ctx);
+        return;
+      }
+
+      await ctx.ui.custom<undefined>(
+        (tui, _theme, _keybindings, done) =>
+          createAtlassianBoard({
+            listTheme: getSelectListTheme(),
+            readState: () => ({
+              auth: readAuth(),
+              readOnly: registered ? registeredReadOnly : effectiveReadOnly(),
+            }),
+            listTools: () => mcpListTools(http),
+            login: (write) => performLogin(write, ctx.ui, ctx.hasUI),
+            logout: () => {
+              performLogout(ctx.ui);
+            },
+            notify: (message, type) => {
+              ctx.ui.notify(message, type);
+            },
+            requestRender: () => {
+              tui.requestRender();
+            },
+            done,
+          }),
+        { overlay: false },
+      );
     },
   });
 }

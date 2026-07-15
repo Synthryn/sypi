@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import type { SelectListTheme } from "@earendil-works/pi-tui";
+import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { createHarness, type Harness } from "../../test/harness.ts";
 import {
   writeProfile,
@@ -29,9 +31,18 @@ import {
   tokenAllowsWrite,
   truncate,
   writeAuth,
+  type McpToolSchema,
   type StoredAuth,
 } from "./api.ts";
 import { MCP_METADATA_URL, READ_SCOPES, WRITE_SCOPES } from "./auth.ts";
+import {
+  buildMainRows,
+  buildScopeRows,
+  buildToolRows,
+  createAtlassianBoard,
+  describeAuthStatus,
+  type AtlassianBoardDeps,
+} from "./board.ts";
 
 const SITE = "https://acme.atlassian.net";
 
@@ -214,6 +225,45 @@ function authedSetup(
   const seen: Recorded[] = [];
   setup(h.pi, { fetchImpl: scriptedFetch(script, seen), now: () => 0, ...options?.deps });
   return { h, seen };
+}
+
+/**
+ * A ctx whose `ui.custom` records each call (factory + options) and resolves
+ * `undefined` — enough to assert the board mount shape (T-111) without
+ * exercising the factory (the board's own logic is tested directly below,
+ * mirroring `jardopi-subagents/test.ts`'s `pickerCtx`).
+ */
+function customCaptureCtx(h: Harness): {
+  ctx: ExtensionContext;
+  calls: Array<{ options: unknown }>;
+} {
+  const calls: Array<{ options: unknown }> = [];
+  const base = h.ctx as unknown as Record<string, unknown>;
+  const ui = base["ui"] as Record<string, unknown>;
+  const ctx = {
+    ...base,
+    ui: {
+      ...ui,
+      custom: (_factory: unknown, options?: unknown): Promise<undefined> => {
+        calls.push({ options });
+        return Promise.resolve(undefined);
+      },
+    },
+  } as unknown as ExtensionContext;
+  return { ctx, calls };
+}
+
+/** Identity SelectListTheme so the board renders without an initialized theme. */
+const FAKE_LIST_THEME: SelectListTheme = {
+  selectedPrefix: (t) => t,
+  selectedText: (t) => t,
+  description: (t) => t,
+  scrollInfo: (t) => t,
+  noMatch: (t) => t,
+};
+
+function fakeToolSchema(name: string): McpToolSchema {
+  return { name, description: `${name} description`, required: [], properties: [] };
 }
 
 describe("jardopi-atlassian", () => {
@@ -580,7 +630,7 @@ describe("jardopi-atlassian", () => {
       expect(readAuth()?.cloudId).toBe("cloud-b");
     });
 
-    it("resolves the cloudId of a custom-domain site (bare /atlassian auto-logs-in)", async () => {
+    it("resolves the cloudId of a custom-domain site (/atlassian login)", async () => {
       const h = createHarness();
       const seen: Recorded[] = [];
       setup(h.pi, {
@@ -600,17 +650,29 @@ describe("jardopi-atlassian", () => {
         now: () => 0,
         waitForCallback: okWaiter,
       });
-      await h.runCommand("atlassian"); // bare: not logged in → starts the OAuth flow
+      await h.runCommand("atlassian", "login");
       expect(readAuth()?.cloudId).toBe("cloud-custom");
       expect(readAuth()?.siteUrl).toBe("https://wiki.example.com");
       expect(seen[0]?.url).toBe(MCP_METADATA_URL);
     });
 
-    it("bare /atlassian shows status when already logged in (no re-auth)", async () => {
+    it("bare /atlassian in a non-interactive context falls back to auto-detect status text", async () => {
+      // No board is possible without a TUI — the pre-board auto-detect text
+      // behavior is the fallback (T-111).
       const { h, seen } = authedSetup([]);
+      h.mode = "print";
+      h.hasUI = false;
       await h.runCommand("atlassian");
       expect(h.notifications.at(-1)?.message).toContain("Acme");
       expect(seen.length).toBe(0); // no OAuth flow started
+    });
+
+    it("bare /atlassian in an interactive TUI mounts the Convention-A board", async () => {
+      const { h } = authedSetup([]);
+      const { ctx, calls } = customCaptureCtx(h);
+      await h.commands.get("atlassian")?.handler("", ctx);
+      expect(calls).toHaveLength(1);
+      expect(calls[0]?.options).toEqual({ overlay: false });
     });
 
     it("/atlassian --write steps up without typing 'login'", async () => {
@@ -692,6 +754,177 @@ describe("jardopi-atlassian", () => {
       expect(readAuth()).toBeUndefined();
       await h.runCommand("atlassian", "status");
       expect(h.notifications.at(-1)?.message).toContain("not logged in");
+    });
+  });
+
+  describe("/atlassian board (Convention-A, T-111)", () => {
+    it("buildMainRows: logged-out shows a log-in prompt, no scopes/tools rows are lost", () => {
+      const rows = buildMainRows(undefined, false);
+      expect(rows.map((r) => r.value)).toEqual(["auth", "scopes", "tools"]);
+      expect(rows[0]?.label).toBe("Not logged in");
+      expect(rows[0]?.description).toContain("log in");
+    });
+
+    it("buildMainRows: logged-in shows site/mode/expiry matching describeAuthStatus", () => {
+      const auth: StoredAuth = { ...baseAuth(), expires: 1000, scopes: [...READ_SCOPES] };
+      const rows = buildMainRows(auth, true);
+      expect(rows[0]?.label).toBe("Acme");
+      expect(rows[0]?.description).toBe(describeAuthStatus(auth, true));
+      expect(rows[0]?.description).toContain("read-only");
+    });
+
+    it("buildMainRows: adds a step-up row only when the token cannot write", () => {
+      const writeCapableAuth = { ...baseAuth(), scopes: [...READ_SCOPES, ...WRITE_SCOPES] };
+      const readOnlyAuth = { ...baseAuth(), scopes: [...READ_SCOPES] };
+      expect(buildMainRows(writeCapableAuth, false).map((r) => r.value)).not.toContain("stepup");
+      expect(buildMainRows(readOnlyAuth, false).map((r) => r.value)).toContain("stepup");
+    });
+
+    it("buildScopeRows lists every granted scope as its own row", () => {
+      const auth = { ...baseAuth(), scopes: [...READ_SCOPES, ...WRITE_SCOPES] };
+      const rows = buildScopeRows(auth);
+      expect(rows.map((r) => r.value)).toEqual([...READ_SCOPES, ...WRITE_SCOPES]);
+    });
+
+    it("buildToolRows renders the live tool catalogue", () => {
+      const rows = buildToolRows([fakeToolSchema("jira_search"), fakeToolSchema("get_page")]);
+      expect(rows.map((r) => r.value)).toEqual(["jira_search", "get_page"]);
+      expect(rows[0]?.description).toBe("jira_search description");
+    });
+
+    /** Board deps with everything injected — auth/readOnly mutate via `state`. */
+    function boardDeps(
+      state: { auth: StoredAuth | undefined; readOnly: boolean },
+      overrides?: Partial<AtlassianBoardDeps>,
+    ): {
+      deps: AtlassianBoardDeps;
+      notes: Array<{ message: string; type?: string }>;
+      renders: number;
+    } {
+      const notes: Array<{ message: string; type?: string }> = [];
+      let renders = 0;
+      const deps: AtlassianBoardDeps = {
+        listTheme: FAKE_LIST_THEME,
+        readState: () => state,
+        listTools: () => Promise.resolve([]),
+        login: async (write) => {
+          state.auth = {
+            ...baseAuth(),
+            scopes: write ? [...READ_SCOPES, ...WRITE_SCOPES] : [...READ_SCOPES],
+          };
+        },
+        logout: () => {
+          state.auth = undefined;
+        },
+        notify: (message, type) => {
+          notes.push({ message, ...(type !== undefined ? { type } : {}) });
+        },
+        requestRender: () => {
+          renders += 1;
+        },
+        done: () => {},
+        ...overrides,
+      };
+      return { deps, notes, renders };
+    }
+
+    it("Enter on the logged-out auth row logs in read-only", async () => {
+      const state = { auth: undefined as StoredAuth | undefined, readOnly: false };
+      const { deps } = boardDeps(state);
+      const board = createAtlassianBoard(deps);
+      board.render(60);
+      board.handleInput?.("\r"); // enter on the first (auth) row
+      await Promise.resolve(); // flush the fire-and-forget login
+      await Promise.resolve();
+      expect(state.auth).toBeDefined();
+      expect(state.auth?.scopes).toEqual([...READ_SCOPES]);
+    });
+
+    it("write step-up row calls login(write: true)", async () => {
+      const state = {
+        auth: { ...baseAuth(), scopes: [...READ_SCOPES] } as StoredAuth | undefined,
+        readOnly: false,
+      };
+      let loginWrite: boolean | undefined;
+      const { deps } = boardDeps(state, {
+        login: async (write) => {
+          loginWrite = write;
+          state.auth = { ...baseAuth(), scopes: [...READ_SCOPES, ...WRITE_SCOPES] };
+        },
+      });
+      const board = createAtlassianBoard(deps);
+      board.render(60); // rows: auth, scopes, tools, stepup
+      board.handleInput?.("[B"); // down
+      board.handleInput?.("[B"); // down
+      board.handleInput?.("[B"); // down → stepup row
+      board.handleInput?.("\r");
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(loginWrite).toBe(true);
+      expect(state.auth?.scopes).toEqual([...READ_SCOPES, ...WRITE_SCOPES]);
+    });
+
+    it("scopes row drills in to the full scope list; Esc returns without closing", () => {
+      const state = {
+        auth: { ...baseAuth(), scopes: [...READ_SCOPES] } as StoredAuth | undefined,
+        readOnly: false,
+      };
+      let doneCalled = false;
+      const { deps } = boardDeps(state, {
+        done: () => {
+          doneCalled = true;
+        },
+      });
+      const board = createAtlassianBoard(deps);
+      board.handleInput?.("[B"); // down → scopes row
+      board.handleInput?.("\r"); // drill in
+      expect(board.render(60).join("\n")).toContain(READ_SCOPES[0]);
+      board.handleInput?.(""); // esc → back to main, not closed
+      expect(doneCalled).toBe(false);
+      expect(board.render(60).join("\n")).toContain("Scopes");
+    });
+
+    it("tools row: mcpListTools is not called until the row is entered (lazy fetch)", async () => {
+      const state = { auth: { ...baseAuth() } as StoredAuth | undefined, readOnly: false };
+      let listToolsCalls = 0;
+      const { deps } = boardDeps(state, {
+        listTools: () => {
+          listToolsCalls += 1;
+          return Promise.resolve([fakeToolSchema("jira_search")]);
+        },
+      });
+      const board = createAtlassianBoard(deps);
+      board.render(60); // board open — no fetch yet
+      expect(listToolsCalls).toBe(0);
+      board.handleInput?.("[B"); // down
+      board.handleInput?.("[B"); // down → tools row
+      board.handleInput?.("\r"); // drill in — fetch fires now
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(listToolsCalls).toBe(1);
+      expect(board.render(60).join("\n")).toContain("jira_search");
+    });
+
+    it("esc on the main view closes the board (done)", () => {
+      const state = { auth: undefined as StoredAuth | undefined, readOnly: false };
+      let doneCalled = false;
+      const { deps } = boardDeps(state, {
+        done: () => {
+          doneCalled = true;
+        },
+      });
+      const board = createAtlassianBoard(deps);
+      board.handleInput?.("");
+      expect(doneCalled).toBe(true);
+    });
+
+    it("'l' logs out from the main view and refreshes the auth row", () => {
+      const state = { auth: { ...baseAuth() } as StoredAuth | undefined, readOnly: false };
+      const { deps } = boardDeps(state);
+      const board = createAtlassianBoard(deps);
+      board.handleInput?.("l");
+      expect(state.auth).toBeUndefined();
+      expect(board.render(60).join("\n")).toContain("Not logged in");
     });
   });
 
