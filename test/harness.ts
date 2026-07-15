@@ -103,6 +103,7 @@ export class Harness {
   private readonly confirmQueue: boolean[] = [];
   private readonly selectQueue: string[] = [];
   private readonly inputQueue: string[] = [];
+  private readonly customQueue: unknown[] = [];
 
   constructor(options?: { cwd?: string }) {
     this.home = mkdtempSync(join(tmpdir(), "jardopi-test-"));
@@ -215,6 +216,11 @@ export class Harness {
   queueInput(value: string): void {
     this.inputQueue.push(value);
   }
+  /** Queue the result of the next `ctx.ui.custom(...)` call (a board's resolved
+   * value). Empty queue resolves `undefined`, matching an Esc/dismiss. */
+  queueCustom(value: unknown): void {
+    this.customQueue.push(value);
+  }
 
   private buildPi(): Record<string, unknown> {
     return {
@@ -306,7 +312,7 @@ export class Harness {
           Promise.resolve(this.selectQueue.shift() ?? options[0]),
         input: (_title: string, _placeholder?: string): Promise<string | undefined> =>
           Promise.resolve(this.inputQueue.shift() ?? ""),
-        custom: (): Promise<undefined> => Promise.resolve(undefined),
+        custom: (): Promise<unknown> => Promise.resolve(this.customQueue.shift()),
       },
     };
   }

@@ -19,14 +19,27 @@ import type { QueryResult, Runner } from "./db.ts";
 import { clampRowLimit, clampTimeout } from "./db.ts";
 import type { GateContext, ParseFn, ParsedStatement, Policy } from "./gate.ts";
 import { checkRaw, checkSql, envOf, hostLooksProd, isAllowed, parseTableRef } from "./gate.ts";
+import type { SelectListTheme } from "@earendil-works/pi-tui";
 import jardopiMysql, {
   ADD,
   BACK,
+  type ConnAction,
+  connectionBoardRows,
+  createConnectionBoard,
+  createMysqlBoard,
   DONE,
   ENV_DEV,
   isPlainIdent,
   LOCK_ALL,
+  LOCK_ONE,
+  mainBoardRows,
+  type MysqlAction,
+  PROD_TABLES,
   quoteIdent,
+  REMOVE,
+  SET_PASSWORD,
+  TABLES,
+  TEST,
   UNLOCK,
 } from "./index.ts";
 
@@ -720,22 +733,22 @@ function setup(
 }
 
 /**
- * Walk the real /mysql menu to unlock a prod connection, exactly as a human
- * would: main menu → the connection's row → Unlock → confirm → back out.
+ * Walk the real /mysql board to unlock a prod connection, exactly as a human
+ * would: main board → drill into the connection → Unlock → confirm → back out.
  *
- * `row` is the 1-based position in the main menu; the handler dispatches on the
- * numeric prefix, which is what makes this drivable.
+ * Each `queueCustom` supplies the typed action the next board resolves to; the
+ * confirm is a real native modal (the second gate), still queued separately.
  */
 async function unlockViaMenu(
   h: ReturnType<typeof setup>,
-  row: number,
+  name: string,
   opts: { confirm?: boolean } = {},
 ): Promise<void> {
-  h.queueSelect(`${row}. row`);
-  h.queueSelect(UNLOCK);
+  h.queueCustom({ kind: "connection", name } satisfies MysqlAction);
+  h.queueCustom({ kind: "unlock" } satisfies ConnAction);
   h.queueConfirm(opts.confirm ?? true);
-  h.queueSelect(BACK);
-  h.queueSelect(DONE);
+  h.queueCustom({ kind: "back" } satisfies ConnAction);
+  h.queueCustom({ kind: "done" } satisfies MysqlAction);
   await h.runCommand("mysql", "");
 }
 
@@ -814,7 +827,7 @@ describe("tool surface", () => {
 
   it("schema op validates the table against the prod allowlist directly", async () => {
     const h = setup({ config, store: fakeStore({ "prod-cdphp": "pw" }) });
-    await unlockViaMenu(h, 2);
+    await unlockViaMenu(h, "prod-cdphp");
     const bad = await h.callTool("mysql", { op: "schema", conn: "prod-cdphp", table: "patients" });
     expect(bad.isError).toBe(true);
     const good = await h.callTool("mysql", { op: "schema", conn: "prod-cdphp", table: "orders" });
@@ -824,7 +837,7 @@ describe("tool surface", () => {
 
   it("schema op on prod reports the allowlist rather than enumerating every table", async () => {
     const h = setup({ config, store: fakeStore({ "prod-cdphp": "pw" }) });
-    await unlockViaMenu(h, 2);
+    await unlockViaMenu(h, "prod-cdphp");
     const r = await h.callTool("mysql", { op: "schema", conn: "prod-cdphp" });
     expect(r.content?.[0]?.text).toContain("allowlistedTables");
     // SHOW TABLES would leak the names of non-allowlisted (PHI) tables.
@@ -866,7 +879,7 @@ describe("prod unlock (human-only, via the /mysql picker)", () => {
 
   it("grants access after confirmation, and the query then runs", async () => {
     const h = setup({ config, store: fakeStore({ "prod-cdphp": "pw" }) });
-    await unlockViaMenu(h, 1);
+    await unlockViaMenu(h, "prod-cdphp");
     const r = await h.callTool("mysql", {
       op: "query",
       conn: "prod-cdphp",
@@ -877,7 +890,7 @@ describe("prod unlock (human-only, via the /mysql picker)", () => {
 
   it("grants nothing when the human declines the confirm", async () => {
     const h = setup({ config, store: fakeStore({ "prod-cdphp": "pw" }) });
-    await unlockViaMenu(h, 1, { confirm: false });
+    await unlockViaMenu(h, "prod-cdphp", { confirm: false });
     const r = await h.callTool("mysql", {
       op: "query",
       conn: "prod-cdphp",
@@ -891,14 +904,14 @@ describe("prod unlock (human-only, via the /mysql picker)", () => {
       config: { ...config, prod: { tables: [] } },
       store: fakeStore({ "prod-cdphp": "pw" }),
     });
-    await unlockViaMenu(h, 1);
+    await unlockViaMenu(h, "prod-cdphp");
     expect(h.notifications.some((n) => /no allowlisted tables/.test(n.message))).toBe(true);
   });
 
   it("expires the grant after the TTL", async () => {
     let clock = 1_000_000;
     const h = setup({ config, store: fakeStore({ "prod-cdphp": "pw" }), now: () => clock });
-    await unlockViaMenu(h, 1);
+    await unlockViaMenu(h, "prod-cdphp");
     expect(
       (await h.callTool("mysql", { op: "query", conn: "prod-cdphp", sql: "SELECT * FROM orders" }))
         .isError,
@@ -915,10 +928,10 @@ describe("prod unlock (human-only, via the /mysql picker)", () => {
 
   it("'Lock all prod' revokes immediately", async () => {
     const h = setup({ config, store: fakeStore({ "prod-cdphp": "pw" }) });
-    await unlockViaMenu(h, 1);
-    // LOCK_ALL only appears on the menu while a grant is live.
-    h.queueSelect(LOCK_ALL);
-    h.queueSelect(DONE);
+    await unlockViaMenu(h, "prod-cdphp");
+    // LOCK_ALL only appears on the board while a grant is live.
+    h.queueCustom({ kind: "lockAll" } satisfies MysqlAction);
+    h.queueCustom({ kind: "done" } satisfies MysqlAction);
     await h.runCommand("mysql", "");
     expect(
       (await h.callTool("mysql", { op: "query", conn: "prod-cdphp", sql: "SELECT * FROM orders" }))
@@ -935,7 +948,7 @@ describe("prod unlock (human-only, via the /mysql picker)", () => {
       prod: { tables: ["orders"] },
     };
     const h = setup({ config: two, store: fakeStore({ "prod-cdphp": "pw", "prod-globex": "pw" }) });
-    await unlockViaMenu(h, 1);
+    await unlockViaMenu(h, "prod-cdphp");
     expect(
       (await h.callTool("mysql", { op: "query", conn: "prod-globex", sql: "SELECT * FROM orders" }))
         .isError,
@@ -944,7 +957,7 @@ describe("prod unlock (human-only, via the /mysql picker)", () => {
 
   it("does not survive a new session", async () => {
     const h1 = setup({ config, store: fakeStore({ "prod-cdphp": "pw" }) });
-    await unlockViaMenu(h1, 1);
+    await unlockViaMenu(h1, "prod-cdphp");
     const h2 = setup({ config, store: fakeStore({ "prod-cdphp": "pw" }) });
     expect(
       (await h2.callTool("mysql", { op: "query", conn: "prod-cdphp", sql: "SELECT * FROM orders" }))
@@ -953,7 +966,8 @@ describe("prod unlock (human-only, via the /mysql picker)", () => {
   });
 });
 
-/** Drive the add wizard: main menu → Add → env → the five inputs. */
+/** Drive the add wizard: main board → Add → env (native select) → the five
+ * inputs. `addFlow` stays native `ctx.ui.input`/`ctx.ui.select` per T-113. */
 function queueAdd(
   h: ReturnType<typeof setup>,
   fields: {
@@ -965,7 +979,7 @@ function queueAdd(
     password: string;
   },
 ): void {
-  h.queueSelect(ADD);
+  h.queueCustom({ kind: "add" } satisfies MysqlAction);
   h.queueSelect(ENV_DEV);
   h.queueInput(fields.org);
   h.queueInput(fields.host);
@@ -975,7 +989,7 @@ function queueAdd(
   h.queueInput(fields.password);
   h.queueConfirm(true); // save?
   h.queueConfirm(false); // test it now?
-  h.queueSelect(DONE);
+  h.queueCustom({ kind: "done" } satisfies MysqlAction);
 }
 
 describe("/mysql add wizard", () => {
@@ -1018,7 +1032,7 @@ describe("/mysql add wizard", () => {
   it("saves nothing when the final confirm is declined", async () => {
     const store = fakeStore();
     const h = setup({ store });
-    h.queueSelect(ADD);
+    h.queueCustom({ kind: "add" } satisfies MysqlAction);
     h.queueSelect(ENV_DEV);
     for (const v of [
       fields.org,
@@ -1031,7 +1045,7 @@ describe("/mysql add wizard", () => {
       h.queueInput(v);
     }
     h.queueConfirm(false); // save? -> no
-    h.queueSelect(DONE);
+    h.queueCustom({ kind: "done" } satisfies MysqlAction);
     await h.runCommand("mysql", "");
     expect(store.data.size).toBe(0);
   });
@@ -1039,11 +1053,11 @@ describe("/mysql add wizard", () => {
   it("warns before saving a dev connection that points at a prod-looking host", async () => {
     const store = fakeStore();
     const h = setup({ store });
-    h.queueSelect(ADD);
+    h.queueCustom({ kind: "add" } satisfies MysqlAction);
     h.queueSelect(ENV_DEV);
     for (const v of ["cdphp", "cdphp-prod.aws.com", "3306", "u", "cdphp", "pw"]) h.queueInput(v);
     h.queueConfirm(false); // "Host looks like production ... save anyway?" -> no
-    h.queueSelect(DONE);
+    h.queueCustom({ kind: "done" } satisfies MysqlAction);
     await h.runCommand("mysql", "");
     expect(store.data.size).toBe(0);
   });
@@ -1059,5 +1073,97 @@ describe("/mysql without a UI", () => {
     h.hasUI = false;
     await h.runCommand("mysql", "");
     expect(h.notifications.at(-1)?.message).toContain("dev-cdphp");
+  });
+});
+
+// --- Convention-A board (T-113) --------------------------------------------
+//
+// The command's board is a UX reshape only; these tests pin the row shape and
+// the action dispatch, while every gate/allowlist/grant test above is unchanged
+// (the security surface was not touched).
+
+/** Identity theme so a SelectList renders without an initialized Theme. */
+const FAKE_LIST_THEME: SelectListTheme = {
+  selectedPrefix: (t) => t,
+  selectedText: (t) => t,
+  description: (t) => t,
+  scrollInfo: (t) => t,
+  noMatch: (t) => t,
+};
+
+describe("/mysql board rows (T-113)", () => {
+  const conns = [
+    { value: "dev-cdphp", label: "dev-cdphp  [dev]  u@h/cdphp  ready" },
+    { value: "prod-cdphp", label: "prod-cdphp  [prod]  u@h/cdphp  locked" },
+  ];
+
+  it("lists connections then ADD, with PROD_TABLES/LOCK_ALL appearing only per condition", () => {
+    const none = mainBoardRows(conns, { hasProd: false, hasActiveGrant: false });
+    expect(none.map((r) => r.item.value)).toEqual(["dev-cdphp", "prod-cdphp", ADD, DONE]);
+
+    const full = mainBoardRows(conns, { hasProd: true, hasActiveGrant: true });
+    expect(full.map((r) => r.item.value)).toEqual([
+      "dev-cdphp",
+      "prod-cdphp",
+      ADD,
+      PROD_TABLES,
+      LOCK_ALL,
+      DONE,
+    ]);
+  });
+
+  it("carries a typed action per row (connection name, add, prodTables, lockAll, done)", () => {
+    const full = mainBoardRows(conns, { hasProd: true, hasActiveGrant: true });
+    const action = (value: string): MysqlAction | undefined =>
+      full.find((r) => r.item.value === value)?.action;
+    expect(action("dev-cdphp")).toEqual({ kind: "connection", name: "dev-cdphp" });
+    expect(action(ADD)).toEqual({ kind: "add" });
+    expect(action(PROD_TABLES)).toEqual({ kind: "prodTables" });
+    expect(action(LOCK_ALL)).toEqual({ kind: "lockAll" });
+    expect(action(DONE)).toEqual({ kind: "done" });
+  });
+
+  it("uses the connectionLabel string verbatim as the row label", () => {
+    const rows = mainBoardRows(conns, { hasProd: false, hasActiveGrant: false });
+    expect(rows[0]?.item.label).toBe("dev-cdphp  [dev]  u@h/cdphp  ready");
+  });
+
+  it("shows Unlock when prod+locked, Lock when prod+unlocked, and neither on dev", () => {
+    expect(
+      connectionBoardRows({ isProd: false, unlocked: false }).map((r) => r.item.value),
+    ).toEqual([TEST, TABLES, SET_PASSWORD, REMOVE, BACK]);
+
+    const locked = connectionBoardRows({ isProd: true, unlocked: false });
+    expect(locked.map((r) => r.item.value)).toContain(UNLOCK);
+    expect(locked.find((r) => r.item.value === UNLOCK)?.action).toEqual({ kind: "unlock" });
+
+    const unlocked = connectionBoardRows({ isProd: true, unlocked: true });
+    expect(unlocked.map((r) => r.item.value)).toContain(LOCK_ONE);
+    expect(unlocked.find((r) => r.item.value === LOCK_ONE)?.action).toEqual({ kind: "lock" });
+  });
+});
+
+describe("/mysql board components (T-113)", () => {
+  it("createMysqlBoard: Enter resolves the highlighted row's action, Esc cancels", () => {
+    const rows = mainBoardRows([{ value: "dev-cdphp", label: "dev-cdphp ready" }], {
+      hasProd: false,
+      hasActiveGrant: false,
+    });
+    const results: Array<MysqlAction | undefined> = [];
+    const board = createMysqlBoard(rows, FAKE_LIST_THEME, (r) => results.push(r));
+    expect(board.render(60).join("\n")).toContain("dev-cdphp");
+    board.handleInput("\r"); // Enter on the first row → drill into the connection
+    board.handleInput("\u001b"); // Esc → cancel
+    expect(results).toEqual([{ kind: "connection", name: "dev-cdphp" }, undefined]);
+  });
+
+  it("createConnectionBoard: renders the title above the list and resolves a row action", () => {
+    const rows = connectionBoardRows({ isProd: true, unlocked: false });
+    const results: Array<ConnAction | undefined> = [];
+    const title = "prod-cdphp — u@h:3306/cdphp";
+    const board = createConnectionBoard(title, rows, FAKE_LIST_THEME, (r) => results.push(r));
+    expect(board.render(60)[0]).toBe(title);
+    board.handleInput?.("\r"); // Enter on TEST (the first row)
+    expect(results).toEqual([{ kind: "test" }]);
   });
 });

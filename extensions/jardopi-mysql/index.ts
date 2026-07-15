@@ -12,8 +12,17 @@
  * a SELECT-only user is not obtainable, so these layers are the only boundary
  * that exists — permanently.
  */
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { getSelectListTheme } from "@earendil-works/pi-coding-agent";
+import type {
+  Component,
+  SelectItem,
+  SelectListLayoutOptions,
+  SelectListTheme,
+} from "@earendil-works/pi-tui";
+import { SelectList } from "@earendil-works/pi-tui";
+import { clampLines } from "../../core/index.ts";
 import { audit } from "./audit.ts";
 import type { Config, Connection } from "./config.ts";
 import {
@@ -55,7 +64,10 @@ export const ENV_DEV = "dev — agent reads freely";
 export const ENV_TEST = "test — agent reads freely";
 export const ENV_PROD = "prod — locked; allowlisted tables only";
 
-/** What the `/mysql` handler needs from ctx. Mirrors jardopi-permissions. */
+/** What the `/mysql` handler needs from ctx. Mirrors jardopi-permissions.
+ * `custom` mounts a Convention-A board (`{ overlay: false }` → anchored in place
+ * of the editor, like native `/model`); the factory's tui/theme/keybindings args
+ * are unused here, so they are typed `unknown` rather than pulling in host UI types. */
 interface CommandCtx {
   cwd: string;
   hasUI: boolean;
@@ -64,6 +76,15 @@ interface CommandCtx {
     input: (title: string, placeholder?: string) => Promise<string | undefined>;
     confirm: (title: string, message: string) => Promise<boolean>;
     notify: (message: string, level?: "info" | "warning" | "error") => void;
+    custom: <T>(
+      factory: (
+        tui: unknown,
+        theme: unknown,
+        keybindings: unknown,
+        done: (result: T) => void,
+      ) => Component,
+      options: { overlay: boolean },
+    ) => Promise<T>;
   };
 }
 
@@ -233,6 +254,158 @@ function notifyStatus(c: CommandCtx): void {
       : `${n}  [${envOf(n) ?? "UNPREFIXED"}]  ${conn.user}@${conn.host}/${conn.schema}`;
   });
   c.ui.notify(`MySQL connections:\n${lines.join("\n")}`, "info");
+}
+
+// --- board (Convention A) -------------------------------------------------
+//
+// T-113: `/mysql` renders a board on Enter — a jardopi `SelectList` mounted
+// anchored above the prompt via `ctx.ui.custom(factory, { overlay: false })`,
+// the same path native `/model` uses — instead of Pi's native `ctx.ui.select`
+// dialogs. Enter is the primary action on the highlighted row, Esc dismisses.
+// The security surface is untouched: this reshapes rendering/input only.
+
+const BOARD_MAX_VISIBLE = 12;
+const BOARD_LAYOUT: SelectListLayoutOptions = {
+  minPrimaryColumnWidth: 12,
+  maxPrimaryColumnWidth: 48,
+};
+
+/** What Enter on a top-level board row does (undefined = Esc/dismiss). */
+export type MysqlAction =
+  | { readonly kind: "connection"; readonly name: string }
+  | { readonly kind: "add" }
+  | { readonly kind: "prodTables" }
+  | { readonly kind: "lockAll" }
+  | { readonly kind: "done" };
+
+/** What Enter on a connection drill-in row does (undefined = Esc/dismiss). */
+export type ConnAction =
+  | { readonly kind: "test" }
+  | { readonly kind: "tables" }
+  | { readonly kind: "setPassword" }
+  | { readonly kind: "unlock" }
+  | { readonly kind: "lock" }
+  | { readonly kind: "remove" }
+  | { readonly kind: "back" };
+
+/** A board row: what the user sees, plus the typed action Enter performs.
+ * Carrying a real action per row replaces the old `"${n}. label"` + regex hack. */
+interface BoardRow<A> {
+  readonly item: SelectItem;
+  readonly action: A;
+}
+
+/**
+ * Top-level board rows: one per connection (label = {@link connectionLabel}),
+ * then `ADD`, `PROD_TABLES` (only when a prod connection exists), `LOCK_ALL`
+ * (only while a grant is active), and the exit row — the exact same conditions
+ * the native menu applied (`entries.some(env==="prod")`, `grants.active()`).
+ */
+export function mainBoardRows(
+  connections: readonly { readonly value: string; readonly label: string }[],
+  opts: { readonly hasProd: boolean; readonly hasActiveGrant: boolean },
+): BoardRow<MysqlAction>[] {
+  const rows: BoardRow<MysqlAction>[] = connections.map((c) => ({
+    item: { value: c.value, label: c.label },
+    action: { kind: "connection", name: c.value },
+  }));
+  rows.push({ item: { value: ADD, label: ADD }, action: { kind: "add" } });
+  if (opts.hasProd) {
+    rows.push({ item: { value: PROD_TABLES, label: PROD_TABLES }, action: { kind: "prodTables" } });
+  }
+  if (opts.hasActiveGrant) {
+    rows.push({ item: { value: LOCK_ALL, label: LOCK_ALL }, action: { kind: "lockAll" } });
+  }
+  rows.push({ item: { value: DONE, label: DONE }, action: { kind: "done" } });
+  return rows;
+}
+
+/**
+ * A connection's drill-in rows: Test/Tables/Set-password, then Unlock-or-Lock
+ * (prod only, mirroring its grant state), Remove, and Back — the exact rows the
+ * native `connectionMenu` offered, now carried as typed actions.
+ */
+export function connectionBoardRows(opts: {
+  readonly isProd: boolean;
+  readonly unlocked: boolean;
+}): BoardRow<ConnAction>[] {
+  const rows: BoardRow<ConnAction>[] = [
+    { item: { value: TEST, label: TEST }, action: { kind: "test" } },
+    { item: { value: TABLES, label: TABLES }, action: { kind: "tables" } },
+    { item: { value: SET_PASSWORD, label: SET_PASSWORD }, action: { kind: "setPassword" } },
+  ];
+  if (opts.isProd) {
+    rows.push(
+      opts.unlocked
+        ? { item: { value: LOCK_ONE, label: LOCK_ONE }, action: { kind: "lock" } }
+        : { item: { value: UNLOCK, label: UNLOCK }, action: { kind: "unlock" } },
+    );
+  }
+  rows.push({ item: { value: REMOVE, label: REMOVE }, action: { kind: "remove" } });
+  rows.push({ item: { value: BACK, label: BACK }, action: { kind: "back" } });
+  return rows;
+}
+
+/**
+ * The top-level board component: a `SelectList` whose Enter resolves the
+ * highlighted row's typed action and whose Esc resolves `undefined`. `listTheme`
+ * is injected so tests drive it without an initialized theme.
+ */
+export function createMysqlBoard(
+  rows: readonly BoardRow<MysqlAction>[],
+  listTheme: SelectListTheme,
+  done: (result: MysqlAction | undefined) => void,
+): SelectList {
+  const list = new SelectList(
+    rows.map((r) => r.item),
+    BOARD_MAX_VISIBLE,
+    listTheme,
+    BOARD_LAYOUT,
+  );
+  const byValue = new Map<string, MysqlAction>(rows.map((r) => [r.item.value, r.action] as const));
+  list.onSelect = (item): void => {
+    done(byValue.get(item.value) ?? { kind: "done" });
+  };
+  list.onCancel = (): void => {
+    done(undefined);
+  };
+  return list;
+}
+
+/**
+ * A connection's drill-in board: the connection's title above a `SelectList`
+ * whose Enter resolves the row's action and whose Esc resolves `undefined`.
+ */
+export function createConnectionBoard(
+  title: string,
+  rows: readonly BoardRow<ConnAction>[],
+  listTheme: SelectListTheme,
+  done: (result: ConnAction | undefined) => void,
+): Component {
+  const list = new SelectList(
+    rows.map((r) => r.item),
+    BOARD_MAX_VISIBLE,
+    listTheme,
+    BOARD_LAYOUT,
+  );
+  const byValue = new Map<string, ConnAction>(rows.map((r) => [r.item.value, r.action] as const));
+  list.onSelect = (item): void => {
+    done(byValue.get(item.value) ?? { kind: "back" });
+  };
+  list.onCancel = (): void => {
+    done(undefined);
+  };
+  return {
+    render(width: number): string[] {
+      return clampLines([title, ...list.render(width)], width);
+    },
+    handleInput(data: string): void {
+      list.handleInput(data);
+    },
+    invalidate(): void {
+      list.invalidate();
+    },
+  };
 }
 
 export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
@@ -440,9 +613,12 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
 
   // --- picker ---------------------------------------------------------------
   //
-  // One command, nested menus, native dialogs — the /permissions convention
-  // (ctx.ui.select/input rather than a SelectList overlay; see T-089 in
-  // docs/extensions-map.md for why that family is deliberately separate).
+  // T-113: one command, a Convention-A board on Enter — the top level and each
+  // connection drill-in are anchored `SelectList`s mounted via
+  // `ctx.ui.custom({ overlay: false })`. The leaf flows that need a real modal —
+  // `addFlow`'s inputs and the unlock/remove `ctx.ui.confirm()` step-ups — stay
+  // native `ctx.ui.input`/`ctx.ui.confirm`; those are security chrome, not board
+  // rendering, and the model cannot answer them.
 
   /** Is a password stored for this connection? Never throws — a broken store
    * shows as "no password" here and is diagnosed properly on use. */
@@ -467,51 +643,45 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
     return `${name}  [${env ?? "UNPREFIXED — refused"}]  ${conn.user}@${conn.host}/${conn.schema}  ${state}`;
   }
 
-  /** Top-level menu: every connection, then the actions that are actually available. */
+  /** Top-level board: every connection, then the actions that are actually
+   * available. Re-mounted each loop so state (grants, config) is always fresh. */
   async function mainMenu(c: CommandCtx): Promise<void> {
     for (;;) {
       const config = loadConfig(c);
       if (config === undefined) return;
       const entries = Object.entries(config.connections ?? {});
-      const rows: string[] = [];
+      const connections: { readonly value: string; readonly label: string }[] = [];
       for (const [name, conn] of entries)
-        rows.push(`${rows.length + 1}. ${await connectionLabel(name, conn)}`);
+        connections.push({ value: name, label: await connectionLabel(name, conn) });
 
-      const unlocked = grants.active();
-      const options = [
-        ...rows,
-        ADD,
-        ...(entries.some(([n]) => envOf(n) === "prod") ? [PROD_TABLES] : []),
-        ...(unlocked.length > 0 ? [LOCK_ALL] : []),
-        DONE,
-      ];
-      const title =
-        entries.length === 0
-          ? "MySQL — no connections yet"
-          : `MySQL — ${entries.length} connection(s)${unlocked.length > 0 ? ` · ${unlocked.length} prod unlocked` : ""}`;
-
-      const choice = await c.ui.select(title, options);
-      if (choice === undefined || choice === DONE) return;
-      if (choice === ADD) {
+      const rows = mainBoardRows(connections, {
+        hasProd: entries.some(([n]) => envOf(n) === "prod"),
+        hasActiveGrant: grants.active().length > 0,
+      });
+      const action = await c.ui.custom<MysqlAction | undefined>(
+        (_tui, _theme, _keybindings, done) => createMysqlBoard(rows, getSelectListTheme(), done),
+        { overlay: false },
+      );
+      if (action === undefined || action.kind === "done") return;
+      if (action.kind === "add") {
         await addFlow(c, config);
         continue;
       }
-      if (choice === LOCK_ALL) {
+      if (action.kind === "lockAll") {
         grants.clear();
         c.ui.notify("All prod grants revoked.", "info");
         continue;
       }
-      if (choice === PROD_TABLES) {
+      if (action.kind === "prodTables") {
         await prodTablesFlow(c, config);
         continue;
       }
-      const index = /^(\d+)\. /.exec(choice)?.[1];
-      const entry = index === undefined ? undefined : entries[Number(index) - 1];
-      if (entry !== undefined) await connectionMenu(c, entry[0]);
+      await connectionMenu(c, action.name);
     }
   }
 
-  /** One connection: the actions that make sense for its env and current state. */
+  /** One connection's drill-in board: the actions that make sense for its env
+   * and current state. The action bodies are unchanged from the native menu. */
   async function connectionMenu(c: CommandCtx, name: string): Promise<void> {
     for (;;) {
       const config = loadConfig(c);
@@ -520,30 +690,29 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
       if (conn === undefined) return; // removed under us
       const env = envOf(name);
 
-      const options = [
-        TEST,
-        TABLES,
-        SET_PASSWORD,
-        ...(env === "prod" ? (grants.has(name) ? [LOCK_ONE] : [UNLOCK]) : []),
-        REMOVE,
-        BACK,
-      ];
-      const choice = await c.ui.select(
-        `${name} — ${conn.user}@${conn.host}:${conn.port}/${conn.schema}`,
-        options,
+      const rows = connectionBoardRows({ isProd: env === "prod", unlocked: grants.has(name) });
+      const action = await c.ui.custom<ConnAction | undefined>(
+        (_tui, _theme, _keybindings, done) =>
+          createConnectionBoard(
+            `${name} — ${conn.user}@${conn.host}:${conn.port}/${conn.schema}`,
+            rows,
+            getSelectListTheme(),
+            done,
+          ),
+        { overlay: false },
       );
-      if (choice === undefined || choice === BACK) return;
+      if (action === undefined || action.kind === "back") return;
 
-      switch (choice) {
-        case TEST: {
+      switch (action.kind) {
+        case "test": {
           await testFlow(c, name);
           break;
         }
-        case TABLES: {
+        case "tables": {
           await tablesFlow(c, name);
           break;
         }
-        case SET_PASSWORD: {
+        case "setPassword": {
           const password = await c.ui.input(`Password for ${name} (typed visibly)`, "");
           if (password === undefined || password === "") {
             c.ui.notify("Cancelled.", "info");
@@ -557,16 +726,16 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
           }
           break;
         }
-        case UNLOCK: {
+        case "unlock": {
           await unlockFlow(c, config, name);
           break;
         }
-        case LOCK_ONE: {
+        case "lock": {
           grants.clear();
           c.ui.notify(`'${name}' locked.`, "info");
           break;
         }
-        case REMOVE: {
+        case "remove": {
           const sure = await c.ui.confirm(
             "Remove connection",
             `Delete '${name}' and its stored password?`,
