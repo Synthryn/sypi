@@ -1258,10 +1258,17 @@ export async function confluenceUpdatePage(
     throw new AtlassianError("update_page: nothing to update — pass title or body");
   }
   if (!useClassicRest()) {
+    // The MCP updateConfluencePage tool marks `body` required — a title-only
+    // update would 400 (-32602). Fail with a clear message instead.
+    if (args.body === undefined) {
+      throw new AtlassianError(
+        "update_page over MCP requires body (the updateConfluencePage tool marks it required) — pass the full new page body",
+      );
+    }
     await mcpCallTool(deps, "updateConfluencePage", {
       pageId: id,
+      body: args.body,
       ...(args.title !== undefined ? { title: args.title } : {}),
-      ...(args.body !== undefined ? { body: args.body } : {}),
     });
     return `updated page ${id}`;
   }
