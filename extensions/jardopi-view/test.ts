@@ -1,5 +1,7 @@
-import { writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { SelectItem, SelectListTheme } from "@earendil-works/pi-tui";
 import { beforeEach, describe, expect, it } from "vitest";
 import {
   parseInline,
@@ -13,14 +15,26 @@ import {
 } from "../../core/markdown.ts";
 import { createHarness, type Harness, type ToolResultLike } from "../../test/harness.ts";
 import extension, {
+  buildMdMenu,
   buildViewLines,
   capMarkdown,
+  createMdPicker,
+  findMarkdownFiles,
   MAX_MARKDOWN_CHARS,
   MESSAGE_TYPE,
   PREVIEW_LINES,
   viewComponent,
   type ViewDetails,
 } from "./index.ts";
+
+/** Identity SelectListTheme so the picker builds without an initialized theme. */
+const FAKE_LIST_THEME: SelectListTheme = {
+  selectedPrefix: (t) => t,
+  selectedText: (t) => t,
+  description: (t) => t,
+  scrollInfo: (t) => t,
+  noMatch: (t) => t,
+};
 
 /** Fake MdStyle that tags output so assertions can see exactly what was painted. */
 const style: MdStyle = {
@@ -347,6 +361,51 @@ describe("jardopi-view buildViewLines & component", () => {
   });
 });
 
+describe("jardopi-view /md picker helpers", () => {
+  it("findMarkdownFiles recurses, skips ignored/dotdirs, and sorts the result", () => {
+    const h = createHarness();
+    writeFileSync(join(h.cwd, "b.md"), "# B");
+    writeFileSync(join(h.cwd, "a.markdown"), "# A");
+    writeFileSync(join(h.cwd, "notes.txt"), "not markdown");
+    mkdirSync(join(h.cwd, "docs"), { recursive: true });
+    writeFileSync(join(h.cwd, "docs", "c.md"), "# C");
+    mkdirSync(join(h.cwd, "node_modules", "pkg"), { recursive: true });
+    writeFileSync(join(h.cwd, "node_modules", "pkg", "readme.md"), "# ignored");
+    mkdirSync(join(h.cwd, ".hidden"), { recursive: true });
+    writeFileSync(join(h.cwd, ".hidden", "secret.md"), "# ignored");
+
+    expect(findMarkdownFiles(h.cwd)).toEqual(["a.markdown", "b.md", "docs/c.md"]);
+  });
+
+  it("findMarkdownFiles never throws on an unreadable directory", () => {
+    expect(findMarkdownFiles(join("/", "does", "not", "exist"))).toEqual([]);
+  });
+
+  it("buildMdMenu maps each path to a SelectItem with matching value/label", () => {
+    const items = buildMdMenu(["a.md", "docs/b.md"]);
+    expect(items).toEqual([
+      { value: "a.md", label: "a.md" },
+      { value: "docs/b.md", label: "docs/b.md" },
+    ]);
+  });
+
+  it("createMdPicker resolves on select and undefined on cancel", () => {
+    const items = buildMdMenu(["a.md", "b.md"]);
+    let resolved: string | undefined = "sentinel";
+    const list = createMdPicker(items, FAKE_LIST_THEME, (value) => {
+      resolved = value;
+    });
+
+    const pick: SelectItem = { value: "b.md", label: "b.md" };
+    list.onSelect?.(pick);
+    expect(resolved).toBe("b.md");
+
+    resolved = "sentinel";
+    list.onCancel?.();
+    expect(resolved).toBeUndefined();
+  });
+});
+
 type RenderResultFn = (
   result: ToolResultLike,
   options: { expanded: boolean; isPartial: boolean },
@@ -473,10 +532,45 @@ describe("jardopi-view extension", () => {
     expect((message.details as ViewDetails).markdown).toBe("# Doc");
   });
 
-  it("/md without an argument shows usage", async () => {
+  it("/md without an argument and no interactive UI shows usage, no picker", async () => {
+    h.hasUI = false;
     await h.runCommand("md");
     expect(h.notifications.at(-1)?.message).toContain("usage: /md");
     expect(h.sentMessages).toHaveLength(0);
+  });
+
+  it("/md without an argument, no markdown files found, notifies info and opens no picker", async () => {
+    await h.runCommand("md");
+    expect(h.notifications.at(-1)?.level).toBe("info");
+    expect(h.notifications.at(-1)?.message).toContain("no markdown files found");
+    expect(h.sentMessages).toHaveLength(0);
+  });
+
+  it("/md without an argument opens a picker and loads the chosen file", async () => {
+    writeFileSync(join(h.cwd, "doc.md"), "# Doc");
+    const base = h.ctx as unknown as Record<string, unknown>;
+    const ctx = {
+      ...base,
+      ui: {
+        ...(base["ui"] as Record<string, unknown>),
+        custom: async (): Promise<string> => "doc.md",
+      },
+    } as unknown as ExtensionContext;
+    const command = h.commands.get("md");
+    if (command === undefined) throw new Error("md command not registered");
+    await command.handler("", ctx);
+    expect(h.sentMessages).toHaveLength(1);
+    const message = h.sentMessages[0] as { customType?: string; details?: unknown };
+    expect(message.customType).toBe(MESSAGE_TYPE);
+    expect((message.details as ViewDetails).markdown).toBe("# Doc");
+  });
+
+  it("/md without an argument, picker cancelled, sends nothing and notifies no error", async () => {
+    writeFileSync(join(h.cwd, "doc.md"), "# Doc");
+    // Default harness ctx.ui.custom resolves undefined → cancel path.
+    await h.runCommand("md");
+    expect(h.sentMessages).toHaveLength(0);
+    expect(h.notifications.some((n) => n.level === "error")).toBe(false);
   });
 
   it("/md on an unreadable file notifies the error", async () => {

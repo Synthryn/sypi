@@ -16,11 +16,13 @@
  * import only core). The extension folder stays `jardopi-view` (catalog
  * identity) even though the user-facing surface is `md`.
  */
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { type Dirent, readdirSync, readFileSync } from "node:fs";
+import { join, relative, resolve, sep } from "node:path";
 import { Type } from "typebox";
-import type { ExtensionAPI, Theme } from "@earendil-works/pi-coding-agent";
-import { keyText } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionCommandContext, Theme } from "@earendil-works/pi-coding-agent";
+import { getSelectListTheme, keyText } from "@earendil-works/pi-coding-agent";
+import type { SelectItem, SelectListLayoutOptions, SelectListTheme } from "@earendil-works/pi-tui";
+import { SelectList } from "@earendil-works/pi-tui";
 import { clampLines, plainFallback, renderMarkdown, type MdStyle } from "../../core/index.ts";
 
 /** Custom-message type used by /md (rendered by the message renderer below). */
@@ -33,6 +35,91 @@ export const PREVIEW_LINES = 20;
 export const EXPANDED_MAX_LINES = 2000;
 /** Input cap: markdown beyond this many characters is truncated. */
 export const MAX_MARKDOWN_CHARS = 65_536;
+
+/** Extensions the bare `/md` picker enumerates. */
+const MD_EXTENSIONS = new Set([".md", ".markdown"]);
+/** Directories the walk never descends into (mirrors jardopi-codegraph's readRepoFiles). */
+const IGNORED_DIRS = new Set([
+  ".git",
+  "node_modules",
+  "dist",
+  "build",
+  "out",
+  "coverage",
+  ".pi",
+  ".next",
+  "vendor",
+]);
+/** Picker list cap — this is a menu, not an index, so a modest number suffices. */
+const MAX_MD_FILES = 500;
+const PICKER_MAX_VISIBLE = 10;
+const PICKER_LAYOUT: SelectListLayoutOptions = {
+  minPrimaryColumnWidth: 10,
+  maxPrimaryColumnWidth: 24,
+};
+
+function extensionOf(name: string): string {
+  const dot = name.lastIndexOf(".");
+  return dot === -1 ? "" : name.slice(dot);
+}
+
+/**
+ * Stack-based recursive walk from `root`, returning repo-relative `.md`/
+ * `.markdown` paths (posix-joined), sorted for a stable picker order. Skips
+ * `IGNORED_DIRS` and dotdirs; capped at `MAX_MD_FILES`; never throws (an
+ * unreadable directory is skipped, not fatal). Local to jardopi-view — not
+ * imported from jardopi-codegraph (L1: no cross-extension imports).
+ */
+export function findMarkdownFiles(root: string): string[] {
+  const files: string[] = [];
+  const stack: string[] = [root];
+  while (stack.length > 0 && files.length < MAX_MD_FILES) {
+    const dir = stack.pop();
+    if (dir === undefined) break;
+    let entries: Dirent[];
+    try {
+      entries = readdirSync(dir, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      const full = join(dir, entry.name);
+      if (entry.isDirectory()) {
+        if (!IGNORED_DIRS.has(entry.name) && !entry.name.startsWith(".")) stack.push(full);
+        continue;
+      }
+      if (!entry.isFile() || !MD_EXTENSIONS.has(extensionOf(entry.name))) continue;
+      files.push(relative(root, full).split(sep).join("/"));
+      if (files.length >= MAX_MD_FILES) break;
+    }
+  }
+  return files.toSorted();
+}
+
+/** Picker rows for the bare `/md` command — one item per markdown path found. */
+export function buildMdMenu(paths: readonly string[]): SelectItem[] {
+  return paths.map((path) => ({ value: path, label: path }));
+}
+
+/**
+ * Wire a `SelectList` overlay: `onSelect` resolves with the chosen relative
+ * path, `onCancel` (Esc) resolves undefined — mirrors `createEffortPicker`
+ * (jardopi-effort/index.ts).
+ */
+export function createMdPicker(
+  items: SelectItem[],
+  listTheme: SelectListTheme,
+  done: (value: string | undefined) => void,
+): SelectList {
+  const list = new SelectList(items, PICKER_MAX_VISIBLE, listTheme, PICKER_LAYOUT);
+  list.onSelect = (item): void => {
+    done(item.value);
+  };
+  list.onCancel = (): void => {
+    done(undefined);
+  };
+  return list;
+}
 
 export interface ViewDetails {
   markdown: string;
@@ -237,36 +324,64 @@ export default function (pi: ExtensionAPI): void {
     );
   });
 
+  /** Load `target`, notify + send the same custom message the fast path uses. */
+  function renderFile(target: string, ctx: ExtensionCommandContext): void {
+    const loaded = loadFile(ctx.cwd, target);
+    if ("error" in loaded) {
+      ctx.ui.notify(loaded.error, "error");
+      return;
+    }
+    if (!ctx.hasUI) {
+      // hasUI guard: no TUI renderer will run — the message content below
+      // is the plain-text fallback the user will see.
+      ctx.ui.notify(
+        `md: no interactive UI — showing ${loaded.details.source ?? target} as plain text`,
+        "info",
+      );
+    }
+    pi.sendMessage(
+      {
+        customType: MESSAGE_TYPE,
+        content: loaded.details.markdown,
+        display: true,
+        details: loaded.details,
+      },
+      { triggerTurn: false },
+    );
+  }
+
   pi.registerCommand("md", {
-    description: "Render a markdown file inline as formatted markdown: /md <file.md>",
+    description:
+      "Render a markdown file inline as formatted markdown: /md <file.md>, or /md with no " +
+      "argument to pick one",
     handler: async (args, ctx): Promise<void> => {
       const target = args.trim();
-      if (target === "") {
-        ctx.ui.notify("usage: /md <file.md>", "warning");
+      if (target !== "") {
+        renderFile(target, ctx);
         return;
       }
-      const loaded = loadFile(ctx.cwd, target);
-      if ("error" in loaded) {
-        ctx.ui.notify(loaded.error, "error");
-        return;
-      }
+
       if (!ctx.hasUI) {
-        // hasUI guard: no TUI renderer will run — the message content below
-        // is the plain-text fallback the user will see.
-        ctx.ui.notify(
-          `md: no interactive UI — showing ${loaded.details.source ?? target} as plain text`,
-          "info",
-        );
+        ctx.ui.notify("usage: /md <file.md> — no interactive UI to pick", "warning");
+        return;
       }
-      pi.sendMessage(
-        {
-          customType: MESSAGE_TYPE,
-          content: loaded.details.markdown,
-          display: true,
-          details: loaded.details,
-        },
-        { triggerTurn: false },
+
+      const paths = findMarkdownFiles(ctx.cwd);
+      if (paths.length === 0) {
+        ctx.ui.notify("md: no markdown files found in project", "info");
+        return;
+      }
+
+      // T-089: `overlay:false` renders in place of the editor, matching
+      // /effort, /profile, /skills, /agents. See docs/extensions-map.md
+      // "Picker UI convention".
+      const chosen = await ctx.ui.custom<string | undefined>(
+        (_tui, _theme, _keybindings, done) =>
+          createMdPicker(buildMdMenu(paths), getSelectListTheme(), done),
+        { overlay: false },
       );
+      if (chosen === undefined) return;
+      renderFile(chosen, ctx);
     },
   });
 }
