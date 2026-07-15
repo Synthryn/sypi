@@ -271,6 +271,10 @@ async function refreshStored(deps: HttpDeps, auth: StoredAuth): Promise<StoredAu
   }
   // MCP-flow tokens carry their own client identity; legacy 3LO tokens fall
   // back to the self-registered app in config.json (deprecated, T-088).
+  // A refresh is a token request, so the MCP flow re-states the RFC 8707
+  // resource — otherwise a rotated token could come back with a different
+  // (or broader) audience than the one minted at login.
+  const mcpFlow = auth.clientId !== undefined;
   let clientId = auth.clientId;
   let clientSecret: string | undefined;
   let tokenUrl = auth.tokenUrl ?? ATLASSIAN_TOKEN_URL;
@@ -289,6 +293,7 @@ async function refreshStored(deps: HttpDeps, auth: StoredAuth): Promise<StoredAu
     tokenUrl,
     clientId,
     ...(clientSecret !== undefined ? { clientSecret } : {}),
+    ...(mcpFlow ? { extraTokenParams: { resource: MCP_ENDPOINT } } : {}),
     refreshToken: auth.refresh,
     fetchImpl: deps.fetchImpl,
     now: deps.now,

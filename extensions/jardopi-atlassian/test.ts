@@ -461,6 +461,9 @@ describe("jardopi-atlassian", () => {
       expect(seen[2]?.body).toContain("client_id=dcr-client-1");
       expect(seen[2]?.body).toContain("code=auth-1");
       expect(seen[2]?.body).not.toContain("client_secret");
+      // RFC 8707: the resource is re-stated on the token request — the token
+      // endpoint is where the audience is actually minted.
+      expect(new URLSearchParams(seen[2]?.body ?? "").get("resource")).toBe(MCP_ENDPOINT);
 
       // 7. cloudId via the MCP server itself — NEVER classic accessible-resources
       expect(seen[3]?.url).toBe(MCP_ENDPOINT);
@@ -1163,6 +1166,8 @@ describe("jardopi-atlassian", () => {
       expect(seen[0]?.url).toBe(ATLASSIAN_TOKEN_URL);
       expect(seen[0]?.body).toContain("grant_type=refresh_token");
       expect(seen[0]?.body).toContain("refresh_token=ref-1");
+      // Legacy 3LO tokens carry the classic-REST audience — no MCP resource.
+      expect(seen[0]?.body).not.toContain("resource=");
       expect(seen[1]?.headers["Authorization"]).toBe("Bearer acc-2");
       expect(readAuth()?.access).toBe("acc-2");
       expect(readAuth()?.refresh).toBe("ref-2");
@@ -1207,6 +1212,9 @@ describe("jardopi-atlassian", () => {
       expect(seen[1]?.body).toContain("grant_type=refresh_token");
       expect(seen[1]?.body).toContain("client_id=dcr-client-1");
       expect(seen[1]?.body).not.toContain("client_secret");
+      // RFC 8707: an MCP-flow refresh re-states the resource so the rotated
+      // token keeps the same audience binding.
+      expect(new URLSearchParams(seen[1]?.body ?? "").get("resource")).toBe(MCP_ENDPOINT);
       // rotation-safe: new tokens persisted WITH the client identity + scopes
       const auth = readAuth();
       expect(auth?.access).toBe("acc-2");

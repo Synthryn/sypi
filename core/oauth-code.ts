@@ -38,6 +38,9 @@ export interface AuthCodeLoginConfig {
   redirectUri: string;
   /** Provider-specific query params for the authorize URL (e.g. audience). */
   extraAuthParams?: Record<string, string>;
+  /** Provider-specific form params for the token exchange (e.g. RFC 8707
+   * `resource` — required in BOTH the authorization and token requests). */
+  extraTokenParams?: Record<string, string>;
   /** Called once with the authorize URL to show the user. */
   onAuthUrl: (url: string) => void;
   fetchImpl?: typeof fetch;
@@ -176,6 +179,7 @@ export async function authCodeLogin(config: AuthCodeLoginConfig): Promise<OAuthT
     redirect_uri: config.redirectUri,
     code_verifier: verifier,
     ...(config.clientSecret !== undefined ? { client_secret: config.clientSecret } : {}),
+    ...config.extraTokenParams,
   });
   if (exchange.status !== 200) {
     throw new OAuthError(
@@ -191,6 +195,9 @@ export interface AuthCodeRefreshConfig {
   clientId: string;
   clientSecret?: string;
   refreshToken: string;
+  /** Provider-specific form params (e.g. RFC 8707 `resource`) — the refresh is
+   * a token request too, so the audience binding must be re-stated. */
+  extraTokenParams?: Record<string, string>;
   fetchImpl?: typeof fetch;
   now?: () => number;
 }
@@ -204,6 +211,7 @@ export async function refreshAuthCodeTokens(config: AuthCodeRefreshConfig): Prom
     refresh_token: config.refreshToken,
     client_id: config.clientId,
     ...(config.clientSecret !== undefined ? { client_secret: config.clientSecret } : {}),
+    ...config.extraTokenParams,
   });
   if (response.status !== 200) {
     throw new OAuthError(

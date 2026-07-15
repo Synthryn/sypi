@@ -186,6 +186,10 @@ export async function mcpLogin(options: McpLoginOptions): Promise<McpLoginResult
     // grant so a step-up re-auth always re-asks instead of silently reusing
     // the old one.
     extraAuthParams: { resource: MCP_ENDPOINT, prompt: "consent" },
+    // RFC 8707 requires the resource in the token request as well as the
+    // authorization request — the token endpoint is where the audience is
+    // actually minted.
+    extraTokenParams: { resource: MCP_ENDPOINT },
     onAuthUrl: options.onAuthUrl,
     fetchImpl: options.fetchImpl,
     now: options.now,
