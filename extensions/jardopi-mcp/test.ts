@@ -1,9 +1,13 @@
+import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { SelectListTheme } from "@earendil-works/pi-tui";
 import { beforeEach, describe, expect, it } from "vitest";
 import { writeProfile } from "../../core/index.ts";
 import { createHarness, type Harness } from "../../test/harness.ts";
+import type { McpBoardAction } from "./board.ts";
+import { createMcpBoard, statusColor, statusGlyph } from "./board.ts";
 import { createHttpTransport, McpClient, parseSseData } from "./client.ts";
 import type { McpTransport, SpawnConfig } from "./client.ts";
-import { activate, classifyServers } from "./index.ts";
+import { activate, buildServerRows, classifyServers } from "./index.ts";
 import { encodeMessage, MessageDecoder } from "./rpc.ts";
 import type { JsonRpcMessage, JsonRpcResponse } from "./rpc.ts";
 
@@ -304,6 +308,7 @@ describe("jardopi-mcp extension", () => {
 
     expect([...h.tools.keys()]).toEqual([]);
     expect(fake.spawns).toEqual([]);
+    h.mode = "cli";
     await h.runCommand("mcp");
     const message = h.notifications.at(-1)?.message ?? "";
     expect(message).toContain("inactive (1):");
@@ -335,6 +340,7 @@ describe("jardopi-mcp extension", () => {
     writeProfile({ name: "personal", mcp: { stub: { command: "node", args: [] } } });
     activate(h.pi, { spawn: makeFakeSpawn().spawn, timeoutMs: 1000 });
     await startSession(h);
+    h.mode = "cli";
     await h.runCommand("mcp");
     const message = h.notifications.at(-1)?.message ?? "";
     expect(message).toContain('mcp — profile "personal":');
@@ -357,6 +363,7 @@ describe("jardopi-mcp extension", () => {
     writeProfile({ name: "personal" });
     activate(h.pi, { spawn: makeFakeSpawn().spawn, timeoutMs: 1000 });
     await startSession(h);
+    h.mode = "cli";
     await h.runCommand("mcp");
     const message = h.notifications.at(-1)?.message ?? "";
     expect(message).toContain('no servers configured in profile "personal"');
@@ -371,6 +378,7 @@ describe("jardopi-mcp extension", () => {
     });
     activate(h.pi, { spawn: makeFakeSpawn().spawn, timeoutMs: 1000 });
     await startSession(h);
+    h.mode = "cli";
     await h.runCommand("mcp");
     const message = h.notifications.at(-1)?.message ?? "";
     expect([...h.tools.keys()]).toEqual([]);
@@ -382,6 +390,7 @@ describe("jardopi-mcp extension", () => {
     writeProfile({ name: "personal", mcp: { oops: { args: [] } } });
     activate(h.pi, { spawn: makeFakeSpawn().spawn, timeoutMs: 1000 });
     await startSession(h);
+    h.mode = "cli";
     await h.runCommand("mcp");
     const message = h.notifications.at(-1)?.message ?? "";
     expect([...h.tools.keys()]).toEqual([]);
@@ -393,6 +402,7 @@ describe("jardopi-mcp extension", () => {
     writeProfile({ name: "personal", mcp: { broken: { command: "nope", args: [] } } });
     activate(h.pi, { spawn: failingSpawn, timeoutMs: 1000 });
     await startSession(h);
+    h.mode = "cli";
     await h.runCommand("mcp");
     const message = h.notifications.at(-1)?.message ?? "";
     expect(message).toContain("failed to start (1):");
@@ -416,6 +426,7 @@ describe("jardopi-mcp extension", () => {
     };
     activate(h.pi, { spawn, timeoutMs: 1000 });
     await startSession(h);
+    h.mode = "cli";
     await h.runCommand("mcp");
     const message = h.notifications.at(-1)?.message ?? "";
     expect(message).toContain("active (1):");
@@ -466,5 +477,131 @@ describe("jardopi-mcp classifyServers", () => {
     const { active, inactive } = classifyServers({ name: "personal" }, "personal");
     expect(active).toEqual([]);
     expect(inactive).toEqual([]);
+  });
+});
+
+// ── T-110: /mcp board (rows, glyphs, reconnect) ─────────────────────────────
+
+const FAKE_LIST_THEME: SelectListTheme = {
+  selectedPrefix: (t) => t,
+  selectedText: (t) => t,
+  description: (t) => t,
+  scrollInfo: (t) => t,
+  noMatch: (t) => t,
+};
+
+/**
+ * A ctx whose `ui.custom` resolves the given board actions in order (each
+ * `/mcp` loop iteration consumes one), so the reconnect flow is drivable
+ * end-to-end without a real terminal.
+ */
+function boardCtx(h: Harness, actions: Array<McpBoardAction | undefined>): ExtensionContext {
+  const base = h.ctx as unknown as Record<string, unknown>;
+  const ui = base["ui"] as Record<string, unknown>;
+  const queue = [...actions];
+  return {
+    ...base,
+    ui: { ...ui, custom: async () => queue.shift() },
+  } as unknown as ExtensionContext;
+}
+
+describe("jardopi-mcp buildServerRows (T-110)", () => {
+  it("builds one row per server (active/inactive/failed), sorted by name, with full detail text", () => {
+    const client = new McpClient(makeFakeServer());
+    const state = {
+      profileName: "personal",
+      connections: [{ server: "zeta", toolCount: 3, client }],
+      inactive: [{ name: "alpha", reason: { kind: "disabled" as const } }],
+      failed: [{ server: "middle", error: "boom: connection refused" }],
+    };
+    const rows = buildServerRows(state);
+    expect(rows.map((r) => r.name)).toEqual(["alpha", "middle", "zeta"]);
+
+    const alpha = rows.find((r) => r.name === "alpha");
+    expect(alpha?.status).toBe("inactive");
+    expect(alpha?.detail).toBe('disabled ("enabled": false)');
+
+    const middle = rows.find((r) => r.name === "middle");
+    expect(middle?.status).toBe("failed");
+    expect(middle?.detail).toBe("boom: connection refused");
+
+    const zeta = rows.find((r) => r.name === "zeta");
+    expect(zeta?.status).toBe("active");
+    expect(zeta?.detail).toBe("3 tool(s)");
+  });
+});
+
+describe("jardopi-mcp board component (T-110)", () => {
+  it("renders rows with status glyphs and resolves reconnect (enter) / close (esc)", () => {
+    const rows = [
+      { name: "alpha", status: "active" as const, subtitle: "1 tool(s)", detail: "1 tool(s)" },
+      { name: "beta", status: "failed" as const, subtitle: "boom", detail: "boom in full" },
+    ];
+    const results: Array<McpBoardAction | undefined> = [];
+    const board = createMcpBoard({
+      rows,
+      fg: (_color, text) => text,
+      listTheme: FAKE_LIST_THEME,
+      done: (result) => results.push(result),
+    });
+    const rendered = board.render(60);
+    expect(rendered.some((line) => line.includes("alpha"))).toBe(true);
+    expect(rendered.some((line) => line.includes("1 tool(s)"))).toBe(true);
+
+    board.handleInput?.("\r"); // enter → reconnect the hovered (first) row
+    board.handleInput?.(""); // esc → close
+    expect(results).toEqual([{ kind: "reconnect", name: "alpha" }, undefined]);
+  });
+
+  it("statusGlyph/statusColor distinguish all three statuses", () => {
+    const glyphs = new Set([statusGlyph("active"), statusGlyph("inactive"), statusGlyph("failed")]);
+    const colors = new Set([statusColor("active"), statusColor("inactive"), statusColor("failed")]);
+    expect(glyphs.size).toBe(3);
+    expect(colors.size).toBe(3);
+  });
+});
+
+describe("jardopi-mcp /mcp board reconnect (T-110)", () => {
+  it("enter reconnects a failed server; a now-succeeding transport moves it to connections", async () => {
+    const h = createHarness();
+    writeProfile({ name: "personal", mcp: { flaky: { command: "flaky-cmd", args: [] } } });
+    let attempt = 0;
+    const spawn = (_config: SpawnConfig): McpTransport => {
+      attempt += 1;
+      if (attempt === 1) throw new Error("first spawn fails");
+      return makeFakeServer();
+    };
+    activate(h.pi, { spawn, timeoutMs: 1000 });
+    await startSession(h);
+    expect([...h.tools.keys()]).toEqual([]);
+
+    await h.commands
+      .get("mcp")
+      ?.handler("", boardCtx(h, [{ kind: "reconnect", name: "flaky" }, undefined]));
+    expect([...h.tools.keys()]).toEqual(["flaky__echo"]);
+  });
+
+  it("enter reconnects a connected server; a now-failing transport moves it to failed", async () => {
+    const h = createHarness();
+    writeProfile({ name: "personal", mcp: { stub: { command: "node", args: [] } } });
+    let attempt = 0;
+    const spawn = (_config: SpawnConfig): McpTransport => {
+      attempt += 1;
+      if (attempt > 1) throw new Error("second spawn fails");
+      return makeFakeServer();
+    };
+    activate(h.pi, { spawn, timeoutMs: 1000 });
+    await startSession(h);
+    expect([...h.tools.keys()]).toEqual(["stub__echo"]);
+
+    await h.commands
+      .get("mcp")
+      ?.handler("", boardCtx(h, [{ kind: "reconnect", name: "stub" }, undefined]));
+
+    h.mode = "cli";
+    await h.runCommand("mcp");
+    const message = h.notifications.at(-1)?.message ?? "";
+    expect(message).toContain("failed to start (1):");
+    expect(message).toContain("stub: second spawn fails");
   });
 });

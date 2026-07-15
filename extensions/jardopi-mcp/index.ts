@@ -16,9 +16,12 @@
  */
 import { Type } from "typebox";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { getSelectListTheme } from "@earendil-works/pi-coding-agent";
 import type { TSchema } from "typebox";
 import { activeProfile, readProfile } from "../../core/index.ts";
 import type { Profile } from "../../core/index.ts";
+import type { McpBoardAction, McpRow } from "./board.ts";
+import { createMcpBoard } from "./board.ts";
 import { McpClient, spawnStdioTransport } from "./client.ts";
 import type {
   McpClientOptions,
@@ -227,6 +230,36 @@ function registerMcpTool(
   });
 }
 
+/**
+ * Spawn one classified-active server, registering its tools on success or
+ * recording it in `state.failed` (with a warning notify) on failure. The one
+ * connect path shared by the bulk `connectServers` pass and `reconnectOne`
+ * (T-110) — never two divergent implementations of "connect a server".
+ */
+async function connectOneServer(
+  pi: ExtensionAPI,
+  ctx: ExtensionContext,
+  deps: McpDeps,
+  state: McpState,
+  server: ServerConfig,
+): Promise<void> {
+  try {
+    const spawnConfig: SpawnConfig = { command: server.command, args: server.args };
+    if (server.env !== undefined) spawnConfig.env = server.env;
+    const clientOptions: McpClientOptions = {};
+    if (deps.timeoutMs !== undefined) clientOptions.timeoutMs = deps.timeoutMs;
+    const client = new McpClient(deps.spawn(spawnConfig), clientOptions);
+    await client.initialize();
+    const tools = await client.listTools();
+    for (const tool of tools) registerMcpTool(pi, server.name, client, tool);
+    state.connections.push({ server: server.name, toolCount: tools.length, client });
+  } catch (error) {
+    const message = describeError(error);
+    state.failed.push({ server: server.name, error: message });
+    ctx.ui.notify(`mcp: server "${server.name}" unavailable — ${message}`, "warning");
+  }
+}
+
 async function connectServers(
   pi: ExtensionAPI,
   ctx: ExtensionContext,
@@ -238,22 +271,41 @@ async function connectServers(
   state.profileName = activeName;
   state.inactive = inactive;
   for (const server of active) {
-    try {
-      const spawnConfig: SpawnConfig = { command: server.command, args: server.args };
-      if (server.env !== undefined) spawnConfig.env = server.env;
-      const clientOptions: McpClientOptions = {};
-      if (deps.timeoutMs !== undefined) clientOptions.timeoutMs = deps.timeoutMs;
-      const client = new McpClient(deps.spawn(spawnConfig), clientOptions);
-      await client.initialize();
-      const tools = await client.listTools();
-      for (const tool of tools) registerMcpTool(pi, server.name, client, tool);
-      state.connections.push({ server: server.name, toolCount: tools.length, client });
-    } catch (error) {
-      const message = describeError(error);
-      state.failed.push({ server: server.name, error: message });
-      ctx.ui.notify(`mcp: server "${server.name}" unavailable — ${message}`, "warning");
-    }
+    await connectOneServer(pi, ctx, deps, state, server);
   }
+}
+
+/**
+ * Reconnect exactly ONE named server (the `/mcp` board's Enter action, T-110):
+ * close its existing client if it was connected, drop it from whichever of
+ * `connections`/`failed`/`inactive` it currently sits in, re-classify it
+ * against the current profile snapshot, and re-spawn via the same
+ * `connectOneServer` path `connectServers` uses. A server no longer present in
+ * `profile.mcp` re-classifies as malformed (config is not an object) rather
+ * than throwing.
+ */
+async function reconnectOne(
+  pi: ExtensionAPI,
+  ctx: ExtensionContext,
+  deps: McpDeps,
+  state: McpState,
+  name: string,
+): Promise<void> {
+  const existing = state.connections.find((conn) => conn.server === name);
+  existing?.client.close();
+  state.connections = state.connections.filter((conn) => conn.server !== name);
+  state.failed = state.failed.filter((server) => server.server !== name);
+  state.inactive = state.inactive.filter((server) => server.name !== name);
+
+  const activeName = activeProfile(ctx.cwd);
+  state.profileName = activeName;
+  const raw = readProfile(activeName)?.mcp?.[name];
+  const classified = classifyServer(name, raw, activeName);
+  if (classified.status === "inactive") {
+    state.inactive.push(classified.inactive);
+    return;
+  }
+  await connectOneServer(pi, ctx, deps, state, classified.config);
 }
 
 /** One-line explanation of why a configured server is inactive. */
@@ -266,6 +318,33 @@ function formatInactiveReason(reason: InactiveReason, activeName: string): strin
     case "malformed":
       return `ignored — ${reason.detail}`;
   }
+}
+
+/**
+ * The `/mcp` board's rows (T-110): one per configured server — connected,
+ * failed-to-start, or inactive — sorted by name. Reuses `state`'s existing
+ * per-server shapes verbatim; no new state fields. `detail` carries the FULL
+ * text (never truncated) shown in the board's hovered-row panel.
+ */
+export function buildServerRows(state: McpState): McpRow[] {
+  const rows: McpRow[] = [];
+  for (const conn of state.connections) {
+    const detail = `${conn.toolCount} tool(s)`;
+    rows.push({ name: conn.server, status: "active", subtitle: detail, detail });
+  }
+  for (const server of state.failed) {
+    rows.push({
+      name: server.server,
+      status: "failed",
+      subtitle: server.error,
+      detail: server.error,
+    });
+  }
+  for (const server of state.inactive) {
+    const reason = formatInactiveReason(server.reason, state.profileName);
+    rows.push({ name: server.name, status: "inactive", subtitle: reason, detail: reason });
+  }
+  return rows.toSorted((a, b) => a.name.localeCompare(b.name));
 }
 
 /** The `profile.mcp` shape, shown so an empty/broken state is self-explanatory. */
@@ -340,10 +419,36 @@ export function activate(pi: ExtensionAPI, deps: McpDeps): void {
     await connectServers(pi, ctx, deps, state);
   });
 
+  // T-110: `/mcp` is a Convention-A board — one row per configured server
+  // (active/inactive/failed), Enter drills in by reconnecting the hovered
+  // server. Headless/non-TUI keeps the original flat-text status dump.
   pi.registerCommand("mcp", {
-    description: "Show MCP servers: active connections, inactive (why), and how to add one",
+    description: "MCP server board: enter reconnect the hovered server · esc close",
     handler: async (_args, ctx): Promise<void> => {
-      ctx.ui.notify(renderMcpStatus(state), "info");
+      if (ctx.mode !== "tui" || !ctx.hasUI) {
+        ctx.ui.notify(renderMcpStatus(state), "info");
+        return;
+      }
+      for (;;) {
+        const rows = buildServerRows(state);
+        if (rows.length === 0) {
+          ctx.ui.notify(renderMcpStatus(state), "info");
+          return;
+        }
+        // T-089: `overlay:false` anchors the board in place of the editor.
+        const action = await ctx.ui.custom<McpBoardAction | undefined>(
+          (_tui, theme, _keybindings, done) =>
+            createMcpBoard({
+              rows,
+              fg: (color, text) => theme.fg(color, text),
+              listTheme: getSelectListTheme(),
+              done,
+            }),
+          { overlay: false },
+        );
+        if (action === undefined) return;
+        await reconnectOne(pi, ctx, deps, state, action.name);
+      }
     },
   });
 
