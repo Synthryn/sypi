@@ -19,8 +19,16 @@ import type { QueryResult, Runner } from "./db.ts";
 import { clampRowLimit, clampTimeout } from "./db.ts";
 import type { GateContext, ParseFn, ParsedStatement, Policy } from "./gate.ts";
 import { checkRaw, checkSql, envOf, hostLooksProd, isAllowed, parseTableRef } from "./gate.ts";
-import jardopiMysql from "./index.ts";
-import { isPlainIdent, quoteIdent } from "./index.ts";
+import jardopiMysql, {
+  ADD,
+  BACK,
+  DONE,
+  ENV_DEV,
+  isPlainIdent,
+  LOCK_ALL,
+  quoteIdent,
+  UNLOCK,
+} from "./index.ts";
 
 /** The real parser, adapted exactly as index.ts adapts it. Tests run against
  * the genuine article: a hand-rolled fake would test the fake, not the gate. */
@@ -711,6 +719,26 @@ function setup(
   return Object.assign(h, { ran });
 }
 
+/**
+ * Walk the real /mysql menu to unlock a prod connection, exactly as a human
+ * would: main menu → the connection's row → Unlock → confirm → back out.
+ *
+ * `row` is the 1-based position in the main menu; the handler dispatches on the
+ * numeric prefix, which is what makes this drivable.
+ */
+async function unlockViaMenu(
+  h: ReturnType<typeof setup>,
+  row: number,
+  opts: { confirm?: boolean } = {},
+): Promise<void> {
+  h.queueSelect(`${row}. row`);
+  h.queueSelect(UNLOCK);
+  h.queueConfirm(opts.confirm ?? true);
+  h.queueSelect(BACK);
+  h.queueSelect(DONE);
+  await h.runCommand("mysql", "");
+}
+
 describe("tool surface", () => {
   const config: Config = {
     connections: {
@@ -786,7 +814,7 @@ describe("tool surface", () => {
 
   it("schema op validates the table against the prod allowlist directly", async () => {
     const h = setup({ config, store: fakeStore({ "prod-cdphp": "pw" }) });
-    await h.runCommand("mysql", "unlock prod-cdphp");
+    await unlockViaMenu(h, 2);
     const bad = await h.callTool("mysql", { op: "schema", conn: "prod-cdphp", table: "patients" });
     expect(bad.isError).toBe(true);
     const good = await h.callTool("mysql", { op: "schema", conn: "prod-cdphp", table: "orders" });
@@ -796,7 +824,7 @@ describe("tool surface", () => {
 
   it("schema op on prod reports the allowlist rather than enumerating every table", async () => {
     const h = setup({ config, store: fakeStore({ "prod-cdphp": "pw" }) });
-    await h.runCommand("mysql", "unlock prod-cdphp");
+    await unlockViaMenu(h, 2);
     const r = await h.callTool("mysql", { op: "schema", conn: "prod-cdphp" });
     expect(r.content?.[0]?.text).toContain("allowlistedTables");
     // SHOW TABLES would leak the names of non-allowlisted (PHI) tables.
@@ -828,7 +856,7 @@ describe("tool surface", () => {
   });
 });
 
-describe("prod unlock (human-only)", () => {
+describe("prod unlock (human-only, via the /mysql picker)", () => {
   const config: Config = {
     connections: {
       "prod-cdphp": { host: "cdphp-prod.aws.com", port: 3306, user: "u", schema: "cdphp" },
@@ -838,8 +866,7 @@ describe("prod unlock (human-only)", () => {
 
   it("grants access after confirmation, and the query then runs", async () => {
     const h = setup({ config, store: fakeStore({ "prod-cdphp": "pw" }) });
-    h.queueConfirm(true);
-    await h.runCommand("mysql", "unlock prod-cdphp");
+    await unlockViaMenu(h, 1);
     const r = await h.callTool("mysql", {
       op: "query",
       conn: "prod-cdphp",
@@ -848,10 +875,9 @@ describe("prod unlock (human-only)", () => {
     expect(r.isError).toBeUndefined();
   });
 
-  it("grants nothing when the human declines", async () => {
+  it("grants nothing when the human declines the confirm", async () => {
     const h = setup({ config, store: fakeStore({ "prod-cdphp": "pw" }) });
-    h.queueConfirm(false);
-    await h.runCommand("mysql", "unlock prod-cdphp");
+    await unlockViaMenu(h, 1, { confirm: false });
     const r = await h.callTool("mysql", {
       op: "query",
       conn: "prod-cdphp",
@@ -860,20 +886,19 @@ describe("prod unlock (human-only)", () => {
     expect(r.isError).toBe(true);
   });
 
-  it("refuses to unlock when no tables are allowlisted (every query would fail)", async () => {
+  it("refuses to unlock when no tables are allowlisted (every query would fail anyway)", async () => {
     const h = setup({
       config: { ...config, prod: { tables: [] } },
       store: fakeStore({ "prod-cdphp": "pw" }),
     });
-    await h.runCommand("mysql", "unlock prod-cdphp");
-    expect(h.notifications.at(-1)?.message).toMatch(/no allowlisted tables/);
+    await unlockViaMenu(h, 1);
+    expect(h.notifications.some((n) => /no allowlisted tables/.test(n.message))).toBe(true);
   });
 
   it("expires the grant after the TTL", async () => {
     let clock = 1_000_000;
     const h = setup({ config, store: fakeStore({ "prod-cdphp": "pw" }), now: () => clock });
-    h.queueConfirm(true);
-    await h.runCommand("mysql", "unlock prod-cdphp");
+    await unlockViaMenu(h, 1);
     expect(
       (await h.callTool("mysql", { op: "query", conn: "prod-cdphp", sql: "SELECT * FROM orders" }))
         .isError,
@@ -888,18 +913,20 @@ describe("prod unlock (human-only)", () => {
     expect(after.content?.[0]?.text).toMatch(/locked/i);
   });
 
-  it("/mysql lock revokes immediately", async () => {
+  it("'Lock all prod' revokes immediately", async () => {
     const h = setup({ config, store: fakeStore({ "prod-cdphp": "pw" }) });
-    h.queueConfirm(true);
-    await h.runCommand("mysql", "unlock prod-cdphp");
-    await h.runCommand("mysql", "lock");
+    await unlockViaMenu(h, 1);
+    // LOCK_ALL only appears on the menu while a grant is live.
+    h.queueSelect(LOCK_ALL);
+    h.queueSelect(DONE);
+    await h.runCommand("mysql", "");
     expect(
       (await h.callTool("mysql", { op: "query", conn: "prod-cdphp", sql: "SELECT * FROM orders" }))
         .isError,
     ).toBe(true);
   });
 
-  it("a grant covers only the named connection", async () => {
+  it("a grant covers only the connection that was unlocked", async () => {
     const two: Config = {
       connections: {
         "prod-cdphp": { host: "a-prod", port: 3306, user: "u", schema: "s" },
@@ -908,8 +935,7 @@ describe("prod unlock (human-only)", () => {
       prod: { tables: ["orders"] },
     };
     const h = setup({ config: two, store: fakeStore({ "prod-cdphp": "pw", "prod-globex": "pw" }) });
-    h.queueConfirm(true);
-    await h.runCommand("mysql", "unlock prod-cdphp");
+    await unlockViaMenu(h, 1);
     expect(
       (await h.callTool("mysql", { op: "query", conn: "prod-globex", sql: "SELECT * FROM orders" }))
         .isError,
@@ -918,8 +944,7 @@ describe("prod unlock (human-only)", () => {
 
   it("does not survive a new session", async () => {
     const h1 = setup({ config, store: fakeStore({ "prod-cdphp": "pw" }) });
-    h1.queueConfirm(true);
-    await h1.runCommand("mysql", "unlock prod-cdphp");
+    await unlockViaMenu(h1, 1);
     const h2 = setup({ config, store: fakeStore({ "prod-cdphp": "pw" }) });
     expect(
       (await h2.callTool("mysql", { op: "query", conn: "prod-cdphp", sql: "SELECT * FROM orders" }))
@@ -928,22 +953,57 @@ describe("prod unlock (human-only)", () => {
   });
 });
 
-describe("/mysql add", () => {
-  it("rejects an unprefixed name before asking anything", async () => {
-    const h = setup({});
-    await h.runCommand("mysql", "add cdphp");
-    expect(h.notifications.at(-1)?.message).toMatch(/needs a dev-, test- or prod- prefix/);
+/** Drive the add wizard: main menu → Add → env → the five inputs. */
+function queueAdd(
+  h: ReturnType<typeof setup>,
+  fields: {
+    org: string;
+    host: string;
+    port: string;
+    user: string;
+    schema: string;
+    password: string;
+  },
+): void {
+  h.queueSelect(ADD);
+  h.queueSelect(ENV_DEV);
+  h.queueInput(fields.org);
+  h.queueInput(fields.host);
+  h.queueInput(fields.port);
+  h.queueInput(fields.user);
+  h.queueInput(fields.schema);
+  h.queueInput(fields.password);
+  h.queueConfirm(true); // save?
+  h.queueConfirm(false); // test it now?
+  h.queueSelect(DONE);
+}
+
+describe("/mysql add wizard", () => {
+  const fields = {
+    org: "cdphp",
+    host: "cdphp-dev.aws.com",
+    port: "3306",
+    user: "readonly",
+    schema: "cdphp",
+    password: "hunter2",
+  };
+
+  it("composes the name from the chosen env, so the prefix cannot be typo'd", async () => {
+    const store = fakeStore();
+    const h = setup({ store });
+    queueAdd(h, fields);
+    await h.runCommand("mysql", "");
+    // The user typed "cdphp"; the env button supplied "dev-".
+    expect(Object.keys(JSON.parse(readFileSync(seededPath(), "utf8")).connections)).toEqual([
+      "dev-cdphp",
+    ]);
   });
 
   it("stores the password in the credential store, never in the config file", async () => {
     const store = fakeStore();
     const h = setup({ store });
-    h.queueInput("cdphp-dev.aws.com");
-    h.queueInput("3306");
-    h.queueInput("readonly");
-    h.queueInput("cdphp");
-    h.queueInput("hunter2");
-    await h.runCommand("mysql", "add dev-cdphp");
+    queueAdd(h, fields);
+    await h.runCommand("mysql", "");
 
     expect(store.data.get("dev-cdphp")).toBe("hunter2");
     const raw = readFileSync(seededPath(), "utf8");
@@ -953,5 +1013,51 @@ describe("/mysql add", () => {
         "dev-cdphp": { host: "cdphp-dev.aws.com", port: 3306, user: "readonly", schema: "cdphp" },
       },
     });
+  });
+
+  it("saves nothing when the final confirm is declined", async () => {
+    const store = fakeStore();
+    const h = setup({ store });
+    h.queueSelect(ADD);
+    h.queueSelect(ENV_DEV);
+    for (const v of [
+      fields.org,
+      fields.host,
+      fields.port,
+      fields.user,
+      fields.schema,
+      fields.password,
+    ]) {
+      h.queueInput(v);
+    }
+    h.queueConfirm(false); // save? -> no
+    h.queueSelect(DONE);
+    await h.runCommand("mysql", "");
+    expect(store.data.size).toBe(0);
+  });
+
+  it("warns before saving a dev connection that points at a prod-looking host", async () => {
+    const store = fakeStore();
+    const h = setup({ store });
+    h.queueSelect(ADD);
+    h.queueSelect(ENV_DEV);
+    for (const v of ["cdphp", "cdphp-prod.aws.com", "3306", "u", "cdphp", "pw"]) h.queueInput(v);
+    h.queueConfirm(false); // "Host looks like production ... save anyway?" -> no
+    h.queueSelect(DONE);
+    await h.runCommand("mysql", "");
+    expect(store.data.size).toBe(0);
+  });
+});
+
+describe("/mysql without a UI", () => {
+  it("lists connections read-only and mutates nothing", async () => {
+    const h = setup({
+      config: {
+        connections: { "dev-cdphp": { host: "h", port: 3306, user: "u", schema: "cdphp" } },
+      },
+    });
+    h.hasUI = false;
+    await h.runCommand("mysql", "");
+    expect(h.notifications.at(-1)?.message).toContain("dev-cdphp");
   });
 });

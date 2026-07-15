@@ -12,7 +12,7 @@
  * a SELECT-only user is not obtainable, so these layers are the only boundary
  * that exists — permanently.
  */
-import type { ExtensionAPI, ExtensionUIContext } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { audit } from "./audit.ts";
 import type { Config, Connection } from "./config.ts";
@@ -33,6 +33,39 @@ import { checkSql, envOf, hostLooksProd, isAllowed } from "./gate.ts";
 
 /** Credential-store service name. Also the keyring "service" for every entry. */
 const SERVICE = "jardopi-mysql";
+
+/**
+ * Menu labels. Exported because the tests select by the exact string the user
+ * sees — a test that clicks a label the UI does not render is a test of nothing.
+ */
+export const ADD = "+ Add connection";
+export const PROD_TABLES = "Prod table allowlist";
+export const LOCK_ALL = "Lock all prod";
+export const DONE = "✓ Done";
+export const TEST = "Test connection";
+export const TABLES = "List tables";
+export const SET_PASSWORD = "Set password";
+export const UNLOCK = "Unlock prod for 30 min";
+export const LOCK_ONE = "Lock now";
+export const REMOVE = "✖ Remove connection";
+export const BACK = "← Back";
+export const ADD_TABLE = "+ Allow a table";
+export const CANCEL = "✖ Cancel";
+export const ENV_DEV = "dev — agent reads freely";
+export const ENV_TEST = "test — agent reads freely";
+export const ENV_PROD = "prod — locked; allowlisted tables only";
+
+/** What the `/mysql` handler needs from ctx. Mirrors jardopi-permissions. */
+interface CommandCtx {
+  cwd: string;
+  hasUI: boolean;
+  ui: {
+    select: (title: string, options: string[]) => Promise<string | undefined>;
+    input: (title: string, placeholder?: string) => Promise<string | undefined>;
+    confirm: (title: string, message: string) => Promise<boolean>;
+    notify: (message: string, level?: "info" | "warning" | "error") => void;
+  };
+}
 
 /** How long a prod unlock lasts. Short on purpose. */
 const UNLOCK_TTL_MS = 30 * 60 * 1000;
@@ -157,13 +190,49 @@ function resolve(
   }
   const conn = getConnection(config, name);
   if (conn === undefined)
-    return { error: `'${name}' is not configured (add it with /mysql add ${name})` };
+    return { error: `'${name}' is not configured. A human can add it from /mysql.` };
   if (env !== "prod" && hostLooksProd(conn.host)) {
     return {
       error: `'${name}' is named ${env} but its host '${conn.host}' looks like production; refusing. Fix the config.`,
     };
   }
   return { env, conn };
+}
+
+/** Read config, or notify and return undefined. Invalid config disables everything. */
+function loadConfig(c: CommandCtx): Config | undefined {
+  try {
+    return readConfig();
+  } catch (error) {
+    c.ui.notify(error instanceof ConfigError ? error.message : String(error), "error");
+    return undefined;
+  }
+}
+
+/** Read-only listing for contexts with no interactive UI. */
+function notifyStatus(c: CommandCtx): void {
+  let config: Config;
+  try {
+    config = readConfig();
+  } catch (error) {
+    c.ui.notify(error instanceof ConfigError ? error.message : String(error), "error");
+    return;
+  }
+  const names = Object.keys(config.connections ?? {});
+  if (names.length === 0) {
+    c.ui.notify(
+      "No MySQL connections configured. Run /mysql with an interactive session to add one.",
+      "info",
+    );
+    return;
+  }
+  const lines = names.map((n) => {
+    const conn = config.connections?.[n];
+    return conn === undefined
+      ? n
+      : `${n}  [${envOf(n) ?? "UNPREFIXED"}]  ${conn.user}@${conn.host}/${conn.schema}`;
+  });
+  c.ui.notify(`MySQL connections:\n${lines.join("\n")}`, "info");
 }
 
 export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
@@ -199,7 +268,9 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
 
     if (env === "prod" && !grants.has(name)) {
       return {
-        error: `'${name}' is a production connection and is locked. A human must run: /mysql unlock ${name}`,
+        error:
+          `'${name}' is a production connection and is locked. ` +
+          `A human must unlock it from /mysql (select the connection → "${UNLOCK}").`,
       };
     }
 
@@ -211,7 +282,9 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
       throw error;
     }
     if (password === undefined) {
-      return { error: `no stored password for '${name}' (set one with /mysql add ${name})` };
+      return {
+        error: `no stored password for '${name}'. A human can set one from /mysql (select it → "${SET_PASSWORD}").`,
+      };
     }
     return {
       env,
@@ -311,8 +384,7 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
           .filter((r) => r.env !== undefined)
           // Prod is not advertised unless it is currently unlocked.
           .filter((r) => r.env !== "prod" || grants.has(r.name));
-        if (rows.length === 0)
-          return ok("No usable connections. A human can add one with /mysql add <dev-name>.");
+        if (rows.length === 0) return ok("No usable connections. A human can add one from /mysql.");
         return ok(JSON.stringify(rows, null, 2));
       }
 
@@ -353,237 +425,368 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
   });
 
   pi.registerCommand("mysql", {
-    description:
-      "Manage MySQL connections: add | list | remove | test | status | unlock | lock | tables",
-    async handler(args: string, ctx: { ui: ExtensionUIContext }): Promise<void> {
-      const parts = args
-        .trim()
-        .split(/\s+/)
-        .filter((p) => p !== "");
-      const sub = parts[0] ?? "status";
-      const arg = parts[1];
-      const ui = ctx.ui;
-
-      const loadConfig = (): Config | undefined => {
-        try {
-          return readConfig();
-        } catch (error) {
-          ui.notify(error instanceof ConfigError ? error.message : String(error), "error");
-          return undefined;
-        }
-      };
-
-      switch (sub) {
-        case "add": {
-          if (arg === undefined)
-            return ui.notify("Usage: /mysql add <dev-name|test-name|prod-name>", "error");
-          const env = envOf(arg);
-          if (env === undefined) {
-            return ui.notify(`'${arg}' needs a dev-, test- or prod- prefix. Refusing.`, "error");
-          }
-          const config = loadConfig();
-          if (config === undefined) return;
-          const host = await ui.input(`Host for ${arg}`, "db.example.com");
-          if (host === undefined || host === "") return ui.notify("Cancelled.", "info");
-          const portRaw = await ui.input(`Port for ${arg}`, "3306");
-          const port = Number.parseInt(
-            portRaw === undefined || portRaw === "" ? "3306" : portRaw,
-            10,
-          );
-          if (!Number.isInteger(port) || port < 1 || port > 65535)
-            return ui.notify("Invalid port.", "error");
-          const user = await ui.input(`User for ${arg}`, "readonly");
-          if (user === undefined || user === "") return ui.notify("Cancelled.", "info");
-          const schema = await ui.input(
-            `Schema (database) for ${arg}`,
-            arg.replace(/^(dev|test|prod)-/, ""),
-          );
-          if (schema === undefined || schema === "") return ui.notify("Cancelled.", "info");
-          // Pi's input dialog has no masked mode, so this is typed in the clear.
-          const password = await ui.input(`Password for ${arg} (typed visibly)`, "");
-          if (password === undefined || password === "") return ui.notify("Cancelled.", "info");
-          if (env !== "prod" && hostLooksProd(host)) {
-            const proceed = await ui.confirm(
-              "Host looks like production",
-              `'${arg}' is a ${env} connection but '${host}' looks like a production host. Queries to it will be refused. Save anyway?`,
-            );
-            if (!proceed) return ui.notify("Cancelled.", "info");
-          }
-          try {
-            await store.set(SERVICE, arg, password);
-          } catch (error) {
-            return ui.notify(error instanceof Error ? error.message : String(error), "error");
-          }
-          const connections = { ...config.connections, [arg]: { host, port, user, schema } };
-          writeConfig({ ...config, connections });
-          return ui.notify(
-            `Saved '${arg}'. Password stored in the credential store; test it with /mysql test ${arg}`,
-            "info",
-          );
-        }
-
-        case "list": {
-          const config = loadConfig();
-          if (config === undefined) return;
-          const names = Object.keys(config.connections ?? {});
-          if (names.length === 0)
-            return ui.notify(
-              "No connections configured. Add one with /mysql add dev-<org>",
-              "info",
-            );
-          const lines: string[] = [];
-          for (const n of names) {
-            const c = config.connections?.[n];
-            if (c === undefined) continue;
-            let hasPassword = false;
-            try {
-              hasPassword = (await store.get(SERVICE, n)) !== undefined;
-            } catch {
-              hasPassword = false;
-            }
-            const env = envOf(n) ?? "UNPREFIXED (refused)";
-            lines.push(
-              `${n}  [${env}]  ${c.user}@${c.host}:${c.port}/${c.schema}  ${hasPassword ? "✓ password" : "✗ no password"}`,
-            );
-          }
-          return ui.notify(lines.join("\n"), "info");
-        }
-
-        case "remove": {
-          if (arg === undefined) return ui.notify("Usage: /mysql remove <name>", "error");
-          const config = loadConfig();
-          if (config === undefined) return;
-          if (getConnection(config, arg) === undefined)
-            return ui.notify(`'${arg}' is not configured.`, "error");
-          const sure = await ui.confirm(
-            "Remove connection",
-            `Delete '${arg}' and its stored password?`,
-          );
-          if (!sure) return ui.notify("Cancelled.", "info");
-          const connections = { ...config.connections };
-          delete connections[arg];
-          writeConfig({ ...config, connections });
-          try {
-            await store.delete(SERVICE, arg);
-          } catch (error) {
-            return ui.notify(
-              `Config updated, but the credential could not be removed: ${String(error)}`,
-              "warning",
-            );
-          }
-          return ui.notify(`Removed '${arg}'.`, "info");
-        }
-
-        case "test": {
-          if (arg === undefined) return ui.notify("Usage: /mysql test <name>", "error");
-          const prepared = await prepare(arg);
-          if ("error" in prepared) return ui.notify(prepared.error, "error");
-          try {
-            await runner(prepared.conn, prepared.password, "SELECT 1", {});
-            return ui.notify(`'${arg}' OK.`, "info");
-          } catch (error) {
-            return ui.notify(
-              `'${arg}' failed: ${error instanceof Error ? error.message : String(error)}`,
-              "error",
-            );
-          }
-        }
-
-        case "unlock": {
-          if (arg === undefined) return ui.notify("Usage: /mysql unlock <prod-name>", "error");
-          if (envOf(arg) !== "prod")
-            return ui.notify(`'${arg}' is not a prod connection; nothing to unlock.`, "info");
-          const config = loadConfig();
-          if (config === undefined) return;
-          if (getConnection(config, arg) === undefined)
-            return ui.notify(`'${arg}' is not configured.`, "error");
-          const allow = policyFor(config, arg, "prod");
-          const count = allow.kind === "allowlist" ? allow.allow.length : 0;
-          if (count === 0) {
-            return ui.notify(
-              `'${arg}' has no allowlisted tables, so every query would be refused. Run /mysql tables ${arg} --scaffold first.`,
-              "error",
-            );
-          }
-          const sure = await ui.confirm(
-            "Unlock production?",
-            `Grant the agent read-only access to '${arg}' for 30 minutes.\n` +
-              `${count} allowlisted table(s). This data may include PII/PHI, and rows the agent reads are sent to the model.\n` +
-              `Continue?`,
-          );
-          if (!sure) return ui.notify("Cancelled — prod stays locked.", "info");
-          grants.grant(arg);
-          return ui.notify(
-            `'${arg}' unlocked for 30 minutes. /mysql lock revokes it now.`,
-            "warning",
-          );
-        }
-
-        case "lock": {
-          grants.clear();
-          return ui.notify("All prod grants revoked.", "info");
-        }
-
-        case "tables": {
-          if (arg === undefined)
-            return ui.notify("Usage: /mysql tables <prod-name> [--scaffold]", "error");
-          const config = loadConfig();
-          if (config === undefined) return;
-          const prepared = await prepare(arg);
-          if ("error" in prepared) return ui.notify(prepared.error, "error");
-          let names: string[];
-          try {
-            const result = await runner(prepared.conn, prepared.password, "SHOW TABLES", {});
-            names = result.rows
-              .map((r) => (typeof r === "object" && r !== null ? Object.values(r)[0] : undefined))
-              .filter((v): v is string => typeof v === "string");
-          } catch (error) {
-            return ui.notify(
-              `Could not list tables: ${error instanceof Error ? error.message : String(error)}`,
-              "error",
-            );
-          }
-          if (parts.includes("--scaffold")) {
-            // Everything starts blocked: forgetting to edit this means less
-            // access, never more.
-            const next: Config = { ...config, prod: { ...config.prod, tables: [] } };
-            writeConfig(next);
-            return ui.notify(
-              `Wrote an empty prod.tables allowlist to the config.\n` +
-                `${names.length} table(s) exist on '${arg}'; all are currently BLOCKED.\n` +
-                `Opt tables in by editing prod.tables:\n${names.map((n) => `  "${n}",`).join("\n")}`,
-              "info",
-            );
-          }
-          const policy = policyFor(config, arg, "prod");
-          const allow = policy.kind === "allowlist" ? policy.allow : [];
-          const lines = names.map(
-            (n) => `${isAllowed(n, allow) ? "✓ allowed" : "✗ blocked"}  ${n}`,
-          );
-          return ui.notify(lines.join("\n"), "info");
-        }
-
-        case "status":
-        default: {
-          const config = loadConfig();
-          if (config === undefined) return;
-          const names = Object.keys(config.connections ?? {});
-          const active = grants.active();
-          const lines = [
-            `connections: ${names.length}`,
-            `usable now:  ${
-              names.filter((n) => {
-                const e = envOf(n);
-                return e === "dev" || e === "test" || (e === "prod" && grants.has(n));
-              }).length
-            }`,
-            active.length === 0
-              ? "prod unlocks: none"
-              : `prod unlocks: ${active.map((c) => `${c} (${Math.round(grants.remainingMs(c) / 60000)}m left)`).join(", ")}`,
-          ];
-          return ui.notify(lines.join("\n"), "info");
-        }
+    description: "Manage MySQL connections — add, test, inspect, unlock prod",
+    async handler(_args: string, ctx): Promise<void> {
+      const c = ctx as unknown as CommandCtx;
+      // No interactive UI (ssh, headless, RPC): show state, change nothing.
+      // Every mutation below needs a human at a dialog, which is the whole point.
+      if (!c.hasUI) {
+        notifyStatus(c);
+        return;
       }
+      await mainMenu(c);
     },
   });
+
+  // --- picker ---------------------------------------------------------------
+  //
+  // One command, nested menus, native dialogs — the /permissions convention
+  // (ctx.ui.select/input rather than a SelectList overlay; see T-089 in
+  // docs/extensions-map.md for why that family is deliberately separate).
+
+  /** Is a password stored for this connection? Never throws — a broken store
+   * shows as "no password" here and is diagnosed properly on use. */
+  async function hasPassword(name: string): Promise<boolean> {
+    try {
+      return (await store.get(SERVICE, name)) !== undefined;
+    } catch {
+      return false;
+    }
+  }
+
+  /** One connection's menu row: name, env, and what is stopping it working. */
+  async function connectionLabel(name: string, conn: Connection): Promise<string> {
+    const env = envOf(name);
+    let state: string;
+    if (!(await hasPassword(name))) state = "no password";
+    else if (env === "prod") {
+      state = grants.has(name)
+        ? `unlocked ${Math.round(grants.remainingMs(name) / 60000)}m left`
+        : "locked";
+    } else state = "ready";
+    return `${name}  [${env ?? "UNPREFIXED — refused"}]  ${conn.user}@${conn.host}/${conn.schema}  ${state}`;
+  }
+
+  /** Top-level menu: every connection, then the actions that are actually available. */
+  async function mainMenu(c: CommandCtx): Promise<void> {
+    for (;;) {
+      const config = loadConfig(c);
+      if (config === undefined) return;
+      const entries = Object.entries(config.connections ?? {});
+      const rows: string[] = [];
+      for (const [name, conn] of entries)
+        rows.push(`${rows.length + 1}. ${await connectionLabel(name, conn)}`);
+
+      const unlocked = grants.active();
+      const options = [
+        ...rows,
+        ADD,
+        ...(entries.some(([n]) => envOf(n) === "prod") ? [PROD_TABLES] : []),
+        ...(unlocked.length > 0 ? [LOCK_ALL] : []),
+        DONE,
+      ];
+      const title =
+        entries.length === 0
+          ? "MySQL — no connections yet"
+          : `MySQL — ${entries.length} connection(s)${unlocked.length > 0 ? ` · ${unlocked.length} prod unlocked` : ""}`;
+
+      const choice = await c.ui.select(title, options);
+      if (choice === undefined || choice === DONE) return;
+      if (choice === ADD) {
+        await addFlow(c, config);
+        continue;
+      }
+      if (choice === LOCK_ALL) {
+        grants.clear();
+        c.ui.notify("All prod grants revoked.", "info");
+        continue;
+      }
+      if (choice === PROD_TABLES) {
+        await prodTablesFlow(c, config);
+        continue;
+      }
+      const index = /^(\d+)\. /.exec(choice)?.[1];
+      const entry = index === undefined ? undefined : entries[Number(index) - 1];
+      if (entry !== undefined) await connectionMenu(c, entry[0]);
+    }
+  }
+
+  /** One connection: the actions that make sense for its env and current state. */
+  async function connectionMenu(c: CommandCtx, name: string): Promise<void> {
+    for (;;) {
+      const config = loadConfig(c);
+      if (config === undefined) return;
+      const conn = getConnection(config, name);
+      if (conn === undefined) return; // removed under us
+      const env = envOf(name);
+
+      const options = [
+        TEST,
+        TABLES,
+        SET_PASSWORD,
+        ...(env === "prod" ? (grants.has(name) ? [LOCK_ONE] : [UNLOCK]) : []),
+        REMOVE,
+        BACK,
+      ];
+      const choice = await c.ui.select(
+        `${name} — ${conn.user}@${conn.host}:${conn.port}/${conn.schema}`,
+        options,
+      );
+      if (choice === undefined || choice === BACK) return;
+
+      switch (choice) {
+        case TEST: {
+          await testFlow(c, name);
+          break;
+        }
+        case TABLES: {
+          await tablesFlow(c, name);
+          break;
+        }
+        case SET_PASSWORD: {
+          const password = await c.ui.input(`Password for ${name} (typed visibly)`, "");
+          if (password === undefined || password === "") {
+            c.ui.notify("Cancelled.", "info");
+            break;
+          }
+          try {
+            await store.set(SERVICE, name, password);
+            c.ui.notify(`Password stored for ${name}.`, "info");
+          } catch (error) {
+            c.ui.notify(error instanceof Error ? error.message : String(error), "error");
+          }
+          break;
+        }
+        case UNLOCK: {
+          await unlockFlow(c, config, name);
+          break;
+        }
+        case LOCK_ONE: {
+          grants.clear();
+          c.ui.notify(`'${name}' locked.`, "info");
+          break;
+        }
+        case REMOVE: {
+          const sure = await c.ui.confirm(
+            "Remove connection",
+            `Delete '${name}' and its stored password?`,
+          );
+          if (!sure) {
+            c.ui.notify("Cancelled.", "info");
+            break;
+          }
+          const connections = { ...config.connections };
+          delete connections[name];
+          writeConfig({ ...config, connections });
+          try {
+            await store.delete(SERVICE, name);
+          } catch {
+            c.ui.notify(
+              `Removed '${name}' from config, but its stored password could not be deleted.`,
+              "warning",
+            );
+            return;
+          }
+          c.ui.notify(`Removed '${name}'.`, "info");
+          return;
+        }
+        default:
+          return;
+      }
+    }
+  }
+
+  /**
+   * Add wizard. Asks for the environment FIRST and composes the name as
+   * `<env>-<org>`, so the mandatory prefix is structural rather than something
+   * you can typo into a permanent refusal.
+   */
+  async function addFlow(c: CommandCtx, config: Config): Promise<void> {
+    const envChoice = await c.ui.select("Add connection — environment?", [
+      ENV_DEV,
+      ENV_TEST,
+      ENV_PROD,
+      CANCEL,
+    ]);
+    if (envChoice === undefined || envChoice === CANCEL) return;
+    const env: Env = envChoice === ENV_DEV ? "dev" : envChoice === ENV_TEST ? "test" : "prod";
+
+    const org = await c.ui.input(`Organisation (name becomes "${env}-<org>")`, "cdphp");
+    if (org === undefined || org.trim() === "") return c.ui.notify("Cancelled.", "info");
+    const name = `${env}-${org.trim()}`;
+    if (getConnection(config, name) !== undefined) {
+      return c.ui.notify(`'${name}' already exists. Remove it first to re-add.`, "error");
+    }
+
+    const host = await c.ui.input(`Host for ${name}`, "db.example.com");
+    if (host === undefined || host.trim() === "") return c.ui.notify("Cancelled.", "info");
+
+    const portRaw = await c.ui.input(`Port for ${name}`, "3306");
+    const port = Number.parseInt(
+      portRaw === undefined || portRaw.trim() === "" ? "3306" : portRaw,
+      10,
+    );
+    if (!Number.isInteger(port) || port < 1 || port > 65535)
+      return c.ui.notify("Invalid port.", "error");
+
+    const user = await c.ui.input(`User for ${name}`, "readonly");
+    if (user === undefined || user.trim() === "") return c.ui.notify("Cancelled.", "info");
+
+    const schema = await c.ui.input(`Schema (database) for ${name}`, org.trim());
+    if (schema === undefined || schema.trim() === "") return c.ui.notify("Cancelled.", "info");
+
+    // Pi's input dialog has no masked mode, so this is typed in the clear.
+    const password = await c.ui.input(`Password for ${name} (typed visibly)`, "");
+    if (password === undefined || password === "") return c.ui.notify("Cancelled.", "info");
+
+    // A dev/test connection pointing at a prod host would be refused at query
+    // time; say so now rather than after it is saved.
+    if (env !== "prod" && hostLooksProd(host)) {
+      const proceed = await c.ui.confirm(
+        "Host looks like production",
+        `'${name}' is a ${env} connection but '${host}' looks like a production host.\n` +
+          `Queries to it will be REFUSED. Save anyway?`,
+      );
+      if (!proceed) return c.ui.notify("Cancelled.", "info");
+    }
+
+    const confirmed = await c.ui.confirm(
+      "Save connection?",
+      `${name}\n  ${user}@${host}:${port}/${schema.trim()}\n\n` +
+        (env === "prod"
+          ? "Production: stays locked until you unlock it, and only allowlisted tables are readable."
+          : "dev/test: the agent may read this freely."),
+    );
+    if (!confirmed) return c.ui.notify("Cancelled — nothing saved.", "info");
+
+    try {
+      await store.set(SERVICE, name, password);
+    } catch (error) {
+      return c.ui.notify(error instanceof Error ? error.message : String(error), "error");
+    }
+    writeConfig({
+      ...config,
+      connections: {
+        ...config.connections,
+        [name]: { host: host.trim(), port, user: user.trim(), schema: schema.trim() },
+      },
+    });
+    c.ui.notify(`Saved '${name}'. Password stored in the credential store.`, "info");
+
+    if (await c.ui.confirm("Test it now?", `Connect to ${name} and run SELECT 1?`))
+      await testFlow(c, name);
+  }
+
+  /** Connect and run SELECT 1, reporting failures in the caller's own terms. */
+  async function testFlow(c: CommandCtx, name: string): Promise<void> {
+    const prepared = await prepare(name);
+    if ("error" in prepared) return c.ui.notify(prepared.error, "error");
+    try {
+      await runner(prepared.conn, prepared.password, "SELECT 1", {});
+      c.ui.notify(`'${name}' OK.`, "info");
+    } catch (error) {
+      c.ui.notify(
+        `'${name}' failed: ${error instanceof Error ? error.message : String(error)}`,
+        "error",
+      );
+    }
+  }
+
+  /** List the connection's tables, marking which the agent may actually read. */
+  async function tablesFlow(c: CommandCtx, name: string): Promise<void> {
+    const prepared = await prepare(name);
+    if ("error" in prepared) return c.ui.notify(prepared.error, "error");
+    let names: string[];
+    try {
+      const result = await runner(prepared.conn, prepared.password, "SHOW TABLES", {});
+      names = result.rows
+        .map((r) => (typeof r === "object" && r !== null ? Object.values(r)[0] : undefined))
+        .filter((v): v is string => typeof v === "string");
+    } catch (error) {
+      return c.ui.notify(
+        `Could not list tables: ${error instanceof Error ? error.message : String(error)}`,
+        "error",
+      );
+    }
+    if (names.length === 0) return c.ui.notify(`'${name}' has no tables.`, "info");
+    const policy = prepared.policy;
+    if (policy.kind === "open") {
+      return c.ui.notify(
+        `${name} — ${names.length} table(s), all readable:\n${names.join("\n")}`,
+        "info",
+      );
+    }
+    const lines = names.map(
+      (t) => `${isAllowed(t, policy.allow) ? "✓ allowed" : "✗ blocked"}  ${t}`,
+    );
+    c.ui.notify(`${name} — allowlist status:\n${lines.join("\n")}`, "info");
+  }
+
+  /**
+   * Prod unlock. The confirm is the second gate: the model cannot answer a UI
+   * dialog, and it cannot reach this command at all (handlers run in
+   * AgentSession.prompt(), the human-input path).
+   */
+  async function unlockFlow(c: CommandCtx, config: Config, name: string): Promise<void> {
+    const policy = policyFor(config, name, "prod");
+    const count = policy.kind === "allowlist" ? policy.allow.length : 0;
+    if (count === 0) {
+      return c.ui.notify(
+        `'${name}' has no allowlisted tables, so every query would be refused.\n` +
+          `Add tables via "${PROD_TABLES}" on the main menu first.`,
+        "error",
+      );
+    }
+    const sure = await c.ui.confirm(
+      "Unlock production?",
+      `Grant the agent read-only access to '${name}' for 30 minutes.\n` +
+        `${count} allowlisted table(s). This data may include PII/PHI, and rows the agent reads are sent to the model.\n` +
+        `Continue?`,
+    );
+    if (!sure) return c.ui.notify("Cancelled — prod stays locked.", "info");
+    grants.grant(name);
+    c.ui.notify(`'${name}' unlocked for 30 minutes.`, "warning");
+  }
+
+  /** Curate the shared prod table allowlist. Everything starts blocked. */
+  async function prodTablesFlow(c: CommandCtx, config: Config): Promise<void> {
+    for (;;) {
+      const current = config.prod?.tables ?? [];
+      const options = [
+        ...current.map((t, i) => `${i + 1}. ${t}`),
+        ADD_TABLE,
+        ...(current.length > 0 ? [] : []),
+        BACK,
+      ];
+      const choice = await c.ui.select(
+        current.length === 0
+          ? "Prod allowlist — EMPTY (every prod query is refused)"
+          : `Prod allowlist — ${current.length} table(s), shared by every prod-* connection`,
+        options,
+      );
+      if (choice === undefined || choice === BACK) return;
+      if (choice === ADD_TABLE) {
+        const table = await c.ui.input("Table to allow (globs like ref_* are fine)", "orders");
+        if (table === undefined || table.trim() === "") continue;
+        const next = { ...config, prod: { ...config.prod, tables: [...current, table.trim()] } };
+        writeConfig(next);
+        config = next;
+        continue;
+      }
+      const index = /^(\d+)\. /.exec(choice)?.[1];
+      if (index === undefined) continue;
+      const table = current[Number(index) - 1];
+      if (table === undefined) continue;
+      if (
+        await c.ui.confirm("Remove from allowlist?", `Block '${table}' on every prod connection?`)
+      ) {
+        const next = {
+          ...config,
+          prod: { ...config.prod, tables: current.filter((t) => t !== table) },
+        };
+        writeConfig(next);
+        config = next;
+      }
+    }
+  }
 }
