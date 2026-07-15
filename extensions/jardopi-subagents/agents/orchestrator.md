@@ -1,6 +1,6 @@
 ---
 name: orchestrator
-description: "Delegation loop, runs constantly"
+description: "Coordinate a multi-step job by delegating the pieces to other agents"
 tools: read, grep, find, agent
 spawns: general, planner, execution, deep-frontend, deep-backend, reviewer, quick, bulk, codebase-search, repo-analyst, docs-research, debug-oracle, git-glue
 model: anthropic/claude-sonnet-5

@@ -1,6 +1,6 @@
 ---
 name: planner
-description: "Decomposition + pushback on bad plans"
+description: "Break a hard or multi-step task into an ordered plan before building"
 tools: read, grep, find, ls
 model: anthropic/claude-opus-4-8
 effort: high

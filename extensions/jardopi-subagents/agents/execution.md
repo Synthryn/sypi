@@ -1,6 +1,6 @@
 ---
 name: execution
-description: "General execution — majority of tasks"
+description: "Build or change code end-to-end — the default for most implementation work"
 tools: read, grep, find, ls, edit, write, bash
 model: openai-codex/gpt-5.6-terra
 effort: high

@@ -1,6 +1,6 @@
 ---
 name: quick
-description: "Small edits, one-liners"
+description: "Make one small, obvious edit — a one-liner or trivial fix"
 tools: read, edit
 model: openai-codex/gpt-5.6-luna
 effort: low

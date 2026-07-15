@@ -1,6 +1,6 @@
 ---
 name: repo-analyst
-description: "Whole-codebase reasoning, long-context (Luna banned: MRCR cliff)"
+description: "Reason across the whole codebase — architecture and data-flow questions spanning files"
 tools: read, grep, find, ls
 model: openai-codex/gpt-5.6-terra
 effort: high

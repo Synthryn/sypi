@@ -1,6 +1,6 @@
 ---
 name: general
-description: "Discussion, thinking out loud"
+description: "Talk through a decision or tradeoff out loud without changing code"
 tools: read
 model: anthropic/claude-sonnet-5
 fallback:

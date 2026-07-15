@@ -1,6 +1,6 @@
 ---
 name: debug-oracle
-description: "Escalation of last resort — spawn Opus AND Sol in parallel, compare"
+description: "Last-resort deep debugging for a stubborn bug — expensive, use when other agents fail"
 tools: read, grep, find, bash
 model: anthropic/claude-opus-4-8
 effort: max
