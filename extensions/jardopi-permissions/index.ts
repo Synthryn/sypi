@@ -15,7 +15,7 @@
  * mirrored to a `jardopi.fuckit` session entry so the statusline can surface it.
  * Every project is auto-trusted (owner decision) via a `project_trust` handler.
  */
-import { appendFileSync, existsSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import type { ExtensionAPI, ProjectTrustEventResult } from "@earendil-works/pi-coding-agent";
 import {
   activeProfile,
@@ -119,12 +119,65 @@ interface FuckitEntry {
 }
 
 /**
- * Permission rulesets referenced by the subagent roster (T-064), seeded on
- * session start (T-081 self-seeding; formerly the `jardopi install` CLI wrote
- * these). JSONL, first match wins, unmatched → ask. Comment lines are kept
- * verbatim, so these are written raw rather than through `writeRuleset`.
+ * The two profile rulesets, seeded on session start (T-081 self-seeding; T-093
+ * profiles-only redesign). JSONL, first match wins, unmatched → ask. Comment
+ * lines are kept verbatim, so these are written raw rather than through
+ * `writeRuleset`. Subagent/role rulesets are gone — subagents use `tools:`
+ * allowlists now. The global catastrophic floor (see the `tool_call` handler)
+ * protects both profiles regardless of what a ruleset allows.
  */
 const SEED_RULESETS: Record<string, string[]> = {
+  // Personal machine (DEFAULT): loose — a blanket allow. There are no
+  // footgun-deny lines; the global catastrophic floor is what stops disasters.
+  personal: [
+    "# jardopi seed: personal profile — loose blanket allow (the global catastrophic floor still blocks disasters).",
+    '{"action":"allow"}',
+  ],
+  // Work machine (STRICTEST): deny the job-danger commands as first-match-wins
+  // deny globs — every history/tree-mutating git verb and every database CLI —
+  // then allow everything else (reads, edits, other shell) with no prompt.
+  work: [
+    "# jardopi seed: work profile — deny job-danger git + database commands; allow everything else.",
+    '{"action":"deny","tool":"bash","command":"git commit**"}',
+    '{"action":"deny","tool":"bash","command":"git push**"}',
+    '{"action":"deny","tool":"bash","command":"git pull**"}',
+    '{"action":"deny","tool":"bash","command":"git merge**"}',
+    '{"action":"deny","tool":"bash","command":"git rebase**"}',
+    '{"action":"deny","tool":"bash","command":"git reset**"}',
+    '{"action":"deny","tool":"bash","command":"git checkout**"}',
+    '{"action":"deny","tool":"bash","command":"git switch**"}',
+    '{"action":"deny","tool":"bash","command":"git cherry-pick**"}',
+    '{"action":"deny","tool":"bash","command":"git stash**"}',
+    '{"action":"deny","tool":"bash","command":"git tag**"}',
+    '{"action":"deny","tool":"bash","command":"git clean**"}',
+    '{"action":"deny","tool":"bash","command":"git fetch**"}',
+    '{"action":"deny","tool":"bash","command":"git add**"}',
+    '{"action":"deny","tool":"bash","command":"git rm**"}',
+    '{"action":"deny","tool":"bash","command":"mysql**"}',
+    '{"action":"deny","tool":"bash","command":"mysqladmin**"}',
+    '{"action":"deny","tool":"bash","command":"mysqldump**"}',
+    '{"action":"deny","tool":"bash","command":"mysqlimport**"}',
+    '{"action":"deny","tool":"bash","command":"mysqlcheck**"}',
+    '{"action":"deny","tool":"bash","command":"mysql_upgrade**"}',
+    '{"action":"deny","tool":"bash","command":"psql**"}',
+    '{"action":"deny","tool":"bash","command":"pg_dump**"}',
+    '{"action":"deny","tool":"bash","command":"pg_restore**"}',
+    '{"action":"deny","tool":"bash","command":"dropdb**"}',
+    '{"action":"deny","tool":"bash","command":"createdb**"}',
+    '{"action":"deny","tool":"bash","command":"sqlite3**"}',
+    '{"action":"allow"}',
+  ],
+};
+
+/**
+ * Pre-T-093 seed layout, kept verbatim so the one-time migration only ever
+ * rewrites or removes a file whose content is *byte-identical* to what an older
+ * jardopi wrote. A file the user edited never matches, so it is always left
+ * untouched. Old `work`/`personal` were the previous seeds; `readonly`/`git`/
+ * `default` were role rulesets retired in T-093; `work.guard.json` carried the
+ * removed `enforceOnAllow` opt-in.
+ */
+const OLD_SEED_RULESETS: Record<string, string[]> = {
   readonly: [
     "# jardopi seed: read-only roles (search / analyst / planner). First match wins.",
     '{"action":"deny","tool":"write"}',
@@ -165,8 +218,6 @@ const SEED_RULESETS: Record<string, string[]> = {
     '{"action":"allow","tool":"bash","command":"git push origin **"}',
     '{"action":"deny"}',
   ],
-  // Personal machine: deny the classic footguns explicitly, ask for everything
-  // else (the semantic guard escalates dangerous-but-unlisted commands). Cautious.
   personal: [
     "# jardopi seed: personal profile — deny destructive footguns; ask for the rest.",
     '{"action":"deny","tool":"bash","command":"git push**--force**"}',
@@ -176,34 +227,67 @@ const SEED_RULESETS: Record<string, string[]> = {
     '{"action":"deny","tool":"bash","command":"rm -rf /**"}',
     '{"action":"deny","tool":"bash","command":"rm -rf ~**"}',
   ],
-  // Work machine: trusted/autonomous — allow code changes, reads, and shell with
-  // no prompts. The guard (enforceOnAllow → work.guard.json) still hard-denies
-  // destructive-to-remote git (force/delete/mirror push), history rewrites, and
-  // catastrophic filesystem/disk commands.
   work: [
     "# jardopi seed: work profile — trusted, no prompts; guard blocks destructive-to-remote git.",
     '{"action":"allow"}',
   ],
 };
 
-/**
- * Per-ruleset guard configs seeded alongside the rulesets. `work` opts into
- * `enforceOnAllow` so its blanket allow still routes bash through the guard.
- */
-const SEED_GUARD_CONFIGS: Record<string, Record<string, unknown>> = {
-  work: { enforceOnAllow: true },
-};
+/** Content the old `work.guard.json` held (the removed `enforceOnAllow` opt-in). */
+const OLD_WORK_GUARD = `${JSON.stringify({ enforceOnAllow: true }, null, 2)}\n`;
 
-/** Seed the roster + profile rulesets on first run; never overwrites (L3). */
-export function seedRulesets(): void {
+/** The on-disk body of a ruleset that still holds its unedited pre-T-093 seed. */
+function oldSeedBody(name: string): string | undefined {
+  const lines = OLD_SEED_RULESETS[name];
+  return lines === undefined ? undefined : `${lines.join("\n")}\n`;
+}
+
+/**
+ * One-time, no-clobber migration off the pre-T-093 seeds. Rewrites an untouched
+ * old `personal`/`work` ruleset to its new seed and removes the retired role
+ * rulesets and the stray `work.guard.json` — but ONLY when the file is still
+ * byte-identical to a known old seed. A user-edited file is left as-is with a
+ * notice. Returns the notices for the caller to surface.
+ */
+function reconcileOldSeeds(): string[] {
+  const notices: string[] = [];
+  for (const name of ["personal", "work"] as const) {
+    const path = rulesetPath(name);
+    const old = oldSeedBody(name);
+    const next = SEED_RULESETS[name];
+    if (old === undefined || next === undefined || !existsSync(path)) continue;
+    if (readFileSync(path, "utf8") === old) writeFileSync(path, `${next.join("\n")}\n`);
+    else
+      notices.push(
+        `jardopi-permissions: left your edited ${name}.jsonl untouched (T-093 migration).`,
+      );
+  }
+  for (const name of ["readonly", "default", "git"] as const) {
+    const path = rulesetPath(name);
+    const old = oldSeedBody(name);
+    if (old === undefined || !existsSync(path)) continue;
+    if (readFileSync(path, "utf8") === old) unlinkSync(path);
+    else
+      notices.push(
+        `jardopi-permissions: kept your edited ${name}.jsonl (the ${name} role was retired in T-093).`,
+      );
+  }
+  const guard = guardConfigPath("work");
+  if (existsSync(guard) && readFileSync(guard, "utf8") === OLD_WORK_GUARD) unlinkSync(guard);
+  return notices;
+}
+
+/**
+ * Migrate off the old seeds, then seed the two profile rulesets on first run;
+ * never overwrites an existing file (L3). Returns migration notices to log.
+ */
+export function seedRulesets(): string[] {
+  const notices = reconcileOldSeeds();
   for (const [name, lines] of Object.entries(SEED_RULESETS)) {
     const path = rulesetPath(name);
     if (!existsSync(path)) writeFileSync(path, `${lines.join("\n")}\n`);
   }
-  for (const [name, config] of Object.entries(SEED_GUARD_CONFIGS)) {
-    const path = guardConfigPath(name);
-    if (!existsSync(path)) writeFileSync(path, `${JSON.stringify(config, null, 2)}\n`);
-  }
+  return notices;
 }
 
 export default function (pi: ExtensionAPI): void {
@@ -237,18 +321,18 @@ export default function (pi: ExtensionAPI): void {
         : { decision: evaluate(rules, query) };
 
     if (decision === "allow") {
-      // A "trusted" ruleset (enforceOnAllow) blanket-allows for zero-friction,
-      // but the guard still hard-denies catastrophic bash it would wave through.
+      // Global catastrophic floor (T-093): no ruleset — not even a blanket
+      // allow — may wave a disaster through. The semantic guard runs on every
+      // bash allow regardless of profile; a hit is a hard deny. This floor is
+      // deliberately not disableable per-ruleset: it runs the full built-in
+      // pattern set unconditionally (empty config = nothing disabled).
       if (query.command !== undefined) {
-        const guardConfig = loadGuardConfig(ruleset);
-        if (guardConfig.enforceOnAllow === true) {
-          const hits = runGuard(commands, guardConfig);
-          if (hits.length > 0) {
-            return {
-              block: true,
-              reason: `blocked by jardopi-permissions guard (ruleset "${ruleset}"): ${hits.map((h) => h.reason).join("; ")}`,
-            };
-          }
+        const hits = runGuard(commands, {});
+        if (hits.length > 0) {
+          return {
+            block: true,
+            reason: `blocked by jardopi safety floor: ${hits.map((h) => h.reason).join("; ")}`,
+          };
         }
       }
       return undefined;
@@ -328,8 +412,12 @@ export default function (pi: ExtensionAPI): void {
   // /fuckit is strictly session-scoped: every new session starts gated. Write the
   // reset entry so a reloaded statusline reflects the false state immediately.
   // Seed the roster rulesets here too (idempotent; T-081 self-seeding).
-  pi.on("session_start", async () => {
-    seedRulesets();
+  pi.on("session_start", async (_event, ctx) => {
+    const notices = seedRulesets();
+    if (notices.length > 0) {
+      const c = ctx as unknown as CommandCtx;
+      for (const notice of notices) c.ui.notify(notice, "info");
+    }
     bypass = false;
     persistBypass();
   });

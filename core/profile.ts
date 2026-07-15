@@ -187,9 +187,9 @@ export function isEnabled(extension: string, cwd?: string): boolean {
   return gateAllows(readProfile(activeProfile(cwd))?.extensions, extension);
 }
 
-/** Permission ruleset name for a profile (default ruleset when unset). */
+/** Permission ruleset name for a profile (the loose `personal` ruleset when unset). */
 export function rulesetFor(profile: Profile | undefined): string {
-  return profile?.permissions ?? "default";
+  return profile?.permissions ?? "personal";
 }
 
 /** Switch the active profile (validates the profile file exists). */

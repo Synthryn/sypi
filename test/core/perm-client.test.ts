@@ -42,8 +42,9 @@ describe("core/perm-client", () => {
 
   it("loads JSONL rulesets, skipping malformed lines, and checks headless deny-by-default", () => {
     createHarness();
+    // check() with no ruleset resolves to the profile fallback ruleset (`personal`).
     writeFileSync(
-      rulesetPath("default"),
+      rulesetPath("personal"),
       [
         JSON.stringify({ action: "allow", tool: "bash", command: "ls*" }),
         "not json at all",
@@ -51,7 +52,7 @@ describe("core/perm-client", () => {
         JSON.stringify({ bogus: true }),
       ].join("\n"),
     );
-    const rules = loadRuleset("default");
+    const rules = loadRuleset("personal");
     expect(rules.length).toBe(2);
     expect(check({ tool: "bash", command: "ls" })).toBe("allow");
     expect(check({ tool: "bash", command: "rm -rf /" })).toBe("deny");

@@ -701,12 +701,6 @@ const GuardConfigSchema = Type.Object({
   disabled: Type.Optional(Type.Array(Type.String())),
   /** Extra patterns: command glob matched against each normalized command. */
   custom: Type.Optional(Type.Array(Type.Object({ id: Type.String(), pattern: Type.String() }))),
-  /**
-   * When true, the guard also runs on commands an *allowing* rule matched, and a
-   * hit becomes a hard deny. Lets a "trusted" ruleset (e.g. `work`) blanket-allow
-   * without waving catastrophic commands (force/delete push, `rm -rf /`) through.
-   */
-  enforceOnAllow: Type.Optional(Type.Boolean()),
 });
 
 export type GuardConfig = Static<typeof GuardConfigSchema>;
