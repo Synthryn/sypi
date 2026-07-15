@@ -38,6 +38,7 @@ import {
   userAgentsDir,
 } from "./agentdefs.ts";
 import { createQuirkRegistry, readAuthMap } from "./auth.ts";
+import { createDrilldown, extractTailLines } from "./drilldown.ts";
 import { type AgentHandle, AgentManager, type AgentRecord, renderPill } from "./manager.ts";
 import {
   activeRouting,
@@ -126,24 +127,37 @@ export function buildChildPrompt(def: AgentDef): string {
  */
 const JSON_MODE_ARGS = ["--mode", "json", "-p", "--no-session"] as const;
 
-/** Split the child's JSON-mode stdout into lines and feed usage to the account. */
-function consumeUsageStream(stdout: Readable, account: ChildAccount): void {
+/**
+ * Split the child's JSON-mode stdout into lines: feed each line's usage to the
+ * account (T-067) AND its readable activity to `onTail` (the drill-in's live
+ * view, T-091). Both sinks read the SAME stream — the tail costs no extra tokens.
+ */
+function consumeChildStream(
+  stdout: Readable,
+  account: ChildAccount | undefined,
+  onTail: ((lines: readonly string[]) => void) | undefined,
+): void {
   let buffer = "";
+  const drain = (line: string): void => {
+    const usage = parseUsageLine(line);
+    if (usage !== undefined) account?.observe(usage);
+    if (onTail !== undefined) {
+      const tail = extractTailLines(line);
+      if (tail.length > 0) onTail(tail);
+    }
+  };
   stdout.setEncoding("utf8");
   stdout.on("data", (chunk: string) => {
     buffer += chunk;
     let newline = buffer.indexOf("\n");
     while (newline !== -1) {
-      const line = buffer.slice(0, newline);
+      drain(buffer.slice(0, newline));
       buffer = buffer.slice(newline + 1);
-      const usage = parseUsageLine(line);
-      if (usage !== undefined) account.observe(usage);
       newline = buffer.indexOf("\n");
     }
   });
   stdout.on("end", () => {
-    const usage = parseUsageLine(buffer);
-    if (usage !== undefined) account.observe(usage);
+    drain(buffer);
   });
 }
 
@@ -156,6 +170,7 @@ export function launchChild(
   record: AgentRecord,
   def: AgentDef,
   report?: UsageReporter,
+  onTail?: (lines: readonly string[]) => void,
 ): AgentHandle {
   const command = process.env["JARDOPI_SUBAGENT_CMD"] ?? "pi";
   const prompt = buildChildPrompt(def);
@@ -173,10 +188,10 @@ export function launchChild(
 
   const account = report?.begin(def.name, def.model ?? "");
   if (child.stdout !== null) {
-    // Always drain stdout: with an account we parse usage; without one we still
-    // resume the stream so the child never blocks on stdout backpressure.
-    if (account === undefined) child.stdout.resume();
-    else consumeUsageStream(child.stdout, account);
+    // Always drain stdout so the child never blocks on backpressure; parse usage
+    // when accounting and surface readable activity when a tail sink is present.
+    if (account === undefined && onTail === undefined) child.stdout.resume();
+    else consumeChildStream(child.stdout, account, onTail);
   }
 
   const wait = new Promise<{ ok: boolean }>((resolve) => {
@@ -357,7 +372,7 @@ const realWiring: SubagentWiring = {
       repoRoot: cwd,
       worktreeRoot: join(projectDir("subagents", cwd), "worktrees"),
       git: gitRunner,
-      launch: (record, def) => launchChild(record, def, report),
+      launch: (record, def, onTail) => launchChild(record, def, report, onTail),
       summarize: heuristicSummary,
       now: () => Date.now(),
       idFor: (ordinal) => `agent-${ordinal + 1}`,
@@ -660,6 +675,45 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
       const result = await spawnAgent(action.name, task.trim(), ctx);
       if (typeof result === "string") ctx.ui.notify(result, "error");
       else ctx.ui.notify(`spawned ${result.id} (${result.name}) — background`, "info");
+    },
+  });
+
+  // T-091: /subagents — live monitor overlay for RUNNING instances (distinct
+  // from /agents, which picks roster DEFS). Lists the agents active when it
+  // opens, tails each one's activity from its own JSON stream, and aborts a
+  // running one with `x`.
+  pi.registerCommand("subagents", {
+    description: "Live subagent monitor: ↑↓ select · x abort · esc close",
+    handler: async (_args, ctx) => {
+      const manager = managerFor(ctx);
+      const records = manager.list();
+      if (ctx.mode !== "tui" || !ctx.hasUI) {
+        ctx.ui.notify(
+          records.length === 0 ? "no active agents" : records.map(renderRecord).join("\n"),
+          "info",
+        );
+        return;
+      }
+      if (records.length === 0) {
+        ctx.ui.notify("no subagents running", "info");
+        return;
+      }
+      await ctx.ui.custom<undefined>(
+        (tui, theme, _keybindings, done) =>
+          createDrilldown({
+            records,
+            status: (id) => manager.status(id),
+            now: () => Date.now(),
+            cancel: (id) => manager.cancel(id),
+            fg: (color, text) => theme.fg(color, text),
+            listTheme: getSelectListTheme(),
+            requestRender: () => {
+              tui.requestRender();
+            },
+            done,
+          }),
+        { overlay: false },
+      );
     },
   });
 

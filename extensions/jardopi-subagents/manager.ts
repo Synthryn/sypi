@@ -11,6 +11,9 @@ import type { AgentDef } from "./agentdefs.ts";
 
 export type AgentStatus = "running" | "needs-approval" | "done" | "failed";
 
+/** Recent activity lines kept per agent (the drill-in's live tail). */
+const TAIL_MAX = 40;
+
 export interface AgentRecord {
   id: string;
   name: string;
@@ -20,6 +23,8 @@ export interface AgentRecord {
   /** Rolling 3-5 word present-tense action ("Reading manager.ts"). */
   summary: string;
   startedAt: number;
+  /** Rolling readable activity (recent tool calls / text) fed by the launcher. */
+  tail?: string[];
 }
 
 /** A launched child; `wait` resolves when it exits. */
@@ -35,8 +40,12 @@ export interface ManagerDeps {
   worktreeRoot: string;
   /** Run a git command in `cwd` (worktree add/remove). */
   git: (args: readonly string[], cwd: string) => Promise<void>;
-  /** Launch the subagent child in its worktree. */
-  launch: (record: AgentRecord, def: AgentDef) => AgentHandle;
+  /** Launch the subagent child; `onTail` receives readable activity lines. */
+  launch: (
+    record: AgentRecord,
+    def: AgentDef,
+    onTail: (lines: readonly string[]) => void,
+  ) => AgentHandle;
   /** Fork the subagent's context for a short progress summary. */
   summarize: (record: AgentRecord) => Promise<string>;
   now: () => number;
@@ -56,6 +65,7 @@ export function renderPill(records: readonly AgentRecord[]): string | undefined 
 
 export class AgentManager {
   private readonly records = new Map<string, AgentRecord>();
+  private readonly handles = new Map<string, AgentHandle>();
   private ordinal = 0;
 
   constructor(private readonly deps: ManagerDeps) {}
@@ -77,10 +87,12 @@ export class AgentManager {
       status: "running",
       summary: "starting",
       startedAt: this.deps.now(),
+      tail: [],
     };
     this.records.set(id, record);
     this.emit();
-    const handle = this.deps.launch(record, def);
+    const handle = this.deps.launch(record, def, (lines) => this.appendTail(id, lines));
+    this.handles.set(id, handle);
     handle.wait
       .then((result) => this.finish(id, result.ok ? "done" : "failed"))
       .catch(() => this.finish(id, "failed"));
@@ -91,7 +103,29 @@ export class AgentManager {
     const record = this.records.get(id);
     if (record === undefined) return;
     record.status = status;
+    this.handles.delete(id);
     this.emit();
+  }
+
+  /** Abort an agent: kill its child (it then settles as `failed`). */
+  cancel(id: string): void {
+    this.handles.get(id)?.cancel();
+  }
+
+  /**
+   * Append readable activity lines to an agent's rolling tail (the drill-in's
+   * live view), capped at TAIL_MAX. Does NOT emit — the drill-in overlay polls,
+   * so this never churns the pill/widget on every tool call.
+   */
+  appendTail(id: string, lines: readonly string[]): void {
+    if (lines.length === 0) return;
+    const record = this.records.get(id);
+    if (record === undefined) return;
+    record.tail ??= [];
+    record.tail.push(...lines);
+    if (record.tail.length > TAIL_MAX) {
+      record.tail.splice(0, record.tail.length - TAIL_MAX);
+    }
   }
 
   /** Mark an agent as awaiting approval (flips the pill glyph to ). */

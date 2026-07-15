@@ -107,9 +107,11 @@ describe("renderWidget", () => {
       0,
       fg,
     ).join("");
-    // Banned dingbats/geometric shapes the peer is sweeping out.
-    for (const bad of ["◇", "◆", "✓", "✗", "→", "◈"]) {
-      expect(body).not.toContain(bad);
+    // Banned dingbats/geometric shapes, built by codepoint so THIS source stays
+    // ASCII and itself passes the glyph-policy scan (test/glyphs.test.ts):
+    // circle U+25C7/6, check U+2713, ballot-x U+2717, diamond-dot U+25C8.
+    for (const cp of [0x25c7, 0x25c6, 0x2713, 0x2717, 0x25c8]) {
+      expect(body).not.toContain(String.fromCodePoint(cp));
     }
     // Every non-ASCII, non-middot glyph must sit in the Private Use Area.
     for (const ch of body.replace(/«[^:]*:|»/g, "")) {

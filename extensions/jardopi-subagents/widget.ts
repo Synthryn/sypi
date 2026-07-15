@@ -44,6 +44,19 @@ const STATUS_LABEL: Record<AgentStatus, string> = {
 /** Rows past this collapse into a `+N more` line so the widget stays short. */
 const MAX_ROWS = 5;
 
+/** Nerd Font status glyph for one agent status (shared with the drill-in). */
+export function statusGlyph(status: AgentStatus): string {
+  return STATUS_GLYPH[status];
+}
+/** Maple theme token for one agent status (shared with the drill-in). */
+export function statusColor(status: AgentStatus): ThemeColor {
+  return STATUS_COLOR[status];
+}
+/** Short human label for one agent status (shared with the drill-in). */
+export function statusLabel(status: AgentStatus): string {
+  return STATUS_LABEL[status];
+}
+
 function isActive(status: AgentStatus): boolean {
   return status === "running" || status === "needs-approval";
 }
