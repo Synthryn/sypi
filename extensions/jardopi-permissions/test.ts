@@ -1,4 +1,6 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { SelectItem, SelectListTheme } from "@earendil-works/pi-tui";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createHarness, type Harness } from "../../test/harness.ts";
 import {
@@ -9,22 +11,48 @@ import {
   type PermissionRule,
 } from "../../core/index.ts";
 import extension, {
-  ADD,
+  ADD_ROW,
+  buildPermissionsRows,
+  buildRulesetSwitchRows,
+  createPermissionsPicker,
   describeRule,
-  DONE,
   queryFromToolCall,
   seedRulesets,
-  SWITCH,
+  SWITCH_ROW,
 } from "./index.ts";
 import { guardConfigPath, inspectCommand, type GuardConfig } from "./guard.ts";
 
-function writeRules(rules: object[]): void {
-  writeFileSync(rulesetPath("default"), rules.map((r) => JSON.stringify(r)).join("\n"));
+/** Identity SelectListTheme so the board factory builds without an initialized theme. */
+const FAKE_THEME: SelectListTheme = {
+  selectedPrefix: (text) => text,
+  selectedText: (text) => text,
+  description: (text) => text,
+  scrollInfo: (text) => text,
+  noMatch: (text) => text,
+};
+
+/**
+ * Run /permissions with a scripted board: `overlays` feeds successive
+ * `ctx.ui.custom` results (the anchored board + the switch picker), while the
+ * drill-in sub-flows (add/edit/switch) keep consuming the harness's queued
+ * `select`/`input` answers. Mirrors jardopi-profile/test.ts's `runProfile`.
+ */
+async function runPermissions(h: Harness, overlays: Array<string | undefined>): Promise<void> {
+  const command = h.commands.get("permissions");
+  if (command === undefined) throw new Error("permissions command not registered");
+  const base = h.ctx as unknown as Record<string, unknown>;
+  const ctx = {
+    ...base,
+    ui: {
+      ...(base["ui"] as Record<string, unknown>),
+      custom: async (): Promise<string | undefined> => overlays.shift(),
+    },
+  } as unknown as ExtensionContext;
+  await command.handler("", ctx);
 }
 
-/** The exact numbered menu label the editor renders for a 1-based rule. */
-function ruleLabel(n: number, rule: PermissionRule): string {
-  return `${n}. ${describeRule(rule)}`;
+function writeRules(rules: object[]): void {
+  writeFileSync(rulesetPath("default"), rules.map((r) => JSON.stringify(r)).join("\n"));
 }
 
 /** Guard-hit pattern ids for a command under a given (default) guard config. */
@@ -150,7 +178,7 @@ describe("jardopi-permissions", () => {
     expect(result?.block).toBe(true);
   });
 
-  describe("/permissions command", () => {
+  describe("/permissions command (Convention-A board, T-112)", () => {
     it("prints numbered rules read-only when there is no UI", async () => {
       writeRules([{ action: "allow", tool: "bash", command: "ls*" }]);
       h.hasUI = false;
@@ -164,57 +192,49 @@ describe("jardopi-permissions", () => {
       const deny: PermissionRule = { action: "deny", tool: "bash", command: "rm -rf*" };
       const allow: PermissionRule = { action: "allow", tool: "bash", command: "ls*" };
       writeRules([deny, allow]);
-      h.queueSelect(ruleLabel(1, deny));
+      // Board: pick rule row 0 (deny) → drill-in Remove; then Esc closes.
       h.queueSelect("Remove rule");
-      h.queueSelect(DONE);
-      await h.runCommand("permissions");
+      await runPermissions(h, ["0", undefined]);
       expect(loadRuleset("default")).toEqual([allow]);
     });
 
     it("toggles a rule allow↔deny and persists", async () => {
       const allow: PermissionRule = { action: "allow", tool: "bash", command: "ls*" };
       writeRules([allow]);
-      h.queueSelect(ruleLabel(1, allow));
       h.queueSelect("Toggle → deny");
-      h.queueSelect(DONE);
-      await h.runCommand("permissions");
+      await runPermissions(h, ["0", undefined]);
       expect(loadRuleset("default")).toEqual([{ action: "deny", tool: "bash", command: "ls*" }]);
     });
 
-    it("adds a command-glob rule interactively", async () => {
+    it("adds a command-glob rule interactively via the + Add rule row", async () => {
       writeRules([]);
-      h.queueSelect(ADD);
       h.queueSelect("allow");
       h.queueSelect("command glob");
-      h.queueSelect(DONE);
       h.queueInput("git");
       h.queueInput("git push*");
-      await h.runCommand("permissions");
+      // Board: pick the "+ Add rule" action row, then Esc.
+      await runPermissions(h, [ADD_ROW, undefined]);
       expect(loadRuleset("default")).toEqual([
         { action: "allow", tool: "git", command: "git push*" },
       ]);
     });
 
-    it("adds a path-glob rule interactively", async () => {
+    it("adds a path-glob rule interactively via the + Add rule row", async () => {
       writeRules([]);
-      h.queueSelect(ADD);
       h.queueSelect("deny");
       h.queueSelect("path glob");
-      h.queueSelect(DONE);
       h.queueInput("read");
       h.queueInput("**/*.env");
-      await h.runCommand("permissions");
+      await runPermissions(h, [ADD_ROW, undefined]);
       expect(loadRuleset("default")).toEqual([{ action: "deny", tool: "read", path: "**/*.env" }]);
     });
 
-    it("adds a tool-only rule (blank tool = any tool)", async () => {
+    it("adds a tool-only rule (blank tool = any tool) via the + Add rule row", async () => {
       writeRules([]);
-      h.queueSelect(ADD);
       h.queueSelect("deny");
       h.queueSelect("tool only");
-      h.queueSelect(DONE);
       h.queueInput("bash");
-      await h.runCommand("permissions");
+      await runPermissions(h, [ADD_ROW, undefined]);
       expect(loadRuleset("default")).toEqual([{ action: "deny", tool: "bash" }]);
     });
 
@@ -223,14 +243,69 @@ describe("jardopi-permissions", () => {
       const strictRule: PermissionRule = { action: "deny", path: "**" };
       writeRules([allow]);
       writeRuleset("strict", [strictRule]);
-      h.queueSelect(SWITCH);
-      h.queueSelect("strict");
-      h.queueSelect(ruleLabel(1, strictRule));
       h.queueSelect("Remove rule");
-      h.queueSelect(DONE);
-      await h.runCommand("permissions");
+      // Board: "⇄ Switch ruleset" row → switch picker resolves "strict" →
+      // strict board → pick rule row 0 → drill-in Remove → Esc closes.
+      await runPermissions(h, [SWITCH_ROW, "strict", "0", undefined]);
       expect(loadRuleset("strict")).toEqual([]);
       expect(loadRuleset("default")).toEqual([allow]);
+    });
+
+    it("closes immediately on Esc without touching the ruleset", async () => {
+      const allow: PermissionRule = { action: "allow", tool: "bash", command: "ls*" };
+      writeRules([allow]);
+      await runPermissions(h, [undefined]);
+      expect(loadRuleset("default")).toEqual([allow]);
+    });
+  });
+
+  describe("permissions board factory (T-112)", () => {
+    it("builds one row per rule plus the two fixed action rows", () => {
+      const rules: PermissionRule[] = [
+        { action: "deny", tool: "bash", command: "rm -rf*" },
+        { action: "allow", tool: "read", path: "**/*.ts" },
+      ];
+      const rows = buildPermissionsRows(rules);
+      expect(rows).toHaveLength(rules.length + 2);
+      expect(rows[0]).toEqual({ value: "0", label: describeRule(rules[0] as PermissionRule) });
+      expect(rows[1]).toEqual({ value: "1", label: describeRule(rules[1] as PermissionRule) });
+      expect(rows[2]).toEqual({ value: ADD_ROW, label: "+ Add rule" });
+      expect(rows[3]).toEqual({ value: SWITCH_ROW, label: "⇄ Switch ruleset" });
+    });
+
+    it("renders the two action rows even for an empty ruleset (no crash)", () => {
+      const rows = buildPermissionsRows([]);
+      expect(rows.map((r) => r.value)).toEqual([ADD_ROW, SWITCH_ROW]);
+    });
+
+    it("factory resolves a rule index on select and undefined on cancel", () => {
+      const rules: PermissionRule[] = [{ action: "allow", tool: "bash", command: "ls*" }];
+      const rows = buildPermissionsRows(rules);
+
+      let resolved: string | undefined = "sentinel";
+      const list = createPermissionsPicker(rows, 0, FAKE_THEME, (value) => {
+        resolved = value;
+      });
+      expect(list.getSelectedItem()?.value).toBe("0");
+
+      const ruleRow: SelectItem = { value: "0", label: "x" };
+      list.onSelect?.(ruleRow);
+      expect(resolved).toBe("0");
+
+      const addRow: SelectItem = { value: ADD_ROW, label: "+ Add rule" };
+      list.onSelect?.(addRow);
+      expect(resolved).toBe(ADD_ROW);
+
+      resolved = "sentinel";
+      list.onCancel?.();
+      expect(resolved).toBeUndefined();
+    });
+
+    it("marks the active ruleset in the switch-picker row label with a trailing *", () => {
+      const rows = buildRulesetSwitchRows(["default", "strict", "work"], "strict");
+      expect(rows.map((r) => r.label)).toEqual(["default", "strict *", "work"]);
+      // Only the active one is marked; its value stays the bare name (no regex hack).
+      expect(rows[1]).toEqual({ value: "strict", label: "strict *" });
     });
   });
 

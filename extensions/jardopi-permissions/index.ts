@@ -17,6 +17,9 @@
  */
 import { appendFileSync, existsSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import type { ExtensionAPI, ProjectTrustEventResult } from "@earendil-works/pi-coding-agent";
+import { getSelectListTheme } from "@earendil-works/pi-coding-agent";
+import type { SelectItem, SelectListLayoutOptions, SelectListTheme } from "@earendil-works/pi-tui";
+import { SelectList } from "@earendil-works/pi-tui";
 import {
   activeProfile,
   evaluate,
@@ -471,6 +474,18 @@ interface CommandCtx {
     select: (title: string, options: string[]) => Promise<string | undefined>;
     input: (title: string, placeholder?: string) => Promise<string | undefined>;
     notify: (message: string, level?: "info" | "warning" | "error") => void;
+    // Convention-A anchored board (mirrors ExtensionCommandContext.ui.custom):
+    // mount a SelectList in place of the editor (overlay:false) and resolve the
+    // chosen row value. Only the /permissions board uses this member.
+    custom: <T>(
+      factory: (
+        tui: unknown,
+        theme: unknown,
+        keybindings: unknown,
+        done: (value: T) => void,
+      ) => SelectList,
+      options: { overlay: boolean },
+    ) => Promise<T>;
   };
 }
 
@@ -481,9 +496,71 @@ function headlessReason(hits: readonly GuardHit[]): string {
   return `denied (no interactive UI): dangerous command — ${danger.reason} [${danger.id}]`;
 }
 
-export const ADD = "+ Add rule";
-export const SWITCH = "⇄ Switch ruleset";
-export const DONE = " Done";
+/** Sentinel row values for the board's two fixed action rows (T-112). */
+export const ADD_ROW = "__add__";
+export const SWITCH_ROW = "__switch__";
+
+const ADD_LABEL = "+ Add rule";
+const SWITCH_LABEL = "⇄ Switch ruleset";
+
+const PICKER_MAX_VISIBLE = 10;
+const PICKER_LAYOUT: SelectListLayoutOptions = {
+  minPrimaryColumnWidth: 12,
+  maxPrimaryColumnWidth: 40,
+};
+
+/** Board rows: one per rule (value = its index) plus the two fixed action rows. */
+export function buildPermissionsRows(rules: readonly PermissionRule[]): SelectItem[] {
+  return [
+    ...rules.map((rule, i) => ({ value: String(i), label: describeRule(rule) })),
+    { value: ADD_ROW, label: ADD_LABEL },
+    { value: SWITCH_ROW, label: SWITCH_LABEL },
+  ];
+}
+
+/** Switch-picker rows: one per ruleset, the active one marked with a `*` (T-112). */
+export function buildRulesetSwitchRows(names: readonly string[], current: string): SelectItem[] {
+  return names.map((name) => ({
+    value: name,
+    label: name === current ? `${name} *` : name,
+  }));
+}
+
+/**
+ * Wire a `SelectList` overlay (Convention A): `activeIndex` preselected,
+ * `onSelect` resolves the chosen value, `onCancel` (Esc) resolves undefined.
+ * `listTheme` is injected so tests can drive it without an initialized theme
+ * (mirrors jardopi-profile's `createProfilePicker`).
+ */
+export function createPermissionsPicker(
+  items: SelectItem[],
+  activeIndex: number,
+  listTheme: SelectListTheme,
+  done: (value: string | undefined) => void,
+): SelectList {
+  const list = new SelectList(items, PICKER_MAX_VISIBLE, listTheme, PICKER_LAYOUT);
+  if (activeIndex >= 0) list.setSelectedIndex(activeIndex);
+  list.onSelect = (item): void => {
+    done(item.value);
+  };
+  list.onCancel = (): void => {
+    done(undefined);
+  };
+  return list;
+}
+
+/** Show the board anchored like native `/model` (overlay:false); resolve the chosen value. */
+async function pickPermissionsOverlay(
+  c: CommandCtx,
+  items: SelectItem[],
+  activeIndex: number,
+): Promise<string | undefined> {
+  return c.ui.custom<string | undefined>(
+    (_tui, _theme, _keybindings, done) =>
+      createPermissionsPicker(items, activeIndex, getSelectListTheme(), done),
+    { overlay: false },
+  );
+}
 
 /** Human-readable one-line description of a rule (also the numbered menu label). */
 export function describeRule(rule: PermissionRule): string {
@@ -503,35 +580,30 @@ function notifyRuleset(c: CommandCtx, ruleset: string): void {
   c.ui.notify(body, "info");
 }
 
-/** Interactive view/edit loop over one ruleset at a time. */
+/**
+ * Interactive view/edit loop over one ruleset — a Convention-A board (T-112):
+ * an anchored `SelectList` of rule rows plus the two fixed action rows. Enter
+ * on a rule row drills into its edit sub-flow; the action rows run add/switch;
+ * Esc (`chosen === undefined`) closes the board. Same control flow as the old
+ * `ctx.ui.select` menu loop — only the picker mechanics changed.
+ */
 async function editorLoop(c: CommandCtx, initial: string): Promise<void> {
   let ruleset = initial;
   for (;;) {
     const rules = loadRuleset(ruleset);
-    const options = [
-      ...rules.map((rule, i) => `${i + 1}. ${describeRule(rule)}`),
-      ADD,
-      SWITCH,
-      DONE,
-    ];
-    const title =
-      rules.length > 0
-        ? `Permissions — ruleset "${ruleset}"`
-        : `Permissions — ruleset "${ruleset}" (empty; everything prompts)`;
-    const choice = await c.ui.select(title, options);
-    if (choice === undefined || choice === DONE) return;
-    if (choice === ADD) {
+    const chosen = await pickPermissionsOverlay(c, buildPermissionsRows(rules), 0);
+    if (chosen === undefined) return;
+    if (chosen === ADD_ROW) {
       await addRuleFlow(c, ruleset, rules);
       continue;
     }
-    if (choice === SWITCH) {
+    if (chosen === SWITCH_ROW) {
       ruleset = await switchRulesetFlow(c, ruleset);
       continue;
     }
-    const match = /^(\d+)\. /.exec(choice);
-    if (match?.[1] !== undefined) {
-      const index = Number(match[1]) - 1;
-      if (index >= 0 && index < rules.length) await editRuleFlow(c, ruleset, rules, index);
+    const index = Number(chosen);
+    if (Number.isInteger(index) && index >= 0 && index < rules.length) {
+      await editRuleFlow(c, ruleset, rules, index);
     }
   }
 }
@@ -593,14 +665,21 @@ async function addRuleFlow(
   c.ui.notify(`Added: ${describeRule(rule)}`, "info");
 }
 
-/** Pick another ruleset file to view/edit; returns the chosen name (or current). */
+/**
+ * Pick another ruleset file to view/edit; returns the chosen name (or current
+ * on Esc). The active ruleset is marked in its row `label` (`name *`) via
+ * `buildRulesetSwitchRows`, not the old ` (current)` string-suffix hack.
+ */
 async function switchRulesetFlow(c: CommandCtx, current: string): Promise<string> {
   const names = listRulesets();
   const all = names.includes(current) ? names : [...names, current].toSorted();
-  const options = all.map((n) => (n === current ? `${n} (current)` : n));
-  const choice = await c.ui.select("View which ruleset?", options);
-  if (choice === undefined) return current;
-  return choice.replace(/ \(current\)$/, "");
+  const activeIndex = all.indexOf(current);
+  const chosen = await pickPermissionsOverlay(
+    c,
+    buildRulesetSwitchRows(all, current),
+    Math.max(0, activeIndex),
+  );
+  return chosen ?? current;
 }
 
 function ruleFor(query: PermissionQuery, action: "allow" | "deny"): PermissionRule {
