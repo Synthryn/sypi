@@ -4,9 +4,9 @@
  * An agent def is a `.md` file: YAML frontmatter (`name, description, tools,
  * spawns, model, effort, fallback`) then a body that is the agent's system
  * prompt. Three sources are merged, later winning on name collision:
- *   1. `<ext>/agents/*.md`       — the 14 built-in roster roles (bundled source of truth)
- *   2. `~/.pi/agent/agents/*.md` — user overrides
- *   3. `<cwd>/.pi/agents/*.md`   — project overrides (trust-gated; see README)
+ *   1. `<ext>/agents/*.md`                              — the 14 built-in roster roles (bundled source of truth)
+ *   2. `~/.pi/agent/jardopi/subagents/roster/*.md`       — user-global overrides (seeded from #1 on first run, T-106)
+ *   3. `<cwd>/.pi/agents/*.md`                           — project overrides (trust-gated; see README)
  * Frontmatter is parsed by Pi's own `parseFrontmatter` (real YAML, the host's
  * dep — L7-clean, not a dep of ours). Every parsed def is gated through a
  * Typebox schema; a file whose YAML is malformed throws and is reported as a
@@ -19,7 +19,7 @@ import { Type } from "typebox";
 import { Check } from "typebox/value";
 import { parseFrontmatter } from "@earendil-works/pi-coding-agent";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { agentDir } from "../../core/index.ts";
+import { agentDir, stateDir } from "../../core/index.ts";
 
 /**
  * Pi's thinking-level union — the T-030 effort set. Derived directly from Pi's
@@ -203,15 +203,42 @@ export function repoAgentsDir(): string {
   return join(dirname(fileURLToPath(import.meta.url)), "agents");
 }
 
-/** User agent-def dir — Pi's native `~/.pi/agent/agents/` (override scope). */
+/**
+ * Pi-native `~/.pi/agent/agents/` — the roster's OLD user override scope,
+ * retired in favor of `rosterDir()` (T-106; the flagship L10 conformance case,
+ * pain-point #2). Kept only so callers/tests can assert it is no longer part
+ * of the roster's load path.
+ */
 export function userAgentsDir(): string {
   return join(agentDir(), "agents");
+}
+
+/**
+ * User-global roster dir — `~/.pi/agent/jardopi/subagents/roster/` (respects
+ * `PI_CODING_AGENT_DIR`). The jardopi-owned user override scope: seeded from
+ * `repoAgentsDir()` on first run (`seedRoster()`) and never clobbered
+ * thereafter, so a role or its system prompt is a plain file edit here — no
+ * code change, no reinstall.
+ */
+export function rosterDir(): string {
+  return join(stateDir("subagents"), "roster");
 }
 
 /** Project agent-def dir — `<cwd>/.pi/agents/` (project override scope). */
 export function projectAgentsDir(cwd: string): string {
   return join(cwd, ".pi", "agents");
 }
+
+/**
+ * One renamed role's old bundled seed body, keyed by its OLD role id — used by
+ * `seedRoster()` (index.ts) to migrate an untouched old seed file to the
+ * rename without clobbering a user's edit. Empty until a role is actually
+ * renamed (framework only, T-106; no live renames exist yet — do not
+ * fabricate entries).
+ */
+export const RENAMED_ROLE_SEEDS: Readonly<
+  Record<string, { readonly to: string; readonly body: string }>
+> = {};
 
 /** A `.md` file that could not be parsed — surfaced as a startup diagnostic. */
 export interface AgentDefDiagnostic {

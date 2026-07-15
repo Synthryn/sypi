@@ -15,6 +15,7 @@ import {
   parseFallbackRef,
   projectAgentsDir,
   repoAgentsDir,
+  rosterDir,
   userAgentsDir,
   validateFallbackStep,
 } from "./agentdefs.ts";
@@ -69,6 +70,7 @@ import extension, {
   personaBlock,
   PICKER_HINT,
   registerSubagents,
+  seedRoster,
   type SubagentWiring,
 } from "./index.ts";
 
@@ -925,21 +927,21 @@ describe("subagents .md parity (T-080)", () => {
   });
 });
 
-describe("subagents override chain (T-080)", () => {
-  it("user .md shadows the repo role; project .md shadows the user one", () => {
+describe("subagents override chain (T-080, rewired to rosterDir() by T-106)", () => {
+  it("rosterDir() .md shadows the repo role; project .md shadows the rosterDir() one", () => {
     const h = createHarness();
     // Baseline: the built-in repo reviewer role.
     expect(loadAllDefs(h.cwd).get("reviewer")?.description).toContain("Cross-vendor review gate");
 
-    // User override (~/.pi/agent/agents/) shadows the repo role.
-    mkdirSync(userAgentsDir(), { recursive: true });
+    // User-global override (rosterDir()) shadows the repo role.
+    mkdirSync(rosterDir(), { recursive: true });
     writeFileSync(
-      join(userAgentsDir(), "reviewer.md"),
+      join(rosterDir(), "reviewer.md"),
       "---\nname: reviewer\ndescription: USER reviewer\n---\nuser prompt",
     );
     expect(loadAllDefs(h.cwd).get("reviewer")?.description).toBe("USER reviewer");
 
-    // Project override (<cwd>/.pi/agents/) shadows the user one.
+    // Project override (<cwd>/.pi/agents/) shadows the rosterDir() one.
     mkdirSync(projectAgentsDir(h.cwd), { recursive: true });
     writeFileSync(
       join(projectAgentsDir(h.cwd), "reviewer.md"),
@@ -947,17 +949,120 @@ describe("subagents override chain (T-080)", () => {
     );
     expect(loadAllDefs(h.cwd).get("reviewer")?.description).toBe("PROJECT reviewer");
   });
+
+  it("no longer loads from the retired Pi-native userAgentsDir()", () => {
+    const h = createHarness();
+    mkdirSync(userAgentsDir(), { recursive: true });
+    writeFileSync(
+      join(userAgentsDir(), "reviewer.md"),
+      "---\nname: reviewer\ndescription: OLD PI-NATIVE reviewer\n---\nold prompt",
+    );
+    expect(loadAllDefs(h.cwd).get("reviewer")?.description).toContain("Cross-vendor review gate");
+  });
 });
 
 describe("subagents built-in agents dir (T-081)", () => {
   it("resolves the built-in roster inside the extension, never the user agents dir", () => {
-    createHarness(); // temp PI_CODING_AGENT_DIR so userAgentsDir is deterministic
+    createHarness(); // temp PI_CODING_AGENT_DIR so userAgentsDir/rosterDir are deterministic
     // The 14 built-in roles ship bundled under the extension's own subtree, so
     // the source of truth travels with the package whether run from the repo or
     // installed. It must never resolve to Pi's user override dir.
     expect(repoAgentsDir().endsWith(join("jardopi-subagents", "agents"))).toBe(true);
     expect(existsSync(join(repoAgentsDir(), "reviewer.md"))).toBe(true);
     expect(repoAgentsDir()).not.toBe(userAgentsDir());
+    expect(repoAgentsDir()).not.toBe(rosterDir());
+  });
+});
+
+describe("subagents roster seeding (T-106 — flagship user-editable roster)", () => {
+  it("seeds all 14 bundled defs into rosterDir() on first run, byte-identical to the repo agents/*.md", () => {
+    createHarness();
+    expect(existsSync(rosterDir())).toBe(false);
+    const notices = seedRoster();
+    expect(notices).toEqual([]);
+    for (const id of ROLE_IDS) {
+      const seeded = readFileSync(join(rosterDir(), `${id}.md`), "utf8");
+      const bundled = readFileSync(join(repoAgentsDir(), `${id}.md`), "utf8");
+      expect(seeded).toBe(bundled);
+    }
+  });
+
+  it("never overwrites a pre-edited roster file on a second run (L3)", () => {
+    createHarness();
+    seedRoster();
+    const path = join(rosterDir(), "reviewer.md");
+    const sentinel = "---\nname: reviewer\ndescription: MY reviewer\n---\nmy own prompt";
+    writeFileSync(path, sentinel);
+    seedRoster();
+    expect(readFileSync(path, "utf8")).toBe(sentinel);
+  });
+
+  it("is idempotent across two session_start emissions — no change, no error", async () => {
+    const h = createHarness();
+    registerSubagents(h.pi, testWiring());
+    await h.emit("session_start", { type: "session_start", reason: "startup" });
+    const path = join(rosterDir(), "reviewer.md");
+    const before = readFileSync(path, "utf8");
+    await expect(
+      h.emit("session_start", { type: "session_start", reason: "reload" }),
+    ).resolves.not.toThrow();
+    expect(readFileSync(path, "utf8")).toBe(before);
+  });
+
+  it("a rosterDir() def overrides its bundled counterpart", () => {
+    const h = createHarness();
+    seedRoster();
+    writeFileSync(
+      join(rosterDir(), "reviewer.md"),
+      "---\nname: reviewer\ndescription: ROSTER reviewer\n---\nroster prompt",
+    );
+    expect(loadAllDefs(h.cwd).get("reviewer")?.description).toBe("ROSTER reviewer");
+  });
+
+  it("a project-scope def wins over the rosterDir() one", () => {
+    const h = createHarness();
+    seedRoster();
+    writeFileSync(
+      join(rosterDir(), "reviewer.md"),
+      "---\nname: reviewer\ndescription: ROSTER reviewer\n---\nroster prompt",
+    );
+    mkdirSync(projectAgentsDir(h.cwd), { recursive: true });
+    writeFileSync(
+      join(projectAgentsDir(h.cwd), "reviewer.md"),
+      "---\nname: reviewer\ndescription: PROJECT reviewer\n---\nproject prompt",
+    );
+    expect(loadAllDefs(h.cwd).get("reviewer")?.description).toBe("PROJECT reviewer");
+  });
+
+  it("skips a malformed rosterDir() file as a diagnostic; load still succeeds", () => {
+    const h = createHarness();
+    seedRoster();
+    writeFileSync(join(rosterDir(), "x.md"), "---\nname: [unterminated\n---\nprompt");
+    const { defs, diagnostics } = loadAgentDefsFromDirs([rosterDir(), projectAgentsDir(h.cwd)]);
+    expect(diagnostics).toHaveLength(1);
+    expect(diagnostics[0]?.file).toContain("x.md");
+    expect(defs.get("reviewer")).toBeDefined();
+  });
+
+  it("dropping a new rosterDir() file adds a role; deleting a seeded one re-seeds it on the next run", () => {
+    const h = createHarness();
+    seedRoster();
+    writeFileSync(
+      join(rosterDir(), "newrole.md"),
+      "---\nname: newrole\ndescription: a fresh role\n---\nnew prompt",
+    );
+    expect(loadAllDefs(h.cwd).get("newrole")?.description).toBe("a fresh role");
+
+    rmSync(join(rosterDir(), "reviewer.md"));
+    seedRoster();
+    expect(existsSync(join(rosterDir(), "reviewer.md"))).toBe(true);
+  });
+
+  it("leaves subagents.json / preset config untouched (zero new tools registered, L2)", async () => {
+    const h = createHarness();
+    registerSubagents(h.pi, testWiring());
+    await h.emit("session_start", { type: "session_start", reason: "startup" });
+    expect([...h.tools.keys()]).toEqual(["agent"]);
   });
 });
 

@@ -17,6 +17,7 @@
  * processes; the real launch/fork paths are exercised at runtime.
  */
 import { execFile, spawn } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Readable } from "node:stream";
 import { Type } from "typebox";
@@ -35,7 +36,9 @@ import {
   type AgentDefDiagnostic,
   loadAgentDefsFromDirs,
   projectAgentsDir,
-  userAgentsDir,
+  RENAMED_ROLE_SEEDS,
+  repoAgentsDir,
+  rosterDir,
 } from "./agentdefs.ts";
 import { createQuirkRegistry, readAuthMap } from "./auth.ts";
 import { createDrilldown, extractTailLines } from "./drilldown.ts";
@@ -47,6 +50,7 @@ import {
   isRoleId,
   requiresCostConfirmation,
   resolveSpawnDef,
+  ROLE_IDS,
   rosterAgentDefs,
 } from "./roster.ts";
 import { editRole, rosterTableText } from "./ui.ts";
@@ -225,16 +229,60 @@ async function heuristicSummary(record: AgentRecord): Promise<string> {
 
 /**
  * The full def roster for a cwd: the 14 built-in roles (repo `agents/*.md` via
- * the active preset), then user (`~/.pi/agent/agents/`) then project
+ * the active preset), then user-global (`rosterDir()`, T-106) then project
  * (`<cwd>/.pi/agents/`) `.md` overrides — later scopes win on name collision
  * (project > user > repo). Malformed override files are dropped here; the
  * session-start diagnostic surfaces them.
  */
 export function loadAllDefs(cwd: string): Map<string, AgentDef> {
   const merged = rosterAgentDefs(cwd);
-  const { defs } = loadAgentDefsFromDirs([userAgentsDir(), projectAgentsDir(cwd)]);
+  const { defs } = loadAgentDefsFromDirs([rosterDir(), projectAgentsDir(cwd)]);
   for (const [name, def] of defs) merged.set(name, def);
   return merged;
+}
+
+/**
+ * Migrate off old seed files for renamed roles: an old `<oldId>.md` in
+ * `rosterDir()` whose bytes still exactly equal its known old bundled seed
+ * (i.e. never edited) is removed — it's been superseded by `<to>.md`, which
+ * `seedRoster()`'s main loop seeds normally. A byte-mismatch (the user edited
+ * it) is left in place and reported as a notice, never clobbered. Framework
+ * only — `RENAMED_ROLE_SEEDS` is empty until a role is actually renamed.
+ */
+function reconcileOldRosterSeeds(): string[] {
+  const notices: string[] = [];
+  for (const [oldId, { to, body }] of Object.entries(RENAMED_ROLE_SEEDS)) {
+    const oldPath = join(rosterDir(), `${oldId}.md`);
+    if (!existsSync(oldPath)) continue;
+    if (readFileSync(oldPath, "utf8") === body) unlinkSync(oldPath);
+    else
+      notices.push(`jardopi-subagents: kept your edited ${oldId}.md (role renamed to ${to}.md).`);
+  }
+  return notices;
+}
+
+/**
+ * Seed the 14 bundled roster defs into `rosterDir()` on first run — never
+ * overwrites a file already present (L3: a user edit always wins), so this is
+ * idempotent and safe to call on every `session_start`. Reconciles any
+ * since-renamed role's old seed file first. A missing bundled source (should
+ * not happen) is skipped, not fatal. Returns migration notices to surface.
+ */
+export function seedRoster(): string[] {
+  const notices = reconcileOldRosterSeeds();
+  mkdirSync(rosterDir(), { recursive: true });
+  for (const id of ROLE_IDS) {
+    const dst = join(rosterDir(), `${id}.md`);
+    if (existsSync(dst)) continue;
+    let body: string;
+    try {
+      body = readFileSync(join(repoAgentsDir(), `${id}.md`), "utf8");
+    } catch {
+      continue;
+    }
+    writeFileSync(dst, body);
+  }
+  return notices;
 }
 
 // ── /agents picker + active-agent "become" (T-086) ───────────────────────────
@@ -363,7 +411,7 @@ const quirks = createQuirkRegistry();
 
 const realWiring: SubagentWiring = {
   loadDefs: loadAllDefs,
-  diagnostics: (cwd) => loadAgentDefsFromDirs([userAgentsDir(), projectAgentsDir(cwd)]).diagnostics,
+  diagnostics: (cwd) => loadAgentDefsFromDirs([rosterDir(), projectAgentsDir(cwd)]).diagnostics,
   resolveDef: (def, ctx) =>
     resolveSpawnDef(def, {
       auth: readAuthMap(),
@@ -586,13 +634,15 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
   });
 
   // Refresh the live ctx on (re)start so the pill targets the current session,
-  // reset the active agent to the neutral default (session-scoped), and surface
-  // any malformed agent `.md` as a startup diagnostic (skipped, not fatal — the
-  // def just doesn't load).
+  // reset the active agent to the neutral default (session-scoped), seed the
+  // user-editable roster dir (T-106, idempotent — never clobbers a hand-edited
+  // file), and surface any malformed agent `.md` as a startup diagnostic
+  // (skipped, not fatal — the def just doesn't load).
   pi.on("session_start", async (_event, ctx): Promise<void> => {
     liveCtx = ctx;
     activeAgent = DEFAULT_AGENT;
     if (ctx.mode === "tui") mountWidget(ctx);
+    for (const notice of seedRoster()) ctx.ui.notify(notice, "warning");
     for (const diagnostic of wiring.diagnostics?.(ctx.cwd) ?? []) {
       ctx.ui.notify(
         `subagents: skipped malformed agent def ${diagnostic.file} — ${diagnostic.reason}`,
