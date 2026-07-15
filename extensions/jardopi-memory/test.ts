@@ -2,7 +2,16 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { createHarness } from "../../test/harness.ts";
+import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { initTheme } from "@earendil-works/pi-coding-agent";
+import type { SelectItem, SelectListTheme } from "@earendil-works/pi-tui";
+import { createHarness, type Harness } from "../../test/harness.ts";
+import {
+  BOARD_HINT,
+  buildMemoryBoardRows,
+  createMemoryBoard,
+  type MemoryBoardAction,
+} from "./board.ts";
 import { BGE_SMALL_DIM, hashEmbedder } from "./embed.ts";
 import { GLOBAL_NAMESPACE, InMemoryStore, SqliteVecStore } from "./store.ts";
 import extension, {
@@ -209,8 +218,9 @@ describe("jardopi-memory opList", () => {
 });
 
 describe("jardopi-memory /memory command", () => {
-  it("bare /memory lists a note saved via the memory tool (one shared store)", async () => {
+  it("non-TUI: bare /memory lists a note saved via the memory tool (one shared store)", async () => {
     const h = createHarness();
+    h.hasUI = false;
     const deps = memDeps();
     registerMemory(h.pi, async () => deps);
     const add = await h.callTool("memory", { op: "add", text: FACTS[0] });
@@ -221,8 +231,9 @@ describe("jardopi-memory /memory command", () => {
     expect(shown).toContain("Deploy to production");
   });
 
-  it("bare /memory caps the recent list at LIST_LIMIT", async () => {
+  it("non-TUI: bare /memory caps the recent list at LIST_LIMIT", async () => {
     const h = createHarness();
+    h.hasUI = false;
     const deps = memDeps();
     registerMemory(h.pi, async () => deps);
     for (let i = 0; i < LIST_LIMIT + 3; i += 1) {
@@ -240,8 +251,9 @@ describe("jardopi-memory /memory command", () => {
     expect(h.notifications.at(-1)?.message).toBe("no memories");
   });
 
-  it("/memory <query> semantically searches the shared store", async () => {
+  it("non-TUI: /memory <query> semantically searches the shared store", async () => {
     const h = createHarness();
+    h.hasUI = false;
     const deps = memDeps();
     registerMemory(h.pi, async () => deps);
     for (const fact of FACTS) await h.callTool("memory", { op: "add", text: fact });
@@ -275,5 +287,160 @@ describe("jardopi-memory /memory command", () => {
     registerMemory(h.pi, async () => memDeps());
     await h.runCommand("memory", "forget nope");
     expect(h.notifications.at(-1)?.message).toBe("no note with id nope");
+  });
+});
+
+// ── T-114: /memory board (L10 boardOnEnterStandard) ─────────────────────────
+
+/** Identity SelectListTheme so the board renders without an initialized theme. */
+const FAKE_BOARD_THEME: SelectListTheme = {
+  selectedPrefix: (t) => t,
+  selectedText: (t) => t,
+  description: (t) => t,
+  scrollInfo: (t) => t,
+  noMatch: (t) => t,
+};
+
+describe("jardopi-memory board rows (T-114)", () => {
+  it("maps id/text; description is the id for a plain row, the score for a search hit", () => {
+    const rows = buildMemoryBoardRows([
+      { id: "a", namespace: "n", text: "plain note", createdAt: 1 },
+      { id: "b", namespace: "n", text: "scored note", createdAt: 2, score: 0.5 },
+    ]);
+    expect(rows).toEqual([
+      { value: "a", label: "plain note", description: "a" },
+      { value: "b", label: "scored note", description: "score 0.50" },
+    ]);
+  });
+
+  it("truncates a long note to a one-line label", () => {
+    const long = "x".repeat(100);
+    const [row] = buildMemoryBoardRows([{ id: "a", namespace: "n", text: long, createdAt: 1 }]);
+    expect(row).toBeDefined();
+    if (row === undefined) return;
+    expect(row.label.length).toBeLessThanOrEqual(60);
+    expect(row.label.endsWith("…")).toBe(true);
+  });
+});
+
+describe("jardopi-memory board component (T-114)", () => {
+  it("enter -> view (hovered row), f -> forget (hovered row), esc -> cancel", () => {
+    const items: SelectItem[] = [
+      { value: "id-1", label: "first", description: "d" },
+      { value: "id-2", label: "second", description: "d" },
+    ];
+    const results: Array<MemoryBoardAction | undefined> = [];
+    const board = createMemoryBoard(items, FAKE_BOARD_THEME, (r) => results.push(r));
+    expect(board.render(40).at(-1)).toBe(BOARD_HINT);
+    board.handleInput?.("f"); // forget the hovered (first) row
+    board.handleInput?.("\r"); // enter -> view
+    board.handleInput?.(""); // esc -> cancel
+    expect(results).toEqual([
+      { kind: "forget", id: "id-1" },
+      { kind: "view", id: "id-1" },
+      undefined,
+    ]);
+  });
+});
+
+/**
+ * A ctx whose `ui.custom` intercepts the board factory, drives it with a
+ * throwaway `done`, and hands back the rendered lines — so a test can assert
+ * on the rows the command actually built, without a real terminal.
+ */
+function captureBoardCtx(h: Harness, captured: { lines: string[] }): ExtensionContext {
+  const base = h.ctx as unknown as Record<string, unknown>;
+  const ui = base["ui"] as Record<string, unknown>;
+  return {
+    ...base,
+    ui: {
+      ...ui,
+      custom: async (
+        factory: (
+          tui: unknown,
+          theme: unknown,
+          keybindings: unknown,
+          done: (result: unknown) => void,
+        ) => { render: (width: number) => string[] },
+      ) => {
+        const component = factory(undefined, undefined, undefined, () => {});
+        captured.lines = component.render(200);
+        return undefined;
+      },
+    },
+  } as unknown as ExtensionContext;
+}
+
+/** A ctx whose `ui.custom` resolves a fixed board action, skipping the picker. */
+function boardActionCtx(h: Harness, action: MemoryBoardAction | undefined): ExtensionContext {
+  const base = h.ctx as unknown as Record<string, unknown>;
+  const ui = base["ui"] as Record<string, unknown>;
+  return { ...base, ui: { ...ui, custom: async () => action } } as unknown as ExtensionContext;
+}
+
+describe("jardopi-memory /memory command board (T-114)", () => {
+  it("bare /memory (TUI) opens the board with rows from opList, capped at LIST_LIMIT", async () => {
+    initTheme(); // the factory calls getSelectListTheme() internally
+    const h = createHarness();
+    const deps = memDeps();
+    registerMemory(h.pi, async () => deps);
+    for (let i = 0; i < LIST_LIMIT + 3; i += 1) {
+      await h.callTool("memory", { op: "add", text: `note number ${i}` });
+    }
+    const captured = { lines: [] as string[] };
+    await h.commands.get("memory")?.handler("", captureBoardCtx(h, captured));
+    const rowLines = captured.lines.filter((line) => line.includes("note number"));
+    expect(rowLines).toHaveLength(LIST_LIMIT);
+    expect(h.notifications).toHaveLength(0);
+  });
+
+  it("/memory <query> (TUI) opens the board with opSearch hits, carrying score", async () => {
+    initTheme(); // the factory calls getSelectListTheme() internally
+    const h = createHarness();
+    const deps = memDeps();
+    registerMemory(h.pi, async () => deps);
+    for (const fact of FACTS) await h.callTool("memory", { op: "add", text: fact });
+    const captured = { lines: [] as string[] };
+    await h.commands
+      .get("memory")
+      ?.handler("how do I deploy to production", captureBoardCtx(h, captured));
+    expect(captured.lines.some((line) => line.includes("Deploy to production"))).toBe(true);
+    expect(captured.lines.some((line) => line.includes("score"))).toBe(true);
+    expect(h.notifications).toHaveLength(0);
+  });
+
+  it("view action shows the hovered row's full text, no mutation", async () => {
+    const h = createHarness();
+    const deps = memDeps();
+    registerMemory(h.pi, async () => deps);
+    const add = await h.callTool("memory", { op: "add", text: FACTS[0] });
+    const id = (add.details as { id: string }).id;
+    await h.commands.get("memory")?.handler("", boardActionCtx(h, { kind: "view", id }));
+    expect(h.notifications.at(-1)?.message).toBe(FACTS[0]);
+    const search = await h.callTool("memory", { op: "search", query: "deploy to production" });
+    expect(search.content[0]?.text).toContain("Deploy to production");
+  });
+
+  it("forget action removes the hovered row from the shared store", async () => {
+    const h = createHarness();
+    const deps = memDeps();
+    registerMemory(h.pi, async () => deps);
+    const add = await h.callTool("memory", { op: "add", text: FACTS[0] });
+    const id = (add.details as { id: string }).id;
+    await h.commands.get("memory")?.handler("", boardActionCtx(h, { kind: "forget", id }));
+    expect(h.notifications.at(-1)?.message).toBe(`forgot ${id}`);
+    const search = await h.callTool("memory", { op: "search", query: "deploy to production" });
+    expect(search.content[0]?.text).not.toContain("Deploy to production");
+  });
+
+  it("esc from the board resolves undefined: no notify, no mutation", async () => {
+    const h = createHarness();
+    const deps = memDeps();
+    registerMemory(h.pi, async () => deps);
+    await h.callTool("memory", { op: "add", text: FACTS[0] });
+    await h.commands.get("memory")?.handler("", boardActionCtx(h, undefined));
+    expect(h.notifications).toHaveLength(0);
+    const search = await h.callTool("memory", { op: "search", query: "deploy to production" });
+    expect(search.content[0]?.text).toContain("Deploy to production");
   });
 });

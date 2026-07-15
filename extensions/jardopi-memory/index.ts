@@ -15,7 +15,9 @@ import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { Type } from "typebox";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { getSelectListTheme } from "@earendil-works/pi-coding-agent";
 import { projectSlug, stateDir } from "../../core/index.ts";
+import { buildMemoryBoardRows, createMemoryBoard, type MemoryBoardAction } from "./board.ts";
 import { BGE_SMALL_DIM, createFastEmbedder, type Embedder } from "./embed.ts";
 import {
   GLOBAL_NAMESPACE,
@@ -230,20 +232,17 @@ export function registerMemory(pi: ExtensionAPI, getDeps: () => Promise<MemoryDe
   });
 
   // Human-facing /memory — shares the one `getDeps` closure (same store/db) with
-  // the tool above, so command and tool never diverge (T-051 pattern).
+  // the tool above, so command and tool never diverge (T-051 pattern). Bare and
+  // `<query>` forms open a Convention-A board (L10 boardOnEnterStandard,
+  // T-114): Enter views a row's full text, `f` forgets it directly. `forget
+  // <id>` (an explicit id argument is not ambiguous) stays a direct fast path,
+  // unchanged, in both TUI and headless contexts. Non-TUI/no-UI falls back to
+  // the pre-existing plain-text notify dump for all three forms.
   pi.registerCommand("memory", {
     description: "List, search, or forget memories: /memory [<query> | forget <id>]",
     handler: async (args, ctx): Promise<void> => {
       const trimmed = args.trim();
       const deps = await getDeps();
-      if (trimmed === "") {
-        const notes = opList(deps, ctx.cwd, LIST_LIMIT);
-        ctx.ui.notify(
-          notes.length === 0 ? "no memories" : notes.map(formatMemoryLine).join("\n"),
-          "info",
-        );
-        return;
-      }
       const [keyword, ...rest] = trimmed.split(/\s+/);
       if (keyword?.toLowerCase() === "forget") {
         const id = rest.join(" ").trim();
@@ -255,11 +254,45 @@ export function registerMemory(pi: ExtensionAPI, getDeps: () => Promise<MemoryDe
         ctx.ui.notify(removed ? `forgot ${id}` : `no note with id ${id}`, "info");
         return;
       }
-      const hits = await opSearch(deps, ctx.cwd, trimmed, SEARCH_K);
-      ctx.ui.notify(
-        hits.length === 0 ? "no matching notes" : hits.map(formatMemoryLine).join("\n"),
-        "info",
+      if (ctx.mode !== "tui" || !ctx.hasUI) {
+        if (trimmed === "") {
+          const notes = opList(deps, ctx.cwd, LIST_LIMIT);
+          ctx.ui.notify(
+            notes.length === 0 ? "no memories" : notes.map(formatMemoryLine).join("\n"),
+            "info",
+          );
+          return;
+        }
+        const hits = await opSearch(deps, ctx.cwd, trimmed, SEARCH_K);
+        ctx.ui.notify(
+          hits.length === 0 ? "no matching notes" : hits.map(formatMemoryLine).join("\n"),
+          "info",
+        );
+        return;
+      }
+      const rows: MemoryRecord[] | SearchHit[] =
+        trimmed === ""
+          ? opList(deps, ctx.cwd, LIST_LIMIT)
+          : await opSearch(deps, ctx.cwd, trimmed, SEARCH_K);
+      if (rows.length === 0) {
+        ctx.ui.notify(trimmed === "" ? "no memories" : "no matching notes", "info");
+        return;
+      }
+      // T-089-style anchoring: `overlay:false` places the board in place of the
+      // editor, like native `/model`, instead of a centered floating pane.
+      const action = await ctx.ui.custom<MemoryBoardAction | undefined>(
+        (_tui, _theme, _keybindings, done) =>
+          createMemoryBoard(buildMemoryBoardRows(rows), getSelectListTheme(), done),
+        { overlay: false },
       );
+      if (action === undefined) return;
+      if (action.kind === "view") {
+        const row = rows.find((note) => note.id === action.id);
+        ctx.ui.notify(row?.text ?? `no note with id ${action.id}`, "info");
+        return;
+      }
+      const removed = opForget(deps, action.id);
+      ctx.ui.notify(removed ? `forgot ${action.id}` : `no note with id ${action.id}`, "info");
     },
   });
 
