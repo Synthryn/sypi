@@ -493,6 +493,22 @@ function gitSubcommand(argv: readonly string[]): { sub: string | undefined; rest
   return { sub: undefined, rest: [] };
 }
 
+/**
+ * Canonical command text for ruleset matching: strips git's *global* flags
+ * (`-c key=val`, `-C path`, `--git-dir=…`, `--no-pager`, …) so a deny glob like
+ * `git push**` still matches a flag-prefixed invocation such as
+ * `git -c core.editor=x push`. Without this, a `git -c …`/`git -C …` prefix
+ * slips past every git rule (the catastrophic floor already strips these via
+ * `gitSubcommand`, so only routine profile denies leaked). Non-git commands
+ * return their text unchanged.
+ */
+export function canonicalCommandText(cmd: SimpleCommand): string {
+  if (cmd.argv[0] !== "git") return cmd.text;
+  const { sub, rest } = gitSubcommand(cmd.argv);
+  if (sub === undefined) return cmd.text;
+  return rest.length > 0 ? `git ${sub} ${rest.join(" ")}` : `git ${sub}`;
+}
+
 const SYSTEM_ROOTS = new Set([
   "Applications",
   "Library",

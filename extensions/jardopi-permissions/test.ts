@@ -567,6 +567,44 @@ describe("jardopi-permissions", () => {
       ).toBeUndefined();
     });
 
+    it("work denies NoSQL/keystore DB CLIs and the extra tree-mutating git verbs", async () => {
+      await activate("work");
+      for (const command of [
+        "mongosh --eval 'db.dropDatabase()'",
+        "mongodump --out /tmp/x",
+        "redis-cli FLUSHALL",
+        "cqlsh -e 'DROP KEYSPACE app'",
+        "clickhouse-client --query 'DROP TABLE t'",
+        "git restore src/app.ts",
+        "git branch -D main",
+        "git revert HEAD",
+        "git worktree add ../wt",
+      ]) {
+        const r = await h.emitToolCall({
+          toolName: "bash",
+          toolCallId: command,
+          input: { command },
+        });
+        expect(r?.block, command).toBe(true);
+      }
+    });
+
+    it("work denies git verbs even behind a -c/-C/global-flag prefix (no bypass)", async () => {
+      await activate("work");
+      for (const command of [
+        "git -c core.editor=vim push origin main",
+        "git -C /srv/repo commit -m x",
+        "git --no-pager reset --hard",
+      ]) {
+        const r = await h.emitToolCall({
+          toolName: "bash",
+          toolCallId: command,
+          input: { command },
+        });
+        expect(r?.block, command).toBe(true);
+      }
+    });
+
     it("the floor still blocks a catastrophe under work, past its trailing allow", async () => {
       await activate("work");
       // `rm -rf /` matches no deny rule, hits the trailing allow, then the floor.

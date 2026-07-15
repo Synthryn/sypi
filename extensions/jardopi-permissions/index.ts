@@ -32,6 +32,7 @@ import {
   type PermissionRule,
 } from "../../core/index.ts";
 import {
+  canonicalCommandText,
   guardConfigPath,
   loadGuardConfig,
   normalize,
@@ -82,7 +83,11 @@ export function decideCommand(
 ): CommandDecision {
   const raw = evaluate(rules, query);
   const segments = commands.filter((c) => c.argv.length > 0);
-  const decisions = segments.map((c) => evaluate(rules, { tool: query.tool, command: c.text }));
+  // Match on the canonical text (git global flags stripped) so a `git -c …`/
+  // `git -C …` prefix cannot slip a git verb past a deny glob.
+  const decisions = segments.map((c) =>
+    evaluate(rules, { tool: query.tool, command: canonicalCommandText(c) }),
+  );
   if (raw === "deny") return { decision: "deny" };
   const deniedAt = decisions.indexOf("deny");
   if (deniedAt !== -1) {
@@ -153,6 +158,10 @@ const SEED_RULESETS: Record<string, string[]> = {
     '{"action":"deny","tool":"bash","command":"git fetch**"}',
     '{"action":"deny","tool":"bash","command":"git add**"}',
     '{"action":"deny","tool":"bash","command":"git rm**"}',
+    '{"action":"deny","tool":"bash","command":"git restore**"}',
+    '{"action":"deny","tool":"bash","command":"git branch**"}',
+    '{"action":"deny","tool":"bash","command":"git revert**"}',
+    '{"action":"deny","tool":"bash","command":"git worktree**"}',
     '{"action":"deny","tool":"bash","command":"mysql**"}',
     '{"action":"deny","tool":"bash","command":"mysqladmin**"}',
     '{"action":"deny","tool":"bash","command":"mysqldump**"}',
@@ -165,6 +174,11 @@ const SEED_RULESETS: Record<string, string[]> = {
     '{"action":"deny","tool":"bash","command":"dropdb**"}',
     '{"action":"deny","tool":"bash","command":"createdb**"}',
     '{"action":"deny","tool":"bash","command":"sqlite3**"}',
+    '{"action":"deny","tool":"bash","command":"mongosh**"}',
+    '{"action":"deny","tool":"bash","command":"mongo**"}',
+    '{"action":"deny","tool":"bash","command":"redis-cli**"}',
+    '{"action":"deny","tool":"bash","command":"cqlsh**"}',
+    '{"action":"deny","tool":"bash","command":"clickhouse**"}',
     '{"action":"allow"}',
   ],
 };

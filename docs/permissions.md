@@ -24,9 +24,12 @@ on `session_start` and never overwritten if you've edited them:
 - **`work`** (the strictest) — first-match-wins deny globs for job-danger commands, then
   a trailing allow-everything-else. Denied: every tree/history-mutating git verb
   (`commit`, `push`, `pull`, `merge`, `rebase`, `reset`, `checkout`, `switch`,
-  `cherry-pick`, `stash`, `tag`, `clean`, `fetch`, `add`, `rm`) and the database CLIs
-  (`mysql`, `mysqladmin`, `mysqldump`, `mysqlimport`, `mysqlcheck`, `mysql_upgrade`,
-  `psql`, `pg_dump`, `pg_restore`, `dropdb`, `createdb`, `sqlite3`).
+  `cherry-pick`, `stash`, `tag`, `clean`, `fetch`, `add`, `rm`, `restore`, `branch`,
+  `revert`, `worktree`) and the database CLIs (`mysql`/`mysqladmin`/`mysqldump`/… ,
+  `psql`/`pg_dump`/`pg_restore`/`dropdb`/`createdb`, `sqlite3`, `mongosh`/`mongo*`,
+  `redis-cli`, `cqlsh`, `clickhouse*`). The git denies are prefix-robust: a
+  `git -c …`/`git -C …`/`git --no-pager …` global-flag prefix is stripped to the real
+  subcommand before matching, so it can't slip a verb past the deny.
 
 There is no separate subagent/role ruleset tier — subagents are constrained by their
 `tools:` allowlist instead (see [`agents.md`](./agents.md)). A profile maps to its
