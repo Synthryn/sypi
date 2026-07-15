@@ -76,6 +76,7 @@ import type { ToggleGate } from "../../core/index.ts";
 import {
   activeProfile,
   agentDir,
+  clampLines,
   gateAllows,
   jardopiHome,
   projectOverrideDir,
@@ -279,7 +280,7 @@ export function createSkillsPicker(
   };
   return {
     render(width: number): string[] {
-      return [...list.render(width), PICKER_HINT];
+      return clampLines([...list.render(width), PICKER_HINT], width);
     },
     handleInput(data: string): void {
       list.handleInput(data);

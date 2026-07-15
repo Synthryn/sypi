@@ -32,6 +32,7 @@ import { VERSION } from "@earendil-works/pi-coding-agent";
 import {
   activeProfile,
   agentDir,
+  clampLines,
   getUsage,
   readProfile,
   type ProviderUsage,
@@ -910,7 +911,9 @@ export default function (pi: ExtensionAPI): void {
     };
     return {
       render(width: number): string[] {
-        return state === undefined ? [] : paint(renderHud(state, Date.now(), width), theme);
+        return state === undefined
+          ? []
+          : clampLines(paint(renderHud(state, Date.now(), width), theme), width);
       },
       invalidate(): void {
         // nothing cached between renders; theme is resolved live

@@ -21,7 +21,7 @@ import { resolve } from "node:path";
 import { Type } from "typebox";
 import type { ExtensionAPI, Theme } from "@earendil-works/pi-coding-agent";
 import { keyText } from "@earendil-works/pi-coding-agent";
-import { plainFallback, renderMarkdown, type MdStyle } from "../../core/index.ts";
+import { clampLines, plainFallback, renderMarkdown, type MdStyle } from "../../core/index.ts";
 
 /** Custom-message type used by /md (rendered by the message renderer below). */
 export const MESSAGE_TYPE = "jardopi-md";
@@ -116,7 +116,7 @@ export function viewComponent(build: (width: number) => string[]): ViewComponent
   return {
     render(width: number): string[] {
       if (cache === undefined || cache.width !== width) {
-        cache = { width, lines: build(width) };
+        cache = { width, lines: clampLines(build(width), width) };
       }
       return cache.lines;
     },

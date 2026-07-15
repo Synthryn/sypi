@@ -4,7 +4,13 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ExtensionContext, ExtensionUIContext, Theme } from "@earendil-works/pi-coding-agent";
-import { writeProfile, writeState, type ProviderUsage } from "../../core/index.ts";
+import {
+  clampLines,
+  visibleWidth,
+  writeProfile,
+  writeState,
+  type ProviderUsage,
+} from "../../core/index.ts";
 import statusline, {
   bar,
   barCells,
@@ -212,6 +218,31 @@ describe("jardopi-statusline pure rendering", () => {
     };
     expect(barRun(200)).toBeGreaterThan(barRun(120));
     expect(barRun(120)).toBeGreaterThan(barRun(80));
+  });
+
+  // Regression: spawning subagents added the `(+N)` subagent-TPS suffix to
+  // line 1, pushing it from 115 to 116 columns — one over the terminal — and
+  // Pi's renderer threw an uncaughtException. The footer component now clamps.
+  const maximal: HudState = {
+    ...base,
+    effort: "high",
+    cacheHitPercent: 100,
+    tps: 42,
+    subagentTps: 505,
+    activeAgent: "reviewer",
+    diff: { files: 7, insertions: 210, deletions: 34 },
+  };
+
+  it("clamps every painted HUD line to the terminal width at every width", () => {
+    for (const width of [20, 40, 80, 115, 116, 200]) {
+      const clamped = clampLines(paint(renderHud(maximal, NOW, width), markerStyle), width);
+      for (const line of clamped) expect(visibleWidth(line)).toBeLessThanOrEqual(width);
+    }
+  });
+
+  it("would overflow a tight width without the clamp (the crash it guards)", () => {
+    const raw = paint(renderHud(maximal, NOW, 20), markerStyle);
+    expect(raw.some((line) => visibleWidth(line) > 20)).toBe(true);
   });
 
   it("omits ↑N when nothing is unpushed and drops provider rows when unauthed", () => {
@@ -755,7 +786,10 @@ describe("jardopi-statusline extension wiring", () => {
 
     const footer = world.footer();
     expect(footer).toBeDefined();
-    const lines = footer?.render(120) ?? [];
+    // Wide render: markerStyle renders colours as visible «…» text, inflating
+    // measured width past the footer's width clamp. Real ANSI is zero-width, so
+    // this only bites the test double; width behaviour is covered separately.
+    const lines = footer?.render(400) ?? [];
     expect(lines.length).toBeGreaterThanOrEqual(2);
     expect(lines[0]).toContain("«accent:Claude Test»");
     expect(lines[0]).toContain(`${ICONS.context} 37%`);
@@ -811,7 +845,7 @@ describe("jardopi-statusline extension wiring", () => {
       message: { role: "assistant", usage: { output: 100 }, timestamp: Date.now() - 2000 },
     });
     expect(world.renders()).toBeGreaterThan(before);
-    const lines = world.footer()?.render(120) ?? [];
+    const lines = world.footer()?.render(400) ?? [];
     expect(lines[0]).toContain("tok/s");
   });
 

@@ -29,7 +29,7 @@ import type {
   SelectListTheme,
 } from "@earendil-works/pi-tui";
 import { SelectList } from "@earendil-works/pi-tui";
-import { activeProfile, CAVEMAN_ULTRA, projectDir } from "../../core/index.ts";
+import { activeProfile, CAVEMAN_ULTRA, clampLines, projectDir } from "../../core/index.ts";
 import {
   type AgentDef,
   type AgentDefDiagnostic,
@@ -277,7 +277,7 @@ export function createAgentPicker(
   };
   return {
     render(width: number): string[] {
-      return [...list.render(width), PICKER_HINT];
+      return clampLines([...list.render(width), PICKER_HINT], width);
     },
     handleInput(data: string): void {
       if (data === "b" || data === "e") {

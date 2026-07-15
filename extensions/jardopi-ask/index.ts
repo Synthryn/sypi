@@ -19,6 +19,7 @@ import type {
   ExtensionUIContext,
   Theme,
 } from "@earendil-works/pi-coding-agent";
+import { clampLines } from "../../core/index.ts";
 
 // ── input schema ─────────────────────────────────────────────────────────────
 
@@ -580,7 +581,8 @@ export function buildAskComponent(
 ): AskComponent {
   const state = createState(questions);
   return {
-    render: (width: number): string[] => renderAsk(questions, state, width, style),
+    render: (width: number): string[] =>
+      clampLines(renderAsk(questions, state, width, style), width),
     handleInput: (data: string): void => {
       const key = keyOf(data);
       if (key === undefined) return;
