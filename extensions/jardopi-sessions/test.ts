@@ -3,16 +3,21 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Api, AssistantMessage, Model } from "@earendil-works/pi-ai/compat";
+import type { SelectItem, SelectListTheme } from "@earendil-works/pi-tui";
 import type {
   ExtensionAPI,
   ExtensionCommandContext,
   ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
+import type { Harness } from "../../test/harness.ts";
 import { createHarness } from "../../test/harness.ts";
 import extension, {
   autoNameSession,
+  buildHistoryRows,
   type CompleteFn,
+  createHistoryPicker,
   formatSessionLabel,
+  HISTORY_HINT,
   listSessions,
   pickCheapModel,
   registerAutoName,
@@ -21,6 +26,29 @@ import extension, {
   sanitizeSessionName,
   summarizeSessionFile,
 } from "./index.ts";
+
+/** Identity SelectListTheme so the board renders without an initialized theme. */
+const FAKE_LIST_THEME: SelectListTheme = {
+  selectedPrefix: (t) => t,
+  selectedText: (t) => t,
+  description: (t) => t,
+  scrollInfo: (t) => t,
+  noMatch: (t) => t,
+};
+
+/**
+ * A ctx whose `ui.custom` resolves a fixed board choice (the harness stub
+ * always resolves `undefined`), so `/history`'s board dispatch is drivable
+ * end-to-end. Mirrors `jardopi-subagents/test.ts`'s `pickerCtx`.
+ */
+function boardCtx(h: Harness, path: string | undefined): ExtensionContext {
+  const base = h.ctx as unknown as Record<string, unknown>;
+  const ui = base["ui"] as Record<string, unknown>;
+  return {
+    ...base,
+    ui: { ...ui, custom: async () => path },
+  } as unknown as ExtensionContext;
+}
 
 interface Fixture {
   id: string;
@@ -93,10 +121,10 @@ describe("jardopi-sessions", () => {
     expect(sessions[0]?.id).toBe("sess-good");
   });
 
-  it("loads as an extension and registers /sessions without throwing", async () => {
+  it("loads as an extension and registers /history without throwing", async () => {
     const h = createHarness();
     await expect(h.load(extension)).resolves.toBeUndefined();
-    expect(h.commands.has("sessions")).toBe(true);
+    expect(h.commands.has("history")).toBe(true);
   });
 
   it("no-ops headless with a notify instead of blocking", async () => {
@@ -110,13 +138,42 @@ describe("jardopi-sessions", () => {
       },
     });
 
-    await h.runCommand("sessions");
+    await h.runCommand("history");
 
     expect(resumed.length).toBe(0);
     expect(h.notifications.length).toBe(1);
   });
 
-  it("resumes the chosen session via the injected switcher", async () => {
+  it("builds one board row per session, keyed on its path", () => {
+    writeSession(dir, "a.jsonl", { id: "sess-a", prompt: "older task", mtime: 1000 });
+    writeSession(dir, "b.jsonl", { id: "sess-b", prompt: "newer task", mtime: 2000 });
+    const sessions = listSessions(dir);
+    const newest = sessions[0];
+    if (newest === undefined) throw new Error("fixture missing");
+
+    const rows = buildHistoryRows(sessions);
+
+    expect(rows).toHaveLength(2);
+    expect(rows[0]?.value).toBe(newest.path);
+    expect(rows[0]?.label).toBe(formatSessionLabel(newest));
+  });
+
+  it("createHistoryPicker: enter resolves the hovered row's path, esc resolves undefined", () => {
+    const rows: SelectItem[] = [
+      { value: "/a.jsonl", label: "row a" },
+      { value: "/b.jsonl", label: "row b" },
+    ];
+    const results: Array<string | undefined> = [];
+    const picker = createHistoryPicker(rows, FAKE_LIST_THEME, (r) => results.push(r));
+
+    expect(picker.render(40).at(-1)).toBe(HISTORY_HINT);
+    picker.handleInput?.("\r"); // enter → resolves the hovered (first) row
+    picker.handleInput?.(""); // esc → resolves undefined
+
+    expect(results).toEqual(["/a.jsonl", undefined]);
+  });
+
+  it("resumes the session chosen on the board (enter)", async () => {
     const h = createHarness();
     // Past sessions live beside the current session file (harness home).
     writeSession(h.home, "old.jsonl", { id: "sess-old", prompt: "old", mtime: 1000 });
@@ -131,10 +188,29 @@ describe("jardopi-sessions", () => {
 
     const older = listSessions(h.home)[1];
     if (older === undefined) throw new Error("fixture missing");
-    h.queueSelect(formatSessionLabel(older));
-    await h.runCommand("sessions");
+    const command = h.commands.get("history");
+    if (command === undefined) throw new Error("history not registered");
+    await command.handler("", boardCtx(h, older.path));
 
     expect(resumed).toEqual([older.path]);
+  });
+
+  it("dismisses without resuming on the board (esc)", async () => {
+    const h = createHarness();
+    writeSession(h.home, "s.jsonl", { id: "sess-1", prompt: "hello", mtime: 1000 });
+    const resumed: string[] = [];
+    registerSessionsCommand(h.pi, {
+      resume: async (_ctx, path) => {
+        resumed.push(path);
+        return true;
+      },
+    });
+
+    const command = h.commands.get("history");
+    if (command === undefined) throw new Error("history not registered");
+    await command.handler("", boardCtx(h, undefined));
+
+    expect(resumed).toEqual([]);
   });
 
   it("degrades gracefully when no session switch is available", async () => {
@@ -142,7 +218,10 @@ describe("jardopi-sessions", () => {
     writeSession(h.home, "s.jsonl", { id: "sess-1", prompt: "hello", mtime: 1000 });
     await h.load(extension);
 
-    await h.runCommand("sessions");
+    const sessions = listSessions(h.home);
+    const command = h.commands.get("history");
+    if (command === undefined) throw new Error("history not registered");
+    await command.handler("", boardCtx(h, sessions[0]?.path));
 
     const note = h.notifications.at(-1);
     expect(note?.message).toContain("resume manually");
@@ -151,11 +230,11 @@ describe("jardopi-sessions", () => {
 });
 
 describe("jardopi-sessions /exit", () => {
-  it("registers exit + sessions via the default export; /help is gone", async () => {
+  it("registers exit + history via the default export; /help is gone", async () => {
     const h = createHarness();
     await h.load(extension);
     expect(h.commands.has("exit")).toBe(true);
-    expect(h.commands.has("sessions")).toBe(true);
+    expect(h.commands.has("history")).toBe(true);
     expect(h.commands.has("help")).toBe(false);
   });
 

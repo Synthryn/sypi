@@ -1,9 +1,10 @@
 /**
  * jardopi-sessions — session-lifecycle commands + auto-naming (PLAN ext #25, J-α).
  *
- * `/sessions` lists this project's prior session files (most-recent first) and
- * resumes the chosen one via Pi's native session switch. `/history` is
- * intentionally dropped — scrolling up already surfaces old prompts.
+ * `/history` lists this project's prior session files (most-recent first) on a
+ * Convention-A board and resumes the chosen one via Pi's native session switch.
+ * Named `/history` rather than `/sessions` to avoid a near-miss collision with
+ * Pi's own singular `/session` command and session-lifecycle vocabulary.
  *
  * `/exit` is an exact alias for the built-in `/quit`, driving the identical
  * teardown via `ctx.shutdown()` (Pi's supported "graceful shutdown and exit"
@@ -39,6 +40,10 @@ import type {
   ExtensionCommandContext,
   ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
+import { getSelectListTheme } from "@earendil-works/pi-coding-agent";
+import type { Component, SelectItem, SelectListTheme } from "@earendil-works/pi-tui";
+import { SelectList } from "@earendil-works/pi-tui";
+import { clampLines } from "../../core/index.ts";
 
 /** A one-line summary of a past session — enough to browse and resume it. */
 export interface SessionSummary {
@@ -182,53 +187,82 @@ function defaultResolveSessionsDir(ctx: ExtensionContext): string | undefined {
  */
 async function defaultResume(ctx: ExtensionCommandContext, path: string): Promise<boolean> {
   if (typeof ctx.switchSession !== "function") {
-    ctx.ui.notify(`sessions: resume manually with  pi --resume ${path}`, "info");
+    ctx.ui.notify(`history: resume manually with  pi --resume ${path}`, "info");
     return false;
   }
   const result = await ctx.switchSession(path);
   return !result.cancelled;
 }
 
-/** Show the picker and map the choice back to its session. */
-async function pickSession(
-  ctx: ExtensionContext,
-  sessions: readonly SessionSummary[],
-): Promise<SessionSummary | undefined> {
-  const byLabel = new Map(
-    sessions.map((summary) => [formatSessionLabel(summary), summary] as const),
-  );
-  const choice = await ctx.ui.select("Resume a past session", [...byLabel.keys()]);
-  return choice === undefined ? undefined : byLabel.get(choice);
+const HISTORY_MAX_VISIBLE = 12;
+/** One-line key hint shown under the board. */
+export const HISTORY_HINT = "enter resume · esc close";
+
+/** Board rows: one per session, value = path (the unique key back to the summary). */
+export function buildHistoryRows(sessions: readonly SessionSummary[]): SelectItem[] {
+  return sessions.map((summary) => ({ value: summary.path, label: formatSessionLabel(summary) }));
 }
 
 /**
- * Register `/sessions`. `deps` overrides the disk/resume seams for testing;
+ * The `/history` board: a `SelectList` of past sessions. Enter resolves the
+ * highlighted row's path (→ resume); Esc resolves `undefined` (→ dismiss, no
+ * resume) — Convention A (`boardOnEnterStandard`).
+ */
+export function createHistoryPicker(
+  rows: SelectItem[],
+  listTheme: SelectListTheme,
+  done: (path: string | undefined) => void,
+): Component {
+  const list = new SelectList(rows, HISTORY_MAX_VISIBLE, listTheme);
+  list.onSelect = (item): void => done(item.value);
+  list.onCancel = (): void => done(undefined);
+  return {
+    render(width: number): string[] {
+      return clampLines([...list.render(width), HISTORY_HINT], width);
+    },
+    handleInput(data: string): void {
+      list.handleInput(data);
+    },
+    invalidate(): void {
+      list.invalidate();
+    },
+  };
+}
+
+/**
+ * Register `/history`. `deps` overrides the disk/resume seams for testing;
  * production uses the defaults above.
  */
 export function registerSessionsCommand(pi: ExtensionAPI, deps: Partial<SessionsDeps> = {}): void {
   const resolveSessionsDir = deps.resolveSessionsDir ?? defaultResolveSessionsDir;
   const resume = deps.resume ?? defaultResume;
 
-  pi.registerCommand("sessions", {
-    description: "Browse and resume a past session transcript",
+  pi.registerCommand("history", {
+    description: "Past sessions board: enter resume · esc close",
     handler: async (_args, ctx): Promise<void> => {
       if (!ctx.hasUI) {
-        ctx.ui.notify("sessions: needs an interactive UI to browse", "warning");
+        ctx.ui.notify("history: needs an interactive UI to browse", "warning");
         return;
       }
       const dir = resolveSessionsDir(ctx);
       if (dir === undefined) {
-        ctx.ui.notify("sessions: could not locate the session directory", "warning");
+        ctx.ui.notify("history: could not locate the session directory", "warning");
         return;
       }
       const sessions = listSessions(dir);
       if (sessions.length === 0) {
-        ctx.ui.notify("sessions: no past sessions found", "info");
+        ctx.ui.notify("history: no past sessions found", "info");
         return;
       }
-      const picked = await pickSession(ctx, sessions);
-      if (picked === undefined) return;
-      await resume(ctx, picked.path);
+      const rows = buildHistoryRows(sessions);
+      // overlay:false anchors the board in place of the editor, like native
+      // /model, instead of a centered floating pane.
+      const path = await ctx.ui.custom<string | undefined>(
+        (_tui, _theme, _keybindings, done) => createHistoryPicker(rows, getSelectListTheme(), done),
+        { overlay: false },
+      );
+      if (path === undefined) return;
+      await resume(ctx, path);
     },
   });
 }
