@@ -364,6 +364,14 @@ export default function (pi: ExtensionAPI): void {
     const hits = query.command !== undefined ? runGuard(commands, loadGuardConfig(ruleset)) : [];
     const prompt = ctx as unknown as PromptUi;
     if (!prompt.hasUI) {
+      // T-104: a headless subagent child (stamped JARDOPI_SUBAGENT=1 by
+      // jardopi-subagents' launchChild) has no channel to confirm an ask, so a
+      // plain unmatched "ask" with zero guard hits collapses to allow — its
+      // `--tools` allowlist is the real boundary. Guard hits still hard-block
+      // (subagents get no free pass on dangerous commands), and a plain headless
+      // `pi -p` with no marker keeps denying exactly as before.
+      const isSubagent = process.env["JARDOPI_SUBAGENT"] === "1";
+      if (isSubagent && hits.length === 0) return undefined;
       return { block: true, reason: headlessReason(hits) };
     }
     const title =

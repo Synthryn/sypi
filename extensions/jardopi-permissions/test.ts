@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createHarness, type Harness } from "../../test/harness.ts";
 import {
   loadRuleset,
@@ -615,6 +615,91 @@ describe("jardopi-permissions", () => {
       });
       expect(result?.block).toBe(true);
       expect(result?.reason).toContain("safety floor");
+    });
+  });
+
+  describe("headless subagent unblock (T-104)", () => {
+    // The marker is process-global; each test sets it explicitly and this clears
+    // it so a leaked value can never bleed into the plain-headless regression.
+    afterEach(() => {
+      delete process.env["JARDOPI_SUBAGENT"];
+    });
+
+    it("collapses an unmatched headless ask to allow only when the subagent marker is set", async () => {
+      writeRules([]);
+      h.hasUI = false;
+      process.env["JARDOPI_SUBAGENT"] = "1";
+      const allowed = await h.emitToolCall({
+        toolName: "bash",
+        toolCallId: "t1",
+        input: { command: "npm run build" },
+      });
+      expect(allowed).toBeUndefined();
+    });
+
+    it("still hard-blocks a guard-flagged command for a subagent (no free pass)", async () => {
+      writeRules([]);
+      h.hasUI = false;
+      process.env["JARDOPI_SUBAGENT"] = "1";
+      const blocked = await h.emitToolCall({
+        toolName: "bash",
+        toolCallId: "t1",
+        input: { command: "git push --force" },
+      });
+      expect(blocked?.block).toBe(true);
+      expect(blocked?.reason).toContain("dangerous");
+      expect(blocked?.reason).toContain("git-force-push");
+    });
+
+    it("still hard-blocks an explicit deny rule for a subagent", async () => {
+      writeRules([{ action: "deny", tool: "bash", command: "git checkout*" }]);
+      h.hasUI = false;
+      process.env["JARDOPI_SUBAGENT"] = "1";
+      const blocked = await h.emitToolCall({
+        toolName: "bash",
+        toolCallId: "t1",
+        input: { command: "git checkout main" },
+      });
+      expect(blocked?.block).toBe(true);
+      expect(blocked?.reason).toContain('ruleset "default"');
+    });
+
+    it("still enforces the catastrophic floor on the allow path for a subagent", async () => {
+      writeRules([{ action: "allow" }]);
+      h.hasUI = false;
+      process.env["JARDOPI_SUBAGENT"] = "1";
+      const blocked = await h.emitToolCall({
+        toolName: "bash",
+        toolCallId: "t1",
+        input: { command: "rm -rf /" },
+      });
+      expect(blocked?.block).toBe(true);
+      expect(blocked?.reason).toContain("safety floor");
+    });
+
+    it("a plain headless run (no marker) still hard-blocks an unmatched ask", async () => {
+      writeRules([]);
+      h.hasUI = false;
+      const blocked = await h.emitToolCall({
+        toolName: "bash",
+        toolCallId: "t1",
+        input: { command: "npm run build" },
+      });
+      expect(blocked?.block).toBe(true);
+      expect(blocked?.reason).toContain("no interactive UI");
+    });
+
+    it("a JARDOPI_SUBAGENT=0 marker is treated as no marker (unmatched ask blocks)", async () => {
+      writeRules([]);
+      h.hasUI = false;
+      process.env["JARDOPI_SUBAGENT"] = "0";
+      const blocked = await h.emitToolCall({
+        toolName: "bash",
+        toolCallId: "t1",
+        input: { command: "npm run build" },
+      });
+      expect(blocked?.block).toBe(true);
+      expect(blocked?.reason).toContain("no interactive UI");
     });
   });
 

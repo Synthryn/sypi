@@ -1149,6 +1149,42 @@ describe("subagents spawn resolution wiring", () => {
 
 // ── child invocation: resolved model/effort reach the real child ───────────
 
+/** Launch a real child via a capture script; return the child's $JARDOPI_SUBAGENT value. */
+async function captureChildEnv(def: AgentDef): Promise<string> {
+  const dir = mkdtempSync(join(tmpdir(), "jardopi-subagent-env-"));
+  const out = join(dir, "env.txt");
+  const script = join(dir, "capture.sh");
+  writeFileSync(
+    script,
+    `#!/bin/sh\nprintf '%s' "$JARDOPI_SUBAGENT" > "${out}"\ncat > /dev/null\n`,
+    {
+      mode: 0o755,
+    },
+  );
+  const previous = process.env["JARDOPI_SUBAGENT_CMD"];
+  process.env["JARDOPI_SUBAGENT_CMD"] = script;
+  try {
+    const handle = launchChild(
+      {
+        id: "a",
+        name: def.name,
+        task: "t",
+        worktree: dir,
+        status: "running",
+        summary: "s",
+        startedAt: 0,
+      },
+      def,
+    );
+    await handle.wait;
+    return readFileSync(out, "utf8");
+  } finally {
+    if (previous === undefined) delete process.env["JARDOPI_SUBAGENT_CMD"];
+    else process.env["JARDOPI_SUBAGENT_CMD"] = previous;
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 describe("subagents child invocation", () => {
   it("builds child argv from the resolved model + effort", () => {
     expect(
@@ -1252,6 +1288,27 @@ describe("subagents child invocation", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  // Spawns a real OS child; generous ceiling absorbs worst-case scheduler
+  // starvation under the full parallel suite (the work itself is sub-second).
+  it(
+    "stamps JARDOPI_SUBAGENT=1 in the child env unconditionally (T-104)",
+    { timeout: 60000 },
+    async () => {
+      // Bare def (no model/effort) and a full def both get the marker — unlike
+      // the conditional JARDOPI_AGENT_MODEL/JARDOPI_AGENT_EFFORT injections.
+      expect(await captureChildEnv({ name: "bare", description: "", prompt: "p" })).toBe("1");
+      expect(
+        await captureChildEnv({
+          name: "full",
+          description: "",
+          prompt: "p",
+          model: "openai-codex/gpt-5.6-sol",
+          effort: "high",
+        }),
+      ).toBe("1");
+    },
+  );
 });
 
 // ── T-059: Fable 5 cost confirmation ────────────────────────────────────────

@@ -179,6 +179,10 @@ export function launchChild(
     stdio: ["pipe", "pipe", "ignore"],
     env: {
       ...process.env,
+      // Unconditional marker: every child launched here is a subagent by
+      // definition. jardopi-permissions reads this to collapse a headless
+      // unmatched "ask" to allow (T-104) — the child has no UI to confirm.
+      JARDOPI_SUBAGENT: "1",
       ...(def.model !== undefined ? { JARDOPI_AGENT_MODEL: def.model } : {}),
       ...(def.effort !== undefined ? { JARDOPI_AGENT_EFFORT: def.effort } : {}),
     },
