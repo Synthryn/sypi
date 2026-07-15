@@ -2,7 +2,7 @@
 
 Rules for any AI or human working in this repo. These are **hard constraints**, not suggestions. When they conflict with a default behavior, these win.
 
-**What this is:** my personal Pi coding-agent setup, built as independent Pi extensions. The full spec is [`PLAN.md`](./PLAN.md); the rationale is [`docs/decisions/`](./docs/decisions/). Read `PLAN.md` before writing code — it defines the design laws (L1–L9), the storage model, `jardopi-core`, the `jardopi` CLI, and every extension's contract.
+**What this is:** my personal Pi coding-agent setup, built as independent Pi extensions. The full spec is [`PLAN.md`](./PLAN.md). Read `PLAN.md` before writing code — it defines the design laws (L1–L9), the storage model, `jardopi-core`, the `jardopi` CLI, and every extension's contract.
 
 ---
 

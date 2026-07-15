@@ -4,7 +4,7 @@ My personal [Pi](https://pi.dev) coding-agent setup, built as independent Pi ext
 
 **Principle:** I rebuild features _my way_. I never install or import someone else's extension; I reference their source for behavior and use Pi's own platform APIs. See [`PLAN.md`](./PLAN.md).
 
-jardopi is a standard **Pi package** — one repo bundling 32 extensions plus the `maple` theme, declared in [`package.json`](./package.json) under the `pi` key. Pi handles install, dependency `npm install`, updates, and loading. There is no jardopi CLI.
+jardopi is a standard **Pi package** — one repo bundling 34 extensions plus the `maple` theme, declared in [`package.json`](./package.json) under the `pi` key. Pi handles install, dependency `npm install`, updates, and loading. There is no jardopi CLI.
 
 ## Install
 
@@ -71,10 +71,10 @@ Then remove the old bookkeeping key from `~/.pi/agent/settings.json` (the `"jard
 | Path                                                 | What                                                                                                      |
 | ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
 | [`PLAN.md`](./PLAN.md)                               | The master build plan — design laws, storage model, `jardopi-core`, and every extension spec. Start here. |
+| [`docs/`](./docs/README.md)                          | User-facing config/usage docs — install, profiles, permissions, agents, atlassian, and more.              |
 | [`package.json`](./package.json)                     | The Pi package manifest (`pi.extensions` = the install list, `pi.themes` = `maple`).                      |
 | [`docs/extensions-map.md`](./docs/extensions-map.md) | Per-extension tier + core-module map (the retired `extensions.json` metadata).                            |
-| [`docs/decisions/`](./docs/decisions/)               | The decision trail that produced the plan.                                                                |
-| `core/`, `extensions/`                               | The shared library and the 32 extensions.                                                                 |
-| `src/tasks/`                                         | An ordna-format task engine (byte-compatible file backend). Retained; no longer wired to a CLI.           |
+| `core/`, `extensions/`                               | The shared library and the 34 extensions.                                                                 |
+| `extensions/jardopi-tasks/`                          | An ordna-format task engine (byte-compatible file backend), exposed as the `tasks` tool + `/tasks`.       |
 
 _Private. MIT._
