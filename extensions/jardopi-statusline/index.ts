@@ -13,7 +13,7 @@
  * HUD follows the active theme. Ships the "maple" theme, installs it into Pi's
  * custom-themes dir on session start, and applies the active profile's theme
  * (default "maple"). Rendering is pure and unit-tested; host CPU/MEM sampling
- * uses node:os builtins only, cached ~3s. Cross-extension state (/fuckit,
+ * uses node:os builtins only, cached ~1s. Cross-extension state (/fuckit,
  * subagent usage, ultracode) is read from session entries only (L1).
  */
 import { execFileSync } from "node:child_process";
@@ -269,7 +269,7 @@ export function sysSpans(stats: SysStats, cells: number): Span[][] {
     { color: memColor, text: bar(stats.memPercent, cells) },
     {
       color: memColor,
-      text: ` ${formatGib(stats.memUsedBytes)}/${formatGib(stats.memTotalBytes)}G`,
+      text: ` ${formatGib(stats.memUsedBytes)}/${formatGib(stats.memTotalBytes)}Gi`,
     },
   ]);
   return groups;
@@ -374,7 +374,7 @@ export function paint(lines: Span[][], style: HudStyle): string[] {
   return lines.map((line) => line.map((span) => style.fg(span.color, span.text)).join(""));
 }
 
-// ── host CPU/MEM sampling (node:os only, cached ~3s) ─────────────────────────
+// ── host CPU/MEM sampling (node:os only, cached ~1s) ─────────────────────────
 
 export interface CpuTimes {
   idle: number;
@@ -439,7 +439,7 @@ export function parseMeminfo(text: string): { total: number; available: number }
  * pages), so `used = total - available` reflects actual pressure. `os.freemem()`
  * excludes that on macOS/Linux and hugely overstates used; Windows' `freemem()`
  * already reports available physical memory, so it stays the fallback. One cheap
- * `vm_stat` subprocess on macOS, cached with the 3s sample; any error falls back.
+ * `vm_stat` subprocess on macOS, cached with the 1s sample; any error falls back.
  */
 export function readMemory(): { total: number; available: number } {
   const total = totalmem();
@@ -475,7 +475,7 @@ export function cpuPercentBetween(prev: CpuTimes, next: CpuTimes): number | unde
   return Math.min(100, Math.max(0, (busy / total) * 100));
 }
 
-const SYS_TTL_MS = 3_000;
+const SYS_TTL_MS = 1_000;
 let sysCache: { fetchedAt: number; stats: SysStats; sample: CpuTimes } | undefined;
 
 /** Drop the cached sample (tests). */
@@ -484,7 +484,7 @@ export function clearSysCache(): void {
 }
 
 /**
- * Host CPU/MEM stats, cached ~3s so the HUD visibly moves. CPU% is the busy
+ * Host CPU/MEM stats, cached ~1s so the HUD visibly moves. CPU% is the busy
  * delta between the previous and current `os.cpus()` sample; the first sample
  * uses the normalized 1-minute load average. MEM uses real available memory
  * (one cached `vm_stat`/`/proc/meminfo` read; see readMemory).
@@ -930,7 +930,7 @@ export default function (pi: ExtensionAPI): void {
     requestRender?.();
   };
 
-  // Lightweight tick: re-sample host stats (3s TTL) and advance the clock /
+  // Lightweight tick: re-sample host stats (1s TTL) and advance the clock /
   // reset countdowns via a fresh render. Never touches git/usage.
   const tick = (): void => {
     if (state !== undefined) state = { ...state, sys: getSysStats() };

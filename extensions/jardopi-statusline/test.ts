@@ -189,7 +189,7 @@ describe("jardopi-statusline pure rendering", () => {
     expect(lines[0]).toContain("$0.42");
     expect(lines[0]).toContain(`${ICONS.cpu} `);
     expect(lines[0]).toContain("12%");
-    expect(lines[0]).toContain("16/32G");
+    expect(lines[0]).toContain("16/32Gi");
     expect(lines[1]).toContain("~/proj");
     expect(lines[1]).toContain("work");
     expect(lines[1]).toContain("main");
@@ -479,7 +479,7 @@ describe("jardopi-statusline host CPU/MEM sampling", () => {
     expect(cpuPercentBetween({ idle: 0, total: 100 }, { idle: 0, total: 100 })).toBeUndefined();
   });
 
-  it("uses normalized load on first sample, delta afterwards, cached ~3s", () => {
+  it("uses normalized load on first sample, delta afterwards, cached ~1s", () => {
     let cpuCalls = 0;
     const samples = [
       { idle: 100, total: 200 },
@@ -501,14 +501,26 @@ describe("jardopi-statusline host CPU/MEM sampling", () => {
     expect(first.memUsedBytes).toBe(16 * GIB);
     expect(cpuCalls).toBe(1);
 
-    // within the 3s TTL: cached, no re-read
-    expect(getSysStats(2_000, readers)).toBe(first);
+    // within the 1s TTL: cached, no re-read
+    expect(getSysStats(500, readers)).toBe(first);
     expect(cpuCalls).toBe(1);
 
     // after TTL: sampled delta between the two cpu readings
-    const second = getSysStats(4_000, readers);
+    const second = getSysStats(1_500, readers);
     expect(cpuCalls).toBe(2);
     expect(second.cpuPercent).toBe(90); // busy 90 of 100 delta
+  });
+
+  it("passes readers.mem().total through to memTotalBytes verbatim (no rounding/override)", () => {
+    const distinctiveTotal = 123_456_789_012;
+    const readers: SysReaders = {
+      cpu: () => ({ idle: 0, total: 0 }),
+      mem: () => ({ total: distinctiveTotal, available: 1_000 }),
+      load: () => ({ load1: 1, cores: 4 }),
+    };
+
+    const stats = getSysStats(0, readers);
+    expect(stats.memTotalBytes).toBe(distinctiveTotal);
   });
 });
 
