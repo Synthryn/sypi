@@ -544,7 +544,7 @@ const LOGO_WIDTH = 40;
  * mark when the terminal is narrower than the wordmark.
  */
 export function renderLogo(theme: Theme, width: number): string[] {
-  const subtitle = `${theme.fg("muted", "personal pi coding-agent")}${theme.fg("dim", `  ·  v${VERSION}`)}`;
+  const subtitle = `${theme.fg("muted", "personal pi coding-agent")}${theme.fg("dim", `  ·  jardopi v${JARDOPI_VERSION} · pi v${VERSION}`)}`;
   if (width < LOGO_WIDTH) {
     return ["", `${theme.fg("text", "Jardo")}${theme.fg("accent", "Pi")}`, subtitle, ""];
   }
@@ -558,6 +558,23 @@ export function renderLogo(theme: Theme, width: number): string[] {
 // ── maple theme install + apply ─────────────────────────────────────────────
 
 const themeAssetPath = fileURLToPath(new URL("./maple.json", import.meta.url));
+
+const jardopiPackagePath = fileURLToPath(new URL("../../package.json", import.meta.url));
+
+/** Resolve jardopi's own version from the root `package.json` (source of truth). */
+function readJardopiVersion(): string {
+  const parsed: unknown = JSON.parse(readFileSync(jardopiPackagePath, "utf8"));
+  if (
+    typeof parsed === "object" &&
+    parsed !== null &&
+    typeof (parsed as { version?: unknown }).version === "string"
+  ) {
+    return (parsed as { version: string }).version;
+  }
+  return "0.0.0";
+}
+
+const JARDOPI_VERSION = readJardopiVersion();
 
 /**
  * Copy the bundled maple theme into Pi's custom-themes dir (idempotent —

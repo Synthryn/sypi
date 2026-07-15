@@ -619,6 +619,15 @@ describe("maple theme asset", () => {
 
 describe("startup logo", () => {
   const theme = { fg: (color: string, t: string): string => `«${color}:${t}»` } as unknown as Theme;
+  const jardopiPackage: unknown = JSON.parse(
+    readFileSync(fileURLToPath(new URL("../../package.json", import.meta.url)), "utf8"),
+  );
+  const jardopiVersion =
+    typeof jardopiPackage === "object" &&
+    jardopiPackage !== null &&
+    typeof (jardopiPackage as { version?: unknown }).version === "string"
+      ? (jardopiPackage as { version: string }).version
+      : "0.0.0";
 
   it("renders the two-tone JARDOPI wordmark at full width", () => {
     const lines = renderLogo(theme, 80);
@@ -629,6 +638,9 @@ describe("startup logo", () => {
     expect(art[0]).toContain("«accent:");
     // subtitle present
     expect(lines.join("\n")).toContain("«muted:personal pi coding-agent»");
+    // jardopi's own version alongside the host Pi version
+    expect(lines.join("\n")).toContain(`jardopi v${jardopiVersion}`);
+    expect(lines.join("\n")).toContain("pi v");
   });
 
   it("falls back to a compact mark on narrow terminals", () => {
@@ -636,6 +648,7 @@ describe("startup logo", () => {
     expect(lines.some((l) => l.includes("█"))).toBe(false);
     expect(lines.join("")).toContain("«text:Jardo»");
     expect(lines.join("")).toContain("«accent:Pi»");
+    expect(lines.join("")).toContain(`jardopi v${jardopiVersion}`);
   });
 });
 
