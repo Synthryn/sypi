@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -39,6 +39,7 @@ import statusline, {
   readUltracode,
   renderHud,
   renderLogo,
+  seedMapleTheme,
   usageColor,
   warningsRow,
   type HudState,
@@ -849,5 +850,58 @@ describe("jardopi-statusline extension wiring", () => {
     const second = installMapleTheme(dir);
     expect(second).toBe(first);
     expect(readFileSync(second, "utf8")).toBe(stampBefore);
+  });
+
+  // ── editable maple theme copy (T-116) ─────────────────────────────────────
+
+  it("session_start seeds a user-editable jardopi/themes/maple.json AND the Pi-native mirror", async () => {
+    const world = makeWorld();
+    statusline(world.pi as Parameters<typeof statusline>[0]);
+    await world.emit("session_start", { type: "session_start", reason: "startup" });
+
+    const asset = readFileSync(fileURLToPath(new URL("./maple.json", import.meta.url)), "utf8");
+    const seeded = join(world.home, "jardopi", "themes", "maple.json");
+    const installed = join(world.home, "themes", "maple.json");
+    expect(readFileSync(seeded, "utf8")).toBe(asset);
+    expect(readFileSync(installed, "utf8")).toBe(asset);
+  });
+
+  it("a user edit to jardopi/themes/maple.json survives session_start and propagates to the mirror", async () => {
+    const world = makeWorld();
+    const seededPath = seedMapleTheme();
+    const edited = `${JSON.stringify({ name: "maple", vars: {}, colors: {} }, null, 2)}\n`;
+    writeFileSync(seededPath, edited);
+
+    statusline(world.pi as Parameters<typeof statusline>[0]);
+    await world.emit("session_start", { type: "session_start", reason: "startup" });
+
+    expect(readFileSync(seededPath, "utf8")).toBe(edited); // write-if-absent: untouched
+    const installed = join(world.home, "themes", "maple.json");
+    expect(readFileSync(installed, "utf8")).toBe(edited); // copy-out tracks the edit
+  });
+
+  it("a direct edit to the Pi-native maple.json is overwritten back from jardopi/themes", async () => {
+    const world = makeWorld();
+    seedMapleTheme();
+    statusline(world.pi as Parameters<typeof statusline>[0]);
+    await world.emit("session_start", { type: "session_start", reason: "startup" });
+
+    const installed = join(world.home, "themes", "maple.json");
+    const asset = readFileSync(installed, "utf8");
+    writeFileSync(installed, "not the real theme");
+
+    await world.emit("session_start", { type: "session_start", reason: "startup" });
+    expect(readFileSync(installed, "utf8")).toBe(asset); // derived mirror, not authoritative
+  });
+
+  it("seedMapleTheme is write-if-absent and returns the same path on repeat calls", () => {
+    makeWorld();
+    const first = seedMapleTheme();
+    const asset = readFileSync(first, "utf8");
+    writeFileSync(first, "hand-edited");
+    const second = seedMapleTheme();
+    expect(second).toBe(first);
+    expect(readFileSync(second, "utf8")).toBe("hand-edited"); // never clobbered
+    expect(asset).not.toBe("hand-edited");
   });
 });

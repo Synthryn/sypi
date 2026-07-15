@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { formatSkillsForPrompt, type Skill } from "@earendil-works/pi-coding-agent";
@@ -496,6 +496,53 @@ describe("jardopi-skills", () => {
     writeProfile({ name: "personal", skills: {} });
     const expanded = (await emitInput(h, "/skill:demo")) as { action: string };
     expect(expanded.action).toBe("transform");
+  });
+
+  // ── legacy skills.json migration (T-116) ─────────────────────────────────
+
+  it("migrates the legacy list into whichever profile is READ first, not only the one toggled", async () => {
+    writeFileSync(join(h.home, "jardopi", "skills.json"), JSON.stringify({ disabled: ["demo"] }));
+    writeProfile({ name: "personal" });
+    writeProfile({ name: "work" });
+    // "work" is active but has never been toggled — a plain read must still migrate it.
+    writeState({ activeProfile: "work" });
+
+    expect(await discover(h)).toEqual([]); // demo disabled via the migrated gate
+
+    expect(readProfile("work")?.skills).toEqual({ disabled: ["demo"] });
+    expect(readProfile("personal")?.skills).toBeUndefined(); // untouched — never read
+    expect(readFileSync(join(h.home, "jardopi", "skills.json.migrated"), "utf8")).toContain("demo");
+  });
+
+  it("a hand-edit to profile.skills after migration is never clobbered back from the legacy file", async () => {
+    writeFileSync(join(h.home, "jardopi", "skills.json"), JSON.stringify({ disabled: ["demo"] }));
+    writeProfile({ name: "personal" });
+    writeState({ activeProfile: "personal" });
+
+    expect(await discover(h)).toEqual([]); // migrates: demo now disabled via the profile
+
+    // Hand-edit the profile post-migration, and simulate a stale legacy file
+    // reappearing with different content (e.g. a rename that failed).
+    writeProfile({ name: "personal", skills: { disabled: [] } });
+    writeFileSync(join(h.home, "jardopi", "skills.json"), JSON.stringify({ disabled: ["demo"] }));
+
+    expect(await discover(h)).toEqual([demoPath]); // hand-edit wins, not re-migrated
+    expect(readProfile("personal")?.skills).toEqual({ disabled: [] });
+  });
+
+  it("a profile that already has a skills field is never touched by the legacy file", async () => {
+    writeFileSync(join(h.home, "jardopi", "skills.json"), JSON.stringify({ disabled: ["demo"] }));
+    writeProfile({ name: "personal", skills: { enabled: ["demo"] } });
+    writeState({ activeProfile: "personal" });
+
+    expect(await discover(h)).toEqual([demoPath]); // profile's own whitelist, legacy ignored
+    expect(readProfile("personal")?.skills).toEqual({ enabled: ["demo"] });
+    expect(existsSync(join(h.home, "jardopi", "skills.json"))).toBe(true); // left as-is
+  });
+
+  it("no profile file and no legacy list still falls back cleanly (allow-all)", async () => {
+    expect(await discover(h)).toEqual([demoPath]);
+    expect(readProfile("personal")).toBeUndefined();
   });
 
   it("native validation applies: name falls back to folder, description is required", async () => {

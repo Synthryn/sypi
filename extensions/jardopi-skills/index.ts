@@ -21,9 +21,15 @@
  * Per-profile gating (T-085): the toggle set keys off the ACTIVE profile — it
  * lives in the profile JSON's `skills` field (`enabled` whitelist or `disabled`
  * subtraction, core `ToggleGate` semantics) and is edited here and by the
- * `/profile` editor. The legacy global `~/.pi/agent/jardopi/skills.json`
- * disabled list is the fallback when no profile file exists or the profile has
- * no `skills` field; the first per-profile toggle migrates it into the profile.
+ * `/profile` editor. `profile.skills` is the single source of truth (T-116):
+ * the legacy global `~/.pi/agent/jardopi/skills.json` disabled list is only a
+ * one-time migration source, folded into a profile's `skills` field the FIRST
+ * time that profile is read (not only the first time it's toggled) — after
+ * which the legacy file is renamed to `skills.json.migrated` and never
+ * consulted again. A profile with its own `skills` field (migrated or
+ * hand-written) is never overridden by the legacy file. No profile file at
+ * all (rare — every install seeds one) still falls back to the legacy list
+ * directly.
  *
  * `/skills` picker (T-087): bare, with an interactive UI, opens a toggle picker
  * styled like `/profile`/`/effort` — one row per skill, Enter toggles it
@@ -55,7 +61,7 @@
  * message whose location is outside the jardopi roots before the model sees
  * it.
  */
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join, sep } from "node:path";
 import {
   formatSkillsForPrompt,
@@ -72,7 +78,7 @@ import type {
   SelectListTheme,
 } from "@earendil-works/pi-tui";
 import { SelectList } from "@earendil-works/pi-tui";
-import type { ToggleGate } from "../../core/index.ts";
+import type { Profile, ToggleGate } from "../../core/index.ts";
 import {
   activeProfile,
   agentDir,
@@ -119,13 +125,42 @@ function writeDisabled(disabled: Set<string>): void {
   );
 }
 
+/** Marks the legacy list reconciled (T-116): renamed, never deleted outright. */
+function migratedTogglePath(): string {
+  return `${togglePath()}.migrated`;
+}
+
 /**
- * The effective per-skill gate (T-085): the ACTIVE profile's `skills` field
- * when present, else the legacy global skills.json disabled list.
+ * One-time, no-clobber migration off the legacy global skills.json (T-116): a
+ * profile with no `skills` field yet, read while an un-reconciled legacy list
+ * exists, has that list folded into its `skills` field and written back; the
+ * legacy file is then renamed to `skills.json.migrated` so it is never
+ * consulted again for ANY profile. A profile that already has a `skills`
+ * field — migrated or hand-edited — is returned unchanged, so a later
+ * hand-edit is never clobbered back from the (by then reconciled) legacy file.
+ */
+function migrateLegacyToggle(profile: Profile): Profile {
+  if (profile.skills !== undefined) return profile;
+  if (!existsSync(togglePath())) return profile;
+  const migrated: Profile = { ...profile, skills: { disabled: [...readDisabled()].toSorted() } };
+  writeProfile(migrated);
+  try {
+    renameSync(togglePath(), migratedTogglePath());
+  } catch {
+    // best effort — the profile write already reconciled the gate for reads
+  }
+  return migrated;
+}
+
+/**
+ * The effective per-skill gate (T-085/T-116): the ACTIVE profile's `skills`
+ * field is the single source of truth, migrating the legacy global
+ * skills.json disabled list into it on first read. Only when no profile file
+ * exists at all does the legacy list still apply directly.
  */
 function skillGate(cwd: string): ToggleGate {
   const profile = readProfile(activeProfile(cwd));
-  if (profile?.skills !== undefined) return profile.skills;
+  if (profile !== undefined) return migrateLegacyToggle(profile).skills ?? {};
   return { disabled: [...readDisabled()].toSorted() };
 }
 
@@ -296,8 +331,9 @@ function persistSkillToggle(cwd: string, name: string, enable: boolean): string 
   const active = activeProfile(cwd);
   const profile = readProfile(active);
   if (profile !== undefined) {
-    const gate = profile.skills ?? { disabled: [...readDisabled()].toSorted() };
-    writeProfile({ ...profile, skills: setGateEntry(gate, name, enable) });
+    const migrated = migrateLegacyToggle(profile);
+    const gate = migrated.skills ?? {};
+    writeProfile({ ...migrated, skills: setGateEntry(gate, name, enable) });
     return active;
   }
   const disabled = readDisabled();

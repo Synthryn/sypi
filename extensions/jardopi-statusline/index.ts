@@ -10,9 +10,10 @@
  *   one row per authed provider: `<icon> Claude  5h <bar> 42%  7d <bar> 18%  <reset>`
  *   warnings row (only when active): /fuckit bypass · ULTRACODE
  * Bars scale with the terminal width; all colors come from theme tokens, so the
- * HUD follows the active theme. Ships the "maple" theme, installs it into Pi's
- * custom-themes dir on session start, and applies the active profile's theme
- * (default "maple"). Rendering is pure and unit-tested; host CPU/MEM sampling
+ * HUD follows the active theme. Ships the "maple" theme; on session start it
+ * seeds a user-editable copy at `jardopi/themes/maple.json` (write-if-absent,
+ * T-116), copies THAT into Pi's custom-themes dir (a derived mirror, not
+ * authoritative), and applies the active profile's theme (default "maple"). Rendering is pure and unit-tested; host CPU/MEM sampling
  * uses node:os builtins only, cached ~1s. Cross-extension state (/fuckit,
  * subagent usage, ultracode) is read from session entries only (L1).
  */
@@ -38,6 +39,7 @@ import {
   readProfile,
   sessionCost,
   sessionTotals,
+  stateDir,
   type ProviderUsage,
   type UsageWindow,
 } from "../../core/index.ts";
@@ -580,13 +582,29 @@ function readJardopiVersion(): string {
 const JARDOPI_VERSION = readJardopiVersion();
 
 /**
- * Copy the bundled maple theme into Pi's custom-themes dir (idempotent —
- * only writes when missing or stale). Returns the installed path.
+ * Seed the user-editable maple theme copy at `~/.pi/agent/jardopi/themes/
+ * maple.json` (T-116) — write-if-absent only, so a hand-edit there is
+ * permanent. This is the authoritative source `installMapleTheme` copies out
+ * from; the bundled asset (`themeAssetPath`) is only ever read here, once,
+ * to seed a fresh install. Returns the seeded path.
+ */
+export function seedMapleTheme(): string {
+  const target = join(stateDir("themes"), `${THEME_NAME}.json`);
+  if (!existsSync(target)) writeFileSync(target, readFileSync(themeAssetPath, "utf8"));
+  return target;
+}
+
+/**
+ * Copy the jardopi-owned maple theme (seeded by `seedMapleTheme`) into Pi's
+ * native custom-themes dir — a derived mirror, not authoritative (idempotent:
+ * only writes when missing or stale against the jardopi copy). A user's edit
+ * to the jardopi copy propagates here on the next call; a direct edit to the
+ * Pi-native copy is overwritten back. Returns the installed path.
  */
 export function installMapleTheme(themesDir: string = join(agentDir(), "themes")): string {
+  const source = readFileSync(seedMapleTheme(), "utf8");
   mkdirSync(themesDir, { recursive: true });
   const target = join(themesDir, `${THEME_NAME}.json`);
-  const source = readFileSync(themeAssetPath, "utf8");
   if (!existsSync(target) || readFileSync(target, "utf8") !== source) {
     writeFileSync(target, source);
   }
@@ -884,6 +902,7 @@ export default function (pi: ExtensionAPI): void {
   pi.on("session_start", async (_event, ctx) => {
     if (ctx.mode !== "tui") return;
     try {
+      seedMapleTheme();
       installMapleTheme();
     } catch (error) {
       ctx.ui.notify(
