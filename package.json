@@ -76,6 +76,7 @@
       "extensions/jardopi-sessions/index.ts",
       "extensions/jardopi-skills/index.ts",
       "extensions/jardopi-slashguard/index.ts",
+      "extensions/jardopi-slop/index.ts",
       "extensions/jardopi-statusline/index.ts",
       "extensions/jardopi-subagents/index.ts",
       "extensions/jardopi-tasks/index.ts",

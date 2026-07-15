@@ -1,0 +1,60 @@
+[
+  {
+    "id": "commit-narration-preamble",
+    "name": "\"This commit …\" narration preamble",
+    "category": "commit",
+    "engine": "regex",
+    "scope": "any",
+    "detect": "A commit body that opens by narrating itself — 'This commit refactors …', 'This change adds …', 'In this PR we …'. The subject line already says what the commit does; the preamble restates it in a formulaic voice.",
+    "regex": "\\b(?:This (?:commit|change|PR|patch|update|pull request)|In this (?:commit|change|PR)) (?:refactors|adds|introduces|implements|updates|fixes|removes|improves)\\b",
+    "example": "This commit refactors the payment handler and adds retry logic.",
+    "fix": "Write the subject in the imperative ('Refactor payment handler; add retry logic') and drop the 'This commit' preamble. Use the body only for the why and any non-obvious consequences.",
+    "source": "Authored for jardopi-slop (commit gap #2)"
+  },
+  {
+    "id": "commit-filler-verbs",
+    "name": "Filler enhancement verbs",
+    "category": "commit",
+    "engine": "regex",
+    "scope": "any",
+    "detect": "Vague self-congratulatory verbs standing in for a concrete change — 'Enhanced', 'Improved', 'Streamlined', 'Refined', 'Optimized', 'Revamped', 'Overhauled'. They describe a vibe, not a diff.",
+    "regex": "\\b(?:Enhanced|Improved|Streamlined|Refined|Optimi[sz]ed|Revamped|Overhauled|Leveraged) (?:the )?(?:user experience|performance|codebase|architecture|readability|maintainability|developer experience)\\b",
+    "example": "Enhanced the user experience with improved performance.",
+    "fix": "Name the concrete change and its measurable effect: 'Cache the profile query — cuts dashboard load from 800ms to 120ms.' If you can't state what changed, the message isn't done.",
+    "source": "Authored for jardopi-slop (commit gap #2)"
+  },
+  {
+    "id": "commit-emoji-scope",
+    "name": "Emoji-prefixed conventional scope",
+    "category": "commit",
+    "engine": "regex",
+    "scope": "any",
+    "detect": "A conventional-commit type dressed with a leading decorative emoji ('✨ feat:', '🐛 fix:', '♻️ refactor:'). The gitmoji habit — borrowed warmth on a machine-parsed prefix.",
+    "regex": "\\p{Extended_Pictographic}\\uFE0F?\\s*(?:feat|fix|chore|docs|refactor|style|test|perf|build|ci)(?:\\([^)]*\\))?:",
+    "example": "✨ feat: add the new analytics dashboard",
+    "fix": "Use the plain conventional-commit prefix ('feat: add analytics dashboard'). Keep the subject machine-parseable and emoji-free.",
+    "source": "Authored for jardopi-slop (commit gap #2)"
+  },
+  {
+    "id": "commit-exhaustive-bullets",
+    "name": "Exhaustive bullet list restating the diff",
+    "category": "commit",
+    "engine": "agent",
+    "detect": "A commit body that is a long bullet list mechanically restating each changed file or line ('- Added import', '- Updated function signature', '- Renamed variable'). The diff already shows this; the list is generated padding, not rationale. Judgment on whether the bullets add reasoning or just echo the patch.",
+    "scope": "any",
+    "example": "- Added a new import\n- Updated the function signature\n- Renamed the variable\n- Adjusted the test",
+    "fix": "Delete bullets that a reader could get from the diff. Keep the body for the why, the tradeoff, and anything surprising; use bullets only when several genuinely distinct decisions need separating.",
+    "source": "Authored for jardopi-slop (commit gap #2 — model judgment)"
+  },
+  {
+    "id": "commit-conventional-boilerplate",
+    "name": "Boilerplate conventional-commit footer padding",
+    "category": "commit",
+    "engine": "agent",
+    "detect": "Ceremonial trailers appended to every message regardless of relevance — an empty 'BREAKING CHANGE:' line, a generated 'Co-authored-by' that names a tool, a stock 'Signed-off-by' where none is required, or a templated 'Testing: ran the tests' line that says nothing. Judgment on whether each trailer carries real information.",
+    "scope": "any",
+    "example": "fix: correct the off-by-one\n\nBREAKING CHANGE:\nTesting: ran the tests",
+    "fix": "Keep only trailers that are true and load-bearing (a real BREAKING CHANGE description, a real co-author). Drop empty or templated footers.",
+    "source": "Authored for jardopi-slop (commit gap #2 — model judgment)"
+  }
+]
