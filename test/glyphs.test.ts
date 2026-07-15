@@ -4,7 +4,9 @@
  * The rule: icons rendered in the terminal are **Nerd Font glyphs only** — no
  * emoji, no dingbats, no geometric shapes. The user runs an NF-patched
  * terminal, NF is consistent across terminals, and the mixed set this repo had
- * accumulated (✓ ✗ ◈ ◇ ◆ ◎ ▸ ⚠ ❯) rendered inconsistently.
+ * accumulated (U+2713, U+2717, U+25C8, U+25C7, U+25C6, U+25CE, U+25B8, U+26A0,
+ * U+276F) rendered inconsistently. Named by codepoint, not shown: this file is
+ * scanned by the very rule it documents.
  *
  * There is no lint plugin for this: oxlint 1.73 registers 615 rules and not one
  * matches emoji/unicode/irregular, and adding ESLint alongside oxlint to police
