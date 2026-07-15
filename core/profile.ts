@@ -46,11 +46,45 @@ export interface Profile {
   subagentPreset?: string;
   /** Default thinking level (jardopi-effort; a live /effort choice wins over it, T-085). */
   effort?: string;
+  /** Bash timeout tunables (jardopi-bash-timeout; unset fields fall back to its code defaults). */
+  bashTimeout?: { defaultMs?: number; maxMs?: number };
+  /** Compaction tunables (jardopi-compaction; unset fields fall back to its code defaults). */
+  compaction?: {
+    autoCompact?: boolean;
+    truncateToolResults?: boolean;
+    threshold?: number;
+    emergencyThreshold?: number;
+    maxToolResultChars?: number;
+    breakerMaxAttempts?: number;
+    breakerWindowMs?: number;
+  };
+  /** rtk proxy tunables (jardopi-rtk; unset fields fall back to its code defaults). */
+  rtk?: { bypassPrefix?: string; binary?: string };
 }
 
 const GATE_SCHEMA = Type.Object({
   enabled: Type.Optional(Type.Array(Type.String())),
   disabled: Type.Optional(Type.Array(Type.String())),
+});
+
+const BASH_TIMEOUT_SCHEMA = Type.Object({
+  defaultMs: Type.Optional(Type.Number()),
+  maxMs: Type.Optional(Type.Number()),
+});
+
+const COMPACTION_SCHEMA = Type.Object({
+  autoCompact: Type.Optional(Type.Boolean()),
+  truncateToolResults: Type.Optional(Type.Boolean()),
+  threshold: Type.Optional(Type.Number()),
+  emergencyThreshold: Type.Optional(Type.Number()),
+  maxToolResultChars: Type.Optional(Type.Number()),
+  breakerMaxAttempts: Type.Optional(Type.Number()),
+  breakerWindowMs: Type.Optional(Type.Number()),
+});
+
+const RTK_SCHEMA = Type.Object({
+  bypassPrefix: Type.Optional(Type.String()),
+  binary: Type.Optional(Type.String()),
 });
 
 /**
@@ -68,6 +102,9 @@ const PROFILE_BODY_SCHEMA = Type.Object({
   skills: Type.Optional(GATE_SCHEMA),
   subagentPreset: Type.Optional(Type.String()),
   effort: Type.Optional(Type.String()),
+  bashTimeout: Type.Optional(BASH_TIMEOUT_SCHEMA),
+  compaction: Type.Optional(COMPACTION_SCHEMA),
+  rtk: Type.Optional(RTK_SCHEMA),
 });
 
 export interface JardopiState {

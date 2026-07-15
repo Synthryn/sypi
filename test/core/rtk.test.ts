@@ -32,4 +32,17 @@ describe("core/rtk", () => {
     expect(existsSync(log)).toBe(true);
     expect(readFileSync(log, "utf8")).toContain("NORTK git push");
   });
+
+  it("wraps through an explicit non-default binary", () => {
+    expect(wrapBash("git status", "rtkx")).toBe("rtkx git status");
+    expect(wrapBash("rtkx git status", "rtkx")).toBe("rtkx git status");
+    expect(wrapBash("rtk git status", "rtkx")).toBe("rtkx rtk git status");
+  });
+
+  it("detects and strips an explicit non-default bypass prefix", () => {
+    const prefix = /^\s*SKIPRTK\s+/;
+    expect(isBypass("SKIPRTK git push", prefix)).toBe(true);
+    expect(isBypass("git push", prefix)).toBe(false);
+    expect(stripBypass("SKIPRTK git push", prefix)).toBe("git push");
+  });
 });

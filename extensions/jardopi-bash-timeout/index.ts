@@ -6,10 +6,11 @@
  * hang the session. Pure policy in `applyTimeout`, wired to `tool_call`.
  */
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { activeProfile, readProfile } from "../../core/index.ts";
 
-/** Applied when a bash call specifies no timeout. */
+/** Applied when a bash call specifies no timeout (code-default fallback). */
 export const DEFAULT_TIMEOUT_MS = 120_000;
-/** Hard ceiling; any larger request is capped to this. */
+/** Hard ceiling; any larger request is capped to this (code-default fallback). */
 export const MAX_TIMEOUT_MS = 600_000;
 
 export interface TimeoutPolicy {
@@ -18,11 +19,11 @@ export interface TimeoutPolicy {
 }
 
 /** Resolve the effective timeout for a (possibly missing) requested value. */
-export function applyTimeout(requested: unknown): TimeoutPolicy {
+export function applyTimeout(requested: unknown, defaultMs: number, maxMs: number): TimeoutPolicy {
   if (typeof requested !== "number" || !Number.isFinite(requested) || requested <= 0) {
-    return { timeout: DEFAULT_TIMEOUT_MS, changed: true };
+    return { timeout: defaultMs, changed: true };
   }
-  if (requested > MAX_TIMEOUT_MS) return { timeout: MAX_TIMEOUT_MS, changed: true };
+  if (requested > maxMs) return { timeout: maxMs, changed: true };
   return { timeout: requested, changed: false };
 }
 
@@ -35,7 +36,10 @@ export default function (pi: ExtensionAPI): void {
   pi.on("tool_call", async (event, _ctx) => {
     const typed = event as unknown as BashCallEvent;
     if (typed.toolName !== "bash") return undefined;
-    const policy = applyTimeout(typed.input["timeout"]);
+    const profile = readProfile(activeProfile());
+    const defaultMs = profile?.bashTimeout?.defaultMs ?? DEFAULT_TIMEOUT_MS;
+    const maxMs = profile?.bashTimeout?.maxMs ?? MAX_TIMEOUT_MS;
+    const policy = applyTimeout(typed.input["timeout"], defaultMs, maxMs);
     if (policy.changed) typed.input["timeout"] = policy.timeout;
     return undefined;
   });

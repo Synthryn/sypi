@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { writeProfile } from "../../core/index.ts";
 import { createHarness, type Harness } from "../../test/harness.ts";
 import extension, {
   CircuitBreaker,
@@ -157,6 +158,90 @@ describe("jardopi-compaction", () => {
       expect(breaker.tripped(5003)).toBe(true);
       breaker.reset();
       expect(breaker.tripped(5004)).toBe(false);
+    });
+  });
+
+  describe("per-profile config overrides", () => {
+    it("uses a custom threshold instead of COMPACT_THRESHOLD", async () => {
+      const custom = createHarness();
+      writeProfile({ name: "personal", compaction: { threshold: 0.5 } });
+      await custom.load(extension);
+      stubUsage(custom, 60_000, 100_000);
+      await emitContext(custom);
+      expect(custom.compactCalls.length).toBe(1);
+    });
+
+    it("uses a custom emergency threshold", async () => {
+      const custom = createHarness();
+      writeProfile({ name: "personal", compaction: { emergencyThreshold: 0.5 } });
+      await custom.load(extension);
+      // Above the default COMPACT_THRESHOLD (0.8) so the first call compacts;
+      // the custom 0.5 emergency threshold forces a second while pending.
+      stubUsage(custom, 85_000, 100_000);
+      await emitContext(custom);
+      await emitContext(custom);
+      expect(custom.compactCalls.length).toBe(2);
+    });
+
+    it("uses a custom maxToolResultChars", async () => {
+      const custom = createHarness();
+      writeProfile({ name: "personal", compaction: { maxToolResultChars: 20 } });
+      await custom.load(extension);
+      const result = await custom.emitToolResult({
+        toolName: "bash",
+        toolCallId: "t1",
+        input: {},
+        content: [{ type: "text", text: "x".repeat(100) }],
+      });
+      const text = result.content[0]?.text ?? "";
+      expect(text.length).toBeLessThanOrEqual(20 + 64);
+      expect(text).toContain("chars truncated");
+    });
+
+    it("uses custom breaker attempts/window", async () => {
+      const custom = createHarness();
+      writeProfile({
+        name: "personal",
+        compaction: { breakerMaxAttempts: 1, breakerWindowMs: 1000 },
+      });
+      await custom.load(extension);
+      stubUsage(custom, 90_000, 100_000);
+      await emitContext(custom);
+      await custom.emit("session_compact", { type: "session_compact" });
+      await emitContext(custom);
+      expect(custom.compactCalls.length).toBe(1);
+    });
+
+    it("disables auto-compact when compaction.autoCompact is false", async () => {
+      const custom = createHarness();
+      writeProfile({ name: "personal", compaction: { autoCompact: false } });
+      await custom.load(extension);
+      stubUsage(custom, 90_000, 100_000);
+      await emitContext(custom);
+      expect(custom.compactCalls.length).toBe(0);
+    });
+
+    it("disables tool-result truncation when compaction.truncateToolResults is false", async () => {
+      const custom = createHarness();
+      writeProfile({ name: "personal", compaction: { truncateToolResults: false } });
+      await custom.load(extension);
+      const huge = "x".repeat(MAX_TOOL_RESULT_CHARS * 3);
+      const result = await custom.emitToolResult({
+        toolName: "bash",
+        toolCallId: "t1",
+        input: {},
+        content: [{ type: "text", text: huge }],
+      });
+      expect(result.content[0]?.text).toBe(huge);
+    });
+
+    it("reproduces today's fixed values when compaction is omitted", async () => {
+      const custom = createHarness();
+      writeProfile({ name: "personal" });
+      await custom.load(extension);
+      stubUsage(custom, 85_000, 100_000);
+      await emitContext(custom);
+      expect(custom.compactCalls.length).toBe(1);
     });
   });
 });

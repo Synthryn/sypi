@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { writeProfile } from "../../core/index.ts";
 import { createHarness } from "../../test/harness.ts";
 import jardopiRtk, { transformCommand } from "./index.ts";
 
@@ -87,5 +88,30 @@ describe("transformCommand", () => {
   it("leaves compound shell commands unchanged", () => {
     createHarness();
     expect(transformCommand("git status | head")).toBe("git status | head");
+  });
+
+  it("uses a profile's custom bypass prefix in place of NORTK", () => {
+    const h = createHarness();
+    writeProfile({ name: "personal", rtk: { bypassPrefix: "SKIPRTK" } });
+    expect(transformCommand("SKIPRTK git push")).toBe("git push");
+    const log = bypassLogPath(h.home);
+    expect(existsSync(log)).toBe(true);
+    expect(readFileSync(log, "utf8")).toContain("git push");
+    expect(transformCommand("git status")).toBe("rtk git status");
+  });
+
+  it("uses a profile's custom binary as the wrap prefix", () => {
+    createHarness();
+    writeProfile({ name: "personal", rtk: { binary: "rtkx" } });
+    expect(transformCommand("git status")).toBe("rtkx git status");
+  });
+
+  it("reproduces today's NORTK/rtk behavior when rtk is omitted", () => {
+    const h = createHarness();
+    writeProfile({ name: "personal" });
+    expect(transformCommand("git status")).toBe("rtk git status");
+    expect(transformCommand("NORTK git push")).toBe("git push");
+    const log = bypassLogPath(h.home);
+    expect(readFileSync(log, "utf8")).toContain("git push");
   });
 });

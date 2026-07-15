@@ -8,18 +8,19 @@
  * before they hit the context (C1h). C1d/e/g deferred.
  */
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { activeProfile, readProfile } from "../../core/index.ts";
 
-/** Component flags — the pieces share the compaction path, so they live here. */
+/** Component flags — the pieces share the compaction path, so they live here. Code-default fallbacks. */
 const AUTO_COMPACT_ENABLED: boolean = true;
 const TRUNCATE_TOOL_RESULTS_ENABLED: boolean = true;
 
-/** C1a: compact when used/contextWindow reaches this ratio. */
+/** C1a: compact when used/contextWindow reaches this ratio (code-default fallback). */
 export const COMPACT_THRESHOLD = 0.8;
-/** C1c: hard ceiling — force compaction even if one is already pending. */
+/** C1c: hard ceiling — force compaction even if one is already pending (code-default fallback). */
 export const EMERGENCY_THRESHOLD = 0.95;
-/** C1h: max chars a single text tool-result block may occupy. */
+/** C1h: max chars a single text tool-result block may occupy (code-default fallback). */
 export const MAX_TOOL_RESULT_CHARS = 8000;
-/** C1f: ≥ this many attempts inside the window trips the breaker. */
+/** C1f: ≥ this many attempts inside the window trips the breaker (code-default fallback). */
 const BREAKER_MAX_ATTEMPTS = 3;
 const BREAKER_WINDOW_MS = 120_000;
 
@@ -81,16 +82,25 @@ export function truncateToolResult(text: string, max: number): string {
 }
 
 export default function (pi: ExtensionAPI): void {
-  const breaker = new CircuitBreaker();
+  const compaction = readProfile(activeProfile())?.compaction;
+  const autoCompactEnabled = compaction?.autoCompact ?? AUTO_COMPACT_ENABLED;
+  const truncateEnabled = compaction?.truncateToolResults ?? TRUNCATE_TOOL_RESULTS_ENABLED;
+  const compactThreshold = compaction?.threshold ?? COMPACT_THRESHOLD;
+  const emergencyThreshold = compaction?.emergencyThreshold ?? EMERGENCY_THRESHOLD;
+  const maxToolResultChars = compaction?.maxToolResultChars ?? MAX_TOOL_RESULT_CHARS;
+  const breaker = new CircuitBreaker(
+    compaction?.breakerMaxAttempts ?? BREAKER_MAX_ATTEMPTS,
+    compaction?.breakerWindowMs ?? BREAKER_WINDOW_MS,
+  );
   /** True between our compact() call and the next session_compact event. */
   let compactionPending = false;
 
   // C1a/C1b/C1c/C1f — check usage before each LLM call.
   pi.on("context", (_event, ctx) => {
-    if (!AUTO_COMPACT_ENABLED) return;
+    if (!autoCompactEnabled) return;
     const usage = ctx.getContextUsage();
     if (usage === undefined || usage.tokens === null) return;
-    if (!shouldCompact(usage.tokens, usage.contextWindow, COMPACT_THRESHOLD)) {
+    if (!shouldCompact(usage.tokens, usage.contextWindow, compactThreshold)) {
       // Usage dropped back under the threshold — clean slate (C1f reset).
       breaker.reset();
       compactionPending = false;
@@ -98,7 +108,7 @@ export default function (pi: ExtensionAPI): void {
     }
     const now = Date.now();
     if (breaker.tripped(now)) return;
-    const emergency = shouldCompact(usage.tokens, usage.contextWindow, EMERGENCY_THRESHOLD);
+    const emergency = shouldCompact(usage.tokens, usage.contextWindow, emergencyThreshold);
     if (compactionPending && !emergency) return;
     compactionPending = true;
     breaker.record(now);
@@ -111,12 +121,12 @@ export default function (pi: ExtensionAPI): void {
 
   // C1h — trim huge text tool outputs before they land in context.
   pi.on("tool_result", (event) => {
-    if (!TRUNCATE_TOOL_RESULTS_ENABLED) return undefined;
+    if (!truncateEnabled) return undefined;
     let changed = false;
     const content = event.content.map((item) => {
-      if (item.type !== "text" || item.text.length <= MAX_TOOL_RESULT_CHARS) return item;
+      if (item.type !== "text" || item.text.length <= maxToolResultChars) return item;
       changed = true;
-      return { ...item, text: truncateToolResult(item.text, MAX_TOOL_RESULT_CHARS) };
+      return { ...item, text: truncateToolResult(item.text, maxToolResultChars) };
     });
     return changed ? { content } : undefined;
   });

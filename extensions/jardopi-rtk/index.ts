@@ -9,18 +9,38 @@
  */
 import type { ExtensionAPI, UserBashEventResult } from "@earendil-works/pi-coding-agent";
 import { createLocalBashOperations } from "@earendil-works/pi-coding-agent";
-import { isBypass, logBypass, stripBypass, wrapBash } from "../../core/index.ts";
+import {
+  activeProfile,
+  BYPASS_PREFIX,
+  isBypass,
+  logBypass,
+  readProfile,
+  stripBypass,
+  wrapBash,
+} from "../../core/index.ts";
+
+/** Escape a user-supplied bypass keyword for safe use inside a RegExp. */
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
 
 /**
- * The L5 transform for one command: a `NORTK ` bypass is logged and stripped
- * to run raw; everything else is wrapped through rtk.
+ * The L5 transform for one command: the (possibly profile-overridden) bypass
+ * prefix is logged and stripped to run raw; everything else is wrapped
+ * through the (possibly profile-overridden) rtk binary.
  */
 export function transformCommand(command: string): string {
-  if (isBypass(command)) {
+  const rtk = readProfile(activeProfile())?.rtk;
+  const prefix =
+    rtk?.bypassPrefix !== undefined
+      ? new RegExp(`^\\s*${escapeRegExp(rtk.bypassPrefix)}\\s+`)
+      : BYPASS_PREFIX;
+  const binary = rtk?.binary ?? "rtk";
+  if (isBypass(command, prefix)) {
     logBypass(command);
-    return stripBypass(command);
+    return stripBypass(command, prefix);
   }
-  return wrapBash(command);
+  return wrapBash(command, binary);
 }
 
 /** jardopi-rtk extension factory: hooks only, no tool, no commands. */
