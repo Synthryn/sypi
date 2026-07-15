@@ -1,6 +1,6 @@
 ---
 name: git-glue
-description: "Commits, PR descriptions, changelogs"
+description: "Write commit messages, PR descriptions, or changelogs from the diff"
 tools: bash
 model: openai-codex/gpt-5.6-luna
 effort: low

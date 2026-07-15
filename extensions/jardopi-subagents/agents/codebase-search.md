@@ -1,6 +1,6 @@
 ---
 name: codebase-search
-description: "Leaf lookups: where is X, read file, symbol trace"
+description: "Find where something lives in the code — locate a symbol, file, or definition"
 tools: read, grep, find
 model: openai-codex/gpt-5.6-luna
 effort: low

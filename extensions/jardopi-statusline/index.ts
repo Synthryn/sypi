@@ -703,13 +703,11 @@ export function readUltracode(entries: readonly unknown[]): boolean {
   return latestCustomData(entries, "jardopi.ultracode")?.["on"] === true;
 }
 
-/** The neutral default agent — a plain main session, not shown in the HUD. */
-export const DEFAULT_ACTIVE_AGENT = "general";
-
 /**
  * The agent the session is acting as (T-086 `jardopi.subagents.active` contract:
  * `{ name }`, written by jardopi-subagents on `/agents` "use"). Undefined when
- * unset — the caller then treats the session as the neutral default.
+ * unset — the HUD then shows no active-agent span. Once an agent is selected
+ * (including the neutral `general`) it is surfaced (T-090).
  */
 export function readActiveAgent(entries: readonly unknown[]): string | undefined {
   const name = latestCustomData(entries, "jardopi.subagents.active")?.["name"];
@@ -889,7 +887,7 @@ async function buildState(
     ...(readFuckit(entries) ? { bypass: true } : {}),
     ...(readUltracode(entries) ? { ultracode: true } : {}),
     ...(goal !== undefined ? { goal } : {}),
-    ...(activeAgent !== undefined && activeAgent !== DEFAULT_ACTIVE_AGENT ? { activeAgent } : {}),
+    ...(activeAgent !== undefined ? { activeAgent } : {}),
   };
 }
 

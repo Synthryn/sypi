@@ -1,6 +1,6 @@
 ---
 name: deep-frontend
-description: "Serious frontend only"
+description: "Hard UI work where layout, design fidelity, or interaction really matters"
 tools: read, grep, find, ls, edit, write, bash
 model: anthropic/claude-opus-4-8
 effort: high

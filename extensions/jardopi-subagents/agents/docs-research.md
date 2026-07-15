@@ -1,6 +1,6 @@
 ---
 name: docs-research
-description: "Docs + web research"
+description: "Look up external docs or web info the codebase itself can't answer"
 tools: read, web
 model: openai-codex/gpt-5.6-luna
 effort: medium

@@ -1,6 +1,6 @@
 ---
 name: deep-backend
-description: "Really hard backend only"
+description: "Hard backend work with tricky invariants or a wide blast radius"
 tools: read, grep, find, ls, edit, write, bash
 model: anthropic/claude-opus-4-8
 effort: high

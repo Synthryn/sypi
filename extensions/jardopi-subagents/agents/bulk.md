@@ -1,6 +1,6 @@
 ---
 name: bulk
-description: "Test scaffolds, boilerplate, repetitive multi-file grunt"
+description: "Apply one repetitive pattern across many files — scaffolds, boilerplate, renames"
 tools: read, grep, find, ls, edit, write, bash
 model: xai/grok-4.5
 fallback:

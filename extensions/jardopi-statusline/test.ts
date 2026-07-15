@@ -274,6 +274,9 @@ describe("jardopi-statusline pure rendering", () => {
   it("renders the active-agent span (T-086) only when present", () => {
     const painted = paint(renderHud({ ...base, activeAgent: "reviewer" }, NOW, 120), markerStyle);
     expect(painted[1]).toContain(`«accent:${ICONS.agent} reviewer»`);
+    // T-090: any selected agent renders, including the neutral `general`.
+    const general = paint(renderHud({ ...base, activeAgent: "general" }, NOW, 120), markerStyle);
+    expect(general[1]).toContain(`«accent:${ICONS.agent} general»`);
     // absent → no active-agent span on line 2
     expect(paint(renderHud(base, NOW, 120), markerStyle)[1]).not.toContain(ICONS.agent);
   });

@@ -5,7 +5,7 @@
  * (T-086): Enter "becomes" the hovered agent (the main session adopts its
  * model + effort + system-prompt persona; default `general`, surfaced in the
  * statusline via the `jardopi.subagents.active` entry), `b` spawns it as a
- * background worktree child, `e` folds in the per-agent roster editor, esc
+ * background worktree child, `e` opens the hovered agent's editor directly, esc
  * closes. Each spawn
  * runs a subagent as a background child process in an isolated git worktree
  * (parallel edits never collide), tracked by a manager that drives a footer pill
@@ -43,11 +43,12 @@ import {
   activeRouting,
   confirmModel,
   isModelConfirmed,
+  isRoleId,
   requiresCostConfirmation,
   resolveSpawnDef,
   rosterAgentDefs,
 } from "./roster.ts";
-import { editRoster, rosterTableText } from "./ui.ts";
+import { editRole, rosterTableText } from "./ui.ts";
 import { registerUltracode } from "./ultracode.ts";
 import { type ChildAccount, parseUsageLine, UsageAccountant, type UsageReporter } from "./usage.ts";
 
@@ -477,16 +478,32 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
 
   /**
    * "Become" an agent: record it as active (session entry for the statusline)
-   * and, for a non-neutral agent, adopt its model + effort via the wiring seam.
-   * The persona system prompt is injected per-turn by the hook below.
+   * and adopt its model + effort via the wiring seam — for EVERY agent including
+   * the neutral `general` default (its persona prompt stays light, but its
+   * model/effort still apply). The model is resolved through the SAME auth-aware
+   * path real spawns use (`resolveDef` → resolveSpawnDef: walk primary→fallback
+   * by what is authed, collapse onto the Claude sub), so "become" adopts a model
+   * that actually runs rather than a hardcoded one that `setModel` would reject.
+   * A resolution failure is surfaced, never a silent no-op. The persona system
+   * prompt is injected per-turn by the hook below.
    */
   const useAgent = async (name: string, ctx: ExtensionContext): Promise<void> => {
     activeAgent = name;
     pi.appendEntry(ACTIVE_ENTRY, { name });
     let note = "";
-    if (name !== DEFAULT_AGENT && wiring.applyPersona !== undefined) {
-      const def = wiring.loadDefs(ctx.cwd).get(name);
-      if (def !== undefined) note = await wiring.applyPersona(pi, def, ctx);
+    const def = wiring.loadDefs(ctx.cwd).get(name);
+    if (def !== undefined && wiring.applyPersona !== undefined) {
+      let resolvedDef: AgentDef | undefined = def;
+      if (wiring.resolveDef !== undefined) {
+        const resolved = wiring.resolveDef(def, ctx);
+        if (typeof resolved === "string") {
+          resolvedDef = undefined;
+          note = resolved;
+        } else {
+          resolvedDef = resolved;
+        }
+      }
+      if (resolvedDef !== undefined) note = await wiring.applyPersona(pi, resolvedDef, ctx);
     }
     ctx.ui.notify(
       note === "" ? `agent: now acting as ${name}` : `agent: now acting as ${name} (${note})`,
@@ -554,10 +571,10 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
     },
   });
 
-  // T-086: `/agents` is a keybind picker. Enter "becomes" the hovered agent
-  // (adopts model/effort/persona), `b` spawns it as a background child, `e`
-  // folds in the roster editor, esc closes. Non-interactive contexts get a text
-  // roster + active-agent readout instead.
+  // T-086/T-090: `/agents` is a keybind picker. Enter "becomes" the hovered
+  // agent (adopts model/effort/persona), `b` spawns it as a background child,
+  // `e` opens the hovered agent's editor directly, esc closes. Non-interactive
+  // contexts get a text roster + active-agent readout instead.
   pi.registerCommand("agents", {
     description: "Agent roster picker: enter=use · b=bg task · e=edit · esc",
     handler: async (_args, ctx) => {
@@ -581,7 +598,9 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
         return;
       }
       if (action.kind === "edit") {
-        await editRoster(ctx);
+        // T-090: `e` opens the HOVERED agent's editor directly, not the full
+        // roster list. Every picker row is a roster role, so the guard passes.
+        if (isRoleId(action.name)) await editRole(ctx, activeProfile(ctx.cwd), action.name);
         return;
       }
       const task = await ctx.ui.input(`Background task for ${action.name}`);
