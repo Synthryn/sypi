@@ -57,8 +57,10 @@ have closed: the subagent roster is seeded + user-editable at `jardopi/subagents
 `/history`, `/tasks`, `/mcp`, `/atlassian`, `/permissions`, `/mysql`, `/memory` are all
 Convention-A boards (T-101 / T-109 / T-110 / T-111 / T-112 / T-113 / T-114); `skills.json` is
 retired — `profile.skills` is the single source of truth (T-116); and the `maple` theme is seeded
-hand-editable at `jardopi/themes/maple.json` (T-116). The **one remaining open gap** is the
-child↔parent permission-escalation channel, still deferred (T-105).
+hand-editable at `jardopi/themes/maple.json` (T-116); and the child↔parent permission-escalation
+channel now ships — a subagent's blocked ask (write / exec / guard hit) escalates to the spawning
+session over a reply-file side channel, fail-closed, while pure reads stay cheap (T-105). **No open
+L10 gaps remain.**
 
 ## Board-on-enter UI standard (T-089 → T-099 / L10)
 
