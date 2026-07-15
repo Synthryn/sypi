@@ -1008,6 +1008,74 @@ describe("jardopi-atlassian", () => {
       expect(text).not.toContain('"type"');
     });
 
+    it("get_issue over MCP renders comments + status history and a plain-string description", async () => {
+      const { h, seen } = authedSetup(
+        [
+          mcpInit({ "mcp-session-id": "sess-1" }),
+          mcpAck(),
+          mcpToolText(
+            2,
+            JSON.stringify({
+              key: "MEM-1",
+              fields: {
+                summary: "Family Sharing",
+                status: { name: "In Solutions QA" },
+                issuetype: { name: "Story" },
+                assignee: { displayName: "Eric" },
+                // MCP may return description as already-rendered text, not ADF.
+                description: "Enable/disable the delegation feature.",
+                comment: {
+                  comments: [
+                    {
+                      author: { displayName: "Aidan" },
+                      created: "2026-07-10T09:00:00.000Z",
+                      body: "Looks good to me.",
+                    },
+                    {
+                      author: { displayName: "Eric" },
+                      created: "2026-07-12T11:00:00.000Z",
+                      body: {
+                        type: "doc",
+                        content: [
+                          {
+                            type: "paragraph",
+                            content: [{ type: "text", text: "Approved for QA." }],
+                          },
+                        ],
+                      },
+                    },
+                  ],
+                },
+              },
+              changelog: {
+                histories: [
+                  {
+                    author: { displayName: "Manager Jane" },
+                    created: "2026-07-11T08:00:00.000Z",
+                    items: [
+                      { field: "status", fromString: "In Review", toString: "In Solutions QA" },
+                    ],
+                  },
+                ],
+              },
+            }),
+          ),
+        ],
+        { auth: mcpAuth() },
+      );
+      const result = await h.callTool("atlassian", { op: "get_issue", key: "MEM-1" });
+      const call = jsonBody(seen[2]);
+      expect(dig(call, "params", "name")).toBe("getJiraIssue");
+      expect(dig(call, "params", "arguments", "expand")).toEqual(["changelog"]);
+      const text = result.content[0]?.text ?? "";
+      expect(text).toContain("Enable/disable the delegation feature."); // plain-string description
+      expect(text).toContain("comments (2):");
+      expect(text).toContain("— Aidan (2026-07-10): Looks good to me.");
+      expect(text).toContain("— Eric (2026-07-12): Approved for QA."); // ADF comment flattened
+      expect(text).toContain("status history (who moved it):");
+      expect(text).toContain("— Manager Jane (2026-07-11): In Review → In Solutions QA");
+    });
+
     it("create_issue posts fields and returns the browse link", async () => {
       const { h, seen } = authedSetup([{ status: 201, body: { key: "X-9" } }]);
       const result = await h.callTool("atlassian", {

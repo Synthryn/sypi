@@ -821,7 +821,7 @@ export function truncate(text: string, max = 1500): string {
 
 const JIRA_SEARCH_FIELDS = "summary,status,assignee,issuetype,priority,updated";
 const JIRA_ISSUE_FIELDS =
-  "summary,description,status,assignee,reporter,priority,issuetype,labels,created,updated";
+  "summary,description,status,assignee,reporter,priority,issuetype,labels,created,updated,comment";
 
 function jiraPath(auth: StoredAuth, rest: string): string {
   return `/ex/jira/${auth.cloudId}/rest/api/3${rest}`;
@@ -873,6 +873,49 @@ export async function jiraSearch(deps: HttpDeps, jql: string, limit: number): Pr
 }
 
 /** Compact multi-line rendering of one issue body (ADF description flattened). */
+/** A Jira rich-text field may arrive as ADF (object) or already-rendered text. */
+function adfOrText(node: unknown): string {
+  return typeof node === "string" ? node : adfToText(node);
+}
+
+/** The comment thread on an issue (`fields.comment.comments`), newest last. */
+function renderComments(fields: unknown): string[] {
+  const comments = asArray(get(fields, "comment", "comments")) ?? [];
+  if (comments.length === 0) return [];
+  const shown = comments.slice(-10);
+  const omitted = comments.length - shown.length;
+  const head =
+    omitted > 0
+      ? `comments (${comments.length}, showing last ${shown.length}):`
+      : `comments (${comments.length}):`;
+  const lines = ["", head];
+  for (const comment of shown) {
+    const author = asString(get(comment, "author", "displayName")) ?? "?";
+    const created = asString(get(comment, "created"));
+    const when = created !== undefined ? ` (${created.slice(0, 10)})` : "";
+    lines.push(`— ${author}${when}: ${truncate(adfOrText(get(comment, "body")), 600)}`);
+  }
+  return lines;
+}
+
+/** Status transitions from the changelog — answers "who moved/approved it". */
+function renderStatusHistory(body: unknown): string[] {
+  const histories = asArray(get(body, "changelog", "histories")) ?? [];
+  const rows: string[] = [];
+  for (const history of histories) {
+    for (const item of asArray(get(history, "items")) ?? []) {
+      if (asString(get(item, "field")) !== "status") continue;
+      const author = asString(get(history, "author", "displayName")) ?? "?";
+      const created = asString(get(history, "created"));
+      const when = created !== undefined ? ` (${created.slice(0, 10)})` : "";
+      const from = asString(get(item, "fromString")) ?? "?";
+      const to = asString(get(item, "toString")) ?? "?";
+      rows.push(`— ${author}${when}: ${from} → ${to}`);
+    }
+  }
+  return rows.length === 0 ? [] : ["", "status history (who moved it):", ...rows.slice(-8)];
+}
+
 function renderIssue(key: string, body: unknown): string {
   const fields = get(body, "fields");
   const type = asString(get(fields, "issuetype", "name")) ?? "?";
@@ -889,15 +932,19 @@ function renderIssue(key: string, body: unknown): string {
   ];
   if (labels.length > 0) lines.push(`labels: ${labels.join(", ")}`);
   if (updated !== undefined) lines.push(`updated: ${updated.slice(0, 10)}`);
-  const description = truncate(adfToText(get(fields, "description")), 1200);
+  const description = truncate(adfOrText(get(fields, "description")), 1200);
   if (description !== "") lines.push("---", description);
+  lines.push(...renderComments(fields), ...renderStatusHistory(body));
   return lines.join("\n");
 }
 
 export async function jiraGetIssue(deps: HttpDeps, key: string): Promise<string> {
   if (useClassicRest()) {
     const result = await apiRequest(deps, "GET", (auth) =>
-      jiraPath(auth, `/issue/${encodeURIComponent(key)}?fields=${JIRA_ISSUE_FIELDS}`),
+      jiraPath(
+        auth,
+        `/issue/${encodeURIComponent(key)}?fields=${JIRA_ISSUE_FIELDS}&expand=changelog`,
+      ),
     );
     if (result.status === 404) throw new AtlassianError(`Jira issue ${key} not found`);
     if (result.status !== 200) throw apiError(`Jira get_issue ${key}`, result);
@@ -906,6 +953,8 @@ export async function jiraGetIssue(deps: HttpDeps, key: string): Promise<string>
   const text = await mcpCallTool(deps, "getJiraIssue", {
     issueIdOrKey: key,
     fields: JIRA_ISSUE_FIELDS.split(","),
+    // changelog carries the status-transition history (who approved/moved it).
+    expand: ["changelog"],
   });
   const body = parseJsonLoose(text);
   return body === undefined ? truncate(text) : renderIssue(key, body);
