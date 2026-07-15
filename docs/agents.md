@@ -55,7 +55,7 @@ esc close`.
   actually runs), and the agent's system prompt is appended to every turn's system
   prompt for the rest of the session. This applies to every agent, including the neutral
   `general` default (its persona prompt stays light — it injects nothing). `general` is
-  reset every `session_start`. The statusline shows the active agent as `◈ <name>`.
+  reset every `session_start`. The statusline shows the active agent as `(agents) <name>`.
 - **b — background task**: prompts for a task and spawns the hovered agent as a
   background worktree child (same resolve → cost-gate → spawn path as the `agent` tool's
   `op:spawn`).
@@ -63,7 +63,7 @@ esc close`.
   custom models, persisted per profile in `~/.pi/agent/jardopi/subagents.json`.
 
 Each `spawn` isolates a git worktree (`git worktree add --detach`) and tracks the child
-in a footer pill (`◇ N agents` running, `◆` needs approval). Non-interactive contexts
+in a footer pill (`(idle) N agents` running, `(needs approval)` needs approval). Non-interactive contexts
 (no TUI) print the active agent + the roster table instead of opening the picker.
 
 ## `/ultracode`

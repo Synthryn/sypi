@@ -228,8 +228,8 @@ describe("gate: prod table allowlist", () => {
   /**
    * The bypass that drove the "no CTEs on prod" rule. These two produce
    * byte-identical parser output:
-   *   WITH patients AS (SELECT * FROM patients) SELECT * FROM patients  ← reads the real table
-   *   WITH patients AS (SELECT 1)              SELECT * FROM patients  ← does not
+   *   WITH patients AS (SELECT * FROM patients) SELECT * FROM patients   reads the real table
+   *   WITH patients AS (SELECT 1)              SELECT * FROM patients   does not
    * so subtracting CTE names from the table list — the obvious fix for CTE
    * aliases — would allow the first. Refusing CTEs outright is the only safe
    * option available from this parser's output.

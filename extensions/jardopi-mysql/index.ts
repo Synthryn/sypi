@@ -41,16 +41,16 @@ const SERVICE = "jardopi-mysql";
 export const ADD = "+ Add connection";
 export const PROD_TABLES = "Prod table allowlist";
 export const LOCK_ALL = "Lock all prod";
-export const DONE = "✓ Done";
+export const DONE = " Done";
 export const TEST = "Test connection";
 export const TABLES = "List tables";
 export const SET_PASSWORD = "Set password";
 export const UNLOCK = "Unlock prod for 30 min";
 export const LOCK_ONE = "Lock now";
-export const REMOVE = "✖ Remove connection";
-export const BACK = "← Back";
+export const REMOVE = " Remove connection";
+export const BACK = " Back";
 export const ADD_TABLE = "+ Allow a table";
-export const CANCEL = "✖ Cancel";
+export const CANCEL = " Cancel";
 export const ENV_DEV = "dev — agent reads freely";
 export const ENV_TEST = "test — agent reads freely";
 export const ENV_PROD = "prod — locked; allowlisted tables only";
@@ -717,7 +717,7 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
       );
     }
     const lines = names.map(
-      (t) => `${isAllowed(t, policy.allow) ? "✓ allowed" : "✗ blocked"}  ${t}`,
+      (t) => `${isAllowed(t, policy.allow) ? " allowed" : " blocked"}  ${t}`,
     );
     c.ui.notify(`${name} — allowlist status:\n${lines.join("\n")}`, "info");
   }

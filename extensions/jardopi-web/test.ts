@@ -220,7 +220,8 @@ describe("jardopi-web markdown", () => {
   });
 
   it("decodes entities and caps length with a marker", () => {
-    expect(decodeEntities("&lt;a&gt; &amp; &#189; &#x2603;")).toBe("<a> & ½ ☃");
+    // &#x2192; (→) rather than a pictograph: still exercises hex entities.
+    expect(decodeEntities("&lt;a&gt; &amp; &#189; &#x2192;")).toBe("<a> & ½ →");
     const capped = capChars("x".repeat(100), 10);
     expect(capped.truncated).toBe(true);
     expect(capped.totalChars).toBe(100);

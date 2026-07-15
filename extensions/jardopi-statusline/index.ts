@@ -59,7 +59,7 @@ const THEME_NAME = "maple";
  */
 export const ICONS = {
   cpu: "",
-  mem: "",
+  mem: "",
   branch: "",
   elapsed: "",
   reset: "",
@@ -68,7 +68,7 @@ export const ICONS = {
   context: "",
   cache: "",
   ultra: "",
-  agent: "◈",
+  agent: "",
   claude: "",
   openai: "",
   grok: "",
@@ -352,7 +352,7 @@ export function renderHud(state: HudState, now: number, columns: number): Span[]
       { color: "muted", text: `${ICONS.elapsed} ${formatElapsed(now - state.sessionStartMs)}` },
     ]);
   }
-  if (state.goal !== undefined) l2.push([{ color: "borderAccent", text: `◎ ${state.goal}` }]);
+  if (state.goal !== undefined) l2.push([{ color: "borderAccent", text: ` ${state.goal}` }]);
 
   const lines: Span[][] = [joinGroups(l1), joinGroups(l2)];
   if (state.usage.length > 0) {

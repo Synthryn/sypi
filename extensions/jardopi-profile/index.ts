@@ -347,13 +347,13 @@ export function buildEditorRows(
     { value: "use", label: "use", description: `switch to "${profile.name}" and reload` },
     {
       value: "extensions",
-      label: "extensions ▸",
+      label: "extensions ",
       description: gateCounts(profile.extensions, gateable),
     },
-    { value: "skills", label: "skills ▸", description: gateCounts(profile.skills, known.skills) },
+    { value: "skills", label: "skills ", description: gateCounts(profile.skills, known.skills) },
     {
       value: "mcp",
-      label: "mcp ▸",
+      label: "mcp ",
       description:
         mcpNames.length === 0
           ? "(no servers configured)"
@@ -361,13 +361,13 @@ export function buildEditorRows(
     },
     {
       value: "subagentPreset",
-      label: "subagent preset ▸",
+      label: "subagent preset ",
       description: profile.subagentPreset ?? "(stored preset)",
     },
-    { value: "model", label: "model ▸", description: profile.model ?? "(unset)" },
-    { value: "effort", label: "effort ▸", description: profile.effort ?? "(unset)" },
-    { value: "permissions", label: "permissions ▸", description: profile.permissions ?? "default" },
-    { value: "theme", label: "theme ▸", description: profile.theme ?? "(unset)" },
+    { value: "model", label: "model ", description: profile.model ?? "(unset)" },
+    { value: "effort", label: "effort ", description: profile.effort ?? "(unset)" },
+    { value: "permissions", label: "permissions ", description: profile.permissions ?? "default" },
+    { value: "theme", label: "theme ", description: profile.theme ?? "(unset)" },
   ];
 }
 

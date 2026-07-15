@@ -32,7 +32,7 @@ describe("renderCard — hybrid layout", () => {
     const lines = card("read", { text: "a\nb\nc", target: "core/x.ts" });
     expect(lines).toHaveLength(1);
     const line = lines[0] ?? "";
-    expect(line).toContain("«success:✓»");
+    expect(line).toContain("«success:»");
     expect(line).toContain("«mdQuote:"); // read family = maple cyan token
     expect(untag(line)).toContain("core/x.ts");
     expect(untag(line)).toContain("3 lines");
@@ -45,7 +45,7 @@ describe("renderCard — hybrid layout", () => {
       isError: true,
     });
     expect(lines).toHaveLength(2);
-    expect(lines[0]).toContain("«error:✗»");
+    expect(lines[0]).toContain("«error:»");
     expect(untag(lines[0] ?? "")).toContain("exit 1");
     expect(untag(lines[1] ?? "")).toContain("boom happened");
   });

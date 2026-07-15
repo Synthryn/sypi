@@ -194,7 +194,7 @@ describe("jardopi-statusline pure rendering", () => {
     expect(lines[1]).toContain("work");
     expect(lines[1]).toContain("main");
     expect(lines[1]).toContain("↑2");
-    expect(lines[1]).toContain("◎ ship v1");
+    expect(lines[1]).toContain(" ship v1");
     expect(lines).toHaveLength(5); // l1, l2, + 3 provider rows
     expect(lines[2]).toContain("Claude");
     expect(lines[4]).toContain("Grok");
@@ -290,7 +290,7 @@ describe("jardopi-statusline pure rendering", () => {
     expect(painted[0]).toContain(`«success:${ICONS.context} 37%»`);
     expect(painted[1]).toContain("«success:work»");
     expect(painted[1]).toContain("«warning: ↑2»");
-    expect(painted[1]).toContain("«borderAccent:◎ ship v1»");
+    expect(painted[1]).toContain("«borderAccent: ship v1»");
     // separators are theme-dim, not plain text
     expect(painted[0]).toContain("«dim: · »");
   });
@@ -796,7 +796,7 @@ describe("jardopi-statusline extension wiring", () => {
     expect(lines[0]).toContain("↑1.2k ↓800");
     expect(lines[0]).toContain("$0.42");
     expect(lines[0]).toContain(ICONS.mem);
-    expect(lines[1]).toContain("«borderAccent:◎ ship v1»");
+    expect(lines[1]).toContain("«borderAccent: ship v1»");
 
     // narrow render hides host stats
     const narrow = footer?.render(60) ?? [];

@@ -18,7 +18,7 @@ describe("jardopi-goal", () => {
       criteria: "check green",
     });
     expect(result.isError).not.toBe(true);
-    expect(h.statuses.get("jardopi-goal")).toBe("◎ ship v1");
+    expect(h.statuses.get("jardopi-goal")).toBe(" ship v1");
     const entry = h.entries.find((e) => e.customType === "jardopi.goal");
     expect(entry).toBeDefined();
     const read = await h.callTool("goal", { op: "read" });
@@ -52,7 +52,7 @@ describe("jardopi-goal", () => {
       data: { goal: { text: "restored goal", continuations: 3 } },
     });
     await h.emit("session_start", { type: "session_start", reason: "resume" });
-    expect(h.statuses.get("jardopi-goal")).toBe("◎ restored goal");
+    expect(h.statuses.get("jardopi-goal")).toBe(" restored goal");
   });
 
   it("caps continuations so a stuck goal cannot loop forever", async () => {
@@ -75,7 +75,7 @@ describe("jardopi-goal", () => {
 
   it("/goal <text> sets the goal — footer, entry, and the tool all see it", async () => {
     await h.runCommand("goal", "ship v2");
-    expect(h.statuses.get("jardopi-goal")).toBe("◎ ship v2");
+    expect(h.statuses.get("jardopi-goal")).toBe(" ship v2");
     expect(h.entries.some((e) => e.customType === "jardopi.goal")).toBe(true);
     expect(h.notifications.at(-1)?.message).toBe("goal set: ship v2");
     // Same state as the tool: op:read reflects the command-set goal.

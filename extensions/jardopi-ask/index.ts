@@ -501,7 +501,7 @@ export function renderAsk(
   // Header chips — one per question, active highlighted, answered ticked.
   const chips = questions.map((question, i) => {
     const st = state.qs[i];
-    const mark = st?.answered === true ? "✓ " : "";
+    const mark = st?.answered === true ? " " : "";
     const text = ` ${mark}${question.header} `;
     if (i === state.active) return style.bg("selectedBg", style.bold(text));
     return style.fg(st?.answered === true ? "success" : "dim", text);
@@ -520,8 +520,8 @@ export function renderAsk(
   const pushRow = (row: number, label: string, description: string | undefined): void => {
     const isCursor = qs.cursor === row;
     const isSelected = qs.selected.has(row);
-    const marker = q.multiSelect ? (isSelected ? "[x]" : "[ ]") : isSelected ? "●" : "○";
-    const head = `${isCursor ? "❯ " : "  "}${marker} ${label}`;
+    const marker = q.multiSelect ? (isSelected ? "[x]" : "[ ]") : isSelected ? "" : "";
+    const head = `${isCursor ? " " : "  "}${marker} ${label}`;
     optionLines.push(isCursor ? style.fg("accent", head) : style.fg("text", head));
     if (description !== undefined) {
       for (const line of wrap(description, leftWidth - 6)) {
@@ -627,7 +627,7 @@ function runOverlay(
 // ── dialog fallback (hasUI but not the TUI, e.g. RPC mode) ───────────────────
 
 const OTHER_ROW = "Other…";
-const DONE_ROW = "✓ Done";
+const DONE_ROW = " Done";
 const MAX_ROUNDS = 50;
 
 type DialogUi = Pick<ExtensionUIContext, "select" | "input">;

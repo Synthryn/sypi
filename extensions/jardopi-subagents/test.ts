@@ -142,7 +142,7 @@ describe("subagents pill", () => {
           startedAt: 0,
         },
       ]),
-    ).toBe("◇ 1 agent");
+    ).toBe(" 1 agent");
     expect(
       renderPill([
         {
@@ -164,7 +164,7 @@ describe("subagents pill", () => {
           startedAt: 1,
         },
       ]),
-    ).toBe("◆ 2 agents");
+    ).toBe(" 2 agents");
   });
 });
 
@@ -223,7 +223,7 @@ describe("subagents AgentManager", () => {
       args: ["worktree", "add", "--detach", "/repo/.wt/agent-1"],
       cwd: "/repo",
     });
-    expect(manager.pill()).toBe("◇ 1 agent");
+    expect(manager.pill()).toBe(" 1 agent");
 
     await manager.refreshSummary("agent-1");
     expect(manager.status("agent-1")?.summary).toBe("reading reviewer");
@@ -234,12 +234,12 @@ describe("subagents AgentManager", () => {
     expect(manager.pill()).toBeUndefined();
   });
 
-  it("flips the pill to ◆ when an agent needs approval", async () => {
+  it("flips the pill to  when an agent needs approval", async () => {
     const fake = fakeManagerDeps();
     const manager = new AgentManager(fake.deps);
     await manager.spawn(parseAgentDef(DEF_MD, "reviewer"), "task");
     manager.markNeedsApproval("agent-1");
-    expect(manager.pill()).toBe("◆ 1 agent");
+    expect(manager.pill()).toBe(" 1 agent");
   });
 });
 
@@ -272,7 +272,7 @@ describe("subagents tool + command", () => {
     });
     const id = (spawned.details as { id: string }).id;
     expect(id).toBe("agent-1");
-    expect(h.statuses.get("subagents")).toBe("◇ 1 agent");
+    expect(h.statuses.get("subagents")).toBe(" 1 agent");
 
     const list = await h.callTool("agent", { op: "list" });
     expect(list.content[0]?.text).toContain("agent-1");
@@ -297,7 +297,7 @@ describe("subagents tool + command", () => {
     // A reload re-fires session_start with a fresh ctx; the pill must follow it.
     await h.emit("session_start", { type: "session_start", reason: "reload" });
     await h.callTool("agent", { op: "spawn", name: "reviewer", task: "t" });
-    expect(h.statuses.get("subagents")).toBe("◇ 1 agent");
+    expect(h.statuses.get("subagents")).toBe(" 1 agent");
   });
 
   it("loads as an extension without throwing", async () => {
@@ -1745,7 +1745,7 @@ describe("subagents /agents picker (T-086)", () => {
     registerSubagents(h.pi, testWiring());
     h.queueInput("review the diff");
     await h.commands.get("agents")?.handler("", pickerCtx(h, { kind: "task", name: "reviewer" }));
-    expect(h.statuses.get("subagents")).toBe("◇ 1 agent");
+    expect(h.statuses.get("subagents")).toBe(" 1 agent");
     expect(h.notifications.at(-1)?.message).toContain("background");
   });
 

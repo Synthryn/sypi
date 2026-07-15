@@ -368,7 +368,7 @@ export default function (pi: ExtensionAPI): void {
     }
     const title =
       hits.length > 0
-        ? `⚠ DANGEROUS — ${hits.map((h) => h.reason).join("; ")}. Allow ${describeQuery(query)}?`
+        ? ` DANGEROUS — ${hits.map((h) => h.reason).join("; ")}. Allow ${describeQuery(query)}?`
         : `Allow ${describeQuery(query)}?`;
     const choice = await prompt.ui.select(title, [
       "allow once",
@@ -475,7 +475,7 @@ function headlessReason(hits: readonly GuardHit[]): string {
 
 export const ADD = "+ Add rule";
 export const SWITCH = "⇄ Switch ruleset";
-export const DONE = "✓ Done";
+export const DONE = " Done";
 
 /** Human-readable one-line description of a rule (also the numbered menu label). */
 export function describeRule(rule: PermissionRule): string {

@@ -12,8 +12,8 @@
  *
  * Hybrid layout — one line per call:
  *
- *     ┊ ✓  read   core/index.ts → 42 lines
- *     ┊ ✗  bash   npm test → exit 1
+ *     ┊   read   core/index.ts → 42 lines
+ *     ┊   bash   npm test → exit 1
  *     ┊        AssertionError: expected '…' to contain 'tok/s'
  *
  * A failure adds a dim-red detail line; `ctrl+o` (options.expanded) appends the
@@ -258,7 +258,7 @@ export interface CardInput {
 export function renderCard(name: string, input: CardInput, fg: Fg): string[] {
   const family = FAMILY[name] ?? "read";
   const glyph = ICON[name] ?? "";
-  const mark = input.isError ? fg("error", "✗") : fg("success", "✓");
+  const mark = input.isError ? fg("error", "") : fg("success", "");
   const label = fg(FAMILY_COLOR[family], `${glyph} ${name.padEnd(NAME_WIDTH)}`);
   const target = input.target === "" ? "" : `${fg("dim", input.target)} `;
   const summary = summarize(name, input.text, input.diff, input.isError, fg);

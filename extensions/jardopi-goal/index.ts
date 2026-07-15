@@ -47,7 +47,7 @@ export default function (pi: ExtensionAPI): void {
 
   const render = (ctx: { ui: { setStatus: (key: string, text?: string) => void } }): void => {
     if (goal === null) ctx.ui.setStatus(STATUS_KEY, undefined);
-    else ctx.ui.setStatus(STATUS_KEY, `◎ ${goal.text}`);
+    else ctx.ui.setStatus(STATUS_KEY, ` ${goal.text}`);
   };
 
   pi.registerTool({

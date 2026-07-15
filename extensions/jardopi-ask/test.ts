@@ -378,7 +378,7 @@ describe("jardopi-ask", () => {
     it("answers multiSelect via toggle rounds and Done", async () => {
       h.queueSelect("[ ] Alpha — first");
       h.queueSelect("[ ] Beta — second");
-      h.queueSelect("✓ Done");
+      h.queueSelect(" Done");
       const result = await h.callTool("ask_user", { questions: [MULTI] });
       expect(details(result).answers[MULTI.question]).toBe("Alpha, Beta");
     });

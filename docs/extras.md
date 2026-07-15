@@ -51,7 +51,7 @@ bge-small-en-v1.5 and stored in a `sqlite-vec` file at
 The footer HUD, replacing Pi's built-in footer. Self-refreshing (1s tick), no commands —
 just always on. Line 1: model · effort badge · context% · session token counts ·
 cache-hit% · `$cost` (API-billed turns only) · tokens/sec · CPU/MEM bars. Line 2:
-directory · profile · active agent (`◈ <name>`, when one is selected via `/agents`) ·
+directory · profile · active agent (`(agents) <name>`, when one is selected via `/agents`) ·
 git branch/diff stats · session elapsed · active goal, followed by one bar-row per authed
 provider showing subscription usage. A warnings row appears only when `/fuckit` is on or
 `/ultracode` is on. Ships the `maple` theme (dark-only), installed automatically.

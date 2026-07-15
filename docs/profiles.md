@@ -19,14 +19,14 @@ native `/model`, not a floating overlay). Selecting a profile opens an **editor*
 rows drill into sub-pickers:
 
 - **use** — switch to this profile
-- **extensions ▸** `N on/M off` — toggle which extensions load
-- **skills ▸** — per-profile skill enable/disable
-- **mcp ▸** — which MCP servers this profile connects
-- **subagent preset ▸** — the routing preset `jardopi-subagents` uses
-- **model ▸**
-- **effort ▸**
-- **permissions ▸** — which ruleset this profile maps to
-- **theme ▸**
+- **extensions -** `N on/M off` — toggle which extensions load
+- **skills -** — per-profile skill enable/disable
+- **mcp -** — which MCP servers this profile connects
+- **subagent preset -** — the routing preset `jardopi-subagents` uses
+- **model -**
+- **effort -**
+- **permissions -** — which ruleset this profile maps to
+- **theme -**
 
 Every write persists straight to the profile JSON. `/profile <name>` is a fast-path
 switch (with argument completions).

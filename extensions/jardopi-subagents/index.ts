@@ -9,7 +9,7 @@
  * closes. Each spawn
  * runs a subagent as a background child process in an isolated git worktree
  * (parallel edits never collide), tracked by a manager that drives a footer pill
- * (`◇ N` running, `◆` needs approval) via ctx.ui.setStatus. Subagents inherit
+ * (` N` running, `` needs approval) via ctx.ui.setStatus. Subagents inherit
  * the base caveman-ultra prompt (L4); their def's `tools` allow-list is enforced
  * on the child via Pi's `--tools` flag, and its `spawns` name-allowlist is
  * surfaced into the child's prompt. All state lives under `~/.pi/agent/jardopi/`

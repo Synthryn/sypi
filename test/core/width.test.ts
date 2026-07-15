@@ -15,9 +15,10 @@ describe("clampLines", () => {
     expect(line).toContain("…");
   });
 
-  it("counts an emoji as two columns (the off-by-one crash class)", () => {
-    // Each 📖 is width 2; three of them = 6 columns > 5.
-    const [line] = clampLines(["📖📖📖"], 5);
+  it("counts a wide character as two columns (the off-by-one crash class)", () => {
+    // Each 漢 is width 2; three of them = 6 columns > 5. A CJK ideograph rather
+    // than an emoji: same width-2 property, and the repo bans emoji outright.
+    const [line] = clampLines(["漢漢漢"], 5);
     expect(visibleWidth(line ?? "")).toBeLessThanOrEqual(5);
   });
 

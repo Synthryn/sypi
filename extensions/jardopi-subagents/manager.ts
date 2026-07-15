@@ -2,7 +2,7 @@
  * jardopi-subagents/manager — the agent registry + lifecycle (F1).
  *
  * Tracks background subagents, each isolated in its own git worktree so parallel
- * edits never collide, and renders the footer pill (`◇ N` running, `◆` when one
+ * edits never collide, and renders the footer pill (` N` running, `` when one
  * needs approval). Every side effect — creating the worktree, launching the
  * child, forking a rolling summary, the clock, the id — is an injected seam, so
  * the whole lifecycle is deterministic under test without real processes.
@@ -50,7 +50,7 @@ export interface ManagerDeps {
 export function renderPill(records: readonly AgentRecord[]): string | undefined {
   const active = records.filter((r) => r.status === "running" || r.status === "needs-approval");
   if (active.length === 0) return undefined;
-  const glyph = active.some((r) => r.status === "needs-approval") ? "◆" : "◇";
+  const glyph = active.some((r) => r.status === "needs-approval") ? "" : "";
   return `${glyph} ${active.length} agent${active.length === 1 ? "" : "s"}`;
 }
 
@@ -94,7 +94,7 @@ export class AgentManager {
     this.emit();
   }
 
-  /** Mark an agent as awaiting approval (flips the pill glyph to ◆). */
+  /** Mark an agent as awaiting approval (flips the pill glyph to ). */
   markNeedsApproval(id: string): void {
     this.finish(id, "needs-approval");
   }
