@@ -51,6 +51,7 @@ import {
 import { editRole, rosterTableText } from "./ui.ts";
 import { registerUltracode } from "./ultracode.ts";
 import { type ChildAccount, parseUsageLine, UsageAccountant, type UsageReporter } from "./usage.ts";
+import { hasActive, renderWidget } from "./widget.ts";
 
 export interface SubagentWiring {
   loadDefs: (cwd: string) => Map<string, AgentDef>;
@@ -417,12 +418,19 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
   // finishes after the reload must not write to it. The guard swallows exactly
   // that stale write.
   let liveCtx: ExtensionContext | undefined;
+  // C (T-091): the belowEditor live-agent widget re-renders on demand via
+  // `pokeWidget` — poked on every record change (through setPill below) and once
+  // a second while an agent is active (the tick in mountWidget) so elapsed
+  // advances. Undefined until a TUI session mounts the widget.
+  let pokeWidget: (() => void) | undefined;
+  let widgetTimer: ReturnType<typeof setInterval> | undefined;
   const setPill = (text: string | undefined): void => {
     try {
       liveCtx?.ui.setStatus("subagents", text);
     } catch {
       // ctx invalidated by a reload/session replacement — drop the stale write.
     }
+    pokeWidget?.();
   };
   const managerFor = (ctx: ExtensionContext): AgentManager => {
     liveCtx = ctx;
@@ -431,6 +439,42 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
     const created = wiring.managerFor(ctx.cwd, setPill, accountant);
     managers.set(ctx.cwd, created);
     return created;
+  };
+
+  // Mount the live-agent widget below the editor for a TUI session. The factory
+  // reads the live manager + theme on every render, so a `pokeWidget()` (record
+  // change, or the elapsed tick) is all a refresh needs. clampLines guarantees a
+  // row can never overflow the terminal width and crash the TUI (T-091).
+  const mountWidget = (ctx: ExtensionContext): void => {
+    ctx.ui.setWidget(
+      "jardopi.subagents",
+      (tui, theme) => {
+        pokeWidget = (): void => {
+          tui.requestRender();
+        };
+        return {
+          render(width: number): string[] {
+            const mgr = liveCtx === undefined ? undefined : managers.get(liveCtx.cwd);
+            const records = mgr === undefined ? [] : mgr.list();
+            return clampLines(
+              renderWidget(records, Date.now(), (color, text) => theme.fg(color, text)),
+              width,
+            );
+          },
+          invalidate(): void {
+            // nothing cached; data + theme are read live on each render
+          },
+        };
+      },
+      { placement: "belowEditor" },
+    );
+    // Advance elapsed once a second, but only while an agent is active so an idle
+    // session never re-renders. Structural changes refresh via setPill instead.
+    widgetTimer ??= setInterval(() => {
+      const mgr = liveCtx === undefined ? undefined : managers.get(liveCtx.cwd);
+      if (mgr !== undefined && hasActive(mgr.list())) pokeWidget?.();
+    }, 1_000);
+    widgetTimer.unref?.();
   };
 
   // The agent the main session is currently ACTING AS (session-scoped, reset to
@@ -529,11 +573,19 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
   pi.on("session_start", async (_event, ctx): Promise<void> => {
     liveCtx = ctx;
     activeAgent = DEFAULT_AGENT;
+    if (ctx.mode === "tui") mountWidget(ctx);
     for (const diagnostic of wiring.diagnostics?.(ctx.cwd) ?? []) {
       ctx.ui.notify(
         `subagents: skipped malformed agent def ${diagnostic.file} — ${diagnostic.reason}`,
         "warning",
       );
+    }
+  });
+
+  pi.on("session_shutdown", (_event, _ctx) => {
+    if (widgetTimer !== undefined) {
+      clearInterval(widgetTimer);
+      widgetTimer = undefined;
     }
   });
 

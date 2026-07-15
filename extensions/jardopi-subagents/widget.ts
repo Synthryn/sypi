@@ -1,0 +1,89 @@
+/**
+ * jardopi-subagents/widget — the belowEditor live-agent widget (C, T-091).
+ *
+ * One compact row per ACTIVE background agent (running / needs-approval), so a
+ * glance at the prompt shows what every subagent is doing, opencode-style: the
+ * footer pill rolls the count up, this widget expands it. Pure + an injected
+ * `fg`, so it tests without a real Theme — the extension passes `theme.fg` and
+ * width-clamps the result (core `clampLines`) before handing it to the TUI.
+ *
+ * Glyphs are Nerd Font (nf-fa PUA) — never emoji/dingbats — the same font the
+ * statusline uses. Colours are maple theme tokens via `fg`, so the rows track
+ * whatever theme is active instead of hardcoding hue.
+ */
+import type { ThemeColor } from "@earendil-works/pi-coding-agent";
+import type { AgentRecord, AgentStatus } from "./manager.ts";
+
+/** Paint one theme token onto text (real: `theme.fg`; test: a marker fn). */
+export type Fg = (color: ThemeColor, text: string) => string;
+
+/** Nerd Font (nf-fa) status glyph — PUA, renders in the font the statusline uses. */
+const STATUS_GLYPH: Record<AgentStatus, string> = {
+  running: "", // nf-fa-circle-o — in progress
+  "needs-approval": "", // nf-fa-exclamation-triangle — needs you
+  done: "", // nf-fa-check
+  failed: "", // nf-fa-times
+};
+
+/** Status → maple theme token (peach for needs-you keeps it distinct from red failure). */
+const STATUS_COLOR: Record<AgentStatus, ThemeColor> = {
+  running: "accent", // maple blue
+  "needs-approval": "syntaxType", // maple peach
+  done: "success", // maple green
+  failed: "error", // maple red
+};
+
+/** Short human status label. */
+const STATUS_LABEL: Record<AgentStatus, string> = {
+  running: "running",
+  "needs-approval": "needs you",
+  done: "done",
+  failed: "failed",
+};
+
+/** Rows past this collapse into a `+N more` line so the widget stays short. */
+const MAX_ROWS = 5;
+
+function isActive(status: AgentStatus): boolean {
+  return status === "running" || status === "needs-approval";
+}
+
+/** Whether any agent should keep the widget alive (drives the elapsed tick). */
+export function hasActive(records: readonly AgentRecord[]): boolean {
+  return records.some((r) => isActive(r.status));
+}
+
+/** Compact elapsed: `12s`, `3m 05s`, `1h 04m`. */
+export function formatElapsed(ms: number): string {
+  const secs = Math.max(0, Math.floor(ms / 1000));
+  if (secs < 60) return `${secs}s`;
+  const mins = Math.floor(secs / 60);
+  if (mins < 60) return `${mins}m ${String(secs % 60).padStart(2, "0")}s`;
+  const hours = Math.floor(mins / 60);
+  return `${hours}h ${String(mins % 60).padStart(2, "0")}m`;
+}
+
+/**
+ * One row per active agent (running / needs-approval), oldest-first, capped at
+ * MAX_ROWS with a `+N more` overflow row. Empty array when nothing is active —
+ * the widget then renders nothing. Lines are NOT width-clamped here; the caller
+ * clamps (core `clampLines`) with the live terminal width, so real ANSI colours
+ * measure as zero-width and never overflow.
+ */
+export function renderWidget(records: readonly AgentRecord[], now: number, fg: Fg): string[] {
+  const active = records.filter((r) => isActive(r.status));
+  if (active.length === 0) return [];
+  const shown = active.slice(0, MAX_ROWS);
+  const nameWidth = Math.max(...shown.map((r) => r.name.length));
+  const rows = shown.map((r) => {
+    const color = STATUS_COLOR[r.status];
+    const glyph = fg(color, STATUS_GLYPH[r.status]);
+    const name = fg(color, r.name.padEnd(nameWidth));
+    const meta = fg("dim", `${STATUS_LABEL[r.status]} · ${formatElapsed(now - r.startedAt)}`);
+    const summary = r.summary === "" ? "" : fg("dim", `· ${r.summary}`);
+    return `${glyph} ${name}  ${meta}  ${summary}`.trimEnd();
+  });
+  const overflow = active.length - shown.length;
+  if (overflow > 0) rows.push(fg("dim", `  +${overflow} more`));
+  return rows;
+}

@@ -1,0 +1,134 @@
+import { describe, expect, it } from "vitest";
+import type { AgentRecord } from "./manager.ts";
+import { type Fg, formatElapsed, hasActive, renderWidget } from "./widget.ts";
+
+/** Marker style: «token:text» so assertions can see exactly what was painted. */
+const fg: Fg = (color, text) => `«${color}:${text}»`;
+/** Strip the markers to read the plain painted content back. */
+const untag = (s: string): string => s.replace(/«[^:]*:/g, "").replace(/»/g, "");
+
+function rec(over: Partial<AgentRecord>): AgentRecord {
+  return {
+    id: "agent-1",
+    name: "coder",
+    task: "do the thing",
+    worktree: "/w/agent-1",
+    status: "running",
+    summary: "working",
+    startedAt: 0,
+    ...over,
+  };
+}
+
+describe("formatElapsed", () => {
+  it("seconds under a minute", () => expect(formatElapsed(12_000)).toBe("12s"));
+  it("minutes + zero-padded seconds", () => expect(formatElapsed(125_000)).toBe("2m 05s"));
+  it("hours + zero-padded minutes", () => expect(formatElapsed(3_660_000)).toBe("1h 01m"));
+  it("clamps negative to 0s", () => expect(formatElapsed(-5_000)).toBe("0s"));
+});
+
+describe("renderWidget", () => {
+  it("is empty when nothing is active", () => {
+    expect(renderWidget([], 0, fg)).toEqual([]);
+    expect(renderWidget([rec({ status: "done" }), rec({ status: "failed" })], 0, fg)).toEqual([]);
+  });
+
+  it("renders one row per active agent with glyph, name, label, elapsed, summary", () => {
+    const lines = renderWidget([rec({ name: "coder", summary: "editing manager.ts" })], 12_000, fg);
+    expect(lines).toHaveLength(1);
+    const line = lines[0] ?? "";
+    expect(line).toContain("«accent:"); // running → maple blue token
+    expect(untag(line)).toContain("coder");
+    expect(untag(line)).toContain("running");
+    expect(untag(line)).toContain("12s");
+    expect(untag(line)).toContain("editing manager.ts");
+  });
+
+  it("shows only active agents, dropping done/failed", () => {
+    const lines = renderWidget(
+      [
+        rec({ id: "a", name: "alpha", status: "running" }),
+        rec({ id: "b", name: "bravo", status: "done" }),
+        rec({ id: "c", name: "charlie", status: "needs-approval" }),
+        rec({ id: "d", name: "delta", status: "failed" }),
+      ],
+      0,
+      fg,
+    );
+    const body = lines.map(untag).join("\n");
+    expect(lines).toHaveLength(2);
+    expect(body).toContain("alpha");
+    expect(body).toContain("charlie");
+    expect(body).not.toContain("bravo");
+    expect(body).not.toContain("delta");
+  });
+
+  it("paints needs-approval peach with the triangle glyph, running blue with the ring", () => {
+    const [runLine, approveLine] = renderWidget(
+      [
+        rec({ id: "a", name: "alpha", status: "running" }),
+        rec({ id: "c", name: "charlie", status: "needs-approval" }),
+      ],
+      0,
+      fg,
+    );
+    expect(runLine).toContain("«accent:");
+    expect(runLine).toContain(""); // nf-fa-circle-o
+    expect(approveLine).toContain("«syntaxType:");
+    expect(approveLine).toContain(""); // nf-fa-exclamation-triangle
+    expect(untag(approveLine ?? "")).toContain("needs you");
+  });
+
+  it("collapses rows past the cap into a +N more line", () => {
+    const many = Array.from({ length: 8 }, (_, i) =>
+      rec({ id: `a${i}`, name: `agent-${i}`, status: "running" }),
+    );
+    const lines = renderWidget(many, 0, fg);
+    expect(lines).toHaveLength(6); // 5 rows + overflow
+    expect(untag(lines[5] ?? "")).toContain("+3 more");
+  });
+
+  it("aligns names to a common column", () => {
+    const lines = renderWidget(
+      [
+        rec({ id: "a", name: "x", status: "running" }),
+        rec({ id: "b", name: "longname", status: "running" }),
+      ],
+      0,
+      fg,
+    );
+    // The short name is padded to the widest, before colouring.
+    expect(lines[0]).toContain(`«accent:x${" ".repeat(7)}»`);
+  });
+
+  it("uses only Nerd Font PUA glyphs — no emoji or dingbats", () => {
+    const body = renderWidget(
+      [rec({ id: "a", status: "running" }), rec({ id: "b", status: "needs-approval" })],
+      0,
+      fg,
+    ).join("");
+    // Banned dingbats/geometric shapes the peer is sweeping out.
+    for (const bad of ["◇", "◆", "✓", "✗", "→", "◈"]) {
+      expect(body).not.toContain(bad);
+    }
+    // Every non-ASCII, non-middot glyph must sit in the Private Use Area.
+    for (const ch of body.replace(/«[^:]*:|»/g, "")) {
+      const cp = ch.codePointAt(0) ?? 0;
+      if (cp > 0x7f && ch !== "·") {
+        expect(cp).toBeGreaterThanOrEqual(0xe000);
+        expect(cp).toBeLessThanOrEqual(0xf8ff);
+      }
+    }
+  });
+});
+
+describe("hasActive", () => {
+  it("true when a running or needs-approval agent exists", () => {
+    expect(hasActive([rec({ status: "running" })])).toBe(true);
+    expect(hasActive([rec({ status: "needs-approval" })])).toBe(true);
+  });
+  it("false when every agent is done/failed or the list is empty", () => {
+    expect(hasActive([])).toBe(false);
+    expect(hasActive([rec({ status: "done" }), rec({ status: "failed" })])).toBe(false);
+  });
+});
