@@ -807,6 +807,33 @@ describe("jardopi-atlassian", () => {
       expect(text).not.toContain("{");
     });
 
+    it("/atlassian tools dumps the live tool schemas (ground-truth introspection)", async () => {
+      const { h } = authedSetup(
+        [
+          mcpInit({ "mcp-session-id": "sess-1" }),
+          mcpAck(),
+          rpcResult(2, {
+            tools: [
+              {
+                name: "getJiraIssue",
+                description: "Get a Jira issue",
+                inputSchema: {
+                  required: ["cloudId", "issueIdOrKey"],
+                  properties: { cloudId: {}, issueIdOrKey: {}, fields: {} },
+                },
+              },
+            ],
+          }),
+        ],
+        { auth: mcpAuth() },
+      );
+      await h.runCommand("atlassian", "tools");
+      const note = h.notifications.findLast((n) => n.message.includes("Atlassian MCP tools"));
+      expect(note?.message).toContain("getJiraIssue");
+      expect(note?.message).toContain("required: cloudId, issueIdOrKey");
+      expect(note?.message).toContain("optional: fields");
+    });
+
     it("parses an SSE-framed tools/call response (multi-field events, keep-alives)", async () => {
       const message = {
         jsonrpc: "2.0",

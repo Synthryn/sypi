@@ -604,6 +604,80 @@ export async function mcpCallTool(
   }
 }
 
+/** One tool as the live MCP server declares it (`tools/list` inputSchema). */
+export interface McpToolSchema {
+  name: string;
+  description: string;
+  required: readonly string[];
+  properties: readonly string[];
+}
+
+async function mcpListToolsRaw(
+  deps: HttpDeps,
+  session: McpSession,
+  access: string,
+): Promise<McpToolSchema[]> {
+  if (!session.initialized) await mcpInitialize(deps, session, access);
+  const id = session.nextId;
+  session.nextId += 1;
+  const result = await mcpRpc(deps, session, access, {
+    jsonrpc: "2.0",
+    id,
+    method: "tools/list",
+    params: {},
+  });
+  const tools = asArray(get(result, "tools")) ?? [];
+  return tools.map((tool) => {
+    const schema = get(tool, "inputSchema");
+    const required = (asArray(get(schema, "required")) ?? [])
+      .map((entry) => asString(entry))
+      .filter((entry): entry is string => entry !== undefined);
+    const propsRecord = asRecord(get(schema, "properties"));
+    return {
+      name: asString(get(tool, "name")) ?? "?",
+      description: asString(get(tool, "description")) ?? "",
+      required,
+      properties: propsRecord === undefined ? [] : Object.keys(propsRecord),
+    };
+  });
+}
+
+/**
+ * The live tool catalogue from the MCP server (`tools/list`) — the authoritative
+ * arg schemas, so tool calls are built from ground truth rather than guessed.
+ * Uses the stored auth with the same refresh-on-401 retry as `mcpCallTool`.
+ */
+export async function mcpListTools(deps: HttpDeps): Promise<McpToolSchema[]> {
+  let auth = readAuth();
+  if (auth === undefined) {
+    throw new AtlassianError("Atlassian: not logged in — run /atlassian");
+  }
+  const expiringSoon = auth.expires !== undefined && auth.expires - deps.now() < 60_000;
+  if (expiringSoon) auth = await refreshStored(deps, auth);
+  try {
+    return await mcpListToolsRaw(deps, sessionFor(deps), auth.access);
+  } catch (error) {
+    if (!(error instanceof AtlassianHttpError) || error.status !== 401) throw error;
+    auth = await refreshStored(deps, auth);
+    mcpSessions.set(deps, newSession());
+    return await mcpListToolsRaw(deps, sessionFor(deps), auth.access);
+  }
+}
+
+/** Human-readable dump of the tool catalogue: name + required + all args. */
+export function renderToolSchemas(tools: readonly McpToolSchema[]): string {
+  if (tools.length === 0) return "Atlassian MCP returned no tools";
+  const lines = tools
+    .toSorted((a, b) => a.name.localeCompare(b.name))
+    .map((tool) => {
+      const req = tool.required.length > 0 ? tool.required.join(", ") : "(none)";
+      const opt = tool.properties.filter((prop) => !tool.required.includes(prop));
+      const optPart = opt.length > 0 ? `\n    optional: ${opt.join(", ")}` : "";
+      return `• ${tool.name}\n    required: ${req}${optPart}`;
+    });
+  return [`${tools.length} Atlassian MCP tools:`, ...lines].join("\n");
+}
+
 /**
  * Post-login site listing over MCP (`getAccessibleAtlassianResources`) with an
  * explicit just-minted token — this is what fixes custom domains: the cloudId

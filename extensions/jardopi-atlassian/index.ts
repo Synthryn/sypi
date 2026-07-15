@@ -46,8 +46,10 @@ import {
   jiraSearch,
   jiraTransition,
   jiraUpdateIssue,
+  mcpListTools,
   mergeTokens,
   readAuth,
+  renderToolSchemas,
   readConfig,
   tokenAllowsWrite,
   writeAuth,
@@ -448,7 +450,7 @@ export function setup(pi: ExtensionAPI, deps?: AtlassianDeps): void {
   pi.registerCommand("atlassian", {
     description:
       "Atlassian auth (auto-detects: logs in when logged out, else shows status). " +
-      "/atlassian [--write step-up] | logout | status",
+      "/atlassian [--write step-up] | logout | status | tools",
     handler: async (args, ctx): Promise<void> => {
       const parts = args
         .trim()
@@ -497,8 +499,16 @@ export function setup(pi: ExtensionAPI, deps?: AtlassianDeps): void {
               "info",
             );
           }
+        } else if (action === "tools") {
+          // Ground-truth introspection: dump the live server's tool schemas so
+          // tool-call arg shapes are fixed from the real `tools/list`, not guessed.
+          if (readAuth() === undefined) {
+            ctx.ui.notify("Atlassian: not logged in — run /atlassian first", "warning");
+          } else {
+            ctx.ui.notify(renderToolSchemas(await mcpListTools(http)), "info");
+          }
         } else {
-          ctx.ui.notify("usage: /atlassian [--write] | logout | status", "warning");
+          ctx.ui.notify("usage: /atlassian [--write] | logout | status | tools", "warning");
         }
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
