@@ -58,6 +58,7 @@
       "extensions/jardopi-code-intel/index.ts",
       "extensions/jardopi-codegraph/index.ts",
       "extensions/jardopi-compaction/index.ts",
+      "extensions/jardopi-context/index.ts",
       "extensions/jardopi-effort/index.ts",
       "extensions/jardopi-fff/index.ts",
       "extensions/jardopi-goal/index.ts",

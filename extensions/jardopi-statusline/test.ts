@@ -16,7 +16,6 @@ import statusline, {
   barCells,
   clearDiffCache,
   clearSysCache,
-  computeTps,
   contextColor,
   cpuPercentBetween,
   formatElapsed,
@@ -40,8 +39,6 @@ import statusline, {
   readUltracode,
   renderHud,
   renderLogo,
-  sessionCost,
-  sessionTotals,
   usageColor,
   warningsRow,
   type HudState,
@@ -72,11 +69,6 @@ function texts(lines: Span[][]): string[] {
 
 /** Marker style so painted output shows which theme token colored each span. */
 const markerStyle: HudStyle = { fg: (color, t) => `«${color}:${t}»` };
-
-/** OAuth predicate fixture: anthropic (subscription) turns bill $0. */
-function isAnthropicOAuth(provider: string): boolean {
-  return provider === "anthropic";
-}
 
 describe("jardopi-statusline pure rendering", () => {
   it("draws width-sized utilization bars", () => {
@@ -310,66 +302,6 @@ describe("jardopi-statusline pure rendering", () => {
     expect(general[1]).toContain(`«accent:${ICONS.agent} general»`);
     // absent → no active-agent span on line 2
     expect(paint(renderHud(base, NOW, 120), markerStyle)[1]).not.toContain(ICONS.agent);
-  });
-});
-
-describe("jardopi-statusline session accounting", () => {
-  it("sums assistant token usage like Pi's footer and ignores other entries", () => {
-    const entries = [
-      { type: "custom", customType: "x", data: {} },
-      { type: "message", message: { role: "user", content: "hi" } },
-      {
-        type: "message",
-        message: {
-          role: "assistant",
-          usage: { input: 1000, output: 500, cacheRead: 100, cost: { total: 0.3 } },
-        },
-      },
-      {
-        type: "message",
-        message: {
-          role: "assistant",
-          usage: { input: 200, output: 300, cacheRead: 50, cost: { total: 0.12 } },
-        },
-      },
-    ];
-    expect(sessionTotals(entries)).toEqual({ input: 1200, output: 800, cacheRead: 150 });
-  });
-
-  it("returns undefined when no assistant messages exist", () => {
-    expect(sessionTotals([{ type: "custom", customType: "x", data: {} }])).toBeUndefined();
-    expect(sessionTotals([])).toBeUndefined();
-  });
-
-  it("counts cost only on non-OAuth (API-billed) turns", () => {
-    const entries = [
-      {
-        type: "message",
-        message: {
-          role: "assistant",
-          provider: "anthropic",
-          model: "claude-opus",
-          usage: { input: 1, output: 1, cacheRead: 0, cost: { total: 5 } },
-        },
-      },
-      {
-        type: "message",
-        message: {
-          role: "assistant",
-          provider: "openrouter",
-          model: "some-model",
-          usage: { input: 1, output: 1, cacheRead: 0, cost: { total: 0.2 } },
-        },
-      },
-    ];
-    expect(sessionCost(entries, isAnthropicOAuth)).toBeCloseTo(0.2); // OAuth turn contributes $0
-    expect(sessionCost([], isAnthropicOAuth)).toBeUndefined();
-  });
-
-  it("computes main-agent tps from output tokens vs request-start timestamp", () => {
-    expect(computeTps({ usage: { output: 100 }, timestamp: 1000 }, 3000)).toBe(50);
-    expect(computeTps({ usage: { output: 100 }, timestamp: 3000 }, 3000)).toBeUndefined();
-    expect(computeTps({}, 1000)).toBeUndefined();
   });
 });
 
