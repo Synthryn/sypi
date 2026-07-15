@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { writeProfile } from "../../core/index.ts";
 import { createHarness, type Harness } from "../../test/harness.ts";
-import { McpClient } from "./client.ts";
+import { createHttpTransport, McpClient, parseSseData } from "./client.ts";
 import type { McpTransport, SpawnConfig } from "./client.ts";
 import { activate, classifyServers } from "./index.ts";
 import { encodeMessage, MessageDecoder } from "./rpc.ts";
@@ -163,6 +163,112 @@ describe("jardopi-mcp McpClient", () => {
     const client = new McpClient(makeFakeServer(), { timeoutMs: 1000 });
     await client.initialize();
     await expect(client.callTool("boom", {})).rejects.toThrow("tool blew up");
+  });
+});
+
+/**
+ * Fake streamable-http MCP server: decodes each POSTed frame and answers via
+ * `respond`, as plain JSON or SSE frames, optionally issuing a session id or
+ * failing every request with a fixed HTTP status.
+ */
+function makeHttpFetch(options?: { sse?: boolean; sessionId?: string; failWith?: number }): {
+  fetchImpl: typeof fetch;
+  requests: Array<{ headers: Record<string, string>; body: string }>;
+} {
+  const requests: Array<{ headers: Record<string, string>; body: string }> = [];
+  const fetchImpl: typeof fetch = async (_input, init) => {
+    const body = typeof init?.body === "string" ? init.body : "";
+    requests.push({ headers: (init?.headers as Record<string, string> | undefined) ?? {}, body });
+    if (options?.failWith !== undefined) return new Response("nope", { status: options.failWith });
+    const message = JSON.parse(body) as JsonRpcMessage;
+    const reply = respond(message);
+    const resHeaders: Record<string, string> = {};
+    if (options?.sessionId !== undefined) resHeaders["mcp-session-id"] = options.sessionId;
+    if (reply === undefined) return new Response(null, { status: 202, headers: resHeaders });
+    if (options?.sse === true) {
+      return new Response(`: keep-alive\nevent: message\ndata: ${JSON.stringify(reply)}\n\n`, {
+        status: 200,
+        headers: { ...resHeaders, "content-type": "text/event-stream" },
+      });
+    }
+    return new Response(JSON.stringify(reply), {
+      status: 200,
+      headers: { ...resHeaders, "content-type": "application/json" },
+    });
+  };
+  return { fetchImpl, requests };
+}
+
+const HTTP_URL = "https://mcp.example.com/v1/mcp";
+
+describe("jardopi-mcp streamable-http transport", () => {
+  it("handshakes, lists, and calls over HTTP POST with JSON replies", async () => {
+    const { fetchImpl, requests } = makeHttpFetch();
+    const client = new McpClient(
+      createHttpTransport({ url: HTTP_URL, fetchImpl, getToken: () => "tok-1" }),
+      { timeoutMs: 1000 },
+    );
+    await client.initialize();
+    const tools = await client.listTools();
+    expect(tools.map((t) => t.name)).toEqual(["echo"]);
+    const result = await client.callTool("echo", { text: "hi" });
+    expect(result.isError).toBe(false);
+    expect(result.content[0]?.text).toBe("echo: hi");
+    expect(requests[0]?.headers["Authorization"]).toBe("Bearer tok-1");
+    expect(requests[0]?.headers["Content-Type"]).toBe("application/json");
+    expect(requests[0]?.headers["Accept"]).toContain("application/json");
+    expect(requests[0]?.headers["Accept"]).toContain("text/event-stream");
+  });
+
+  it("parses SSE-framed replies (data: events, comments skipped)", async () => {
+    const { fetchImpl } = makeHttpFetch({ sse: true });
+    const client = new McpClient(createHttpTransport({ url: HTTP_URL, fetchImpl }), {
+      timeoutMs: 1000,
+    });
+    await client.initialize();
+    const result = await client.callTool("echo", { text: "streamed" });
+    expect(result.content[0]?.text).toBe("echo: streamed");
+  });
+
+  it("echoes a server-issued Mcp-Session-Id on subsequent requests", async () => {
+    const { fetchImpl, requests } = makeHttpFetch({ sessionId: "sess-9" });
+    const client = new McpClient(createHttpTransport({ url: HTTP_URL, fetchImpl }), {
+      timeoutMs: 1000,
+    });
+    await client.initialize();
+    await client.listTools();
+    expect(requests[0]?.headers["Mcp-Session-Id"]).toBeUndefined();
+    expect(requests[1]?.headers["Mcp-Session-Id"]).toBe("sess-9");
+    expect(requests[2]?.headers["Mcp-Session-Id"]).toBe("sess-9");
+  });
+
+  it("reads the bearer fresh per request, so a rotated token is picked up", async () => {
+    let token = "tok-1";
+    const { fetchImpl, requests } = makeHttpFetch();
+    const client = new McpClient(
+      createHttpTransport({ url: HTTP_URL, fetchImpl, getToken: () => token }),
+      { timeoutMs: 1000 },
+    );
+    await client.initialize();
+    token = "tok-2";
+    await client.listTools();
+    expect(requests[0]?.headers["Authorization"]).toBe("Bearer tok-1");
+    expect(requests[2]?.headers["Authorization"]).toBe("Bearer tok-2");
+  });
+
+  it("rejects the pending request with the HTTP status on failure", async () => {
+    const { fetchImpl } = makeHttpFetch({ failWith: 401 });
+    const client = new McpClient(createHttpTransport({ url: HTTP_URL, fetchImpl }), {
+      timeoutMs: 1000,
+    });
+    await expect(client.initialize()).rejects.toThrow("MCP HTTP 401");
+  });
+
+  it("parseSseData joins multi-line data fields and ignores non-data lines", () => {
+    const events = parseSseData(
+      ': ping\nevent: message\ndata: {"a":\ndata: 1}\nid: 3\n\ndata: last',
+    );
+    expect(events).toEqual(['{"a":\n1}', "last"]);
   });
 });
 

@@ -1,14 +1,17 @@
 /**
  * jardopi-atlassian — Jira + Confluence as ONE `atlassian` tool (T-053).
  *
- * The useful slice of the Atlassian MCP server as a direct Pi tool: no MCP
- * process, no SDK — plain Atlassian Cloud REST calls (api.ts). Auth is
- * zero-config OAuth 2.1 via Atlassian's hosted MCP server (T-088, auth.ts):
- * `/atlassian login` discovers the auth server, dynamically registers an
- * ephemeral client (RFC 7591 — no manual app registration), and runs the
- * browser PKCE flow. Read-only scopes by default; `/atlassian login --write`
- * is the step-up re-auth that adds write scopes. The deprecated self-
- * registered 3LO app remains behind `"legacy3lo": true` in
+ * The useful slice of the Atlassian MCP server as a direct Pi tool: ops call
+ * the hosted MCP server over streamable-http (api.ts, T-092) — no MCP
+ * subprocess, no SDK, and no classic Cloud REST (the MCP-minted tokens are
+ * audience-bound to the MCP resource and 401 against classic REST). Auth is
+ * zero-config OAuth 2.1 via that same server (T-088, auth.ts): bare
+ * `/atlassian` auto-detects — logged out it discovers the auth server,
+ * dynamically registers an ephemeral client (RFC 7591 — no manual app
+ * registration), and runs the browser PKCE flow; logged in it shows status.
+ * Read-only scopes by default; `/atlassian --write` is the step-up re-auth
+ * that adds write scopes. The deprecated self-registered 3LO app (classic
+ * REST transport) remains behind `"legacy3lo": true` in
  * `~/.pi/agent/jardopi/atlassian/config.json` during rollout. The tool is
  * gated: it registers only when OAuth tokens are present in jardopi state (and
  * the active profile doesn't set `atlassian: false`). Until T-038's preset
@@ -36,6 +39,7 @@ import {
   confluenceSearch,
   confluenceUpdatePage,
   fetchAccessibleSites,
+  fetchAccessibleSitesViaMcp,
   jiraComment,
   jiraCreateIssue,
   jiraGetIssue,
@@ -209,13 +213,13 @@ const readOnlyParameters = Type.Object({
 });
 
 const FULL_DESCRIPTION =
-  "Jira + Confluence over Atlassian Cloud REST. Jira: op:jira_search (JQL), " +
+  "Jira + Confluence via Atlassian's hosted MCP server. Jira: op:jira_search (JQL), " +
   "op:get_issue, op:create_issue, op:update_issue, op:transition, op:comment. " +
   "Confluence: op:confluence_search (CQL), op:get_page, op:create_page, " +
   "op:update_page. Returns compact summaries, not raw JSON.";
 
 const READ_ONLY_DESCRIPTION =
-  "Jira + Confluence over Atlassian Cloud REST — READ-ONLY (no writes). Jira: " +
+  "Jira + Confluence via Atlassian's hosted MCP server — READ-ONLY (no writes). Jira: " +
   "op:jira_search (JQL), op:get_issue. Confluence: op:confluence_search (CQL), " +
   "op:get_page. Returns compact summaries, not raw JSON.";
 
@@ -341,9 +345,10 @@ async function login(
   // readConfig() only returns a config when a clientId exists, so the legacy
   // flag can never route to a clientId-less flow — it falls back to MCP.
   const config = readConfig();
+  const legacyConfig = config !== undefined && config.legacy3lo ? config : undefined;
   const minted: MintedLogin =
-    config !== undefined && config.legacy3lo
-      ? await legacy3loLogin(ui, deps, waitForCallback, config)
+    legacyConfig !== undefined
+      ? await legacy3loLogin(ui, deps, waitForCallback, legacyConfig)
       : await mcpLogin({
           fetchImpl: deps.fetchImpl,
           now: deps.now,
@@ -353,7 +358,13 @@ async function login(
           },
           ...(waitForCallback !== undefined ? { waitForCallback } : {}),
         });
-  const sites = await fetchAccessibleSites(deps, minted.tokens.access);
+  // Site (cloudId) lookup must match the token's audience: MCP-minted tokens
+  // can only reach the MCP server (this is what fixes custom domains — no
+  // classic-REST accessible-resources call); legacy 3LO tokens the reverse.
+  const sites =
+    legacyConfig !== undefined
+      ? await fetchAccessibleSites(deps, minted.tokens.access)
+      : await fetchAccessibleSitesViaMcp(deps, minted.tokens.access);
   const first = sites[0];
   if (first === undefined) {
     throw new AtlassianError("no accessible Atlassian sites for this account");
@@ -435,14 +446,21 @@ export function setup(pi: ExtensionAPI, deps?: AtlassianDeps): void {
   if (readAuth() !== undefined) registerIfEnabled();
 
   pi.registerCommand("atlassian", {
-    description: "Atlassian OAuth: /atlassian login [--write] | logout | status",
+    description:
+      "Atlassian auth (auto-detects: logs in when logged out, else shows status). " +
+      "/atlassian [--write step-up] | logout | status",
     handler: async (args, ctx): Promise<void> => {
       const parts = args
         .trim()
         .split(/\s+/)
         .filter((part) => part !== "");
-      const action = parts[0] ?? "status";
-      const flags = new Set(parts.slice(1));
+      const flags = new Set(parts.filter((part) => part.startsWith("--")));
+      const words = parts.filter((part) => !part.startsWith("--"));
+      // Bare /atlassian auto-detects: not logged in (or --write step-up) →
+      // browser OAuth; logged in → status. `login` stays as an explicit alias.
+      const bare = words[0] ?? "";
+      const action =
+        bare !== "" ? bare : flags.has("--write") || readAuth() === undefined ? "login" : "status";
       try {
         if (action === "login") {
           await login(ctx.ui, ctx.hasUI, http, deps?.waitForCallback, flags.has("--write"));
@@ -461,7 +479,7 @@ export function setup(pi: ExtensionAPI, deps?: AtlassianDeps): void {
         } else if (action === "status") {
           const auth = readAuth();
           if (auth === undefined) {
-            ctx.ui.notify("Atlassian: not logged in — run /atlassian login", "info");
+            ctx.ui.notify("Atlassian: not logged in — run /atlassian to log in", "info");
           } else {
             const expiry =
               auth.expires !== undefined
@@ -480,7 +498,7 @@ export function setup(pi: ExtensionAPI, deps?: AtlassianDeps): void {
             );
           }
         } else {
-          ctx.ui.notify("usage: /atlassian login [--write] | logout | status", "warning");
+          ctx.ui.notify("usage: /atlassian [--write] | logout | status", "warning");
         }
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);

@@ -22,6 +22,7 @@ import {
   configPath,
   DEFAULT_REDIRECT_URI,
   DEFAULT_SCOPES,
+  MCP_ENDPOINT,
   readAuth,
   storageToText,
   textToAdf,
@@ -30,7 +31,7 @@ import {
   writeAuth,
   type StoredAuth,
 } from "./api.ts";
-import { MCP_METADATA_URL, MCP_SERVER_URL, READ_SCOPES, WRITE_SCOPES } from "./auth.ts";
+import { MCP_METADATA_URL, READ_SCOPES, WRITE_SCOPES } from "./auth.ts";
 
 const SITE = "https://acme.atlassian.net";
 
@@ -44,6 +45,10 @@ interface Recorded {
 interface Scripted {
   status: number;
   body?: unknown;
+  /** Raw SSE body — served with Content-Type: text/event-stream. */
+  sse?: string;
+  /** Extra response headers (e.g. mcp-session-id). */
+  resHeaders?: Record<string, string>;
 }
 
 function scriptedFetch(script: Scripted[], seen: Recorded[]): typeof fetch {
@@ -57,7 +62,14 @@ function scriptedFetch(script: Scripted[], seen: Recorded[]): typeof fetch {
       body: typeof init?.body === "string" ? init.body : undefined,
     });
     if (next.status === 204) return new Response(null, { status: 204 });
-    return new Response(JSON.stringify(next.body ?? {}), { status: next.status });
+    const headers = next.resHeaders ?? {};
+    if (next.sse !== undefined) {
+      return new Response(next.sse, {
+        status: next.status,
+        headers: { "Content-Type": "text/event-stream", ...headers },
+      });
+    }
+    return new Response(JSON.stringify(next.body ?? {}), { status: next.status, headers });
   };
 }
 
@@ -115,12 +127,57 @@ function mcpToken(): Scripted {
   return { status: 200, body: { access_token: "acc-1", refresh_token: "ref-1", expires_in: 3600 } };
 }
 
-function oneSite(): Scripted {
-  return { status: 200, body: [{ id: "cloud-1", url: SITE, name: "Acme" }] };
+// --- MCP streamable-http fixtures (initialize → tools/call) -----------------
+
+function rpcResult(id: number, result: unknown, resHeaders?: Record<string, string>): Scripted {
+  return {
+    status: 200,
+    body: { jsonrpc: "2.0", id, result },
+    ...(resHeaders !== undefined ? { resHeaders } : {}),
+  };
+}
+
+function mcpInit(resHeaders?: Record<string, string>): Scripted {
+  return rpcResult(
+    1,
+    {
+      protocolVersion: "2025-03-26",
+      capabilities: { tools: {} },
+      serverInfo: { name: "atlassian", version: "1.0" },
+    },
+    resHeaders,
+  );
+}
+
+/** 202-accepted `notifications/initialized` (no body). */
+function mcpAck(): Scripted {
+  return { status: 202, body: {} };
+}
+
+/** A tools/call result whose content is one text block. */
+function mcpToolText(id: number, text: string): Scripted {
+  return rpcResult(id, { content: [{ type: "text", text }], isError: false });
+}
+
+/** getAccessibleAtlassianResources reply (login-time site listing over MCP). */
+function mcpSites(sites: unknown[]): Scripted {
+  return mcpToolText(2, JSON.stringify(sites));
 }
 
 function mcpLoginScript(): Scripted[] {
-  return [mcpDiscovery(), mcpRegistration(), mcpToken(), oneSite()];
+  return [
+    mcpDiscovery(),
+    mcpRegistration(),
+    mcpToken(),
+    mcpInit(),
+    mcpAck(),
+    mcpSites([{ id: "cloud-1", url: SITE, name: "Acme" }]),
+  ];
+}
+
+/** Stored auth minted by the MCP DCR flow — routes ops over MCP, not REST. */
+function mcpAuth(): StoredAuth {
+  return { ...baseAuth(), clientId: "dcr-client-1", tokenUrl: TOKEN_ENDPOINT };
 }
 
 /** Parse the authorize URL out of the "Atlassian: open <url>" notification. */
@@ -165,7 +222,7 @@ describe("jardopi-atlassian", () => {
     expect(ATLASSIAN_TOKEN_URL.startsWith("https://auth.atlassian.com/")).toBe(true);
     expect(ATLASSIAN_API_BASE).toBe("https://api.atlassian.com");
     expect(MCP_METADATA_URL.startsWith("https://mcp.atlassian.com/")).toBe(true);
-    expect(MCP_SERVER_URL.startsWith("https://mcp.atlassian.com/")).toBe(true);
+    expect(MCP_ENDPOINT).toBe("https://mcp.atlassian.com/v1/mcp");
     expect(DEFAULT_SCOPES).toContain("offline_access");
   });
 
@@ -392,7 +449,10 @@ describe("jardopi-atlassian", () => {
       expect(authorize.searchParams.get("client_id")).toBe("dcr-client-1");
       expect(authorize.searchParams.get("code_challenge_method")).toBe("S256");
       expect(authorize.searchParams.get("code_challenge")).not.toBeNull();
-      expect(authorize.searchParams.get("audience")).toBe("api.atlassian.com");
+      // RFC 8707: the token is minted FOR the MCP resource; the classic-REST
+      // audience (api.atlassian.com) is gone — it was the post-login-401 bug.
+      expect(authorize.searchParams.get("resource")).toBe(MCP_ENDPOINT);
+      expect(authorize.searchParams.get("audience")).toBeNull();
       expect(authorize.toString()).not.toContain("jardopi");
 
       // 5-6. token exchange against the DISCOVERED endpoint, no client_secret
@@ -401,9 +461,20 @@ describe("jardopi-atlassian", () => {
       expect(seen[2]?.body).toContain("client_id=dcr-client-1");
       expect(seen[2]?.body).toContain("code=auth-1");
       expect(seen[2]?.body).not.toContain("client_secret");
-      expect(seen[3]?.url).toContain("/oauth/token/accessible-resources");
 
-      // 7. persisted tokens carry the client identity for rotation-safe refresh
+      // 7. cloudId via the MCP server itself — NEVER classic accessible-resources
+      expect(seen[3]?.url).toBe(MCP_ENDPOINT);
+      expect(seen[3]?.method).toBe("POST");
+      expect(seen[3]?.headers["Authorization"]).toBe("Bearer acc-1");
+      expect(dig(jsonBody(seen[3]), "method")).toBe("initialize");
+      expect(dig(jsonBody(seen[4]), "method")).toBe("notifications/initialized");
+      expect(dig(jsonBody(seen[5]), "method")).toBe("tools/call");
+      expect(dig(jsonBody(seen[5]), "params", "name")).toBe("getAccessibleAtlassianResources");
+      for (const record of seen) {
+        expect(record.url).not.toContain("/oauth/token/accessible-resources");
+      }
+
+      // 8. persisted tokens carry the client identity for rotation-safe refresh
       const auth = readAuth();
       expect(auth?.access).toBe("acc-1");
       expect(auth?.refresh).toBe("ref-1");
@@ -491,13 +562,12 @@ describe("jardopi-atlassian", () => {
           mcpDiscovery(),
           mcpRegistration(),
           mcpToken(),
-          {
-            status: 200,
-            body: [
-              { id: "cloud-a", url: "https://a.atlassian.net", name: "Alpha" },
-              { id: "cloud-b", url: "https://b.atlassian.net", name: "Beta" },
-            ],
-          },
+          mcpInit(),
+          mcpAck(),
+          mcpSites([
+            { id: "cloud-a", url: "https://a.atlassian.net", name: "Alpha" },
+            { id: "cloud-b", url: "https://b.atlassian.net", name: "Beta" },
+          ]),
         ],
         seen,
       );
@@ -505,6 +575,53 @@ describe("jardopi-atlassian", () => {
       h.queueSelect("Beta");
       await h.runCommand("atlassian", "login");
       expect(readAuth()?.cloudId).toBe("cloud-b");
+    });
+
+    it("resolves the cloudId of a custom-domain site (bare /atlassian auto-logs-in)", async () => {
+      const h = createHarness();
+      const seen: Recorded[] = [];
+      setup(h.pi, {
+        fetchImpl: scriptedFetch(
+          [
+            mcpDiscovery(),
+            mcpRegistration(),
+            mcpToken(),
+            mcpInit(),
+            mcpAck(),
+            // A custom domain breaks the old REST cloudId lookup; over MCP the
+            // server hands back the cloudId directly, whatever the URL is.
+            mcpSites([{ id: "cloud-custom", url: "https://wiki.example.com", name: "Acme" }]),
+          ],
+          seen,
+        ),
+        now: () => 0,
+        waitForCallback: okWaiter,
+      });
+      await h.runCommand("atlassian"); // bare: not logged in → starts the OAuth flow
+      expect(readAuth()?.cloudId).toBe("cloud-custom");
+      expect(readAuth()?.siteUrl).toBe("https://wiki.example.com");
+      expect(seen[0]?.url).toBe(MCP_METADATA_URL);
+    });
+
+    it("bare /atlassian shows status when already logged in (no re-auth)", async () => {
+      const { h, seen } = authedSetup([]);
+      await h.runCommand("atlassian");
+      expect(h.notifications.at(-1)?.message).toContain("Acme");
+      expect(seen.length).toBe(0); // no OAuth flow started
+    });
+
+    it("/atlassian --write steps up without typing 'login'", async () => {
+      const h = createHarness();
+      writeAuth({ ...mcpAuth(), scopes: [...READ_SCOPES] });
+      setup(h.pi, {
+        fetchImpl: scriptedFetch(mcpLoginScript(), []),
+        now: () => 0,
+        waitForCallback: okWaiter,
+      });
+      await h.runCommand("atlassian", "--write");
+      const scope = authorizeUrl(h).searchParams.get("scope") ?? "";
+      expect(scope.split(" ")).toEqual([...READ_SCOPES, ...WRITE_SCOPES]);
+      expect(readAuth()?.scopes).toEqual([...READ_SCOPES, ...WRITE_SCOPES]);
     });
 
     it("aborts on OAuth state mismatch without exchanging the code", async () => {
@@ -641,7 +758,147 @@ describe("jardopi-atlassian", () => {
     });
   });
 
-  describe("Jira ops", () => {
+  describe("MCP ops (T-092 — DCR tokens route over streamable-http, never REST)", () => {
+    it("jira_search calls searchJiraIssuesUsingJql with cloudId after the handshake", async () => {
+      const { h, seen } = authedSetup(
+        [
+          mcpInit({ "mcp-session-id": "sess-1" }),
+          mcpAck(),
+          mcpToolText(
+            2,
+            JSON.stringify({
+              issues: [
+                {
+                  key: "X-1",
+                  fields: {
+                    summary: "Fix login bug",
+                    status: { name: "In Progress" },
+                    issuetype: { name: "Bug" },
+                    assignee: { displayName: "Jarod" },
+                  },
+                },
+              ],
+            }),
+          ),
+        ],
+        { auth: mcpAuth() },
+      );
+      const result = await h.callTool("atlassian", { op: "jira_search", jql: "project = X" });
+      expect(result.isError).toBeFalsy();
+      expect(seen[0]?.url).toBe(MCP_ENDPOINT);
+      expect(dig(jsonBody(seen[0]), "method")).toBe("initialize");
+      // The server-issued session id is echoed on every subsequent request.
+      expect(seen[1]?.headers["Mcp-Session-Id"]).toBe("sess-1");
+      expect(seen[2]?.headers["Mcp-Session-Id"]).toBe("sess-1");
+      expect(seen[2]?.headers["Authorization"]).toBe("Bearer acc-1");
+      const call = jsonBody(seen[2]);
+      expect(dig(call, "method")).toBe("tools/call");
+      expect(dig(call, "params", "name")).toBe("searchJiraIssuesUsingJql");
+      expect(dig(call, "params", "arguments", "cloudId")).toBe("cloud-1");
+      expect(dig(call, "params", "arguments", "jql")).toBe("project = X");
+      const text = result.content[0]?.text ?? "";
+      expect(text).toContain("1 issue(s)");
+      expect(text).toContain("X-1  [In Progress] Bug  Fix login bug  @Jarod");
+      expect(text).not.toContain("{");
+    });
+
+    it("parses an SSE-framed tools/call response (multi-field events, keep-alives)", async () => {
+      const message = {
+        jsonrpc: "2.0",
+        id: 2,
+        result: {
+          content: [{ type: "text", text: JSON.stringify({ issues: [] }) }],
+          isError: false,
+        },
+      };
+      const { h } = authedSetup(
+        [
+          mcpInit(),
+          mcpAck(),
+          {
+            status: 200,
+            sse: `: keep-alive\nevent: message\ndata: ${JSON.stringify(message)}\n\n`,
+          },
+        ],
+        { auth: mcpAuth() },
+      );
+      const result = await h.callTool("atlassian", { op: "jira_search", jql: "x" });
+      expect(result.isError).toBeFalsy();
+      expect(result.content[0]?.text).toBe("no issues match");
+    });
+
+    it("a 401 mid-session refreshes, re-initializes, and retries the call", async () => {
+      const { h, seen } = authedSetup(
+        [
+          { status: 401 }, // initialize rejected: token no longer valid
+          {
+            status: 200,
+            body: { access_token: "acc-2", refresh_token: "ref-2", expires_in: 3600 },
+          },
+          mcpInit(),
+          mcpAck(),
+          mcpToolText(2, JSON.stringify({ issues: [] })),
+        ],
+        { auth: { ...mcpAuth(), scopes: [...READ_SCOPES, ...WRITE_SCOPES] } },
+      );
+      const result = await h.callTool("atlassian", { op: "jira_search", jql: "x" });
+      expect(result.isError).toBeFalsy();
+      expect(result.content[0]?.text).toBe("no issues match");
+      expect(seen[1]?.url).toBe(TOKEN_ENDPOINT);
+      expect(seen[1]?.body).toContain("grant_type=refresh_token");
+      expect(seen[1]?.body).toContain("refresh_token=ref-1");
+      expect(seen[1]?.body).toContain("client_id=dcr-client-1");
+      expect(seen[2]?.headers["Authorization"]).toBe("Bearer acc-2");
+      // Rotating refresh: the NEWEST tokens persist, client identity intact.
+      const auth = readAuth();
+      expect(auth?.access).toBe("acc-2");
+      expect(auth?.refresh).toBe("ref-2");
+      expect(auth?.clientId).toBe("dcr-client-1");
+      expect(auth?.tokenUrl).toBe(TOKEN_ENDPOINT);
+    });
+
+    it("write ops route over MCP too (addCommentToJiraIssue)", async () => {
+      const { h, seen } = authedSetup([mcpInit(), mcpAck(), mcpToolText(2, "{}")], {
+        auth: mcpAuth(),
+      });
+      const result = await h.callTool("atlassian", { op: "comment", key: "X-1", body: "hello" });
+      expect(result.isError).toBeFalsy();
+      expect(result.content[0]?.text).toBe("commented on X-1");
+      const call = jsonBody(seen[2]);
+      expect(dig(call, "params", "name")).toBe("addCommentToJiraIssue");
+      expect(dig(call, "params", "arguments", "issueIdOrKey")).toBe("X-1");
+      expect(dig(call, "params", "arguments", "commentBody")).toBe("hello");
+      expect(dig(call, "params", "arguments", "cloudId")).toBe("cloud-1");
+    });
+
+    it("a tool-level isError surfaces as a compact error", async () => {
+      const { h } = authedSetup(
+        [
+          mcpInit(),
+          mcpAck(),
+          rpcResult(2, {
+            content: [{ type: "text", text: "Issue does not exist" }],
+            isError: true,
+          }),
+        ],
+        { auth: mcpAuth() },
+      );
+      const result = await h.callTool("atlassian", { op: "get_issue", key: "X-404" });
+      expect(result.isError).toBe(true);
+      expect(result.content[0]?.text).toContain("Issue does not exist");
+    });
+
+    it("HTTP failures never leak the bearer into the tool result", async () => {
+      const { h } = authedSetup([{ status: 500 }], { auth: mcpAuth() });
+      const result = await h.callTool("atlassian", { op: "jira_search", jql: "x" });
+      expect(result.isError).toBe(true);
+      expect(result.content[0]?.text).toContain("HTTP 500");
+      expect(result.content[0]?.text).not.toContain("acc-1");
+      expect(result.content[0]?.text).not.toContain("ref-1");
+    });
+  });
+
+  describe("Jira ops (legacy 3LO REST path — tokens without a DCR clientId)", () => {
     it("jira_search hits /search/jql and renders compact lines", async () => {
       const { h, seen } = authedSetup([
         {
@@ -801,7 +1058,7 @@ describe("jardopi-atlassian", () => {
     });
   });
 
-  describe("Confluence ops", () => {
+  describe("Confluence ops (legacy 3LO REST path — tokens without a DCR clientId)", () => {
     it("confluence_search hits CQL search and renders compact lines", async () => {
       const { h, seen } = authedSetup([
         {
@@ -928,21 +1185,18 @@ describe("jardopi-atlassian", () => {
 
     it("refreshes MCP-flow tokens with the stored DCR client — no config.json needed", async () => {
       const h = createHarness();
-      writeAuth({
-        ...baseAuth(),
-        clientId: "dcr-client-1",
-        tokenUrl: TOKEN_ENDPOINT,
-        scopes: [...READ_SCOPES],
-      });
+      writeAuth({ ...mcpAuth(), scopes: [...READ_SCOPES] });
       const seen: Recorded[] = [];
       const fetchImpl = scriptedFetch(
         [
-          { status: 401, body: {} },
+          { status: 401, body: {} }, // MCP initialize rejected
           {
             status: 200,
             body: { access_token: "acc-2", refresh_token: "ref-2", expires_in: 3600 },
           },
-          { status: 200, body: { issues: [] } },
+          mcpInit(),
+          mcpAck(),
+          mcpToolText(2, JSON.stringify({ issues: [] })),
         ],
         seen,
       );

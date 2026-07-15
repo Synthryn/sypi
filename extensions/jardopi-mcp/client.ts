@@ -4,13 +4,15 @@
  * Speaks the small slice of MCP jardopi needs: `initialize` (+ the
  * `notifications/initialized` handshake), `tools/list`, and `tools/call`.
  * All I/O goes through the `McpTransport` seam, so tests drive it with an
- * in-memory fake server and no real subprocess. The default production
- * transport (`spawnStdioTransport`) speaks to a real MCP server over its
- * stdin/stdout using the NDJSON codec in `./rpc.ts`.
+ * in-memory fake server and no real subprocess. Two production transports:
+ * `spawnStdioTransport` speaks to a local MCP server over its stdin/stdout
+ * using the NDJSON codec in `./rpc.ts`; `createHttpTransport` speaks MCP's
+ * streamable-http transport to a remote server (each JSON-RPC frame is an
+ * HTTP POST; the response is JSON or an SSE stream re-framed to NDJSON).
  */
 import { spawn } from "node:child_process";
 import { encodeMessage, isFailure, isResponse, MessageDecoder } from "./rpc.ts";
-import type { JsonRpcMessage } from "./rpc.ts";
+import type { JsonRpcFailure, JsonRpcMessage } from "./rpc.ts";
 
 /** MCP protocol revision this client advertises during `initialize`. */
 export const PROTOCOL_VERSION = "2024-11-05";
@@ -252,6 +254,187 @@ export function spawnStdioTransport(config: SpawnConfig): McpTransport {
     },
     close(): void {
       child.kill();
+    },
+  };
+}
+
+/** Config for the MCP streamable-http transport (a remote server over HTTP). */
+export interface HttpTransportConfig {
+  /** The MCP endpoint every JSON-RPC frame is POSTed to. */
+  url: string;
+  /**
+   * Read afresh for every request so a token rotated mid-session is picked up.
+   * Omit for an unauthenticated server. Never logged by this transport.
+   */
+  getToken?: () => string | undefined;
+  fetchImpl?: typeof fetch;
+  /** Extra static headers merged into every request (rarely needed). */
+  headers?: Record<string, string>;
+}
+
+interface OutgoingFrame {
+  message: unknown;
+  /** The request id, or undefined for a notification (no reply expected). */
+  id: number | undefined;
+}
+
+function parseOutgoing(frame: string): OutgoingFrame {
+  let message: unknown;
+  try {
+    message = JSON.parse(frame);
+  } catch {
+    message = {};
+  }
+  const id = isRecord(message) && typeof message["id"] === "number" ? message["id"] : undefined;
+  return { message, id };
+}
+
+function httpErrorResponse(id: number, code: number, message: string): JsonRpcFailure {
+  return { jsonrpc: "2.0", id, error: { code, message } };
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+/** Best-effort JSON parse; undefined for non-JSON (dropped, not thrown). */
+function safeParse(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Parse an SSE body into its `data` payloads. Fields are grouped per event
+ * (blank-line separated); multi-line `data:` fields rejoin with `\n`. Comment
+ * lines (`:` prefix) and non-data fields are ignored.
+ */
+export function parseSseData(text: string): string[] {
+  const events: string[] = [];
+  let dataLines: string[] = [];
+  const flush = (): void => {
+    if (dataLines.length > 0) {
+      events.push(dataLines.join("\n"));
+      dataLines = [];
+    }
+  };
+  for (const rawLine of text.split(/\r?\n/)) {
+    if (rawLine === "") {
+      flush();
+      continue;
+    }
+    if (rawLine.startsWith(":")) continue;
+    const colon = rawLine.indexOf(":");
+    const field = colon === -1 ? rawLine : rawLine.slice(0, colon);
+    if (field !== "data") continue;
+    let value = colon === -1 ? "" : rawLine.slice(colon + 1);
+    if (value.startsWith(" ")) value = value.slice(1);
+    dataLines.push(value);
+  }
+  flush();
+  return events;
+}
+
+/**
+ * MCP streamable-http transport: each JSON-RPC frame is one HTTP POST to the
+ * MCP endpoint (`Accept: application/json, text/event-stream`). A `application/
+ * json` reply is one JSON-RPC message; a `text/event-stream` reply is parsed
+ * back into JSON-RPC frames. An `Mcp-Session-Id` issued by the server is echoed
+ * on later requests. The bearer is read fresh per request (rotation-safe). This
+ * is transport-agnostic — it hardcodes no particular server.
+ */
+export function createHttpTransport(config: HttpTransportConfig): McpTransport {
+  const fetchImpl = config.fetchImpl ?? fetch;
+  const dataListeners: Array<(chunk: string) => void> = [];
+  const closeListeners: Array<() => void> = [];
+  let sessionId: string | undefined;
+  let closed = false;
+
+  const emit = (chunk: string): void => {
+    for (const listener of dataListeners) listener(chunk);
+  };
+
+  const post = async (outgoing: OutgoingFrame): Promise<void> => {
+    const headers: Record<string, string> = {
+      "Content-Type": "application/json",
+      Accept: "application/json, text/event-stream",
+      "MCP-Protocol-Version": PROTOCOL_VERSION,
+      ...config.headers,
+    };
+    const token = config.getToken?.();
+    if (token !== undefined && token !== "") headers["Authorization"] = `Bearer ${token}`;
+    if (sessionId !== undefined) headers["Mcp-Session-Id"] = sessionId;
+    const response = await fetchImpl(config.url, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(outgoing.message),
+    });
+    const issued = response.headers.get("mcp-session-id");
+    if (issued !== null && issued !== "") sessionId = issued;
+    // Notifications carry no id: the server replies 202 with no body.
+    if (outgoing.id === undefined) return;
+    if (!response.ok) {
+      emit(encodeMessage(httpErrorResponse(outgoing.id, -32001, `MCP HTTP ${response.status}`)));
+      return;
+    }
+    const deliver = (payload: string): void => {
+      const parsed = safeParse(payload);
+      if (parsed !== undefined) emit(`${JSON.stringify(parsed)}\n`);
+    };
+    const contentType = response.headers.get("content-type") ?? "";
+    if (!contentType.includes("text/event-stream")) {
+      deliver(await response.text());
+      return;
+    }
+    // Stream SSE events as they arrive: the spec says a server SHOULD close
+    // the stream after the response, but one that holds it open (keep-alives)
+    // must not stall the reply behind the connection's eventual close.
+    const body = response.body;
+    if (body === null) {
+      for (const payload of parseSseData(await response.text())) deliver(payload);
+      return;
+    }
+    const reader = body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      for (;;) {
+        const boundary = /\r?\n\r?\n/.exec(buffer);
+        if (boundary === null) break;
+        const block = buffer.slice(0, boundary.index);
+        buffer = buffer.slice(boundary.index + boundary[0].length);
+        for (const payload of parseSseData(`${block}\n`)) deliver(payload);
+      }
+    }
+    buffer += decoder.decode();
+    for (const payload of parseSseData(buffer)) deliver(payload);
+  };
+
+  return {
+    send(frame: string): void {
+      if (closed) return;
+      const outgoing = parseOutgoing(frame);
+      post(outgoing).catch((error: unknown) => {
+        if (outgoing.id !== undefined) {
+          emit(encodeMessage(httpErrorResponse(outgoing.id, -32000, errorMessage(error))));
+        }
+      });
+    },
+    onData(listener: (chunk: string) => void): void {
+      dataListeners.push(listener);
+    },
+    onClose(listener: () => void): void {
+      closeListeners.push(listener);
+    },
+    close(): void {
+      if (closed) return;
+      closed = true;
+      for (const listener of closeListeners) listener();
     },
   };
 }

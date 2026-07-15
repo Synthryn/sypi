@@ -19,10 +19,8 @@
 import { Type } from "typebox";
 import { Check } from "typebox/value";
 import { authCodeLogin, type AuthCodeCallbackWaiter, type OAuthTokens } from "../../core/index.ts";
-import { AtlassianError, DEFAULT_REDIRECT_URI } from "./api.ts";
+import { AtlassianError, DEFAULT_REDIRECT_URI, MCP_ENDPOINT } from "./api.ts";
 
-/** Atlassian's hosted remote MCP server (GA, OAuth 2.1 via DCR). */
-export const MCP_SERVER_URL = "https://mcp.atlassian.com/v1/mcp/authv2";
 /** RFC 8414 authorization-server metadata for the MCP server. */
 export const MCP_METADATA_URL = "https://mcp.atlassian.com/.well-known/oauth-authorization-server";
 
@@ -180,10 +178,14 @@ export async function mcpLogin(options: McpLoginOptions): Promise<McpLoginResult
     clientId,
     scopes,
     redirectUri,
-    // audience keeps the minted token usable against api.atlassian.com REST
-    // (the tool's transport); prompt=consent forces a fresh grant so a
-    // step-up re-auth always re-asks instead of silently reusing the old one.
-    extraAuthParams: { audience: "api.atlassian.com", prompt: "consent" },
+    // resource (RFC 8707) binds the minted token to the MCP endpoint — the
+    // only transport the tool uses (T-092). The old `audience:
+    // api.atlassian.com` was the classic-REST vestige behind the post-login
+    // 401s: the auth server binds tokens to the MCP resource regardless, so
+    // classic REST calls were always rejected. prompt=consent forces a fresh
+    // grant so a step-up re-auth always re-asks instead of silently reusing
+    // the old one.
+    extraAuthParams: { resource: MCP_ENDPOINT, prompt: "consent" },
     onAuthUrl: options.onAuthUrl,
     fetchImpl: options.fetchImpl,
     now: options.now,
