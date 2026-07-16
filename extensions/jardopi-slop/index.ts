@@ -18,10 +18,11 @@ import { copyFileSync, existsSync, readdirSync, readFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { Type } from "typebox";
 import type { Static } from "typebox";
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import { getSelectListTheme } from "@earendil-works/pi-coding-agent";
-import type { BoardItem } from "./board.ts";
-import { buildSlopRows, createSlopBoard, renderSlopText } from "./board.ts";
+import { boardWithSeparator } from "../../core/index.ts";
+import type { BoardItem, SlopBoardResult } from "./board.ts";
+import { createSlopBoard, renderSlopText } from "./board.ts";
 import { detectRepoFrontend, frontendGateOpen } from "./frontend.ts";
 import type { RuleDiagnostic } from "./rules.ts";
 import { bundledRulesDir, loadRules, userRulesDir } from "./rules.ts";
@@ -282,7 +283,7 @@ export function buildSlop(deps: SlopDeps): (pi: ExtensionAPI) => void {
     });
 
     pi.registerCommand("slop", {
-      description: "Slop scan board: flagged AI-slop items (enter/esc close)",
+      description: "Slop scan board: flagged AI-slop items (space select · enter fix/detail)",
       handler: async (args, ctx): Promise<void> => {
         let report: ScanReport;
         try {
@@ -296,6 +297,7 @@ export function buildSlop(deps: SlopDeps): (pi: ExtensionAPI) => void {
           line: item.line,
           ruleName: item.ruleName,
           fix: fixFor(report, item.ruleId),
+          snippet: item.snippet,
         }));
         if (ctx.mode !== "tui" || !ctx.hasUI) {
           ctx.ui.notify(renderSlopText(items), "info");
@@ -305,14 +307,59 @@ export function buildSlop(deps: SlopDeps): (pi: ExtensionAPI) => void {
           ctx.ui.notify(`slop: no items flagged (${report.scanned} files scanned)`, "info");
           return;
         }
-        const rows = buildSlopRows(items);
-        await ctx.ui.custom<undefined>(
-          (_tui, _theme, _keybindings, done) => createSlopBoard(rows, getSelectListTheme(), done),
+        const result = await ctx.ui.custom<SlopBoardResult>(
+          (_tui, _theme, _keybindings, done) =>
+            boardWithSeparator(createSlopBoard(items, getSelectListTheme(), done)),
           { overlay: false },
         );
+        if (result !== undefined && result.items.length > 0) {
+          await dispatchFix(pi, ctx, result.items);
+        }
       },
     });
   };
+}
+
+/**
+ * Ask where to fix the selected findings — this session or a background
+ * subagent — then hand the agent an actionable task. The board never edits;
+ * fixing is always dispatched (L1: /slop doesn't import jardopi-subagents — the
+ * subagent path just asks the orchestrator to spawn one).
+ */
+async function dispatchFix(
+  pi: ExtensionAPI,
+  ctx: ExtensionCommandContext,
+  items: readonly BoardItem[],
+): Promise<void> {
+  const choice = await ctx.ui.select(`Fix ${items.length} slop finding(s) — where?`, [
+    "This session",
+    "Background subagent",
+  ]);
+  if (choice === undefined) return;
+  const viaSubagent = choice === "Background subagent";
+  pi.sendUserMessage(buildFixTask(items, viaSubagent));
+  ctx.ui.notify(
+    `slop: dispatched ${items.length} finding(s) to ${viaSubagent ? "a background subagent" : "this session"}`,
+    "info",
+  );
+}
+
+/** Render the fix instruction the agent receives — findings + fix guidance. */
+export function buildFixTask(items: readonly BoardItem[], viaSubagent: boolean): string {
+  const findings = items.map((item) => {
+    const parts = [`- ${item.file}:${item.line} — ${item.ruleName}`];
+    const snippet = item.snippet.split("\n", 1)[0]?.trim() ?? "";
+    if (snippet !== "") parts.push(`    flagged: ${snippet}`);
+    const fix = item.fix.split("\n", 1)[0]?.trim() ?? "";
+    if (fix !== "") parts.push(`    fix: ${fix}`);
+    return parts.join("\n");
+  });
+  const header = viaSubagent
+    ? `Spawn a background subagent (agent tool, op:spawn) to fix these ${items.length} AI-slop ` +
+      "finding(s) flagged by /slop, then report back. Remove or rewrite each per its fix guidance:"
+    : `Fix these ${items.length} AI-slop finding(s) flagged by /slop with your edit tools. ` +
+      "Remove or rewrite each per its fix guidance:";
+  return `${header}\n${findings.join("\n")}`;
 }
 
 /** Enumerate the git top-level directory for `cwd`, or undefined when not a repo. */

@@ -3,9 +3,11 @@
  *
  * An anchored `SelectList` mounted in place of the editor (`overlay:false`,
  * like native `/model`), listing the flagged items: row = `file:line`, subtitle
- * = rule name + the first line of its fix. The board is read/navigate only —
- * Enter and Esc both dismiss it. Fixing stays with the agent/owner via normal
- * edit tools (no write op).
+ * = rule name + the first line of its fix. Space toggles a row's `[x]`
+ * selection, `a` selects/clears all; Enter with a selection dispatches those
+ * items for fixing (the caller wires the ask-each-time flow), while Enter on an
+ * unselected list drills into a diff-like detail view of the flagged snippet.
+ * Esc dismisses. The board never edits — fixing is dispatched to the agent.
  */
 import { basename } from "node:path";
 import type {
@@ -29,10 +31,24 @@ export interface BoardItem {
   line: number;
   ruleName: string;
   fix: string;
+  /** The flagged text (the scan's captured match) — shown in the drill-in. */
+  snippet: string;
 }
 
+/**
+ * The board's outcome: a fix request carrying the picked items, or `undefined`
+ * when the board was dismissed without dispatching a fix.
+ */
+export interface SlopFixRequest {
+  items: readonly BoardItem[];
+}
+export type SlopBoardResult = SlopFixRequest | undefined;
+
 /** One-line key hint shown under the list. */
-export const SLOP_BOARD_HINT = "enter/esc close · fixes are the agent's job";
+export const SLOP_BOARD_HINT = "space select · a all · enter fix/detail · esc close";
+
+/** Back-out hint shown under the drill-in detail view. */
+export const SLOP_DETAIL_HINT = "enter/esc back";
 
 /** Board rows: value = `file:line`, label = `basename:line`, subtitle = rule + fix. */
 export function buildSlopRows(items: readonly BoardItem[]): SelectItem[] {
@@ -53,27 +69,100 @@ export function renderSlopText(items: readonly BoardItem[]): string {
   return `slop: ${items.length} flagged\n${lines.join("\n")}`;
 }
 
+/** Diff-like readout of one flagged item — its snippet marked for removal. */
+export function renderSlopDetail(item: BoardItem): string[] {
+  const lines = [`${item.file}:${item.line}`, `rule  ${item.ruleName}`, ""];
+  for (const snippetLine of item.snippet.split("\n")) lines.push(`- ${snippetLine}`);
+  const fixLines = item.fix.split("\n").filter((fixLine) => fixLine.trim() !== "");
+  if (fixLines.length > 0) {
+    lines.push("");
+    lines.push(`fix   ${fixLines[0] ?? ""}`);
+    for (const fixLine of fixLines.slice(1)) lines.push(`      ${fixLine}`);
+  }
+  lines.push("", SLOP_DETAIL_HINT);
+  return lines;
+}
+
 /**
- * The board component: a `SelectList` whose select/cancel both close it (a
- * read-only board). A key-hint footer trails the rows.
+ * The board component. Space toggles the hovered row's selection, `a`
+ * selects/clears all; Enter dispatches the selected items (or, with none
+ * selected, drills into the hovered item's detail). Esc dismisses. Selection
+ * markers live in the row labels, so a toggle rebuilds the `SelectList` while
+ * preserving the hovered index.
  */
 export function createSlopBoard(
-  items: SelectItem[],
+  items: readonly BoardItem[],
   listTheme: SelectListTheme,
-  done: (result: undefined) => void,
-): Component {
-  const list = new SelectList(items, MAX_VISIBLE, listTheme, LAYOUT);
-  list.onSelect = (): void => {
-    done(undefined);
+  done: (result: SlopBoardResult) => void,
+): Component & { handleInput(data: string): void } {
+  const selected = new Set<string>();
+  let mode: "list" | "detail" = "list";
+  let hover = 0;
+
+  const buildList = (): SelectList => {
+    const rows = buildSlopRows(items).map((row) => ({
+      ...row,
+      label: `${selected.has(row.value) ? "[x]" : "[ ]"} ${row.label}`,
+    }));
+    const built = new SelectList(rows, MAX_VISIBLE, listTheme, LAYOUT);
+    built.setSelectedIndex(hover);
+    built.onSelectionChange = (item): void => {
+      const index = rows.findIndex((row) => row.value === item.value);
+      if (index >= 0) hover = index;
+    };
+    built.onSelect = (): void => {
+      if (selected.size > 0) {
+        done({ items: items.filter((item) => selected.has(`${item.file}:${item.line}`)) });
+        return;
+      }
+      mode = "detail";
+      built.invalidate();
+    };
+    built.onCancel = (): void => {
+      done(undefined);
+    };
+    return built;
   };
-  list.onCancel = (): void => {
-    done(undefined);
+
+  let list = buildList();
+  const rebuild = (): void => {
+    list = buildList();
+    list.invalidate();
   };
+
   return {
     render(width: number): string[] {
-      return clampLines([...list.render(width), SLOP_BOARD_HINT], width);
+      const item = items[hover];
+      if (mode === "detail" && item !== undefined) {
+        return clampLines(renderSlopDetail(item), width);
+      }
+      const footer =
+        selected.size > 0 ? `${SLOP_BOARD_HINT} · ${selected.size} selected` : SLOP_BOARD_HINT;
+      return clampLines([...list.render(width), footer], width);
     },
     handleInput(data: string): void {
+      if (mode === "detail") {
+        if (data === "\r" || data === "\n" || data === "\x1b") {
+          mode = "list";
+          list.invalidate();
+        }
+        return;
+      }
+      if (data === " ") {
+        const current = list.getSelectedItem();
+        if (current !== null) {
+          if (selected.has(current.value)) selected.delete(current.value);
+          else selected.add(current.value);
+          rebuild();
+        }
+        return;
+      }
+      if (data === "a") {
+        if (selected.size === items.length) selected.clear();
+        else for (const row of items) selected.add(`${row.file}:${row.line}`);
+        rebuild();
+        return;
+      }
       list.handleInput(data);
     },
     invalidate(): void {

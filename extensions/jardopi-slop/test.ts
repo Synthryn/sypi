@@ -10,8 +10,11 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import type { SelectListTheme } from "@earendil-works/pi-tui";
 import { createHarness } from "../../test/harness.ts";
 import type { ToolResultLike } from "../../test/harness.ts";
+import type { BoardItem, SlopBoardResult } from "./board.ts";
+import { createSlopBoard, renderSlopDetail, SLOP_BOARD_HINT, SLOP_DETAIL_HINT } from "./board.ts";
 import { detectRepoFrontend, frontendGateOpen, isFrontendFile } from "./frontend.ts";
 import type { Rule } from "./rules.ts";
 import { bundledRulesDir, loadRulesFromDirs, userRulesDir, validateRule } from "./rules.ts";
@@ -24,7 +27,7 @@ import {
   shouldSkipPath,
 } from "./scan.ts";
 import type { ScanReport, SlopDeps } from "./index.ts";
-import jardopiSlop, { buildSlop, renderReportText, runScan } from "./index.ts";
+import jardopiSlop, { buildFixTask, buildSlop, renderReportText, runScan } from "./index.ts";
 
 /** The canonical seeded ruleset (bundled scope only). */
 const BUNDLED = loadRulesFromDirs([bundledRulesDir()]).rules;
@@ -476,5 +479,120 @@ describe("CLI smoke — git enumeration", () => {
     const details = result.details as ScanReport;
     expect(details.scanned).toBeGreaterThan(0);
     expect(details.flagged.some((i) => i.ruleId === "comment-restates-code")).toBe(true);
+  });
+});
+
+/** Identity theme — the board renders plain strings under test. */
+const BOARD_THEME: SelectListTheme = {
+  selectedPrefix: (text) => text,
+  selectedText: (text) => text,
+  description: (text) => text,
+  scrollInfo: (text) => text,
+  noMatch: (text) => text,
+};
+
+const ITEM_A: BoardItem = {
+  file: "src/a.ts",
+  line: 12,
+  ruleName: "hollow-marketing",
+  fix: "Delete the sentence.",
+  snippet: "This robust solution seamlessly scales.",
+};
+const ITEM_B: BoardItem = {
+  file: "src/b.ts",
+  line: 3,
+  ruleName: "comment-restates-code",
+  fix: "Remove the comment.",
+  snippet: "// increment i by one",
+};
+const BOARD_ITEMS: readonly BoardItem[] = [ITEM_A, ITEM_B];
+
+describe("slop fix dispatch (T-120)", () => {
+  it("builds a this-session fix task listing findings + guidance", () => {
+    const task = buildFixTask(BOARD_ITEMS, false);
+    expect(task).toContain("with your edit tools");
+    expect(task).not.toContain("agent tool");
+    expect(task).toContain("src/a.ts:12 — hollow-marketing");
+    expect(task).toContain("flagged: This robust solution seamlessly scales.");
+    expect(task).toContain("fix: Delete the sentence.");
+  });
+
+  it("builds a subagent fix task that asks the orchestrator to spawn", () => {
+    const task = buildFixTask(BOARD_ITEMS, true);
+    expect(task).toContain("Spawn a background subagent (agent tool, op:spawn)");
+    expect(task).toContain("src/b.ts:3 — comment-restates-code");
+  });
+
+  it("renders a diff-like drill-in detail for one item", () => {
+    const detail = renderSlopDetail(ITEM_A).join("\n");
+    expect(detail).toContain("src/a.ts:12");
+    expect(detail).toContain("rule  hollow-marketing");
+    expect(detail).toContain("- This robust solution seamlessly scales.");
+    expect(detail).toContain("fix   Delete the sentence.");
+    expect(detail).toContain(SLOP_DETAIL_HINT);
+  });
+});
+
+describe("slop board selection + drill-in (T-120)", () => {
+  function mount(): {
+    board: ReturnType<typeof createSlopBoard>;
+    outcome: () => { called: boolean; result: SlopBoardResult };
+  } {
+    let called = false;
+    let result: SlopBoardResult;
+    const board = createSlopBoard(BOARD_ITEMS, BOARD_THEME, (value) => {
+      called = true;
+      result = value;
+    });
+    return { board, outcome: () => ({ called, result }) };
+  }
+
+  it("shows the key hint and unselected rows by default", () => {
+    const { board } = mount();
+    const view = board.render(80).join("\n");
+    expect(view).toContain(SLOP_BOARD_HINT);
+    expect(view).toContain("[ ] a.ts:12");
+  });
+
+  it("space toggles the hovered row and Enter dispatches the selection", () => {
+    const { board, outcome } = mount();
+    board.handleInput(" ");
+    const view = board.render(80).join("\n");
+    expect(view).toContain("[x] a.ts:12");
+    expect(view).toContain("1 selected");
+    board.handleInput("\r");
+    const { called, result } = outcome();
+    expect(called).toBe(true);
+    expect(result?.items.map((item) => item.file)).toEqual(["src/a.ts"]);
+  });
+
+  it("`a` selects all then clears all", () => {
+    const { board } = mount();
+    board.handleInput("a");
+    expect(board.render(80).join("\n")).toContain("2 selected");
+    board.handleInput("a");
+    const view = board.render(80).join("\n");
+    expect(view).not.toContain("selected");
+    expect(view).toContain(SLOP_BOARD_HINT);
+  });
+
+  it("Enter with no selection drills into detail; Esc backs out", () => {
+    const { board, outcome } = mount();
+    board.handleInput("\r");
+    const detail = board.render(80).join("\n");
+    expect(detail).toContain("- This robust solution seamlessly scales.");
+    expect(detail).toContain(SLOP_DETAIL_HINT);
+    expect(outcome().called).toBe(false);
+    board.handleInput("\x1b");
+    expect(board.render(80).join("\n")).toContain(SLOP_BOARD_HINT);
+    expect(outcome().called).toBe(false);
+  });
+
+  it("Esc with no selection dismisses the board", () => {
+    const { board, outcome } = mount();
+    board.handleInput("\x1b");
+    const { called, result } = outcome();
+    expect(called).toBe(true);
+    expect(result).toBeUndefined();
   });
 });
