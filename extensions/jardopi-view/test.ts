@@ -19,9 +19,9 @@ import extension, {
   buildViewLines,
   capMarkdown,
   createMdPicker,
+  ENTRY_TYPE,
   findMarkdownFiles,
   MAX_MARKDOWN_CHARS,
-  MESSAGE_TYPE,
   PREVIEW_LINES,
   viewComponent,
   type ViewDetails,
@@ -523,19 +523,24 @@ describe("jardopi-view extension", () => {
     expect(untag(lines.join(" "))).toContain("cannot read");
   });
 
-  it("/md sends a custom message carrying the markdown details", async () => {
+  it("/md appends a display-only entry (appendEntry, never sendMessage) — no context pollution", async () => {
     writeFileSync(join(h.cwd, "doc.md"), "# Doc");
     await h.runCommand("md", "doc.md");
-    expect(h.sentMessages).toHaveLength(1);
-    const message = h.sentMessages[0] as { customType?: string; details?: unknown };
-    expect(message.customType).toBe(MESSAGE_TYPE);
-    expect((message.details as ViewDetails).markdown).toBe("# Doc");
+    // The whole point of T-145: the rendered file rides a custom entry (ignored
+    // by buildSessionContext), NOT a custom message (which re-enters LLM context
+    // on every later turn). So appendEntry fires and sendMessage does not.
+    expect(h.sentMessages).toHaveLength(0);
+    expect(h.entries).toHaveLength(1);
+    const entry = h.entries[0];
+    expect(entry?.customType).toBe(ENTRY_TYPE);
+    expect((entry?.data as ViewDetails | undefined)?.markdown).toBe("# Doc");
   });
 
   it("/md without an argument and no interactive UI shows usage, no picker", async () => {
     h.hasUI = false;
     await h.runCommand("md");
     expect(h.notifications.at(-1)?.message).toContain("usage: /md");
+    expect(h.entries).toHaveLength(0);
     expect(h.sentMessages).toHaveLength(0);
   });
 
@@ -543,10 +548,11 @@ describe("jardopi-view extension", () => {
     await h.runCommand("md");
     expect(h.notifications.at(-1)?.level).toBe("info");
     expect(h.notifications.at(-1)?.message).toContain("no markdown files found");
+    expect(h.entries).toHaveLength(0);
     expect(h.sentMessages).toHaveLength(0);
   });
 
-  it("/md without an argument opens a picker and loads the chosen file", async () => {
+  it("/md without an argument opens a picker and appends the chosen file's entry", async () => {
     writeFileSync(join(h.cwd, "doc.md"), "# Doc");
     const base = h.ctx as unknown as Record<string, unknown>;
     const ctx = {
@@ -559,16 +565,18 @@ describe("jardopi-view extension", () => {
     const command = h.commands.get("md");
     if (command === undefined) throw new Error("md command not registered");
     await command.handler("", ctx);
-    expect(h.sentMessages).toHaveLength(1);
-    const message = h.sentMessages[0] as { customType?: string; details?: unknown };
-    expect(message.customType).toBe(MESSAGE_TYPE);
-    expect((message.details as ViewDetails).markdown).toBe("# Doc");
+    expect(h.sentMessages).toHaveLength(0);
+    expect(h.entries).toHaveLength(1);
+    const entry = h.entries[0];
+    expect(entry?.customType).toBe(ENTRY_TYPE);
+    expect((entry?.data as ViewDetails | undefined)?.markdown).toBe("# Doc");
   });
 
-  it("/md without an argument, picker cancelled, sends nothing and notifies no error", async () => {
+  it("/md without an argument, picker cancelled, appends nothing and notifies no error", async () => {
     writeFileSync(join(h.cwd, "doc.md"), "# Doc");
     // Default harness ctx.ui.custom resolves undefined → cancel path.
     await h.runCommand("md");
+    expect(h.entries).toHaveLength(0);
     expect(h.sentMessages).toHaveLength(0);
     expect(h.notifications.some((n) => n.level === "error")).toBe(false);
   });
@@ -576,16 +584,18 @@ describe("jardopi-view extension", () => {
   it("/md on an unreadable file notifies the error", async () => {
     await h.runCommand("md", "nope.md");
     expect(h.notifications.at(-1)?.message).toContain("cannot read");
+    expect(h.entries).toHaveLength(0);
     expect(h.sentMessages).toHaveLength(0);
   });
 
-  it("/md without a UI still sends the plain-text message (hasUI guard)", async () => {
+  it("/md without a UI warns and appends nothing (no renderer, and never sendMessage)", async () => {
     writeFileSync(join(h.cwd, "plain.md"), "# Plain");
     h.hasUI = false;
     await h.runCommand("md", "plain.md");
     expect(h.notifications.some((n) => n.message.includes("no interactive UI"))).toBe(true);
-    expect(h.sentMessages).toHaveLength(1);
-    const message = h.sentMessages[0] as { content?: unknown };
-    expect(message.content).toBe("# Plain");
+    // Custom entries only paint under the interactive renderer, and sendMessage
+    // is off-limits (context pollution, T-145) — so nothing is emitted here.
+    expect(h.entries).toHaveLength(0);
+    expect(h.sentMessages).toHaveLength(0);
   });
 });

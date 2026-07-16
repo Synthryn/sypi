@@ -10,8 +10,9 @@
  * hard-wrapped plain text on parse failure or missing details. Big files are
  * length-capped: collapsed results preview the first lines (press the
  * app.tools.expand key for the rest, hard cap beyond that) and oversized
- * input is truncated. `/md <file.md>` does the same for humans via a custom
- * message + message renderer. The markdown engine lives in jardopi-core
+ * input is truncated. `/md <file.md>` does the same for humans via a
+ * display-only custom entry + entry renderer, so a rendered file never enters
+ * the model's context on later turns (T-145). The markdown engine lives in jardopi-core
  * (`core/markdown.ts`) so other extensions can reuse it (L1-safe: extensions
  * import only core). The extension folder stays `jardopi-view` (catalog
  * identity) even though the user-facing surface is `md`.
@@ -31,8 +32,8 @@ import {
   type MdStyle,
 } from "../../core/index.ts";
 
-/** Custom-message type used by /md (rendered by the message renderer below). */
-export const MESSAGE_TYPE = "jardopi-md";
+/** Custom-entry type used by /md (rendered by the entry renderer below). */
+export const ENTRY_TYPE = "jardopi.view.md";
 /** Keybinding that toggles collapsed tool/message output (default ctrl+o). */
 export const EXPAND_KEYBINDING = "app.tools.expand";
 /** Collapsed tool-result preview length; expand to see the rest. */
@@ -319,18 +320,19 @@ export default function (pi: ExtensionAPI): void {
     },
   });
 
-  // Human-facing /md — same loader + renderer, delivered as a custom message.
-  pi.registerMessageRenderer<ViewDetails>(MESSAGE_TYPE, (message, options, theme: Theme) => {
-    const details = isViewDetails(message.details)
-      ? message.details
-      : { markdown: typeof message.content === "string" ? message.content : "" };
+  // Human-facing /md — same loader + renderer, delivered as a display-only
+  // custom entry. Unlike a custom message (sendMessage), a custom entry is
+  // ignored by buildSessionContext, so the rendered file never enters the
+  // model's context on later turns (T-145) and never triggers a turn.
+  pi.registerEntryRenderer<ViewDetails>(ENTRY_TYPE, (entry, options, theme: Theme) => {
+    const details = isViewDetails(entry.data) ? entry.data : { markdown: "" };
     const expandKey = keyText(EXPAND_KEYBINDING);
     return viewComponent((width) =>
       buildViewLines(details, theme, width, options.expanded, expandKey),
     );
   });
 
-  /** Load `target`, notify + send the same custom message the fast path uses. */
+  /** Load `target`, then append the display-only entry the renderer paints. */
   function renderFile(target: string, ctx: ExtensionCommandContext): void {
     const loaded = loadFile(ctx.cwd, target);
     if ("error" in loaded) {
@@ -338,22 +340,17 @@ export default function (pi: ExtensionAPI): void {
       return;
     }
     if (!ctx.hasUI) {
-      // hasUI guard: no TUI renderer will run — the message content below
-      // is the plain-text fallback the user will see.
+      // Custom entries only paint under the interactive entry renderer; with no
+      // TUI there is nothing to render them, and sendMessage is off-limits — it
+      // would leak the whole file into the model context on every later turn
+      // (T-145). Tell the user instead of appending an entry no one will see.
       ctx.ui.notify(
-        `md: no interactive UI — showing ${loaded.details.source ?? target} as plain text`,
-        "info",
+        `md: no interactive UI to render ${loaded.details.source ?? target}`,
+        "warning",
       );
+      return;
     }
-    pi.sendMessage(
-      {
-        customType: MESSAGE_TYPE,
-        content: loaded.details.markdown,
-        display: true,
-        details: loaded.details,
-      },
-      { triggerTurn: false },
-    );
+    pi.appendEntry(ENTRY_TYPE, loaded.details);
   }
 
   pi.registerCommand("md", {
