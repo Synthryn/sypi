@@ -199,26 +199,35 @@ export async function pruneWorktreeReal(record: AgentRecord, repoRoot: string): 
 }
 
 /**
- * CLI argv carrying the resolved model + effort + tool allow-list to the child —
+ * The read-only surface a def gets when its `.md` declares no `tools:` line —
+ * allowlist-only means nothing ever inherits Pi's full toolset (T-128).
+ */
+export const DEFAULT_CHILD_TOOLS: readonly string[] = ["read", "grep", "find", "ls"];
+
+/**
+ * CLI argv carrying the resolved model + effort + tool allowlist to the child —
  * Pi's own `--model <provider>/<pattern>`, `--thinking <level>`, and `--tools
  * <name,name>` flags, so the auth-walked resolution drives which model runs AND
- * the def's `tools:` is actually enforced (a real allowlist, not cosmetic). A
- * def with no `tools:` omits the flag, inheriting Pi's full toolset (matching
- * Claude Code's "omit = inherit").
+ * the def's `tools:` is actually enforced (a real allowlist, not cosmetic).
  *
- * T-122 delegate gate: unless the def is `delegate: true`, the child is launched
- * with `--exclude-tools agent`, so it has no spawn/list/status surface at all and
- * cannot spawn further subagents. `--exclude-tools` is Pi's final denylist, so it
- * wins even over a `tools:` allowlist that names `agent` — `delegate` is the sole
- * authority. This is a model-surface control (env-free, CLI only), not a security
+ * Allowlist-only (T-128): `--tools` is ALWAYS passed — the def's `tools:` list
+ * is the child's entire tool surface; calling anything else is an unknown-tool
+ * error surfaced to the model. A def with no `tools:` gets the read-only
+ * `DEFAULT_CHILD_TOOLS`, never the full toolset. The T-122 delegate gate rides
+ * the same allowlist: `agent` survives in the list only when the def is
+ * `delegate: true`, else it is stripped (and a list left empty by the strip
+ * falls back to the default set). No `--exclude-tools` — one axis, no denylist.
+ * This is a model-surface control (env-free, CLI only), not a security
  * boundary: a compromised child extension could still spawn a process directly.
  */
 export function childArgs(def: AgentDef): string[] {
   const args: string[] = [];
   if (def.model !== undefined) args.push("--model", def.model);
   if (def.effort !== undefined) args.push("--thinking", def.effort);
-  if (def.tools !== undefined && def.tools.length > 0) args.push("--tools", def.tools.join(","));
-  if (def.delegate !== true) args.push("--exclude-tools", "agent");
+  const declared =
+    def.tools !== undefined && def.tools.length > 0 ? def.tools : DEFAULT_CHILD_TOOLS;
+  const allowed = def.delegate === true ? declared : declared.filter((tool) => tool !== "agent");
+  args.push("--tools", (allowed.length > 0 ? allowed : DEFAULT_CHILD_TOOLS).join(","));
   return args;
 }
 

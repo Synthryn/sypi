@@ -77,15 +77,18 @@ conflict), since the injected fakes can't prove the actual `git apply`. Deferred
 against `edxeth/pi-subagents`): process-group teardown (SIGTERM→SIGKILL of the child's whole tree) and
 a `parent-close-policy` — noted as follow-ups, not built here.
 
-## Delegate gate — only delegate agents may spawn subagents (T-122)
+## Allowlist-only child tools + the delegate gate (T-122/T-128)
 
-A subagent can only spawn **further** subagents if its def is `delegate: true` (default false — the
-orchestrator role). Enforced env-free at the Pi CLI: a non-delegate child is launched with
-`--exclude-tools agent`, so it has no `agent` tool at all (no spawn/list/status surface). Because
-`--exclude-tools` is Pi's final denylist, `delegate` is the sole authority — even a def that names
-`agent` in its `tools:` allowlist is still gated. `spawns` (the name-allowlist) then further restricts
-which agents a delegate may target. This is a **model-surface control** (what the child's model can
-call), not a security boundary: a compromised child extension could still spawn a process directly.
+A child's tool surface is exactly its def's `tools:` allowlist — `--tools` is **always** passed, so
+calling anything not listed is an unknown-tool error surfaced to the model. A def with no `tools:`
+gets the read-only default (`read, grep, find, ls`), never Pi's full toolset, and there is **no
+denylist** (`--exclude-tools` is gone — one axis). The delegate gate rides the same allowlist: a
+subagent can only spawn **further** subagents if its def is `delegate: true` (default false) — the
+**orchestrator** is the one roster role granted it (T-127). A non-delegate def that names `agent` in
+`tools:` has it stripped (a list emptied by the strip falls back to the default set); `delegate`
+permits, `tools` grants. `spawns` (the name-allowlist) then further restricts which agents a
+delegate may target. This is a **model-surface control** (what the child's model can call), not a
+security boundary: a compromised child extension could still spawn a process directly.
 
 ## Child↔parent channel — escalate asks + message the owner (T-105)
 

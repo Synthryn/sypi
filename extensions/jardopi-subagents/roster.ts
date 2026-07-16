@@ -390,6 +390,9 @@ export function rosterAgentDefs(cwd?: string): Map<string, AgentDef> {
     if (repoDef?.spawns !== undefined && repoDef.spawns.length > 0) {
       def.spawns = [...repoDef.spawns];
     }
+    // `delegate` is likewise a structural spawn-gate constraint (T-122/T-127),
+    // sourced from the repo `.md` source of truth, not the per-profile store.
+    if (repoDef?.delegate === true) def.delegate = true;
     defs.set(id, def);
   }
   return defs;

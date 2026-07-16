@@ -98,10 +98,11 @@ export interface AgentDef {
   spawns?: string[];
   /**
    * Whether this agent may spawn subagents via the `agent` tool — the delegate
-   * gate (T-122). Absent/false launches the child with `--exclude-tools agent`,
-   * so a non-delegate subagent has no spawn/list/status surface at all; `spawns`
-   * (above) then further restricts a delegate's targets. This is a model-surface
-   * control (the child's tool set), not a security boundary.
+   * gate (T-122/T-128). The child's tool surface is its `tools:` allowlist, and
+   * `agent` survives in that list only when this is true — absent/false strips
+   * it, so a non-delegate subagent has no spawn/list/status surface at all;
+   * `spawns` (above) then further restricts a delegate's targets. This is a
+   * model-surface control (the child's tool set), not a security boundary.
    */
   delegate?: boolean;
   model?: string;

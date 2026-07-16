@@ -141,6 +141,11 @@ describe("subagents agentdefs", () => {
     expect(
       parseAgentDef("---\nname: boss\ndescription: d\ndelegate: false\n---\nlead", "boss").delegate,
     ).toBeUndefined();
+    // T-127: the orchestrator is the one roster role granted delegate.
+    expect(
+      parseAgentDef(readFileSync(join(repoAgentsDir(), "orchestrator.md"), "utf8"), "orchestrator")
+        .delegate,
+    ).toBe(true);
   });
 
   it("falls back to the filename when name is absent", () => {
@@ -746,6 +751,7 @@ const PARITY: Record<string, AgentDef> = {
     name: "orchestrator",
     description: "Coordinate a multi-step job by delegating the pieces to other agents",
     tools: ["read", "grep", "find", "agent"],
+    delegate: true,
     spawns: [
       "general",
       "planner",
@@ -1348,26 +1354,26 @@ describe("subagents child invocation", () => {
         model: "anthropic/claude-sonnet-5",
         effort: "high",
       }),
-      // Non-delegate (default) always trails with the T-122 spawn-gate exclusion.
+      // No `tools:` never inherits the full toolset — read-only default (T-128).
     ).toEqual([
       "--model",
       "anthropic/claude-sonnet-5",
       "--thinking",
       "high",
-      "--exclude-tools",
-      "agent",
+      "--tools",
+      "read,grep,find,ls",
     ]);
     expect(childArgs({ name: "x", description: "", prompt: "p" })).toEqual([
-      "--exclude-tools",
-      "agent",
+      "--tools",
+      "read,grep,find,ls",
     ]);
   });
 
-  it("emits --tools allowlist when the def restricts tools, omits it otherwise", () => {
+  it("always emits the --tools allowlist; tool-less defs get the read-only default (T-128)", () => {
     // A restricted def yields a real `--tools name,name` allowlist on the child.
     expect(
       childArgs({ name: "x", description: "", prompt: "p", tools: ["read", "grep", "find"] }),
-    ).toEqual(["--tools", "read,grep,find", "--exclude-tools", "agent"]);
+    ).toEqual(["--tools", "read,grep,find"]);
     // Combined with model/effort, tools trail the resolution flags.
     expect(
       childArgs({
@@ -1385,27 +1391,46 @@ describe("subagents child invocation", () => {
       "high",
       "--tools",
       "read,edit",
-      "--exclude-tools",
-      "agent",
     ]);
-    // omit = inherit: no `tools:` (or an empty list) means no allowlist flag.
-    expect(childArgs({ name: "x", description: "", prompt: "p" })).not.toContain("--tools");
+    // Allowlist-only: no `tools:` (or an empty list) falls back to the default
+    // read-only set — never Pi's full toolset, never a denylist flag.
+    expect(childArgs({ name: "x", description: "", prompt: "p" })).toEqual([
+      "--tools",
+      "read,grep,find,ls",
+    ]);
     expect(childArgs({ name: "x", description: "", prompt: "p", tools: [] })).toEqual([
-      "--exclude-tools",
-      "agent",
+      "--tools",
+      "read,grep,find,ls",
     ]);
   });
 
-  it("delegate:true keeps the agent tool; otherwise it is excluded (T-122)", () => {
-    // Delegate: no exclusion — this agent may spawn/list/status subagents.
-    expect(childArgs({ name: "x", description: "", prompt: "p", delegate: true })).toEqual([]);
+  it("agent survives the allowlist only under delegate:true (T-122/T-128)", () => {
+    // Delegate with agent in tools: the allowlist carries it through.
     expect(
-      childArgs({ name: "x", description: "", prompt: "p", delegate: true, tools: ["read"] }),
-    ).toEqual(["--tools", "read"]);
-    // Non-delegate: the agent tool is excluded even when the allowlist names it.
+      childArgs({
+        name: "x",
+        description: "",
+        prompt: "p",
+        delegate: true,
+        tools: ["read", "agent"],
+      }),
+    ).toEqual(["--tools", "read,agent"]);
+    // Delegate WITHOUT tools: default read-only set — delegate permits, tools grant.
+    expect(childArgs({ name: "x", description: "", prompt: "p", delegate: true })).toEqual([
+      "--tools",
+      "read,grep,find,ls",
+    ]);
+    // Non-delegate: agent is stripped from the allowlist even when named.
     expect(
       childArgs({ name: "x", description: "", prompt: "p", tools: ["agent", "read"] }),
-    ).toEqual(["--tools", "agent,read", "--exclude-tools", "agent"]);
+    ).toEqual(["--tools", "read"]);
+    // Stripping the only entry falls back to the default set, not an empty list.
+    expect(childArgs({ name: "x", description: "", prompt: "p", tools: ["agent"] })).toEqual([
+      "--tools",
+      "read,grep,find,ls",
+    ]);
+    // Never a denylist: no def shape produces --exclude-tools.
+    expect(childArgs({ name: "x", description: "", prompt: "p" })).not.toContain("--exclude-tools");
   });
 
   it("injects the spawns name-allowlist into the child prompt only when present", () => {
@@ -1462,9 +1487,10 @@ describe("subagents child invocation", () => {
         "openai-codex/gpt-5.6-sol",
         "--thinking",
         "high",
-        // T-122: a non-delegate def is launched without the agent tool.
-        "--exclude-tools",
-        "agent",
+        // T-128: allowlist-only — a tool-less def gets the read-only default
+        // (which never includes agent, so the T-122 gate holds).
+        "--tools",
+        "read,grep,find,ls",
       ]);
     } finally {
       if (previous === undefined) delete process.env["JARDOPI_SUBAGENT_CMD"];
@@ -2580,6 +2606,51 @@ describe("subagents worktree merge/prune — real git (T-121)", () => {
       expect(result.ok).toBe(true);
     } finally {
       rmSync(repo, { recursive: true, force: true });
+    }
+  });
+});
+
+// ── T-127/T-128: delegate gate verified over the real bundled roster ─────────
+
+/** The child's tool allowlist from its argv: the value after `--tools`, split. */
+function toolsOf(args: readonly string[]): string[] {
+  const at = args.indexOf("--tools");
+  if (at === -1 || args[at + 1] === undefined) return [];
+  return (args[at + 1] ?? "").split(",");
+}
+
+describe("delegate gate over the real roster (T-127/T-128)", () => {
+  it("general: no delegate, allowlist is exactly its read tool — no agent, no denylist", () => {
+    createHarness();
+    const defs = rosterAgentDefs();
+    const general = defs.get("general") as AgentDef;
+    expect(general).toBeDefined();
+    expect(general.delegate).not.toBe(true); // undefined or false — gated either way
+    const args = childArgs(general);
+    expect(args).toEqual(["--model", "anthropic/claude-sonnet-5", "--tools", "read"]);
+  });
+
+  it("orchestrator: delegate === true and agent survives in its allowlist", () => {
+    createHarness();
+    const defs = rosterAgentDefs();
+    const orchestrator = defs.get("orchestrator") as AgentDef;
+    expect(orchestrator).toBeDefined();
+    expect(orchestrator.delegate).toBe(true);
+    // The agent tool survives in its allowlist — it can actually spawn.
+    expect(toolsOf(childArgs(orchestrator))).toContain("agent");
+  });
+
+  it("every bundled role gets an explicit allowlist; only orchestrator's carries agent", () => {
+    createHarness();
+    const defs = rosterAgentDefs();
+    for (const id of ROLE_IDS) {
+      const def = defs.get(id) as AgentDef;
+      expect(def).toBeDefined();
+      const args = childArgs(def);
+      expect(args).not.toContain("--exclude-tools"); // allowlist-only, never a denylist
+      const tools = toolsOf(args);
+      expect(tools.length).toBeGreaterThan(0); // --tools always present
+      expect(tools.includes("agent")).toBe(id === "orchestrator");
     }
   });
 });
