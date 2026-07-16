@@ -469,8 +469,10 @@ describe("jardopi-permissions", () => {
         input: { command: 'bash -c "git checkout main"' },
       });
       expect(wrapped?.block).toBe(true);
-      expect(wrapped?.reason).toContain('ruleset "default"');
+      expect(wrapped?.reason).toContain('"default" permission policy');
       expect(wrapped?.reason).toContain("git checkout main");
+      // The deny text must steer the model away from working around the block.
+      expect(wrapped?.reason).toContain("do NOT retry");
       const chained = await h.emitToolCall({
         toolName: "bash",
         toolCallId: "t2",
@@ -498,7 +500,7 @@ describe("jardopi-permissions", () => {
         input: { command: "tee >(rm -rf /)" },
       });
       expect(evaded?.block).toBe(true);
-      expect(evaded?.reason).toContain('ruleset "default"');
+      expect(evaded?.reason).toContain('"default" permission policy');
     });
 
     it("chained commands are not allowed by a prefix allow rule", async () => {
@@ -562,7 +564,7 @@ describe("jardopi-permissions", () => {
         input: { command: "rm -rf /" },
       });
       expect(second?.block).toBe(true);
-      expect(second?.reason).toContain('ruleset "default"');
+      expect(second?.reason).toContain('"default" permission policy');
     });
 
     it("the global floor hard-denies a catastrophe even under a blanket allow (T-093)", async () => {
@@ -631,7 +633,7 @@ describe("jardopi-permissions", () => {
         input: { command: "git commit -m wip" },
       });
       expect(commit?.block).toBe(true);
-      expect(commit?.reason).toContain('ruleset "work"');
+      expect(commit?.reason).toContain('"work" permission policy');
       const db = await h.emitToolCall({
         toolName: "bash",
         toolCallId: "t2",
@@ -745,7 +747,7 @@ describe("jardopi-permissions", () => {
         input: { command: "git checkout main" },
       });
       expect(blocked?.block).toBe(true);
-      expect(blocked?.reason).toContain('ruleset "default"');
+      expect(blocked?.reason).toContain('"default" permission policy');
     });
 
     it("still enforces the catastrophic floor on the allow path for a subagent", async () => {

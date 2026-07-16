@@ -519,10 +519,21 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
       return undefined;
     }
     if (decision === "deny") {
-      const inner = denied !== undefined && denied !== query.command ? ` (\`${denied}\`)` : "";
+      // Model-facing deny text. The old phrasing ("blocked by …") read as an
+      // obstacle, so the model retried variants to route around it (T-171). This
+      // states plainly that the block is a deliberate user policy and that
+      // retrying/rephrasing/chaining is futile, redirecting to the user instead.
+      const matched =
+        denied !== undefined && denied !== query.command
+          ? ` The blocked segment is \`${denied}\`.`
+          : "";
       return {
         block: true,
-        reason: `blocked by jardopi-permissions (ruleset "${ruleset}"): ${describeQuery(query)}${inner}`,
+        reason:
+          `Denied by the user's "${ruleset}" permission policy: ${describeQuery(query)}.${matched}` +
+          " This is a deliberate user rule, not an error — do NOT retry, rephrase, or attempt to" +
+          " work around it (chained or scripted forms are also blocked). If the task requires this" +
+          " command, tell the user and ask them to run it or change the policy.",
       };
     }
 
