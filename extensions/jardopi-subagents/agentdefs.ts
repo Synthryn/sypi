@@ -270,6 +270,13 @@ function serializeToolsSpec(spec: ToolsSpec): string[] {
   return out;
 }
 
+/** Do two tool-name lists hold the same members (order-independent)? */
+function sameNames(a: readonly string[], b: readonly string[]): boolean {
+  if (a.length !== b.length) return false;
+  const set = new Set(a);
+  return b.every((name) => set.has(name));
+}
+
 /**
  * Rewrite ONLY the `tools:` field of a roster `.md` file's frontmatter, leaving
  * every other frontmatter line and the body byte-for-byte (T-168). `profile` is
@@ -282,7 +289,9 @@ function serializeToolsSpec(spec: ToolsSpec): string[] {
  *       - editing under the default profile → stays a flat list (`tools: …`).
  *       - editing under a non-default profile → converts to a map
  *         `{ base: <original list>, <profile>: newTools }`, capturing the
- *         profile override without disturbing the base.
+ *         profile override without disturbing the base — UNLESS `newTools`
+ *         holds the same names as the base, in which case it stays a flat list
+ *         (no pointless map, T-176).
  * Returns the full new file text, or undefined when `text` has no parseable
  * leading `---` frontmatter block (caller then leaves the file untouched).
  */
@@ -310,7 +319,14 @@ export function rewriteToolsFrontmatter(
   } else if (editingBase) {
     nextSpec = [...newTools];
   } else {
-    nextSpec = { base: Array.isArray(spec) ? [...spec] : [], [profile]: [...newTools] };
+    // Flat list / absent, editing a non-default profile. Only FORK into a
+    // per-profile map when the profile's tools actually differ from the base;
+    // an identical set stays a flat list — never a pointless `{ base, <profile> }`
+    // map whose two keys hold the same names (T-176).
+    const baseList = Array.isArray(spec) ? spec : [];
+    nextSpec = sameNames(baseList, newTools)
+      ? [...baseList]
+      : { base: [...baseList], [profile]: [...newTools] };
   }
 
   const serialized = serializeToolsSpec(nextSpec);

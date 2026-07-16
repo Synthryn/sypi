@@ -1,9 +1,11 @@
 /**
  * jardopi-subagents/cards — lifecycle note cards in the chat transcript (T-136).
  *
- * When a subagent is spawned / finishes / blocks on an approval / is merged, a
+ * When a subagent SETTLES — finishes, blocks on an approval, or is merged — a
  * small bordered card is appended to the transcript so the HUMAN sees the
- * lifecycle without digging through tool results. Cards ride Pi's custom-entry
+ * outcome without digging through tool results. Spawns are intentionally NOT
+ * carded (T-172): the below-editor live widget already shows them, and one card
+ * per running agent floods the transcript. Cards ride Pi's custom-entry
  * seam (`pi.appendEntry` + `pi.registerEntryRenderer`): entries render live in
  * interactive mode (`entry_appended` → `addCustomEntryToChat`) and are ignored
  * by `buildSessionContext`, so a card never enters the model's context and
@@ -25,14 +27,17 @@ import { type Fg, formatElapsed, statusColor, statusGlyph } from "./widget.ts";
 export const CARD_ENTRY = "jardopi.subagents.card";
 
 export type AgentCard =
-  | { kind: "spawned"; id: string; name: string; task: string }
   | {
       kind: "done";
       id: string;
       name: string;
       ok: boolean;
       elapsedMs: number;
-      /** First line of the child's captured final answer (T-130). */
+      /**
+       * The child's captured final answer (T-130), stored in FULL: collapsed the
+       * card shows only its first line; ctrl+o expands to the whole wrapped body
+       * (T-172), so the reader never has to leave the transcript.
+       */
       result?: string;
       /** Tokens the child consumed (input + output), when its stream was observed. */
       tokens?: number;
@@ -46,12 +51,6 @@ export type AgentCard =
 export type CardEmitter = (card: AgentCard) => void;
 
 const CardSchema = Type.Union([
-  Type.Object({
-    kind: Type.Literal("spawned"),
-    id: Type.String(),
-    name: Type.String(),
-    task: Type.String(),
-  }),
   Type.Object({
     kind: Type.Literal("done"),
     id: Type.String(),
@@ -95,7 +94,6 @@ export function formatTokens(tokens: number): string {
 
 /** The widget status a card kind maps onto (drives glyph + theme token). */
 function statusOf(card: AgentCard): AgentStatus {
-  if (card.kind === "spawned") return "running";
   if (card.kind === "blocked") return "needs-approval";
   if (card.kind === "merged") return "done";
   return card.ok ? "done" : "failed";
@@ -103,32 +101,92 @@ function statusOf(card: AgentCard): AgentStatus {
 
 /** The dim header tail after `subagent <name> (<id>) · `. */
 function metaOf(card: AgentCard): string {
-  if (card.kind === "spawned") return "spawned";
   if (card.kind === "blocked") return "needs approval";
   if (card.kind === "merged") return card.noop ? "merge no-op" : "merged";
   const base = `${card.ok ? "done" : "failed"} in ${formatElapsed(card.elapsedMs)}`;
   return card.tokens === undefined ? base : `${base} · ${formatTokens(card.tokens)}`;
 }
 
-/** The one payload row inside the frame, or undefined for a header-only card. */
-function bodyOf(card: AgentCard): string | undefined {
-  let text: string;
-  if (card.kind === "spawned") text = firstLine(card.task);
-  else if (card.kind === "blocked") text = firstLine(card.query);
-  else if (card.kind === "merged") {
-    text = card.noop
-      ? "nothing to merge — worktree pruned"
-      : "worktree changes folded into the working tree and pruned";
-  } else text = card.result === undefined ? "" : firstLine(card.result);
-  return text === "" ? undefined : text;
+/**
+ * Split one whitespace-free token into chunks each at most `max` columns wide
+ * (wide-char aware), so a long path/URL wraps rather than being truncated away.
+ */
+function hardChunks(token: string, max: number): string[] {
+  const chunks: string[] = [];
+  let chunk = "";
+  for (const ch of token) {
+    if (chunk !== "" && visibleWidth(chunk + ch) > max) {
+      chunks.push(chunk);
+      chunk = ch;
+    } else {
+      chunk += ch;
+    }
+  }
+  if (chunk !== "") chunks.push(chunk);
+  return chunks;
 }
 
-/** Follow-up ops hint woven into the bottom border, where one applies. */
-function hintOf(card: AgentCard): string | undefined {
-  if (card.kind === "spawned") return `agent op:status ${card.id} — progress`;
+/**
+ * Greedy word-wrap `text` to lines at most `width` columns (wide-char aware).
+ * Existing newlines are preserved as hard breaks (so paragraph structure
+ * survives) and tokens wider than `width` are hard-split, so the expanded body
+ * never overflows the frame — the whole answer stays readable.
+ */
+export function wrapText(text: string, width: number): string[] {
+  const max = Math.max(1, width);
+  const out: string[] = [];
+  for (const physical of text.split("\n")) {
+    let line = "";
+    for (const token of physical.split(/\s+/).filter((t) => t !== "")) {
+      const pieces = visibleWidth(token) > max ? hardChunks(token, max) : [token];
+      for (const piece of pieces) {
+        if (line === "") line = piece;
+        else if (visibleWidth(line) + 1 + visibleWidth(piece) <= max) line = `${line} ${piece}`;
+        else {
+          out.push(line);
+          line = piece;
+        }
+      }
+    }
+    out.push(line); // keep the physical line (empty ones preserve blank rows)
+  }
+  return out;
+}
+
+/**
+ * The payload rows inside the frame. Blocked/merged cards are one-liners; a
+ * done/failed card shows its result's FIRST line collapsed and the WHOLE
+ * wrapped answer when `expanded` (the ctrl+o inline reading path, T-172).
+ * `inner` is the frame's usable column count (the wrap target).
+ */
+function bodyLines(card: AgentCard, expanded: boolean, inner: number): string[] {
+  if (card.kind === "blocked") return firstLine(card.query) === "" ? [] : [firstLine(card.query)];
+  if (card.kind === "merged") {
+    return [
+      card.noop
+        ? "nothing to merge — worktree pruned"
+        : "worktree changes folded into the working tree and pruned",
+    ];
+  }
+  const result = card.result;
+  if (result === undefined || result.trim() === "") return [];
+  if (!expanded) return firstLine(result) === "" ? [] : [firstLine(result)];
+  return wrapText(result.replace(/\s+$/, ""), inner);
+}
+
+/**
+ * Follow-up hint woven into the bottom border, for done/failed cards only:
+ * ctrl+o toggles the inline expand (T-172), and an isolated agent still points
+ * at op:merge to fold its worktree in.
+ */
+function hintOf(card: AgentCard, expanded: boolean): string | undefined {
   if (card.kind !== "done") return undefined;
-  const status = `agent op:status ${card.id} — full answer`;
-  return card.isolated === true ? `${status} · op:merge ${card.id} — fold in` : status;
+  const parts: string[] = [];
+  if (card.result !== undefined && card.result.trim() !== "") {
+    parts.push(expanded ? "ctrl+o collapse" : "ctrl+o expand");
+  }
+  if (card.isolated === true) parts.push(`agent op:merge ${card.id} — fold in`);
+  return parts.length === 0 ? undefined : parts.join(" · ");
 }
 
 /**
@@ -163,15 +221,17 @@ function frame(
 
 /**
  * One lifecycle card as rendered lines: status glyph + name in the status's
- * theme token, meta dim, payload plain, borders dim. Lines are built to
- * `width` but NOT clamped here — the caller funnels through core `clampLines`
- * with the live terminal width (the repo invariant for custom components).
+ * theme token, meta dim, payload plain, borders dim. `expanded` (from the
+ * EntryRenderer's ctrl+o toggle) unfolds a done/failed card's full answer
+ * (T-172). Lines are built to `width` but NOT clamped here — the caller funnels
+ * through core `clampLines` with the live terminal width (the repo invariant
+ * for custom components).
  */
-export function renderCard(card: AgentCard, width: number, fg: Fg): string[] {
+export function renderCard(card: AgentCard, width: number, fg: Fg, expanded = false): string[] {
   const status = statusOf(card);
   const header =
     fg(statusColor(status), `${statusGlyph(status)} subagent ${card.name}`) +
     fg("dim", ` (${card.id}) · ${metaOf(card)}`);
-  const body = bodyOf(card);
-  return frame(header, body === undefined ? [] : [body], hintOf(card), width, fg);
+  const inner = Math.max(1, width - 4);
+  return frame(header, bodyLines(card, expanded, inner), hintOf(card, expanded), width, fg);
 }

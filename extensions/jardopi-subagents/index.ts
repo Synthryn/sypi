@@ -73,7 +73,7 @@ import {
   rosterDir,
 } from "./agentdefs.ts";
 import { createQuirkRegistry, readAuthMap } from "./auth.ts";
-import { CARD_ENTRY, type CardEmitter, firstLine, renderCard, validateCard } from "./cards.ts";
+import { CARD_ENTRY, type CardEmitter, renderCard, validateCard } from "./cards.ts";
 import { createDrilldown, extractAssistantText, extractTailLines } from "./drilldown.ts";
 import {
   type AgentHandle,
@@ -92,7 +92,13 @@ import {
   ROLE_IDS,
   rosterAgentDefs,
 } from "./roster.ts";
-import { editRole, rosterTableText, type ToolsEditor } from "./ui.ts";
+import {
+  editRole,
+  rosterTableText,
+  type ToolsEditor,
+  type ToolsPickResult,
+  type ToolsPickScope,
+} from "./ui.ts";
 import { registerUltracode } from "./ultracode.ts";
 import { type ChildAccount, parseUsageLine, UsageAccountant, type UsageReporter } from "./usage.ts";
 import { hasActive, hasRecentFinished, renderWidget } from "./widget.ts";
@@ -772,22 +778,43 @@ export function createAgentPicker(
 
 /** Rows visible at once in the tools toggle picker (T-168). */
 const TOOLS_TOGGLE_MAX_VISIBLE = 14;
-/** One-line key hint under the tools toggle list. */
-export const TOOLS_TOGGLE_HINT = "space toggle · enter save · esc cancel";
+
+/**
+ * The tools-toggle pane's title + hint lines, NAMING the scope it saves to
+ * (T-176): a role editing its `work` list must not read as editing tools
+ * globally. The base pane says so; a profile pane says its edits leave the base
+ * list untouched and offers `b` to jump to the base list.
+ */
+export function toolsToggleChrome(scope: ToolsPickScope): { title: string; hint: string[] } {
+  const title = scope.editingBase
+    ? `tools — ${scope.roleId} (base list)`
+    : `tools — ${scope.roleId} (${scope.profile} profile)`;
+  const scopeNote = scope.editingBase
+    ? "saves to the base list (all profiles)"
+    : `saves to the "${scope.profile}" list · base list unchanged`;
+  const keys = ["space toggle", "enter save"];
+  if (scope.canEditBase && !scope.editingBase) keys.push("b edit base list");
+  keys.push("esc cancel");
+  return { title, hint: [scopeNote, keys.join(" · ")] };
+}
 
 /**
  * A checkbox toggle list over `options` (T-168): space toggles the hovered row's
- * `[x]`/`[ ]`, enter resolves the checked list, esc cancels. Built on `SelectList`
- * (which has no native multi-select) — a toggle rebuilds the list with fresh
- * labels, preserving the cursor. Rendering is only exercised at runtime; the
- * write path is tested through the injected `pickTools` seam.
+ * `[x]`/`[ ]`, enter resolves the checked list, esc cancels. A scope-named title
+ * + hint ride above/below the list (T-176), and `b` jumps to editing the shared
+ * base list when the active profile isn't the base. Built on `SelectList` (which
+ * has no native multi-select) — a toggle rebuilds the list with fresh labels,
+ * preserving the cursor. Rendering is only exercised at runtime; the write path
+ * is tested through the injected `pickTools` seam.
  */
 export function createToolsToggle(
   options: readonly string[],
   checked: Set<string>,
+  scope: ToolsPickScope,
   listTheme: SelectListTheme,
-  done: (result: string[] | undefined) => void,
+  done: (result: ToolsPickResult) => void,
 ): Component {
+  const chrome = toolsToggleChrome(scope);
   let selectedIndex = 0;
   const build = (): SelectList => {
     const items: SelectItem[] = options.map((name) => ({
@@ -799,14 +826,15 @@ export function createToolsToggle(
     list.onSelectionChange = (item): void => {
       selectedIndex = options.indexOf(item.value);
     };
-    list.onCancel = (): void => done(undefined);
-    list.onSelect = (): void => done(options.filter((name) => checked.has(name)));
+    list.onCancel = (): void => done({ kind: "cancel" });
+    list.onSelect = (): void =>
+      done({ kind: "save", tools: options.filter((name) => checked.has(name)) });
     return list;
   };
   let list = build();
   return {
     render(width: number): string[] {
-      return clampLines([...list.render(width), TOOLS_TOGGLE_HINT], width);
+      return clampLines([chrome.title, ...list.render(width), ...chrome.hint], width);
     },
     handleInput(data: string): void {
       if (data === " ") {
@@ -816,6 +844,10 @@ export function createToolsToggle(
           else checked.add(item.value);
           list = build(); // relabel the toggled row, cursor preserved
         }
+        return;
+      }
+      if ((data === "b" || data === "B") && scope.canEditBase && !scope.editingBase) {
+        done({ kind: "editBase" });
         return;
       }
       list.handleInput(data);
@@ -837,11 +869,11 @@ function buildToolsEditor(pi: ExtensionAPI, ctx: ExtensionContext): ToolsEditor 
   return {
     knownTools: known === undefined ? [...BUILTIN_TOOL_NAMES] : [...known].toSorted(),
     markEdited: markRosterFileEdited,
-    pickTools: (options, checked) =>
-      ctx.ui.custom<string[] | undefined>(
+    pickTools: (options, checked, scope) =>
+      ctx.ui.custom<ToolsPickResult>(
         (_tui, _theme, _keybindings, done) =>
           boardWithSeparator(
-            createToolsToggle(options, new Set(checked), getSelectListTheme(), done),
+            createToolsToggle(options, new Set(checked), scope, getSelectListTheme(), done),
           ),
         { overlay: false },
       ),
@@ -1014,13 +1046,16 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
   const emitCard: CardEmitter = (card) => {
     pi.appendEntry(CARD_ENTRY, card);
   };
-  pi.registerEntryRenderer(CARD_ENTRY, (entry, _options, theme) => {
+  pi.registerEntryRenderer(CARD_ENTRY, (entry, options, theme) => {
     const card = validateCard(entry.data);
     if (card === undefined) return undefined;
+    // ctrl+o re-invokes this factory with options.expanded flipped (the host
+    // rebuilds the component), so a done/failed card unfolds its full answer.
+    const expanded = options.expanded;
     return {
       render: (width: number): string[] =>
         clampLines(
-          renderCard(card, width, (color, text) => theme.fg(color, text)),
+          renderCard(card, width, (color, text) => theme.fg(color, text), expanded),
           width,
         ),
       invalidate: (): void => {
@@ -1086,7 +1121,8 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
       }
     },
     // T-136: the done/failed card — emitted the moment a child's wait resolves,
-    // carrying the T-130 result's first line and the child's token count.
+    // carrying the child's token count and (T-172) the FULL T-130 result so
+    // ctrl+o can expand the whole answer inline; collapsed shows its first line.
     onFinish: (record, outcome): void => {
       emitCard({
         kind: "done",
@@ -1094,7 +1130,7 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
         name: record.name,
         ok: outcome.ok,
         elapsedMs: Math.max(0, Date.now() - record.startedAt),
-        ...(outcome.result === undefined ? {} : { result: firstLine(outcome.result) }),
+        ...(outcome.result === undefined ? {} : { result: outcome.result }),
         ...(outcome.tokens === undefined ? {} : { tokens: outcome.tokens }),
         ...(record.isolated === true ? { isolated: true } : {}),
       });
@@ -1195,8 +1231,9 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
       }
     }
     const record = await managerFor(ctx).spawn(spawnDef, task, { worktree });
-    // T-136: the spawned card (task first line) lands in the transcript.
-    emitCard({ kind: "spawned", id: record.id, name: record.name, task: record.task });
+    // T-172: no spawn card — the below-editor live widget already shows the new
+    // agent; carding every spawn floods the transcript. A card lands only when
+    // the agent SETTLES (done/failed/blocked/merged).
     return record;
   };
 

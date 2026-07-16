@@ -86,6 +86,8 @@ import {
   parseModelKey,
   rosterTableText,
   type ToolsEditor,
+  type ToolsPickResult,
+  type ToolsPickScope,
 } from "./ui.ts";
 import { ORCHESTRATION_DIRECTIVE, registerUltracode, ULTRACODE_ENTRY } from "./ultracode.ts";
 import {
@@ -107,6 +109,7 @@ import extension, {
   buildChildPrompt,
   childArgs,
   createAgentPicker,
+  createToolsToggle,
   DEFAULT_AGENT,
   launchChild,
   loadAllDefs,
@@ -120,6 +123,7 @@ import extension, {
   seedRoster,
   type SubagentControlHooks,
   type SubagentWiring,
+  toolsToggleChrome,
 } from "./index.ts";
 
 const DEF_MD = `---
@@ -2392,7 +2396,44 @@ describe("rewriteToolsFrontmatter (T-168)", () => {
       rewriteToolsFrontmatter("just a body, no frontmatter", "personal", ["read"]),
     ).toBeUndefined();
   });
+
+  // ── T-176 ──────────────────────────────────────────────────────────────────
+
+  it("keeps a flat list flat (no map) when a profile edit matches the base set", () => {
+    const text = "---\nname: quick\ndescription: d\ntools: read, edit\n---\n\nBody.\n";
+    // Editing under `work` but landing on the SAME names as the flat base must
+    // NOT fork into a pointless `{ base, work }` map — it stays flat.
+    expect(rewriteToolsFrontmatter(text, "work", ["edit", "read"])).toBe(text);
+  });
+
+  it("round-trips a flat list with an UNKNOWN tool without injecting or reordering", () => {
+    // The reported defect: quick.md's flat `tools: read, edit, altasian` (a
+    // bogus tool), edited under `work` to drop the bogus one. The base key must
+    // hold the ORIGINAL list verbatim — the rewrite never injects an `edit` or
+    // reorders; the "stray" entry was pre-existing, not added here (T-176).
+    const text = "---\nname: quick\ndescription: d\ntools: read, edit, altasian\n---\n\nBody.\n";
+    expect(rewriteToolsFrontmatter(text, "work", ["read", "edit"])).toBe(
+      "---\nname: quick\ndescription: d\ntools:\n  base: read, edit, altasian\n" +
+        "  work: read, edit\n---\n\nBody.\n",
+    );
+    // And a base edit that keeps the same set leaves the flat line byte-identical.
+    expect(rewriteToolsFrontmatter(text, "personal", ["read", "edit", "altasian"])).toBe(text);
+  });
+
+  it("edits the base key directly, removing a tool from every profile", () => {
+    // From the forked map, editing the base scope drops `altasian` everywhere.
+    const forked =
+      "---\nname: quick\ndescription: d\ntools:\n  base: read, edit, altasian\n" +
+      "  work: read, edit\n---\n\nBody.\n";
+    expect(rewriteToolsFrontmatter(forked, "personal", ["read", "edit"])).toBe(
+      "---\nname: quick\ndescription: d\ntools:\n  base: read, edit\n" +
+        "  work: read, edit\n---\n\nBody.\n",
+    );
+  });
 });
+
+/** A pickTools "save" outcome (T-176 discriminated result). */
+const save = (tools: string[]): ToolsPickResult => ({ kind: "save", tools });
 
 describe("editRole tools row (T-168)", () => {
   const KNOWN = [
@@ -2415,7 +2456,7 @@ describe("editRole tools row (T-168)", () => {
     const marked: string[] = [];
     const editor: ToolsEditor = {
       knownTools: KNOWN,
-      pickTools: async () => [...KNOWN],
+      pickTools: async () => save([...KNOWN]),
       markEdited: (fileName) => marked.push(fileName),
       ...overrides,
     };
@@ -2425,7 +2466,7 @@ describe("editRole tools row (T-168)", () => {
   it("rewrites general.md's work tools, marks the file edited, and confirms", async () => {
     const h = createHarness();
     seedRoster();
-    const { editor, marked } = toolsEditor({ pickTools: async () => ["read", "web"] });
+    const { editor, marked } = toolsEditor({ pickTools: async () => save(["read", "web"]) });
     h.queueSelect("tools");
     await editRole(h.ctx, "work", "general", editor);
     const parsed = parseAgentDef(readFileSync(join(rosterDir(), "general.md"), "utf8"), "general");
@@ -2457,7 +2498,7 @@ describe("editRole tools row (T-168)", () => {
       knownTools: ["read", "grep", "find", "ls", "bash", "edit", "write", "web", "tasks"],
       pickTools: async (options, checked) => {
         offered = options;
-        return [...checked]; // keep everything, including the unknown tools
+        return save([...checked]); // keep everything, including the unknown tools
       },
     });
     h.queueSelect("tools");
@@ -2472,7 +2513,9 @@ describe("editRole tools row (T-168)", () => {
     const h = createHarness();
     seedRoster();
     const before = readFileSync(join(rosterDir(), "reviewer.md"), "utf8");
-    const { editor, marked } = toolsEditor({ pickTools: async (_o, checked) => [...checked] });
+    const { editor, marked } = toolsEditor({
+      pickTools: async (_o, checked) => save([...checked]),
+    });
     h.queueSelect("tools");
     await editRole(h.ctx, "personal", "reviewer", editor);
     expect(readFileSync(join(rosterDir(), "reviewer.md"), "utf8")).toBe(before);
@@ -2483,7 +2526,7 @@ describe("editRole tools row (T-168)", () => {
     const h = createHarness();
     seedRoster();
     const { editor } = toolsEditor({
-      pickTools: async () => ["read"], // quick.md ships read, edit — this is a real change
+      pickTools: async () => save(["read"]), // quick.md ships read, edit — this is a real change
       markEdited: markRosterFileEdited,
     });
     h.queueSelect("tools");
@@ -2503,6 +2546,153 @@ describe("editRole tools row (T-168)", () => {
     h.queueSelect("tools");
     await editRole(h.ctx, "personal", "reviewer");
     expect(readFileSync(join(rosterDir(), "reviewer.md"), "utf8")).toBe(before);
+  });
+
+  // ── T-176: scope naming + base-edit path ──────────────────────────────────
+
+  it("names the scope it saves to and offers the base jump from a profile pane", async () => {
+    const h = createHarness();
+    seedRoster();
+    let scope: ToolsPickScope | undefined;
+    const { editor } = toolsEditor({
+      pickTools: async (_o, checked, s) => {
+        scope = s;
+        return save([...checked]);
+      },
+    });
+    h.queueSelect("tools");
+    await editRole(h.ctx, "work", "quick", editor);
+    // Editing under `work`: the pane is scoped to work and can jump to base.
+    expect(scope).toMatchObject({
+      roleId: "quick",
+      profile: "work",
+      editingBase: false,
+      canEditBase: true,
+    });
+  });
+
+  it("does not offer the base jump when the active profile IS the base", async () => {
+    const h = createHarness();
+    seedRoster();
+    let scope: ToolsPickScope | undefined;
+    const { editor } = toolsEditor({
+      pickTools: async (_o, checked, s) => {
+        scope = s;
+        return save([...checked]);
+      },
+    });
+    h.queueSelect("tools");
+    await editRole(h.ctx, "personal", "reviewer", editor);
+    expect(scope).toMatchObject({ editingBase: false, canEditBase: false });
+  });
+
+  it("switches to the base list and edits it everywhere on a flat def (T-176)", async () => {
+    const h = createHarness();
+    seedRoster();
+    const scopes: ToolsPickScope[] = [];
+    let call = 0;
+    const { editor, marked } = toolsEditor({
+      pickTools: async (_o, checked, scope) => {
+        scopes.push(scope);
+        if (call++ === 0) return { kind: "editBase" };
+        // base pane: drop `edit` from quick.md's shared flat list.
+        return save([...checked].filter((tool) => tool !== "edit"));
+      },
+    });
+    h.queueSelect("tools");
+    await editRole(h.ctx, "work", "quick", editor);
+    // First pane = work profile; second = the base list (after `b`).
+    expect(scopes[0]).toMatchObject({ profile: "work", editingBase: false });
+    expect(scopes[1]).toMatchObject({ profile: "personal", editingBase: true });
+    const parsed = parseAgentDef(readFileSync(join(rosterDir(), "quick.md"), "utf8"), "quick");
+    // A flat def stays flat and the removal applies to EVERY profile.
+    expect(parsed.tools).toEqual(["read"]);
+    expect(resolveTools(parsed.tools, "work")).toEqual(["read"]);
+    expect(marked).toEqual(["quick.md"]);
+    expect(h.notifications.some((n) => n.message.includes("quick tools -> read (base list)"))).toBe(
+      true,
+    );
+  });
+
+  it("cancelling the pane writes nothing", async () => {
+    const h = createHarness();
+    seedRoster();
+    const before = readFileSync(join(rosterDir(), "quick.md"), "utf8");
+    const { editor, marked } = toolsEditor({ pickTools: async () => ({ kind: "cancel" }) });
+    h.queueSelect("tools");
+    await editRole(h.ctx, "work", "quick", editor);
+    expect(readFileSync(join(rosterDir(), "quick.md"), "utf8")).toBe(before);
+    expect(marked).toEqual([]);
+  });
+});
+
+describe("toolsToggleChrome (T-176)", () => {
+  it("names the profile scope and offers the base jump", () => {
+    const { title, hint } = toolsToggleChrome({
+      roleId: "quick",
+      profile: "work",
+      editingBase: false,
+      canEditBase: true,
+    });
+    expect(title).toBe("tools — quick (work profile)");
+    const hintText = hint.join("\n");
+    expect(hintText).toContain('saves to the "work" list · base list unchanged');
+    expect(hintText).toContain("b edit base list");
+  });
+
+  it("names the base scope and drops the base jump", () => {
+    const { title, hint } = toolsToggleChrome({
+      roleId: "quick",
+      profile: "personal",
+      editingBase: true,
+      canEditBase: true,
+    });
+    expect(title).toBe("tools — quick (base list)");
+    const hintText = hint.join("\n");
+    expect(hintText).toContain("saves to the base list (all profiles)");
+    expect(hintText).not.toContain("b edit base list");
+  });
+});
+
+describe("createToolsToggle (T-176)", () => {
+  const workScope: ToolsPickScope = {
+    roleId: "quick",
+    profile: "work",
+    editingBase: false,
+    canEditBase: true,
+  };
+
+  it("renders the scope title/hint and resolves editBase on `b`", () => {
+    let result: ToolsPickResult | undefined;
+    const toggle = createToolsToggle(
+      ["read", "edit"],
+      new Set(["read"]),
+      workScope,
+      FAKE_LIST_THEME,
+      (r) => {
+        result = r;
+      },
+    );
+    const text = toggle.render(60).join("\n");
+    expect(text).toContain("tools — quick (work profile)");
+    expect(text).toContain('saves to the "work" list');
+    toggle.handleInput?.("b");
+    expect(result).toEqual({ kind: "editBase" });
+  });
+
+  it("does not treat `b` as a scope switch when already editing base", () => {
+    let result: ToolsPickResult | undefined;
+    const toggle = createToolsToggle(
+      ["read", "edit"],
+      new Set(["read", "edit"]),
+      { roleId: "quick", profile: "personal", editingBase: true, canEditBase: true },
+      FAKE_LIST_THEME,
+      (r) => {
+        result = r;
+      },
+    );
+    toggle.handleInput?.("b");
+    expect(result).toBeUndefined();
   });
 });
 
@@ -3744,18 +3934,16 @@ function cardWiring(outcome: { ok: boolean; result?: string; tokens?: number }):
 }
 
 describe("subagents lifecycle cards (T-136)", () => {
-  it("emits a spawned card on op:spawn without sending any message", async () => {
+  it("emits NO card on op:spawn — the live widget shows spawns (T-172)", async () => {
     const h = createHarness();
     registerSubagents(h.pi, testWiring());
     await h.callTool("agent", { op: "spawn", name: "reviewer", task: "review diff\nmore detail" });
-    expect(cardsOf(h)).toEqual([
-      { kind: "spawned", id: "agent-1", name: "reviewer", task: "review diff\nmore detail" },
-    ]);
-    // Display-only: no sendMessage / sendUserMessage, so no turn is triggered.
+    // A card lands only when the agent settles, never on spawn — no transcript spam.
+    expect(cardsOf(h)).toEqual([]);
     expect(h.sentMessages).toEqual([]);
   });
 
-  it("emits a done card with the result's first line and token count", async () => {
+  it("emits a done card carrying the FULL result and token count (T-172)", async () => {
     const h = createHarness();
     registerSubagents(
       h.pi,
@@ -3768,12 +3956,13 @@ describe("subagents lifecycle cards (T-136)", () => {
     await h.callTool("agent", { op: "spawn", name: "reviewer", task: "rename" });
     await tick();
     const done = cardsOf(h).find((card) => card.kind === "done");
+    // The whole answer is stored (not just the first line) so ctrl+o can expand it.
     expect(done).toMatchObject({
       kind: "done",
       id: "agent-1",
       name: "reviewer",
       ok: true,
-      result: "Renamed newToken → mintToken (manager.ts, 3 sites).",
+      result: "Renamed newToken → mintToken (manager.ts, 3 sites).\nTests green.",
       tokens: 8_100,
     });
     expect(h.sentMessages).toEqual([]);
@@ -3871,7 +4060,7 @@ describe("subagents lifecycle cards (T-136)", () => {
 const plainFg: Fg = (_color, text) => text;
 
 describe("subagents card rendering (T-136)", () => {
-  it("renders the done card: glyph header, result line, op hints in the frame", () => {
+  it("renders the collapsed done card: glyph header, first result line, ctrl+o + merge hints", () => {
     const rows = renderCard(
       {
         kind: "done",
@@ -3879,7 +4068,7 @@ describe("subagents card rendering (T-136)", () => {
         name: "quick",
         ok: true,
         elapsedMs: 42_000,
-        result: "Renamed newToken → mintToken (manager.ts, 3 sites).",
+        result: "Renamed newToken → mintToken (manager.ts, 3 sites).\nAll tests pass.",
         tokens: 8_100,
         isolated: true,
       },
@@ -3888,8 +4077,11 @@ describe("subagents card rendering (T-136)", () => {
     );
     const text = rows.join("\n");
     expect(text).toContain("subagent quick (agent-3) · done in 42s · 8.1k tok");
+    // Collapsed shows only the FIRST line of the result.
     expect(text).toContain("Renamed newToken → mintToken (manager.ts, 3 sites).");
-    expect(text).toContain("agent op:status agent-3 — full answer");
+    expect(text).not.toContain("All tests pass.");
+    // ctrl+o is the inline reading path (T-172); merge hint survives for isolated agents.
+    expect(text).toContain("ctrl+o expand");
     expect(text).toContain("op:merge agent-3 — fold in");
     expect(rows[0]?.startsWith("╭")).toBe(true);
     expect(rows.at(-1)?.startsWith("╰")).toBe(true);
@@ -3897,25 +4089,47 @@ describe("subagents card rendering (T-136)", () => {
     for (const row of rows) expect(visibleWidth(row)).toBe(80);
   });
 
-  it("keeps every row within a narrow width, truncating overflow", () => {
+  it("expands the done card to the FULL wrapped answer on ctrl+o (T-172)", () => {
+    const result = [
+      "Renamed newToken → mintToken (manager.ts, 3 sites).",
+      "",
+      "Also updated the caller in index.ts and refreshed the snapshot tests so",
+      "the whole suite stays green.",
+    ].join("\n");
     const rows = renderCard(
-      { kind: "spawned", id: "agent-1", name: "bulk", task: "x".repeat(200) },
-      30,
+      { kind: "done", id: "agent-3", name: "quick", ok: true, elapsedMs: 42_000, result },
+      80,
       plainFg,
+      true,
     );
-    for (const row of rows) expect(visibleWidth(row)).toBe(30);
-    expect(rows.join("")).toContain("…");
+    const text = rows.join("\n");
+    // The whole answer is visible, not just the first line.
+    expect(text).toContain("Renamed newToken → mintToken (manager.ts, 3 sites).");
+    expect(text).toContain("the whole suite stays green.");
+    expect(text).toContain("ctrl+o collapse");
+    for (const row of rows) expect(visibleWidth(row)).toBe(80);
   });
 
-  it("labels spawned, blocked, and merge no-op cards", () => {
-    const spawned = renderCard(
-      { kind: "spawned", id: "agent-1", name: "quick", task: "fix the flag" },
-      60,
+  it("keeps every row within a narrow width, hard-wrapping the expanded body", () => {
+    const rows = renderCard(
+      {
+        kind: "done",
+        id: "agent-1",
+        name: "bulk",
+        ok: true,
+        elapsedMs: 1_000,
+        result: "x".repeat(200),
+      },
+      30,
       plainFg,
-    ).join("\n");
-    expect(spawned).toContain("· spawned");
-    expect(spawned).toContain("fix the flag");
-    expect(spawned).toContain("agent op:status agent-1 — progress");
+      true,
+    );
+    for (const row of rows) expect(visibleWidth(row)).toBe(30);
+    // The 200-char token is spread across body rows, never truncated to one "…".
+    expect(rows.length).toBeGreaterThan(3);
+  });
+
+  it("labels blocked and merge no-op cards", () => {
     const blocked = renderCard(
       { kind: "blocked", id: "agent-2", name: "execution", query: "`rm -rf build`" },
       60,
@@ -3939,7 +4153,10 @@ describe("subagents card rendering (T-136)", () => {
   });
 
   it("gates card data from disk through the schema", () => {
-    expect(validateCard({ kind: "spawned", id: "a", name: "n", task: "t" })).toBeDefined();
+    expect(validateCard({ kind: "merged", id: "a", name: "n", noop: false })).toBeDefined();
+    // The retired spawn card (T-172) no longer validates — an old session's
+    // persisted spawn entry simply stops rendering.
+    expect(validateCard({ kind: "spawned", id: "a", name: "n", task: "t" })).toBeUndefined();
     expect(validateCard({ kind: "done", id: "a" })).toBeUndefined();
     expect(validateCard("junk")).toBeUndefined();
   });

@@ -20,7 +20,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { activeProfile } from "../../core/index.ts";
+import { activeProfile, DEFAULT_PROFILE } from "../../core/index.ts";
 import {
   EFFORT_LEVELS,
   type FallbackStep,
@@ -28,6 +28,7 @@ import {
   resolveTools,
   rewriteToolsFrontmatter,
   rosterDir,
+  type ToolsSpec,
 } from "./agentdefs.ts";
 import { type AuthMap, gateOfferedModels, providerAuthed, readAuthMap } from "./auth.ts";
 import {
@@ -78,19 +79,46 @@ export function offeredModelKeys(
 }
 
 /**
+ * Which list a tools-toggle pane is editing (T-176), so the pane can NAME its
+ * scope instead of silently saving to one profile. `profile` is the list the
+ * save lands in (`DEFAULT_PROFILE` = the shared base list); `editingBase` marks
+ * the base pane; `canEditBase` enables the "edit base list" affordance (offered
+ * only when the active profile is not the base, so removing a tool everywhere
+ * is one keystroke away).
+ */
+export interface ToolsPickScope {
+  roleId: string;
+  profile: string;
+  editingBase: boolean;
+  canEditBase: boolean;
+}
+
+/**
+ * The outcome of a tools-toggle pane (T-176): save the checked set, switch to
+ * editing the shared base list, or cancel. A discriminated result (not a bare
+ * `string[] | undefined`) so "edit base" is unambiguous from an empty save.
+ */
+export type ToolsPickResult =
+  | { kind: "save"; tools: string[] }
+  | { kind: "editBase" }
+  | { kind: "cancel" };
+
+/**
  * The tool-allowlist editing seam (T-168), injected from index.ts where the TUI
  * primitives + seed sidecar live. `knownTools` is the offered toggle set (live
  * registry ∪ builtins); `pickTools` runs the toggle picker (pre-checked from
- * `checked`) and resolves the chosen list or undefined on cancel; `markEdited`
- * anchors the file in the seed sidecar after a write. Absent = the `tools` row
- * is hidden (the legacy `editRoster` path + tests that don't drive tools).
+ * `checked`, its title/hint naming `scope`) and resolves a `ToolsPickResult`;
+ * `markEdited` anchors the file in the seed sidecar after a write. Absent = the
+ * `tools` row is hidden (the legacy `editRoster` path + tests that don't drive
+ * tools).
  */
 export interface ToolsEditor {
   knownTools: readonly string[];
   pickTools: (
     options: readonly string[],
     checked: readonly string[],
-  ) => Promise<string[] | undefined>;
+    scope: ToolsPickScope,
+  ) => Promise<ToolsPickResult>;
   markEdited: (fileName: string) => void;
 }
 
@@ -102,11 +130,31 @@ function sameTools(a: readonly string[], b: readonly string[]): boolean {
 }
 
 /**
- * Edit the role's `tools:` allowlist for `profile` (T-168): toggle the known
- * tools (any already-declared tool the live registry doesn't know is still
- * offered, pre-checked, so a save never silently drops it), then rewrite the
- * roster `.md` frontmatter and anchor the file in the seed sidecar. A no-op
- * change writes nothing.
+ * The pre-checked list a scope shows: the shared base list itself when editing
+ * base (the flat list, or a map's `base` key) — resolved directly, NOT via
+ * `resolveTools(DEFAULT_PROFILE)`, which would fall to an explicit `personal`
+ * key if one existed — else the active profile's resolved list (T-176).
+ */
+function currentToolsFor(
+  tools: ToolsSpec | undefined,
+  profile: string,
+  editingBase: boolean,
+): string[] {
+  if (editingBase) {
+    if (tools === undefined) return [];
+    return Array.isArray(tools) ? [...tools] : [...(tools["base"] ?? [])];
+  }
+  return resolveTools(tools, profile) ?? [];
+}
+
+/**
+ * Edit the role's `tools:` allowlist (T-168, scope-named per T-176): toggle the
+ * known tools (any already-declared tool the live registry doesn't know is
+ * still offered, pre-checked, so a save never silently drops it), then rewrite
+ * the roster `.md` frontmatter and anchor the file in the seed sidecar. The
+ * pane names the scope it saves to; from a non-base profile the user can switch
+ * to editing the shared base list (to remove a tool everywhere) without leaving
+ * the pane. A no-op change writes nothing.
  */
 async function editRoleTools(
   ctx: ExtensionContext,
@@ -123,31 +171,49 @@ async function editRoleTools(
     ctx.ui.notify(`roster: ${fileName} not found — cannot edit tools`, "error");
     return;
   }
-  let current: string[];
+  let spec: ToolsSpec | undefined;
   try {
-    current = resolveTools(parseAgentDef(text, roleId).tools, profile) ?? [];
+    spec = parseAgentDef(text, roleId).tools;
   } catch {
     ctx.ui.notify(`roster: ${fileName} has malformed frontmatter — cannot edit tools`, "error");
     return;
   }
-  const options = [...current, ...editor.knownTools.filter((tool) => !current.includes(tool))];
-  const chosen = await editor.pickTools(options, current);
-  if (chosen === undefined) return;
-  if (sameTools(chosen, current)) {
-    ctx.ui.notify(`roster: ${roleId} tools unchanged`, "info");
+  const canEditBase = profile !== DEFAULT_PROFILE;
+  let editingBase = false;
+  for (;;) {
+    const scopeProfile = editingBase ? DEFAULT_PROFILE : profile;
+    const current = currentToolsFor(spec, scopeProfile, editingBase);
+    const options = [...current, ...editor.knownTools.filter((tool) => !current.includes(tool))];
+    const result = await editor.pickTools(options, current, {
+      roleId,
+      profile: scopeProfile,
+      editingBase,
+      canEditBase,
+    });
+    if (result.kind === "cancel") return;
+    if (result.kind === "editBase") {
+      editingBase = true;
+      continue;
+    }
+    const chosen = result.tools;
+    const scopeLabel = editingBase ? "base list" : `profile ${scopeProfile}`;
+    if (sameTools(chosen, current)) {
+      ctx.ui.notify(`roster: ${roleId} tools unchanged (${scopeLabel})`, "info");
+      return;
+    }
+    const next = rewriteToolsFrontmatter(text, scopeProfile, chosen);
+    if (next === undefined) {
+      ctx.ui.notify(`roster: ${fileName} could not be rewritten — left untouched`, "error");
+      return;
+    }
+    writeFileSync(path, next);
+    editor.markEdited(fileName);
+    ctx.ui.notify(
+      `roster: ${roleId} tools -> ${chosen.length === 0 ? "(none)" : chosen.join(", ")} (${scopeLabel})`,
+      "info",
+    );
     return;
   }
-  const next = rewriteToolsFrontmatter(text, profile, chosen);
-  if (next === undefined) {
-    ctx.ui.notify(`roster: ${fileName} could not be rewritten — left untouched`, "error");
-    return;
-  }
-  writeFileSync(path, next);
-  editor.markEdited(fileName);
-  ctx.ui.notify(
-    `roster: ${roleId} tools -> ${chosen.length === 0 ? "(none)" : chosen.join(", ")} (profile ${profile})`,
-    "info",
-  );
 }
 
 export async function editRole(
