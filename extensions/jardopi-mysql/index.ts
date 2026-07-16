@@ -48,6 +48,14 @@ import { checkSql, envOf, hostLooksProd, isAllowed } from "./gate.ts";
 /** Credential-store service name. Also the keyring "service" for every entry. */
 const SERVICE = "jardopi-mysql";
 
+/** Credential-store account for a connection's optional SSH password, kept
+ * distinct from its MySQL password (keyed by the bare connection name). Stored
+ * for the future tunnelling path — db.ts connects directly today (T-165) — so
+ * the SSH secret, like the SSH metadata, never touches disk. */
+function sshAccount(name: string): string {
+  return `${name}#ssh`;
+}
+
 /**
  * Menu labels. Exported because the tests select by the exact string the user
  * sees — a test that clicks a label the UI does not render is a test of nothing.
@@ -62,6 +70,10 @@ export const DONE = " Done";
 export const TEST = "Test connection";
 export const TABLES = "List tables";
 export const SET_PASSWORD = "Set password";
+/** Stable row value for the default-schema row; its label is dynamic. */
+export const SET_SCHEMA = "Default schema";
+/** Picker row that persists a deliberate schema-less choice (T-174). */
+export const SCHEMA_NONE = "(none — no default)";
 export const UNLOCK = "Unlock prod for 30 min";
 export const LOCK_ONE = "Lock now";
 export const REMOVE = " Remove connection";
@@ -155,6 +167,25 @@ export function quoteIdent(name: string): string {
 /** A table name we are willing to interpolate. Anything else is refused. */
 export function isPlainIdent(name: string): boolean {
   return /^[A-Za-z0-9_$]+$/.test(name);
+}
+
+/** MySQL's server-managed schemas. Real user data never lives here, so the
+ * default-schema picker lists them last rather than first (T-174). */
+const SYSTEM_SCHEMAS: ReadonlySet<string> = new Set([
+  "information_schema",
+  "performance_schema",
+  "mysql",
+  "sys",
+]);
+
+/** Order discovered database names for the picker: user schemas first (in the
+ * order the server returned them), the four system schemas last. Matching is
+ * case-insensitive, since database-name case sensitivity is filesystem-dependent. */
+export function orderSchemas(dbs: readonly string[]): string[] {
+  const user: string[] = [];
+  const system: string[] = [];
+  for (const db of dbs) (SYSTEM_SCHEMAS.has(db.toLowerCase()) ? system : user).push(db);
+  return [...user, ...system];
 }
 
 /** Expand a leading `~` to the user's home directory. Idempotent on absolute
@@ -276,7 +307,7 @@ function notifyStatus(c: CommandCtx): void {
     const conn = config.connections?.[n];
     return conn === undefined
       ? n
-      : `${n}  [${envOf(n) ?? "UNPREFIXED"}]  ${conn.user}@${conn.host}/${conn.schema}`;
+      : `${n}  [${envOf(n) ?? "UNPREFIXED"}]  ${conn.user}@${conn.host}/${conn.schema ?? "(no schema)"}`;
   });
   c.ui.notify(`MySQL connections:\n${lines.join("\n")}`, "info");
 }
@@ -310,6 +341,7 @@ export type ConnAction =
   | { readonly kind: "test" }
   | { readonly kind: "tables" }
   | { readonly kind: "setPassword" }
+  | { readonly kind: "setSchema" }
   | { readonly kind: "unlock" }
   | { readonly kind: "lock" }
   | { readonly kind: "remove" }
@@ -370,12 +402,22 @@ export function mainBoardRows(
 export function connectionBoardRows(opts: {
   readonly isProd: boolean;
   readonly unlocked: boolean;
+  readonly schemaLabel?: string | undefined;
 }): BoardRow<ConnAction>[] {
   const rows: BoardRow<ConnAction>[] = [
     { item: { value: TEST, label: TEST }, action: { kind: "test" } },
     { item: { value: TABLES, label: TABLES }, action: { kind: "tables" } },
     { item: { value: SET_PASSWORD, label: SET_PASSWORD }, action: { kind: "setPassword" } },
   ];
+  // The default-schema picker enumerates databases via SHOW DATABASES — never
+  // offered on prod, where that would defeat the allowlist that keeps other
+  // databases out of reach (T-174).
+  if (!opts.isProd) {
+    rows.push({
+      item: { value: SET_SCHEMA, label: opts.schemaLabel ?? SET_SCHEMA },
+      action: { kind: "setSchema" },
+    });
+  }
   if (opts.isProd) {
     rows.push(
       opts.unlocked
@@ -433,6 +475,43 @@ export function createConnectionBoard(
   const byValue = new Map<string, ConnAction>(rows.map((r) => [r.item.value, r.action] as const));
   list.onSelect = (item): void => {
     done(byValue.get(item.value) ?? { kind: "back" });
+  };
+  list.onCancel = (): void => {
+    done(undefined);
+  };
+  return {
+    render(width: number): string[] {
+      return clampLines([title, ...list.render(width)], width);
+    },
+    handleInput(data: string): void {
+      list.handleInput(data);
+    },
+    invalidate(): void {
+      list.invalidate();
+    },
+  };
+}
+
+/**
+ * The default-schema picker board (T-174): a titled `SelectList` of database
+ * names whose Enter resolves the chosen value (a schema name or {@link
+ * SCHEMA_NONE}) and whose Esc resolves `undefined`. Same anchored Convention-A
+ * shape as {@link createConnectionBoard}, but rows carry plain string values.
+ */
+export function createSchemaBoard(
+  title: string,
+  values: readonly string[],
+  listTheme: SelectListTheme,
+  done: (result: string | undefined) => void,
+): Component {
+  const list = new SelectList(
+    values.map((v) => ({ value: v, label: v })),
+    BOARD_MAX_VISIBLE,
+    listTheme,
+    BOARD_LAYOUT,
+  );
+  list.onSelect = (item): void => {
+    done(item.value);
   };
   list.onCancel = (): void => {
     done(undefined);
@@ -579,6 +658,92 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
     }
   }
 
+  /** Database names a connection can see, via SHOW DATABASES. Prod is refused:
+   * enumerating databases there would defeat the allowlist that keeps other
+   * databases out of reach. Used only by the default-schema picker (T-174). */
+  async function discoverDatabases(name: string): Promise<{ dbs: string[] } | { error: string }> {
+    const prepared = await prepare(name);
+    if ("error" in prepared) return { error: prepared.error };
+    if (prepared.policy.kind === "allowlist") {
+      return {
+        error: "cannot enumerate databases on a prod connection; set a default schema by hand",
+      };
+    }
+    try {
+      const result = await runner(prepared.conn, prepared.password, "SHOW DATABASES", {});
+      const dbs: string[] = [];
+      for (const row of result.rows) {
+        if (typeof row !== "object" || row === null) continue;
+        const first = Object.values(row as Record<string, unknown>)[0];
+        if (typeof first === "string" && first !== "") dbs.push(first);
+      }
+      return { dbs };
+    } catch (error) {
+      return { error: error instanceof Error ? error.message : String(error) };
+    }
+  }
+
+  /**
+   * Pick (or clear) a connection's default schema by choosing from SHOW
+   * DATABASES in an anchored Convention-A board (T-174). Persists the choice: a
+   * real name becomes the connection's `schema`; {@link SCHEMA_NONE} records a
+   * deliberate schema-less connection so first-use stops asking; Esc changes
+   * nothing, leaving it to be offered again next time.
+   */
+  async function schemaPickerFlow(c: CommandCtx, name: string): Promise<void> {
+    const found = await discoverDatabases(name);
+    if ("error" in found) return c.ui.notify(found.error, "error");
+    const values = [...orderSchemas(found.dbs), SCHEMA_NONE];
+    const picked = await c.ui.custom<string | undefined>(
+      (_tui, _theme, _keybindings, done) =>
+        boardWithSeparator(
+          createSchemaBoard(`Default schema for ${name}`, values, getSelectListTheme(), done),
+        ),
+      { overlay: false },
+    );
+    if (picked === undefined) {
+      return c.ui.notify(`'${name}' left schema-less; you'll be asked again next time.`, "info");
+    }
+
+    const config = loadConfig(c);
+    if (config === undefined) return;
+    const conn = getConnection(config, name);
+    if (conn === undefined) return c.ui.notify(`'${name}' is no longer configured.`, "error");
+
+    const next: Connection = { ...conn };
+    delete next.schema;
+    delete next.noDefaultSchema;
+    if (picked === SCHEMA_NONE) {
+      next.noDefaultSchema = true;
+      writeConfig({ ...config, connections: { ...config.connections, [name]: next } });
+      return c.ui.notify(`'${name}' set to no default schema.`, "info");
+    }
+    next.schema = picked;
+    writeConfig({ ...config, connections: { ...config.connections, [name]: next } });
+    c.ui.notify(`Default schema for '${name}' set to '${picked}'.`, "info");
+  }
+
+  /**
+   * First-use hook (T-174): when a human uses a schema-less connection that has
+   * not been pinned schema-less, offer the default-schema picker before the op
+   * runs (the op re-reads config, so a pick takes effect immediately). dev/test
+   * only — prod never enumerates databases — and only with an interactive UI.
+   */
+  async function maybePromptDefaultSchema(c: CommandCtx, name: string): Promise<void> {
+    if (!c.hasUI) return;
+    let config: Config;
+    try {
+      config = readConfig();
+    } catch {
+      return; // a broken config is surfaced by the op itself
+    }
+    const conn = config.connections?.[name];
+    if (conn === undefined || conn.schema !== undefined || conn.noDefaultSchema === true) return;
+    const env = envOf(name);
+    if (env === undefined || env === "prod") return;
+    await schemaPickerFlow(c, name);
+  }
+
   pi.registerTool({
     name: "mysql",
     label: "MySQL (read-only)",
@@ -603,7 +768,7 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
         Type.Integer({ description: "Query timeout ms (default 30000, hard cap 120000)." }),
       ),
     }),
-    async execute(_toolCallId, params): Promise<ToolResult> {
+    async execute(_toolCallId, params, _signal, _onUpdate, ctx): Promise<ToolResult> {
       const { op, conn: name, table, sql, rowLimit, timeoutMs } = params;
       const options: QueryOptions = { rowLimit, timeoutMs };
 
@@ -625,6 +790,10 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
 
       if (name === undefined || name === "") return fail("'conn' is required");
 
+      // First use of a schema-less connection: offer the default-schema picker
+      // before the op runs (no-op unless interactive + dev/test + unpinned).
+      await maybePromptDefaultSchema(ctx as unknown as CommandCtx, name);
+
       if (op === "schema") {
         if (table === undefined || table === "") {
           const prepared = await prepare(name);
@@ -635,7 +804,10 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
           if (prepared.policy.kind === "allowlist") {
             return ok(JSON.stringify({ allowlistedTables: prepared.policy.allow }, null, 2));
           }
-          return runGated(name, "SHOW TABLES", "schema", options);
+          // A schema-less connection has no default database to enumerate tables
+          // from; list the databases the user can then target instead.
+          const listing = prepared.conn.schema === undefined ? "SHOW DATABASES" : "SHOW TABLES";
+          return runGated(name, listing, "schema", options);
         }
         // The table is validated directly rather than parsed out of a DESCRIBE:
         // the parser reports no table for DESCRIBE, so there would be nothing to
@@ -702,7 +874,7 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
         ? `unlocked ${Math.round(grants.remainingMs(name) / 60000)}m left`
         : "locked";
     } else state = "ready";
-    return `${name}  [${env ?? "UNPREFIXED — refused"}]  ${conn.user}@${conn.host}/${conn.schema}  ${state}`;
+    return `${name}  [${env ?? "UNPREFIXED — refused"}]  ${conn.user}@${conn.host}/${conn.schema ?? "(no schema)"}  ${state}`;
   }
 
   /** Top-level board: every connection, then the actions that are actually
@@ -762,12 +934,16 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
       if (conn === undefined) return; // removed under us
       const env = envOf(name);
 
-      const rows = connectionBoardRows({ isProd: env === "prod", unlocked: grants.has(name) });
+      const rows = connectionBoardRows({
+        isProd: env === "prod",
+        unlocked: grants.has(name),
+        schemaLabel: `${SET_SCHEMA}: ${conn.schema ?? "(none)"}`,
+      });
       const action = await c.ui.custom<ConnAction | undefined>(
         (_tui, _theme, _keybindings, done) =>
           boardWithSeparator(
             createConnectionBoard(
-              `${name} — ${conn.user}@${conn.host}:${conn.port}/${conn.schema}`,
+              `${name} — ${conn.user}@${conn.host}:${conn.port}/${conn.schema ?? "(no schema)"}`,
               rows,
               getSelectListTheme(),
               done,
@@ -800,6 +976,10 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
           }
           break;
         }
+        case "setSchema": {
+          await schemaPickerFlow(c, name);
+          break;
+        }
         case "unlock": {
           await unlockFlow(c, config, name);
           break;
@@ -823,6 +1003,8 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
           writeConfig({ ...config, connections });
           try {
             await store.delete(SERVICE, name);
+            // Best-effort: drop the SSH password too, if one was ever stored.
+            await store.delete(SERVICE, sshAccount(name));
           } catch {
             c.ui.notify(
               `Removed '${name}' from config, but its stored password could not be deleted.`,
@@ -861,7 +1043,42 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
       return c.ui.notify(`'${name}' already exists. Remove it first to re-add.`, "error");
     }
 
-    const host = await c.ui.input(`Host for ${name}`, "db.example.com");
+    // SSH tunnel (optional). A blank host means a direct connection. When a host
+    // is given, its auth is a key file OR a password; the password goes to the
+    // credential store (never to disk), like the MySQL password. db.ts does not
+    // tunnel yet (T-165), so this is captured for the future tunnelling path.
+    let ssh: Connection["ssh"];
+    let sshPassword: string | undefined;
+    const sshHostRaw = await c.ui.input(
+      `SSH tunnel host for ${name} (ip[:port], blank = none)`,
+      "",
+    );
+    if (sshHostRaw === undefined) return c.ui.notify("Cancelled.", "info");
+    const sshHost = sshHostRaw.trim();
+    if (sshHost !== "") {
+      const sshUserRaw = await c.ui.input(`SSH user for ${name}`, "");
+      if (sshUserRaw === undefined) return c.ui.notify("Cancelled.", "info");
+      const sshUser = sshUserRaw.trim();
+
+      const sshKeyRaw = await c.ui.input(`SSH key file for ${name} (blank to use a password)`, "");
+      if (sshKeyRaw === undefined) return c.ui.notify("Cancelled.", "info");
+      const sshKeyFile = sshKeyRaw.trim();
+      if (sshKeyFile === "") {
+        // Pi's input has no masked mode, so this is typed in the clear.
+        const pw = await c.ui.input(`SSH password for ${name} (typed visibly)`, "");
+        if (pw === undefined || pw === "")
+          return c.ui.notify("Cancelled — SSH needs a key file or a password.", "info");
+        sshPassword = pw;
+      }
+
+      ssh = {
+        host: sshHost,
+        ...(sshUser !== "" ? { user: sshUser } : {}),
+        ...(sshKeyFile !== "" ? { keyFile: sshKeyFile } : {}),
+      };
+    }
+
+    const host = await c.ui.input(`MySQL host for ${name}`, "db.example.com");
     if (host === undefined || host.trim() === "") return c.ui.notify("Cancelled.", "info");
 
     const portRaw = await c.ui.input(`Port for ${name}`, "3306");
@@ -875,12 +1092,15 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
     const user = await c.ui.input(`User for ${name}`, "readonly");
     if (user === undefined || user.trim() === "") return c.ui.notify("Cancelled.", "info");
 
-    const schema = await c.ui.input(`Schema (database) for ${name}`, org.trim());
-    if (schema === undefined || schema.trim() === "") return c.ui.notify("Cancelled.", "info");
-
     // Pi's input dialog has no masked mode, so this is typed in the clear.
     const password = await c.ui.input(`Password for ${name} (typed visibly)`, "");
     if (password === undefined || password === "") return c.ui.notify("Cancelled.", "info");
+
+    // Schema is OPTIONAL: blank means no default database — the connection is
+    // made schema-less (server-side discovery via op:'schema').
+    const schemaRaw = await c.ui.input(`Schema/database for ${name} (blank = none)`, "");
+    if (schemaRaw === undefined) return c.ui.notify("Cancelled.", "info");
+    const schema = schemaRaw.trim();
 
     // A dev/test connection pointing at a prod host would be refused at query
     // time; say so now rather than after it is saved.
@@ -893,9 +1113,20 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
       if (!proceed) return c.ui.notify("Cancelled.", "info");
     }
 
+    let tunnel = "";
+    if (ssh !== undefined) {
+      const auth =
+        sshPassword !== undefined
+          ? " (password)"
+          : ssh.keyFile !== undefined
+            ? ` (key ${ssh.keyFile})`
+            : "";
+      tunnel = `\n  via SSH ${ssh.host}${auth}`;
+    }
+    const schemaLabel = schema === "" ? "(no schema)" : schema;
     const confirmed = await c.ui.confirm(
       "Save connection?",
-      `${name}\n  ${user}@${host}:${port}/${schema.trim()}\n\n` +
+      `${name}\n  ${user.trim()}@${host.trim()}:${port}/${schemaLabel}${tunnel}\n\n` +
         (env === "prod"
           ? "Production: stays locked until you unlock it, and only allowlisted tables are readable."
           : "dev/test: the agent may read this freely."),
@@ -904,16 +1135,18 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
 
     try {
       await store.set(SERVICE, name, password);
+      if (sshPassword !== undefined) await store.set(SERVICE, sshAccount(name), sshPassword);
     } catch (error) {
       return c.ui.notify(error instanceof Error ? error.message : String(error), "error");
     }
-    writeConfig({
-      ...config,
-      connections: {
-        ...config.connections,
-        [name]: { host: host.trim(), port, user: user.trim(), schema: schema.trim() },
-      },
-    });
+    const conn: Connection = {
+      host: host.trim(),
+      port,
+      user: user.trim(),
+      ...(schema !== "" ? { schema } : {}),
+      ...(ssh !== undefined ? { ssh } : {}),
+    };
+    writeConfig({ ...config, connections: { ...config.connections, [name]: conn } });
     c.ui.notify(`Saved '${name}'. Password stored in the credential store.`, "info");
 
     if (await c.ui.confirm("Test it now?", `Connect to ${name} and run SELECT 1?`))
@@ -933,16 +1166,31 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
 
     let imported: ImportedConnection[];
     if (source === IMPORT_XML) {
-      const raw = await c.ui.input("Path to Workbench connections.xml", "~/connections.xml");
+      const raw = await c.ui.input(
+        "Path to connections.xml (~ and spaces are fine) — or paste the XML itself",
+        "~/connections.xml",
+      );
       if (raw === undefined || raw.trim() === "") return c.ui.notify("Cancelled.", "info");
+      const body = raw.trim();
+      // Accept the XML body pasted directly, not only a file path: a Workbench
+      // export carries the <?xml declaration or the connection struct marker, so
+      // a filesystem path can never be mistaken for one.
+      const looksXml =
+        body.startsWith("<?xml") || body.includes('struct-name="db.mgmt.Connection"');
       let xml: string;
-      try {
-        xml = readFileSync(expandTilde(raw.trim()), "utf8");
-      } catch (error) {
-        return c.ui.notify(
-          `Could not read ${raw.trim()}: ${error instanceof Error ? error.message : String(error)}`,
-          "error",
-        );
+      if (looksXml) {
+        xml = body;
+      } else {
+        try {
+          xml = readFileSync(expandTilde(body), "utf8");
+        } catch (error) {
+          // A read failure is reported as such — never as "no connections",
+          // which means the file was read but held none.
+          return c.ui.notify(
+            `Could not read ${body}: ${error instanceof Error ? error.message : String(error)}`,
+            "error",
+          );
+        }
       }
       imported = parseWorkbenchXml(xml);
     } else {

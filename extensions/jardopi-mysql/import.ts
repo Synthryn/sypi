@@ -30,8 +30,9 @@ const ImportedSshSchema = Type.Object({
 /**
  * A parsed connection candidate, before it becomes a {@link Connection}. `schema`
  * may be empty here (Workbench connections often have no default schema); the
- * merge step is what refuses an empty one, since a `Connection` requires it.
- * `password` is only ever set from a JDBC source and is never written to config.
+ * merge step imports an empty schema as a schema-less connection rather than
+ * refusing it. `password` is only ever set from a JDBC source and is never
+ * written to config.
  */
 const ImportedConnectionSchema = Type.Object({
   name: Type.String({ minLength: 1 }),
@@ -257,18 +258,20 @@ export function resolveKeyFile(
 }
 
 /** Turn a parsed candidate into a validated {@link Connection}, applying the
- * keyDir fallback to its SSH key. Returns an error string when the candidate is
- * not a valid connection (e.g. an empty schema). Never carries the password. */
+ * keyDir fallback to its SSH key. An empty schema is imported as a schema-less
+ * connection (the `schema` field is omitted), not refused. Returns an error
+ * string only for a genuinely invalid candidate. Never carries the password. */
 function toConnection(
   imported: ImportedConnection,
   keyDir: string | undefined,
   exists: (path: string) => boolean,
 ): Connection | { readonly error: string } {
-  const base = {
+  const base: Record<string, unknown> = {
     host: imported.host,
     port: imported.port,
     user: imported.user,
-    schema: imported.schema,
+    // Empty means "no default schema" — omit it rather than store "".
+    ...(imported.schema !== "" ? { schema: imported.schema } : {}),
   };
 
   let conn: Record<string, unknown> = base;

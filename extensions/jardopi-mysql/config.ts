@@ -31,7 +31,14 @@ export const ConnectionSchema = Type.Object({
   host: Type.String({ minLength: 1 }),
   port: Type.Integer({ minimum: 1, maximum: 65535 }),
   user: Type.String({ minLength: 1 }),
-  schema: Type.String({ minLength: 1 }),
+  /**
+   * Default database. Optional: SSH-tunneled connections with no default schema
+   * (server-side discovery) are the norm for some setups, so the connection is
+   * made without a database selected and schemas are discovered at query time.
+   * When absent, queries must name their database (schema-qualified), or the
+   * target schema is added to `schemas` below.
+   */
+  schema: Type.Optional(Type.String({ minLength: 1 })),
   /**
    * Extra database qualifiers this connection may name, beyond `schema`.
    *
@@ -42,6 +49,13 @@ export const ConnectionSchema = Type.Object({
    * never to reach another org.
    */
   schemas: Type.Optional(Type.Array(Type.String({ minLength: 1 }))),
+  /**
+   * A deliberate "no default schema" choice (T-174). Distinguishes a connection
+   * the user has chosen to keep schema-less from one that simply has not been
+   * asked yet: when true, the first-use schema picker no longer prompts. Only
+   * ever set when `schema` is absent — picking a real schema clears it.
+   */
+  noDefaultSchema: Type.Optional(Type.Boolean()),
   ssh: Type.Optional(SshSchema),
 });
 
@@ -125,10 +139,11 @@ export function getConnection(config: Config, name: string): Connection | undefi
   return config.connections?.[name];
 }
 
-/** Database qualifiers a connection's queries may name: its own schema, plus
- * any deliberately configured extras. */
+/** Database qualifiers a connection's queries may name: its own schema (when it
+ * has one), plus any deliberately configured extras. A schema-less connection
+ * yields only its extras — an empty list until the user names some. */
 export function schemasFor(conn: Connection): string[] {
-  return [conn.schema, ...(conn.schemas ?? [])];
+  return [...(conn.schema !== undefined ? [conn.schema] : []), ...(conn.schemas ?? [])];
 }
 
 /**

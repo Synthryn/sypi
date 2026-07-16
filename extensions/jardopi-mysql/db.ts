@@ -102,7 +102,9 @@ export const liveRunner: Runner = async (conn, password, sql, options) => {
     port: conn.port,
     user: conn.user,
     password,
-    database: conn.schema,
+    // A schema-less connection selects no default database — the mysql2
+    // `database` field is omitted entirely, not sent empty.
+    ...(conn.schema !== undefined ? { database: conn.schema } : {}),
     // Security control, not a preference — see the file header.
     multipleStatements: false,
     connectTimeout: timeoutMs,

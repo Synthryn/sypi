@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createHarness } from "../../test/harness.ts";
-import type { Config } from "./config.ts";
+import type { Config, Connection } from "./config.ts";
 import { policyFor, readConfig } from "./config.ts";
 import type { CredentialStore } from "./credentials.ts";
 import type { QueryResult, Runner } from "./db.ts";
@@ -27,6 +27,7 @@ import jardopiMysql, {
   connectionBoardRows,
   createConnectionBoard,
   createMysqlBoard,
+  createSchemaBoard,
   DONE,
   ENV_DEV,
   expandTilde,
@@ -39,10 +40,13 @@ import jardopiMysql, {
   LOCK_ONE,
   mainBoardRows,
   type MysqlAction,
+  orderSchemas,
   PROD_TABLES,
   quoteIdent,
   REMOVE,
+  SCHEMA_NONE,
   SET_PASSWORD,
+  SET_SCHEMA,
   TABLES,
   TEST,
   UNLOCK,
@@ -706,6 +710,23 @@ function fakeStore(
 
 const emptyResult: QueryResult = { rows: [], fields: [], ms: 1 };
 
+/** A runner that answers SHOW DATABASES with a fixed database list (rows shaped
+ * as mysql2 returns them) and every other query with an empty result, recording
+ * each SQL string into `ran`. Used to drive the default-schema picker (T-174). */
+function dbRunner(databases: readonly string[], ran: string[]): Runner {
+  return (_c, _p, sql): Promise<QueryResult> => {
+    ran.push(sql);
+    if (/^\s*SHOW DATABASES/i.test(sql)) {
+      return Promise.resolve({
+        rows: databases.map((d) => ({ Database: d })),
+        fields: ["Database"],
+        ms: 1,
+      });
+    }
+    return Promise.resolve(emptyResult);
+  };
+}
+
 /** Write a config into the harness's temp PI_CODING_AGENT_DIR. */
 function seedConfig(config: Config): void {
   const dir = join(process.env["PI_CODING_AGENT_DIR"] ?? "", "jardopi");
@@ -892,6 +913,33 @@ describe("tool surface", () => {
     const r = await h.callTool("mysql", { op: "query", conn: "dev-cdphp", sql: "SELECT 1" });
     expect(r.isError).toBe(true);
   });
+
+  it("connects a schema-less connection with no default database, and lists databases (T-174)", async () => {
+    const seenConn: Connection[] = [];
+    const seenSql: string[] = [];
+    const h = setup({
+      // Pinned schema-less (noDefaultSchema) so the first-use picker stays out of
+      // the way; this isolates the connect + list-databases behaviour.
+      config: {
+        connections: {
+          "dev-nodb": { host: "nodb.example.com", port: 3306, user: "u", noDefaultSchema: true },
+        },
+      },
+      store: fakeStore({ "dev-nodb": "pw" }),
+      runner: (conn, _pw, sql): Promise<QueryResult> => {
+        seenConn.push(conn);
+        seenSql.push(sql);
+        return Promise.resolve(emptyResult);
+      },
+    });
+    const r = await h.callTool("mysql", { op: "schema", conn: "dev-nodb" });
+    expect(r.isError).toBeFalsy();
+    // No default schema -> op:schema discovers databases instead of tables.
+    expect(seenSql).toEqual(["SHOW DATABASES"]);
+    // The connection reaching the runner carries no schema, so db.ts omits the
+    // mysql2 `database` field entirely.
+    expect(seenConn[0]?.schema).toBeUndefined();
+  });
 });
 
 describe("prod unlock (human-only, via the /mysql picker)", () => {
@@ -1018,8 +1066,9 @@ describe("prod unlock (human-only, via the /mysql picker)", () => {
   });
 });
 
-/** Drive the add wizard: main board → Add → env (native select) → the five
- * inputs. `addFlow` stays native `ctx.ui.input`/`ctx.ui.select` per T-113. */
+/** Drive the add wizard for a direct (no-tunnel) connection: main board → Add →
+ * env (native select) → org → blank SSH host → the MySQL inputs. `addFlow` stays
+ * native `ctx.ui.input`/`ctx.ui.select` per T-113. */
 function queueAdd(
   h: ReturnType<typeof setup>,
   fields: {
@@ -1034,11 +1083,12 @@ function queueAdd(
   h.queueCustom({ kind: "add" } satisfies MysqlAction);
   h.queueSelect(ENV_DEV);
   h.queueInput(fields.org);
+  h.queueInput(""); // SSH tunnel host: blank = direct connection
   h.queueInput(fields.host);
   h.queueInput(fields.port);
   h.queueInput(fields.user);
-  h.queueInput(fields.schema);
   h.queueInput(fields.password);
+  h.queueInput(fields.schema);
   h.queueConfirm(true); // save?
   h.queueConfirm(false); // test it now?
   h.queueCustom({ kind: "done" } satisfies MysqlAction);
@@ -1088,11 +1138,12 @@ describe("/mysql add wizard", () => {
     h.queueSelect(ENV_DEV);
     for (const v of [
       fields.org,
+      "", // SSH tunnel host: none
       fields.host,
       fields.port,
       fields.user,
-      fields.schema,
       fields.password,
+      fields.schema,
     ]) {
       h.queueInput(v);
     }
@@ -1107,11 +1158,55 @@ describe("/mysql add wizard", () => {
     const h = setup({ store });
     h.queueCustom({ kind: "add" } satisfies MysqlAction);
     h.queueSelect(ENV_DEV);
-    for (const v of ["cdphp", "cdphp-prod.aws.com", "3306", "u", "cdphp", "pw"]) h.queueInput(v);
+    // org, SSH host (none), MySQL host, port, user, password, schema
+    for (const v of ["cdphp", "", "cdphp-prod.aws.com", "3306", "u", "pw", "cdphp"])
+      h.queueInput(v);
     h.queueConfirm(false); // "Host looks like production ... save anyway?" -> no
     h.queueCustom({ kind: "done" } satisfies MysqlAction);
     await h.runCommand("mysql", "");
     expect(store.data.size).toBe(0);
+  });
+
+  it("captures an SSH tunnel with a password (keychain) and an optional-blank schema (T-174)", async () => {
+    const store = fakeStore();
+    const h = setup({ store });
+    h.queueCustom({ kind: "add" } satisfies MysqlAction);
+    h.queueSelect(ENV_DEV);
+    for (const v of [
+      "cdphp", // org -> dev-cdphp
+      "bastion.example.com:22", // SSH tunnel host
+      "tunnel", // SSH user
+      "", // SSH key file blank -> use a password
+      "sshpw", // SSH password (goes to the credential store)
+      "db.internal.example.com", // MySQL host
+      "3306", // port
+      "readonly", // user
+      "mysqlpw", // MySQL password
+      "", // schema blank -> schema-less
+    ]) {
+      h.queueInput(v);
+    }
+    h.queueConfirm(true); // save?
+    h.queueConfirm(false); // test it now?
+    h.queueCustom({ kind: "done" } satisfies MysqlAction);
+    await h.runCommand("mysql", "");
+
+    // Both passwords in the credential store, keyed distinctly; neither on disk.
+    expect(store.data.get("dev-cdphp")).toBe("mysqlpw");
+    expect(store.data.get("dev-cdphp#ssh")).toBe("sshpw");
+    const raw = readFileSync(seededPath(), "utf8");
+    expect(raw).not.toContain("sshpw");
+    expect(raw).not.toContain("mysqlpw");
+
+    // Config keeps the SSH metadata (host/user, no keyFile) and no schema.
+    const conn = JSON.parse(raw).connections["dev-cdphp"];
+    expect(conn).toEqual({
+      host: "db.internal.example.com",
+      port: 3306,
+      user: "readonly",
+      ssh: { host: "bastion.example.com:22", user: "tunnel" },
+    });
+    expect("schema" in conn).toBe(false);
   });
 });
 
@@ -1211,17 +1306,33 @@ describe("/mysql board rows (T-113)", () => {
   });
 
   it("shows Unlock when prod+locked, Lock when prod+unlocked, and neither on dev", () => {
+    // dev/test carries the default-schema row; prod does not (no enumeration).
     expect(
       connectionBoardRows({ isProd: false, unlocked: false }).map((r) => r.item.value),
-    ).toEqual([TEST, TABLES, SET_PASSWORD, REMOVE, BACK]);
+    ).toEqual([TEST, TABLES, SET_PASSWORD, SET_SCHEMA, REMOVE, BACK]);
 
     const locked = connectionBoardRows({ isProd: true, unlocked: false });
+    expect(locked.map((r) => r.item.value)).not.toContain(SET_SCHEMA);
     expect(locked.map((r) => r.item.value)).toContain(UNLOCK);
     expect(locked.find((r) => r.item.value === UNLOCK)?.action).toEqual({ kind: "unlock" });
 
     const unlocked = connectionBoardRows({ isProd: true, unlocked: true });
     expect(unlocked.map((r) => r.item.value)).toContain(LOCK_ONE);
     expect(unlocked.find((r) => r.item.value === LOCK_ONE)?.action).toEqual({ kind: "lock" });
+  });
+
+  it("labels the default-schema row with the current value, defaulting to (none)", () => {
+    const withSchema = connectionBoardRows({
+      isProd: false,
+      unlocked: false,
+      schemaLabel: "Default schema: appdb",
+    });
+    expect(withSchema.find((r) => r.item.value === SET_SCHEMA)?.item.label).toBe(
+      "Default schema: appdb",
+    );
+    expect(withSchema.find((r) => r.item.value === SET_SCHEMA)?.action).toEqual({
+      kind: "setSchema",
+    });
   });
 });
 
@@ -1248,6 +1359,39 @@ describe("/mysql board components (T-113)", () => {
     expect(board.render(60)[0]).toBe(title);
     board.handleInput?.("\r"); // Enter on TEST (the first row)
     expect(results).toEqual([{ kind: "test" }]);
+  });
+
+  it("createSchemaBoard: Enter resolves the chosen schema value, Esc cancels (T-174)", () => {
+    const results: Array<string | undefined> = [];
+    const board = createSchemaBoard(
+      "Default schema for dev-x",
+      ["appdb", SCHEMA_NONE],
+      FAKE_LIST_THEME,
+      (r) => results.push(r),
+    );
+    expect(board.render(60)[0]).toBe("Default schema for dev-x");
+    board.handleInput?.("\r"); // Enter on "appdb" (first row)
+    board.handleInput?.("\u001b"); // Esc
+    expect(results).toEqual(["appdb", undefined]);
+  });
+});
+
+describe("orderSchemas (T-174)", () => {
+  it("lists user schemas first, the four system schemas last, preserving order", () => {
+    expect(
+      orderSchemas([
+        "mysql",
+        "appdb",
+        "information_schema",
+        "billing",
+        "sys",
+        "performance_schema",
+      ]),
+    ).toEqual(["appdb", "billing", "mysql", "information_schema", "sys", "performance_schema"]);
+  });
+
+  it("matches system schema names case-insensitively", () => {
+    expect(orderSchemas(["APPDB", "INFORMATION_SCHEMA"])).toEqual(["APPDB", "INFORMATION_SCHEMA"]);
   });
 });
 
@@ -1281,6 +1425,37 @@ const WORKBENCH_XML = `<?xml version="1.0"?>
         <value type="string" key="sshHost">bastion.example.com:22</value>
         <value type="string" key="sshUserName">tunnel</value>
         <value type="string" key="sshKeyFile">/home/dev/keys/two.pem</value>
+      </value>
+    </value>
+  </value>
+</data>`;
+
+/** Two connections with an EMPTY <schema> — the norm for SSH-tunneled DBs with
+ * no default schema (server-side discovery). This is the shape that produced
+ * "zero connections" before T-174. */
+const WORKBENCH_XML_NO_SCHEMA = `<?xml version="1.0"?>
+<data grt_format="2.0">
+  <value type="list" content-type="object" content-struct-name="db.mgmt.Connection" key="value">
+    <value type="object" struct-name="db.mgmt.Connection" id="AAA">
+      <value type="string" key="name">dev-alpha</value>
+      <value type="dict" key="parameterValues">
+        <value type="string" key="hostName">alpha.example.com</value>
+        <value type="int" key="port">3306</value>
+        <value type="string" key="userName">reader</value>
+        <value type="string" key="schema"></value>
+        <value type="int" key="useSSH">1</value>
+        <value type="string" key="sshHost">bastion.example.com:22</value>
+        <value type="string" key="sshUserName">tunnel</value>
+        <value type="string" key="sshKeyFile">/home/dev/keys/alpha.pem</value>
+      </value>
+    </value>
+    <value type="object" struct-name="db.mgmt.Connection" id="BBB">
+      <value type="string" key="name">dev-beta</value>
+      <value type="dict" key="parameterValues">
+        <value type="string" key="hostName">beta.example.com</value>
+        <value type="int" key="port">3306</value>
+        <value type="string" key="userName">reader</value>
+        <value type="string" key="schema"></value>
       </value>
     </value>
   </value>
@@ -1323,6 +1498,17 @@ describe("import: Workbench XML", () => {
       `<value type="string" key="name">dev-x</value>` +
       `<value type="string" key="userName">u</value></value>`;
     expect(parseWorkbenchXml(xml)).toEqual([]);
+  });
+
+  it("parses connections whose <schema> is empty, keeping them (T-174)", () => {
+    const conns = parseWorkbenchXml(WORKBENCH_XML_NO_SCHEMA);
+    expect(conns.map((c) => c.name)).toEqual(["dev-alpha", "dev-beta"]);
+    expect(conns.every((c) => c.schema === "")).toBe(true);
+    expect(conns[0]?.ssh).toEqual({
+      host: "bastion.example.com:22",
+      user: "tunnel",
+      keyFile: "/home/dev/keys/alpha.pem",
+    });
   });
 });
 
@@ -1428,13 +1614,45 @@ describe("import: merge + keyDir", () => {
     expect(report.config.connections?.["dev-a"]?.host).toBe("a.example.com");
   });
 
-  it("skips a candidate with no schema (a Connection requires one)", () => {
+  it("imports a candidate with no schema as a schema-less connection (T-174)", () => {
     const noSchema: ImportedConnection[] = [
       { name: "dev-x", host: "x.example.com", port: 3306, user: "u", schema: "" },
     ];
     const report = mergeImport({}, noSchema, undefined, neverExists);
+    expect(report.added).toEqual(["dev-x"]);
+    expect(report.skippedInvalid).toEqual([]);
+    const conn = report.config.connections?.["dev-x"];
+    expect(conn).toEqual({ host: "x.example.com", port: 3306, user: "u" });
+    expect(conn && "schema" in conn).toBe(false);
+  });
+
+  it("imports a whole schema-less Workbench export (both connections) (T-174)", () => {
+    const conns = parseWorkbenchXml(WORKBENCH_XML_NO_SCHEMA);
+    const report = mergeImport({}, conns, undefined, neverExists);
+    expect(report.added).toEqual(["dev-alpha", "dev-beta"]);
+    expect(report.skippedInvalid).toEqual([]);
+    expect(report.config.connections?.["dev-alpha"]).toEqual({
+      host: "alpha.example.com",
+      port: 3306,
+      user: "reader",
+      ssh: { host: "bastion.example.com:22", user: "tunnel", keyFile: "/home/dev/keys/alpha.pem" },
+    });
+    expect(report.config.connections?.["dev-beta"]).toEqual({
+      host: "beta.example.com",
+      port: 3306,
+      user: "reader",
+    });
+  });
+
+  it("still refuses a genuinely broken candidate (missing host)", () => {
+    // The parser drops these, but guard the merge directly: an empty host is
+    // invalid regardless of schema.
+    const broken = [
+      { name: "dev-broken", host: "", port: 3306, user: "u", schema: "" },
+    ] as unknown as ImportedConnection[];
+    const report = mergeImport({}, broken, undefined, neverExists);
     expect(report.added).toEqual([]);
-    expect(report.skippedInvalid.map((s) => s.name)).toEqual(["dev-x"]);
+    expect(report.skippedInvalid.map((s) => s.name)).toEqual(["dev-broken"]);
   });
 
   it("rewrites a stale ssh keyFile to <keyDir>/<basename> when the original is gone", () => {
@@ -1544,6 +1762,202 @@ describe("/mysql import flow", () => {
     h.queueCustom({ kind: "done" } satisfies MysqlAction);
     await h.runCommand("mysql", "");
     expect(h.notifications.some((n) => /Cancelled — nothing imported/.test(n.message))).toBe(true);
+  });
+
+  it("accepts XML pasted directly (not only a file path), schema-less end to end (T-174)", async () => {
+    const h = setup({});
+    h.queueCustom({ kind: "import" } satisfies MysqlAction);
+    h.queueSelect(IMPORT_XML);
+    h.queueInput(WORKBENCH_XML_NO_SCHEMA); // the XML body itself, no file on disk
+    h.queueConfirm(true);
+    h.queueCustom({ kind: "done" } satisfies MysqlAction);
+    await h.runCommand("mysql", "");
+
+    const written = JSON.parse(readFileSync(seededPath(), "utf8"));
+    expect(Object.keys(written.connections)).toEqual(["dev-alpha", "dev-beta"]);
+    expect("schema" in written.connections["dev-alpha"]).toBe(false);
+  });
+
+  it("expands ~ in the import path (T-174)", async () => {
+    const h = setup({});
+    const prevHome = process.env["HOME"];
+    process.env["HOME"] = h.home;
+    try {
+      writeFileSync(join(h.home, "connections.xml"), WORKBENCH_XML);
+      h.queueCustom({ kind: "import" } satisfies MysqlAction);
+      h.queueSelect(IMPORT_XML);
+      h.queueInput("~/connections.xml");
+      h.queueConfirm(true);
+      h.queueCustom({ kind: "done" } satisfies MysqlAction);
+      await h.runCommand("mysql", "");
+    } finally {
+      if (prevHome === undefined) delete process.env["HOME"];
+      else process.env["HOME"] = prevHome;
+    }
+    const written = JSON.parse(readFileSync(seededPath(), "utf8"));
+    expect(Object.keys(written.connections)).toEqual(["dev-one", "dev-two"]);
+  });
+
+  it("reads a file whose path contains spaces (T-174)", async () => {
+    const h = setup({});
+    const dir = join(h.home, "my connections");
+    mkdirSync(dir, { recursive: true });
+    const p = join(dir, "connections.xml");
+    writeFileSync(p, WORKBENCH_XML);
+    h.queueCustom({ kind: "import" } satisfies MysqlAction);
+    h.queueSelect(IMPORT_XML);
+    h.queueInput(p);
+    h.queueConfirm(true);
+    h.queueCustom({ kind: "done" } satisfies MysqlAction);
+    await h.runCommand("mysql", "");
+    const written = JSON.parse(readFileSync(seededPath(), "utf8"));
+    expect(Object.keys(written.connections)).toEqual(["dev-one", "dev-two"]);
+  });
+
+  it("reports a read failure distinctly from an empty parse (T-174)", async () => {
+    const h = setup({});
+    h.queueCustom({ kind: "import" } satisfies MysqlAction);
+    h.queueSelect(IMPORT_XML);
+    h.queueInput("/no/such dir/connections.xml"); // missing path (with a space)
+    h.queueCustom({ kind: "done" } satisfies MysqlAction);
+    await h.runCommand("mysql", "");
+    const last = h.notifications.at(-1);
+    expect(last?.message).toMatch(/Could not read \/no\/such dir\/connections\.xml/);
+    expect(last?.level).toBe("error");
+  });
+
+  it("reports 'no connections' when a real file parses to none (T-174)", async () => {
+    const h = setup({});
+    const p = join(h.home, "empty.xml");
+    writeFileSync(p, "<data></data>");
+    h.queueCustom({ kind: "import" } satisfies MysqlAction);
+    h.queueSelect(IMPORT_XML);
+    h.queueInput(p);
+    h.queueCustom({ kind: "done" } satisfies MysqlAction);
+    await h.runCommand("mysql", "");
+    expect(h.notifications.at(-1)?.message).toMatch(/No connections found/);
+  });
+});
+
+describe("/mysql default-schema picker (T-174)", () => {
+  const schemaless: Config = {
+    connections: { "dev-nodb": { host: "nodb.example.com", port: 3306, user: "u" } },
+  };
+
+  it("first use prompts a default-schema pick, persists it, and the op then uses it", async () => {
+    const ran: string[] = [];
+    const h = setup({
+      config: schemaless,
+      store: fakeStore({ "dev-nodb": "pw" }),
+      runner: dbRunner(["appdb", "otherdb"], ran),
+    });
+    h.queueCustom("appdb"); // the picker resolves to this schema
+    await h.callTool("mysql", { op: "schema", conn: "dev-nodb" });
+
+    const conn = JSON.parse(readFileSync(seededPath(), "utf8")).connections["dev-nodb"];
+    expect(conn.schema).toBe("appdb");
+    // Discovery ran SHOW DATABASES; schema now set, op:schema listed tables.
+    expect(ran).toEqual(["SHOW DATABASES", "SHOW TABLES"]);
+  });
+
+  it("picking (none) records a deliberate schema-less choice and stops prompting", async () => {
+    const ran: string[] = [];
+    const h = setup({
+      config: schemaless,
+      store: fakeStore({ "dev-nodb": "pw" }),
+      runner: dbRunner(["appdb"], ran),
+    });
+    h.queueCustom(SCHEMA_NONE);
+    await h.callTool("mysql", { op: "schema", conn: "dev-nodb" });
+    const conn = JSON.parse(readFileSync(seededPath(), "utf8")).connections["dev-nodb"];
+    expect(conn.noDefaultSchema).toBe(true);
+    expect("schema" in conn).toBe(false);
+
+    // Second use: nothing queued. If it re-prompted it would run a second
+    // discovery (SHOW DATABASES ×2); pinned schema-less means it does not.
+    ran.length = 0;
+    await h.callTool("mysql", { op: "schema", conn: "dev-nodb" });
+    expect(ran).toEqual(["SHOW DATABASES"]);
+  });
+
+  it("Esc leaves the connection schema-less and unpinned (asked again next time)", async () => {
+    const h = setup({
+      config: schemaless,
+      store: fakeStore({ "dev-nodb": "pw" }),
+      runner: dbRunner(["appdb"], []),
+    });
+    h.queueCustom(undefined); // Esc
+    await h.callTool("mysql", { op: "query", conn: "dev-nodb", sql: "SELECT 1" });
+    const conn = JSON.parse(readFileSync(seededPath(), "utf8")).connections["dev-nodb"];
+    expect("schema" in conn).toBe(false);
+    expect("noDefaultSchema" in conn).toBe(false);
+  });
+
+  it("a connection that already has a default schema is never prompted", async () => {
+    const ran: string[] = [];
+    const h = setup({
+      config: {
+        connections: {
+          "dev-cdphp": { host: "cdphp.example.com", port: 3306, user: "u", schema: "cdphp" },
+        },
+      },
+      store: fakeStore({ "dev-cdphp": "pw" }),
+      runner: dbRunner(["appdb"], ran),
+    });
+    await h.callTool("mysql", { op: "schema", conn: "dev-cdphp" });
+    // Straight to SHOW TABLES — no SHOW DATABASES discovery prompt.
+    expect(ran).toEqual(["SHOW TABLES"]);
+  });
+
+  it("never prompts without an interactive UI (headless)", async () => {
+    const ran: string[] = [];
+    const h = setup({
+      config: schemaless,
+      store: fakeStore({ "dev-nodb": "pw" }),
+      runner: dbRunner(["appdb"], ran),
+    });
+    h.hasUI = false;
+    await h.callTool("mysql", { op: "schema", conn: "dev-nodb" });
+    // No discovery prompt; op:schema still lists databases directly.
+    expect(ran).toEqual(["SHOW DATABASES"]);
+  });
+
+  it("refuses to enumerate databases on a prod connection (allowlist stays intact)", async () => {
+    const ran: string[] = [];
+    const h = setup({
+      config: {
+        connections: { "prod-x": { host: "prod-x.example.com", port: 3306, user: "u" } },
+        prod: { tables: ["orders"] },
+      },
+      store: fakeStore({ "prod-x": "pw" }),
+      runner: dbRunner(["appdb"], ran),
+    });
+    // Drill into prod-x via the board and confirm no default-schema row exists.
+    h.queueCustom({ kind: "connection", name: "prod-x" } satisfies MysqlAction);
+    h.queueCustom({ kind: "back" } satisfies ConnAction);
+    h.queueCustom({ kind: "done" } satisfies MysqlAction);
+    await h.runCommand("mysql", "");
+    // The prod connection is locked, so nothing enumerated it.
+    expect(ran).toEqual([]);
+  });
+
+  it("board: the connection's default-schema row runs the picker and persists", async () => {
+    const ran: string[] = [];
+    const h = setup({
+      config: schemaless,
+      store: fakeStore({ "dev-nodb": "pw" }),
+      runner: dbRunner(["appdb", "mysql"], ran),
+    });
+    // main board → drill in → Default schema → pick "appdb" → back → done
+    h.queueCustom({ kind: "connection", name: "dev-nodb" } satisfies MysqlAction);
+    h.queueCustom({ kind: "setSchema" } satisfies ConnAction);
+    h.queueCustom("appdb");
+    h.queueCustom({ kind: "back" } satisfies ConnAction);
+    h.queueCustom({ kind: "done" } satisfies MysqlAction);
+    await h.runCommand("mysql", "");
+    const conn = JSON.parse(readFileSync(seededPath(), "utf8")).connections["dev-nodb"];
+    expect(conn.schema).toBe("appdb");
+    expect(ran).toEqual(["SHOW DATABASES"]);
   });
 });
 
