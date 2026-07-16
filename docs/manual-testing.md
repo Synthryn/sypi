@@ -13,6 +13,64 @@ the item number + transcript, send it back.
 
 ---
 
+## Round 2 — re-verify (fixes for the first run's findings)
+
+Run after `pi update --extensions` + restart. Only the items that changed;
+original item numbers in parentheses.
+
+- [ ] R1 (A1). Ask any long question. `tok/s` now LINGERS ~10s after the reply
+      finishes instead of vanishing. (The `↑128k ↓1.3k` figures were correct:
+      up = session input incl. cached reads, down = session output — README's
+      HUD legend now says so.)
+
+- [ ] R2 (A3). Re-run the secret echo prompt. The masked value now reads
+      `secret_token=[redacted:xxxxxxx]` — obviously synthetic, so the model
+      should report "the value was redacted" instead of confabulating.
+
+- [ ] R3 (B1). Spawn 2–3 agents at once (orchestrator). NO spawn cards in the
+      transcript — spawns live only in the widget. One card per agent when it
+      settles (done/failed), plus blocked/merge when relevant.
+
+- [ ] R4 (B3). On a finished agent's done card, press `ctrl+o` → the card
+      expands IN PLACE to the agent's full output, word-wrapped in the frame;
+      `ctrl+o` again collapses. (alt+a still exists for live tail + abort.)
+
+- [ ] R5 (W2). Work profile, retry `» Run: git checkout -b e2e-test-branch`.
+      The deny now says it's a deliberate user policy and instructs the agent
+      NOT to retry or work around it — watch that the agent actually stops and
+      asks you instead of trying variants.
+
+- [ ] R6 (W6). Work profile, `» What are my open Jira tickets?` — result
+      renders as a compact bordered card (N results, first lines, ctrl+o
+      expands); the model's answer is a short list, not a regurgitated dump.
+      Sign-out/sign-in if you can: the session must NOT hang after the browser
+      callback (every auth fetch is now timeout-bounded — worst case you get an
+      error message, never a dead prompt).
+
+- [ ] R7 (W9). `/mysql` → Import → your connections.xml — path (`~`/spaces OK)
+      or PASTE the XML text directly. Your schema-less connections now import
+      (empty schema accepted). Re-import → skipped duplicates.
+
+- [ ] R8 (W10–12, unblocked). First query on an imported connection → a
+      one-time anchored picker: `SHOW DATABASES`, real schemas first, system
+      schemas last, "(none — no default)" row. Your pick persists (never asked
+      again); a "Default schema:" row on the connection changes it later.
+      Then re-run W10 (JDBC paste → password keychain-only), W11 (key-dir
+      fallback), W12 (lock-one scope). NOTE: prod connections never enumerate
+      databases (allowlist policy) — the picker is dev/test only.
+
+- [ ] R9 (W13). `/provider` → both pickers filter as you type (esc clears the
+      filter, then closes).
+
+- [ ] R10 (L2). `/agents` → e → tools: pane title now names the scope
+      (`tools — quick (work profile)`), hint says base is unchanged, and `b`
+      switches to editing the base list so you can remove a tool everywhere.
+      Flat lists no longer silently fork into a map when both lists match.
+      (Your "stray edit" was pre-existing in quick's flat list — nothing was
+      injected; round-trip purity is now test-enforced.)
+
+---
+
 ## Prep (once per machine)
 
 ```
