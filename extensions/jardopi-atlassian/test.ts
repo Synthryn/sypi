@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { writeFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { SelectListTheme } from "@earendil-works/pi-tui";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { createHarness, type Harness } from "../../test/harness.ts";
@@ -25,6 +25,7 @@ import {
   DEFAULT_REDIRECT_URI,
   DEFAULT_SCOPES,
   MCP_ENDPOINT,
+  MCP_TIMEOUT_MS,
   readAuth,
   storageToText,
   textToAdf,
@@ -83,6 +84,9 @@ function scriptedFetch(script: Scripted[], seen: Recorded[]): typeof fetch {
     return new Response(JSON.stringify(next.body ?? {}), { status: next.status, headers });
   };
 }
+
+/** A transport that never resolves AND ignores the abort signal — proves the timeout race breaks the hang. */
+const neverFetch: typeof fetch = () => new Promise<Response>(() => undefined);
 
 function jsonBody(record: Recorded | undefined): unknown {
   return JSON.parse(record?.body ?? "{}") as unknown;
@@ -1167,6 +1171,22 @@ describe("jardopi-atlassian", () => {
       expect(result.content[0]?.text).toContain("HTTP 500");
       expect(result.content[0]?.text).not.toContain("acc-1");
       expect(result.content[0]?.text).not.toContain("ref-1");
+    });
+
+    it("a non-responding endpoint rejects on the timeout instead of hanging", async () => {
+      vi.useFakeTimers();
+      try {
+        // Worst case: a transport that never resolves AND ignores the abort
+        // signal — the timeout race must still break the turn out of the hang.
+        const { h } = authedSetup([], { auth: mcpAuth(), deps: { fetchImpl: neverFetch } });
+        const pending = h.callTool("atlassian", { op: "jira_search", jql: "x" });
+        await vi.advanceTimersByTimeAsync(MCP_TIMEOUT_MS);
+        const result = await pending;
+        expect(result.isError).toBe(true);
+        expect(result.content[0]?.text).toContain("timed out");
+      } finally {
+        vi.useRealTimers();
+      }
     });
   });
 

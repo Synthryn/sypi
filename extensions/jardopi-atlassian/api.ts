@@ -381,6 +381,14 @@ export async function fetchAccessibleSites(
 /** MCP protocol revision advertised during `initialize` (streamable-http era). */
 export const MCP_PROTOCOL_VERSION = "2025-03-26";
 
+/**
+ * Hard per-request cap (ms) for one MCP RPC — spans the initial POST *and* any
+ * SSE read that follows. A hung server, or one that accepts the request but
+ * never sends (or holds an event-stream open without) the matching response,
+ * must never stall the turn; on expiry the request is aborted and rejects.
+ */
+export const MCP_TIMEOUT_MS = 15_000;
+
 interface McpSession {
   nextId: number;
   sessionId?: string;
@@ -453,16 +461,17 @@ function matchResponse(message: unknown, id: number): { value: unknown } | undef
  * `result`. The response may be plain JSON or an SSE stream (`data:` events);
  * the SSE case is streamed and returns as soon as the matching response
  * arrives (the spec says a server SHOULD close the stream after responding,
- * but one that holds it open must not hang the tool — there is no timeout
- * here). Echoes the server-issued `Mcp-Session-Id`; throws
- * `AtlassianHttpError` on HTTP failure (the 401 case drives token refresh)
- * and `AtlassianError` on a JSON-RPC error.
+ * but one that holds it open must not hang the tool — the caller-supplied
+ * `signal` bounds that, see {@link mcpRpc}). Echoes the server-issued
+ * `Mcp-Session-Id`; throws `AtlassianHttpError` on HTTP failure (the 401 case
+ * drives token refresh) and `AtlassianError` on a JSON-RPC error.
  */
-async function mcpRpc(
+async function mcpRpcRequest(
   deps: HttpDeps,
   session: McpSession,
   access: string,
   payload: Record<string, unknown>,
+  signal: AbortSignal,
 ): Promise<unknown> {
   const headers: Record<string, string> = {
     Authorization: `Bearer ${access}`,
@@ -474,6 +483,7 @@ async function mcpRpc(
     method: "POST",
     headers,
     body: JSON.stringify(payload),
+    signal,
   });
   const issued = response.headers.get("mcp-session-id");
   if (issued !== null && issued !== "") session.sessionId = issued;
@@ -526,6 +536,37 @@ async function mcpRpc(
     await reader.cancel().catch(() => undefined);
   }
   throw noResponse();
+}
+
+/**
+ * {@link mcpRpcRequest} under a hard {@link MCP_TIMEOUT_MS} cap. The shared
+ * `AbortSignal` cancels the in-flight fetch/stream on expiry (so a real server
+ * request is actually torn down, not left dangling), and the race rejects with
+ * `AtlassianError` even if the transport ignores the signal. Behaviour on the
+ * success path is identical to a bare request.
+ */
+async function mcpRpc(
+  deps: HttpDeps,
+  session: McpSession,
+  access: string,
+  payload: Record<string, unknown>,
+): Promise<unknown> {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      controller.abort();
+      reject(new AtlassianError(`Atlassian MCP request timed out after ${MCP_TIMEOUT_MS / 1000}s`));
+    }, MCP_TIMEOUT_MS);
+  });
+  try {
+    return await Promise.race([
+      mcpRpcRequest(deps, session, access, payload, controller.signal),
+      timeout,
+    ]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
 }
 
 async function mcpInitialize(deps: HttpDeps, session: McpSession, access: string): Promise<void> {
