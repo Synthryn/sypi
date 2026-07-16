@@ -8,8 +8,8 @@
  * context: inject nearest-first project rules files (AGENTS.md/CLAUDE.md/
  * .cursor rules) so they ride in as a user message, deduped per session.
  */
-import { existsSync, readFileSync } from "node:fs";
-import { dirname, join, parse } from "node:path";
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { dirname, extname, join, parse } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { CAVEMAN_ULTRA } from "../../core/index.ts";
 
@@ -65,21 +65,52 @@ export function presetFor(modelId: string): string | undefined {
 
 const RULES_FILENAMES = ["AGENTS.md", "CLAUDE.md"];
 const RULES_SUBPATHS = [join(".cursor", "rules"), join(".claude", "rules")];
+/** Extensions of individual rule files inside a rules directory (`.cursor/rules/…`). */
+const RULES_DIR_EXTS = new Set([".md", ".mdc"]);
 
-/** Collect rules files from cwd up to filesystem root, nearest last. */
+/** The `*.md` / `*.mdc` rule files inside a rules directory, sorted; [] if unreadable. */
+function readRulesDir(dir: string): string[] {
+  let names: string[];
+  try {
+    names = readdirSync(dir);
+  } catch {
+    return []; // unreadable directory — skip it, don't abort the walk
+  }
+  return names
+    .filter((name) => RULES_DIR_EXTS.has(extname(name).toLowerCase()))
+    .toSorted()
+    .map((name) => join(dir, name));
+}
+
+/**
+ * Collect rules files from cwd up to filesystem root, nearest last. A rules
+ * subpath that resolves to a directory (e.g. `.cursor/rules/`, the common real
+ * layout) expands to the sorted `*.md` / `*.mdc` files inside it; a plain file
+ * is taken as-is. Directories used to be `readFileSync`'d straight, hitting
+ * EISDIR that the caller swallowed — so directory rule sets injected nothing.
+ */
 export function collectRulesFiles(cwd: string): string[] {
   const found: string[] = [];
   const seen = new Set<string>();
-  let dir = cwd;
-  const root = parse(cwd).root;
   const push = (path: string): void => {
-    if (existsSync(path) && !seen.has(path)) {
-      seen.add(path);
-      found.push(path);
+    if (seen.has(path)) return;
+    let isDir: boolean;
+    try {
+      isDir = statSync(path).isDirectory();
+    } catch {
+      return; // missing or unreadable — skip
     }
+    if (isDir) {
+      for (const child of readRulesDir(path)) push(child);
+      return;
+    }
+    seen.add(path);
+    found.push(path);
   };
   // Walk root→cwd so nearer files land later (they win on read order).
+  const root = parse(cwd).root;
   const chain: string[] = [];
+  let dir = cwd;
   for (;;) {
     chain.push(dir);
     if (dir === root) break;
@@ -136,8 +167,10 @@ export default function (pi: ExtensionAPI): void {
       try {
         const body = readFileSync(file, "utf8").trim();
         if (body !== "") blocks.push(`<rules source="${file}">\n${body}\n</rules>`);
-      } catch {
-        // unreadable rules file — skip
+      } catch (error) {
+        // one unreadable file skips with a diagnostic — never aborts injection
+        const detail = error instanceof Error ? error.message : String(error);
+        ctx.ui.notify(`prompt: skipped unreadable rules file ${file} — ${detail}`, "warning");
       }
     }
     if (blocks.length === 0) return undefined;

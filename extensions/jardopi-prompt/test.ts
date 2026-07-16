@@ -62,6 +62,41 @@ describe("jardopi-prompt", () => {
     expect(files.at(-1)).toBe(join(sub, "AGENTS.md"));
   });
 
+  it("expands a rules directory and injects its files (no silent EISDIR no-op)", async () => {
+    const rulesDir = join(h.cwd, ".cursor", "rules");
+    mkdirSync(rulesDir, { recursive: true });
+    writeFileSync(join(rulesDir, "a-style.mdc"), "prefer tabs");
+    writeFileSync(join(rulesDir, "b-testing.md"), "write tests first");
+    writeFileSync(join(rulesDir, "ignore.txt"), "not a rule file");
+
+    const [result] = (await h.emit("context", {
+      type: "context",
+      messages: [{ role: "user", content: "go", timestamp: 1 }],
+    })) as Array<{ messages: Array<{ role: string; content: string }> }>;
+    const injected = result?.messages[0]?.content ?? "";
+    expect(injected).toContain("prefer tabs");
+    expect(injected).toContain("write tests first");
+    expect(injected).not.toContain("not a rule file");
+    // sorted within the directory: a-style lands before b-testing
+    expect(injected.indexOf("prefer tabs")).toBeLessThan(injected.indexOf("write tests first"));
+  });
+
+  it("collectRulesFiles expands a rules directory into its *.md / *.mdc files, sorted", () => {
+    const rulesDir = join(h.cwd, ".claude", "rules");
+    mkdirSync(rulesDir, { recursive: true });
+    writeFileSync(join(rulesDir, "2-second.md"), "b");
+    writeFileSync(join(rulesDir, "1-first.mdc"), "a");
+    writeFileSync(join(rulesDir, "ignore.txt"), "no");
+    const files = collectRulesFiles(h.cwd);
+    expect(files).toContain(join(rulesDir, "1-first.mdc"));
+    expect(files).toContain(join(rulesDir, "2-second.md"));
+    expect(files).not.toContain(join(rulesDir, "ignore.txt"));
+    expect(files).not.toContain(rulesDir);
+    expect(files.indexOf(join(rulesDir, "1-first.mdc"))).toBeLessThan(
+      files.indexOf(join(rulesDir, "2-second.md")),
+    );
+  });
+
   it("no rules → context hook returns nothing", async () => {
     const result = (await h.emit("context", {
       type: "context",
