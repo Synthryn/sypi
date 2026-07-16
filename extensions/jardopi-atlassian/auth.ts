@@ -19,7 +19,13 @@
 import { Type } from "typebox";
 import { Check } from "typebox/value";
 import { authCodeLogin, type AuthCodeCallbackWaiter, type OAuthTokens } from "../../core/index.ts";
-import { AtlassianError, DEFAULT_REDIRECT_URI, MCP_ENDPOINT } from "./api.ts";
+import {
+  AtlassianError,
+  AUTH_TIMEOUT_MS,
+  DEFAULT_REDIRECT_URI,
+  fetchWithTimeout,
+  MCP_ENDPOINT,
+} from "./api.ts";
 
 /** RFC 8414 authorization-server metadata for the MCP server. */
 export const MCP_METADATA_URL = "https://mcp.atlassian.com/.well-known/oauth-authorization-server";
@@ -165,12 +171,13 @@ export interface McpLoginResult {
 /** Run the zero-config MCP OAuth 2.1 login; resolves with tokens + client. */
 export async function mcpLogin(options: McpLoginOptions): Promise<McpLoginResult> {
   const redirectUri = options.redirectUri ?? DEFAULT_REDIRECT_URI;
-  const server = await discoverAuthServer(options.fetchImpl);
-  const clientId = await registerClient(
-    options.fetchImpl,
-    server.registrationEndpoint,
-    redirectUri,
-  );
+  // Every login-path fetch is timeout-bounded (T-173): discovery, DCR, and —
+  // critically — the token exchange, which core runs on this same `fetchImpl`.
+  // Without it a hung token endpoint hangs the turn AFTER the browser callback
+  // has already resolved (the reported post-OAuth hard hang).
+  const timedFetch = fetchWithTimeout(options.fetchImpl, AUTH_TIMEOUT_MS);
+  const server = await discoverAuthServer(timedFetch);
+  const clientId = await registerClient(timedFetch, server.registrationEndpoint, redirectUri);
   const scopes = scopesFor(options.write);
   const tokens = await authCodeLogin({
     authUrl: server.authorizationEndpoint,
@@ -191,7 +198,9 @@ export async function mcpLogin(options: McpLoginOptions): Promise<McpLoginResult
     // actually minted.
     extraTokenParams: { resource: MCP_ENDPOINT },
     onAuthUrl: options.onAuthUrl,
-    fetchImpl: options.fetchImpl,
+    // Timeout-bounded so the token exchange (core runs it on this fetch) can
+    // never hang after the browser callback resolves (T-173).
+    fetchImpl: timedFetch,
     now: options.now,
     ...(options.waitForCallback !== undefined ? { waitForCallback: options.waitForCallback } : {}),
   });

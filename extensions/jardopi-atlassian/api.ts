@@ -58,6 +58,43 @@ export class AtlassianHttpError extends AtlassianError {
   }
 }
 
+/**
+ * Per-request cap (ms) for the OAuth login-path fetches — RFC 8414 discovery,
+ * RFC 7591 DCR, and the authorization-code token exchange. The MCP RPC path has
+ * its own {@link MCP_TIMEOUT_MS}; before T-173 the login path had NO timeout, so
+ * a hung auth/token endpoint stalled the turn (the token exchange hangs AFTER
+ * the browser callback has resolved — the "post-OAuth hard hang").
+ */
+export const AUTH_TIMEOUT_MS = 30_000;
+
+/**
+ * Wrap a `fetch` so every request it makes is bounded by `timeoutMs`. On expiry
+ * the in-flight request is aborted AND the returned promise rejects via a race —
+ * so even a transport that ignores the `AbortSignal` (see the login flow's
+ * loopback edge cases) can never hang the turn. Mirrors {@link mcpRpc}'s cap for
+ * the auth path, which core's token exchange runs on the passed `fetchImpl`.
+ */
+export function fetchWithTimeout(fetchImpl: typeof fetch, timeoutMs: number): typeof fetch {
+  return async (input, init) => {
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        controller.abort();
+        reject(new AtlassianError(`Atlassian login request timed out after ${timeoutMs / 1000}s`));
+      }, timeoutMs);
+    });
+    try {
+      return await Promise.race([
+        fetchImpl(input, { ...init, signal: controller.signal }),
+        timeout,
+      ]);
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
+    }
+  };
+}
+
 // ---------------------------------------------------------------------------
 // JSON narrowing helpers
 // ---------------------------------------------------------------------------
@@ -878,11 +915,35 @@ export function truncate(text: string, max = 1500): string {
   return `${text.slice(0, max)}… (+${text.length - max} more chars)`;
 }
 
+/** Clip one inline field to `max`, trailing ellipsis only (no char count). */
+function clip(text: string, max: number): string {
+  return text.length <= max ? text : `${text.slice(0, max - 1)}…`;
+}
+
+/**
+ * Hard ceiling on the text ANY op returns to the model. The per-op renderers
+ * already bound their own output (compact lines, capped fields); this is the
+ * final backstop so an unexpected server shape can never dump an unbounded
+ * payload into the turn (T-173 — the model regurgitated a raw result).
+ */
+export const MAX_RESULT_CHARS = 8000;
+
+export function boundResult(text: string): string {
+  if (text.length <= MAX_RESULT_CHARS) return text;
+  return `${text.slice(0, MAX_RESULT_CHARS)}\n… (truncated ${text.length - MAX_RESULT_CHARS} more chars)`;
+}
+
 // ---------------------------------------------------------------------------
 // Jira ops — MCP tools by default; classic REST only on the legacy3lo path.
 // MCP tool names/arg shapes follow github.com/atlassian/atlassian-mcp-server;
 // a live pilot against mcp.atlassian.com must confirm them (see README).
 // ---------------------------------------------------------------------------
+
+/** Max rows any search op renders, whatever the server returns — defends the
+ * model-facing output against a server that ignores `maxResults` (T-173). */
+const SEARCH_RESULT_CAP = 25;
+/** Per-row cap for a free-text field (issue summary / page title). */
+const LINE_FIELD_MAX = 120;
 
 const JIRA_SEARCH_FIELDS = "summary,status,assignee,issuetype,priority,updated";
 const JIRA_ISSUE_FIELDS =
@@ -900,18 +961,23 @@ function wikiPath(auth: StoredAuth, rest: string): string {
 function renderIssueSearch(body: unknown): string {
   const issues = asArray(get(body, "issues")) ?? [];
   if (issues.length === 0) return "no issues match";
-  const lines = issues.map((issue) => {
+  const shown = issues.slice(0, SEARCH_RESULT_CAP);
+  const lines = shown.map((issue) => {
     const key = asString(get(issue, "key")) ?? "?";
     const fields = get(issue, "fields");
     const status = asString(get(fields, "status", "name")) ?? "?";
     const type = asString(get(fields, "issuetype", "name"));
-    const summary = asString(get(fields, "summary")) ?? "";
+    const summary = clip(asString(get(fields, "summary")) ?? "", LINE_FIELD_MAX);
     const assignee = asString(get(fields, "assignee", "displayName"));
     const typePart = type !== undefined ? ` ${type}` : "";
     const assigneePart = assignee !== undefined ? `  @${assignee}` : "";
     return `${key}  [${status}]${typePart}  ${summary}${assigneePart}`;
   });
-  return [`${issues.length} issue(s)`, ...lines].join("\n");
+  const head =
+    issues.length > shown.length
+      ? `${issues.length} issue(s) (showing ${shown.length})`
+      : `${issues.length} issue(s)`;
+  return [head, ...lines].join("\n");
 }
 
 export async function jiraSearch(deps: HttpDeps, jql: string, limit: number): Promise<string> {
@@ -1178,16 +1244,21 @@ export async function jiraComment(deps: HttpDeps, key: string, body: string): Pr
 function renderPageSearch(body: unknown): string {
   const results = asArray(get(body, "results")) ?? [];
   if (results.length === 0) return "no content matches";
-  const lines = results.map((item) => {
+  const shown = results.slice(0, SEARCH_RESULT_CAP);
+  const lines = shown.map((item) => {
     const id = asString(get(item, "id")) ?? "?";
-    const title = asString(get(item, "title")) ?? "";
+    const title = clip(asString(get(item, "title")) ?? "", LINE_FIELD_MAX);
     const space = asString(get(item, "space", "key"));
     const when = asString(get(item, "version", "when")) ?? asString(get(item, "lastModified"));
     const spacePart = space !== undefined ? `  (${space})` : "";
     const whenPart = when !== undefined ? `  ${when.slice(0, 10)}` : "";
     return `${id}  ${title}${spacePart}${whenPart}`;
   });
-  return [`${results.length} page(s)`, ...lines].join("\n");
+  const head =
+    results.length > shown.length
+      ? `${results.length} page(s) (showing ${shown.length})`
+      : `${results.length} page(s)`;
+  return [head, ...lines].join("\n");
 }
 
 export async function confluenceSearch(

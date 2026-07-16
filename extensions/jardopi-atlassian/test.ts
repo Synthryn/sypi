@@ -21,9 +21,12 @@ import {
   ATLASSIAN_API_BASE,
   ATLASSIAN_AUTH_URL,
   ATLASSIAN_TOKEN_URL,
+  AUTH_TIMEOUT_MS,
+  boundResult,
   configPath,
   DEFAULT_REDIRECT_URI,
   DEFAULT_SCOPES,
+  MAX_RESULT_CHARS,
   MCP_ENDPOINT,
   MCP_TIMEOUT_MS,
   readAuth,
@@ -36,6 +39,17 @@ import {
   type StoredAuth,
 } from "./api.ts";
 import { MCP_METADATA_URL, READ_SCOPES, WRITE_SCOPES } from "./auth.ts";
+import {
+  describeCall,
+  opOf,
+  renderCallLine,
+  renderResultCard,
+  resultText,
+  type Fg,
+} from "./render.ts";
+
+/** Identity colouring: strip theme escapes so assertions see plain text (T-173 cards). */
+const cardFg: Fg = (_color, text) => text;
 import {
   buildMainRows,
   buildScopeRows,
@@ -87,6 +101,26 @@ function scriptedFetch(script: Scripted[], seen: Recorded[]): typeof fetch {
 
 /** A transport that never resolves AND ignores the abort signal — proves the timeout race breaks the hang. */
 const neverFetch: typeof fetch = () => new Promise<Response>(() => undefined);
+
+/**
+ * Serves `responses` for the first N calls, then hangs forever — models a
+ * token endpoint that stops responding AFTER the browser callback resolved
+ * (the reported post-OAuth hard hang).
+ */
+function hangAfter(responses: Scripted[], seen: Recorded[]): typeof fetch {
+  const script = [...responses];
+  const base = scriptedFetch(script, seen);
+  return (input, init) => {
+    if (script.length > 0) return base(input, init);
+    seen.push({
+      url: String(input),
+      method: init?.method ?? "GET",
+      headers: {},
+      body: typeof init?.body === "string" ? init.body : undefined,
+    });
+    return new Promise<Response>(() => undefined);
+  };
+}
 
 function jsonBody(record: Recorded | undefined): unknown {
   return JSON.parse(record?.body ?? "{}") as unknown;
@@ -731,6 +765,75 @@ describe("jardopi-atlassian", () => {
       await h.runCommand("atlassian", "login");
       const note = h.notifications.find((n) => n.level === "error");
       expect(note?.message).toContain("registration failed (HTTP 400)");
+    });
+
+    it("a non-responding auth server times out instead of hanging the login (T-173)", async () => {
+      vi.useFakeTimers();
+      try {
+        // The discovery fetch never resolves and ignores the abort signal — the
+        // login-path timeout race must still break the turn out of the hang.
+        const h = createHarness();
+        setup(h.pi, { fetchImpl: neverFetch, now: () => 0, waitForCallback: okWaiter });
+        const pending = h.runCommand("atlassian", "login");
+        await vi.advanceTimersByTimeAsync(AUTH_TIMEOUT_MS);
+        await pending;
+        const note = h.notifications.find((n) => n.level === "error");
+        expect(note?.message).toContain("timed out");
+        expect(readAuth()).toBeUndefined();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("a token exchange that never responds times out — the post-OAuth hang (T-173)", async () => {
+      vi.useFakeTimers();
+      try {
+        // Discovery + DCR resolve and the browser callback returns, then the
+        // token endpoint stops responding: the exact "hung after sign-in
+        // completed" report. The token-exchange fetch is timeout-bounded now.
+        const h = createHarness();
+        const seen: Recorded[] = [];
+        setup(h.pi, {
+          fetchImpl: hangAfter([mcpDiscovery(), mcpRegistration()], seen),
+          now: () => 0,
+          waitForCallback: okWaiter,
+        });
+        const pending = h.runCommand("atlassian", "login");
+        await vi.advanceTimersByTimeAsync(AUTH_TIMEOUT_MS);
+        await pending;
+        // discovery + registration + the (hung) token exchange were all attempted.
+        expect(seen.length).toBe(3);
+        expect(seen[2]?.url).toBe(TOKEN_ENDPOINT);
+        const note = h.notifications.find((n) => n.level === "error");
+        expect(note?.message).toContain("timed out");
+        expect(readAuth()).toBeUndefined();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("a failed token exchange settles the login (no hang) and reports the error (T-173)", async () => {
+      // The failure path must settle just like success — the callback flow
+      // returns, nothing is stored, and an error surfaces (no dangling await).
+      const h = createHarness();
+      const seen: Recorded[] = [];
+      setup(h.pi, {
+        fetchImpl: scriptedFetch(
+          [
+            mcpDiscovery(),
+            mcpRegistration(),
+            { status: 400, body: { error: "invalid_grant", error_description: "bad code" } },
+          ],
+          seen,
+        ),
+        now: () => 0,
+        waitForCallback: okWaiter,
+      });
+      await h.runCommand("atlassian", "login");
+      expect(seen.length).toBe(3); // flow reached and settled the token exchange
+      const note = h.notifications.find((n) => n.level === "error");
+      expect(note).toBeDefined();
+      expect(readAuth()).toBeUndefined();
     });
 
     it("never leaks a token into a notification or session entry", async () => {
@@ -1608,6 +1711,132 @@ describe("jardopi-atlassian", () => {
     it("truncate reports how much was cut", () => {
       expect(truncate("abcdef", 3)).toBe("abc… (+3 more chars)");
       expect(truncate("abc", 3)).toBe("abc");
+    });
+  });
+
+  describe("model-facing bound (T-173 — no raw dump reaches the model)", () => {
+    it("jira_search caps a huge result set and clips long summaries", async () => {
+      const issues = Array.from({ length: 300 }, (_, i) => ({
+        key: `X-${i}`,
+        fields: { summary: "s".repeat(500), status: { name: "Open" } },
+      }));
+      const { h } = authedSetup([mcpInit(), mcpAck(), mcpToolText(2, JSON.stringify({ issues }))], {
+        auth: mcpAuth(),
+      });
+      const result = await h.callTool("atlassian", { op: "jira_search", jql: "x" });
+      const text = result.content[0]?.text ?? "";
+      expect(text).toContain("300 issue(s) (showing 25)");
+      // head + at most 25 rows — the server's 300 never all reach the model.
+      expect(text.split("\n").length).toBeLessThanOrEqual(26);
+      expect(text.length).toBeLessThanOrEqual(MAX_RESULT_CHARS);
+      // each summary is clipped well below its 500-char source.
+      expect(text).not.toContain("s".repeat(200));
+    });
+
+    it("confluence_search caps a huge result set", async () => {
+      const results = Array.from({ length: 200 }, (_, i) => ({
+        id: `${i}`,
+        title: "t".repeat(400),
+      }));
+      const { h } = authedSetup(
+        [mcpInit(), mcpAck(), mcpToolText(2, JSON.stringify({ results }))],
+        {
+          auth: mcpAuth(),
+        },
+      );
+      const result = await h.callTool("atlassian", { op: "confluence_search", cql: "x" });
+      const text = result.content[0]?.text ?? "";
+      expect(text).toContain("200 page(s) (showing 25)");
+      expect(text.split("\n").length).toBeLessThanOrEqual(26);
+      expect(text).not.toContain("t".repeat(200));
+    });
+
+    it("a non-JSON tool payload is truncated, never dumped raw", async () => {
+      const blob = "X".repeat(50_000);
+      const { h } = authedSetup([mcpInit(), mcpAck(), mcpToolText(2, blob)], { auth: mcpAuth() });
+      const result = await h.callTool("atlassian", { op: "jira_search", jql: "x" });
+      const text = result.content[0]?.text ?? "";
+      expect(text.length).toBeLessThan(2_000);
+      expect(text).toContain("more chars");
+    });
+
+    it("boundResult is the final ceiling on any op's returned text", () => {
+      expect(boundResult("short")).toBe("short");
+      const capped = boundResult("a".repeat(MAX_RESULT_CHARS + 5_000));
+      expect(capped.length).toBeLessThan(MAX_RESULT_CHARS + 100);
+      expect(capped).toContain("truncated");
+    });
+
+    it("the tool self-frames its result (renderShell + renderCall + renderResult wired)", () => {
+      const { h } = authedSetup([], { auth: mcpAuth() });
+      const tool = h.tools.get("atlassian") as unknown as Record<string, unknown>;
+      expect(tool["renderShell"]).toBe("self");
+      expect(typeof tool["renderCall"]).toBe("function");
+      expect(typeof tool["renderResult"]).toBe("function");
+    });
+  });
+
+  describe("result card (T-173 — compact bordered rendering)", () => {
+    it("opOf / describeCall / resultText read the call + result shape", () => {
+      expect(opOf({ op: "jira_search" })).toBe("jira_search");
+      expect(opOf(null)).toBe("");
+      expect(describeCall({ op: "jira_search", jql: "project = X" })).toBe("project = X");
+      expect(describeCall({ op: "get_issue", key: "X-1" })).toBe("X-1");
+      expect(resultText([{ type: "text", text: "hi" }])).toBe("hi");
+      expect(resultText([{ type: "image" }])).toBe("");
+    });
+
+    it("collapsed card summarizes in the header and hides overflow behind ctrl+o", () => {
+      const card = renderResultCard(
+        {
+          op: "jira_search",
+          text: "3 issue(s)\nAAA\nBBB\nCCC\nDDD",
+          isError: false,
+          expanded: false,
+        },
+        120,
+        cardFg,
+      ).join("\n");
+      expect(card).toContain("atlassian");
+      expect(card).toContain("jira_search");
+      expect(card).toContain("3 issue(s)"); // the header summary line
+      expect(card).toContain("AAA");
+      expect(card).toContain("CCC");
+      expect(card).not.toContain("DDD"); // 4th row is behind the fold
+      expect(card).toContain("ctrl+o for full output");
+    });
+
+    it("expanded card shows the full (already-bounded) payload, no hint", () => {
+      const card = renderResultCard(
+        {
+          op: "jira_search",
+          text: "3 issue(s)\nAAA\nBBB\nCCC\nDDD",
+          isError: false,
+          expanded: true,
+        },
+        120,
+        cardFg,
+      ).join("\n");
+      expect(card).toContain("DDD");
+      expect(card).not.toContain("ctrl+o for full output");
+    });
+
+    it("error card carries the failure line as its summary", () => {
+      const card = renderResultCard(
+        { op: "get_issue", text: "Jira issue X-404 not found", isError: true, expanded: false },
+        120,
+        cardFg,
+      ).join("\n");
+      expect(card).toContain("get_issue");
+      expect(card).toContain("not found");
+    });
+
+    it("in-flight line shows the op + target while a call runs", () => {
+      const line = renderCallLine("jira_search", "project = X", cardFg);
+      expect(line).toContain("atlassian");
+      expect(line).toContain("jira_search");
+      expect(line).toContain("project = X");
+      expect(line).toContain("…");
     });
   });
 });

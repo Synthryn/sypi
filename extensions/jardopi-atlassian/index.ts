@@ -22,11 +22,15 @@
 import { Type, type Static } from "typebox";
 import { Check } from "typebox/value";
 import type {
+  AgentToolResult,
   ExtensionAPI,
   ExtensionCommandContext,
   ExtensionUIContext,
+  Theme,
+  ToolRenderResultOptions,
 } from "@earendil-works/pi-coding-agent";
 import { getSelectListTheme } from "@earendil-works/pi-coding-agent";
+import type { Component } from "@earendil-works/pi-tui";
 import {
   activeProfile,
   authCodeLogin,
@@ -39,6 +43,8 @@ import {
   ATLASSIAN_AUTH_URL,
   ATLASSIAN_TOKEN_URL,
   AtlassianError,
+  AUTH_TIMEOUT_MS,
+  boundResult,
   clearAuth,
   confluenceCreatePage,
   confluenceGetPage,
@@ -46,6 +52,7 @@ import {
   confluenceUpdatePage,
   fetchAccessibleSites,
   fetchAccessibleSitesViaMcp,
+  fetchWithTimeout,
   jiraComment,
   jiraCreateIssue,
   jiraGetIssue,
@@ -64,6 +71,16 @@ import {
 } from "./api.ts";
 import { mcpLogin } from "./auth.ts";
 import { createAtlassianBoard, describeAuthStatus } from "./board.ts";
+import {
+  describeCall,
+  linesComponent,
+  opOf,
+  renderCallLine,
+  renderResultCard,
+  resultText,
+  type AtlassianCardInput,
+  type Fg,
+} from "./render.ts";
 
 /** Injectable seams so tests run fully offline (fake fetch + fake browser redirect). */
 export interface AtlassianDeps {
@@ -71,6 +88,12 @@ export interface AtlassianDeps {
   now?: () => number;
   waitForCallback?: AuthCodeCallbackWaiter;
 }
+
+/**
+ * The render-context fields the card reads (structural — the full
+ * ToolRenderContext is not root-exported; mirrors jardopi-tools' RenderCtx).
+ */
+type RenderCtx = { args: unknown; isError: boolean; isPartial: boolean };
 
 /** Profile-level `atlassian` config, resolved to concrete flags. */
 export interface AtlassianMode {
@@ -339,7 +362,9 @@ async function legacy3loLogin(
     onAuthUrl: (url) => {
       ui.notify(`Atlassian: open ${url}`, "info");
     },
-    fetchImpl: deps.fetchImpl,
+    // Timeout-bounded so the (deprecated) legacy token exchange can't hang the
+    // turn after the browser callback resolves, same as the MCP path (T-173).
+    fetchImpl: fetchWithTimeout(deps.fetchImpl, AUTH_TIMEOUT_MS),
     now: deps.now,
     ...(waitForCallback !== undefined ? { waitForCallback } : {}),
   });
@@ -374,7 +399,10 @@ async function login(
   // classic-REST accessible-resources call); legacy 3LO tokens the reverse.
   const sites =
     legacyConfig !== undefined
-      ? await fetchAccessibleSites(deps, minted.tokens.access)
+      ? await fetchAccessibleSites(
+          { fetchImpl: fetchWithTimeout(deps.fetchImpl, AUTH_TIMEOUT_MS), now: deps.now },
+          minted.tokens.access,
+        )
       : await fetchAccessibleSitesViaMcp(deps, minted.tokens.access);
   const first = sites[0];
   if (first === undefined) {
@@ -432,12 +460,38 @@ export function setup(pi: ExtensionAPI, deps?: AtlassianDeps): void {
       label: "Atlassian",
       description: readOnly ? READ_ONLY_DESCRIPTION : FULL_DESCRIPTION,
       parameters: readOnly ? readOnlyParameters : parameters,
+      // Self-frame the result as a compact card so the (already-bounded) text
+      // never lands raw in the chat body for the model to echo (T-173).
+      renderShell: "self",
+      renderCall: (args: unknown, theme: Theme, context: RenderCtx): Component => {
+        const fg: Fg = (color, text) => theme.fg(color, text);
+        // Once settled, the result card owns the row — render nothing here.
+        if (!context.isPartial) return linesComponent(() => []);
+        return linesComponent(() => [renderCallLine(opOf(args), describeCall(args), fg)]);
+      },
+      renderResult: (
+        result: AgentToolResult<unknown>,
+        options: ToolRenderResultOptions,
+        theme: Theme,
+        context: RenderCtx,
+      ): Component => {
+        // Streaming/partial results stay collapsed behind the in-flight line.
+        if (options.isPartial) return linesComponent(() => []);
+        const fg: Fg = (color, text) => theme.fg(color, text);
+        const input: AtlassianCardInput = {
+          op: opOf(context.args),
+          text: resultText(result.content),
+          isError: context.isError,
+          expanded: options.expanded,
+        };
+        return linesComponent((width) => renderResultCard(input, width, fg));
+      },
       async execute(_toolCallId, params, _signal, _onUpdate, _ctx) {
         try {
-          const text = await dispatch(http, params, readOnly);
+          const text = boundResult(await dispatch(http, params, readOnly));
           return { content: [{ type: "text", text }], details: { op: params.op } };
         } catch (error) {
-          const message = error instanceof Error ? error.message : String(error);
+          const message = boundResult(error instanceof Error ? error.message : String(error));
           return {
             content: [{ type: "text", text: message }],
             details: { op: params.op },
