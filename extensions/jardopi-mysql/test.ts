@@ -29,7 +29,12 @@ import jardopiMysql, {
   createMysqlBoard,
   DONE,
   ENV_DEV,
+  expandTilde,
+  IMPORT,
+  IMPORT_KV,
+  IMPORT_XML,
   isPlainIdent,
+  KEY_DIR,
   LOCK_ALL,
   LOCK_ONE,
   mainBoardRows,
@@ -42,6 +47,14 @@ import jardopiMysql, {
   TEST,
   UNLOCK,
 } from "./index.ts";
+import type { ImportedConnection } from "./import.ts";
+import {
+  mergeImport,
+  parseJdbcText,
+  parseJdbcUrl,
+  parseWorkbenchXml,
+  resolveKeyFile,
+} from "./import.ts";
 
 /** The real parser, adapted exactly as index.ts adapts it. Tests run against
  * the genuine article: a hand-rolled fake would test the fake, not the gate. */
@@ -1136,35 +1149,65 @@ describe("/mysql board rows (T-113)", () => {
     { value: "prod-cdphp", label: "prod-cdphp  [prod]  u@h/cdphp  locked" },
   ];
 
-  it("lists connections then ADD, with PROD_TABLES/LOCK_ALL appearing only per condition", () => {
-    const none = mainBoardRows(conns, { hasProd: false, hasActiveGrant: false });
-    expect(none.map((r) => r.item.value)).toEqual(["dev-cdphp", "prod-cdphp", ADD, DONE]);
+  it("lists connections then ADD/IMPORT/KEY_DIR, with PROD_TABLES/LOCK_ALL appearing only per condition", () => {
+    const none = mainBoardRows(conns, { hasProd: false, hasActiveGrant: false, keyDir: undefined });
+    expect(none.map((r) => r.item.value)).toEqual([
+      "dev-cdphp",
+      "prod-cdphp",
+      ADD,
+      IMPORT,
+      KEY_DIR,
+      DONE,
+    ]);
 
-    const full = mainBoardRows(conns, { hasProd: true, hasActiveGrant: true });
+    const full = mainBoardRows(conns, { hasProd: true, hasActiveGrant: true, keyDir: undefined });
     expect(full.map((r) => r.item.value)).toEqual([
       "dev-cdphp",
       "prod-cdphp",
       ADD,
+      IMPORT,
+      KEY_DIR,
       PROD_TABLES,
       LOCK_ALL,
       DONE,
     ]);
   });
 
-  it("carries a typed action per row (connection name, add, prodTables, lockAll, done)", () => {
-    const full = mainBoardRows(conns, { hasProd: true, hasActiveGrant: true });
+  it("carries a typed action per row (connection name, add, import, keyDir, prodTables, lockAll, done)", () => {
+    const full = mainBoardRows(conns, { hasProd: true, hasActiveGrant: true, keyDir: undefined });
     const action = (value: string): MysqlAction | undefined =>
       full.find((r) => r.item.value === value)?.action;
     expect(action("dev-cdphp")).toEqual({ kind: "connection", name: "dev-cdphp" });
     expect(action(ADD)).toEqual({ kind: "add" });
+    expect(action(IMPORT)).toEqual({ kind: "import" });
+    expect(action(KEY_DIR)).toEqual({ kind: "keyDir" });
     expect(action(PROD_TABLES)).toEqual({ kind: "prodTables" });
     expect(action(LOCK_ALL)).toEqual({ kind: "lockAll" });
     expect(action(DONE)).toEqual({ kind: "done" });
   });
 
   it("uses the connectionLabel string verbatim as the row label", () => {
-    const rows = mainBoardRows(conns, { hasProd: false, hasActiveGrant: false });
+    const rows = mainBoardRows(conns, { hasProd: false, hasActiveGrant: false, keyDir: undefined });
     expect(rows[0]?.item.label).toBe("dev-cdphp  [dev]  u@h/cdphp  ready");
+  });
+
+  it("shows the current key directory (or '(not set)') in the KEY_DIR row label", () => {
+    const unset = mainBoardRows(conns, {
+      hasProd: false,
+      hasActiveGrant: false,
+      keyDir: undefined,
+    });
+    expect(unset.find((r) => r.item.value === KEY_DIR)?.item.label).toBe(
+      "SSH key directory: (not set)",
+    );
+    const set = mainBoardRows(conns, {
+      hasProd: false,
+      hasActiveGrant: false,
+      keyDir: "/home/dev/keys",
+    });
+    expect(set.find((r) => r.item.value === KEY_DIR)?.item.label).toBe(
+      "SSH key directory: /home/dev/keys",
+    );
   });
 
   it("shows Unlock when prod+locked, Lock when prod+unlocked, and neither on dev", () => {
@@ -1187,6 +1230,7 @@ describe("/mysql board components (T-113)", () => {
     const rows = mainBoardRows([{ value: "dev-cdphp", label: "dev-cdphp ready" }], {
       hasProd: false,
       hasActiveGrant: false,
+      keyDir: undefined,
     });
     const results: Array<MysqlAction | undefined> = [];
     const board = createMysqlBoard(rows, FAKE_LIST_THEME, (r) => results.push(r));
@@ -1204,5 +1248,318 @@ describe("/mysql board components (T-113)", () => {
     expect(board.render(60)[0]).toBe(title);
     board.handleInput?.("\r"); // Enter on TEST (the first row)
     expect(results).toEqual([{ kind: "test" }]);
+  });
+});
+
+// --- import (T-165) --------------------------------------------------------
+//
+// Fixtures use invented hosts/paths only (example.com, /home/dev/keys/*.pem) —
+// never a real host, IP, or key filename.
+
+/** A two-connection Workbench export: dev-one has no tunnel, dev-two does. */
+const WORKBENCH_XML = `<?xml version="1.0"?>
+<data grt_format="2.0">
+  <value type="list" content-type="object" content-struct-name="db.mgmt.Connection" key="value">
+    <value type="object" struct-name="db.mgmt.Connection" id="AAA">
+      <value type="string" key="name">dev-one</value>
+      <value type="dict" key="parameterValues">
+        <value type="string" key="hostName">db-one.example.com</value>
+        <value type="int" key="port">3306</value>
+        <value type="string" key="userName">reader</value>
+        <value type="string" key="schema">appdb</value>
+        <value type="string" key="password"></value>
+      </value>
+    </value>
+    <value type="object" struct-name="db.mgmt.Connection" id="BBB">
+      <value type="string" key="name">dev-two</value>
+      <value type="dict" key="parameterValues">
+        <value type="string" key="hostName">db-two.example.com</value>
+        <value type="int" key="port">3307</value>
+        <value type="string" key="userName">reader2</value>
+        <value type="string" key="schema">otherdb</value>
+        <value type="int" key="useSSH">1</value>
+        <value type="string" key="sshHost">bastion.example.com:22</value>
+        <value type="string" key="sshUserName">tunnel</value>
+        <value type="string" key="sshKeyFile">/home/dev/keys/two.pem</value>
+      </value>
+    </value>
+  </value>
+</data>`;
+
+describe("import: Workbench XML", () => {
+  it("parses two connections, extracting ssh only where present", () => {
+    const conns = parseWorkbenchXml(WORKBENCH_XML);
+    expect(conns).toHaveLength(2);
+    expect(conns[0]).toEqual({
+      name: "dev-one",
+      host: "db-one.example.com",
+      port: 3306,
+      user: "reader",
+      schema: "appdb",
+    });
+    expect(conns[1]).toEqual({
+      name: "dev-two",
+      host: "db-two.example.com",
+      port: 3307,
+      user: "reader2",
+      schema: "otherdb",
+      ssh: { host: "bastion.example.com:22", user: "tunnel", keyFile: "/home/dev/keys/two.pem" },
+    });
+  });
+
+  it("never reads a password out of Workbench XML (they are always empty there)", () => {
+    const conns = parseWorkbenchXml(WORKBENCH_XML);
+    expect(conns.every((c) => c.password === undefined)).toBe(true);
+  });
+
+  it("returns nothing for a file with no db.mgmt.Connection entries", () => {
+    expect(parseWorkbenchXml("<data></data>")).toEqual([]);
+    expect(parseWorkbenchXml("not xml at all")).toEqual([]);
+  });
+
+  it("drops an incomplete entry (missing host) rather than half-importing it", () => {
+    const xml =
+      `<value struct-name="db.mgmt.Connection">` +
+      `<value type="string" key="name">dev-x</value>` +
+      `<value type="string" key="userName">u</value></value>`;
+    expect(parseWorkbenchXml(xml)).toEqual([]);
+  });
+});
+
+describe("import: JDBC url + key-value", () => {
+  it("parses jdbc:mysql urls (with/without port, with query params, no schema)", () => {
+    expect(parseJdbcUrl("jdbc:mysql://db.example.com:3306/appdb")).toEqual({
+      host: "db.example.com",
+      port: 3306,
+      schema: "appdb",
+    });
+    expect(parseJdbcUrl("jdbc:mysql://db.example.com/appdb")).toEqual({
+      host: "db.example.com",
+      port: 3306,
+      schema: "appdb",
+    });
+    expect(parseJdbcUrl("jdbc:mysql://db.example.com:3307/appdb?useSSL=false&x=1")).toEqual({
+      host: "db.example.com",
+      port: 3307,
+      schema: "appdb",
+    });
+    expect(parseJdbcUrl("jdbc:mysql://db.example.com:3306/")).toEqual({
+      host: "db.example.com",
+      port: 3306,
+      schema: "",
+    });
+    expect(parseJdbcUrl("postgres://db.example.com/x")).toBeUndefined();
+  });
+
+  it("parses key=value text (AWS-style), keeping the url's own colons and query", () => {
+    const text = [
+      "name=prod-billing",
+      "driverClassName=com.mysql.jdbc.Driver",
+      "url=jdbc:mysql://billing.example.com:3306/billing?useSSL=false",
+      "username=svc_reader",
+      "password=s3cr3t",
+    ].join("\n");
+    expect(parseJdbcText(text)).toEqual([
+      {
+        name: "prod-billing",
+        host: "billing.example.com",
+        port: 3306,
+        user: "svc_reader",
+        schema: "billing",
+        password: "s3cr3t",
+      },
+    ]);
+  });
+
+  it("parses a JSON array of secrets", () => {
+    const json = JSON.stringify([
+      { name: "dev-a", url: "jdbc:mysql://a.example.com:3306/adb", username: "ua" },
+      { name: "dev-b", url: "jdbc:mysql://b.example.com:3306/bdb", username: "ub", password: "pw" },
+    ]);
+    const conns = parseJdbcText(json);
+    expect(conns.map((c) => c.name)).toEqual(["dev-a", "dev-b"]);
+    expect(conns[1]?.password).toBe("pw");
+  });
+
+  it("drops a candidate with no username (a Connection needs one)", () => {
+    expect(parseJdbcText("url=jdbc:mysql://x.example.com:3306/xdb")).toEqual([]);
+  });
+
+  it("throws on text that looks like JSON but is not", () => {
+    expect(() => parseJdbcText("{not json")).toThrow(/could not parse pasted JSON/);
+  });
+});
+
+/** An `exists` seam that recognises exactly one path. */
+const existsOnly =
+  (only: string) =>
+  (p: string): boolean =>
+    p === only;
+const neverExists = (): boolean => false;
+
+describe("import: merge + keyDir", () => {
+  const two = parseWorkbenchXml(WORKBENCH_XML); // [dev-one (no ssh), dev-two (ssh)]
+
+  it("skips a connection whose name already exists, keeping the existing entry", () => {
+    const config: Config = {
+      connections: {
+        "dev-one": { host: "existing.example.com", port: 3306, user: "old", schema: "old" },
+      },
+    };
+    const report = mergeImport(config, two, undefined, neverExists);
+    expect(report.skippedDuplicate).toEqual(["dev-one"]);
+    expect(report.added).toEqual(["dev-two"]);
+    expect(report.config.connections?.["dev-one"]).toEqual({
+      host: "existing.example.com",
+      port: 3306,
+      user: "old",
+      schema: "old",
+    });
+  });
+
+  it("skips duplicate names within the same import", () => {
+    const dupes: ImportedConnection[] = [
+      { name: "dev-a", host: "a.example.com", port: 3306, user: "u", schema: "adb" },
+      { name: "dev-a", host: "b.example.com", port: 3306, user: "u", schema: "bdb" },
+    ];
+    const report = mergeImport({}, dupes, undefined, neverExists);
+    expect(report.added).toEqual(["dev-a"]);
+    expect(report.skippedDuplicate).toEqual(["dev-a"]);
+    expect(report.config.connections?.["dev-a"]?.host).toBe("a.example.com");
+  });
+
+  it("skips a candidate with no schema (a Connection requires one)", () => {
+    const noSchema: ImportedConnection[] = [
+      { name: "dev-x", host: "x.example.com", port: 3306, user: "u", schema: "" },
+    ];
+    const report = mergeImport({}, noSchema, undefined, neverExists);
+    expect(report.added).toEqual([]);
+    expect(report.skippedInvalid.map((s) => s.name)).toEqual(["dev-x"]);
+  });
+
+  it("rewrites a stale ssh keyFile to <keyDir>/<basename> when the original is gone", () => {
+    const report = mergeImport({}, two, "/keys", existsOnly("/keys/two.pem"));
+    expect(report.config.connections?.["dev-two"]?.ssh?.keyFile).toBe("/keys/two.pem");
+  });
+
+  it("keeps the original ssh keyFile when it still exists", () => {
+    const report = mergeImport({}, two, "/keys", existsOnly("/home/dev/keys/two.pem"));
+    expect(report.config.connections?.["dev-two"]?.ssh?.keyFile).toBe("/home/dev/keys/two.pem");
+  });
+});
+
+describe("import: resolveKeyFile", () => {
+  it("keeps the original when it exists", () => {
+    expect(resolveKeyFile("/a/b/key.pem", "/keys", (p) => p === "/a/b/key.pem")).toBe(
+      "/a/b/key.pem",
+    );
+  });
+  it("falls back to <keyDir>/<basename> when the original is missing", () => {
+    expect(resolveKeyFile("/a/b/key.pem", "/keys", (p) => p === "/keys/key.pem")).toBe(
+      "/keys/key.pem",
+    );
+  });
+  it("keeps the original when neither exists", () => {
+    expect(resolveKeyFile("/a/b/key.pem", "/keys", () => false)).toBe("/a/b/key.pem");
+  });
+  it("keeps the original when no keyDir is set", () => {
+    expect(resolveKeyFile("/a/b/key.pem", undefined, () => false)).toBe("/a/b/key.pem");
+  });
+});
+
+describe("expandTilde", () => {
+  it("expands a leading ~ and leaves absolute paths untouched", () => {
+    expect(expandTilde("~")).not.toContain("~");
+    expect(expandTilde("~/keys").endsWith("/keys")).toBe(true);
+    expect(expandTilde("/absolute/keys")).toBe("/absolute/keys");
+    expect(expandTilde("relative/keys")).toBe("relative/keys");
+  });
+});
+
+describe("/mysql import flow", () => {
+  it("imports from a Workbench XML file, skipping duplicates and keeping ssh metadata", async () => {
+    const h = setup({
+      config: {
+        connections: {
+          "dev-one": { host: "existing.example.com", port: 3306, user: "old", schema: "old" },
+        },
+      },
+    });
+    const xmlPath = join(h.home, "connections.xml");
+    writeFileSync(xmlPath, WORKBENCH_XML);
+
+    h.queueCustom({ kind: "import" } satisfies MysqlAction);
+    h.queueSelect(IMPORT_XML);
+    h.queueInput(xmlPath);
+    h.queueConfirm(true);
+    h.queueCustom({ kind: "done" } satisfies MysqlAction);
+    await h.runCommand("mysql", "");
+
+    const written = JSON.parse(readFileSync(seededPath(), "utf8"));
+    // dev-one pre-existed and is skipped; dev-two is added with its ssh block.
+    expect(written.connections["dev-one"].host).toBe("existing.example.com");
+    expect(written.connections["dev-two"]).toMatchObject({
+      host: "db-two.example.com",
+      port: 3307,
+      user: "reader2",
+      schema: "otherdb",
+      ssh: { host: "bastion.example.com:22", user: "tunnel", keyFile: "/home/dev/keys/two.pem" },
+    });
+  });
+
+  it("imports a JDBC secret, storing its password in the credential store and never on disk", async () => {
+    const store = fakeStore();
+    const h = setup({ store });
+    const text = [
+      "name=dev-billing",
+      "url=jdbc:mysql://billing.example.com:3306/billing",
+      "username=svc",
+      "password=topsecret",
+    ].join("\n");
+
+    h.queueCustom({ kind: "import" } satisfies MysqlAction);
+    h.queueSelect(IMPORT_KV);
+    h.queueInput(text);
+    h.queueConfirm(true);
+    h.queueCustom({ kind: "done" } satisfies MysqlAction);
+    await h.runCommand("mysql", "");
+
+    const raw = readFileSync(seededPath(), "utf8");
+    expect(JSON.parse(raw).connections["dev-billing"]).toEqual({
+      host: "billing.example.com",
+      port: 3306,
+      user: "svc",
+      schema: "billing",
+    });
+    expect(raw).not.toContain("topsecret");
+    expect(store.data.get("dev-billing")).toBe("topsecret");
+  });
+
+  it("writes nothing when the import confirm is declined", async () => {
+    const h = setup({});
+    h.queueCustom({ kind: "import" } satisfies MysqlAction);
+    h.queueSelect(IMPORT_KV);
+    h.queueInput("name=dev-x\nurl=jdbc:mysql://x.example.com:3306/xdb\nusername=u");
+    h.queueConfirm(false);
+    h.queueCustom({ kind: "done" } satisfies MysqlAction);
+    await h.runCommand("mysql", "");
+    expect(h.notifications.some((n) => /Cancelled — nothing imported/.test(n.message))).toBe(true);
+  });
+});
+
+describe("/mysql key directory", () => {
+  it("sets and then clears the SSH key directory in the mysql config", async () => {
+    const h = setup({});
+    h.queueCustom({ kind: "keyDir" } satisfies MysqlAction);
+    h.queueInput("/home/dev/keys");
+    h.queueCustom({ kind: "done" } satisfies MysqlAction);
+    await h.runCommand("mysql", "");
+    expect(JSON.parse(readFileSync(seededPath(), "utf8")).keyDir).toBe("/home/dev/keys");
+
+    h.queueCustom({ kind: "keyDir" } satisfies MysqlAction);
+    h.queueInput("");
+    h.queueCustom({ kind: "done" } satisfies MysqlAction);
+    await h.runCommand("mysql", "");
+    expect(JSON.parse(readFileSync(seededPath(), "utf8")).keyDir).toBeUndefined();
   });
 });

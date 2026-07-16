@@ -12,6 +12,9 @@
  * a SELECT-only user is not obtainable, so these layers are the only boundary
  * that exists — permanently.
  */
+import { existsSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import { Type } from "typebox";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { getSelectListTheme } from "@earendil-works/pi-coding-agent";
@@ -35,6 +38,8 @@ import {
 } from "./config.ts";
 import type { CredentialStore } from "./credentials.ts";
 import { CredentialStoreUnavailableError, keyringStore } from "./credentials.ts";
+import type { ImportedConnection } from "./import.ts";
+import { mergeImport, parseJdbcText, parseWorkbenchXml } from "./import.ts";
 import type { QueryOptions, Runner } from "./db.ts";
 import { liveRunner } from "./db.ts";
 import type { Env, GateContext, ParseFn, ParsedStatement, Policy } from "./gate.ts";
@@ -48,6 +53,9 @@ const SERVICE = "jardopi-mysql";
  * sees — a test that clicks a label the UI does not render is a test of nothing.
  */
 export const ADD = "+ Add connection";
+export const IMPORT = "Import connections";
+/** Stable row value for the SSH-key-directory row; its label is dynamic. */
+export const KEY_DIR = "SSH key directory";
 export const PROD_TABLES = "Prod table allowlist";
 export const LOCK_ALL = "Lock all prod";
 export const DONE = " Done";
@@ -59,6 +67,8 @@ export const LOCK_ONE = "Lock now";
 export const REMOVE = " Remove connection";
 export const BACK = " Back";
 export const ADD_TABLE = "+ Allow a table";
+export const IMPORT_XML = "MySQL Workbench connections.xml file";
+export const IMPORT_KV = "Paste JDBC url / key=value / JSON";
 export const CANCEL = " Cancel";
 export const ENV_DEV = "dev — agent reads freely";
 export const ENV_TEST = "test — agent reads freely";
@@ -145,6 +155,14 @@ export function quoteIdent(name: string): string {
 /** A table name we are willing to interpolate. Anything else is refused. */
 export function isPlainIdent(name: string): boolean {
   return /^[A-Za-z0-9_$]+$/.test(name);
+}
+
+/** Expand a leading `~` to the user's home directory. Idempotent on absolute
+ * paths, so it is safe to apply to every path crossing the fs boundary. */
+export function expandTilde(path: string): string {
+  if (path === "~") return homedir();
+  if (path.startsWith("~/")) return join(homedir(), path.slice(2));
+  return path;
 }
 
 type ToolResult = {
@@ -281,6 +299,8 @@ const BOARD_LAYOUT: SelectListLayoutOptions = {
 export type MysqlAction =
   | { readonly kind: "connection"; readonly name: string }
   | { readonly kind: "add" }
+  | { readonly kind: "import" }
+  | { readonly kind: "keyDir" }
   | { readonly kind: "prodTables" }
   | { readonly kind: "lockAll" }
   | { readonly kind: "done" };
@@ -302,21 +322,36 @@ interface BoardRow<A> {
   readonly action: A;
 }
 
+/** Label for the SSH-key-directory row: the setting name and its current value. */
+export function keyDirLabel(keyDir: string | undefined): string {
+  return `${KEY_DIR}: ${keyDir ?? "(not set)"}`;
+}
+
 /**
  * Top-level board rows: one per connection (label = {@link connectionLabel}),
- * then `ADD`, `PROD_TABLES` (only when a prod connection exists), `LOCK_ALL`
- * (only while a grant is active), and the exit row — the exact same conditions
- * the native menu applied (`entries.some(env==="prod")`, `grants.active()`).
+ * then `ADD`, `IMPORT`, the SSH-key-directory setting, `PROD_TABLES` (only when
+ * a prod connection exists), `LOCK_ALL` (only while a grant is active), and the
+ * exit row — the same conditions the native menu applied
+ * (`entries.some(env==="prod")`, `grants.active()`).
  */
 export function mainBoardRows(
   connections: readonly { readonly value: string; readonly label: string }[],
-  opts: { readonly hasProd: boolean; readonly hasActiveGrant: boolean },
+  opts: {
+    readonly hasProd: boolean;
+    readonly hasActiveGrant: boolean;
+    readonly keyDir: string | undefined;
+  },
 ): BoardRow<MysqlAction>[] {
   const rows: BoardRow<MysqlAction>[] = connections.map((c) => ({
     item: { value: c.value, label: c.label },
     action: { kind: "connection", name: c.value },
   }));
   rows.push({ item: { value: ADD, label: ADD }, action: { kind: "add" } });
+  rows.push({ item: { value: IMPORT, label: IMPORT }, action: { kind: "import" } });
+  rows.push({
+    item: { value: KEY_DIR, label: keyDirLabel(opts.keyDir) },
+    action: { kind: "keyDir" },
+  });
   if (opts.hasProd) {
     rows.push({ item: { value: PROD_TABLES, label: PROD_TABLES }, action: { kind: "prodTables" } });
   }
@@ -413,6 +448,26 @@ export function createConnectionBoard(
       list.invalidate();
     },
   };
+}
+
+/** Edit the SSH key directory used as a fallback for stale `ssh.keyFile`
+ * paths. Blank clears it. Stored in the mysql config, never an env var. */
+async function keyDirFlow(c: CommandCtx, config: Config): Promise<void> {
+  const current = config.keyDir ?? "";
+  const raw = await c.ui.input(
+    "SSH key directory (blank to clear)",
+    current === "" ? "~/keys" : current,
+  );
+  if (raw === undefined) return c.ui.notify("Cancelled.", "info");
+  const trimmed = raw.trim();
+  if (trimmed === "") {
+    const next: Config = { ...config };
+    delete next.keyDir;
+    writeConfig(next);
+    return c.ui.notify("SSH key directory cleared.", "info");
+  }
+  writeConfig({ ...config, keyDir: trimmed });
+  c.ui.notify(`SSH key directory set to ${trimmed}.`, "info");
 }
 
 export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
@@ -664,6 +719,7 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
       const rows = mainBoardRows(connections, {
         hasProd: entries.some(([n]) => envOf(n) === "prod"),
         hasActiveGrant: grants.active().length > 0,
+        keyDir: config.keyDir,
       });
       const action = await c.ui.custom<MysqlAction | undefined>(
         (_tui, _theme, _keybindings, done) =>
@@ -673,6 +729,14 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
       if (action === undefined || action.kind === "done") return;
       if (action.kind === "add") {
         await addFlow(c, config);
+        continue;
+      }
+      if (action.kind === "import") {
+        await importFlow(c, config);
+        continue;
+      }
+      if (action.kind === "keyDir") {
+        await keyDirFlow(c, config);
         continue;
       }
       if (action.kind === "lockAll") {
@@ -854,6 +918,118 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
 
     if (await c.ui.confirm("Test it now?", `Connect to ${name} and run SELECT 1?`))
       await testFlow(c, name);
+  }
+
+  /**
+   * Bulk-import connections from a MySQL Workbench `connections.xml` or pasted
+   * JDBC/AWS key-value text. The merge is previewed (pure) so the confirm shows
+   * exactly what will be added and skipped; only on confirm is the config
+   * written. Passwords found in a JDBC source go straight to the credential
+   * store — never to disk — mirroring the add wizard.
+   */
+  async function importFlow(c: CommandCtx, config: Config): Promise<void> {
+    const source = await c.ui.select("Import connections from?", [IMPORT_XML, IMPORT_KV, CANCEL]);
+    if (source === undefined || source === CANCEL) return;
+
+    let imported: ImportedConnection[];
+    if (source === IMPORT_XML) {
+      const raw = await c.ui.input("Path to Workbench connections.xml", "~/connections.xml");
+      if (raw === undefined || raw.trim() === "") return c.ui.notify("Cancelled.", "info");
+      let xml: string;
+      try {
+        xml = readFileSync(expandTilde(raw.trim()), "utf8");
+      } catch (error) {
+        return c.ui.notify(
+          `Could not read ${raw.trim()}: ${error instanceof Error ? error.message : String(error)}`,
+          "error",
+        );
+      }
+      imported = parseWorkbenchXml(xml);
+    } else {
+      const text = await c.ui.input("Paste JDBC url / key=value / JSON", "");
+      if (text === undefined || text.trim() === "") return c.ui.notify("Cancelled.", "info");
+      try {
+        imported = parseJdbcText(text);
+      } catch (error) {
+        return c.ui.notify(
+          `Could not parse input: ${error instanceof Error ? error.message : String(error)}`,
+          "error",
+        );
+      }
+    }
+
+    if (imported.length === 0) return c.ui.notify("No connections found in that source.", "info");
+
+    // Preview the merge (pure, no write) so the confirm shows what will happen.
+    const keyDir = config.keyDir === undefined ? undefined : expandTilde(config.keyDir);
+    const exists = (path: string): boolean => {
+      try {
+        return existsSync(expandTilde(path));
+      } catch {
+        return false;
+      }
+    };
+    const preview = mergeImport(config, imported, keyDir, exists);
+
+    if (preview.added.length === 0) {
+      const why =
+        preview.skippedDuplicate.length > 0
+          ? `all ${preview.skippedDuplicate.length} already exist by name`
+          : "none were importable";
+      return c.ui.notify(`Nothing to import — ${why}.`, "info");
+    }
+
+    const lines = preview.added.map((name) => {
+      const conn = imported.find((ic) => ic.name === name);
+      const tag = envOf(name) ?? "no env prefix — refused until renamed dev-/test-/prod-*";
+      const where =
+        conn === undefined
+          ? ""
+          : `  ${conn.user}@${conn.host}:${conn.port}/${conn.schema === "" ? "(no schema)" : conn.schema}`;
+      const ssh = conn !== undefined && conn.ssh !== undefined ? `  [ssh ${conn.ssh.host}]` : "";
+      return `${name}  [${tag}]${where}${ssh}`;
+    });
+    const skipped: string[] = [];
+    if (preview.skippedDuplicate.length > 0) {
+      skipped.push(
+        `Skipping ${preview.skippedDuplicate.length} duplicate name(s): ${preview.skippedDuplicate.join(", ")}`,
+      );
+    }
+    if (preview.skippedInvalid.length > 0) {
+      skipped.push(
+        `Skipping ${preview.skippedInvalid.length} unusable: ${preview.skippedInvalid.map((s) => s.name).join(", ")}`,
+      );
+    }
+
+    const message = [`Add ${preview.added.length} connection(s):`, ...lines, ...skipped].join("\n");
+    if (!(await c.ui.confirm("Import connections?", message)))
+      return c.ui.notify("Cancelled — nothing imported.", "info");
+
+    writeConfig(preview.config);
+
+    // Passwords (JDBC only) go to the credential store, never to the config.
+    let stored = 0;
+    const pwFailures: string[] = [];
+    for (const name of preview.added) {
+      const password = imported.find((x) => x.name === name)?.password;
+      if (password === undefined || password === "") continue;
+      try {
+        await store.set(SERVICE, name, password);
+        stored += 1;
+      } catch {
+        pwFailures.push(name);
+      }
+    }
+
+    const parts = [`Imported ${preview.added.length} connection(s).`];
+    if (stored > 0) parts.push(`Stored ${stored} password(s) in the credential store.`);
+    if (preview.skippedDuplicate.length > 0)
+      parts.push(`Skipped ${preview.skippedDuplicate.length} duplicate(s).`);
+    if (preview.skippedInvalid.length > 0)
+      parts.push(`Skipped ${preview.skippedInvalid.length} unusable.`);
+    if (pwFailures.length > 0)
+      parts.push(`Could not store password for: ${pwFailures.join(", ")}.`);
+    c.ui.notify(parts.join(" "), pwFailures.length > 0 ? "warning" : "info");
   }
 
   /** Connect and run SELECT 1, reporting failures in the caller's own terms. */

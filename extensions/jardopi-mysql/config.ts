@@ -14,7 +14,20 @@ import { Value } from "typebox/value";
 import { jardopiHome, stateDir } from "../../core/index.ts";
 import type { Env, Policy } from "./gate.ts";
 
-const ConnectionSchema = Type.Object({
+/**
+ * SSH tunnel metadata, populated by the import flow (T-165) from a MySQL
+ * Workbench export. It is NOT a secret — `keyFile` is a path on disk, never a
+ * key — and it is NOT yet used by `db.ts`, which always connects directly: the
+ * import flow records it (and resolves `keyFile` against the configured
+ * `keyDir`) so the information is preserved for a future tunnelling path.
+ */
+const SshSchema = Type.Object({
+  host: Type.String({ minLength: 1 }),
+  user: Type.Optional(Type.String({ minLength: 1 })),
+  keyFile: Type.Optional(Type.String({ minLength: 1 })),
+});
+
+export const ConnectionSchema = Type.Object({
   host: Type.String({ minLength: 1 }),
   port: Type.Integer({ minimum: 1, maximum: 65535 }),
   user: Type.String({ minLength: 1 }),
@@ -29,6 +42,7 @@ const ConnectionSchema = Type.Object({
    * never to reach another org.
    */
   schemas: Type.Optional(Type.Array(Type.String({ minLength: 1 }))),
+  ssh: Type.Optional(SshSchema),
 });
 
 const ProdSchema = Type.Object({
@@ -53,6 +67,12 @@ export const ConfigSchema = Type.Object({
   prod: Type.Optional(ProdSchema),
   dev: Type.Optional(EnvPolicySchema),
   test: Type.Optional(EnvPolicySchema),
+  /**
+   * Directory holding SSH `.pem` keys. When an imported connection's stored
+   * `ssh.keyFile` no longer exists, `<keyDir>/<basename>` is tried as a fallback
+   * (T-165). Set via the /mysql board; never an env var.
+   */
+  keyDir: Type.Optional(Type.String({ minLength: 1 })),
 });
 
 export type Connection = Static<typeof ConnectionSchema>;
