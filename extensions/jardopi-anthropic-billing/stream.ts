@@ -28,7 +28,7 @@ import {
   type StopReason,
   type ToolCall,
 } from "@earendil-works/pi-ai/compat";
-import { isClaudeOAuthAccessToken, USER_AGENT } from "./auth.ts";
+import { getUserAgent, isClaudeOAuthAccessToken } from "./auth.ts";
 import {
   convertPiMessagesToAnthropic,
   convertPiToolsToAnthropic,
@@ -76,7 +76,7 @@ export function makeDefaultHeaders(
   };
   if (isOAuth) {
     headers["anthropic-beta"] = REQUIRED_OAUTH_BETAS.join(",");
-    headers["user-agent"] = USER_AGENT;
+    headers["user-agent"] = getUserAgent();
     headers["x-app"] = "cli";
   } else {
     headers["anthropic-beta"] = API_KEY_BETAS.join(",");

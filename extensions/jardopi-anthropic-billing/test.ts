@@ -18,8 +18,11 @@ import { createHarness, type Harness } from "../../test/harness.ts";
 import extension, { buildProviderConfig, collectAnthropicModels } from "./index.ts";
 import {
   AUTHORIZE_URL,
+  CLAUDE_CODE_VERSION_FALLBACK,
   CLIENT_ID,
+  computeUserAgent,
   ensureClaudeCodeSymlink,
+  getUserAgent,
   isClaudeOAuthAccessToken,
   loginAnthropic,
   makeAuthorizeUrl,
@@ -28,7 +31,6 @@ import {
   refreshAnthropicToken,
   SCOPES,
   TOKEN_URL,
-  USER_AGENT,
   type AuthTransport,
   type CallbackServer,
 } from "./auth.ts";
@@ -49,6 +51,9 @@ import {
 } from "./stream.ts";
 
 const OAT = "sk-ant-oat01-test-access";
+
+/** UA is `claude-code/<semver>` (runtime-resolved; L6), never a jardopi identity. */
+const USER_AGENT_PATTERN = /^claude-code\/\d+\.\d+\.\d+$/;
 
 const failingFetch: typeof fetch = () => Promise.reject(new Error("offline"));
 
@@ -105,16 +110,40 @@ describe("first-party identity constants (L6)", () => {
     expect(AUTHORIZE_URL).toBe("https://claude.ai/oauth/authorize");
     expect(TOKEN_URL).toBe("https://platform.claude.com/v1/oauth/token");
     expect(REDIRECT_URI).toBe("https://platform.claude.com/oauth/code/callback");
-    expect(USER_AGENT).toBe("claude-code/2.1.97");
+    expect(CLAUDE_CODE_VERSION_FALLBACK).toBe("2.1.97");
+    expect(getUserAgent()).toMatch(USER_AGENT_PATTERN);
     expect(REQUIRED_OAUTH_BETAS).toContain("oauth-2025-04-20");
     expect(REQUIRED_OAUTH_BETAS).toContain("claude-code-20250219");
-    const everything = JSON.stringify({ CLIENT_ID, AUTHORIZE_URL, TOKEN_URL, SCOPES, USER_AGENT });
+    const userAgent = getUserAgent();
+    const everything = JSON.stringify({ CLIENT_ID, AUTHORIZE_URL, TOKEN_URL, SCOPES, userAgent });
     expect(everything.toLowerCase()).not.toContain("jardopi");
   });
 
   it("detects Claude subscription OAuth tokens", () => {
     expect(isClaudeOAuthAccessToken(OAT)).toBe(true);
     expect(isClaudeOAuthAccessToken("sk-ant-api03-key")).toBe(false);
+  });
+});
+
+describe("user agent (runtime version, L6)", () => {
+  it("formats as claude-code/<version> from the runtime resolver", () => {
+    expect(computeUserAgent(() => "2.1.211")).toBe("claude-code/2.1.211");
+    expect(computeUserAgent(() => "9.9.9")).toMatch(USER_AGENT_PATTERN);
+  });
+
+  it("falls back to the pinned literal when the resolver yields nothing", () => {
+    expect(computeUserAgent(() => undefined)).toBe(`claude-code/${CLAUDE_CODE_VERSION_FALLBACK}`);
+    expect(computeUserAgent(() => undefined)).toBe("claude-code/2.1.97");
+  });
+
+  it("never emits a jardopi identity, resolved or fallen back", () => {
+    expect(computeUserAgent(() => "2.1.211").toLowerCase()).not.toContain("jardopi");
+    expect(computeUserAgent(() => undefined).toLowerCase()).not.toContain("jardopi");
+  });
+
+  it("resolves once and reuses the cached value", () => {
+    expect(getUserAgent()).toBe(getUserAgent());
+    expect(getUserAgent()).toMatch(USER_AGENT_PATTERN);
   });
 });
 
@@ -494,7 +523,7 @@ describe("message and tool conversion", () => {
 describe("request headers", () => {
   it("presents the exact Claude Code identity on OAuth requests", () => {
     const headers = makeDefaultHeaders(true);
-    expect(headers["user-agent"]).toBe(USER_AGENT);
+    expect(headers["user-agent"]).toMatch(USER_AGENT_PATTERN);
     expect(headers["x-app"]).toBe("cli");
     expect(headers["anthropic-beta"]).toBe(REQUIRED_OAUTH_BETAS.join(","));
     expect(headers["anthropic-dangerous-direct-browser-access"]).toBe("true");
@@ -651,7 +680,7 @@ describe("OAuth stream handler", () => {
     // Client config: Bearer identity, official UA and betas, no jardopi.
     expect(capture.config?.isOAuth).toBe(true);
     expect(capture.config?.baseUrl).toBe("https://api.anthropic.com");
-    expect(capture.config?.defaultHeaders["user-agent"]).toBe(USER_AGENT);
+    expect(capture.config?.defaultHeaders["user-agent"]).toMatch(USER_AGENT_PATTERN);
     expect(capture.config?.defaultHeaders["anthropic-beta"]).toBe(REQUIRED_OAUTH_BETAS.join(","));
     expect(JSON.stringify(capture.config).toLowerCase()).not.toContain("jardopi");
 

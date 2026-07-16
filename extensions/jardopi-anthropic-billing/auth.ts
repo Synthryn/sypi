@@ -10,6 +10,7 @@
  * token store (0600) and returned to Pi for its own auth bookkeeping; they are
  * never logged.
  */
+import { execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { existsSync, symlinkSync } from "node:fs";
 import { createServer } from "node:http";
@@ -31,8 +32,57 @@ export const SCOPES = [
   "user:mcp_servers",
   "user:file_upload",
 ].join(" ");
-/** The exact User-Agent Claude Code presents (L6). */
-export const USER_AGENT = "claude-code/2.1.97";
+/**
+ * Last-resort Claude Code version, used only when the installed client can't be
+ * queried at runtime. Pinned so the L6 identity still presents a plausible
+ * version offline — deliberately a fallback, never the primary source: a frozen
+ * literal drifts stale (this one read 2.1.97 while the real client had shipped
+ * 2.1.2xx), which is exactly what runtime resolution fixes.
+ */
+export const CLAUDE_CODE_VERSION_FALLBACK = "2.1.97";
+
+/** Resolves the Claude Code version at runtime; `undefined` when unavailable. */
+export type VersionResolver = () => string | undefined;
+
+/**
+ * Where the runtime version comes from: the locally-installed Claude Code, via
+ * `claude --version` (output like "2.1.211 (Claude Code)"). We present as
+ * exactly the client on this machine (L6) rather than a version that drifts
+ * behind a hardcoded string. Returns `undefined` — so callers fall back to
+ * CLAUDE_CODE_VERSION_FALLBACK — when Claude Code isn't on PATH, the call
+ * fails/times out, or the output carries no semver. No env vars are consulted.
+ */
+export function resolveClaudeCodeVersion(): string | undefined {
+  try {
+    const output = execFileSync("claude", ["--version"], {
+      encoding: "utf8",
+      timeout: 3000,
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+    return /\b(\d+\.\d+\.\d+)\b/.exec(output)?.[1];
+  } catch {
+    // Claude Code not installed / not on PATH — the pinned fallback covers it.
+    return undefined;
+  }
+}
+
+/** Compose the `claude-code/<version>` UA from a resolver (pure; no caching). */
+export function computeUserAgent(resolve: VersionResolver): string {
+  return `claude-code/${resolve() ?? CLAUDE_CODE_VERSION_FALLBACK}`;
+}
+
+let cachedUserAgent: string | undefined;
+
+/**
+ * The exact User-Agent Claude Code presents on OAuth requests (L6),
+ * `claude-code/<version>`. The version is resolved once from the installed
+ * Claude Code (resolveClaudeCodeVersion) and memoized, so every request reuses
+ * the same value; `jardopi` never appears.
+ */
+export function getUserAgent(): string {
+  cachedUserAgent ??= computeUserAgent(resolveClaudeCodeVersion);
+  return cachedUserAgent;
+}
 
 const CALLBACK_PORT = 53692;
 const CALLBACK_HOST = "127.0.0.1";
