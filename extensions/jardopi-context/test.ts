@@ -10,7 +10,6 @@ import contextExtension, {
   computeCost,
   type ContextDeps,
   createContextBoard,
-  drillDetail,
   register,
   subagentSpends,
   turnSpends,
@@ -227,23 +226,23 @@ describe("jardopi-context board (Convention A)", () => {
     costOf: () => 0,
   });
 
-  it("mounts a SelectList, toggles view on 'v', and drills a row", () => {
-    let drilled: unknown;
-    const board = createContextBoard("composition", report, FAKE_LIST_THEME, (r) => {
-      drilled = r;
+  it("mounts a SelectList, toggles view on 'v', and carries no drill-in", () => {
+    let closed = 0;
+    const board = createContextBoard("composition", report, FAKE_LIST_THEME, () => {
+      closed += 1;
     });
     const first = board.render(80).join("\n");
     expect(first).toContain("context composition");
     expect(first).toContain(BOARD_HINT);
 
+    // 'v' toggles composition ↔ spend in place.
     board.handleInput?.("v");
     expect(board.render(80).join("\n")).toContain("spend ranking");
 
-    // drill-detail for a known composition segment
-    expect(drillDetail(report, { view: "composition", value: "system" })).toContain(
-      "system prompt",
-    );
-    expect(drilled).toBeUndefined();
+    // The board is read-only now: the hint advertises no drill, and nothing has
+    // closed it (Enter/Esc both call done, but neither was pressed here).
+    expect(BOARD_HINT).not.toContain("drill");
+    expect(closed).toBe(0);
   });
 });
 

@@ -42,6 +42,7 @@ import type {
 import { SelectList } from "@earendil-works/pi-tui";
 import {
   assistantUsageMessage,
+  boardWithSeparator,
   clampLines,
   sessionCost,
   sessionTotals,
@@ -525,18 +526,12 @@ export function renderReportText(report: ContextReport): string {
 
 export type ContextView = "composition" | "spend";
 
-/** Board selection result: the row the user drilled into, or undefined (Esc). */
-export interface BoardDrill {
-  view: ContextView;
-  value: string;
-}
-
 const BOARD_MAX_VISIBLE = 12;
 const BOARD_LAYOUT: SelectListLayoutOptions = {
   minPrimaryColumnWidth: 16,
   maxPrimaryColumnWidth: 32,
 };
-export const BOARD_HINT = "enter drill-in · v toggle view · esc close";
+export const BOARD_HINT = "v toggle view · enter/esc close";
 
 function compositionRows(comp: Composition): SelectItem[] {
   const denom = comp.contextWindow > 0 ? comp.contextWindow : Math.max(1, comp.used);
@@ -584,14 +579,15 @@ function boardHeader(view: ContextView, report: ContextReport): string[] {
 
 /**
  * The /context board: a `SelectList` (Convention A) with an in-place view
- * toggle. Enter drills into the highlighted row, `v` toggles composition/spend,
- * Esc dismisses. Mirrors jardopi-subagents' `createAgentPicker` wrapper.
+ * toggle. It is a **read-only** board — `v` toggles composition/spend, Enter and
+ * Esc both dismiss (no drill-in; the rows already carry the per-row detail). The
+ * spend row is the ranking, not a gateway to a chat re-print.
  */
 export function createContextBoard(
   initialView: ContextView,
   report: ContextReport,
   listTheme: SelectListTheme,
-  done: (result: BoardDrill | undefined) => void,
+  done: () => void,
 ): Component {
   let view: ContextView = initialView;
   const build = (): SelectList => {
@@ -600,11 +596,11 @@ export function createContextBoard(
         ? compositionRows(report.composition)
         : spendRows(report.turns, report.subagents);
     const list = new SelectList(items, BOARD_MAX_VISIBLE, listTheme, BOARD_LAYOUT);
-    list.onSelect = (item): void => {
-      done(item.value === "none" ? undefined : { view, value: item.value });
+    list.onSelect = (): void => {
+      done();
     };
     list.onCancel = (): void => {
-      done(undefined);
+      done();
     };
     return list;
   };
@@ -625,29 +621,6 @@ export function createContextBoard(
       list.invalidate();
     },
   };
-}
-
-/** Detail text for a drilled-in board row. */
-export function drillDetail(report: ContextReport, drill: BoardDrill): string {
-  if (drill.view === "composition") {
-    const seg = report.composition.segments.find((s) => s.key === drill.value);
-    if (seg === undefined) return "no such segment";
-    const denom =
-      report.composition.contextWindow > 0
-        ? report.composition.contextWindow
-        : Math.max(1, report.composition.used);
-    return `${seg.label}: ${fmtTokens(seg.tokens)} tokens (${pct(seg.tokens, denom)}% of window)`;
-  }
-  if (drill.value.startsWith("turn:")) {
-    const turn = Number(drill.value.slice("turn:".length));
-    const t = report.turns.find((row) => row.turn === turn);
-    if (t === undefined) return "no such turn";
-    return `turn ${t.turn}: ${fmtCost(t.cost)} · ↑${fmtTokens(t.input)} ↓${fmtTokens(t.output)} cache ${fmtTokens(t.cacheRead)}${t.model !== "" ? ` · ${t.model}` : ""}`;
-  }
-  const idx = Number(drill.value.slice("sub:".length));
-  const s = report.subagents[idx];
-  if (s === undefined) return "no such subagent";
-  return `${s.agent === "" ? "subagent" : s.agent}: ${fmtCost(s.cost)} · ↑${fmtTokens(s.input)} ↓${fmtTokens(s.output)} · ${fmtDuration(s.durationMs)}${s.model !== "" ? ` · ${s.model}` : ""}`;
 }
 
 // ── the one tool (L2) ────────────────────────────────────────────────────────
@@ -813,13 +786,11 @@ export function register(pi: ExtensionAPI, getDeps: GetDeps): void {
         return;
       }
 
-      const drill = await ctx.ui.custom<BoardDrill | undefined>(
+      await ctx.ui.custom<void>(
         (_tui, _theme, _keybindings, done) =>
-          createContextBoard(view, report, getSelectListTheme(), done),
+          boardWithSeparator(createContextBoard(view, report, getSelectListTheme(), done)),
         { overlay: false },
       );
-      if (drill === undefined) return;
-      ctx.ui.notify(drillDetail(report, drill), "info");
     },
   });
 }
