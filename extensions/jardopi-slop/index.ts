@@ -9,9 +9,11 @@
  *   - command `/slop` — a Convention-A anchored board (`overlay:false`) listing
  *     the flagged items; a text readout in non-UI/subagent contexts.
  *
- * Transcript rendering is compact (T-132): collapsed, the tool shows one
- * summary line plus at most two flagged-item lines; `ctrl+o` expands to the
- * full report. The content returned to the model is unchanged.
+ * Transcript rendering is an omp-style bordered card (T-134): the header line
+ * carries the scan summary plus the call duration; collapsed, the body shows
+ * at most two flagged-item lines and the footer border hints `ctrl+o`, which
+ * expands to the full report inside the borders. The content returned to the
+ * model is unchanged.
  *
  * The ruleset is seeded, hand-editable JSON under `~/.pi/agent/jardopi/slop/`
  * (L10 clause 5): tuning a trope is a file edit, never a code change. The ~30
@@ -32,7 +34,7 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 import { getSelectListTheme } from "@earendil-works/pi-coding-agent";
 import type { Component } from "@earendil-works/pi-tui";
-import { boardWithSeparator, clampLines } from "../../core/index.ts";
+import { boardWithSeparator, clampLines, truncateToWidth, visibleWidth } from "../../core/index.ts";
 import type { BoardItem, SlopBoardResult } from "./board.ts";
 import { createSlopBoard, renderSlopText } from "./board.ts";
 import { detectRepoFrontend, frontendGateOpen } from "./frontend.ts";
@@ -210,12 +212,14 @@ export function renderReportText(report: ScanReport): string {
   return lines.join("\n");
 }
 
-// ── compact transcript rendering (T-132) ─────────────────────────────────────
+// ── bordered transcript card (T-134) ─────────────────────────────────────────
 //
 // Chat display only — the tool's returned content (what the model reads) is
-// untouched. Collapsed: one summary line plus at most two flagged-item lines;
-// `ctrl+o` expands to the full report text. Same gutter-card shape and Nerd
-// Font glyphs the repo already uses (no cross-extension import — L1).
+// untouched. Header: summary + duration; collapsed body: at most two
+// flagged-item lines; `ctrl+o` expands to the full report text inside the
+// borders. The card frame + duration helpers are deliberately duplicated from
+// jardopi-tools (no cross-extension import — L1); glyphs are the same Nerd
+// Font set the repo already uses.
 
 const GUTTER = "┊";
 const GLYPH_SCAN = ""; // nf-fa-search
@@ -225,12 +229,86 @@ const MARK_FAIL = ""; // nf-fa-times
 const MARK_RUNNING = ""; // nf-fa-circle-o
 const MAX_COLLAPSED_ITEMS = 2;
 
+/** Footer hint shown while collapsed with the full report behind `ctrl+o`. */
+const HINT = "ctrl+o for full report";
+
 /** A theme colouring function — `theme.fg`, or a test double. */
 export type Fg = (color: ThemeColor, text: string) => string;
 
 /** The render-context fields the renderer reads (structural — the full
- * ToolRenderContext is not root-exported). */
-type RenderCtx = { isError: boolean; isPartial: boolean };
+ * ToolRenderContext is not root-exported). `state` is Pi's shared per-row
+ * renderer state, used for the duration stamp. */
+type RenderCtx = {
+  isError: boolean;
+  isPartial: boolean;
+  executionStarted: boolean;
+  state: unknown;
+};
+
+/** `0.3s` under a minute; `1m04s` beyond. */
+function formatDuration(ms: number): string {
+  if (ms < 60_000) return `${(ms / 1000).toFixed(1)}s`;
+  const mins = Math.floor(ms / 60_000);
+  const secs = Math.floor((ms % 60_000) / 1000);
+  return `${mins}m${String(secs).padStart(2, "0")}s`;
+}
+
+/** The duration slots this renderer stamps on Pi's shared per-row `ctx.state`. */
+interface DurationState {
+  startedAt?: number;
+  durationMs?: number;
+}
+
+function asDurationState(state: unknown): DurationState | undefined {
+  return typeof state === "object" && state !== null ? (state as DurationState) : undefined;
+}
+
+/** Stamp the execution start on the shared renderer state — first call wins. */
+function stampStart(state: unknown, now: number = Date.now()): void {
+  const slot = asDurationState(state);
+  if (slot !== undefined && slot.startedAt === undefined) slot.startedAt = now;
+}
+
+/** Freeze and read the call duration once settled; undefined if never stamped. */
+function readDurationMs(state: unknown, now: number = Date.now()): number | undefined {
+  const slot = asDurationState(state);
+  if (slot === undefined) return undefined;
+  if (slot.durationMs === undefined && slot.startedAt !== undefined) {
+    slot.durationMs = Math.max(0, now - slot.startedAt);
+  }
+  return slot.durationMs;
+}
+
+/**
+ * omp-style rounded card (duplicated ~20 lines from jardopi-tools — L1 forbids
+ * a cross-extension import). `header` and `body` arrive pre-coloured; borders
+ * and the optional footer `hint` render dim. Every line is built to exactly
+ * `width` columns — the hint drops and the header truncates when width runs
+ * out — so a border can never wrap.
+ */
+export function frameCard(
+  header: string,
+  body: readonly string[],
+  hint: string | undefined,
+  width: number,
+  fg: Fg,
+): string[] {
+  const shownHeader = truncateToWidth(header, Math.max(1, width - 6), "…");
+  const topFill = Math.max(0, width - 5 - visibleWidth(shownHeader));
+  const lines = [`${fg("dim", "╭─ ")}${shownHeader} ${fg("dim", `${"─".repeat(topFill)}╮`)}`];
+  const inner = Math.max(1, width - 4);
+  for (const raw of body) {
+    const shown = visibleWidth(raw) <= inner ? raw : truncateToWidth(raw, inner, "…");
+    const pad = " ".repeat(Math.max(0, inner - visibleWidth(shown)));
+    lines.push(`${fg("dim", "│ ")}${shown}${pad}${fg("dim", " │")}`);
+  }
+  if (hint !== undefined && visibleWidth(hint) <= width - 6) {
+    lines.push(fg("dim", `╰─ ${hint} ${"─".repeat(width - 5 - visibleWidth(hint))}╯`));
+  } else {
+    lines.push(fg("dim", `╰${"─".repeat(Math.max(0, width - 2))}╯`));
+  }
+  return lines;
+}
 
 /** First text block of a tool result, or "". */
 function firstText(result: AgentToolResult<unknown>): string {
@@ -271,6 +349,7 @@ export interface SlopCardInput {
   details: unknown;
   isError: boolean;
   expanded: boolean;
+  durationMs: number | undefined;
 }
 
 /** The single dim in-flight line shown while a scan has no settled result. */
@@ -278,15 +357,24 @@ export function renderSlopRunningLine(fg: Fg): string {
   return `${fg("dim", GUTTER)} ${fg("dim", MARK_RUNNING)} ${fg("warning", `${GLYPH_SCAN} slop`)} ${fg("dim", "→ …")}`;
 }
 
-/** The compact transcript card for one settled `slop` result. */
-export function renderSlopCard(input: SlopCardInput, fg: Fg): string[] {
-  const gutter = fg("dim", GUTTER);
+/** The bordered transcript card for one settled `slop` result. */
+export function renderSlopCard(input: SlopCardInput, width: number, fg: Fg): string[] {
   const label = fg("warning", `${GLYPH_SCAN} slop`);
-  const arrow = fg("dim", "→");
+  const duration =
+    input.durationMs === undefined ? "" : ` ${fg("dim", `· ${formatDuration(input.durationMs)}`)}`;
+  const full =
+    input.text.trim() === ""
+      ? []
+      : input.text
+          .replace(/\s+$/, "")
+          .split("\n")
+          .map((line) => fg("toolOutput", line));
   if (input.isError) {
     const detail = input.text.split("\n")[0]?.trim() ?? "";
     const shown = detail === "" ? "error" : detail;
-    return [`${gutter} ${fg("error", MARK_FAIL)} ${label} ${arrow} ${fg("error", shown)}`];
+    const header = `${label} ${fg("error", MARK_FAIL)} ${fg("error", shown)}${duration}`;
+    const hint = !input.expanded && full.length > 1 ? HINT : undefined;
+    return frameCard(header, input.expanded ? full : [], hint, width, fg);
   }
   const scanInfo = scanDetails(input.details);
   const hits = scanInfo?.flagged.length ?? 0;
@@ -297,27 +385,21 @@ export function renderSlopCard(input: SlopCardInput, fg: Fg): string[] {
       : hits > 0
         ? fg("warning", `${hits} slop hit(s) across ${scanInfo.scanned} file(s)`)
         : fg("success", `no slop across ${scanInfo.scanned} file(s)`);
-  const lines = [`${gutter} ${mark} ${label} ${arrow} ${summary}`];
-  const indent = `${gutter}    `;
-  if (input.expanded) {
-    for (const line of input.text.replace(/\s+$/, "").split("\n")) {
-      lines.push(`${indent}${fg("toolOutput", line)}`);
-    }
-    return lines;
-  }
-  for (const item of (scanInfo?.flagged ?? []).slice(0, MAX_COLLAPSED_ITEMS)) {
-    lines.push(`${indent}${fg("dim", `${item.file}:${item.line} [${item.ruleId}]`)}`);
-  }
-  return lines;
+  const header = `${label} ${mark} ${summary}${duration}`;
+  const collapsed = (scanInfo?.flagged ?? [])
+    .slice(0, MAX_COLLAPSED_ITEMS)
+    .map((item) => fg("dim", `${item.file}:${item.line} [${item.ruleId}]`));
+  const hint = !input.expanded && full.length > collapsed.length ? HINT : undefined;
+  return frameCard(header, input.expanded ? full : collapsed, hint, width, fg);
 }
 
 /** Width-clamped, cached line component (same shape jardopi-tools uses). */
-function linesComponent(build: () => string[]): Component {
+function linesComponent(build: (width: number) => string[]): Component {
   let cache: { width: number; lines: string[] } | undefined;
   return {
     render(width: number): string[] {
       if (cache === undefined || cache.width !== width) {
-        cache = { width, lines: clampLines(build(), width) };
+        cache = { width, lines: clampLines(build(width), width) };
       }
       return cache.lines;
     },
@@ -397,6 +479,8 @@ export function buildSlop(deps: SlopDeps): (pi: ExtensionAPI) => void {
       // In-flight: one dim line. Settled: empty — the result card owns the row.
       renderCall(_args: Params, theme: Theme, context: RenderCtx): Component {
         const fg: Fg = (color, text) => theme.fg(color, text);
+        // First execution render stamps the start time on the shared row state.
+        if (context.isPartial && context.executionStarted) stampStart(context.state);
         if (!context.isPartial) return linesComponent(() => []);
         return linesComponent(() => [renderSlopRunningLine(fg)]);
       },
@@ -412,8 +496,9 @@ export function buildSlop(deps: SlopDeps): (pi: ExtensionAPI) => void {
           details: result.details,
           isError: context.isError,
           expanded: options.expanded,
+          durationMs: readDurationMs(context.state),
         };
-        return linesComponent(() => renderSlopCard(input, fg));
+        return linesComponent((width) => renderSlopCard(input, width, fg));
       },
       async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
         try {

@@ -3,10 +3,14 @@ import { visibleWidth } from "../../core/index.ts";
 import { createHarness } from "../../test/harness.ts";
 import extension, {
   describeTarget,
+  formatDuration,
+  frameCard,
+  readDurationMs,
   renderCallLine,
   renderCard,
   resultText,
   SKIP,
+  stampStart,
   summarize,
   type CardInput,
   type Fg,
@@ -16,42 +20,64 @@ import extension, {
 const fg: Fg = (color, text) => `«${color}:${text}»`;
 /** Strip the markers to read the plain painted content back. */
 const untag = (s: string): string => s.replace(/«[^:]*:/g, "").replace(/»/g, "");
+/** Identity colouring — exact-width assertions need unpainted lines. */
+const plain: Fg = (_color, text) => text;
 
-function card(name: string, over: Partial<CardInput>): string[] {
+/** Status marks — the same Nerd Font pair renderCard paints (legal per glyph gate). */
+const MARK_OK = ""; // nf-fa-check
+const MARK_FAIL = ""; // nf-fa-times
+
+function card(name: string, over: Partial<CardInput>, width = 80): string[] {
   const base: CardInput = {
     text: "",
     diff: undefined,
     target: "",
     isError: false,
     expanded: false,
+    durationMs: undefined,
   };
-  return renderCard(name, { ...base, ...over }, fg);
+  return renderCard(name, { ...base, ...over }, width, fg);
 }
 
-describe("renderCard — hybrid layout", () => {
-  it("renders one line on success: mark, family colour, target, summary", () => {
+describe("renderCard — bordered card (T-134)", () => {
+  it("collapsed success is header + footer: mark, family colour, target, summary", () => {
     const lines = card("read", { text: "a\nb\nc", target: "core/x.ts" });
-    expect(lines).toHaveLength(1);
-    const line = lines[0] ?? "";
-    expect(line).toContain("«success:»");
-    expect(line).toContain("«mdQuote:"); // read family = maple cyan token
-    expect(untag(line)).toContain("core/x.ts");
-    expect(untag(line)).toContain("3 lines");
+    expect(lines).toHaveLength(2);
+    const header = lines[0] ?? "";
+    expect(header).toContain("╭─");
+    expect(header).toContain(`«success:${MARK_OK}»`);
+    expect(header).toContain("«mdQuote:"); // read family = maple cyan token
+    expect(untag(header)).toContain("core/x.ts");
+    expect(untag(header)).toContain("3 lines");
+    expect(untag(lines[1] ?? "")).toContain("ctrl+o for full output");
+    expect(untag(lines[1] ?? "")).toContain("╰");
   });
 
-  it("adds a dim-red detail line only on failure (hybrid)", () => {
+  it("a failure adds one bordered dim-red detail line", () => {
     const lines = card("bash", {
       text: "boom happened\nexit code: 1",
       target: "npm test",
       isError: true,
     });
-    expect(lines).toHaveLength(2);
-    expect(lines[0]).toContain("«error:»");
+    expect(lines).toHaveLength(3);
+    expect(lines[0]).toContain(`«error:${MARK_FAIL}»`);
     expect(untag(lines[0] ?? "")).toContain("exit 1");
+    expect(lines[1]).toContain("│");
     expect(untag(lines[1] ?? "")).toContain("boom happened");
   });
 
-  it("expands an edit diff into coloured +/- lines", () => {
+  it("shows the duration in the header when the seam stamped one", () => {
+    // width 200: the marker fg inflates measured width, so give the header room
+    const header = card("bash", { text: "ok", target: "npm test", durationMs: 300 }, 200)[0] ?? "";
+    expect(untag(header)).toContain("· 0.3s");
+  });
+
+  it("omits the duration when no start was ever stamped", () => {
+    const header = card("bash", { text: "ok", target: "npm test" })[0] ?? "";
+    expect(untag(header)).not.toMatch(/\d+\.\ds/);
+  });
+
+  it("expands an edit diff into coloured +/- lines inside the borders", () => {
     const lines = card("edit", {
       diff: "+ added\n- removed\n context",
       target: "a.ts",
@@ -62,6 +88,8 @@ describe("renderCard — hybrid layout", () => {
     expect(body).toContain("«toolDiffAdded:+ added»");
     expect(body).toContain("«toolDiffRemoved:- removed»");
     expect(body).toContain("«toolDiffContext: context»");
+    // expanded → the footer border carries no ctrl+o hint
+    expect(untag(lines[lines.length - 1] ?? "")).not.toContain("ctrl+o");
   });
 
   it("expands bash into the command then its output", () => {
@@ -72,46 +100,122 @@ describe("renderCard — hybrid layout", () => {
     expect(body).toContain("«toolOutput:hello»");
   });
 
-  it("collapses a 100-line success payload to exactly one line (T-132 budget)", () => {
+  it("collapses a 100-line success payload to exactly two lines (T-134 budget)", () => {
     const big = Array.from({ length: 100 }, (_, i) => `line ${i}`).join("\n");
-    expect(card("bash", { text: big, target: "npm test" })).toHaveLength(1);
-    expect(card("read", { text: big, target: "x.ts" })).toHaveLength(1);
+    expect(card("bash", { text: big, target: "npm test" })).toHaveLength(2);
+    expect(card("read", { text: big, target: "x.ts" })).toHaveLength(2);
   });
 
-  it("expanded appends every payload line after the header", () => {
+  it("expanded frames every payload line between the borders", () => {
     const big = Array.from({ length: 20 }, (_, i) => `line ${i}`).join("\n");
     const lines = card("read", { text: big, target: "x.ts", expanded: true });
-    expect(lines).toHaveLength(1 + 20);
+    expect(lines).toHaveLength(2 + 20);
     expect(untag(lines[20] ?? "")).toContain("line 19");
+  });
+
+  it("drops the hint when there is nothing more to show", () => {
+    const lines = card("read", { text: "", target: "empty.ts" });
+    expect(lines).toHaveLength(2);
+    expect(untag(lines[1] ?? "")).not.toContain("ctrl+o");
   });
 });
 
-type RenderCtxLike = { args: unknown; isError: boolean; isPartial: boolean };
+describe("frameCard — width discipline", () => {
+  it("builds every line to exactly the given width (borders never wrap)", () => {
+    const lines = frameCard("hdr", ["body line"], "ctrl+o hint", 40, plain);
+    expect(lines).toHaveLength(3);
+    for (const line of lines) expect(visibleWidth(line)).toBe(40);
+    expect(lines[0]?.startsWith("╭─ ")).toBe(true);
+    expect(lines[0]?.endsWith("╮")).toBe(true);
+    expect(lines[1]?.startsWith("│ ")).toBe(true);
+    expect(lines[1]?.endsWith(" │")).toBe(true);
+    expect(lines[2]?.startsWith("╰─ ")).toBe(true);
+    expect(lines[2]?.endsWith("╯")).toBe(true);
+  });
+
+  it("renderCard at width 40 never exceeds 40 columns", () => {
+    const long = "x".repeat(200);
+    const lines = renderCard(
+      "bash",
+      {
+        text: long,
+        diff: undefined,
+        target: long,
+        isError: false,
+        expanded: true,
+        durationMs: 1234,
+      },
+      40,
+      plain,
+    );
+    for (const line of lines) expect(visibleWidth(line)).toBeLessThanOrEqual(40);
+  });
+
+  it("degrades on very narrow widths: hint dropped, header truncated, no wrap", () => {
+    const lines = frameCard(
+      "a header far wider than the terminal",
+      ["body"],
+      "ctrl+o for full output",
+      16,
+      plain,
+    );
+    for (const line of lines) expect(visibleWidth(line)).toBeLessThanOrEqual(16);
+    expect(lines[lines.length - 1]).not.toContain("ctrl+o");
+  });
+});
+
+describe("duration stamping (shared renderer state)", () => {
+  it("stamps once, then freezes the duration at first settled read", () => {
+    const state: Record<string, unknown> = {};
+    stampStart(state, 1_000);
+    stampStart(state, 2_000); // a later re-render must not move the start
+    expect(readDurationMs(state, 1_350)).toBe(350);
+    expect(readDurationMs(state, 9_999)).toBe(350); // frozen after first read
+  });
+
+  it("returns undefined when the seam never stamped", () => {
+    expect(readDurationMs({}, 500)).toBeUndefined();
+    expect(readDurationMs(undefined, 500)).toBeUndefined();
+  });
+
+  it("formats sub-minute and minute durations", () => {
+    expect(formatDuration(300)).toBe("0.3s");
+    expect(formatDuration(12_400)).toBe("12.4s");
+    expect(formatDuration(64_000)).toBe("1m04s");
+  });
+});
+
+type RenderCtxLike = {
+  args: unknown;
+  isError: boolean;
+  isPartial: boolean;
+  executionStarted: boolean;
+  state: unknown;
+};
 const ctxLike = (over: Partial<RenderCtxLike>): RenderCtxLike => ({
   args: {},
   isError: false,
   isPartial: false,
+  executionStarted: false,
+  state: {},
   ...over,
 });
 
-describe("in-flight rendering (T-132)", () => {
-  type RenderSurface = {
-    renderCall: (
-      a: unknown,
-      t: { fg: Fg },
-      c: RenderCtxLike,
-    ) => { render: (w: number) => string[] };
-    renderResult: (
-      r: { content: { type: string; text: string }[] },
-      o: { expanded: boolean; isPartial: boolean },
-      t: { fg: Fg },
-      c: RenderCtxLike,
-    ) => { render: (w: number) => string[] };
-  };
+type RenderSurface = {
+  renderCall: (a: unknown, t: { fg: Fg }, c: RenderCtxLike) => { render: (w: number) => string[] };
+  renderResult: (
+    r: { content: { type: string; text: string }[] },
+    o: { expanded: boolean; isPartial: boolean },
+    t: { fg: Fg },
+    c: RenderCtxLike,
+  ) => { render: (w: number) => string[] };
+};
 
+describe("in-flight rendering", () => {
   it("renderCallLine is a single dim line naming the tool and target", () => {
     const line = renderCallLine("bash", "npm test", fg);
     expect(line).not.toContain("\n");
+    expect(line).not.toContain("╭"); // no borders while streaming
     expect(untag(line)).toContain("bash");
     expect(untag(line)).toContain("npm test");
   });
@@ -138,6 +242,25 @@ describe("in-flight rendering (T-132)", () => {
       ctxLike({ isPartial: true }),
     );
     expect(comp.render(400)).toHaveLength(0);
+  });
+
+  it("a start stamped at renderCall flows into the settled card's duration", async () => {
+    const h = createHarness();
+    await h.load(extension);
+    const surface = h.tools.get("bash") as unknown as RenderSurface;
+    const state: Record<string, unknown> = {};
+    surface.renderCall(
+      { command: "npm test" },
+      { fg },
+      ctxLike({ isPartial: true, executionStarted: true, state }),
+    );
+    const comp = surface.renderResult(
+      { content: [{ type: "text", text: "done" }] },
+      { expanded: false, isPartial: false },
+      { fg },
+      ctxLike({ state }),
+    );
+    expect(untag(comp.render(200)[0] ?? "")).toMatch(/· (\d+\.\ds|\d+m\d{2}s)/);
   });
 });
 
@@ -200,29 +323,22 @@ describe("extension registration (mock-loop)", () => {
     expect(h.tools.has("edit")).toBe(false);
   });
 
-  it("wires a compact, width-clamped card through renderResult", async () => {
+  it("wires a bordered, width-clamped card through renderResult", async () => {
     const h = createHarness();
     await h.load(extension);
     const read = h.tools.get("read");
     expect(read).toBeDefined();
     // renderResult is present at runtime but omitted from the harness RegisteredTool type.
-    type Renderable = {
-      renderResult: (
-        r: { content: { type: string; text: string }[] },
-        o: { expanded: boolean; isPartial: boolean },
-        t: { fg: Fg },
-        c: { args: unknown; isError: boolean },
-      ) => { render: (w: number) => string[] };
-    };
-    const rr = (read as unknown as Renderable).renderResult;
+    const rr = (read as unknown as RenderSurface).renderResult;
     const comp = rr(
       { content: [{ type: "text", text: "l1\nl2\nl3" }] },
       { expanded: false, isPartial: false },
       { fg },
-      { args: { path: "core/x.ts" }, isError: false },
+      ctxLike({ args: { path: "core/x.ts" } }),
     );
     expect(untag(comp.render(400)[0] ?? "")).toContain("core/x.ts");
     expect(untag(comp.render(400)[0] ?? "")).toContain("3 lines");
+    expect(comp.render(400)[0]).toContain("╭");
     // The clamp holds even when the marker fg inflates measured width.
     for (const line of comp.render(30)) expect(visibleWidth(line)).toBeLessThanOrEqual(30);
   });

@@ -10,21 +10,23 @@
  * per override shows in interactive mode. Remove the extension (or run
  * `pi --no-builtin-tools`) to restore native rendering.
  *
- * Hybrid layout — one line per call:
+ * Layout (T-134) — an omp-style bordered card per settled call:
  *
- *     ┊   read   core/index.ts → 42 lines
- *     ┊   bash   npm test → exit 1
- *     ┊        AssertionError: expected '…' to contain 'tok/s'
+ *     ╭─ <glyph> bash  npm test → exit 1 · 0.3s ────────╮
+ *     │ AssertionError: expected '…' to contain 'tok/s' │
+ *     ╰─ ctrl+o for full output ────────────────────────╯
  *
- * While a call runs, one dim in-flight line (`renderCall`) shows in the same
- * shape; once the result settles it renders empty and the card takes over, so
- * nothing duplicates. Collapsed budget: one line on success, two on failure —
- * never the payload. A failure adds a dim-red detail line; `ctrl+o`
- * (options.expanded) appends the
- * full diff / output. Colours are maple theme tokens via `theme.fg`, so the cards
- * track whatever theme is active. Glyphs are Nerd Font (nf-fa), the same set the
- * statusline uses. Every line is width-clamped (core `clampLines`) so a card can
- * never overflow and crash the TUI.
+ * While a call runs, one dim borderless in-flight line (`renderCall`) shows;
+ * once the result settles it renders empty and the card takes over, so nothing
+ * duplicates. Collapsed budget: header + footer on success, plus one dim-red
+ * detail line on failure — never the payload. `ctrl+o` (options.expanded) puts
+ * the full diff / output inside the borders; the footer border carries the
+ * hint only while collapsed with more to show. The header duration comes from
+ * a start stamp on Pi's shared per-row renderer state (`ctx.state`). Colours
+ * are maple theme tokens via `theme.fg`, so the cards track whatever theme is
+ * active. Glyphs are Nerd Font (nf-fa), the same set the statusline uses.
+ * Every line is built to the given width and clamped (core `clampLines`) so a
+ * card can never overflow and crash the TUI.
  */
 import type { TSchema } from "typebox";
 import type {
@@ -46,7 +48,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import type { Component } from "@earendil-works/pi-tui";
 import { homedir } from "node:os";
-import { clampLines } from "../../core/index.ts";
+import { clampLines, truncateToWidth, visibleWidth } from "../../core/index.ts";
 
 // ── palette + glyphs ─────────────────────────────────────────────────────────
 
@@ -90,8 +92,85 @@ const NAME_WIDTH = 5;
 export type Fg = (color: ThemeColor, text: string) => string;
 
 /** The render-context fields the compact renderer reads (structural — the full
- * ToolRenderContext is not root-exported). */
-type RenderCtx = { args: unknown; isError: boolean; isPartial: boolean };
+ * ToolRenderContext is not root-exported). `state` is Pi's shared per-row
+ * renderer state (tool-execution.ts initializes it to `{}`), used for the
+ * duration stamp. */
+type RenderCtx = {
+  args: unknown;
+  isError: boolean;
+  isPartial: boolean;
+  executionStarted: boolean;
+  state: unknown;
+};
+
+// ── card frame + duration (T-134) ────────────────────────────────────────────
+
+/** Footer hint shown while collapsed with more payload behind `ctrl+o`. */
+const HINT = "ctrl+o for full output";
+
+/** `0.3s` under a minute; `1m04s` beyond. */
+export function formatDuration(ms: number): string {
+  if (ms < 60_000) return `${(ms / 1000).toFixed(1)}s`;
+  const mins = Math.floor(ms / 60_000);
+  const secs = Math.floor((ms % 60_000) / 1000);
+  return `${mins}m${String(secs).padStart(2, "0")}s`;
+}
+
+/** The duration slots this renderer stamps on Pi's shared per-row `ctx.state`. */
+interface DurationState {
+  startedAt?: number;
+  durationMs?: number;
+}
+
+function asDurationState(state: unknown): DurationState | undefined {
+  return typeof state === "object" && state !== null ? (state as DurationState) : undefined;
+}
+
+/** Stamp the execution start on the shared renderer state — first call wins. */
+export function stampStart(state: unknown, now: number = Date.now()): void {
+  const slot = asDurationState(state);
+  if (slot !== undefined && slot.startedAt === undefined) slot.startedAt = now;
+}
+
+/** Freeze and read the call duration once settled; undefined if never stamped. */
+export function readDurationMs(state: unknown, now: number = Date.now()): number | undefined {
+  const slot = asDurationState(state);
+  if (slot === undefined) return undefined;
+  if (slot.durationMs === undefined && slot.startedAt !== undefined) {
+    slot.durationMs = Math.max(0, now - slot.startedAt);
+  }
+  return slot.durationMs;
+}
+
+/**
+ * omp-style rounded card. `header` and `body` arrive pre-coloured; borders and
+ * the optional footer `hint` render dim. Every line is built to exactly
+ * `width` columns — the hint drops and the header truncates when width runs
+ * out — so a border can never wrap.
+ */
+export function frameCard(
+  header: string,
+  body: readonly string[],
+  hint: string | undefined,
+  width: number,
+  fg: Fg,
+): string[] {
+  const shownHeader = truncateToWidth(header, Math.max(1, width - 6), "…");
+  const topFill = Math.max(0, width - 5 - visibleWidth(shownHeader));
+  const lines = [`${fg("dim", "╭─ ")}${shownHeader} ${fg("dim", `${"─".repeat(topFill)}╮`)}`];
+  const inner = Math.max(1, width - 4);
+  for (const raw of body) {
+    const shown = visibleWidth(raw) <= inner ? raw : truncateToWidth(raw, inner, "…");
+    const pad = " ".repeat(Math.max(0, inner - visibleWidth(shown)));
+    lines.push(`${fg("dim", "│ ")}${shown}${pad}${fg("dim", " │")}`);
+  }
+  if (hint !== undefined && visibleWidth(hint) <= width - 6) {
+    lines.push(fg("dim", `╰─ ${hint} ${"─".repeat(width - 5 - visibleWidth(hint))}╯`));
+  } else {
+    lines.push(fg("dim", `╰${"─".repeat(Math.max(0, width - 2))}╯`));
+  }
+  return lines;
+}
 
 // ── pure helpers (exported for tests) ────────────────────────────────────────
 
@@ -217,7 +296,7 @@ export function summarize(
   }
 }
 
-/** Expanded (`ctrl+o`) continuation lines for a settled result. */
+/** Expanded (`ctrl+o`) body lines — the full payload, framed by the card. */
 function expandedLines(
   name: string,
   text: string,
@@ -225,11 +304,11 @@ function expandedLines(
   target: string,
   fg: Fg,
 ): string[] {
-  const indent = `${fg("dim", GUTTER)}    `;
   if (name === "bash") {
-    const out = [`${indent}${fg("dim", `$ ${target}`)}`];
-    for (const line of text.replace(/\s+$/, "").split("\n"))
-      out.push(`${indent}${fg("toolOutput", line)}`);
+    const out = [fg("dim", `$ ${target}`)];
+    if (text.trim() !== "") {
+      for (const line of text.replace(/\s+$/, "").split("\n")) out.push(fg("toolOutput", line));
+    }
     return out;
   }
   if ((name === "edit" || name === "write") && diff !== undefined && diff.trim() !== "") {
@@ -237,17 +316,16 @@ function expandedLines(
       .replace(/\s+$/, "")
       .split("\n")
       .map((line) => {
-        if (line.startsWith("+") && !line.startsWith("+++"))
-          return `${indent}${fg("toolDiffAdded", line)}`;
-        if (line.startsWith("-") && !line.startsWith("---"))
-          return `${indent}${fg("toolDiffRemoved", line)}`;
-        return `${indent}${fg("toolDiffContext", line)}`;
+        if (line.startsWith("+") && !line.startsWith("+++")) return fg("toolDiffAdded", line);
+        if (line.startsWith("-") && !line.startsWith("---")) return fg("toolDiffRemoved", line);
+        return fg("toolDiffContext", line);
       });
   }
+  if (text.trim() === "") return [];
   return text
     .replace(/\s+$/, "")
     .split("\n")
-    .map((line) => `${indent}${fg("toolOutput", line)}`);
+    .map((line) => fg("toolOutput", line));
 }
 
 export interface CardInput {
@@ -256,24 +334,34 @@ export interface CardInput {
   target: string;
   isError: boolean;
   expanded: boolean;
+  durationMs: number | undefined;
 }
 
-/** The hybrid compact block for one settled tool call. */
-export function renderCard(name: string, input: CardInput, fg: Fg): string[] {
+/** The bordered omp-style card for one settled tool call. */
+export function renderCard(name: string, input: CardInput, width: number, fg: Fg): string[] {
   const family = FAMILY[name] ?? "read";
   const glyph = ICON[name] ?? "";
   const mark = input.isError ? fg("error", "") : fg("success", "");
   const label = fg(FAMILY_COLOR[family], `${glyph} ${name.padEnd(NAME_WIDTH)}`);
   const target = input.target === "" ? "" : `${fg("dim", input.target)} `;
   const summary = summarize(name, input.text, input.diff, input.isError, fg);
-  const lines = [`${fg("dim", GUTTER)} ${mark} ${label} ${target}${fg("dim", "→")} ${summary}`];
+  const duration =
+    input.durationMs === undefined ? "" : ` ${fg("dim", `· ${formatDuration(input.durationMs)}`)}`;
+  const header = `${label} ${mark} ${target}${fg("dim", "→")} ${summary}${duration}`;
+  const full = expandedLines(name, input.text, input.diff, input.target, fg);
+  const collapsed: string[] = [];
   if (input.isError) {
     const detail = input.text.split("\n").find((l) => l.trim() !== "");
-    if (detail !== undefined)
-      lines.push(`${fg("dim", GUTTER)}       ${fg("error", detail.trim())}`);
+    if (detail !== undefined) collapsed.push(fg("error", detail.trim()));
   }
-  if (input.expanded) lines.push(...expandedLines(name, input.text, input.diff, input.target, fg));
-  return lines;
+  const more = full.length > (input.isError ? 1 : collapsed.length);
+  return frameCard(
+    header,
+    input.expanded ? full : collapsed,
+    !input.expanded && more ? HINT : undefined,
+    width,
+    fg,
+  );
 }
 
 /** In-flight mark — nf-fa-circle-o, the same glyph the subagents widget uses. */
@@ -338,6 +426,8 @@ function override<P extends TSchema, D>(pi: ExtensionAPI, def: ToolDefinition<P,
     // same dodge RenderCtx uses (describeTarget narrows internally).
     renderCall: (args: unknown, theme: Theme, context: RenderCtx): Component => {
       const fg: Fg = (color, text) => theme.fg(color, text);
+      // First execution render stamps the start time on the shared row state.
+      if (context.isPartial && context.executionStarted) stampStart(context.state);
       if (!context.isPartial) return linesComponent(() => []);
       return linesComponent(() => [renderCallLine(name, describeTarget(name, args), fg)]);
     },
@@ -356,8 +446,9 @@ function override<P extends TSchema, D>(pi: ExtensionAPI, def: ToolDefinition<P,
         target: describeTarget(name, context.args),
         isError: context.isError,
         expanded: options.expanded,
+        durationMs: readDurationMs(context.state),
       };
-      return linesComponent(() => renderCard(name, input, fg));
+      return linesComponent((width) => renderCard(name, input, width, fg));
     },
   });
 }
