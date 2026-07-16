@@ -233,18 +233,36 @@ export function spawnStdioTransport(config: SpawnConfig): McpTransport {
   });
   const dataListeners: Array<(chunk: string) => void> = [];
   const closeListeners: Array<() => void> = [];
+  let disconnected = false;
   const emitClose = (): void => {
+    if (disconnected) return; // idempotent: error + close may both fire
+    disconnected = true;
     for (const listener of closeListeners) listener();
   };
   child.stdout?.on("data", (chunk: Buffer): void => {
     const text = chunk.toString("utf8");
     for (const listener of dataListeners) listener(text);
   });
+  // A crashed server breaks these pipes. Without an 'error' listener the write-
+  // end EPIPE (or an ERR_STREAM_DESTROYED) surfaces as an unhandled 'error'
+  // event and takes the whole host down. Swallow it: a dead server is a clean
+  // disconnect, not a crash. Pending requests then reject via onClose.
+  child.stdin?.on("error", emitClose);
+  child.stdout?.on("error", emitClose);
+  child.stderr?.on("error", emitClose);
   child.on("close", emitClose);
   child.on("error", emitClose);
   return {
     send(frame: string): void {
-      child.stdin?.write(frame);
+      const stdin = child.stdin;
+      if (stdin === null || stdin.destroyed) return; // server gone: no-op, request will time out
+      try {
+        stdin.write(frame);
+      } catch {
+        // A synchronous throw (write-after-destroy race) is the same signal:
+        // the server is gone. Degrade to a disconnect, never propagate.
+        emitClose();
+      }
     },
     onData(listener: (chunk: string) => void): void {
       dataListeners.push(listener);

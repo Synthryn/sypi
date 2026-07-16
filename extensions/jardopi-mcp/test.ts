@@ -5,7 +5,7 @@ import { writeProfile } from "../../core/index.ts";
 import { createHarness, type Harness } from "../../test/harness.ts";
 import type { McpBoardAction } from "./board.ts";
 import { createMcpBoard, statusColor, statusGlyph } from "./board.ts";
-import { createHttpTransport, McpClient, parseSseData } from "./client.ts";
+import { createHttpTransport, McpClient, parseSseData, spawnStdioTransport } from "./client.ts";
 import type { McpTransport, SpawnConfig } from "./client.ts";
 import { activate, buildServerRows, classifyServers } from "./index.ts";
 import { encodeMessage, MessageDecoder } from "./rpc.ts";
@@ -603,5 +603,39 @@ describe("jardopi-mcp /mcp board reconnect (T-110)", () => {
     const message = h.notifications.at(-1)?.message ?? "";
     expect(message).toContain("failed to start (1):");
     expect(message).toContain("stub: second spawn fails");
+  });
+});
+
+// ── T-144: a dead stdio server must never crash the host on write ────────────
+
+describe("jardopi-mcp spawnStdioTransport (T-144)", () => {
+  it("a server that dies with writes in flight degrades to a clean disconnect, not an uncaught crash", async () => {
+    // The child never reads its stdin and exits shortly. The frames we keep
+    // writing pile up unread, so when the child exits and its read end closes,
+    // those queued writes complete with EPIPE on child.stdin. Without an 'error'
+    // listener that EPIPE is unhandled and takes this whole test run down — which
+    // is exactly the host crash T-144 fixes. The fix swallows it as a disconnect.
+    const transport = spawnStdioTransport({
+      command: process.execPath,
+      args: ["-e", "setTimeout(() => process.exit(0), 150);"],
+    });
+    const disconnected = new Promise<void>((resolve) => {
+      transport.onClose(resolve);
+    });
+    const frame = `${"x".repeat(64 * 1024)}\n`;
+    const pump = setInterval(() => {
+      transport.send(frame);
+    }, 15);
+    // The swallowed EPIPE surfaces as onClose; if this resolves, the host survived.
+    await disconnected;
+    clearInterval(pump);
+    transport.close();
+  });
+
+  it("writing after the transport is closed does not throw uncaught", () => {
+    const transport = spawnStdioTransport({ command: process.execPath, args: ["-e", ""] });
+    transport.close(); // kill the child; its stdin is no longer writable
+    expect(() => transport.send('{"jsonrpc":"2.0","method":"ping"}\n')).not.toThrow();
+    transport.close(); // idempotent
   });
 });
