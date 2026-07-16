@@ -123,6 +123,22 @@ describe("subagents agentdefs", () => {
     expect(parseAgentDef(DEF_MD, "reviewer").spawns).toBeUndefined();
   });
 
+  it("parses the delegate gate (boolean or string true), default undefined (T-122)", () => {
+    expect(
+      parseAgentDef("---\nname: boss\ndescription: d\ndelegate: true\n---\nlead", "boss").delegate,
+    ).toBe(true);
+    // A YAML string "true" is honored too (frontmatter parsers vary).
+    expect(
+      parseAgentDef('---\nname: boss\ndescription: d\ndelegate: "true"\n---\nlead', "boss")
+        .delegate,
+    ).toBe(true);
+    // Omitted or explicitly false ⇒ no delegate (the child is gated).
+    expect(parseAgentDef(DEF_MD, "reviewer").delegate).toBeUndefined();
+    expect(
+      parseAgentDef("---\nname: boss\ndescription: d\ndelegate: false\n---\nlead", "boss").delegate,
+    ).toBeUndefined();
+  });
+
   it("falls back to the filename when name is absent", () => {
     expect(parseAgentDef("no frontmatter here", "helper").name).toBe("helper");
   });
@@ -1315,15 +1331,26 @@ describe("subagents child invocation", () => {
         model: "anthropic/claude-sonnet-5",
         effort: "high",
       }),
-    ).toEqual(["--model", "anthropic/claude-sonnet-5", "--thinking", "high"]);
-    expect(childArgs({ name: "x", description: "", prompt: "p" })).toEqual([]);
+      // Non-delegate (default) always trails with the T-122 spawn-gate exclusion.
+    ).toEqual([
+      "--model",
+      "anthropic/claude-sonnet-5",
+      "--thinking",
+      "high",
+      "--exclude-tools",
+      "agent",
+    ]);
+    expect(childArgs({ name: "x", description: "", prompt: "p" })).toEqual([
+      "--exclude-tools",
+      "agent",
+    ]);
   });
 
   it("emits --tools allowlist when the def restricts tools, omits it otherwise", () => {
     // A restricted def yields a real `--tools name,name` allowlist on the child.
     expect(
       childArgs({ name: "x", description: "", prompt: "p", tools: ["read", "grep", "find"] }),
-    ).toEqual(["--tools", "read,grep,find"]);
+    ).toEqual(["--tools", "read,grep,find", "--exclude-tools", "agent"]);
     // Combined with model/effort, tools trail the resolution flags.
     expect(
       childArgs({
@@ -1341,10 +1368,27 @@ describe("subagents child invocation", () => {
       "high",
       "--tools",
       "read,edit",
+      "--exclude-tools",
+      "agent",
     ]);
-    // omit = inherit: no `tools:` (or an empty list) means no flag, full toolset.
+    // omit = inherit: no `tools:` (or an empty list) means no allowlist flag.
     expect(childArgs({ name: "x", description: "", prompt: "p" })).not.toContain("--tools");
-    expect(childArgs({ name: "x", description: "", prompt: "p", tools: [] })).toEqual([]);
+    expect(childArgs({ name: "x", description: "", prompt: "p", tools: [] })).toEqual([
+      "--exclude-tools",
+      "agent",
+    ]);
+  });
+
+  it("delegate:true keeps the agent tool; otherwise it is excluded (T-122)", () => {
+    // Delegate: no exclusion — this agent may spawn/list/status subagents.
+    expect(childArgs({ name: "x", description: "", prompt: "p", delegate: true })).toEqual([]);
+    expect(
+      childArgs({ name: "x", description: "", prompt: "p", delegate: true, tools: ["read"] }),
+    ).toEqual(["--tools", "read"]);
+    // Non-delegate: the agent tool is excluded even when the allowlist names it.
+    expect(
+      childArgs({ name: "x", description: "", prompt: "p", tools: ["agent", "read"] }),
+    ).toEqual(["--tools", "agent,read", "--exclude-tools", "agent"]);
   });
 
   it("injects the spawns name-allowlist into the child prompt only when present", () => {
@@ -1401,6 +1445,9 @@ describe("subagents child invocation", () => {
         "openai-codex/gpt-5.6-sol",
         "--thinking",
         "high",
+        // T-122: a non-delegate def is launched without the agent tool.
+        "--exclude-tools",
+        "agent",
       ]);
     } finally {
       if (previous === undefined) delete process.env["JARDOPI_SUBAGENT_CMD"];

@@ -136,12 +136,20 @@ function gitRunner(args: readonly string[], cwd: string): Promise<void> {
  * the def's `tools:` is actually enforced (a real allowlist, not cosmetic). A
  * def with no `tools:` omits the flag, inheriting Pi's full toolset (matching
  * Claude Code's "omit = inherit").
+ *
+ * T-122 delegate gate: unless the def is `delegate: true`, the child is launched
+ * with `--exclude-tools agent`, so it has no spawn/list/status surface at all and
+ * cannot spawn further subagents. `--exclude-tools` is Pi's final denylist, so it
+ * wins even over a `tools:` allowlist that names `agent` — `delegate` is the sole
+ * authority. This is a model-surface control (env-free, CLI only), not a security
+ * boundary: a compromised child extension could still spawn a process directly.
  */
 export function childArgs(def: AgentDef): string[] {
   const args: string[] = [];
   if (def.model !== undefined) args.push("--model", def.model);
   if (def.effort !== undefined) args.push("--thinking", def.effort);
   if (def.tools !== undefined && def.tools.length > 0) args.push("--tools", def.tools.join(","));
+  if (def.delegate !== true) args.push("--exclude-tools", "agent");
   return args;
 }
 

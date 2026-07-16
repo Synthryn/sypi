@@ -69,6 +69,7 @@ export const AgentDefSchema = Type.Object({
   description: Type.String(),
   tools: Type.Optional(Type.Array(Type.String())),
   spawns: Type.Optional(Type.Array(Type.String())),
+  delegate: Type.Optional(Type.Boolean()),
   model: Type.Optional(Type.String()),
   effort: Type.Optional(EffortSchema),
   fallback: Type.Optional(Type.Array(FallbackStepSchema)),
@@ -95,6 +96,14 @@ export interface AgentDef {
    * the child's prompt. Omit = no delegation guidance injected.
    */
   spawns?: string[];
+  /**
+   * Whether this agent may spawn subagents via the `agent` tool — the delegate
+   * gate (T-122). Absent/false launches the child with `--exclude-tools agent`,
+   * so a non-delegate subagent has no spawn/list/status surface at all; `spawns`
+   * (above) then further restricts a delegate's targets. This is a model-surface
+   * control (the child's tool set), not a security boundary.
+   */
+  delegate?: boolean;
   model?: string;
   /** Thinking effort for this agent (T-030 level set). */
   effort?: EffortLevel;
@@ -175,6 +184,8 @@ export function parseAgentDef(text: string, fallbackName: string): AgentDef {
   if (tools !== undefined) def.tools = tools;
   const spawns = asList(frontmatter["spawns"]);
   if (spawns !== undefined) def.spawns = spawns;
+  const delegate = frontmatter["delegate"];
+  if (delegate === true || delegate === "true") def.delegate = true;
   const model = asScalar(frontmatter["model"]);
   if (model !== undefined) def.model = model;
   const effort = asScalar(frontmatter["effort"]);
