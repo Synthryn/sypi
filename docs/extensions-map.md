@@ -33,6 +33,7 @@ host install, never bundled.
 | jardopi-ask               | 3    | —                                        | —                                   |                                                                       |
 | jardopi-bash-timeout      | 3    | —                                        | —                                   |                                                                       |
 | jardopi-codegraph         | 3    | paths                                    | —                                   |                                                                       |
+| jardopi-inclean           | 3    | profile                                  | —                                   | `input` clean hook — ANSI-strip (on) + profile `inclean.filler`       |
 | jardopi-mcp               | 3    | profile, paths                           | —                                   |                                                                       |
 | jardopi-skills            | 3    | profile, paths                           | —                                   |                                                                       |
 | jardopi-slashguard        | 3    | —                                        | —                                   |                                                                       |

@@ -60,6 +60,8 @@ export interface Profile {
   };
   /** rtk proxy tunables (jardopi-rtk; unset fields fall back to its code defaults). */
   rtk?: { bypassPrefix?: string; binary?: string };
+  /** Input-cleaning tunables (jardopi-inclean; ANSI-strip is always on, this gates filler-compress, default off). */
+  inclean?: { filler?: boolean };
 }
 
 const GATE_SCHEMA = Type.Object({
@@ -87,6 +89,10 @@ const RTK_SCHEMA = Type.Object({
   binary: Type.Optional(Type.String()),
 });
 
+const INCLEAN_SCHEMA = Type.Object({
+  filler: Type.Optional(Type.Boolean()),
+});
+
 /**
  * Everything in a profile file except `name` (which is the filename). Unknown
  * extra keys are allowed (forward-compatible); a known key with the wrong
@@ -105,6 +111,7 @@ const PROFILE_BODY_SCHEMA = Type.Object({
   bashTimeout: Type.Optional(BASH_TIMEOUT_SCHEMA),
   compaction: Type.Optional(COMPACTION_SCHEMA),
   rtk: Type.Optional(RTK_SCHEMA),
+  inclean: Type.Optional(INCLEAN_SCHEMA),
 });
 
 export interface JardopiState {

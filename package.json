@@ -63,6 +63,7 @@
       "extensions/jardopi-fff/index.ts",
       "extensions/jardopi-goal/index.ts",
       "extensions/jardopi-hashline/index.ts",
+      "extensions/jardopi-inclean/index.ts",
       "extensions/jardopi-mcp/index.ts",
       "extensions/jardopi-memory/index.ts",
       "extensions/jardopi-mysql/index.ts",
