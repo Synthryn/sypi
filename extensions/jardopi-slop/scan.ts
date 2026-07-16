@@ -23,14 +23,52 @@ export interface Hit {
 const SKIP_SEGMENTS = new Set(["node_modules", "dist", "build"]);
 
 /**
- * True for build artifacts and generated output — `node_modules/`, `dist/`,
- * `build/`, and any `*.min.*` file. Pure string check on the path.
+ * Extensions slop targets: source code + prose docs. Everything else is skipped
+ * (T-119) — the tropes are code/prose smells, not data, so images, binaries,
+ * lockfiles, and ALL data files (`.json` incl. package.json, `.yaml`, `.toml`)
+ * are out of scope regardless of what the enumerator hands us.
+ */
+const SCANNABLE_EXTENSIONS = new Set([
+  ".ts",
+  ".tsx",
+  ".js",
+  ".jsx",
+  ".mjs",
+  ".cjs",
+  ".py",
+  ".go",
+  ".rs",
+  ".java",
+  ".rb",
+  ".php",
+  ".sh",
+  ".css",
+  ".scss",
+  ".html",
+  ".vue",
+  ".svelte",
+  ".md",
+  ".mdx",
+]);
+
+/** Lower-cased extension (incl. the dot) of a filename, or "" when it has none. */
+function extensionOf(base: string): string {
+  const dot = base.lastIndexOf(".");
+  return dot <= 0 ? "" : base.slice(dot).toLowerCase();
+}
+
+/**
+ * True for anything slop must NOT scan: build artifacts / generated output
+ * (`node_modules/`, `dist/`, `build/`, `*.min.*`), and — the T-119 scope gate —
+ * any file whose extension is not in the code+docs allowlist (images, binaries,
+ * data/`.json`, extensionless files). Pure string check on the path.
  */
 export function shouldSkipPath(path: string): boolean {
   const normalized = path.replace(/\\/g, "/");
   const base = normalized.slice(normalized.lastIndexOf("/") + 1);
   if (/\.min\.[^.]+$/.test(base)) return true;
-  return normalized.split("/").some((segment) => SKIP_SEGMENTS.has(segment));
+  if (normalized.split("/").some((segment) => SKIP_SEGMENTS.has(segment))) return true;
+  return !SCANNABLE_EXTENSIONS.has(extensionOf(base));
 }
 
 /** Offsets at which each line begins (`[0]` is line 1's start). */

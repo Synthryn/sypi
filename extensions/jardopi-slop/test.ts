@@ -165,6 +165,25 @@ describe("scanner — artifact skipping", () => {
     expect(shouldSkipPath("src/app.ts")).toBe(false);
   });
 
+  it("scans only code + docs — data, images, and extensionless files are skipped (T-119)", () => {
+    // In scope: source + prose.
+    for (const p of ["src/app.ts", "ui.tsx", "main.py", "lib.go", "styles.scss", "README.md"]) {
+      expect(shouldSkipPath(p)).toBe(false);
+    }
+    // Out of scope: all JSON (incl. package.json), images, binaries, extensionless.
+    for (const p of [
+      "package.json",
+      "src/data.json",
+      "assets/logo.png",
+      "photo.JPEG",
+      "app.wasm",
+      "Makefile",
+      "LICENSE",
+    ]) {
+      expect(shouldSkipPath(p)).toBe(true);
+    }
+  });
+
   it("scanFile returns nothing for an artifact path", () => {
     const rule = ruleById("lorem-ipsum");
     expect(scanFile("dist/x.js", "lorem ipsum", [rule]).length).toBe(0);
