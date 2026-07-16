@@ -8,11 +8,14 @@ import {
   listProfiles,
   onProfileChange,
   readProfile,
+  readState,
   resetProfileWatch,
   rulesetFor,
   setActiveProfile,
   writeProfile,
+  writeState,
 } from "../../core/profile.ts";
+import { statePath } from "../../core/paths.ts";
 import { createHarness } from "../harness.ts";
 
 describe("core/profile", () => {
@@ -74,6 +77,61 @@ describe("core/profile", () => {
     setActiveProfile("b");
     expect(seen).toContain("b");
     off();
+  });
+});
+
+describe("core/profile silent-reset resilience (T-161)", () => {
+  afterEach(() => {
+    resetProfileWatch();
+  });
+
+  it("keeps the active profile when state.json is transiently unparseable", () => {
+    createHarness();
+    writeProfile({ name: "work" });
+    setActiveProfile("work"); // writes state.json + caches the last-known-good
+    expect(activeProfile()).toBe("work");
+
+    // Simulate another process catching state.json mid-write (a partial file).
+    writeFileSync(statePath(), '{ "activeProfile": ');
+    // The corrupt read must NOT collapse to the default — last good wins.
+    expect(readState().activeProfile).toBe("work");
+    expect(activeProfile()).toBe("work");
+  });
+
+  it("does not drop activeProfile when a cache write races a corrupt read", () => {
+    createHarness();
+    writeProfile({ name: "work" });
+    setActiveProfile("work");
+
+    // A concurrent writer corrupts the file, then an unrelated cache write lands.
+    writeFileSync(statePath(), "");
+    writeState({ cache: { version: "1.2.3" } });
+
+    // The merge must preserve the active profile rather than write it away.
+    const state = readState();
+    expect(state.activeProfile).toBe("work");
+    expect(state.cache).toEqual({ version: "1.2.3" });
+    expect(activeProfile()).toBe("work");
+  });
+
+  it("does not let a first-run reset guard fire when the file is only corrupt", () => {
+    createHarness();
+    writeProfile({ name: "work" });
+    setActiveProfile("work");
+
+    // Reproduce the jardopi-profile seed guard against a corrupt state.json:
+    // `if (readState().activeProfile === undefined) writeState({ activeProfile })`.
+    writeFileSync(statePath(), "not json");
+    if (readState().activeProfile === undefined) {
+      writeState({ activeProfile: "personal" });
+    }
+    // The guard must be a no-op — the work profile survives the corruption.
+    expect(activeProfile()).toBe("work");
+  });
+
+  it("still defaults to personal on a genuine first run (fresh home)", () => {
+    createHarness(); // fresh PI_CODING_AGENT_DIR — the last-good cache is dropped
+    expect(activeProfile()).toBe("personal");
   });
 });
 

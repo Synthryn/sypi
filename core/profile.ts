@@ -11,6 +11,7 @@ import {
   existsSync,
   readdirSync,
   readFileSync,
+  renameSync,
   watch,
   writeFileSync,
   type FSWatcher,
@@ -122,23 +123,67 @@ export interface JardopiState {
 
 export const DEFAULT_PROFILE = "personal";
 
-/** Read `jardopi/state.json` (empty state when missing/corrupt). */
-export function readState(): JardopiState {
-  try {
-    const raw = readFileSync(statePath(), "utf8");
-    const parsed: unknown = JSON.parse(raw);
-    if (typeof parsed === "object" && parsed !== null) return parsed as JardopiState;
-  } catch {
-    // missing or corrupt state falls through to empty
+/**
+ * Last-known-good state, kept in memory and keyed by the resolved state.json
+ * path. A transient read — a file caught mid-write by another session/subagent,
+ * or a momentarily unparseable one — returns this instead of an empty `{}`, so a
+ * blank state never masquerades as "no active profile" and drives a silent reset
+ * to default (T-161). The path key drops the cache when the state home changes
+ * (a different PI_CODING_AGENT_DIR, e.g. between tests).
+ */
+let lastGoodState: JardopiState | undefined;
+let cachedStatePath: string | undefined;
+
+function syncStateCache(path: string): void {
+  if (path !== cachedStatePath) {
+    cachedStatePath = path;
+    lastGoodState = undefined;
   }
-  return {};
 }
 
-/** Shallow-merge a patch into `jardopi/state.json`. */
+/**
+ * Read `jardopi/state.json`. A genuine first run (absent file) yields the empty
+ * state; a transient or corrupt read reuses the last-known-good so the active
+ * profile is never silently lost when another process is mid-write (T-161).
+ */
+export function readState(): JardopiState {
+  const path = statePath();
+  syncStateCache(path);
+  let raw: string;
+  try {
+    raw = readFileSync(path, "utf8");
+  } catch {
+    // Absent (first run) or a transient read error — the last good, else empty.
+    return lastGoodState ?? {};
+  }
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed === "object" && parsed !== null) {
+      lastGoodState = parsed as JardopiState;
+      return lastGoodState;
+    }
+  } catch {
+    // Present but unparseable — a partial write caught mid-truncate by another
+    // process. Keep the last good rather than resetting to default (T-161).
+  }
+  return lastGoodState ?? {};
+}
+
+/**
+ * Shallow-merge a patch into `jardopi/state.json`, written atomically (temp file
+ * + rename) so a concurrent reader — another session or a subagent starting up —
+ * never observes a truncated file and mistakes it for "no active profile"
+ * (T-161). The in-memory last-known-good is updated in lock-step.
+ */
 export function writeState(patch: Partial<JardopiState>): JardopiState {
   stateDir("."); // ensure jardopi home exists
+  const path = statePath();
   const next = { ...readState(), ...patch };
-  writeFileSync(statePath(), `${JSON.stringify(next, null, 2)}\n`);
+  const tmp = `${path}.${process.pid}.tmp`;
+  writeFileSync(tmp, `${JSON.stringify(next, null, 2)}\n`);
+  renameSync(tmp, path);
+  cachedStatePath = path;
+  lastGoodState = next;
   return next;
 }
 
@@ -271,11 +316,13 @@ function stopWatching(): void {
   watcher = undefined;
 }
 
-/** Tear down the watcher, listeners, and cached name (tests). */
+/** Tear down the watcher, listeners, and cached state/name (tests). */
 export function resetProfileWatch(): void {
   stopWatching();
   listeners.clear();
   lastSeen = undefined;
+  lastGoodState = undefined;
+  cachedStatePath = undefined;
 }
 
 /** The live state.json watcher, if armed (tests). */
