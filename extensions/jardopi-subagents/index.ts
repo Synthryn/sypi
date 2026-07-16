@@ -67,6 +67,7 @@ import {
   rosterDir,
 } from "./agentdefs.ts";
 import { createQuirkRegistry, readAuthMap } from "./auth.ts";
+import { CARD_ENTRY, type CardEmitter, firstLine, renderCard, validateCard } from "./cards.ts";
 import { createDrilldown, extractAssistantText, extractTailLines } from "./drilldown.ts";
 import {
   type AgentHandle,
@@ -100,6 +101,23 @@ export interface SubagentControlHooks {
   onPermissionRequest: (record: AgentRecord, query: PermQuery) => Promise<PermDecision>;
   /** Deliver a general child→parent message; blocking kinds return the answer. */
   onMessage: (record: AgentRecord, message: ChildMessage) => Promise<string | void>;
+  /** A child finished — its `wait` resolved with the T-130 outcome. Drives the
+   *  done/failed lifecycle card (T-136); absent in wirings without cards. */
+  onFinish?: (record: AgentRecord, outcome: ChildOutcome) => void;
+}
+
+/** What a finished child's `wait` resolves with (T-130 result + T-136 tokens). */
+export interface ChildOutcome {
+  ok: boolean;
+  /** Captured final assistant text (bounded, T-130). */
+  result?: string;
+  /** Tokens the child consumed (input + output), when its stream was observed. */
+  tokens?: number;
+}
+
+/** `AgentHandle` whose `wait` carries the richer outcome above. */
+export interface ChildHandle extends AgentHandle {
+  wait: Promise<ChildOutcome>;
 }
 
 export interface SubagentWiring {
@@ -348,7 +366,7 @@ export function launchChild(
   report?: UsageReporter,
   onTail?: (lines: readonly string[]) => void,
   onControl?: (message: ChildControl) => void,
-): AgentHandle {
+): ChildHandle {
   const command = process.env["JARDOPI_SUBAGENT_CMD"] ?? "pi";
   const prompt = buildChildPrompt(def);
   // Per-child reply dir under jardopi's global state (L3 — never the repo).
@@ -378,6 +396,16 @@ export function launchChild(
   child.stdin?.end();
 
   const account = report?.begin(def.name, def.model ?? "");
+  // T-136: count this child's own tokens (for its done card) while forwarding
+  // every observation to the shared accountant unchanged.
+  let tokens = 0;
+  const counted: ChildAccount = {
+    observe: (usage): void => {
+      tokens += usage.input + usage.output;
+      account?.observe(usage);
+    },
+    end: (): void => account?.end(),
+  };
   // T-130: the last assistant message WITH text on the stream is the child's
   // final answer — kept bounded so a huge dump can't bloat the record.
   let finalText: string | undefined;
@@ -386,7 +414,7 @@ export function launchChild(
     // stream feeds usage when accounting, the tail when a sink is present,
     // control envelopes when a channel handler is present, and ALWAYS the
     // final-answer capture.
-    consumeChildStream(child.stdout, account, onTail, onControl, (text) => {
+    consumeChildStream(child.stdout, counted, onTail, onControl, (text) => {
       finalText = text.length > RESULT_MAX ? text.slice(-RESULT_MAX) : text;
     });
   }
@@ -399,19 +427,23 @@ export function launchChild(
     }
   };
 
-  const wait = new Promise<{ ok: boolean; result?: string }>((resolve) => {
+  const wait = new Promise<ChildOutcome>((resolve) => {
     // `close` (not `exit`) fires after stdout has fully drained, so every usage
     // line is observed — and the final answer captured — before resolution.
     child.on("close", (code) => {
       account?.end();
       cleanup();
       // Spread (not assign undefined) so exactOptionalPropertyTypes stays happy.
-      resolve({ ok: code === 0, ...(finalText === undefined ? {} : { result: finalText }) });
+      resolve({
+        ok: code === 0,
+        ...(finalText === undefined ? {} : { result: finalText }),
+        ...(tokens > 0 ? { tokens } : {}),
+      });
     });
     child.on("error", () => {
       account?.end();
       cleanup();
-      resolve({ ok: false });
+      resolve({ ok: false, ...(tokens > 0 ? { tokens } : {}) });
     });
   });
   return {
@@ -455,7 +487,21 @@ async function heuristicSummary(record: AgentRecord): Promise<string> {
 export function loadAllDefs(cwd: string): Map<string, AgentDef> {
   const merged = rosterAgentDefs(cwd);
   const { defs } = loadAgentDefsFromDirs([rosterDir(), projectAgentsDir(cwd)]);
-  for (const [name, def] of defs) merged.set(name, def);
+  for (const [name, def] of defs) {
+    // `delegate` is a structural, repo-owned flag for roster role ids (same
+    // reasoning as the T-127 roster.ts propagation): a stale seeded override
+    // that predates the flag must not strip the spawn gate from the one role
+    // that needs it. A file that says nothing inherits the base's
+    // delegate:true; an explicit `delegate: false` still revokes; non-roster
+    // defs are untouched — their file is the whole truth.
+    const base = merged.get(name);
+    merged.set(
+      name,
+      isRoleId(name) && base?.delegate === true && def.delegate === undefined
+        ? { ...def, delegate: true }
+        : def,
+    );
+  }
   return merged;
 }
 
@@ -642,8 +688,18 @@ const realWiring: SubagentWiring = {
       repoRoot: cwd,
       worktreeRoot: join(projectDir("subagents", cwd), "worktrees"),
       git: gitRunner,
-      launch: (record, def, onTail, onControl) =>
-        launchChild(record, def, report, onTail, onControl),
+      launch: (record, def, onTail, onControl) => {
+        const handle = launchChild(record, def, report, onTail, onControl);
+        // T-136: the resolved wait IS the finish moment — surface it (with the
+        // T-130 result + token count) to the done-card hook. Never rejects.
+        const finished = hooks?.onFinish;
+        if (finished !== undefined) {
+          void handle.wait.then((outcome) => {
+            finished(record, outcome);
+          });
+        }
+        return handle;
+      },
       summarize: heuristicSummary,
       now: () => Date.now(),
       idFor: (ordinal) => `agent-${ordinal + 1}`,
@@ -725,6 +781,27 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
     appendEntry: (type, data) => pi.appendEntry(type, data),
     now: () => Date.now(),
   });
+  // T-136: lifecycle note cards — display-only custom entries in the chat
+  // transcript. The custom-entry seam renders live, never joins LLM context,
+  // and never starts a turn; the emitter is just `pi.appendEntry`, so tests
+  // capture cards off the fake pi with no live UI.
+  const emitCard: CardEmitter = (card) => {
+    pi.appendEntry(CARD_ENTRY, card);
+  };
+  pi.registerEntryRenderer(CARD_ENTRY, (entry, _options, theme) => {
+    const card = validateCard(entry.data);
+    if (card === undefined) return undefined;
+    return {
+      render: (width: number): string[] =>
+        clampLines(
+          renderCard(card, width, (color, text) => theme.fg(color, text)),
+          width,
+        ),
+      invalidate: (): void => {
+        // stateless — the entry data + live theme are read on each render
+      },
+    };
+  });
   // The pill writes through whatever ctx is current, never a captured one — a
   // `/reload` (or session switch) invalidates the old ctx, and an agent that
   // finishes after the reload must not write to it. The guard swallows exactly
@@ -749,6 +826,9 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
   // way. Every failure path (no live ctx, stale ctx) FAILS CLOSED: deny.
   const controlHooks: SubagentControlHooks = {
     onPermissionRequest: async (record, query): Promise<PermDecision> => {
+      // T-136: the blocked card lands in the transcript even when the ask is
+      // about to fail closed — the human sees WHY the pill flipped.
+      emitCard({ kind: "blocked", id: record.id, name: record.name, query: describeQuery(query) });
       const ctx = liveCtx;
       if (ctx === undefined) return "deny";
       try {
@@ -778,6 +858,20 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
       } catch {
         return "";
       }
+    },
+    // T-136: the done/failed card — emitted the moment a child's wait resolves,
+    // carrying the T-130 result's first line and the child's token count.
+    onFinish: (record, outcome): void => {
+      emitCard({
+        kind: "done",
+        id: record.id,
+        name: record.name,
+        ok: outcome.ok,
+        elapsedMs: Math.max(0, Date.now() - record.startedAt),
+        ...(outcome.result === undefined ? {} : { result: firstLine(outcome.result) }),
+        ...(outcome.tokens === undefined ? {} : { tokens: outcome.tokens }),
+        ...(record.isolated === true ? { isolated: true } : {}),
+      });
     },
   };
   const managerFor = (ctx: ExtensionContext): AgentManager => {
@@ -870,7 +964,10 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
         confirmModel(profile, spawnDef.model);
       }
     }
-    return managerFor(ctx).spawn(spawnDef, task, { worktree });
+    const record = await managerFor(ctx).spawn(spawnDef, task, { worktree });
+    // T-136: the spawned card (task first line) lands in the transcript.
+    emitCard({ kind: "spawned", id: record.id, name: record.name, task: record.task });
+    return record;
   };
 
   /**
@@ -1012,9 +1109,20 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
         if (params.id === undefined || params.id === "") {
           return fail(`op:${params.op} requires an id`);
         }
+        // Snapshot before the merge deletes the record (T-136 card name).
+        const target = params.op === "merge" ? manager.status(params.id) : undefined;
         const result: MergeResult =
           params.op === "merge" ? await manager.merge(params.id) : await manager.prune(params.id);
         if (!result.ok) return fail(result.reason ?? `op:${params.op} failed`);
+        if (params.op === "merge") {
+          // T-136: merged / nothing-to-merge card in the transcript.
+          emitCard({
+            kind: "merged",
+            id: params.id,
+            name: target?.name ?? params.id,
+            noop: result.noop === true,
+          });
+        }
         const message =
           params.op === "prune"
             ? `pruned ${params.id}'s worktree`

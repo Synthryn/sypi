@@ -5,8 +5,10 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { SelectItem, SelectListTheme } from "@earendil-works/pi-tui";
-import { jardopiHome, writeProfile } from "../../core/index.ts";
+import { jardopiHome, visibleWidth, writeProfile } from "../../core/index.ts";
 import { createHarness, type Harness } from "../../test/harness.ts";
+import { type AgentCard, CARD_ENTRY, formatTokens, renderCard, validateCard } from "./cards.ts";
+import type { Fg } from "./widget.ts";
 import {
   type AgentDef,
   EFFORT_LEVELS,
@@ -138,11 +140,16 @@ describe("subagents agentdefs", () => {
       parseAgentDef('---\nname: boss\ndescription: d\ndelegate: "true"\n---\nlead', "boss")
         .delegate,
     ).toBe(true);
-    // Omitted or explicitly false ⇒ no delegate (the child is gated).
+    // Omitted ⇒ undefined (the child is gated); an EXPLICIT false is recorded
+    // as false so the roster overlay can tell revocation from a stale file.
     expect(parseAgentDef(DEF_MD, "reviewer").delegate).toBeUndefined();
     expect(
       parseAgentDef("---\nname: boss\ndescription: d\ndelegate: false\n---\nlead", "boss").delegate,
-    ).toBeUndefined();
+    ).toBe(false);
+    expect(
+      parseAgentDef('---\nname: boss\ndescription: d\ndelegate: "false"\n---\nlead', "boss")
+        .delegate,
+    ).toBe(false);
     // T-127: the orchestrator is the one roster role granted delegate.
     expect(
       parseAgentDef(readFileSync(join(repoAgentsDir(), "orchestrator.md"), "utf8"), "orchestrator")
@@ -2953,5 +2960,280 @@ describe("subagents become applies the tool allowlist (T-130)", () => {
     await h.emit("session_start", { type: "session_start", reason: "new" });
     const result = await h.callTool("agent", { op: "spawn", name: "quick", task: "t" });
     expect(result.isError).toBeFalsy();
+  });
+});
+
+// ── T-136: lifecycle note cards in the chat transcript ───────────────────────
+
+/** Cards captured off the fake pi's appendEntry — no live UI involved. */
+function cardsOf(h: Harness): AgentCard[] {
+  return h.entries
+    .filter((e) => e.customType === CARD_ENTRY)
+    .map((e) => validateCard(e.data))
+    .filter((card): card is AgentCard => card !== undefined);
+}
+
+/** Wiring that finishes a child with `outcome` and wires the onFinish hook the
+ *  way realWiring does (the done card fires when the launch wait resolves). */
+function cardWiring(outcome: { ok: boolean; result?: string; tokens?: number }): SubagentWiring {
+  return {
+    loadDefs: () => new Map([["reviewer", parseAgentDef(DEF_MD, "reviewer")]]),
+    managerFor: (cwd, onPill, _report, hooks) =>
+      new AgentManager({
+        repoRoot: cwd,
+        worktreeRoot: `${cwd}/.wt`,
+        git: async () => {},
+        launch: (record) => {
+          const wait = Promise.resolve(outcome);
+          const finished = hooks?.onFinish;
+          if (finished !== undefined) {
+            void wait.then((o) => {
+              finished(record, o);
+            });
+          }
+          return { wait, cancel: () => {} };
+        },
+        summarize: async () => "working",
+        now: () => 0,
+        idFor: (ordinal) => `agent-${ordinal + 1}`,
+        mergeWorktree: async () => ({ ok: true }),
+        pruneWorktree: async () => {},
+        onChange: (records) => onPill(renderPill(records)),
+      }),
+  };
+}
+
+describe("subagents lifecycle cards (T-136)", () => {
+  it("emits a spawned card on op:spawn without sending any message", async () => {
+    const h = createHarness();
+    registerSubagents(h.pi, testWiring());
+    await h.callTool("agent", { op: "spawn", name: "reviewer", task: "review diff\nmore detail" });
+    expect(cardsOf(h)).toEqual([
+      { kind: "spawned", id: "agent-1", name: "reviewer", task: "review diff\nmore detail" },
+    ]);
+    // Display-only: no sendMessage / sendUserMessage, so no turn is triggered.
+    expect(h.sentMessages).toEqual([]);
+  });
+
+  it("emits a done card with the result's first line and token count", async () => {
+    const h = createHarness();
+    registerSubagents(
+      h.pi,
+      cardWiring({
+        ok: true,
+        result: "Renamed newToken → mintToken (manager.ts, 3 sites).\nTests green.",
+        tokens: 8_100,
+      }),
+    );
+    await h.callTool("agent", { op: "spawn", name: "reviewer", task: "rename" });
+    await tick();
+    const done = cardsOf(h).find((card) => card.kind === "done");
+    expect(done).toMatchObject({
+      kind: "done",
+      id: "agent-1",
+      name: "reviewer",
+      ok: true,
+      result: "Renamed newToken → mintToken (manager.ts, 3 sites).",
+      tokens: 8_100,
+    });
+    expect(h.sentMessages).toEqual([]);
+  });
+
+  it("emits a failed done card when the child exits non-zero", async () => {
+    const h = createHarness();
+    registerSubagents(h.pi, cardWiring({ ok: false }));
+    await h.callTool("agent", { op: "spawn", name: "reviewer", task: "t" });
+    await tick();
+    expect(cardsOf(h).find((card) => card.kind === "done")).toMatchObject({
+      kind: "done",
+      ok: false,
+    });
+  });
+
+  it("emits a blocked card when a child's ask escalates to the owner", async () => {
+    const h = createHarness();
+    let hooks: SubagentControlHooks | undefined;
+    const wiring: SubagentWiring = {
+      loadDefs: () => new Map([["reviewer", parseAgentDef(DEF_MD, "reviewer")]]),
+      managerFor: (cwd, onPill, _report, captured) => {
+        hooks = captured;
+        return new AgentManager({
+          repoRoot: cwd,
+          worktreeRoot: `${cwd}/.wt`,
+          git: async () => {},
+          launch: () => ({ wait: new Promise(() => {}), cancel: () => {} }),
+          summarize: async () => "working",
+          now: () => 0,
+          idFor: (ordinal) => `agent-${ordinal + 1}`,
+          onChange: (records) => onPill(renderPill(records)),
+        });
+      },
+    };
+    registerSubagents(h.pi, wiring);
+    await h.callTool("agent", { op: "list" }); // materializes the manager + hooks
+    if (hooks === undefined) throw new Error("managerFor never received control hooks");
+    h.queueSelect("allow once");
+    await hooks.onPermissionRequest(
+      {
+        id: "agent-1",
+        name: "reviewer",
+        task: "t",
+        worktree: "w",
+        status: "needs-approval",
+        summary: "s",
+        startedAt: 0,
+      },
+      { tool: "bash", command: "rm -rf build" },
+    );
+    expect(cardsOf(h).find((card) => card.kind === "blocked")).toMatchObject({
+      kind: "blocked",
+      id: "agent-1",
+      name: "reviewer",
+      query: "`rm -rf build`",
+    });
+    expect(h.sentMessages).toEqual([]);
+  });
+
+  it("emits merged and no-op cards from op:merge", async () => {
+    for (const noop of [false, true]) {
+      const h = createHarness();
+      const wiring: SubagentWiring = {
+        loadDefs: () => new Map([["reviewer", parseAgentDef(DEF_MD, "reviewer")]]),
+        managerFor: (cwd, onPill) =>
+          new AgentManager({
+            repoRoot: cwd,
+            worktreeRoot: `${cwd}/.wt`,
+            git: async () => {},
+            launch: () => ({ wait: Promise.resolve({ ok: true }), cancel: () => {} }),
+            summarize: async () => "working",
+            now: () => 0,
+            idFor: (ordinal) => `agent-${ordinal + 1}`,
+            mergeWorktree: async () => ({ ok: true, ...(noop ? { noop: true } : {}) }),
+            pruneWorktree: async () => {},
+            onChange: (records) => onPill(renderPill(records)),
+          }),
+      };
+      registerSubagents(h.pi, wiring);
+      await h.callTool("agent", { op: "spawn", name: "reviewer", task: "t", worktree: true });
+      await tick();
+      await h.callTool("agent", { op: "merge", id: "agent-1" });
+      expect(cardsOf(h).find((card) => card.kind === "merged")).toEqual({
+        kind: "merged",
+        id: "agent-1",
+        name: "reviewer",
+        noop,
+      });
+      expect(h.sentMessages).toEqual([]);
+    }
+  });
+});
+
+const plainFg: Fg = (_color, text) => text;
+
+describe("subagents card rendering (T-136)", () => {
+  it("renders the done card: glyph header, result line, op hints in the frame", () => {
+    const rows = renderCard(
+      {
+        kind: "done",
+        id: "agent-3",
+        name: "quick",
+        ok: true,
+        elapsedMs: 42_000,
+        result: "Renamed newToken → mintToken (manager.ts, 3 sites).",
+        tokens: 8_100,
+        isolated: true,
+      },
+      80,
+      plainFg,
+    );
+    const text = rows.join("\n");
+    expect(text).toContain("subagent quick (agent-3) · done in 42s · 8.1k tok");
+    expect(text).toContain("Renamed newToken → mintToken (manager.ts, 3 sites).");
+    expect(text).toContain("agent op:status agent-3 — full answer");
+    expect(text).toContain("op:merge agent-3 — fold in");
+    expect(rows[0]?.startsWith("╭")).toBe(true);
+    expect(rows.at(-1)?.startsWith("╰")).toBe(true);
+    // Every row is exactly the target width — the frame can never wrap.
+    for (const row of rows) expect(visibleWidth(row)).toBe(80);
+  });
+
+  it("keeps every row within a narrow width, truncating overflow", () => {
+    const rows = renderCard(
+      { kind: "spawned", id: "agent-1", name: "bulk", task: "x".repeat(200) },
+      30,
+      plainFg,
+    );
+    for (const row of rows) expect(visibleWidth(row)).toBe(30);
+    expect(rows.join("")).toContain("…");
+  });
+
+  it("labels spawned, blocked, and merge no-op cards", () => {
+    const spawned = renderCard(
+      { kind: "spawned", id: "agent-1", name: "quick", task: "fix the flag" },
+      60,
+      plainFg,
+    ).join("\n");
+    expect(spawned).toContain("· spawned");
+    expect(spawned).toContain("fix the flag");
+    expect(spawned).toContain("agent op:status agent-1 — progress");
+    const blocked = renderCard(
+      { kind: "blocked", id: "agent-2", name: "execution", query: "`rm -rf build`" },
+      60,
+      plainFg,
+    ).join("\n");
+    expect(blocked).toContain("needs approval");
+    expect(blocked).toContain("`rm -rf build`");
+    const noop = renderCard(
+      { kind: "merged", id: "agent-2", name: "execution", noop: true },
+      60,
+      plainFg,
+    ).join("\n");
+    expect(noop).toContain("merge no-op");
+    expect(noop).toContain("nothing to merge");
+  });
+
+  it("formats token counts compactly", () => {
+    expect(formatTokens(614)).toBe("614 tok");
+    expect(formatTokens(8_100)).toBe("8.1k tok");
+    expect(formatTokens(2_300_000)).toBe("2.3M tok");
+  });
+
+  it("gates card data from disk through the schema", () => {
+    expect(validateCard({ kind: "spawned", id: "a", name: "n", task: "t" })).toBeDefined();
+    expect(validateCard({ kind: "done", id: "a" })).toBeUndefined();
+    expect(validateCard("junk")).toBeUndefined();
+  });
+});
+
+// ── addendum: stale roster overrides must keep the repo-owned delegate gate ──
+
+describe("subagents roster override keeps delegate (loadAllDefs)", () => {
+  it("re-applies delegate:true to a roster role override that omits it", () => {
+    const h = createHarness();
+    mkdirSync(rosterDir(), { recursive: true });
+    writeFileSync(
+      join(rosterDir(), "orchestrator.md"),
+      "---\nname: orchestrator\ndescription: mine\ntools: read, agent\n---\nlead",
+    );
+    const def = loadAllDefs(h.cwd).get("orchestrator");
+    expect(def?.delegate).toBe(true);
+    expect(def?.description).toBe("mine"); // the override still wins elsewhere
+  });
+
+  it("honors an explicit delegate:false revocation in an override", () => {
+    const h = createHarness();
+    mkdirSync(rosterDir(), { recursive: true });
+    writeFileSync(
+      join(rosterDir(), "orchestrator.md"),
+      "---\nname: orchestrator\ndescription: d\ndelegate: false\n---\nlead",
+    );
+    expect(loadAllDefs(h.cwd).get("orchestrator")?.delegate).toBe(false);
+  });
+
+  it("never grants delegate to a non-roster def", () => {
+    const h = createHarness();
+    mkdirSync(rosterDir(), { recursive: true });
+    writeFileSync(join(rosterDir(), "helper.md"), "---\nname: helper\ndescription: d\n---\nhelp");
+    expect(loadAllDefs(h.cwd).get("helper")?.delegate).toBeUndefined();
   });
 });

@@ -187,6 +187,9 @@ export function parseAgentDef(text: string, fallbackName: string): AgentDef {
   if (spawns !== undefined) def.spawns = spawns;
   const delegate = frontmatter["delegate"];
   if (delegate === true || delegate === "true") def.delegate = true;
+  // An EXPLICIT false is recorded (not dropped) so the roster overlay can tell
+  // "file revokes delegate" from "file predates the flag" (loadAllDefs).
+  else if (delegate === false || delegate === "false") def.delegate = false;
   const model = asScalar(frontmatter["model"]);
   if (model !== undefined) def.model = model;
   const effort = asScalar(frontmatter["effort"]);
