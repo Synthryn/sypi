@@ -1,7 +1,7 @@
 /**
  * jardopi-inclean tests — the pure transforms (ANSI-strip, filler-compress,
  * code-span preservation, determinism) and the `input`-event wiring (interactive
- * gate, opt-in filler toggle, images passthrough).
+ * gate, default-on filler toggle, images passthrough).
  */
 import { describe, expect, it } from "vitest";
 import { createHarness } from "../../test/harness.ts";
@@ -108,24 +108,28 @@ describe("input-event wiring", () => {
     expect(result).toEqual({ action: "continue" });
   });
 
-  it("filler-compress is off by default (no profile field) — ANSI only", async () => {
+  it("filler-compress is on by default (no profile field) — filler drops", async () => {
     const h = createHarness();
     await h.load(inclean);
-    // No profile written → no filler, and "just fix it" carries no ANSI → continue.
-    expect(await emitInput(h, { text: "just fix it" })).toEqual({ action: "continue" });
-  });
-
-  it("filler-compress applies when the active profile sets inclean.filler", async () => {
-    const h = createHarness();
-    await h.load(inclean);
-    writeProfile({ name: "personal", inclean: { filler: true } });
+    // No profile written → filler on by default → "just fix it" compresses to "fix it".
     expect(await emitInput(h, { text: "just fix it" })).toEqual({
       action: "transform",
       text: "fix it",
     });
-    // Clearing the field returns to ANSI-only.
-    writeProfile({ name: "personal" });
+  });
+
+  it("filler-compress disables when the active profile sets inclean.filler: false", async () => {
+    const h = createHarness();
+    await h.load(inclean);
+    writeProfile({ name: "personal", inclean: { filler: false } });
+    // Explicitly off → ANSI-strip only, "just fix it" carries no ANSI → continue.
     expect(await emitInput(h, { text: "just fix it" })).toEqual({ action: "continue" });
+    // Clearing the field returns to the default (on).
+    writeProfile({ name: "personal" });
+    expect(await emitInput(h, { text: "just fix it" })).toEqual({
+      action: "transform",
+      text: "fix it",
+    });
   });
 
   it("echoes images back on transform", async () => {

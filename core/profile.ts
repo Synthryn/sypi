@@ -60,7 +60,7 @@ export interface Profile {
   };
   /** rtk proxy tunables (jardopi-rtk; unset fields fall back to its code defaults). */
   rtk?: { bypassPrefix?: string; binary?: string };
-  /** Input-cleaning tunables (jardopi-inclean; ANSI-strip is always on, this gates filler-compress, default off). */
+  /** Input-cleaning tunables (jardopi-inclean; ANSI-strip is always on, this gates filler-compress, default on). */
   inclean?: { filler?: boolean };
 }
 
@@ -234,6 +234,11 @@ export function isEnabled(extension: string, cwd?: string): boolean {
 /** Permission ruleset name for a profile (the loose `personal` ruleset when unset). */
 export function rulesetFor(profile: Profile | undefined): string {
   return profile?.permissions ?? "personal";
+}
+
+/** Whether input filler-compress is on for a profile (jardopi-inclean; default ON — off only when explicitly false). */
+export function incleanFillerEnabled(profile: Profile | undefined): boolean {
+  return profile?.inclean?.filler !== false;
 }
 
 /** Switch the active profile (validates the profile file exists). */

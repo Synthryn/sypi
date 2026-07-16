@@ -87,7 +87,7 @@ export function compressFiller(text: string): string {
 
 /** Options for {@link cleanInput}. */
 export interface CleanOptions {
-  /** When true, also run the opt-in filler-compress pass over prose. */
+  /** When true, also run the filler-compress pass over prose (profile default: on). */
   filler: boolean;
 }
 

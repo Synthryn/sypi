@@ -53,6 +53,7 @@ import {
   boardWithSeparator,
   DEFAULT_PROFILE,
   gateAllows,
+  incleanFillerEnabled,
   jardopiHome,
   listProfiles,
   profilePath,
@@ -369,6 +370,11 @@ export function buildEditorRows(
     { value: "effort", label: "effort ", description: profile.effort ?? "(unset)" },
     { value: "permissions", label: "permissions ", description: profile.permissions ?? "default" },
     { value: "theme", label: "theme ", description: profile.theme ?? "(unset)" },
+    {
+      value: "inclean",
+      label: "input clean ",
+      description: incleanFillerEnabled(profile) ? "filler on" : "filler off",
+    },
   ];
 }
 
@@ -497,6 +503,25 @@ async function inputField(
   return true;
 }
 
+/** On/off picker for input filler-compress (jardopi-inclean; default on); persists inclean.filler. */
+async function pickIncleanFiller(
+  ctx: ExtensionCommandContext,
+  name: string,
+  current: boolean,
+): Promise<boolean> {
+  const items: SelectItem[] = [
+    { value: "on", label: "on", description: "strip filler words from prose (default)" },
+    { value: "off", label: "off", description: "ANSI-strip only" },
+  ];
+  const chosen = await pickOverlay(ctx, items, current ? 0 : 1);
+  if (chosen === undefined) return false;
+  updateProfile(name, (profile) => ({
+    ...profile,
+    inclean: { ...profile.inclean, filler: chosen === "on" },
+  }));
+  return true;
+}
+
 /** Run one editor row's sub-picker; returns whether the profile was written. */
 async function editDomain(
   name: string,
@@ -568,6 +593,8 @@ async function editDomain(
       return inputField(ctx, name, "model", "provider/model-id", profile.model);
     case "theme":
       return inputField(ctx, name, "theme", "maple", profile.theme);
+    case "inclean":
+      return pickIncleanFiller(ctx, name, incleanFillerEnabled(profile));
     default:
       return false;
   }

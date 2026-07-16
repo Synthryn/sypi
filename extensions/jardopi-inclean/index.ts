@@ -2,10 +2,10 @@
  * jardopi-inclean — clean the user's input before it reaches the model.
  *
  * On the `input` event it strips ANSI/VT escape sequences from the outgoing
- * user message (always on — terminal pastes carry them) and, when the active
- * profile sets `inclean.filler`, drops filler words from prose while leaving
- * code spans verbatim. There is no command: filler-compress is a profile
- * setting (off by default), toggled where every other tunable lives.
+ * user message (always on — terminal pastes carry them) and, unless the active
+ * profile sets `inclean.filler: false`, drops filler words from prose while
+ * leaving code spans verbatim. There is no command: filler-compress is a
+ * profile setting (on by default), toggled where every other tunable lives.
  *
  * Cache-safety: the transform is DETERMINISTIC (pure string rules in
  * `clean.ts`, no clock/random/model), so the same input always yields the same
@@ -15,13 +15,13 @@
  * (e.g. another extension's `sendUserMessage`) pass through untouched.
  */
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { activeProfile, readProfile } from "../../core/index.ts";
+import { activeProfile, incleanFillerEnabled, readProfile } from "../../core/index.ts";
 import { cleanInput } from "./clean.ts";
 
 export default function (pi: ExtensionAPI): void {
   pi.on("input", (event, ctx) => {
     if (event.source !== "interactive") return { action: "continue" as const };
-    const filler = readProfile(activeProfile(ctx.cwd))?.inclean?.filler === true;
+    const filler = incleanFillerEnabled(readProfile(activeProfile(ctx.cwd)));
     const cleaned = cleanInput(event.text, { filler });
     if (cleaned === event.text) return { action: "continue" as const };
     return event.images !== undefined

@@ -353,6 +353,18 @@ describe("/profile editor (T-085)", () => {
     expect(byKey.get("theme")?.description).toBe("(unset)");
   });
 
+  it("shows the input-clean row as filler-on by default and filler-off when set false", () => {
+    const known = { extensions: ["jardopi-profile"], skills: [] };
+    // No inclean field → default on.
+    const on = buildEditorRows({ name: "p" }, known).find((row) => row.value === "inclean");
+    expect(on?.description).toBe("filler on");
+    // Explicit false → off.
+    const off = buildEditorRows({ name: "p", inclean: { filler: false } }, known).find(
+      (row) => row.value === "inclean",
+    );
+    expect(off?.description).toBe("filler off");
+  });
+
   it("toggleMcpServer flips the enabled flag without losing config", () => {
     const mcp = { linear: { command: "npx", args: ["-y", "x"] } };
     const off = toggleMcpServer(mcp, "linear");
@@ -386,6 +398,18 @@ describe("/profile editor (T-085)", () => {
     // The empty sentinel value clears the field.
     await runProfile(h, "", ["work", "effort", "", undefined]);
     expect(readProfile("work")?.effort).toBeUndefined();
+  });
+
+  it("input-clean sub-picker persists inclean.filler on/off", async () => {
+    const h = await setup();
+
+    // picker → "work"; editor → "inclean"; sub-picker → "off"; Esc.
+    await runProfile(h, "", ["work", "inclean", "off", undefined]);
+    expect(readProfile("work")?.inclean).toEqual({ filler: false });
+
+    // Re-enable via the same row → writes filler:true.
+    await runProfile(h, "", ["work", "inclean", "on", undefined]);
+    expect(readProfile("work")?.inclean).toEqual({ filler: true });
   });
 
   it("editing the ACTIVE profile re-applies (reload) on close; 'use' switches", async () => {
