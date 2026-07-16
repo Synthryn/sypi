@@ -362,9 +362,12 @@ describe("jardopi-statusline pure rendering", () => {
   it("labels the working indicator with a live tool verb (T-137)", () => {
     expect(toolLabel("read", { path: "/x/manager.ts" })).toBe("Reading manager.ts");
     expect(toolLabel("edit", { path: "a/b.ts" })).toBe("Editing b.ts");
-    expect(toolLabel("bash", { cmd: "npm   test" })).toBe("Running npm test");
     expect(toolLabel("mystery", {})).toBe("mystery");
-    expect(toolLabel("bash", { cmd: `x ${"y".repeat(40)}` })).toMatch(/…$/u);
+    // command values are never echoed — they can carry secrets into the footer
+    expect(toolLabel("bash", { cmd: "npm test" })).toBe("Running");
+    const secret = toolLabel("bash", { command: "mysql -uroot -phunter2 app_db" });
+    expect(secret).toBe("Running");
+    expect(secret).not.toContain("hunter2");
     // the amber pulse steps through theme tokens only — colors stay theme-driven
     expect(WORKING_FRAME_TOKENS.length).toBeGreaterThan(1);
   });
@@ -420,57 +423,112 @@ describe("jardopi-statusline session-entry contracts", () => {
     ).toBeUndefined();
   });
 
-  it("reads subagent tokensLast10s, omitting zero and completion entries (T-067)", () => {
+  it("reads subagent tok/s (per-second, from the 10s window), omitting zero/stale/completion (T-067)", () => {
+    // tokensLast10s counts a 10s window → displayed rate is value / 10.
     expect(
-      readSubagentTps([
-        {
-          type: "custom",
-          customType: "jardopi.subagents.usage",
-          data: { active: 1, tokensLast10s: 456, at: 1 },
-        },
-      ]),
+      readSubagentTps(
+        [
+          {
+            type: "custom",
+            customType: "jardopi.subagents.usage",
+            data: { active: 1, tokensLast10s: 4560, at: 1_000 },
+          },
+        ],
+        1_000,
+      ),
     ).toBe(456);
     expect(
-      readSubagentTps([
-        {
-          type: "custom",
-          customType: "jardopi.subagents.usage",
-          data: { active: 0, tokensLast10s: 0, at: 1 },
-        },
-      ]),
+      readSubagentTps(
+        [
+          {
+            type: "custom",
+            customType: "jardopi.subagents.usage",
+            data: { active: 0, tokensLast10s: 0, at: 1_000 },
+          },
+        ],
+        1_000,
+      ),
+    ).toBeUndefined();
+    // a heartbeat older than the stale threshold is dropped (agents no longer live)
+    expect(
+      readSubagentTps(
+        [
+          {
+            type: "custom",
+            customType: "jardopi.subagents.usage",
+            data: { active: 1, tokensLast10s: 4560, at: 1_000 },
+          },
+        ],
+        1_000 + 31_000,
+      ),
     ).toBeUndefined();
     // final completion entry carries no live rate
     expect(
-      readSubagentTps([
-        {
-          type: "custom",
-          customType: "jardopi.subagents.usage",
-          data: { agent: "x", model: "m", input: 1, output: 2 },
-        },
-      ]),
+      readSubagentTps(
+        [
+          {
+            type: "custom",
+            customType: "jardopi.subagents.usage",
+            data: { agent: "x", model: "m", input: 1, output: 2 },
+          },
+        ],
+        1_000,
+      ),
     ).toBeUndefined();
   });
 
-  it("reads the live subagent count for the working indicator (T-137)", () => {
+  it("reads the live subagent count, dropping stale heartbeats (T-137)", () => {
     expect(
-      readSubagentActive([
-        {
-          type: "custom",
-          customType: "jardopi.subagents.usage",
-          data: { active: 2, tokensLast10s: 10, at: 1 },
-        },
-      ]),
+      readSubagentActive(
+        [
+          {
+            type: "custom",
+            customType: "jardopi.subagents.usage",
+            data: { active: 2, tokensLast10s: 10, at: 1_000 },
+          },
+        ],
+        1_000,
+      ),
     ).toBe(2);
     expect(
-      readSubagentActive([
-        {
-          type: "custom",
-          customType: "jardopi.subagents.usage",
-          data: { active: 0, tokensLast10s: 0, at: 1 },
-        },
-      ]),
+      readSubagentActive(
+        [
+          {
+            type: "custom",
+            customType: "jardopi.subagents.usage",
+            data: { active: 0, tokensLast10s: 0, at: 1_000 },
+          },
+        ],
+        1_000,
+      ),
     ).toBeUndefined();
-    expect(readSubagentActive([])).toBeUndefined();
+    // stale: the same live heartbeat, read 31s later → no longer counted
+    expect(
+      readSubagentActive(
+        [
+          {
+            type: "custom",
+            customType: "jardopi.subagents.usage",
+            data: { active: 2, tokensLast10s: 10, at: 1_000 },
+          },
+        ],
+        1_000 + 31_000,
+      ),
+    ).toBeUndefined();
+    // absent `at` is unknown, not stale — still counted (defensive)
+    expect(
+      readSubagentActive(
+        [
+          {
+            type: "custom",
+            customType: "jardopi.subagents.usage",
+            data: { active: 3, tokensLast10s: 10 },
+          },
+        ],
+        9_999_999,
+      ),
+    ).toBe(3);
+    expect(readSubagentActive([], 1_000)).toBeUndefined();
   });
 
   it("restores effort from the latest thinking_level_change entry", () => {
@@ -942,11 +1000,11 @@ describe("jardopi-statusline extension wiring", () => {
     });
     expect(world.working.at(-1)).toBeUndefined();
 
-    // between tools with live subagents → "N agents live"
+    // between tools with live subagents → "N agents live" (heartbeat stamped now)
     world.entries.push({
       type: "custom",
       customType: "jardopi.subagents.usage",
-      data: { active: 2, tokensLast10s: 100, at: 1 },
+      data: { active: 2, tokensLast10s: 100, at: Date.now() },
     });
     await world.emit("tool_execution_start", {
       type: "tool_execution_start",
@@ -954,7 +1012,8 @@ describe("jardopi-statusline extension wiring", () => {
       toolName: "bash",
       args: { cmd: "npm test" },
     });
-    expect(world.working.at(-1)).toContain("Running npm test");
+    // command value is redacted from the footer — verb only, never the raw command
+    expect(world.working.at(-1)).toMatch(/^Running · \d+s$/u);
     await world.emit("tool_execution_end", {
       type: "tool_execution_end",
       toolCallId: "t2",

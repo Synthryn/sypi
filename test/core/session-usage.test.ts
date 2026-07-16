@@ -20,18 +20,23 @@ describe("core/session-usage sessionTotals", () => {
         type: "message",
         message: {
           role: "assistant",
-          usage: { input: 1000, output: 500, cacheRead: 100, cost: { total: 0.3 } },
+          usage: { input: 1000, output: 500, cacheRead: 100, cacheWrite: 40, cost: { total: 0.3 } },
         },
       },
       {
         type: "message",
         message: {
           role: "assistant",
-          usage: { input: 200, output: 300, cacheRead: 50, cost: { total: 0.12 } },
+          usage: { input: 200, output: 300, cacheRead: 50, cacheWrite: 10, cost: { total: 0.12 } },
         },
       },
     ];
-    expect(sessionTotals(entries)).toEqual({ input: 1200, output: 800, cacheRead: 150 });
+    expect(sessionTotals(entries)).toEqual({
+      input: 1200,
+      output: 800,
+      cacheRead: 150,
+      cacheWrite: 50,
+    });
   });
 
   it("returns undefined when no assistant messages exist", () => {

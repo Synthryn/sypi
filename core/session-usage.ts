@@ -15,6 +15,8 @@ export interface SessionTotals {
   input: number;
   output: number;
   cacheRead: number;
+  /** Cache-creation (cache-write) tokens — the `cache_creation` side of prompt caching. */
+  cacheWrite: number;
 }
 
 /** Narrow a session entry to an assistant message with a usage object. */
@@ -38,6 +40,7 @@ export function sessionTotals(entries: readonly unknown[]): SessionTotals | unde
   let input = 0;
   let output = 0;
   let cacheRead = 0;
+  let cacheWrite = 0;
   let seen = false;
   for (const entry of entries) {
     const msg = assistantUsageMessage(entry);
@@ -46,9 +49,10 @@ export function sessionTotals(entries: readonly unknown[]): SessionTotals | unde
     if (typeof u["input"] === "number") input += u["input"];
     if (typeof u["output"] === "number") output += u["output"];
     if (typeof u["cacheRead"] === "number") cacheRead += u["cacheRead"];
+    if (typeof u["cacheWrite"] === "number") cacheWrite += u["cacheWrite"];
     seen = true;
   }
-  return seen ? { input, output, cacheRead } : undefined;
+  return seen ? { input, output, cacheRead, cacheWrite } : undefined;
 }
 
 /**

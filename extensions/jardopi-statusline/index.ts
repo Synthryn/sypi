@@ -126,7 +126,7 @@ export interface HudState {
   costUsd?: number;
   /** Main-agent tokens/sec over the recent streaming window. */
   tps?: number;
-  /** Subagent tokensLast10s (the `(+M)` suffix). */
+  /** Subagent tokens/sec (the `(+M)` suffix) — already converted from the heartbeat window. */
   subagentTps?: number;
   profile: string;
   dir?: string;
@@ -227,7 +227,8 @@ function tpsText(tps: number | undefined, sub: number | undefined): string | und
   const hasSub = sub !== undefined && sub > 0;
   if (!hasMain && !hasSub) return undefined;
   const main = `${Math.round(tps ?? 0)} tok/s`;
-  return hasSub ? `${main} (+${formatTokens(sub)})` : main;
+  // `sub` is already a per-second rate (see readSubagentTps); round for display.
+  return hasSub ? `${main} (+${formatTokens(Math.round(sub))})` : main;
 }
 
 function windowSpans(
@@ -690,15 +691,23 @@ const themeAssetPath = fileURLToPath(new URL("./maple.json", import.meta.url));
 
 const jardopiPackagePath = fileURLToPath(new URL("../../package.json", import.meta.url));
 
-/** Resolve jardopi's own version from the root `package.json` (source of truth). */
+/**
+ * Resolve jardopi's own version from the root `package.json` (source of truth).
+ * Runs at module load, so a missing/unreadable/malformed file must not throw at
+ * import time — any failure falls back to "0.0.0".
+ */
 function readJardopiVersion(): string {
-  const parsed: unknown = JSON.parse(readFileSync(jardopiPackagePath, "utf8"));
-  if (
-    typeof parsed === "object" &&
-    parsed !== null &&
-    typeof (parsed as { version?: unknown }).version === "string"
-  ) {
-    return (parsed as { version: string }).version;
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(jardopiPackagePath, "utf8"));
+    if (
+      typeof parsed === "object" &&
+      parsed !== null &&
+      typeof (parsed as { version?: unknown }).version === "string"
+    ) {
+      return (parsed as { version: string }).version;
+    }
+  } catch {
+    // fall through to the safe default
   }
   return "0.0.0";
 }
@@ -795,23 +804,50 @@ export function readActiveAgent(entries: readonly unknown[]): string | undefined
 }
 
 /**
- * Subagent `tokensLast10s` from the latest `jardopi.subagents.usage` heartbeat
- * (T-067 contract). Undefined when zero, missing, or the latest entry is a
- * completion record (no live rate).
+ * A `jardopi.subagents.usage` heartbeat older than this (by its `at` stamp) is
+ * treated as stale: the producer stopped beating (crash / abrupt exit) so its
+ * agents are no longer live. Comfortably above the producer's ~2s heartbeat.
  */
-export function readSubagentTps(entries: readonly unknown[]): number | undefined {
+export const SUBAGENT_STALE_MS = 30_000;
+/**
+ * Seconds the heartbeat's `tokensLast10s` counts over — pinned to that field's
+ * contract name (jardopi-subagents/usage.ts: "tok/s = value / 10"). Divides the
+ * window count into a true per-second rate. L1 forbids importing the producer's
+ * own constant, so the contract is mirrored here.
+ */
+const SUBAGENT_TPS_WINDOW_SECONDS = 10;
+
+/**
+ * A heartbeat is stale when its `at` stamp is older than {@link SUBAGENT_STALE_MS}.
+ * An absent/non-numeric `at` is unknown, not stale — we don't drop it (defensive
+ * against a producer that hasn't stamped a timestamp).
+ */
+function heartbeatStale(data: Record<string, unknown>, now: number): boolean {
+  const at = data["at"];
+  return typeof at === "number" && now - at > SUBAGENT_STALE_MS;
+}
+
+/**
+ * Subagent tokens/sec from the latest `jardopi.subagents.usage` heartbeat
+ * (T-067 contract), converted from the heartbeat's ~10s window count. Undefined
+ * when zero, missing, stale, or the latest entry is a completion record (no
+ * live rate).
+ */
+export function readSubagentTps(entries: readonly unknown[], now: number): number | undefined {
   const data = latestCustomData(entries, "jardopi.subagents.usage");
-  if (data === undefined) return undefined;
+  if (data === undefined || heartbeatStale(data, now)) return undefined;
   const tokens = data["tokensLast10s"];
   if (typeof tokens !== "number" || tokens <= 0) return undefined;
   const active = data["active"];
   if (typeof active === "number" && active <= 0) return undefined;
-  return tokens;
+  return tokens / SUBAGENT_TPS_WINDOW_SECONDS;
 }
 
-/** Live subagent count from the latest usage heartbeat, or undefined when none. */
-export function readSubagentActive(entries: readonly unknown[]): number | undefined {
-  const active = latestCustomData(entries, "jardopi.subagents.usage")?.["active"];
+/** Live subagent count from the latest (non-stale) usage heartbeat, or undefined when none. */
+export function readSubagentActive(entries: readonly unknown[], now: number): number | undefined {
+  const data = latestCustomData(entries, "jardopi.subagents.usage");
+  if (data === undefined || heartbeatStale(data, now)) return undefined;
+  const active = data["active"];
   return typeof active === "number" && active > 0 ? active : undefined;
 }
 
@@ -942,7 +978,7 @@ async function buildState(
   const costUsd = sessionCost(entries, isOAuth);
   const goal = readActiveGoal(entries);
   const activeAgent = readActiveAgent(entries);
-  const subagentTps = readSubagentTps(entries);
+  const subagentTps = readSubagentTps(entries, live.now);
   const contextUsage = ctx.getContextUsage();
   const contextPercent =
     contextUsage !== undefined && contextUsage.percent !== null ? contextUsage.percent : undefined;
@@ -951,10 +987,11 @@ async function buildState(
       ? contextUsage.contextWindow
       : undefined;
   const modelIcon = PROVIDERS.find((p) => p.id === ctx.model?.provider)?.icon;
+  // Cache-hit rate = cached input / all input-side tokens (uncached input +
+  // cache reads + cache writes). Omitting cacheWrite (D3-3) overstated the rate.
+  const inputSide = totals !== undefined ? totals.input + totals.cacheRead + totals.cacheWrite : 0;
   const cacheHitPercent =
-    totals !== undefined && totals.input + totals.cacheRead > 0
-      ? (totals.cacheRead / (totals.input + totals.cacheRead)) * 100
-      : undefined;
+    totals !== undefined && inputSide > 0 ? (totals.cacheRead / inputSide) * 100 : undefined;
   const headerTimestamp = ctx.sessionManager.getHeader()?.timestamp;
   const sessionStartMs = headerTimestamp !== undefined ? Date.parse(headerTimestamp) : Number.NaN;
 
@@ -970,7 +1007,11 @@ async function buildState(
     ...(contextPercent !== undefined ? { contextPercent } : {}),
     ...(contextWindow !== undefined ? { contextWindow } : {}),
     ...(modelIcon !== undefined && modelIcon !== "" ? { modelIcon } : {}),
-    ...(totals !== undefined ? { tokensUp: totals.input, tokensDown: totals.output } : {}),
+    // Displayed input includes cacheRead — cached-input tokens were still
+    // consumed as input (D3-4); only cacheWrite is billed separately.
+    ...(totals !== undefined
+      ? { tokensUp: totals.input + totals.cacheRead, tokensDown: totals.output }
+      : {}),
     ...(cacheHitPercent !== undefined ? { cacheHitPercent } : {}),
     ...(costUsd !== undefined ? { costUsd } : {}),
     ...(git.branch !== undefined ? { branch: git.branch } : {}),
@@ -1012,17 +1053,19 @@ const TOOL_VERBS: Record<string, string> = {
   fetch: "Fetching",
 };
 
-/** Working-indicator label for a running tool: `Reading manager.ts`. */
+/**
+ * Working-indicator label for a running tool: `Reading manager.ts`.
+ *
+ * Only ever surfaces a filename (the path's basename) — never a raw arg value
+ * such as a command string, which can carry secrets (connection strings, tokens,
+ * passwords) into the live footer. Command-bearing tools (bash) show just the
+ * verb; a filesystem basename is not a credential vector.
+ */
 export function toolLabel(toolName: string, args: unknown): string {
   const record = typeof args === "object" && args !== null ? (args as Record<string, unknown>) : {};
   const verb = TOOL_VERBS[toolName.toLowerCase()] ?? toolName;
   const path = record["path"] ?? record["file_path"];
   if (typeof path === "string" && path !== "") return `${verb} ${basename(path)}`;
-  const cmd = record["cmd"] ?? record["command"];
-  if (typeof cmd === "string" && cmd !== "") {
-    const oneLine = cmd.replaceAll(/\s+/gu, " ").trim();
-    return `${verb} ${oneLine.length > 32 ? `${oneLine.slice(0, 31)}…` : oneLine}`;
-  }
   return verb;
 }
 
@@ -1057,7 +1100,7 @@ export default function (pi: ExtensionAPI): void {
     if (ctx === undefined) return;
     let label = currentTool;
     if (label === undefined) {
-      const active = readSubagentActive(ctx.sessionManager.getEntries());
+      const active = readSubagentActive(ctx.sessionManager.getEntries(), now);
       if (active !== undefined) label = `${active} agent${active === 1 ? "" : "s"} live`;
     }
     if (label === undefined) {
@@ -1219,7 +1262,7 @@ export default function (pi: ExtensionAPI): void {
     tpsTracker.sample(event.message, now); // sample every update; renders stay throttled
     if (now - lastTpsAt < TPS_THROTTLE_MS) return;
     lastTpsAt = now;
-    const subagentTps = readSubagentTps(ctx.sessionManager.getEntries());
+    const subagentTps = readSubagentTps(ctx.sessionManager.getEntries(), now);
     const next: HudState = {
       ...state,
       ...(subagentTps !== undefined ? { subagentTps } : {}),

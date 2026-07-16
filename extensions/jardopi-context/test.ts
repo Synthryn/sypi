@@ -206,7 +206,7 @@ describe("jardopi-context buildReport", () => {
     const system = report.composition.segments.find((s) => s.key === "system");
     expect(files?.tokens).toBeGreaterThan(0);
     expect(system?.tokens).toBeGreaterThan(0);
-    expect(report.sessionTokens).toEqual({ input: 100, output: 50, cacheRead: 0 });
+    expect(report.sessionTokens).toEqual({ input: 100, output: 50, cacheRead: 0, cacheWrite: 0 });
     expect(report.sessionCost).toBeCloseTo(0.4);
     expect(report.turns).toHaveLength(1);
   });
