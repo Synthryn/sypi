@@ -4,11 +4,18 @@
  * Replaces Pi's built-in footer (`ctx.ui.setFooter`) with a single jardopi
  * statusline below the chat/editor — no duplicate footers. A module-owned 1s
  * timer (plus throttled `message_update`) keeps it live so CPU/MEM, tps, the
- * session clock, and reset countdowns move without a turn boundary:
- *   L1: model · effort · context% · ↑/↓ tokens + cache% · $cost · tps · CPU/MEM bars
- *   L2: ~/dir · profile · branch (+↑N, diff stats) · elapsed · goal
- *   one row per authed provider: `<icon> Claude  5h <bar> 42%  7d <bar> 18%  <reset>`
+ * session clock, and reset countdowns move without a turn boundary. Two lines
+ * (T-135): line 1 is hard segment cells separated by U+258F on a subtle chip
+ * background, line 2 is soft `·`-separated groups; segments drop right-to-left
+ * when the terminal narrows (agents pill / cwd first), sticky ones (cost,
+ * cache, the first provider's 5h+7d bars) compact instead of dropping:
+ *   L1: <icon> model effort ▏ ctx N% window ▏ tok/s (+sub) ▏ branch ▏ profile ▏ agents pill
+ *   L2: $cost session · cache N% · ↑/↓ tokens · Claude 5h <bar> N% · 7d <bar> N% · elapsed · CPU/MEM · goal · ~/dir
  *   warnings row (only when active): /fuckit bypass · ULTRACODE
+ * The interactive working indicator (T-137) is themed too: an amber pulse
+ * (theme-token-colored frames via `setWorkingIndicator`) plus a live message
+ * (`setWorkingMessage`) naming the running tool ("Reading manager.ts"), or
+ * "N agents live", with elapsed seconds — reset at turn end.
  * Bars scale with the terminal width; all colors come from theme tokens, so the
  * HUD follows the active theme. Ships the "maple" theme; on session start it
  * seeds a user-editable copy at `jardopi/themes/maple.json` (write-if-absent,
@@ -20,7 +27,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { cpus, freemem, homedir, loadavg, totalmem } from "node:os";
-import { join, sep } from "node:path";
+import { basename, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import type {
   ExtensionAPI,
@@ -40,19 +47,27 @@ import {
   sessionCost,
   sessionTotals,
   stateDir,
+  visibleWidth,
   type ProviderUsage,
   type UsageWindow,
 } from "../../core/index.ts";
 
-/** The factory Pi's `ctx.ui.setFooter` expects (tui, theme) => Component. */
+/** The factory Pi's `ctx.ui.setFooter` expects (tui, theme, footerData) => Component. */
 type FooterFactory = NonNullable<Parameters<ExtensionUIContext["setFooter"]>[0]>;
-/** The slice of Pi's Theme the pure renderer needs (fake-able in tests). */
-export type HudStyle = Pick<Parameters<FooterFactory>[1], "fg">;
+/** A background token name (`ThemeBg` is not re-exported, so derive it from Theme.bg). */
+type ThemeBgToken = Parameters<Theme["bg"]>[0];
+/**
+ * The slice of Pi's Theme the pure renderer needs (fake-able in tests). `bg`
+ * is optional: without it, chip backgrounds degrade to color-only segments.
+ */
+export type HudStyle = Pick<Parameters<FooterFactory>[1], "fg"> &
+  Partial<Pick<Parameters<FooterFactory>[1], "bg">>;
 
-/** One colored fragment of a statusline line. */
+/** One colored fragment of a statusline line (optional chip background). */
 export interface Span {
   color: ThemeColor;
   text: string;
+  bg?: ThemeBgToken;
 }
 
 const THEME_NAME = "maple";
@@ -77,6 +92,7 @@ export const ICONS = {
   claude: "",
   openai: "",
   grok: "",
+  working: "\u{f111}",
 } as const;
 
 const PROVIDERS: Array<{ id: string; label: string; icon: string }> = [
@@ -84,9 +100,11 @@ const PROVIDERS: Array<{ id: string; label: string; icon: string }> = [
   { id: "openai", label: "OpenAI", icon: ICONS.openai },
   { id: "xai", label: "Grok", icon: ICONS.grok },
 ];
-/** Below this width provider rows collapse to one line and CPU/MEM hides. */
-const NARROW_COLUMNS = 80;
 const SEP: Span = { color: "dim", text: " · " };
+/** Hard cell separator for line 1 (U+258F LEFT ONE EIGHTH BLOCK). */
+const CELL_SEP: Span = { color: "dim", text: "▏" };
+/** Chip background for line-1 segment cells (subtle, theme-driven). */
+const CELL_BG: ThemeBgToken = "customMessageBg";
 
 export interface DiffStat {
   files: number;
@@ -96,8 +114,12 @@ export interface DiffStat {
 
 export interface HudState {
   modelName: string;
+  /** Provider icon shown before the model name (when the provider is known). */
+  modelIcon?: string;
   effort?: string;
   contextPercent?: number;
+  /** Model context-window size in tokens (the "1.0M" after `ctx N%`). */
+  contextWindow?: number;
   tokensUp?: number;
   tokensDown?: number;
   cacheHitPercent?: number;
@@ -116,6 +138,8 @@ export interface HudState {
   goal?: string;
   /** The agent the session is acting as (jardopi.subagents.active); omitted for the neutral default. */
   activeAgent?: string;
+  /** The subagents footer pill set via ctx.ui.setStatus (read off FooterDataProvider). */
+  agentsPill?: string;
   usage: Array<{ label: string; icon?: string; usage: ProviderUsage }>;
   sys?: SysStats;
   /** /fuckit permission bypass is active. */
@@ -135,6 +159,11 @@ export function bar(utilization: number, cells: number = 5): string {
 /** Width-proportional bar cell count, clamped to [5, 20], so bars grow with the terminal. */
 export function barCells(columns: number): number {
   return Math.max(5, Math.min(20, Math.round(columns / 12)));
+}
+
+/** Inline (line-2) bar cell count — smaller than full-width rows, clamped to [4, 8]. */
+export function inlineBarCells(columns: number): number {
+  return Math.max(4, Math.min(8, Math.round(columns / 24)));
 }
 
 /** Theme token for a subscription-window utilization percentage. */
@@ -198,7 +227,7 @@ function tpsText(tps: number | undefined, sub: number | undefined): string | und
   const hasSub = sub !== undefined && sub > 0;
   if (!hasMain && !hasSub) return undefined;
   const main = `${Math.round(tps ?? 0)} tok/s`;
-  return hasSub ? `${main}(+${sub})` : main;
+  return hasSub ? `${main} (+${formatTokens(sub)})` : main;
 }
 
 function windowSpans(
@@ -214,46 +243,34 @@ function windowSpans(
   ];
 }
 
+/**
+ * One provider's usage as a line-2 segment: `<icon> Claude 5h <bar> 42% · 7d
+ * <bar> 18%  <reset>`. Compact form (width-degraded sticky segments) drops the
+ * icon, the inner `·`, and the reset countdown so the bars themselves survive.
+ */
 export function providerRow(
   label: string,
   icon: string,
   usage: ProviderUsage,
   now: number,
   cells: number,
+  compact: boolean = false,
 ): Span[] {
-  const name = icon === "" ? label : `${icon} ${label}`;
+  const name = icon === "" || compact ? label : `${icon} ${label}`;
   const segments = [
     windowSpans("5h", usage.fiveHour, cells),
     windowSpans("7d", usage.sevenDay, cells),
   ].filter((segment): segment is Span[] => segment !== undefined);
-  if (segments.length === 0) return [{ color: "text", text: name }];
-  const spans: Span[] = [{ color: "text", text: name.padEnd(10) }];
+  const spans: Span[] = [{ color: "text", text: name }];
+  if (segments.length === 0) return spans;
   segments.forEach((segment, i) => {
-    if (i > 0) spans.push({ color: "dim", text: "  " });
+    spans.push({ color: "dim", text: i === 0 ? " " : compact ? " " : " · " });
     spans.push(...segment);
   });
-  const reset = formatReset(usage.fiveHour?.resetsAt ?? usage.sevenDay?.resetsAt, now);
-  if (reset !== "") spans.push({ color: "dim", text: `  ${reset}` });
-  return spans;
-}
-
-export function providerCompact(label: string, usage: ProviderUsage, now: number): Span[] {
-  const parts: string[] = [];
-  let worst = 0;
-  if (usage.fiveHour !== undefined) {
-    parts.push(`${Math.round(usage.fiveHour.utilization)}%`);
-    worst = Math.max(worst, usage.fiveHour.utilization);
+  if (!compact) {
+    const reset = formatReset(usage.fiveHour?.resetsAt ?? usage.sevenDay?.resetsAt, now);
+    if (reset !== "") spans.push({ color: "dim", text: `  ${reset}` });
   }
-  if (usage.sevenDay !== undefined) {
-    parts.push(`${Math.round(usage.sevenDay.utilization)}%`);
-    worst = Math.max(worst, usage.sevenDay.utilization);
-  }
-  const spans: Span[] = [
-    { color: "text", text: `${label} ` },
-    { color: usageColor(worst), text: parts.join("/") },
-  ];
-  const reset = formatReset(usage.fiveHour?.resetsAt ?? usage.sevenDay?.resetsAt, now);
-  if (reset !== "") spans.push({ color: "dim", text: ` ${reset}` });
   return spans;
 }
 
@@ -293,90 +310,197 @@ export function warningsRow(state: HudState): Span[] {
   return spans;
 }
 
-function joinGroups(groups: Span[][]): Span[] {
+/** One footer segment: spans plus whether width degradation may drop it. */
+export interface Segment {
+  spans: Span[];
+  /** Sticky segments are never dropped (user-explicit: cost, cache, first provider bars). */
+  sticky?: boolean;
+}
+
+function segmentWidth(segment: Segment): number {
+  return segment.spans.reduce((acc, span) => acc + visibleWidth(span.text), 0);
+}
+
+function segmentsWidth(segments: readonly Segment[], sepWidth: number, pad: number): number {
+  const content = segments.reduce((acc, segment) => acc + segmentWidth(segment) + pad, 0);
+  return content + Math.max(0, segments.length - 1) * sepWidth;
+}
+
+/**
+ * Width degradation: drop non-sticky segments right-to-left until the joined
+ * line fits `columns`. Sticky segments always survive (a still-over-wide line
+ * is finally truncated by the footer's clampLines guard).
+ */
+export function fitSegments(
+  segments: readonly Segment[],
+  columns: number,
+  sepWidth: number,
+  pad: number = 0,
+): Segment[] {
+  const kept = [...segments];
+  while (kept.length > 0 && segmentsWidth(kept, sepWidth, pad) > columns) {
+    let dropped = false;
+    for (let i = kept.length - 1; i >= 0; i -= 1) {
+      if (kept[i]?.sticky !== true) {
+        kept.splice(i, 1);
+        dropped = true;
+        break;
+      }
+    }
+    if (!dropped) break;
+  }
+  return kept;
+}
+
+/** Join line-2 segments with soft ` · ` separators. */
+function joinSoft(segments: readonly Segment[]): Span[] {
   const line: Span[] = [];
-  groups.forEach((group, i) => {
+  segments.forEach((segment, i) => {
     if (i > 0) line.push({ ...SEP });
-    line.push(...group);
+    line.push(...segment.spans);
   });
   return line;
 }
 
-/** Pure HUD renderer: state → lines of colored spans (no ANSI, no I/O). */
-export function renderHud(state: HudState, now: number, columns: number): Span[][] {
-  const narrow = columns < NARROW_COLUMNS;
-  const cells = barCells(columns);
+/** Join line-1 segments as hard chip cells: `▏`-separated, each on CELL_BG. */
+function joinCells(segments: readonly Segment[]): Span[] {
+  const line: Span[] = [];
+  segments.forEach((segment, i) => {
+    if (i > 0) line.push({ ...CELL_SEP });
+    line.push({ color: "text", text: " ", bg: CELL_BG });
+    for (const span of segment.spans) line.push({ ...span, bg: CELL_BG });
+    line.push({ color: "text", text: " ", bg: CELL_BG });
+  });
+  return line;
+}
 
-  const l1: Span[][] = [[{ color: "accent", text: state.modelName }]];
-  if (state.effort !== undefined) {
-    l1.push([{ color: "muted", text: `${ICONS.effort} ${state.effort}` }]);
-  }
+/** Line-1 hard cells, left → right in survival order (agents pill drops first). */
+function buildCells(state: HudState): Segment[] {
+  const cells: Segment[] = [];
+
+  const model: Span[] = [];
+  if (state.modelIcon !== undefined) model.push({ color: "accent", text: `${state.modelIcon} ` });
+  model.push({ color: "accent", text: state.modelName });
+  if (state.effort !== undefined) model.push({ color: "muted", text: ` ${state.effort}` });
+  cells.push({ spans: model, sticky: true });
+
   if (state.contextPercent !== undefined) {
     const pct = Math.round(state.contextPercent);
-    l1.push([{ color: contextColor(pct), text: `${ICONS.context} ${pct}%` }]);
+    const window = state.contextWindow !== undefined ? ` ${formatTokens(state.contextWindow)}` : "";
+    cells.push({
+      spans: [{ color: contextColor(pct), text: `ctx ${pct}%${window}` }],
+      sticky: true,
+    });
   }
-  if (state.tokensUp !== undefined || state.tokensDown !== undefined) {
-    const group: Span[] = [
-      {
-        color: "muted",
-        text: `↑${formatTokens(state.tokensUp ?? 0)} ↓${formatTokens(state.tokensDown ?? 0)}`,
-      },
-    ];
-    if (state.cacheHitPercent !== undefined) {
-      group.push({ color: "dim", text: ` ${ICONS.cache} ${Math.round(state.cacheHitPercent)}%` });
-    }
-    l1.push(group);
-  }
-  if (state.costUsd !== undefined) {
-    l1.push([{ color: "text", text: `$${state.costUsd.toFixed(2)}` }]);
-  }
-  const tps = tpsText(state.tps, state.subagentTps);
-  if (tps !== undefined) l1.push([{ color: "dim", text: tps }]);
-  if (!narrow && state.sys !== undefined) l1.push(...sysSpans(state.sys, cells));
 
-  const l2: Span[][] = [];
-  if (state.dir !== undefined) l2.push([{ color: "dim", text: state.dir }]);
-  l2.push([{ color: "success", text: state.profile }]);
-  if (state.activeAgent !== undefined) {
-    l2.push([{ color: "accent", text: `${ICONS.agent} ${state.activeAgent}` }]);
-  }
+  const tps = tpsText(state.tps, state.subagentTps);
+  if (tps !== undefined) cells.push({ spans: [{ color: "dim", text: tps }] });
+
   if (state.branch !== undefined) {
-    const group: Span[] = [{ color: "text", text: `${ICONS.branch} ${state.branch}` }];
+    const spans: Span[] = [{ color: "text", text: `${ICONS.branch} ${state.branch}` }];
     if (state.unpushed !== undefined && state.unpushed > 0) {
-      group.push({ color: "warning", text: ` ↑${state.unpushed}` });
+      spans.push({ color: "warning", text: ` ↑${state.unpushed}` });
     }
     if (state.diff !== undefined && state.diff.files > 0) {
-      group.push({ color: "dim", text: `  ${state.diff.files}` });
-      group.push({ color: "success", text: ` +${state.diff.insertions}` });
-      group.push({ color: "error", text: ` -${state.diff.deletions}` });
+      spans.push({ color: "dim", text: `  ${state.diff.files}` });
+      spans.push({ color: "success", text: ` +${state.diff.insertions}` });
+      spans.push({ color: "error", text: ` -${state.diff.deletions}` });
     }
-    l2.push(group);
+    cells.push({ spans });
   }
-  if (state.sessionStartMs !== undefined) {
-    l2.push([
-      { color: "muted", text: `${ICONS.elapsed} ${formatElapsed(now - state.sessionStartMs)}` },
-    ]);
-  }
-  if (state.goal !== undefined) l2.push([{ color: "borderAccent", text: ` ${state.goal}` }]);
 
-  const lines: Span[][] = [joinGroups(l1), joinGroups(l2)];
-  if (state.usage.length > 0) {
-    if (narrow) {
-      lines.push(joinGroups(state.usage.map((u) => providerCompact(u.label, u.usage, now))));
-    } else {
-      for (const u of state.usage) {
-        lines.push(providerRow(u.label, u.icon ?? "", u.usage, now, cells));
-      }
-    }
+  cells.push({ spans: [{ color: "success", text: state.profile }] });
+  if (state.activeAgent !== undefined) {
+    cells.push({ spans: [{ color: "accent", text: `${ICONS.agent} ${state.activeAgent}` }] });
   }
+  if (state.agentsPill !== undefined) {
+    cells.push({ spans: [{ color: "warning", text: state.agentsPill }] });
+  }
+  return cells;
+}
+
+/** Line-2 soft segments, left → right in survival order (cwd drops first). */
+function buildSoft(state: HudState, now: number, cells: number, compact: boolean): Segment[] {
+  const soft: Segment[] = [];
+  if (state.costUsd !== undefined) {
+    const cost = `$${state.costUsd.toFixed(2)}${compact ? "" : " session"}`;
+    soft.push({ spans: [{ color: "text", text: cost }], sticky: true });
+  }
+  if (state.cacheHitPercent !== undefined) {
+    soft.push({
+      spans: [{ color: "muted", text: `cache ${Math.round(state.cacheHitPercent)}%` }],
+      sticky: true,
+    });
+  }
+  if (state.tokensUp !== undefined || state.tokensDown !== undefined) {
+    soft.push({
+      spans: [
+        {
+          color: "muted",
+          text: `↑${formatTokens(state.tokensUp ?? 0)} ↓${formatTokens(state.tokensDown ?? 0)}`,
+        },
+      ],
+    });
+  }
+  state.usage.forEach((u, i) => {
+    soft.push({
+      spans: providerRow(u.label, u.icon ?? "", u.usage, now, cells, compact),
+      sticky: i === 0,
+    });
+  });
+  if (state.sessionStartMs !== undefined) {
+    soft.push({
+      spans: [
+        { color: "muted", text: `${ICONS.elapsed} ${formatElapsed(now - state.sessionStartMs)}` },
+      ],
+    });
+  }
+  if (state.sys !== undefined) {
+    const spans: Span[] = [];
+    sysSpans(state.sys, cells).forEach((group, i) => {
+      if (i > 0) spans.push({ color: "dim", text: "  " });
+      spans.push(...group);
+    });
+    soft.push({ spans });
+  }
+  if (state.goal !== undefined) {
+    soft.push({ spans: [{ color: "borderAccent", text: ` ${state.goal}` }] });
+  }
+  if (state.dir !== undefined) soft.push({ spans: [{ color: "dim", text: state.dir }] });
+  return soft;
+}
+
+/** Pure HUD renderer: state → lines of colored spans (no ANSI, no I/O). */
+export function renderHud(state: HudState, now: number, columns: number): Span[][] {
+  const cells = inlineBarCells(columns);
+
+  const l1 = joinCells(fitSegments(buildCells(state), columns, 1, 2));
+
+  let soft = fitSegments(buildSoft(state, now, cells, false), columns, 3);
+  if (segmentsWidth(soft, 3, 0) > columns) {
+    // sticky segments alone still overflow → re-render them in compact form
+    soft = fitSegments(buildSoft(state, now, cells, true), columns, 3);
+  }
+  const l2 = joinSoft(soft);
+
+  const lines: Span[][] = [l1, l2];
   const warn = warningsRow(state);
   if (warn.length > 0) lines.push(warn);
   return lines;
 }
 
-/** Apply theme colors to rendered span lines. */
+/** Apply theme colors to rendered span lines (chip bg when the style has one). */
 export function paint(lines: Span[][], style: HudStyle): string[] {
-  return lines.map((line) => line.map((span) => style.fg(span.color, span.text)).join(""));
+  return lines.map((line) =>
+    line
+      .map((span) => {
+        const painted = style.fg(span.color, span.text);
+        return span.bg !== undefined && style.bg !== undefined
+          ? style.bg(span.bg, painted)
+          : painted;
+      })
+      .join(""),
+  );
 }
 
 // ── host CPU/MEM sampling (node:os only, cached ~1s) ─────────────────────────
@@ -685,6 +809,12 @@ export function readSubagentTps(entries: readonly unknown[]): number | undefined
   return tokens;
 }
 
+/** Live subagent count from the latest usage heartbeat, or undefined when none. */
+export function readSubagentActive(entries: readonly unknown[]): number | undefined {
+  const active = latestCustomData(entries, "jardopi.subagents.usage")?.["active"];
+  return typeof active === "number" && active > 0 ? active : undefined;
+}
+
 /** Restore the current effort from the latest `thinking_level_change` entry. */
 export function readThinkingLevel(entries: readonly unknown[]): string | undefined {
   for (let i = entries.length - 1; i >= 0; i -= 1) {
@@ -816,6 +946,11 @@ async function buildState(
   const contextUsage = ctx.getContextUsage();
   const contextPercent =
     contextUsage !== undefined && contextUsage.percent !== null ? contextUsage.percent : undefined;
+  const contextWindow =
+    contextUsage !== undefined && contextUsage.contextWindow > 0
+      ? contextUsage.contextWindow
+      : undefined;
+  const modelIcon = PROVIDERS.find((p) => p.id === ctx.model?.provider)?.icon;
   const cacheHitPercent =
     totals !== undefined && totals.input + totals.cacheRead > 0
       ? (totals.cacheRead / (totals.input + totals.cacheRead)) * 100
@@ -833,6 +968,8 @@ async function buildState(
     ...(live.liveTps !== undefined ? { tps: live.liveTps } : {}),
     ...(subagentTps !== undefined ? { subagentTps } : {}),
     ...(contextPercent !== undefined ? { contextPercent } : {}),
+    ...(contextWindow !== undefined ? { contextWindow } : {}),
+    ...(modelIcon !== undefined && modelIcon !== "" ? { modelIcon } : {}),
     ...(totals !== undefined ? { tokensUp: totals.input, tokensDown: totals.output } : {}),
     ...(cacheHitPercent !== undefined ? { cacheHitPercent } : {}),
     ...(costUsd !== undefined ? { costUsd } : {}),
@@ -845,6 +982,48 @@ async function buildState(
     ...(goal !== undefined ? { goal } : {}),
     ...(activeAgent !== undefined ? { activeAgent } : {}),
   };
+}
+
+// ── working indicator (T-137) ───────────────────────────────────────────────
+
+/**
+ * Amber pulse for `ctx.ui.setWorkingIndicator`: one NF glyph stepped through
+ * theme tokens (frames are rendered verbatim, so they may carry ANSI — Pi's
+ * types.d.ts: "Custom frames are rendered as provided, so extensions must add
+ * their own colors"). Under maple these tokens are the warm dim→amber ramp.
+ */
+export const WORKING_FRAME_TOKENS: readonly ThemeColor[] = [
+  "dim",
+  "muted",
+  "warning",
+  "accent",
+  "warning",
+  "muted",
+];
+const WORKING_INTERVAL_MS = 140;
+
+const TOOL_VERBS: Record<string, string> = {
+  read: "Reading",
+  write: "Writing",
+  edit: "Editing",
+  bash: "Running",
+  grep: "Searching",
+  find: "Finding",
+  fetch: "Fetching",
+};
+
+/** Working-indicator label for a running tool: `Reading manager.ts`. */
+export function toolLabel(toolName: string, args: unknown): string {
+  const record = typeof args === "object" && args !== null ? (args as Record<string, unknown>) : {};
+  const verb = TOOL_VERBS[toolName.toLowerCase()] ?? toolName;
+  const path = record["path"] ?? record["file_path"];
+  if (typeof path === "string" && path !== "") return `${verb} ${basename(path)}`;
+  const cmd = record["cmd"] ?? record["command"];
+  if (typeof cmd === "string" && cmd !== "") {
+    const oneLine = cmd.replaceAll(/\s+/gu, " ").trim();
+    return `${verb} ${oneLine.length > 32 ? `${oneLine.slice(0, 31)}…` : oneLine}`;
+  }
+  return verb;
 }
 
 // ── extension wiring ────────────────────────────────────────────────────────
@@ -860,6 +1039,43 @@ export default function (pi: ExtensionAPI): void {
   let liveTps: number | undefined;
   let lastTpsAt = 0;
   const tpsTracker = createTpsTracker();
+  // working indicator (T-137): the live ctx (for entries + ui between events),
+  // the running tool's label, when work started, and the last message pushed.
+  let liveCtx: ExtensionContext | undefined;
+  let currentTool: string | undefined;
+  let workStartedAt: number | undefined;
+  let lastWorking: string | undefined;
+
+  /**
+   * Push the live working message: the running tool ("Reading manager.ts"),
+   * else "N agents live" (subagent heartbeat), plus elapsed seconds; restores
+   * Pi's default message when neither applies. Deduped so the 1s tick doesn't
+   * spam identical setWorkingMessage calls.
+   */
+  const updateWorking = (now: number): void => {
+    const ctx = liveCtx;
+    if (ctx === undefined) return;
+    let label = currentTool;
+    if (label === undefined) {
+      const active = readSubagentActive(ctx.sessionManager.getEntries());
+      if (active !== undefined) label = `${active} agent${active === 1 ? "" : "s"} live`;
+    }
+    if (label === undefined) {
+      if (lastWorking !== undefined) {
+        lastWorking = undefined;
+        ctx.ui.setWorkingMessage();
+      }
+      return;
+    }
+    const message =
+      workStartedAt !== undefined
+        ? `${label} · ${Math.max(0, Math.floor((now - workStartedAt) / 1000))}s`
+        : label;
+    if (message !== lastWorking) {
+      lastWorking = message;
+      ctx.ui.setWorkingMessage(message);
+    }
+  };
 
   /** Write the windowed rate into `next` (deleting a decayed one) and mirror it in `liveTps`. */
   const applyTps = (next: HudState, now: number): void => {
@@ -868,15 +1084,17 @@ export default function (pi: ExtensionAPI): void {
     else next.tps = liveTps;
   };
 
-  const footerFactory: FooterFactory = (tui, theme) => {
+  const footerFactory: FooterFactory = (tui, theme, footerData) => {
     requestRender = (): void => {
       tui.requestRender();
     };
     return {
       render(width: number): string[] {
-        return state === undefined
-          ? []
-          : clampLines(paint(renderHud(state, Date.now(), width), theme), width);
+        if (state === undefined) return [];
+        // the subagents pill is live footer data (ctx.ui.setStatus), read per render
+        const pill = footerData.getExtensionStatuses().get("subagents");
+        const hud: HudState = pill === undefined ? state : { ...state, agentsPill: pill };
+        return clampLines(paint(renderHud(hud, Date.now(), width), theme), width);
       },
       invalidate(): void {
         // nothing cached between renders; theme is resolved live
@@ -901,6 +1119,7 @@ export default function (pi: ExtensionAPI): void {
       applyTps(next, Date.now());
       state = next;
     }
+    updateWorking(Date.now()); // advance the "· Ns" elapsed suffix
     requestRender?.();
   };
 
@@ -923,6 +1142,13 @@ export default function (pi: ExtensionAPI): void {
       );
     }
     applyProfileTheme(ctx);
+    liveCtx = ctx;
+    // T-137: amber pulse — frames carry ANSI from the (just-applied) theme's
+    // tokens; a later theme switch keeps these colors until the next session.
+    ctx.ui.setWorkingIndicator({
+      frames: WORKING_FRAME_TOKENS.map((token) => ctx.ui.theme.fg(token, ICONS.working)),
+      intervalMs: WORKING_INTERVAL_MS,
+    });
     effort = readThinkingLevel(ctx.sessionManager.getEntries()) ?? effort;
     ctx.ui.setHeader((_tui, theme) => ({
       render: (width: number): string[] => renderLogo(theme, width),
@@ -936,12 +1162,41 @@ export default function (pi: ExtensionAPI): void {
 
   pi.on("session_shutdown", (_event, _ctx) => {
     stopTimer();
+    liveCtx = undefined;
+  });
+
+  pi.on("agent_start", (_event, ctx) => {
+    if (ctx.mode !== "tui") return;
+    workStartedAt = Date.now();
+    updateWorking(Date.now());
+  });
+
+  pi.on("tool_execution_start", (event, ctx) => {
+    if (ctx.mode !== "tui") return;
+    currentTool = toolLabel(event.toolName, event.args);
+    if (workStartedAt === undefined) workStartedAt = Date.now();
+    updateWorking(Date.now());
+  });
+
+  pi.on("tool_execution_end", (_event, ctx) => {
+    if (ctx.mode !== "tui") return;
+    currentTool = undefined;
+    updateWorking(Date.now());
   });
 
   pi.on("turn_end", async (_event, ctx) => {
     if (ctx.mode !== "tui") return;
     tpsTracker.reset();
     liveTps = undefined;
+    // T-137 reset: drop the tool label + clock and restore Pi's default
+    // message unconditionally (a still-live subagent count returns on the
+    // next tick — the reset is what "turn end" means for the indicator).
+    currentTool = undefined;
+    workStartedAt = undefined;
+    if (lastWorking !== undefined) {
+      lastWorking = undefined;
+      ctx.ui.setWorkingMessage();
+    }
     await refresh(ctx);
   });
 

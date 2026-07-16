@@ -24,24 +24,27 @@ import statusline, {
   formatTokens,
   getSysStats,
   ICONS,
+  inlineBarCells,
   installMapleTheme,
   levelColor,
   paint,
   parseMeminfo,
   parseShortstat,
   parseVmStatAvailable,
-  providerCompact,
   providerRow,
   readActiveAgent,
   readFuckit,
+  readSubagentActive,
   readSubagentTps,
   readThinkingLevel,
   readUltracode,
   renderHud,
   renderLogo,
   seedMapleTheme,
+  toolLabel,
   usageColor,
   warningsRow,
+  WORKING_FRAME_TOKENS,
   type HudState,
   type HudStyle,
   type Span,
@@ -86,6 +89,12 @@ describe("jardopi-statusline pure rendering", () => {
     expect(barCells(200)).toBe(17);
     expect(barCells(30)).toBe(5); // clamp min
     expect(barCells(400)).toBe(20); // clamp max
+  });
+
+  it("scales inline (line-2) bar cells with terminal width, clamped to [4, 8]", () => {
+    expect(inlineBarCells(60)).toBe(4); // clamp min
+    expect(inlineBarCells(120)).toBe(5);
+    expect(inlineBarCells(200)).toBe(8); // clamp max
   });
 
   it("formats reset time with a spaced reset icon", () => {
@@ -146,13 +155,13 @@ describe("jardopi-statusline pure rendering", () => {
     expect(barSpan?.color).toBe("error");
   });
 
-  it("renders the compact single-line provider form", () => {
-    expect(text(providerCompact("Claude", usage(42, 18, "2026-07-13T14:00:00Z"), NOW))).toBe(
-      `Claude 42%/18% ${ICONS.reset} 2h00`,
+  it("renders the compact provider form: no icon, no inner ·, no reset — bars survive", () => {
+    const compact = text(
+      providerRow("Claude", ICONS.claude, usage(42, 18, "2026-07-13T14:00:00Z"), NOW, 4, true),
     );
-    expect(text(providerCompact("Grok", usage(61, undefined, "2026-07-13T12:40:00Z"), NOW))).toBe(
-      `Grok 61% ${ICONS.reset} 40m`,
-    );
+    expect(compact).toBe("Claude 5h ▓▓░░ 42% 7d ▓░░░ 18%");
+    expect(compact).not.toContain(ICONS.claude);
+    expect(compact).not.toContain(ICONS.reset);
   });
 
   const base: HudState = {
@@ -174,38 +183,63 @@ describe("jardopi-statusline pure rendering", () => {
     sys: { cpuPercent: 12, memPercent: 50, memUsedBytes: 16 * GIB, memTotalBytes: 32 * GIB },
   };
 
-  it("builds a wide multi-line HUD: one row per provider plus CPU/MEM bars", () => {
-    const lines = texts(renderHud(base, NOW, 120));
+  it("builds the two-line segmented HUD (T-135): hard cells on line 1, soft groups on line 2", () => {
+    const lines = texts(renderHud(base, NOW, 240));
+    expect(lines).toHaveLength(2);
+    // line 1 — hard cells: model ▏ ctx ▏ branch ▏ profile
     expect(lines[0]).toContain("Opus");
-    expect(lines[0]).toContain(`${ICONS.context} 37%`);
-    expect(lines[0]).toContain("↑1.2k ↓800");
-    expect(lines[0]).toContain("$0.42");
-    expect(lines[0]).toContain(`${ICONS.cpu} `);
-    expect(lines[0]).toContain("12%");
-    expect(lines[0]).toContain("16/32Gi");
+    expect(lines[0]).toContain("ctx 37%");
+    expect(lines[0]).toContain("main");
+    expect(lines[0]).toContain("↑2");
+    expect(lines[0]).toContain("work");
+    expect(lines[0]).toContain("▏");
+    // line 2 — $cost · ↑/↓ tokens · provider bars · CPU/MEM · goal · cwd
+    expect(lines[1]).toContain("$0.42 session");
+    expect(lines[1]).toContain("↑1.2k ↓800");
+    expect(lines[1]).toContain("Claude");
+    expect(lines[1]).toContain("5h ");
+    expect(lines[1]).toContain("7d ");
+    expect(lines[1]).toContain("Grok");
+    expect(lines[1]).toContain(`${ICONS.cpu} `);
+    expect(lines[1]).toContain("12%");
+    expect(lines[1]).toContain("16/32Gi");
+    expect(lines[1]).toContain("ship v1");
     expect(lines[1]).toContain("~/proj");
-    expect(lines[1]).toContain("work");
-    expect(lines[1]).toContain("main");
-    expect(lines[1]).toContain("↑2");
-    expect(lines[1]).toContain(" ship v1");
-    expect(lines).toHaveLength(5); // l1, l2, + 3 provider rows
-    expect(lines[2]).toContain("Claude");
-    expect(lines[4]).toContain("Grok");
   });
 
-  it("collapses provider rows and hides CPU/MEM when narrow", () => {
-    const lines = texts(renderHud(base, NOW, 60));
-    expect(lines).toHaveLength(3);
-    expect(lines[0]).not.toContain(ICONS.cpu);
-    expect(lines[0]).not.toContain(ICONS.mem);
-    expect(lines[2]).toContain("Claude 42%/18%");
-    expect(lines[2]).toContain("·");
-    expect(lines[2]).toContain("Grok 61%");
+  it("degrades by width: 60 columns drops the agents pill and cwd first, keeps $/cache/bars", () => {
+    const state: HudState = {
+      ...base,
+      effort: "high",
+      contextWindow: 1_000_000,
+      tps: 412,
+      subagentTps: 1200,
+      cacheHitPercent: 75,
+      agentsPill: `${ICONS.agent} 2 agents`,
+      usage: [
+        { label: "Claude", icon: ICONS.claude, usage: usage(42, 18, "2026-07-13T14:04:00Z") },
+      ],
+    };
+    const wide = texts(renderHud(state, NOW, 240));
+    expect(wide[0]).toContain("2 agents");
+    expect(wide[1]).toContain("~/proj");
+
+    const lines = texts(renderHud(state, NOW, 60));
+    expect(lines).toHaveLength(2);
+    // dropped right-to-left: the agents pill (line 1) and cwd (line 2) go first
+    expect(lines[0]).not.toContain("2 agents");
+    expect(lines[1]).not.toContain("~/proj");
+    // user-explicit survivors: session cost, cache hit-rate, 5h AND 7d bars
+    expect(lines[1]).toContain("$0.42");
+    expect(lines[1]).toContain("cache 75%");
+    expect(lines[1]).toContain("5h ");
+    expect(lines[1]).toContain("7d ");
+    for (const line of lines) expect(visibleWidth(line)).toBeLessThanOrEqual(60);
   });
 
   it("grows provider bars as the terminal widens", () => {
     const barRun = (columns: number): number => {
-      const line = texts(renderHud(base, NOW, columns))[2] ?? "";
+      const line = texts(renderHud(base, NOW, columns))[1] ?? "";
       const run = /[▓░]+/.exec(line);
       return run !== null ? run[0].length : 0;
     };
@@ -239,10 +273,10 @@ describe("jardopi-statusline pure rendering", () => {
   });
 
   it("omits ↑N when nothing is unpushed and drops provider rows when unauthed", () => {
-    const lines = texts(renderHud({ ...base, unpushed: 0, usage: [] }, NOW, 120));
+    const lines = texts(renderHud({ ...base, unpushed: 0, usage: [] }, NOW, 240));
     expect(lines).toHaveLength(2);
-    expect(lines[1]).toContain("main");
-    expect(lines[1]).not.toContain("↑");
+    expect(lines[0]).toContain("main");
+    expect(lines[0]).not.toContain("↑");
   });
 
   it("renders effort, cache, tps(+subagents), diff, elapsed, and warning rows", () => {
@@ -257,10 +291,10 @@ describe("jardopi-statusline pure rendering", () => {
       bypass: true,
       ultracode: true,
     };
-    const flat = paint(renderHud(state, NOW, 120), markerStyle).join("\n");
-    expect(flat).toContain(`${ICONS.effort} high`);
-    expect(flat).toContain(`${ICONS.cache} 75%`);
-    expect(flat).toContain("434 tok/s(+456)");
+    const flat = paint(renderHud(state, NOW, 240), markerStyle).join("\n");
+    expect(flat).toContain("Opus»«muted: high»"); // effort rides the model cell
+    expect(flat).toContain("cache 75%");
+    expect(flat).toContain("434 tok/s (+456)");
     expect(flat).toContain(`${ICONS.elapsed} 1h23m`);
     expect(flat).toContain("+42");
     expect(flat).toContain("-10");
@@ -268,41 +302,71 @@ describe("jardopi-statusline pure rendering", () => {
     expect(flat).toContain(`«accent:${ICONS.ultra} ULTRACODE»`);
   });
 
+  it("shows the provider icon before the model and the context window size", () => {
+    const lines = texts(
+      renderHud({ ...base, modelIcon: ICONS.claude, contextWindow: 1_000_000 }, NOW, 240),
+    );
+    expect(lines[0]).toContain(`${ICONS.claude} Opus`);
+    expect(lines[0]).toContain("ctx 37% 1.0M");
+  });
+
   it("shows a subagent-only tps suffix and omits tps entirely when nothing streams", () => {
     expect(text(warningsRow(base))).toBe(""); // no warnings without bypass/ultracode
     // base has no tps → subagent activity alone still renders a rate suffix
-    const subOnly = texts(renderHud({ ...base, subagentTps: 456 }, NOW, 120));
-    expect(subOnly[0]).toContain("0 tok/s(+456)");
-    const idle = texts(renderHud(base, NOW, 120));
+    const subOnly = texts(renderHud({ ...base, subagentTps: 456 }, NOW, 240));
+    expect(subOnly[0]).toContain("0 tok/s (+456)");
+    const idle = texts(renderHud(base, NOW, 240));
     expect(idle[0]).not.toContain("tok/s");
   });
 
   it("paints spans with theme tokens (colored, theme-driven)", () => {
-    const painted = paint(renderHud(base, NOW, 120), markerStyle);
+    const painted = paint(renderHud(base, NOW, 240), markerStyle);
     expect(painted[0]).toContain("«accent:Opus»");
-    expect(painted[0]).toContain(`«success:${ICONS.context} 37%»`);
-    expect(painted[1]).toContain("«success:work»");
-    expect(painted[1]).toContain("«warning: ↑2»");
+    expect(painted[0]).toContain("«success:ctx 37%»");
+    expect(painted[0]).toContain("«success:work»");
+    expect(painted[0]).toContain("«warning: ↑2»");
     expect(painted[1]).toContain("«borderAccent: ship v1»");
-    // separators are theme-dim, not plain text
-    expect(painted[0]).toContain("«dim: · »");
+    // line-2 separators are theme-dim soft dots, line-1 cells split on U+258F
+    expect(painted[1]).toContain("«dim: · »");
+    expect(painted[0]).toContain("«dim:▏»");
+  });
+
+  it("paints line-1 chips on the theme bg when the style provides one", () => {
+    const bgStyle: HudStyle = {
+      fg: (color, t) => `«${color}:${t}»`,
+      bg: (color, t) => `‹${color}|${t}›`,
+    };
+    const painted = paint(renderHud(base, NOW, 240), bgStyle);
+    expect(painted[0]).toContain("‹customMessageBg|«accent:Opus»›");
+    // line 2 stays bg-free (soft groups, no chips)
+    expect(painted[1]).not.toContain("‹");
   });
 
   it("escalates context color at 70% and 90%", () => {
-    const warn = paint(renderHud({ ...base, contextPercent: 71 }, NOW, 120), markerStyle);
-    expect(warn[0]).toContain(`«warning:${ICONS.context} 71%»`);
-    const err = paint(renderHud({ ...base, contextPercent: 91 }, NOW, 120), markerStyle);
-    expect(err[0]).toContain(`«error:${ICONS.context} 91%»`);
+    const warn = paint(renderHud({ ...base, contextPercent: 71 }, NOW, 240), markerStyle);
+    expect(warn[0]).toContain("«warning:ctx 71%»");
+    const err = paint(renderHud({ ...base, contextPercent: 91 }, NOW, 240), markerStyle);
+    expect(err[0]).toContain("«error:ctx 91%»");
   });
 
   it("renders the active-agent span (T-086) only when present", () => {
-    const painted = paint(renderHud({ ...base, activeAgent: "reviewer" }, NOW, 120), markerStyle);
-    expect(painted[1]).toContain(`«accent:${ICONS.agent} reviewer»`);
+    const painted = paint(renderHud({ ...base, activeAgent: "reviewer" }, NOW, 240), markerStyle);
+    expect(painted[0]).toContain(`«accent:${ICONS.agent} reviewer»`);
     // T-090: any selected agent renders, including the neutral `general`.
-    const general = paint(renderHud({ ...base, activeAgent: "general" }, NOW, 120), markerStyle);
-    expect(general[1]).toContain(`«accent:${ICONS.agent} general»`);
-    // absent → no active-agent span on line 2
-    expect(paint(renderHud(base, NOW, 120), markerStyle)[1]).not.toContain(ICONS.agent);
+    const general = paint(renderHud({ ...base, activeAgent: "general" }, NOW, 240), markerStyle);
+    expect(general[0]).toContain(`«accent:${ICONS.agent} general»`);
+    // absent → no active-agent span on line 1
+    expect(paint(renderHud(base, NOW, 240), markerStyle)[0]).not.toContain(ICONS.agent);
+  });
+
+  it("labels the working indicator with a live tool verb (T-137)", () => {
+    expect(toolLabel("read", { path: "/x/manager.ts" })).toBe("Reading manager.ts");
+    expect(toolLabel("edit", { path: "a/b.ts" })).toBe("Editing b.ts");
+    expect(toolLabel("bash", { cmd: "npm   test" })).toBe("Running npm test");
+    expect(toolLabel("mystery", {})).toBe("mystery");
+    expect(toolLabel("bash", { cmd: `x ${"y".repeat(40)}` })).toMatch(/…$/u);
+    // the amber pulse steps through theme tokens only — colors stay theme-driven
+    expect(WORKING_FRAME_TOKENS.length).toBeGreaterThan(1);
   });
 });
 
@@ -385,6 +449,28 @@ describe("jardopi-statusline session-entry contracts", () => {
         },
       ]),
     ).toBeUndefined();
+  });
+
+  it("reads the live subagent count for the working indicator (T-137)", () => {
+    expect(
+      readSubagentActive([
+        {
+          type: "custom",
+          customType: "jardopi.subagents.usage",
+          data: { active: 2, tokensLast10s: 10, at: 1 },
+        },
+      ]),
+    ).toBe(2);
+    expect(
+      readSubagentActive([
+        {
+          type: "custom",
+          customType: "jardopi.subagents.usage",
+          data: { active: 0, tokensLast10s: 0, at: 1 },
+        },
+      ]),
+    ).toBeUndefined();
+    expect(readSubagentActive([])).toBeUndefined();
   });
 
   it("restores effort from the latest thinking_level_change entry", () => {
@@ -603,6 +689,14 @@ interface World {
   renders: () => number;
   setThemeSuccess: boolean;
   uiThemeName: string;
+  /** Extension statuses surfaced through the fake FooterDataProvider. */
+  statuses: Map<string, string>;
+  /** setWorkingMessage calls (undefined = restore default). */
+  working: Array<string | undefined>;
+  /** setWorkingIndicator calls (undefined = restore default spinner). */
+  indicators: Array<{ frames?: string[]; intervalMs?: number } | undefined>;
+  /** The fake session entries (tests may push contract entries). */
+  entries: unknown[];
 }
 
 function makeWorld(options?: { uiThemeName?: string; setThemeSuccess?: boolean }): World {
@@ -612,6 +706,9 @@ function makeWorld(options?: { uiThemeName?: string; setThemeSuccess?: boolean }
   const handlers = new Map<string, Handler[]>();
   const themesSet: string[] = [];
   const notifications: Array<{ message: string; level: string | undefined }> = [];
+  const statuses = new Map<string, string>();
+  const working: Array<string | undefined> = [];
+  const indicators: Array<{ frames?: string[]; intervalMs?: number } | undefined> = [];
   let footerComponent: ReturnType<FooterFactory> | undefined;
   let headerComponent: { render: (width: number) => string[] } | undefined;
   let renderCount = 0;
@@ -620,6 +717,10 @@ function makeWorld(options?: { uiThemeName?: string; setThemeSuccess?: boolean }
     home,
     themesSet,
     notifications,
+    statuses,
+    working,
+    indicators,
+    entries: [],
     footer: () => footerComponent,
     header: () => headerComponent,
     renders: () => renderCount,
@@ -654,13 +755,14 @@ function makeWorld(options?: { uiThemeName?: string; setThemeSuccess?: boolean }
       Promise.resolve({ stdout: "", stderr: "", code: 1, killed: false }),
   };
 
-  const entries = [
+  const entries: unknown[] = [
     {
       type: "message",
       message: { role: "assistant", usage: { input: 1200, output: 800, cost: { total: 0.42 } } },
     },
     { type: "custom", customType: "jardopi.goal", data: { goal: { text: "ship v1" } } },
   ];
+  world.entries = entries;
 
   world.ctx = {
     cwd: home,
@@ -695,14 +797,30 @@ function makeWorld(options?: { uiThemeName?: string; setThemeSuccess?: boolean }
         return world.setThemeSuccess ? { success: true } : { success: false, error: "not found" };
       },
       setFooter: (factory: FooterFactory | undefined): void => {
+        const fakeFooterData = {
+          getGitBranch: (): string | null => null,
+          getExtensionStatuses: (): ReadonlyMap<string, string> => statuses,
+          getAvailableProviderCount: (): number => 0,
+          onBranchChange: (): (() => void) => () => {},
+        };
         footerComponent =
           factory === undefined
             ? undefined
             : factory(
                 fakeTui as unknown as Parameters<FooterFactory>[0],
                 fakeTheme as unknown as FooterTheme,
-                undefined as unknown as Parameters<FooterFactory>[2],
+                fakeFooterData as unknown as Parameters<FooterFactory>[2],
               );
+      },
+      setStatus: (key: string, value: string | undefined): void => {
+        if (value === undefined) statuses.delete(key);
+        else statuses.set(key, value);
+      },
+      setWorkingMessage: (message?: string): void => {
+        working.push(message);
+      },
+      setWorkingIndicator: (indicator?: { frames?: string[]; intervalMs?: number }): void => {
+        indicators.push(indicator);
       },
       notify: (message: string, level?: string): void => {
         notifications.push({ message, level });
@@ -754,20 +872,101 @@ describe("jardopi-statusline extension wiring", () => {
     const lines = footer?.render(400) ?? [];
     expect(lines.length).toBeGreaterThanOrEqual(2);
     expect(lines[0]).toContain("«accent:Claude Test»");
-    expect(lines[0]).toContain(`${ICONS.context} 37%`);
-    expect(lines[0]).toContain("↑1.2k ↓800");
-    expect(lines[0]).toContain("$0.42");
-    expect(lines[0]).toContain(ICONS.mem);
+    expect(lines[0]).toContain("ctx 37%");
+    expect(lines[1]).toContain("↑1.2k ↓800");
+    expect(lines[1]).toContain("$0.42");
+    expect(lines[1]).toContain(ICONS.mem);
     expect(lines[1]).toContain("«borderAccent: ship v1»");
 
-    // narrow render hides host stats
+    // narrow render drops the host-stats segment entirely
     const narrow = footer?.render(60) ?? [];
-    expect(narrow[0]).not.toContain(ICONS.mem);
+    expect(narrow.join("\n")).not.toContain(ICONS.mem);
 
     // turn_end re-collects state and requests a re-render
     const before = world.renders();
     await world.emit("turn_end", { type: "turn_end" });
     expect(world.renders()).toBeGreaterThan(before);
+  });
+
+  it("surfaces the subagents pill from footer data as a line-1 segment", async () => {
+    const world = makeWorld();
+    statusline(world.pi as Parameters<typeof statusline>[0]);
+    await world.emit("session_start", { type: "session_start", reason: "startup" });
+
+    const before = world.footer()?.render(400) ?? [];
+    expect(before[0]).not.toContain("2 agents");
+    world.statuses.set("subagents", `${ICONS.agent} 2 agents`);
+    const lines = world.footer()?.render(400) ?? [];
+    expect(lines[0]).toContain(`${ICONS.agent} 2 agents»`);
+  });
+
+  it("installs an amber-pulse working indicator with theme-token frames (T-137)", async () => {
+    const world = makeWorld();
+    statusline(world.pi as Parameters<typeof statusline>[0]);
+    await world.emit("session_start", { type: "session_start", reason: "startup" });
+
+    expect(world.indicators).toHaveLength(1);
+    const frames = world.indicators[0]?.frames ?? [];
+    expect(frames).toHaveLength(WORKING_FRAME_TOKENS.length);
+    // every frame is the pulse glyph painted through a theme token (fake fg marker)
+    frames.forEach((frame, i) => {
+      expect(frame).toBe(`«${WORKING_FRAME_TOKENS[i]}:${ICONS.working}»`);
+    });
+    expect(world.indicators[0]?.intervalMs).toBeGreaterThan(0);
+  });
+
+  it("streams a live working message per tool, ticks elapsed, resets on turn end (T-137)", async () => {
+    const world = makeWorld();
+    statusline(world.pi as Parameters<typeof statusline>[0]);
+    await world.emit("session_start", { type: "session_start", reason: "startup" });
+
+    await world.emit("tool_execution_start", {
+      type: "tool_execution_start",
+      toolCallId: "t1",
+      toolName: "read",
+      args: { path: "/repo/manager.ts" },
+    });
+    expect(world.working.at(-1)).toBe("Reading manager.ts · 0s");
+
+    // the 1s tick advances the elapsed suffix without new events
+    vi.advanceTimersByTime(2_000);
+    expect(world.working.at(-1)).toBe("Reading manager.ts · 2s");
+
+    // tool done, no live subagents → restore Pi's default message
+    await world.emit("tool_execution_end", {
+      type: "tool_execution_end",
+      toolCallId: "t1",
+      toolName: "read",
+      result: {},
+      isError: false,
+    });
+    expect(world.working.at(-1)).toBeUndefined();
+
+    // between tools with live subagents → "N agents live"
+    world.entries.push({
+      type: "custom",
+      customType: "jardopi.subagents.usage",
+      data: { active: 2, tokensLast10s: 100, at: 1 },
+    });
+    await world.emit("tool_execution_start", {
+      type: "tool_execution_start",
+      toolCallId: "t2",
+      toolName: "bash",
+      args: { cmd: "npm test" },
+    });
+    expect(world.working.at(-1)).toContain("Running npm test");
+    await world.emit("tool_execution_end", {
+      type: "tool_execution_end",
+      toolCallId: "t2",
+      toolName: "bash",
+      result: {},
+      isError: false,
+    });
+    expect(world.working.at(-1)).toMatch(/^2 agents live · \d+s$/u);
+
+    // turn end resets the indicator to Pi's default
+    await world.emit("turn_end", { type: "turn_end" });
+    expect(world.working.at(-1)).toBeUndefined();
   });
 
   it("installs the JardoPi wordmark as the startup header", async () => {
