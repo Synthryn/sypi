@@ -11,7 +11,7 @@ import {
   type WorkspaceEdit,
 } from "./edits.ts";
 import { LspClient, type Transport } from "./client.ts";
-import extension, { type CodeIntelBackend, registerCodeIntel } from "./index.ts";
+import extension, { type CodeIntelBackend, registerCodeIntel, SpawnBackend } from "./index.ts";
 
 describe("code-intel rpc framing", () => {
   it("roundtrips a message", () => {
@@ -226,5 +226,49 @@ describe("code-intel tool", () => {
   it("loads as an extension without throwing", async () => {
     const h = createHarness();
     await expect(h.load(extension)).resolves.toBeUndefined();
+  });
+});
+
+/** Run `body` with JARDOPI_TS_LSP pointing at `command`, restoring the env after. */
+async function withLspCommand(command: string, body: () => Promise<void>): Promise<void> {
+  const saved = process.env["JARDOPI_TS_LSP"];
+  process.env["JARDOPI_TS_LSP"] = command;
+  try {
+    await body();
+  } finally {
+    if (saved === undefined) delete process.env["JARDOPI_TS_LSP"];
+    else process.env["JARDOPI_TS_LSP"] = saved;
+  }
+}
+
+describe("code-intel spawn failure (real SpawnBackend)", () => {
+  it("returns a tool error, not a crash, when the server binary is missing", async () => {
+    await withLspCommand("/nonexistent/jardopi-missing-lsp", async () => {
+      const h = createHarness();
+      registerCodeIntel(h.pi, (root) => new SpawnBackend(root));
+      const result = await h.callTool("code_intel", { op: "diagnostics", path: "a.ts" });
+      expect(result.isError).toBe(true);
+      expect(result.content[0]?.text).toContain("not found");
+      expect(result.content[0]?.text).toContain("JARDOPI_TS_LSP");
+      // Failure is cached: no respawn attempt, same error again.
+      const again = await h.callTool("code_intel", {
+        op: "defs",
+        path: "a.ts",
+        line: 0,
+        character: 0,
+      });
+      expect(again.isError).toBe(true);
+      expect(again.content[0]?.text).toContain("not found");
+    });
+  });
+
+  it("returns a tool error when the server exits before initializing", async () => {
+    await withLspCommand("true", async () => {
+      const h = createHarness();
+      registerCodeIntel(h.pi, (root) => new SpawnBackend(root));
+      const result = await h.callTool("code_intel", { op: "diagnostics", path: "a.ts" });
+      expect(result.isError).toBe(true);
+      expect(result.content[0]?.text).toContain("exited unexpectedly");
+    });
   });
 });

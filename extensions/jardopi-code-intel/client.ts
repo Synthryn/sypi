@@ -21,6 +21,8 @@ export interface Diagnostic {
 export interface Transport {
   send(data: Buffer): void;
   onData(handler: (chunk: Buffer) => void): void;
+  /** Fatal transport failure (spawn ENOENT, unexpected server exit). */
+  onError?(handler: (error: Error) => void): void;
   dispose(): void;
 }
 
@@ -45,11 +47,24 @@ export class LspClient {
   private readonly diagnostics = new Map<string, Diagnostic[]>();
   private readonly diagnosticWaiters = new Map<string, Array<(d: Diagnostic[]) => void>>();
   private nextId = 1;
+  private failure: Error | undefined;
 
   constructor(private readonly transport: Transport) {
     this.transport.onData((chunk) => {
       for (const message of this.buffer.append(chunk)) this.dispatch(message);
     });
+    this.transport.onError?.((error) => {
+      this.fail(error);
+    });
+  }
+
+  /** Record a fatal transport failure: reject in-flight and all future requests. */
+  private fail(error: Error): void {
+    if (this.failure !== undefined) return;
+    this.failure = error;
+    const waiting = [...this.pending.values()];
+    this.pending.clear();
+    for (const pending of waiting) pending.reject(error);
   }
 
   private dispatch(message: JsonRpcMessage): void {
@@ -77,6 +92,7 @@ export class LspClient {
   }
 
   request<T>(method: string, params: unknown): Promise<T> {
+    if (this.failure !== undefined) return Promise.reject(this.failure);
     const id = this.nextId++;
     return new Promise<T>((resolve, reject) => {
       this.pending.set(id, { resolve: resolve as (value: unknown) => void, reject });

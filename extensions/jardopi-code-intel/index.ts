@@ -68,16 +68,53 @@ function serverFor(path: string): LanguageServer | undefined {
   return { command, args: ["--stdio"], languageId };
 }
 
+// stdio errors (e.g. EPIPE after the server dies) are reported via the child's
+// own error/exit handlers; swallow the duplicates so an unhandled stream
+// "error" can't crash the host process.
+function ignoreStreamError(): void {}
+
 function spawnTransport(command: string, args: string[], cwd: string): Transport {
   const child = spawn(command, args, { cwd, stdio: ["pipe", "pipe", "pipe"] });
+  let disposed = false;
+  let failed: Error | undefined;
+  let onError: ((error: Error) => void) | undefined;
+  const failTransport = (error: Error): void => {
+    if (disposed || failed !== undefined) return;
+    failed = error;
+    onError?.(error);
+  };
+  child.on("error", (error) => {
+    const notFound = "code" in error && error.code === "ENOENT";
+    failTransport(
+      notFound
+        ? new Error(
+            `code_intel: ${command} not found — install it ` +
+              `(npm i -g typescript-language-server typescript) or set JARDOPI_TS_LSP`,
+          )
+        : error,
+    );
+  });
+  child.on("exit", (code, signal) => {
+    failTransport(
+      new Error(`code_intel: ${command} exited unexpectedly (${signal ?? `code ${code ?? "?"}`})`),
+    );
+  });
+  child.stdin?.on("error", ignoreStreamError);
+  child.stdout?.on("error", ignoreStreamError);
   return {
     send: (data) => {
+      if (disposed || failed !== undefined) return;
       child.stdin?.write(data);
     },
     onData: (handler) => {
       child.stdout?.on("data", handler);
     },
+    onError: (handler) => {
+      onError = handler;
+      if (failed !== undefined) handler(failed);
+    },
     dispose: () => {
+      disposed = true;
       child.kill();
     },
   };
