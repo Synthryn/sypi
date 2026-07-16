@@ -22,8 +22,13 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import { getSelectListTheme } from "@earendil-works/pi-coding-agent";
-import type { SelectItem, SelectListLayoutOptions, SelectListTheme } from "@earendil-works/pi-tui";
-import { SelectList } from "@earendil-works/pi-tui";
+import type {
+  Component,
+  SelectItem,
+  SelectListLayoutOptions,
+  SelectListTheme,
+} from "@earendil-works/pi-tui";
+import { decodeKittyPrintable, getKeybindings, SelectList } from "@earendil-works/pi-tui";
 import { Type, type Static } from "typebox";
 import { Check } from "typebox/value";
 import { agentDir, boardWithSeparator, stateDir } from "../../core/index.ts";
@@ -202,13 +207,94 @@ export function openrouterModels(registry: AvailableModels): string[] {
     .map((model) => model.id);
 }
 
-/** A one-shot `SelectList` board; `done(undefined)` on Esc. */
+/**
+ * A printable-character test mirroring pi-tui's `Input`: reject C0/C1 control
+ * bytes and DEL; everything else is filter text. Keeps arrow/enter/escape
+ * sequences (all control-prefixed) out of the filter string.
+ */
+function isPrintable(text: string): boolean {
+  if (text === "") return false;
+  return ![...text].some((ch) => {
+    const code = ch.charCodeAt(0);
+    return code < 32 || code === 0x7f || (code >= 0x80 && code <= 0x9f);
+  });
+}
+
+/**
+ * Type-to-filter wrapper around a `SelectList` (T-175), mirroring native
+ * `/model`: printable keys extend a filter string (SelectList.setFilter is a
+ * case-insensitive prefix match on each item's value), backspace trims it, and
+ * Esc clears a non-empty filter before a second Esc closes the board. While a
+ * filter is active a dim `filter: <text>` line is shown above the list — the
+ * SelectList renders none of its own. Every other key (Up/Down/Enter/PageUp…,
+ * all control sequences) falls through to the wrapped list unchanged.
+ */
+export class FilterableList implements Component {
+  private filter = "";
+
+  constructor(
+    private readonly list: SelectList,
+    private readonly requestRender: () => void,
+    private readonly styleFilter: (text: string) => string,
+  ) {}
+
+  /** Current filter text — a test seam (SelectList keeps its filtered set private). */
+  getFilter(): string {
+    return this.filter;
+  }
+
+  render(width: number): string[] {
+    const lines = this.list.render(width);
+    if (this.filter === "") return lines;
+    return [this.styleFilter(`  filter: ${this.filter}`), ...lines];
+  }
+
+  invalidate(): void {
+    this.list.invalidate();
+  }
+
+  handleInput(data: string): void {
+    const kb = getKeybindings();
+    // Esc: clear a non-empty filter first; a second Esc (empty filter) closes.
+    if (kb.matches(data, "tui.select.cancel")) {
+      if (this.filter !== "") {
+        this.apply("");
+        return;
+      }
+      this.list.handleInput(data); // onCancel → done(undefined)
+      return;
+    }
+    // Backspace edits the filter (a no-op once empty).
+    if (kb.matches(data, "tui.editor.deleteCharBackward")) {
+      if (this.filter !== "") this.apply(this.filter.slice(0, -1));
+      return;
+    }
+    // Printable keys extend the filter (Kitty CSI-u decoded first); everything
+    // else (navigation, confirm) passes straight through to the wrapped list.
+    const char = decodeKittyPrintable(data) ?? data;
+    if (isPrintable(char)) {
+      this.apply(this.filter + char);
+      return;
+    }
+    this.list.handleInput(data);
+  }
+
+  private apply(next: string): void {
+    this.filter = next;
+    this.list.setFilter(next);
+    this.requestRender();
+  }
+}
+
+/** A one-shot filterable `SelectList` board; `done(undefined)` on Esc (after clearing any filter). */
 function createPicker(
   items: SelectItem[],
   activeIndex: number,
   listTheme: SelectListTheme,
+  requestRender: () => void,
+  styleFilter: (text: string) => string,
   done: (value: string | undefined) => void,
-): SelectList {
+): FilterableList {
   const list = new SelectList(items, PICKER_MAX_VISIBLE, listTheme, PICKER_LAYOUT);
   if (activeIndex >= 0) list.setSelectedIndex(activeIndex);
   list.onSelect = (item): void => {
@@ -217,7 +303,7 @@ function createPicker(
   list.onCancel = (): void => {
     done(undefined);
   };
-  return list;
+  return new FilterableList(list, requestRender, styleFilter);
 }
 
 const CLEAR_PIN = " clear"; // sentinel value for the "(auto)" row
@@ -229,9 +315,22 @@ async function pick(
 ): Promise<string | undefined> {
   // Convention-A board: mounted anchored above the prompt (`overlay: false`),
   // like native `/model`, with one trailing separator row — not a floating overlay.
+  // Type-to-filter (T-175) is wired via FilterableList: `tui.requestRender`
+  // repaints after each keystroke, and the pi Theme dims the `filter: …` line.
   return ctx.ui.custom<string | undefined>(
-    (_tui, _theme, _keybindings, done) =>
-      boardWithSeparator(createPicker(items, activeIndex, getSelectListTheme(), done)),
+    (tui, theme, _keybindings, done) =>
+      boardWithSeparator(
+        createPicker(
+          items,
+          activeIndex,
+          getSelectListTheme(),
+          () => {
+            tui.requestRender();
+          },
+          (text) => theme.fg("dim", text),
+          done,
+        ),
+      ),
     { overlay: false },
   );
 }

@@ -2,9 +2,12 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
+import type { SelectItem, SelectListTheme } from "@earendil-works/pi-tui";
+import { SelectList } from "@earendil-works/pi-tui";
 import { createHarness } from "../../test/harness.ts";
 import extension, {
   applyRouting,
+  FilterableList,
   loadRouting,
   migrateLegacyState,
   openrouterModels,
@@ -200,5 +203,103 @@ describe("extension wiring", () => {
     resetRoutingCache();
     expect(loadRouting()).toEqual({});
     expect(h.notifications.at(-1)?.message).toContain("(auto)");
+  });
+});
+
+describe("FilterableList type-to-filter (T-175)", () => {
+  // Identity theme: assert on the raw filtered/rendered text, colors aside.
+  const listTheme: SelectListTheme = {
+    selectedPrefix: (t) => t,
+    selectedText: (t) => t,
+    description: (t) => t,
+    scrollInfo: (t) => t,
+    noMatch: (t) => t,
+  };
+  const items: SelectItem[] = [
+    { value: "deepinfra", label: "deepinfra" },
+    { value: "deepseek", label: "deepseek" },
+    { value: "together", label: "together" },
+  ];
+
+  function make(): { list: SelectList; filter: FilterableList; renders: () => number } {
+    let renderCount = 0;
+    const list = new SelectList(
+      items.map((item) => ({ ...item })),
+      12,
+      listTheme,
+      {},
+    );
+    const filter = new FilterableList(
+      list,
+      () => {
+        renderCount += 1;
+      },
+      (text) => text,
+    );
+    return { list, filter, renders: () => renderCount };
+  }
+
+  it("narrows the list as printable keys are typed and shows a dim filter line", () => {
+    const { list, filter, renders } = make();
+    filter.handleInput("t");
+    expect(filter.getFilter()).toBe("t");
+    expect(list.getSelectedItem()?.value).toBe("together"); // only "together" survives
+    expect(filter.render(80).some((line) => line.includes("filter: t"))).toBe(true);
+    expect(renders()).toBe(1); // each keystroke repaints
+  });
+
+  it("prefix-matches the item value case-insensitively", () => {
+    const { list, filter } = make();
+    filter.handleInput("D");
+    filter.handleInput("E");
+    filter.handleInput("E");
+    expect(filter.getFilter()).toBe("DEE");
+    expect(list.getSelectedItem()?.value).toBe("deepinfra"); // first of the deep* matches
+  });
+
+  it("shows the SelectList no-match state (and no crash) when nothing matches", () => {
+    const { list, filter } = make();
+    filter.handleInput("z");
+    expect(list.getSelectedItem()).toBeNull();
+    expect(filter.render(80).some((line) => line.includes("No matching"))).toBe(true);
+  });
+
+  it("backspace trims the filter one char at a time, restoring the list when empty", () => {
+    const { list, filter } = make();
+    filter.handleInput("t");
+    filter.handleInput("o");
+    expect(filter.getFilter()).toBe("to");
+    filter.handleInput("\x7f"); // backspace
+    expect(filter.getFilter()).toBe("t");
+    expect(list.getSelectedItem()?.value).toBe("together");
+    filter.handleInput("\x7f"); // backspace to empty
+    expect(filter.getFilter()).toBe("");
+    expect(filter.render(80).some((line) => line.includes("filter:"))).toBe(false); // no line when empty
+  });
+
+  it("Esc clears a non-empty filter first, then closes on the next Esc", () => {
+    const { list, filter } = make();
+    let cancelled = false;
+    list.onCancel = (): void => {
+      cancelled = true;
+    };
+    filter.handleInput("t");
+    filter.handleInput("\x1b"); // esc → clears the filter, does NOT close
+    expect(filter.getFilter()).toBe("");
+    expect(cancelled).toBe(false);
+    expect(list.getSelectedItem()?.value).toBe("deepinfra"); // full list restored
+    filter.handleInput("\x1b"); // esc again (empty filter) → close
+    expect(cancelled).toBe(true);
+  });
+
+  it("passes Enter through to the wrapped list, selecting the filtered item", () => {
+    const { list, filter } = make();
+    let chosen: string | undefined;
+    list.onSelect = (item): void => {
+      chosen = item.value;
+    };
+    filter.handleInput("t"); // narrow to "together"
+    filter.handleInput("\r"); // enter → fall through to the list
+    expect(chosen).toBe("together");
   });
 });
