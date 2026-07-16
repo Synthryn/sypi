@@ -22,6 +22,7 @@ describe("jardopi-prompt", () => {
     expect(result?.systemPrompt).toContain("PI BASE");
     expect(result?.systemPrompt).toContain("jardopi base");
     expect(result?.systemPrompt).toContain("caveman ultra");
+    expect(result?.systemPrompt).toContain("Scope — YAGNI");
     expect(result?.systemPrompt).toContain("Preset: Claude");
   });
 
