@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -53,6 +53,17 @@ describe("jardopi-cc-seed", () => {
       },
     });
     expect(h.notifications[0]?.message).toBe("anthropic auth seeded from Claude Code");
+  });
+
+  it("writes auth.json with owner-only 0600 perms", async () => {
+    writeCcFixture();
+    const h = createHarness();
+    await h.load(jardopiCcSeed);
+
+    await h.emit("session_start", startEvent);
+
+    const mode = statSync(authPath()).mode & 0o777;
+    expect(mode).toBe(0o600);
   });
 
   it("no-ops when Pi already has anthropic auth", async () => {

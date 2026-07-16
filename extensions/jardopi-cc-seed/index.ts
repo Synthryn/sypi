@@ -6,7 +6,7 @@
  * `Claude Code-credentials`), offer to seed Pi's auth.json so even the one
  * native /login is skipped. Pure convenience; every failure is a silent no-op.
  */
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
@@ -108,7 +108,15 @@ async function seedIfPossible(pi: ExtensionAPI, ctx: ExtensionContext): Promise<
       expires: creds.expires,
     },
   };
-  writeFileSync(authPath(), `${JSON.stringify(seeded, null, 2)}\n`);
+  const file = authPath();
+  // auth.json holds OAuth tokens; keep it owner-only (0600), never world-readable.
+  writeFileSync(file, `${JSON.stringify(seeded, null, 2)}\n`, { mode: 0o600 });
+  // writeFileSync's mode does not re-perm a pre-existing file, so force it.
+  try {
+    chmodSync(file, 0o600);
+  } catch {
+    // Odd filesystems may reject chmod; degrade rather than fail seeding.
+  }
   ctx.ui.notify("anthropic auth seeded from Claude Code", "info");
 }
 
