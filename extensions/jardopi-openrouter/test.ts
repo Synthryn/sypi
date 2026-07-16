@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -6,6 +6,7 @@ import { createHarness } from "../../test/harness.ts";
 import extension, {
   applyRouting,
   loadRouting,
+  migrateLegacyState,
   openrouterModels,
   parseProviders,
   resetRoutingCache,
@@ -13,9 +14,12 @@ import extension, {
   setRoute,
 } from "./index.ts";
 
+let home = "";
+
 beforeEach(() => {
   // Every test gets an isolated temp PI dir (never the real ~/.pi).
-  process.env["PI_CODING_AGENT_DIR"] = mkdtempSync(join(tmpdir(), "jardopi-openrouter-"));
+  home = mkdtempSync(join(tmpdir(), "jardopi-openrouter-"));
+  process.env["PI_CODING_AGENT_DIR"] = home;
   resetRoutingCache();
 });
 
@@ -79,6 +83,43 @@ describe("routing store", () => {
   });
 
   it("returns {} when the file is missing or malformed", () => {
+    expect(loadRouting()).toEqual({});
+  });
+});
+
+describe("state scope + migration (T-149)", () => {
+  it("keeps routing state under the jardopi/ scope (not loose in ~/.pi/agent)", () => {
+    expect(routingPath()).toBe(join(home, "jardopi", "openrouter", "routing.json"));
+  });
+
+  it("migrates a pre-scope routing file into the jardopi/ scope on load", () => {
+    // A pre-T-149 install wrote directly under ~/.pi/agent/.
+    const legacy = join(home, "openrouter.json");
+    writeFileSync(legacy, `${JSON.stringify({ routing: { "deepseek/v3": "deepinfra" } })}\n`);
+
+    migrateLegacyState();
+    resetRoutingCache();
+
+    expect(loadRouting()).toEqual({ "deepseek/v3": "deepinfra" });
+    expect(existsSync(routingPath())).toBe(true);
+    expect(existsSync(legacy)).toBe(false); // removed after a successful move
+  });
+
+  it("never overwrites existing scoped state during migration", () => {
+    setRoute("deepseek/v4", "deepseek"); // scoped file already present
+    const legacy = join(home, "openrouter.json");
+    writeFileSync(legacy, `${JSON.stringify({ routing: { "deepseek/v3": "deepinfra" } })}\n`);
+
+    migrateLegacyState();
+    resetRoutingCache();
+
+    // The scoped file wins; the legacy file is left untouched.
+    expect(loadRouting()).toEqual({ "deepseek/v4": "deepseek" });
+    expect(existsSync(legacy)).toBe(true);
+  });
+
+  it("is a no-op when there is nothing to migrate", () => {
+    expect(() => migrateLegacyState()).not.toThrow();
     expect(loadRouting()).toEqual({});
   });
 });
