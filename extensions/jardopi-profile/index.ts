@@ -25,7 +25,7 @@
  * jardopi-profile itself is never gated (self-lockout guard). When jardopi is
  * not installed as a Pi package (dev `pi -e` paths), the gate is a no-op.
  */
-import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, realpathSync, renameSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type {
@@ -375,6 +375,11 @@ export function buildEditorRows(
       label: "input clean ",
       description: incleanFillerEnabled(profile) ? "filler on" : "filler off",
     },
+    {
+      value: "reset",
+      label: "reset to defaults ",
+      description: "restore roster / rulesets / this profile",
+    },
   ];
 }
 
@@ -522,6 +527,127 @@ async function pickIncleanFiller(
   return true;
 }
 
+// ── reset to defaults (T-169) ────────────────────────────────────────────────
+
+/** Domains the reset escape hatch can restore to bundled defaults. */
+type ResetDomain = "roster" | "rulesets" | "profile";
+
+function isResetDomain(value: string): value is ResetDomain {
+  return value === "roster" || value === "rulesets" || value === "profile";
+}
+
+/**
+ * On-disk target for a reset domain, via core path helpers so
+ * PI_CODING_AGENT_DIR is honored. These MIRROR where jardopi-subagents seeds its
+ * roster (`subagents/roster/*.md`) and jardopi-permissions its rulesets
+ * (`permissions/<name>.jsonl`) — those extensions cannot be imported (L1), so
+ * the paths are reconstructed from `jardopiHome()`. jardopiHome (not `stateDir`)
+ * is used so probing a domain never CREATES the very dir we are about to back up.
+ */
+function resetTarget(domain: ResetDomain, name: string): string {
+  switch (domain) {
+    case "roster":
+      return join(jardopiHome(), "subagents", "roster");
+    case "rulesets":
+      return join(jardopiHome(), "permissions");
+    case "profile":
+      return profilePath(name);
+  }
+}
+
+/** Human label for a reset domain (confirm text + notices). */
+function resetLabel(domain: ResetDomain, name: string): string {
+  switch (domain) {
+    case "roster":
+      return "subagent roster";
+    case "rulesets":
+      return "permission rulesets";
+    case "profile":
+      return `profile "${name}"`;
+  }
+}
+
+function pad2(value: number): string {
+  return String(value).padStart(2, "0");
+}
+
+/** `yyyymmdd-hhmmss` local-time stamp for a `.bak-<stamp>` backup sibling. */
+function backupStamp(now: Date): string {
+  const date = `${now.getFullYear()}${pad2(now.getMonth() + 1)}${pad2(now.getDate())}`;
+  const time = `${pad2(now.getHours())}${pad2(now.getMinutes())}${pad2(now.getSeconds())}`;
+  return `${date}-${time}`;
+}
+
+/**
+ * Reset one domain: back up its on-disk target to a `<target>.bak-<stamp>`
+ * sibling (rename — never delete), then restore defaults. This extension owns
+ * the profile seeds (SEED_PROFILES) so a profile is re-seeded here immediately;
+ * it CANNOT re-run another extension's seeder (L1), so roster/rulesets are left
+ * for their own `session_start` seeders on the next /reload. Returns whether a
+ * profile file was written (so the editor re-applies an active-profile reset).
+ */
+function resetDomain(
+  domain: ResetDomain,
+  name: string,
+  stamp: string,
+  ctx: ExtensionCommandContext,
+): boolean {
+  const target = resetTarget(domain, name);
+  const label = resetLabel(domain, name);
+  if (!existsSync(target)) {
+    ctx.ui.notify(`reset: ${label} — nothing to reset (already at defaults)`, "info");
+    return false;
+  }
+  const backup = `${target}.bak-${stamp}`;
+  renameSync(target, backup);
+  if (domain === "profile") {
+    // Owned seed: a custom (unseeded) profile resets to an empty body = pure
+    // defaults; a bundled one keeps its baseline (e.g. personal→permissions).
+    writeProfile({ name, ...SEED_PROFILES[name] });
+    ctx.ui.notify(`reset: ${label} backed up to ${backup} — re-seeded now`, "info");
+    return true;
+  }
+  ctx.ui.notify(`reset: ${label} backed up to ${backup} — /reload to re-seed defaults`, "info");
+  return false;
+}
+
+/**
+ * The "reset to defaults" editor row: pick a domain (or all), confirm with an
+ * explicit warning naming what will be reset, then back up + restore. A
+ * cancelled picker or confirm is a no-op. Returns whether the profile JSON was
+ * rewritten (drives the editor's re-apply on close for an active-profile reset).
+ */
+async function resetToDefaults(name: string, ctx: ExtensionCommandContext): Promise<boolean> {
+  const items: SelectItem[] = [
+    { value: "roster", label: "subagent roster", description: "subagents/roster/*.md" },
+    { value: "rulesets", label: "permission rulesets", description: "permissions/*.jsonl" },
+    { value: "profile", label: "this profile", description: `profiles/${name}.json` },
+    {
+      value: "everything",
+      label: "everything above",
+      description: "roster + rulesets + this profile",
+    },
+  ];
+  const chosen = await pickOverlay(ctx, items, 0);
+  if (chosen === undefined) return false;
+  let domains: ResetDomain[];
+  if (chosen === "everything") domains = ["roster", "rulesets", "profile"];
+  else if (isResetDomain(chosen)) domains = [chosen];
+  else return false;
+  const targets = domains.map((domain) => resetLabel(domain, name)).join(", ");
+  const confirmed = await ctx.ui.confirm(
+    "Reset to defaults?",
+    `This backs up and resets ${targets}. Each target is first moved to a timestamped .bak sibling — nothing is deleted.`,
+  );
+  if (!confirmed) return false;
+  const stamp = backupStamp(new Date());
+  let wroteProfile = false;
+  for (const domain of domains) {
+    wroteProfile = resetDomain(domain, name, stamp, ctx) || wroteProfile;
+  }
+  return wroteProfile;
+}
+
 /** Run one editor row's sub-picker; returns whether the profile was written. */
 async function editDomain(
   name: string,
@@ -595,6 +721,8 @@ async function editDomain(
       return inputField(ctx, name, "theme", "maple", profile.theme);
     case "inclean":
       return pickIncleanFiller(ctx, name, incleanFillerEnabled(profile));
+    case "reset":
+      return resetToDefaults(name, ctx);
     default:
       return false;
   }

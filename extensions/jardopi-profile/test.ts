@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
@@ -435,5 +435,102 @@ describe("/profile editor (T-085)", () => {
     const switchReloads = await runProfile(h, "", ["work", "use"]);
     expect(activeProfile()).toBe("work");
     expect(switchReloads).toBe(1);
+  });
+});
+
+/** Backup siblings of a target created by a reset (`<name>.bak-<stamp>`). */
+function backups(dir: string, prefix: string): string[] {
+  return readdirSync(dir).filter((entry) => entry.startsWith(`${prefix}.bak-`));
+}
+
+describe("reset to defaults (T-169)", () => {
+  it("offers a reset row in the editor", () => {
+    const rows = buildEditorRows({ name: "work" }, { extensions: ["jardopi-profile"], skills: [] });
+    expect(rows.find((row) => row.value === "reset")?.label).toBe("reset to defaults ");
+  });
+
+  it("backs up the subagent roster and points at /reload (no reload of its own)", async () => {
+    const h = await setup();
+    const rosterDir = join(h.home, "jardopi", "subagents", "roster");
+    mkdirSync(rosterDir, { recursive: true });
+    writeFileSync(join(rosterDir, "atlas.md"), "seed");
+
+    // picker → "work"; editor → "reset"; domain → "roster"; editor Esc.
+    const reloads = await runProfile(h, "", ["work", "reset", "roster", undefined]);
+
+    expect(existsSync(rosterDir)).toBe(false);
+    const parent = join(h.home, "jardopi", "subagents");
+    const [backup] = backups(parent, "roster");
+    expect(backup).toBeDefined();
+    if (backup !== undefined) {
+      expect(readFileSync(join(parent, backup, "atlas.md"), "utf8")).toBe("seed");
+    }
+    // Another extension's seeder can't run from here — /reload re-seeds, no reload now.
+    expect(reloads).toBe(0);
+    expect(h.notifications.some((n) => n.message.includes("/reload to re-seed"))).toBe(true);
+  });
+
+  it("backs up the permission rulesets dir", async () => {
+    const h = await setup();
+    const rulesetsDir = join(h.home, "jardopi", "permissions");
+    mkdirSync(rulesetsDir, { recursive: true });
+    writeFileSync(join(rulesetsDir, "work.jsonl"), "rule");
+
+    await runProfile(h, "", ["work", "reset", "rulesets", undefined]);
+
+    expect(existsSync(rulesetsDir)).toBe(false);
+    expect(backups(join(h.home, "jardopi"), "permissions")).toHaveLength(1);
+  });
+
+  it("resets this profile and re-seeds the bundled default immediately", async () => {
+    const h = await setup();
+    // setup() gives "work" a theme + model; reset must back those up and restore
+    // the bundled seed (SEED_PROFILES.work = { permissions: "work" }).
+    expect(readProfile("work")?.theme).toBe("maple");
+
+    await runProfile(h, "", ["work", "reset", "profile", undefined]);
+
+    const profilesDir = join(h.home, "jardopi", "profiles");
+    expect(backups(profilesDir, "work.json")).toHaveLength(1);
+    expect(readProfile("work")).toEqual({ name: "work", permissions: "work" });
+  });
+
+  it("a cancelled confirm leaves the target untouched", async () => {
+    const h = await setup();
+    h.queueConfirm(false);
+    const before = readProfile("work");
+
+    await runProfile(h, "", ["work", "reset", "profile", undefined]);
+
+    expect(readProfile("work")).toEqual(before);
+    expect(
+      readdirSync(join(h.home, "jardopi", "profiles")).filter((e) => e.includes(".bak-")),
+    ).toHaveLength(0);
+  });
+
+  it("'everything above' backs up roster, rulesets, and the profile; reloads for the active one", async () => {
+    const h = await setup();
+    const rosterDir = join(h.home, "jardopi", "subagents", "roster");
+    const rulesetsDir = join(h.home, "jardopi", "permissions");
+    mkdirSync(rosterDir, { recursive: true });
+    mkdirSync(rulesetsDir, { recursive: true });
+    writeFileSync(join(rosterDir, "atlas.md"), "seed");
+    writeFileSync(join(rulesetsDir, "personal.jsonl"), "rule");
+
+    // "personal" is the active profile → resetting it re-seeds + reloads on close.
+    const reloads = await runProfile(h, "", ["personal", "reset", "everything", undefined]);
+
+    expect(existsSync(rosterDir)).toBe(false);
+    expect(existsSync(rulesetsDir)).toBe(false);
+    expect(readProfile("personal")).toEqual({ name: "personal", permissions: "personal" });
+    expect(reloads).toBe(1);
+  });
+
+  it("reports nothing to reset when a domain has no on-disk state", async () => {
+    const h = await setup();
+
+    await runProfile(h, "", ["work", "reset", "roster", undefined]);
+
+    expect(h.notifications.some((n) => n.message.includes("nothing to reset"))).toBe(true);
   });
 });
