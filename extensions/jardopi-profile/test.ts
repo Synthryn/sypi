@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
@@ -215,6 +215,19 @@ describe("jardopi-profile seeding (session_start)", () => {
       theme: "custom",
       permissions: "readonly",
     });
+  });
+
+  it("refuses to seed the default over a present-but-unreadable state.json (T-161)", async () => {
+    const h = createHarness();
+    // A torn/corrupt state.json must NOT be silently replaced with the default
+    // profile — that was the silent work→default switch.
+    mkdirSync(join(h.home, "jardopi"), { recursive: true });
+    writeFileSync(join(h.home, "jardopi", "state.json"), "{ not json");
+    await h.load(profileExtension);
+    await h.emit("session_start", {});
+
+    expect(readFileSync(join(h.home, "jardopi", "state.json"), "utf8")).toBe("{ not json");
+    expect(h.notifications.some((n) => n.message.includes("state.json unreadable"))).toBe(true);
   });
 });
 

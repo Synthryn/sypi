@@ -648,14 +648,35 @@ export function seedProfiles(): void {
     if (existsSync(profilePath(name))) continue;
     writeProfile({ name, ...body });
   }
-  // Set the active profile only when unset — ordering-independent (another
-  // extension may create state.json first), and never clobbers a user's switch.
-  if (readState().activeProfile === undefined) writeState({ activeProfile: DEFAULT_PROFILE });
+  // Set the active profile only on a GENUINE first run: activeProfile unset AND
+  // no state.json on disk. A present-but-unreadable state.json (torn write,
+  // corruption) must never be "seeded" over — that was the T-161 silent
+  // work→default profile switch. Core's readState keeps a last-known-good
+  // cache for transient failures; here we just refuse to write the default
+  // when a state file exists that we couldn't read.
+  if (readState().activeProfile === undefined && !existsSync(join(jardopiHome(), "state.json"))) {
+    writeState({ activeProfile: DEFAULT_PROFILE });
+  }
+}
+
+/** True when state.json exists on disk but yielded no active profile — the
+ *  corrupt-state case seedProfiles refuses to clobber (T-161); the caller
+ *  surfaces it once per session. */
+export function stateUnreadable(): boolean {
+  return readState().activeProfile === undefined && existsSync(join(jardopiHome(), "state.json"));
 }
 
 export default function (pi: ExtensionAPI): void {
+  let warnedUnreadableState = false;
   pi.on("session_start", async (_event, ctx) => {
     seedProfiles();
+    if (!warnedUnreadableState && stateUnreadable()) {
+      warnedUnreadableState = true;
+      ctx.ui.notify(
+        "profile: state.json unreadable — keeping last active profile, not resetting to default",
+        "warning",
+      );
+    }
     // Keep Pi's settings-level extension gate in step with the active profile
     // (covers a profile hand-edited between sessions). The loaded extension
     // set only changes on reload, so just point at /reload when it drifted.
