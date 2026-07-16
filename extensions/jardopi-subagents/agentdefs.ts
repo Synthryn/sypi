@@ -19,7 +19,7 @@ import { Type } from "typebox";
 import { Check } from "typebox/value";
 import { parseFrontmatter } from "@earendil-works/pi-coding-agent";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { agentDir, stateDir } from "../../core/index.ts";
+import { agentDir, DEFAULT_PROFILE, stateDir } from "../../core/index.ts";
 
 /**
  * Pi's thinking-level union — the T-030 effort set. Derived directly from Pi's
@@ -253,6 +253,82 @@ export function parseAgentDef(text: string, fallbackName: string): AgentDef {
 }
 
 /**
+ * Serialize a `ToolsSpec` to frontmatter lines (T-168): a flat list becomes one
+ * comma-scalar line (`tools: a, b`); a map becomes a `tools:` block with a
+ * 2-space-indented `key: a, b` line per entry — the byte-style the roster ships.
+ * An empty list drops the value (`tools:` / `  key:`) rather than a trailing
+ * space.
+ */
+function toolsLine(key: string, list: readonly string[]): string {
+  return list.length === 0 ? `${key}:` : `${key}: ${list.join(", ")}`;
+}
+
+function serializeToolsSpec(spec: ToolsSpec): string[] {
+  if (Array.isArray(spec)) return [toolsLine("tools", spec)];
+  const out = ["tools:"];
+  for (const [key, list] of Object.entries(spec)) out.push(`  ${toolsLine(key, list)}`);
+  return out;
+}
+
+/**
+ * Rewrite ONLY the `tools:` field of a roster `.md` file's frontmatter, leaving
+ * every other frontmatter line and the body byte-for-byte (T-168). `profile` is
+ * the active profile the edit is scoped to; `newTools` the full replacement list
+ * for it. Shape rules (the `base` map key ↔ `DEFAULT_PROFILE`):
+ *   - current spec is a MAP → set `map[key]` where `key` is `base` when editing
+ *     under the default profile, else the profile name (created if new); every
+ *     other key is preserved.
+ *   - current spec is a flat list / scalar / absent:
+ *       - editing under the default profile → stays a flat list (`tools: …`).
+ *       - editing under a non-default profile → converts to a map
+ *         `{ base: <original list>, <profile>: newTools }`, capturing the
+ *         profile override without disturbing the base.
+ * Returns the full new file text, or undefined when `text` has no parseable
+ * leading `---` frontmatter block (caller then leaves the file untouched).
+ */
+export function rewriteToolsFrontmatter(
+  text: string,
+  profile: string,
+  newTools: readonly string[],
+): string | undefined {
+  if (!text.startsWith("---\n")) return undefined;
+  const close = text.indexOf("\n---", 4);
+  if (close === -1) return undefined;
+  let spec: ToolsSpec | undefined;
+  try {
+    spec = parseAgentDef(text, "x").tools;
+  } catch {
+    return undefined; // malformed YAML — never rewrite what we can't parse.
+  }
+  const fmLines = text.slice(4, close).split("\n");
+  const afterClose = text.slice(close + 4); // everything past the closing "---"
+
+  const editingBase = profile === DEFAULT_PROFILE;
+  let nextSpec: ToolsSpec;
+  if (spec !== undefined && !Array.isArray(spec)) {
+    nextSpec = { ...spec, [editingBase ? "base" : profile]: [...newTools] };
+  } else if (editingBase) {
+    nextSpec = [...newTools];
+  } else {
+    nextSpec = { base: Array.isArray(spec) ? [...spec] : [], [profile]: [...newTools] };
+  }
+
+  const serialized = serializeToolsSpec(nextSpec);
+  const toolsIdx = fmLines.findIndex((line) => /^tools\s*:/.test(line));
+  let nextFmLines: string[];
+  if (toolsIdx === -1) {
+    nextFmLines = [...fmLines, ...serialized];
+  } else {
+    // The field spans the `tools:` line plus any indented continuation lines
+    // (a block map's `  base:` / `  work:`), stopping at the next top-level key.
+    let end = toolsIdx + 1;
+    while (end < fmLines.length && /^\s+\S/.test(fmLines[end] ?? "")) end++;
+    nextFmLines = [...fmLines.slice(0, toolsIdx), ...serialized, ...fmLines.slice(end)];
+  }
+  return `---\n${nextFmLines.join("\n")}\n---${afterClose}`;
+}
+
+/**
  * Built-in `agents/` dir (the 14 roster roles, source of truth). Bundled inside
  * this extension's own subtree (`<ext>/agents/`) and resolved relative to this
  * file, so it points at the shipped roles whether jardopi runs from the repo or
@@ -315,6 +391,63 @@ export const PRIOR_ROSTER_FILE_HASHES: Readonly<Record<string, readonly string[]
   // into the everyday driver (broad toolset + generalist prompt).
   general: ["96b4239409969cfde761c9a3e0b884faa84444b18bee0a63eab7e85e42ac7ba0"],
 };
+
+/**
+ * Pi's built-in tool names — always part of the roster doctor's known-tool set
+ * (T-167), even when the live registry can't be read. Unioned with the live
+ * `getAllTools()` names at session start to validate a def's `tools:` list.
+ */
+export const BUILTIN_TOOL_NAMES: readonly string[] = [
+  "read",
+  "grep",
+  "find",
+  "ls",
+  "bash",
+  "edit",
+  "write",
+];
+
+/**
+ * Semantic lint of ONE agent def against the live tool + profile sets (T-167
+ * "roster doctor"). Returns a human-readable diagnostic per violation (empty =
+ * clean); the caller notifies each at session start. NEVER mutates the def — an
+ * unknown tool still passes through / is stripped as before (`allowedToolsFor`);
+ * the point is only to TELL the user, loudly, so a typo is not silent.
+ *
+ *   - every tool in the def's ToolsSpec — each profile key AND `base`, or the
+ *     flat list — must be in `knownTools`; an unknown name warns, naming the
+ *     file, the tool, and (for a map) the profile key it sat under.
+ *   - every map key must be a known profile (`knownProfiles`) or the literal
+ *     `base`; an unknown key warns, naming the file + key.
+ * `knownTools === undefined` means the live registry was unreadable → the
+ * tool-existence check is skipped (never false-positive); profile-key checks
+ * still run.
+ */
+export function lintAgentDef(
+  file: string,
+  def: AgentDef,
+  knownTools: ReadonlySet<string> | undefined,
+  knownProfiles: ReadonlySet<string>,
+): string[] {
+  const issues: string[] = [];
+  const spec = def.tools;
+  if (spec === undefined) return issues;
+  const flagUnknownTool = (tool: string, key?: string): void => {
+    if (knownTools === undefined || knownTools.has(tool)) return;
+    issues.push(`roster: ${file} — unknown tool "${tool}"${key === undefined ? "" : ` (${key})`}`);
+  };
+  if (Array.isArray(spec)) {
+    for (const tool of spec) flagUnknownTool(tool);
+    return issues;
+  }
+  for (const [key, list] of Object.entries(spec)) {
+    if (key !== "base" && !knownProfiles.has(key)) {
+      issues.push(`roster: ${file} — unknown profile "${key}"`);
+    }
+    for (const tool of list) flagUnknownTool(tool, key);
+  }
+  return issues;
+}
 
 /** A `.md` file that could not be parsed — surfaced as a startup diagnostic. */
 export interface AgentDefDiagnostic {

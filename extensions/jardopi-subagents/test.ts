@@ -20,8 +20,10 @@ import { type AgentCard, CARD_ENTRY, formatTokens, renderCard, validateCard } fr
 import type { Fg } from "./widget.ts";
 import {
   type AgentDef,
+  BUILTIN_TOOL_NAMES,
   EFFORT_LEVELS,
   type EffortLevel,
+  lintAgentDef,
   loadAgentDefsFromDirs,
   parseAgentDef,
   parseFallbackRef,
@@ -29,6 +31,7 @@ import {
   projectAgentsDir,
   repoAgentsDir,
   resolveTools,
+  rewriteToolsFrontmatter,
   rosterDir,
   type ToolsSpec,
   userAgentsDir,
@@ -76,7 +79,14 @@ import {
   subagentsStatePath,
   updatePrefs,
 } from "./roster.ts";
-import { editRoster, offeredModelKeys, parseModelKey, rosterTableText } from "./ui.ts";
+import {
+  editRole,
+  editRoster,
+  offeredModelKeys,
+  parseModelKey,
+  rosterTableText,
+  type ToolsEditor,
+} from "./ui.ts";
 import { ORCHESTRATION_DIRECTIVE, registerUltracode, ULTRACODE_ENTRY } from "./ultracode.ts";
 import {
   type ChildUsage,
@@ -100,11 +110,13 @@ import extension, {
   DEFAULT_AGENT,
   launchChild,
   loadAllDefs,
+  markRosterFileEdited,
   mergeWorktreeReal,
   personaBlock,
   PICKER_HINT,
   pruneWorktreeReal,
   registerSubagents,
+  SEED_EDITED,
   seedRoster,
   type SubagentControlHooks,
   type SubagentWiring,
@@ -1395,22 +1407,54 @@ describe("subagents seed reconcile (T-139)", () => {
     expect(readSidecar()["general.md"]).toBe(seedHash(bundledDef("general")));
   });
 
-  it("missing sidecar: unknown content is preserved now, reconciled from the NEXT bundled change", () => {
+  it("missing sidecar: unknown content is marked SEED_EDITED and never clobbered across runs", () => {
     createHarness();
     seedRoster();
     unlinkSync(sidecarPath());
     const path = join(rosterDir(), "reviewer.md");
     const unknown = "---\nname: reviewer\ndescription: mystery\n---\nmystery body";
     writeFileSync(path, unknown);
-    // Establishing run: cannot tell an edit from an unknown old version → preserve,
-    // and record the file's own content as the baseline.
+    // Establishing run: cannot tell an edit from an unknown old version → treat
+    // it as hand-edited, record the SEED_EDITED sentinel, keep the file as-is.
     seedRoster();
     expect(readFileSync(path, "utf8")).toBe(unknown);
-    expect(readSidecar()["reviewer.md"]).toBe(seedHash(unknown));
-    // NEXT run: the file is unchanged (== baseline) and the bundle differs → it
-    // now reconciles to the bundle (the documented pre-sidecar trade-off).
+    expect(readSidecar()["reviewer.md"]).toBe(SEED_EDITED);
+    // Two MORE runs (a future bundle change would previously have clobbered it):
+    // the sentinel anchors the file forever — never overwritten.
+    seedRoster();
+    seedRoster();
+    expect(readFileSync(path, "utf8")).toBe(unknown);
+    expect(readSidecar()["reviewer.md"]).toBe(SEED_EDITED);
+  });
+
+  it("deleting a SEED_EDITED file re-seeds it fresh and records the new bundled hash", () => {
+    createHarness();
+    seedRoster();
+    unlinkSync(sidecarPath());
+    const path = join(rosterDir(), "reviewer.md");
+    writeFileSync(path, "---\nname: reviewer\ndescription: mystery\n---\nbody");
+    seedRoster();
+    expect(readSidecar()["reviewer.md"]).toBe(SEED_EDITED);
+    // The escape hatch: delete the file, next run re-seeds the bundle fresh.
+    unlinkSync(path);
     seedRoster();
     expect(readFileSync(path, "utf8")).toBe(bundledDef("reviewer"));
+    expect(readSidecar()["reviewer.md"]).toBe(seedHash(bundledDef("reviewer")));
+  });
+
+  it("markRosterFileEdited anchors a file so seedRoster never adopts a bundle change", () => {
+    createHarness();
+    seedRoster();
+    const path = join(rosterDir(), "reviewer.md");
+    // Simulate a file the reconcile would otherwise adopt (file == recorded, a
+    // later bundle differs) — but the editor has marked it hand-edited.
+    const old = "---\nname: reviewer\ndescription: old bundled reviewer\n---\nold body";
+    writeFileSync(path, old);
+    markRosterFileEdited("reviewer.md");
+    expect(readSidecar()["reviewer.md"]).toBe(SEED_EDITED);
+    seedRoster();
+    expect(readFileSync(path, "utf8")).toBe(old); // never clobbered
+    expect(readSidecar()["reviewer.md"]).toBe(SEED_EDITED);
   });
 });
 
@@ -1438,6 +1482,103 @@ describe("subagents malformed defs (T-080)", () => {
     const note = h.notifications.at(-1);
     expect(note?.message).toContain("broken.md");
     expect(note?.level).toBe("warning");
+  });
+});
+
+// ── T-167: roster doctor (loud tool/profile validation) ─────────────────────
+
+const doctorDef = (tools: ToolsSpec): AgentDef => ({
+  name: "g",
+  description: "d",
+  prompt: "p",
+  tools,
+});
+
+describe("subagents roster doctor (T-167)", () => {
+  const known = new Set<string>([...BUILTIN_TOOL_NAMES, "agent", "web"]);
+  const profiles = new Set<string>(["personal", "work"]);
+
+  it("passes a clean flat list and a clean per-profile map", () => {
+    expect(lintAgentDef("general.md", doctorDef(["read", "grep"]), known, profiles)).toEqual([]);
+    expect(
+      lintAgentDef(
+        "general.md",
+        doctorDef({ base: ["read", "web"], work: ["read", "web", "agent"] }),
+        known,
+        profiles,
+      ),
+    ).toEqual([]);
+    // A def with no tools: field is never flagged.
+    expect(
+      lintAgentDef("x.md", { name: "x", description: "", prompt: "p" }, known, profiles),
+    ).toEqual([]);
+  });
+
+  it("flags an unknown tool in a flat list, naming the file + tool", () => {
+    expect(lintAgentDef("quick.md", doctorDef(["read", "atlasian"]), known, profiles)).toEqual([
+      'roster: quick.md — unknown tool "atlasian"',
+    ]);
+  });
+
+  it("flags an unknown tool in a map, naming the profile key it sat under", () => {
+    expect(
+      lintAgentDef(
+        "general.md",
+        doctorDef({ base: ["read"], work: ["read", "atlasian"] }),
+        known,
+        profiles,
+      ),
+    ).toEqual(['roster: general.md — unknown tool "atlasian" (work)']);
+  });
+
+  it("flags an unknown profile key (base is always allowed)", () => {
+    expect(
+      lintAgentDef("general.md", doctorDef({ base: ["read"], staging: ["read"] }), known, profiles),
+    ).toEqual(['roster: general.md — unknown profile "staging"']);
+  });
+
+  it("skips the tool check when the live registry is unreadable, still checks profiles", () => {
+    // knownTools undefined = registry unavailable → never false-positive a tool…
+    expect(lintAgentDef("g.md", doctorDef(["atlasian"]), undefined, profiles)).toEqual([]);
+    // …but an unknown profile key is a static fact, still flagged.
+    expect(lintAgentDef("g.md", doctorDef({ staging: ["read"] }), undefined, profiles)).toEqual([
+      'roster: g.md — unknown profile "staging"',
+    ]);
+  });
+
+  it("notifies each violation as a session-start warning, never stripping the def", async () => {
+    const h = createHarness();
+    writeProfile({ name: "work" }); // so the `work:` key is a known profile
+    const bad = parseAgentDef(
+      "---\nname: general\ndescription: d\ntools:\n  base: read, grep\n  work: read, atlasian\n---\nb",
+      "general",
+    );
+    const wiring: SubagentWiring = { ...testWiring(), loadDefs: () => new Map([["general", bad]]) };
+    registerSubagents(h.pi, wiring);
+    await h.emit("session_start", { type: "session_start", reason: "startup" });
+    expect(
+      h.notifications.some(
+        (n) =>
+          n.message === 'roster: general.md — unknown tool "atlasian" (work)' &&
+          n.level === "warning",
+      ),
+    ).toBe(true);
+    // The def is untouched — the doctor only tells, never mutates the tools.
+    expect(bad.tools).toEqual({ base: ["read", "grep"], work: ["read", "atlasian"] });
+  });
+
+  it("flags an unknown profile key at session start when no such profile file exists", async () => {
+    const h = createHarness();
+    const bad = parseAgentDef(
+      "---\nname: general\ndescription: d\ntools:\n  base: read\n  staging: read\n---\nb",
+      "general",
+    );
+    const wiring: SubagentWiring = { ...testWiring(), loadDefs: () => new Map([["general", bad]]) };
+    registerSubagents(h.pi, wiring);
+    await h.emit("session_start", { type: "session_start", reason: "startup" });
+    expect(
+      h.notifications.some((n) => n.message === 'roster: general.md — unknown profile "staging"'),
+    ).toBe(true);
   });
 });
 
@@ -2186,6 +2327,182 @@ describe("subagents ultracode (T-079)", () => {
     await h.runCommand("ultracode", "bogus");
     expect(h.notifications.at(-1)?.level).toBe("warning");
     expect(h.notifications.at(-1)?.message).toContain("unknown subcommand");
+  });
+});
+
+// ── T-168: /agents editor edits a role's tools ─────────────────────────────
+
+const fmBody = (text: string): string => text.slice(text.indexOf("\n---\n"));
+const parseOutTools = (text: string, id: string): ToolsSpec | undefined =>
+  parseAgentDef(text, id).tools;
+
+describe("rewriteToolsFrontmatter (T-168)", () => {
+  it("edits a flat list under the base (default) profile in place, staying flat", () => {
+    const text =
+      "---\nname: reviewer\ndescription: d\ntools: read, grep, find\nmodel: x\n---\n\nBody.\n";
+    expect(rewriteToolsFrontmatter(text, "personal", ["read", "edit"])).toBe(
+      "---\nname: reviewer\ndescription: d\ntools: read, edit\nmodel: x\n---\n\nBody.\n",
+    );
+  });
+
+  it("converts a flat list to a map when edited under a non-base profile", () => {
+    const text =
+      "---\nname: reviewer\ndescription: d\ntools: read, grep, find\nmodel: x\n---\n\nBody.\n";
+    expect(rewriteToolsFrontmatter(text, "work", ["read", "atlassian"])).toBe(
+      "---\nname: reviewer\ndescription: d\ntools:\n  base: read, grep, find\n" +
+        "  work: read, atlassian\nmodel: x\n---\n\nBody.\n",
+    );
+  });
+
+  it("updates a map's work key, preserving base + other fields + the body byte-for-byte", () => {
+    createHarness();
+    const text = bundledDef("general");
+    const out = rewriteToolsFrontmatter(text, "work", ["read", "web"]);
+    if (out === undefined) throw new Error("expected a rewrite");
+    expect(parseOutTools(out, "general")).toEqual({
+      base: ["read", "grep", "find", "ls", "bash", "edit", "write", "web", "tasks"], // untouched
+      work: ["read", "web"],
+    });
+    expect(fmBody(out)).toBe(fmBody(text)); // body + closing delimiter identical
+  });
+
+  it("updates a map's base key when edited under the default profile", () => {
+    createHarness();
+    const out = rewriteToolsFrontmatter(bundledDef("general"), "personal", ["read"]);
+    if (out === undefined) throw new Error("expected a rewrite");
+    const spec = parseOutTools(out, "general");
+    expect(resolveTools(spec, "personal")).toEqual(["read"]); // base rewritten
+    expect(resolveTools(spec, "work")).toEqual([
+      "read",
+      "grep",
+      "find",
+      "ls",
+      "bash",
+      "edit",
+      "write",
+      "web",
+      "tasks",
+      "atlassian",
+      "mysql",
+    ]); // work key preserved
+  });
+
+  it("returns undefined for text with no leading frontmatter block", () => {
+    expect(
+      rewriteToolsFrontmatter("just a body, no frontmatter", "personal", ["read"]),
+    ).toBeUndefined();
+  });
+});
+
+describe("editRole tools row (T-168)", () => {
+  const KNOWN = [
+    "read",
+    "grep",
+    "find",
+    "ls",
+    "bash",
+    "edit",
+    "write",
+    "web",
+    "tasks",
+    "atlassian",
+    "mysql",
+  ];
+  function toolsEditor(overrides: Partial<ToolsEditor> = {}): {
+    editor: ToolsEditor;
+    marked: string[];
+  } {
+    const marked: string[] = [];
+    const editor: ToolsEditor = {
+      knownTools: KNOWN,
+      pickTools: async () => [...KNOWN],
+      markEdited: (fileName) => marked.push(fileName),
+      ...overrides,
+    };
+    return { editor, marked };
+  }
+
+  it("rewrites general.md's work tools, marks the file edited, and confirms", async () => {
+    const h = createHarness();
+    seedRoster();
+    const { editor, marked } = toolsEditor({ pickTools: async () => ["read", "web"] });
+    h.queueSelect("tools");
+    await editRole(h.ctx, "work", "general", editor);
+    const parsed = parseAgentDef(readFileSync(join(rosterDir(), "general.md"), "utf8"), "general");
+    expect(resolveTools(parsed.tools, "work")).toEqual(["read", "web"]);
+    // base is preserved — the edit was scoped to the work profile only.
+    expect(resolveTools(parsed.tools, "personal")).toEqual([
+      "read",
+      "grep",
+      "find",
+      "ls",
+      "bash",
+      "edit",
+      "write",
+      "web",
+      "tasks",
+    ]);
+    expect(marked).toEqual(["general.md"]);
+    expect(h.notifications.some((n) => n.message.includes("general tools -> read, web"))).toBe(
+      true,
+    );
+  });
+
+  it("offers already-declared tools the registry doesn't know, so a save never drops them", async () => {
+    const h = createHarness();
+    seedRoster();
+    // The live registry lacks atlassian/mysql; general.md's work key still has them.
+    let offered: readonly string[] = [];
+    const { editor } = toolsEditor({
+      knownTools: ["read", "grep", "find", "ls", "bash", "edit", "write", "web", "tasks"],
+      pickTools: async (options, checked) => {
+        offered = options;
+        return [...checked]; // keep everything, including the unknown tools
+      },
+    });
+    h.queueSelect("tools");
+    await editRole(h.ctx, "work", "general", editor);
+    expect(offered).toContain("atlassian");
+    expect(offered).toContain("mysql");
+    // No change (kept the pre-checked set) → nothing written, nothing marked.
+    expect(h.notifications.some((n) => n.message.includes("tools unchanged"))).toBe(true);
+  });
+
+  it("writes nothing and does not mark the file when the tool set is unchanged", async () => {
+    const h = createHarness();
+    seedRoster();
+    const before = readFileSync(join(rosterDir(), "reviewer.md"), "utf8");
+    const { editor, marked } = toolsEditor({ pickTools: async (_o, checked) => [...checked] });
+    h.queueSelect("tools");
+    await editRole(h.ctx, "personal", "reviewer", editor);
+    expect(readFileSync(join(rosterDir(), "reviewer.md"), "utf8")).toBe(before);
+    expect(marked).toEqual([]);
+  });
+
+  it("a real markEdited anchors the file so seedRoster never clobbers the edit", async () => {
+    const h = createHarness();
+    seedRoster();
+    const { editor } = toolsEditor({
+      pickTools: async () => ["read"], // quick.md ships read, edit — this is a real change
+      markEdited: markRosterFileEdited,
+    });
+    h.queueSelect("tools");
+    await editRole(h.ctx, "personal", "quick", editor);
+    const edited = readFileSync(join(rosterDir(), "quick.md"), "utf8");
+    expect(readSidecar()["quick.md"]).toBe(SEED_EDITED);
+    seedRoster(); // a later reconcile must never overwrite the hand-edited file
+    expect(readFileSync(join(rosterDir(), "quick.md"), "utf8")).toBe(edited);
+  });
+
+  it("does not offer the tools row (no-op) when no ToolsEditor is injected", async () => {
+    const h = createHarness();
+    seedRoster();
+    const before = readFileSync(join(rosterDir(), "reviewer.md"), "utf8");
+    // Legacy path (editRoster → editRole without a ToolsEditor): "tools" is not a
+    // real action, so selecting it changes no roster file.
+    h.queueSelect("tools");
+    await editRole(h.ctx, "personal", "reviewer");
+    expect(readFileSync(join(rosterDir(), "reviewer.md"), "utf8")).toBe(before);
   });
 });
 

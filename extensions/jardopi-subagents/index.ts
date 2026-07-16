@@ -46,6 +46,8 @@ import {
   boardWithSeparator,
   CAVEMAN_ULTRA,
   clampLines,
+  DEFAULT_PROFILE,
+  listProfiles,
   projectDir,
   stateDir,
 } from "../../core/index.ts";
@@ -60,6 +62,8 @@ import {
 import {
   type AgentDef,
   type AgentDefDiagnostic,
+  BUILTIN_TOOL_NAMES,
+  lintAgentDef,
   loadAgentDefsFromDirs,
   PRIOR_ROSTER_FILE_HASHES,
   projectAgentsDir,
@@ -88,7 +92,7 @@ import {
   ROLE_IDS,
   rosterAgentDefs,
 } from "./roster.ts";
-import { editRole, rosterTableText } from "./ui.ts";
+import { editRole, rosterTableText, type ToolsEditor } from "./ui.ts";
 import { registerUltracode } from "./ultracode.ts";
 import { type ChildAccount, parseUsageLine, UsageAccountant, type UsageReporter } from "./usage.ts";
 import { hasActive, hasRecentFinished, renderWidget } from "./widget.ts";
@@ -241,6 +245,25 @@ export function allowedToolsFor(def: AgentDef, profile?: string): string[] {
   const declared = resolved !== undefined && resolved.length > 0 ? resolved : DEFAULT_CHILD_TOOLS;
   const allowed = def.delegate === true ? declared : declared.filter((tool) => tool !== "agent");
   return [...(allowed.length > 0 ? allowed : DEFAULT_CHILD_TOOLS)];
+}
+
+/**
+ * The known-tool set for the roster doctor (T-167): the live registry's tool
+ * names (`pi.getAllTools()`) unioned with Pi's builtins. Returns undefined when
+ * the live list is unreadable or empty — the caller then SKIPS the tool-
+ * existence check rather than false-positive against a set it cannot trust
+ * (builtins alone can't vouch for extension tools like `agent` / `web`).
+ */
+function knownToolSet(pi: ExtensionAPI): ReadonlySet<string> | undefined {
+  let names: string[];
+  try {
+    const live = pi.getAllTools();
+    if (!Array.isArray(live) || live.length === 0) return undefined;
+    names = live.map((tool) => tool.name);
+  } catch {
+    return undefined;
+  }
+  return new Set<string>([...BUILTIN_TOOL_NAMES, ...names]);
 }
 
 /**
@@ -549,6 +572,14 @@ function reconcileOldRosterSeeds(): string[] {
   return notices;
 }
 
+/**
+ * Sidecar sentinel for a file the user has (or is treated as having) hand-edited
+ * (T-139/T-167): recorded in place of a content hash so `seedRoster()` NEVER
+ * auto-overwrites the file on any future bundled change. The escape hatches are
+ * deleting the file (re-seeds fresh) or a /profile reset (other lane).
+ */
+export const SEED_EDITED = "edited";
+
 /** Seed-hash sidecar (T-139): `<id>.md` → sha256 of the bundled content seeded. */
 function seedHashesPath(): string {
   return join(rosterDir(), ".seed-hashes.json");
@@ -578,20 +609,21 @@ function readSeedHashes(): Record<string, string> {
 /**
  * Seed the 14 bundled roster defs into `rosterDir()`, then keep unedited ones in
  * sync with the bundle (T-139 content reconcile). A per-file sidecar records the
- * sha256 of the bundled content each file was seeded from:
+ * sha256 of the bundled content each file was seeded from, or the `SEED_EDITED`
+ * sentinel once a file is known to be hand-edited:
  *   - file absent            → seed it, record the bundled hash.
+ *   - recorded == SEED_EDITED → a hand-edited file; NEVER touch it again (a
+ *     bundled update skips it permanently; deleting the file re-seeds fresh).
  *   - file == recorded hash  → untouched since we seeded it; if the bundle has
  *     since changed, adopt the new bundle and re-record. (A user edit makes the
  *     hash differ, so it is left alone — L3: a user edit always wins.)
  *   - no sidecar entry (pre-existing install predating the sidecar) → if the
  *     file matches the current bundle or a KNOWN prior bundled version it is
- *     provably unedited, so adopt the current bundle; otherwise we cannot tell a
- *     user edit from an unknown older version, so we do NOT overwrite on this
- *     establishing run — we record the file's own content as the baseline and
- *     reconcile only from the NEXT bundled change. (Trade-off: a file edited
- *     under the pre-sidecar code, once baselined, would be adopted to a LATER
- *     bundle change; unavoidable without a full bundled-version history, and it
- *     never clobbers on the establishing run.)
+ *     provably unedited, so adopt the current bundle and record its hash;
+ *     otherwise we cannot tell a user edit from an unknown older version, so we
+ *     treat it as hand-edited: record SEED_EDITED and never auto-overwrite it.
+ *     (Earlier this recorded the file's own hash as a baseline, which then let
+ *     the NEXT bundled change clobber the file — the bug this fixes.)
  * Reconciles any since-renamed role's old seed file first. A missing bundled
  * source (should not happen) is skipped, not fatal. Idempotent and safe on every
  * `session_start`. Returns migration notices to surface.
@@ -620,6 +652,8 @@ export function seedRoster(): string[] {
     const fileHash = sha256(readFileSync(dst, "utf8"));
     const recorded = hashes[key];
     if (recorded !== undefined) {
+      // A hand-edited file is anchored forever — never clobber a custom edit.
+      if (recorded === SEED_EDITED) continue;
       if (fileHash === recorded && bundledHash !== recorded) {
         writeFileSync(dst, bundled);
         hashes[key] = bundledHash;
@@ -629,12 +663,35 @@ export function seedRoster(): string[] {
     }
     const priorHashes = PRIOR_ROSTER_FILE_HASHES[id] ?? [];
     const unedited = fileHash === bundledHash || priorHashes.includes(fileHash);
-    if (unedited && fileHash !== bundledHash) writeFileSync(dst, bundled);
-    hashes[key] = unedited ? bundledHash : fileHash;
+    if (unedited) {
+      if (fileHash !== bundledHash) writeFileSync(dst, bundled);
+      hashes[key] = bundledHash;
+    } else {
+      // No sidecar and the content matches neither the current bundle nor a
+      // known prior — we cannot prove it unedited, so treat it as hand-edited
+      // and mark it SEED_EDITED. Recording its own hash here (the old behavior)
+      // let the next bundled change overwrite the file, clobbering a pre-sidecar
+      // user's custom agent — never do that.
+      hashes[key] = SEED_EDITED;
+    }
     dirty = true;
   }
   if (dirty) writeFileSync(seedHashesPath(), `${JSON.stringify(hashes, null, 2)}\n`);
   return notices;
+}
+
+/**
+ * Mark a roster file as hand-edited in the seed sidecar (T-168): records the
+ * `SEED_EDITED` sentinel for `fileName` (e.g. `general.md`) so a future
+ * `seedRoster()` never auto-overwrites it. Called after the `/agents` editor
+ * rewrites a file's frontmatter — it now IS a user edit. Creates the sidecar if
+ * absent; never throws.
+ */
+export function markRosterFileEdited(fileName: string): void {
+  mkdirSync(rosterDir(), { recursive: true });
+  const hashes = readSeedHashes();
+  hashes[fileName] = SEED_EDITED;
+  writeFileSync(seedHashesPath(), `${JSON.stringify(hashes, null, 2)}\n`);
 }
 
 // ── /agents picker + active-agent "become" (T-086) ───────────────────────────
@@ -710,6 +767,84 @@ export function createAgentPicker(
     invalidate(): void {
       list.invalidate();
     },
+  };
+}
+
+/** Rows visible at once in the tools toggle picker (T-168). */
+const TOOLS_TOGGLE_MAX_VISIBLE = 14;
+/** One-line key hint under the tools toggle list. */
+export const TOOLS_TOGGLE_HINT = "space toggle · enter save · esc cancel";
+
+/**
+ * A checkbox toggle list over `options` (T-168): space toggles the hovered row's
+ * `[x]`/`[ ]`, enter resolves the checked list, esc cancels. Built on `SelectList`
+ * (which has no native multi-select) — a toggle rebuilds the list with fresh
+ * labels, preserving the cursor. Rendering is only exercised at runtime; the
+ * write path is tested through the injected `pickTools` seam.
+ */
+export function createToolsToggle(
+  options: readonly string[],
+  checked: Set<string>,
+  listTheme: SelectListTheme,
+  done: (result: string[] | undefined) => void,
+): Component {
+  let selectedIndex = 0;
+  const build = (): SelectList => {
+    const items: SelectItem[] = options.map((name) => ({
+      value: name,
+      label: `${checked.has(name) ? "[x]" : "[ ]"} ${name}`,
+    }));
+    const list = new SelectList(items, TOOLS_TOGGLE_MAX_VISIBLE, listTheme);
+    list.setSelectedIndex(selectedIndex);
+    list.onSelectionChange = (item): void => {
+      selectedIndex = options.indexOf(item.value);
+    };
+    list.onCancel = (): void => done(undefined);
+    list.onSelect = (): void => done(options.filter((name) => checked.has(name)));
+    return list;
+  };
+  let list = build();
+  return {
+    render(width: number): string[] {
+      return clampLines([...list.render(width), TOOLS_TOGGLE_HINT], width);
+    },
+    handleInput(data: string): void {
+      if (data === " ") {
+        const item = list.getSelectedItem();
+        if (item !== null) {
+          if (checked.has(item.value)) checked.delete(item.value);
+          else checked.add(item.value);
+          list = build(); // relabel the toggled row, cursor preserved
+        }
+        return;
+      }
+      list.handleInput(data);
+    },
+    invalidate(): void {
+      list.invalidate();
+    },
+  };
+}
+
+/**
+ * The T-168 tools-editing seam handed to `editRole`: the known tool set (live
+ * registry ∪ builtins), the toggle picker over it (`ctx.ui.custom`), and the
+ * seed-sidecar anchor so a rewritten file is never reconciled away. Built where
+ * `pi` + the live `ctx` are in scope (the `/agents` `e` action).
+ */
+function buildToolsEditor(pi: ExtensionAPI, ctx: ExtensionContext): ToolsEditor {
+  const known = knownToolSet(pi);
+  return {
+    knownTools: known === undefined ? [...BUILTIN_TOOL_NAMES] : [...known].toSorted(),
+    markEdited: markRosterFileEdited,
+    pickTools: (options, checked) =>
+      ctx.ui.custom<string[] | undefined>(
+        (_tui, _theme, _keybindings, done) =>
+          boardWithSeparator(
+            createToolsToggle(options, new Set(checked), getSelectListTheme(), done),
+          ),
+        { overlay: false },
+      ),
   };
 }
 
@@ -1124,8 +1259,9 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
   // Refresh the live ctx on (re)start so the pill targets the current session,
   // reset the active agent to the neutral default (session-scoped), seed the
   // user-editable roster dir (T-106, idempotent — never clobbers a hand-edited
-  // file), and surface any malformed agent `.md` as a startup diagnostic
-  // (skipped, not fatal — the def just doesn't load).
+  // file), surface any malformed agent `.md` as a startup diagnostic (skipped,
+  // not fatal), and run the roster doctor (T-167) so a def naming a tool that
+  // doesn't exist or an unknown profile key is reported, never silently dropped.
   pi.on("session_start", async (_event, ctx): Promise<void> => {
     liveCtx = ctx;
     activeAgent = DEFAULT_AGENT;
@@ -1137,6 +1273,19 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
         `subagents: skipped malformed agent def ${diagnostic.file} — ${diagnostic.reason}`,
         "warning",
       );
+    }
+    const knownTools = knownToolSet(pi);
+    // `base` is exempt in the linter itself; DEFAULT_PROFILE + the active one are
+    // always valid even before their profile file exists on disk.
+    const knownProfiles = new Set<string>([
+      DEFAULT_PROFILE,
+      activeProfile(ctx.cwd),
+      ...listProfiles(),
+    ]);
+    for (const [name, def] of wiring.loadDefs(ctx.cwd)) {
+      for (const issue of lintAgentDef(`${name}.md`, def, knownTools, knownProfiles)) {
+        ctx.ui.notify(issue, "warning");
+      }
     }
   });
 
@@ -1283,7 +1432,10 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
       if (action.kind === "edit") {
         // T-090: `e` opens the HOVERED agent's editor directly, not the full
         // roster list. Every picker row is a roster role, so the guard passes.
-        if (isRoleId(action.name)) await editRole(ctx, activeProfile(ctx.cwd), action.name);
+        // T-168: the editor can now also toggle the role's tools (buildToolsEditor).
+        if (isRoleId(action.name)) {
+          await editRole(ctx, activeProfile(ctx.cwd), action.name, buildToolsEditor(pi, ctx));
+        }
         return;
       }
       const task = await ctx.ui.input(`Background task for ${action.name}`);
