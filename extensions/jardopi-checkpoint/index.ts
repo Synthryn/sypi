@@ -13,7 +13,9 @@ import { existsSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { Type } from "typebox";
 import type { ExecResult, ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { projectDir } from "../../core/index.ts";
+import { getSelectListTheme } from "@earendil-works/pi-coding-agent";
+import { boardWithSeparator, projectDir } from "../../core/index.ts";
+import { type BranchBoardResult, createBranchBoard } from "./board.ts";
 
 const ENTRY_TYPE = "jardopi.checkpoint";
 /** Tools whose successful results auto-snapshot the tree. */
@@ -94,8 +96,10 @@ const parameters = Type.Object({
 });
 
 const AGAINST = "against";
-/** Cap for how many diff lines a single `/review` render shows before truncating. */
+/** Cap on how many diff lines are fed to the model per `/review` before truncating. */
 const MAX_DIFF_LINES = 400;
+/** Custom-message tag for the model-facing review request (never shown to the user). */
+const REVIEW_MESSAGE_TYPE = "jardopi.review";
 
 interface ReviewRefs {
   base: string | undefined;
@@ -135,6 +139,20 @@ export function truncateDiff(diff: string, base: string, compare: string): strin
     `… (${hidden} more line(s) truncated — run \`git diff ${base}...${compare}\` for the full diff)`,
   );
   return shown.join("\n");
+}
+
+/**
+ * The model-facing review instruction wrapping the diff. Sent with `display:false`
+ * so the diff feeds the model but never lands in the visible transcript — only
+ * the review the model writes back does.
+ */
+export function buildReviewRequest(base: string, compare: string, diff: string): string {
+  return (
+    `Perform a focused code review of the diff below — it is what \`${compare}\` adds over ` +
+    `\`${base}\` (three-dot / merge-base view). Report correctness bugs, risky or incomplete ` +
+    `changes, and concrete improvements; skip praise and do not restate the diff back to me. ` +
+    `If the diff was truncated, run \`git diff ${base}...${compare}\` to read the rest.\n\n${diff}`
+  );
 }
 
 /**
@@ -182,6 +200,28 @@ export function registerReviewCommands(pi: ExtensionAPI): void {
     return parsed.code === 0;
   };
 
+  /** Local branches, most-recently-committed first, with the current branch hoisted to the front. */
+  const listBranches = async (
+    cwd: string,
+  ): Promise<{ branches: string[]; current: string | undefined }> => {
+    const current = await resolveCurrentBranch(cwd);
+    const listed = await projectGit(cwd, [
+      "branch",
+      "--sort=-committerdate",
+      "--format=%(refname:short)",
+    ]);
+    if (listed.code !== 0) return { branches: [], current };
+    const names = listed.stdout
+      .split("\n")
+      .map((line) => line.trim())
+      .filter((line) => line !== "" && !line.startsWith("("));
+    const branches =
+      current !== undefined && names.includes(current)
+        ? [current, ...names.filter((name) => name !== current)]
+        : names;
+    return { branches, current };
+  };
+
   const runReview = async (
     invocation: string,
     raw: string,
@@ -194,7 +234,21 @@ export function registerReviewCommands(pi: ExtensionAPI): void {
       return;
     }
     const parsed = parseReviewArgs(raw);
-    const compare = parsed.compare ?? (await resolveCurrentBranch(cwd));
+    let compare = parsed.compare;
+    // No explicit target → open the branch picker (TUI only). Esc cancels.
+    if (compare === undefined && raw.trim() === "" && ctx.mode === "tui" && ctx.hasUI) {
+      const { branches, current } = await listBranches(cwd);
+      if (branches.length > 0) {
+        const picked = await ctx.ui.custom<BranchBoardResult>(
+          (_tui, _theme, _keybindings, done) =>
+            boardWithSeparator(createBranchBoard(branches, current, getSelectListTheme(), done)),
+          { overlay: false },
+        );
+        if (picked === undefined) return;
+        compare = picked;
+      }
+    }
+    compare ??= await resolveCurrentBranch(cwd);
     if (compare === undefined) {
       ctx.ui.notify(
         `${invocation}: could not determine the current branch — pass one: ` +
@@ -226,13 +280,28 @@ export function registerReviewCommands(pi: ExtensionAPI): void {
       ctx.ui.notify(`${invocation}: diff failed — ${detail}`, "error");
       return;
     }
-    const header = `${invocation}: ${base}...${compare} (what ${compare} adds over ${base})`;
     const body = diff.stdout.replace(/\n+$/, "");
     if (body === "") {
-      ctx.ui.notify(`${header}\nno differences — ${compare} adds nothing over ${base}`, "info");
+      ctx.ui.notify(
+        `${invocation}: ${base}...${compare} — no differences, ${compare} adds nothing over ${base}`,
+        "info",
+      );
       return;
     }
-    ctx.ui.notify(`${header}\n${truncateDiff(body, base, compare)}`, "info");
+    // Feed the diff to the MODEL invisibly (display:false) and let it write the
+    // review. The raw diff never enters the transcript — only the review does.
+    pi.sendMessage(
+      {
+        customType: REVIEW_MESSAGE_TYPE,
+        content: buildReviewRequest(base, compare, truncateDiff(body, base, compare)),
+        display: false,
+      },
+      { triggerTurn: true },
+    );
+    ctx.ui.notify(
+      `${invocation}: reviewing ${base}...${compare} (what ${compare} adds over ${base})`,
+      "info",
+    );
   };
 
   const makeHandler =

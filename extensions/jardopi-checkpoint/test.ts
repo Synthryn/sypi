@@ -3,9 +3,12 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
+import type { SelectListTheme } from "@earendil-works/pi-tui";
 import { projectDir } from "../../core/index.ts";
 import { createHarness, type Harness } from "../../test/harness.ts";
-import extension, { parseReviewArgs, truncateDiff } from "./index.ts";
+import extension, { buildReviewRequest, parseReviewArgs, truncateDiff } from "./index.ts";
+import type { BranchBoardResult } from "./board.ts";
+import { BRANCH_BOARD_HINT, buildBranchRows, createBranchBoard } from "./board.ts";
 
 function shadowGit(shadow: string, project: string, args: string[]): string {
   return execFileSync(
@@ -212,6 +215,18 @@ describe("jardopi-checkpoint /review", () => {
     return note;
   }
 
+  /** The last diff handed to the model: string content, sent invisibly + turn-triggering. */
+  function lastReview(): string {
+    const sent = h.sentMessages.at(-1) as
+      | { content: unknown; display?: boolean; options?: { triggerTurn?: boolean } }
+      | undefined;
+    if (sent === undefined) throw new Error("expected a review message sent to the model");
+    expect(sent.display).toBe(false);
+    expect(sent.options?.triggerTurn).toBe(true);
+    if (typeof sent.content !== "string") throw new Error("expected string review content");
+    return sent.content;
+  }
+
   beforeEach(async () => {
     repo = makeReviewRepo();
     h = createHarness({ cwd: repo });
@@ -223,15 +238,19 @@ describe("jardopi-checkpoint /review", () => {
     expect(h.commands.has("diff")).toBe(false);
   });
 
-  it("shows what compare adds via three-dot (merge-base) diff", async () => {
+  it("feeds the three-dot (merge-base) diff to the model, never the transcript", async () => {
     await h.runCommand("review", "main against feature");
+    const review = lastReview();
+    expect(review).toContain("feature.txt");
+    expect(review).toContain("hello from feature");
+    // Three-dot excludes the base-side change made on main after branching.
+    expect(review).not.toContain("main-side-change");
+    // The user-visible notification is a status line — never the raw diff.
     const note = lastNote();
     expect(note.level).toBe("info");
-    expect(note.message).toContain("review: main...feature");
-    expect(note.message).toContain("feature.txt");
-    expect(note.message).toContain("hello from feature");
-    // Three-dot excludes the base-side change made on main after branching.
-    expect(note.message).not.toContain("main-side-change");
+    expect(note.message).toContain("reviewing main...feature");
+    expect(note.message).not.toContain("feature.txt");
+    expect(note.message).not.toContain("hello from feature");
   });
 
   it("is read-only — leaves branch, HEAD, and working tree untouched", async () => {
@@ -242,18 +261,39 @@ describe("jardopi-checkpoint /review", () => {
     expect(gitIn(repo, ["status", "--porcelain"])).toBe("");
   });
 
-  it("defaults compare to current branch and base to the repo default branch", async () => {
+  it("opens the branch picker on a bare invocation and reviews the picked branch", async () => {
+    h.queueCustom("feature");
     await h.runCommand("review", "");
-    const note = lastNote();
-    expect(note.level).toBe("info");
-    expect(note.message).toContain("review: main...feature");
-    expect(note.message).toContain("feature.txt");
+    expect(lastReview()).toContain("feature.txt");
+    expect(lastNote().message).toContain("reviewing main...feature");
+  });
+
+  it("cancels silently when the branch picker is dismissed", async () => {
+    // No queued custom value → ctx.ui.custom resolves undefined, i.e. Esc.
+    await h.runCommand("review", "");
+    expect(h.sentMessages).toHaveLength(0);
+    expect(h.notifications).toHaveLength(0);
+  });
+
+  it("an explicit target skips the picker even when a branch is queued", async () => {
+    // Were the picker to open it would return "main"; the explicit arg must win.
+    h.queueCustom("main");
+    await h.runCommand("review", "main against feature");
+    expect(lastReview()).toContain("feature.txt");
+    expect(lastNote().message).toContain("reviewing main...feature");
+  });
+
+  it("without a UI, a bare invocation reviews the current branch vs the default base", async () => {
+    h.hasUI = false;
+    await h.runCommand("review", "");
+    expect(lastReview()).toContain("feature.txt");
+    expect(lastNote().message).toContain("reviewing main...feature");
   });
 
   it("treats a lone argument as the base, defaulting compare to the current branch", async () => {
     await h.runCommand("review", "main");
-    expect(lastNote().message).toContain("review: main...feature");
-    expect(lastNote().message).toContain("feature.txt");
+    expect(lastReview()).toContain("feature.txt");
+    expect(lastNote().message).toContain("reviewing main...feature");
   });
 
   it("reports no differences when compare adds nothing over base", async () => {
@@ -261,6 +301,7 @@ describe("jardopi-checkpoint /review", () => {
     const note = lastNote();
     expect(note.level).toBe("info");
     expect(note.message).toContain("no differences");
+    expect(h.sentMessages).toHaveLength(0);
   });
 
   it("errors clearly on a nonexistent compare or base branch", async () => {
@@ -280,6 +321,91 @@ describe("jardopi-checkpoint /review", () => {
     const note = h2.notifications.at(-1);
     expect(note?.level).toBe("error");
     expect(note?.message).toContain("not a git repository");
+  });
+});
+
+/** Identity theme — the board renders plain strings under test. */
+const BRANCH_THEME: SelectListTheme = {
+  selectedPrefix: (text) => text,
+  selectedText: (text) => text,
+  description: (text) => text,
+  scrollInfo: (text) => text,
+  noMatch: (text) => text,
+};
+
+describe("branch picker board (T-164)", () => {
+  const BRANCHES = ["feature", "feat-x", "main"];
+
+  function mount(): {
+    board: ReturnType<typeof createBranchBoard>;
+    outcome: () => { called: boolean; value: BranchBoardResult };
+  } {
+    let called = false;
+    let value: BranchBoardResult;
+    const board = createBranchBoard(BRANCHES, "feature", BRANCH_THEME, (result) => {
+      called = true;
+      value = result;
+    });
+    return { board, outcome: () => ({ called, value }) };
+  }
+
+  it("builds rows valued by branch name and marks the current branch", () => {
+    const rows = buildBranchRows(BRANCHES, "feature");
+    expect(rows.map((row) => row.value)).toEqual(["feature", "feat-x", "main"]);
+    expect(rows[0]?.label).toContain("(current)");
+    expect(rows[2]?.label).toBe("main");
+  });
+
+  it("lists every branch and shows the filter hint before typing", () => {
+    const { board } = mount();
+    const view = board.render(80).join("\n");
+    expect(view).toContain(BRANCH_BOARD_HINT);
+    for (const branch of BRANCHES) expect(view).toContain(branch);
+  });
+
+  it("type-to-filter narrows the list by branch-name prefix", () => {
+    const { board } = mount();
+    board.handleInput("f");
+    board.handleInput("e");
+    board.handleInput("a");
+    const view = board.render(80).join("\n");
+    expect(view).toContain("filter: fea");
+    expect(view).toContain("feature");
+    expect(view).toContain("feat-x");
+    expect(view).not.toContain("main");
+  });
+
+  it("Backspace trims the filter query back toward the full list", () => {
+    const { board } = mount();
+    board.handleInput("m");
+    expect(board.render(80).join("\n")).not.toContain("feature");
+    board.handleInput("\x7f");
+    const view = board.render(80).join("\n");
+    expect(view).toContain(BRANCH_BOARD_HINT);
+    expect(view).toContain("feature");
+  });
+
+  it("Enter reviews the highlighted (filtered) branch", () => {
+    const { board, outcome } = mount();
+    board.handleInput("m");
+    board.handleInput("\r");
+    expect(outcome()).toEqual({ called: true, value: "main" });
+  });
+
+  it("Esc dismisses with no selection", () => {
+    const { board, outcome } = mount();
+    board.handleInput("\x1b");
+    expect(outcome()).toEqual({ called: true, value: undefined });
+  });
+});
+
+describe("buildReviewRequest", () => {
+  it("wraps the diff with review instructions naming both branches", () => {
+    const request = buildReviewRequest("main", "feature", "DIFF-BODY");
+    expect(request).toContain("code review");
+    expect(request).toContain("`feature` adds over `main`");
+    expect(request).toContain("DIFF-BODY");
+    expect(request).toContain("git diff main...feature");
   });
 });
 
