@@ -46,6 +46,12 @@ export interface AgentRecord {
   /** Rolling 3-5 word present-tense action ("Reading manager.ts"). */
   summary: string;
   startedAt: number;
+  /** Wall-clock ms of the child's most recent activity, refreshed each time it
+   *  emits a tail line or control message so a hung child stops looking fresh —
+   *  the statusline/widget reads it to distinguish "working" from "stalled"
+   *  (D3-2, T-142). Display-only freshness; never enters LLM context. Seeded at
+   *  spawn from `startedAt`. */
+  lastBeatAt?: number;
   /** Rolling readable activity (recent tool calls / text) fed by the launcher. */
   tail?: string[];
   /** The child's captured final assistant text (bounded), set on finish (T-130). */
@@ -153,6 +159,7 @@ export class AgentManager {
       worktree = `${this.deps.worktreeRoot}/${id}-${this.newToken()}`;
       await this.deps.git(["worktree", "add", "--detach", worktree], this.deps.repoRoot);
     }
+    const startedAt = this.deps.now();
     const record: AgentRecord = {
       id,
       name: def.name,
@@ -161,7 +168,8 @@ export class AgentManager {
       isolated,
       status: "running",
       summary: "starting",
-      startedAt: this.deps.now(),
+      startedAt,
+      lastBeatAt: startedAt,
       tail: [],
     };
     this.records.set(id, record);
@@ -227,6 +235,10 @@ export class AgentManager {
   private async handleControl(id: string, message: ChildControl): Promise<void> {
     const record = this.records.get(id);
     if (record === undefined) return;
+    // Any control envelope is the child speaking, so it's demonstrably alive —
+    // refresh its freshness stamp (D3-2). progress also beats via appendTail
+    // below; a second stamp at the same `now()` is harmless.
+    this.beat(record);
     if (message.type === PERM_REQUEST) {
       this.markNeedsApproval(id);
       const decision: PermDecision =
@@ -312,6 +324,13 @@ export class AgentManager {
     );
   }
 
+  /** Refresh an agent's activity freshness (D3-2): the child just emitted, so it
+   *  is demonstrably alive right now. Display-only — the stamp never enters LLM
+   *  context; a hung child simply stops advancing it. */
+  private beat(record: AgentRecord): void {
+    record.lastBeatAt = this.deps.now();
+  }
+
   /**
    * Append readable activity lines to an agent's rolling tail (the drill-in's
    * live view), capped at TAIL_MAX. Does NOT emit — the drill-in overlay polls,
@@ -321,6 +340,7 @@ export class AgentManager {
     if (lines.length === 0) return;
     const record = this.records.get(id);
     if (record === undefined) return;
+    this.beat(record);
     record.tail ??= [];
     record.tail.push(...lines);
     if (record.tail.length > TAIL_MAX) {

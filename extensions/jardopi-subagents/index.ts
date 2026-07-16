@@ -325,6 +325,13 @@ function consumeChildStream(
     }
   };
   stdout.setEncoding("utf8");
+  // D2-1 (T-142): guard the READ side too — a child dying mid-stream can surface
+  // an 'error' on stdout, and an unhandled stream 'error' crashes the host. The
+  // 'close'/'error' handlers on the process settle the wait; here we just make
+  // sure a late stdout error can't take the host down.
+  stdout.on("error", () => {
+    // Child gone / pipe reset — no more lines to drain.
+  });
   stdout.on("data", (chunk: string) => {
     buffer += chunk;
     let newline = buffer.indexOf("\n");
@@ -390,10 +397,23 @@ export function launchChild(
       ...(def.effort !== undefined ? { JARDOPI_AGENT_EFFORT: def.effort } : {}),
     },
   });
-  // Deliver the prompt, then close stdin (see the note above — the reply channel
-  // is the reply dir, NOT this pipe).
-  child.stdin?.write(`${prompt}\n\n${record.task}\n`);
-  child.stdin?.end();
+  // D2-1 (T-142): a child that dies before/while we feed its stdin EPIPEs the
+  // write pipe, and an unhandled 'error' on a writable stream throws out of the
+  // event loop — taking the whole HOST process down with the dead child. Attach
+  // a swallowing listener BEFORE any write; the child's own death is already
+  // handled by the process 'error'/'close' paths below, so nothing is owed here.
+  child.stdin?.on("error", () => {
+    // EPIPE / ERR_STREAM_DESTROYED: the child is gone; the prompt can't land.
+  });
+  // Deliver the prompt only once the child actually spawned — child.pid is set
+  // synchronously on a successful OS-level spawn; undefined ⇒ the spawn failed
+  // and the process 'error' path fires below with no live pipe to write. Then
+  // close stdin (see the note above — the reply channel is the reply dir, NOT
+  // this pipe).
+  if (child.pid !== undefined) {
+    child.stdin?.write(`${prompt}\n\n${record.task}\n`);
+    child.stdin?.end();
+  }
 
   const account = report?.begin(def.name, def.model ?? "");
   // T-136: count this child's own tokens (for its done card) while forwarding

@@ -2297,6 +2297,41 @@ describe("subagents general child→parent messages (T-105)", () => {
   });
 });
 
+describe("subagents heartbeat freshness (T-142 / D3-2)", () => {
+  it("seeds lastBeatAt at spawn and refreshes it on every child emission", async () => {
+    let clock = 1000;
+    const { manager, fire } = controlManager({ now: () => clock });
+    await manager.spawn(CTRL_DEF, "task");
+    // Seeded from startedAt at spawn time — a just-spawned agent isn't stale.
+    expect(manager.status("agent-1")?.lastBeatAt).toBe(1000);
+    // A tail line (activity) advances the stamp.
+    clock = 2500;
+    manager.appendTail("agent-1", ["reading manager.ts"]);
+    expect(manager.status("agent-1")?.lastBeatAt).toBe(2500);
+    // A progress message (child speaking) advances it too.
+    clock = 4200;
+    fire({ type: CHILD_MESSAGE, id: "m1", kind: "progress", text: "halfway there" });
+    await tick();
+    expect(manager.status("agent-1")?.lastBeatAt).toBe(4200);
+    // A permission request carries no tail line, yet still beats — handleControl
+    // stamps independently, so a child blocked on an ask isn't seen as hung.
+    clock = 5000;
+    fire({ type: PERM_REQUEST, id: "req-1", query: { tool: "bash", command: "x" } });
+    await tick();
+    expect(manager.status("agent-1")?.lastBeatAt).toBe(5000);
+  });
+
+  it("does not advance lastBeatAt while the child stays silent (a hung child goes stale)", async () => {
+    let clock = 1000;
+    const { manager } = controlManager({ now: () => clock });
+    await manager.spawn(CTRL_DEF, "task");
+    // No emissions: the clock moves on but the stamp is frozen at spawn time, so
+    // the statusline can measure the child as increasingly stale.
+    clock = 99_000;
+    expect(manager.status("agent-1")?.lastBeatAt).toBe(1000);
+  });
+});
+
 describe("subagents owner-UI channel hooks (T-105)", () => {
   it("onPermissionRequest drives ctx.ui.select and maps the reused 4-choice prompt", async () => {
     const h = createHarness();
@@ -2385,6 +2420,82 @@ describe("subagents launchChild reply dir (T-105)", () => {
       }
     },
   );
+});
+
+describe("subagents launchChild crash guard (T-142 / D2-1)", () => {
+  // A child that exits before draining stdin breaks the write pipe (EPIPE). The
+  // parent's stdin 'error' listener must swallow it — WITHOUT the guard the
+  // unhandled stream error escapes the event loop and crashes the whole host
+  // process (an uncaughtException, which fails this test/worker). A payload far
+  // larger than any pipe buffer can't drain into the dead child, so the EPIPE is
+  // deterministic, not racy. Reaching the resolved wait proves it was swallowed.
+  it(
+    "swallows the stdin pipe error when the child dies mid-write (no host crash)",
+    { timeout: 60000 },
+    async () => {
+      const dir = mkdtempSync(join(tmpdir(), "jardopi-subagent-epipe-"));
+      const script = join(dir, "die.sh");
+      // Exit immediately without reading stdin — the read end closes under the
+      // parent's in-flight write.
+      writeFileSync(script, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+      const previous = process.env["JARDOPI_SUBAGENT_CMD"];
+      process.env["JARDOPI_SUBAGENT_CMD"] = script;
+      try {
+        const handle = launchChild(
+          {
+            id: "a",
+            name: "reviewer",
+            // Far exceeds the OS pipe buffer, so it cannot flush into a dead child.
+            task: "x".repeat(2_000_000),
+            worktree: dir,
+            status: "running",
+            summary: "s",
+            startedAt: 0,
+          },
+          CTRL_DEF,
+        );
+        // Resolves rather than throwing/rejecting: the swallowed EPIPE never
+        // surfaces, and the process 'close' path still settles the wait.
+        const outcome = await handle.wait;
+        expect(outcome.ok).toBe(true); // the child's own `exit 0`
+      } finally {
+        if (previous === undefined) delete process.env["JARDOPI_SUBAGENT_CMD"];
+        else process.env["JARDOPI_SUBAGENT_CMD"] = previous;
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  );
+
+  // The pid guard: a command that cannot spawn leaves child.pid undefined, so the
+  // stdin write is skipped entirely (there is no live pipe). launchChild must
+  // still return a handle whose wait settles via the process 'error' path.
+  it("skips the stdin write and fails closed when the child never spawns", async () => {
+    const previous = process.env["JARDOPI_SUBAGENT_CMD"];
+    // A path that does not exist → spawn ENOENT → no pid, 'error' fires.
+    process.env["JARDOPI_SUBAGENT_CMD"] = join(
+      mkdtempSync(join(tmpdir(), "jardopi-subagent-nospawn-")),
+      "does-not-exist",
+    );
+    try {
+      const handle = launchChild(
+        {
+          id: "a",
+          name: "reviewer",
+          task: "t",
+          worktree: tmpdir(),
+          status: "running",
+          summary: "s",
+          startedAt: 0,
+        },
+        CTRL_DEF,
+      );
+      const outcome = await handle.wait;
+      expect(outcome.ok).toBe(false);
+    } finally {
+      if (previous === undefined) delete process.env["JARDOPI_SUBAGENT_CMD"];
+      else process.env["JARDOPI_SUBAGENT_CMD"] = previous;
+    }
+  });
 });
 
 // ── T-121: worktree lifecycle — opt-in isolate, merge/prune, cancel-prune ────
