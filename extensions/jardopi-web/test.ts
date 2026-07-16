@@ -4,6 +4,8 @@ import { writeProfile, type Profile } from "../../core/index.ts";
 import {
   Crawl4aiManager,
   crawl4aiPaths,
+  Crawl4aiUnavailableError,
+  defaultSpawner,
   runCrawl4aiInstall,
   type Crawl4aiSpawner,
   type ExecLike,
@@ -459,6 +461,7 @@ interface FakeCrawlProc {
   sent: Array<{ id: number; url: string }>;
   lineHandlers: Array<(line: string) => void>;
   exitHandlers: Array<() => void>;
+  errorHandlers: Array<(error: Error) => void>;
 }
 
 /** Fake spawner: answers each request via `respond(url)`, records everything. */
@@ -468,7 +471,13 @@ function fakeCrawler(respond: (url: string) => Record<string, unknown>): {
 } {
   const procs: FakeCrawlProc[] = [];
   const spawner: Crawl4aiSpawner = () => {
-    const proc: FakeCrawlProc = { killed: false, sent: [], lineHandlers: [], exitHandlers: [] };
+    const proc: FakeCrawlProc = {
+      killed: false,
+      sent: [],
+      lineHandlers: [],
+      exitHandlers: [],
+      errorHandlers: [],
+    };
     procs.push(proc);
     return {
       send: (line) => {
@@ -484,6 +493,9 @@ function fakeCrawler(respond: (url: string) => Record<string, unknown>): {
       },
       onExit: (handler) => {
         proc.exitHandlers.push(handler);
+      },
+      onError: (handler) => {
+        proc.errorHandlers.push(handler);
       },
       kill: () => {
         proc.killed = true;
@@ -751,6 +763,32 @@ describe("jardopi-web crawl4ai", () => {
     const result = await h.callTool("web", { op: "fetch", url: "https://site.example/" });
     expect(result.isError).toBe(true);
     expect(result.content[0]?.text).toContain("net::ERR_FAILED");
+    crawler.shutdown();
+  });
+
+  it("rejects (never crashes the host) when the real spawner hits a broken venv", async () => {
+    createHarness(); // temp state dir → crawl4aiPaths().python does not exist → spawn ENOENT
+    // Real defaultSpawner against the absent venv python: spawn emits an async
+    // 'error' with no 'exit'. Pre-fix this was an uncaught crash; now it must be
+    // a caught rejection that settles the crawl promise.
+    const crawler = new Crawl4aiManager({ spawner: defaultSpawner, isInstalled: () => true });
+    await expect(crawler.crawl("https://site.example/")).rejects.toThrow(Crawl4aiUnavailableError);
+    expect(crawler.running).toBe(false);
+    crawler.shutdown();
+  });
+
+  it("rejects an in-flight crawl when the process errors mid-stream", async () => {
+    createHarness();
+    const { spawner, procs } = fakeCrawler(() => CRAWL_OK);
+    const crawler = new Crawl4aiManager({ spawner, isInstalled: () => true, idleTtlMs: 60_000 });
+    const pending = crawler.crawl("https://js-heavy.example/app");
+    const proc = procs[0];
+    expect(proc).toBeDefined();
+    for (const handler of proc?.errorHandlers ?? []) {
+      handler(new Crawl4aiUnavailableError("crawl4ai unavailable: net::ERR_FAILED"));
+    }
+    await expect(pending).rejects.toThrow("crawl4ai unavailable");
+    expect(crawler.running).toBe(false);
     crawler.shutdown();
   });
 });

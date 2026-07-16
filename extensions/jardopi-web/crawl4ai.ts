@@ -161,11 +161,20 @@ for raw in sys.stdin:
     sys.stdout.flush()
 `;
 
+/**
+ * A fatal spawn/stream failure the caller must surface rather than crash on:
+ * a missing venv python (spawn ENOENT / broken venv), a broken pipe mid-crawl,
+ * etc. Reported in place of an uncaught child-process 'error' event.
+ */
+export class Crawl4aiUnavailableError extends Error {}
+
 /** Minimal process handle; the default is a real child, tests fake it. */
 export interface Crawl4aiProc {
   send(line: string): void;
   onLine(handler: (line: string) => void): void;
   onExit(handler: () => void): void;
+  /** Fatal spawn/stream failure — the caller must settle any pending crawl. */
+  onError(handler: (error: Error) => void): void;
   kill(): void;
 }
 
@@ -178,6 +187,32 @@ export function defaultSpawner(): Crawl4aiProc {
   writeFileSync(paths.server, SERVER_PY);
   const child = spawn(paths.python, [paths.server], { stdio: ["pipe", "pipe", "pipe"] });
   const lineHandlers: Array<(line: string) => void> = [];
+  let errorHandler: ((error: Error) => void) | undefined;
+  let failure: Error | undefined;
+  // Any spawn/stream failure makes the crawler unusable: record the first one
+  // and fail closed — a reported error the caller can reject with, never an
+  // uncaught process 'error' event that would crash the host.
+  const fail = (error: Crawl4aiUnavailableError): void => {
+    if (failure !== undefined) return;
+    failure = error;
+    errorHandler?.(error);
+  };
+  // spawn ENOENT (missing venv python / broken venv) emits 'error' with no
+  // 'exit' — WITHOUT this listener Node rethrows it as an uncaught exception.
+  child.on("error", (error) => {
+    const missing = "code" in error && error.code === "ENOENT";
+    const cause = missing
+      ? `${paths.python} not found — the crawl4ai venv is missing or broken`
+      : error.message;
+    fail(new Crawl4aiUnavailableError(`crawl4ai unavailable: ${cause}`));
+  });
+  // A stream 'error' (broken pipe / EPIPE mid-crawl) must not bubble uncaught.
+  const onStreamError = (error: Error): void => {
+    fail(new Crawl4aiUnavailableError(`crawl4ai unavailable: ${error.message}`));
+  };
+  child.stdin?.on("error", onStreamError);
+  child.stdout?.on("error", onStreamError);
+  child.stderr?.on("error", onStreamError);
   let buffer = "";
   child.stdout?.on("data", (chunk: Buffer) => {
     buffer += chunk.toString("utf8");
@@ -191,13 +226,23 @@ export function defaultSpawner(): Crawl4aiProc {
   });
   return {
     send: (line) => {
-      child.stdin?.write(`${line}\n`);
+      if (failure !== undefined) return;
+      try {
+        child.stdin?.write(`${line}\n`);
+      } catch (error) {
+        // Synchronous EPIPE on an already-dead pipe — route it through fail().
+        fail(new Crawl4aiUnavailableError(`crawl4ai unavailable: ${String(error)}`));
+      }
     },
     onLine: (handler) => {
       lineHandlers.push(handler);
     },
     onExit: (handler) => {
       child.on("exit", handler);
+    },
+    onError: (handler) => {
+      errorHandler = handler;
+      if (failure !== undefined) handler(failure);
     },
     kill: () => {
       child.kill();
@@ -350,6 +395,18 @@ export class Crawl4aiManager {
       const waiting = [...this.pending.values()];
       this.pending.clear();
       for (const waiter of waiting) waiter.reject(new Error("crawl4ai crawler exited"));
+    });
+    // Spawn ENOENT / broken venv / stream failure: the crawler never produced
+    // output, so 'exit' may never fire — reject anything pending on the error.
+    proc.onError((error) => {
+      if (this.proc === proc) this.proc = undefined;
+      if (this.idleTimer !== undefined) {
+        clearTimeout(this.idleTimer);
+        this.idleTimer = undefined;
+      }
+      const waiting = [...this.pending.values()];
+      this.pending.clear();
+      for (const waiter of waiting) waiter.reject(error);
     });
     this.proc = proc;
     return proc;
