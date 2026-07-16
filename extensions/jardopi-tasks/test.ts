@@ -18,6 +18,7 @@ import {
   commitTasks,
   createTask,
   listTasks,
+  listTasksWithDiagnostics,
   moveTask,
   nextId,
   normalizeId,
@@ -294,6 +295,20 @@ updated_at: ${today}
     expect(listTasks(store).map((doc) => doc.meta.id)).toEqual(["T-001", "T-002"]);
   });
 
+  it("skips a corrupt task file and still lists the well-formed ones", () => {
+    const store = openStore(makeProject());
+    createTask(store, { title: "One" });
+    createTask(store, { title: "Two", status: "doing" });
+    // A task-shaped filename (passes the id pattern) whose contents can't parse.
+    writeFileSync(join(store.tasksDir, "T-099.md"), "not valid frontmatter\n");
+    const { docs, skipped } = listTasksWithDiagnostics(store);
+    expect(docs.map((doc) => doc.meta.id)).toEqual(["T-001", "T-002"]);
+    expect(skipped.map((s) => s.file)).toEqual(["T-099.md"]);
+    expect(skipped[0]?.error).toMatch(/frontmatter/);
+    // The convenience wrapper hides the corrupt file too, and never throws.
+    expect(listTasks(store).map((doc) => doc.meta.id)).toEqual(["T-001", "T-002"]);
+  });
+
   it("commit stages tasksDir and commits; no-op when clean", () => {
     const root = makeProject();
     const git = (args: string[]): string =>
@@ -336,6 +351,18 @@ describe("tasks tool + /tasks command", () => {
 
     const shown = await h.callTool("tasks", { op: "show", id: "1" });
     expect(shown.content[0]?.text).toContain("T-001 done !high @jarod First task");
+  });
+
+  it("tool op:list skips a corrupt file, reports it, and still lists valid tasks", async () => {
+    const root = makeProject();
+    const h = createHarness({ cwd: root });
+    await h.load(extension);
+    await h.callTool("tasks", { op: "create", title: "First task" });
+    writeFileSync(join(openStore(root).tasksDir, "T-042.md"), "corrupt, no frontmatter\n");
+    const res = await h.callTool("tasks", { op: "list" });
+    expect(res.isError).toBeFalsy();
+    expect(res.content[0]?.text).toContain("T-001 todo First task");
+    expect(res.content[0]?.text).toContain("skipped 1 unreadable file(s): T-042.md");
   });
 
   it("tool op:show returns isError when the task is missing", async () => {

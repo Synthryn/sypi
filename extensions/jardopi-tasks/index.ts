@@ -23,6 +23,7 @@ import {
   commitTasks,
   createTask,
   listTasks,
+  listTasksWithDiagnostics,
   moveTask,
   openStore,
   readTask,
@@ -57,13 +58,17 @@ interface ListFilter {
 }
 
 function listLines(store: TaskStore, filter: ListFilter): string {
-  const docs = listTasks(store).filter(
+  const { docs, skipped } = listTasksWithDiagnostics(store);
+  const matched = docs.filter(
     (doc) =>
       (filter.status === undefined || doc.meta.status === filter.status) &&
       (filter.assignee === undefined || doc.meta.assignee === filter.assignee) &&
       (filter.tag === undefined || doc.meta.tags.includes(filter.tag)),
   );
-  return docs.length === 0 ? "no tasks" : docs.map(line).join("\n");
+  const body = matched.length === 0 ? "no tasks" : matched.map(line).join("\n");
+  if (skipped.length === 0) return body;
+  const files = skipped.map((s) => s.file).join(", ");
+  return `${body}\nskipped ${skipped.length} unreadable file(s): ${files}`;
 }
 
 const parameters = Type.Object({

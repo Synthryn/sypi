@@ -42,16 +42,43 @@ export function taskPath(store: TaskStore, id: string): string {
   return join(store.tasksDir, `${normalizeId(store, id)}.md`);
 }
 
-/** All task files (`<prefix>-N.md`), parsed, sorted by id. */
-export function listTasks(store: TaskStore): TaskDoc[] {
-  if (!existsSync(store.tasksDir)) return [];
+/** A task file that couldn't be read/parsed (corrupt frontmatter or YAML), and why. */
+export interface SkippedTask {
+  file: string;
+  error: string;
+}
+
+/** Well-formed task docs, plus any files that failed to parse. */
+export interface TaskListing {
+  docs: TaskDoc[];
+  skipped: SkippedTask[];
+}
+
+/**
+ * Read + parse every task file, isolating each in its own try/catch so a single
+ * corrupt file is skipped (and reported in `skipped`) instead of throwing and
+ * hiding the whole board. Docs are sorted by id (filename order). Never throws
+ * for a bad file — only for an unreadable tasks dir, which is a real fault.
+ */
+export function listTasksWithDiagnostics(store: TaskStore): TaskListing {
+  if (!existsSync(store.tasksDir)) return { docs: [], skipped: [] };
   const pattern = new RegExp(`^${escapeRegExp(store.config.idPrefix)}-\\d+\\.md$`);
   const docs: TaskDoc[] = [];
+  const skipped: SkippedTask[] = [];
   for (const name of readdirSync(store.tasksDir).toSorted()) {
     if (!pattern.test(name)) continue;
-    docs.push(parseTask(readFileSync(join(store.tasksDir, name), "utf8")));
+    try {
+      docs.push(parseTask(readFileSync(join(store.tasksDir, name), "utf8")));
+    } catch (error) {
+      skipped.push({ file: name, error: (error as Error).message });
+    }
   }
-  return docs;
+  return { docs, skipped };
+}
+
+/** All well-formed task files (`<prefix>-N.md`), parsed, sorted by id; corrupt files skipped. */
+export function listTasks(store: TaskStore): TaskDoc[] {
+  return listTasksWithDiagnostics(store).docs;
 }
 
 export function readTask(store: TaskStore, id: string): TaskDoc {
