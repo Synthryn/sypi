@@ -1,12 +1,14 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import {
   activeProfile,
+  currentProfileWatcher,
   isEnabled,
   listProfiles,
   onProfileChange,
   readProfile,
+  resetProfileWatch,
   rulesetFor,
   setActiveProfile,
   writeProfile,
@@ -69,6 +71,35 @@ describe("core/profile", () => {
     setActiveProfile("a");
     const seen: string[] = [];
     const off = onProfileChange((name) => seen.push(name));
+    setActiveProfile("b");
+    expect(seen).toContain("b");
+    off();
+  });
+});
+
+describe("core/profile watch resilience", () => {
+  afterEach(() => {
+    resetProfileWatch();
+  });
+
+  it("survives a watcher 'error' event and keeps notifying in-process", () => {
+    createHarness();
+    writeProfile({ name: "a" });
+    writeProfile({ name: "b" });
+    setActiveProfile("a"); // writes state.json so the watcher can arm
+    resetProfileWatch(); // drop any watcher leaked by earlier tests
+
+    const seen: string[] = [];
+    const off = onProfileChange((name) => seen.push(name));
+    const watcher = currentProfileWatcher();
+    expect(watcher).toBeDefined();
+
+    // An emitted watch error (file replaced/removed) must not throw and must
+    // drop the watcher rather than crash the process.
+    expect(() => watcher?.emit("error", new Error("watch boom"))).not.toThrow();
+    expect(currentProfileWatcher()).toBeUndefined();
+
+    // In-process switches still notify after the watch error.
     setActiveProfile("b");
     expect(seen).toContain("b");
     off();

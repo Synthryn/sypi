@@ -18,6 +18,15 @@ function fakeUsageFetch(counter: { calls: number }): typeof fetch {
   };
 }
 
+/** A fetch that never resolves on its own — it only rejects once its signal aborts. */
+function hangingUsageFetch(counter: { calls: number }): typeof fetch {
+  return (_input, init) =>
+    new Promise<Response>((_resolve, reject) => {
+      counter.calls += 1;
+      init?.signal?.addEventListener("abort", () => reject(new Error("aborted")));
+    });
+}
+
 describe("core/usage", () => {
   beforeEach(() => {
     clearUsageCache();
@@ -47,6 +56,31 @@ describe("core/usage", () => {
     await getUsage("anthropic", options);
     expect(counter.calls).toBe(1);
     clock += 61_000;
+    await getUsage("anthropic", options);
+    expect(counter.calls).toBe(2);
+  });
+
+  it("aborts a hung usage fetch on timeout and negative-caches the failure", async () => {
+    const counter = { calls: 0 };
+    let clock = 5_000_000;
+    const options = {
+      accessToken: "tok",
+      fetchImpl: hangingUsageFetch(counter),
+      now: () => clock,
+      timeoutMs: 20,
+    };
+
+    // The endpoint hangs; the abort timeout fires and getUsage fails soft.
+    expect(await getUsage("anthropic", options)).toBeUndefined();
+    expect(counter.calls).toBe(1);
+
+    // Within the negative-cache window, no second network call is made.
+    clock += 10_000;
+    expect(await getUsage("anthropic", options)).toBeUndefined();
+    expect(counter.calls).toBe(1);
+
+    // Once the negative-cache window lapses, it retries.
+    clock += 60_000;
     await getUsage("anthropic", options);
     expect(counter.calls).toBe(2);
   });

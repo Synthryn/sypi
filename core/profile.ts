@@ -261,6 +261,28 @@ function notifyProfileChange(name: string): void {
   for (const listener of listeners) listener(name);
 }
 
+/** Close and drop the state.json watcher; in-process notifications still work. */
+function stopWatching(): void {
+  try {
+    watcher?.close();
+  } catch {
+    // closing an already-broken watcher is best-effort
+  }
+  watcher = undefined;
+}
+
+/** Tear down the watcher, listeners, and cached name (tests). */
+export function resetProfileWatch(): void {
+  stopWatching();
+  listeners.clear();
+  lastSeen = undefined;
+}
+
+/** The live state.json watcher, if armed (tests). */
+export function currentProfileWatcher(): FSWatcher | undefined {
+  return watcher;
+}
+
 /**
  * Subscribe to profile switches. In-process switches fire synchronously;
  * external writes to state.json are picked up via fs.watch. Returns an
@@ -275,6 +297,10 @@ export function onProfileChange(listener: ProfileListener): () => void {
       watcher = watch(statePath(), () => {
         notifyProfileChange(activeProfile());
       });
+      // A watch error (state.json replaced/removed on some platforms) would
+      // throw uncaught without this listener; drop the watcher and degrade to
+      // in-process notifications instead of crashing. A later subscribe re-arms.
+      watcher.on("error", stopWatching);
       watcher.unref();
     } catch {
       // state.json may not exist yet; in-process notifications still work
