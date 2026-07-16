@@ -100,6 +100,23 @@ describe("transformCommand", () => {
     expect(transformCommand("git status")).toBe("rtk git status");
   });
 
+  it("does not let the built-in NORTK bypass leak when a custom prefix is set", () => {
+    const h = createHarness();
+    writeProfile({ name: "personal", rtk: { bypassPrefix: "SKIPRTK" } });
+
+    // NORTK is no longer the configured escape hatch: it must be proxied, not
+    // run raw and unlogged.
+    expect(transformCommand("NORTK git status")).toBe("rtk NORTK git status");
+    expect(existsSync(bypassLogPath(h.home))).toBe(false);
+
+    // A stale-NORTK pipeline still stays raw (rtk never wraps pipelines).
+    expect(transformCommand("NORTK git status | head")).toBe("NORTK git status | head");
+
+    // The configured prefix still bypasses and logs.
+    expect(transformCommand("SKIPRTK git push")).toBe("git push");
+    expect(readFileSync(bypassLogPath(h.home), "utf8")).toContain("git push");
+  });
+
   it("uses a profile's custom binary as the wrap prefix", () => {
     createHarness();
     writeProfile({ name: "personal", rtk: { binary: "rtkx" } });
