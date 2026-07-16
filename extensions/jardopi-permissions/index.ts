@@ -435,6 +435,13 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
       if (isSubagent && hits.length === 0) return undefined;
       return { block: true, reason: headlessReason(hits) };
     }
+    // A read-only tool that trips no semantic guard never needs a prompt — this
+    // is the interactive twin of the subagent read collapse above. Without it, a
+    // ruleset that merely defaults to "ask" (empty, or resolved to a profile
+    // whose ruleset is missing/unmapped) makes plain ls/find/grep/read prompt
+    // every time (T-161). Explicit allow/deny already returned earlier, so this
+    // only ever short-circuits an unmatched ask on a harmless read.
+    if (hits.length === 0 && isReadOnlyTool(query.tool)) return undefined;
     const title =
       hits.length > 0
         ? ` DANGEROUS — ${hits.map((h) => h.reason).join("; ")}. Allow ${describeQuery(query)}?`

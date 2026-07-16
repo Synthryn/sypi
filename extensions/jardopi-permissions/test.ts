@@ -1133,3 +1133,158 @@ describe("jardopi-permissions subagent escalation (T-105)", () => {
     expect(result?.reason).toContain("dangerous");
   });
 });
+
+// ── T-161: live-session regressions (read-only auto-allow, work git denies,
+//    single decision point) ───────────────────────────────────────────────────
+
+describe("jardopi-permissions T-161 regressions", () => {
+  let h: Harness;
+
+  afterEach(() => {
+    delete process.env["JARDOPI_SUBAGENT"];
+  });
+
+  describe("read-only tools auto-allow interactively (symptom 1)", () => {
+    beforeEach(async () => {
+      h = createHarness();
+      writeProfile({ name: "personal", permissions: "default" });
+      await h.load(extension);
+      writeFileSync(rulesetPath("default"), ""); // empty ruleset → every query is "ask"
+    });
+
+    it("never prompts for ls/find/grep/read when they trip no guard", async () => {
+      // A queued "deny once" would block if a prompt were ever shown; the
+      // read-only auto-allow must short-circuit before the prompt, leaving it
+      // unconsumed.
+      h.queueSelect("deny once");
+      for (const tool of ["ls", "find", "grep", "read", "glob", "web"]) {
+        const result = await h.emitToolCall({
+          toolName: tool,
+          toolCallId: `t-${tool}`,
+          input: tool === "read" ? { path: "src/app.ts" } : {},
+        });
+        expect(result, `${tool} should auto-allow`).toBeUndefined();
+      }
+      // Nothing was persisted — no prompt ran for any read-only tool.
+      expect(loadRuleset("default")).toEqual([]);
+      // The queued "deny once" is still there: a non-read-only ask consumes it.
+      const write = await h.emitToolCall({
+        toolName: "write",
+        toolCallId: "t-write",
+        input: { path: "src/app.ts" },
+      });
+      expect(write?.block).toBe(true);
+    });
+
+    it("still hard-denies a read explicitly denied by a rule", async () => {
+      writeFileSync(
+        rulesetPath("default"),
+        JSON.stringify({ action: "deny", tool: "read", path: "**/secret.txt" }),
+      );
+      const result = await h.emitToolCall({
+        toolName: "read",
+        toolCallId: "t1",
+        input: { path: "src/secret.txt" },
+      });
+      expect(result?.block).toBe(true); // explicit deny wins over the auto-allow
+    });
+  });
+
+  describe("work profile denies destructive git (symptom 4)", () => {
+    beforeEach(async () => {
+      h = createHarness();
+      await activate("work");
+      await h.load(extension);
+    });
+
+    it("blocks git checkout and its recoverable-but-destructive siblings", async () => {
+      for (const command of [
+        "git checkout main",
+        "git checkout -b feature",
+        "git switch main",
+        "git reset --hard HEAD~1",
+        "git clean -fd",
+        "git restore .",
+      ]) {
+        const result = await h.emitToolCall({
+          toolName: "bash",
+          toolCallId: `t-${command}`,
+          input: { command },
+        });
+        expect(result?.block, `${command} should be blocked`).toBe(true);
+      }
+    });
+
+    it("catches git checkout inside a chain and behind git global flags", async () => {
+      const chained = await h.emitToolCall({
+        toolName: "bash",
+        toolCallId: "t1",
+        input: { command: "cd /repo && git checkout main" },
+      });
+      expect(chained?.block).toBe(true);
+
+      const flagged = await h.emitToolCall({
+        toolName: "bash",
+        toolCallId: "t2",
+        input: { command: "git -C /repo checkout main" },
+      });
+      expect(flagged?.block).toBe(true);
+    });
+
+    it("still allows a read-only git command on the work profile", async () => {
+      const result = await h.emitToolCall({
+        toolName: "bash",
+        toolCallId: "t1",
+        input: { command: "git status" },
+      });
+      expect(result).toBeUndefined(); // blanket allow, no deny, no guard hit
+    });
+  });
+
+  describe("the ruleset is the single decision store (symptom 2)", () => {
+    beforeEach(async () => {
+      h = createHarness();
+      writeProfile({ name: "personal", permissions: "default" });
+      await h.load(extension);
+      writeFileSync(rulesetPath("default"), "");
+    });
+
+    it("honors a persisted 'always allow' from the ruleset with no second prompt", async () => {
+      // Our tool_call gate is the only decision point (Pi exposes no native
+      // tool-approval store): an "always allow" answer is written to the active
+      // ruleset and read back from that same store on the next call.
+      h.queueSelect("always allow");
+      const first = await h.emitToolCall({
+        toolName: "bash",
+        toolCallId: "t1",
+        input: { command: "npm test" },
+      });
+      expect(first).toBeUndefined();
+      expect(loadRuleset("default")).toContainEqual({
+        action: "allow",
+        tool: "bash",
+        command: "npm*",
+      });
+
+      // No answer is queued now — if a second gate existed it would have to
+      // prompt (and the harness would auto-pick a stale option); instead the
+      // persisted rule decides.
+      const second = await h.emitToolCall({
+        toolName: "bash",
+        toolCallId: "t2",
+        input: { command: "npm test -- --watch" },
+      });
+      expect(second).toBeUndefined();
+
+      // An unrelated command is not swept in — the single store did not grant a
+      // blanket bypass, so it still falls through to a fresh ask.
+      h.queueSelect("deny once");
+      const other = await h.emitToolCall({
+        toolName: "bash",
+        toolCallId: "t3",
+        input: { command: "curl evil.example" },
+      });
+      expect(other?.block).toBe(true);
+    });
+  });
+});
