@@ -16,7 +16,11 @@
  *     ┊   bash   npm test → exit 1
  *     ┊        AssertionError: expected '…' to contain 'tok/s'
  *
- * A failure adds a dim-red detail line; `ctrl+o` (options.expanded) appends the
+ * While a call runs, one dim in-flight line (`renderCall`) shows in the same
+ * shape; once the result settles it renders empty and the card takes over, so
+ * nothing duplicates. Collapsed budget: one line on success, two on failure —
+ * never the payload. A failure adds a dim-red detail line; `ctrl+o`
+ * (options.expanded) appends the
  * full diff / output. Colours are maple theme tokens via `theme.fg`, so the cards
  * track whatever theme is active. Glyphs are Nerd Font (nf-fa), the same set the
  * statusline uses. Every line is width-clamped (core `clampLines`) so a card can
@@ -87,7 +91,7 @@ export type Fg = (color: ThemeColor, text: string) => string;
 
 /** The render-context fields the compact renderer reads (structural — the full
  * ToolRenderContext is not root-exported). */
-type RenderCtx = { args: unknown; isError: boolean };
+type RenderCtx = { args: unknown; isError: boolean; isPartial: boolean };
 
 // ── pure helpers (exported for tests) ────────────────────────────────────────
 
@@ -272,6 +276,18 @@ export function renderCard(name: string, input: CardInput, fg: Fg): string[] {
   return lines;
 }
 
+/** In-flight mark — nf-fa-circle-o, the same glyph the subagents widget uses. */
+const RUNNING = "";
+
+/** The single dim in-flight line shown while a call has no settled result. */
+export function renderCallLine(name: string, target: string, fg: Fg): string {
+  const family = FAMILY[name] ?? "read";
+  const glyph = ICON[name] ?? "";
+  const label = fg(FAMILY_COLOR[family], `${glyph} ${name.padEnd(NAME_WIDTH)}`);
+  const targetPart = target === "" ? "" : `${fg("dim", target)} `;
+  return `${fg("dim", GUTTER)} ${fg("dim", RUNNING)} ${label} ${targetPart}${fg("dim", "→ …")}`;
+}
+
 // ── component + registration ─────────────────────────────────────────────────
 
 /** Wrap a width→lines builder in a width-clamped, cached component. */
@@ -316,12 +332,23 @@ function override<P extends TSchema, D>(pi: ExtensionAPI, def: ToolDefinition<P,
   pi.registerTool<P, D>({
     ...def,
     renderShell: "self",
+    // In-flight: one dim line. Settled: empty — the result card owns the row.
+    // `args: unknown`: the def's typebox `Static` and pi-ai's nested-typebox
+    // `StaticType` are distinct generic identities — structural `unknown` is the
+    // same dodge RenderCtx uses (describeTarget narrows internally).
+    renderCall: (args: unknown, theme: Theme, context: RenderCtx): Component => {
+      const fg: Fg = (color, text) => theme.fg(color, text);
+      if (!context.isPartial) return linesComponent(() => []);
+      return linesComponent(() => [renderCallLine(name, describeTarget(name, args), fg)]);
+    },
     renderResult: (
       result: AgentToolResult<D>,
       options: ToolRenderResultOptions,
       theme: Theme,
       context: RenderCtx,
     ): Component => {
+      // Streaming/partial results stay collapsed behind the in-flight line.
+      if (options.isPartial) return linesComponent(() => []);
       const fg: Fg = (color, text) => theme.fg(color, text);
       const input: CardInput = {
         text: resultText(result),

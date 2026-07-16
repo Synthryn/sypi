@@ -9,6 +9,10 @@
  *   - command `/slop` — a Convention-A anchored board (`overlay:false`) listing
  *     the flagged items; a text readout in non-UI/subagent contexts.
  *
+ * Transcript rendering is compact (T-132): collapsed, the tool shows one
+ * summary line plus at most two flagged-item lines; `ctrl+o` expands to the
+ * full report. The content returned to the model is unchanged.
+ *
  * The ruleset is seeded, hand-editable JSON under `~/.pi/agent/jardopi/slop/`
  * (L10 clause 5): tuning a trope is a file edit, never a code change. The ~30
  * CSS/frontend tropes (`scope:'frontend'`) fire only on frontend files/repos, so
@@ -18,9 +22,17 @@ import { copyFileSync, existsSync, readdirSync, readFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { Type } from "typebox";
 import type { Static } from "typebox";
-import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
+import type {
+  AgentToolResult,
+  ExtensionAPI,
+  ExtensionCommandContext,
+  Theme,
+  ThemeColor,
+  ToolRenderResultOptions,
+} from "@earendil-works/pi-coding-agent";
 import { getSelectListTheme } from "@earendil-works/pi-coding-agent";
-import { boardWithSeparator } from "../../core/index.ts";
+import type { Component } from "@earendil-works/pi-tui";
+import { boardWithSeparator, clampLines } from "../../core/index.ts";
 import type { BoardItem, SlopBoardResult } from "./board.ts";
 import { createSlopBoard, renderSlopText } from "./board.ts";
 import { detectRepoFrontend, frontendGateOpen } from "./frontend.ts";
@@ -198,6 +210,123 @@ export function renderReportText(report: ScanReport): string {
   return lines.join("\n");
 }
 
+// ── compact transcript rendering (T-132) ─────────────────────────────────────
+//
+// Chat display only — the tool's returned content (what the model reads) is
+// untouched. Collapsed: one summary line plus at most two flagged-item lines;
+// `ctrl+o` expands to the full report text. Same gutter-card shape and Nerd
+// Font glyphs the repo already uses (no cross-extension import — L1).
+
+const GUTTER = "┊";
+const GLYPH_SCAN = ""; // nf-fa-search
+const MARK_CLEAN = ""; // nf-fa-check
+const MARK_HITS = ""; // nf-fa-exclamation-triangle
+const MARK_FAIL = ""; // nf-fa-times
+const MARK_RUNNING = ""; // nf-fa-circle-o
+const MAX_COLLAPSED_ITEMS = 2;
+
+/** A theme colouring function — `theme.fg`, or a test double. */
+export type Fg = (color: ThemeColor, text: string) => string;
+
+/** The render-context fields the renderer reads (structural — the full
+ * ToolRenderContext is not root-exported). */
+type RenderCtx = { isError: boolean; isPartial: boolean };
+
+/** First text block of a tool result, or "". */
+function firstText(result: AgentToolResult<unknown>): string {
+  for (const block of result.content) {
+    if (block.type === "text") return block.text;
+  }
+  return "";
+}
+
+/** The flagged-item fields the collapsed card shows. */
+interface FlaggedLine {
+  file: string;
+  line: number;
+  ruleId: string;
+}
+
+function isFlaggedLine(value: unknown): value is FlaggedLine {
+  if (typeof value !== "object" || value === null) return false;
+  const record = value as Record<string, unknown>;
+  return (
+    typeof record["file"] === "string" &&
+    typeof record["line"] === "number" &&
+    typeof record["ruleId"] === "string"
+  );
+}
+
+/** Narrow tool details back to the scan shape the card summarizes. */
+function scanDetails(details: unknown): { flagged: FlaggedLine[]; scanned: number } | undefined {
+  if (typeof details !== "object" || details === null) return undefined;
+  const record = details as Record<string, unknown>;
+  const flagged = record["flagged"];
+  if (!Array.isArray(flagged) || typeof record["scanned"] !== "number") return undefined;
+  return { flagged: flagged.filter(isFlaggedLine), scanned: record["scanned"] };
+}
+
+export interface SlopCardInput {
+  text: string;
+  details: unknown;
+  isError: boolean;
+  expanded: boolean;
+}
+
+/** The single dim in-flight line shown while a scan has no settled result. */
+export function renderSlopRunningLine(fg: Fg): string {
+  return `${fg("dim", GUTTER)} ${fg("dim", MARK_RUNNING)} ${fg("warning", `${GLYPH_SCAN} slop`)} ${fg("dim", "→ …")}`;
+}
+
+/** The compact transcript card for one settled `slop` result. */
+export function renderSlopCard(input: SlopCardInput, fg: Fg): string[] {
+  const gutter = fg("dim", GUTTER);
+  const label = fg("warning", `${GLYPH_SCAN} slop`);
+  const arrow = fg("dim", "→");
+  if (input.isError) {
+    const detail = input.text.split("\n")[0]?.trim() ?? "";
+    const shown = detail === "" ? "error" : detail;
+    return [`${gutter} ${fg("error", MARK_FAIL)} ${label} ${arrow} ${fg("error", shown)}`];
+  }
+  const scanInfo = scanDetails(input.details);
+  const hits = scanInfo?.flagged.length ?? 0;
+  const mark = hits > 0 ? fg("warning", MARK_HITS) : fg("success", MARK_CLEAN);
+  const summary =
+    scanInfo === undefined
+      ? fg("success", input.text.split("\n")[0]?.trim() ?? "done")
+      : hits > 0
+        ? fg("warning", `${hits} slop hit(s) across ${scanInfo.scanned} file(s)`)
+        : fg("success", `no slop across ${scanInfo.scanned} file(s)`);
+  const lines = [`${gutter} ${mark} ${label} ${arrow} ${summary}`];
+  const indent = `${gutter}    `;
+  if (input.expanded) {
+    for (const line of input.text.replace(/\s+$/, "").split("\n")) {
+      lines.push(`${indent}${fg("toolOutput", line)}`);
+    }
+    return lines;
+  }
+  for (const item of (scanInfo?.flagged ?? []).slice(0, MAX_COLLAPSED_ITEMS)) {
+    lines.push(`${indent}${fg("dim", `${item.file}:${item.line} [${item.ruleId}]`)}`);
+  }
+  return lines;
+}
+
+/** Width-clamped, cached line component (same shape jardopi-tools uses). */
+function linesComponent(build: () => string[]): Component {
+  let cache: { width: number; lines: string[] } | undefined;
+  return {
+    render(width: number): string[] {
+      if (cache === undefined || cache.width !== width) {
+        cache = { width, lines: clampLines(build(), width) };
+      }
+      return cache.lines;
+    },
+    invalidate(): void {
+      cache = undefined;
+    },
+  };
+}
+
 /** Parse `/slop [--diff] [paths…]` into scan params. */
 function parseCommandArgs(args: string): Params {
   const parts = args
@@ -264,6 +393,28 @@ export function buildSlop(deps: SlopDeps): (pi: ExtensionAPI) => void {
       label: "Slop",
       description: DESCRIPTION,
       parameters,
+      renderShell: "self",
+      // In-flight: one dim line. Settled: empty — the result card owns the row.
+      renderCall(_args: Params, theme: Theme, context: RenderCtx): Component {
+        const fg: Fg = (color, text) => theme.fg(color, text);
+        if (!context.isPartial) return linesComponent(() => []);
+        return linesComponent(() => [renderSlopRunningLine(fg)]);
+      },
+      renderResult(
+        result: AgentToolResult<unknown>,
+        options: ToolRenderResultOptions,
+        theme: Theme,
+        context: RenderCtx,
+      ): Component {
+        const fg: Fg = (color, text) => theme.fg(color, text);
+        const input: SlopCardInput = {
+          text: firstText(result),
+          details: result.details,
+          isError: context.isError,
+          expanded: options.expanded,
+        };
+        return linesComponent(() => renderSlopCard(input, fg));
+      },
       async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
         try {
           const report = await runScan(deps, ctx.cwd, params);

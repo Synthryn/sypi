@@ -26,8 +26,15 @@ import {
   scanFile,
   shouldSkipPath,
 } from "./scan.ts";
-import type { ScanReport, SlopDeps } from "./index.ts";
-import jardopiSlop, { buildFixTask, buildSlop, renderReportText, runScan } from "./index.ts";
+import type { Fg, ScanReport, SlopDeps } from "./index.ts";
+import jardopiSlop, {
+  buildFixTask,
+  buildSlop,
+  renderReportText,
+  renderSlopCard,
+  runScan,
+} from "./index.ts";
+import { visibleWidth } from "../../core/index.ts";
 
 /** The canonical seeded ruleset (bundled scope only). */
 const BUNDLED = loadRulesFromDirs([bundledRulesDir()]).rules;
@@ -438,6 +445,119 @@ describe("command board", () => {
     const text = renderReportText(report);
     expect(text).toContain("lorem-ipsum");
     expect(text.toLowerCase()).toContain("fix");
+  });
+});
+
+const fg: Fg = (color, text) => `«${color}:${text}»`;
+const untag = (s: string): string => s.replace(/«[^:]*:/g, "").replace(/»/g, "");
+
+describe("compact tool rendering (T-132)", () => {
+  type RenderCtxLike = { isError: boolean; isPartial: boolean };
+  type RenderSurface = {
+    renderCall: (
+      a: unknown,
+      t: { fg: Fg },
+      c: RenderCtxLike,
+    ) => { render: (w: number) => string[] };
+    renderResult: (
+      r: { content: unknown; details: unknown },
+      o: { expanded: boolean; isPartial: boolean },
+      t: { fg: Fg },
+      c: RenderCtxLike,
+    ) => { render: (w: number) => string[] };
+  };
+
+  /** A scan with several hits in one file, plus the deps to re-run it. */
+  async function scanFixture(): Promise<{
+    h: ReturnType<typeof createHarness>;
+    deps: SlopDeps;
+    result: ToolResultLike;
+  }> {
+    const h = createHarness();
+    const deps = memDeps({
+      [join(h.cwd, "x.ts")]: "lorem ipsum\nlorem ipsum\nlorem ipsum\nlorem ipsum",
+    });
+    await h.load(buildSlop(deps));
+    const result = await h.callTool("slop", { op: "scan" });
+    return { h, deps, result };
+  }
+
+  it("collapsed: at most 3 lines — summary plus up to two flagged items", async () => {
+    const { h, result } = await scanFixture();
+    const rr = (h.tools.get("slop") as unknown as RenderSurface).renderResult;
+    const comp = rr(
+      { content: result.content, details: result.details },
+      { expanded: false, isPartial: false },
+      { fg },
+      { isError: false, isPartial: false },
+    );
+    const lines = comp.render(400);
+    expect(lines.length).toBeLessThanOrEqual(3);
+    expect(untag(lines[0] ?? "")).toContain("slop hit(s) across 1 file(s)");
+    expect(untag(lines[1] ?? "")).toContain("x.ts:1 [lorem-ipsum]");
+    // width-clamped: never overflows even when the marker fg inflates width
+    for (const line of comp.render(30)) expect(visibleWidth(line)).toBeLessThanOrEqual(30);
+  });
+
+  it("expanded: the full report text; returned content stays unchanged", async () => {
+    const { h, deps, result } = await scanFixture();
+    // What the model sees is still the complete report, byte-identical.
+    const expected = renderReportText(await runScan(deps, h.cwd, { op: "scan" }));
+    expect(result.content[0]?.text).toBe(expected);
+    const rr = (h.tools.get("slop") as unknown as RenderSurface).renderResult;
+    const comp = rr(
+      { content: result.content, details: result.details },
+      { expanded: true, isPartial: false },
+      { fg },
+      { isError: false, isPartial: false },
+    );
+    const lines = comp.render(1000);
+    expect(lines.length).toBeGreaterThan(3);
+    const body = lines.map(untag).join("\n");
+    expect(body).toContain("Fix guidance:");
+    expect(body).toContain("x.ts:4 [lorem-ipsum]");
+  });
+
+  it("zero hits collapse to a clean one-liner", () => {
+    const details = {
+      op: "scan",
+      scanned: 7,
+      flagged: [],
+      rules: [],
+      agentGuidance: [],
+      diagnostics: [],
+    };
+    const lines = renderSlopCard(
+      {
+        text: "No machine-detectable slop across 7 file(s).",
+        details,
+        isError: false,
+        expanded: false,
+      },
+      fg,
+    );
+    expect(lines).toHaveLength(1);
+    expect(untag(lines[0] ?? "")).toContain("no slop across 7 file(s)");
+  });
+
+  it("an error result collapses to one error line", () => {
+    const lines = renderSlopCard(
+      { text: "slop: boom", details: { op: "scan" }, isError: true, expanded: false },
+      fg,
+    );
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain("«error:slop: boom»");
+  });
+
+  it("renderCall: one dim line while running, none once settled", async () => {
+    const h = createHarness();
+    await h.load(jardopiSlop);
+    const rc = (h.tools.get("slop") as unknown as RenderSurface).renderCall;
+    const running = rc({ op: "scan" }, { fg }, { isError: false, isPartial: true });
+    expect(running.render(400)).toHaveLength(1);
+    expect(untag(running.render(400)[0] ?? "")).toContain("slop");
+    const settled = rc({ op: "scan" }, { fg }, { isError: false, isPartial: false });
+    expect(settled.render(400)).toHaveLength(0);
   });
 });
 

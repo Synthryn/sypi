@@ -3,6 +3,7 @@ import { visibleWidth } from "../../core/index.ts";
 import { createHarness } from "../../test/harness.ts";
 import extension, {
   describeTarget,
+  renderCallLine,
   renderCard,
   resultText,
   SKIP,
@@ -69,6 +70,74 @@ describe("renderCard — hybrid layout", () => {
     );
     expect(body).toContain("«dim:$ echo hi»");
     expect(body).toContain("«toolOutput:hello»");
+  });
+
+  it("collapses a 100-line success payload to exactly one line (T-132 budget)", () => {
+    const big = Array.from({ length: 100 }, (_, i) => `line ${i}`).join("\n");
+    expect(card("bash", { text: big, target: "npm test" })).toHaveLength(1);
+    expect(card("read", { text: big, target: "x.ts" })).toHaveLength(1);
+  });
+
+  it("expanded appends every payload line after the header", () => {
+    const big = Array.from({ length: 20 }, (_, i) => `line ${i}`).join("\n");
+    const lines = card("read", { text: big, target: "x.ts", expanded: true });
+    expect(lines).toHaveLength(1 + 20);
+    expect(untag(lines[20] ?? "")).toContain("line 19");
+  });
+});
+
+type RenderCtxLike = { args: unknown; isError: boolean; isPartial: boolean };
+const ctxLike = (over: Partial<RenderCtxLike>): RenderCtxLike => ({
+  args: {},
+  isError: false,
+  isPartial: false,
+  ...over,
+});
+
+describe("in-flight rendering (T-132)", () => {
+  type RenderSurface = {
+    renderCall: (
+      a: unknown,
+      t: { fg: Fg },
+      c: RenderCtxLike,
+    ) => { render: (w: number) => string[] };
+    renderResult: (
+      r: { content: { type: string; text: string }[] },
+      o: { expanded: boolean; isPartial: boolean },
+      t: { fg: Fg },
+      c: RenderCtxLike,
+    ) => { render: (w: number) => string[] };
+  };
+
+  it("renderCallLine is a single dim line naming the tool and target", () => {
+    const line = renderCallLine("bash", "npm test", fg);
+    expect(line).not.toContain("\n");
+    expect(untag(line)).toContain("bash");
+    expect(untag(line)).toContain("npm test");
+  });
+
+  it("renderCall shows one line while partial and nothing once settled", async () => {
+    const h = createHarness();
+    await h.load(extension);
+    const rc = (h.tools.get("bash") as unknown as RenderSurface).renderCall;
+    const running = rc({ command: "npm test" }, { fg }, ctxLike({ isPartial: true }));
+    expect(running.render(400)).toHaveLength(1);
+    expect(untag(running.render(400)[0] ?? "")).toContain("npm test");
+    const settled = rc({ command: "npm test" }, { fg }, ctxLike({ isPartial: false }));
+    expect(settled.render(400)).toHaveLength(0);
+  });
+
+  it("a partial/streaming result renders nothing (the in-flight line owns the row)", async () => {
+    const h = createHarness();
+    await h.load(extension);
+    const rr = (h.tools.get("bash") as unknown as RenderSurface).renderResult;
+    const comp = rr(
+      { content: [{ type: "text", text: "partial output" }] },
+      { expanded: false, isPartial: true },
+      { fg },
+      ctxLike({ isPartial: true }),
+    );
+    expect(comp.render(400)).toHaveLength(0);
   });
 });
 
