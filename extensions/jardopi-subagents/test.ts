@@ -45,6 +45,7 @@ import {
   PERM_REPLY,
   PERM_REQUEST,
 } from "./channel.ts";
+import { extractAssistantText } from "./drilldown.ts";
 import {
   ALIAS_MODELS,
   enforceReviewerRule,
@@ -75,6 +76,7 @@ import {
 import extension, {
   ACTIVE_ENTRY,
   type AgentAction,
+  allowedToolsFor,
   applyPersonaReal,
   buildAgentRows,
   buildChildPrompt,
@@ -2549,6 +2551,7 @@ describe("subagents worktree merge/prune — real git (T-121)", () => {
         const record = isolatedRecord(wt);
         const result = await mergeWorktreeReal(record, repo);
         expect(result.ok).toBe(true);
+        expect(result.noop).toBeUndefined(); // a real merge is never a no-op
         // Both edits landed in the MAIN working tree.
         expect(readFileSync(join(repo, "a.txt"), "utf8")).toContain("agent edit");
         expect(readFileSync(join(repo, "b.txt"), "utf8")).toBe("new file\n");
@@ -2604,6 +2607,8 @@ describe("subagents worktree merge/prune — real git (T-121)", () => {
       // No edits in the worktree.
       const result = await mergeWorktreeReal(isolatedRecord(wt), repo);
       expect(result.ok).toBe(true);
+      // T-130: the empty patch is reported honestly, never as a real merge.
+      expect(result.noop).toBe(true);
     } finally {
       rmSync(repo, { recursive: true, force: true });
     }
@@ -2652,5 +2657,301 @@ describe("delegate gate over the real roster (T-127/T-128)", () => {
       expect(tools.length).toBeGreaterThan(0); // --tools always present
       expect(tools.includes("agent")).toBe(id === "orchestrator");
     }
+  });
+});
+
+// ── T-130: result capture, live summary, merge honesty, become allowlist ─────
+
+describe("subagents allowedToolsFor (T-130)", () => {
+  it("shares childArgs semantics: declared list, default fallback, delegate gate", () => {
+    // Declared tools pass through untouched.
+    expect(
+      allowedToolsFor({ name: "x", description: "", prompt: "p", tools: ["read", "edit"] }),
+    ).toEqual(["read", "edit"]);
+    // No tools (or an empty list): the read-only default, never the full set.
+    expect(allowedToolsFor({ name: "x", description: "", prompt: "p" })).toEqual([
+      "read",
+      "grep",
+      "find",
+      "ls",
+    ]);
+    expect(allowedToolsFor({ name: "x", description: "", prompt: "p", tools: [] })).toEqual([
+      "read",
+      "grep",
+      "find",
+      "ls",
+    ]);
+    // agent survives only under delegate: true.
+    expect(
+      allowedToolsFor({
+        name: "x",
+        description: "",
+        prompt: "p",
+        delegate: true,
+        tools: ["read", "agent"],
+      }),
+    ).toEqual(["read", "agent"]);
+    expect(
+      allowedToolsFor({ name: "x", description: "", prompt: "p", tools: ["agent", "read"] }),
+    ).toEqual(["read"]);
+    // Stripping the only entry falls back to the default set, never empty.
+    expect(allowedToolsFor({ name: "x", description: "", prompt: "p", tools: ["agent"] })).toEqual([
+      "read",
+      "grep",
+      "find",
+      "ls",
+    ]);
+    // childArgs rides the same helper — the argv allowlist can never diverge.
+    const def: AgentDef = { name: "x", description: "", prompt: "p", tools: ["agent", "read"] };
+    expect(childArgs(def)).toEqual(["--tools", allowedToolsFor(def).join(",")]);
+  });
+});
+
+describe("subagents final-answer capture (T-130)", () => {
+  it("extractAssistantText joins text blocks and ignores non-answer shapes", () => {
+    expect(
+      extractAssistantText(
+        '{"type":"message_end","message":{"role":"assistant","content":' +
+          '[{"type":"text","text":"a"},{"type":"toolCall","name":"read"},{"type":"text","text":"b"}]}}',
+      ),
+    ).toBe("a\nb");
+    expect(extractAssistantText('{"type":"session","version":3,"id":"x"}')).toBeUndefined();
+    expect(extractAssistantText("not json")).toBeUndefined();
+    expect(extractAssistantText("")).toBeUndefined();
+    // A tool-call-only assistant message carries no answer text.
+    expect(
+      extractAssistantText(
+        '{"type":"message_end","message":{"role":"assistant","content":[{"type":"toolCall","name":"read"}]}}',
+      ),
+    ).toBeUndefined();
+  });
+
+  // Spawns a real OS child; generous ceiling absorbs worst-case scheduler
+  // starvation under the full parallel suite (the work itself is sub-second).
+  it(
+    "captures the LAST assistant text from the child's JSON stream",
+    { timeout: 60000 },
+    async () => {
+      const dir = mkdtempSync(join(tmpdir(), "jardopi-subagent-result-"));
+      const emitted = [
+        '{"type":"session","version":3,"id":"x","cwd":"/"}',
+        '{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"working on it"}]}}',
+        '{"type":"message_end","message":{"role":"assistant","content":[{"type":"toolCall","id":"t1","name":"read","arguments":{"path":"a.ts"}}]}}',
+        '{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"FINAL: the answer is 42"}]}}',
+        '{"type":"agent_end","messages":[]}',
+      ];
+      const script = join(dir, "emit.sh");
+      const body = emitted.map((line) => `printf '%s\\n' '${line}'`).join("\n");
+      writeFileSync(script, `#!/bin/sh\ncat > /dev/null\n${body}\n`, { mode: 0o755 });
+      const previous = process.env["JARDOPI_SUBAGENT_CMD"];
+      process.env["JARDOPI_SUBAGENT_CMD"] = script;
+      try {
+        const handle = launchChild(
+          {
+            id: "a",
+            name: "reviewer",
+            task: "t",
+            worktree: dir,
+            status: "running",
+            summary: "s",
+            startedAt: 0,
+          },
+          { name: "reviewer", description: "", prompt: "p" },
+        );
+        const outcome = await handle.wait;
+        expect(outcome.ok).toBe(true);
+        expect(outcome.result).toBe("FINAL: the answer is 42");
+      } finally {
+        if (previous === undefined) delete process.env["JARDOPI_SUBAGENT_CMD"];
+        else process.env["JARDOPI_SUBAGENT_CMD"] = previous;
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  );
+
+  function resultWiring(result: string): SubagentWiring {
+    return {
+      loadDefs: () => new Map([["reviewer", parseAgentDef(DEF_MD, "reviewer")]]),
+      managerFor: (cwd, onPill) =>
+        new AgentManager({
+          repoRoot: cwd,
+          worktreeRoot: `${cwd}/.wt`,
+          git: async () => {},
+          launch: () => ({ wait: Promise.resolve({ ok: true, result }), cancel: () => {} }),
+          summarize: async () => "working",
+          now: () => 0,
+          idFor: (ordinal) => `agent-${ordinal + 1}`,
+          onChange: (records) => onPill(renderPill(records)),
+        }),
+    };
+  }
+
+  it("op:status of a done agent returns the full result; op:list hints at it", async () => {
+    const h = createHarness();
+    registerSubagents(h.pi, resultWiring("Fixed the bug in manager.ts\nDetails follow here."));
+    await h.callTool("agent", { op: "spawn", name: "reviewer", task: "t" });
+    await tick();
+    const status = await h.callTool("agent", { op: "status", id: "agent-1" });
+    expect(status.content[0]?.text).toContain("[done]");
+    expect(status.content[0]?.text).toContain("--- result ---");
+    expect(status.content[0]?.text).toContain("Fixed the bug in manager.ts\nDetails follow here.");
+    const list = await h.callTool("agent", { op: "list" });
+    expect(list.content[0]?.text).toContain("(op:status agent-1 for result)");
+  });
+});
+
+describe("subagents live summary (T-130)", () => {
+  it("tail lines drive the rolling summary off 'starting' (truncated)", async () => {
+    const fake = fakeManagerDeps();
+    const manager = new AgentManager(fake.deps);
+    const record = await manager.spawn(parseAgentDef(DEF_MD, "reviewer"), "t");
+    expect(record.summary).toBe("starting");
+    manager.appendTail("agent-1", ["reading manager.ts"]);
+    expect(manager.status("agent-1")?.summary).toBe("reading manager.ts");
+    manager.appendTail("agent-1", ["x".repeat(80)]);
+    const summary = manager.status("agent-1")?.summary ?? "";
+    expect(summary.length).toBe(48);
+    expect(summary.endsWith("…")).toBe(true);
+  });
+
+  it("finish stores the result and summarizes its first line", async () => {
+    const deps: ManagerDeps = {
+      repoRoot: "/repo",
+      worktreeRoot: "/repo/.wt",
+      git: async () => {},
+      launch: () => ({
+        wait: Promise.resolve({ ok: true, result: "Renamed the flag everywhere\nfull detail" }),
+        cancel: () => {},
+      }),
+      summarize: async () => "working",
+      now: () => 0,
+      idFor: (ordinal) => `agent-${ordinal + 1}`,
+      onChange: () => {},
+    };
+    const manager = new AgentManager(deps);
+    await manager.spawn(parseAgentDef(DEF_MD, "reviewer"), "t");
+    await tick();
+    const record = manager.status("agent-1");
+    expect(record?.status).toBe("done");
+    expect(record?.result).toBe("Renamed the flag everywhere\nfull detail");
+    expect(record?.summary).toBe("Renamed the flag everywhere");
+  });
+});
+
+describe("subagents merge no-op honesty (T-130)", () => {
+  it("says nothing-to-merge for an empty patch, still pruning the worktree", async () => {
+    const h = createHarness();
+    const prunes: string[] = [];
+    const wiring: SubagentWiring = {
+      loadDefs: () => new Map([["reviewer", parseAgentDef(DEF_MD, "reviewer")]]),
+      managerFor: (cwd, onPill) =>
+        new AgentManager({
+          repoRoot: cwd,
+          worktreeRoot: `${cwd}/.wt`,
+          git: async () => {},
+          launch: () => ({ wait: Promise.resolve({ ok: true }), cancel: () => {} }),
+          summarize: async () => "working",
+          now: () => 0,
+          idFor: (ordinal) => `agent-${ordinal + 1}`,
+          mergeWorktree: async () => ({ ok: true, noop: true }),
+          pruneWorktree: async (record) => {
+            prunes.push(record.id);
+          },
+          onChange: (records) => onPill(renderPill(records)),
+        }),
+    };
+    registerSubagents(h.pi, wiring);
+    await h.callTool("agent", { op: "spawn", name: "reviewer", task: "t", worktree: true });
+    await tick();
+    const merged = await h.callTool("agent", { op: "merge", id: "agent-1" });
+    expect(merged.isError).toBeFalsy();
+    expect(merged.content[0]?.text).toBe(
+      "agent-1 made no changes — nothing to merge (worktree pruned)",
+    );
+    expect(prunes).toEqual(["agent-1"]); // pruning behavior unchanged
+  });
+});
+
+/** The harness pi with setActiveTools captured (the harness stub is a no-op). */
+function toolCapturePi(h: Harness, calls: string[][]): ExtensionAPI {
+  return {
+    ...h.pi,
+    setActiveTools: (names: string[]): void => {
+      calls.push(names);
+    },
+  };
+}
+
+describe("subagents become applies the tool allowlist (T-130)", () => {
+  const QUICK_MD = "---\nname: quick\ndescription: small edits\ntools: [read, edit]\n---\none edit";
+  const ORCH_MD =
+    "---\nname: orchestrator\ndescription: leads\ndelegate: true\ntools: [read, agent]\n---\nlead";
+
+  function becomeWiring(): SubagentWiring {
+    return {
+      ...testWiring(),
+      loadDefs: () =>
+        new Map([
+          ["quick", parseAgentDef(QUICK_MD, "quick")],
+          ["orchestrator", parseAgentDef(ORCH_MD, "orchestrator")],
+        ]),
+    };
+  }
+
+  it("become quick restricts the live session to the def's tools and notifies", async () => {
+    const h = createHarness();
+    const calls: string[][] = [];
+    registerSubagents(toolCapturePi(h, calls), becomeWiring());
+    await h.commands.get("agents")?.handler("", pickerCtx(h, { kind: "use", name: "quick" }));
+    expect(calls).toEqual([["read", "edit"]]);
+    expect(
+      h.notifications.some((n) => n.message === "persona quick: tools restricted to read, edit"),
+    ).toBe(true);
+  });
+
+  it("become orchestrator (delegate) keeps the agent tool active", async () => {
+    const h = createHarness();
+    const calls: string[][] = [];
+    registerSubagents(toolCapturePi(h, calls), becomeWiring());
+    await h.commands
+      .get("agents")
+      ?.handler("", pickerCtx(h, { kind: "use", name: "orchestrator" }));
+    expect(calls).toEqual([["read", "agent"]]);
+  });
+
+  it("op:spawn fails with a friendly error after becoming a non-delegate persona", async () => {
+    const h = createHarness();
+    const calls: string[][] = [];
+    registerSubagents(toolCapturePi(h, calls), becomeWiring());
+    await h.commands.get("agents")?.handler("", pickerCtx(h, { kind: "use", name: "quick" }));
+    const result = await h.callTool("agent", { op: "spawn", name: "quick", task: "t" });
+    expect(result.isError).toBe(true);
+    expect(result.content[0]?.text).toBe(
+      "persona 'quick' cannot spawn subagents — its tools: read, edit",
+    );
+  });
+
+  it("spawns freely with no become at all, and after becoming the orchestrator", async () => {
+    const h = createHarness();
+    const calls: string[][] = [];
+    registerSubagents(toolCapturePi(h, calls), becomeWiring());
+    // Never become'd: the default main session spawns as today.
+    const plain = await h.callTool("agent", { op: "spawn", name: "quick", task: "t" });
+    expect(plain.isError).toBeFalsy();
+    await h.commands
+      .get("agents")
+      ?.handler("", pickerCtx(h, { kind: "use", name: "orchestrator" }));
+    const delegated = await h.callTool("agent", { op: "spawn", name: "quick", task: "t2" });
+    expect(delegated.isError).toBeFalsy();
+  });
+
+  it("session_start clears the become restriction gate", async () => {
+    const h = createHarness();
+    const calls: string[][] = [];
+    registerSubagents(toolCapturePi(h, calls), becomeWiring());
+    await h.commands.get("agents")?.handler("", pickerCtx(h, { kind: "use", name: "quick" }));
+    await h.emit("session_start", { type: "session_start", reason: "new" });
+    const result = await h.callTool("agent", { op: "spawn", name: "quick", task: "t" });
+    expect(result.isError).toBeFalsy();
   });
 });

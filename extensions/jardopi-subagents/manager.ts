@@ -23,6 +23,15 @@ export type AgentStatus = "running" | "needs-approval" | "done" | "failed";
 /** Recent activity lines kept per agent (the drill-in's live tail). */
 const TAIL_MAX = 40;
 
+/** Longest rolling summary kept on a record (the list/widget one-liner). */
+const SUMMARY_MAX = 48;
+
+/** One summary-sized line from arbitrary text: first line, flattened, capped. */
+function summaryLine(text: string): string {
+  const flat = (text.split("\n", 1)[0] ?? "").replace(/\s+/g, " ").trim();
+  return flat.length > SUMMARY_MAX ? `${flat.slice(0, SUMMARY_MAX - 1)}…` : flat;
+}
+
 export interface AgentRecord {
   id: string;
   name: string;
@@ -39,17 +48,22 @@ export interface AgentRecord {
   startedAt: number;
   /** Rolling readable activity (recent tool calls / text) fed by the launcher. */
   tail?: string[];
+  /** The child's captured final assistant text (bounded), set on finish (T-130). */
+  result?: string;
 }
 
 /** Outcome of a worktree merge/prune request (the orchestrator's tool result). */
 export interface MergeResult {
   ok: boolean;
   reason?: string;
+  /** True when a merge succeeded because there was nothing to merge (T-130). */
+  noop?: boolean;
 }
 
-/** A launched child; `wait` resolves when it exits. */
+/** A launched child; `wait` resolves when it exits, carrying the captured
+ *  final assistant answer when one was seen (T-130). */
 export interface AgentHandle {
-  wait: Promise<{ ok: boolean }>;
+  wait: Promise<{ ok: boolean; result?: string }>;
   cancel: () => void;
   /** Write a JSON-line message down the child's kept-open stdin (T-105). Absent
    *  on fakes / low-level launches with no reply pipe. */
@@ -162,15 +176,23 @@ export class AgentManager {
     );
     this.handles.set(id, handle);
     handle.wait
-      .then((result) => this.finish(id, result.ok ? "done" : "failed"))
+      .then((outcome) => this.finish(id, outcome.ok ? "done" : "failed", outcome.result))
       .catch(() => this.finish(id, "failed"));
     return record;
   }
 
-  private finish(id: string, status: AgentStatus): void {
+  private finish(id: string, status: AgentStatus, result?: string): void {
     const record = this.records.get(id);
     if (record === undefined) return;
     record.status = status;
+    if (result !== undefined) {
+      // T-130: keep the child's final answer — op:status serves it verbatim,
+      // and the summary becomes its first line so list/widget rows show the
+      // outcome instead of a stale "starting".
+      record.result = result;
+      const first = summaryLine(result);
+      if (first !== "") record.summary = first;
+    }
     this.handles.delete(id);
     this.emit();
     // Cancel prunes immediately (T-121): a cancelled isolated agent's worktree is
@@ -251,7 +273,9 @@ export class AgentManager {
     await this.deps.pruneWorktree?.(record);
     this.records.delete(id);
     this.emit();
-    return { ok: true };
+    // Propagate the merge outcome as-is so a no-op (empty patch) stays visible
+    // to the orchestrator instead of masquerading as a real merge (T-130).
+    return result;
   }
 
   /** Discard a finished isolated agent's worktree without merging (T-121). */
@@ -301,6 +325,13 @@ export class AgentManager {
     record.tail.push(...lines);
     if (record.tail.length > TAIL_MAX) {
       record.tail.splice(0, record.tail.length - TAIL_MAX);
+    }
+    // T-130: the rolling summary tracks real activity — the newest tail line
+    // replaces the spawn-time "starting" (heuristicSummary stays the fork seam).
+    const latest = record.tail[record.tail.length - 1];
+    if (latest !== undefined) {
+      const next = summaryLine(latest);
+      if (next !== "") record.summary = next;
     }
   }
 

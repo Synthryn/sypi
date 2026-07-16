@@ -3,7 +3,8 @@
  *
  * ONE `agent` tool (op: spawn|list|status) + a `/agents` keybind picker
  * (T-086): Enter "becomes" the hovered agent (the main session adopts its
- * model + effort + system-prompt persona; default `general`, surfaced in the
+ * model + effort + system-prompt persona + tool allowlist, T-130; default
+ * `general`, surfaced in the
  * statusline via the `jardopi.subagents.active` entry), `b` spawns it as a
  * background worktree child, `e` opens the hovered agent's editor directly, esc
  * closes. Each spawn
@@ -66,7 +67,7 @@ import {
   rosterDir,
 } from "./agentdefs.ts";
 import { createQuirkRegistry, readAuthMap } from "./auth.ts";
-import { createDrilldown, extractTailLines } from "./drilldown.ts";
+import { createDrilldown, extractAssistantText, extractTailLines } from "./drilldown.ts";
 import {
   type AgentHandle,
   AgentManager,
@@ -166,7 +167,9 @@ export async function mergeWorktreeReal(
   try {
     await gitRunner(["add", "-A"], record.worktree);
     const patch = await gitOut(["diff", "--cached", "--binary"], record.worktree);
-    if (patch.trim() === "") return { ok: true };
+    // Empty patch = the agent changed nothing; flag it so the tool message can
+    // say so instead of claiming a merge happened (T-130).
+    if (patch.trim() === "") return { ok: true, noop: true };
     const patchFile = join(stateDir("subagents"), `merge-${record.id}-${worktreeToken()}.patch`);
     writeFileSync(patchFile, patch);
     try {
@@ -205,6 +208,21 @@ export async function pruneWorktreeReal(record: AgentRecord, repoRoot: string): 
 export const DEFAULT_CHILD_TOOLS: readonly string[] = ["read", "grep", "find", "ls"];
 
 /**
+ * A def's effective tool allowlist — the ONE computation shared by the child
+ * argv (`childArgs`) and the live-session "become" restriction, so the two
+ * surfaces can never diverge (T-130): the declared `tools:` (or the read-only
+ * `DEFAULT_CHILD_TOOLS` when none), with `agent` stripped unless the def is
+ * `delegate: true` (T-122), and a list left empty by the strip falling back to
+ * the default set.
+ */
+export function allowedToolsFor(def: AgentDef): string[] {
+  const declared =
+    def.tools !== undefined && def.tools.length > 0 ? def.tools : DEFAULT_CHILD_TOOLS;
+  const allowed = def.delegate === true ? declared : declared.filter((tool) => tool !== "agent");
+  return [...(allowed.length > 0 ? allowed : DEFAULT_CHILD_TOOLS)];
+}
+
+/**
  * CLI argv carrying the resolved model + effort + tool allowlist to the child —
  * Pi's own `--model <provider>/<pattern>`, `--thinking <level>`, and `--tools
  * <name,name>` flags, so the auth-walked resolution drives which model runs AND
@@ -212,22 +230,17 @@ export const DEFAULT_CHILD_TOOLS: readonly string[] = ["read", "grep", "find", "
  *
  * Allowlist-only (T-128): `--tools` is ALWAYS passed — the def's `tools:` list
  * is the child's entire tool surface; calling anything else is an unknown-tool
- * error surfaced to the model. A def with no `tools:` gets the read-only
- * `DEFAULT_CHILD_TOOLS`, never the full toolset. The T-122 delegate gate rides
- * the same allowlist: `agent` survives in the list only when the def is
- * `delegate: true`, else it is stripped (and a list left empty by the strip
- * falls back to the default set). No `--exclude-tools` — one axis, no denylist.
- * This is a model-surface control (env-free, CLI only), not a security
- * boundary: a compromised child extension could still spawn a process directly.
+ * error surfaced to the model. The list itself is `allowedToolsFor` (default
+ * fallback + the T-122 delegate gate). No `--exclude-tools` — one axis, no
+ * denylist. This is a model-surface control (env-free, CLI only), not a
+ * security boundary: a compromised child extension could still spawn a process
+ * directly.
  */
 export function childArgs(def: AgentDef): string[] {
   const args: string[] = [];
   if (def.model !== undefined) args.push("--model", def.model);
   if (def.effort !== undefined) args.push("--thinking", def.effort);
-  const declared =
-    def.tools !== undefined && def.tools.length > 0 ? def.tools : DEFAULT_CHILD_TOOLS;
-  const allowed = def.delegate === true ? declared : declared.filter((tool) => tool !== "agent");
-  args.push("--tools", (allowed.length > 0 ? allowed : DEFAULT_CHILD_TOOLS).join(","));
+  args.push("--tools", allowedToolsFor(def).join(","));
   return args;
 }
 
@@ -254,19 +267,24 @@ export function buildChildPrompt(def: AgentDef): string {
  */
 const JSON_MODE_ARGS = ["--mode", "json", "-p", "--no-session"] as const;
 
+/** Final-answer capture bound: keep the LAST chars of a huge result (T-130). */
+const RESULT_MAX = 8_000;
+
 /**
  * Split the child's JSON-mode stdout into lines and dispatch each by shape
  * (T-105): a jardopi control envelope (`parseChildControl`) routes to `onControl`
- * and stops there; every other line feeds usage accounting (T-067) and the tail
- * (T-091) exactly as before. Telemetry and control lines are unambiguously
- * distinguishable by their `type`, so ordinary runs are unregressed. All sinks
- * read the SAME stream — the tail + channel cost no extra tokens.
+ * and stops there; every other line feeds usage accounting (T-067), the tail
+ * (T-091), and the final-answer capture (`onAssistantText`, T-130) exactly as
+ * before. Telemetry and control lines are unambiguously distinguishable by
+ * their `type`, so ordinary runs are unregressed. All sinks read the SAME
+ * stream — the tail + channel + result capture cost no extra tokens.
  */
 function consumeChildStream(
   stdout: Readable,
   account: ChildAccount | undefined,
   onTail: ((lines: readonly string[]) => void) | undefined,
   onControl: ((message: ChildControl) => void) | undefined,
+  onAssistantText: ((text: string) => void) | undefined,
 ): void {
   let buffer = "";
   const drain = (line: string): void => {
@@ -282,6 +300,10 @@ function consumeChildStream(
     if (onTail !== undefined) {
       const tail = extractTailLines(line);
       if (tail.length > 0) onTail(tail);
+    }
+    if (onAssistantText !== undefined) {
+      const text = extractAssistantText(line);
+      if (text !== undefined) onAssistantText(text);
     }
   };
   stdout.setEncoding("utf8");
@@ -356,13 +378,17 @@ export function launchChild(
   child.stdin?.end();
 
   const account = report?.begin(def.name, def.model ?? "");
+  // T-130: the last assistant message WITH text on the stream is the child's
+  // final answer — kept bounded so a huge dump can't bloat the record.
+  let finalText: string | undefined;
   if (child.stdout !== null) {
-    // Always drain stdout so the child never blocks on backpressure; parse usage
-    // when accounting, surface activity when a tail sink is present, and route
-    // control envelopes when a channel handler is present.
-    if (account === undefined && onTail === undefined && onControl === undefined)
-      child.stdout.resume();
-    else consumeChildStream(child.stdout, account, onTail, onControl);
+    // Always consume stdout so the child never blocks on backpressure; the same
+    // stream feeds usage when accounting, the tail when a sink is present,
+    // control envelopes when a channel handler is present, and ALWAYS the
+    // final-answer capture.
+    consumeChildStream(child.stdout, account, onTail, onControl, (text) => {
+      finalText = text.length > RESULT_MAX ? text.slice(-RESULT_MAX) : text;
+    });
   }
 
   const cleanup = (): void => {
@@ -373,13 +399,14 @@ export function launchChild(
     }
   };
 
-  const wait = new Promise<{ ok: boolean }>((resolve) => {
+  const wait = new Promise<{ ok: boolean; result?: string }>((resolve) => {
     // `close` (not `exit`) fires after stdout has fully drained, so every usage
-    // line is observed before the completion entry is appended.
+    // line is observed — and the final answer captured — before resolution.
     child.on("close", (code) => {
       account?.end();
       cleanup();
-      resolve({ ok: code === 0 });
+      // Spread (not assign undefined) so exactOptionalPropertyTypes stays happy.
+      resolve({ ok: code === 0, ...(finalText === undefined ? {} : { result: finalText }) });
     });
     child.on("error", () => {
       account?.end();
@@ -685,6 +712,9 @@ function renderRecord(record: AgentRecord): string {
   return `${record.id}  ${record.name}  [${record.status}]  ${record.summary}`;
 }
 
+/** Tail rows echoed under a RUNNING agent's op:status one-liner (T-130). */
+const STATUS_TAIL_ROWS = 8;
+
 /** Wire the `agent` tool + `/agents` command using injected seams. */
 export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): void {
   const managers = new Map<string, AgentManager>();
@@ -799,6 +829,10 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
   // `general` each session_start). Drives the per-turn persona injection below;
   // the statusline reads it off the `jardopi.subagents.active` entry.
   let activeAgent = DEFAULT_AGENT;
+  // True only after an EXPLICIT become (the picker's Enter) applied a def's
+  // tool allowlist to the live session (T-130). The never-become'd default
+  // session is never restricted and spawns freely.
+  let explicitBecome = false;
 
   /**
    * Resolve + cost-gate a def and spawn it as a background worktree child. The
@@ -868,6 +902,16 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
       }
       if (resolvedDef !== undefined) note = await wiring.applyPersona(pi, resolvedDef, ctx);
     }
+    // T-130: an explicit become adopts the def's TOOL surface too — the SAME
+    // allowlist a spawned child gets (allowedToolsFor: default fallback + the
+    // T-122 delegate gate, so `agent` survives only for delegate:true defs).
+    // Only this explicit path restricts; session start never does.
+    if (def !== undefined) {
+      const tools = allowedToolsFor(def);
+      pi.setActiveTools(tools);
+      explicitBecome = true;
+      ctx.ui.notify(`persona ${name}: tools restricted to ${tools.join(", ")}`, "info");
+    }
     ctx.ui.notify(
       note === "" ? `agent: now acting as ${name}` : `agent: now acting as ${name} (${note})`,
       "info",
@@ -893,6 +937,7 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
   pi.on("session_start", async (_event, ctx): Promise<void> => {
     liveCtx = ctx;
     activeAgent = DEFAULT_AGENT;
+    explicitBecome = false;
     if (ctx.mode === "tui") mountWidget(ctx);
     for (const notice of seedRoster()) ctx.ui.notify(notice, "warning");
     for (const diagnostic of wiring.diagnostics?.(ctx.cwd) ?? []) {
@@ -920,24 +965,48 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
       "Background subagents. op:spawn name+task starts one (name is an agent def) — it " +
       "runs in place by default, or pass worktree:true to isolate it in a git worktree " +
       "for parallel/risky edits; op:list shows active agents; op:status id shows one " +
-      "agent's state + rolling summary; op:merge id folds a finished isolated agent's " +
-      "worktree into the working tree and prunes it; op:prune id discards a worktree. A " +
-      "footer pill tracks running agents.",
+      "agent's state + recent activity while it runs, and returns its full final answer " +
+      "once it is done; op:merge id folds a finished isolated agent's worktree into the " +
+      "working tree and prunes it; op:prune id discards a worktree. A footer pill " +
+      "tracks running agents.",
     parameters,
     async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
       const manager = managerFor(ctx);
       if (params.op === "list") {
         const records = manager.list();
-        return ok(
-          records.length === 0 ? "no active agents" : records.map(renderRecord).join("\n"),
-          { op: "list", count: records.length },
+        // A finished agent's line hints at where its answer lives (T-130).
+        const lines = records.map((record) =>
+          record.result !== undefined && (record.status === "done" || record.status === "failed")
+            ? `${renderRecord(record)}  (op:status ${record.id} for result)`
+            : renderRecord(record),
         );
+        return ok(records.length === 0 ? "no active agents" : lines.join("\n"), {
+          op: "list",
+          count: records.length,
+        });
       }
       if (params.op === "status") {
         if (params.id === undefined || params.id === "") return fail("op:status requires an id");
         const record = manager.status(params.id);
         if (record === undefined) return fail(`no agent ${params.id}`);
-        return ok(renderRecord(record), { op: "status", id: record.id });
+        // Finished: serve the captured final answer verbatim (T-130).
+        if (
+          record.result !== undefined &&
+          (record.status === "done" || record.status === "failed")
+        ) {
+          return ok(`${renderRecord(record)}\n--- result ---\n${record.result}`, {
+            op: "status",
+            id: record.id,
+          });
+        }
+        // Running (or no capture): the one-liner plus recent activity.
+        const recent = (record.tail ?? []).slice(-STATUS_TAIL_ROWS);
+        return ok(
+          recent.length === 0
+            ? renderRecord(record)
+            : `${renderRecord(record)}\n${recent.join("\n")}`,
+          { op: "status", id: record.id },
+        );
       }
       if (params.op === "merge" || params.op === "prune") {
         if (params.id === undefined || params.id === "") {
@@ -946,12 +1015,26 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
         const result: MergeResult =
           params.op === "merge" ? await manager.merge(params.id) : await manager.prune(params.id);
         if (!result.ok) return fail(result.reason ?? `op:${params.op} failed`);
-        return ok(
-          params.op === "merge"
-            ? `merged ${params.id} into the working tree and pruned its worktree`
-            : `pruned ${params.id}'s worktree`,
-          { op: params.op, id: params.id },
-        );
+        const message =
+          params.op === "prune"
+            ? `pruned ${params.id}'s worktree`
+            : result.noop === true
+              ? `${params.id} made no changes — nothing to merge (worktree pruned)`
+              : `merged ${params.id} into the working tree and pruned its worktree`;
+        return ok(message, { op: params.op, id: params.id });
+      }
+      // T-130 defense-in-depth: an explicitly become'd persona without
+      // delegate:true must not spawn even if the agent tool is still reachable
+      // (the become already dropped it from the active set for non-delegates).
+      if (explicitBecome) {
+        const activeDef = wiring.loadDefs(ctx.cwd).get(activeAgent);
+        if (activeDef === undefined || activeDef.delegate !== true) {
+          const tools =
+            activeDef === undefined ? [...DEFAULT_CHILD_TOOLS] : allowedToolsFor(activeDef);
+          return fail(
+            `persona '${activeAgent}' cannot spawn subagents — its tools: ${tools.join(", ")}`,
+          );
+        }
       }
       if (params.name === undefined || params.name === "") return fail("op:spawn requires a name");
       if (params.task === undefined || params.task === "") return fail("op:spawn requires a task");

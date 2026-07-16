@@ -111,6 +111,32 @@ export function extractTailLines(line: string): string[] {
 }
 
 /**
+ * The full (uncollapsed) text of a `message_end` assistant event — the child's
+ * final-answer capture keeps the LAST one seen on the stream (T-130). Returns
+ * `undefined` for non-assistant events, tool-call-only messages, and malformed
+ * lines, so the capture always holds the latest assistant message WITH text.
+ */
+export function extractAssistantText(line: string): string | undefined {
+  const trimmed = line.trim();
+  if (trimmed === "") return undefined;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(trimmed);
+  } catch {
+    return undefined;
+  }
+  if (!Check(TailEnvelope, parsed)) return undefined;
+  const parts: string[] = [];
+  for (const block of parsed.message.content) {
+    if (!isRecord(block) || block["type"] !== "text") continue;
+    const text = block["text"];
+    if (typeof text === "string" && text.trim() !== "") parts.push(text);
+  }
+  const joined = parts.join("\n").trim();
+  return joined === "" ? undefined : joined;
+}
+
+/**
  * The detail panel for one agent: a coloured status head (glyph · name · label ·
  * elapsed), the task, then the last {@link DETAIL_TAIL_ROWS} activity lines. Pure
  * + injected `fg`, so it tests via a marker fn without a real Theme.
