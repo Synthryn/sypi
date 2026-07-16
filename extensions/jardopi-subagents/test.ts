@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -33,6 +34,7 @@ import {
   type AgentHandle,
   type AgentRecord,
   type ManagerDeps,
+  type MergeResult,
   renderPill,
 } from "./manager.ts";
 import {
@@ -81,8 +83,10 @@ import extension, {
   DEFAULT_AGENT,
   launchChild,
   loadAllDefs,
+  mergeWorktreeReal,
   personaBlock,
   PICKER_HINT,
+  pruneWorktreeReal,
   registerSubagents,
   seedRoster,
   type SubagentControlHooks,
@@ -229,6 +233,7 @@ function fakeManagerDeps(): FakeDeps {
     summarize: async (record) => `reading ${record.name}`,
     now: () => 100,
     idFor: (ordinal) => `agent-${ordinal + 1}`,
+    token: () => "tok",
     onChange: () => {
       state.changes += 1;
     },
@@ -244,16 +249,28 @@ function fakeManagerDeps(): FakeDeps {
 }
 
 describe("subagents AgentManager", () => {
-  it("spawns into a worktree, tracks, summarizes, and completes", async () => {
+  it("runs in place by default — no worktree is created (T-121)", async () => {
+    const fake = fakeManagerDeps();
+    const manager = new AgentManager(fake.deps);
+    const record = await manager.spawn(parseAgentDef(DEF_MD, "reviewer"), "review the auth diff");
+    expect(record.isolated).toBe(false);
+    expect(record.worktree).toBe("/repo"); // repo root, not a worktree
+    expect(fake.gitCalls).toHaveLength(0); // no `git worktree add`
+  });
+
+  it("spawns into an isolated worktree when requested, tracks, summarizes, completes (T-121)", async () => {
     const fake = fakeManagerDeps();
     const manager = new AgentManager(fake.deps);
     const def = parseAgentDef(DEF_MD, "reviewer");
 
-    const record = await manager.spawn(def, "review the auth diff");
+    const record = await manager.spawn(def, "review the auth diff", { worktree: true });
     expect(record.id).toBe("agent-1");
     expect(record.status).toBe("running");
+    expect(record.isolated).toBe(true);
+    // Dir carries the random token so agent-1 never collides across sessions.
+    expect(record.worktree).toBe("/repo/.wt/agent-1-tok");
     expect(fake.gitCalls[0]).toEqual({
-      args: ["worktree", "add", "--detach", "/repo/.wt/agent-1"],
+      args: ["worktree", "add", "--detach", "/repo/.wt/agent-1-tok"],
       cwd: "/repo",
     });
     expect(manager.pill()).toBe(" 1 agent");
@@ -2333,4 +2350,236 @@ describe("subagents launchChild reply dir (T-105)", () => {
       }
     },
   );
+});
+
+// ── T-121: worktree lifecycle — opt-in isolate, merge/prune, cancel-prune ────
+
+function lifecycleDeps(): {
+  deps: ManagerDeps;
+  merges: string[];
+  prunes: string[];
+  finish: (ok: boolean) => void;
+  mergeResult: { value: MergeResult };
+} {
+  const merges: string[] = [];
+  const prunes: string[] = [];
+  let resolveWait: (value: { ok: boolean }) => void = noopResolve;
+  const mergeResult: { value: MergeResult } = { value: { ok: true } };
+  const deps: ManagerDeps = {
+    repoRoot: "/repo",
+    worktreeRoot: "/repo/.wt",
+    git: async () => {},
+    launch: (): AgentHandle => ({
+      wait: new Promise((resolve) => {
+        resolveWait = resolve;
+      }),
+      cancel: () => {},
+    }),
+    summarize: async () => "working",
+    now: () => 0,
+    idFor: (ordinal) => `agent-${ordinal + 1}`,
+    token: () => "tok",
+    mergeWorktree: async (record) => {
+      merges.push(record.id);
+      return mergeResult.value;
+    },
+    pruneWorktree: async (record) => {
+      prunes.push(record.id);
+    },
+    onChange: () => {},
+  };
+  return { deps, merges, prunes, finish: (ok) => resolveWait({ ok }), mergeResult };
+}
+
+describe("subagents worktree lifecycle (T-121)", () => {
+  it("cancel prunes an isolated worktree immediately; leaves an in-place agent alone", async () => {
+    const iso = lifecycleDeps();
+    const isoM = new AgentManager(iso.deps);
+    await isoM.spawn(parseAgentDef(DEF_MD, "reviewer"), "t", { worktree: true });
+    isoM.cancel("agent-1");
+    iso.finish(false); // the killed child settles as failed
+    await tick();
+    expect(iso.prunes).toEqual(["agent-1"]);
+
+    const inplace = lifecycleDeps();
+    const inM = new AgentManager(inplace.deps);
+    await inM.spawn(parseAgentDef(DEF_MD, "reviewer"), "t"); // in place
+    inM.cancel("agent-1");
+    inplace.finish(false);
+    await tick();
+    expect(inplace.prunes).toEqual([]); // nothing to prune
+  });
+
+  it("merge folds a finished isolated agent in, prunes, and drops the record", async () => {
+    const f = lifecycleDeps();
+    const m = new AgentManager(f.deps);
+    await m.spawn(parseAgentDef(DEF_MD, "reviewer"), "t", { worktree: true });
+    f.finish(true);
+    await tick();
+    const result = await m.merge("agent-1");
+    expect(result.ok).toBe(true);
+    expect(f.merges).toEqual(["agent-1"]);
+    expect(f.prunes).toEqual(["agent-1"]);
+    expect(m.status("agent-1")).toBeUndefined();
+  });
+
+  it("merge is refused while running, and for an in-place agent", async () => {
+    const running = lifecycleDeps();
+    const rM = new AgentManager(running.deps);
+    await rM.spawn(parseAgentDef(DEF_MD, "reviewer"), "t", { worktree: true });
+    const stillRunning = await rM.merge("agent-1");
+    expect(stillRunning.ok).toBe(false);
+    expect(stillRunning.reason).toContain("still running");
+    expect(running.merges).toEqual([]);
+
+    const inplace = lifecycleDeps();
+    const iM = new AgentManager(inplace.deps);
+    await iM.spawn(parseAgentDef(DEF_MD, "reviewer"), "t");
+    inplace.finish(true);
+    await tick();
+    const nothing = await iM.merge("agent-1");
+    expect(nothing.ok).toBe(false);
+    expect(nothing.reason).toContain("in place");
+  });
+
+  it("a merge conflict keeps the worktree AND the record (never a half-merge)", async () => {
+    const f = lifecycleDeps();
+    f.mergeResult.value = { ok: false, reason: "merge conflict — resolve in the worktree" };
+    const m = new AgentManager(f.deps);
+    await m.spawn(parseAgentDef(DEF_MD, "reviewer"), "t", { worktree: true });
+    f.finish(true);
+    await tick();
+    const result = await m.merge("agent-1");
+    expect(result.ok).toBe(false);
+    expect(f.prunes).toEqual([]); // not pruned on conflict
+    expect(m.status("agent-1")).toBeDefined(); // record kept for resolution
+  });
+
+  it("prune discards a finished isolated worktree; shutdown stops + prunes everything", async () => {
+    const pruneFake = lifecycleDeps();
+    const pM = new AgentManager(pruneFake.deps);
+    await pM.spawn(parseAgentDef(DEF_MD, "reviewer"), "t", { worktree: true });
+    pruneFake.finish(true);
+    await tick();
+    const result = await pM.prune("agent-1");
+    expect(result.ok).toBe(true);
+    expect(pruneFake.prunes).toEqual(["agent-1"]);
+    expect(pM.status("agent-1")).toBeUndefined();
+
+    const shut = lifecycleDeps();
+    const sM = new AgentManager(shut.deps);
+    await sM.spawn(parseAgentDef(DEF_MD, "reviewer"), "t", { worktree: true });
+    await sM.shutdown();
+    expect(shut.prunes).toEqual(["agent-1"]);
+  });
+});
+
+// ── T-121: the REAL git merge/prune mechanics (unit fakes can't exercise git) ──
+
+function runGit(args: string[], cwd: string): void {
+  execFileSync("git", args, { cwd, stdio: "ignore" });
+}
+
+function initRepo(prefix: string): { repo: string; git: (args: string[], cwd: string) => void } {
+  const repo = mkdtempSync(join(tmpdir(), prefix));
+  runGit(["init", "-q"], repo);
+  runGit(["config", "user.email", "t@example.com"], repo);
+  runGit(["config", "user.name", "jardopi test"], repo);
+  runGit(["config", "commit.gpgsign", "false"], repo);
+  return { repo, git: runGit };
+}
+
+function isolatedRecord(worktree: string): AgentRecord {
+  return {
+    id: "agent-1",
+    name: "reviewer",
+    task: "t",
+    worktree,
+    isolated: true,
+    status: "done",
+    summary: "s",
+    startedAt: 0,
+  };
+}
+
+describe("subagents worktree merge/prune — real git (T-121)", () => {
+  it(
+    "merges a worktree's edits (modified + new file) into the working tree, then prunes",
+    { timeout: 60000 },
+    async () => {
+      const { repo, git } = initRepo("jardopi-wt-merge-");
+      try {
+        writeFileSync(join(repo, "a.txt"), "base\n");
+        git(["add", "-A"], repo);
+        git(["commit", "-qm", "base"], repo);
+
+        mkdirSync(join(repo, ".wt"), { recursive: true });
+        const wt = join(repo, ".wt", "agent-1-xyz");
+        git(["worktree", "add", "--detach", wt], repo);
+        // The agent edits an existing file and adds a new one, in its worktree.
+        writeFileSync(join(wt, "a.txt"), "base\nagent edit\n");
+        writeFileSync(join(wt, "b.txt"), "new file\n");
+
+        const record = isolatedRecord(wt);
+        const result = await mergeWorktreeReal(record, repo);
+        expect(result.ok).toBe(true);
+        // Both edits landed in the MAIN working tree.
+        expect(readFileSync(join(repo, "a.txt"), "utf8")).toContain("agent edit");
+        expect(readFileSync(join(repo, "b.txt"), "utf8")).toBe("new file\n");
+
+        await pruneWorktreeReal(record, repo);
+        expect(existsSync(wt)).toBe(false); // worktree removed
+      } finally {
+        rmSync(repo, { recursive: true, force: true });
+      }
+    },
+  );
+
+  it(
+    "reports a conflict and leaves the working tree untouched (no half-merge)",
+    { timeout: 60000 },
+    async () => {
+      const { repo, git } = initRepo("jardopi-wt-conflict-");
+      try {
+        writeFileSync(join(repo, "a.txt"), "line1\nline2\nline3\n");
+        git(["add", "-A"], repo);
+        git(["commit", "-qm", "base"], repo);
+
+        mkdirSync(join(repo, ".wt"), { recursive: true });
+        const wt = join(repo, ".wt", "agent-1-xyz");
+        git(["worktree", "add", "--detach", wt], repo);
+        writeFileSync(join(wt, "a.txt"), "line1\nWORKTREE\nline3\n");
+        // The main tree diverges on the SAME line, so the patch cannot apply.
+        writeFileSync(join(repo, "a.txt"), "line1\nMAIN\nline3\n");
+
+        const record = isolatedRecord(wt);
+        const result = await mergeWorktreeReal(record, repo);
+        expect(result.ok).toBe(false);
+        expect(result.reason).toContain("conflict");
+        // Atomic: the main working tree still has its own edit, no merge markers.
+        expect(readFileSync(join(repo, "a.txt"), "utf8")).toContain("MAIN");
+        expect(readFileSync(join(repo, "a.txt"), "utf8")).not.toContain("WORKTREE");
+        await pruneWorktreeReal(record, repo);
+      } finally {
+        rmSync(repo, { recursive: true, force: true });
+      }
+    },
+  );
+
+  it("a no-change agent merges as a clean no-op", { timeout: 60000 }, async () => {
+    const { repo, git } = initRepo("jardopi-wt-noop-");
+    try {
+      writeFileSync(join(repo, "a.txt"), "base\n");
+      git(["add", "-A"], repo);
+      git(["commit", "-qm", "base"], repo);
+      mkdirSync(join(repo, ".wt"), { recursive: true });
+      const wt = join(repo, ".wt", "agent-1-xyz");
+      git(["worktree", "add", "--detach", wt], repo);
+      // No edits in the worktree.
+      const result = await mergeWorktreeReal(isolatedRecord(wt), repo);
+      expect(result.ok).toBe(true);
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
+  });
 });

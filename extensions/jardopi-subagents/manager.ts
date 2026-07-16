@@ -27,13 +27,24 @@ export interface AgentRecord {
   id: string;
   name: string;
   task: string;
+  /** The child's cwd: a dedicated git worktree when `isolated`, else `repoRoot`. */
   worktree: string;
+  /** True when `worktree` is a dedicated git worktree to merge/prune later (T-121).
+   *  Absent/false ⇒ the agent ran in place (worktree === repoRoot), so there is
+   *  nothing to merge or prune — the safe default for a record that didn't opt in. */
+  isolated?: boolean;
   status: AgentStatus;
   /** Rolling 3-5 word present-tense action ("Reading manager.ts"). */
   summary: string;
   startedAt: number;
   /** Rolling readable activity (recent tool calls / text) fed by the launcher. */
   tail?: string[];
+}
+
+/** Outcome of a worktree merge/prune request (the orchestrator's tool result). */
+export interface MergeResult {
+  ok: boolean;
+  reason?: string;
 }
 
 /** A launched child; `wait` resolves when it exits. */
@@ -65,6 +76,15 @@ export interface ManagerDeps {
   now: () => number;
   /** Deterministic id from the spawn ordinal (test seam). */
   idFor: (ordinal: number) => string;
+  /** Short random token appended to an isolated worktree's dir name, so `agent-N`
+   *  never collides across sessions (T-121). Optional test seam — a monotonic
+   *  fallback is used when absent. */
+  token?: () => string;
+  /** Merge an isolated agent's worktree edits into the working tree; the manager
+   *  prunes on success. Optional — absent ⇒ merge reports unavailable (T-121). */
+  mergeWorktree?: (record: AgentRecord) => Promise<MergeResult>;
+  /** Remove an isolated agent's worktree (best-effort). Optional (T-121). */
+  pruneWorktree?: (record: AgentRecord) => Promise<void>;
   /** Called whenever the record set changes (drives the pill). */
   onChange: (records: readonly AgentRecord[]) => void;
   /** Escalate a child's permission ask to the owner UI; resolves to the
@@ -89,7 +109,9 @@ export function renderPill(records: readonly AgentRecord[]): string | undefined 
 export class AgentManager {
   private readonly records = new Map<string, AgentRecord>();
   private readonly handles = new Map<string, AgentHandle>();
+  private readonly cancelled = new Set<string>();
   private ordinal = 0;
+  private wtCounter = 0;
 
   constructor(private readonly deps: ManagerDeps) {}
 
@@ -97,16 +119,32 @@ export class AgentManager {
     this.deps.onChange([...this.records.values()]);
   }
 
-  /** Spawn a subagent: isolate a worktree, launch it, track it. */
-  async spawn(def: AgentDef, task: string): Promise<AgentRecord> {
+  /** A unique worktree-dir suffix — injected token, or a monotonic fallback. */
+  private newToken(): string {
+    return this.deps.token?.() ?? `wt${(this.wtCounter += 1)}`;
+  }
+
+  /**
+   * Spawn a subagent, track it, launch it. `opts.worktree` (T-121) selects
+   * isolation: when true, the child runs in a dedicated `agent-N-<token>` git
+   * worktree (parallel edits never collide, edits merge/prune later); the default
+   * runs the child **in place** in `repoRoot` — most agents don't need a worktree,
+   * so it's opt-in and the orchestrator decides.
+   */
+  async spawn(def: AgentDef, task: string, opts?: { worktree?: boolean }): Promise<AgentRecord> {
     const id = this.deps.idFor(this.ordinal++);
-    const worktree = `${this.deps.worktreeRoot}/${id}`;
-    await this.deps.git(["worktree", "add", "--detach", worktree], this.deps.repoRoot);
+    const isolated = opts?.worktree === true;
+    let worktree = this.deps.repoRoot;
+    if (isolated) {
+      worktree = `${this.deps.worktreeRoot}/${id}-${this.newToken()}`;
+      await this.deps.git(["worktree", "add", "--detach", worktree], this.deps.repoRoot);
+    }
     const record: AgentRecord = {
       id,
       name: def.name,
       task,
       worktree,
+      isolated,
       status: "running",
       summary: "starting",
       startedAt: this.deps.now(),
@@ -135,6 +173,13 @@ export class AgentManager {
     record.status = status;
     this.handles.delete(id);
     this.emit();
+    // Cancel prunes immediately (T-121): a cancelled isolated agent's worktree is
+    // discarded — its edits were abandoned, so there's nothing to merge.
+    if (this.cancelled.has(id) && record.isolated) {
+      void this.deps.pruneWorktree?.(record).catch(() => {
+        // Best-effort — a busy/removed worktree just isn't reclaimed.
+      });
+    }
   }
 
   /** Flip an agent's status WITHOUT touching its handle — the child is still
@@ -180,9 +225,67 @@ export class AgentManager {
     this.send(id, messageReply(message.id, typeof answer === "string" ? answer : ""));
   }
 
-  /** Abort an agent: kill its child (it then settles as `failed`). */
+  /** Abort an agent: kill its child (it then settles as `failed`, and a `finish`
+   *  prunes its worktree — cancel discards, T-121). */
   cancel(id: string): void {
+    this.cancelled.add(id);
     this.handles.get(id)?.cancel();
+  }
+
+  /**
+   * Merge a finished isolated agent's edits into the working tree, then prune its
+   * worktree on success and drop the record (T-121). Running or in-place agents
+   * cannot be merged. On a merge conflict the worktree is KEPT so nothing is lost
+   * — the orchestrator resolves it (or `prune`s to discard).
+   */
+  async merge(id: string): Promise<MergeResult> {
+    const record = this.records.get(id);
+    if (record === undefined) return { ok: false, reason: "no such agent" };
+    if (!record.isolated) return { ok: false, reason: "agent ran in place — nothing to merge" };
+    if (record.status === "running" || record.status === "needs-approval") {
+      return { ok: false, reason: "agent still running — cancel or wait for it first" };
+    }
+    if (this.deps.mergeWorktree === undefined) return { ok: false, reason: "merge unavailable" };
+    const result = await this.deps.mergeWorktree(record);
+    if (!result.ok) return result;
+    await this.deps.pruneWorktree?.(record);
+    this.records.delete(id);
+    this.emit();
+    return { ok: true };
+  }
+
+  /** Discard a finished isolated agent's worktree without merging (T-121). */
+  async prune(id: string): Promise<MergeResult> {
+    const record = this.records.get(id);
+    if (record === undefined) return { ok: false, reason: "no such agent" };
+    if (record.status === "running" || record.status === "needs-approval") {
+      return { ok: false, reason: "agent still running — cancel it first" };
+    }
+    if (record.isolated) await this.deps.pruneWorktree?.(record);
+    this.records.delete(id);
+    this.emit();
+    return { ok: true };
+  }
+
+  /**
+   * On session end (T-121): kill every running child and prune every isolated
+   * worktree, so a session exit never orphans a child process or leaks a
+   * worktree. Best-effort — failures are swallowed.
+   */
+  async shutdown(): Promise<void> {
+    for (const [id, handle] of this.handles) {
+      this.cancelled.add(id);
+      handle.cancel();
+    }
+    await Promise.all(
+      [...this.records.values()]
+        .filter((record) => record.isolated)
+        .map((record) =>
+          this.deps.pruneWorktree?.(record).catch(() => {
+            // Best-effort cleanup on the way out.
+          }),
+        ),
+    );
   }
 
   /**

@@ -17,6 +17,7 @@
  * processes; the real launch/fork paths are exercised at runtime.
  */
 import { execFile, spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import {
   existsSync,
   mkdirSync,
@@ -41,6 +42,7 @@ import type {
 import { SelectList } from "@earendil-works/pi-tui";
 import {
   activeProfile,
+  boardWithSeparator,
   CAVEMAN_ULTRA,
   clampLines,
   projectDir,
@@ -65,7 +67,13 @@ import {
 } from "./agentdefs.ts";
 import { createQuirkRegistry, readAuthMap } from "./auth.ts";
 import { createDrilldown, extractTailLines } from "./drilldown.ts";
-import { type AgentHandle, AgentManager, type AgentRecord, renderPill } from "./manager.ts";
+import {
+  type AgentHandle,
+  AgentManager,
+  type AgentRecord,
+  type MergeResult,
+  renderPill,
+} from "./manager.ts";
 import {
   activeRouting,
   confirmModel,
@@ -127,6 +135,67 @@ function gitRunner(args: readonly string[], cwd: string): Promise<void> {
   return new Promise((resolve, reject) => {
     execFile("git", [...args], { cwd }, (error) => (error ? reject(error) : resolve()));
   });
+}
+
+/** `gitRunner` that captures stdout — used for the merge diff (T-121). */
+function gitOut(args: readonly string[], cwd: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    execFile("git", [...args], { cwd, maxBuffer: 64 * 1024 * 1024 }, (error, stdout) =>
+      error ? reject(error) : resolve(stdout),
+    );
+  });
+}
+
+/** Short random suffix so an isolated worktree dir never collides with the
+ *  `agent-N` from another session (T-121). */
+function worktreeToken(): string {
+  return randomBytes(4).toString("hex");
+}
+
+/**
+ * Merge an isolated agent's worktree edits into the working tree (T-121): stage
+ * everything in the worktree, capture the full patch vs its base commit, and
+ * `git apply` it onto `repoRoot`. `git apply` is atomic — on any conflict it
+ * changes nothing and throws, so a conflict is reported and the worktree is KEPT
+ * (never a half-merge). An agent that changed nothing merges as a no-op.
+ */
+export async function mergeWorktreeReal(
+  record: AgentRecord,
+  repoRoot: string,
+): Promise<MergeResult> {
+  try {
+    await gitRunner(["add", "-A"], record.worktree);
+    const patch = await gitOut(["diff", "--cached", "--binary"], record.worktree);
+    if (patch.trim() === "") return { ok: true };
+    const patchFile = join(stateDir("subagents"), `merge-${record.id}-${worktreeToken()}.patch`);
+    writeFileSync(patchFile, patch);
+    try {
+      await gitRunner(["apply", "--whitespace=nowarn", patchFile], repoRoot);
+    } finally {
+      try {
+        unlinkSync(patchFile);
+      } catch {
+        // The temp patch is already gone — nothing to clean.
+      }
+    }
+    return { ok: true };
+  } catch {
+    return { ok: false, reason: "merge conflict — resolve in the worktree, or prune to discard" };
+  }
+}
+
+/** Remove an isolated agent's worktree, then prune stale refs (best-effort, T-121). */
+export async function pruneWorktreeReal(record: AgentRecord, repoRoot: string): Promise<void> {
+  try {
+    await gitRunner(["worktree", "remove", "--force", record.worktree], repoRoot);
+  } catch {
+    // Dir busy/gone — fall through to `prune`, which reclaims the admin entry.
+  }
+  try {
+    await gitRunner(["worktree", "prune"], repoRoot);
+  } catch {
+    // Best-effort.
+  }
 }
 
 /**
@@ -542,6 +611,9 @@ const realWiring: SubagentWiring = {
       summarize: heuristicSummary,
       now: () => Date.now(),
       idFor: (ordinal) => `agent-${ordinal + 1}`,
+      token: worktreeToken,
+      mergeWorktree: (record) => mergeWorktreeReal(record, cwd),
+      pruneWorktree: (record) => pruneWorktreeReal(record, cwd),
       onChange: (records) => onPill(renderPill(records)),
       // Spread (not assign undefined) so exactOptionalPropertyTypes stays happy.
       ...(hooks === undefined
@@ -552,12 +624,28 @@ const realWiring: SubagentWiring = {
 };
 
 const parameters = Type.Object({
-  op: Type.Union([Type.Literal("spawn"), Type.Literal("list"), Type.Literal("status")], {
-    description: "spawn a subagent · list active agents · status of one agent",
-  }),
+  op: Type.Union(
+    [
+      Type.Literal("spawn"),
+      Type.Literal("list"),
+      Type.Literal("status"),
+      Type.Literal("merge"),
+      Type.Literal("prune"),
+    ],
+    {
+      description:
+        "spawn a subagent · list active agents · status of one · merge a finished isolated agent's worktree into the working tree then prune it · prune (discard) a finished agent's worktree",
+    },
+  ),
   name: Type.Optional(Type.String({ description: "agent def name (op:spawn)" })),
   task: Type.Optional(Type.String({ description: "what the subagent should do (op:spawn)" })),
-  id: Type.Optional(Type.String({ description: "agent id (op:status)" })),
+  id: Type.Optional(Type.String({ description: "agent id (op:status|merge|prune)" })),
+  worktree: Type.Optional(
+    Type.Boolean({
+      description:
+        "op:spawn — run the subagent in an isolated git worktree (for parallel/risky edits you'll merge back); default false runs it in place in the repo",
+    }),
+  ),
 });
 
 interface SubagentDetails {
@@ -712,6 +800,7 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
     name: string,
     task: string,
     ctx: ExtensionContext,
+    worktree = false,
   ): Promise<AgentRecord | string> => {
     const defs = wiring.loadDefs(ctx.cwd);
     const def = defs.get(name);
@@ -738,7 +827,7 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
         confirmModel(profile, spawnDef.model);
       }
     }
-    return managerFor(ctx).spawn(spawnDef, task);
+    return managerFor(ctx).spawn(spawnDef, task, { worktree });
   };
 
   /**
@@ -805,20 +894,26 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
     }
   });
 
-  pi.on("session_shutdown", (_event, _ctx) => {
+  pi.on("session_shutdown", async (_event, _ctx): Promise<void> => {
     if (widgetTimer !== undefined) {
       clearInterval(widgetTimer);
       widgetTimer = undefined;
     }
+    // T-121: stop every running child and prune every isolated worktree, so a
+    // session exit never orphans a child process or leaks a worktree.
+    await Promise.all([...managers.values()].map((manager) => manager.shutdown()));
   });
 
   pi.registerTool({
     name: "agent",
     label: "Subagent",
     description:
-      "Background subagents in isolated git worktrees. op:spawn name+task starts " +
-      "one (name is an agent def); op:list shows active agents; op:status id shows " +
-      "one agent's state + rolling summary. A footer pill tracks running agents.",
+      "Background subagents. op:spawn name+task starts one (name is an agent def) — it " +
+      "runs in place by default, or pass worktree:true to isolate it in a git worktree " +
+      "for parallel/risky edits; op:list shows active agents; op:status id shows one " +
+      "agent's state + rolling summary; op:merge id folds a finished isolated agent's " +
+      "worktree into the working tree and prunes it; op:prune id discards a worktree. A " +
+      "footer pill tracks running agents.",
     parameters,
     async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
       const manager = managerFor(ctx);
@@ -835,11 +930,26 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
         if (record === undefined) return fail(`no agent ${params.id}`);
         return ok(renderRecord(record), { op: "status", id: record.id });
       }
+      if (params.op === "merge" || params.op === "prune") {
+        if (params.id === undefined || params.id === "") {
+          return fail(`op:${params.op} requires an id`);
+        }
+        const result: MergeResult =
+          params.op === "merge" ? await manager.merge(params.id) : await manager.prune(params.id);
+        if (!result.ok) return fail(result.reason ?? `op:${params.op} failed`);
+        return ok(
+          params.op === "merge"
+            ? `merged ${params.id} into the working tree and pruned its worktree`
+            : `pruned ${params.id}'s worktree`,
+          { op: params.op, id: params.id },
+        );
+      }
       if (params.name === undefined || params.name === "") return fail("op:spawn requires a name");
       if (params.task === undefined || params.task === "") return fail("op:spawn requires a task");
-      const result = await spawnAgent(params.name, params.task, ctx);
+      const result = await spawnAgent(params.name, params.task, ctx, params.worktree === true);
       if (typeof result === "string") return fail(result);
-      return ok(`spawned ${result.id} (${result.name}) in ${result.worktree}`, {
+      const where = result.isolated ? `worktree ${result.worktree}` : "the working tree (in place)";
+      return ok(`spawned ${result.id} (${result.name}) in ${where}`, {
         op: "spawn",
         id: result.id,
       });
@@ -864,7 +974,8 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
       // T-089: `overlay:false` anchors the picker in place of the editor,
       // like native `/model`, instead of a centered floating pane.
       const action = await ctx.ui.custom<AgentAction | undefined>(
-        (_tui, _theme, _keybindings, done) => createAgentPicker(rows, getSelectListTheme(), done),
+        (_tui, _theme, _keybindings, done) =>
+          boardWithSeparator(createAgentPicker(rows, getSelectListTheme(), done)),
         { overlay: false },
       );
       if (action === undefined) return;
@@ -908,18 +1019,20 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
       }
       await ctx.ui.custom<undefined>(
         (tui, theme, _keybindings, done) =>
-          createDrilldown({
-            records,
-            status: (id) => manager.status(id),
-            now: () => Date.now(),
-            cancel: (id) => manager.cancel(id),
-            fg: (color, text) => theme.fg(color, text),
-            listTheme: getSelectListTheme(),
-            requestRender: () => {
-              tui.requestRender();
-            },
-            done,
-          }),
+          boardWithSeparator(
+            createDrilldown({
+              records,
+              status: (id) => manager.status(id),
+              now: () => Date.now(),
+              cancel: (id) => manager.cancel(id),
+              fg: (color, text) => theme.fg(color, text),
+              listTheme: getSelectListTheme(),
+              requestRender: () => {
+                tui.requestRender();
+              },
+              done,
+            }),
+          ),
         { overlay: false },
       );
     },
