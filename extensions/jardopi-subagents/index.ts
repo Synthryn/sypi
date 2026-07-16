@@ -89,7 +89,7 @@ import {
 import { editRole, rosterTableText } from "./ui.ts";
 import { registerUltracode } from "./ultracode.ts";
 import { type ChildAccount, parseUsageLine, UsageAccountant, type UsageReporter } from "./usage.ts";
-import { hasActive, renderWidget } from "./widget.ts";
+import { hasActive, hasRecentFinished, renderWidget } from "./widget.ts";
 
 /**
  * The live-UI seams a manager needs to service a child's channel (T-105), built
@@ -934,7 +934,11 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
     // session never re-renders. Structural changes refresh via setPill instead.
     widgetTimer ??= setInterval(() => {
       const mgr = liveCtx === undefined ? undefined : managers.get(liveCtx.cwd);
-      if (mgr !== undefined && hasActive(mgr.list())) pokeWidget?.();
+      if (mgr === undefined) return;
+      const records = mgr.list();
+      // Tick while anything is active OR a finished row is still lingering, so the
+      // linger window expires on schedule even after the last agent settles (T-160).
+      if (hasActive(records) || hasRecentFinished(records, Date.now())) pokeWidget?.();
     }, 1_000);
     widgetTimer.unref?.();
   };
@@ -1221,41 +1225,40 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
   // from /agents, which picks roster DEFS). Lists the agents active when it
   // opens, tails each one's activity from its own JSON stream, and aborts a
   // running one with `x`.
-  pi.registerCommand("subagents", {
-    description: "Live subagent monitor: ↑↓ select · x abort · esc close",
-    handler: async (_args, ctx) => {
-      const manager = managerFor(ctx);
-      const records = manager.list();
-      if (ctx.mode !== "tui" || !ctx.hasUI) {
-        ctx.ui.notify(
-          records.length === 0 ? "no active agents" : records.map(renderRecord).join("\n"),
-          "info",
-        );
-        return;
-      }
-      if (records.length === 0) {
-        ctx.ui.notify("no subagents running", "info");
-        return;
-      }
-      await ctx.ui.custom<undefined>(
-        (tui, theme, _keybindings, done) =>
-          boardWithSeparator(
-            createDrilldown({
-              records,
-              status: (id) => manager.status(id),
-              now: () => Date.now(),
-              cancel: (id) => manager.cancel(id),
-              fg: (color, text) => theme.fg(color, text),
-              listTheme: getSelectListTheme(),
-              requestRender: () => {
-                tui.requestRender();
-              },
-              done,
-            }),
-          ),
-        { overlay: false },
-      );
-    },
+  // T-160: the live agent monitor opens on a keybind (alt+a), not a typed
+  // command. Glance at the belowEditor widget, press alt+a to arrow through every
+  // agent this session (running AND finished) and read any one's full output in a
+  // scrollable pane (enter) — view-only, though `x` still aborts a runaway.
+  const openAgentMonitor = async (ctx: ExtensionContext): Promise<void> => {
+    if (ctx.mode !== "tui" || !ctx.hasUI) return;
+    const manager = managerFor(ctx);
+    const records = manager.list();
+    if (records.length === 0) {
+      ctx.ui.notify("no subagents this session", "info");
+      return;
+    }
+    await ctx.ui.custom<undefined>(
+      (tui, theme, _keybindings, done) =>
+        boardWithSeparator(
+          createDrilldown({
+            records,
+            status: (id) => manager.status(id),
+            now: () => Date.now(),
+            cancel: (id) => manager.cancel(id),
+            fg: (color, text) => theme.fg(color, text),
+            listTheme: getSelectListTheme(),
+            requestRender: () => {
+              tui.requestRender();
+            },
+            done,
+          }),
+        ),
+      { overlay: false },
+    );
+  };
+  pi.registerShortcut("alt+a", {
+    description: "Subagent monitor: read any agent's output (↑↓ select · enter open · x abort)",
+    handler: openAgentMonitor,
   });
 
   // T-079: /ultracode session orchestration toggle (directive injection + reset).

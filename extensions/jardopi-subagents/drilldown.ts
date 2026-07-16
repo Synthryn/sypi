@@ -1,10 +1,11 @@
 /**
- * jardopi-subagents/drilldown — the `/subagents` live monitor overlay (T-091).
+ * jardopi-subagents/drilldown — the `alt+a` live monitor overlay (T-091, T-160).
  *
- * "Go into" the running agents: a keybind opens an anchored overlay (like the
- * `/agents` picker) listing the agents active when it opened, with the hovered
- * agent's live detail + a rolling **activity tail** below it, and `x` to abort a
- * running one. The tail is parsed from the child's own `--mode json` stdout — the
+ * "Go into" the running agents: the `alt+a` keybind opens an anchored overlay
+ * (like the `/agents` picker) listing every agent this session — running AND
+ * finished — with the hovered agent's live detail + a rolling **activity tail**
+ * below it. Enter opens a scrollable read-mode pane of a settled agent's full
+ * output (`agentOutputText`); `x` aborts a running one. The tail is parsed from the child's own `--mode json` stdout — the
  * same stream usage.ts drains — so it costs no extra tokens: each `message_end`
  * assistant event carries `content: (TextContent | ThinkingContent | ToolCall)[]`
  * (pi-ai types.d.ts:276), and we surface its tool calls (`chevron name target`)
@@ -12,9 +13,10 @@
  * raw. Glyphs are Nerd Font (nf-fa), colours are maple tokens via `fg`, and every
  * line is width-clamped (core `clampLines`) so the overlay can never overflow.
  *
- * Pure helpers (`extractTailLines`, `renderAgentDetail`) test without a terminal;
- * the interactive `createDrilldown` wraps a pi-tui `SelectList` for robust
- * arrow/esc handling and a poll tick that keeps the tail + elapsed live.
+ * Pure helpers (`extractTailLines`, `renderAgentDetail`, `agentOutputText`) test
+ * without a terminal; the interactive `createDrilldown` wraps a pi-tui
+ * `SelectList` for robust arrow/esc handling (plus a read-mode scroll) and a poll
+ * tick that keeps the tail + elapsed live.
  */
 import { Type } from "typebox";
 import { Check } from "typebox/value";
@@ -44,7 +46,18 @@ const DRILL_LAYOUT: SelectListLayoutOptions = {
 const DRILL_TICK_MS = 500;
 const DRILL_SEP_WIDTH = 48;
 /** One-line key hint under the detail panel (arrows + · are policy-legal). */
-export const DRILL_HINT = "↑↓ select · x abort · esc close";
+export const DRILL_HINT = "↑↓ select · enter open · x abort · esc close";
+/** Key hint under the read-mode output pane. */
+export const READ_HINT = "↑↓ scroll · esc back";
+/** Rows of a settled agent's output shown at once in read mode (scroll for more). */
+const READ_WINDOW = 16;
+/** Raw terminal byte sequences handled directly in read mode. */
+const KEY_ESC = "\u001b";
+const KEY_UP = "\u001b[A";
+const KEY_DOWN = "\u001b[B";
+const KEY_PGUP = "\u001b[5~";
+const KEY_PGDN = "\u001b[6~";
+const KEY_ENTER = "\r";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -160,6 +173,36 @@ export function renderAgentDetail(record: AgentRecord, now: number, fg: Fg): str
   return lines;
 }
 
+/**
+ * Hard-wrap plain text to `width` for the read-mode output pane: split on
+ * newlines, expand tabs, then break any over-long line into column-sized chunks
+ * so nothing overflows (the caller also width-clamps).
+ */
+function wrapText(text: string, width: number): string[] {
+  const col = Math.max(1, width);
+  const out: string[] = [];
+  for (const raw of text.split("\n")) {
+    const line = raw.replace(/\t/g, "  ");
+    if (line.length <= col) {
+      out.push(line);
+      continue;
+    }
+    for (let i = 0; i < line.length; i += col) out.push(line.slice(i, i + col));
+  }
+  return out;
+}
+
+/**
+ * The text shown in read mode: a settled agent's captured final answer (T-130),
+ * else its live activity so far, else a placeholder.
+ */
+export function agentOutputText(record: AgentRecord): string {
+  if (record.result !== undefined && record.result.trim() !== "") return record.result;
+  const tail = record.tail ?? [];
+  if (tail.length > 0) return tail.join("\n");
+  return "(no output yet)";
+}
+
 /** What the overlay needs from the caller — all seams, so it tests headless. */
 export interface DrilldownDeps {
   /** Agents listed when the overlay opened (list membership is a snapshot). */
@@ -198,6 +241,10 @@ export function createDrilldown(deps: DrilldownDeps): Component & { dispose(): v
   };
   const timer = setInterval(deps.requestRender, DRILL_TICK_MS);
   timer.unref?.();
+  // Read mode: enter opens the selected agent's full output in a scrollable pane
+  // (esc returns to the list). `scroll` is the top row; render clamps it to range.
+  let readMode = false;
+  let scroll = 0;
 
   const selectedRecord = (): AgentRecord | undefined => {
     const id = list.getSelectedItem()?.value;
@@ -207,6 +254,20 @@ export function createDrilldown(deps: DrilldownDeps): Component & { dispose(): v
   return {
     render(width: number): string[] {
       const record = selectedRecord();
+      if (readMode && record !== undefined) {
+        const body = wrapText(agentOutputText(record), width);
+        const maxOffset = Math.max(0, body.length - READ_WINDOW);
+        scroll = Math.min(Math.max(0, scroll), maxOffset);
+        const visible = body.slice(scroll, scroll + READ_WINDOW);
+        const color = statusColor(record.status);
+        const head = `${deps.fg(color, statusGlyph(record.status))} ${deps.fg(color, record.name)}  ${deps.fg("dim", "output")}`;
+        const last = Math.min(scroll + READ_WINDOW, body.length);
+        const pos = deps.fg(
+          "dim",
+          `lines ${body.length === 0 ? 0 : scroll + 1}-${last} / ${body.length}`,
+        );
+        return clampLines([head, pos, ...visible, deps.fg("dim", READ_HINT)], width);
+      }
       const detail =
         record === undefined
           ? [deps.fg("dim", "no agent selected")]
@@ -215,6 +276,16 @@ export function createDrilldown(deps: DrilldownDeps): Component & { dispose(): v
       return clampLines([...list.render(width), sep, ...detail, deps.fg("dim", DRILL_HINT)], width);
     },
     handleInput(data: string): void {
+      if (readMode) {
+        if (data === KEY_ESC) readMode = false;
+        else if (data === KEY_UP || data === "k") scroll -= 1;
+        else if (data === KEY_DOWN || data === "j") scroll += 1;
+        else if (data === KEY_PGUP) scroll -= READ_WINDOW;
+        else if (data === KEY_PGDN) scroll += READ_WINDOW;
+        else return;
+        deps.requestRender();
+        return;
+      }
       if (data === "x") {
         const record = selectedRecord();
         if (
@@ -222,6 +293,14 @@ export function createDrilldown(deps: DrilldownDeps): Component & { dispose(): v
           (record.status === "running" || record.status === "needs-approval")
         ) {
           deps.cancel(record.id);
+          deps.requestRender();
+        }
+        return;
+      }
+      if (data === KEY_ENTER || data === "\n") {
+        if (selectedRecord() !== undefined) {
+          readMode = true;
+          scroll = 0;
           deps.requestRender();
         }
         return;

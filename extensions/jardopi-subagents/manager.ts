@@ -52,6 +52,9 @@ export interface AgentRecord {
    *  (D3-2, T-142). Display-only freshness; never enters LLM context. Seeded at
    *  spawn from `startedAt`. */
   lastBeatAt?: number;
+  /** Wall-clock ms when the child settled (done/failed); drives how long a
+   *  finished row lingers in the belowEditor widget before it quiets (T-160). */
+  finishedAt?: number;
   /** Rolling readable activity (recent tool calls / text) fed by the launcher. */
   tail?: string[];
   /** The child's captured final assistant text (bounded), set on finish (T-130). */
@@ -193,6 +196,7 @@ export class AgentManager {
     const record = this.records.get(id);
     if (record === undefined) return;
     record.status = status;
+    record.finishedAt = this.deps.now();
     if (result !== undefined) {
       // T-130: keep the child's final answer — op:status serves it verbatim,
       // and the summary becomes its first line so list/widget rows show the

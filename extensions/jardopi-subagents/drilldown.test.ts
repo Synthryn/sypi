@@ -2,10 +2,12 @@ import { describe, expect, it } from "vitest";
 import type { SelectListTheme } from "@earendil-works/pi-tui";
 import type { AgentDef } from "./agentdefs.ts";
 import {
+  agentOutputText,
   createDrilldown,
   DRILL_HINT,
   type DrilldownDeps,
   extractTailLines,
+  READ_HINT,
   renderAgentDetail,
 } from "./drilldown.ts";
 import { AgentManager, type AgentRecord, type ManagerDeps } from "./manager.ts";
@@ -128,6 +130,19 @@ describe("renderAgentDetail", () => {
   });
 });
 
+describe("agentOutputText", () => {
+  it("prefers the captured final answer", () => {
+    expect(agentOutputText(rec({ status: "done", result: "the answer", tail: ["x"] }))).toBe(
+      "the answer",
+    );
+  });
+  it("falls back to the activity tail, then a placeholder", () => {
+    expect(agentOutputText(rec({ tail: ["a", "b"] }))).toBe("a\nb");
+    expect(agentOutputText(rec({ tail: [] }))).toBe("(no output yet)");
+    expect(agentOutputText(rec({}))).toBe("(no output yet)");
+  });
+});
+
 describe("createDrilldown", () => {
   const theme: SelectListTheme = {
     selectedPrefix: (t) => t,
@@ -178,6 +193,33 @@ describe("createDrilldown", () => {
     finished.comp.handleInput?.("x");
     expect(finished.cancels).toEqual([]);
     finished.comp.dispose();
+  });
+
+  it("enter opens a scrollable read-mode output pane; esc returns to the list (T-160)", () => {
+    const result = Array.from({ length: 20 }, (_, i) => `out-line-${i}`).join("\n");
+    const { comp } = build([rec({ id: "a", name: "alpha", status: "done", result })]);
+    expect(comp.render(80).map(untag).at(-1)).toBe(DRILL_HINT); // list mode
+    comp.handleInput?.("\r"); // enter → read mode
+    const read = comp.render(80).map(untag);
+    expect(read.at(-1)).toBe(READ_HINT);
+    expect(read.join("\n")).toContain("out-line-0"); // top of the output
+    expect(read.some((l) => l.includes("lines 1-16 / 20"))).toBe(true);
+    expect(read.join("\n")).not.toContain("out-line-19"); // below the 16-row window
+    comp.handleInput?.("\u001b"); // esc → back to the list
+    expect(comp.render(80).map(untag).at(-1)).toBe(DRILL_HINT);
+    comp.dispose();
+  });
+
+  it("page-down scrolls read mode to the bottom, clamped to range (T-160)", () => {
+    const result = Array.from({ length: 20 }, (_, i) => `out-line-${i}`).join("\n");
+    const { comp } = build([rec({ id: "a", status: "done", result })]);
+    comp.handleInput?.("\r"); // read mode
+    comp.handleInput?.("\u001b[6~"); // page down → clamps to bottom (offset 4)
+    const read = comp.render(80).map(untag);
+    expect(read.join("\n")).toContain("out-line-19"); // bottom now visible
+    expect(read.join("\n")).not.toContain("out-line-0"); // top scrolled away
+    expect(read.some((l) => l.includes("lines 5-20 / 20"))).toBe(true);
+    comp.dispose();
   });
 });
 

@@ -85,7 +85,7 @@ picker. Dialog = native primitive / floating form, by design.
 | `/effort`                     | board     | `ctx.ui.custom` overlay:false SelectList                                                                     | yes              |
 | `/profile` (+ profile editor) | board     | overlay:false SelectList                                                                                     | yes              |
 | `/skills`                     | board     | overlay:false SelectList                                                                                     | yes              |
-| `/agents`, `/subagents`       | board     | overlay:false SelectList + live monitor drill-in                                                             | yes              |
+| `/agents` + `alt+a` shortcut  | board     | overlay:false SelectList + live monitor drill-in (alt+a; enter = read-mode output)                           | yes              |
 | `/permissions`                | board     | Convention-A board (was `ctx.ui.select`/`input` native dialog, T-112)                                        | yes              |
 | `/mysql`                      | board     | Convention-A board (was native picker, T-113)                                                                | yes              |
 | `/memory`                     | board     | list + forget rows (T-114)                                                                                   | yes              |

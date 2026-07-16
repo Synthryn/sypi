@@ -368,6 +368,14 @@ describe("subagents tool + command", () => {
     const h = createHarness();
     await expect(h.load(extension)).resolves.toBeUndefined();
   });
+
+  it("exposes the monitor on the alt+a shortcut, not a /subagents command (T-160)", () => {
+    const h = createHarness();
+    registerSubagents(h.pi, testWiring());
+    expect(h.commands.has("subagents")).toBe(false);
+    expect(h.shortcuts.has("alt+a")).toBe(true);
+    expect(h.shortcuts.get("alt+a")?.description).toContain("monitor");
+  });
 });
 
 // ── T-056: schema — effort + fallback chain ────────────────────────────────

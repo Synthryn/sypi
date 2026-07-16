@@ -43,6 +43,11 @@ export interface RegisteredCommand {
   handler: (args: string, ctx: ExtensionContext) => Promise<void> | void;
 }
 
+export interface RegisteredShortcut {
+  description?: string;
+  handler: (ctx: ExtensionContext) => Promise<void> | void;
+}
+
 export interface RecordedNotification {
   message: string;
   level: string | undefined;
@@ -87,6 +92,7 @@ export class Harness {
 
   readonly tools = new Map<string, RegisteredTool>();
   readonly commands = new Map<string, RegisteredCommand>();
+  readonly shortcuts = new Map<string, RegisteredShortcut>();
   readonly entries: CustomEntry[] = [];
   readonly statuses = new Map<string, string>();
   readonly widgets = new Map<string, string[]>();
@@ -206,6 +212,13 @@ export class Harness {
     await command.handler(args, this.ctx);
   }
 
+  /** Fire a registered keyboard shortcut by its key id (e.g. "alt+a"). */
+  async runShortcut(key: string): Promise<void> {
+    const shortcut = this.shortcuts.get(key);
+    if (shortcut === undefined) throw new Error(`harness: no shortcut registered for "${key}"`);
+    await shortcut.handler(this.ctx);
+  }
+
   /** Queue scripted UI answers. */
   queueConfirm(answer: boolean): void {
     this.confirmQueue.push(answer);
@@ -235,7 +248,9 @@ export class Harness {
       registerCommand: (name: string, options: RegisteredCommand): void => {
         this.commands.set(name, options);
       },
-      registerShortcut: (): void => {},
+      registerShortcut: (shortcut: string, options: RegisteredShortcut): void => {
+        this.shortcuts.set(shortcut, options);
+      },
       registerFlag: (): void => {},
       registerProvider: (): void => {},
       registerEntryRenderer: (): void => {},

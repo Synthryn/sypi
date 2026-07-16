@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AgentRecord } from "./manager.ts";
-import { type Fg, formatElapsed, hasActive, renderWidget } from "./widget.ts";
+import { type Fg, formatElapsed, hasActive, hasRecentFinished, renderWidget } from "./widget.ts";
 
 /** Marker style: «token:text» so assertions can see exactly what was painted. */
 const fg: Fg = (color, text) => `«${color}:${text}»`;
@@ -132,5 +132,55 @@ describe("hasActive", () => {
   it("false when every agent is done/failed or the list is empty", () => {
     expect(hasActive([])).toBe(false);
     expect(hasActive([rec({ status: "done" }), rec({ status: "failed" })])).toBe(false);
+  });
+});
+
+describe("renderWidget — recently-finished agents (T-160)", () => {
+  it("keeps a just-finished agent visible with its frozen run duration", () => {
+    const now = 100_000;
+    const lines = renderWidget(
+      [rec({ id: "d", name: "done1", status: "done", startedAt: 40_000, finishedAt: 90_000 })],
+      now,
+      fg,
+    );
+    expect(lines).toHaveLength(1);
+    const line = untag(lines[0] ?? "");
+    expect(line).toContain("done1");
+    expect(line).toContain("done");
+    expect(line).toContain("50s"); // finishedAt - startedAt, NOT now - startedAt (60s)
+    expect(line).not.toContain("1m 00s");
+  });
+
+  it("drops a finished agent once its 60s linger window has passed", () => {
+    const lines = renderWidget(
+      [rec({ id: "d", status: "done", startedAt: 0, finishedAt: 100_000 })],
+      200_000, // 100s after it finished — past the window
+      fg,
+    );
+    expect(lines).toEqual([]);
+  });
+
+  it("orders active agents ahead of recently-finished ones", () => {
+    const now = 10_000;
+    const lines = renderWidget(
+      [
+        rec({ id: "d", name: "donezo", status: "done", startedAt: 0, finishedAt: 9_000 }),
+        rec({ id: "r", name: "runner", status: "running", startedAt: 0 }),
+      ],
+      now,
+      fg,
+    );
+    expect(lines).toHaveLength(2);
+    expect(untag(lines[0] ?? "")).toContain("runner"); // active first
+    expect(untag(lines[1] ?? "")).toContain("donezo");
+  });
+});
+
+describe("hasRecentFinished", () => {
+  it("true only for a settled agent still inside its linger window", () => {
+    expect(hasRecentFinished([rec({ status: "done", finishedAt: 9_000 })], 10_000)).toBe(true);
+    expect(hasRecentFinished([rec({ status: "done", finishedAt: 0 })], 100_000)).toBe(false);
+    expect(hasRecentFinished([rec({ status: "running" })], 10_000)).toBe(false);
+    expect(hasRecentFinished([rec({ status: "done" })], 10_000)).toBe(false); // no finishedAt
   });
 });

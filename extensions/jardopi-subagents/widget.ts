@@ -43,6 +43,9 @@ const STATUS_LABEL: Record<AgentStatus, string> = {
 
 /** Rows past this collapse into a `+N more` line so the widget stays short. */
 const MAX_ROWS = 5;
+/** A finished agent lingers in the widget this long after settling, then quiets
+ *  (its output stays readable in the alt+a monitor regardless). */
+const WIDGET_FINISHED_TTL_MS = 60_000;
 
 /** Nerd Font status glyph for one agent status (shared with the drill-in). */
 export function statusGlyph(status: AgentStatus): string {
@@ -66,6 +69,21 @@ export function hasActive(records: readonly AgentRecord[]): boolean {
   return records.some((r) => isActive(r.status));
 }
 
+/** A finished agent still inside its widget-linger window (T-160). */
+function isRecentFinished(record: AgentRecord, now: number): boolean {
+  return (
+    !isActive(record.status) &&
+    record.finishedAt !== undefined &&
+    now - record.finishedAt < WIDGET_FINISHED_TTL_MS
+  );
+}
+
+/** Whether a recently-finished agent should keep the widget ticking so its
+ *  linger window expires on time even with nothing active (T-160). */
+export function hasRecentFinished(records: readonly AgentRecord[], now: number): boolean {
+  return records.some((r) => isRecentFinished(r, now));
+}
+
 /** Compact elapsed: `12s`, `3m 05s`, `1h 04m`. */
 export function formatElapsed(ms: number): string {
   const secs = Math.max(0, Math.floor(ms / 1000));
@@ -77,26 +95,34 @@ export function formatElapsed(ms: number): string {
 }
 
 /**
- * One row per active agent (running / needs-approval), oldest-first, capped at
- * MAX_ROWS with a `+N more` overflow row. Empty array when nothing is active —
+ * One row per active agent (running / needs-approval) then per recently-finished
+ * one (within its linger window), oldest-first, capped at MAX_ROWS with a
+ * `+N more` overflow row. Empty array when nothing is active or recently done —
  * the widget then renders nothing. Lines are NOT width-clamped here; the caller
  * clamps (core `clampLines`) with the live terminal width, so real ANSI colours
  * measure as zero-width and never overflow.
  */
 export function renderWidget(records: readonly AgentRecord[], now: number, fg: Fg): string[] {
+  // Active first (running / needs-you), then recently-finished (done / failed)
+  // so a completion stays visible for a moment instead of vanishing — its full
+  // output is a keypress away in the alt+a monitor.
   const active = records.filter((r) => isActive(r.status));
-  if (active.length === 0) return [];
-  const shown = active.slice(0, MAX_ROWS);
+  const finished = records.filter((r) => isRecentFinished(r, now));
+  const ordered = [...active, ...finished];
+  if (ordered.length === 0) return [];
+  const shown = ordered.slice(0, MAX_ROWS);
   const nameWidth = Math.max(...shown.map((r) => r.name.length));
   const rows = shown.map((r) => {
     const color = STATUS_COLOR[r.status];
     const glyph = fg(color, STATUS_GLYPH[r.status]);
     const name = fg(color, r.name.padEnd(nameWidth));
-    const meta = fg("dim", `${STATUS_LABEL[r.status]} · ${formatElapsed(now - r.startedAt)}`);
+    // A finished agent freezes its run duration at settle; an active one counts up.
+    const endMs = isActive(r.status) ? now : (r.finishedAt ?? now);
+    const meta = fg("dim", `${STATUS_LABEL[r.status]} · ${formatElapsed(endMs - r.startedAt)}`);
     const summary = r.summary === "" ? "" : fg("dim", `· ${r.summary}`);
     return `${glyph} ${name}  ${meta}  ${summary}`.trimEnd();
   });
-  const overflow = active.length - shown.length;
+  const overflow = ordered.length - shown.length;
   if (overflow > 0) rows.push(fg("dim", `  +${overflow} more`));
   return rows;
 }
