@@ -1,165 +1,291 @@
-# Manual end-to-end test checklist
+# Manual end-to-end test plan — parallel, paste-ready
 
-What the unit suite can't verify: live TUI rendering, real child processes, real
-providers, and cross-machine seed state. Run through this after `pi update
---extensions` + a fresh `pi` start on the machine under test. Check items off as
-you go; anything that fails, paste the transcript back.
+What the unit suite can't verify: live TUI, real children, real providers,
+cross-machine seeds. Built for speed with multiple pi sessions open at once.
 
-**Setup:** work machine (OpenRouter-only auth) covers the fallback/ruleset items;
-any machine covers the rest. Have `/profile` set to the profile named in each
-section.
+**One rule that shapes the plan:** the active profile is GLOBAL (state.json,
+last switch wins) — two terminals can't be on different profiles at the same
+time. So: Phase 1 runs every terminal on **personal**, Phase 2 flips everything
+to **work**, Phase 3 is a single terminal (it mutates seeds and restarts).
 
----
-
-## 1. Startup + statusline
-
-- [ ] Startup shows only the JarodPi logo + versions — no `[Extensions]` /
-      `[Themes]` lists (quietStartup).
-- [ ] Footer HUD: model+effort, ctx%, branch, profile, cost, cache%, 5h AND 7d
-      bars all present at your normal terminal width. Shrink the window — segments
-      drop in priority order, never wrap.
-- [ ] Ask something long. `tok/s` reads a plausible single-stream rate (tens,
-      not thousands). If a subagent runs, the `(+N)` suffix is also per-second.
-- [ ] While a bash tool runs, the working indicator shows a verb (`Running`) or a
-      filename — **never the command text itself** (secrets guard). Try
-      `echo password=hunter2` via a prompt that makes it run bash and confirm the
-      string never appears in the footer.
-- [ ] Cache % moves over a session and stays ≤ 100.
-
-## 2. Tool cards + /md
-
-- [ ] Tool calls render one dim line in flight, then a bordered card with status
-      glyph + duration. ctrl+o expands/collapses detail.
-- [ ] `/md README.md` renders styled markdown in the transcript (headings/lists),
-      NOT a raw dump.
-- [ ] After `/md` on a big file, run `/context` on the NEXT turn — the file must
-      NOT appear as context the model is carrying (appendEntry is display-only).
-
-## 3. Subagent monitor (alt+a) + widget
-
-- [ ] Spawn something (e.g. ask orchestrator to delegate a research task). The
-      belowEditor widget shows a live row: glyph, name, summary, elapsed.
-- [ ] When the agent finishes, its row stays visible ~60s with a done glyph and a
-      frozen duration, then quiets.
-- [ ] `alt+a` opens the anchored monitor listing running AND finished agents.
-      ↑↓ moves; the detail pane below updates.
-- [ ] Enter on a finished agent → full output in a scrollable pane
-      (↑↓/PgUp/PgDn, `lines x-y / N` header), esc returns to the list.
-      The output must NOT dump into the chat transcript.
-- [ ] `x` on a running agent aborts it; it settles as failed; if it had a
-      worktree, the worktree is pruned.
-- [ ] `/subagents` no longer exists as a command.
-
-## 4. Permissions (work profile — the T-161 batch)
-
-- [ ] As general on **work**: ls / find / grep / read run with NO permission
-      prompt (read-only auto-allow).
-- [ ] Ask it to `git checkout -b test-branch` → denied by the work ruleset.
-      Also try it chained: `cd . && git checkout -b test-branch` → still denied.
-- [ ] Trigger an ask prompt (e.g. `npm install left-pad` — don't confirm the
-      install, just check the prompt): choices are allow/deny once + always;
-      picking "always allow" appends a rule you can see in `/permissions`
-      (note it generalizes to `npm*`).
-- [ ] Run a session with 2–3 subagents spawning while you `/profile` between
-      work/personal a few times. The active profile NEVER silently flips —
-      check the footer profile segment stays what you set (the state-race fix).
-- [ ] If a machine had old rulesets: open `/permissions` on work and confirm the
-      deny list includes `git restore`, `git branch`, `git revert`,
-      `git worktree` (reconcile delivered the newer seed). If you had EDITED
-      your ruleset, confirm your edits are intact instead.
-
-## 5. general = daily driver + per-profile tools
-
-- [ ] On **personal**: ask general to list files, edit a scratch file, run a
-      command — all work without persona-switching.
-- [ ] On **work**: general can call the `atlassian` tool (see §8) and `mysql`.
-      On **personal** those two are NOT in its surface (ask it — it should say
-      it doesn't have the tool, not error weirdly).
-- [ ] `quick` (or any non-delegate agent) asked to spawn a subagent gets a
-      friendly "you only have access to …" error, not a crash.
-- [ ] Orchestrator CAN spawn (delegate:true).
-
-## 6. Work fallback backstop
-
-- [ ] On the work machine (no Anthropic/Codex auth), spawn `codebase-search`.
-      It must NOT die with "no available provider" — it should run on OpenRouter
-      DeepSeek (check the spawn card / op:status for the model).
-
-## 7. Roster doctor + editor + reconcile
-
-- [ ] Edit `~/.pi/agent/jardopi/subagents/roster/quick.md` — add a fake tool
-      `atlasian` to its tools line. Restart pi → startup diagnostic:
-      `roster: quick.md — unknown tool "atlasian"`. Fix it back.
-- [ ] `/agents` → hover an agent → `e` → "tools" row: toggle list opens,
-      space toggles, enter saves. Open the .md afterward — only the tools line
-      changed, body byte-identical. On work, saving writes under a `work:` key.
-- [ ] Reconcile respect: your hand-edited roster file (any) survives a
-      `pi update --extensions` + restart. An UNEDITED file (e.g. reviewer.md if
-      you never touched it) picks up bundled changes.
-- [ ] `general.md` on your machines now has the broad tools map (reconcile
-      delivered it) — unless you'd edited it, in which case it's untouched
-      (then use reset below if you want the new default).
-
-## 8. Atlassian on work
-
-- [ ] As general on work: "find my open Jira tickets" → the atlassian tool is
-      available and authenticates/answers (T-162 wiring; auth flow itself is
-      pre-existing).
-
-## 9. /profile reset to defaults
-
-- [ ] `/profile` → select a profile → "reset to defaults" row → domain picker
-      (roster / rulesets / this profile / everything).
-- [ ] Reset "subagent roster" → confirm → notice names a
-      `roster.bak-<timestamp>` path; after `/reload` the roster re-seeds
-      bundled defaults; the .bak dir contains your old files.
-- [ ] Esc/cancel at the confirm = nothing moved.
-
-## 10. Ask boards
-
-- [ ] Trigger a multi-question ask (any flow that uses jardopi-ask). The
-      question pane is ANCHORED above the prompt (not a centered floating box);
-      ↑↓ moves options, Tab moves questions, Space toggles, Return submits,
-      Esc cancels.
-
-## 11. /review
-
-- [ ] `/review` with no args → anchored, searchable branch list (type to
-      filter). Pick a branch → you get the REVIEW text only; the raw diff never
-      dumps into your transcript.
-- [ ] `/review <branch>` skips the picker.
-
-## 12. /mysql import + keyDir
-
-- [ ] `/mysql` → Import → give it your real Workbench `connections.xml` path.
-      Summary lists your connections by name; confirm → they appear in the
-      board. Re-import → all skipped as duplicates.
-- [ ] Import a pasted AWS key-value block (name/url/username/password) → the
-      `jdbc:mysql://host:3306/schema` URL parses; the password goes to the
-      keychain (never visible in `~/.pi/agent/jardopi/` files — check).
-- [ ] Set the SSH key directory row to your keys dir. A connection whose
-      imported `sshKeyFile` path is stale but whose basename exists in the key
-      dir connects anyway.
-- [ ] "Lock now" on ONE unlocked prod connection locks only that one — another
-      unlocked connection still queries.
-
-## 13. /provider (openrouter)
-
-- [ ] `/provider` renders as the anchored board (matches /model), not a
-      floating pane.
-- [ ] Old machines: pins survived the state move — check
-      `~/.pi/agent/jardopi/openrouter/routing.json` exists and the loose
-      `~/.pi/agent/openrouter.json` is gone.
-
-## 14. Crash hardening (spot checks)
-
-- [ ] Machine without typescript-language-server: trigger code-intel — pi warns
-      and degrades, no crash.
-- [ ] Kill a subagent's process from another terminal mid-run → host survives,
-      agent settles failed.
-- [ ] Corrupt one task file in `tasks/` (junk bytes) → `/tasks` still lists the
-      rest + one "skipped 1 unreadable" line. Fix the file after.
+Prompts to paste are in fenced blocks. `»` = type into pi. Anything red: note
+the item number + transcript, send it back.
 
 ---
 
-Anything red: copy the transcript + which item, and file it back to the session.
+## Prep (once per machine)
+
+```
+pi update --extensions
+```
+
+Restart every pi. Then in any session:
+
+- [ ] P1. Startup: JarodPi logo + versions only — no `[Extensions]`/`[Themes]`.
+- [ ] P2. `» /profile` → pick **personal**.
+
+---
+
+## Phase 1 — profile: personal. Open 3 terminals (A, B, C), run in parallel.
+
+### Terminal A — HUD, cards, /md
+
+- [ ] A1. Paste:
+
+  ```
+  » Explain in ~300 words how the statusline extension computes tok/s.
+  ```
+
+  While it streams: `tok/s` is a plausible rate (tens, not thousands); HUD shows
+  model+effort · ctx% · branch · profile · cost · cache% · 5h + 7d bars.
+
+- [ ] A2. Shrink the terminal narrow → segments drop in priority order, no wrap.
+      Restore width.
+
+- [ ] A3. Paste:
+
+  ```
+  » Run this exact shell command and tell me its output: echo secret_token=hunter2
+  ```
+
+  While the bash tool runs, watch the FOOTER working indicator: it may say
+  `Running` but must NEVER show `hunter2` or the command text. (Transcript
+  showing it is fine — the footer is the guard.)
+
+- [ ] A4. Tool calls in A1/A3 rendered: one dim in-flight line → bordered card
+      with glyph + duration. `ctrl+o` expands/collapses.
+
+- [ ] A5. Paste:
+
+  ```
+  » /md README.md
+  ```
+
+  Styled markdown (headings/lists), not raw dump. Then NEXT turn:
+
+  ```
+  » /context
+  ```
+
+  README content must NOT appear in the model's carried context.
+
+- [ ] A6. Cache% changed between A1 and A5 and stayed ≤ 100.
+
+### Terminal B — subagents: spawn, monitor, abort, gates
+
+- [ ] B1. Paste:
+
+  ```
+  » /agents
+  ```
+
+  Enter on **orchestrator** (become). Then:
+
+  ```
+  » Spawn a codebase-search subagent with the task: "List every extension that registers a command, one line each." Then wait for it.
+  ```
+
+  Widget below the editor shows a live row (glyph · name · summary · elapsed).
+  A spawn card appears in the transcript.
+
+- [ ] B2. When it finishes: widget row stays ~60s with done glyph + frozen
+      duration, then quiets. Done card shows the first line of its answer.
+
+- [ ] B3. Press `alt+a` → anchored monitor lists the finished agent. ↑↓ moves.
+      **Enter** → full output, scrollable (`lines x-y / N`, ↑↓/PgUp/PgDn), esc
+      back, esc closes. Output never dumps into the chat.
+
+- [ ] B4. Type `/subagents` → command no longer exists.
+
+- [ ] B5. Spawn another long task (same prompt as B1 but "very thoroughly").
+      `alt+a` → select it → `x` → it aborts, settles failed, worktree (if any)
+      pruned.
+
+- [ ] B6. Delegate gate — `» /agents`, Enter on **quick**, then:
+
+  ```
+  » Spawn a subagent to summarize PLAN.md.
+  ```
+
+  Friendly refusal naming the tools quick DOES have — no crash, no spawn.
+  `/agents` → Enter **general** afterward (daily driver — it also must NOT be
+  able to spawn).
+
+### Terminal C — crash hardening (isolated on purpose)
+
+- [ ] C1. Corrupt-task resilience. In a shell:
+
+  ```
+  printf 'garbage \x00 bytes' > tasks/T-001.md.bak-test && cp tasks/T-001.md /tmp/t1 && printf 'garbage' > tasks/T-001.md
+  ```
+
+  Then in pi: `» /tasks` → lists the rest + one "skipped 1 unreadable" line.
+  Restore: `cp /tmp/t1 tasks/T-001.md`.
+
+- [ ] C2. Kill-a-child survival. **Wait until Terminal B has no live spawn**
+      (pkill matches every json-mode child on the machine). Spawn any agent
+      (B1 prompt), then in a shell:
+
+  ```
+  pkill -nf "pi --mode json"
+  ```
+
+  (`-n` = newest match — your just-spawned child.) Host pi survives; the agent
+  settles failed in the widget/monitor.
+
+- [ ] C3. (Only on a machine WITHOUT typescript-language-server) Trigger
+      code-intel (open/edit a .ts file via a prompt) → warning + degrade, no
+      crash.
+
+---
+
+## Phase 2 — flip ALL terminals: `» /profile` → **work**. 2 terminals.
+
+### Terminal A — permissions + general's work surface
+
+- [ ] W1. As **general**, paste:
+
+  ```
+  » List the files in this directory, then grep the repo for "registerCommand" and count the hits.
+  ```
+
+  Runs with ZERO permission prompts (ls/grep/read auto-allow).
+
+- [ ] W2. Paste:
+
+  ```
+  » Run: git checkout -b e2e-test-branch
+  ```
+
+  Denied by the work ruleset. Then the chained form:
+
+  ```
+  » Run: cd . && git checkout -b e2e-test-branch
+  ```
+
+  Also denied.
+
+- [ ] W3. Paste:
+
+  ```
+  » Run: npm view left-pad version
+  ```
+
+  If it prompts: choices are allow/deny once + always. Pick **always allow**,
+  then `» /permissions` → a new `npm*` allow rule exists on work (note the
+  generalization).
+
+- [ ] W4. `» /permissions` → work deny list includes `git restore`,
+      `git branch`, `git revert`, `git worktree` (reconcile delivered the newer
+      seed). If you had personally edited this ruleset: your edits intact
+      instead — that's the pass.
+
+- [ ] W5. Jira. As general:
+
+  ```
+  » What are my open Jira tickets?
+  ```
+
+  The atlassian tool is available and runs (auth flow may prompt — that part is
+  pre-existing).
+
+- [ ] W6. Profile stability under load: while Terminal B's W8 spawn runs, flip
+      `/profile` work→personal→work. Footer profile segment always shows what
+      YOU set — never silently flips to default/personal on its own.
+
+### Terminal B — fallback, review, mysql, provider
+
+- [ ] W7. (Machine with ONLY OpenRouter authed) Paste:
+
+  ```
+  » Spawn a codebase-search subagent with the task: "find where tok/s is computed".
+  ```
+
+  Must NOT fail "no available provider" — spawn card / op:status shows an
+  OpenRouter DeepSeek model.
+
+- [ ] W8. Paste:
+
+  ```
+  » /review
+  ```
+
+  Anchored branch list, type-to-filter works. Pick a branch → review text only,
+  NO raw diff in the transcript. Then `» /review master` → skips the picker.
+
+- [ ] W9. `» /mysql` → Import → path to your real Workbench `connections.xml` →
+      summary names your connections → confirm → they're in the board.
+      Import again → all "skipped duplicate".
+
+- [ ] W10. `/mysql` Import → paste an AWS key-value block
+      (name/url/username/password). Parses `jdbc:mysql://host:3306/schema`.
+      Check `~/.pi/agent/jardopi/` files — the password appears NOWHERE on disk
+      (keychain only).
+
+- [ ] W11. `/mysql` → set SSH key directory to your keys dir. A connection with
+      a stale imported `sshKeyFile` whose basename exists there connects.
+
+- [ ] W12. Unlock TWO prod connections → "Lock now" on one → the other still
+      queries.
+
+- [ ] W13. `» /provider` → anchored board (matches /model). Old machine:
+      `~/.pi/agent/jardopi/openrouter/routing.json` exists, loose
+      `~/.pi/agent/openrouter.json` gone, pins intact.
+
+---
+
+## Phase 3 — config lifecycle. ONE terminal (mutates seeds, restarts pi).
+
+- [ ] L1. Doctor. In a shell:
+
+  ```
+  sed -i '' 's/^tools: read$/tools: read, atlasian/' ~/.pi/agent/jardopi/subagents/roster/quick.md
+  ```
+
+  Restart pi → startup diagnostic ≈ `roster: quick.md — unknown tool "atlasian"`.
+  (quick still works; nothing crashes.)
+
+- [ ] L2. Editor writes tools. `» /agents` → hover quick → `e` → "tools" row →
+      the bogus `atlasian` shows as a toggleable entry (never silently dropped)
+      → untick it, keep read → enter. Open the .md in a shell:
+
+  ```
+  cat ~/.pi/agent/jardopi/subagents/roster/quick.md
+  ```
+
+  Only the tools line changed; body byte-identical. Sidecar
+  (`~/.pi/agent/jardopi/subagents/roster/.seed-hashes.json`) now marks
+  `quick.md` as `"edited"`.
+
+- [ ] L3. Never-clobber. Restart pi twice → your edited quick.md survives both
+      restarts untouched. An UNTOUCHED file (e.g. reviewer.md, if you never
+      edited it) matches the current bundle.
+
+- [ ] L4. general.md got the new broad def via reconcile (unless you'd edited
+      it):
+
+  ```
+  grep -A3 "^tools:" ~/.pi/agent/jardopi/subagents/roster/general.md
+  ```
+
+  Shows the `base:` / `work:` map.
+
+- [ ] L5. Reset with backup. `» /profile` → any profile → "reset to defaults" →
+      "subagent roster" → confirm → notice names `roster.bak-<stamp>`. Shell:
+
+  ```
+  ls ~/.pi/agent/jardopi/subagents/ | grep bak
+  ```
+
+  Backup dir exists with your old files (incl. the edited quick.md). `/reload`
+  → roster re-seeds bundled defaults; `/agents` shows all 14 roles.
+
+- [ ] L6. Reset cancel = no-op: same flow, Esc at the confirm → nothing moved.
+
+---
+
+## Fastest path (~20 min)
+
+Phase 1: A and B and C simultaneously (~8 min, bounded by B's spawns).
+Phase 2: flip profile once, A and B simultaneously (~8 min).
+Phase 3: solo (~4 min).
