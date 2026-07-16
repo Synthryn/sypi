@@ -752,6 +752,18 @@ async function unlockViaMenu(
   await h.runCommand("mysql", "");
 }
 
+/**
+ * Walk the board to the per-connection "Lock now" action for `name`: main board
+ * → drill in → Lock now → back out. No confirm modal — locking is not gated.
+ */
+async function lockOneViaMenu(h: ReturnType<typeof setup>, name: string): Promise<void> {
+  h.queueCustom({ kind: "connection", name } satisfies MysqlAction);
+  h.queueCustom({ kind: "lock" } satisfies ConnAction);
+  h.queueCustom({ kind: "back" } satisfies ConnAction);
+  h.queueCustom({ kind: "done" } satisfies MysqlAction);
+  await h.runCommand("mysql", "");
+}
+
 describe("tool surface", () => {
   const config: Config = {
     connections: {
@@ -953,6 +965,33 @@ describe("prod unlock (human-only, via the /mysql picker)", () => {
       (await h.callTool("mysql", { op: "query", conn: "prod-globex", sql: "SELECT * FROM orders" }))
         .isError,
     ).toBe(true);
+  });
+
+  it("'Lock now' revokes only the target grant, leaving other unlocked connections live", async () => {
+    const two: Config = {
+      connections: {
+        "prod-cdphp": { host: "a-prod", port: 3306, user: "u", schema: "s" },
+        "prod-globex": { host: "b-prod", port: 3306, user: "u", schema: "s" },
+      },
+      prod: { tables: ["orders"] },
+    };
+    const h = setup({ config: two, store: fakeStore({ "prod-cdphp": "pw", "prod-globex": "pw" }) });
+    await unlockViaMenu(h, "prod-cdphp");
+    await unlockViaMenu(h, "prod-globex");
+
+    // Lock ONLY prod-cdphp.
+    await lockOneViaMenu(h, "prod-cdphp");
+
+    // The target is now locked.
+    expect(
+      (await h.callTool("mysql", { op: "query", conn: "prod-cdphp", sql: "SELECT * FROM orders" }))
+        .isError,
+    ).toBe(true);
+    // The other connection's grant must survive: "Lock now" is not "Lock all".
+    expect(
+      (await h.callTool("mysql", { op: "query", conn: "prod-globex", sql: "SELECT * FROM orders" }))
+        .isError,
+    ).toBeUndefined();
   });
 
   it("does not survive a new session", async () => {

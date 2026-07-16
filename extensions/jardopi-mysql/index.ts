@@ -189,6 +189,13 @@ class Grants {
     return Math.max(0, expires - this.now());
   }
 
+  /** Revoke the grant for one connection, leaving every other grant intact.
+   * "Lock now" targets a single connection; clearing all would silently lock
+   * connections the user did not select. */
+  revoke(conn: string): void {
+    this.granted.delete(conn);
+  }
+
   clear(): void {
     this.granted.clear();
   }
@@ -734,7 +741,7 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
           break;
         }
         case "lock": {
-          grants.clear();
+          grants.revoke(name);
           c.ui.notify(`'${name}' locked.`, "info");
           break;
         }
@@ -924,12 +931,7 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
   async function prodTablesFlow(c: CommandCtx, config: Config): Promise<void> {
     for (;;) {
       const current = config.prod?.tables ?? [];
-      const options = [
-        ...current.map((t, i) => `${i + 1}. ${t}`),
-        ADD_TABLE,
-        ...(current.length > 0 ? [] : []),
-        BACK,
-      ];
+      const options = [...current.map((t, i) => `${i + 1}. ${t}`), ADD_TABLE, BACK];
       const choice = await c.ui.select(
         current.length === 0
           ? "Prod allowlist — EMPTY (every prod query is refused)"
