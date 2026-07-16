@@ -1,4 +1,5 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
@@ -8,6 +9,7 @@ import { createHarness, type Harness } from "../../test/harness.ts";
 import {
   loadRuleset,
   rulesetPath,
+  stateDir,
   writeProfile,
   writeRuleset,
   type PermissionQuery,
@@ -19,6 +21,8 @@ import extension, {
   buildRulesetSwitchRows,
   createPermissionsPicker,
   describeRule,
+  EDITED_SENTINEL,
+  PRIOR_SEED_HASHES,
   queryFromToolCall,
   registerPermissions,
   seedRulesets,
@@ -923,6 +927,180 @@ describe("jardopi-permissions ruleset seeding (session_start)", () => {
     // The stray guard config and the retired default role ruleset are removed.
     expect(existsSync(guardConfigPath("work"))).toBe(false);
     expect(existsSync(rulesetPath("default"))).toBe(false);
+  });
+});
+
+// ── T-166: seed-hash sidecar reconcile keeps unedited rulesets in sync ────────
+
+/**
+ * The exact T-093 bundled work seed (commit 2ba86f8), before git
+ * restore/branch/revert/worktree and the NoSQL/keystore denies were added. Its
+ * sha256 is registered in PRIOR_SEED_HASHES so a pre-existing install carrying
+ * it adopts the current, stricter seed on the first run.
+ */
+const OLD_WORK_SEED_T093 = `${[
+  "# jardopi seed: work profile — deny job-danger git + database commands; allow everything else.",
+  '{"action":"deny","tool":"bash","command":"git commit**"}',
+  '{"action":"deny","tool":"bash","command":"git push**"}',
+  '{"action":"deny","tool":"bash","command":"git pull**"}',
+  '{"action":"deny","tool":"bash","command":"git merge**"}',
+  '{"action":"deny","tool":"bash","command":"git rebase**"}',
+  '{"action":"deny","tool":"bash","command":"git reset**"}',
+  '{"action":"deny","tool":"bash","command":"git checkout**"}',
+  '{"action":"deny","tool":"bash","command":"git switch**"}',
+  '{"action":"deny","tool":"bash","command":"git cherry-pick**"}',
+  '{"action":"deny","tool":"bash","command":"git stash**"}',
+  '{"action":"deny","tool":"bash","command":"git tag**"}',
+  '{"action":"deny","tool":"bash","command":"git clean**"}',
+  '{"action":"deny","tool":"bash","command":"git fetch**"}',
+  '{"action":"deny","tool":"bash","command":"git add**"}',
+  '{"action":"deny","tool":"bash","command":"git rm**"}',
+  '{"action":"deny","tool":"bash","command":"mysql**"}',
+  '{"action":"deny","tool":"bash","command":"mysqladmin**"}',
+  '{"action":"deny","tool":"bash","command":"mysqldump**"}',
+  '{"action":"deny","tool":"bash","command":"mysqlimport**"}',
+  '{"action":"deny","tool":"bash","command":"mysqlcheck**"}',
+  '{"action":"deny","tool":"bash","command":"mysql_upgrade**"}',
+  '{"action":"deny","tool":"bash","command":"psql**"}',
+  '{"action":"deny","tool":"bash","command":"pg_dump**"}',
+  '{"action":"deny","tool":"bash","command":"pg_restore**"}',
+  '{"action":"deny","tool":"bash","command":"dropdb**"}',
+  '{"action":"deny","tool":"bash","command":"createdb**"}',
+  '{"action":"deny","tool":"bash","command":"sqlite3**"}',
+  '{"action":"allow"}',
+].join("\n")}\n`;
+
+const sidecarPath = (): string => join(stateDir("permissions"), ".seed-hashes.json");
+const readSidecar = (): Record<string, string> =>
+  JSON.parse(readFileSync(sidecarPath(), "utf8")) as Record<string, string>;
+const writeSidecar = (map: Record<string, string>): void =>
+  writeFileSync(sidecarPath(), JSON.stringify(map, null, 2));
+const seedHash = (text: string): string => createHash("sha256").update(text).digest("hex");
+/** After a fresh seed, the on-disk file IS the current bundled body. */
+const currentBody = (name: string): string => readFileSync(rulesetPath(name), "utf8");
+
+describe("jardopi-permissions seed reconcile (T-166)", () => {
+  it("records the bundled seed hash for personal + work on first seed", () => {
+    createHarness();
+    seedRulesets();
+    const sidecar = readSidecar();
+    for (const name of ["personal", "work"]) {
+      expect(sidecar[`${name}.jsonl`]).toBe(seedHash(currentBody(name)));
+    }
+  });
+
+  it("reconciles an unedited ruleset to the new bundle when the bundle changed", () => {
+    createHarness();
+    seedRulesets();
+    const path = rulesetPath("work");
+    const current = currentBody("work");
+    // Simulate a file seeded from an OLDER bundle: content X, recorded = seedHash(X).
+    const old = '{"action":"allow"}\n';
+    writeFileSync(path, old);
+    const sidecar = readSidecar();
+    sidecar["work.jsonl"] = seedHash(old);
+    writeSidecar(sidecar);
+    // The user never touched it (file == recorded) and the bundle moved on → adopt.
+    seedRulesets();
+    expect(readFileSync(path, "utf8")).toBe(current);
+    expect(readSidecar()["work.jsonl"]).toBe(seedHash(current));
+  });
+
+  it("preserves a user-edited ruleset even when the bundle also changed", () => {
+    createHarness();
+    seedRulesets();
+    const path = rulesetPath("work");
+    const edit = '{"action":"deny","tool":"bash","command":"my custom*"}\n';
+    writeFileSync(path, edit);
+    // Recorded hash differs from BOTH the file (edited) and the current bundle.
+    const sidecar = readSidecar();
+    sidecar["work.jsonl"] = seedHash("some older bundled work seed");
+    writeSidecar(sidecar);
+    seedRulesets();
+    expect(readFileSync(path, "utf8")).toBe(edit); // untouched — a user edit wins
+  });
+
+  it("leaves a file we seeded alone once the user edits it (recorded != edited)", () => {
+    createHarness();
+    seedRulesets(); // records the current work hash
+    const path = rulesetPath("work");
+    const edit = '{"action":"allow","tool":"bash","command":"only this*"}\n';
+    writeFileSync(path, edit); // user edits AFTER we seeded
+    seedRulesets(); // file != recorded → left alone
+    expect(readFileSync(path, "utf8")).toBe(edit);
+  });
+
+  it("missing sidecar: a file matching the current bundle is anchored, not rewritten", () => {
+    createHarness();
+    seedRulesets();
+    unlinkSync(sidecarPath()); // pre-existing install predating the sidecar
+    const path = rulesetPath("work"); // still == current bundle
+    const before = readFileSync(path, "utf8");
+    seedRulesets();
+    expect(readFileSync(path, "utf8")).toBe(before);
+    expect(readSidecar()["work.jsonl"]).toBe(seedHash(before));
+  });
+
+  it("missing sidecar: a work file matching the KNOWN T-093 prior seed is adopted on first run", () => {
+    createHarness();
+    seedRulesets();
+    const current = currentBody("work");
+    unlinkSync(sidecarPath());
+    // The registered prior hash must match the embedded T-093 body exactly.
+    expect(seedHash(OLD_WORK_SEED_T093)).toBe(PRIOR_SEED_HASHES["work"]?.[0]);
+    writeFileSync(rulesetPath("work"), OLD_WORK_SEED_T093);
+    seedRulesets();
+    // Recognised as an unedited old version → adopts the current, stricter seed
+    // (git restore/branch/revert/worktree + NoSQL denies now reach the machine).
+    expect(readFileSync(rulesetPath("work"), "utf8")).toBe(current);
+    expect(readFileSync(rulesetPath("work"), "utf8")).toContain('"git restore**"');
+    expect(readFileSync(rulesetPath("work"), "utf8")).toContain('"git worktree**"');
+    expect(readSidecar()["work.jsonl"]).toBe(seedHash(current));
+  });
+
+  it("missing sidecar: unknown content is treated as user-edited and NEVER auto-overwritten", () => {
+    createHarness();
+    seedRulesets();
+    unlinkSync(sidecarPath());
+    const path = rulesetPath("work");
+    const unknown = '{"action":"deny","tool":"bash","command":"weird*"}\n';
+    writeFileSync(path, unknown);
+    // Establishing run: unknown content → assume the owner's custom rules, mark
+    // EDITED, and freeze the file.
+    seedRulesets();
+    expect(readFileSync(path, "utf8")).toBe(unknown);
+    expect(readSidecar()["work.jsonl"]).toBe(EDITED_SENTINEL);
+    // It survives MANY later runs (each of which represents a bundle change) —
+    // custom rules are never clobbered.
+    for (let i = 0; i < 3; i += 1) seedRulesets();
+    expect(readFileSync(path, "utf8")).toBe(unknown);
+    expect(readSidecar()["work.jsonl"]).toBe(EDITED_SENTINEL);
+  });
+
+  it("a file frozen as EDITED re-seeds fresh only when the user deletes it", () => {
+    createHarness();
+    seedRulesets();
+    unlinkSync(sidecarPath());
+    const path = rulesetPath("work");
+    writeFileSync(path, '{"action":"deny","tool":"bash","command":"weird*"}\n');
+    seedRulesets(); // freezes as EDITED
+    expect(readSidecar()["work.jsonl"]).toBe(EDITED_SENTINEL);
+    // Deleting the ruleset is the way back to the bundle: it re-seeds fresh and
+    // re-records the current bundled hash (no longer EDITED).
+    unlinkSync(path);
+    seedRulesets();
+    expect(readFileSync(path, "utf8")).toBe(currentBody("work"));
+    expect(readSidecar()["work.jsonl"]).toBe(seedHash(currentBody("work")));
+  });
+
+  it("is idempotent: a second seed on an in-sync install rewrites nothing", () => {
+    createHarness();
+    seedRulesets();
+    const before = currentBody("work");
+    const sidecarBefore = readFileSync(sidecarPath(), "utf8");
+    seedRulesets();
+    expect(currentBody("work")).toBe(before);
+    expect(readFileSync(sidecarPath(), "utf8")).toBe(sidecarBefore);
   });
 });
 

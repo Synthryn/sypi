@@ -15,7 +15,9 @@
  * mirrored to a `jardopi.fuckit` session entry so the statusline can surface it.
  * Every project is auto-trusted (owner decision) via a `project_trust` handler.
  */
+import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import type { ExtensionAPI, ProjectTrustEventResult } from "@earendil-works/pi-coding-agent";
 import { getSelectListTheme } from "@earendil-works/pi-coding-agent";
 import type {
@@ -35,6 +37,7 @@ import {
   readProfile,
   rulesetFor,
   rulesetPath,
+  stateDir,
   writeRuleset,
   type PermissionDecision,
   type PermissionQuery,
@@ -310,8 +313,8 @@ function oldSeedBody(name: string): string | undefined {
  * One-time, no-clobber migration off the pre-T-093 seeds. Rewrites an untouched
  * old `personal`/`work` ruleset to its new seed and removes the retired role
  * rulesets and the stray `work.guard.json` — but ONLY when the file is still
- * byte-identical to a known old seed. A user-edited file is left as-is with a
- * notice. Returns the notices for the caller to surface.
+ * byte-identical to a known old seed. Returns the notices for the caller to
+ * surface.
  */
 function reconcileOldSeeds(): string[] {
   const notices: string[] = [];
@@ -320,11 +323,13 @@ function reconcileOldSeeds(): string[] {
     const old = oldSeedBody(name);
     const next = SEED_RULESETS[name];
     if (old === undefined || next === undefined || !existsSync(path)) continue;
-    if (readFileSync(path, "utf8") === old) writeFileSync(path, `${next.join("\n")}\n`);
-    else
-      notices.push(
-        `jardopi-permissions: left your edited ${name}.jsonl untouched (T-093 migration).`,
-      );
+    // A byte-identical pre-T-093 seed is migrated to the current seed. Anything
+    // else is NOT classified here — the sidecar reconcile in seedRulesets()
+    // decides (known-old bundled version → adopt, genuine user edit → leave
+    // silently, L3). Emitting a "left untouched" notice here would fire every
+    // session for any post-pre-T-093 file (including one the reconcile then
+    // adopts), so this branch stays silent (T-166).
+    if (readFileSync(path, "utf8") === old) writeFileSync(path, seedBody(next));
   }
   for (const name of ["readonly", "default", "git"] as const) {
     const path = rulesetPath(name);
@@ -341,16 +346,124 @@ function reconcileOldSeeds(): string[] {
   return notices;
 }
 
+/** The on-disk body a bundled seed writes: its lines joined + a trailing newline. */
+function seedBody(lines: readonly string[]): string {
+  return `${lines.join("\n")}\n`;
+}
+
+/** sha256 hex of UTF-8 text (T-166 seed reconcile). */
+function sha256(text: string): string {
+  return createHash("sha256").update(text).digest("hex");
+}
+
 /**
- * Migrate off the old seeds, then seed the two profile rulesets on first run;
- * never overwrites an existing file (L3). Returns migration notices to log.
+ * Seed-hash sidecar (T-166): `<name>.jsonl` → sha256 of the bundled body that
+ * ruleset file was seeded from. Lives next to the ruleset files so an untouched
+ * file can be tracked against later bundle changes.
+ */
+function seedHashesPath(): string {
+  return join(stateDir("permissions"), ".seed-hashes.json");
+}
+
+/** Read the seed-hash sidecar; {} when missing/corrupt (never throws). */
+function readSeedHashes(): Record<string, string> {
+  const out: Record<string, string> = {};
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(seedHashesPath(), "utf8"));
+    if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
+      for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
+        if (typeof value === "string") out[key] = value;
+      }
+    }
+  } catch {
+    // missing or corrupt sidecar — treat as no recorded hashes
+  }
+  return out;
+}
+
+/**
+ * Known prior bundled seed-body hashes per ruleset name (T-166). A pre-existing
+ * install carrying no sidecar whose ruleset file hashes to one of these is
+ * provably an OLD bundled seed the user never edited, so `seedRulesets()` adopts
+ * the current bundle for it on the very first run — the security point of this
+ * ticket is that the work profile's git-checkout/reset/clean/restore denies (and
+ * the DB denies) REACH machines seeded under an earlier version. Only `work` has
+ * a recoverable prior version — the T-093 seed (commit 2ba86f8), before
+ * `git restore/branch/revert/worktree` and the NoSQL/keystore denies were added
+ * in 287d95d; `personal` never changed, so it has none.
+ */
+export const PRIOR_SEED_HASHES: Readonly<Record<string, readonly string[]>> = {
+  work: ["2efe3354cbb3fd716224e5b56f03c933b0f4af7acc46113ca39ad7c3a3d0292a"],
+};
+
+/**
+ * Sidecar sentinel marking a ruleset as USER-EDITED: a bundle update must never
+ * auto-overwrite it (T-166). Not a valid sha256 (64 hex chars), so it can never
+ * collide with a real recorded hash. Recorded when a pre-sidecar install carries
+ * content we cannot prove is a bundled seed — we assume the owner's custom rules
+ * and freeze the file. The escape hatch is an explicit /profile reset (T-169) or
+ * deleting the file (which re-seeds fresh).
+ */
+export const EDITED_SENTINEL = "edited";
+
+/**
+ * Migrate off the pre-T-093 seeds, then seed the profile rulesets and keep the
+ * unedited ones in sync with the bundle (T-166 content reconcile, mirroring the
+ * roster T-139 sidecar). A per-file `.seed-hashes.json` records the sha256 of
+ * the bundled body each file was seeded from:
+ *   - file absent           → seed it, record the bundled hash.
+ *   - file == recorded hash → untouched since we seeded it; if the bundle has
+ *     since changed, adopt it and re-record. (A user edit makes the hash differ,
+ *     so it is left alone — L3: a user edit always wins.)
+ *   - recorded == the EDITED sentinel → a user-edited file; never touched again.
+ *   - no sidecar entry (a pre-existing install predating the sidecar) → if the
+ *     file matches the current bundle or a KNOWN prior bundled version it is
+ *     provably unedited, so adopt the current bundle; otherwise we ASSUME the
+ *     owner's custom rules and mark the file EDITED — it is never auto-overwritten
+ *     on this or any future run (T-166: a user's custom rules are never clobbered
+ *     by a bundle update; the escape hatch is an explicit /profile reset or
+ *     deleting the file, which re-seeds fresh).
+ * Idempotent and safe on every `session_start`. Returns migration notices to log.
  */
 export function seedRulesets(): string[] {
   const notices = reconcileOldSeeds();
+  const hashes = readSeedHashes();
+  let dirty = false;
   for (const [name, lines] of Object.entries(SEED_RULESETS)) {
+    const key = `${name}.jsonl`;
     const path = rulesetPath(name);
-    if (!existsSync(path)) writeFileSync(path, `${lines.join("\n")}\n`);
+    const bundled = seedBody(lines);
+    const bundledHash = sha256(bundled);
+    if (!existsSync(path)) {
+      writeFileSync(path, bundled);
+      hashes[key] = bundledHash;
+      dirty = true;
+      continue;
+    }
+    const recorded = hashes[key];
+    if (recorded === EDITED_SENTINEL) continue; // frozen: a user's custom ruleset
+    const fileHash = sha256(readFileSync(path, "utf8"));
+    if (recorded !== undefined) {
+      if (fileHash === recorded && bundledHash !== recorded) {
+        writeFileSync(path, bundled);
+        hashes[key] = bundledHash;
+        dirty = true;
+      }
+      continue;
+    }
+    const priors = PRIOR_SEED_HASHES[name] ?? [];
+    const unedited = fileHash === bundledHash || priors.includes(fileHash);
+    if (unedited) {
+      if (fileHash !== bundledHash) writeFileSync(path, bundled);
+      hashes[key] = bundledHash;
+    } else {
+      // Unknown content on a pre-sidecar install — assume the owner's custom
+      // rules and freeze the file so no future bundle update overwrites it.
+      hashes[key] = EDITED_SENTINEL;
+    }
+    dirty = true;
   }
+  if (dirty) writeFileSync(seedHashesPath(), `${JSON.stringify(hashes, null, 2)}\n`);
   return notices;
 }
 
