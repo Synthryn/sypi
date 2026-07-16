@@ -86,6 +86,47 @@ interface RedactedBlocks {
   hadText: boolean;
 }
 
+/** Unambiguous marker wrapped around every masked value so it reads as obviously
+ *  synthetic (T-177). `secret_token=lvhywx4` (mistaken for a real literal) →
+ *  `secret_token=[redacted:lvhywx4]`. */
+const MARKER_OPEN = "[redacted:";
+const MARKER_CLOSE = "]";
+
+/** Escape a fake literal for use inside a RegExp alternation. */
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/**
+ * Wrap each shape-preserving fake produced by core's `maskContent` in a
+ * `[redacted:…]` marker (T-177). The model formerly saw a bare fake that looked
+ * like a genuine secret and confabulated explanations over it; the marker makes
+ * the value unmistakably synthetic while keeping core's deterministic derivation
+ * intact — same secret → same fake → same marker within a session.
+ *
+ * Returns the marked text plus a marker→real map for the exec-time de-swap: the
+ * model only ever sees (and therefore only ever pastes) the marker, so the vault
+ * is keyed on markers, not bare fakes.
+ */
+function wrapMarkers(
+  masked: string,
+  fakeToReal: Map<string, string>,
+): { text: string; markerMap: Map<string, string> } {
+  const markerMap = new Map<string, string>();
+  if (fakeToReal.size === 0) return { text: masked, markerMap };
+  // Longest fake first so a fake that is a substring of another is wrapped as
+  // the longer match. A single /g replace never re-scans its own output, so the
+  // marker can never nest inside another marker.
+  const fakes = [...fakeToReal.keys()].toSorted((a, b) => b.length - a.length);
+  for (const fake of fakes) {
+    const real = fakeToReal.get(fake);
+    if (real !== undefined) markerMap.set(`${MARKER_OPEN}${fake}${MARKER_CLOSE}`, real);
+  }
+  const pattern = new RegExp(fakes.map(escapeRegExp).join("|"), "g");
+  const text = masked.replace(pattern, (match) => `${MARKER_OPEN}${match}${MARKER_CLOSE}`);
+  return { text, markerMap };
+}
+
 /**
  * Mask secret VALUES in every TEXT block while passing NON-text blocks (image,
  * etc.) through unchanged and in order. Never flatten the content — image blocks
@@ -104,8 +145,9 @@ function redactBlocks(content: unknown): RedactedBlocks {
     if (isTextBlock(block)) {
       hadText = true;
       const { masked, map: blockMap } = maskContent(block.text);
-      for (const [fake, real] of blockMap) map.set(fake, real);
-      return { ...block, text: masked };
+      const { text, markerMap } = wrapMarkers(masked, blockMap);
+      for (const [marker, real] of markerMap) map.set(marker, real);
+      return { ...block, text };
     }
     // Non-text block (image, etc.) — pass through untouched.
     return block as ContentBlock;

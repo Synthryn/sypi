@@ -33,6 +33,29 @@ describe("jardopi-redact", () => {
     expect(text).toContain("PORT=8080");
     expect(text).not.toContain("AIzaSyA1234567890abcdefghijklmnopqrstu");
     expect(text).not.toContain("hunter2hunter2secret");
+    // Masked values are wrapped in an unambiguous synthetic marker (T-177), so
+    // the model never mistakes a fake for a real literal.
+    expect(text).toMatch(/GOOGLE_API_KEY=\[redacted:[^\]]+\]/);
+    expect(text).toMatch(/DB_PASSWORD=\[redacted:[^\]]+\]/);
+  });
+
+  it("wraps masked values in a [redacted:…] marker and de-swaps the marker at exec time (T-177)", async () => {
+    const masked = await h.emitToolResult({
+      toolName: "read",
+      toolCallId: "t1",
+      input: { path: join(h.cwd, ".env") },
+      content: [{ type: "text", text: "GOOGLE_API_KEY=AIzaSyA1234567890abcdefghijklmnopqrstu" }],
+    });
+    const marker = masked.content[0]?.text?.split("=")[1] ?? "";
+    // The visible value is a synthetic marker, not the bare fake or the real key.
+    expect(marker).toMatch(/^\[redacted:[^\]]+\]$/);
+    expect(marker).not.toContain("AIzaSyA1234567890abcdefghijklmnopqrstu");
+
+    // The model can only paste the marker; the exec-time swap restores the real.
+    const input: Record<string, unknown> = { command: `curl -H "Bearer ${marker}" x` };
+    await h.emitToolCall({ toolName: "bash", toolCallId: "t2", input });
+    expect(input["command"]).toContain("AIzaSyA1234567890abcdefghijklmnopqrstu");
+    expect(input["command"]).not.toContain(marker);
   });
 
   it("same real value masks to the same fake (deterministic)", async () => {
