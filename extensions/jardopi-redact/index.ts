@@ -55,19 +55,62 @@ function pathFromInput(input: unknown): string | undefined {
   return typeof path === "string" ? path : undefined;
 }
 
-function textFromContent(content: unknown): string | undefined {
-  if (typeof content === "string") return content;
-  if (Array.isArray(content)) {
-    const parts = content
-      .map((part) =>
-        typeof part === "object" && part !== null && "text" in part
-          ? String((part as { text: unknown }).text)
-          : "",
-      )
-      .filter((t) => t !== "");
-    return parts.length > 0 ? parts.join("") : undefined;
-  }
-  return undefined;
+/** A text content block — the only block kind we transform. */
+interface TextBlock {
+  type: "text";
+  text: string;
+  textSignature?: string;
+}
+/** An image content block — passed through untouched (representative non-text). */
+interface ImageBlock {
+  type: "image";
+  data: string;
+  mimeType: string;
+}
+type ContentBlock = TextBlock | ImageBlock;
+
+function isTextBlock(block: unknown): block is TextBlock {
+  return (
+    typeof block === "object" &&
+    block !== null &&
+    "type" in block &&
+    (block as { type: unknown }).type === "text" &&
+    "text" in block &&
+    typeof (block as { text: unknown }).text === "string"
+  );
+}
+
+interface RedactedBlocks {
+  content: ContentBlock[];
+  map: Map<string, string>;
+  hadText: boolean;
+}
+
+/**
+ * Mask secret VALUES in every TEXT block while passing NON-text blocks (image,
+ * etc.) through unchanged and in order. Never flatten the content — image blocks
+ * must survive redaction intact (T-154 / D2-11).
+ */
+function redactBlocks(content: unknown): RedactedBlocks {
+  const blocks: unknown[] =
+    typeof content === "string"
+      ? [{ type: "text", text: content }]
+      : Array.isArray(content)
+        ? content
+        : [];
+  const map = new Map<string, string>();
+  let hadText = false;
+  const out = blocks.map((block): ContentBlock => {
+    if (isTextBlock(block)) {
+      hadText = true;
+      const { masked, map: blockMap } = maskContent(block.text);
+      for (const [fake, real] of blockMap) map.set(fake, real);
+      return { ...block, text: masked };
+    }
+    // Non-text block (image, etc.) — pass through untouched.
+    return block as ContentBlock;
+  });
+  return { content: out, map, hadText };
 }
 
 /** Collect real KEY=VALUE pairs from the project's dotenv files. */
@@ -104,16 +147,15 @@ export default function (pi: ExtensionAPI): void {
   pi.on("tool_result", async (event, _ctx) => {
     const typed = event as unknown as ToolResultEvent;
     const path = pathFromInput(typed.input);
-    const text = textFromContent(typed.content);
-    if (text === undefined) return undefined;
+    const { content, map, hadText } = redactBlocks(typed.content);
+    if (!hadText) return undefined;
 
     // Mask when the file is a known secret store OR any secret-shaped value
     // appears in the content (layered detection, SEC3).
     const isSecretPath = path !== undefined && isSecretFile(path);
-    const { masked, map } = maskContent(text);
     if (map.size === 0 && !isSecretPath) return undefined;
     vault.ingest(map);
-    return { content: [{ type: "text", text: masked }] };
+    return { content };
   });
 
   // Note: manual `!cat .env` output goes to the user's own terminal, not the

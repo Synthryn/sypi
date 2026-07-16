@@ -104,6 +104,29 @@ describe("jardopi-redact", () => {
     expect(loadProjectEnv(h.cwd)["PORT"]).toBe("8080");
   });
 
+  it("redacts text blocks but preserves image (non-text) blocks intact and in order", async () => {
+    const image = { type: "image", data: "iVBORw0KGgoBASE64PNGDATA", mimeType: "image/png" };
+    const result = await h.emitToolResult({
+      toolName: "read",
+      toolCallId: "t1",
+      input: { path: join(h.cwd, ".env") },
+      content: [
+        { type: "text", text: "GOOGLE_API_KEY=AIzaSyA1234567890abcdefghijklmnopqrstu" },
+        image,
+      ],
+    });
+    // Order preserved: text block first, image block second — nothing dropped.
+    expect(result.content).toHaveLength(2);
+    const textBlock = result.content[0];
+    const imageBlock = result.content[1];
+    // Text block redacted: key/structure kept, the real secret is gone.
+    expect(textBlock?.type).toBe("text");
+    expect(textBlock?.text).toContain("GOOGLE_API_KEY=");
+    expect(textBlock?.text).not.toContain("AIzaSyA1234567890abcdefghijklmnopqrstu");
+    // Image block survived untouched (data + mimeType intact).
+    expect(imageBlock).toEqual(image);
+  });
+
   it("ignores non-secret tool results", async () => {
     const result = await h.emitToolResult({
       toolName: "read",
