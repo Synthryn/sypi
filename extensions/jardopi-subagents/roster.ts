@@ -22,6 +22,7 @@ import {
   parseAgentDef,
   parseFallbackRef,
   repoAgentsDir,
+  type ToolsSpec,
   validateFallbackStep,
 } from "./agentdefs.ts";
 import {
@@ -126,6 +127,18 @@ export function repoRosterDefs(): Map<RoleId, AgentDef> {
   return map;
 }
 
+/**
+ * The flat list a per-profile tool spec collapses to for the STORE (T-162): the
+ * `base` list of a map, or the list itself. The map's full per-profile shape is
+ * a repo-`.md` structural field carried straight to spawn time by
+ * `rosterAgentDefs` (like `spawns`/`delegate`), so the store keeps a plain list.
+ */
+function toolBaseList(tools: ToolsSpec | undefined): string[] {
+  if (tools === undefined) return [];
+  if (Array.isArray(tools)) return tools;
+  return tools["base"] ?? [];
+}
+
 /** Build a preset RoleConfig from a parsed `.md` def (resolving any aliases). */
 function roleConfigFromDef(id: RoleId, def: AgentDef): RoleConfig {
   const parsed = def.model !== undefined ? parseFallbackRef(def.model) : undefined;
@@ -136,7 +149,7 @@ function roleConfigFromDef(id: RoleId, def: AgentDef): RoleConfig {
     description: def.description,
     model,
     fallback: (def.fallback ?? []).map(resolveAlias),
-    tools: def.tools ?? [],
+    tools: toolBaseList(def.tools),
     hard: HARD_ROLES.has(id),
     customModels: [],
   };
@@ -393,6 +406,13 @@ export function rosterAgentDefs(cwd?: string): Map<string, AgentDef> {
     // `delegate` is likewise a structural spawn-gate constraint (T-122/T-127),
     // sourced from the repo `.md` source of truth, not the per-profile store.
     if (repoDef?.delegate === true) def.delegate = true;
+    // A per-profile tools MAP (T-162) is structural too — the store can only
+    // hold a flat list (its `base`), so the full per-profile shape is sourced
+    // from the repo `.md` and carried to spawn time, where the active profile
+    // resolves it. A flat repo list stays store-editable (unchanged).
+    if (repoDef?.tools !== undefined && !Array.isArray(repoDef.tools)) {
+      def.tools = { ...repoDef.tools };
+    }
     defs.set(id, def);
   }
   return defs;
@@ -427,6 +447,28 @@ export interface ResolveOptions {
   sessionProvider: string;
   quirks?: QuirkRegistry;
   now?: number;
+}
+
+/**
+ * The preset-level OpenRouter backstop (T-162): the final resort when a def's
+ * whole fallback chain — and any Claude collapse — is exhausted with nothing
+ * authed. Routes to OpenRouter DeepSeek v4 (Pro for the hard-tier roles the work
+ * preset upgrades, Flash otherwise), so a spawn NEVER dies "not-authed" while
+ * OpenRouter is authed. This holds for both presets: the personal preset's
+ * openrouter-last policy already defers OpenRouter to last, and a backstop is
+ * last by construction, so it never jumps ahead of an authed sub. The reviewer
+ * is excluded — its cross-vendor invariant outranks never-failing, so it errors
+ * rather than have OpenRouter review OpenRouter output.
+ */
+export function openrouterBackstop(def: AgentDef): FallbackStep | undefined {
+  if (def.name === "reviewer") return undefined;
+  const hard = isRoleId(def.name) && HARD_ROLES.has(def.name);
+  const step: FallbackStep = {
+    provider: "openrouter",
+    model: hard ? "deepseek/deepseek-v4-pro" : "deepseek/deepseek-v4-flash",
+  };
+  if (def.effort !== undefined) step.effort = def.effort;
+  return step;
 }
 
 /**
@@ -491,6 +533,18 @@ export function resolveSpawnDef(def: AgentDef, options: ResolveOptions): AgentDe
     }
   }
   if (chosen === undefined) {
+    // Preset-level OpenRouter backstop (T-162): a work machine with ONLY
+    // OpenRouter authed must still spawn rather than die "not-authed".
+    const backstop = openrouterBackstop(def);
+    if (
+      backstop !== undefined &&
+      stepAvailability(backstop, options.auth, now, options.quirks) === "authed"
+    ) {
+      chosen = backstop;
+    }
+  }
+  if (chosen === undefined) {
+    // Truly nothing authed (OpenRouter included) — the original error stands.
     const reasons = steps
       .map(
         (step) => `${stepKey(step)}: ${stepAvailability(step, options.auth, now, options.quirks)}`,

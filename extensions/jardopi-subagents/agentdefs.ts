@@ -64,10 +64,24 @@ export const FallbackStepSchema = Type.Object({
   effort: Type.Optional(EffortSchema),
 });
 
+/**
+ * A def's tool allowlist: a flat list (same tools on every profile) OR a
+ * per-profile map keyed by profile name with a `base` default (T-162). The map
+ * value for each profile is a FULL list (no additive syntax). Resolution at
+ * spawn time (`resolveTools`): the active profile's key if present, else `base`,
+ * else nothing (→ the read-only default is applied by `allowedToolsFor`).
+ */
+export type ToolsSpec = string[] | Record<string, string[]>;
+
+const ToolsSpecSchema = Type.Union([
+  Type.Array(Type.String()),
+  Type.Record(Type.String(), Type.Array(Type.String())),
+]);
+
 export const AgentDefSchema = Type.Object({
   name: Type.String({ minLength: 1 }),
   description: Type.String(),
-  tools: Type.Optional(Type.Array(Type.String())),
+  tools: Type.Optional(ToolsSpecSchema),
   spawns: Type.Optional(Type.Array(Type.String())),
   delegate: Type.Optional(Type.Boolean()),
   model: Type.Optional(Type.String()),
@@ -75,6 +89,18 @@ export const AgentDefSchema = Type.Object({
   fallback: Type.Optional(Type.Array(FallbackStepSchema)),
   prompt: Type.String(),
 });
+
+/**
+ * Resolve a def's tool spec to a flat list for a given profile (T-162). A flat
+ * list is profile-independent; a map picks the active profile's key, else
+ * `base`, else undefined (a map with neither → caller applies the read-only
+ * default). `profile` undefined (no active-profile context) resolves to `base`.
+ */
+export function resolveTools(tools: ToolsSpec | undefined, profile?: string): string[] | undefined {
+  if (tools === undefined || Array.isArray(tools)) return tools;
+  const byProfile = profile !== undefined ? tools[profile] : undefined;
+  return byProfile ?? tools["base"];
+}
 
 /** Typebox gate for anything def-shaped from outside (files, stores). */
 export function validateAgentDef(value: unknown): AgentDef | undefined {
@@ -89,7 +115,8 @@ export function validateFallbackStep(value: unknown): FallbackStep | undefined {
 export interface AgentDef {
   name: string;
   description: string;
-  tools?: string[];
+  /** Tool allowlist — a flat list or a per-profile map (T-162); see `ToolsSpec`. */
+  tools?: ToolsSpec;
   /**
    * Agent names this agent may delegate to via the `agent` tool — a pure
    * name-allowlist (the second constraint axis alongside `tools`), surfaced into
@@ -169,6 +196,25 @@ function asList(value: unknown): string[] | undefined {
 }
 
 /**
+ * A YAML `tools:` value normalised to a `ToolsSpec` (T-162): a scalar/list form
+ * (`asList`) stays a flat list; a MAP (profile → list) becomes a
+ * `Record<string, string[]>`, each value run through `asList` (so a profile's
+ * tools may itself be a comma scalar or a YAML list). Empty forms collapse to
+ * undefined (→ read-only default).
+ */
+function asToolsSpec(value: unknown): ToolsSpec | undefined {
+  if (value !== null && typeof value === "object" && !Array.isArray(value)) {
+    const map: Record<string, string[]> = {};
+    for (const [key, raw] of Object.entries(value as Record<string, unknown>)) {
+      const list = asList(raw);
+      if (list !== undefined) map[key] = list;
+    }
+    return Object.keys(map).length > 0 ? map : undefined;
+  }
+  return asList(value);
+}
+
+/**
  * Parse one agent def from `.md` text via Pi's frontmatter parser; falls back
  * to `fallbackName` when frontmatter omits `name`. Throws only when the YAML
  * frontmatter is malformed (Pi's parser throws) — callers turn that into a
@@ -181,7 +227,7 @@ export function parseAgentDef(text: string, fallbackName: string): AgentDef {
     description: asScalar(frontmatter["description"]) ?? "",
     prompt: body.trim(),
   };
-  const tools = asList(frontmatter["tools"]);
+  const tools = asToolsSpec(frontmatter["tools"]);
   if (tools !== undefined) def.tools = tools;
   const spawns = asList(frontmatter["spawns"]);
   if (spawns !== undefined) def.spawns = spawns;
@@ -254,6 +300,21 @@ export function projectAgentsDir(cwd: string): string {
 export const RENAMED_ROLE_SEEDS: Readonly<
   Record<string, { readonly to: string; readonly body: string }>
 > = {};
+
+/**
+ * Known prior bundled FILE-content sha256 hashes per role id (T-139/T-162). When
+ * a pre-existing install carries no seed-hash sidecar, a roster file whose
+ * content hashes to one of these is provably an OLD bundled version the user
+ * never edited — so `seedRoster()` may adopt the current bundle for it on the
+ * first run, instead of the conservative record-baseline-and-defer path. Add an
+ * entry ONLY when you change a bundled `agents/*.md` and want unedited pre-
+ * sidecar installs to pick the change up immediately rather than one run later.
+ */
+export const PRIOR_ROSTER_FILE_HASHES: Readonly<Record<string, readonly string[]>> = {
+  // general.md before T-162 broadened it from a read-only discussion partner
+  // into the everyday driver (broad toolset + generalist prompt).
+  general: ["96b4239409969cfde761c9a3e0b884faa84444b18bee0a63eab7e85e42ac7ba0"],
+};
 
 /** A `.md` file that could not be parsed — surfaced as a startup diagnostic. */
 export interface AgentDefDiagnostic {

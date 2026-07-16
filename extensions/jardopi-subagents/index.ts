@@ -18,7 +18,7 @@
  * processes; the real launch/fork paths are exercised at runtime.
  */
 import { execFile, spawn } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import {
   existsSync,
   mkdirSync,
@@ -61,9 +61,11 @@ import {
   type AgentDef,
   type AgentDefDiagnostic,
   loadAgentDefsFromDirs,
+  PRIOR_ROSTER_FILE_HASHES,
   projectAgentsDir,
   RENAMED_ROLE_SEEDS,
   repoAgentsDir,
+  resolveTools,
   rosterDir,
 } from "./agentdefs.ts";
 import { createQuirkRegistry, readAuthMap } from "./auth.ts";
@@ -231,11 +233,12 @@ export const DEFAULT_CHILD_TOOLS: readonly string[] = ["read", "grep", "find", "
  * surfaces can never diverge (T-130): the declared `tools:` (or the read-only
  * `DEFAULT_CHILD_TOOLS` when none), with `agent` stripped unless the def is
  * `delegate: true` (T-122), and a list left empty by the strip falling back to
- * the default set.
+ * the default set. A per-profile tools map (T-162) is resolved HERE, at spawn
+ * time, against `profile` (the active profile); undefined resolves to `base`.
  */
-export function allowedToolsFor(def: AgentDef): string[] {
-  const declared =
-    def.tools !== undefined && def.tools.length > 0 ? def.tools : DEFAULT_CHILD_TOOLS;
+export function allowedToolsFor(def: AgentDef, profile?: string): string[] {
+  const resolved = resolveTools(def.tools, profile);
+  const declared = resolved !== undefined && resolved.length > 0 ? resolved : DEFAULT_CHILD_TOOLS;
   const allowed = def.delegate === true ? declared : declared.filter((tool) => tool !== "agent");
   return [...(allowed.length > 0 ? allowed : DEFAULT_CHILD_TOOLS)];
 }
@@ -254,11 +257,11 @@ export function allowedToolsFor(def: AgentDef): string[] {
  * security boundary: a compromised child extension could still spawn a process
  * directly.
  */
-export function childArgs(def: AgentDef): string[] {
+export function childArgs(def: AgentDef, profile?: string): string[] {
   const args: string[] = [];
   if (def.model !== undefined) args.push("--model", def.model);
   if (def.effort !== undefined) args.push("--thinking", def.effort);
-  args.push("--tools", allowedToolsFor(def).join(","));
+  args.push("--tools", allowedToolsFor(def, profile).join(","));
   return args;
 }
 
@@ -373,12 +376,13 @@ export function launchChild(
   report?: UsageReporter,
   onTail?: (lines: readonly string[]) => void,
   onControl?: (message: ChildControl) => void,
+  profile?: string,
 ): ChildHandle {
   const command = process.env["JARDOPI_SUBAGENT_CMD"] ?? "pi";
   const prompt = buildChildPrompt(def);
   // Per-child reply dir under jardopi's global state (L3 — never the repo).
   const replyDir = mkdtempSync(join(stateDir("subagents"), "chan-"));
-  const child = spawn(command, [...JSON_MODE_ARGS, ...childArgs(def)], {
+  const child = spawn(command, [...JSON_MODE_ARGS, ...childArgs(def, profile)], {
     cwd: record.worktree,
     stdio: ["pipe", "pipe", "ignore"],
     env: {
@@ -545,27 +549,91 @@ function reconcileOldRosterSeeds(): string[] {
   return notices;
 }
 
+/** Seed-hash sidecar (T-139): `<id>.md` → sha256 of the bundled content seeded. */
+function seedHashesPath(): string {
+  return join(rosterDir(), ".seed-hashes.json");
+}
+
+/** sha256 hex of UTF-8 text (T-139 seed reconcile). */
+function sha256(text: string): string {
+  return createHash("sha256").update(text).digest("hex");
+}
+
+/** Read the seed-hash sidecar; {} when missing/corrupt (never throws). */
+function readSeedHashes(): Record<string, string> {
+  const out: Record<string, string> = {};
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(seedHashesPath(), "utf8"));
+    if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
+      for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
+        if (typeof value === "string") out[key] = value;
+      }
+    }
+  } catch {
+    // missing or corrupt sidecar — treat as no recorded hashes
+  }
+  return out;
+}
+
 /**
- * Seed the 14 bundled roster defs into `rosterDir()` on first run — never
- * overwrites a file already present (L3: a user edit always wins), so this is
- * idempotent and safe to call on every `session_start`. Reconciles any
- * since-renamed role's old seed file first. A missing bundled source (should
- * not happen) is skipped, not fatal. Returns migration notices to surface.
+ * Seed the 14 bundled roster defs into `rosterDir()`, then keep unedited ones in
+ * sync with the bundle (T-139 content reconcile). A per-file sidecar records the
+ * sha256 of the bundled content each file was seeded from:
+ *   - file absent            → seed it, record the bundled hash.
+ *   - file == recorded hash  → untouched since we seeded it; if the bundle has
+ *     since changed, adopt the new bundle and re-record. (A user edit makes the
+ *     hash differ, so it is left alone — L3: a user edit always wins.)
+ *   - no sidecar entry (pre-existing install predating the sidecar) → if the
+ *     file matches the current bundle or a KNOWN prior bundled version it is
+ *     provably unedited, so adopt the current bundle; otherwise we cannot tell a
+ *     user edit from an unknown older version, so we do NOT overwrite on this
+ *     establishing run — we record the file's own content as the baseline and
+ *     reconcile only from the NEXT bundled change. (Trade-off: a file edited
+ *     under the pre-sidecar code, once baselined, would be adopted to a LATER
+ *     bundle change; unavoidable without a full bundled-version history, and it
+ *     never clobbers on the establishing run.)
+ * Reconciles any since-renamed role's old seed file first. A missing bundled
+ * source (should not happen) is skipped, not fatal. Idempotent and safe on every
+ * `session_start`. Returns migration notices to surface.
  */
 export function seedRoster(): string[] {
   const notices = reconcileOldRosterSeeds();
   mkdirSync(rosterDir(), { recursive: true });
+  const hashes = readSeedHashes();
+  let dirty = false;
   for (const id of ROLE_IDS) {
-    const dst = join(rosterDir(), `${id}.md`);
-    if (existsSync(dst)) continue;
-    let body: string;
+    let bundled: string;
     try {
-      body = readFileSync(join(repoAgentsDir(), `${id}.md`), "utf8");
+      bundled = readFileSync(join(repoAgentsDir(), `${id}.md`), "utf8");
     } catch {
       continue;
     }
-    writeFileSync(dst, body);
+    const key = `${id}.md`;
+    const dst = join(rosterDir(), key);
+    const bundledHash = sha256(bundled);
+    if (!existsSync(dst)) {
+      writeFileSync(dst, bundled);
+      hashes[key] = bundledHash;
+      dirty = true;
+      continue;
+    }
+    const fileHash = sha256(readFileSync(dst, "utf8"));
+    const recorded = hashes[key];
+    if (recorded !== undefined) {
+      if (fileHash === recorded && bundledHash !== recorded) {
+        writeFileSync(dst, bundled);
+        hashes[key] = bundledHash;
+        dirty = true;
+      }
+      continue;
+    }
+    const priorHashes = PRIOR_ROSTER_FILE_HASHES[id] ?? [];
+    const unedited = fileHash === bundledHash || priorHashes.includes(fileHash);
+    if (unedited && fileHash !== bundledHash) writeFileSync(dst, bundled);
+    hashes[key] = unedited ? bundledHash : fileHash;
+    dirty = true;
   }
+  if (dirty) writeFileSync(seedHashesPath(), `${JSON.stringify(hashes, null, 2)}\n`);
   return notices;
 }
 
@@ -709,7 +777,10 @@ const realWiring: SubagentWiring = {
       worktreeRoot: join(projectDir("subagents", cwd), "worktrees"),
       git: gitRunner,
       launch: (record, def, onTail, onControl) => {
-        const handle = launchChild(record, def, report, onTail, onControl);
+        // T-162: resolve any per-profile tools map against the session's active
+        // profile at spawn time (the child runs in a worktree, so the profile
+        // comes from the session cwd, not the child's cwd).
+        const handle = launchChild(record, def, report, onTail, onControl, activeProfile(cwd));
         // T-136: the resolved wait IS the finish moment — surface it (with the
         // T-130 result + token count) to the done-card hook. Never rejects.
         const finished = hooks?.onFinish;
@@ -1028,7 +1099,7 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
     // T-122 delegate gate, so `agent` survives only for delegate:true defs).
     // Only this explicit path restricts; session start never does.
     if (def !== undefined) {
-      const tools = allowedToolsFor(def);
+      const tools = allowedToolsFor(def, activeProfile(ctx.cwd));
       pi.setActiveTools(tools);
       explicitBecome = true;
       ctx.ui.notify(`persona ${name}: tools restricted to ${tools.join(", ")}`, "info");
@@ -1162,7 +1233,9 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
         const activeDef = wiring.loadDefs(ctx.cwd).get(activeAgent);
         if (activeDef === undefined || activeDef.delegate !== true) {
           const tools =
-            activeDef === undefined ? [...DEFAULT_CHILD_TOOLS] : allowedToolsFor(activeDef);
+            activeDef === undefined
+              ? [...DEFAULT_CHILD_TOOLS]
+              : allowedToolsFor(activeDef, activeProfile(ctx.cwd));
           return fail(
             `persona '${activeAgent}' cannot spawn subagents — its tools: ${tools.join(", ")}`,
           );
