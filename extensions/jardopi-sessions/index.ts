@@ -43,7 +43,7 @@ import type {
 import { getSelectListTheme } from "@earendil-works/pi-coding-agent";
 import type { Component, SelectItem, SelectListTheme } from "@earendil-works/pi-tui";
 import { SelectList } from "@earendil-works/pi-tui";
-import { clampLines } from "../../core/index.ts";
+import { boardWithSeparator, clampLines } from "../../core/index.ts";
 
 /** A one-line summary of a past session — enough to browse and resume it. */
 export interface SessionSummary {
@@ -258,7 +258,8 @@ export function registerSessionsCommand(pi: ExtensionAPI, deps: Partial<Sessions
       // overlay:false anchors the board in place of the editor, like native
       // /model, instead of a centered floating pane.
       const path = await ctx.ui.custom<string | undefined>(
-        (_tui, _theme, _keybindings, done) => createHistoryPicker(rows, getSelectListTheme(), done),
+        (_tui, _theme, _keybindings, done) =>
+          boardWithSeparator(createHistoryPicker(rows, getSelectListTheme(), done)),
         { overlay: false },
       );
       if (path === undefined) return;

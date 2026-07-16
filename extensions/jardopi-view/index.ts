@@ -23,7 +23,13 @@ import type { ExtensionAPI, ExtensionCommandContext, Theme } from "@earendil-wor
 import { getSelectListTheme, keyText } from "@earendil-works/pi-coding-agent";
 import type { SelectItem, SelectListLayoutOptions, SelectListTheme } from "@earendil-works/pi-tui";
 import { SelectList } from "@earendil-works/pi-tui";
-import { clampLines, plainFallback, renderMarkdown, type MdStyle } from "../../core/index.ts";
+import {
+  boardWithSeparator,
+  clampLines,
+  plainFallback,
+  renderMarkdown,
+  type MdStyle,
+} from "../../core/index.ts";
 
 /** Custom-message type used by /md (rendered by the message renderer below). */
 export const MESSAGE_TYPE = "jardopi-md";
@@ -377,7 +383,7 @@ export default function (pi: ExtensionAPI): void {
       // "Picker UI convention".
       const chosen = await ctx.ui.custom<string | undefined>(
         (_tui, _theme, _keybindings, done) =>
-          createMdPicker(buildMdMenu(paths), getSelectListTheme(), done),
+          boardWithSeparator(createMdPicker(buildMdMenu(paths), getSelectListTheme(), done)),
         { overlay: false },
       );
       if (chosen === undefined) return;

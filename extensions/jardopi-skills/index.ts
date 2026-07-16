@@ -82,6 +82,7 @@ import type { Profile, ToggleGate } from "../../core/index.ts";
 import {
   activeProfile,
   agentDir,
+  boardWithSeparator,
   clampLines,
   gateAllows,
   jardopiHome,
@@ -366,11 +367,13 @@ async function skillsToggleLoop(
     // native `/model`, instead of a centered floating pane.
     const chosen = await ctx.ui.custom<string | undefined>(
       (_tui, _theme, _keybindings, done) =>
-        createSkillsPicker(
-          items,
-          Math.min(lastIndex, items.length - 1),
-          getSelectListTheme(),
-          done,
+        boardWithSeparator(
+          createSkillsPicker(
+            items,
+            Math.min(lastIndex, items.length - 1),
+            getSelectListTheme(),
+            done,
+          ),
         ),
       { overlay: false },
     );

@@ -3,6 +3,7 @@
  * Extensions import this via `../../jardopi/core/index.ts`; nothing else is
  * shared between extensions.
  */
+export * from "./board.ts";
 export * from "./caveman.ts";
 export * from "./markdown.ts";
 export * from "./oauth-code.ts";

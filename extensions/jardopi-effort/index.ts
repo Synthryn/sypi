@@ -28,6 +28,7 @@ import type {
 import { SelectList } from "@earendil-works/pi-tui";
 import {
   activeProfile,
+  boardWithSeparator,
   jardopiHome,
   onProfileChange,
   readProfile,
@@ -316,7 +317,9 @@ export default function (pi: ExtensionAPI): void {
       // floating pane. See docs/extensions-map.md "Picker UI convention".
       const chosen = await ctx.ui.custom<string | undefined>(
         (_tui, _theme, _keybindings, done) =>
-          createEffortPicker(menu.items, menu.activeIndex, getSelectListTheme(), done),
+          boardWithSeparator(
+            createEffortPicker(menu.items, menu.activeIndex, getSelectListTheme(), done),
+          ),
         { overlay: false },
       );
       if (chosen !== undefined && chosen !== "" && isThinkingLevel(chosen)) {

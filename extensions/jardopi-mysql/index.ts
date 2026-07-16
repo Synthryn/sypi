@@ -22,7 +22,7 @@ import type {
   SelectListTheme,
 } from "@earendil-works/pi-tui";
 import { SelectList } from "@earendil-works/pi-tui";
-import { clampLines } from "../../core/index.ts";
+import { boardWithSeparator, clampLines } from "../../core/index.ts";
 import { audit } from "./audit.ts";
 import type { Config, Connection } from "./config.ts";
 import {
@@ -659,7 +659,8 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
         hasActiveGrant: grants.active().length > 0,
       });
       const action = await c.ui.custom<MysqlAction | undefined>(
-        (_tui, _theme, _keybindings, done) => createMysqlBoard(rows, getSelectListTheme(), done),
+        (_tui, _theme, _keybindings, done) =>
+          boardWithSeparator(createMysqlBoard(rows, getSelectListTheme(), done)),
         { overlay: false },
       );
       if (action === undefined || action.kind === "done") return;
@@ -693,11 +694,13 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
       const rows = connectionBoardRows({ isProd: env === "prod", unlocked: grants.has(name) });
       const action = await c.ui.custom<ConnAction | undefined>(
         (_tui, _theme, _keybindings, done) =>
-          createConnectionBoard(
-            `${name} — ${conn.user}@${conn.host}:${conn.port}/${conn.schema}`,
-            rows,
-            getSelectListTheme(),
-            done,
+          boardWithSeparator(
+            createConnectionBoard(
+              `${name} — ${conn.user}@${conn.host}:${conn.port}/${conn.schema}`,
+              rows,
+              getSelectListTheme(),
+              done,
+            ),
           ),
         { overlay: false },
       );

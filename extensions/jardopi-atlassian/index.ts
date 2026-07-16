@@ -30,6 +30,7 @@ import { getSelectListTheme } from "@earendil-works/pi-coding-agent";
 import {
   activeProfile,
   authCodeLogin,
+  boardWithSeparator,
   readProfile,
   type AuthCodeCallbackWaiter,
   type OAuthTokens,
@@ -550,25 +551,27 @@ export function setup(pi: ExtensionAPI, deps?: AtlassianDeps): void {
 
       await ctx.ui.custom<undefined>(
         (tui, _theme, _keybindings, done) =>
-          createAtlassianBoard({
-            listTheme: getSelectListTheme(),
-            readState: () => ({
-              auth: readAuth(),
-              readOnly: registered ? registeredReadOnly : effectiveReadOnly(),
+          boardWithSeparator(
+            createAtlassianBoard({
+              listTheme: getSelectListTheme(),
+              readState: () => ({
+                auth: readAuth(),
+                readOnly: registered ? registeredReadOnly : effectiveReadOnly(),
+              }),
+              listTools: () => mcpListTools(http),
+              login: (write) => performLogin(write, ctx.ui, ctx.hasUI),
+              logout: () => {
+                performLogout(ctx.ui);
+              },
+              notify: (message, type) => {
+                ctx.ui.notify(message, type);
+              },
+              requestRender: () => {
+                tui.requestRender();
+              },
+              done,
             }),
-            listTools: () => mcpListTools(http),
-            login: (write) => performLogin(write, ctx.ui, ctx.hasUI),
-            logout: () => {
-              performLogout(ctx.ui);
-            },
-            notify: (message, type) => {
-              ctx.ui.notify(message, type);
-            },
-            requestRender: () => {
-              tui.requestRender();
-            },
-            done,
-          }),
+          ),
         { overlay: false },
       );
     },

@@ -16,7 +16,7 @@ import { join } from "node:path";
 import { Type } from "typebox";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { getSelectListTheme } from "@earendil-works/pi-coding-agent";
-import { projectSlug, stateDir } from "../../core/index.ts";
+import { boardWithSeparator, projectSlug, stateDir } from "../../core/index.ts";
 import { buildMemoryBoardRows, createMemoryBoard, type MemoryBoardAction } from "./board.ts";
 import { BGE_SMALL_DIM, createFastEmbedder, type Embedder } from "./embed.ts";
 import {
@@ -282,7 +282,9 @@ export function registerMemory(pi: ExtensionAPI, getDeps: () => Promise<MemoryDe
       // editor, like native `/model`, instead of a centered floating pane.
       const action = await ctx.ui.custom<MemoryBoardAction | undefined>(
         (_tui, _theme, _keybindings, done) =>
-          createMemoryBoard(buildMemoryBoardRows(rows), getSelectListTheme(), done),
+          boardWithSeparator(
+            createMemoryBoard(buildMemoryBoardRows(rows), getSelectListTheme(), done),
+          ),
         { overlay: false },
       );
       if (action === undefined) return;

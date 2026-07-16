@@ -18,7 +18,7 @@ import { Type } from "typebox";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { getSelectListTheme } from "@earendil-works/pi-coding-agent";
 import type { TSchema } from "typebox";
-import { activeProfile, readProfile } from "../../core/index.ts";
+import { activeProfile, boardWithSeparator, readProfile } from "../../core/index.ts";
 import type { Profile } from "../../core/index.ts";
 import type { McpBoardAction, McpRow } from "./board.ts";
 import { createMcpBoard } from "./board.ts";
@@ -438,12 +438,14 @@ export function activate(pi: ExtensionAPI, deps: McpDeps): void {
         // T-089: `overlay:false` anchors the board in place of the editor.
         const action = await ctx.ui.custom<McpBoardAction | undefined>(
           (_tui, theme, _keybindings, done) =>
-            createMcpBoard({
-              rows,
-              fg: (color, text) => theme.fg(color, text),
-              listTheme: getSelectListTheme(),
-              done,
-            }),
+            boardWithSeparator(
+              createMcpBoard({
+                rows,
+                fg: (color, text) => theme.fg(color, text),
+                listTheme: getSelectListTheme(),
+                done,
+              }),
+            ),
           { overlay: false },
         );
         if (action === undefined) return;

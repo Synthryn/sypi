@@ -18,10 +18,16 @@
 import { appendFileSync, existsSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import type { ExtensionAPI, ProjectTrustEventResult } from "@earendil-works/pi-coding-agent";
 import { getSelectListTheme } from "@earendil-works/pi-coding-agent";
-import type { SelectItem, SelectListLayoutOptions, SelectListTheme } from "@earendil-works/pi-tui";
+import type {
+  Component,
+  SelectItem,
+  SelectListLayoutOptions,
+  SelectListTheme,
+} from "@earendil-works/pi-tui";
 import { SelectList } from "@earendil-works/pi-tui";
 import {
   activeProfile,
+  boardWithSeparator,
   evaluate,
   isSecretFile,
   listRulesets,
@@ -535,7 +541,7 @@ interface CommandCtx {
         theme: unknown,
         keybindings: unknown,
         done: (value: T) => void,
-      ) => SelectList,
+      ) => Component,
       options: { overlay: boolean },
     ) => Promise<T>;
   };
@@ -609,7 +615,7 @@ async function pickPermissionsOverlay(
 ): Promise<string | undefined> {
   return c.ui.custom<string | undefined>(
     (_tui, _theme, _keybindings, done) =>
-      createPermissionsPicker(items, activeIndex, getSelectListTheme(), done),
+      boardWithSeparator(createPermissionsPicker(items, activeIndex, getSelectListTheme(), done)),
     { overlay: false },
   );
 }

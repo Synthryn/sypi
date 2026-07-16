@@ -16,7 +16,7 @@ import type {
   SelectListTheme,
 } from "@earendil-works/pi-tui";
 import { SelectList } from "@earendil-works/pi-tui";
-import { clampLines } from "../../core/index.ts";
+import { boardWithSeparator, clampLines } from "../../core/index.ts";
 import type { TaskDoc } from "./frontmatter.ts";
 import {
   assignTask,
@@ -220,7 +220,8 @@ async function runBoard(store: TaskStore, ctx: ExtensionCommandContext): Promise
   for (;;) {
     const rows = buildTaskRows(listTasks(store));
     const action = await ctx.ui.custom<BoardAction | undefined>(
-      (_tui, _theme, _keybindings, done) => createTaskBoard(rows, getSelectListTheme(), done),
+      (_tui, _theme, _keybindings, done) =>
+        boardWithSeparator(createTaskBoard(rows, getSelectListTheme(), done)),
       { overlay: false },
     );
     if (action === undefined) return;

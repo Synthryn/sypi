@@ -50,6 +50,7 @@ import type { Profile, ToggleGate } from "../../core/index.ts";
 import {
   activeProfile,
   agentDir,
+  boardWithSeparator,
   DEFAULT_PROFILE,
   gateAllows,
   jardopiHome,
@@ -136,7 +137,7 @@ async function pickOverlay(
 ): Promise<string | undefined> {
   return await ctx.ui.custom<string | undefined>(
     (_tui, _theme, _keybindings, done) =>
-      createProfilePicker(items, activeIndex, getSelectListTheme(), done),
+      boardWithSeparator(createProfilePicker(items, activeIndex, getSelectListTheme(), done)),
     { overlay: false },
   );
 }
