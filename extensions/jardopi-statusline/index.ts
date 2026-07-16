@@ -34,7 +34,7 @@ import {
   activeProfile,
   agentDir,
   clampLines,
-  computeTps,
+  createTpsTracker,
   getUsage,
   readProfile,
   sessionCost,
@@ -102,7 +102,7 @@ export interface HudState {
   tokensDown?: number;
   cacheHitPercent?: number;
   costUsd?: number;
-  /** Main-agent tokens/sec during streaming. */
+  /** Main-agent tokens/sec over the recent streaming window. */
   tps?: number;
   /** Subagent tokensLast10s (the `(+M)` suffix). */
   subagentTps?: number;
@@ -859,6 +859,14 @@ export default function (pi: ExtensionAPI): void {
   let effort: string | undefined;
   let liveTps: number | undefined;
   let lastTpsAt = 0;
+  const tpsTracker = createTpsTracker();
+
+  /** Write the windowed rate into `next` (deleting a decayed one) and mirror it in `liveTps`. */
+  const applyTps = (next: HudState, now: number): void => {
+    liveTps = tpsTracker.rate(now);
+    if (liveTps === undefined) delete next.tps;
+    else next.tps = liveTps;
+  };
 
   const footerFactory: FooterFactory = (tui, theme) => {
     requestRender = (): void => {
@@ -885,10 +893,14 @@ export default function (pi: ExtensionAPI): void {
     requestRender?.();
   };
 
-  // Lightweight tick: re-sample host stats (1s TTL) and advance the clock /
-  // reset countdowns via a fresh render. Never touches git/usage.
+  // Lightweight tick: re-sample host stats (1s TTL), decay a stale tok/s, and
+  // advance the clock / reset countdowns via a fresh render. Never touches git/usage.
   const tick = (): void => {
-    if (state !== undefined) state = { ...state, sys: getSysStats() };
+    if (state !== undefined) {
+      const next: HudState = { ...state, sys: getSysStats() };
+      applyTps(next, Date.now());
+      state = next;
+    }
     requestRender?.();
   };
 
@@ -928,6 +940,7 @@ export default function (pi: ExtensionAPI): void {
 
   pi.on("turn_end", async (_event, ctx) => {
     if (ctx.mode !== "tui") return;
+    tpsTracker.reset();
     liveTps = undefined;
     await refresh(ctx);
   });
@@ -948,16 +961,16 @@ export default function (pi: ExtensionAPI): void {
   pi.on("message_update", (event, ctx) => {
     if (ctx.mode !== "tui" || state === undefined) return;
     const now = Date.now();
+    tpsTracker.sample(event.message, now); // sample every update; renders stay throttled
     if (now - lastTpsAt < TPS_THROTTLE_MS) return;
     lastTpsAt = now;
-    const tps = computeTps(event.message, now);
-    if (tps !== undefined) liveTps = tps;
     const subagentTps = readSubagentTps(ctx.sessionManager.getEntries());
-    state = {
+    const next: HudState = {
       ...state,
-      ...(tps !== undefined ? { tps } : {}),
       ...(subagentTps !== undefined ? { subagentTps } : {}),
     };
+    applyTps(next, now);
+    state = next;
     requestRender?.();
   });
 }

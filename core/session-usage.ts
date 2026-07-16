@@ -80,16 +80,76 @@ export function sessionCost(
   return seen ? cost : undefined;
 }
 
-/** Main-agent tokens/sec from a streaming assistant message vs its request-start timestamp. */
-export function computeTps(message: unknown, now: number): number | undefined {
+/** One sliding-window sample: cumulative output tokens observed at `at` (epoch ms). */
+export interface TpsSample {
+  at: number;
+  output: number;
+}
+
+/** Window the live rate is computed over; samples older than this decay off. */
+export const TPS_WINDOW_MS = 10_000;
+
+/** Cumulative `usage.output` from a (possibly streaming) assistant message. */
+function messageOutputTokens(message: unknown): number | undefined {
   if (typeof message !== "object" || message === null) return undefined;
-  const m = message as Record<string, unknown>;
-  const usage = m["usage"];
-  const ts = m["timestamp"];
-  if (typeof usage !== "object" || usage === null || typeof ts !== "number") return undefined;
+  const usage = (message as Record<string, unknown>)["usage"];
+  if (typeof usage !== "object" || usage === null) return undefined;
   const output = (usage as Record<string, unknown>)["output"];
-  if (typeof output !== "number") return undefined;
-  const seconds = (now - ts) / 1000;
-  if (seconds <= 0) return undefined;
-  return output / seconds;
+  return typeof output === "number" ? output : undefined;
+}
+
+/** Live main-agent tokens/sec over a recent window of `message_update` samples. */
+export interface TpsTracker {
+  /** Record a message's cumulative output at `now`; non-usage input is ignored. */
+  sample(message: unknown, now: number): void;
+  /** Tokens/sec across the samples still inside the window; undefined when idle/stale. */
+  rate(now: number): number | undefined;
+  /** Forget all samples (turn end). */
+  reset(): void;
+}
+
+/**
+ * Windowed streaming rate (T-131). The old formula — cumulative output ÷ wall
+ * clock since the message's request-start timestamp — averaged over thinking
+ * time and long tool waits, so it read 1-2 tok/s during real work. This tracker
+ * keeps (time, cumulative output) samples and reports the delta over the last
+ * `windowMs`, i.e. how fast text streams NOW; with no fresh sample inside the
+ * window it returns undefined so the HUD hides the rate (idle decay). Time is
+ * always injected — no host clock here, so tests never sleep.
+ */
+export function createTpsTracker(windowMs: number = TPS_WINDOW_MS): TpsTracker {
+  let samples: TpsSample[] = [];
+  const prune = (now: number): void => {
+    const cutoff = now - windowMs;
+    let start = 0;
+    while (start < samples.length) {
+      const sample = samples[start];
+      if (sample === undefined || sample.at >= cutoff) break;
+      start += 1;
+    }
+    if (start > 0) samples = samples.slice(start);
+  };
+  return {
+    sample(message: unknown, now: number): void {
+      const output = messageOutputTokens(message);
+      if (output === undefined) return;
+      const last = samples[samples.length - 1];
+      // Cumulative output dropped → a new assistant message began; restart.
+      if (last !== undefined && output < last.output) samples = [];
+      samples.push({ at: now, output });
+      prune(now);
+    },
+    rate(now: number): number | undefined {
+      prune(now);
+      const first = samples[0];
+      const last = samples[samples.length - 1];
+      if (first === undefined || last === undefined || first === last) return undefined;
+      const seconds = (last.at - first.at) / 1000;
+      if (seconds <= 0) return undefined;
+      return (last.output - first.output) / seconds;
+    },
+    reset(): void {
+      samples = [];
+    },
+  };
 }

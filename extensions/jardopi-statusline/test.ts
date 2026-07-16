@@ -717,7 +717,11 @@ describe("jardopi-statusline extension wiring", () => {
   beforeEach(() => {
     clearSysCache();
     clearDiffCache();
-    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "setTimeout", "clearTimeout"] });
+    // "Date" is faked so advanceTimersByTime is the injected-clock seam for the
+    // windowed tok/s tracker — tests drive time, never sleep.
+    vi.useFakeTimers({
+      toFake: ["setInterval", "clearInterval", "setTimeout", "clearTimeout", "Date"],
+    });
   });
   afterEach(() => {
     vi.useRealTimers();
@@ -792,19 +796,34 @@ describe("jardopi-statusline extension wiring", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it("updates tps live on message_update during streaming", async () => {
+  it("shows the windowed burst rate on message_update, not the turn average (T-131)", async () => {
     const world = makeWorld();
     statusline(world.pi as Parameters<typeof statusline>[0]);
     await world.emit("session_start", { type: "session_start", reason: "startup" });
 
+    const update = (output: number): Promise<void> =>
+      world.emit("message_update", {
+        type: "message_update",
+        message: { role: "assistant", usage: { output } },
+      });
+
+    // turn begins with a trickle, then a long tool wait (idle gap)
     const before = world.renders();
-    await world.emit("message_update", {
-      type: "message_update",
-      message: { role: "assistant", usage: { output: 100 }, timestamp: Date.now() - 2000 },
-    });
+    await update(10);
     expect(world.renders()).toBeGreaterThan(before);
+    vi.advanceTimersByTime(20_000);
+    // burst: 2000 tokens in 500ms — the rate must reflect the burst window,
+    // not output ÷ whole-turn wall clock (which would read ~100 tok/s here)
+    await update(100);
+    vi.advanceTimersByTime(500);
+    await update(2100);
     const lines = world.footer()?.render(400) ?? [];
-    expect(lines[0]).toContain("tok/s");
+    expect(lines[0]).toContain("4000 tok/s"); // 2000 tokens / 0.5s
+
+    // stream stalls again: the 1s tick decays the rate off within the window
+    vi.advanceTimersByTime(11_000);
+    const idle = world.footer()?.render(400) ?? [];
+    expect(idle[0]).not.toContain("tok/s");
   });
 
   it("applies the active profile's theme instead of maple when set", async () => {
