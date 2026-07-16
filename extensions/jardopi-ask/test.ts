@@ -19,6 +19,17 @@ const ESC = "\u001b";
 const DEL = "\u007f";
 const UP = `${ESC}[A`;
 const DOWN = `${ESC}[B`;
+const LEFT = `${ESC}[D`;
+const RIGHT = `${ESC}[C`;
+// SS3 / application-cursor-key form (DECCKM).
+const SS3_UP = `${ESC}OA`;
+const SS3_DOWN = `${ESC}OB`;
+const SS3_LEFT = `${ESC}OD`;
+const SS3_RIGHT = `${ESC}OC`;
+// Kitty "report event types" press form (flag 2): the `:1` event field the
+// plain CSI form omits. This is what Pi actually delivers for an arrow press.
+const KITTY_UP = `${ESC}[1;1:1A`;
+const KITTY_DOWN = `${ESC}[1;1:1B`;
 const SHIFT_TAB = `${ESC}[Z`;
 const ENTER = "\r";
 const SPACE = " ";
@@ -98,11 +109,13 @@ function overlayCtx(
   keys: readonly string[],
   frames: string[][],
   width: number,
+  mountOptions: unknown[],
 ): ExtensionContext {
   const base = h.ctx as unknown as Record<string, unknown>;
   const baseUi = base["ui"] as Record<string, unknown>;
-  const custom = (factory: OverlayFactory): Promise<unknown> =>
-    new Promise((resolve, reject) => {
+  const custom = (factory: OverlayFactory, options?: unknown): Promise<unknown> => {
+    mountOptions.push(options);
+    return new Promise((resolve, reject) => {
       let settled = false;
       const component = factory({ requestRender: () => {} }, style, undefined, (result) => {
         settled = true;
@@ -120,6 +133,7 @@ function overlayCtx(
       component.dispose?.();
       if (!settled) reject(new Error("overlay never finished — key script incomplete"));
     });
+  };
   // Partial fake over the harness ctx — same single-cast seam the harness uses.
   return {
     ...base,
@@ -134,13 +148,14 @@ async function callAsk(
   params: unknown,
   keys: readonly string[],
   width = 90,
-): Promise<{ result: ToolResultLike; frames: string[][] }> {
+): Promise<{ result: ToolResultLike; frames: string[][]; mountOptions: unknown[] }> {
   const tool = h.tools.get("ask_user");
   if (tool === undefined) throw new Error("ask_user not registered");
   const frames: string[][] = [];
-  const ctx = overlayCtx(h, keys, frames, width);
+  const mountOptions: unknown[] = [];
+  const ctx = overlayCtx(h, keys, frames, width, mountOptions);
   const result = await tool.execute("t1", params, undefined, undefined, ctx);
-  return { result, frames };
+  return { result, frames, mountOptions };
 }
 
 function details(result: ToolResultLike): AskDetails {
@@ -183,6 +198,29 @@ describe("jardopi-ask", () => {
       expect(keyOf(`${ESC}[120u`)).toEqual({ kind: "text", text: "x" });
       expect(keyOf(`${ESC}[1;2A`)).toEqual({ kind: "up" });
       expect(keyOf(`${ESC}[1;5B`)).toEqual({ kind: "down" });
+    });
+
+    it("parses left/right arrows the alphabet previously lacked", () => {
+      expect(keyOf(LEFT)).toEqual({ kind: "left" });
+      expect(keyOf(RIGHT)).toEqual({ kind: "right" });
+      expect(keyOf(`${ESC}[1;3D`)).toEqual({ kind: "left" }); // with a modifier
+      expect(keyOf(`${ESC}[1;3C`)).toEqual({ kind: "right" });
+    });
+
+    it("parses the kitty event-type arrow press form (the dead-arrow repro)", () => {
+      // Pi runs the Kitty protocol with report-event-types on, so an unmodified
+      // press carries a `:1` event field that the old `1;<mod>([AB])` regex dropped.
+      expect(keyOf(KITTY_UP)).toEqual({ kind: "up" });
+      expect(keyOf(KITTY_DOWN)).toEqual({ kind: "down" });
+      expect(keyOf(`${ESC}[1;1:1C`)).toEqual({ kind: "right" });
+      expect(keyOf(`${ESC}[1;1:1D`)).toEqual({ kind: "left" });
+    });
+
+    it("parses SS3 / application-cursor-key arrows", () => {
+      expect(keyOf(SS3_UP)).toEqual({ kind: "up" });
+      expect(keyOf(SS3_DOWN)).toEqual({ kind: "down" });
+      expect(keyOf(SS3_LEFT)).toEqual({ kind: "left" });
+      expect(keyOf(SS3_RIGHT)).toEqual({ kind: "right" });
     });
 
     it("treats printable input (including paste) as text and drops the rest", () => {
@@ -263,6 +301,37 @@ describe("jardopi-ask", () => {
       expect(result.content[0]?.text).toContain("A: API keys");
     });
 
+    it("mounts as a Convention-A anchored board (overlay:false + separator row)", async () => {
+      const { frames, mountOptions } = await callAsk(h, { questions: [AUTH] }, [ENTER]);
+      // T-163: anchored in place of the editor, not a centered floating pane.
+      expect(mountOptions[0]).toEqual({ overlay: false });
+      // boardWithSeparator appends one trailing blank row above the statusline.
+      expect(frames[0]?.at(-1)).toBe("");
+    });
+
+    it("navigates with the kitty event-type arrow Pi actually sends", async () => {
+      // The previously dead-on-arrival press form: down then return picks option 2.
+      const { result } = await callAsk(h, { questions: [AUTH] }, [KITTY_DOWN, ENTER]);
+      expect(result.isError ?? false).toBe(false);
+      expect(details(result).answers[AUTH.question]).toBe("API keys");
+    });
+
+    it("←→ switch questions in the mounted board", async () => {
+      // RIGHT jumps to Q2 (DB), DOWN parks its cursor on Postgres, LEFT returns to
+      // Q1 (AUTH), DOWN parks its cursor on API keys. Two returns then commit each
+      // question's parked cursor — a result only reachable if ←→ actually moved.
+      const { result } = await callAsk(h, { questions: [AUTH, DB] }, [
+        RIGHT,
+        DOWN,
+        LEFT,
+        DOWN,
+        ENTER,
+        ENTER,
+      ]);
+      expect(details(result).answers[AUTH.question]).toBe("API keys");
+      expect(details(result).answers[DB.question]).toBe("Postgres");
+    });
+
     it("comma-joins multiSelect answers toggled with space", async () => {
       const { result } = await callAsk(h, { questions: [MULTI] }, [SPACE, DOWN, SPACE, ENTER]);
       expect(details(result).answers[MULTI.question]).toBe("Alpha, Beta");
@@ -295,6 +364,18 @@ describe("jardopi-ask", () => {
       expect(state.qs.every((qs) => !qs.answered)).toBe(true);
     });
 
+    it("left/right arrows move between questions (wrapping) like tab", () => {
+      const questions = [authSpec, dbSpec];
+      const state = createState(questions);
+      handleKey(questions, state, { kind: "right" });
+      expect(state.active).toBe(1);
+      handleKey(questions, state, { kind: "left" });
+      expect(state.active).toBe(0);
+      handleKey(questions, state, { kind: "left" }); // wraps to last
+      expect(state.active).toBe(1);
+      expect(state.qs.every((qs) => !qs.answered)).toBe(true);
+    });
+
     it("escape cancels and the tool reports an error result", async () => {
       const { result } = await callAsk(h, { questions: [AUTH] }, [ESC]);
       expect(result.isError).toBe(true);
@@ -309,7 +390,7 @@ describe("jardopi-ask", () => {
       expect(first).toContain(AUTH.question);
       expect(first).toContain("Simple, less secure");
       expect(first).toContain("Other…");
-      expect(first).toContain("tab: next question");
+      expect(first).toContain("tab: question");
     });
 
     it("renders single-select previews side-by-side and follows the cursor", async () => {

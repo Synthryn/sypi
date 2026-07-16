@@ -6,8 +6,8 @@
  * 2-4 described options, optional per-option preview (single-select only,
  * rendered side-by-side), per-question multiSelect, and an always-available
  * free-text "Other" escape. In the TUI the prompt is a themed `ctx.ui.custom`
- * overlay (Tab between questions, arrows move, Space toggles, Return submits,
- * Escape cancels); dialog-capable non-TUI modes fall back to `ui.select` /
+ * anchored board (Tab or ←/→ between questions, ↑/↓ move, Space toggles, Return
+ * submits, Escape cancels); dialog-capable non-TUI modes fall back to `ui.select` /
  * `ui.input` flows; headless contexts auto-select each question's first
  * (recommended-by-convention) option and say so. Returns an answers map
  * (question text → answer, multi-select comma-joined) plus annotations.
@@ -19,7 +19,7 @@ import type {
   ExtensionUIContext,
   Theme,
 } from "@earendil-works/pi-coding-agent";
-import { clampLines } from "../../core/index.ts";
+import { boardWithSeparator, clampLines } from "../../core/index.ts";
 
 // ── input schema ─────────────────────────────────────────────────────────────
 
@@ -164,7 +164,19 @@ export function validateAsk(questions: readonly AskQuestion[]): string | undefin
 // ── key parsing (legacy escape codes + Kitty CSI-u, no pi-tui runtime dep) ──
 
 export type AskKey =
-  | { kind: "up" | "down" | "tab" | "shiftTab" | "enter" | "space" | "escape" | "backspace" }
+  | {
+      kind:
+        | "up"
+        | "down"
+        | "left"
+        | "right"
+        | "tab"
+        | "shiftTab"
+        | "enter"
+        | "space"
+        | "escape"
+        | "backspace";
+    }
   | { kind: "text"; text: string };
 
 const ESC = "\u001b";
@@ -180,6 +192,11 @@ const LEGACY_KEYS = new Map<string, AskKey>([
   [ESC, { kind: "escape" }],
   [`${ESC}[A`, { kind: "up" }],
   [`${ESC}[B`, { kind: "down" }],
+  // SS3 / application-cursor-key form (DECCKM) — some terminals send arrows this way.
+  [`${ESC}OA`, { kind: "up" }],
+  [`${ESC}OB`, { kind: "down" }],
+  [`${ESC}OC`, { kind: "right" }],
+  [`${ESC}OD`, { kind: "left" }],
   [" ", { kind: "space" }],
 ]);
 
@@ -206,9 +223,24 @@ export function keyOf(data: string): AskKey | undefined {
       if (!ctrlOrAlt && code > 32) return { kind: "text", text: String.fromCodePoint(code) };
       return undefined;
     }
-    // Arrows, with or without modifiers: CSI A / CSI 1;<mods> A
-    const arrow = /^(?:1;\d+)?([AB])$/.exec(body);
-    if (arrow?.[1] !== undefined) return { kind: arrow[1] === "A" ? "up" : "down" };
+    // Arrows: CSI A..D, or CSI 1;<mods>[:<event>] A..D. Pi runs the Kitty
+    // keyboard protocol with "report event types" on, so an unmodified press
+    // arrives as `1;1A` or `1;1:1A` — the `:<event>` field the plain form omits.
+    // Modifiers/events are ignored here (release events are filtered upstream);
+    // only the direction letter matters.
+    const arrow = /^(?:1;\d+(?::\d+)?)?([ABCD])$/.exec(body);
+    if (arrow?.[1] !== undefined) {
+      switch (arrow[1]) {
+        case "A":
+          return { kind: "up" };
+        case "B":
+          return { kind: "down" };
+        case "C":
+          return { kind: "right" };
+        case "D":
+          return { kind: "left" };
+      }
+    }
     return undefined;
   }
 
@@ -296,7 +328,7 @@ function commitOther(
 }
 
 /**
- * Apply one key to the prompt state. Keys: Tab/Shift+Tab move between
+ * Apply one key to the prompt state. Keys: Tab/Shift+Tab or ←/→ move between
  * questions, ↑/↓ move the cursor, Space toggles (multi) or selects (single),
  * Return confirms the active question (submitting once all are answered),
  * the "Other" row opens a free-text field, Escape cancels.
@@ -341,9 +373,11 @@ export function handleKey(
       qs.cursor = Math.min(otherIndex, qs.cursor + 1);
       return undefined;
     case "tab":
+    case "right":
       state.active = (state.active + 1) % questions.length;
       return undefined;
     case "shiftTab":
+    case "left":
       state.active = (state.active + questions.length - 1) % questions.length;
       return undefined;
     case "escape":
@@ -559,7 +593,7 @@ export function renderAsk(
   lines.push("");
   const hint = state.editing
     ? "enter: save · esc: discard"
-    : "tab: next question · ↑↓: move · space: toggle · enter: select/submit · esc: cancel";
+    : "↑↓: move · ←→/tab: question · space: toggle · enter: select/submit · esc: cancel";
   lines.push(style.fg("dim", hint));
   return lines;
 }
@@ -572,7 +606,7 @@ export interface AskComponent {
   invalidate(): void;
 }
 
-/** Build the overlay Component; `finish` fires once on submit or cancel. */
+/** Build the board Component; `finish` fires once on submit or cancel. */
 export function buildAskComponent(
   questions: readonly AskQuestion[],
   requestRender: () => void,
@@ -595,11 +629,15 @@ export function buildAskComponent(
   };
 }
 
-function runOverlay(
+function runBoard(
   ctx: ExtensionContext,
   questions: readonly AskQuestion[],
   signal: AbortSignal | undefined,
 ): Promise<AskOutcome> {
+  // T-163: Convention-A anchored board (`overlay: false`) — rendered in place of
+  // the editor, above the statusline, like native `/model`. Not a centered
+  // floating pane. `boardWithSeparator` appends the trailing blank row so the
+  // board's last line does not butt the statusline.
   return ctx.ui.custom<AskOutcome>(
     (tui, theme, _keybindings, done) => {
       let finished = false;
@@ -613,14 +651,15 @@ function runOverlay(
       };
       signal?.addEventListener("abort", onAbort);
       const component = buildAskComponent(questions, () => tui.requestRender(), theme, finish);
-      return {
+      const board: AskComponent & { dispose(): void } = {
         ...component,
         dispose: (): void => {
           signal?.removeEventListener("abort", onAbort);
         },
       };
+      return boardWithSeparator(board);
     },
-    { overlay: true, overlayOptions: { width: "75%", minWidth: 44, maxHeight: "80%" } },
+    { overlay: false },
   );
 }
 
@@ -804,7 +843,7 @@ export default function jardopiAsk(pi: ExtensionAPI): void {
         outcome = headlessOutcome(questions);
       } else if (ctx.mode === "tui") {
         via = "overlay";
-        outcome = await runOverlay(ctx, questions, signal);
+        outcome = await runBoard(ctx, questions, signal);
       } else {
         via = "dialogs";
         outcome = await dialogFlow(questions, ctx.ui);
