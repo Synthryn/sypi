@@ -18,6 +18,7 @@ import statusline, {
   clearSysCache,
   contextColor,
   cpuPercentBetween,
+  createTpsHold,
   formatElapsed,
   formatGib,
   formatReset,
@@ -118,6 +119,27 @@ describe("jardopi-statusline pure rendering", () => {
     expect(formatElapsed(23 * 60_000)).toBe("23m");
     expect(formatElapsed(83 * 60_000)).toBe("1h23m");
     expect(formatElapsed(Number.NaN)).toBe("<1m");
+  });
+
+  it("holds the last tok/s for the window after streaming stops, then drops it (T-170)", () => {
+    const hold = createTpsHold(10_000);
+    // a live rate is echoed and remembered
+    expect(hold.value(412, 1_000)).toBe(412);
+    // idle: within the hold window the last rate stays visible…
+    expect(hold.value(undefined, 6_000)).toBe(412);
+    expect(hold.value(undefined, 11_000)).toBe(412); // exactly 10s later — boundary held
+    // …then it drops once the window lapses
+    expect(hold.value(undefined, 11_001)).toBeUndefined();
+    expect(hold.value(undefined, 20_000)).toBeUndefined();
+  });
+
+  it("re-arms the hold window on a fresh live sample (T-170)", () => {
+    const hold = createTpsHold(10_000);
+    hold.value(100, 1_000);
+    expect(hold.value(undefined, 5_000)).toBe(100); // held from the t=1s sample
+    expect(hold.value(300, 6_000)).toBe(300); // new live sample re-arms the window
+    expect(hold.value(undefined, 15_000)).toBe(300); // 9s after t=6s — still held
+    expect(hold.value(undefined, 16_001)).toBeUndefined(); // >10s past t=6s — dropped
   });
 
   it("maps utilization, load, and context levels to theme tokens", () => {
@@ -1078,8 +1100,14 @@ describe("jardopi-statusline extension wiring", () => {
     const lines = world.footer()?.render(400) ?? [];
     expect(lines[0]).toContain("4000 tok/s"); // 2000 tokens / 0.5s
 
-    // stream stalls again: the 1s tick decays the rate off within the window
-    vi.advanceTimersByTime(11_000);
+    // T-170: streaming stops and the tracker's sample window lapses, but the
+    // last rate is HELD on screen (not dropped on the spot) for TPS_HOLD_MS.
+    vi.advanceTimersByTime(14_500); // tracker now idle; hold still inside its window
+    const held = world.footer()?.render(400) ?? [];
+    expect(held[0]).toContain("4000 tok/s");
+
+    // once the hold window (TPS_HOLD_MS past the last live sample) lapses, drop it.
+    vi.advanceTimersByTime(10_000);
     const idle = world.footer()?.render(400) ?? [];
     expect(idle[0]).not.toContain("tok/s");
   });

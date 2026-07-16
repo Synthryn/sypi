@@ -1007,8 +1007,10 @@ async function buildState(
     ...(contextPercent !== undefined ? { contextPercent } : {}),
     ...(contextWindow !== undefined ? { contextWindow } : {}),
     ...(modelIcon !== undefined && modelIcon !== "" ? { modelIcon } : {}),
-    // Displayed input includes cacheRead — cached-input tokens were still
-    // consumed as input (D3-4); only cacheWrite is billed separately.
+    // HUD ↑/↓ are CUMULATIVE SESSION TOTALS, not this-turn deltas: ↑ = session
+    // input INCLUDING cached reads (cached-input tokens were still consumed as
+    // input, D3-4 — only cacheWrite is billed separately), ↓ = session output.
+    // See the HUD legend in this extension's README. Math intentionally unchanged.
     ...(totals !== undefined
       ? { tokensUp: totals.input + totals.cacheRead, tokensDown: totals.output }
       : {}),
@@ -1074,6 +1076,39 @@ export function toolLabel(toolName: string, args: unknown): string {
 const REFRESH_INTERVAL_MS = 1_000;
 const TPS_THROTTLE_MS = 250;
 
+/** How long the last live tok/s stays visible after streaming stops (T-170). */
+export const TPS_HOLD_MS = 10_000;
+
+/**
+ * Keeps the last live tok/s on screen for {@link TPS_HOLD_MS} after the final
+ * sample, so the segment doesn't vanish the instant streaming stops (T-170 —
+ * before this it flashed up during streaming and dropped the moment the tracker
+ * idled). Feed it the tracker's current rate (undefined when idle): it echoes a
+ * live rate (and remembers it + when it was seen), then replays that last rate
+ * until the hold window lapses, then returns undefined so the segment drops.
+ * Time is injected — tests never sleep.
+ */
+export interface TpsHold {
+  value(liveRate: number | undefined, now: number): number | undefined;
+}
+
+export function createTpsHold(holdMs: number = TPS_HOLD_MS): TpsHold {
+  let lastTps: number | undefined;
+  let lastSeenAt = 0;
+  return {
+    value(liveRate: number | undefined, now: number): number | undefined {
+      if (liveRate !== undefined) {
+        lastTps = liveRate;
+        lastSeenAt = now;
+        return liveRate;
+      }
+      if (lastTps !== undefined && now - lastSeenAt <= holdMs) return lastTps;
+      lastTps = undefined;
+      return undefined;
+    },
+  };
+}
+
 export default function (pi: ExtensionAPI): void {
   let state: HudState | undefined;
   let requestRender: (() => void) | undefined;
@@ -1082,6 +1117,9 @@ export default function (pi: ExtensionAPI): void {
   let liveTps: number | undefined;
   let lastTpsAt = 0;
   const tpsTracker = createTpsTracker();
+  // T-170: hold the last computed tok/s for TPS_HOLD_MS after streaming stops,
+  // so the segment lingers instead of vanishing the instant the tracker idles.
+  const tpsHold = createTpsHold();
   // working indicator (T-137): the live ctx (for entries + ui between events),
   // the running tool's label, when work started, and the last message pushed.
   let liveCtx: ExtensionContext | undefined;
@@ -1120,9 +1158,9 @@ export default function (pi: ExtensionAPI): void {
     }
   };
 
-  /** Write the windowed rate into `next` (deleting a decayed one) and mirror it in `liveTps`. */
+  /** Write the (live-or-held) rate into `next` (deleting a decayed one) and mirror it in `liveTps`. */
   const applyTps = (next: HudState, now: number): void => {
-    liveTps = tpsTracker.rate(now);
+    liveTps = tpsHold.value(tpsTracker.rate(now), now);
     if (liveTps === undefined) delete next.tps;
     else next.tps = liveTps;
   };
@@ -1146,8 +1184,12 @@ export default function (pi: ExtensionAPI): void {
   };
 
   const refresh = async (ctx: ExtensionContext): Promise<void> => {
+    const now = Date.now();
+    // Re-derive through the hold so a refresh (turn_end, model_select) carries
+    // the held rate rather than dropping it (T-170).
+    liveTps = tpsHold.value(tpsTracker.rate(now), now);
     state = await buildState(pi, ctx, {
-      now: Date.now(),
+      now,
       ...(effort !== undefined ? { effort } : {}),
       ...(liveTps !== undefined ? { liveTps } : {}),
     });
@@ -1229,8 +1271,10 @@ export default function (pi: ExtensionAPI): void {
 
   pi.on("turn_end", async (_event, ctx) => {
     if (ctx.mode !== "tui") return;
+    // Clear the sample window so the next turn starts fresh; the tps *display*
+    // is held for TPS_HOLD_MS via tpsHold (refresh re-derives liveTps), so the
+    // rate lingers past turn end instead of vanishing on the spot (T-170).
     tpsTracker.reset();
-    liveTps = undefined;
     // T-137 reset: drop the tool label + clock and restore Pi's default
     // message unconditionally (a still-live subagent count returns on the
     // next tick — the reset is what "turn end" means for the indicator).
