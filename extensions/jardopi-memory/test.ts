@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { initTheme } from "@earendil-works/pi-coding-agent";
 import type { SelectItem, SelectListTheme } from "@earendil-works/pi-tui";
+import { writeProfile } from "../../core/index.ts";
 import { createHarness, type Harness } from "../../test/harness.ts";
 import {
   BOARD_HINT,
@@ -27,6 +28,7 @@ import extension, {
   opList,
   opSearch,
   registerMemory,
+  RESEARCH_TYPE,
   RETRIEVE_K,
   retrieve,
 } from "./index.ts";
@@ -196,6 +198,57 @@ describe("jardopi-memory tool + hook wiring", () => {
   it("loads as an extension without throwing", async () => {
     const h = createHarness();
     await expect(h.load(extension)).resolves.toBeUndefined();
+  });
+});
+
+function researchInjection(h: Harness): string | undefined {
+  const msg = h.sentMessages.find(
+    (m) => (m as { customType?: string }).customType === RESEARCH_TYPE,
+  );
+  return msg === undefined ? undefined : String((msg as { content?: unknown }).content);
+}
+
+describe("jardopi-memory post-compaction re-search (T-201)", () => {
+  const DROPPED_FACT = "The staging API key must rotate every thirty days";
+  // A summary that discusses the topic but omits the specific fact above.
+  const SUMMARY = "The staging API key rotation schedule was discussed; it must rotate on time.";
+
+  async function compact(h: Harness): Promise<void> {
+    await h.emit("session_compact", {
+      type: "session_compact",
+      compactionEntry: { type: "compaction", summary: SUMMARY },
+      fromExtension: false,
+      reason: "threshold",
+      willRetry: false,
+    });
+  }
+
+  it("re-injects a fact the summary dropped, when reSearch is on", async () => {
+    const h = createHarness();
+    writeProfile({ name: "personal", memory: { reSearch: true } });
+    const deps = memDeps();
+    // A durable, global fact — retrievable from any cwd.
+    await opAdd(deps, h.cwd, DROPPED_FACT, "global");
+    registerMemory(h.pi, async () => deps);
+
+    await compact(h);
+
+    const injected = researchInjection(h);
+    expect(injected).toBeDefined();
+    expect(injected).toContain(MEMORY_MARKER);
+    expect(injected).toContain("rotate every thirty days");
+  });
+
+  it("stays off by default (no injection without the toggle)", async () => {
+    const h = createHarness();
+    writeProfile({ name: "personal" });
+    const deps = memDeps();
+    await opAdd(deps, h.cwd, DROPPED_FACT, "global");
+    registerMemory(h.pi, async () => deps);
+
+    await compact(h);
+
+    expect(researchInjection(h)).toBeUndefined();
   });
 });
 

@@ -58,7 +58,11 @@ export interface Profile {
     maxToolResultChars?: number;
     breakerMaxAttempts?: number;
     breakerWindowMs?: number;
+    /** Segments recovery mode: write per-segment markdown + summary pointers, off by default (T-201). */
+    segments?: boolean;
   };
+  /** Memory tunables (jardopi-memory). `reSearch` = post-compaction re-search, off by default (T-201). */
+  memory?: { reSearch?: boolean };
   /** rtk proxy tunables (jardopi-rtk; unset fields fall back to its code defaults). */
   rtk?: { bypassPrefix?: string; binary?: string };
   /** Statusline display toggles (jardopi-statusline). `tempo` = the TTFT/TPS tempo ledger, off by default (T-192). */
@@ -87,6 +91,11 @@ const COMPACTION_SCHEMA = Type.Object({
   maxToolResultChars: Type.Optional(Type.Number()),
   breakerMaxAttempts: Type.Optional(Type.Number()),
   breakerWindowMs: Type.Optional(Type.Number()),
+  segments: Type.Optional(Type.Boolean()),
+});
+
+const MEMORY_SCHEMA = Type.Object({
+  reSearch: Type.Optional(Type.Boolean()),
 });
 
 const RTK_SCHEMA = Type.Object({
@@ -119,6 +128,7 @@ const PROFILE_BODY_SCHEMA = Type.Object({
   effort: Type.Optional(Type.String()),
   bashTimeout: Type.Optional(BASH_TIMEOUT_SCHEMA),
   compaction: Type.Optional(COMPACTION_SCHEMA),
+  memory: Type.Optional(MEMORY_SCHEMA),
   rtk: Type.Optional(RTK_SCHEMA),
   statusline: Type.Optional(STATUSLINE_SCHEMA),
   inclean: Type.Optional(INCLEAN_SCHEMA),

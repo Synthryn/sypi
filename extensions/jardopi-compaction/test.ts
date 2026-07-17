@@ -1,8 +1,8 @@
-import { writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { stateDir, writeProfile } from "../../core/index.ts";
+import { jardopiHome, stateDir, writeProfile } from "../../core/index.ts";
 import { createHarness, type Harness } from "../../test/harness.ts";
 import extension, {
   CircuitBreaker,
@@ -13,6 +13,14 @@ import extension, {
   shouldCompact,
   truncateToolResult,
 } from "./index.ts";
+import {
+  formatPointers,
+  renderSegment,
+  segmentsDir,
+  sessionIdFromFile,
+  withSegmentPointers,
+  writeSegments,
+} from "./segments.ts";
 import {
   compareVersions,
   parseModelVersion,
@@ -359,6 +367,78 @@ describe("jardopi-compaction", () => {
       stubUsage(custom, 87_000, 100_000);
       await emitContext(custom);
       expect(nudges()).toBe(2);
+    });
+  });
+
+  describe("segments recovery mode (T-201)", () => {
+    it("renders a segment and formats non-empty pointers", () => {
+      const md = renderSegment(0, [
+        { role: "user", content: "how do I deploy" },
+        { role: "assistant", content: [{ type: "text", text: "run make ship" }] },
+      ]);
+      expect(md).toContain("# Segment 0");
+      expect(md).toContain("## user");
+      expect(md).toContain("run make ship");
+      expect(formatPointers([])).toBe("");
+      expect(formatPointers(["/a/segment-000.md"])).toContain("/a/segment-000.md");
+    });
+
+    it("derives a safe session id from the session file", () => {
+      expect(sessionIdFromFile("/tmp/x/session.jsonl")).toBe("session");
+      expect(sessionIdFromFile("/tmp/x/abc123.jsonl")).toBe("abc123");
+      expect(sessionIdFromFile("")).toBe("session");
+    });
+
+    it("writes segment files under GLOBAL jardopi state, not the cwd", () => {
+      const messages = Array.from({ length: 25 }, (_v, i) => ({
+        role: i % 2 === 0 ? "user" : "assistant",
+        content: `message ${i}`,
+      }));
+      const { paths, pointerText } = writeSegments("sess-a", messages, 20);
+      // 25 messages / 20 per segment → 2 files.
+      expect(paths).toHaveLength(2);
+      const dir = segmentsDir("sess-a");
+      for (const path of paths) {
+        expect(path.startsWith(jardopiHome())).toBe(true);
+        expect(path.startsWith(dir)).toBe(true);
+        expect(existsSync(path)).toBe(true);
+      }
+      expect(pointerText).toContain(paths[0] ?? "");
+    });
+
+    it("off by default: withSegmentPointers returns the base instructions", () => {
+      const base = "keep the goal";
+      expect(withSegmentPointers(base, false, "/tmp/session.jsonl", [{ role: "user" }])).toBe(base);
+    });
+
+    it("auto-compaction carries segment pointers into the summary instructions", async () => {
+      // A cwd distinct from the agent home so "under global state, not the repo"
+      // is a real assertion (harness home == default cwd otherwise).
+      const custom = createHarness({ cwd: "/repo/app" });
+      writeProfile({ name: "personal", compaction: { segments: true } });
+      await custom.load(extension);
+      stubUsage(custom, 85_000, 100_000);
+      await custom.emit("context", {
+        type: "context",
+        messages: [
+          { role: "user", content: "set up the deploy pipeline" },
+          { role: "assistant", content: [{ type: "text", text: "using make ship" }] },
+        ],
+      });
+      expect(custom.compactCalls.length).toBe(1);
+      const options = custom.compactCalls[0] as { customInstructions?: string };
+      const instructions = options.customInstructions ?? "";
+      // Pointer block present, referencing a file under GLOBAL jardopi state.
+      expect(instructions).toContain("segment");
+      expect(instructions).toContain(jardopiHome());
+      // And the referenced segment file exists on disk (not in the repo/cwd).
+      const match = /(\S*segment-000\.md)/.exec(instructions);
+      expect(match).not.toBeNull();
+      const segPath = match?.[1] ?? "";
+      expect(segPath.startsWith(jardopiHome())).toBe(true);
+      expect(segPath.startsWith(custom.cwd)).toBe(false);
+      expect(existsSync(segPath)).toBe(true);
+      expect(readFileSync(segPath, "utf8")).toContain("make ship");
     });
   });
 });

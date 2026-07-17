@@ -19,6 +19,7 @@ import {
   ruleTriggers,
   validateRulesFile,
 } from "./rules.ts";
+import { type SegmentMessage, withSegmentPointers } from "./segments.ts";
 
 /** Component flags — the pieces share the compaction path, so they live here. Code-default fallbacks. */
 const AUTO_COMPACT_ENABLED: boolean = true;
@@ -150,6 +151,8 @@ export default function (pi: ExtensionAPI): void {
   const compactThreshold = compaction?.threshold ?? COMPACT_THRESHOLD;
   const emergencyThreshold = compaction?.emergencyThreshold ?? EMERGENCY_THRESHOLD;
   const maxToolResultChars = compaction?.maxToolResultChars ?? MAX_TOOL_RESULT_CHARS;
+  /** T-201: segments recovery mode — persist per-segment markdown + summary pointers. */
+  const segmentsEnabled = compaction?.segments ?? false;
   const breaker = new CircuitBreaker(
     compaction?.breakerMaxAttempts ?? BREAKER_MAX_ATTEMPTS,
     compaction?.breakerWindowMs ?? BREAKER_WINDOW_MS,
@@ -197,7 +200,7 @@ export default function (pi: ExtensionAPI): void {
   // C1a/C1b/C1c/C1f — check usage before each LLM call. The auto cut point is
   // the per-model rule (first-match: exact > regex > version), falling back to
   // the profile/code threshold; the ~85% nudge (T-190) fires once BELOW that cut.
-  pi.on("context", (_event, ctx) => {
+  pi.on("context", (event, ctx) => {
     if (!autoCompactEnabled) return;
     const usage = ctx.getContextUsage();
     if (usage === undefined || usage.tokens === null) return;
@@ -230,7 +233,22 @@ export default function (pi: ExtensionAPI): void {
     if (compactionPending && !emergency) return;
     compactionPending = true;
     breaker.record(now);
-    summarizeFromHere(ctx, COMPACT_INSTRUCTIONS);
+    // T-201: in segments mode, persist the pre-compaction transcript to global
+    // state and carry the segment file pointers into the summary instructions.
+    const segMessages: SegmentMessage[] = event.messages.map((message) => {
+      const role = (message as { role?: unknown }).role;
+      return {
+        role: typeof role === "string" ? role : "message",
+        content: (message as { content?: unknown }).content,
+      };
+    });
+    const instructions = withSegmentPointers(
+      COMPACT_INSTRUCTIONS,
+      segmentsEnabled,
+      ctx.sessionManager.getSessionFile() ?? "",
+      segMessages,
+    );
+    summarizeFromHere(ctx, instructions);
   });
 
   pi.on("session_compact", () => {
