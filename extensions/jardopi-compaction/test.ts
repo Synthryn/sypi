@@ -1,15 +1,27 @@
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { writeProfile } from "../../core/index.ts";
+import { stateDir, writeProfile } from "../../core/index.ts";
 import { createHarness, type Harness } from "../../test/harness.ts";
 import extension, {
   CircuitBreaker,
   COMPACT_THRESHOLD,
   EMERGENCY_THRESHOLD,
   MAX_TOOL_RESULT_CHARS,
+  NUDGE_TYPE,
   shouldCompact,
   truncateToolResult,
 } from "./index.ts";
+import {
+  compareVersions,
+  parseModelVersion,
+  resolveCompactionRule,
+  ruleTriggers,
+  validateRulesFile,
+  versionInBounds,
+  type CompactionRule,
+} from "./rules.ts";
 
 /**
  * The harness ctx returns undefined from getContextUsage; shadow the `ctx`
@@ -242,6 +254,111 @@ describe("jardopi-compaction", () => {
       stubUsage(custom, 85_000, 100_000);
       await emitContext(custom);
       expect(custom.compactCalls.length).toBe(1);
+    });
+  });
+
+  describe("per-model rule engine (T-190)", () => {
+    it("parses + compares model versions", () => {
+      expect(parseModelVersion("claude-3.5-sonnet")).toEqual([3, 5]);
+      expect(parseModelVersion("no-digits")).toBeUndefined();
+      expect(compareVersions([3, 5], [3, 5])).toBe(0);
+      expect(compareVersions([3, 5], [3, 6])).toBe(-1);
+      expect(compareVersions([4], [3, 9])).toBe(1);
+      expect(versionInBounds("claude-3.5-x", "3.0", "4.0")).toBe(true);
+      expect(versionInBounds("claude-2.1-x", "3.0")).toBe(false);
+    });
+
+    it("resolves by precedence: exact > regex > version-bounds", () => {
+      const rules: CompactionRule[] = [
+        { versionMin: "3.0", fraction: 0.7 },
+        { regex: "claude-.*", fraction: 0.8 },
+        { model: "claude-3.5-sonnet", fraction: 0.9 },
+      ];
+      expect(resolveCompactionRule(rules, "claude-3.5-sonnet")?.fraction).toBe(0.9); // exact
+      expect(resolveCompactionRule(rules, "claude-4-opus")?.fraction).toBe(0.8); // regex
+      expect(resolveCompactionRule(rules, "gpt-4.1")?.fraction).toBe(0.7); // version
+      expect(resolveCompactionRule(rules, "llama")).toBeUndefined();
+    });
+
+    it("combines token + fraction cut points (or default, and)", () => {
+      const orRule: CompactionRule = { maxTokens: 150_000, fraction: 0.9 };
+      expect(ruleTriggers(150_000, 1_000_000, orRule, 0.8)).toBe(true); // token hit
+      expect(ruleTriggers(900_000, 1_000_000, orRule, 0.8)).toBe(true); // fraction hit
+      expect(ruleTriggers(10_000, 1_000_000, orRule, 0.8)).toBe(false);
+      const andRule: CompactionRule = { maxTokens: 150_000, fraction: 0.9, combine: "and" };
+      expect(ruleTriggers(150_000, 1_000_000, andRule, 0.8)).toBe(false); // only token
+      expect(ruleTriggers(950_000, 1_000_000, andRule, 0.8)).toBe(true); // both
+      // No cut points → fall back to the profile/code fraction.
+      expect(ruleTriggers(850_000, 1_000_000, {}, 0.8)).toBe(true);
+    });
+
+    it("rejects a malformed rules file, accepts a good one", () => {
+      expect(validateRulesFile({ rules: [{ model: "x", fraction: 0.9 }] })).toBeDefined();
+      expect(validateRulesFile({ rules: "nope" })).toBeUndefined();
+      expect(validateRulesFile({ rules: [{ fraction: "high" }] })).toBeUndefined();
+      expect(validateRulesFile({ rules: [{ regex: "(" }] })).toBeUndefined(); // bad regex
+    });
+
+    it("applies an exact-model rule's cut point to the auto trigger", async () => {
+      const custom = createHarness();
+      writeFileSync(
+        join(stateDir("."), "compaction.json"),
+        JSON.stringify({ rules: [{ model: "claude-test", fraction: 0.5 }] }),
+      );
+      await custom.load(extension);
+      await custom.emit("session_start", { type: "session_start", reason: "startup" });
+      stubUsage(custom, 60_000, 100_000); // 60% ≥ the rule's 0.5, below the 0.8 default
+      await emitContext(custom);
+      expect(custom.compactCalls.length).toBe(1);
+    });
+
+    it("falls back to a safe default when compaction.json is malformed", async () => {
+      const custom = createHarness();
+      writeFileSync(join(stateDir("."), "compaction.json"), "{ not json");
+      await custom.load(extension);
+      await custom.emit("session_start", { type: "session_start", reason: "startup" });
+      expect(custom.notifications.some((n) => n.message.includes("malformed"))).toBe(true);
+      // No rules → the code-default 0.8 threshold still governs.
+      stubUsage(custom, 85_000, 100_000);
+      await emitContext(custom);
+      expect(custom.compactCalls.length).toBe(1);
+    });
+  });
+
+  describe("self-compact tool (T-190)", () => {
+    it("compacts on demand with default and custom instructions", async () => {
+      await h.callTool("compact", { op: "now" });
+      expect(h.compactCalls.length).toBe(1);
+      await h.callTool("compact", { op: "now", instructions: "keep the API surface" });
+      expect(h.compactCalls.length).toBe(2);
+      const last = h.compactCalls[1] as { customInstructions?: string };
+      expect(last.customInstructions).toBe("keep the API surface");
+    });
+  });
+
+  describe("late-zone nudge (T-190)", () => {
+    it("fires exactly once in the nudge zone, and re-arms after fill drops", async () => {
+      const custom = createHarness();
+      // A high auto cut (0.95) leaves an 85–95% window where the nudge lives.
+      writeProfile({ name: "personal", compaction: { threshold: 0.95 } });
+      await custom.load(extension);
+      const nudges = (): number =>
+        custom.sentMessages.filter((m) => (m as { customType?: string }).customType === NUDGE_TYPE)
+          .length;
+
+      stubUsage(custom, 87_000, 100_000);
+      await emitContext(custom);
+      expect(nudges()).toBe(1);
+      stubUsage(custom, 88_000, 100_000);
+      await emitContext(custom);
+      expect(nudges()).toBe(1); // not repeated per-N%
+      expect(custom.compactCalls.length).toBe(0); // nudged, not auto-compacted
+
+      stubUsage(custom, 50_000, 100_000);
+      await emitContext(custom); // drop below the zone re-arms
+      stubUsage(custom, 87_000, 100_000);
+      await emitContext(custom);
+      expect(nudges()).toBe(2);
     });
   });
 });
