@@ -133,6 +133,8 @@ export class AgentManager {
   private readonly records = new Map<string, AgentRecord>();
   private readonly handles = new Map<string, AgentHandle>();
   private readonly cancelled = new Set<string>();
+  /** Callbacks awaiting each id's settle (op:wait, T-179); fired once by `finish`. */
+  private readonly settleWaiters = new Map<string, Array<(record: AgentRecord) => void>>();
   private ordinal = 0;
   private wtCounter = 0;
 
@@ -207,6 +209,12 @@ export class AgentManager {
     }
     this.handles.delete(id);
     this.emit();
+    // T-179: settle any op:wait waiters with the finished record (result now set).
+    const waiters = this.settleWaiters.get(id);
+    if (waiters !== undefined) {
+      this.settleWaiters.delete(id);
+      for (const resolve of waiters) resolve(record);
+    }
     // Cancel prunes immediately (T-121): a cancelled isolated agent's worktree is
     // discarded — its edits were abandoned, so there's nothing to merge.
     if (this.cancelled.has(id) && record.isolated) {
@@ -381,6 +389,23 @@ export class AgentManager {
 
   status(id: string): AgentRecord | undefined {
     return this.records.get(id);
+  }
+
+  /**
+   * Resolve once the agent settles (done/failed), carrying the finished record —
+   * the block behind op:wait (T-179). Already-settled agents resolve immediately;
+   * an unknown id resolves `undefined`. Never rejects; the tool layers a timeout
+   * so a hung child can't wait forever.
+   */
+  waitFor(id: string): Promise<AgentRecord | undefined> {
+    const record = this.records.get(id);
+    if (record === undefined) return Promise.resolve(undefined);
+    if (record.status === "done" || record.status === "failed") return Promise.resolve(record);
+    return new Promise((resolve) => {
+      const waiters = this.settleWaiters.get(id) ?? [];
+      waiters.push(resolve);
+      this.settleWaiters.set(id, waiters);
+    });
   }
 
   pill(): string | undefined {

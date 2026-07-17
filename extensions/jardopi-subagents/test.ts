@@ -108,6 +108,7 @@ import extension, {
   buildAgentRows,
   buildChildPrompt,
   childArgs,
+  childFailureReason,
   createAgentPicker,
   createToolsToggle,
   DEFAULT_AGENT,
@@ -124,6 +125,7 @@ import extension, {
   type SubagentControlHooks,
   type SubagentWiring,
   toolsToggleChrome,
+  waitForSettle,
 } from "./index.ts";
 
 const DEF_MD = `---
@@ -977,7 +979,8 @@ const PARITY: Record<string, AgentDef> = {
       "4. Each assignment is self-contained: explicit target files, the change, edge cases, an observable done-check. Subagents share no context.\n" +
       "5. Verify after every phase before the next — run the gate; a red tree → dispatch fix-ups first. Subagents SKIP gates/format; YOU run them once per phase.\n" +
       "6. Respawn, don't absorb: an incomplete/wrong result → a corrective subagent with the specific gap, never a silent self-fix.\n" +
-      "7. Right-size: a trivial self-contained edit → do it inline; never invent results — a done-check must actually pass.\n\n" +
+      "7. Right-size: a trivial self-contained edit → do it inline; never invent results — a done-check must actually pass.\n" +
+      "8. Await, never poll: after spawning, do other work, then collect each with `agent op:wait <id>` — blocks until the agent finishes, returns its result. NEVER loop `op:status` to watch progress — burns turns and tokens.\n\n" +
       "Route by fit: planner (decompose) · execution (general build) · deep-frontend/deep-backend (hard specialist) · reviewer (gate) · debug-oracle (last-resort bug) · repo-analyst (whole-repo reasoning) · codebase-search/docs-research (lookups) · quick (one-liner) · bulk (repetitive grunt) · git-glue (commits) · general (discussion).\n\n" +
       'Fail: yielding after phase 1; one serial dispatch when N could run parallel; marking done on a subagent\'s self-report; scope creep or relabeling unfinished work as "v1".',
     effort: "high",
@@ -4218,5 +4221,295 @@ describe("subagents roster override keeps delegate (loadAllDefs)", () => {
     mkdirSync(rosterDir(), { recursive: true });
     writeFileSync(join(rosterDir(), "helper.md"), "---\nname: helper\ndescription: d\n---\nhelp");
     expect(loadAllDefs(h.cwd).get("helper")?.delegate).toBeUndefined();
+  });
+});
+
+// ── T-178: a dying child says WHY (no more empty failed card) ────────────────
+
+describe("subagents child failure reason (T-178)", () => {
+  it("names exit code + stderr tail, with a fixed note when stderr is silent", () => {
+    expect(childFailureReason(1, null, "boom: model not authed\n")).toBe(
+      "exit 1 — boom: model not authed",
+    );
+    // An empty stderr never leaves a blank body — a fixed startup note stands in.
+    expect(childFailureReason(1, null, "   ")).toBe("exit 1 — (no output — child died at startup)");
+    // Killed by signal (no exit code) reads the signal instead.
+    expect(childFailureReason(null, "SIGKILL", "")).toBe(
+      "killed (SIGKILL) — (no output — child died at startup)",
+    );
+  });
+
+  // Spawns a real OS child; generous ceiling absorbs worst-case scheduler
+  // starvation under the full parallel suite (the work itself is sub-second).
+  it(
+    "a child that dies non-zero carries its exit code + stderr tail as the result",
+    { timeout: 60000 },
+    async () => {
+      const dir = mkdtempSync(join(tmpdir(), "jardopi-subagent-stderr-"));
+      const script = join(dir, "die.sh");
+      // Drain stdin, write a diagnostic to stderr, exit non-zero — the startup
+      // death the live orchestrator saw, now with a captured reason.
+      writeFileSync(
+        script,
+        "#!/bin/sh\ncat > /dev/null\nprintf 'no available provider: not-authed\\n' 1>&2\nexit 7\n",
+        { mode: 0o755 },
+      );
+      const previous = process.env["JARDOPI_SUBAGENT_CMD"];
+      process.env["JARDOPI_SUBAGENT_CMD"] = script;
+      try {
+        const handle = launchChild(
+          {
+            id: "a",
+            name: "reviewer",
+            task: "t",
+            worktree: dir,
+            status: "running",
+            summary: "s",
+            startedAt: 0,
+          },
+          { name: "reviewer", description: "", prompt: "p" },
+        );
+        const outcome = await handle.wait;
+        expect(outcome.ok).toBe(false);
+        expect(outcome.result).toBe("exit 7 — no available provider: not-authed");
+      } finally {
+        if (previous === undefined) delete process.env["JARDOPI_SUBAGENT_CMD"];
+        else process.env["JARDOPI_SUBAGENT_CMD"] = previous;
+        rmSync(dir, { recursive: true, force: true });
+      }
+    },
+  );
+
+  it("surfaces the reason through op:status and a NON-empty failed card", async () => {
+    const h = createHarness();
+    // A child that died at startup: ok:false with the synthesized reason as result.
+    registerSubagents(h.pi, cardWiring({ ok: false, result: "exit 1 — engine unavailable" }));
+    await h.callTool("agent", { op: "spawn", name: "reviewer", task: "t" });
+    await tick();
+    // op:status serves the reason verbatim — never a bare "[failed]" with no why.
+    const status = await h.callTool("agent", { op: "status", id: "agent-1" });
+    expect(status.content[0]?.text).toContain("[failed]");
+    expect(status.content[0]?.text).toContain("exit 1 — engine unavailable");
+    // The failed done card carries the reason, so its body is never an empty box.
+    const done = cardsOf(h).find((card) => card.kind === "done");
+    expect(done).toMatchObject({ kind: "done", ok: false, result: "exit 1 — engine unavailable" });
+    const body = renderCard(done as AgentCard, 60, plainFg).join("\n");
+    expect(body).toContain("engine unavailable");
+  });
+
+  it("surfaces an unresolvable provider chain as a spawn tool ERROR (pre-flight)", async () => {
+    const h = createHarness();
+    const def = rosterAgentDefs().get("codebase-search") as AgentDef;
+    const wiring: SubagentWiring = {
+      loadDefs: () => new Map([["codebase-search", def]]),
+      // Nothing authed → the chain, the Claude collapse, and the OpenRouter
+      // backstop all miss, so resolveDef returns the error string. The spawn path
+      // must turn that into a tool error, never launch a child on a dead model.
+      resolveDef: (d) =>
+        resolveSpawnDef(d, {
+          auth: {},
+          routing: "openrouter-last",
+          sessionProvider: "anthropic",
+          now: NOW,
+        }),
+      managerFor: testWiring().managerFor,
+    };
+    registerSubagents(h.pi, wiring);
+    const res = await h.callTool("agent", { op: "spawn", name: "codebase-search", task: "find x" });
+    expect(res.isError).toBe(true);
+    expect(res.content[0]?.text).toContain('no available provider for agent "codebase-search"');
+    expect(res.content[0]?.text).toContain("not-authed");
+  });
+});
+
+// ── T-179: op:wait — block for a result instead of polling op:status ─────────
+
+/** A wiring whose child settles on an external `finish` trigger, driving the
+ *  onFinish card the way realWiring does (for the blocking op:wait path). */
+function waitWiring(): {
+  wiring: SubagentWiring;
+  finish: (outcome: { ok: boolean; result?: string }) => void;
+} {
+  let resolveWait: (outcome: { ok: boolean; result?: string }) => void = noopResolve;
+  const wiring: SubagentWiring = {
+    loadDefs: () => new Map([["reviewer", parseAgentDef(DEF_MD, "reviewer")]]),
+    managerFor: (cwd, onPill, _report, hooks) =>
+      new AgentManager({
+        repoRoot: cwd,
+        worktreeRoot: `${cwd}/.wt`,
+        git: async () => {},
+        launch: (record) => {
+          const wait = new Promise<{ ok: boolean; result?: string }>((resolve) => {
+            resolveWait = resolve;
+          });
+          const finished = hooks?.onFinish;
+          if (finished !== undefined) {
+            void wait.then((outcome) => {
+              finished(record, outcome);
+            });
+          }
+          return { wait, cancel: () => {} };
+        },
+        summarize: async () => "working",
+        now: () => 0,
+        idFor: (ordinal) => `agent-${ordinal + 1}`,
+        onChange: (records) => onPill(renderPill(records)),
+      }),
+  };
+  return { wiring, finish: (outcome) => resolveWait(outcome) };
+}
+
+describe("subagents op:wait manager (T-179)", () => {
+  it("waitFor resolves immediately for an already-settled agent, carrying its result", async () => {
+    const deps: ManagerDeps = {
+      repoRoot: "/repo",
+      worktreeRoot: "/repo/.wt",
+      git: async () => {},
+      launch: () => ({
+        wait: Promise.resolve({ ok: true, result: "final answer" }),
+        cancel: () => {},
+      }),
+      summarize: async () => "working",
+      now: () => 0,
+      idFor: (ordinal) => `agent-${ordinal + 1}`,
+      onChange: () => {},
+    };
+    const manager = new AgentManager(deps);
+    await manager.spawn(parseAgentDef(DEF_MD, "reviewer"), "t");
+    await tick(); // let the settle land
+    const record = await manager.waitFor("agent-1");
+    expect(record?.status).toBe("done");
+    expect(record?.result).toBe("final answer");
+  });
+
+  it("waitFor resolves when a still-running agent later settles", async () => {
+    const fake = fakeManagerDeps();
+    const manager = new AgentManager(fake.deps);
+    await manager.spawn(parseAgentDef(DEF_MD, "reviewer"), "t");
+    const pending = manager.waitFor("agent-1"); // registered while running
+    fake.finish(true);
+    const record = await pending;
+    expect(record?.id).toBe("agent-1");
+    expect(record?.status).toBe("done");
+  });
+
+  it("waitFor resolves undefined for an unknown id", async () => {
+    const fake = fakeManagerDeps();
+    const manager = new AgentManager(fake.deps);
+    expect(await manager.waitFor("ghost")).toBeUndefined();
+  });
+});
+
+describe("subagents waitForSettle (T-179)", () => {
+  const runningRecord: AgentRecord = {
+    id: "agent-1",
+    name: "reviewer",
+    task: "t",
+    worktree: "w",
+    status: "running",
+    summary: "working",
+    startedAt: 0,
+  };
+
+  it("returns the settled record when the settle wins the race", async () => {
+    const settled: AgentRecord = { ...runningRecord, status: "done", result: "done result" };
+    const manager = { waitFor: () => Promise.resolve(settled), status: () => settled };
+    expect(await waitForSettle(manager, "agent-1", 10_000)).toBe(settled);
+  });
+
+  it("returns the still-running record when the timeout fires first (hung child)", async () => {
+    // waitFor never resolves — a hung child — so the timeout returns live status.
+    const manager = {
+      waitFor: () => new Promise<AgentRecord | undefined>(() => {}),
+      status: () => runningRecord,
+    };
+    const out = await waitForSettle(manager, "agent-1", 20);
+    expect(out?.status).toBe("running");
+  });
+
+  it("returns undefined for an unknown id", async () => {
+    const manager = { waitFor: () => Promise.resolve(undefined), status: () => undefined };
+    expect(await waitForSettle(manager, "ghost", 20)).toBeUndefined();
+  });
+});
+
+describe("subagents op:wait tool (T-179)", () => {
+  it("errors on a missing or unknown id", async () => {
+    const h = createHarness();
+    registerSubagents(h.pi, testWiring());
+    expect((await h.callTool("agent", { op: "wait" })).isError).toBe(true);
+    expect((await h.callTool("agent", { op: "wait", id: "ghost" })).isError).toBe(true);
+  });
+
+  it("returns the full result once the agent is already settled (same shape as op:status)", async () => {
+    const h = createHarness();
+    registerSubagents(
+      h.pi,
+      cardWiring({ ok: true, result: "Done: fixed the flag\ndetails follow" }),
+    );
+    await h.callTool("agent", { op: "spawn", name: "reviewer", task: "t" });
+    await tick();
+    const res = await h.callTool("agent", { op: "wait", id: "agent-1" });
+    expect(res.content[0]?.text).toContain("[done]");
+    expect(res.content[0]?.text).toContain("--- result ---");
+    expect(res.content[0]?.text).toContain("Done: fixed the flag\ndetails follow");
+    expect(res.details).toMatchObject({ op: "wait", id: "agent-1" });
+  });
+
+  it("blocks on a running agent, then returns its result when it settles", async () => {
+    const h = createHarness();
+    const w = waitWiring();
+    registerSubagents(h.pi, w.wiring);
+    await h.callTool("agent", { op: "spawn", name: "reviewer", task: "t" });
+    // op:wait is pending — the agent has not settled yet.
+    const pending = h.callTool("agent", { op: "wait", id: "agent-1" });
+    w.finish({ ok: true, result: "settled answer" });
+    const res = await pending;
+    expect(res.content[0]?.text).toContain("[done]");
+    expect(res.content[0]?.text).toContain("settled answer");
+  });
+});
+
+// ── T-180: the child prompt states its REAL tools, overriding stray notes ────
+
+describe("subagents child prompt tool declaration (T-180)", () => {
+  it("declares the child's real allowlist and tells it to ignore other-tool notes", () => {
+    const prompt = buildChildPrompt({
+      name: "quick",
+      description: "",
+      prompt: "edit one line",
+      tools: ["read", "edit"],
+    });
+    expect(prompt).toContain("AVAILABLE TOOLS");
+    expect(prompt).toContain("read, edit");
+    // The authoritative override that neutralizes an injected scratch/bash note.
+    expect(prompt).toContain("ignore any workspace or context");
+  });
+
+  it("names a tool in the guidance ONLY when the allowlist grants it (conditional injection)", () => {
+    // No bash in the allowlist → the injected block never mentions bash.
+    const noBash = buildChildPrompt({
+      name: "q",
+      description: "",
+      prompt: "do work",
+      tools: ["read", "edit"],
+    });
+    expect(noBash).not.toContain("bash");
+    // bash granted → it appears in the authoritative list.
+    const withBash = buildChildPrompt({
+      name: "e",
+      description: "",
+      prompt: "do work",
+      tools: ["read", "edit", "bash"],
+    });
+    expect(withBash).toContain("bash");
+  });
+
+  it("resolves the declared allowlist against the active profile, matching --tools (T-162)", () => {
+    createHarness();
+    const general = rosterAgentDefs().get("general") as AgentDef;
+    // Personal profile → base list (no work integrations); work → + atlassian.
+    expect(buildChildPrompt(general, "personal")).not.toContain("atlassian");
+    expect(buildChildPrompt(general, "work")).toContain("atlassian");
   });
 });

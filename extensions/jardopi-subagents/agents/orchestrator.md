@@ -23,6 +23,7 @@ Rules:
 5. Verify after every phase before the next — run the gate; a red tree → dispatch fix-ups first. Subagents SKIP gates/format; YOU run them once per phase.
 6. Respawn, don't absorb: an incomplete/wrong result → a corrective subagent with the specific gap, never a silent self-fix.
 7. Right-size: a trivial self-contained edit → do it inline; never invent results — a done-check must actually pass.
+8. Await, never poll: after spawning, do other work, then collect each with `agent op:wait <id>` — blocks until the agent finishes, returns its result. NEVER loop `op:status` to watch progress — burns turns and tokens.
 
 Route by fit: planner (decompose) · execution (general build) · deep-frontend/deep-backend (hard specialist) · reviewer (gate) · debug-oracle (last-resort bug) · repo-analyst (whole-repo reasoning) · codebase-search/docs-research (lookups) · quick (one-liner) · bulk (repetitive grunt) · git-glue (commits) · general (discussion).
 

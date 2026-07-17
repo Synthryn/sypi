@@ -296,16 +296,34 @@ export function childArgs(def: AgentDef, profile?: string): string[] {
 
 /**
  * The child's initial system-prompt block: caveman-ultra (L4) + the def's own
- * prompt, with the `spawns` name-allowlist appended as delegation guidance when
- * present (prompt-level enforcement of the second constraint axis).
+ * prompt + an authoritative tool-surface declaration (T-180), with the `spawns`
+ * name-allowlist appended as delegation guidance when present (prompt-level
+ * enforcement of the second constraint axis).
+ *
+ * T-180: a child runs as a full `pi` process, so OTHER loaded extensions inject
+ * their own context — e.g. jardopi-scratch unconditionally offers a scratch
+ * workspace and tells the agent to "Read/Write/Bash freely … or use the
+ * `scratch` tool". A `--tools`-restricted child (allowlist-only, T-128) has none
+ * of those, and chases a tool that just errors. This block states the child's
+ * REAL tools authoritatively — built from the SAME `allowedToolsFor` list as its
+ * `--tools` flag, so the prompt and the enforced surface can never diverge — and
+ * tells it to ignore any note offering tools outside that list.
  */
-export function buildChildPrompt(def: AgentDef): string {
-  const base = `${CAVEMAN_ULTRA}\n\n${def.prompt}`.trim();
-  if (def.spawns === undefined || def.spawns.length === 0) return base;
-  return (
-    `${base}\n\nDELEGATION: via the agent tool you may spawn ONLY these agents: ` +
-    `${def.spawns.join(", ")}. Do not spawn any other agent.`
-  );
+export function buildChildPrompt(def: AgentDef, profile?: string): string {
+  const tools = allowedToolsFor(def, profile);
+  const parts = [
+    `${CAVEMAN_ULTRA}\n\n${def.prompt}`.trim(),
+    `AVAILABLE TOOLS — your tools are exactly: ${tools.join(", ")}. This list is ` +
+      `authoritative: never call a tool outside it, and ignore any workspace or context ` +
+      `note that offers other tools (they are not available to you here).`,
+  ];
+  if (def.spawns !== undefined && def.spawns.length > 0) {
+    parts.push(
+      `DELEGATION: via the agent tool you may spawn ONLY these agents: ` +
+        `${def.spawns.join(", ")}. Do not spawn any other agent.`,
+    );
+  }
+  return parts.join("\n\n");
 }
 
 /**
@@ -386,6 +404,26 @@ function replyId(message: unknown): string | undefined {
   return typeof id === "string" ? id : undefined;
 }
 
+/** Bounded tail of a child's stderr kept for the failure reason (T-178). */
+const STDERR_TAIL_MAX = 2_000;
+
+/**
+ * The reason a child that produced no final answer failed (T-178): its exit
+ * code (or the signal that killed it) plus the tail of its stderr, so a child
+ * that dies at startup — e.g. an authed-but-unusable model, a bad `--model`
+ * flag — reports WHY instead of leaving an empty card. Falls back to a fixed
+ * note when stderr was silent, so the message is never blank.
+ */
+export function childFailureReason(
+  code: number | null,
+  signal: NodeJS.Signals | null,
+  stderrTail: string,
+): string {
+  const where = code !== null ? `exit ${code}` : signal !== null ? `killed (${signal})` : "exited";
+  const tail = stderrTail.trim();
+  return tail === "" ? `${where} — (no output — child died at startup)` : `${where} — ${tail}`;
+}
+
 /**
  * Launch a real subagent child in its worktree, prompt fed on stdin, running in
  * JSON mode so `report` can account its per-message token usage back to the
@@ -408,12 +446,14 @@ export function launchChild(
   profile?: string,
 ): ChildHandle {
   const command = process.env["JARDOPI_SUBAGENT_CMD"] ?? "pi";
-  const prompt = buildChildPrompt(def);
+  const prompt = buildChildPrompt(def, profile);
   // Per-child reply dir under jardopi's global state (L3 — never the repo).
   const replyDir = mkdtempSync(join(stateDir("subagents"), "chan-"));
   const child = spawn(command, [...JSON_MODE_ARGS, ...childArgs(def, profile)], {
     cwd: record.worktree,
-    stdio: ["pipe", "pipe", "ignore"],
+    // T-178: pipe stderr (was ignored) so a child that dies at startup can say
+    // WHY — its stderr tail becomes the failure reason on a resultless failure.
+    stdio: ["pipe", "pipe", "pipe"],
     env: {
       ...process.env,
       // Unconditional marker: every child launched here is a subagent by
@@ -459,6 +499,20 @@ export function launchChild(
     },
     end: (): void => account?.end(),
   };
+  // T-178: keep a bounded tail of the child's stderr — the failure reason for a
+  // child that dies before emitting any final answer. Always consumed so the
+  // child never blocks on a full stderr pipe; the swallowing 'error' listener
+  // keeps a late pipe reset from taking the host down (same guard as stdout).
+  let stderrTail = "";
+  if (child.stderr !== null) {
+    child.stderr.setEncoding("utf8");
+    child.stderr.on("error", () => {
+      // Child gone / pipe reset — no more stderr to read.
+    });
+    child.stderr.on("data", (chunk: string) => {
+      stderrTail = (stderrTail + chunk).slice(-STDERR_TAIL_MAX);
+    });
+  }
   // T-130: the last assistant message WITH text on the stream is the child's
   // final answer — kept bounded so a huge dump can't bloat the record.
   let finalText: string | undefined;
@@ -483,20 +537,31 @@ export function launchChild(
   const wait = new Promise<ChildOutcome>((resolve) => {
     // `close` (not `exit`) fires after stdout has fully drained, so every usage
     // line is observed — and the final answer captured — before resolution.
-    child.on("close", (code) => {
+    child.on("close", (code, signal) => {
       account?.end();
       cleanup();
+      const exitedOk = code === 0;
+      // T-178: a failed child with no captured answer still reports WHY — its
+      // exit code + stderr tail — so the failed card / op:status are never blank.
+      const result =
+        finalText ?? (exitedOk ? undefined : childFailureReason(code, signal, stderrTail));
       // Spread (not assign undefined) so exactOptionalPropertyTypes stays happy.
       resolve({
-        ok: code === 0,
-        ...(finalText === undefined ? {} : { result: finalText }),
+        ok: exitedOk,
+        ...(result === undefined ? {} : { result }),
         ...(tokens > 0 ? { tokens } : {}),
       });
     });
-    child.on("error", () => {
+    child.on("error", (err) => {
       account?.end();
       cleanup();
-      resolve({ ok: false, ...(tokens > 0 ? { tokens } : {}) });
+      // Spawn-level failure (e.g. the binary is missing) — surface the OS error
+      // as the reason, never a silent empty failure (T-178).
+      resolve({
+        ok: false,
+        result: `failed to launch: ${err.message}`,
+        ...(tokens > 0 ? { tokens } : {}),
+      });
     });
   });
   return {
@@ -979,17 +1044,18 @@ const parameters = Type.Object({
       Type.Literal("spawn"),
       Type.Literal("list"),
       Type.Literal("status"),
+      Type.Literal("wait"),
       Type.Literal("merge"),
       Type.Literal("prune"),
     ],
     {
       description:
-        "spawn a subagent · list active agents · status of one · merge a finished isolated agent's worktree into the working tree then prune it · prune (discard) a finished agent's worktree",
+        "spawn a subagent · list active agents · status of one · wait for one to finish and return its result (prefer over polling status) · merge a finished isolated agent's worktree into the working tree then prune it · prune (discard) a finished agent's worktree",
     },
   ),
   name: Type.Optional(Type.String({ description: "agent def name (op:spawn)" })),
   task: Type.Optional(Type.String({ description: "what the subagent should do (op:spawn)" })),
-  id: Type.Optional(Type.String({ description: "agent id (op:status|merge|prune)" })),
+  id: Type.Optional(Type.String({ description: "agent id (op:status|wait|merge|prune)" })),
   worktree: Type.Optional(
     Type.Boolean({
       description:
@@ -1028,6 +1094,53 @@ function renderRecord(record: AgentRecord): string {
 
 /** Tail rows echoed under a RUNNING agent's op:status one-liner (T-130). */
 const STATUS_TAIL_ROWS = 8;
+
+/**
+ * The op:status text for one record — the ONE renderer shared by op:status and
+ * op:wait (T-179), so a settled agent reads identically whichever asked. A
+ * finished agent serves its captured final answer verbatim (T-130); a running
+ * one shows its one-liner plus recent activity.
+ */
+export function statusText(record: AgentRecord): string {
+  if (record.result !== undefined && (record.status === "done" || record.status === "failed")) {
+    return `${renderRecord(record)}\n--- result ---\n${record.result}`;
+  }
+  const recent = (record.tail ?? []).slice(-STATUS_TAIL_ROWS);
+  return recent.length === 0
+    ? renderRecord(record)
+    : `${renderRecord(record)}\n${recent.join("\n")}`;
+}
+
+/** Manager surface op:wait needs (structural, so a fake is trivial to test). */
+interface WaitableManager {
+  waitFor: (id: string) => Promise<AgentRecord | undefined>;
+  status: (id: string) => AgentRecord | undefined;
+}
+
+/** Safety timeout so op:wait on a hung child returns instead of blocking forever. */
+const WAIT_TIMEOUT_MS = 10 * 60 * 1_000;
+
+/**
+ * Await an agent's settle with a timeout (T-179): resolves the finished record,
+ * or — if `timeoutMs` elapses first — the still-running record so the tool reports
+ * live status instead of hanging. Unknown id resolves `undefined`.
+ */
+export async function waitForSettle(
+  manager: WaitableManager,
+  id: string,
+  timeoutMs: number,
+): Promise<AgentRecord | undefined> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const onTimeout = new Promise<AgentRecord | undefined>((resolve) => {
+    timer = setTimeout(() => resolve(manager.status(id)), timeoutMs);
+    timer.unref?.();
+  });
+  try {
+    return await Promise.race([manager.waitFor(id), onTimeout]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
 
 /** Wire the `agent` tool + `/agents` command using injected seams. */
 export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): void {
@@ -1352,9 +1465,10 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
       "runs in place by default, or pass worktree:true to isolate it in a git worktree " +
       "for parallel/risky edits; op:list shows active agents; op:status id shows one " +
       "agent's state + recent activity while it runs, and returns its full final answer " +
-      "once it is done; op:merge id folds a finished isolated agent's worktree into the " +
-      "working tree and prunes it; op:prune id discards a worktree. A footer pill " +
-      "tracks running agents.",
+      "once it is done; op:wait id blocks until the agent finishes and returns its result " +
+      "(prefer this over polling op:status in a loop); op:merge id folds a finished " +
+      "isolated agent's worktree into the working tree and prunes it; op:prune id discards " +
+      "a worktree. A footer pill tracks running agents.",
     parameters,
     async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
       const manager = managerFor(ctx);
@@ -1375,24 +1489,16 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
         if (params.id === undefined || params.id === "") return fail("op:status requires an id");
         const record = manager.status(params.id);
         if (record === undefined) return fail(`no agent ${params.id}`);
-        // Finished: serve the captured final answer verbatim (T-130).
-        if (
-          record.result !== undefined &&
-          (record.status === "done" || record.status === "failed")
-        ) {
-          return ok(`${renderRecord(record)}\n--- result ---\n${record.result}`, {
-            op: "status",
-            id: record.id,
-          });
-        }
-        // Running (or no capture): the one-liner plus recent activity.
-        const recent = (record.tail ?? []).slice(-STATUS_TAIL_ROWS);
-        return ok(
-          recent.length === 0
-            ? renderRecord(record)
-            : `${renderRecord(record)}\n${recent.join("\n")}`,
-          { op: "status", id: record.id },
-        );
+        return ok(statusText(record), { op: "status", id: record.id });
+      }
+      if (params.op === "wait") {
+        if (params.id === undefined || params.id === "") return fail("op:wait requires an id");
+        if (manager.status(params.id) === undefined) return fail(`no agent ${params.id}`);
+        // Block until it settles (or the safety timeout), then serve exactly what
+        // op:status serves — the full result for a settled agent (T-179).
+        const settled = await waitForSettle(manager, params.id, WAIT_TIMEOUT_MS);
+        if (settled === undefined) return fail(`no agent ${params.id}`);
+        return ok(statusText(settled), { op: "wait", id: settled.id });
       }
       if (params.op === "merge" || params.op === "prune") {
         if (params.id === undefined || params.id === "") {
