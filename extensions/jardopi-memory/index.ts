@@ -21,6 +21,7 @@ import {
   boardWithSeparator,
   cheapQuery,
   memoryAutoCaptureEnabled,
+  memoryDreamEnabled,
   projectSlug,
   readProfile,
   stateDir,
@@ -32,6 +33,17 @@ import {
   type CheapQueryFn,
   type MessageLike as CaptureMessage,
 } from "./capture.ts";
+import {
+  acquireDreamLock,
+  DREAM_MIN_HOURS,
+  DREAM_MIN_SESSIONS,
+  DREAM_STALE_LOCK_MS,
+  dreamConsolidate,
+  dreamGateOpen,
+  readDreamState,
+  releaseDreamLock,
+  writeDreamState,
+} from "./dream.ts";
 import { BGE_SMALL_DIM, createFastEmbedder, type Embedder } from "./embed.ts";
 import { HYBRID_FLOOR, MMR_LAMBDA, rankHybrid } from "./score.ts";
 import {
@@ -296,11 +308,66 @@ function wireCapture(
   });
 }
 
+/**
+ * Dream consolidation wiring (T-200). Injected so tests drive a fake `cheapQuery`,
+ * a controlled clock, and relaxed gate/lock thresholds without a real LLM child.
+ * Unset tunables fall back to the module defaults. `enabled` is re-read per
+ * boundary so a mid-session profile switch takes effect.
+ */
+export interface DreamConfig {
+  cheapQuery: CheapQueryFn;
+  enabled: (cwd: string) => boolean;
+  now?: () => number;
+  minHours?: number;
+  minSessions?: number;
+  staleLockMs?: number;
+}
+
+/**
+ * Curate the store at a session boundary. On `session_shutdown` (one per
+ * session) the persisted session counter ticks up; a run fires only when BOTH
+ * gates open — enough wall-clock hours AND enough sessions since the last run —
+ * and only after the stale-aware lock is taken, so two passes never overlap. On
+ * success the counter resets and `lastRunAt` advances. Off unless `enabled(cwd)`.
+ * State + lock live under `~/.pi/agent/jardopi/memory/` (L3).
+ */
+function wireDream(pi: ExtensionAPI, getDeps: () => Promise<MemoryDeps>, dream: DreamConfig): void {
+  const now = dream.now ?? Date.now;
+  const minHours = dream.minHours ?? DREAM_MIN_HOURS;
+  const minSessions = dream.minSessions ?? DREAM_MIN_SESSIONS;
+  const staleLockMs = dream.staleLockMs ?? DREAM_STALE_LOCK_MS;
+  pi.on("session_shutdown", async (_event, ctx) => {
+    if (!dream.enabled(ctx.cwd)) return;
+    try {
+      const dir = stateDir("memory");
+      const statePath = join(dir, "dream-state.json");
+      const lockPath = join(dir, "dream.lock");
+      const nowMs = now();
+      const state = readDreamState(statePath);
+      // Tick the session counter every boundary, even when the gate stays shut.
+      const ticked = { lastRunAt: state.lastRunAt, sessionsSinceRun: state.sessionsSinceRun + 1 };
+      writeDreamState(statePath, ticked);
+      if (!dreamGateOpen(ticked, nowMs, { minHours, minSessions })) return;
+      if (!acquireDreamLock(lockPath, nowMs, staleLockMs)) return;
+      try {
+        const deps = await getDeps();
+        await dreamConsolidate(deps, dream.cheapQuery, namespacesFor(ctx.cwd), { now });
+        writeDreamState(statePath, { lastRunAt: now(), sessionsSinceRun: 0 });
+      } finally {
+        releaseDreamLock(lockPath);
+      }
+    } catch {
+      // Best-effort — dream must never break a shutdown.
+    }
+  });
+}
+
 /** Wire the `memory` tool + `/memory` command + context hook onto Pi, using injected deps. */
 export function registerMemory(
   pi: ExtensionAPI,
   getDeps: () => Promise<MemoryDeps>,
   capture?: CaptureConfig,
+  dream?: DreamConfig,
 ): void {
   pi.registerTool({
     name: "memory",
@@ -454,6 +521,8 @@ export function registerMemory(
 
   // Auto-capture is opt-in; only wire the boundary hooks when configured (T-199).
   if (capture !== undefined) wireCapture(pi, getDeps, capture);
+  // Dream consolidation is opt-in; only wire the boundary hook when configured (T-200).
+  if (dream !== undefined) wireDream(pi, getDeps, dream);
 }
 
 let cached: Promise<MemoryDeps> | undefined;
@@ -468,10 +537,19 @@ function realDeps(): Promise<MemoryDeps> {
 }
 
 export default function (pi: ExtensionAPI): void {
-  // Auto-capture reads the memory profile toggle live (OFF by default, T-199),
-  // extracting durable facts with core's cheapest-authed one-shot LLM.
-  registerMemory(pi, realDeps, {
-    cheapQuery,
-    enabled: (cwd) => memoryAutoCaptureEnabled(readProfile(activeProfile(cwd))),
-  });
+  // Auto-capture (T-199) grows the store; dream (T-200) curates it. Both read
+  // their memory profile toggle live (OFF by default) and use core's cheapest-
+  // authed one-shot LLM.
+  registerMemory(
+    pi,
+    realDeps,
+    {
+      cheapQuery,
+      enabled: (cwd) => memoryAutoCaptureEnabled(readProfile(activeProfile(cwd))),
+    },
+    {
+      cheapQuery,
+      enabled: (cwd) => memoryDreamEnabled(readProfile(activeProfile(cwd))),
+    },
+  );
 }

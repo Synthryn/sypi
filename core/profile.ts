@@ -65,8 +65,10 @@ export interface Profile {
    * Memory tunables (jardopi-memory). `reSearch` = post-compaction re-search,
    * off by default (T-201). `autoCapture` = boundary fact extractor that grows
    * the store from the transcript via a cheap LLM, off by default (T-199).
+   * `dream` = gated consolidation pass that dedupes/reorganizes the grown store,
+   * off by default (T-200).
    */
-  memory?: { reSearch?: boolean; autoCapture?: boolean };
+  memory?: { reSearch?: boolean; autoCapture?: boolean; dream?: boolean };
   /** rtk proxy tunables (jardopi-rtk; unset fields fall back to its code defaults). */
   rtk?: { bypassPrefix?: string; binary?: string };
   /** Statusline display toggles (jardopi-statusline). `tempo` = the TTFT/TPS tempo ledger, off by default (T-192). */
@@ -101,6 +103,7 @@ const COMPACTION_SCHEMA = Type.Object({
 const MEMORY_SCHEMA = Type.Object({
   reSearch: Type.Optional(Type.Boolean()),
   autoCapture: Type.Optional(Type.Boolean()),
+  dream: Type.Optional(Type.Boolean()),
 });
 
 const RTK_SCHEMA = Type.Object({
@@ -319,6 +322,11 @@ export function cacheAttributionEnabled(profile: Profile | undefined): boolean {
 /** Whether memory auto-capture is on for a profile (jardopi-memory; default OFF, T-199). */
 export function memoryAutoCaptureEnabled(profile: Profile | undefined): boolean {
   return profile?.memory?.autoCapture === true;
+}
+
+/** Whether memory dream consolidation is on for a profile (jardopi-memory; default OFF, T-200). */
+export function memoryDreamEnabled(profile: Profile | undefined): boolean {
+  return profile?.memory?.dream === true;
 }
 
 /** Switch the active profile (validates the profile file exists). */

@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { initTheme } from "@earendil-works/pi-coding-agent";
 import type { SelectItem, SelectListTheme } from "@earendil-works/pi-tui";
-import { writeProfile } from "../../core/index.ts";
+import { stateDir, writeProfile } from "../../core/index.ts";
 import { createHarness, type Harness } from "../../test/harness.ts";
 import {
   BOARD_HINT,
@@ -20,6 +20,16 @@ import {
   MAX_FACTS,
   parseExtractedFacts,
 } from "./capture.ts";
+import {
+  acquireDreamLock,
+  dreamConsolidate,
+  dreamGateOpen,
+  type DreamState,
+  parseDreamClusters,
+  readDreamState,
+  releaseDreamLock,
+  writeDreamState,
+} from "./dream.ts";
 import { BGE_SMALL_DIM, hashEmbedder } from "./embed.ts";
 import { rankHybrid } from "./score.ts";
 import { GLOBAL_NAMESPACE, InMemoryStore, type SearchHit, SqliteVecStore } from "./store.ts";
@@ -749,5 +759,255 @@ describe("jardopi-memory capture — boundary hooks", () => {
     await expect(
       h.emit("session_shutdown", { type: "session_shutdown", reason: "quit" }),
     ).resolves.toEqual([]);
+  });
+});
+
+// ── T-200: dream consolidation (curate the grown store) ─────────────────────
+
+const DREAM_HOUR = 3_600_000;
+
+async function shutdown(h: Harness): Promise<void> {
+  await h.emit("session_shutdown", { type: "session_shutdown", reason: "quit" });
+}
+
+describe("jardopi-memory dream — gate precedence", () => {
+  const cfg = { minHours: 4, minSessions: 3 };
+  const base: DreamState = { lastRunAt: 0, sessionsSinceRun: 0 };
+
+  it("opens only when BOTH hours AND sessions clear their thresholds", () => {
+    const now = 100 * DREAM_HOUR;
+    // Enough hours (lastRun long ago) but too few sessions → shut.
+    expect(dreamGateOpen({ ...base, sessionsSinceRun: 2 }, now, cfg)).toBe(false);
+    // Enough sessions but not enough hours since the last run → shut.
+    expect(dreamGateOpen({ lastRunAt: now - 1 * DREAM_HOUR, sessionsSinceRun: 5 }, now, cfg)).toBe(
+      false,
+    );
+    // Both satisfied → open.
+    expect(dreamGateOpen({ lastRunAt: now - 5 * DREAM_HOUR, sessionsSinceRun: 3 }, now, cfg)).toBe(
+      true,
+    );
+  });
+});
+
+describe("jardopi-memory dream — state round-trip", () => {
+  it("reads back what it wrote, and yields fresh state when the file is missing", () => {
+    const dir = mkdtempSync(join(tmpdir(), "jardopi-dream-"));
+    try {
+      const path = join(dir, "dream-state.json");
+      expect(readDreamState(path)).toEqual({ lastRunAt: 0, sessionsSinceRun: 0 });
+      writeDreamState(path, { lastRunAt: 123, sessionsSinceRun: 7 });
+      expect(readDreamState(path)).toEqual({ lastRunAt: 123, sessionsSinceRun: 7 });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("jardopi-memory dream — lock lifecycle", () => {
+  it("a fresh lock blocks a concurrent run; a stale one is reclaimed; release frees it", () => {
+    const dir = mkdtempSync(join(tmpdir(), "jardopi-dream-"));
+    try {
+      const path = join(dir, "dream.lock");
+      const ttl = 30 * 60 * 1000;
+      const now = 100 * DREAM_HOUR;
+      // First acquire succeeds.
+      expect(acquireDreamLock(path, now, ttl)).toBe(true);
+      // A second acquire while the lock is fresh is refused.
+      expect(acquireDreamLock(path, now + 1000, ttl)).toBe(false);
+      // Once the lock is older than the TTL it's a crashed run's leftover → reclaimed.
+      expect(acquireDreamLock(path, now + ttl + 1, ttl)).toBe(true);
+      // After release the lock is gone and can be taken again immediately.
+      releaseDreamLock(path);
+      expect(acquireDreamLock(path, now + ttl + 2, ttl)).toBe(true);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("jardopi-memory dream — parse (untrusted output)", () => {
+  it("keeps valid ≥2-member clusters, folds in the topic heading", () => {
+    const raw = JSON.stringify({
+      clusters: [{ members: [0, 1], topic: "Deploy", text: "ship via make ship" }],
+    });
+    expect(parseDreamClusters(raw, 3)).toEqual([
+      { members: [0, 1], text: "Deploy: ship via make ship" },
+    ]);
+  });
+
+  it("drops out-of-range indices and any cluster left with fewer than two members", () => {
+    // [0, 9] → 9 is out of range for factCount 3, leaving a lone member → dropped.
+    const raw = JSON.stringify({ clusters: [{ members: [0, 9], text: "merged" }] });
+    expect(parseDreamClusters(raw, 3)).toEqual([]);
+  });
+
+  it("assigns each fact to at most one cluster (no double-merge)", () => {
+    const raw = JSON.stringify({
+      clusters: [
+        { members: [0, 1], text: "first merge" },
+        { members: [1, 2], text: "second merge" },
+      ],
+    });
+    // Fact 1 is consumed by the first cluster; the second is left with only [2] → dropped.
+    expect(parseDreamClusters(raw, 3)).toEqual([{ members: [0, 1], text: "first merge" }]);
+  });
+
+  it("returns [] for malformed, off-schema, or non-JSON output", () => {
+    expect(parseDreamClusters("not json", 3)).toEqual([]);
+    expect(parseDreamClusters('{"clusters":"nope"}', 3)).toEqual([]);
+    expect(parseDreamClusters('{"clusters":[{"members":[0,1]}]}', 3)).toEqual([]);
+    expect(parseDreamClusters("", 3)).toEqual([]);
+  });
+});
+
+describe("jardopi-memory dream — dreamConsolidate", () => {
+  const DUP_A = "Deploy to production with the command make ship";
+  const DUP_B = "Production deploys run through make ship";
+  const OTHER = "The database backup runs nightly via a cron job";
+
+  it("merges near-duplicates forward and prunes the originals (no content lost)", async () => {
+    const deps = memDeps();
+    await opAdd(deps, "/repo/app", DUP_A, undefined);
+    await opAdd(deps, "/repo/app", DUP_B, undefined);
+    await opAdd(deps, "/repo/app", OTHER, undefined);
+    const { fn, calls } = fakeCheap(
+      JSON.stringify({
+        clusters: [{ members: [0, 1], topic: "Deploy", text: "production ships via make ship" }],
+      }),
+    );
+    const result = await dreamConsolidate(deps, fn, namespacesFor("/repo/app"), { minFacts: 2 });
+    expect(calls).toHaveLength(1);
+    expect(result).toEqual({ merged: 1, removed: 2, added: 1 });
+    const texts = opList(deps, "/repo/app", 10).map((n) => n.text);
+    // The two originals are gone, the consolidated fact (with heading) survives,
+    // and the untouched fact is still there — nothing was silently lost.
+    expect(texts).not.toContain(DUP_A);
+    expect(texts).not.toContain(DUP_B);
+    expect(texts).toContain("Deploy: production ships via make ship");
+    expect(texts).toContain(OTHER);
+  });
+
+  it("is a safe no-op on malformed output — no fact is deleted", async () => {
+    const deps = memDeps();
+    await opAdd(deps, "/repo/app", DUP_A, undefined);
+    await opAdd(deps, "/repo/app", DUP_B, undefined);
+    const result = await dreamConsolidate(
+      deps,
+      fakeCheap("!!! not json").fn,
+      namespacesFor("/repo/app"),
+      {
+        minFacts: 2,
+      },
+    );
+    expect(result).toEqual({ merged: 0, removed: 0, added: 0 });
+    expect(opList(deps, "/repo/app", 10)).toHaveLength(2);
+  });
+
+  it("does not call the model when too few facts are in scope", async () => {
+    const deps = memDeps();
+    await opAdd(deps, "/repo/app", DUP_A, undefined);
+    const { fn, calls } = fakeCheap(JSON.stringify({ clusters: [{ members: [0, 1], text: "x" }] }));
+    const result = await dreamConsolidate(deps, fn, namespacesFor("/repo/app"), { minFacts: 4 });
+    expect(calls).toHaveLength(0);
+    expect(result).toEqual({ merged: 0, removed: 0, added: 0 });
+  });
+
+  it("skips a cluster whose members span project and global (no cross-namespace merge)", async () => {
+    const deps = memDeps();
+    await opAdd(deps, "/repo/app", DUP_A, undefined); // index 0: project
+    await opAdd(deps, "/repo/app", OTHER, undefined); // index 1: project
+    await opAdd(deps, "/repo/app", "Uses UTC everywhere", "global"); // index 2: global
+    // Cluster mixes a project fact (1) with a global fact (2) → skipped.
+    const { fn } = fakeCheap(
+      JSON.stringify({ clusters: [{ members: [1, 2], text: "merged mixed" }] }),
+    );
+    const result = await dreamConsolidate(deps, fn, namespacesFor("/repo/app"), { minFacts: 2 });
+    expect(result).toEqual({ merged: 0, removed: 0, added: 0 });
+    expect(opList(deps, "/repo/app", 10)).toHaveLength(3);
+  });
+});
+
+describe("jardopi-memory dream — boundary wiring", () => {
+  function dreamCfg(
+    fn: CheapQueryFn,
+    over: Partial<{
+      enabled: (cwd: string) => boolean;
+      now: () => number;
+      minHours: number;
+      minSessions: number;
+      staleLockMs: number;
+    }> = {},
+  ): Parameters<typeof registerMemory>[3] {
+    return {
+      cheapQuery: fn,
+      enabled: over.enabled ?? (() => true),
+      now: over.now ?? (() => 100 * DREAM_HOUR),
+      minHours: over.minHours ?? 0,
+      minSessions: over.minSessions ?? 0,
+      staleLockMs: over.staleLockMs ?? 30 * 60 * 1000,
+    };
+  }
+
+  const CLUSTER = JSON.stringify({
+    clusters: [{ members: [0, 1], text: "Deploy to production via make ship" }],
+  });
+
+  it("gates open (both thresholds met): consolidates and records the run", async () => {
+    const h = createHarness({ cwd: "/repo/app" });
+    const deps = memDeps();
+    // Seed at least DREAM_MIN_FACTS (4) so the wired pass (default minFacts) runs.
+    await opAdd(deps, "/repo/app", "Deploy to production with make ship", undefined);
+    await opAdd(deps, "/repo/app", "Production deploys run through make ship", undefined);
+    await opAdd(deps, "/repo/app", "The database backup runs nightly via cron", undefined);
+    await opAdd(deps, "/repo/app", "Secrets live in 1Password", undefined);
+    const { fn, calls } = fakeCheap(CLUSTER);
+    registerMemory(h.pi, async () => deps, undefined, dreamCfg(fn, { minSessions: 1 }));
+    // One session boundary lifts sessionsSinceRun to 1, meeting minSessions.
+    await shutdown(h);
+    expect(calls).toHaveLength(1);
+    const state = readDreamState(join(stateDir("memory"), "dream-state.json"));
+    expect(state.lastRunAt).toBe(100 * DREAM_HOUR);
+    expect(state.sessionsSinceRun).toBe(0);
+  });
+
+  it("disabled: the boundary is a no-op — no model call, no state file write", async () => {
+    const h = createHarness({ cwd: "/repo/app" });
+    const deps = memDeps();
+    const { fn, calls } = fakeCheap(CLUSTER);
+    registerMemory(h.pi, async () => deps, undefined, dreamCfg(fn, { enabled: () => false }));
+    await shutdown(h);
+    expect(calls).toHaveLength(0);
+    expect(readDreamState(join(stateDir("memory"), "dream-state.json"))).toEqual({
+      lastRunAt: 0,
+      sessionsSinceRun: 0,
+    });
+  });
+
+  it("gate shut (not enough sessions): ticks the counter but does not run", async () => {
+    const h = createHarness({ cwd: "/repo/app" });
+    const deps = memDeps();
+    const { fn, calls } = fakeCheap(CLUSTER);
+    registerMemory(h.pi, async () => deps, undefined, dreamCfg(fn, { minSessions: 3 }));
+    await shutdown(h);
+    expect(calls).toHaveLength(0);
+    const state = readDreamState(join(stateDir("memory"), "dream-state.json"));
+    expect(state.sessionsSinceRun).toBe(1);
+    expect(state.lastRunAt).toBe(0);
+  });
+
+  it("a concurrent (fresh) lock blocks the run", async () => {
+    const h = createHarness({ cwd: "/repo/app" });
+    const deps = memDeps();
+    await opAdd(deps, "/repo/app", "Deploy to production with make ship", undefined);
+    await opAdd(deps, "/repo/app", "Production deploys run through make ship", undefined);
+    const { fn, calls } = fakeCheap(CLUSTER);
+    // Pre-plant a fresh lock: another pass is "running".
+    const lockPath = join(stateDir("memory"), "dream.lock");
+    expect(acquireDreamLock(lockPath, 100 * DREAM_HOUR, 30 * 60 * 1000)).toBe(true);
+    registerMemory(h.pi, async () => deps, undefined, dreamCfg(fn, { minSessions: 1 }));
+    await shutdown(h);
+    expect(calls).toHaveLength(0);
+    // The store is untouched (both originals remain).
+    expect(opList(deps, "/repo/app", 10)).toHaveLength(2);
   });
 });
