@@ -29,6 +29,7 @@ import {
   type ToolCall,
 } from "@earendil-works/pi-ai/compat";
 import { getUserAgent, isClaudeOAuthAccessToken } from "./auth.ts";
+import type { AttributionSample } from "./cache-attribution.ts";
 import {
   convertPiMessagesToAnthropic,
   convertPiToolsToAnthropic,
@@ -135,6 +136,12 @@ export interface StreamDeps {
     context: Context,
     options?: SimpleStreamOptions,
   ) => AssistantMessageEventStream;
+  /**
+   * Optional cache-break attribution sink (T-188). Fed one sample per completed
+   * anthropic request with the built payload + real usage; never throws into
+   * the stream. Wired (and profile-gated) in index.ts; undefined disables it.
+   */
+  onAttribution?: (sample: AttributionSample) => void;
 }
 
 function headersToRecord(headers: Headers): Record<string, string> {
@@ -244,15 +251,17 @@ export function buildAnthropicOAuthStream(
           params.tools = convertPiToolsToAnthropic(context.tools, isOAuth);
         }
         const reasoning = options?.reasoning;
+        // Attribution marker: distinguishes a thinking-budget change from other
+        // cache breaks (empty when thinking is off for this request).
+        let thinkingMarker = "";
         if (reasoning !== undefined && model.reasoning && maxTokens > 1) {
           // ThinkingBudgets only declares the lower levels; treat it as a
           // partial map over every thinking level.
           const budgets: Partial<Record<typeof reasoning, number>> = options?.thinkingBudgets ?? {};
           const requested = budgets[reasoning] ?? THINKING_BUDGETS[reasoning] ?? 10240;
-          params.thinking = {
-            type: "enabled",
-            budget_tokens: Math.min(requested, maxTokens - 1),
-          };
+          const budgetTokens = Math.min(requested, maxTokens - 1);
+          thinkingMarker = String(budgetTokens);
+          params.thinking = { type: "enabled", budget_tokens: budgetTokens };
         }
 
         const response = await send({ params, signal: options?.signal });
@@ -406,6 +415,34 @@ export function buildAnthropicOAuthStream(
         ) {
           throw new Error(`Anthropic stream ended with stop reason "${output.stopReason}"`);
         }
+
+        // Cache-break attribution (T-188): hand the built payload + REAL usage
+        // to the (profile-gated) sink. Wrapped so attribution never breaks the
+        // stream. The fingerprinter strips cache_control before hashing.
+        if (deps.onAttribution !== undefined) {
+          try {
+            deps.onAttribution({
+              model: model.id,
+              thinking: thinkingMarker,
+              system: params.system,
+              tools: params.tools,
+              messages: params.messages,
+              usage: {
+                cacheReadTokens: output.usage.cacheRead,
+                cacheWriteTokens: output.usage.cacheWrite,
+                inputTokens: output.usage.input,
+              },
+              cost: {
+                input: model.cost.input,
+                cacheRead: model.cost.cacheRead,
+                cacheWrite: model.cost.cacheWrite,
+              },
+            });
+          } catch {
+            // Attribution is diagnostic only — never let it break streaming.
+          }
+        }
+
         stream.push({ type: "done", reason: output.stopReason, message: output });
         stream.end();
       } catch (error) {

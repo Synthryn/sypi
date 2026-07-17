@@ -63,6 +63,8 @@ export interface Profile {
   rtk?: { bypassPrefix?: string; binary?: string };
   /** Input-cleaning tunables (jardopi-inclean; ANSI-strip is always on, this gates filler-compress, default on). */
   inclean?: { filler?: boolean };
+  /** Prompt-cache break attribution (jardopi-anthropic-billing; off unless explicitly true, T-188). */
+  cacheAttribution?: boolean;
 }
 
 const GATE_SCHEMA = Type.Object({
@@ -113,6 +115,7 @@ const PROFILE_BODY_SCHEMA = Type.Object({
   compaction: Type.Optional(COMPACTION_SCHEMA),
   rtk: Type.Optional(RTK_SCHEMA),
   inclean: Type.Optional(INCLEAN_SCHEMA),
+  cacheAttribution: Type.Optional(Type.Boolean()),
 });
 
 export interface JardopiState {
@@ -284,6 +287,11 @@ export function rulesetFor(profile: Profile | undefined): string {
 /** Whether input filler-compress is on for a profile (jardopi-inclean; default ON — off only when explicitly false). */
 export function incleanFillerEnabled(profile: Profile | undefined): boolean {
   return profile?.inclean?.filler !== false;
+}
+
+/** Whether cache-break attribution is on for a profile (jardopi-anthropic-billing; default OFF, T-188). */
+export function cacheAttributionEnabled(profile: Profile | undefined): boolean {
+  return profile?.cacheAttribution === true;
 }
 
 /** Switch the active profile (validates the profile file exists). */

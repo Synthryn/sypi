@@ -21,9 +21,58 @@
 // so everything version-dependent is feature-detected off the namespace.
 import * as piHost from "@earendil-works/pi-coding-agent";
 import type { ExtensionAPI, ProviderConfig } from "@earendil-works/pi-coding-agent";
+import { activeProfile, cacheAttributionEnabled, readProfile } from "../../core/index.ts";
 import { loginAnthropic, refreshAnthropicToken } from "./auth.ts";
+import {
+  CacheAttributionTracker,
+  CAUSE_LABEL,
+  formatAttributionLine,
+  type AttributionSample,
+  type CacheAttributionEntry,
+} from "./cache-attribution.ts";
 import type { AnthropicCredentials } from "./store.ts";
 import { buildAnthropicOAuthStream, defaultStreamDeps, type StreamDeps } from "./stream.ts";
+
+/** Session-entry type carrying one turn's cache-break attribution (T-188). */
+export const CACHE_ATTRIBUTION_ENTRY = "jardopi.billing.cache-attribution";
+
+/** Narrow an entry's data to the attribution shape (renderer is fed `unknown`). */
+function isCacheAttributionEntry(value: unknown): value is CacheAttributionEntry {
+  if (typeof value !== "object" || value === null) return false;
+  const record = value as Record<string, unknown>;
+  return (
+    typeof record["label"] === "string" &&
+    typeof record["savedUsd"] === "number" &&
+    typeof record["lostUsd"] === "number"
+  );
+}
+
+/**
+ * Build the cache-break attribution sink (T-188). Profile-gated (off unless the
+ * active profile sets `cacheAttribution: true`); on each completed anthropic
+ * request it diffs the fingerprint against the previous turn, values the miss
+ * from REAL usage, and records a display-only session entry. `tracker` holds
+ * the previous-turn fingerprint in memory only (L3).
+ */
+export function createAttributionSink(
+  pi: ExtensionAPI,
+  tracker: CacheAttributionTracker,
+): (sample: AttributionSample) => void {
+  return (sample) => {
+    if (!cacheAttributionEnabled(readProfile(activeProfile()))) return;
+    const result = tracker.attribute(sample.model, sample);
+    const data: CacheAttributionEntry = {
+      cause: result.cause,
+      label: CAUSE_LABEL[result.cause],
+      savedUsd: result.dollars.savedUsd,
+      lostUsd: result.dollars.lostUsd,
+      model: sample.model,
+      cacheReadTokens: sample.usage.cacheReadTokens,
+      cacheWriteTokens: sample.usage.cacheWriteTokens,
+    };
+    pi.appendEntry<CacheAttributionEntry>(CACHE_ATTRIBUTION_ENTRY, data);
+  };
+}
 
 export const ANTHROPIC_BASE_URL = "https://api.anthropic.com";
 
@@ -147,6 +196,25 @@ export function buildProviderConfig(
 
 export default function (pi: ExtensionAPI): void {
   const deps = defaultStreamDeps();
+
+  // Cache-break attribution (T-188): off unless the active profile opts in.
+  // The tracker keeps the previous turn's fingerprint in memory only (L3); the
+  // sink diffs, values the miss from REAL usage, and records a session entry
+  // the renderer below paints. Fingerprint state never touches disk.
+  const tracker = new CacheAttributionTracker();
+  deps.onAttribution = createAttributionSink(pi, tracker);
+
+  // Display-only entry: a custom entry is ignored by buildSessionContext, so
+  // the attribution line never re-enters the model's context on later turns.
+  pi.registerEntryRenderer<unknown>(CACHE_ATTRIBUTION_ENTRY, (entry, _options, _theme) => {
+    if (!isCacheAttributionEntry(entry.data)) return undefined;
+    const line = formatAttributionLine(entry.data);
+    return {
+      render: (): string[] => [line],
+      invalidate: (): void => {},
+    };
+  });
+
   // Registering under "anthropic" deliberately replaces Pi's native Claude
   // OAuth provider and anthropic-messages stream handler with jardopi's own.
   // Two-phase: register instantly (DEFAULT_MODELS keep the provider usable),

@@ -16,7 +16,24 @@ import { AuthStorage } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createHarness, type Harness } from "../../test/harness.ts";
-import extension, { buildProviderConfig, collectAnthropicModels } from "./index.ts";
+import extension, {
+  buildProviderConfig,
+  CACHE_ATTRIBUTION_ENTRY,
+  collectAnthropicModels,
+  createAttributionSink,
+} from "./index.ts";
+import {
+  cacheDollars,
+  CacheAttributionTracker,
+  diffCause,
+  fingerprintPayload,
+  formatAttributionLine,
+  segmentHash,
+  type AttributionSample,
+  type CacheAttributionEntry,
+  type RequestFingerprint,
+} from "./cache-attribution.ts";
+import { setActiveProfile, writeProfile } from "../../core/index.ts";
 import {
   AUTHORIZE_URL,
   CLAUDE_CODE_VERSION_FALLBACK,
@@ -870,6 +887,7 @@ describe("provider registration", () => {
       registerProvider: (name: string, config: { models?: unknown[] }) => {
         registered.push({ name, modelCount: config.models?.length ?? 0 });
       },
+      registerEntryRenderer: () => {},
     } as unknown as Parameters<typeof extension>[0];
     extension(fakePi);
     // Phase 1 is synchronous — the provider is usable immediately.
@@ -888,5 +906,241 @@ describe("provider registration", () => {
   it("loads under the shared harness without throwing", async () => {
     const h = createHarness();
     await expect(h.load(extension)).resolves.toBeUndefined();
+  });
+});
+
+const COST = { input: 5, cacheRead: 0.5, cacheWrite: 6.25 };
+
+function seedPersonalProfile(cacheAttribution: boolean): void {
+  writeProfile({ name: "personal", ...(cacheAttribution ? { cacheAttribution: true } : {}) });
+  setActiveProfile("personal");
+}
+
+function usage(
+  cacheRead: number,
+  cacheWrite: number,
+  input = 100,
+): {
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  inputTokens: number;
+} {
+  return { cacheReadTokens: cacheRead, cacheWriteTokens: cacheWrite, inputTokens: input };
+}
+
+function fp(overrides: Partial<RequestFingerprint> = {}): RequestFingerprint {
+  return {
+    model: "claude-opus-4-8",
+    thinking: "",
+    system: "sys0",
+    tools: "tools0",
+    messages: ["m0", "m1"],
+    ...overrides,
+  };
+}
+
+describe("cache-attribution: fingerprint strips cache_control (T-188)", () => {
+  it("hashes a system block identically with or without a cache_control breakpoint", () => {
+    const withBreak = [
+      { type: "text", text: "You are Claude Code.", cache_control: { type: "ephemeral" } },
+    ];
+    const withoutBreak = [{ type: "text", text: "You are Claude Code." }];
+    expect(segmentHash(withBreak)).toBe(segmentHash(withoutBreak));
+  });
+
+  it("hashes a message identically when only the breakpoint moved", () => {
+    const turnA = {
+      role: "user",
+      content: [{ type: "text", text: "hi", cache_control: { type: "ephemeral" } }],
+    };
+    const turnB = { role: "user", content: [{ type: "text", text: "hi" }] };
+    expect(segmentHash(turnA)).toBe(segmentHash(turnB));
+  });
+
+  it("still detects a real text change (breakpoint stripping is not content-blind)", () => {
+    expect(segmentHash({ text: "a" })).not.toBe(segmentHash({ text: "b" }));
+  });
+
+  it("fingerprints each message separately, in order", () => {
+    const print = fingerprintPayload({
+      model: "m",
+      thinking: "",
+      system: [{ type: "text", text: "s", cache_control: { type: "ephemeral" } }],
+      tools: [{ name: "Read" }],
+      messages: [
+        { role: "user", content: "a" },
+        { role: "assistant", content: "b" },
+      ],
+    });
+    expect(print.messages).toHaveLength(2);
+    expect(print.messages[0]).not.toBe(print.messages[1]);
+  });
+});
+
+describe("cache-attribution: diffCause names the miss (T-188)", () => {
+  it("first turn has no prior fingerprint", () => {
+    expect(diffCause(undefined, fp(), usage(0, 100))).toBe("first-turn");
+  });
+
+  it("identical structure with a cache read is a hit", () => {
+    expect(diffCause(fp(), fp(), usage(5, 0))).toBe("cache-hit");
+  });
+
+  it("identical structure with NO cache read is a TTL expiry", () => {
+    expect(diffCause(fp(), fp(), usage(0, 120))).toBe("ttl-expiry");
+  });
+
+  it("a pure message append that still reads cache is a hit", () => {
+    const next = fp({ messages: ["m0", "m1", "m2"] });
+    expect(diffCause(fp(), next, usage(5, 3))).toBe("cache-hit");
+  });
+
+  it("a changed tool list is attributed to the tools", () => {
+    expect(diffCause(fp(), fp({ tools: "tools1" }), usage(0, 100))).toBe("tool-list-change");
+  });
+
+  it("a changed system prompt is attributed to the system", () => {
+    expect(diffCause(fp(), fp({ system: "sys1" }), usage(0, 100))).toBe("system-change");
+  });
+
+  it("a model swap is attributed to the model/thinking switch", () => {
+    expect(diffCause(fp(), fp({ model: "claude-fable-5" }), usage(0, 100))).toBe("model-switch");
+  });
+
+  it("a thinking-level swap is a model/thinking switch", () => {
+    expect(diffCause(fp(), fp({ thinking: "20480" }), usage(5, 0))).toBe("model-switch");
+  });
+
+  it("an in-place edit of a past message (same length) is a history mutation", () => {
+    expect(diffCause(fp(), fp({ messages: ["mX", "m1"] }), usage(0, 100))).toBe("history-mutation");
+  });
+
+  it("a collapsed, shorter history is a compaction", () => {
+    const prev = fp({ messages: ["m0", "m1", "m2", "m3"] });
+    const next = fp({ messages: ["summary"] });
+    expect(diffCause(prev, next, usage(0, 200))).toBe("compaction");
+  });
+
+  it("prioritises a model switch over a history change", () => {
+    const next = fp({ model: "claude-fable-5", messages: ["z"] });
+    expect(diffCause(fp(), next, usage(0, 100))).toBe("model-switch");
+  });
+});
+
+describe("cache-attribution: dollars come from real usage (T-188)", () => {
+  it("values savings at the (input - cacheRead) gap and loss at the cacheWrite premium", () => {
+    const d = cacheDollars(usage(1_000_000, 1_000_000), COST);
+    expect(d.savedUsd).toBeCloseTo(4.5, 10);
+    expect(d.lostUsd).toBeCloseTo(1.25, 10);
+  });
+
+  it("is zero when no cache tokens were read or written", () => {
+    const d = cacheDollars(usage(0, 0), COST);
+    expect(d.savedUsd).toBe(0);
+    expect(d.lostUsd).toBe(0);
+  });
+});
+
+describe("cache-attribution: tracker + line (T-188)", () => {
+  it("remembers the previous turn per key: first-turn then cache-hit", () => {
+    const tracker = new CacheAttributionTracker();
+    const sample: AttributionSample = {
+      model: "claude-opus-4-8",
+      thinking: "",
+      system: [{ type: "text", text: "s", cache_control: { type: "ephemeral" } }],
+      tools: [{ name: "Read" }],
+      messages: [{ role: "user", content: "hi" }],
+      usage: usage(5, 3),
+      cost: COST,
+    };
+    expect(tracker.attribute("k", sample).cause).toBe("first-turn");
+    // Same structure, breakpoint moved onto a later block — still a hit.
+    const again: AttributionSample = { ...sample, system: [{ type: "text", text: "s" }] };
+    expect(tracker.attribute("k", again).cause).toBe("cache-hit");
+  });
+
+  it("does not cross-contaminate distinct keys", () => {
+    const tracker = new CacheAttributionTracker();
+    const sample: AttributionSample = {
+      model: "m",
+      thinking: "",
+      system: null,
+      tools: null,
+      messages: [{ role: "user", content: "a" }],
+      usage: usage(1, 0),
+      cost: COST,
+    };
+    expect(tracker.attribute("a", sample).cause).toBe("first-turn");
+    expect(tracker.attribute("b", sample).cause).toBe("first-turn");
+  });
+
+  it("formats a single glyph-safe billing line", () => {
+    const entry: CacheAttributionEntry = {
+      cause: "ttl-expiry",
+      label: "cache TTL expired",
+      savedUsd: 0,
+      lostUsd: 0.0123,
+      model: "claude-opus-4-8",
+      cacheReadTokens: 0,
+      cacheWriteTokens: 2000,
+    };
+    expect(formatAttributionLine(entry)).toBe(
+      "cache: cache TTL expired · saved $0.0000 · write $0.0123",
+    );
+  });
+});
+
+describe("cache-attribution: profile gate + stream wiring (T-188)", () => {
+  const context: Context = {
+    systemPrompt: "You are Pi, a coding agent.",
+    messages: [{ role: "user", content: "hello", timestamp: 0 }],
+    tools: [
+      {
+        name: "read",
+        description: "read a file",
+        parameters: Type.Object({ path: Type.String() }),
+      },
+    ],
+  };
+
+  it("the stream handler feeds the sink one sample per completed request with real usage", async () => {
+    const samples: AttributionSample[] = [];
+    const deps = fakeStreamDeps(WIRE_EVENTS, {});
+    deps.onAttribution = (sample) => samples.push(sample);
+    const handler = buildAnthropicOAuthStream(deps);
+    await collect(handler(model, context, { apiKey: OAT, maxTokens: 30_000 }));
+    expect(samples).toHaveLength(1);
+    // Real provider usage flows through (WIRE_EVENTS message_start).
+    expect(samples[0]?.usage.cacheReadTokens).toBe(5);
+    expect(samples[0]?.usage.cacheWriteTokens).toBe(7);
+    expect(samples[0]?.cost.input).toBe(5);
+  });
+
+  it("records a session entry only when the active profile enables attribution", async () => {
+    const enabled = createHarness();
+    seedPersonalProfile(true);
+    const tracker = new CacheAttributionTracker();
+    const sinkOn = createAttributionSink(enabled.pi, tracker);
+    const sample: AttributionSample = {
+      model: "claude-opus-4-8",
+      thinking: "",
+      system: null,
+      tools: null,
+      messages: [{ role: "user", content: "hi" }],
+      usage: usage(1_000_000, 1_000_000),
+      cost: COST,
+    };
+    sinkOn(sample);
+    const entries = enabled.entries.filter((e) => e.customType === CACHE_ATTRIBUTION_ENTRY);
+    expect(entries).toHaveLength(1);
+    const data = entries[0]?.data as CacheAttributionEntry;
+    expect(data.cause).toBe("first-turn");
+    expect(data.savedUsd).toBeCloseTo(4.5, 10);
+
+    // Same temp home, attribution turned off → no entry recorded.
+    const off = createHarness();
+    seedPersonalProfile(false);
+    createAttributionSink(off.pi, new CacheAttributionTracker())(sample);
+    expect(off.entries.filter((e) => e.customType === CACHE_ATTRIBUTION_ENTRY)).toHaveLength(0);
   });
 });
