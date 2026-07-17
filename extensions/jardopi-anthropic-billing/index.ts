@@ -55,13 +55,23 @@ const DEFAULT_MODELS: ProviderModels = [
 
 /** Pi's built-in anthropic models plus the DEFAULT_MODELS it doesn't know yet. */
 export function collectAnthropicModels(): ProviderModels {
-  const registry = ModelRegistry.create(AuthStorage.inMemory());
-  const models: ProviderModels = registry
-    .getAll()
-    .filter((model) => model.provider === "anthropic")
-    // Spread the full registry model so every field (thinkingLevelMap,
-    // headers, compat, …) propagates instead of being hand-picked.
-    .map((model) => ({ ...model, api: model.api ?? "anthropic-messages" }));
+  let models: ProviderModels = [];
+  // This runs at extension LOAD (buildProviderConfig is eager), so a Pi host
+  // that predates the AuthStorage/ModelRegistry exports must degrade to the
+  // pinned DEFAULT_MODELS instead of failing the whole extension ("Cannot read
+  // properties of undefined (reading 'inMemory')"). Registry-known extras are
+  // simply absent on such hosts; billing itself still works.
+  try {
+    const registry = ModelRegistry.create(AuthStorage.inMemory());
+    models = registry
+      .getAll()
+      .filter((model) => model.provider === "anthropic")
+      // Spread the full registry model so every field (thinkingLevelMap,
+      // headers, compat, …) propagates instead of being hand-picked.
+      .map((model) => ({ ...model, api: model.api ?? "anthropic-messages" }));
+  } catch {
+    models = []; // old host — DEFAULT_MODELS below carry the provider
+  }
   for (const fallback of DEFAULT_MODELS) {
     if (!models.some((model) => model.id === fallback.id)) models.push(fallback);
   }

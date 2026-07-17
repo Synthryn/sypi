@@ -12,8 +12,9 @@ import type {
   Model,
   Tool,
 } from "@earendil-works/pi-ai/compat";
+import { AuthStorage } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createHarness, type Harness } from "../../test/harness.ts";
 import extension, { buildProviderConfig, collectAnthropicModels } from "./index.ts";
 import {
@@ -843,6 +844,21 @@ describe("provider registration", () => {
     expect(
       models.every((entry) => entry.api === "anthropic-messages" || entry.api !== undefined),
     ).toBe(true);
+  });
+
+  it("degrades to the pinned defaults when the host registry is unavailable", () => {
+    // A Pi host predating the AuthStorage export crashes at load without this
+    // guard ("Cannot read properties of undefined (reading 'inMemory')").
+    const spy = vi.spyOn(AuthStorage, "inMemory").mockImplementation(() => {
+      throw new TypeError("Cannot read properties of undefined (reading 'inMemory')");
+    });
+    try {
+      const models = collectAnthropicModels();
+      expect(models.length).toBeGreaterThan(0);
+      expect(models.some((entry) => entry.id === "claude-fable-5")).toBe(true);
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it("loads as an extension and replaces the anthropic provider", async () => {
