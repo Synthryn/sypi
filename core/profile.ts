@@ -61,8 +61,12 @@ export interface Profile {
     /** Segments recovery mode: write per-segment markdown + summary pointers, off by default (T-201). */
     segments?: boolean;
   };
-  /** Memory tunables (jardopi-memory). `reSearch` = post-compaction re-search, off by default (T-201). */
-  memory?: { reSearch?: boolean };
+  /**
+   * Memory tunables (jardopi-memory). `reSearch` = post-compaction re-search,
+   * off by default (T-201). `autoCapture` = boundary fact extractor that grows
+   * the store from the transcript via a cheap LLM, off by default (T-199).
+   */
+  memory?: { reSearch?: boolean; autoCapture?: boolean };
   /** rtk proxy tunables (jardopi-rtk; unset fields fall back to its code defaults). */
   rtk?: { bypassPrefix?: string; binary?: string };
   /** Statusline display toggles (jardopi-statusline). `tempo` = the TTFT/TPS tempo ledger, off by default (T-192). */
@@ -96,6 +100,7 @@ const COMPACTION_SCHEMA = Type.Object({
 
 const MEMORY_SCHEMA = Type.Object({
   reSearch: Type.Optional(Type.Boolean()),
+  autoCapture: Type.Optional(Type.Boolean()),
 });
 
 const RTK_SCHEMA = Type.Object({
@@ -309,6 +314,11 @@ export function incleanFillerEnabled(profile: Profile | undefined): boolean {
 /** Whether cache-break attribution is on for a profile (jardopi-anthropic-billing; default OFF, T-188). */
 export function cacheAttributionEnabled(profile: Profile | undefined): boolean {
   return profile?.cacheAttribution === true;
+}
+
+/** Whether memory auto-capture is on for a profile (jardopi-memory; default OFF, T-199). */
+export function memoryAutoCaptureEnabled(profile: Profile | undefined): boolean {
+  return profile?.memory?.autoCapture === true;
 }
 
 /** Switch the active profile (validates the profile file exists). */

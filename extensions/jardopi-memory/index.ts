@@ -19,11 +19,19 @@ import { getSelectListTheme } from "@earendil-works/pi-coding-agent";
 import {
   activeProfile,
   boardWithSeparator,
+  cheapQuery,
+  memoryAutoCaptureEnabled,
   projectSlug,
   readProfile,
   stateDir,
 } from "../../core/index.ts";
 import { buildMemoryBoardRows, createMemoryBoard, type MemoryBoardAction } from "./board.ts";
+import {
+  captureSession,
+  type CaptureOptions,
+  type CheapQueryFn,
+  type MessageLike as CaptureMessage,
+} from "./capture.ts";
 import { BGE_SMALL_DIM, createFastEmbedder, type Embedder } from "./embed.ts";
 import { HYBRID_FLOOR, MMR_LAMBDA, rankHybrid } from "./score.ts";
 import {
@@ -240,8 +248,60 @@ function formatMemoryLine(note: { id: string; text: string }): string {
   return `${note.id}  ${note.text}`;
 }
 
+/**
+ * Boundary auto-capture wiring (T-199). Injected so tests drive a fake
+ * `cheapQuery` and gate without a real LLM child or a real profile. `enabled`
+ * is re-read per boundary so a mid-session profile switch takes effect.
+ */
+export interface CaptureConfig {
+  cheapQuery: CheapQueryFn;
+  enabled: (cwd: string) => boolean;
+  now?: () => number;
+}
+
+/**
+ * Grow the store at session boundaries. A rolling buffer records the transcript
+ * seen by the `context` hook each turn (zero extra token cost — it only reads
+ * what Pi already assembled); at `session_shutdown` and `session_before_compact`
+ * that buffer is handed to {@link captureSession}, which runs ONE cheap-LLM
+ * extraction, dedups, and stores. Off unless `enabled(cwd)` returns true.
+ */
+function wireCapture(
+  pi: ExtensionAPI,
+  getDeps: () => Promise<MemoryDeps>,
+  capture: CaptureConfig,
+): void {
+  let recent: readonly CaptureMessage[] = [];
+  // A second `context` handler (registered after retrieval's) only observes —
+  // it never patches messages, so it can't disturb injection order.
+  pi.on("context", (event, _ctx) => {
+    recent = event.messages as readonly CaptureMessage[];
+    return undefined;
+  });
+  const runCapture = async (cwd: string): Promise<void> => {
+    if (!capture.enabled(cwd) || recent.length === 0) return;
+    try {
+      const deps = await getDeps();
+      const opts: CaptureOptions = capture.now === undefined ? {} : { now: capture.now };
+      await captureSession(deps, capture.cheapQuery, cwd, recent, opts);
+    } catch {
+      // Best-effort — capture must never break a shutdown or a compaction.
+    }
+  };
+  pi.on("session_before_compact", async (_event, ctx) => {
+    await runCapture(ctx.cwd);
+  });
+  pi.on("session_shutdown", async (_event, ctx) => {
+    await runCapture(ctx.cwd);
+  });
+}
+
 /** Wire the `memory` tool + `/memory` command + context hook onto Pi, using injected deps. */
-export function registerMemory(pi: ExtensionAPI, getDeps: () => Promise<MemoryDeps>): void {
+export function registerMemory(
+  pi: ExtensionAPI,
+  getDeps: () => Promise<MemoryDeps>,
+  capture?: CaptureConfig,
+): void {
   pi.registerTool({
     name: "memory",
     label: "Memory",
@@ -391,6 +451,9 @@ export function registerMemory(pi: ExtensionAPI, getDeps: () => Promise<MemoryDe
       // Best-effort recovery — never break the post-compaction turn.
     }
   });
+
+  // Auto-capture is opt-in; only wire the boundary hooks when configured (T-199).
+  if (capture !== undefined) wireCapture(pi, getDeps, capture);
 }
 
 let cached: Promise<MemoryDeps> | undefined;
@@ -405,5 +468,10 @@ function realDeps(): Promise<MemoryDeps> {
 }
 
 export default function (pi: ExtensionAPI): void {
-  registerMemory(pi, realDeps);
+  // Auto-capture reads the memory profile toggle live (OFF by default, T-199),
+  // extracting durable facts with core's cheapest-authed one-shot LLM.
+  registerMemory(pi, realDeps, {
+    cheapQuery,
+    enabled: (cwd) => memoryAutoCaptureEnabled(readProfile(activeProfile(cwd))),
+  });
 }

@@ -13,6 +13,13 @@ import {
   createMemoryBoard,
   type MemoryBoardAction,
 } from "./board.ts";
+import {
+  captureSession,
+  type CheapQueryFn,
+  DEDUP_THRESHOLD,
+  MAX_FACTS,
+  parseExtractedFacts,
+} from "./capture.ts";
 import { BGE_SMALL_DIM, hashEmbedder } from "./embed.ts";
 import { rankHybrid } from "./score.ts";
 import { GLOBAL_NAMESPACE, InMemoryStore, type SearchHit, SqliteVecStore } from "./store.ts";
@@ -575,5 +582,172 @@ describe("jardopi-memory /memory command board (T-114)", () => {
     expect(h.notifications).toHaveLength(0);
     const search = await h.callTool("memory", { op: "search", query: "deploy to production" });
     expect(search.content[0]?.text).toContain("Deploy to production");
+  });
+});
+
+// ── T-199: boundary auto-capture (the growth engine) ────────────────────────
+
+/** A fake `cheapQuery` that records its calls and returns a scripted answer. */
+function fakeCheap(answer: string | undefined): { fn: CheapQueryFn; calls: string[] } {
+  const calls: string[] = [];
+  const fn: CheapQueryFn = async (prompt) => {
+    calls.push(prompt);
+    return answer;
+  };
+  return { fn, calls };
+}
+
+const SESSION: Array<{ role: string; content: unknown }> = [
+  { role: "user", content: "how do I deploy this project?" },
+  { role: "assistant", content: [{ type: "text", text: "run make ship" }] },
+];
+
+describe("jardopi-memory capture — parse (untrusted output)", () => {
+  it("parses fenced JSON and defaults a missing scope to project", () => {
+    const raw =
+      '```json\n{"facts":[{"text":"Deploy with make ship"},{"text":"Uses UTC","scope":"global"}]}\n```';
+    expect(parseExtractedFacts(raw)).toEqual([
+      { text: "Deploy with make ship", scope: "project" },
+      { text: "Uses UTC", scope: "global" },
+    ]);
+  });
+
+  it("salvages a JSON object embedded in prose", () => {
+    const raw = 'Here are the facts: {"facts":[{"text":"Backups run nightly"}]} — done.';
+    expect(parseExtractedFacts(raw)).toEqual([{ text: "Backups run nightly", scope: "project" }]);
+  });
+
+  it("returns [] for malformed, off-schema, or non-JSON output", () => {
+    expect(parseExtractedFacts("not json at all")).toEqual([]);
+    expect(parseExtractedFacts('{"facts":"nope"}')).toEqual([]);
+    expect(parseExtractedFacts('{"facts":[{"scope":"project"}]}')).toEqual([]);
+    expect(parseExtractedFacts("")).toEqual([]);
+  });
+
+  it("drops too-short facts, dedupes by text, and caps the count", () => {
+    const many = Array.from({ length: MAX_FACTS + 5 }, (_, i) => ({
+      text: `durable fact number ${i}`,
+    }));
+    const raw = JSON.stringify({ facts: [{ text: "ok" }, { text: "  " }, ...many, ...many] });
+    const facts = parseExtractedFacts(raw);
+    expect(facts.length).toBe(MAX_FACTS);
+    expect(new Set(facts.map((f) => f.text)).size).toBe(facts.length);
+  });
+});
+
+describe("jardopi-memory capture — captureSession", () => {
+  it("extracts facts from the transcript and stores them", async () => {
+    const deps = memDeps();
+    const { fn, calls } = fakeCheap(
+      '{"facts":[{"text":"Deploy with make ship"},{"text":"Logs go to Datadog","scope":"global"}]}',
+    );
+    const added = await captureSession(deps, fn, "/repo/app", SESSION);
+    expect(added).toHaveLength(2);
+    // The transcript reached the model.
+    expect(calls[0]).toContain("make ship");
+    // Project fact lands in the project namespace, global in the shared bucket.
+    expect(opList(deps, "/repo/app", 10).map((n) => n.text)).toContain("Deploy with make ship");
+    expect(deps.store.list(GLOBAL_NAMESPACE).map((n) => n.text)).toContain("Logs go to Datadog");
+  });
+
+  it("skips a near-duplicate of an already-stored fact", async () => {
+    const deps = memDeps();
+    await opAdd(deps, "/repo/app", "Deploy to production with the command make ship", undefined);
+    // One identical fact (cosine 1.0 ≥ threshold → skip) and one novel fact.
+    const { fn } = fakeCheap(
+      JSON.stringify({
+        facts: [
+          { text: "Deploy to production with the command make ship" },
+          { text: "Secrets live in 1Password" },
+        ],
+      }),
+    );
+    const added = await captureSession(deps, fn, "/repo/app", SESSION);
+    expect(added.map((f) => f.text)).toEqual(["Secrets live in 1Password"]);
+    // The store grew by exactly one (the novel fact).
+    expect(opList(deps, "/repo/app", 10)).toHaveLength(2);
+  });
+
+  it("is a safe no-op when the model returns nothing or garbage", async () => {
+    const deps = memDeps();
+    expect(await captureSession(deps, fakeCheap(undefined).fn, "/repo/app", SESSION)).toEqual([]);
+    expect(await captureSession(deps, fakeCheap("!!! not json").fn, "/repo/app", SESSION)).toEqual(
+      [],
+    );
+    expect(opList(deps, "/repo/app", 10)).toHaveLength(0);
+  });
+
+  it("does not call the model on an empty transcript", async () => {
+    const deps = memDeps();
+    const { fn, calls } = fakeCheap('{"facts":[{"text":"x y z"}]}');
+    const added = await captureSession(deps, fn, "/repo/app", [{ role: "user", content: "" }]);
+    expect(added).toEqual([]);
+    expect(calls).toHaveLength(0);
+  });
+
+  it("keeps the dedup threshold in the semantic-duplicate range", () => {
+    expect(DEDUP_THRESHOLD).toBeGreaterThan(0.9);
+    expect(DEDUP_THRESHOLD).toBeLessThanOrEqual(1);
+  });
+});
+
+describe("jardopi-memory capture — boundary hooks", () => {
+  async function prime(h: Harness): Promise<void> {
+    await h.emit("context", { type: "context", messages: SESSION });
+  }
+
+  it("session_shutdown extracts + stores when enabled", async () => {
+    const h = createHarness({ cwd: "/repo/app" });
+    const deps = memDeps();
+    const { fn, calls } = fakeCheap('{"facts":[{"text":"Deploy with make ship"}]}');
+    registerMemory(h.pi, async () => deps, { cheapQuery: fn, enabled: () => true });
+    await prime(h);
+    await h.emit("session_shutdown", { type: "session_shutdown", reason: "quit" });
+    expect(calls).toHaveLength(1);
+    expect(opList(deps, "/repo/app", 10).map((n) => n.text)).toContain("Deploy with make ship");
+  });
+
+  it("session_before_compact fires capture too", async () => {
+    const h = createHarness({ cwd: "/repo/app" });
+    const deps = memDeps();
+    const { fn, calls } = fakeCheap('{"facts":[{"text":"Backups run nightly"}]}');
+    registerMemory(h.pi, async () => deps, { cheapQuery: fn, enabled: () => true });
+    await prime(h);
+    await h.emit("session_before_compact", {
+      type: "session_before_compact",
+      reason: "threshold",
+    });
+    expect(calls).toHaveLength(1);
+    expect(opList(deps, "/repo/app", 10).map((n) => n.text)).toContain("Backups run nightly");
+  });
+
+  it("disabled: the boundary is a no-op — the model is never called", async () => {
+    const h = createHarness({ cwd: "/repo/app" });
+    const deps = memDeps();
+    const { fn, calls } = fakeCheap('{"facts":[{"text":"should not be stored"}]}');
+    registerMemory(h.pi, async () => deps, { cheapQuery: fn, enabled: () => false });
+    await prime(h);
+    await h.emit("session_shutdown", { type: "session_shutdown", reason: "quit" });
+    expect(calls).toHaveLength(0);
+    expect(opList(deps, "/repo/app", 10)).toHaveLength(0);
+  });
+
+  it("no primed transcript: capture is a no-op", async () => {
+    const h = createHarness({ cwd: "/repo/app" });
+    const deps = memDeps();
+    const { fn, calls } = fakeCheap('{"facts":[{"text":"x y z"}]}');
+    registerMemory(h.pi, async () => deps, { cheapQuery: fn, enabled: () => true });
+    await h.emit("session_shutdown", { type: "session_shutdown", reason: "quit" });
+    expect(calls).toHaveLength(0);
+    expect(opList(deps, "/repo/app", 10)).toHaveLength(0);
+  });
+
+  it("without a capture config, boundary hooks are simply absent", async () => {
+    const h = createHarness({ cwd: "/repo/app" });
+    registerMemory(h.pi, async () => memDeps());
+    // Emitting the boundary must not throw and must store nothing.
+    await expect(
+      h.emit("session_shutdown", { type: "session_shutdown", reason: "quit" }),
+    ).resolves.toEqual([]);
   });
 });
