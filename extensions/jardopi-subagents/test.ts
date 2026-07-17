@@ -14,7 +14,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { SelectItem, SelectListTheme } from "@earendil-works/pi-tui";
-import { jardopiHome, visibleWidth, writeProfile } from "../../core/index.ts";
+import { jardopiHome, setActiveProfile, visibleWidth, writeProfile } from "../../core/index.ts";
 import { createHarness, type Harness } from "../../test/harness.ts";
 import { type AgentCard, CARD_ENTRY, formatTokens, renderCard, validateCard } from "./cards.ts";
 import type { Fg } from "./widget.ts";
@@ -1524,15 +1524,25 @@ describe("subagents roster doctor (T-167)", () => {
     ]);
   });
 
-  it("flags an unknown tool in a map, naming the profile key it sat under", () => {
+  it("flags an unknown tool only in the ACTIVE profile's resolved list", () => {
+    const def = doctorDef({ base: ["read"], work: ["read", "atlasian"] });
+    // Active = work → the work list is what this session resolves → flagged.
+    expect(lintAgentDef("general.md", def, known, profiles, "work")).toEqual([
+      'roster: general.md — unknown tool "atlasian" (work)',
+    ]);
+    // Active = personal → work's tools may only exist under work's extension
+    // gate (the live false positive: atlassian flagged on a personal session).
+    expect(lintAgentDef("general.md", def, known, profiles, "personal")).toEqual([]);
+    // Active profile with no key of its own resolves to base → base checked.
     expect(
       lintAgentDef(
         "general.md",
-        doctorDef({ base: ["read"], work: ["read", "atlasian"] }),
+        doctorDef({ base: ["read", "atlasian"], work: ["read"] }),
         known,
         profiles,
+        "personal",
       ),
-    ).toEqual(['roster: general.md — unknown tool "atlasian" (work)']);
+    ).toEqual(['roster: general.md — unknown tool "atlasian" (base)']);
   });
 
   it("flags an unknown profile key (base is always allowed)", () => {
@@ -1553,6 +1563,7 @@ describe("subagents roster doctor (T-167)", () => {
   it("notifies each violation as a session-start warning, never stripping the def", async () => {
     const h = createHarness();
     writeProfile({ name: "work" }); // so the `work:` key is a known profile
+    setActiveProfile("work"); // the active profile's list is what gets checked
     const bad = parseAgentDef(
       "---\nname: general\ndescription: d\ntools:\n  base: read, grep\n  work: read, atlasian\n---\nb",
       "general",
@@ -1569,6 +1580,21 @@ describe("subagents roster doctor (T-167)", () => {
     ).toBe(true);
     // The def is untouched — the doctor only tells, never mutates the tools.
     expect(bad.tools).toEqual({ base: ["read", "grep"], work: ["read", "atlasian"] });
+  });
+
+  it("stays quiet about another profile's tools at session start (the live false positive)", async () => {
+    const h = createHarness();
+    writeProfile({ name: "work" });
+    // Active profile: personal (default). general's work list names a tool that
+    // only registers under the work profile's extension gate — NOT a violation.
+    const def = parseAgentDef(
+      "---\nname: general\ndescription: d\ntools:\n  base: read, grep\n  work: read, atlassian\n---\nb",
+      "general",
+    );
+    const wiring: SubagentWiring = { ...testWiring(), loadDefs: () => new Map([["general", def]]) };
+    registerSubagents(h.pi, wiring);
+    await h.emit("session_start", { type: "session_start", reason: "startup" });
+    expect(h.notifications.some((n) => n.message.includes("unknown tool"))).toBe(false);
   });
 
   it("flags an unknown profile key at session start when no such profile file exists", async () => {

@@ -1319,8 +1319,16 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
       activeProfile(ctx.cwd),
       ...listProfiles(),
     ]);
+    // Tool names are validated only for the ACTIVE profile's resolved list —
+    // other profiles' lists reference tools their own extension gate loads.
     for (const [name, def] of wiring.loadDefs(ctx.cwd)) {
-      for (const issue of lintAgentDef(`${name}.md`, def, knownTools, knownProfiles)) {
+      for (const issue of lintAgentDef(
+        `${name}.md`,
+        def,
+        knownTools,
+        knownProfiles,
+        activeProfile(ctx.cwd),
+      )) {
         ctx.ui.notify(issue, "warning");
       }
     }

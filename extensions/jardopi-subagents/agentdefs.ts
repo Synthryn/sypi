@@ -444,6 +444,7 @@ export function lintAgentDef(
   def: AgentDef,
   knownTools: ReadonlySet<string> | undefined,
   knownProfiles: ReadonlySet<string>,
+  activeProfile?: string,
 ): string[] {
   const issues: string[] = [];
   const spec = def.tools;
@@ -456,12 +457,20 @@ export function lintAgentDef(
     for (const tool of spec) flagUnknownTool(tool);
     return issues;
   }
-  for (const [key, list] of Object.entries(spec)) {
+  for (const key of Object.keys(spec)) {
     if (key !== "base" && !knownProfiles.has(key)) {
       issues.push(`roster: ${file} — unknown profile "${key}"`);
     }
-    for (const tool of list) flagUnknownTool(tool, key);
   }
+  // Tool-name validation ONLY against the list the ACTIVE profile resolves to:
+  // other profiles legitimately reference tools that only load under THEIR
+  // extension gate (e.g. general's `work:` list names atlassian, which isn't
+  // registered on a personal-profile session) — checking every key against
+  // this session's live tool set is a false positive by construction.
+  const activeList = resolveTools(spec, activeProfile);
+  const activeKey =
+    activeProfile !== undefined && spec[activeProfile] !== undefined ? activeProfile : "base";
+  for (const tool of activeList ?? []) flagUnknownTool(tool, activeKey);
   return issues;
 }
 
