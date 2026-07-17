@@ -262,6 +262,43 @@ describe("jardopi-skills", () => {
     expect(result).toBeUndefined();
   });
 
+  it("before_agent_start emits a skill description once, then name+location only (T-193)", async () => {
+    const first = await emitBeforeAgentStart(h, "base prompt");
+    expect(first).toContain("<name>demo</name>");
+    expect(first).toContain("<description>a demo skill</description>");
+    expect(first).toContain(`<location>${demoPath}</location>`);
+
+    const second = await emitBeforeAgentStart(h, "base prompt");
+    // Same session, unchanged skills-set: description dropped, compact tag used.
+    expect(second).not.toContain("<description>a demo skill</description>");
+    expect(second).not.toContain("<name>demo</name>");
+    expect(second).toContain(`<skill name="demo" location="${demoPath}" />`);
+  });
+
+  it("before_agent_start re-emits the full description when the skills-set changes (T-193)", async () => {
+    // Prime the cache so demo would otherwise render compact.
+    await emitBeforeAgentStart(h, "base prompt");
+    // Add a second skill: the enabled-skills set changed, so the cache resets.
+    writeSkill(
+      join(h.home, "jardopi", "skills", "extra"),
+      "---\nname: extra\ndescription: an extra skill\n---\nExtra body.\n",
+    );
+    const rebuilt = await emitBeforeAgentStart(h, "base prompt");
+    expect(rebuilt).toContain("<description>a demo skill</description>");
+    expect(rebuilt).toContain("<description>an extra skill</description>");
+  });
+
+  it("before_agent_start resets the description-cache on session start (T-193)", async () => {
+    // First session primes the module-level cache for demo.
+    await emitBeforeAgentStart(h, "base prompt");
+    // A fresh harness + load models a new session; loading resets the cache.
+    const next = createHarness();
+    writeSkill(join(next.home, "jardopi", "skills", "demo"), DEMO_SKILL);
+    await next.load(extension);
+    const rebuilt = await emitBeforeAgentStart(next, "base prompt");
+    expect(rebuilt).toContain("<description>a demo skill</description>");
+  });
+
   it("input hook expands /skill:<name> from the verified jardopi file, not Pi's lookup", async () => {
     // A repo skill shadowing the name must not be the expansion source.
     writeSkill(
