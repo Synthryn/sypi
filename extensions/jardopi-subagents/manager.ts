@@ -18,6 +18,7 @@ import {
   type PermQuery,
 } from "./channel.ts";
 import { TAIL_BULLET } from "./drilldown.ts";
+import { type HandoffV1, parseHandoff } from "./handoff.ts";
 
 export type AgentStatus = "running" | "needs-approval" | "done" | "failed";
 
@@ -64,6 +65,9 @@ export interface AgentRecord {
   toolCalls?: number;
   /** The child's captured final assistant text (bounded), set on finish (T-130). */
   result?: string;
+  /** The parsed structured handoff (T-189), set on finish when the child's final
+   *  text carried a valid `HandoffV1` block; absent ⇒ freeform fallback. */
+  handoff?: HandoffV1;
 }
 
 /** Outcome of a worktree merge/prune request (the orchestrator's tool result). */
@@ -209,7 +213,11 @@ export class AgentManager {
       // and the summary becomes its first line so list/widget rows show the
       // outcome instead of a stale "starting".
       record.result = result;
-      const first = summaryLine(result);
+      // T-189: a valid handoff block gives a structured outcome; its summary
+      // becomes the row line, else fall back to the first line of freeform text.
+      const handoff = parseHandoff(result);
+      if (handoff !== undefined) record.handoff = handoff;
+      const first = handoff !== undefined ? summaryLine(handoff.summary) : summaryLine(result);
       if (first !== "") record.summary = first;
     }
     this.handles.delete(id);
