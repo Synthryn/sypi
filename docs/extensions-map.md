@@ -6,7 +6,7 @@ packaging replaced the old `extensions.json` + `jardopi` CLI). This file preserv
 the design metadata that catalog carried — build **tier** (rough dependency order)
 and each extension's **core** modules — which the `pi` manifest has no place for.
 
-All 39 extensions ship. Runtime npm deps are installed automatically by Pi when it
+All 40 extensions ship. Runtime npm deps are installed automatically by Pi when it
 installs the package (`npm install --omit=dev` in the clone); the host libraries
 (`@earendil-works/*`, `typebox`) come from `peerDependencies` and are aliased to the
 host install, never bundled.
@@ -35,6 +35,7 @@ host install, never bundled.
 | jardopi-codegraph         | 3    | paths                                    | —                                         |                                                                       |
 | jardopi-inclean           | 3    | profile                                  | —                                         | `input` clean — ANSI-strip (on) + filler (on; inclean.filler:false)   |
 | jardopi-mcp               | 3    | profile, paths                           | —                                         |                                                                       |
+| jardopi-report            | 3    | paths, width                             | —                                         | `/report` on-the-fly bug capture; board with copy-all + archive       |
 | jardopi-skills            | 3    | profile, paths                           | —                                         |                                                                       |
 | jardopi-slashguard        | 3    | —                                        | —                                         |                                                                       |
 | jardopi-slop              | 3    | paths, width                             | —                                         | `/slop` scan tool + board; seeded editable trope rules                |
@@ -93,6 +94,7 @@ picker. Dialog = native primitive / floating form, by design.
 | `/atlassian`                  | board     | auth state, scopes, tools, write step-up (T-111)                                                             | yes              |
 | `/tasks`                      | board     | list rows + create/move/assign (T-109)                                                                       | yes              |
 | `/history` (was `/sessions`)  | board     | transcript list + resume (T-101)                                                                             | yes              |
+| `/report`                     | board     | open-report rows; y/c copy-all + archive, n new, d delete, a archived (T-186)                                | yes              |
 | `/context`                    | board     | composition + spend-ranking views, drill-in (T-107)                                                          | yes              |
 | `/slop`                       | board     | flagged-item rows, drill-in fix guidance (T-108)                                                             | yes              |
 | `/goal`                       | fast-path | write/read/clear via args; footer pill                                                                       | n/a              |
