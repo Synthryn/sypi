@@ -837,23 +837,26 @@ describe("provider registration", () => {
     expect(config.oauth?.getApiKey(creds)).toBe(OAT);
   });
 
-  it("collects registry models and fills in the defaults once", () => {
-    const models = collectAnthropicModels();
+  it("collects host-catalog models and fills in the additions once", async () => {
+    const models = await collectAnthropicModels();
     const fable = models.filter((entry) => entry.id === "claude-fable-5");
     expect(fable).toHaveLength(1);
+    // On this dev host (0.80.6 API) the catalog itself is readable, so the
+    // list is the real catalog + additions — more than the additions alone.
+    expect(models.length).toBeGreaterThan(2);
     expect(
       models.every((entry) => entry.api === "anthropic-messages" || entry.api !== undefined),
     ).toBe(true);
   });
 
-  it("degrades to the pinned defaults when the host registry is unavailable", () => {
-    // A Pi host predating the AuthStorage export crashes at load without this
-    // guard ("Cannot read properties of undefined (reading 'inMemory')").
+  it("still registers the additions when no host registry API is constructible", async () => {
+    // Simulates a host generation whose registry surface we can't feature-detect
+    // (the WSL 0.80.10 "reading 'inMemory'" load crash class).
     const spy = vi.spyOn(AuthStorage, "inMemory").mockImplementation(() => {
       throw new TypeError("Cannot read properties of undefined (reading 'inMemory')");
     });
     try {
-      const models = collectAnthropicModels();
+      const models = await collectAnthropicModels();
       expect(models.length).toBeGreaterThan(0);
       expect(models.some((entry) => entry.id === "claude-fable-5")).toBe(true);
     } finally {
@@ -861,15 +864,25 @@ describe("provider registration", () => {
     }
   });
 
-  it("loads as an extension and replaces the anthropic provider", async () => {
-    const registered: string[] = [];
+  it("loads as an extension and replaces the anthropic provider in two phases", async () => {
+    const registered: { name: string; modelCount: number }[] = [];
     const fakePi = {
-      registerProvider: (name: string) => {
-        registered.push(name);
+      registerProvider: (name: string, config: { models?: unknown[] }) => {
+        registered.push({ name, modelCount: config.models?.length ?? 0 });
       },
     } as unknown as Parameters<typeof extension>[0];
     extension(fakePi);
-    expect(registered).toEqual(["anthropic"]);
+    // Phase 1 is synchronous — the provider is usable immediately.
+    expect(registered).toHaveLength(1);
+    expect(registered[0]?.name).toBe("anthropic");
+    // Phase 2 re-registers with the host catalog once the async read lands.
+    await vi.waitFor(() => {
+      expect(registered).toHaveLength(2);
+    });
+    expect(registered[1]?.name).toBe("anthropic");
+    // On this dev host the catalog is readable → phase 2 carries MORE models
+    // than the phase-1 additions-only seed.
+    expect(registered[1]?.modelCount ?? 0).toBeGreaterThan(registered[0]?.modelCount ?? 0);
   });
 
   it("loads under the shared harness without throwing", async () => {

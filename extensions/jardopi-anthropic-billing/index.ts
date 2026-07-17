@@ -13,12 +13,14 @@
  * system block, tool-name shims); `jardopi` never appears in a request (L6).
  * Tokens are never logged.
  */
-import {
-  AuthStorage,
-  ModelRegistry,
-  type ExtensionAPI,
-  type ProviderConfig,
-} from "@earendil-works/pi-coding-agent";
+// Namespace import: the registry-construction surface differs across Pi hosts
+// (≤0.80.6 exports AuthStorage + ModelRegistry.create; ≥0.80.10 dropped the
+// AuthStorage root export and made ModelRegistry wrap a ModelRuntime). A named
+// import of a symbol a host doesn't export arrives as `undefined` under jiti —
+// the "Cannot read properties of undefined (reading 'inMemory')" load crash —
+// so everything version-dependent is feature-detected off the namespace.
+import * as piHost from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ProviderConfig } from "@earendil-works/pi-coding-agent";
 import { loginAnthropic, refreshAnthropicToken } from "./auth.ts";
 import type { AnthropicCredentials } from "./store.ts";
 import { buildAnthropicOAuthStream, defaultStreamDeps, type StreamDeps } from "./stream.ts";
@@ -53,24 +55,64 @@ const DEFAULT_MODELS: ProviderModels = [
   },
 ];
 
-/** Pi's built-in anthropic models plus the DEFAULT_MODELS it doesn't know yet. */
-export function collectAnthropicModels(): ProviderModels {
+/** A registry catalog entry: a provider model plus the registry's `provider` tag. */
+type RegistryModel = ProviderModels[number] & { provider?: string };
+
+/** The registry surface both host generations satisfy (structural, cross-version). */
+type RegistryLike = {
+  getAll(): RegistryModel[];
+  refresh?: () => Promise<void>;
+};
+
+/**
+ * Build a FRESH registry over Pi's builtin model catalog — fresh so it reads
+ * the host's stock anthropic models, not the provider this extension itself
+ * registers (reading `ctx.modelRegistry` after registration would be circular).
+ * Feature-detected per host generation; `undefined` when neither API exists.
+ */
+async function builtinRegistry(): Promise<RegistryLike | undefined> {
+  // Cross-version host access: symbols exist on one generation or the other,
+  // so each is looked up and narrowed rather than imported (see header note).
+  const host = piHost as unknown as Record<string, unknown>;
+  const registryCtor = host["ModelRegistry"];
+  // ≥0.80.10: ModelRegistry wraps an async-constructed ModelRuntime.
+  const runtimeCtor = host["ModelRuntime"] as
+    | { create?: (options?: object) => Promise<unknown> }
+    | undefined;
+  if (typeof runtimeCtor?.create === "function" && typeof registryCtor === "function") {
+    const runtime = await runtimeCtor.create();
+    const registry = new (registryCtor as new (runtime: unknown) => RegistryLike)(runtime);
+    // The facade may lazy-load models.json; refresh before synchronous reads.
+    await registry.refresh?.();
+    return registry;
+  }
+  // ≤0.80.6: static ModelRegistry.create(AuthStorage.inMemory()).
+  const authCtor = host["AuthStorage"] as { inMemory?: () => unknown } | undefined;
+  const staticCreate = (registryCtor as { create?: (auth: unknown) => RegistryLike } | undefined)
+    ?.create;
+  if (typeof authCtor?.inMemory === "function" && typeof staticCreate === "function") {
+    return staticCreate(authCtor.inMemory());
+  }
+  return undefined;
+}
+
+/**
+ * Pi's built-in anthropic catalog plus the DEFAULT_MODELS it doesn't know yet.
+ * The HOST registry is the source of truth (never a pinned list); DEFAULT_MODELS
+ * only add models newer than the host's catalog. Async because ≥0.80.10 builds
+ * its runtime asynchronously.
+ */
+export async function collectAnthropicModels(): Promise<ProviderModels> {
   let models: ProviderModels = [];
-  // This runs at extension LOAD (buildProviderConfig is eager), so a Pi host
-  // that predates the AuthStorage/ModelRegistry exports must degrade to the
-  // pinned DEFAULT_MODELS instead of failing the whole extension ("Cannot read
-  // properties of undefined (reading 'inMemory')"). Registry-known extras are
-  // simply absent on such hosts; billing itself still works.
   try {
-    const registry = ModelRegistry.create(AuthStorage.inMemory());
-    models = registry
-      .getAll()
+    const registry = await builtinRegistry();
+    models = (registry?.getAll() ?? [])
       .filter((model) => model.provider === "anthropic")
       // Spread the full registry model so every field (thinkingLevelMap,
       // headers, compat, …) propagates instead of being hand-picked.
       .map((model) => ({ ...model, api: model.api ?? "anthropic-messages" }));
   } catch {
-    models = []; // old host — DEFAULT_MODELS below carry the provider
+    models = []; // unreadable catalog — the additions below still register
   }
   for (const fallback of DEFAULT_MODELS) {
     if (!models.some((model) => model.id === fallback.id)) models.push(fallback);
@@ -79,7 +121,10 @@ export function collectAnthropicModels(): ProviderModels {
 }
 
 /** Full provider config; the stream/auth transports stay injectable for tests. */
-export function buildProviderConfig(deps: StreamDeps): ProviderConfig {
+export function buildProviderConfig(
+  deps: StreamDeps,
+  models: ProviderModels = DEFAULT_MODELS,
+): ProviderConfig {
   const oauth = {
     name: "Claude Pro/Max (jardopi)",
     usesCallbackServer: true,
@@ -91,7 +136,7 @@ export function buildProviderConfig(deps: StreamDeps): ProviderConfig {
   return {
     baseUrl: ANTHROPIC_BASE_URL,
     api: "anthropic-messages",
-    models: collectAnthropicModels(),
+    models,
     // Double-cast: our credential shape is structurally compatible with Pi's
     // OAuthCredentials, and `usesCallbackServer` (honored by the registry,
     // which spreads this object) is missing from ProviderConfig's oauth type.
@@ -101,7 +146,18 @@ export function buildProviderConfig(deps: StreamDeps): ProviderConfig {
 }
 
 export default function (pi: ExtensionAPI): void {
+  const deps = defaultStreamDeps();
   // Registering under "anthropic" deliberately replaces Pi's native Claude
   // OAuth provider and anthropic-messages stream handler with jardopi's own.
-  pi.registerProvider("anthropic", buildProviderConfig(defaultStreamDeps()));
+  // Two-phase: register instantly (DEFAULT_MODELS keep the provider usable),
+  // then re-register with the host's full catalog once the async read lands —
+  // re-registration replaces the config in place on every host generation.
+  pi.registerProvider("anthropic", buildProviderConfig(deps));
+  void collectAnthropicModels()
+    .then((models) => {
+      pi.registerProvider("anthropic", buildProviderConfig(deps, models));
+    })
+    .catch(() => {
+      // Catalog unreadable — the phase-1 registration stays in effect.
+    });
 }
