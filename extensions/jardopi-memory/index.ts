@@ -16,7 +16,13 @@ import { join } from "node:path";
 import { Type } from "typebox";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { getSelectListTheme } from "@earendil-works/pi-coding-agent";
-import { boardWithSeparator, projectSlug, stateDir } from "../../core/index.ts";
+import {
+  activeProfile,
+  boardWithSeparator,
+  projectSlug,
+  readProfile,
+  stateDir,
+} from "../../core/index.ts";
 import { buildMemoryBoardRows, createMemoryBoard, type MemoryBoardAction } from "./board.ts";
 import { BGE_SMALL_DIM, createFastEmbedder, type Embedder } from "./embed.ts";
 import {
@@ -33,6 +39,8 @@ export const RETRIEVE_K = 3;
 export const INJECT_FLOOR = 0.1;
 /** Marks injected notes so they're recognizable in the transcript. */
 export const MEMORY_MARKER = "⟦jardopi-memory⟧";
+/** Session-entry customType for the post-compaction re-search injection (T-201). */
+export const RESEARCH_TYPE = "jardopi.memory.research";
 /** How many recent notes bare `/memory` lists. */
 export const LIST_LIMIT = 10;
 /** Result cap for `/memory <query>` (matches the tool's search default). */
@@ -314,6 +322,31 @@ export function registerMemory(pi: ExtensionAPI, getDeps: () => Promise<MemoryDe
     } catch {
       // Memory is best-effort context — never break a turn if it fails.
       return undefined;
+    }
+  });
+
+  // T-201: post-compaction re-search. A lossy summary can drop facts that are
+  // still in the durable store; opt-in via `memory.reSearch`, run the SAME
+  // `retrieve()` against the fresh summary (the new leading context) and inject
+  // the recovered notes so they're back next turn. Only fires at compaction
+  // time (not per-turn), so the default path pays nothing new.
+  const reSearchEnabled = readProfile(activeProfile())?.memory?.reSearch ?? false;
+  pi.on("session_compact", async (event, ctx) => {
+    if (!reSearchEnabled) return;
+    try {
+      const summary = event.compactionEntry.summary;
+      if (summary.trim() === "") return;
+      const deps = await getDeps();
+      const hits = await retrieve(deps, ctx.cwd, summary, RETRIEVE_K);
+      if (hits.length === 0) return;
+      pi.sendMessage({
+        customType: RESEARCH_TYPE,
+        content: formatInjection(hits),
+        display: false,
+        details: undefined,
+      });
+    } catch {
+      // Best-effort recovery — never break the post-compaction turn.
     }
   });
 }
