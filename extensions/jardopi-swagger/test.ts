@@ -1,0 +1,314 @@
+/**
+ * jardopi-swagger tests — mock-loop against the fake pi/ctx harness.
+ *
+ * The core guarantee is version-agnostic querying: the same API expressed as
+ * Swagger 2.0, OpenAPI 3.0, and OpenAPI 3.1 must yield identical list/schema
+ * results after ingest. Also covered: compact list output, one-level ref
+ * resolution with a circular schema (link, not infinite loop), pagination,
+ * search, the external-$ref refusal, cache reuse, and the SSRF scheme guard.
+ * The fetcher is an injected fake — no test touches a socket.
+ */
+import { describe, expect, it } from "vitest";
+import { createHarness, type Harness } from "../../test/harness.ts";
+import { defaultFetcher, SwaggerError } from "./net.ts";
+import { registerSwagger, type SwaggerDeps } from "./index.ts";
+import type { SpecFetcher } from "./net.ts";
+
+// --- fixtures: one API, three spec versions -------------------------------
+
+const V2 = {
+  swagger: "2.0",
+  info: { title: "Pets", version: "1.0.0" },
+  paths: {
+    "/pets": {
+      get: {
+        summary: "List pets",
+        tags: ["pets"],
+        operationId: "listPets",
+        responses: { "200": { description: "ok" } },
+      },
+      post: {
+        summary: "Create pet",
+        tags: ["pets"],
+        operationId: "createPet",
+        parameters: [
+          { name: "body", in: "body", required: true, schema: { $ref: "#/definitions/Pet" } },
+        ],
+        responses: { "201": { description: "created" } },
+      },
+    },
+    "/pets/{id}": {
+      get: {
+        summary: "Get pet",
+        tags: ["pets"],
+        operationId: "getPet",
+        parameters: [{ name: "id", in: "path", required: true, type: "integer" }],
+        responses: { "200": { description: "ok", schema: { $ref: "#/definitions/Pet" } } },
+      },
+    },
+  },
+  definitions: {
+    Pet: { type: "object", properties: { id: { type: "integer" }, name: { type: "string" } } },
+  },
+  securityDefinitions: { apiKey: { type: "apiKey", name: "X-API-Key", in: "header" } },
+};
+
+const V3_0 = {
+  openapi: "3.0.0",
+  info: { title: "Pets", version: "1.0.0" },
+  paths: {
+    "/pets": {
+      get: {
+        summary: "List pets",
+        tags: ["pets"],
+        operationId: "listPets",
+        responses: { "200": { description: "ok" } },
+      },
+      post: {
+        summary: "Create pet",
+        tags: ["pets"],
+        operationId: "createPet",
+        requestBody: {
+          required: true,
+          content: { "application/json": { schema: { $ref: "#/components/schemas/Pet" } } },
+        },
+        responses: { "201": { description: "created" } },
+      },
+    },
+    "/pets/{id}": {
+      get: {
+        summary: "Get pet",
+        tags: ["pets"],
+        operationId: "getPet",
+        parameters: [{ name: "id", in: "path", required: true, schema: { type: "integer" } }],
+        responses: {
+          "200": {
+            description: "ok",
+            content: { "application/json": { schema: { $ref: "#/components/schemas/Pet" } } },
+          },
+        },
+      },
+    },
+  },
+  components: {
+    schemas: {
+      Pet: { type: "object", properties: { id: { type: "integer" }, name: { type: "string" } } },
+    },
+    securitySchemes: { apiKey: { type: "apiKey", name: "X-API-Key", in: "header" } },
+  },
+};
+
+const V3_1 = { ...V3_0, openapi: "3.1.0" };
+
+/** A fake fetcher over a url→spec map that counts calls. */
+function fakeFetcher(map: Record<string, unknown>): { fetcher: SpecFetcher; calls: () => number } {
+  let count = 0;
+  const fetcher: SpecFetcher = (url) => {
+    count += 1;
+    const spec = map[url];
+    if (spec === undefined) return Promise.reject(new SwaggerError(`no fake for ${url}`));
+    return Promise.resolve({ text: JSON.stringify(spec), etag: `"etag-${url}"` });
+  };
+  return { fetcher, calls: () => count };
+}
+
+function deps(fetcher: SpecFetcher, now = 1000): SwaggerDeps {
+  return { fetcher, now: () => now, ttlMs: 60_000 };
+}
+
+async function setup(
+  map: Record<string, unknown>,
+  now = 1000,
+): Promise<{ h: Harness; calls: () => number }> {
+  const h = createHarness();
+  const { fetcher, calls } = fakeFetcher(map);
+  await h.load((pi) => registerSwagger(pi, deps(fetcher, now)));
+  return { h, calls };
+}
+
+function payload(result: { content: Array<{ text?: string }> }): unknown {
+  return JSON.parse(result.content[0]?.text ?? "null");
+}
+
+describe("jardopi-swagger", () => {
+  it("2.0 / 3.0 / 3.1 produce identical list-endpoints and get-schema", async () => {
+    const results: Record<string, { endpoints: unknown; pet: unknown }> = {};
+    for (const [name, spec] of [
+      ["v2", V2],
+      ["v30", V3_0],
+      ["v31", V3_1],
+    ] as const) {
+      const { h } = await setup({ [`http://x/${name}`]: spec });
+      const load = await h.callTool("swagger", { op: "load", url: `http://x/${name}` });
+      expect(load.isError).toBeUndefined();
+      const eps = payload(await h.callTool("swagger", { op: "list-endpoints" }));
+      const pet = payload(await h.callTool("swagger", { op: "get-schema", name: "Pet" }));
+      results[name] = {
+        endpoints: (eps as { endpoints: unknown }).endpoints,
+        pet: (pet as { schema: unknown }).schema,
+      };
+    }
+    expect(results["v30"]).toEqual(results["v2"]);
+    expect(results["v31"]).toEqual(results["v2"]);
+    // And the shared shape is what we expect.
+    expect(results["v2"]?.pet).toEqual({
+      type: "object",
+      properties: { id: { type: "integer" }, name: { type: "string" } },
+    });
+  });
+
+  it("load reports the source version and counts", async () => {
+    const { h } = await setup({ "http://x/v2": V2 });
+    const summary = payload(await h.callTool("swagger", { op: "load", url: "http://x/v2" })) as {
+      sourceVersion: string;
+      endpoints: number;
+      schemas: number;
+      title: string;
+    };
+    expect(summary.sourceVersion).toBe("swagger 2.0");
+    expect(summary.endpoints).toBe(3);
+    expect(summary.schemas).toBe(1);
+    expect(summary.title).toBe("Pets");
+  });
+
+  it("list-endpoints is compact — no bodies or responses", async () => {
+    const { h } = await setup({ "http://x/v31": V3_1 });
+    await h.callTool("swagger", { op: "load", url: "http://x/v31" });
+    const result = await h.callTool("swagger", { op: "list-endpoints" });
+    const text = result.content[0]?.text ?? "";
+    expect(text).not.toContain("requestBody");
+    expect(text).not.toContain("responses");
+    expect(text).not.toContain("content");
+  });
+
+  it("list-endpoints filters by tag and paginates", async () => {
+    const { h } = await setup({ "http://x/v31": V3_1 });
+    await h.callTool("swagger", { op: "load", url: "http://x/v31" });
+    const page = payload(
+      await h.callTool("swagger", { op: "list-endpoints", tag: "pets", offset: 1, limit: 1 }),
+    ) as { total: number; returned: number; endpoints: unknown[] };
+    expect(page.total).toBe(3);
+    expect(page.returned).toBe(1);
+    expect(page.endpoints).toHaveLength(1);
+  });
+
+  it("describe-endpoint returns one operation", async () => {
+    const { h } = await setup({ "http://x/v31": V3_1 });
+    await h.callTool("swagger", { op: "load", url: "http://x/v31" });
+    const op = payload(
+      await h.callTool("swagger", { op: "describe-endpoint", method: "get", path: "/pets/{id}" }),
+    ) as { summary: string; method: string };
+    expect(op.summary).toBe("Get pet");
+    expect(op.method).toBe("GET");
+    const missing = await h.callTool("swagger", {
+      op: "describe-endpoint",
+      method: "get",
+      path: "/nope",
+    });
+    expect(missing.isError).toBe(true);
+  });
+
+  it("get-schema on a circular schema emits a link, never loops", async () => {
+    const circular = {
+      openapi: "3.1.0",
+      info: { title: "Tree", version: "1" },
+      paths: {},
+      components: {
+        schemas: {
+          Node: {
+            type: "object",
+            properties: { value: { type: "string" }, next: { $ref: "#/components/schemas/Node" } },
+          },
+        },
+      },
+    };
+    const { h } = await setup({ "http://x/tree": circular });
+    await h.callTool("swagger", { op: "load", url: "http://x/tree" });
+    const result = payload(await h.callTool("swagger", { op: "get-schema", name: "Node" })) as {
+      schema: { properties: { next: { properties: { next: { $ref: string } } } } };
+    };
+    // One level resolved (outer next → Node), the level below is a link.
+    expect(result.schema.properties.next.properties.next).toEqual({
+      $ref: "#/components/schemas/Node",
+    });
+  });
+
+  it("search finds endpoints and schemas", async () => {
+    const { h } = await setup({ "http://x/v31": V3_1 });
+    await h.callTool("swagger", { op: "load", url: "http://x/v31" });
+    const hits = payload(await h.callTool("swagger", { op: "search", query: "pet" })) as {
+      hits: Array<{ kind: string; ref: string }>;
+    };
+    expect(hits.hits.some((x) => x.kind === "endpoint")).toBe(true);
+    expect(hits.hits.some((x) => x.kind === "schema" && x.ref === "Pet")).toBe(true);
+  });
+
+  it("list-security surfaces the scheme", async () => {
+    const { h } = await setup({ "http://x/v31": V3_1 });
+    await h.callTool("swagger", { op: "load", url: "http://x/v31" });
+    const sec = payload(await h.callTool("swagger", { op: "list-security" })) as {
+      schemes: Record<string, unknown>;
+    };
+    expect(Object.keys(sec.schemes)).toContain("apiKey");
+  });
+
+  it("refuses external $refs by default, opts in with the flag", async () => {
+    const external = {
+      openapi: "3.1.0",
+      info: { title: "Ext", version: "1" },
+      paths: {
+        "/x": {
+          get: {
+            responses: {
+              "200": {
+                description: "ok",
+                content: {
+                  "application/json": { schema: { $ref: "https://evil.example/schema.json#/Foo" } },
+                },
+              },
+            },
+          },
+        },
+      },
+      components: { schemas: {} },
+    };
+    const { h } = await setup({ "http://x/ext": external });
+    const refused = await h.callTool("swagger", { op: "load", url: "http://x/ext" });
+    expect(refused.isError).toBe(true);
+    expect(refused.content[0]?.text ?? "").toContain("external");
+    const allowed = await h.callTool("swagger", {
+      op: "load",
+      url: "http://x/ext",
+      allowExternalRefs: true,
+    });
+    expect(allowed.isError).toBeUndefined();
+  });
+
+  it("query before load errors", async () => {
+    const { h } = await setup({});
+    const result = await h.callTool("swagger", { op: "list-endpoints" });
+    expect(result.isError).toBe(true);
+    expect(result.content[0]?.text ?? "").toContain("load");
+  });
+
+  it("get-schema for an unknown name errors", async () => {
+    const { h } = await setup({ "http://x/v31": V3_1 });
+    await h.callTool("swagger", { op: "load", url: "http://x/v31" });
+    const result = await h.callTool("swagger", { op: "get-schema", name: "Ghost" });
+    expect(result.isError).toBe(true);
+  });
+
+  it("reuses the cache within TTL, re-fetches on refresh", async () => {
+    const { h, calls } = await setup({ "http://x/v31": V3_1 });
+    await h.callTool("swagger", { op: "load", url: "http://x/v31" });
+    await h.callTool("swagger", { op: "load", url: "http://x/v31" });
+    expect(calls()).toBe(1);
+    await h.callTool("swagger", { op: "load", url: "http://x/v31", refresh: true });
+    expect(calls()).toBe(2);
+  });
+
+  it("the default fetcher refuses non-http schemes (SSRF/LFI guard)", async () => {
+    await expect(defaultFetcher("file:///etc/passwd", {})).rejects.toThrow(SwaggerError);
+    await expect(defaultFetcher("ftp://host/spec.yaml", {})).rejects.toThrow(/only http/);
+  });
+});

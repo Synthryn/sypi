@@ -85,6 +85,7 @@
       "extensions/jardopi-slop/index.ts",
       "extensions/jardopi-statusline/index.ts",
       "extensions/jardopi-subagents/index.ts",
+      "extensions/jardopi-swagger/index.ts",
       "extensions/jardopi-tasks/index.ts",
       "extensions/jardopi-tool-pair-guard/index.ts",
       "extensions/jardopi-tools/index.ts",
