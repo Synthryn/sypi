@@ -13,7 +13,8 @@ import {
   type MemoryBoardAction,
 } from "./board.ts";
 import { BGE_SMALL_DIM, hashEmbedder } from "./embed.ts";
-import { GLOBAL_NAMESPACE, InMemoryStore, SqliteVecStore } from "./store.ts";
+import { rankHybrid } from "./score.ts";
+import { GLOBAL_NAMESPACE, InMemoryStore, type SearchHit, SqliteVecStore } from "./store.ts";
 import extension, {
   formatInjection,
   lastUserText,
@@ -287,6 +288,85 @@ describe("jardopi-memory /memory command", () => {
     registerMemory(h.pi, async () => memDeps());
     await h.runCommand("memory", "forget nope");
     expect(h.notifications.at(-1)?.message).toBe("no note with id nope");
+  });
+});
+
+// ── T-197: hybrid scoring (vector+BM25, decay, source weights, MMR) ─────────
+
+const NOW = 1_700_000_000_000;
+const DAY = 24 * 60 * 60 * 1000;
+
+function hit(over: Partial<SearchHit> & { id: string; text: string; score: number }): SearchHit {
+  return {
+    namespace: "proj",
+    createdAt: NOW,
+    ...over,
+  };
+}
+
+describe("jardopi-memory hybrid scoring (T-197)", () => {
+  it("keyword blend outranks a higher pure-vector hit on a keyword-heavy query", () => {
+    // B has the higher raw cosine, but A carries every query keyword.
+    const a = hit({ id: "a", text: "kubernetes rollback deployment guide", score: 0.5 });
+    const b = hit({ id: "b", text: "an unrelated pasta cooking recipe", score: 0.6 });
+    const pureVector = [a, b].toSorted((x, y) => y.score - x.score);
+    expect(pureVector[0]?.id).toBe("b");
+    const ranked = rankHybrid([a, b], "kubernetes rollback deployment", { k: 2, now: NOW });
+    expect(ranked[0]?.id).toBe("a");
+  });
+
+  it("recency decay reorders equally-relevant notes newest-first", () => {
+    const old = hit({ id: "old", text: "alpha beta gamma", score: 0.6, createdAt: NOW - 30 * DAY });
+    const fresh = hit({ id: "new", text: "alpha beta gamma", score: 0.6, createdAt: NOW });
+    const decayed = rankHybrid([old, fresh], "alpha beta gamma", { k: 2, now: NOW });
+    expect(decayed.map((h) => h.id)).toEqual(["new", "old"]);
+    // With decay disabled, the equal scores keep input order (stable sort).
+    const undecayed = rankHybrid([old, fresh], "alpha beta gamma", {
+      k: 2,
+      now: NOW,
+      decay: false,
+    });
+    expect(undecayed.map((h) => h.id)).toEqual(["old", "new"]);
+  });
+
+  it("global facts are long-lived: undecayed even when old", () => {
+    const oldProject = hit({ id: "p", text: "alpha beta", score: 0.8, createdAt: NOW - 30 * DAY });
+    const oldGlobal = hit({
+      id: "g",
+      namespace: GLOBAL_NAMESPACE,
+      text: "alpha beta",
+      score: 0.8,
+      createdAt: NOW - 30 * DAY,
+    });
+    const ranked = rankHybrid([oldProject, oldGlobal], "alpha beta", { k: 2, now: NOW });
+    // The decayed project note falls below the undecayed global fact.
+    expect(ranked[0]?.id).toBe("g");
+  });
+
+  it("source weights favor a project note over an equal global note", () => {
+    const project = hit({ id: "p", text: "alpha beta", score: 0.8 });
+    const global = hit({ id: "g", namespace: GLOBAL_NAMESPACE, text: "alpha beta", score: 0.8 });
+    const ranked = rankHybrid([project, global], "alpha beta", { k: 2, now: NOW });
+    expect(ranked[0]?.id).toBe("p");
+  });
+
+  it("opt-in MMR drops a near-duplicate in favor of a diverse hit", () => {
+    const a = hit({ id: "a", text: "alpha beta gamma", score: 0.9 });
+    const dup = hit({ id: "b", text: "alpha beta gamma", score: 0.85 });
+    const diverse = hit({ id: "c", text: "alpha beta zulu yankee", score: 0.82 });
+    const opts = { k: 2, now: NOW } as const;
+    // Default (no MMR): the two most relevant win — the dup is kept.
+    expect(rankHybrid([a, dup, diverse], "alpha beta", opts).map((h) => h.id)).toEqual(["a", "b"]);
+    // MMR: the near-duplicate is demoted, the diverse hit takes its slot.
+    const mmr = rankHybrid([a, dup, diverse], "alpha beta", { ...opts, mmr: true, mmrLambda: 0.7 });
+    expect(mmr.map((h) => h.id)).toEqual(["a", "c"]);
+  });
+
+  it("the floor drops low-scoring hits", () => {
+    const strong = hit({ id: "strong", text: "alpha beta", score: 0.9 });
+    const weak = hit({ id: "weak", text: "zulu yankee xray", score: 0.2 });
+    const ranked = rankHybrid([strong, weak], "alpha", { k: 5, now: NOW, floor: 0.35 });
+    expect(ranked.map((h) => h.id)).toEqual(["strong"]);
   });
 });
 

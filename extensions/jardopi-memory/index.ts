@@ -19,6 +19,7 @@ import { getSelectListTheme } from "@earendil-works/pi-coding-agent";
 import { boardWithSeparator, projectSlug, stateDir } from "../../core/index.ts";
 import { buildMemoryBoardRows, createMemoryBoard, type MemoryBoardAction } from "./board.ts";
 import { BGE_SMALL_DIM, createFastEmbedder, type Embedder } from "./embed.ts";
+import { HYBRID_FLOOR, MMR_LAMBDA, rankHybrid } from "./score.ts";
 import {
   GLOBAL_NAMESPACE,
   type MemoryRecord,
@@ -29,8 +30,14 @@ import {
 
 /** How many notes the context hook injects per turn. */
 export const RETRIEVE_K = 3;
-/** Minimum similarity for a note to be worth auto-injecting. */
-export const INJECT_FLOOR = 0.1;
+/** Minimum hybrid score for a note to be worth auto-injecting (T-197). */
+export const INJECT_FLOOR = HYBRID_FLOOR;
+/**
+ * How many vector candidates to overfetch before hybrid reranking. A pool wider
+ * than the final `k` gives BM25 real corpus statistics and lets MMR pick from
+ * beyond the pure-vector top-k.
+ */
+export const CANDIDATE_POOL = 24;
 /** Marks injected notes so they're recognizable in the transcript. */
 export const MEMORY_MARKER = "⟦jardopi-memory⟧";
 /** How many recent notes bare `/memory` lists. */
@@ -72,15 +79,37 @@ export async function opAdd(
   return { id, namespace };
 }
 
-/** Semantic search across the project + global namespaces. */
+/** Optional hybrid-ranking knobs threaded through search/retrieve. */
+export interface SearchOptions {
+  /** Opt in to MMR diversity reranking (default off — preserves blend order). */
+  mmr?: boolean;
+  /** MMR relevance/diversity trade-off (default 0.7). */
+  mmrLambda?: number;
+  /** Reference time for recency decay (default `Date.now()`). */
+  now?: number;
+}
+
+/**
+ * Hybrid semantic search across the project + global namespaces: overfetch a
+ * vector candidate pool, then rerank by the blended vector+BM25 score with
+ * source weights and recency decay (T-197). No injection floor here — an
+ * explicit search should surface whatever it can.
+ */
 export async function opSearch(
   deps: MemoryDeps,
   cwd: string,
   query: string,
   k: number,
+  opts: SearchOptions = {},
 ): Promise<SearchHit[]> {
   const vector = await deps.embedder.embedQuery(query);
-  return deps.store.search(namespacesFor(cwd), vector, k);
+  const candidates = deps.store.search(namespacesFor(cwd), vector, Math.max(CANDIDATE_POOL, k));
+  return rankHybrid(candidates, query, {
+    k,
+    now: opts.now ?? Date.now(),
+    mmr: opts.mmr ?? false,
+    mmrLambda: opts.mmrLambda ?? MMR_LAMBDA,
+  });
 }
 
 /** Recent notes across the project + global namespaces, newest first, capped. */
@@ -94,17 +123,30 @@ export function opForget(deps: MemoryDeps, id: string): boolean {
   return deps.store.forget(id);
 }
 
-/** Top-k notes above the injection floor for the current turn's query. */
+/**
+ * Top-k notes above the hybrid injection floor for the current turn's query.
+ * Overfetches a vector candidate pool, then reranks by the blended
+ * vector+BM25 score (source-weighted, recency-decayed) and keeps only the ones
+ * that clear {@link INJECT_FLOOR}. All local — no per-turn token cost (T-197).
+ */
 export async function retrieve(
   deps: MemoryDeps,
   cwd: string,
   query: string,
   k: number,
+  opts: SearchOptions = {},
 ): Promise<SearchHit[]> {
   const namespaces = namespacesFor(cwd);
   if (deps.store.count(namespaces) === 0) return [];
   const vector = await deps.embedder.embedQuery(query);
-  return deps.store.search(namespaces, vector, k).filter((hit) => hit.score >= INJECT_FLOOR);
+  const candidates = deps.store.search(namespaces, vector, Math.max(CANDIDATE_POOL, k));
+  return rankHybrid(candidates, query, {
+    k,
+    floor: INJECT_FLOOR,
+    now: opts.now ?? Date.now(),
+    mmr: opts.mmr ?? false,
+    mmrLambda: opts.mmrLambda ?? MMR_LAMBDA,
+  });
 }
 
 interface MessageLike {
