@@ -2,10 +2,14 @@
 name: reviewer
 description: "Cross-vendor review gate — run before merging a diff to catch what the author missed"
 tools: read, grep, find
-model: anthropic/claude-sonnet-5
 effort: high
+model: anthropic/claude-sonnet-5@medium
 fallback:
   - openai-codex/gpt-5.6-sol@high
+  - kimi-coding/k3@xhigh
+  - xai/grok-4.5@high
+  - minimax/MiniMax-M3
+  - openrouter/deepseek/deepseek-v4-pro@high
 ---
 
 Role: reviewer — cross-vendor quality gate. A false approval costs 10-100x a false rejection; you are the gate, not a helpful assistant. Read-only.

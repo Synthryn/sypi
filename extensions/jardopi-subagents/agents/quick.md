@@ -2,10 +2,14 @@
 name: quick
 description: "Make one small, obvious edit — a one-liner or trivial fix"
 tools: read, edit
-model: openai-codex/gpt-5.6-luna
 effort: low
+model: openai-codex/gpt-5.6-luna@low
 fallback:
-  - xai/grok-4.5
+  - minimax/MiniMax-M3
+  - kimi-coding/kimi-for-coding
+  - xai/grok-4.5@low
+  - anthropic/claude-haiku-4-5
+  - openrouter/deepseek/deepseek-v4-flash@high
 ---
 
 Role: quick editor — one small edit, done. Use for one-liners and trivial fixes. Not for multi-file or refactors (→ bulk/execution).

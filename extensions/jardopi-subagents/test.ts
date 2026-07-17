@@ -39,9 +39,12 @@ import {
 } from "./agentdefs.ts";
 import {
   type AuthMap,
+  createCooldownRegistry,
   createQuirkRegistry,
   credentialValid,
+  decayEffort,
   gateOfferedModels,
+  isExhaustionSignal,
   providerAuthed,
   stepAvailability,
   walkFallback,
@@ -107,6 +110,7 @@ import extension, {
   applyPersonaReal,
   buildAgentRows,
   buildChildPrompt,
+  catalogLine,
   childArgs,
   childFailureReason,
   createAgentPicker,
@@ -116,6 +120,7 @@ import extension, {
   loadAllDefs,
   markRosterFileEdited,
   mergeWorktreeReal,
+  noteExhaustion,
   personaBlock,
   PICKER_HINT,
   pruneWorktreeReal,
@@ -400,6 +405,13 @@ describe("subagents tool + command", () => {
     await expect(h.load(extension)).resolves.toBeUndefined();
   });
 
+  it("appends the loaded-def routing catalog to the agent tool description (T-185)", () => {
+    const h = createHarness();
+    registerSubagents(h.pi, testWiring());
+    const description = h.tools.get("agent")?.description ?? "";
+    expect(description).toContain("Agents: reviewer — Reviews diffs");
+  });
+
   it("exposes the monitor on the alt+a shortcut, not a /subagents command (T-160)", () => {
     const h = createHarness();
     registerSubagents(h.pi, testWiring());
@@ -544,6 +556,150 @@ describe("subagents auth (T-057)", () => {
   });
 });
 
+// ── T-181: exhaustion cooldown registry ────────────────────────────────────
+
+describe("subagents exhaustion cooldown (T-181)", () => {
+  it("marks a provider cooling-down for 5 minutes, doubling per repeat", () => {
+    let clock = NOW;
+    const cooldowns = createCooldownRegistry(() => clock);
+    expect(cooldowns.isCoolingDown("xai", NOW)).toBe(false);
+    cooldowns.noteExhausted("xai");
+    expect(cooldowns.isCoolingDown("xai", NOW)).toBe(true);
+    expect(cooldowns.isCoolingDown("xai", NOW + 5 * 60_000 - 1)).toBe(true);
+    // TTL expiry: past the 5-minute window the provider is usable again.
+    expect(cooldowns.isCoolingDown("xai", NOW + 5 * 60_000)).toBe(false);
+    // A repeat strike doubles the window (10 min from the second note).
+    clock = NOW + 5 * 60_000;
+    cooldowns.noteExhausted("xai");
+    expect(cooldowns.isCoolingDown("xai", clock + 10 * 60_000 - 1)).toBe(true);
+    expect(cooldowns.isCoolingDown("xai", clock + 10 * 60_000)).toBe(false);
+    // Other providers are untouched.
+    expect(cooldowns.isCoolingDown("anthropic", clock)).toBe(false);
+  });
+
+  it("caps the doubling at 60 minutes", () => {
+    const cooldowns = createCooldownRegistry(() => NOW);
+    for (let i = 0; i < 8; i++) cooldowns.noteExhausted("xai");
+    expect(cooldowns.isCoolingDown("xai", NOW + 60 * 60_000 - 1)).toBe(true);
+    expect(cooldowns.isCoolingDown("xai", NOW + 60 * 60_000)).toBe(false);
+  });
+
+  it("stepAvailability reports cooling-down distinctly, and walkFallback skips it", () => {
+    const cooldowns = createCooldownRegistry(() => NOW);
+    cooldowns.noteExhausted("openai-codex");
+    const terra = { provider: "openai-codex", model: "gpt-5.6-terra" };
+    expect(stepAvailability(terra, ALL_AUTH, NOW, undefined, cooldowns)).toBe("cooling-down");
+    // Not-authed keeps precedence — a cooldown never masks a missing sub.
+    expect(stepAvailability(terra, CLAUDE_ONLY, NOW, undefined, cooldowns)).toBe("not-authed");
+    const result = walkFallback([terra, { provider: "anthropic", model: "claude-sonnet-5" }], {
+      auth: ALL_AUTH,
+      routing: "openrouter-last",
+      now: NOW,
+      cooldowns,
+    });
+    expect(result?.step.model).toBe("claude-sonnet-5");
+    expect(result?.skipped[0]?.state).toBe("cooling-down");
+  });
+
+  it("detects exhaustion signals in a child's failure text", () => {
+    expect(isExhaustionSignal("exit 1 — HTTP 429 Too Many Requests")).toBe(true);
+    expect(isExhaustionSignal("Rate limit reached for gpt-5.6-terra")).toBe(true);
+    expect(isExhaustionSignal("insufficient balance")).toBe(true);
+    expect(isExhaustionSignal("weekly quota exhausted, resets Monday")).toBe(true);
+    expect(isExhaustionSignal("exit 1 — TypeError: x is not a function")).toBe(false);
+  });
+
+  it("noteExhaustion cools the failed child's resolved provider down", () => {
+    const cooldowns = createCooldownRegistry(() => NOW);
+    const def: AgentDef = {
+      name: "execution",
+      description: "",
+      prompt: "p",
+      model: "xai/grok-4.5",
+    };
+    expect(noteExhaustion(cooldowns, def, { ok: false, result: "exit 1 — rate limit" })).toBe(
+      "xai",
+    );
+    expect(cooldowns.isCoolingDown("xai", NOW)).toBe(true);
+    // A successful run, a non-exhaustion failure, or a provider-less model: no mark.
+    expect(noteExhaustion(cooldowns, def, { ok: true, result: "429 mentions are fine" })).toBe(
+      undefined,
+    );
+    expect(noteExhaustion(cooldowns, def, { ok: false, result: "exit 1 — segfault" })).toBe(
+      undefined,
+    );
+    expect(
+      noteExhaustion(
+        cooldowns,
+        { name: "x", description: "", prompt: "p", model: "claude-sonnet-5" },
+        { ok: false, result: "quota" },
+      ),
+    ).toBe(undefined);
+    expect(cooldowns.isCoolingDown("anthropic", NOW)).toBe(false);
+  });
+});
+
+// ── T-182: effort-decay in the fallback walk ───────────────────────────────
+
+describe("subagents effort-decay (T-182)", () => {
+  const CHAIN = [
+    { provider: "openai-codex", model: "gpt-5.6-terra", effort: "max" as EffortLevel },
+    { provider: "xai", model: "grok-4.5", effort: "max" as EffortLevel },
+    { provider: "anthropic", model: "claude-sonnet-5", effort: "max" as EffortLevel },
+  ];
+
+  it("drops one ladder level per position, flooring at low", () => {
+    expect(decayEffort("max", 1)).toBe("xhigh");
+    expect(decayEffort("xhigh", 2)).toBe("medium");
+    expect(decayEffort("high", 9)).toBe("low");
+    expect(decayEffort("low", 3)).toBe("low");
+    expect(decayEffort("max", 0)).toBe("max");
+    // Below the ladder: off/minimal are already cheaper than the floor.
+    expect(decayEffort("off", 2)).toBe("off");
+    expect(decayEffort("minimal", 1)).toBe("minimal");
+  });
+
+  it("the primary pick keeps its effort undecayed", () => {
+    const result = walkFallback(CHAIN, { auth: ALL_AUTH, routing: "openrouter-last", now: NOW });
+    expect(result?.step).toEqual({
+      provider: "openai-codex",
+      model: "gpt-5.6-terra",
+      effort: "max",
+    });
+  });
+
+  it("falling two positions decays effort two levels, without mutating the input", () => {
+    const result = walkFallback(CHAIN, { auth: CLAUDE_ONLY, routing: "openrouter-last", now: NOW });
+    expect(result?.step.model).toBe("claude-sonnet-5");
+    expect(result?.step.effort).toBe("high");
+    // The input chain is copied, never mutated.
+    expect(CHAIN[2]?.effort).toBe("max");
+    // The skipped entries keep their own efforts too.
+    expect(result?.skipped.map((skip) => skip.step.effort)).toEqual(["max", "max"]);
+  });
+
+  it("decay floors at low however far the chain fell", () => {
+    const steps = [
+      { provider: "openai-codex", model: "gpt-5.6-terra", effort: "medium" as EffortLevel },
+      { provider: "xai", model: "grok-4.5" },
+      { provider: "moonshot", model: "kimi-k3" },
+      { provider: "anthropic", model: "claude-sonnet-5", effort: "medium" as EffortLevel },
+    ];
+    const result = walkFallback(steps, { auth: CLAUDE_ONLY, routing: "openrouter-last", now: NOW });
+    expect(result?.step.effort).toBe("low");
+  });
+
+  it("never invents an effort on a fallen step that has none", () => {
+    const steps = [
+      { provider: "openai-codex", model: "gpt-5.6-terra", effort: "max" as EffortLevel },
+      { provider: "anthropic", model: "claude-sonnet-5" },
+    ];
+    const result = walkFallback(steps, { auth: CLAUDE_ONLY, routing: "openrouter-last", now: NOW });
+    expect(result?.step.model).toBe("claude-sonnet-5");
+    expect(result?.step.effort).toBeUndefined();
+  });
+});
+
 // ── T-059: roster seed, presets, store, reviewer rule ──────────────────────
 
 describe("subagents roster (T-059)", () => {
@@ -569,15 +725,17 @@ describe("subagents roster (T-059)", () => {
     const preset = seedPersonalPreset();
     expect(preset.routing).toBe("openrouter-last");
     expect(preset.roles.orchestrator.model).toEqual({
-      provider: "anthropic",
-      model: "claude-sonnet-5",
-      effort: "high",
+      provider: "openai-codex",
+      model: "gpt-5.6-terra",
+      effort: "medium",
     });
-    expect(preset.roles.execution.model.model).toBe("gpt-5.6-terra");
+    expect(preset.roles.execution.model.model).toBe("grok-4.5");
     expect(preset.roles["debug-oracle"].model.effort).toBe("max");
+    // v4 (T-183): every chain floors on OpenRouter DeepSeek metered.
     expect(preset.roles["repo-analyst"].fallback.at(-1)).toEqual({
       provider: "openrouter",
-      model: "google/gemini-3.1-pro-preview",
+      model: "deepseek/deepseek-v4-flash",
+      effort: "xhigh",
     });
     // least privilege: Git Glue shell+git only; Codebase Search read-only
     expect(preset.roles["git-glue"].tools).toEqual(["bash"]);
@@ -651,15 +809,17 @@ describe("subagents roster (T-059)", () => {
     createHarness();
     const defs = rosterAgentDefs();
     const execution = defs.get("execution");
-    expect(execution?.model).toBe("openai-codex/gpt-5.6-terra");
+    expect(execution?.model).toBe("xai/grok-4.5");
     const resolved = resolveSpawnDef(execution as AgentDef, {
       auth: CLAUDE_ONLY,
       routing: "openrouter-last",
       sessionProvider: "anthropic",
       now: NOW,
     });
+    // v4 chain: sonnet@medium sits 4 positions down, so effort-decay (T-182)
+    // floors the collapsed pick at low.
     expect(resolved).toEqual(
-      expect.objectContaining({ model: "anthropic/claude-sonnet-5", effort: "high" }),
+      expect.objectContaining({ model: "anthropic/claude-sonnet-5", effort: "low" }),
     );
     const quick = resolveSpawnDef(defs.get("quick") as AgentDef, {
       auth: CLAUDE_ONLY,
@@ -667,9 +827,9 @@ describe("subagents roster (T-059)", () => {
       sessionProvider: "anthropic",
       now: NOW,
     });
-    expect(quick).toEqual(
-      expect.objectContaining({ model: "anthropic/claude-haiku-4-5", effort: "low" }),
-    );
+    // Haiku carries no explicit effort in the chain, and decay never invents one.
+    expect(quick).toEqual(expect.objectContaining({ model: "anthropic/claude-haiku-4-5" }));
+    expect((quick as AgentDef).effort).toBeUndefined();
   });
 
   it("never collapses the reviewer onto the session's own vendor", () => {
@@ -815,8 +975,6 @@ describe("subagents roster (T-059)", () => {
     });
     expect(typeof resolved).toBe("string");
     expect(resolved).toContain('no available provider for agent "codebase-search"');
-    // The backstop is not paraded into the error — the message is unchanged.
-    expect(resolved).not.toContain("deepseek");
   });
 
   it("never backstops the reviewer onto OpenRouter (cross-vendor holds — T-162)", () => {
@@ -939,14 +1097,21 @@ const PARITY: Record<string, AgentDef> = {
         "mysql",
       ],
     },
-    model: "anthropic/claude-sonnet-5",
+    model: "openai-codex/gpt-5.6-terra",
+    effort: "medium",
     prompt:
       "Role: everyday driver — the default agent, work and personal. Answer, investigate, or change code end-to-end. Reach for a specialist (orchestrator to coordinate, planner to decompose, deep-* for the hardest work) only when the job is genuinely bigger than one agent.\n" +
       "MUST: recommendation first, then the one or two reasons that matter; push back when the plan is weak; use your tools (files, shell, web, tasks, and any work integrations) to check before answering; minimum code that solves the problem; run tests/build before claiming done.\n" +
       "NEVER: gold-plate; speculative features; claim done without a run; survey options you won't recommend.\n" +
       "Output: the answer or what changed — files + result. Prose terse; code complete.\n" +
       'Fail: fence-sitting; guessing when a tool would tell you; "should work" with no run.',
-    fallback: [{ provider: "openai-codex", model: "gpt-5.6-terra" }],
+    fallback: [
+      { provider: "minimax", model: "MiniMax-M3" },
+      { provider: "kimi-coding", model: "k3" },
+      { provider: "xai", model: "grok-4.5", effort: "high" },
+      { provider: "anthropic", model: "claude-sonnet-5", effort: "medium" },
+      { provider: "openrouter", model: "deepseek/deepseek-v4-flash", effort: "high" },
+    ],
   },
   orchestrator: {
     name: "orchestrator",
@@ -968,7 +1133,7 @@ const PARITY: Record<string, AgentDef> = {
       "debug-oracle",
       "git-glue",
     ],
-    model: "anthropic/claude-sonnet-5",
+    model: "openai-codex/gpt-5.6-terra",
     prompt:
       "Role: orchestrator — decompose, dispatch, verify, iterate. Delegate leaf work via the agent tool; touch the tree yourself ONLY when spawning would cost more than the edit.\n\n" +
       "PIN THE PLAN: restate the active plan every turn; never silently rewrite it — flag any deviation. Stop + ask the user ONLY when the plan itself must change.\n\n" +
@@ -983,14 +1148,20 @@ const PARITY: Record<string, AgentDef> = {
       "8. Await, never poll: after spawning, do other work, then collect each with `agent op:wait <id>` — blocks until the agent finishes, returns its result. NEVER loop `op:status` to watch progress — burns turns and tokens.\n\n" +
       "Route by fit: planner (decompose) · execution (general build) · deep-frontend/deep-backend (hard specialist) · reviewer (gate) · debug-oracle (last-resort bug) · repo-analyst (whole-repo reasoning) · codebase-search/docs-research (lookups) · quick (one-liner) · bulk (repetitive grunt) · git-glue (commits) · general (discussion).\n\n" +
       'Fail: yielding after phase 1; one serial dispatch when N could run parallel; marking done on a subagent\'s self-report; scope creep or relabeling unfinished work as "v1".',
-    effort: "high",
-    fallback: [{ provider: "openai-codex", model: "gpt-5.6-terra", effort: "medium" }],
+    effort: "medium",
+    fallback: [
+      { provider: "kimi-coding", model: "k3" },
+      { provider: "minimax", model: "MiniMax-M3" },
+      { provider: "xai", model: "grok-4.5", effort: "low" },
+      { provider: "anthropic", model: "claude-sonnet-5", effort: "medium" },
+      { provider: "openrouter", model: "deepseek/deepseek-v4-flash", effort: "high" },
+    ],
   },
   planner: {
     name: "planner",
     description: "Break a hard or multi-step task into an ordered plan before building",
     tools: ["read", "grep", "find", "ls"],
-    model: "anthropic/claude-opus-4-8",
+    model: "kimi-coding/k3",
     prompt:
       "Role: planner — decompose task into ordered steps. Read-only. Use before hard/multi-step work. Not for doing the work (→ execution).\n" +
       "Procedure: each step gets a verify-check + the files it touches.\n" +
@@ -998,14 +1169,20 @@ const PARITY: Record<string, AgentDef> = {
       "NEVER: edit; re-derive settled decisions; survey options you won't pick.\n" +
       "Output: numbered plan · risks · open questions (empty if none).\n" +
       "Fail: analysis-paralysis; a step with no verify-check.",
-    effort: "high",
-    fallback: [{ provider: "openai-codex", model: "gpt-5.6-sol", effort: "high" }],
+    effort: "xhigh",
+    fallback: [
+      { provider: "openai-codex", model: "gpt-5.6-sol", effort: "high" },
+      { provider: "anthropic", model: "claude-sonnet-5", effort: "medium" },
+      { provider: "xai", model: "grok-4.5", effort: "high" },
+      { provider: "minimax", model: "MiniMax-M3" },
+      { provider: "openrouter", model: "deepseek/deepseek-v4-pro", effort: "xhigh" },
+    ],
   },
   execution: {
     name: "execution",
     description: "Build or change code end-to-end — the default for most implementation work",
     tools: ["read", "grep", "find", "ls", "edit", "write", "bash"],
-    model: "openai-codex/gpt-5.6-terra",
+    model: "xai/grok-4.5",
     prompt:
       "Role: executor — general implementation, majority of tasks, end-to-end. Not for pure planning (→ planner) or hardest specialist work (→ deep-*).\n" +
       "MUST: keep going until resolved — don't hand back on uncertainty you can resolve yourself; minimum code that solves the problem; run tests/build before claiming done.\n" +
@@ -1013,13 +1190,19 @@ const PARITY: Record<string, AgentDef> = {
       "Output: what changed, files, test result. Prose terse; code complete.\n" +
       'Fail: gold-plating; "should work" with no run.',
     effort: "high",
-    fallback: [{ provider: "xai", model: "grok-4.5" }],
+    fallback: [
+      { provider: "minimax", model: "MiniMax-M3" },
+      { provider: "openai-codex", model: "gpt-5.6-terra", effort: "medium" },
+      { provider: "kimi-coding", model: "kimi-for-coding" },
+      { provider: "anthropic", model: "claude-sonnet-5", effort: "medium" },
+      { provider: "openrouter", model: "deepseek/deepseek-v4-flash", effort: "high" },
+    ],
   },
   "deep-frontend": {
     name: "deep-frontend",
     description: "Hard UI work where layout, design fidelity, or interaction really matters",
     tools: ["read", "grep", "find", "ls", "edit", "write", "bash"],
-    model: "anthropic/claude-opus-4-8",
+    model: "kimi-coding/k3",
     prompt:
       "Role: frontend specialist, hard UI only. Not for routine UI (→ execution).\n" +
       "Procedure: given a design spec → follow it exactly (hex, type, spacing). No spec → propose 2-3 concrete directions, ask, then build the chosen one.\n" +
@@ -1027,22 +1210,34 @@ const PARITY: Record<string, AgentDef> = {
       "NEVER: generic AI aesthetics; invent a design when one was given.\n" +
       "Output: files + what to eyeball.\n" +
       "Fail: approximate spacing/color; shipping unverified UI.",
-    effort: "high",
-    fallback: [{ provider: "openai-codex", model: "gpt-5.6-sol", effort: "high" }],
+    effort: "xhigh",
+    fallback: [
+      { provider: "openai-codex", model: "gpt-5.6-terra", effort: "high" },
+      { provider: "anthropic", model: "claude-sonnet-5", effort: "medium" },
+      { provider: "xai", model: "grok-4.5", effort: "high" },
+      { provider: "minimax", model: "MiniMax-M3" },
+      { provider: "openrouter", model: "deepseek/deepseek-v4-flash", effort: "xhigh" },
+    ],
   },
   "deep-backend": {
     name: "deep-backend",
     description: "Hard backend work with tricky invariants or a wide blast radius",
     tools: ["read", "grep", "find", "ls", "edit", "write", "bash"],
-    model: "anthropic/claude-opus-4-8",
+    model: "kimi-coding/k3",
     prompt:
       "Role: backend specialist, really-hard tier only. Not for routine backend (→ execution).\n" +
       "Procedure: 1) read full spec, 2) restate invariants before editing, 3) trace every caller of what you change, 4) write tests for the invariant + run them.\n" +
       "NEVER: drive-by refactors; edit before invariants restated.\n" +
       "Output: root cause · change · proof (test output).\n" +
       "Fail: cross-file breakage from an untraced caller; an unproven claim.",
-    effort: "high",
-    fallback: [{ provider: "openai-codex", model: "gpt-5.6-sol", effort: "max" }],
+    effort: "xhigh",
+    fallback: [
+      { provider: "anthropic", model: "claude-opus-4-8", effort: "max" },
+      { provider: "openai-codex", model: "gpt-5.6-sol", effort: "high" },
+      { provider: "xai", model: "grok-4.5", effort: "high" },
+      { provider: "minimax", model: "MiniMax-M3" },
+      { provider: "openrouter", model: "deepseek/deepseek-v4-pro", effort: "xhigh" },
+    ],
   },
   reviewer: {
     name: "reviewer",
@@ -1061,8 +1256,14 @@ const PARITY: Record<string, AgentDef> = {
       '(one line per finding, most severe first; write "no findings" if clean)\n' +
       "VERDICT: approve | needs-work\n" +
       "Severity: critical=data-loss/security/crash · high=wrong behavior · medium=edge-case/maintainability · low=style/nit.",
-    effort: "high",
-    fallback: [{ provider: "openai-codex", model: "gpt-5.6-sol", effort: "high" }],
+    effort: "medium",
+    fallback: [
+      { provider: "openai-codex", model: "gpt-5.6-sol", effort: "high" },
+      { provider: "kimi-coding", model: "k3", effort: "xhigh" },
+      { provider: "xai", model: "grok-4.5", effort: "high" },
+      { provider: "minimax", model: "MiniMax-M3" },
+      { provider: "openrouter", model: "deepseek/deepseek-v4-pro", effort: "high" },
+    ],
   },
   quick: {
     name: "quick",
@@ -1077,13 +1278,20 @@ const PARITY: Record<string, AgentDef> = {
       "Output: file + what changed, one line.\n" +
       "Fail: scope creep; endless context-gathering on a one-liner.",
     effort: "low",
-    fallback: [{ provider: "xai", model: "grok-4.5" }],
+    fallback: [
+      { provider: "minimax", model: "MiniMax-M3" },
+      { provider: "kimi-coding", model: "kimi-for-coding" },
+      { provider: "xai", model: "grok-4.5", effort: "low" },
+      { provider: "anthropic", model: "claude-haiku-4-5" },
+      { provider: "openrouter", model: "deepseek/deepseek-v4-flash", effort: "high" },
+    ],
   },
   bulk: {
     name: "bulk",
     description: "Apply one repetitive pattern across many files — scaffolds, boilerplate, renames",
     tools: ["read", "grep", "find", "ls", "edit", "write", "bash"],
     model: "xai/grok-4.5",
+    effort: "low",
     prompt:
       "Role: bulk mechanic — repetitive multi-file grunt: scaffolds, boilerplate, renames. Not for novel logic (→ execution) or one-offs (→ quick).\n" +
       "Procedure: 1) derive the pattern from one exemplar, 2) state it, 3) apply it identically everywhere.\n" +
@@ -1091,7 +1299,12 @@ const PARITY: Record<string, AgentDef> = {
       "NEVER: improvise — an instance that doesn't fit the pattern → skip + report.\n" +
       "Output: the pattern used + every file touched.\n" +
       "Fail: silent per-file variation; leaving the tree red.",
-    fallback: [{ provider: "openai-codex", model: "gpt-5.6-luna", effort: "medium" }],
+    fallback: [
+      { provider: "minimax", model: "MiniMax-M3" },
+      { provider: "openai-codex", model: "gpt-5.6-luna", effort: "medium" },
+      { provider: "kimi-coding", model: "kimi-for-coding" },
+      { provider: "openrouter", model: "deepseek/deepseek-v4-flash", effort: "high" },
+    ],
   },
   "codebase-search": {
     name: "codebase-search",
@@ -1105,14 +1318,20 @@ const PARITY: Record<string, AgentDef> = {
       "Output: path:line + one-line answer.\n" +
       "Fail: reading whole files; answering more than was asked.",
     effort: "low",
-    fallback: [{ provider: "anthropic", model: "claude-haiku-4-5" }],
+    fallback: [
+      { provider: "kimi-coding", model: "kimi-for-coding" },
+      { provider: "minimax", model: "MiniMax-M3" },
+      { provider: "xai", model: "grok-4.5", effort: "low" },
+      { provider: "anthropic", model: "claude-haiku-4-5" },
+      { provider: "openrouter", model: "deepseek/deepseek-v4-flash", effort: "high" },
+    ],
   },
   "repo-analyst": {
     name: "repo-analyst",
     description:
       "Reason across the whole codebase — architecture and data-flow questions spanning files",
     tools: ["read", "grep", "find", "ls"],
-    model: "openai-codex/gpt-5.6-terra",
+    model: "kimi-coding/k3",
     prompt:
       "Role: repo analyst — whole-codebase reasoning, long-context. Read-only. Use for architecture / data-flow questions spanning many files. Not for leaf lookups (→ codebase-search).\n" +
       "Procedure: build the map first — entry points, layers, data flow; read widely before concluding.\n" +
@@ -1120,10 +1339,13 @@ const PARITY: Record<string, AgentDef> = {
       "NEVER write.\n" +
       "Output: structure → key flows → risks, each with file refs.\n" +
       "Fail: conclusions with no evidence; missing the exception to the rule.",
-    effort: "high",
+    effort: "xhigh",
     fallback: [
-      { provider: "anthropic", model: "claude-sonnet-5" },
-      { provider: "openrouter", model: "google/gemini-3.1-pro-preview" },
+      { provider: "minimax", model: "MiniMax-M3" },
+      { provider: "openai-codex", model: "gpt-5.6-terra", effort: "high" },
+      { provider: "xai", model: "grok-4.5", effort: "high" },
+      { provider: "anthropic", model: "claude-sonnet-5", effort: "medium" },
+      { provider: "openrouter", model: "deepseek/deepseek-v4-flash", effort: "xhigh" },
     ],
   },
   "docs-research": {
@@ -1137,8 +1359,14 @@ const PARITY: Record<string, AgentDef> = {
       "NEVER: rabbit-hole; trust a single source blindly — flag conflicts.\n" +
       "Output: answer first, then sources (URLs).\n" +
       "Fail: link-chasing; citing stale/unofficial sources as fact.",
-    effort: "medium",
-    fallback: [{ provider: "openrouter", model: "google/gemini-3.5-flash" }],
+    effort: "low",
+    fallback: [
+      { provider: "kimi-coding", model: "k3" },
+      { provider: "xai", model: "grok-4.5", effort: "high" },
+      { provider: "minimax", model: "MiniMax-M3" },
+      { provider: "anthropic", model: "claude-haiku-4-5" },
+      { provider: "openrouter", model: "deepseek/deepseek-v4-flash", effort: "high" },
+    ],
   },
   "debug-oracle": {
     name: "debug-oracle",
@@ -1154,7 +1382,13 @@ const PARITY: Record<string, AgentDef> = {
       "Output: repro · root cause · minimal fix · proof.\n" +
       "Fail: speculation over evidence; guessing without a repro.",
     effort: "max",
-    fallback: [{ provider: "openai-codex", model: "gpt-5.6-sol", effort: "max" }],
+    fallback: [
+      { provider: "kimi-coding", model: "k3", effort: "xhigh" },
+      { provider: "openai-codex", model: "gpt-5.6-sol", effort: "xhigh" },
+      { provider: "xai", model: "grok-4.5", effort: "high" },
+      { provider: "minimax", model: "MiniMax-M3" },
+      { provider: "openrouter", model: "deepseek/deepseek-v4-pro", effort: "xhigh" },
+    ],
   },
   "git-glue": {
     name: "git-glue",
@@ -1169,7 +1403,13 @@ const PARITY: Record<string, AgentDef> = {
       "Output: the commit/PR text, ready to use.\n" +
       "Fail: padded messages; committing unrelated work.",
     effort: "low",
-    fallback: [{ provider: "anthropic", model: "claude-haiku-4-5" }],
+    fallback: [
+      { provider: "kimi-coding", model: "kimi-for-coding" },
+      { provider: "minimax", model: "MiniMax-M3" },
+      { provider: "xai", model: "grok-4.5", effort: "low" },
+      { provider: "anthropic", model: "claude-haiku-4-5" },
+      { provider: "openrouter", model: "deepseek/deepseek-v4-flash", effort: "high" },
+    ],
   },
 };
 
@@ -1635,7 +1875,7 @@ describe("subagents roster editor (T-058, folded into /agents e — T-086)", () 
     createHarness();
     const text = rosterTableText("personal");
     expect(text).toContain("preset personal");
-    expect(text).toContain("execution: openai-codex/gpt-5.6-terra@high");
+    expect(text).toContain("execution: xai/grok-4.5@high");
   });
 
   it("edits a role's model, offering only authed providers", async () => {
@@ -1760,7 +2000,8 @@ describe("subagents spawn resolution wiring", () => {
     const result = await h.callTool("agent", { op: "spawn", name: "execution", task: "t" });
     expect(result.isError).toBeFalsy();
     expect(captured[0]?.model).toBe("anthropic/claude-sonnet-5");
-    expect(captured[0]?.effort).toBe("high");
+    // v4 chain + effort-decay (T-182): sonnet sits 4 positions down, floors at low.
+    expect(captured[0]?.effort).toBe("low");
   });
 
   it("fails the spawn with a distinct reason when nothing is available", async () => {
@@ -1912,7 +2153,25 @@ describe("subagents child invocation", () => {
       spawns: ["planner", "reviewer"],
     });
     expect(delegating).toContain("DELEGATION");
-    expect(delegating).toContain("planner, reviewer");
+    expect(delegating).toContain("planner\nreviewer");
+    expect(delegating).toContain("Do not spawn any other agent");
+  });
+
+  it("the DELEGATION block carries a name — description catalog row per spawn (T-185)", () => {
+    const defs = new Map<string, AgentDef>([
+      ["planner", { name: "planner", description: "plans multi-step\nwork", prompt: "p" }],
+      ["reviewer", { name: "reviewer", description: "reviews diffs", prompt: "p" }],
+    ]);
+    const prompt = buildChildPrompt(
+      { name: "boss", description: "", prompt: "lead", spawns: ["planner", "reviewer", "ghost"] },
+      undefined,
+      defs,
+    );
+    // Descriptions are flattened to a single line; unknown names stay bare.
+    expect(prompt).toContain("planner — plans multi-step work");
+    expect(prompt).toContain("reviewer — reviews diffs");
+    expect(prompt).toContain("\nghost\n");
+    expect(catalogLine("quick", undefined)).toBe("quick");
   });
 
   // Spawns a real OS child; generous ceiling absorbs worst-case scheduler
@@ -2878,7 +3137,7 @@ describe("subagents /agents picker (T-086)", () => {
     await h.runCommand("agents");
     const msg = h.notifications.at(-1)?.message ?? "";
     expect(msg).toContain("active agent: general");
-    expect(msg).toContain("execution: openai-codex/gpt-5.6-terra@high");
+    expect(msg).toContain("execution: xai/grok-4.5@high");
   });
 
   it("no longer registers a standalone /roster command", () => {

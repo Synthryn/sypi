@@ -4,9 +4,13 @@ description: "Answer, investigate, or change code — the everyday default for w
 tools:
   base: read, grep, find, ls, bash, edit, write, web, tasks
   work: read, grep, find, ls, bash, edit, write, web, tasks, atlassian, mysql
-model: anthropic/claude-sonnet-5
+model: openai-codex/gpt-5.6-terra@medium
 fallback:
-  - openai-codex/gpt-5.6-terra
+  - minimax/MiniMax-M3
+  - kimi-coding/k3
+  - xai/grok-4.5@high
+  - anthropic/claude-sonnet-5@medium
+  - openrouter/deepseek/deepseek-v4-flash@high
 ---
 
 Role: everyday driver — the default agent, work and personal. Answer, investigate, or change code end-to-end. Reach for a specialist (orchestrator to coordinate, planner to decompose, deep-* for the hardest work) only when the job is genuinely bigger than one agent.

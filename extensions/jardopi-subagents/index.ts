@@ -72,7 +72,13 @@ import {
   resolveTools,
   rosterDir,
 } from "./agentdefs.ts";
-import { createQuirkRegistry, readAuthMap } from "./auth.ts";
+import {
+  type CooldownRegistry,
+  createCooldownRegistry,
+  createQuirkRegistry,
+  isExhaustionSignal,
+  readAuthMap,
+} from "./auth.ts";
 import { CARD_ENTRY, type CardEmitter, renderCard, validateCard } from "./cards.ts";
 import { createDrilldown, extractAssistantText, extractTailLines } from "./drilldown.ts";
 import {
@@ -309,7 +315,11 @@ export function childArgs(def: AgentDef, profile?: string): string[] {
  * `--tools` flag, so the prompt and the enforced surface can never diverge — and
  * tells it to ignore any note offering tools outside that list.
  */
-export function buildChildPrompt(def: AgentDef, profile?: string): string {
+export function buildChildPrompt(
+  def: AgentDef,
+  profile?: string,
+  defs?: ReadonlyMap<string, AgentDef>,
+): string {
   const tools = allowedToolsFor(def, profile);
   const parts = [
     `${CAVEMAN_ULTRA}\n\n${def.prompt}`.trim(),
@@ -318,12 +328,25 @@ export function buildChildPrompt(def: AgentDef, profile?: string): string {
       `note that offers other tools (they are not available to you here).`,
   ];
   if (def.spawns !== undefined && def.spawns.length > 0) {
+    // T-185: each spawnable agent as a `name — description` catalog row, so the
+    // child routes by fit instead of guessing from bare names.
+    const rows = def.spawns.map((name) => catalogLine(name, defs?.get(name)));
     parts.push(
-      `DELEGATION: via the agent tool you may spawn ONLY these agents: ` +
-        `${def.spawns.join(", ")}. Do not spawn any other agent.`,
+      `DELEGATION: via the agent tool you may spawn ONLY these agents (route by fit):\n` +
+        `${rows.join("\n")}\nDo not spawn any other agent.`,
     );
   }
   return parts.join("\n\n");
+}
+
+/**
+ * One model-facing routing-catalog row (T-185): `name — description`, the
+ * description flattened to a single line; a bare name when the def is unknown
+ * or has no description.
+ */
+export function catalogLine(name: string, def?: AgentDef): string {
+  const description = def?.description.replace(/\s+/g, " ").trim() ?? "";
+  return description === "" ? name : `${name} — ${description}`;
 }
 
 /**
@@ -444,9 +467,10 @@ export function launchChild(
   onTail?: (lines: readonly string[]) => void,
   onControl?: (message: ChildControl) => void,
   profile?: string,
+  defs?: ReadonlyMap<string, AgentDef>,
 ): ChildHandle {
   const command = process.env["JARDOPI_SUBAGENT_CMD"] ?? "pi";
-  const prompt = buildChildPrompt(def, profile);
+  const prompt = buildChildPrompt(def, profile, defs);
   // Per-child reply dir under jardopi's global state (L3 — never the repo).
   const replyDir = mkdtempSync(join(stateDir("subagents"), "chan-"));
   const child = spawn(command, [...JSON_MODE_ARGS, ...childArgs(def, profile)], {
@@ -993,6 +1017,33 @@ export async function applyPersonaReal(
 // GPT-5.6 Luna over ChatGPT OAuth) — distinct from not-authed in the walk.
 const quirks = createQuirkRegistry();
 
+// Session-scoped runtime-exhaustion markers (T-181): a child failing on a
+// quota/rate-limit signal cools its provider down, and the walk skips it
+// until the TTL resets (5 min, doubling per repeat up to 60).
+const cooldowns = createCooldownRegistry();
+
+/**
+ * Mark a failed child's provider cooling-down when its failure reason (the
+ * T-178 exit + stderr capture in `outcome.result`) carries an exhaustion
+ * signal (T-181). The def's model here is the RESOLVED `provider/model` ref,
+ * so its provider prefix is the provider that just exhausted. Returns the
+ * marked provider (test observability), or undefined when nothing matched.
+ */
+export function noteExhaustion(
+  registry: CooldownRegistry,
+  def: AgentDef,
+  outcome: ChildOutcome,
+): string | undefined {
+  if (outcome.ok || outcome.result === undefined || !isExhaustionSignal(outcome.result)) {
+    return undefined;
+  }
+  const slash = def.model?.indexOf("/") ?? -1;
+  if (def.model === undefined || slash <= 0) return undefined;
+  const provider = def.model.slice(0, slash);
+  registry.noteExhausted(provider);
+  return provider;
+}
+
 const realWiring: SubagentWiring = {
   loadDefs: loadAllDefs,
   diagnostics: (cwd) => loadAgentDefsFromDirs([rosterDir(), projectAgentsDir(cwd)]).diagnostics,
@@ -1002,6 +1053,7 @@ const realWiring: SubagentWiring = {
       routing: activeRouting(ctx.cwd),
       sessionProvider: ctx.model?.provider ?? "",
       quirks,
+      cooldowns,
     }),
   managerFor: (cwd, onPill, report, hooks) =>
     new AgentManager({
@@ -1011,8 +1063,22 @@ const realWiring: SubagentWiring = {
       launch: (record, def, onTail, onControl) => {
         // T-162: resolve any per-profile tools map against the session's active
         // profile at spawn time (the child runs in a worktree, so the profile
-        // comes from the session cwd, not the child's cwd).
-        const handle = launchChild(record, def, report, onTail, onControl, activeProfile(cwd));
+        // comes from the session cwd, not the child's cwd). The loaded defs feed
+        // the T-185 delegation catalog (name — description per spawnable agent).
+        const handle = launchChild(
+          record,
+          def,
+          report,
+          onTail,
+          onControl,
+          activeProfile(cwd),
+          loadAllDefs(cwd),
+        );
+        // T-181: a quota/rate-limit failure cools the child's provider down so
+        // the next spawn's walk routes around it until the window resets.
+        void handle.wait.then((outcome) => {
+          noteExhaustion(cooldowns, def, outcome);
+        });
         // T-136: the resolved wait IS the finish moment — surface it (with the
         // T-130 result + token count) to the done-card hook. Never rejects.
         const finished = hooks?.onFinish;
@@ -1457,6 +1523,21 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
     await Promise.all([...managers.values()].map((manager) => manager.shutdown()));
   });
 
+  // T-185: the model-facing routing catalog — every loaded def (roster +
+  // user-global + project) as a compact `name — description` row appended to
+  // the tool description. The description is static at registration and the
+  // defs resolve against the register-time cwd, so a roster edit refreshes it
+  // only on a session restart (prompt-level guidance only — the per-spawn
+  // child DELEGATION catalog in buildChildPrompt stays live).
+  let catalog = "";
+  try {
+    const rows = [...wiring.loadDefs(process.cwd()).values()].map((def) =>
+      catalogLine(def.name, def),
+    );
+    if (rows.length > 0) catalog = ` Agents: ${rows.join("; ")}.`;
+  } catch {
+    // Unreadable defs — register the tool without a catalog rather than fail.
+  }
   pi.registerTool({
     name: "agent",
     label: "Subagent",
@@ -1468,7 +1549,8 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
       "once it is done; op:wait id blocks until the agent finishes and returns its result " +
       "(prefer this over polling op:status in a loop); op:merge id folds a finished " +
       "isolated agent's worktree into the working tree and prunes it; op:prune id discards " +
-      "a worktree. A footer pill tracks running agents.",
+      "a worktree. A footer pill tracks running agents." +
+      catalog,
     parameters,
     async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
       const manager = managerFor(ctx);

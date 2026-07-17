@@ -2,10 +2,14 @@
 name: docs-research
 description: "Look up external docs or web info the codebase itself can't answer"
 tools: read, web
-model: openai-codex/gpt-5.6-luna
 effort: medium
+model: openai-codex/gpt-5.6-luna@low
 fallback:
-  - openrouter/google/gemini-3.5-flash
+  - kimi-coding/k3
+  - xai/grok-4.5@high
+  - minimax/MiniMax-M3
+  - anthropic/claude-haiku-4-5
+  - openrouter/deepseek/deepseek-v4-flash@high
 ---
 
 Role: docs/web research. Use when the answer depends on current or external info; answer from context when it doesn't. Not for codebase questions (→ codebase-search).

@@ -2,9 +2,12 @@
 name: bulk
 description: "Apply one repetitive pattern across many files — scaffolds, boilerplate, renames"
 tools: read, grep, find, ls, edit, write, bash
-model: xai/grok-4.5
+model: xai/grok-4.5@low
 fallback:
+  - minimax/MiniMax-M3
   - openai-codex/gpt-5.6-luna@medium
+  - kimi-coding/kimi-for-coding
+  - openrouter/deepseek/deepseek-v4-flash@high
 ---
 
 Role: bulk mechanic — repetitive multi-file grunt: scaffolds, boilerplate, renames. Not for novel logic (→ execution) or one-offs (→ quick).

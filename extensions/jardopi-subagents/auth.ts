@@ -15,10 +15,11 @@
  */
 import { readFileSync } from "node:fs";
 import { authPath } from "../../core/index.ts";
-import type { FallbackStep } from "./agentdefs.ts";
+import type { EffortLevel, FallbackStep } from "./agentdefs.ts";
 
-/** Tri-state availability. `engine-unavailable` ≠ `not-authed` (see header). */
-export type AuthState = "authed" | "not-authed" | "engine-unavailable";
+/** Availability states. `engine-unavailable` ≠ `not-authed` (see header);
+ * `cooling-down` = authed but runtime-exhausted (quota/429, T-181). */
+export type AuthState = "authed" | "not-authed" | "engine-unavailable" | "cooling-down";
 
 export type RoutingPolicy = "openrouter-last" | "openrouter-direct";
 
@@ -90,6 +91,48 @@ export function createQuirkRegistry(): QuirkRegistry {
   };
 }
 
+/** Cooldown windows (T-181): first strike 5 min, doubling per repeat, cap 60. */
+const COOLDOWN_BASE_MS = 5 * 60_000;
+const COOLDOWN_MAX_MS = 60 * 60_000;
+
+/**
+ * Session-scoped registry of providers observed runtime-exhausted (quota /
+ * rate-limit failures from child runs, T-181). A noted provider is walked past
+ * — with the distinct `cooling-down` reason — until its TTL expires: 5 minutes
+ * on the first strike, doubling per repeat up to 60 minutes. Keys are provider
+ * ids (an exhausted window is a provider-wide condition, not per-model).
+ */
+export interface CooldownRegistry {
+  noteExhausted(key: string): void;
+  isCoolingDown(key: string, now: number): boolean;
+}
+
+export function createCooldownRegistry(clock: () => number = () => Date.now()): CooldownRegistry {
+  const entries = new Map<string, { until: number; strikes: number }>();
+  return {
+    noteExhausted: (key) => {
+      const strikes = (entries.get(key)?.strikes ?? 0) + 1;
+      const ttl = Math.min(COOLDOWN_BASE_MS * 2 ** (strikes - 1), COOLDOWN_MAX_MS);
+      entries.set(key, { until: clock() + ttl, strikes });
+    },
+    isCoolingDown: (key, now) => {
+      const entry = entries.get(key);
+      return entry !== undefined && entry.until > now;
+    },
+  };
+}
+
+/**
+ * Does a child's failure text look like quota/rate-limit exhaustion (T-181)?
+ * Matched against the captured failure reason (exit + stderr tail, T-178).
+ */
+export function isExhaustionSignal(text: string): boolean {
+  const lower = text.toLowerCase();
+  return ["429", "rate limit", "quota", "exhausted", "insufficient"].some((signal) =>
+    lower.includes(signal),
+  );
+}
+
 /** Stable `provider/model` key for one step. */
 export function stepKey(step: FallbackStep): string {
   return `${step.provider ?? "?"}/${step.model}`;
@@ -101,11 +144,13 @@ export function stepAvailability(
   auth: AuthMap,
   now: number,
   quirks?: QuirkRegistry,
+  cooldowns?: CooldownRegistry,
 ): AuthState {
   if (quirks?.isEngineUnavailable(stepKey(step)) === true) return "engine-unavailable";
   if (step.provider === undefined || !providerAuthed(step.provider, auth, now)) {
     return "not-authed";
   }
+  if (cooldowns?.isCoolingDown(step.provider, now) === true) return "cooling-down";
   return "authed";
 }
 
@@ -121,14 +166,39 @@ export interface WalkResult {
 }
 
 /**
+ * Effort-decay ladder (rule 3, docs/subagent-routing-v4.md). Efforts below the
+ * ladder (off/minimal) are already cheaper than the floor and never touched.
+ */
+const EFFORT_DECAY: readonly EffortLevel[] = ["max", "xhigh", "high", "medium", "low"];
+
+/** Drop an effort `positions` levels down the decay ladder, floored at low. */
+export function decayEffort(effort: EffortLevel, positions: number): EffortLevel {
+  const index = EFFORT_DECAY.indexOf(effort);
+  if (index === -1 || positions <= 0) return effort;
+  return EFFORT_DECAY[Math.min(index + positions, EFFORT_DECAY.length - 1)] ?? effort;
+}
+
+/**
  * Walk primary → fallback chain, routing-policy aware: `openrouter-last`
  * (personal) defers every OpenRouter step until all sub providers are
  * exhausted — subs before money; `openrouter-direct` (work) keeps the given
  * order. Returns undefined when nothing is available.
+ *
+ * Effort-decay (T-182, rule 3): a chosen step that FELL below the walked
+ * order's first position has its explicit effort dropped one ladder level per
+ * position fallen (max→xhigh→high→medium→low, floor low) — fallback providers
+ * absorb overflow, so don't compound their quota drain. A step with no
+ * explicit effort is never given one; the input steps are never mutated.
  */
 export function walkFallback(
   steps: readonly FallbackStep[],
-  options: { auth: AuthMap; routing: RoutingPolicy; now?: number; quirks?: QuirkRegistry },
+  options: {
+    auth: AuthMap;
+    routing: RoutingPolicy;
+    now?: number;
+    quirks?: QuirkRegistry;
+    cooldowns?: CooldownRegistry;
+  },
 ): WalkResult | undefined {
   const now = options.now ?? Date.now();
   const ordered =
@@ -140,8 +210,14 @@ export function walkFallback(
       : [...steps];
   const skipped: WalkSkip[] = [];
   for (const step of ordered) {
-    const state = stepAvailability(step, options.auth, now, options.quirks);
-    if (state === "authed") return { step, skipped };
+    const state = stepAvailability(step, options.auth, now, options.quirks, options.cooldowns);
+    if (state === "authed") {
+      const chosen =
+        skipped.length > 0 && step.effort !== undefined
+          ? { ...step, effort: decayEffort(step.effort, skipped.length) }
+          : step;
+      return { step: chosen, skipped };
+    }
     skipped.push({ step, state });
   }
   return undefined;

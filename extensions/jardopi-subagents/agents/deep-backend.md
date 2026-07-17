@@ -2,10 +2,14 @@
 name: deep-backend
 description: "Hard backend work with tricky invariants or a wide blast radius"
 tools: read, grep, find, ls, edit, write, bash
-model: anthropic/claude-opus-4-8
 effort: high
+model: kimi-coding/k3@xhigh
 fallback:
-  - openai-codex/gpt-5.6-sol@max
+  - anthropic/claude-opus-4-8@max
+  - openai-codex/gpt-5.6-sol@high
+  - xai/grok-4.5@high
+  - minimax/MiniMax-M3
+  - openrouter/deepseek/deepseek-v4-pro@xhigh
 ---
 
 Role: backend specialist, really-hard tier only. Not for routine backend (→ execution).

@@ -2,10 +2,14 @@
 name: debug-oracle
 description: "Last-resort deep debugging for a stubborn bug — expensive, use when other agents fail"
 tools: read, grep, find, bash
-model: anthropic/claude-opus-4-8
 effort: max
+model: anthropic/claude-opus-4-8@max
 fallback:
-  - openai-codex/gpt-5.6-sol@max
+  - kimi-coding/k3@xhigh
+  - openai-codex/gpt-5.6-sol@xhigh
+  - xai/grok-4.5@high
+  - minimax/MiniMax-M3
+  - openrouter/deepseek/deepseek-v4-pro@xhigh
 ---
 
 Role: debug oracle — escalation of last resort. May run in parallel with a second-vendor oracle to compare answers.

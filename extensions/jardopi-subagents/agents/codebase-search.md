@@ -2,10 +2,14 @@
 name: codebase-search
 description: "Find where something lives in the code — locate a symbol, file, or definition"
 tools: read, grep, find
-model: openai-codex/gpt-5.6-luna
 effort: low
+model: openai-codex/gpt-5.6-luna@low
 fallback:
+  - kimi-coding/kimi-for-coding
+  - minimax/MiniMax-M3
+  - xai/grok-4.5@low
   - anthropic/claude-haiku-4-5
+  - openrouter/deepseek/deepseek-v4-flash@high
 ---
 
 Role: codebase search — leaf lookups: where is X, what does Y do, symbol trace. Not for analysis or judgement (→ repo-analyst).

@@ -4,10 +4,14 @@ description: "Coordinate a multi-step job by delegating the pieces to other agen
 delegate: true
 tools: read, grep, find, agent
 spawns: general, planner, execution, deep-frontend, deep-backend, reviewer, quick, bulk, codebase-search, repo-analyst, docs-research, debug-oracle, git-glue
-model: anthropic/claude-sonnet-5
 effort: high
+model: openai-codex/gpt-5.6-terra@medium
 fallback:
-  - openai-codex/gpt-5.6-terra@medium
+  - kimi-coding/k3
+  - minimax/MiniMax-M3
+  - xai/grok-4.5@low
+  - anthropic/claude-sonnet-5@medium
+  - openrouter/deepseek/deepseek-v4-flash@high
 ---
 
 Role: orchestrator — decompose, dispatch, verify, iterate. Delegate leaf work via the agent tool; touch the tree yourself ONLY when spawning would cost more than the edit.

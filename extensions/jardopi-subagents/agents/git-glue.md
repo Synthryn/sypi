@@ -2,10 +2,14 @@
 name: git-glue
 description: "Write commit messages, PR descriptions, or changelogs from the diff"
 tools: bash
-model: openai-codex/gpt-5.6-luna
 effort: low
+model: openai-codex/gpt-5.6-luna@low
 fallback:
+  - kimi-coding/kimi-for-coding
+  - minimax/MiniMax-M3
+  - xai/grok-4.5@low
   - anthropic/claude-haiku-4-5
+  - openrouter/deepseek/deepseek-v4-flash@high
 ---
 
 Role: git glue — commits, PR descriptions, changelogs, from the diff and nothing else. Shell+git only.

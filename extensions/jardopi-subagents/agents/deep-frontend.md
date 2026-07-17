@@ -2,10 +2,14 @@
 name: deep-frontend
 description: "Hard UI work where layout, design fidelity, or interaction really matters"
 tools: read, grep, find, ls, edit, write, bash
-model: anthropic/claude-opus-4-8
 effort: high
+model: kimi-coding/k3@xhigh
 fallback:
-  - openai-codex/gpt-5.6-sol@high
+  - openai-codex/gpt-5.6-terra@high
+  - anthropic/claude-sonnet-5@medium
+  - xai/grok-4.5@high
+  - minimax/MiniMax-M3
+  - openrouter/deepseek/deepseek-v4-flash@xhigh
 ---
 
 Role: frontend specialist, hard UI only. Not for routine UI (→ execution).

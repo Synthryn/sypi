@@ -27,6 +27,7 @@ import {
 } from "./agentdefs.ts";
 import {
   type AuthMap,
+  type CooldownRegistry,
   type QuirkRegistry,
   type RoutingPolicy,
   stepAvailability,
@@ -446,6 +447,8 @@ export interface ResolveOptions {
   /** Provider of the model running THIS session (drives the reviewer rule). */
   sessionProvider: string;
   quirks?: QuirkRegistry;
+  /** Runtime-exhaustion registry (T-181): cooling-down providers are skipped. */
+  cooldowns?: CooldownRegistry;
   now?: number;
 }
 
@@ -521,6 +524,7 @@ export function resolveSpawnDef(def: AgentDef, options: ResolveOptions): AgentDe
     routing: options.routing,
     now,
     ...(options.quirks !== undefined ? { quirks: options.quirks } : {}),
+    ...(options.cooldowns !== undefined ? { cooldowns: options.cooldowns } : {}),
   });
   let chosen = walked?.step;
   if (chosen === undefined) {
@@ -529,7 +533,8 @@ export function resolveSpawnDef(def: AgentDef, options: ResolveOptions): AgentDe
     if (collapse !== undefined) {
       const step: FallbackStep = { provider: "anthropic", model: collapse };
       if (def.effort !== undefined) step.effort = def.effort;
-      if (stepAvailability(step, options.auth, now, options.quirks) === "authed") chosen = step;
+      if (stepAvailability(step, options.auth, now, options.quirks, options.cooldowns) === "authed")
+        chosen = step;
     }
   }
   if (chosen === undefined) {
@@ -538,7 +543,7 @@ export function resolveSpawnDef(def: AgentDef, options: ResolveOptions): AgentDe
     const backstop = openrouterBackstop(def);
     if (
       backstop !== undefined &&
-      stepAvailability(backstop, options.auth, now, options.quirks) === "authed"
+      stepAvailability(backstop, options.auth, now, options.quirks, options.cooldowns) === "authed"
     ) {
       chosen = backstop;
     }
@@ -547,7 +552,8 @@ export function resolveSpawnDef(def: AgentDef, options: ResolveOptions): AgentDe
     // Truly nothing authed (OpenRouter included) — the original error stands.
     const reasons = steps
       .map(
-        (step) => `${stepKey(step)}: ${stepAvailability(step, options.auth, now, options.quirks)}`,
+        (step) =>
+          `${stepKey(step)}: ${stepAvailability(step, options.auth, now, options.quirks, options.cooldowns)}`,
       )
       .join(", ");
     return `no available provider for agent "${def.name}" — ${reasons}`;

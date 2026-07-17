@@ -2,10 +2,14 @@
 name: execution
 description: "Build or change code end-to-end — the default for most implementation work"
 tools: read, grep, find, ls, edit, write, bash
-model: openai-codex/gpt-5.6-terra
 effort: high
+model: xai/grok-4.5@high
 fallback:
-  - xai/grok-4.5
+  - minimax/MiniMax-M3
+  - openai-codex/gpt-5.6-terra@medium
+  - kimi-coding/kimi-for-coding
+  - anthropic/claude-sonnet-5@medium
+  - openrouter/deepseek/deepseek-v4-flash@high
 ---
 
 Role: executor — general implementation, majority of tasks, end-to-end. Not for pure planning (→ planner) or hardest specialist work (→ deep-*).
