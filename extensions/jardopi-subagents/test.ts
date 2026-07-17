@@ -65,7 +65,7 @@ import {
   PERM_REPLY,
   PERM_REQUEST,
 } from "./channel.ts";
-import { extractAssistantText } from "./drilldown.ts";
+import { extractAssistantText, TAIL_BULLET } from "./drilldown.ts";
 import {
   ALIAS_MODELS,
   enforceReviewerRule,
@@ -4037,6 +4037,16 @@ describe("subagents live summary (T-130)", () => {
     const summary = manager.status("agent-1")?.summary ?? "";
     expect(summary.length).toBe(48);
     expect(summary.endsWith("…")).toBe(true);
+  });
+
+  it("counts bulleted tail lines as tool calls, ignoring plain text lines", async () => {
+    const fake = fakeManagerDeps();
+    const manager = new AgentManager(fake.deps);
+    await manager.spawn(parseAgentDef(DEF_MD, "reviewer"), "t");
+    expect(manager.status("agent-1")?.toolCalls ?? 0).toBe(0);
+    manager.appendTail("agent-1", [`${TAIL_BULLET} Read manager.ts`, "some assistant text"]);
+    manager.appendTail("agent-1", [`${TAIL_BULLET} Edit widget.ts`]);
+    expect(manager.status("agent-1")?.toolCalls).toBe(2);
   });
 
   it("finish stores the result and summarizes its first line", async () => {

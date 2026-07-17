@@ -32,7 +32,7 @@ import type { AgentRecord } from "./manager.ts";
 import { type Fg, formatElapsed, statusColor, statusGlyph, statusLabel } from "./widget.ts";
 
 /** nf-fa chevron-right (U+F054) — the tail's tool-action bullet. */
-const TAIL_BULLET = "";
+export const TAIL_BULLET = "";
 /** Longest single tail/task line kept; the render clamp trims further. */
 const MAX_LINE = 100;
 /** Tail rows shown in the detail panel (newest last). */

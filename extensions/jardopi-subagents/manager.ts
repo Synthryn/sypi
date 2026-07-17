@@ -17,6 +17,7 @@ import {
   permReply,
   type PermQuery,
 } from "./channel.ts";
+import { TAIL_BULLET } from "./drilldown.ts";
 
 export type AgentStatus = "running" | "needs-approval" | "done" | "failed";
 
@@ -57,6 +58,10 @@ export interface AgentRecord {
   finishedAt?: number;
   /** Rolling readable activity (recent tool calls / text) fed by the launcher. */
   tail?: string[];
+  /** Running count of tool calls the child has made (bulleted tail lines) — the
+   *  widget's live throughput signal next to elapsed. Display-only; counted
+   *  before the tail is capped so it stays accurate across the TAIL_MAX window. */
+  toolCalls?: number;
   /** The child's captured final assistant text (bounded), set on finish (T-130). */
   result?: string;
 }
@@ -353,6 +358,11 @@ export class AgentManager {
     const record = this.records.get(id);
     if (record === undefined) return;
     this.beat(record);
+    // A bulleted line IS one tool call (extractTailLines emits `<bullet> name …`
+    // per call). Count here, before the cap below can drop older lines, so the
+    // total survives the TAIL_MAX window.
+    const calls = lines.filter((l) => l.startsWith(TAIL_BULLET)).length;
+    if (calls > 0) record.toolCalls = (record.toolCalls ?? 0) + calls;
     record.tail ??= [];
     record.tail.push(...lines);
     if (record.tail.length > TAIL_MAX) {

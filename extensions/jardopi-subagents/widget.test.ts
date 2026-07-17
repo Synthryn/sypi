@@ -44,6 +44,25 @@ describe("renderWidget", () => {
     expect(untag(line)).toContain("editing manager.ts");
   });
 
+  it("appends the tool-call count once the child has made one", () => {
+    const line = renderWidget([rec({ toolCalls: 8 })], 12_000, fg)[0] ?? "";
+    expect(untag(line)).toContain("12s");
+    expect(untag(line)).toContain("8"); // count next to elapsed
+    // The tool glyph must be a Nerd Font private-use codepoint, not a dingbat.
+    const glyph = [...untag(line)].find((c) => {
+      const cp = c.codePointAt(0) ?? 0;
+      return cp >= 0xe000 && cp <= 0xf8ff;
+    });
+    expect(glyph).toBeDefined();
+  });
+
+  it("omits the tool count until the child has called a tool", () => {
+    const zero = untag(renderWidget([rec({ toolCalls: 0 })], 12_000, fg)[0] ?? "");
+    const unset = untag(renderWidget([rec({})], 12_000, fg)[0] ?? "");
+    // No trailing count separator beyond the label · elapsed pair.
+    expect(zero).toBe(unset);
+  });
+
   it("shows only active agents, dropping done/failed", () => {
     const lines = renderWidget(
       [

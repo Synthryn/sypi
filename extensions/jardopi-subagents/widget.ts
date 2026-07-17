@@ -41,6 +41,9 @@ const STATUS_LABEL: Record<AgentStatus, string> = {
   failed: "failed",
 };
 
+/** nf-fa wrench (U+F0AD) — the tool-call throughput glyph next to elapsed. */
+const TOOL_GLYPH = "";
+
 /** Rows past this collapse into a `+N more` line so the widget stays short. */
 const MAX_ROWS = 5;
 /** A finished agent lingers in the widget this long after settling, then quiets
@@ -118,7 +121,14 @@ export function renderWidget(records: readonly AgentRecord[], now: number, fg: F
     const name = fg(color, r.name.padEnd(nameWidth));
     // A finished agent freezes its run duration at settle; an active one counts up.
     const endMs = isActive(r.status) ? now : (r.finishedAt ?? now);
-    const meta = fg("dim", `${STATUS_LABEL[r.status]} · ${formatElapsed(endMs - r.startedAt)}`);
+    // `running · 12s · 8⟨wrench⟩` — append the tool count once the child has made
+    // one, so an idle-just-spawned row stays clean.
+    const calls = r.toolCalls ?? 0;
+    const tools = calls > 0 ? ` · ${calls}${TOOL_GLYPH}` : "";
+    const meta = fg(
+      "dim",
+      `${STATUS_LABEL[r.status]} · ${formatElapsed(endMs - r.startedAt)}${tools}`,
+    );
     const summary = r.summary === "" ? "" : fg("dim", `· ${r.summary}`);
     return `${glyph} ${name}  ${meta}  ${summary}`.trimEnd();
   });
