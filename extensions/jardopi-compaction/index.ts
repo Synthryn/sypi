@@ -7,8 +7,18 @@
  * compaction loops (C1f), and tool-result truncation that trims huge outputs
  * before they hit the context (C1h). C1d/e/g deferred.
  */
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { activeProfile, readProfile } from "../../core/index.ts";
+import { Type } from "typebox";
+import { activeProfile, contextFillPercent, readProfile, stateDir } from "../../core/index.ts";
+import {
+  type CompactionRulesFile,
+  EMPTY_RULES,
+  resolveCompactionRule,
+  ruleTriggers,
+  validateRulesFile,
+} from "./rules.ts";
 
 /** Component flags — the pieces share the compaction path, so they live here. Code-default fallbacks. */
 const AUTO_COMPACT_ENABLED: boolean = true;
@@ -28,6 +38,58 @@ const BREAKER_WINDOW_MS = 120_000;
 const COMPACT_INSTRUCTIONS =
   "Preserve the current goal, recent decisions, file paths, and unfinished work; " +
   "summarize older exchanges tersely.";
+
+/** T-190: fill percent at which the model gets ONE self-compact nudge (below the auto cut). */
+export const NUDGE_PERCENT = 85;
+/** The session-entry customType of the one-time self-compact nudge (L1 contract). */
+export const NUDGE_TYPE = "jardopi.compaction.nudge";
+/** The nudge body injected once into model context (never repeated per-N%). */
+const NUDGE_TEXT =
+  "Context is ~85% full. At a natural stopping point — between tasks, after " +
+  "finishing a step — call the `compact` tool to summarize-from-here so nothing " +
+  "in-flight is clipped. Ignore this if you are mid-task; a hard backstop will " +
+  "compact automatically if it fills further.";
+
+/** Where the per-model rule engine reads its config (L3: `jardopi/compaction.json`). */
+function rulesFilePath(): string {
+  return join(stateDir("."), "compaction.json");
+}
+
+/** Seed an empty `compaction.json` (write-if-absent; a hand-edit is never clobbered). */
+function seedRulesFile(): void {
+  const path = rulesFilePath();
+  if (!existsSync(path)) writeFileSync(path, `${JSON.stringify(EMPTY_RULES, null, 2)}\n`);
+}
+
+/**
+ * Load + validate the whole rule file. A missing file is the safe default (no
+ * rules); a present-but-malformed file also falls back to no rules and flags
+ * `invalid` so the caller can surface a startup diagnostic (Part 1.5 §5).
+ */
+export function loadCompactionRules(): { file: CompactionRulesFile; invalid: boolean } {
+  const path = rulesFilePath();
+  let raw: string;
+  try {
+    raw = readFileSync(path, "utf8");
+  } catch {
+    return { file: EMPTY_RULES, invalid: false };
+  }
+  try {
+    const validated = validateRulesFile(JSON.parse(raw));
+    if (validated !== undefined) return { file: validated, invalid: false };
+  } catch {
+    // present but unparseable — fall through to the safe default + diagnostic
+  }
+  return { file: EMPTY_RULES, invalid: true };
+}
+
+/** The self-compact tool the model triggers at a natural boundary (T-190). */
+const COMPACT_TOOL_PARAMS = Type.Object({
+  op: Type.Literal("now", { description: "Compact now: summarize the conversation-so-far." }),
+  instructions: Type.Optional(
+    Type.String({ description: "Optional custom guidance for what the summary must keep." }),
+  ),
+});
 
 /** C1a — pure threshold check. */
 export function shouldCompact(tokens: number, contextWindow: number, threshold: number): boolean {
@@ -94,18 +156,74 @@ export default function (pi: ExtensionAPI): void {
   );
   /** True between our compact() call and the next session_compact event. */
   let compactionPending = false;
+  /** T-190: whether the one-time ~85% nudge has already fired this fill cycle. */
+  let nudged = false;
+  /** Per-model rule engine (T-190), loaded on session_start; empty until then. */
+  let rules: CompactionRulesFile = loadCompactionRules().file;
 
-  // C1a/C1b/C1c/C1f — check usage before each LLM call.
+  pi.on("session_start", (_event, ctx) => {
+    seedRulesFile();
+    const loaded = loadCompactionRules();
+    rules = loaded.file;
+    if (loaded.invalid) {
+      ctx.ui.notify(
+        "jardopi-compaction: compaction.json is malformed — using no per-model rules",
+        "warning",
+      );
+    }
+  });
+
+  // T-190: the model self-triggers a summarize-from-here at its own boundary.
+  pi.registerTool({
+    name: "compact",
+    label: "Compact",
+    description:
+      "Summarize the conversation-so-far and free context. Call at a natural stopping " +
+      "point (between tasks, after a step) when the context-fill % runs high — you pick " +
+      "the boundary, so nothing in-flight is clipped mid-task.",
+    parameters: COMPACT_TOOL_PARAMS,
+    async execute(_id, params, _signal, _onUpdate, ctx) {
+      const custom =
+        params.instructions !== undefined && params.instructions.trim() !== ""
+          ? params.instructions.trim()
+          : COMPACT_INSTRUCTIONS;
+      compactionPending = true;
+      nudged = false;
+      summarizeFromHere(ctx, custom);
+      return { content: [{ type: "text", text: "compaction started" }], details: undefined };
+    },
+  });
+
+  // C1a/C1b/C1c/C1f — check usage before each LLM call. The auto cut point is
+  // the per-model rule (first-match: exact > regex > version), falling back to
+  // the profile/code threshold; the ~85% nudge (T-190) fires once BELOW that cut.
   pi.on("context", (_event, ctx) => {
     if (!autoCompactEnabled) return;
     const usage = ctx.getContextUsage();
     if (usage === undefined || usage.tokens === null) return;
-    if (!shouldCompact(usage.tokens, usage.contextWindow, compactThreshold)) {
-      // Usage dropped back under the threshold — clean slate (C1f reset).
+    const rule = resolveCompactionRule(rules.rules, ctx.model?.id ?? "");
+    const triggers = ruleTriggers(usage.tokens, usage.contextWindow, rule, compactThreshold);
+    if (!triggers) {
+      // Below the auto cut. Fire ONE late-zone nudge (~85%), reset once fill
+      // drops back under the zone so a later re-fill can nudge again.
+      const percent = contextFillPercent(usage) ?? 0;
+      if (percent < NUDGE_PERCENT) {
+        nudged = false;
+      } else if (!nudged && !compactionPending) {
+        nudged = true;
+        pi.sendMessage({
+          customType: NUDGE_TYPE,
+          content: NUDGE_TEXT,
+          display: false,
+          details: undefined,
+        });
+      }
       breaker.reset();
       compactionPending = false;
       return;
     }
+    // At/over the auto cut — the hard backstop path. Allow a fresh nudge after.
+    nudged = false;
     const now = Date.now();
     if (breaker.tripped(now)) return;
     const emergency = shouldCompact(usage.tokens, usage.contextWindow, emergencyThreshold);

@@ -5,12 +5,25 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ExtensionContext, ExtensionUIContext, Theme } from "@earendil-works/pi-coding-agent";
 import {
+  cacheHitPercent,
   clampLines,
+  contextFillLevel,
+  contextFillPercent,
   visibleWidth,
   writeProfile,
   writeState,
   type ProviderUsage,
+  type SessionTotals,
 } from "../../core/index.ts";
+import {
+  gateTps,
+  MAX_PLAUSIBLE_TPS,
+  modelTpsCap,
+  sanitizeTps,
+  STALL_MS,
+  TempoLedger,
+  TPS_NONE,
+} from "./tempo.ts";
 import statusline, {
   bar,
   barCells,
@@ -46,8 +59,11 @@ import statusline, {
   usageColor,
   warningsRow,
   WORKING_FRAME_TOKENS,
+  formatDuration,
+  tempoSpans,
   type HudState,
   type HudStyle,
+  type HudTempo,
   type Span,
   type SysReaders,
 } from "./index.ts";
@@ -1208,5 +1224,146 @@ describe("jardopi-statusline extension wiring", () => {
     expect(second).toBe(first);
     expect(readFileSync(second, "utf8")).toBe("hand-edited"); // never clobbered
     expect(asset).not.toBe("hand-edited");
+  });
+});
+
+// ── T-192: TPS + TTFT tempo ledger ──────────────────────────────────────────
+
+/** Feed a synthetic update stream: one sample per (gapMs, cumulativeOutput). */
+function feed(
+  ledger: TempoLedger,
+  updates: Array<{ gap: number; output: number }>,
+  start = 1000,
+): void {
+  ledger.turnStart(start);
+  ledger.messageStart(start);
+  let t = start;
+  for (const u of updates) {
+    t += u.gap;
+    ledger.messageUpdate(u.output, t);
+  }
+}
+
+const noCap = (): undefined => undefined;
+
+describe("tempo ledger (T-192)", () => {
+  it("primary branch: ≥5 stall-free updates yield pure gen speed", () => {
+    const ledger = new TempoLedger();
+    // 5 updates, 10 tokens each 100ms apart → 400ms window, 40 tokens → 100 tok/s.
+    feed(ledger, [
+      { gap: 100, output: 10 },
+      { gap: 100, output: 20 },
+      { gap: 100, output: 30 },
+      { gap: 100, output: 40 },
+      { gap: 100, output: 50 },
+    ]);
+    const r = ledger.tps("claude-x", noCap);
+    expect(r.tps).toBeCloseTo(100, 0);
+    expect(r.learnable).toBe(true);
+    expect(r.ttftMs).toBe(100); // first update 100ms after turn start
+  });
+
+  it("fallback branch: 2 updates over ≥200ms under-estimate over the full window", () => {
+    const ledger = new TempoLedger();
+    feed(ledger, [
+      { gap: 100, output: 50 },
+      { gap: 300, output: 110 },
+    ]);
+    const r = ledger.tps("claude-x", noCap);
+    // 60 tokens over 300ms window = 200 tok/s (fallback still reports it).
+    expect(r.tps).toBeCloseTo(200, 0);
+  });
+
+  it("degrades to `—` when the host buffers updates into one lump", () => {
+    const ledger = new TempoLedger();
+    feed(ledger, [{ gap: 300, output: 500 }]); // single update = no window
+    const r = ledger.tps("claude-x", noCap);
+    expect(r.tps).toBeUndefined();
+    expect(ledger.ttftMs()).toBe(300);
+  });
+
+  it("a stall breaks the primary branch (falls back to full window)", () => {
+    const gate = gateTps(
+      [
+        { at: 0, produced: 10 },
+        { at: 100, produced: 20 },
+        { at: 200, produced: 30 },
+        { at: 300, produced: 40 },
+        { at: 400, produced: 50 },
+      ],
+      1, // one stall recorded
+    );
+    expect(gate.branch).toBe("fallback");
+  });
+
+  it("caps + sanity: clamps to the model cap, nulls the implausible", () => {
+    expect(sanitizeTps(500, 400)).toBe(400); // clamp to cap
+    expect(sanitizeTps(120, 400)).toBe(120); // under cap
+    expect(sanitizeTps(MAX_PLAUSIBLE_TPS + 1, undefined)).toBeUndefined(); // glitch → null
+    expect(modelTpsCap("claude-3.5")).toBe(400);
+    expect(modelTpsCap("unknown-model")).toBeUndefined();
+  });
+
+  it("a tool-call turn is not learnable (clamped, never cap-setting)", () => {
+    const ledger = new TempoLedger();
+    feed(ledger, [
+      { gap: 100, output: 10 },
+      { gap: 100, output: 20 },
+      { gap: 100, output: 30 },
+      { gap: 100, output: 40 },
+      { gap: 100, output: 50 },
+    ]);
+    ledger.markToolCall();
+    expect(ledger.tps("claude-x", noCap).learnable).toBe(false);
+  });
+
+  it("STALL_MS threshold is respected across the window", () => {
+    const ledger = new TempoLedger();
+    ledger.turnStart(0);
+    ledger.messageStart(0);
+    ledger.messageUpdate(10, 100);
+    ledger.messageUpdate(20, 100 + STALL_MS + 1); // this gap is a stall
+    expect(ledger.tps("m", () => undefined).learnable).toBe(false);
+  });
+
+  it("renders `ttft … · gen …` and `—` for missing halves", () => {
+    const withBoth: HudTempo = { ttftMs: 420, tps: 78 };
+    expect(
+      tempoSpans(withBoth)
+        .map((s) => s.text)
+        .join(""),
+    ).toBe("ttft 420ms · gen 78 tok/s");
+    const none: HudTempo = { tps: TPS_NONE };
+    expect(
+      tempoSpans(none)
+        .map((s) => s.text)
+        .join(""),
+    ).toBe(`ttft ${TPS_NONE} · gen ${TPS_NONE}`);
+    expect(formatDuration(420)).toBe("420ms");
+    expect(formatDuration(1500)).toBe("1.5s");
+  });
+});
+
+// ── T-194: session token counter + cache-hit-rate ───────────────────────────
+
+describe("session counter + cache-hit (T-194)", () => {
+  const totals: SessionTotals = { input: 100, output: 40, cacheRead: 300, cacheWrite: 100 };
+
+  it("computes CH% = cacheRead / (input + cacheRead + cacheWrite)", () => {
+    // 300 / (100 + 300 + 100) = 60%.
+    expect(cacheHitPercent(totals)).toBeCloseTo(60, 5);
+    expect(cacheHitPercent(undefined)).toBeUndefined();
+    expect(cacheHitPercent({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0 })).toBeUndefined();
+  });
+
+  it("shares the context-fill helper: >70 warn, >90 red", () => {
+    expect(contextFillLevel(50)).toBe("ok");
+    expect(contextFillLevel(70)).toBe("warn");
+    expect(contextFillLevel(90)).toBe("red");
+    expect(contextColor(50)).toBe("success");
+    expect(contextColor(75)).toBe("warning");
+    expect(contextColor(95)).toBe("error");
+    expect(contextFillPercent({ tokens: 850, contextWindow: 1000, percent: null })).toBeCloseTo(85);
+    expect(contextFillPercent(undefined)).toBeUndefined();
   });
 });

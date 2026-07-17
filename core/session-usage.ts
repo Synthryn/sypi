@@ -56,6 +56,19 @@ export function sessionTotals(entries: readonly unknown[]): SessionTotals | unde
 }
 
 /**
+ * Cache-hit rate for a session: cached-read tokens over all input-side tokens
+ * (uncached input + cache reads + cache writes). Undefined when there is no
+ * input-side traffic yet. The single source of the statusline's `cache N%`
+ * (T-194) — omitting `cacheWrite` from the denominator overstates the rate.
+ */
+export function cacheHitPercent(totals: SessionTotals | undefined): number | undefined {
+  if (totals === undefined) return undefined;
+  const inputSide = totals.input + totals.cacheRead + totals.cacheWrite;
+  if (inputSide <= 0) return undefined;
+  return (totals.cacheRead / inputSide) * 100;
+}
+
+/**
  * Session cost counting only API-billed turns. OAuth (subscription) turns
  * contribute $0; every other turn sums `usage.cost.total`. Read-side filter —
  * persisted usage is never mutated.

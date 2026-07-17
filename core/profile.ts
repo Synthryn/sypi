@@ -61,6 +61,8 @@ export interface Profile {
   };
   /** rtk proxy tunables (jardopi-rtk; unset fields fall back to its code defaults). */
   rtk?: { bypassPrefix?: string; binary?: string };
+  /** Statusline display toggles (jardopi-statusline). `tempo` = the TTFT/TPS tempo ledger, off by default (T-192). */
+  statusline?: { tempo?: boolean };
   /** Input-cleaning tunables (jardopi-inclean; ANSI-strip is always on, this gates filler-compress, default on). */
   inclean?: { filler?: boolean };
   /** Prompt-cache break attribution (jardopi-anthropic-billing; off unless explicitly true, T-188). */
@@ -92,6 +94,10 @@ const RTK_SCHEMA = Type.Object({
   binary: Type.Optional(Type.String()),
 });
 
+const STATUSLINE_SCHEMA = Type.Object({
+  tempo: Type.Optional(Type.Boolean()),
+});
+
 const INCLEAN_SCHEMA = Type.Object({
   filler: Type.Optional(Type.Boolean()),
 });
@@ -114,6 +120,7 @@ const PROFILE_BODY_SCHEMA = Type.Object({
   bashTimeout: Type.Optional(BASH_TIMEOUT_SCHEMA),
   compaction: Type.Optional(COMPACTION_SCHEMA),
   rtk: Type.Optional(RTK_SCHEMA),
+  statusline: Type.Optional(STATUSLINE_SCHEMA),
   inclean: Type.Optional(INCLEAN_SCHEMA),
   cacheAttribution: Type.Optional(Type.Boolean()),
 });

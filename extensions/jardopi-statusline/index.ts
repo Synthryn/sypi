@@ -25,9 +25,10 @@
  * subagent usage, ultracode) is read from session entries only (L1).
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { cpus, freemem, homedir, loadavg, totalmem } from "node:os";
 import { basename, join, sep } from "node:path";
+import { performance } from "node:perf_hooks";
 import { fileURLToPath } from "node:url";
 import type {
   ExtensionAPI,
@@ -40,7 +41,9 @@ import { VERSION } from "@earendil-works/pi-coding-agent";
 import {
   activeProfile,
   agentDir,
+  cacheHitPercent,
   clampLines,
+  contextFillLevel,
   createTpsTracker,
   getUsage,
   readProfile,
@@ -51,6 +54,7 @@ import {
   type ProviderUsage,
   type UsageWindow,
 } from "../../core/index.ts";
+import { modelTpsCap, TempoLedger, TPS_NONE } from "./tempo.ts";
 
 /** The factory Pi's `ctx.ui.setFooter` expects (tui, theme, footerData) => Component. */
 type FooterFactory = NonNullable<Parameters<ExtensionUIContext["setFooter"]>[0]>;
@@ -112,6 +116,12 @@ export interface DiffStat {
   deletions: number;
 }
 
+/** T-192 tempo reading for the HUD: TTFT (ms) + gated gen-speed (`—` when unavailable). */
+export interface HudTempo {
+  ttftMs?: number;
+  tps: number | typeof TPS_NONE;
+}
+
 export interface HudState {
   modelName: string;
   /** Provider icon shown before the model name (when the provider is known). */
@@ -126,6 +136,8 @@ export interface HudState {
   costUsd?: number;
   /** Main-agent tokens/sec over the recent streaming window. */
   tps?: number;
+  /** T-192 tempo ledger (TTFT + gated gen-speed), shown only when the profile enables it. */
+  tempo?: HudTempo;
   /** Subagent tokens/sec (the `(+M)` suffix) — already converted from the heartbeat window. */
   subagentTps?: number;
   profile: string;
@@ -180,11 +192,20 @@ export function levelColor(percent: number): ThemeColor {
   return "muted";
 }
 
-/** Theme token for the context-window fill (success → warning ≥70 → error ≥90). */
+/**
+ * Theme token for the context-window fill — delegates to the shared core
+ * `contextFillLevel` helper (T-190/T-194: one helper, both the ambient `ctx N%`
+ * cell and the session counter's fill color consume it) mapped to maple tokens.
+ */
 export function contextColor(percent: number): ThemeColor {
-  if (percent >= 90) return "error";
-  if (percent >= 70) return "warning";
-  return "success";
+  switch (contextFillLevel(percent)) {
+    case "red":
+      return "error";
+    case "warn":
+      return "warning";
+    default:
+      return "success";
+  }
 }
 
 /** Reset countdown with a spaced reset icon: `<icon> 2h04` / `<icon> 40m` / `<icon> now`. */
@@ -229,6 +250,27 @@ function tpsText(tps: number | undefined, sub: number | undefined): string | und
   const main = `${Math.round(tps ?? 0)} tok/s`;
   // `sub` is already a per-second rate (see readSubagentTps); round for display.
   return hasSub ? `${main} (+${formatTokens(Math.round(sub))})` : main;
+}
+
+/** A short duration for TTFT: `420ms` under a second, else `1.2s`. */
+export function formatDuration(ms: number): string {
+  if (ms < 1000) return `${Math.round(ms)}ms`;
+  return `${(ms / 1000).toFixed(1)}s`;
+}
+
+/** T-192 tempo segment: `ttft 420ms · gen 78 tok/s` (either half `—` when unavailable). */
+export function tempoSpans(tempo: HudTempo): Span[] {
+  const spans: Span[] = [
+    { color: "muted", text: "ttft " },
+    { color: "text", text: tempo.ttftMs !== undefined ? formatDuration(tempo.ttftMs) : TPS_NONE },
+    { color: "dim", text: " · " },
+    { color: "muted", text: "gen " },
+    {
+      color: "text",
+      text: typeof tempo.tps === "number" ? `${Math.round(tempo.tps)} tok/s` : TPS_NONE,
+    },
+  ];
+  return spans;
 }
 
 function windowSpans(
@@ -463,6 +505,9 @@ function buildSoft(state: HudState, now: number, cells: number, compact: boolean
       spans.push(...group);
     });
     soft.push({ spans });
+  }
+  if (state.tempo !== undefined) {
+    soft.push({ spans: tempoSpans(state.tempo) });
   }
   if (state.goal !== undefined) {
     soft.push({ spans: [{ color: "borderAccent", text: ` ${state.goal}` }] });
@@ -950,6 +995,7 @@ interface LiveInputs {
   now: number;
   effort?: string;
   liveTps?: number;
+  tempo?: HudTempo;
 }
 
 async function buildState(
@@ -987,11 +1033,9 @@ async function buildState(
       ? contextUsage.contextWindow
       : undefined;
   const modelIcon = PROVIDERS.find((p) => p.id === ctx.model?.provider)?.icon;
-  // Cache-hit rate = cached input / all input-side tokens (uncached input +
-  // cache reads + cache writes). Omitting cacheWrite (D3-3) overstated the rate.
-  const inputSide = totals !== undefined ? totals.input + totals.cacheRead + totals.cacheWrite : 0;
-  const cacheHitPercent =
-    totals !== undefined && inputSide > 0 ? (totals.cacheRead / inputSide) * 100 : undefined;
+  // Cache-hit rate (T-194) = cached reads / all input-side tokens (uncached
+  // input + cache reads + cache writes) — the shared core helper.
+  const cacheHitPct = cacheHitPercent(totals);
   const headerTimestamp = ctx.sessionManager.getHeader()?.timestamp;
   const sessionStartMs = headerTimestamp !== undefined ? Date.parse(headerTimestamp) : Number.NaN;
 
@@ -1014,7 +1058,8 @@ async function buildState(
     ...(totals !== undefined
       ? { tokensUp: totals.input + totals.cacheRead, tokensDown: totals.output }
       : {}),
-    ...(cacheHitPercent !== undefined ? { cacheHitPercent } : {}),
+    ...(cacheHitPct !== undefined ? { cacheHitPercent: cacheHitPct } : {}),
+    ...(live.tempo !== undefined ? { tempo: live.tempo } : {}),
     ...(costUsd !== undefined ? { costUsd } : {}),
     ...(git.branch !== undefined ? { branch: git.branch } : {}),
     ...(git.unpushed !== undefined ? { unpushed: git.unpushed } : {}),
@@ -1109,6 +1154,49 @@ export function createTpsHold(holdMs: number = TPS_HOLD_MS): TpsHold {
   };
 }
 
+// ── tempo cap cache (T-192, L3) ──────────────────────────────────────────────
+
+function tempoCachePath(): string {
+  return join(stateDir("."), "tempo-cache.json");
+}
+
+/** Load learned per-model tok/s caps from jardopi/tempo-cache.json (best-effort). */
+export function loadTempoCache(): Map<string, number> {
+  const caps = new Map<string, number>();
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(tempoCachePath(), "utf8"));
+    if (typeof parsed === "object" && parsed !== null) {
+      for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
+        if (typeof value === "number" && Number.isFinite(value) && value > 0) caps.set(key, value);
+      }
+    }
+  } catch {
+    // absent or malformed — no learned caps
+  }
+  return caps;
+}
+
+/** Persist learned caps atomically (temp + rename), best-effort. */
+function saveTempoCache(caps: Map<string, number>): void {
+  try {
+    const path = tempoCachePath();
+    const tmp = `${path}.${process.pid}.tmp`;
+    writeFileSync(tmp, `${JSON.stringify(Object.fromEntries(caps), null, 2)}\n`);
+    renameSync(tmp, path);
+  } catch {
+    // a cache write failure must never break the HUD
+  }
+}
+
+/** Cumulative output-token count from a (possibly streaming) assistant message. */
+function messageOutput(message: unknown): number | undefined {
+  if (typeof message !== "object" || message === null) return undefined;
+  const usage = (message as Record<string, unknown>)["usage"];
+  if (typeof usage !== "object" || usage === null) return undefined;
+  const output = (usage as Record<string, unknown>)["output"];
+  return typeof output === "number" ? output : undefined;
+}
+
 export default function (pi: ExtensionAPI): void {
   let state: HudState | undefined;
   let requestRender: (() => void) | undefined;
@@ -1120,6 +1208,37 @@ export default function (pi: ExtensionAPI): void {
   // T-170: hold the last computed tok/s for TPS_HOLD_MS after streaming stops,
   // so the segment lingers instead of vanishing the instant the tracker idles.
   const tpsHold = createTpsHold();
+  // T-192: the tempo ledger (TTFT + gated gen-speed), off unless the active
+  // profile enables it. `learnedCaps` supplements the static per-model cap map
+  // from stall-free non-tool turns, persisted to jardopi/tempo-cache.json (L3).
+  const tempo = new TempoLedger();
+  let tempoEnabled = false;
+  const learnedCaps = new Map<string, number>();
+  const capFor = (id: string): number | undefined => {
+    const learned = learnedCaps.get(id);
+    const stat = modelTpsCap(id);
+    if (learned === undefined) return stat;
+    return stat === undefined ? learned : Math.max(stat, learned);
+  };
+  const readTempo = (ctx: ExtensionContext): HudTempo | undefined => {
+    if (!tempoEnabled) return undefined;
+    const reading = tempo.tps(ctx.model?.id ?? "", capFor);
+    if (reading.ttftMs === undefined && reading.tps === undefined) return undefined;
+    return {
+      tps: reading.tps ?? TPS_NONE,
+      ...(reading.ttftMs !== undefined ? { ttftMs: reading.ttftMs } : {}),
+    };
+  };
+  const learnFromTurn = (ctx: ExtensionContext): void => {
+    if (!tempoEnabled) return;
+    const modelId = ctx.model?.id ?? "";
+    const reading = tempo.tps(modelId, capFor);
+    if (!reading.learnable || reading.tps === undefined || modelId === "") return;
+    if (reading.tps > (learnedCaps.get(modelId) ?? 0)) {
+      learnedCaps.set(modelId, reading.tps);
+      saveTempoCache(learnedCaps);
+    }
+  };
   // working indicator (T-137): the live ctx (for entries + ui between events),
   // the running tool's label, when work started, and the last message pushed.
   let liveCtx: ExtensionContext | undefined;
@@ -1188,10 +1307,12 @@ export default function (pi: ExtensionAPI): void {
     // Re-derive through the hold so a refresh (turn_end, model_select) carries
     // the held rate rather than dropping it (T-170).
     liveTps = tpsHold.value(tpsTracker.rate(now), now);
+    const tempoReading = readTempo(ctx);
     state = await buildState(pi, ctx, {
       now,
       ...(effort !== undefined ? { effort } : {}),
       ...(liveTps !== undefined ? { liveTps } : {}),
+      ...(tempoReading !== undefined ? { tempo: tempoReading } : {}),
     });
     requestRender?.();
   };
@@ -1227,6 +1348,11 @@ export default function (pi: ExtensionAPI): void {
       );
     }
     applyProfileTheme(ctx);
+    // T-192: the tempo ledger is opt-in via the profile (no new slash command).
+    tempoEnabled = readProfile(activeProfile(ctx.cwd))?.statusline?.tempo === true;
+    if (tempoEnabled && learnedCaps.size === 0) {
+      for (const [id, cap] of loadTempoCache()) learnedCaps.set(id, cap);
+    }
     liveCtx = ctx;
     // T-137: amber pulse — frames carry ANSI from the (just-applied) theme's
     // tokens; a later theme switch keeps these colors until the next session.
@@ -1256,8 +1382,26 @@ export default function (pi: ExtensionAPI): void {
     updateWorking(Date.now());
   });
 
+  // T-192 tempo state machine: turn_start clears the ledger, message_start
+  // resets the stall clock, message_end folds the message's tokens in.
+  pi.on("turn_start", (_event, ctx) => {
+    if (ctx.mode !== "tui" || !tempoEnabled) return;
+    tempo.turnStart(performance.now());
+  });
+
+  pi.on("message_start", (_event, ctx) => {
+    if (ctx.mode !== "tui" || !tempoEnabled) return;
+    tempo.messageStart(performance.now());
+  });
+
+  pi.on("message_end", (_event, ctx) => {
+    if (ctx.mode !== "tui" || !tempoEnabled) return;
+    tempo.messageEnd(performance.now());
+  });
+
   pi.on("tool_execution_start", (event, ctx) => {
     if (ctx.mode !== "tui") return;
+    if (tempoEnabled) tempo.markToolCall(); // clamp this turn's rate, never learn from it
     currentTool = toolLabel(event.toolName, event.args);
     if (workStartedAt === undefined) workStartedAt = Date.now();
     updateWorking(Date.now());
@@ -1275,6 +1419,9 @@ export default function (pi: ExtensionAPI): void {
     // is held for TPS_HOLD_MS via tpsHold (refresh re-derives liveTps), so the
     // rate lingers past turn end instead of vanishing on the spot (T-170).
     tpsTracker.reset();
+    // T-192: fold the final samples into a learned cap (stall-free non-tool
+    // turns only), then the next turn_start clears the ledger for a fresh TTFT.
+    learnFromTurn(ctx);
     // T-137 reset: drop the tool label + clock and restore Pi's default
     // message unconditionally (a still-live subagent count returns on the
     // next tick — the reset is what "turn end" means for the indicator).
@@ -1304,12 +1451,18 @@ export default function (pi: ExtensionAPI): void {
     if (ctx.mode !== "tui" || state === undefined) return;
     const now = Date.now();
     tpsTracker.sample(event.message, now); // sample every update; renders stay throttled
+    if (tempoEnabled) {
+      const output = messageOutput(event.message);
+      if (output !== undefined) tempo.messageUpdate(output, performance.now());
+    }
     if (now - lastTpsAt < TPS_THROTTLE_MS) return;
     lastTpsAt = now;
     const subagentTps = readSubagentTps(ctx.sessionManager.getEntries(), now);
+    const tempoReading = readTempo(ctx);
     const next: HudState = {
       ...state,
       ...(subagentTps !== undefined ? { subagentTps } : {}),
+      ...(tempoReading !== undefined ? { tempo: tempoReading } : {}),
     };
     applyTps(next, now);
     state = next;
