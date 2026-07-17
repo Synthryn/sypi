@@ -221,6 +221,36 @@ const NATIVE_SKILLS_BLOCK =
   /\n*(?:The following skills provide specialized instructions[\s\S]*?)?<available_skills>[\s\S]*?<\/available_skills>/g;
 
 /**
+ * One `<skill>…</skill>` entry as `formatSkillsForPrompt` emits it: captures the
+ * (already XML-escaped) name and location so an already-seen skill can be
+ * re-rendered as a compact self-closing tag without its description (T-193).
+ */
+const SKILL_ENTRY =
+  /  <skill>\n    <name>([\s\S]*?)<\/name>\n    <description>[\s\S]*?<\/description>\n    <location>([\s\S]*?)<\/location>\n  <\/skill>/g;
+
+/**
+ * Session description-cache (T-193): the model only needs each skill's full
+ * description once. `emittedDescriptions` remembers which names were sent this
+ * session; after that a skill renders as `<skill name="…" location="…" />`
+ * (name + location, no description). `lastSkillsSignature` resets the cache
+ * when the enabled-skills set changes; the default export resets both on
+ * session start. Both are module-scoped — one live extension per session.
+ */
+const emittedDescriptions = new Set<string>();
+let lastSkillsSignature: string | undefined;
+
+/** Drop the description from any skill whose name was already emitted this session. */
+function compactEmittedSkills(block: string): string {
+  return block.replace(SKILL_ENTRY, (full: string, name: string, location: string) => {
+    if (emittedDescriptions.has(name)) {
+      return `  <skill name="${name}" location="${location}" />`;
+    }
+    emittedDescriptions.add(name);
+    return full;
+  });
+}
+
+/**
  * Matches an expanded skill block in the exact shape Pi's `_expandSkillCommand`
  * produces; captures the `location` attribute — the file Pi actually read.
  * Non-greedy body: a hostile body embedding `</skill>` can only truncate its
@@ -388,6 +418,10 @@ async function skillsToggleLoop(
 }
 
 export default function (pi: ExtensionAPI): void {
+  // Session start (T-193): forget which descriptions were emitted last session.
+  emittedDescriptions.clear();
+  lastSkillsSignature = undefined;
+
   // Hand Pi's native loader the enabled jardopi skills — and nothing else.
   pi.on("resources_discover", async (event, ctx) => {
     return {
@@ -402,11 +436,20 @@ export default function (pi: ExtensionAPI): void {
   // trusted projects; this hook is what keeps those out of the prompt.
   pi.on("before_agent_start", async (event, ctx) => {
     const current = typeof event.systemPrompt === "string" ? event.systemPrompt : "";
+    const skills = enabledSkills(ctx.cwd, ctx.isProjectTrusted()).map((entry) => entry.skill);
+    // Reset the description-cache whenever the enabled-skills set changes (T-193),
+    // so a newly-added skill's description is emitted in full at least once.
+    const signature = skills
+      .map((skill) => skill.name)
+      .toSorted()
+      .join(" ");
+    if (signature !== lastSkillsSignature) {
+      emittedDescriptions.clear();
+      lastSkillsSignature = signature;
+    }
     const rebuilt =
       current.replace(NATIVE_SKILLS_BLOCK, "") +
-      formatSkillsForPrompt(
-        enabledSkills(ctx.cwd, ctx.isProjectTrusted()).map((entry) => entry.skill),
-      );
+      compactEmittedSkills(formatSkillsForPrompt(skills));
     if (rebuilt === current) return undefined;
     return { systemPrompt: rebuilt };
   });
