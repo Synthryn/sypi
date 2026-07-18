@@ -126,3 +126,88 @@ These all want the same `tool_result` seam. Don't pile them into compaction (269
 3. `permissions/guard.ts` interpreter-body recursion (`python -c` / `node -e`) — present or the one real gap vs cc-safety-net.
 4. Host support for Anthropic structured outputs on cheapQuery paths (feature-detect; Ajv retry loop is the fallback either way).
 5. Segments-recovery parity with OpenHands condenser schema and Roo tag-don't-delete — verify before spending on either maybe.
+
+---
+
+## 7. Idea catalog — volume pass
+
+_Five crawlers (GitHub ecosystem / npm registry / social+community / per-tool upgrades / frontier), 389 ideas total (319 source-cited + 70 agent-original), deduped and clustered below. Tags: **hot** = clean fit for jardopi's hook/op architecture and token-lean; warm = plausible; cold = heavy or misfit. Sources verified by the crawlers; community claims are inspiration, not benchmarks._
+
+### 7.1 Headline clusters (multiple crawlers converged)
+
+**A. Truth & verification — "the confident green lie."** Loudest pain across HN, practitioner blogs, and the 20,574-session misalignment study ([arXiv:2605.29442](https://arxiv.org/abs/2605.29442) — 67% of overreach is self-initiated; progress-misreporting is a named failure class). All on the `tool_result`/turn-end seam:
+
+- Outcome-grounded done-gate — re-run build/test on the real tree before the agent may claim done [hot]
+- Green-lie tripwire — last test/build exited nonzero but agent asserts pass → block turn-end [hot]
+- Verification receipt — "done" emits a compact receipt (commands + exit codes + files changed): proof, not prose [orig, hot]
+- Narration-vs-reality reconciler — diff stated intent vs actual exit code, inject correction on mismatch [orig, hot]
+- Silent-failure canary — flag suspiciously empty/short "successes" [orig, warm]
+- Silent-success filter — strip stdout of exit-0 no-diff commands entirely, keep only errors [orig, hot]
+- Test-on-nonzero — run test command, inject output ONLY on failure (aider) [hot]
+
+**B. Sandbox & egress (macOS-native).** Seatbelt (`sandbox-exec`) cluster — deny-default wrap of the bash tool, children inherit the boundary free; per-risk-tier profiles (ai-jail); trusted-folders write allowlist; network egress allowlist; two-axis control (approval-policy × sandbox-mode, Codex); YOLO-mode must be re-typed per invocation, never persisted [all hot]. Originals: seatbelt shadow dry-run (sandbox as previewer — "this command wanted to write outside cwd"), tiered auto-escalation (strictest first, one-key "+network" re-run), egress ledger in statusline (hosts touched per session, first-seen flagged), egress.allow manifest with never-clobber pending-approve semantics [all orig, hot]. VM-grade (E2B, microsandbox, bubblewrap) = cold, overkill.
+
+**C. Cost & loop guardrails.** Pre-call budget circuit-breaker (enforce in the hook, not the prompt — agents ignore prose limits); loop detector trips before the budget cap; token-free loop shadow — hash recent tool_call payloads, near-dup cycle gets a synthetic "already tried this, prior output attached" result instead of re-executing [orig]; burn-rate speedometer with ETA-to-cap in statusline [orig]; MCP startup-cost audit (7 servers ≈ 67k tokens before you type); MCP result trimmer (strip verbose JSON to used fields); condenser cost meter — "rtk gain" but for context pruning [orig]. [all hot]
+
+**D. Condenser family (OpenHands).** Per-tool condensers — each noisy tool (mysql dumps, swagger, web) gets its own prune rule via a condenser registry [orig, hot]; attention condenser — cheap-LLM ranks tool results by importance, keeps top-N, no summary text [hot]; `request_condensation` — the model itself signals "compact now" as an op [hot]. Extends the Tier-3 toolresult pass.
+
+**E. Replay & time-travel.** Append-only JSONL trace of every LLM call + tool response → deterministic replay via stubs (zero cost re-runs); fork-at-step (rewind to entry N, change one input, watch divergence); replay-as-regression-test for jardopi's own extensions — freeze a session's tool-call sequence as a golden fixture, re-run after an ext edit, diff the trajectory not the prose [orig]; trajectory bookmarks — mark a tool_result known-good, rewind restores context + worktree together [orig]. [all hot] Sources: clay-good/agent-replay, LOOP paper (arXiv:2605.14237, ~99% token cut on repeated procedures).
+
+**F. Scope & drift control.** Scope-guard (flag edits beyond stated task files); over-engineering sniffer (background cheap-LLM flags unrequested abstraction); plan-adherence checker; detour counter — exploration calls since last edit, threshold triggers "restate plan or ask" [orig]; assumption ledger surfaced in statusline, re-checked at completion [orig]; ask-vs-assume classifier — cheap LLM proposes the clarifying question instead of letting the agent guess [orig — literally Jarod's rule as a hook]; blast-radius preview before multi-file batches ("N files, M lines, touches auth/db") [orig]; diff-size budget. [hot cluster]
+
+**G. Multi-model patterns.** Cross-family veto on destructive ops — one cheapQuery to a DIFFERENT provider: "would you run this?"; block on disagreement [orig, hot]. Confidence-gated wisdom-of-crowds — fan out + vote only when the cheap model self-reports low confidence [orig, hot]. Model jury diff review with "2/3 flagged" agreement tags [orig, warm]. Adversarial verifier ≠ author (kills self-preference bias) [hot]. Model fallback chain on error/ratelimit mid-request (gemini-cli) [hot]. Tournament eval + comparative-judgment-over-scores [warm].
+
+**H. Handoff & continuity.** Handoff seed — cheap LLM distills thread state into a seed prompt for a FRESH thread (Amp); handoff-as-compaction — compaction also emits the seed so you can branch clean instead of compacting dirty [orig]; SESSION_LOG handoff writer/loader; `/copy-context` markdown export; return recaps after unattended runs. [hot/warm]
+
+**I. Local-model plumbing.** Qwen3-Embedding (MTEB-top local embedder) + local reranker stage for memory retrieval; MLX/Ollama as cheapQuery backend (free background calls); embedding-similarity or classifier-based strong/weak routing. [hot — pairs with existing effort routing]
+
+**J. Remote & async.** Telegram control channel (Pi-native harness exists); voice-memo → transcribed task inbox via watched dir + cheapQuery [orig variant]; cron runs delivering severity-tagged results to one channel; daemon mode. [warm]
+
+**K. Trust & quarantine.** Untrusted-content quarantine — session that read web/MCP content loses high-privilege actions until human re-arms; trust-tier per tool with provenance banners; two-key confirmation for prod-shaped commands [orig]; guarddog-style typosquat/malware cheapQuery check on lockfile diffs BEFORE install commands get authored [orig]; semgrep gate on the Edit surface — scan the payload before it lands on disk (Open Interpreter safe_mode ported from exec to authoring) [orig]. [hot cluster]
+
+### 7.2 Per-tool upgrade menu (ops on existing tools, no new tool floods)
+
+- **web**: op:map (sitemap inventory pre-fetch) · search-then-extract combo (full content for top-k hits, one op) · ensemble extraction fallback (Readability→Trafilatura) · op:diff (re-fetch URL, return only changed sections) [orig] · llms.txt preference
+- **swagger**: OpenAPI autodiscovery (RFC 8631 / /openapi.json) · op:call try-it-live with env-var auth · auth-probe (fail fast naming the missing env var) [orig] · response-schema preview · request chaining
+- **mysql**: EXPLAIN cost-tree render + EXPLAIN ANALYZE op · destructive-query guard (UPDATE/DELETE without WHERE) · cost-budget gate (EXPLAIN rows > threshold → warn) [orig] · rolled-back-shadow default (every query in auto-rollback txn unless op:write) [orig] · schema-diff op
+- **code_intel**: op:hover · op:code-actions (apply server quick-fixes) · op:signature-help · op:call-hierarchy · rename-preview count [orig] · more language servers via capability negotiation
+- **codegraph**: dead-symbol detection (zero-caller exports) · diff-scoped impact ("what did I break" = one op) [orig] · unused-file/dep detection
+- **checkpoint**: named labels (jj bookmarks) · operation-log restore (restore workspace to any prior op) · auto intent-labels ("ast_edit apply" → action timeline) [orig] · op:revert-specific
+- **memory**: namespaces/scopes (user/session/project) · multi-signal retrieval (semantic+BM25+entity) · contradiction detector on add [orig] · op:why provenance [orig] · validity windows/supersession · op:export/import
+- **agent**: capability-scoped spawn (tool-allowlist per teammate = least-privilege by construction) [orig] · merge-preview (compressed diff summary before merge) [orig] · shared task list · fire-and-forget handles · hidden internal-only subagents
+- **ast_edit**: YAML rule library (versioned codemod recipes) · rule-from-example (before/after pair → synthesized rule) [orig]
+- **atlassian**: issue templates · bulk transition by JQL · board/sprint view op
+- **tasks**: dependency edges (blocked hidden until unblocked) · staleness sweep [orig] · urgency scoring
+- **redact**: entropy secondary signal (gitleaks) · session-scoped secret memory (hash once-redacted values, auto-redact recurrences) [orig] · allowlists
+- **profile**: op:explain — "why did it do that" → which setting controls it + current value [orig] · autonomy field (`review|auto` flips permissions + plan-mode together) [orig]
+- **statusline**: latency per turn · usage-limit segment · context-rot meter · tunable warn/critical thresholds
+- **compaction**: PostCompact rule re-injection · focus-hints ("keep auth, drop test-debug") · half-clone (keep-latter-half instead of summarize)
+- **sessions/queue**: `/btw` side query without derailing the run · stdin piping (`cmd | agent`) · /paste clipboard image+text op
+
+### 7.3 npm building blocks (for the above; zero-dep inline vs owner-ext rule)
+
+Inline-friendly zero-dep [hot]: microdiff, fast-diff, parse-diff, fuzzysort/ufuzzy, fastest-levenshtein, jsonrepair, best-effort-json-parser, croner, ignore, tinyglobby, write-file-atomic, proper-lockfile, xxhash-wasm, detect-indent/newline, pretty-ms/bytes, terminal-link, asciichart, cli-highlight, jsonc-parser, @anthropic-ai/tokenizer, gpt-tokenizer. Owner-ext or CLI-shellout only: turndown+@mozilla/readability (web tool upgrade), shiki, ts-morph/@ast-grep, knip, jscpd, secretlint, graphology, web-tree-sitter. CLI shellouts worth having dep-free: gitleaks, ripgrep, ast-grep, scc.
+
+Standout npm-driven features [orig]: commit co-pilot (parse-diff + conventional-commits + commitlint gate) · weak-model commit messages (aider-validated) · dead-code sentinel (knip scoped to exports YOUR change orphaned — enforces the surgical-changes law) · copy-paste guard (jscpd the just-written block — "you recreated an existing function") · token-budget preflight on tool_result (tokenizer + auto-collapse) · tool-arg JSON healer at the tool_call seam (fail-open) · session-start upstream digest (commits since last session) · edit style-lock (never flip indent/EOL) · atomic state layer (write-file-atomic + proper-lockfile — fixes the known worktree/seed clobber hazards) · secret tripwire on tool_result (secretlint before context) · syntax-highlighted reads via the L2 render carve-out.
+
+### 7.4 Also noted (warm/cold, grab bag)
+
+Focus-chain cadence goal-reinjection (Cline) · plan/act profile flip · per-tool-call checkpoints · conversation-tree branching (gptme) · tmux long-run attach tool (gptme, for interactive/persistent commands) · pre-commit-before-yield · Memory-Bank-style decisionLog as a distinct memory type + decision auto-capture [orig] · path-glob memory recall on file open [orig] · weak-model narration (cheap LLM writes status lines) [orig] · cache keepalive pings (aider) · request cache for byte-identical prompts · harness emulation per provider · AGENTS.md interop (3,020-upvote issue) · GHA failure-triage + git-bisect harness skills · digest checkpoints for human pacing · README-driven scaffold + enforced red-green TDD nudges · a11y-tree-first browsing (token-lean vs vision) · LLM-as-judge online eval + promptfoo trajectory assertions + eval-as-CI-gate · annotation queue → golden dataset · screenshot→local-VLM-OCR→pending-context hotkey [orig] · contextual dictation · diff-altitude per-glob review granularity [orig] · cost-aware model up/downshift [orig] · profiles-as-code per task class (Open Interpreter) · %tokens-style live meters · magic session controls · MCP marketplace browse · multi-account rotation (cold — L6-sensitive, don't) · ACP/editor surface (cold) · SOP role workflows (cold) · burn-rate gateway caps (cold — external infra).
+
+### 7.5 Top picks from the catalog (my cut, value-per-token, beyond the §3 tiers)
+
+1. **Green-lie tripwire + verification receipt** (cluster A) — XS–S, zero standing tokens, attacks the #1 community-documented failure mode; pure tool_result/turn-end hook.
+2. **Silent-success filter + test-on-nonzero** (A) — S, immediate token savings on every green command.
+3. **Loop shadow + pre-call budget breaker** (C) — S, kills the runaway-loop failure class in the hook layer where prose can't be ignored.
+4. **Seatbelt deny-default bash wrap + trusted folders** (B) — M, macOS-native, converts the permissions ext from advisory to enforced; biggest real safety upgrade available.
+5. **Handoff seed on compaction** (H) — S, cheapQuery at boundary; turns compaction from lossy into a clean-branch opportunity.
+6. **Per-tool condenser registry** (D) — S–M, generalizes the Tier-3 pass into a scalable pattern.
+7. **mysql destructive-guard + EXPLAIN gate** (7.2) — S, the highest-stakes tool gets the guardrails first.
+8. **code_intel hover/code-actions ops** (7.2) — S, pure additive verbs on an already-running LSP client.
+9. **Checkpoint named labels + intent-labels** (7.2) — XS–S, makes the existing shadow-checkpoint list legible as an action timeline.
+10. **Ask-vs-assume classifier** (F) — S, encodes the house rule ("ask, never assume") as infrastructure instead of prompt hope.
+11. **Cross-family veto on destructive ops** (G) — XS, one cheapQuery at exactly the moments that matter.
+12. **Atomic state layer** (7.3) — S, retires two known real-world hazards (worktree clobber, seed reconcile) with two boring libraries.
+13. **Local embeddings + reranker for memory** (I) — M, removes fastembed's network dependency and upgrades recall quality, free at query time.
+14. **Dead-code sentinel + copy-paste guard** (7.3) — S each, enforce the surgical-changes law mechanically.
+15. **Detour counter + scope-guard** (F) — S, the anti-bloat bias as a runtime check rather than a hope.
