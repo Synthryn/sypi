@@ -1,4 +1,5 @@
 import { writeFileSync } from "node:fs";
+import { Type } from "typebox";
 import { describe, expect, it } from "vitest";
 import { authPath } from "../../core/paths.ts";
 import {
@@ -39,6 +40,27 @@ function fakeSpawn(stdout: string, sink?: ArgSink): SpawnChild {
 const boomSpawn: SpawnChild = () => {
   throw new Error("spawn blew up");
 };
+
+/** Records every spawn call: how many, and the schema arg each was handed. */
+interface SpawnLog {
+  calls: number;
+  schemas: unknown[];
+}
+
+/** A fake spawn that returns `responses[i]` on the i-th call (last repeats),
+ *  logging the call count and the schema arg — for the constrained/retry paths. */
+function scriptedSpawn(responses: readonly string[], log?: SpawnLog): SpawnChild {
+  let i = 0;
+  return (_model, _prompt, _system, schema) => {
+    if (log !== undefined) {
+      log.calls += 1;
+      log.schemas.push(schema);
+    }
+    const out = responses[Math.min(i, responses.length - 1)] ?? "";
+    i += 1;
+    return { wait: Promise.resolve(out), kill: () => {} };
+  };
+}
 
 /** A JSON-mode assistant `message_end` line carrying `text`. */
 function assistantLine(text: string): string {
@@ -176,5 +198,86 @@ describe("core/llm-child cheapQuery", () => {
   it("never throws — a spawn that throws resolves undefined", async () => {
     const opts = base({ openrouter: apiKey() }, { spawn: boomSpawn });
     await expect(cheapQuery("hello", opts)).resolves.toBeUndefined();
+  });
+});
+
+describe("core/llm-child cheapQuery structured outputs", () => {
+  const base = (over: Partial<CheapQueryOptions>): CheapQueryOptions => {
+    createHarness();
+    writeFileSync(authPath(), JSON.stringify({ openrouter: apiKey() }));
+    return { now: () => NOW, ...over };
+  };
+
+  const OK_SCHEMA = Type.Object({ ok: Type.Boolean() });
+  const okLine = assistantLine(JSON.stringify({ ok: true }));
+  const offSchemaLine = assistantLine(JSON.stringify({ ok: "nope" }));
+  const notJsonLine = assistantLine("this is not json at all");
+  const canonical = JSON.stringify({ ok: true });
+
+  it("with host support, constrains decoding in one shot and skips the retry loop", async () => {
+    const log: SpawnLog = { calls: 0, schemas: [] };
+    const opts = base({
+      schema: OK_SCHEMA,
+      structuredOutput: () => true,
+      spawn: scriptedSpawn([okLine], log),
+    });
+    expect(await cheapQuery("go", opts)).toBe(canonical);
+    // Exactly one spawn, and the schema rode along for constrained decoding.
+    expect(log.calls).toBe(1);
+    expect(log.schemas[0]).toBe(OK_SCHEMA);
+  });
+
+  it("with host support, a schema-violating answer fails closed WITHOUT retrying", async () => {
+    const log: SpawnLog = { calls: 0, schemas: [] };
+    const opts = base({
+      schema: OK_SCHEMA,
+      structuredOutput: () => true,
+      spawn: scriptedSpawn([offSchemaLine], log),
+    });
+    expect(await cheapQuery("go", opts)).toBeUndefined();
+    expect(log.calls).toBe(1);
+  });
+
+  it("without host support, falls back to validate-and-retry and recovers on a later attempt", async () => {
+    const log: SpawnLog = { calls: 0, schemas: [] };
+    const opts = base({
+      schema: OK_SCHEMA,
+      structuredOutput: () => false,
+      spawn: scriptedSpawn([notJsonLine, okLine], log),
+    });
+    expect(await cheapQuery("go", opts)).toBe(canonical);
+    expect(log.calls).toBe(2);
+    // The fallback never sends the schema flag — it validates client-side.
+    expect(log.schemas[0]).toBeUndefined();
+  });
+
+  it("without host support, returns undefined after exhausting retries on persistent junk", async () => {
+    const log: SpawnLog = { calls: 0, schemas: [] };
+    const opts = base({
+      schema: OK_SCHEMA,
+      structuredOutput: () => false,
+      spawn: scriptedSpawn([notJsonLine], log),
+    });
+    expect(await cheapQuery("go", opts)).toBeUndefined();
+    expect(log.calls).toBe(2); // JSON_RETRY_ATTEMPTS
+  });
+
+  it("without host support, an off-schema answer is rejected the same as malformed JSON", async () => {
+    const opts = base({
+      schema: OK_SCHEMA,
+      structuredOutput: () => false,
+      spawn: scriptedSpawn([offSchemaLine]),
+    });
+    expect(await cheapQuery("go", opts)).toBeUndefined();
+  });
+
+  it("fallback salvages fenced JSON embedded in model prose", async () => {
+    const fenced = assistantLine('Sure! ```json\n{"ok":true}\n``` all set');
+    const opts = base({
+      schema: OK_SCHEMA,
+      structuredOutput: () => false,
+      spawn: fakeSpawn(fenced),
+    });
+    expect(await cheapQuery("go", opts)).toBe(canonical);
   });
 });

@@ -21,9 +21,9 @@
  * Bounded (timeout + output cap) and fail-closed: any no-auth / spawn / parse /
  * timeout condition resolves `undefined`, never throwing into the caller.
  */
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { Type } from "typebox";
+import { type TSchema, Type } from "typebox";
 import { Check } from "typebox/value";
 import { authPath } from "./paths.ts";
 
@@ -155,11 +155,14 @@ export interface LlmChildHandle {
 }
 
 /** Spawns a headless child for `model`, feeding `prompt` on stdin. Injectable
- *  so the lifecycle is tested without a real process. */
+ *  so the lifecycle is tested without a real process. When `schema` is present
+ *  the child is asked to constrain its output to it (host permitting). */
 export type SpawnChild = (
   model: string,
   prompt: string,
   system: string | undefined,
+  /** JSON schema for provider-constrained decoding, or undefined for free text. */
+  schema?: TSchema,
 ) => LlmChildHandle;
 
 /** JSON event-stream print mode, ephemeral session — same flags subagents use. */
@@ -172,16 +175,93 @@ const DEFAULT_TIMEOUT_MS = 60_000;
 const DEFAULT_MAX_CHARS = 4_000;
 
 /**
+ * The flag by which `pi` would accept a JSON schema for provider-constrained
+ * decoding (Anthropic structured outputs / strict tool use, forwarded by the
+ * CLI). This is an API param, NOT client identity — L6-safe. No released Pi
+ * (≤0.80.x) exposes such a flag, so the `--help` probe below returns false and
+ * the validate-and-retry fallback runs; when a Pi version ships structured
+ * outputs, point this constant at the real flag and both the capability probe
+ * and {@link spawnPiChild}'s emission move together — they can never disagree.
+ */
+const STRUCTURED_OUTPUT_FLAG = "--output-schema";
+/** Total attempts in the no-constraint fallback: one shot plus one retry. */
+const JSON_RETRY_ATTEMPTS = 2;
+
+/**
+ * Whether the host `pi` accepts a schema for constrained decoding. Feature-
+ * detected off `pi --help` (Pi version drift is real — a pinned version list
+ * would rot), so it reflects the actual installed binary rather than an
+ * assumption. Injectable in {@link CheapQueryOptions.structuredOutput} for tests.
+ */
+export type StructuredOutputProbe = () => boolean;
+
+/** Memoized `--help` capability probe (the binary can't change mid-process).
+ *  Fail-closed to `false`: any spawn/timeout error keeps callers on the
+ *  validate-and-retry fallback rather than emitting a flag the host can't parse. */
+let structuredOutputSupport: boolean | undefined;
+function hostSupportsStructuredOutput(): boolean {
+  if (structuredOutputSupport === undefined) {
+    try {
+      const command = process.env["JARDOPI_LLM_CMD"] ?? "pi";
+      const help = execFileSync(command, ["--help"], {
+        encoding: "utf8",
+        timeout: 5_000,
+        stdio: ["ignore", "pipe", "ignore"],
+      });
+      structuredOutputSupport = help.includes(STRUCTURED_OUTPUT_FLAG);
+    } catch {
+      structuredOutputSupport = false;
+    }
+  }
+  return structuredOutputSupport;
+}
+
+/** Strip a ```json fence / salvage the outermost JSON value from model prose. */
+function extractJsonText(text: string): string {
+  const fenced = text.match(/```(?:json)?\s*([\s\S]*?)```/);
+  const body = (fenced?.[1] ?? text).trim();
+  const start = body.search(/[[{]/);
+  if (start === -1) return body;
+  const end = Math.max(body.lastIndexOf("}"), body.lastIndexOf("]"));
+  return end > start ? body.slice(start, end + 1) : body;
+}
+
+/**
+ * Parse + validate `text` against `schema`, returning canonical JSON on success
+ * and `undefined` on any malformed / off-schema output. This is the gate the
+ * fallback retry loop turns on, and the defensive check on the constrained path.
+ */
+function validateJson(schema: TSchema, text: string | undefined): string | undefined {
+  if (text === undefined) return undefined;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(extractJsonText(text));
+  } catch {
+    return undefined;
+  }
+  return Check(schema, parsed) ? JSON.stringify(parsed) : undefined;
+}
+
+/**
  * The real spawn: `pi --mode json -p --no-session --model <ref>`, prompt fed on
  * stdin (system block prepended when present), stdout accumulated (bounded) and
  * resolved on a clean exit. The child loads the OAuth provider extensions, so
  * its request carries the provider's first-party identity (L6) — nothing here
  * sets any identity. The binary is overridable via `JARDOPI_LLM_CMD` (tests /
- * alt installs). Never throws — a spawn error resolves `undefined`.
+ * alt installs). Never throws — a spawn error resolves `undefined`. When
+ * `schema` is supplied the request carries {@link STRUCTURED_OUTPUT_FLAG} so the
+ * provider constrains its output to it (only reached when the host advertises
+ * the flag — a schema-as-API-param, never an identity signal, so L6 holds).
  */
-function spawnPiChild(model: string, prompt: string, system: string | undefined): LlmChildHandle {
+function spawnPiChild(
+  model: string,
+  prompt: string,
+  system: string | undefined,
+  schema?: TSchema,
+): LlmChildHandle {
   const command = process.env["JARDOPI_LLM_CMD"] ?? "pi";
-  const child = spawn(command, [...JSON_MODE_ARGS, "--model", model], {
+  const structured = schema !== undefined ? [STRUCTURED_OUTPUT_FLAG, JSON.stringify(schema)] : [];
+  const child = spawn(command, [...JSON_MODE_ARGS, "--model", model, ...structured], {
     stdio: ["pipe", "pipe", "ignore"],
   });
   let out = "";
@@ -250,13 +330,44 @@ export interface CheapQueryOptions {
   now?: () => number;
   /** Override the spawn seam (tests). */
   spawn?: SpawnChild;
+  /**
+   * Typebox schema the answer must satisfy. When set, the resolved string is
+   * guaranteed to `JSON.parse` into a schema-valid value: the host constrains
+   * decoding to the schema when it can, otherwise the answer is validate-and-
+   * retried against it. Absent (the default) leaves behavior byte-for-byte as
+   * the free-text path. An API param, never client identity (L6).
+   */
+  schema?: TSchema;
+  /** Override the host structured-output capability probe (tests). */
+  structuredOutput?: StructuredOutputProbe;
+}
+
+/** One spawn→wait→parse cycle: the child's final answer text, or `undefined`. */
+async function fetchFinalText(
+  spawnChild: SpawnChild,
+  model: string,
+  prompt: string,
+  system: string | undefined,
+  timeoutMs: number,
+  schema: TSchema | undefined,
+): Promise<string | undefined> {
+  const handle = spawnChild(model, prompt, system, schema);
+  const raw = await waitBounded(handle, timeoutMs);
+  return raw === undefined ? undefined : parseFinalText(raw);
 }
 
 /**
  * Run a ONE-SHOT LLM query on the cheapest currently-authed provider. Resolves
- * the model's final answer (bounded to `maxChars`), or `undefined` when no
- * provider is authed, the child fails to spawn, times out, or emits no parsable
- * answer. Fail-closed by contract: never throws into the caller.
+ * the model's final answer, or `undefined` when no provider is authed, the child
+ * fails to spawn, times out, or emits no parsable answer. Fail-closed by
+ * contract: never throws into the caller.
+ *
+ * With `opts.schema`, the answer is made schema-valid instead of free text:
+ * when the host can constrain decoding (feature-detected — Pi drift is real) the
+ * schema rides on the request and one shot suffices; otherwise the answer is
+ * validate-and-retried against the schema, and the retry loop is what makes
+ * malformed JSON survivable. Either way the resolved string `JSON.parse`s into a
+ * schema-valid value. The free-text path (no schema) is unchanged.
  */
 export async function cheapQuery(
   prompt: string,
@@ -268,13 +379,48 @@ export async function cheapQuery(
     const provider = resolveCheapProvider(auth, now, opts.catalog ?? DEFAULT_CHEAP_CATALOG);
     if (provider === undefined) return undefined;
     const spawnChild = opts.spawn ?? spawnPiChild;
-    const handle = spawnChild(provider.model, prompt, opts.system);
-    const raw = await waitBounded(handle, opts.timeoutMs ?? DEFAULT_TIMEOUT_MS);
-    if (raw === undefined) return undefined;
-    const text = parseFinalText(raw);
-    if (text === undefined) return undefined;
-    const cap = opts.maxChars ?? DEFAULT_MAX_CHARS;
-    return text.length > cap ? text.slice(0, cap) : text;
+    const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+    const { model } = provider;
+
+    if (opts.schema === undefined) {
+      const text = await fetchFinalText(
+        spawnChild,
+        model,
+        prompt,
+        opts.system,
+        timeoutMs,
+        undefined,
+      );
+      if (text === undefined) return undefined;
+      const cap = opts.maxChars ?? DEFAULT_MAX_CHARS;
+      return text.length > cap ? text.slice(0, cap) : text;
+    }
+
+    // Schema mode. `maxChars` is intentionally not applied — slicing structured
+    // JSON would corrupt it, and STDOUT_CAP + the schema already bound the size.
+    const schema = opts.schema;
+    const supported = (opts.structuredOutput ?? hostSupportsStructuredOutput)();
+    if (supported) {
+      // Host-constrained decoding: one shot, no retry loop. Validate defensively
+      // (a misbehaving host is still fail-closed, never a throw).
+      const text = await fetchFinalText(spawnChild, model, prompt, opts.system, timeoutMs, schema);
+      return validateJson(schema, text);
+    }
+    // Fallback: the host can't constrain output, so validate-and-retry against
+    // the schema and return the first answer that parses clean.
+    for (let attempt = 0; attempt < JSON_RETRY_ATTEMPTS; attempt += 1) {
+      const text = await fetchFinalText(
+        spawnChild,
+        model,
+        prompt,
+        opts.system,
+        timeoutMs,
+        undefined,
+      );
+      const valid = validateJson(schema, text);
+      if (valid !== undefined) return valid;
+    }
+    return undefined;
   } catch {
     // Fail-closed — a headless helper must never surface an error to its caller.
     return undefined;
