@@ -5,10 +5,12 @@ import { afterEach, describe, expect, it } from "vitest";
 import { createHarness } from "../../test/harness.ts";
 import {
   buildIndex,
+  buildRepoMap,
   computeImpact,
   explore,
   findCallees,
   findCallers,
+  findDeadSymbols,
   getNode,
   searchSymbols,
 } from "./indexer.ts";
@@ -90,6 +92,31 @@ describe("jardopi-codegraph indexer", () => {
     // Only the real call on the last line counts.
     expect(findCallers(index, "f")).toHaveLength(1);
   });
+
+  it("flags exported symbols with zero callers", () => {
+    const files = new Map<string, string>([
+      ["src/user.ts", USER_TS],
+      ["src/app.ts", APP_TS],
+      ["src/orphan.ts", "export function orphan() {\n  return 1;\n}\nfunction hidden() {}\n"],
+    ]);
+    const dead = findDeadSymbols(buildIndex(files, 1000)).map((d) => d.name);
+    expect(dead).toContain("orphan"); // exported, never called
+    expect(dead).not.toContain("createUser"); // called in app.ts
+    expect(dead).not.toContain("validate"); // called in user.ts
+    expect(dead).not.toContain("hidden"); // not exported → out of scope
+  });
+
+  it("builds a budget-bounded ranked repo map", () => {
+    const index = fixtureIndex();
+    const map = buildRepoMap(index, [], 1000);
+    expect(map.count).toBeGreaterThan(0);
+    expect(map.tokens).toBeLessThanOrEqual(1000);
+    expect(map.text).toContain("src/user.ts");
+    // A tight budget bounds the output; a huge one fits everything.
+    const tiny = buildRepoMap(index, [], 5);
+    expect(tiny.tokens).toBeLessThanOrEqual(5);
+    expect(tiny.count).toBeLessThan(map.count);
+  });
 });
 
 describe("jardopi-codegraph tool", () => {
@@ -130,6 +157,25 @@ describe("jardopi-codegraph tool", () => {
     const status = await h.callTool("codegraph", { op: "status" });
     expect(status.content[0]?.text).toContain("symbols:");
     expect((status.details as { count: number }).count).toBeGreaterThan(0);
+  });
+
+  it("flags dead exports and builds a repo map on demand", async () => {
+    dir = mkdtempSync(join(tmpdir(), "jardopi-cg-"));
+    mkdirSync(join(dir, "src"));
+    writeFileSync(join(dir, "src", "user.ts"), USER_TS);
+    writeFileSync(join(dir, "src", "app.ts"), APP_TS);
+    writeFileSync(join(dir, "src", "orphan.ts"), "export function orphan() {\n  return 1;\n}\n");
+
+    const h = createHarness({ cwd: dir });
+    await h.load(extension);
+
+    const dead = await h.callTool("codegraph", { op: "dead-symbol" });
+    expect(dead.content[0]?.text).toContain("orphan");
+    expect((dead.details as { count: number }).count).toBeGreaterThan(0);
+
+    const map = await h.callTool("codegraph", { op: "repo-map", budget: 1000 });
+    expect(map.content[0]?.text).toContain("src/user.ts");
+    expect((map.details as { count: number }).count).toBeGreaterThan(0);
   });
 
   it("errors when a symbol op is missing its symbol", async () => {

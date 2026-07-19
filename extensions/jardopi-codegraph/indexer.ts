@@ -414,3 +414,183 @@ export function listFiles(index: CodeIndex): FileSummary[] {
     .map(([file, defs]) => ({ file, defs }))
     .toSorted((a, b) => b.defs - a.defs || a.file.localeCompare(b.file));
 }
+
+export interface DeadSymbol {
+  name: string;
+  kind: SymbolKind;
+  file: string;
+  line: number;
+}
+
+/**
+ * Kinds for which a call-site is the expected form of use, so that an absence
+ * of callers is a real dead-code signal. Types/interfaces/consts are excluded:
+ * the ref index only records `name(` call-sites, so their non-call usages are
+ * invisible and would produce false "dead" flags.
+ */
+const CALLABLE_KINDS: ReadonlySet<SymbolKind> = new Set<SymbolKind>(["function", "class"]);
+
+/**
+ * Exported callable symbols (functions/classes) with no call-site anywhere in
+ * the graph — the anti-dead-code signal, off the same index knip would need a
+ * dep for. Best-effort: entry points and framework-invoked exports have no
+ * in-repo caller and will appear here.
+ */
+export function findDeadSymbols(index: CodeIndex): DeadSymbol[] {
+  const dead: DeadSymbol[] = [];
+  for (const def of index.defs) {
+    if (!def.exported || !CALLABLE_KINDS.has(def.kind)) continue;
+    // findCallers already drops self-references (its insideOwn span filter),
+    // so a function that only calls itself is correctly flagged as dead.
+    if (findCallers(index, def.name).length === 0) {
+      dead.push({ name: def.name, kind: def.kind, file: def.file, line: def.line });
+    }
+  }
+  return dead.toSorted((a, b) => a.file.localeCompare(b.file) || a.line - b.line);
+}
+
+interface RankedDef {
+  def: Def;
+  rank: number;
+}
+
+/**
+ * PageRank over the symbol call graph. Nodes are defined names; a caller→callee
+ * edge is added for each call-site whose enclosing symbol is itself defined, so
+ * importance flows to widely-called symbols. `focus` biases the random jump
+ * toward symbols defined in files whose path contains one of the fragments
+ * (empty, or no match, ⇒ uniform). Highest rank first, name as tie-break.
+ */
+function pageRankSymbols(index: CodeIndex, focus: readonly string[]): RankedDef[] {
+  const repDef = new Map<string, Def>();
+  for (const def of index.defs) {
+    const cur = repDef.get(def.name);
+    if (cur === undefined || (def.exported && !cur.exported)) repDef.set(def.name, def);
+  }
+  const names = [...repDef.keys()];
+  if (names.length === 0) return [];
+
+  const defsByFile = new Map<string, Def[]>();
+  for (const def of index.defs) {
+    const bucket = defsByFile.get(def.file);
+    if (bucket === undefined) defsByFile.set(def.file, [def]);
+    else bucket.push(def);
+  }
+  const enclosing = (file: string, line: number): string | undefined => {
+    let best: Def | undefined;
+    for (const def of defsByFile.get(file) ?? []) {
+      if (line < def.line || line > def.endLine) continue;
+      if (best === undefined || def.line > best.line) best = def;
+    }
+    return best?.name;
+  };
+
+  const edges = new Map<string, Map<string, number>>();
+  const outdeg = new Map<string, number>();
+  for (const ref of index.refs) {
+    if (!repDef.has(ref.name)) continue;
+    const src = enclosing(ref.file, ref.line);
+    if (src === undefined || src === ref.name || !repDef.has(src)) continue;
+    let out = edges.get(src);
+    if (out === undefined) {
+      out = new Map();
+      edges.set(src, out);
+    }
+    out.set(ref.name, (out.get(ref.name) ?? 0) + 1);
+    outdeg.set(src, (outdeg.get(src) ?? 0) + 1);
+  }
+
+  const fragments = focus.filter((f) => f.length > 0);
+  const weights = new Map<string, number>();
+  let total = 0;
+  for (const name of names) {
+    const def = repDef.get(name);
+    const focused =
+      fragments.length > 0 && def !== undefined && fragments.some((f) => def.file.includes(f));
+    if (focused) {
+      weights.set(name, 1);
+      total += 1;
+    }
+  }
+  if (total === 0) {
+    for (const name of names) weights.set(name, 1);
+    total = names.length;
+  }
+  const teleport = new Map<string, number>();
+  for (const name of names) teleport.set(name, (weights.get(name) ?? 0) / total);
+
+  const damping = 0.85;
+  let rank = new Map<string, number>(names.map((name) => [name, teleport.get(name) ?? 0]));
+  for (let iter = 0; iter < 40; iter += 1) {
+    let dangling = 0;
+    for (const name of names) {
+      if ((outdeg.get(name) ?? 0) === 0) dangling += rank.get(name) ?? 0;
+    }
+    const next = new Map<string, number>();
+    for (const name of names) {
+      const base = teleport.get(name) ?? 0;
+      next.set(name, (1 - damping) * base + damping * dangling * base);
+    }
+    for (const [src, out] of edges) {
+      const share = (rank.get(src) ?? 0) / (outdeg.get(src) ?? 1);
+      for (const [dst, weight] of out) {
+        next.set(dst, (next.get(dst) ?? 0) + damping * share * weight);
+      }
+    }
+    rank = next;
+  }
+
+  const ranked: RankedDef[] = [];
+  for (const name of names) {
+    const def = repDef.get(name);
+    if (def !== undefined) ranked.push({ def, rank: rank.get(name) ?? 0 });
+  }
+  return ranked.toSorted((a, b) => b.rank - a.rank || a.def.name.localeCompare(b.def.name));
+}
+
+/** ~1 token ≈ 4 chars — enough to size a map against a token budget. */
+function estimateTokens(text: string): number {
+  return Math.ceil(text.length / 4);
+}
+
+/** Group ranked defs by file (files ordered by their top-ranked symbol). */
+function renderMap(defs: readonly Def[]): string {
+  const byFile = new Map<string, Def[]>();
+  for (const def of defs) {
+    const bucket = byFile.get(def.file);
+    if (bucket === undefined) byFile.set(def.file, [def]);
+    else bucket.push(def);
+  }
+  const blocks: string[] = [];
+  for (const [file, group] of byFile) {
+    const lines = group
+      .toSorted((a, b) => a.line - b.line)
+      .map((d) => `  ${d.line}: ${d.signature}`);
+    blocks.push([file, ...lines].join("\n"));
+  }
+  return blocks.join("\n");
+}
+
+export interface RepoMap {
+  text: string;
+  count: number;
+  tokens: number;
+}
+
+/**
+ * A ranked signature map: PageRank the graph, then binary-search the largest
+ * prefix of top signatures whose rendered form fits `budget` tokens. `focus`
+ * personalizes toward files in play. On-demand only — never auto-injected.
+ */
+export function buildRepoMap(index: CodeIndex, focus: readonly string[], budget: number): RepoMap {
+  const ranked = pageRankSymbols(index, focus).map((entry) => entry.def);
+  let lo = 0;
+  let hi = ranked.length;
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    if (estimateTokens(renderMap(ranked.slice(0, mid))) <= budget) lo = mid;
+    else hi = mid - 1;
+  }
+  const text = renderMap(ranked.slice(0, lo));
+  return { text, count: lo, tokens: estimateTokens(text) };
+}

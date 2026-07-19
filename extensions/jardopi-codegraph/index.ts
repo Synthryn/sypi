@@ -15,12 +15,14 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { projectSlug, stateDir } from "../../core/index.ts";
 import {
   buildIndex,
+  buildRepoMap,
   type CallSite,
   type CodeIndex,
   computeImpact,
   explore,
   findCallees,
   findCallers,
+  findDeadSymbols,
   getNode,
   listFiles,
   searchSymbols,
@@ -140,6 +142,8 @@ const parameters = Type.Object({
       Type.Literal("callees"),
       Type.Literal("impact"),
       Type.Literal("explore"),
+      Type.Literal("dead-symbol"),
+      Type.Literal("repo-map"),
       Type.Literal("files"),
       Type.Literal("status"),
     ],
@@ -151,6 +155,14 @@ const parameters = Type.Object({
   ),
   limit: Type.Optional(Type.Number({ description: "max results (op:search, default 20)" })),
   depth: Type.Optional(Type.Number({ description: "transitive depth (op:impact, default 3)" })),
+  focus: Type.Optional(
+    Type.Array(Type.String(), {
+      description: "file path fragments to personalize the map toward (op:repo-map)",
+    }),
+  ),
+  budget: Type.Optional(
+    Type.Number({ description: "token budget for the map (op:repo-map, default 1000)" }),
+  ),
   refresh: Type.Optional(Type.Boolean({ description: "rebuild the index before querying" })),
 });
 
@@ -191,7 +203,9 @@ export default function (pi: ExtensionAPI): void {
     description:
       "Structural code queries over a native TS/JS index. op:search finds symbols; " +
       "op:node shows a symbol's definitions; op:callers/callees/impact/explore trace " +
-      "relationships; op:files lists indexed files; op:status shows index stats. " +
+      "relationships; op:dead-symbol flags exported functions/classes with zero callers; " +
+      "op:repo-map returns a PageRanked, budget-bounded signature map (focus toward files " +
+      "in play); op:files lists indexed files; op:status shows index stats. " +
       "Pass refresh:true to rebuild after big changes.",
     parameters,
     async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
@@ -266,6 +280,22 @@ export default function (pi: ExtensionAPI): void {
           `callees (${n.callees.length}): ${n.callees.join(", ") || "—"}`,
         ].join("\n");
         return ok(body, "explore", n.callers.length + n.callees.length);
+      }
+      if (params.op === "dead-symbol") {
+        const dead = findDeadSymbols(index);
+        const body =
+          dead.length === 0
+            ? "no unreferenced exported functions or classes"
+            : dead.map((d) => `${d.kind} ${d.name}  ${d.file}:${d.line}`).join("\n");
+        return ok(body, "dead-symbol", dead.length);
+      }
+      if (params.op === "repo-map") {
+        const map = buildRepoMap(index, params.focus ?? [], params.budget ?? 1000);
+        const empty =
+          index.defs.length === 0
+            ? "no symbols indexed"
+            : "budget too small to fit any signature — raise `budget`";
+        return ok(map.count === 0 ? empty : map.text, "repo-map", map.count);
       }
       if (params.op === "files") {
         const files = listFiles(index);
