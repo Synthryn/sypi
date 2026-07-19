@@ -8,25 +8,53 @@
  * under that dir — escapes are rejected. The path is also surfaced to the agent
  * through THIS extension's own `context` hook (once per session) so plain
  * Read/Write/Bash work there too. Lifecycle: `session_shutdown` wipes this
- * session's dir (unless kept); `session_start` sweeps dirs older than the TTL so
- * crashed sessions leave nothing behind. Config via env: JARDOPI_SCRATCH_TTL_DAYS
- * (default 7) and JARDOPI_SCRATCH_KEEP (1/true keeps the dir on exit).
+ * session's dir (unless kept); `session_start` sweeps dirs older than the TTL (via
+ * core `sweepScratch`) so crashed sessions leave nothing behind. TTL config:
+ * profile `scratch.ttlDays` or env JARDOPI_SCRATCH_TTL_DAYS (default 7; env wins
+ * as a one-off override). JARDOPI_SCRATCH_KEEP=1/true keeps the dir on exit.
  */
-import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { basename, dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import { Type } from "typebox";
+import { Check } from "typebox/value";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { scratchDir, scratchRoot } from "../../core/index.ts";
+import { activeProfile, profilePath, scratchDir, sweepScratch } from "../../core/index.ts";
 
 const DEFAULT_TTL_DAYS = 7;
-const DAY_MS = 86_400_000;
 
-/** Configured stale-dir TTL in ms (env JARDOPI_SCRATCH_TTL_DAYS, default 7d). */
-export function ttlMs(): number {
+/** Positive, finite TTL override from env JARDOPI_SCRATCH_TTL_DAYS, else undefined. */
+function envTtlDays(): number | undefined {
   const raw = process.env["JARDOPI_SCRATCH_TTL_DAYS"];
-  const days = raw === undefined || raw === "" ? DEFAULT_TTL_DAYS : Number(raw);
-  if (!Number.isFinite(days) || days <= 0) return DEFAULT_TTL_DAYS * DAY_MS;
-  return days * DAY_MS;
+  if (raw === undefined || raw === "") return undefined;
+  const days = Number(raw);
+  return Number.isFinite(days) && days > 0 ? days : undefined;
+}
+
+/** Just the `scratch.ttlDays` slice of a profile; every other profile key is ignored. */
+const SCRATCH_PROFILE_SCHEMA = Type.Object({
+  scratch: Type.Optional(Type.Object({ ttlDays: Type.Optional(Type.Number()) })),
+});
+
+/** Positive, finite TTL from the active profile's `scratch.ttlDays`, else undefined. */
+function profileTtlDays(cwd: string): number | undefined {
+  try {
+    const raw: unknown = JSON.parse(readFileSync(profilePath(activeProfile(cwd)), "utf8"));
+    if (Check(SCRATCH_PROFILE_SCHEMA, raw)) {
+      const days = raw.scratch?.ttlDays;
+      if (days !== undefined && Number.isFinite(days) && days > 0) return days;
+    }
+  } catch {
+    // no/unreadable/invalid profile file — fall back to the default
+  }
+  return undefined;
+}
+
+/**
+ * Resolve the stale-dir TTL in days. Precedence: env JARDOPI_SCRATCH_TTL_DAYS (a
+ * one-off override) → active profile `scratch.ttlDays` → 7.
+ */
+export function ttlDays(cwd: string = process.cwd()): number {
+  return envTtlDays() ?? profileTtlDays(cwd) ?? DEFAULT_TTL_DAYS;
 }
 
 /** True when the session dir should survive shutdown (env JARDOPI_SCRATCH_KEEP). */
@@ -61,37 +89,6 @@ export function resolveInDir(baseDir: string, name: string): string | undefined 
     return undefined;
   }
   return target;
-}
-
-/**
- * Remove session scratch dirs whose mtime is older than `ttl`. `exclude` is the
- * on-disk name of the active session's dir, never swept. Returns removed names.
- * Missing root / unreadable entries are skipped, never thrown (crash-safe).
- */
-export function sweepStale(ttl: number, now: number, exclude?: string): string[] {
-  const root = scratchRoot();
-  let names: string[];
-  try {
-    names = readdirSync(root);
-  } catch {
-    return [];
-  }
-  const removed: string[] = [];
-  for (const name of names) {
-    if (name === exclude) continue;
-    const full = join(root, name);
-    try {
-      const stat = statSync(full);
-      if (!stat.isDirectory()) continue;
-      if (now - stat.mtimeMs > ttl) {
-        rmSync(full, { recursive: true, force: true });
-        removed.push(name);
-      }
-    } catch {
-      // unreadable / vanished entry — skip it, keep sweeping the rest
-    }
-  }
-  return removed;
 }
 
 const parameters = Type.Object({
@@ -246,7 +243,7 @@ export default function (pi: ExtensionAPI): void {
 
   pi.on("session_start", async (_event, ctx) => {
     const current = basename(scratchDir(sessionKey(ctx)));
-    sweepStale(ttlMs(), Date.now(), current);
+    sweepScratch(ttlDays(), { exclude: current });
     return undefined;
   });
 

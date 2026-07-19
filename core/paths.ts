@@ -7,9 +7,11 @@
  * only in-repo path ever *read* is the explicit `.pi/jardopi/` override.
  */
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join, resolve } from "node:path";
+
+const DAY_MS = 86_400_000;
 
 /** Pi's agent home (`~/.pi/agent` or PI_CODING_AGENT_DIR). */
 export function agentDir(): string {
@@ -66,6 +68,52 @@ export function scratchDir(session: string): string {
   const dir = join(scratchRoot(), segment);
   mkdirSync(dir, { recursive: true });
   return dir;
+}
+
+/** Options for {@link sweepScratch}. */
+export interface SweepScratchOptions {
+  /** On-disk name of the active session's dir; never removed, even if stale. */
+  readonly exclude?: string;
+  /** Wall-clock reference in ms; defaults to `Date.now()` (injected by tests). */
+  readonly now?: number;
+}
+
+/**
+ * Delete per-session scratch dirs under {@link scratchRoot} whose mtime is older
+ * than `maxAgeDays`. Strictly confined to the scratch root: only real, direct
+ * subdirectories are candidates (symlinks and files are skipped via `lstat`), so
+ * a sweep can never remove anything outside the root — it never touches the
+ * user's repo. Crash-safe: a missing root or an unreadable/vanished entry is
+ * skipped, never thrown. A non-finite or `<= 0` `maxAgeDays` disables the sweep.
+ * Returns the names removed.
+ */
+export function sweepScratch(maxAgeDays: number, opts?: SweepScratchOptions): string[] {
+  if (!Number.isFinite(maxAgeDays) || maxAgeDays <= 0) return [];
+  const root = scratchRoot();
+  const now = opts?.now ?? Date.now();
+  const ttl = maxAgeDays * DAY_MS;
+  let names: string[];
+  try {
+    names = readdirSync(root);
+  } catch {
+    return [];
+  }
+  const removed: string[] = [];
+  for (const name of names) {
+    if (name === opts?.exclude) continue;
+    const full = join(root, name);
+    try {
+      const stat = lstatSync(full);
+      if (!stat.isDirectory()) continue;
+      if (now - stat.mtimeMs > ttl) {
+        rmSync(full, { recursive: true, force: true });
+        removed.push(name);
+      }
+    } catch {
+      // vanished or unreadable entry — skip it, keep sweeping the rest
+    }
+  }
+  return removed;
 }
 
 /**

@@ -1,15 +1,14 @@
 import { existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { scratchDir, scratchRoot } from "../../core/index.ts";
+import { profilePath, scratchDir, scratchRoot, sweepScratch } from "../../core/index.ts";
 import { createHarness } from "../../test/harness.ts";
 import jardopiScratch, {
   keepOnExit,
   resolveInDir,
   scratchContextMessage,
   sessionKey,
-  sweepStale,
-  ttlMs,
+  ttlDays,
 } from "./index.ts";
 
 const DAY_MS = 86_400_000;
@@ -33,14 +32,25 @@ describe("jardopi-scratch", () => {
   });
 
   describe("config", () => {
-    it("defaults TTL to 7 days and clamps bad values", () => {
-      expect(ttlMs()).toBe(7 * DAY_MS);
-      process.env["JARDOPI_SCRATCH_TTL_DAYS"] = "3";
-      expect(ttlMs()).toBe(3 * DAY_MS);
+    it("resolves TTL days by precedence: env → profile → default 7", () => {
+      const h = createHarness(); // isolates PI_CODING_AGENT_DIR to a temp home
+
+      // No env, no profile → default.
+      expect(ttlDays(h.home)).toBe(7);
+
+      // A profile's scratch.ttlDays is honored.
+      writeFileSync(profilePath("personal"), JSON.stringify({ scratch: { ttlDays: 3 } }));
+      expect(ttlDays(h.home)).toBe(3);
+
+      // Env overrides the profile as a one-off.
+      process.env["JARDOPI_SCRATCH_TTL_DAYS"] = "5";
+      expect(ttlDays(h.home)).toBe(5);
+
+      // Bad env values are ignored (fall back to the profile).
       process.env["JARDOPI_SCRATCH_TTL_DAYS"] = "-1";
-      expect(ttlMs()).toBe(7 * DAY_MS);
+      expect(ttlDays(h.home)).toBe(3);
       process.env["JARDOPI_SCRATCH_TTL_DAYS"] = "nonsense";
-      expect(ttlMs()).toBe(7 * DAY_MS);
+      expect(ttlDays(h.home)).toBe(3);
     });
 
     it("keep-on-exit is off unless explicitly enabled", () => {
@@ -217,7 +227,7 @@ describe("jardopi-scratch", () => {
       expect(existsSync(currentDir)).toBe(true);
     });
 
-    it("sweepStale is crash-safe and returns removed names", () => {
+    it("sweepScratch is crash-safe and returns removed names", () => {
       createHarness(); // sets PI_CODING_AGENT_DIR to an isolated temp home
       const root = scratchRoot();
       const stale = join(root, "crashed");
@@ -225,9 +235,30 @@ describe("jardopi-scratch", () => {
       const old = new Date(Date.now() - 30 * DAY_MS);
       utimesSync(stale, old, old);
 
-      const removed = sweepStale(ttlMs(), Date.now());
+      const removed = sweepScratch(7);
       expect(removed).toContain(basename(stale));
       expect(existsSync(stale)).toBe(false);
+    });
+
+    it("sweepScratch stays inside scratchRoot — never removes anything outside", () => {
+      createHarness(); // sets PI_CODING_AGENT_DIR to an isolated temp home
+      const root = scratchRoot();
+      const old = new Date(Date.now() - 30 * DAY_MS);
+
+      // A stale dir OUTSIDE the scratch root (sibling) must survive the sweep.
+      const outside = join(dirname(root), "not-scratch");
+      mkdirSync(outside, { recursive: true });
+      utimesSync(outside, old, old);
+
+      // A stale dir INSIDE the root is fair game.
+      const inside = join(root, "old");
+      mkdirSync(inside, { recursive: true });
+      utimesSync(inside, old, old);
+
+      const removed = sweepScratch(7);
+      expect(removed).toContain("old");
+      expect(existsSync(inside)).toBe(false);
+      expect(existsSync(outside)).toBe(true);
     });
   });
 });
