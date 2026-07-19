@@ -171,4 +171,19 @@ export default function (pi: ExtensionAPI): void {
       { triggerTurn: true, deliverAs: "followUp" },
     );
   });
+
+  // T-223: goal survival across compaction. A lossy summary can drop the active
+  // goal; mirror T-201's post-compaction re-injection (jardopi-memory) — re-state
+  // the goal so it's back in the fresh context. Passive (no triggerTurn): only
+  // preserves the goal, never spends a continuation from the agent_settled cap.
+  pi.on("session_compact", async (_event, _ctx) => {
+    if (goal === null) return;
+    pi.sendMessage({
+      customType: "jardopi-goal",
+      content:
+        `Goal still active: ${goal.text}` +
+        `${goal.criteria !== undefined ? `\nSuccess criteria: ${goal.criteria}` : ""}`,
+      display: false,
+    });
+  });
 }

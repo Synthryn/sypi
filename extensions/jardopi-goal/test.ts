@@ -55,6 +55,26 @@ describe("jardopi-goal", () => {
     expect(h.statuses.get("jardopi-goal")).toBe(" restored goal");
   });
 
+  it("re-injects the active goal on session_compact so it survives a lossy summary", async () => {
+    await h.callTool("goal", { op: "write", text: "ship v1", criteria: "check green" });
+    await h.emit("session_compact", {
+      type: "session_compact",
+      compactionEntry: { type: "compaction", summary: "unrelated summary" },
+    });
+    expect(h.sentMessages.length).toBe(1);
+    const message = h.sentMessages[0] as { content?: unknown };
+    expect(String(message.content)).toContain("ship v1");
+    expect(String(message.content)).toContain("check green");
+  });
+
+  it("does not re-inject on session_compact when no goal is active", async () => {
+    await h.emit("session_compact", {
+      type: "session_compact",
+      compactionEntry: { type: "compaction", summary: "unrelated summary" },
+    });
+    expect(h.sentMessages.length).toBe(0);
+  });
+
   it("caps continuations so a stuck goal cannot loop forever", async () => {
     await h.callTool("goal", { op: "write", text: "endless" });
     for (let i = 0; i < 60; i += 1) {
