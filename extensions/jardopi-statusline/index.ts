@@ -25,11 +25,12 @@
  * subagent usage, ultracode) is read from session entries only (L1).
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { cpus, freemem, homedir, loadavg, totalmem } from "node:os";
 import { basename, join, sep } from "node:path";
 import { performance } from "node:perf_hooks";
 import { fileURLToPath } from "node:url";
+import { Type } from "typebox";
 import type {
   ExtensionAPI,
   ExtensionContext,
@@ -46,11 +47,13 @@ import {
   contextFillLevel,
   createTpsTracker,
   getUsage,
+  readJsonState,
   readProfile,
   sessionCost,
   sessionTotals,
   stateDir,
   visibleWidth,
+  writeJsonState,
   type ProviderUsage,
   type UsageWindow,
 } from "../../core/index.ts";
@@ -1160,29 +1163,22 @@ function tempoCachePath(): string {
   return join(stateDir("."), "tempo-cache.json");
 }
 
+const TEMPO_CACHE_SCHEMA = Type.Record(Type.String(), Type.Unknown());
+
 /** Load learned per-model tok/s caps from jardopi/tempo-cache.json (best-effort). */
 export function loadTempoCache(): Map<string, number> {
   const caps = new Map<string, number>();
-  try {
-    const parsed: unknown = JSON.parse(readFileSync(tempoCachePath(), "utf8"));
-    if (typeof parsed === "object" && parsed !== null) {
-      for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
-        if (typeof value === "number" && Number.isFinite(value) && value > 0) caps.set(key, value);
-      }
-    }
-  } catch {
-    // absent or malformed — no learned caps
+  const parsed = readJsonState(tempoCachePath(), TEMPO_CACHE_SCHEMA, {});
+  for (const [key, value] of Object.entries(parsed)) {
+    if (typeof value === "number" && Number.isFinite(value) && value > 0) caps.set(key, value);
   }
   return caps;
 }
 
-/** Persist learned caps atomically (temp + rename), best-effort. */
+/** Persist learned caps atomically (temp + rename under a lock), best-effort. */
 function saveTempoCache(caps: Map<string, number>): void {
   try {
-    const path = tempoCachePath();
-    const tmp = `${path}.${process.pid}.tmp`;
-    writeFileSync(tmp, `${JSON.stringify(Object.fromEntries(caps), null, 2)}\n`);
-    renameSync(tmp, path);
+    writeJsonState(tempoCachePath(), Object.fromEntries(caps));
   } catch {
     // a cache write failure must never break the HUD
   }

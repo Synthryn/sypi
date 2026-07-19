@@ -6,32 +6,29 @@
  * state, never the repo). The in-flight lane contents are session-scoped and stay
  * in memory — a queued thought is not worth persisting across a restart.
  */
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { stateDir } from "../../core/index.ts";
+import { Type } from "typebox";
+import { readJsonState, stateDir, writeJsonState } from "../../core/index.ts";
+
+const QUEUE_STATE_SCHEMA = Type.Object({
+  enabled: Type.Optional(Type.Boolean()),
+});
 
 /** Path to the armed-flag file; its dir is created on demand. */
 export function queueStatePath(): string {
   return join(stateDir("queue"), "state.json");
 }
 
-/** Whether the queue is armed to intercept input (default: false). */
+/**
+ * Whether the queue is armed to intercept input (default: false). A corrupt
+ * flag file reuses the last value read in-process rather than silently
+ * disarming (T-202); a genuinely absent file is disarmed.
+ */
 export function isQueueEnabled(): boolean {
-  const path = queueStatePath();
-  if (!existsSync(path)) return false;
-  try {
-    const parsed: unknown = JSON.parse(readFileSync(path, "utf8"));
-    return (
-      typeof parsed === "object" &&
-      parsed !== null &&
-      (parsed as Record<string, unknown>)["enabled"] === true
-    );
-  } catch {
-    return false;
-  }
+  return readJsonState(queueStatePath(), QUEUE_STATE_SCHEMA, {}).enabled === true;
 }
 
-/** Arm or disarm the queue, persisting the choice. */
+/** Arm or disarm the queue, persisting the choice atomically. */
 export function setQueueEnabled(enabled: boolean): void {
-  writeFileSync(queueStatePath(), `${JSON.stringify({ enabled })}\n`, "utf8");
+  writeJsonState(queueStatePath(), { enabled });
 }

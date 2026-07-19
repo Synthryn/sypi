@@ -8,19 +8,26 @@
  * source on every call.
  */
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { stateDir } from "../../core/index.ts";
+import { Type } from "typebox";
+import type { Static } from "typebox";
+import { readJsonState, stateDir, writeJsonState } from "../../core/index.ts";
 
 /** A cached, normalized 3.1 spec plus the metadata needed to refresh it. */
-export interface CacheEntry {
-  source: string;
-  etag?: string;
-  fetchedAt: number;
-  sourceVersion: string;
-  warnings: string[];
-  doc: Record<string, unknown>;
-}
+export const CACHE_ENTRY_SCHEMA = Type.Object({
+  source: Type.String(),
+  etag: Type.Optional(Type.String()),
+  fetchedAt: Type.Number(),
+  sourceVersion: Type.String(),
+  warnings: Type.Array(Type.String()),
+  doc: Type.Record(Type.String(), Type.Unknown()),
+});
+export type CacheEntry = Static<typeof CACHE_ENTRY_SCHEMA>;
+
+const CURRENT_POINTER_SCHEMA = Type.Object({
+  key: Type.String(),
+  source: Type.Optional(Type.String()),
+});
 
 /** One hour: specs change rarely; `refresh:true` forces a bypass. */
 export const DEFAULT_TTL_MS = 60 * 60 * 1000;
@@ -42,48 +49,25 @@ function currentPath(): string {
   return join(dir(), "current.json");
 }
 
-function writeAtomic(path: string, body: string): void {
-  const tmp = `${path}.tmp`;
-  writeFileSync(tmp, body, "utf8");
-  renameSync(tmp, path);
-}
-
-/** Read a cached entry by key, or undefined if absent/corrupt. */
+/**
+ * Read a cached entry by key, or undefined if absent/corrupt. A corrupt cache
+ * file is just a miss — re-fetch, never crash — so the read is silent (no notify).
+ */
 export function readEntry(key: string): CacheEntry | undefined {
-  const path = entryPath(key);
-  if (!existsSync(path)) return undefined;
-  try {
-    const parsed: unknown = JSON.parse(readFileSync(path, "utf8"));
-    if (typeof parsed === "object" && parsed !== null && "doc" in parsed) {
-      return parsed as CacheEntry;
-    }
-  } catch {
-    // A corrupt cache file just means a cache miss — re-fetch, never crash.
-  }
-  return undefined;
+  return readJsonState(entryPath(key), CACHE_ENTRY_SCHEMA, undefined);
 }
 
-/** Persist a cache entry and point `current` at it. */
+/** Persist a cache entry atomically and point `current` at it. */
 export function writeEntry(entry: CacheEntry): void {
   const key = keyOf(entry.source);
-  writeAtomic(entryPath(key), JSON.stringify(entry));
-  writeAtomic(currentPath(), JSON.stringify({ key, source: entry.source }));
+  writeJsonState(entryPath(key), entry);
+  writeJsonState(currentPath(), { key, source: entry.source });
 }
 
 /** The most-recently-loaded entry, or undefined if nothing loaded yet. */
 export function readCurrent(): CacheEntry | undefined {
-  const path = currentPath();
-  if (!existsSync(path)) return undefined;
-  try {
-    const parsed: unknown = JSON.parse(readFileSync(path, "utf8"));
-    if (typeof parsed === "object" && parsed !== null && "key" in parsed) {
-      const key = (parsed as { key: unknown }).key;
-      if (typeof key === "string") return readEntry(key);
-    }
-  } catch {
-    // Fall through to "nothing loaded".
-  }
-  return undefined;
+  const pointer = readJsonState(currentPath(), CURRENT_POINTER_SCHEMA, undefined);
+  return pointer !== undefined ? readEntry(pointer.key) : undefined;
 }
 
 /** True when a cache entry is still within its TTL. */

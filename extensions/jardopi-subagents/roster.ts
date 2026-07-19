@@ -12,9 +12,16 @@
  * profile in `~/.pi/agent/jardopi/subagents.json` (T-031 store pattern; L3 —
  * its own file, never models.json, never a repo).
  */
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { activeProfile, jardopiHome, readProfile, stateDir } from "../../core/index.ts";
+import { Type } from "typebox";
+import {
+  activeProfile,
+  jardopiHome,
+  readJsonState,
+  readProfile,
+  updateJsonState,
+} from "../../core/index.ts";
 import {
   type AgentDef,
   type EffortLevel,
@@ -280,16 +287,11 @@ export function parsePrefs(value: unknown): SubagentsPrefs {
   return { preset, presets, confirmedModels };
 }
 
+/** The whole subagents file keyed by profile; per-profile narrowing happens in parsePrefs. */
+const SUBAGENTS_STATE_SCHEMA = Type.Record(Type.String(), Type.Unknown());
+
 function readStateFile(): Record<string, unknown> {
-  try {
-    const parsed: unknown = JSON.parse(readFileSync(subagentsStatePath(), "utf8"));
-    if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
-      return parsed as Record<string, unknown>;
-    }
-  } catch {
-    // missing or corrupt file falls through to empty
-  }
-  return {};
+  return readJsonState(subagentsStatePath(), SUBAGENTS_STATE_SCHEMA, {});
 }
 
 /** Read one profile's subagents prefs (seeded defaults when unset). */
@@ -302,16 +304,16 @@ export function readPrefs(profile: string): SubagentsPrefs {
   return prefs;
 }
 
-/** Update one profile's prefs read-modify-write; other profiles untouched. */
+/** Update one profile's prefs read-modify-write under a lock; other profiles untouched. */
 export function updatePrefs(
   profile: string,
   update: (prefs: SubagentsPrefs) => SubagentsPrefs,
 ): SubagentsPrefs {
-  const all = readStateFile();
-  const next = update(parsePrefs(all[profile]));
-  all[profile] = next;
-  stateDir("."); // ensure the jardopi home exists
-  writeFileSync(subagentsStatePath(), `${JSON.stringify(all, null, 2)}\n`);
+  let next = seedPrefs();
+  updateJsonState(subagentsStatePath(), SUBAGENTS_STATE_SCHEMA, {}, (all) => {
+    next = update(parsePrefs(all[profile]));
+    return { ...all, [profile]: next };
+  });
   return next;
 }
 

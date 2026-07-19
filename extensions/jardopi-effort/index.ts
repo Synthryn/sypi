@@ -15,8 +15,9 @@
  * found in the legacy `models.json` (one-time, best-effort). L2: no tool, one
  * command.
  */
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { Type } from "typebox";
 import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import { getSelectListTheme } from "@earendil-works/pi-coding-agent";
 import type {
@@ -31,9 +32,11 @@ import {
   boardWithSeparator,
   jardopiHome,
   onProfileChange,
+  readJsonState,
   readProfile,
   readState,
-  stateDir,
+  updateJsonState,
+  writeJsonState,
   writeState,
 } from "../../core/index.ts";
 
@@ -82,27 +85,26 @@ function modelsStatePath(): string {
   return join(jardopiHome(), "models.json");
 }
 
-/** Whole effort file keyed by profile name ({} when missing/corrupt). */
-function readEffortFile(): Record<string, ThinkingLevel> {
-  try {
-    const parsed: unknown = JSON.parse(readFileSync(effortStatePath(), "utf8"));
-    if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
-      const out: Record<string, ThinkingLevel> = {};
-      for (const [profile, level] of Object.entries(parsed as Record<string, unknown>)) {
-        if (typeof level === "string" && isThinkingLevel(level)) out[profile] = level;
-      }
-      return out;
-    }
-  } catch {
-    // missing or corrupt effort.json → empty map
+/** A non-array object; per-entry level validation happens in `toEffortMap`. */
+const EFFORT_FILE_SCHEMA = Type.Record(Type.String(), Type.Unknown());
+
+/** Keep only the valid per-profile thinking levels from a raw effort.json object. */
+function toEffortMap(raw: Record<string, unknown>): Record<string, ThinkingLevel> {
+  const out: Record<string, ThinkingLevel> = {};
+  for (const [profile, level] of Object.entries(raw)) {
+    if (typeof level === "string" && isThinkingLevel(level)) out[profile] = level;
   }
-  return {};
+  return out;
 }
 
-/** Persist the whole effort map (creates the jardopi home if needed). */
+/** Whole effort file keyed by profile name ({} when missing/corrupt). */
+function readEffortFile(): Record<string, ThinkingLevel> {
+  return toEffortMap(readJsonState(effortStatePath(), EFFORT_FILE_SCHEMA, {}));
+}
+
+/** Persist the whole effort map atomically (creates the jardopi home if needed). */
 function writeEffortFile(map: Record<string, ThinkingLevel>): void {
-  stateDir("."); // ensure the jardopi home exists
-  writeFileSync(effortStatePath(), `${JSON.stringify(map, null, 2)}\n`);
+  writeJsonState(effortStatePath(), map);
 }
 
 /** Read one profile's saved level (undefined when unset). */
@@ -110,11 +112,13 @@ export function readStoredEffort(profile: string): ThinkingLevel | undefined {
   return readEffortFile()[profile];
 }
 
-/** Update one profile's saved level read-modify-write; other profiles untouched. */
+/** Update one profile's saved level read-modify-write under a lock; other profiles untouched. */
 export function updateEffort(profile: string, level: ThinkingLevel): void {
-  const map = readEffortFile();
-  map[profile] = level;
-  writeEffortFile(map);
+  updateJsonState(effortStatePath(), EFFORT_FILE_SCHEMA, {}, (raw) => {
+    const map = toEffortMap(raw);
+    map[profile] = level;
+    return map;
+  });
 }
 
 /**
