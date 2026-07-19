@@ -12,7 +12,7 @@ import { describe, expect, it } from "vitest";
 import { createHarness, type Harness } from "../../test/harness.ts";
 import { defaultFetcher, SwaggerError } from "./net.ts";
 import { registerSwagger, type SwaggerDeps } from "./index.ts";
-import type { SpecFetcher } from "./net.ts";
+import type { FetchedSpec, SpecFetcher } from "./net.ts";
 
 // --- fixtures: one API, three spec versions -------------------------------
 
@@ -124,6 +124,27 @@ async function setup(
   const { fetcher, calls } = fakeFetcher(map);
   await h.load((pi) => registerSwagger(pi, deps(fetcher, now)));
   return { h, calls };
+}
+
+/** A route the discovery fetcher answers: a body plus optional headers. */
+type Route = { text: string; etag?: string; linkHeader?: string };
+
+/** A fetcher over a url→route table; unknown URLs reject (a 404), like the real one. */
+function routedFetcher(routes: Record<string, Route>): SpecFetcher {
+  return (url) => {
+    const route = routes[url];
+    if (route === undefined) return Promise.reject(new SwaggerError(`no route for ${url}`));
+    const out: FetchedSpec = { text: route.text };
+    if (route.etag !== undefined) out.etag = route.etag;
+    if (route.linkHeader !== undefined) out.linkHeader = route.linkHeader;
+    return Promise.resolve(out);
+  };
+}
+
+async function setupFetcher(fetcher: SpecFetcher, now = 1000): Promise<Harness> {
+  const h = createHarness();
+  await h.load((pi) => registerSwagger(pi, deps(fetcher, now)));
+  return h;
 }
 
 function payload(result: { content: Array<{ text?: string }> }): unknown {
@@ -305,6 +326,80 @@ describe("jardopi-swagger", () => {
     expect(calls()).toBe(1);
     await h.callTool("swagger", { op: "load", url: "http://x/v31", refresh: true });
     expect(calls()).toBe(2);
+  });
+
+  it("discover:true resolves a base URL via a convention path", async () => {
+    const fetcher = routedFetcher({
+      "http://api/openapi.json": { text: JSON.stringify(V3_1) },
+      // The base itself returns a non-spec landing body — discovery must fall through.
+      "http://api": { text: "<html>hello</html>" },
+    });
+    const h = await setupFetcher(fetcher);
+    const summary = payload(
+      await h.callTool("swagger", { op: "load", url: "http://api", discover: true }),
+    ) as { loaded: string; endpoints: number };
+    expect(summary.loaded).toBe("http://api/openapi.json");
+    expect(summary.endpoints).toBe(3);
+    // And the loaded spec is queryable without ever naming the path.
+    const eps = payload(await h.callTool("swagger", { op: "list-endpoints" })) as { total: number };
+    expect(eps.total).toBe(3);
+  });
+
+  it("discover:true honors an RFC 8631 service-desc link header", async () => {
+    const fetcher = routedFetcher({
+      // Base advertises the spec via a Link header, its own body is not a spec.
+      "http://api": {
+        text: "{}",
+        linkHeader: '</static/spec.json>; rel="service-desc"; type="application/openapi+json"',
+      },
+      "http://api/static/spec.json": { text: JSON.stringify(V3_1) },
+      // A convention path also exists; the link header must win over it.
+      "http://api/openapi.json": { text: JSON.stringify(V2) },
+    });
+    const h = await setupFetcher(fetcher);
+    const summary = payload(
+      await h.callTool("swagger", { op: "load", url: "http://api", discover: true }),
+    ) as { loaded: string; sourceVersion: string };
+    expect(summary.loaded).toBe("http://api/static/spec.json");
+    expect(summary.sourceVersion).toBe("openapi 3.1.0");
+  });
+
+  it("discover:true ignores a cross-host Link candidate (SSRF/credential-leak guard)", async () => {
+    const fetcher = routedFetcher({
+      // A compromised/MITM'd base advertises an attacker-hosted spec. If followed,
+      // loadSpec would re-fetch it WITH the user's auth — must be dropped.
+      "http://api": {
+        text: "{}",
+        linkHeader: '<http://attacker.evil/openapi.json>; rel="service-desc"',
+      },
+      "http://attacker.evil/openapi.json": { text: JSON.stringify(V3_1) },
+    });
+    const h = await setupFetcher(fetcher);
+    const result = await h.callTool("swagger", { op: "load", url: "http://api", discover: true });
+    // No same-origin candidate resolves, so discovery fails rather than fetching the attacker host.
+    expect(result.isError).toBe(true);
+    expect(result.content[0]?.text ?? "").toContain("could not discover");
+  });
+
+  it("discover:true fails cleanly when nothing resolves", async () => {
+    const fetcher = routedFetcher({
+      "http://api": { text: "<html>no spec here</html>" },
+    });
+    const h = await setupFetcher(fetcher);
+    const result = await h.callTool("swagger", { op: "load", url: "http://api", discover: true });
+    expect(result.isError).toBe(true);
+    expect(result.content[0]?.text ?? "").toContain("could not discover");
+  });
+
+  it("discover:true rejects a `path` (it resolves URLs, not files)", async () => {
+    const h = await setupFetcher(routedFetcher({}));
+    const result = await h.callTool("swagger", {
+      op: "load",
+      url: "http://api",
+      path: "/tmp/spec.json",
+      discover: true,
+    });
+    expect(result.isError).toBe(true);
   });
 
   it("the default fetcher refuses non-http schemes (SSRF/LFI guard)", async () => {

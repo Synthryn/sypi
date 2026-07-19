@@ -12,6 +12,8 @@
 export interface FetchedSpec {
   text: string;
   etag?: string;
+  /** Raw `Link` response header, if any — the RFC 8631 discovery surface. */
+  linkHeader?: string;
 }
 
 /** Fetch one spec by URL. Injected so tests supply a fake. */
@@ -37,7 +39,7 @@ function hostOf(url: string): string {
 }
 
 /** Reject anything but http(s); everything else is an SSRF/LFI vector. */
-function assertHttp(url: string): URL {
+export function assertHttp(url: string): URL {
   let parsed: URL;
   try {
     parsed = new URL(url);
@@ -123,7 +125,11 @@ export const defaultFetcher: SpecFetcher = async (url, options) => {
       throw new SwaggerError(`fetch failed: HTTP ${response.status} for ${parsed.host}`);
     const text = await readCapped(response);
     const etag = response.headers.get("etag");
-    return etag !== null ? { text, etag } : { text };
+    const link = response.headers.get("link");
+    const spec: FetchedSpec = { text };
+    if (etag !== null) spec.etag = etag;
+    if (link !== null) spec.linkHeader = link;
+    return spec;
   }
   throw new SwaggerError(`too many redirects (>${MAX_REDIRECTS})`);
 };

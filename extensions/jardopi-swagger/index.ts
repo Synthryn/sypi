@@ -11,6 +11,7 @@
 import { readFileSync } from "node:fs";
 import { Type } from "typebox";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { discoverSpecUrl } from "./discover.ts";
 import { defaultFetcher, type SpecFetcher, SwaggerError } from "./net.ts";
 import {
   describeEndpoint,
@@ -67,12 +68,24 @@ async function loadSpec(
     auth?: string;
     refresh?: boolean;
     allowExternalRefs?: boolean;
+    discover?: boolean;
   },
   deps: SwaggerDeps,
   signal: AbortSignal | undefined,
 ): Promise<CacheEntry> {
-  const url = params.url?.trim();
   const path = params.path?.trim();
+  let url = params.url?.trim();
+  // Autodiscovery: treat `url` as a base and resolve the actual spec URL first,
+  // then fall through to the normal fetch/cache/ingest path on the result.
+  if (params.discover === true) {
+    if (url === undefined || url === "") {
+      throw new SwaggerError("op:'load' with discover:true needs a base `url`");
+    }
+    if (path !== undefined && path !== "") {
+      throw new SwaggerError("discover resolves a URL — pass a base `url`, not `path`");
+    }
+    url = await discoverSpecUrl(url, deps.fetcher, signal);
+  }
   if ((url === undefined || url === "") && (path === undefined || path === "")) {
     throw new SwaggerError("op:'load' needs `url` or `path`");
   }
@@ -146,7 +159,8 @@ export function registerSwagger(pi: ExtensionAPI, deps: SwaggerDeps): void {
     label: "OpenAPI query",
     description:
       "Query an OpenAPI/Swagger spec without loading the whole thing into context. " +
-      "First op:'load' a spec by url or path (2.0/3.0/3.1 all supported); then op:'list-endpoints', " +
+      "First op:'load' a spec by url or path (2.0/3.0/3.1 all supported); pass discover:true to " +
+      "resolve a base URL to its spec automatically. Then op:'list-endpoints', " +
       "op:'describe-endpoint', op:'get-schema', op:'search', op:'list-schemas', or op:'list-security'. " +
       "List ops return names + summaries; detail ops resolve $ref one level and leave deeper refs as links.",
     parameters: Type.Object({
@@ -180,6 +194,13 @@ export function registerSwagger(pi: ExtensionAPI, deps: SwaggerDeps): void {
       allowExternalRefs: Type.Optional(
         Type.Boolean({
           description: "op:'load' — opt in to specs with external/file $refs (refused by default).",
+        }),
+      ),
+      discover: Type.Optional(
+        Type.Boolean({
+          description:
+            "op:'load' — treat `url` as a base URL and auto-resolve the spec: RFC 8631 " +
+            "service-desc/describedby link header, else /openapi.json, /openapi.yaml, /swagger.json.",
         }),
       ),
       method: Type.Optional(
