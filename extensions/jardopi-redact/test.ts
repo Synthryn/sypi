@@ -1,8 +1,8 @@
-import { writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { createHarness, type Harness } from "../../test/harness.ts";
-import extension, { loadProjectEnv, SecretVault } from "./index.ts";
+import extension, { Allowlist, loadProjectEnv, SecretMemory, SecretVault } from "./index.ts";
 
 const ENV_FIXTURE = [
   "# secrets",
@@ -158,5 +158,95 @@ describe("jardopi-redact", () => {
       content: [{ type: "text", text: "const x = 1;\nexport {};" }],
     });
     expect(result.content[0]?.text).toBe("const x = 1;\nexport {};");
+  });
+
+  it("entropy secondary signal: masks a bare high-entropy secret, spares hex + low-entropy (T-252)", async () => {
+    const highEntropy = "aB3dE5fG7hJ9kL1mN2pQ4rS6tU8vW0xYz3A5c7E9"; // ~5.1 bits/char
+    const gitSha = "a1b2c3d4e5f6789012345678901234567890abcd"; // 40-hex, ~3.9 bits — git-SHA-safe
+    const lowEntropy = "aaaaaaaaaaaaaaaaaaaaaaaaaaa12"; // 29 chars, near-zero entropy
+    const result = await h.emitToolResult({
+      toolName: "read",
+      toolCallId: "t1",
+      input: { path: join(h.cwd, "notes.txt") }, // NOT a secret path — entropy is the only signal
+      content: [
+        { type: "text", text: `deploy token ${highEntropy} at commit ${gitSha} run ${lowEntropy}` },
+      ],
+    });
+    const text = result.content[0]?.text ?? "";
+    // The high-entropy token is masked behind a synthetic marker; the real value is gone.
+    expect(text).not.toContain(highEntropy);
+    expect(text).toContain("[redacted:");
+    // A git SHA (hex, below the bits/char bar) and a low-entropy run are left intact.
+    expect(text).toContain(gitSha);
+    expect(text).toContain(lowEntropy);
+  });
+
+  it("session secret memory: a value redacted once stays redacted when it recurs later (T-252)", async () => {
+    const secret = "swordfish99river"; // low entropy — only the secret-KEY heuristic catches it first
+    // 1) Read a secret file: the value is masked via its secret-shaped key...
+    const first = await h.emitToolResult({
+      toolName: "read",
+      toolCallId: "t1",
+      input: { path: join(h.cwd, ".env") },
+      content: [{ type: "text", text: `SESSION_TOKEN=${secret}` }],
+    });
+    const firstMarker = first.content[0]?.text?.split("=")[1] ?? "";
+    expect(firstMarker).toMatch(/^\[redacted:[^\]]+\]$/);
+    expect(first.content[0]?.text).not.toContain(secret);
+
+    // 2) ...later the SAME value leaks bare in a non-secret log, with no key and
+    //    below the entropy bar — only session memory can catch this recurrence.
+    const later = await h.emitToolResult({
+      toolName: "read",
+      toolCallId: "t2",
+      input: { path: join(h.cwd, "app.log") },
+      content: [{ type: "text", text: `resumed session for ${secret} at noon` }],
+    });
+    const laterText = later.content[0]?.text ?? "";
+    expect(laterText).not.toContain(secret);
+    // Deterministic: the recurrence masks to the very same marker as the first hit.
+    expect(laterText).toContain(firstMarker);
+  });
+
+  it("allowlist suppresses known-safe values (exact, pattern, and core-masked) (T-252)", async () => {
+    const safeExact = "aB3dE5fG7hJ9kL1mN2pQ4rS6tU8vW0xYz3A5c7E9"; // would trip entropy
+    const safePattern = "K7mP2qR9sT4vW1xY6zA3bC8dE5fG0hJ2"; // would trip entropy; matched by a rule
+    const safeCore = "sk-allowlisted1234567890abcd"; // core's sk- pattern masks it → restore path
+    const stillSecret = "Qw9Zx8Cv7Bn6Mk5Lj4Hg3Fd2Sa1Po0Iu2Yt4Re6"; // not allowlisted → masked
+    mkdirSync(join(h.home, "jardopi"), { recursive: true });
+    writeFileSync(
+      join(h.home, "jardopi", "redact-allowlist.json"),
+      JSON.stringify({ values: [safeExact, safeCore], patterns: ["^[A-Za-z0-9]{32}$"] }),
+    );
+    const result = await h.emitToolResult({
+      toolName: "read",
+      toolCallId: "t1",
+      input: { path: join(h.cwd, "notes.txt") },
+      content: [{ type: "text", text: `${safeExact} ${safePattern} ${safeCore} ${stillSecret}` }],
+    });
+    const text = result.content[0]?.text ?? "";
+    // Every allowlisted value passes through verbatim — exact, pattern, and one core masked.
+    expect(text).toContain(safeExact);
+    expect(text).toContain(safePattern);
+    expect(text).toContain(safeCore);
+    // ...but a non-allowlisted high-entropy secret is still masked.
+    expect(text).not.toContain(stillSecret);
+    expect(text).toContain("[redacted:");
+  });
+
+  it("SecretMemory recalls by hash only (length-gated); Allowlist matches exact + pattern (T-252)", () => {
+    const memory = new SecretMemory();
+    memory.remember("swordfish99river");
+    expect(memory.recalls("swordfish99river")).toBe(true);
+    expect(memory.recalls("swordfish99RIVER")).toBe(false); // different value, same length
+    expect(memory.recalls("nope")).toBe(false); // different length short-circuits
+    expect(memory.size).toBe(1);
+
+    const allow = new Allowlist(["exact-safe"], ["^build-[0-9]+$"]);
+    expect(allow.allows("exact-safe")).toBe(true);
+    expect(allow.allows("build-42")).toBe(true);
+    expect(allow.allows("build-x")).toBe(false);
+    // A malformed pattern is ignored rather than throwing.
+    expect(() => new Allowlist([], ["(unterminated"])).not.toThrow();
   });
 });
