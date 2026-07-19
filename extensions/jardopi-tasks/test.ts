@@ -1,7 +1,9 @@
 /**
- * jardopi-tasks — ordna on-disk format round-trip (byte-compatible), config-
- * driven IDs/statuses, store CRUD, git commit, and the `tasks` tool + `/tasks`
- * command wrapper. Temp dirs only; never the repo's real tasks/ or .ordna/.
+ * jardopi-tasks — native markdown store (T-209): ordna byte-compatible
+ * round-trip, repo-agnostic store detection (interop vs native ~/.pi),
+ * mixed-prefix ids, dependency-edge hiding, the `/board` Kanban, and the
+ * `tasks` tool + `/tasks` command. Temp dirs only; never the repo's real
+ * tasks/ or a real ~/.pi.
  */
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
@@ -11,12 +13,16 @@ import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { SelectListTheme } from "@earendil-works/pi-tui";
 import { describe, expect, it } from "vitest";
 import { createHarness, type Harness } from "../../test/harness.ts";
+import { cardLabel, createTaskKanban, KANBAN_HINT, PLAIN_STYLE, renderKanban } from "./board.ts";
 import { findOrdnaRoot, readConfig } from "./config.ts";
-import { parseTask, serializeTask } from "./frontmatter.ts";
+import { parseTask, serializeTask, type TaskMeta } from "./frontmatter.ts";
 import {
   assignTask,
+  blockingDeps,
+  buildBoard,
   commitTasks,
   createTask,
+  isBlocked,
   listTasks,
   listTasksWithDiagnostics,
   moveTask,
@@ -24,7 +30,10 @@ import {
   normalizeId,
   openStore,
   readTask,
+  TEMPLATE_BODY,
+  terminalStatus,
   utcToday,
+  visibleTasks,
 } from "./store.ts";
 import { parseYamlBlock } from "./yaml.ts";
 import extension, {
@@ -141,12 +150,34 @@ updated_at: 2026-07-14
 const LONG_PLAIN_TITLE =
   "Generate quarterly usage and billing summary reports for all tenants across regions";
 
+/** A minimal interop project (`.ordna/config.yaml` + `tasks/`) in a temp dir. */
 function makeProject(): string {
   const root = mkdtempSync(join(tmpdir(), "jardopi-tasks-"));
   mkdirSync(join(root, ".ordna"));
   writeFileSync(join(root, ".ordna", "config.yaml"), CONFIG_YAML);
   mkdirSync(join(root, "tasks"));
   return root;
+}
+
+/** Serialize a task md from partial meta (dated 2026-07-14 unless overridden). */
+function taskMd(over: Partial<TaskMeta> & { id: string; title: string }): string {
+  const meta: TaskMeta = {
+    id: over.id,
+    title: over.title,
+    status: over.status ?? "todo",
+    assignee: over.assignee ?? null,
+    priority: over.priority ?? null,
+    tags: over.tags ?? [],
+    depends_on: over.depends_on ?? [],
+    created_at: over.created_at ?? "2026-07-14",
+    updated_at: over.updated_at ?? "2026-07-14",
+  };
+  return serializeTask({ meta, body: TEMPLATE_BODY });
+}
+
+/** Write a task file straight into a store's tasksDir. */
+function seed(tasksDir: string, over: Partial<TaskMeta> & { id: string; title: string }): void {
+  writeFileSync(join(tasksDir, `${over.id}.md`), taskMd(over));
 }
 
 describe("yaml subset", () => {
@@ -229,6 +260,36 @@ describe("config", () => {
   });
 });
 
+describe("store detection", () => {
+  it("uses the in-repo .ordna source (interop mode)", () => {
+    const root = makeProject();
+    const store = openStore(root);
+    expect(store.mode).toBe("interop");
+    expect(store.tasksDir).toBe(join(root, "tasks"));
+  });
+
+  it("detects a bare in-repo tasks/ dir with no .ordna", () => {
+    const root = mkdtempSync(join(tmpdir(), "jardopi-bare-tasks-"));
+    mkdirSync(join(root, "tasks"));
+    seed(join(root, "tasks"), { id: "T-001", title: "loose task" });
+    const store = openStore(root);
+    expect(store.mode).toBe("interop");
+    expect(store.tasksDir).toBe(join(root, "tasks"));
+    expect(listTasks(store).map((d) => d.meta.id)).toEqual(["T-001"]);
+  });
+
+  it("falls back to a native ~/.pi store when no in-repo source exists", () => {
+    const h = createHarness({ cwd: mkdtempSync(join(tmpdir(), "jardopi-nosrc-")) });
+    const store = openStore(h.cwd);
+    expect(store.mode).toBe("native");
+    // Per-repo state lives under the (temp) PI home, never the working tree.
+    expect(store.tasksDir.startsWith(h.home)).toBe(true);
+    expect(store.tasksDir.startsWith(h.cwd)).toBe(false);
+    createTask(store, { title: "native one" });
+    expect(listTasks(store).map((d) => d.meta.id)).toEqual(["T-001"]);
+  });
+});
+
 describe("store", () => {
   it("creates tasks byte-identical to upstream ordna's template", () => {
     const store = openStore(makeProject());
@@ -270,6 +331,21 @@ updated_at: ${today}
     expect(normalizeId(store, "t-32")).toBe("T-032");
   });
 
+  it("lists, looks up, and normalizes mixed id prefixes (never assumes T-)", () => {
+    const store = openStore(makeProject());
+    seed(store.tasksDir, { id: "MEM-005", title: "remember this", status: "doing" });
+    seed(store.tasksDir, { id: "J-12", title: "jarod ticket" });
+    createTask(store, { title: "native T task" }); // T-001
+    expect(listTasks(store).map((d) => d.meta.id)).toEqual(["J-12", "MEM-005", "T-001"]);
+    // Lookups accept the file's own prefix, any case, any zero-padding.
+    expect(readTask(store, "MEM-5").meta.title).toBe("remember this");
+    expect(readTask(store, "mem-005").meta.id).toBe("MEM-005");
+    expect(readTask(store, "J-12").meta.id).toBe("J-12");
+    expect(normalizeId(store, "mem-5")).toBe("MEM-005");
+    // nextId only advances the config prefix's own sequence, ignoring MEM-/J-.
+    expect(nextId(store)).toBe("T-002");
+  });
+
   it("move/assign update fields + updated_at; statuses come from config", () => {
     const store = openStore(makeProject());
     writeFileSync(
@@ -309,7 +385,7 @@ updated_at: ${today}
     expect(listTasks(store).map((doc) => doc.meta.id)).toEqual(["T-001", "T-002"]);
   });
 
-  it("commit stages tasksDir and commits; no-op when clean", () => {
+  it("commit stages tasksDir and commits; no-op when clean; native store is a no-op", () => {
     const root = makeProject();
     const git = (args: string[]): string =>
       execFileSync("git", ["-C", root, ...args], { encoding: "utf8" });
@@ -321,6 +397,102 @@ updated_at: ${today}
     createTask(store, { title: "One" });
     expect(commitTasks(store)).toBe("committed 1 file(s)");
     expect(commitTasks(store, "custom")).toBe("nothing to commit");
+
+    const h = createHarness({ cwd: mkdtempSync(join(tmpdir(), "jardopi-native-commit-")) });
+    const native = openStore(h.cwd);
+    expect(native.mode).toBe("native");
+    expect(commitTasks(native)).toMatch(/native store/);
+  });
+});
+
+describe("dependency edges", () => {
+  it("hides a blocked task until its dependency reaches the terminal status", () => {
+    const store = openStore(makeProject());
+    seed(store.tasksDir, { id: "T-001", title: "base", status: "todo" });
+    seed(store.tasksDir, {
+      id: "T-002",
+      title: "dependent",
+      status: "todo",
+      depends_on: ["T-001"],
+    });
+
+    expect(terminalStatus(store)).toBe("done");
+    const before = visibleTasks(store);
+    expect(before.docs.map((d) => d.meta.id)).toEqual(["T-001"]);
+    expect(before.blocked.map((d) => d.meta.id)).toEqual(["T-002"]);
+    expect(isBlocked(readTask(store, "T-002"), listTasks(store), store)).toBe(true);
+
+    moveTask(store, "T-001", "done");
+    const after = visibleTasks(store);
+    expect(after.docs.map((d) => d.meta.id)).toEqual(["T-001", "T-002"]);
+    expect(after.blocked).toEqual([]);
+  });
+
+  it("matches deps across prefix case + zero-padding, and ignores dangling deps", () => {
+    const store = openStore(makeProject());
+    seed(store.tasksDir, { id: "MEM-001", title: "gate", status: "todo" });
+    // Dep written as `mem-1` still resolves to MEM-001 → blocks.
+    seed(store.tasksDir, { id: "T-005", title: "waits", depends_on: ["mem-1"] });
+    // Dep on a non-existent id must NOT hide the task forever.
+    seed(store.tasksDir, { id: "T-006", title: "dangling", depends_on: ["T-900"] });
+
+    const vis = visibleTasks(store);
+    expect(vis.blocked.map((d) => d.meta.id)).toEqual(["T-005"]);
+    expect(vis.docs.map((d) => d.meta.id)).toContain("T-006");
+    expect(blockingDeps(readTask(store, "T-005"), listTasks(store), "done")).toEqual(["mem-1"]);
+  });
+});
+
+describe("board / Kanban", () => {
+  it("buildBoard groups visible tasks by column and holds blocked ones out", () => {
+    const store = openStore(makeProject());
+    seed(store.tasksDir, { id: "T-001", title: "in progress", status: "doing" });
+    seed(store.tasksDir, { id: "T-002", title: "backlog", status: "todo", depends_on: ["T-001"] });
+    seed(store.tasksDir, { id: "T-003", title: "shipped", status: "done" });
+
+    const board = buildBoard(store);
+    expect(board.statuses).toEqual(["todo", "doing", "done"]);
+    expect(board.columns.get("doing")?.map((d) => d.meta.id)).toEqual(["T-001"]);
+    expect(board.columns.get("done")?.map((d) => d.meta.id)).toEqual(["T-003"]);
+    // T-002 depends on the still-open T-001, so it is blocked, not in "todo".
+    expect(board.columns.get("todo")).toEqual([]);
+    expect(board.blocked.map((d) => d.meta.id)).toEqual(["T-002"]);
+  });
+
+  it("renderKanban paints column headers, cards, and the blocked footer", () => {
+    const store = openStore(makeProject());
+    seed(store.tasksDir, { id: "T-001", title: "ship it", status: "doing", priority: "high" });
+    seed(store.tasksDir, { id: "T-002", title: "later", status: "todo", depends_on: ["T-001"] });
+
+    const text = renderKanban(buildBoard(store), 80, PLAIN_STYLE).join("\n");
+    expect(text).toContain("TODO 0");
+    expect(text).toContain("DOING 1");
+    expect(text).toContain("DONE 0");
+    expect(text).toContain("T-001 !! ship it");
+    expect(text).toContain("blocked (deps pending): T-002");
+    expect(text).toContain(KANBAN_HINT);
+  });
+
+  it("cardLabel is a compact id + priority + title line", () => {
+    expect(cardLabel(parseTask(taskMd({ id: "T-001", title: "Hi", priority: "high" })))).toBe(
+      "T-001 !! Hi",
+    );
+    expect(cardLabel(parseTask(taskMd({ id: "MEM-9", title: "note", priority: "medium" })))).toBe(
+      "MEM-9 ! note",
+    );
+    expect(cardLabel(parseTask(taskMd({ id: "J-3", title: "plain" })))).toBe("J-3 plain");
+  });
+
+  it("createTaskKanban renders the board and any key dismisses it", () => {
+    const store = openStore(makeProject());
+    createTask(store, { title: "card one", status: "doing" });
+    let closed = false;
+    const component = createTaskKanban(buildBoard(store), PLAIN_STYLE, () => {
+      closed = true;
+    });
+    expect(component.render(80).join("\n")).toContain("card one");
+    component.handleInput?.("\r");
+    expect(closed).toBe(true);
   });
 });
 
@@ -353,6 +525,48 @@ describe("tasks tool + /tasks command", () => {
     expect(shown.content[0]?.text).toContain("T-001 done !high @jarod First task");
   });
 
+  it("works against a native store when the repo has no in-repo source", async () => {
+    const h = createHarness({ cwd: mkdtempSync(join(tmpdir(), "jardopi-native-tool-")) });
+    await h.load(extension);
+    const created = await h.callTool("tasks", { op: "create", title: "native task" });
+    expect(created.isError).toBeFalsy();
+    expect(created.content[0]?.text).toBe("T-001 created");
+    const list = await h.callTool("tasks", { op: "list" });
+    expect(list.content[0]?.text).toBe("T-001 todo native task");
+    expect(openStore(h.cwd).tasksDir.startsWith(h.home)).toBe(true);
+  });
+
+  it("tool op:show finds a task by a non-T prefix id", async () => {
+    const root = makeProject();
+    const h = createHarness({ cwd: root });
+    await h.load(extension);
+    seed(openStore(root).tasksDir, { id: "MEM-005", title: "remember this", status: "doing" });
+    const res = await h.callTool("tasks", { op: "show", id: "MEM-5" });
+    expect(res.isError).toBeFalsy();
+    expect(res.content[0]?.text).toContain("MEM-005 doing remember this");
+  });
+
+  it("tool op:list hides a blocked task and notes it, until its dep is done", async () => {
+    const root = makeProject();
+    const h = createHarness({ cwd: root });
+    await h.load(extension);
+    const dir = openStore(root).tasksDir;
+    seed(dir, { id: "T-001", title: "base", status: "todo" });
+    seed(dir, { id: "T-002", title: "dep", status: "todo", depends_on: ["T-001"] });
+
+    const before = await h.callTool("tasks", { op: "list" });
+    expect(before.content[0]?.text).toContain("T-001 todo base");
+    expect(before.content[0]?.text).not.toContain("T-002");
+    expect(before.content[0]?.text).toContain("(1 blocked, hidden until deps clear)");
+    // show still reveals a blocked task, with its blockers.
+    const shown = await h.callTool("tasks", { op: "show", id: "T-002" });
+    expect(shown.content[0]?.text).toContain("blocked by: T-001");
+
+    await h.callTool("tasks", { op: "move", id: "T-001", status: "done" });
+    const after = await h.callTool("tasks", { op: "list" });
+    expect(after.content[0]?.text).toContain("T-002 todo dep");
+  });
+
   it("tool op:list skips a corrupt file, reports it, and still lists valid tasks", async () => {
     const root = makeProject();
     const h = createHarness({ cwd: root });
@@ -371,14 +585,6 @@ describe("tasks tool + /tasks command", () => {
     const res = await h.callTool("tasks", { op: "show", id: "999" });
     expect(res.isError).toBe(true);
     expect(res.content[0]?.text).toMatch(/not found/);
-  });
-
-  it("tool surfaces a clear error outside an ordna project", async () => {
-    const h = createHarness({ cwd: mkdtempSync(join(tmpdir(), "jardopi-no-ordna-")) });
-    await h.load(extension);
-    const res = await h.callTool("tasks", { op: "list" });
-    expect(res.isError).toBe(true);
-    expect(res.content[0]?.text).toMatch(/not an ordna project/);
   });
 
   it("/tasks command creates and lists, notifying compact output", async () => {
@@ -407,6 +613,29 @@ describe("tasks tool + /tasks command", () => {
     h.hasUI = false;
     await h.runCommand("tasks", "");
     expect(h.notifications.at(-1)?.message).toContain("/tasks list");
+  });
+});
+
+describe("/board command", () => {
+  it("notifies a plain-text Kanban when non-interactive", async () => {
+    const h = createHarness({ cwd: makeProject() });
+    await h.load(extension);
+    await h.runCommand("tasks", "create Do the thing -s doing");
+    h.hasUI = false;
+    await h.runCommand("board", "");
+    const message = h.notifications.at(-1)?.message ?? "";
+    expect(message).toContain("DOING 1");
+    expect(message).toContain("Do the thing");
+    expect(message).toContain(KANBAN_HINT);
+  });
+
+  it("opens the anchored Kanban in TUI mode without warning", async () => {
+    const h = createHarness({ cwd: makeProject() });
+    await h.load(extension);
+    await h.runCommand("tasks", "create A task");
+    // The fake ctx.ui.custom resolves undefined (esc) — the board just closes.
+    await h.runCommand("board", "");
+    expect(h.notifications.some((n) => n.level === "warning")).toBe(false);
   });
 });
 
@@ -457,7 +686,7 @@ describe("/tasks board (T-109)", () => {
     board.handleInput?.("m"); // move on the hovered (first) row
     board.handleInput?.("a"); // assign on the hovered row
     board.handleInput?.("\r"); // enter → show (SelectList confirm)
-    board.handleInput?.(""); // esc → cancel
+    board.handleInput?.("\x1b"); // esc → cancel (the ESC byte, kitty-state independent)
     expect(results).toEqual([
       { kind: "create" },
       { kind: "move", id: "T-001" },

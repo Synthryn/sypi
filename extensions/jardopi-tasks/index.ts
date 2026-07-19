@@ -1,10 +1,14 @@
 /**
- * jardopi-tasks — ordna-format task manager, in-pi (PLAN ext; re-exposes the
- * former `jardopi task` CLI engine as a tool + command after T-081 retired the
- * CLI). One `tasks` tool (op: list|show|create|move|assign|commit) and a
- * human-facing `/tasks` command, both operating on the nearest `.ordna` project
- * at/above the session cwd. File backend only; format is byte-compatible with
- * ordna (https://github.com/FreHilm/ordna, MIT).
+ * jardopi-tasks — native markdown task store, in-pi (T-209).
+ *
+ * One `tasks` tool (op: list|show|create|move|assign|commit) plus two commands:
+ * `/tasks` (the action board + flag grammar) and `/board` (a themed read-only
+ * Kanban). The store is repo-agnostic (`store.ts`): it interops with an
+ * existing in-repo `.ordna`/`tasks` source when present, else keeps per-repo
+ * state under `~/.pi` — never forced into the tree (L3). Ids are prefix-
+ * agnostic (T-/MEM-/J-…) and `depends_on` edges hide blocked tasks until their
+ * dependencies clear. File format is byte-compatible with ordna
+ * (https://github.com/FreHilm/ordna, MIT).
  */
 import { type Static, Type } from "typebox";
 import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
@@ -17,17 +21,21 @@ import type {
 } from "@earendil-works/pi-tui";
 import { SelectList } from "@earendil-works/pi-tui";
 import { boardWithSeparator, clampLines } from "../../core/index.ts";
+import { createTaskKanban, PLAIN_STYLE, renderKanban } from "./board.ts";
 import type { TaskDoc } from "./frontmatter.ts";
 import {
   assignTask,
+  blockingDeps,
+  buildBoard,
   commitTasks,
   createTask,
   listTasks,
-  listTasksWithDiagnostics,
   moveTask,
   openStore,
   readTask,
   type TaskStore,
+  terminalStatus,
+  visibleTasks,
 } from "./store.ts";
 
 /** `T-032 doing !low @jarod Title` — one compact line per task. */
@@ -43,10 +51,12 @@ function line(doc: TaskDoc): string {
 function showTask(store: TaskStore, id: string): string {
   const doc = readTask(store, id);
   const meta = doc.meta;
+  const blocking = blockingDeps(doc, listTasks(store), terminalStatus(store));
+  const blockedLine = blocking.length > 0 ? `\nblocked by: ${blocking.join(", ")}` : "";
   const header =
     `${line(doc)}\n` +
     `tags:${meta.tags.join(",") || "-"} deps:${meta.depends_on.join(",") || "-"} ` +
-    `${meta.created_at}→${meta.updated_at}`;
+    `${meta.created_at}→${meta.updated_at}${blockedLine}`;
   const body = doc.body.trim();
   return body === "" ? header : `${header}\n\n${body}`;
 }
@@ -58,17 +68,21 @@ interface ListFilter {
 }
 
 function listLines(store: TaskStore, filter: ListFilter): string {
-  const { docs, skipped } = listTasksWithDiagnostics(store);
+  const { docs, blocked, skipped } = visibleTasks(store);
   const matched = docs.filter(
     (doc) =>
       (filter.status === undefined || doc.meta.status === filter.status) &&
       (filter.assignee === undefined || doc.meta.assignee === filter.assignee) &&
       (filter.tag === undefined || doc.meta.tags.includes(filter.tag)),
   );
-  const body = matched.length === 0 ? "no tasks" : matched.map(line).join("\n");
-  if (skipped.length === 0) return body;
-  const files = skipped.map((s) => s.file).join(", ");
-  return `${body}\nskipped ${skipped.length} unreadable file(s): ${files}`;
+  const lines = [matched.length === 0 ? "no tasks" : matched.map(line).join("\n")];
+  if (blocked.length > 0) lines.push(`(${blocked.length} blocked, hidden until deps clear)`);
+  if (skipped.length > 0) {
+    lines.push(
+      `skipped ${skipped.length} unreadable file(s): ${skipped.map((s) => s.file).join(", ")}`,
+    );
+  }
+  return lines.join("\n");
 }
 
 const parameters = Type.Object({
@@ -381,18 +395,25 @@ function commandParams(sub: string, args: ParsedArgs): Params {
 }
 
 const USAGE =
-  "ordna-format tasks (nearest .ordna project). " +
+  "markdown tasks (in-repo source if present, else per-repo ~/.pi store). " +
   "/tasks list [-s status] [-a assignee] [-t tag] · /tasks show <id> · " +
   "/tasks create <title…> [-p prio] [-s status] [-a name] [-t tag]… [-d id]… · " +
-  "/tasks move <id> <status> · /tasks assign <id> [name] · /tasks commit [-m msg]";
+  "/tasks move <id> <status> · /tasks assign <id> [name] · /tasks commit [-m msg] · /board";
+
+/** Render the Kanban to a plain-text block (non-TUI `/board` and headless dumps). */
+function boardText(store: TaskStore): string {
+  return renderKanban(buildBoard(store), 80, PLAIN_STYLE).join("\n");
+}
 
 export default function (pi: ExtensionAPI): void {
   pi.registerTool({
     name: "tasks",
     label: "Tasks",
     description:
-      "ordna-format task manager over the nearest .ordna project. tasks op:list|show|create|" +
-      "move|assign|commit. Use it to read and update the project's task board.",
+      "Markdown task store (repo-agnostic: in-repo tasks/ or .ordna source if present, else a " +
+      "per-repo store under ~/.pi). tasks op:list|show|create|move|assign|commit. Ids are prefix-" +
+      "agnostic (T-/MEM-/J-…); blocked tasks (unmet depends_on) are hidden from list. Use /board " +
+      "for the human Kanban.",
     parameters,
     async execute(_id, params, _signal, _onUpdate, ctx) {
       try {
@@ -409,8 +430,29 @@ export default function (pi: ExtensionAPI): void {
     },
   });
 
+  pi.registerCommand("board", {
+    description: "Themed Kanban of the task board: /board",
+    handler: async (_args, ctx): Promise<void> => {
+      try {
+        const store = openStore(ctx.cwd);
+        if (ctx.mode !== "tui" || !ctx.hasUI) {
+          ctx.ui.notify(boardText(store), "info");
+          return;
+        }
+        const data = buildBoard(store);
+        await ctx.ui.custom<void>(
+          (_tui, theme, _keybindings, done) =>
+            boardWithSeparator(createTaskKanban(data, theme, () => done(undefined))),
+          { overlay: false },
+        );
+      } catch (error) {
+        ctx.ui.notify((error as Error).message, "warning");
+      }
+    },
+  });
+
   pi.registerCommand("tasks", {
-    description: "ordna-format tasks: /tasks list|show|create|move|assign|commit",
+    description: "markdown tasks: /tasks list|show|create|move|assign|commit",
     handler: async (args, ctx): Promise<void> => {
       const tokens = args
         .trim()

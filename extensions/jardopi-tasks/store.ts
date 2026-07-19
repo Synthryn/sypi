@@ -1,45 +1,147 @@
 /**
- * Task store — file backend CRUD over ordna's on-disk format: markdown task
- * files (frontmatter + body) in `tasksDir`, IDs `<prefix>-<zero-padded N>`,
- * statuses driven by `.ordna/config.yaml`.
+ * Task store — file backend CRUD over ordna's on-disk markdown format (T-209).
  *
- * Adapted from ordna — https://github.com/FreHilm/ordna (MIT).
+ * Two homes, auto-detected per repo (never forced into the tree, L3):
+ *   • interop  — an existing in-repo task source: `.ordna/config.yaml` at/above
+ *     cwd, or a bare `tasks/` dir holding task-shaped files. Read/written in
+ *     place, byte-compatible with ordna (https://github.com/FreHilm/ordna, MIT).
+ *   • native   — no in-repo source → per-repo store under
+ *     `~/.pi/agent/jardopi/tasks/<slug>/`, so orchestration works in any repo
+ *     without adopting ordna.
+ *
+ * Ids are prefix-agnostic: `T-`, `MEM-`, `J-`, … all round-trip. New tasks use
+ * the config's `idPrefix`; every existing prefix is still listed and looked up.
  */
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { findOrdnaRoot, readConfig, type OrdnaConfig } from "./config.ts";
+import { dirname, join, resolve } from "node:path";
+import { projectDir } from "../../core/index.ts";
+import { DEFAULT_CONFIG, findOrdnaRoot, readConfig, type OrdnaConfig } from "./config.ts";
 import { parseTask, serializeTask, type TaskDoc, type TaskMeta } from "./frontmatter.ts";
+
+/** interop = an in-repo task source; native = per-repo store under `~/.pi`. */
+export type StoreMode = "interop" | "native";
 
 export interface TaskStore {
   root: string;
   config: OrdnaConfig;
   tasksDir: string;
+  mode: StoreMode;
 }
 
-/** Open the nearest ordna project at/above `cwd`. */
+/** Any task-shaped filename: `<prefix>-<n>.md`, prefix agnostic (T-/MEM-/J-…). */
+const TASK_FILE = /^[A-Za-z][A-Za-z0-9]*-\d+\.md$/;
+
+/** Canonical task id: `<PREFIX>-<number>`. Guards writes against traversal. */
+const VALID_ID = /^[A-Za-z][A-Za-z0-9]*-\d+$/;
+
+/** Escape a string for safe interpolation into a `RegExp`. */
+function escapeRegExp(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/**
+ * True when `dir` holds at least one file that both looks like a task
+ * (`<prefix>-<n>.md`) AND parses as one (frontmatter with id + status). The
+ * parse check is what stops a docs/content repo whose filenames coincidentally
+ * match (`part-2.md`, `route-53.md`) from being adopted as an interop board —
+ * which would write `T-001.md` into that repo's tree (an L3 violation).
+ */
+function hasTaskFiles(dir: string): boolean {
+  try {
+    if (!existsSync(dir)) return false;
+    for (const name of readdirSync(dir)) {
+      if (!TASK_FILE.test(name)) continue;
+      try {
+        const doc = parseTask(readFileSync(join(dir, name), "utf8"));
+        if (doc.meta.id !== "" && doc.meta.status !== "") return true;
+      } catch {
+        // not a real task file — keep scanning
+      }
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+/** Walk up for a bare in-repo `tasks/` dir with task files (no `.ordna` needed). */
+function findBareTasksRoot(startDir: string): string | undefined {
+  let dir = resolve(startDir);
+  for (;;) {
+    if (hasTaskFiles(join(dir, "tasks"))) return dir;
+    const parent = dirname(dir);
+    if (parent === dir) return undefined;
+    dir = parent;
+  }
+}
+
+/**
+ * Open the task store for `cwd`. Detection order:
+ *   1. `.ordna/config.yaml` at/above cwd → interop (its config + `tasksDir`).
+ *   2. bare `tasks/` with task files at/above cwd → interop (default config).
+ *   3. otherwise → native store under `~/.pi/agent/jardopi/tasks/<slug>/`.
+ * Never throws for "no tasks" — an empty native store is a valid first run.
+ */
 export function openStore(cwd: string): TaskStore {
-  const root = findOrdnaRoot(cwd);
-  if (root === undefined) throw new Error("no .ordna/config.yaml found (not an ordna project)");
-  const config = readConfig(root);
-  return { root, config, tasksDir: join(root, config.tasksDir) };
+  const ordnaRoot = findOrdnaRoot(cwd);
+  if (ordnaRoot !== undefined) {
+    const config = readConfig(ordnaRoot);
+    return { root: ordnaRoot, config, tasksDir: join(ordnaRoot, config.tasksDir), mode: "interop" };
+  }
+  const bareRoot = findBareTasksRoot(cwd);
+  if (bareRoot !== undefined) {
+    return {
+      root: bareRoot,
+      config: DEFAULT_CONFIG,
+      tasksDir: join(bareRoot, "tasks"),
+      mode: "interop",
+    };
+  }
+  return { root: cwd, config: DEFAULT_CONFIG, tasksDir: projectDir("tasks", cwd), mode: "native" };
 }
 
-function escapeRegExp(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/** Canonical comparison key for a raw id: `PREFIX-<number>` (pad/case-agnostic). */
+function idKey(raw: string): string | undefined {
+  const match = /^([A-Za-z][A-Za-z0-9]*)-0*(\d+)$/.exec(raw.trim());
+  if (match === null) return undefined;
+  return `${(match[1] ?? "").toUpperCase()}-${Number.parseInt(match[2] ?? "0", 10)}`;
 }
 
-/** `32` / `t-32` / `T-032` → `T-032` (prefix + zero-pad from config). */
+/** Lookup key for a user-supplied id — bare digits take the config's prefix. */
+function requestKey(store: TaskStore, id: string): string | undefined {
+  const explicit = idKey(id);
+  if (explicit !== undefined) return explicit;
+  const digits = /^0*(\d+)$/.exec(id.trim());
+  if (digits === null) return undefined;
+  return `${store.config.idPrefix.toUpperCase()}-${Number.parseInt(digits[1] ?? "0", 10)}`;
+}
+
+/**
+ * `32` / `t-32` / `T-032` → `T-032`; `mem-5` → `MEM-005`. Explicit prefixes are
+ * uppercased and kept; bare numbers take the config prefix. Zero-pad from config.
+ */
 export function normalizeId(store: TaskStore, id: string): string {
-  const prefix = store.config.idPrefix;
-  const match = new RegExp(`^(?:${escapeRegExp(prefix)}-)?(\\d+)$`, "i").exec(id.trim());
-  if (match === null) return id.trim();
-  const digits = match[1] ?? "";
-  return `${prefix}-${Number.parseInt(digits, 10).toString().padStart(store.config.zeroPaddedIds, "0")}`;
+  const explicit = /^([A-Za-z][A-Za-z0-9]*)-0*(\d+)$/.exec(id.trim());
+  if (explicit !== null) {
+    const num = (explicit[2] ?? "").padStart(store.config.zeroPaddedIds, "0");
+    return `${(explicit[1] ?? "").toUpperCase()}-${num}`;
+  }
+  const digits = /^0*(\d+)$/.exec(id.trim());
+  if (digits !== null) {
+    return `${store.config.idPrefix}-${(digits[1] ?? "").padStart(store.config.zeroPaddedIds, "0")}`;
+  }
+  return id.trim();
 }
 
-export function taskPath(store: TaskStore, id: string): string {
-  return join(store.tasksDir, `${normalizeId(store, id)}.md`);
+/** The on-disk filename backing an id, matched pad/case-agnostically; else undefined. */
+function findTaskFilename(store: TaskStore, id: string): string | undefined {
+  const key = requestKey(store, id);
+  if (key === undefined || !existsSync(store.tasksDir)) return undefined;
+  for (const name of readdirSync(store.tasksDir)) {
+    if (TASK_FILE.test(name) && idKey(name.slice(0, -3)) === key) return name;
+  }
+  return undefined;
 }
 
 /** A task file that couldn't be read/parsed (corrupt frontmatter or YAML), and why. */
@@ -54,47 +156,62 @@ export interface TaskListing {
   skipped: SkippedTask[];
 }
 
+/** Order by prefix, then numeric id — stable across zero-pad widths. */
+function compareIds(a: string, b: string): number {
+  const ka = idKey(a);
+  const kb = idKey(b);
+  if (ka === undefined || kb === undefined) return a.localeCompare(b);
+  const [pa = "", na = "0"] = ka.split("-");
+  const [pb = "", nb = "0"] = kb.split("-");
+  return pa === pb ? Number(na) - Number(nb) : pa.localeCompare(pb);
+}
+
 /**
  * Read + parse every task file, isolating each in its own try/catch so a single
  * corrupt file is skipped (and reported in `skipped`) instead of throwing and
- * hiding the whole board. Docs are sorted by id (filename order). Never throws
+ * hiding the whole board. Docs are sorted by (prefix, id number). Never throws
  * for a bad file — only for an unreadable tasks dir, which is a real fault.
  */
 export function listTasksWithDiagnostics(store: TaskStore): TaskListing {
   if (!existsSync(store.tasksDir)) return { docs: [], skipped: [] };
-  const pattern = new RegExp(`^${escapeRegExp(store.config.idPrefix)}-\\d+\\.md$`);
   const docs: TaskDoc[] = [];
   const skipped: SkippedTask[] = [];
   for (const name of readdirSync(store.tasksDir).toSorted()) {
-    if (!pattern.test(name)) continue;
+    if (!TASK_FILE.test(name)) continue;
     try {
       docs.push(parseTask(readFileSync(join(store.tasksDir, name), "utf8")));
     } catch (error) {
       skipped.push({ file: name, error: (error as Error).message });
     }
   }
+  docs.sort((a, b) => compareIds(a.meta.id, b.meta.id));
   return { docs, skipped };
 }
 
-/** All well-formed task files (`<prefix>-N.md`), parsed, sorted by id; corrupt files skipped. */
+/** All well-formed task files (any prefix), parsed, sorted by id; corrupt files skipped. */
 export function listTasks(store: TaskStore): TaskDoc[] {
   return listTasksWithDiagnostics(store).docs;
 }
 
 export function readTask(store: TaskStore, id: string): TaskDoc {
-  const path = taskPath(store, id);
-  if (!existsSync(path)) throw new Error(`task ${normalizeId(store, id)} not found`);
-  return parseTask(readFileSync(path, "utf8"));
+  const name = findTaskFilename(store, id);
+  if (name === undefined) throw new Error(`task ${normalizeId(store, id)} not found`);
+  return parseTask(readFileSync(join(store.tasksDir, name), "utf8"));
 }
 
 export function writeTask(store: TaskStore, doc: TaskDoc): void {
+  // Filename is derived from the id — reject a poisoned/traversal id
+  // (`../../etc/foo`) before it escapes tasksDir.
+  if (!VALID_ID.test(doc.meta.id)) {
+    throw new Error(`invalid task id "${doc.meta.id}" — must be PREFIX-NUMBER (e.g. T-001)`);
+  }
   mkdirSync(store.tasksDir, { recursive: true });
   writeFileSync(join(store.tasksDir, `${doc.meta.id}.md`), serializeTask(doc));
 }
 
-/** Next free id: max existing number + 1, zero-padded per config. */
+/** Next free id for the config prefix: max existing number + 1, zero-padded. */
 export function nextId(store: TaskStore): string {
-  const pattern = new RegExp(`^${escapeRegExp(store.config.idPrefix)}-(\\d+)\\.md$`);
+  const pattern = new RegExp(`^${escapeRegExp(store.config.idPrefix)}-(\\d+)\\.md$`, "i");
   let max = 0;
   if (existsSync(store.tasksDir)) {
     for (const name of readdirSync(store.tasksDir)) {
@@ -172,8 +289,85 @@ export function assignTask(store: TaskStore, id: string, name: string | null): T
   return doc;
 }
 
-/** Stage `tasksDir` and git commit (default message matches upstream). */
+// ── dependency edges (T-209) ────────────────────────────────────────────────
+
+/** The status a dependency must reach to stop blocking — the last configured one. */
+export function terminalStatus(store: TaskStore): string {
+  return store.config.statuses.at(-1) ?? "done";
+}
+
+/** Index docs by their canonical id key, so `depends_on` matches regardless of pad/case. */
+function indexByKey(docs: readonly TaskDoc[]): Map<string, TaskDoc> {
+  const map = new Map<string, TaskDoc>();
+  for (const doc of docs) {
+    const key = idKey(doc.meta.id);
+    if (key !== undefined) map.set(key, doc);
+  }
+  return map;
+}
+
+/**
+ * The `depends_on` ids that still block `doc`: those pointing at a task that
+ * exists in `all` and has not reached `terminal`. A dependency on a missing id
+ * does not block (a dangling edge never hides a task forever).
+ */
+export function blockingDeps(doc: TaskDoc, all: readonly TaskDoc[], terminal: string): string[] {
+  const map = indexByKey(all);
+  return doc.meta.depends_on.filter((dep) => {
+    const key = idKey(dep);
+    if (key === undefined) return false;
+    const target = map.get(key);
+    return target !== undefined && target.meta.status !== terminal;
+  });
+}
+
+/** True when any of `doc`'s dependencies are unmet (task hidden until unblocked). */
+export function isBlocked(doc: TaskDoc, all: readonly TaskDoc[], store: TaskStore): boolean {
+  return blockingDeps(doc, all, terminalStatus(store)).length > 0;
+}
+
+/** Non-blocked tasks (for the model-facing list), with blocked/skipped counts. */
+export interface VisibleListing {
+  docs: TaskDoc[];
+  blocked: TaskDoc[];
+  skipped: SkippedTask[];
+}
+
+export function visibleTasks(store: TaskStore): VisibleListing {
+  const { docs, skipped } = listTasksWithDiagnostics(store);
+  const terminal = terminalStatus(store);
+  const visible: TaskDoc[] = [];
+  const blocked: TaskDoc[] = [];
+  for (const doc of docs) {
+    if (blockingDeps(doc, docs, terminal).length > 0) blocked.push(doc);
+    else visible.push(doc);
+  }
+  return { docs: visible, blocked, skipped };
+}
+
+/** Board grouping: visible tasks bucketed by status column, plus blocked/skipped. */
+export interface BoardData {
+  statuses: string[];
+  columns: Map<string, TaskDoc[]>;
+  blocked: TaskDoc[];
+  skipped: SkippedTask[];
+}
+
+export function buildBoard(store: TaskStore): BoardData {
+  const { docs, blocked, skipped } = visibleTasks(store);
+  const columns = new Map<string, TaskDoc[]>();
+  for (const status of store.config.statuses) columns.set(status, []);
+  for (const doc of docs) {
+    const column = columns.get(doc.meta.status);
+    if (column !== undefined) column.push(doc);
+    else columns.set(doc.meta.status, [doc]); // status outside config order → own column
+  }
+  return { statuses: [...columns.keys()], columns, blocked, skipped };
+}
+
+/** Stage `tasksDir` and git commit. No-op for a native store (lives outside the repo). */
 export function commitTasks(store: TaskStore, message?: string): string {
+  if (store.mode === "native") return "native store (outside the repo) — nothing to commit";
   const git = (args: string[]): string =>
     execFileSync("git", ["-C", store.root, ...args], { encoding: "utf8" });
   git(["add", "--", store.config.tasksDir]);
