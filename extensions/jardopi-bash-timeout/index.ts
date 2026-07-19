@@ -4,6 +4,11 @@
  * A cheap safety net: give every bash call a default timeout when it has none,
  * and cap any over-long timeout at a hard maximum so a runaway command can't
  * hang the session. Pure policy in `applyTimeout`, wired to `tool_call`.
+ *
+ * When that cap fires, Pi's bash tool SIGKILLs the command and returns an error
+ * result — but a bare "Command timed out" reads like a dead end. `timeoutHint`
+ * (wired to `tool_result`) appends a nudge so the model re-runs with a longer
+ * timeout instead of retrying the same doomed command.
  */
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { activeProfile, readProfile } from "../../core/index.ts";
@@ -32,6 +37,46 @@ interface BashCallEvent {
   input: Record<string, unknown>;
 }
 
+/** Signature Pi's bash tool writes when a command hits its timeout cap
+ *  (pi bash.js: `Command timed out after N seconds`). */
+const TIMEOUT_KILL = /Command timed out after (\d+) seconds/;
+
+/** Flatten (string | text-block[]) tool-result content to searchable text. */
+function resultText(content: unknown): string {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  return content
+    .map((block) =>
+      typeof block === "object" &&
+      block !== null &&
+      typeof (block as { text?: unknown }).text === "string"
+        ? (block as { text: string }).text
+        : "",
+    )
+    .join("");
+}
+
+/** The retry hint for a timeout-killed bash result, or undefined when the result
+ *  is not a timeout kill. Echoes the cap Pi reported so it matches the line the
+ *  model already sees. */
+export function timeoutHint(content: unknown): string | undefined {
+  const secs = TIMEOUT_KILL.exec(resultText(content))?.[1];
+  if (secs === undefined) return undefined;
+  return `killed at ${secs}s cap — re-run with a longer timeout (profile bashTimeout)`;
+}
+
+interface BashResultEvent {
+  toolName: string;
+  content: unknown;
+}
+
+/** The tool-result content blocks we return — literal `type` so the patch is
+ *  assignable to Pi's `(TextContent | ImageContent)[]`. Non-text blocks pass
+ *  through untouched. */
+type ResultBlock =
+  | { type: "text"; text: string }
+  | { type: "image"; data: string; mimeType: string };
+
 export default function (pi: ExtensionAPI): void {
   pi.on("tool_call", async (event, _ctx) => {
     const typed = event as unknown as BashCallEvent;
@@ -42,5 +87,19 @@ export default function (pi: ExtensionAPI): void {
     const policy = applyTimeout(typed.input["timeout"], defaultMs, maxMs);
     if (policy.changed) typed.input["timeout"] = policy.timeout;
     return undefined;
+  });
+
+  pi.on("tool_result", async (event, _ctx) => {
+    const typed = event as unknown as BashResultEvent;
+    if (typed.toolName !== "bash") return undefined;
+    const hint = timeoutHint(typed.content);
+    if (hint === undefined) return undefined;
+    const blocks: ResultBlock[] = Array.isArray(typed.content)
+      ? (typed.content as ResultBlock[])
+      : typeof typed.content === "string"
+        ? [{ type: "text", text: typed.content }]
+        : [];
+    const hintBlock: ResultBlock = { type: "text", text: `\n\n${hint}` };
+    return { content: [...blocks, hintBlock] };
   });
 }

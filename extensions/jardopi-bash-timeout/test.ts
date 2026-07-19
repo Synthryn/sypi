@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { writeProfile } from "../../core/index.ts";
 import { createHarness } from "../../test/harness.ts";
-import extension, { applyTimeout, DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS } from "./index.ts";
+import extension, {
+  applyTimeout,
+  DEFAULT_TIMEOUT_MS,
+  MAX_TIMEOUT_MS,
+  timeoutHint,
+} from "./index.ts";
 
 describe("jardopi-bash-timeout", () => {
   it("defaults a missing/invalid timeout and caps an over-long one", () => {
@@ -82,5 +87,46 @@ describe("jardopi-bash-timeout", () => {
     const input: Record<string, unknown> = { command: "sleep 1" };
     await h.emitToolCall({ toolName: "bash", toolCallId: "t1", input });
     expect(input["timeout"]).toBe(DEFAULT_TIMEOUT_MS);
+  });
+
+  it("derives the retry hint (with the reported cap) only from a timeout kill", () => {
+    expect(timeoutHint("out\n\nCommand timed out after 120 seconds")).toBe(
+      "killed at 120s cap — re-run with a longer timeout (profile bashTimeout)",
+    );
+    expect(timeoutHint([{ type: "text", text: "Command timed out after 5 seconds" }])).toBe(
+      "killed at 5s cap — re-run with a longer timeout (profile bashTimeout)",
+    );
+    expect(timeoutHint("Command exited with code 1")).toBeUndefined();
+    expect(timeoutHint("hello")).toBeUndefined();
+  });
+
+  it("appends the retry hint to a timeout-killed bash result", async () => {
+    const h = createHarness();
+    await h.load(extension);
+    const result = await h.emitToolResult({
+      toolName: "bash",
+      toolCallId: "t1",
+      input: { command: "sleep 999" },
+      content: [{ type: "text", text: "Command timed out after 120 seconds" }],
+      isError: true,
+    });
+    const text = result.content.map((b) => b.text ?? "").join("");
+    expect(text).toContain(
+      "killed at 120s cap — re-run with a longer timeout (profile bashTimeout)",
+    );
+  });
+
+  it("leaves a normally-completed bash result untouched", async () => {
+    const h = createHarness();
+    await h.load(extension);
+    const result = await h.emitToolResult({
+      toolName: "bash",
+      toolCallId: "t1",
+      input: { command: "echo hi" },
+      content: [{ type: "text", text: "hi\n" }],
+    });
+    const text = result.content.map((b) => b.text ?? "").join("");
+    expect(text).not.toContain("killed at");
+    expect(result.content).toHaveLength(1);
   });
 });
