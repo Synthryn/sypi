@@ -302,6 +302,15 @@ export class Crawl4aiManager {
   }
 
   /**
+   * True when the venv + browser are provisioned. Tiered escalation consults
+   * this to decide whether the headless-browser tier is available WITHOUT
+   * triggering a (heavy) inline provision on a plain default fetch.
+   */
+  get installed(): boolean {
+    return this.isInstalled();
+  }
+
+  /**
    * Ensure the venv + headless browser exist, provisioning INLINE on the first
    * Crawl4AI-tier call. Single-flight: concurrent callers await one shared
    * provisioning promise. On failure the promise is cleared so the next call

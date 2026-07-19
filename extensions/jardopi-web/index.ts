@@ -14,8 +14,11 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { activeProfile, readProfile } from "../../core/index.ts";
 import { DEFAULT_MAX_CHARS, fetchPage, type PageResult } from "./content.ts";
 import { Crawl4aiManager, crawl4aiFetchPage, crawl4aiSearch } from "./crawl4ai.ts";
+import { fetchLlmsTxt, isRootUrl } from "./llms.ts";
 import { ddgSearch, searxngSearch, type SearchItem } from "./search.ts";
+import { mapSite, type SiteMap } from "./sitemap.ts";
 import { defaultIO, type WebIO } from "./ssrf.ts";
+import { tieredFetch } from "./tiered.ts";
 
 export type FetchBackendName = "plain" | "crawl4ai";
 export type SearchBackendName = "ddg" | "searxng" | "crawl4ai";
@@ -127,6 +130,14 @@ export function formatResults(items: readonly SearchItem[]): string {
 
 export const DEFAULT_LIMIT = 5;
 export const MAX_LIMIT = 10;
+/** op:research — how many top hits get their full content extracted. */
+export const DEFAULT_TOP_K = 3;
+export const MAX_TOP_K = 5;
+/** op:research — smaller per-body cap than op:fetch, since k bodies share a turn. */
+export const DEFAULT_RESEARCH_CHARS = 6_000;
+/** op:map — URL-inventory caps (larger than search, still bounded/token-lean). */
+export const DEFAULT_MAP_LIMIT = 50;
+export const MAX_MAP_LIMIT = 200;
 
 function clampLimit(limit: number | undefined): number {
   if (limit === undefined || Number.isNaN(limit)) return DEFAULT_LIMIT;
@@ -138,20 +149,47 @@ function clampChars(maxChars: number | undefined): number {
   return Math.floor(maxChars);
 }
 
+function clampTopK(topK: number | undefined): number {
+  if (topK === undefined || Number.isNaN(topK)) return DEFAULT_TOP_K;
+  return Math.min(Math.max(1, Math.floor(topK)), MAX_TOP_K);
+}
+
+function clampMapLimit(limit: number | undefined): number {
+  if (limit === undefined || Number.isNaN(limit)) return DEFAULT_MAP_LIMIT;
+  return Math.min(Math.max(1, Math.floor(limit)), MAX_MAP_LIMIT);
+}
+
 const parameters = Type.Object({
-  op: Type.Union([Type.Literal("fetch"), Type.Literal("search")], {
-    description: "fetch: URL → cleaned markdown · search: query → ranked results",
-  }),
-  url: Type.Optional(Type.String({ description: "URL to fetch (op:fetch)" })),
-  query: Type.Optional(Type.String({ description: "Search query (op:search)" })),
+  op: Type.Union(
+    [Type.Literal("fetch"), Type.Literal("search"), Type.Literal("research"), Type.Literal("map")],
+    {
+      description:
+        "fetch: URL → cleaned markdown · search: query → ranked results · " +
+        "research: query → ranked results WITH full content for the top hits · " +
+        "map: site/sitemap URL → URL inventory",
+    },
+  ),
+  url: Type.Optional(Type.String({ description: "URL to fetch (op:fetch) or map (op:map)" })),
+  query: Type.Optional(Type.String({ description: "Search query (op:search, op:research)" })),
   maxChars: Type.Optional(
     Type.Number({
-      description: `Max chars of page content (op:fetch, default ${DEFAULT_MAX_CHARS})`,
+      description: `Max chars per page body (op:fetch default ${DEFAULT_MAX_CHARS}, op:research default ${DEFAULT_RESEARCH_CHARS})`,
     }),
   ),
   limit: Type.Optional(
     Type.Number({
-      description: `Max results (op:search, default ${DEFAULT_LIMIT}, cap ${MAX_LIMIT})`,
+      description: `Max results (op:search/op:research default ${DEFAULT_LIMIT} cap ${MAX_LIMIT}) or URLs (op:map default ${DEFAULT_MAP_LIMIT} cap ${MAX_MAP_LIMIT})`,
+    }),
+  ),
+  topK: Type.Optional(
+    Type.Number({
+      description: `op:research — how many top hits to fetch full content for (default ${DEFAULT_TOP_K}, cap ${MAX_TOP_K})`,
+    }),
+  ),
+  llmsTxt: Type.Optional(
+    Type.Boolean({
+      description:
+        "op:fetch — prefer a site's curated /llms.txt manifest over raw HTML on root fetches (default true; set false for the raw page)",
     }),
   ),
 });
@@ -164,6 +202,10 @@ interface WebDetails {
   contentType?: string;
   truncated?: boolean;
   count?: number;
+  /** Content source when it isn't the requested URL's HTML (e.g. "llms.txt"). */
+  source?: string;
+  /** True when a plain fetch escalated to the headless-browser tier. */
+  escalated?: boolean;
 }
 
 function ok(
@@ -179,6 +221,130 @@ function fail(message: string): {
   isError: true;
 } {
   return { content: [{ type: "text", text: message }], details: undefined, isError: true };
+}
+
+const COOKIE_NOTE =
+  "\n\n[note: web.cookieReuse is configured but not implemented — fetched without cookies]";
+
+function withCookieNote(text: string, config: WebConfig): string {
+  return config.cookieReuse ? text + COOKIE_NOTE : text;
+}
+
+/** Provision the Crawl4AI tier inline on its first use; a no-op for other backends. */
+type ProvisionFn = (backendName: string) => Promise<void>;
+
+interface ResolvedFetch {
+  page: PageResult;
+  backend: string;
+  escalated: boolean;
+  note?: string;
+}
+
+/**
+ * One fetch, honoring the configured tier: the explicit crawl4ai backend goes
+ * straight to the browser (provisioning inline); the default plain backend runs
+ * the tiered plain→browser escalation. Shared by op:fetch and op:research.
+ */
+async function resolveFetch(
+  rawUrl: string,
+  maxChars: number,
+  io: WebIO,
+  crawler: Crawl4aiManager,
+  config: WebConfig,
+  provision: ProvisionFn,
+  signal?: AbortSignal,
+): Promise<ResolvedFetch> {
+  if (config.fetchBackend === "crawl4ai") {
+    await provision("crawl4ai");
+    const page = await crawl4aiFetchPage(rawUrl, maxChars, io, crawler, signal);
+    return { page, backend: "crawl4ai", escalated: false };
+  }
+  const tiered = await tieredFetch(rawUrl, maxChars, io, crawler, signal);
+  const resolved: ResolvedFetch = {
+    page: tiered.page,
+    backend: tiered.backend,
+    escalated: tiered.escalated,
+  };
+  if (tiered.note !== undefined) resolved.note = tiered.note;
+  return resolved;
+}
+
+interface ResearchHit {
+  item: SearchItem;
+  page?: PageResult;
+  backend?: string;
+  error?: string;
+}
+
+/** Render a research combo: full content for the extracted hits, then the rest. */
+function formatResearch(items: readonly SearchItem[], hits: readonly ResearchHit[]): string {
+  if (items.length === 0) {
+    return "no results (the endpoint may be rate-limiting — retry, or simplify the query)";
+  }
+  const blocks = hits.map((hit, index) => {
+    const head = `${index + 1}. ${hit.item.title} — ${hit.item.url}`;
+    if (hit.error !== undefined) return `${head}\n   [content fetch failed: ${hit.error}]`;
+    if (hit.page !== undefined) {
+      const tag = hit.backend === undefined ? "" : ` (${hit.backend})`;
+      return `${head}${tag}\n\n${hit.page.markdown}`;
+    }
+    return head;
+  });
+  let text = blocks.join("\n\n---\n\n");
+  const rest = items.slice(hits.length);
+  if (rest.length > 0) {
+    const more = rest
+      .map((item, index) => {
+        const head = `${hits.length + index + 1}. ${item.title} — ${item.url}`;
+        return item.snippet === "" ? head : `${head}\n   ${item.snippet}`;
+      })
+      .join("\n");
+    text += `\n\n---\n\nMore results (no content extracted):\n${more}`;
+  }
+  return text;
+}
+
+/** search-then-extract: rank hits, then fetch full content for the top-k in one op. */
+async function runResearch(
+  query: string,
+  limit: number,
+  topK: number,
+  maxChars: number,
+  io: WebIO,
+  crawler: Crawl4aiManager,
+  config: WebConfig,
+  provision: ProvisionFn,
+  signal?: AbortSignal,
+): Promise<{ text: string; count: number; backend: string }> {
+  const backend = SEARCH_BACKENDS[config.searchBackend];
+  await provision(backend.name);
+  const items = await backend.search(query, limit, config, io, crawler, signal);
+  const hits = await Promise.all(
+    items.slice(0, topK).map(async (item): Promise<ResearchHit> => {
+      try {
+        const resolved = await resolveFetch(
+          item.url,
+          maxChars,
+          io,
+          crawler,
+          config,
+          provision,
+          signal,
+        );
+        return { item, page: resolved.page, backend: resolved.backend };
+      } catch (error) {
+        return { item, error: error instanceof Error ? error.message : String(error) };
+      }
+    }),
+  );
+  return { text: formatResearch(items, hits), count: hits.length, backend: backend.name };
+}
+
+/** Render a site URL inventory compactly. */
+function formatSiteMap(map: SiteMap): string {
+  if (map.urls.length === 0) return `no URLs found (sitemap source: ${map.source})`;
+  const list = map.urls.map((url, index) => `${index + 1}. ${url}`).join("\n");
+  return `${map.urls.length} URLs · sitemap: ${map.source}\n${list}`;
 }
 
 /**
@@ -201,9 +367,12 @@ export function registerWeb(
     label: "Web",
     description:
       "Key-free web access. op:fetch — URL → readability-cleaned markdown " +
-      "(HTML + PDF), boilerplate-stripped and length-capped. op:search — " +
-      "DuckDuckGo (no API key) ranked results. Private/internal addresses are " +
-      "always refused (SSRF guard).",
+      "(HTML + PDF), boilerplate-stripped and length-capped; prefers a site's " +
+      "/llms.txt on root fetches and escalates JS-heavy pages to a headless " +
+      "browser when available. op:search — DuckDuckGo (no API key) ranked " +
+      "results. op:research — search plus full content for the top hits in one " +
+      "call. op:map — a site's URL inventory from its sitemap. Private/internal " +
+      "addresses are always refused (SSRF guard).",
     parameters,
     async execute(_toolCallId, params, signal, _onUpdate, ctx) {
       // Crawl4AI-tier calls self-provision (venv + browser) inline on first use;
@@ -218,39 +387,88 @@ export function registerWeb(
           },
         );
       };
+      const config = webConfig(ctx.cwd);
       try {
         if (params.op === "fetch") {
           if (params.url === undefined || params.url.trim() === "") {
             return fail("op:fetch requires a url");
           }
-          const config = webConfig(ctx.cwd);
-          const backend = FETCH_BACKENDS[config.fetchBackend];
-          await provisionIfCrawl4ai(backend.name);
-          const page = await backend.fetch(
-            params.url.trim(),
-            clampChars(params.maxChars),
+          const url = params.url.trim();
+          const maxChars = clampChars(params.maxChars);
+          // llms.txt preference: on a root fetch, prefer the curated manifest.
+          if (config.fetchBackend === "plain" && params.llmsTxt !== false && isRootUrl(url)) {
+            const manifest = await fetchLlmsTxt(url, maxChars, io, signal);
+            if (manifest !== undefined) {
+              return ok(withCookieNote(manifest.markdown, config), {
+                op: "fetch",
+                backend: "plain",
+                source: "llms.txt",
+                url: manifest.url,
+                status: manifest.status,
+                contentType: manifest.contentType,
+                truncated: manifest.truncated,
+              });
+            }
+          }
+          const resolved = await resolveFetch(
+            url,
+            maxChars,
             io,
             crawler,
+            config,
+            provisionIfCrawl4ai,
             signal,
           );
-          let text = page.markdown;
-          if (config.cookieReuse) {
-            text +=
-              "\n\n[note: web.cookieReuse is configured but not implemented — fetched without cookies]";
-          }
-          return ok(text, {
+          const text =
+            resolved.note === undefined
+              ? resolved.page.markdown
+              : resolved.page.markdown + resolved.note;
+          return ok(withCookieNote(text, config), {
             op: "fetch",
-            backend: backend.name,
-            url: page.url,
-            status: page.status,
-            contentType: page.contentType,
-            truncated: page.truncated,
+            backend: resolved.backend,
+            url: resolved.page.url,
+            status: resolved.page.status,
+            contentType: resolved.page.contentType,
+            truncated: resolved.page.truncated,
+            escalated: resolved.escalated,
+          });
+        }
+        if (params.op === "map") {
+          if (params.url === undefined || params.url.trim() === "") {
+            return fail("op:map requires a url");
+          }
+          const map = await mapSite(params.url.trim(), clampMapLimit(params.limit), io, signal);
+          return ok(formatSiteMap(map), {
+            op: "map",
+            backend: "plain",
+            count: map.urls.length,
+            source: map.source,
+          });
+        }
+        if (params.op === "research") {
+          if (params.query === undefined || params.query.trim() === "") {
+            return fail("op:research requires a query");
+          }
+          const research = await runResearch(
+            params.query.trim(),
+            clampLimit(params.limit),
+            clampTopK(params.topK),
+            params.maxChars === undefined ? DEFAULT_RESEARCH_CHARS : clampChars(params.maxChars),
+            io,
+            crawler,
+            config,
+            provisionIfCrawl4ai,
+            signal,
+          );
+          return ok(research.text, {
+            op: "research",
+            backend: research.backend,
+            count: research.count,
           });
         }
         if (params.query === undefined || params.query.trim() === "") {
           return fail("op:search requires a query");
         }
-        const config = webConfig(ctx.cwd);
         const backend = SEARCH_BACKENDS[config.searchBackend];
         await provisionIfCrawl4ai(backend.name);
         const items = await backend.search(

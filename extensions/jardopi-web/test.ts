@@ -12,8 +12,22 @@ import {
 } from "./crawl4ai.ts";
 import { capChars, decodeEntities, htmlToMarkdown } from "./markdown.ts";
 import { assertUrlAllowed, guardedFetch, MAX_REDIRECTS, SsrfError, type WebIO } from "./ssrf.ts";
-import { baseHeaders, DEFAULT_MAX_CHARS, fetchPage, USER_AGENT } from "./content.ts";
+import {
+  baseHeaders,
+  DEFAULT_MAX_CHARS,
+  fetchPage,
+  type PageResult,
+  USER_AGENT,
+} from "./content.ts";
 import { parseDdgHtml, searxngSearch } from "./search.ts";
+import { fetchLlmsTxt, isRootUrl } from "./llms.ts";
+import { mapSite, parseSitemapLocs } from "./sitemap.ts";
+import {
+  isKnownSpaDomain,
+  looksLikeSpaOrChallenge,
+  SPA_EMPTY_SHELL_CHARS,
+  tieredFetch,
+} from "./tiered.ts";
 import extension, { formatResults, registerWeb, webConfig } from "./index.ts";
 
 // ---------------------------------------------------------------------------
@@ -790,5 +804,292 @@ describe("jardopi-web crawl4ai", () => {
     await expect(pending).rejects.toThrow("crawl4ai unavailable");
     expect(crawler.running).toBe(false);
     crawler.shutdown();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Tiered fetch: plain-first, headless-browser escalation on SPA/challenge only
+// ---------------------------------------------------------------------------
+
+/** An empty JS shell: readability finds no article, so plain fetch renders ~nothing. */
+const SPA_HTML = `<!doctype html><html><head><title>Loading…</title></head><body>
+<div id="root"></div>
+<noscript>You need to enable JavaScript to run this app.</noscript>
+</body></html>`;
+
+function mkPage(
+  markdown: string,
+  totalChars: number,
+  contentType: PageResult["contentType"],
+): PageResult {
+  return {
+    url: "https://x.example/",
+    status: 200,
+    contentType,
+    markdown,
+    truncated: false,
+    totalChars,
+  };
+}
+
+describe("jardopi-web spa detection", () => {
+  it("flags challenge markers, empty shells, and passes real HTML/PDF", () => {
+    expect(looksLikeSpaOrChallenge(mkPage("# X\nurl\n\nJust a moment...", 400, "html"))).toBe(true);
+    expect(
+      looksLikeSpaOrChallenge(mkPage("# X\nurl\n\nPlease enable JavaScript.", 400, "html")),
+    ).toBe(true);
+    expect(looksLikeSpaOrChallenge(mkPage("# Loading…\nurl\n\n", 3, "html"))).toBe(true);
+    expect(SPA_EMPTY_SHELL_CHARS).toBeGreaterThan(0);
+    expect(
+      looksLikeSpaOrChallenge(mkPage("# Real\nurl\n\n" + "word ".repeat(80), 400, "html")),
+    ).toBe(false);
+    // a short PDF or plain-text body is never an SPA shell
+    expect(looksLikeSpaOrChallenge(mkPage("tiny", 4, "pdf"))).toBe(false);
+    expect(looksLikeSpaOrChallenge(mkPage("tiny", 4, "text"))).toBe(false);
+  });
+});
+
+describe("jardopi-web tiered fetch", () => {
+  it("a plain-HTML site skips the browser even when the crawler is installed", async () => {
+    createHarness();
+    const { io } = fakeIO({
+      "https://blog.example/post": {
+        headers: { "content-type": "text/html" },
+        body: ARTICLE_HTML,
+      },
+    });
+    const { spawner, procs } = fakeCrawler(() => CRAWL_OK);
+    const crawler = new Crawl4aiManager({ spawner, isInstalled: () => true, idleTtlMs: 60_000 });
+    const result = await tieredFetch("https://blog.example/post", DEFAULT_MAX_CHARS, io, crawler);
+    expect(result.backend).toBe("plain");
+    expect(result.escalated).toBe(false);
+    expect(result.page.markdown).toContain("My Great Article");
+    expect(procs).toHaveLength(0); // browser never launched for a plain page
+    crawler.shutdown();
+  });
+
+  it("escalates a known-SPA domain to the browser, remembers it, then skips the plain hop", async () => {
+    createHarness();
+    const { io, requests } = fakeIO({
+      "https://js-app.example/": { headers: { "content-type": "text/html" }, body: SPA_HTML },
+    });
+    const { spawner, procs } = fakeCrawler(() => CRAWL_OK);
+    const crawler = new Crawl4aiManager({ spawner, isInstalled: () => true, idleTtlMs: 60_000 });
+
+    const first = await tieredFetch("https://js-app.example/", DEFAULT_MAX_CHARS, io, crawler);
+    expect(first.backend).toBe("crawl4ai");
+    expect(first.escalated).toBe(true);
+    expect(first.page.markdown).toContain("Crawled Page");
+    expect(isKnownSpaDomain("js-app.example")).toBe(true); // remembered per-domain
+    expect(procs).toHaveLength(1);
+    const plainHitsAfterFirst = requests.length;
+
+    // a second URL on the remembered domain escalates directly — no plain fetch
+    const second = await tieredFetch(
+      "https://js-app.example/other",
+      DEFAULT_MAX_CHARS,
+      io,
+      crawler,
+    );
+    expect(second.backend).toBe("crawl4ai");
+    expect(requests.length).toBe(plainHitsAfterFirst); // no new plain request
+    expect(procs).toHaveLength(1); // same warm crawler reused
+    expect(procs[0]?.sent).toHaveLength(2);
+    crawler.shutdown();
+  });
+
+  it("notes (never escalates) when SPA markers appear but no browser is provisioned", async () => {
+    createHarness();
+    const { io } = fakeIO({
+      "https://js-only.example/": { headers: { "content-type": "text/html" }, body: SPA_HTML },
+    });
+    const { spawner, procs } = fakeCrawler(() => CRAWL_OK);
+    const crawler = new Crawl4aiManager({ spawner, isInstalled: () => false });
+    const result = await tieredFetch("https://js-only.example/", DEFAULT_MAX_CHARS, io, crawler);
+    expect(result.backend).toBe("plain");
+    expect(result.escalated).toBe(false);
+    expect(result.note).toContain("web.fetchBackend");
+    expect(isKnownSpaDomain("js-only.example")).toBe(true); // still remembered for later
+    expect(procs).toHaveLength(0);
+    crawler.shutdown();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// llms.txt preference
+// ---------------------------------------------------------------------------
+
+describe("jardopi-web llms.txt", () => {
+  it("recognizes root URLs", () => {
+    expect(isRootUrl("https://x.example/")).toBe(true);
+    expect(isRootUrl("https://x.example")).toBe(true);
+    expect(isRootUrl("https://x.example/docs")).toBe(false);
+    expect(isRootUrl("not a url")).toBe(false);
+  });
+
+  it("returns the curated manifest when present", async () => {
+    const { io, requests } = fakeIO({
+      "https://docs.example/llms.txt": {
+        headers: { "content-type": "text/plain" },
+        body: "# Docs\n\n- [Guide](https://docs.example/guide): the guide",
+      },
+    });
+    const manifest = await fetchLlmsTxt("https://docs.example/", DEFAULT_MAX_CHARS, io);
+    expect(manifest?.contentType).toBe("text");
+    expect(manifest?.markdown).toContain("llms.txt · https://docs.example");
+    expect(manifest?.markdown).toContain("# Docs");
+    expect(requests[0]?.url).toBe("https://docs.example/llms.txt");
+  });
+
+  it("falls through (undefined) on a 404 or an HTML soft-404", async () => {
+    const missing = fakeIO({ "https://a.example/llms.txt": { status: 404, body: "nope" } });
+    expect(await fetchLlmsTxt("https://a.example/", DEFAULT_MAX_CHARS, missing.io)).toBeUndefined();
+    const soft = fakeIO({
+      "https://b.example/llms.txt": {
+        headers: { "content-type": "text/html" },
+        body: "<!doctype html><html><body>Not Found</body></html>",
+      },
+    });
+    expect(await fetchLlmsTxt("https://b.example/", DEFAULT_MAX_CHARS, soft.io)).toBeUndefined();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// op:map — sitemap URL inventory
+// ---------------------------------------------------------------------------
+
+describe("jardopi-web sitemap", () => {
+  it("parses <loc> URLs, flags an index, decodes entities, drops non-http", () => {
+    const flat = parseSitemapLocs(
+      "<urlset><url><loc>https://a.example/1</loc></url><url><loc>https://a.example/x?a=1&amp;b=2</loc></url><url><loc>ftp://a.example/no</loc></url></urlset>",
+    );
+    expect(flat.locs).toEqual(["https://a.example/1", "https://a.example/x?a=1&b=2"]);
+    expect(flat.isIndex).toBe(false);
+    const index = parseSitemapLocs(
+      "<sitemapindex><sitemap><loc>https://a.example/sm.xml</loc></sitemap></sitemapindex>",
+    );
+    expect(index.isIndex).toBe(true);
+  });
+
+  it("discovers the sitemap via robots.txt and inventories its URLs", async () => {
+    const { io } = fakeIO({
+      "https://site.example/robots.txt": {
+        headers: { "content-type": "text/plain" },
+        body: "User-agent: *\nSitemap: https://site.example/sitemap.xml\n",
+      },
+      "https://site.example/sitemap.xml": {
+        headers: { "content-type": "application/xml" },
+        body: "<urlset><url><loc>https://site.example/a</loc></url><url><loc>https://site.example/b</loc></url></urlset>",
+      },
+    });
+    const map = await mapSite("https://site.example/", 50, io);
+    expect(map.urls).toEqual(["https://site.example/a", "https://site.example/b"]);
+    expect(map.source).toContain("sitemap.xml");
+  });
+
+  it("follows one level of sitemap-index nesting", async () => {
+    const { io } = fakeIO({
+      "https://site.example/sitemap.xml": {
+        body: "<sitemapindex><sitemap><loc>https://site.example/sm1.xml</loc></sitemap></sitemapindex>",
+      },
+      "https://site.example/sm1.xml": {
+        body: "<urlset><url><loc>https://site.example/deep</loc></url></urlset>",
+      },
+    });
+    const map = await mapSite("https://site.example/sitemap.xml", 50, io);
+    expect(map.urls).toEqual(["https://site.example/deep"]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// New tool ops: research combo, llms.txt-preferring fetch, map
+// ---------------------------------------------------------------------------
+
+describe("jardopi-web research/map ops", () => {
+  it("op:research fetches full content for the top-k hits in one call", async () => {
+    const h = createHarness();
+    const { io } = fakeIO({
+      "https://html.duckduckgo.com/html/?q=pi%20agent": {
+        headers: { "content-type": "text/html" },
+        body: DDG_HTML,
+      },
+      "https://example.com/guide": { headers: { "content-type": "text/html" }, body: ARTICLE_HTML },
+      "https://direct.example/page": {
+        headers: { "content-type": "text/html" },
+        body: ARTICLE_HTML,
+      },
+    });
+    registerWeb(h.pi, io);
+    const result = await h.callTool("web", { op: "research", query: "pi agent" });
+    expect(result.isError).toBeFalsy();
+    expect(result.details).toMatchObject({ op: "research", backend: "ddg", count: 2 });
+    const text = result.content[0]?.text ?? "";
+    expect(text).toContain("1. Example & Guide — https://example.com/guide");
+    expect(text).toContain("2. Direct Result — https://direct.example/page");
+    // both top hits carry an extracted body, not just a snippet
+    expect(text.split("My Great Article").length - 1).toBeGreaterThanOrEqual(2);
+  });
+
+  it("op:fetch prefers llms.txt on a root fetch and falls back to HTML when absent", async () => {
+    const h = createHarness();
+    const { io } = fakeIO({
+      "https://docs.example/llms.txt": {
+        headers: { "content-type": "text/plain" },
+        body: "# Docs Manifest\n\n- the guide",
+      },
+      "https://docs.example/": { headers: { "content-type": "text/html" }, body: ARTICLE_HTML },
+      "https://raw.example/llms.txt": { status: 404, body: "" },
+      "https://raw.example/": { headers: { "content-type": "text/html" }, body: ARTICLE_HTML },
+    });
+    registerWeb(h.pi, io);
+
+    const manifest = await h.callTool("web", { op: "fetch", url: "https://docs.example/" });
+    expect(manifest.content[0]?.text).toContain("# Docs Manifest");
+    expect(manifest.details).toMatchObject({ op: "fetch", source: "llms.txt" });
+
+    const fallback = await h.callTool("web", { op: "fetch", url: "https://raw.example/" });
+    expect(fallback.content[0]?.text).toContain("My Great Article");
+    expect((fallback.details as { source?: string }).source).toBeUndefined();
+
+    // llmsTxt:false forces the raw page even when a manifest exists
+    const raw = await h.callTool("web", {
+      op: "fetch",
+      url: "https://docs.example/",
+      llmsTxt: false,
+    });
+    expect(raw.content[0]?.text).toContain("My Great Article");
+  });
+
+  it("op:fetch escalates a JS-shell page to the browser tier and records it in details", async () => {
+    const h = createHarness();
+    const { io } = fakeIO({
+      "https://spa.example/app": { headers: { "content-type": "text/html" }, body: SPA_HTML },
+    });
+    const { spawner, procs } = fakeCrawler(() => CRAWL_OK);
+    const crawler = new Crawl4aiManager({ spawner, isInstalled: () => true, idleTtlMs: 60_000 });
+    registerWeb(h.pi, io, crawler);
+    const result = await h.callTool("web", { op: "fetch", url: "https://spa.example/app" });
+    expect(result.isError).toBeFalsy();
+    expect(result.content[0]?.text).toContain("Crawled Page");
+    expect(result.details).toMatchObject({ op: "fetch", backend: "crawl4ai", escalated: true });
+    expect(isKnownSpaDomain("spa.example")).toBe(true);
+    expect(procs).toHaveLength(1);
+    crawler.shutdown();
+  });
+
+  it("op:map returns a URL inventory from the sitemap", async () => {
+    const h = createHarness();
+    const { io } = fakeIO({
+      "https://site.example/robots.txt": { body: "Sitemap: https://site.example/sitemap.xml" },
+      "https://site.example/sitemap.xml": {
+        body: "<urlset><url><loc>https://site.example/a</loc></url><url><loc>https://site.example/b</loc></url></urlset>",
+      },
+    });
+    registerWeb(h.pi, io);
+    const result = await h.callTool("web", { op: "map", url: "https://site.example/" });
+    expect(result.isError).toBeFalsy();
+    expect(result.details).toMatchObject({ op: "map", count: 2 });
+    expect(result.content[0]?.text).toContain("https://site.example/a");
+    expect(result.content[0]?.text).toContain("https://site.example/b");
   });
 });
