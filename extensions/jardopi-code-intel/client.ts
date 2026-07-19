@@ -8,13 +8,47 @@
  * without a language server.
  */
 import { encodeMessage, type JsonRpcMessage, MessageBuffer } from "./rpc.ts";
-import type { Location, Position, WorkspaceEdit } from "./edits.ts";
+import type { Location, Position, Range, WorkspaceEdit } from "./edits.ts";
 
 export interface Diagnostic {
   range: { start: Position; end: Position };
   message: string;
   severity?: number;
   source?: string;
+}
+
+/** LSP markup: a plain string, a language-tagged block, or a MarkupContent. */
+export type MarkedString = string | { language: string; value: string };
+
+export interface Hover {
+  contents: { kind: string; value: string } | MarkedString | MarkedString[];
+  range?: Range;
+}
+
+/** A server-offered fix/refactor. `edit` may be absent until resolved. */
+export interface CodeAction {
+  title: string;
+  kind?: string;
+  edit?: WorkspaceEdit;
+  data?: unknown;
+}
+
+export interface WorkspaceSymbol {
+  name: string;
+  kind: number;
+  location: Location;
+  containerName?: string;
+}
+
+export interface InlayHint {
+  position: Position;
+  label: string | Array<{ value: string }>;
+  kind?: number;
+}
+
+/** A `textDocument/diagnostic` (pull) report. */
+export interface DiagnosticReport {
+  items?: Diagnostic[];
 }
 
 /** Byte transport to a language server. */
@@ -41,6 +75,23 @@ export function formatDiagnostic(uri: string, diagnostic: Diagnostic): string {
   return `${label} ${uri}:${line}:${col}  ${diagnostic.message}`;
 }
 
+function markedToString(value: MarkedString): string {
+  return typeof value === "string" ? value : value.value;
+}
+
+/** Flatten an LSP Hover's contents (string · MarkedString(s) · MarkupContent) to text. */
+export function formatHover(hover: Hover): string {
+  const { contents } = hover;
+  if (typeof contents === "string") return contents.trim();
+  if (Array.isArray(contents)) return contents.map(markedToString).join("\n").trim();
+  return contents.value.trim();
+}
+
+/** Flatten an inlay-hint label (a string or labelled parts) to text. */
+export function formatInlayLabel(label: string | Array<{ value: string }>): string {
+  return typeof label === "string" ? label : label.map((part) => part.value).join("");
+}
+
 export class LspClient {
   private readonly buffer = new MessageBuffer();
   private readonly pending = new Map<number, Pending>();
@@ -48,6 +99,7 @@ export class LspClient {
   private readonly diagnosticWaiters = new Map<string, Array<(d: Diagnostic[]) => void>>();
   private nextId = 1;
   private failure: Error | undefined;
+  private serverCapabilities: Record<string, unknown> = {};
 
   constructor(private readonly transport: Transport) {
     this.transport.onData((chunk) => {
@@ -120,20 +172,47 @@ export class LspClient {
   }
 
   async initialize(rootUri: string): Promise<void> {
-    await this.request("initialize", {
-      processId: null,
-      rootUri,
-      capabilities: {
-        textDocument: {
-          synchronization: { didSave: true },
-          publishDiagnostics: {},
-          rename: { prepareSupport: false },
+    const result = await this.request<{ capabilities?: Record<string, unknown> } | null>(
+      "initialize",
+      {
+        processId: null,
+        rootUri,
+        capabilities: {
+          textDocument: {
+            synchronization: { didSave: true },
+            publishDiagnostics: {},
+            rename: { prepareSupport: false },
+            hover: {},
+            codeAction: {},
+            inlayHint: {},
+            diagnostic: {},
+          },
+          workspace: {
+            applyEdit: true,
+            workspaceEdit: { documentChanges: true },
+            symbol: {},
+          },
         },
-        workspace: { applyEdit: true, workspaceEdit: { documentChanges: true } },
+        workspaceFolders: [{ uri: rootUri, name: "root" }],
       },
-      workspaceFolders: [{ uri: rootUri, name: "root" }],
-    });
+    );
+    this.serverCapabilities = result?.capabilities ?? {};
     this.notify("initialized", {});
+  }
+
+  /** Whether the server advertised support for a capability (e.g. `hoverProvider`). */
+  supports(capability: string): boolean {
+    return Boolean(this.serverCapabilities[capability]);
+  }
+
+  /** The raw advertised value of a capability (for options like `resolveProvider`). */
+  capability(name: string): unknown {
+    return this.serverCapabilities[name];
+  }
+
+  /** Diagnostics last received via `publishDiagnostics` (push) for a URI. */
+  getDiagnostics(uri: string): Diagnostic[] {
+    return this.diagnostics.get(uri) ?? [];
   }
 
   didOpen(uri: string, languageId: string, text: string): void {
@@ -160,6 +239,35 @@ export class LspClient {
       position,
       context: { includeDeclaration: false },
     });
+  }
+
+  hover(uri: string, position: Position): Promise<Hover | null> {
+    return this.request("textDocument/hover", { textDocument: { uri }, position });
+  }
+
+  codeActions(uri: string, range: Range, diagnostics: Diagnostic[]): Promise<CodeAction[] | null> {
+    return this.request("textDocument/codeAction", {
+      textDocument: { uri },
+      range,
+      context: { diagnostics },
+    });
+  }
+
+  resolveCodeAction(action: CodeAction): Promise<CodeAction> {
+    return this.request("codeAction/resolve", action);
+  }
+
+  /** Pull diagnostics on demand (`textDocument/diagnostic`), independent of push. */
+  pullDiagnostics(uri: string): Promise<DiagnosticReport | null> {
+    return this.request("textDocument/diagnostic", { textDocument: { uri } });
+  }
+
+  workspaceSymbols(query: string): Promise<WorkspaceSymbol[] | null> {
+    return this.request("workspace/symbol", { query });
+  }
+
+  inlayHints(uri: string, range: Range): Promise<InlayHint[] | null> {
+    return this.request("textDocument/inlayHint", { textDocument: { uri }, range });
   }
 
   dispose(): void {

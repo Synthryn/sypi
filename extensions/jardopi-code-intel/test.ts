@@ -10,7 +10,7 @@ import {
   uriToPath,
   type WorkspaceEdit,
 } from "./edits.ts";
-import { LspClient, type Transport } from "./client.ts";
+import { formatHover, formatInlayLabel, LspClient, type Transport } from "./client.ts";
 import extension, { type CodeIntelBackend, registerCodeIntel, SpawnBackend } from "./index.ts";
 
 describe("code-intel rpc framing", () => {
@@ -117,6 +117,38 @@ function fakeTransport(handler: (msg: JsonRpcMessage) => JsonRpcMessage | undefi
   return { transport, push: (msg) => sink?.(encodeMessage(msg)) };
 }
 
+/** A scripted language server: advertises `capabilities`, answers `responses`. */
+function scriptedServer(
+  capabilities: Record<string, unknown>,
+  responses: Record<string, () => unknown>,
+): Transport {
+  return fakeTransport((msg) => {
+    if (msg.id === undefined || msg.method === undefined) return undefined;
+    if (msg.method === "initialize") return { id: msg.id, result: { capabilities } };
+    const responder = responses[msg.method];
+    return { id: msg.id, result: responder === undefined ? null : responder() };
+  }).transport;
+}
+
+/** In-memory FileIO over a path→content map (throws on unknown reads). */
+function mapIO(files: Map<string, string>): FileIO {
+  return {
+    read: (p) => {
+      const content = files.get(p);
+      if (content === undefined) throw new Error(`no file ${p}`);
+      return content;
+    },
+    write: (p, c) => {
+      files.set(p, c);
+    },
+  };
+}
+
+const zeroRange = {
+  start: { line: 0, character: 0 },
+  end: { line: 0, character: 0 },
+};
+
 describe("code-intel LspClient", () => {
   it("correlates requests with responses", async () => {
     const { transport } = fakeTransport((msg) => {
@@ -166,7 +198,18 @@ function fakeBackend(): CodeIntelBackend {
         },
       ],
     }),
+    pullDiagnostics: async () => ({
+      uri: pathToUri("/proj/a.ts"),
+      items: [
+        {
+          range: { start: { line: 3, character: 0 }, end: { line: 3, character: 4 } },
+          message: "pulled",
+          severity: 2,
+        },
+      ],
+    }),
     rename: async () => ["/proj/a.ts", "/proj/b.ts"],
+    renamePreview: async () => ({ files: 2, sites: 3, paths: ["/proj/a.ts", "/proj/b.ts"] }),
     definitions: async () => [
       {
         uri: pathToUri("/proj/a.ts"),
@@ -174,6 +217,23 @@ function fakeBackend(): CodeIntelBackend {
       },
     ],
     references: async () => [],
+    hover: async () => ({ contents: { kind: "markdown", value: "const x: number" } }),
+    codeActions: async () => [
+      { title: "Add import", kind: "quickfix" },
+      { title: "Remove unused", kind: "quickfix" },
+    ],
+    applyCodeAction: async () => ({ title: "Add import", changed: ["/proj/a.ts"], applied: true }),
+    workspaceSymbols: async () => [
+      {
+        name: "Widget",
+        kind: 5,
+        location: {
+          uri: pathToUri("/proj/a.ts"),
+          range: { start: { line: 2, character: 0 }, end: { line: 2, character: 6 } },
+        },
+      },
+    ],
+    inlayHints: async () => [{ position: { line: 0, character: 7 }, label: ": number" }],
     dispose: () => {},
   };
 }
@@ -226,6 +286,290 @@ describe("code-intel tool", () => {
   it("loads as an extension without throwing", async () => {
     const h = createHarness();
     await expect(h.load(extension)).resolves.toBeUndefined();
+  });
+
+  it("dispatches the added LSP verbs through the backend", async () => {
+    const h = createHarness();
+    registerCodeIntel(h.pi, () => fakeBackend());
+
+    const hover = await h.callTool("code_intel", {
+      op: "hover",
+      path: "a.ts",
+      line: 0,
+      character: 6,
+    });
+    expect(hover.content[0]?.text).toContain("number");
+
+    const preview = await h.callTool("code_intel", {
+      op: "rename-preview",
+      path: "a.ts",
+      line: 0,
+      character: 6,
+      newName: "X",
+    });
+    expect(preview.content[0]?.text).toContain("3 site(s)");
+    expect(preview.content[0]?.text).toContain("2 file(s)");
+
+    const list = await h.callTool("code_intel", {
+      op: "code-actions",
+      path: "a.ts",
+      line: 0,
+      character: 0,
+    });
+    expect(list.content[0]?.text).toContain("1. Add import");
+    expect(list.content[0]?.text).toContain("2. Remove unused");
+
+    const applied = await h.callTool("code_intel", {
+      op: "code-actions",
+      path: "a.ts",
+      line: 0,
+      character: 0,
+      actionIndex: 1,
+    });
+    expect(applied.content[0]?.text).toContain("applied");
+
+    const symbols = await h.callTool("code_intel", { op: "symbols", path: "a.ts", query: "Wid" });
+    expect(symbols.content[0]?.text).toContain("class Widget");
+    expect(symbols.content[0]?.text).toContain("a.ts:3:1");
+
+    const pull = await h.callTool("code_intel", { op: "pull-diagnostics", path: "a.ts" });
+    expect(pull.content[0]?.text).toContain("pulled");
+
+    const inlay = await h.callTool("code_intel", { op: "inlay-hints", path: "a.ts" });
+    expect(inlay.content[0]?.text).toContain(": number");
+
+    const noQuery = await h.callTool("code_intel", { op: "symbols", path: "a.ts" });
+    expect(noQuery.isError).toBe(true);
+  });
+});
+
+describe("code-intel LSP verbs (real SpawnBackend, scripted server)", () => {
+  it("hover returns type info from a negotiated server", async () => {
+    const files = new Map([["/proj/a.ts", "const x = 1;\n"]]);
+    const backend = new SpawnBackend(
+      "/proj",
+      () =>
+        scriptedServer(
+          { hoverProvider: true },
+          {
+            "textDocument/hover": () => ({
+              contents: { kind: "markdown", value: "const x: number" },
+            }),
+          },
+        ),
+      mapIO(files),
+    );
+    const hover = await backend.hover("/proj/a.ts", { line: 0, character: 6 });
+    if (hover === null) throw new Error("expected hover");
+    expect(formatHover(hover)).toContain("number");
+  });
+
+  it("applies a code action's edit to disk", async () => {
+    const files = new Map([["/proj/a.ts", "let value = 1;\n"]]);
+    const io = mapIO(files);
+    const edit: WorkspaceEdit = {
+      documentChanges: [
+        {
+          textDocument: { uri: pathToUri("/proj/a.ts") },
+          edits: [
+            {
+              range: { start: { line: 0, character: 0 }, end: { line: 0, character: 3 } },
+              newText: "const",
+            },
+          ],
+        },
+      ],
+    };
+    const backend = new SpawnBackend(
+      "/proj",
+      () =>
+        scriptedServer(
+          { codeActionProvider: true },
+          { "textDocument/codeAction": () => [{ title: "Prefer const", kind: "quickfix", edit }] },
+        ),
+      io,
+    );
+    const list = await backend.codeActions("/proj/a.ts", zeroRange);
+    expect(list[0]?.title).toBe("Prefer const");
+    const applied = await backend.applyCodeAction("/proj/a.ts", zeroRange, 0);
+    expect(applied.applied).toBe(true);
+    expect(files.get("/proj/a.ts")).toBe("const value = 1;\n");
+  });
+
+  it("resolves a code action that lacks an inline edit before applying", async () => {
+    const files = new Map([["/proj/a.ts", "let v = 1;\n"]]);
+    const io = mapIO(files);
+    const resolvedEdit: WorkspaceEdit = {
+      documentChanges: [
+        {
+          textDocument: { uri: pathToUri("/proj/a.ts") },
+          edits: [
+            {
+              range: { start: { line: 0, character: 0 }, end: { line: 0, character: 3 } },
+              newText: "const",
+            },
+          ],
+        },
+      ],
+    };
+    const backend = new SpawnBackend(
+      "/proj",
+      () =>
+        scriptedServer(
+          { codeActionProvider: { resolveProvider: true } },
+          {
+            "textDocument/codeAction": () => [{ title: "Prefer const", kind: "quickfix" }],
+            "codeAction/resolve": () => ({ title: "Prefer const", edit: resolvedEdit }),
+          },
+        ),
+      io,
+    );
+    const applied = await backend.applyCodeAction("/proj/a.ts", zeroRange, 0);
+    expect(applied.applied).toBe(true);
+    expect(files.get("/proj/a.ts")).toBe("const v = 1;\n");
+  });
+
+  it("rename-preview counts sites without touching files", async () => {
+    const original = "export const oldName = 1;\n";
+    const bOriginal = 'import { oldName } from "./a";\n';
+    const files = new Map([
+      ["/proj/a.ts", original],
+      ["/proj/b.ts", bOriginal],
+    ]);
+    const edit: WorkspaceEdit = {
+      documentChanges: [
+        {
+          textDocument: { uri: pathToUri("/proj/a.ts") },
+          edits: [
+            {
+              range: { start: { line: 0, character: 13 }, end: { line: 0, character: 20 } },
+              newText: "newName",
+            },
+          ],
+        },
+        {
+          textDocument: { uri: pathToUri("/proj/b.ts") },
+          edits: [
+            {
+              range: { start: { line: 0, character: 9 }, end: { line: 0, character: 16 } },
+              newText: "newName",
+            },
+          ],
+        },
+      ],
+    };
+    const backend = new SpawnBackend(
+      "/proj",
+      () => scriptedServer({ renameProvider: true }, { "textDocument/rename": () => edit }),
+      mapIO(files),
+    );
+    const preview = await backend.renamePreview(
+      "/proj/a.ts",
+      { line: 0, character: 13 },
+      "newName",
+    );
+    expect(preview.files).toBe(2);
+    expect(preview.sites).toBe(2);
+    expect(files.get("/proj/a.ts")).toBe(original);
+    expect(files.get("/proj/b.ts")).toBe(bOriginal);
+  });
+
+  it("attaches a per-language server for a non-TS file (dynamic negotiation)", async () => {
+    const files = new Map([["/proj/main.py", "x = 1\n"]]);
+    const spawned: string[] = [];
+    const backend = new SpawnBackend(
+      "/proj",
+      (server) => {
+        spawned.push(`${server.languageId}:${server.key}`);
+        return scriptedServer(
+          { hoverProvider: true },
+          { "textDocument/hover": () => ({ contents: "x: int" }) },
+        );
+      },
+      mapIO(files),
+    );
+    const hover = await backend.hover("/proj/main.py", { line: 0, character: 0 });
+    if (hover === null) throw new Error("expected hover");
+    expect(formatHover(hover)).toContain("int");
+    expect(spawned).toContain("python:pyright");
+  });
+
+  it("routes workspace symbols through the file's language server", async () => {
+    const backend = new SpawnBackend(
+      "/proj",
+      () =>
+        scriptedServer(
+          { workspaceSymbolProvider: true },
+          {
+            "workspace/symbol": () => [
+              {
+                name: "Foo",
+                kind: 5,
+                location: { uri: pathToUri("/proj/a.ts"), range: zeroRange },
+              },
+            ],
+          },
+        ),
+      mapIO(new Map()),
+    );
+    const symbols = await backend.workspaceSymbols("Foo", "/proj/a.ts");
+    expect(symbols[0]?.name).toBe("Foo");
+  });
+
+  it("pulls diagnostics on demand", async () => {
+    const files = new Map([["/proj/a.ts", "x\n"]]);
+    const backend = new SpawnBackend(
+      "/proj",
+      () =>
+        scriptedServer(
+          { diagnosticProvider: true },
+          {
+            "textDocument/diagnostic": () => ({
+              kind: "full",
+              items: [
+                {
+                  range: { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } },
+                  message: "bad",
+                  severity: 1,
+                },
+              ],
+            }),
+          },
+        ),
+      mapIO(files),
+    );
+    const result = await backend.pullDiagnostics("/proj/a.ts");
+    expect(result.items[0]?.message).toBe("bad");
+  });
+
+  it("returns inlay hints for a file (whole-file range by default)", async () => {
+    const files = new Map([["/proj/a.ts", "const x = f();\n"]]);
+    const backend = new SpawnBackend(
+      "/proj",
+      () =>
+        scriptedServer(
+          { inlayHintProvider: true },
+          {
+            "textDocument/inlayHint": () => [
+              { position: { line: 0, character: 7 }, label: ": number" },
+            ],
+          },
+        ),
+      mapIO(files),
+    );
+    const hints = await backend.inlayHints("/proj/a.ts");
+    expect(hints[0] !== undefined ? formatInlayLabel(hints[0].label) : "").toBe(": number");
+  });
+
+  it("rejects an op the server does not advertise (capability negotiation)", async () => {
+    const backend = new SpawnBackend(
+      "/proj",
+      () => scriptedServer({}, {}),
+      mapIO(new Map([["/proj/a.ts", "x\n"]])),
+    );
+    await expect(backend.hover("/proj/a.ts", { line: 0, character: 0 })).rejects.toThrow(
+      "hoverProvider",
+    );
   });
 });
 
