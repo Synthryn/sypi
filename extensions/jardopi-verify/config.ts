@@ -1,0 +1,108 @@
+/**
+ * jardopi-verify/config — read the extension's tunables off the active profile.
+ *
+ * The knobs live under a `verify` key in the profile JSON. Core's `Profile`
+ * type does not (yet) declare that key, so we read it defensively: the profile
+ * object is narrowed to `unknown`, its `verify` sub-object validated against a
+ * local Typebox schema, and anything missing or malformed falls back to the
+ * code defaults. No new command — every switch is a profile setting, where the
+ * rest of jardopi's tunables live.
+ */
+import { Type } from "typebox";
+import { Check } from "typebox/value";
+import { activeProfile, readProfile } from "../../core/index.ts";
+
+/** A local-time "don't-nag" window; `end` may wrap past midnight. */
+export interface NightWindow {
+  /** Hour (0-23) the quiet window opens. */
+  start: number;
+  /** Hour (0-23) the quiet window closes. */
+  end: number;
+}
+
+/** Fully-resolved verify tunables (every field defaulted). */
+export interface VerifyConfig {
+  /** Block a turn that claims success while the last gate run failed. */
+  greenLie: boolean;
+  /** Re-run the discovered gate before a done-claim that follows unverified edits. */
+  doneGate: boolean;
+  /** Emit a proof-not-prose receipt on a done-claim. */
+  receipt: boolean;
+  /** After edits, run the discovered gate and inject output only on failure. */
+  testOnNonzero: boolean;
+  /** Run diagnostics on each edit and append new errors. Off by default (per-edit typecheck is heavy). */
+  diagnosticsOnEdit: boolean;
+  /** Quiet window that suppresses soft nags (receipt + test-on-nonzero); `false` disables. */
+  night: NightWindow | false;
+  /** Wall-clock ceiling for a synchronous gate/test run. */
+  gateTimeoutMs: number;
+  /** Minimum gap between two injections of the same kind. */
+  rateLimitMs: number;
+}
+
+export const DEFAULT_CONFIG: VerifyConfig = {
+  greenLie: true,
+  doneGate: true,
+  receipt: true,
+  testOnNonzero: true,
+  diagnosticsOnEdit: false,
+  night: { start: 22, end: 7 },
+  gateTimeoutMs: 120_000,
+  rateLimitMs: 60_000,
+};
+
+const NIGHT_SCHEMA = Type.Object({
+  start: Type.Number(),
+  end: Type.Number(),
+});
+
+const VERIFY_SCHEMA = Type.Object({
+  greenLie: Type.Optional(Type.Boolean()),
+  doneGate: Type.Optional(Type.Boolean()),
+  receipt: Type.Optional(Type.Boolean()),
+  testOnNonzero: Type.Optional(Type.Boolean()),
+  diagnosticsOnEdit: Type.Optional(Type.Boolean()),
+  night: Type.Optional(Type.Union([NIGHT_SCHEMA, Type.Literal(false)])),
+  gateTimeoutMs: Type.Optional(Type.Number()),
+  rateLimitMs: Type.Optional(Type.Number()),
+});
+
+/** The subset of profile fields this extension reads (core's Profile omits `verify`). */
+type RawVerify = {
+  greenLie?: boolean;
+  doneGate?: boolean;
+  receipt?: boolean;
+  testOnNonzero?: boolean;
+  diagnosticsOnEdit?: boolean;
+  night?: NightWindow | false;
+  gateTimeoutMs?: number;
+  rateLimitMs?: number;
+};
+
+/** Merge a validated raw config over the defaults, dropping `undefined` fields. */
+export function resolveConfig(raw: RawVerify | undefined): VerifyConfig {
+  if (raw === undefined) return DEFAULT_CONFIG;
+  return {
+    greenLie: raw.greenLie ?? DEFAULT_CONFIG.greenLie,
+    doneGate: raw.doneGate ?? DEFAULT_CONFIG.doneGate,
+    receipt: raw.receipt ?? DEFAULT_CONFIG.receipt,
+    testOnNonzero: raw.testOnNonzero ?? DEFAULT_CONFIG.testOnNonzero,
+    diagnosticsOnEdit: raw.diagnosticsOnEdit ?? DEFAULT_CONFIG.diagnosticsOnEdit,
+    night: raw.night ?? DEFAULT_CONFIG.night,
+    gateTimeoutMs: raw.gateTimeoutMs ?? DEFAULT_CONFIG.gateTimeoutMs,
+    rateLimitMs: raw.rateLimitMs ?? DEFAULT_CONFIG.rateLimitMs,
+  };
+}
+
+/**
+ * Read the active profile's `verify` config, validated. Any read/parse/shape
+ * failure yields the defaults — a broken profile never disarms verification.
+ */
+export function readVerifyConfig(cwd: string): VerifyConfig {
+  const profile = readProfile(activeProfile(cwd));
+  if (profile === undefined) return DEFAULT_CONFIG;
+  const raw = (profile as unknown as { verify?: unknown }).verify;
+  if (raw === undefined) return DEFAULT_CONFIG;
+  if (!Check(VERIFY_SCHEMA, raw)) return DEFAULT_CONFIG;
+  return resolveConfig(raw as RawVerify);
+}

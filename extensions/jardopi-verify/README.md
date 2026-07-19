@@ -1,0 +1,20 @@
+# jardopi-verify
+
+Outcome-grounded verification (T-218 + T-219) — five deterministic, no-LLM guards that make the agent's success claims true, wired onto two Pi hook seams (`tool_result` and `turn_end`) plus a shared in-memory session ledger. It registers **no model-facing tool** (L2); everything is a hook, every switch is a `verify` key in the active profile (no new command), and nothing is written outside `~/.pi` (L3, the ledger is per-session memory).
+
+**T-218 — turn-end verification**
+
+- **Green-lie tripwire** — when the model's final message asserts success but the last verification command (tracked from `bash` results) exited nonzero and was never re-run green, the turn is blocked with a corrective `triggerTurn` message. Needs only the last exit code.
+- **Verification receipt** — on a done-claim, emits a compact `commands + exit codes + files changed` receipt assembled from the ledger. Proof, not prose; no LLM.
+- **Outcome-grounded done-gate** — a done-claim that _follows unverified edits_ re-runs the discovered gate (core `discoverGate`) synchronously and blocks on failure. It never re-runs on a claim with nothing pending.
+
+**T-219 — edit/test feedback**
+
+- **Diagnostics-on-edit** — after an `edit`/`write`/`ast_edit`/`apply_patch` applies, runs diagnostics on the touched file and appends only the **new** errors, each rendered with its enclosing function and the offending line marked (`> 12 | …`). Fail-closed when no diagnostics source is available; off by default and TS/JS-only (per-edit typecheck is heavy — opt in via `verify.diagnosticsOnEdit`).
+- **Test-on-nonzero** — after edits (no claim), runs the discovered gate synchronously and bounded, injecting output **only on failure**. The fired command is explicit and rate-limited so the agent never polls a process to learn the outcome.
+
+All ask/nudge/gate injections are rate-limited; soft nudges (receipt, test-on-nonzero) also honor a night "don't-nag" window, while the correctness guards (tripwire, done-gate) still fire. The gate/diagnostics source, command runner, config, and clock are all injectable (`registerVerify(pi, deps)`) so the suite is driven deterministically in `test.ts`.
+
+**Profile config** (`verify` key, all optional): `greenLie`, `doneGate`, `receipt`, `testOnNonzero` (default on) · `diagnosticsOnEdit` (default off) · `night` (`{start,end}` local hours, default `22→7`, or `false`) · `gateTimeoutMs` (default 120000) · `rateLimitMs` (default 60000).
+
+**Design note (L1):** the diagnostics source is an injectable `DiagnosticsProvider`; the default runs the discovered typecheck gate and filters findings to the touched file, because L1 forbids importing `jardopi-code-intel`. Wiring the code-intel LSP backend as a faster provider is a host-composition concern the injection seam exists for.
