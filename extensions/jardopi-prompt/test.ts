@@ -52,6 +52,43 @@ describe("jardopi-prompt", () => {
     expect(second[0]).toBeUndefined();
   });
 
+  it("merges AGENTS.md (default) plus CLAUDE/GEMINI/CODEX.md when present", async () => {
+    writeFileSync(join(h.cwd, "AGENTS.md"), "agents rule");
+    writeFileSync(join(h.cwd, "CLAUDE.md"), "claude rule");
+    writeFileSync(join(h.cwd, "GEMINI.md"), "gemini rule");
+    writeFileSync(join(h.cwd, "CODEX.md"), "codex rule");
+    const files = collectRulesFiles(h.cwd);
+    expect(files).toContain(join(h.cwd, "AGENTS.md"));
+    expect(files).toContain(join(h.cwd, "CLAUDE.md"));
+    expect(files).toContain(join(h.cwd, "GEMINI.md"));
+    expect(files).toContain(join(h.cwd, "CODEX.md"));
+    // AGENTS.md is the default — it leads within a directory.
+    expect(files.indexOf(join(h.cwd, "AGENTS.md"))).toBeLessThan(
+      files.indexOf(join(h.cwd, "CLAUDE.md")),
+    );
+
+    const [result] = (await h.emit("context", {
+      type: "context",
+      messages: [{ role: "user", content: "go", timestamp: 1 }],
+    })) as Array<{ messages: Array<{ role: string; content: string }> }>;
+    const injected = result?.messages[0]?.content ?? "";
+    expect(injected).toContain("agents rule");
+    expect(injected).toContain("claude rule");
+    expect(injected).toContain("gemini rule");
+    expect(injected).toContain("codex rule");
+  });
+
+  it("picks up GEMINI.md / CODEX.md even without AGENTS.md present", () => {
+    // The absent-none case (no error, no injection) is covered end-to-end by
+    // "no rules → context hook returns nothing".
+    writeFileSync(join(h.cwd, "GEMINI.md"), "gemini only");
+    writeFileSync(join(h.cwd, "CODEX.md"), "codex only");
+    const files = collectRulesFiles(h.cwd);
+    expect(files).toContain(join(h.cwd, "GEMINI.md"));
+    expect(files).toContain(join(h.cwd, "CODEX.md"));
+    expect(files).not.toContain(join(h.cwd, "AGENTS.md"));
+  });
+
   it("collects rules nearest-last walking up the tree", () => {
     const sub = join(h.cwd, "a", "b");
     mkdirSync(sub, { recursive: true });

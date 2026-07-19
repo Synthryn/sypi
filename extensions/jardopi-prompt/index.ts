@@ -5,8 +5,9 @@
  * before_agent_start: append the jardopi base block (identity, intent gate,
  * exploration/verification discipline, and the forced caveman-ultra style
  * from core) plus the active model-family preset.
- * context: inject nearest-first project rules files (AGENTS.md/CLAUDE.md/
- * .cursor rules) so they ride in as a user message, deduped per session.
+ * context: inject nearest-first project rules files (AGENTS.md default, plus
+ * CLAUDE.md/GEMINI.md/CODEX.md and .cursor rules) so they ride in as a user
+ * message, deduped per session.
  */
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, extname, join, parse } from "node:path";
@@ -63,7 +64,10 @@ export function presetFor(modelId: string): string | undefined {
   return PRESETS.find((entry) => entry.match.test(modelId))?.preset;
 }
 
-const RULES_FILENAMES = ["AGENTS.md", "CLAUDE.md"];
+// AGENTS.md is the cross-tool default; CLAUDE.md / GEMINI.md / CODEX.md are the
+// per-vendor instruction files, merged in when present. Order = per-directory
+// injection order (AGENTS.md first); missing ones are skipped, never an error.
+const RULES_FILENAMES = ["AGENTS.md", "CLAUDE.md", "GEMINI.md", "CODEX.md"];
 const RULES_SUBPATHS = [join(".cursor", "rules"), join(".claude", "rules")];
 /** Extensions of individual rule files inside a rules directory (`.cursor/rules/…`). */
 const RULES_DIR_EXTS = new Set([".md", ".mdc"]);
