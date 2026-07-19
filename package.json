@@ -66,6 +66,7 @@
       "extensions/jardopi-goal/index.ts",
       "extensions/jardopi-hashline/index.ts",
       "extensions/jardopi-inclean/index.ts",
+      "extensions/jardopi-jsonheal/index.ts",
       "extensions/jardopi-kimi-oauth/index.ts",
       "extensions/jardopi-mcp/index.ts",
       "extensions/jardopi-memory/index.ts",
