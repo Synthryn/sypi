@@ -1,15 +1,21 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { writeProfile } from "../../core/index.ts";
 import { createHarness } from "../../test/harness.ts";
-import jardopiRtk, { transformCommand } from "./index.ts";
+import jardopiRtk, { resetRtkProbe, transformCommand } from "./index.ts";
 
 function bypassLogPath(home: string): string {
   return join(home, "jardopi", "logs", "rtk-bypass.log");
 }
 
 describe("jardopi-rtk", () => {
+  // Default to rtk installed so the proxy path is deterministic regardless of
+  // whether the test machine actually has rtk; missing-binary tests override.
+  beforeEach(() => {
+    resetRtkProbe(() => true);
+  });
+
   it("rewrites bash tool calls through rtk without blocking", async () => {
     const h = createHarness();
     await h.load(jardopiRtk);
@@ -69,9 +75,44 @@ describe("jardopi-rtk", () => {
     const result = results[0] as { operations?: { exec?: unknown } } | undefined;
     expect(typeof result?.operations?.exec).toBe("function");
   });
+
+  it("runs commands raw and notifies once when rtk is missing", async () => {
+    const h = createHarness();
+    resetRtkProbe(() => false); // synced-but-unprovisioned box: no rtk on PATH
+    await h.load(jardopiRtk);
+
+    const first = { command: "git status" };
+    await h.emitToolCall({ toolName: "bash", toolCallId: "m1", input: first });
+    const second = { command: "ls -la" };
+    await h.emitToolCall({ toolName: "bash", toolCallId: "m2", input: second });
+
+    // Raw, unrewritten — no rtk prefix, so the command still runs.
+    expect(first.command).toBe("git status");
+    expect(second.command).toBe("ls -la");
+
+    // A single warning across both calls, not one per call.
+    expect(h.notifications).toHaveLength(1);
+    expect(h.notifications[0]?.level).toBe("warning");
+    expect(h.notifications[0]?.message).toContain("rtk not found");
+  });
+
+  it("proxies and does not notify when rtk is present", async () => {
+    const h = createHarness();
+    await h.load(jardopiRtk);
+
+    const input = { command: "git status" };
+    await h.emitToolCall({ toolName: "bash", toolCallId: "p1", input });
+
+    expect(input.command).toBe("rtk git status");
+    expect(h.notifications).toHaveLength(0);
+  });
 });
 
 describe("transformCommand", () => {
+  beforeEach(() => {
+    resetRtkProbe(() => true);
+  });
+
   it("wraps a plain command through rtk", () => {
     createHarness();
     expect(transformCommand("git status")).toBe("rtk git status");
@@ -130,5 +171,25 @@ describe("transformCommand", () => {
     expect(transformCommand("NORTK git push")).toBe("git push");
     const log = bypassLogPath(h.home);
     expect(readFileSync(log, "utf8")).toContain("git push");
+  });
+
+  it("returns the raw command when rtk is missing", () => {
+    createHarness();
+    resetRtkProbe(() => false);
+    expect(transformCommand("git status")).toBe("git status");
+  });
+
+  it("still strips a bypass when rtk is missing so it stays runnable", () => {
+    createHarness();
+    resetRtkProbe(() => false);
+    expect(transformCommand("NORTK git push")).toBe("git push");
+  });
+
+  it("respects the rtk.binary override when probing for presence", () => {
+    createHarness();
+    // Only the default `rtk` is installed; the profile points at a missing one.
+    resetRtkProbe((binary) => binary === "rtk");
+    writeProfile({ name: "personal", rtk: { binary: "rtkx" } });
+    expect(transformCommand("git status")).toBe("git status");
   });
 });
