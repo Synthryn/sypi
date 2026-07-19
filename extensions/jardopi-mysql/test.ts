@@ -18,7 +18,22 @@ import type { CredentialStore } from "./credentials.ts";
 import type { QueryResult, Runner } from "./db.ts";
 import { clampRowLimit, clampTimeout } from "./db.ts";
 import type { GateContext, ParseFn, ParsedStatement, Policy } from "./gate.ts";
-import { checkRaw, checkSql, envOf, hostLooksProd, isAllowed, parseTableRef } from "./gate.ts";
+import {
+  checkRaw,
+  checkSql,
+  destructiveGuard,
+  envOf,
+  hostLooksProd,
+  isAllowed,
+  parseTableRef,
+} from "./gate.ts";
+import {
+  costBudgetMessage,
+  explainRowCeiling,
+  extractPlanText,
+  parseExplainTree,
+  renderCostTree,
+} from "./explain.ts";
 import type { SelectListTheme } from "@earendil-works/pi-tui";
 import jardopiMysql, {
   ADD,
@@ -132,6 +147,65 @@ describe("gate: statement allowlist", () => {
   ])("refuses write statement: %s", (sql) => {
     const v = checkSql(sql, DEV, OPEN, parse);
     expect(v.ok).toBe(false);
+  });
+});
+
+/**
+ * The destructive-write semantic guard (T-248), the SQL analogue of the bash
+ * guard. UPDATE/DELETE are already refused wholesale (this tool is read-only);
+ * the guard's job is to make that refusal specific and legible, loudest for the
+ * classic missing-WHERE footgun. It never permits a write — every case here is
+ * still `ok:false`.
+ */
+describe("gate: destructive-write guard (T-248)", () => {
+  let parse: ParseFn;
+  beforeEach(async () => {
+    parse = await realParse();
+  });
+
+  it("flags an UPDATE with no WHERE as affecting every row", () => {
+    const v = destructiveGuard("update", "UPDATE orders SET x = 1");
+    expect(v?.ok).toBe(false);
+    if (v && !v.ok) expect(v.reason).toMatch(/every row/i);
+  });
+
+  it("flags a DELETE with no WHERE as affecting every row", () => {
+    const v = destructiveGuard("delete", "DELETE FROM orders");
+    expect(v?.ok).toBe(false);
+    if (v && !v.ok) expect(v.reason).toMatch(/every row/i);
+  });
+
+  it("still refuses a keyed UPDATE/DELETE, but as a plain write refusal", () => {
+    for (const [type, sql] of [
+      ["update", "UPDATE orders SET x = 1 WHERE id = 1"],
+      ["delete", "DELETE FROM orders WHERE id = 1"],
+    ] as const) {
+      const v = destructiveGuard(type, sql);
+      expect(v?.ok).toBe(false);
+      if (v && !v.ok) {
+        expect(v.reason).toMatch(/write/i);
+        expect(v.reason).not.toMatch(/every row/i);
+      }
+    }
+  });
+
+  it("returns undefined for a non-destructive type (leaves the normal checks to run)", () => {
+    expect(destructiveGuard("select", "SELECT * FROM orders")).toBeUndefined();
+    expect(destructiveGuard("show", "SHOW TABLES")).toBeUndefined();
+  });
+
+  it("catches an unguarded UPDATE/DELETE end-to-end through checkSql", () => {
+    for (const sql of ["UPDATE orders SET x = 1", "DELETE FROM orders"]) {
+      const v = checkSql(sql, DEV, OPEN, parse);
+      expect(v.ok).toBe(false);
+      if (!v.ok) expect(v.reason).toMatch(/every row/i);
+    }
+  });
+
+  it("the destructive message wins over the generic 'type not permitted' one", () => {
+    const v = checkSql("DELETE FROM orders", DEV, OPEN, parse);
+    expect(v.ok).toBe(false);
+    if (!v.ok) expect(v.reason).not.toMatch(/statement type/i);
   });
 });
 
@@ -640,6 +714,119 @@ describe("gate: helpers", () => {
   });
 });
 
+/**
+ * EXPLAIN legibility (T-248). Pure parsing/rendering over captured plan strings —
+ * no live database. The TREE fixtures are the real MySQL 8 shape: an indented
+ * `-> operator (cost=X rows=Y)` tree, with a second `(actual ... rows=Z)` group
+ * under ANALYZE.
+ */
+describe("explain: TREE plan parsing (T-248)", () => {
+  const ESTIMATED = [
+    "-> Nested loop inner join  (cost=1.40 rows=2)",
+    "    -> Table scan on o  (cost=0.70 rows=1000)",
+    "    -> Single-row index lookup on i using PRIMARY (id=o.id)  (cost=0.28 rows=1)",
+  ].join("\n");
+
+  const ANALYZED = [
+    "-> Nested loop inner join  (cost=1.40 rows=2) (actual time=0.03..0.05 rows=3 loops=1)",
+    "    -> Table scan on o  (cost=0.70 rows=100) (actual time=0.01..0.02 rows=5000 loops=1)",
+    "    -> Single-row index lookup on i using PRIMARY (id=o.id)  (cost=0.28 rows=1) (actual time=0.001..0.002 rows=1 loops=3)",
+  ].join("\n");
+
+  it("parses depth, label, estimated rows and cost from a TREE plan", () => {
+    const nodes = parseExplainTree(ESTIMATED);
+    expect(nodes).toHaveLength(3);
+    expect(nodes[0]).toEqual({
+      depth: 0,
+      label: "Nested loop inner join",
+      estRows: 2,
+      actRows: undefined,
+      cost: 1.4,
+    });
+    expect(nodes[1]).toEqual({
+      depth: 1,
+      label: "Table scan on o",
+      estRows: 1000,
+      actRows: undefined,
+      cost: 0.7,
+    });
+    // A label containing its own parentheses is not truncated at the bare '('.
+    expect(nodes[2]?.label).toBe("Single-row index lookup on i using PRIMARY (id=o.id)");
+    expect(nodes[2]?.estRows).toBe(1);
+  });
+
+  it("parses actual rows from an ANALYZE plan", () => {
+    const nodes = parseExplainTree(ANALYZED);
+    expect(nodes[1]?.estRows).toBe(100);
+    expect(nodes[1]?.actRows).toBe(5000);
+  });
+
+  it("skips lines with no plan marker and returns nothing for empty text", () => {
+    expect(parseExplainTree("")).toEqual([]);
+    expect(parseExplainTree("Limit: 10 row(s)\n\n")).toEqual([]);
+  });
+
+  it("renders an estimated cost tree, flagging a full scan and hiding actuals", () => {
+    const out = renderCostTree(parseExplainTree(ESTIMATED), { analyze: false, conn: "dev-cdphp" });
+    expect(out).toContain("EXPLAIN (estimated) — dev-cdphp");
+    expect(out).toContain("Nested loop inner join");
+    expect(out).toContain("est=1.0k");
+    expect(out).toContain("FULL SCAN");
+    expect(out).not.toContain("actual=");
+  });
+
+  it("renders an ANALYZE tree, flagging est-vs-actual row skew", () => {
+    const out = renderCostTree(parseExplainTree(ANALYZED), { analyze: true, conn: "dev-cdphp" });
+    expect(out).toContain("EXPLAIN ANALYZE — dev-cdphp");
+    expect(out).toContain("actual=5.0k");
+    // est 100 vs actual 5000 is a 50x under-estimate.
+    expect(out).toContain("SKEW 50.0x under-estimate");
+    expect(out).toContain("FULL SCAN");
+  });
+
+  it("flags an over-estimate the other way", () => {
+    const plan =
+      "-> Index range scan on o  (cost=1.0 rows=5000) (actual time=0.1..0.2 rows=100 loops=1)";
+    const out = renderCostTree(parseExplainTree(plan), { analyze: true });
+    expect(out).toContain("SKEW 50.0x over-estimate");
+  });
+
+  it("renders a placeholder when the plan tree is empty", () => {
+    expect(renderCostTree([], { analyze: false })).toContain("(no plan tree returned)");
+  });
+});
+
+describe("explain: cost ceiling from tabular EXPLAIN (T-248)", () => {
+  it("takes the worst-case row estimate and lists fully-scanned tables", () => {
+    const rows = [
+      { id: 1, select_type: "SIMPLE", table: "orders", type: "ALL", rows: 250000 },
+      { id: 1, select_type: "SIMPLE", table: "order_items", type: "ref", rows: 3 },
+    ];
+    expect(explainRowCeiling(rows)).toEqual({ maxRows: 250000, fullScans: ["orders"] });
+  });
+
+  it("tolerates odd rows and coerces stringy counts", () => {
+    expect(explainRowCeiling([{ rows: "1200", type: "ALL", table: "t" }, null, "junk"])).toEqual({
+      maxRows: 1200,
+      fullScans: ["t"],
+    });
+  });
+
+  it("builds a legible over-budget message", () => {
+    const msg = costBudgetMessage({ maxRows: 250000, fullScans: ["orders"] }, 100000);
+    expect(msg).toMatch(/Cost budget exceeded/);
+    expect(msg).toContain("250.0k");
+    expect(msg).toContain("100.0k");
+    expect(msg).toContain("Full table scan on: orders");
+    expect(msg).toContain("acceptCost:true");
+  });
+
+  it("extracts plan text from mysql2-shaped and string rows", () => {
+    expect(extractPlanText([{ EXPLAIN: "-> a\n    -> b" }])).toBe("-> a\n    -> b");
+    expect(extractPlanText(["line1", "line2"])).toBe("line1\nline2");
+  });
+});
+
 describe("config", () => {
   let home: string;
   let prev: string | undefined;
@@ -939,6 +1126,245 @@ describe("tool surface", () => {
     // The connection reaching the runner carries no schema, so db.ts omits the
     // mysql2 `database` field entirely.
     expect(seenConn[0]?.schema).toBeUndefined();
+  });
+});
+
+// --- EXPLAIN ops + cost-budget gate (T-248) --------------------------------
+
+/** A runner answering EXPLAIN FORMAT=TREE / EXPLAIN ANALYZE with fixed plan
+ * strings (shaped as mysql2 returns them: one row, one column), recording every
+ * SQL string. Every other query yields an empty result. */
+function explainRunner(treePlan: string, analyzePlan: string, ran: string[]): Runner {
+  return (_c, _p, sql): Promise<QueryResult> => {
+    ran.push(sql);
+    if (/^EXPLAIN ANALYZE/i.test(sql)) {
+      return Promise.resolve({ rows: [{ EXPLAIN: analyzePlan }], fields: ["EXPLAIN"], ms: 1 });
+    }
+    if (/^EXPLAIN FORMAT=TREE/i.test(sql)) {
+      return Promise.resolve({ rows: [{ EXPLAIN: treePlan }], fields: ["EXPLAIN"], ms: 1 });
+    }
+    return Promise.resolve(emptyResult);
+  };
+}
+
+/** A runner answering classic `EXPLAIN <sql>` with fixed tabular rows and every
+ * other query with an empty result, recording each SQL string. */
+function costRunner(explainRows: readonly unknown[], ran: string[]): Runner {
+  return (_c, _p, sql): Promise<QueryResult> => {
+    ran.push(sql);
+    if (/^EXPLAIN /i.test(sql) && !/FORMAT=TREE|ANALYZE/i.test(sql)) {
+      return Promise.resolve({ rows: explainRows, fields: [], ms: 1 });
+    }
+    return Promise.resolve(emptyResult);
+  };
+}
+
+describe("tool op:explain / op:explainAnalyze (T-248)", () => {
+  const config: Config = {
+    connections: {
+      "dev-cdphp": { host: "cdphp-dev.aws.com", port: 3306, user: "u", schema: "cdphp" },
+      "prod-cdphp": { host: "cdphp-prod.aws.com", port: 3306, user: "u", schema: "cdphp" },
+    },
+    prod: { tables: ["orders"] },
+  };
+  const TREE = [
+    "-> Nested loop inner join  (cost=1.40 rows=2)",
+    "    -> Table scan on o  (cost=0.70 rows=1000)",
+  ].join("\n");
+  const ANALYZE = [
+    "-> Nested loop inner join  (cost=1.40 rows=2) (actual time=0.03..0.05 rows=3 loops=1)",
+    "    -> Table scan on o  (cost=0.70 rows=100) (actual time=0.01..0.02 rows=5000 loops=1)",
+  ].join("\n");
+
+  it("renders an estimated cost tree via EXPLAIN FORMAT=TREE", async () => {
+    const ran: string[] = [];
+    const h = setup({
+      config,
+      store: fakeStore({ "dev-cdphp": "pw" }),
+      runner: explainRunner(TREE, ANALYZE, ran),
+    });
+    const r = await h.callTool("mysql", {
+      op: "explain",
+      conn: "dev-cdphp",
+      sql: "SELECT * FROM orders",
+    });
+    expect(r.isError).toBeFalsy();
+    expect(r.content?.[0]?.text).toContain("EXPLAIN (estimated)");
+    expect(r.content?.[0]?.text).toContain("FULL SCAN");
+    expect(ran).toEqual(["EXPLAIN FORMAT=TREE SELECT * FROM orders"]);
+  });
+
+  it("runs EXPLAIN ANALYZE and flags est-vs-actual skew", async () => {
+    const ran: string[] = [];
+    const h = setup({
+      config,
+      store: fakeStore({ "dev-cdphp": "pw" }),
+      runner: explainRunner(TREE, ANALYZE, ran),
+    });
+    const r = await h.callTool("mysql", {
+      op: "explainAnalyze",
+      conn: "dev-cdphp",
+      sql: "SELECT * FROM orders",
+    });
+    expect(r.isError).toBeFalsy();
+    expect(r.content?.[0]?.text).toContain("EXPLAIN ANALYZE");
+    expect(r.content?.[0]?.text).toContain("SKEW");
+    expect(ran).toEqual(["EXPLAIN ANALYZE SELECT * FROM orders"]);
+  });
+
+  it("applies the full read-only gate to the inner SELECT (a write never reaches EXPLAIN)", async () => {
+    const ran: string[] = [];
+    const h = setup({
+      config,
+      store: fakeStore({ "dev-cdphp": "pw" }),
+      runner: explainRunner(TREE, ANALYZE, ran),
+    });
+    const r = await h.callTool("mysql", {
+      op: "explain",
+      conn: "dev-cdphp",
+      sql: "UPDATE orders SET x = 1",
+    });
+    expect(r.isError).toBe(true);
+    expect(ran).toEqual([]);
+  });
+
+  it("refuses EXPLAIN of a non-allowlisted table on prod, same as a query would", async () => {
+    const ran: string[] = [];
+    const h = setup({
+      config,
+      store: fakeStore({ "prod-cdphp": "pw" }),
+      runner: explainRunner(TREE, ANALYZE, ran),
+    });
+    await unlockViaMenu(h, "prod-cdphp");
+    const bad = await h.callTool("mysql", {
+      op: "explain",
+      conn: "prod-cdphp",
+      sql: "SELECT * FROM patients",
+    });
+    expect(bad.isError).toBe(true);
+    expect(ran).toEqual([]);
+    const good = await h.callTool("mysql", {
+      op: "explain",
+      conn: "prod-cdphp",
+      sql: "SELECT * FROM orders",
+    });
+    expect(good.isError).toBeFalsy();
+    expect(ran).toEqual(["EXPLAIN FORMAT=TREE SELECT * FROM orders"]);
+  });
+
+  it("refuses to EXPLAIN a non-SELECT that the gate otherwise permits", async () => {
+    const ran: string[] = [];
+    const h = setup({
+      config,
+      store: fakeStore({ "dev-cdphp": "pw" }),
+      runner: explainRunner(TREE, ANALYZE, ran),
+    });
+    const r = await h.callTool("mysql", { op: "explain", conn: "dev-cdphp", sql: "SHOW TABLES" });
+    expect(r.isError).toBe(true);
+    expect(r.content?.[0]?.text).toMatch(/only.*SELECT/i);
+    expect(ran).toEqual([]);
+  });
+
+  it("requires sql", async () => {
+    const h = setup({ config, store: fakeStore({ "dev-cdphp": "pw" }) });
+    const r = await h.callTool("mysql", { op: "explain", conn: "dev-cdphp" });
+    expect(r.isError).toBe(true);
+    expect(r.content?.[0]?.text).toMatch(/'sql' is required/);
+  });
+});
+
+describe("tool cost-budget gate (T-248)", () => {
+  const base: Config = {
+    connections: {
+      "dev-cdphp": { host: "cdphp-dev.aws.com", port: 3306, user: "u", schema: "cdphp" },
+    },
+  };
+
+  it("refuses an over-budget query before running it, naming the full scan", async () => {
+    const ran: string[] = [];
+    const h = setup({
+      config: { ...base, costBudgetRows: 100000 },
+      store: fakeStore({ "dev-cdphp": "pw" }),
+      runner: costRunner([{ table: "orders", type: "ALL", rows: 250000 }], ran),
+    });
+    const r = await h.callTool("mysql", {
+      op: "query",
+      conn: "dev-cdphp",
+      sql: "SELECT * FROM orders",
+    });
+    expect(r.isError).toBe(true);
+    expect(r.content?.[0]?.text).toMatch(/Cost budget exceeded/);
+    expect(r.content?.[0]?.text).toContain("Full table scan on: orders");
+    // The pre-flight EXPLAIN ran; the real query never did.
+    expect(ran).toEqual(["EXPLAIN SELECT * FROM orders"]);
+  });
+
+  it("lets an under-budget query run after the pre-flight EXPLAIN", async () => {
+    const ran: string[] = [];
+    const h = setup({
+      config: { ...base, costBudgetRows: 100000 },
+      store: fakeStore({ "dev-cdphp": "pw" }),
+      runner: costRunner([{ table: "orders", type: "ref", rows: 50 }], ran),
+    });
+    const r = await h.callTool("mysql", {
+      op: "query",
+      conn: "dev-cdphp",
+      sql: "SELECT * FROM orders WHERE id = 1",
+    });
+    expect(r.isError).toBeFalsy();
+    expect(ran).toEqual([
+      "EXPLAIN SELECT * FROM orders WHERE id = 1",
+      "SELECT * FROM orders WHERE id = 1",
+    ]);
+  });
+
+  it("acceptCost:true skips the pre-flight and runs an over-budget query", async () => {
+    const ran: string[] = [];
+    const h = setup({
+      config: { ...base, costBudgetRows: 100000 },
+      store: fakeStore({ "dev-cdphp": "pw" }),
+      runner: costRunner([{ table: "orders", type: "ALL", rows: 250000 }], ran),
+    });
+    const r = await h.callTool("mysql", {
+      op: "query",
+      conn: "dev-cdphp",
+      sql: "SELECT * FROM orders",
+      acceptCost: true,
+    });
+    expect(r.isError).toBeFalsy();
+    expect(ran).toEqual(["SELECT * FROM orders"]);
+  });
+
+  it("is disabled when no budget is set — no pre-flight EXPLAIN at all", async () => {
+    const ran: string[] = [];
+    const h = setup({
+      config: base,
+      store: fakeStore({ "dev-cdphp": "pw" }),
+      runner: costRunner([{ table: "orders", type: "ALL", rows: 250000 }], ran),
+    });
+    const r = await h.callTool("mysql", {
+      op: "query",
+      conn: "dev-cdphp",
+      sql: "SELECT * FROM orders",
+    });
+    expect(r.isError).toBeFalsy();
+    expect(ran).toEqual(["SELECT * FROM orders"]);
+  });
+
+  it("does not run a pre-flight EXPLAIN for op:explain (only op:query is budgeted)", async () => {
+    const ran: string[] = [];
+    const h = setup({
+      config: { ...base, costBudgetRows: 100000 },
+      store: fakeStore({ "dev-cdphp": "pw" }),
+      runner: explainRunner("-> Table scan on o  (cost=0.70 rows=1000)", "", ran),
+    });
+    const r = await h.callTool("mysql", {
+      op: "explain",
+      conn: "dev-cdphp",
+      sql: "SELECT * FROM orders",
+    });
+    expect(r.isError).toBeFalsy();
+    expect(ran).toEqual(["EXPLAIN FORMAT=TREE SELECT * FROM orders"]);
   });
 });
 

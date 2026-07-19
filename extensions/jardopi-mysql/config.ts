@@ -87,6 +87,15 @@ export const ConfigSchema = Type.Object({
    * (T-165). Set via the /mysql board; never an env var.
    */
   keyDir: Type.Optional(Type.String({ minLength: 1 })),
+  /**
+   * Cost-budget threshold in estimated rows (T-248). When set to a positive
+   * number, `op:'query'` runs a cheap `EXPLAIN` first and refuses a query whose
+   * worst-case row estimate exceeds this budget — catching a full-table scan
+   * before it runs — unless the call passes `acceptCost:true`. Absent or `0`
+   * disables the gate entirely (the default: no pre-flight EXPLAIN, no change to
+   * the query path). Tunable per install by hand in this file.
+   */
+  costBudgetRows: Type.Optional(Type.Integer({ minimum: 0 })),
 });
 
 export type Connection = Static<typeof ConnectionSchema>;

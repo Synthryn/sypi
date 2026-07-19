@@ -84,6 +84,46 @@ export type GateContext = {
 const ALLOWED_TYPES: ReadonlySet<string> = new Set(["select", "show", "desc", "explain"]);
 
 /**
+ * Statement types that write rows. They are already refused by ALLOWED_TYPES
+ * below — this tool is read-only, permanently — but they are the SQL analogue of
+ * the destructive shell commands the bash guard warns on, so {@link
+ * destructiveGuard} catches them one step earlier to turn the generic
+ * "type not permitted" into a specific, legible refusal.
+ */
+const DESTRUCTIVE_TYPES: ReadonlySet<string> = new Set(["update", "delete"]);
+
+/**
+ * The destructive-write semantic guard (T-248), mirroring the bash guard applied
+ * to SQL: recognise an UPDATE/DELETE and refuse it in its own terms, loudest for
+ * the classic footgun of a missing WHERE clause (which would rewrite or erase
+ * every row). Returns a refusal for those statements, `undefined` for anything
+ * else.
+ *
+ * This is a message/UX layer, NOT a permission: it never lets a write through —
+ * ALLOWED_TYPES refuses these regardless — it only makes the refusal say why.
+ * The WHERE test is a textual heuristic over the already comment-free,
+ * literal-blanked SQL: a WHERE buried in a subquery would read as "keyed", but
+ * since both forms are refused either way, that only softens the wording, never
+ * the outcome.
+ */
+export function destructiveGuard(type: string, blanked: string): Verdict | undefined {
+  if (!DESTRUCTIVE_TYPES.has(type)) return undefined;
+  const verb = type.toUpperCase();
+  if (!/\bwhere\b/i.test(blanked)) {
+    return {
+      ok: false,
+      reason:
+        `${verb} without a WHERE clause would affect EVERY row — and writes are refused on this ` +
+        `read-only tool regardless, so it is blocked. No statement here can modify data.`,
+    };
+  }
+  return {
+    ok: false,
+    reason: `${verb} is a write and is refused on this read-only tool (only SELECT/SHOW/DESCRIBE/EXPLAIN run here).`,
+  };
+}
+
+/**
  * Raw-text refusals, applied BEFORE parsing. Each entry exists because the AST
  * cannot be trusted to reveal it (see the file header).
  */
@@ -368,6 +408,10 @@ export function checkParsed(parsed: ParsedStatement, ctx: GateContext, policy: P
   if (type === null || type === undefined || type === "") {
     return { ok: false, reason: "statement type could not be determined" };
   }
+  // Destructive-write semantic guard: a specific refusal for UPDATE/DELETE
+  // before the generic type check below. Never permits a write (see the guard).
+  const destructive = destructiveGuard(type, parsed.blanked);
+  if (destructive !== undefined) return destructive;
   if (!ALLOWED_TYPES.has(type)) {
     return {
       ok: false,

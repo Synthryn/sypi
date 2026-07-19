@@ -44,6 +44,13 @@ import type { QueryOptions, Runner } from "./db.ts";
 import { liveRunner } from "./db.ts";
 import type { Env, GateContext, ParseFn, ParsedStatement, Policy } from "./gate.ts";
 import { checkSql, envOf, hostLooksProd, isAllowed } from "./gate.ts";
+import {
+  costBudgetMessage,
+  explainRowCeiling,
+  extractPlanText,
+  parseExplainTree,
+  renderCostTree,
+} from "./explain.ts";
 
 /** Credential-store service name. Also the keyring "service" for every entry. */
 const SERVICE = "jardopi-mysql";
@@ -563,6 +570,7 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
         readonly policy: Policy;
         readonly password: string;
         readonly gate: GateContext;
+        readonly costBudgetRows: number | undefined;
       }
     | {
         readonly error: string;
@@ -606,6 +614,7 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
       policy: policyFor(config, name, env),
       password,
       gate: { env, schemas: schemasFor(conn) },
+      costBudgetRows: config.costBudgetRows,
     };
   }
 
@@ -626,6 +635,7 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
     op: string,
     options: QueryOptions,
     policyOverride?: Policy,
+    acceptCost = false,
   ): Promise<ToolResult> {
     const prepared = await prepare(name);
     if ("error" in prepared) {
@@ -642,6 +652,17 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
       return fail(`Refused: ${verdict.reason}`);
     }
 
+    // Cost-budget gate (T-248, op:'query' only, opt-in via config). A cheap
+    // EXPLAIN before the real run refuses an over-budget query — a full-table
+    // scan caught pre-run — unless the caller explicitly accepted the cost.
+    if (op === "query" && !acceptCost) {
+      const over = await costPreflight(prepared, sql);
+      if (over !== undefined) {
+        audit({ conn: name, op, sql, verdict: "refuse", reason: over });
+        return fail(over);
+      }
+    }
+
     try {
       const result = await runner(conn, password, sql, options);
       audit({ conn: name, op, sql, verdict: "allow", rows: result.rows.length, ms: result.ms });
@@ -655,6 +676,80 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
       const message = error instanceof Error ? error.message : String(error);
       audit({ conn: name, op, sql, verdict: "error", reason: message });
       return fail(`Query failed: ${message}`);
+    }
+  }
+
+  /**
+   * Cost-budget pre-flight (T-248). Opt-in via config `costBudgetRows`: run a
+   * cheap `EXPLAIN` and return a refusal message when the worst-case row estimate
+   * exceeds the budget, else `undefined`. A disabled budget or a failed EXPLAIN
+   * both return `undefined` — the real query then runs unchanged, so this can
+   * only ever refuse, never mask a query's own error behind an EXPLAIN failure.
+   */
+  async function costPreflight(
+    prepared: {
+      readonly conn: Connection;
+      readonly password: string;
+      readonly costBudgetRows: number | undefined;
+    },
+    sql: string,
+  ): Promise<string | undefined> {
+    const budget = prepared.costBudgetRows;
+    if (budget === undefined || budget <= 0) return undefined;
+    try {
+      const result = await runner(prepared.conn, prepared.password, `EXPLAIN ${sql}`, {});
+      const ceiling = explainRowCeiling(result.rows);
+      return ceiling.maxRows > budget ? costBudgetMessage(ceiling, budget) : undefined;
+    } catch {
+      // EXPLAIN failed (unsupported syntax, transient error): don't block the
+      // real query on the pre-flight — let it run and report its own outcome.
+      return undefined;
+    }
+  }
+
+  /**
+   * Run EXPLAIN / EXPLAIN ANALYZE for a SELECT and render a legible cost tree
+   * (T-248). The inner SQL passes the full read-only gate first — EXPLAIN ANALYZE
+   * executes it, and even a plain EXPLAIN must not reach a non-allowlisted table,
+   * so nothing is relaxed here. Only a single SELECT is planned: the gate also
+   * permits SHOW/DESCRIBE/EXPLAIN, none of which yield a meaningful plan tree.
+   */
+  async function runExplain(
+    name: string,
+    sql: string,
+    analyze: boolean,
+    options: QueryOptions,
+  ): Promise<ToolResult> {
+    const op = analyze ? "explainAnalyze" : "explain";
+    const prepared = await prepare(name);
+    if ("error" in prepared) {
+      audit({ conn: name, op, sql, verdict: "refuse", reason: prepared.error });
+      return fail(prepared.error);
+    }
+    const { conn, password, gate, policy } = prepared;
+    const parse = await getParse();
+    const verdict = checkSql(sql, gate, policy, parse);
+    if (!verdict.ok) {
+      audit({ conn: name, op, sql, verdict: "refuse", reason: verdict.reason });
+      return fail(`Refused: ${verdict.reason}`);
+    }
+    const parsed = parse(sql);
+    if (parsed.types.length !== 1 || parsed.types[0] !== "select") {
+      return fail("EXPLAIN is only supported for a single SELECT statement here.");
+    }
+    const explainSql = analyze ? `EXPLAIN ANALYZE ${sql}` : `EXPLAIN FORMAT=TREE ${sql}`;
+    try {
+      const result = await runner(conn, password, explainSql, options);
+      const tree = renderCostTree(parseExplainTree(extractPlanText(result.rows)), {
+        analyze,
+        conn: name,
+      });
+      audit({ conn: name, op, sql, verdict: "allow", rows: result.rows.length, ms: result.ms });
+      return ok(tree);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      audit({ conn: name, op, sql, verdict: "error", reason: message });
+      return fail(`EXPLAIN failed: ${message}`);
     }
   }
 
@@ -752,24 +847,42 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
       "writes and DDL are refused. dev-* and test-* connections are available; prod-* connections are refused " +
       "unless a human has unlocked them. Use op:'connections' to see what is available.",
     parameters: Type.Object({
-      op: Type.Union([Type.Literal("connections"), Type.Literal("schema"), Type.Literal("query")], {
-        description:
-          "connections: list available. schema: list tables or describe one. query: run read-only SQL.",
-      }),
+      op: Type.Union(
+        [
+          Type.Literal("connections"),
+          Type.Literal("schema"),
+          Type.Literal("query"),
+          Type.Literal("explain"),
+          Type.Literal("explainAnalyze"),
+        ],
+        {
+          description:
+            "connections: list available. schema: list tables or describe one. query: run read-only SQL. " +
+            "explain: estimated cost tree for a SELECT. explainAnalyze: run the SELECT and show actual-vs-estimated rows.",
+        },
+      ),
       conn: Type.Optional(Type.String({ description: "Connection name, e.g. 'dev-cdphp'." })),
       table: Type.Optional(
         Type.String({ description: "Table name for op:'schema'. Omit to list tables." }),
       ),
-      sql: Type.Optional(Type.String({ description: "Read-only SQL for op:'query'." })),
+      sql: Type.Optional(
+        Type.String({ description: "Read-only SQL for op:'query'/'explain'/'explainAnalyze'." }),
+      ),
       rowLimit: Type.Optional(
         Type.Integer({ description: "Max rows (default 1000, hard cap 10000)." }),
       ),
       timeoutMs: Type.Optional(
         Type.Integer({ description: "Query timeout ms (default 30000, hard cap 120000)." }),
       ),
+      acceptCost: Type.Optional(
+        Type.Boolean({
+          description:
+            "For op:'query': run even if the cost-budget EXPLAIN estimate exceeds the configured threshold. Ignored when no budget is set.",
+        }),
+      ),
     }),
     async execute(_toolCallId, params, _signal, _onUpdate, ctx): Promise<ToolResult> {
-      const { op, conn: name, table, sql, rowLimit, timeoutMs } = params;
+      const { op, conn: name, table, sql, rowLimit, timeoutMs, acceptCost } = params;
       const options: QueryOptions = { rowLimit, timeoutMs };
 
       if (op === "connections") {
@@ -826,8 +939,13 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
         return runGated(name, `DESCRIBE ${quoteIdent(table)}`, "schema", options, checked);
       }
 
+      if (op === "explain" || op === "explainAnalyze") {
+        if (sql === undefined || sql === "") return fail(`'sql' is required for op:'${op}'`);
+        return runExplain(name, sql, op === "explainAnalyze", options);
+      }
+
       if (sql === undefined || sql === "") return fail("'sql' is required for op:'query'");
-      return runGated(name, sql, "query", options);
+      return runGated(name, sql, "query", options, undefined, acceptCost === true);
     },
   });
 
