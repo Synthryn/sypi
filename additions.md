@@ -1,5 +1,4 @@
 ---
-
 title: JardoPI Additions
 tags: [jardopi, backlog, audit]
 date: 2026-07-19
@@ -43,7 +42,7 @@ Resolved from Jarod's checkmarks + inline comments. The themed list below is now
 ### Two foundational builds (this batch, before the features that depend on them)
 
 1. **Native task extension** — repo-agnostic Kanban, one markdown file per task, state may live in `~/.pi/agent/jardopi/` (never forced in-tree), any ticket-id prefix (`T-`/`MEM-`/`J-`NNN), dependency edges, backlog.md-compatible so existing ordna repos open. Ships a themed **`/board`** slash command (terminal Kanban, jardopi theme; modeled on [FreHilm/ordna](https://github.com/FreHilm/ordna)'s board, our own rendering — does NOT replace or remove ordna, interops with its `tasks/*.md`). Collision-preview, ticket↔worktree binding, and staleness-sweep build ON this, decoupled from ordna and the `T-NNN` assumption.
-2. **`/ledger`** _(working name — pick final)_ — the consolidated context+cost command that absorbs `/context`. Shows **what's eating context now** (per-MCP-server token cost, per-section context fill) AND **what's saving tokens over time** (per-plugin savings leaderboard — rtk + inclean + compaction + slop in one, rtk-gain style). Absorbs three checked items: MCP startup-cost audit, condenser cost meter, unified savings receipt. Provider/quota view can live here too.
+2. **`/tokens`** — the consolidated context+cost command that absorbs `/context`. Shows **what's eating context now** (per-MCP-server token cost, per-section context fill) AND **what's saving tokens over time** (per-plugin savings leaderboard — rtk + inclean + compaction + slop in one, rtk-gain style). Absorbs three checked items: MCP startup-cost audit, condenser cost meter, unified savings receipt. Provider/quota view can live here too.
 
 ### Cut — already built (verified in source this session)
 
@@ -78,6 +77,10 @@ Resolved from Jarod's checkmarks + inline comments. The themed list below is now
 - **Provider weather report** — statusline shows current utilization; this is the _session-start one-glance_ "which of 5 windows are near reset/exhausted + what to do." Overlaps statusline; folding the useful part into `/ledger`.
 - **Test-on-nonzero reliability** — scope it to short synchronous test commands the hook runs itself (inject only on failure); never a watch-mode process the agent has to babysit.
 - **code_intel multi-language** — yes, worth designing for: dynamically-loaded language servers so TS-only doesn't box us in. Elevated from "later"; kept via your comment.
+- **Playbook injection "research pitfalls"** — yes: the playbooks get seeded from documented agent failure modes (the "confident green lie", scope creep, wrong-runtime, etc.), so they're battle-tested gotchas, not guesses. Opt-in, you author them.
+- **Blast-radius "agent should NOT edit without reading first"** — captured as its own rule: enforce read-before-edit (block an Edit to a file not read this session, at the tool_call seam). Cheap, deterministic, dead-on for surgical-changes. Rolls into the Blast-radius/Scope ticket.
+- **DAP debug + netpeek overhead** — both are on-demand spawns (like code-intel's tsserver), not standing processes: zero cost until you invoke them, and they exit after. Safe under the 8GB ceiling; only live memory is during an active debug/inspect session.
+- **Templated compaction** — yes, recommend it: replace the freeform summary with a fixed schema (goal / progress / what's-left / critical-files / failing-tests), so nothing load-bearing gets summarized away. Verify first what segments-recovery (T-201) already writes; build only the gap.
 
 ---
 
