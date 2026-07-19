@@ -79,6 +79,48 @@ function lastEntryId(ctx: ExtensionContext): string | undefined {
   return typeof id === "string" ? id : undefined;
 }
 
+/**
+ * A human-readable action label for the op that triggered an auto-snapshot, so
+ * the list reads as an action timeline: `<tool> <op>` when the tool carries an
+ * `op` param ("ast_edit apply"), else just the tool name ("write", "bash").
+ */
+export function deriveIntentLabel(toolName: string, input: Record<string, unknown>): string {
+  const op = input["op"];
+  return typeof op === "string" && op.trim() !== "" ? `${toolName} ${op.trim()}` : toolName;
+}
+
+/** Reject bookmark names git can't use as a ref; returns an error message or undefined when valid. */
+export function validateLabel(label: string): string | undefined {
+  const trimmed = label.trim();
+  if (trimmed === "") return "label cannot be empty";
+  if (/\s/.test(trimmed))
+    return "label cannot contain whitespace — use dashes (e.g. before-refactor)";
+  // Must start with a letter, then [A-Za-z0-9._/-]. Rejects a purely-numeric
+  // label (resolveRef would read it as a list-index and restore the WRONG
+  // commit) and any git-invalid ref char / leading dash (tag creation would
+  // fail only after the snapshot was already committed).
+  if (!/^[A-Za-z][A-Za-z0-9._/-]*$/.test(trimmed))
+    return "label must start with a letter and use only letters, digits, . _ / -";
+  return undefined;
+}
+
+interface CheckpointRow {
+  shortid: string;
+  subject: string;
+  labels: string[];
+}
+
+/** Parse one `%h\t%s\t%D` log line, pulling jj-style bookmark names out of the ref decorations. */
+export function parseCheckpointRow(line: string): CheckpointRow {
+  const [shortid = "", subject = "", refs = ""] = line.split("\t");
+  const labels = refs
+    .split(",")
+    .map((ref) => ref.trim())
+    .filter((ref) => ref.startsWith("tag: "))
+    .map((ref) => ref.slice("tag: ".length));
+  return { shortid, subject, labels };
+}
+
 const parameters = Type.Object({
   op: Type.Union([Type.Literal("snapshot"), Type.Literal("list"), Type.Literal("restore")], {
     description:
@@ -92,6 +134,13 @@ const parameters = Type.Object({
   ),
   ref: Type.Optional(
     Type.String({ description: "op:restore — shadow commit id or op:list index (0 = newest)" }),
+  ),
+  label: Type.Optional(
+    Type.String({
+      description:
+        "op:snapshot — attach a movable named bookmark (jj-style) to the snapshot, " +
+        "navigable later as op:restore ref:<label>",
+    }),
   ),
 });
 
@@ -319,6 +368,8 @@ export function registerReviewCommands(pi: ExtensionAPI): void {
 export default function jardopiCheckpoint(pi: ExtensionAPI): void {
   /** Serializes shadow-repo mutations (parallel tool results share one index). */
   let chain: Promise<unknown> = Promise.resolve();
+  /** Shadow commit the current turn began at — the files-only target of `/undo`. */
+  let preTurnCommit: string | undefined;
   const serialize = <T>(work: () => Promise<T>): Promise<T> => {
     const next = chain.then(work, work);
     chain = next.catch(() => undefined);
@@ -372,12 +423,31 @@ export default function jardopiCheckpoint(pi: ExtensionAPI): void {
       return { kind: "committed", commit: id, files };
     });
 
-  const listCommits = async (ctx: ExtensionContext): Promise<string[]> => {
+  const listCheckpoints = async (ctx: ExtensionContext): Promise<CheckpointRow[]> => {
     const shadow = await ensureShadow(ctx.cwd);
-    const log = await git(shadow, ctx.cwd, ["log", "--format=%h%x09%s", `-${LIST_LIMIT}`]);
-    if (log.code !== 0) return [];
-    return log.stdout.trim() === "" ? [] : log.stdout.trim().split("\n");
+    // %D carries the ref decorations (bookmark tags) so the list can show them.
+    const log = await git(shadow, ctx.cwd, ["log", "--format=%h%x09%s%x09%D", `-${LIST_LIMIT}`]);
+    if (log.code !== 0 || log.stdout.trim() === "") return [];
+    return log.stdout
+      .trim()
+      .split("\n")
+      .map((line) => parseCheckpointRow(line));
   };
+
+  /** Shadow HEAD commit hash, or undefined when the repo has no commits yet. */
+  const headCommit = async (ctx: ExtensionContext): Promise<string | undefined> => {
+    const shadow = await ensureShadow(ctx.cwd);
+    const head = await git(shadow, ctx.cwd, ["rev-parse", "--verify", "--quiet", "HEAD"]);
+    return head.code === 0 && head.stdout.trim() !== "" ? head.stdout.trim() : undefined;
+  };
+
+  /** Point a movable named bookmark (git tag) at a commit; `-f` moves an existing one (jj-style). */
+  const applyLabel = (ctx: ExtensionContext, label: string, commit: string): Promise<void> =>
+    serialize(async (): Promise<void> => {
+      const shadow = await ensureShadow(ctx.cwd);
+      const tag = await git(shadow, ctx.cwd, ["tag", "-f", label, commit]);
+      if (tag.code !== 0) throw new Error(`label failed: ${tag.stderr.trim()}`);
+    });
 
   /** Resolves a ref param (list index or commit id) to a full commit hash. */
   const resolveRef = async (ctx: ExtensionContext, ref: string): Promise<string | undefined> => {
@@ -427,26 +497,42 @@ export default function jardopiCheckpoint(pi: ExtensionAPI): void {
     label: "Checkpoint",
     description:
       "Working-tree snapshots in a shadow git repo (never the project repo). op:snapshot commits " +
-      "the tree (dedups when unchanged), op:list shows `index shortid subject`, op:restore with " +
-      "mode files|conversation|both and ref (commit id or list index) reverts files and/or " +
-      "reports the mapped conversation entry.",
+      "the tree (dedups when unchanged) and takes an optional label to bookmark it, op:list shows " +
+      "`index shortid intent-label @bookmarks` newest first, op:restore with mode " +
+      "files|conversation|both and ref (commit id, list index, or bookmark name) reverts files " +
+      "and/or reports the mapped conversation entry.",
     parameters,
     async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
       try {
         if (params.op === "snapshot") {
-          const outcome = await snapshot(ctx, "manual");
-          if (outcome.kind === "unchanged") {
-            return ok("no changes since last checkpoint", { op: "snapshot" });
+          if (params.label !== undefined) {
+            const invalid = validateLabel(params.label);
+            if (invalid !== undefined) return fail(invalid);
           }
-          return ok(`checkpoint ${outcome.commit.slice(0, 7)} (${outcome.files} file(s))`, {
-            op: "snapshot",
-            commit: outcome.commit,
-          });
+          const outcome = await snapshot(ctx, "manual");
+          let bookmark = "";
+          if (params.label !== undefined) {
+            const name = params.label.trim();
+            const target = outcome.kind === "committed" ? outcome.commit : await headCommit(ctx);
+            if (target === undefined) return fail("nothing to bookmark — no checkpoints yet");
+            await applyLabel(ctx, name, target);
+            bookmark = ` @${name}`;
+          }
+          if (outcome.kind === "unchanged") {
+            return ok(`no changes since last checkpoint${bookmark}`, { op: "snapshot" });
+          }
+          return ok(
+            `checkpoint ${outcome.commit.slice(0, 7)} (${outcome.files} file(s))${bookmark}`,
+            { op: "snapshot", commit: outcome.commit },
+          );
         }
         if (params.op === "list") {
-          const lines = await listCommits(ctx);
-          if (lines.length === 0) return ok("no checkpoints yet", { op: "list" });
-          const listing = lines.map((line, index) => `${index}  ${line.replace("\t", "  ")}`);
+          const rows = await listCheckpoints(ctx);
+          if (rows.length === 0) return ok("no checkpoints yet", { op: "list" });
+          const listing = rows.map((row, index) => {
+            const bookmarks = row.labels.length > 0 ? `  @${row.labels.join(" @")}` : "";
+            return `${index}  ${row.shortid}  ${row.subject}${bookmarks}`;
+          });
           return ok(listing.join("\n"), { op: "list" });
         }
         if (params.mode === undefined) return fail("op:restore requires mode");
@@ -469,14 +555,28 @@ export default function jardopiCheckpoint(pi: ExtensionAPI): void {
   });
 
   // Auto-snapshot after successful mutations; dedup makes no-op results free.
-  // Never blocks: failures are swallowed (a snapshot is a safety net, not a gate).
+  // The trigger is an auto-derived intent label so the list reads as an action
+  // timeline. Never blocks: failures are swallowed (a safety net, not a gate).
   pi.on("tool_result", async (event, ctx): Promise<undefined> => {
     if (event.isError || !MUTATING_TOOLS.has(event.toolName)) return undefined;
     if (!canSnapshot(ctx.cwd)) return undefined;
     try {
-      await snapshot(ctx, `tool:${event.toolName}`);
+      await snapshot(ctx, deriveIntentLabel(event.toolName, event.input));
     } catch {
       // Auto-snapshot must never break the tool result chain.
+    }
+    return undefined;
+  });
+
+  // Snapshot the tree as each turn begins and remember that commit — the honest,
+  // files-only target of `/undo`. Dedup keeps it quiet when nothing has drifted.
+  pi.on("turn_start", async (_event, ctx): Promise<undefined> => {
+    if (!canSnapshot(ctx.cwd)) return undefined;
+    try {
+      const outcome = await snapshot(ctx, "turn start");
+      preTurnCommit = outcome.kind === "committed" ? outcome.commit : await headCommit(ctx);
+    } catch {
+      // A snapshot is a safety net, never a gate on the turn.
     }
     return undefined;
   });
@@ -490,6 +590,34 @@ export default function jardopiCheckpoint(pi: ExtensionAPI): void {
       // Never block the fork.
     }
     return undefined;
+  });
+
+  // `/undo` — HONEST files-only revert to the pre-turn snapshot. It restores the
+  // working tree via the same shadow checkout as op:restore; it does NOT rewind
+  // the conversation, and the notification says so plainly.
+  pi.registerCommand("undo", {
+    description:
+      "Revert files to the pre-turn snapshot (files only — does NOT rewind the conversation)",
+    handler: async (_args: string, ctx: ExtensionContext): Promise<void> => {
+      if (!canSnapshot(ctx.cwd)) {
+        ctx.ui.notify("undo: nothing to revert (no working tree)", "error");
+        return;
+      }
+      if (preTurnCommit === undefined) {
+        ctx.ui.notify("undo: no pre-turn snapshot yet — nothing to revert", "info");
+        return;
+      }
+      try {
+        const files = await restoreFiles(ctx, preTurnCommit);
+        ctx.ui.notify(
+          `undo: reverted files to pre-turn ${preTurnCommit.slice(0, 7)} ` +
+            `(${files} file(s) changed) — conversation not rewound`,
+          "info",
+        );
+      } catch (error) {
+        ctx.ui.notify(`undo: ${error instanceof Error ? error.message : String(error)}`, "error");
+      }
+    },
   });
 
   registerReviewCommands(pi);

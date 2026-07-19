@@ -6,7 +6,14 @@ import { beforeEach, describe, expect, it } from "vitest";
 import type { SelectListTheme } from "@earendil-works/pi-tui";
 import { projectDir } from "../../core/index.ts";
 import { createHarness, type Harness } from "../../test/harness.ts";
-import extension, { buildReviewRequest, parseReviewArgs, truncateDiff } from "./index.ts";
+import extension, {
+  buildReviewRequest,
+  deriveIntentLabel,
+  parseCheckpointRow,
+  parseReviewArgs,
+  truncateDiff,
+  validateLabel,
+} from "./index.ts";
 import type { BranchBoardResult } from "./board.ts";
 import { BRANCH_BOARD_HINT, buildBranchRows, createBranchBoard } from "./board.ts";
 
@@ -135,9 +142,7 @@ describe("jardopi-checkpoint", () => {
       content: [{ type: "text", text: "ok" }],
     });
     expect(shadowGit(shadow, project, ["rev-list", "--count", "HEAD"])).toBe("2");
-    expect(shadowGit(shadow, project, ["log", "-1", "--format=%s"])).toBe(
-      "checkpoint (tool:write)",
-    );
+    expect(shadowGit(shadow, project, ["log", "-1", "--format=%s"])).toBe("checkpoint (write)");
   });
 
   it("skips auto-snapshot for failed or non-mutating tool results", async () => {
@@ -171,6 +176,85 @@ describe("jardopi-checkpoint", () => {
     expect(shadowGit(shadow, project, ["log", "-1", "--format=%s"])).toBe("checkpoint (fork)");
     const mapping = h.entries.filter((e) => e.customType === "jardopi.checkpoint").at(-1);
     expect((mapping?.data as { entryId?: string } | undefined)?.entryId).toBe("entry-7");
+  });
+
+  it("registers /undo", () => {
+    expect(h.commands.has("undo")).toBe(true);
+  });
+
+  it("/undo reverts files to the pre-turn snapshot, honestly labeled files-only", async () => {
+    // turn_start captures the pre-turn tree (a.txt = "one" from beforeEach).
+    await h.emit("turn_start", { type: "turn_start", turnIndex: 0, timestamp: 0 });
+    // The turn edits the file and auto-snapshots the change.
+    writeFileSync(join(project, "a.txt"), "two\n");
+    await h.emitToolResult({
+      toolName: "write",
+      toolCallId: "t1",
+      input: { path: join(project, "a.txt") },
+      content: [{ type: "text", text: "ok" }],
+    });
+    expect(readFileSync(join(project, "a.txt"), "utf8")).toBe("two\n");
+
+    await h.runCommand("undo", "");
+    expect(readFileSync(join(project, "a.txt"), "utf8")).toBe("one\n");
+    expect(existsSync(join(project, ".git"))).toBe(false);
+    const note = h.notifications.at(-1);
+    expect(note?.level).toBe("info");
+    expect(note?.message).toContain("pre-turn");
+    expect(note?.message).toContain("conversation not rewound");
+  });
+
+  it("/undo reports there is nothing to revert before any turn has started", async () => {
+    await h.runCommand("undo", "");
+    const note = h.notifications.at(-1);
+    expect(note?.level).toBe("info");
+    expect(note?.message).toContain("no pre-turn snapshot");
+  });
+
+  it("a named label bookmarks a snapshot and is navigable by name on restore", async () => {
+    const snap = await h.callTool("checkpoint", { op: "snapshot", label: "pristine" });
+    expect(snap.isError).not.toBe(true);
+    expect(snap.content[0]?.text).toContain("@pristine");
+    writeFileSync(join(project, "a.txt"), "two\n");
+    await h.callTool("checkpoint", { op: "snapshot" });
+
+    // Restore by the bookmark name — not an index or a commit id.
+    const restored = await h.callTool("checkpoint", {
+      op: "restore",
+      mode: "files",
+      ref: "pristine",
+    });
+    expect(restored.isError).not.toBe(true);
+    expect(readFileSync(join(project, "a.txt"), "utf8")).toBe("one\n");
+  });
+
+  it("op:list shows the bookmark name next to the labeled checkpoint", async () => {
+    await h.callTool("checkpoint", { op: "snapshot", label: "before-refactor" });
+    const result = await h.callTool("checkpoint", { op: "list" });
+    expect(result.content[0]?.text).toContain("@before-refactor");
+  });
+
+  it("rejects an invalid label without leaving a checkpoint behind", async () => {
+    const bad = await h.callTool("checkpoint", { op: "snapshot", label: "two words" });
+    expect(bad.isError).toBe(true);
+    expect(bad.content[0]?.text).toContain("whitespace");
+    const list = await h.callTool("checkpoint", { op: "list" });
+    expect(list.content[0]?.text).toContain("no checkpoints yet");
+  });
+
+  it("auto-snapshots carry an op-derived intent label that reads as an action timeline", async () => {
+    await h.callTool("checkpoint", { op: "snapshot" });
+    writeFileSync(join(project, "a.txt"), "two\n");
+    await h.emitToolResult({
+      toolName: "edit",
+      toolCallId: "e1",
+      input: { path: join(project, "a.txt"), op: "str_replace" },
+      content: [{ type: "text", text: "ok" }],
+    });
+    const list = await h.callTool("checkpoint", { op: "list" });
+    const lines = (list.content[0]?.text ?? "").split("\n");
+    expect(lines[0]).toContain("checkpoint (edit str_replace)");
+    expect(lines[1]).toContain("checkpoint (manual)");
   });
 });
 
@@ -445,5 +529,51 @@ describe("truncateDiff", () => {
     expect(lines[400]).toContain("more line(s) truncated");
     expect(lines[400]).toContain("git diff main...feature");
     expect(out).not.toContain("line 449");
+  });
+});
+
+describe("deriveIntentLabel", () => {
+  it("uses `<tool> <op>` when the tool carries an op param", () => {
+    expect(deriveIntentLabel("ast_edit", { op: "apply" })).toBe("ast_edit apply");
+  });
+  it("falls back to the bare tool name when there is no usable op", () => {
+    expect(deriveIntentLabel("write", { path: "/x" })).toBe("write");
+    expect(deriveIntentLabel("bash", { command: "ls", op: "" })).toBe("bash");
+    expect(deriveIntentLabel("edit", { op: 3 })).toBe("edit");
+  });
+});
+
+describe("validateLabel", () => {
+  it("accepts a simple bookmark name", () => {
+    expect(validateLabel("before-refactor")).toBeUndefined();
+    expect(validateLabel("  spaced-ends  ")).toBeUndefined();
+  });
+  it("rejects empty or whitespace-bearing names", () => {
+    expect(validateLabel("   ")).toContain("empty");
+    expect(validateLabel("two words")).toContain("whitespace");
+  });
+  it("rejects a purely-numeric label (would collide with list-index → wrong-commit restore)", () => {
+    expect(validateLabel("3")).toContain("start with a letter");
+    expect(validateLabel("42")).toBeDefined();
+  });
+  it("rejects git-invalid ref chars and a leading dash", () => {
+    expect(validateLabel("-x")).toContain("start with a letter");
+    expect(validateLabel("bad:ref")).toBeDefined();
+    expect(validateLabel("v2.release_1/final")).toBeUndefined(); // safe charset accepted
+  });
+});
+
+describe("parseCheckpointRow", () => {
+  it("extracts bookmark tag names and ignores HEAD/branch decorations", () => {
+    const row = parseCheckpointRow(
+      "abc1234\tcheckpoint (manual)\tHEAD -> master, tag: pristine, tag: v1",
+    );
+    expect(row.shortid).toBe("abc1234");
+    expect(row.subject).toBe("checkpoint (manual)");
+    expect(row.labels).toEqual(["pristine", "v1"]);
+  });
+  it("returns no labels for an undecorated line", () => {
+    const row = parseCheckpointRow("abc1234\tcheckpoint (write)\t");
+    expect(row.labels).toEqual([]);
   });
 });
