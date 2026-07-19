@@ -2,10 +2,12 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   unlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -3811,6 +3813,43 @@ describe("subagents worktree merge/prune — real git (T-121)", () => {
       rmSync(repo, { recursive: true, force: true });
     }
   });
+
+  it(
+    "strips a committed node_modules symlink so the merge keeps the real deps (T-207)",
+    { timeout: 60000 },
+    async () => {
+      const { repo, git } = initRepo("jardopi-wt-nm-");
+      try {
+        // The main tree's REAL deps, plus the trailing-slash gitignore form that
+        // (per the clobber) matches the DIRECTORY but not a symlink of the name.
+        mkdirSync(join(repo, "node_modules", ".bin"), { recursive: true });
+        writeFileSync(join(repo, "node_modules", ".bin", "tsc"), "#!/bin/sh\n");
+        writeFileSync(join(repo, ".gitignore"), "node_modules/\n");
+        writeFileSync(join(repo, "a.txt"), "base\n");
+        git(["add", "-A"], repo);
+        git(["commit", "-qm", "base"], repo);
+
+        mkdirSync(join(repo, ".wt"), { recursive: true });
+        const wt = join(repo, ".wt", "agent-1-xyz");
+        git(["worktree", "add", "--detach", wt], repo);
+        // The child does real work AND symlinks node_modules back to the main
+        // tree to run its tooling — the symlink `git add -A` stages (T-207).
+        writeFileSync(join(wt, "a.txt"), "base\nagent edit\n");
+        symlinkSync(join(repo, "node_modules"), join(wt, "node_modules"));
+
+        const result = await mergeWorktreeReal(isolatedRecord(wt), repo);
+        expect(result.ok).toBe(true);
+        expect(result.noop).toBeUndefined(); // the real edit still merges
+        expect(readFileSync(join(repo, "a.txt"), "utf8")).toContain("agent edit");
+        // The clobber would replace the main dir with a symlink and delete the
+        // deps; the strip keeps node_modules a real directory with its bin intact.
+        expect(lstatSync(join(repo, "node_modules")).isSymbolicLink()).toBe(false);
+        expect(existsSync(join(repo, "node_modules", ".bin", "tsc"))).toBe(true);
+      } finally {
+        rmSync(repo, { recursive: true, force: true });
+      }
+    },
+  );
 });
 
 // ── T-127/T-128: delegate gate verified over the real bundled roster ─────────

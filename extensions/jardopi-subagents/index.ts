@@ -190,6 +190,44 @@ function worktreeToken(): string {
   return randomBytes(4).toString("hex");
 }
 
+/** True when a git path has a `node_modules` path segment (the symlink itself,
+ *  a nested `pkg/node_modules`, or a file staged under one) — segment-exact so a
+ *  name like `about-node_modules/` never false-matches (T-207). */
+function isNodeModulesPath(path: string): boolean {
+  return path.split("/").includes("node_modules");
+}
+
+/**
+ * Unstage any `node_modules` entry from the worktree index before the merge
+ * patch is captured (T-207). A fresh worktree has no `node_modules` (gitignored,
+ * not copied), so a child symlinks it back to the main tree's real deps to run
+ * its tooling. `.gitignore`'s `node_modules/` (directory form) does NOT match
+ * that SYMLINK, so the `git add -A` above stages it; left in the patch, `git
+ * apply` checks the symlink out over the working tree's REAL `node_modules`
+ * directory — deleting every dependency (the "mode 120000 node_modules"
+ * clobber). Unstaging drops it from `git diff --cached`, so the merge never
+ * touches node_modules and the working deps survive. Best-effort: a git failure
+ * leaves the index as-is, no worse than before this guard.
+ */
+async function stripStagedNodeModules(worktree: string): Promise<void> {
+  let staged: string;
+  try {
+    staged = await gitOut(["diff", "--cached", "--name-only"], worktree);
+  } catch {
+    return;
+  }
+  const paths = staged
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line !== "" && isNodeModulesPath(line));
+  if (paths.length === 0) return;
+  try {
+    await gitRunner(["reset", "-q", "--", ...paths], worktree);
+  } catch {
+    // Couldn't unstage — the merge proceeds with the original index.
+  }
+}
+
 /**
  * Merge an isolated agent's worktree edits into the working tree (T-121): stage
  * everything in the worktree, capture the full patch vs its base commit, and
@@ -203,6 +241,11 @@ export async function mergeWorktreeReal(
 ): Promise<MergeResult> {
   try {
     await gitRunner(["add", "-A"], record.worktree);
+    // T-207: a worktree child symlinks node_modules to reuse the main tree's
+    // deps; `git add -A` stages that symlink (gitignore's `node_modules/` never
+    // matches a symlink). Unstage it before the diff so the merge can't clobber
+    // the working tree's real node_modules.
+    await stripStagedNodeModules(record.worktree);
     const patch = await gitOut(["diff", "--cached", "--binary"], record.worktree);
     // Empty patch = the agent changed nothing; flag it so the tool message can
     // say so instead of claiming a merge happened (T-130).
