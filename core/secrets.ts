@@ -48,8 +48,57 @@ export const SECRET_VALUE_PATTERNS: RegExp[] = [
   /\b(?:sk|pk|rk)_(?:live|test)_[A-Za-z0-9]{16,}\b/g,
 ];
 
-const ASSIGNMENT_KEY =
-  /(?:key|token|secret|password|passwd|pwd|credential|auth|apikey|api_key|access|private)/i;
+/** Whole-word secret indicators — safe standalone (e.g. `TOKEN=`, `SECRET=`). */
+const SECRET_KEY_STRONG_WORDS = new Set([
+  "secret",
+  "password",
+  "passwd",
+  "pwd",
+  "credential",
+  "credentials",
+  "token",
+  "auth",
+  "apikey",
+]);
+/** Qualifiers that only signal a secret when paired with a bare "key" in the
+ *  same identifier — bare "key" alone collides with i18n keys, sort/primary/
+ *  cache keys, too common to trust standalone (`labelKey`, `sortKey`). */
+const SECRET_KEY_QUALIFIERS = new Set([
+  "api",
+  "secret",
+  "access",
+  "private",
+  "auth",
+  "client",
+  "encryption",
+  "signing",
+  "session",
+  "refresh",
+]);
+
+/** Split a camelCase/snake_case/kebab-case identifier into lowercase words. */
+function splitIdentifierWords(id: string): string[] {
+  return id
+    .replace(/[_-]+/g, " ")
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .toLowerCase()
+    .split(/\s+/)
+    .filter((word) => word !== "");
+}
+
+/** Does this property/env-var name look like it holds a secret? Whole-word
+ *  match only, so `labelKey`/`author`/`accessibility` don't false-positive on
+ *  a bare `key`/`auth`/`access` substring. */
+function looksLikeSecretKey(key: string): boolean {
+  const words = splitIdentifierWords(key);
+  for (let i = 0; i < words.length; i++) {
+    const word = words[i];
+    if (word === undefined) continue;
+    if (SECRET_KEY_STRONG_WORDS.has(word)) return true;
+    if (word === "key" && i > 0 && SECRET_KEY_QUALIFIERS.has(words[i - 1] ?? "")) return true;
+  }
+  return false;
+}
 /** KEY=value / KEY: value / "KEY": "value" — captures [prefix, value]. */
 const ASSIGNMENT_LINE = /^(\s*(?:export\s+)?"?([A-Za-z_][A-Za-z0-9_.-]*)"?\s*[=:]\s*)("?)(.*)$/;
 
@@ -148,7 +197,7 @@ export function maskContent(text: string): MaskedContent {
     const key = match[2] ?? "";
     const quote = match[3] ?? "";
     let rest = match[4] ?? "";
-    if (!ASSIGNMENT_KEY.test(key)) return line;
+    if (!looksLikeSecretKey(key)) return line;
     let trailing = "";
     const closing = quote === "" ? /\s*(#.*)?$/ : new RegExp(`${quote}\\s*[,;]?\\s*(#.*)?$`);
     const end = closing.exec(rest);

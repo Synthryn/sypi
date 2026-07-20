@@ -77,6 +77,29 @@ describe("core/secrets", () => {
     expect(map.size).toBe(0);
   });
 
+  it("does not treat a bare 'key'/'auth'/'access' substring as secret-shaped", () => {
+    const text = [
+      "labelKey: 'archiving.archiveRules.jobTypes.ARCHIVE',",
+      "sortKey: 'createdAt',",
+      "authorName: 'Jarod Schupp',",
+      "accessibility: 'enabled',",
+    ].join("\n");
+    const { masked, map } = maskContent(text);
+    expect(masked).toBe(text);
+    expect(map.size).toBe(0);
+  });
+
+  it("still masks true compound secret keys", () => {
+    const text = [
+      "apiKey: 'sk-abcdef1234567890abcdef',",
+      "API_KEY=sk-abcdef1234567890abcdef",
+      "accessToken: 'ghp_abcdef1234567890abcd',",
+    ].join("\n");
+    const { masked } = maskContent(text);
+    expect(masked).not.toContain("sk-abcdef1234567890abcdef");
+    expect(masked).not.toContain("ghp_abcdef1234567890abcd");
+  });
+
   it("computes entropy and flags secret-looking strings", () => {
     expect(entropy("aaaa")).toBe(0);
     expect(looksSecret("password")).toBe(false);
