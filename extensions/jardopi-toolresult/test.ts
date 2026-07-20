@@ -16,7 +16,7 @@ import { condense } from "./registry.ts";
 import type { TransformState } from "./registry.ts";
 import { fileSkeleton, outlineSource } from "./skeleton.ts";
 import { estimateTokens, OVERSIZED_TOKENS, sizeText } from "./tokenizer.ts";
-import { retrieveOriginal, stashOriginal, stubPointer } from "./unfold.ts";
+import { hasUnfoldMarker, retrieveOriginal, stashOriginal, stubPointer } from "./unfold.ts";
 import toolresult from "./index.ts";
 
 const ESC = String.fromCharCode(0x1b);
@@ -198,6 +198,20 @@ describe("condense pass", () => {
     expect(outcome.text).toBe("red output");
     expect(outcome.lossy).toBe(false);
   });
+
+  it("refuses to re-condense a result already carrying an unfold marker (T-216)", () => {
+    // Same oversized payload, once bare and once already marked. Bare → condensed;
+    // marked → left verbatim so a later pass can't stash a duplicate or clobber the
+    // existing id.
+    const bare = bigDump(200);
+    expect(condense({ toolName: "bash", isError: false, text: bare }).changed).toBe(true);
+    const marked = `${bare}\n${stubPointer("abc123def456", "820 lines elided")}`;
+    expect(hasUnfoldMarker(marked)).toBe(true);
+    const outcome = condense({ toolName: "bash", isError: false, text: marked });
+    expect(outcome.changed).toBe(false);
+    expect(outcome.lossy).toBe(false);
+    expect(outcome.text).toBe(marked);
+  });
 });
 
 async function runResult(
@@ -284,6 +298,23 @@ describe("file-skeleton transform (T-214)", () => {
     expect(first?.endLine ?? 0).toBeGreaterThan(first?.line ?? 0);
     // baseLine (a read offset) shifts every range into real file coordinates.
     expect(outlineSource(src, 100).defs[0]?.line).toBe(103);
+  });
+
+  it("spans a brace-less multi-line declaration to its terminating `;` (T-214)", () => {
+    const src = [
+      "type Foo =", // file line 1
+      "  | Alpha", // 2
+      "  | Beta;", // 3 — statement ends here
+      "", // 4
+      "const f = () => 1;", // 5 — single-line brace-less
+    ].join("\n");
+    const outline = outlineSource(src, 1);
+    const foo = outline.defs.find((d) => d.signature.startsWith("type Foo"));
+    expect(foo?.line).toBe(1);
+    expect(foo?.endLine).toBe(3); // was L1-L1 before the fix; now spans the union
+    const fn = outline.defs.find((d) => d.signature.startsWith("const f"));
+    expect(fn?.line).toBe(5);
+    expect(fn?.endLine).toBe(5); // single-line brace-less stays put, doesn't run away
   });
 
   it("collapses a large TS read to a smaller lossy skeleton, deferring small/non-TS", () => {
@@ -378,6 +409,17 @@ describe("per-tool condensers (T-215)", () => {
     expect(result?.text).toContain("OpenAPI endpoints (20)");
     expect(result?.text).toContain("GET /resource0 — Get resource 0");
     expect(result?.text.length ?? payload.length).toBeLessThan(payload.length);
+  });
+
+  it("MCP-surfaced DB results fall to mcpTrim, not the exact-name condensers (boundary)", () => {
+    const rows = Array.from({ length: 200 }, (_unused, i) => ({ id: i, name: `u${i}` }));
+    const payload = JSON.stringify({ fields: ["id", "name"], rowCount: 200, rows });
+    const state = makeState(payload, { toolName: "mcp__db__query" });
+    // The exact-name mysql rule deliberately does not fire on an MCP tool name…
+    expect(mysqlCondense.match(state)).toBe(false);
+    // …mcpTrim claims it generically instead, so it is still condensed.
+    expect(mcpTrim.match(state)).toBe(true);
+    expect(mcpTrim.run(state)?.lossy).toBe(true);
   });
 
   it("webCondense collapses blank-line runs and trailing whitespace, losslessly", () => {

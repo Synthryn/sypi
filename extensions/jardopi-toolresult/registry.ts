@@ -19,6 +19,7 @@ import { emptySentinel, oversizedDump, searchCondense } from "./hygiene.ts";
 import { readCache } from "./readcache.ts";
 import { fileSkeleton } from "./skeleton.ts";
 import { estimateTokens } from "./tokenizer.ts";
+import { hasUnfoldMarker } from "./unfold.ts";
 
 /** What a transform sees: the result's tool, error flag, current text + size. */
 export interface TransformState {
@@ -103,6 +104,12 @@ export function condense(
   input: CondenseInput,
   transforms: readonly Transform[] = DEFAULT_TRANSFORMS,
 ): CondenseOutcome {
+  // A result already bearing an unfold marker was condensed on a prior pass;
+  // re-condensing would stash a duplicate original and overwrite the marker's id
+  // (T-216). Leave a marked block exactly as-is — the pass is idempotent.
+  if (hasUnfoldMarker(input.text)) {
+    return { text: input.text, changed: false, lossy: false, notes: [] };
+  }
   let text = input.text;
   let lossy = false;
   const notes: string[] = [];

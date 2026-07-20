@@ -152,7 +152,15 @@ function defKind(stripped: string): SymbolKind | undefined {
   return undefined;
 }
 
-/** Forward brace-match from `start` to a declaration's last line (best-effort). */
+/**
+ * Best-effort last line of the declaration opening at `start`. A brace-bearing decl
+ * (interface/class/function body/object type) ends where its brace depth balances.
+ * A brace-less decl — a multi-line `type Foo = A | B;` or a single-expression arrow
+ * — ends at its terminating `;`, so its continuation lines are scanned rather than
+ * the statement being assumed single-line (the old rule collapsed it to `start`). A
+ * blank line or the start of the next definition bounds the scan, so a `;`-less
+ * (ASI) statement ends at the previous line instead of running away to EOF.
+ */
 function spanEnd(stripped: readonly string[], start: number): number {
   let depth = 0;
   let opened = false;
@@ -166,8 +174,15 @@ function spanEnd(stripped: readonly string[], start: number): number {
         depth -= 1;
       }
     }
-    if (opened && depth <= 0) return i;
-    if (!opened && (line.includes(";") || i > start)) return i === start ? start : i - 1;
+    if (opened) {
+      if (depth <= 0) return i;
+      continue;
+    }
+    // Brace-less: bound the scan at a blank line or a new definition first, so a
+    // `;`-less statement ends before the next decl rather than swallowing it.
+    if (i > start && (line.trim() === "" || defKind(line) !== undefined)) return i - 1;
+    // Otherwise the statement runs to its terminating `;`.
+    if (line.includes(";")) return i;
   }
   return stripped.length - 1;
 }

@@ -99,3 +99,19 @@ export function stubPointer(stubId: string, note: string): string {
     `unfold(op:"retrieve", id:"${stubId}") to restore it, or re-run with a narrower range.]`
   );
 }
+
+/** The distinctive signature `stubPointer` always embeds — the retrieve call. */
+const UNFOLD_MARKER = /\bunfold\(op:"retrieve", id:"[0-9a-f]{12}"\)/;
+
+/**
+ * Whether `text` already carries a jardopi unfold marker from a prior condensation.
+ * The condense pass consults this to refuse re-condensing an already-condensed
+ * result: doing so would stash a duplicate original and clobber the existing
+ * marker's id when a later pass surfaces the block again (T-216). The stash is
+ * content-addressed so the original is never lost, but the visible id must stay
+ * stable, so a marked block is left exactly as-is. The signature is specific enough
+ * that genuine tool output never trips it.
+ */
+export function hasUnfoldMarker(text: string): boolean {
+  return UNFOLD_MARKER.test(text);
+}

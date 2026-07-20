@@ -16,6 +16,12 @@
  *     blank-line runs, trailing space stripped). Lossless: no stash needed, and it
  *     composes with the oversized-dump fallback for a genuinely huge page.
  *
+ * The mysql/swagger/web rules match their EXACT first-party tool names. A DB, API,
+ * or page reached through an MCP server (`mcp__server__tool`) is deliberately left
+ * to `mcpTrim` above — such a result is generic MCP JSON, `mcpTrim` runs first and
+ * caps its oversized leaves/arrays, so broadening the exact-name rules to MCP names
+ * would only double-handle what is already condensed. A design boundary, not a gap.
+ *
  * All rules are pure string→string (the hook owns stashing), and each declines
  * (returns undefined) unless it actually shrinks the result, so a rule can never
  * make output larger or fire on a shape it doesn't understand.
@@ -230,7 +236,14 @@ function normalizeWeb(text: string): string {
   return out.join("\n");
 }
 
-/** Fetched web text → whitespace-normalized. Lossless (no stash). */
+/**
+ * Fetched web text → whitespace-normalized. Marked `lossy:false` DELIBERATELY: only
+ * insignificant whitespace (blank-line runs, trailing spaces) is dropped, so prose
+ * meaning is fully preserved. The exact original whitespace is intentionally NOT
+ * recoverable — it carries no signal, so a lossless normalize (no stash) is the
+ * correct call here, not an oversight. If the page is ALSO oversized, `oversizedDump`
+ * still stashes and reverses that separate, genuinely-lossy truncation.
+ */
 export const webCondense: Transform = {
   name: "web-condense",
   match: (state: TransformState): boolean =>
