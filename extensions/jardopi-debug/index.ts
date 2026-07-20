@@ -21,6 +21,12 @@ import { isAbsolute, join } from "node:path";
 import { Type } from "typebox";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import {
+  activeProfile,
+  type ConfigCoercers,
+  readExtConfig,
+  readProfile,
+} from "../../core/index.ts";
+import {
   type Breakpoint,
   DapClient,
   type EvaluateBody,
@@ -124,20 +130,48 @@ const ADAPTER_ENV = "JARDOPI_JS_DEBUG";
 const HANDSHAKE_MS = 15_000;
 /** Bound on the wait for the first stop/termination after launch. */
 const SETTLE_MS = 30_000;
-const DEFAULT_ADAPTER: AdapterCommand = { command: "js-debug-adapter", args: [] };
+const DEFAULT_ADAPTER_BIN = "js-debug-adapter";
+const DEFAULT_ADAPTER: AdapterCommand = { command: DEFAULT_ADAPTER_BIN, args: [] };
+
+/** The `debug` profile block, folded into `profile.json` (T-270). */
+interface DebugConfig {
+  /** DAP adapter command; env `JARDOPI_JS_DEBUG` overrides it when set. */
+  jsAdapter: string;
+}
+
+const DEBUG_DEFAULTS: DebugConfig = { jsAdapter: DEFAULT_ADAPTER_BIN };
+const DEBUG_COERCERS: ConfigCoercers<DebugConfig> = {
+  jsAdapter: (raw) => (typeof raw === "string" && raw.trim() !== "" ? raw : undefined),
+};
+
+/** The untyped `debug` block off the active profile (`debug` is not on the Profile type yet, T-270). */
+function profileDebugBlock(cwd: string | undefined): unknown {
+  const profile: unknown = readProfile(activeProfile(cwd));
+  return typeof profile === "object" && profile !== null
+    ? (profile as Record<string, unknown>)["debug"]
+    : undefined;
+}
+
+/** Split an adapter command spec ("node /path/x.js") into command + args; undefined when blank. */
+function parseAdapterCommand(spec: string): AdapterCommand | undefined {
+  const [command, ...args] = spec.trim().split(/\s+/);
+  return command === undefined || command === "" ? undefined : { command, args };
+}
 
 /**
- * Resolve the adapter command: `JARDOPI_JS_DEBUG` overrides it (split on spaces
- * so `node /path/dapDebugServer.js` works), else the standalone js-debug binary.
+ * Resolve the adapter command. The profile's `debug.jsAdapter` string is the base
+ * (default `js-debug-adapter`; a non-string there warns once via `warn` and falls
+ * back to the default); `JARDOPI_JS_DEBUG`, when set and non-empty, OVERRIDES it.
+ * Either source is split on spaces so `node /path/dapDebugServer.js` works.
  */
-export function resolveAdapter(): AdapterCommand {
+export function resolveAdapter(cwd?: string, warn?: (message: string) => void): AdapterCommand {
+  const { jsAdapter } = readExtConfig(profileDebugBlock(cwd), DEBUG_COERCERS, DEBUG_DEFAULTS, {
+    scope: "debug",
+    ...(warn !== undefined ? { onBadKey: warn } : {}),
+  });
   const override = process.env[ADAPTER_ENV];
-  if (override !== undefined && override.trim() !== "") {
-    const parts = override.trim().split(/\s+/);
-    const [command, ...args] = parts;
-    if (command !== undefined) return { command, args };
-  }
-  return DEFAULT_ADAPTER;
+  const spec = override !== undefined && override.trim() !== "" ? override : jsAdapter;
+  return parseAdapterCommand(spec) ?? DEFAULT_ADAPTER;
 }
 
 // stdio errors (e.g. EPIPE after the adapter dies) surface via the child's own
@@ -225,9 +259,10 @@ export class DebugSession implements DebugBackend {
 
   constructor(
     private readonly root: string,
-    connect: (root: string) => Transport = (r) => spawnTransport(resolveAdapter(), r),
+    connect?: (root: string) => Transport,
+    warn?: (message: string) => void,
   ) {
-    this.transport = connect(root);
+    this.transport = (connect ?? ((r) => spawnTransport(resolveAdapter(r, warn), r)))(root);
     this.client = new DapClient(this.transport);
     this.client.on("initialized", () => {
       this.initializedFired = true;
@@ -674,12 +709,15 @@ function formatScopes(scopes: Scope[]): string {
 }
 
 /** Wire the `debug` tool, resolving one session per workspace root. */
-export function registerDebug(pi: ExtensionAPI, makeSession: (root: string) => DebugBackend): void {
+export function registerDebug(
+  pi: ExtensionAPI,
+  makeSession: (root: string, warn?: (message: string) => void) => DebugBackend,
+): void {
   const sessions = new Map<string, DebugBackend>();
-  const sessionFor = (root: string): DebugBackend => {
+  const sessionFor = (root: string, warn: (message: string) => void): DebugBackend => {
     const existing = sessions.get(root);
     if (existing !== undefined && !existing.isFinished()) return existing;
-    const created = makeSession(root);
+    const created = makeSession(root, warn);
     sessions.set(root, created);
     return created;
   };
@@ -705,11 +743,11 @@ export function registerDebug(pi: ExtensionAPI, makeSession: (root: string) => D
       "launch queue and apply on launch. op:step resumes the stopped thread " +
       "(granularity over|in|out|continue). op:inspect lists scopes/variables at " +
       "the stopped frame (frame, default top); op:eval evaluates an expression in " +
-      `that frame. op:terminate ends the session. Set ${ADAPTER_ENV} to override ` +
-      "the adapter command.",
+      "that frame. op:terminate ends the session. The adapter defaults to " +
+      `js-debug-adapter; set profile debug.jsAdapter (or ${ADAPTER_ENV}, which wins) to override it.`,
     parameters,
     async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
-      const session = sessionFor(ctx.cwd);
+      const session = sessionFor(ctx.cwd, (message) => ctx.ui.notify(message, "warning"));
       try {
         if (params.op === "launch") {
           if (params.program === undefined || params.program === "") {
@@ -780,5 +818,5 @@ export function registerDebug(pi: ExtensionAPI, makeSession: (root: string) => D
 }
 
 export default function (pi: ExtensionAPI): void {
-  registerDebug(pi, (root) => new DebugSession(root));
+  registerDebug(pi, (root, warn) => new DebugSession(root, undefined, warn));
 }

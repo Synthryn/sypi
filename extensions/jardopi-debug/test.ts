@@ -1,4 +1,6 @@
+import { writeFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { profilePath, resetExtConfigWarnings } from "../../core/index.ts";
 import { createHarness } from "../../test/harness.ts";
 import { type DapMessage, encodeMessage, MessageBuffer } from "./rpc.ts";
 import { DapClient, interpolateLogMessage, type Transport } from "./client.ts";
@@ -6,6 +8,7 @@ import extension, {
   type DebugBackend,
   DebugSession,
   registerDebug,
+  resolveAdapter,
   type StopInfo,
 } from "./index.ts";
 
@@ -449,6 +452,68 @@ describe("debug spawn failure (real DebugSession)", () => {
       expect(result.isError).toBe(true);
       expect(result.content[0]?.text).toContain("not found");
       expect(result.content[0]?.text).toContain(ADAPTER_ENV);
+    });
+  });
+});
+
+/** Write the `personal` profile with a `debug.jsAdapter` value into the harness's
+ * temp PI_CODING_AGENT_DIR. `debug` isn't on the Profile type, so write raw JSON. */
+function writeDebugAdapterProfile(jsAdapter: unknown): void {
+  writeFileSync(profilePath("personal"), JSON.stringify({ debug: { jsAdapter } }));
+}
+
+/** Run `body` with JARDOPI_JS_DEBUG unset, restoring it after. */
+function withoutAdapterEnv(body: () => void): void {
+  const saved = process.env[ADAPTER_ENV];
+  delete process.env[ADAPTER_ENV];
+  try {
+    body();
+  } finally {
+    if (saved !== undefined) process.env[ADAPTER_ENV] = saved;
+  }
+}
+
+describe("debug adapter resolution (profile + env, T-270)", () => {
+  it("honors profile.debug.jsAdapter when no env override is set", () => {
+    createHarness(); // side effect: a fresh temp PI_CODING_AGENT_DIR to read/write the profile under
+    writeDebugAdapterProfile("my-adapter --flag");
+    withoutAdapterEnv(() => {
+      const adapter = resolveAdapter();
+      expect(adapter.command).toBe("my-adapter");
+      expect(adapter.args).toEqual(["--flag"]);
+    });
+  });
+
+  it("lets JARDOPI_JS_DEBUG override the profile value (env wins)", async () => {
+    createHarness();
+    writeDebugAdapterProfile("profile-adapter");
+    await withAdapter("node /path/dapServer.js", async () => {
+      const adapter = resolveAdapter();
+      expect(adapter.command).toBe("node");
+      expect(adapter.args).toEqual(["/path/dapServer.js"]);
+    });
+  });
+
+  it("warns once and falls back to the default when debug.jsAdapter is not a string", () => {
+    resetExtConfigWarnings();
+    createHarness();
+    writeDebugAdapterProfile(123);
+    const warnings: string[] = [];
+    withoutAdapterEnv(() => {
+      const first = resolveAdapter(undefined, (message) => warnings.push(message));
+      const second = resolveAdapter(undefined, (message) => warnings.push(message));
+      expect(first.command).toBe("js-debug-adapter");
+      expect(second.command).toBe("js-debug-adapter");
+      // one notice per key per session — the second bad read stays silent
+      expect(warnings).toHaveLength(1);
+      expect(warnings[0]).toContain("debug.jsAdapter");
+    });
+  });
+
+  it("defaults to js-debug-adapter with no profile block and no env", () => {
+    createHarness();
+    withoutAdapterEnv(() => {
+      expect(resolveAdapter().command).toBe("js-debug-adapter");
     });
   });
 });
