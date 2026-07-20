@@ -179,8 +179,8 @@ function asScalar(value: unknown): string | undefined {
 
 /**
  * A YAML value normalised to a string list: a real sequence (`[a, b]` or a
- * block `- a` list) or a comma-separated scalar (`a, b` — the Claude-Code
- * `tools` form). Empty lists collapse to undefined.
+ * block `- a` list) or a comma-separated scalar (`a, b`). Empty lists collapse
+ * to undefined.
  */
 function asList(value: unknown): string[] | undefined {
   let items: string[] | undefined;

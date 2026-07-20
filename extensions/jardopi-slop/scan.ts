@@ -2,13 +2,12 @@
  * jardopi-slop/scan — the pure, injectable slop scanner.
  *
  * No fs, no host, no I/O: the caller reads files and passes text in, so tests
- * drive it with literal strings (the T-095 pure-`gate.ts` model). Only
+ * drive it with literal strings. Only
  * `engine:'regex'` and `engine:'heuristic'` rules run here — `engine:'agent'`
  * rules are model judgment and are returned to the agent as guidance elsewhere.
  *
  * Offset→line is done via a precomputed line-start index + binary search
- * (bisect), built once per file — never by recounting newlines per match (the
- * kill-ai-slop `scan.mjs` model).
+ * (bisect), built once per file — never by recounting newlines per match.
  */
 import type { Rule } from "./rules.ts";
 
@@ -59,7 +58,7 @@ function extensionOf(base: string): string {
 
 /**
  * True for anything slop must NOT scan: build artifacts / generated output
- * (`node_modules/`, `dist/`, `build/`, `*.min.*`), and — the T-119 scope gate —
+ * (`node_modules/`, `dist/`, `build/`, `*.min.*`), and — the scope gate —
  * any file whose extension is not in the code+docs allowlist (images, binaries,
  * data/`.json`, extensionless files). Pure string check on the path.
  */

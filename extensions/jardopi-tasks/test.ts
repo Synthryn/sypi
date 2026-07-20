@@ -342,7 +342,7 @@ updated_at: ${today}
     expect(doc.meta.title).toBe("Line one line two spaced");
     const text = readFileSync(join(store.tasksDir, `${doc.meta.id}.md`), "utf8");
     // Exactly one frontmatter line carries the title — no stray continuation line
-    // that would misparse as a nested key (the T-209 failure a raw newline caused).
+    // that would misparse as a nested key (the failure a raw newline caused).
     expect(text.split("\n").filter((l) => l.startsWith("title:"))).toEqual([
       "title: Line one line two spaced",
     ]);
@@ -789,7 +789,7 @@ describe("/board command", () => {
   });
 });
 
-// ── T-109: /tasks board-on-enter ────────────────────────────────────────────
+// ── /tasks board-on-enter ────────────────────────────────────────────
 
 /** Identity SelectListTheme so the board renders without an initialized theme. */
 const FAKE_LIST_THEME: SelectListTheme = {

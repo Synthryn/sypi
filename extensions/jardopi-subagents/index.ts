@@ -1,5 +1,5 @@
 /**
- * jardopi-subagents — background subagents (PLAN ext #22).
+ * jardopi-subagents — background subagents.
  *
  * ONE `agent` tool (op: spawn|list|status) + a `/agents` keybind picker
  * — Enter "becomes" the hovered agent (the main session adopts its
@@ -466,7 +466,7 @@ function consumeChildStream(
     }
   };
   stdout.setEncoding("utf8");
-  // D2-1: guard the READ side too — a child dying mid-stream can surface
+  // guard the READ side too — a child dying mid-stream can surface
   // an 'error' on stdout, and an unhandled stream 'error' crashes the host. The
   // 'close'/'error' handlers on the process settle the wait; here we just make
   // sure a late stdout error can't take the host down.
@@ -562,7 +562,7 @@ export function launchChild(
       ...(def.effort !== undefined ? { JARDOPI_AGENT_EFFORT: def.effort } : {}),
     },
   });
-  // D2-1: a child that dies before/while we feed its stdin EPIPEs the
+  // a child that dies before/while we feed its stdin EPIPEs the
   // write pipe, and an unhandled 'error' on a writable stream throws out of the
   // event loop — taking the whole HOST process down with the dead child. Attach
   // a swallowing listener BEFORE any write; the child's own death is already

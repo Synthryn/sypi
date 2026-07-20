@@ -9,8 +9,8 @@
  * the hook owns stashing the original + appending the unfold marker, so every
  * transform stays a deterministic, unit-testable string function (L7).
  *
- * This is the seam T-214 (file-skeleton / smart-pruning) and T-215 (MCP /
- * per-tool condensers) plug into: they add transforms to the default list, they
+ * This is the seam the file-skeleton / smart-pruning and MCP / per-tool
+ * condensers plug into: they add transforms to the default list, they
  * do not touch the hook.
  */
 import { ansiStrip } from "./ansi.ts";

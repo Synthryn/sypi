@@ -499,7 +499,7 @@ describe("jardopi-skills", () => {
       join(h.home, "jardopi", "skills", "extra"),
       "---\nname: extra\ndescription: e\n---\nE.\n",
     );
-    // Legacy pre-T-085 global disable, and a profile without a skills field yet.
+    // Legacy global disable, and a profile without a skills field yet.
     writeFileSync(join(h.home, "jardopi", "skills.json"), JSON.stringify({ disabled: ["extra"] }));
     writeProfile({ name: "personal" });
     writeState({ activeProfile: "personal" });

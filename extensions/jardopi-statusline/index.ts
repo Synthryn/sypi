@@ -1,5 +1,5 @@
 /**
- * jardopi-statusline — themed HUD footer + maple theme (PLAN ext #8, H2).
+ * jardopi-statusline — themed HUD footer + maple theme.
  *
  * Replaces Pi's built-in footer (`ctx.ui.setFooter`) with a single jardopi
  * statusline below the chat/editor — no duplicate footers. A module-owned 1s
@@ -18,8 +18,8 @@
  * "N agents live", with elapsed seconds — reset at turn end.
  * Bars scale with the terminal width; all colors come from theme tokens, so the
  * HUD follows the active theme. Ships the "maple" theme; on session start it
- * seeds a user-editable copy at `jardopi/themes/maple.json` (write-if-absent,
- * T-116), copies THAT into Pi's custom-themes dir (a derived mirror, not
+ * seeds a user-editable copy at `jardopi/themes/maple.json` (write-if-absent),
+ * copies THAT into Pi's custom-themes dir (a derived mirror, not
  * authoritative), and applies the active profile's theme (default "maple"). Rendering is pure and unit-tested; host CPU/MEM sampling
  * uses node:os builtins only, cached ~1s. Cross-extension state (/fuckit,
  * subagent usage, ultracode) is read from session entries only (L1).
@@ -102,10 +102,10 @@ export const ICONS = {
   openai: "",
   grok: "",
   working: "\u{f111}",
-  // T-237 enhancement pack (FontAwesome private-use glyphs; NF-patched terminal).
+  // enhancement pack (FontAwesome private-use glyphs; NF-patched terminal).
   latency: "\u{f1da}", // fa history - last-turn latency
   gauge: "\u{f012}", // fa signal - usage-limit peak pill
-  follow: "\u{f05b}", // fa crosshairs - file:line the agent is touching (Zed follow)
+  follow: "\u{f05b}", // fa crosshairs - file:line the agent is touching
   egress: "\u{f0ac}", // fa globe - egress-ledger host count
 } as const;
 
@@ -136,7 +136,7 @@ export interface Thresholds {
   critical: number;
 }
 
-/** T-237 egress-ledger reading: distinct-host count + the freshly-seen host to flag. */
+/** egress-ledger reading: distinct-host count + the freshly-seen host to flag. */
 export interface EgressReading {
   /** Distinct hosts touched this session. */
   count: number;
@@ -144,7 +144,7 @@ export interface EgressReading {
   newHost?: string;
 }
 
-/** T-192 tempo reading for the HUD: TTFT (ms) + gated gen-speed (`—` when unavailable). */
+/** tempo reading for the HUD: TTFT (ms) + gated gen-speed (`—` when unavailable). */
 export interface HudTempo {
   ttftMs?: number;
   tps: number | typeof TPS_NONE;
@@ -164,7 +164,7 @@ export interface HudState {
   costUsd?: number;
   /** Main-agent tokens/sec over the recent streaming window. */
   tps?: number;
-  /** T-192 tempo ledger (TTFT + gated gen-speed), shown only when the profile enables it. */
+  /** tempo ledger (TTFT + gated gen-speed), shown only when the profile enables it. */
   tempo?: HudTempo;
   /** Subagent tokens/sec (the `(+M)` suffix) — already converted from the heartbeat window. */
   subagentTps?: number;
@@ -186,19 +186,19 @@ export interface HudState {
   bypass?: boolean;
   /** Ultracode mode is active. */
   ultracode?: boolean;
-  /** T-237 last-turn latency (wall-clock turn_start→turn_end), in ms. */
+  /** last-turn latency (wall-clock turn_start→turn_end), in ms. */
   lastTurnMs?: number;
-  /** T-237 usage-limit peak: the max utilization across all authed provider windows. */
+  /** usage-limit peak: the max utilization across all authed provider windows. */
   usagePeak?: number;
-  /** T-237 warn/critical thresholds for the usage-limit pill (profile-driven). */
+  /** warn/critical thresholds for the usage-limit pill (profile-driven). */
   usageThresholds?: Thresholds;
-  /** T-237 render the context cell as a fill meter (bar) rather than bare `ctx N%`. */
+  /** render the context cell as a fill meter (bar) rather than bare `ctx N%`. */
   contextMeter?: boolean;
-  /** T-237 warn/critical thresholds for the context meter (profile-driven). */
+  /** warn/critical thresholds for the context meter (profile-driven). */
   contextThresholds?: Thresholds;
-  /** T-237 follow-in-statusline: the `basename[:line]` the agent is currently touching. */
+  /** follow-in-statusline: the `basename[:line]` the agent is currently touching. */
   follow?: string;
-  /** T-237 egress ledger: distinct hosts touched this session, first-seen flagged. */
+  /** egress ledger: distinct hosts touched this session, first-seen flagged. */
   egress?: EgressReading;
 }
 
@@ -236,7 +236,7 @@ export function levelColor(percent: number): ThemeColor {
 
 /**
  * Theme token for the context-window fill — delegates to the shared core
- * `contextFillLevel` helper (T-190/T-194: one helper, both the ambient `ctx N%`
+ * `contextFillLevel` helper (one helper, both the ambient `ctx N%`
  * cell and the session counter's fill color consume it) mapped to maple tokens.
  */
 export function contextColor(percent: number): ThemeColor {
@@ -335,7 +335,7 @@ export function formatLatency(ms: number): string {
   return `${Math.floor(seconds / 60)}m${String(seconds % 60).padStart(2, "0")}s`;
 }
 
-/** T-192 tempo segment: `ttft 420ms · gen 78 tok/s` (either half `—` when unavailable). */
+/** tempo segment: `ttft 420ms · gen 78 tok/s` (either half `—` when unavailable). */
 export function tempoSpans(tempo: HudTempo): Span[] {
   const spans: Span[] = [
     { color: "muted", text: "ttft " },
@@ -508,7 +508,7 @@ function buildCells(state: HudState): Segment[] {
     const pct = Math.round(state.contextPercent);
     const window = state.contextWindow !== undefined ? ` ${formatTokens(state.contextWindow)}` : "";
     if (state.contextMeter === true) {
-      // T-237 context-rot meter: a fill bar + threshold color instead of bare text.
+      // context-rot meter: a fill bar + threshold color instead of bare text.
       const thresholds = state.contextThresholds ?? DEFAULT_CONTEXT_THRESHOLDS;
       cells.push({
         spans: [
@@ -525,7 +525,7 @@ function buildCells(state: HudState): Segment[] {
   }
 
   if (state.usagePeak !== undefined) {
-    // T-237 usage-limit pill: always-visible peak utilization for the provider juggle.
+    // usage-limit pill: always-visible peak utilization for the provider juggle.
     const thresholds = state.usageThresholds ?? DEFAULT_USAGE_THRESHOLDS;
     cells.push({
       spans: [
@@ -542,7 +542,7 @@ function buildCells(state: HudState): Segment[] {
   if (tps !== undefined) cells.push({ spans: [{ color: "dim", text: tps }] });
 
   if (state.follow !== undefined) {
-    // T-237 follow-in-statusline: the file:line the agent is currently touching.
+    // follow-in-statusline: the file:line the agent is currently touching.
     cells.push({ spans: [{ color: "muted", text: `${ICONS.follow} ${state.follow}` }] });
   }
 
@@ -593,13 +593,13 @@ function buildSoft(state: HudState, now: number, cells: number, compact: boolean
     });
   }
   if (state.lastTurnMs !== undefined) {
-    // T-237 last-turn latency (wall-clock turn_start→turn_end).
+    // last-turn latency (wall-clock turn_start→turn_end).
     soft.push({
       spans: [{ color: "muted", text: `${ICONS.latency} ${formatLatency(state.lastTurnMs)}` }],
     });
   }
   if (state.egress !== undefined) {
-    // T-237 egress ledger: distinct hosts touched this session; flag a first-seen host.
+    // egress ledger: distinct hosts touched this session; flag a first-seen host.
     const spans: Span[] = [{ color: "muted", text: `${ICONS.egress} ${state.egress.count}` }];
     if (state.egress.newHost !== undefined) {
       spans.push({ color: "warning", text: ` !${state.egress.newHost}` });
@@ -948,18 +948,18 @@ function latestCustomData(
   return undefined;
 }
 
-/** /fuckit bypass state (T-066 `jardopi.fuckit` contract: `{ bypass }`). */
+/** /fuckit bypass state (`jardopi.fuckit` contract: `{ bypass }`). */
 export function readFuckit(entries: readonly unknown[]): boolean {
   return latestCustomData(entries, "jardopi.fuckit")?.["bypass"] === true;
 }
 
-/** Ultracode mode (T-079 `jardopi.ultracode` contract: `{ on }`). */
+/** Ultracode mode (`jardopi.ultracode` contract: `{ on }`). */
 export function readUltracode(entries: readonly unknown[]): boolean {
   return latestCustomData(entries, "jardopi.ultracode")?.["on"] === true;
 }
 
 /**
- * The agent the session is acting as (T-086 `jardopi.subagents.active` contract:
+ * The agent the session is acting as (`jardopi.subagents.active` contract:
  * `{ name }`, written by jardopi-subagents on `/agents` "use"). Undefined when
  * unset — the HUD then shows no active-agent span. Once an agent is selected
  * (including the neutral `general`) it is surfaced.
@@ -995,7 +995,7 @@ function heartbeatStale(data: Record<string, unknown>, now: number): boolean {
 
 /**
  * Subagent tokens/sec from the latest `jardopi.subagents.usage` heartbeat
- * (T-067 contract), converted from the heartbeat's ~10s window count. Undefined
+ * (contract), converted from the heartbeat's ~10s window count. Undefined
  * when zero, missing, stale, or the latest entry is a completion record (no
  * live rate).
  */
@@ -1117,7 +1117,7 @@ interface LiveInputs {
   effort?: string;
   liveTps?: number;
   tempo?: HudTempo;
-  /** Resolved T-237 segment toggles + thresholds for the active profile. */
+  /** Resolved segment toggles + thresholds for the active profile. */
   settings: StatuslineSettings;
   /** Last-turn latency, ms — set at turn_end, undefined before the first turn. */
   lastTurnMs?: number;
@@ -1164,7 +1164,7 @@ async function buildState(
   const headerTimestamp = ctx.sessionManager.getHeader()?.timestamp;
   const sessionStartMs = headerTimestamp !== undefined ? Date.parse(headerTimestamp) : Number.NaN;
 
-  // T-237: peak utilization for the always-visible usage-limit pill (from the
+  // peak utilization for the always-visible usage-limit pill (from the
   // already-fetched `usage` array — no extra network).
   const peak = live.settings.usageLimit ? usagePeak(usage) : undefined;
 
@@ -1182,7 +1182,7 @@ async function buildState(
     ...(modelIcon !== undefined && modelIcon !== "" ? { modelIcon } : {}),
     // HUD ↑/↓ are CUMULATIVE SESSION TOTALS, not this-turn deltas: ↑ = session
     // input INCLUDING cached reads (cached-input tokens were still consumed as
-    // input, D3-4 — only cacheWrite is billed separately), ↓ = session output.
+    // input — only cacheWrite is billed separately), ↓ = session output.
     // See the HUD legend in this extension's README. Math intentionally unchanged.
     ...(totals !== undefined
       ? { tokensUp: totals.input + totals.cacheRead, tokensDown: totals.output }
@@ -1198,7 +1198,7 @@ async function buildState(
     ...(readUltracode(entries) ? { ultracode: true } : {}),
     ...(goal !== undefined ? { goal } : {}),
     ...(activeAgent !== undefined ? { activeAgent } : {}),
-    // T-237 segments (profile-gated). follow + egress are injected live at render
+    // segments (profile-gated). follow + egress are injected live at render
     // time (they change on tool events between refreshes); these are the fields
     // that only change on a refresh boundary.
     ...(live.settings.latency && live.lastTurnMs !== undefined
@@ -1257,7 +1257,7 @@ export function toolLabel(toolName: string, args: unknown): string {
   return verb;
 }
 
-// ── T-237 enhancement segments (config + data collection) ────────────────────
+// ── enhancement segments (config + data collection) ────────────────────
 
 /** Resolved statusline segment toggles + thresholds for the active profile. */
 export interface StatuslineSettings {
@@ -1267,7 +1267,7 @@ export interface StatuslineSettings {
   usageLimit: boolean;
   /** Render the context cell as a fill meter (bar) rather than bare `ctx N%`. */
   contextMeter: boolean;
-  /** Show the file:line the agent is currently touching (Zed follow). */
+  /** Show the file:line the agent is currently touching. */
   follow: boolean;
   /** Show the egress ledger (distinct hosts touched this session). */
   egress: boolean;
@@ -1277,7 +1277,7 @@ export interface StatuslineSettings {
   contextThresholds: Thresholds;
 }
 
-/** All T-237 segments off, thresholds at their defaults — the pre-config baseline. */
+/** All segments off, thresholds at their defaults — the pre-config baseline. */
 export function defaultStatuslineSettings(): StatuslineSettings {
   return {
     latency: false,
@@ -1301,7 +1301,7 @@ function readThresholds(raw: unknown, fallback: Thresholds): Thresholds {
 }
 
 /**
- * Resolve the T-237 segment toggles + thresholds from a profile's `statusline`
+ * Resolve the segment toggles + thresholds from a profile's `statusline`
  * sub-object. Read defensively: these keys are not (yet) in the core Profile
  * schema, so an absent or malformed value leaves a segment off / a threshold at
  * its default. Each segment is thus individually profile-toggleable.
@@ -1393,7 +1393,7 @@ function firstLineNumber(record: Record<string, unknown>): number | undefined {
 }
 
 /**
- * The `basename[:line]` a file-bearing tool call is touching (T-237 follow mode),
+ * The `basename[:line]` a file-bearing tool call is touching (follow mode),
  * or undefined for a tool with no file arg. Only the basename is surfaced — never
  * the full path or any command value — matching {@link toolLabel}'s secret-safety.
  */
@@ -1416,8 +1416,8 @@ export const TPS_HOLD_MS = 10_000;
 
 /**
  * Keeps the last live tok/s on screen for {@link TPS_HOLD_MS} after the final
- * sample, so the segment doesn't vanish the instant streaming stops (T-170 —
- * before this it flashed up during streaming and dropped the moment the tracker
+ * sample, so the segment doesn't vanish the instant streaming stops (before
+ * this it flashed up during streaming and dropped the moment the tracker
  * idled). Feed it the tracker's current rate (undefined when idle): it echoes a
  * live rate (and remembers it + when it was seen), then replays that last rate
  * until the hold window lapses, then returns undefined so the segment drops.
@@ -1444,7 +1444,7 @@ export function createTpsHold(holdMs: number = TPS_HOLD_MS): TpsHold {
   };
 }
 
-// ── tempo cap cache (T-192, L3) ──────────────────────────────────────────────
+// ── tempo cap cache (L3) ──────────────────────────────────────────────
 
 function tempoCachePath(): string {
   return join(stateDir("."), "tempo-cache.json");
@@ -1488,10 +1488,10 @@ export default function (pi: ExtensionAPI): void {
   let liveTps: number | undefined;
   let lastTpsAt = 0;
   const tpsTracker = createTpsTracker();
-  // T-170: hold the last computed tok/s for TPS_HOLD_MS after streaming stops,
+  // hold the last computed tok/s for TPS_HOLD_MS after streaming stops,
   // so the segment lingers instead of vanishing the instant the tracker idles.
   const tpsHold = createTpsHold();
-  // T-192: the tempo ledger (TTFT + gated gen-speed), off unless the active
+  // the tempo ledger (TTFT + gated gen-speed), off unless the active
   // profile enables it. `learnedCaps` supplements the static per-model cap map
   // from stall-free non-tool turns, persisted to jardopi/tempo-cache.json (L3).
   const tempo = new TempoLedger();
@@ -1528,7 +1528,7 @@ export default function (pi: ExtensionAPI): void {
   let currentTool: string | undefined;
   let workStartedAt: number | undefined;
   let lastWorking: string | undefined;
-  // T-237 enhancement segments. `settings` is resolved from the active profile on
+  // enhancement segments. `settings` is resolved from the active profile on
   // session_start; the rest are live trackers fed by turn/tool events. follow +
   // egress are read at render time (they change on tool events between refreshes).
   let settings: StatuslineSettings = defaultStatuslineSettings();
@@ -1578,7 +1578,7 @@ export default function (pi: ExtensionAPI): void {
   };
 
   /**
-   * T-237 follow + egress overlay, read from the live module trackers at render
+   * follow + egress overlay, read from the live module trackers at render
    * time (like the subagents pill) so they update the instant a tool event fires,
    * not only on the next refresh boundary. O(1) — kept cheap for the hot render.
    */
@@ -1664,7 +1664,7 @@ export default function (pi: ExtensionAPI): void {
       );
     }
     applyProfileTheme(ctx);
-    // T-192/T-237: the tempo ledger and the enhancement-pack segments are opt-in
+    // the tempo ledger and the enhancement-pack segments are opt-in
     // via the profile's `statusline` block (no new slash command).
     const profileStatusline = readProfile(activeProfile(ctx.cwd))?.statusline;
     tempoEnabled = profileStatusline?.tempo === true;
@@ -1673,7 +1673,7 @@ export default function (pi: ExtensionAPI): void {
       for (const [id, cap] of loadTempoCache()) learnedCaps.set(id, cap);
     }
     liveCtx = ctx;
-    // T-137: amber pulse — frames carry ANSI from the (just-applied) theme's
+    // amber pulse — frames carry ANSI from the (just-applied) theme's
     // tokens; a later theme switch keeps these colors until the next session.
     ctx.ui.setWorkingIndicator({
       frames: WORKING_FRAME_TOKENS.map((token) => ctx.ui.theme.fg(token, ICONS.working)),
@@ -1701,12 +1701,12 @@ export default function (pi: ExtensionAPI): void {
     updateWorking(Date.now());
   });
 
-  // T-192 tempo state machine: turn_start clears the ledger, message_start
-  // resets the stall clock, message_end folds the message's tokens in. T-237
-  // latency also anchors here (independent of the opt-in tempo ledger).
+  // tempo state machine: turn_start clears the ledger, message_start
+  // resets the stall clock, message_end folds the message's tokens in. Latency
+  // also anchors here (independent of the opt-in tempo ledger).
   pi.on("turn_start", (_event, ctx) => {
     if (ctx.mode !== "tui") return;
-    turnStartMs = Date.now(); // T-237 latency anchor
+    turnStartMs = Date.now(); // latency anchor
     if (tempoEnabled) tempo.turnStart(performance.now());
   });
 
@@ -1724,10 +1724,10 @@ export default function (pi: ExtensionAPI): void {
     if (ctx.mode !== "tui") return;
     if (tempoEnabled) tempo.markToolCall(); // clamp this turn's rate, never learn from it
     currentTool = toolLabel(event.toolName, event.args);
-    // T-237 follow: the basename[:line] the agent is touching (last file wins).
+    // follow: the basename[:line] the agent is touching (last file wins).
     const follow = extractFollow(event.args);
     if (follow !== undefined) currentFollow = follow;
-    // T-237 egress ledger: record any host(s) this call touches, flagging the
+    // egress ledger: record any host(s) this call touches, flagging the
     // FIRST newly-seen one (the first host not already in the ledger) — not
     // whichever host the call happened to list last, which may already be seen.
     let firstNewHost: string | undefined;
@@ -1751,7 +1751,7 @@ export default function (pi: ExtensionAPI): void {
 
   pi.on("turn_end", async (_event, ctx) => {
     if (ctx.mode !== "tui") return;
-    // T-237: fold this turn's wall-clock latency (turn_start→now); refresh (below)
+    // fold this turn's wall-clock latency (turn_start→now); refresh (below)
     // rebuilds state so the latency segment picks it up.
     if (turnStartMs !== undefined) {
       lastTurnMs = Date.now() - turnStartMs;
@@ -1761,10 +1761,10 @@ export default function (pi: ExtensionAPI): void {
     // is held for TPS_HOLD_MS via tpsHold (refresh re-derives liveTps), so the
     // rate lingers past turn end instead of vanishing on the spot.
     tpsTracker.reset();
-    // T-192: fold the final samples into a learned cap (stall-free non-tool
+    // fold the final samples into a learned cap (stall-free non-tool
     // turns only), then the next turn_start clears the ledger for a fresh TTFT.
     learnFromTurn(ctx);
-    // T-137 reset: drop the tool label + clock and restore Pi's default
+    // reset: drop the tool label + clock and restore Pi's default
     // message unconditionally (a still-live subagent count returns on the
     // next tick — the reset is what "turn end" means for the indicator).
     currentTool = undefined;

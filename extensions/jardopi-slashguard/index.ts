@@ -16,7 +16,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 /**
  * Slash commands Pi handles itself (from `dist/core/slash-commands.js`
- * BUILTIN_SLASH_COMMANDS) plus the hidden `/debug`. Hardcoded per T-076: the
+ * BUILTIN_SLASH_COMMANDS) plus the hidden `/debug`. Hardcoded because the
  * list is not re-exported from the package entry, `/debug` is not in it at all,
  * and a fixed set keeps the guard deterministic across Pi versions.
  */

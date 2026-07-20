@@ -1,5 +1,5 @@
 /**
- * jardopi-toolresult/unfold — the on-demand unfold store (T-213, KEYSTONE).
+ * jardopi-toolresult/unfold — the on-demand unfold store.
  *
  * Every lossy condenser is only safe because it is reversible: before a result
  * is shortened, its full original is stashed to GLOBAL jardopi state (via

@@ -53,8 +53,8 @@ export interface AgentRecord {
   startedAt: number;
   /** Wall-clock ms of the child's most recent activity, refreshed each time it
    *  emits a tail line or control message so a hung child stops looking fresh —
-   *  the statusline/widget reads it to distinguish "working" from "stalled"
-   *  (D3-2). Display-only freshness; never enters LLM context. Seeded at
+   *  the statusline/widget reads it to distinguish "working" from "stalled".
+   *  Display-only freshness; never enters LLM context. Seeded at
    *  spawn from `startedAt`. */
   lastBeatAt?: number;
   /** Wall-clock ms when the child settled (done/failed); drives how long a
@@ -270,7 +270,7 @@ export class AgentManager {
     const record = this.records.get(id);
     if (record === undefined) return;
     // Any control envelope is the child speaking, so it's demonstrably alive —
-    // refresh its freshness stamp (D3-2). progress also beats via appendTail
+    // refresh its freshness stamp. progress also beats via appendTail
     // below; a second stamp at the same `now()` is harmless.
     this.beat(record);
     if (message.type === PERM_REQUEST) {
@@ -358,7 +358,7 @@ export class AgentManager {
     );
   }
 
-  /** Refresh an agent's activity freshness (D3-2): the child just emitted, so it
+  /** Refresh an agent's activity freshness: the child just emitted, so it
    *  is demonstrably alive right now. Display-only — the stamp never enters LLM
    *  context; a hung child simply stops advancing it. */
   private beat(record: AgentRecord): void {

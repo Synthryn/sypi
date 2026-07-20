@@ -212,7 +212,7 @@ describe("subagents agentdefs", () => {
       parseAgentDef('---\nname: boss\ndescription: d\ndelegate: "false"\n---\nlead', "boss")
         .delegate,
     ).toBe(false);
-    // T-127: the orchestrator is the one roster role granted delegate.
+    // the orchestrator is the one roster role granted delegate.
     expect(
       parseAgentDef(readFileSync(join(repoAgentsDir(), "orchestrator.md"), "utf8"), "orchestrator")
         .delegate,
@@ -447,12 +447,12 @@ describe("subagents tool + command", () => {
   });
 });
 
-// ── T-056: schema — effort + fallback chain ────────────────────────────────
+// ── schema — effort + fallback chain ────────────────────────────────
 
 const NOW = 1_000_000_000;
 
 describe("subagents schema", () => {
-  it("reuses the exact T-030 effort level set", () => {
+  it("reuses the exact effort level set", () => {
     expect(EFFORT_LEVELS).toEqual(["off", "minimal", "low", "medium", "high", "xhigh", "max"]);
   });
 
@@ -495,7 +495,7 @@ describe("subagents schema", () => {
   });
 });
 
-// ── T-057: auth detection + gating + fallback walk ─────────────────────────
+// ── auth detection + gating + fallback walk ─────────────────────────
 
 const CLAUDE_ONLY: AuthMap = {
   anthropic: { type: "oauth", access: "tok", refresh: "ref", expires: NOW + 60_000 },
@@ -582,7 +582,7 @@ describe("subagents auth", () => {
   });
 });
 
-// ── T-181: exhaustion cooldown registry ────────────────────────────────────
+// ── exhaustion cooldown registry ────────────────────────────────────
 
 describe("subagents exhaustion cooldown", () => {
   it("marks a provider cooling-down for 5 minutes, doubling per repeat", () => {
@@ -665,7 +665,7 @@ describe("subagents exhaustion cooldown", () => {
   });
 });
 
-// ── T-182: effort-decay in the fallback walk ───────────────────────────────
+// ── effort-decay in the fallback walk ───────────────────────────────
 
 describe("subagents effort-decay", () => {
   const CHAIN = [
@@ -726,7 +726,7 @@ describe("subagents effort-decay", () => {
   });
 });
 
-// ── T-059: roster seed, presets, store, reviewer rule ──────────────────────
+// ── roster seed, presets, store, reviewer rule ──────────────────────
 
 describe("subagents roster", () => {
   it("resolves the user aliases to concrete provider models", () => {
@@ -781,7 +781,7 @@ describe("subagents roster", () => {
     expect(preset.roles["debug-oracle"].model.model).toBe("deepseek/deepseek-v4-pro");
   });
 
-  it("persists edits per profile in its own subagents.json (T-031 pattern)", () => {
+  it("persists edits per profile in its own subagents.json (pattern)", () => {
     createHarness(); // temp PI_CODING_AGENT_DIR
     expect(subagentsStatePath().endsWith("subagents.json")).toBe(true);
     const before = readPrefs("personal");
@@ -1003,7 +1003,7 @@ describe("subagents roster", () => {
     expect(resolved).toContain('no available provider for agent "codebase-search"');
   });
 
-  it("never backstops the reviewer onto OpenRouter (cross-vendor holds — T-162)", () => {
+  it("never backstops the reviewer onto OpenRouter (cross-vendor holds)", () => {
     createHarness();
     const defs = rosterAgentDefs();
     const reviewer = resolveSpawnDef(defs.get("reviewer") as AgentDef, {
@@ -1016,9 +1016,9 @@ describe("subagents roster", () => {
   });
 });
 
-// ── T-060/T-080: role prompts (now the bodies of repo agents/*.md) ──────────
+// ── role prompts (now the bodies of repo agents/*.md) ──────────
 
-describe("subagents prompts (T-060, from repo agents/*.md)", () => {
+describe("subagents prompts (from repo agents/*.md)", () => {
   it("ships one caveman-compressed prompt per roster role", () => {
     createHarness();
     const defs = rosterAgentDefs();
@@ -1042,7 +1042,7 @@ describe("subagents prompts (T-060, from repo agents/*.md)", () => {
   });
 });
 
-// ── T-162: per-profile tools in frontmatter ─────────────────────────────────
+// ── per-profile tools in frontmatter ─────────────────────────────────
 
 describe("subagents per-profile tools", () => {
   it("parses the per-profile tools MAP (base + profile keys, each a full list)", () => {
@@ -1101,7 +1101,7 @@ describe("subagents per-profile tools", () => {
   });
 });
 
-// ── T-080: .md migration parity + override chain + malformed diagnostics ────
+// ── .md migration parity + override chain + malformed diagnostics ────
 
 const PARITY: Record<string, AgentDef> = {
   general: {
@@ -1449,7 +1449,7 @@ describe("subagents .md parity", () => {
   });
 });
 
-describe("subagents override chain (T-080, rewired to rosterDir() by T-106)", () => {
+describe("subagents override chain (rewired to rosterDir())", () => {
   it("rosterDir() .md shadows the repo role; project .md shadows the rosterDir() one", () => {
     const h = createHarness();
     // Baseline: the built-in repo reviewer role.
@@ -1496,7 +1496,7 @@ describe("subagents built-in agents dir", () => {
   });
 });
 
-describe("subagents roster seeding (T-106 — flagship user-editable roster)", () => {
+describe("subagents roster seeding (flagship user-editable roster)", () => {
   it("seeds all 14 bundled defs into rosterDir() on first run, byte-identical to the repo agents/*.md", () => {
     createHarness();
     expect(existsSync(rosterDir())).toBe(false);
@@ -1588,9 +1588,9 @@ describe("subagents roster seeding (T-106 — flagship user-editable roster)", (
   });
 });
 
-// ── T-139: seed-hash sidecar keeps unedited roster files in sync ─────────────
+// ── seed-hash sidecar keeps unedited roster files in sync ─────────────
 
-/** The general.md bundled before T-162 — its hash is a registered prior version. */
+/** The general.md bundled previously — its hash is a registered prior version. */
 const OLD_GENERAL_BODY = `---
 name: general
 description: "Talk through a decision or tradeoff out loud without changing code"
@@ -1758,7 +1758,7 @@ describe("subagents malformed defs", () => {
   });
 });
 
-// ── T-167: roster doctor (loud tool/profile validation) ─────────────────────
+// ── roster doctor (loud tool/profile validation) ─────────────────────
 
 const doctorDef = (tools: ToolsSpec): AgentDef => ({
   name: "g",
@@ -1881,7 +1881,7 @@ describe("subagents roster doctor", () => {
   });
 });
 
-// ── T-058: /roster UI editor ───────────────────────────────────────────────
+// ── /roster UI editor ───────────────────────────────────────────────
 
 function withRegistry(
   h: Harness,
@@ -1896,7 +1896,7 @@ function writeAuth(h: Harness, auth: AuthMap): void {
   writeFileSync(join(h.home, "auth.json"), JSON.stringify(auth));
 }
 
-describe("subagents roster editor (T-058, folded into /agents e — T-086)", () => {
+describe("subagents roster editor (folded into /agents e)", () => {
   it("renders the roster table text (non-interactive /agents fallback)", () => {
     createHarness();
     const text = rosterTableText("personal");
@@ -1924,7 +1924,7 @@ describe("subagents roster editor (T-058, folded into /agents e — T-086)", () 
     });
   });
 
-  it("edits a role's effort using the T-030 level set", async () => {
+  it("edits a role's effort using the level set", async () => {
     const h = createHarness();
     registerSubagents(h.pi, testWiring());
     h.queueSelect("planner — anthropic/claude-opus-4-8@high");
@@ -2065,7 +2065,7 @@ describe("subagents profile.subagents per-role overrides", () => {
   it("warns and falls back on a structurally bad override value", () => {
     createHarness();
     resetExtConfigWarnings();
-    writeSubagents("personal", { quick: { effort: "turbo" } }); // not a T-030 level
+    writeSubagents("personal", { quick: { effort: "turbo" } }); // not a level
     const warnings: string[] = [];
     resolveRoleOverrides("personal", {
       auth: {},
@@ -2382,8 +2382,8 @@ describe("subagents child invocation", () => {
         "openai-codex/gpt-5.6-sol",
         "--thinking",
         "high",
-        // T-128: allowlist-only — a tool-less def gets the read-only default
-        // (which never includes agent, so the T-122 gate holds).
+        // allowlist-only — a tool-less def gets the read-only default
+        // (which never includes agent, so the gate holds).
         "--tools",
         "read,grep,find,ls",
       ]);
@@ -2412,7 +2412,7 @@ describe("subagents child invocation", () => {
   });
 });
 
-// ── T-059: Fable 5 cost confirmation ────────────────────────────────────────
+// ── Fable 5 cost confirmation ────────────────────────────────────────
 
 function fableWiring(): SubagentWiring {
   const def: AgentDef = {
@@ -2461,7 +2461,7 @@ describe("subagents Fable 5 confirmation", () => {
   });
 });
 
-// ── T-067: child usage reporting (tokens/tps) back to the parent session ─────
+// ── child usage reporting (tokens/tps) back to the parent session ─────
 
 describe("subagents usage parsing", () => {
   it("extracts assistant usage from a JSON-mode line, ignores everything else", () => {
@@ -2652,7 +2652,7 @@ describe("subagents child usage stream", () => {
   });
 });
 
-// ── T-079: /ultracode session orchestration toggle ─────────────────────────
+// ── /ultracode session orchestration toggle ─────────────────────────
 
 interface ThinkingSpy {
   pi: ExtensionAPI;
@@ -2786,7 +2786,7 @@ describe("subagents ultracode", () => {
   });
 });
 
-// ── T-168: /agents editor edits a role's tools ─────────────────────────────
+// ── /agents editor edits a role's tools ─────────────────────────────
 
 const fmBody = (text: string): string => text.slice(text.indexOf("\n---\n"));
 const parseOutTools = (text: string, id: string): ToolsSpec | undefined =>
@@ -2849,8 +2849,6 @@ describe("rewriteToolsFrontmatter", () => {
     ).toBeUndefined();
   });
 
-  // ── T-176 ──────────────────────────────────────────────────────────────────
-
   it("keeps a flat list flat (no map) when a profile edit matches the base set", () => {
     const text = "---\nname: quick\ndescription: d\ntools: read, edit\n---\n\nBody.\n";
     // Editing under `work` but landing on the SAME names as the flat base must
@@ -2884,7 +2882,7 @@ describe("rewriteToolsFrontmatter", () => {
   });
 });
 
-/** A pickTools "save" outcome (T-176 discriminated result). */
+/** A pickTools "save" outcome (discriminated result). */
 const save = (tools: string[]): ToolsPickResult => ({ kind: "save", tools });
 
 describe("editRole tools row", () => {
@@ -3000,7 +2998,7 @@ describe("editRole tools row", () => {
     expect(readFileSync(join(rosterDir(), "reviewer.md"), "utf8")).toBe(before);
   });
 
-  // ── T-176: scope naming + base-edit path ──────────────────────────────────
+  // ── scope naming + base-edit path ──────────────────────────────────
 
   it("names the scope it saves to and offers the base jump from a profile pane", async () => {
     const h = createHarness();
@@ -3148,7 +3146,7 @@ describe("createToolsToggle", () => {
   });
 });
 
-// ── T-086: /agents picker + active-agent "become" ──────────────────────────
+// ── /agents picker + active-agent "become" ──────────────────────────
 
 /** Identity SelectListTheme so the picker renders without an initialized theme. */
 const FAKE_LIST_THEME: SelectListTheme = {
@@ -3256,7 +3254,7 @@ describe("subagents /agents picker", () => {
     registerSubagents(h.pi, wiring);
     await h.commands.get("agents")?.handler("", pickerCtx(h, { kind: "use", name: DEFAULT_AGENT }));
     expect(h.entries.find((e) => e.customType === ACTIVE_ENTRY)?.data).toEqual({ name: "general" });
-    // T-090: general is no longer special-cased out — its model+effort apply too.
+    // general is no longer special-cased out — its model+effort apply too.
     expect(applied).toEqual(["general"]);
   });
 
@@ -3381,7 +3379,7 @@ describe("subagents /agents picker", () => {
   });
 });
 
-// ── T-105: child↔parent channel — control protocol + escalation round-trip ──
+// ── child↔parent channel — control protocol + escalation round-trip ──
 
 describe("subagents child control protocol", () => {
   it("parses a permission-request line and a general message line", () => {
@@ -3541,7 +3539,7 @@ describe("subagents general child→parent messages", () => {
   });
 });
 
-// ── T-264: ambiguity escalation up the T-105 channel ─────────────────────────
+// ── ambiguity escalation up the channel ─────────────────────────────────
 
 describe("subagents parseMessageReply", () => {
   it("parses a well-formed parent answer file", () => {
@@ -3664,7 +3662,7 @@ describe("subagents createQuestionChannel", () => {
 });
 
 describe("subagents autoQuestionChannel", () => {
-  it("is absent without the T-105 channel markers (op:ask then fails closed)", () => {
+  it("is absent without the channel markers (op:ask then fails closed)", () => {
     expect(autoQuestionChannel({})).toBeUndefined();
     // Marker set but no reply dir ⇒ still no channel.
     expect(autoQuestionChannel({ JARDOPI_SUBAGENT_CHANNEL: "1" })).toBeUndefined();
@@ -3762,7 +3760,7 @@ describe("subagents child prompt ambiguity rule", () => {
   });
 });
 
-describe("subagents heartbeat freshness (T-142 / D3-2)", () => {
+describe("subagents heartbeat freshness", () => {
   it("seeds lastBeatAt at spawn and refreshes it on every child emission", async () => {
     let clock = 1000;
     const { manager, fire } = controlManager({ now: () => clock });
@@ -3887,7 +3885,7 @@ describe("subagents launchChild reply dir", () => {
   );
 });
 
-describe("subagents launchChild crash guard (T-142 / D2-1)", () => {
+describe("subagents launchChild crash guard", () => {
   // A child that exits before draining stdin breaks the write pipe (EPIPE). The
   // parent's stdin 'error' listener must swallow it — WITHOUT the guard the
   // unhandled stream error escapes the event loop and crashes the whole host
@@ -3963,7 +3961,7 @@ describe("subagents launchChild crash guard (T-142 / D2-1)", () => {
   });
 });
 
-// ── T-121: worktree lifecycle — opt-in isolate, merge/prune, cancel-prune ────
+// ── worktree lifecycle — opt-in isolate, merge/prune, cancel-prune ────
 
 function lifecycleDeps(): {
   deps: ManagerDeps;
@@ -4085,7 +4083,7 @@ describe("subagents worktree lifecycle", () => {
   });
 });
 
-// ── T-121: the REAL git merge/prune mechanics (unit fakes can't exercise git) ──
+// ── the REAL git merge/prune mechanics (unit fakes can't exercise git) ──
 
 function runGit(args: string[], cwd: string): void {
   execFileSync("git", args, { cwd, stdio: "ignore" });
@@ -4190,7 +4188,7 @@ describe("subagents worktree merge/prune — real git", () => {
       // No edits in the worktree.
       const result = await mergeWorktreeReal(isolatedRecord(wt), repo);
       expect(result.ok).toBe(true);
-      // T-130: the empty patch is reported honestly, never as a real merge.
+      // the empty patch is reported honestly, never as a real merge.
       expect(result.noop).toBe(true);
     } finally {
       rmSync(repo, { recursive: true, force: true });
@@ -4235,7 +4233,7 @@ describe("subagents worktree merge/prune — real git", () => {
   );
 });
 
-// ── T-127/T-128: delegate gate verified over the real bundled roster ─────────
+// ── delegate gate verified over the real bundled roster ─────────────
 
 /** The child's tool allowlist from its argv: the value after `--tools`, split. */
 function toolsOf(args: readonly string[]): string[] {
@@ -4307,7 +4305,7 @@ describe("delegate gate over the real roster", () => {
   });
 });
 
-// ── T-130: result capture, live summary, merge honesty, become allowlist ─────
+// ── result capture, live summary, merge honesty, become allowlist ─────
 
 describe("subagents allowedToolsFor", () => {
   it("shares childArgs semantics: declared list, default fallback, delegate gate", () => {
@@ -4613,7 +4611,7 @@ describe("subagents become applies the tool allowlist", () => {
   });
 });
 
-// ── T-136: lifecycle note cards in the chat transcript ───────────────────────
+// ── lifecycle note cards in the chat transcript ───────────────────────
 
 /** Cards captured off the fake pi's appendEntry — no live UI involved. */
 function cardsOf(h: Harness): AgentCard[] {
@@ -4915,7 +4913,7 @@ describe("subagents roster override keeps delegate (loadAllDefs)", () => {
   });
 });
 
-// ── T-178: a dying child says WHY (no more empty failed card) ────────────────
+// ── a dying child says WHY (no more empty failed card) ────────────────
 
 describe("subagents child failure reason", () => {
   it("names exit code + stderr tail, with a fixed note when stderr is silent", () => {
@@ -5013,7 +5011,7 @@ describe("subagents child failure reason", () => {
   });
 });
 
-// ── T-179: op:wait — block for a result instead of polling op:status ─────────
+// ── op:wait — block for a result instead of polling op:status ─────────
 
 /** A wiring whose child settles on an external `finish` trigger, driving the
  *  onFinish card the way realWiring does (for the blocking op:wait path). */
@@ -5161,7 +5159,7 @@ describe("subagents op:wait tool", () => {
   });
 });
 
-// ── T-180: the child prompt states its REAL tools, overriding stray notes ────
+// ── the child prompt states its REAL tools, overriding stray notes ────
 
 describe("subagents child prompt tool declaration", () => {
   it("declares the child's real allowlist and tells it to ignore other-tool notes", () => {
@@ -5205,7 +5203,7 @@ describe("subagents child prompt tool declaration", () => {
   });
 });
 
-// ── T-211 / T-212: batch collision preview + ticket↔worktree binding ─────────
+// ── batch collision preview + ticket↔worktree binding ─────────────────
 
 /** A minimal ordna-format task file; `files` becomes a frontmatter list scope. */
 function taskMd(id: string, files: readonly string[], body = ""): string {

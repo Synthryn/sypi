@@ -400,7 +400,7 @@ describe("jardopi-statusline pure rendering", () => {
   it("renders the active-agent span only when present", () => {
     const painted = paint(renderHud({ ...base, activeAgent: "reviewer" }, NOW, 240), markerStyle);
     expect(painted[0]).toContain(`«accent:${ICONS.agent} reviewer»`);
-    // T-090: any selected agent renders, including the neutral `general`.
+    // any selected agent renders, including the neutral `general`.
     const general = paint(renderHud({ ...base, activeAgent: "general" }, NOW, 240), markerStyle);
     expect(general[0]).toContain(`«accent:${ICONS.agent} general»`);
     // absent → no active-agent span on line 1
@@ -420,7 +420,7 @@ describe("jardopi-statusline pure rendering", () => {
     expect(WORKING_FRAME_TOKENS.length).toBeGreaterThan(1);
   });
 
-  // ── T-237 enhancement pack ────────────────────────────────────────────────
+  // ── enhancement pack ────────────────────────────────────────────────
 
   it("thresholdColor maps a percent against tunable warn/critical", () => {
     const t = { warn: 70, critical: 90 };
@@ -455,7 +455,7 @@ describe("jardopi-statusline pure rendering", () => {
     expect(usagePeak([])).toBeUndefined();
   });
 
-  it("extractHosts pulls hostnames only — never path/query/userinfo (T-237, secret-safe)", () => {
+  it("extractHosts pulls hostnames only — never path/query/userinfo (secret-safe)", () => {
     expect(extractHosts({ url: "https://api.github.com/repos?token=abc" })).toEqual([
       "api.github.com",
     ]);
@@ -514,7 +514,7 @@ describe("jardopi-statusline pure rendering", () => {
     });
   });
 
-  it("renders each T-237 segment, and drops each cleanly when its field is absent", () => {
+  it("renders each segment, and drops each cleanly when its field is absent", () => {
     const full: HudState = {
       ...base,
       usagePeak: 61,
@@ -533,7 +533,7 @@ describe("jardopi-statusline pure rendering", () => {
     expect(lines[1]).toContain(`${ICONS.egress} 3`); // egress host count
     expect(lines[1]).toContain("!api.new.com"); // first-seen host flagged
 
-    // base carries none of the T-237 fields → none of the segments render, and
+    // base carries none of the enhancement-pack fields → none of the segments render, and
     // the context cell stays in its bare (non-meter) form.
     const off = texts(renderHud(base, NOW, 400));
     expect(off[0]).not.toContain(ICONS.gauge);
@@ -1095,7 +1095,7 @@ function makeWorld(options?: { uiThemeName?: string; setThemeSuccess?: boolean }
   return world;
 }
 
-/** Write a profile whose `statusline` block carries the T-237 toggles and make it active. */
+/** Write a profile whose `statusline` block carries the enhancement toggles and make it active. */
 function activateStatuslineProfile(block: Record<string, unknown>): void {
   writeFileSync(profilePath("nite"), `${JSON.stringify({ statusline: block }, null, 2)}\n`);
   writeState({ activeProfile: "nite" });
@@ -1290,7 +1290,7 @@ describe("jardopi-statusline extension wiring", () => {
     const lines = world.footer()?.render(400) ?? [];
     expect(lines[0]).toContain("4000 tok/s"); // 2000 tokens / 0.5s
 
-    // T-170: streaming stops and the tracker's sample window lapses, but the
+    // streaming stops and the tracker's sample window lapses, but the
     // last rate is HELD on screen (not dropped on the spot) for TPS_HOLD_MS.
     vi.advanceTimersByTime(14_500); // tracker now idle; hold still inside its window
     const held = world.footer()?.render(400) ?? [];
@@ -1400,7 +1400,7 @@ describe("jardopi-statusline extension wiring", () => {
     expect(asset).not.toBe("hand-edited");
   });
 
-  // ── T-237 enhancement pack wiring ─────────────────────────────────────────
+  // ── enhancement pack wiring ─────────────────────────────────────────
 
   it("shows last-turn latency when the profile enables it", async () => {
     const world = makeWorld();
@@ -1514,7 +1514,7 @@ describe("jardopi-statusline extension wiring", () => {
     expect(lines[0]).toContain(`ctx ${bar(37)} 37%`);
   });
 
-  it("shows no T-237 segments under the default (unconfigured) profile", async () => {
+  it("shows no enhancement-pack segments under the default (unconfigured) profile", async () => {
     const world = makeWorld();
     statusline(world.pi as Parameters<typeof statusline>[0]);
     await world.emit("session_start", { type: "session_start", reason: "startup" });
@@ -1540,7 +1540,7 @@ describe("jardopi-statusline extension wiring", () => {
   });
 });
 
-// ── T-192: TPS + TTFT tempo ledger ──────────────────────────────────────────
+// ── TPS + TTFT tempo ledger ──────────────────────────────────────────
 
 /** Feed a synthetic update stream: one sample per (gapMs, cumulativeOutput). */
 function feed(
@@ -1657,7 +1657,7 @@ describe("tempo ledger", () => {
   });
 });
 
-// ── T-194: session token counter + cache-hit-rate ───────────────────────────
+// ── session token counter + cache-hit-rate ───────────────────────────
 
 describe("session counter + cache-hit", () => {
   const totals: SessionTotals = { input: 100, output: 40, cacheRead: 300, cacheWrite: 100 };

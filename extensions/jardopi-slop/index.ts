@@ -44,7 +44,7 @@ import { scan, shouldSkipPath } from "./scan.ts";
 
 const GIT_TIMEOUT_MS = 5000;
 
-/** Injected seams so the extension is testable without the host (T-095 model). */
+/** Injected seams so the extension is testable without the host. */
 export interface SlopDeps {
   /** Enumerate candidate files (absolute paths): whole repo, or diff vs HEAD. */
   listFiles(cwd: string, diff: boolean): Promise<string[]>;

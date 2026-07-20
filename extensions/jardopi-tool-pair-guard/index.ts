@@ -1,5 +1,5 @@
 /**
- * jardopi-tool-pair-guard — strip unpaired tool messages (PLAN ext #18).
+ * jardopi-tool-pair-guard — strip unpaired tool messages.
  *
  * Providers 400 on a broken tool pair in either direction:
  *   - a `toolResult` whose `toolCallId` has no originating assistant `toolCall`

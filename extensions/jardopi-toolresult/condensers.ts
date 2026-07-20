@@ -2,7 +2,7 @@
  * jardopi-toolresult/condensers — the per-tool prune rules.
  *
  * Concrete, deterministic condensers for the noisiest tools, each registered into
- * the T-213 registry as one more `Transform` — so a new noisy tool plugs in by
+ * the registry as one more `Transform` — so a new noisy tool plugs in by
  * adding a rule here, never by touching the single tool_result hook.
  *
  *   - `mcpTrim`      — verbose MCP JSON → its signal-bearing fields: envelope/

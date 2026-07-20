@@ -430,7 +430,7 @@ describe("per-tool condensers", () => {
   });
 });
 
-describe("T-214 / T-215 through the hook + unfold", () => {
+describe("file-skeleton + per-tool condensers through the hook + unfold", () => {
   it("a large TS read collapses to a skeleton and unfold restores the file", async () => {
     resetReadLedger();
     const h = createHarness();

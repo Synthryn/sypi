@@ -1,5 +1,5 @@
 /**
- * jardopi-toolresult — the tool_result rewrite seam (PLAN ext, T-213 foundation).
+ * jardopi-toolresult — the tool_result rewrite seam.
  *
  * One `tool_result` hook runs a registry of deterministic condensers over every
  * result's text (ANSI/noise scrub → empty-output sentinel → grep summary →
@@ -23,7 +23,7 @@ import { Type } from "typebox";
 import { condense } from "./registry.ts";
 import { retrieveOriginal, stashOriginal, stubPointer } from "./unfold.ts";
 
-/** The `unfold` tool params — one op today, extensible for T-214/T-215. */
+/** The `unfold` tool params — one op today, extensible. */
 const UNFOLD_PARAMS = Type.Object({
   op: Type.Literal("retrieve", {
     description: "Fetch the full, un-condensed original of a shortened tool result.",
