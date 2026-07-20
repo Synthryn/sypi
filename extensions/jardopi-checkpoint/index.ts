@@ -283,6 +283,21 @@ export function registerReviewCommands(pi: ExtensionAPI): void {
       return;
     }
     const parsed = parseReviewArgs(raw);
+    // Multiple refs but no "against" keyword → the whole string would be parsed
+    // as one (invalid) base ref, producing a confusing "branch not found" error.
+    // Catch it up front with a clear hint instead.
+    const rawTokens = raw
+      .trim()
+      .split(/\s+/)
+      .filter((token) => token !== "");
+    if (parsed.compare === undefined && rawTokens.length >= 2) {
+      ctx.ui.notify(
+        `${invocation}: multiple refs need the "${AGAINST}" keyword — did you mean: ` +
+          `/${invocation} ${rawTokens[0]} ${AGAINST} ${rawTokens.slice(1).join(" ")}?`,
+        "error",
+      );
+      return;
+    }
     let compare = parsed.compare;
     // No explicit target → open the branch picker (TUI only). Esc cancels.
     if (compare === undefined && raw.trim() === "" && ctx.mode === "tui" && ctx.hasUI) {

@@ -397,6 +397,14 @@ describe("jardopi-checkpoint /review", () => {
     expect(lastNote().message).toContain("base branch not found: nope");
   });
 
+  it("hints at the against keyword when given two refs without it", async () => {
+    await h.runCommand("review", "main feature");
+    expect(lastNote().level).toBe("error");
+    expect(lastNote().message).toContain('need the "against" keyword');
+    expect(lastNote().message).toContain("/review main against feature");
+    expect(h.sentMessages).toHaveLength(0);
+  });
+
   it("errors clearly outside a git repository", async () => {
     const nonRepo = mkdtempSync(join(tmpdir(), "jardopi-review-nonrepo-"));
     const h2 = createHarness({ cwd: nonRepo });
