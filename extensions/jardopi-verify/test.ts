@@ -287,12 +287,18 @@ describe("test-on-nonzero (T-219)", () => {
 
 describe("assertsSuccess", () => {
   it("recognizes positive claims", () => {
-    for (const t of ["all tests pass", "done", "the build succeeds", "✅ complete", "no errors"]) {
+    for (const t of [
+      "all tests pass",
+      "done",
+      "the build succeeds",
+      "\u2705 complete",
+      "no errors",
+    ]) {
       expect(assertsSuccess(t)).toBe(true);
     }
   });
   it("vetoes on failure admissions", () => {
-    for (const t of ["tests still fail", "not done yet", "❌ broken", "does not pass", ""]) {
+    for (const t of ["tests still fail", "not done yet", "\u274c broken", "does not pass", ""]) {
       expect(assertsSuccess(t)).toBe(false);
     }
   });
@@ -400,8 +406,8 @@ describe("buildReceipt", () => {
       ],
       filesChanged: ["src/a.ts"],
     });
-    expect(out).toContain("✓ npm run check  (exit 0)");
-    expect(out).toContain("✗ npm test  (exit 1)");
+    expect(out).toContain("ok npm run check  (exit 0)");
+    expect(out).toContain("FAIL npm test  (exit 1)");
     expect(out).toContain("files changed (1)");
   });
   it("is explicit about an empty ledger", () => {

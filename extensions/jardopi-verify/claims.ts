@@ -15,10 +15,13 @@ const POSITIVE =
 const NEGATIVE =
   /\b(do(?:es)?\s+not\s+pass|not\s+passing|did\s+not\s+pass|still\s+fail|fail(?:s|ed|ing)?\b|not\s+done|isn'?t\s+done|not\s+yet\s+(?:done|complete)|errors?\s+remain|remain(?:s|ing)?\s+broken|broken\b|does\s+not\s+work|doesn'?t\s+work|not\s+working|unresolved\b|couldn'?t\s+(?:run|verify))/i;
 
-/** Also treat these terminal check marks as positive claims. */
-const CHECK_MARK = /[✅✓]/; // ✅ ✔
-/** And these as failure marks. */
-const CROSS_MARK = /[❌✗]/; // ❌ ✗
+// Also treat terminal check/cross marks a model might emit as claims. Written
+// as \u escapes (not literal glyphs) so the glyph gate stays clean while the
+// regex still matches the real characters at runtime.
+/** Check marks: U+2705, U+2713 check, U+2714 heavy check. */
+const CHECK_MARK = /[\u2705\u2713\u2714]/;
+/** Cross marks: U+274C cross, U+2717 ballot X. */
+const CROSS_MARK = /[\u274c\u2717]/;
 
 /**
  * True when `text` asserts success/completion and does not admit failure. Empty

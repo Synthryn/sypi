@@ -284,7 +284,7 @@ export function registerVerify(pi: ExtensionAPI, deps: VerifyDeps = {}): void {
           if (rate.allow("donegate", nowMs)) {
             inject(
               DONE_GATE_TYPE,
-              `⚠ done-gate: your done-claim followed unverified edits, so the gate was re-run and FAILED (exit ${run.exitCode}). Fix these before claiming done:\n${failureDetail(run)}`,
+              `done-gate: your done-claim followed unverified edits, so the gate was re-run and FAILED (exit ${run.exitCode}). Fix these before claiming done:\n${failureDetail(run)}`,
               true,
             );
           }
@@ -328,7 +328,7 @@ export function registerVerify(pi: ExtensionAPI, deps: VerifyDeps = {}): void {
     const label = ledger.lastGateLabel() ?? "the last verification command";
     inject(
       TRIPWIRE_TYPE,
-      `⚠ verification tripwire: you asserted success, but \`${label}\` exited nonzero and has not been re-run green. Re-run it and fix the failure before claiming done — do not report success on a red gate.`,
+      `verification tripwire: you asserted success, but \`${label}\` exited nonzero and has not been re-run green. Re-run it and fix the failure before claiming done — do not report success on a red gate.`,
       true,
     );
   }
@@ -366,7 +366,7 @@ async function diagnoseChanged(
     for (const finding of fresh) blocks.push(renderFinding(source, finding));
   }
   if (blocks.length === 0) return undefined;
-  return `⚠ diagnostics after your edit (${blocks.length} new):\n${blocks.join("\n\n")}`;
+  return `diagnostics after your edit (${blocks.length} new):\n${blocks.join("\n\n")}`;
 }
 
 export default function (pi: ExtensionAPI): void {

@@ -11,7 +11,7 @@ const MAX_FILES = 20;
 
 function commandLine(label: string, exitCode: number | null): string {
   if (exitCode === null) return `  ? ${label}  (exit unknown)`;
-  const mark = exitCode === 0 ? "✓" : "✗";
+  const mark = exitCode === 0 ? "ok" : "FAIL";
   return `  ${mark} ${label}  (exit ${exitCode})`;
 }
 
