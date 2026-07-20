@@ -162,7 +162,7 @@ Restart every pi. Then in any session:
 - [ ] B6. Delegate gate — `» /agents`, Enter on **quick**, then:
 
   ```
-  » Spawn a subagent to summarize PLAN.md.
+  » Spawn a subagent to summarize CLAUDE.md.
   ```
 
   Friendly refusal naming the tools quick DOES have — no crash, no spawn.

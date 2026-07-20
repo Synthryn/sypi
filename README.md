@@ -2,7 +2,7 @@
 
 My personal [Pi](https://pi.dev) coding-agent setup, built as independent Pi extensions — stone by stone.
 
-**Principle:** I rebuild features _my way_. I never install or import someone else's extension; I reference their source for behavior and use Pi's own platform APIs. See [`PLAN.md`](./PLAN.md).
+**Principle:** I rebuild features _my way_. I never install or import someone else's extension; I build on Pi's own platform APIs. See [`CLAUDE.md`](./CLAUDE.md) for the design laws.
 
 jardopi is a standard **Pi package** — one repo bundling 34 extensions plus the `maple` theme, declared in [`package.json`](./package.json) under the `pi` key. Pi handles install, dependency `npm install`, updates, and loading. There is no jardopi CLI.
 
@@ -68,13 +68,13 @@ Then remove the old bookkeeping key from `~/.pi/agent/settings.json` (the `"jard
 
 ## Layout
 
-| Path                                                 | What                                                                                                      |
-| ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| [`PLAN.md`](./PLAN.md)                               | The master build plan — design laws, storage model, `jardopi-core`, and every extension spec. Start here. |
-| [`docs/`](./docs/README.md)                          | User-facing config/usage docs — install, profiles, permissions, agents, atlassian, and more.              |
-| [`package.json`](./package.json)                     | The Pi package manifest (`pi.extensions` = the install list, `pi.themes` = `maple`).                      |
-| [`docs/extensions-map.md`](./docs/extensions-map.md) | Per-extension tier + core-module map (the retired `extensions.json` metadata).                            |
-| `core/`, `extensions/`                               | The shared library and the 34 extensions.                                                                 |
-| `extensions/jardopi-tasks/`                          | An ordna-format task engine (byte-compatible file backend), exposed as the `tasks` tool + `/tasks`.       |
+| Path                                                 | What                                                                                                |
+| ---------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| [`CLAUDE.md`](./CLAUDE.md)                           | Design laws (L1–L10), storage model, and repo conventions. Start here.                              |
+| [`docs/`](./docs/README.md)                          | User-facing config/usage docs — install, profiles, permissions, agents, atlassian, and more.        |
+| [`package.json`](./package.json)                     | The Pi package manifest (`pi.extensions` = the install list, `pi.themes` = `maple`).                |
+| [`docs/extensions-map.md`](./docs/extensions-map.md) | Per-extension tier + core-module map (the retired `extensions.json` metadata).                      |
+| `core/`, `extensions/`                               | The shared library and the 34 extensions.                                                           |
+| `extensions/jardopi-tasks/`                          | An ordna-format task engine (byte-compatible file backend), exposed as the `tasks` tool + `/tasks`. |
 
-_Private. MIT._
+_Licensed under the GNU GPL v2._

@@ -1,6 +1,6 @@
 # jardopi docs
 
-User-facing config/usage docs, as the code actually behaves. `PLAN.md` (repo root) is
+User-facing config/usage docs, as the code actually behaves. `CLAUDE.md` (repo root) is
 the build spec — read it for design laws and internals. These pages are the "how do I
 use it" companion.
 
@@ -16,4 +16,4 @@ use it" companion.
 - [`extras.md`](./extras.md) — brief usage for skills, effort, memory, statusline, MCP.
 - [`extensions-map.md`](./extensions-map.md) — per-extension tier + core-module reference.
 
-For the full extension catalog and design laws, see [`../PLAN.md`](../PLAN.md).
+For the full extension catalog and design laws, see [`../CLAUDE.md`](../CLAUDE.md).
