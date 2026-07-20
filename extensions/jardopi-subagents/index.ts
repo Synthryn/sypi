@@ -1250,7 +1250,8 @@ function renderRecord(record: AgentRecord): string {
 // hand off `blocked` naming the open question — the ask-never-assume house rule.
 const ASK_NO_PARENT =
   "UNRESOLVED — you have no parent to ask (you are the top-level agent). Do NOT guess: " +
-  "put the clarifying question to the user directly (the ask_user tool) before proceeding.";
+  "you are talking to the user directly, so put the clarifying question to them in your reply " +
+  "before proceeding (use whatever ask-the-user tool your host offers if one exists).";
 const ASK_TIMED_OUT =
   "UNRESOLVED — your parent did not answer in time. Do NOT guess or assume a default. Stop this " +
   "ambiguous path and end your run with a `blocked` handoff naming the open question.";

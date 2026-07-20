@@ -3577,7 +3577,8 @@ describe("subagents op:ask tool (T-264)", () => {
     registerSubagents(h.pi, askWiring()); // no ask channel — nobody to escalate to
     const result = await h.callTool("agent", { op: "ask", question: "which option?" });
     expect(result.content[0]?.text).toContain("UNRESOLVED");
-    expect(result.content[0]?.text).toContain("ask_user");
+    // Tool-agnostic: directs the model to the user, never names a possibly-absent tool.
+    expect(result.content[0]?.text).toContain("the user directly");
   });
 
   it("requires a question", async () => {
