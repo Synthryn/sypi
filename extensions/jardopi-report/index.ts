@@ -151,7 +151,7 @@ export function registerReport(pi: ExtensionAPI, deps: ReportDeps): void {
           );
           return;
         }
-        // T-089-style anchoring: `overlay:false` places the board in place of
+        // `overlay:false` places the board in place of
         // the editor, like native `/model`, instead of a centered floating pane.
         const action = await ctx.ui.custom<ReportBoardAction | undefined>(
           (_tui, _theme, _keybindings, done) =>

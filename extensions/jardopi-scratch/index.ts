@@ -1,5 +1,5 @@
 /**
- * jardopi-scratch — a per-session throwaway workspace (PLAN ext, L2/L3).
+ * jardopi-scratch — a per-session throwaway workspace (L2/L3).
  *
  * Pi has no built-in scratchpad. This gives the agent one
  * directory, OUTSIDE any repo, for intermediate/scratch files:

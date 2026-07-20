@@ -1,6 +1,6 @@
 /**
  * jardopi-prompt — system prompt assembly, per-model presets, rules injection
- * (PLAN ext #6, G1/G2/G5, L4).
+ * (L4).
  *
  * before_agent_start: append the jardopi base block (identity, intent gate,
  * exploration/verification discipline, and the forced caveman-ultra style
@@ -14,7 +14,7 @@ import { dirname, extname, join, parse } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { CAVEMAN_ULTRA } from "../../core/index.ts";
 
-/** G1 components a–e,g,h (f — tool reference — omitted; the tool set is minimal). */
+/** Base prompt; the tool-reference section is omitted — the tool set is minimal. */
 const BASE_PROMPT = `# jardopi base
 
 ## Identity
@@ -39,7 +39,7 @@ Never write agent/tool state into the user's repo. Confirm irreversible/outward 
 
 ${CAVEMAN_ULTRA}`;
 
-/** G2 — per-model-family presets layered over the base. */
+/** Per-model-family presets layered over the base. */
 const PRESETS: Array<{ match: RegExp; preset: string }> = [
   {
     match: /opus|sonnet|claude/i,

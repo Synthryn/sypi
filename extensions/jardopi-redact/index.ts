@@ -1,20 +1,19 @@
 /**
- * jardopi-redact — read secrets, mask their VALUES before the model sees them
- * (PLAN ext #13, Decision4 SEC1-6).
+ * jardopi-redact — read secrets, mask their VALUES before the model sees them.
  *
  * Flow:
  *  1. tool_result — mask secret-shaped values in Read/cat output with core's
- *     deterministic shape-preserving fakes (SEC2). The model sees structure
- *     (which keys exist) but never a real literal (SEC4, one-way).
- *  2. A session-only fake→real map is accumulated (SEC2 note). It is NEVER
+ *     deterministic shape-preserving fakes. The model sees structure
+ *     (which keys exist) but never a real literal (one-way).
+ *  2. A session-only fake→real map is accumulated. It is NEVER
  *     persisted and NEVER placed in model context — no reveal tool exists.
  *  3. tool_call on bash — (a) load real KEY=VALUE pairs from the project's
  *     .env into the command's env so `$GOOGLE_API_KEY` resolves to the REAL
- *     key at exec time (SEC4); (b) swap any pasted fake literal back to its
+ *     key at exec time; (b) swap any pasted fake literal back to its
  *     real value at exec time only (the guardrail), so a curl works whether
  *     the model used `$VAR` or accidentally pasted the fake.
  *
- * Permissions passes secret files through to us (SEC5); we own the masking.
+ * Permissions passes secret files through to us; we own the masking.
  */
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
@@ -136,7 +135,7 @@ function wrapMarkers(
 }
 
 /**
- * Entropy secondary signal (T-252, gitleaks-style). core's `maskContent` catches
+ * Entropy secondary signal. core's `maskContent` catches
  * named-pattern and secret-key values; this catches the residue — a bare
  * high-entropy token with no secret-shaped key and no known prefix. The bar sits
  * deliberately above hex/decimal: a 40-char hex hash tops out at 4 bits/char, so
@@ -197,7 +196,7 @@ export class SecretMemory {
 }
 
 /**
- * Known-safe suppressions (T-252, lower priority). `values` are exact literals;
+ * Known-safe suppressions (lower priority). `values` are exact literals;
  * `patterns` are RegExp sources tested against the whole candidate. An allowlisted
  * value is never masked and is never entered into secret memory, so it also never
  * arms a later recurrence mask — the allowlist is authoritative over every signal.
@@ -306,7 +305,7 @@ function maskSecondary(
 /**
  * Mask secret VALUES in every TEXT block while passing NON-text blocks (image,
  * etc.) through unchanged and in order. Never flatten the content — image blocks
- * must survive redaction intact (T-154 / D2-11).
+ * must survive redaction intact.
  */
 function redactBlocks(content: unknown, memory: SecretMemory, allow: Allowlist): RedactedBlocks {
   const blocks: unknown[] =
@@ -375,7 +374,7 @@ export default function (pi: ExtensionAPI): void {
     if (!hadText) return undefined;
 
     // Mask when the file is a known secret store OR any secret-shaped value
-    // appears in the content (layered detection, SEC3).
+    // appears in the content (layered detection).
     const isSecretPath = path !== undefined && isSecretFile(path);
     if (map.size === 0 && !isSecretPath) return undefined;
     vault.ingest(map);

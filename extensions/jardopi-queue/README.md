@@ -1,6 +1,6 @@
 # jardopi-queue
 
-A type-while-working queue, built the jardopi way (T-195, two-lane steer T-242). While the agent is streaming you can keep typing, and an armed queue captures that input into two FIFO lanes instead of the host's native queue:
+A type-while-working queue, built the jardopi way with a two-lane steer. While the agent is streaming you can keep typing, and an armed queue captures that input into two FIFO lanes instead of the host's native queue:
 
 - **steer / interrupt** — lands at the next **tool boundary** (`tool_result`), between a tool finishing and the next LLM call, mid-run and without killing the turn. `turn_end` and `agent_settled` are fail-safe flushes so a turn that ends with no further tools still drains promptly.
 - **follow-up / queue** — waits until the whole run settles (`agent_settled`).

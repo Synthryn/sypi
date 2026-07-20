@@ -1,5 +1,5 @@
 /**
- * jardopi-sessions — session-lifecycle commands + auto-naming (PLAN ext #25, J-α).
+ * jardopi-sessions — session-lifecycle commands + auto-naming.
  *
  * `/history` lists this project's prior session files (most-recent first) on a
  * Convention-A board and resumes the chosen one via Pi's native session switch.

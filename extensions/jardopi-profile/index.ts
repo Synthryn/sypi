@@ -1,9 +1,8 @@
 /**
- * jardopi-profile — active-context switcher + profile editor (PLAN Part 5,
- * extension #1; T-085 "home base").
+ * jardopi-profile — active-context switcher + profile editor (the "home base").
  *
  * Bare `/profile` opens a navigable picker anchored like native `/model`
- * (T-089: `ctx.ui.custom({overlay:false})`, in place of the editor — not a
+ * (`ctx.ui.custom({overlay:false})`, in place of the editor — not a
  * centered floating pane): every profile with a one-line theme/provider hint,
  * the active one preselected and marked `*`. Selecting a profile opens an
  * EDITOR (same mechanism) whose rows drill into sub-pickers — extensions
@@ -127,7 +126,7 @@ export function createProfilePicker(
 }
 
 /**
- * Show a SelectList anchored like native `/model` (T-089: `overlay:false` —
+ * Show a SelectList anchored like native `/model` (`overlay:false` —
  * in place of the editor, not a centered floating pane) and resolve the
  * chosen value (undefined on Esc).
  */
@@ -143,7 +142,7 @@ async function pickOverlay(
   );
 }
 
-// ── extension gating (T-085 enforcement) ────────────────────────────────────
+// ── extension gating ─────────────────────────────────────────────────────────
 
 /** Root of the jardopi package this extension is running from. */
 const PACKAGE_ROOT = resolve(fileURLToPath(new URL("../..", import.meta.url)));
@@ -264,7 +263,7 @@ export async function syncExtensionGate(cwd: string): Promise<boolean> {
  * Re-apply the active profile. The extension set and MCP servers cannot
  * hot-apply — Pi resolves extensions from settings only at (re)load, and
  * jardopi-mcp connects on session_start — so this syncs the extension gate
- * and then does a clean `ctx.reload()` (documented T-085 behavior; the reload
+ * and then does a clean `ctx.reload()` (the reload
  * fires session_shutdown + session_start(reason:"reload"), re-running every
  * domain). Hot domains (theme, effort) also follow `onProfileChange` directly.
  */
@@ -765,8 +764,7 @@ async function editProfile(name: string, ctx: ExtensionCommandContext): Promise<
 }
 
 /**
- * First-run profiles, seeded on session start (T-081 self-seeding; formerly the
- * `jardopi install` CLI wrote these). Each is minimal — every field falls back
+ * First-run profiles, seeded on session start. Each is minimal — every field falls back
  * to a default when absent — so a maximal profile stays a deliberate edit.
  */
 const SEED_PROFILES: Record<string, Omit<Profile, "name">> = {
@@ -794,7 +792,7 @@ export function seedProfiles(): void {
   }
   // Set the active profile only on a GENUINE first run: activeProfile unset AND
   // no state.json on disk. A present-but-unreadable state.json (torn write,
-  // corruption) must never be "seeded" over — that was the T-161 silent
+  // corruption) must never be "seeded" over — that would cause a silent
   // work→default profile switch. Core's readState keeps a last-known-good
   // cache for transient failures; here we just refuse to write the default
   // when a state file exists that we couldn't read.

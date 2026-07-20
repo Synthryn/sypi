@@ -1,7 +1,7 @@
 /**
  * jardopi-sandbox/config — the two-axis sandbox control read off the profile.
  *
- * One profile field, `sandbox`, composes two orthogonal axes (the Codex shape):
+ * One profile field, `sandbox`, composes two orthogonal axes:
  *   - sandbox-mode (`mode`): the filesystem boundary — `off` | `shadow` | `enforce`.
  *   - approval-policy (`approval`): when a flagged command escalates to the human
  *     — `never` | `on-request` | `untrusted`.

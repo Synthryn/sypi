@@ -10,7 +10,7 @@ bash command in place through the same seam jardopi-rtk uses to proxy commands
 change what bash runs. On Windows/Linux the extension registers nothing and is a
 complete no-op; with no `sandbox` field in the profile it is inert (opt-in).
 
-## Profile field (two axes, Codex shape)
+## Profile field (two axes)
 
 One field, `sandbox`, composes two orthogonal axes plus a write allowlist:
 

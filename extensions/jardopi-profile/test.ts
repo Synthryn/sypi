@@ -193,7 +193,6 @@ describe("jardopi-profile", () => {
   });
 });
 
-// Formerly the `jardopi install` CLI seeded these (ported here per T-081).
 describe("jardopi-profile seeding (session_start)", () => {
   it("seeds personal/work profiles + state.json on first session", async () => {
     const h = createHarness();
@@ -271,7 +270,7 @@ describe("profile schema", () => {
   });
 });
 
-describe("extension gate (T-085 enforcement)", () => {
+describe("extension gate", () => {
   it("enumerates the package's extensions and computes the disabled set", () => {
     const known = knownExtensions();
     expect(known).toContain("jardopi-profile");
