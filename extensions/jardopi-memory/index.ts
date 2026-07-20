@@ -34,6 +34,16 @@ import {
   type MessageLike as CaptureMessage,
 } from "./capture.ts";
 import {
+  commandKey,
+  errorSnippet,
+  type FailureEvent,
+  FailureStore,
+  formatFailureHint,
+  hashCommand,
+  MAX_EVENTS,
+  pairFailures,
+} from "./failures.ts";
+import {
   acquireDreamLock,
   DREAM_MIN_HOURS,
   DREAM_MIN_SESSIONS,
@@ -69,6 +79,8 @@ export const CANDIDATE_POOL = 24;
 export const MEMORY_MARKER = "⟦jardopi-memory⟧";
 /** Session-entry customType for the post-compaction re-search injection (T-201). */
 export const RESEARCH_TYPE = "jardopi.memory.research";
+/** Message customType for an injected failure-recurrence hint (T-222). */
+export const FAILURE_HINT_TYPE = "jardopi.memory.failure";
 /** How many recent notes bare `/memory` lists. */
 export const LIST_LIMIT = 10;
 /** Result cap for `/memory <query>` (matches the tool's search default). */
@@ -444,12 +456,95 @@ function wireDream(pi: ExtensionAPI, getDeps: () => Promise<MemoryDeps>, dream: 
   });
 }
 
+/**
+ * Failure-memory wiring (T-222). Injected so tests drive a controlled clock and a
+ * temp-path store. Always wired — standing cost is ~0 and no LLM is involved: a
+ * `tool_result` hook logs each call, a boundary pairs failures with the fix that
+ * followed and persists terse lessons, and a `tool_call` hook injects one short
+ * hint when a known-bad command recurs (never blocks). `now` seams the clock.
+ */
+export interface FailureConfig {
+  store: FailureStore;
+  now?: () => number;
+}
+
+function wireFailures(pi: ExtensionAPI, failures: FailureConfig): void {
+  const now = failures.now ?? Date.now;
+  const { store } = failures;
+  let events: FailureEvent[] = [];
+  let seq = 0;
+  // Hint each known-bad hash at most once per session, so a stubborn re-run is
+  // reminded once, not spammed.
+  const hinted = new Set<string>();
+
+  // Log every tool result (zero LLM cost — a normalize + sha256 + push). Failures
+  // carry a terse error snippet; successes are the fix candidates for pairing.
+  pi.on("tool_result", (event, _ctx) => {
+    try {
+      const key = commandKey(event.toolName, event.input);
+      const seqNo = seq;
+      seq += 1;
+      events.push({
+        toolName: event.toolName,
+        key,
+        hash: hashCommand(key),
+        isError: event.isError,
+        error: event.isError ? errorSnippet(event.content) : "",
+        seq: seqNo,
+      });
+      if (events.length > MAX_EVENTS) events = events.slice(-MAX_EVENTS);
+    } catch {
+      // Best-effort bookkeeping — never disturb a tool result.
+    }
+    return undefined;
+  });
+
+  // Inject a hint ONLY when the proposed command's hash is a known past failure.
+  pi.on("tool_call", (event, ctx) => {
+    try {
+      const hash = hashCommand(commandKey(event.toolName, event.input));
+      if (hinted.has(hash)) return undefined;
+      const lesson = store.lookup(projectSlug(ctx.cwd), hash);
+      if (lesson === undefined) return undefined; // novel command — inject nothing
+      hinted.add(hash);
+      pi.sendMessage({
+        customType: FAILURE_HINT_TYPE,
+        content: formatFailureHint(lesson),
+        display: false,
+        details: undefined,
+      });
+    } catch {
+      // Best-effort — a hint must never block or break a tool call.
+    }
+    return undefined; // never block execution
+  });
+
+  // Pair + persist at the boundary the capture pass already owns. `unpaired`
+  // failures are re-seeded so a fix that lands after a compaction still pairs.
+  const flush = (cwd: string): void => {
+    try {
+      const { lessons, unpaired } = pairFailures(events);
+      events = unpaired;
+      store.record(projectSlug(cwd), lessons, now());
+    } catch {
+      // Best-effort — failure memory must never break a boundary.
+    }
+  };
+  pi.on("session_before_compact", (_event, ctx) => {
+    flush(ctx.cwd);
+  });
+  pi.on("session_shutdown", (_event, ctx) => {
+    flush(ctx.cwd);
+  });
+}
+
 /** Wire the `memory` tool + `/memory` command + context hook onto Pi, using injected deps. */
 export function registerMemory(
   pi: ExtensionAPI,
   getDeps: () => Promise<MemoryDeps>,
   capture?: CaptureConfig,
   dream?: DreamConfig,
+  failures?: FailureConfig,
 ): void {
   pi.registerTool({
     name: "memory",
@@ -618,6 +713,12 @@ export function registerMemory(
   if (capture !== undefined) wireCapture(pi, getDeps, capture);
   // Dream consolidation is opt-in; only wire the boundary hook when configured (T-200).
   if (dream !== undefined) wireDream(pi, getDeps, dream);
+  // Failure memory (T-222) is always on — ~0 standing cost, no LLM. Tests inject a
+  // temp-path store + clock; production defaults to the shared memory dir (L3).
+  wireFailures(
+    pi,
+    failures ?? { store: new FailureStore(join(stateDir("memory"), "failures.json")) },
+  );
 }
 
 let cached: Promise<MemoryDeps> | undefined;

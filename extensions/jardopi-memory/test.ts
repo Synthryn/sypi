@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { initTheme } from "@earendil-works/pi-coding-agent";
 import type { SelectItem, SelectListTheme } from "@earendil-works/pi-tui";
-import { stateDir, writeProfile } from "../../core/index.ts";
+import { projectSlug, stateDir, writeProfile } from "../../core/index.ts";
 import { createHarness, type Harness } from "../../test/harness.ts";
 import {
   BOARD_HINT,
@@ -31,10 +31,20 @@ import {
   releaseDreamLock,
   writeDreamState,
 } from "./dream.ts";
+import {
+  commandKey,
+  type FailureEvent,
+  FAILURE_MARKER,
+  FailureStore,
+  formatFailureHint,
+  hashCommand,
+  pairFailures,
+} from "./failures.ts";
 import { BGE_SMALL_DIM, hashEmbedder } from "./embed.ts";
 import { rankHybrid } from "./score.ts";
 import { GLOBAL_NAMESPACE, InMemoryStore, type SearchHit, SqliteVecStore } from "./store.ts";
 import extension, {
+  FAILURE_HINT_TYPE,
   formatInjection,
   lastUserText,
   LIST_LIMIT,
@@ -945,13 +955,14 @@ describe("jardopi-memory capture — boundary hooks", () => {
     expect(opList(deps, "/repo/app", 10)).toHaveLength(0);
   });
 
-  it("without a capture config, boundary hooks are simply absent", async () => {
+  it("without a capture config, capture's boundary hooks are absent", async () => {
     const h = createHarness({ cwd: "/repo/app" });
     registerMemory(h.pi, async () => memDeps());
-    // Emitting the boundary must not throw and must store nothing.
+    // Capture is unwired; failure memory (T-222) always wires a boundary flush,
+    // but with no observed failures it stores nothing and returns a bare no-op.
     await expect(
       h.emit("session_shutdown", { type: "session_shutdown", reason: "quit" }),
-    ).resolves.toEqual([]);
+    ).resolves.toEqual([undefined]);
   });
 });
 
@@ -1202,5 +1213,207 @@ describe("jardopi-memory dream — boundary wiring", () => {
     expect(calls).toHaveLength(0);
     // The store is untouched (both originals remain).
     expect(opList(deps, "/repo/app", 10)).toHaveLength(2);
+  });
+});
+
+// ── T-222: failure memory (isError→fix pairing, inject on recurrence) ────────
+
+function failEvent(
+  toolName: string,
+  key: string,
+  isError: boolean,
+  error: string,
+  seq: number,
+): FailureEvent {
+  return { toolName, key, hash: hashCommand(key), isError, error, seq };
+}
+
+describe("jardopi-memory failures — command keying (T-222)", () => {
+  it("keys bash on its normalized command and is argument-order-stable elsewhere", () => {
+    expect(commandKey("bash", { command: "npm   run   build" })).toBe("bash npm run build");
+    const a = commandKey("read", { path: "/a", limit: 5 });
+    const b = commandKey("read", { limit: 5, path: "/a" });
+    expect(a).toBe(b);
+    expect(hashCommand(a)).toBe(hashCommand(b));
+    // A one-char typo hashes to a distinct key.
+    expect(hashCommand(commandKey("bash", { command: "npm run buld" }))).not.toBe(
+      hashCommand(commandKey("bash", { command: "npm run build" })),
+    );
+  });
+});
+
+describe("jardopi-memory failures — pairing (T-222)", () => {
+  it("pairs a failed command with the next successful same-tool call", () => {
+    const { lessons, unpaired } = pairFailures([
+      failEvent("bash", "bash npm run buld", true, "command not found: buld", 0),
+      failEvent("bash", "bash npm run build", false, "", 1),
+    ]);
+    expect(lessons).toHaveLength(1);
+    expect(lessons[0]?.command).toBe("bash npm run buld");
+    expect(lessons[0]?.fix).toBe("bash npm run build");
+    expect(lessons[0]?.error).toContain("command not found");
+    expect(unpaired).toHaveLength(0);
+  });
+
+  it("leaves an unfixed failure unpaired and never pairs across tools", () => {
+    const { lessons, unpaired } = pairFailures([
+      failEvent("bash", "bash flaky", true, "boom", 0),
+      failEvent("read", 'read {"path":"/x"}', false, "", 1),
+    ]);
+    expect(lessons).toHaveLength(0);
+    expect(unpaired).toHaveLength(1);
+    expect(unpaired[0]?.key).toBe("bash flaky");
+  });
+});
+
+describe("jardopi-memory failures — hint rendering (T-222)", () => {
+  it("is terse and names both the failing command and the fix", () => {
+    const hint = formatFailureHint({
+      hash: "h",
+      namespace: "app",
+      command: "bash npm run buld",
+      error: "command not found",
+      fix: "bash npm run build",
+      createdAt: 0,
+      updatedAt: 0,
+      count: 1,
+    });
+    expect(hint).toContain(FAILURE_MARKER);
+    expect(hint).toContain("npm run buld");
+    expect(hint).toContain("npm run build");
+    expect(hint.length).toBeLessThan(240);
+  });
+});
+
+describe("jardopi-memory FailureStore (T-222)", () => {
+  let dir: string;
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("records, recalls by hash, namespaces, reinforces, and persists across reopen", () => {
+    dir = mkdtempSync(join(tmpdir(), "jardopi-fail-"));
+    const path = join(dir, "failures.json");
+    const store = new FailureStore(path);
+    const key = commandKey("bash", { command: "npm run buld" });
+    const hash = hashCommand(key);
+    const paired = [{ hash, command: key, error: "not found", fix: "bash npm run build" }];
+
+    store.record("app", paired, 1000);
+    expect(store.lookup("app", hash)?.fix).toBe("bash npm run build");
+    expect(store.lookup("app", hash)?.count).toBe(1);
+    // A lesson only fires under the project it was learned in.
+    expect(store.lookup("other", hash)).toBeUndefined();
+
+    // A repeat reinforces (count bumps) rather than duplicating.
+    store.record("app", paired, 2000);
+    expect(store.lookup("app", hash)?.count).toBe(2);
+    expect(store.list("app")).toHaveLength(1);
+
+    // Persists to disk — a fresh store over the same file recalls it.
+    const reopened = new FailureStore(path);
+    expect(reopened.lookup("app", hash)?.command).toBe(key);
+  });
+
+  it("treats a corrupt file as an empty store", () => {
+    dir = mkdtempSync(join(tmpdir(), "jardopi-fail-"));
+    const path = join(dir, "failures.json");
+    writeFileSync(path, "{ not valid json", "utf8");
+    expect(new FailureStore(path).list("app")).toHaveLength(0);
+  });
+});
+
+describe("jardopi-memory failures — wiring (T-222)", () => {
+  let dir: string;
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("boundary pairs an errored tool call with its fix and stores a terse lesson", async () => {
+    dir = mkdtempSync(join(tmpdir(), "jardopi-fail-"));
+    const store = new FailureStore(join(dir, "failures.json"));
+    const h = createHarness({ cwd: "/repo/app" });
+    registerMemory(h.pi, async () => memDeps(), undefined, undefined, { store, now: () => 5000 });
+
+    await h.emitToolResult({
+      toolName: "bash",
+      toolCallId: "c1",
+      input: { command: "npm run buld" },
+      content: [{ type: "text", text: "command not found: buld" }],
+      isError: true,
+    });
+    await h.emitToolResult({
+      toolName: "bash",
+      toolCallId: "c2",
+      input: { command: "npm run build" },
+      content: [{ type: "text", text: "built ok" }],
+      isError: false,
+    });
+    await h.emit("session_shutdown", { type: "session_shutdown", reason: "quit" });
+
+    const lessons = store.list(projectSlug("/repo/app"));
+    expect(lessons).toHaveLength(1);
+    expect(lessons[0]?.command).toBe("bash npm run buld");
+    expect(lessons[0]?.fix).toBe("bash npm run build");
+    expect(lessons[0]?.error).toContain("command not found");
+    expect(lessons[0]?.createdAt).toBe(5000);
+  });
+
+  it("injects a terse hint only when a known-bad command recurs; a novel one injects nothing", async () => {
+    dir = mkdtempSync(join(tmpdir(), "jardopi-fail-"));
+    const store = new FailureStore(join(dir, "failures.json"));
+    // A lesson learned in a prior session.
+    const key = commandKey("bash", { command: "npm run buld" });
+    store.record(
+      projectSlug("/repo/app"),
+      [{ hash: hashCommand(key), command: key, error: "not found", fix: "bash npm run build" }],
+      1000,
+    );
+
+    const h = createHarness({ cwd: "/repo/app" });
+    registerMemory(h.pi, async () => memDeps(), undefined, undefined, { store });
+
+    // A command the store has never seen → no injection.
+    await h.emitToolCall({ toolName: "bash", toolCallId: "n1", input: { command: "ls -la" } });
+    expect(h.sentMessages).toHaveLength(0);
+
+    // The known-bad command recurs → exactly one terse hint, naming the fix.
+    await h.emitToolCall({
+      toolName: "bash",
+      toolCallId: "n2",
+      input: { command: "npm run buld" },
+    });
+    expect(h.sentMessages).toHaveLength(1);
+    const msg = h.sentMessages[0];
+    expect(msg?.customType).toBe(FAILURE_HINT_TYPE);
+    expect(String(msg?.content)).toContain(FAILURE_MARKER);
+    expect(String(msg?.content)).toContain("npm run build");
+
+    // Re-running it again this session does not re-spam.
+    await h.emitToolCall({
+      toolName: "bash",
+      toolCallId: "n3",
+      input: { command: "npm run buld" },
+    });
+    expect(h.sentMessages).toHaveLength(1);
+  });
+
+  it("never blocks a tool call, even a known-bad one", async () => {
+    dir = mkdtempSync(join(tmpdir(), "jardopi-fail-"));
+    const store = new FailureStore(join(dir, "failures.json"));
+    const key = commandKey("bash", { command: "npm run buld" });
+    store.record(
+      projectSlug("/repo/app"),
+      [{ hash: hashCommand(key), command: key, error: "x", fix: "bash npm run build" }],
+      1000,
+    );
+    const h = createHarness({ cwd: "/repo/app" });
+    registerMemory(h.pi, async () => memDeps(), undefined, undefined, { store });
+    const blocked = await h.emitToolCall({
+      toolName: "bash",
+      toolCallId: "b1",
+      input: { command: "npm run buld" },
+    });
+    expect(blocked).toBeUndefined();
   });
 });
