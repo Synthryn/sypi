@@ -82,6 +82,7 @@
       "extensions/jardopi-notify/index.ts",
       "extensions/jardopi-openrouter/index.ts",
       "extensions/jardopi-permissions/index.ts",
+      "extensions/jardopi-plan/index.ts",
       "extensions/jardopi-profile/index.ts",
       "extensions/jardopi-prompt/index.ts",
       "extensions/jardopi-queue/index.ts",
