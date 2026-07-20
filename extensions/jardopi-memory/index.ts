@@ -54,7 +54,12 @@ import {
   releaseDreamLock,
   writeDreamState,
 } from "./dream.ts";
-import { BGE_SMALL_DIM, createFastEmbedder, type Embedder } from "./embed.ts";
+import {
+  BGE_SMALL_DIM,
+  type Embedder,
+  type LocalEmbedderOptions,
+  resolveEmbedder,
+} from "./embed.ts";
 import { HYBRID_FLOOR, MMR_LAMBDA, rankHybrid } from "./score.ts";
 import {
   GLOBAL_NAMESPACE,
@@ -721,12 +726,54 @@ export function registerMemory(
   );
 }
 
+/**
+ * Default peer specifier the local-embedder opt-in dynamic-imports (T-225). It is
+ * NOT a jardopi dependency — the user installs a module of this name that exports
+ * `createEmbedder(): Embedder`, or overrides the name via `memory.localEmbedder.module`.
+ * Absent (the default) → the import throws → the store keeps the fastembed embedder.
+ */
+export const DEFAULT_LOCAL_EMBEDDER_MODULE = "jardopi-local-embedder";
+/** Conservative resident-footprint estimate for a small local embedder (256 MiB). */
+export const DEFAULT_LOCAL_EMBEDDER_FOOTPRINT_BYTES = 256 * 1024 * 1024;
+
+/**
+ * Read the opt-in local-embedder config from the active profile, or `undefined`
+ * when unset (the default → fastembed). The `memory.localEmbedder` key is not yet
+ * in core's profile schema, so it is read defensively via `unknown` narrowing
+ * (same pattern as the T-218/T-219 `verify` key). Accepts `true` (use defaults) or
+ * `{ module?, footprintMb? }` to point at a peer and declare its footprint.
+ */
+export function localEmbedderOptions(cwd?: string): LocalEmbedderOptions | undefined {
+  const mem: unknown = readProfile(activeProfile(cwd))?.memory;
+  if (typeof mem !== "object" || mem === null) return undefined;
+  const raw = (mem as { localEmbedder?: unknown }).localEmbedder;
+  if (raw === undefined || raw === false) return undefined;
+  let moduleSpec = DEFAULT_LOCAL_EMBEDDER_MODULE;
+  let footprintBytes = DEFAULT_LOCAL_EMBEDDER_FOOTPRINT_BYTES;
+  if (typeof raw === "object" && raw !== null) {
+    const cfg = raw as { module?: unknown; footprintMb?: unknown };
+    if (typeof cfg.module === "string" && cfg.module !== "") moduleSpec = cfg.module;
+    if (
+      typeof cfg.footprintMb === "number" &&
+      Number.isFinite(cfg.footprintMb) &&
+      cfg.footprintMb > 0
+    ) {
+      footprintBytes = cfg.footprintMb * 1024 * 1024;
+    }
+  } else if (raw !== true) {
+    return undefined;
+  }
+  return { load: async () => import(moduleSpec), footprintBytes, expectedDim: BGE_SMALL_DIM };
+}
+
 let cached: Promise<MemoryDeps> | undefined;
 
 function realDeps(): Promise<MemoryDeps> {
   cached ??= (async () => {
     const store = SqliteVecStore.open(join(stateDir("memory"), "memory.db"), BGE_SMALL_DIM);
-    const embedder = createFastEmbedder();
+    // Off by default: `localEmbedderOptions()` is `undefined` unless opted in, so
+    // `resolveEmbedder` returns the fastembed embedder with zero extra work (T-225).
+    const embedder = await resolveEmbedder(localEmbedderOptions());
     return { store, embedder };
   })();
   return cached;

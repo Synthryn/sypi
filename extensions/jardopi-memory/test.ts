@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { initTheme } from "@earendil-works/pi-coding-agent";
 import type { SelectItem, SelectListTheme } from "@earendil-works/pi-tui";
-import { projectSlug, stateDir, writeProfile } from "../../core/index.ts";
+import { profilePath, projectSlug, stateDir, writeProfile } from "../../core/index.ts";
 import { createHarness, type Harness } from "../../test/harness.ts";
 import {
   BOARD_HINT,
@@ -40,14 +40,25 @@ import {
   hashCommand,
   pairFailures,
 } from "./failures.ts";
-import { BGE_SMALL_DIM, hashEmbedder } from "./embed.ts";
+import {
+  BGE_SMALL_DIM,
+  type Embedder,
+  hashEmbedder,
+  LOCAL_EMBEDDER_MAX_FOOTPRINT_BYTES,
+  localEmbedderFits,
+  type MemorySnapshot,
+  resolveEmbedder,
+  tryCreateLocalEmbedder,
+} from "./embed.ts";
 import { rankHybrid } from "./score.ts";
 import { GLOBAL_NAMESPACE, InMemoryStore, type SearchHit, SqliteVecStore } from "./store.ts";
 import extension, {
+  DEFAULT_LOCAL_EMBEDDER_FOOTPRINT_BYTES,
   FAILURE_HINT_TYPE,
   formatInjection,
   lastUserText,
   LIST_LIMIT,
+  localEmbedderOptions,
   MEMORY_MARKER,
   type MemoryDeps,
   namespacesFor,
@@ -85,6 +96,152 @@ describe("jardopi-memory embed", () => {
     const [a] = await e.embedDocuments(["hello world"]);
     const b = await e.embedQuery("hello world");
     expect(a).toEqual(b);
+  });
+});
+
+const roomy: () => MemorySnapshot = () => ({ total: 16 * 1024 ** 3, free: 8 * 1024 ** 3 });
+function okModule(embedder: Embedder): { createEmbedder: () => Embedder } {
+  return { createEmbedder: () => embedder };
+}
+const MB256 = 256 * 1024 * 1024;
+
+describe("jardopi-memory local embedder gate (T-225)", () => {
+  it("localEmbedderFits: passes within the cap + free headroom, fails oversized/tight/unknown", () => {
+    expect(localEmbedderFits(MB256, { total: 16e9, free: 1024 ** 3 })).toBe(true);
+    // Oversized: above the absolute cap even on a roomy machine → protect the 8GB ceiling.
+    expect(localEmbedderFits(LOCAL_EMBEDDER_MAX_FOOTPRINT_BYTES + 1, roomy())).toBe(false);
+    // Tight: a 256MB model needs 512MB free, only 300MB is available.
+    expect(localEmbedderFits(MB256, { total: 8e9, free: 300 * 1024 * 1024 })).toBe(false);
+    // Unknown footprint is rejected, never guessed.
+    expect(localEmbedderFits(0, roomy())).toBe(false);
+    expect(localEmbedderFits(Number.NaN, roomy())).toBe(false);
+  });
+
+  it("tryCreateLocalEmbedder: builds the peer embedder when every gate passes", async () => {
+    const local = hashEmbedder();
+    const e = await tryCreateLocalEmbedder({
+      load: async () => okModule(local),
+      footprintBytes: MB256,
+      expectedDim: BGE_SMALL_DIM,
+      memory: roomy,
+    });
+    expect(e).toBe(local);
+  });
+
+  it("tryCreateLocalEmbedder: falls back (undefined) when the model would blow the RAM budget", async () => {
+    const e = await tryCreateLocalEmbedder({
+      load: async () => okModule(hashEmbedder()),
+      footprintBytes: LOCAL_EMBEDDER_MAX_FOOTPRINT_BYTES * 4,
+      expectedDim: BGE_SMALL_DIM,
+      memory: roomy,
+    });
+    expect(e).toBeUndefined();
+  });
+
+  it("tryCreateLocalEmbedder: falls back (undefined) when the peer module is absent", async () => {
+    const e = await tryCreateLocalEmbedder({
+      load: async () => {
+        throw new Error("Cannot find module 'jardopi-local-embedder'");
+      },
+      footprintBytes: MB256,
+      expectedDim: BGE_SMALL_DIM,
+      memory: roomy,
+    });
+    expect(e).toBeUndefined();
+  });
+
+  it("tryCreateLocalEmbedder: falls back on a malformed peer, a wrong-width model, or a build error", async () => {
+    // No createEmbedder export.
+    expect(
+      await tryCreateLocalEmbedder({
+        load: async () => ({ nope: true }),
+        footprintBytes: MB256,
+        expectedDim: BGE_SMALL_DIM,
+        memory: roomy,
+      }),
+    ).toBeUndefined();
+    // A model whose vector width can't drop into the 384-dim store.
+    expect(
+      await tryCreateLocalEmbedder({
+        load: async () => okModule(hashEmbedder(128)),
+        footprintBytes: MB256,
+        expectedDim: BGE_SMALL_DIM,
+        memory: roomy,
+      }),
+    ).toBeUndefined();
+    // A peer that imports but throws while building its model.
+    expect(
+      await tryCreateLocalEmbedder({
+        load: async () => ({
+          createEmbedder: (): Embedder => {
+            throw new Error("model init failed");
+          },
+        }),
+        footprintBytes: MB256,
+        expectedDim: BGE_SMALL_DIM,
+        memory: roomy,
+      }),
+    ).toBeUndefined();
+  });
+
+  it("resolveEmbedder: no options returns the default embedder without loading a peer", async () => {
+    const e = await resolveEmbedder();
+    expect(e.dim).toBe(BGE_SMALL_DIM);
+  });
+
+  it("resolveEmbedder: uses the local peer when the gate passes", async () => {
+    const local = hashEmbedder();
+    const e = await resolveEmbedder({
+      load: async () => okModule(local),
+      footprintBytes: MB256,
+      expectedDim: BGE_SMALL_DIM,
+      memory: roomy,
+    });
+    expect(e).toBe(local);
+  });
+
+  it("resolveEmbedder: falls back to the default embedder when the peer is absent", async () => {
+    const local = hashEmbedder();
+    const e = await resolveEmbedder({
+      load: async () => {
+        throw new Error("Cannot find module");
+      },
+      footprintBytes: MB256,
+      expectedDim: BGE_SMALL_DIM,
+      memory: roomy,
+    });
+    expect(e).not.toBe(local);
+    expect(e.dim).toBe(BGE_SMALL_DIM);
+  });
+});
+
+describe("jardopi-memory local embedder opt-in (T-225)", () => {
+  it("localEmbedderOptions: absent by default (no profile key → fastembed path)", () => {
+    createHarness();
+    writeProfile({ name: "personal" });
+    expect(localEmbedderOptions()).toBeUndefined();
+  });
+
+  it("localEmbedderOptions: memory.localEmbedder=true opts in with defaults", () => {
+    createHarness();
+    // Written raw: the key is not in core's typed profile schema yet, so it is read
+    // defensively via unknown-narrowing (same pattern as the T-218/T-219 verify key).
+    writeFileSync(profilePath("personal"), JSON.stringify({ memory: { localEmbedder: true } }));
+    const opts = localEmbedderOptions();
+    expect(opts).toBeDefined();
+    expect(opts?.footprintBytes).toBe(DEFAULT_LOCAL_EMBEDDER_FOOTPRINT_BYTES);
+    expect(opts?.expectedDim).toBe(BGE_SMALL_DIM);
+  });
+
+  it("localEmbedderOptions: an object config carries module + footprintMb through", () => {
+    createHarness();
+    writeFileSync(
+      profilePath("personal"),
+      JSON.stringify({ memory: { localEmbedder: { module: "my-embedder", footprintMb: 400 } } }),
+    );
+    const opts = localEmbedderOptions();
+    expect(opts?.footprintBytes).toBe(400 * 1024 * 1024);
+    expect(typeof opts?.load).toBe("function");
   });
 });
 
