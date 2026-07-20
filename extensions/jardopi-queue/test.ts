@@ -1,6 +1,19 @@
+import { writeFileSync } from "node:fs";
 import { beforeEach, describe, expect, it } from "vitest";
+import { profilePath, writeState } from "../../core/index.ts";
 import { createHarness, type Harness } from "../../test/harness.ts";
 import extension, { cancelAt, listText, pillText, routeInput } from "./index.ts";
+
+/** Write a profile with a `queue.defaultLane` and make it active for this harness. */
+function activateDefaultLane(lane: "steer" | "followUp"): void {
+  writeFileSync(profilePath("t242"), JSON.stringify({ queue: { defaultLane: lane } }));
+  writeState({ activeProfile: "t242" });
+}
+
+/** Content of every message the harness has captured, in order. */
+function delivered(h: Harness): unknown[] {
+  return h.sentMessages.map((m) => (m as { content?: unknown }).content);
+}
 
 interface InputResult {
   action: "continue" | "handled" | "transform";
@@ -21,6 +34,15 @@ describe("jardopi-queue routeInput / pillText / cancelAt", () => {
   it("routes bare text to steer and >> to follow-up", () => {
     expect(routeInput("do the thing")).toEqual({ lane: "steer", text: "do the thing" });
     expect(routeInput(">> later thought")).toEqual({ lane: "followUp", text: "later thought" });
+  });
+
+  it("routes << to steer and honors the fallback lane for bare text", () => {
+    expect(routeInput("<< do it now")).toEqual({ lane: "steer", text: "do it now" });
+    // An explicit marker wins over the fallback in both directions.
+    expect(routeInput("<< now", "followUp")).toEqual({ lane: "steer", text: "now" });
+    expect(routeInput(">> later", "steer")).toEqual({ lane: "followUp", text: "later" });
+    // A bare line takes whatever fallback (profile default) is supplied.
+    expect(routeInput("bare", "followUp")).toEqual({ lane: "followUp", text: "bare" });
   });
 
   it("summarises lane depths for the pill", () => {
@@ -99,6 +121,102 @@ describe("jardopi-queue boundary delivery", () => {
       "b",
       "c",
     ]);
+  });
+});
+
+describe("jardopi-queue two-lane steer at the tool boundary (T-242)", () => {
+  let h: Harness;
+  beforeEach(async () => {
+    h = createHarness();
+    await h.load(extension);
+    await h.runCommand("q", "on");
+  });
+
+  it("flushes the steer lane at the next tool boundary (between tool exec and next LLM call)", async () => {
+    await typeInput(h, "steer this", true);
+    // Nothing is delivered until a boundary is reached.
+    expect(delivered(h)).toEqual([]);
+    await h.emit("tool_result", {
+      type: "tool_result",
+      toolName: "bash",
+      toolCallId: "c1",
+      input: {},
+      content: [{ type: "text", text: "ok" }],
+      isError: false,
+    });
+    expect(delivered(h)).toEqual(["steer this"]);
+  });
+
+  it("holds the follow-up (queue) lane past a tool boundary until the run settles", async () => {
+    await typeInput(h, ">> later", true);
+    await h.emit("tool_result", {
+      type: "tool_result",
+      toolName: "bash",
+      toolCallId: "c1",
+      input: {},
+      content: [{ type: "text", text: "ok" }],
+      isError: false,
+    });
+    // A tool boundary does not drain the queue lane.
+    expect(delivered(h)).toEqual([]);
+    await h.emit("agent_settled", { type: "agent_settled" });
+    expect(delivered(h)).toEqual(["later"]);
+  });
+
+  it("passes the tool result through unmodified — the running turn is not killed", async () => {
+    await typeInput(h, "steer this", true);
+    const result = await h.emitToolResult({
+      toolName: "bash",
+      toolCallId: "c1",
+      input: {},
+      content: [{ type: "text", text: "original output" }],
+      isError: false,
+    });
+    // The steer message flushed at the boundary...
+    expect(delivered(h)).toEqual(["steer this"]);
+    // ...but the tool result itself is untouched (no patch, no abort).
+    expect(result.content).toEqual([{ type: "text", text: "original output" }]);
+    expect(result.isError).toBe(false);
+  });
+});
+
+describe("jardopi-queue profile default lane (T-242)", () => {
+  let h: Harness;
+  beforeEach(async () => {
+    h = createHarness();
+    await h.load(extension);
+    await h.runCommand("q", "on");
+  });
+
+  it("routes a bare line to the profile default (followUp) — held until settle", async () => {
+    activateDefaultLane("followUp");
+    await typeInput(h, "bare thought", true);
+    await h.emit("tool_result", {
+      type: "tool_result",
+      toolName: "bash",
+      toolCallId: "c1",
+      input: {},
+      content: [{ type: "text", text: "ok" }],
+      isError: false,
+    });
+    // Default is followUp, so a tool boundary does not deliver it.
+    expect(delivered(h)).toEqual([]);
+    await h.emit("agent_settled", { type: "agent_settled" });
+    expect(delivered(h)).toEqual(["bare thought"]);
+  });
+
+  it("lets << override a followUp default back to the steer lane", async () => {
+    activateDefaultLane("followUp");
+    await typeInput(h, "<< urgent", true);
+    await h.emit("tool_result", {
+      type: "tool_result",
+      toolName: "bash",
+      toolCallId: "c1",
+      input: {},
+      content: [{ type: "text", text: "ok" }],
+      isError: false,
+    });
+    expect(delivered(h)).toEqual(["urgent"]);
   });
 });
 

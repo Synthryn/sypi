@@ -4,9 +4,15 @@
  * While the agent is streaming you can keep typing; instead of the host's native
  * queue, an armed jardopi-queue captures that input into two FIFO lanes and
  * flushes each at the right boundary:
- *   • steer     — delivered at the next turn boundary (`turn_end`), mid-run.
- *   • follow-up — delivered once the whole run settles (`agent_settled`).
- * A leading `>>` routes a line to the follow-up lane; everything else steers.
+ *   • steer / interrupt — delivered at the next TOOL boundary (`tool_result`),
+ *     between a tool finishing and the next LLM call, mid-run and without killing
+ *     the turn; `turn_end` + `agent_settled` are fail-safe flushes for a turn
+ *     that ends with no further tools.
+ *   • follow-up / queue — delivered once the whole run settles (`agent_settled`).
+ * Two-lane steer (T-242): a bare line takes the profile's `queue.defaultLane`
+ * (default "steer"); a leading `>>` forces the follow-up (queue) lane and a
+ * leading `<<` forces the steer (interrupt) lane, so either lane is one keystroke
+ * away regardless of the default.
  *
  * Delivery is FAIL-CLOSED via the shared `jardopi-core` helper (T-191): a message
  * the host never confirms is re-prepended to its lane and surfaced, never
@@ -26,10 +32,13 @@ import {
   type DeliverPi,
   MessageDeliveryError,
 } from "../../core/index.ts";
-import { isQueueEnabled, setQueueEnabled } from "./store.ts";
+import { defaultLane, isQueueEnabled, setQueueEnabled } from "./store.ts";
 
-/** The prefix that routes a typed line to the follow-up lane. */
+/** The prefix that forces a typed line into the follow-up (queue) lane. */
 const FOLLOWUP_PREFIX = ">>";
+
+/** The prefix that forces a typed line into the steer (interrupt) lane. */
+const STEER_PREFIX = "<<";
 
 type LaneName = "steer" | "followUp";
 
@@ -39,12 +48,22 @@ interface Lanes {
   followUp: string[];
 }
 
-/** Which lane a typed line belongs to, and the text with any prefix stripped. */
-export function routeInput(text: string): { lane: LaneName; text: string } {
+/**
+ * Which lane a typed line belongs to, and the text with any prefix stripped. An
+ * explicit `>>`/`<<` marker always wins; an unmarked line takes `fallback` (the
+ * profile default), which defaults to "steer" for backward compatibility.
+ */
+export function routeInput(
+  text: string,
+  fallback: LaneName = "steer",
+): { lane: LaneName; text: string } {
   if (text.startsWith(FOLLOWUP_PREFIX)) {
     return { lane: "followUp", text: text.slice(FOLLOWUP_PREFIX.length).trim() };
   }
-  return { lane: "steer", text };
+  if (text.startsWith(STEER_PREFIX)) {
+    return { lane: "steer", text: text.slice(STEER_PREFIX.length).trim() };
+  }
+  return { lane: fallback, text };
 }
 
 /** The status-pill summary for the current lane depths, or undefined when empty. */
@@ -116,7 +135,7 @@ export function registerQueue(pi: ExtensionAPI): void {
     if (event.source !== "interactive") return { action: "continue" };
     if (!isQueueEnabled()) return { action: "continue" };
     if (event.streamingBehavior === undefined) return { action: "continue" };
-    const routed = routeInput(event.text);
+    const routed = routeInput(event.text, defaultLane(ctx.cwd));
     if (routed.text === "") return { action: "continue" };
     lanes[routed.lane].push(routed.text);
     updatePill(ctx);
@@ -124,7 +143,16 @@ export function registerQueue(pi: ExtensionAPI): void {
     return { action: "handled" };
   });
 
-  // Steer lane lands at the next turn boundary.
+  // Steer (interrupt) lane lands at the next TOOL boundary — between a tool
+  // finishing and the next LLM call (T-242). Deterministic and bounded: the very
+  // next tool_result empties the lane, and an empty lane makes this a no-op with
+  // no I/O, so it never modifies the passing-through result nor kills the turn.
+  pi.on("tool_result", async (_event, ctx) => {
+    await flush("steer", ctx, "steer");
+  });
+
+  // Fail-safe: a turn that ends with no further tools still drains the steer lane
+  // at the turn boundary rather than stranding it until the run settles.
   pi.on("turn_end", async (_event, ctx) => {
     await flush("steer", ctx, "steer");
   });
