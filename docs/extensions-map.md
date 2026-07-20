@@ -1,148 +1,107 @@
 # Extensions map
 
-Reference archive of the extension catalog. The authoritative **install list** is
-now the `pi.extensions` array in [`package.json`](../package.json) (Pi
-packaging replaced the old `extensions.json` + `jardopi` CLI). This file preserves
-the design metadata that catalog carried — build **tier** (rough dependency order)
-and each extension's **core** modules — which the `pi` manifest has no place for.
+Per-extension reference for the jardopi extension set. The authoritative install
+list is the `pi.extensions` array in [`package.json`](../package.json); this file
+maps each shipped extension to the shared-core modules it imports, its runtime npm
+dependencies, and what it does.
 
-All 40 extensions ship. Runtime npm deps are installed automatically by Pi when it
-installs the package (`npm install --omit=dev` in the clone); the host libraries
+All 66 extensions ship. Every extension imports only `jardopi-core` - the single
+shared library - and never another extension, so the only build dependency any of
+them has is on core; there is no inter-extension order to track. Runtime npm deps
+are installed automatically when Pi installs the package; the host libraries
 (`@earendil-works/*`, `typebox`) come from `peerDependencies` and are aliased to the
 host install, never bundled.
 
-| Extension                 | Tier | Core modules used                        | Runtime deps                              | Notes                                                                 |
-| ------------------------- | ---- | ---------------------------------------- | ----------------------------------------- | --------------------------------------------------------------------- |
-| jardopi-anthropic-billing | 1    | paths                                    | @anthropic-ai/sdk                         |                                                                       |
-| jardopi-cc-seed           | 1    | —                                        | —                                         | optional                                                              |
-| jardopi-effort            | 1    | profile, paths                           | —                                         |                                                                       |
-| jardopi-goal              | 1    | paths                                    | —                                         |                                                                       |
-| jardopi-hashline          | 1    | —                                        | —                                         |                                                                       |
-| jardopi-openrouter        | 1    | paths                                    | —                                         |                                                                       |
-| jardopi-profile           | 1    | profile, paths                           | —                                         | seeds personal/work profiles + state.json                             |
-| jardopi-prompt            | 1    | caveman, profile                         | —                                         |                                                                       |
-| jardopi-rtk               | 1    | rtk, paths                               | —                                         |                                                                       |
-| jardopi-statusline        | 1    | usage, profile, paths                    | —                                         | ships the `maple` theme                                               |
-| jardopi-checkpoint        | 2    | paths                                    | —                                         |                                                                       |
-| jardopi-compaction        | 2    | paths                                    | —                                         |                                                                       |
-| jardopi-context           | 2    | session-usage, width                     | —                                         | `/context` board — context-window composition + token/$ spend ranking |
-| jardopi-memory            | 2    | paths                                    | fastembed, sqlite-vec                     |                                                                       |
-| jardopi-permissions       | 2    | perm-client, profile, paths, secrets     | —                                         | seeds the personal/work rulesets                                      |
-| jardopi-redact            | 2    | secrets, paths                           | —                                         |                                                                       |
-| jardopi-scratch           | 2    | paths                                    | —                                         |                                                                       |
-| jardopi-ask               | 3    | —                                        | —                                         |                                                                       |
-| jardopi-bash-timeout      | 3    | —                                        | —                                         |                                                                       |
-| jardopi-codegraph         | 3    | paths                                    | —                                         |                                                                       |
-| jardopi-inclean           | 3    | profile                                  | —                                         | `input` clean — ANSI-strip (on) + filler (on; inclean.filler:false)   |
-| jardopi-mcp               | 3    | profile, paths                           | —                                         |                                                                       |
-| jardopi-report            | 3    | paths, width                             | —                                         | `/report` on-the-fly bug capture; board with copy-all + archive       |
-| jardopi-skills            | 3    | profile, paths                           | —                                         |                                                                       |
-| jardopi-slashguard        | 3    | —                                        | —                                         |                                                                       |
-| jardopi-slop              | 3    | paths, width                             | —                                         | `/slop` scan tool + board; seeded editable trope rules                |
-| jardopi-tool-pair-guard   | 3    | —                                        | —                                         |                                                                       |
-| jardopi-web               | 3    | profile, paths                           | @extractus/article-extractor, unpdf       |                                                                       |
-| jardopi-applypatch        | 4    | —                                        | —                                         |                                                                       |
-| jardopi-ast-edit          | 4    | —                                        | —                                         |                                                                       |
-| jardopi-atlassian         | 4    | oauth-code, oauth-device, profile, paths | —                                         |                                                                       |
-| jardopi-code-intel        | 4    | paths                                    | —                                         |                                                                       |
-| jardopi-fff               | 4    | —                                        | —                                         |                                                                       |
-| jardopi-mysql             | 4    | paths, width                             | @napi-rs/keyring, mysql2, node-sql-parser | read-only MySQL tool + board; keychain, prod-unlock, allowlist        |
-| jardopi-sessions          | 4    | paths                                    | —                                         |                                                                       |
-| jardopi-subagents         | 4    | perm-client, paths                       | —                                         | bundles the 14-role `agents/` roster                                  |
-| jardopi-tasks             | 4    | —                                        | —                                         | reads/writes a project's own `tasks/` dir (L3 ordna exception)        |
-| jardopi-tools             | 4    | width                                    | —                                         | overrides the 7 built-in tools' rendering (L2 carve-out)              |
-| jardopi-view              | 4    | markdown                                 | —                                         |                                                                       |
-| jardopi-xai-oauth         | 4    | oauth-device, paths                      | —                                         |                                                                       |
+`Core modules` lists which files under [`core/`](../core) an extension imports (via
+the `core/index.ts` barrel). `Runtime deps` lists real npm dependencies; `-` means
+the extension is dependency-free.
 
-**L10 conformance.** Everything above now obeys the Part 1.5 contract; the previously tracked gaps
-have closed: the subagent roster is seeded + user-editable at `jardopi/subagents/roster/`;
-`/history`, `/tasks`, `/mcp`, `/atlassian`, `/permissions`, `/mysql`, `/memory` are all
-Convention-A boards; `skills.json` is
-retired — `profile.skills` is the single source of truth; and the `maple` theme is seeded
-hand-editable at `jardopi/themes/maple.json`; and the child↔parent permission-escalation
-channel now ships — a subagent's blocked ask (write / exec / guard hit) escalates to the spawning
-session over a reply-file side channel, fail-closed, while pure reads stay cheap. **No open
-L10 gaps remain.**
+| Extension                 | Core modules                                                     | Runtime deps                              | What it does                                                                                       |
+| ------------------------- | ---------------------------------------------------------------- | ----------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| jardopi-anthropic-billing | paths, profile                                                   | @anthropic-ai/sdk                         | Claude Pro/Max subscription OAuth login, replacing Pi's native Claude login end to end.            |
+| jardopi-applypatch        | -                                                                | -                                         | Model-gated edit adapter: exposes the freeform `apply_patch` envelope for models that prefer it.   |
+| jardopi-ask               | board, width                                                     | -                                         | One `ask_user` tool the agent calls mid-loop to ask the user 1-4 structured questions at once.     |
+| jardopi-ast-edit          | -                                                                | -                                         | Structural code search and rewrite via ast-grep as one `ast_edit` tool (search, preview, apply).   |
+| jardopi-atlassian         | board, oauth-code, oauth-device, paths, profile, width           | -                                         | Jira + Confluence as one `atlassian` tool over Atlassian's hosted MCP server, with an auth board.  |
+| jardopi-authnote          | llm-child                                                        | -                                         | Surfaces which providers are actually authenticated on this machine at session start.              |
+| jardopi-bash-timeout      | profile                                                          | -                                         | Gives every bash call a default timeout when none is set and caps over-long ones.                  |
+| jardopi-cacheaudit        | profile                                                          | -                                         | Deterministic, zero-LLM audit flagging volatile content in the prompt-cache stable prefix.         |
+| jardopi-caveman           | profile                                                          | -                                         | Caveman-compresses the model's own prose output to save input tokens.                              |
+| jardopi-cc-seed           | paths                                                            | -                                         | Optional: reuses local Claude Code credentials so even Pi's native login can be skipped.           |
+| jardopi-checkpoint        | board, paths, width                                              | -                                         | Shadow-repo safety net: snapshots after each successful write/edit/bash, with restore.             |
+| jardopi-code-intel        | profile                                                          | -                                         | LSP intelligence as one `code_intel` tool (rename, diagnostics, defs/refs, hover, symbols, ...).   |
+| jardopi-codegraph         | paths                                                            | -                                         | Native code graph as one `codegraph` tool (search, callers, callees, impact, dead-symbol, ...).    |
+| jardopi-compaction        | context-fill, paths, profile                                     | -                                         | Adaptive context management plus model-driven self-compaction before the window overflows.         |
+| jardopi-context           | board, paths, session-usage, width                               | -                                         | `/tokens` board: what is eating context now and what is saving it over time (`/context` alias).    |
+| jardopi-debug             | profile                                                          | -                                         | Agent-driven debugging as one `debug` tool over the Debug Adapter Protocol (launch, attach, ...).  |
+| jardopi-digest            | paths, state                                                     | -                                         | Session-start upstream digest: summarizes what moved on HEAD since you last looked.                |
+| jardopi-doctor            | gate, llm-child, paths, perm-client, profile                     | -                                         | `/doctor` read-only health aggregator: provider auth, OAuth status, config validation, and more.   |
+| jardopi-drift             | llm-child, profile                                               | -                                         | Encodes the ask-before-assume house rule as two hook-only nudges, no model-facing tool.            |
+| jardopi-effort            | board, paths, profile, state                                     | -                                         | Thinking-level switcher across Pi's seven levels (off, minimal, low, medium, high, xhigh, max).    |
+| jardopi-fff               | -                                                                | -                                         | Fast fuzzy file find: one `fff` tool turning a loose filename query into ranked repo paths.        |
+| jardopi-goal              | -                                                                | -                                         | One persistent goal + continuation loop (`goal` write/read/clear), no todo list.                   |
+| jardopi-hashline          | -                                                                | -                                         | The one edit tool: content-hash-anchored edits, each line carrying a stable 8-hex anchor.          |
+| jardopi-inclean           | profile                                                          | -                                         | Cleans the outgoing user message on Pi's `input` event: ANSI-strip plus optional filler removal.   |
+| jardopi-jsonheal          | -                                                                | -                                         | Heals malformed tool-argument JSON at the `tool_call` seam so bad arguments skip a retry turn.     |
+| jardopi-kimi-oauth        | oauth-device, paths, profile                                     | -                                         | Adds Kimi subscription OAuth by re-registering the provider for subscription login.                |
+| jardopi-l6test            | paths, state                                                     | -                                         | Self-test after Pi upgrades that the first-party-identity requirement still holds.                 |
+| jardopi-loopguard         | profile, session-usage                                           | -                                         | Catches runaway repetition before it burns budget: two deterministic `tool_call` guards.           |
+| jardopi-mcp               | board, paths, profile, state, width                              | -                                         | One generic MCP client, connecting to the servers listed in the active profile.                    |
+| jardopi-memory            | board, llm-child, paths, profile, width                          | fastembed, sqlite-vec                     | Local vector memory: one `memory` tool (add/search, project or global scope), on-device embeds.    |
+| jardopi-minimax-oauth     | oauth-device, profile                                            | -                                         | Adds MiniMax Coding Plan subscription OAuth (the provider is API-key only by default).             |
+| jardopi-mysql             | board, paths, profile, width                                     | @napi-rs/keyring, mysql2, node-sql-parser | Read-only MySQL via an explicit connection registry: keychain creds, prod-unlock, allowlist.       |
+| jardopi-netpeek           | secrets                                                          | -                                         | Reads the browser's Network tab directly, so you stop pasting cURL and response bodies into chat.  |
+| jardopi-notify            | profile                                                          | @napi-rs/keyring                          | Fires a notification when a long turn finishes, so you get a ping when it is done.                 |
+| jardopi-openrouter        | board, paths, profile                                            | -                                         | Per-model OpenRouter provider pinning: force a specific upstream provider for a given model.       |
+| jardopi-osc               | profile                                                          | -                                         | Terminal-native polish behind profile toggles: three OSC escape families, zero model tokens.       |
+| jardopi-permissions       | board, paths, perm-client, profile, secrets                      | -                                         | Conditional allow/deny engine: a `tool_call` gate over the active profile's JSONL ruleset.         |
+| jardopi-plan              | paths, profile                                                   | -                                         | Editable plan preview that becomes the task list (Pi has no native `/plan`).                       |
+| jardopi-playbook          | paths, profile                                                   | -                                         | Playbook injection: small static task-specific snippets injected only on a deterministic trigger.  |
+| jardopi-plumber           | paths, state                                                     | -                                         | Query a large JSON/CSV blob or a captured tool response as SQL, returning only the rows you need.  |
+| jardopi-profile           | board, paths, profile                                            | -                                         | Active-context switcher: which profile is active and what it turns on (extensions, skills, MCP).   |
+| jardopi-prompt            | caveman                                                          | -                                         | System-prompt assembly, per-model presets, and rules injection appended on agent start.            |
+| jardopi-queue             | deliver, paths, profile, state                                   | -                                         | A type-while-working queue: capture input while the agent streams and feed it on the next turn.    |
+| jardopi-redact            | paths, secrets                                                   | -                                         | Lets the agent read `.env`/secret files (sees which keys exist) but masks values before the model. |
+| jardopi-report            | board, paths, width                                              | -                                         | On-the-fly bug reports: `/report <text>` files a report; board with copy-all and archive.          |
+| jardopi-rtk               | profile, rtk                                                     | -                                         | Forces every bash command through the `rtk` token-killer proxy.                                    |
+| jardopi-sandbox           | paths, profile                                                   | -                                         | Opt-in macOS filesystem sandbox (seatbelt) for the agent's bash tool.                              |
+| jardopi-scope             | profile                                                          | -                                         | Scope and blast-radius guard: enforces the surgical-changes rule.                                  |
+| jardopi-scratch           | paths, profile                                                   | -                                         | A per-session throwaway workspace, always outside any repo, for intermediate and scratch files.    |
+| jardopi-sessions          | board, width                                                     | -                                         | Session-lifecycle commands, including `/exit` as an alias for the built-in `/quit`.                |
+| jardopi-skills            | board, paths, profile, width                                     | -                                         | Pins Pi's native skills machinery to the jardopi roots; the gate is `profile.skills`.              |
+| jardopi-slashguard        | -                                                                | -                                         | Stops unknown slash-command typos from silently reaching the model as chat text.                   |
+| jardopi-slop              | board, paths, width                                              | -                                         | Scans a repo/diff/paths for AI-slop tells and reports them; `slop` tool plus editable rules.       |
+| jardopi-statusline        | context-fill, paths, profile, session-usage, state, usage, width | -                                         | The live HUD footer: a single self-refreshing themed statusline; ships the `maple` theme.          |
+| jardopi-stdin             | deliver                                                          | -                                         | Pipe a command's output into the session as its first turn (`cat error.log \| pi`).                |
+| jardopi-subagents         | board, caveman, paths, profile, state, width                     | -                                         | Background subagents: one `agent` tool and `/agents` board, plus a seeded user-editable roster.    |
+| jardopi-swagger           | paths, state                                                     | @scalar/openapi-parser                    | Query an OpenAPI/Swagger spec without pouring the whole document into context.                     |
+| jardopi-tasks             | board, markdown, paths, width                                    | -                                         | Native markdown task store, in-pi and repo-agnostic: one `tasks` tool (list/show/create/move/...). |
+| jardopi-tool-pair-guard   | -                                                                | -                                         | Strips orphan tool-result messages whose `toolCallId` has no matching assistant `toolCall`.        |
+| jardopi-toolresult        | paths, state                                                     | -                                         | Owns the `tool_result` seam: deterministic condensers shrink oversized, noisy, or empty output.    |
+| jardopi-tools             | width                                                            | -                                         | Compact, maple-themed rendering for Pi's seven built-in tools, re-registering them (adds none).    |
+| jardopi-verify            | gate, profile                                                    | -                                         | Outcome-grounded verification: five deterministic, no-LLM guards on two Pi hook seams.             |
+| jardopi-versiondrift      | paths, state                                                     | -                                         | Makes Pi host-version drift across machines visible.                                               |
+| jardopi-view              | board, markdown, width                                           | -                                         | Renders markdown inline in the chat via one `md` tool (a file path or raw content).                |
+| jardopi-web               | paths, profile                                                   | @extractus/article-extractor, unpdf       | Key-free web access as one `web` tool: `fetch` turns a URL into readability-cleaned markdown.      |
+| jardopi-xai-oauth         | oauth-device, profile                                            | -                                         | Adds Grok (xAI) subscription OAuth via a device-code login (the provider is API-key only).         |
 
-## Board-on-enter UI standard (L10)
+## Board UI convention
 
-**The standard (Convention A, canonical).** Every command that surfaces persistent, standing
-state opens a **board on Enter**: a `SelectList` mounted **anchored above the prompt** via
-`ctx.ui.custom(factory, { overlay: false })` — the same code path Pi's own `/model` uses. Rows
-drill in; edits act in place. This is the single picker convention for the whole jardopi surface
-(PLAN Part 1.5, clause 6). The sweep covered **every** standing-state command, including
-`/permissions` and `/mysql`, which used Pi-native dialog primitives and have since been converted.
-Two other UI kinds are legitimate but are **not** boards and must not be confused
-with one: **fast-path** (a single action on Enter, no picker) and **dialog** (a transient
-Pi-native `select`/`input`, or a deliberately floating form). The overlay mechanics that make
-Convention A work — and why the earlier "opens in the center of the screen" complaint happened —
-are the original finding, preserved below.
+Every command that surfaces persistent, standing state opens a **board** on Enter: a
+`SelectList` mounted anchored above the prompt via
+`ctx.ui.custom(factory, { overlay: false })` - the same code path Pi's own `/model`
+picker uses. Rows drill in; edits act in place. Two other UI kinds are deliberately
+**not** boards and should not be confused with one: **fast-path** (a single action on
+Enter, no picker - e.g. `/goal`) and **dialog** (a transient native `select`/`input`
+or a floating form - e.g. `/ask` and inline confirmations).
 
-**Command classification.** Board = standing state (Convention A). Fast-path = one action, no
-picker. Dialog = native primitive / floating form, by design.
+## Self-seeding of user-editable defaults
 
-| Command                       | Class     | Mechanism / note                                                                                     | Conforms         |
-| ----------------------------- | --------- | ---------------------------------------------------------------------------------------------------- | ---------------- |
-| `/effort`                     | board     | `ctx.ui.custom` overlay:false SelectList                                                             | yes              |
-| `/profile` (+ profile editor) | board     | overlay:false SelectList                                                                             | yes              |
-| `/skills`                     | board     | overlay:false SelectList                                                                             | yes              |
-| `/agents` + `alt+a` shortcut  | board     | overlay:false SelectList + live monitor drill-in (alt+a; enter = read-mode output)                   | yes              |
-| `/permissions`                | board     | Convention-A board (was `ctx.ui.select`/`input` native dialog)                                       | yes              |
-| `/mysql`                      | board     | Convention-A board (was native picker)                                                               | yes              |
-| `/memory`                     | board     | list + forget rows                                                                                   | yes              |
-| `/mcp`                        | board     | per-server rows, drill-in reconnect                                                                  | yes              |
-| `/atlassian`                  | board     | auth state, scopes, tools, write step-up                                                             | yes              |
-| `/tasks`                      | board     | list rows + create/move/assign                                                                       | yes              |
-| `/history` (was `/sessions`)  | board     | transcript list + resume                                                                             | yes              |
-| `/report`                     | board     | open-report rows; y/c copy-all + archive, n new, d delete, a archived                                | yes              |
-| `/context`                    | board     | composition + spend-ranking views, drill-in                                                          | yes              |
-| `/slop`                       | board     | flagged-item rows, drill-in fix guidance                                                             | yes              |
-| `/goal`                       | fast-path | write/read/clear via args; footer pill                                                               | n/a              |
-| `/review`, `/ultracode`       | fast-path | single-shot action / mode                                                                            | n/a              |
-| `/md`                         | fast-path | single-shot render; no-arg now opens a markdown-file picker but stays one-shot, not a standing board | n/a              |
-| `/exit`, `/fuckit`            | fast-path | single-shot                                                                                          | n/a              |
-| `/ask`                        | dialog    | multi-question floating form (`overlay: true`, by design)                                            | n/a (deliberate) |
-| inline confirms / step-ups    | dialog    | `ctx.ui.select`/`ctx.ui.input` mid-flow (permissions prompt, write step-up)                          | n/a (transient)  |
-
-**Finding:** Pi does support anchored, native-style extension pickers — this was not a Pi
-limitation. `ctx.ui.custom()`'s `overlay` option (`ExtensionUIContext.custom`,
-`node_modules/@earendil-works/pi-coding-agent/dist/core/extensions/types.d.ts`) defaults to
-`false`, and `false` is exactly the code path Pi's own builtins use: `interactive-mode.js`'s
-`showSelector()` — the shared helper behind `/model`, `/permissions`, `/settings`, etc. —
-clears the editor container and mounts the picker component in its place
-(`this.editorContainer.clear(); this.editorContainer.addChild(component); this.ui.setFocus
-(component)`), and `showExtensionCustom()` (the implementation behind `ctx.ui.custom`) runs the
-identical branch when `overlay` is falsy. `overlay: true` instead calls `TUI.showOverlay()`
-with `OverlayOptions` (`node_modules/@earendil-works/pi-tui/dist/tui.d.ts`) — a
-centered/anchored-by-`anchor:`-option floating pane composited over existing content, which is
-what produced the "opens in the center of the screen" complaint.
-
-**Fix:** every jardopi `SelectList`-style picker (`/effort`, `/profile` incl. its profile
-editor, `/skills`, `/agents`) now calls `ctx.ui.custom(factory, { overlay: false })` instead of
-`{ overlay: true }`, so they render anchored above the prompt exactly like native `/model` —
-no core helper was added since the change is a one-flag flip at each of the four call sites,
-not shared logic. `jardopi-permissions`'s `/permissions` was already out of this family (it
-uses `ctx.ui.select`/`ctx.ui.input`, Pi's own native dialog primitives, not a jardopi
-`SelectList` overlay) and needed no change. `jardopi-ask`'s multi-question form (`overlay:
-true`, custom `overlayOptions` sizing) is a deliberately different UI — a floating form, not a
-single-select list mimicking a builtin picker — and stays an overlay by design.
-
-## Seeding and resource dirs (L10, Part 1.5)
-
-Each extension **self-seeds** its defaults on `session_start` (there is no installer step —
-Part 4 retired). Every seeded resource is a plain, **user-editable** file loaded from its
-global dir at runtime, not a bundled constant — add/edit/remove needs no code change. Seeding is
-idempotent and **write-if-absent**; a retired default is **migrated, never clobbered** (L3, Part
-1.5 clauses 2–4).
-
-| Extension           | Global dir                         | Resource kind      | Seeded on first session                                                              | User-editable |
-| ------------------- | ---------------------------------- | ------------------ | ------------------------------------------------------------------------------------ | ------------- |
-| jardopi-profile     | `jardopi/profiles/` + `state.json` | profiles           | `personal.json`, `work.json`                                                         | yes           |
-| jardopi-permissions | `jardopi/permissions/`             | rulesets           | `personal.jsonl`, `work.jsonl` (migrate-don't-clobber)                               | yes           |
-| jardopi-subagents   | `jardopi/subagents/roster/`        | subagent role defs | 14 seeded `*.md` role defs, user-editable                                            | yes           |
-| jardopi-skills      | `jardopi/skills/`                  | skills             | bundled `SKILL.md` + user drop-ins; gate is `profile.skills` (`skills.json` retired) | yes           |
-| jardopi-statusline  | `jardopi/themes/`                  | theme              | `maple.json` (mirrored to Pi's native custom-themes dir)                             | yes           |
-| jardopi-slop        | `jardopi/slop/`                    | slop rules         | `tropes.json`, `backend-smells.json`, `commit-tells.json`                            | yes           |
-| _config consts_     | per-profile / seeded               | tunables           | bash-timeout, compaction thresholds, rtk-wrap — promoted, nothing closed             | yes           |
-
-All are idempotent and never overwrite an existing file (L3).
+Each extension **self-seeds** its defaults on `session_start` - there is no separate
+installer step. Every seeded resource is a plain, **user-editable** file loaded from
+the extension's global directory under `~/.pi/agent/jardopi/` at runtime, not a
+bundled constant, so adding, editing, or removing one needs no code change. Seeding is
+idempotent and **write-if-absent**, and a retired default is **migrated, never
+overwritten**. Extensions that seed this way include jardopi-profile (profiles),
+jardopi-permissions (rulesets), jardopi-subagents (the role roster), jardopi-skills
+(skills), jardopi-statusline (the `maple` theme), and jardopi-slop (slop rules).
