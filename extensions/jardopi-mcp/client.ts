@@ -309,6 +309,16 @@ export interface HttpTransportConfig {
   /**
    * This server's RFC 8707 resource indicator, used to audience-check a bound
    * token. Defaults to `url` when omitted.
+   *
+   * When wiring the HTTP transport with `getBoundToken`, SET THIS to the token's
+   * ACTUAL audience. A grant's audience is typically the bare ORIGIN
+   * (`https://host`), whereas `url` is the path-bearing MCP endpoint
+   * (`https://host/mcp`); the audience check is path-preserving (see
+   * `canonicalResource`), so leaving `resource` at its `url` default would fail
+   * the check for an origin-audienced token and WITHHOLD the bearer — a 401,
+   * never a leak. That path-preserving default is intentionally strict: it errs
+   * toward withholding, so pass the exact audience the grant was issued for.
+   * Dormant today — prod wires MCP over stdio, not this HTTP path (T-256).
    */
   resource?: string;
   fetchImpl?: typeof fetch;
@@ -412,6 +422,9 @@ export function createHttpTransport(config: HttpTransportConfig): McpTransport {
     // NOT fall back to the unbound `getToken` on a mismatch, or the binding would
     // be pointless. Without `getBoundToken`, the legacy unbound path stands.
     if (config.getBoundToken !== undefined) {
+      // The `?? config.url` fallback is path-preserving and thus strict: an
+      // origin-audienced token is withheld (401) unless `resource` is set to the
+      // token's real audience. Fail-closed by design — see the `resource` field.
       const boundAuth = bearerForResource(config.getBoundToken(), config.resource ?? config.url);
       if (boundAuth !== undefined) headers["Authorization"] = boundAuth;
     } else {
