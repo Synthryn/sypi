@@ -100,6 +100,7 @@
       "extensions/jardopi-slashguard/index.ts",
       "extensions/jardopi-slop/index.ts",
       "extensions/jardopi-statusline/index.ts",
+      "extensions/jardopi-stdin/index.ts",
       "extensions/jardopi-subagents/index.ts",
       "extensions/jardopi-swagger/index.ts",
       "extensions/jardopi-tasks/index.ts",
