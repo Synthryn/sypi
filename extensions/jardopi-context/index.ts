@@ -1,14 +1,17 @@
 /**
- * jardopi-context — the /context deep-dive (PLAN ext, T-107).
+ * jardopi-context — the /tokens deep-dive (PLAN ext, T-107 + T-232).
  *
  * Domain: context. L1 — imports only `../../core/index.ts` + node builtins +
- * typebox + host `@earendil-works/*` peers; never a peer extension. L2 — exactly
- * one `pi.registerTool` (`context_report`, behaviours via an `op:` param) plus a
- * `/context` command. L3 — reads session entries + Pi platform calls only and
- * writes NO on-disk state: this is a pure read/report surface (no `stateDir`,
- * no `appendEntry`). No L6 (no provider identity).
+ * typebox + host `@earendil-works/*` peers; never a peer extension (the peer
+ * extensions whose savings this folds in — rtk, compaction, toolresult — are
+ * read through their persisted signals, never imported). L2 — exactly one
+ * `pi.registerTool` (`context_report`, behaviours via an `op:` param) plus the
+ * `/tokens` command (with a `/context` alias). L3 — reads session entries, peer
+ * state under `~/.pi/agent/jardopi/`, and Pi platform calls only; writes NO
+ * on-disk state. No L6 (no provider identity).
  *
- * Two views:
+ * `/tokens` — one place for what's EATING context now and what's SAVING it over
+ * time. Five views:
  *   (a) composition — how the context window is spent right now: system prompt /
  *       instruction+context files / skills / tool defs / message history, plus
  *       the autocompact buffer and free space. Per-category tokens are a chars/4
@@ -18,6 +21,14 @@
  *       per-subagent token+dollar cost, sorted by cost. Per-turn reuses core
  *       `assistantUsageMessage`/`sessionCost` OAuth-zeroing; per-subagent reads
  *       the already-emitted `jardopi.subagents.complete` entries.
+ *   (c) audit — per-MCP-server standing token cost (the ~67k always-there tool
+ *       surface), grouped by server from the live tool schemas.
+ *   (d) savings — a per-plugin leaderboard folding rtk (its own `rtk gain`
+ *       tally), compaction (tool-result truncation), and toolresult (condenser)
+ *       savings into one total (rtk-gain style); inclean/slop keep no post-hoc
+ *       signal and show as honest unmeasured rows.
+ *   (e) metered — the inverse of `sessionCost`'s OAuth-zeroing: the non-zeroed
+ *       dollars spent on the turns that fell to a paid provider, per provider.
  *
  * Every host seam is injected via `getDeps()` so tests never touch a live
  * session (futureExtensionTemplate item 7).
@@ -40,6 +51,9 @@ import type {
   SelectListTheme,
 } from "@earendil-works/pi-tui";
 import { SelectList } from "@earendil-works/pi-tui";
+import { execFileSync } from "node:child_process";
+import { statSync } from "node:fs";
+import { join } from "node:path";
 import {
   assistantUsageMessage,
   boardWithSeparator,
@@ -47,6 +61,7 @@ import {
   sessionCost,
   sessionTotals,
   type SessionTotals,
+  stateDir,
 } from "../../core/index.ts";
 
 // ── cross-extension coupling (L1: re-declared, never imported) ───────────────
@@ -322,6 +337,297 @@ export function subagentSpends(
   );
 }
 
+// ── view (c): MCP standing-surface audit ─────────────────────────────────────
+
+/**
+ * The server a namespaced tool belongs to, or undefined for a plain built-in.
+ * jardopi-mcp surfaces a server's tools as `<server>__<tool>` (L1: the naming
+ * convention is re-declared here, never imported). Some hosts prefix a further
+ * `mcp__` (`mcp__<server>__<tool>`); both are recognised. A name without a `__`
+ * separator is not an MCP tool.
+ */
+export function mcpServerOf(name: string): string | undefined {
+  const parts = name.split("__");
+  if (parts.length < 2) return undefined;
+  if (parts[0] === "mcp" && parts.length >= 3) {
+    return parts[1] === "" ? undefined : parts[1];
+  }
+  return parts[0] === "" ? undefined : parts[0];
+}
+
+export interface ServerCost {
+  server: string;
+  tools: number;
+  tokens: number;
+}
+
+export interface McpAudit {
+  servers: ServerCost[];
+  totalTokens: number;
+  totalTools: number;
+}
+
+/**
+ * Per-MCP-server standing token cost: the schema (name + description + params)
+ * of every tool a server puts on the model's surface, grouped by server and
+ * summed as chars/4. This is the "always-there" audit — tokens spent before the
+ * model does anything — ranked so the heaviest server is obvious. Sorted by
+ * tokens desc, name-tie-broken.
+ */
+export function mcpServerCosts(tools: readonly ToolInfo[]): McpAudit {
+  const byServer = new Map<string, { tools: number; chars: number }>();
+  for (const tool of tools) {
+    const server = mcpServerOf(tool.name);
+    if (server === undefined) continue;
+    const acc = byServer.get(server) ?? { tools: 0, chars: 0 };
+    acc.tools += 1;
+    acc.chars += toolDefChars(tool);
+    byServer.set(server, acc);
+  }
+  const servers: ServerCost[] = [...byServer.entries()]
+    .map(([server, v]) => ({
+      server,
+      tools: v.tools,
+      tokens: Math.round(v.chars / CHARS_PER_TOKEN),
+    }))
+    .toSorted((a, b) => b.tokens - a.tokens || a.server.localeCompare(b.server));
+  return {
+    servers,
+    totalTokens: servers.reduce((acc, s) => acc + s.tokens, 0),
+    totalTools: servers.reduce((acc, s) => acc + s.tools, 0),
+  };
+}
+
+// ── view (d): savings leaderboard (rtk-gain style) ───────────────────────────
+
+export type SavingsScope = "session" | "lifetime";
+
+export interface SavingsSource {
+  plugin: string;
+  /** Estimated tokens this source has saved (chars/4 for the char-based sources). */
+  tokensSaved: number;
+  /** Count of savings events (truncations, condensations, proxied commands…). */
+  events: number;
+  /** True when the number came from a real signal; false when there is none to read. */
+  measured: boolean;
+  scope: SavingsScope;
+  note?: string;
+}
+
+export interface SavingsLedger {
+  sources: SavingsSource[];
+  /** Sum of every source's tokensSaved (mixed scope — see each row's `scope`). */
+  totalTokens: number;
+}
+
+/** jardopi-compaction's tool-result truncation marker core: `[N chars truncated]`. */
+const TRUNCATION_MARKER = /\[(\d+) chars truncated\]/g;
+/** jardopi-toolresult's condensation marker stub id: `unfold(op:"retrieve", id:"<id>")`. */
+const STASH_MARKER = /unfold\(op:"retrieve",\s*id:"([0-9a-f]{12})"\)/g;
+
+/**
+ * Every leaf string across the session entries. The char-based savings scanners
+ * read markers the peer extensions left in the persisted transcript, so this
+ * flattens whatever shape an entry has (message content is sometimes a string,
+ * sometimes nested blocks) into the raw strings to scan. Depth-bounded so a
+ * pathological entry can't spin.
+ */
+export function collectStrings(entries: readonly unknown[]): string[] {
+  const out: string[] = [];
+  const walk = (value: unknown, depth: number): void => {
+    if (depth > 8) return;
+    if (typeof value === "string") {
+      out.push(value);
+    } else if (Array.isArray(value)) {
+      for (const v of value) walk(v, depth + 1);
+    } else if (typeof value === "object" && value !== null) {
+      for (const v of Object.values(value as Record<string, unknown>)) walk(v, depth + 1);
+    }
+  };
+  for (const entry of entries) walk(entry, 0);
+  return out;
+}
+
+/** Chars trimmed by jardopi-compaction's tool-result truncation, summed → tokens. */
+export function compactionSavings(strings: readonly string[]): {
+  tokensSaved: number;
+  events: number;
+} {
+  let chars = 0;
+  let events = 0;
+  for (const s of strings) {
+    for (const m of s.matchAll(TRUNCATION_MARKER)) {
+      const n = Number(m[1]);
+      if (Number.isFinite(n)) {
+        chars += n;
+        events += 1;
+      }
+    }
+  }
+  return { tokensSaved: Math.round(chars / CHARS_PER_TOKEN), events };
+}
+
+/**
+ * Chars saved by jardopi-toolresult's condensers: for every condensation marker
+ * in the transcript, the stashed original's size minus the condensed block that
+ * still carries the marker. `stashChars(id)` returns the original's char count
+ * (undefined when the stash was pruned past its TTL). `measured` is true once any
+ * stash resolves — an events count with `measured:false` means everything was
+ * pruned, so the token figure understates.
+ */
+export function toolresultSavings(
+  strings: readonly string[],
+  stashChars: (id: string) => number | undefined,
+): { tokensSaved: number; events: number; measured: boolean } {
+  let chars = 0;
+  let events = 0;
+  let measured = false;
+  for (const s of strings) {
+    for (const m of s.matchAll(STASH_MARKER)) {
+      const id = m[1];
+      if (id === undefined) continue;
+      events += 1;
+      const original = stashChars(id);
+      if (original === undefined) continue;
+      measured = true;
+      chars += Math.max(0, original - s.length);
+    }
+  }
+  return { tokensSaved: Math.round(chars / CHARS_PER_TOKEN), events, measured };
+}
+
+export interface SavingsInput {
+  entries: readonly unknown[];
+  stashChars: (id: string) => number | undefined;
+  /** rtk's own lifetime tally (`rtk gain`), or undefined when rtk/gain is unavailable. */
+  rtk: { tokensSaved: number; events: number } | undefined;
+}
+
+/**
+ * The unified savings receipt: one row per plugin, folded into a single total
+ * (rtk-gain style). rtk reports a lifetime tally from its own store; compaction
+ * and toolresult are measured from this session's transcript; inclean and slop
+ * keep no post-hoc signal, so they appear as honest unmeasured rows rather than a
+ * fabricated number. Sorted measured-first, then by tokens saved.
+ */
+export function buildSavings(input: SavingsInput): SavingsLedger {
+  const strings = collectStrings(input.entries);
+  const compaction = compactionSavings(strings);
+  const toolresult = toolresultSavings(strings, input.stashChars);
+  const sources: SavingsSource[] = [
+    {
+      plugin: "rtk",
+      tokensSaved: input.rtk?.tokensSaved ?? 0,
+      events: input.rtk?.events ?? 0,
+      measured: input.rtk !== undefined,
+      scope: "lifetime",
+      note: input.rtk === undefined ? "run `rtk gain` — tally unavailable" : "lifetime (rtk gain)",
+    },
+    {
+      plugin: "compaction",
+      tokensSaved: compaction.tokensSaved,
+      events: compaction.events,
+      measured: compaction.events > 0,
+      scope: "session",
+      note: "tool-result truncation",
+    },
+    {
+      plugin: "toolresult",
+      tokensSaved: toolresult.tokensSaved,
+      events: toolresult.events,
+      measured: toolresult.measured,
+      scope: "session",
+      note:
+        toolresult.events > 0 && !toolresult.measured ? "condensed; originals pruned" : "condenser",
+    },
+    {
+      plugin: "inclean",
+      tokensSaved: 0,
+      events: 0,
+      measured: false,
+      scope: "session",
+      note: "input filler-strip — not metered",
+    },
+    {
+      plugin: "slop",
+      tokensSaved: 0,
+      events: 0,
+      measured: false,
+      scope: "session",
+      note: "quality scanner — no token savings",
+    },
+  ];
+  const ranked = sources.toSorted(
+    (a, b) => Number(b.measured) - Number(a.measured) || b.tokensSaved - a.tokensSaved,
+  );
+  return { sources: ranked, totalTokens: sources.reduce((acc, s) => acc + s.tokensSaved, 0) };
+}
+
+// ── view (e): metered-spend sub-ledger (the inverse of OAuth-zeroing) ─────────
+
+export interface MeteredRow {
+  provider: string;
+  model: string;
+  turns: number;
+  input: number;
+  output: number;
+  cacheRead: number;
+  cost: number;
+}
+
+export interface MeteredLedger {
+  rows: MeteredRow[];
+  /** Total real dollars spent on paid (non-subscription) turns. */
+  total: number;
+}
+
+/**
+ * Per-provider spend on the turns that fell to a PAID provider — the inverse of
+ * core `sessionCost`, which zeroes subscription (OAuth) turns. Any assistant turn
+ * whose provider/model is NOT OAuth is metered: grouped by provider+model,
+ * summing `usage.cost.total` and tokens. Subscription turns are dropped. Sorted
+ * by cost desc.
+ */
+export function meteredSpend(
+  entries: readonly unknown[],
+  isOAuth: (provider: string, modelId: string) => boolean,
+): MeteredLedger {
+  const byKey = new Map<string, MeteredRow>();
+  for (const entry of entries) {
+    const msg = assistantUsageMessage(entry);
+    if (msg === undefined) continue;
+    const provider = msg.record["provider"];
+    const model = msg.record["model"];
+    if (typeof provider !== "string" || typeof model !== "string") continue;
+    if (isOAuth(provider, model)) continue; // subscription — zeroed, not metered
+    const key = `${provider}/${model}`;
+    const row = byKey.get(key) ?? {
+      provider,
+      model,
+      turns: 0,
+      input: 0,
+      output: 0,
+      cacheRead: 0,
+      cost: 0,
+    };
+    const u = msg.usage;
+    row.turns += 1;
+    if (typeof u["input"] === "number") row.input += u["input"];
+    if (typeof u["output"] === "number") row.output += u["output"];
+    if (typeof u["cacheRead"] === "number") row.cacheRead += u["cacheRead"];
+    const cost = u["cost"];
+    if (typeof cost === "object" && cost !== null) {
+      const total = (cost as Record<string, unknown>)["total"];
+      if (typeof total === "number") row.cost += total;
+    }
+    byKey.set(key, row);
+  }
+  const rows = [...byKey.values()].toSorted(
+    (a, b) => b.cost - a.cost || a.provider.localeCompare(b.provider),
+  );
+  return { rows, total: rows.reduce((acc, r) => acc + r.cost, 0) };
+}
+
 // ── formatting helpers (local; L1) ──────────────────────────────────────────
 
 /** Compact token count: 1200 → "1.2k", 340000 → "340k", 2500000 → "2.5M". */
@@ -368,6 +674,12 @@ export interface ContextReport {
   sessionTokens: SessionTotals | undefined;
   /** Whole-session API cost (core `sessionCost`, OAuth-zeroed); undefined when no turns. */
   sessionCost: number | undefined;
+  /** Per-MCP-server standing token cost (the ~67k always-there surface). */
+  audit: McpAudit;
+  /** Per-plugin savings leaderboard (rtk + compaction + toolresult + …). */
+  savings: SavingsLedger;
+  /** Per-provider spend on paid turns (the inverse of the OAuth-zeroing). */
+  metered: MeteredLedger;
 }
 
 export interface ContextDeps {
@@ -379,6 +691,10 @@ export interface ContextDeps {
   getEntries: () => readonly unknown[];
   isOAuth: (provider: string, modelId: string) => boolean;
   costOf: (modelId: string, tokens: TokenCounts) => number | undefined;
+  /** rtk's lifetime savings (`rtk gain -f json`), or undefined when unavailable. */
+  readRtkGain: () => { tokensSaved: number; events: number } | undefined;
+  /** Char count of a toolresult stash by stub id, or undefined when pruned/missing. */
+  readStashChars: (id: string) => number | undefined;
 }
 
 function toolDefChars(tool: ToolInfo): number {
@@ -425,7 +741,8 @@ export function buildReport(deps: ContextDeps): ContextReport {
   );
   const fullPrompt = deps.getSystemPrompt();
   const systemPromptChars = Math.max(0, fullPrompt.length - filesChars - skillsChars);
-  const toolDefsChars = deps.getAllTools().reduce((acc, t) => acc + toolDefChars(t), 0);
+  const tools = deps.getAllTools();
+  const toolDefsChars = tools.reduce((acc, t) => acc + toolDefChars(t), 0);
   const entries = deps.getEntries();
 
   const composition = analyzeContext({
@@ -444,6 +761,9 @@ export function buildReport(deps: ContextDeps): ContextReport {
     subagents: subagentSpends(entries, deps.costOf),
     sessionTokens: sessionTotals(entries),
     sessionCost: sessionCost(entries, deps.isOAuth),
+    audit: mcpServerCosts(tools),
+    savings: buildSavings({ entries, stashChars: deps.readStashChars, rtk: deps.readRtkGain() }),
+    metered: meteredSpend(entries, deps.isOAuth),
   };
 }
 
@@ -511,7 +831,53 @@ export function renderSpendLines(
   return lines;
 }
 
-/** Full text report (both views) — the no-UI fallback + tool result text. */
+export function renderAuditLines(audit: McpAudit): string[] {
+  const lines: string[] = [
+    `mcp standing surface  ${fmtTokens(audit.totalTokens)} across ${audit.servers.length} server(s), ${audit.totalTools} tool(s)`,
+  ];
+  if (audit.servers.length === 0) {
+    lines.push("  (no MCP servers active)");
+    return lines;
+  }
+  const denom = Math.max(1, audit.totalTokens);
+  for (const s of audit.servers.slice(0, MAX_ROWS)) {
+    lines.push(
+      `  ${s.server.padEnd(20)} ${fmtTokens(s.tokens).padStart(7)}  ${bar(s.tokens, denom)}  ${String(s.tools).padStart(3)} tool(s)`,
+    );
+  }
+  return lines;
+}
+
+export function renderSavingsLines(ledger: SavingsLedger): string[] {
+  const lines: string[] = [
+    `savings leaderboard  ${fmtTokens(ledger.totalTokens)} tokens saved (all sources)`,
+  ];
+  const denom = Math.max(1, ...ledger.sources.map((s) => s.tokensSaved));
+  for (const s of ledger.sources) {
+    const saved = s.measured ? fmtTokens(s.tokensSaved).padStart(7) : "      —";
+    const meter = s.measured ? bar(s.tokensSaved, denom) : "░".repeat(10);
+    lines.push(
+      `  ${s.plugin.padEnd(12)} ${saved}  ${meter}  ${String(s.events).padStart(4)} ev  ${s.note ?? ""}`,
+    );
+  }
+  return lines;
+}
+
+export function renderMeteredLines(ledger: MeteredLedger): string[] {
+  const lines: string[] = [`metered spend (paid providers)  ${fmtCost(ledger.total)}`];
+  if (ledger.rows.length === 0) {
+    lines.push("  (no paid turns — all subscription)");
+    return lines;
+  }
+  for (const r of ledger.rows.slice(0, MAX_ROWS)) {
+    lines.push(
+      `  ${`${r.provider}/${r.model}`.padEnd(24)} ${fmtCost(r.cost).padStart(9)}  ↑${fmtTokens(r.input)} ↓${fmtTokens(r.output)}  ${r.turns} turn(s)`,
+    );
+  }
+  return lines;
+}
+
+/** Full text report (every view) — the no-UI fallback + tool result text. */
 export function renderReportText(report: ContextReport): string {
   return [
     ...renderCompositionLines(report.composition),
@@ -519,19 +885,28 @@ export function renderReportText(report: ContextReport): string {
     sessionLine(report),
     "",
     ...renderSpendLines(report.turns, report.subagents),
+    "",
+    ...renderAuditLines(report.audit),
+    "",
+    ...renderSavingsLines(report.savings),
+    "",
+    ...renderMeteredLines(report.metered),
   ].join("\n");
 }
 
 // ── Convention-A board ───────────────────────────────────────────────────────
 
-export type ContextView = "composition" | "spend";
+export type ContextView = "composition" | "spend" | "audit" | "savings" | "metered";
+
+/** Order the board's `v` key cycles through. */
+const VIEW_CYCLE: readonly ContextView[] = ["composition", "spend", "audit", "savings", "metered"];
 
 const BOARD_MAX_VISIBLE = 12;
 const BOARD_LAYOUT: SelectListLayoutOptions = {
   minPrimaryColumnWidth: 16,
   maxPrimaryColumnWidth: 32,
 };
-export const BOARD_HINT = "v toggle view · enter/esc close";
+export const BOARD_HINT = "v cycle view · enter/esc close";
 
 function compositionRows(comp: Composition): SelectItem[] {
   const denom = comp.contextWindow > 0 ? comp.contextWindow : Math.max(1, comp.used);
@@ -539,6 +914,37 @@ function compositionRows(comp: Composition): SelectItem[] {
     value: seg.key,
     label: seg.label,
     description: `${fmtTokens(seg.tokens)}  ${bar(seg.tokens, denom)} ${pct(seg.tokens, denom)}%`,
+  }));
+}
+
+function auditRows(audit: McpAudit): SelectItem[] {
+  if (audit.servers.length === 0) return [{ value: "none", label: "(no MCP servers active)" }];
+  const denom = Math.max(1, audit.totalTokens);
+  return audit.servers.map((s) => ({
+    value: `srv:${s.server}`,
+    label: s.server,
+    description: `${fmtTokens(s.tokens)}  ${bar(s.tokens, denom)} ${s.tools} tool(s)`,
+  }));
+}
+
+function savingsRows(ledger: SavingsLedger): SelectItem[] {
+  const denom = Math.max(1, ...ledger.sources.map((s) => s.tokensSaved));
+  return ledger.sources.map((s) => ({
+    value: `sav:${s.plugin}`,
+    label: s.plugin,
+    description: s.measured
+      ? `${fmtTokens(s.tokensSaved)}  ${bar(s.tokensSaved, denom)} ${s.events} ev`
+      : `—  ${s.note ?? ""}`,
+  }));
+}
+
+function meteredRows(ledger: MeteredLedger): SelectItem[] {
+  if (ledger.rows.length === 0)
+    return [{ value: "none", label: "(all subscription — $0 metered)" }];
+  return ledger.rows.map((r) => ({
+    value: `met:${r.provider}/${r.model}`,
+    label: `${r.provider}/${r.model}`,
+    description: `${fmtCost(r.cost)}  ↑${fmtTokens(r.input)} ↓${fmtTokens(r.output)} ${r.turns} turn(s)`,
   }));
 }
 
@@ -571,17 +977,37 @@ function boardHeader(view: ContextView, report: ContextReport): string[] {
         : `context composition — ${fmtTokens(c.used)} used`;
     return c.approximate ? [head, "(estimates — no usage data yet)"] : [head];
   }
-  return [
-    `spend ranking — ${report.turns.length} turns · ${report.subagents.length} subagents`,
-    sessionLine(report),
-  ];
+  if (view === "spend") {
+    return [
+      `spend ranking — ${report.turns.length} turns · ${report.subagents.length} subagents`,
+      sessionLine(report),
+    ];
+  }
+  if (view === "audit") {
+    return [
+      `mcp standing surface — ${fmtTokens(report.audit.totalTokens)} · ${report.audit.servers.length} server(s) · ${report.audit.totalTools} tool(s)`,
+    ];
+  }
+  if (view === "savings") {
+    return [`savings leaderboard — ${fmtTokens(report.savings.totalTokens)} tokens saved`];
+  }
+  return [`metered spend — ${fmtCost(report.metered.total)} on paid providers`];
+}
+
+/** Board rows for a view. */
+function viewRows(view: ContextView, report: ContextReport): SelectItem[] {
+  if (view === "composition") return compositionRows(report.composition);
+  if (view === "spend") return spendRows(report.turns, report.subagents);
+  if (view === "audit") return auditRows(report.audit);
+  if (view === "savings") return savingsRows(report.savings);
+  return meteredRows(report.metered);
 }
 
 /**
- * The /context board: a `SelectList` (Convention A) with an in-place view
- * toggle. It is a **read-only** board — `v` toggles composition/spend, Enter and
- * Esc both dismiss (no drill-in; the rows already carry the per-row detail). The
- * spend row is the ranking, not a gateway to a chat re-print.
+ * The /tokens board: a `SelectList` (Convention A) with an in-place view cycle.
+ * It is a **read-only** board — `v` cycles composition → spend → audit → savings
+ * → metered, Enter and Esc both dismiss (no drill-in; the rows already carry the
+ * per-row detail). The rows are the ranking, not a gateway to a chat re-print.
  */
 export function createContextBoard(
   initialView: ContextView,
@@ -591,11 +1017,7 @@ export function createContextBoard(
 ): Component {
   let view: ContextView = initialView;
   const build = (): SelectList => {
-    const items =
-      view === "composition"
-        ? compositionRows(report.composition)
-        : spendRows(report.turns, report.subagents);
-    const list = new SelectList(items, BOARD_MAX_VISIBLE, listTheme, BOARD_LAYOUT);
+    const list = new SelectList(viewRows(view, report), BOARD_MAX_VISIBLE, listTheme, BOARD_LAYOUT);
     list.onSelect = (): void => {
       done();
     };
@@ -611,7 +1033,8 @@ export function createContextBoard(
     },
     handleInput(data: string): void {
       if (data === "v" || data === "\t") {
-        view = view === "composition" ? "spend" : "composition";
+        const idx = VIEW_CYCLE.indexOf(view);
+        view = VIEW_CYCLE[(idx + 1) % VIEW_CYCLE.length] ?? "composition";
         list = build();
         return;
       }
@@ -626,9 +1049,21 @@ export function createContextBoard(
 // ── the one tool (L2) ────────────────────────────────────────────────────────
 
 const parameters = Type.Object({
-  op: Type.Union([Type.Literal("composition"), Type.Literal("spend")], {
-    description: "composition = context-window breakdown · spend = per-turn/per-subagent cost",
-  }),
+  op: Type.Union(
+    [
+      Type.Literal("composition"),
+      Type.Literal("spend"),
+      Type.Literal("audit"),
+      Type.Literal("savings"),
+      Type.Literal("metered"),
+    ],
+    {
+      description:
+        "composition = context-window breakdown · spend = per-turn/per-subagent cost · " +
+        "audit = per-MCP-server standing token cost · savings = per-plugin savings leaderboard · " +
+        "metered = per-provider spend on paid (non-subscription) turns",
+    },
+  ),
 });
 
 interface ToolDetails {
@@ -647,33 +1082,42 @@ function toolError(text: string): ToolResult {
 }
 
 function isToolDetails(value: unknown): value is ToolDetails {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    ((value as Record<string, unknown>)["op"] === "composition" ||
-      (value as Record<string, unknown>)["op"] === "spend")
-  );
+  if (typeof value !== "object" || value === null) return false;
+  const op = (value as Record<string, unknown>)["op"];
+  return typeof op === "string" && (VIEW_CYCLE as readonly string[]).includes(op);
 }
 
 function collapsedSummary(details: ToolDetails): string {
+  const r = details.report;
   if (details.op === "composition") {
-    const c = details.report.composition;
+    const c = r.composition;
     return c.contextWindow > 0
       ? `context ${fmtTokens(c.used)}/${fmtTokens(c.contextWindow)} (${pct(c.used, c.contextWindow)}%)`
       : `context ${fmtTokens(c.used)} used${c.approximate ? " (estimate)" : ""}`;
   }
-  const top = details.report.turns[0];
-  return `spend: ${details.report.turns.length} turns · ${details.report.subagents.length} subagents${top !== undefined ? ` · top ${fmtCost(top.cost)}` : ""}`;
+  if (details.op === "spend") {
+    const top = r.turns[0];
+    return `spend: ${r.turns.length} turns · ${r.subagents.length} subagents${top !== undefined ? ` · top ${fmtCost(top.cost)}` : ""}`;
+  }
+  if (details.op === "audit") {
+    return `mcp surface: ${fmtTokens(r.audit.totalTokens)} · ${r.audit.servers.length} server(s)`;
+  }
+  if (details.op === "savings") {
+    const measured = r.savings.sources.filter((s) => s.measured).length;
+    return `saved: ${fmtTokens(r.savings.totalTokens)} across ${measured} source(s)`;
+  }
+  return `metered: ${fmtCost(r.metered.total)} · ${r.metered.rows.length} paid model(s)`;
 }
 
 function expandedText(details: ToolDetails): string {
-  return details.op === "composition"
-    ? renderCompositionLines(details.report.composition).join("\n")
-    : [
-        sessionLine(details.report),
-        "",
-        ...renderSpendLines(details.report.turns, details.report.subagents),
-      ].join("\n");
+  const r = details.report;
+  if (details.op === "composition") return renderCompositionLines(r.composition).join("\n");
+  if (details.op === "spend") {
+    return [sessionLine(r), "", ...renderSpendLines(r.turns, r.subagents)].join("\n");
+  }
+  if (details.op === "audit") return renderAuditLines(r.audit).join("\n");
+  if (details.op === "savings") return renderSavingsLines(r.savings).join("\n");
+  return renderMeteredLines(r.metered).join("\n");
 }
 
 /** Minimal pi-tui Component (structural — no runtime import, L7). */
@@ -726,29 +1170,81 @@ function realDeps(pi: ExtensionAPI, ctx: ExtensionContext): ContextDeps {
     getEntries: () => ctx.sessionManager.getEntries(),
     isOAuth,
     costOf,
+    readRtkGain,
+    readStashChars,
   };
+}
+
+/**
+ * rtk's own lifetime savings tally via `rtk gain -f json`. A short synchronous
+ * probe (rtk is local + fast); any failure — rtk absent, non-JSON, timeout —
+ * degrades to undefined so the savings row shows unmeasured rather than throwing.
+ * L1: rtk is invoked as its CLI, never imported.
+ */
+function readRtkGain(): { tokensSaved: number; events: number } | undefined {
+  try {
+    const out = execFileSync("rtk", ["gain", "-f", "json"], {
+      encoding: "utf8",
+      timeout: 4000,
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+    const parsed: unknown = JSON.parse(out);
+    if (typeof parsed !== "object" || parsed === null) return undefined;
+    const summary = (parsed as Record<string, unknown>)["summary"];
+    if (typeof summary !== "object" || summary === null) return undefined;
+    const s = summary as Record<string, unknown>;
+    const saved = s["total_saved"];
+    if (typeof saved !== "number") return undefined;
+    const commands = s["total_commands"];
+    return { tokensSaved: saved, events: typeof commands === "number" ? commands : 0 };
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Char size of a jardopi-toolresult stash by stub id, from its on-disk file
+ * under `~/.pi/agent/jardopi/toolresult/` (the original before condensation).
+ * The byte size is a close chars/4-grade proxy for the original length; undefined
+ * when the stash was pruned past its TTL or the id is unknown. L3: read-only.
+ */
+function readStashChars(id: string): number | undefined {
+  try {
+    return statSync(join(stateDir("toolresult"), `${id}.json`)).size;
+  } catch {
+    return undefined;
+  }
 }
 
 function parseView(arg: string): ContextView {
   const a = arg.trim().toLowerCase();
-  return a === "spend" || a === "cost" || a === "b" ? "spend" : "composition";
+  if (a === "spend" || a === "cost" || a === "b") return "spend";
+  if (a === "audit" || a === "mcp") return "audit";
+  if (a === "savings" || a === "saved" || a === "gain") return "savings";
+  if (a === "metered" || a === "paid" || a === "$") return "metered";
+  return "composition";
 }
 
-/** Wire the `context_report` tool + `/context` command using an injected deps factory. */
+/** Wire the `context_report` tool + `/tokens` command (with `/context` alias) via an injected deps factory. */
 export function register(pi: ExtensionAPI, getDeps: GetDeps): void {
   pi.registerTool<typeof parameters, ToolDetails | undefined>({
     name: "context_report",
-    label: "Context",
+    label: "Tokens",
     description:
-      "Inspect the session's context window and spend. op:composition returns the " +
-      "context-window category breakdown (system prompt, files, skills, tool defs, " +
-      "message history, autocompact buffer, free space). op:spend returns per-turn and " +
-      "per-subagent token+dollar cost, ranked by cost.",
+      "Inspect the session's context window, spend, and token savings. " +
+      "op:composition returns the context-window category breakdown (system prompt, files, " +
+      "skills, tool defs, message history, autocompact buffer, free space). op:spend returns " +
+      "per-turn and per-subagent token+dollar cost, ranked. op:audit returns the per-MCP-server " +
+      "standing token cost of the tool surface. op:savings returns the per-plugin savings " +
+      "leaderboard (rtk + compaction + toolresult + …). op:metered returns per-provider spend on " +
+      "paid (non-subscription) turns.",
     parameters,
     execute(_toolCallId, params, _signal, _onUpdate, ctx): Promise<ToolResult> {
       // Fail closed: Pi validates against `parameters`, but never trust raw input.
       if (!Check(parameters, params)) {
-        return Promise.resolve(toolError("context_report: op must be 'composition' or 'spend'"));
+        return Promise.resolve(
+          toolError("context_report: op must be composition|spend|audit|savings|metered"),
+        );
       }
       const report = buildReport(getDeps(pi, ctx));
       const details: ToolDetails = { op: params.op, report };
@@ -775,23 +1271,32 @@ export function register(pi: ExtensionAPI, getDeps: GetDeps): void {
     },
   });
 
+  // /tokens is the human command (Jarod's chosen name); /context is a
+  // backward-compat alias for the same handler — this command absorbed /context.
+  const handler = async (args: string, ctx: ExtensionCommandContext): Promise<void> => {
+    const view = parseView(args);
+    const report = buildReport(getDeps(pi, ctx));
+
+    if (ctx.mode !== "tui" || !ctx.hasUI) {
+      ctx.ui.notify(renderReportText(report), "info");
+      return;
+    }
+
+    await ctx.ui.custom<void>(
+      (_tui, _theme, _keybindings, done) =>
+        boardWithSeparator(createContextBoard(view, report, getSelectListTheme(), done)),
+      { overlay: false },
+    );
+  };
+
+  pi.registerCommand("tokens", {
+    description:
+      "What's eating context now + what's saving it: /tokens [spend|audit|savings|metered]",
+    handler,
+  });
   pi.registerCommand("context", {
-    description: "Context window composition + per-turn/per-subagent spend: /context [spend]",
-    handler: async (args, ctx): Promise<void> => {
-      const view = parseView(args);
-      const report = buildReport(getDeps(pi, ctx));
-
-      if (ctx.mode !== "tui" || !ctx.hasUI) {
-        ctx.ui.notify(renderReportText(report), "info");
-        return;
-      }
-
-      await ctx.ui.custom<void>(
-        (_tui, _theme, _keybindings, done) =>
-          boardWithSeparator(createContextBoard(view, report, getSelectListTheme(), done)),
-        { overlay: false },
-      );
-    },
+    description: "Alias of /tokens — context composition, spend, MCP audit, savings, metered",
+    handler,
   });
 }
 

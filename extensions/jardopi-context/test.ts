@@ -7,9 +7,13 @@ import contextExtension, {
   analyzeContext,
   BOARD_HINT,
   buildReport,
+  buildSavings,
   computeCost,
   type ContextDeps,
   createContextBoard,
+  mcpServerCosts,
+  mcpServerOf,
+  meteredSpend,
   register,
   subagentSpends,
   turnSpends,
@@ -196,6 +200,8 @@ describe("jardopi-context buildReport", () => {
       ],
       isOAuth: isAnthropicOAuth,
       costOf: () => 0,
+      readRtkGain: () => undefined,
+      readStashChars: () => undefined,
       ...overrides,
     };
   }
@@ -224,6 +230,8 @@ describe("jardopi-context board (Convention A)", () => {
     ],
     isOAuth: isAnthropicOAuth,
     costOf: () => 0,
+    readRtkGain: () => undefined,
+    readStashChars: () => undefined,
   });
 
   it("mounts a SelectList, toggles view on 'v', and carries no drill-in", () => {
@@ -264,15 +272,18 @@ describe("jardopi-context extension wiring", () => {
       ],
       isOAuth: isAnthropicOAuth,
       costOf: () => 0,
+      readRtkGain: () => undefined,
+      readStashChars: () => undefined,
     };
   }
 
-  it("registers exactly one tool and one command", async () => {
+  it("registers exactly one tool and the /tokens command with a /context alias", async () => {
     const harness = createHarness();
     await harness.load((pi) => {
       register(pi, () => fixtureDeps());
     });
     expect([...harness.tools.keys()]).toEqual(["context_report"]);
+    expect(harness.commands.has("tokens")).toBe(true);
     expect(harness.commands.has("context")).toBe(true);
   });
 
@@ -293,6 +304,18 @@ describe("jardopi-context extension wiring", () => {
     const spend = await harness.callTool("context_report", { op: "spend" });
     expect((spend.details as { op: string }).op).toBe("spend");
     expect(spend.content[0]?.text).toContain("per-turn spend");
+
+    const audit = await harness.callTool("context_report", { op: "audit" });
+    expect((audit.details as { op: string }).op).toBe("audit");
+    expect(audit.content[0]?.text).toContain("mcp standing surface");
+
+    const savings = await harness.callTool("context_report", { op: "savings" });
+    expect((savings.details as { op: string }).op).toBe("savings");
+    expect(savings.content[0]?.text).toContain("savings leaderboard");
+
+    const metered = await harness.callTool("context_report", { op: "metered" });
+    expect((metered.details as { op: string }).op).toBe("metered");
+    expect(metered.content[0]?.text).toContain("metered spend");
 
     const bad = await harness.callTool("context_report", { op: "bogus" });
     expect(bad.isError).toBe(true);
@@ -334,14 +357,139 @@ describe("jardopi-context extension wiring", () => {
     expect(board.render(80).join("\n")).toContain("spend ranking");
   });
 
-  it("non-TUI /context notifies a text report instead of a board", async () => {
+  it("non-TUI /tokens notifies a text report covering every section", async () => {
     const harness = createHarness();
     harness.hasUI = false;
     harness.mode = "print";
     await harness.load((pi) => register(pi, () => fixtureDeps()));
-    await harness.runCommand("context", "");
+    await harness.runCommand("tokens", "");
     expect(harness.notifications).toHaveLength(1);
-    expect(harness.notifications[0]?.message).toContain("context");
-    expect(harness.notifications[0]?.message).toContain("per-turn spend");
+    const msg = harness.notifications[0]?.message ?? "";
+    expect(msg).toContain("context");
+    expect(msg).toContain("per-turn spend");
+    expect(msg).toContain("mcp standing surface");
+    expect(msg).toContain("savings leaderboard");
+    expect(msg).toContain("metered spend");
+  });
+});
+
+describe("jardopi-context MCP standing-surface audit (view c)", () => {
+  it("groups tools by server and ranks per-server token cost", () => {
+    const tools = [
+      { name: "read", description: "read a file", parameters: {} },
+      { name: "filesystem__read_file", description: "x".repeat(400), parameters: { a: 1 } },
+      { name: "filesystem__write_file", description: "y".repeat(400), parameters: { b: 2 } },
+      { name: "github__search", description: "z".repeat(80), parameters: {} },
+      { name: "mcp__context7__query", description: "q".repeat(80), parameters: {} },
+    ] as never[];
+    const audit = mcpServerCosts(tools);
+    // the plain built-in `read` (no `__`) is not counted as an MCP tool
+    expect(audit.servers.map((s) => s.server)).not.toContain("read");
+    expect(audit.totalTools).toBe(4);
+    // filesystem has the most schema chars → ranks first, with both its tools
+    expect(audit.servers[0]?.server).toBe("filesystem");
+    expect(audit.servers[0]?.tools).toBe(2);
+    expect(audit.servers[0]?.tokens).toBeGreaterThan(0);
+    // the mcp__server__tool convention resolves to `context7`, not `mcp`
+    expect(audit.servers.map((s) => s.server)).toContain("context7");
+    // the total is the sum of the per-server costs (the ~67k standing-surface audit)
+    expect(audit.totalTokens).toBe(audit.servers.reduce((a, s) => a + s.tokens, 0));
+  });
+
+  it("mcpServerOf distinguishes MCP tools from single-underscore built-ins", () => {
+    expect(mcpServerOf("filesystem__read_file")).toBe("filesystem");
+    expect(mcpServerOf("mcp__context7__query")).toBe("context7");
+    expect(mcpServerOf("read")).toBeUndefined();
+    expect(mcpServerOf("context_report")).toBeUndefined(); // single underscore ≠ MCP
+  });
+});
+
+describe("jardopi-context savings leaderboard (view d)", () => {
+  it("folds rtk + compaction + toolresult into one tally, honest about unmeasured", () => {
+    const entries = [
+      // jardopi-compaction tool-result truncation marker (`…[N chars truncated]…`)
+      { type: "message", message: { role: "tool", content: "head…[4000 chars truncated]…tail" } },
+      // jardopi-toolresult condensation marker carrying a stub id
+      {
+        type: "message",
+        message: {
+          role: "tool",
+          content:
+            "grep summary\n[jardopi: output condensed. Full original preserved — call " +
+            'unfold(op:"retrieve", id:"abcdef012345") to restore it, or re-run with a narrower range.]',
+        },
+      },
+    ];
+    const ledger = buildSavings({
+      entries,
+      stashChars: (id) => (id === "abcdef012345" ? 8000 : undefined),
+      rtk: { tokensSaved: 25_000_000, events: 27_000 },
+    });
+    const rtk = ledger.sources.find((s) => s.plugin === "rtk");
+    const compaction = ledger.sources.find((s) => s.plugin === "compaction");
+    const toolresult = ledger.sources.find((s) => s.plugin === "toolresult");
+    expect(rtk?.measured).toBe(true);
+    expect(rtk?.tokensSaved).toBe(25_000_000);
+    // compaction: 4000 chars / 4 = 1000 tokens
+    expect(compaction?.measured).toBe(true);
+    expect(compaction?.tokensSaved).toBe(1000);
+    // toolresult: (8000 original − condensed block length) / 4, positive here
+    expect(toolresult?.measured).toBe(true);
+    expect(toolresult?.tokensSaved).toBeGreaterThan(0);
+    // inclean + slop keep no post-hoc signal → honest unmeasured rows, no fabricated number
+    const inclean = ledger.sources.find((s) => s.plugin === "inclean");
+    expect(inclean?.measured).toBe(false);
+    expect(inclean?.tokensSaved).toBe(0);
+    // the grand total is exactly the sum of every source's tokensSaved
+    const sum = ledger.sources.reduce((a, s) => a + s.tokensSaved, 0);
+    expect(ledger.totalTokens).toBe(sum);
+    expect(ledger.totalTokens).toBe(25_000_000 + 1000 + (toolresult?.tokensSaved ?? 0));
+  });
+
+  it("shows rtk unmeasured when `rtk gain` is unavailable", () => {
+    const ledger = buildSavings({ entries: [], stashChars: () => undefined, rtk: undefined });
+    const rtk = ledger.sources.find((s) => s.plugin === "rtk");
+    expect(rtk?.measured).toBe(false);
+    expect(rtk?.tokensSaved).toBe(0);
+  });
+});
+
+describe("jardopi-context metered-spend sub-ledger (view e)", () => {
+  it("surfaces non-zero $ on paid turns and drops subscription turns", () => {
+    const entries = [
+      user("a"),
+      assistant("openrouter", "deepseek/chat", {
+        input: 1000,
+        output: 500,
+        cacheRead: 0,
+        cost: { total: 0.12 },
+      }),
+      user("b"),
+      // subscription anthropic — zeroed by core, must NOT appear in the metered ledger
+      assistant("anthropic", "claude", {
+        input: 10,
+        output: 10,
+        cacheRead: 0,
+        cost: { total: 9.9 },
+      }),
+      user("c"),
+      // another paid deepseek turn — folds into the same provider/model row
+      assistant("openrouter", "deepseek/chat", {
+        input: 200,
+        output: 100,
+        cacheRead: 0,
+        cost: { total: 0.03 },
+      }),
+    ];
+    const ledger = meteredSpend(entries, isAnthropicOAuth);
+    // only the paid provider shows, folded across its two turns
+    expect(ledger.rows).toHaveLength(1);
+    expect(ledger.rows[0]?.provider).toBe("openrouter");
+    expect(ledger.rows[0]?.model).toBe("deepseek/chat");
+    expect(ledger.rows[0]?.turns).toBe(2);
+    expect(ledger.rows[0]?.cost).toBeCloseTo(0.15);
+    // the metered total is NON-zero — the inverse of the OAuth-zeroed sessionCost
+    expect(ledger.total).toBeCloseTo(0.15);
+    expect(ledger.total).toBeGreaterThan(0);
   });
 });
