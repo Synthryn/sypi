@@ -55,6 +55,7 @@
       "extensions/jardopi-atlassian/index.ts",
       "extensions/jardopi-authnote/index.ts",
       "extensions/jardopi-bash-timeout/index.ts",
+      "extensions/jardopi-cacheaudit/index.ts",
       "extensions/jardopi-caveman/index.ts",
       "extensions/jardopi-cc-seed/index.ts",
       "extensions/jardopi-checkpoint/index.ts",
