@@ -96,6 +96,14 @@ import {
 } from "./ui.ts";
 import { ORCHESTRATION_DIRECTIVE, registerUltracode, ULTRACODE_ENTRY } from "./ultracode.ts";
 import {
+  analyzeCollisions,
+  closeTicket,
+  collisionReport,
+  renderCollisionReport,
+  resolveTaskSource,
+  ticketScope,
+} from "./tasks.ts";
+import {
   type ChildUsage,
   COMPLETION_ENTRY,
   type CompletionEntry,
@@ -4819,5 +4827,215 @@ describe("subagents child prompt tool declaration (T-180)", () => {
     // Personal profile → base list (no work integrations); work → + atlassian.
     expect(buildChildPrompt(general, "personal")).not.toContain("atlassian");
     expect(buildChildPrompt(general, "work")).toContain("atlassian");
+  });
+});
+
+// ── T-211 / T-212: batch collision preview + ticket↔worktree binding ─────────
+
+/** A minimal ordna-format task file; `files` becomes a frontmatter list scope. */
+function taskMd(id: string, files: readonly string[], body = ""): string {
+  const filesLine = files.length > 0 ? `files: [${files.join(", ")}]\n` : "";
+  return (
+    `---\nid: ${id}\ntitle: "${id}"\nstatus: doing\nassignee: null\n` +
+    `priority: null\ntags: []\ndepends_on: []\n${filesLine}` +
+    `created_at: 2026-07-19\nupdated_at: 2026-07-19\n---\n${body}\n`
+  );
+}
+
+/** A throwaway bare-`tasks/` board dir seeded with the given files. */
+function tempBoard(files: Record<string, string>): string {
+  const root = mkdtempSync(join(tmpdir(), "jardopi-board-"));
+  mkdirSync(join(root, "tasks"), { recursive: true });
+  for (const [name, content] of Object.entries(files)) {
+    writeFileSync(join(root, "tasks", name), content);
+  }
+  return root;
+}
+
+describe("subagents batch collision preview (T-211)", () => {
+  it("resolves a bare tasks/ board as the source (source-agnostic, no ordna needed)", () => {
+    const root = tempBoard({ "T-1.md": taskMd("T-1", ["src/a.ts"]) });
+    const source = resolveTaskSource(root);
+    expect(source.dir).toBe(join(root, "tasks"));
+    expect(source.statuses.at(-1)).toBe("done"); // terminal status for auto-close
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  it("flags two tickets touching the same file, fires disjoint ones in parallel", () => {
+    const root = tempBoard({
+      "T-1.md": taskMd("T-1", ["src/a.ts"]),
+      "T-2.md": taskMd("T-2", ["src/b.ts"]),
+      "T-3.md": taskMd("T-3", ["src/a.ts"]),
+    });
+    const report = collisionReport(root);
+    expect(report.pairs).toEqual([{ a: "T-1", b: "T-3", shared: ["src/a.ts"] }]);
+    expect(report.serialize).toEqual([["T-1", "T-3"]]); // shared src/a.ts → serialize
+    expect(report.parallel).toEqual(["T-2"]); // disjoint → parallel
+    expect(report.unknown).toEqual([]);
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  it("treats a dir glob as overlapping files under it, and flags unknown scope", () => {
+    const root = tempBoard({
+      "T-10.md": taskMd("T-10", ["extensions/foo/**"]),
+      "T-11.md": taskMd("T-11", ["extensions/foo/index.ts"]),
+      "T-12.md": taskMd("T-12", []), // no declared scope, empty body → unknown
+    });
+    const report = collisionReport(root, ["T-10", "T-11", "T-12"]);
+    expect(report.serialize).toEqual([["T-10", "T-11"]]);
+    expect(report.parallel).toEqual([]);
+    expect(report.unknown).toEqual(["T-12"]);
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  it("derives scope from a ## Files body section when no frontmatter files declared", () => {
+    const scope = ticketScope(
+      "T-1",
+      "id: T-1\nstatus: doing",
+      "## Files\n\n- `src/a.ts`\n- `src/b.ts`\n",
+    );
+    expect(scope.source).toBe("section");
+    expect(scope.files).toEqual(["src/a.ts", "src/b.ts"]);
+  });
+
+  it("falls back to path-like backtick spans in the body (heuristic), else unknown", () => {
+    const derived = ticketScope("T-1", "", "Touch `core/paths.ts` and call `foo()` here.");
+    expect(derived.source).toBe("heuristic");
+    expect(derived.files).toEqual(["core/paths.ts"]); // foo() is not path-like
+    const none = ticketScope("T-2", "", "No files mentioned, just prose.");
+    expect(none.source).toBe("none");
+    expect(none.files).toEqual([]);
+  });
+
+  it("renders a readable preview covering all three buckets", () => {
+    const report = analyzeCollisions([
+      { id: "T-1", files: ["a.ts"], source: "declared" },
+      { id: "T-2", files: ["a.ts"], source: "declared" },
+      { id: "T-3", files: ["b.ts"], source: "declared" },
+      { id: "T-9", files: [], source: "none" },
+    ]);
+    const text = renderCollisionReport(report);
+    expect(text).toContain("parallel (disjoint, fire together): T-3");
+    expect(text).toContain("T-1 → T-2");
+    expect(text).toContain("unknown scope");
+    expect(text).toContain("T-9");
+  });
+
+  it("flags a requested-but-missing id as unknown scope, never silently dropped", () => {
+    const root = tempBoard({ "T-1.md": taskMd("T-1", ["src/a.ts"]) });
+    const report = collisionReport(root, ["T-1", "T-404"]);
+    expect(report.unknown).toEqual(["T-404"]);
+    expect(report.parallel).toEqual(["T-1"]);
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  it("renders the empty-board sentinel when nothing is in scope", () => {
+    expect(
+      renderCollisionReport({ scopes: [], pairs: [], parallel: [], serialize: [], unknown: [] }),
+    ).toBe("no tasks found to analyze");
+  });
+
+  it("is reachable as the agent op:collisions tool op", async () => {
+    const root = tempBoard({
+      "T-1.md": taskMd("T-1", ["src/a.ts"]),
+      "T-2.md": taskMd("T-2", ["src/a.ts"]),
+    });
+    const h = createHarness({ cwd: root });
+    registerSubagents(h.pi, testWiring());
+    const result = await h.callTool("agent", { op: "collisions", tickets: ["T-1", "T-2"] });
+    expect(result.isError).toBeFalsy();
+    expect(result.content[0]?.text).toContain("T-1 → T-2");
+    expect((result.details as { count: number }).count).toBe(2);
+    rmSync(root, { recursive: true, force: true });
+  });
+});
+
+describe("subagents ticket binding + auto-close (T-212)", () => {
+  it("closeTicket moves a bound ticket (any prefix, case-agnostic) to the terminal status in place", () => {
+    const root = tempBoard({ "MEM-5.md": taskMd("MEM-5", ["x.ts"], "## Goal\nbody stays\n") });
+    const result = closeTicket(root, "mem-5");
+    expect(result.ok).toBe(true);
+    expect(result.note).toContain("closed MEM-5");
+    const after = readFileSync(join(root, "tasks", "MEM-5.md"), "utf8");
+    expect(after).toContain("status: done");
+    expect(after).not.toContain("status: doing");
+    expect(after).toContain("id: MEM-5"); // other frontmatter preserved
+    expect(after).toContain("## Goal\nbody stays"); // body round-trips
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  it("closeTicket reports a missing ticket instead of writing", () => {
+    const root = tempBoard({ "T-1.md": taskMd("T-1", ["x.ts"]) });
+    const result = closeTicket(root, "T-404");
+    expect(result.ok).toBe(false);
+    expect(result.note).toContain("not found");
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  function bindingWiring(merge: () => Promise<MergeResult>): SubagentWiring {
+    return {
+      loadDefs: () => new Map([["reviewer", parseAgentDef(DEF_MD, "reviewer")]]),
+      managerFor: (root, onPill) =>
+        new AgentManager({
+          repoRoot: root,
+          worktreeRoot: `${root}/.wt`,
+          git: async () => {},
+          launch: () => ({ wait: Promise.resolve({ ok: true }), cancel: () => {} }),
+          summarize: async () => "working",
+          now: () => 0,
+          idFor: (ordinal) => `agent-${ordinal + 1}`,
+          mergeWorktree: merge,
+          pruneWorktree: async () => {},
+          onChange: (records) => onPill(renderPill(records)),
+        }),
+    };
+  }
+
+  async function spawnBoundAndMerge(
+    ticketId: string,
+    merge: () => Promise<MergeResult>,
+  ): Promise<{ root: string; merged: Awaited<ReturnType<Harness["callTool"]>> }> {
+    const root = tempBoard({ [`${ticketId}.md`]: taskMd(ticketId, ["x.ts"]) });
+    const h = createHarness({ cwd: root });
+    registerSubagents(h.pi, bindingWiring(merge));
+    await h.callTool("agent", {
+      op: "spawn",
+      name: "reviewer",
+      task: "t",
+      worktree: true,
+      ticket: ticketId,
+    });
+    await tick();
+    const merged = await h.callTool("agent", { op: "merge", id: "agent-1" });
+    return { root, merged };
+  }
+
+  it("a clean op:merge auto-closes the bound ticket", async () => {
+    const { root, merged } = await spawnBoundAndMerge("T-900", async () => ({ ok: true }));
+    expect(merged.isError).toBeFalsy();
+    expect(merged.content[0]?.text).toContain("closed T-900");
+    expect(readFileSync(join(root, "tasks", "T-900.md"), "utf8")).toContain("status: done");
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  it("a conflicted op:merge leaves the bound ticket open", async () => {
+    const { root, merged } = await spawnBoundAndMerge("T-901", async () => ({
+      ok: false,
+      reason: "merge conflict",
+    }));
+    expect(merged.isError).toBe(true);
+    expect(readFileSync(join(root, "tasks", "T-901.md"), "utf8")).toContain("status: doing");
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  it("a no-op merge (agent changed nothing) does not close the ticket", async () => {
+    const { root, merged } = await spawnBoundAndMerge("T-902", async () => ({
+      ok: true,
+      noop: true,
+    }));
+    expect(merged.isError).toBeFalsy();
+    expect(merged.content[0]?.text).not.toContain("closed");
+    expect(readFileSync(join(root, "tasks", "T-902.md"), "utf8")).toContain("status: doing");
+    rmSync(root, { recursive: true, force: true });
   });
 });

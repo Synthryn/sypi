@@ -106,6 +106,7 @@ import {
   type ToolsPickResult,
   type ToolsPickScope,
 } from "./ui.ts";
+import { closeTicket, collisionReport, renderCollisionReport } from "./tasks.ts";
 import { registerUltracode } from "./ultracode.ts";
 import { type ChildAccount, parseUsageLine, UsageAccountant, type UsageReporter } from "./usage.ts";
 import { hasActive, hasRecentFinished, renderWidget } from "./widget.ts";
@@ -1158,10 +1159,11 @@ const parameters = Type.Object({
       Type.Literal("wait"),
       Type.Literal("merge"),
       Type.Literal("prune"),
+      Type.Literal("collisions"),
     ],
     {
       description:
-        "spawn a subagent · list active agents · status of one · wait for one to finish and return its result (prefer over polling status) · merge a finished isolated agent's worktree into the working tree then prune it · prune (discard) a finished agent's worktree",
+        "spawn a subagent · list active agents · status of one · wait for one to finish and return its result (prefer over polling status) · merge a finished isolated agent's worktree into the working tree then prune it · prune (discard) a finished agent's worktree · collisions previews which tickets touch overlapping files so you serialize instead of colliding",
     },
   ),
   name: Type.Optional(Type.String({ description: "agent def name (op:spawn)" })),
@@ -1171,6 +1173,18 @@ const parameters = Type.Object({
     Type.Boolean({
       description:
         "op:spawn — run the subagent in an isolated git worktree (for parallel/risky edits you'll merge back); default false runs it in place in the repo",
+    }),
+  ),
+  ticket: Type.Optional(
+    Type.String({
+      description:
+        "op:spawn — bind this worktree agent to a task-board ticket id (any prefix); a clean op:merge then auto-closes that ticket (T-212)",
+    }),
+  ),
+  tickets: Type.Optional(
+    Type.Array(Type.String(), {
+      description:
+        "op:collisions — task ids about to fire as a batch; omit to preview the whole board for file overlaps",
     }),
   ),
 });
@@ -1437,6 +1451,7 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
     task: string,
     ctx: ExtensionContext,
     worktree = false,
+    ticket?: string,
   ): Promise<AgentRecord | string> => {
     const defs = wiring.loadDefs(ctx.cwd);
     const def = defs.get(name);
@@ -1463,7 +1478,11 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
         confirmModel(profile, spawnDef.model);
       }
     }
-    const record = await managerFor(ctx).spawn(spawnDef, task, { worktree });
+    const record = await managerFor(ctx).spawn(spawnDef, task, {
+      worktree,
+      // Spread (not assign undefined) so exactOptionalPropertyTypes stays happy.
+      ...(ticket !== undefined && ticket !== "" ? { ticket } : {}),
+    });
     // T-172: no spawn card — the below-editor live widget already shows the new
     // agent; carding every spawn floods the transcript. A card lands only when
     // the agent SETTLES (done/failed/blocked/merged).
@@ -1598,12 +1617,14 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
     description:
       "Background subagents. op:spawn name+task starts one (name is an agent def) — it " +
       "runs in place by default, or pass worktree:true to isolate it in a git worktree " +
-      "for parallel/risky edits; op:list shows active agents; op:status id shows one " +
+      "for parallel/risky edits, and ticket:<id> to bind it to a task so a clean merge " +
+      "auto-closes that ticket; op:list shows active agents; op:status id shows one " +
       "agent's state + recent activity while it runs, and returns its full final answer " +
       "once it is done; op:wait id blocks until the agent finishes and returns its result " +
       "(prefer this over polling op:status in a loop); op:merge id folds a finished " +
       "isolated agent's worktree into the working tree and prunes it; op:prune id discards " +
-      "a worktree. A footer pill tracks running agents." +
+      "a worktree; op:collisions tickets:[…] previews which of a batch's tickets touch " +
+      "overlapping files and recommends a serialization order. A footer pill tracks running agents." +
       catalog,
     parameters,
     async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
@@ -1619,6 +1640,15 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
         return ok(records.length === 0 ? "no active agents" : lines.join("\n"), {
           op: "list",
           count: records.length,
+        });
+      }
+      if (params.op === "collisions") {
+        // T-211: deterministic, zero-LLM preflight — which of these tickets touch
+        // overlapping files, and the serialization that avoids merge conflicts.
+        const report = collisionReport(ctx.cwd, params.tickets);
+        return ok(renderCollisionReport(report), {
+          op: "collisions",
+          count: report.scopes.length,
         });
       }
       if (params.op === "status") {
@@ -1645,6 +1675,7 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
         const result: MergeResult =
           params.op === "merge" ? await manager.merge(params.id) : await manager.prune(params.id);
         if (!result.ok) return fail(result.reason ?? `op:${params.op} failed`);
+        let closeNote = "";
         if (params.op === "merge") {
           // T-136: merged / nothing-to-merge card in the transcript.
           emitCard({
@@ -1653,13 +1684,20 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
             name: target?.name ?? params.id,
             noop: result.noop === true,
           });
+          // T-212: a clean merge that actually landed changes auto-closes the
+          // bound ticket from real merge state. A no-op merge (agent changed
+          // nothing) never closes — no evidence of work — and a conflict already
+          // returned above, so the ticket stays open exactly when it should.
+          if (result.noop !== true && target?.ticket !== undefined) {
+            closeNote = ` · ${closeTicket(ctx.cwd, target.ticket).note}`;
+          }
         }
         const message =
           params.op === "prune"
             ? `pruned ${params.id}'s worktree`
             : result.noop === true
               ? `${params.id} made no changes — nothing to merge (worktree pruned)`
-              : `merged ${params.id} into the working tree and pruned its worktree`;
+              : `merged ${params.id} into the working tree and pruned its worktree${closeNote}`;
         return ok(message, { op: params.op, id: params.id });
       }
       // T-130 defense-in-depth: an explicitly become'd persona without
@@ -1679,7 +1717,13 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
       }
       if (params.name === undefined || params.name === "") return fail("op:spawn requires a name");
       if (params.task === undefined || params.task === "") return fail("op:spawn requires a task");
-      const result = await spawnAgent(params.name, params.task, ctx, params.worktree === true);
+      const result = await spawnAgent(
+        params.name,
+        params.task,
+        ctx,
+        params.worktree === true,
+        params.ticket,
+      );
       if (typeof result === "string") return fail(result);
       const where = result.isolated ? `worktree ${result.worktree}` : "the working tree (in place)";
       return ok(`spawned ${result.id} (${result.name}) in ${where}`, {

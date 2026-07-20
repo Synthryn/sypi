@@ -44,6 +44,9 @@ export interface AgentRecord {
    *  Absent/false ⇒ the agent ran in place (worktree === repoRoot), so there is
    *  nothing to merge or prune — the safe default for a record that didn't opt in. */
   isolated?: boolean;
+  /** The task-board ticket this agent is bound to (T-212). A clean `op:merge`
+   *  auto-closes it; absent ⇒ nothing to close. Prefix-agnostic (T-/MEM-/J-…). */
+  ticket?: string;
   status: AgentStatus;
   /** Rolling 3-5 word present-tense action ("Reading manager.ts"). */
   summary: string;
@@ -165,7 +168,11 @@ export class AgentManager {
    * runs the child **in place** in `repoRoot` — most agents don't need a worktree,
    * so it's opt-in and the orchestrator decides.
    */
-  async spawn(def: AgentDef, task: string, opts?: { worktree?: boolean }): Promise<AgentRecord> {
+  async spawn(
+    def: AgentDef,
+    task: string,
+    opts?: { worktree?: boolean; ticket?: string },
+  ): Promise<AgentRecord> {
     const id = this.deps.idFor(this.ordinal++);
     const isolated = opts?.worktree === true;
     let worktree = this.deps.repoRoot;
@@ -185,6 +192,8 @@ export class AgentManager {
       startedAt,
       lastBeatAt: startedAt,
       tail: [],
+      // Spread (not assign undefined) so exactOptionalPropertyTypes stays happy.
+      ...(opts?.ticket !== undefined && opts.ticket !== "" ? { ticket: opts.ticket } : {}),
     };
     this.records.set(id, record);
     this.emit();
