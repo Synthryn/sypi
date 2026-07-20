@@ -1,20 +1,28 @@
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { SelectItem, SelectListTheme } from "@earendil-works/pi-tui";
 import { SelectList } from "@earendil-works/pi-tui";
+import {
+  profilePath,
+  readProfile,
+  resetExtConfigWarnings,
+  resetProfileWatch,
+} from "../../core/index.ts";
 import { createHarness } from "../../test/harness.ts";
 import extension, {
   applyRouting,
   FilterableList,
-  loadRouting,
+  loadPins,
+  loadRoutingFromFile,
   migrateLegacyState,
+  migratePinsToProfile,
   openrouterModels,
   parseProviders,
-  resetRoutingCache,
   routingPath,
-  setRoute,
+  saveRoutingFile,
+  setPin,
 } from "./index.ts";
 
 let home = "";
@@ -23,8 +31,23 @@ beforeEach(() => {
   // Every test gets an isolated temp PI dir (never the real ~/.pi).
   home = mkdtempSync(join(tmpdir(), "jardopi-openrouter-"));
   process.env["PI_CODING_AGENT_DIR"] = home;
-  resetRoutingCache();
+  resetExtConfigWarnings();
+  resetProfileWatch();
 });
+
+/** Write a profile fixture (the active "personal" profile) with an arbitrary body. */
+function writeProfileFile(name: string, body: Record<string, unknown>): void {
+  writeFileSync(profilePath(name), `${JSON.stringify({ name, ...body }, null, 2)}\n`);
+}
+
+/** Read `openrouter.pins` off a profile without leaning on the (undeclared) core type. */
+function pinsOf(profile: unknown): Record<string, string> | undefined {
+  if (typeof profile !== "object" || profile === null) return undefined;
+  const block = (profile as { openrouter?: unknown }).openrouter;
+  if (typeof block !== "object" || block === null) return undefined;
+  const pins = (block as { pins?: unknown }).pins;
+  return typeof pins === "object" && pins !== null ? (pins as Record<string, string>) : undefined;
+}
 
 describe("applyRouting (payload injection)", () => {
   it("injects provider.only for a pinned model", () => {
@@ -70,27 +93,104 @@ describe("applyRouting (payload injection)", () => {
   });
 });
 
-describe("routing store", () => {
-  it("round-trips pins through disk and clears on a blank slug", () => {
-    setRoute("deepseek/v3", "deepinfra");
-    setRoute("deepseek/v4", "deepseek");
-    resetRoutingCache();
-    expect(loadRouting()).toEqual({ "deepseek/v3": "deepinfra", "deepseek/v4": "deepseek" });
-
-    setRoute("deepseek/v3", undefined);
-    resetRoutingCache();
-    expect(loadRouting()).toEqual({ "deepseek/v4": "deepseek" });
-    expect(JSON.parse(readFileSync(routingPath(), "utf8"))).toEqual({
-      routing: { "deepseek/v4": "deepseek" },
-    });
+describe("pins store (profile-first, T-273)", () => {
+  it("honors pins set in the active profile's openrouter block", () => {
+    writeProfileFile("personal", { openrouter: { pins: { "deepseek/v3": "deepinfra" } } });
+    expect(loadPins(home)).toEqual({ "deepseek/v3": "deepinfra" });
   });
 
-  it("returns {} when the file is missing or malformed", () => {
-    expect(loadRouting()).toEqual({});
+  it("setPin writes the profile block, preserving other profile settings", () => {
+    writeProfileFile("personal", {
+      model: "anthropic/claude",
+      openrouter: { pins: { "a/b": "x" } },
+    });
+    setPin(home, "deepseek/v3", "deepinfra");
+    const profile = readProfile("personal");
+    expect(pinsOf(profile)).toEqual({ "a/b": "x", "deepseek/v3": "deepinfra" });
+    expect(profile?.model).toBe("anthropic/claude"); // sibling setting untouched
+  });
+
+  it("a present-but-empty profile block wins over a stale side file (no resurrection)", () => {
+    writeProfileFile("personal", { openrouter: { pins: { "deepseek/v3": "deepinfra" } } });
+    saveRoutingFile({ "old/model": "stale" }); // an inert leftover side file
+    setPin(home, "deepseek/v3", undefined); // clear the last pin
+    expect(loadPins(home)).toEqual({}); // empty block is authoritative; file NOT read
+    expect(pinsOf(readProfile("personal"))).toEqual({}); // pins key present, empty
+  });
+
+  it("warns once and falls back to no pins on a malformed pins value", () => {
+    writeProfileFile("personal", { openrouter: { pins: "not-an-object" } });
+    const warned: string[] = [];
+    const warn = (message: string): void => {
+      warned.push(message);
+    };
+    expect(loadPins(home, warn)).toEqual({});
+    expect(loadPins(home, warn)).toEqual({}); // still the default on a second read
+    expect(warned).toHaveLength(1); // one notice per session
+    expect(warned[0]).toContain("openrouter.pins");
+  });
+
+  it("falls back to the side file when there is no clean profile", () => {
+    // no profile file exists → file mode for both read and write
+    setPin(home, "deepseek/v3", "deepinfra");
+    expect(loadRoutingFromFile()).toEqual({ "deepseek/v3": "deepinfra" });
+    expect(loadPins(home)).toEqual({ "deepseek/v3": "deepinfra" });
+    setPin(home, "deepseek/v3", undefined);
+    expect(loadPins(home)).toEqual({});
   });
 });
 
-describe("state scope + migration (T-149)", () => {
+describe("side-file → profile migration (T-273)", () => {
+  it("folds a side file into a clean profile's openrouter.pins on load", () => {
+    writeProfileFile("personal", { model: "anthropic/x" }); // clean, no openrouter block yet
+    saveRoutingFile({ "deepseek/v3": "deepinfra" });
+
+    migratePinsToProfile(home);
+
+    expect(pinsOf(readProfile("personal"))).toEqual({ "deepseek/v3": "deepinfra" });
+    expect(loadPins(home)).toEqual({ "deepseek/v3": "deepinfra" });
+    expect(existsSync(routingPath())).toBe(true); // file kept as an inert backup, not deleted
+  });
+
+  it("never overwrites a profile that already owns a pins block", () => {
+    writeProfileFile("personal", { openrouter: { pins: { "a/b": "keep" } } });
+    saveRoutingFile({ "deepseek/v3": "deepinfra" });
+
+    migratePinsToProfile(home);
+
+    expect(pinsOf(readProfile("personal"))).toEqual({ "a/b": "keep" });
+  });
+
+  it("keeps the side file as the fallback when there is no clean profile", () => {
+    // no profile file → migration is a no-op, the file stays the source
+    saveRoutingFile({ "deepseek/v3": "deepinfra" });
+
+    migratePinsToProfile(home);
+
+    expect(readProfile("personal")).toBeUndefined();
+    expect(loadPins(home)).toEqual({ "deepseek/v3": "deepinfra" });
+  });
+
+  it("is a no-op when the side file holds no pins", () => {
+    writeProfileFile("personal", {});
+    expect(() => migratePinsToProfile(home)).not.toThrow();
+    expect(pinsOf(readProfile("personal"))).toBeUndefined(); // no openrouter block written
+  });
+});
+
+describe("secret handling", () => {
+  it("never surfaces an api key placed in the profile — only pins are read", () => {
+    // A secret must NEVER be read from the profile; the config reader only knows `pins`.
+    writeProfileFile("personal", {
+      openrouter: { pins: { "deepseek/v3": "deepinfra" }, apiKey: "sk-should-be-ignored" },
+    });
+    const cfg = loadPins(home);
+    expect(cfg).toEqual({ "deepseek/v3": "deepinfra" });
+    expect(JSON.stringify(cfg)).not.toContain("sk-should-be-ignored");
+  });
+});
+
+describe("legacy state scope + migration (T-149)", () => {
   it("keeps routing state under the jardopi/ scope (not loose in ~/.pi/agent)", () => {
     expect(routingPath()).toBe(join(home, "jardopi", "openrouter", "routing.json"));
   });
@@ -101,29 +201,27 @@ describe("state scope + migration (T-149)", () => {
     writeFileSync(legacy, `${JSON.stringify({ routing: { "deepseek/v3": "deepinfra" } })}\n`);
 
     migrateLegacyState();
-    resetRoutingCache();
 
-    expect(loadRouting()).toEqual({ "deepseek/v3": "deepinfra" });
+    expect(loadRoutingFromFile()).toEqual({ "deepseek/v3": "deepinfra" });
     expect(existsSync(routingPath())).toBe(true);
     expect(existsSync(legacy)).toBe(false); // removed after a successful move
   });
 
   it("never overwrites existing scoped state during migration", () => {
-    setRoute("deepseek/v4", "deepseek"); // scoped file already present
+    saveRoutingFile({ "deepseek/v4": "deepseek" }); // scoped side file already present
     const legacy = join(home, "openrouter.json");
     writeFileSync(legacy, `${JSON.stringify({ routing: { "deepseek/v3": "deepinfra" } })}\n`);
 
     migrateLegacyState();
-    resetRoutingCache();
 
     // The scoped file wins; the legacy file is left untouched.
-    expect(loadRouting()).toEqual({ "deepseek/v4": "deepseek" });
+    expect(loadRoutingFromFile()).toEqual({ "deepseek/v4": "deepseek" });
     expect(existsSync(legacy)).toBe(true);
   });
 
   it("is a no-op when there is nothing to migrate", () => {
     expect(() => migrateLegacyState()).not.toThrow();
-    expect(loadRouting()).toEqual({});
+    expect(loadRoutingFromFile()).toEqual({});
   });
 });
 
@@ -164,7 +262,7 @@ describe("extension wiring", () => {
   it("before_provider_request injects only when a pin matches", async () => {
     const h = createHarness();
     await h.load(extension);
-    setRoute("deepseek/v3", "deepinfra");
+    setPin(h.cwd, "deepseek/v3", "deepinfra");
 
     const [pinned] = await h.emit("before_provider_request", {
       type: "before_provider_request",
@@ -195,13 +293,11 @@ describe("extension wiring", () => {
     await h.load(extension);
 
     await h.runCommand("provider", "deepseek/v3 deepinfra");
-    resetRoutingCache();
-    expect(loadRouting()).toEqual({ "deepseek/v3": "deepinfra" });
+    expect(loadPins(h.cwd)).toEqual({ "deepseek/v3": "deepinfra" });
     expect(h.notifications.at(-1)?.message).toContain("deepseek/v3 → deepinfra");
 
     await h.runCommand("provider", "deepseek/v3");
-    resetRoutingCache();
-    expect(loadRouting()).toEqual({});
+    expect(loadPins(h.cwd)).toEqual({});
     expect(h.notifications.at(-1)?.message).toContain("(auto)");
   });
 });

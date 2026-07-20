@@ -15,8 +15,16 @@
  * request is never touched (injecting `provider` there could break it).
  *
  * `/provider` manages the pins: pick a model, then a provider (the live list is
- * fetched from OpenRouter's public providers endpoint, cached locally). L3 —
- * state lives under `~/.pi/agent/jardopi/openrouter/`. L2 — no tool, one command.
+ * fetched from OpenRouter's public providers endpoint, cached locally). L2 — no
+ * tool, one command.
+ *
+ * Storage (T-273): pins are one config surface — `profile.openrouter.pins` in
+ * the active profile. The read is profile-first via `readExtConfig`; the legacy
+ * side file `~/.pi/agent/jardopi/openrouter/routing.json` is a one-time migration
+ * source and the fallback store when the profile can't be written. There is no
+ * env override for pins (a model→provider map has no natural single-var form);
+ * the only env-sourced value is `OPENROUTER_API_KEY`, a secret read from the
+ * environment and NEVER from the profile.
  */
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -31,58 +39,162 @@ import type {
 import { decodeKittyPrintable, getKeybindings, SelectList } from "@earendil-works/pi-tui";
 import { Type, type Static } from "typebox";
 import { Check } from "typebox/value";
-import { agentDir, boardWithSeparator, stateDir } from "../../core/index.ts";
+import {
+  activeProfile,
+  agentDir,
+  boardWithSeparator,
+  type ConfigCoercers,
+  readExtConfig,
+  readProfile,
+  stateDir,
+  writeProfile,
+} from "../../core/index.ts";
 
-// ── routing store (model id → OpenRouter provider slug) ─────────────────────
+// ── pins store (model id → OpenRouter provider slug) ────────────────────────
+//
+// The active profile's `openrouter.pins` block is the source of truth (T-273).
+// It is read profile-first via `readExtConfig`; the legacy `routing.json` side
+// file (below) is the migration source and the fallback store used only when the
+// profile can't be written. Once the profile owns a `pins` key it wins even when
+// empty, so clearing the last pin can never be undone by a stale side file.
+
+/** Resolved OpenRouter tunables. Just the pins map today. */
+export interface OpenRouterConfig {
+  /** model id → OpenRouter provider slug. */
+  pins: Record<string, string>;
+}
+
+/** Fired once per session when a present-but-malformed value is rejected. */
+export type BadKeyWarner = (message: string, key: string) => void;
+
+/** A `{ model: providerSlug }` map — every value a provider-slug string. */
+const PinsSchema = Type.Record(Type.String(), Type.String());
+
+const PINS_COERCERS: ConfigCoercers<OpenRouterConfig> = {
+  pins: (raw: unknown): Record<string, string> | undefined =>
+    Check(PinsSchema, raw) ? raw : undefined,
+};
+
+/** Read the active profile's `openrouter` block (core's Profile type omits it). */
+function openrouterBlock(cwd: string | undefined): unknown {
+  const profile = readProfile(activeProfile(cwd));
+  if (profile === undefined) return undefined;
+  return (profile as unknown as { openrouter?: unknown }).openrouter;
+}
+
+/** Whether the block declares a `pins` key at all (present even when empty). */
+function blockHasPins(block: unknown): boolean {
+  return typeof block === "object" && block !== null && "pins" in block;
+}
+
+/**
+ * Resolve the active pins, profile-first (T-273). When the profile's
+ * `openrouter.pins` block is present it is authoritative (validated; a malformed
+ * value warns once via `onBadKey` and falls back to no pins). Until the profile
+ * owns a pins block the legacy side file is the fallback source.
+ */
+export function loadPins(cwd: string | undefined, onBadKey?: BadKeyWarner): Record<string, string> {
+  const block = openrouterBlock(cwd);
+  if (blockHasPins(block)) {
+    return readExtConfig<OpenRouterConfig>(
+      block,
+      PINS_COERCERS,
+      { pins: {} },
+      {
+        ...(onBadKey !== undefined ? { onBadKey } : {}),
+        scope: "openrouter",
+      },
+    ).pins;
+  }
+  return loadRoutingFromFile();
+}
+
+/**
+ * Persist the full pins map. The active profile owns pins going forward: when it
+ * reads cleanly the block is merged in via `writeProfile` (every other profile
+ * setting preserved); when the profile is missing or malformed we fall back to
+ * the legacy side file so a pin is never silently dropped.
+ */
+export function writePins(cwd: string | undefined, pins: Record<string, string>): void {
+  const profile = readProfile(activeProfile(cwd));
+  if (profile !== undefined) {
+    const existing = (profile as unknown as { openrouter?: { pins?: Record<string, string> } })
+      .openrouter;
+    const next = { ...profile, openrouter: { ...existing, pins } };
+    writeProfile(next);
+    return;
+  }
+  saveRoutingFile(pins);
+}
+
+/** Set (or, with a blank slug, clear) the pin for one model id, then persist. */
+export function setPin(
+  cwd: string | undefined,
+  modelId: string,
+  providerSlug: string | undefined,
+  onBadKey?: BadKeyWarner,
+): void {
+  const pins = { ...loadPins(cwd, onBadKey) };
+  if (providerSlug === undefined || providerSlug === "") {
+    delete pins[modelId];
+  } else {
+    pins[modelId] = providerSlug;
+  }
+  writePins(cwd, pins);
+}
+
+// ── legacy side file (migration source + fallback store) ────────────────────
 
 const RoutingFileSchema = Type.Object({
   routing: Type.Record(Type.String(), Type.String()),
 });
 export type RoutingFile = Static<typeof RoutingFileSchema>;
 
-/** Routing file path: `~/.pi/agent/jardopi/openrouter/routing.json` (L3-scoped). */
+/** Side-file path: `~/.pi/agent/jardopi/openrouter/routing.json` (L3-scoped). */
 export function routingPath(): string {
   return join(stateDir("openrouter"), "routing.json");
 }
 
-let cache: Record<string, string> | undefined;
-
-/** Test-only: drop the in-memory cache so a fresh `PI_CODING_AGENT_DIR` is read. */
-export function resetRoutingCache(): void {
-  cache = undefined;
-}
-
-/** Load the pins (model id → provider slug); missing/malformed → `{}`. Cached. */
-export function loadRouting(): Record<string, string> {
-  if (cache !== undefined) return cache;
+/** Read the side file's pins (model id → provider slug); missing/malformed → `{}`. */
+export function loadRoutingFromFile(): Record<string, string> {
   try {
     const parsed: unknown = JSON.parse(readFileSync(routingPath(), "utf8"));
-    if (Check(RoutingFileSchema, parsed)) {
-      cache = parsed.routing;
-      return cache;
-    }
+    if (Check(RoutingFileSchema, parsed)) return parsed.routing;
   } catch {
     // missing or malformed file → no pins
   }
-  cache = {};
-  return cache;
+  return {};
 }
 
-/** Overwrite the pins file and refresh the cache. */
-export function saveRouting(routing: Record<string, string>): void {
+/** Overwrite the side file (the fallback store when the profile can't be written). */
+export function saveRoutingFile(routing: Record<string, string>): void {
   writeFileSync(routingPath(), `${JSON.stringify({ routing }, null, 2)}\n`);
-  cache = routing;
 }
 
-/** Set (or, with a blank slug, clear) the pin for one model id. */
-export function setRoute(modelId: string, providerSlug: string | undefined): void {
-  const routing = { ...loadRouting() };
-  if (providerSlug === undefined || providerSlug === "") {
-    delete routing[modelId];
-  } else {
-    routing[modelId] = providerSlug;
+/**
+ * One-time fold of the legacy `routing.json` side file into the active profile's
+ * `openrouter.pins` block (T-273). Best-effort, run on load: migrates only when
+ * the active profile reads cleanly and does not already own a pins block, and
+ * only when the side file actually holds pins. When the profile can't be written
+ * (missing/malformed) the side file is left in place and stays the fallback
+ * source. The file is never deleted — once the profile owns pins it simply wins,
+ * leaving the file as an inert backup (the least-surprising, non-destructive
+ * migration).
+ */
+export function migratePinsToProfile(cwd?: string): void {
+  try {
+    const profile = readProfile(activeProfile(cwd));
+    if (profile === undefined) return; // not clean → keep the side file as fallback
+    const existing = (profile as unknown as { openrouter?: { pins?: Record<string, string> } })
+      .openrouter;
+    if (blockHasPins(existing)) return; // profile already owns pins
+    const filePins = loadRoutingFromFile();
+    if (Object.keys(filePins).length === 0) return; // nothing to migrate
+    const next = { ...profile, openrouter: { ...existing, pins: filePins } };
+    writeProfile(next);
+  } catch {
+    // best-effort: a failed migration must never break load
   }
-  saveRouting(routing);
 }
 
 // ── payload injection ───────────────────────────────────────────────────────
@@ -336,14 +448,17 @@ async function pick(
 }
 
 async function runPicker(ctx: ExtensionCommandContext): Promise<void> {
+  const warn: BadKeyWarner = (message) => {
+    ctx.ui.notify(message, "warning");
+  };
   const models = openrouterModels(ctx.modelRegistry);
   if (models.length === 0) {
     ctx.ui.notify("no OpenRouter models available — configure OpenRouter auth first", "warning");
     return;
   }
-  const routing = loadRouting();
+  const pins = loadPins(ctx.cwd, warn);
   const modelItems: SelectItem[] = models.map((id) => {
-    const pinned = routing[id];
+    const pinned = pins[id];
     return {
       value: id,
       label: id,
@@ -361,7 +476,7 @@ async function runPicker(ctx: ExtensionCommandContext): Promise<void> {
     );
     return;
   }
-  const current = routing[modelId];
+  const current = pins[modelId];
   const providerItems: SelectItem[] = [
     { value: CLEAR_PIN, label: "(auto — let OpenRouter route)", description: "clear the pin" },
     ...providers.map((slug) => ({
@@ -374,7 +489,7 @@ async function runPicker(ctx: ExtensionCommandContext): Promise<void> {
   const chosen = await pick(ctx, providerItems, activeIndex);
   if (chosen === undefined) return; // Esc — leave the pin untouched
   const slug = chosen === CLEAR_PIN ? undefined : chosen;
-  setRoute(modelId, slug);
+  setPin(ctx.cwd, modelId, slug, warn);
   ctx.ui.notify(
     slug !== undefined ? `openrouter: ${modelId} → ${slug}` : `openrouter: ${modelId} → (auto)`,
     "info",
@@ -383,15 +498,14 @@ async function runPicker(ctx: ExtensionCommandContext): Promise<void> {
 
 export default function (pi: ExtensionAPI): void {
   migrateLegacyState(); // T-149: relocate pre-scope state into ~/.pi/agent/jardopi/openrouter/
+  migratePinsToProfile(); // T-273: fold the side file into the active profile's openrouter.pins
 
-  pi.on("session_start", () => {
-    cache = undefined; // pick up any external edits to the pins file
-  });
-
-  pi.on("before_provider_request", (event) => {
-    const routing = loadRouting();
-    if (Object.keys(routing).length === 0) return undefined;
-    const next = applyRouting(event.payload, routing);
+  pi.on("before_provider_request", (event, ctx) => {
+    const pins = loadPins(ctx.cwd, (message) => {
+      ctx.ui.notify(message, "warning");
+    });
+    if (Object.keys(pins).length === 0) return undefined;
+    const next = applyRouting(event.payload, pins);
     return next === event.payload ? undefined : next;
   });
 
@@ -410,7 +524,9 @@ export default function (pi: ExtensionAPI): void {
       const modelId = parts[0];
       if (modelId === undefined) return;
       const slug = parts[1];
-      setRoute(modelId, slug);
+      setPin(ctx.cwd, modelId, slug, (message) => {
+        ctx.ui.notify(message, "warning");
+      });
       ctx.ui.notify(
         slug !== undefined ? `openrouter: ${modelId} → ${slug}` : `openrouter: ${modelId} → (auto)`,
         "info",
