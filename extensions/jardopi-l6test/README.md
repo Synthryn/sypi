@@ -3,7 +3,7 @@
 L6 first-party identity self-test after Pi upgrades. L6 -- present as the
 provider's OFFICIAL client on subscription-OAuth requests, never as `jardopi` --
 is the most security-sensitive law, and a Pi upgrade can silently break header
-shaping (T-151: a hardcoded `claude-code/2.1.97` drifted stale after a Pi bump).
+shaping (a hardcoded `claude-code/2.1.97` drifted stale after a Pi bump).
 On `session_start` this extension reads the running Pi version (`pi --version`)
 and probes the live `pi.*` capability surface, arming a self-test for the session
 when either has drifted from the identity this box last verified (cached under
@@ -45,5 +45,4 @@ is version CORRECTNESS (a well-formed but stale `claude-code/<old>` still matche
 the shape) -- that would require re-running the provider's own resolver; the
 shape/absence/leak checks are what an independent observer can honestly assert.
 The check also fires only on a version or capability-surface change, so an
-identity break introduced with no Pi change at all is out of scope by design (the
-T-151 threat model).
+identity break introduced with no Pi change at all is out of scope by design.

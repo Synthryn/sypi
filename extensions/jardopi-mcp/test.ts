@@ -485,7 +485,7 @@ describe("jardopi-mcp classifyServers", () => {
   });
 });
 
-// ── T-110: /mcp board (rows, glyphs, reconnect) ─────────────────────────────
+// ── /mcp board (rows, glyphs, reconnect) ─────────────────────────────
 
 const FAKE_LIST_THEME: SelectListTheme = {
   selectedPrefix: (t) => t,
@@ -611,7 +611,7 @@ describe("jardopi-mcp /mcp board reconnect", () => {
   });
 });
 
-// ── T-144: a dead stdio server must never crash the host on write ────────────
+// ── a dead stdio server must never crash the host on write ────────────
 
 describe("jardopi-mcp spawnStdioTransport", () => {
   it("a server that dies with writes in flight degrades to a clean disconnect, not an uncaught crash", async () => {
@@ -619,7 +619,7 @@ describe("jardopi-mcp spawnStdioTransport", () => {
     // writing pile up unread, so when the child exits and its read end closes,
     // those queued writes complete with EPIPE on child.stdin. Without an 'error'
     // listener that EPIPE is unhandled and takes this whole test run down — which
-    // is exactly the host crash T-144 fixes. The fix swallows it as a disconnect.
+    // is exactly the host crash this test guards against. The fix swallows it as a disconnect.
     const transport = spawnStdioTransport({
       command: process.execPath,
       args: ["-e", "setTimeout(() => process.exit(0), 150);"],
@@ -645,7 +645,7 @@ describe("jardopi-mcp spawnStdioTransport", () => {
   });
 });
 
-// ── T-254: resource_link diet (oversized MCP results parked as unfold handles) ─
+// ── resource_link diet (oversized MCP results parked as unfold handles) ─
 
 /** Register a stub `unfold` tool so the diet's availability gate reads as active. */
 function registerUnfoldStub(h: Harness): void {
@@ -663,7 +663,7 @@ function stubIdOf(text: string): string | undefined {
   return /id:"([0-9a-f]{12})"/.exec(text)?.[1];
 }
 
-describe("jardopi-mcp dietMcpText (T-254 unit)", () => {
+describe("jardopi-mcp dietMcpText (unit)", () => {
   beforeEach(() => {
     createHarness(); // sets a temp PI_CODING_AGENT_DIR so the stash never hits real ~/.pi
   });
@@ -686,7 +686,7 @@ describe("jardopi-mcp dietMcpText (T-254 unit)", () => {
     expect(dieted).toContain('unfold(op:"retrieve"');
     const id = stubIdOf(dieted);
     if (id === undefined) throw new Error("expected a stub id in the diet marker");
-    // Rehydrate via the exact T-213 contract the `unfold` tool reads back from.
+    // Rehydrate via the exact jardopi-toolresult contract the `unfold` tool reads back from.
     const restored = readJsonState(
       join(stateDir("toolresult"), `${id}.json`),
       Type.String(),
@@ -746,7 +746,7 @@ describe("jardopi-mcp resource_link diet", () => {
   });
 });
 
-// ── T-255: outputSchema validation (warn-only) ──────────────────────────────
+// ── outputSchema validation (warn-only) ──────────────────────────────
 
 /** A fake server declaring an `outputSchema` and returning fixed structuredContent. */
 function typedServer(opts: { outputSchema: unknown; structuredContent: unknown }): McpTransport {
@@ -812,7 +812,7 @@ const SHAPE_SCHEMA = {
   required: ["count"],
 };
 
-describe("jardopi-mcp outputSchemaDrift (T-255 unit)", () => {
+describe("jardopi-mcp outputSchemaDrift (unit)", () => {
   it("returns undefined when conforming, schema-less, or structured-content-less", () => {
     expect(outputSchemaDrift(SHAPE_SCHEMA, { count: 3 })).toBeUndefined();
     expect(outputSchemaDrift(undefined, { count: "nope" })).toBeUndefined();
@@ -858,7 +858,7 @@ describe("jardopi-mcp outputSchema validation", () => {
   });
 });
 
-// ── T-256: RFC 8707 audience binding (confused-deputy) ───────────────────────
+// ── RFC 8707 audience binding (confused-deputy) ───────────────────────
 
 /** A fake HTTP MCP server that 401s unless the exact bearer is presented. */
 function makeAuthedHttpFetch(acceptToken: string): {

@@ -4,7 +4,7 @@
  * The store only grows when the model chooses to call `memory op:add`, which it
  * rarely does. This module grows it AUTOMATICALLY: at a session boundary
  * (shutdown / pre-compaction) it reads the recent transcript, runs ONE cheap-LLM
- * pass (core `cheapQuery`, T-198) to extract a bounded list of durable facts,
+ * pass (core `cheapQuery`) to extract a bounded list of durable facts,
  * semantically dedups them against what's already stored, and saves the rest
  * through the same bge-small + sqlite-vec store. No per-turn token cost — the
  * only LLM call happens at the boundary, on the cheapest authed provider.

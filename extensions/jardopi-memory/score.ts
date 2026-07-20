@@ -10,7 +10,7 @@
  * `importanceBonus` is an additive nudge from the write-time importance
  * rating: `IMPORTANCE_BONUS · (importance − 0.5)`, so a fact rated above neutral
  * is lifted and one below is demoted. It centers on the neutral default (0.5),
- * meaning pre-T-221 facts with no rating contribute exactly zero and keep their
+ * meaning unrated facts contribute exactly zero and keep their
  * prior ordering. Importance nudges among comparably-relevant facts; it never
  * dominates relevance.
  *
@@ -20,8 +20,8 @@
  * and never decay. An opt-in MMR pass trades a little relevance for diversity,
  * dropping near-duplicates — OFF by default so the plain blend order is kept.
  *
- * Constants (0.7/0.3 blend, λ=0.7, 7-day half-life) follow the grok-build doc 13
- * hybrid-scoring recipe (Apache-2.0).
+ * Constants (0.7/0.3 blend, λ=0.7, 7-day half-life) follow a standard
+ * hybrid-scoring recipe.
  */
 import { GLOBAL_NAMESPACE, type SearchHit } from "./store.ts";
 
@@ -43,7 +43,7 @@ export const MMR_LAMBDA = 0.7;
 /** Recency half-life for project notes: score halves every 7 days of age. */
 export const DECAY_HALF_LIFE_MS = 7 * 24 * 60 * 60 * 1000;
 
-/** Importance rating an unrated (pre-T-221) fact is treated as — the bonus's center. */
+/** Importance rating an unrated fact is treated as — the bonus's center. */
 export const NEUTRAL_IMPORTANCE = 0.5;
 
 /**

@@ -95,7 +95,7 @@ function countAll(): boolean {
   return false;
 }
 
-describe("jardopi-loopguard spend meter (incremental budget accounting, T-233)", () => {
+describe("jardopi-loopguard spend meter (incremental budget accounting)", () => {
   it("matches a full re-scan as entries are appended, without under-counting", () => {
     const meter = createSpendMeter();
     const entries: unknown[] = [];

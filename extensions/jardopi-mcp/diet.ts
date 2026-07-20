@@ -7,11 +7,11 @@
  * the model sees a compact reference — a short preview plus a restore marker —
  * instead of the blob. It expands on demand.
  *
- * Reuse, not duplication (T-254 depends on T-213): rather than ship a second
+ * Reuse, not duplication: rather than ship a second
  * restore tool, the diet writes the original into jardopi-toolresult's on-disk
- * unfold store using T-213's exact stub-id contract (`stateDir("toolresult")/
+ * unfold store using its exact stub-id contract (`stateDir("toolresult")/
  * <stubId>.json`, a content-hashed id, the JSON-string stash shape) and emits
- * T-213's `unfold(op:"retrieve", …)` marker. So the model restores a dieted MCP
+ * its `unfold(op:"retrieve", …)` marker. So the model restores a dieted MCP
  * result through the very same `unfold` tool — no new model-facing tool (L2), and
  * no import of a sibling extension (L1): this is a shared ~/.pi file contract, not
  * shared code. The caller gates the diet on that `unfold` tool actually being
@@ -27,21 +27,21 @@ import { join } from "node:path";
 import { stateDir, writeJsonState } from "../../core/index.ts";
 
 /**
- * The T-213 unfold store subdir. Writing here (not a jardopi-mcp-private dir) is
+ * The jardopi-toolresult unfold store subdir. Writing here (not a jardopi-mcp-private dir) is
  * deliberate: it is the location jardopi-toolresult's `unfold` tool reads back
  * from, so the diet's restore path is the existing one.
  */
 const UNFOLD_STORE = "toolresult";
 
-/** Tokens above which an MCP result is treated as oversized (matches T-213). */
+/** Tokens above which an MCP result is treated as oversized (matches jardopi-toolresult). */
 export const OVERSIZED_TOKENS = 1500;
 
 /** Characters of head preview kept inline so the model can judge what to restore. */
 const PREVIEW_CHARS = 400;
 
 /**
- * Deterministic ~chars/4 token estimate — the same dependency-free proxy T-213
- * uses (reimplemented locally: L7 forbids importing a sibling's tokenizer).
+ * Deterministic ~chars/4 token estimate — the same dependency-free proxy
+ * jardopi-toolresult uses (reimplemented locally: L7 forbids importing a sibling's tokenizer).
  */
 export function estimateTokens(text: string): number {
   if (text.length === 0) return 0;
@@ -49,7 +49,7 @@ export function estimateTokens(text: string): number {
 }
 
 /**
- * Stash `original` into the shared T-213 unfold store and return its stub id.
+ * Stash `original` into the shared unfold store and return its stub id.
  * The id is `sha256(original)`'s first 48 bits, so an identical original stashed
  * twice collapses to one file — the exact contract `retrieveOriginal` expects.
  */
@@ -60,7 +60,7 @@ export function stashForUnfold(original: string): string {
 }
 
 /**
- * The restore marker appended to a dieted result — byte-for-byte T-213's
+ * The restore marker appended to a dieted result — byte-for-byte jardopi-toolresult's
  * `stubPointer`, so a dieted MCP result reads identically to any other condensed
  * result and restores through the same `unfold` tool.
  */

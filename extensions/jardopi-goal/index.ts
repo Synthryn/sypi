@@ -1,5 +1,5 @@
 /**
- * jardopi-goal — one persistent goal + continuation loop (PLAN ext #5, G3/G4).
+ * jardopi-goal — one persistent goal + continuation loop.
  *
  * No todos: one active goal with success criteria. The goal lives in session
  * entries (`pi.appendEntry`) and the footer. When the agent settles while a

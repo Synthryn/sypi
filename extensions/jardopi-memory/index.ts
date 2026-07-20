@@ -1,5 +1,5 @@
 /**
- * jardopi-memory — local vector memory (PLAN ext #12).
+ * jardopi-memory — local vector memory.
  *
  * One `memory` tool (op: add | search | forget) plus a `context` hook that
  * auto-retrieves the top-k relevant notes each turn and prepends them — bounded
@@ -198,12 +198,12 @@ export function opForget(deps: MemoryDeps, id: string): boolean {
   return deps.store.forget(id);
 }
 
-/** Provenance of a stored fact (T-221 op:why). */
+/** Provenance of a stored fact (op:why). */
 export interface WhyResult {
   id: string;
   /** When the fact was written (ms epoch) — its `createdAt`. */
   timestamp: number;
-  /** Write path that created it; "unknown" for a pre-T-221 fact with no source. */
+  /** Write path that created it; "unknown" for an older fact with no source. */
   trigger: string;
   /** Session that produced it, when it was stamped. */
   sessionId?: string;
@@ -211,13 +211,13 @@ export interface WhyResult {
 
 /**
  * Where a recalled fact came from — the stamped source, or "unknown" provenance
- * (still with its timestamp) for a pre-T-221 fact. `undefined` if no such id.
+ * (still with its timestamp) for an older fact. `undefined` if no such id.
  * Serves ask-never-assume: introspect a recalled fact before acting on it.
  *
  * Scoped to the calling project's namespaces (its slug + `global`): a UUID that
  * belongs to another project's namespace reads back as not-found, so op:why can't
  * be used to probe provenance across the namespace boundary the rest of the store
- * enforces (T-221 follow-up).
+ * enforces.
  */
 export function opWhy(deps: MemoryDeps, cwd: string, id: string): WhyResult | undefined {
   const record = deps.store.get(id);
@@ -610,9 +610,9 @@ export function registerMemory(
   });
 
   // Human-facing /memory — shares the one `getDeps` closure (same store/db) with
-  // the tool above, so command and tool never diverge (T-051 pattern). Bare and
-  // `<query>` forms open a Convention-A board (L10 boardOnEnterStandard,
-  // T-114): Enter views a row's full text, `f` forgets it directly. `forget
+  // the tool above, so command and tool never diverge. Bare and
+  // `<query>` forms open a Convention-A board (L10 boardOnEnterStandard):
+  // Enter views a row's full text, `f` forgets it directly. `forget
   // <id>` (an explicit id argument is not ambiguous) stays a direct fast path,
   // unchanged, in both TUI and headless contexts. Non-TUI/no-UI falls back to
   // the pre-existing plain-text notify dump for all three forms.
@@ -656,7 +656,7 @@ export function registerMemory(
         ctx.ui.notify(trimmed === "" ? "no memories" : "no matching notes", "info");
         return;
       }
-      // T-089-style anchoring: `overlay:false` places the board in place of the
+      // `overlay:false` places the board in place of the
       // editor, like native `/model`, instead of a centered floating pane.
       const action = await ctx.ui.custom<MemoryBoardAction | undefined>(
         (_tui, _theme, _keybindings, done) =>
@@ -695,7 +695,7 @@ export function registerMemory(
     }
   });
 
-  // T-201: post-compaction re-search. A lossy summary can drop facts that are
+  // Post-compaction re-search. A lossy summary can drop facts that are
   // still in the durable store; opt-in via `memory.reSearch`, run the SAME
   // `retrieve()` against the fresh summary (the new leading context) and inject
   // the recovered notes so they're back next turn. Only fires at compaction
@@ -746,7 +746,7 @@ export const DEFAULT_LOCAL_EMBEDDER_FOOTPRINT_BYTES = 256 * 1024 * 1024;
  * Read the opt-in local-embedder config from the active profile, or `undefined`
  * when unset (the default → fastembed). The `memory.localEmbedder` key is not yet
  * in core's profile schema, so it is read defensively via `unknown` narrowing
- * (same pattern as the T-218/T-219 `verify` key). Accepts `true` (use defaults) or
+ * (same pattern as the `verify` key). Accepts `true` (use defaults) or
  * `{ module?, footprintMb? }` to point at a peer and declare its footprint.
  */
 export function localEmbedderOptions(cwd?: string): LocalEmbedderOptions | undefined {

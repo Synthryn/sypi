@@ -299,7 +299,7 @@ export interface HttpTransportConfig {
    */
   getToken?: () => string | undefined;
   /**
-   * Audience-bound bearer source (RFC 8707, T-256). When provided, it takes
+   * Audience-bound bearer source (RFC 8707). When provided, it takes
    * precedence over `getToken` and is enforced against `resource`: the token is
    * presented only when its audience matches this server's resource, so a token
    * minted for another server is withheld (confused-deputy defense). Read afresh
@@ -417,7 +417,7 @@ export function createHttpTransport(config: HttpTransportConfig): McpTransport {
       "MCP-Protocol-Version": PROTOCOL_VERSION,
       ...config.headers,
     };
-    // T-256: prefer an audience-bound bearer, presented only to its bound
+    // Prefer an audience-bound bearer, presented only to its bound
     // resource (RFC 8707). A configured `getBoundToken` fully owns auth — we do
     // NOT fall back to the unbound `getToken` on a mismatch, or the binding would
     // be pointless. Without `getBoundToken`, the legacy unbound path stands.

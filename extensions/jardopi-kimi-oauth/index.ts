@@ -10,8 +10,7 @@
  * session at `~/.kimi-code/credentials/kimi-code.json` is reused read-only.
  * Endpoints are host-pinned to `auth.kimi.com` / `api.kimi.com`; outbound
  * identity is the official Kimi Code CLI (client id, `kimi-code-cli/*` UA and
- * `X-Msh-*` headers) — never `jardopi` (L6). Ported from
- * Leechael/pi-provider-kimi-code, trimmed to the jardopi surface.
+ * `X-Msh-*` headers) — never `jardopi` (L6).
  */
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type {

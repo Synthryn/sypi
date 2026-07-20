@@ -225,7 +225,7 @@ describe("jardopi-memory local embedder opt-in", () => {
   it("localEmbedderOptions: memory.localEmbedder=true opts in with defaults", () => {
     createHarness();
     // Written raw: the key is not in core's typed profile schema yet, so it is read
-    // defensively via unknown-narrowing (same pattern as the T-218/T-219 verify key).
+    // defensively via unknown-narrowing (same pattern as the verify key).
     writeFileSync(profilePath("personal"), JSON.stringify({ memory: { localEmbedder: true } }));
     const opts = localEmbedderOptions();
     expect(opts).toBeDefined();
@@ -343,7 +343,7 @@ describe("jardopi-memory SqliteVecStore — importance + provenance", () => {
     }
   });
 
-  it("migrates a pre-T-221 DB missing the importance/source columns", async () => {
+  it("migrates an older DB missing the importance/source columns", async () => {
     const dir = mkdtempSync(join(tmpdir(), "jardopi-mem-"));
     try {
       // Fabricate the old schema (no importance/source columns) + one legacy row.
@@ -615,7 +615,7 @@ describe("jardopi-memory /memory command", () => {
   });
 });
 
-// ── T-197: hybrid scoring (vector+BM25, decay, source weights, MMR) ─────────
+// ── hybrid scoring (vector+BM25, decay, source weights, MMR) ─────────
 
 const NOW = 1_700_000_000_000;
 const DAY = 24 * 60 * 60 * 1000;
@@ -694,7 +694,7 @@ describe("jardopi-memory hybrid scoring", () => {
   });
 });
 
-// ── T-221: recency + importance ranking, op:why provenance ──────────────────
+// ── recency + importance ranking, op:why provenance ──────────────────
 
 describe("jardopi-memory recency + importance ranking", () => {
   it("recency decays an old fact below a fresh one of equal relevance and importance", () => {
@@ -765,7 +765,7 @@ describe("jardopi-memory provenance — op:why", () => {
     expect(why?.timestamp).toBe(rec.createdAt);
   });
 
-  it("back-compat: a pre-T-221 fact (no source) still ranks and reports unknown origin", async () => {
+  it("back-compat: an older fact (no source) still ranks and reports unknown origin", async () => {
     const deps = memDeps();
     const [proj] = namespacesFor("/repo/app");
     expect(proj).toBeDefined();
@@ -773,7 +773,7 @@ describe("jardopi-memory provenance — op:why", () => {
     const [vec] = await deps.embedder.embedDocuments(["alpha beta gamma"]);
     expect(vec).toBeDefined();
     if (vec === undefined) return;
-    // A record shaped like one written before T-221: no importance, no source.
+    // A record shaped like one written before importance/source existed: no importance, no source.
     deps.store.add(
       { id: "legacy", namespace: proj, text: "alpha beta gamma", createdAt: NOW },
       vec,
@@ -813,7 +813,7 @@ describe("jardopi-memory provenance — op:why", () => {
   });
 });
 
-// ── T-114: /memory board (L10 boardOnEnterStandard) ─────────────────────────
+// ── /memory board (L10 boardOnEnterStandard) ─────────────────────────
 
 /** Identity SelectListTheme so the board renders without an initialized theme. */
 const FAKE_BOARD_THEME: SelectListTheme = {
@@ -968,7 +968,7 @@ describe("jardopi-memory /memory command board", () => {
   });
 });
 
-// ── T-199: boundary auto-capture (the growth engine) ────────────────────────
+// ── boundary auto-capture (the growth engine) ────────────────────────
 
 /** A fake `cheapQuery` that records its calls and returns a scripted answer. */
 function fakeCheap(answer: string | undefined): { fn: CheapQueryFn; calls: string[] } {
@@ -1149,7 +1149,7 @@ describe("jardopi-memory capture — boundary hooks", () => {
   });
 });
 
-// ── T-200: dream consolidation (curate the grown store) ─────────────────────
+// ── dream consolidation (curate the grown store) ─────────────────────
 
 const DREAM_HOUR = 3_600_000;
 
@@ -1399,7 +1399,7 @@ describe("jardopi-memory dream — boundary wiring", () => {
   });
 });
 
-// ── T-222: failure memory (isError→fix pairing, inject on recurrence) ────────
+// ── failure memory (isError→fix pairing, inject on recurrence) ────────
 
 function failEvent(
   toolName: string,

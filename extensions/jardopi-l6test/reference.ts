@@ -13,9 +13,9 @@
  * `before_provider_headers` event (see `selftest.ts`), so the check measures the
  * REAL emitted identity — not a copy of the shaping code.
  *
- * A Pi upgrade is the trigger (T-151 precedent: a hardcoded `claude-code/2.1.97`
- * silently broke on a Pi bump); this table is the yardstick the observed header
- * is measured against.
+ * A Pi upgrade is the trigger (a hardcoded `claude-code/2.1.97` once silently
+ * broke on a Pi bump); this table is the yardstick the observed header is
+ * measured against.
  *
  * Values are transcribed (never imported — L1) from the provider extensions' own
  * constants:

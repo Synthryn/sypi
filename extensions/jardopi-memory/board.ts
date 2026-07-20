@@ -1,5 +1,5 @@
 /**
- * jardopi-memory/board — the `/memory` board (L10 boardOnEnterStandard, T-114).
+ * jardopi-memory/board — the `/memory` board (L10 boardOnEnterStandard).
  *
  * Converts the bare `/memory` and `/memory <query>` forms from a flat
  * `notify`'d text dump into a `SelectList`-backed board: rows are the recent

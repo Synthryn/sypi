@@ -2,14 +2,14 @@
  * jardopi-l6test/selftest — arm on a Pi version change, then observe the live
  * outgoing identity and fail loud if L6 shaping broke.
  *
- * The trigger reuses the T-235 signals: on `session_start` we read the running
+ * The trigger reuses two signals: on `session_start` we read the running
  * Pi version (`pi --version`) AND probe the live `pi.*` capability surface,
  * comparing both against the identity this box last verified clean, cached under
  * `~/.pi` (L3). A changed version, a drifted capability fingerprint, or a first
  * run ARMS the self-test for the session. The fingerprint arms INDEPENDENTLY of
  * the version, so an upgrade that leaves `pi` off PATH — where `pi --version`
- * reads "unknown" and the old version-only trigger stayed dormant (T-236's
- * monitoring gap) — still fires the identity check, because a Pi upgrade moves
+ * reads "unknown" and the old version-only trigger stayed dormant — still fires
+ * the identity check, because a Pi upgrade moves
  * the capability surface. We deliberately re-probe here rather than read
  * jardopi-versiondrift's cache: L1 forbids importing it, and its cache
  * re-baselines every `session_start`, so an unlucky load order would race our
@@ -176,7 +176,7 @@ export function installL6SelfTest(pi: ExtensionAPI, options?: L6SelfTestOptions)
       // a version we couldn't read. But a capability-fingerprint drift arms
       // REGARDLESS of the version: an upgrade that leaves `pi` off PATH still
       // moves the host surface, so the identity check runs even when the version
-      // reads "unknown" (T-236's monitoring gap). A drift needs a prior
+      // reads "unknown". A drift needs a prior
       // fingerprint to differ from; the first run has none, and the version/
       // first-run arm covers that case.
       const priorFingerprint = state?.verifiedFingerprint;
@@ -198,7 +198,7 @@ export function installL6SelfTest(pi: ExtensionAPI, options?: L6SelfTestOptions)
   // about-to-be-sent identity. ASSUMPTION: Pi performs no further header mutation
   // between this event and the socket write; a UA set BELOW this layer (inside
   // pi-ai's transport) would be unobservable and could read as absent/stale — a
-  // false FAIL, which is safe-direction (we never false-PASS a leak), per T-236.
+  // false FAIL, which is safe-direction (we never false-PASS a leak).
   pi.on("before_provider_headers", (event, ctx): void => {
     if (!armed) return;
     try {

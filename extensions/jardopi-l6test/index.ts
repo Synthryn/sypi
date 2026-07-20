@@ -3,10 +3,10 @@
  *
  * L6 (present as the provider's OFFICIAL client on subscription-OAuth requests,
  * never as `jardopi`) is the most security-sensitive law, and a Pi upgrade can
- * silently break header shaping — T-151's exact bug, where a hardcoded
+ * silently break header shaping — the exact bug where a hardcoded
  * `claude-code/2.1.97` drifted stale after a Pi bump. This extension arms on a
- * detected Pi version change OR a capability-fingerprint drift (the T-235 signal;
- * the fingerprint also arms when `pi` is off PATH and the version reads
+ * detected Pi version change OR a capability-fingerprint drift (the fingerprint
+ * also arms when `pi` is off PATH and the version reads
  * "unknown") and then passively observes the ACTUAL outgoing identity headers via
  * Pi's `before_provider_headers` event —
  * the real seam, not a copy of the provider extensions' shaping code, which L1

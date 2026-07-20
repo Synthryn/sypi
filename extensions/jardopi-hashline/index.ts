@@ -1,5 +1,5 @@
 /**
- * jardopi-hashline — the ONE edit tool (PLAN ext #4, D1).
+ * jardopi-hashline — the ONE edit tool.
  *
  * Content-hash-anchored edits: every line has a stable 8-hex anchor
  * (sha256 of the line, trailing whitespace ignored). The agent addresses

@@ -11,7 +11,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { load as loadSqliteVec } from "sqlite-vec";
 
-/** Where a record came from — stamped once at write time (T-221 provenance). */
+/** Where a record came from — stamped once at write time. */
 export interface MemorySource {
   /** Write path that created it: "manual" | "capture:*" | "dream". */
   trigger: string;
@@ -25,11 +25,11 @@ export interface MemoryRecord {
   text: string;
   createdAt: number;
   /**
-   * Write-time importance in [0,1]. Absent on pre-T-221 records, which
+   * Write-time importance in [0,1]. Absent on older records, which
    * the ranker treats as neutral — so older facts keep their prior ordering.
    */
   importance?: number;
-  /** Provenance stamped at write time. Absent on pre-T-221 records. */
+  /** Provenance stamped at write time. Absent on older records. */
   source?: MemorySource;
 }
 
@@ -42,7 +42,7 @@ export interface MemoryStore {
   add(record: MemoryRecord, vector: Float32Array): void;
   search(namespaces: readonly string[], vector: Float32Array, k: number): SearchHit[];
   forget(id: string): boolean;
-  /** One record by id, across every namespace, or undefined (T-221 op:why). */
+  /** One record by id, across every namespace, or undefined (op:why). */
   get(id: string): MemoryRecord | undefined;
   list(namespace: string): MemoryRecord[];
   /** How many records live under any of these namespaces. */
@@ -151,7 +151,7 @@ function parseSource(value: unknown): MemorySource | undefined {
   return typeof sessionId === "string" ? { trigger, sessionId } : { trigger };
 }
 
-/** Build a record from a memories row, omitting the T-221 fields when NULL. */
+/** Build a record from a memories row, omitting the importance/source fields when NULL. */
 function rowToRecord(row: Record<string, unknown>): MemoryRecord {
   const importance = asOptionalNumber(row["importance"]);
   const source = parseSource(row["source"]);
@@ -165,7 +165,7 @@ function rowToRecord(row: Record<string, unknown>): MemoryRecord {
   };
 }
 
-/** Add `column` to `table` if a pre-T-221 DB predates it (back-compat migration). */
+/** Add `column` to `table` if an older DB predates it (back-compat migration). */
 function ensureColumn(db: DatabaseSync, table: string, column: string, type: string): void {
   const cols = db.prepare(`pragma table_info(${table})`).all();
   const has = cols.some((col) => asString((col as Record<string, unknown>)["name"]) === column);
@@ -198,7 +198,7 @@ export class SqliteVecStore implements MemoryStore {
         embedding float[${dim}] distance_metric=cosine
       );
     `);
-    // Back-compat: a DB created before T-221 has the memories table already, so
+    // Back-compat: an older DB created before these columns has the memories table already, so
     // `create table if not exists` above is a no-op — add the new columns here.
     ensureColumn(db, "memories", "importance", "real");
     ensureColumn(db, "memories", "source", "text");

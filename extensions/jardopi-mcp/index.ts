@@ -1,5 +1,5 @@
 /**
- * jardopi-mcp — one generic MCP client (PLAN ext #15, I1).
+ * jardopi-mcp — one generic MCP client.
  *
  * Pi has no native MCP. This extension connects to the MCP servers configured
  * in the ACTIVE profile (`profile.mcp`) and surfaces each server's tools into
@@ -206,7 +206,7 @@ function describeError(error: unknown): string {
 const UNFOLD_TOOL = "unfold";
 
 /**
- * Is jardopi-toolresult's `unfold` tool live? The T-254 diet only fires when it
+ * Is jardopi-toolresult's `unfold` tool live? The diet only fires when it
  * is, so a dieted result's restore marker is never a dead end (and so removing
  * jardopi-toolresult simply inlines MCP results again — L1). Detected by name,
  * not import (L1); feature-detected defensively (host-version drift): a missing or
@@ -222,7 +222,7 @@ function unfoldActive(pi: ExtensionAPI): boolean {
 }
 
 /**
- * T-254: park an oversized MCP result as a compact reference (preview + restore
+ * Park an oversized MCP result as a compact reference (preview + restore
  * marker) instead of inlining the blob, but only when `unfold` can restore it and
  * only when it is actually a net token saver (`dietMcpText` owns those gates). The
  * structured `details` is left intact — it is not part of the model's token budget.
@@ -238,7 +238,7 @@ function dietResult(pi: ExtensionAPI, result: ToolResult): ToolResult {
 }
 
 /**
- * T-255: warn-only outputSchema validation. If the server declared an
+ * Warn-only outputSchema validation. If the server declared an
  * `outputSchema` and its `structuredContent` drifts from it, surface one warning
  * — never reject or drop a working-but-imperfect server's result.
  */
@@ -268,8 +268,8 @@ function registerMcpTool(
     async execute(_toolCallId, params, _signal, _onUpdate, ctx): Promise<ToolResult> {
       try {
         const callResult = await client.callTool(tool.name, params);
-        warnOnOutputDrift(tool, callResult, serverName, ctx); // T-255
-        return dietResult(pi, toToolResult(callResult)); // T-254
+        warnOnOutputDrift(tool, callResult, serverName, ctx);
+        return dietResult(pi, toToolResult(callResult));
       } catch (error) {
         return {
           content: [
@@ -332,7 +332,7 @@ async function connectServers(
 }
 
 /**
- * Reconnect exactly ONE named server (the `/mcp` board's Enter action, T-110):
+ * Reconnect exactly ONE named server (the `/mcp` board's Enter action):
  * close its existing client if it was connected, drop it from whichever of
  * `connections`/`failed`/`inactive` it currently sits in, re-classify it
  * against the current profile snapshot, and re-spawn via the same
@@ -475,7 +475,7 @@ export function activate(pi: ExtensionAPI, deps: McpDeps): void {
     await connectServers(pi, ctx, deps, state);
   });
 
-  // T-110: `/mcp` is a Convention-A board — one row per configured server
+  // `/mcp` is a Convention-A board — one row per configured server
   // (active/inactive/failed), Enter drills in by reconnecting the hovered
   // server. Headless/non-TUI keeps the original flat-text status dump.
   pi.registerCommand("mcp", {
@@ -491,7 +491,7 @@ export function activate(pi: ExtensionAPI, deps: McpDeps): void {
           ctx.ui.notify(renderMcpStatus(state), "info");
           return;
         }
-        // T-089: `overlay:false` anchors the board in place of the editor.
+        // `overlay:false` anchors the board in place of the editor.
         const action = await ctx.ui.custom<McpBoardAction | undefined>(
           (_tui, theme, _keybindings, done) =>
             boardWithSeparator(

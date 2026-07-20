@@ -1,5 +1,5 @@
 /**
- * jardopi-fff — native fast file find (PLAN ext #24, H2).
+ * jardopi-fff — native fast file find.
  *
  * One tool `fff`: a fuzzy filename query → ranked repo-relative paths, resolved
  * by walking the filesystem natively (no fd/fzf/rg, no MCP). Ranking is a

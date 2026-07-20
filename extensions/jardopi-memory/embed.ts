@@ -8,7 +8,7 @@
  * network-free lexical embedder — deterministic, so paraphrases that share
  * keywords land near each other without downloading a model.
  *
- * T-225 adds an OPTIONAL, feature-detected local-embedder seam (`resolveEmbedder`)
+ * An OPTIONAL, feature-detected local-embedder seam (`resolveEmbedder`) is
  * layered ABOVE the two embedders. It is off by default and adds a hard dep to
  * nothing: the local model is a peer the user opts into. When absent, oversized
  * for the RAM budget, or the wrong vector width, the seam falls back to the
