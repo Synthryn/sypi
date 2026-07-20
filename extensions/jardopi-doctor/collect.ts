@@ -189,7 +189,7 @@ export function listInstalledExtensions(): readonly string[] | undefined {
   }
 }
 
-/** On-disk resource sets a profile may reference (config validation, T-278). */
+/** On-disk resource sets a profile may reference (config validation). */
 export function collectConfigResources(): ConfigResources {
   return {
     rulesets: listRulesets(),

@@ -1,5 +1,5 @@
 /**
- * jardopi-code-intel — LSP as one tool (PLAN ext #20).
+ * jardopi-code-intel — LSP as one tool.
  *
  * ONE `code_intel` tool (op: rename|rename-preview|diagnostics|pull-diagnostics|
  * defs|refs|hover|code-actions|symbols|inlay-hints) over language servers spawned
@@ -443,7 +443,7 @@ export class SpawnBackend implements CodeIntelBackend {
       this.live.set(server.key, client);
       // Init succeeded — a later transport crash/exit must evict this entry so
       // the next op re-spawns a fresh server instead of reusing a dead client
-      // (a failure DURING init rejects above and stays cached: not retried, T-129).
+      // (a failure DURING init rejects above and stays cached: not retried).
       client.onFailure(() => {
         this.evict(server.key, ready);
       });

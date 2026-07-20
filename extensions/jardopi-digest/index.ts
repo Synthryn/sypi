@@ -1,5 +1,5 @@
 /**
- * jardopi-digest — session-start upstream digest (PLAN ext, T-262).
+ * jardopi-digest — session-start upstream digest.
  *
  * Solo multi-machine work means HEAD moves while you aren't watching: the other
  * box pushes, you pull, or last night's batch merges overnight. When you next

@@ -12,9 +12,9 @@
  * OAuth reality + expiry, whether a cheap background provider is even
  * reachable and the recent failure ring when it wasn't, the
  * forced rtk proxy's missing-binary degradation, MCP server
- * reachability, profile/state parse health (the silent self-heal fragility,
- * T-202/T-161), active-profile config validation (bad values, unknown keys,
- * dangling resource references, T-278), the discovered verification gate
+ * reachability, profile/state parse health (the silent self-heal fragility),
+ * active-profile config validation (bad values, unknown keys,
+ * dangling resource references), the discovered verification gate
  *, and scratch growth.
  */
 import {
@@ -334,7 +334,7 @@ export function probeMcp(
 }
 
 // ---------------------------------------------------------------------------
-// profile / state parse health (T-202 / T-161 silent self-heal fragility)
+// profile / state parse health (silent self-heal fragility)
 // ---------------------------------------------------------------------------
 
 export function probeProfiles(
@@ -399,7 +399,7 @@ export function probeScratch(scratch: ScratchUsage): ProbeResult {
 // ---------------------------------------------------------------------------
 // profile config validation — bad values, unknown keys, dangling refs
 //
-// The aggregated read-only view of the T-268 warn contract: rather than wait for
+// The aggregated read-only view of the warn contract: rather than wait for
 // each extension to warn-on-bad at its own read time, /doctor statically inspects
 // the ACTIVE profile once and reports every misconfiguration together. Three
 // classes surface:

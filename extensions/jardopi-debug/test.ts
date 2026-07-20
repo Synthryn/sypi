@@ -473,7 +473,7 @@ function withoutAdapterEnv(body: () => void): void {
   }
 }
 
-describe("debug adapter resolution (profile + env, T-270)", () => {
+describe("debug adapter resolution (profile + env)", () => {
   it("honors profile.debug.jsAdapter when no env override is set", () => {
     createHarness(); // side effect: a fresh temp PI_CODING_AGENT_DIR to read/write the profile under
     writeDebugAdapterProfile("my-adapter --flag");

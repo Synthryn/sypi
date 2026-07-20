@@ -650,8 +650,8 @@ describe("code-intel spawn failure (real SpawnBackend)", () => {
 /**
  * A scripted server whose transport records inbound methods and can be crashed:
  * `crash(err)` fires the transport's fatal-error handler (as a real server exit
- * would), after which `send` is a no-op — exactly the dead-client state T-249
- * must evict so the next op re-spawns instead of hanging on the corpse.
+ * would), after which `send` is a no-op — exactly the dead-client state that
+ * must be evicted so the next op re-spawns instead of hanging on the corpse.
  */
 function crashableServer(): {
   transport: Transport;
@@ -738,7 +738,7 @@ async function withServerRegistry(value: string, body: () => Promise<void>): Pro
   }
 }
 
-describe("code-intel server config (profile-first, env override) — T-269", () => {
+describe("code-intel server config (profile-first, env override)", () => {
   it("resolves the built-in default when no profile entry or env var is set", () => {
     const server = serverFor("/proj/a.ts", {});
     expect(server?.command).toBe("typescript-language-server");

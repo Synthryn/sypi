@@ -1,5 +1,5 @@
 /**
- * jardopi-checkpoint — shadow-repo snapshots + restore (PLAN ext #10, E1/E2/E3).
+ * jardopi-checkpoint — shadow-repo snapshots + restore.
  *
  * Snapshots the working tree into a SEPARATE shadow git repo under
  * `jardopi/checkpoints/<slug>/` (git-dir = shadow dir, work-tree = project cwd).

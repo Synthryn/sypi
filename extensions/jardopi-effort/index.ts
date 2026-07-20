@@ -1,8 +1,8 @@
 /**
  * jardopi-effort — the thinking-level (“effort”) domain.
  *
- * `/effort` (no args) opens a picker anchored like native `/model` (T-089:
- * `ctx.ui.custom({overlay:false})` renders in place of the editor, same as
+ * `/effort` (no args) opens a picker anchored like native `/model`
+ * (`ctx.ui.custom({overlay:false})` renders in place of the editor, same as
  * Pi's builtin selectors — not a centered floating pane): every thinking
  * level the current model supports, the CURRENT level
  * preselected and the profile DEFAULT marked `(default)`; Esc cancels.
@@ -316,7 +316,7 @@ export default function (pi: ExtensionAPI): void {
         effortFor(profile),
         supportedLevels(ctx.model),
       );
-      // T-089: `overlay:false` renders in place of the editor — the same
+      // `overlay:false` renders in place of the editor — the same
       // `showSelector` path native `/model` uses — instead of a centered
       // floating pane. See docs/extensions-map.md "Picker UI convention".
       const chosen = await ctx.ui.custom<string | undefined>(

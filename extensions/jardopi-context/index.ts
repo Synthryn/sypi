@@ -1,5 +1,5 @@
 /**
- * jardopi-context — the /tokens deep-dive (PLAN ext, T-107 + T-232).
+ * jardopi-context — the /tokens deep-dive.
  *
  * Domain: context. L1 — imports only `../../core/index.ts` + node builtins +
  * typebox + host `@earendil-works/*` peers; never a peer extension (the peer

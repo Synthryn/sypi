@@ -144,7 +144,7 @@ const DEBUG_COERCERS: ConfigCoercers<DebugConfig> = {
   jsAdapter: (raw) => (typeof raw === "string" && raw.trim() !== "" ? raw : undefined),
 };
 
-/** The untyped `debug` block off the active profile (`debug` is not on the Profile type yet, T-270). */
+/** The untyped `debug` block off the active profile (`debug` is not on the Profile type yet). */
 function profileDebugBlock(cwd: string | undefined): unknown {
   const profile: unknown = readProfile(activeProfile(cwd));
   return typeof profile === "object" && profile !== null

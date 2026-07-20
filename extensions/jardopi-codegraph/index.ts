@@ -1,5 +1,5 @@
 /**
- * jardopi-codegraph — native code graph, one tool (PLAN ext #16).
+ * jardopi-codegraph — native code graph, one tool.
  *
  * ONE `codegraph` tool (op: search|node|callers|callees|impact|explore|files|
  * status) over a dependency-free heuristic TS/JS index (see indexer.ts). The

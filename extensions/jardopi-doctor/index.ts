@@ -6,7 +6,7 @@
  * background provider is reachable and the recent failure ring when it
  * wasn't, the forced rtk proxy's missing-binary degradation,
  * MCP server reachability, profile/state parse health (the silent self-heal
- * fragility, T-202/T-161), active-profile config validation — bad values,
+ * fragility), active-profile config validation — bad values,
  * unknown keys, dangling resource references — the discovered
  * verification gate, and scratch growth. All probes are deterministic,
  * bounded, and strictly READ-ONLY

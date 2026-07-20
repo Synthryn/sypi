@@ -1,5 +1,5 @@
 /**
- * jardopi-compaction — adaptive context management (PLAN ext #11, C1a/b/c/f/h).
+ * jardopi-compaction — adaptive context management.
  *
  * One shared compaction path behind config flags: a threshold trigger (C1a)
  * that calls `ctx.compact({ customInstructions })` (C1b), an emergency ceiling
