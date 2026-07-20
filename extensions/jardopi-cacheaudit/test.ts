@@ -61,9 +61,13 @@ describe("detectors: volatile text", () => {
     expect(kinds("thinking_level = high")).toContain("mode");
   });
 
-  it("flags an email and a home path as identity", () => {
-    expect(kinds("contact a.user@example.com")).toContain("email");
-    expect(kinds("cwd /Users/dev/proj")).toContain("identity");
+  it("flags an email and a home path, both at advisory severity (they can be stable prose)", () => {
+    const email = scanText("contact a.user@example.com").find((h) => h.kind === "email");
+    expect(email?.severity).toBe("advisory");
+    const home = scanText("cwd /Users/dev/proj").find((h) => h.kind === "identity");
+    expect(home?.severity).toBe("advisory");
+    const username = scanText("the username field").find((h) => h.kind === "identity");
+    expect(username?.severity).toBe("advisory");
   });
 
   it("flags a long hex token at advisory severity", () => {
@@ -172,6 +176,10 @@ describe("reporting", () => {
     // advisory-only: a lone unsorted tool order does not raise the passive notice
     expect(
       passiveNotice(auditPrefix(input({ tools: [tool("read"), tool("bash")] }))),
+    ).toBeUndefined();
+    // advisory-only: a fixed support email in the prefix does not raise the passive notice
+    expect(
+      passiveNotice(auditPrefix(input({ systemPrompt: "email support@example.com" }))),
     ).toBeUndefined();
     const notice = passiveNotice(auditPrefix(input({ systemPrompt: "date 2026-07-19" })));
     expect(notice).toContain("/cacheaudit");

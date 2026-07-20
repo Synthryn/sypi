@@ -104,20 +104,20 @@ export const DETECTORS: readonly Detector[] = [
   },
   {
     kind: "email",
-    severity: "medium",
+    severity: "advisory",
     pattern: /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g,
     why: "an email address is per-user identity that fragments the cache across users",
   },
   {
     kind: "identity",
-    severity: "medium",
+    severity: "advisory",
     // A home path embeds the OS username, e.g. /Users/<name> or /home/<name>.
     pattern: /(?:\/Users\/|\/home\/)[A-Za-z0-9._-]+/g,
     why: "an absolute home path embeds the OS username (per-machine)",
   },
   {
     kind: "identity",
-    severity: "medium",
+    severity: "advisory",
     pattern: /\b(?:username|user['’]s\s+(?:name|email|login))\b/gi,
     why: "a username token is per-user identity",
   },
