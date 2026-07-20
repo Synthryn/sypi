@@ -425,7 +425,7 @@ describe("ntfy gating through a turn", () => {
   });
 });
 
-describe("ntfy token (keyring, T-276)", () => {
+describe("ntfy token (keyring)", () => {
   let h: Harness;
   let clock: number;
   const now = (): number => clock;

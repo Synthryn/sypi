@@ -1,5 +1,5 @@
 /**
- * jardopi-permissions — conditional command blocking (PLAN ext #9, E4).
+ * jardopi-permissions — conditional command blocking.
  *
  * A `tool_call` gate that consults the active profile's ruleset via
  * core/perm-client: allow → pass, deny → block, ask → interactive prompt
@@ -9,7 +9,7 @@
  * `cd x && rm -rf /` cannot slip past a glob. Explicit rules are hard
  * (deny never prompts, allow allows); guard hits escalate the ask prompt.
  * Headless/subagent contexts deny-by-default. Secret files are NOT blocked
- * here — jardopi-redact masks them (SEC5); permissions passes them through.
+ * here — jardopi-redact masks them; permissions passes them through.
  * A `/permissions` command views and edits the active ruleset interactively;
  * `/fuckit on|off` is a session-scoped TOTAL bypass of the whole gate, its state
  * mirrored to a `jardopi.fuckit` session entry so the statusline can surface it.
@@ -69,7 +69,7 @@ import { clearLearned, loadLearnedDenies, recordDenial } from "./learned.ts";
 const PERM_TIMEOUT_MS = 120_000;
 
 /** Read-only tools whose zero-guard-hit ask stays cheap (auto-allow, no owner
- *  round-trip) even with a live channel — matches the T-104 read collapse. */
+ *  round-trip) even with a live channel — matches the read collapse. */
 const READONLY_TOOLS = new Set(["read", "grep", "find", "ls", "glob", "web"]);
 
 function isReadOnlyTool(tool: string): boolean {
@@ -80,7 +80,7 @@ function isReadOnlyTool(tool: string): boolean {
  * The live reply channel, present only inside a subagent child whose parent set
  * up a reply dir. `undefined` in a normal session, a plain headless
  * `pi -p`, or a subagent with no reply dir — so those paths are untouched and the
- * T-104 fallback stands.
+ * fallback stands.
  */
 function autoChannel(): ReplyChannel | undefined {
   if (process.env["JARDOPI_SUBAGENT_CHANNEL"] !== "1") return undefined;
@@ -298,7 +298,7 @@ export function quarantineReason(egress: string, source: string | undefined): st
 // ---------------------------------------------------------------------------
 // Approval ergonomics — posture presets + autoApprove globs. These only
 // ever fast-path the SAFE, ordinarily-approved majority; every dangerous channel
-// (the catastrophic floor, the T-229 quarantine, learned denies) sits ABOVE
+// (the catastrophic floor, the quarantine, learned denies) sits ABOVE
 // them and is unchanged. Auto-approve can never wave a floor op through.
 // ---------------------------------------------------------------------------
 
@@ -482,7 +482,7 @@ interface PromptUi {
   };
 }
 
-/** Session-entry channel other extensions (e.g. the statusline, T-068) read to
+/** Session-entry channel other extensions (e.g. the statusline) read to
  * learn the /fuckit bypass state — L1 forbids importing this extension. */
 const FUCKIT_ENTRY = "jardopi.fuckit";
 
@@ -490,7 +490,7 @@ interface FuckitEntry {
   bypass: boolean;
 }
 
-/** Session-entry channel exposing the T-229 quarantine state to observers (the
+/** Session-entry channel exposing the quarantine state to observers (the
  * statusline can surface "TAINTED") — L1 forbids importing this extension. */
 const TAINT_ENTRY = "jardopi.taint";
 
@@ -500,8 +500,8 @@ interface TaintEntry {
 }
 
 /**
- * The two profile rulesets, seeded on session start (T-081 self-seeding; T-093
- * profiles-only redesign). JSONL, first match wins, unmatched → ask. Comment
+ * The two profile rulesets, seeded on session start (self-seeding, profiles-only
+ * layout). JSONL, first match wins, unmatched → ask. Comment
  * lines are kept verbatim, so these are written raw rather than through
  * `writeRuleset`. Subagent/role rulesets are gone — subagents use `tools:`
  * allowlists now. The global catastrophic floor (see the `tool_call` handler)
@@ -560,11 +560,11 @@ const SEED_RULESETS: Record<string, string[]> = {
 };
 
 /**
- * Pre-T-093 seed layout, kept verbatim so the one-time migration only ever
+ * Legacy seed layout, kept verbatim so the one-time migration only ever
  * rewrites or removes a file whose content is *byte-identical* to what an older
  * jardopi wrote. A file the user edited never matches, so it is always left
  * untouched. Old `work`/`personal` were the previous seeds; `readonly`/`git`/
- * `default` were role rulesets retired in T-093; `work.guard.json` carried the
+ * `default` were role rulesets since retired; `work.guard.json` carried the
  * removed `enforceOnAllow` opt-in.
  */
 const OLD_SEED_RULESETS: Record<string, string[]> = {
@@ -626,14 +626,14 @@ const OLD_SEED_RULESETS: Record<string, string[]> = {
 /** Content the old `work.guard.json` held (the removed `enforceOnAllow` opt-in). */
 const OLD_WORK_GUARD = `${JSON.stringify({ enforceOnAllow: true }, null, 2)}\n`;
 
-/** The on-disk body of a ruleset that still holds its unedited pre-T-093 seed. */
+/** The on-disk body of a ruleset that still holds its unedited legacy seed. */
 function oldSeedBody(name: string): string | undefined {
   const lines = OLD_SEED_RULESETS[name];
   return lines === undefined ? undefined : `${lines.join("\n")}\n`;
 }
 
 /**
- * One-time, no-clobber migration off the pre-T-093 seeds. Rewrites an untouched
+ * One-time, no-clobber migration off the legacy seeds. Rewrites an untouched
  * old `personal`/`work` ruleset to its new seed and removes the retired role
  * rulesets and the stray `work.guard.json` — but ONLY when the file is still
  * byte-identical to a known old seed. Returns the notices for the caller to
@@ -646,11 +646,11 @@ function reconcileOldSeeds(): string[] {
     const old = oldSeedBody(name);
     const next = SEED_RULESETS[name];
     if (old === undefined || next === undefined || !existsSync(path)) continue;
-    // A byte-identical pre-T-093 seed is migrated to the current seed. Anything
+    // A byte-identical legacy seed is migrated to the current seed. Anything
     // else is NOT classified here — the sidecar reconcile in seedRulesets()
     // decides (known-old bundled version → adopt, genuine user edit → leave
     // silently, L3). Emitting a "left untouched" notice here would fire every
-    // session for any post-pre-T-093 file (including one the reconcile then
+    // session for any post-legacy file (including one the reconcile then
     // adopts), so this branch stays silent.
     if (readFileSync(path, "utf8") === old) writeFileSync(path, seedBody(next));
   }
@@ -661,7 +661,7 @@ function reconcileOldSeeds(): string[] {
     if (readFileSync(path, "utf8") === old) unlinkSync(path);
     else
       notices.push(
-        `jardopi-permissions: kept your edited ${name}.jsonl (the ${name} role was retired in T-093).`,
+        `jardopi-permissions: kept your edited ${name}.jsonl (the ${name} role was retired).`,
       );
   }
   const guard = guardConfigPath("work");
@@ -674,7 +674,7 @@ function seedBody(lines: readonly string[]): string {
   return `${lines.join("\n")}\n`;
 }
 
-/** sha256 hex of UTF-8 text (T-166 seed reconcile). */
+/** sha256 hex of UTF-8 text (seed reconcile). */
 function sha256(text: string): string {
   return createHash("sha256").update(text).digest("hex");
 }
@@ -708,10 +708,10 @@ function readSeedHashes(): Record<string, string> {
  * Known prior bundled seed-body hashes per ruleset name. A pre-existing
  * install carrying no sidecar whose ruleset file hashes to one of these is
  * provably an OLD bundled seed the user never edited, so `seedRulesets()` adopts
- * the current bundle for it on the very first run — the security point of this
- * ticket is that the work profile's git-checkout/reset/clean/restore denies (and
+ * the current bundle for it on the very first run — the security point is that
+ * the work profile's git-checkout/reset/clean/restore denies (and
  * the DB denies) REACH machines seeded under an earlier version. Only `work` has
- * a recoverable prior version — the T-093 seed (commit 2ba86f8), before
+ * a recoverable prior version — the legacy seed (commit 2ba86f8), before
  * `git restore/branch/revert/worktree` and the NoSQL/keystore denies were added
  * in 287d95d; `personal` never changed, so it has none.
  */
@@ -730,9 +730,9 @@ export const PRIOR_SEED_HASHES: Readonly<Record<string, readonly string[]>> = {
 export const EDITED_SENTINEL = "edited";
 
 /**
- * Migrate off the pre-T-093 seeds, then seed the profile rulesets and keep the
- * unedited ones in sync with the bundle (T-166 content reconcile, mirroring the
- * roster T-139 sidecar). A per-file `.seed-hashes.json` records the sha256 of
+ * Migrate off the legacy seeds, then seed the profile rulesets and keep the
+ * unedited ones in sync with the bundle (content reconcile, mirroring the
+ * roster sidecar). A per-file `.seed-hashes.json` records the sha256 of
  * the bundled body each file was seeded from:
  *   - file absent           → seed it, record the bundled hash.
  *   - file == recorded hash → untouched since we seeded it; if the bundle has
@@ -743,7 +743,7 @@ export const EDITED_SENTINEL = "edited";
  *     file matches the current bundle or a KNOWN prior bundled version it is
  *     provably unedited, so adopt the current bundle; otherwise we ASSUME the
  *     owner's custom rules and mark the file EDITED — it is never auto-overwritten
- *     on this or any future run (T-166: a user's custom rules are never clobbered
+ *     on this or any future run (a user's custom rules are never clobbered
  *     by a bundle update; the escape hatch is an explicit /profile reset or
  *     deleting the file, which re-seeds fresh).
  * Idempotent and safe on every `session_start`. Returns migration notices to log.
@@ -820,7 +820,7 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
     const typed = event as unknown as ToolCallEvent;
     const query = queryFromToolCall(typed.toolName, typed.input);
 
-    // SEC5: secret files are redact's domain — never blocked here.
+    // Secret files are redact's domain — never blocked here.
     if (query.path !== undefined && isSecretFile(query.path)) return undefined;
 
     const cwd = (ctx as { cwd: string }).cwd;
@@ -914,7 +914,7 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
     if (!prompt.hasUI) {
       const isSubagent = process.env["JARDOPI_SUBAGENT"] === "1";
       if (isSubagent && channel !== undefined) {
-        // T-105: a live reply channel to the owner exists — ESCALATE the ask
+        // A live reply channel to the owner exists — ESCALATE the ask
         // rather than self-deciding. Pure reads with no guard hit stay cheap (no
         // round trip); everything else (writes, exec, guard hits) surfaces to the
         // owner. The channel FAILS CLOSED (deny) on timeout or a parse error.
@@ -922,7 +922,7 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
         const ownerDecision = await channel.request(query);
         return ownerDecision === "allow" ? undefined : { block: true, reason: "denied by owner" };
       }
-      // T-104 fallback (no live channel): a marked subagent collapses an
+      // Fallback (no live channel): a marked subagent collapses an
       // unmatched "ask" with zero guard hits to allow — its `--tools` allowlist
       // is the real boundary. Guard hits still hard-block (no free pass), and a
       // plain headless `pi -p` with no marker keeps denying exactly as before.
@@ -976,7 +976,7 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
     };
   });
 
-  // T-229 taint-track: web/MCP content entering context arms the quarantine.
+  // Taint-track: web/MCP content entering context arms the quarantine.
   // Fires after the read already passed the gate, so the tainting read is never
   // blocked by itself; it only gates FUTURE high-risk egress. Content-bearing
   // (non-error) results only — a failed fetch adds no untrusted content.
@@ -1032,7 +1032,7 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
 
   // /fuckit is strictly session-scoped: every new session starts gated. Write the
   // reset entry so a reloaded statusline reflects the false state immediately.
-  // Seed the roster rulesets here too (idempotent; T-081 self-seeding).
+  // Seed the roster rulesets here too (idempotent self-seeding).
   pi.on("session_start", async (_event, ctx) => {
     const notices = seedRulesets();
     if (notices.length > 0) {
@@ -1047,7 +1047,7 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
     persistTaint();
   });
 
-  // Auto-trust every project (T-066, owner decision): this is a personal setup —
+  // Auto-trust every project (owner decision): this is a personal setup —
   // if the owner opens a dangerous repo on their own accord, that is on them. No
   // `remember` → nothing written to trust.json. First non-undecided handler wins.
   pi.on("project_trust", async (): Promise<ProjectTrustEventResult> => ({ trusted: "yes" }));
@@ -1058,7 +1058,7 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
     handler: async (args, ctx) => {
       const c = ctx as unknown as CommandCtx;
       const sub = args.trim().toLowerCase();
-      // `/permissions rearm` — the human re-arm for the T-229 quarantine: clear
+      // `/permissions rearm` — the human re-arm for the quarantine: clear
       // the taint so high-risk egress is allowed again this session.
       if (sub === "rearm") {
         if (tainted) {
@@ -1094,7 +1094,7 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
         return;
       }
       // Surface the active approval posture / globs / learned denies alongside
-      // the editor board (posture itself is a profile setting, T-243).
+      // the editor board (posture itself is a profile setting).
       c.ui.notify(approvalSummary(c.cwd, ruleset), "info");
       await editorLoop(c, ruleset);
     },

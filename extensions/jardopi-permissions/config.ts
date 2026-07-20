@@ -14,7 +14,7 @@
  * Security: nothing here can auto-approve on its own. It only answers "does the
  * posture / a declared glob permit fast-pathing this ordinarily-approved ask?" —
  * the caller (index.ts) still runs the catastrophic floor, the learned-deny
- * floor, and the T-229 quarantine before honoring a `true`.
+ * floor, and the quarantine before honoring a `true`.
  */
 import { existsSync, realpathSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";

@@ -1,6 +1,6 @@
 /**
  * jardopi-netpeek — read the browser's Network tab directly, killing the
- * copy-paste-cURL-and-response-into-the-agent loop (PLAN new-ext, T-240).
+ * copy-paste-cURL-and-response-into-the-agent loop.
  *
  * ONE model tool, `netpeek`, with five ops (L2 — one tool per domain, behaviour
  * via `op`):

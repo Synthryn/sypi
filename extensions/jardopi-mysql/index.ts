@@ -325,7 +325,7 @@ function notifyStatus(c: CommandCtx): void {
 
 // --- board (Convention A) -------------------------------------------------
 //
-// T-113: `/mysql` renders a board on Enter — a jardopi `SelectList` mounted
+// `/mysql` renders a board on Enter — a jardopi `SelectList` mounted
 // anchored above the prompt via `ctx.ui.custom(factory, { overlay: false })`,
 // the same path native `/model` uses — instead of Pi's native `ctx.ui.select`
 // dialogs. Enter is the primary action on the highlighted row, Esc dismisses.
@@ -678,7 +678,7 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
       return fail(`Refused: ${verdict.reason}`);
     }
 
-    // Cost-budget gate (T-248, op:'query' only, opt-in via config). A cheap
+    // Cost-budget gate (op:'query' only, opt-in via config). A cheap
     // EXPLAIN before the real run refuses an over-budget query — a full-table
     // scan caught pre-run — unless the caller explicitly accepted the cost.
     if (op === "query" && !acceptCost) {
@@ -1022,7 +1022,7 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
 
   // --- picker ---------------------------------------------------------------
   //
-  // T-113: one command, a Convention-A board on Enter — the top level and each
+  // One command, a Convention-A board on Enter — the top level and each
   // connection drill-in are anchored `SelectList`s mounted via
   // `ctx.ui.custom({ overlay: false })`. The leaf flows that need a real modal —
   // `addFlow`'s inputs and the unlock/remove `ctx.ui.confirm()` step-ups — stay

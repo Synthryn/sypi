@@ -8,8 +8,7 @@
  * simple commands, then matches
  * destructive intents regardless of flag order or obfuscation: `rm -rf` on
  * risky paths, `git push --force`, history rewrite, `git clean -f`, disk
- * wipes, recursive chmod/chown, `curl … | sh`. Modeled on
- * kenryu42/cc-safety-net (MIT), reimplemented natively. Guard hits are
+ * wipes, recursive chmod/chown, `curl … | sh`. Guard hits are
  * ask-level: only explicit ruleset rules hard-allow or hard-deny.
  */
 import { readFileSync } from "node:fs";

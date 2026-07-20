@@ -1,5 +1,5 @@
 /**
- * jardopi-playbook — playbook injection (microagents, T-224).
+ * jardopi-playbook — playbook injection.
  *
  * Small STATIC task-specific snippets injected into context ONLY when a
  * deterministic trigger fires — e.g. a tool action touches a `Dockerfile`, so a

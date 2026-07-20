@@ -173,7 +173,7 @@ describe("jardopi-permissions", () => {
     expect(result?.reason).toContain("no interactive UI");
   });
 
-  it("passes secret files straight through (redact's domain, SEC5)", async () => {
+  it("passes secret files straight through (redact's domain)", async () => {
     writeRules([{ action: "deny", tool: "read", path: "**" }]);
     const result = await h.emitToolCall({
       toolName: "read",
@@ -200,7 +200,7 @@ describe("jardopi-permissions", () => {
     expect(result?.block).toBe(true);
   });
 
-  describe("/permissions command (Convention-A board, T-112)", () => {
+  describe("/permissions command (Convention-A board)", () => {
     it("prints numbered rules read-only when there is no UI", async () => {
       writeRules([{ action: "allow", tool: "bash", command: "ls*" }]);
       h.hasUI = false;
@@ -911,9 +911,9 @@ describe("jardopi-permissions ruleset seeding (session_start)", () => {
     expect(readFileSync(rulesetPath("personal"), "utf8")).toBe('{"action":"deny"}\n');
   });
 
-  it("migrates a pre-T-093 machine: rewrites blanket-allow work, drops guard.json + dead roles", async () => {
+  it("migrates a legacy machine: rewrites blanket-allow work, drops guard.json + dead roles", async () => {
     const h = createHarness();
-    // Reproduce the exact pre-T-093 on-disk seeds byte-for-byte.
+    // Reproduce the exact legacy on-disk seeds byte-for-byte.
     writeFileSync(
       rulesetPath("work"),
       "# jardopi seed: work profile — trusted, no prompts; guard blocks destructive-to-remote git.\n" +
@@ -945,10 +945,10 @@ describe("jardopi-permissions ruleset seeding (session_start)", () => {
   });
 });
 
-// ── T-166: seed-hash sidecar reconcile keeps unedited rulesets in sync ────────
+// ── seed-hash sidecar reconcile keeps unedited rulesets in sync ────────
 
 /**
- * The exact T-093 bundled work seed (commit 2ba86f8), before git
+ * The exact legacy bundled work seed (commit 2ba86f8), before git
  * restore/branch/revert/worktree and the NoSQL/keystore denies were added. Its
  * sha256 is registered in PRIOR_SEED_HASHES so a pre-existing install carrying
  * it adopts the current, stricter seed on the first run.
@@ -1056,12 +1056,12 @@ describe("jardopi-permissions seed reconcile", () => {
     expect(readSidecar()["work.jsonl"]).toBe(seedHash(before));
   });
 
-  it("missing sidecar: a work file matching the KNOWN T-093 prior seed is adopted on first run", () => {
+  it("missing sidecar: a work file matching the KNOWN prior seed is adopted on first run", () => {
     createHarness();
     seedRulesets();
     const current = currentBody("work");
     unlinkSync(sidecarPath());
-    // The registered prior hash must match the embedded T-093 body exactly.
+    // The registered prior hash must match the embedded legacy body exactly.
     expect(seedHash(OLD_WORK_SEED_T093)).toBe(PRIOR_SEED_HASHES["work"]?.[0]);
     writeFileSync(rulesetPath("work"), OLD_WORK_SEED_T093);
     seedRulesets();
@@ -1119,7 +1119,7 @@ describe("jardopi-permissions seed reconcile", () => {
   });
 });
 
-// ── T-105: child-side reply channel (fail-closed request/reply over a dir) ────
+// ── child-side reply channel (fail-closed request/reply over a dir) ────
 
 /** A reply channel over a simulated in-memory reply dir with manual timers, so
  *  the request→reply round-trip and the timeout are driven deterministically. */
@@ -1241,7 +1241,7 @@ describe("jardopi-permissions reply channel", () => {
   });
 });
 
-// ── T-105: the gate escalates a subagent ask to the owner via the channel ────
+// ── the gate escalates a subagent ask to the owner via the channel ────
 
 describe("jardopi-permissions subagent escalation", () => {
   let h: Harness;
@@ -1311,8 +1311,8 @@ describe("jardopi-permissions subagent escalation", () => {
     expect(requests).toHaveLength(0);
   });
 
-  it("without a channel, keeps the T-104 hard-block for a guard-flagged ask", async () => {
-    // No channel injected and no channel env marker: the T-104 fallback stands.
+  it("without a channel, keeps the hard-block for a guard-flagged ask", async () => {
+    // No channel injected and no channel env marker: the fallback stands.
     registerPermissions(h.pi);
     writeFileSync(rulesetPath("default"), "");
     h.hasUI = false;
@@ -1327,10 +1327,10 @@ describe("jardopi-permissions subagent escalation", () => {
   });
 });
 
-// ── T-161: live-session regressions (read-only auto-allow, work git denies,
+// ── live-session regressions (read-only auto-allow, work git denies,
 //    single decision point) ───────────────────────────────────────────────────
 
-describe("jardopi-permissions T-161 regressions", () => {
+describe("jardopi-permissions live-session regressions", () => {
   let h: Harness;
 
   afterEach(() => {

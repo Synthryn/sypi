@@ -19,8 +19,8 @@
  *             the "is it still working?" signal for an unattended night run.
  *
  * Safety: every emission is gated on `ctx.hasUI && ctx.mode === "tui"`, so a
- * headless / json / rpc context (a subagent whose stdout is a parent channel,
- * per T-105) is never written to. Capability detection additionally requires a
+ * headless / json / rpc context (a subagent whose stdout is a parent channel)
+ * is never written to. Capability detection additionally requires a
  * real TTY, so a redirected stream emits nothing. On an unsupported terminal the
  * relevant handlers are never even registered — a true no-op.
  *

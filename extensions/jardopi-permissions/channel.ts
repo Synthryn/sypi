@@ -1,9 +1,9 @@
 /**
- * jardopi-permissions/channel — the child side of the T-105 line protocol.
+ * jardopi-permissions/channel — the child side of the line protocol.
  *
  * Inside a subagent child there is no interactive UI, but there IS a side channel
  * back to the spawning session: the child writes a `jardopi.perm.request` line to
- * its stdout (which the parent already reads for usage/tail, T-067/T-091), and
+ * its stdout (which the parent already reads for usage/tail), and
  * the owner's decision comes back as a `<id>.json` file the parent drops into a
  * per-child REPLY DIR. The gate polls that dir for its reply file and resolves.
  *

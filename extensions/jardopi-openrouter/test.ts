@@ -93,7 +93,7 @@ describe("applyRouting (payload injection)", () => {
   });
 });
 
-describe("pins store (profile-first, T-273)", () => {
+describe("pins store (profile-first)", () => {
   it("honors pins set in the active profile's openrouter block", () => {
     writeProfileFile("personal", { openrouter: { pins: { "deepseek/v3": "deepinfra" } } });
     expect(loadPins(home)).toEqual({ "deepseek/v3": "deepinfra" });
@@ -196,7 +196,7 @@ describe("legacy state scope + migration", () => {
   });
 
   it("migrates a pre-scope routing file into the jardopi/ scope on load", () => {
-    // A pre-T-149 install wrote directly under ~/.pi/agent/.
+    // A legacy install wrote directly under ~/.pi/agent/.
     const legacy = join(home, "openrouter.json");
     writeFileSync(legacy, `${JSON.stringify({ routing: { "deepseek/v3": "deepinfra" } })}\n`);
 

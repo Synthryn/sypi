@@ -1692,7 +1692,7 @@ describe("prod unlock (human-only, via the /mysql picker)", () => {
 
 /** Drive the add wizard for a direct (no-tunnel) connection: main board → Add →
  * env (native select) → org → blank SSH host → the MySQL inputs. `addFlow` stays
- * native `ctx.ui.input`/`ctx.ui.select` per T-113. */
+ * native `ctx.ui.input`/`ctx.ui.select`. */
 function queueAdd(
   h: ReturnType<typeof setup>,
   fields: {
@@ -2056,7 +2056,7 @@ const WORKBENCH_XML = `<?xml version="1.0"?>
 
 /** Two connections with an EMPTY <schema> — the norm for SSH-tunneled DBs with
  * no default schema (server-side discovery). This is the shape that produced
- * "zero connections" before T-174. */
+ * "zero connections" bug. */
 const WORKBENCH_XML_NO_SCHEMA = `<?xml version="1.0"?>
 <data grt_format="2.0">
   <value type="list" content-type="object" content-struct-name="db.mgmt.Connection" key="value">

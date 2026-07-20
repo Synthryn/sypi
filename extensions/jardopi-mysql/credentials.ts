@@ -1,8 +1,8 @@
 /**
  * jardopi-mysql/credentials — password storage via the OS credential store.
  *
- * Deliberately free of any mysql-specific types: T-098 lifts this file to
- * `core/credentials.ts` so other extensions can share it (L1 means sharing must
+ * Deliberately free of any mysql-specific types so this file can lift to
+ * `core/credentials.ts` for other extensions to share (L1 means sharing must
  * go through core). Keep it that way — a `Connection` import here turns that
  * lift into a rewrite.
  *
@@ -10,8 +10,8 @@
  * macOS Keychain, Windows Credential Manager and Linux Secret Service. Loaded
  * lazily (L7: no build step; matches jardopi-memory/embed.ts).
  *
- * A future Vaultwarden/`bw` backend is T-097 — the interface exists for it, but
- * do not add one speculatively.
+ * A future Vaultwarden/`bw` backend could slot in — the interface exists for
+ * it, but do not add one speculatively.
  */
 
 /** Storage for one secret, keyed by (service, account). */
