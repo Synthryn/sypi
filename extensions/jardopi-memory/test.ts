@@ -759,7 +759,7 @@ describe("jardopi-memory provenance — op:why (T-221)", () => {
     const [rec] = opList(deps, "/repo/app", 1);
     expect(rec).toBeDefined();
     if (rec === undefined) return;
-    const why = opWhy(deps, rec.id);
+    const why = opWhy(deps, "/repo/app", rec.id);
     expect(why?.trigger).toBe("capture:shutdown");
     expect(why?.sessionId).toBe("sess-123");
     expect(why?.timestamp).toBe(rec.createdAt);
@@ -780,10 +780,36 @@ describe("jardopi-memory provenance — op:why (T-221)", () => {
     );
     const hits = await opSearch(deps, "/repo/app", "alpha beta gamma", 3, { now: NOW });
     expect(hits.some((hh) => hh.id === "legacy")).toBe(true);
-    const why = opWhy(deps, "legacy");
+    const why = opWhy(deps, "/repo/app", "legacy");
     expect(why?.trigger).toBe("unknown");
     expect(why?.sessionId).toBeUndefined();
     expect(why?.timestamp).toBe(NOW);
+  });
+
+  it("op:why is scoped to the caller's namespaces — another project's fact reads as not-found", async () => {
+    const deps = memDeps();
+    // A fact written under one project's namespace.
+    const { id } = await opAdd(deps, "/repo/app", FACTS[0] ?? "", undefined);
+    // The owning project can trace it.
+    expect(opWhy(deps, "/repo/app", id)?.id).toBe(id);
+    // A different project asking by the same UUID gets not-found, not provenance.
+    expect(opWhy(deps, "/repo/other", id)).toBeUndefined();
+    // A global-scoped fact stays readable from any project (shared namespace).
+    const shared = await opAdd(deps, "/repo/app", FACTS[1] ?? "", "global");
+    expect(opWhy(deps, "/repo/other", shared.id)?.id).toBe(shared.id);
+  });
+
+  it("the memory tool surfaces a cross-namespace op:why as an error", async () => {
+    const deps = memDeps();
+    const owner = createHarness({ cwd: "/repo/app" });
+    registerMemory(owner.pi, async () => deps);
+    const add = await owner.callTool("memory", { op: "add", text: FACTS[0] });
+    const id = (add.details as { id: string }).id;
+    // A second host rooted at a different project shares the store but not the namespace.
+    const other = createHarness({ cwd: "/repo/other" });
+    registerMemory(other.pi, async () => deps);
+    const why = await other.callTool("memory", { op: "why", id });
+    expect(why.isError).toBe(true);
   });
 });
 
@@ -1439,6 +1465,26 @@ describe("jardopi-memory failures — hint rendering (T-222)", () => {
     expect(hint).toContain("npm run buld");
     expect(hint).toContain("npm run build");
     expect(hint.length).toBeLessThan(240);
+  });
+
+  it("suppresses the 'worked instead' clause when the fix is the identical command", () => {
+    // A same-command transient that succeeded on retry — the fix equals the
+    // failing command, so suggesting it back is confusing noise.
+    const hint = formatFailureHint({
+      hash: "h",
+      namespace: "app",
+      command: "bash flaky-test",
+      error: "connection reset",
+      fix: "bash flaky-test",
+      createdAt: 0,
+      updatedAt: 0,
+      count: 1,
+    });
+    expect(hint).toContain(FAILURE_MARKER);
+    expect(hint).toContain("failed before");
+    expect(hint).toContain("connection reset");
+    // The identical-command suggestion is gone.
+    expect(hint).not.toContain("worked instead");
   });
 });
 

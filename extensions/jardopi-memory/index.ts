@@ -213,10 +213,16 @@ export interface WhyResult {
  * Where a recalled fact came from — the stamped source, or "unknown" provenance
  * (still with its timestamp) for a pre-T-221 fact. `undefined` if no such id.
  * Serves ask-never-assume: introspect a recalled fact before acting on it.
+ *
+ * Scoped to the calling project's namespaces (its slug + `global`): a UUID that
+ * belongs to another project's namespace reads back as not-found, so op:why can't
+ * be used to probe provenance across the namespace boundary the rest of the store
+ * enforces (T-221 follow-up).
  */
-export function opWhy(deps: MemoryDeps, id: string): WhyResult | undefined {
+export function opWhy(deps: MemoryDeps, cwd: string, id: string): WhyResult | undefined {
   const record = deps.store.get(id);
   if (record === undefined) return undefined;
+  if (!namespacesFor(cwd).includes(record.namespace)) return undefined;
   const sessionId = record.source?.sessionId;
   return {
     id: record.id,
@@ -577,7 +583,7 @@ export function registerMemory(
         if (params.id === undefined || params.id.trim() === "") {
           return fail("op:why requires an id");
         }
-        const why = opWhy(deps, params.id);
+        const why = opWhy(deps, ctx.cwd, params.id);
         if (why === undefined) return fail(`no note with id ${params.id}`);
         return ok(formatWhy(why), { op: "why", id: why.id });
       }
