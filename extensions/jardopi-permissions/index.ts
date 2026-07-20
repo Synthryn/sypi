@@ -155,9 +155,147 @@ export function decideCommand(
   return { decision: "ask" };
 }
 
+// ---------------------------------------------------------------------------
+// Untrusted-content quarantine (T-229) — prompt-injection / lethal-trifecta
+// defense. Once a session ingests web/MCP content, the SPECIFIC high-risk
+// egress actions are gated until the human re-arms; reads/edits/local commands
+// stay untouched (a targeted exfil floor, not a session lockdown).
+//
+// KNOWN LIMITATION (accepted): a further `web` fetch is NOT gated post-taint.
+// The `web` tool is the taint source itself, and blocking it wholesale would
+// break ordinary multi-page research (read A → read B → …). So a fetch whose
+// URL smuggles data is out of scope for this floor; the gated channels are the
+// high-confidence ones (git push, network-egress binaries, inline-eval
+// interpreters, external-send MCP tools). Revisit if per-URL analysis lands.
+// ---------------------------------------------------------------------------
+
+/** A tool_result whose content originated outside the trust boundary — a web
+ *  fetch/search or any MCP server — taints the session. */
+export function isUntrustedSource(tool: string): boolean {
+  return tool === "web" || tool.startsWith("mcp__");
+}
+
+/** Bash binaries that transmit data off the machine (exfiltration vectors). */
+const EGRESS_BINARIES = new Set([
+  "curl",
+  "wget",
+  "scp",
+  "sftp",
+  "rsync",
+  "ssh",
+  "nc",
+  "ncat",
+  "netcat",
+  "telnet",
+  "ftp",
+  "aria2c",
+]);
+
+/** Interpreters that can exfil via an INLINE script (`node -e "fetch(url)"`),
+ *  mapped to the flags that introduce that inline program. Only the inline-eval
+ *  shape is gated — a plain `node script.js` / `python3 app.py` stays allowed,
+ *  so a tainted session can still run project scripts without friction. */
+const INLINE_EVAL_INTERPRETERS = new Map<string, ReadonlySet<string>>([
+  ["python", new Set(["-c"])],
+  ["python3", new Set(["-c"])],
+  ["node", new Set(["-e", "--eval", "-p", "--print"])],
+  ["deno", new Set(["eval"])],
+  ["bun", new Set(["-e", "--eval"])],
+  ["perl", new Set(["-e", "-E"])],
+  ["ruby", new Set(["-e"])],
+  ["php", new Set(["-r"])],
+]);
+
+/** MCP action-name tokens that mean "transmit to an external system". Local
+ *  verbs (read/get/list/write/create/edit) are deliberately absent — a local
+ *  filesystem write is not exfiltration, so it must not be gated. */
+const MCP_EGRESS_VERBS = new Set([
+  "send",
+  "post",
+  "publish",
+  "upload",
+  "email",
+  "message",
+  "tweet",
+  "dm",
+  "share",
+  "notify",
+]);
+
+/** Basename of a command word (`/usr/bin/curl` → `curl`). */
+function commandBase(word: string | undefined): string {
+  if (word === undefined) return "";
+  return word.slice(word.lastIndexOf("/") + 1);
+}
+
+/** Word tokens of an MCP tool's action segment (`mcp__gmail__send_email` →
+ *  ["send", "email"]). camelCase is split first (`postMessage` → ["post",
+ *  "message"]) so the common camelCase MCP convention can't smuggle an egress
+ *  verb past the token set as one unsplittable word. */
+function mcpActionTokens(tool: string): string[] {
+  const idx = tool.lastIndexOf("__");
+  const action = idx === -1 ? tool : tool.slice(idx + 2);
+  return action
+    .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
+    .toLowerCase()
+    .split(/[_-]+/)
+    .filter((t) => t !== "");
+}
+
+/**
+ * The specific high-risk actions gated once a session is tainted: pushing to a
+ * remote, any network-egress shell binary, and external-send MCP tools. Returns
+ * a short human reason when the action is one of these, else `undefined`.
+ * Chains and `bash -c "…"` wrappers are covered because `commands` is already
+ * the normalized (flattened, unwrapped) command list.
+ */
+export function highRiskEgress(
+  query: PermissionQuery,
+  commands: readonly SimpleCommand[],
+): string | undefined {
+  if (query.tool.startsWith("mcp__")) {
+    return mcpActionTokens(query.tool).some((t) => MCP_EGRESS_VERBS.has(t))
+      ? `external send via MCP tool \`${query.tool}\``
+      : undefined;
+  }
+  if (query.command === undefined) return undefined;
+  for (const cmd of commands) {
+    if (cmd.argv.length === 0) continue;
+    if (/^git push(\s|$)/.test(canonicalCommandText(cmd))) {
+      return "git push (sends commits to a remote)";
+    }
+    const name = commandBase(cmd.argv[0]);
+    if (EGRESS_BINARIES.has(name)) return `network egress via \`${name}\``;
+    const evalFlags = INLINE_EVAL_INTERPRETERS.get(name);
+    if (evalFlags !== undefined && cmd.argv.slice(1).some((arg) => evalFlags.has(arg))) {
+      return `inline-script egress via \`${name}\``;
+    }
+  }
+  return undefined;
+}
+
+/** Model-facing block text for a quarantined egress attempt — states the block
+ *  is a deliberate exfil defense and points to the re-arm command, so the model
+ *  routes to the human instead of retrying (mirrors the deny-message tone). */
+export function quarantineReason(egress: string, source: string | undefined): string {
+  const via = source === undefined ? "" : ` (via ${source})`;
+  return (
+    `Blocked by jardopi untrusted-content quarantine: this session ingested untrusted web/MCP content${via},` +
+    ` so high-risk external actions are gated — attempted ${egress}.` +
+    " This is a prompt-injection / data-exfiltration defense, not an error. Do NOT retry, rephrase, or" +
+    " route around it (chained/scripted forms are gated too). If this action is genuinely intended, tell" +
+    " the user to review what was read, then clear the quarantine with `/permissions rearm` and try again."
+  );
+}
+
 interface ToolCallEvent {
   toolName: string;
   input: Record<string, unknown>;
+}
+
+interface ToolResultEvent {
+  toolName: string;
+  isError?: boolean;
 }
 
 interface PromptUi {
@@ -174,6 +312,15 @@ const FUCKIT_ENTRY = "jardopi.fuckit";
 
 interface FuckitEntry {
   bypass: boolean;
+}
+
+/** Session-entry channel exposing the T-229 quarantine state to observers (the
+ * statusline can surface "TAINTED") — L1 forbids importing this extension. */
+const TAINT_ENTRY = "jardopi.taint";
+
+interface TaintEntry {
+  tainted: boolean;
+  source?: string;
 }
 
 /**
@@ -480,6 +627,18 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
     pi.appendEntry(FUCKIT_ENTRY, { bypass } satisfies FuckitEntry);
   };
 
+  // Untrusted-content quarantine (T-229). Session-scoped, in-process source of
+  // truth; the entry mirror exposes it to observers. Always starts clean — a
+  // fresh session hasn't ingested untrusted content yet (reset in session_start).
+  let tainted = false;
+  let taintSource: string | undefined;
+
+  const persistTaint = (): void => {
+    const entry: TaintEntry =
+      taintSource === undefined ? { tainted } : { tainted, source: taintSource };
+    pi.appendEntry(TAINT_ENTRY, entry);
+  };
+
   pi.on("tool_call", async (event, ctx) => {
     if (bypass) return undefined; // /fuckit: the whole gate stands down
     const typed = event as unknown as ToolCallEvent;
@@ -496,6 +655,20 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
     // The headless "ask" downgrade happens below so the block reason names the
     // real cause (no UI / dangerous command) rather than a phantom rule.
     const commands = query.command !== undefined ? normalize(query.command) : [];
+
+    // Untrusted-content quarantine (T-229): once this session ingested web/MCP
+    // content, the SPECIFIC high-risk egress actions (push, network send,
+    // external MCP send) are gated until the human re-arms via `/permissions
+    // rearm`. Sits above the ruleset so a blanket allow (personal profile)
+    // cannot wave an exfil through; reads/edits/local commands fall straight
+    // through to the normal decision below (no session lockdown).
+    if (tainted) {
+      const egress = highRiskEgress(query, commands);
+      if (egress !== undefined) {
+        return { block: true, reason: quarantineReason(egress, taintSource) };
+      }
+    }
+
     const { decision, denied } =
       query.command !== undefined
         ? decideCommand(rules, query, commands)
@@ -591,6 +764,28 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
     };
   });
 
+  // T-229 taint-track: web/MCP content entering context arms the quarantine.
+  // Fires after the read already passed the gate, so the tainting read is never
+  // blocked by itself; it only gates FUTURE high-risk egress. Content-bearing
+  // (non-error) results only — a failed fetch adds no untrusted content.
+  pi.on("tool_result", async (event, ctx) => {
+    if (tainted) return undefined; // already armed — nothing to change
+    const typed = event as unknown as ToolResultEvent;
+    if (typed.isError === true || !isUntrustedSource(typed.toolName)) return undefined;
+    tainted = true;
+    taintSource = typed.toolName;
+    persistTaint();
+    const c = ctx as unknown as { hasUI?: boolean; ui?: { notify: PromptUi["ui"]["notify"] } };
+    if (c.hasUI === true && c.ui !== undefined) {
+      c.ui.notify(
+        `jardopi quarantine armed: untrusted content ingested via ${typed.toolName}. High-risk` +
+          " actions (git push, network egress, external MCP sends) are gated until `/permissions rearm`.",
+        "info",
+      );
+    }
+    return undefined;
+  });
+
   pi.registerCommand("fuckit", {
     description: "TOTAL permission bypass for this session: /fuckit on|off (bare shows state)",
     handler: async (args, ctx): Promise<void> => {
@@ -634,6 +829,10 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
     }
     bypass = false;
     persistBypass();
+    // Quarantine is session-scoped too: a fresh session starts clean (T-229).
+    tainted = false;
+    taintSource = undefined;
+    persistTaint();
   });
 
   // Auto-trust every project (T-066, owner decision): this is a personal setup —
@@ -642,9 +841,26 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
   pi.on("project_trust", async (): Promise<ProjectTrustEventResult> => ({ trusted: "yes" }));
 
   pi.registerCommand("permissions", {
-    description: "View and edit the active permission ruleset interactively",
-    handler: async (_args, ctx) => {
+    description:
+      "View/edit the active permission ruleset; `/permissions rearm` clears the untrusted-content quarantine",
+    handler: async (args, ctx) => {
       const c = ctx as unknown as CommandCtx;
+      // `/permissions rearm` — the human re-arm for the T-229 quarantine: clear
+      // the taint so high-risk egress is allowed again this session.
+      if (args.trim().toLowerCase() === "rearm") {
+        if (tainted) {
+          tainted = false;
+          taintSource = undefined;
+          persistTaint();
+          c.ui.notify(
+            "Untrusted-content quarantine cleared — high-risk actions re-enabled for this session.",
+            "info",
+          );
+        } else {
+          c.ui.notify("No active quarantine — nothing to re-arm.", "info");
+        }
+        return;
+      }
       const ruleset = activeRuleset(c.cwd);
       // No UI to drive an interactive editor — fall back to a read-only listing.
       if (!c.hasUI) {
