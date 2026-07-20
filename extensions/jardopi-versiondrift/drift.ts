@@ -82,7 +82,15 @@ export function decideDrift(previous: DriftState | undefined, probe: HostProbe):
   }
 
   let level: "info" | "warning" = "info";
-  if (previous.piVersion !== probe.piVersion) {
+  // Suppress a noisy `unknown`<->real version flip: when `pi` is not always on
+  // PATH, `pi --version` alternates between a real version and "unknown" across
+  // sessions. That flip is PATH noise, not host drift, so only report a version
+  // change between two *known* versions. The capability set below still drives
+  // real drift detection, so a genuine capability change fires regardless.
+  const versionChanged = previous.piVersion !== probe.piVersion;
+  const unknownFlip =
+    versionChanged && (previous.piVersion === "unknown" || probe.piVersion === "unknown");
+  if (versionChanged && !unknownFlip) {
     reasons.push(`version ${previous.piVersion} → ${probe.piVersion}`);
   }
   if (probe.missing.length > 0) {
@@ -93,9 +101,16 @@ export function decideDrift(previous: DriftState | undefined, probe: HostProbe):
   if (gained.length > 0) {
     reasons.push(`newly available: ${gained.join(", ")}`);
   }
-  // Fingerprint differs, so one of the above fired; guard so a banner is never
-  // empty even if the expected-capability list itself was reordered.
-  if (reasons.length === 0) reasons.push("host capability set changed");
+  if (reasons.length === 0) {
+    // Fingerprint differs but nothing was reported. If the sole difference is a
+    // suppressed `unknown`<->real version flip (capabilities identical), nothing
+    // real drifted — stay silent. Otherwise the present set was reordered under
+    // an unchanged version; guard so a fired banner is never empty.
+    if (unknownFlip) {
+      return { changed: false, level: "info", reasons, banner: undefined };
+    }
+    reasons.push("host capability set changed");
+  }
   return { changed: true, level, reasons, banner: compose(reasons) };
 }
 
