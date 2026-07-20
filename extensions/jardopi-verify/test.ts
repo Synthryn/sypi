@@ -6,6 +6,12 @@ import { describe, expect, it } from "vitest";
 import type { Finding, GateDescriptor } from "../../core/index.ts";
 import { createHarness, type Harness } from "../../test/harness.ts";
 import { BRIEF_MAX, buildIncidentBrief } from "./brief.ts";
+import {
+  buildCitationNudge,
+  checkCitations,
+  extractCitations,
+  type FileProbe,
+} from "./citations.ts";
 import { assertsSuccess, assistantText } from "./claims.ts";
 import { type VerifyConfig, DEFAULT_CONFIG } from "./config.ts";
 import { pickNewFindings, renderFinding } from "./diagnostics.ts";
@@ -423,6 +429,175 @@ describe("buildIncidentBrief (T-241)", () => {
       statSummary: "",
     });
     expect(brief).toContain("ERROR: the real cause");
+  });
+});
+
+// --- T-220: citation-validity ---------------------------------------------
+
+/** A probe reporting each named suffix as a real file with N lines; all else absent. */
+function probeFor(files: Record<string, number>): FileProbe {
+  return (abs) => {
+    for (const [name, lineCount] of Object.entries(files)) {
+      if (abs.endsWith(name)) return { exists: true, lineCount };
+    }
+    return { exists: false, lineCount: 0 };
+  };
+}
+
+/** Unit-test probe: `a.ts` exists with 10 lines, everything else absent. */
+const probeAOnly: FileProbe = (abs) =>
+  abs.endsWith("a.ts") ? { exists: true, lineCount: 10 } : { exists: false, lineCount: 0 };
+
+/** Unit-test probe that must never be called (asserts out-of-project paths are skipped). */
+const probeNever: FileProbe = () => {
+  throw new Error("out-of-project path must not be probed");
+};
+
+describe("citation-validity (T-220)", () => {
+  it("flags a citation whose line is past EOF after an edit", async () => {
+    const h = await load({
+      readConfig: () => cfg({ testOnNonzero: false, receipt: false }),
+      discover: () => NO_GATE,
+      probeFile: probeFor({ "src/a.ts": 10 }),
+    });
+    await editResult(h, "src/a.ts"); // an edit landed → tree is dirty
+    await turnEnd(h, "Updated the handler at src/a.ts:99.");
+
+    expect(h.sentMessages).toHaveLength(1);
+    const message = h.sentMessages[0];
+    expect(message?.customType).toBe("jardopi.verify.citation");
+    expect(String(message?.content)).toContain("src/a.ts:99");
+    expect(String(message?.content)).toContain("out of range");
+    // Soft nudge: display-only, never a forced turn.
+    expect(
+      (message?.options as { triggerTurn?: boolean } | undefined)?.triggerTurn,
+    ).toBeUndefined();
+  });
+
+  it("flags a citation to a file that no longer exists", async () => {
+    const h = await load({
+      readConfig: () => cfg({ testOnNonzero: false, receipt: false }),
+      discover: () => NO_GATE,
+      probeFile: probeFor({}),
+    });
+    await editResult(h, "src/a.ts");
+    await turnEnd(h, "The old code was in gone.ts:5.");
+
+    expect(h.sentMessages).toHaveLength(1);
+    expect(h.sentMessages[0]?.customType).toBe("jardopi.verify.citation");
+    expect(String(h.sentMessages[0]?.content)).toContain("file not found");
+  });
+
+  it("stays silent when the cited line is in range", async () => {
+    const h = await load({
+      readConfig: () => cfg({ testOnNonzero: false, receipt: false }),
+      discover: () => NO_GATE,
+      probeFile: probeFor({ "src/a.ts": 100 }),
+    });
+    await editResult(h, "src/a.ts");
+    await turnEnd(h, "The fix is at src/a.ts:42.");
+    expect(h.sentMessages).toHaveLength(0);
+  });
+
+  it("does not scan citations before any edit lands (after-edits only)", async () => {
+    const h = await load({
+      readConfig: () => cfg({ testOnNonzero: false, receipt: false }),
+      discover: () => NO_GATE,
+      probeFile: probeFor({}),
+    });
+    await turnEnd(h, "The bug lives at ghost.ts:9."); // no edit → not dirty
+    expect(h.sentMessages).toHaveLength(0);
+  });
+
+  it("nags at most once per rate-limit window", async () => {
+    const h = await load({
+      readConfig: () => cfg({ testOnNonzero: false, receipt: false }),
+      discover: () => NO_GATE,
+      probeFile: probeFor({ "src/a.ts": 3 }),
+    });
+    await editResult(h, "src/a.ts");
+    await turnEnd(h, "look at src/a.ts:50");
+    await turnEnd(h, "still src/a.ts:50"); // same window → suppressed
+    expect(h.sentMessages).toHaveLength(1);
+  });
+
+  it("is suppressed during the night window", async () => {
+    const nightTime = new Date(2026, 0, 1, 3, 0).getTime(); // local 03:00
+    const h = await load({
+      now: () => nightTime,
+      readConfig: () => ({
+        ...DEFAULT_CONFIG,
+        night: { start: 2, end: 5 },
+        testOnNonzero: false,
+        receipt: false,
+      }),
+      discover: () => NO_GATE,
+      probeFile: probeFor({ "src/a.ts": 2 }),
+    });
+    await editResult(h, "src/a.ts");
+    await turnEnd(h, "src/a.ts:80 is where it was");
+    expect(h.sentMessages).toHaveLength(0);
+  });
+
+  it("checks a real file on disk with the default probe", async () => {
+    const h = createHarness();
+    writeFileSync(join(h.cwd, "small.ts"), ["const x = 1;", "const y = 2;", ""].join("\n"));
+    await h.load((pi) => {
+      registerVerify(pi, {
+        now: () => 1000,
+        readConfig: () => cfg({ testOnNonzero: false, receipt: false }),
+        discover: () => NO_GATE,
+      });
+    });
+    await editResult(h, "small.ts");
+    await turnEnd(h, "see small.ts:900 for details");
+
+    expect(h.sentMessages).toHaveLength(1);
+    expect(String(h.sentMessages[0]?.content)).toContain("small.ts:900");
+  });
+});
+
+describe("extractCitations (T-220)", () => {
+  it("pulls project-relative file:line refs and dedupes, dropping the column", () => {
+    const cites = extractCitations("fixed src/a.ts:42 again src/a.ts:42, plus lib/b.tsx:10:5");
+    expect(cites).toEqual([
+      { path: "src/a.ts", line: 42 },
+      { path: "lib/b.tsx", line: 10 },
+    ]);
+  });
+  it("ignores URLs, clock times, and version numbers", () => {
+    expect(extractCitations("see http://site.com:8080 at 9:45 for v1.2:3")).toHaveLength(0);
+  });
+});
+
+describe("checkCitations (T-220)", () => {
+  it("flags a missing file and an out-of-range line, and passes a valid one", () => {
+    const problems = checkCitations(
+      [
+        { path: "a.ts", line: 5 }, // valid
+        { path: "a.ts", line: 99 }, // out of range
+        { path: "gone.ts", line: 1 }, // missing
+      ],
+      "/repo",
+      probeAOnly,
+    );
+    expect(problems.map((p) => p.kind)).toEqual(["out-of-range", "missing"]);
+  });
+  it("skips citations resolving outside the project (never probed)", () => {
+    expect(checkCitations([{ path: "/etc/hosts.txt", line: 1 }], "/repo", probeNever)).toHaveLength(
+      0,
+    );
+  });
+});
+
+describe("buildCitationNudge (T-220)", () => {
+  it("renders both staleness kinds", () => {
+    const out = buildCitationNudge([
+      { citation: { path: "a.ts", line: 99 }, kind: "out-of-range", lineCount: 10 },
+      { citation: { path: "gone.ts", line: 1 }, kind: "missing" },
+    ]);
+    expect(out).toContain("a.ts:99 — file has only 10 line(s)");
+    expect(out).toContain("gone.ts:1 — file not found");
   });
 });
 

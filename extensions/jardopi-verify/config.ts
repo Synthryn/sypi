@@ -32,6 +32,8 @@ export interface VerifyConfig {
   testOnNonzero: boolean;
   /** Run diagnostics on each edit and append new errors. Off by default (per-edit typecheck is heavy). */
   diagnosticsOnEdit: boolean;
+  /** After edits, flag `file:line` citations in the model's own text that no longer point at a real line. */
+  citations: boolean;
   /** Quiet window that suppresses soft nags (receipt + test-on-nonzero); `false` disables. */
   night: NightWindow | false;
   /** Wall-clock ceiling for a synchronous gate/test run. */
@@ -46,6 +48,7 @@ export const DEFAULT_CONFIG: VerifyConfig = {
   receipt: true,
   testOnNonzero: true,
   diagnosticsOnEdit: false,
+  citations: true,
   night: { start: 22, end: 7 },
   gateTimeoutMs: 120_000,
   rateLimitMs: 60_000,
@@ -62,6 +65,7 @@ const VERIFY_SCHEMA = Type.Object({
   receipt: Type.Optional(Type.Boolean()),
   testOnNonzero: Type.Optional(Type.Boolean()),
   diagnosticsOnEdit: Type.Optional(Type.Boolean()),
+  citations: Type.Optional(Type.Boolean()),
   night: Type.Optional(Type.Union([NIGHT_SCHEMA, Type.Literal(false)])),
   gateTimeoutMs: Type.Optional(Type.Number()),
   rateLimitMs: Type.Optional(Type.Number()),
@@ -74,6 +78,7 @@ type RawVerify = {
   receipt?: boolean;
   testOnNonzero?: boolean;
   diagnosticsOnEdit?: boolean;
+  citations?: boolean;
   night?: NightWindow | false;
   gateTimeoutMs?: number;
   rateLimitMs?: number;
@@ -88,6 +93,7 @@ export function resolveConfig(raw: RawVerify | undefined): VerifyConfig {
     receipt: raw.receipt ?? DEFAULT_CONFIG.receipt,
     testOnNonzero: raw.testOnNonzero ?? DEFAULT_CONFIG.testOnNonzero,
     diagnosticsOnEdit: raw.diagnosticsOnEdit ?? DEFAULT_CONFIG.diagnosticsOnEdit,
+    citations: raw.citations ?? DEFAULT_CONFIG.citations,
     night: raw.night ?? DEFAULT_CONFIG.night,
     gateTimeoutMs: raw.gateTimeoutMs ?? DEFAULT_CONFIG.gateTimeoutMs,
     rateLimitMs: raw.rateLimitMs ?? DEFAULT_CONFIG.rateLimitMs,

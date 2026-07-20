@@ -21,6 +21,10 @@
  *   5. Test-on-nonzero (T-219): after edits with no claim, run the discovered
  *      gate synchronously+bounded and inject output ONLY on failure — the fired
  *      command is explicit, so the agent never polls a process.
+ *   6. Citation-validity (T-220): once edits have landed, scan the model's own
+ *      message for `file:line` citations and flag the ones that no longer point
+ *      at a real line (file missing, or line past EOF). Zero-LLM, bounded, a soft
+ *      nudge — never a block.
  *
  * On a red gate (mechanisms 3 and 5) the failure carries a compact incident
  * brief (T-241, see `brief.ts`): the failing output, a `git diff --stat` summary
@@ -42,6 +46,13 @@ import {
   parseGateOutput,
 } from "../../core/index.ts";
 import { buildIncidentBrief } from "./brief.ts";
+import {
+  buildCitationNudge,
+  checkCitations,
+  extractCitations,
+  type FileProbe,
+  probeFileOnDisk,
+} from "./citations.ts";
 import { assertsSuccess, assistantText } from "./claims.ts";
 import { type VerifyConfig, readVerifyConfig } from "./config.ts";
 import { pickNewFindings, renderFinding } from "./diagnostics.ts";
@@ -54,6 +65,7 @@ const TRIPWIRE_TYPE = "jardopi.verify.tripwire";
 const DONE_GATE_TYPE = "jardopi.verify.donegate";
 const TEST_TYPE = "jardopi.verify.test";
 const RECEIPT_TYPE = "jardopi.verify.receipt";
+const CITATION_TYPE = "jardopi.verify.citation";
 
 /** Runs a command bounded by a timeout, returning its exit code and combined output. */
 export type CommandRunner = (
@@ -75,6 +87,8 @@ export interface VerifyDeps {
   runCommand?: CommandRunner;
   diagnostics?: DiagnosticsProvider;
   gitStat?: GitStatProvider;
+  /** Probe a file's existence + line count for citation validity (T-220). */
+  probeFile?: FileProbe;
   readConfig?: (cwd: string) => VerifyConfig;
   /** Current time in ms (rate limiter + night window). */
   now?: () => number;
@@ -164,6 +178,7 @@ function failureDetail(run: GateRun): string {
 export function registerVerify(pi: ExtensionAPI, deps: VerifyDeps = {}): void {
   const discover = deps.discover ?? discoverGate;
   const readConfig = deps.readConfig ?? readVerifyConfig;
+  const probeFile = deps.probeFile ?? probeFileOnDisk;
   const now = deps.now ?? ((): number => Date.now());
   const runCommand: CommandRunner =
     deps.runCommand ??
@@ -319,8 +334,21 @@ export function registerVerify(pi: ExtensionAPI, deps: VerifyDeps = {}): void {
     const nowMs = now();
     const night = isNight(new Date(nowMs), config.night);
     const rate = limiterFor(config.rateLimitMs);
-    const claim = assertsSuccess(assistantText(event.message));
+    const text = assistantText(event.message);
+    const claim = assertsSuccess(text);
     const dirty = ledger.isDirty();
+
+    // Citation-validity check (T-220): once edits have landed (line numbers may
+    // have shifted), flag any `file:line` the model cited in this message that no
+    // longer points at a real line. A soft nudge — deterministic, night-gated,
+    // rate-limited, never a block; it runs before the claim cascade so it fires
+    // whenever the tree is dirty, independent of whether a done-claim was made.
+    if (config.citations && dirty && !night) {
+      const problems = checkCitations(extractCitations(text), ctx.cwd, probeFile);
+      if (problems.length > 0 && rate.allow("citation", nowMs)) {
+        inject(CITATION_TYPE, buildCitationNudge(problems), false);
+      }
+    }
 
     if (claim && dirty && config.doneGate) {
       const gate = discover(ctx.cwd);
