@@ -68,11 +68,28 @@ export interface Profile {
    * `dream` = gated consolidation pass that dedupes/reorganizes the grown store,
    * off by default (T-200).
    */
-  memory?: { reSearch?: boolean; autoCapture?: boolean; dream?: boolean };
+  memory?: {
+    reSearch?: boolean;
+    autoCapture?: boolean;
+    dream?: boolean;
+    /** Optional local embedder (jardopi-memory); off by default -> fastembed. */
+    localEmbedder?: { module?: string; footprintBytes?: number };
+  };
   /** rtk proxy tunables (jardopi-rtk; unset fields fall back to its code defaults). */
   rtk?: { bypassPrefix?: string; binary?: string };
-  /** Statusline display toggles (jardopi-statusline). `tempo` = the TTFT/TPS tempo ledger, off by default (T-192). */
-  statusline?: { tempo?: boolean };
+  /** Statusline display toggles (jardopi-statusline); all off by default. */
+  statusline?: {
+    tempo?: boolean;
+    latency?: boolean;
+    usageLimit?: boolean;
+    contextMeter?: boolean;
+    follow?: boolean;
+    egress?: boolean;
+    thresholds?: {
+      usage?: { warn?: number; critical?: number };
+      context?: { warn?: number; critical?: number };
+    };
+  };
   /** Input-cleaning tunables (jardopi-inclean; ANSI-strip is always on, this gates filler-compress, default on). */
   inclean?: { filler?: boolean };
   /** Prompt-cache break attribution (jardopi-anthropic-billing; off unless explicitly true, T-188). */
