@@ -9,6 +9,7 @@ import {
   clampLines,
   contextFillLevel,
   contextFillPercent,
+  profilePath,
   visibleWidth,
   writeProfile,
   writeState,
@@ -32,8 +33,14 @@ import statusline, {
   contextColor,
   cpuPercentBetween,
   createTpsHold,
+  DEFAULT_CONTEXT_THRESHOLDS,
+  DEFAULT_USAGE_THRESHOLDS,
+  defaultStatuslineSettings,
+  extractFollow,
+  extractHosts,
   formatElapsed,
   formatGib,
+  formatLatency,
   formatReset,
   formatTokens,
   getSysStats,
@@ -48,6 +55,7 @@ import statusline, {
   providerRow,
   readActiveAgent,
   readFuckit,
+  readStatuslineSettings,
   readSubagentActive,
   readSubagentTps,
   readThinkingLevel,
@@ -55,8 +63,10 @@ import statusline, {
   renderHud,
   renderLogo,
   seedMapleTheme,
+  thresholdColor,
   toolLabel,
   usageColor,
+  usagePeak,
   warningsRow,
   WORKING_FRAME_TOKENS,
   formatDuration,
@@ -408,6 +418,164 @@ describe("jardopi-statusline pure rendering", () => {
     expect(secret).not.toContain("hunter2");
     // the amber pulse steps through theme tokens only — colors stay theme-driven
     expect(WORKING_FRAME_TOKENS.length).toBeGreaterThan(1);
+  });
+
+  // ── T-237 enhancement pack ────────────────────────────────────────────────
+
+  it("thresholdColor maps a percent against tunable warn/critical (T-237)", () => {
+    const t = { warn: 70, critical: 90 };
+    expect(thresholdColor(50, t)).toBe("success");
+    expect(thresholdColor(70, t)).toBe("warning");
+    expect(thresholdColor(90, t)).toBe("error");
+    // a quieter night threshold pushes the warn/critical points up
+    const quiet = { warn: 85, critical: 97 };
+    expect(thresholdColor(80, quiet)).toBe("success");
+    expect(thresholdColor(90, quiet)).toBe("warning");
+    // the usage default reproduces the legacy usageColor split
+    expect(thresholdColor(74, DEFAULT_USAGE_THRESHOLDS)).toBe(usageColor(74));
+  });
+
+  it("formatLatency scales ms → s → m s (T-237)", () => {
+    expect(formatLatency(420)).toBe("420ms");
+    expect(formatLatency(3200)).toBe("3.2s");
+    expect(formatLatency(63_000)).toBe("1m03s");
+    expect(formatLatency(-5)).toBe("0ms");
+  });
+
+  it("usagePeak is the max utilization across all provider windows (T-237)", () => {
+    expect(
+      usagePeak([
+        { usage: usage(42, 18) },
+        { usage: usage(8, undefined) },
+        { usage: usage(61, undefined) },
+      ]),
+    ).toBe(61);
+    // a 7d window can be the peak
+    expect(usagePeak([{ usage: usage(10, 88) }])).toBe(88);
+    expect(usagePeak([])).toBeUndefined();
+  });
+
+  it("extractHosts pulls hostnames only — never path/query/userinfo (T-237, secret-safe)", () => {
+    expect(extractHosts({ url: "https://api.github.com/repos?token=abc" })).toEqual([
+      "api.github.com",
+    ]);
+    // userinfo credentials are stripped — only the host survives
+    expect(extractHosts({ command: "curl https://user:sk-secret@api.openai.com/v1" })).toEqual([
+      "api.openai.com",
+    ]);
+    // multiple hosts, port dropped
+    expect(
+      extractHosts({ command: "git clone https://gitlab.com/x && curl http://example.org:8080/y" }),
+    ).toEqual(["gitlab.com", "example.org"]);
+    expect(extractHosts({ command: "npm test" })).toEqual([]);
+    // a fake secret embedded in a query never leaks into the returned hosts
+    const one = extractHosts({ url: "https://api.stripe.com/v1?key=sk-live-hunter2" });
+    expect(one).toEqual(["api.stripe.com"]);
+    expect(one.join("")).not.toContain("hunter2");
+  });
+
+  it("extractFollow surfaces basename[:line] only — never a full path or secrets (T-237)", () => {
+    expect(extractFollow({ path: "/repo/src/manager.ts", offset: 42 })).toBe("manager.ts:42");
+    expect(extractFollow({ file_path: "a/b/config.json" })).toBe("config.json");
+    expect(extractFollow({ path: "/x/f.ts", start_line: 7 })).toBe("f.ts:7");
+    // a command-bearing tool with no file arg contributes nothing (no secret path)
+    expect(extractFollow({ command: "mysql -phunter2" })).toBeUndefined();
+    expect(extractFollow({})).toBeUndefined();
+  });
+
+  it("readStatuslineSettings parses toggles + thresholds defensively (T-237)", () => {
+    expect(defaultStatuslineSettings()).toEqual({
+      latency: false,
+      usageLimit: false,
+      contextMeter: false,
+      follow: false,
+      egress: false,
+      usageThresholds: DEFAULT_USAGE_THRESHOLDS,
+      contextThresholds: DEFAULT_CONTEXT_THRESHOLDS,
+    });
+    const s = readStatuslineSettings({
+      latency: true,
+      egress: true,
+      thresholds: { usage: { warn: 80, critical: 95 } },
+    });
+    expect(s.latency).toBe(true);
+    expect(s.egress).toBe(true);
+    expect(s.usageLimit).toBe(false);
+    expect(s.usageThresholds).toEqual({ warn: 80, critical: 95 });
+    expect(s.contextThresholds).toEqual(DEFAULT_CONTEXT_THRESHOLDS); // unspecified → default
+    // malformed input → all defaults, nothing throws
+    expect(readStatuslineSettings(undefined)).toEqual(defaultStatuslineSettings());
+    expect(readStatuslineSettings("nope")).toEqual(defaultStatuslineSettings());
+    // partial threshold fields fall back per-field
+    const partial = readStatuslineSettings({ thresholds: { context: { warn: 60 } } });
+    expect(partial.contextThresholds).toEqual({
+      warn: 60,
+      critical: DEFAULT_CONTEXT_THRESHOLDS.critical,
+    });
+  });
+
+  it("renders each T-237 segment, and drops each cleanly when its field is absent", () => {
+    const full: HudState = {
+      ...base,
+      usagePeak: 61,
+      usageThresholds: DEFAULT_USAGE_THRESHOLDS,
+      contextMeter: true,
+      contextThresholds: DEFAULT_CONTEXT_THRESHOLDS,
+      follow: "manager.ts:42",
+      lastTurnMs: 3200,
+      egress: { count: 3, newHost: "api.new.com" },
+    };
+    const lines = texts(renderHud(full, NOW, 400));
+    expect(lines[0]).toContain(`${ICONS.gauge} 61%`); // usage-limit pill
+    expect(lines[0]).toContain(`${ICONS.follow} manager.ts:42`); // follow
+    expect(lines[0]).toContain(`ctx ${bar(37)} 37%`); // context-rot meter (bar form)
+    expect(lines[1]).toContain(`${ICONS.latency} 3.2s`); // last-turn latency
+    expect(lines[1]).toContain(`${ICONS.egress} 3`); // egress host count
+    expect(lines[1]).toContain("!api.new.com"); // first-seen host flagged
+
+    // base carries none of the T-237 fields → none of the segments render, and
+    // the context cell stays in its bare (non-meter) form.
+    const off = texts(renderHud(base, NOW, 400));
+    expect(off[0]).not.toContain(ICONS.gauge);
+    expect(off[0]).not.toContain(ICONS.follow);
+    expect(off[1]).not.toContain(ICONS.latency);
+    expect(off[1]).not.toContain(ICONS.egress);
+    expect(off[0]).toContain("ctx 37%");
+    expect(off[0]).not.toContain(`ctx ${bar(37)}`);
+  });
+
+  it("the egress ledger omits the flag when the latest host is already seen (T-237)", () => {
+    const flagged = texts(
+      renderHud({ ...base, egress: { count: 2, newHost: "new.host" } }, NOW, 400),
+    );
+    expect(flagged[1]).toContain(`${ICONS.egress} 2 !new.host`);
+    const quiet = texts(renderHud({ ...base, egress: { count: 2 } }, NOW, 400));
+    expect(quiet[1]).toContain(`${ICONS.egress} 2`);
+    expect(quiet[1]).not.toContain("!");
+  });
+
+  it("per-segment thresholds drive the pill + meter color so a night profile runs quieter (T-237)", () => {
+    const loud: HudState = {
+      ...base,
+      contextPercent: 82,
+      usagePeak: 82,
+      usageThresholds: { warn: 70, critical: 90 },
+      contextMeter: true,
+      contextThresholds: { warn: 70, critical: 90 },
+    };
+    const warn = paint(renderHud(loud, NOW, 400), markerStyle);
+    expect(warn[0]).toContain(`«warning:${ICONS.gauge} 82%»`);
+    expect(warn[0]).toContain(`«warning:ctx ${bar(82)} 82%»`);
+
+    // the same 82% under a quieter night threshold stays green
+    const quiet: HudState = {
+      ...loud,
+      usageThresholds: { warn: 85, critical: 97 },
+      contextThresholds: { warn: 85, critical: 97 },
+    };
+    const calm = paint(renderHud(quiet, NOW, 400), markerStyle);
+    expect(calm[0]).toContain(`«success:${ICONS.gauge} 82%»`);
+    expect(calm[0]).toContain(`«success:ctx ${bar(82)} 82%»`);
   });
 });
 
@@ -927,6 +1095,12 @@ function makeWorld(options?: { uiThemeName?: string; setThemeSuccess?: boolean }
   return world;
 }
 
+/** Write a profile whose `statusline` block carries the T-237 toggles and make it active. */
+function activateStatuslineProfile(block: Record<string, unknown>): void {
+  writeFileSync(profilePath("nite"), `${JSON.stringify({ statusline: block }, null, 2)}\n`);
+  writeState({ activeProfile: "nite" });
+}
+
 describe("jardopi-statusline extension wiring", () => {
   beforeEach(() => {
     clearSysCache();
@@ -1224,6 +1398,108 @@ describe("jardopi-statusline extension wiring", () => {
     expect(second).toBe(first);
     expect(readFileSync(second, "utf8")).toBe("hand-edited"); // never clobbered
     expect(asset).not.toBe("hand-edited");
+  });
+
+  // ── T-237 enhancement pack wiring ─────────────────────────────────────────
+
+  it("shows last-turn latency when the profile enables it (T-237)", async () => {
+    const world = makeWorld();
+    activateStatuslineProfile({ latency: true });
+    statusline(world.pi as Parameters<typeof statusline>[0]);
+    await world.emit("session_start", { type: "session_start", reason: "startup" });
+
+    // no latency segment before the first turn completes
+    expect((world.footer()?.render(400) ?? [])[1]).not.toContain(ICONS.latency);
+
+    await world.emit("turn_start", { type: "turn_start" });
+    vi.advanceTimersByTime(3200);
+    await world.emit("turn_end", { type: "turn_end" });
+    const lines = world.footer()?.render(400) ?? [];
+    expect(lines[1]).toContain(`${ICONS.latency} 3.2s`);
+  });
+
+  it("follows the file:line the agent is touching when enabled (T-237)", async () => {
+    const world = makeWorld();
+    activateStatuslineProfile({ follow: true });
+    statusline(world.pi as Parameters<typeof statusline>[0]);
+    await world.emit("session_start", { type: "session_start", reason: "startup" });
+
+    await world.emit("tool_execution_start", {
+      type: "tool_execution_start",
+      toolCallId: "t1",
+      toolName: "read",
+      args: { path: "/repo/src/manager.ts", offset: 42 },
+    });
+    const lines = world.footer()?.render(400) ?? [];
+    expect(lines[0]).toContain(`${ICONS.follow} manager.ts:42`);
+  });
+
+  it("tracks egress hosts and flags a first-seen one, no enforcement (T-237)", async () => {
+    const world = makeWorld();
+    activateStatuslineProfile({ egress: true });
+    statusline(world.pi as Parameters<typeof statusline>[0]);
+    await world.emit("session_start", { type: "session_start", reason: "startup" });
+
+    const touch = (command: string): Promise<void> =>
+      world.emit("tool_execution_start", {
+        type: "tool_execution_start",
+        toolCallId: "e",
+        toolName: "bash",
+        args: { command },
+      });
+
+    await touch("curl https://api.github.com/repos");
+    let line = (world.footer()?.render(400) ?? [])[1] ?? "";
+    expect(line).toContain(`${ICONS.egress} 1`);
+    expect(line).toContain("!api.github.com"); // first-seen flagged
+
+    // touching the SAME host again keeps the count and clears the first-seen flag
+    await touch("curl https://api.github.com/issues");
+    line = (world.footer()?.render(400) ?? [])[1] ?? "";
+    expect(line).toContain(`${ICONS.egress} 1`);
+    expect(line).not.toContain("!api.github.com");
+
+    // a brand-new host bumps the count and re-flags
+    await touch("curl https://example.com/data");
+    line = (world.footer()?.render(400) ?? [])[1] ?? "";
+    expect(line).toContain(`${ICONS.egress} 2`);
+    expect(line).toContain("!example.com");
+  });
+
+  it("renders the context cell as a fill meter when enabled (T-237)", async () => {
+    const world = makeWorld();
+    activateStatuslineProfile({ contextMeter: true });
+    statusline(world.pi as Parameters<typeof statusline>[0]);
+    await world.emit("session_start", { type: "session_start", reason: "startup" });
+
+    // makeWorld's getContextUsage stub reports 37% → bar + pct
+    const lines = world.footer()?.render(400) ?? [];
+    expect(lines[0]).toContain(`ctx ${bar(37)} 37%`);
+  });
+
+  it("shows no T-237 segments under the default (unconfigured) profile", async () => {
+    const world = makeWorld();
+    statusline(world.pi as Parameters<typeof statusline>[0]);
+    await world.emit("session_start", { type: "session_start", reason: "startup" });
+
+    await world.emit("turn_start", { type: "turn_start" });
+    vi.advanceTimersByTime(2000);
+    await world.emit("turn_end", { type: "turn_end" });
+    await world.emit("tool_execution_start", {
+      type: "tool_execution_start",
+      toolCallId: "t1",
+      toolName: "bash",
+      args: { command: "curl https://api.github.com/x", path: "/repo/manager.ts" },
+    });
+
+    const lines = world.footer()?.render(400) ?? [];
+    expect(lines[0]).not.toContain(ICONS.follow);
+    expect(lines[0]).not.toContain(ICONS.gauge);
+    expect(lines[1]).not.toContain(ICONS.latency);
+    expect(lines[1]).not.toContain(ICONS.egress);
+    // and the context cell stays bare (no meter bar)
+    expect(lines[0]).toContain("ctx 37%");
+    expect(lines[0]).not.toContain(`ctx ${bar(37)}`);
   });
 });
 

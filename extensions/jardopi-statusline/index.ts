@@ -44,6 +44,8 @@ import {
   agentDir,
   cacheHitPercent,
   clampLines,
+  CONTEXT_RED_PCT,
+  CONTEXT_WARN_PCT,
   contextFillLevel,
   createTpsTracker,
   getUsage,
@@ -100,6 +102,11 @@ export const ICONS = {
   openai: "",
   grok: "",
   working: "\u{f111}",
+  // T-237 enhancement pack (FontAwesome private-use glyphs; NF-patched terminal).
+  latency: "\u{f1da}", // fa history - last-turn latency
+  gauge: "\u{f012}", // fa signal - usage-limit peak pill
+  follow: "\u{f05b}", // fa crosshairs - file:line the agent is touching (Zed follow)
+  egress: "\u{f0ac}", // fa globe - egress-ledger host count
 } as const;
 
 const PROVIDERS: Array<{ id: string; label: string; icon: string }> = [
@@ -117,6 +124,24 @@ export interface DiffStat {
   files: number;
   insertions: number;
   deletions: number;
+}
+
+/**
+ * Per-segment warn/critical thresholds (percent). A value ≥ `critical` colors a
+ * segment red, ≥ `warn` amber, else green — see {@link thresholdColor}. Sourced
+ * from the active profile (T-237) so a night profile can run quieter.
+ */
+export interface Thresholds {
+  warn: number;
+  critical: number;
+}
+
+/** T-237 egress-ledger reading: distinct-host count + the freshly-seen host to flag. */
+export interface EgressReading {
+  /** Distinct hosts touched this session. */
+  count: number;
+  /** The most-recently-touched host, present ONLY when it was first-seen (flag it). */
+  newHost?: string;
 }
 
 /** T-192 tempo reading for the HUD: TTFT (ms) + gated gen-speed (`—` when unavailable). */
@@ -161,6 +186,20 @@ export interface HudState {
   bypass?: boolean;
   /** Ultracode mode is active. */
   ultracode?: boolean;
+  /** T-237 last-turn latency (wall-clock turn_start→turn_end), in ms. */
+  lastTurnMs?: number;
+  /** T-237 usage-limit peak: the max utilization across all authed provider windows. */
+  usagePeak?: number;
+  /** T-237 warn/critical thresholds for the usage-limit pill (profile-driven). */
+  usageThresholds?: Thresholds;
+  /** T-237 render the context cell as a fill meter (bar) rather than bare `ctx N%`. */
+  contextMeter?: boolean;
+  /** T-237 warn/critical thresholds for the context meter (profile-driven). */
+  contextThresholds?: Thresholds;
+  /** T-237 follow-in-statusline: the `basename[:line]` the agent is currently touching. */
+  follow?: string;
+  /** T-237 egress ledger: distinct hosts touched this session, first-seen flagged. */
+  egress?: EgressReading;
 }
 
 // ── pure rendering ──────────────────────────────────────────────────────────
@@ -211,6 +250,28 @@ export function contextColor(percent: number): ThemeColor {
   }
 }
 
+/**
+ * Default usage-limit thresholds — match the legacy {@link usageColor} 70/90
+ * split so the pill colors identically until a profile overrides them (T-237).
+ */
+export const DEFAULT_USAGE_THRESHOLDS: Thresholds = { warn: 70, critical: 90 };
+/**
+ * Default context-meter thresholds — the shared core zones (`CONTEXT_WARN_PCT` /
+ * `CONTEXT_RED_PCT`), so the meter's color matches the bare `ctx N%` cell until a
+ * profile overrides them (T-237).
+ */
+export const DEFAULT_CONTEXT_THRESHOLDS: Thresholds = {
+  warn: CONTEXT_WARN_PCT,
+  critical: CONTEXT_RED_PCT,
+};
+
+/** Theme token for a percentage against tunable warn/critical thresholds (T-237). */
+export function thresholdColor(percent: number, thresholds: Thresholds): ThemeColor {
+  if (percent >= thresholds.critical) return "error";
+  if (percent >= thresholds.warn) return "warning";
+  return "success";
+}
+
 /** Reset countdown with a spaced reset icon: `<icon> 2h04` / `<icon> 40m` / `<icon> now`. */
 export function formatReset(resetsAt: string | undefined, now: number): string {
   if (resetsAt === undefined) return "";
@@ -259,6 +320,19 @@ function tpsText(tps: number | undefined, sub: number | undefined): string | und
 export function formatDuration(ms: number): string {
   if (ms < 1000) return `${Math.round(ms)}ms`;
   return `${(ms / 1000).toFixed(1)}s`;
+}
+
+/**
+ * Last-turn latency for the HUD (T-237): `420ms` under a second, `12.3s` under a
+ * minute, else `1m03s`. Longer than {@link formatDuration} tolerates because a
+ * turn (thinking + tools) can run for minutes.
+ */
+export function formatLatency(ms: number): string {
+  if (!Number.isFinite(ms) || ms < 0) return "0ms";
+  if (ms < 1000) return `${Math.round(ms)}ms`;
+  if (ms < 60_000) return `${(ms / 1000).toFixed(1)}s`;
+  const seconds = Math.round(ms / 1000);
+  return `${Math.floor(seconds / 60)}m${String(seconds % 60).padStart(2, "0")}s`;
 }
 
 /** T-192 tempo segment: `ttft 420ms · gen 78 tok/s` (either half `—` when unavailable). */
@@ -433,14 +507,44 @@ function buildCells(state: HudState): Segment[] {
   if (state.contextPercent !== undefined) {
     const pct = Math.round(state.contextPercent);
     const window = state.contextWindow !== undefined ? ` ${formatTokens(state.contextWindow)}` : "";
+    if (state.contextMeter === true) {
+      // T-237 context-rot meter: a fill bar + threshold color instead of bare text.
+      const thresholds = state.contextThresholds ?? DEFAULT_CONTEXT_THRESHOLDS;
+      cells.push({
+        spans: [
+          { color: thresholdColor(pct, thresholds), text: `ctx ${bar(pct)} ${pct}%${window}` },
+        ],
+        sticky: true,
+      });
+    } else {
+      cells.push({
+        spans: [{ color: contextColor(pct), text: `ctx ${pct}%${window}` }],
+        sticky: true,
+      });
+    }
+  }
+
+  if (state.usagePeak !== undefined) {
+    // T-237 usage-limit pill: always-visible peak utilization for the provider juggle.
+    const thresholds = state.usageThresholds ?? DEFAULT_USAGE_THRESHOLDS;
     cells.push({
-      spans: [{ color: contextColor(pct), text: `ctx ${pct}%${window}` }],
+      spans: [
+        {
+          color: thresholdColor(state.usagePeak, thresholds),
+          text: `${ICONS.gauge} ${Math.round(state.usagePeak)}%`,
+        },
+      ],
       sticky: true,
     });
   }
 
   const tps = tpsText(state.tps, state.subagentTps);
   if (tps !== undefined) cells.push({ spans: [{ color: "dim", text: tps }] });
+
+  if (state.follow !== undefined) {
+    // T-237 follow-in-statusline: the file:line the agent is currently touching.
+    cells.push({ spans: [{ color: "muted", text: `${ICONS.follow} ${state.follow}` }] });
+  }
 
   if (state.branch !== undefined) {
     const spans: Span[] = [{ color: "text", text: `${ICONS.branch} ${state.branch}` }];
@@ -487,6 +591,20 @@ function buildSoft(state: HudState, now: number, cells: number, compact: boolean
         },
       ],
     });
+  }
+  if (state.lastTurnMs !== undefined) {
+    // T-237 last-turn latency (wall-clock turn_start→turn_end).
+    soft.push({
+      spans: [{ color: "muted", text: `${ICONS.latency} ${formatLatency(state.lastTurnMs)}` }],
+    });
+  }
+  if (state.egress !== undefined) {
+    // T-237 egress ledger: distinct hosts touched this session; flag a first-seen host.
+    const spans: Span[] = [{ color: "muted", text: `${ICONS.egress} ${state.egress.count}` }];
+    if (state.egress.newHost !== undefined) {
+      spans.push({ color: "warning", text: ` !${state.egress.newHost}` });
+    }
+    soft.push({ spans });
   }
   state.usage.forEach((u, i) => {
     soft.push({
@@ -999,6 +1117,10 @@ interface LiveInputs {
   effort?: string;
   liveTps?: number;
   tempo?: HudTempo;
+  /** Resolved T-237 segment toggles + thresholds for the active profile. */
+  settings: StatuslineSettings;
+  /** Last-turn latency (T-237), ms — set at turn_end, undefined before the first turn. */
+  lastTurnMs?: number;
 }
 
 async function buildState(
@@ -1042,6 +1164,10 @@ async function buildState(
   const headerTimestamp = ctx.sessionManager.getHeader()?.timestamp;
   const sessionStartMs = headerTimestamp !== undefined ? Date.parse(headerTimestamp) : Number.NaN;
 
+  // T-237: peak utilization for the always-visible usage-limit pill (from the
+  // already-fetched `usage` array — no extra network).
+  const peak = live.settings.usageLimit ? usagePeak(usage) : undefined;
+
   return {
     modelName,
     profile: activeProfile(ctx.cwd),
@@ -1072,6 +1198,18 @@ async function buildState(
     ...(readUltracode(entries) ? { ultracode: true } : {}),
     ...(goal !== undefined ? { goal } : {}),
     ...(activeAgent !== undefined ? { activeAgent } : {}),
+    // T-237 segments (profile-gated). follow + egress are injected live at render
+    // time (they change on tool events between refreshes); these are the fields
+    // that only change on a refresh boundary.
+    ...(live.settings.latency && live.lastTurnMs !== undefined
+      ? { lastTurnMs: live.lastTurnMs }
+      : {}),
+    ...(peak !== undefined
+      ? { usagePeak: peak, usageThresholds: live.settings.usageThresholds }
+      : {}),
+    ...(live.settings.contextMeter
+      ? { contextMeter: true, contextThresholds: live.settings.contextThresholds }
+      : {}),
   };
 }
 
@@ -1117,6 +1255,155 @@ export function toolLabel(toolName: string, args: unknown): string {
   const path = record["path"] ?? record["file_path"];
   if (typeof path === "string" && path !== "") return `${verb} ${basename(path)}`;
   return verb;
+}
+
+// ── T-237 enhancement segments (config + data collection) ────────────────────
+
+/** Resolved statusline segment toggles + thresholds for the active profile (T-237). */
+export interface StatuslineSettings {
+  /** Show the last-turn latency segment. */
+  latency: boolean;
+  /** Show the always-visible usage-limit peak pill. */
+  usageLimit: boolean;
+  /** Render the context cell as a fill meter (bar) rather than bare `ctx N%`. */
+  contextMeter: boolean;
+  /** Show the file:line the agent is currently touching (Zed follow). */
+  follow: boolean;
+  /** Show the egress ledger (distinct hosts touched this session). */
+  egress: boolean;
+  /** Warn/critical thresholds for the usage-limit pill. */
+  usageThresholds: Thresholds;
+  /** Warn/critical thresholds for the context meter. */
+  contextThresholds: Thresholds;
+}
+
+/** All T-237 segments off, thresholds at their defaults — the pre-config baseline. */
+export function defaultStatuslineSettings(): StatuslineSettings {
+  return {
+    latency: false,
+    usageLimit: false,
+    contextMeter: false,
+    follow: false,
+    egress: false,
+    usageThresholds: DEFAULT_USAGE_THRESHOLDS,
+    contextThresholds: DEFAULT_CONTEXT_THRESHOLDS,
+  };
+}
+
+/** Read a `{ warn, critical }` pair defensively, falling back per-field (T-237). */
+function readThresholds(raw: unknown, fallback: Thresholds): Thresholds {
+  if (typeof raw !== "object" || raw === null) return fallback;
+  const rec = raw as Record<string, unknown>;
+  return {
+    warn: typeof rec["warn"] === "number" ? rec["warn"] : fallback.warn,
+    critical: typeof rec["critical"] === "number" ? rec["critical"] : fallback.critical,
+  };
+}
+
+/**
+ * Resolve the T-237 segment toggles + thresholds from a profile's `statusline`
+ * sub-object. Read defensively: these keys are not (yet) in the core Profile
+ * schema, so an absent or malformed value leaves a segment off / a threshold at
+ * its default. Each segment is thus individually profile-toggleable.
+ */
+export function readStatuslineSettings(statusline: unknown): StatuslineSettings {
+  const rec =
+    typeof statusline === "object" && statusline !== null
+      ? (statusline as Record<string, unknown>)
+      : {};
+  const thresholds =
+    typeof rec["thresholds"] === "object" && rec["thresholds"] !== null
+      ? (rec["thresholds"] as Record<string, unknown>)
+      : {};
+  return {
+    latency: rec["latency"] === true,
+    usageLimit: rec["usageLimit"] === true,
+    contextMeter: rec["contextMeter"] === true,
+    follow: rec["follow"] === true,
+    egress: rec["egress"] === true,
+    usageThresholds: readThresholds(thresholds["usage"], DEFAULT_USAGE_THRESHOLDS),
+    contextThresholds: readThresholds(thresholds["context"], DEFAULT_CONTEXT_THRESHOLDS),
+  };
+}
+
+/** Max utilization across every authed provider's windows, or undefined when none (T-237). */
+export function usagePeak(usage: ReadonlyArray<{ usage: ProviderUsage }>): number | undefined {
+  let peak: number | undefined;
+  for (const entry of usage) {
+    for (const window of [entry.usage.fiveHour, entry.usage.sevenDay]) {
+      if (window !== undefined && (peak === undefined || window.utilization > peak)) {
+        peak = window.utilization;
+      }
+    }
+  }
+  return peak;
+}
+
+/** URLs anywhere in a text arg — capture the authority (scheme-stripped) only. */
+const URL_IN_TEXT = /\bhttps?:\/\/([^\s/"'`|<>]+)/gi;
+
+/** Hostname from a URL authority: drop any `user:pass@` and `:port`, lowercased. */
+function hostFromAuthority(authority: string): string | undefined {
+  const afterAt = authority.includes("@")
+    ? authority.slice(authority.lastIndexOf("@") + 1)
+    : authority;
+  const host = afterAt.split(":")[0]?.trim().toLowerCase();
+  return host !== undefined && host !== "" ? host : undefined;
+}
+
+/**
+ * Distinct egress hosts referenced by a tool call (T-237): scans a `url` arg and
+ * any `command`/`cmd` string for `http(s)://host` authorities and returns just
+ * the hostnames. Only the host is ever surfaced — never the path, query, or
+ * userinfo — so a token embedded in a URL never reaches the footer (the same
+ * secret-safety posture as {@link toolLabel}).
+ */
+export function extractHosts(args: unknown): string[] {
+  const record = typeof args === "object" && args !== null ? (args as Record<string, unknown>) : {};
+  const hosts = new Set<string>();
+  const scan = (text: string): void => {
+    for (const match of text.matchAll(URL_IN_TEXT)) {
+      const host = hostFromAuthority(match[1] ?? "");
+      if (host !== undefined) hosts.add(host);
+    }
+  };
+  const url = record["url"];
+  if (typeof url === "string") {
+    if (/^https?:\/\//i.test(url)) scan(url);
+    else {
+      // a fetch tool handed a bare `example.com/...` without a scheme
+      const host = hostFromAuthority(url.split(/[/?#]/)[0] ?? "");
+      if (host !== undefined && host.includes(".")) hosts.add(host);
+    }
+  }
+  for (const key of ["command", "cmd"]) {
+    const value = record[key];
+    if (typeof value === "string") scan(value);
+  }
+  return [...hosts];
+}
+
+/** First positive line-ish number among common tool args (Read `offset`, edit start line). */
+function firstLineNumber(record: Record<string, unknown>): number | undefined {
+  for (const key of ["line", "start_line", "startLine", "lineNumber", "offset"]) {
+    const value = record[key];
+    if (typeof value === "number" && Number.isFinite(value) && value > 0) return Math.floor(value);
+  }
+  return undefined;
+}
+
+/**
+ * The `basename[:line]` a file-bearing tool call is touching (T-237 follow mode),
+ * or undefined for a tool with no file arg. Only the basename is surfaced — never
+ * the full path or any command value — matching {@link toolLabel}'s secret-safety.
+ */
+export function extractFollow(args: unknown): string | undefined {
+  const record = typeof args === "object" && args !== null ? (args as Record<string, unknown>) : {};
+  const path = record["path"] ?? record["file_path"];
+  if (typeof path !== "string" || path === "") return undefined;
+  const name = basename(path);
+  const line = firstLineNumber(record);
+  return line !== undefined ? `${name}:${line}` : name;
 }
 
 // ── extension wiring ────────────────────────────────────────────────────────
@@ -1241,6 +1528,16 @@ export default function (pi: ExtensionAPI): void {
   let currentTool: string | undefined;
   let workStartedAt: number | undefined;
   let lastWorking: string | undefined;
+  // T-237 enhancement segments. `settings` is resolved from the active profile on
+  // session_start; the rest are live trackers fed by turn/tool events. follow +
+  // egress are read at render time (they change on tool events between refreshes).
+  let settings: StatuslineSettings = defaultStatuslineSettings();
+  let turnStartMs: number | undefined; // wall clock at turn_start (latency)
+  let lastTurnMs: number | undefined; // last completed turn's latency
+  let currentFollow: string | undefined; // basename[:line] the agent last touched
+  const egressHosts = new Set<string>(); // distinct hosts touched this session
+  let lastEgressHost: string | undefined; // most-recently-touched host
+  let lastEgressNew = false; // was that host first-seen on its latest touch?
 
   /**
    * Push the live working message: the running tool ("Reading manager.ts"),
@@ -1280,6 +1577,23 @@ export default function (pi: ExtensionAPI): void {
     else next.tps = liveTps;
   };
 
+  /**
+   * T-237 follow + egress overlay, read from the live module trackers at render
+   * time (like the subagents pill) so they update the instant a tool event fires,
+   * not only on the next refresh boundary. O(1) — kept cheap for the hot render.
+   */
+  const liveSegments = (): Partial<HudState> => {
+    const overlay: Partial<HudState> = {};
+    if (settings.follow && currentFollow !== undefined) overlay.follow = currentFollow;
+    if (settings.egress && egressHosts.size > 0) {
+      overlay.egress = {
+        count: egressHosts.size,
+        ...(lastEgressNew && lastEgressHost !== undefined ? { newHost: lastEgressHost } : {}),
+      };
+    }
+    return overlay;
+  };
+
   const footerFactory: FooterFactory = (tui, theme, footerData) => {
     requestRender = (): void => {
       tui.requestRender();
@@ -1289,7 +1603,11 @@ export default function (pi: ExtensionAPI): void {
         if (state === undefined) return [];
         // the subagents pill is live footer data (ctx.ui.setStatus), read per render
         const pill = footerData.getExtensionStatuses().get("subagents");
-        const hud: HudState = pill === undefined ? state : { ...state, agentsPill: pill };
+        const hud: HudState = {
+          ...state,
+          ...(pill !== undefined ? { agentsPill: pill } : {}),
+          ...liveSegments(),
+        };
         return clampLines(paint(renderHud(hud, Date.now(), width), theme), width);
       },
       invalidate(): void {
@@ -1306,9 +1624,11 @@ export default function (pi: ExtensionAPI): void {
     const tempoReading = readTempo(ctx);
     state = await buildState(pi, ctx, {
       now,
+      settings,
       ...(effort !== undefined ? { effort } : {}),
       ...(liveTps !== undefined ? { liveTps } : {}),
       ...(tempoReading !== undefined ? { tempo: tempoReading } : {}),
+      ...(lastTurnMs !== undefined ? { lastTurnMs } : {}),
     });
     requestRender?.();
   };
@@ -1344,8 +1664,11 @@ export default function (pi: ExtensionAPI): void {
       );
     }
     applyProfileTheme(ctx);
-    // T-192: the tempo ledger is opt-in via the profile (no new slash command).
-    tempoEnabled = readProfile(activeProfile(ctx.cwd))?.statusline?.tempo === true;
+    // T-192/T-237: the tempo ledger and the enhancement-pack segments are opt-in
+    // via the profile's `statusline` block (no new slash command).
+    const profileStatusline = readProfile(activeProfile(ctx.cwd))?.statusline;
+    tempoEnabled = profileStatusline?.tempo === true;
+    settings = readStatuslineSettings(profileStatusline);
     if (tempoEnabled && learnedCaps.size === 0) {
       for (const [id, cap] of loadTempoCache()) learnedCaps.set(id, cap);
     }
@@ -1379,10 +1702,12 @@ export default function (pi: ExtensionAPI): void {
   });
 
   // T-192 tempo state machine: turn_start clears the ledger, message_start
-  // resets the stall clock, message_end folds the message's tokens in.
+  // resets the stall clock, message_end folds the message's tokens in. T-237
+  // latency also anchors here (independent of the opt-in tempo ledger).
   pi.on("turn_start", (_event, ctx) => {
-    if (ctx.mode !== "tui" || !tempoEnabled) return;
-    tempo.turnStart(performance.now());
+    if (ctx.mode !== "tui") return;
+    turnStartMs = Date.now(); // T-237 latency anchor
+    if (tempoEnabled) tempo.turnStart(performance.now());
   });
 
   pi.on("message_start", (_event, ctx) => {
@@ -1399,8 +1724,19 @@ export default function (pi: ExtensionAPI): void {
     if (ctx.mode !== "tui") return;
     if (tempoEnabled) tempo.markToolCall(); // clamp this turn's rate, never learn from it
     currentTool = toolLabel(event.toolName, event.args);
+    // T-237 follow: the basename[:line] the agent is touching (last file wins).
+    const follow = extractFollow(event.args);
+    if (follow !== undefined) currentFollow = follow;
+    // T-237 egress ledger: add any host(s) this call touches, flag a first-seen one.
+    for (const host of extractHosts(event.args)) {
+      lastEgressNew = !egressHosts.has(host);
+      egressHosts.add(host);
+      lastEgressHost = host;
+    }
     if (workStartedAt === undefined) workStartedAt = Date.now();
     updateWorking(Date.now());
+    // follow/egress are render-time overlays — nudge a re-render so they appear now.
+    requestRender?.();
   });
 
   pi.on("tool_execution_end", (_event, ctx) => {
@@ -1411,6 +1747,12 @@ export default function (pi: ExtensionAPI): void {
 
   pi.on("turn_end", async (_event, ctx) => {
     if (ctx.mode !== "tui") return;
+    // T-237: fold this turn's wall-clock latency (turn_start→now); refresh (below)
+    // rebuilds state so the latency segment picks it up.
+    if (turnStartMs !== undefined) {
+      lastTurnMs = Date.now() - turnStartMs;
+      turnStartMs = undefined;
+    }
     // Clear the sample window so the next turn starts fresh; the tps *display*
     // is held for TPS_HOLD_MS via tpsHold (refresh re-derives liveTps), so the
     // rate lingers past turn end instead of vanishing on the spot (T-170).
