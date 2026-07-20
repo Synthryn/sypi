@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { writeProfile } from "../../core/index.ts";
 import { createHarness } from "../../test/harness.ts";
-import jardopiRtk, { resetRtkProbe, transformCommand } from "./index.ts";
+import jardopiRtk, { execWithRtkFallback, resetRtkProbe, transformCommand } from "./index.ts";
 
 function bypassLogPath(home: string): string {
   return join(home, "jardopi", "logs", "rtk-bypass.log");
@@ -191,5 +191,163 @@ describe("transformCommand", () => {
     resetRtkProbe((binary) => binary === "rtk");
     writeProfile({ name: "personal", rtk: { binary: "rtkx" } });
     expect(transformCommand("git status")).toBe("git status");
+  });
+});
+
+// A scriptable stand-in for pi's local shell backend: records the commands it
+// is asked to run and lets each test decide the exit code and streamed output.
+type OnData = (data: Buffer) => void;
+interface ExecOpts {
+  onData: OnData;
+  signal?: AbortSignal;
+  timeout?: number;
+  env?: NodeJS.ProcessEnv;
+}
+interface FakeLocal {
+  exec: (command: string, cwd: string, options: ExecOpts) => Promise<{ exitCode: number | null }>;
+  calls: string[];
+}
+
+function makeLocal(
+  respond: (command: string, emit: (text: string) => void) => { exitCode: number | null },
+): FakeLocal {
+  const calls: string[] = [];
+  return {
+    calls,
+    exec: (command, _cwd, options) => {
+      calls.push(command);
+      const emit = (text: string): void => {
+        options.onData(Buffer.from(text, "utf8"));
+      };
+      return Promise.resolve(respond(command, emit));
+    },
+  };
+}
+
+describe("execWithRtkFallback", () => {
+  beforeEach(() => {
+    resetRtkProbe(() => true); // rtk present at init
+  });
+
+  it("re-execs raw, flips the cache, and warns once when rtk is deleted mid-session", async () => {
+    const h = createHarness();
+    const local = makeLocal((command, emit) => {
+      if (command.startsWith("rtk ")) {
+        emit("sh: 1: rtk: not found\n"); // rtk vanished after the probe
+        return { exitCode: 127 };
+      }
+      emit("hi\n");
+      return { exitCode: 0 };
+    });
+    const seen: string[] = [];
+    const options: ExecOpts = {
+      onData: (d) => {
+        seen.push(d.toString("utf8"));
+      },
+    };
+
+    const result = await execWithRtkFallback(local, "echo hi", h.cwd, options, h.ctx);
+
+    expect(result.exitCode).toBe(0);
+    // Wrapped attempt first, then the raw re-exec after the miss.
+    expect(local.calls).toEqual(["rtk echo hi", "echo hi"]);
+    expect(seen.join("")).toContain("hi");
+
+    // A single warning, not one per attempt.
+    expect(h.notifications).toHaveLength(1);
+    expect(h.notifications[0]?.level).toBe("warning");
+    expect(h.notifications[0]?.message).toContain("rtk not found");
+
+    // Cache flipped: later commands (both hooks) now run raw without wrapping.
+    expect(transformCommand("git status")).toBe("git status");
+  });
+
+  it("re-execs raw when the wrapped exec throws ENOENT", async () => {
+    const h = createHarness();
+    const calls: string[] = [];
+    const local: FakeLocal = {
+      calls,
+      exec: (command, _cwd, options) => {
+        calls.push(command);
+        if (command.startsWith("rtk ")) {
+          const err = new Error("spawn rtk ENOENT") as Error & { code?: string };
+          err.code = "ENOENT";
+          return Promise.reject(err);
+        }
+        options.onData(Buffer.from("ok\n", "utf8"));
+        return Promise.resolve({ exitCode: 0 });
+      },
+    };
+    const options: ExecOpts = { onData: () => {} };
+
+    const result = await execWithRtkFallback(local, "echo ok", h.cwd, options, h.ctx);
+
+    expect(result.exitCode).toBe(0);
+    expect(calls).toEqual(["rtk echo ok", "echo ok"]);
+    expect(h.notifications).toHaveLength(1);
+  });
+
+  it("does not fall back when a wrapped command legitimately exits 127", async () => {
+    const h = createHarness();
+    // rtk ran fine; the inner command was missing, so the message names the
+    // inner command, not rtk. That must not be read as rtk being gone.
+    const local = makeLocal((_command, emit) => {
+      emit("sh: 1: boguscmd: not found\n");
+      return { exitCode: 127 };
+    });
+    const options: ExecOpts = { onData: () => {} };
+
+    const result = await execWithRtkFallback(local, "boguscmd", h.cwd, options, h.ctx);
+
+    expect(result.exitCode).toBe(127);
+    expect(local.calls).toEqual(["rtk boguscmd"]); // no raw re-exec
+    expect(h.notifications).toHaveLength(0);
+    expect(transformCommand("git status")).toBe("rtk git status"); // cache intact
+  });
+
+  it("streams a wrapped command's output live on success without a fallback", async () => {
+    const h = createHarness();
+    const local = makeLocal((_command, emit) => {
+      emit("chunk1");
+      emit("chunk2");
+      return { exitCode: 0 };
+    });
+    const seen: string[] = [];
+    const options: ExecOpts = {
+      onData: (d) => {
+        seen.push(d.toString("utf8"));
+      },
+    };
+
+    const result = await execWithRtkFallback(local, "echo hi", h.cwd, options, h.ctx);
+
+    expect(result.exitCode).toBe(0);
+    expect(local.calls).toEqual(["rtk echo hi"]); // wrapped only
+    expect(seen).toEqual(["chunk1", "chunk2"]); // forwarded live, not buffered
+  });
+
+  it("runs a compound command straight through with no fallback attempt", async () => {
+    const h = createHarness();
+    const local = makeLocal((_command, emit) => {
+      emit("out\n");
+      return { exitCode: 0 };
+    });
+    const options: ExecOpts = { onData: () => {} };
+
+    await execWithRtkFallback(local, "git status | head", h.cwd, options, h.ctx);
+
+    expect(local.calls).toEqual(["git status | head"]); // unwrapped, single exec
+    expect(h.notifications).toHaveLength(0);
+  });
+
+  it("runs a NORTK bypass raw with no fallback attempt", async () => {
+    const h = createHarness();
+    const local = makeLocal(() => ({ exitCode: 0 }));
+    const options: ExecOpts = { onData: () => {} };
+
+    await execWithRtkFallback(local, "NORTK git push", h.cwd, options, h.ctx);
+
+    expect(local.calls).toEqual(["git push"]); // stripped, run raw
+    expect(h.notifications).toHaveLength(0);
   });
 });

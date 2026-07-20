@@ -10,8 +10,10 @@
  * rtk is installed per machine, not chezmoi-synced, so a synced-but-
  * unprovisioned box has no rtk. The binary is probed once and cached; when it
  * is absent, commands run raw (unproxied) and a one-time notice is shown,
- * rather than every bash call being rewritten to a missing binary and failing
- * (T-204).
+ * rather than every bash call being rewritten to a missing binary and failing.
+ * The probe is the fast path, but it only runs once: if rtk is deleted mid-
+ * session, `execWithRtkFallback` catches the wrapped command's "command not
+ * found" at exec time, flips the cache to absent, and re-execs raw (T-204).
  */
 import { accessSync, constants } from "node:fs";
 import { basename, delimiter, join } from "node:path";
@@ -78,6 +80,17 @@ function rtkAvailable(binary: string): boolean {
     cachedAvailable = probe(binary);
   }
   return cachedAvailable;
+}
+
+/**
+ * Force the probe cache to "rtk absent" for `binary` without re-probing. Called
+ * when a wrapped command fails at exec time because rtk was deleted after the
+ * init probe, so every later command (this hook and the tool_call rewrite) runs
+ * raw for the rest of the session.
+ */
+function markRtkMissing(binary: string): void {
+  cachedBinary = binary;
+  cachedAvailable = false;
 }
 
 /**
@@ -156,6 +169,90 @@ export function transformCommand(command: string, ctx?: Notifier): string {
   return wrapThroughRtk(command, binary, prefix);
 }
 
+type BashOps = ReturnType<typeof createLocalBashOperations>;
+type ExecOptions = Parameters<BashOps["exec"]>[2];
+type ExecOutcome = Awaited<ReturnType<BashOps["exec"]>>;
+
+/** Shell exit status for "command not found". */
+const CMD_NOT_FOUND = 127;
+/** Cap on the leading output scanned for a missing-binary signal. */
+const CAPTURE_LIMIT = 4096;
+
+/** True when `err` is a spawn ENOENT (binary not on PATH). */
+function isEnoent(err: unknown): boolean {
+  return typeof err === "object" && err !== null && (err as { code?: unknown }).code === "ENOENT";
+}
+
+/**
+ * True when `output` is a shell "command not found" naming `binary` as the
+ * missing command. Anchored to `binary` as the subject so an inner command that
+ * rtk itself fails to find (rtk present, child absent) is not mistaken for rtk
+ * being gone.
+ */
+function isMissingBinaryOutput(output: string, binary: string): boolean {
+  const b = escapeRegExp(binary);
+  // bash / sh / dash: "bash: rtk: command not found", "sh: 1: rtk: not found".
+  if (new RegExp(`(?:^|[\\s:])${b}: (?:command )?not found`, "m").test(output)) return true;
+  // zsh: "zsh: command not found: rtk".
+  if (new RegExp(`command not found: ${b}(?![\\w-])`, "m").test(output)) return true;
+  return false;
+}
+
+/**
+ * Execute one user_bash command through rtk with a mid-session fallback.
+ *
+ * While rtk is cached present the command is wrapped (the fast path). If rtk was
+ * deleted after the init probe, the wrapped command fails with "command not
+ * found"; this catches that — a thrown ENOENT, or exit 127 whose output names
+ * the binary — flips the cache to absent, warns once, and re-execs the RAW
+ * command so it still runs. Commands that were not rtk-wrapped (a bypass, a
+ * compound construct, or rtk already known absent) run straight through with no
+ * extra exec.
+ */
+export async function execWithRtkFallback(
+  local: BashOps,
+  command: string,
+  cwd: string,
+  options: ExecOptions,
+  ctx?: Notifier,
+): Promise<ExecOutcome> {
+  const { binary } = resolveRtk();
+  const wrapped = transformCommand(command, ctx);
+  if (wrapped !== `${binary} ${command.trim()}`) {
+    // Not rtk-wrapped by us — nothing to fall back from.
+    return local.exec(wrapped, cwd, options);
+  }
+
+  const fallback = (): Promise<ExecOutcome> => {
+    markRtkMissing(binary);
+    notifyMissing(binary, ctx);
+    return local.exec(command, cwd, options);
+  };
+
+  // Tee output so the missing-binary signal can be inspected while still
+  // streaming live to the caller (buffering it would stall long commands).
+  let captured = "";
+  const tee: ExecOptions = {
+    ...options,
+    onData: (data: Buffer): void => {
+      if (captured.length < CAPTURE_LIMIT) captured += data.toString("utf8");
+      options.onData(data);
+    },
+  };
+
+  let result: ExecOutcome;
+  try {
+    result = await local.exec(wrapped, cwd, tee);
+  } catch (err) {
+    if (isEnoent(err)) return fallback();
+    throw err;
+  }
+  if (result.exitCode === CMD_NOT_FOUND && isMissingBinaryOutput(captured, binary)) {
+    return fallback();
+  }
+  return result;
+}
+
 /** jardopi-rtk extension factory: hooks only, no tool, no commands. */
 export default function jardopiRtk(pi: ExtensionAPI): void {
   // Probe rtk once at load and cache it: on a synced-but-unprovisioned machine
@@ -179,7 +276,7 @@ export default function jardopiRtk(pi: ExtensionAPI): void {
     "user_bash",
     (_event, ctx): UserBashEventResult => ({
       operations: {
-        exec: (command, cwd, options) => local.exec(transformCommand(command, ctx), cwd, options),
+        exec: (command, cwd, options) => execWithRtkFallback(local, command, cwd, options, ctx),
       },
     }),
   );
