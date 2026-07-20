@@ -1,10 +1,11 @@
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { beforeEach, describe, expect, it } from "vitest";
-import { profilePath } from "../../core/index.ts";
+import { profilePath, resetExtConfigWarnings } from "../../core/index.ts";
 import { createHarness, type Harness } from "../../test/harness.ts";
-import { DEFAULT_CONFIG, readNotifyConfig, resolveConfig } from "./config.ts";
+import { DEFAULT_CONFIG, readNotifyConfig } from "./config.ts";
 import extension, { buildNotification, type ExecLike, registerNotify } from "./index.ts";
 import { ntfyHeaders, ntfyUrl, sendNtfy } from "./ntfy.ts";
+import type { TokenStore } from "./secrets.ts";
 import {
   appleScriptEscape,
   formatDuration,
@@ -33,6 +34,24 @@ function recordingExec(codeFor: (command: string) => number = () => 0): {
     return Promise.resolve({ code: codeFor(command) });
   };
   return { calls, exec };
+}
+
+/** An in-memory keyring stand-in; never touches the real OS credential store. */
+function memoryTokenStore(initial?: string): {
+  store: TokenStore;
+  value: () => string | undefined;
+} {
+  let current = initial;
+  return {
+    store: {
+      get: () => Promise.resolve(current),
+      set: (secret: string) => {
+        current = secret;
+        return Promise.resolve();
+      },
+    },
+    value: () => current,
+  };
 }
 
 /** A fetch that throws (network down). */
@@ -159,9 +178,9 @@ describe("ntfy", () => {
     expect(ntfyUrl({ ...cfg, server: "ftp://x" })).toBeUndefined();
   });
 
-  it("carries title, priority, and bearer token in headers", () => {
-    expect(ntfyHeaders(cfg, "T")).toEqual({ Title: "T" });
-    expect(ntfyHeaders({ ...cfg, priority: "high", token: "abc" }, "T")).toEqual({
+  it("carries title, priority, and the passed-in bearer token in headers", () => {
+    expect(ntfyHeaders(cfg, "T", "")).toEqual({ Title: "T" });
+    expect(ntfyHeaders({ ...cfg, priority: "high" }, "T", "abc")).toEqual({
       Title: "T",
       Priority: "high",
       Authorization: "Bearer abc",
@@ -169,32 +188,38 @@ describe("ntfy", () => {
   });
 
   it("posts only when enabled and the topic is valid", async () => {
-    const calls: Array<{ url: string; method: string; body: string }> = [];
+    const calls: Array<{ url: string; method: string; body: string; auth?: string }> = [];
     const fetchImpl = (
       url: string,
-      init: { method: string; body: string },
+      init: { method: string; body: string; headers: Record<string, string> },
     ): Promise<{ ok: boolean; status: number }> => {
-      calls.push({ url, method: init.method, body: init.body });
+      const auth = init.headers["Authorization"];
+      calls.push({
+        url,
+        method: init.method,
+        body: init.body,
+        ...(auth !== undefined && { auth }),
+      });
       return Promise.resolve({ ok: true, status: 200 });
     };
     const note = { title: "Pi turn finished", body: "proj - 3m05s" };
 
-    expect(await sendNtfy({ ...cfg, enabled: false }, note, fetchImpl)).toBe(false);
+    expect(await sendNtfy({ ...cfg, enabled: false }, note, fetchImpl, "tok")).toBe(false);
     expect(calls).toHaveLength(0);
 
-    expect(await sendNtfy(cfg, note, fetchImpl)).toBe(true);
+    expect(await sendNtfy(cfg, note, fetchImpl, "tok")).toBe(true);
     expect(calls).toEqual([
-      { url: "https://ntfy.sh/mytopic", method: "POST", body: "proj - 3m05s" },
+      { url: "https://ntfy.sh/mytopic", method: "POST", body: "proj - 3m05s", auth: "Bearer tok" },
     ]);
 
-    expect(await sendNtfy({ ...cfg, topic: "bad/topic" }, note, fetchImpl)).toBe(false);
+    expect(await sendNtfy({ ...cfg, topic: "bad/topic" }, note, fetchImpl, "tok")).toBe(false);
     expect(calls).toHaveLength(1);
   });
 
   it("fails quiet on a network error or non-2xx", async () => {
     const note = { title: "T", body: "B" };
-    expect(await sendNtfy(cfg, note, throwingFetch)).toBe(false);
-    expect(await sendNtfy(cfg, note, rejectingFetch)).toBe(false);
+    expect(await sendNtfy(cfg, note, throwingFetch, "tok")).toBe(false);
+    expect(await sendNtfy(cfg, note, rejectingFetch, "tok")).toBe(false);
   });
 });
 
@@ -202,6 +227,7 @@ describe("readNotifyConfig", () => {
   let h: Harness;
   beforeEach(() => {
     h = createHarness();
+    resetExtConfigWarnings();
   });
 
   it("returns defaults when no profile exists", () => {
@@ -225,10 +251,33 @@ describe("readNotifyConfig", () => {
     expect(readNotifyConfig(h.cwd)).toEqual(DEFAULT_CONFIG);
   });
 
-  it("resolveConfig merges partials over the defaults", () => {
-    expect(resolveConfig(undefined)).toEqual(DEFAULT_CONFIG);
-    expect(resolveConfig({ minSeconds: 10 }).minSeconds).toBe(10);
-    expect(resolveConfig({ minSeconds: 10 }).enabled).toBe(true);
+  it("never surfaces the ntfy token as config (it is a keyring secret)", () => {
+    writeFileSync(
+      profilePath("personal"),
+      JSON.stringify({ notify: { ntfy: { enabled: true, topic: "t", token: "sekret" } } }),
+    );
+    const config = readNotifyConfig(h.cwd);
+    expect(config.ntfy.topic).toBe("t");
+    expect(JSON.stringify(config)).not.toContain("sekret");
+  });
+
+  it("warns once and falls back to the default on a bad value", () => {
+    writeFileSync(
+      profilePath("personal"),
+      JSON.stringify({ notify: { minSeconds: "soon", ntfy: { topic: 5 } } }),
+    );
+    const bad: Array<{ message: string; key: string }> = [];
+    const onBadKey = (message: string, key: string): void => {
+      bad.push({ message, key });
+    };
+    const first = readNotifyConfig(h.cwd, onBadKey);
+    expect(first.minSeconds).toBe(DEFAULT_CONFIG.minSeconds);
+    expect(first.ntfy.topic).toBe("");
+    expect(bad.map((b) => b.key).toSorted()).toEqual(["minSeconds", "topic"]);
+
+    // A second read with a still-bad profile must not re-warn (once per session).
+    readNotifyConfig(h.cwd, onBadKey);
+    expect(bad).toHaveLength(2);
   });
 });
 
@@ -352,6 +401,7 @@ describe("ntfy gating through a turn", () => {
       platform: "linux",
       env: {},
       readConfig: () => cfg,
+      tokenStore: memoryTokenStore("tok").store,
       fetchImpl: (url) => {
         posted.push(url);
         return Promise.resolve({ ok: true, status: 200 });
@@ -372,6 +422,119 @@ describe("ntfy gating through a turn", () => {
   it("pushes to ntfy only when enabled", async () => {
     expect(await runOverThresholdTurn(false)).toEqual([]);
     expect(await runOverThresholdTurn(true)).toEqual(["https://ntfy.sh/alerts"]);
+  });
+});
+
+describe("ntfy token (keyring, T-276)", () => {
+  let h: Harness;
+  let clock: number;
+  const now = (): number => clock;
+
+  beforeEach(() => {
+    h = createHarness({ cwd: "/home/me/proj" });
+    clock = 0;
+  });
+
+  /** Drive one over-threshold turn with ntfy enabled; capture the pushes' auth header. */
+  async function runNtfyTurn(
+    store: TokenStore,
+  ): Promise<Array<{ url: string; auth: string | undefined }>> {
+    const posts: Array<{ url: string; auth: string | undefined }> = [];
+    const cfg = {
+      ...DEFAULT_CONFIG,
+      ntfy: { ...DEFAULT_CONFIG.ntfy, enabled: true, topic: "alerts" },
+    };
+    registerNotify(h.pi, {
+      exec: recordingExec().exec,
+      now,
+      platform: "linux",
+      env: {},
+      readConfig: () => cfg,
+      tokenStore: store,
+      fetchImpl: (url, init) => {
+        posts.push({ url, auth: init.headers["Authorization"] });
+        return Promise.resolve({ ok: true, status: 200 });
+      },
+    });
+    clock = 1000;
+    await h.emit("turn_start", { type: "turn_start", turnIndex: 0, timestamp: clock });
+    clock = 1000 + 40_000;
+    await h.emit("turn_end", {
+      type: "turn_end",
+      turnIndex: 0,
+      message: { role: "assistant", content: [] },
+      toolResults: [],
+    });
+    return posts;
+  }
+
+  it("reads the bearer token from the keyring, not the profile", async () => {
+    // Keyring holds the real token; the profile carries a DIFFERENT one to be ignored.
+    writeFileSync(
+      profilePath("personal"),
+      JSON.stringify({
+        notify: { ntfy: { enabled: true, topic: "alerts", token: "from-profile" } },
+      }),
+    );
+    const posts = await runNtfyTurn(memoryTokenStore("from-keyring").store);
+    expect(posts).toEqual([{ url: "https://ntfy.sh/alerts", auth: "Bearer from-keyring" }]);
+    // The profile plaintext must not leak into the push.
+    expect(posts[0]?.auth).not.toContain("from-profile");
+  });
+
+  it("migrates a legacy profile token into the keyring, then strips the profile", async () => {
+    writeFileSync(
+      profilePath("personal"),
+      JSON.stringify({ notify: { ntfy: { enabled: true, topic: "alerts", token: "legacy" } } }),
+    );
+    const keyring = memoryTokenStore(); // empty keyring
+    const posts = await runNtfyTurn(keyring.store);
+
+    // The push used the migrated token...
+    expect(posts).toEqual([{ url: "https://ntfy.sh/alerts", auth: "Bearer legacy" }]);
+    // ...it now lives in the keyring...
+    expect(keyring.value()).toBe("legacy");
+    // ...and the plaintext copy is gone from the profile, other keys preserved.
+    const raw = readFileSync(profilePath("personal"), "utf8");
+    expect(raw).not.toContain("legacy");
+    const reparsed = JSON.parse(raw) as { notify?: { ntfy?: Record<string, unknown> } };
+    expect(reparsed.notify?.ntfy?.["token"]).toBeUndefined();
+    expect(reparsed.notify?.ntfy?.["topic"]).toBe("alerts");
+  });
+
+  it("skips the push and warns once across turns when no token is stored", async () => {
+    const posts: string[] = [];
+    const cfg = {
+      ...DEFAULT_CONFIG,
+      ntfy: { ...DEFAULT_CONFIG.ntfy, enabled: true, topic: "alerts" },
+    };
+    registerNotify(h.pi, {
+      exec: recordingExec().exec,
+      now,
+      platform: "linux",
+      env: {},
+      readConfig: () => cfg,
+      tokenStore: memoryTokenStore().store, // empty keyring, no legacy profile token
+      fetchImpl: (url) => {
+        posts.push(url);
+        return Promise.resolve({ ok: true, status: 200 });
+      },
+    });
+    for (const turnIndex of [0, 1]) {
+      clock = 1000 + turnIndex * 100_000;
+      await h.emit("turn_start", { type: "turn_start", turnIndex, timestamp: clock });
+      clock += 40_000;
+      await h.emit("turn_end", {
+        type: "turn_end",
+        turnIndex,
+        message: { role: "assistant", content: [] },
+        toolResults: [],
+      });
+    }
+    expect(posts).toEqual([]); // never pushes without a token
+    const warns = h.notifications.filter((n) => n.message.includes("no bearer token"));
+    expect(warns).toHaveLength(1); // warned exactly once across both turns
+    expect(warns[0]?.level).toBe("warning");
   });
 });
 

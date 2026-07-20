@@ -23,8 +23,15 @@
  */
 import { basename } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { type NotifyConfig, readNotifyConfig } from "./config.ts";
+import {
+  type NotifyConfig,
+  type OnBadKey,
+  readLegacyNtfyToken,
+  readNotifyConfig,
+  stripNtfyToken,
+} from "./config.ts";
 import { type FetchLike, sendNtfy } from "./ntfy.ts";
+import { keyringTokenStore, type TokenStore } from "./secrets.ts";
 import {
   formatDuration,
   localNotifyCandidates,
@@ -53,7 +60,33 @@ export interface NotifyDeps {
   /** Environment (for `$TMUX`/`$TMUX_PANE`); defaults to `process.env`. */
   env?: Record<string, string | undefined>;
   /** Read the notify config for a cwd; defaults to the profile reader. */
-  readConfig?: (cwd: string) => NotifyConfig;
+  readConfig?: (cwd: string, onBadKey?: OnBadKey) => NotifyConfig;
+  /** The keyring-backed ntfy token store; defaults to the real OS keyring. */
+  tokenStore?: TokenStore;
+}
+
+/**
+ * Resolve the ntfy bearer token for a push, keyring-first (T-276). The keyring is
+ * the source of truth; a legacy plaintext `notify.ntfy.token` still in the profile
+ * is migrated into the keyring once (then stripped from the profile) and used. A
+ * store the keyring cannot write leaves the profile copy in place and yields
+ * undefined — the caller skips the push. Never throws (the store swallows read
+ * errors; a write error is caught here).
+ */
+async function resolveNtfyToken(store: TokenStore, cwd: string): Promise<string | undefined> {
+  const existing = await store.get();
+  if (existing !== undefined && existing !== "") return existing;
+  const legacy = readLegacyNtfyToken(cwd);
+  if (legacy === undefined) return undefined;
+  try {
+    await store.set(legacy);
+  } catch {
+    // Keyring unwritable (headless/locked) — keep the profile's copy for a later
+    // interactive session and skip the push this turn without erroring.
+    return undefined;
+  }
+  stripNtfyToken(cwd);
+  return legacy;
 }
 
 /** Wall-clock ceiling for a banner command; a stuck notifier never holds a turn. */
@@ -108,9 +141,13 @@ export function registerNotify(pi: ExtensionAPI, deps: NotifyDeps = {}): void {
   const platform = deps.platform ?? process.platform;
   const env = deps.env ?? process.env;
   const readConfig = deps.readConfig ?? readNotifyConfig;
+  const tokenStore = deps.tokenStore ?? keyringTokenStore();
 
   /** turnIndex -> start time (ms). Deleted on the matching turn_end. */
   const startedAt = new Map<number, number>();
+
+  /** ntfy is enabled but no token is stored — warn once per session, then stay quiet. */
+  let warnedMissingToken = false;
 
   pi.on("turn_start", (event) => {
     startedAt.set(event.turnIndex, now());
@@ -123,7 +160,8 @@ export function registerNotify(pi: ExtensionAPI, deps: NotifyDeps = {}): void {
     if (!ctx.hasUI) return;
     if (startMs === undefined) return; // no paired turn_start — cannot measure.
 
-    const config = readConfig(ctx.cwd);
+    // A mistyped profile key falls back to its default AND warns the user once.
+    const config = readConfig(ctx.cwd, (message) => ctx.ui.notify(message, "warning"));
     if (!config.enabled) return;
     const elapsedMs = now() - startMs;
     if (elapsedMs < config.minSeconds * 1000) return; // short turn — stay silent.
@@ -131,7 +169,22 @@ export function registerNotify(pi: ExtensionAPI, deps: NotifyDeps = {}): void {
     const notification = buildNotification(ctx.cwd, elapsedMs, env);
     try {
       await deliverLocal(exec, platform, notification);
-      if (config.ntfy.enabled) await sendNtfy(config.ntfy, notification, fetchImpl);
+      if (config.ntfy.enabled) {
+        const token = await resolveNtfyToken(tokenStore, ctx.cwd);
+        if (token === undefined) {
+          if (!warnedMissingToken) {
+            warnedMissingToken = true;
+            ctx.ui.notify(
+              "ntfy push is enabled but no bearer token is stored in the OS keyring — " +
+                "skipping the push. Set notify.ntfy.token in your profile once and it " +
+                "will be migrated into the keyring.",
+              "warning",
+            );
+          }
+        } else {
+          await sendNtfy(config.ntfy, notification, fetchImpl, token);
+        }
+      }
     } catch {
       // A notification is best-effort and must never error the turn.
     }

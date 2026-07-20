@@ -8,6 +8,9 @@
  * a timeout, and fail-quiet: any refusal or network error returns `false` and
  * never surfaces into the turn. Header values are pre-sanitized to a single line
  * by the caller, closing the CR/LF header-injection vector.
+ *
+ * The bearer token is a keyring secret (T-276), so it is passed in as an argument
+ * — never read from the profile-backed `NtfyConfig`.
  */
 import type { NtfyConfig } from "./config.ts";
 
@@ -43,10 +46,14 @@ export function ntfyUrl(config: NtfyConfig): string | undefined {
 }
 
 /** The headers for a push: sanitized title, optional priority, optional bearer. */
-export function ntfyHeaders(config: NtfyConfig, title: string): Record<string, string> {
+export function ntfyHeaders(
+  config: NtfyConfig,
+  title: string,
+  token: string,
+): Record<string, string> {
   const headers: Record<string, string> = { Title: title };
   if (config.priority !== "") headers["Priority"] = config.priority;
-  if (config.token !== "") headers["Authorization"] = `Bearer ${config.token}`;
+  if (token !== "") headers["Authorization"] = `Bearer ${token}`;
   return headers;
 }
 
@@ -59,6 +66,7 @@ export async function sendNtfy(
   config: NtfyConfig,
   notification: { title: string; body: string },
   fetchImpl: FetchLike,
+  token: string,
 ): Promise<boolean> {
   if (!config.enabled) return false;
   const url = ntfyUrl(config);
@@ -70,7 +78,7 @@ export async function sendNtfy(
   try {
     const response = await fetchImpl(url, {
       method: "POST",
-      headers: ntfyHeaders(config, notification.title),
+      headers: ntfyHeaders(config, notification.title, token),
       body: notification.body,
       signal: controller.signal,
     });

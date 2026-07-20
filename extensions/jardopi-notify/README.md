@@ -26,7 +26,6 @@ Configure it under a `notify` key in your active profile
       "enabled": false,
       "server": "https://ntfy.sh",
       "topic": "my-secret-topic",
-      "token": "",
       "priority": "high"
     }
   }
@@ -36,8 +35,18 @@ Configure it under a `notify` key in your active profile
 - `enabled` -- master switch for the local banner (default on).
 - `minSeconds` -- only turns at least this long notify (default 30).
 - `ntfy.enabled` -- turn on the optional phone push (default off). Requires a
-  `topic`; `server` defaults to the public `https://ntfy.sh`, `token` is an
-  optional bearer for a protected topic, `priority` is an optional ntfy header.
+  `topic`; `server` defaults to the public `https://ntfy.sh`, `priority` is an
+  optional ntfy header.
+
+The push bearer **token is a secret and never lives in the profile JSON** -- it
+is stored in the OS keyring (macOS Keychain, Windows Credential Manager, Linux
+Secret Service) via `@napi-rs/keyring` (T-276). To set it, add
+`notify.ntfy.token` to your profile once: on the next long turn the extension
+migrates that value into the keyring and strips it back out of the profile file.
+Thereafter the token is read only from the keyring. If the push is enabled but no
+token is stored, the push is skipped and you are warned once -- the turn is never
+broken. A mistyped non-secret setting likewise falls back to its default and warns
+you once, rather than being silently ignored.
 
 Laws: L1 (imports only `jardopi-core`), L2 (no model-facing tool, no new
 command), L3 (config lives in the profile under `~/.pi`; turn timings are
