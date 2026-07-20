@@ -167,10 +167,20 @@ export default function (pi: ExtensionAPI): void {
     const files = collectRulesFiles(ctx.cwd);
     if (files.length === 0) return undefined;
     const blocks: string[] = [];
+    const seenContent = new Set<string>();
     for (const file of files) {
       try {
         const body = readFileSync(file, "utf8").trim();
-        if (body !== "") blocks.push(`<rules source="${file}">\n${body}\n</rules>`);
+        if (body === "") continue;
+        // Content-equality dedup on top of the per-path dedup: a repo that keeps
+        // AGENTS.md as an exact mirror of CLAUDE.md would inject the same bytes
+        // twice. Key on the normalized body (line endings folded to LF so a
+        // CRLF/LF checkout difference still reads as a true duplicate) and keep
+        // only the first occurrence — nearest-last order of the survivors holds.
+        const key = body.replaceAll("\r\n", "\n").replaceAll("\r", "\n");
+        if (seenContent.has(key)) continue;
+        seenContent.add(key);
+        blocks.push(`<rules source="${file}">\n${body}\n</rules>`);
       } catch (error) {
         // one unreadable file skips with a diagnostic — never aborts injection
         const detail = error instanceof Error ? error.message : String(error);

@@ -78,6 +78,36 @@ describe("jardopi-prompt", () => {
     expect(injected).toContain("codex rule");
   });
 
+  it("dedups rules files with identical content, injecting the shared text once", async () => {
+    writeFileSync(join(h.cwd, "AGENTS.md"), "# shared rules\nbe careful\n");
+    writeFileSync(join(h.cwd, "CLAUDE.md"), "# shared rules\nbe careful\n");
+    const [result] = (await h.emit("context", {
+      type: "context",
+      messages: [{ role: "user", content: "go", timestamp: 1 }],
+    })) as Array<{ messages: Array<{ role: string; content: string }> }>;
+    const injected = result?.messages[0]?.content ?? "";
+    const blockCount = injected.split("<rules source=").length - 1;
+    expect(blockCount).toBe(1);
+    expect(injected).toContain("be careful");
+    // AGENTS.md leads within a directory, so it is the surviving source.
+    expect(injected).toContain(join(h.cwd, "AGENTS.md"));
+    expect(injected).not.toContain(join(h.cwd, "CLAUDE.md"));
+  });
+
+  it("injects both when rules files differ", async () => {
+    writeFileSync(join(h.cwd, "AGENTS.md"), "agents specific");
+    writeFileSync(join(h.cwd, "CLAUDE.md"), "claude specific");
+    const [result] = (await h.emit("context", {
+      type: "context",
+      messages: [{ role: "user", content: "go", timestamp: 1 }],
+    })) as Array<{ messages: Array<{ role: string; content: string }> }>;
+    const injected = result?.messages[0]?.content ?? "";
+    const blockCount = injected.split("<rules source=").length - 1;
+    expect(blockCount).toBe(2);
+    expect(injected).toContain("agents specific");
+    expect(injected).toContain("claude specific");
+  });
+
   it("picks up GEMINI.md / CODEX.md even without AGENTS.md present", () => {
     // The absent-none case (no error, no injection) is covered end-to-end by
     // "no rules → context hook returns nothing".
