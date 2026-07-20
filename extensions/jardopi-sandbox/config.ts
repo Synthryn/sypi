@@ -8,10 +8,13 @@
  * Plus a `trustedFolders` write allowlist (roots where writes are permitted
  * beyond the working directory).
  *
- * Core's `Profile` type does not (yet) declare `sandbox`, so it is read
- * defensively: the profile is narrowed to `unknown`, the `sandbox` sub-object is
- * validated against a local Typebox schema, and anything malformed is surfaced
- * as `invalid` (not silently treated as off). The field being ABSENT is the
+ * Core now declares `sandbox` in its Profile schema, but this still reads it
+ * defensively — a malformed field is the whole point of the fail-closed posture.
+ * The profile is narrowed to `unknown`, the `sandbox` sub-object is validated
+ * against a local Typebox schema, and anything malformed resolves to `invalid`,
+ * which fails CLOSED to a safe `shadow` config (observe + report, never block)
+ * rather than silently disabling the sandbox — a user who opted into sandboxing
+ * must not get NO sandbox because of a typo. The field being ABSENT is the
  * opt-in gate — with no `sandbox` key the extension is completely inert. This
  * mirrors jardopi-verify/config's defensive profile read.
  */
@@ -36,12 +39,14 @@ export interface SandboxConfig {
 /**
  * Resolution of the profile's `sandbox` field:
  *   - `off`     — absent, `mode:"off"` — the extension does nothing.
- *   - `invalid` — present but malformed — inert, but the caller warns once.
+ *   - `invalid` — present but malformed — fails CLOSED to a `shadow` config
+ *                 (observe + report, never block); the caller warns once so the
+ *                 user knows their config is broken.
  *   - `active`  — a usable config to observe or enforce with.
  */
 export type SandboxResolution =
   | { kind: "off" }
-  | { kind: "invalid" }
+  | { kind: "invalid"; config: SandboxConfig }
   | { kind: "active"; config: SandboxConfig };
 
 const MODE_SCHEMA = Type.Union([
@@ -89,15 +94,28 @@ export function resolveConfig(raw: RawSandbox): SandboxResolution {
 }
 
 /**
+ * The fail-closed fallback for a malformed `sandbox` field: `shadow` mode with no
+ * trusted folders and no approval prompt — observe + report, never block. Values
+ * from a malformed field cannot be trusted, so none are read; a broken config
+ * degrades to the safe, non-blocking middle rather than to NO sandbox at all.
+ */
+const SHADOW_FALLBACK: SandboxConfig = {
+  mode: "shadow",
+  approval: "never",
+  trustedFolders: [],
+};
+
+/**
  * Read the active profile's `sandbox` config. An absent field is the opt-in gate
- * (`off`); a present-but-malformed field is `invalid` (surfaced, not silently
- * disarmed — a security control the user thinks is on should not vanish quietly).
+ * (`off`); a present-but-malformed field is `invalid` — surfaced (not silently
+ * disarmed) and failed CLOSED to a `shadow` fallback, so a security control the
+ * user thinks is on degrades to observe-only rather than vanishing quietly.
  */
 export function readSandboxConfig(cwd?: string): SandboxResolution {
   const profile = readProfile(activeProfile(cwd));
   if (profile === undefined) return { kind: "off" };
   const raw = (profile as unknown as { sandbox?: unknown }).sandbox;
   if (raw === undefined) return { kind: "off" };
-  if (!Check(SANDBOX_SCHEMA, raw)) return { kind: "invalid" };
+  if (!Check(SANDBOX_SCHEMA, raw)) return { kind: "invalid", config: SHADOW_FALLBACK };
   return resolveConfig(raw as RawSandbox);
 }

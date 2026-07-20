@@ -248,21 +248,41 @@ describe("jardopi-sandbox YOLO bypass (re-typed per invocation, never persisted)
   });
 });
 
-describe("jardopi-sandbox invalid config", () => {
-  it("disables the layer with a one-time warning", async () => {
+describe("jardopi-sandbox malformed config (fail-closed to shadow)", () => {
+  it("falls back to shadow — observes out-of-boundary writes, warns once, never blocks or wraps", async () => {
     const h = createHarness();
     setSandbox({ mode: "bogus" });
     registerSandbox(h.pi, DARWIN);
 
-    const first = { command: "ls" };
-    await h.emitToolCall({ toolName: "bash", toolCallId: "i1", input: first });
-    const second = { command: "pwd" };
-    await h.emitToolCall({ toolName: "bash", toolCallId: "i2", input: second });
+    // An out-of-boundary write is REPORTED (shadow), not ignored (off) nor blocked.
+    const oob = { command: "cp report.txt /etc/hosts" };
+    const blocked = await h.emitToolCall({ toolName: "bash", toolCallId: "i1", input: oob });
 
-    expect(first.command).toBe("ls"); // inert — never wrapped
-    expect(second.command).toBe("pwd");
-    expect(h.notifications).toHaveLength(1); // warned once, not per call
-    expect(h.notifications[0]?.message).toContain("malformed");
+    expect(blocked).toBeUndefined(); // shadow never blocks
+    expect(oob.command).toBe("cp report.txt /etc/hosts"); // shadow never wraps the command
+    expect(h.entries.some((e) => e.customType === "jardopi.sandbox")).toBe(true); // observed
+    const malformed = h.notifications.filter((n) => n.message.includes("malformed"));
+    expect(malformed).toHaveLength(1); // warned once
+    expect(malformed[0]?.message).toContain("SHADOW"); // names the fail-closed fallback
+
+    // The malformed warning fires once, not per call.
+    const second = { command: "cp a /etc/hosts" };
+    await h.emitToolCall({ toolName: "bash", toolCallId: "i2", input: second });
+    expect(h.notifications.filter((n) => n.message.includes("malformed"))).toHaveLength(1);
+  });
+
+  it("stays inert for a well-formed explicit off (user's explicit choice)", async () => {
+    const h = createHarness();
+    setSandbox({ mode: "off" });
+    registerSandbox(h.pi, DARWIN);
+
+    const input = { command: "cp a /etc/hosts" };
+    const blocked = await h.emitToolCall({ toolName: "bash", toolCallId: "o1", input });
+
+    expect(blocked).toBeUndefined();
+    expect(input.command).toBe("cp a /etc/hosts"); // never wrapped
+    expect(h.notifications).toHaveLength(0);
+    expect(h.entries).toHaveLength(0);
   });
 });
 

@@ -106,8 +106,8 @@ export function registerSandbox(pi: ExtensionAPI, options?: SandboxOptions): voi
   // complete no-op so those machines are never touched (hard constraint).
   if (platform !== "darwin") return;
 
-  // One-time notice that a malformed `sandbox` profile field disabled the layer
-  // (never silently — the user may believe a security control is armed).
+  // One-time notice that a malformed `sandbox` profile field failed CLOSED to
+  // shadow (never silently — the user may believe a stricter control is armed).
   let notifiedInvalid = false;
 
   pi.on("tool_call", async (event, ctx) => {
@@ -121,16 +121,16 @@ export function registerSandbox(pi: ExtensionAPI, options?: SandboxOptions): voi
     const c = ctx as unknown as SandboxCtx;
     const resolution = readSandboxConfig(c.cwd);
     if (resolution.kind === "off") return undefined;
-    if (resolution.kind === "invalid") {
-      if (!notifiedInvalid) {
-        notifiedInvalid = true;
-        c.ui.notify(
-          "jardopi-sandbox: the profile's `sandbox` field is malformed — the sandbox layer is DISABLED." +
-            " Fix mode/approval/trustedFolders to re-enable it.",
-          "warning",
-        );
-      }
-      return undefined;
+    // Malformed config fails CLOSED to shadow (observe + report, never block)
+    // rather than disabling the sandbox — warn once, then run the shadow path
+    // below with the safe fallback config the resolution carries.
+    if (resolution.kind === "invalid" && !notifiedInvalid) {
+      notifiedInvalid = true;
+      c.ui.notify(
+        "jardopi-sandbox: the profile's `sandbox` field is malformed — falling back to SHADOW mode" +
+          " (observe + report, not blocking). Fix mode/approval/trustedFolders to restore your intended sandbox.",
+        "warning",
+      );
     }
     const config = resolution.config;
 
