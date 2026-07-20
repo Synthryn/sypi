@@ -79,6 +79,7 @@
       "extensions/jardopi-minimax-oauth/index.ts",
       "extensions/jardopi-mysql/index.ts",
       "extensions/jardopi-netpeek/index.ts",
+      "extensions/jardopi-notify/index.ts",
       "extensions/jardopi-openrouter/index.ts",
       "extensions/jardopi-permissions/index.ts",
       "extensions/jardopi-profile/index.ts",
