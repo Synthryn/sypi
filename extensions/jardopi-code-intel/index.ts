@@ -313,10 +313,29 @@ export class SpawnBackend implements CodeIntelBackend {
       const client = new LspClient(this.connect(server, this.root));
       await client.initialize(pathToUri(this.root));
       this.live.set(server.key, client);
+      // Init succeeded — a later transport crash/exit must evict this entry so
+      // the next op re-spawns a fresh server instead of reusing a dead client
+      // (a failure DURING init rejects above and stays cached: not retried, T-129).
+      client.onFailure(() => {
+        this.evict(server.key, ready);
+      });
       return client;
     })();
     this.clients.set(server.key, ready);
     return ready;
+  }
+
+  /** Drop a crashed server's client so the next op re-spawns a fresh one (T-249). */
+  private evict(key: string, ready: Promise<LspClient>): void {
+    // Only if this exact promise is still cached — a concurrent re-spawn may
+    // already have replaced it, and that fresh entry must survive.
+    if (this.clients.get(key) === ready) this.clients.delete(key);
+    this.live.delete(key);
+    // Forget documents opened on the dead server so the fresh one re-opens them
+    // (deleting the current entry during Set iteration is safe — no skips).
+    for (const uri of this.opened) {
+      if (serverFor(uriToPath(uri))?.key === key) this.opened.delete(uri);
+    }
   }
 
   private clientFor(path: string): Promise<LspClient> {

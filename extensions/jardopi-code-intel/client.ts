@@ -99,6 +99,7 @@ export class LspClient {
   private readonly diagnosticWaiters = new Map<string, Array<(d: Diagnostic[]) => void>>();
   private nextId = 1;
   private failure: Error | undefined;
+  private readonly failureHandlers = new Set<(error: Error) => void>();
   private serverCapabilities: Record<string, unknown> = {};
 
   constructor(private readonly transport: Transport) {
@@ -117,6 +118,22 @@ export class LspClient {
     const waiting = [...this.pending.values()];
     this.pending.clear();
     for (const pending of waiting) pending.reject(error);
+    const handlers = [...this.failureHandlers];
+    this.failureHandlers.clear();
+    for (const handler of handlers) handler(error);
+  }
+
+  /**
+   * Subscribe to a fatal transport failure (server crash/exit). Fires once; if
+   * the client has already failed, fires immediately. Lets the owner evict a dead
+   * client so the next request re-spawns instead of reusing a no-op transport.
+   */
+  onFailure(handler: (error: Error) => void): void {
+    if (this.failure !== undefined) {
+      handler(this.failure);
+      return;
+    }
+    this.failureHandlers.add(handler);
   }
 
   private dispatch(message: JsonRpcMessage): void {

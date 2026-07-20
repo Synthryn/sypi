@@ -184,6 +184,27 @@ describe("code-intel LspClient", () => {
     const diags = await client.waitForDiagnostics(uri, 50);
     expect(diags[0]?.message).toBe("boom");
   });
+
+  it("rejects in-flight and future requests when the transport fails (no hang)", async () => {
+    let fail: ((error: Error) => void) | undefined;
+    const transport: Transport = {
+      send: () => {}, // never answers — the request would hang without a failure signal
+      onData: () => {},
+      onError: (h) => {
+        fail = h;
+      },
+      dispose: () => {},
+    };
+    const client = new LspClient(transport);
+    const uri = pathToUri("/proj/a.ts");
+    const inFlight = client.hover(uri, { line: 0, character: 0 });
+    fail?.(new Error("server exited unexpectedly"));
+    await expect(inFlight).rejects.toThrow("exited unexpectedly");
+    // Future requests fail fast rather than hang on the dead transport.
+    await expect(client.hover(uri, { line: 0, character: 0 })).rejects.toThrow(
+      "exited unexpectedly",
+    );
+  });
 });
 
 function fakeBackend(): CodeIntelBackend {
@@ -614,5 +635,84 @@ describe("code-intel spawn failure (real SpawnBackend)", () => {
       expect(result.isError).toBe(true);
       expect(result.content[0]?.text).toContain("exited unexpectedly");
     });
+  });
+});
+
+/**
+ * A scripted server whose transport records inbound methods and can be crashed:
+ * `crash(err)` fires the transport's fatal-error handler (as a real server exit
+ * would), after which `send` is a no-op — exactly the dead-client state T-249
+ * must evict so the next op re-spawns instead of hanging on the corpse.
+ */
+function crashableServer(): {
+  transport: Transport;
+  methods: string[];
+  crash: (error: Error) => void;
+} {
+  const methods: string[] = [];
+  let sink: ((chunk: Buffer) => void) | undefined;
+  let onError: ((error: Error) => void) | undefined;
+  let dead = false;
+  const transport: Transport = {
+    send: (data) => {
+      if (dead) return;
+      for (const msg of new MessageBuffer().append(data)) {
+        if (msg.method !== undefined) methods.push(msg.method);
+        if (msg.id === undefined || msg.method === undefined) continue;
+        if (msg.method === "initialize") {
+          sink?.(encodeMessage({ id: msg.id, result: { capabilities: { hoverProvider: true } } }));
+        } else if (msg.method === "textDocument/hover") {
+          sink?.(encodeMessage({ id: msg.id, result: { contents: "x: number" } }));
+        } else {
+          sink?.(encodeMessage({ id: msg.id, result: null }));
+        }
+      }
+    },
+    onData: (h) => {
+      sink = h;
+    },
+    onError: (h) => {
+      onError = h;
+    },
+    dispose: () => {},
+  };
+  return {
+    transport,
+    methods,
+    crash: (error) => {
+      dead = true;
+      onError?.(error);
+    },
+  };
+}
+
+describe("code-intel crash eviction (real SpawnBackend)", () => {
+  it("evicts a crashed server so the next op re-spawns and re-opens the file (no hang)", async () => {
+    const files = new Map([["/proj/a.ts", "const x = 1;\n"]]);
+    const spawns: Array<{ methods: string[]; crash: (error: Error) => void }> = [];
+    const backend = new SpawnBackend(
+      "/proj",
+      () => {
+        const server = crashableServer();
+        spawns.push({ methods: server.methods, crash: server.crash });
+        return server.transport;
+      },
+      mapIO(files),
+    );
+
+    const first = await backend.hover("/proj/a.ts", { line: 0, character: 6 });
+    expect(first).not.toBeNull();
+    expect(spawns).toHaveLength(1);
+    expect(spawns[0]?.methods).toContain("textDocument/didOpen");
+
+    // Server crashes after init: the transport signals a fatal exit.
+    spawns[0]?.crash(new Error("code_intel: typescript-language-server exited unexpectedly"));
+
+    // The dead client is evicted, so the next op spawns a fresh server, re-opens
+    // the document on it, and succeeds — it does not reuse the no-op corpse.
+    const second = await backend.hover("/proj/a.ts", { line: 0, character: 6 });
+    expect(second).not.toBeNull();
+    expect(spawns).toHaveLength(2);
+    expect(spawns[1]?.methods).toContain("textDocument/didOpen");
   });
 });
