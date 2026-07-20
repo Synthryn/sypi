@@ -105,6 +105,7 @@
       "extensions/jardopi-toolresult/index.ts",
       "extensions/jardopi-tools/index.ts",
       "extensions/jardopi-verify/index.ts",
+      "extensions/jardopi-versiondrift/index.ts",
       "extensions/jardopi-view/index.ts",
       "extensions/jardopi-web/index.ts",
       "extensions/jardopi-xai-oauth/index.ts"
