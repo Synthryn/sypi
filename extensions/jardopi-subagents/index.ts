@@ -60,6 +60,7 @@ import {
   type PermQuery,
 } from "./channel.ts";
 import { HANDOFF_INSTRUCTION, renderHandoff } from "./handoff.ts";
+import { autoQuestionChannel, type QuestionChannel } from "./question.ts";
 import {
   type AgentDef,
   type AgentDefDiagnostic,
@@ -168,6 +169,14 @@ export interface SubagentWiring {
    * lifecycle tests that don't drive the model surface.
    */
   applyPersona?: (pi: ExtensionAPI, def: AgentDef, ctx: ExtensionContext) => Promise<string>;
+  /**
+   * Child-side ambiguity-escalation channel (T-264): present only inside a
+   * subagent whose parent set up a reply dir, so `op:ask` routes a clarifying
+   * question UP the T-105 channel instead of guessing. Absent ⇒ no parent to
+   * ask, and `op:ask` fails closed. Injected in tests; production auto-detects it
+   * from the channel env markers (`autoQuestionChannel`).
+   */
+  askChannel?: QuestionChannel;
 }
 
 function gitRunner(args: readonly string[], cwd: string): Promise<void> {
@@ -380,6 +389,18 @@ export function buildChildPrompt(
     parts.push(
       `DELEGATION: via the agent tool you may spawn ONLY these agents (route by fit):\n` +
         `${rows.join("\n")}\nDo not spawn any other agent.`,
+    );
+  }
+  // T-264 ask-never-assume: only agents that actually hold the `agent` tool can
+  // reach op:ask, so teach the rule only to them — a leaf child with no `agent`
+  // tool would just chase a tool it cannot call.
+  if (tools.includes("agent")) {
+    parts.push(
+      "AMBIGUITY: on a genuinely ambiguous fork — the task underspecifies which path to take and " +
+        "guessing wrong is costly — do NOT assume. Call the agent tool with op:ask and your ONE " +
+        "clarifying question; it routes up to your parent and returns their answer. Ask only for real " +
+        "ambiguity you cannot resolve yourself. If op:ask comes back UNRESOLVED, stop that path and " +
+        "hand off `blocked` naming the open question — never guess.",
     );
   }
   return parts.join("\n\n");
@@ -1160,10 +1181,11 @@ const parameters = Type.Object({
       Type.Literal("merge"),
       Type.Literal("prune"),
       Type.Literal("collisions"),
+      Type.Literal("ask"),
     ],
     {
       description:
-        "spawn a subagent · list active agents · status of one · wait for one to finish and return its result (prefer over polling status) · merge a finished isolated agent's worktree into the working tree then prune it · prune (discard) a finished agent's worktree · collisions previews which tickets touch overlapping files so you serialize instead of colliding",
+        "spawn a subagent · list active agents · status of one · wait for one to finish and return its result (prefer over polling status) · merge a finished isolated agent's worktree into the working tree then prune it · prune (discard) a finished agent's worktree · collisions previews which tickets touch overlapping files so you serialize instead of colliding · ask (subagents only) routes a clarifying question up to your parent on an ambiguous fork instead of guessing",
     },
   ),
   name: Type.Optional(Type.String({ description: "agent def name (op:spawn)" })),
@@ -1185,6 +1207,12 @@ const parameters = Type.Object({
     Type.Array(Type.String(), {
       description:
         "op:collisions — task ids about to fire as a batch; omit to preview the whole board for file overlaps",
+    }),
+  ),
+  question: Type.Optional(
+    Type.String({
+      description:
+        "op:ask — the ONE clarifying question to route up to your parent when a fork is genuinely ambiguous; you get their answer back. Never guess in place of asking",
     }),
   ),
 });
@@ -1216,6 +1244,16 @@ function fail(message: string): {
 function renderRecord(record: AgentRecord): string {
   return `${record.id}  ${record.name}  [${record.status}]  ${record.summary}`;
 }
+
+// Fail-closed op:ask results (T-264). Neither fabricates an answer: when the
+// ambiguity cannot be resolved the model is told to STOP the ambiguous path and
+// hand off `blocked` naming the open question — the ask-never-assume house rule.
+const ASK_NO_PARENT =
+  "UNRESOLVED — you have no parent to ask (you are the top-level agent). Do NOT guess: " +
+  "put the clarifying question to the user directly (the ask_user tool) before proceeding.";
+const ASK_TIMED_OUT =
+  "UNRESOLVED — your parent did not answer in time. Do NOT guess or assume a default. Stop this " +
+  "ambiguous path and end your run with a `blocked` handoff naming the open question.";
 
 /** Tail rows echoed under a RUNNING agent's op:status one-liner (T-130). */
 const STATUS_TAIL_ROWS = 8;
@@ -1279,6 +1317,11 @@ export async function waitForSettle(
 /** Wire the `agent` tool + `/agents` command using injected seams. */
 export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): void {
   const managers = new Map<string, AgentManager>();
+  // T-264: the child-side ask channel — injected in tests, else auto-detected
+  // from the T-105 channel env markers. Present ⇒ this process is a subagent that
+  // can escalate an ambiguous fork to its parent via op:ask; absent ⇒ op:ask
+  // fails closed (no parent to ask).
+  const askChannel = wiring.askChannel ?? autoQuestionChannel();
   // One accountant per extension load, shared across every cwd's manager (and so
   // every child), so token usage aggregates across concurrent agents and flows
   // back to the parent session via appendEntry — the only channel (L1, T-067).
@@ -1628,6 +1671,17 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
       catalog,
     parameters,
     async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
+      if (params.op === "ask") {
+        // T-264 ask-never-assume: route a clarifying question UP the T-105
+        // channel to the parent instead of guessing. Fails closed — no channel or
+        // no answer yields clearly-marked UNRESOLVED guidance, never an invented
+        // answer the model would act on.
+        const question = params.question?.trim() ?? "";
+        if (question === "") return fail("op:ask requires a question");
+        if (askChannel === undefined) return ok(ASK_NO_PARENT, { op: "ask" });
+        const result = await askChannel.ask(question);
+        return ok(result.resolved ? result.answer : ASK_TIMED_OUT, { op: "ask" });
+      }
       const manager = managerFor(ctx);
       if (params.op === "list") {
         const records = manager.list();

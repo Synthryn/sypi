@@ -91,6 +91,15 @@ const ChildMessageSchema = Type.Object({
   text: Type.String(),
 });
 
+/** The parent→child answer, as it arrives in a `<id>.json` reply file (T-264 —
+ *  the child side of the blocking `question`/`confirm` round-trip validates its
+ *  own reply, mirroring how jardopi-permissions gates its `perm.reply`). */
+const MessageReplySchema = Type.Object({
+  type: Type.Literal(CHILD_MESSAGE_REPLY),
+  id: Type.String(),
+  answer: Type.String(),
+});
+
 /**
  * Parse one child stdout line into a control envelope, or `undefined` when the
  * line is not a jardopi control line (pi's own events, usage/tail lines, blank
@@ -119,6 +128,25 @@ export function permReply(id: string, decision: PermDecision): PermReply {
 /** Build the answer reply for a blocking general message. */
 export function messageReply(id: string, answer: string): MessageReply {
   return { type: CHILD_MESSAGE_REPLY, id, answer };
+}
+
+/**
+ * Parse a `<id>.json` reply-file body into a `MessageReply`, or `undefined` when
+ * it is blank, not JSON, or the wrong shape (T-264). The child-side ask channel
+ * calls this on every polled file; an unparseable file is ignored so the ask
+ * still fails closed on its deadline rather than resuming on garbage. Never
+ * throws.
+ */
+export function parseMessageReply(contents: string): MessageReply | undefined {
+  const trimmed = contents.trim();
+  if (trimmed === "") return undefined;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(trimmed);
+  } catch {
+    return undefined;
+  }
+  return Check(MessageReplySchema, parsed) ? parsed : undefined;
 }
 
 /** Human-readable one-liner for the owner's approval prompt. */

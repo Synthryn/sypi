@@ -64,10 +64,17 @@ import {
   CHILD_MESSAGE_REPLY,
   type ChildControl,
   parseChildControl,
+  parseMessageReply,
   PERM_REPLY,
   PERM_REQUEST,
 } from "./channel.ts";
 import { extractAssistantText, TAIL_BULLET } from "./drilldown.ts";
+import {
+  type AskResult,
+  autoQuestionChannel,
+  createQuestionChannel,
+  type QuestionChannel,
+} from "./question.ts";
 import {
   ALIAS_MODELS,
   enforceReviewerRule,
@@ -3384,6 +3391,226 @@ describe("subagents general child→parent messages (T-105)", () => {
     fire({ type: CHILD_MESSAGE, id: "q1", kind: "question", text: "which option?" });
     await tick();
     expect(replies).toEqual([{ type: CHILD_MESSAGE_REPLY, id: "q1", answer: "use option B" }]);
+  });
+});
+
+// ── T-264: ambiguity escalation up the T-105 channel ─────────────────────────
+
+describe("subagents parseMessageReply (T-264)", () => {
+  it("parses a well-formed parent answer file", () => {
+    expect(
+      parseMessageReply(
+        JSON.stringify({ type: CHILD_MESSAGE_REPLY, id: "ask-1", answer: "use B" }),
+      ),
+    ).toEqual({ type: CHILD_MESSAGE_REPLY, id: "ask-1", answer: "use B" });
+  });
+
+  it("returns undefined for blank, non-JSON, and wrong-shaped files (fail closed)", () => {
+    expect(parseMessageReply("")).toBeUndefined();
+    expect(parseMessageReply("   ")).toBeUndefined();
+    expect(parseMessageReply("not json")).toBeUndefined();
+    // A perm reply is not a message reply — the wire type must match exactly.
+    expect(
+      parseMessageReply(JSON.stringify({ type: PERM_REPLY, id: "ask-1", decision: "allow" })),
+    ).toBeUndefined();
+    // A missing answer field is rejected, not half-trusted.
+    expect(
+      parseMessageReply(JSON.stringify({ type: CHILD_MESSAGE_REPLY, id: "ask-1" })),
+    ).toBeUndefined();
+  });
+});
+
+/**
+ * A `createQuestionChannel` wired with injected timers + an in-memory reply
+ * store, so an ask's round-trip and its fail-closed deadline both drive without
+ * real fs, stdout, or sleep (T-264). `poll`/`fireDeadline` fire the captured
+ * callbacks by hand; `reply` drops a parent answer "file".
+ */
+function fakeAskChannel(): {
+  channel: QuestionChannel;
+  written: string[];
+  reply: (id: string, body: unknown) => void;
+  poll: () => void;
+  fireDeadline: () => void;
+} {
+  const written: string[] = [];
+  const store = new Map<string, string>();
+  let pollCb: (() => void) | undefined;
+  let deadlineCb: (() => void) | undefined;
+  const channel = createQuestionChannel({
+    replyDir: "/unused",
+    write: (line) => {
+      written.push(line);
+    },
+    timeoutMs: 1000,
+    readReply: (id) => {
+      const value = store.get(id);
+      if (value !== undefined) store.delete(id);
+      return value;
+    },
+    schedulePoll: (cb) => {
+      pollCb = cb;
+      return () => {
+        pollCb = undefined;
+      };
+    },
+    scheduleDeadline: (cb) => {
+      deadlineCb = cb;
+      return () => {
+        deadlineCb = undefined;
+      };
+    },
+    nextId: () => "ask-1",
+  });
+  return {
+    channel,
+    written,
+    reply: (id, body) => store.set(id, JSON.stringify(body)),
+    poll: () => pollCb?.(),
+    fireDeadline: () => deadlineCb?.(),
+  };
+}
+
+describe("subagents createQuestionChannel (T-264)", () => {
+  it("writes a jardopi.msg question up and resolves the parent's answer", async () => {
+    const c = fakeAskChannel();
+    const pending = c.channel.ask("which database?");
+    // The child→parent hop is a `jardopi.msg` question line, not a guess.
+    expect(JSON.parse(c.written[0] ?? "")).toEqual({
+      type: CHILD_MESSAGE,
+      id: "ask-1",
+      kind: "question",
+      text: "which database?",
+    });
+    c.reply("ask-1", { type: CHILD_MESSAGE_REPLY, id: "ask-1", answer: "postgres" });
+    c.poll();
+    expect(await pending).toEqual({ resolved: true, answer: "postgres" });
+  });
+
+  it("fails closed (unresolved) when the deadline fires with no answer — never a guess", async () => {
+    const c = fakeAskChannel();
+    const pending = c.channel.ask("which option?");
+    c.fireDeadline();
+    expect(await pending).toEqual({ resolved: false, answer: "" });
+  });
+
+  it("treats an empty/cancelled answer as unresolved (fail closed)", async () => {
+    const c = fakeAskChannel();
+    const pending = c.channel.ask("proceed?");
+    c.reply("ask-1", { type: CHILD_MESSAGE_REPLY, id: "ask-1", answer: "   " });
+    c.poll();
+    expect(await pending).toEqual({ resolved: false, answer: "" });
+  });
+
+  it("ignores a malformed / mismatched reply and keeps waiting until the deadline", async () => {
+    const c = fakeAskChannel();
+    const pending = c.channel.ask("which option?");
+    // Wrong-shaped file: parseMessageReply rejects it, so the poll never settles.
+    c.reply("ask-1", { type: "garbage" });
+    c.poll();
+    // A reply for a different id must not settle THIS ask either.
+    c.reply("ask-1", { type: CHILD_MESSAGE_REPLY, id: "other", answer: "x" });
+    c.poll();
+    c.fireDeadline();
+    expect(await pending).toEqual({ resolved: false, answer: "" });
+  });
+});
+
+describe("subagents autoQuestionChannel (T-264)", () => {
+  it("is absent without the T-105 channel markers (op:ask then fails closed)", () => {
+    expect(autoQuestionChannel({})).toBeUndefined();
+    // Marker set but no reply dir ⇒ still no channel.
+    expect(autoQuestionChannel({ JARDOPI_SUBAGENT_CHANNEL: "1" })).toBeUndefined();
+  });
+
+  it("is present inside a subagent whose parent set up a reply dir", () => {
+    const channel = autoQuestionChannel({
+      JARDOPI_SUBAGENT_CHANNEL: "1",
+      JARDOPI_SUBAGENT_REPLY_DIR: "/tmp/chan-x",
+    });
+    expect(channel).toBeDefined();
+  });
+});
+
+/** testWiring plus an injected child-side ask channel (T-264). */
+function askWiring(askChannel?: QuestionChannel): SubagentWiring {
+  return { ...testWiring(), ...(askChannel === undefined ? {} : { askChannel }) };
+}
+
+/** A QuestionChannel stub that records the questions it was asked. */
+function stubAskChannel(result: AskResult): { channel: QuestionChannel; asked: string[] } {
+  const asked: string[] = [];
+  return {
+    channel: {
+      ask: async (text) => {
+        asked.push(text);
+        return result;
+      },
+    },
+    asked,
+  };
+}
+
+describe("subagents op:ask tool (T-264)", () => {
+  it("routes the question up the channel and returns the parent's answer", async () => {
+    const stub = stubAskChannel({ resolved: true, answer: "use option B" });
+    const h = createHarness();
+    registerSubagents(h.pi, askWiring(stub.channel));
+    const result = await h.callTool("agent", { op: "ask", question: "which option, A or B?" });
+    expect(stub.asked).toEqual(["which option, A or B?"]);
+    expect(result.content[0]?.text).toBe("use option B");
+    expect(result.isError).toBeFalsy();
+  });
+
+  it("fails closed with UNRESOLVED guidance when the parent can't answer — no fabricated guess", async () => {
+    const stub = stubAskChannel({ resolved: false, answer: "" });
+    const h = createHarness();
+    registerSubagents(h.pi, askWiring(stub.channel));
+    const result = await h.callTool("agent", { op: "ask", question: "which option?" });
+    expect(result.content[0]?.text).toContain("UNRESOLVED");
+    expect(result.content[0]?.text).toContain("blocked");
+    expect((result.details as { op: string }).op).toBe("ask");
+  });
+
+  it("fails closed when there is no parent channel (top-level agent, never guesses)", async () => {
+    const h = createHarness();
+    registerSubagents(h.pi, askWiring()); // no ask channel — nobody to escalate to
+    const result = await h.callTool("agent", { op: "ask", question: "which option?" });
+    expect(result.content[0]?.text).toContain("UNRESOLVED");
+    expect(result.content[0]?.text).toContain("ask_user");
+  });
+
+  it("requires a question", async () => {
+    const stub = stubAskChannel({ resolved: true, answer: "x" });
+    const h = createHarness();
+    registerSubagents(h.pi, askWiring(stub.channel));
+    expect((await h.callTool("agent", { op: "ask" })).isError).toBe(true);
+    expect(stub.asked).toEqual([]); // never escalated an empty question
+  });
+});
+
+describe("subagents child prompt ambiguity rule (T-264)", () => {
+  it("teaches op:ask only to a child that actually holds the agent tool", () => {
+    // Delegator: agent survives the allowlist, so the ask-never-assume rule lands.
+    const delegator = buildChildPrompt({
+      name: "boss",
+      description: "",
+      prompt: "lead",
+      delegate: true,
+      tools: ["read", "agent"],
+      spawns: ["reviewer"],
+    });
+    expect(delegator).toContain("AMBIGUITY");
+    expect(delegator).toContain("op:ask");
+    // Leaf child with no agent tool never sees op:ask — it could not call it.
+    const leaf = buildChildPrompt({
+      name: "leaf",
+      description: "",
+      prompt: "edit one line",
+      tools: ["read", "edit"],
+    });
+    expect(leaf).not.toContain("op:ask");
+    expect(leaf).not.toContain("AMBIGUITY");
   });
 });
 
