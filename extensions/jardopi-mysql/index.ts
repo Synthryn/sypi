@@ -40,7 +40,9 @@ import {
 import type { CredentialStore } from "./credentials.ts";
 import { CredentialStoreUnavailableError, keyringStore } from "./credentials.ts";
 import type { ImportedConnection } from "./import.ts";
-import { mergeImport, parseJdbcText, parseWorkbenchXml } from "./import.ts";
+import { mergeImport, parseJdbcText, parseWorkbenchXml, resolveKeyFile } from "./import.ts";
+import type { TunnelAuth } from "./tunnel.ts";
+import { splitSshHost } from "./tunnel.ts";
 import type { QueryOptions, Runner } from "./db.ts";
 import { liveRunner } from "./db.ts";
 import type { Env, GateContext, ParseFn, ParsedStatement, Policy } from "./gate.ts";
@@ -57,8 +59,8 @@ import {
 const SERVICE = "jardopi-mysql";
 
 /** Credential-store account for a connection's optional SSH password, kept
- * distinct from its MySQL password (keyed by the bare connection name). Stored
- * for the future tunnelling path — db.ts connects directly today — so
+ * distinct from its MySQL password (keyed by the bare connection name). Used by
+ * the tunnelling path (tunnel.ts) when the connection carries `ssh:` metadata;
  * the SSH secret, like the SSH metadata, never touches disk. */
 function sshAccount(name: string): string {
   return `${name}#ssh`;
@@ -582,6 +584,10 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
         readonly password: string;
         readonly gate: GateContext;
         readonly costBudgetRows: number | undefined;
+        /** SSH bastion auth when the connection carries `ssh:` metadata —
+         * every runner call must pass this through, or a tunnelled connection
+         * silently degrades to the direct connect that EHOSTUNREACHes. */
+        readonly tunnel: TunnelAuth | undefined;
       }
     | {
         readonly error: string;
@@ -634,6 +640,33 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
         error: `no stored password for '${name}'. A human can set one from /mysql (select it → "${SET_PASSWORD}").`,
       };
     }
+
+    // Tunnel auth for an ssh-carrying connection: split the Workbench-style
+    // `host[:port]`, resolve the key against keyDir, and fetch the optional
+    // keychain SSH password. A store failure here is NOT fatal — key or agent
+    // auth may still carry the tunnel.
+    let tunnel: TunnelAuth | undefined;
+    if (conn.ssh !== undefined) {
+      let sshPassword: string | undefined;
+      try {
+        sshPassword = await store.get(SERVICE, sshAccount(name));
+      } catch {
+        sshPassword = undefined;
+      }
+      const { host: sshHost, port: sshPort } = splitSshHost(conn.ssh.host);
+      const keyPath =
+        conn.ssh.keyFile !== undefined
+          ? resolveKeyFile(conn.ssh.keyFile, config.keyDir, existsSync)
+          : undefined;
+      tunnel = {
+        host: sshHost,
+        ...(sshPort !== undefined ? { port: sshPort } : {}),
+        ...(conn.ssh.user !== undefined ? { user: conn.ssh.user } : {}),
+        ...(keyPath !== undefined ? { keyPath } : {}),
+        ...(sshPassword !== undefined ? { password: sshPassword } : {}),
+      };
+    }
+
     return {
       env,
       conn,
@@ -641,6 +674,7 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
       password,
       gate: { env, schemas: schemasFor(conn) },
       costBudgetRows: settings.settings.costBudgetRows,
+      tunnel,
     };
   }
 
@@ -690,7 +724,7 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
     }
 
     try {
-      const result = await runner(conn, password, sql, options);
+      const result = await runner(conn, password, sql, options, prepared.tunnel);
       audit({ conn: name, op, sql, verdict: "allow", rows: result.rows.length, ms: result.ms });
       const body = JSON.stringify(
         { fields: result.fields, rowCount: result.rows.length, rows: result.rows },
@@ -719,13 +753,20 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
       readonly conn: Connection;
       readonly password: string;
       readonly costBudgetRows: number | undefined;
+      readonly tunnel: TunnelAuth | undefined;
     },
     sql: string,
   ): Promise<string | undefined> {
     const budget = prepared.costBudgetRows;
     if (budget === undefined || budget <= 0) return undefined;
     try {
-      const result = await runner(prepared.conn, prepared.password, `EXPLAIN ${sql}`, {});
+      const result = await runner(
+        prepared.conn,
+        prepared.password,
+        `EXPLAIN ${sql}`,
+        {},
+        prepared.tunnel,
+      );
       const ceiling = explainRowCeiling(result.rows);
       // rowProduct (the join total), not the largest single step, is the figure
       // gated: a 1000x1000 join estimates ~1M examined while every step is small.
@@ -784,7 +825,7 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
     }
     const explainSql = analyze ? `EXPLAIN ANALYZE ${sql}` : `EXPLAIN FORMAT=TREE ${sql}`;
     try {
-      const result = await runner(conn, password, explainSql, options);
+      const result = await runner(conn, password, explainSql, options, prepared.tunnel);
       const tree = renderCostTree(parseExplainTree(extractPlanText(result.rows)), {
         analyze,
         conn: name,
@@ -810,7 +851,13 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
       };
     }
     try {
-      const result = await runner(prepared.conn, prepared.password, "SHOW DATABASES", {});
+      const result = await runner(
+        prepared.conn,
+        prepared.password,
+        "SHOW DATABASES",
+        {},
+        prepared.tunnel,
+      );
       const dbs: string[] = [];
       for (const row of result.rows) {
         if (typeof row !== "object" || row === null) continue;
@@ -1029,11 +1076,21 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
   // native `ctx.ui.input`/`ctx.ui.confirm`; those are security chrome, not board
   // rendering, and the model cannot answer them.
 
+  /** Session cache for hasPassword: one OS-keyring round-trip per connection
+   * per session, not per board paint — the serial keychain reads were what made
+   * `/mysql` slow to open. Updated by the set/remove flows; a transient store
+   * failure is never cached. */
+  const pwCache = new Map<string, boolean>();
+
   /** Is a password stored for this connection? Never throws — a broken store
    * shows as "no password" here and is diagnosed properly on use. */
   async function hasPassword(name: string): Promise<boolean> {
+    const cached = pwCache.get(name);
+    if (cached !== undefined) return cached;
     try {
-      return (await store.get(SERVICE, name)) !== undefined;
+      const has = (await store.get(SERVICE, name)) !== undefined;
+      pwCache.set(name, has);
+      return has;
     } catch {
       return false;
     }
@@ -1059,9 +1116,14 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
       const config = loadConfig(c);
       if (config === undefined) return;
       const entries = Object.entries(config.connections ?? {});
-      const connections: { readonly value: string; readonly label: string }[] = [];
-      for (const [name, conn] of entries)
-        connections.push({ value: name, label: await connectionLabel(name, conn) });
+      // Labels in parallel: each needs a keyring lookup, and running them
+      // serially made the board's first paint crawl on multi-connection setups.
+      const connections: { readonly value: string; readonly label: string }[] = await Promise.all(
+        entries.map(async ([name, conn]) => ({
+          value: name,
+          label: await connectionLabel(name, conn),
+        })),
+      );
 
       const rows = mainBoardRows(connections, {
         hasProd: entries.some(([n]) => envOf(n) === "prod"),
@@ -1145,6 +1207,7 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
           }
           try {
             await store.set(SERVICE, name, password);
+            pwCache.set(name, true);
             c.ui.notify(`Password stored for ${name}.`, "info");
           } catch (error) {
             c.ui.notify(error instanceof Error ? error.message : String(error), "error");
@@ -1176,6 +1239,7 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
           const connections = { ...config.connections };
           delete connections[name];
           writeConfig({ ...config, connections });
+          pwCache.delete(name);
           try {
             await store.delete(SERVICE, name);
             // Best-effort: drop the SSH password too, if one was ever stored.
@@ -1310,6 +1374,7 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
 
     try {
       await store.set(SERVICE, name, password);
+      pwCache.set(name, true);
       if (sshPassword !== undefined) await store.set(SERVICE, sshAccount(name), sshPassword);
     } catch (error) {
       return c.ui.notify(error instanceof Error ? error.message : String(error), "error");
@@ -1438,6 +1503,7 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
       if (password === undefined || password === "") continue;
       try {
         await store.set(SERVICE, name, password);
+        pwCache.set(name, true);
         stored += 1;
       } catch {
         pwFailures.push(name);
@@ -1460,7 +1526,7 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
     const prepared = await prepare(name);
     if ("error" in prepared) return c.ui.notify(prepared.error, "error");
     try {
-      await runner(prepared.conn, prepared.password, "SELECT 1", {});
+      await runner(prepared.conn, prepared.password, "SELECT 1", {}, prepared.tunnel);
       c.ui.notify(`'${name}' OK.`, "info");
     } catch (error) {
       c.ui.notify(
@@ -1476,7 +1542,13 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
     if ("error" in prepared) return c.ui.notify(prepared.error, "error");
     let names: string[];
     try {
-      const result = await runner(prepared.conn, prepared.password, "SHOW TABLES", {});
+      const result = await runner(
+        prepared.conn,
+        prepared.password,
+        "SHOW TABLES",
+        {},
+        prepared.tunnel,
+      );
       names = result.rows
         .map((r) => (typeof r === "object" && r !== null ? Object.values(r)[0] : undefined))
         .filter((v): v is string => typeof v === "string");

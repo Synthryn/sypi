@@ -22,12 +22,23 @@
  * from one call into the next.
  */
 import type { Connection } from "./config.ts";
+import type { Tunnel, TunnelAuth } from "./tunnel.ts";
+import { liveTunnel } from "./tunnel.ts";
 
 /** Hard ceilings the agent cannot exceed, whatever it passes in. */
 export const MAX_ROW_LIMIT = 10_000;
 export const MAX_TIMEOUT_MS = 120_000;
 export const DEFAULT_ROW_LIMIT = 1000;
 export const DEFAULT_TIMEOUT_MS = 30_000;
+/**
+ * TCP connect timeout, deliberately SEPARATE from (and much shorter than) the
+ * query timeout: the query cap protects a long-running SELECT, but an
+ * unreachable/filtered host should fail in seconds, not freeze `/mysql` flows
+ * for the full 30s query budget.
+ */
+export const CONNECT_TIMEOUT_MS = 5_000;
+/** SSH handshake budget for the tunnelled path (auth + key exchange). */
+export const SSH_READY_TIMEOUT_MS = 10_000;
 
 export type QueryOptions = {
   readonly rowLimit?: number | undefined;
@@ -40,12 +51,15 @@ export type QueryResult = {
   readonly ms: number;
 };
 
-/** Executes gated SQL. Injectable so tests never open a socket. */
+/** Executes gated SQL. Injectable so tests never open a socket. `tunnel`
+ * (assembled by `prepare()` from the connection's `ssh:` metadata) routes the
+ * connection through the bastion instead of connecting directly. */
 export type Runner = (
   conn: Connection,
   password: string,
   sql: string,
   options: QueryOptions,
+  tunnel?: TunnelAuth | undefined,
 ) => Promise<QueryResult>;
 
 /** Clamp a caller-supplied limit into the permitted range. */
@@ -91,25 +105,44 @@ function fieldNames(fields: unknown): string[] {
   });
 }
 
-/** The real runner. Opens one connection, runs one gated statement, rolls back. */
-export const liveRunner: Runner = async (conn, password, sql, options) => {
+/** The real runner. Opens one connection, runs one gated statement, rolls back.
+ * With `tunnel` set, the socket is an SSH-forwarded stream (one tunnel per
+ * query, torn down with the connection — same no-pooling rule). */
+export const liveRunner: Runner = async (conn, password, sql, options, tunnel) => {
   const mysql = await loadMysql2();
   const rowLimit = clampRowLimit(options.rowLimit);
   const timeoutMs = clampTimeout(options.timeoutMs);
 
-  const connection = await mysql.createConnection({
-    host: conn.host,
-    port: conn.port,
-    user: conn.user,
-    password,
-    // A schema-less connection selects no default database — the mysql2
-    // `database` field is omitted entirely, not sent empty.
-    ...(conn.schema !== undefined ? { database: conn.schema } : {}),
-    // Security control, not a preference — see the file header.
-    multipleStatements: false,
-    connectTimeout: timeoutMs,
-    dateStrings: true,
-  });
+  let openTunnel: Tunnel | undefined;
+  if (tunnel !== undefined) {
+    openTunnel = await liveTunnel(
+      tunnel,
+      { host: conn.host, port: conn.port },
+      SSH_READY_TIMEOUT_MS,
+    );
+  }
+
+  let connection: Mysql2Connection;
+  try {
+    connection = await mysql.createConnection({
+      host: conn.host,
+      port: conn.port,
+      user: conn.user,
+      password,
+      // A schema-less connection selects no default database — the mysql2
+      // `database` field is omitted entirely, not sent empty.
+      ...(conn.schema !== undefined ? { database: conn.schema } : {}),
+      // Security control, not a preference — see the file header.
+      multipleStatements: false,
+      connectTimeout: CONNECT_TIMEOUT_MS,
+      dateStrings: true,
+      // The forwarded SSH stream replaces the direct socket entirely.
+      ...(openTunnel !== undefined ? { stream: openTunnel.stream } : {}),
+    });
+  } catch (error) {
+    openTunnel?.close();
+    throw error;
+  }
 
   const started = Date.now();
   try {
@@ -131,5 +164,6 @@ export const liveRunner: Runner = async (conn, password, sql, options) => {
     } catch {
       connection.destroy();
     }
+    openTunnel?.close();
   }
 };

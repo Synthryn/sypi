@@ -24,9 +24,9 @@ import type { Env, Policy } from "./gate.ts";
 /**
  * SSH tunnel metadata, populated by the import flow from a MySQL
  * Workbench export. It is NOT a secret — `keyFile` is a path on disk, never a
- * key — and it is NOT yet used by `db.ts`, which always connects directly: the
- * import flow records it (and resolves `keyFile` against the configured
- * `keyDir`) so the information is preserved for a future tunnelling path.
+ * key. When present, every connection is routed through the bastion via
+ * tunnel.ts (host-key-verified against known_hosts, fail closed); the import
+ * flow resolves `keyFile` against the configured `keyDir`.
  */
 const SshSchema = Type.Object({
   host: Type.String({ minLength: 1 }),

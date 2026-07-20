@@ -7,6 +7,7 @@
  * would have shipped. If one of these starts failing after a dependency bump,
  * the gate is broken — do not relax the test.
  */
+import { createHmac, randomBytes } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -68,6 +69,8 @@ import jardopiMysql, {
   UNLOCK,
 } from "./index.ts";
 import type { ImportedConnection } from "./import.ts";
+import type { TunnelAuth } from "./tunnel.ts";
+import { hostKeyStatus, splitSshHost } from "./tunnel.ts";
 import {
   mergeImport,
   parseJdbcText,
@@ -2784,5 +2787,108 @@ describe("profile.mysql settings", () => {
     await h.callTool("mysql", { op: "query", conn: "dev-a", sql: "SELECT 1" });
     await h.callTool("mysql", { op: "query", conn: "dev-a", sql: "SELECT 1" });
     expect(h.notifications.filter((n) => n.level === "warning").length).toBe(1);
+  });
+});
+
+// ── tunnel: host parsing, known_hosts verification, prepare() threading ──────
+
+describe("tunnel: splitSshHost", () => {
+  it("splits a Workbench host:port and leaves bare hosts alone", () => {
+    expect(splitSshHost("bastion.example.com:2222")).toEqual({
+      host: "bastion.example.com",
+      port: 2222,
+    });
+    expect(splitSshHost("bastion.example.com")).toEqual({ host: "bastion.example.com" });
+  });
+
+  it("never misreads an IPv6 literal tail or an out-of-range port", () => {
+    expect(splitSshHost("::1")).toEqual({ host: "::1" });
+    expect(splitSshHost("fe80::1:22")).toEqual({ host: "fe80::1:22" });
+    expect(splitSshHost("host:99999")).toEqual({ host: "host:99999" });
+  });
+});
+
+/** A fake ed25519-style blob: uint32 type length + type + payload. */
+function sshKeyBlob(type: string, payload: string): Buffer {
+  const t = Buffer.from(type, "latin1");
+  const head = Buffer.alloc(4);
+  head.writeUInt32BE(t.length, 0);
+  return Buffer.concat([head, t, Buffer.from(payload)]);
+}
+
+describe("tunnel: hostKeyStatus", () => {
+  const key = sshKeyBlob("ssh-ed25519", "the-key");
+  const line = `bastion.example.com ssh-ed25519 ${key.toString("base64")}`;
+
+  it("matches a plain entry (case-insensitive host)", () => {
+    expect(hostKeyStatus(line, "Bastion.Example.Com", 22, key)).toBe("match");
+  });
+
+  it("matches a [host]:port entry for a non-22 port", () => {
+    const content = `[bastion.example.com]:2222 ssh-ed25519 ${key.toString("base64")}`;
+    expect(hostKeyStatus(content, "bastion.example.com", 2222, key)).toBe("match");
+    expect(hostKeyStatus(content, "bastion.example.com", 22, key)).toBe("absent");
+  });
+
+  it("matches a |1| hashed entry", () => {
+    const salt = randomBytes(20);
+    const digest = createHmac("sha1", salt).update("bastion.example.com").digest("base64");
+    const content = `|1|${salt.toString("base64")}|${digest} ssh-ed25519 ${key.toString("base64")}`;
+    expect(hostKeyStatus(content, "bastion.example.com", 22, key)).toBe("match");
+    expect(hostKeyStatus(content, "other.example.com", 22, key)).toBe("absent");
+  });
+
+  it("reports a DIFFERENT stored key as mismatch, an unknown host as absent", () => {
+    const other = sshKeyBlob("ssh-ed25519", "an-entirely-different-key");
+    expect(hostKeyStatus(line, "bastion.example.com", 22, other)).toBe("mismatch");
+    expect(hostKeyStatus("", "bastion.example.com", 22, key)).toBe("absent");
+  });
+
+  it("treats a @revoked matching key as mismatch and skips @cert-authority lines", () => {
+    expect(hostKeyStatus(`@revoked ${line}`, "bastion.example.com", 22, key)).toBe("mismatch");
+    expect(hostKeyStatus(`@cert-authority ${line}`, "bastion.example.com", 22, key)).toBe("absent");
+  });
+});
+
+describe("tunnel: prepare() threads ssh auth to the runner", () => {
+  const config: Config = {
+    connections: {
+      "dev-tun": {
+        host: "10.0.0.5",
+        port: 3306,
+        user: "u",
+        schema: "s",
+        ssh: { host: "bastion.example.com:2222", user: "ec2-user" },
+      },
+      "dev-direct": { host: "db.local", port: 3306, user: "u", schema: "s" },
+    },
+  };
+
+  it("passes TunnelAuth (split host/port, keychain ssh password) for an ssh connection", async () => {
+    const seen: (TunnelAuth | undefined)[] = [];
+    const runner: Runner = (_c, _p, _sql, _o, tunnel): Promise<QueryResult> => {
+      seen.push(tunnel);
+      return Promise.resolve(emptyResult);
+    };
+    const h = setup({
+      config,
+      runner,
+      store: fakeStore({ "dev-tun": "pw", "dev-tun#ssh": "ssh-pw" }),
+    });
+    await h.callTool("mysql", { op: "query", conn: "dev-tun", sql: "SELECT 1" });
+    expect(seen).toEqual([
+      { host: "bastion.example.com", port: 2222, user: "ec2-user", password: "ssh-pw" },
+    ]);
+  });
+
+  it("passes no tunnel for a direct connection", async () => {
+    const seen: (TunnelAuth | undefined)[] = [];
+    const runner: Runner = (_c, _p, _sql, _o, tunnel): Promise<QueryResult> => {
+      seen.push(tunnel);
+      return Promise.resolve(emptyResult);
+    };
+    const h = setup({ config, runner, store: fakeStore({ "dev-direct": "pw" }) });
+    await h.callTool("mysql", { op: "query", conn: "dev-direct", sql: "SELECT 1" });
+    expect(seen).toEqual([undefined]);
   });
 });
