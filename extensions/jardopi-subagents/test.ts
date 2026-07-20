@@ -765,7 +765,13 @@ describe("subagents roster", () => {
     });
     // least privilege: Git Glue shell+git only; Codebase Search read-only
     expect(preset.roles["git-glue"].tools).toEqual(["bash"]);
-    expect(preset.roles["codebase-search"].tools).toEqual(["read", "grep", "find"]);
+    expect(preset.roles["codebase-search"].tools).toEqual([
+      "read",
+      "grep",
+      "find",
+      "fff",
+      "codegraph",
+    ]);
     // reviewer never max
     expect(preset.roles.reviewer.model.effort).not.toBe("max");
   });
@@ -1108,7 +1114,24 @@ const PARITY: Record<string, AgentDef> = {
     name: "general",
     description: "Answer, investigate, or change code — the everyday default for work and personal",
     tools: {
-      base: ["read", "grep", "find", "ls", "bash", "edit", "write", "web", "tasks"],
+      base: [
+        "read",
+        "grep",
+        "find",
+        "ls",
+        "bash",
+        "edit",
+        "write",
+        "web",
+        "tasks",
+        "fff",
+        "code_intel",
+        "codegraph",
+        "ast_edit",
+        "memory",
+        "scratch",
+        "apply_patch",
+      ],
       work: [
         "read",
         "grep",
@@ -1119,8 +1142,17 @@ const PARITY: Record<string, AgentDef> = {
         "write",
         "web",
         "tasks",
+        "fff",
+        "code_intel",
+        "codegraph",
+        "ast_edit",
+        "memory",
+        "scratch",
+        "apply_patch",
         "atlassian",
         "mysql",
+        "swagger",
+        "netpeek",
       ],
     },
     model: "openai-codex/gpt-5.6-terra",
@@ -1142,7 +1174,10 @@ const PARITY: Record<string, AgentDef> = {
   orchestrator: {
     name: "orchestrator",
     description: "Coordinate a multi-step job by delegating the pieces to other agents",
-    tools: ["read", "grep", "find", "agent"],
+    tools: {
+      base: ["read", "grep", "find", "agent", "tasks", "memory"],
+      work: ["read", "grep", "find", "agent", "tasks", "memory", "atlassian"],
+    },
     delegate: true,
     spawns: [
       "general",
@@ -1186,7 +1221,7 @@ const PARITY: Record<string, AgentDef> = {
   planner: {
     name: "planner",
     description: "Break a hard or multi-step task into an ordered plan before building",
-    tools: ["read", "grep", "find", "ls"],
+    tools: ["read", "grep", "find", "ls", "codegraph", "fff"],
     model: "kimi-coding/k3",
     prompt:
       "Role: planner — decompose task into ordered steps. Read-only. Use before hard/multi-step work. Not for doing the work (→ execution).\n" +
@@ -1207,7 +1242,19 @@ const PARITY: Record<string, AgentDef> = {
   execution: {
     name: "execution",
     description: "Build or change code end-to-end — the default for most implementation work",
-    tools: ["read", "grep", "find", "ls", "edit", "write", "bash"],
+    tools: [
+      "read",
+      "grep",
+      "find",
+      "ls",
+      "edit",
+      "write",
+      "bash",
+      "code_intel",
+      "ast_edit",
+      "fff",
+      "apply_patch",
+    ],
     model: "xai/grok-4.5",
     prompt:
       "Role: executor — general implementation, majority of tasks, end-to-end. Not for pure planning (→ planner) or hardest specialist work (→ deep-*).\n" +
@@ -1227,7 +1274,19 @@ const PARITY: Record<string, AgentDef> = {
   "deep-frontend": {
     name: "deep-frontend",
     description: "Hard UI work where layout, design fidelity, or interaction really matters",
-    tools: ["read", "grep", "find", "ls", "edit", "write", "bash"],
+    tools: [
+      "read",
+      "grep",
+      "find",
+      "ls",
+      "edit",
+      "write",
+      "bash",
+      "code_intel",
+      "ast_edit",
+      "fff",
+      "apply_patch",
+    ],
     model: "kimi-coding/k3",
     prompt:
       "Role: frontend specialist, hard UI only. Not for routine UI (→ execution).\n" +
@@ -1248,7 +1307,38 @@ const PARITY: Record<string, AgentDef> = {
   "deep-backend": {
     name: "deep-backend",
     description: "Hard backend work with tricky invariants or a wide blast radius",
-    tools: ["read", "grep", "find", "ls", "edit", "write", "bash"],
+    tools: {
+      base: [
+        "read",
+        "grep",
+        "find",
+        "ls",
+        "edit",
+        "write",
+        "bash",
+        "code_intel",
+        "ast_edit",
+        "fff",
+        "apply_patch",
+        "debug",
+      ],
+      work: [
+        "read",
+        "grep",
+        "find",
+        "ls",
+        "edit",
+        "write",
+        "bash",
+        "code_intel",
+        "ast_edit",
+        "fff",
+        "apply_patch",
+        "debug",
+        "mysql",
+        "swagger",
+      ],
+    },
     model: "kimi-coding/k3",
     prompt:
       "Role: backend specialist, really-hard tier only. Not for routine backend (→ execution).\n" +
@@ -1269,7 +1359,7 @@ const PARITY: Record<string, AgentDef> = {
     name: "reviewer",
     description:
       "Cross-vendor review gate — run before merging a diff to catch what the author missed",
-    tools: ["read", "grep", "find"],
+    tools: ["read", "grep", "find", "bash", "slop", "code_intel"],
     model: "anthropic/claude-sonnet-5",
     prompt:
       "Role: reviewer — cross-vendor quality gate. A false approval costs 10-100x a false rejection; you are the gate, not a helpful assistant. Read-only.\n" +
@@ -1294,7 +1384,7 @@ const PARITY: Record<string, AgentDef> = {
   quick: {
     name: "quick",
     description: "Make one small, obvious edit — a one-liner or trivial fix",
-    tools: ["read", "edit"],
+    tools: ["read", "edit", "apply_patch"],
     model: "openai-codex/gpt-5.6-luna",
     prompt:
       "Role: quick editor — one small edit, done. Use for one-liners and trivial fixes. Not for multi-file or refactors (→ bulk/execution).\n" +
@@ -1315,7 +1405,18 @@ const PARITY: Record<string, AgentDef> = {
   bulk: {
     name: "bulk",
     description: "Apply one repetitive pattern across many files — scaffolds, boilerplate, renames",
-    tools: ["read", "grep", "find", "ls", "edit", "write", "bash"],
+    tools: [
+      "read",
+      "grep",
+      "find",
+      "ls",
+      "edit",
+      "write",
+      "bash",
+      "ast_edit",
+      "fff",
+      "apply_patch",
+    ],
     model: "xai/grok-4.5",
     effort: "low",
     prompt:
@@ -1335,7 +1436,7 @@ const PARITY: Record<string, AgentDef> = {
   "codebase-search": {
     name: "codebase-search",
     description: "Find where something lives in the code — locate a symbol, file, or definition",
-    tools: ["read", "grep", "find"],
+    tools: ["read", "grep", "find", "fff", "codegraph"],
     model: "openai-codex/gpt-5.6-luna",
     prompt:
       "Role: codebase search — leaf lookups: where is X, what does Y do, symbol trace. Not for analysis or judgement (→ repo-analyst).\n" +
@@ -1356,7 +1457,7 @@ const PARITY: Record<string, AgentDef> = {
     name: "repo-analyst",
     description:
       "Reason across the whole codebase — architecture and data-flow questions spanning files",
-    tools: ["read", "grep", "find", "ls"],
+    tools: ["read", "grep", "find", "ls", "codegraph", "fff", "code_intel"],
     model: "kimi-coding/k3",
     prompt:
       "Role: repo analyst — whole-codebase reasoning, long-context. Read-only. Use for architecture / data-flow questions spanning many files. Not for leaf lookups (→ codebase-search).\n" +
@@ -1377,7 +1478,7 @@ const PARITY: Record<string, AgentDef> = {
   "docs-research": {
     name: "docs-research",
     description: "Look up external docs or web info the codebase itself can't answer",
-    tools: ["read", "web"],
+    tools: ["read", "web", "swagger"],
     model: "openai-codex/gpt-5.6-luna",
     prompt:
       "Role: docs/web research. Use when the answer depends on current or external info; answer from context when it doesn't. Not for codebase questions (→ codebase-search).\n" +
@@ -1398,7 +1499,7 @@ const PARITY: Record<string, AgentDef> = {
     name: "debug-oracle",
     description:
       "Last-resort deep debugging for a stubborn bug — expensive, use when other agents fail",
-    tools: ["read", "grep", "find", "bash"],
+    tools: ["read", "grep", "find", "bash", "debug", "code_intel", "codegraph", "netpeek"],
     model: "anthropic/claude-opus-4-8",
     prompt:
       "Role: debug oracle — escalation of last resort. May run in parallel with a second-vendor oracle to compare answers.\n" +
@@ -2816,7 +2917,24 @@ describe("rewriteToolsFrontmatter", () => {
     const out = rewriteToolsFrontmatter(text, "work", ["read", "web"]);
     if (out === undefined) throw new Error("expected a rewrite");
     expect(parseOutTools(out, "general")).toEqual({
-      base: ["read", "grep", "find", "ls", "bash", "edit", "write", "web", "tasks"], // untouched
+      base: [
+        "read",
+        "grep",
+        "find",
+        "ls",
+        "bash",
+        "edit",
+        "write",
+        "web",
+        "tasks",
+        "fff",
+        "code_intel",
+        "codegraph",
+        "ast_edit",
+        "memory",
+        "scratch",
+        "apply_patch",
+      ], // untouched
       work: ["read", "web"],
     });
     expect(fmBody(out)).toBe(fmBody(text)); // body + closing delimiter identical
@@ -2838,8 +2956,17 @@ describe("rewriteToolsFrontmatter", () => {
       "write",
       "web",
       "tasks",
+      "fff",
+      "code_intel",
+      "codegraph",
+      "ast_edit",
+      "memory",
+      "scratch",
+      "apply_patch",
       "atlassian",
       "mysql",
+      "swagger",
+      "netpeek",
     ]); // work key preserved
   });
 
@@ -2932,6 +3059,13 @@ describe("editRole tools row", () => {
       "write",
       "web",
       "tasks",
+      "fff",
+      "code_intel",
+      "codegraph",
+      "ast_edit",
+      "memory",
+      "scratch",
+      "apply_patch",
     ]);
     expect(marked).toEqual(["general.md"]);
     expect(h.notifications.some((n) => n.message.includes("general tools -> read, web"))).toBe(
@@ -2976,7 +3110,7 @@ describe("editRole tools row", () => {
     const h = createHarness();
     seedRoster();
     const { editor } = toolsEditor({
-      pickTools: async () => save(["read"]), // quick.md ships read, edit — this is a real change
+      pickTools: async () => save(["read"]), // quick.md ships read, edit, apply_patch — a real change
       markEdited: markRosterFileEdited,
     });
     h.queueSelect("tools");
@@ -3056,12 +3190,14 @@ describe("editRole tools row", () => {
     expect(scopes[1]).toMatchObject({ profile: "personal", editingBase: true });
     const parsed = parseAgentDef(readFileSync(join(rosterDir(), "quick.md"), "utf8"), "quick");
     // A flat def stays flat and the removal applies to EVERY profile.
-    expect(parsed.tools).toEqual(["read"]);
-    expect(resolveTools(parsed.tools, "work")).toEqual(["read"]);
+    expect(parsed.tools).toEqual(["read", "apply_patch"]);
+    expect(resolveTools(parsed.tools, "work")).toEqual(["read", "apply_patch"]);
     expect(marked).toEqual(["quick.md"]);
-    expect(h.notifications.some((n) => n.message.includes("quick tools -> read (base list)"))).toBe(
-      true,
-    );
+    expect(
+      h.notifications.some((n) =>
+        n.message.includes("quick tools -> read, apply_patch (base list)"),
+      ),
+    ).toBe(true);
   });
 
   it("cancelling the pane writes nothing", async () => {
@@ -4261,8 +4397,15 @@ describe("delegate gate over the real roster", () => {
       "write",
       "web",
       "tasks",
+      "fff",
+      "code_intel",
+      "codegraph",
+      "ast_edit",
+      "memory",
+      "scratch",
+      "apply_patch",
     ]);
-    // Work profile adds the work integrations (atlassian + mysql).
+    // Work profile adds the work integrations (atlassian, mysql, swagger, netpeek).
     expect(toolsOf(childArgs(general, "work"))).toEqual([
       "read",
       "grep",
@@ -4273,8 +4416,17 @@ describe("delegate gate over the real roster", () => {
       "write",
       "web",
       "tasks",
+      "fff",
+      "code_intel",
+      "codegraph",
+      "ast_edit",
+      "memory",
+      "scratch",
+      "apply_patch",
       "atlassian",
       "mysql",
+      "swagger",
+      "netpeek",
     ]);
     // Delegation stays gated — `agent` never survives in a non-delegate allowlist.
     expect(toolsOf(childArgs(general, "work"))).not.toContain("agent");

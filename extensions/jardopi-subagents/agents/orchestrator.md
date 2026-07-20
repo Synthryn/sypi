@@ -2,7 +2,9 @@
 name: orchestrator
 description: "Coordinate a multi-step job by delegating the pieces to other agents"
 delegate: true
-tools: read, grep, find, agent
+tools:
+  base: read, grep, find, agent, tasks, memory
+  work: read, grep, find, agent, tasks, memory, atlassian
 spawns: general, planner, execution, deep-frontend, deep-backend, reviewer, quick, bulk, codebase-search, repo-analyst, docs-research, debug-oracle, git-glue
 effort: high
 model: openai-codex/gpt-5.6-terra@medium

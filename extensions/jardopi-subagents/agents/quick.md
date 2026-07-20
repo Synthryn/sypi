@@ -1,7 +1,7 @@
 ---
 name: quick
 description: "Make one small, obvious edit — a one-liner or trivial fix"
-tools: read, edit
+tools: read, edit, apply_patch
 effort: low
 model: openai-codex/gpt-5.6-luna@low
 fallback:

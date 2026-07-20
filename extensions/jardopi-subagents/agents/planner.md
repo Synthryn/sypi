@@ -1,7 +1,7 @@
 ---
 name: planner
 description: "Break a hard or multi-step task into an ordered plan before building"
-tools: read, grep, find, ls
+tools: read, grep, find, ls, codegraph, fff
 effort: high
 model: kimi-coding/k3@xhigh
 fallback:

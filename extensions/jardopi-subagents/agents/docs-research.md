@@ -1,7 +1,7 @@
 ---
 name: docs-research
 description: "Look up external docs or web info the codebase itself can't answer"
-tools: read, web
+tools: read, web, swagger
 effort: medium
 model: openai-codex/gpt-5.6-luna@low
 fallback:

@@ -1,7 +1,7 @@
 ---
 name: reviewer
 description: "Cross-vendor review gate — run before merging a diff to catch what the author missed"
-tools: read, grep, find
+tools: read, grep, find, bash, slop, code_intel
 effort: high
 model: anthropic/claude-sonnet-5@medium
 fallback:

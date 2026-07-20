@@ -1,7 +1,7 @@
 ---
 name: bulk
 description: "Apply one repetitive pattern across many files — scaffolds, boilerplate, renames"
-tools: read, grep, find, ls, edit, write, bash
+tools: read, grep, find, ls, edit, write, bash, ast_edit, fff, apply_patch
 model: xai/grok-4.5@low
 fallback:
   - minimax/MiniMax-M3

@@ -1,7 +1,7 @@
 ---
 name: debug-oracle
 description: "Last-resort deep debugging for a stubborn bug — expensive, use when other agents fail"
-tools: read, grep, find, bash
+tools: read, grep, find, bash, debug, code_intel, codegraph, netpeek
 effort: max
 model: anthropic/claude-opus-4-8@max
 fallback:
