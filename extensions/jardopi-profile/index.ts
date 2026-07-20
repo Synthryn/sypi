@@ -348,6 +348,11 @@ export function buildEditorRows(
   return [
     { value: "use", label: "use", description: `switch to "${profile.name}" and reload` },
     {
+      value: "explain",
+      label: "explain",
+      description: "plain-language rundown of what this profile's settings do",
+    },
+    {
       value: "extensions",
       label: "extensions ",
       description: gateCounts(profile.extensions, gateable),
@@ -602,8 +607,8 @@ function resetDomain(
   renameSync(target, backup);
   if (domain === "profile") {
     // Owned seed: a custom (unseeded) profile resets to an empty body = pure
-    // defaults; a bundled one keeps its baseline (e.g. personal→permissions).
-    writeProfile({ name, ...SEED_PROFILES[name] });
+    // defaults; a bundled one (personal/work or a preset) keeps its baseline.
+    writeProfile({ name, ...bundledProfileBody(name) });
     ctx.ui.notify(`reset: ${label} backed up to ${backup} — re-seeded now`, "info");
     return true;
   }
@@ -721,6 +726,9 @@ async function editDomain(
       return inputField(ctx, name, "theme", "maple", profile.theme);
     case "inclean":
       return pickIncleanFiller(ctx, name, incleanFillerEnabled(profile));
+    case "explain":
+      ctx.ui.notify(renderExplain(name, profile), "info");
+      return false;
     case "reset":
       return resetToDefaults(name, ctx);
     default:
@@ -776,6 +784,14 @@ export function seedProfiles(): void {
     if (existsSync(profilePath(name))) continue;
     writeProfile({ name, ...body });
   }
+  // Presets (T-253) are seeded as ordinary profiles so they are swappable via
+  // the picker or `/profile <name>`. Same never-destructive guard: a user's
+  // edited preset profile is left untouched. `/profile preset <name>`
+  // re-materializes the pristine bundle on demand.
+  for (const [name, preset] of Object.entries(PRESETS)) {
+    if (existsSync(profilePath(name))) continue;
+    writeProfile({ name, ...preset.body });
+  }
   // Set the active profile only on a GENUINE first run: activeProfile unset AND
   // no state.json on disk. A present-but-unreadable state.json (torn write,
   // corruption) must never be "seeded" over — that was the T-161 silent
@@ -792,6 +808,313 @@ export function seedProfiles(): void {
  *  surfaces it once per session. */
 export function stateUnreadable(): boolean {
   return readState().activeProfile === undefined && existsSync(join(jardopiHome(), "state.json"));
+}
+
+// ── presets + explain (T-253) ────────────────────────────────────────────────
+
+/**
+ * A named preset: a whole-profile body tuned for a task class, plus a one-line
+ * plain summary. Presets deliberately tune BEHAVIOR only (thinking effort,
+ * memory growth, compaction, observability) — never identity (permissions,
+ * model, theme, extension/skill gates), which is per-machine and user-owned, so
+ * a preset is safe to swap onto any machine without clobbering local choices.
+ */
+interface Preset {
+  summary: string;
+  body: Omit<Profile, "name">;
+}
+
+/**
+ * The bundled presets. Each is a coherent config set the user swaps in as a
+ * whole profile rather than fiddling per key. These are the substrate the
+ * night/autonomy toggles snap into (T-253).
+ */
+const PRESETS: Record<string, Preset> = {
+  lean: {
+    summary: "fast + cheap: low effort, aggressive compaction, filler stripped",
+    body: {
+      effort: "low",
+      compaction: { autoCompact: true, truncateToolResults: true },
+      inclean: { filler: true },
+    },
+  },
+  full: {
+    summary: "max capability: high effort, memory + segments + tempo + billing on",
+    body: {
+      effort: "high",
+      memory: { autoCapture: true, dream: true, reSearch: true },
+      compaction: { autoCompact: true, segments: true },
+      statusline: { tempo: true },
+      cacheAttribution: true,
+    },
+  },
+  paranoid: {
+    summary: "cautious: nothing automatic, everything observable",
+    body: {
+      effort: "medium",
+      memory: { autoCapture: false, dream: false, reSearch: false },
+      compaction: { autoCompact: false, truncateToolResults: false },
+      statusline: { tempo: true },
+      cacheAttribution: true,
+    },
+  },
+};
+
+/** Preset names (sorted) — the values `/profile preset <name>` accepts. */
+export function presetNames(): string[] {
+  return Object.keys(PRESETS).toSorted();
+}
+
+/**
+ * Bundled body for a profile name: a preset's body, else a personal/work seed,
+ * else an empty body (a plain custom profile resets to pure defaults). Used by
+ * both seeding and the reset escape hatch so a preset resets to its bundle.
+ */
+export function bundledProfileBody(name: string): Omit<Profile, "name"> {
+  return PRESETS[name]?.body ?? SEED_PROFILES[name] ?? {};
+}
+
+/** Canonical JSON (recursively key-sorted) for order-insensitive equality. */
+function canonicalJson(value: unknown): string {
+  if (value === null || typeof value !== "object") return JSON.stringify(value) ?? "null";
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
+  const record = value as Record<string, unknown>;
+  const keys = Object.keys(record).toSorted();
+  return `{${keys.map((key) => `${JSON.stringify(key)}:${canonicalJson(record[key])}`).join(",")}}`;
+}
+
+/**
+ * Apply a preset: (re)materialize its bundle as its own profile, then switch to
+ * it. A pristine or absent target is written straight through; an *edited*
+ * preset profile is only overwritten after an explicit confirm (never silently
+ * clobber a user's edits).
+ */
+async function applyPreset(name: string, ctx: ExtensionCommandContext): Promise<void> {
+  const preset = PRESETS[name];
+  if (preset === undefined) {
+    ctx.ui.notify(`unknown preset "${name}" — available: ${presetNames().join(", ")}`, "error");
+    return;
+  }
+  const materialized: Profile = { name, ...preset.body };
+  const existing = readProfile(name);
+  if (existing !== undefined && canonicalJson(existing) !== canonicalJson(materialized)) {
+    const confirmed = await ctx.ui.confirm(
+      `Apply the "${name}" preset?`,
+      `This replaces your edited "${name}" profile with the bundled ${name} preset (${preset.summary}). The current file is overwritten, not backed up.`,
+    );
+    if (!confirmed) return;
+  }
+  writeProfile(materialized);
+  ctx.ui.notify(`preset: applied "${name}"`, "info");
+  await switchProfile(name, ctx);
+}
+
+/** `/profile preset [name]`: apply directly, or pick from a summary list. */
+async function presetCommand(name: string, ctx: ExtensionCommandContext): Promise<void> {
+  if (name !== "") {
+    await applyPreset(name, ctx);
+    return;
+  }
+  const items: SelectItem[] = presetNames().map((preset) => ({
+    value: preset,
+    label: preset,
+    description: PRESETS[preset]?.summary ?? "",
+  }));
+  const chosen = await pickOverlay(ctx, items, 0);
+  if (chosen !== undefined && chosen !== "") await applyPreset(chosen, ctx);
+}
+
+/** One explained setting: human label, current value, and what it does for you. */
+export interface ExplainLine {
+  label: string;
+  value: string;
+  does: string;
+}
+
+/** A per-key explainer: rendered only when the profile explicitly sets the key. */
+interface SettingExplainer {
+  label: string;
+  does: string;
+  isSet: (profile: Profile) => boolean;
+  value: (profile: Profile) => string;
+}
+
+/** on/off text for a boolean toggle (called only when the flag is defined). */
+function onOff(flag: boolean | undefined): string {
+  return flag === true ? "on" : "off";
+}
+
+/** Plain summary of a toggle gate's current mode. */
+function gateSummary(gate: ToggleGate | undefined): string {
+  if (gate?.enabled !== undefined) {
+    return gate.enabled.length > 0 ? `only ${gate.enabled.join(", ")}` : "none enabled";
+  }
+  if (gate?.disabled !== undefined && gate.disabled.length > 0) {
+    return `all except ${gate.disabled.join(", ")}`;
+  }
+  return "all on";
+}
+
+/**
+ * The static behavior-map: each profile key mapped to the plain-language effect
+ * it has for the end user. Deterministic (no LLM) — the answer to "why did it do
+ * that" is one lookup here. Nested behavioral toggles get their own entry so a
+ * behavior maps to the exact setting that controls it.
+ */
+const EXPLAINERS: readonly SettingExplainer[] = [
+  {
+    label: "theme",
+    does: "Sets the terminal color theme.",
+    isSet: (p) => p.theme !== undefined,
+    value: (p) => p.theme ?? "",
+  },
+  {
+    label: "model",
+    does: "Picks which model handles your turns.",
+    isSet: (p) => p.model !== undefined,
+    value: (p) => p.model ?? "",
+  },
+  {
+    label: "effort",
+    does: "Sets the default thinking depth — higher means more reasoning, slower and pricier.",
+    isSet: (p) => p.effort !== undefined,
+    value: (p) => p.effort ?? "",
+  },
+  {
+    label: "permissions",
+    does: "Chooses which permission ruleset gates tool use (what needs your approval).",
+    isSet: (p) => p.permissions !== undefined,
+    value: (p) => p.permissions ?? "",
+  },
+  {
+    label: "extensions",
+    does: "Turns jardopi extensions on or off for this profile.",
+    isSet: (p) => p.extensions !== undefined,
+    value: (p) => gateSummary(p.extensions),
+  },
+  {
+    label: "skills",
+    does: "Turns skills on or off for this profile.",
+    isSet: (p) => p.skills !== undefined,
+    value: (p) => gateSummary(p.skills),
+  },
+  {
+    label: "mcp",
+    does: "Enables or disables the configured MCP servers.",
+    isSet: (p) => Object.keys(p.mcp ?? {}).length > 0,
+    value: (p) => {
+      const names = Object.keys(p.mcp ?? {});
+      const off = names.filter((server) => !mcpServerOn(p.mcp, server)).length;
+      return `${names.length - off} on / ${off} off`;
+    },
+  },
+  {
+    label: "subagentPreset",
+    does: "Picks the subagent roster/preset used for delegated work.",
+    isSet: (p) => p.subagentPreset !== undefined,
+    value: (p) => p.subagentPreset ?? "",
+  },
+  {
+    label: "prompt",
+    does: "Selects a system-prompt preset.",
+    isSet: (p) => p.prompt !== undefined,
+    value: (p) => p.prompt ?? "",
+  },
+  {
+    label: "inclean.filler",
+    does: "Strips filler words from your prose before sending, shrinking input tokens.",
+    isSet: (p) => p.inclean?.filler !== undefined,
+    value: (p) => onOff(p.inclean?.filler),
+  },
+  {
+    label: "memory.autoCapture",
+    does: "Grows your memory store automatically from each session's transcript.",
+    isSet: (p) => p.memory?.autoCapture !== undefined,
+    value: (p) => onOff(p.memory?.autoCapture),
+  },
+  {
+    label: "memory.dream",
+    does: "Runs a background pass that dedupes and reorganizes the memory store.",
+    isSet: (p) => p.memory?.dream !== undefined,
+    value: (p) => onOff(p.memory?.dream),
+  },
+  {
+    label: "memory.reSearch",
+    does: "Re-searches memory after a compaction to re-surface dropped facts.",
+    isSet: (p) => p.memory?.reSearch !== undefined,
+    value: (p) => onOff(p.memory?.reSearch),
+  },
+  {
+    label: "compaction.autoCompact",
+    does: "Automatically compacts the conversation when it grows long.",
+    isSet: (p) => p.compaction?.autoCompact !== undefined,
+    value: (p) => onOff(p.compaction?.autoCompact),
+  },
+  {
+    label: "compaction.truncateToolResults",
+    does: "Shrinks old tool outputs when compacting to reclaim context.",
+    isSet: (p) => p.compaction?.truncateToolResults !== undefined,
+    value: (p) => onOff(p.compaction?.truncateToolResults),
+  },
+  {
+    label: "compaction.segments",
+    does: "Writes per-segment recovery notes when compacting so nothing is lost.",
+    isSet: (p) => p.compaction?.segments !== undefined,
+    value: (p) => onOff(p.compaction?.segments),
+  },
+  {
+    label: "statusline.tempo",
+    does: "Shows the TTFT/tokens-per-second tempo ledger in the status line.",
+    isSet: (p) => p.statusline?.tempo !== undefined,
+    value: (p) => onOff(p.statusline?.tempo),
+  },
+  {
+    label: "cacheAttribution",
+    does: "Attributes prompt-cache breaks so you can see what invalidated the cache.",
+    isSet: (p) => p.cacheAttribution !== undefined,
+    value: (p) => onOff(p.cacheAttribution),
+  },
+];
+
+/** Map a profile to the plain-language effect of each setting it explicitly sets. */
+export function explainProfile(profile: Profile): ExplainLine[] {
+  return EXPLAINERS.filter((explainer) => explainer.isSet(profile)).map((explainer) => ({
+    label: explainer.label,
+    value: explainer.value(profile),
+    does: explainer.does,
+  }));
+}
+
+/** Render the plain-language rundown of a profile (set settings + a defaults note). */
+export function renderExplain(name: string, profile: Profile): string {
+  const active = explainProfile(profile);
+  const defaults = EXPLAINERS.filter((explainer) => !explainer.isSet(profile));
+  const lines: string[] = [`Profile "${name}" — what its settings do for you`, ""];
+  if (active.length === 0) {
+    lines.push("  (nothing set — this profile uses jardopi defaults for everything)");
+  } else {
+    lines.push("Active settings");
+    for (const line of active) {
+      lines.push(`  ${line.label} = ${line.value}`);
+      lines.push(`    ${line.does}`);
+    }
+  }
+  if (defaults.length > 0) {
+    lines.push("");
+    lines.push(`At jardopi defaults: ${defaults.map((explainer) => explainer.label).join(", ")}`);
+  }
+  return lines.join("\n");
+}
+
+/** `/profile explain [name]`: notify the rundown for the named (or active) profile. */
+async function explainProfileCommand(name: string, ctx: ExtensionCommandContext): Promise<void> {
+  const target = name !== "" ? name : activeProfile(ctx.cwd);
+  const profile = readProfile(target);
+  if (profile === undefined) {
+    ctx.ui.notify(`profile "${target}" is missing or invalid`, "error");
+    return;
+  }
+  ctx.ui.notify(renderExplain(target, profile), "info");
 }
 
 export default function (pi: ExtensionAPI): void {
@@ -817,20 +1140,42 @@ export default function (pi: ExtensionAPI): void {
   });
 
   pi.registerCommand("profile", {
-    description: "Profiles: /profile opens a picker+editor, /profile <name> switches directly",
+    description:
+      "Profiles: /profile opens a picker+editor, /profile <name> switches, /profile preset [name] applies a bundle, /profile explain [name] describes it",
     getArgumentCompletions: (prefix): AutocompleteItem[] | null => {
-      const names = listProfiles().filter((name) => name.startsWith(prefix));
-      if (names.length === 0) return null;
-      return names.map((name) => ({
-        value: name,
-        label: name,
-        description: profileSummary(readProfile(name)),
-      }));
+      const keywords: AutocompleteItem[] = [
+        { value: "explain", label: "explain", description: "explain what a profile's settings do" },
+        {
+          value: "preset",
+          label: "preset",
+          description: "apply a bundled preset (lean/full/paranoid)",
+        },
+      ].filter((item) => item.value.startsWith(prefix));
+      const names: AutocompleteItem[] = listProfiles()
+        .filter((name) => name.startsWith(prefix))
+        .map((name) => ({
+          value: name,
+          label: name,
+          description: profileSummary(readProfile(name)),
+        }));
+      const all = [...keywords, ...names];
+      return all.length > 0 ? all : null;
     },
     handler: async (args, ctx): Promise<void> => {
-      const name = args.trim();
-      if (name !== "") {
-        await switchProfile(name, ctx);
+      const trimmed = args.trim();
+      const space = trimmed.indexOf(" ");
+      const op = space === -1 ? trimmed : trimmed.slice(0, space);
+      const rest = space === -1 ? "" : trimmed.slice(space + 1).trim();
+      if (op === "explain") {
+        await explainProfileCommand(rest, ctx);
+        return;
+      }
+      if (op === "preset") {
+        await presetCommand(rest, ctx);
+        return;
+      }
+      if (trimmed !== "") {
+        await switchProfile(trimmed, ctx);
         return;
       }
       const menu = buildProfileMenu(ctx.cwd);

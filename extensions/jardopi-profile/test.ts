@@ -9,13 +9,17 @@ import { createHarness, type Harness } from "../../test/harness.ts";
 import profileExtension, {
   buildEditorRows,
   buildProfileMenu,
+  bundledProfileBody,
   createProfilePicker,
   disabledExtensionsFor,
+  explainProfile,
   gatePatterns,
   knownExtensions,
   mcpServerOn,
   mergeGatePatterns,
+  presetNames,
   profileSummary,
+  renderExplain,
   syncExtensionGate,
   toggleMcpServer,
   updateProfile,
@@ -176,12 +180,15 @@ describe("jardopi-profile", () => {
     expect(activeProfile()).toBe("work");
   });
 
-  it("offers argument completions filtered by prefix", async () => {
+  it("offers argument completions filtered by prefix (keywords + profile names)", async () => {
     const h = await setup();
     const complete = completionsOf(h);
 
     expect(complete?.("w")?.map((c) => c.value)).toEqual(["work"]);
-    expect(complete?.("")?.map((c) => c.value)).toEqual(["personal", "work"]);
+    // Keywords (explain/preset) lead, then profile names.
+    expect(complete?.("")?.map((c) => c.value)).toEqual(["explain", "preset", "personal", "work"]);
+    expect(complete?.("e")?.map((c) => c.value)).toEqual(["explain"]);
+    expect(complete?.("p")?.map((c) => c.value)).toEqual(["preset", "personal"]);
     expect(complete?.("zzz")).toBeNull();
   });
 });
@@ -356,6 +363,7 @@ describe("/profile editor (T-085)", () => {
     );
     const byKey = new Map(rows.map((row) => [row.value, row]));
     expect(byKey.get("use")?.description).toContain('"work"');
+    expect(byKey.get("explain")?.description).toContain("plain-language");
     expect(byKey.get("extensions")?.description).toBe("1 on / 1 off");
     expect(byKey.get("skills")?.description).toBe("1 on / 0 off");
     expect(byKey.get("mcp")?.description).toBe("1 on / 1 off");
@@ -532,5 +540,179 @@ describe("reset to defaults (T-169)", () => {
     await runProfile(h, "", ["work", "reset", "roster", undefined]);
 
     expect(h.notifications.some((n) => n.message.includes("nothing to reset"))).toBe(true);
+  });
+});
+
+describe("presets (T-253)", () => {
+  it("names the three bundled presets", () => {
+    expect(presetNames()).toEqual(["full", "lean", "paranoid"]);
+  });
+
+  it("seeds the presets as ordinary swappable profiles on session_start", async () => {
+    const h = createHarness();
+    await h.load(profileExtension);
+    await h.emit("session_start", {});
+
+    for (const name of ["lean", "full", "paranoid"]) {
+      expect(existsSync(profilePath(name))).toBe(true);
+      // The seeded profile file is exactly the bundle body (plus its name).
+      expect(readProfile(name)).toEqual({ name, ...bundledProfileBody(name) });
+    }
+  });
+
+  it("bundledProfileBody falls back: preset > seed > empty", () => {
+    expect(bundledProfileBody("full").effort).toBe("high");
+    expect(bundledProfileBody("work")).toEqual({ permissions: "work" });
+    expect(bundledProfileBody("nope")).toEqual({});
+  });
+
+  it("`/profile preset <name>` materializes the bundle and switches to it", async () => {
+    const h = await setup();
+
+    const reloads = await runProfile(h, "preset lean");
+
+    expect(readProfile("lean")).toEqual({ name: "lean", ...bundledProfileBody("lean") });
+    expect(activeProfile()).toBe("lean");
+    // Applying a preset is a switch → one reload.
+    expect(reloads).toBe(1);
+    expect(h.notifications.some((n) => n.message === 'preset: applied "lean"')).toBe(true);
+  });
+
+  it("`/profile preset` (no arg) applies the picked preset", async () => {
+    const h = await setup();
+
+    // picker → "full".
+    await runProfile(h, "preset", ["full"]);
+
+    expect(readProfile("full")).toEqual({ name: "full", ...bundledProfileBody("full") });
+    expect(activeProfile()).toBe("full");
+  });
+
+  it("re-applying an edited preset asks to confirm; declining is a no-op", async () => {
+    const h = await setup();
+    // A user-edited "lean" profile that differs from the bundle.
+    writeProfile({ name: "lean", effort: "high" });
+    h.queueConfirm(false);
+
+    const reloads = await runProfile(h, "preset lean");
+
+    // Edits survive, no switch, no reload.
+    expect(readProfile("lean")).toEqual({ name: "lean", effort: "high" });
+    expect(activeProfile()).toBe("personal");
+    expect(reloads).toBe(0);
+  });
+
+  it("re-applying an edited preset overwrites after an explicit confirm", async () => {
+    const h = await setup();
+    writeProfile({ name: "lean", effort: "high" });
+    h.queueConfirm(true);
+
+    const reloads = await runProfile(h, "preset lean");
+
+    expect(readProfile("lean")).toEqual({ name: "lean", ...bundledProfileBody("lean") });
+    expect(activeProfile()).toBe("lean");
+    expect(reloads).toBe(1);
+  });
+
+  it("errors on an unknown preset name and keeps the active profile", async () => {
+    const h = await setup();
+    await runProfile(h, "work");
+
+    await runProfile(h, "preset ghost");
+
+    const last = h.notifications.at(-1);
+    expect(last?.level).toBe("error");
+    expect(last?.message).toContain("ghost");
+    expect(activeProfile()).toBe("work");
+  });
+});
+
+describe("op:explain (T-253)", () => {
+  it("maps each SET setting to its value and a plain-language effect", () => {
+    const lines = explainProfile({
+      name: "x",
+      effort: "high",
+      memory: { autoCapture: true },
+      cacheAttribution: false,
+    });
+    const byLabel = new Map(lines.map((line) => [line.label, line]));
+
+    expect(byLabel.get("effort")?.value).toBe("high");
+    expect(byLabel.get("effort")?.does).toContain("thinking depth");
+    expect(byLabel.get("memory.autoCapture")?.value).toBe("on");
+    expect(byLabel.get("memory.autoCapture")?.does).toContain("memory store");
+    expect(byLabel.get("cacheAttribution")?.value).toBe("off");
+    // Unset settings are not explained.
+    expect(byLabel.has("theme")).toBe(false);
+  });
+
+  it("renders active settings plus a defaults note for a preset profile", () => {
+    const text = renderExplain("full", { name: "full", ...bundledProfileBody("full") });
+
+    expect(text).toContain('Profile "full"');
+    expect(text).toContain("Active settings");
+    expect(text).toContain("effort = high");
+    expect(text).toContain("memory.autoCapture = on");
+    expect(text).toContain("cacheAttribution = on");
+    expect(text).toContain("At jardopi defaults:");
+    expect(text).toContain("theme");
+  });
+
+  it("explains a bare profile as all-defaults without crashing", () => {
+    const text = renderExplain("bare", { name: "bare" });
+    expect(text).toContain("nothing set");
+    expect(text).toContain("At jardopi defaults:");
+  });
+
+  it("ignores unknown/off-schema keys defensively", () => {
+    // Forward-compatible profiles keep unknown keys; explain only reads known ones.
+    writeFileSync(profilePath("future"), JSON.stringify({ theme: "maple", future: { x: true } }));
+    const profile = readProfile("future");
+    expect(profile).toBeDefined();
+    if (profile !== undefined) {
+      const text = renderExplain("future", profile);
+      expect(text).toContain("theme = maple");
+    }
+  });
+
+  it("`/profile explain <name>` notifies the named profile's rundown", async () => {
+    const h = await setup();
+
+    await runProfile(h, "explain work");
+
+    const last = h.notifications.at(-1);
+    expect(last?.level).toBe("info");
+    expect(last?.message).toContain('Profile "work"');
+    expect(last?.message).toContain("theme = maple");
+    expect(last?.message).toContain("model = anthropic/claude-x");
+  });
+
+  it("`/profile explain` (no arg) explains the active profile", async () => {
+    const h = await setup();
+    await runProfile(h, "work");
+
+    await runProfile(h, "explain");
+
+    expect(h.notifications.at(-1)?.message).toContain('Profile "work"');
+  });
+
+  it("`/profile explain` errors on an unknown profile", async () => {
+    const h = await setup();
+
+    await runProfile(h, "explain ghost");
+
+    const last = h.notifications.at(-1);
+    expect(last?.level).toBe("error");
+    expect(last?.message).toContain("ghost");
+  });
+
+  it("the editor `explain` row notifies the rundown without marking the profile dirty", async () => {
+    const h = await setup();
+
+    // picker → "work"; editor → "explain"; editor Esc. "work" is not active → no reload.
+    const reloads = await runProfile(h, "", ["work", "explain", undefined]);
+
+    expect(reloads).toBe(0);
+    expect(h.notifications.some((n) => n.message.includes('Profile "work"'))).toBe(true);
   });
 });
