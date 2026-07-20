@@ -94,7 +94,10 @@ function reconcileLines(store: TaskStore): string {
   }
   const lines: string[] = [];
   if (stale.length > 0) {
-    lines.push("stale (shipped in a commit, still open):");
+    lines.push(
+      "maybe stale (advisory — open task's id appears in a commit subject; " +
+        "may be shipped-but-open or still in-progress, verify the subject):",
+    );
     for (const flag of stale) lines.push(`  ${flag.id} ${flag.status} → ${flag.subject}`);
   }
   if (divergent.length > 0) {

@@ -335,6 +335,21 @@ updated_at: ${today}
     expect(createTask(store, { title: "Second" }).meta.id).toBe("T-002");
   });
 
+  it("collapses whitespace (incl. embedded newlines) in a title to one parseable line (T-209)", () => {
+    const store = openStore(makeProject());
+    const doc = createTask(store, { title: "Line one\nline two\t  spaced" });
+    // The returned + on-disk title is single-line, whitespace runs collapsed.
+    expect(doc.meta.title).toBe("Line one line two spaced");
+    const text = readFileSync(join(store.tasksDir, `${doc.meta.id}.md`), "utf8");
+    // Exactly one frontmatter line carries the title — no stray continuation line
+    // that would misparse as a nested key (the T-209 failure a raw newline caused).
+    expect(text.split("\n").filter((l) => l.startsWith("title:"))).toEqual([
+      "title: Line one line two spaced",
+    ]);
+    // And the file round-trips: a raw multi-line title used to make it unparseable.
+    expect(parseTask(text).meta.title).toBe("Line one line two spaced");
+  });
+
   it("allocates ids past the zero-pad width and normalizes lookups", () => {
     const store = openStore(makeProject());
     writeFileSync(join(store.tasksDir, "T-999.md"), FIXTURE_PLAIN.replace("T-032", "T-999"));
@@ -554,6 +569,27 @@ describe("reconcile (T-210)", () => {
 
     const res = await h.callTool("tasks", { op: "reconcile" });
     expect(res.content[0]?.text).toBe("board reconciled — no stale or divergent tasks");
+  });
+
+  it("surfaces stale flags as advisory, not as a shipped claim (T-210)", async () => {
+    const root = makeProject();
+    const git = initGit(root);
+    const h = createHarness({ cwd: root });
+    await h.load(extension);
+    const store = openStore(root);
+    seed(store.tasksDir, { id: "T-001", title: "work in flight", status: "doing" });
+    // An in-progress-style commit still references the id — the looseness is
+    // intentional (a subject can't prove completion), so it stays flagged but
+    // is framed as advisory rather than "shipped".
+    writeFileSync(join(root, "wip.txt"), "partial\n");
+    git(["add", "wip.txt"]);
+    git(["commit", "-q", "-m", "wip(tasks): start T-001"]);
+
+    const res = await h.callTool("tasks", { op: "reconcile" });
+    const text = res.content[0]?.text ?? "";
+    expect(text).toContain("advisory");
+    expect(text).not.toContain("shipped in a commit");
+    expect(text).toContain("T-001 doing → wip(tasks): start T-001");
   });
 });
 

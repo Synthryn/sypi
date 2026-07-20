@@ -258,7 +258,11 @@ export function createTask(store: TaskStore, input: CreateInput): TaskDoc {
   const today = utcToday();
   const meta: TaskMeta = {
     id: nextId(store),
-    title: input.title,
+    // Collapse every whitespace run (incl. embedded newlines/tabs) to a single
+    // space so a multi-line title can't emit an unparseable multi-line
+    // frontmatter line (T-209). A plain single-line title is byte-unchanged.
+    // Mirrors jardopi-plan's already-fixed title normalization (T-231).
+    title: input.title.trim().replace(/\s+/g, " "),
     status,
     assignee: input.assignee ?? null,
     priority: input.priority ?? null,
@@ -383,16 +387,30 @@ export function commitTasks(store: TaskStore, message?: string): string {
 // ordna file-storage board has (the markdown IS the store, so there is no
 // separate index to drift). The `.md` `status:` field is always truth; git is
 // the lagging view.
-//   • stale     — an OPEN (non-terminal) task whose id appears in a commit
-//                 subject: the change shipped but the board was never closed.
+//   • stale     — ADVISORY. An OPEN (non-terminal) task whose id appears in
+//                 ANY commit subject. Usually the change shipped but the board
+//                 was never closed — but the same id equally rides on the
+//                 in-progress / partial / follow-up commits made *while* the
+//                 task is being worked, so this can flag a task that is
+//                 legitimately still open. A git subject carries no reliable
+//                 "this commit COMPLETED the task" marker (the repo's `(T-NNN)`
+//                 convention tags in-progress and final commits alike, and a
+//                 merge subject rarely names the id), so the check stays
+//                 deliberately loose: it surfaces the matching subject as the
+//                 hint to verify against, never a claim that the work is done.
 //   • divergent — a task whose working-tree `status:` disagrees with the
 //                 committed (HEAD) copy: the shared board lags the local truth.
 
-/** An open task whose id already shipped in a commit subject (work done, board open). */
+/**
+ * Advisory flag: an open task whose id appears in a commit subject — likely
+ * shipped-but-open, but possibly just an in-progress/follow-up commit (see the
+ * `stale` note above). The `subject` is the evidence to verify against, not a
+ * guarantee the work is done.
+ */
 export interface StaleFlag {
   id: string;
   status: string;
-  /** The most recent commit subject that references the id. */
+  /** The most recent commit subject that references the id — the signal to verify. */
   subject: string;
 }
 
@@ -434,7 +452,12 @@ function tryGit(root: string, args: readonly string[]): string | undefined {
  */
 const ID_IN_TEXT = /\b[A-Za-z][A-Za-z0-9]*-\d+\b/g;
 
-/** Open tasks whose id appears in a commit subject. Empty when `root` is not a git repo. */
+/**
+ * Open tasks whose id appears in ANY commit subject — advisory, deliberately
+ * loose (a subject cannot reliably distinguish a completion commit from an
+ * in-progress one; see the `stale` note above). Empty when `root` is not a git
+ * repo.
+ */
 function staleFromLog(store: TaskStore, open: readonly TaskDoc[]): StaleFlag[] {
   const log = tryGit(store.root, ["log", "--format=%s"]);
   if (log === undefined) return [];
