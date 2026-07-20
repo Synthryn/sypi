@@ -21,7 +21,13 @@ import {
   referenceFor,
   scanForBannedIdentity,
 } from "./reference.ts";
-import { installL6SelfTest, l6StatePath, L6_ENTRY_TYPE } from "./selftest.ts";
+import {
+  installL6SelfTest,
+  type L6SelfTestOptions,
+  l6StatePath,
+  L6_ENTRY_TYPE,
+  probeCapabilityFingerprint,
+} from "./selftest.ts";
 
 beforeEach(() => {
   resetStateCache();
@@ -85,6 +91,18 @@ describe("header helpers", () => {
   it("returns no hit for pi-ai default headers", () => {
     expect(scanForBannedIdentity({ "user-agent": "claude-cli/2.1.0" })).toEqual([]);
     expect(scanForBannedIdentity({ "user-agent": "pi (darwin 25.3.0; arm64)" })).toEqual([]);
+  });
+});
+
+describe("probeCapabilityFingerprint", () => {
+  it("is a stable 12-hex digest that shifts when a capability vanishes", () => {
+    const full = { on() {}, exec() {}, events: {} } as unknown as ExtensionAPI;
+    const fp = probeCapabilityFingerprint(full);
+    expect(fp).toMatch(/^[0-9a-f]{12}$/);
+    expect(probeCapabilityFingerprint(full)).toBe(fp); // deterministic
+    // Drop `exec` -> the present set (and thus the fingerprint) must change.
+    const reduced = { on() {}, events: {} } as unknown as ExtensionAPI;
+    expect(probeCapabilityFingerprint(reduced)).not.toBe(fp);
   });
 });
 
@@ -161,10 +179,13 @@ describe("checkIdentity verdicts", () => {
 // Integration: arm on version change, observe live headers, fail loud.
 // ---------------------------------------------------------------------------
 
-function install(h: Harness, version: string): Promise<void> {
-  return h.load((pi: ExtensionAPI) =>
-    installL6SelfTest(pi, { readVersion: () => Promise.resolve(version) }),
-  );
+function install(h: Harness, version: string, fingerprint?: string): Promise<void> {
+  const options: L6SelfTestOptions = { readVersion: () => Promise.resolve(version) };
+  if (fingerprint !== undefined) {
+    const fp = fingerprint;
+    options.readFingerprint = () => fp;
+  }
+  return h.load((pi: ExtensionAPI) => installL6SelfTest(pi, options));
 }
 
 function observe(h: Harness, provider: string, headers: ObservedHeaders): Promise<unknown[]> {
@@ -185,6 +206,13 @@ function readVerifiedVersion(): string | undefined {
   if (!existsSync(path)) return undefined;
   const parsed = JSON.parse(readFileSync(path, "utf8")) as { verifiedVersion?: unknown };
   return typeof parsed.verifiedVersion === "string" ? parsed.verifiedVersion : undefined;
+}
+
+function readVerifiedFingerprint(): string | undefined {
+  const path = l6StatePath();
+  if (!existsSync(path)) return undefined;
+  const parsed = JSON.parse(readFileSync(path, "utf8")) as { verifiedFingerprint?: unknown };
+  return typeof parsed.verifiedFingerprint === "string" ? parsed.verifiedFingerprint : undefined;
 }
 
 describe("self-test arming + fail-loud", () => {
@@ -234,12 +262,54 @@ describe("self-test arming + fail-loud", () => {
     expect(failEntries(h)).toEqual([]);
   });
 
-  it("never arms on an unknown version probe", async () => {
+  it("never arms on an unknown version probe (no prior fingerprint)", async () => {
     const h = createHarness();
     await install(h, "unknown");
     await h.emit("session_start", { type: "session_start" });
     await observe(h, "anthropic", { "user-agent": "jardopi/evil" });
     expect(warnings(h)).toEqual([]);
+  });
+
+  it("arms on a capability-fingerprint drift even when the version is unknown (T-236)", async () => {
+    const h = createHarness();
+    writeJsonState(l6StatePath(), {
+      verifiedVersion: "2.1.0",
+      verifiedFingerprint: "oldprint",
+      verifiedAt: 0,
+    });
+    // `pi` off PATH after an upgrade -> version reads "unknown", but the probed
+    // capability surface moved, so the fingerprint differs from the stored one.
+    await install(h, "unknown", "newprint");
+    await h.emit("session_start", { type: "session_start" });
+    await observe(h, "anthropic", { "user-agent": "jardopi/evil" });
+
+    expect(warnings(h)).toHaveLength(1);
+    expect(warnings(h)[0]).toContain("L6 identity self-test FAILED");
+    expect(failEntries(h)).toHaveLength(1);
+  });
+
+  it("stays dormant when version AND capability fingerprint are unchanged", async () => {
+    const h = createHarness();
+    writeJsonState(l6StatePath(), {
+      verifiedVersion: "2.2.0",
+      verifiedFingerprint: "sameprint",
+      verifiedAt: 0,
+    });
+    await install(h, "2.2.0", "sameprint");
+    await h.emit("session_start", { type: "session_start" });
+    await observe(h, "anthropic", { "user-agent": "jardopi/evil" });
+
+    expect(warnings(h)).toEqual([]);
+    expect(failEntries(h)).toEqual([]);
+  });
+
+  it("records the verified fingerprint on a clean pass (so a later drift re-arms)", async () => {
+    const h = createHarness();
+    await install(h, "2.2.0", "fp-1"); // first run -> arms via version
+    await h.emit("session_start", { type: "session_start" });
+    await observe(h, "anthropic", { "user-agent": "claude-code/2.2.5" });
+    expect(readVerifiedVersion()).toBe("2.2.0");
+    expect(readVerifiedFingerprint()).toBe("fp-1");
   });
 
   it("fails loud at most once per session across repeated bad requests", async () => {

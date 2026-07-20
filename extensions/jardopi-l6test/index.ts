@@ -5,8 +5,10 @@
  * never as `jardopi`) is the most security-sensitive law, and a Pi upgrade can
  * silently break header shaping — T-151's exact bug, where a hardcoded
  * `claude-code/2.1.97` drifted stale after a Pi bump. This extension arms on a
- * detected Pi version change (the T-235 signal) and then passively observes the
- * ACTUAL outgoing identity headers via Pi's `before_provider_headers` event —
+ * detected Pi version change OR a capability-fingerprint drift (the T-235 signal;
+ * the fingerprint also arms when `pi` is off PATH and the version reads
+ * "unknown") and then passively observes the ACTUAL outgoing identity headers via
+ * Pi's `before_provider_headers` event —
  * the real seam, not a copy of the provider extensions' shaping code, which L1
  * forbids importing. It fails loud (a `warning` notify + an audit entry) when a
  * provider's resolved user-agent is absent, off-shape, or leaks `jardopi` /

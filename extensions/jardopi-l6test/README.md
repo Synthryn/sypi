@@ -5,12 +5,16 @@ provider's OFFICIAL client on subscription-OAuth requests, never as `jardopi` --
 is the most security-sensitive law, and a Pi upgrade can silently break header
 shaping (T-151: a hardcoded `claude-code/2.1.97` drifted stale after a Pi bump).
 On `session_start` this extension reads the running Pi version (`pi --version`)
-and, when it has changed from the version this box last verified (the T-235
-signal, cached under `~/.pi` -- L3), arms a self-test for the session. While
-armed it passively observes the ACTUAL outgoing identity headers through Pi's
-`before_provider_headers` event -- the real seam, so it checks the emitted
-identity rather than a copy of the provider extensions' shaping code, which L1
-forbids importing. It never mutates the request (a detector, not an enforcer).
+and probes the live `pi.*` capability surface, arming a self-test for the session
+when either has drifted from the identity this box last verified (cached under
+`~/.pi` -- L3). The capability fingerprint arms independently of the version, so
+an upgrade that leaves `pi` off PATH -- where `pi --version` reads "unknown" and a
+version-only trigger would stay dormant -- still fires the check. While armed it
+passively observes the ACTUAL outgoing identity headers through Pi's
+`before_provider_headers` event -- the last header-mutation point Pi exposes
+(headers assembled, fired before the HTTP call), so it checks the emitted identity
+rather than a copy of the provider extensions' shaping code, which L1 forbids
+importing. It never mutates the request (a detector, not an enforcer).
 
 Two invariants are checked per observed request: (1) universal -- no header name
 or value may contain `jardopi` or `pi-coding-agent` (raw values are never
@@ -40,5 +44,6 @@ is genuinely observed, not reference-asserted. The one thing this cannot verify
 is version CORRECTNESS (a well-formed but stale `claude-code/<old>` still matches
 the shape) -- that would require re-running the provider's own resolver; the
 shape/absence/leak checks are what an independent observer can honestly assert.
-The check also fires only on a version change, so an identity break introduced
-without a Pi bump is out of scope by design (the T-151 threat model).
+The check also fires only on a version or capability-surface change, so an
+identity break introduced with no Pi change at all is out of scope by design (the
+T-151 threat model).

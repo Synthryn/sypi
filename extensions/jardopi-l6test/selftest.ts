@@ -2,13 +2,19 @@
  * jardopi-l6test/selftest — arm on a Pi version change, then observe the live
  * outgoing identity and fail loud if L6 shaping broke (T-236).
  *
- * The trigger reuses the T-235 version-change signal: on `session_start` we read
- * the running Pi version (`pi --version`) and compare it against the version at
- * which this box last verified a clean identity, cached under `~/.pi` (L3). A
- * change (or a first run) ARMS the self-test for the session. We deliberately
- * re-probe `pi --version` rather than read jardopi-versiondrift's cache: L1
- * forbids importing it, and its cache re-baselines every `session_start`, so an
- * unlucky load order would race our read — our own probe is order-independent.
+ * The trigger reuses the T-235 signals: on `session_start` we read the running
+ * Pi version (`pi --version`) AND probe the live `pi.*` capability surface,
+ * comparing both against the identity this box last verified clean, cached under
+ * `~/.pi` (L3). A changed version, a drifted capability fingerprint, or a first
+ * run ARMS the self-test for the session. The fingerprint arms INDEPENDENTLY of
+ * the version, so an upgrade that leaves `pi` off PATH — where `pi --version`
+ * reads "unknown" and the old version-only trigger stayed dormant (T-236's
+ * monitoring gap) — still fires the identity check, because a Pi upgrade moves
+ * the capability surface. We deliberately re-probe here rather than read
+ * jardopi-versiondrift's cache: L1 forbids importing it, and its cache
+ * re-baselines every `session_start`, so an unlucky load order would race our
+ * read — our own probe is order-independent. The fingerprint is capability-only
+ * (no version), so a bare `unknown`<->real version flip never churns it.
  *
  * While armed, a passive `before_provider_headers` listener sees the ACTUAL
  * headers each provider extension assembled (Pi fires it after the headers are
@@ -20,15 +26,23 @@
  * a clean session passes. Deterministic, zero LLM, bounded — the standing cost
  * is one `pi --version` per session only until the current version verifies.
  */
+import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { Type, type Static } from "typebox";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { readJsonState, stateDir, writeJsonState } from "../../core/index.ts";
 import { checkIdentity, type IdentityVerdict, type ObservedHeaders } from "./reference.ts";
 
-/** The Pi version at which live L6 identity was last verified clean on this box. */
+/**
+ * The identity this box last verified clean: the Pi version AND the capability
+ * fingerprint at that moment. `verifiedFingerprint` is optional so a state file
+ * written by an older l6test (version only) still reads — an absent fingerprint
+ * simply doesn't drive fingerprint-arming until the next version change records
+ * one.
+ */
 const L6_STATE_SCHEMA = Type.Object({
   verifiedVersion: Type.String(),
+  verifiedFingerprint: Type.Optional(Type.String()),
   verifiedAt: Type.Number(),
 });
 export type L6State = Static<typeof L6_STATE_SCHEMA>;
@@ -62,6 +76,60 @@ export async function readPiVersion(pi: ExtensionAPI): Promise<string> {
   }
 }
 
+/**
+ * The `pi.*` members whose presence shapes jardopi's behaviour, in a stable
+ * order. Kept as an INDEPENDENT copy of jardopi-versiondrift's probe idea (L1
+ * forbids importing that extension); every entry is a real `ExtensionAPI` member.
+ * A member that appears or vanishes across a Pi upgrade moves the fingerprint
+ * below, which arms the self-test even when `pi --version` reads "unknown".
+ */
+const PROBED_CAPABILITIES = [
+  "on",
+  "registerTool",
+  "registerCommand",
+  "registerShortcut",
+  "registerFlag",
+  "registerProvider",
+  "unregisterProvider",
+  "registerEntryRenderer",
+  "registerMessageRenderer",
+  "appendEntry",
+  "sendMessage",
+  "sendUserMessage",
+  "setSessionName",
+  "getSessionName",
+  "setLabel",
+  "exec",
+  "getActiveTools",
+  "getAllTools",
+  "setActiveTools",
+  "getCommands",
+  "getFlag",
+  "setModel",
+  "getThinkingLevel",
+  "setThinkingLevel",
+  "events",
+] as const;
+
+/**
+ * A stable 12-hex digest of the present-capability set on the live `pi` object —
+ * capability-ONLY (no version), so a bare `pi --version` `unknown`<->real flip
+ * never churns it while a genuine host-surface change does. `events` is the only
+ * non-function member (an `EventBus` object); every other member must be callable.
+ * A missing member is `undefined` under jiti, so both checks reject it — exactly
+ * the silent-`undefined` drift we want to catch.
+ */
+export function probeCapabilityFingerprint(pi: ExtensionAPI): string {
+  const surface = pi as unknown as Record<string, unknown>;
+  const present = PROBED_CAPABILITIES.filter((cap) => {
+    const value = surface[cap];
+    return cap === "events"
+      ? typeof value === "object" && value !== null
+      : typeof value === "function";
+  });
+  return createHash("sha256").update(present.join(",")).digest("hex").slice(0, 12);
+}
+
 /** Extract the header map from a `before_provider_headers` event, defensively. */
 function extractHeaders(event: unknown): ObservedHeaders | undefined {
   const headers = (event as { headers?: unknown } | undefined)?.headers;
@@ -78,6 +146,8 @@ function readProvider(ctx: ExtensionContext): string | undefined {
 export interface L6SelfTestOptions {
   /** Injectable running-version reader (default: `pi --version`). Tests script it. */
   readVersion?: (pi: ExtensionAPI) => Promise<string>;
+  /** Injectable capability-fingerprint probe (default: live `pi.*` probe). Tests script it. */
+  readFingerprint?: (pi: ExtensionAPI) => string;
 }
 
 /**
@@ -87,9 +157,11 @@ export interface L6SelfTestOptions {
  */
 export function installL6SelfTest(pi: ExtensionAPI, options?: L6SelfTestOptions): void {
   const readVersion = options?.readVersion ?? readPiVersion;
+  const readFingerprint = options?.readFingerprint ?? probeCapabilityFingerprint;
 
   let armed = false;
   let currentVersion = "unknown";
+  let currentFingerprint = "";
   let sawFailure = false;
   let notified = false;
   let markedVerified = false;
@@ -97,16 +169,36 @@ export function installL6SelfTest(pi: ExtensionAPI, options?: L6SelfTestOptions)
   pi.on("session_start", async (): Promise<void> => {
     try {
       currentVersion = await readVersion(pi);
+      currentFingerprint = readFingerprint(pi);
       const state = readJsonState(l6StatePath(), L6_STATE_SCHEMA, undefined);
       // Arm on a real version change (or a first run: no prior verified marker).
-      // An "unknown" probe never arms — drift needs an attributable version.
-      armed = currentVersion !== "unknown" && state?.verifiedVersion !== currentVersion;
+      // An "unknown" probe never arms VIA VERSION — drift can't be attributed to
+      // a version we couldn't read. But a capability-fingerprint drift arms
+      // REGARDLESS of the version: an upgrade that leaves `pi` off PATH still
+      // moves the host surface, so the identity check runs even when the version
+      // reads "unknown" (T-236's monitoring gap). A drift needs a prior
+      // fingerprint to differ from; the first run has none, and the version/
+      // first-run arm covers that case.
+      const priorFingerprint = state?.verifiedFingerprint;
+      const versionChanged =
+        currentVersion !== "unknown" && state?.verifiedVersion !== currentVersion;
+      const fingerprintChanged =
+        priorFingerprint !== undefined && priorFingerprint !== currentFingerprint;
+      armed = versionChanged || fingerprintChanged;
     } catch {
       // Best-effort: a self-test never interrupts session start.
       armed = false;
     }
   });
 
+  // `before_provider_headers` is the last header-mutation point Pi exposes: its
+  // type doc states it fires "after request headers are assembled, before the
+  // provider HTTP call", and no later header event exists (only
+  // `after_provider_response`, post-send). So the map seen here is the shaped,
+  // about-to-be-sent identity. ASSUMPTION: Pi performs no further header mutation
+  // between this event and the socket write; a UA set BELOW this layer (inside
+  // pi-ai's transport) would be unobservable and could read as absent/stale — a
+  // false FAIL, which is safe-direction (we never false-PASS a leak), per T-236.
   pi.on("before_provider_headers", (event, ctx): void => {
     if (!armed) return;
     try {
@@ -125,14 +217,23 @@ export function installL6SelfTest(pi: ExtensionAPI, options?: L6SelfTestOptions)
     // next session re-arms; a clean-only session advances it and goes quiet.
     if (sawFailure || markedVerified) return;
     markedVerified = true;
-    writeJsonState(l6StatePath(), { verifiedVersion: currentVersion, verifiedAt: Date.now() });
+    writeJsonState(l6StatePath(), {
+      verifiedVersion: currentVersion,
+      verifiedFingerprint: currentFingerprint,
+      verifiedAt: Date.now(),
+    });
   }
 
   function recordFailure(ctx: ExtensionContext, verdict: IdentityVerdict): void {
     if (markedVerified) {
       // Roll back a marker written by an earlier clean request this session so a
-      // later break still re-arms the next session.
-      writeJsonState(l6StatePath(), { verifiedVersion: "", verifiedAt: Date.now() });
+      // later break still re-arms the next session (an empty version and
+      // fingerprint both mismatch any live probe).
+      writeJsonState(l6StatePath(), {
+        verifiedVersion: "",
+        verifiedFingerprint: "",
+        verifiedAt: Date.now(),
+      });
       markedVerified = false;
     }
     sawFailure = true;
