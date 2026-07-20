@@ -5,6 +5,8 @@ import extension, {
   applyTimeout,
   DEFAULT_TIMEOUT_MS,
   MAX_TIMEOUT_MS,
+  MS_PER_SECOND,
+  requestedToMs,
   timeoutHint,
 } from "./index.ts";
 
@@ -37,24 +39,39 @@ describe("jardopi-bash-timeout", () => {
     expect(applyTimeout(9000, 1000, 5000)).toEqual({ timeout: 5000, changed: true });
   });
 
-  it("injects a default timeout on a bash call with none", async () => {
+  it("converts a requested seconds value to ms, passing non-numbers through", () => {
+    expect(requestedToMs(120)).toBe(120_000);
+    expect(requestedToMs(0.5)).toBe(500);
+    expect(requestedToMs(undefined)).toBeUndefined();
+    expect(requestedToMs("x")).toBe("x");
+  });
+
+  it("injects the default cap in Pi's seconds unit (real wall-clock, not 1000x)", async () => {
     const h = createHarness();
     await h.load(extension);
     const input: Record<string, unknown> = { command: "sleep 1" };
     await h.emitToolCall({ toolName: "bash", toolCallId: "t1", input });
-    expect(input["timeout"]).toBe(DEFAULT_TIMEOUT_MS);
+    // Injected in seconds; Pi will multiply by 1000 back to the intended ms cap.
+    expect(input["timeout"]).toBe(DEFAULT_TIMEOUT_MS / MS_PER_SECOND);
+    expect((input["timeout"] as number) * MS_PER_SECOND).toBe(DEFAULT_TIMEOUT_MS);
   });
 
-  it("caps an excessive timeout and leaves a sane one alone", async () => {
+  it("caps an excessive timeout at the max in seconds and leaves a sane one alone", async () => {
     const h = createHarness();
     await h.load(extension);
     const big: Record<string, unknown> = { command: "x", timeout: 999_999_999 };
     await h.emitToolCall({ toolName: "bash", toolCallId: "t1", input: big });
-    expect(big["timeout"]).toBe(MAX_TIMEOUT_MS);
+    expect(big["timeout"]).toBe(MAX_TIMEOUT_MS / MS_PER_SECOND);
 
-    const ok: Record<string, unknown> = { command: "x", timeout: 3000 };
-    await h.emitToolCall({ toolName: "bash", toolCallId: "t2", input: ok });
-    expect(ok["timeout"]).toBe(3000);
+    // Regression: a request between the max in seconds and the max in ms (the
+    // old buggy comparison unit) must still be capped, not slip through.
+    const mid: Record<string, unknown> = { command: "x", timeout: 1000 };
+    await h.emitToolCall({ toolName: "bash", toolCallId: "t2", input: mid });
+    expect(mid["timeout"]).toBe(MAX_TIMEOUT_MS / MS_PER_SECOND);
+
+    const ok: Record<string, unknown> = { command: "x", timeout: 30 };
+    await h.emitToolCall({ toolName: "bash", toolCallId: "t3", input: ok });
+    expect(ok["timeout"]).toBe(30);
   });
 
   it("ignores non-bash tools", async () => {
@@ -72,11 +89,11 @@ describe("jardopi-bash-timeout", () => {
 
     const missing: Record<string, unknown> = { command: "sleep 1" };
     await h.emitToolCall({ toolName: "bash", toolCallId: "t1", input: missing });
-    expect(missing["timeout"]).toBe(1000);
+    expect(missing["timeout"]).toBe(1000 / MS_PER_SECOND);
 
     const over: Record<string, unknown> = { command: "x", timeout: 9000 };
     await h.emitToolCall({ toolName: "bash", toolCallId: "t2", input: over });
-    expect(over["timeout"]).toBe(5000);
+    expect(over["timeout"]).toBe(5000 / MS_PER_SECOND);
   });
 
   it("falls back to the code defaults when the profile omits bashTimeout", async () => {
@@ -86,7 +103,7 @@ describe("jardopi-bash-timeout", () => {
 
     const input: Record<string, unknown> = { command: "sleep 1" };
     await h.emitToolCall({ toolName: "bash", toolCallId: "t1", input });
-    expect(input["timeout"]).toBe(DEFAULT_TIMEOUT_MS);
+    expect(input["timeout"]).toBe(DEFAULT_TIMEOUT_MS / MS_PER_SECOND);
   });
 
   it("derives the retry hint (with the reported cap) only from a timeout kill", () => {

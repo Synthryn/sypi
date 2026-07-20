@@ -18,6 +18,12 @@ export const DEFAULT_TIMEOUT_MS = 120_000;
 /** Hard ceiling; any larger request is capped to this (code-default fallback). */
 export const MAX_TIMEOUT_MS = 600_000;
 
+/** Pi's bash tool measures its `timeout` param in SECONDS (bash.js multiplies it
+ *  by 1000 before spawning, and its kill message reports that same seconds
+ *  value). This policy works in milliseconds, so we convert at the injection
+ *  boundary: requested seconds in, resolved cap in seconds out. */
+export const MS_PER_SECOND = 1000;
+
 export interface TimeoutPolicy {
   timeout: number;
   changed: boolean;
@@ -30,6 +36,13 @@ export function applyTimeout(requested: unknown, defaultMs: number, maxMs: numbe
   }
   if (requested > maxMs) return { timeout: maxMs, changed: true };
   return { timeout: requested, changed: false };
+}
+
+/** Requested `timeout` values arrive in Pi's unit (seconds); the policy math is
+ *  in milliseconds. Scale numeric requests up; pass non-numbers through so
+ *  applyTimeout still treats them as missing and defaults. */
+export function requestedToMs(timeout: unknown): unknown {
+  return typeof timeout === "number" ? timeout * MS_PER_SECOND : timeout;
 }
 
 interface BashCallEvent {
@@ -84,8 +97,9 @@ export default function (pi: ExtensionAPI): void {
     const profile = readProfile(activeProfile());
     const defaultMs = profile?.bashTimeout?.defaultMs ?? DEFAULT_TIMEOUT_MS;
     const maxMs = profile?.bashTimeout?.maxMs ?? MAX_TIMEOUT_MS;
-    const policy = applyTimeout(typed.input["timeout"], defaultMs, maxMs);
-    if (policy.changed) typed.input["timeout"] = policy.timeout;
+    const policy = applyTimeout(requestedToMs(typed.input["timeout"]), defaultMs, maxMs);
+    // Inject in Pi's seconds unit so the resolved ms cap is the real wall-clock.
+    if (policy.changed) typed.input["timeout"] = policy.timeout / MS_PER_SECOND;
     return undefined;
   });
 
