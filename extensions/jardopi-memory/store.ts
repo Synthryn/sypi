@@ -11,11 +11,26 @@
 import { DatabaseSync } from "node:sqlite";
 import { load as loadSqliteVec } from "sqlite-vec";
 
+/** Where a record came from — stamped once at write time (T-221 provenance). */
+export interface MemorySource {
+  /** Write path that created it: "manual" | "capture:*" | "dream". */
+  trigger: string;
+  /** Session that produced it, when known (the session file's basename). */
+  sessionId?: string;
+}
+
 export interface MemoryRecord {
   id: string;
   namespace: string;
   text: string;
   createdAt: number;
+  /**
+   * Write-time importance in [0,1] (T-221). Absent on pre-T-221 records, which
+   * the ranker treats as neutral — so older facts keep their prior ordering.
+   */
+  importance?: number;
+  /** Provenance stamped at write time (T-221). Absent on pre-T-221 records. */
+  source?: MemorySource;
 }
 
 export interface SearchHit extends MemoryRecord {
@@ -27,6 +42,8 @@ export interface MemoryStore {
   add(record: MemoryRecord, vector: Float32Array): void;
   search(namespaces: readonly string[], vector: Float32Array, k: number): SearchHit[];
   forget(id: string): boolean;
+  /** One record by id, across every namespace, or undefined (T-221 op:why). */
+  get(id: string): MemoryRecord | undefined;
   list(namespace: string): MemoryRecord[];
   /** How many records live under any of these namespaces. */
   count(namespaces: readonly string[]): number;
@@ -76,6 +93,10 @@ export class InMemoryStore implements MemoryStore {
     return true;
   }
 
+  get(id: string): MemoryRecord | undefined {
+    return this.rows.find((row) => row.record.id === id)?.record;
+  }
+
   list(namespace: string): MemoryRecord[] {
     return this.rows
       .filter((row) => row.record.namespace === namespace)
@@ -107,6 +128,50 @@ function asNumber(value: unknown): number {
   return 0;
 }
 
+/** Like {@link asNumber} but a NULL/absent column reads back as `undefined`. */
+function asOptionalNumber(value: unknown): number | undefined {
+  if (typeof value === "number") return value;
+  if (typeof value === "bigint") return Number(value);
+  return undefined;
+}
+
+/** Decode a stored source blob; any NULL/garbage collapses to `undefined`. */
+function parseSource(value: unknown): MemorySource | undefined {
+  if (typeof value !== "string" || value === "") return undefined;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(value);
+  } catch {
+    return undefined;
+  }
+  if (typeof parsed !== "object" || parsed === null) return undefined;
+  const trigger = (parsed as { trigger?: unknown }).trigger;
+  if (typeof trigger !== "string") return undefined;
+  const sessionId = (parsed as { sessionId?: unknown }).sessionId;
+  return typeof sessionId === "string" ? { trigger, sessionId } : { trigger };
+}
+
+/** Build a record from a memories row, omitting the T-221 fields when NULL. */
+function rowToRecord(row: Record<string, unknown>): MemoryRecord {
+  const importance = asOptionalNumber(row["importance"]);
+  const source = parseSource(row["source"]);
+  return {
+    id: asString(row["id"]),
+    namespace: asString(row["namespace"]),
+    text: asString(row["text"]),
+    createdAt: asNumber(row["createdAt"]),
+    ...(importance !== undefined ? { importance } : {}),
+    ...(source !== undefined ? { source } : {}),
+  };
+}
+
+/** Add `column` to `table` if a pre-T-221 DB predates it (back-compat migration). */
+function ensureColumn(db: DatabaseSync, table: string, column: string, type: string): void {
+  const cols = db.prepare(`pragma table_info(${table})`).all();
+  const has = cols.some((col) => asString((col as Record<string, unknown>)["name"]) === column);
+  if (!has) db.exec(`alter table ${table} add column ${column} ${type}`);
+}
+
 /** sqlite-vec backed store: native cosine KNN over a single file. */
 export class SqliteVecStore implements MemoryStore {
   private constructor(
@@ -124,13 +189,19 @@ export class SqliteVecStore implements MemoryStore {
         id text unique not null,
         namespace text not null,
         text text not null,
-        created_at integer not null
+        created_at integer not null,
+        importance real,
+        source text
       );
       create index if not exists memories_ns on memories(namespace);
       create virtual table if not exists vec_memories using vec0(
         embedding float[${dim}] distance_metric=cosine
       );
     `);
+    // Back-compat: a DB created before T-221 has the memories table already, so
+    // `create table if not exists` above is a no-op — add the new columns here.
+    ensureColumn(db, "memories", "importance", "real");
+    ensureColumn(db, "memories", "source", "text");
     return new SqliteVecStore(db, dim);
   }
 
@@ -138,9 +209,13 @@ export class SqliteVecStore implements MemoryStore {
     if (vector.length !== this.dim) {
       throw new Error(`vector width ${vector.length} != store dim ${this.dim}`);
     }
+    const importance = record.importance ?? null;
+    const source = record.source === undefined ? null : JSON.stringify(record.source);
     const info = this.db
-      .prepare("insert into memories(id, namespace, text, created_at) values (?, ?, ?, ?)")
-      .run(record.id, record.namespace, record.text, record.createdAt);
+      .prepare(
+        "insert into memories(id, namespace, text, created_at, importance, source) values (?, ?, ?, ?, ?, ?)",
+      )
+      .run(record.id, record.namespace, record.text, record.createdAt, importance, source);
     // vec0 rowids must bind as INTEGER; a JS number binds as REAL and is
     // rejected, so coerce to BigInt.
     this.db
@@ -155,7 +230,8 @@ export class SqliteVecStore implements MemoryStore {
     const rows = this.db
       .prepare(
         `select m.id as id, m.namespace as namespace, m.text as text,
-                m.created_at as createdAt, v.distance as distance
+                m.created_at as createdAt, m.importance as importance,
+                m.source as source, v.distance as distance
          from vec_memories v
          join memories m on m.rowid = v.rowid
          where v.embedding match ? and k = ?
@@ -165,11 +241,8 @@ export class SqliteVecStore implements MemoryStore {
     const wanted = new Set(namespaces);
     return rows
       .map((row) => ({
-        id: asString(row["id"]),
-        namespace: asString(row["namespace"]),
-        text: asString(row["text"]),
-        createdAt: asNumber(row["createdAt"]),
-        score: 1 - asNumber(row["distance"]),
+        ...rowToRecord(row as Record<string, unknown>),
+        score: 1 - asNumber((row as Record<string, unknown>)["distance"]),
       }))
       .filter((hit) => wanted.has(hit.namespace))
       .slice(0, k);
@@ -186,19 +259,24 @@ export class SqliteVecStore implements MemoryStore {
     return true;
   }
 
+  get(id: string): MemoryRecord | undefined {
+    const row = this.db
+      .prepare(
+        `select id, namespace, text, created_at as createdAt, importance, source
+         from memories where id = ?`,
+      )
+      .get(id);
+    return row === undefined ? undefined : rowToRecord(row as Record<string, unknown>);
+  }
+
   list(namespace: string): MemoryRecord[] {
     const rows = this.db
       .prepare(
-        `select id, namespace, text, created_at as createdAt
+        `select id, namespace, text, created_at as createdAt, importance, source
          from memories where namespace = ? order by created_at desc`,
       )
       .all(namespace);
-    return rows.map((row) => ({
-      id: asString(row["id"]),
-      namespace: asString(row["namespace"]),
-      text: asString(row["text"]),
-      createdAt: asNumber(row["createdAt"]),
-    }));
+    return rows.map((row) => rowToRecord(row as Record<string, unknown>));
   }
 
   count(namespaces: readonly string[]): number {

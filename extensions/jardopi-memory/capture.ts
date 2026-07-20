@@ -19,7 +19,8 @@ import { Type } from "typebox";
 import { Check } from "typebox/value";
 import { type CheapQueryOptions, projectSlug } from "../../core/index.ts";
 import type { Embedder } from "./embed.ts";
-import { GLOBAL_NAMESPACE, type MemoryStore } from "./store.ts";
+import { NEUTRAL_IMPORTANCE } from "./score.ts";
+import { GLOBAL_NAMESPACE, type MemorySource, type MemoryStore } from "./store.ts";
 
 /** The cheap-LLM primitive from core (T-198), injectable for tests. */
 export type CheapQueryFn = (
@@ -44,6 +45,8 @@ export const TRANSCRIPT_MAX_CHARS = 12_000;
 export interface CapturedFact {
   text: string;
   scope: "project" | "global";
+  /** Write-time importance in [0,1], rated in the same pass; neutral if absent. */
+  importance: number;
 }
 
 /** A minimal message view: whatever the `context` hook hands us each turn. */
@@ -57,6 +60,7 @@ const EXTRACTION_SCHEMA = Type.Object({
     Type.Object({
       text: Type.String(),
       scope: Type.Optional(Type.Union([Type.Literal("project"), Type.Literal("global")])),
+      importance: Type.Optional(Type.Number()),
     }),
   ),
 });
@@ -67,10 +71,12 @@ const SYSTEM_PROMPT =
   "config values, tooling choices, and stable user preferences. IGNORE ephemeral " +
   "chatter, one-off questions, transient state, and anything already obvious from " +
   "the code. Return STRICT JSON only, no prose, no code fences: " +
-  '{"facts":[{"text":"<one durable fact>","scope":"project"|"global"}]}. ' +
+  '{"facts":[{"text":"<one durable fact>","scope":"project"|"global","importance":<0..1>}]}. ' +
   'Use scope "global" only for facts true across every project (a personal ' +
-  'preference or a cross-project tool); otherwise "project". If nothing is worth ' +
-  'saving, return {"facts":[]}.';
+  'preference or a cross-project tool); otherwise "project". Rate "importance" ' +
+  "from 0 (trivial) to 1 (critical / load-bearing) by how much recalling the fact " +
+  "later would matter; use 0.5 if unsure. If nothing is worth saving, return " +
+  '{"facts":[]}.';
 
 function textOfContent(content: unknown): string {
   if (typeof content === "string") return content;
@@ -138,10 +144,20 @@ export function parseExtractedFacts(raw: string): CapturedFact[] {
     const key = text.toLowerCase();
     if (seen.has(key)) continue;
     seen.add(key);
-    out.push({ text, scope: entry.scope ?? "project" });
+    out.push({
+      text,
+      scope: entry.scope ?? "project",
+      importance: clampImportance(entry.importance),
+    });
     if (out.length >= MAX_FACTS) break;
   }
   return out;
+}
+
+/** Untrusted importance → [0,1]; anything missing or non-finite is neutral. */
+function clampImportance(value: number | undefined): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) return NEUTRAL_IMPORTANCE;
+  return Math.min(1, Math.max(0, value));
 }
 
 function namespaceFor(cwd: string, scope: "project" | "global"): string {
@@ -154,9 +170,11 @@ export interface CaptureDeps {
   embedder: Embedder;
 }
 
-/** Options for {@link captureSession} — a clock seam for deterministic tests. */
+/** Options for {@link captureSession} — a clock seam plus write-time provenance. */
 export interface CaptureOptions {
   now?: () => number;
+  /** Provenance stamped on every fact this pass writes (T-221). */
+  source?: MemorySource;
 }
 
 /**
@@ -184,6 +202,7 @@ export async function captureSession(
   if (facts.length === 0) return [];
 
   const now = opts.now ?? Date.now;
+  const source = opts.source ?? { trigger: "capture" };
   const added: CapturedFact[] = [];
   for (const fact of facts) {
     const namespace = namespaceFor(cwd, fact.scope);
@@ -193,7 +212,17 @@ export async function captureSession(
     // catches near-duplicates earlier in this very batch.
     const [top] = deps.store.search([namespace], vector, 1);
     if (top !== undefined && top.score >= DEDUP_THRESHOLD) continue;
-    deps.store.add({ id: randomUUID(), namespace, text: fact.text, createdAt: now() }, vector);
+    deps.store.add(
+      {
+        id: randomUUID(),
+        namespace,
+        text: fact.text,
+        createdAt: now(),
+        importance: fact.importance,
+        source,
+      },
+      vector,
+    );
     added.push(fact);
   }
   return added;

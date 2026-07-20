@@ -5,7 +5,14 @@
  * with a tuned blend so a growing store doesn't degrade injection quality. All
  * signals are LOCAL and cheap (no LLM, no API, zero per-turn token cost):
  *
- *   final = (0.7·vector + 0.3·BM25) · sourceWeight · decay
+ *   final = (0.7·vector + 0.3·BM25) · sourceWeight · decay + importanceBonus
+ *
+ * `importanceBonus` (T-221) is an additive nudge from the write-time importance
+ * rating: `IMPORTANCE_BONUS · (importance − 0.5)`, so a fact rated above neutral
+ * is lifted and one below is demoted. It centers on the neutral default (0.5),
+ * meaning pre-T-221 facts with no rating contribute exactly zero and keep their
+ * prior ordering. Importance nudges among comparably-relevant facts; it never
+ * dominates relevance.
  *
  * BM25 is computed in-memory over the candidate set (lighter than a persisted
  * FTS5 index, and it works for both store backings). Recency decay uses a
@@ -36,6 +43,16 @@ export const MMR_LAMBDA = 0.7;
 /** Recency half-life for project notes: score halves every 7 days of age. */
 export const DECAY_HALF_LIFE_MS = 7 * 24 * 60 * 60 * 1000;
 
+/** Importance rating an unrated (pre-T-221) fact is treated as — the bonus's center. */
+export const NEUTRAL_IMPORTANCE = 0.5;
+
+/**
+ * Additive importance weight (T-221): the bonus spans ±IMPORTANCE_BONUS/2 as
+ * importance moves from 0 to 1. Deliberately small so it reorders comparably-
+ * relevant facts without letting a "critical" tag surface an irrelevant note.
+ */
+export const IMPORTANCE_BONUS = 0.2;
+
 /** Per-source multipliers. Project-local notes edge out the shared global bucket. */
 export const SOURCE_WEIGHT_PROJECT = 1;
 export const SOURCE_WEIGHT_GLOBAL = 0.9;
@@ -59,6 +76,8 @@ export interface RankOptions {
   mmrLambda?: number;
   /** Drop hits whose final score is below this (default: no floor). */
   floor?: number;
+  /** Importance bonus magnitude (default {@link IMPORTANCE_BONUS}). */
+  importanceBonus?: number;
 }
 
 function clamp01(x: number): number {
@@ -179,6 +198,7 @@ export function rankHybrid(
   const halfLifeMs = opts.halfLifeMs ?? DECAY_HALF_LIFE_MS;
   const decayOn = opts.decay ?? true;
   const sourceWeight = opts.sourceWeight ?? defaultSourceWeight;
+  const importanceBonus = opts.importanceBonus ?? IMPORTANCE_BONUS;
 
   const bm25 = bm25Scores(
     candidates.map((hit) => hit.text),
@@ -191,7 +211,9 @@ export function rankHybrid(
     const keywordScore = maxBm25 > 0 ? (bm25[i] ?? 0) / maxBm25 : 0;
     const blended = weights.vector * vectorScore + weights.keyword * keywordScore;
     const decay = decayOn ? decayMultiplier(hit, now, halfLifeMs) : 1;
-    const score = blended * sourceWeight(hit) * decay;
+    const importance = clamp01(hit.importance ?? NEUTRAL_IMPORTANCE);
+    const bonus = importanceBonus * (importance - NEUTRAL_IMPORTANCE);
+    const score = blended * sourceWeight(hit) * decay + bonus;
     return { hit, score, tokens: new Set(tokenize(hit.text)) };
   });
   scored.sort((a, b) => b.score - a.score);

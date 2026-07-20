@@ -49,6 +49,7 @@ import { HYBRID_FLOOR, MMR_LAMBDA, rankHybrid } from "./score.ts";
 import {
   GLOBAL_NAMESPACE,
   type MemoryRecord,
+  type MemorySource,
   type MemoryStore,
   type SearchHit,
   SqliteVecStore,
@@ -87,6 +88,27 @@ function resolveNamespace(cwd: string, scope: "project" | "global" | undefined):
   return scope === "global" ? GLOBAL_NAMESPACE : projectSlug(cwd);
 }
 
+/**
+ * The session's identifier for provenance (T-221): the session file's basename
+ * without its `.jsonl` extension. Feature-detected defensively — ctx shape drifts
+ * across Pi host versions, so a missing `sessionManager`/`getSessionFile` degrades
+ * to `undefined` rather than throwing.
+ */
+export function sessionIdOf(ctx: { sessionManager?: unknown }): string | undefined {
+  const sm = ctx.sessionManager;
+  if (typeof sm !== "object" || sm === null) return undefined;
+  const getFile = (sm as { getSessionFile?: unknown }).getSessionFile;
+  if (typeof getFile !== "function") return undefined;
+  try {
+    const file: unknown = (getFile as () => unknown).call(sm);
+    if (typeof file !== "string" || file === "") return undefined;
+    const base = file.split("/").pop() ?? file;
+    return base.replace(/\.jsonl$/, "");
+  } catch {
+    return undefined;
+  }
+}
+
 export interface AddResult {
   id: string;
   namespace: string;
@@ -98,12 +120,20 @@ export async function opAdd(
   cwd: string,
   text: string,
   scope: "project" | "global" | undefined,
+  source?: MemorySource,
 ): Promise<AddResult> {
   const namespace = resolveNamespace(cwd, scope);
   const [vector] = await deps.embedder.embedDocuments([text]);
   if (vector === undefined) throw new Error("embedder returned no vector");
   const id = randomUUID();
-  deps.store.add({ id, namespace, text, createdAt: Date.now() }, vector);
+  const record: MemoryRecord = {
+    id,
+    namespace,
+    text,
+    createdAt: Date.now(),
+    ...(source !== undefined ? { source } : {}),
+  };
+  deps.store.add(record, vector);
   return { id, namespace };
 }
 
@@ -149,6 +179,34 @@ export function opList(deps: MemoryDeps, cwd: string, limit: number): MemoryReco
 /** Forget one fact by id. */
 export function opForget(deps: MemoryDeps, id: string): boolean {
   return deps.store.forget(id);
+}
+
+/** Provenance of a stored fact (T-221 op:why). */
+export interface WhyResult {
+  id: string;
+  /** When the fact was written (ms epoch) — its `createdAt`. */
+  timestamp: number;
+  /** Write path that created it; "unknown" for a pre-T-221 fact with no source. */
+  trigger: string;
+  /** Session that produced it, when it was stamped. */
+  sessionId?: string;
+}
+
+/**
+ * Where a recalled fact came from — the stamped source, or "unknown" provenance
+ * (still with its timestamp) for a pre-T-221 fact. `undefined` if no such id.
+ * Serves ask-never-assume: introspect a recalled fact before acting on it.
+ */
+export function opWhy(deps: MemoryDeps, id: string): WhyResult | undefined {
+  const record = deps.store.get(id);
+  if (record === undefined) return undefined;
+  const sessionId = record.source?.sessionId;
+  return {
+    id: record.id,
+    timestamp: record.createdAt,
+    trigger: record.source?.trigger ?? "unknown",
+    ...(sessionId !== undefined ? { sessionId } : {}),
+  };
 }
 
 /**
@@ -216,12 +274,19 @@ export function formatInjection(hits: readonly SearchHit[]): string {
 }
 
 const parameters = Type.Object({
-  op: Type.Union([Type.Literal("add"), Type.Literal("search"), Type.Literal("forget")], {
-    description: "add: save a note · search: recall notes · forget: delete a note by id",
-  }),
+  op: Type.Union(
+    [Type.Literal("add"), Type.Literal("search"), Type.Literal("forget"), Type.Literal("why")],
+    {
+      description:
+        "add: save a note · search: recall notes · forget: delete a note by id · " +
+        "why: show where a recalled note came from (session, time, trigger)",
+    },
+  ),
   text: Type.Optional(Type.String({ description: "The note to save (op:add)" })),
   query: Type.Optional(Type.String({ description: "What to recall (op:search)" })),
-  id: Type.Optional(Type.String({ description: "Note id to delete (op:forget)" })),
+  id: Type.Optional(
+    Type.String({ description: "Note id to delete (op:forget) or trace (op:why)" }),
+  ),
   scope: Type.Optional(
     Type.Union([Type.Literal("project"), Type.Literal("global")], {
       description: "add scope: project-local (default) or global (all projects)",
@@ -260,6 +325,12 @@ function formatMemoryLine(note: { id: string; text: string }): string {
   return `${note.id}  ${note.text}`;
 }
 
+/** Render provenance for op:why: trigger · session · ISO timestamp. */
+function formatWhy(why: WhyResult): string {
+  const when = new Date(why.timestamp).toISOString();
+  return `origin: ${why.trigger} · session ${why.sessionId ?? "unknown"} · ${when}`;
+}
+
 /**
  * Boundary auto-capture wiring (T-199). Injected so tests drive a fake
  * `cheapQuery` and gate without a real LLM child or a real profile. `enabled`
@@ -290,21 +361,32 @@ function wireCapture(
     recent = event.messages as readonly CaptureMessage[];
     return undefined;
   });
-  const runCapture = async (cwd: string): Promise<void> => {
-    if (!capture.enabled(cwd) || recent.length === 0) return;
+  const runCapture = async (
+    ctx: { cwd: string; sessionManager?: unknown },
+    trigger: string,
+  ): Promise<void> => {
+    if (!capture.enabled(ctx.cwd) || recent.length === 0) return;
     try {
       const deps = await getDeps();
-      const opts: CaptureOptions = capture.now === undefined ? {} : { now: capture.now };
-      await captureSession(deps, capture.cheapQuery, cwd, recent, opts);
+      const sessionId = sessionIdOf(ctx);
+      const source: MemorySource = {
+        trigger,
+        ...(sessionId !== undefined ? { sessionId } : {}),
+      };
+      const opts: CaptureOptions = {
+        source,
+        ...(capture.now === undefined ? {} : { now: capture.now }),
+      };
+      await captureSession(deps, capture.cheapQuery, ctx.cwd, recent, opts);
     } catch {
       // Best-effort — capture must never break a shutdown or a compaction.
     }
   };
   pi.on("session_before_compact", async (_event, ctx) => {
-    await runCapture(ctx.cwd);
+    await runCapture(ctx, "capture:before_compact");
   });
   pi.on("session_shutdown", async (_event, ctx) => {
-    await runCapture(ctx.cwd);
+    await runCapture(ctx, "capture:shutdown");
   });
 }
 
@@ -383,8 +465,21 @@ export function registerMemory(
         if (params.text === undefined || params.text.trim() === "") {
           return fail("op:add requires non-empty text");
         }
-        const { id, namespace } = await opAdd(deps, ctx.cwd, params.text, params.scope);
+        const sessionId = sessionIdOf(ctx);
+        const source: MemorySource = {
+          trigger: "manual",
+          ...(sessionId !== undefined ? { sessionId } : {}),
+        };
+        const { id, namespace } = await opAdd(deps, ctx.cwd, params.text, params.scope, source);
         return ok(`saved to ${namespace} (id ${id})`, { op: "add", id, namespace });
+      }
+      if (params.op === "why") {
+        if (params.id === undefined || params.id.trim() === "") {
+          return fail("op:why requires an id");
+        }
+        const why = opWhy(deps, params.id);
+        if (why === undefined) return fail(`no note with id ${params.id}`);
+        return ok(formatWhy(why), { op: "why", id: why.id });
       }
       if (params.op === "search") {
         if (params.query === undefined || params.query.trim() === "") {

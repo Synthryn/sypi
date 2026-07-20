@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { initTheme } from "@earendil-works/pi-coding-agent";
@@ -44,6 +45,7 @@ import extension, {
   opForget,
   opList,
   opSearch,
+  opWhy,
   registerMemory,
   RESEARCH_TYPE,
   RETRIEVE_K,
@@ -135,6 +137,91 @@ describe("jardopi-memory SqliteVecStore", () => {
     expect(other.some((h) => h.text.includes("UTC"))).toBe(true);
 
     expect(store.list(GLOBAL_NAMESPACE)).toHaveLength(1);
+  });
+});
+
+describe("jardopi-memory SqliteVecStore — importance + provenance (T-221)", () => {
+  it("round-trips importance + source across a reopen, NULL for unstamped rows", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "jardopi-mem-"));
+    try {
+      let store = SqliteVecStore.open(join(dir, "memory.db"), BGE_SMALL_DIM);
+      const [vec] = await hashEmbedder().embedDocuments(["hello world"]);
+      expect(vec).toBeDefined();
+      if (vec === undefined) return;
+      store.add(
+        {
+          id: "x",
+          namespace: "proj",
+          text: "hello world",
+          createdAt: 123,
+          importance: 0.8,
+          source: { trigger: "capture:shutdown", sessionId: "s1" },
+        },
+        vec,
+      );
+      // A record written without the new fields (like a manual add).
+      store.add({ id: "y", namespace: "proj", text: "goodbye world", createdAt: 124 }, vec);
+      store.close();
+
+      store = SqliteVecStore.open(join(dir, "memory.db"), BGE_SMALL_DIM);
+      const stamped = store.get("x");
+      expect(stamped?.importance).toBe(0.8);
+      expect(stamped?.source).toEqual({ trigger: "capture:shutdown", sessionId: "s1" });
+      const bare = store.get("y");
+      expect(bare?.importance).toBeUndefined();
+      expect(bare?.source).toBeUndefined();
+      store.close();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("migrates a pre-T-221 DB missing the importance/source columns", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "jardopi-mem-"));
+    try {
+      // Fabricate the old schema (no importance/source columns) + one legacy row.
+      const raw = new DatabaseSync(join(dir, "memory.db"));
+      raw.exec(
+        `create table memories(
+           rowid integer primary key autoincrement,
+           id text unique not null,
+           namespace text not null,
+           text text not null,
+           created_at integer not null
+         );`,
+      );
+      raw
+        .prepare("insert into memories(id, namespace, text, created_at) values (?, ?, ?, ?)")
+        .run("old", "proj", "legacy fact", 100);
+      raw.close();
+
+      // Opening through the store runs the ALTER migration; the old row survives.
+      const store = SqliteVecStore.open(join(dir, "memory.db"), BGE_SMALL_DIM);
+      const legacy = store.get("old");
+      expect(legacy?.text).toBe("legacy fact");
+      expect(legacy?.importance).toBeUndefined();
+      expect(legacy?.source).toBeUndefined();
+
+      // A stamped write coexists in the migrated table.
+      const vec = new Float32Array(BGE_SMALL_DIM);
+      vec[0] = 1;
+      store.add(
+        {
+          id: "new",
+          namespace: "proj",
+          text: "new fact",
+          createdAt: 200,
+          importance: 0.7,
+          source: { trigger: "manual" },
+        },
+        vec,
+      );
+      expect(store.get("new")?.importance).toBe(0.7);
+      expect(store.get("new")?.source).toEqual({ trigger: "manual" });
+      store.close();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 
@@ -440,6 +527,99 @@ describe("jardopi-memory hybrid scoring (T-197)", () => {
   });
 });
 
+// ── T-221: recency + importance ranking, op:why provenance ──────────────────
+
+describe("jardopi-memory recency + importance ranking (T-221)", () => {
+  it("recency decays an old fact below a fresh one of equal relevance and importance", () => {
+    const old = hit({
+      id: "old",
+      text: "alpha beta gamma",
+      score: 0.6,
+      createdAt: NOW - 30 * DAY,
+      importance: 0.5,
+    });
+    const fresh = hit({ id: "new", text: "alpha beta gamma", score: 0.6, importance: 0.5 });
+    const ranked = rankHybrid([old, fresh], "alpha beta gamma", { k: 2, now: NOW });
+    expect(ranked.map((h) => h.id)).toEqual(["new", "old"]);
+  });
+
+  it("a high-importance fact outranks a low-importance one of equal relevance", () => {
+    // Same text/score/recency: only the write-time importance differs.
+    const high = hit({ id: "high", text: "alpha beta gamma", score: 0.6, importance: 0.95 });
+    const low = hit({ id: "low", text: "alpha beta gamma", score: 0.6, importance: 0.1 });
+    const ranked = rankHybrid([low, high], "alpha beta gamma", { k: 2, now: NOW });
+    expect(ranked[0]?.id).toBe("high");
+  });
+
+  it("back-compat: an unrated (no-importance) fact scores like a neutral 0.5 one", () => {
+    const legacy = hit({ id: "legacy", text: "alpha beta gamma", score: 0.6 });
+    const neutral = hit({ id: "neutral", text: "alpha beta gamma", score: 0.6, importance: 0.5 });
+    const [a] = rankHybrid([legacy], "alpha beta gamma", { k: 1, now: NOW });
+    const [b] = rankHybrid([neutral], "alpha beta gamma", { k: 1, now: NOW });
+    expect(a?.score).toBeCloseTo(b?.score ?? Number.NaN, 12);
+  });
+});
+
+describe("jardopi-memory provenance — op:why (T-221)", () => {
+  it("op:why returns the source stamped on a manual add", async () => {
+    const h = createHarness({ cwd: "/repo/app" });
+    const deps = memDeps();
+    registerMemory(h.pi, async () => deps);
+    const add = await h.callTool("memory", { op: "add", text: FACTS[0] });
+    const id = (add.details as { id: string }).id;
+    const why = await h.callTool("memory", { op: "why", id });
+    expect(why.content[0]?.text).toContain("manual");
+    // The harness session file is <home>/session.jsonl → sessionId "session".
+    expect(why.content[0]?.text).toContain("session");
+    expect((why.details as { op: string }).op).toBe("why");
+  });
+
+  it("op:why on an unknown id is an error", async () => {
+    const h = createHarness();
+    registerMemory(h.pi, async () => memDeps());
+    const why = await h.callTool("memory", { op: "why", id: "nope" });
+    expect(why.isError).toBe(true);
+  });
+
+  it("capture stamps provenance (trigger + session + timestamp) that op:why reveals", async () => {
+    const deps = memDeps();
+    const { fn } = fakeCheap('{"facts":[{"text":"Deploy with make ship","importance":0.9}]}');
+    const added = await captureSession(deps, fn, "/repo/app", SESSION, {
+      source: { trigger: "capture:shutdown", sessionId: "sess-123" },
+    });
+    expect(added).toHaveLength(1);
+    expect(added[0]?.importance).toBe(0.9);
+    const [rec] = opList(deps, "/repo/app", 1);
+    expect(rec).toBeDefined();
+    if (rec === undefined) return;
+    const why = opWhy(deps, rec.id);
+    expect(why?.trigger).toBe("capture:shutdown");
+    expect(why?.sessionId).toBe("sess-123");
+    expect(why?.timestamp).toBe(rec.createdAt);
+  });
+
+  it("back-compat: a pre-T-221 fact (no source) still ranks and reports unknown origin", async () => {
+    const deps = memDeps();
+    const [proj] = namespacesFor("/repo/app");
+    expect(proj).toBeDefined();
+    if (proj === undefined) return;
+    const [vec] = await deps.embedder.embedDocuments(["alpha beta gamma"]);
+    expect(vec).toBeDefined();
+    if (vec === undefined) return;
+    // A record shaped like one written before T-221: no importance, no source.
+    deps.store.add(
+      { id: "legacy", namespace: proj, text: "alpha beta gamma", createdAt: NOW },
+      vec,
+    );
+    const hits = await opSearch(deps, "/repo/app", "alpha beta gamma", 3, { now: NOW });
+    expect(hits.some((hh) => hh.id === "legacy")).toBe(true);
+    const why = opWhy(deps, "legacy");
+    expect(why?.trigger).toBe("unknown");
+    expect(why?.sessionId).toBeUndefined();
+    expect(why?.timestamp).toBe(NOW);
+  });
+});
+
 // ── T-114: /memory board (L10 boardOnEnterStandard) ─────────────────────────
 
 /** Identity SelectListTheme so the board renders without an initialized theme. */
@@ -613,18 +793,31 @@ const SESSION: Array<{ role: string; content: unknown }> = [
 ];
 
 describe("jardopi-memory capture — parse (untrusted output)", () => {
-  it("parses fenced JSON and defaults a missing scope to project", () => {
+  it("parses fenced JSON, defaults a missing scope to project and importance to neutral", () => {
     const raw =
       '```json\n{"facts":[{"text":"Deploy with make ship"},{"text":"Uses UTC","scope":"global"}]}\n```';
     expect(parseExtractedFacts(raw)).toEqual([
-      { text: "Deploy with make ship", scope: "project" },
-      { text: "Uses UTC", scope: "global" },
+      { text: "Deploy with make ship", scope: "project", importance: 0.5 },
+      { text: "Uses UTC", scope: "global", importance: 0.5 },
     ]);
   });
 
   it("salvages a JSON object embedded in prose", () => {
     const raw = 'Here are the facts: {"facts":[{"text":"Backups run nightly"}]} — done.';
-    expect(parseExtractedFacts(raw)).toEqual([{ text: "Backups run nightly", scope: "project" }]);
+    expect(parseExtractedFacts(raw)).toEqual([
+      { text: "Backups run nightly", scope: "project", importance: 0.5 },
+    ]);
+  });
+
+  it("reads a provided importance, clamping out-of-range and defaulting non-numbers (T-221)", () => {
+    const raw = JSON.stringify({
+      facts: [
+        { text: "critical deploy fact", importance: 0.95 },
+        { text: "over the top fact", importance: 5 },
+        { text: "no rating fact" },
+      ],
+    });
+    expect(parseExtractedFacts(raw).map((f) => f.importance)).toEqual([0.95, 1, 0.5]);
   });
 
   it("returns [] for malformed, off-schema, or non-JSON output", () => {
