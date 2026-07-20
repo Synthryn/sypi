@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { writeProfile } from "../../core/index.ts";
+import { sessionCost, writeProfile } from "../../core/index.ts";
 import { createHarness } from "../../test/harness.ts";
 import extension, {
   budgetBlockReason,
   createLoopDetector,
+  createSpendMeter,
   hashString,
   LOOP_REPEAT_LIMIT,
   LOOP_WINDOW,
@@ -86,6 +87,69 @@ describe("jardopi-loopguard budget cap parsing", () => {
     expect(readBudgetCap({ name: "p", loopguard: {} } as never)).toBeUndefined();
     expect(readBudgetCap({ name: "p" })).toBeUndefined();
     expect(readBudgetCap(undefined)).toBeUndefined();
+  });
+});
+
+/** isOAuth predicate that bills every turn (nothing is subscription/OAuth-zeroed). */
+function countAll(): boolean {
+  return false;
+}
+
+describe("jardopi-loopguard spend meter (incremental budget accounting, T-233)", () => {
+  it("matches a full re-scan as entries are appended, without under-counting", () => {
+    const meter = createSpendMeter();
+    const entries: unknown[] = [];
+    let running = 0;
+    for (const c of [0.1, 0.25, 0, 0.4, 0.05, 0.2]) {
+      seedCost(entries, c);
+      running += c;
+      // The memoized fold must equal both the running truth and a full re-scan.
+      const incremental = meter.spend(entries, countAll);
+      expect(incremental).toBeCloseTo(running, 10);
+      expect(incremental).toBeCloseTo(sessionCost(entries, countAll) ?? 0, 10);
+    }
+  });
+
+  it("folds only new entries yet stays correct and idempotent across appends", () => {
+    const meter = createSpendMeter();
+    const entries: unknown[] = [];
+    entries.push({ type: "custom", data: {} }); // non-message noise contributes nothing
+    expect(meter.spend(entries, countAll)).toBe(0);
+    seedCost(entries, 0.7);
+    expect(meter.spend(entries, countAll)).toBeCloseTo(0.7, 10);
+    // No new entries → cached total, no re-scan, same answer.
+    expect(meter.spend(entries, countAll)).toBeCloseTo(0.7, 10);
+    seedCost(entries, 0.3);
+    expect(meter.spend(entries, countAll)).toBeCloseTo(1.0, 10);
+  });
+
+  it("recomputes from scratch if the entry list ever shrinks (stale-cursor guard)", () => {
+    const meter = createSpendMeter();
+    const entries: unknown[] = [];
+    seedCost(entries, 0.5);
+    seedCost(entries, 0.5);
+    expect(meter.spend(entries, countAll)).toBeCloseTo(1.0, 10);
+    // A truncated/replaced log shorter than the cursor must not carry the stale
+    // $1.00 forward — the meter recomputes over what is actually present.
+    const shrunk: unknown[] = [];
+    seedCost(shrunk, 0.2);
+    expect(meter.spend(shrunk, countAll)).toBeCloseTo(0.2, 10);
+  });
+
+  it("trips the cap at the right spend through the memoized path", () => {
+    // Drive spend across a $1 cap one appended turn at a time; the memoized meter
+    // must report the exact cumulative spend and trip only when it truly crosses.
+    const meter = createSpendMeter();
+    const entries: unknown[] = [];
+    const cap = 1;
+    const crossings: boolean[] = [];
+    for (const c of [0.4, 0.4, 0.4]) {
+      seedCost(entries, c);
+      crossings.push(meter.spend(entries, countAll) >= cap);
+    }
+    // 0.4 and 0.8 stay under; 1.2 crosses — the cap trips on the third turn only.
+    expect(crossings).toEqual([false, false, true]);
+    expect(meter.spend(entries, countAll)).toBeCloseTo(1.2, 10);
   });
 });
 
