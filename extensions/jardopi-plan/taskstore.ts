@@ -237,8 +237,13 @@ function utcToday(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
-/** Serialize a task doc in ordna's fixed key order + block sequences. */
-function serializeTask(id: string, title: string, status: string, today: string): string {
+/**
+ * Serialize a task doc in ordna's fixed key order + block sequences. Exported so
+ * a cross-extension parity test can assert this stays byte-identical to
+ * jardopi-tasks' `serializeTask` (they intentionally duplicate the format under
+ * L1; the guard test catches drift — T-267).
+ */
+export function serializeTask(id: string, title: string, status: string, today: string): string {
   const lines = [
     "---",
     renderScalarLine("id", id),
