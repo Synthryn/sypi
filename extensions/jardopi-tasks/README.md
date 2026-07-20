@@ -1,6 +1,6 @@
 # jardopi-tasks
 
-Native markdown task store, in-pi (T-209) — repo-agnostic, so orchestration features work in any repo without adopting [ordna](https://github.com/FreHilm/ordna). One `tasks` tool (`op: list|show|create|move|assign|commit`) plus two commands: `/tasks` (the action board + flag grammar) and `/board` (a themed read-only Kanban).
+Native markdown task store, in-pi (T-209) — repo-agnostic, so orchestration features work in any repo without adopting [ordna](https://github.com/FreHilm/ordna). One `tasks` tool (`op: list|show|create|move|assign|commit|reconcile`) plus two commands: `/tasks` (the action board + flag grammar) and `/board` (a themed read-only Kanban).
 
 **Store detection (`store.ts`), per repo, never forced into the tree (L3):**
 
@@ -10,6 +10,8 @@ Native markdown task store, in-pi (T-209) — repo-agnostic, so orchestration fe
 **Prefix-agnostic ids.** `T-`, `MEM-`, `J-…` all list, parse, and look up (case- and zero-pad-insensitive); new tasks created by the tool take the config's `idPrefix`, but every existing prefix is honored — the system never assumes `T-NNN`.
 
 **Dependency edges.** A task with unmet `depends_on` (any dependency not yet at the terminal status — the last configured one, e.g. `done`) is **blocked** and hidden from `tasks op:list` and `/board` until it clears; `list` notes the hidden count, and `op:show` still reveals a blocked task and names its blockers. A dependency on a missing id never blocks (no dangling-edge deadlock).
+
+**Reconciliation (`op: reconcile`, T-210).** A deterministic, zero-LLM sweep of the board against git ground truth — the `.md` `status:` field is always truth, git is the lagging view (with `storage: file`, the markdown _is_ the store, so there is no ordna index to drift). It flags two things: **stale** — an open (non-terminal) task whose id appears in a commit subject, so the change shipped but the board was never closed (ids are matched prefix-agnostically, T-/MEM-/J-…, and intersected with actual open ids, so a spurious `UTF-8`-style match never flags anything); and **divergent** — a task whose working-tree `status:` disagrees with the committed copy at `HEAD`, so the shared board lags the local truth. Staleness runs wherever git history is reachable; divergence only in interop mode (a native store lives outside the repo). No git, no `HEAD`, or an unknown path degrades to "nothing to report" rather than throwing. `/tasks reconcile` surfaces the same sweep.
 
 **`/board`** renders a terminal Kanban computed from the markdown — one column per configured status, one compact card per visible task (`T-001 !! Title`), a footer for any blocked/unreadable tasks. It is painted entirely with jardopi theme tokens (never hardcoded colours) and mounted in place of the editor (Convention-A); any key dismisses it. Modeled on ordna's board, but our own rendering — no ordna code is vendored. Non-interactively (`/board` with no TUI, or the tool) it degrades to a plain-text dump.
 

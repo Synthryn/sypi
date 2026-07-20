@@ -33,6 +33,7 @@ import {
   moveTask,
   openStore,
   readTask,
+  reconcile,
   type TaskStore,
   terminalStatus,
   visibleTasks,
@@ -85,6 +86,26 @@ function listLines(store: TaskStore, filter: ListFilter): string {
   return lines.join("\n");
 }
 
+/** Reconcile the board against git ground truth (T-210) — stale + divergent tasks. */
+function reconcileLines(store: TaskStore): string {
+  const { stale, divergent } = reconcile(store);
+  if (stale.length === 0 && divergent.length === 0) {
+    return "board reconciled — no stale or divergent tasks";
+  }
+  const lines: string[] = [];
+  if (stale.length > 0) {
+    lines.push("stale (shipped in a commit, still open):");
+    for (const flag of stale) lines.push(`  ${flag.id} ${flag.status} → ${flag.subject}`);
+  }
+  if (divergent.length > 0) {
+    lines.push("divergent (.md status is truth; committed board lags):");
+    for (const flag of divergent) {
+      lines.push(`  ${flag.id} ${flag.status} (committed: ${flag.committed})`);
+    }
+  }
+  return lines.join("\n");
+}
+
 const parameters = Type.Object({
   op: Type.Union(
     [
@@ -94,12 +115,14 @@ const parameters = Type.Object({
       Type.Literal("move"),
       Type.Literal("assign"),
       Type.Literal("commit"),
+      Type.Literal("reconcile"),
     ],
     {
       description:
         "list: compact task list (filter with status/assignee/tag) · show: full task by id · " +
         "create: new task from title · move: set a task's status · assign: set/clear assignee · " +
-        "commit: git-commit the tasks dir",
+        "commit: git-commit the tasks dir · reconcile: flag tasks shipped-but-open or " +
+        "diverged from the committed board (zero-LLM, git-based)",
     },
   ),
   id: Type.Optional(Type.String({ description: "task id, e.g. T-032 or 32 (show/move/assign)" })),
@@ -164,6 +187,8 @@ function runOp(store: TaskStore, params: Params): string {
     }
     case "commit":
       return commitTasks(store, params.message);
+    case "reconcile":
+      return reconcileLines(store);
   }
 }
 
@@ -387,9 +412,11 @@ function commandParams(sub: string, args: ParsedArgs): Params {
       const message = args.single.get("-m");
       return { op: "commit", ...(message !== undefined ? { message } : {}) };
     }
+    case "reconcile":
+      return { op: "reconcile" };
     default:
       throw new Error(
-        `unknown subcommand "${sub}" (list | show | create | move | assign | commit)`,
+        `unknown subcommand "${sub}" (list | show | create | move | assign | commit | reconcile)`,
       );
   }
 }
@@ -398,7 +425,8 @@ const USAGE =
   "markdown tasks (in-repo source if present, else per-repo ~/.pi store). " +
   "/tasks list [-s status] [-a assignee] [-t tag] · /tasks show <id> · " +
   "/tasks create <title…> [-p prio] [-s status] [-a name] [-t tag]… [-d id]… · " +
-  "/tasks move <id> <status> · /tasks assign <id> [name] · /tasks commit [-m msg] · /board";
+  "/tasks move <id> <status> · /tasks assign <id> [name] · /tasks commit [-m msg] · " +
+  "/tasks reconcile · /board";
 
 /** Render the Kanban to a plain-text block (non-TUI `/board` and headless dumps). */
 function boardText(store: TaskStore): string {
@@ -411,9 +439,10 @@ export default function (pi: ExtensionAPI): void {
     label: "Tasks",
     description:
       "Markdown task store (repo-agnostic: in-repo tasks/ or .ordna source if present, else a " +
-      "per-repo store under ~/.pi). tasks op:list|show|create|move|assign|commit. Ids are prefix-" +
-      "agnostic (T-/MEM-/J-…); blocked tasks (unmet depends_on) are hidden from list. Use /board " +
-      "for the human Kanban.",
+      "per-repo store under ~/.pi). tasks op:list|show|create|move|assign|commit|reconcile. Ids " +
+      "are prefix-agnostic (T-/MEM-/J-…); blocked tasks (unmet depends_on) are hidden from list. " +
+      "reconcile flags tasks shipped-but-open (in git log) or diverged from the committed board. " +
+      "Use /board for the human Kanban.",
     parameters,
     async execute(_id, params, _signal, _onUpdate, ctx) {
       try {

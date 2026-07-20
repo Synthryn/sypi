@@ -30,6 +30,7 @@ import {
   normalizeId,
   openStore,
   readTask,
+  reconcile,
   TEMPLATE_BODY,
   terminalStatus,
   utcToday,
@@ -178,6 +179,17 @@ function taskMd(over: Partial<TaskMeta> & { id: string; title: string }): string
 /** Write a task file straight into a store's tasksDir. */
 function seed(tasksDir: string, over: Partial<TaskMeta> & { id: string; title: string }): void {
   writeFileSync(join(tasksDir, `${over.id}.md`), taskMd(over));
+}
+
+/** git-init a repo at `root` with a deterministic identity; returns a git runner. */
+function initGit(root: string): (args: string[]) => string {
+  const git = (args: string[]): string =>
+    execFileSync("git", ["-C", root, ...args], { encoding: "utf8" });
+  git(["init", "-q"]);
+  git(["config", "user.email", "test@example.com"]);
+  git(["config", "user.name", "test"]);
+  git(["config", "commit.gpgsign", "false"]);
+  return git;
 }
 
 describe("yaml subset", () => {
@@ -440,6 +452,108 @@ describe("dependency edges", () => {
     expect(vis.blocked.map((d) => d.meta.id)).toEqual(["T-005"]);
     expect(vis.docs.map((d) => d.meta.id)).toContain("T-006");
     expect(blockingDeps(readTask(store, "T-005"), listTasks(store), "done")).toEqual(["mem-1"]);
+  });
+});
+
+describe("reconcile (T-210)", () => {
+  it("flags an open ticket whose id shipped in a commit subject", () => {
+    const root = makeProject();
+    const git = initGit(root);
+    const store = openStore(root);
+    seed(store.tasksDir, { id: "T-001", title: "reconciler", status: "doing" });
+    // A commit references T-001, but the task is still open (non-terminal).
+    writeFileSync(join(root, "src.txt"), "work\n");
+    git(["add", "src.txt"]);
+    git(["commit", "-q", "-m", "feat(tasks): T-001 add reconciler"]);
+
+    const { stale, divergent } = reconcile(store);
+    expect(stale.map((f) => f.id)).toEqual(["T-001"]);
+    expect(stale[0]?.status).toBe("doing");
+    expect(stale[0]?.subject).toContain("T-001");
+    // T-001.md was never committed, so it is new — not a divergence.
+    expect(divergent).toEqual([]);
+  });
+
+  it("handles multi-prefix ids and ignores terminal + unknown ids", () => {
+    const root = makeProject();
+    const git = initGit(root);
+    const store = openStore(root);
+    seed(store.tasksDir, { id: "MEM-005", title: "remember", status: "doing" });
+    seed(store.tasksDir, { id: "J-2", title: "shipped + closed", status: "done" });
+    seed(store.tasksDir, { id: "T-004", title: "open, never shipped", status: "todo" });
+    writeFileSync(join(root, "a.txt"), "x\n");
+    git(["add", "a.txt"]);
+    // References mem-5 (open → stale), J-2 (done/terminal → not), T-999 (no such task → not).
+    git(["commit", "-q", "-m", "chore: land mem-5, J-2, and T-999"]);
+
+    // Only the open, existing MEM-005 is flagged; T-004 is open but never shipped.
+    expect(reconcile(store).stale.map((f) => f.id)).toEqual(["MEM-005"]);
+  });
+
+  it("flags status divergence between the .md (truth) and the committed board", () => {
+    const root = makeProject();
+    const git = initGit(root);
+    const store = openStore(root);
+    seed(store.tasksDir, { id: "T-001", title: "shift status", status: "todo" });
+    git(["add", "--", "tasks"]);
+    git(["commit", "-q", "-m", "chore(tasks): seed"]); // subject carries no id → no stale
+    // Local truth advances; the committed copy at HEAD still says todo.
+    moveTask(store, "T-001", "doing");
+
+    const { stale, divergent } = reconcile(store);
+    expect(stale).toEqual([]);
+    expect(divergent).toEqual([{ id: "T-001", status: "doing", committed: "todo" }]);
+  });
+
+  it("reports nothing for a clean board (no stale ids, no divergence)", () => {
+    const root = makeProject();
+    const git = initGit(root);
+    const store = openStore(root);
+    seed(store.tasksDir, { id: "T-001", title: "committed + synced", status: "todo" });
+    git(["add", "--", "tasks"]);
+    git(["commit", "-q", "-m", "chore(tasks): seed board"]);
+
+    expect(reconcile(store)).toEqual({ stale: [], divergent: [] });
+  });
+
+  it("is empty (never throws) for a native store with no git history", () => {
+    const h = createHarness({ cwd: mkdtempSync(join(tmpdir(), "jardopi-recon-native-")) });
+    const store = openStore(h.cwd);
+    expect(store.mode).toBe("native");
+    createTask(store, { title: "native one" });
+    expect(reconcile(store)).toEqual({ stale: [], divergent: [] });
+  });
+
+  it("tool op:reconcile renders both stale and divergent tasks", async () => {
+    const root = makeProject();
+    const git = initGit(root);
+    const h = createHarness({ cwd: root });
+    await h.load(extension);
+    const store = openStore(root);
+    seed(store.tasksDir, { id: "T-001", title: "shipped, still open", status: "doing" });
+    seed(store.tasksDir, { id: "T-002", title: "moved locally", status: "todo" });
+    git(["add", "--", "tasks"]);
+    git(["commit", "-q", "-m", "feat: implement T-001"]); // references T-001 only
+    moveTask(store, "T-002", "doing"); // diverges from the committed todo
+
+    const res = await h.callTool("tasks", { op: "reconcile" });
+    expect(res.isError).toBeFalsy();
+    const text = res.content[0]?.text ?? "";
+    expect(text).toContain("T-001 doing → feat: implement T-001");
+    expect(text).toContain("T-002 doing (committed: todo)");
+  });
+
+  it("tool op:reconcile reports the reconciled message on a clean board", async () => {
+    const root = makeProject();
+    const git = initGit(root);
+    const h = createHarness({ cwd: root });
+    await h.load(extension);
+    seed(openStore(root).tasksDir, { id: "T-001", title: "synced", status: "todo" });
+    git(["add", "--", "tasks"]);
+    git(["commit", "-q", "-m", "chore(tasks): seed"]);
+
+    const res = await h.callTool("tasks", { op: "reconcile" });
+    expect(res.content[0]?.text).toBe("board reconciled — no stale or divergent tasks");
   });
 });
 

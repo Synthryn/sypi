@@ -14,7 +14,7 @@
  */
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { projectDir } from "../../core/index.ts";
 import { DEFAULT_CONFIG, findOrdnaRoot, readConfig, type OrdnaConfig } from "./config.ts";
 import { parseTask, serializeTask, type TaskDoc, type TaskMeta } from "./frontmatter.ts";
@@ -375,4 +375,134 @@ export function commitTasks(store: TaskStore, message?: string): string {
   if (staged === "") return "nothing to commit";
   git(["commit", "-m", message ?? "chore(tasks): update"]);
   return `committed ${staged.split("\n").length} file(s)`;
+}
+
+// ── reconciliation (T-210): board vs ground truth ───────────────────────────
+//
+// Two zero-LLM, deterministic checks against git — the only external view an
+// ordna file-storage board has (the markdown IS the store, so there is no
+// separate index to drift). The `.md` `status:` field is always truth; git is
+// the lagging view.
+//   • stale     — an OPEN (non-terminal) task whose id appears in a commit
+//                 subject: the change shipped but the board was never closed.
+//   • divergent — a task whose working-tree `status:` disagrees with the
+//                 committed (HEAD) copy: the shared board lags the local truth.
+
+/** An open task whose id already shipped in a commit subject (work done, board open). */
+export interface StaleFlag {
+  id: string;
+  status: string;
+  /** The most recent commit subject that references the id. */
+  subject: string;
+}
+
+/** A task whose working-tree `status:` (truth) disagrees with the committed board (HEAD). */
+export interface DivergentFlag {
+  id: string;
+  /** Working-tree status — the truth. */
+  status: string;
+  /** The lagging status recorded in the committed copy at HEAD. */
+  committed: string;
+}
+
+export interface ReconcileResult {
+  stale: StaleFlag[];
+  divergent: DivergentFlag[];
+}
+
+/**
+ * Run git in `root`, returning stdout, or `undefined` when git exits non-zero
+ * (not a repo, no HEAD yet, unknown path) — reconciliation degrades to "nothing
+ * to report" rather than throwing. stderr is discarded so a missing object does
+ * not leak a git error to the caller.
+ */
+function tryGit(root: string, args: readonly string[]): string | undefined {
+  try {
+    return execFileSync("git", ["-C", root, ...args], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Every `PREFIX-NUMBER` token in a string, prefix-agnostic (T-/MEM-/J-…).
+ * Deliberately loose: spurious matches (`UTF-8`, `fable-5`) are harmless because
+ * the sweep only keeps tokens that resolve to an actually-open task id.
+ */
+const ID_IN_TEXT = /\b[A-Za-z][A-Za-z0-9]*-\d+\b/g;
+
+/** Open tasks whose id appears in a commit subject. Empty when `root` is not a git repo. */
+function staleFromLog(store: TaskStore, open: readonly TaskDoc[]): StaleFlag[] {
+  const log = tryGit(store.root, ["log", "--format=%s"]);
+  if (log === undefined) return [];
+  const openByKey = new Map<string, TaskDoc>();
+  for (const doc of open) {
+    const key = idKey(doc.meta.id);
+    if (key !== undefined) openByKey.set(key, doc);
+  }
+  // Log is newest-first; the first subject to reference an id wins (dedup by id).
+  const flags = new Map<string, StaleFlag>();
+  for (const subject of log.split("\n")) {
+    for (const token of subject.match(ID_IN_TEXT) ?? []) {
+      const key = idKey(token);
+      if (key === undefined || flags.has(key)) continue;
+      const doc = openByKey.get(key);
+      if (doc !== undefined) flags.set(key, { id: doc.meta.id, status: doc.meta.status, subject });
+    }
+  }
+  return [...flags.values()].toSorted((a, b) => compareIds(a.id, b.id));
+}
+
+/**
+ * Tasks whose on-disk `status:` differs from the committed copy at HEAD. Uses
+ * `HEAD:./<rel>` (cwd-relative revision syntax) so it is correct even when the
+ * board lives in a subdirectory of the git repo. A file absent from HEAD (new,
+ * untracked) is not divergence; a copy that fails to parse is skipped.
+ */
+function divergentFromHead(store: TaskStore): DivergentFlag[] {
+  if (!existsSync(store.tasksDir)) return [];
+  const flags: DivergentFlag[] = [];
+  for (const name of readdirSync(store.tasksDir)) {
+    if (!TASK_FILE.test(name)) continue;
+    let working: TaskDoc;
+    try {
+      working = parseTask(readFileSync(join(store.tasksDir, name), "utf8"));
+    } catch {
+      continue; // corrupt working file — reported as skipped elsewhere
+    }
+    const rel = relative(store.root, join(store.tasksDir, name));
+    const committedText = tryGit(store.root, ["show", `HEAD:./${rel}`]);
+    if (committedText === undefined) continue; // not in HEAD → new, not divergent
+    let committed: TaskDoc;
+    try {
+      committed = parseTask(committedText);
+    } catch {
+      continue;
+    }
+    if (working.meta.status !== committed.meta.status) {
+      flags.push({
+        id: working.meta.id,
+        status: working.meta.status,
+        committed: committed.meta.status,
+      });
+    }
+  }
+  return flags.toSorted((a, b) => compareIds(a.id, b.id));
+}
+
+/**
+ * Reconcile the board against git ground truth. Staleness runs anywhere git
+ * history is reachable; divergence only in interop mode (a native store lives
+ * under `~/.pi`, outside the repo, so HEAD says nothing about it).
+ */
+export function reconcile(store: TaskStore): ReconcileResult {
+  const terminal = terminalStatus(store);
+  const open = listTasks(store).filter((doc) => doc.meta.status !== terminal);
+  return {
+    stale: staleFromLog(store, open),
+    divergent: store.mode === "interop" ? divergentFromHead(store) : [],
+  };
 }
