@@ -1,5 +1,5 @@
 /**
- * jardopi-permissions/config — approval ergonomics off the active profile (T-243).
+ * jardopi-permissions/config — approval ergonomics off the active profile.
  *
  * ~93% of permission prompts get approved, so per-prompt confirmation is mostly
  * theater. This reads two tunables that collapse that friction WITHOUT lowering

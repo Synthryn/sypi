@@ -55,13 +55,13 @@ host install, never bundled.
 | jardopi-xai-oauth         | 4    | oauth-device, paths                      | —                                         |                                                                       |
 
 **L10 conformance.** Everything above now obeys the Part 1.5 contract; the previously tracked gaps
-have closed: the subagent roster is seeded + user-editable at `jardopi/subagents/roster/` (T-106);
+have closed: the subagent roster is seeded + user-editable at `jardopi/subagents/roster/`;
 `/history`, `/tasks`, `/mcp`, `/atlassian`, `/permissions`, `/mysql`, `/memory` are all
-Convention-A boards (T-101 / T-109 / T-110 / T-111 / T-112 / T-113 / T-114); `skills.json` is
-retired — `profile.skills` is the single source of truth (T-116); and the `maple` theme is seeded
-hand-editable at `jardopi/themes/maple.json` (T-116); and the child↔parent permission-escalation
+Convention-A boards; `skills.json` is
+retired — `profile.skills` is the single source of truth; and the `maple` theme is seeded
+hand-editable at `jardopi/themes/maple.json`; and the child↔parent permission-escalation
 channel now ships — a subagent's blocked ask (write / exec / guard hit) escalates to the spawning
-session over a reply-file side channel, fail-closed, while pure reads stay cheap (T-105). **No open
+session over a reply-file side channel, fail-closed, while pure reads stay cheap. **No open
 L10 gaps remain.**
 
 ## Board-on-enter UI standard (T-089 → T-099 / L10)
@@ -72,7 +72,7 @@ state opens a **board on Enter**: a `SelectList` mounted **anchored above the pr
 drill in; edits act in place. This is the single picker convention for the whole jardopi surface
 (PLAN Part 1.5, clause 6). The sweep covered **every** standing-state command, including
 `/permissions` and `/mysql`, which used Pi-native dialog primitives and have since been converted
-(T-112, T-113). Two other UI kinds are legitimate but are **not** boards and must not be confused
+. Two other UI kinds are legitimate but are **not** boards and must not be confused
 with one: **fast-path** (a single action on Enter, no picker) and **dialog** (a transient
 Pi-native `select`/`input`, or a deliberately floating form). The overlay mechanics that make
 Convention A work — and why the earlier "opens in the center of the screen" complaint happened —
@@ -81,28 +81,28 @@ are the original T-089 finding, preserved below.
 **Command classification.** Board = standing state (Convention A). Fast-path = one action, no
 picker. Dialog = native primitive / floating form, by design.
 
-| Command                       | Class     | Mechanism / note                                                                                             | Conforms         |
-| ----------------------------- | --------- | ------------------------------------------------------------------------------------------------------------ | ---------------- |
-| `/effort`                     | board     | `ctx.ui.custom` overlay:false SelectList                                                                     | yes              |
-| `/profile` (+ profile editor) | board     | overlay:false SelectList                                                                                     | yes              |
-| `/skills`                     | board     | overlay:false SelectList                                                                                     | yes              |
-| `/agents` + `alt+a` shortcut  | board     | overlay:false SelectList + live monitor drill-in (alt+a; enter = read-mode output)                           | yes              |
-| `/permissions`                | board     | Convention-A board (was `ctx.ui.select`/`input` native dialog, T-112)                                        | yes              |
-| `/mysql`                      | board     | Convention-A board (was native picker, T-113)                                                                | yes              |
-| `/memory`                     | board     | list + forget rows (T-114)                                                                                   | yes              |
-| `/mcp`                        | board     | per-server rows, drill-in reconnect (T-110)                                                                  | yes              |
-| `/atlassian`                  | board     | auth state, scopes, tools, write step-up (T-111)                                                             | yes              |
-| `/tasks`                      | board     | list rows + create/move/assign (T-109)                                                                       | yes              |
-| `/history` (was `/sessions`)  | board     | transcript list + resume (T-101)                                                                             | yes              |
-| `/report`                     | board     | open-report rows; y/c copy-all + archive, n new, d delete, a archived (T-186)                                | yes              |
-| `/context`                    | board     | composition + spend-ranking views, drill-in (T-107)                                                          | yes              |
-| `/slop`                       | board     | flagged-item rows, drill-in fix guidance (T-108)                                                             | yes              |
-| `/goal`                       | fast-path | write/read/clear via args; footer pill                                                                       | n/a              |
-| `/review`, `/ultracode`       | fast-path | single-shot action / mode                                                                                    | n/a              |
-| `/md`                         | fast-path | single-shot render; no-arg now opens a markdown-file picker (T-102) but stays one-shot, not a standing board | n/a              |
-| `/exit`, `/fuckit`            | fast-path | single-shot                                                                                                  | n/a              |
-| `/ask`                        | dialog    | multi-question floating form (`overlay: true`, by design)                                                    | n/a (deliberate) |
-| inline confirms / step-ups    | dialog    | `ctx.ui.select`/`ctx.ui.input` mid-flow (permissions prompt, write step-up)                                  | n/a (transient)  |
+| Command                       | Class     | Mechanism / note                                                                                     | Conforms         |
+| ----------------------------- | --------- | ---------------------------------------------------------------------------------------------------- | ---------------- |
+| `/effort`                     | board     | `ctx.ui.custom` overlay:false SelectList                                                             | yes              |
+| `/profile` (+ profile editor) | board     | overlay:false SelectList                                                                             | yes              |
+| `/skills`                     | board     | overlay:false SelectList                                                                             | yes              |
+| `/agents` + `alt+a` shortcut  | board     | overlay:false SelectList + live monitor drill-in (alt+a; enter = read-mode output)                   | yes              |
+| `/permissions`                | board     | Convention-A board (was `ctx.ui.select`/`input` native dialog, T-112)                                | yes              |
+| `/mysql`                      | board     | Convention-A board (was native picker, T-113)                                                        | yes              |
+| `/memory`                     | board     | list + forget rows                                                                                   | yes              |
+| `/mcp`                        | board     | per-server rows, drill-in reconnect                                                                  | yes              |
+| `/atlassian`                  | board     | auth state, scopes, tools, write step-up                                                             | yes              |
+| `/tasks`                      | board     | list rows + create/move/assign                                                                       | yes              |
+| `/history` (was `/sessions`)  | board     | transcript list + resume                                                                             | yes              |
+| `/report`                     | board     | open-report rows; y/c copy-all + archive, n new, d delete, a archived                                | yes              |
+| `/context`                    | board     | composition + spend-ranking views, drill-in                                                          | yes              |
+| `/slop`                       | board     | flagged-item rows, drill-in fix guidance                                                             | yes              |
+| `/goal`                       | fast-path | write/read/clear via args; footer pill                                                               | n/a              |
+| `/review`, `/ultracode`       | fast-path | single-shot action / mode                                                                            | n/a              |
+| `/md`                         | fast-path | single-shot render; no-arg now opens a markdown-file picker but stays one-shot, not a standing board | n/a              |
+| `/exit`, `/fuckit`            | fast-path | single-shot                                                                                          | n/a              |
+| `/ask`                        | dialog    | multi-question floating form (`overlay: true`, by design)                                            | n/a (deliberate) |
+| inline confirms / step-ups    | dialog    | `ctx.ui.select`/`ctx.ui.input` mid-flow (permissions prompt, write step-up)                          | n/a (transient)  |
 
 **Finding:** Pi does support anchored, native-style extension pickers — this was not a Pi
 limitation. `ctx.ui.custom()`'s `overlay` option (`ExtensionUIContext.custom`,
@@ -139,10 +139,10 @@ idempotent and **write-if-absent**; a retired default is **migrated, never clobb
 | ------------------- | ---------------------------------- | ------------------ | ------------------------------------------------------------------------------------------- | ------------- |
 | jardopi-profile     | `jardopi/profiles/` + `state.json` | profiles           | `personal.json`, `work.json`                                                                | yes           |
 | jardopi-permissions | `jardopi/permissions/`             | rulesets           | `personal.jsonl`, `work.jsonl` (T-093 migrate-don't-clobber)                                | yes           |
-| jardopi-subagents   | `jardopi/subagents/roster/`        | subagent role defs | 14 seeded `*.md` role defs, user-editable (T-106)                                           | yes           |
+| jardopi-subagents   | `jardopi/subagents/roster/`        | subagent role defs | 14 seeded `*.md` role defs, user-editable                                                   | yes           |
 | jardopi-skills      | `jardopi/skills/`                  | skills             | bundled `SKILL.md` + user drop-ins; gate is `profile.skills` (`skills.json` retired, T-116) | yes           |
 | jardopi-statusline  | `jardopi/themes/`                  | theme              | `maple.json` (T-116; mirrored to Pi's native custom-themes dir)                             | yes           |
-| jardopi-slop        | `jardopi/slop/`                    | slop rules         | `tropes.json`, `backend-smells.json`, `commit-tells.json` (T-108)                           | yes           |
+| jardopi-slop        | `jardopi/slop/`                    | slop rules         | `tropes.json`, `backend-smells.json`, `commit-tells.json`                                   | yes           |
 | _config consts_     | per-profile / seeded (→ T-115)     | tunables           | bash-timeout, compaction thresholds, rtk-wrap — promoted, nothing closed                    | yes           |
 
 All are idempotent and never overwrite an existing file (L3).

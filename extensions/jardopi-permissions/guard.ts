@@ -1,5 +1,5 @@
 /**
- * jardopi-permissions/guard — semantic Bash command inspection (T-052).
+ * jardopi-permissions/guard — semantic Bash command inspection.
  *
  * Tokenizes and normalizes a bash command line — splits `&&`/`||`/`;`/`|`/`&`
  * chains, removes quoting tricks, unwraps `sudo`/`env`/`xargs`/`timeout`/

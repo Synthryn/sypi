@@ -5,26 +5,26 @@
  * `tool_result` middleware and a `turn_end` listener — plus the session ledger
  * they share:
  *
- *   1. Green-lie tripwire (T-218): the model asserts success while the last
+ *   1. Green-lie tripwire: the model asserts success while the last
  *      verification command exited nonzero → block the turn (force a corrective
  *      turn). Needs only the last exit code.
- *   2. Verification receipt (T-218): on a done-claim, emit a compact
+ *   2. Verification receipt: on a done-claim, emit a compact
  *      commands+exit-codes+files-changed receipt assembled from the ledger —
  *      proof, not prose.
- *   3. Outcome-grounded done-gate (T-218): a done-claim that FOLLOWS unverified
+ *   3. Outcome-grounded done-gate: a done-claim that FOLLOWS unverified
  *      edits re-runs the discovered gate (core `discoverGate`) synchronously and
  *      blocks on failure — but never re-runs on a claim with nothing pending.
- *   4. Diagnostics-on-edit (T-219): after an edit applies, run diagnostics on the
+ *   4. Diagnostics-on-edit: after an edit applies, run diagnostics on the
  *      touched file and append only the NEW errors, rendered with the enclosing
  *      function and the bad line marked. A baseline seeded when the file is opened
  *      via `read` filters out pre-existing errors, so the first edit reports only
  *      what it introduced; a file edited with no prior read reports all findings.
  *      Fail-closed with no diagnostics source; profile-gated (off by default;
  *      TS/JS files only).
- *   5. Test-on-nonzero (T-219): after edits with no claim, run the discovered
+ *   5. Test-on-nonzero: after edits with no claim, run the discovered
  *      gate synchronously+bounded and inject output ONLY on failure — the fired
  *      command is explicit, so the agent never polls a process.
- *   6. Citation-validity (T-220): once edits have landed, scan the model's own
+ *   6. Citation-validity: once edits have landed, scan the model's own
  *      message for `file:line` citations and flag the ones that no longer point
  *      at a real line (file missing, or line past EOF). Zero-LLM, bounded, a soft
  *      nudge — never a block.
@@ -90,7 +90,7 @@ export interface VerifyDeps {
   runCommand?: CommandRunner;
   diagnostics?: DiagnosticsProvider;
   gitStat?: GitStatProvider;
-  /** Probe a file's existence + line count for citation validity (T-220). */
+  /** Probe a file's existence + line count for citation validity. */
   probeFile?: FileProbe;
   readConfig?: (cwd: string) => VerifyConfig;
   /** Current time in ms (rate limiter + night window). */
@@ -288,7 +288,7 @@ export function registerVerify(pi: ExtensionAPI, deps: VerifyDeps = {}): void {
   };
 
   /**
-   * Assemble the compact incident brief for a red gate run (T-241): the failing
+   * Assemble the compact incident brief for a red gate run: the failing
    * output, a `git diff --stat` churn summary of what changed since the last
    * green, and pointers to those files. Bounded by construction — the raw diff
    * is never fetched, only the `--stat` summary. Called only on the red path.
@@ -304,7 +304,7 @@ export function registerVerify(pi: ExtensionAPI, deps: VerifyDeps = {}): void {
     });
   };
 
-  // --- tool_result: feed the ledger + diagnostics-on-edit (T-219) -----------
+  // --- tool_result: feed the ledger + diagnostics-on-edit -----------
   pi.on("tool_result", async (event, ctx) => {
     const config = readConfig(ctx.cwd);
 
@@ -316,7 +316,7 @@ export function registerVerify(pi: ExtensionAPI, deps: VerifyDeps = {}): void {
 
     if (event.isError) return undefined; // a failed edit changed nothing
 
-    // Diagnostics baseline (T-219): the first time a file is opened via `read`,
+    // Diagnostics baseline: the first time a file is opened via `read`,
     // capture its CURRENT diagnostics as "known", so a later edit reports only the
     // errors it introduced — not pre-existing ones the edit merely fired the hook
     // atop. Seeded once per file (a re-read is a no-op; a file first touched by an
@@ -344,7 +344,7 @@ export function registerVerify(pi: ExtensionAPI, deps: VerifyDeps = {}): void {
     return { content: [...event.content, { type: "text" as const, text: appended }] };
   });
 
-  // --- turn_end: green-lie / done-gate / test-on-nonzero / receipt (T-218) ---
+  // --- turn_end: green-lie / done-gate / test-on-nonzero / receipt ---
   pi.on("turn_end", async (event, ctx) => {
     const config = readConfig(ctx.cwd);
     const nowMs = now();
@@ -354,7 +354,7 @@ export function registerVerify(pi: ExtensionAPI, deps: VerifyDeps = {}): void {
     const claim = assertsSuccess(text);
     const dirty = ledger.isDirty();
 
-    // Citation-validity check (T-220): once edits have landed (line numbers may
+    // Citation-validity check: once edits have landed (line numbers may
     // have shifted), flag any `file:line` the model cited in this message that no
     // longer points at a real line. A soft nudge — deterministic, night-gated,
     // rate-limited, never a block; it runs before the claim cascade so it fires
@@ -464,7 +464,7 @@ async function diagnoseChanged(
 }
 
 /**
- * Seed the diagnostics baseline for `file` (T-219): record the fingerprints of
+ * Seed the diagnostics baseline for `file`: record the fingerprints of
  * its findings at read-time as the "known" set, so a later edit's `pickNewFindings`
  * surfaces only the errors that edit introduces. A file with no diagnostics source
  * (non-TS, or no typecheck gate) seeds nothing — the edit path then falls back to

@@ -72,7 +72,7 @@ export function hasActive(records: readonly AgentRecord[]): boolean {
   return records.some((r) => isActive(r.status));
 }
 
-/** A finished agent still inside its widget-linger window (T-160). */
+/** A finished agent still inside its widget-linger window. */
 function isRecentFinished(record: AgentRecord, now: number): boolean {
   return (
     !isActive(record.status) &&
@@ -82,7 +82,7 @@ function isRecentFinished(record: AgentRecord, now: number): boolean {
 }
 
 /** Whether a recently-finished agent should keep the widget ticking so its
- *  linger window expires on time even with nothing active (T-160). */
+ *  linger window expires on time even with nothing active. */
 export function hasRecentFinished(records: readonly AgentRecord[], now: number): boolean {
   return records.some((r) => isRecentFinished(r, now));
 }

@@ -168,7 +168,7 @@ describe("jardopi-effort", () => {
     expect(probe.applied).toEqual(["xhigh"]);
   });
 
-  it("falls back to the profile JSON's effort field when effort.json has no entry (T-085)", async () => {
+  it("falls back to the profile JSON's effort field when effort.json has no entry", async () => {
     const h = createHarness();
     const probe = await loadEffort(h);
     writeProfile({ name: "personal", effort: "high" });

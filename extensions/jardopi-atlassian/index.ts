@@ -1,5 +1,5 @@
 /**
- * jardopi-atlassian — Jira + Confluence as ONE `atlassian` tool (T-053).
+ * jardopi-atlassian — Jira + Confluence as ONE `atlassian` tool.
  *
  * The useful slice of the Atlassian MCP server as a direct Pi tool: ops call
  * the hosted MCP server over streamable-http (api.ts, T-092) — no MCP
@@ -337,7 +337,7 @@ interface MintedLogin {
 }
 
 /**
- * DEPRECATED (T-088): the pre-MCP flow against a self-registered 3LO app from
+ * DEPRECATED: the pre-MCP flow against a self-registered 3LO app from
  * config.json. Kept as a rollout escape hatch behind `"legacy3lo": true`.
  */
 async function legacy3loLogin(
@@ -363,7 +363,7 @@ async function legacy3loLogin(
       ui.notify(`Atlassian: open ${url}`, "info");
     },
     // Timeout-bounded so the (deprecated) legacy token exchange can't hang the
-    // turn after the browser callback resolves, same as the MCP path (T-173).
+    // turn after the browser callback resolves, same as the MCP path.
     fetchImpl: fetchWithTimeout(deps.fetchImpl, AUTH_TIMEOUT_MS),
     now: deps.now,
     ...(waitForCallback !== undefined ? { waitForCallback } : {}),
@@ -434,7 +434,7 @@ async function login(
   ui.notify(`Atlassian: logged in to ${site.name} (${site.url}) — ${modeLabel}`, "info");
 }
 
-// Shared by the fast-path `logout` action and the board's `l` key (T-111).
+// Shared by the fast-path `logout` action and the board's `l` key.
 function performLogout(ui: NotifyUI): void {
   clearAuth();
   ui.notify("Atlassian: logged out (tokens cleared)", "info");
@@ -461,7 +461,7 @@ export function setup(pi: ExtensionAPI, deps?: AtlassianDeps): void {
       description: readOnly ? READ_ONLY_DESCRIPTION : FULL_DESCRIPTION,
       parameters: readOnly ? readOnlyParameters : parameters,
       // Self-frame the result as a compact card so the (already-bounded) text
-      // never lands raw in the chat body for the model to echo (T-173).
+      // never lands raw in the chat body for the model to echo.
       renderShell: "self",
       renderCall: (args: unknown, theme: Theme, context: RenderCtx): Component => {
         const fg: Fg = (color, text) => theme.fg(color, text);
@@ -518,7 +518,7 @@ export function setup(pi: ExtensionAPI, deps?: AtlassianDeps): void {
 
   // Shared by the fast-path `login` action and the board's auth/step-up rows,
   // so both paths mint tokens and report the schema-mismatch warning the same
-  // way (T-111).
+  // way.
   const performLogin = async (write: boolean, ui: NotifyUI, hasUI: boolean): Promise<void> => {
     await login(ui, hasUI, http, deps?.waitForCallback, write);
     registerIfEnabled();
@@ -535,7 +535,7 @@ export function setup(pi: ExtensionAPI, deps?: AtlassianDeps): void {
   // The pre-board text actions (login/logout/status/tools), unchanged in
   // behavior — reachable as fast-path args (`/atlassian login|logout|status|
   // tools`) and, for `login`/`status`-with-no-args, as the fallback in
-  // non-interactive contexts where a board can't be mounted (T-111).
+  // non-interactive contexts where a board can't be mounted.
   const runAction = async (action: string, flags: Set<string>, ctx: NotifyCtx): Promise<void> => {
     try {
       if (action === "login") {
@@ -590,7 +590,7 @@ export function setup(pi: ExtensionAPI, deps?: AtlassianDeps): void {
 
       // `--write` with no word is the pre-board step-up shortcut
       // (`/atlassian --write`, no "login" typed) — keeps working as a direct
-      // fast-path, additive to the board's own step-up row (T-111).
+      // fast-path, additive to the board's own step-up row.
       if (flags.has("--write")) {
         await runAction("login", flags, ctx);
         return;

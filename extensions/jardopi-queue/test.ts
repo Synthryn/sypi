@@ -124,7 +124,7 @@ describe("jardopi-queue boundary delivery", () => {
   });
 });
 
-describe("jardopi-queue two-lane steer at the tool boundary (T-242)", () => {
+describe("jardopi-queue two-lane steer at the tool boundary", () => {
   let h: Harness;
   beforeEach(async () => {
     h = createHarness();
@@ -180,7 +180,7 @@ describe("jardopi-queue two-lane steer at the tool boundary (T-242)", () => {
   });
 });
 
-describe("jardopi-queue profile default lane (T-242)", () => {
+describe("jardopi-queue profile default lane", () => {
   let h: Harness;
   beforeEach(async () => {
     h = createHarness();

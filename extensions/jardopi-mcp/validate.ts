@@ -1,5 +1,5 @@
 /**
- * jardopi-mcp/validate — warn-only outputSchema validation for MCP results (T-255).
+ * jardopi-mcp/validate — warn-only outputSchema validation for MCP results.
  *
  * Pi's convention (CLAUDE.md §2) is to validate external I/O with Typebox. This
  * extends that law to MCP tool OUTPUTS: when a server declares an `outputSchema`

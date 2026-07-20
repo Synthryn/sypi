@@ -40,11 +40,11 @@ export interface AgentRecord {
   task: string;
   /** The child's cwd: a dedicated git worktree when `isolated`, else `repoRoot`. */
   worktree: string;
-  /** True when `worktree` is a dedicated git worktree to merge/prune later (T-121).
+  /** True when `worktree` is a dedicated git worktree to merge/prune later.
    *  Absent/false ⇒ the agent ran in place (worktree === repoRoot), so there is
    *  nothing to merge or prune — the safe default for a record that didn't opt in. */
   isolated?: boolean;
-  /** The task-board ticket this agent is bound to (T-212). A clean `op:merge`
+  /** The task-board ticket this agent is bound to. A clean `op:merge`
    *  auto-closes it; absent ⇒ nothing to close. Prefix-agnostic (T-/MEM-/J-…). */
   ticket?: string;
   status: AgentStatus;
@@ -58,7 +58,7 @@ export interface AgentRecord {
    *  spawn from `startedAt`. */
   lastBeatAt?: number;
   /** Wall-clock ms when the child settled (done/failed); drives how long a
-   *  finished row lingers in the belowEditor widget before it quiets (T-160). */
+   *  finished row lingers in the belowEditor widget before it quiets. */
   finishedAt?: number;
   /** Rolling readable activity (recent tool calls / text) fed by the launcher. */
   tail?: string[];
@@ -66,9 +66,9 @@ export interface AgentRecord {
    *  widget's live throughput signal next to elapsed. Display-only; counted
    *  before the tail is capped so it stays accurate across the TAIL_MAX window. */
   toolCalls?: number;
-  /** The child's captured final assistant text (bounded), set on finish (T-130). */
+  /** The child's captured final assistant text (bounded), set on finish. */
   result?: string;
-  /** The parsed structured handoff (T-189), set on finish when the child's final
+  /** The parsed structured handoff, set on finish when the child's final
    *  text carried a valid `HandoffV1` block; absent ⇒ freeform fallback. */
   handoff?: HandoffV1;
 }
@@ -77,16 +77,16 @@ export interface AgentRecord {
 export interface MergeResult {
   ok: boolean;
   reason?: string;
-  /** True when a merge succeeded because there was nothing to merge (T-130). */
+  /** True when a merge succeeded because there was nothing to merge. */
   noop?: boolean;
 }
 
 /** A launched child; `wait` resolves when it exits, carrying the captured
- *  final assistant answer when one was seen (T-130). */
+ *  final assistant answer when one was seen. */
 export interface AgentHandle {
   wait: Promise<{ ok: boolean; result?: string }>;
   cancel: () => void;
-  /** Write a JSON-line message down the child's kept-open stdin (T-105). Absent
+  /** Write a JSON-line message down the child's kept-open stdin. Absent
    *  on fakes / low-level launches with no reply pipe. */
   reply?: (message: unknown) => void;
 }
@@ -99,7 +99,7 @@ export interface ManagerDeps {
   /** Run a git command in `cwd` (worktree add/remove). */
   git: (args: readonly string[], cwd: string) => Promise<void>;
   /** Launch the subagent child; `onTail` receives readable activity lines and
-   *  `onControl` the typed child→parent control envelopes (T-105). */
+   *  `onControl` the typed child→parent control envelopes. */
   launch: (
     record: AgentRecord,
     def: AgentDef,
@@ -112,18 +112,18 @@ export interface ManagerDeps {
   /** Deterministic id from the spawn ordinal (test seam). */
   idFor: (ordinal: number) => string;
   /** Short random token appended to an isolated worktree's dir name, so `agent-N`
-   *  never collides across sessions (T-121). Optional test seam — a monotonic
+   *  never collides across sessions. Optional test seam — a monotonic
    *  fallback is used when absent. */
   token?: () => string;
   /** Merge an isolated agent's worktree edits into the working tree; the manager
-   *  prunes on success. Optional — absent ⇒ merge reports unavailable (T-121). */
+   *  prunes on success. Optional — absent ⇒ merge reports unavailable. */
   mergeWorktree?: (record: AgentRecord) => Promise<MergeResult>;
-  /** Remove an isolated agent's worktree (best-effort). Optional (T-121). */
+  /** Remove an isolated agent's worktree (best-effort). Optional. */
   pruneWorktree?: (record: AgentRecord) => Promise<void>;
   /** Called whenever the record set changes (drives the pill). */
   onChange: (records: readonly AgentRecord[]) => void;
   /** Escalate a child's permission ask to the owner UI; resolves to the
-   *  decision. Absent = fail closed (deny) — the owner never saw it (T-105). */
+   *  decision. Absent = fail closed (deny) — the owner never saw it. */
   onPermissionRequest?: (record: AgentRecord, query: PermQuery) => Promise<PermDecision>;
   /** Deliver a general child→parent message. Blocking kinds (question/confirm)
    *  return the answer sent back down the child's stdin; progress returns void. */
@@ -162,7 +162,7 @@ export class AgentManager {
   }
 
   /**
-   * Spawn a subagent, track it, launch it. `opts.worktree` (T-121) selects
+   * Spawn a subagent, track it, launch it. `opts.worktree` selects
    * isolation: when true, the child runs in a dedicated `agent-N-<token>` git
    * worktree (parallel edits never collide, edits merge/prune later); the default
    * runs the child **in place** in `repoRoot` — most agents don't need a worktree,
@@ -237,7 +237,7 @@ export class AgentManager {
       this.settleWaiters.delete(id);
       for (const resolve of waiters) resolve(record);
     }
-    // Cancel prunes immediately (T-121): a cancelled isolated agent's worktree is
+    // Cancel prunes immediately: a cancelled isolated agent's worktree is
     // discarded — its edits were abandoned, so there's nothing to merge.
     if (this.cancelled.has(id) && record.isolated) {
       void this.deps.pruneWorktree?.(record).catch(() => {
@@ -260,7 +260,7 @@ export class AgentManager {
   }
 
   /**
-   * Route a typed child→parent control message (T-105). A permission-request
+   * Route a typed child→parent control message. A permission-request
    * flips the pill via `markNeedsApproval`, escalates to the owner, replies the
    * decision down the child's stdin, then resumes the agent to `running`. A
    * general message goes to the message seam; `progress` also feeds the tail.
@@ -302,7 +302,7 @@ export class AgentManager {
 
   /**
    * Merge a finished isolated agent's edits into the working tree, then prune its
-   * worktree on success and drop the record (T-121). Running or in-place agents
+   * worktree on success and drop the record. Running or in-place agents
    * cannot be merged. On a merge conflict the worktree is KEPT so nothing is lost
    * — the orchestrator resolves it (or `prune`s to discard).
    */
@@ -320,11 +320,11 @@ export class AgentManager {
     this.records.delete(id);
     this.emit();
     // Propagate the merge outcome as-is so a no-op (empty patch) stays visible
-    // to the orchestrator instead of masquerading as a real merge (T-130).
+    // to the orchestrator instead of masquerading as a real merge.
     return result;
   }
 
-  /** Discard a finished isolated agent's worktree without merging (T-121). */
+  /** Discard a finished isolated agent's worktree without merging. */
   async prune(id: string): Promise<MergeResult> {
     const record = this.records.get(id);
     if (record === undefined) return { ok: false, reason: "no such agent" };
@@ -338,7 +338,7 @@ export class AgentManager {
   }
 
   /**
-   * On session end (T-121): kill every running child and prune every isolated
+   * On session end: kill every running child and prune every isolated
    * worktree, so a session exit never orphans a child process or leaks a
    * worktree. Best-effort — failures are swallowed.
    */
@@ -396,7 +396,7 @@ export class AgentManager {
 
   /** Mark an agent as awaiting approval (flips the pill glyph to ). */
   markNeedsApproval(id: string): void {
-    // Status-only (T-105): the child keeps running behind the ask, so its
+    // Status-only: the child keeps running behind the ask, so its
     // handle — the reply pipe used to answer the ask — must survive; `finish`
     // would delete it and strand the round-trip.
     this.setStatus(id, "needs-approval");
@@ -420,7 +420,7 @@ export class AgentManager {
 
   /**
    * Resolve once the agent settles (done/failed), carrying the finished record —
-   * the block behind op:wait (T-179). Already-settled agents resolve immediately;
+   * the block behind op:wait. Already-settled agents resolve immediately;
    * an unknown id resolves `undefined`. Never rejects; the tool layers a timeout
    * so a hung child can't wait forever.
    */

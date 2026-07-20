@@ -55,7 +55,7 @@ There is no `jardopi doctor`. Extensions self-report problems through the sessio
 
 ## Migrating a machine off the old CLI
 
-Earlier machines used a `jardopi` CLI that **copied** core + extensions into `~/.pi/agent`. That path is retired (T-081). After `pi install`, clean up the stale copies so nothing loads twice:
+Earlier machines used a `jardopi` CLI that **copied** core + extensions into `~/.pi/agent`. That path is retired. After `pi install`, clean up the stale copies so nothing loads twice:
 
 ```bash
 rm -rf ~/.pi/agent/extensions/jardopi-*        # old per-extension copies

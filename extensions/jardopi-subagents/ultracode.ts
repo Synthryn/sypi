@@ -1,5 +1,5 @@
 /**
- * jardopi-subagents /ultracode — session-scoped orchestration toggle (T-079).
+ * jardopi-subagents /ultracode — session-scoped orchestration toggle.
  *
  * `/ultracode` flips a per-session flag (default OFF, reset on every
  * session_start). While ON, a `before_agent_start` handler appends a concise
@@ -7,7 +7,7 @@
  * main model to decompose substantive work and fan it out through this
  * extension's `agent` tool instead of doing everything inline. Every toggle —
  * and the session reset — writes a `jardopi.ultracode` session entry so the
- * statusline (T-068) can render an indicator. While ON we also bump the
+ * statusline can render an indicator. While ON we also bump the
  * thinking level to `xhigh` (Pi clamps to the model's ceiling; non-reasoning
  * models stay `off`) and restore the prior level when toggled OFF.
  *
@@ -18,7 +18,7 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { EffortLevel } from "./agentdefs.ts";
 
-/** Session-entry type the statusline (T-068) reads to render the indicator. */
+/** Session-entry type the statusline reads to render the indicator. */
 export const ULTRACODE_ENTRY = "jardopi.ultracode";
 
 /** Thinking level ultracode bumps to while ON (Pi clamps to model capability). */

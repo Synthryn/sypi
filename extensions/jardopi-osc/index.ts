@@ -1,5 +1,5 @@
 /**
- * jardopi-osc — free terminal-native polish behind profile toggles (T-257).
+ * jardopi-osc — free terminal-native polish behind profile toggles.
  *
  * Three OSC escape families, each capability-detected and profile-gated. OSC 133
  * and OSC 9;4 are pure stdout control sequences and cost ZERO model tokens. OSC 8

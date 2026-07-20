@@ -1,5 +1,5 @@
 /**
- * jardopi-memory/capture — the growth engine (T-199).
+ * jardopi-memory/capture — the growth engine.
  *
  * The store only grows when the model chooses to call `memory op:add`, which it
  * rarely does. This module grows it AUTOMATICALLY: at a session boundary
@@ -22,7 +22,7 @@ import type { Embedder } from "./embed.ts";
 import { NEUTRAL_IMPORTANCE } from "./score.ts";
 import { GLOBAL_NAMESPACE, type MemorySource, type MemoryStore } from "./store.ts";
 
-/** The cheap-LLM primitive from core (T-198), injectable for tests. */
+/** The cheap-LLM primitive from core, injectable for tests. */
 export type CheapQueryFn = (
   prompt: string,
   opts?: CheapQueryOptions,
@@ -173,7 +173,7 @@ export interface CaptureDeps {
 /** Options for {@link captureSession} — a clock seam plus write-time provenance. */
 export interface CaptureOptions {
   now?: () => number;
-  /** Provenance stamped on every fact this pass writes (T-221). */
+  /** Provenance stamped on every fact this pass writes. */
   source?: MemorySource;
 }
 

@@ -1,5 +1,5 @@
 /**
- * jardopi-tasks — native markdown task store, in-pi (T-209).
+ * jardopi-tasks — native markdown task store, in-pi.
  *
  * One `tasks` tool (op: list|show|create|move|assign|commit) plus two commands:
  * `/tasks` (the action board + flag grammar) and `/board` (a themed read-only
@@ -86,7 +86,7 @@ function listLines(store: TaskStore, filter: ListFilter): string {
   return lines.join("\n");
 }
 
-/** Reconcile the board against git ground truth (T-210) — stale + divergent tasks. */
+/** Reconcile the board against git ground truth — stale + divergent tasks. */
 function reconcileLines(store: TaskStore): string {
   const { stale, divergent } = reconcile(store);
   if (stale.length === 0 && divergent.length === 0) {

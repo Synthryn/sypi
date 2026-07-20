@@ -1,11 +1,11 @@
 /**
- * jardopi-subagents/usage — child token-usage accounting → parent session (T-067).
+ * jardopi-subagents/usage — child token-usage accounting → parent session.
  *
  * Subagent children run under `pi --mode json`, so their stdout is a stream of
  * session events (one JSON object per line). Each assistant `message_end`
  * carries a per-message pi-ai `Usage` (types.d.ts:248). We parse those, keep a
  * rolling ~10s window of output-token deltas aggregated across ALL live
- * children, and surface two session-entry shapes so the statusline (T-068) can
+ * children, and surface two session-entry shapes so the statusline can
  * render combined tok/s + per-agent totals. Session entries are the ONLY channel
  * back to the parent (L1) — nothing is imported from another extension. Both the
  * clock and the append sink are injected, so the window + heartbeat rate-limit

@@ -1,5 +1,5 @@
 /**
- * jardopi-ask — AskUserQuestion-style structured question tool (T-046).
+ * jardopi-ask — AskUserQuestion-style structured question tool.
  *
  * One `ask_user` tool the agent calls mid-loop to ask the user 1-4 structured
  * questions in a single prompt: per question a short header chip (≤12 chars),

@@ -1,5 +1,5 @@
 /**
- * Anthropic Claude Pro/Max OAuth — jardopi owns the full flow (T-039).
+ * Anthropic Claude Pro/Max OAuth — jardopi owns the full flow.
  *
  * Authorization-code + PKCE against Anthropic's official Claude Code client
  * (client id, endpoints, scopes and token-request shape copied verbatim from

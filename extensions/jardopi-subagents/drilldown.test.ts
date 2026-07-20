@@ -195,7 +195,7 @@ describe("createDrilldown", () => {
     finished.comp.dispose();
   });
 
-  it("enter opens a scrollable read-mode output pane; esc returns to the list (T-160)", () => {
+  it("enter opens a scrollable read-mode output pane; esc returns to the list", () => {
     const result = Array.from({ length: 20 }, (_, i) => `out-line-${i}`).join("\n");
     const { comp } = build([rec({ id: "a", name: "alpha", status: "done", result })]);
     expect(comp.render(80).map(untag).at(-1)).toBe(DRILL_HINT); // list mode
@@ -210,7 +210,7 @@ describe("createDrilldown", () => {
     comp.dispose();
   });
 
-  it("page-down scrolls read mode to the bottom, clamped to range (T-160)", () => {
+  it("page-down scrolls read mode to the bottom, clamped to range", () => {
     const result = Array.from({ length: 20 }, (_, i) => `out-line-${i}`).join("\n");
     const { comp } = build([rec({ id: "a", status: "done", result })]);
     comp.handleInput?.("\r"); // read mode
@@ -223,7 +223,7 @@ describe("createDrilldown", () => {
   });
 });
 
-describe("AgentManager — abort + tail (T-091)", () => {
+describe("AgentManager — abort + tail", () => {
   it("appendTail accumulates lines and caps the buffer", async () => {
     const mgr = new AgentManager(managerDeps({}));
     const r = await mgr.spawn(DEF, "task");

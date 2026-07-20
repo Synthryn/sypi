@@ -1,5 +1,5 @@
 /**
- * jardopi-kimi-oauth — Kimi (kimi-coding) subscription OAuth (T-184).
+ * jardopi-kimi-oauth — Kimi (kimi-coding) subscription OAuth.
  *
  * Pi's `kimi-coding` provider is API-key only and speaks the Anthropic
  * `/coding/v1/messages` protocol. This re-registers the provider with the
@@ -116,7 +116,7 @@ export function asciiHeaderValue(value: string, fallback = "unknown"): string {
   return cleaned === "" ? fallback : cleaned;
 }
 
-/** Non-secret kimi provider config, folded into `profile.providers.kimi` (T-272). */
+/** Non-secret kimi provider config, folded into `profile.providers.kimi`. */
 export interface KimiProviderConfig {
   /** Official Kimi Code CLI home for read-only session reuse; env `KIMI_CODE_HOME` overrides. */
   home: string;

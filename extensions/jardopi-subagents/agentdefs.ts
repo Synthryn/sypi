@@ -66,7 +66,7 @@ export const FallbackStepSchema = Type.Object({
 
 /**
  * A def's tool allowlist: a flat list (same tools on every profile) OR a
- * per-profile map keyed by profile name with a `base` default (T-162). The map
+ * per-profile map keyed by profile name with a `base` default. The map
  * value for each profile is a FULL list (no additive syntax). Resolution at
  * spawn time (`resolveTools`): the active profile's key if present, else `base`,
  * else nothing (→ the read-only default is applied by `allowedToolsFor`).
@@ -91,7 +91,7 @@ export const AgentDefSchema = Type.Object({
 });
 
 /**
- * Resolve a def's tool spec to a flat list for a given profile (T-162). A flat
+ * Resolve a def's tool spec to a flat list for a given profile. A flat
  * list is profile-independent; a map picks the active profile's key, else
  * `base`, else undefined (a map with neither → caller applies the read-only
  * default). `profile` undefined (no active-profile context) resolves to `base`.
@@ -115,7 +115,7 @@ export function validateFallbackStep(value: unknown): FallbackStep | undefined {
 export interface AgentDef {
   name: string;
   description: string;
-  /** Tool allowlist — a flat list or a per-profile map (T-162); see `ToolsSpec`. */
+  /** Tool allowlist — a flat list or a per-profile map; see `ToolsSpec`. */
   tools?: ToolsSpec;
   /**
    * Agent names this agent may delegate to via the `agent` tool — a pure
@@ -125,7 +125,7 @@ export interface AgentDef {
   spawns?: string[];
   /**
    * Whether this agent may spawn subagents via the `agent` tool — the delegate
-   * gate (T-122/T-128). The child's tool surface is its `tools:` allowlist, and
+   * gate. The child's tool surface is its `tools:` allowlist, and
    * `agent` survives in that list only when this is true — absent/false strips
    * it, so a non-delegate subagent has no spawn/list/status surface at all;
    * `spawns` (above) then further restricts a delegate's targets. This is a
@@ -196,7 +196,7 @@ function asList(value: unknown): string[] | undefined {
 }
 
 /**
- * A YAML `tools:` value normalised to a `ToolsSpec` (T-162): a scalar/list form
+ * A YAML `tools:` value normalised to a `ToolsSpec`: a scalar/list form
  * (`asList`) stays a flat list; a MAP (profile → list) becomes a
  * `Record<string, string[]>`, each value run through `asList` (so a profile's
  * tools may itself be a comma scalar or a YAML list). Empty forms collapse to
@@ -253,7 +253,7 @@ export function parseAgentDef(text: string, fallbackName: string): AgentDef {
 }
 
 /**
- * Serialize a `ToolsSpec` to frontmatter lines (T-168): a flat list becomes one
+ * Serialize a `ToolsSpec` to frontmatter lines: a flat list becomes one
  * comma-scalar line (`tools: a, b`); a map becomes a `tools:` block with a
  * 2-space-indented `key: a, b` line per entry — the byte-style the roster ships.
  * An empty list drops the value (`tools:` / `  key:`) rather than a trailing
@@ -279,7 +279,7 @@ function sameNames(a: readonly string[], b: readonly string[]): boolean {
 
 /**
  * Rewrite ONLY the `tools:` field of a roster `.md` file's frontmatter, leaving
- * every other frontmatter line and the body byte-for-byte (T-168). `profile` is
+ * every other frontmatter line and the body byte-for-byte. `profile` is
  * the active profile the edit is scoped to; `newTools` the full replacement list
  * for it. Shape rules (the `base` map key ↔ `DEFAULT_PROFILE`):
  *   - current spec is a MAP → set `map[key]` where `key` is `base` when editing
@@ -322,7 +322,7 @@ export function rewriteToolsFrontmatter(
     // Flat list / absent, editing a non-default profile. Only FORK into a
     // per-profile map when the profile's tools actually differ from the base;
     // an identical set stays a flat list — never a pointless `{ base, <profile> }`
-    // map whose two keys hold the same names (T-176).
+    // map whose two keys hold the same names.
     const baseList = Array.isArray(spec) ? spec : [];
     nextSpec = sameNames(baseList, newTools)
       ? [...baseList]
@@ -348,7 +348,7 @@ export function rewriteToolsFrontmatter(
  * Built-in `agents/` dir (the 14 roster roles, source of truth). Bundled inside
  * this extension's own subtree (`<ext>/agents/`) and resolved relative to this
  * file, so it points at the shipped roles whether jardopi runs from the repo or
- * is installed as a Pi package (T-081). Critically it is NOT `<ext>/../../agents`
+ * is installed as a Pi package. Critically it is NOT `<ext>/../../agents`
  * — that would resolve to Pi's user agents dir (`~/.pi/agent/agents`) once
  * installed and collide with `userAgentsDir()` override files.
  */
@@ -394,7 +394,7 @@ export const RENAMED_ROLE_SEEDS: Readonly<
 > = {};
 
 /**
- * Known prior bundled FILE-content sha256 hashes per role id (T-139/T-162). When
+ * Known prior bundled FILE-content sha256 hashes per role id. When
  * a pre-existing install carries no seed-hash sidecar, a roster file whose
  * content hashes to one of these is provably an OLD bundled version the user
  * never edited — so `seedRoster()` may adopt the current bundle for it on the
@@ -410,7 +410,7 @@ export const PRIOR_ROSTER_FILE_HASHES: Readonly<Record<string, readonly string[]
 
 /**
  * Pi's built-in tool names — always part of the roster doctor's known-tool set
- * (T-167), even when the live registry can't be read. Unioned with the live
+ *, even when the live registry can't be read. Unioned with the live
  * `getAllTools()` names at session start to validate a def's `tools:` list.
  */
 export const BUILTIN_TOOL_NAMES: readonly string[] = [

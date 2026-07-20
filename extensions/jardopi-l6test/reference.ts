@@ -1,6 +1,6 @@
 /**
  * jardopi-l6test/reference — the L6 first-party identity reference table and the
- * pure verdict over an observed outgoing header map (T-236).
+ * pure verdict over an observed outgoing header map.
  *
  * L6 is the most security-sensitive law: on a subscription-OAuth provider
  * request every jardopi provider extension must present as that provider's

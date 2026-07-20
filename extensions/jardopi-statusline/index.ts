@@ -5,14 +5,14 @@
  * statusline below the chat/editor — no duplicate footers. A module-owned 1s
  * timer (plus throttled `message_update`) keeps it live so CPU/MEM, tps, the
  * session clock, and reset countdowns move without a turn boundary. Two lines
- * (T-135): line 1 is hard segment cells separated by U+258F on a subtle chip
+ *: line 1 is hard segment cells separated by U+258F on a subtle chip
  * background, line 2 is soft `·`-separated groups; segments drop right-to-left
  * when the terminal narrows (agents pill / cwd first), sticky ones (cost,
  * cache, the first provider's 5h+7d bars) compact instead of dropping:
  *   L1: <icon> model effort ▏ ctx N% window ▏ tok/s (+sub) ▏ branch ▏ profile ▏ agents pill
  *   L2: $cost session · cache N% · ↑/↓ tokens · Claude 5h <bar> N% · 7d <bar> N% · elapsed · CPU/MEM · goal · ~/dir
  *   warnings row (only when active): /fuckit bypass · ULTRACODE
- * The interactive working indicator (T-137) is themed too: an amber pulse
+ * The interactive working indicator is themed too: an amber pulse
  * (theme-token-colored frames via `setWorkingIndicator`) plus a live message
  * (`setWorkingMessage`) naming the running tool ("Reading manager.ts"), or
  * "N agents live", with elapsed seconds — reset at turn end.
@@ -129,7 +129,7 @@ export interface DiffStat {
 /**
  * Per-segment warn/critical thresholds (percent). A value ≥ `critical` colors a
  * segment red, ≥ `warn` amber, else green — see {@link thresholdColor}. Sourced
- * from the active profile (T-237) so a night profile can run quieter.
+ * from the active profile so a night profile can run quieter.
  */
 export interface Thresholds {
   warn: number;
@@ -252,20 +252,20 @@ export function contextColor(percent: number): ThemeColor {
 
 /**
  * Default usage-limit thresholds — match the legacy {@link usageColor} 70/90
- * split so the pill colors identically until a profile overrides them (T-237).
+ * split so the pill colors identically until a profile overrides them.
  */
 export const DEFAULT_USAGE_THRESHOLDS: Thresholds = { warn: 70, critical: 90 };
 /**
  * Default context-meter thresholds — the shared core zones (`CONTEXT_WARN_PCT` /
  * `CONTEXT_RED_PCT`), so the meter's color matches the bare `ctx N%` cell until a
- * profile overrides them (T-237).
+ * profile overrides them.
  */
 export const DEFAULT_CONTEXT_THRESHOLDS: Thresholds = {
   warn: CONTEXT_WARN_PCT,
   critical: CONTEXT_RED_PCT,
 };
 
-/** Theme token for a percentage against tunable warn/critical thresholds (T-237). */
+/** Theme token for a percentage against tunable warn/critical thresholds. */
 export function thresholdColor(percent: number, thresholds: Thresholds): ThemeColor {
   if (percent >= thresholds.critical) return "error";
   if (percent >= thresholds.warn) return "warning";
@@ -323,7 +323,7 @@ export function formatDuration(ms: number): string {
 }
 
 /**
- * Last-turn latency for the HUD (T-237): `420ms` under a second, `12.3s` under a
+ * Last-turn latency for the HUD: `420ms` under a second, `12.3s` under a
  * minute, else `1m03s`. Longer than {@link formatDuration} tolerates because a
  * turn (thinking + tools) can run for minutes.
  */
@@ -882,7 +882,7 @@ const JARDOPI_VERSION = readJardopiVersion();
 
 /**
  * Seed the user-editable maple theme copy at `~/.pi/agent/jardopi/themes/
- * maple.json` (T-116) — write-if-absent only, so a hand-edit there is
+ * maple.json` — write-if-absent only, so a hand-edit there is
  * permanent. This is the authoritative source `installMapleTheme` copies out
  * from; the bundled asset (`themeAssetPath`) is only ever read here, once,
  * to seed a fresh install. Returns the seeded path.
@@ -962,7 +962,7 @@ export function readUltracode(entries: readonly unknown[]): boolean {
  * The agent the session is acting as (T-086 `jardopi.subagents.active` contract:
  * `{ name }`, written by jardopi-subagents on `/agents` "use"). Undefined when
  * unset — the HUD then shows no active-agent span. Once an agent is selected
- * (including the neutral `general`) it is surfaced (T-090).
+ * (including the neutral `general`) it is surfaced.
  */
 export function readActiveAgent(entries: readonly unknown[]): string | undefined {
   const name = latestCustomData(entries, "jardopi.subagents.active")?.["name"];
@@ -1119,7 +1119,7 @@ interface LiveInputs {
   tempo?: HudTempo;
   /** Resolved T-237 segment toggles + thresholds for the active profile. */
   settings: StatuslineSettings;
-  /** Last-turn latency (T-237), ms — set at turn_end, undefined before the first turn. */
+  /** Last-turn latency, ms — set at turn_end, undefined before the first turn. */
   lastTurnMs?: number;
 }
 
@@ -1158,7 +1158,7 @@ async function buildState(
       ? contextUsage.contextWindow
       : undefined;
   const modelIcon = PROVIDERS.find((p) => p.id === ctx.model?.provider)?.icon;
-  // Cache-hit rate (T-194) = cached reads / all input-side tokens (uncached
+  // Cache-hit rate = cached reads / all input-side tokens (uncached
   // input + cache reads + cache writes) — the shared core helper.
   const cacheHitPct = cacheHitPercent(totals);
   const headerTimestamp = ctx.sessionManager.getHeader()?.timestamp;
@@ -1213,7 +1213,7 @@ async function buildState(
   };
 }
 
-// ── working indicator (T-137) ───────────────────────────────────────────────
+// ── working indicator ───────────────────────────────────────────────
 
 /**
  * Amber pulse for `ctx.ui.setWorkingIndicator`: one NF glyph stepped through
@@ -1259,7 +1259,7 @@ export function toolLabel(toolName: string, args: unknown): string {
 
 // ── T-237 enhancement segments (config + data collection) ────────────────────
 
-/** Resolved statusline segment toggles + thresholds for the active profile (T-237). */
+/** Resolved statusline segment toggles + thresholds for the active profile. */
 export interface StatuslineSettings {
   /** Show the last-turn latency segment. */
   latency: boolean;
@@ -1290,7 +1290,7 @@ export function defaultStatuslineSettings(): StatuslineSettings {
   };
 }
 
-/** Read a `{ warn, critical }` pair defensively, falling back per-field (T-237). */
+/** Read a `{ warn, critical }` pair defensively, falling back per-field. */
 function readThresholds(raw: unknown, fallback: Thresholds): Thresholds {
   if (typeof raw !== "object" || raw === null) return fallback;
   const rec = raw as Record<string, unknown>;
@@ -1326,7 +1326,7 @@ export function readStatuslineSettings(statusline: unknown): StatuslineSettings 
   };
 }
 
-/** Max utilization across every authed provider's windows, or undefined when none (T-237). */
+/** Max utilization across every authed provider's windows, or undefined when none. */
 export function usagePeak(usage: ReadonlyArray<{ usage: ProviderUsage }>): number | undefined {
   let peak: number | undefined;
   for (const entry of usage) {
@@ -1352,7 +1352,7 @@ function hostFromAuthority(authority: string): string | undefined {
 }
 
 /**
- * Distinct egress hosts referenced by a tool call (T-237): scans a `url` arg and
+ * Distinct egress hosts referenced by a tool call: scans a `url` arg and
  * any `command`/`cmd` string for `http(s)://host` authorities and returns just
  * the hostnames. Only the host is ever surfaced — never the path, query, or
  * userinfo — so a token embedded in a URL never reaches the footer (the same
@@ -1411,7 +1411,7 @@ export function extractFollow(args: unknown): string | undefined {
 const REFRESH_INTERVAL_MS = 1_000;
 const TPS_THROTTLE_MS = 250;
 
-/** How long the last live tok/s stays visible after streaming stops (T-170). */
+/** How long the last live tok/s stays visible after streaming stops. */
 export const TPS_HOLD_MS = 10_000;
 
 /**
@@ -1522,7 +1522,7 @@ export default function (pi: ExtensionAPI): void {
       saveTempoCache(learnedCaps);
     }
   };
-  // working indicator (T-137): the live ctx (for entries + ui between events),
+  // working indicator: the live ctx (for entries + ui between events),
   // the running tool's label, when work started, and the last message pushed.
   let liveCtx: ExtensionContext | undefined;
   let currentTool: string | undefined;
@@ -1619,7 +1619,7 @@ export default function (pi: ExtensionAPI): void {
   const refresh = async (ctx: ExtensionContext): Promise<void> => {
     const now = Date.now();
     // Re-derive through the hold so a refresh (turn_end, model_select) carries
-    // the held rate rather than dropping it (T-170).
+    // the held rate rather than dropping it.
     liveTps = tpsHold.value(tpsTracker.rate(now), now);
     const tempoReading = readTempo(ctx);
     state = await buildState(pi, ctx, {
@@ -1759,7 +1759,7 @@ export default function (pi: ExtensionAPI): void {
     }
     // Clear the sample window so the next turn starts fresh; the tps *display*
     // is held for TPS_HOLD_MS via tpsHold (refresh re-derives liveTps), so the
-    // rate lingers past turn end instead of vanishing on the spot (T-170).
+    // rate lingers past turn end instead of vanishing on the spot.
     tpsTracker.reset();
     // T-192: fold the final samples into a learned cap (stall-free non-tool
     // turns only), then the next turn_start clears the ledger for a fresh TTFT.

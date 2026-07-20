@@ -95,7 +95,7 @@ interface RedactedBlocks {
 }
 
 /** Unambiguous marker wrapped around every masked value so it reads as obviously
- *  synthetic (T-177). `secret_token=lvhywx4` (mistaken for a real literal) →
+ *  synthetic. `secret_token=lvhywx4` (mistaken for a real literal) →
  *  `secret_token=[redacted:lvhywx4]`. */
 const MARKER_OPEN = "[redacted:";
 const MARKER_CLOSE = "]";
@@ -107,7 +107,7 @@ function escapeRegExp(text: string): string {
 
 /**
  * Wrap each shape-preserving fake produced by core's `maskContent` in a
- * `[redacted:…]` marker (T-177). The model formerly saw a bare fake that looked
+ * `[redacted:…]` marker. The model formerly saw a bare fake that looked
  * like a genuine secret and confabulated explanations over it; the marker makes
  * the value unmistakably synthetic while keeping core's deterministic derivation
  * intact — same secret → same fake → same marker within a session.
@@ -163,7 +163,7 @@ function looksHighEntropy(token: string): boolean {
 }
 
 /**
- * Session-scoped secret memory (T-252). Stores only a SHA-256 hash of each
+ * Session-scoped secret memory. Stores only a SHA-256 hash of each
  * redacted value — never plaintext, never persisted (L3-clean). A value redacted
  * once (even by a context-dependent secret-key heuristic) is recognised and
  * re-redacted wherever it recurs later in the session, closing "redacted on line
@@ -248,7 +248,7 @@ export function loadAllowlist(): Allowlist {
 }
 
 /**
- * Secondary redaction beyond core's `maskContent` (T-252). Runs on already-masked
+ * Secondary redaction beyond core's `maskContent`. Runs on already-masked
  * text, so core's fakes are skipped via `map.has`. In order: (0) restore any
  * allowlisted value core masked; (1) mask exact recurrences of session-known
  * secrets; (2) mask residual high-entropy tokens. Mutates `map` (fake→real) in

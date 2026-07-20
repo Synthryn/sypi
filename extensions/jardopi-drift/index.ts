@@ -1,5 +1,5 @@
 /**
- * jardopi-drift — drift nudges: ask-vs-assume classifier + detour counter (T-227).
+ * jardopi-drift — drift nudges: ask-vs-assume classifier + detour counter.
  *
  * Encodes Jarod's #1 house rule ([[ask-never-assume]]) as infrastructure without
  * becoming a token-burning nag ("too many questions kills overnight productivity"

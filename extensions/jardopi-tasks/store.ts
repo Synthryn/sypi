@@ -1,5 +1,5 @@
 /**
- * Task store — file backend CRUD over ordna's on-disk markdown format (T-209).
+ * Task store — file backend CRUD over ordna's on-disk markdown format.
  *
  * Two homes, auto-detected per repo (never forced into the tree, L3):
  *   • interop  — an existing in-repo task source: `.ordna/config.yaml` at/above
@@ -260,8 +260,8 @@ export function createTask(store: TaskStore, input: CreateInput): TaskDoc {
     id: nextId(store),
     // Collapse every whitespace run (incl. embedded newlines/tabs) to a single
     // space so a multi-line title can't emit an unparseable multi-line
-    // frontmatter line (T-209). A plain single-line title is byte-unchanged.
-    // Mirrors jardopi-plan's already-fixed title normalization (T-231).
+    // frontmatter line. A plain single-line title is byte-unchanged.
+    // Mirrors jardopi-plan's already-fixed title normalization.
     title: input.title.trim().replace(/\s+/g, " "),
     status,
     assignee: input.assignee ?? null,
@@ -293,7 +293,7 @@ export function assignTask(store: TaskStore, id: string, name: string | null): T
   return doc;
 }
 
-// ── dependency edges (T-209) ────────────────────────────────────────────────
+// ── dependency edges ────────────────────────────────────────────────
 
 /** The status a dependency must reach to stop blocking — the last configured one. */
 export function terminalStatus(store: TaskStore): string {
@@ -381,7 +381,7 @@ export function commitTasks(store: TaskStore, message?: string): string {
   return `committed ${staged.split("\n").length} file(s)`;
 }
 
-// ── reconciliation (T-210): board vs ground truth ───────────────────────────
+// ── reconciliation: board vs ground truth ───────────────────────────
 //
 // Two zero-LLM, deterministic checks against git — the only external view an
 // ordna file-storage board has (the markdown IS the store, so there is no

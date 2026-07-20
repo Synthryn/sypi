@@ -1,5 +1,5 @@
 /**
- * jardopi-memory/score — local hybrid ranking (T-197).
+ * jardopi-memory/score — local hybrid ranking.
  *
  * The store returns a vector-similarity candidate set; this module reranks it
  * with a tuned blend so a growing store doesn't degrade injection quality. All
@@ -7,7 +7,7 @@
  *
  *   final = (0.7·vector + 0.3·BM25) · sourceWeight · decay + importanceBonus
  *
- * `importanceBonus` (T-221) is an additive nudge from the write-time importance
+ * `importanceBonus` is an additive nudge from the write-time importance
  * rating: `IMPORTANCE_BONUS · (importance − 0.5)`, so a fact rated above neutral
  * is lifted and one below is demoted. It centers on the neutral default (0.5),
  * meaning pre-T-221 facts with no rating contribute exactly zero and keep their
@@ -47,7 +47,7 @@ export const DECAY_HALF_LIFE_MS = 7 * 24 * 60 * 60 * 1000;
 export const NEUTRAL_IMPORTANCE = 0.5;
 
 /**
- * Additive importance weight (T-221): the bonus spans ±IMPORTANCE_BONUS/2 as
+ * Additive importance weight: the bonus spans ±IMPORTANCE_BONUS/2 as
  * importance moves from 0 to 1. Deliberately small so it reorders comparably-
  * relevant facts without letting a "critical" tag surface an irrelevant note.
  */

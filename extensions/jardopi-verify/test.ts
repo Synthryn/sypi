@@ -126,7 +126,7 @@ function spyRunner(exitCode: number, output = ""): { run: CommandRunner; calls: 
 
 // --- T-218: green-lie tripwire --------------------------------------------
 
-describe("green-lie tripwire (T-218)", () => {
+describe("green-lie tripwire", () => {
   it("blocks a claim of success when the last verification command exited nonzero", async () => {
     const h = await load({ readConfig: () => cfg(), discover: () => NO_GATE });
     await bashResult(h, "vitest run", 1); // last test failed, no edits since
@@ -155,7 +155,7 @@ describe("green-lie tripwire (T-218)", () => {
 
 // --- T-218: verification receipt ------------------------------------------
 
-describe("verification receipt (T-218)", () => {
+describe("verification receipt", () => {
   it("lists the real commands and exit codes on a clean done-claim", async () => {
     const h = await load({ readConfig: () => cfg(), discover: () => NO_GATE });
     await bashResult(h, "npm run check", 0);
@@ -172,7 +172,7 @@ describe("verification receipt (T-218)", () => {
 
 // --- T-218: outcome-grounded done-gate ------------------------------------
 
-describe("outcome-grounded done-gate (T-218)", () => {
+describe("outcome-grounded done-gate", () => {
   it("does NOT re-run the gate on a done-claim with no unverified changes", async () => {
     const runner = spyRunner(1);
     const h = await load({
@@ -220,7 +220,7 @@ describe("outcome-grounded done-gate (T-218)", () => {
 
 // --- T-219: diagnostics-on-edit -------------------------------------------
 
-describe("diagnostics-on-edit (T-219)", () => {
+describe("diagnostics-on-edit", () => {
   it("appends a new diagnostic, with the enclosing function, the same turn", async () => {
     const h = createHarness();
     const file = "broken.ts";
@@ -387,7 +387,7 @@ describe("diagnostics-on-edit (T-219)", () => {
 
 // --- T-219: test-on-nonzero -----------------------------------------------
 
-describe("test-on-nonzero (T-219)", () => {
+describe("test-on-nonzero", () => {
   it("injects nothing when the gate passes after a change", async () => {
     const runner = spyRunner(0);
     const h = await load({
@@ -422,7 +422,7 @@ describe("test-on-nonzero (T-219)", () => {
 
 // --- T-241: incident-brief-on-red -----------------------------------------
 
-describe("incident brief on red (T-241)", () => {
+describe("incident brief on red", () => {
   it("attaches a compact brief naming the changed files on a red done-gate", async () => {
     const runner = spyRunner(1, "FAIL src/a.test.ts");
     const h = await load({
@@ -511,7 +511,7 @@ describe("incident brief on red (T-241)", () => {
   });
 });
 
-describe("buildIncidentBrief (T-241)", () => {
+describe("buildIncidentBrief", () => {
   it("includes the failure tail and the git --stat summary", () => {
     const brief = buildIncidentBrief({
       exitCode: 1,
@@ -579,7 +579,7 @@ const probeNever: FileProbe = () => {
   throw new Error("out-of-project path must not be probed");
 };
 
-describe("citation-validity (T-220)", () => {
+describe("citation-validity", () => {
   it("flags a citation whose line is past EOF after an edit", async () => {
     const h = await load({
       readConfig: () => cfg({ testOnNonzero: false, receipt: false }),
@@ -683,7 +683,7 @@ describe("citation-validity (T-220)", () => {
   });
 });
 
-describe("extractCitations (T-220)", () => {
+describe("extractCitations", () => {
   it("pulls project-relative file:line refs and dedupes, dropping the column", () => {
     const cites = extractCitations("fixed src/a.ts:42 again src/a.ts:42, plus lib/b.tsx:10:5");
     expect(cites).toEqual([
@@ -696,7 +696,7 @@ describe("extractCitations (T-220)", () => {
   });
 });
 
-describe("checkCitations (T-220)", () => {
+describe("checkCitations", () => {
   it("flags a missing file and an out-of-range line, and passes a valid one", () => {
     const problems = checkCitations(
       [
@@ -716,7 +716,7 @@ describe("checkCitations (T-220)", () => {
   });
 });
 
-describe("buildCitationNudge (T-220)", () => {
+describe("buildCitationNudge", () => {
   it("renders both staleness kinds", () => {
     const out = buildCitationNudge([
       { citation: { path: "a.ts", line: 99 }, kind: "out-of-range", lineCount: 10 },

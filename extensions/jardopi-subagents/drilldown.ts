@@ -1,5 +1,5 @@
 /**
- * jardopi-subagents/drilldown — the `alt+a` live monitor overlay (T-091, T-160).
+ * jardopi-subagents/drilldown — the `alt+a` live monitor overlay.
  *
  * "Go into" the running agents: the `alt+a` keybind opens an anchored overlay
  * (like the `/agents` picker) listing every agent this session — running AND
@@ -125,7 +125,7 @@ export function extractTailLines(line: string): string[] {
 
 /**
  * The full (uncollapsed) text of a `message_end` assistant event — the child's
- * final-answer capture keeps the LAST one seen on the stream (T-130). Returns
+ * final-answer capture keeps the LAST one seen on the stream. Returns
  * `undefined` for non-assistant events, tool-call-only messages, and malformed
  * lines, so the capture always holds the latest assistant message WITH text.
  */
@@ -193,7 +193,7 @@ function wrapText(text: string, width: number): string[] {
 }
 
 /**
- * The text shown in read mode: a settled agent's captured final answer (T-130),
+ * The text shown in read mode: a settled agent's captured final answer,
  * else its live activity so far, else a placeholder.
  */
 export function agentOutputText(record: AgentRecord): string {

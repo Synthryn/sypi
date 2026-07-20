@@ -49,7 +49,7 @@ npm run check   # = typecheck (tsc --noEmit) && lint (oxlint) && format:check (o
 
 Change not done until `check` green. No adding extension to manifest on red.
 
-> Superseded by Pi packaging (T-081): old `ready:true`/`extensions.json` catalog gone. Install list now = `pi.extensions` array in `package.json`; "shipped" = "listed there." Tier/core-module metadata in `docs/extensions-map.md`.
+> Superseded by Pi packaging: old `ready:true`/`extensions.json` catalog gone. Install list now = `pi.extensions` array in `package.json`; "shipped" = "listed there." Tier/core-module metadata in `docs/extensions-map.md`.
 
 ## 5. Design laws (L1–L10) — every extension obeys these
 

@@ -39,7 +39,7 @@ function card(name: string, over: Partial<CardInput>, width = 80): string[] {
   return renderCard(name, { ...base, ...over }, width, fg);
 }
 
-describe("renderCard — bordered card (T-134)", () => {
+describe("renderCard — bordered card", () => {
   it("collapsed success is header + footer: mark, family colour, target, summary", () => {
     const lines = card("read", { text: "a\nb\nc", target: "core/x.ts" });
     expect(lines).toHaveLength(2);

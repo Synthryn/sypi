@@ -1,5 +1,5 @@
 /**
- * jardopi-subagents/question — the CHILD side of ambiguity escalation (T-264).
+ * jardopi-subagents/question — the CHILD side of ambiguity escalation.
  *
  * The house rule is ask-never-assume: when a subagent hits a genuinely ambiguous
  * fork it must route a clarifying QUESTION up to its parent instead of guessing.
@@ -32,7 +32,7 @@ import { CHILD_MESSAGE, type ChildMessage, parseMessageReply } from "./channel.t
  * How long the child waits on an escalated question before failing closed. A
  * clarifying free-text question needs a human to read and answer it, so this is
  * more generous than a permission tap — but still bounded, so an unanswered ask
- * can never strand the child's tool loop forever (T-264).
+ * can never strand the child's tool loop forever.
  */
 export const ASK_TIMEOUT_MS = 300_000;
 
@@ -148,7 +148,7 @@ export function createQuestionChannel(deps: QuestionChannelDeps): QuestionChanne
           if (reply === undefined || reply.id !== id) return; // malformed / stale — keep waiting
           // An empty (or whitespace-only) answer is the parent failing closed —
           // no live UI, or the owner cancelled the prompt. Never a decision the
-          // child may act on, so it too surfaces as unresolved (T-264).
+          // child may act on, so it too surfaces as unresolved.
           const answer = reply.answer.trim();
           settle(answer === "" ? { resolved: false, answer: "" } : { resolved: true, answer });
         };

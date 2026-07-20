@@ -290,7 +290,7 @@ function registerMcpTool(
  * Spawn one classified-active server, registering its tools on success or
  * recording it in `state.failed` (with a warning notify) on failure. The one
  * connect path shared by the bulk `connectServers` pass and `reconnectOne`
- * (T-110) — never two divergent implementations of "connect a server".
+ * — never two divergent implementations of "connect a server".
  */
 async function connectOneServer(
   pi: ExtensionAPI,
@@ -377,7 +377,7 @@ function formatInactiveReason(reason: InactiveReason, activeName: string): strin
 }
 
 /**
- * The `/mcp` board's rows (T-110): one per configured server — connected,
+ * The `/mcp` board's rows: one per configured server — connected,
  * failed-to-start, or inactive — sorted by name. Reuses `state`'s existing
  * per-server shapes verbatim; no new state fields. `detail` carries the FULL
  * text (never truncated) shown in the board's hovered-row panel.

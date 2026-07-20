@@ -79,7 +79,7 @@ export interface LoadedRules {
 
 /** Bundled seed dir — `<ext>/rules/`, resolved relative to this file so it
  * points at the shipped rules whether jardopi runs from the repo or is
- * installed as a Pi package (T-081). */
+ * installed as a Pi package. */
 export function bundledRulesDir(): string {
   return join(dirname(fileURLToPath(import.meta.url)), "rules");
 }

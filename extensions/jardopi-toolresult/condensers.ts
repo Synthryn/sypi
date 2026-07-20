@@ -1,5 +1,5 @@
 /**
- * jardopi-toolresult/condensers — the per-tool prune rules (T-215).
+ * jardopi-toolresult/condensers — the per-tool prune rules.
  *
  * Concrete, deterministic condensers for the noisiest tools, each registered into
  * the T-213 registry as one more `Transform` — so a new noisy tool plugs in by

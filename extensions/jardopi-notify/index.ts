@@ -1,5 +1,5 @@
 /**
- * jardopi-notify — a native desktop banner when a long turn finishes (T-244).
+ * jardopi-notify — a native desktop banner when a long turn finishes.
  *
  * You tab away during a long run — a build, a test sweep, a night batch — and
  * want a ping when control comes back. This wires two Pi hook seams:
@@ -66,7 +66,7 @@ export interface NotifyDeps {
 }
 
 /**
- * Resolve the ntfy bearer token for a push, keyring-first (T-276). The keyring is
+ * Resolve the ntfy bearer token for a push, keyring-first. The keyring is
  * the source of truth; a legacy plaintext `notify.ntfy.token` still in the profile
  * is migrated into the keyring once (then stripped from the profile) and used. A
  * store the keyring cannot write leaves the profile copy in place and yields

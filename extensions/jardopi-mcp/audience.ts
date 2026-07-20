@@ -1,5 +1,5 @@
 /**
- * jardopi-mcp/audience — RFC 8707 audience binding for MCP bearer tokens (T-256).
+ * jardopi-mcp/audience — RFC 8707 audience binding for MCP bearer tokens.
  *
  * Confused-deputy hardening for a setup that juggles several OAuth'd MCP servers:
  * a bearer minted for server A must never be replayed at server B. RFC 8707

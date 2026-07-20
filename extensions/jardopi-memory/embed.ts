@@ -116,7 +116,7 @@ export function createFastEmbedder(
   };
 }
 
-// --- Optional local embedder (T-225) --------------------------------------
+// --- Optional local embedder --------------------------------------
 //
 // A GATED, feature-detected path that lets a user swap the network-dependent
 // fastembed download for a fully-local model — WITHOUT jardopi taking a new hard

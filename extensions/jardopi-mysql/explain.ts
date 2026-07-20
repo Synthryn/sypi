@@ -2,7 +2,7 @@
  * jardopi-mysql/explain — plan legibility. Pure: no I/O, no network, no fs.
  *
  * Two shapes of EXPLAIN output are parsed here, both purely so they are testable
- * against captured strings without a live database (T-248):
+ * against captured strings without a live database:
  *
  *  - The MySQL 8 TREE format (`EXPLAIN FORMAT=TREE` and `EXPLAIN ANALYZE`) is an
  *    indented tree of operators, each annotated `(cost=X rows=Y)` and — under

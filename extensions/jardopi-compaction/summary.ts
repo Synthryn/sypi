@@ -1,5 +1,5 @@
 /**
- * jardopi-compaction — templated compaction summary (T-216).
+ * jardopi-compaction — templated compaction summary.
  *
  * A fixed schema folded into the summarize-from-here instructions so the summary
  * always carries the load-bearing fields (goal / progress / what's-left /

@@ -18,10 +18,10 @@
  * handed to Pi; `on|off` is the global switch, written to Pi's native
  * `enableSkillCommands` setting.
  *
- * Per-profile gating (T-085): the toggle set keys off the ACTIVE profile — it
+ * Per-profile gating: the toggle set keys off the ACTIVE profile — it
  * lives in the profile JSON's `skills` field (`enabled` whitelist or `disabled`
  * subtraction, core `ToggleGate` semantics) and is edited here and by the
- * `/profile` editor. `profile.skills` is the single source of truth (T-116):
+ * `/profile` editor. `profile.skills` is the single source of truth:
  * the legacy global `~/.pi/agent/jardopi/skills.json` disabled list is only a
  * one-time migration source, folded into a profile's `skills` field the FIRST
  * time that profile is read (not only the first time it's toggled) — after
@@ -31,7 +31,7 @@
  * all (rare — every install seeds one) still falls back to the legacy list
  * directly.
  *
- * `/skills` picker (T-087): bare, with an interactive UI, opens a toggle picker
+ * `/skills` picker: bare, with an interactive UI, opens a toggle picker
  * styled like `/profile`/`/effort` — one row per skill, Enter toggles it
  * enabled/disabled for the ACTIVE profile and reopens the (updated) picker so
  * several skills can be flipped before Esc closes it and a single `/reload`
@@ -39,7 +39,7 @@
  * L1 — each extension owns its own copy). `on|off`, `enable|disable <name>`,
  * and the headless (`!ctx.hasUI`) text listing are unchanged fast-paths.
  *
- * Isolation (T-040) — still required, verified against Pi dist: Pi's package
+ * Isolation — still required, verified against Pi dist: Pi's package
  * manager auto-discovers `.agents/skills/` (cwd + ancestors) and `.pi/skills/`
  * in TRUSTED projects, gated only by the repo's own `.pi/settings.json`
  * override patterns — global settings cannot disable project-scope discovery,
@@ -126,13 +126,13 @@ function writeDisabled(disabled: Set<string>): void {
   );
 }
 
-/** Marks the legacy list reconciled (T-116): renamed, never deleted outright. */
+/** Marks the legacy list reconciled: renamed, never deleted outright. */
 function migratedTogglePath(): string {
   return `${togglePath()}.migrated`;
 }
 
 /**
- * One-time, no-clobber migration off the legacy global skills.json (T-116): a
+ * One-time, no-clobber migration off the legacy global skills.json: a
  * profile with no `skills` field yet, read while an un-reconciled legacy list
  * exists, has that list folded into its `skills` field and written back; the
  * legacy file is then renamed to `skills.json.migrated` so it is never
@@ -154,7 +154,7 @@ function migrateLegacyToggle(profile: Profile): Profile {
 }
 
 /**
- * The effective per-skill gate (T-085/T-116): the ACTIVE profile's `skills`
+ * The effective per-skill gate: the ACTIVE profile's `skills`
  * field is the single source of truth, migrating the legacy global
  * skills.json disabled list into it on first read. Only when no profile file
  * exists at all does the legacy list still apply directly.
@@ -223,13 +223,13 @@ const NATIVE_SKILLS_BLOCK =
 /**
  * One `<skill>…</skill>` entry as `formatSkillsForPrompt` emits it: captures the
  * (already XML-escaped) name and location so an already-seen skill can be
- * re-rendered as a compact self-closing tag without its description (T-193).
+ * re-rendered as a compact self-closing tag without its description.
  */
 const SKILL_ENTRY =
   /  <skill>\n    <name>([\s\S]*?)<\/name>\n    <description>[\s\S]*?<\/description>\n    <location>([\s\S]*?)<\/location>\n  <\/skill>/g;
 
 /**
- * Session description-cache (T-193): the model only needs each skill's full
+ * Session description-cache: the model only needs each skill's full
  * description once. `emittedDescriptions` remembers which names were sent this
  * session; after that a skill renders as `<skill name="…" location="…" />`
  * (name + location, no description). `lastSkillsSignature` resets the cache
@@ -302,7 +302,7 @@ function skillsHeader(cwd: string): string {
   return `skills: ${globalState} (global — /skills on|off)${suffix}`;
 }
 
-// ── /skills toggle picker (T-087) ───────────────────────────────────────────
+// ── /skills toggle picker ───────────────────────────────────────────
 
 const PICKER_MAX_VISIBLE = 10;
 const PICKER_LAYOUT: SelectListLayoutOptions = {
@@ -418,7 +418,7 @@ async function skillsToggleLoop(
 }
 
 export default function (pi: ExtensionAPI): void {
-  // Session start (T-193): forget which descriptions were emitted last session.
+  // Session start: forget which descriptions were emitted last session.
   emittedDescriptions.clear();
   lastSkillsSignature = undefined;
 
@@ -437,7 +437,7 @@ export default function (pi: ExtensionAPI): void {
   pi.on("before_agent_start", async (event, ctx) => {
     const current = typeof event.systemPrompt === "string" ? event.systemPrompt : "";
     const skills = enabledSkills(ctx.cwd, ctx.isProjectTrusted()).map((entry) => entry.skill);
-    // Reset the description-cache whenever the enabled-skills set changes (T-193),
+    // Reset the description-cache whenever the enabled-skills set changes,
     // so a newly-added skill's description is emitted in full at least once.
     const signature = skills
       .map((skill) => skill.name)
@@ -454,7 +454,7 @@ export default function (pi: ExtensionAPI): void {
     return { systemPrompt: rebuilt };
   });
 
-  // Later choke point (T-040): Pi's steer()/followUp() expand /skill:<name>
+  // Later choke point: Pi's steer()/followUp() expand /skill:<name>
   // natively WITHOUT emitting `input`, resolving the name against
   // auto-discovered repo skills too — so the `input` hook alone cannot cover
   // them. `context` fires before every LLM call and may replace messages:
@@ -568,7 +568,7 @@ export default function (pi: ExtensionAPI): void {
           ctx.ui.notify(`skills: unknown skill "${name}"`, "warning");
           return;
         }
-        // Per-profile toggle (T-085); the first write migrates the legacy list.
+        // Per-profile toggle; the first write migrates the legacy list.
         const persistedProfile = persistSkillToggle(ctx.cwd, name, op === "enable");
         ctx.ui.notify(
           persistedProfile !== undefined

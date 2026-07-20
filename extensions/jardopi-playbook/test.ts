@@ -68,7 +68,7 @@ function allText(result: ToolResultLike): string {
 
 // --- injection on trigger --------------------------------------------------
 
-describe("playbook injection (T-224)", () => {
+describe("playbook injection", () => {
   it("injects the matching playbook when a path trigger fires", async () => {
     const h = await load({ readConfig: () => cfg({ enabled: true }) });
 

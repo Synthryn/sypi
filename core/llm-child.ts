@@ -1,6 +1,6 @@
 /**
  * jardopi-core/llm-child — a headless ONE-SHOT LLM query on the cheapest
- * currently-authed provider (T-198). The L1 backbone for offline passes
+ * currently-authed provider. The L1 backbone for offline passes
  * (T-199 capture, T-200 dream): memory can grow WITHOUT importing
  * jardopi-subagents — the spawn/LLM capability is core-owned.
  *
@@ -310,7 +310,7 @@ function spawnPiChild(
  */
 export type CheapQueryFailureReason = "timeout" | "exit" | "parse" | "error";
 
-/** One recorded background-call failure, for /doctor (T-238) to surface. */
+/** One recorded background-call failure, for /doctor to surface. */
 export interface CheapQueryFailure {
   /** auth.json key of the provider that was tried (e.g. `kimi-coding`). */
   provider: string;
@@ -340,7 +340,7 @@ function recordCheapQueryFailure(
 /**
  * The most recent cheapQuery failures (oldest→newest), bounded at
  * {@link RECENT_FAILURE_CAP}. Returned as a copy so a caller cannot mutate the
- * ring. Lets /doctor (T-238) answer 'why didn't memory grow last night?' — a
+ * ring. Lets /doctor answer 'why didn't memory grow last night?' — a
  * quota/timeout/parse failure in an offline capture or dream pass is otherwise
  * invisible. Never populated on success.
  */

@@ -9,7 +9,7 @@
  * never surfaces into the turn. Header values are pre-sanitized to a single line
  * by the caller, closing the CR/LF header-injection vector.
  *
- * The bearer token is a keyring secret (T-276), so it is passed in as an argument
+ * The bearer token is a keyring secret, so it is passed in as an argument
  * — never read from the profile-backed `NtfyConfig`.
  */
 import type { NtfyConfig } from "./config.ts";

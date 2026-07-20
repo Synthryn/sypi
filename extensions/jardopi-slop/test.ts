@@ -175,7 +175,7 @@ describe("scanner — artifact skipping", () => {
     expect(shouldSkipPath("src/app.ts")).toBe(false);
   });
 
-  it("scans only code + docs — data, images, and extensionless files are skipped (T-119)", () => {
+  it("scans only code + docs — data, images, and extensionless files are skipped", () => {
     // In scope: source + prose.
     for (const p of ["src/app.ts", "ui.tsx", "main.py", "lib.go", "styles.scss", "README.md"]) {
       expect(shouldSkipPath(p)).toBe(false);
@@ -466,7 +466,7 @@ const ctxLike = (over: Partial<RenderCtxLike>): RenderCtxLike => ({
   ...over,
 });
 
-describe("bordered tool card (T-134)", () => {
+describe("bordered tool card", () => {
   type RenderSurface = {
     renderCall: (
       a: unknown,
@@ -713,7 +713,7 @@ const ITEM_B: BoardItem = {
 };
 const BOARD_ITEMS: readonly BoardItem[] = [ITEM_A, ITEM_B];
 
-describe("slop fix dispatch (T-120)", () => {
+describe("slop fix dispatch", () => {
   it("builds a this-session fix task listing findings + guidance", () => {
     const task = buildFixTask(BOARD_ITEMS, false);
     expect(task).toContain("with your edit tools");
@@ -739,7 +739,7 @@ describe("slop fix dispatch (T-120)", () => {
   });
 });
 
-describe("slop board selection + drill-in (T-120)", () => {
+describe("slop board selection + drill-in", () => {
   function mount(): {
     board: ReturnType<typeof createSlopBoard>;
     outcome: () => { called: boolean; result: SlopBoardResult };

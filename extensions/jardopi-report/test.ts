@@ -60,7 +60,7 @@ function seed(h: Harness, text: string, extra?: Partial<ReportRecord>): ReportRe
   return record;
 }
 
-describe("jardopi-report capture (T-186)", () => {
+describe("jardopi-report capture", () => {
   it("/report <text> files a report with git + model context and notifies", async () => {
     const h = createHarness();
     registerReport(h.pi, fakeDeps().deps);

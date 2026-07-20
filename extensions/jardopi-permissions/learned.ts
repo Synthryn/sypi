@@ -1,5 +1,5 @@
 /**
- * jardopi-permissions/learned — denial-learns-rule store (T-243).
+ * jardopi-permissions/learned — denial-learns-rule store.
  *
  * When a human denies the same action twice, per-prompt confirmation for it is
  * pure friction: they clearly do not want it. The second identical denial

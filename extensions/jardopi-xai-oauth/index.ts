@@ -47,7 +47,7 @@ export interface OAuthDeps {
   now?: () => number;
 }
 
-/** Non-secret xai provider config, folded into `profile.providers.xai` (T-272). */
+/** Non-secret xai provider config, folded into `profile.providers.xai`. */
 export interface XaiProviderConfig {
   /** OAuth client id presented to x.ai; env `XAI_OAUTH_CLIENT_ID` overrides it. */
   clientId: string;

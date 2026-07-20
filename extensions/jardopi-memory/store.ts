@@ -25,11 +25,11 @@ export interface MemoryRecord {
   text: string;
   createdAt: number;
   /**
-   * Write-time importance in [0,1] (T-221). Absent on pre-T-221 records, which
+   * Write-time importance in [0,1]. Absent on pre-T-221 records, which
    * the ranker treats as neutral — so older facts keep their prior ordering.
    */
   importance?: number;
-  /** Provenance stamped at write time (T-221). Absent on pre-T-221 records. */
+  /** Provenance stamped at write time. Absent on pre-T-221 records. */
   source?: MemorySource;
 }
 

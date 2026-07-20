@@ -287,7 +287,7 @@ describe("jardopi-compaction", () => {
     });
   });
 
-  describe("per-model rule engine (T-190)", () => {
+  describe("per-model rule engine", () => {
     it("parses + compares model versions", () => {
       expect(parseModelVersion("claude-3.5-sonnet")).toEqual([3, 5]);
       expect(parseModelVersion("no-digits")).toBeUndefined();
@@ -355,7 +355,7 @@ describe("jardopi-compaction", () => {
     });
   });
 
-  describe("self-compact tool (T-190)", () => {
+  describe("self-compact tool", () => {
     it("compacts on demand with default and custom instructions", async () => {
       await h.callTool("compact", { op: "now" });
       expect(h.compactCalls.length).toBe(1);
@@ -366,7 +366,7 @@ describe("jardopi-compaction", () => {
     });
   });
 
-  describe("late-zone nudge (T-190)", () => {
+  describe("late-zone nudge", () => {
     it("fires exactly once in the nudge zone, and re-arms after fill drops", async () => {
       const custom = createHarness();
       // A high auto cut (0.95) leaves an 85–95% window where the nudge lives.
@@ -392,7 +392,7 @@ describe("jardopi-compaction", () => {
     });
   });
 
-  describe("segments recovery mode (T-201)", () => {
+  describe("segments recovery mode", () => {
     it("renders a segment and formats non-empty pointers", () => {
       const md = renderSegment(0, [
         { role: "user", content: "how do I deploy" },
@@ -464,7 +464,7 @@ describe("jardopi-compaction", () => {
     });
   });
 
-  describe("smart-pruning (T-216)", () => {
+  describe("smart-pruning", () => {
     it("protected-tool predicate covers skill/goal/memory, not generic tools", () => {
       expect(isProtectedTool("memory")).toBe(true);
       expect(isProtectedTool("goal")).toBe(true);
@@ -585,7 +585,7 @@ describe("jardopi-compaction", () => {
     });
   });
 
-  describe("templated compaction summary (T-216)", () => {
+  describe("templated compaction summary", () => {
     it("folds every schema field into the summarize instructions", () => {
       const out = buildTemplatedInstructions("BASE INSTRUCTIONS");
       expect(out).toContain("BASE INSTRUCTIONS");
@@ -610,7 +610,7 @@ describe("jardopi-compaction", () => {
     });
   });
 
-  describe("request_condensation op (T-216)", () => {
+  describe("request_condensation op", () => {
     it("triggers an advisory compaction carrying the schema", async () => {
       await h.callTool("compact", { op: "request_condensation" });
       expect(h.compactCalls.length).toBe(1);
@@ -625,7 +625,7 @@ describe("jardopi-compaction", () => {
     });
   });
 
-  describe("toolresult ordering resolution (T-216)", () => {
+  describe("toolresult ordering resolution", () => {
     it("defers per-result truncation to jardopi-toolresult when its unfold tool is active", async () => {
       // Simulate jardopi-toolresult being loaded: its reversible-restore tool.
       h.tools.set("unfold", {

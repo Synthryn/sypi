@@ -1,5 +1,5 @@
 /**
- * jardopi-report — on-the-fly bug reports (T-186).
+ * jardopi-report — on-the-fly bug reports.
  *
  * `/report <text>` files a complaint instantly with session context attached
  * (repo, branch, cwd, model, time). Bare `/report` opens a Convention-A board

@@ -1,5 +1,5 @@
 /**
- * jardopi-l6test — L6 first-party identity self-test after Pi upgrades (T-236).
+ * jardopi-l6test — L6 first-party identity self-test after Pi upgrades.
  *
  * L6 (present as the provider's OFFICIAL client on subscription-OAuth requests,
  * never as `jardopi`) is the most security-sensitive law, and a Pi upgrade can

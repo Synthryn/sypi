@@ -1,5 +1,5 @@
 /**
- * jardopi-toolresult/tokenizer — a zero-dep heuristic token estimator (T-213).
+ * jardopi-toolresult/tokenizer — a zero-dep heuristic token estimator.
  *
  * The token-budget preflight sizes every tool_result so the condensers know
  * when to fire (and so a later /tokens report can attribute savings). A real

@@ -227,7 +227,7 @@ describe("jardopi-profile seeding (session_start)", () => {
     expect(kept).toEqual({ theme: "custom", permissions: "readonly" });
   });
 
-  it("refuses to seed the default over a present-but-unreadable state.json (T-161)", async () => {
+  it("refuses to seed the default over a present-but-unreadable state.json", async () => {
     const h = createHarness();
     // A torn/corrupt state.json must NOT be silently replaced with the default
     // profile — that was the silent work→default switch.
@@ -241,7 +241,7 @@ describe("jardopi-profile seeding (session_start)", () => {
   });
 });
 
-describe("profile schema (T-085)", () => {
+describe("profile schema", () => {
   it("round-trips the new skills/subagentPreset/effort fields", async () => {
     createHarness();
     writeProfile({
@@ -352,7 +352,7 @@ describe("extension gate (T-085 enforcement)", () => {
   });
 });
 
-describe("/profile editor (T-085)", () => {
+describe("/profile editor", () => {
   it("builds editor rows with per-domain summaries", () => {
     const rows = buildEditorRows(
       {
@@ -454,7 +454,7 @@ function backups(dir: string, prefix: string): string[] {
   return readdirSync(dir).filter((entry) => entry.startsWith(`${prefix}.bak-`));
 }
 
-describe("reset to defaults (T-169)", () => {
+describe("reset to defaults", () => {
   it("offers a reset row in the editor", () => {
     const rows = buildEditorRows({ name: "work" }, { extensions: ["jardopi-profile"], skills: [] });
     expect(rows.find((row) => row.value === "reset")?.label).toBe("reset to defaults ");
@@ -546,7 +546,7 @@ describe("reset to defaults (T-169)", () => {
   });
 });
 
-describe("presets (T-253)", () => {
+describe("presets", () => {
   it("names the three bundled presets", () => {
     expect(presetNames()).toEqual(["full", "lean", "paranoid"]);
   });
@@ -630,7 +630,7 @@ describe("presets (T-253)", () => {
   });
 });
 
-describe("op:explain (T-253)", () => {
+describe("op:explain", () => {
   it("maps each SET setting to its value and a plain-language effect", () => {
     const lines = explainProfile({
       name: "x",

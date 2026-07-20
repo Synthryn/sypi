@@ -34,7 +34,7 @@ import { anthropicConfigBlock, resolveRewriteMode } from "./prompt.ts";
 import type { AnthropicCredentials } from "./store.ts";
 import { buildAnthropicOAuthStream, defaultStreamDeps, type StreamDeps } from "./stream.ts";
 
-/** Session-entry type carrying one turn's cache-break attribution (T-188). */
+/** Session-entry type carrying one turn's cache-break attribution. */
 export const CACHE_ATTRIBUTION_ENTRY = "jardopi.billing.cache-attribution";
 
 /** Narrow an entry's data to the attribution shape (renderer is fed `unknown`). */
@@ -49,7 +49,7 @@ function isCacheAttributionEntry(value: unknown): value is CacheAttributionEntry
 }
 
 /**
- * Build the cache-break attribution sink (T-188). Profile-gated (off unless the
+ * Build the cache-break attribution sink. Profile-gated (off unless the
  * active profile sets `cacheAttribution: true`); on each completed anthropic
  * request it diffs the fingerprint against the previous turn, values the miss
  * from REAL usage, and records a display-only session entry. `tracker` holds
@@ -198,7 +198,7 @@ export function buildProviderConfig(
 export default function (pi: ExtensionAPI): void {
   const deps = defaultStreamDeps();
 
-  // Cache-break attribution (T-188): off unless the active profile opts in.
+  // Cache-break attribution: off unless the active profile opts in.
   // The tracker keeps the previous turn's fingerprint in memory only (L3); the
   // sink diffs, values the miss from REAL usage, and records a session entry
   // the renderer below paints. Fingerprint state never touches disk.
@@ -216,7 +216,7 @@ export default function (pi: ExtensionAPI): void {
     };
   });
 
-  // Rewrite-mode config warning (T-271): the request path (stream.ts) resolves
+  // Rewrite-mode config warning: the request path (stream.ts) resolves
   // `profile.anthropic.rewriteMode` (env-overridable) but has no UI to warn on a
   // mistyped value. This hook re-resolves per turn purely to surface that warning
   // via ctx.ui.notify — deduped once per session by readExtConfig / the env guard.

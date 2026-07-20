@@ -510,7 +510,7 @@ function boardCtx(h: Harness, actions: Array<McpBoardAction | undefined>): Exten
   } as unknown as ExtensionContext;
 }
 
-describe("jardopi-mcp buildServerRows (T-110)", () => {
+describe("jardopi-mcp buildServerRows", () => {
   it("builds one row per server (active/inactive/failed), sorted by name, with full detail text", () => {
     const client = new McpClient(makeFakeServer());
     const state = {
@@ -536,7 +536,7 @@ describe("jardopi-mcp buildServerRows (T-110)", () => {
   });
 });
 
-describe("jardopi-mcp board component (T-110)", () => {
+describe("jardopi-mcp board component", () => {
   it("renders rows with status glyphs and resolves reconnect (enter) / close (esc)", () => {
     const rows = [
       { name: "alpha", status: "active" as const, subtitle: "1 tool(s)", detail: "1 tool(s)" },
@@ -566,7 +566,7 @@ describe("jardopi-mcp board component (T-110)", () => {
   });
 });
 
-describe("jardopi-mcp /mcp board reconnect (T-110)", () => {
+describe("jardopi-mcp /mcp board reconnect", () => {
   it("enter reconnects a failed server; a now-succeeding transport moves it to connections", async () => {
     const h = createHarness();
     writeProfile({ name: "personal", mcp: { flaky: { command: "flaky-cmd", args: [] } } });
@@ -613,7 +613,7 @@ describe("jardopi-mcp /mcp board reconnect (T-110)", () => {
 
 // ── T-144: a dead stdio server must never crash the host on write ────────────
 
-describe("jardopi-mcp spawnStdioTransport (T-144)", () => {
+describe("jardopi-mcp spawnStdioTransport", () => {
   it("a server that dies with writes in flight degrades to a clean disconnect, not an uncaught crash", async () => {
     // The child never reads its stdin and exits shortly. The frames we keep
     // writing pile up unread, so when the child exits and its read end closes,
@@ -696,7 +696,7 @@ describe("jardopi-mcp dietMcpText (T-254 unit)", () => {
   });
 });
 
-describe("jardopi-mcp resource_link diet (T-254)", () => {
+describe("jardopi-mcp resource_link diet", () => {
   it("diets an oversized MCP result into a compact reference, restorable via unfold", async () => {
     const h = createHarness();
     registerUnfoldStub(h);
@@ -825,7 +825,7 @@ describe("jardopi-mcp outputSchemaDrift (T-255 unit)", () => {
   });
 });
 
-describe("jardopi-mcp outputSchema validation (T-255)", () => {
+describe("jardopi-mcp outputSchema validation", () => {
   it("warns on drift but passes the result through unchanged", async () => {
     const h = createHarness();
     writeProfile({ name: "personal", mcp: { svc: { command: "node", args: [] } } });
@@ -883,7 +883,7 @@ function makeAuthedHttpFetch(acceptToken: string): {
   return { fetchImpl, requests };
 }
 
-describe("jardopi-mcp audience binding (T-256)", () => {
+describe("jardopi-mcp audience binding", () => {
   it("canonicalResource normalizes scheme/host case, default port, trailing slash, query, fragment", () => {
     expect(canonicalResource("HTTPS://Example.COM:443/MCP/")).toBe("https://example.com/MCP");
     expect(canonicalResource("http://a.com:80/x")).toBe("http://a.com/x");

@@ -1,7 +1,7 @@
 /**
- * jardopi-memory/dream — consolidation, the CURATION pass (T-200).
+ * jardopi-memory/dream — consolidation, the CURATION pass.
  *
- * Capture (T-199) makes the store GROW; left alone it accretes near-duplicate,
+ * Capture makes the store GROW; left alone it accretes near-duplicate,
  * scattered facts and search quality decays. Dream is the counterweight: a
  * gated background pass that clusters near-duplicate facts, merges each cluster
  * into one consolidated fact (with an optional topic heading), re-embeds the

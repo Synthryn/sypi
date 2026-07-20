@@ -270,7 +270,7 @@ describe("self-test arming + fail-loud", () => {
     expect(warnings(h)).toEqual([]);
   });
 
-  it("arms on a capability-fingerprint drift even when the version is unknown (T-236)", async () => {
+  it("arms on a capability-fingerprint drift even when the version is unknown", async () => {
     const h = createHarness();
     writeJsonState(l6StatePath(), {
       verifiedVersion: "2.1.0",

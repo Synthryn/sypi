@@ -199,7 +199,7 @@ describe("condense pass", () => {
     expect(outcome.lossy).toBe(false);
   });
 
-  it("refuses to re-condense a result already carrying an unfold marker (T-216)", () => {
+  it("refuses to re-condense a result already carrying an unfold marker", () => {
     // Same oversized payload, once bare and once already marked. Bare → condensed;
     // marked → left verbatim so a later pass can't stash a duplicate or clobber the
     // existing id.
@@ -286,7 +286,7 @@ describe("tool_result hook + unfold tool", () => {
   });
 });
 
-describe("file-skeleton transform (T-214)", () => {
+describe("file-skeleton transform", () => {
   it("outlines imports and signatures with file-coordinate line ranges", () => {
     const src = tsFile(3, 2);
     const outline = outlineSource(src, 1);
@@ -300,7 +300,7 @@ describe("file-skeleton transform (T-214)", () => {
     expect(outlineSource(src, 100).defs[0]?.line).toBe(103);
   });
 
-  it("spans a brace-less multi-line declaration to its terminating `;` (T-214)", () => {
+  it("spans a brace-less multi-line declaration to its terminating `;`", () => {
     const src = [
       "type Foo =", // file line 1
       "  | Alpha", // 2
@@ -340,7 +340,7 @@ describe("file-skeleton transform (T-214)", () => {
   });
 });
 
-describe("read-cache transform (T-214)", () => {
+describe("read-cache transform", () => {
   it("stubs an unchanged re-read and re-expands a changed file", () => {
     resetReadLedger();
     const content = "alpha\nbeta\ngamma\n";
@@ -365,7 +365,7 @@ describe("read-cache transform (T-214)", () => {
   });
 });
 
-describe("per-tool condensers (T-215)", () => {
+describe("per-tool condensers", () => {
   it("mcpTrim drops envelope-noise keys and caps oversized leaves", () => {
     const payload = JSON.stringify({
       _meta: { trace: "x".repeat(500) },

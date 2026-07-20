@@ -1,5 +1,5 @@
 /**
- * jardopi-verify/citations — deterministic `file:line` staleness catcher (T-220).
+ * jardopi-verify/citations — deterministic `file:line` staleness catcher.
  *
  * After edits shift line numbers, a `path:line` reference the model wrote in a
  * prior/current message may no longer point at a real line. This module answers

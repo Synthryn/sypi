@@ -1,5 +1,5 @@
 /**
- * jardopi-atlassian/board — the `/atlassian` Convention-A board (T-111).
+ * jardopi-atlassian/board — the `/atlassian` Convention-A board.
  *
  * Bare `/atlassian` mounts one `SelectList`-backed overlay (`ctx.ui.custom`,
  * `overlay:false`, anchored above the prompt like native `/model` — T-089)

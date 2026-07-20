@@ -1,5 +1,5 @@
 /**
- * Prompt-cache break attribution (T-188).
+ * Prompt-cache break attribution.
  *
  * Every Anthropic request re-places its `cache_control` breakpoint, so a naive
  * request-to-request diff reports a change every turn. This module fingerprints

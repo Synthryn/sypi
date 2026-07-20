@@ -228,7 +228,7 @@ function extensionOf(path: string): string {
  * `typescript` — covers JS too — `python`, `rust`, `go`) or a bare file
  * extension (`.vue`, for a language without a built-in) to a launch command
  * string (`"cmd --arg"`, split on whitespace). It's the profile-first source of
- * the LSP launch commands the env vars used to be the only way to set (T-269).
+ * the LSP launch commands the env vars used to be the only way to set.
  */
 interface CodeIntelConfig {
   servers: Record<string, string>;
@@ -453,7 +453,7 @@ export class SpawnBackend implements CodeIntelBackend {
     return ready;
   }
 
-  /** Drop a crashed server's client so the next op re-spawns a fresh one (T-249). */
+  /** Drop a crashed server's client so the next op re-spawns a fresh one. */
   private evict(key: string, ready: Promise<LspClient>): void {
     // Only if this exact promise is still cached — a concurrent re-spawn may
     // already have replaced it, and that fresh entry must survive.

@@ -1,5 +1,5 @@
 /**
- * jardopi-subagents/ui — the roster view/edit surface (T-058), folded into the
+ * jardopi-subagents/ui — the roster view/edit surface, folded into the
  * `/agents` picker's `e` action (T-086; the standalone `/roster` command is
  * gone).
  *
@@ -11,7 +11,7 @@
  * profile through the T-031-pattern store (roster.ts). `rosterTableText`
  * renders the table for the non-interactive `/agents` fallback.
  *
- * The `tools` row (T-168) edits the role's `tools:` allowlist for the active
+ * The `tools` row edits the role's `tools:` allowlist for the active
  * profile: a toggle picker (injected `ToolsEditor` from index.ts, where the TUI
  * primitives live) over the known tool names, written back into the roster `.md`
  * file's frontmatter (map- vs flat-form per `rewriteToolsFrontmatter`) and
@@ -80,7 +80,7 @@ export function offeredModelKeys(
 }
 
 /**
- * Which list a tools-toggle pane is editing (T-176), so the pane can NAME its
+ * Which list a tools-toggle pane is editing, so the pane can NAME its
  * scope instead of silently saving to one profile. `profile` is the list the
  * save lands in (`DEFAULT_PROFILE` = the shared base list); `editingBase` marks
  * the base pane; `canEditBase` enables the "edit base list" affordance (offered
@@ -95,7 +95,7 @@ export interface ToolsPickScope {
 }
 
 /**
- * The outcome of a tools-toggle pane (T-176): save the checked set, switch to
+ * The outcome of a tools-toggle pane: save the checked set, switch to
  * editing the shared base list, or cancel. A discriminated result (not a bare
  * `string[] | undefined`) so "edit base" is unambiguous from an empty save.
  */
@@ -105,7 +105,7 @@ export type ToolsPickResult =
   | { kind: "cancel" };
 
 /**
- * The tool-allowlist editing seam (T-168), injected from index.ts where the TUI
+ * The tool-allowlist editing seam, injected from index.ts where the TUI
  * primitives + seed sidecar live. `knownTools` is the offered toggle set (live
  * registry ∪ builtins); `pickTools` runs the toggle picker (pre-checked from
  * `checked`, its title/hint naming `scope`) and resolves a `ToolsPickResult`;
@@ -134,7 +134,7 @@ function sameTools(a: readonly string[], b: readonly string[]): boolean {
  * The pre-checked list a scope shows: the shared base list itself when editing
  * base (the flat list, or a map's `base` key) — resolved directly, NOT via
  * `resolveTools(DEFAULT_PROFILE)`, which would fall to an explicit `personal`
- * key if one existed — else the active profile's resolved list (T-176).
+ * key if one existed — else the active profile's resolved list.
  */
 function currentToolsFor(
   tools: ToolsSpec | undefined,
@@ -324,7 +324,7 @@ export function rosterTableText(profile: string): string {
 
 /**
  * The folded roster editor — reached via the `/agents` picker `e` action
- * (T-086). Top level switches the active preset or drills into a role's
+ *. Top level switches the active preset or drills into a role's
  * model/effort/custom-model edit; all edits persist per profile (roster.ts
  * store). TUI-only; the caller guards for a non-interactive context.
  */

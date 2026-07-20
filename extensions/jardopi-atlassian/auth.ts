@@ -1,6 +1,6 @@
 /**
  * jardopi-atlassian/auth — zero-config OAuth 2.1 login via Atlassian's hosted
- * MCP server (T-088).
+ * MCP server.
  *
  * Replicates the `mcp-remote` client flow natively (L7: no npm dep, no shell
  * out): RFC 8414 authorization-server metadata discovery → RFC 7591 Dynamic
@@ -171,7 +171,7 @@ export interface McpLoginResult {
 /** Run the zero-config MCP OAuth 2.1 login; resolves with tokens + client. */
 export async function mcpLogin(options: McpLoginOptions): Promise<McpLoginResult> {
   const redirectUri = options.redirectUri ?? DEFAULT_REDIRECT_URI;
-  // Every login-path fetch is timeout-bounded (T-173): discovery, DCR, and —
+  // Every login-path fetch is timeout-bounded: discovery, DCR, and —
   // critically — the token exchange, which core runs on this same `fetchImpl`.
   // Without it a hung token endpoint hangs the turn AFTER the browser callback
   // has already resolved (the reported post-OAuth hard hang).
@@ -186,7 +186,7 @@ export async function mcpLogin(options: McpLoginOptions): Promise<McpLoginResult
     scopes,
     redirectUri,
     // resource (RFC 8707) binds the minted token to the MCP endpoint — the
-    // only transport the tool uses (T-092). The old `audience:
+    // only transport the tool uses. The old `audience:
     // api.atlassian.com` was the classic-REST vestige behind the post-login
     // 401s: the auth server binds tokens to the MCP resource regardless, so
     // classic REST calls were always rejected. prompt=consent forces a fresh
@@ -199,7 +199,7 @@ export async function mcpLogin(options: McpLoginOptions): Promise<McpLoginResult
     extraTokenParams: { resource: MCP_ENDPOINT },
     onAuthUrl: options.onAuthUrl,
     // Timeout-bounded so the token exchange (core runs it on this fetch) can
-    // never hang after the browser callback resolves (T-173).
+    // never hang after the browser callback resolves.
     fetchImpl: timedFetch,
     now: options.now,
     ...(options.waitForCallback !== undefined ? { waitForCallback: options.waitForCallback } : {}),

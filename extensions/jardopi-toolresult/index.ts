@@ -15,8 +15,8 @@
  * through untouched rather than shortened irreversibly.
  *
  * New condensers plug into `DEFAULT_TRANSFORMS`, never this hook: the file-skeleton
- * + read-cache transforms (T-214) and the MCP / mysql / swagger / web condensers
- * (T-215) are all just registry entries dispatched by the one seam below.
+ * + read-cache transforms and the MCP / mysql / swagger / web condensers
+ * are all just registry entries dispatched by the one seam below.
  */
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";

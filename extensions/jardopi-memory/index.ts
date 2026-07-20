@@ -9,7 +9,7 @@
  * written into the user's repo (L3). The store/embedder are injected so the
  * whole surface is testable without a model download. A human-facing `/memory`
  * command (bare = list recent · `<query>` = search · `forget <id>` = delete)
- * shares the same store closure, so tool and command never diverge (T-051).
+ * shares the same store closure, so tool and command never diverge.
  */
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
@@ -72,7 +72,7 @@ import {
 
 /** How many notes the context hook injects per turn. */
 export const RETRIEVE_K = 3;
-/** Minimum hybrid score for a note to be worth auto-injecting (T-197). */
+/** Minimum hybrid score for a note to be worth auto-injecting. */
 export const INJECT_FLOOR = HYBRID_FLOOR;
 /**
  * How many vector candidates to overfetch before hybrid reranking. A pool wider
@@ -82,9 +82,9 @@ export const INJECT_FLOOR = HYBRID_FLOOR;
 export const CANDIDATE_POOL = 24;
 /** Marks injected notes so they're recognizable in the transcript. */
 export const MEMORY_MARKER = "⟦jardopi-memory⟧";
-/** Session-entry customType for the post-compaction re-search injection (T-201). */
+/** Session-entry customType for the post-compaction re-search injection. */
 export const RESEARCH_TYPE = "jardopi.memory.research";
-/** Message customType for an injected failure-recurrence hint (T-222). */
+/** Message customType for an injected failure-recurrence hint. */
 export const FAILURE_HINT_TYPE = "jardopi.memory.failure";
 /** How many recent notes bare `/memory` lists. */
 export const LIST_LIMIT = 10;
@@ -106,7 +106,7 @@ function resolveNamespace(cwd: string, scope: "project" | "global" | undefined):
 }
 
 /**
- * The session's identifier for provenance (T-221): the session file's basename
+ * The session's identifier for provenance: the session file's basename
  * without its `.jsonl` extension. Feature-detected defensively — ctx shape drifts
  * across Pi host versions, so a missing `sessionManager`/`getSessionFile` degrades
  * to `undefined` rather than throwing.
@@ -167,7 +167,7 @@ export interface SearchOptions {
 /**
  * Hybrid semantic search across the project + global namespaces: overfetch a
  * vector candidate pool, then rerank by the blended vector+BM25 score with
- * source weights and recency decay (T-197). No injection floor here — an
+ * source weights and recency decay. No injection floor here — an
  * explicit search should surface whatever it can.
  */
 export async function opSearch(
@@ -236,7 +236,7 @@ export function opWhy(deps: MemoryDeps, cwd: string, id: string): WhyResult | un
  * Top-k notes above the hybrid injection floor for the current turn's query.
  * Overfetches a vector candidate pool, then reranks by the blended
  * vector+BM25 score (source-weighted, recency-decayed) and keeps only the ones
- * that clear {@link INJECT_FLOOR}. All local — no per-turn token cost (T-197).
+ * that clear {@link INJECT_FLOOR}. All local — no per-turn token cost.
  */
 export async function retrieve(
   deps: MemoryDeps,
@@ -355,7 +355,7 @@ function formatWhy(why: WhyResult): string {
 }
 
 /**
- * Boundary auto-capture wiring (T-199). Injected so tests drive a fake
+ * Boundary auto-capture wiring. Injected so tests drive a fake
  * `cheapQuery` and gate without a real LLM child or a real profile. `enabled`
  * is re-read per boundary so a mid-session profile switch takes effect.
  */
@@ -414,7 +414,7 @@ function wireCapture(
 }
 
 /**
- * Dream consolidation wiring (T-200). Injected so tests drive a fake `cheapQuery`,
+ * Dream consolidation wiring. Injected so tests drive a fake `cheapQuery`,
  * a controlled clock, and relaxed gate/lock thresholds without a real LLM child.
  * Unset tunables fall back to the module defaults. `enabled` is re-read per
  * boundary so a mid-session profile switch takes effect.
@@ -468,7 +468,7 @@ function wireDream(pi: ExtensionAPI, getDeps: () => Promise<MemoryDeps>, dream: 
 }
 
 /**
- * Failure-memory wiring (T-222). Injected so tests drive a controlled clock and a
+ * Failure-memory wiring. Injected so tests drive a controlled clock and a
  * temp-path store. Always wired — standing cost is ~0 and no LLM is involved: a
  * `tool_result` hook logs each call, a boundary pairs failures with the fix that
  * followed and persists terse lessons, and a `tool_call` hook injects one short
@@ -720,11 +720,11 @@ export function registerMemory(
     }
   });
 
-  // Auto-capture is opt-in; only wire the boundary hooks when configured (T-199).
+  // Auto-capture is opt-in; only wire the boundary hooks when configured.
   if (capture !== undefined) wireCapture(pi, getDeps, capture);
-  // Dream consolidation is opt-in; only wire the boundary hook when configured (T-200).
+  // Dream consolidation is opt-in; only wire the boundary hook when configured.
   if (dream !== undefined) wireDream(pi, getDeps, dream);
-  // Failure memory (T-222) is always on — ~0 standing cost, no LLM. Tests inject a
+  // Failure memory is always on — ~0 standing cost, no LLM. Tests inject a
   // temp-path store + clock; production defaults to the shared memory dir (L3).
   wireFailures(
     pi,
@@ -733,7 +733,7 @@ export function registerMemory(
 }
 
 /**
- * Default peer specifier the local-embedder opt-in dynamic-imports (T-225). It is
+ * Default peer specifier the local-embedder opt-in dynamic-imports. It is
  * NOT a jardopi dependency — the user installs a module of this name that exports
  * `createEmbedder(): Embedder`, or overrides the name via `memory.localEmbedder.module`.
  * Absent (the default) → the import throws → the store keeps the fastembed embedder.
@@ -778,7 +778,7 @@ function realDeps(): Promise<MemoryDeps> {
   cached ??= (async () => {
     const store = SqliteVecStore.open(join(stateDir("memory"), "memory.db"), BGE_SMALL_DIM);
     // Off by default: `localEmbedderOptions()` is `undefined` unless opted in, so
-    // `resolveEmbedder` returns the fastembed embedder with zero extra work (T-225).
+    // `resolveEmbedder` returns the fastembed embedder with zero extra work.
     const embedder = await resolveEmbedder(localEmbedderOptions());
     return { store, embedder };
   })();
@@ -786,7 +786,7 @@ function realDeps(): Promise<MemoryDeps> {
 }
 
 export default function (pi: ExtensionAPI): void {
-  // Auto-capture (T-199) grows the store; dream (T-200) curates it. Both read
+  // Auto-capture grows the store; dream curates it. Both read
   // their memory profile toggle live (OFF by default) and use core's cheapest-
   // authed one-shot LLM.
   registerMemory(

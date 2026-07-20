@@ -10,7 +10,7 @@
  * spurious pushes: the safe defaults win (local banner on, ntfy off).
  *
  * The ntfy bearer TOKEN is deliberately NOT part of this config — it is a secret
- * and lives in the OS keyring (see `secrets.ts`), never the profile JSON (T-276).
+ * and lives in the OS keyring (see `secrets.ts`), never the profile JSON.
  * The only place this module touches the token is the one-time migration seam
  * (`readLegacyNtfyToken` / `stripNtfyToken`) that lifts a legacy plaintext token
  * out of the profile and into the keyring.
@@ -27,7 +27,7 @@ import {
 } from "../../core/index.ts";
 
 /** Optional ntfy phone-push target (off unless explicitly enabled). The bearer
- *  token is a secret and is NOT here — it lives in the OS keyring (T-276). */
+ *  token is a secret and is NOT here — it lives in the OS keyring. */
 export interface NtfyConfig {
   /** Master switch for the HTTPS push; default OFF (local banner is the default). */
   enabled: boolean;
@@ -110,7 +110,7 @@ function readNotifyBlock(cwd: string): unknown {
  * Read the active profile's `notify` config, one key at a time. Any absent field
  * takes its code default silently; a present-but-invalid field takes the default
  * and (when `onBadKey` is given) fires a one-shot warning. Never reads the ntfy
- * token — that is a keyring secret (T-276).
+ * token — that is a keyring secret.
  */
 export function readNotifyConfig(cwd: string, onBadKey?: OnBadKey): NotifyConfig {
   const raw = readNotifyBlock(cwd);
@@ -133,7 +133,7 @@ export function readNotifyConfig(cwd: string, onBadKey?: OnBadKey): NotifyConfig
 /**
  * The one-time migration read: a legacy plaintext `notify.ntfy.token` still sitting
  * in the profile, or undefined when there is none. This is the ONLY path that reads
- * the token from the profile — steady-state reads never do (T-276). Once migrated
+ * the token from the profile — steady-state reads never do. Once migrated
  * into the keyring, `stripNtfyToken` removes it here so this returns undefined next.
  */
 export function readLegacyNtfyToken(cwd: string): string | undefined {

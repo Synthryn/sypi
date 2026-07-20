@@ -40,7 +40,7 @@ Configure it under a `notify` key in your active profile
 
 The push bearer **token is a secret and never lives in the profile JSON** -- it
 is stored in the OS keyring (macOS Keychain, Windows Credential Manager, Linux
-Secret Service) via `@napi-rs/keyring` (T-276). To set it, add
+Secret Service) via `@napi-rs/keyring`. To set it, add
 `notify.ntfy.token` to your profile once: on the next long turn the extension
 migrates that value into the keyring and strips it back out of the profile file.
 Thereafter the token is read only from the keyring. If the push is enabled but no

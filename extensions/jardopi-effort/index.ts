@@ -1,5 +1,5 @@
 /**
- * jardopi-effort — the thinking-level (“effort”) domain (T-069).
+ * jardopi-effort — the thinking-level (“effort”) domain.
  *
  * `/effort` (no args) opens a picker anchored like native `/model` (T-089:
  * `ctx.ui.custom({overlay:false})` renders in place of the editor, same as
@@ -122,7 +122,7 @@ export function updateEffort(profile: string, level: ThinkingLevel): void {
 }
 
 /**
- * A profile's effective default level (T-085): a live /effort choice saved in
+ * A profile's effective default level: a live /effort choice saved in
  * effort.json wins; else the profile JSON's declared `effort` field.
  */
 export function effortFor(profile: string): ThinkingLevel | undefined {

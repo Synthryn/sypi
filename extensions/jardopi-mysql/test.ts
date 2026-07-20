@@ -152,13 +152,13 @@ describe("gate: statement allowlist", () => {
 });
 
 /**
- * The destructive-write semantic guard (T-248), the SQL analogue of the bash
+ * The destructive-write semantic guard, the SQL analogue of the bash
  * guard. UPDATE/DELETE are already refused wholesale (this tool is read-only);
  * the guard's job is to make that refusal specific and legible, loudest for the
  * classic missing-WHERE footgun. It never permits a write — every case here is
  * still `ok:false`.
  */
-describe("gate: destructive-write guard (T-248)", () => {
+describe("gate: destructive-write guard", () => {
   let parse: ParseFn;
   beforeEach(async () => {
     parse = await realParse();
@@ -716,12 +716,12 @@ describe("gate: helpers", () => {
 });
 
 /**
- * EXPLAIN legibility (T-248). Pure parsing/rendering over captured plan strings —
+ * EXPLAIN legibility. Pure parsing/rendering over captured plan strings —
  * no live database. The TREE fixtures are the real MySQL 8 shape: an indented
  * `-> operator (cost=X rows=Y)` tree, with a second `(actual ... rows=Z)` group
  * under ANALYZE.
  */
-describe("explain: TREE plan parsing (T-248)", () => {
+describe("explain: TREE plan parsing", () => {
   const ESTIMATED = [
     "-> Nested loop inner join  (cost=1.40 rows=2)",
     "    -> Table scan on o  (cost=0.70 rows=1000)",
@@ -797,7 +797,7 @@ describe("explain: TREE plan parsing (T-248)", () => {
   });
 });
 
-describe("explain: cost ceiling from tabular EXPLAIN (T-248)", () => {
+describe("explain: cost ceiling from tabular EXPLAIN", () => {
   it("takes the worst-case row estimate and lists fully-scanned tables", () => {
     const rows = [
       { id: 1, select_type: "SIMPLE", table: "orders", type: "ALL", rows: 250000 },
@@ -944,7 +944,7 @@ const emptyResult: QueryResult = { rows: [], fields: [], ms: 1 };
 
 /** A runner that answers SHOW DATABASES with a fixed database list (rows shaped
  * as mysql2 returns them) and every other query with an empty result, recording
- * each SQL string into `ran`. Used to drive the default-schema picker (T-174). */
+ * each SQL string into `ran`. Used to drive the default-schema picker. */
 function dbRunner(databases: readonly string[], ran: string[]): Runner {
   return (_c, _p, sql): Promise<QueryResult> => {
     ran.push(sql);
@@ -972,7 +972,7 @@ function seededPath(): string {
 }
 
 /** Seed a `personal` profile carrying the given `mysql` block into the harness's
- * temp PI_CODING_AGENT_DIR (T-274). The block is written verbatim so a test can
+ * temp PI_CODING_AGENT_DIR. The block is written verbatim so a test can
  * feed a malformed value to exercise the fail-closed path. */
 function seedProfile(mysql: unknown): void {
   const dir = join(process.env["PI_CODING_AGENT_DIR"] ?? "", "jardopi", "profiles");
@@ -1155,7 +1155,7 @@ describe("tool surface", () => {
     expect(r.isError).toBe(true);
   });
 
-  it("connects a schema-less connection with no default database, and lists databases (T-174)", async () => {
+  it("connects a schema-less connection with no default database, and lists databases", async () => {
     const seenConn: Connection[] = [];
     const seenSql: string[] = [];
     const h = setup({
@@ -1183,7 +1183,7 @@ describe("tool surface", () => {
   });
 });
 
-// --- EXPLAIN ops + cost-budget gate (T-248) --------------------------------
+// --- EXPLAIN ops + cost-budget gate --------------------------------
 
 /** A runner answering EXPLAIN FORMAT=TREE / EXPLAIN ANALYZE with fixed plan
  * strings (shaped as mysql2 returns them: one row, one column), recording every
@@ -1233,7 +1233,7 @@ function explainAnalyzeCostRunner(
   };
 }
 
-describe("tool op:explain / op:explainAnalyze (T-248)", () => {
+describe("tool op:explain / op:explainAnalyze", () => {
   const config: Config = {
     connections: {
       "dev-cdphp": { host: "cdphp-dev.aws.com", port: 3306, user: "u", schema: "cdphp" },
@@ -1347,7 +1347,7 @@ describe("tool op:explain / op:explainAnalyze (T-248)", () => {
   });
 });
 
-describe("tool cost-budget gate (T-248)", () => {
+describe("tool cost-budget gate", () => {
   const base: Config = {
     connections: {
       "dev-cdphp": { host: "cdphp-dev.aws.com", port: 3306, user: "u", schema: "cdphp" },
@@ -1791,7 +1791,7 @@ describe("/mysql add wizard", () => {
     expect(store.data.size).toBe(0);
   });
 
-  it("captures an SSH tunnel with a password (keychain) and an optional-blank schema (T-174)", async () => {
+  it("captures an SSH tunnel with a password (keychain) and an optional-blank schema", async () => {
     const store = fakeStore();
     const h = setup({ store });
     h.queueCustom({ kind: "add" } satisfies MysqlAction);
@@ -1847,7 +1847,7 @@ describe("/mysql without a UI", () => {
   });
 });
 
-// --- Convention-A board (T-113) --------------------------------------------
+// --- Convention-A board --------------------------------------------
 //
 // The command's board is a UX reshape only; these tests pin the row shape and
 // the action dispatch, while every gate/allowlist/grant test above is unchanged
@@ -1862,7 +1862,7 @@ const FAKE_LIST_THEME: SelectListTheme = {
   noMatch: (t) => t,
 };
 
-describe("/mysql board rows (T-113)", () => {
+describe("/mysql board rows", () => {
   const conns = [
     { value: "dev-cdphp", label: "dev-cdphp  [dev]  u@h/cdphp  ready" },
     { value: "prod-cdphp", label: "prod-cdphp  [prod]  u@h/cdphp  locked" },
@@ -1960,7 +1960,7 @@ describe("/mysql board rows (T-113)", () => {
   });
 });
 
-describe("/mysql board components (T-113)", () => {
+describe("/mysql board components", () => {
   it("createMysqlBoard: Enter resolves the highlighted row's action, Esc cancels", () => {
     const rows = mainBoardRows([{ value: "dev-cdphp", label: "dev-cdphp ready" }], {
       hasProd: false,
@@ -1985,7 +1985,7 @@ describe("/mysql board components (T-113)", () => {
     expect(results).toEqual([{ kind: "test" }]);
   });
 
-  it("createSchemaBoard: Enter resolves the chosen schema value, Esc cancels (T-174)", () => {
+  it("createSchemaBoard: Enter resolves the chosen schema value, Esc cancels", () => {
     const results: Array<string | undefined> = [];
     const board = createSchemaBoard(
       "Default schema for dev-x",
@@ -2000,7 +2000,7 @@ describe("/mysql board components (T-113)", () => {
   });
 });
 
-describe("orderSchemas (T-174)", () => {
+describe("orderSchemas", () => {
   it("lists user schemas first, the four system schemas last, preserving order", () => {
     expect(
       orderSchemas([
@@ -2019,7 +2019,7 @@ describe("orderSchemas (T-174)", () => {
   });
 });
 
-// --- import (T-165) --------------------------------------------------------
+// --- import --------------------------------------------------------
 //
 // Fixtures use invented hosts/paths only (example.com, /home/dev/keys/*.pem) —
 // never a real host, IP, or key filename.
@@ -2124,7 +2124,7 @@ describe("import: Workbench XML", () => {
     expect(parseWorkbenchXml(xml)).toEqual([]);
   });
 
-  it("parses connections whose <schema> is empty, keeping them (T-174)", () => {
+  it("parses connections whose <schema> is empty, keeping them", () => {
     const conns = parseWorkbenchXml(WORKBENCH_XML_NO_SCHEMA);
     expect(conns.map((c) => c.name)).toEqual(["dev-alpha", "dev-beta"]);
     expect(conns.every((c) => c.schema === "")).toBe(true);
@@ -2238,7 +2238,7 @@ describe("import: merge + keyDir", () => {
     expect(report.config.connections?.["dev-a"]?.host).toBe("a.example.com");
   });
 
-  it("imports a candidate with no schema as a schema-less connection (T-174)", () => {
+  it("imports a candidate with no schema as a schema-less connection", () => {
     const noSchema: ImportedConnection[] = [
       { name: "dev-x", host: "x.example.com", port: 3306, user: "u", schema: "" },
     ];
@@ -2250,7 +2250,7 @@ describe("import: merge + keyDir", () => {
     expect(conn && "schema" in conn).toBe(false);
   });
 
-  it("imports a whole schema-less Workbench export (both connections) (T-174)", () => {
+  it("imports a whole schema-less Workbench export (both connections)", () => {
     const conns = parseWorkbenchXml(WORKBENCH_XML_NO_SCHEMA);
     const report = mergeImport({}, conns, undefined, neverExists);
     expect(report.added).toEqual(["dev-alpha", "dev-beta"]);
@@ -2388,7 +2388,7 @@ describe("/mysql import flow", () => {
     expect(h.notifications.some((n) => /Cancelled — nothing imported/.test(n.message))).toBe(true);
   });
 
-  it("accepts XML pasted directly (not only a file path), schema-less end to end (T-174)", async () => {
+  it("accepts XML pasted directly (not only a file path), schema-less end to end", async () => {
     const h = setup({});
     h.queueCustom({ kind: "import" } satisfies MysqlAction);
     h.queueSelect(IMPORT_XML);
@@ -2402,7 +2402,7 @@ describe("/mysql import flow", () => {
     expect("schema" in written.connections["dev-alpha"]).toBe(false);
   });
 
-  it("expands ~ in the import path (T-174)", async () => {
+  it("expands ~ in the import path", async () => {
     const h = setup({});
     const prevHome = process.env["HOME"];
     process.env["HOME"] = h.home;
@@ -2422,7 +2422,7 @@ describe("/mysql import flow", () => {
     expect(Object.keys(written.connections)).toEqual(["dev-one", "dev-two"]);
   });
 
-  it("reads a file whose path contains spaces (T-174)", async () => {
+  it("reads a file whose path contains spaces", async () => {
     const h = setup({});
     const dir = join(h.home, "my connections");
     mkdirSync(dir, { recursive: true });
@@ -2438,7 +2438,7 @@ describe("/mysql import flow", () => {
     expect(Object.keys(written.connections)).toEqual(["dev-one", "dev-two"]);
   });
 
-  it("reports a read failure distinctly from an empty parse (T-174)", async () => {
+  it("reports a read failure distinctly from an empty parse", async () => {
     const h = setup({});
     h.queueCustom({ kind: "import" } satisfies MysqlAction);
     h.queueSelect(IMPORT_XML);
@@ -2450,7 +2450,7 @@ describe("/mysql import flow", () => {
     expect(last?.level).toBe("error");
   });
 
-  it("reports 'no connections' when a real file parses to none (T-174)", async () => {
+  it("reports 'no connections' when a real file parses to none", async () => {
     const h = setup({});
     const p = join(h.home, "empty.xml");
     writeFileSync(p, "<data></data>");
@@ -2463,7 +2463,7 @@ describe("/mysql import flow", () => {
   });
 });
 
-describe("/mysql default-schema picker (T-174)", () => {
+describe("/mysql default-schema picker", () => {
   const schemaless: Config = {
     connections: { "dev-nodb": { host: "nodb.example.com", port: 3306, user: "u" } },
   };
@@ -2603,12 +2603,12 @@ describe("/mysql key directory", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Profile-first settings (T-274): cost budget + connection allowlist read from
+// Profile-first settings: cost budget + connection allowlist read from
 // `profile.mysql`, with mysql.json as the fallback. A malformed block fails
 // closed — DB access disabled + warn — without invalidating the whole profile.
 // Passwords are never in the profile (they stay in the fake keyring store here).
 // ---------------------------------------------------------------------------
-describe("profile.mysql settings (T-274)", () => {
+describe("profile.mysql settings", () => {
   const base: Config = {
     connections: {
       "dev-a": { host: "a-dev.example.com", port: 3306, user: "u", schema: "a" },

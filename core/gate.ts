@@ -1,6 +1,6 @@
 /**
  * jardopi-core/gate — discover a repo's REAL verification gate and normalize
- * its output (T-217).
+ * its output.
  *
  * Two independent halves:
  *

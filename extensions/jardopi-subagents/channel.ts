@@ -1,6 +1,6 @@
 /**
  * jardopi-subagents/channel — the parent side of the child↔parent line protocol
- * (T-105).
+ *.
  *
  * A subagent child runs headless (`--mode json -p`); its stdout is already a
  * stream of JSON-event lines that `usage.ts` (tokens) and `drilldown.ts` (tail)
@@ -132,7 +132,7 @@ export function messageReply(id: string, answer: string): MessageReply {
 
 /**
  * Parse a `<id>.json` reply-file body into a `MessageReply`, or `undefined` when
- * it is blank, not JSON, or the wrong shape (T-264). The child-side ask channel
+ * it is blank, not JSON, or the wrong shape. The child-side ask channel
  * calls this on every polled file; an unparseable file is ignored so the ask
  * still fails closed on its deadline rather than resuming on garbage. Never
  * throws.

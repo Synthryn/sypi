@@ -1,5 +1,5 @@
 /**
- * jardopi-tasks — native markdown store (T-209): ordna byte-compatible
+ * jardopi-tasks — native markdown store: ordna byte-compatible
  * round-trip, repo-agnostic store detection (interop vs native ~/.pi),
  * mixed-prefix ids, dependency-edge hiding, the `/board` Kanban, and the
  * `tasks` tool + `/tasks` command. Temp dirs only; never the repo's real
@@ -335,7 +335,7 @@ updated_at: ${today}
     expect(createTask(store, { title: "Second" }).meta.id).toBe("T-002");
   });
 
-  it("collapses whitespace (incl. embedded newlines) in a title to one parseable line (T-209)", () => {
+  it("collapses whitespace (incl. embedded newlines) in a title to one parseable line", () => {
     const store = openStore(makeProject());
     const doc = createTask(store, { title: "Line one\nline two\t  spaced" });
     // The returned + on-disk title is single-line, whitespace runs collapsed.
@@ -470,7 +470,7 @@ describe("dependency edges", () => {
   });
 });
 
-describe("reconcile (T-210)", () => {
+describe("reconcile", () => {
   it("flags an open ticket whose id shipped in a commit subject", () => {
     const root = makeProject();
     const git = initGit(root);
@@ -571,7 +571,7 @@ describe("reconcile (T-210)", () => {
     expect(res.content[0]?.text).toBe("board reconciled — no stale or divergent tasks");
   });
 
-  it("surfaces stale flags as advisory, not as a shipped claim (T-210)", async () => {
+  it("surfaces stale flags as advisory, not as a shipped claim", async () => {
     const root = makeProject();
     const git = initGit(root);
     const h = createHarness({ cwd: root });
@@ -815,7 +815,7 @@ function boardCtx(h: Harness, actions: readonly (BoardAction | undefined)[]): Ex
   } as unknown as ExtensionContext;
 }
 
-describe("/tasks board (T-109)", () => {
+describe("/tasks board", () => {
   it("builds board rows from every task, showing id/status/title", () => {
     const store = openStore(makeProject());
     createTask(store, { title: "First task", priority: "high" });

@@ -22,7 +22,7 @@ import type { ConfigCoercers } from "../../core/index.ts";
 import type { Env, Policy } from "./gate.ts";
 
 /**
- * SSH tunnel metadata, populated by the import flow (T-165) from a MySQL
+ * SSH tunnel metadata, populated by the import flow from a MySQL
  * Workbench export. It is NOT a secret — `keyFile` is a path on disk, never a
  * key — and it is NOT yet used by `db.ts`, which always connects directly: the
  * import flow records it (and resolves `keyFile` against the configured
@@ -57,7 +57,7 @@ export const ConnectionSchema = Type.Object({
    */
   schemas: Type.Optional(Type.Array(Type.String({ minLength: 1 }))),
   /**
-   * A deliberate "no default schema" choice (T-174). Distinguishes a connection
+   * A deliberate "no default schema" choice. Distinguishes a connection
    * the user has chosen to keep schema-less from one that simply has not been
    * asked yet: when true, the first-use schema picker no longer prompts. Only
    * ever set when `schema` is absent — picking a real schema clears it.
@@ -91,11 +91,11 @@ export const ConfigSchema = Type.Object({
   /**
    * Directory holding SSH `.pem` keys. When an imported connection's stored
    * `ssh.keyFile` no longer exists, `<keyDir>/<basename>` is tried as a fallback
-   * (T-165). Set via the /mysql board; never an env var.
+   *. Set via the /mysql board; never an env var.
    */
   keyDir: Type.Optional(Type.String({ minLength: 1 })),
   /**
-   * Cost-budget threshold in estimated rows (T-248). When set to a positive
+   * Cost-budget threshold in estimated rows. When set to a positive
    * number, `op:'query'` runs a cheap `EXPLAIN` first and refuses a query whose
    * worst-case row estimate exceeds this budget — catching a full-table scan
    * before it runs — unless the call passes `acceptCost:true`. Absent or `0`
@@ -180,7 +180,7 @@ export function policyFor(config: Config, name: string, env: Env): Policy {
 }
 
 // ---------------------------------------------------------------------------
-// Profile-first settings (T-274).
+// Profile-first settings.
 //
 // The cost budget and the connection-name allowlist now live in `profile.mysql`;
 // mysql.json remains the fallback / migration source for the budget and the
@@ -258,7 +258,7 @@ function warnOnce(onWarn: ((message: string) => void) | undefined, message: stri
 }
 
 /**
- * Resolve the effective mysql settings, profile-first (T-274).
+ * Resolve the effective mysql settings, profile-first.
  *
  * `fallback` is the parsed mysql.json: the cost budget falls back to it when the
  * profile omits one, and it stays the registry of connection details throughout.

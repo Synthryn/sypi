@@ -1,5 +1,5 @@
 /**
- * jardopi-authnote — multi-machine auth surfacing (T-234).
+ * jardopi-authnote — multi-machine auth surfacing.
  *
  * OAuth tokens live per-box in Pi's `auth.json` and do NOT sync (chezmoi carries
  * config, not secrets), so the set of providers you can actually reach differs

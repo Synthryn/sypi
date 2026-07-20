@@ -24,7 +24,7 @@ const SKIP_SEGMENTS = new Set(["node_modules", "dist", "build"]);
 
 /**
  * Extensions slop targets: source code + prose docs. Everything else is skipped
- * (T-119) — the tropes are code/prose smells, not data, so images, binaries,
+ * — the tropes are code/prose smells, not data, so images, binaries,
  * lockfiles, and ALL data files (`.json` incl. package.json, `.yaml`, `.toml`)
  * are out of scope regardless of what the enumerator hands us.
  */

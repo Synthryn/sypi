@@ -1,14 +1,14 @@
 /**
  * jardopi-subagents/auth — provider auth detection + gated offering + the
- * fallback walk (T-057).
+ * fallback walk.
  *
  * Reads Pi's native credential store (`auth.json` via core `authPath()`, the
  * same file Pi's AuthStorage and jardopi-xai-oauth write through): Anthropic =
  * Pi's Claude sub OAuth ("anthropic"), Codex/ChatGPT = "openai-codex" OAuth,
  * Grok = "xai" (jardopi-xai-oauth device-code tokens), OpenRouter = api key.
  * Models are only offered for authed providers; when a primary's provider
- * isn't authed the ordered fallback chain (T-056) is walked, honouring the
- * per-preset routing policy (T-059): personal = OpenRouter-last, work =
+ * isn't authed the ordered fallback chain is walked, honouring the
+ * per-preset routing policy: personal = OpenRouter-last, work =
  * OpenRouter-direct. "Authed but engine unavailable" (the GPT-5.6 Luna /
  * ChatGPT-OAuth quirk, openai/codex#31967) is a DISTINCT state from
  * "not-authed": quirked models are skipped by the walk with their own reason.
@@ -91,7 +91,7 @@ export function createQuirkRegistry(): QuirkRegistry {
   };
 }
 
-/** Cooldown windows (T-181): first strike 5 min, doubling per repeat, cap 60. */
+/** Cooldown windows: first strike 5 min, doubling per repeat, cap 60. */
 const COOLDOWN_BASE_MS = 5 * 60_000;
 const COOLDOWN_MAX_MS = 60 * 60_000;
 
@@ -123,7 +123,7 @@ export function createCooldownRegistry(clock: () => number = () => Date.now()): 
 }
 
 /**
- * Does a child's failure text look like quota/rate-limit exhaustion (T-181)?
+ * Does a child's failure text look like quota/rate-limit exhaustion?
  * Matched against the captured failure reason (exit + stderr tail, T-178).
  */
 export function isExhaustionSignal(text: string): boolean {
@@ -229,7 +229,7 @@ export interface ProviderModelLike {
 }
 
 /**
- * Gate a model list to authed providers (T-057): with only a Claude sub the
+ * Gate a model list to authed providers: with only a Claude sub the
  * offering collapses to Anthropic models; others unlock as subs are added.
  */
 export function gateOfferedModels<M extends ProviderModelLike>(

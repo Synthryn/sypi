@@ -1,10 +1,10 @@
 /**
- * jardopi-subagents/cards — lifecycle note cards in the chat transcript (T-136).
+ * jardopi-subagents/cards — lifecycle note cards in the chat transcript.
  *
  * When a subagent SETTLES — finishes, blocks on an approval, or is merged — a
  * small bordered card is appended to the transcript so the HUMAN sees the
  * outcome without digging through tool results. Spawns are intentionally NOT
- * carded (T-172): the below-editor live widget already shows them, and one card
+ * carded: the below-editor live widget already shows them, and one card
  * per running agent floods the transcript. Cards ride Pi's custom-entry
  * seam (`pi.appendEntry` + `pi.registerEntryRenderer`): entries render live in
  * interactive mode (`entry_appended` → `addCustomEntryToChat`) and are ignored
@@ -34,9 +34,9 @@ export type AgentCard =
       ok: boolean;
       elapsedMs: number;
       /**
-       * The child's captured final answer (T-130), stored in FULL: collapsed the
+       * The child's captured final answer, stored in FULL: collapsed the
        * card shows only its first line; ctrl+o expands to the whole wrapped body
-       * (T-172), so the reader never has to leave the transcript.
+       *, so the reader never has to leave the transcript.
        */
       result?: string;
       /** Tokens the child consumed (input + output), when its stream was observed. */
@@ -176,7 +176,7 @@ function bodyLines(card: AgentCard, expanded: boolean, inner: number): string[] 
 
 /**
  * Follow-up hint woven into the bottom border, for done/failed cards only:
- * ctrl+o toggles the inline expand (T-172), and an isolated agent still points
+ * ctrl+o toggles the inline expand, and an isolated agent still points
  * at op:merge to fold its worktree in.
  */
 function hintOf(card: AgentCard, expanded: boolean): string | undefined {
@@ -223,7 +223,7 @@ function frame(
  * One lifecycle card as rendered lines: status glyph + name in the status's
  * theme token, meta dim, payload plain, borders dim. `expanded` (from the
  * EntryRenderer's ctrl+o toggle) unfolds a done/failed card's full answer
- * (T-172). Lines are built to `width` but NOT clamped here — the caller funnels
+ *. Lines are built to `width` but NOT clamped here — the caller funnels
  * through core `clampLines` with the live terminal width (the repo invariant
  * for custom components).
  */

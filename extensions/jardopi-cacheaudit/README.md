@@ -1,6 +1,6 @@
 # jardopi-cacheaudit
 
-Prompt-cache stable-prefix audit (T-259) — a deterministic, **zero-LLM** lint that flags volatile content sitting in the cached prefix, where a single changed byte voids every cache breakpoint after it and turns cache-reads into (pricier) cache-writes. Higher cache-hit rate directly cuts the metered-fallback bill; the payoff is observable via the existing `cache N%` statusline metric (core `cacheHitPercent`, `session-usage.ts`).
+Prompt-cache stable-prefix audit — a deterministic, **zero-LLM** lint that flags volatile content sitting in the cached prefix, where a single changed byte voids every cache breakpoint after it and turns cache-reads into (pricier) cache-writes. Higher cache-hit rate directly cuts the metered-fallback bill; the payoff is observable via the existing `cache N%` statusline metric (core `cacheHitPercent`, `session-usage.ts`).
 
 **What it audits.** The assembled _stable prefix_ — the deepest, most-reused region of the request:
 

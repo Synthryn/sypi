@@ -1,5 +1,5 @@
 /**
- * jardopi-mcp/board — the `/mcp` Convention-A board (T-110).
+ * jardopi-mcp/board — the `/mcp` Convention-A board.
  *
  * One row per configured server (active / inactive / failed), a status glyph
  * per row, and a hovered-row detail panel showing the full tool count / error

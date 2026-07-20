@@ -105,7 +105,7 @@ function okModule(embedder: Embedder): { createEmbedder: () => Embedder } {
 }
 const MB256 = 256 * 1024 * 1024;
 
-describe("jardopi-memory local embedder gate (T-225)", () => {
+describe("jardopi-memory local embedder gate", () => {
   it("localEmbedderFits: passes within the cap + free headroom, fails oversized/tight/unknown", () => {
     expect(localEmbedderFits(MB256, { total: 16e9, free: 1024 ** 3 })).toBe(true);
     // Oversized: above the absolute cap even on a roomy machine → protect the 8GB ceiling.
@@ -215,7 +215,7 @@ describe("jardopi-memory local embedder gate (T-225)", () => {
   });
 });
 
-describe("jardopi-memory local embedder opt-in (T-225)", () => {
+describe("jardopi-memory local embedder opt-in", () => {
   it("localEmbedderOptions: absent by default (no profile key → fastembed path)", () => {
     createHarness();
     writeProfile({ name: "personal" });
@@ -307,7 +307,7 @@ describe("jardopi-memory SqliteVecStore", () => {
   });
 });
 
-describe("jardopi-memory SqliteVecStore — importance + provenance (T-221)", () => {
+describe("jardopi-memory SqliteVecStore — importance + provenance", () => {
   it("round-trips importance + source across a reopen, NULL for unstamped rows", async () => {
     const dir = mkdtempSync(join(tmpdir(), "jardopi-mem-"));
     try {
@@ -479,7 +479,7 @@ function researchInjection(h: Harness): string | undefined {
   return msg === undefined ? undefined : String((msg as { content?: unknown }).content);
 }
 
-describe("jardopi-memory post-compaction re-search (T-201)", () => {
+describe("jardopi-memory post-compaction re-search", () => {
   const DROPPED_FACT = "The staging API key must rotate every thirty days";
   // A summary that discusses the topic but omits the specific fact above.
   const SUMMARY = "The staging API key rotation schedule was discussed; it must rotate on time.";
@@ -628,7 +628,7 @@ function hit(over: Partial<SearchHit> & { id: string; text: string; score: numbe
   };
 }
 
-describe("jardopi-memory hybrid scoring (T-197)", () => {
+describe("jardopi-memory hybrid scoring", () => {
   it("keyword blend outranks a higher pure-vector hit on a keyword-heavy query", () => {
     // B has the higher raw cosine, but A carries every query keyword.
     const a = hit({ id: "a", text: "kubernetes rollback deployment guide", score: 0.5 });
@@ -696,7 +696,7 @@ describe("jardopi-memory hybrid scoring (T-197)", () => {
 
 // ── T-221: recency + importance ranking, op:why provenance ──────────────────
 
-describe("jardopi-memory recency + importance ranking (T-221)", () => {
+describe("jardopi-memory recency + importance ranking", () => {
   it("recency decays an old fact below a fresh one of equal relevance and importance", () => {
     const old = hit({
       id: "old",
@@ -727,7 +727,7 @@ describe("jardopi-memory recency + importance ranking (T-221)", () => {
   });
 });
 
-describe("jardopi-memory provenance — op:why (T-221)", () => {
+describe("jardopi-memory provenance — op:why", () => {
   it("op:why returns the source stamped on a manual add", async () => {
     const h = createHarness({ cwd: "/repo/app" });
     const deps = memDeps();
@@ -824,7 +824,7 @@ const FAKE_BOARD_THEME: SelectListTheme = {
   noMatch: (t) => t,
 };
 
-describe("jardopi-memory board rows (T-114)", () => {
+describe("jardopi-memory board rows", () => {
   it("maps id/text; description is the id for a plain row, the score for a search hit", () => {
     const rows = buildMemoryBoardRows([
       { id: "a", namespace: "n", text: "plain note", createdAt: 1 },
@@ -846,7 +846,7 @@ describe("jardopi-memory board rows (T-114)", () => {
   });
 });
 
-describe("jardopi-memory board component (T-114)", () => {
+describe("jardopi-memory board component", () => {
   it("enter -> view (hovered row), f -> forget (hovered row), esc -> cancel", () => {
     const items: SelectItem[] = [
       { value: "id-1", label: "first", description: "d" },
@@ -901,7 +901,7 @@ function boardActionCtx(h: Harness, action: MemoryBoardAction | undefined): Exte
   return { ...base, ui: { ...ui, custom: async () => action } } as unknown as ExtensionContext;
 }
 
-describe("jardopi-memory /memory command board (T-114)", () => {
+describe("jardopi-memory /memory command board", () => {
   it("bare /memory (TUI) opens the board with rows from opList, capped at LIST_LIMIT", async () => {
     initTheme(); // the factory calls getSelectListTheme() internally
     const h = createHarness();
@@ -1002,7 +1002,7 @@ describe("jardopi-memory capture — parse (untrusted output)", () => {
     ]);
   });
 
-  it("reads a provided importance, clamping out-of-range and defaulting non-numbers (T-221)", () => {
+  it("reads a provided importance, clamping out-of-range and defaulting non-numbers", () => {
     const raw = JSON.stringify({
       facts: [
         { text: "critical deploy fact", importance: 0.95 },
@@ -1141,7 +1141,7 @@ describe("jardopi-memory capture — boundary hooks", () => {
   it("without a capture config, capture's boundary hooks are absent", async () => {
     const h = createHarness({ cwd: "/repo/app" });
     registerMemory(h.pi, async () => memDeps());
-    // Capture is unwired; failure memory (T-222) always wires a boundary flush,
+    // Capture is unwired; failure memory always wires a boundary flush,
     // but with no observed failures it stores nothing and returns a bare no-op.
     await expect(
       h.emit("session_shutdown", { type: "session_shutdown", reason: "quit" }),
@@ -1411,7 +1411,7 @@ function failEvent(
   return { toolName, key, hash: hashCommand(key), isError, error, seq };
 }
 
-describe("jardopi-memory failures — command keying (T-222)", () => {
+describe("jardopi-memory failures — command keying", () => {
   it("keys bash on its normalized command and is argument-order-stable elsewhere", () => {
     expect(commandKey("bash", { command: "npm   run   build" })).toBe("bash npm run build");
     const a = commandKey("read", { path: "/a", limit: 5 });
@@ -1425,7 +1425,7 @@ describe("jardopi-memory failures — command keying (T-222)", () => {
   });
 });
 
-describe("jardopi-memory failures — pairing (T-222)", () => {
+describe("jardopi-memory failures — pairing", () => {
   it("pairs a failed command with the next successful same-tool call", () => {
     const { lessons, unpaired } = pairFailures([
       failEvent("bash", "bash npm run buld", true, "command not found: buld", 0),
@@ -1449,7 +1449,7 @@ describe("jardopi-memory failures — pairing (T-222)", () => {
   });
 });
 
-describe("jardopi-memory failures — hint rendering (T-222)", () => {
+describe("jardopi-memory failures — hint rendering", () => {
   it("is terse and names both the failing command and the fix", () => {
     const hint = formatFailureHint({
       hash: "h",
@@ -1488,7 +1488,7 @@ describe("jardopi-memory failures — hint rendering (T-222)", () => {
   });
 });
 
-describe("jardopi-memory FailureStore (T-222)", () => {
+describe("jardopi-memory FailureStore", () => {
   let dir: string;
   afterEach(() => {
     rmSync(dir, { recursive: true, force: true });
@@ -1526,7 +1526,7 @@ describe("jardopi-memory FailureStore (T-222)", () => {
   });
 });
 
-describe("jardopi-memory failures — wiring (T-222)", () => {
+describe("jardopi-memory failures — wiring", () => {
   let dir: string;
   afterEach(() => {
     rmSync(dir, { recursive: true, force: true });

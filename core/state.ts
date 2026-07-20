@@ -1,8 +1,8 @@
 /**
- * jardopi-core/state — honest, crash-safe JSON state I/O (T-202).
+ * jardopi-core/state — honest, crash-safe JSON state I/O.
  *
  * Two fragilities this retires, generalized from the last-known-good pattern in
- * `profile.ts` (T-161):
+ * `profile.ts`:
  *
  *  1. Silent self-heal on read. A file caught mid-write by another session or a
  *     worktree subagent parses as garbage; the old hand-rolled `catch → default`

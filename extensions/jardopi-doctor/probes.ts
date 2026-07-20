@@ -1,6 +1,6 @@
 /**
  * jardopi-doctor/probes — the deterministic, READ-ONLY health probes behind
- * `/doctor` (T-238) and the pure `buildReport` that aggregates them.
+ * `/doctor` and the pure `buildReport` that aggregates them.
  *
  * Every probe is a pure function over already-gathered inputs (the impure
  * filesystem reads live in `collect.ts`, injected as seams). No probe spawns a
@@ -9,13 +9,13 @@
  * costs zero standing tokens. Nothing here mutates: `/doctor` only ever reads.
  *
  * The probes surface the failure classes that otherwise fail silent: per-box
- * OAuth reality + expiry (T-234), whether a cheap background provider is even
- * reachable (T-198) and the recent failure ring when it wasn't (T-203), the
- * forced rtk proxy's missing-binary degradation (T-204), MCP server
+ * OAuth reality + expiry, whether a cheap background provider is even
+ * reachable and the recent failure ring when it wasn't, the
+ * forced rtk proxy's missing-binary degradation, MCP server
  * reachability, profile/state parse health (the silent self-heal fragility,
  * T-202/T-161), active-profile config validation (bad values, unknown keys,
  * dangling resource references, T-278), the discovered verification gate
- * (T-217), and scratch growth.
+ *, and scratch growth.
  */
 import {
   credentialValid,
@@ -101,7 +101,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 // ---------------------------------------------------------------------------
-// auth (T-234) — per-provider validity + OAuth expiry
+// auth — per-provider validity + OAuth expiry
 // ---------------------------------------------------------------------------
 
 /** One provider's credential state, as `/doctor` reports it. */
@@ -172,7 +172,7 @@ export function probeAuth(auth: AuthMap, now: number): ProbeResult {
 }
 
 // ---------------------------------------------------------------------------
-// cheapQuery reachability (T-198) + recent failure ring (T-203)
+// cheapQuery reachability + recent failure ring
 // ---------------------------------------------------------------------------
 
 export function probeCheapQuery(
@@ -229,7 +229,7 @@ export function probeCheapFailures(
 }
 
 // ---------------------------------------------------------------------------
-// rtk proxy binary (T-204)
+// rtk proxy binary
 // ---------------------------------------------------------------------------
 
 export function probeRtk(binary: string, binaryExists: (binary: string) => boolean): ProbeResult {
@@ -362,7 +362,7 @@ export function probeProfiles(
 }
 
 // ---------------------------------------------------------------------------
-// verification gate discovery (T-217)
+// verification gate discovery
 // ---------------------------------------------------------------------------
 
 export function probeGate(gate: GateDescriptor): ProbeResult {
@@ -397,7 +397,7 @@ export function probeScratch(scratch: ScratchUsage): ProbeResult {
 }
 
 // ---------------------------------------------------------------------------
-// profile config validation (T-278) — bad values, unknown keys, dangling refs
+// profile config validation — bad values, unknown keys, dangling refs
 //
 // The aggregated read-only view of the T-268 warn contract: rather than wait for
 // each extension to warn-on-bad at its own read time, /doctor statically inspects

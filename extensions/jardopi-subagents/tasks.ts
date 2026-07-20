@@ -517,7 +517,7 @@ export interface CloseResult {
 
 /**
  * Move a ticket to the board's terminal (done) status by rewriting its `.md`
- * status + `updated_at` in place (T-212). Prefix-agnostic. The write targets the
+ * status + `updated_at` in place. Prefix-agnostic. The write targets the
  * task board — the same sanctioned surface jardopi-tasks' `move` writes — never
  * AI cruft. Missing/unreadable/unwritable ticket ⇒ `ok:false` with a reason;
  * an already-terminal ticket ⇒ `ok:true` no-op.

@@ -137,7 +137,7 @@ export interface StreamDeps {
     options?: SimpleStreamOptions,
   ) => AssistantMessageEventStream;
   /**
-   * Optional cache-break attribution sink (T-188). Fed one sample per completed
+   * Optional cache-break attribution sink. Fed one sample per completed
    * anthropic request with the built payload + real usage; never throws into
    * the stream. Wired (and profile-gated) in index.ts; undefined disables it.
    */
@@ -245,7 +245,7 @@ export function buildAnthropicOAuthStream(
           max_tokens: maxTokens,
           stream: true,
         };
-        // Rewrite mode: profile-first with an env override (T-271). Only OAuth
+        // Rewrite mode: profile-first with an env override. Only OAuth
         // requests are shaped, so the profile read is skipped otherwise. The
         // request path has no UI, so a bad value is surfaced by the context
         // hook (index.ts), not here.
@@ -423,7 +423,7 @@ export function buildAnthropicOAuthStream(
           throw new Error(`Anthropic stream ended with stop reason "${output.stopReason}"`);
         }
 
-        // Cache-break attribution (T-188): hand the built payload + REAL usage
+        // Cache-break attribution: hand the built payload + REAL usage
         // to the (profile-gated) sink. Wrapped so attribution never breaks the
         // stream. The fingerprinter strips cache_control before hashing.
         if (deps.onAttribution !== undefined) {

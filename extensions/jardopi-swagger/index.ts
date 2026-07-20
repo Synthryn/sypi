@@ -1,5 +1,5 @@
 /**
- * jardopi-swagger — query an OpenAPI/Swagger spec without drowning in it (T-196).
+ * jardopi-swagger — query an OpenAPI/Swagger spec without drowning in it.
  *
  * ONE tool (L2), every behavior behind `op:`. `load` fetches a spec (SSRF-safe:
  * http(s) only, size-capped, host-pinned, external `$ref`s refused by default),

@@ -81,7 +81,7 @@ function textBlocks(result: ToolResultLike): number {
 
 // --- classifier: fires on low-confidence edit, not on routine reads --------
 
-describe("ask-vs-assume classifier (T-227)", () => {
+describe("ask-vs-assume classifier", () => {
   it("blocks a low-confidence edit and surfaces the clarifying question", async () => {
     const fake = fakeClassifier({
       needQuestion: true,
@@ -183,7 +183,7 @@ describe("ask-vs-assume classifier (T-227)", () => {
 
 // --- detour counter: fires past threshold, then rate-limits ----------------
 
-describe("detour counter (T-227)", () => {
+describe("detour counter", () => {
   it("appends the nudge once the read/search count crosses the threshold", async () => {
     const h = await load({ readConfig: () => cfg({ detourThreshold: 3 }) });
 
@@ -230,7 +230,7 @@ describe("detour counter (T-227)", () => {
 
 // --- night mode suppresses both --------------------------------------------
 
-describe("night quiet window suppresses both (T-227)", () => {
+describe("night quiet window suppresses both", () => {
   it("blocks nothing and appends nothing at 3am with the default window", async () => {
     const fake = fakeClassifier({ needQuestion: true, question: "Q?" });
     const h = createHarness();

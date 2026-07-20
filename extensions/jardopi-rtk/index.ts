@@ -13,7 +13,7 @@
  * rather than every bash call being rewritten to a missing binary and failing.
  * The probe is the fast path, but it only runs once: if rtk is deleted mid-
  * session, `execWithRtkFallback` catches the wrapped command's "command not
- * found" at exec time, flips the cache to absent, and re-execs raw (T-204).
+ * found" at exec time, flips the cache to absent, and re-execs raw.
  */
 import { accessSync, constants } from "node:fs";
 import { basename, delimiter, join } from "node:path";
@@ -257,7 +257,7 @@ export async function execWithRtkFallback(
 export default function jardopiRtk(pi: ExtensionAPI): void {
   // Probe rtk once at load and cache it: on a synced-but-unprovisioned machine
   // rtk is absent, so this decides up front whether commands proxy or run raw
-  // instead of rewriting every bash call to a missing binary (T-204).
+  // instead of rewriting every bash call to a missing binary.
   rtkAvailable(resolveRtk().binary);
 
   pi.on("tool_call", (event, ctx): undefined => {

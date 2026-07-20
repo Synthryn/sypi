@@ -8,7 +8,7 @@
  * `path-safe`/`technical-safe` spare technical tokens; `off` disables the
  * word rewrite — the identity block and paragraph filter always apply). The
  * JARDOPI_ANTHROPIC_REWRITE_MODE env var overrides the profile when set; an
- * invalid value from either source warns the user once and falls back (T-271).
+ * invalid value from either source warns the user once and falls back.
  */
 
 import {
@@ -29,7 +29,7 @@ const PI_REMOVAL_ANCHORS = [
   "badlogic/pi-mono",
 ] as const;
 
-/** Legacy env override, folded into `profile.anthropic.rewriteMode` (T-271). */
+/** Legacy env override, folded into `profile.anthropic.rewriteMode`. */
 export const REWRITE_MODE_ENV = "JARDOPI_ANTHROPIC_REWRITE_MODE";
 
 export type RewriteMode = "aggressive" | "path-safe" | "technical-safe" | "off";
@@ -78,7 +78,7 @@ export interface ResolveRewriteModeOptions {
 }
 
 /**
- * Resolve the URL-rewrite mode (T-271). `profile.anthropic.rewriteMode` is the
+ * Resolve the URL-rewrite mode. `profile.anthropic.rewriteMode` is the
  * base — read defensively, so a mistyped value warns once and falls back to
  * {@link DEFAULT_REWRITE_MODE}. The JARDOPI_ANTHROPIC_REWRITE_MODE env var
  * overrides the profile when set; a bad override warns once and is ignored (the

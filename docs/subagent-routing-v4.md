@@ -207,7 +207,7 @@ Missing for v4:
 - **Effort-decay (rule 3):** decay one effort level per chain position fallen.
 - **Deep-collapse / single-sub (rules 4–5):** cross-role logic — needs roster-level view of
   which providers are up, not per-role chain walk alone.
-- **New providers:** Kimi and MiniMax need subscription OAuth (T-184, T-187). DeepSeek is
+- **New providers:** Kimi and MiniMax need subscription OAuth. DeepSeek is
   **openrouter'd** — no direct provider; write chain steps as `openrouter/deepseek/...`.
 
 ## Provider auth decisions (2026-07-16)
@@ -216,10 +216,10 @@ Missing for v4:
 - **Prefer OpenAI-style endpoints over Anthropic-compatible ones.** Known issues with
   Anthropic-compat: Kimi wraps tool results in `role:"user"` (model confusion) and MiniMax
   M2.x streams `reasoning_content` as OpenAI-style deltas, leaking reasoning into output.
-- **Kimi (T-184):** Pi's native `kimi-coding` provider is `KIMI_API_KEY`-only. Reference:
+- **Kimi:** Pi's native `kimi-coding` provider is `KIMI_API_KEY`-only. Reference:
   [Leechael/pi-provider-kimi-code](https://github.com/Leechael/pi-provider-kimi-code) — OAuth
   device flow + env-key fallback, OpenAI protocol default (`/coding/v1/chat/completions`).
-- **MiniMax (T-187):** [sinamtz/pi-minimax-provider](https://github.com/sinamtz/pi-minimax-provider)
+- **MiniMax:** [sinamtz/pi-minimax-provider](https://github.com/sinamtz/pi-minimax-provider)
   is API-key-only on the Anthropic endpoint (avoid). Coding Plan OAuth exists — OpenClaw's
   `minimax-global-oauth` / Hermes prove the flow; reverse from there. API docs:
   <https://platform.minimax.io/docs/api-reference/api-overview>

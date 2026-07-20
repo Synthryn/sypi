@@ -193,7 +193,7 @@ describe("subagents agentdefs", () => {
     expect(parseAgentDef(DEF_MD, "reviewer").spawns).toBeUndefined();
   });
 
-  it("parses the delegate gate (boolean or string true), default undefined (T-122)", () => {
+  it("parses the delegate gate (boolean or string true), default undefined", () => {
     expect(
       parseAgentDef("---\nname: boss\ndescription: d\ndelegate: true\n---\nlead", "boss").delegate,
     ).toBe(true);
@@ -325,7 +325,7 @@ function fakeManagerDeps(): FakeDeps {
 }
 
 describe("subagents AgentManager", () => {
-  it("runs in place by default — no worktree is created (T-121)", async () => {
+  it("runs in place by default — no worktree is created", async () => {
     const fake = fakeManagerDeps();
     const manager = new AgentManager(fake.deps);
     const record = await manager.spawn(parseAgentDef(DEF_MD, "reviewer"), "review the auth diff");
@@ -334,7 +334,7 @@ describe("subagents AgentManager", () => {
     expect(fake.gitCalls).toHaveLength(0); // no `git worktree add`
   });
 
-  it("spawns into an isolated worktree when requested, tracks, summarizes, completes (T-121)", async () => {
+  it("spawns into an isolated worktree when requested, tracks, summarizes, completes", async () => {
     const fake = fakeManagerDeps();
     const manager = new AgentManager(fake.deps);
     const def = parseAgentDef(DEF_MD, "reviewer");
@@ -431,14 +431,14 @@ describe("subagents tool + command", () => {
     await expect(h.load(extension)).resolves.toBeUndefined();
   });
 
-  it("appends the loaded-def routing catalog to the agent tool description (T-185)", () => {
+  it("appends the loaded-def routing catalog to the agent tool description", () => {
     const h = createHarness();
     registerSubagents(h.pi, testWiring());
     const description = h.tools.get("agent")?.description ?? "";
     expect(description).toContain("Agents: reviewer — Reviews diffs");
   });
 
-  it("exposes the monitor on the alt+a shortcut, not a /subagents command (T-160)", () => {
+  it("exposes the monitor on the alt+a shortcut, not a /subagents command", () => {
     const h = createHarness();
     registerSubagents(h.pi, testWiring());
     expect(h.commands.has("subagents")).toBe(false);
@@ -451,7 +451,7 @@ describe("subagents tool + command", () => {
 
 const NOW = 1_000_000_000;
 
-describe("subagents schema (T-056)", () => {
+describe("subagents schema", () => {
   it("reuses the exact T-030 effort level set", () => {
     expect(EFFORT_LEVELS).toEqual(["off", "minimal", "low", "medium", "high", "xhigh", "max"]);
   });
@@ -509,7 +509,7 @@ const ALL_AUTH: AuthMap = {
 /** The work machine: only OpenRouter authed (no Claude/Codex/xai sub). */
 const OPENROUTER_ONLY: AuthMap = { openrouter: { type: "api_key", key: "sk-or" } };
 
-describe("subagents auth (T-057)", () => {
+describe("subagents auth", () => {
   it("validates stored credentials", () => {
     expect(credentialValid({ type: "api_key", key: "k" }, NOW)).toBe(true);
     expect(credentialValid({ type: "api_key", key: "" }, NOW)).toBe(false);
@@ -584,7 +584,7 @@ describe("subagents auth (T-057)", () => {
 
 // ── T-181: exhaustion cooldown registry ────────────────────────────────────
 
-describe("subagents exhaustion cooldown (T-181)", () => {
+describe("subagents exhaustion cooldown", () => {
   it("marks a provider cooling-down for 5 minutes, doubling per repeat", () => {
     let clock = NOW;
     const cooldowns = createCooldownRegistry(() => clock);
@@ -667,7 +667,7 @@ describe("subagents exhaustion cooldown (T-181)", () => {
 
 // ── T-182: effort-decay in the fallback walk ───────────────────────────────
 
-describe("subagents effort-decay (T-182)", () => {
+describe("subagents effort-decay", () => {
   const CHAIN = [
     { provider: "openai-codex", model: "gpt-5.6-terra", effort: "max" as EffortLevel },
     { provider: "xai", model: "grok-4.5", effort: "max" as EffortLevel },
@@ -728,7 +728,7 @@ describe("subagents effort-decay (T-182)", () => {
 
 // ── T-059: roster seed, presets, store, reviewer rule ──────────────────────
 
-describe("subagents roster (T-059)", () => {
+describe("subagents roster", () => {
   it("resolves the user aliases to concrete provider models", () => {
     expect(resolveAlias({ model: "Terra" })).toEqual({
       provider: "openai-codex",
@@ -757,7 +757,7 @@ describe("subagents roster (T-059)", () => {
     });
     expect(preset.roles.execution.model.model).toBe("grok-4.5");
     expect(preset.roles["debug-oracle"].model.effort).toBe("max");
-    // v4 (T-183): every chain floors on OpenRouter DeepSeek metered.
+    // v4: every chain floors on OpenRouter DeepSeek metered.
     expect(preset.roles["repo-analyst"].fallback.at(-1)).toEqual({
       provider: "openrouter",
       model: "deepseek/deepseek-v4-flash",
@@ -799,7 +799,7 @@ describe("subagents roster (T-059)", () => {
     expect(existsSync(join(jardopiHome(), "models.json"))).toBe(false);
   });
 
-  it("the profile JSON's subagentPreset overrides the stored preset when known (T-085)", () => {
+  it("the profile JSON's subagentPreset overrides the stored preset when known", () => {
     createHarness();
     writeProfile({ name: "personal", subagentPreset: "work" });
     expect(readPrefs("personal").preset).toBe("work");
@@ -842,7 +842,7 @@ describe("subagents roster (T-059)", () => {
       sessionProvider: "anthropic",
       now: NOW,
     });
-    // v4 chain: sonnet@medium sits 4 positions down, so effort-decay (T-182)
+    // v4 chain: sonnet@medium sits 4 positions down, so effort-decay
     // floors the collapsed pick at low.
     expect(resolved).toEqual(
       expect.objectContaining({ model: "anthropic/claude-sonnet-5", effort: "low" }),
@@ -940,7 +940,7 @@ describe("subagents roster (T-059)", () => {
     expect(resolved).toEqual(expect.objectContaining({ model: "claude-sonnet-5" }));
   });
 
-  it("builds the OpenRouter backstop: Flash for normal roles, Pro for hard, none for reviewer (T-162)", () => {
+  it("builds the OpenRouter backstop: Flash for normal roles, Pro for hard, none for reviewer", () => {
     expect(openrouterBackstop({ name: "codebase-search", description: "", prompt: "p" })).toEqual({
       provider: "openrouter",
       model: "deepseek/deepseek-v4-flash",
@@ -960,7 +960,7 @@ describe("subagents roster (T-059)", () => {
     expect(openrouterBackstop({ name: "reviewer", description: "", prompt: "p" })).toBeUndefined();
   });
 
-  it("backstops a spawn onto OpenRouter DeepSeek when the chain is exhausted but OpenRouter is authed (T-162)", () => {
+  it("backstops a spawn onto OpenRouter DeepSeek when the chain is exhausted but OpenRouter is authed", () => {
     createHarness();
     const defs = rosterAgentDefs();
     // The real failure: codebase-search on a machine with ONLY OpenRouter authed
@@ -976,7 +976,7 @@ describe("subagents roster (T-059)", () => {
     );
   });
 
-  it("backstop upgrades a hard-tier role to DeepSeek Pro (T-162)", () => {
+  it("backstop upgrades a hard-tier role to DeepSeek Pro", () => {
     createHarness();
     const defs = rosterAgentDefs();
     const resolved = resolveSpawnDef(defs.get("deep-backend") as AgentDef, {
@@ -990,7 +990,7 @@ describe("subagents roster (T-059)", () => {
     );
   });
 
-  it("keeps the not-authed error when even OpenRouter is missing (T-162)", () => {
+  it("keeps the not-authed error when even OpenRouter is missing", () => {
     createHarness();
     const defs = rosterAgentDefs();
     const resolved = resolveSpawnDef(defs.get("codebase-search") as AgentDef, {
@@ -1025,7 +1025,7 @@ describe("subagents prompts (T-060, from repo agents/*.md)", () => {
     for (const id of ROLE_IDS) {
       const prompt = defs.get(id)?.prompt ?? "";
       expect(prompt.length).toBeGreaterThan(80);
-      // Token budget (T-084): leaves ≤~250 tok (~1200 chars); the orchestrator
+      // Token budget: leaves ≤~250 tok (~1200 chars); the orchestrator
       // carries the delegation contract so it gets a wider ≤~500 tok (~2200) cap.
       const cap = id === "orchestrator" ? 2200 : 1200;
       expect(prompt.length).toBeLessThan(cap);
@@ -1044,7 +1044,7 @@ describe("subagents prompts (T-060, from repo agents/*.md)", () => {
 
 // ── T-162: per-profile tools in frontmatter ─────────────────────────────────
 
-describe("subagents per-profile tools (T-162)", () => {
+describe("subagents per-profile tools", () => {
   it("parses the per-profile tools MAP (base + profile keys, each a full list)", () => {
     const def = parseAgentDef(
       "---\nname: g\ndescription: d\ntools:\n  base: read, grep\n" +
@@ -1439,7 +1439,7 @@ const PARITY: Record<string, AgentDef> = {
   },
 };
 
-describe("subagents .md parity (T-080)", () => {
+describe("subagents .md parity", () => {
   it("resolves each of the 14 roles identical to the pre-migration TS def", () => {
     createHarness();
     const defs = rosterAgentDefs();
@@ -1483,7 +1483,7 @@ describe("subagents override chain (T-080, rewired to rosterDir() by T-106)", ()
   });
 });
 
-describe("subagents built-in agents dir (T-081)", () => {
+describe("subagents built-in agents dir", () => {
   it("resolves the built-in roster inside the extension, never the user agents dir", () => {
     createHarness(); // temp PI_CODING_AGENT_DIR so userAgentsDir/rosterDir are deterministic
     // The 14 built-in roles ship bundled under the extension's own subtree, so
@@ -1615,7 +1615,7 @@ const writeSidecar = (map: Record<string, string>): void =>
   writeFileSync(sidecarPath(), JSON.stringify(map, null, 2));
 const bundledDef = (id: string): string => readFileSync(join(repoAgentsDir(), `${id}.md`), "utf8");
 
-describe("subagents seed reconcile (T-139)", () => {
+describe("subagents seed reconcile", () => {
   it("records the bundled seed hash for every role on first seed", () => {
     createHarness();
     seedRoster();
@@ -1731,7 +1731,7 @@ describe("subagents seed reconcile (T-139)", () => {
   });
 });
 
-describe("subagents malformed defs (T-080)", () => {
+describe("subagents malformed defs", () => {
   it("skips a malformed .md, records a diagnostic, and loads the rest", () => {
     const dir = mkdtempSync(join(tmpdir(), "jardopi-agents-bad-"));
     writeFileSync(join(dir, "good.md"), "---\nname: good\ndescription: ok\n---\nprompt");
@@ -1767,7 +1767,7 @@ const doctorDef = (tools: ToolsSpec): AgentDef => ({
   tools,
 });
 
-describe("subagents roster doctor (T-167)", () => {
+describe("subagents roster doctor", () => {
   const known = new Set<string>([...BUILTIN_TOOL_NAMES, "agent", "web"]);
   const profiles = new Set<string>(["personal", "work"]);
 
@@ -1997,7 +1997,7 @@ function subagentsBlock(name: string): Record<string, unknown> | undefined {
   return raw as Record<string, unknown> | undefined;
 }
 
-describe("subagents profile.subagents per-role overrides (T-275)", () => {
+describe("subagents profile.subagents per-role overrides", () => {
   it("honors a profile.subagents model+effort override over the .md base", () => {
     const h = createHarness();
     writeAuth(h, { anthropic: { type: "api_key", key: "sk" } });
@@ -2168,7 +2168,7 @@ describe("subagents spawn resolution wiring", () => {
     const result = await h.callTool("agent", { op: "spawn", name: "execution", task: "t" });
     expect(result.isError).toBeFalsy();
     expect(captured[0]?.model).toBe("anthropic/claude-sonnet-5");
-    // v4 chain + effort-decay (T-182): sonnet sits 4 positions down, floors at low.
+    // v4 chain + effort-decay: sonnet sits 4 positions down, floors at low.
     expect(captured[0]?.effort).toBe("low");
   });
 
@@ -2231,7 +2231,7 @@ describe("subagents child invocation", () => {
         model: "anthropic/claude-sonnet-5",
         effort: "high",
       }),
-      // No `tools:` never inherits the full toolset — read-only default (T-128).
+      // No `tools:` never inherits the full toolset — read-only default.
     ).toEqual([
       "--model",
       "anthropic/claude-sonnet-5",
@@ -2246,7 +2246,7 @@ describe("subagents child invocation", () => {
     ]);
   });
 
-  it("always emits the --tools allowlist; tool-less defs get the read-only default (T-128)", () => {
+  it("always emits the --tools allowlist; tool-less defs get the read-only default", () => {
     // A restricted def yields a real `--tools name,name` allowlist on the child.
     expect(
       childArgs({ name: "x", description: "", prompt: "p", tools: ["read", "grep", "find"] }),
@@ -2281,7 +2281,7 @@ describe("subagents child invocation", () => {
     ]);
   });
 
-  it("agent survives the allowlist only under delegate:true (T-122/T-128)", () => {
+  it("agent survives the allowlist only under delegate:true", () => {
     // Delegate with agent in tools: the allowlist carries it through.
     expect(
       childArgs({
@@ -2325,7 +2325,7 @@ describe("subagents child invocation", () => {
     expect(delegating).toContain("Do not spawn any other agent");
   });
 
-  it("the DELEGATION block carries a name — description catalog row per spawn (T-185)", () => {
+  it("the DELEGATION block carries a name — description catalog row per spawn", () => {
     const defs = new Map<string, AgentDef>([
       ["planner", { name: "planner", description: "plans multi-step\nwork", prompt: "p" }],
       ["reviewer", { name: "reviewer", description: "reviews diffs", prompt: "p" }],
@@ -2396,24 +2396,20 @@ describe("subagents child invocation", () => {
 
   // Spawns a real OS child; generous ceiling absorbs worst-case scheduler
   // starvation under the full parallel suite (the work itself is sub-second).
-  it(
-    "stamps JARDOPI_SUBAGENT=1 in the child env unconditionally (T-104)",
-    { timeout: 60000 },
-    async () => {
-      // Bare def (no model/effort) and a full def both get the marker — unlike
-      // the conditional JARDOPI_AGENT_MODEL/JARDOPI_AGENT_EFFORT injections.
-      expect(await captureChildEnv({ name: "bare", description: "", prompt: "p" })).toBe("1");
-      expect(
-        await captureChildEnv({
-          name: "full",
-          description: "",
-          prompt: "p",
-          model: "openai-codex/gpt-5.6-sol",
-          effort: "high",
-        }),
-      ).toBe("1");
-    },
-  );
+  it("stamps JARDOPI_SUBAGENT=1 in the child env unconditionally", { timeout: 60000 }, async () => {
+    // Bare def (no model/effort) and a full def both get the marker — unlike
+    // the conditional JARDOPI_AGENT_MODEL/JARDOPI_AGENT_EFFORT injections.
+    expect(await captureChildEnv({ name: "bare", description: "", prompt: "p" })).toBe("1");
+    expect(
+      await captureChildEnv({
+        name: "full",
+        description: "",
+        prompt: "p",
+        model: "openai-codex/gpt-5.6-sol",
+        effort: "high",
+      }),
+    ).toBe("1");
+  });
 });
 
 // ── T-059: Fable 5 cost confirmation ────────────────────────────────────────
@@ -2442,7 +2438,7 @@ function fableWiring(): SubagentWiring {
   };
 }
 
-describe("subagents Fable 5 confirmation (T-059)", () => {
+describe("subagents Fable 5 confirmation", () => {
   it("flags claude-fable-5 (API-only $10/$50) and nothing else", () => {
     expect(requiresCostConfirmation("anthropic/claude-fable-5")).toBe(true);
     expect(requiresCostConfirmation("claude-fable-5")).toBe(true);
@@ -2467,7 +2463,7 @@ describe("subagents Fable 5 confirmation (T-059)", () => {
 
 // ── T-067: child usage reporting (tokens/tps) back to the parent session ─────
 
-describe("subagents usage parsing (T-067)", () => {
+describe("subagents usage parsing", () => {
   it("extracts assistant usage from a JSON-mode line, ignores everything else", () => {
     expect(parseUsageLine('{"type":"session","version":3,"id":"x"}')).toBeUndefined();
     expect(
@@ -2485,7 +2481,7 @@ describe("subagents usage parsing (T-067)", () => {
   });
 });
 
-describe("subagents UsageAccountant (T-067)", () => {
+describe("subagents UsageAccountant", () => {
   it("appends per-child completion totals with wall-clock duration", () => {
     const appended: Array<{ type: string; data: unknown }> = [];
     let clock = 1000;
@@ -2559,7 +2555,7 @@ describe("subagents UsageAccountant (T-067)", () => {
   });
 });
 
-describe("subagents child usage stream (T-067)", () => {
+describe("subagents child usage stream", () => {
   // Spawns a real OS child; generous ceiling absorbs worst-case scheduler
   // starvation under the full parallel suite (the work itself is sub-second).
   it(
@@ -2697,7 +2693,7 @@ async function beforeAgentStart(h: Harness): Promise<{ systemPrompt: string } | 
   return results[0] as { systemPrompt: string } | undefined;
 }
 
-describe("subagents ultracode (T-079)", () => {
+describe("subagents ultracode", () => {
   it("defaults off, toggles, and reports status", async () => {
     const h = createHarness();
     ultracodeHarness(h);
@@ -2796,7 +2792,7 @@ const fmBody = (text: string): string => text.slice(text.indexOf("\n---\n"));
 const parseOutTools = (text: string, id: string): ToolsSpec | undefined =>
   parseAgentDef(text, id).tools;
 
-describe("rewriteToolsFrontmatter (T-168)", () => {
+describe("rewriteToolsFrontmatter", () => {
   it("edits a flat list under the base (default) profile in place, staying flat", () => {
     const text =
       "---\nname: reviewer\ndescription: d\ntools: read, grep, find\nmodel: x\n---\n\nBody.\n";
@@ -2866,7 +2862,7 @@ describe("rewriteToolsFrontmatter (T-168)", () => {
     // The reported defect: quick.md's flat `tools: read, edit, altasian` (a
     // bogus tool), edited under `work` to drop the bogus one. The base key must
     // hold the ORIGINAL list verbatim — the rewrite never injects an `edit` or
-    // reorders; the "stray" entry was pre-existing, not added here (T-176).
+    // reorders; the "stray" entry was pre-existing, not added here.
     const text = "---\nname: quick\ndescription: d\ntools: read, edit, altasian\n---\n\nBody.\n";
     expect(rewriteToolsFrontmatter(text, "work", ["read", "edit"])).toBe(
       "---\nname: quick\ndescription: d\ntools:\n  base: read, edit, altasian\n" +
@@ -2891,7 +2887,7 @@ describe("rewriteToolsFrontmatter (T-168)", () => {
 /** A pickTools "save" outcome (T-176 discriminated result). */
 const save = (tools: string[]): ToolsPickResult => ({ kind: "save", tools });
 
-describe("editRole tools row (T-168)", () => {
+describe("editRole tools row", () => {
   const KNOWN = [
     "read",
     "grep",
@@ -3042,7 +3038,7 @@ describe("editRole tools row (T-168)", () => {
     expect(scope).toMatchObject({ editingBase: false, canEditBase: false });
   });
 
-  it("switches to the base list and edits it everywhere on a flat def (T-176)", async () => {
+  it("switches to the base list and edits it everywhere on a flat def", async () => {
     const h = createHarness();
     seedRoster();
     const scopes: ToolsPickScope[] = [];
@@ -3082,7 +3078,7 @@ describe("editRole tools row (T-168)", () => {
   });
 });
 
-describe("toolsToggleChrome (T-176)", () => {
+describe("toolsToggleChrome", () => {
   it("names the profile scope and offers the base jump", () => {
     const { title, hint } = toolsToggleChrome({
       roleId: "quick",
@@ -3110,7 +3106,7 @@ describe("toolsToggleChrome (T-176)", () => {
   });
 });
 
-describe("createToolsToggle (T-176)", () => {
+describe("createToolsToggle", () => {
   const workScope: ToolsPickScope = {
     roleId: "quick",
     profile: "work",
@@ -3185,7 +3181,7 @@ const AGENT_START = {
   systemPromptOptions: {},
 };
 
-describe("subagents /agents picker (T-086)", () => {
+describe("subagents /agents picker", () => {
   it("builds picker rows from the roster, marking the active agent", () => {
     const h = createHarness();
     const rows = buildAgentRows(h.cwd, DEFAULT_AGENT);
@@ -3237,7 +3233,7 @@ describe("subagents /agents picker (T-086)", () => {
     expect(h.notifications.at(-1)?.message).toContain("now acting as reviewer");
   });
 
-  it("use general: records the neutral default AND applies its model+effort (T-090)", async () => {
+  it("use general: records the neutral default AND applies its model+effort", async () => {
     const h = createHarness();
     const applied: string[] = [];
     const wiring: SubagentWiring = {
@@ -3280,7 +3276,7 @@ describe("subagents /agents picker (T-086)", () => {
     expect(h.statuses.get("subagents")).toBeUndefined();
   });
 
-  it("e: opens the HOVERED agent's editor directly (an effort change persists) (T-090)", async () => {
+  it("e: opens the HOVERED agent's editor directly (an effort change persists)", async () => {
     const h = createHarness();
     registerSubagents(h.pi, testWiring());
     // editRole for the hovered role, not the full roster list — no preset switch.
@@ -3387,7 +3383,7 @@ describe("subagents /agents picker (T-086)", () => {
 
 // ── T-105: child↔parent channel — control protocol + escalation round-trip ──
 
-describe("subagents child control protocol (T-105)", () => {
+describe("subagents child control protocol", () => {
   it("parses a permission-request line and a general message line", () => {
     expect(
       parseChildControl(
@@ -3464,7 +3460,7 @@ function controlManager(deps?: Partial<ManagerDeps>): {
 
 const tick = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
 
-describe("subagents permission escalation round-trip (T-105)", () => {
+describe("subagents permission escalation round-trip", () => {
   it("flips to needs-approval, asks the owner, replies the decision, and resumes running", async () => {
     let statusAtPrompt: string | undefined;
     const { manager, fire, replies } = controlManager({
@@ -3516,7 +3512,7 @@ describe("subagents permission escalation round-trip (T-105)", () => {
   });
 });
 
-describe("subagents general child→parent messages (T-105)", () => {
+describe("subagents general child→parent messages", () => {
   it("delivers a progress message to the seam and the drill-in tail (non-blocking)", async () => {
     const delivered: ChildControl[] = [];
     const { manager, fire, replies } = controlManager({
@@ -3547,7 +3543,7 @@ describe("subagents general child→parent messages (T-105)", () => {
 
 // ── T-264: ambiguity escalation up the T-105 channel ─────────────────────────
 
-describe("subagents parseMessageReply (T-264)", () => {
+describe("subagents parseMessageReply", () => {
   it("parses a well-formed parent answer file", () => {
     expect(
       parseMessageReply(
@@ -3574,7 +3570,7 @@ describe("subagents parseMessageReply (T-264)", () => {
 /**
  * A `createQuestionChannel` wired with injected timers + an in-memory reply
  * store, so an ask's round-trip and its fail-closed deadline both drive without
- * real fs, stdout, or sleep (T-264). `poll`/`fireDeadline` fire the captured
+ * real fs, stdout, or sleep. `poll`/`fireDeadline` fire the captured
  * callbacks by hand; `reply` drops a parent answer "file".
  */
 function fakeAskChannel(): {
@@ -3622,7 +3618,7 @@ function fakeAskChannel(): {
   };
 }
 
-describe("subagents createQuestionChannel (T-264)", () => {
+describe("subagents createQuestionChannel", () => {
   it("writes a jardopi.msg question up and resolves the parent's answer", async () => {
     const c = fakeAskChannel();
     const pending = c.channel.ask("which database?");
@@ -3667,7 +3663,7 @@ describe("subagents createQuestionChannel (T-264)", () => {
   });
 });
 
-describe("subagents autoQuestionChannel (T-264)", () => {
+describe("subagents autoQuestionChannel", () => {
   it("is absent without the T-105 channel markers (op:ask then fails closed)", () => {
     expect(autoQuestionChannel({})).toBeUndefined();
     // Marker set but no reply dir ⇒ still no channel.
@@ -3683,7 +3679,7 @@ describe("subagents autoQuestionChannel (T-264)", () => {
   });
 });
 
-/** testWiring plus an injected child-side ask channel (T-264). */
+/** testWiring plus an injected child-side ask channel. */
 function askWiring(askChannel?: QuestionChannel): SubagentWiring {
   return { ...testWiring(), ...(askChannel === undefined ? {} : { askChannel }) };
 }
@@ -3702,7 +3698,7 @@ function stubAskChannel(result: AskResult): { channel: QuestionChannel; asked: s
   };
 }
 
-describe("subagents op:ask tool (T-264)", () => {
+describe("subagents op:ask tool", () => {
   it("routes the question up the channel and returns the parent's answer", async () => {
     const stub = stubAskChannel({ resolved: true, answer: "use option B" });
     const h = createHarness();
@@ -3741,7 +3737,7 @@ describe("subagents op:ask tool (T-264)", () => {
   });
 });
 
-describe("subagents child prompt ambiguity rule (T-264)", () => {
+describe("subagents child prompt ambiguity rule", () => {
   it("teaches op:ask only to a child that actually holds the agent tool", () => {
     // Delegator: agent survives the allowlist, so the ask-never-assume rule lands.
     const delegator = buildChildPrompt({
@@ -3801,7 +3797,7 @@ describe("subagents heartbeat freshness (T-142 / D3-2)", () => {
   });
 });
 
-describe("subagents owner-UI channel hooks (T-105)", () => {
+describe("subagents owner-UI channel hooks", () => {
   it("onPermissionRequest drives ctx.ui.select and maps the reused 4-choice prompt", async () => {
     const h = createHarness();
     let hooks: SubagentControlHooks | undefined;
@@ -3845,7 +3841,7 @@ describe("subagents owner-UI channel hooks (T-105)", () => {
   });
 });
 
-describe("subagents launchChild reply dir (T-105)", () => {
+describe("subagents launchChild reply dir", () => {
   // Spawns a real OS child; generous ceiling absorbs scheduler starvation. Proves
   // the reply-FILE side channel reaches the child with stdin end()'d — the exact
   // property the reverted stdin-pipe attempt broke (it hung pi at startup).
@@ -4006,7 +4002,7 @@ function lifecycleDeps(): {
   return { deps, merges, prunes, finish: (ok) => resolveWait({ ok }), mergeResult };
 }
 
-describe("subagents worktree lifecycle (T-121)", () => {
+describe("subagents worktree lifecycle", () => {
   it("cancel prunes an isolated worktree immediately; leaves an in-place agent alone", async () => {
     const iso = lifecycleDeps();
     const isoM = new AgentManager(iso.deps);
@@ -4117,7 +4113,7 @@ function isolatedRecord(worktree: string): AgentRecord {
   };
 }
 
-describe("subagents worktree merge/prune — real git (T-121)", () => {
+describe("subagents worktree merge/prune — real git", () => {
   it(
     "merges a worktree's edits (modified + new file) into the working tree, then prunes",
     { timeout: 60000 },
@@ -4202,7 +4198,7 @@ describe("subagents worktree merge/prune — real git (T-121)", () => {
   });
 
   it(
-    "strips a committed node_modules symlink so the merge keeps the real deps (T-207)",
+    "strips a committed node_modules symlink so the merge keeps the real deps",
     { timeout: 60000 },
     async () => {
       const { repo, git } = initRepo("jardopi-wt-nm-");
@@ -4220,7 +4216,7 @@ describe("subagents worktree merge/prune — real git (T-121)", () => {
         const wt = join(repo, ".wt", "agent-1-xyz");
         git(["worktree", "add", "--detach", wt], repo);
         // The child does real work AND symlinks node_modules back to the main
-        // tree to run its tooling — the symlink `git add -A` stages (T-207).
+        // tree to run its tooling — the symlink `git add -A` stages.
         writeFileSync(join(wt, "a.txt"), "base\nagent edit\n");
         symlinkSync(join(repo, "node_modules"), join(wt, "node_modules"));
 
@@ -4248,14 +4244,14 @@ function toolsOf(args: readonly string[]): string[] {
   return (args[at + 1] ?? "").split(",");
 }
 
-describe("delegate gate over the real roster (T-127/T-128)", () => {
+describe("delegate gate over the real roster", () => {
   it("general: no delegate, broad allowlist but no agent tool (still spawn-gated)", () => {
     createHarness();
     const defs = rosterAgentDefs();
     const general = defs.get("general") as AgentDef;
     expect(general).toBeDefined();
     expect(general.delegate).not.toBe(true); // undefined or false — gated either way
-    // The everyday driver (T-162): a per-profile tools MAP resolved at spawn.
+    // The everyday driver: a per-profile tools MAP resolved at spawn.
     // No profile / personal → base (local set, no work integrations).
     expect(toolsOf(childArgs(general))).toEqual([
       "read",
@@ -4313,7 +4309,7 @@ describe("delegate gate over the real roster (T-127/T-128)", () => {
 
 // ── T-130: result capture, live summary, merge honesty, become allowlist ─────
 
-describe("subagents allowedToolsFor (T-130)", () => {
+describe("subagents allowedToolsFor", () => {
   it("shares childArgs semantics: declared list, default fallback, delegate gate", () => {
     // Declared tools pass through untouched.
     expect(
@@ -4358,7 +4354,7 @@ describe("subagents allowedToolsFor (T-130)", () => {
   });
 });
 
-describe("subagents final-answer capture (T-130)", () => {
+describe("subagents final-answer capture", () => {
   it("extractAssistantText joins text blocks and ignores non-answer shapes", () => {
     expect(
       extractAssistantText(
@@ -4451,7 +4447,7 @@ describe("subagents final-answer capture (T-130)", () => {
   });
 });
 
-describe("subagents live summary (T-130)", () => {
+describe("subagents live summary", () => {
   it("tail lines drive the rolling summary off 'starting' (truncated)", async () => {
     const fake = fakeManagerDeps();
     const manager = new AgentManager(fake.deps);
@@ -4499,7 +4495,7 @@ describe("subagents live summary (T-130)", () => {
   });
 });
 
-describe("subagents merge no-op honesty (T-130)", () => {
+describe("subagents merge no-op honesty", () => {
   it("says nothing-to-merge for an empty patch, still pruning the worktree", async () => {
     const h = createHarness();
     const prunes: string[] = [];
@@ -4543,7 +4539,7 @@ function toolCapturePi(h: Harness, calls: string[][]): ExtensionAPI {
   };
 }
 
-describe("subagents become applies the tool allowlist (T-130)", () => {
+describe("subagents become applies the tool allowlist", () => {
   const QUICK_MD = "---\nname: quick\ndescription: small edits\ntools: [read, edit]\n---\none edit";
   const ORCH_MD =
     "---\nname: orchestrator\ndescription: leads\ndelegate: true\ntools: [read, agent]\n---\nlead";
@@ -4657,8 +4653,8 @@ function cardWiring(outcome: { ok: boolean; result?: string; tokens?: number }):
   };
 }
 
-describe("subagents lifecycle cards (T-136)", () => {
-  it("emits NO card on op:spawn — the live widget shows spawns (T-172)", async () => {
+describe("subagents lifecycle cards", () => {
+  it("emits NO card on op:spawn — the live widget shows spawns", async () => {
     const h = createHarness();
     registerSubagents(h.pi, testWiring());
     await h.callTool("agent", { op: "spawn", name: "reviewer", task: "review diff\nmore detail" });
@@ -4667,7 +4663,7 @@ describe("subagents lifecycle cards (T-136)", () => {
     expect(h.sentMessages).toEqual([]);
   });
 
-  it("emits a done card carrying the FULL result and token count (T-172)", async () => {
+  it("emits a done card carrying the FULL result and token count", async () => {
     const h = createHarness();
     registerSubagents(
       h.pi,
@@ -4783,7 +4779,7 @@ describe("subagents lifecycle cards (T-136)", () => {
 
 const plainFg: Fg = (_color, text) => text;
 
-describe("subagents card rendering (T-136)", () => {
+describe("subagents card rendering", () => {
   it("renders the collapsed done card: glyph header, first result line, ctrl+o + merge hints", () => {
     const rows = renderCard(
       {
@@ -4804,7 +4800,7 @@ describe("subagents card rendering (T-136)", () => {
     // Collapsed shows only the FIRST line of the result.
     expect(text).toContain("Renamed newToken → mintToken (manager.ts, 3 sites).");
     expect(text).not.toContain("All tests pass.");
-    // ctrl+o is the inline reading path (T-172); merge hint survives for isolated agents.
+    // ctrl+o is the inline reading path; merge hint survives for isolated agents.
     expect(text).toContain("ctrl+o expand");
     expect(text).toContain("op:merge agent-3 — fold in");
     expect(rows[0]?.startsWith("╭")).toBe(true);
@@ -4813,7 +4809,7 @@ describe("subagents card rendering (T-136)", () => {
     for (const row of rows) expect(visibleWidth(row)).toBe(80);
   });
 
-  it("expands the done card to the FULL wrapped answer on ctrl+o (T-172)", () => {
+  it("expands the done card to the FULL wrapped answer on ctrl+o", () => {
     const result = [
       "Renamed newToken → mintToken (manager.ts, 3 sites).",
       "",
@@ -4878,7 +4874,7 @@ describe("subagents card rendering (T-136)", () => {
 
   it("gates card data from disk through the schema", () => {
     expect(validateCard({ kind: "merged", id: "a", name: "n", noop: false })).toBeDefined();
-    // The retired spawn card (T-172) no longer validates — an old session's
+    // The retired spawn card no longer validates — an old session's
     // persisted spawn entry simply stops rendering.
     expect(validateCard({ kind: "spawned", id: "a", name: "n", task: "t" })).toBeUndefined();
     expect(validateCard({ kind: "done", id: "a" })).toBeUndefined();
@@ -4921,7 +4917,7 @@ describe("subagents roster override keeps delegate (loadAllDefs)", () => {
 
 // ── T-178: a dying child says WHY (no more empty failed card) ────────────────
 
-describe("subagents child failure reason (T-178)", () => {
+describe("subagents child failure reason", () => {
   it("names exit code + stderr tail, with a fixed note when stderr is silent", () => {
     expect(childFailureReason(1, null, "boom: model not authed\n")).toBe(
       "exit 1 — boom: model not authed",
@@ -5054,7 +5050,7 @@ function waitWiring(): {
   return { wiring, finish: (outcome) => resolveWait(outcome) };
 }
 
-describe("subagents op:wait manager (T-179)", () => {
+describe("subagents op:wait manager", () => {
   it("waitFor resolves immediately for an already-settled agent, carrying its result", async () => {
     const deps: ManagerDeps = {
       repoRoot: "/repo",
@@ -5095,7 +5091,7 @@ describe("subagents op:wait manager (T-179)", () => {
   });
 });
 
-describe("subagents waitForSettle (T-179)", () => {
+describe("subagents waitForSettle", () => {
   const runningRecord: AgentRecord = {
     id: "agent-1",
     name: "reviewer",
@@ -5128,7 +5124,7 @@ describe("subagents waitForSettle (T-179)", () => {
   });
 });
 
-describe("subagents op:wait tool (T-179)", () => {
+describe("subagents op:wait tool", () => {
   it("errors on a missing or unknown id", async () => {
     const h = createHarness();
     registerSubagents(h.pi, testWiring());
@@ -5167,7 +5163,7 @@ describe("subagents op:wait tool (T-179)", () => {
 
 // ── T-180: the child prompt states its REAL tools, overriding stray notes ────
 
-describe("subagents child prompt tool declaration (T-180)", () => {
+describe("subagents child prompt tool declaration", () => {
   it("declares the child's real allowlist and tells it to ignore other-tool notes", () => {
     const prompt = buildChildPrompt({
       name: "quick",
@@ -5200,7 +5196,7 @@ describe("subagents child prompt tool declaration (T-180)", () => {
     expect(withBash).toContain("bash");
   });
 
-  it("resolves the declared allowlist against the active profile, matching --tools (T-162)", () => {
+  it("resolves the declared allowlist against the active profile, matching --tools", () => {
     createHarness();
     const general = rosterAgentDefs().get("general") as AgentDef;
     // Personal profile → base list (no work integrations); work → + atlassian.
@@ -5231,7 +5227,7 @@ function tempBoard(files: Record<string, string>): string {
   return root;
 }
 
-describe("subagents batch collision preview (T-211)", () => {
+describe("subagents batch collision preview", () => {
   it("resolves a bare tasks/ board as the source (source-agnostic, no ordna needed)", () => {
     const root = tempBoard({ "T-1.md": taskMd("T-1", ["src/a.ts"]) });
     const source = resolveTaskSource(root);
@@ -5329,7 +5325,7 @@ describe("subagents batch collision preview (T-211)", () => {
   });
 });
 
-describe("subagents ticket binding + auto-close (T-212)", () => {
+describe("subagents ticket binding + auto-close", () => {
   it("closeTicket moves a bound ticket (any prefix, case-agnostic) to the terminal status in place", () => {
     const root = tempBoard({ "MEM-5.md": taskMd("MEM-5", ["x.ts"], "## Goal\nbody stays\n") });
     const result = closeTicket(root, "mem-5");

@@ -281,7 +281,7 @@ describe("jardopi-permissions", () => {
     });
   });
 
-  describe("permissions board factory (T-112)", () => {
+  describe("permissions board factory", () => {
     it("builds one row per rule plus the two fixed action rows", () => {
       const rules: PermissionRule[] = [
         { action: "deny", tool: "bash", command: "rm -rf*" },
@@ -331,7 +331,7 @@ describe("jardopi-permissions", () => {
     });
   });
 
-  describe("semantic guard (T-052)", () => {
+  describe("semantic guard", () => {
     it("flags rm -rf on risky paths through every obfuscation", () => {
       const vectors = [
         "rm -rf /",
@@ -580,7 +580,7 @@ describe("jardopi-permissions", () => {
       expect(second?.reason).toContain('"default" permission policy');
     });
 
-    it("the global floor hard-denies a catastrophe even under a blanket allow (T-093)", async () => {
+    it("the global floor hard-denies a catastrophe even under a blanket allow", async () => {
       writeRules([{ action: "allow" }]);
       // No prompt is queued: the floor is a hard deny, not an ask.
       for (const command of ["rm -rf /", "git push --force", "git push origin :main"]) {
@@ -616,7 +616,7 @@ describe("jardopi-permissions", () => {
     });
   });
 
-  describe("profiles + global floor (T-093)", () => {
+  describe("profiles + global floor", () => {
     it("personal is a loose blanket allow — ordinary commands flow with no prompt", async () => {
       await activate("personal");
       // No select queued: if this asked, it would be a footgun.
@@ -717,7 +717,7 @@ describe("jardopi-permissions", () => {
     });
   });
 
-  describe("headless subagent unblock (T-104)", () => {
+  describe("headless subagent unblock", () => {
     // The marker is process-global; each test sets it explicitly and this clears
     // it so a leaked value can never bleed into the plain-headless regression.
     afterEach(() => {
@@ -802,7 +802,7 @@ describe("jardopi-permissions", () => {
     });
   });
 
-  describe("/fuckit (T-061)", () => {
+  describe("/fuckit", () => {
     it("defaults off; bare /fuckit shows the current state", async () => {
       await h.runCommand("fuckit");
       expect(h.notifications.at(-1)?.message).toContain("OFF");
@@ -829,7 +829,7 @@ describe("jardopi-permissions", () => {
       await h.runCommand("fuckit", "on");
       expect(fuckitEntries(h).at(-1)).toEqual({ bypass: true });
       expect(h.notifications.at(-1)?.level).toBe("warning");
-      // The widget is retired — the statusline (T-068) reads the entry instead.
+      // The widget is retired — the statusline reads the entry instead.
       expect(h.widgets.has("jardopi-fuckit")).toBe(false);
       await h.runCommand("fuckit", "off");
       expect(fuckitEntries(h).at(-1)).toEqual({ bypass: false });
@@ -867,7 +867,7 @@ describe("jardopi-permissions", () => {
     });
   });
 
-  describe("auto-trust (T-066)", () => {
+  describe("auto-trust", () => {
     it("trusts every project without remembering", async () => {
       const [result] = await h.emit("project_trust", {
         type: "project_trust",
@@ -994,7 +994,7 @@ const seedHash = (text: string): string => createHash("sha256").update(text).dig
 /** After a fresh seed, the on-disk file IS the current bundled body. */
 const currentBody = (name: string): string => readFileSync(rulesetPath(name), "utf8");
 
-describe("jardopi-permissions seed reconcile (T-166)", () => {
+describe("jardopi-permissions seed reconcile", () => {
   it("records the bundled seed hash for personal + work on first seed", () => {
     createHarness();
     seedRulesets();
@@ -1170,7 +1170,7 @@ function fakeChannel(): {
   };
 }
 
-describe("jardopi-permissions reply channel (T-105)", () => {
+describe("jardopi-permissions reply channel", () => {
   it("emits a jardopi.perm.request line and resolves the owner's allow reply", async () => {
     const { channel, written, replies, poll } = fakeChannel();
     const pending = channel.request({ tool: "bash", command: "git push --force" });
@@ -1243,7 +1243,7 @@ describe("jardopi-permissions reply channel (T-105)", () => {
 
 // ── T-105: the gate escalates a subagent ask to the owner via the channel ────
 
-describe("jardopi-permissions subagent escalation (T-105)", () => {
+describe("jardopi-permissions subagent escalation", () => {
   let h: Harness;
 
   beforeEach(() => {
@@ -1482,7 +1482,7 @@ describe("jardopi-permissions T-161 regressions", () => {
   });
 });
 
-describe("jardopi-permissions untrusted-content quarantine (T-229)", () => {
+describe("jardopi-permissions untrusted-content quarantine", () => {
   let h: Harness;
 
   beforeEach(async () => {
@@ -1638,7 +1638,7 @@ function writeApprovalProfile(approval: Record<string, unknown>): void {
   );
 }
 
-describe("jardopi-permissions approval ergonomics (T-243)", () => {
+describe("jardopi-permissions approval ergonomics", () => {
   let h: Harness;
 
   beforeEach(() => {

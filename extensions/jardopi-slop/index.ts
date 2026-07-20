@@ -9,7 +9,7 @@
  *   - command `/slop` — a Convention-A anchored board (`overlay:false`) listing
  *     the flagged items; a text readout in non-UI/subagent contexts.
  *
- * Transcript rendering is an omp-style bordered card (T-134): the header line
+ * Transcript rendering is an omp-style bordered card: the header line
  * carries the scan summary plus the call duration; collapsed, the body shows
  * at most two flagged-item lines and the footer border hints `ctrl+o`, which
  * expands to the full report inside the borders. The content returned to the
@@ -212,7 +212,7 @@ export function renderReportText(report: ScanReport): string {
   return lines.join("\n");
 }
 
-// ── bordered transcript card (T-134) ─────────────────────────────────────────
+// ── bordered transcript card ─────────────────────────────────────────
 //
 // Chat display only — the tool's returned content (what the model reads) is
 // untouched. Header: summary + duration; collapsed body: at most two

@@ -1,6 +1,6 @@
 /**
  * jardopi-plumber — query a huge JSON/CSV/tool-response as SQL, get back only
- * the rows you asked for (T-261).
+ * the rows you asked for.
  *
  * The problem: an API response Jarod works with is 20k lines of heavily nested
  * JSON. Dumping it into context to read three fields is a token bonfire. This

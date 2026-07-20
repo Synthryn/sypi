@@ -33,13 +33,13 @@ describe("jardopi-redact", () => {
     expect(text).toContain("PORT=8080");
     expect(text).not.toContain("AIzaSyA1234567890abcdefghijklmnopqrstu");
     expect(text).not.toContain("hunter2hunter2secret");
-    // Masked values are wrapped in an unambiguous synthetic marker (T-177), so
+    // Masked values are wrapped in an unambiguous synthetic marker, so
     // the model never mistakes a fake for a real literal.
     expect(text).toMatch(/GOOGLE_API_KEY=\[redacted:[^\]]+\]/);
     expect(text).toMatch(/DB_PASSWORD=\[redacted:[^\]]+\]/);
   });
 
-  it("wraps masked values in a [redacted:…] marker and de-swaps the marker at exec time (T-177)", async () => {
+  it("wraps masked values in a [redacted:…] marker and de-swaps the marker at exec time", async () => {
     const masked = await h.emitToolResult({
       toolName: "read",
       toolCallId: "t1",
@@ -160,7 +160,7 @@ describe("jardopi-redact", () => {
     expect(result.content[0]?.text).toBe("const x = 1;\nexport {};");
   });
 
-  it("entropy secondary signal: masks a bare high-entropy secret, spares hex + low-entropy (T-252)", async () => {
+  it("entropy secondary signal: masks a bare high-entropy secret, spares hex + low-entropy", async () => {
     const highEntropy = "aB3dE5fG7hJ9kL1mN2pQ4rS6tU8vW0xYz3A5c7E9"; // ~5.1 bits/char
     const gitSha = "a1b2c3d4e5f6789012345678901234567890abcd"; // 40-hex, ~3.9 bits — git-SHA-safe
     const lowEntropy = "aaaaaaaaaaaaaaaaaaaaaaaaaaa12"; // 29 chars, near-zero entropy
@@ -181,7 +181,7 @@ describe("jardopi-redact", () => {
     expect(text).toContain(lowEntropy);
   });
 
-  it("session secret memory: a value redacted once stays redacted when it recurs later (T-252)", async () => {
+  it("session secret memory: a value redacted once stays redacted when it recurs later", async () => {
     const secret = "swordfish99river"; // low entropy — only the secret-KEY heuristic catches it first
     // 1) Read a secret file: the value is masked via its secret-shaped key...
     const first = await h.emitToolResult({
@@ -208,7 +208,7 @@ describe("jardopi-redact", () => {
     expect(laterText).toContain(firstMarker);
   });
 
-  it("allowlist suppresses known-safe values (exact, pattern, and core-masked) (T-252)", async () => {
+  it("allowlist suppresses known-safe values (exact, pattern, and core-masked)", async () => {
     const safeExact = "aB3dE5fG7hJ9kL1mN2pQ4rS6tU8vW0xYz3A5c7E9"; // would trip entropy
     const safePattern = "K7mP2qR9sT4vW1xY6zA3bC8dE5fG0hJ2"; // would trip entropy; matched by a rule
     const safeCore = "sk-allowlisted1234567890abcd"; // core's sk- pattern masks it → restore path
@@ -234,7 +234,7 @@ describe("jardopi-redact", () => {
     expect(text).toContain("[redacted:");
   });
 
-  it("SecretMemory recalls by hash only (length-gated); Allowlist matches exact + pattern (T-252)", () => {
+  it("SecretMemory recalls by hash only (length-gated); Allowlist matches exact + pattern", () => {
     const memory = new SecretMemory();
     memory.remember("swordfish99river");
     expect(memory.recalls("swordfish99river")).toBe(true);

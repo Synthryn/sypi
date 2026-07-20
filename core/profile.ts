@@ -41,7 +41,7 @@ export interface Profile {
   model?: string;
   /** TUI theme name applied at session start (jardopi-statusline; default "maple"). */
   theme?: string;
-  /** Skill gating (jardopi-skills), same semantics as `extensions` (T-085). */
+  /** Skill gating (jardopi-skills), same semantics as `extensions`. */
   skills?: ToggleGate;
   /** Subagent preset name (jardopi-subagents; overrides the stored preset when set, T-085). */
   subagentPreset?: string;
@@ -58,15 +58,15 @@ export interface Profile {
     maxToolResultChars?: number;
     breakerMaxAttempts?: number;
     breakerWindowMs?: number;
-    /** Segments recovery mode: write per-segment markdown + summary pointers, off by default (T-201). */
+    /** Segments recovery mode: write per-segment markdown + summary pointers, off by default. */
     segments?: boolean;
   };
   /**
    * Memory tunables (jardopi-memory). `reSearch` = post-compaction re-search,
-   * off by default (T-201). `autoCapture` = boundary fact extractor that grows
-   * the store from the transcript via a cheap LLM, off by default (T-199).
+   * off by default. `autoCapture` = boundary fact extractor that grows
+   * the store from the transcript via a cheap LLM, off by default.
    * `dream` = gated consolidation pass that dedupes/reorganizes the grown store,
-   * off by default (T-200).
+   * off by default.
    */
   memory?: {
     reSearch?: boolean;
@@ -95,7 +95,7 @@ export interface Profile {
   /** Prompt-cache break attribution (jardopi-anthropic-billing; off unless explicitly true, T-188). */
   cacheAttribution?: boolean;
   /**
-   * Extension config blocks declared here as the typed source of truth (T-267).
+   * Extension config blocks declared here as the typed source of truth.
    * Every field is optional; an extension may still read its block defensively.
    */
   verify?: {
@@ -241,7 +241,7 @@ const INCLEAN_SCHEMA = Type.Object({
  * extensions reads its block DEFENSIVELY and coerces a mistyped value, so
  * validating them strictly here would let one bad subfield invalidate the whole
  * profile — the opposite of fault isolation. Editor-side validation belongs in a
- * generated `$schema`, not this runtime `Check` (T-267).
+ * generated `$schema`, not this runtime `Check`.
  */
 const PROFILE_BODY_SCHEMA = Type.Object({
   extensions: Type.Optional(GATE_SCHEMA),
@@ -263,7 +263,7 @@ const PROFILE_BODY_SCHEMA = Type.Object({
 });
 
 // ---------------------------------------------------------------------------
-// Defensive per-key config read with warn-on-bad (T-268).
+// Defensive per-key config read with warn-on-bad.
 //
 // Every per-extension block is read DEFENSIVELY (never in the strict Check
 // above), so a mistyped subfield can't invalidate the whole profile. This shared
@@ -377,7 +377,7 @@ export function readExtConfig<T extends object>(
 }
 
 // ---------------------------------------------------------------------------
-// Editor `$schema` (T-268) — a DOCUMENTATION schema, separate from the strict
+// Editor `$schema` — a DOCUMENTATION schema, separate from the strict
 // runtime `PROFILE_BODY_SCHEMA` above. It covers every profile block, including
 // the per-extension ones the strict Check deliberately omits, and is permissive
 // (`additionalProperties: true`, every field optional) so it NEVER rejects a
@@ -531,7 +531,7 @@ export const DEFAULT_PROFILE = "personal";
  * path. A transient read — a file caught mid-write by another session/subagent,
  * or a momentarily unparseable one — returns this instead of an empty `{}`, so a
  * blank state never masquerades as "no active profile" and drives a silent reset
- * to default (T-161). The path key drops the cache when the state home changes
+ * to default. The path key drops the cache when the state home changes
  * (a different PI_CODING_AGENT_DIR, e.g. between tests).
  */
 let lastGoodState: JardopiState | undefined;
@@ -547,7 +547,7 @@ function syncStateCache(path: string): void {
 /**
  * Read `jardopi/state.json`. A genuine first run (absent file) yields the empty
  * state; a transient or corrupt read reuses the last-known-good so the active
- * profile is never silently lost when another process is mid-write (T-161).
+ * profile is never silently lost when another process is mid-write.
  */
 export function readState(): JardopiState {
   const path = statePath();
@@ -567,7 +567,7 @@ export function readState(): JardopiState {
     }
   } catch {
     // Present but unparseable — a partial write caught mid-truncate by another
-    // process. Keep the last good rather than resetting to default (T-161).
+    // process. Keep the last good rather than resetting to default.
   }
   return lastGoodState ?? {};
 }
@@ -576,7 +576,7 @@ export function readState(): JardopiState {
  * Shallow-merge a patch into `jardopi/state.json`, written atomically (temp file
  * + rename) so a concurrent reader — another session or a subagent starting up —
  * never observes a truncated file and mistakes it for "no active profile"
- * (T-161). The in-memory last-known-good is updated in lock-step.
+ *. The in-memory last-known-good is updated in lock-step.
  */
 export function writeState(patch: Partial<JardopiState>): JardopiState {
   stateDir("."); // ensure jardopi home exists
@@ -643,7 +643,7 @@ export function readProfile(name: string): Profile | undefined {
   return undefined;
 }
 
-/** Write a profile file, seeding the editor `$schema` pointer at the top (T-268). */
+/** Write a profile file, seeding the editor `$schema` pointer at the top. */
 export function writeProfile(profile: Profile): void {
   const { name, ...body } = profile;
   // Re-seed the canonical `$schema` first so an editor picks it up; drop any

@@ -1052,7 +1052,7 @@ function fp(overrides: Partial<RequestFingerprint> = {}): RequestFingerprint {
   };
 }
 
-describe("cache-attribution: fingerprint strips cache_control (T-188)", () => {
+describe("cache-attribution: fingerprint strips cache_control", () => {
   it("hashes a system block identically with or without a cache_control breakpoint", () => {
     const withBreak = [
       { type: "text", text: "You are Claude Code.", cache_control: { type: "ephemeral" } },
@@ -1090,7 +1090,7 @@ describe("cache-attribution: fingerprint strips cache_control (T-188)", () => {
   });
 });
 
-describe("cache-attribution: diffCause names the miss (T-188)", () => {
+describe("cache-attribution: diffCause names the miss", () => {
   it("first turn has no prior fingerprint", () => {
     expect(diffCause(undefined, fp(), usage(0, 100))).toBe("first-turn");
   });
@@ -1140,7 +1140,7 @@ describe("cache-attribution: diffCause names the miss (T-188)", () => {
   });
 });
 
-describe("cache-attribution: dollars come from real usage (T-188)", () => {
+describe("cache-attribution: dollars come from real usage", () => {
   it("values savings at the (input - cacheRead) gap and loss at the cacheWrite premium", () => {
     const d = cacheDollars(usage(1_000_000, 1_000_000), COST);
     expect(d.savedUsd).toBeCloseTo(4.5, 10);
@@ -1154,7 +1154,7 @@ describe("cache-attribution: dollars come from real usage (T-188)", () => {
   });
 });
 
-describe("cache-attribution: tracker + line (T-188)", () => {
+describe("cache-attribution: tracker + line", () => {
   it("remembers the previous turn per key: first-turn then cache-hit", () => {
     const tracker = new CacheAttributionTracker();
     const sample: AttributionSample = {
@@ -1203,7 +1203,7 @@ describe("cache-attribution: tracker + line (T-188)", () => {
   });
 });
 
-describe("cache-attribution: profile gate + stream wiring (T-188)", () => {
+describe("cache-attribution: profile gate + stream wiring", () => {
   const context: Context = {
     systemPrompt: "You are Pi, a coding agent.",
     messages: [{ role: "user", content: "hello", timestamp: 0 }],

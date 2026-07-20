@@ -1,5 +1,5 @@
 /**
- * jardopi-toolresult/readcache — the re-read dedup transform (T-214).
+ * jardopi-toolresult/readcache — the re-read dedup transform.
  *
  * A model that re-`read`s a file it already read this session pays the full token
  * cost for content already in context. This transform keeps a session-scoped

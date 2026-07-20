@@ -1,5 +1,5 @@
 /**
- * Defensive per-key config read + doc `$schema` (T-268).
+ * Defensive per-key config read + doc `$schema`.
  *
  * Covers the two foundation pieces T-269..T-278 build on: `readExtConfig`
  * (bad value → default + warn-once, good value honored, never throws) and the

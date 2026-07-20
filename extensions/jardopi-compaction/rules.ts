@@ -1,5 +1,5 @@
 /**
- * jardopi-compaction — per-model threshold rule engine (T-190).
+ * jardopi-compaction — per-model threshold rule engine.
  *
  * A first-match-by-type list (exact modelId → regex → version-bounds); each
  * matched rule sets an absolute-token AND/OR fractional-window cut point. The

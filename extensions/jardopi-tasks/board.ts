@@ -1,5 +1,5 @@
 /**
- * jardopi-tasks/board — the `/board` themed Kanban (T-209).
+ * jardopi-tasks/board — the `/board` themed Kanban.
  *
  * A read-only terminal Kanban computed from the markdown store: one column per
  * configured status, one compact card per visible task (blocked tasks are held

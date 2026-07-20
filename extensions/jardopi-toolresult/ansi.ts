@@ -1,5 +1,5 @@
 /**
- * jardopi-toolresult/ansi — deterministic ANSI / progress-noise scrub (T-213).
+ * jardopi-toolresult/ansi — deterministic ANSI / progress-noise scrub.
  *
  * rtk's SHELL_CONTROL only cleans output that flows through the rtk path; a
  * plain `bash` tool result (piped output, a NORTK command) still arrives carrying

@@ -1,6 +1,6 @@
 /**
  * jardopi-notify/secrets — the ntfy bearer token in the OS keyring, never the
- * profile JSON (T-276).
+ * profile JSON.
  *
  * The token is a secret, so it lives in the platform credential store via
  * @napi-rs/keyring (bindings to keyring-rs): one code path across macOS Keychain,

@@ -64,7 +64,7 @@ import { clearLearned, loadLearnedDenies, recordDenial } from "./learned.ts";
 /**
  * How long a subagent child waits on an escalated ask before failing closed
  * (deny). Short enough to not strand the child's tool loop, long enough for the
- * owner to answer a live prompt — a couple of minutes (T-105).
+ * owner to answer a live prompt — a couple of minutes.
  */
 const PERM_TIMEOUT_MS = 120_000;
 
@@ -78,7 +78,7 @@ function isReadOnlyTool(tool: string): boolean {
 
 /**
  * The live reply channel, present only inside a subagent child whose parent set
- * up a reply dir (T-105). `undefined` in a normal session, a plain headless
+ * up a reply dir. `undefined` in a normal session, a plain headless
  * `pi -p`, or a subagent with no reply dir — so those paths are untouched and the
  * T-104 fallback stands.
  */
@@ -163,7 +163,7 @@ export function decideCommand(
 }
 
 // ---------------------------------------------------------------------------
-// Untrusted-content quarantine (T-229) — prompt-injection / lethal-trifecta
+// Untrusted-content quarantine — prompt-injection / lethal-trifecta
 // defense. Once a session ingests web/MCP content, the SPECIFIC high-risk
 // egress actions are gated until the human re-arms; reads/edits/local commands
 // stay untouched (a targeted exfil floor, not a session lockdown).
@@ -296,7 +296,7 @@ export function quarantineReason(egress: string, source: string | undefined): st
 }
 
 // ---------------------------------------------------------------------------
-// Approval ergonomics (T-243) — posture presets + autoApprove globs. These only
+// Approval ergonomics — posture presets + autoApprove globs. These only
 // ever fast-path the SAFE, ordinarily-approved majority; every dangerous channel
 // (the catastrophic floor, the T-229 quarantine, learned denies) sits ABOVE
 // them and is unchanged. Auto-approve can never wave a floor op through.
@@ -443,7 +443,7 @@ function autoApproveAsk(
   return false;
 }
 
-/** Model-facing block text for a learned deny (T-243): a remembered user
+/** Model-facing block text for a learned deny: a remembered user
  *  decision, phrased so the model routes to the human instead of retrying. */
 function learnedDenyReason(query: PermissionQuery): string {
   return (
@@ -651,7 +651,7 @@ function reconcileOldSeeds(): string[] {
     // decides (known-old bundled version → adopt, genuine user edit → leave
     // silently, L3). Emitting a "left untouched" notice here would fire every
     // session for any post-pre-T-093 file (including one the reconcile then
-    // adopts), so this branch stays silent (T-166).
+    // adopts), so this branch stays silent.
     if (readFileSync(path, "utf8") === old) writeFileSync(path, seedBody(next));
   }
   for (const name of ["readonly", "default", "git"] as const) {
@@ -680,7 +680,7 @@ function sha256(text: string): string {
 }
 
 /**
- * Seed-hash sidecar (T-166): `<name>.jsonl` → sha256 of the bundled body that
+ * Seed-hash sidecar: `<name>.jsonl` → sha256 of the bundled body that
  * ruleset file was seeded from. Lives next to the ruleset files so an untouched
  * file can be tracked against later bundle changes.
  */
@@ -705,7 +705,7 @@ function readSeedHashes(): Record<string, string> {
 }
 
 /**
- * Known prior bundled seed-body hashes per ruleset name (T-166). A pre-existing
+ * Known prior bundled seed-body hashes per ruleset name. A pre-existing
  * install carrying no sidecar whose ruleset file hashes to one of these is
  * provably an OLD bundled seed the user never edited, so `seedRulesets()` adopts
  * the current bundle for it on the very first run — the security point of this
@@ -721,10 +721,10 @@ export const PRIOR_SEED_HASHES: Readonly<Record<string, readonly string[]>> = {
 
 /**
  * Sidecar sentinel marking a ruleset as USER-EDITED: a bundle update must never
- * auto-overwrite it (T-166). Not a valid sha256 (64 hex chars), so it can never
+ * auto-overwrite it. Not a valid sha256 (64 hex chars), so it can never
  * collide with a real recorded hash. Recorded when a pre-sidecar install carries
  * content we cannot prove is a bundled seed — we assume the owner's custom rules
- * and freeze the file. The escape hatch is an explicit /profile reset (T-169) or
+ * and freeze the file. The escape hatch is an explicit /profile reset or
  * deleting the file (which re-seeds fresh).
  */
 export const EDITED_SENTINEL = "edited";
@@ -791,11 +791,11 @@ export function seedRulesets(): string[] {
 }
 
 export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptions): void {
-  // The subagent reply channel (T-105): injected in tests, else auto-detected
+  // The subagent reply channel: injected in tests, else auto-detected
   // from the channel env marker + reply dir. Present ⇒ this process is a subagent
   // child that can escalate an ask to its owner instead of self-deciding headless.
   const channel = options?.channel ?? autoChannel();
-  // /fuckit — session-scoped TOTAL bypass. Always starts off (T-061); the entry
+  // /fuckit — session-scoped TOTAL bypass. Always starts off; the entry
   // write only exposes the state to other extensions (the statusline reads it).
   let bypass = false;
 
@@ -803,7 +803,7 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
     pi.appendEntry(FUCKIT_ENTRY, { bypass } satisfies FuckitEntry);
   };
 
-  // Untrusted-content quarantine (T-229). Session-scoped, in-process source of
+  // Untrusted-content quarantine. Session-scoped, in-process source of
   // truth; the entry mirror exposes it to observers. Always starts clean — a
   // fresh session hasn't ingested untrusted content yet (reset in session_start).
   let tainted = false;
@@ -832,7 +832,7 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
     // real cause (no UI / dangerous command) rather than a phantom rule.
     const commands = query.command !== undefined ? normalize(query.command) : [];
 
-    // Untrusted-content quarantine (T-229): once this session ingested web/MCP
+    // Untrusted-content quarantine: once this session ingested web/MCP
     // content, the SPECIFIC high-risk egress actions (push, network send,
     // external MCP send) are gated until the human re-arms via `/permissions
     // rearm`. Sits above the ruleset so a blanket allow (personal profile)
@@ -845,7 +845,7 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
       }
     }
 
-    // Learned denies (T-243): an action the user has denied repeatedly is a
+    // Learned denies: an action the user has denied repeatedly is a
     // standing DENY here — fail-safe, ABOVE the ruleset and the approval
     // fast-path, so a learned rule can only ever make a decision MORE
     // restrictive (never an auto-approve). Bash goes through the same semantic
@@ -865,7 +865,7 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
         : { decision: evaluate(rules, query) };
 
     if (decision === "allow") {
-      // Global catastrophic floor (T-093): no ruleset — not even a blanket
+      // Global catastrophic floor: no ruleset — not even a blanket
       // allow — may wave a disaster through. The semantic guard runs on every
       // bash allow regardless of profile; a hit is a hard deny.
       if (query.command !== undefined) {
@@ -876,7 +876,7 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
     }
     if (decision === "deny") {
       // Model-facing deny text. The old phrasing ("blocked by …") read as an
-      // obstacle, so the model retried variants to route around it (T-171). This
+      // obstacle, so the model retried variants to route around it. This
       // states plainly that the block is a deliberate user policy and that
       // retrying/rephrasing/chaining is futile, redirecting to the user instead.
       const matched =
@@ -897,7 +897,7 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
     // with a clear reason; explicit rules above never reach this point.
     const hits = query.command !== undefined ? runGuard(commands, loadGuardConfig(ruleset)) : [];
 
-    // Approval fast-path (T-243): the active posture + autoApprove globs collapse
+    // Approval fast-path: the active posture + autoApprove globs collapse
     // the ordinarily-approved majority (in-cwd edits, and under autopilot local
     // non-egress commands). It is gated on a CLEAN ask-level guard (a flagged
     // command still prompts) AND runs the SAME catastrophic floor the allow
@@ -933,7 +933,7 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
     // is the interactive twin of the subagent read collapse above. Without it, a
     // ruleset that merely defaults to "ask" (empty, or resolved to a profile
     // whose ruleset is missing/unmapped) makes plain ls/find/grep/read prompt
-    // every time (T-161). Explicit allow/deny already returned earlier, so this
+    // every time. Explicit allow/deny already returned earlier, so this
     // only ever short-circuits an unmatched ask on a harmless read.
     if (hits.length === 0 && isReadOnlyTool(query.tool)) return undefined;
     const title =
@@ -955,7 +955,7 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
       return { block: true, reason: "denied and remembered" };
     }
     if (choice === "allow once") return undefined;
-    // "deny once" is an explicit human denial → feed denial-learns (T-243). A
+    // "deny once" is an explicit human denial → feed denial-learns. A
     // repeated identical denial compiles into a standing learned deny so the gate
     // stops asking (fail-safe: it can only ever DENY). A cancel/dismiss (choice
     // === undefined) is NOT a denial and is not counted.
@@ -1041,7 +1041,7 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
     }
     bypass = false;
     persistBypass();
-    // Quarantine is session-scoped too: a fresh session starts clean (T-229).
+    // Quarantine is session-scoped too: a fresh session starts clean.
     tainted = false;
     taintSource = undefined;
     persistTaint();
@@ -1075,7 +1075,7 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
         return;
       }
       const ruleset = activeRuleset(c.cwd);
-      // `/permissions forget` — the escape hatch for denial-learns (T-243): drop
+      // `/permissions forget` — the escape hatch for denial-learns: drop
       // every learned deny for the active ruleset so a wrongly-learned action is
       // asked again. Deny-only state, so clearing it can only RELAX, never widen.
       if (sub === "forget") {
@@ -1130,7 +1130,7 @@ function headlessReason(hits: readonly GuardHit[]): string {
   return `denied (no interactive UI): dangerous command — ${danger.reason} [${danger.id}]`;
 }
 
-/** Sentinel row values for the board's two fixed action rows (T-112). */
+/** Sentinel row values for the board's two fixed action rows. */
 export const ADD_ROW = "__add__";
 export const SWITCH_ROW = "__switch__";
 
@@ -1152,7 +1152,7 @@ export function buildPermissionsRows(rules: readonly PermissionRule[]): SelectIt
   ];
 }
 
-/** Switch-picker rows: one per ruleset, the active one marked with a `*` (T-112). */
+/** Switch-picker rows: one per ruleset, the active one marked with a `*`. */
 export function buildRulesetSwitchRows(names: readonly string[], current: string): SelectItem[] {
   return names.map((name) => ({
     value: name,
@@ -1216,7 +1216,7 @@ function notifyRuleset(c: CommandCtx, ruleset: string): void {
 }
 
 /**
- * Interactive view/edit loop over one ruleset — a Convention-A board (T-112):
+ * Interactive view/edit loop over one ruleset — a Convention-A board:
  * an anchored `SelectList` of rule rows plus the two fixed action rows. Enter
  * on a rule row drills into its edit sub-flow; the action rows run add/switch;
  * Esc (`chosen === undefined`) closes the board. Same control flow as the old

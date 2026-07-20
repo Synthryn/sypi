@@ -1,5 +1,5 @@
 /**
- * Glyph policy, enforced (T-099).
+ * Glyph policy, enforced.
  *
  * The rule: icons rendered in the terminal are **Nerd Font glyphs only** — no
  * emoji, no dingbats, no geometric shapes. The user runs an NF-patched

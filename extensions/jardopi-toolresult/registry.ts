@@ -1,5 +1,5 @@
 /**
- * jardopi-toolresult/registry — the condenser registry (T-213).
+ * jardopi-toolresult/registry — the condenser registry.
  *
  * One `tool_result` hook, N transforms. Each transform declares a `match`
  * predicate (usually a tool name and/or a size gate) and a pure `run` that
@@ -30,7 +30,7 @@ export interface TransformState {
   readonly tokens: number;
   /**
    * The originating tool call's input (e.g. `read`'s `{ path }`). Carried so a
-   * transform can key on it — file-skeleton and read-cache (T-214) need the path.
+   * transform can key on it — file-skeleton and read-cache need the path.
    * Frozen at pass start; a transform must not mutate it.
    */
   readonly input: Readonly<Record<string, unknown>>;
@@ -106,7 +106,7 @@ export function condense(
 ): CondenseOutcome {
   // A result already bearing an unfold marker was condensed on a prior pass;
   // re-condensing would stash a duplicate original and overwrite the marker's id
-  // (T-216). Leave a marked block exactly as-is — the pass is idempotent.
+  //. Leave a marked block exactly as-is — the pass is idempotent.
   if (hasUnfoldMarker(input.text)) {
     return { text: input.text, changed: false, lossy: false, notes: [] };
   }

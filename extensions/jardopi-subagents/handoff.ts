@@ -1,5 +1,5 @@
 /**
- * jardopi-subagents/handoff — typed structured child→parent handoff (T-189).
+ * jardopi-subagents/handoff — typed structured child→parent handoff.
  *
  * A child's final assistant text is freeform by default. When the child emits a
  * fenced ```json block matching `HandoffV1`, the parent parses it into a machine

@@ -1,6 +1,6 @@
 /**
  * jardopi-verify/brief — the incident brief assembled when the discovered gate
- * goes red (T-241).
+ * goes red.
  *
  * Compact by construction. On a failure the agent gets three things and no more:
  *   • the failing output, tail-capped (the error usually lives at the end);

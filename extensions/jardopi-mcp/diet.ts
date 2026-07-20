@@ -1,5 +1,5 @@
 /**
- * jardopi-mcp/diet — the resource_link diet for oversized MCP results (T-254).
+ * jardopi-mcp/diet — the resource_link diet for oversized MCP results.
  *
  * An MCP `tools/call` can hand back a wall of JSON (a whole issue tree, a page of
  * rows) that costs thousands of tokens to inline. This trims it on the MCP surface:

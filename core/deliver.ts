@@ -1,5 +1,5 @@
 /**
- * jardopi-core/deliver — fail-closed user-message delivery (T-191).
+ * jardopi-core/deliver — fail-closed user-message delivery.
  *
  * `pi.sendUserMessage` is fire-and-forget. While the agent is streaming the host
  * QUEUES the message, but a drop is silent — an injected turn can vanish with no
@@ -9,7 +9,7 @@
  * is ever "pending"), so we deliver and return without polling.
  *
  * Shared primitive (the ticket's "shared jardopi-core helper if both call sites
- * converge"): `jardopi-queue` (T-195) is the first real consumer; any extension
+ * converge"): `jardopi-queue` is the first real consumer; any extension
  * that injects a turn via `sendUserMessage` should route through here so delivery
  * stays fail-closed.
  */

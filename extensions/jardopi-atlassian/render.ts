@@ -1,6 +1,6 @@
 /**
  * jardopi-atlassian/render — compact bordered card for the `atlassian` tool
- * (T-173). Two states, mirroring the built-in tools' omp-style frame
+ *. Two states, mirroring the built-in tools' omp-style frame
  * (jardopi-tools T-134) but self-contained: L1 forbids importing that sibling,
  * so the frame is rebuilt here on core's width helpers.
  *
@@ -11,7 +11,7 @@
  * The collapsed card shows a one-line summary in the header plus the first few
  * result lines; the full (already-compacted, bounded — see api.ts) payload sits
  * behind ctrl+o. This keeps the raw result OUT of the chat body: the model gets
- * bounded text, the user gets a card, and nothing gets regurgitated (T-173).
+ * bounded text, the user gets a card, and nothing gets regurgitated.
  */
 import type { ThemeColor } from "@earendil-works/pi-coding-agent";
 import type { Component } from "@earendil-works/pi-tui";
@@ -37,7 +37,7 @@ const COLLAPSED_LINES = 3;
  * omp-style rounded card. `header` arrives pre-coloured; borders and the footer
  * `hint` render dim. Every line is built to exactly `width` columns — the hint
  * drops and the header truncates when width runs out — so a border can never
- * wrap. Copied minimal from jardopi-tools' frameCard (T-134); L1 forbids the
+ * wrap. Copied minimal from jardopi-tools' frameCard; L1 forbids the
  * import.
  */
 export function frameCard(

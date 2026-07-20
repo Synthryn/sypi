@@ -1,5 +1,5 @@
 /**
- * Task-format parity guard (T-267).
+ * Task-format parity guard.
  *
  * jardopi-plan and jardopi-tasks both write task files in ordna's frontmatter
  * format, but L1 forbids one extension importing the other, so jardopi-plan
@@ -32,7 +32,7 @@ function tasksEquivalent(id: string, title: string, status: string, today: strin
   });
 }
 
-describe("plan <-> tasks task-format parity (T-267)", () => {
+describe("plan <-> tasks task-format parity", () => {
   const today = "2026-07-20";
   const cases: Array<{ label: string; id: string; title: string; status: string }> = [
     { label: "plain title", id: "T-001", title: "Add the reconciler", status: "todo" },

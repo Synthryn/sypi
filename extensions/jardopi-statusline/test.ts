@@ -147,7 +147,7 @@ describe("jardopi-statusline pure rendering", () => {
     expect(formatElapsed(Number.NaN)).toBe("<1m");
   });
 
-  it("holds the last tok/s for the window after streaming stops, then drops it (T-170)", () => {
+  it("holds the last tok/s for the window after streaming stops, then drops it", () => {
     const hold = createTpsHold(10_000);
     // a live rate is echoed and remembered
     expect(hold.value(412, 1_000)).toBe(412);
@@ -159,7 +159,7 @@ describe("jardopi-statusline pure rendering", () => {
     expect(hold.value(undefined, 20_000)).toBeUndefined();
   });
 
-  it("re-arms the hold window on a fresh live sample (T-170)", () => {
+  it("re-arms the hold window on a fresh live sample", () => {
     const hold = createTpsHold(10_000);
     hold.value(100, 1_000);
     expect(hold.value(undefined, 5_000)).toBe(100); // held from the t=1s sample
@@ -231,7 +231,7 @@ describe("jardopi-statusline pure rendering", () => {
     sys: { cpuPercent: 12, memPercent: 50, memUsedBytes: 16 * GIB, memTotalBytes: 32 * GIB },
   };
 
-  it("builds the two-line segmented HUD (T-135): hard cells on line 1, soft groups on line 2", () => {
+  it("builds the two-line segmented HUD: hard cells on line 1, soft groups on line 2", () => {
     const lines = texts(renderHud(base, NOW, 240));
     expect(lines).toHaveLength(2);
     // line 1 — hard cells: model ▏ ctx ▏ branch ▏ profile
@@ -397,7 +397,7 @@ describe("jardopi-statusline pure rendering", () => {
     expect(err[0]).toContain("«error:ctx 91%»");
   });
 
-  it("renders the active-agent span (T-086) only when present", () => {
+  it("renders the active-agent span only when present", () => {
     const painted = paint(renderHud({ ...base, activeAgent: "reviewer" }, NOW, 240), markerStyle);
     expect(painted[0]).toContain(`«accent:${ICONS.agent} reviewer»`);
     // T-090: any selected agent renders, including the neutral `general`.
@@ -407,7 +407,7 @@ describe("jardopi-statusline pure rendering", () => {
     expect(paint(renderHud(base, NOW, 240), markerStyle)[0]).not.toContain(ICONS.agent);
   });
 
-  it("labels the working indicator with a live tool verb (T-137)", () => {
+  it("labels the working indicator with a live tool verb", () => {
     expect(toolLabel("read", { path: "/x/manager.ts" })).toBe("Reading manager.ts");
     expect(toolLabel("edit", { path: "a/b.ts" })).toBe("Editing b.ts");
     expect(toolLabel("mystery", {})).toBe("mystery");
@@ -422,7 +422,7 @@ describe("jardopi-statusline pure rendering", () => {
 
   // ── T-237 enhancement pack ────────────────────────────────────────────────
 
-  it("thresholdColor maps a percent against tunable warn/critical (T-237)", () => {
+  it("thresholdColor maps a percent against tunable warn/critical", () => {
     const t = { warn: 70, critical: 90 };
     expect(thresholdColor(50, t)).toBe("success");
     expect(thresholdColor(70, t)).toBe("warning");
@@ -435,14 +435,14 @@ describe("jardopi-statusline pure rendering", () => {
     expect(thresholdColor(74, DEFAULT_USAGE_THRESHOLDS)).toBe(usageColor(74));
   });
 
-  it("formatLatency scales ms → s → m s (T-237)", () => {
+  it("formatLatency scales ms → s → m s", () => {
     expect(formatLatency(420)).toBe("420ms");
     expect(formatLatency(3200)).toBe("3.2s");
     expect(formatLatency(63_000)).toBe("1m03s");
     expect(formatLatency(-5)).toBe("0ms");
   });
 
-  it("usagePeak is the max utilization across all provider windows (T-237)", () => {
+  it("usagePeak is the max utilization across all provider windows", () => {
     expect(
       usagePeak([
         { usage: usage(42, 18) },
@@ -474,7 +474,7 @@ describe("jardopi-statusline pure rendering", () => {
     expect(one.join("")).not.toContain("hunter2");
   });
 
-  it("extractFollow surfaces basename[:line] only — never a full path or secrets (T-237)", () => {
+  it("extractFollow surfaces basename[:line] only — never a full path or secrets", () => {
     expect(extractFollow({ path: "/repo/src/manager.ts", offset: 42 })).toBe("manager.ts:42");
     expect(extractFollow({ file_path: "a/b/config.json" })).toBe("config.json");
     expect(extractFollow({ path: "/x/f.ts", start_line: 7 })).toBe("f.ts:7");
@@ -483,7 +483,7 @@ describe("jardopi-statusline pure rendering", () => {
     expect(extractFollow({})).toBeUndefined();
   });
 
-  it("readStatuslineSettings parses toggles + thresholds defensively (T-237)", () => {
+  it("readStatuslineSettings parses toggles + thresholds defensively", () => {
     expect(defaultStatuslineSettings()).toEqual({
       latency: false,
       usageLimit: false,
@@ -544,7 +544,7 @@ describe("jardopi-statusline pure rendering", () => {
     expect(off[0]).not.toContain(`ctx ${bar(37)}`);
   });
 
-  it("the egress ledger omits the flag when the latest host is already seen (T-237)", () => {
+  it("the egress ledger omits the flag when the latest host is already seen", () => {
     const flagged = texts(
       renderHud({ ...base, egress: { count: 2, newHost: "new.host" } }, NOW, 400),
     );
@@ -554,7 +554,7 @@ describe("jardopi-statusline pure rendering", () => {
     expect(quiet[1]).not.toContain("!");
   });
 
-  it("per-segment thresholds drive the pill + meter color so a night profile runs quieter (T-237)", () => {
+  it("per-segment thresholds drive the pill + meter color so a night profile runs quieter", () => {
     const loud: HudState = {
       ...base,
       contextPercent: 82,
@@ -594,7 +594,7 @@ describe("jardopi-statusline session-entry contracts", () => {
     expect(parseShortstat("")).toBeUndefined();
   });
 
-  it("reads the latest /fuckit bypass state (T-066)", () => {
+  it("reads the latest /fuckit bypass state", () => {
     expect(
       readFuckit([{ type: "custom", customType: "jardopi.fuckit", data: { bypass: true } }]),
     ).toBe(true);
@@ -607,14 +607,14 @@ describe("jardopi-statusline session-entry contracts", () => {
     expect(readFuckit([])).toBe(false);
   });
 
-  it("reads the ultracode on flag (T-079)", () => {
+  it("reads the ultracode on flag", () => {
     expect(
       readUltracode([{ type: "custom", customType: "jardopi.ultracode", data: { on: true } }]),
     ).toBe(true);
     expect(readUltracode([])).toBe(false);
   });
 
-  it("reads the active agent name (T-086), latest entry wins, absent = undefined", () => {
+  it("reads the active agent name, latest entry wins, absent = undefined", () => {
     expect(
       readActiveAgent([
         { type: "custom", customType: "jardopi.subagents.active", data: { name: "reviewer" } },
@@ -629,7 +629,7 @@ describe("jardopi-statusline session-entry contracts", () => {
     ).toBeUndefined();
   });
 
-  it("reads subagent tok/s (per-second, from the 10s window), omitting zero/stale/completion (T-067)", () => {
+  it("reads subagent tok/s (per-second, from the 10s window), omitting zero/stale/completion", () => {
     // tokensLast10s counts a 10s window → displayed rate is value / 10.
     expect(
       readSubagentTps(
@@ -683,7 +683,7 @@ describe("jardopi-statusline session-entry contracts", () => {
     ).toBeUndefined();
   });
 
-  it("reads the live subagent count, dropping stale heartbeats (T-137)", () => {
+  it("reads the live subagent count, dropping stale heartbeats", () => {
     expect(
       readSubagentActive(
         [
@@ -1170,7 +1170,7 @@ describe("jardopi-statusline extension wiring", () => {
     expect(lines[0]).toContain(`${ICONS.agent} 2 agents»`);
   });
 
-  it("installs an amber-pulse working indicator with theme-token frames (T-137)", async () => {
+  it("installs an amber-pulse working indicator with theme-token frames", async () => {
     const world = makeWorld();
     statusline(world.pi as Parameters<typeof statusline>[0]);
     await world.emit("session_start", { type: "session_start", reason: "startup" });
@@ -1185,7 +1185,7 @@ describe("jardopi-statusline extension wiring", () => {
     expect(world.indicators[0]?.intervalMs).toBeGreaterThan(0);
   });
 
-  it("streams a live working message per tool, ticks elapsed, resets on turn end (T-137)", async () => {
+  it("streams a live working message per tool, ticks elapsed, resets on turn end", async () => {
     const world = makeWorld();
     statusline(world.pi as Parameters<typeof statusline>[0]);
     await world.emit("session_start", { type: "session_start", reason: "startup" });
@@ -1266,7 +1266,7 @@ describe("jardopi-statusline extension wiring", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it("shows the windowed burst rate on message_update, not the turn average (T-131)", async () => {
+  it("shows the windowed burst rate on message_update, not the turn average", async () => {
     const world = makeWorld();
     statusline(world.pi as Parameters<typeof statusline>[0]);
     await world.emit("session_start", { type: "session_start", reason: "startup" });
@@ -1347,7 +1347,7 @@ describe("jardopi-statusline extension wiring", () => {
     expect(readFileSync(second, "utf8")).toBe(stampBefore);
   });
 
-  // ── editable maple theme copy (T-116) ─────────────────────────────────────
+  // ── editable maple theme copy ─────────────────────────────────────
 
   it("session_start seeds a user-editable jardopi/themes/maple.json AND the Pi-native mirror", async () => {
     const world = makeWorld();
@@ -1402,7 +1402,7 @@ describe("jardopi-statusline extension wiring", () => {
 
   // ── T-237 enhancement pack wiring ─────────────────────────────────────────
 
-  it("shows last-turn latency when the profile enables it (T-237)", async () => {
+  it("shows last-turn latency when the profile enables it", async () => {
     const world = makeWorld();
     activateStatuslineProfile({ latency: true });
     statusline(world.pi as Parameters<typeof statusline>[0]);
@@ -1418,7 +1418,7 @@ describe("jardopi-statusline extension wiring", () => {
     expect(lines[1]).toContain(`${ICONS.latency} 3.2s`);
   });
 
-  it("follows the file:line the agent is touching when enabled (T-237)", async () => {
+  it("follows the file:line the agent is touching when enabled", async () => {
     const world = makeWorld();
     activateStatuslineProfile({ follow: true });
     statusline(world.pi as Parameters<typeof statusline>[0]);
@@ -1434,7 +1434,7 @@ describe("jardopi-statusline extension wiring", () => {
     expect(lines[0]).toContain(`${ICONS.follow} manager.ts:42`);
   });
 
-  it("tracks egress hosts and flags a first-seen one, no enforcement (T-237)", async () => {
+  it("tracks egress hosts and flags a first-seen one, no enforcement", async () => {
     const world = makeWorld();
     activateStatuslineProfile({ egress: true });
     statusline(world.pi as Parameters<typeof statusline>[0]);
@@ -1466,7 +1466,7 @@ describe("jardopi-statusline extension wiring", () => {
     expect(line).toContain("!example.com");
   });
 
-  it("a multi-host call flags the FIRST newly-seen host, not the last iterated (T-237)", async () => {
+  it("a multi-host call flags the FIRST newly-seen host, not the last iterated", async () => {
     const world = makeWorld();
     activateStatuslineProfile({ egress: true });
     statusline(world.pi as Parameters<typeof statusline>[0]);
@@ -1503,7 +1503,7 @@ describe("jardopi-statusline extension wiring", () => {
     expect(line).not.toContain("!gamma.example.com");
   });
 
-  it("renders the context cell as a fill meter when enabled (T-237)", async () => {
+  it("renders the context cell as a fill meter when enabled", async () => {
     const world = makeWorld();
     activateStatuslineProfile({ contextMeter: true });
     statusline(world.pi as Parameters<typeof statusline>[0]);
@@ -1559,7 +1559,7 @@ function feed(
 
 const noCap = (): undefined => undefined;
 
-describe("tempo ledger (T-192)", () => {
+describe("tempo ledger", () => {
   it("primary branch: ≥5 stall-free updates yield pure gen speed", () => {
     const ledger = new TempoLedger();
     // 5 updates, 10 tokens each 100ms apart → 400ms window, 40 tokens → 100 tok/s.
@@ -1659,7 +1659,7 @@ describe("tempo ledger (T-192)", () => {
 
 // ── T-194: session token counter + cache-hit-rate ───────────────────────────
 
-describe("session counter + cache-hit (T-194)", () => {
+describe("session counter + cache-hit", () => {
   const totals: SessionTotals = { input: 100, output: 40, cacheRead: 300, cacheWrite: 100 };
 
   it("computes CH% = cacheRead / (input + cacheRead + cacheWrite)", () => {

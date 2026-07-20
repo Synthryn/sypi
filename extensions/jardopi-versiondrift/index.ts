@@ -1,5 +1,5 @@
 /**
- * jardopi-versiondrift — make Pi host-version drift VISIBLE (T-235).
+ * jardopi-versiondrift — make Pi host-version drift VISIBLE.
  *
  * Pi versions differ across machines, and a named import of an export a given Pi
  * lacks silently becomes `undefined` under jiti — a jardopi extension's call

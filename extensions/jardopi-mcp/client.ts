@@ -46,7 +46,7 @@ export interface McpToolDefinition {
   description?: string;
   /** JSON Schema for the tool's arguments (surfaced to the model verbatim). */
   inputSchema?: unknown;
-  /** JSON Schema the server declares its structured output conforms to (T-255). */
+  /** JSON Schema the server declares its structured output conforms to. */
   outputSchema?: unknown;
 }
 
@@ -61,7 +61,7 @@ export interface McpContentBlock {
 export interface McpToolCallResult {
   content: McpContentBlock[];
   isError: boolean;
-  /** The server's structured output, validated against `outputSchema` (T-255). */
+  /** The server's structured output, validated against `outputSchema`. */
   structuredContent?: unknown;
 }
 
@@ -295,7 +295,7 @@ export interface HttpTransportConfig {
    * Read afresh for every request so a token rotated mid-session is picked up.
    * Omit for an unauthenticated server. Never logged by this transport. This is
    * the UNBOUND path: the token is presented as-is. Prefer `getBoundToken` for an
-   * audience-checked bearer (T-256).
+   * audience-checked bearer.
    */
   getToken?: () => string | undefined;
   /**
@@ -318,7 +318,7 @@ export interface HttpTransportConfig {
    * the check for an origin-audienced token and WITHHOLD the bearer — a 401,
    * never a leak. That path-preserving default is intentionally strict: it errs
    * toward withholding, so pass the exact audience the grant was issued for.
-   * Dormant today — prod wires MCP over stdio, not this HTTP path (T-256).
+   * Dormant today — prod wires MCP over stdio, not this HTTP path.
    */
   resource?: string;
   fetchImpl?: typeof fetch;

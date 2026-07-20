@@ -1,6 +1,6 @@
 # jardopi-tasks
 
-Native markdown task store, in-pi (T-209) — repo-agnostic, so orchestration features work in any repo without adopting [ordna](https://github.com/FreHilm/ordna). One `tasks` tool (`op: list|show|create|move|assign|commit|reconcile`) plus two commands: `/tasks` (the action board + flag grammar) and `/board` (a themed read-only Kanban).
+Native markdown task store, in-pi — repo-agnostic, so orchestration features work in any repo without adopting [ordna](https://github.com/FreHilm/ordna). One `tasks` tool (`op: list|show|create|move|assign|commit|reconcile`) plus two commands: `/tasks` (the action board + flag grammar) and `/board` (a themed read-only Kanban).
 
 **Store detection (`store.ts`), per repo, never forced into the tree (L3):**
 

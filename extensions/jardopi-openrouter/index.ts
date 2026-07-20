@@ -18,7 +18,7 @@
  * fetched from OpenRouter's public providers endpoint, cached locally). L2 — no
  * tool, one command.
  *
- * Storage (T-273): pins are one config surface — `profile.openrouter.pins` in
+ * Storage: pins are one config surface — `profile.openrouter.pins` in
  * the active profile. The read is profile-first via `readExtConfig`; the legacy
  * side file `~/.pi/agent/jardopi/openrouter/routing.json` is a one-time migration
  * source and the fallback store when the profile can't be written. There is no
@@ -52,7 +52,7 @@ import {
 
 // ── pins store (model id → OpenRouter provider slug) ────────────────────────
 //
-// The active profile's `openrouter.pins` block is the source of truth (T-273).
+// The active profile's `openrouter.pins` block is the source of truth.
 // It is read profile-first via `readExtConfig`; the legacy `routing.json` side
 // file (below) is the migration source and the fallback store used only when the
 // profile can't be written. Once the profile owns a `pins` key it wins even when
@@ -88,7 +88,7 @@ function blockHasPins(block: unknown): boolean {
 }
 
 /**
- * Resolve the active pins, profile-first (T-273). When the profile's
+ * Resolve the active pins, profile-first. When the profile's
  * `openrouter.pins` block is present it is authoritative (validated; a malformed
  * value warns once via `onBadKey` and falls back to no pins). Until the profile
  * owns a pins block the legacy side file is the fallback source.
@@ -173,7 +173,7 @@ export function saveRoutingFile(routing: Record<string, string>): void {
 
 /**
  * One-time fold of the legacy `routing.json` side file into the active profile's
- * `openrouter.pins` block (T-273). Best-effort, run on load: migrates only when
+ * `openrouter.pins` block. Best-effort, run on load: migrates only when
  * the active profile reads cleanly and does not already own a pins block, and
  * only when the side file actually holds pins. When the profile can't be written
  * (missing/malformed) the side file is left in place and stays the fallback
@@ -273,7 +273,7 @@ async function fetchProviders(): Promise<string[]> {
   }
 }
 
-// ── legacy state migration (T-149) ──────────────────────────────────────────
+// ── legacy state migration ──────────────────────────────────────────
 
 /**
  * One-time relocation of pre-T-149 state from `~/.pi/agent/` (the L3 breach)
@@ -333,7 +333,7 @@ function isPrintable(text: string): boolean {
 }
 
 /**
- * Type-to-filter wrapper around a `SelectList` (T-175), mirroring native
+ * Type-to-filter wrapper around a `SelectList`, mirroring native
  * `/model`: printable keys extend a filter string (SelectList.setFilter is a
  * case-insensitive prefix match on each item's value), backspace trims it, and
  * Esc clears a non-empty filter before a second Esc closes the board. While a
@@ -427,7 +427,7 @@ async function pick(
 ): Promise<string | undefined> {
   // Convention-A board: mounted anchored above the prompt (`overlay: false`),
   // like native `/model`, with one trailing separator row — not a floating overlay.
-  // Type-to-filter (T-175) is wired via FilterableList: `tui.requestRender`
+  // Type-to-filter is wired via FilterableList: `tui.requestRender`
   // repaints after each keystroke, and the pi Theme dims the `filter: …` line.
   return ctx.ui.custom<string | undefined>(
     (tui, theme, _keybindings, done) =>

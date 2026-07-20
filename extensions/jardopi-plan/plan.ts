@@ -1,5 +1,5 @@
 /**
- * Plan model — the pure, deterministic core of jardopi-plan (T-231). A plan is a
+ * Plan model — the pure, deterministic core of jardopi-plan. A plan is a
  * numbered, ordered list of steps that a human reviews and edits BEFORE any file
  * is touched; on approval the steps are materialized into the task store. No LLM
  * call, no I/O here — just shape, rendering, and edits.

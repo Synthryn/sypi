@@ -1,6 +1,6 @@
 /**
  * Task materializer — writes approved plan steps as task files in the SAME
- * on-disk shape jardopi-tasks (T-209) reads, WITHOUT importing that extension
+ * on-disk shape jardopi-tasks reads, WITHOUT importing that extension
  * (L1: an extension imports only jardopi-core). The frontmatter key order, the
  * scalar quoting, and the body template are mirrored byte-for-byte from
  * jardopi-tasks' `frontmatter.ts` / `yaml.ts` / `store.ts` so a plan-created

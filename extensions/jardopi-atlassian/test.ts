@@ -267,7 +267,7 @@ function authedSetup(
 
 /**
  * A ctx whose `ui.custom` records each call (factory + options) and resolves
- * `undefined` — enough to assert the board mount shape (T-111) without
+ * `undefined` — enough to assert the board mount shape without
  * exercising the factory (the board's own logic is tested directly below,
  * mirroring `jardopi-subagents/test.ts`'s `pickerCtx`).
  */
@@ -696,7 +696,7 @@ describe("jardopi-atlassian", () => {
 
     it("bare /atlassian in a non-interactive context falls back to auto-detect status text", async () => {
       // No board is possible without a TUI — the pre-board auto-detect text
-      // behavior is the fallback (T-111).
+      // behavior is the fallback.
       const { h, seen } = authedSetup([]);
       h.mode = "print";
       h.hasUI = false;
@@ -767,7 +767,7 @@ describe("jardopi-atlassian", () => {
       expect(note?.message).toContain("registration failed (HTTP 400)");
     });
 
-    it("a non-responding auth server times out instead of hanging the login (T-173)", async () => {
+    it("a non-responding auth server times out instead of hanging the login", async () => {
       vi.useFakeTimers();
       try {
         // The discovery fetch never resolves and ignores the abort signal — the
@@ -785,7 +785,7 @@ describe("jardopi-atlassian", () => {
       }
     });
 
-    it("a token exchange that never responds times out — the post-OAuth hang (T-173)", async () => {
+    it("a token exchange that never responds times out — the post-OAuth hang", async () => {
       vi.useFakeTimers();
       try {
         // Discovery + DCR resolve and the browser callback returns, then the
@@ -812,7 +812,7 @@ describe("jardopi-atlassian", () => {
       }
     });
 
-    it("a failed token exchange settles the login (no hang) and reports the error (T-173)", async () => {
+    it("a failed token exchange settles the login (no hang) and reports the error", async () => {
       // The failure path must settle just like success — the callback flow
       // returns, nothing is stored, and an error surfaces (no dangling await).
       const h = createHarness();

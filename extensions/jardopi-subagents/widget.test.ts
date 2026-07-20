@@ -154,7 +154,7 @@ describe("hasActive", () => {
   });
 });
 
-describe("renderWidget — recently-finished agents (T-160)", () => {
+describe("renderWidget — recently-finished agents", () => {
   it("keeps a just-finished agent visible with its frozen run duration", () => {
     const now = 100_000;
     const lines = renderWidget(

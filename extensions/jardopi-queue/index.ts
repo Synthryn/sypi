@@ -1,5 +1,5 @@
 /**
- * jardopi-queue — a type-while-working queue, built the jardopi way (T-195).
+ * jardopi-queue — a type-while-working queue, built the jardopi way.
  *
  * While the agent is streaming you can keep typing; instead of the host's native
  * queue, an armed jardopi-queue captures that input into two FIFO lanes and
@@ -9,12 +9,12 @@
  *     the turn; `turn_end` + `agent_settled` are fail-safe flushes for a turn
  *     that ends with no further tools.
  *   • follow-up / queue — delivered once the whole run settles (`agent_settled`).
- * Two-lane steer (T-242): a bare line takes the profile's `queue.defaultLane`
+ * Two-lane steer: a bare line takes the profile's `queue.defaultLane`
  * (default "steer"); a leading `>>` forces the follow-up (queue) lane and a
  * leading `<<` forces the steer (interrupt) lane, so either lane is one keystroke
  * away regardless of the default.
  *
- * Delivery is FAIL-CLOSED via the shared `jardopi-core` helper (T-191): a message
+ * Delivery is FAIL-CLOSED via the shared `jardopi-core` helper: a message
  * the host never confirms is re-prepended to its lane and surfaced, never
  * silently dropped. Only SANCTIONED Pi APIs are used — the input event seam,
  * `sendUserMessage`, and the status pill — NO editor-instance monkeypatch and NO
@@ -144,7 +144,7 @@ export function registerQueue(pi: ExtensionAPI): void {
   });
 
   // Steer (interrupt) lane lands at the next TOOL boundary — between a tool
-  // finishing and the next LLM call (T-242). Deterministic and bounded: the very
+  // finishing and the next LLM call. Deterministic and bounded: the very
   // next tool_result empties the lane, and an empty lane makes this a no-op with
   // no I/O, so it never modifies the passing-through result nor kills the turn.
   pi.on("tool_result", async (_event, ctx) => {

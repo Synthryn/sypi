@@ -1,5 +1,5 @@
 /**
- * jardopi-web/crawl4ai — the optional, key-free power backend (T-050).
+ * jardopi-web/crawl4ai — the optional, key-free power backend.
  *
  * Lifecycle contract: the Python venv + headless Chromium under
  * `<state>/web/crawl4ai` are provisioned AUTOMATICALLY on the first Crawl4AI-tier

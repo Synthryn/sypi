@@ -169,13 +169,13 @@ What each extension does, how to configure it, and why it exists. 66 extensions,
 
 **Does:** After a Pi upgrade, silently self-tests that outgoing requests still present the provider's official first-party client identity and never leak `jardopi`.
 **Settings/modes:** None (always-on) — fires only on a detected `pi --version` change; no command, no tool.
-**Why:** L6 identity is the most security-sensitive law and a Pi bump can silently drift the user-agent shaping stale (T-151).
+**Why:** L6 identity is the most security-sensitive law and a Pi bump can silently drift the user-agent shaping stale.
 
 ## jardopi-loopguard
 
 **Does:** Blocks runaway repeated tool calls and hard-stops the session when API spend hits a budget cap.
 **Settings/modes:** `loopguard.budgetUsd` profile key (off unless set, read defensively); read/search tools are exempt from the repeat block; no command, no tool.
-**Why:** Catches repetition loops and cost blowouts before they burn the budget on an unattended run (T-233).
+**Why:** Catches repetition loops and cost blowouts before they burn the budget on an unattended run.
 
 ## jardopi-mcp
 
@@ -193,7 +193,7 @@ What each extension does, how to configure it, and why it exists. 66 extensions,
 
 **Does:** Adds MiniMax Coding Plan subscription OAuth and re-registers `minimax` on the OpenAI-compatible endpoint so thinking renders correctly.
 **Settings/modes:** `/login minimax`; env `MINIMAX_API_KEY` (fallback), `MINIMAX_API_HOST` (selects CN region).
-**Why:** Pi's native minimax provider is API-key only and leaks `reasoning_content` into visible output (T-187).
+**Why:** Pi's native minimax provider is API-key only and leaks `reasoning_content` into visible output.
 
 ## jardopi-mysql
 
@@ -223,7 +223,7 @@ What each extension does, how to configure it, and why it exists. 66 extensions,
 
 **Does:** Terminal polish via OSC escapes — clickable `file:line` links, prompt/output marks, and dock/taskbar progress.
 **Settings/modes:** `osc` profile key (`hyperlinks`, `marks`, `progress`, all off by default); `JARDOPI_OSC=off` kill switch; capability-detected per terminal; no command, no tool.
-**Why:** Free terminal-native affordances at near-zero model-token cost, gated to TUI so headless/subagents are never written to (T-257).
+**Why:** Free terminal-native affordances at near-zero model-token cost, gated to TUI so headless/subagents are never written to.
 
 ## jardopi-permissions
 
@@ -235,13 +235,13 @@ What each extension does, how to configure it, and why it exists. 66 extensions,
 
 **Does:** Adds a `/plan` flow — the agent drafts a numbered plan, the human edits it, and on approval the steps become the task list.
 **Settings/modes:** `plan` tool (`op:` draft/approve); `/plan` (edit/add/delete/approve/clear); profile key `plan.minSteps` (default 3).
-**Why:** Pi has no `/plan`; this makes an approved, human-edited plan literally become the todo list in jardopi-tasks' format (T-231).
+**Why:** Pi has no `/plan`; this makes an approved, human-edited plan literally become the todo list in jardopi-tasks' format.
 
 ## jardopi-playbook
 
 **Does:** Injects small static task-specific gotcha snippets into context when a deterministic path/keyword trigger fires.
 **Settings/modes:** `playbook.enabled` profile key (opt-in, default off); user playbooks in `~/.pi/agent/jardopi/playbooks/`; no command, no tool.
-**Why:** Surfaces documented AI-agent failure modes (Docker, git history rewrite, schema clobbers, secret leaks) right where the model sees the trigger, zero LLM/embedding (T-224).
+**Why:** Surfaces documented AI-agent failure modes (Docker, git history rewrite, schema clobbers, secret leaks) right where the model sees the trigger, zero LLM/embedding.
 
 ## jardopi-plumber
 

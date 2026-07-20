@@ -262,7 +262,7 @@ describe("jardopi-skills", () => {
     expect(result).toBeUndefined();
   });
 
-  it("before_agent_start emits a skill description once, then name+location only (T-193)", async () => {
+  it("before_agent_start emits a skill description once, then name+location only", async () => {
     const first = await emitBeforeAgentStart(h, "base prompt");
     expect(first).toContain("<name>demo</name>");
     expect(first).toContain("<description>a demo skill</description>");
@@ -275,7 +275,7 @@ describe("jardopi-skills", () => {
     expect(second).toContain(`<skill name="demo" location="${demoPath}" />`);
   });
 
-  it("before_agent_start re-emits the full description when the skills-set changes (T-193)", async () => {
+  it("before_agent_start re-emits the full description when the skills-set changes", async () => {
     // Prime the cache so demo would otherwise render compact.
     await emitBeforeAgentStart(h, "base prompt");
     // Add a second skill: the enabled-skills set changed, so the cache resets.
@@ -288,7 +288,7 @@ describe("jardopi-skills", () => {
     expect(rebuilt).toContain("<description>an extra skill</description>");
   });
 
-  it("before_agent_start resets the description-cache on session start (T-193)", async () => {
+  it("before_agent_start resets the description-cache on session start", async () => {
     // First session primes the module-level cache for demo.
     await emitBeforeAgentStart(h, "base prompt");
     // A fresh harness + load models a new session; loading resets the cache.
@@ -464,7 +464,7 @@ describe("jardopi-skills", () => {
     expect(content).toContain("Do the demo steps.");
   });
 
-  // ── per-profile gating (T-085) ────────────────────────────────────────────
+  // ── per-profile gating ────────────────────────────────────────────
 
   it("the ACTIVE profile's skills gate drives what Pi gets (per-profile, not global)", async () => {
     writeSkill(
@@ -535,7 +535,7 @@ describe("jardopi-skills", () => {
     expect(expanded.action).toBe("transform");
   });
 
-  // ── legacy skills.json migration (T-116) ─────────────────────────────────
+  // ── legacy skills.json migration ─────────────────────────────────
 
   it("migrates the legacy list into whichever profile is READ first, not only the one toggled", async () => {
     writeFileSync(join(h.home, "jardopi", "skills.json"), JSON.stringify({ disabled: ["demo"] }));
@@ -598,7 +598,7 @@ describe("jardopi-skills", () => {
   });
 });
 
-// ── /skills toggle picker (T-087) ───────────────────────────────────────────
+// ── /skills toggle picker ───────────────────────────────────────────
 
 /** Identity SelectListTheme so the picker renders without an initialized theme. */
 const FAKE_LIST_THEME: SelectListTheme = {
@@ -634,7 +634,7 @@ async function runSkillsPicker(h: Harness, overlays: Array<string | undefined>):
   return reloads;
 }
 
-describe("jardopi-skills /skills toggle picker (T-087)", () => {
+describe("jardopi-skills /skills toggle picker", () => {
   it("buildSkillsMenu rows show enabled/disabled + source; the active profile's gate flips them", async () => {
     const h = createHarness();
     const demo = join(h.home, "jardopi", "skills", "demo", "SKILL.md");

@@ -37,7 +37,7 @@ export const EMERGENCY_THRESHOLD = 0.95;
 /** C1h: max chars a single text tool-result block may occupy (code-default fallback). */
 export const MAX_TOOL_RESULT_CHARS = 8000;
 /**
- * T-216 ordering resolution: jardopi-toolresult (T-213) registers this tool as
+ * T-216 ordering resolution: jardopi-toolresult registers this tool as
  * its reversible-restore surface. When it's active, toolresult owns oversized
  * single-result handling (it stashes the TRUE original FIRST), so our per-result
  * fallback truncation defers entirely — it must never shorten a block before
@@ -60,7 +60,7 @@ export const NUDGE_PERCENT = 85;
 export const NUDGE_TYPE = "jardopi.compaction.nudge";
 /**
  * The nudge body injected once into model context (never repeated per-N%).
- * Advisory framing (T-216): compacting is *recommended, not required* at this
+ * Advisory framing: compacting is *recommended, not required* at this
  * fill — it's the model's call based on the task, never forced.
  */
 const NUDGE_TEXT =
@@ -104,8 +104,8 @@ export function loadCompactionRules(): { file: CompactionRulesFile; invalid: boo
 }
 
 /**
- * The self-compact tool the model triggers at a natural boundary (T-190). Two
- * ops (T-216): `now` compacts immediately; `request_condensation` is the model
+ * The self-compact tool the model triggers at a natural boundary. Two
+ * ops: `now` compacts immediately; `request_condensation` is the model
  * signalling it judges this a good moment to condense — same summarize-from-here
  * effect, framed as advisory ("your call"), which pairs with the ~85% nudge.
  */
@@ -189,7 +189,7 @@ export default function (pi: ExtensionAPI): void {
   let compactionPending = false;
   /** T-190: whether the one-time ~85% nudge has already fired this fill cycle. */
   let nudged = false;
-  /** Per-model rule engine (T-190), loaded on session_start; empty until then. */
+  /** Per-model rule engine, loaded on session_start; empty until then. */
   let rules: CompactionRulesFile = loadCompactionRules().file;
 
   pi.on("session_start", (_event, ctx) => {
@@ -215,7 +215,7 @@ export default function (pi: ExtensionAPI): void {
     parameters: COMPACT_TOOL_PARAMS,
     async execute(_id, params, _signal, _onUpdate, ctx) {
       // Model-supplied guidance wins as-is; otherwise fold in the fixed schema
-      // (T-216) so a self-compaction still carries the load-bearing fields.
+      // so a self-compaction still carries the load-bearing fields.
       const custom =
         params.instructions !== undefined && params.instructions.trim() !== ""
           ? params.instructions.trim()
@@ -234,7 +234,7 @@ export default function (pi: ExtensionAPI): void {
   pi.on("context", (event, ctx) => {
     // C1a/C1b/C1c/C1f — the auto cut point is the per-model rule (first-match:
     // exact > regex > version), falling back to the profile/code threshold; the
-    // ~85% nudge (T-190) fires once BELOW that cut. Nested so its early returns
+    // ~85% nudge fires once BELOW that cut. Nested so its early returns
     // don't short-circuit the pruning pass below.
     const maybeAutoCompact = (): void => {
       if (!autoCompactEnabled) return;

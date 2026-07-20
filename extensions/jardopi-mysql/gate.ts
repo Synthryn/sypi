@@ -93,7 +93,7 @@ const ALLOWED_TYPES: ReadonlySet<string> = new Set(["select", "show", "desc", "e
 const DESTRUCTIVE_TYPES: ReadonlySet<string> = new Set(["update", "delete"]);
 
 /**
- * The destructive-write semantic guard (T-248), mirroring the bash guard applied
+ * The destructive-write semantic guard, mirroring the bash guard applied
  * to SQL: recognise an UPDATE/DELETE and refuse it in its own terms, loudest for
  * the classic footgun of a missing WHERE clause (which would rewrite or erase
  * every row). Returns a refusal for those statements, `undefined` for anything

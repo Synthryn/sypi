@@ -1,5 +1,5 @@
 /**
- * jardopi-core/markdown — compact markdown → terminal-lines renderer (T-054).
+ * jardopi-core/markdown — compact markdown → terminal-lines renderer.
  *
  * Hand-rolled (L7: zero deps) and scoped to the common blocks: headings,
  * bold/italic, inline + fenced code, lists (nested), blockquotes, tables,

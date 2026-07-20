@@ -80,7 +80,7 @@ describe("core/profile", () => {
   });
 });
 
-describe("core/profile silent-reset resilience (T-161)", () => {
+describe("core/profile silent-reset resilience", () => {
   afterEach(() => {
     resetProfileWatch();
   });

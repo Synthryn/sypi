@@ -12,7 +12,7 @@
  * to the profile JSON via core `writeProfile`. The editor's `use` row (and the
  * `/profile <name>` fast-path) switches via core `setActiveProfile`.
  *
- * Enforcement (T-085): Pi resolves WHICH extensions load only at (re)load
+ * Enforcement: Pi resolves WHICH extensions load only at (re)load
  * time, from settings.json — a package entry's `extensions` filter patterns
  * (`-<path>` force-excludes, exactly what `pi config` writes; applied by
  * `DefaultPackageManager.resolve()` → `applyPatterns`). There is no runtime
@@ -290,7 +290,7 @@ async function switchProfile(name: string, ctx: ExtensionCommandContext): Promis
   await applyActiveProfile(ctx);
 }
 
-// ── /profile editor (T-085) ─────────────────────────────────────────────────
+// ── /profile editor ─────────────────────────────────────────────────
 
 /** Mirrors Pi's thinking levels for the effort row (no cross-extension import, L1). */
 const EFFORT_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
@@ -532,7 +532,7 @@ async function pickIncleanFiller(
   return true;
 }
 
-// ── reset to defaults (T-169) ────────────────────────────────────────────────
+// ── reset to defaults ────────────────────────────────────────────────
 
 /** Domains the reset escape hatch can restore to bundled defaults. */
 type ResetDomain = "roster" | "rulesets" | "profile";
@@ -784,7 +784,7 @@ export function seedProfiles(): void {
     if (existsSync(profilePath(name))) continue;
     writeProfile({ name, ...body });
   }
-  // Presets (T-253) are seeded as ordinary profiles so they are swappable via
+  // Presets are seeded as ordinary profiles so they are swappable via
   // the picker or `/profile <name>`. Same never-destructive guard: a user's
   // edited preset profile is left untouched. `/profile preset <name>`
   // re-materializes the pristine bundle on demand.
@@ -804,13 +804,13 @@ export function seedProfiles(): void {
 }
 
 /** True when state.json exists on disk but yielded no active profile — the
- *  corrupt-state case seedProfiles refuses to clobber (T-161); the caller
+ *  corrupt-state case seedProfiles refuses to clobber; the caller
  *  surfaces it once per session. */
 export function stateUnreadable(): boolean {
   return readState().activeProfile === undefined && existsSync(join(jardopiHome(), "state.json"));
 }
 
-// ── presets + explain (T-253) ────────────────────────────────────────────────
+// ── presets + explain ────────────────────────────────────────────────
 
 /**
  * A named preset: a whole-profile body tuned for a task class, plus a one-line
@@ -827,7 +827,7 @@ interface Preset {
 /**
  * The bundled presets. Each is a coherent config set the user swaps in as a
  * whole profile rather than fiddling per key. These are the substrate the
- * night/autonomy toggles snap into (T-253).
+ * night/autonomy toggles snap into.
  */
 const PRESETS: Record<string, Preset> = {
   lean: {

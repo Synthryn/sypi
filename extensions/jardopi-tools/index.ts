@@ -10,7 +10,7 @@
  * per override shows in interactive mode. Remove the extension (or run
  * `pi --no-builtin-tools`) to restore native rendering.
  *
- * Layout (T-134) — an omp-style bordered card per settled call:
+ * Layout — an omp-style bordered card per settled call:
  *
  *     ╭─ <glyph> bash  npm test → exit 1 · 0.3s ────────╮
  *     │ AssertionError: expected '…' to contain 'tok/s' │
@@ -103,7 +103,7 @@ type RenderCtx = {
   state: unknown;
 };
 
-// ── card frame + duration (T-134) ────────────────────────────────────────────
+// ── card frame + duration ────────────────────────────────────────────
 
 /** Footer hint shown while collapsed with more payload behind `ctrl+o`. */
 const HINT = "ctrl+o for full output";

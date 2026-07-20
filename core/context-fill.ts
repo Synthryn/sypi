@@ -1,5 +1,5 @@
 /**
- * jardopi-core/context-fill — the ONE context-fill helper (T-190/T-194).
+ * jardopi-core/context-fill — the ONE context-fill helper.
  *
  * Both jardopi-compaction (its ambient/nudge zone, T-190) and jardopi-statusline
  * (the `ctx N%` cell color and the T-194 session counter's fill color) consume

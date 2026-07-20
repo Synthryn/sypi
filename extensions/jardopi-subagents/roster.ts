@@ -1,6 +1,6 @@
 /**
  * jardopi-subagents/roster — default roster, presets, routing policy, alias
- * resolution, reviewer rule, and the shared per-profile store (T-059).
+ * resolution, reviewer rule, and the shared per-profile store.
  *
  * Aliases (resolved from first-party vendor docs, see T-059):
  *   Terra / Sol / Luna = OpenAI GPT-5.6 tiers (`gpt-5.6-terra|sol|luna`),
@@ -92,7 +92,7 @@ export interface RoleConfig {
   description: string;
   /** Primary model (concrete after seeding). */
   model: FallbackStep;
-  /** Ordered fallback chain (T-056), walked by T-057 when auth is missing. */
+  /** Ordered fallback chain, walked by T-057 when auth is missing. */
   fallback: FallbackStep[];
   /** Least-privilege tool allow-list — ONLY what the role's job requires. */
   tools: string[];
@@ -141,7 +141,7 @@ export function repoRosterDefs(): Map<RoleId, AgentDef> {
 }
 
 /**
- * The flat list a per-profile tool spec collapses to for the STORE (T-162): the
+ * The flat list a per-profile tool spec collapses to for the STORE: the
  * `base` list of a map, or the list itself. The map's full per-profile shape is
  * a repo-`.md` structural field carried straight to spawn time by
  * `rosterAgentDefs` (like `spawns`/`delegate`), so the store keeps a plain list.
@@ -462,7 +462,7 @@ function resolveOverridesFromBlock(
 
 /**
  * Read + validate the per-role model/effort overrides from `profile.subagents`
- * (T-275). Dead-role keys and unavailable/deauthed models warn via `onBadKey`
+ *. Dead-role keys and unavailable/deauthed models warn via `onBadKey`
  * and drop out (the role then falls back to its `.md` default). Used by the
  * session_start lint (onBadKey wired to `ctx.ui.notify`) and by tests.
  */
@@ -491,7 +491,7 @@ function applyRoleOverrides(prefs: SubagentsPrefs, block: unknown): void {
 }
 
 /**
- * Persist a per-role model/effort override into `profile.subagents` (T-275).
+ * Persist a per-role model/effort override into `profile.subagents`.
  * `update` receives the role's current stored override and returns the next
  * (an empty result clears the entry). Every other profile field is preserved;
  * an emptied block is dropped so the profile stays clean.
@@ -556,7 +556,7 @@ export function vendorOf(provider: string): string {
 }
 
 /**
- * The Reviewer rule, enforced in code (T-059): cross-vendor ALWAYS — Sonnet 5
+ * The Reviewer rule, enforced in code: cross-vendor ALWAYS — Sonnet 5
  * reviews GPT/Grok output, Sol reviews Claude output — never same-vendor,
  * never `max` effort (clamped to high). Same-session reuse can't happen by
  * construction: every spawn is a fresh child process in its own worktree.
@@ -615,10 +615,10 @@ export function rosterAgentDefs(cwd?: string): Map<string, AgentDef> {
     if (repoDef?.spawns !== undefined && repoDef.spawns.length > 0) {
       def.spawns = [...repoDef.spawns];
     }
-    // `delegate` is likewise a structural spawn-gate constraint (T-122/T-127),
+    // `delegate` is likewise a structural spawn-gate constraint,
     // sourced from the repo `.md` source of truth, not the per-profile store.
     if (repoDef?.delegate === true) def.delegate = true;
-    // A per-profile tools MAP (T-162) is structural too — the store can only
+    // A per-profile tools MAP is structural too — the store can only
     // hold a flat list (its `base`), so the full per-profile shape is sourced
     // from the repo `.md` and carried to spawn time, where the active profile
     // resolves it. A flat repo list stays store-editable (unchanged).
@@ -658,13 +658,13 @@ export interface ResolveOptions {
   /** Provider of the model running THIS session (drives the reviewer rule). */
   sessionProvider: string;
   quirks?: QuirkRegistry;
-  /** Runtime-exhaustion registry (T-181): cooling-down providers are skipped. */
+  /** Runtime-exhaustion registry: cooling-down providers are skipped. */
   cooldowns?: CooldownRegistry;
   now?: number;
 }
 
 /**
- * The preset-level OpenRouter backstop (T-162): the final resort when a def's
+ * The preset-level OpenRouter backstop: the final resort when a def's
  * whole fallback chain — and any Claude collapse — is exhausted with nothing
  * authed. Routes to OpenRouter DeepSeek v4 (Pro for the hard-tier roles the work
  * preset upgrades, Flash otherwise), so a spawn NEVER dies "not-authed" while
@@ -686,7 +686,7 @@ export function openrouterBackstop(def: AgentDef): FallbackStep | undefined {
 }
 
 /**
- * Resolve a def's model at spawn time (T-057): resolve aliases, apply the
+ * Resolve a def's model at spawn time: resolve aliases, apply the
  * reviewer rule, walk primary → fallback under the preset's routing policy.
  * Returns the resolved def, or an error string when no provider is available
  * ("engine unavailable" reported distinctly from "not authed"). Defs without
@@ -749,7 +749,7 @@ export function resolveSpawnDef(def: AgentDef, options: ResolveOptions): AgentDe
     }
   }
   if (chosen === undefined) {
-    // Preset-level OpenRouter backstop (T-162): a work machine with ONLY
+    // Preset-level OpenRouter backstop: a work machine with ONLY
     // OpenRouter authed must still spawn rather than die "not-authed".
     const backstop = openrouterBackstop(def);
     if (

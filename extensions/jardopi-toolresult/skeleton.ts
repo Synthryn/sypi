@@ -1,5 +1,5 @@
 /**
- * jardopi-toolresult/skeleton — the file-skeleton transform (T-214).
+ * jardopi-toolresult/skeleton — the file-skeleton transform.
  *
  * A `read` of a large TS/JS file is mostly body the model does not need yet: it
  * needs the SHAPE (what is defined, where) so it can then read the one span that

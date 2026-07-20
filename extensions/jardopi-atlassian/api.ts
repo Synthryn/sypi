@@ -4,7 +4,7 @@
  *
  * T-092: ops call Atlassian's hosted MCP server (`mcp.atlassian.com`) over
  * MCP's streamable-http transport — NOT the classic Cloud REST API. The MCP
- * login (T-088) mints tokens audience-bound to the MCP resource (RFC 8707),
+ * login mints tokens audience-bound to the MCP resource (RFC 8707),
  * so they are invalid for classic REST (`/ex/jira/...` 401s); the MCP tools
  * are the only surface those tokens can reach. The tiny MCP requester here is
  * self-contained by design: L1 forbids importing the sibling `jardopi-mcp`
@@ -940,7 +940,7 @@ export function boundResult(text: string): string {
 // ---------------------------------------------------------------------------
 
 /** Max rows any search op renders, whatever the server returns — defends the
- * model-facing output against a server that ignores `maxResults` (T-173). */
+ * model-facing output against a server that ignores `maxResults`. */
 const SEARCH_RESULT_CAP = 25;
 /** Per-row cap for a free-text field (issue summary / page title). */
 const LINE_FIELD_MAX = 120;

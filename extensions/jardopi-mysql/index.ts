@@ -58,7 +58,7 @@ const SERVICE = "jardopi-mysql";
 
 /** Credential-store account for a connection's optional SSH password, kept
  * distinct from its MySQL password (keyed by the bare connection name). Stored
- * for the future tunnelling path — db.ts connects directly today (T-165) — so
+ * for the future tunnelling path — db.ts connects directly today — so
  * the SSH secret, like the SSH metadata, never touches disk. */
 function sshAccount(name: string): string {
   return `${name}#ssh`;
@@ -80,7 +80,7 @@ export const TABLES = "List tables";
 export const SET_PASSWORD = "Set password";
 /** Stable row value for the default-schema row; its label is dynamic. */
 export const SET_SCHEMA = "Default schema";
-/** Picker row that persists a deliberate schema-less choice (T-174). */
+/** Picker row that persists a deliberate schema-less choice. */
 export const SCHEMA_NONE = "(none — no default)";
 export const UNLOCK = "Unlock prod for 30 min";
 export const LOCK_ONE = "Lock now";
@@ -178,7 +178,7 @@ export function isPlainIdent(name: string): boolean {
 }
 
 /** MySQL's server-managed schemas. Real user data never lives here, so the
- * default-schema picker lists them last rather than first (T-174). */
+ * default-schema picker lists them last rather than first. */
 const SYSTEM_SCHEMAS: ReadonlySet<string> = new Set([
   "information_schema",
   "performance_schema",
@@ -218,7 +218,7 @@ function fail(text: string): ToolResult {
   return { content: [{ type: "text", text }], details: undefined, isError: true };
 }
 
-/** Default profile-warn sink before a tool call / command captures a real one (T-274). */
+/** Default profile-warn sink before a tool call / command captures a real one. */
 const noopNotify = (_message: string): void => {};
 
 /** Session-scoped prod grants. In memory only: a persisted grant could outlive
@@ -422,7 +422,7 @@ export function connectionBoardRows(opts: {
   ];
   // The default-schema picker enumerates databases via SHOW DATABASES — never
   // offered on prod, where that would defeat the allowlist that keeps other
-  // databases out of reach (T-174).
+  // databases out of reach.
   if (!opts.isProd) {
     rows.push({
       item: { value: SET_SCHEMA, label: opts.schemaLabel ?? SET_SCHEMA },
@@ -504,7 +504,7 @@ export function createConnectionBoard(
 }
 
 /**
- * The default-schema picker board (T-174): a titled `SelectList` of database
+ * The default-schema picker board: a titled `SelectList` of database
  * names whose Enter resolves the chosen value (a schema name or {@link
  * SCHEMA_NONE}) and whose Esc resolves `undefined`. Same anchored Convention-A
  * shape as {@link createConnectionBoard}, but rows carry plain string values.
@@ -568,7 +568,7 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
 
   // Latest UI notifier, captured at each tool call / command entry so the
   // defensive profile read (readMysqlSettings) can warn the user about a mistyped
-  // profile.mysql setting even though `prepare` has no ctx of its own (T-274). The
+  // profile.mysql setting even though `prepare` has no ctx of its own. The
   // warning is deduped once per session inside readMysqlSettings, so a stale
   // capture only ever repeats a benign, identical, same-session notice.
   let warnProfile: (message: string) => void = noopNotify;
@@ -596,7 +596,7 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
       throw error;
     }
 
-    // Profile-first settings (T-274): cost budget + connection allowlist. A
+    // Profile-first settings: cost budget + connection allowlist. A
     // malformed profile.mysql block fails closed here — DB access disabled — and
     // never invalidates the whole profile (see readMysqlSettings).
     const settings = readMysqlSettings(config, warnProfile);
@@ -706,7 +706,7 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
   }
 
   /**
-   * Cost-budget pre-flight (T-248), shared by `op:query` and `op:explainAnalyze`
+   * Cost-budget pre-flight, shared by `op:query` and `op:explainAnalyze`
    * (both execute the SELECT). Opt-in via config `costBudgetRows`: run a cheap
    * `EXPLAIN` and return a refusal message when the estimated rows examined — the
    * PRODUCT of the per-step estimates, so a runaway nested-loop join is caught —
@@ -739,7 +739,7 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
 
   /**
    * Run EXPLAIN / EXPLAIN ANALYZE for a SELECT and render a legible cost tree
-   * (T-248). The inner SQL passes the full read-only gate first — EXPLAIN ANALYZE
+   *. The inner SQL passes the full read-only gate first — EXPLAIN ANALYZE
    * executes it, and even a plain EXPLAIN must not reach a non-allowlisted table,
    * so nothing is relaxed here. Only a single SELECT is planned: the gate also
    * permits SHOW/DESCRIBE/EXPLAIN, none of which yield a meaningful plan tree.
@@ -800,7 +800,7 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
 
   /** Database names a connection can see, via SHOW DATABASES. Prod is refused:
    * enumerating databases there would defeat the allowlist that keeps other
-   * databases out of reach. Used only by the default-schema picker (T-174). */
+   * databases out of reach. Used only by the default-schema picker. */
   async function discoverDatabases(name: string): Promise<{ dbs: string[] } | { error: string }> {
     const prepared = await prepare(name);
     if ("error" in prepared) return { error: prepared.error };
@@ -825,7 +825,7 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
 
   /**
    * Pick (or clear) a connection's default schema by choosing from SHOW
-   * DATABASES in an anchored Convention-A board (T-174). Persists the choice: a
+   * DATABASES in an anchored Convention-A board. Persists the choice: a
    * real name becomes the connection's `schema`; {@link SCHEMA_NONE} records a
    * deliberate schema-less connection so first-use stops asking; Esc changes
    * nothing, leaving it to be offered again next time.
@@ -864,7 +864,7 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
   }
 
   /**
-   * First-use hook (T-174): when a human uses a schema-less connection that has
+   * First-use hook: when a human uses a schema-less connection that has
    * not been pinned schema-less, offer the default-schema picker before the op
    * runs (the op re-reads config, so a pick takes effect immediately). dev/test
    * only — prod never enumerates databases — and only with an interactive UI.
@@ -1008,7 +1008,7 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
     async handler(_args: string, ctx): Promise<void> {
       const c = ctx as unknown as CommandCtx;
       // Capture the notifier so a defensive profile read reached from this
-      // human-facing flow (e.g. test-connection) can also warn (T-274).
+      // human-facing flow (e.g. test-connection) can also warn.
       warnProfile = (message): void => c.ui.notify(message, "warning");
       // No interactive UI (ssh, headless, RPC): show state, change nothing.
       // Every mutation below needs a human at a dialog, which is the whole point.
@@ -1221,7 +1221,7 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
     // SSH tunnel (optional). A blank host means a direct connection. When a host
     // is given, its auth is a key file OR a password; the password goes to the
     // credential store (never to disk), like the MySQL password. db.ts does not
-    // tunnel yet (T-165), so this is captured for the future tunnelling path.
+    // tunnel yet, so this is captured for the future tunnelling path.
     let ssh: Connection["ssh"];
     let sshPassword: string | undefined;
     const sshHostRaw = await c.ui.input(

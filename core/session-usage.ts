@@ -4,7 +4,7 @@
  * Pure, host-call-free folds over `ctx.sessionManager.getEntries()`: they read
  * the per-assistant-message `usage` Pi persists (input/output/cacheRead and a
  * `cost.total`) and never mutate it. Promoted out of jardopi-statusline once
- * jardopi-context (T-107) became a second consumer — the second-consumer rule
+ * jardopi-context became a second consumer — the second-consumer rule
  * (PLAN Part 1.5 §3): logic two extensions must share lives in core, since an
  * extension may import only core (L1). `sessionCost` keeps its injected
  * `isOAuth` predicate so core stays free of any `ctx.modelRegistry` platform
@@ -59,7 +59,7 @@ export function sessionTotals(entries: readonly unknown[]): SessionTotals | unde
  * Cache-hit rate for a session: cached-read tokens over all input-side tokens
  * (uncached input + cache reads + cache writes). Undefined when there is no
  * input-side traffic yet. The single source of the statusline's `cache N%`
- * (T-194) — omitting `cacheWrite` from the denominator overstates the rate.
+ * — omitting `cacheWrite` from the denominator overstates the rate.
  */
 export function cacheHitPercent(totals: SessionTotals | undefined): number | undefined {
   if (totals === undefined) return undefined;
@@ -126,7 +126,7 @@ export interface TpsTracker {
 }
 
 /**
- * Windowed streaming rate (T-131). The old formula — cumulative output ÷ wall
+ * Windowed streaming rate. The old formula — cumulative output ÷ wall
  * clock since the message's request-start timestamp — averaged over thinking
  * time and long tool waits, so it read 1-2 tok/s during real work. This tracker
  * keeps (time, cumulative output) samples and reports the delta over the last

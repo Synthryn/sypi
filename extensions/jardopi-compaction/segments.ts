@@ -1,5 +1,5 @@
 /**
- * jardopi-compaction — segments recovery mode (T-201).
+ * jardopi-compaction — segments recovery mode.
  *
  * When compaction fires with segments mode on, the pre-compaction conversation
  * is chunked into clean per-segment markdown files written to GLOBAL jardopi

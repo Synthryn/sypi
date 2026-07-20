@@ -10,7 +10,7 @@
  * queue's own state: it is read off the active profile's `queue.defaultLane`
  * key. Core's `Profile` type does not declare that key, so it is read
  * defensively (the jardopi-verify precedent) — any missing/malformed value
- * falls back to "steer", the historical bare-line behavior (T-242).
+ * falls back to "steer", the historical bare-line behavior.
  */
 import { join } from "node:path";
 import { Type } from "typebox";
@@ -42,7 +42,7 @@ export function queueStatePath(): string {
 /**
  * Whether the queue is armed to intercept input (default: false). A corrupt
  * flag file reuses the last value read in-process rather than silently
- * disarming (T-202); a genuinely absent file is disarmed.
+ * disarming; a genuinely absent file is disarmed.
  */
 export function isQueueEnabled(): boolean {
   return readJsonState(queueStatePath(), QUEUE_STATE_SCHEMA, {}).enabled === true;

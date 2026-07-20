@@ -134,7 +134,7 @@ export function measureScratch(root: string = scratchRoot()): ScratchUsage {
 }
 
 /**
- * Raw parsed JSON of a profile file, for config validation (T-278). Undefined
+ * Raw parsed JSON of a profile file, for config validation. Undefined
  * when the file is missing, unparseable, or not a JSON object. Strictly
  * read-only — unlike {@link readProfile} it applies no schema, so a profile with
  * a bad value in a permissive per-extension block still parses here and its bad

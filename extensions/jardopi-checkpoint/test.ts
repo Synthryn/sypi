@@ -417,7 +417,7 @@ const BRANCH_THEME: SelectListTheme = {
   noMatch: (text) => text,
 };
 
-describe("branch picker board (T-164)", () => {
+describe("branch picker board", () => {
   const BRANCHES = ["feature", "feat-x", "main"];
 
   function mount(): {

@@ -1,5 +1,5 @@
 /**
- * jardopi-scope — scope & blast-radius guard (T-226).
+ * jardopi-scope — scope & blast-radius guard.
  *
  * Enforces the surgical-changes law mechanically with three deterministic,
  * zero-LLM checks wired onto ONE `tool_call` seam (L2: no model-facing tool):

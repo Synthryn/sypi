@@ -140,7 +140,7 @@ describe("pins store (profile-first, T-273)", () => {
   });
 });
 
-describe("side-file → profile migration (T-273)", () => {
+describe("side-file → profile migration", () => {
   it("folds a side file into a clean profile's openrouter.pins on load", () => {
     writeProfileFile("personal", { model: "anthropic/x" }); // clean, no openrouter block yet
     saveRoutingFile({ "deepseek/v3": "deepinfra" });
@@ -190,7 +190,7 @@ describe("secret handling", () => {
   });
 });
 
-describe("legacy state scope + migration (T-149)", () => {
+describe("legacy state scope + migration", () => {
   it("keeps routing state under the jardopi/ scope (not loose in ~/.pi/agent)", () => {
     expect(routingPath()).toBe(join(home, "jardopi", "openrouter", "routing.json"));
   });
@@ -302,7 +302,7 @@ describe("extension wiring", () => {
   });
 });
 
-describe("FilterableList type-to-filter (T-175)", () => {
+describe("FilterableList type-to-filter", () => {
   // Identity theme: assert on the raw filtered/rendered text, colors aside.
   const listTheme: SelectListTheme = {
     selectedPrefix: (t) => t,

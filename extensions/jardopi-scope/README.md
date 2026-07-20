@@ -1,6 +1,6 @@
 # jardopi-scope
 
-Scope & blast-radius guard (T-226) — enforces the surgical-changes law
+Scope & blast-radius guard — enforces the surgical-changes law
 mechanically, with three deterministic, zero-LLM checks on a single `tool_call`
 hook (no model-facing tool, per L2). **Read-before-edit** hard-blocks an
 Edit/Write/patch to an existing file that was not opened with the `read` tool

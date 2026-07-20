@@ -1,6 +1,6 @@
 /**
  * jardopi-l6test/selftest — arm on a Pi version change, then observe the live
- * outgoing identity and fail loud if L6 shaping broke (T-236).
+ * outgoing identity and fail loud if L6 shaping broke.
  *
  * The trigger reuses the T-235 signals: on `session_start` we read the running
  * Pi version (`pi --version`) AND probe the live `pi.*` capability surface,

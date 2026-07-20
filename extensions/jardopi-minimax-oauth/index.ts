@@ -1,5 +1,5 @@
 /**
- * jardopi-minimax-oauth — MiniMax Coding Plan subscription OAuth (T-187).
+ * jardopi-minimax-oauth — MiniMax Coding Plan subscription OAuth.
  *
  * Pi's native `minimax` provider is API-key only AND points at the
  * Anthropic-compat endpoint (`/anthropic`), whose M2.x streaming leaks
@@ -69,7 +69,7 @@ export function resolveApiBaseUrl(host: string): string {
   return `${base}/v1`;
 }
 
-/** Non-secret minimax provider config, folded into `profile.providers.minimax` (T-272). */
+/** Non-secret minimax provider config, folded into `profile.providers.minimax`. */
 export interface MinimaxProviderConfig {
   /** API host base (region-selecting); env `MINIMAX_API_HOST` overrides. "" = region default. */
   host: string;

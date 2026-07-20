@@ -133,7 +133,7 @@ const SETTLE_MS = 30_000;
 const DEFAULT_ADAPTER_BIN = "js-debug-adapter";
 const DEFAULT_ADAPTER: AdapterCommand = { command: DEFAULT_ADAPTER_BIN, args: [] };
 
-/** The `debug` profile block, folded into `profile.json` (T-270). */
+/** The `debug` profile block, folded into `profile.json`. */
 interface DebugConfig {
   /** DAP adapter command; env `JARDOPI_JS_DEBUG` overrides it when set. */
   jsAdapter: string;

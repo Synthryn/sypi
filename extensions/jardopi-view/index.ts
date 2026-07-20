@@ -1,5 +1,5 @@
 /**
- * jardopi-view — render markdown inline in the chat (T-054).
+ * jardopi-view — render markdown inline in the chat.
  *
  * One `md` tool (L2): the agent passes a markdown file path or raw markdown
  * content, and the result spawns inline as a themed component via the tool's
@@ -12,7 +12,7 @@
  * app.tools.expand key for the rest, hard cap beyond that) and oversized
  * input is truncated. `/md <file.md>` does the same for humans via a
  * display-only custom entry + entry renderer, so a rendered file never enters
- * the model's context on later turns (T-145). The markdown engine lives in jardopi-core
+ * the model's context on later turns. The markdown engine lives in jardopi-core
  * (`core/markdown.ts`) so other extensions can reuse it (L1-safe: extensions
  * import only core). The extension folder stays `jardopi-view` (catalog
  * identity) even though the user-facing surface is `md`.
@@ -323,7 +323,7 @@ export default function (pi: ExtensionAPI): void {
   // Human-facing /md — same loader + renderer, delivered as a display-only
   // custom entry. Unlike a custom message (sendMessage), a custom entry is
   // ignored by buildSessionContext, so the rendered file never enters the
-  // model's context on later turns (T-145) and never triggers a turn.
+  // model's context on later turns and never triggers a turn.
   pi.registerEntryRenderer<ViewDetails>(ENTRY_TYPE, (entry, options, theme: Theme) => {
     const details = isViewDetails(entry.data) ? entry.data : { markdown: "" };
     const expandKey = keyText(EXPAND_KEYBINDING);
@@ -343,7 +343,7 @@ export default function (pi: ExtensionAPI): void {
       // Custom entries only paint under the interactive entry renderer; with no
       // TUI there is nothing to render them, and sendMessage is off-limits — it
       // would leak the whole file into the model context on every later turn
-      // (T-145). Tell the user instead of appending an entry no one will see.
+      //. Tell the user instead of appending an entry no one will see.
       ctx.ui.notify(
         `md: no interactive UI to render ${loaded.details.source ?? target}`,
         "warning",

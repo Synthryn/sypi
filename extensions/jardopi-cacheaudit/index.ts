@@ -1,5 +1,5 @@
 /**
- * jardopi-cacheaudit — prompt-cache stable-prefix audit (T-259).
+ * jardopi-cacheaudit — prompt-cache stable-prefix audit.
  *
  * A one-byte change early in the prompt voids every cache breakpoint after it,
  * turning cache-reads into cache-writes and inflating the metered-fallback bill.

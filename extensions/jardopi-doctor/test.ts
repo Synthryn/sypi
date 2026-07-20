@@ -105,7 +105,7 @@ describe("formatDuration / formatBytes / rollup", () => {
   });
 });
 
-describe("probeAuth (T-234)", () => {
+describe("probeAuth", () => {
   it("warns when no credentials are stored", () => {
     const result = probeAuth({}, NOW);
     expect(result.health).toBe("warn");
@@ -151,7 +151,7 @@ describe("probeAuth (T-234)", () => {
   });
 });
 
-describe("probeCheapQuery + probeCheapFailures (T-198 / T-203)", () => {
+describe("probeCheapQuery + probeCheapFailures", () => {
   it("is ok when a cheap provider is authed", () => {
     const auth: AuthMap = { "kimi-coding": { type: "api_key", key: "k" } };
     const result = probeCheapQuery(auth, NOW, CATALOG);
@@ -183,7 +183,7 @@ describe("probeCheapQuery + probeCheapFailures (T-198 / T-203)", () => {
   });
 });
 
-describe("probeRtk (T-204)", () => {
+describe("probeRtk", () => {
   it("is ok when the binary resolves", () => {
     const result = probeRtk("rtk", () => true);
     expect(result.health).toBe("ok");
@@ -231,7 +231,7 @@ describe("probeMcp", () => {
   });
 });
 
-describe("probeProfiles (T-202 / T-161)", () => {
+describe("probeProfiles", () => {
   it("is ok when state and all profiles parse", () => {
     const result = probeProfiles(["personal", "work"], () => ({ name: "x" }), "ok");
     expect(result.health).toBe("ok");
@@ -256,7 +256,7 @@ describe("probeProfiles (T-202 / T-161)", () => {
   });
 });
 
-describe("probeConfig (T-278)", () => {
+describe("probeConfig", () => {
   it("is ok with a neutral summary when there is no active profile file", () => {
     const result = probeConfig(undefined, NO_RESOURCES);
     expect(result.health).toBe("ok");

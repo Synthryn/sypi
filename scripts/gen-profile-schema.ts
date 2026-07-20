@@ -1,5 +1,5 @@
 /**
- * Regenerate the committed `profile.schema.json` (T-268) from the single source
+ * Regenerate the committed `profile.schema.json` from the single source
  * of truth, `PROFILE_DOC_SCHEMA` in core/profile.ts. Run via `npm run gen:schema`.
  *
  * Typebox schemas ARE JSON Schema, so this is a serialize-to-disk. The result is

@@ -1,5 +1,5 @@
 /**
- * jardopi-stdin — pipe a command's output straight into the first turn (T-245).
+ * jardopi-stdin — pipe a command's output straight into the first turn.
  *
  * The Unix-native gesture for a CLI-heavy workflow is `cat error.log | agent`:
  * feed a command's output into the session as context instead of copy-pasting it

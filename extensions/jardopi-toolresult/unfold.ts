@@ -107,7 +107,7 @@ const UNFOLD_MARKER = /\bunfold\(op:"retrieve", id:"[0-9a-f]{12}"\)/;
  * Whether `text` already carries a jardopi unfold marker from a prior condensation.
  * The condense pass consults this to refuse re-condensing an already-condensed
  * result: doing so would stash a duplicate original and clobber the existing
- * marker's id when a later pass surfaces the block again (T-216). The stash is
+ * marker's id when a later pass surfaces the block again. The stash is
  * content-addressed so the original is never lost, but the visible id must stay
  * stable, so a marked block is left exactly as-is. The signature is specific enough
  * that genuine tool output never trips it.

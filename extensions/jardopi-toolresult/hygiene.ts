@@ -1,5 +1,5 @@
 /**
- * jardopi-toolresult/hygiene — the output-hygiene transforms (T-213).
+ * jardopi-toolresult/hygiene — the output-hygiene transforms.
  *
  * Three deterministic rewrites, all pure (the registry owns stashing so these
  * stay string-in/string-out and unit-testable):
