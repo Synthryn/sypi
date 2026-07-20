@@ -30,6 +30,7 @@ import {
   type AttributionSample,
   type CacheAttributionEntry,
 } from "./cache-attribution.ts";
+import { anthropicConfigBlock, resolveRewriteMode } from "./prompt.ts";
 import type { AnthropicCredentials } from "./store.ts";
 import { buildAnthropicOAuthStream, defaultStreamDeps, type StreamDeps } from "./stream.ts";
 
@@ -213,6 +214,18 @@ export default function (pi: ExtensionAPI): void {
       render: (): string[] => [line],
       invalidate: (): void => {},
     };
+  });
+
+  // Rewrite-mode config warning (T-271): the request path (stream.ts) resolves
+  // `profile.anthropic.rewriteMode` (env-overridable) but has no UI to warn on a
+  // mistyped value. This hook re-resolves per turn purely to surface that warning
+  // via ctx.ui.notify — deduped once per session by readExtConfig / the env guard.
+  pi.on("context", (_event, ctx) => {
+    resolveRewriteMode({
+      block: anthropicConfigBlock(),
+      env: process.env,
+      onBadKey: (message) => ctx.ui.notify(message, "warning"),
+    });
   });
 
   // Registering under "anthropic" deliberately replaces Pi's native Claude

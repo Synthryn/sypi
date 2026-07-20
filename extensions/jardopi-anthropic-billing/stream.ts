@@ -35,7 +35,7 @@ import {
   convertPiToolsToAnthropic,
   fromClaudeCodeToolName,
 } from "./convert.ts";
-import { buildAnthropicSystemPrompt } from "./prompt.ts";
+import { anthropicConfigBlock, buildAnthropicSystemPrompt, resolveRewriteMode } from "./prompt.ts";
 
 /**
  * Beta flags Claude Code sends on OAuth requests (L6).
@@ -245,7 +245,14 @@ export function buildAnthropicOAuthStream(
           max_tokens: maxTokens,
           stream: true,
         };
-        const system = buildAnthropicSystemPrompt(context.systemPrompt, isOAuth);
+        // Rewrite mode: profile-first with an env override (T-271). Only OAuth
+        // requests are shaped, so the profile read is skipped otherwise. The
+        // request path has no UI, so a bad value is surfaced by the context
+        // hook (index.ts), not here.
+        const rewriteMode = isOAuth
+          ? resolveRewriteMode({ block: anthropicConfigBlock(), env: process.env })
+          : undefined;
+        const system = buildAnthropicSystemPrompt(context.systemPrompt, isOAuth, rewriteMode);
         if (system !== undefined) params.system = system;
         if (context.tools !== undefined && context.tools.length > 0) {
           params.tools = convertPiToolsToAnthropic(context.tools, isOAuth);

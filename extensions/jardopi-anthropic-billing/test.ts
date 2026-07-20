@@ -33,7 +33,7 @@ import {
   type CacheAttributionEntry,
   type RequestFingerprint,
 } from "./cache-attribution.ts";
-import { setActiveProfile, writeProfile } from "../../core/index.ts";
+import { resetExtConfigWarnings, setActiveProfile, writeProfile } from "../../core/index.ts";
 import {
   AUTHORIZE_URL,
   CLAUDE_CODE_VERSION_FALLBACK,
@@ -57,7 +57,16 @@ import {
   convertPiToolsToAnthropic,
   toClaudeCodeToolName,
 } from "./convert.ts";
-import { buildAnthropicSystemPrompt, CLAUDE_CODE_IDENTITY, sanitizeSystemText } from "./prompt.ts";
+import {
+  anthropicConfigBlock,
+  buildAnthropicSystemPrompt,
+  CLAUDE_CODE_IDENTITY,
+  DEFAULT_REWRITE_MODE,
+  resetRewriteModeEnvWarning,
+  resolveRewriteMode,
+  REWRITE_MODE_ENV,
+  sanitizeSystemText,
+} from "./prompt.ts";
 import { loadTokens, tokensPath, type AnthropicCredentials } from "./store.ts";
 import {
   buildAnthropicOAuthStream,
@@ -355,7 +364,7 @@ describe("system prompt shaping (L6)", () => {
   const piPrompt = "You are Pi, a coding agent.\n\nSee pi-coding-agent docs.\n\nUse pi tools well.";
 
   it("leads with the Claude Code identity and scrubs Pi on OAuth", () => {
-    const blocks = buildAnthropicSystemPrompt(piPrompt, true, {});
+    const blocks = buildAnthropicSystemPrompt(piPrompt, true);
     expect(blocks?.[0]).toEqual({
       type: "text",
       text: CLAUDE_CODE_IDENTITY,
@@ -366,26 +375,129 @@ describe("system prompt shaping (L6)", () => {
   });
 
   it("leaves API-key prompts untouched apart from surrogate sanitizing", () => {
-    const blocks = buildAnthropicSystemPrompt(piPrompt, false, {});
+    const blocks = buildAnthropicSystemPrompt(piPrompt, false);
     expect(blocks?.[0]?.text).toBe(piPrompt);
   });
 
   it("emits only the identity block when the prompt is empty", () => {
-    const blocks = buildAnthropicSystemPrompt(undefined, true, {});
+    const blocks = buildAnthropicSystemPrompt(undefined, true);
     expect(blocks).toHaveLength(1);
     expect(blocks?.[0]?.text).toBe(CLAUDE_CODE_IDENTITY);
   });
 
-  it("honors the rewrite-mode env override", () => {
+  it("applies each rewrite mode to the system text", () => {
     const text = "pi runs /usr/bin/pi daily";
-    expect(sanitizeSystemText(text, {})).toBe("Claude Code runs /usr/bin/Claude Code daily");
-    expect(sanitizeSystemText(text, { JARDOPI_ANTHROPIC_REWRITE_MODE: "path-safe" })).toBe(
-      "Claude Code runs /usr/bin/pi daily",
+    expect(sanitizeSystemText(text)).toBe("Claude Code runs /usr/bin/Claude Code daily");
+    expect(sanitizeSystemText(text, "aggressive")).toBe(
+      "Claude Code runs /usr/bin/Claude Code daily",
     );
-    expect(sanitizeSystemText(text, { JARDOPI_ANTHROPIC_REWRITE_MODE: "off" })).toBe(text);
-    expect(() => sanitizeSystemText(text, { JARDOPI_ANTHROPIC_REWRITE_MODE: "nope" })).toThrow(
-      /JARDOPI_ANTHROPIC_REWRITE_MODE/,
+    expect(sanitizeSystemText(text, "path-safe")).toBe("Claude Code runs /usr/bin/pi daily");
+    expect(sanitizeSystemText(text, "off")).toBe(text);
+  });
+});
+
+describe("rewrite-mode resolution (profile-first, env override) — T-271", () => {
+  beforeEach(() => {
+    resetExtConfigWarnings();
+    resetRewriteModeEnvWarning();
+  });
+
+  it("honors the profile value when set", () => {
+    expect(resolveRewriteMode({ block: { rewriteMode: "path-safe" }, env: {} })).toBe("path-safe");
+    expect(resolveRewriteMode({ block: { rewriteMode: "off" }, env: {} })).toBe("off");
+  });
+
+  it("falls back to the default when the block is absent or the key unset", () => {
+    expect(resolveRewriteMode({ block: undefined, env: {} })).toBe(DEFAULT_REWRITE_MODE);
+    expect(resolveRewriteMode({ block: {}, env: {} })).toBe("aggressive");
+  });
+
+  it("lets the env var override the profile value", () => {
+    expect(
+      resolveRewriteMode({
+        block: { rewriteMode: "off" },
+        env: { [REWRITE_MODE_ENV]: "path-safe" },
+      }),
+    ).toBe("path-safe");
+  });
+
+  it("warns once and falls back to the default on a bad profile value", () => {
+    const warnings: { message: string; key: string }[] = [];
+    const onBadKey = (message: string, key: string): void => {
+      warnings.push({ message, key });
+    };
+    expect(resolveRewriteMode({ block: { rewriteMode: "nope" }, env: {}, onBadKey })).toBe(
+      DEFAULT_REWRITE_MODE,
     );
+    // A second read of the same bad value does not re-warn (once per session).
+    expect(resolveRewriteMode({ block: { rewriteMode: "nope" }, env: {}, onBadKey })).toBe(
+      DEFAULT_REWRITE_MODE,
+    );
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]?.key).toBe("rewriteMode");
+    expect(warnings[0]?.message).toContain("anthropic.rewriteMode");
+    expect(warnings[0]?.message).toContain("nope");
+  });
+
+  it("warns once and keeps the profile value on a bad env override", () => {
+    const warnings: string[] = [];
+    const onBadKey = (message: string): void => {
+      warnings.push(message);
+    };
+    expect(
+      resolveRewriteMode({
+        block: { rewriteMode: "off" },
+        env: { [REWRITE_MODE_ENV]: "bogus" },
+        onBadKey,
+      }),
+    ).toBe("off");
+    expect(
+      resolveRewriteMode({
+        block: { rewriteMode: "off" },
+        env: { [REWRITE_MODE_ENV]: "bogus" },
+        onBadKey,
+      }),
+    ).toBe("off");
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain(REWRITE_MODE_ENV);
+    expect(warnings[0]).toContain("bogus");
+  });
+
+  it("stays silent on the request path (no onBadKey) but still falls back", () => {
+    // The stream path passes no onBadKey; a bad value quietly uses the fallback
+    // there (the context hook is the sole warning surface).
+    expect(resolveRewriteMode({ block: { rewriteMode: "nope" }, env: {} })).toBe(
+      DEFAULT_REWRITE_MODE,
+    );
+    expect(
+      resolveRewriteMode({ block: { rewriteMode: "off" }, env: { [REWRITE_MODE_ENV]: "bad" } }),
+    ).toBe("off");
+  });
+
+  it("reads the active profile's anthropic block (or undefined when unset)", () => {
+    createHarness();
+    expect(anthropicConfigBlock()).toBeUndefined();
+    // `anthropic` is a defensively-read extension block, not on the Profile type;
+    // the strict body schema is permissive so readProfile round-trips it.
+    writeProfile({
+      name: "personal",
+      anthropic: { rewriteMode: "path-safe" },
+    } as unknown as Parameters<typeof writeProfile>[0]);
+    setActiveProfile("personal");
+    expect(resolveRewriteMode({ block: anthropicConfigBlock(), env: {} })).toBe("path-safe");
+  });
+
+  it("surfaces a mistyped rewriteMode to the user through the context hook", async () => {
+    const h = createHarness();
+    writeProfile({ name: "personal", anthropic: { rewriteMode: "nope" } } as unknown as Parameters<
+      typeof writeProfile
+    >[0]);
+    setActiveProfile("personal");
+    await h.load(extension);
+    await h.emit("context", { type: "context", messages: [] });
+    expect(h.notifications).toHaveLength(1);
+    expect(h.notifications[0]?.level).toBe("warning");
+    expect(h.notifications[0]?.message).toContain("anthropic.rewriteMode");
   });
 });
 
@@ -888,6 +1000,7 @@ describe("provider registration", () => {
         registered.push({ name, modelCount: config.models?.length ?? 0 });
       },
       registerEntryRenderer: () => {},
+      on: () => {},
     } as unknown as Parameters<typeof extension>[0];
     extension(fakePi);
     // Phase 1 is synchronous — the provider is usable immediately.
