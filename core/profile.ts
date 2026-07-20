@@ -77,6 +77,81 @@ export interface Profile {
   inclean?: { filler?: boolean };
   /** Prompt-cache break attribution (jardopi-anthropic-billing; off unless explicitly true, T-188). */
   cacheAttribution?: boolean;
+  /**
+   * Extension config blocks declared here as the typed source of truth (T-267).
+   * Every field is optional; an extension may still read its block defensively.
+   */
+  verify?: {
+    greenLie?: boolean;
+    doneGate?: boolean;
+    receipt?: boolean;
+    testOnNonzero?: boolean;
+    citations?: boolean;
+    diagnosticsOnEdit?: boolean;
+    night?: { start?: number; end?: number };
+    gateTimeoutMs?: number;
+    rateLimitMs?: number;
+  };
+  /** Scratch workspace TTL in days (jardopi-scratch; default 7). */
+  scratch?: { ttlDays?: number };
+  /** Caveman output compression (jardopi-caveman; off by default). */
+  caveman?: { output?: boolean };
+  /** Session API-spend cap in USD (jardopi-loopguard; off unless set). */
+  loopguard?: { budgetUsd?: number };
+  /** Drift/thrash detector (jardopi-drift; classifier opt-in, detour on). */
+  drift?: {
+    classifier?: boolean;
+    detour?: boolean;
+    detourThreshold?: number;
+    night?: { start?: number; end?: number };
+    rateLimitMs?: number;
+    classifierTimeoutMs?: number;
+  };
+  /** Scope/blast-radius guard (jardopi-scope). */
+  scope?: {
+    readBeforeEdit?: boolean;
+    scopeGuard?: boolean;
+    blastRadius?: boolean;
+    maxFiles?: number;
+    maxLines?: number;
+    night?: { start?: number; end?: number };
+    rateLimitMs?: number;
+  };
+  /** Playbook injection (jardopi-playbook; opt-in). */
+  playbook?: { enabled?: boolean };
+  /** Turn-end notification (jardopi-notify; on by default, ntfy push off). */
+  notify?: {
+    enabled?: boolean;
+    minSeconds?: number;
+    ntfy?: {
+      enabled?: boolean;
+      server?: string;
+      topic?: string;
+      token?: string;
+      priority?: number;
+    };
+  };
+  /** Plan drafting (jardopi-plan; minimum recommended steps, default 3). */
+  plan?: { minSteps?: number };
+  /** Prompt-cache audit (jardopi-cacheaudit; passive scan off by default). */
+  cacheaudit?: { auto?: boolean };
+  /** Approval ergonomics (jardopi-permissions; posture default suggest). */
+  approval?: { posture?: string; autoApprove?: string[] };
+  /** macOS seatbelt sandbox (jardopi-sandbox; opt-in, no-op off-macOS). */
+  sandbox?: { mode?: string; approval?: string; trustedFolders?: string[] };
+  /** Two-lane steer default (jardopi-queue; steer|followUp, default steer). */
+  queue?: { defaultLane?: string };
+  /** Terminal OSC escapes (jardopi-osc; all off by default). */
+  osc?: { hyperlinks?: boolean; marks?: boolean; progress?: boolean };
+  /** Web access backends (jardopi-web; by name, never credentials). */
+  web?: {
+    fetchBackend?: string;
+    searchBackend?: string;
+    searxngUrl?: string;
+    cookieReuse?: boolean;
+  };
+  /** Atlassian access (jardopi-atlassian; read-only by default). */
+  atlassian?: { readOnly?: boolean; legacy3lo?: boolean };
 }
 
 const GATE_SCHEMA = Type.Object({
@@ -123,6 +198,15 @@ const INCLEAN_SCHEMA = Type.Object({
  * Everything in a profile file except `name` (which is the filename). Unknown
  * extra keys are allowed (forward-compatible); a known key with the wrong
  * shape makes the whole profile invalid.
+ *
+ * Note: the newer per-extension config blocks (verify/scratch/caveman/drift/
+ * scope/playbook/notify/plan/cacheaudit/approval/sandbox/queue/osc/web/atlassian/
+ * loopguard) are typed on the `Profile` interface above (the source-of-truth
+ * shape) but intentionally NOT re-listed in this runtime gate: each of those
+ * extensions reads its block DEFENSIVELY and coerces a mistyped value, so
+ * validating them strictly here would let one bad subfield invalidate the whole
+ * profile — the opposite of fault isolation. Editor-side validation belongs in a
+ * generated `$schema`, not this runtime `Check` (T-267).
  */
 const PROFILE_BODY_SCHEMA = Type.Object({
   extensions: Type.Optional(GATE_SCHEMA),
