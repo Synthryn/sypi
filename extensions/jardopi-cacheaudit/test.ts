@@ -64,7 +64,7 @@ describe("detectors: volatile text", () => {
   it("flags an email and a home path, both at advisory severity (they can be stable prose)", () => {
     const email = scanText("contact a.user@example.com").find((h) => h.kind === "email");
     expect(email?.severity).toBe("advisory");
-    const home = scanText("cwd /Users/dev/proj").find((h) => h.kind === "identity");
+    const home = scanText("cwd /Users/alice/proj").find((h) => h.kind === "identity");
     expect(home?.severity).toBe("advisory");
     const username = scanText("the username field").find((h) => h.kind === "identity");
     expect(username?.severity).toBe("advisory");
