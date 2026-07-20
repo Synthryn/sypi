@@ -1,7 +1,7 @@
 /**
  * Defensive per-key config read + doc `$schema`.
  *
- * Covers the two foundation pieces T-269..T-278 build on: `readExtConfig`
+ * Covers the two config-consolidation foundation pieces: `readExtConfig`
  * (bad value → default + warn-once, good value honored, never throws) and the
  * generated `profile.schema.json` (validates a sample, stays in sync, and seeds
  * a `$schema` pointer into written profiles).

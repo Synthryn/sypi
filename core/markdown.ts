@@ -5,9 +5,9 @@
  * bold/italic, inline + fenced code, lists (nested), blockquotes, tables,
  * links, and horizontal rules. Anything else renders as a plain paragraph.
  * Painting goes through the `MdStyle` slice of Pi's `Theme` — theme tokens
- * only, never hardcoded colors — so output follows the active theme (T-034
- * maple included). `renderMarkdown` never throws: any parse/render failure
- * falls back to hard-wrapped plain text.
+ * only, never hardcoded colors — so output follows the active theme (maple
+ * included). `renderMarkdown` never throws: any parse/render failure falls
+ * back to hard-wrapped plain text.
  */
 
 /** Theme tokens the markdown renderer paints with (a subset of Pi's ThemeColor). */

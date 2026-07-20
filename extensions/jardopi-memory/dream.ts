@@ -20,9 +20,6 @@
  * dropped — so a fact is never deleted without its content surviving in a
  * replacement. Every failure path (no auth, timeout, malformed output, too few
  * facts) is a safe no-op — dream must never break a shutdown.
- *
- * Prompt/shape inspired by grok-build's `dream.rs` / `dream_lock.rs`
- * (Apache-2.0); the system prompt here is original, not lifted.
  */
 import { randomUUID } from "node:crypto";
 import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";

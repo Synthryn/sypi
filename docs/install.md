@@ -53,7 +53,7 @@ Re-running `pi install` also reconciles the clone.
 ## Config
 
 Each profile is one `profile.json` under `~/.pi/agent/jardopi/profiles/`
-(`personal.json`, `work.json`, ...); see [`CONFIG.md`](../CONFIG.md) for the keys, and the
+(`personal.json`, `work.json`, ...); see [`CONFIG.md`](./CONFIG.md) for the keys, and the
 generated [`profile.schema.json`](../profile.schema.json) for editor autocomplete and
 validation. Secrets never live in the profile -- provider tokens sit in the OS keyring or
 Pi's `auth.json`.

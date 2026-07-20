@@ -76,7 +76,7 @@ function surfaceCorrupt(
  * first run and yields the default silently. A present-but-corrupt or
  * schema-invalid file reuses the last value read in-process (else the default)
  * and, when `onCorrupt` is wired, surfaces one notice instead of silently
- * resetting (T-161 generalized).
+ * resetting.
  *
  * Pass a concrete `fallback` for a state file with a sensible default; pass
  * `undefined` for a regenerable cache, where absent/corrupt is simply a miss.

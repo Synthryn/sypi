@@ -1,12 +1,11 @@
 /**
  * jardopi-core/context-fill — the ONE context-fill helper.
  *
- * Both jardopi-compaction (its ambient/nudge zone, T-190) and jardopi-statusline
- * (the `ctx N%` cell color and the T-194 session counter's fill color) consume
- * this, so the fill percent and its warn/red zones live in core (second-consumer
- * promotion, PLAN Part 1.5 §3). Pure — no host calls, no theme types: the zone
- * is a plain label the statusline maps to a maple token, the compaction ext
- * uses the percent for its nudge gate.
+ * Both jardopi-compaction (its ambient/nudge zone) and jardopi-statusline (the
+ * `ctx N%` cell color and the session counter's fill color) consume this, so
+ * the fill percent and its warn/red zones live in core. Pure — no host calls,
+ * no theme types: the zone is a plain label the statusline maps to a maple
+ * token, the compaction ext uses the percent for its nudge gate.
  */
 
 /** The shape of `ctx.getContextUsage()` the fill helper reads (fake-able in tests). */

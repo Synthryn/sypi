@@ -43,9 +43,9 @@ export interface Profile {
   theme?: string;
   /** Skill gating (jardopi-skills), same semantics as `extensions`. */
   skills?: ToggleGate;
-  /** Subagent preset name (jardopi-subagents; overrides the stored preset when set, T-085). */
+  /** Subagent preset name (jardopi-subagents; overrides the stored preset when set). */
   subagentPreset?: string;
-  /** Default thinking level (jardopi-effort; a live /effort choice wins over it, T-085). */
+  /** Default thinking level (jardopi-effort; a live /effort choice wins over it). */
   effort?: string;
   /** Bash timeout tunables (jardopi-bash-timeout; unset fields fall back to its code defaults). */
   bashTimeout?: { defaultMs?: number; maxMs?: number };
@@ -92,7 +92,7 @@ export interface Profile {
   };
   /** Input-cleaning tunables (jardopi-inclean; ANSI-strip is always on, this gates filler-compress, default on). */
   inclean?: { filler?: boolean };
-  /** Prompt-cache break attribution (jardopi-anthropic-billing; off unless explicitly true, T-188). */
+  /** Prompt-cache break attribution (jardopi-anthropic-billing; off unless explicitly true). */
   cacheAttribution?: boolean;
   /**
    * Extension config blocks declared here as the typed source of truth.
@@ -402,7 +402,7 @@ const docNight = () =>
       Type.Literal(false),
     ]),
   );
-/** A forward-looking block a later config-consolidation ticket details (T-269..T-278). */
+/** A forward-looking block reserved for a future config-consolidation pass. */
 const docFuture = (description: string) =>
   Type.Optional(Type.Object({}, { additionalProperties: true, description }));
 
@@ -698,17 +698,17 @@ export function incleanFillerEnabled(profile: Profile | undefined): boolean {
   return profile?.inclean?.filler !== false;
 }
 
-/** Whether cache-break attribution is on for a profile (jardopi-anthropic-billing; default OFF, T-188). */
+/** Whether cache-break attribution is on for a profile (jardopi-anthropic-billing; default OFF). */
 export function cacheAttributionEnabled(profile: Profile | undefined): boolean {
   return profile?.cacheAttribution === true;
 }
 
-/** Whether memory auto-capture is on for a profile (jardopi-memory; default OFF, T-199). */
+/** Whether memory auto-capture is on for a profile (jardopi-memory; default OFF). */
 export function memoryAutoCaptureEnabled(profile: Profile | undefined): boolean {
   return profile?.memory?.autoCapture === true;
 }
 
-/** Whether memory dream consolidation is on for a profile (jardopi-memory; default OFF, T-200). */
+/** Whether memory dream consolidation is on for a profile (jardopi-memory; default OFF). */
 export function memoryDreamEnabled(profile: Profile | undefined): boolean {
   return profile?.memory?.dream === true;
 }

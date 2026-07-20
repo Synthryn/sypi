@@ -68,7 +68,7 @@ active profile is tracked in `state.json`; a project can pin its own via
 `.pi/jardopi/profile`.
 
 - Every option — key, allowed values, and default — is documented in
-  [`CONFIG.md`](./CONFIG.md).
+  [`CONFIG.md`](./docs/CONFIG.md).
 - The seeded `$schema` pointer at the top of each profile drives editor
   autocomplete and type hints from the generated `profile.schema.json`.
 - **Secrets never live in a profile.** API keys, OAuth tokens, database
@@ -105,7 +105,7 @@ repo while `pi install` keeps the extensions identical everywhere.
 | Path                                   | What                                                          |
 | -------------------------------------- | ------------------------------------------------------------- |
 | [`CLAUDE.md`](./CLAUDE.md)             | Design laws, storage model, and repo conventions. Start here. |
-| [`CONFIG.md`](./CONFIG.md)             | Every profile option — allowed values and defaults.           |
+| [`CONFIG.md`](./docs/CONFIG.md)        | Every profile option — allowed values and defaults.           |
 | [`CONTRIBUTING.md`](./CONTRIBUTING.md) | The gate, extension architecture, and how to add one.         |
 | [`EXTENSIONS.md`](./EXTENSIONS.md)     | Per-extension reference.                                      |
 | [`docs/`](./docs/README.md)            | Usage guides — profiles, permissions, agents, and more.       |

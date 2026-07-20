@@ -8,7 +8,7 @@ Every extension self-reads the active profile through `core/profile.ts` -- there
 god-extension pushing state around.
 
 For the full list of keys a profile can set -- types, allowed values, and defaults --
-see [`CONFIG.md`](../CONFIG.md). The seeded `$schema` pointer at the top of each profile
+see [`CONFIG.md`](./CONFIG.md). The seeded `$schema` pointer at the top of each profile
 drives editor autocomplete. Secrets never live in a profile: API keys, OAuth tokens, DB
 passwords, and the ntfy push token stay in the OS keyring / `auth.json`.
 

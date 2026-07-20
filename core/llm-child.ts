@@ -1,7 +1,7 @@
 /**
  * jardopi-core/llm-child — a headless ONE-SHOT LLM query on the cheapest
- * currently-authed provider. The L1 backbone for offline passes
- * (T-199 capture, T-200 dream): memory can grow WITHOUT importing
+ * currently-authed provider. The L1 backbone for offline passes (memory
+ * capture, dream consolidation): memory can grow WITHOUT importing
  * jardopi-subagents — the spawn/LLM capability is core-owned.
  *
  * PATH CHOICE (investigated). Pi does expose a direct in-process completion
@@ -45,8 +45,8 @@ export function readAuthMap(path: string = authPath()): AuthMap {
 
 /**
  * Is one stored credential currently usable? Mirrors jardopi-subagents' auth
- * check conceptually (T-181/182/183) but kept in core so no extension is
- * imported: an API key needs a non-empty `key`; an OAuth entry needs a
+ * check conceptually but kept in core so no extension is imported: an API
+ * key needs a non-empty `key`; an OAuth entry needs a
  * non-empty `access` that is either unexpired or backed by a `refresh` token
  * (Pi's AuthStorage refreshes expired access tokens on use).
  */

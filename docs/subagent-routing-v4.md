@@ -5,10 +5,10 @@ top to bottom, skipping any provider that is unavailable or exhausted (quota or
 rate-limit). DeepSeek (via OpenRouter) is metered and always available — the floor
 under every chain. The work profile still always defaults to `deepseek-v4-flash`.
 
-In the chains below, a role's `@effort` suffix doubles as the Kimi thinking toggle:
-an effort level present means thinking is enabled at that level; omitted means
-thinking is disabled (the `# thinking on` / `# thinking off` comments just spell this
-out). There is no separate syntax.
+Kimi's thinking toggle is independent of `@effort` — a `kimi-k3` entry carries an
+explicit `# thinking on` / `# thinking off` comment, since the same model appears
+with thinking on in some chains (reviewer, planner) and off in others (general,
+orchestrator) regardless of whether an `@effort` suffix is present.
 
 ## Global degradation rules
 
