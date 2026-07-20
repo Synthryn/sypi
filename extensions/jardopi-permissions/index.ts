@@ -53,6 +53,13 @@ import {
   type SimpleCommand,
 } from "./guard.ts";
 import { createReplyChannel, type ReplyChannel } from "./channel.ts";
+import {
+  pathMatchesAutoApprove,
+  pathWithinCwd,
+  readApprovalConfig,
+  type ApprovalConfig,
+} from "./config.ts";
+import { clearLearned, loadLearnedDenies, recordDenial } from "./learned.ts";
 
 /**
  * How long a subagent child waits on an escalated ask before failing closed
@@ -285,6 +292,175 @@ export function quarantineReason(egress: string, source: string | undefined): st
     " This is a prompt-injection / data-exfiltration defense, not an error. Do NOT retry, rephrase, or" +
     " route around it (chained/scripted forms are gated too). If this action is genuinely intended, tell" +
     " the user to review what was read, then clear the quarantine with `/permissions rearm` and try again."
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Approval ergonomics (T-243) — posture presets + autoApprove globs. These only
+// ever fast-path the SAFE, ordinarily-approved majority; every dangerous channel
+// (the catastrophic floor, the T-229 quarantine, learned denies) sits ABOVE
+// them and is unchanged. Auto-approve can never wave a floor op through.
+// ---------------------------------------------------------------------------
+
+/**
+ * The global catastrophic floor: the FULL built-in guard set (empty config =
+ * nothing disabled) over the normalized commands. Returns the model-facing block
+ * reason when a disaster is present, else `undefined`. Shared by the `allow`
+ * branch and the approval fast-path so both enforce the identical floor and can
+ * never drift — auto-approve calls this before honoring any fast-path.
+ */
+function catastrophicFloorReason(commands: readonly SimpleCommand[]): string | undefined {
+  const hits = runGuard(commands, {});
+  if (hits.length === 0) return undefined;
+  return `blocked by jardopi safety floor: ${hits.map((h) => h.reason).join("; ")}`;
+}
+
+/** Tools whose in-cwd writes the approval fast-path may collapse. NEVER bash,
+ *  NEVER egress, NEVER a read (reads already collapse on their own). */
+const AUTO_APPROVE_TOOLS = new Set(["edit", "write"]);
+
+/**
+ * ALLOWLIST of shell binaries autopilot may fast-path — known-safe read/build/
+ * local commands. Deliberately an allowlist, not a denylist: a denylist of
+ * "egress binaries" leaks (httpie `http`/`https`, `aws`/`gcloud`/`az`, `gh api`,
+ * `mail`/`sendmail`, DNS tools `dig`/`host`/`nslookup`, `socat`, novel tools…),
+ * and any miss silently exfiltrates. With an allowlist, every UNRECOGNIZED
+ * binary — every egress tool known or novel — falls through to a prompt
+ * (fail-closed). Egress binaries are simply absent here; that is the point.
+ */
+const SAFE_LOCAL_COMMANDS: ReadonlySet<string> = new Set([
+  "ls",
+  "cat",
+  "head",
+  "tail",
+  "wc",
+  "grep",
+  "rg",
+  "find",
+  "pwd",
+  "echo",
+  "which",
+  "file",
+  "stat",
+  "tree",
+  "cd",
+  "mkdir",
+  "cp",
+  "mv",
+  "touch",
+  "node",
+  "python",
+  "python3",
+  "npm",
+  "pnpm",
+  "yarn",
+  "bun",
+  "make",
+  "just",
+  "cargo",
+  "go",
+  "tsc",
+  "vitest",
+  "jest",
+  "sed",
+  "awk",
+  "jq",
+  "sort",
+  "uniq",
+  "cut",
+]);
+
+/** Git subcommands autopilot may fast-path — read/local verbs only. NEVER `push`
+ *  or any remote/network verb (those, and unknown verbs, fall through to prompt). */
+const GIT_SAFE_VERBS: ReadonlySet<string> = new Set([
+  "status",
+  "diff",
+  "log",
+  "show",
+  "add",
+  "commit",
+  "stash",
+  "branch",
+  "checkout",
+]);
+
+/**
+ * Is every segment of a normalized command line a known-safe local command?
+ * Fail-closed: a chain is safe only when EVERY segment's binary is on the
+ * allowlist (git restricted to {@link GIT_SAFE_VERBS}); a runtime-produced
+ * binary (`$(…)`) or any unrecognized binary makes the whole line unsafe → a
+ * prompt. No segment ⇒ unsafe (nothing to vouch for).
+ */
+function isSafeLocalCommand(commands: readonly SimpleCommand[]): boolean {
+  const segments = commands.filter((cmd) => cmd.argv.length > 0);
+  if (segments.length === 0) return false;
+  return segments.every((cmd) => {
+    if (cmd.dynamicCommand) return false; // binary produced at runtime → unknown
+    const name = commandBase(cmd.argv[0]);
+    if (name === "git") {
+      // canonicalCommandText strips git's global flags → "git <verb> …".
+      const verb = canonicalCommandText(cmd).split(" ")[1];
+      return verb !== undefined && GIT_SAFE_VERBS.has(verb);
+    }
+    return SAFE_LOCAL_COMMANDS.has(name);
+  });
+}
+
+/**
+ * May this `ask` be silently approved by the active posture / autoApprove globs?
+ * Only the safe, ordinarily-approved majority qualifies:
+ *   - an edit/write to a path INSIDE cwd — under `copilot`/`autopilot` any such
+ *     path, under `suggest` only one matching a declared `autoApprove` glob;
+ *   - under `autopilot` only, a local shell command whose every segment is on the
+ *     {@link SAFE_LOCAL_COMMANDS} allowlist AND is not an egress form (fail-closed
+ *     — egress/unknown binaries, and inline-eval `node -e`/`python -c`, prompt).
+ * Returns `false` for every out-of-cwd path, every bash command below autopilot,
+ * and every non-allowlisted command. It is NEVER consulted for a guard-flagged
+ * ask (the caller gates on `hits.length === 0`), and the caller still runs the
+ * catastrophic floor before honoring a `true` — so this can only widen approval
+ * of the harmless majority, never lower the floor.
+ */
+function autoApproveAsk(
+  cfg: ApprovalConfig,
+  query: PermissionQuery,
+  commands: readonly SimpleCommand[],
+  cwd: string,
+): boolean {
+  if (query.path !== undefined && AUTO_APPROVE_TOOLS.has(query.tool)) {
+    if (!pathWithinCwd(query.path, cwd)) return false; // never outside the working tree
+    if (cfg.posture !== "suggest") return true; // copilot/autopilot: any in-cwd edit
+    return pathMatchesAutoApprove(cfg.autoApprove, query.path, cwd); // suggest: declared globs only
+  }
+  if (query.command !== undefined && cfg.posture === "autopilot") {
+    // Autopilot fast-paths local commands via a fail-closed ALLOWLIST — every
+    // egress tool (known or novel) is absent from it and therefore prompts. The
+    // extra highRiskEgress veto closes the one overlap: `node`/`python` are on
+    // the allowlist for SCRIPT runs, but their inline-eval form (`node -e`,
+    // `python -c`) is an exfil vector, so it is vetoed even though the binary is
+    // allowlisted.
+    return isSafeLocalCommand(commands) && highRiskEgress(query, commands) === undefined;
+  }
+  return false;
+}
+
+/** Model-facing block text for a learned deny (T-243): a remembered user
+ *  decision, phrased so the model routes to the human instead of retrying. */
+function learnedDenyReason(query: PermissionQuery): string {
+  return (
+    `Denied by a learned jardopi rule: you have repeatedly denied ${describeQuery(query)}, so it is now` +
+    " a standing deny. This is a remembered user decision, not an error — do NOT retry, rephrase, or work" +
+    " around it. If the task now genuinely needs it, tell the user (they can clear it with `/permissions forget`)."
+  );
+}
+
+/** One-line summary of the active approval posture + globs + learned denies. */
+function approvalSummary(cwd: string, ruleset: string): string {
+  const cfg = readApprovalConfig(cwd);
+  const denies = loadLearnedDenies(ruleset).length;
+  const globs = cfg.autoApprove.length > 0 ? cfg.autoApprove.join(", ") : "(none)";
+  return (
+    `approval posture: ${cfg.posture} · autoApprove globs: ${globs} · learned denies: ${denies}` +
+    (denies > 0 ? " (/permissions forget to clear)" : "")
   );
 }
 
@@ -669,6 +845,20 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
       }
     }
 
+    // Learned denies (T-243): an action the user has denied repeatedly is a
+    // standing DENY here — fail-safe, ABOVE the ruleset and the approval
+    // fast-path, so a learned rule can only ever make a decision MORE
+    // restrictive (never an auto-approve). Bash goes through the same semantic
+    // decideCommand so a chained/wrapped variant cannot slip past it.
+    const learned = loadLearnedDenies(ruleset);
+    if (learned.length > 0) {
+      const learnedDecision =
+        query.command !== undefined
+          ? decideCommand(learned, query, commands).decision
+          : evaluate(learned, query);
+      if (learnedDecision === "deny") return { block: true, reason: learnedDenyReason(query) };
+    }
+
     const { decision, denied } =
       query.command !== undefined
         ? decideCommand(rules, query, commands)
@@ -677,17 +867,10 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
     if (decision === "allow") {
       // Global catastrophic floor (T-093): no ruleset — not even a blanket
       // allow — may wave a disaster through. The semantic guard runs on every
-      // bash allow regardless of profile; a hit is a hard deny. This floor is
-      // deliberately not disableable per-ruleset: it runs the full built-in
-      // pattern set unconditionally (empty config = nothing disabled).
+      // bash allow regardless of profile; a hit is a hard deny.
       if (query.command !== undefined) {
-        const hits = runGuard(commands, {});
-        if (hits.length > 0) {
-          return {
-            block: true,
-            reason: `blocked by jardopi safety floor: ${hits.map((h) => h.reason).join("; ")}`,
-          };
-        }
+        const floor = catastrophicFloorReason(commands);
+        if (floor !== undefined) return { block: true, reason: floor };
       }
       return undefined;
     }
@@ -713,6 +896,20 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
     // ask — the semantic guard escalates dangerous-but-not-hardcoded commands
     // with a clear reason; explicit rules above never reach this point.
     const hits = query.command !== undefined ? runGuard(commands, loadGuardConfig(ruleset)) : [];
+
+    // Approval fast-path (T-243): the active posture + autoApprove globs collapse
+    // the ordinarily-approved majority (in-cwd edits, and under autopilot local
+    // non-egress commands). It is gated on a CLEAN ask-level guard (a flagged
+    // command still prompts) AND runs the SAME catastrophic floor the allow
+    // branch does — so the fast-path sits strictly BELOW the floor, below the
+    // learned-deny + quarantine floors already applied above, and can never wave
+    // a floor/egress/quarantined op through. Applies to UI and headless alike.
+    if (hits.length === 0 && autoApproveAsk(readApprovalConfig(cwd), query, commands, cwd)) {
+      const floor = query.command !== undefined ? catastrophicFloorReason(commands) : undefined;
+      if (floor !== undefined) return { block: true, reason: floor };
+      return undefined;
+    }
+
     const prompt = ctx as unknown as PromptUi;
     if (!prompt.hasUI) {
       const isSubagent = process.env["JARDOPI_SUBAGENT"] === "1";
@@ -758,6 +955,21 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
       return { block: true, reason: "denied and remembered" };
     }
     if (choice === "allow once") return undefined;
+    // "deny once" is an explicit human denial → feed denial-learns (T-243). A
+    // repeated identical denial compiles into a standing learned deny so the gate
+    // stops asking (fail-safe: it can only ever DENY). A cancel/dismiss (choice
+    // === undefined) is NOT a denial and is not counted.
+    if (choice === "deny once") {
+      const { learned: justLearned } = recordDenial(ruleset, query);
+      if (justLearned) {
+        prompt.ui.notify(
+          `jardopi remembered your repeated denial of ${describeQuery(query)} — it won't ask again under` +
+            ` the "${ruleset}" policy (clear with /permissions forget).`,
+          "info",
+        );
+        return { block: true, reason: learnedDenyReason(query) };
+      }
+    }
     return {
       block: true,
       reason: hits.length > 0 ? `denied: ${hits[0]?.reason ?? "dangerous command"}` : "denied",
@@ -842,12 +1054,13 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
 
   pi.registerCommand("permissions", {
     description:
-      "View/edit the active permission ruleset; `/permissions rearm` clears the untrusted-content quarantine",
+      "View/edit the active permission ruleset; `/permissions rearm` clears the untrusted-content quarantine, `/permissions forget` clears learned denies",
     handler: async (args, ctx) => {
       const c = ctx as unknown as CommandCtx;
+      const sub = args.trim().toLowerCase();
       // `/permissions rearm` — the human re-arm for the T-229 quarantine: clear
       // the taint so high-risk egress is allowed again this session.
-      if (args.trim().toLowerCase() === "rearm") {
+      if (sub === "rearm") {
         if (tainted) {
           tainted = false;
           taintSource = undefined;
@@ -862,11 +1075,27 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
         return;
       }
       const ruleset = activeRuleset(c.cwd);
+      // `/permissions forget` — the escape hatch for denial-learns (T-243): drop
+      // every learned deny for the active ruleset so a wrongly-learned action is
+      // asked again. Deny-only state, so clearing it can only RELAX, never widen.
+      if (sub === "forget") {
+        const cleared = clearLearned(ruleset);
+        c.ui.notify(
+          cleared > 0
+            ? `Cleared ${cleared} learned deny rule${cleared === 1 ? "" : "s"} from the "${ruleset}" policy.`
+            : `No learned deny rules to clear for the "${ruleset}" policy.`,
+          "info",
+        );
+        return;
+      }
       // No UI to drive an interactive editor — fall back to a read-only listing.
       if (!c.hasUI) {
         notifyRuleset(c, ruleset);
         return;
       }
+      // Surface the active approval posture / globs / learned denies alongside
+      // the editor board (posture itself is a profile setting, T-243).
+      c.ui.notify(approvalSummary(c.cwd, ruleset), "info");
       await editorLoop(c, ruleset);
     },
   });
@@ -980,6 +1209,7 @@ function notifyRuleset(c: CommandCtx, ruleset: string): void {
   const rules = loadRuleset(ruleset);
   const lines = rules.map((rule, i) => `${i + 1}. ${describeRule(rule)}`);
   const body =
+    `${approvalSummary(c.cwd, ruleset)}\n` +
     `ruleset "${ruleset}" (${rulesetPath(ruleset)})\n` +
     (lines.length > 0 ? lines.join("\n") : "(no rules — everything prompts)");
   c.ui.notify(body, "info");

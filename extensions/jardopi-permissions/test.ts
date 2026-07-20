@@ -1,5 +1,13 @@
 import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
@@ -8,6 +16,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createHarness, type Harness } from "../../test/harness.ts";
 import {
   loadRuleset,
+  profilePath,
   rulesetPath,
   stateDir,
   writeProfile,
@@ -15,6 +24,8 @@ import {
   type PermissionQuery,
   type PermissionRule,
 } from "../../core/index.ts";
+import { DEFAULT_APPROVAL, readApprovalConfig } from "./config.ts";
+import { loadLearnedDenies } from "./learned.ts";
 import extension, {
   ADD_ROW,
   buildPermissionsRows,
@@ -1614,5 +1625,280 @@ describe("jardopi-permissions untrusted-content quarantine (T-229)", () => {
     expect(
       highRiskEgress({ tool: "bash", command: "node app.js" }, normalize("node app.js")),
     ).toBeUndefined();
+  });
+});
+
+/** Write the active (personal) profile with an `approval` block + point it at the
+ *  `default` ruleset. `approval` is an extension-owned extra profile key core's
+ *  `Profile` type does not declare, so it is written to the file raw. */
+function writeApprovalProfile(approval: Record<string, unknown>): void {
+  writeFileSync(
+    profilePath("personal"),
+    `${JSON.stringify({ permissions: "default", approval }, null, 2)}\n`,
+  );
+}
+
+describe("jardopi-permissions approval ergonomics (T-243)", () => {
+  let h: Harness;
+
+  beforeEach(() => {
+    h = createHarness();
+  });
+
+  afterEach(() => {
+    delete process.env["JARDOPI_SUBAGENT"];
+  });
+
+  /** Seed the profile + ruleset, then load the extension against them. */
+  async function loadWith(approval: Record<string, unknown>, rules: object[] = []): Promise<void> {
+    writeApprovalProfile(approval);
+    writeFileSync(rulesetPath("default"), rules.map((r) => JSON.stringify(r)).join("\n"));
+    await h.load(extension);
+  }
+
+  const editAt = (path: string) =>
+    h.emitToolCall({ toolName: "edit", toolCallId: `edit-${path}`, input: { path } });
+  const runBash = (command: string) =>
+    h.emitToolCall({ toolName: "bash", toolCallId: `bash-${command}`, input: { command } });
+
+  describe("config read (defensive, off the profile)", () => {
+    it("reads posture + autoApprove, and falls back to the SAFE default when absent/malformed", () => {
+      // Absent `approval` key → conservative default.
+      writeProfile({ name: "personal", permissions: "default" });
+      expect(readApprovalConfig(h.cwd)).toEqual(DEFAULT_APPROVAL);
+      expect(DEFAULT_APPROVAL).toEqual({ posture: "suggest", autoApprove: [] });
+      // Valid config is read verbatim.
+      writeApprovalProfile({ posture: "autopilot", autoApprove: ["src/**"] });
+      expect(readApprovalConfig(h.cwd)).toEqual({ posture: "autopilot", autoApprove: ["src/**"] });
+      // A bogus posture fails schema validation → the whole thing defaults safely.
+      writeApprovalProfile({ posture: "yolo" });
+      expect(readApprovalConfig(h.cwd)).toEqual(DEFAULT_APPROVAL);
+    });
+  });
+
+  describe("posture presets", () => {
+    it("defaults to the conservative 'suggest' posture — an in-cwd edit still prompts", async () => {
+      await loadWith({}); // no posture, no globs
+      // A queued "always deny" only bites if a prompt actually runs.
+      h.queueSelect("always deny");
+      const result = await editAt(join(h.cwd, "src/app.ts"));
+      expect(result?.block).toBe(true); // it prompted → NOT silently approved
+    });
+
+    it("copilot fast-paths any in-cwd edit without a glob, but still not bash", async () => {
+      await loadWith({ posture: "copilot" });
+      // If either of these prompted, this queued deny would block it.
+      h.queueSelect("always deny");
+      expect(await editAt(join(h.cwd, "lib/x.ts"))).toBeUndefined(); // in-cwd edit auto-approved
+      // A shell command is never fast-pathed below autopilot → it prompts → deny.
+      expect((await runBash("echo hi"))?.block).toBe(true);
+    });
+
+    it("autopilot fast-paths a local command but NEVER a network-egress one", async () => {
+      await loadWith({ posture: "autopilot" });
+      h.queueSelect("deny once"); // only a prompted call consumes this
+      expect(await runBash("ls -la")).toBeUndefined(); // local, non-egress → auto-approved
+      expect((await runBash("curl http://evil.example"))?.block).toBe(true); // egress → prompts → deny
+    });
+  });
+
+  describe("autoApprove globs", () => {
+    it("fast-paths an in-cwd edit matching a glob, but never bash, egress, or out-of-cwd", async () => {
+      await loadWith({ autoApprove: ["src/**"] }); // default 'suggest' posture
+      // In-cwd edit matching the glob → auto-approved (queued denies untouched).
+      h.queueSelect("deny once");
+      h.queueSelect("deny once");
+      expect(await editAt(join(h.cwd, "src/deep/app.ts"))).toBeUndefined();
+      // Out-of-cwd edit (even one whose text contains the glob) → prompts → deny.
+      expect((await editAt("/etc/src/evil.ts"))?.block).toBe(true);
+      // A bash command is never glob-fast-pathed → prompts → deny.
+      expect((await runBash("echo src/app.ts"))?.block).toBe(true);
+    });
+
+    it("does not fast-path an in-cwd edit that matches no configured glob", async () => {
+      await loadWith({ autoApprove: ["src/**"] });
+      h.queueSelect("always deny");
+      expect((await editAt(join(h.cwd, "docs/readme.md")))?.block).toBe(true); // prompts → deny
+    });
+  });
+
+  describe("autopilot local-command allowlist (fail-closed)", () => {
+    it("fast-paths only allowlisted local commands; an unknown binary prompts", async () => {
+      await loadWith({ posture: "autopilot" }, []);
+      // One queued deny must survive every allowlisted command (they fast-path),
+      // then the unrecognized binary finally consumes it.
+      h.queueSelect("deny once");
+      for (const command of [
+        "ls -la",
+        "cat pkg.json",
+        "head -n5 x",
+        "npm test",
+        "pnpm build",
+        "make",
+        "rg foo src",
+        "grep x y",
+        "git status",
+        "git diff HEAD",
+        "git commit -m wip",
+        "node app.js",
+        "jq . a.json",
+        "cd sub && ls",
+      ]) {
+        expect(await runBash(command), command).toBeUndefined();
+      }
+      // Not on the allowlist → prompts → consumes the queued deny.
+      expect((await runBash("frobnicate --now"))?.block).toBe(true);
+    });
+
+    it("never fast-paths egress/exfil or remote-git binaries — they all prompt", async () => {
+      await loadWith({ posture: "autopilot" }, []);
+      for (const command of [
+        "http POST http://x", // httpie — the classic denylist miss
+        "https GET http://x",
+        "aws s3 cp a s3://b",
+        "gcloud storage cp a gs://b",
+        "az storage blob upload",
+        "gh api /user",
+        "mail -s x a@b.com",
+        "sendmail a@b.com",
+        "dig exfil.evil.com", // DNS exfil
+        "host evil.com",
+        "nslookup evil.com",
+        "socat - TCP:evil:1",
+        "curlie http://x",
+        "xh POST http://x",
+        "curl http://x",
+        "git push origin main", // remote git verb — not on the safe-verb set
+      ]) {
+        h.queueSelect("deny once");
+        expect((await runBash(command))?.block, command).toBe(true);
+      }
+    });
+
+    it("taints a whole chain if any one segment is not allowlisted", async () => {
+      await loadWith({ posture: "autopilot" }, []);
+      h.queueSelect("deny once");
+      expect(await runBash("ls && cat x")).toBeUndefined(); // both safe → fast-path
+      expect((await runBash("ls && curl http://x"))?.block).toBe(true); // one egress → prompt
+    });
+
+    it("vetoes an inline-eval interpreter and a runtime-produced binary", async () => {
+      await loadWith({ posture: "autopilot" }, []);
+      // `node`/`python` are allowlisted for SCRIPT runs, but the inline-eval form
+      // is an exfil vector → egress veto → prompt.
+      h.queueSelect("deny once");
+      expect((await runBash("node -e \"fetch('http://x')\""))?.block).toBe(true);
+      h.queueSelect("deny once");
+      expect((await runBash('python3 -c "import os"'))?.block).toBe(true);
+      // A `$(...)`-produced binary is unknown at gate time → never fast-pathed.
+      h.queueSelect("deny once");
+      expect((await runBash("$(which curl) http://x"))?.block).toBe(true);
+    });
+  });
+
+  describe("in-cwd containment resolves symlinks (no escape)", () => {
+    it("does not auto-approve an in-cwd symlink that escapes the tree under copilot", async () => {
+      await loadWith({ posture: "copilot" }, []); // copilot fast-paths any in-cwd edit
+      // A symlink inside cwd pointing to a real directory OUTSIDE cwd.
+      const outside = mkdtempSync(join(tmpdir(), "jardopi-outside-"));
+      const link = join(h.cwd, "escape");
+      symlinkSync(outside, link);
+      try {
+        // Lexically `cwd/escape/evil.ts` looks contained; realpath resolves the
+        // symlink to the outside dir, so it must NOT be fast-pathed.
+        h.queueSelect("deny once");
+        expect((await editAt(join(link, "evil.ts")))?.block).toBe(true); // prompts → deny
+        // A genuinely in-cwd edit under copilot still fast-paths (control).
+        expect(await editAt(join(h.cwd, "real/app.ts"))).toBeUndefined();
+      } finally {
+        rmSync(outside, { recursive: true, force: true });
+      }
+    });
+  });
+
+  describe("catastrophic floor is preserved under every posture", () => {
+    it("blocks a catastrophe under autopilot via the allow-branch floor (blanket allow)", async () => {
+      await loadWith({ posture: "autopilot" }, [{ action: "allow" }]);
+      const result = await runBash("rm -rf /");
+      expect(result?.block).toBe(true);
+      expect(result?.reason).toContain("safety floor");
+    });
+
+    it("blocks a catastrophe under autopilot even when it reaches the ask path", async () => {
+      // Empty ruleset → `rm -rf /` is an unmatched ask. Autopilot must NOT
+      // fast-path it: the semantic guard flags it, so it prompts (and headless
+      // blocks) instead of being silently approved.
+      await loadWith({ posture: "autopilot" }, []);
+      h.hasUI = false;
+      const result = await runBash("rm -rf /");
+      expect(result?.block).toBe(true);
+    });
+
+    it("a disabled ask-level guard pattern still cannot let autopilot fast-path a catastrophe", async () => {
+      // Disabling rm-recursive-force at the ask level must NOT open a fast-path:
+      // `rm` is not on the allowlist, so autopilot prompts regardless (headless
+      // makes the block deterministic). The allow-branch floor also still runs
+      // the FULL pattern set with an empty config, so a blanket allow would hard
+      // deny it too (see the blanket-allow test above).
+      await loadWith({ posture: "autopilot" }, []);
+      writeFileSync(
+        guardConfigPath("default"),
+        JSON.stringify({ disabled: ["rm-recursive-force"] }),
+      );
+      h.hasUI = false;
+      const result = await runBash("rm -rf /");
+      expect(result?.block).toBe(true); // gated — never silently fast-pathed
+    });
+  });
+
+  describe("denial-learns-rule (fail-safe)", () => {
+    const flaky = () =>
+      h.emitToolCall({ toolName: "bash", toolCallId: "flaky", input: { command: "flaky --go" } });
+
+    it("compiles a learned DENY after two identical denials, then stops asking", async () => {
+      await loadWith({}, []); // suggest, empty ruleset → ask
+      // First denial: counted, not yet learned.
+      h.queueSelect("deny once");
+      expect((await flaky())?.block).toBe(true);
+      expect(loadLearnedDenies("default")).toEqual([]);
+      // Second identical denial: compiles a standing learned deny.
+      h.queueSelect("deny once");
+      expect((await flaky())?.block).toBe(true);
+      const denies = loadLearnedDenies("default");
+      expect(denies.length).toBe(1);
+      expect(denies[0]).toMatchObject({ action: "deny", tool: "bash", command: "flaky --go" });
+      // Third call: NOTHING is queued. If it prompted, the harness would default
+      // to "allow once" (undefined). The learned deny hard-blocks it first.
+      const third = await flaky();
+      expect(third?.block).toBe(true);
+      expect(third?.reason).toContain("learned");
+    });
+
+    it("a learned deny can NEVER be re-approved by an autonomous posture", async () => {
+      await loadWith({}, []);
+      h.queueSelect("deny once");
+      await flaky();
+      h.queueSelect("deny once");
+      await flaky();
+      expect(loadLearnedDenies("default").length).toBe(1);
+      // Flip to the most autonomous posture: the learned deny sits ABOVE the
+      // approval fast-path, so it still wins (fail-safe — deny only).
+      writeApprovalProfile({ posture: "autopilot" });
+      const result = await flaky();
+      expect(result?.block).toBe(true);
+      expect(result?.reason).toContain("learned");
+    });
+
+    it("/permissions forget clears the learned denies (escape hatch)", async () => {
+      await loadWith({}, []);
+      h.queueSelect("deny once");
+      await flaky();
+      h.queueSelect("deny once");
+      await flaky();
+      expect(loadLearnedDenies("default").length).toBe(1);
+      await h.runCommand("permissions", "forget");
+      expect(loadLearnedDenies("default")).toEqual([]);
+      expect(h.notifications.at(-1)?.message).toContain("Cleared");
+    });
   });
 });
