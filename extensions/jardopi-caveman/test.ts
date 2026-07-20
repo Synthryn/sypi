@@ -70,6 +70,35 @@ describe("compressText", () => {
     expect(compressText("set a = 5 then run")).toBe("set a = 5 then run");
   });
 
+  it("keeps a hyphen-joined token whose leading segment is a droppable word", () => {
+    // "the"/"an" would each drop bare, but here they are segments of a hyphenated
+    // token — dropping one would chew "the-thing"/"an-example" into "-thing"/"-example".
+    expect(compressText("the the-thing and an-example survive")).toBe(
+      "the-thing and an-example survive",
+    );
+  });
+
+  it("keeps a droppable segment in the middle of a hyphen-joined token", () => {
+    expect(compressText("run the well-the-known check")).toBe("run well-the-known check");
+  });
+
+  it("masks a 4-space-indented markdown code block, preserving droppable words inside", () => {
+    // Without the indented-code mask, "the"/"an" inside would be dropped and the
+    // code mangled to "const = ;" / "run();".
+    const input = "example:\n\n    const the = an;\n    run(the);\n\ndone";
+    expect(compressText(input)).toBe(input);
+  });
+
+  it("masks a tab-indented code block too", () => {
+    const input = "code:\n\n\tlet the = an;\n\ndone";
+    expect(compressText(input)).toBe(input);
+  });
+
+  it("still compresses an indented line that is a paragraph continuation, not a code block", () => {
+    // No blank line before it -> CommonMark says paragraph text, not code: word-drops apply.
+    expect(compressText("text\n    just fix the bug")).toBe("text\n    fix bug");
+  });
+
   it("keeps markdown list indentation when a line starts with a dropped word", () => {
     expect(compressText("items:\n  - the first\n  - an other")).toBe(
       "items:\n  - first\n  - other",
