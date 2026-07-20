@@ -14,8 +14,9 @@
  * Fail-closed: if a lossy result cannot be stashed, the original is passed
  * through untouched rather than shortened irreversibly.
  *
- * Foundation only — file-skeleton / smart-pruning (T-214) and MCP / per-tool
- * condensers (T-215) plug new transforms into `DEFAULT_TRANSFORMS`, not here.
+ * New condensers plug into `DEFAULT_TRANSFORMS`, never this hook: the file-skeleton
+ * + read-cache transforms (T-214) and the MCP / mysql / swagger / web condensers
+ * (T-215) are all just registry entries dispatched by the one seam below.
  */
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
@@ -67,6 +68,7 @@ export default function (pi: ExtensionAPI): void {
       toolName: event.toolName,
       isError: event.isError,
       text: originalText,
+      input: event.input,
     });
     if (!outcome.changed) return undefined;
 

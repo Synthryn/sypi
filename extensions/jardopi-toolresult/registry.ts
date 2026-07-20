@@ -14,7 +14,10 @@
  * do not touch the hook.
  */
 import { ansiStrip } from "./ansi.ts";
+import { mcpTrim, mysqlCondense, swaggerCondense, webCondense } from "./condensers.ts";
 import { emptySentinel, oversizedDump, searchCondense } from "./hygiene.ts";
+import { readCache } from "./readcache.ts";
+import { fileSkeleton } from "./skeleton.ts";
 import { estimateTokens } from "./tokenizer.ts";
 
 /** What a transform sees: the result's tool, error flag, current text + size. */
@@ -24,6 +27,12 @@ export interface TransformState {
   readonly text: string;
   /** Heuristic token size of `text` (preflight), recomputed per transform. */
   readonly tokens: number;
+  /**
+   * The originating tool call's input (e.g. `read`'s `{ path }`). Carried so a
+   * transform can key on it — file-skeleton and read-cache (T-214) need the path.
+   * Frozen at pass start; a transform must not mutate it.
+   */
+  readonly input: Readonly<Record<string, unknown>>;
 }
 
 /** What a transform returns: replacement text, plus whether it dropped detail. */
@@ -47,6 +56,8 @@ export interface CondenseInput {
   readonly toolName: string;
   readonly isError: boolean;
   readonly text: string;
+  /** The originating tool call's input; defaults to `{}` when a caller omits it. */
+  readonly input?: Readonly<Record<string, unknown>>;
 }
 
 /** Outcome of a condense pass. */
@@ -61,21 +72,32 @@ export interface CondenseOutcome {
 
 /**
  * The default transform order. ANSI/noise scrub runs first so downstream
- * line-counting sees clean text; the empty-output sentinel next; the grep/search
- * summarizer before the generic oversized-dump fallback so a search result is
- * condensed by counts rather than blind head+tail.
+ * line-counting sees clean text; the empty-output sentinel next.
+ *
+ * The read-specific pair runs before the generic fallbacks: `readCache` collapses
+ * an unchanged re-read to a tiny stub (so a repeat `read` never re-skeletonizes),
+ * then `fileSkeleton` outlines a large first read. The tool-specific condensers
+ * (grep, then MCP / mysql / swagger / web) each fire on their own tool and shape,
+ * so `oversizedDump` — the blunt head+tail catch-all — only sees what nothing
+ * more precise claimed.
  */
 export const DEFAULT_TRANSFORMS: readonly Transform[] = [
   ansiStrip,
   emptySentinel,
+  readCache,
+  fileSkeleton,
   searchCondense,
+  mcpTrim,
+  mysqlCondense,
+  swaggerCondense,
+  webCondense,
   oversizedDump,
 ];
 
 /**
- * Run `transforms` over `input`, threading the text. Pure: no disk, no clock —
- * the same input always yields the same outcome, which keeps the tool_result
- * rewrite prompt-cache-safe.
+ * Run `transforms` over `input`, threading the text. No disk, no clock; the only
+ * state is read-cache's in-memory per-session path→hash ledger (arrival-ordered,
+ * each result condensed exactly once), so the rewrite stays prompt-cache-safe.
  */
 export function condense(
   input: CondenseInput,
@@ -84,12 +106,14 @@ export function condense(
   let text = input.text;
   let lossy = false;
   const notes: string[] = [];
+  const toolInput = input.input ?? {};
   for (const transform of transforms) {
     const state: TransformState = {
       toolName: input.toolName,
       isError: input.isError,
       text,
       tokens: estimateTokens(text),
+      input: toolInput,
     };
     if (!transform.match(state)) continue;
     const result = transform.run(state);

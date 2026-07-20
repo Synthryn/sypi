@@ -9,9 +9,12 @@
 import { describe, expect, it } from "vitest";
 import { createHarness } from "../../test/harness.ts";
 import { hasControl, stripControl } from "./ansi.ts";
+import { mcpTrim, mysqlCondense, swaggerCondense, webCondense } from "./condensers.ts";
 import { EMPTY_SENTINEL, emptySentinel, oversizedDump, searchCondense } from "./hygiene.ts";
+import { readCache, resetReadLedger } from "./readcache.ts";
 import { condense } from "./registry.ts";
 import type { TransformState } from "./registry.ts";
+import { fileSkeleton, outlineSource } from "./skeleton.ts";
 import { estimateTokens, OVERSIZED_TOKENS, sizeText } from "./tokenizer.ts";
 import { retrieveOriginal, stashOriginal, stubPointer } from "./unfold.ts";
 import toolresult from "./index.ts";
@@ -20,13 +23,35 @@ const ESC = String.fromCharCode(0x1b);
 const BEL = String.fromCharCode(0x07);
 const CR = String.fromCharCode(0x0d);
 
-function makeState(text: string, opts?: { toolName?: string; isError?: boolean }): TransformState {
+function makeState(
+  text: string,
+  opts?: { toolName?: string; isError?: boolean; input?: Record<string, unknown> },
+): TransformState {
   return {
     toolName: opts?.toolName ?? "bash",
     isError: opts?.isError ?? false,
     text,
     tokens: estimateTokens(text),
+    input: opts?.input ?? {},
   };
+}
+
+/** A realistic multi-def TS file: 2 imports + `defs` functions of `body` lines each. */
+function tsFile(defs: number, body: number): string {
+  const lines: string[] = [
+    'import { foo } from "./foo.ts";',
+    'import type { Bar } from "./bar.ts";',
+    "",
+  ];
+  for (let d = 0; d < defs; d += 1) {
+    lines.push(`export function fn${d}(a: number, b: string): number {`);
+    for (let i = 0; i < body; i += 1)
+      lines.push(`  const v${i} = a + ${i}; // work { not a real brace }`);
+    lines.push("  return a;");
+    lines.push("}");
+    lines.push("");
+  }
+  return lines.join("\n");
 }
 
 /** A grep-style dump of `n` `path:line:match` lines across a few files. */
@@ -177,12 +202,12 @@ describe("condense pass", () => {
 
 async function runResult(
   h: ReturnType<typeof createHarness>,
-  opts: { toolName: string; text: string; isError?: boolean },
+  opts: { toolName: string; text: string; isError?: boolean; input?: Record<string, unknown> },
 ): Promise<string> {
   const result = await h.emitToolResult({
     toolName: opts.toolName,
     toolCallId: "call-1",
-    input: {},
+    input: opts.input ?? {},
     content: [{ type: "text", text: opts.text }],
     isError: opts.isError ?? false,
   });
@@ -244,5 +269,202 @@ describe("tool_result hook + unfold tool", () => {
     const miss = await h.callTool("unfold", { op: "retrieve", id: "000000000000" });
     expect(miss.isError).toBe(true);
     expect(miss.content[0]?.text).toContain("no stashed original");
+  });
+});
+
+describe("file-skeleton transform (T-214)", () => {
+  it("outlines imports and signatures with file-coordinate line ranges", () => {
+    const src = tsFile(3, 2);
+    const outline = outlineSource(src, 1);
+    expect(outline.imports).toHaveLength(2);
+    expect(outline.defs).toHaveLength(3);
+    const first = outline.defs[0];
+    expect(first?.signature).toContain("export function fn0");
+    expect(first?.line).toBe(4); // 2 imports + 1 blank precede it
+    expect(first?.endLine ?? 0).toBeGreaterThan(first?.line ?? 0);
+    // baseLine (a read offset) shifts every range into real file coordinates.
+    expect(outlineSource(src, 100).defs[0]?.line).toBe(103);
+  });
+
+  it("collapses a large TS read to a smaller lossy skeleton, deferring small/non-TS", () => {
+    const src = tsFile(30, 18); // > 600 lines
+    const state = makeState(src, { toolName: "read", input: { path: "big.ts" } });
+    expect(fileSkeleton.match(state)).toBe(true);
+    const result = fileSkeleton.run(state);
+    expect(result?.lossy).toBe(true);
+    expect(result?.text).toContain("skeleton");
+    expect(result?.text).toContain("export function fn0");
+    expect(result?.text.length ?? src.length).toBeLessThan(src.length);
+    // a comment brace `{ not a real brace }` must not extend a span past the `}`.
+    expect(result?.text).toContain("export function fn29");
+    // gates: non-TS path and a small TS file both decline.
+    expect(
+      fileSkeleton.match(makeState(src, { toolName: "read", input: { path: "data.txt" } })),
+    ).toBe(false);
+    expect(
+      fileSkeleton.match(
+        makeState(tsFile(2, 2), { toolName: "read", input: { path: "small.ts" } }),
+      ),
+    ).toBe(false);
+  });
+});
+
+describe("read-cache transform (T-214)", () => {
+  it("stubs an unchanged re-read and re-expands a changed file", () => {
+    resetReadLedger();
+    const content = "alpha\nbeta\ngamma\n";
+    const read = (text: string): TransformState =>
+      makeState(text, { toolName: "read", input: { path: "f.ts" } });
+    expect(readCache.run(read(content))).toBeUndefined(); // first sighting → pass through
+    const stub = readCache.run(read(content)); // identical re-read → stub
+    expect(stub?.lossy).toBe(true);
+    expect(stub?.text).toContain("unchanged since an earlier read");
+    const changed = `${content}delta\n`;
+    expect(readCache.run(read(changed))).toBeUndefined(); // changed → re-expand
+    expect(readCache.run(read(changed))?.text).toContain("unchanged"); // now itself cached
+  });
+
+  it("does not fire without a path, on an error read, or on a non-read tool", () => {
+    resetReadLedger();
+    expect(readCache.match(makeState("x", { toolName: "read" }))).toBe(false);
+    expect(
+      readCache.match(makeState("x", { toolName: "read", isError: true, input: { path: "f" } })),
+    ).toBe(false);
+    expect(readCache.match(makeState("x", { toolName: "bash", input: { path: "f" } }))).toBe(false);
+  });
+});
+
+describe("per-tool condensers (T-215)", () => {
+  it("mcpTrim drops envelope-noise keys and caps oversized leaves", () => {
+    const payload = JSON.stringify({
+      _meta: { trace: "x".repeat(500) },
+      items: Array.from({ length: 40 }, (_unused, i) => ({ id: i, blob: "z".repeat(600) })),
+    });
+    const state = makeState(payload, { toolName: "mcp__fs__list" });
+    expect(mcpTrim.match(state)).toBe(true);
+    const result = mcpTrim.run(state);
+    expect(result?.lossy).toBe(true);
+    expect(result?.text).not.toContain("trace"); // _meta dropped
+    expect(result?.text).toContain("chars elided"); // oversized string leaf capped
+    expect(result?.text).toContain("more items elided"); // long array capped
+    expect(result?.text.length ?? payload.length).toBeLessThan(payload.length);
+  });
+
+  it("mysqlCondense keeps fields + first rows and elides the tail", () => {
+    const rows = Array.from({ length: 200 }, (_unused, i) => ({ id: i, name: `u${i}` }));
+    const payload = JSON.stringify({ fields: ["id", "name"], rowCount: 200, rows }, null, 2);
+    const state = makeState(payload, { toolName: "mysql" });
+    expect(mysqlCondense.match(state)).toBe(true);
+    const result = mysqlCondense.run(state);
+    expect(result?.text).toContain("rows elided");
+    expect(result?.text).toContain('"id": 0'); // first row kept
+    expect(result?.text).not.toContain('"u199"'); // tail row elided
+  });
+
+  it("swaggerCondense reduces an OpenAPI spec to an endpoint list", () => {
+    const paths: Record<string, unknown> = {};
+    for (let i = 0; i < 20; i += 1) {
+      paths[`/resource${i}`] = {
+        get: {
+          summary: `Get resource ${i}`,
+          responses: { "200": { description: "y".repeat(60) } },
+        },
+      };
+    }
+    const payload = JSON.stringify({ openapi: "3.0.0", info: { title: "API" }, paths }, null, 2);
+    const state = makeState(payload, { toolName: "swagger" });
+    expect(swaggerCondense.match(state)).toBe(true);
+    const result = swaggerCondense.run(state);
+    expect(result?.text).toContain("OpenAPI endpoints (20)");
+    expect(result?.text).toContain("GET /resource0 — Get resource 0");
+    expect(result?.text.length ?? payload.length).toBeLessThan(payload.length);
+  });
+
+  it("webCondense collapses blank-line runs and trailing whitespace, losslessly", () => {
+    const messy = "Title   \n\n\n\nBody\n\n\n\nEnd  ";
+    const result = webCondense.run(makeState(messy, { toolName: "web" }));
+    expect(result?.lossy).toBe(false);
+    expect(result?.text).toBe("Title\n\nBody\n\nEnd");
+  });
+});
+
+describe("T-214 / T-215 through the hook + unfold", () => {
+  it("a large TS read collapses to a skeleton and unfold restores the file", async () => {
+    resetReadLedger();
+    const h = createHarness();
+    await h.load(toolresult);
+    const original = tsFile(30, 18);
+    const text = await runResult(h, {
+      toolName: "read",
+      text: original,
+      input: { path: "big.ts" },
+    });
+    expect(text).toContain("skeleton");
+    expect(text).toContain("export function fn0");
+    expect(text).toContain("[jardopi:");
+    expect(text.length).toBeLessThan(original.length);
+    const id = /id:"([0-9a-f]{12})"/.exec(text)?.[1];
+    expect(id).toBeDefined();
+    const restored = await h.callTool("unfold", { op: "retrieve", id });
+    expect(restored.content[0]?.text).toBe(original);
+  });
+
+  it("an unchanged re-read becomes a stub; a changed file re-expands", async () => {
+    resetReadLedger();
+    const h = createHarness();
+    await h.load(toolresult);
+    const content = "note one\nnote two\nnote three\n";
+    const first = await runResult(h, {
+      toolName: "read",
+      text: content,
+      input: { path: "notes.txt" },
+    });
+    expect(first).toBe(content); // first read passes through untouched
+    const second = await runResult(h, {
+      toolName: "read",
+      text: content,
+      input: { path: "notes.txt" },
+    });
+    expect(second).toContain("unchanged since an earlier read");
+    expect(second).toContain("[jardopi:");
+    const id = /id:"([0-9a-f]{12})"/.exec(second)?.[1];
+    const restored = await h.callTool("unfold", { op: "retrieve", id });
+    expect(restored.content[0]?.text).toBe(content);
+    const changed = `${content}note four\n`;
+    const third = await runResult(h, {
+      toolName: "read",
+      text: changed,
+      input: { path: "notes.txt" },
+    });
+    expect(third).toBe(changed); // changed file re-expands in full
+  });
+
+  it("trims a verbose MCP result and unfold recovers the original", async () => {
+    const h = createHarness();
+    await h.load(toolresult);
+    const payload = JSON.stringify({
+      _meta: { trace: "x".repeat(500) },
+      items: Array.from({ length: 40 }, (_unused, i) => ({ id: i, blob: "z".repeat(600) })),
+    });
+    const text = await runResult(h, { toolName: "mcp__fs__search", text: payload, input: {} });
+    expect(text).toContain("[jardopi:");
+    expect(text).not.toContain("trace");
+    expect(text.length).toBeLessThan(payload.length);
+    const id = /id:"([0-9a-f]{12})"/.exec(text)?.[1];
+    const restored = await h.callTool("unfold", { op: "retrieve", id });
+    expect(restored.content[0]?.text).toBe(payload);
+  });
+
+  it("condenses a mysql dump and unfold recovers the original", async () => {
+    const h = createHarness();
+    await h.load(toolresult);
+    const rows = Array.from({ length: 200 }, (_unused, i) => ({ id: i, name: `user_${i}` }));
+    const payload = JSON.stringify({ fields: ["id", "name"], rowCount: 200, rows }, null, 2);
+    const text = await runResult(h, { toolName: "mysql", text: payload, input: {} });
+    expect(text).toContain("rows elided");
+    expect(text.length).toBeLessThan(payload.length);
+    const id = /id:"([0-9a-f]{12})"/.exec(text)?.[1];
+    const restored = await h.callTool("unfold", { op: "retrieve", id });
+    expect(restored.content[0]?.text).toBe(payload);
   });
 });
