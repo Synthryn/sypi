@@ -96,6 +96,7 @@ import {
   isModelConfirmed,
   isRoleId,
   requiresCostConfirmation,
+  resolveRoleOverrides,
   resolveSpawnDef,
   ROLE_IDS,
   rosterAgentDefs,
@@ -1628,6 +1629,14 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
         ctx.ui.notify(issue, "warning");
       }
     }
+    // T-275: validate the profile.subagents per-role overrides once — a dead
+    // role key or an unavailable/deauthed model warns and falls back to the
+    // role's `.md` default (never crashes the roster).
+    resolveRoleOverrides(activeProfile(ctx.cwd), {
+      auth: readAuthMap(),
+      now: Date.now(),
+      onBadKey: (message) => ctx.ui.notify(message, "warning"),
+    });
   });
 
   pi.on("session_shutdown", async (_event, _ctx): Promise<void> => {

@@ -16,7 +16,14 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { SelectItem, SelectListTheme } from "@earendil-works/pi-tui";
-import { jardopiHome, setActiveProfile, visibleWidth, writeProfile } from "../../core/index.ts";
+import {
+  jardopiHome,
+  readProfile,
+  resetExtConfigWarnings,
+  setActiveProfile,
+  visibleWidth,
+  writeProfile,
+} from "../../core/index.ts";
 import { createHarness, type Harness } from "../../test/harness.ts";
 import { type AgentCard, CARD_ENTRY, formatTokens, renderCard, validateCard } from "./cards.ts";
 import type { Fg } from "./widget.ts";
@@ -83,11 +90,13 @@ import {
   readPrefs,
   requiresCostConfirmation,
   resolveAlias,
+  resolveRoleOverrides,
   resolveSpawnDef,
   ROLE_IDS,
   rosterAgentDefs,
   seedPersonalPreset,
   seedWorkPreset,
+  setRoleOverride,
   subagentsStatePath,
   updatePrefs,
 } from "./roster.ts";
@@ -1977,6 +1986,148 @@ describe("subagents roster editor (T-058, folded into /agents e — T-086)", () 
       model: "deepseek/deepseek-v4-pro",
     });
     expect(parseModelKey("nope")).toBeUndefined();
+  });
+});
+
+function writeSubagents(name: string, subagents: Record<string, unknown>): void {
+  writeProfile({ name, subagents } as unknown as Parameters<typeof writeProfile>[0]);
+}
+function subagentsBlock(name: string): Record<string, unknown> | undefined {
+  const raw = (readProfile(name) as unknown as Record<string, unknown> | undefined)?.["subagents"];
+  return raw as Record<string, unknown> | undefined;
+}
+
+describe("subagents profile.subagents per-role overrides (T-275)", () => {
+  it("honors a profile.subagents model+effort override over the .md base", () => {
+    const h = createHarness();
+    writeAuth(h, { anthropic: { type: "api_key", key: "sk" } });
+    writeSubagents("personal", {
+      quick: { model: "anthropic/claude-sonnet-5", effort: "high" },
+    });
+    // base quick is openai-codex/gpt-5.6-luna@low — the profile override wins.
+    expect(readPrefs("personal").presets["personal"]?.roles.quick.model).toEqual({
+      provider: "anthropic",
+      model: "claude-sonnet-5",
+      effort: "high",
+    });
+  });
+
+  it("an effort-only override keeps the role's base model", () => {
+    createHarness();
+    const base = seedPersonalPreset().roles.planner.model;
+    writeSubagents("personal", { planner: { effort: "xhigh" } });
+    // Only the effort changes; the .md base model (provider/model) is preserved.
+    expect(readPrefs("personal").presets["personal"]?.roles.planner.model).toEqual({
+      ...base,
+      effort: "xhigh",
+    });
+  });
+
+  it("warns and falls back when an override names an unknown role", () => {
+    createHarness();
+    resetExtConfigWarnings();
+    writeSubagents("personal", { ghost: { model: "anthropic/claude-sonnet-5" } });
+    const warnings: string[] = [];
+    const overrides = resolveRoleOverrides("personal", {
+      auth: { anthropic: { type: "api_key", key: "sk" } },
+      now: NOW,
+      onBadKey: (message) => warnings.push(message),
+    });
+    expect(warnings.some((w) => w.includes("ghost") && w.includes("unknown role"))).toBe(true);
+    expect(overrides.size).toBe(0);
+    // .md base is untouched — the roster still resolves to the seeded base.
+    expect(readPrefs("personal").presets["personal"]?.roles.planner.model).toEqual(
+      seedPersonalPreset().roles.planner.model,
+    );
+  });
+
+  it("warns and falls back when an override names an unavailable/deauthed model", () => {
+    const h = createHarness();
+    resetExtConfigWarnings();
+    writeAuth(h, {}); // xai NOT authed
+    writeSubagents("personal", { quick: { model: "xai/grok-4.5" } });
+    const warnings: string[] = [];
+    const overrides = resolveRoleOverrides("personal", {
+      auth: {},
+      now: NOW,
+      onBadKey: (message) => warnings.push(message),
+    });
+    expect(warnings.some((w) => w.includes("quick") && w.includes("unavailable model"))).toBe(true);
+    expect(overrides.has("quick")).toBe(false);
+    // The role falls back to its .md default (openai-codex/gpt-5.6-luna@low).
+    expect(readPrefs("personal").presets["personal"]?.roles.quick.model).toEqual({
+      provider: "openai-codex",
+      model: "gpt-5.6-luna",
+      effort: "low",
+    });
+  });
+
+  it("warns and falls back on a structurally bad override value", () => {
+    createHarness();
+    resetExtConfigWarnings();
+    writeSubagents("personal", { quick: { effort: "turbo" } }); // not a T-030 level
+    const warnings: string[] = [];
+    resolveRoleOverrides("personal", {
+      auth: {},
+      now: NOW,
+      onBadKey: (message) => warnings.push(message),
+    });
+    expect(warnings.some((w) => w.includes("subagents.quick"))).toBe(true);
+    expect(readPrefs("personal").presets["personal"]?.roles.quick.model.effort).toBe("low");
+  });
+
+  it("the roster .md files stay the source of truth when no override is set", () => {
+    createHarness();
+    // no profile.subagents block → the overlay is a no-op, .md base shown.
+    expect(readPrefs("personal").presets["personal"]?.roles.quick.model).toEqual({
+      provider: "openai-codex",
+      model: "gpt-5.6-luna",
+      effort: "low",
+    });
+    expect(rosterTableText("personal")).toContain("quick: openai-codex/gpt-5.6-luna@low");
+  });
+
+  it("the /agents editor persists a model change to profile.subagents (not the store)", async () => {
+    const h = createHarness();
+    registerSubagents(h.pi, testWiring());
+    writeAuth(h, { anthropic: { type: "api_key", key: "sk" } });
+    const ctx = withRegistry(h, [{ provider: "anthropic", id: "claude-sonnet-5", name: "Sonnet" }]);
+    h.queueSelect("quick — openai-codex/gpt-5.6-luna@low");
+    h.queueSelect("change model");
+    h.queueSelect("anthropic/claude-sonnet-5");
+    await editRoster(ctx);
+    // Persisted into the PROFILE block, not the subagents.json store.
+    expect(subagentsBlock("personal")?.["quick"]).toEqual({ model: "anthropic/claude-sonnet-5" });
+    // Resolves profile-first, keeping the base effort (low).
+    expect(readPrefs("personal").presets["personal"]?.roles.quick.model).toEqual({
+      provider: "anthropic",
+      model: "claude-sonnet-5",
+      effort: "low",
+    });
+  });
+
+  it("the /agents editor persists an effort change to profile.subagents", async () => {
+    const h = createHarness();
+    registerSubagents(h.pi, testWiring());
+    h.queueSelect("quick — openai-codex/gpt-5.6-luna@low");
+    h.queueSelect("change effort (low)");
+    h.queueSelect("xhigh");
+    await editRoster(withRegistry(h, []));
+    expect(subagentsBlock("personal")?.["quick"]).toEqual({ effort: "xhigh" });
+    expect(readPrefs("personal").presets["personal"]?.roles.quick.model).toEqual({
+      provider: "openai-codex",
+      model: "gpt-5.6-luna",
+      effort: "xhigh",
+    });
+  });
+
+  it("setRoleOverride clears an entry and drops an emptied block", () => {
+    createHarness();
+    setRoleOverride("personal", "quick", () => ({ effort: "high" }));
+    expect(subagentsBlock("personal")?.["quick"]).toEqual({ effort: "high" });
+    setRoleOverride("personal", "quick", () => ({}));
+    // The role entry is gone and the emptied block is dropped from the profile.
+    expect(subagentsBlock("personal")).toBeUndefined();
   });
 });
 

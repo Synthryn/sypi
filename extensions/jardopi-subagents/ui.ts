@@ -37,6 +37,7 @@ import {
   ROLE_IDS,
   type RoleConfig,
   type RoleId,
+  setRoleOverride,
   updatePrefs,
 } from "./roster.ts";
 
@@ -253,14 +254,9 @@ export async function editRole(
     if (choice === undefined) return;
     const step = parseModelKey(choice);
     if (step === undefined) return;
-    updatePrefs(profile, (current) => {
-      const active = current.presets[current.preset];
-      if (active !== undefined) {
-        const effort = active.roles[roleId].model.effort;
-        active.roles[roleId].model = effort === undefined ? step : { ...step, effort };
-      }
-      return current;
-    });
+    // T-275: the model override now persists to `profile.subagents` (profile-
+    // first); spreading the current entry preserves any per-role effort override.
+    setRoleOverride(profile, roleId, (cur) => ({ ...cur, model: choice }));
     ctx.ui.notify(`roster: ${roleId} model -> ${choice} (profile ${profile})`, "info");
     return;
   }
@@ -271,17 +267,15 @@ export async function editRole(
       ...EFFORT_LEVELS,
     ]);
     if (choice === undefined) return;
-    updatePrefs(profile, (current) => {
-      const active = current.presets[current.preset];
-      if (active !== undefined) {
-        const model = { ...active.roles[roleId].model };
-        if (choice === "(model default)") delete model.effort;
-        else if ((EFFORT_LEVELS as readonly string[]).includes(choice)) {
-          model.effort = choice as (typeof EFFORT_LEVELS)[number];
-        }
-        active.roles[roleId].model = model;
+    // T-275: the effort override now persists to `profile.subagents` (profile-
+    // first). "(model default)" clears the override so the role falls back to
+    // its `.md` effort; the current model override (if any) is preserved.
+    setRoleOverride(profile, roleId, (cur) => {
+      if (choice === "(model default)") return cur.model === undefined ? {} : { model: cur.model };
+      if ((EFFORT_LEVELS as readonly string[]).includes(choice)) {
+        return { ...cur, effort: choice as (typeof EFFORT_LEVELS)[number] };
       }
-      return current;
+      return cur;
     });
     ctx.ui.notify(`roster: ${roleId} effort -> ${choice} (profile ${profile})`, "info");
     return;

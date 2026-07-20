@@ -18,14 +18,18 @@ import { Type } from "typebox";
 import {
   activeProfile,
   jardopiHome,
+  readExtConfig,
   readJsonState,
   readProfile,
   updateJsonState,
+  writeProfile,
 } from "../../core/index.ts";
+import type { ConfigCoercer, Profile } from "../../core/index.ts";
 import {
   type AgentDef,
   type EffortLevel,
   type FallbackStep,
+  isEffortLevel,
   parseAgentDef,
   parseFallbackRef,
   repoAgentsDir,
@@ -36,6 +40,7 @@ import {
   type AuthMap,
   type CooldownRegistry,
   type QuirkRegistry,
+  readAuthMap,
   type RoutingPolicy,
   stepAvailability,
   stepKey,
@@ -297,10 +302,19 @@ function readStateFile(): Record<string, unknown> {
 /** Read one profile's subagents prefs (seeded defaults when unset). */
 export function readPrefs(profile: string): SubagentsPrefs {
   const prefs = parsePrefs(readStateFile()[profile]);
+  const profileFile = readProfile(profile);
   // T-085: the profile JSON's `subagentPreset` overrides the stored preset
   // when it names a known preset (the /profile editor writes that field).
-  const declared = readProfile(profile)?.subagentPreset;
+  const declared = profileFile?.subagentPreset;
   if (declared !== undefined && prefs.presets[declared] !== undefined) prefs.preset = declared;
+  // T-275: overlay the per-role model/effort overrides from `profile.subagents`
+  // (profile-first) on top of the store/.md base. Silent here (no ctx) — the
+  // session_start lint surfaces a bad override to the user once.
+  const block =
+    profileFile === undefined
+      ? undefined
+      : (profileFile as unknown as Record<string, unknown>)["subagents"];
+  if (block !== undefined) applyRoleOverrides(prefs, block);
   return prefs;
 }
 
@@ -315,6 +329,201 @@ export function updatePrefs(
     return { ...all, [profile]: next };
   });
   return next;
+}
+
+// ---------------------------------------------------------------------------
+// T-275: per-role model/effort overrides folded into `profile.subagents`.
+//
+// The one config surface is the profile. A `subagents` block maps a role id to
+// `{ model?, effort? }` — the user's per-role override, layered ON TOP of the
+// role's `agents/*.md` default (still the source of truth). Read profile-first
+// via core's `readExtConfig`; the pre-existing `subagents.json` store stays the
+// migration/fallback base BENEATH the profile (an untouched old override is
+// still honoured until the /agents editor rewrites it into the profile block).
+//
+// A bad override never crashes: a key that is not one of the 14 roles, or a
+// model whose provider is unavailable/deauthed, warns ONCE (onBadKey ->
+// ctx.ui.notify at session_start) and falls back to the role's `.md` default.
+// ---------------------------------------------------------------------------
+
+/** A validated, availability-checked per-role override from `profile.subagents`. */
+export interface RoleOverride {
+  /** Provider + model — present only when the model's provider is authed. */
+  model?: { provider: string; model: string };
+  effort?: EffortLevel;
+}
+
+/** The raw (structurally-validated) block entry, before the auth check. */
+type RoleOverrideRaw = { model?: string; effort?: EffortLevel };
+
+/**
+ * Context for resolving overrides: the auth map + clock drive the availability
+ * check; `onBadKey` (when wired) surfaces a bad override to the user once.
+ */
+export interface OverrideResolveCtx {
+  auth: AuthMap;
+  now: number;
+  onBadKey?: (message: string, key: string) => void;
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * Parse a `provider/model` key into its parts (provider = first segment). Kept
+ * local to avoid a roster<->ui import cycle (ui imports this module).
+ */
+function parseModelRef(key: string): { provider: string; model: string } | undefined {
+  const slash = key.indexOf("/");
+  if (slash <= 0 || slash === key.length - 1) return undefined;
+  return { provider: key.slice(0, slash), model: key.slice(slash + 1) };
+}
+
+/**
+ * The `subagents` block of a profile — an extra key the typed Profile does not
+ * declare (index read, matching the other folded config blocks).
+ */
+function subagentsProfileBlock(profile: string): unknown {
+  const parsed = readProfile(profile);
+  if (parsed === undefined) return undefined;
+  return (parsed as unknown as Record<string, unknown>)["subagents"];
+}
+
+/**
+ * Per-role coercer: accept a `{ model?, effort? }` object, rejecting a present
+ * but malformed model/effort (-> readExtConfig warns + defaults to no override).
+ */
+function roleOverrideCoercer(raw: unknown): RoleOverrideRaw | undefined {
+  if (!isPlainObject(raw)) return undefined;
+  const out: RoleOverrideRaw = {};
+  const model = raw["model"];
+  if (model !== undefined) {
+    if (typeof model !== "string" || parseModelRef(model) === undefined) return undefined;
+    out.model = model;
+  }
+  const effort = raw["effort"];
+  if (effort !== undefined) {
+    if (typeof effort !== "string" || !isEffortLevel(effort)) return undefined;
+    out.effort = effort;
+  }
+  return out;
+}
+
+/** Resolve the per-role overrides from an already-read `subagents` block. */
+function resolveOverridesFromBlock(
+  block: unknown,
+  cx: OverrideResolveCtx,
+): Map<RoleId, RoleOverride> {
+  const out = new Map<RoleId, RoleOverride>();
+  if (block === undefined) return out;
+  if (!isPlainObject(block)) {
+    cx.onBadKey?.(
+      `profile setting "subagents" is invalid (expected an object) — ignored`,
+      "subagents",
+    );
+    return out;
+  }
+  // A key that names no known role is a mistype — warn, then ignore it.
+  for (const key of Object.keys(block)) {
+    if (!isRoleId(key)) {
+      cx.onBadKey?.(`profile setting "subagents.${key}" names an unknown role — ignored`, key);
+    }
+  }
+  const defaults = {} as Record<RoleId, RoleOverrideRaw>;
+  const coercers = {} as Record<RoleId, ConfigCoercer<RoleOverrideRaw>>;
+  for (const id of ROLE_IDS) {
+    defaults[id] = {};
+    coercers[id] = roleOverrideCoercer;
+  }
+  const raw = readExtConfig<Record<RoleId, RoleOverrideRaw>>(block, coercers, defaults, {
+    ...(cx.onBadKey !== undefined ? { onBadKey: cx.onBadKey } : {}),
+    scope: "subagents",
+  });
+  for (const id of ROLE_IDS) {
+    const entry = raw[id];
+    const resolved: RoleOverride = {};
+    if (entry.effort !== undefined) resolved.effort = entry.effort;
+    if (entry.model !== undefined) {
+      const step = parseModelRef(entry.model);
+      if (step !== undefined && stepAvailability(step, cx.auth, cx.now) === "authed") {
+        resolved.model = step;
+      } else {
+        cx.onBadKey?.(
+          `profile setting "subagents.${id}" names an unavailable model "${entry.model}" — using the role default`,
+          id,
+        );
+      }
+    }
+    if (resolved.model !== undefined || resolved.effort !== undefined) out.set(id, resolved);
+  }
+  return out;
+}
+
+/**
+ * Read + validate the per-role model/effort overrides from `profile.subagents`
+ * (T-275). Dead-role keys and unavailable/deauthed models warn via `onBadKey`
+ * and drop out (the role then falls back to its `.md` default). Used by the
+ * session_start lint (onBadKey wired to `ctx.ui.notify`) and by tests.
+ */
+export function resolveRoleOverrides(
+  profile: string,
+  cx: OverrideResolveCtx,
+): Map<RoleId, RoleOverride> {
+  return resolveOverridesFromBlock(subagentsProfileBlock(profile), cx);
+}
+
+/** Overlay the profile overrides onto the active preset's roles (silent). */
+function applyRoleOverrides(prefs: SubagentsPrefs, block: unknown): void {
+  const overrides = resolveOverridesFromBlock(block, { auth: readAuthMap(), now: Date.now() });
+  if (overrides.size === 0) return;
+  const preset = prefs.presets[prefs.preset];
+  if (preset === undefined) return;
+  for (const [id, override] of overrides) {
+    const model: FallbackStep = { ...preset.roles[id].model };
+    if (override.model !== undefined) {
+      model.provider = override.model.provider;
+      model.model = override.model.model;
+    }
+    if (override.effort !== undefined) model.effort = override.effort;
+    preset.roles[id].model = model;
+  }
+}
+
+/**
+ * Persist a per-role model/effort override into `profile.subagents` (T-275).
+ * `update` receives the role's current stored override and returns the next
+ * (an empty result clears the entry). Every other profile field is preserved;
+ * an emptied block is dropped so the profile stays clean.
+ */
+export function setRoleOverride(
+  profile: string,
+  roleId: RoleId,
+  update: (current: RoleOverrideRaw) => RoleOverrideRaw,
+): void {
+  const existing: Profile = readProfile(profile) ?? { name: profile };
+  const record = { ...(existing as unknown as Record<string, unknown>) };
+  const blockRaw = record["subagents"];
+  const block: Record<string, unknown> = isPlainObject(blockRaw) ? { ...blockRaw } : {};
+  const currentEntry = block[roleId];
+  const current: RoleOverrideRaw = {};
+  if (isPlainObject(currentEntry)) {
+    if (typeof currentEntry["model"] === "string") current.model = currentEntry["model"];
+    const effort = currentEntry["effort"];
+    if (typeof effort === "string" && isEffortLevel(effort)) current.effort = effort;
+  }
+  const next = update(current);
+  if (next.model === undefined && next.effort === undefined) {
+    delete block[roleId];
+  } else {
+    const entry: Record<string, unknown> = {};
+    if (next.model !== undefined) entry["model"] = next.model;
+    if (next.effort !== undefined) entry["effort"] = next.effort;
+    block[roleId] = entry;
+  }
+  if (Object.keys(block).length === 0) delete record["subagents"];
+  else record["subagents"] = block;
+  writeProfile(record as unknown as Profile);
 }
 
 /**
