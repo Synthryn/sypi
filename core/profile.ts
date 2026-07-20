@@ -152,6 +152,24 @@ export interface Profile {
   };
   /** Atlassian access (jardopi-atlassian; read-only by default). */
   atlassian?: { readOnly?: boolean; legacy3lo?: boolean };
+  /** LSP launch commands per language (jardopi-code-intel; env vars override). */
+  codeIntel?: { servers?: Record<string, string> };
+  /** JS debug adapter binary (jardopi-debug; env JARDOPI_JS_DEBUG overrides). */
+  debug?: { jsAdapter?: string };
+  /** Anthropic URL-rewrite mode (jardopi-anthropic-billing). */
+  anthropic?: { rewriteMode?: string };
+  /** Non-secret provider config (jardopi-*-oauth); keys/tokens stay in the credential store. */
+  providers?: {
+    xai?: { clientId?: string };
+    minimax?: { host?: string };
+    kimi?: { home?: string };
+  };
+  /** OpenRouter upstream pins, model -> provider slug (jardopi-openrouter). */
+  openrouter?: { pins?: Record<string, string> };
+  /** MySQL budget + connection allowlist (jardopi-mysql); passwords stay in the keyring. */
+  mysql?: { costBudgetRows?: number; connections?: string[] };
+  /** Subagent per-role overrides (jardopi-subagents); roster defs stay in agents/*.md. */
+  subagents?: Record<string, { model?: string; effort?: string }>;
 }
 
 const GATE_SCHEMA = Type.Object({
