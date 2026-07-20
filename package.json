@@ -5,7 +5,7 @@
   "keywords": [
     "pi-package"
   ],
-  "license": "MIT",
+  "license": "GPL-2.0-only",
   "type": "module",
   "scripts": {
     "typecheck": "tsc --noEmit",
