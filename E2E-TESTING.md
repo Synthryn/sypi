@@ -110,7 +110,7 @@ Work top to bottom. Each item is one action (**Do:**) and the observable to look
 
 - [ ] **Oversized dump condensed + reversible** — Do: have the agent read a very large file, then unfold the stub. Expect: the result is condensed to head + tail with an `...[N chars truncated]...` / `[jardopi: ...]` marker; the `unfold` retrieve returns the full original.
   ```
-  Paste: Read PLAN.md in full and show it to me. Then call the unfold tool with op:"retrieve" and the stub id from that truncated result, and paste back the full original.
+  Paste: Read CLAUDE.md in full and show it to me. Then call the unfold tool with op:"retrieve" and the stub id from that truncated result, and paste back the full original.
   ```
 - [ ] **Empty-output sentinel** — Do: have the agent run a command that exits 0 with no stdout, then a real command with output. Expect: the empty result reads `(no output)` not a blank; `git log`/`grep`/`cat` output is still shown in full (silent-success is tightly scoped).
   ```
@@ -196,7 +196,7 @@ Work top to bottom. Each item is one action (**Do:**) and the observable to look
 
 - [ ] **Tool-result middle-out truncation** — Do: have the agent produce a >8000-char tool result. Expect: it's truncated keeping head + tail around an `...[N chars truncated]...` marker.
   ```
-  Paste: Read PLAN.md in full and show me the whole thing.
+  Paste: Read CLAUDE.md in full and show me the whole thing.
   ```
 - [ ] **Model-driven self-compaction** — Do: have the agent self-compact at a boundary. Expect: a summarize-from-here at a boundary; nothing in-flight is clipped. A ~85% late-zone nudge appears once when fill enters the zone.
   ```
@@ -204,7 +204,7 @@ Work top to bottom. Each item is one action (**Do:**) and the observable to look
   ```
 - [ ] **Auto cut point + backstop** — Do: fill context toward the per-model cut. Expect: auto-compaction triggers at the cut; past 0.95 it forces even while one is pending; the 3-attempts/2-min circuit breaker halts loops.
   ```
-  Paste: Read PLAN.md, EXTENSIONS.md, and E2E-TESTING.md in full, one after another, to load up the context.
+  Paste: Read CLAUDE.md, EXTENSIONS.md, and E2E-TESTING.md in full, one after another, to load up the context.
   ```
 - [ ] **Segments recovery (opt-in)** — Do: set `"compaction": { "segments": true }`, `/reload`, then trigger an auto-compaction (reuse the fill above). Expect: per-segment markdown under `~/.pi/agent/jardopi/compaction/segments/<session>/` and the summary carries their paths as pointers the agent can re-read on demand.
 
@@ -283,7 +283,7 @@ Work top to bottom. Each item is one action (**Do:**) and the observable to look
 
 - [ ] **Type-while-working two lanes** — Do: `/q on`; start a long turn, then while the agent streams type a steer line and a `>>`-prefixed follow-up line. Expect: the steer lands at the next turn boundary, the follow-up waits until the run settles; lane depths show in the status pill.
   ```
-  Paste: Read PLAN.md and EXTENSIONS.md in full and give me a detailed summary.
+  Paste: Read CLAUDE.md and EXTENSIONS.md in full and give me a detailed summary.
   ```
   ```
   Paste: focus on the manager files
@@ -294,7 +294,7 @@ Work top to bottom. Each item is one action (**Do:**) and the observable to look
 - [ ] **Manage** — Do: `/q` (list), `/q cancel <n>`, `/q clear`, `/q off`. Expect: list shows queued input; cancel drops the nth; clear empties both; default is off. A message the host never confirms is re-prepended, never silently dropped.
 - [ ] **Two-lane steer (queue vs interrupt)** — Do: while a long turn runs, send a `>>` (queue) line and later a `<<` (interrupt) line. Expect: `>>` lands after the work finishes; `<<` surfaces at the next tool boundary — neither kills the running turn. The bare-line default follows `queue.defaultLane`.
   ```
-  Paste: Read PLAN.md in full and summarize each section slowly.
+  Paste: Read CLAUDE.md in full and summarize each section slowly.
   ```
   ```
   Paste: >> tell me when you're done
@@ -581,11 +581,11 @@ Work top to bottom. Each item is one action (**Do:**) and the observable to look
 
 - [ ] **Turn-end banner** — Do: enable `notify`, run a turn longer than `minSeconds` (default 30s), tab away. Expect: a native desktop banner when it finishes. A short turn stays silent; a headless/subagent context never notifies.
   ```
-  Paste: Read PLAN.md and EXTENSIONS.md in full and summarize both - take your time.
+  Paste: Read CLAUDE.md and EXTENSIONS.md in full and summarize both - take your time.
   ```
 - [ ] **ntfy push (optional)** — Do: set `notify.ntfy` (server+topic), finish a long turn. Expect: a push to your ntfy topic. Off by default.
   ```
-  Paste: Read PLAN.md in full and give me a detailed section-by-section summary.
+  Paste: Read CLAUDE.md in full and give me a detailed section-by-section summary.
   ```
 
 ### 1.9 Web, data, and subagents
@@ -749,7 +749,7 @@ Work top to bottom. Each item is one action (**Do:**) and the observable to look
   ```
 - [ ] **Progress + marks (OSC 133/9;4)** — Do: run a long op. Expect: dock/taskbar progress during it and prompt/turn marks in scrollback. On an unsupported terminal every path no-ops.
   ```
-  Paste: Read PLAN.md and EXTENSIONS.md in full.
+  Paste: Read CLAUDE.md and EXTENSIONS.md in full.
   ```
 
 ---

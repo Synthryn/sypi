@@ -4,6 +4,9 @@ node_modules/
 dist/
 .pi-test-home/
 
+# Internal owner docs -- keep local, do not publish (untracked, see CLAUDE.md)
+E2E-TESTING.md
+
 # AI tool cruft — NEVER commit (see CLAUDE.md §1). Backstop only; do not create these.
 tasks/
 .ordna/
