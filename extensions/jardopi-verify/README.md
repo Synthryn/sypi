@@ -10,7 +10,7 @@ Outcome-grounded verification (T-218 + T-219) — five deterministic, no-LLM gua
 
 **T-219 — edit/test feedback**
 
-- **Diagnostics-on-edit** — after an `edit`/`write`/`ast_edit`/`apply_patch` applies, runs diagnostics on the touched file and appends only the **new** errors, each rendered with its enclosing function and the offending line marked (`> 12 | …`). Fail-closed when no diagnostics source is available; off by default and TS/JS-only (per-edit typecheck is heavy — opt in via `verify.diagnosticsOnEdit`).
+- **Diagnostics-on-edit** — after an `edit`/`write`/`ast_edit`/`apply_patch` applies, runs diagnostics on the touched file and appends only the **new** errors, each rendered with its enclosing function and the offending line marked (`> 12 | …`). A **baseline** is seeded the first time a file is opened via `read` (its pre-existing findings are captured as "known"), so the first edit surfaces only the errors it _introduced_, not ones that were already there. A file edited with no prior read has no baseline and reports all findings — the least-surprising fallback, since that case is dominated by `write` of a brand-new file where every finding genuinely is new (and Pi's edit tool requires a prior read anyway). Fail-closed when no diagnostics source is available; off by default and TS/JS-only (per-edit typecheck is heavy — opt in via `verify.diagnosticsOnEdit`).
 - **Test-on-nonzero** — after edits (no claim), runs the discovered gate synchronously and bounded, injecting output **only on failure**. The fired command is explicit and rate-limited so the agent never polls a process to learn the outcome.
 
 **T-220 — citation-validity**

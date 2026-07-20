@@ -16,8 +16,11 @@
  *      blocks on failure — but never re-runs on a claim with nothing pending.
  *   4. Diagnostics-on-edit (T-219): after an edit applies, run diagnostics on the
  *      touched file and append only the NEW errors, rendered with the enclosing
- *      function and the bad line marked. Fail-closed with no diagnostics source;
- *      profile-gated (off by default; TS/JS files only).
+ *      function and the bad line marked. A baseline seeded when the file is opened
+ *      via `read` filters out pre-existing errors, so the first edit reports only
+ *      what it introduced; a file edited with no prior read reports all findings.
+ *      Fail-closed with no diagnostics source; profile-gated (off by default;
+ *      TS/JS files only).
  *   5. Test-on-nonzero (T-219): after edits with no claim, run the discovered
  *      gate synchronously+bounded and inject output ONLY on failure — the fired
  *      command is explicit, so the agent never polls a process.
@@ -313,6 +316,19 @@ export function registerVerify(pi: ExtensionAPI, deps: VerifyDeps = {}): void {
 
     if (event.isError) return undefined; // a failed edit changed nothing
 
+    // Diagnostics baseline (T-219): the first time a file is opened via `read`,
+    // capture its CURRENT diagnostics as "known", so a later edit reports only the
+    // errors it introduced — not pre-existing ones the edit merely fired the hook
+    // atop. Seeded once per file (a re-read is a no-op; a file first touched by an
+    // edit keeps report-all). Only runs when diagnostics-on-edit is enabled.
+    if (event.toolName === "read") {
+      const path = typeof event.input["path"] === "string" ? event.input["path"] : "";
+      if (config.diagnosticsOnEdit && path !== "" && !knownByFile.has(absPath(path, ctx.cwd))) {
+        await seedBaseline(path, ctx.cwd, diagnostics, knownByFile);
+      }
+      return undefined;
+    }
+
     const files = changedFiles(event.toolName, event.input, event.details);
     const isMutation =
       files.length > 0 || (event.toolName === "ast_edit" && event.input["op"] === "apply");
@@ -424,13 +440,16 @@ async function diagnoseChanged(
   for (const file of files) {
     const findings = await diagnostics(file, cwd);
     if (findings === undefined || findings.length === 0) continue;
-    // NOTE: the hook fires AFTER the edit, so on a file's first edit we can't
-    // distinguish pre-existing errors from ones this edit introduced — both
-    // surface. Subsequent edits report only newly-changed findings (fingerprint
-    // dedup below). A pre-edit baseline seed is tracked as a follow-up (T-267).
-    const known = knownByFile.get(file) ?? new Set<string>();
+    // A baseline seeded at read-time (T-219, seedBaseline) holds the file's
+    // pre-existing findings, so on the first edit only edit-introduced errors are
+    // fresh. With no prior read there is no baseline and every finding surfaces
+    // (report-all) — correct for a `write` of a brand-new file, where all findings
+    // are new. Subsequent edits report only newly-changed findings (fingerprint
+    // dedup below). Keyed absolute so a read and an edit of the same file align.
+    const key = absPath(file, cwd);
+    const known = knownByFile.get(key) ?? new Set<string>();
     const fresh = pickNewFindings(findings, known);
-    knownByFile.set(file, known);
+    knownByFile.set(key, known);
     if (fresh.length === 0) continue;
     let source = "";
     try {
@@ -442,6 +461,24 @@ async function diagnoseChanged(
   }
   if (blocks.length === 0) return undefined;
   return `diagnostics after your edit (${blocks.length} new):\n${blocks.join("\n\n")}`;
+}
+
+/**
+ * Seed the diagnostics baseline for `file` (T-219): record the fingerprints of
+ * its findings at read-time as the "known" set, so a later edit's `pickNewFindings`
+ * surfaces only the errors that edit introduces. A file with no diagnostics source
+ * (non-TS, or no typecheck gate) seeds nothing — the edit path then falls back to
+ * report-all. Keyed absolute to match `diagnoseChanged`.
+ */
+async function seedBaseline(
+  file: string,
+  cwd: string,
+  diagnostics: DiagnosticsProvider,
+  knownByFile: Map<string, Set<string>>,
+): Promise<void> {
+  const findings = await diagnostics(file, cwd);
+  if (findings === undefined) return;
+  knownByFile.set(absPath(file, cwd), new Set(findings.map((f) => f.fingerprint)));
 }
 
 export default function (pi: ExtensionAPI): void {

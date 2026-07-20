@@ -83,6 +83,17 @@ async function editResult(
   return result;
 }
 
+async function readResult(h: Harness, path: string): Promise<void> {
+  await h.emitToolResult({
+    toolName: "read",
+    toolCallId: `read-${path}`,
+    input: { path },
+    content: [{ type: "text", text: "file contents" }],
+    details: undefined,
+    isError: false,
+  });
+}
+
 const FOUND_GATE: GateDescriptor = {
   found: true,
   source: "package.json",
@@ -95,6 +106,12 @@ const NO_GATE: GateDescriptor = { found: false, source: "none", commands: [], re
 /** A diagnostics provider that always yields the same findings (or undefined). */
 function fixedDiagnostics(findings: Finding[] | undefined): DiagnosticsProvider {
   return () => Promise.resolve(findings);
+}
+
+/** A diagnostics provider that returns each step's findings in turn (last one sticks). */
+function scriptedDiagnostics(steps: Array<Finding[] | undefined>): DiagnosticsProvider {
+  let i = 0;
+  return () => Promise.resolve(steps[Math.min(i++, steps.length - 1)]);
 }
 
 /** A command runner that returns a fixed exit code and counts its calls. */
@@ -256,6 +273,115 @@ describe("diagnostics-on-edit (T-219)", () => {
     });
     const result = await editResult(h, "x.ts");
     expect(result.content).toHaveLength(1); // original content only
+  });
+
+  it("does NOT report a pre-existing error (seen at read time) on the first edit", async () => {
+    const h = createHarness();
+    const file = "seeded.ts";
+    writeFileSync(
+      join(h.cwd, file),
+      ["export function a(): number {", "  return 1;", "}", ""].join("\n"),
+    );
+    const preexisting: Finding = {
+      fingerprint: "pre-1",
+      file,
+      line: 2,
+      severity: "error",
+      ruleId: "TS2322",
+      message: "pre-existing error",
+    };
+    await h.load((pi) => {
+      registerVerify(pi, {
+        now: () => 1000,
+        readConfig: () => cfg({ diagnosticsOnEdit: true }),
+        // Same finding present at read (baseline) and after the edit.
+        diagnostics: scriptedDiagnostics([[preexisting], [preexisting]]),
+      });
+    });
+
+    await readResult(h, file); // seeds the baseline from the pre-existing error
+    const result = await editResult(h, file);
+    expect(result.content).toHaveLength(1); // pre-existing error is not re-reported
+  });
+
+  it("reports an edit-introduced error even when a read baseline exists", async () => {
+    const h = createHarness();
+    const file = "seeded.ts";
+    writeFileSync(
+      join(h.cwd, file),
+      [
+        "export function a(): number {",
+        "  return 1;",
+        "}",
+        "",
+        "export function b(): number {",
+        "  return bad;",
+        "}",
+        "",
+      ].join("\n"),
+    );
+    const preexisting: Finding = {
+      fingerprint: "pre-1",
+      file,
+      line: 2,
+      severity: "error",
+      ruleId: "TS2322",
+      message: "pre-existing error",
+    };
+    const introduced: Finding = {
+      fingerprint: "new-1",
+      file,
+      line: 6,
+      column: 10,
+      severity: "error",
+      ruleId: "TS2304",
+      message: "Cannot find name 'bad'.",
+    };
+    await h.load((pi) => {
+      registerVerify(pi, {
+        now: () => 1000,
+        readConfig: () => cfg({ diagnosticsOnEdit: true }),
+        // Baseline holds the pre-existing error; the edit adds a new one.
+        diagnostics: scriptedDiagnostics([[preexisting], [preexisting, introduced]]),
+      });
+    });
+
+    await readResult(h, file); // seeds the baseline (pre-1)
+    const result = await editResult(h, file);
+    const appended = result.content.map((c) => c.text ?? "").join("\n");
+    expect(appended).toContain("(1 new)"); // exactly one new finding
+    expect(appended).toContain("TS2304"); // the introduced error
+    expect(appended).toContain("Cannot find name 'bad'");
+    expect(appended).not.toContain("pre-existing error"); // baseline filtered it out
+  });
+
+  it("falls back to report-all when a file is edited with no prior read", async () => {
+    const h = createHarness();
+    const file = "unread.ts";
+    writeFileSync(
+      join(h.cwd, file),
+      ["export function a(): number {", "  return bad;", "}", ""].join("\n"),
+    );
+    const finding: Finding = {
+      fingerprint: "fp-1",
+      file,
+      line: 2,
+      column: 10,
+      severity: "error",
+      ruleId: "TS2304",
+      message: "Cannot find name 'bad'.",
+    };
+    await h.load((pi) => {
+      registerVerify(pi, {
+        now: () => 1000,
+        readConfig: () => cfg({ diagnosticsOnEdit: true }),
+        diagnostics: fixedDiagnostics([finding]),
+      });
+    });
+
+    const result = await editResult(h, file); // no prior read → no baseline
+    const appended = result.content.map((c) => c.text ?? "").join("\n");
+    expect(appended).toContain("TS2304"); // all findings surface without a baseline
   });
 });
 
