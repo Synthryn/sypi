@@ -296,19 +296,80 @@ function spawnPiChild(
   };
 }
 
-/** Race a child against a timeout: kills it and resolves `undefined` if the
- *  timer wins, so a hung child can never block the caller. */
-async function waitBounded(handle: LlmChildHandle, timeoutMs: number): Promise<string | undefined> {
+/**
+ * Why a {@link cheapQuery} attempt yielded no answer. Coarse by necessity: this
+ * boundary reads only the child's exit code and stdout (stderr is `ignore`d), so
+ * a quota-exhausted or auth-rejected provider is indistinguishable here from any
+ * other non-zero exit.
+ *  - `timeout` — the bounded wait fired and the child was killed.
+ *  - `exit`    — the child produced nothing (non-zero exit / spawn failure);
+ *                this is also how quota exhaustion and provider errors surface.
+ *  - `parse`   — the child exited clean but emitted no usable answer (no
+ *                assistant text, or output that failed schema validation).
+ *  - `error`   — an unexpected throw inside cheapQuery's guarded body.
+ */
+export type CheapQueryFailureReason = "timeout" | "exit" | "parse" | "error";
+
+/** One recorded background-call failure, for /doctor (T-238) to surface. */
+export interface CheapQueryFailure {
+  /** auth.json key of the provider that was tried (e.g. `kimi-coding`). */
+  provider: string;
+  /** Coarse cause of the empty result; see {@link CheapQueryFailureReason}. */
+  reason: CheapQueryFailureReason;
+  /** Epoch ms (cheapQuery's clock) at which the failure was recorded. */
+  timestamp: number;
+}
+
+/** How many recent failures the ring keeps; the oldest is evicted past this. */
+const RECENT_FAILURE_CAP = 20;
+/** Bounded in-memory ring of recent cheapQuery failures (oldest→newest). Purely
+ *  additive observability: written only on failure, read only on demand, so it
+ *  costs zero standing tokens and never affects cheapQuery's fail-open contract. */
+const recentFailures: CheapQueryFailure[] = [];
+
+/** Append one failure to the ring, evicting the oldest once it exceeds the cap. */
+function recordCheapQueryFailure(
+  provider: string,
+  reason: CheapQueryFailureReason,
+  timestamp: number,
+): void {
+  recentFailures.push({ provider, reason, timestamp });
+  if (recentFailures.length > RECENT_FAILURE_CAP) recentFailures.shift();
+}
+
+/**
+ * The most recent cheapQuery failures (oldest→newest), bounded at
+ * {@link RECENT_FAILURE_CAP}. Returned as a copy so a caller cannot mutate the
+ * ring. Lets /doctor (T-238) answer 'why didn't memory grow last night?' — a
+ * quota/timeout/parse failure in an offline capture or dream pass is otherwise
+ * invisible. Never populated on success.
+ */
+export function recentCheapQueryFailures(): readonly CheapQueryFailure[] {
+  return recentFailures.slice();
+}
+
+/** A bounded wait's outcome: the child's stdout (`undefined` on non-zero exit or
+ *  spawn failure), or a timeout that has already killed the child. */
+type BoundedResult =
+  | { readonly timedOut: true }
+  | { readonly timedOut: false; readonly raw: string | undefined };
+
+/** Race a child against a timeout: kills it and reports `timedOut` if the timer
+ *  wins, so a hung child can never block the caller. */
+async function waitBounded(handle: LlmChildHandle, timeoutMs: number): Promise<BoundedResult> {
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const onTimeout = new Promise<undefined>((resolve) => {
+  const onTimeout = new Promise<BoundedResult>((resolve) => {
     timer = setTimeout(() => {
       handle.kill();
-      resolve(undefined);
+      resolve({ timedOut: true });
     }, timeoutMs);
     timer.unref?.();
   });
   try {
-    return await Promise.race([handle.wait, onTimeout]);
+    return await Promise.race([
+      handle.wait.then((raw): BoundedResult => ({ timedOut: false, raw })),
+      onTimeout,
+    ]);
   } finally {
     if (timer !== undefined) clearTimeout(timer);
   }
@@ -342,7 +403,14 @@ export interface CheapQueryOptions {
   structuredOutput?: StructuredOutputProbe;
 }
 
-/** One spawn→wait→parse cycle: the child's final answer text, or `undefined`. */
+/** A spawn→wait→parse cycle's result: the child's final answer text, or the
+ *  reason it produced none (timeout / non-zero exit / unparsable output). */
+type FetchOutcome =
+  | { readonly ok: true; readonly text: string }
+  | { readonly ok: false; readonly reason: CheapQueryFailureReason };
+
+/** One spawn→wait→parse cycle. Fail-closed: on timeout/exit/parse it reports the
+ *  reason instead of throwing, so cheapQuery both fails open AND can record why. */
 async function fetchFinalText(
   spawnChild: SpawnChild,
   model: string,
@@ -350,10 +418,13 @@ async function fetchFinalText(
   system: string | undefined,
   timeoutMs: number,
   schema: TSchema | undefined,
-): Promise<string | undefined> {
+): Promise<FetchOutcome> {
   const handle = spawnChild(model, prompt, system, schema);
-  const raw = await waitBounded(handle, timeoutMs);
-  return raw === undefined ? undefined : parseFinalText(raw);
+  const result = await waitBounded(handle, timeoutMs);
+  if (result.timedOut) return { ok: false, reason: "timeout" };
+  if (result.raw === undefined) return { ok: false, reason: "exit" };
+  const text = parseFinalText(result.raw);
+  return text === undefined ? { ok: false, reason: "parse" } : { ok: true, text };
 }
 
 /**
@@ -373,17 +444,21 @@ export async function cheapQuery(
   prompt: string,
   opts: CheapQueryOptions = {},
 ): Promise<string | undefined> {
+  const now = (opts.now ?? Date.now)();
+  // Set once a provider is resolved, so the catch path can still attribute an
+  // unexpected throw to the provider it happened under.
+  let attempted: string | undefined = undefined;
   try {
-    const now = (opts.now ?? Date.now)();
     const auth = readAuthMap(opts.authPath ?? authPath());
     const provider = resolveCheapProvider(auth, now, opts.catalog ?? DEFAULT_CHEAP_CATALOG);
     if (provider === undefined) return undefined;
+    attempted = provider.authKey;
     const spawnChild = opts.spawn ?? spawnPiChild;
     const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     const { model } = provider;
 
     if (opts.schema === undefined) {
-      const text = await fetchFinalText(
+      const outcome = await fetchFinalText(
         spawnChild,
         model,
         prompt,
@@ -391,9 +466,12 @@ export async function cheapQuery(
         timeoutMs,
         undefined,
       );
-      if (text === undefined) return undefined;
+      if (!outcome.ok) {
+        recordCheapQueryFailure(provider.authKey, outcome.reason, now);
+        return undefined;
+      }
       const cap = opts.maxChars ?? DEFAULT_MAX_CHARS;
-      return text.length > cap ? text.slice(0, cap) : text;
+      return outcome.text.length > cap ? outcome.text.slice(0, cap) : outcome.text;
     }
 
     // Schema mode. `maxChars` is intentionally not applied — slicing structured
@@ -403,13 +481,31 @@ export async function cheapQuery(
     if (supported) {
       // Host-constrained decoding: one shot, no retry loop. Validate defensively
       // (a misbehaving host is still fail-closed, never a throw).
-      const text = await fetchFinalText(spawnChild, model, prompt, opts.system, timeoutMs, schema);
-      return validateJson(schema, text);
+      const outcome = await fetchFinalText(
+        spawnChild,
+        model,
+        prompt,
+        opts.system,
+        timeoutMs,
+        schema,
+      );
+      if (!outcome.ok) {
+        recordCheapQueryFailure(provider.authKey, outcome.reason, now);
+        return undefined;
+      }
+      const valid = validateJson(schema, outcome.text);
+      if (valid === undefined) {
+        recordCheapQueryFailure(provider.authKey, "parse", now);
+        return undefined;
+      }
+      return valid;
     }
     // Fallback: the host can't constrain output, so validate-and-retry against
-    // the schema and return the first answer that parses clean.
+    // the schema and return the first answer that parses clean. On exhaustion,
+    // record the last attempt's reason (an off-schema answer counts as `parse`).
+    let lastReason: CheapQueryFailureReason = "parse";
     for (let attempt = 0; attempt < JSON_RETRY_ATTEMPTS; attempt += 1) {
-      const text = await fetchFinalText(
+      const outcome = await fetchFinalText(
         spawnChild,
         model,
         prompt,
@@ -417,12 +513,20 @@ export async function cheapQuery(
         timeoutMs,
         undefined,
       );
-      const valid = validateJson(schema, text);
+      if (!outcome.ok) {
+        lastReason = outcome.reason;
+        continue;
+      }
+      const valid = validateJson(schema, outcome.text);
       if (valid !== undefined) return valid;
+      lastReason = "parse";
     }
+    recordCheapQueryFailure(provider.authKey, lastReason, now);
     return undefined;
   } catch {
     // Fail-closed — a headless helper must never surface an error to its caller.
+    // Record it too (once a provider was chosen) so a silent throw stays visible.
+    if (attempted !== undefined) recordCheapQueryFailure(attempted, "error", now);
     return undefined;
   }
 }

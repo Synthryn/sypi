@@ -9,6 +9,7 @@ import {
   credentialValid,
   extractAssistantText,
   parseFinalText,
+  recentCheapQueryFailures,
   resolveCheapProvider,
   type SpawnChild,
 } from "../../core/llm-child.ts";
@@ -40,6 +41,12 @@ function fakeSpawn(stdout: string, sink?: ArgSink): SpawnChild {
 const boomSpawn: SpawnChild = () => {
   throw new Error("spawn blew up");
 };
+
+/** A spawn seam whose child never settles (drives the timeout path). */
+const hangingSpawn: SpawnChild = () => ({
+  wait: new Promise<string | undefined>(() => {}),
+  kill: () => {},
+});
 
 /** Records every spawn call: how many, and the schema arg each was handed. */
 interface SpawnLog {
@@ -279,5 +286,59 @@ describe("core/llm-child cheapQuery structured outputs", () => {
       spawn: fakeSpawn(fenced),
     });
     expect(await cheapQuery("go", opts)).toBe(canonical);
+  });
+});
+
+describe("core/llm-child cheapQuery failure ring", () => {
+  // The ring is module-global, so tests assert on deltas / the newest entry
+  // rather than absolute contents — prior tests in this file may have written it.
+  const base = (auth: AuthMap, over: Partial<CheapQueryOptions>): CheapQueryOptions => {
+    createHarness();
+    writeFileSync(authPath(), JSON.stringify(auth));
+    return { now: () => NOW, ...over };
+  };
+
+  it("records one failure with provider and reason when a resolved provider yields no answer", async () => {
+    const before = recentCheapQueryFailures().length;
+    const opts = base({ minimax: oauth() }, { spawn: fakeSpawn('{"type":"message_start"}') });
+    expect(await cheapQuery("go", opts)).toBeUndefined();
+    const ring = recentCheapQueryFailures();
+    expect(ring.length).toBe(before + 1);
+    expect(ring.at(-1)).toMatchObject({ provider: "minimax", reason: "parse", timestamp: NOW });
+  });
+
+  it("classifies a timed-out child as a timeout failure", async () => {
+    const opts = base({ openrouter: apiKey() }, { spawn: hangingSpawn, timeoutMs: 5 });
+    expect(await cheapQuery("go", opts)).toBeUndefined();
+    expect(recentCheapQueryFailures().at(-1)).toMatchObject({
+      provider: "openrouter",
+      reason: "timeout",
+    });
+  });
+
+  it("records nothing on a successful query", async () => {
+    const before = recentCheapQueryFailures().length;
+    const opts = base({ openrouter: apiKey() }, { spawn: fakeSpawn(assistantLine("done")) });
+    expect(await cheapQuery("go", opts)).toBe("done");
+    expect(recentCheapQueryFailures().length).toBe(before);
+  });
+
+  it("records nothing when no provider is authed (there is no attempt to attribute)", async () => {
+    const before = recentCheapQueryFailures().length;
+    expect(await cheapQuery("go", base({}, {}))).toBeUndefined();
+    expect(recentCheapQueryFailures().length).toBe(before);
+  });
+
+  it("bounds the ring to the cap, evicting the oldest failures", async () => {
+    const opts = base({ openrouter: apiKey() }, { spawn: fakeSpawn('{"type":"message_start"}') });
+    const total = 25; // comfortably past RECENT_FAILURE_CAP (20)
+    for (let t = 1; t <= total; t += 1) {
+      expect(await cheapQuery("go", { ...opts, now: () => t })).toBeUndefined();
+    }
+    const ring = recentCheapQueryFailures();
+    // Pushing >cap fresh failures fully flushes the ring: only the last 20 remain.
+    expect(ring.length).toBe(20);
+    expect(ring[0]?.timestamp).toBe(total - 20 + 1);
+    expect(ring.at(-1)?.timestamp).toBe(total);
   });
 });
