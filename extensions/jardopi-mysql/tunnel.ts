@@ -48,11 +48,14 @@ export type Tunnel = {
   close(): void;
 };
 
-/** Opens a tunnel to `target` through `auth.host`. Injectable for tests. */
+/** Opens a tunnel to `target` through `auth.host`. Injectable for tests.
+ * Aborting `signal` during the handshake tears the SSH client down and
+ * rejects with "cancelled". */
 export type TunnelOpener = (
   auth: TunnelAuth,
   target: { readonly host: string; readonly port: number },
   readyTimeoutMs: number,
+  signal?: AbortSignal,
 ) => Promise<Tunnel>;
 
 /**
@@ -184,8 +187,9 @@ function readKnownHosts(): string | undefined {
 /** The real opener: one ssh2 Client, host key verified fail-closed, one
  * forwarded stream. Closing the tunnel ends the SSH connection; the stream
  * closing on its own (mysql2 finished) also ends it. */
-export const liveTunnel: TunnelOpener = async (auth, target, readyTimeoutMs) => {
+export const liveTunnel: TunnelOpener = async (auth, target, readyTimeoutMs, signal) => {
   const { Client } = await loadSsh2();
+  if (signal?.aborted) throw new Error("cancelled");
   const knownHosts = readKnownHosts();
   const sshPort = auth.port ?? 22;
 
@@ -223,10 +227,21 @@ export const liveTunnel: TunnelOpener = async (auth, target, readyTimeoutMs) => 
   return await new Promise<Tunnel>((resolve, reject) => {
     const client = new Client();
     let settled = false;
+    const onAbort = (): void => {
+      if (settled) return;
+      settled = true;
+      client.end();
+      reject(new Error("cancelled"));
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
+    const settle = (): void => {
+      settled = true;
+      signal?.removeEventListener("abort", onAbort);
+    };
     client.on("ready", () => {
       client.forwardOut("127.0.0.1", 0, target.host, target.port, (error, stream) => {
         if (settled) return;
-        settled = true;
+        settle();
         if (error !== undefined) {
           client.end();
           reject(
@@ -242,7 +257,7 @@ export const liveTunnel: TunnelOpener = async (auth, target, readyTimeoutMs) => 
     });
     client.on("error", (error) => {
       if (settled) return;
-      settled = true;
+      settle();
       reject(
         new Error(hostKeyProblem ?? `SSH connection to ${auth.host} failed: ${error.message}`),
       );

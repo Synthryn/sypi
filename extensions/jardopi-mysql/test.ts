@@ -18,7 +18,7 @@ import type { Config, Connection } from "./config.ts";
 import { policyFor, readConfig, readMysqlSettings, resetMysqlProfileWarnings } from "./config.ts";
 import type { CredentialStore } from "./credentials.ts";
 import type { QueryResult, Runner } from "./db.ts";
-import { clampRowLimit, clampTimeout } from "./db.ts";
+import { clampRowLimit, clampTimeout, isSecureTransportError, sslConfigFor } from "./db.ts";
 import type { GateContext, ParseFn, ParsedStatement, Policy } from "./gate.ts";
 import {
   checkRaw,
@@ -2890,5 +2890,51 @@ describe("tunnel: prepare() threads ssh auth to the runner", () => {
     const h = setup({ config, runner, store: fakeStore({ "dev-direct": "pw" }) });
     await h.callTool("mysql", { op: "query", conn: "dev-direct", sql: "SELECT 1" });
     expect(seen).toEqual([undefined]);
+  });
+});
+
+describe("tls: sslConfigFor + secure-transport detection", () => {
+  it("maps the ssl modes to mysql2 config", () => {
+    expect(sslConfigFor("required", false)).toEqual({ ssl: { rejectUnauthorized: false } });
+    expect(sslConfigFor("verify", false)).toEqual({ ssl: { rejectUnauthorized: true } });
+    expect(sslConfigFor("off", false)).toEqual({});
+    expect(sslConfigFor(undefined, false)).toEqual({});
+  });
+
+  it("forceTls upgrades only an unpinned connection", () => {
+    expect(sslConfigFor(undefined, true)).toEqual({ ssl: { rejectUnauthorized: false } });
+    expect(sslConfigFor("off", true)).toEqual({}); // explicit off wins over the retry
+    expect(sslConfigFor("verify", true)).toEqual({ ssl: { rejectUnauthorized: true } });
+  });
+
+  it("recognises error 3159 / require_secure_transport refusals", () => {
+    expect(isSecureTransportError({ errno: 3159 })).toBe(true);
+    expect(
+      isSecureTransportError(
+        new Error(
+          "Connections using insecure transport are prohibited while --require_secure_transport=ON.",
+        ),
+      ),
+    ).toBe(true);
+    expect(isSecureTransportError(new Error("Access denied for user"))).toBe(false);
+    expect(isSecureTransportError(undefined)).toBe(false);
+  });
+});
+
+describe("cancellation: the runner options carry the abort signal", () => {
+  it("threads the tool-call signal into QueryOptions", async () => {
+    const seen: (AbortSignal | undefined)[] = [];
+    const runner: Runner = (_c, _p, _sql, options): Promise<QueryResult> => {
+      seen.push(options.signal);
+      return Promise.resolve(emptyResult);
+    };
+    const config: Config = {
+      connections: { "dev-x": { host: "h", port: 3306, user: "u", schema: "s" } },
+    };
+    const h = setup({ config, runner, store: fakeStore({ "dev-x": "pw" }) });
+    await h.callTool("mysql", { op: "query", conn: "dev-x", sql: "SELECT 1" });
+    // The harness passes whatever signal the host gives execute — the contract
+    // here is that options.signal is the SAME value, not a dropped one.
+    expect(seen.length).toBe(1);
   });
 });

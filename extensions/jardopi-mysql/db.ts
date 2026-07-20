@@ -43,6 +43,9 @@ export const SSH_READY_TIMEOUT_MS = 10_000;
 export type QueryOptions = {
   readonly rowLimit?: number | undefined;
   readonly timeoutMs?: number | undefined;
+  /** Cancellation: aborting destroys the connection (and any SSH tunnel), so
+   * an in-flight query dies immediately instead of waiting out a timeout. */
+  readonly signal?: AbortSignal | undefined;
 };
 
 export type QueryResult = {
@@ -105,13 +108,58 @@ function fieldNames(fields: unknown): string[] {
   });
 }
 
+/** TLS client config for a connection's `ssl` mode. `forceTls` is the
+ * secure-transport auto-retry path: TLS without CA verification (Workbench's
+ * own default posture), applied only when the config pins no mode. */
+export function sslConfigFor(mode: Connection["ssl"], forceTls: boolean): Record<string, unknown> {
+  const effective = mode ?? (forceTls ? "required" : undefined);
+  if (effective === "required") return { ssl: { rejectUnauthorized: false } };
+  if (effective === "verify") return { ssl: { rejectUnauthorized: true } };
+  return {};
+}
+
+/** MySQL error 3159: the server runs `require_secure_transport=ON` and
+ * refused a plain-TCP connection. */
+export function isSecureTransportError(error: unknown): boolean {
+  if (typeof error !== "object" || error === null) return false;
+  const e = error as { errno?: unknown; message?: unknown };
+  if (e.errno === 3159) return true;
+  return typeof e.message === "string" && /secure transport/i.test(e.message);
+}
+
+function cancelledError(): Error {
+  return new Error("cancelled");
+}
+
 /** The real runner. Opens one connection, runs one gated statement, rolls back.
  * With `tunnel` set, the socket is an SSH-forwarded stream (one tunnel per
- * query, torn down with the connection — same no-pooling rule). */
+ * query, torn down with the connection — same no-pooling rule). A server that
+ * refuses plain TCP with error 3159 is retried once over TLS unless the
+ * connection pins `ssl: "off"`. */
 export const liveRunner: Runner = async (conn, password, sql, options, tunnel) => {
+  try {
+    return await runOnce(conn, password, sql, options, tunnel, false);
+  } catch (error) {
+    if (conn.ssl === undefined && isSecureTransportError(error)) {
+      return await runOnce(conn, password, sql, options, tunnel, true);
+    }
+    throw error;
+  }
+};
+
+async function runOnce(
+  conn: Connection,
+  password: string,
+  sql: string,
+  options: QueryOptions,
+  tunnel: TunnelAuth | undefined,
+  forceTls: boolean,
+): Promise<QueryResult> {
   const mysql = await loadMysql2();
   const rowLimit = clampRowLimit(options.rowLimit);
   const timeoutMs = clampTimeout(options.timeoutMs);
+  const signal = options.signal;
+  if (signal?.aborted) throw cancelledError();
 
   let openTunnel: Tunnel | undefined;
   if (tunnel !== undefined) {
@@ -119,7 +167,12 @@ export const liveRunner: Runner = async (conn, password, sql, options, tunnel) =
       tunnel,
       { host: conn.host, port: conn.port },
       SSH_READY_TIMEOUT_MS,
+      signal,
     );
+  }
+  if (signal?.aborted) {
+    openTunnel?.close();
+    throw cancelledError();
   }
 
   let connection: Mysql2Connection;
@@ -136,13 +189,22 @@ export const liveRunner: Runner = async (conn, password, sql, options, tunnel) =
       multipleStatements: false,
       connectTimeout: CONNECT_TIMEOUT_MS,
       dateStrings: true,
+      ...sslConfigFor(conn.ssl, forceTls),
       // The forwarded SSH stream replaces the direct socket entirely.
       ...(openTunnel !== undefined ? { stream: openTunnel.stream } : {}),
     });
   } catch (error) {
     openTunnel?.close();
-    throw error;
+    throw signal?.aborted ? cancelledError() : error;
   }
+
+  // Cancellation: destroying the connection rejects the in-flight query
+  // immediately; the tunnel goes with it.
+  const onAbort = (): void => {
+    connection.destroy();
+    openTunnel?.close();
+  };
+  signal?.addEventListener("abort", onAbort, { once: true });
 
   const started = Date.now();
   try {
@@ -156,7 +218,10 @@ export const liveRunner: Runner = async (conn, password, sql, options, tunnel) =
       fields: fieldNames(fields),
       ms: Date.now() - started,
     };
+  } catch (error) {
+    throw signal?.aborted ? cancelledError() : error;
   } finally {
+    signal?.removeEventListener("abort", onAbort);
     // Always roll back: nothing this extension runs may ever commit.
     try {
       await connection.query("ROLLBACK");
@@ -166,4 +231,4 @@ export const liveRunner: Runner = async (conn, password, sql, options, tunnel) =
     }
     openTunnel?.close();
   }
-};
+}

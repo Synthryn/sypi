@@ -64,6 +64,17 @@ export const ConnectionSchema = Type.Object({
    */
   noDefaultSchema: Type.Optional(Type.Boolean()),
   ssh: Type.Optional(SshSchema),
+  /**
+   * TLS mode for the MySQL connection itself (independent of any SSH tunnel).
+   * "required" = TLS without CA verification (Workbench's default posture);
+   * "verify" = TLS verified against the system trust store; "off" = plain TCP,
+   * never upgraded. Absent = plain TCP, but a server that refuses with
+   * `require_secure_transport=ON` (error 3159) is retried once over TLS as if
+   * "required" — set "off" to forbid even that.
+   */
+  ssl: Type.Optional(
+    Type.Union([Type.Literal("required"), Type.Literal("verify"), Type.Literal("off")]),
+  ),
 });
 
 const ProdSchema = Type.Object({

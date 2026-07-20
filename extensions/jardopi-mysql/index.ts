@@ -973,9 +973,11 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
         }),
       ),
     }),
-    async execute(_toolCallId, params, _signal, _onUpdate, ctx): Promise<ToolResult> {
+    async execute(_toolCallId, params, signal, _onUpdate, ctx): Promise<ToolResult> {
       const { op, conn: name, table, sql, rowLimit, timeoutMs, acceptCost } = params;
-      const options: QueryOptions = { rowLimit, timeoutMs };
+      // The host's abort signal rides along so Esc kills an in-flight query
+      // (the runner destroys the connection and tunnel on abort).
+      const options: QueryOptions = { rowLimit, timeoutMs, signal };
       // Capture the notifier so the defensive profile read can warn the user.
       warnProfile = (message): void => ctx.ui.notify(message, "warning");
 
@@ -1521,43 +1523,98 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
     c.ui.notify(parts.join(" "), pwFailures.length > 0 ? "warning" : "info");
   }
 
+  /**
+   * Run one runner-backed board action behind a cancel row: a single-row
+   * anchored SelectList (Convention A) whose Enter/Esc aborts the in-flight
+   * query — the signal destroys the mysql2 connection (and SSH tunnel), so
+   * cancel kills the work immediately instead of waiting out a timeout.
+   * Headless contexts run the flow directly with no board.
+   */
+  async function cancellableFlow<T>(
+    c: CommandCtx,
+    label: string,
+    run: (signal: AbortSignal) => Promise<T>,
+  ): Promise<{ kind: "ok"; value: T } | { kind: "cancelled" } | { kind: "error"; error: unknown }> {
+    const controller = new AbortController();
+    const flow = run(controller.signal).then(
+      (value) => ({ kind: "ok", value }) as const,
+      (error: unknown) => ({ kind: "error", error }) as const,
+    );
+    if (!c.hasUI) return flow;
+    let closeBoard: ((result: "settled" | "cancel" | undefined) => void) | undefined;
+    const board = c.ui.custom<"settled" | "cancel" | undefined>(
+      (_tui, _theme, _keybindings, done) => {
+        closeBoard = done;
+        const list = new SelectList(
+          [{ value: "cancel", label }],
+          1,
+          getSelectListTheme(),
+          BOARD_LAYOUT,
+        );
+        list.onSelect = (): void => done("cancel");
+        list.onCancel = (): void => done("cancel");
+        return boardWithSeparator(list);
+      },
+      { overlay: false },
+    );
+    const first = await Promise.race([
+      flow.then(() => "flow" as const),
+      board.then((b) => (b === "settled" ? ("flow" as const) : ("cancel" as const))),
+    ]);
+    if (first === "cancel") {
+      controller.abort();
+      await flow; // settles promptly: abort destroys the connection
+      return { kind: "cancelled" };
+    }
+    closeBoard?.("settled");
+    await board.then(
+      () => undefined,
+      () => undefined,
+    );
+    return await flow;
+  }
+
   /** Connect and run SELECT 1, reporting failures in the caller's own terms. */
   async function testFlow(c: CommandCtx, name: string): Promise<void> {
     const prepared = await prepare(name);
     if ("error" in prepared) return c.ui.notify(prepared.error, "error");
-    try {
-      await runner(prepared.conn, prepared.password, "SELECT 1", {}, prepared.tunnel);
-      c.ui.notify(`'${name}' OK.`, "info");
-    } catch (error) {
-      c.ui.notify(
+    const outcome = await cancellableFlow(c, `Testing '${name}' — enter/esc to cancel`, (signal) =>
+      runner(prepared.conn, prepared.password, "SELECT 1", { signal }, prepared.tunnel),
+    );
+    if (outcome.kind === "cancelled") return c.ui.notify(`Test of '${name}' cancelled.`, "info");
+    if (outcome.kind === "error") {
+      const { error } = outcome;
+      return c.ui.notify(
         `'${name}' failed: ${error instanceof Error ? error.message : String(error)}`,
         "error",
       );
     }
+    c.ui.notify(`'${name}' OK.`, "info");
   }
 
   /** List the connection's tables, marking which the agent may actually read. */
   async function tablesFlow(c: CommandCtx, name: string): Promise<void> {
     const prepared = await prepare(name);
     if ("error" in prepared) return c.ui.notify(prepared.error, "error");
-    let names: string[];
-    try {
-      const result = await runner(
-        prepared.conn,
-        prepared.password,
-        "SHOW TABLES",
-        {},
-        prepared.tunnel,
-      );
-      names = result.rows
-        .map((r) => (typeof r === "object" && r !== null ? Object.values(r)[0] : undefined))
-        .filter((v): v is string => typeof v === "string");
-    } catch (error) {
+    const outcome = await cancellableFlow(
+      c,
+      `Listing tables on '${name}' — enter/esc to cancel`,
+      (signal) =>
+        runner(prepared.conn, prepared.password, "SHOW TABLES", { signal }, prepared.tunnel),
+    );
+    if (outcome.kind === "cancelled") {
+      return c.ui.notify(`Table listing on '${name}' cancelled.`, "info");
+    }
+    if (outcome.kind === "error") {
+      const { error } = outcome;
       return c.ui.notify(
         `Could not list tables: ${error instanceof Error ? error.message : String(error)}`,
         "error",
       );
     }
+    const names: string[] = outcome.value.rows
+      .map((r) => (typeof r === "object" && r !== null ? Object.values(r)[0] : undefined))
+      .filter((v): v is string => typeof v === "string");
     if (names.length === 0) return c.ui.notify(`'${name}' has no tables.`, "info");
     const policy = prepared.policy;
     if (policy.kind === "open") {
