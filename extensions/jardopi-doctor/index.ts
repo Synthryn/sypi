@@ -6,8 +6,10 @@
  * background provider is reachable (T-198) and the recent failure ring when it
  * wasn't (T-203), the forced rtk proxy's missing-binary degradation (T-204),
  * MCP server reachability, profile/state parse health (the silent self-heal
- * fragility, T-202/T-161), the discovered verification gate (T-217), and
- * scratch growth. All probes are deterministic, bounded, and strictly READ-ONLY
+ * fragility, T-202/T-161), active-profile config validation — bad values,
+ * unknown keys, dangling resource references (T-278) — the discovered
+ * verification gate (T-217), and scratch growth. All probes are deterministic,
+ * bounded, and strictly READ-ONLY
  * — /doctor never mutates and never issues an LLM call, so it costs zero
  * standing tokens and only runs when invoked.
  *
@@ -38,7 +40,7 @@ export function registerDoctor(
 ): void {
   pi.registerCommand("doctor", {
     description:
-      "Read-only health check: auth, background-LLM reachability, rtk, MCP, profiles, gate, scratch",
+      "Read-only health check: auth, background-LLM reachability, rtk, MCP, profiles, config, gate, scratch",
     handler: (_args: string, ctx: ExtensionCommandContext): Promise<void> => {
       const report = buildReport(seamsFor(ctx.cwd));
       ctx.ui.notify(renderReport(report), notifyLevel(report.overall));

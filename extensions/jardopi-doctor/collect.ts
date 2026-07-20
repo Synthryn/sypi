@@ -8,20 +8,24 @@
  * helpers (auth map, cheap-provider catalog, failure ring, profile/gate/scratch
  * locators) — no extension is imported (L1), and nothing is written anywhere.
  */
-import { accessSync, constants, lstatSync, readFileSync, readdirSync } from "node:fs";
+import { accessSync, constants, existsSync, lstatSync, readFileSync, readdirSync } from "node:fs";
 import { basename, delimiter, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   activeProfile,
   DEFAULT_CHEAP_CATALOG,
   discoverGate,
+  jardopiHome,
   listProfiles,
+  listRulesets,
+  profilePath,
   readAuthMap,
   readProfile,
   recentCheapQueryFailures,
   scratchRoot,
   statePath,
 } from "../../core/index.ts";
-import type { DoctorSeams, ScratchUsage, StateHealth } from "./probes.ts";
+import type { ConfigResources, DoctorSeams, ScratchUsage, StateHealth } from "./probes.ts";
 
 /** True when `path` exists and is executable. */
 function isExecutable(path: string): boolean {
@@ -130,10 +134,76 @@ export function measureScratch(root: string = scratchRoot()): ScratchUsage {
 }
 
 /**
+ * Raw parsed JSON of a profile file, for config validation (T-278). Undefined
+ * when the file is missing, unparseable, or not a JSON object. Strictly
+ * read-only — unlike {@link readProfile} it applies no schema, so a profile with
+ * a bad value in a permissive per-extension block still parses here and its bad
+ * value is visible to the config probe (readProfile would have rejected it).
+ */
+export function readProfileRaw(name: string): Record<string, unknown> | undefined {
+  let text: string;
+  try {
+    text = readFileSync(profilePath(name), "utf8");
+  } catch {
+    return undefined;
+  }
+  try {
+    const parsed: unknown = JSON.parse(text);
+    return typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Theme names on disk (`jardopi/themes/<name>.json`). Undefined when the dir is
+ * absent/unreadable so the config probe skips the theme dangling-ref check
+ * rather than false-positive. Never creates the dir (read-only).
+ */
+export function listThemes(): readonly string[] | undefined {
+  try {
+    return readdirSync(join(jardopiHome(), "themes"))
+      .filter((f) => f.endsWith(".json"))
+      .map((f) => f.slice(0, -".json".length));
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Installed jardopi extension folder names — the name space the extensions gate
+ * validates against (mirrors jardopi-profile's `knownExtensions`). Resolved from
+ * this package's own `extensions/` dir (collect.ts lives at
+ * `extensions/jardopi-doctor/`, so `../` is that dir). Undefined when unreadable.
+ */
+export function listInstalledExtensions(): readonly string[] | undefined {
+  try {
+    const dir = fileURLToPath(new URL("../", import.meta.url));
+    return readdirSync(dir, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory() && existsSync(join(dir, entry.name, "index.ts")))
+      .map((entry) => entry.name);
+  } catch {
+    return undefined;
+  }
+}
+
+/** On-disk resource sets a profile may reference (config validation, T-278). */
+export function collectConfigResources(): ConfigResources {
+  return {
+    rulesets: listRulesets(),
+    themes: listThemes(),
+    extensions: listInstalledExtensions(),
+  };
+}
+
+/**
  * Gather the live seams for the current working directory. Reads only: Pi's
  * auth store, the active profile (for the rtk binary name and MCP map), the
  * on-disk profile list, state.json parse health, the discovered gate, the
- * scratch tree size, and the in-process cheapQuery failure ring.
+ * scratch tree size, the in-process cheapQuery failure ring, and — for config
+ * validation — the raw active profile plus the referenceable resource sets.
  */
 export function realSeams(cwd: string): DoctorSeams {
   const activeProfileName = activeProfile(cwd);
@@ -147,10 +217,12 @@ export function realSeams(cwd: string): DoctorSeams {
     binaryExists: defaultBinaryExists,
     activeProfile: profile,
     activeProfileName,
+    activeProfileRaw: readProfileRaw(activeProfileName),
     profileNames: listProfiles(),
     readProfileByName: readProfile,
     stateHealth: readStateHealth(),
     gate: discoverGate(cwd),
     scratch: measureScratch(),
+    configResources: collectConfigResources(),
   };
 }

@@ -4,11 +4,19 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { AuthMap, CheapProvider, GateDescriptor, Profile } from "../../core/index.ts";
 import { createHarness } from "../../test/harness.ts";
-import { defaultBinaryExists, measureScratch, readStateHealth, realSeams } from "./collect.ts";
+import {
+  defaultBinaryExists,
+  listInstalledExtensions,
+  measureScratch,
+  readProfileRaw,
+  readStateHealth,
+  realSeams,
+} from "./collect.ts";
 import { registerDoctor } from "./index.ts";
 import {
   authRows,
   buildReport,
+  type ConfigResources,
   type DoctorSeams,
   formatBytes,
   formatDuration,
@@ -16,6 +24,7 @@ import {
   probeAuth,
   probeCheapFailures,
   probeCheapQuery,
+  probeConfig,
   probeGate,
   probeMcp,
   probeProfiles,
@@ -57,14 +66,22 @@ function makeSeams(overrides: Partial<DoctorSeams> = {}): DoctorSeams {
     binaryExists: () => true,
     activeProfile: undefined,
     activeProfileName: "personal",
+    activeProfileRaw: undefined,
     profileNames: [],
     readProfileByName: () => undefined,
     stateHealth: "ok",
     gate: FOUND_GATE,
     scratch: { bytes: 1024, sessions: 1, truncated: false },
+    configResources: { rulesets: undefined, themes: undefined, extensions: undefined },
     ...overrides,
   };
 }
+
+const NO_RESOURCES: ConfigResources = {
+  rulesets: undefined,
+  themes: undefined,
+  extensions: undefined,
+};
 
 describe("formatDuration / formatBytes / rollup", () => {
   it("formats durations across minute/hour/day boundaries", () => {
@@ -239,6 +256,99 @@ describe("probeProfiles (T-202 / T-161)", () => {
   });
 });
 
+describe("probeConfig (T-278)", () => {
+  it("is ok with a neutral summary when there is no active profile file", () => {
+    const result = probeConfig(undefined, NO_RESOURCES);
+    expect(result.health).toBe("ok");
+    expect(result.summary).toContain("no active profile");
+  });
+
+  it("is ok when every setting is valid", () => {
+    const raw = { approval: { posture: "copilot" }, sandbox: { mode: "enforce" } };
+    const result = probeConfig(raw, NO_RESOURCES);
+    expect(result.health).toBe("ok");
+    expect(result.summary).toBe("all settings valid");
+    expect(result.detail).toEqual([]);
+  });
+
+  it("surfaces a bad enum value with the key, the problem, and the default it fell to", () => {
+    const result = probeConfig({ approval: { posture: "autopilto" } }, NO_RESOURCES);
+    expect(result.health).toBe("warn");
+    expect(result.summary).toContain("1 bad value");
+    const text = result.detail.join("\n");
+    expect(text).toContain("approval.posture");
+    expect(text).toContain("autopilto");
+    expect(text).toContain('using default "suggest"');
+  });
+
+  it("surfaces a bad numeric value (non-positive loopguard budget)", () => {
+    const result = probeConfig({ loopguard: { budgetUsd: -5 } }, NO_RESOURCES);
+    expect(result.health).toBe("warn");
+    expect(result.detail.join("\n")).toContain("loopguard.budgetUsd");
+  });
+
+  it("accepts a present-and-valid value and ignores absent keys", () => {
+    const result = probeConfig({ sandbox: { mode: "shadow" } }, NO_RESOURCES);
+    expect(result.health).toBe("ok");
+  });
+
+  it("flags an unknown top-level key as an advisory that never raises health", () => {
+    const result = probeConfig({ aproval: { posture: "suggest" } }, NO_RESOURCES);
+    expect(result.health).toBe("ok"); // advisory only — unknown keys are forward-compatible
+    expect(result.summary).toContain("1 unknown key");
+    expect(result.detail.join("\n")).toContain('unknown key "aproval"');
+  });
+
+  it("never flags $schema or a known key as unknown", () => {
+    const raw = { $schema: "https://example/schema.json", approval: { posture: "suggest" } };
+    const result = probeConfig(raw, NO_RESOURCES);
+    expect(result.detail.join("\n")).not.toContain("unknown key");
+  });
+
+  it("surfaces a dangling permissions ruleset reference against a known set", () => {
+    const result = probeConfig(
+      { permissions: "strct" },
+      { rulesets: ["personal", "work"], themes: undefined, extensions: undefined },
+    );
+    expect(result.health).toBe("warn");
+    expect(result.summary).toContain("1 dangling reference");
+    expect(result.detail.join("\n")).toContain('permissions ruleset "strct" not found');
+  });
+
+  it("surfaces a dangling theme and a dangling extension whitelist entry", () => {
+    const result = probeConfig(
+      { theme: "mapel", extensions: { enabled: ["jardopi-typo"], disabled: ["jardopi-doctor"] } },
+      { rulesets: undefined, themes: ["maple"], extensions: ["jardopi-doctor", "jardopi-mcp"] },
+    );
+    expect(result.health).toBe("warn");
+    const text = result.detail.join("\n");
+    expect(text).toContain('theme "mapel" not found');
+    expect(text).toContain('extensions.enabled "jardopi-typo"');
+    // A real extension in the disabled list is NOT dangling.
+    expect(text).not.toContain('extensions.disabled "jardopi-doctor"');
+  });
+
+  it("skips a dangling-ref check when the resource set is unknown or empty (no false positives)", () => {
+    expect(probeConfig({ permissions: "anything" }, NO_RESOURCES).health).toBe("ok");
+    expect(
+      probeConfig(
+        { permissions: "anything" },
+        { rulesets: [], themes: undefined, extensions: undefined },
+      ).health,
+    ).toBe("ok");
+  });
+
+  it("rolls a bad config value into the overall report as a distinct warn probe", () => {
+    const report = buildReport(
+      makeSeams({ activeProfileRaw: { queue: { defaultLane: "sideways" } } }),
+    );
+    expect(report.overall).toBe("warn");
+    const config = report.probes.find((p) => p.id === "config");
+    expect(config?.health).toBe("warn");
+    expect(renderReport(report)).toContain("queue.defaultLane");
+  });
+});
+
 describe("probeGate + probeScratch", () => {
   it("reports a discovered gate as ok", () => {
     const result = probeGate(FOUND_GATE);
@@ -283,7 +393,7 @@ describe("buildReport + renderReport (acceptance scenarios)", () => {
     const report = buildReport(makeSeams());
     expect(report.overall).toBe("ok");
     expect(renderReport(report).startsWith(`${GLYPH.ok} jardopi doctor — OK`)).toBe(true);
-    expect(report.probes).toHaveLength(8);
+    expect(report.probes).toHaveLength(9);
   });
 
   it("reads its clock exactly once (generatedAt is the seams' now)", () => {
@@ -343,6 +453,17 @@ describe("collect seams (impure, read-only)", () => {
     expect(typeof seams.rtkBinary).toBe("string");
     expect(Array.isArray(seams.profileNames)).toBe(true);
     expect(seams.gate.source).toBeDefined();
+    expect(seams.configResources).toBeDefined();
+  });
+
+  it("readProfileRaw returns undefined for a profile that does not exist", () => {
+    expect(readProfileRaw("this-profile-does-not-exist-xyz")).toBeUndefined();
+  });
+
+  it("listInstalledExtensions enumerates this package's extensions, including jardopi-doctor", () => {
+    const names = listInstalledExtensions();
+    expect(names).toBeDefined();
+    expect(names).toContain("jardopi-doctor");
   });
 });
 

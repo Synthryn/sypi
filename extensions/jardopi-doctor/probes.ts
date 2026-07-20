@@ -13,7 +13,9 @@
  * reachable (T-198) and the recent failure ring when it wasn't (T-203), the
  * forced rtk proxy's missing-binary degradation (T-204), MCP server
  * reachability, profile/state parse health (the silent self-heal fragility,
- * T-202/T-161), the discovered verification gate (T-217), and scratch growth.
+ * T-202/T-161), active-profile config validation (bad values, unknown keys,
+ * dangling resource references, T-278), the discovered verification gate
+ * (T-217), and scratch growth.
  */
 import {
   credentialValid,
@@ -22,6 +24,7 @@ import {
   type CheapQueryFailure,
   type GateDescriptor,
   type Profile,
+  PROFILE_DOC_SCHEMA,
   resolveCheapProvider,
 } from "../../core/index.ts";
 
@@ -394,6 +397,257 @@ export function probeScratch(scratch: ScratchUsage): ProbeResult {
 }
 
 // ---------------------------------------------------------------------------
+// profile config validation (T-278) — bad values, unknown keys, dangling refs
+//
+// The aggregated read-only view of the T-268 warn contract: rather than wait for
+// each extension to warn-on-bad at its own read time, /doctor statically inspects
+// the ACTIVE profile once and reports every misconfiguration together. Three
+// classes surface:
+//   1. BAD VALUE    — a known per-extension key present with the wrong type/enum;
+//                     it silently fell back to its default (warn).
+//   2. DANGLING REF — the profile names a ruleset / theme / extension that does
+//                     not exist on disk; the reference no-ops (warn).
+//   3. UNKNOWN KEY  — a top-level key not in the known set; a likely typo, but
+//                     unknown keys are forward-compatible by design, so this is
+//                     an advisory only and never raises health above ok.
+//
+// Bad-value rules deliberately cover ONLY the permissive per-extension blocks
+// (approval/sandbox/queue/loopguard/plan/scratch): a wrong value in a strict-
+// schema block already makes readProfile reject the whole file, which the
+// `profiles` probe reports — checking it here too would double-report.
+// ---------------------------------------------------------------------------
+
+/**
+ * On-disk resource name sets a profile may reference, gathered by the impure
+ * seam. `undefined` OR an empty set means "not enumerable / nothing materialized
+ * here" and that category's dangling-reference check is SKIPPED — a fresh box
+ * whose resources are not yet seeded must never be reported as dangling (never a
+ * false positive), the same discipline as jardopi-subagents' `knownTools` skip.
+ */
+export interface ConfigResources {
+  /** Permission ruleset names on disk (jardopi/permissions/<name>.jsonl). */
+  readonly rulesets: readonly string[] | undefined;
+  /** Theme names on disk (jardopi/themes/<name>.json). */
+  readonly themes: readonly string[] | undefined;
+  /** Installed jardopi extension folder names (the extensions-gate name space). */
+  readonly extensions: readonly string[] | undefined;
+}
+
+/** One bad-value rule: a `block.key` whose present value must satisfy `accepts`. */
+interface ConfigValueRule {
+  readonly block: string;
+  readonly key: string;
+  readonly accepts: (value: unknown) => boolean;
+  /** Human description of the accepted values (shown in the finding). */
+  readonly expected: string;
+  /** What the owning extension falls back to when the value is rejected. */
+  readonly fallback: string;
+}
+
+const APPROVAL_POSTURES: ReadonlySet<string> = new Set(["suggest", "copilot", "autopilot"]);
+const SANDBOX_MODES: ReadonlySet<string> = new Set(["off", "shadow", "enforce"]);
+const QUEUE_LANES: ReadonlySet<string> = new Set(["steer", "followUp"]);
+
+function inSet(set: ReadonlySet<string>, value: unknown): boolean {
+  return typeof value === "string" && set.has(value);
+}
+
+function isPositiveNumber(value: unknown): boolean {
+  return typeof value === "number" && Number.isFinite(value) && value > 0;
+}
+
+function isNonNegativeInteger(value: unknown): boolean {
+  return (
+    typeof value === "number" && Number.isFinite(value) && Number.isInteger(value) && value >= 0
+  );
+}
+
+/**
+ * The per-extension keys with a well-known valid set and a documented default.
+ * Kept intentionally small and confident — only enums/numbers whose valid set is
+ * unambiguous, so a finding is never a guess. (Backends named by string, e.g.
+ * web.fetchBackend, are omitted: their valid set is open-ended.)
+ */
+const CONFIG_VALUE_RULES: readonly ConfigValueRule[] = [
+  {
+    block: "approval",
+    key: "posture",
+    accepts: (v) => inSet(APPROVAL_POSTURES, v),
+    expected: "suggest|copilot|autopilot",
+    fallback: '"suggest"',
+  },
+  {
+    block: "sandbox",
+    key: "mode",
+    accepts: (v) => inSet(SANDBOX_MODES, v),
+    expected: "off|shadow|enforce",
+    fallback: '"off"',
+  },
+  {
+    block: "queue",
+    key: "defaultLane",
+    accepts: (v) => inSet(QUEUE_LANES, v),
+    expected: "steer|followUp",
+    fallback: '"steer"',
+  },
+  {
+    block: "loopguard",
+    key: "budgetUsd",
+    accepts: isPositiveNumber,
+    expected: "a positive number (USD)",
+    fallback: "off (no spend cap)",
+  },
+  {
+    block: "plan",
+    key: "minSteps",
+    accepts: isNonNegativeInteger,
+    expected: "a non-negative integer",
+    fallback: "3",
+  },
+  {
+    block: "scratch",
+    key: "ttlDays",
+    accepts: isPositiveNumber,
+    expected: "a positive number of days",
+    fallback: "7",
+  },
+];
+
+/** Known top-level profile keys — the doc-schema properties plus file/editor annotations. */
+const KNOWN_PROFILE_KEYS: ReadonlySet<string> = new Set([
+  ...Object.keys(PROFILE_DOC_SCHEMA.properties),
+  "$schema",
+  "name",
+]);
+
+/** Render a rejected value compactly for a finding, never throwing (bigint/circular safe). */
+function renderValue(value: unknown): string {
+  try {
+    return JSON.stringify(value) ?? String(value);
+  } catch {
+    return String(value);
+  }
+}
+
+/** The present nested value `raw[block][key]`, or undefined when absent / block is not an object. */
+function nestedValue(raw: Record<string, unknown>, block: string, key: string): unknown {
+  const inner = raw[block];
+  return isRecord(inner) ? inner[key] : undefined;
+}
+
+/** The string entries of a gate array (`enabled`/`disabled`), skipping non-strings. */
+function stringEntries(value: unknown): readonly string[] {
+  return Array.isArray(value)
+    ? value.filter((entry): entry is string => typeof entry === "string")
+    : [];
+}
+
+/** A reference is dangling only when the resource set is KNOWN (non-empty) and lacks the name. */
+function isDanglingRef(name: string, known: readonly string[] | undefined): boolean {
+  return known !== undefined && known.length > 0 && !known.includes(name);
+}
+
+function collectBadValues(raw: Record<string, unknown>): string[] {
+  const findings: string[] = [];
+  for (const rule of CONFIG_VALUE_RULES) {
+    const value = nestedValue(raw, rule.block, rule.key);
+    if (value === undefined) continue; // absent — the default, silently (not a mistype)
+    if (!rule.accepts(value)) {
+      findings.push(
+        `${rule.block}.${rule.key} = ${renderValue(value)} is invalid (expected ${rule.expected}) — using default ${rule.fallback}`,
+      );
+    }
+  }
+  return findings;
+}
+
+function collectDanglingRefs(raw: Record<string, unknown>, resources: ConfigResources): string[] {
+  const findings: string[] = [];
+  const permissions = raw["permissions"];
+  if (
+    typeof permissions === "string" &&
+    permissions !== "" &&
+    isDanglingRef(permissions, resources.rulesets)
+  ) {
+    findings.push(
+      `permissions ruleset "${permissions}" not found (jardopi/permissions/${permissions}.jsonl) — commands fall through to ask`,
+    );
+  }
+  const theme = raw["theme"];
+  if (typeof theme === "string" && theme !== "" && isDanglingRef(theme, resources.themes)) {
+    findings.push(
+      `theme "${theme}" not found (jardopi/themes/${theme}.json) — statusline uses the default theme`,
+    );
+  }
+  const gate = raw["extensions"];
+  if (isRecord(gate)) {
+    for (const entry of stringEntries(gate["enabled"])) {
+      if (isDanglingRef(entry, resources.extensions)) {
+        findings.push(`extensions.enabled "${entry}" — no such extension (typo? it never loads)`);
+      }
+    }
+    for (const entry of stringEntries(gate["disabled"])) {
+      if (isDanglingRef(entry, resources.extensions)) {
+        findings.push(
+          `extensions.disabled "${entry}" — no such extension (typo? disables nothing)`,
+        );
+      }
+    }
+  }
+  return findings;
+}
+
+function collectUnknownKeys(raw: Record<string, unknown>): string[] {
+  return Object.keys(raw)
+    .filter((key) => !KNOWN_PROFILE_KEYS.has(key))
+    .map(
+      (key) =>
+        `unknown key "${key}" — not a known profile setting (typo? ignored, forward-compatible)`,
+    );
+}
+
+function configSummary(bad: number, dangling: number, unknown: number): string {
+  const parts: string[] = [];
+  if (bad > 0) parts.push(`${bad} bad value(s)`);
+  if (dangling > 0) parts.push(`${dangling} dangling reference(s)`);
+  if (unknown > 0) parts.push(`${unknown} unknown key(s)`);
+  return parts.length === 0 ? "all settings valid" : parts.join(", ");
+}
+
+/**
+ * Validate the ACTIVE profile: bad per-extension values, dangling resource
+ * references, and unknown top-level keys. Pure over the raw parsed profile and
+ * the injected on-disk resource sets. Health is `warn` when there is any bad
+ * value or dangling reference; unknown keys are advisory and never raise health.
+ * A missing/unparseable profile yields ok here — the `profiles` probe owns that.
+ */
+export function probeConfig(
+  raw: Record<string, unknown> | undefined,
+  resources: ConfigResources,
+): ProbeResult {
+  if (raw === undefined) {
+    return {
+      id: "config",
+      title: "profile config",
+      health: "ok",
+      summary: "no active profile file to validate",
+      detail: [],
+    };
+  }
+  const badValues = collectBadValues(raw);
+  const dangling = collectDanglingRefs(raw, resources);
+  const unknownKeys = collectUnknownKeys(raw);
+  const health: Health = badValues.length + dangling.length > 0 ? "warn" : "ok";
+  return {
+    id: "config",
+    title: "profile config",
+    health,
+    summary: configSummary(badValues.length, dangling.length, unknownKeys.length),
+    detail: [...badValues, ...dangling, ...unknownKeys],
+  };
+}
+
+// ---------------------------------------------------------------------------
 // aggregation
 // ---------------------------------------------------------------------------
 
@@ -408,11 +662,15 @@ export interface DoctorSeams {
   binaryExists: (binary: string) => boolean;
   activeProfile: Profile | undefined;
   activeProfileName: string;
+  /** Raw parsed JSON of the active profile file (undefined when missing/unparseable), for config validation. */
+  activeProfileRaw: Record<string, unknown> | undefined;
   profileNames: readonly string[];
   readProfileByName: (name: string) => Profile | undefined;
   stateHealth: StateHealth;
   gate: GateDescriptor;
   scratch: ScratchUsage;
+  /** On-disk resource sets a profile may reference (config validation). */
+  configResources: ConfigResources;
 }
 
 /**
@@ -430,6 +688,7 @@ export function buildReport(seams: DoctorSeams): DoctorReport {
     probeRtk(seams.rtkBinary, seams.binaryExists),
     probeMcp(seams.activeProfile, seams.activeProfileName, seams.binaryExists),
     probeProfiles(seams.profileNames, seams.readProfileByName, seams.stateHealth),
+    probeConfig(seams.activeProfileRaw, seams.configResources),
     probeGate(seams.gate),
     probeScratch(seams.scratch),
   ];
