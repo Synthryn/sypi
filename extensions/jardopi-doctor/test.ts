@@ -1,0 +1,370 @@
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import type { AuthMap, CheapProvider, GateDescriptor, Profile } from "../../core/index.ts";
+import { createHarness } from "../../test/harness.ts";
+import { defaultBinaryExists, measureScratch, readStateHealth, realSeams } from "./collect.ts";
+import { registerDoctor } from "./index.ts";
+import {
+  authRows,
+  buildReport,
+  type DoctorSeams,
+  formatBytes,
+  formatDuration,
+  mcpRows,
+  probeAuth,
+  probeCheapFailures,
+  probeCheapQuery,
+  probeGate,
+  probeMcp,
+  probeProfiles,
+  probeRtk,
+  probeScratch,
+  rollup,
+} from "./probes.ts";
+import { GLYPH, renderReport } from "./render.ts";
+
+const NOW = 1_700_000_000_000;
+const CATALOG: readonly CheapProvider[] = [
+  { authKey: "kimi-coding", model: "kimi-coding/kimi" },
+  { authKey: "openrouter", model: "openrouter/deepseek" },
+];
+
+const FOUND_GATE: GateDescriptor = {
+  found: true,
+  source: "package.json",
+  commands: [{ command: "npm", args: ["run", "check"], label: "npm run check" }],
+  reason: 'package.json "check" script',
+};
+const NO_GATE: GateDescriptor = {
+  found: false,
+  source: "none",
+  commands: [],
+  reason: "no gate found",
+};
+
+const profileWith = (mcp: Record<string, unknown>): Profile => ({ name: "personal", mcp });
+const goodOnly = (name: string): Profile | undefined => (name === "good" ? { name } : undefined);
+
+function makeSeams(overrides: Partial<DoctorSeams> = {}): DoctorSeams {
+  return {
+    now: () => NOW,
+    auth: { "kimi-coding": { type: "oauth", access: "t", expires: NOW + 3_600_000, refresh: "r" } },
+    catalog: CATALOG,
+    cheapFailures: [],
+    rtkBinary: "rtk",
+    binaryExists: () => true,
+    activeProfile: undefined,
+    activeProfileName: "personal",
+    profileNames: [],
+    readProfileByName: () => undefined,
+    stateHealth: "ok",
+    gate: FOUND_GATE,
+    scratch: { bytes: 1024, sessions: 1, truncated: false },
+    ...overrides,
+  };
+}
+
+describe("formatDuration / formatBytes / rollup", () => {
+  it("formats durations across minute/hour/day boundaries", () => {
+    expect(formatDuration(-5)).toBe("0m");
+    expect(formatDuration(45 * 60_000)).toBe("45m");
+    expect(formatDuration((2 * 60 + 4) * 60_000)).toBe("2h04");
+    expect(formatDuration(3 * 60 * 60_000)).toBe("3h");
+    expect(formatDuration((25 * 60 + 0) * 60_000)).toBe("1d1h");
+  });
+
+  it("formats byte sizes", () => {
+    expect(formatBytes(842)).toBe("842 B");
+    expect(formatBytes(3_500_000)).toBe("3.3 MB");
+    expect(formatBytes(15 * 1024 * 1024 * 1024)).toBe("15 GB");
+  });
+
+  it("rolls up worst health", () => {
+    expect(rollup(["ok", "ok"])).toBe("ok");
+    expect(rollup(["ok", "warn"])).toBe("warn");
+    expect(rollup(["warn", "fail", "ok"])).toBe("fail");
+  });
+});
+
+describe("probeAuth (T-234)", () => {
+  it("warns when no credentials are stored", () => {
+    const result = probeAuth({}, NOW);
+    expect(result.health).toBe("warn");
+    expect(result.summary).toContain("no credentials");
+  });
+
+  it("reports a valid api key as ok", () => {
+    const result = probeAuth({ anthropic: { type: "api_key", key: "sk-ant-xxx" } }, NOW);
+    expect(result.health).toBe("ok");
+    expect(result.summary).toBe("1/1 providers valid");
+  });
+
+  it("surfaces an expired OAuth token with no refresh as a failure", () => {
+    const auth: AuthMap = { xai: { type: "oauth", access: "t", expires: NOW - 1_000 } };
+    const result = probeAuth(auth, NOW);
+    expect(result.health).toBe("fail");
+    expect(result.detail.join("\n")).toContain("expired and no refresh");
+    expect(result.detail.join("\n")).toContain("[INVALID]");
+  });
+
+  it("treats an expired-but-refreshable OAuth token as valid, noting the refresh", () => {
+    const auth: AuthMap = {
+      xai: { type: "oauth", access: "t", expires: NOW - 1_000, refresh: "r" },
+    };
+    const rows = authRows(auth, NOW);
+    expect(rows[0]?.valid).toBe(true);
+    expect(rows[0]?.note).toContain("refreshes on use");
+  });
+
+  it("warns (not fails) when some providers are valid and others are not", () => {
+    const auth: AuthMap = {
+      good: { type: "api_key", key: "k" },
+      bad: { type: "oauth", access: "t", expires: NOW - 1 },
+    };
+    const result = probeAuth(auth, NOW);
+    expect(result.health).toBe("warn");
+    expect(result.summary).toBe("1/2 providers valid");
+  });
+
+  it("notes future OAuth expiry as a duration", () => {
+    const rows = authRows({ k: { type: "oauth", access: "t", expires: NOW + 90 * 60_000 } }, NOW);
+    expect(rows[0]?.note).toBe("oauth, expires in 1h30");
+  });
+});
+
+describe("probeCheapQuery + probeCheapFailures (T-198 / T-203)", () => {
+  it("is ok when a cheap provider is authed", () => {
+    const auth: AuthMap = { "kimi-coding": { type: "api_key", key: "k" } };
+    const result = probeCheapQuery(auth, NOW, CATALOG);
+    expect(result.health).toBe("ok");
+    expect(result.summary).toContain("kimi-coding");
+  });
+
+  it("warns when no cheap provider is authed", () => {
+    const result = probeCheapQuery({}, NOW, CATALOG);
+    expect(result.health).toBe("warn");
+    expect(result.detail.join(" ")).toContain("kimi-coding");
+  });
+
+  it("is ok with an empty failure ring", () => {
+    expect(probeCheapFailures([], NOW).health).toBe("ok");
+  });
+
+  it("warns and lists recent background-LLM failures newest-first", () => {
+    const result = probeCheapFailures(
+      [
+        { provider: "kimi-coding", reason: "timeout", timestamp: NOW - 300_000 },
+        { provider: "openrouter", reason: "exit", timestamp: NOW - 60_000 },
+      ],
+      NOW,
+    );
+    expect(result.health).toBe("warn");
+    expect(result.summary).toContain("2 recent failure");
+    expect(result.detail[0]).toContain("openrouter: exit");
+  });
+});
+
+describe("probeRtk (T-204)", () => {
+  it("is ok when the binary resolves", () => {
+    const result = probeRtk("rtk", () => true);
+    expect(result.health).toBe("ok");
+    expect(result.summary).toContain("on PATH");
+  });
+
+  it("warns when the binary is missing", () => {
+    const result = probeRtk("rtk", () => false);
+    expect(result.health).toBe("warn");
+    expect(result.summary).toContain("not found");
+  });
+});
+
+describe("probeMcp", () => {
+  it("is ok when no servers are configured", () => {
+    expect(probeMcp(undefined, "personal", () => true).health).toBe("ok");
+    expect(probeMcp(profileWith({}), "personal", () => true).health).toBe("ok");
+  });
+
+  it("classifies reachable, missing, disabled, gated, remote, and malformed servers", () => {
+    const profile = profileWith({
+      live: { command: "live-mcp" },
+      dead: { command: "missing-mcp" },
+      off: { command: "x", enabled: false },
+      elsewhere: { command: "y", profiles: ["work"] },
+      cloud: { url: "https://example.com/mcp" },
+      broken: { foo: "bar" },
+    });
+    const rows = mcpRows(profile, "personal", (b) => b === "live-mcp");
+    const byName = new Map(rows.map((r) => [r.name, r.state]));
+    expect(byName.get("live")).toBe("reachable");
+    expect(byName.get("dead")).toBe("missing");
+    expect(byName.get("off")).toBe("disabled");
+    expect(byName.get("elsewhere")).toBe("gated");
+    expect(byName.get("cloud")).toBe("remote");
+    expect(byName.get("broken")).toBe("malformed");
+  });
+
+  it("warns when an active server's command is not on PATH", () => {
+    const profile = profileWith({ dead: { command: "missing-mcp" } });
+    const result = probeMcp(profile, "personal", () => false);
+    expect(result.health).toBe("warn");
+    expect(result.summary).toBe("0/1 reachable");
+    expect(result.detail.join("\n")).toContain("not found on PATH");
+  });
+});
+
+describe("probeProfiles (T-202 / T-161)", () => {
+  it("is ok when state and all profiles parse", () => {
+    const result = probeProfiles(["personal", "work"], () => ({ name: "x" }), "ok");
+    expect(result.health).toBe("ok");
+  });
+
+  it("fails when state.json is corrupt", () => {
+    const result = probeProfiles([], () => undefined, "corrupt");
+    expect(result.health).toBe("fail");
+    expect(result.detail.join("\n")).toContain("CORRUPT");
+  });
+
+  it("fails and names a profile that will not parse", () => {
+    const result = probeProfiles(["good", "broken"], goodOnly, "ok");
+    expect(result.health).toBe("fail");
+    expect(result.detail.join("\n")).toContain('profile "broken"');
+  });
+
+  it("treats an absent state.json as a first run, not a fault", () => {
+    const result = probeProfiles([], () => undefined, "absent");
+    expect(result.health).toBe("ok");
+    expect(result.detail.join("\n")).toContain("first run");
+  });
+});
+
+describe("probeGate + probeScratch", () => {
+  it("reports a discovered gate as ok", () => {
+    const result = probeGate(FOUND_GATE);
+    expect(result.health).toBe("ok");
+    expect(result.summary).toBe("npm run check");
+  });
+
+  it("warns when no gate is discovered", () => {
+    expect(probeGate(NO_GATE).health).toBe("warn");
+  });
+
+  it("is ok under the scratch threshold and warns over it", () => {
+    expect(probeScratch({ bytes: 1024, sessions: 2, truncated: false }).health).toBe("ok");
+    const big = probeScratch({ bytes: 600 * 1024 * 1024, sessions: 40, truncated: false });
+    expect(big.health).toBe("warn");
+  });
+});
+
+describe("buildReport + renderReport (acceptance scenarios)", () => {
+  it("surfaces a missing rtk, an expired token, and an unreachable MCP in one report", () => {
+    const report = buildReport(
+      makeSeams({
+        auth: { xai: { type: "oauth", access: "t", expires: NOW - 1_000 } },
+        rtkBinary: "rtk",
+        binaryExists: (b) => b !== "rtk" && b !== "missing-mcp",
+        activeProfile: { name: "personal", mcp: { dead: { command: "missing-mcp" } } },
+      }),
+    );
+    // Expired-only token => auth fails => overall fails.
+    expect(report.overall).toBe("fail");
+    const text = renderReport(report);
+    expect(text).toContain("rtk not found");
+    expect(text).toContain("expired and no refresh");
+    expect(text).toContain("missing-mcp not found on PATH");
+    // Header carries the rolled-up glyph + status word.
+    expect(text.startsWith(`${GLYPH.fail} jardopi doctor — FAIL`)).toBe(true);
+  });
+
+  it("renders a clean box as OK with a check glyph header", () => {
+    // Default fixture auth is a valid kimi-coding OAuth cred, which satisfies
+    // both the auth probe and the cheap-provider catalog, so every probe is ok.
+    const report = buildReport(makeSeams());
+    expect(report.overall).toBe("ok");
+    expect(renderReport(report).startsWith(`${GLYPH.ok} jardopi doctor — OK`)).toBe(true);
+    expect(report.probes).toHaveLength(8);
+  });
+
+  it("reads its clock exactly once (generatedAt is the seams' now)", () => {
+    let calls = 0;
+    const report = buildReport(
+      makeSeams({
+        now: () => {
+          calls += 1;
+          return NOW;
+        },
+      }),
+    );
+    expect(calls).toBe(1);
+    expect(report.generatedAt).toBe(NOW);
+  });
+});
+
+describe("collect seams (impure, read-only)", () => {
+  it("defaultBinaryExists resolves an absolute executable and rejects nonsense", () => {
+    expect(defaultBinaryExists("")).toBe(false);
+    expect(defaultBinaryExists(process.execPath)).toBe(true);
+    expect(defaultBinaryExists("/nonexistent/definitely/not/here")).toBe(false);
+  });
+
+  it("readStateHealth distinguishes absent, ok, and corrupt", () => {
+    const dir = mkdtempSync(join(tmpdir(), "doctor-state-"));
+    expect(readStateHealth(join(dir, "missing.json"))).toBe("absent");
+    const ok = join(dir, "ok.json");
+    writeFileSync(ok, '{"activeProfile":"personal"}');
+    expect(readStateHealth(ok)).toBe("ok");
+    const bad = join(dir, "bad.json");
+    writeFileSync(bad, "{ not json ");
+    expect(readStateHealth(bad)).toBe("corrupt");
+  });
+
+  it("measureScratch sums file sizes and counts session dirs", () => {
+    const root = mkdtempSync(join(tmpdir(), "doctor-scratch-"));
+    const a = join(root, "sessionA");
+    const b = join(root, "sessionB");
+    mkdirSync(a);
+    mkdirSync(b);
+    writeFileSync(join(a, "f1"), "x".repeat(100));
+    writeFileSync(join(b, "f2"), "y".repeat(50));
+    const usage = measureScratch(root);
+    expect(usage.sessions).toBe(2);
+    expect(usage.bytes).toBe(150);
+    expect(usage.truncated).toBe(false);
+  });
+
+  it("measureScratch returns zeros for an absent root", () => {
+    const usage = measureScratch(join(tmpdir(), "doctor-nope-does-not-exist"));
+    expect(usage).toEqual({ bytes: 0, sessions: 0, truncated: false });
+  });
+
+  it("realSeams gathers a coherent snapshot without throwing", () => {
+    const seams = realSeams(process.cwd());
+    expect(typeof seams.rtkBinary).toBe("string");
+    expect(Array.isArray(seams.profileNames)).toBe(true);
+    expect(seams.gate.source).toBeDefined();
+  });
+});
+
+describe("/doctor command (harness smoke)", () => {
+  it("notifies the rendered report at the rolled-up level", async () => {
+    const h = createHarness();
+    let executable = "";
+    await h.load((pi) =>
+      registerDoctor(pi, () =>
+        makeSeams({
+          auth: {},
+          binaryExists: (b) => b === executable,
+          rtkBinary: "rtk",
+        }),
+      ),
+    );
+    executable = "never";
+    await h.runCommand("doctor");
+    expect(h.notifications).toHaveLength(1);
+    const note = h.notifications[0];
+    expect(note?.message).toContain("jardopi doctor");
+    // No auth + missing rtk => warn overall => "warning" level.
+    expect(note?.level).toBe("warning");
+  });
+});

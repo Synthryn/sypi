@@ -64,6 +64,7 @@
       "extensions/jardopi-context/index.ts",
       "extensions/jardopi-debug/index.ts",
       "extensions/jardopi-digest/index.ts",
+      "extensions/jardopi-doctor/index.ts",
       "extensions/jardopi-drift/index.ts",
       "extensions/jardopi-effort/index.ts",
       "extensions/jardopi-fff/index.ts",
