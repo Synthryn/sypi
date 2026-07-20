@@ -1,15 +1,20 @@
+import { join } from "node:path";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { SelectListTheme } from "@earendil-works/pi-tui";
+import { Type } from "typebox";
 import { beforeEach, describe, expect, it } from "vitest";
-import { writeProfile } from "../../core/index.ts";
+import { readJsonState, stateDir, writeProfile } from "../../core/index.ts";
 import { createHarness, type Harness } from "../../test/harness.ts";
+import { bearerForResource, canonicalResource } from "./audience.ts";
 import type { McpBoardAction } from "./board.ts";
 import { createMcpBoard, statusColor, statusGlyph } from "./board.ts";
 import { createHttpTransport, McpClient, parseSseData, spawnStdioTransport } from "./client.ts";
 import type { McpTransport, SpawnConfig } from "./client.ts";
+import { dietMcpText, estimateTokens, OVERSIZED_TOKENS } from "./diet.ts";
 import { activate, buildServerRows, classifyServers } from "./index.ts";
 import { encodeMessage, MessageDecoder } from "./rpc.ts";
 import type { JsonRpcMessage, JsonRpcResponse } from "./rpc.ts";
+import { outputSchemaDrift } from "./validate.ts";
 
 /** Answer the MCP subset with canned results; drives the fake server below. */
 function respond(message: JsonRpcMessage): JsonRpcResponse | undefined {
@@ -637,5 +642,318 @@ describe("jardopi-mcp spawnStdioTransport (T-144)", () => {
     transport.close(); // kill the child; its stdin is no longer writable
     expect(() => transport.send('{"jsonrpc":"2.0","method":"ping"}\n')).not.toThrow();
     transport.close(); // idempotent
+  });
+});
+
+// ── T-254: resource_link diet (oversized MCP results parked as unfold handles) ─
+
+/** Register a stub `unfold` tool so the diet's availability gate reads as active. */
+function registerUnfoldStub(h: Harness): void {
+  h.pi.registerTool({
+    name: "unfold",
+    label: "Unfold",
+    description: "restore a condensed result",
+    parameters: Type.Object({}),
+    execute: async () => ({ content: [{ type: "text", text: "" }], details: undefined }),
+  });
+}
+
+/** The stub id embedded in a diet's restore marker, or undefined. */
+function stubIdOf(text: string): string | undefined {
+  return /id:"([0-9a-f]{12})"/.exec(text)?.[1];
+}
+
+describe("jardopi-mcp dietMcpText (T-254 unit)", () => {
+  beforeEach(() => {
+    createHarness(); // sets a temp PI_CODING_AGENT_DIR so the stash never hits real ~/.pi
+  });
+
+  it("estimateTokens approximates chars/4", () => {
+    expect(estimateTokens("")).toBe(0);
+    expect(estimateTokens("abcd")).toBe(1);
+    expect(estimateTokens("a".repeat(6001))).toBe(1501);
+  });
+
+  it("declines to diet a below-threshold result", () => {
+    expect(dietMcpText("a short MCP result")).toBeUndefined();
+  });
+
+  it("diets an oversized result to a smaller preview + a restorable unfold stash", () => {
+    const original = "z".repeat((OVERSIZED_TOKENS + 400) * 4);
+    const dieted = dietMcpText(original);
+    if (dieted === undefined) throw new Error("expected an oversized result to be dieted");
+    expect(dieted.length).toBeLessThan(original.length); // net token saver
+    expect(dieted).toContain('unfold(op:"retrieve"');
+    const id = stubIdOf(dieted);
+    if (id === undefined) throw new Error("expected a stub id in the diet marker");
+    // Rehydrate via the exact T-213 contract the `unfold` tool reads back from.
+    const restored = readJsonState(
+      join(stateDir("toolresult"), `${id}.json`),
+      Type.String(),
+      undefined,
+    );
+    expect(restored).toBe(original);
+  });
+});
+
+describe("jardopi-mcp resource_link diet (T-254)", () => {
+  it("diets an oversized MCP result into a compact reference, restorable via unfold", async () => {
+    const h = createHarness();
+    registerUnfoldStub(h);
+    writeProfile({ name: "personal", mcp: { stub: { command: "node", args: [] } } });
+    activate(h.pi, { spawn: makeFakeSpawn().spawn, timeoutMs: 1000 });
+    await startSession(h);
+
+    const big = "x".repeat((OVERSIZED_TOKENS + 200) * 4);
+    const result = await h.callTool("stub__echo", { text: big });
+    const text = result.content[0]?.text ?? "";
+    expect(result.isError).toBe(false);
+    expect(text.length).toBeLessThan(`echo: ${big}`.length); // net saver
+    expect(text).toContain('unfold(op:"retrieve"');
+
+    const id = stubIdOf(text);
+    if (id === undefined) throw new Error("expected a stub id in the diet marker");
+    const restored = readJsonState(
+      join(stateDir("toolresult"), `${id}.json`),
+      Type.String(),
+      undefined,
+    );
+    expect(restored).toBe(`echo: ${big}`);
+  });
+
+  it("leaves a small MCP result inline (declines to diet)", async () => {
+    const h = createHarness();
+    registerUnfoldStub(h);
+    writeProfile({ name: "personal", mcp: { stub: { command: "node", args: [] } } });
+    activate(h.pi, { spawn: makeFakeSpawn().spawn, timeoutMs: 1000 });
+    await startSession(h);
+
+    const result = await h.callTool("stub__echo", { text: "hi" });
+    expect(result.content[0]?.text).toBe("echo: hi");
+    expect(result.content[0]?.text ?? "").not.toContain("unfold(");
+  });
+
+  it("does not diet when unfold is unavailable — standalone-safe (no dead-end marker)", async () => {
+    const h = createHarness(); // no unfold tool registered
+    writeProfile({ name: "personal", mcp: { stub: { command: "node", args: [] } } });
+    activate(h.pi, { spawn: makeFakeSpawn().spawn, timeoutMs: 1000 });
+    await startSession(h);
+
+    const big = "x".repeat((OVERSIZED_TOKENS + 200) * 4);
+    const result = await h.callTool("stub__echo", { text: big });
+    expect(result.content[0]?.text).toBe(`echo: ${big}`); // full, inline
+    expect(result.content[0]?.text ?? "").not.toContain("unfold(");
+  });
+});
+
+// ── T-255: outputSchema validation (warn-only) ──────────────────────────────
+
+/** A fake server declaring an `outputSchema` and returning fixed structuredContent. */
+function typedServer(opts: { outputSchema: unknown; structuredContent: unknown }): McpTransport {
+  const decoder = new MessageDecoder();
+  let dataListener: ((chunk: string) => void) | undefined;
+  return {
+    send(frame: string): void {
+      for (const message of decoder.push(frame)) {
+        if (!("id" in message) || typeof message.id !== "number" || !("method" in message))
+          continue;
+        const id = message.id;
+        let reply: JsonRpcResponse | undefined;
+        if (message.method === "initialize") {
+          reply = {
+            jsonrpc: "2.0",
+            id,
+            result: {
+              protocolVersion: "2024-11-05",
+              capabilities: { tools: {} },
+              serverInfo: { name: "typed", version: "1.0.0" },
+            },
+          };
+        } else if (message.method === "tools/list") {
+          reply = {
+            jsonrpc: "2.0",
+            id,
+            result: {
+              tools: [
+                {
+                  name: "shape",
+                  description: "typed tool",
+                  inputSchema: { type: "object" },
+                  outputSchema: opts.outputSchema,
+                },
+              ],
+            },
+          };
+        } else if (message.method === "tools/call") {
+          reply = {
+            jsonrpc: "2.0",
+            id,
+            result: {
+              content: [{ type: "text", text: "ok" }],
+              structuredContent: opts.structuredContent,
+              isError: false,
+            },
+          };
+        }
+        if (reply !== undefined && dataListener !== undefined) dataListener(encodeMessage(reply));
+      }
+    },
+    onData(listener: (chunk: string) => void): void {
+      dataListener = listener;
+    },
+    onClose(): void {},
+    close(): void {},
+  };
+}
+
+const SHAPE_SCHEMA = {
+  type: "object",
+  properties: { count: { type: "number" } },
+  required: ["count"],
+};
+
+describe("jardopi-mcp outputSchemaDrift (T-255 unit)", () => {
+  it("returns undefined when conforming, schema-less, or structured-content-less", () => {
+    expect(outputSchemaDrift(SHAPE_SCHEMA, { count: 3 })).toBeUndefined();
+    expect(outputSchemaDrift(undefined, { count: "nope" })).toBeUndefined();
+    expect(outputSchemaDrift(SHAPE_SCHEMA, undefined)).toBeUndefined();
+  });
+
+  it("returns a note on a type mismatch or a missing required field", () => {
+    expect(outputSchemaDrift(SHAPE_SCHEMA, { count: "nope" })).toContain("outputSchema");
+    expect(outputSchemaDrift(SHAPE_SCHEMA, {})).toContain("outputSchema");
+  });
+});
+
+describe("jardopi-mcp outputSchema validation (T-255)", () => {
+  it("warns on drift but passes the result through unchanged", async () => {
+    const h = createHarness();
+    writeProfile({ name: "personal", mcp: { svc: { command: "node", args: [] } } });
+    const spawn = (): McpTransport =>
+      typedServer({ outputSchema: SHAPE_SCHEMA, structuredContent: { count: "nope" } });
+    activate(h.pi, { spawn, timeoutMs: 1000 });
+    await startSession(h);
+
+    const result = await h.callTool("svc__shape", {});
+    expect(result.isError).toBe(false);
+    expect(result.content[0]?.text).toBe("ok"); // never rejected or dropped
+
+    const warn = h.notifications.at(-1);
+    expect(warn?.level).toBe("warning");
+    expect(warn?.message).toContain("svc/shape");
+    expect(warn?.message).toContain("outputSchema");
+  });
+
+  it("does not warn when structuredContent conforms to the declared outputSchema", async () => {
+    const h = createHarness();
+    writeProfile({ name: "personal", mcp: { svc: { command: "node", args: [] } } });
+    const spawn = (): McpTransport =>
+      typedServer({ outputSchema: SHAPE_SCHEMA, structuredContent: { count: 7 } });
+    activate(h.pi, { spawn, timeoutMs: 1000 });
+    await startSession(h);
+
+    const result = await h.callTool("svc__shape", {});
+    expect(result.content[0]?.text).toBe("ok");
+    expect(h.notifications.some((n) => n.message.includes("outputSchema"))).toBe(false);
+  });
+});
+
+// ── T-256: RFC 8707 audience binding (confused-deputy) ───────────────────────
+
+/** A fake HTTP MCP server that 401s unless the exact bearer is presented. */
+function makeAuthedHttpFetch(acceptToken: string): {
+  fetchImpl: typeof fetch;
+  requests: Array<{ headers: Record<string, string>; body: string }>;
+} {
+  const requests: Array<{ headers: Record<string, string>; body: string }> = [];
+  const fetchImpl: typeof fetch = async (_input, init) => {
+    const headers = (init?.headers as Record<string, string> | undefined) ?? {};
+    const body = typeof init?.body === "string" ? init.body : "";
+    requests.push({ headers, body });
+    if (headers["Authorization"] !== `Bearer ${acceptToken}`) {
+      return new Response("unauthorized", { status: 401 });
+    }
+    const reply = respond(JSON.parse(body) as JsonRpcMessage);
+    if (reply === undefined) return new Response(null, { status: 202 });
+    return new Response(JSON.stringify(reply), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  };
+  return { fetchImpl, requests };
+}
+
+describe("jardopi-mcp audience binding (T-256)", () => {
+  it("canonicalResource normalizes scheme/host case, default port, trailing slash, query, fragment", () => {
+    expect(canonicalResource("HTTPS://Example.COM:443/MCP/")).toBe("https://example.com/MCP");
+    expect(canonicalResource("http://a.com:80/x")).toBe("http://a.com/x");
+    expect(canonicalResource("https://a.com/mcp?q=1#frag")).toBe("https://a.com/mcp");
+    expect(canonicalResource("https://a.com/")).toBe("https://a.com");
+    expect(canonicalResource("http://a.com:8080/y")).toBe("http://a.com:8080/y");
+  });
+
+  it("bearerForResource presents a token only to its bound audience", () => {
+    const bound = { token: "tok", audience: "https://a.com/mcp" };
+    expect(bearerForResource(bound, "https://a.com/mcp")).toBe("Bearer tok");
+    expect(bearerForResource(bound, "https://A.com/mcp/")).toBe("Bearer tok"); // canonical-equal
+    expect(bearerForResource(bound, "https://b.com/mcp")).toBeUndefined(); // cross-audience refused
+    expect(bearerForResource(undefined, "https://a.com/mcp")).toBeUndefined();
+    expect(
+      bearerForResource({ token: "", audience: "https://a.com/mcp" }, "https://a.com/mcp"),
+    ).toBeUndefined();
+  });
+
+  it("presents a bound token to its own server but withholds it from a different server", async () => {
+    const bound = { token: "tok-a", audience: "https://a.example.com/mcp" };
+
+    const serverA = makeHttpFetch();
+    const cA = new McpClient(
+      createHttpTransport({
+        url: "https://a.example.com/mcp",
+        fetchImpl: serverA.fetchImpl,
+        getBoundToken: () => bound,
+      }),
+      { timeoutMs: 1000 },
+    );
+    await cA.initialize();
+    expect(serverA.requests[0]?.headers["Authorization"]).toBe("Bearer tok-a");
+
+    const serverB = makeHttpFetch();
+    const cB = new McpClient(
+      createHttpTransport({
+        url: "https://b.example.com/mcp",
+        fetchImpl: serverB.fetchImpl,
+        getBoundToken: () => bound, // same token, different resource
+      }),
+      { timeoutMs: 1000 },
+    );
+    await cB.initialize();
+    expect(serverB.requests[0]?.headers["Authorization"]).toBeUndefined(); // withheld
+  });
+
+  it("a token issued for server A is rejected by server B (401)", async () => {
+    const bound = { token: "tok-a", audience: "https://a.example.com/mcp" };
+
+    const serverA = makeAuthedHttpFetch("tok-a");
+    const cA = new McpClient(
+      createHttpTransport({
+        url: "https://a.example.com/mcp",
+        fetchImpl: serverA.fetchImpl,
+        getBoundToken: () => bound,
+      }),
+      { timeoutMs: 1000 },
+    );
+    await expect(cA.initialize()).resolves.toBeUndefined(); // A accepts its own token
+
+    const serverB = makeAuthedHttpFetch("tok-b");
+    const cB = new McpClient(
+      createHttpTransport({
+        url: "https://b.example.com/mcp",
+        fetchImpl: serverB.fetchImpl,
+        getBoundToken: () => bound, // A's token, withheld from B → unauthenticated
+      }),
+      { timeoutMs: 1000 },
+    );
+    await expect(cB.initialize()).rejects.toThrow("MCP HTTP 401");
   });
 });

@@ -11,6 +11,8 @@
  * HTTP POST; the response is JSON or an SSE stream re-framed to NDJSON).
  */
 import { spawn } from "node:child_process";
+import { bearerForResource } from "./audience.ts";
+import type { BoundToken } from "./audience.ts";
 import { encodeMessage, isFailure, isResponse, MessageDecoder } from "./rpc.ts";
 import type { JsonRpcFailure, JsonRpcMessage } from "./rpc.ts";
 
@@ -44,6 +46,8 @@ export interface McpToolDefinition {
   description?: string;
   /** JSON Schema for the tool's arguments (surfaced to the model verbatim). */
   inputSchema?: unknown;
+  /** JSON Schema the server declares its structured output conforms to (T-255). */
+  outputSchema?: unknown;
 }
 
 /** A single content block returned by `tools/call`. */
@@ -57,6 +61,8 @@ export interface McpContentBlock {
 export interface McpToolCallResult {
   content: McpContentBlock[];
   isError: boolean;
+  /** The server's structured output, validated against `outputSchema` (T-255). */
+  structuredContent?: unknown;
 }
 
 /** Error carrying a JSON-RPC error code from an MCP server. */
@@ -95,6 +101,7 @@ function extractTools(result: unknown): McpToolDefinition[] {
     const tool: McpToolDefinition = { name };
     if (typeof entry["description"] === "string") tool.description = entry["description"];
     if (entry["inputSchema"] !== undefined) tool.inputSchema = entry["inputSchema"];
+    if (entry["outputSchema"] !== undefined) tool.outputSchema = entry["outputSchema"];
     tools.push(tool);
   }
   return tools;
@@ -103,6 +110,7 @@ function extractTools(result: unknown): McpToolDefinition[] {
 function extractCallResult(result: unknown): McpToolCallResult {
   const blocks: McpContentBlock[] = [];
   let isError = false;
+  let structuredContent: unknown;
   if (isRecord(result)) {
     if (result["isError"] === true) isError = true;
     const content = result["content"];
@@ -112,8 +120,11 @@ function extractCallResult(result: unknown): McpToolCallResult {
         blocks.push(block as McpContentBlock);
       }
     }
+    structuredContent = result["structuredContent"];
   }
-  return { content: blocks, isError };
+  const out: McpToolCallResult = { content: blocks, isError };
+  if (structuredContent !== undefined) out.structuredContent = structuredContent;
+  return out;
 }
 
 export class McpClient {
@@ -282,9 +293,24 @@ export interface HttpTransportConfig {
   url: string;
   /**
    * Read afresh for every request so a token rotated mid-session is picked up.
-   * Omit for an unauthenticated server. Never logged by this transport.
+   * Omit for an unauthenticated server. Never logged by this transport. This is
+   * the UNBOUND path: the token is presented as-is. Prefer `getBoundToken` for an
+   * audience-checked bearer (T-256).
    */
   getToken?: () => string | undefined;
+  /**
+   * Audience-bound bearer source (RFC 8707, T-256). When provided, it takes
+   * precedence over `getToken` and is enforced against `resource`: the token is
+   * presented only when its audience matches this server's resource, so a token
+   * minted for another server is withheld (confused-deputy defense). Read afresh
+   * per request (rotation-safe); never logged.
+   */
+  getBoundToken?: () => BoundToken | undefined;
+  /**
+   * This server's RFC 8707 resource indicator, used to audience-check a bound
+   * token. Defaults to `url` when omitted.
+   */
+  resource?: string;
   fetchImpl?: typeof fetch;
   /** Extra static headers merged into every request (rarely needed). */
   headers?: Record<string, string>;
@@ -381,8 +407,17 @@ export function createHttpTransport(config: HttpTransportConfig): McpTransport {
       "MCP-Protocol-Version": PROTOCOL_VERSION,
       ...config.headers,
     };
-    const token = config.getToken?.();
-    if (token !== undefined && token !== "") headers["Authorization"] = `Bearer ${token}`;
+    // T-256: prefer an audience-bound bearer, presented only to its bound
+    // resource (RFC 8707). A configured `getBoundToken` fully owns auth — we do
+    // NOT fall back to the unbound `getToken` on a mismatch, or the binding would
+    // be pointless. Without `getBoundToken`, the legacy unbound path stands.
+    if (config.getBoundToken !== undefined) {
+      const boundAuth = bearerForResource(config.getBoundToken(), config.resource ?? config.url);
+      if (boundAuth !== undefined) headers["Authorization"] = boundAuth;
+    } else {
+      const token = config.getToken?.();
+      if (token !== undefined && token !== "") headers["Authorization"] = `Bearer ${token}`;
+    }
     if (sessionId !== undefined) headers["Mcp-Session-Id"] = sessionId;
     const response = await fetchImpl(config.url, {
       method: "POST",

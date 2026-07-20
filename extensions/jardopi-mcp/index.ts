@@ -30,6 +30,8 @@ import type {
   McpTransport,
   SpawnConfig,
 } from "./client.ts";
+import { dietMcpText } from "./diet.ts";
+import { outputSchemaDrift } from "./validate.ts";
 
 /** Injected seams: how to open a transport, and (optionally) the clock/client. */
 export interface McpDeps {
@@ -200,6 +202,58 @@ function describeError(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/** jardopi-toolresult's reversible-restore tool — the diet's rehydrate path. */
+const UNFOLD_TOOL = "unfold";
+
+/**
+ * Is jardopi-toolresult's `unfold` tool live? The T-254 diet only fires when it
+ * is, so a dieted result's restore marker is never a dead end (and so removing
+ * jardopi-toolresult simply inlines MCP results again — L1). Detected by name,
+ * not import (L1); feature-detected defensively (host-version drift): a missing or
+ * throwing `getActiveTools` reads as "not active", so the diet stays off.
+ */
+function unfoldActive(pi: ExtensionAPI): boolean {
+  if (typeof pi.getActiveTools !== "function") return false;
+  try {
+    return pi.getActiveTools().includes(UNFOLD_TOOL);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * T-254: park an oversized MCP result as a compact reference (preview + restore
+ * marker) instead of inlining the blob, but only when `unfold` can restore it and
+ * only when it is actually a net token saver (`dietMcpText` owns those gates). The
+ * structured `details` is left intact — it is not part of the model's token budget.
+ */
+function dietResult(pi: ExtensionAPI, result: ToolResult): ToolResult {
+  if (!unfoldActive(pi)) return result;
+  const combined = result.content.map((block) => block.text).join("\n");
+  const dieted = dietMcpText(combined);
+  if (dieted === undefined) return result;
+  const next: ToolResult = { content: [{ type: "text", text: dieted }], details: result.details };
+  if (result.isError !== undefined) next.isError = result.isError;
+  return next;
+}
+
+/**
+ * T-255: warn-only outputSchema validation. If the server declared an
+ * `outputSchema` and its `structuredContent` drifts from it, surface one warning
+ * — never reject or drop a working-but-imperfect server's result.
+ */
+function warnOnOutputDrift(
+  tool: McpToolDefinition,
+  result: McpToolCallResult,
+  serverName: string,
+  ctx: ExtensionContext,
+): void {
+  const drift = outputSchemaDrift(tool.outputSchema, result.structuredContent);
+  if (drift !== undefined) {
+    ctx.ui.notify(`mcp: ${serverName}/${tool.name} — ${drift}`, "warning");
+  }
+}
+
 function registerMcpTool(
   pi: ExtensionAPI,
   serverName: string,
@@ -211,9 +265,11 @@ function registerMcpTool(
     label: `MCP ${serverName}/${tool.name}`,
     description: tool.description ?? `MCP tool "${tool.name}" from server "${serverName}".`,
     parameters: asSchema(tool.inputSchema),
-    async execute(_toolCallId, params): Promise<ToolResult> {
+    async execute(_toolCallId, params, _signal, _onUpdate, ctx): Promise<ToolResult> {
       try {
-        return toToolResult(await client.callTool(tool.name, params));
+        const callResult = await client.callTool(tool.name, params);
+        warnOnOutputDrift(tool, callResult, serverName, ctx); // T-255
+        return dietResult(pi, toToolResult(callResult)); // T-254
       } catch (error) {
         return {
           content: [
