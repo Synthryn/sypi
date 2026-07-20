@@ -802,22 +802,66 @@ describe("explain: cost ceiling from tabular EXPLAIN (T-248)", () => {
       { id: 1, select_type: "SIMPLE", table: "orders", type: "ALL", rows: 250000 },
       { id: 1, select_type: "SIMPLE", table: "order_items", type: "ref", rows: 3 },
     ];
-    expect(explainRowCeiling(rows)).toEqual({ maxRows: 250000, fullScans: ["orders"] });
+    expect(explainRowCeiling(rows)).toEqual({
+      maxRows: 250000,
+      rowProduct: 750000,
+      fullScans: ["orders"],
+    });
+  });
+
+  it("multiplies per-step estimates so a join product, not the largest step, is gated", () => {
+    // 1000 x 1000 = 1M rows examined, though no single step exceeds 1000.
+    expect(
+      explainRowCeiling([
+        { table: "a", type: "ALL", rows: 1000 },
+        { table: "b", type: "ALL", rows: 1000 },
+      ]),
+    ).toEqual({ maxRows: 1000, rowProduct: 1_000_000, fullScans: ["a", "b"] });
+  });
+
+  it("yields a zero product when no step carries a usable estimate", () => {
+    expect(explainRowCeiling([{ table: "a", type: "ref" }, null])).toEqual({
+      maxRows: 0,
+      rowProduct: 0,
+      fullScans: [],
+    });
+  });
+
+  it("floors a 0/NULL step at 1 so it cannot collapse the join product", () => {
+    // A 5M full scan beside an explicit 0-row step (impossible WHERE / optimized
+    // away): the product must stay ~5M, not zero out and slip the budget.
+    expect(
+      explainRowCeiling([
+        { table: "a", type: "ALL", rows: 5_000_000 },
+        { table: "b", type: "ALL", rows: 0 },
+      ]),
+    ).toEqual({ maxRows: 5_000_000, rowProduct: 5_000_000, fullScans: ["a", "b"] });
+    // A NULL rows column arrives as JS null (Number(null) === 0); same floor.
+    expect(
+      explainRowCeiling([
+        { table: "a", type: "ALL", rows: 5_000_000 },
+        { table: "b", type: "ALL", rows: null },
+      ]),
+    ).toEqual({ maxRows: 5_000_000, rowProduct: 5_000_000, fullScans: ["a", "b"] });
   });
 
   it("tolerates odd rows and coerces stringy counts", () => {
     expect(explainRowCeiling([{ rows: "1200", type: "ALL", table: "t" }, null, "junk"])).toEqual({
       maxRows: 1200,
+      rowProduct: 1200,
       fullScans: ["t"],
     });
   });
 
-  it("builds a legible over-budget message", () => {
-    const msg = costBudgetMessage({ maxRows: 250000, fullScans: ["orders"] }, 100000);
+  it("builds a legible over-budget message from the rows-examined product", () => {
+    const msg = costBudgetMessage(
+      { maxRows: 1000, rowProduct: 1_000_000, fullScans: ["a"] },
+      10000,
+    );
     expect(msg).toMatch(/Cost budget exceeded/);
-    expect(msg).toContain("250.0k");
-    expect(msg).toContain("100.0k");
-    expect(msg).toContain("Full table scan on: orders");
+    expect(msg).toContain("1.0M");
+    expect(msg).toContain("10.0k");
+    expect(msg).toContain("Full table scan on: a");
     expect(msg).toContain("acceptCost:true");
   });
 
@@ -1159,6 +1203,26 @@ function costRunner(explainRows: readonly unknown[], ran: string[]): Runner {
   };
 }
 
+/** A runner answering both the classic pre-flight `EXPLAIN <sql>` (fixed tabular
+ * rows) and `EXPLAIN ANALYZE` (a fixed plan string), so the op:explainAnalyze
+ * cost pre-flight can be exercised end-to-end. Records each SQL string. */
+function explainAnalyzeCostRunner(
+  explainRows: readonly unknown[],
+  analyzePlan: string,
+  ran: string[],
+): Runner {
+  return (_c, _p, sql): Promise<QueryResult> => {
+    ran.push(sql);
+    if (/^EXPLAIN ANALYZE/i.test(sql)) {
+      return Promise.resolve({ rows: [{ EXPLAIN: analyzePlan }], fields: ["EXPLAIN"], ms: 1 });
+    }
+    if (/^EXPLAIN /i.test(sql) && !/FORMAT=TREE|ANALYZE/i.test(sql)) {
+      return Promise.resolve({ rows: explainRows, fields: [], ms: 1 });
+    }
+    return Promise.resolve(emptyResult);
+  };
+}
+
 describe("tool op:explain / op:explainAnalyze (T-248)", () => {
   const config: Config = {
     connections: {
@@ -1299,6 +1363,59 @@ describe("tool cost-budget gate (T-248)", () => {
     expect(ran).toEqual(["EXPLAIN SELECT * FROM orders"]);
   });
 
+  it("blocks a runaway join whose row PRODUCT exceeds the budget though no single step does", async () => {
+    const ran: string[] = [];
+    const h = setup({
+      config: { ...base, costBudgetRows: 10000 },
+      store: fakeStore({ "dev-cdphp": "pw" }),
+      runner: costRunner(
+        [
+          { table: "a", type: "ALL", rows: 1000 },
+          { table: "b", type: "ALL", rows: 1000 },
+        ],
+        ran,
+      ),
+    });
+    const r = await h.callTool("mysql", {
+      op: "query",
+      conn: "dev-cdphp",
+      sql: "SELECT * FROM a JOIN b ON a.id = b.id",
+    });
+    // 1000 x 1000 = 1M rows examined; the largest single step (1000) is well
+    // under the 10k budget, so gating on maxRows would have let this through.
+    expect(r.isError).toBe(true);
+    expect(r.content?.[0]?.text).toMatch(/Cost budget exceeded/);
+    expect(r.content?.[0]?.text).toContain("1.0M");
+    // The pre-flight EXPLAIN ran; the real join never did.
+    expect(ran).toEqual(["EXPLAIN SELECT * FROM a JOIN b ON a.id = b.id"]);
+  });
+
+  it("blocks a runaway join even when one step reports 0/NULL rows (the 0 cannot zero the product)", async () => {
+    const ran: string[] = [];
+    const h = setup({
+      config: { ...base, costBudgetRows: 10000 },
+      store: fakeStore({ "dev-cdphp": "pw" }),
+      runner: costRunner(
+        [
+          { table: "a", type: "ALL", rows: 5_000_000 },
+          { table: "b", type: "ALL", rows: null },
+        ],
+        ran,
+      ),
+    });
+    const r = await h.callTool("mysql", {
+      op: "query",
+      conn: "dev-cdphp",
+      sql: "SELECT * FROM a JOIN b ON a.id = b.id",
+    });
+    // The NULL step floors to 1, so rowProduct stays 5M (> 10k) rather than
+    // collapsing to 0 and letting the join through.
+    expect(r.isError).toBe(true);
+    expect(r.content?.[0]?.text).toMatch(/Cost budget exceeded/);
+    expect(r.content?.[0]?.text).toContain("5.0M");
+    expect(ran).toEqual(["EXPLAIN SELECT * FROM a JOIN b ON a.id = b.id"]);
+  });
+
   it("lets an under-budget query run after the pre-flight EXPLAIN", async () => {
     const ran: string[] = [];
     const h = setup({
@@ -1365,6 +1482,77 @@ describe("tool cost-budget gate (T-248)", () => {
     });
     expect(r.isError).toBeFalsy();
     expect(ran).toEqual(["EXPLAIN FORMAT=TREE SELECT * FROM orders"]);
+  });
+
+  const ANALYZE_PLAN =
+    "-> Table scan on o  (cost=0.70 rows=1) (actual time=0.01..0.02 rows=1 loops=1)";
+
+  it("runs the cost pre-flight for op:explainAnalyze and blocks an over-budget plan before executing it", async () => {
+    const ran: string[] = [];
+    const h = setup({
+      config: { ...base, costBudgetRows: 100000 },
+      store: fakeStore({ "dev-cdphp": "pw" }),
+      runner: explainAnalyzeCostRunner(
+        [{ table: "orders", type: "ALL", rows: 250000 }],
+        ANALYZE_PLAN,
+        ran,
+      ),
+    });
+    const r = await h.callTool("mysql", {
+      op: "explainAnalyze",
+      conn: "dev-cdphp",
+      sql: "SELECT * FROM orders",
+    });
+    expect(r.isError).toBe(true);
+    expect(r.content?.[0]?.text).toMatch(/Cost budget exceeded/);
+    // The pre-flight EXPLAIN ran; EXPLAIN ANALYZE (which executes the SELECT) did not.
+    expect(ran).toEqual(["EXPLAIN SELECT * FROM orders"]);
+  });
+
+  it("lets an under-budget op:explainAnalyze run after the pre-flight EXPLAIN", async () => {
+    const ran: string[] = [];
+    const h = setup({
+      config: { ...base, costBudgetRows: 100000 },
+      store: fakeStore({ "dev-cdphp": "pw" }),
+      runner: explainAnalyzeCostRunner(
+        [{ table: "orders", type: "ref", rows: 50 }],
+        ANALYZE_PLAN,
+        ran,
+      ),
+    });
+    const r = await h.callTool("mysql", {
+      op: "explainAnalyze",
+      conn: "dev-cdphp",
+      sql: "SELECT * FROM orders WHERE id = 1",
+    });
+    expect(r.isError).toBeFalsy();
+    expect(r.content?.[0]?.text).toContain("EXPLAIN ANALYZE");
+    expect(ran).toEqual([
+      "EXPLAIN SELECT * FROM orders WHERE id = 1",
+      "EXPLAIN ANALYZE SELECT * FROM orders WHERE id = 1",
+    ]);
+  });
+
+  it("acceptCost:true skips the pre-flight for op:explainAnalyze and runs the over-budget plan", async () => {
+    const ran: string[] = [];
+    const h = setup({
+      config: { ...base, costBudgetRows: 100000 },
+      store: fakeStore({ "dev-cdphp": "pw" }),
+      runner: explainAnalyzeCostRunner(
+        [{ table: "orders", type: "ALL", rows: 250000 }],
+        ANALYZE_PLAN,
+        ran,
+      ),
+    });
+    const r = await h.callTool("mysql", {
+      op: "explainAnalyze",
+      conn: "dev-cdphp",
+      sql: "SELECT * FROM orders",
+      acceptCost: true,
+    });
+    expect(r.isError).toBeFalsy();
+    expect(r.content?.[0]?.text).toContain("EXPLAIN ANALYZE");
+    expect(ran).toEqual(["EXPLAIN ANALYZE SELECT * FROM orders"]);
   });
 });
 

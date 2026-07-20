@@ -680,8 +680,10 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
   }
 
   /**
-   * Cost-budget pre-flight (T-248). Opt-in via config `costBudgetRows`: run a
-   * cheap `EXPLAIN` and return a refusal message when the worst-case row estimate
+   * Cost-budget pre-flight (T-248), shared by `op:query` and `op:explainAnalyze`
+   * (both execute the SELECT). Opt-in via config `costBudgetRows`: run a cheap
+   * `EXPLAIN` and return a refusal message when the estimated rows examined — the
+   * PRODUCT of the per-step estimates, so a runaway nested-loop join is caught —
    * exceeds the budget, else `undefined`. A disabled budget or a failed EXPLAIN
    * both return `undefined` — the real query then runs unchanged, so this can
    * only ever refuse, never mask a query's own error behind an EXPLAIN failure.
@@ -699,7 +701,9 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
     try {
       const result = await runner(prepared.conn, prepared.password, `EXPLAIN ${sql}`, {});
       const ceiling = explainRowCeiling(result.rows);
-      return ceiling.maxRows > budget ? costBudgetMessage(ceiling, budget) : undefined;
+      // rowProduct (the join total), not the largest single step, is the figure
+      // gated: a 1000x1000 join estimates ~1M examined while every step is small.
+      return ceiling.rowProduct > budget ? costBudgetMessage(ceiling, budget) : undefined;
     } catch {
       // EXPLAIN failed (unsupported syntax, transient error): don't block the
       // real query on the pre-flight — let it run and report its own outcome.
@@ -713,12 +717,18 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
    * executes it, and even a plain EXPLAIN must not reach a non-allowlisted table,
    * so nothing is relaxed here. Only a single SELECT is planned: the gate also
    * permits SHOW/DESCRIBE/EXPLAIN, none of which yield a meaningful plan tree.
+   *
+   * `op:explainAnalyze` EXECUTES the SELECT, so it runs the same cost-budget
+   * pre-flight as `op:query` (a runaway plan must be caught before ANALYZE runs
+   * it), honouring `acceptCost`. Plain `op:explain` (FORMAT=TREE) does not
+   * execute the query, so it is never budgeted.
    */
   async function runExplain(
     name: string,
     sql: string,
     analyze: boolean,
     options: QueryOptions,
+    acceptCost = false,
   ): Promise<ToolResult> {
     const op = analyze ? "explainAnalyze" : "explain";
     const prepared = await prepare(name);
@@ -736,6 +746,15 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
     const parsed = parse(sql);
     if (parsed.types.length !== 1 || parsed.types[0] !== "select") {
       return fail("EXPLAIN is only supported for a single SELECT statement here.");
+    }
+    // EXPLAIN ANALYZE runs the SELECT, so it is gated by the cost budget exactly
+    // like op:query — refuse an over-budget plan before it executes.
+    if (analyze && !acceptCost) {
+      const over = await costPreflight(prepared, sql);
+      if (over !== undefined) {
+        audit({ conn: name, op, sql, verdict: "refuse", reason: over });
+        return fail(over);
+      }
     }
     const explainSql = analyze ? `EXPLAIN ANALYZE ${sql}` : `EXPLAIN FORMAT=TREE ${sql}`;
     try {
@@ -877,7 +896,7 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
       acceptCost: Type.Optional(
         Type.Boolean({
           description:
-            "For op:'query': run even if the cost-budget EXPLAIN estimate exceeds the configured threshold. Ignored when no budget is set.",
+            "For op:'query' and op:'explainAnalyze' (both of which run the SELECT): run even if the cost-budget EXPLAIN estimate exceeds the configured threshold. Ignored when no budget is set.",
         }),
       ),
     }),
@@ -941,7 +960,7 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
 
       if (op === "explain" || op === "explainAnalyze") {
         if (sql === undefined || sql === "") return fail(`'sql' is required for op:'${op}'`);
-        return runExplain(name, sql, op === "explainAnalyze", options);
+        return runExplain(name, sql, op === "explainAnalyze", options, acceptCost === true);
       }
 
       if (sql === undefined || sql === "") return fail("'sql' is required for op:'query'");

@@ -14,8 +14,10 @@
  *
  *  - The classic tabular `EXPLAIN` output (one row per access step, with a
  *    numeric `rows` estimate and a `type` of `ALL` for a full scan) drives the
- *    cost-budget gate: {@link explainRowCeiling} reduces it to the worst-case
- *    single-step row estimate and the tables scanned in full, which the caller
+ *    cost-budget gate: {@link explainRowCeiling} reduces it to the estimated rows
+ *    examined — the PRODUCT of the per-step estimates, since a nested-loop join
+ *    examines rows(A)xrows(B)x... (a 1000x1000 join is ~1M, invisible to the
+ *    single largest step) — plus the tables scanned in full, which the caller
  *    compares against a configured budget before running the real query.
  *
  * Nothing here is a security boundary — that is gate.ts. This is purely about
@@ -41,10 +43,17 @@ export interface ExplainNode {
   readonly cost: number | undefined;
 }
 
-/** Worst-case row estimate and full-scan tables from a classic tabular EXPLAIN. */
+/** Estimated rows examined and full-scan tables from a classic tabular EXPLAIN. */
 export interface RowCeiling {
   /** The largest single-step `rows` estimate across the plan. */
   readonly maxRows: number;
+  /**
+   * Product of every per-step `rows` estimate: the nested-loop join total, and
+   * what the budget is checked against. A 1000x1000 join estimates ~1M rows
+   * examined even though no single step exceeds 1000, so the product — not the
+   * largest step — is what catches a runaway join.
+   */
+  readonly rowProduct: number;
   /** Tables whose access `type` is `ALL` (a full table scan). */
   readonly fullScans: readonly string[];
 }
@@ -174,22 +183,41 @@ export function renderCostTree(
 }
 
 /** Reduce classic tabular EXPLAIN rows (as mysql2 returns them — objects keyed
- * by column name) to the worst-case row estimate and the fully-scanned tables. */
+ * by column name) to the estimated rows examined and the fully-scanned tables.
+ *
+ * `rowProduct` multiplies the per-step estimates: MySQL examines rows(A)xrows(B)
+ * x... for a nested-loop join, so the product is the total rows examined and the
+ * figure the budget must gate on — the single largest step hides a runaway join
+ * (1000x1000 = 1M all slips a 10k budget when only the max step, 1000, is
+ * checked). Each factor is floored at 1 so a 0/NULL-rows step cannot zero the
+ * product; steps with no finite `rows` are skipped, and a plan with no usable
+ * estimate at all yields 0 (nothing to gate). */
 export function explainRowCeiling(rows: readonly unknown[]): RowCeiling {
   let maxRows = 0;
+  let rowProduct = 1;
+  let sawEstimate = false;
   const fullScans: string[] = [];
   for (const row of rows) {
     if (typeof row !== "object" || row === null) continue;
     const record = row as Record<string, unknown>;
     const estimate = Number(record["rows"]);
-    if (Number.isFinite(estimate)) maxRows = Math.max(maxRows, estimate);
+    if (Number.isFinite(estimate)) {
+      maxRows = Math.max(maxRows, estimate);
+      // Floor each factor at 1 so a step estimating 0/NULL rows cannot collapse
+      // the whole product to 0 (which would make a runaway join slip the budget —
+      // strictly worse than gating on the largest step). Classic EXPLAIN emits 0
+      // routinely (impossible WHERE, "optimized away", empty scan), and a NULL
+      // rows column arrives as JS null, where Number(null) === 0 is finite.
+      rowProduct *= estimate < 1 ? 1 : estimate;
+      sawEstimate = true;
+    }
     const type = record["type"];
     if (typeof type === "string" && type.toLowerCase() === "all") {
       const table = record["table"];
       fullScans.push(typeof table === "string" ? table : "?");
     }
   }
-  return { maxRows, fullScans };
+  return { maxRows, rowProduct: sawEstimate ? rowProduct : 0, fullScans };
 }
 
 /** The refusal shown when a query's EXPLAIN estimate exceeds the cost budget. */
@@ -197,7 +225,7 @@ export function costBudgetMessage(ceiling: RowCeiling, budget: number): string {
   const scan =
     ceiling.fullScans.length > 0 ? ` Full table scan on: ${ceiling.fullScans.join(", ")}.` : "";
   return (
-    `Cost budget exceeded: EXPLAIN estimates up to ${fmtRows(ceiling.maxRows)} rows examined for ` +
+    `Cost budget exceeded: EXPLAIN estimates up to ${fmtRows(ceiling.rowProduct)} rows examined for ` +
     `this query, over the configured budget of ${fmtRows(budget)}.${scan} ` +
     `Narrow it with a WHERE clause or a smaller LIMIT, or re-run with acceptCost:true to run it anyway.`
   );
