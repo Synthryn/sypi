@@ -1,5 +1,7 @@
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { createHarness } from "../../test/harness.ts";
+import { resetExtConfigWarnings, setActiveProfile, writeProfile } from "../../core/index.ts";
 import { encodeMessage, type JsonRpcMessage, MessageBuffer } from "./rpc.ts";
 import {
   applyTextEdits,
@@ -11,7 +13,14 @@ import {
   type WorkspaceEdit,
 } from "./edits.ts";
 import { formatHover, formatInlayLabel, LspClient, type Transport } from "./client.ts";
-import extension, { type CodeIntelBackend, registerCodeIntel, SpawnBackend } from "./index.ts";
+import extension, {
+  type CodeIntelBackend,
+  type LanguageServer,
+  registerCodeIntel,
+  resolveCodeIntelConfig,
+  serverFor,
+  SpawnBackend,
+} from "./index.ts";
 
 describe("code-intel rpc framing", () => {
   it("roundtrips a message", () => {
@@ -714,5 +723,147 @@ describe("code-intel crash eviction (real SpawnBackend)", () => {
     expect(second).not.toBeNull();
     expect(spawns).toHaveLength(2);
     expect(spawns[1]?.methods).toContain("textDocument/didOpen");
+  });
+});
+
+/** Set JARDOPI_LSP_SERVERS for the duration of `body`, restoring it after. */
+async function withServerRegistry(value: string, body: () => Promise<void>): Promise<void> {
+  const saved = process.env["JARDOPI_LSP_SERVERS"];
+  process.env["JARDOPI_LSP_SERVERS"] = value;
+  try {
+    await body();
+  } finally {
+    if (saved === undefined) delete process.env["JARDOPI_LSP_SERVERS"];
+    else process.env["JARDOPI_LSP_SERVERS"] = saved;
+  }
+}
+
+describe("code-intel server config (profile-first, env override) — T-269", () => {
+  it("resolves the built-in default when no profile entry or env var is set", () => {
+    const server = serverFor("/proj/a.ts", {});
+    expect(server?.command).toBe("typescript-language-server");
+    expect(server?.args).toEqual(["--stdio"]);
+    expect(server?.key).toBe("typescript");
+  });
+
+  it("honors a profile launch command for a built-in language (covers JS too)", () => {
+    const servers = { typescript: "my-tsserver --stdio --log" };
+    const ts = serverFor("/proj/a.ts", servers);
+    expect(ts?.command).toBe("my-tsserver");
+    expect(ts?.args).toEqual(["--stdio", "--log"]);
+    // The same `typescript` entry backs the JS built-in (shared server).
+    const js = serverFor("/proj/a.js", servers);
+    expect(js?.command).toBe("my-tsserver");
+    expect(js?.languageId).toBe("javascript");
+  });
+
+  it("lets the per-language env var override the profile command (args kept)", async () => {
+    await withLspCommand("env-tsserver", async () => {
+      const server = serverFor("/proj/a.ts", { typescript: "profile-tsserver --stdio" });
+      // Env wins on the binary; the profile still supplies the args.
+      expect(server?.command).toBe("env-tsserver");
+      expect(server?.args).toEqual(["--stdio"]);
+    });
+  });
+
+  it("adds a server for a language with no built-in via an extension-keyed entry", () => {
+    const server = serverFor("/proj/app.vue", { ".vue": "vue-language-server --stdio" });
+    expect(server?.command).toBe("vue-language-server");
+    expect(server?.args).toEqual(["--stdio"]);
+    expect(server?.key).toBe("vue-language-server");
+    expect(server?.languageId).toBe("plaintext");
+    // No built-in and no matching profile entry → nothing to spawn.
+    expect(serverFor("/proj/app.vue", {})).toBeUndefined();
+  });
+
+  it("keeps the JARDOPI_LSP_SERVERS registry winning over the profile", async () => {
+    await withServerRegistry(
+      JSON.stringify({ ".ts": { command: "registry-ts", args: ["--x"] } }),
+      async () => {
+        const server = serverFor("/proj/a.ts", { typescript: "profile-tsserver --stdio" });
+        expect(server?.command).toBe("registry-ts");
+        expect(server?.args).toEqual(["--x"]);
+      },
+    );
+  });
+
+  it("resolves a valid profile block and falls back to {} when absent", () => {
+    expect(resolveCodeIntelConfig({ servers: { python: "pyright-x --stdio" } }).servers).toEqual({
+      python: "pyright-x --stdio",
+    });
+    expect(resolveCodeIntelConfig(undefined).servers).toEqual({});
+    expect(resolveCodeIntelConfig({}).servers).toEqual({});
+  });
+
+  it("warns once and falls back to {} on a malformed servers value", () => {
+    resetExtConfigWarnings();
+    const warnings: { message: string; key: string }[] = [];
+    const onBadKey = (message: string, key: string): void => {
+      warnings.push({ message, key });
+    };
+    // A string where a map is expected — rejected, defaulted, warned.
+    expect(
+      resolveCodeIntelConfig({ servers: "typescript-language-server" }, onBadKey).servers,
+    ).toEqual({});
+    // A second read of the same bad value does not re-warn (once per session).
+    expect(
+      resolveCodeIntelConfig({ servers: "typescript-language-server" }, onBadKey).servers,
+    ).toEqual({});
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]?.key).toBe("servers");
+    expect(warnings[0]?.message).toContain("codeIntel.servers");
+  });
+
+  it("rejects a map with a non-string command value", () => {
+    resetExtConfigWarnings();
+    const warnings: string[] = [];
+    expect(
+      resolveCodeIntelConfig({ servers: { typescript: 123 } }, (message) => {
+        warnings.push(message);
+      }).servers,
+    ).toEqual({});
+    expect(warnings).toHaveLength(1);
+  });
+
+  it("reads launch commands from the active profile end to end", async () => {
+    const h = createHarness();
+    // `codeIntel` is a defensively-read block, not on the Profile type; the strict
+    // body schema is permissive so readProfile round-trips it.
+    writeProfile({
+      name: "personal",
+      codeIntel: { servers: { typescript: "my-tsserver --stdio" } },
+    } as unknown as Parameters<typeof writeProfile>[0]);
+    setActiveProfile("personal");
+    const filePath = join(h.home, "a.ts");
+    const files = new Map([[filePath, "const x = 1;\n"]]);
+    const captured: LanguageServer[] = [];
+    const backend = new SpawnBackend(
+      h.home,
+      (server) => {
+        captured.push(server);
+        return scriptedServer({}, {});
+      },
+      mapIO(files),
+    );
+    await backend.definitions(filePath, { line: 0, character: 0 });
+    expect(captured[0]?.command).toBe("my-tsserver");
+    expect(captured[0]?.args).toEqual(["--stdio"]);
+    backend.dispose();
+  });
+
+  it("warns the user through ctx.ui.notify when the profile block is malformed", async () => {
+    resetExtConfigWarnings();
+    const h = createHarness();
+    writeProfile({
+      name: "personal",
+      codeIntel: { servers: "not-a-map" },
+    } as unknown as Parameters<typeof writeProfile>[0]);
+    setActiveProfile("personal");
+    registerCodeIntel(h.pi, () => fakeBackend());
+    await h.callTool("code_intel", { op: "diagnostics", path: "a.ts" });
+    const warning = h.notifications.find(
+      (n) => n.level === "warning" && n.message.includes("codeIntel.servers"),
+    );
+    expect(warning).toBeDefined();
   });
 });

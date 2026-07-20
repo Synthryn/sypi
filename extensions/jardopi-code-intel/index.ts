@@ -9,8 +9,9 @@
  * hover/code-actions/symbols/inlay-hints are added verbs; defs/refs share the
  * same tool (L2). Servers load dynamically per language: a built-in registry
  * (TS/JS by default, plus Python/Rust/Go on demand) resolves a server from the
- * file extension, extensible without code via JARDOPI_LSP_SERVERS, and each op is
- * gated on the server's negotiated capabilities. The backend is injectable so the
+ * file extension, its launch command configurable via the `codeIntel.servers`
+ * profile block (env vars JARDOPI_LSP_SERVERS / JARDOPI_*_LSP still override), and
+ * each op is gated on the server's negotiated capabilities. The backend is injectable so the
  * tool is tested without a running server. Nothing is persisted; edits touch the
  * user's files only on an explicit rename or applied code action (L3).
  */
@@ -19,6 +20,12 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { Type } from "typebox";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import {
+  activeProfile,
+  type ConfigCoercers,
+  readExtConfig,
+  readProfile,
+} from "../../core/index.ts";
 import {
   applyWorkspaceEdit,
   editsByUri,
@@ -82,7 +89,7 @@ export interface CodeIntelBackend {
   dispose(): void;
 }
 
-interface LanguageServer {
+export interface LanguageServer {
   /** Pool key: files sharing a key share one server process (e.g. TS + JS). */
   key: string;
   command: string;
@@ -95,6 +102,12 @@ interface ServerSpec {
   languageId: string;
   command: string;
   args: string[];
+  /**
+   * Profile key this server reads its launch command from
+   * (`profile.codeIntel.servers[<lang>]`). TS and JS share one (`typescript`),
+   * matching their shared server + env var.
+   */
+  lang: string;
   /** Env var overriding the command (so a user can point at their own binary). */
   env?: string;
 }
@@ -110,6 +123,7 @@ const BUILTIN_SERVERS: Array<{ extensions: string[]; spec: ServerSpec }> = [
     spec: {
       key: "typescript",
       languageId: "typescript",
+      lang: "typescript",
       command: "typescript-language-server",
       args: ["--stdio"],
       env: "JARDOPI_TS_LSP",
@@ -120,6 +134,7 @@ const BUILTIN_SERVERS: Array<{ extensions: string[]; spec: ServerSpec }> = [
     spec: {
       key: "typescript",
       languageId: "javascript",
+      lang: "typescript",
       command: "typescript-language-server",
       args: ["--stdio"],
       env: "JARDOPI_TS_LSP",
@@ -130,6 +145,7 @@ const BUILTIN_SERVERS: Array<{ extensions: string[]; spec: ServerSpec }> = [
     spec: {
       key: "pyright",
       languageId: "python",
+      lang: "python",
       command: "pyright-langserver",
       args: ["--stdio"],
       env: "JARDOPI_PY_LSP",
@@ -140,6 +156,7 @@ const BUILTIN_SERVERS: Array<{ extensions: string[]; spec: ServerSpec }> = [
     spec: {
       key: "rust-analyzer",
       languageId: "rust",
+      lang: "rust",
       command: "rust-analyzer",
       args: [],
       env: "JARDOPI_RUST_LSP",
@@ -147,7 +164,14 @@ const BUILTIN_SERVERS: Array<{ extensions: string[]; spec: ServerSpec }> = [
   },
   {
     extensions: [".go"],
-    spec: { key: "gopls", languageId: "go", command: "gopls", args: [], env: "JARDOPI_GO_LSP" },
+    spec: {
+      key: "gopls",
+      languageId: "go",
+      lang: "go",
+      command: "gopls",
+      args: [],
+      env: "JARDOPI_GO_LSP",
+    },
   },
 ];
 
@@ -199,8 +223,80 @@ function extensionOf(path: string): string {
   return dot <= 0 ? "" : base.slice(dot);
 }
 
-/** Resolve the language server for a file: user override first, then built-ins. */
-function serverFor(path: string): LanguageServer | undefined {
+/**
+ * The `codeIntel` profile block. `servers` maps a language name (built-ins:
+ * `typescript` — covers JS too — `python`, `rust`, `go`) or a bare file
+ * extension (`.vue`, for a language without a built-in) to a launch command
+ * string (`"cmd --arg"`, split on whitespace). It's the profile-first source of
+ * the LSP launch commands the env vars used to be the only way to set (T-269).
+ */
+interface CodeIntelConfig {
+  servers: Record<string, string>;
+}
+
+const CODE_INTEL_DEFAULTS: CodeIntelConfig = { servers: {} };
+
+/** Accept only a plain map of non-empty string → non-empty string; else reject (→ warn + default). */
+function coerceServers(raw: unknown): Record<string, string> | undefined {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return undefined;
+  const out: Record<string, string> = {};
+  for (const [key, value] of Object.entries(raw)) {
+    if (typeof value !== "string" || value === "") return undefined;
+    out[key] = value;
+  }
+  return out;
+}
+
+const CODE_INTEL_COERCERS: ConfigCoercers<CodeIntelConfig> = { servers: coerceServers };
+
+/**
+ * Coerce a raw `codeIntel` profile block into the typed config. `onBadKey`, when
+ * given, surfaces a one-shot warning (wire it to `ctx.ui.notify`) for a malformed
+ * `servers` value; never throws and falls back to an empty map — i.e. the
+ * env/default behavior — on a missing or invalid block. Pure (no I/O) for tests.
+ */
+export function resolveCodeIntelConfig(
+  block: unknown,
+  onBadKey?: (message: string, key: string) => void,
+): CodeIntelConfig {
+  return readExtConfig(block, CODE_INTEL_COERCERS, CODE_INTEL_DEFAULTS, {
+    scope: "codeIntel",
+    ...(onBadKey !== undefined ? { onBadKey } : {}),
+  });
+}
+
+/** Read + resolve the active profile's `codeIntel` block for a workspace root. */
+function readCodeIntelConfig(
+  root: string,
+  onBadKey?: (message: string, key: string) => void,
+): CodeIntelConfig {
+  const profile = readProfile(activeProfile(root));
+  const block: unknown =
+    profile === undefined
+      ? undefined
+      : (profile as unknown as Record<string, unknown>)["codeIntel"];
+  return resolveCodeIntelConfig(block, onBadKey);
+}
+
+/** Split a launch command string into command + args; undefined if it has no command. */
+function parseCommandString(value: string): { command: string; args: string[] } | undefined {
+  const parts = value.trim().split(/\s+/);
+  const command = parts[0];
+  if (command === undefined || command === "") return undefined;
+  return { command, args: parts.slice(1) };
+}
+
+/**
+ * Resolve the language server for a file. Precedence, high to low: the
+ * `JARDOPI_LSP_SERVERS` env registry (unchanged, so existing setups win) →
+ * per-language env var (binary only) → the profile `servers` launch command →
+ * the built-in default. A file with no built-in falls back to a profile
+ * `servers` entry keyed by its extension.
+ */
+export function serverFor(
+  path: string,
+  servers: Record<string, string>,
+): LanguageServer | undefined {
   const ext = extensionOf(path);
   if (ext === "") return undefined;
   const override = parseOverrides(process.env["JARDOPI_LSP_SERVERS"])[ext];
@@ -213,10 +309,37 @@ function serverFor(path: string): LanguageServer | undefined {
     };
   }
   const builtin = BUILTIN_SERVERS.find((entry) => entry.extensions.includes(ext));
-  if (builtin === undefined) return undefined;
-  const { spec } = builtin;
-  const command = (spec.env !== undefined ? process.env[spec.env] : undefined) ?? spec.command;
-  return { key: spec.key, command, args: spec.args, languageId: spec.languageId };
+  if (builtin !== undefined) {
+    const { spec } = builtin;
+    let command = spec.command;
+    let args = spec.args;
+    const profileCommand = servers[spec.lang];
+    if (profileCommand !== undefined) {
+      const parsed = parseCommandString(profileCommand);
+      if (parsed !== undefined) {
+        command = parsed.command;
+        args = parsed.args;
+      }
+    }
+    // The per-language env var still overrides the binary only (args are kept),
+    // so existing JARDOPI_*_LSP setups behave exactly as before.
+    const envCommand = spec.env !== undefined ? process.env[spec.env] : undefined;
+    if (envCommand !== undefined) command = envCommand;
+    return { key: spec.key, command, args, languageId: spec.languageId };
+  }
+  const custom = servers[ext];
+  if (custom !== undefined) {
+    const parsed = parseCommandString(custom);
+    if (parsed !== undefined) {
+      return {
+        key: parsed.command,
+        command: parsed.command,
+        args: parsed.args,
+        languageId: "plaintext",
+      };
+    }
+  }
+  return undefined;
 }
 
 /** Does the server advertise `codeAction/resolve` support? */
@@ -305,6 +428,11 @@ export class SpawnBackend implements CodeIntelBackend {
     private readonly io: FileIO = realIO,
   ) {}
 
+  /** Launch commands from the active profile's `codeIntel.servers` (empty if unset/invalid). */
+  private configuredServers(): Record<string, string> {
+    return readCodeIntelConfig(this.root).servers;
+  }
+
   private ensureClient(server: LanguageServer): Promise<LspClient> {
     const existing = this.clients.get(server.key);
     if (existing !== undefined) return existing;
@@ -333,19 +461,20 @@ export class SpawnBackend implements CodeIntelBackend {
     this.live.delete(key);
     // Forget documents opened on the dead server so the fresh one re-opens them
     // (deleting the current entry during Set iteration is safe — no skips).
+    const servers = this.configuredServers();
     for (const uri of this.opened) {
-      if (serverFor(uriToPath(uri))?.key === key) this.opened.delete(uri);
+      if (serverFor(uriToPath(uri), servers)?.key === key) this.opened.delete(uri);
     }
   }
 
   private clientFor(path: string): Promise<LspClient> {
-    const server = serverFor(path);
+    const server = serverFor(path, this.configuredServers());
     if (server === undefined) throw new Error(`no language server for ${path}`);
     return this.ensureClient(server);
   }
 
   private async open(path: string): Promise<{ client: LspClient; uri: string }> {
-    const server = serverFor(path);
+    const server = serverFor(path, this.configuredServers());
     if (server === undefined) throw new Error(`no language server for ${path}`);
     const client = await this.ensureClient(server);
     const uri = pathToUri(path);
@@ -626,6 +755,12 @@ export function registerCodeIntel(
       "parameter hints for a range (whole file by default). line/character are 0-based.",
     parameters,
     async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
+      // Surface a one-shot warning if the profile's `codeIntel.servers` block is
+      // malformed; the backend independently falls back to env/defaults. `ctx` is
+      // only here, so the warning is raised here rather than deep in the backend.
+      readCodeIntelConfig(ctx.cwd, (message) => {
+        ctx.ui.notify(message, "warning");
+      });
       const path = isAbsolute(params.path) ? params.path : join(ctx.cwd, params.path);
       const backend = backendFor(ctx.cwd);
       try {
