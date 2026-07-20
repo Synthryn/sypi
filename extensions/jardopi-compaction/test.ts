@@ -30,6 +30,28 @@ import {
   versionInBounds,
   type CompactionRule,
 } from "./rules.ts";
+import { isPrunedMarker, isProtectedTool, pruneToolOutput } from "./prune.ts";
+import { buildTemplatedInstructions, SUMMARY_SECTIONS } from "./summary.ts";
+
+/** A minimal message shape for the pruning unit tests (role + content + tool). */
+interface TestMsg {
+  role: string;
+  toolName?: string;
+  content: Array<{ type: string; text?: string }>;
+}
+const userMsg = (text: string): TestMsg => ({ role: "user", content: [{ type: "text", text }] });
+const asstMsg = (text: string): TestMsg => ({
+  role: "assistant",
+  content: [{ type: "text", text }],
+});
+const toolMsg = (toolName: string, text: string): TestMsg => ({
+  role: "toolResult",
+  toolName,
+  content: [{ type: "text", text }],
+});
+/** Text of the i-th message's first block (undefined-safe under strict indexing). */
+const blockAt = (messages: readonly TestMsg[], i: number): string =>
+  messages[i]?.content?.[0]?.text ?? "";
 
 /**
  * The harness ctx returns undefined from getContextUsage; shadow the `ctx`
@@ -439,6 +461,200 @@ describe("jardopi-compaction", () => {
       expect(segPath.startsWith(custom.cwd)).toBe(false);
       expect(existsSync(segPath)).toBe(true);
       expect(readFileSync(segPath, "utf8")).toContain("make ship");
+    });
+  });
+
+  describe("smart-pruning (T-216)", () => {
+    it("protected-tool predicate covers skill/goal/memory, not generic tools", () => {
+      expect(isProtectedTool("memory")).toBe(true);
+      expect(isProtectedTool("goal")).toBe(true);
+      expect(isProtectedTool("skills")).toBe(true);
+      expect(isProtectedTool("recall")).toBe(true);
+      expect(isProtectedTool("bash")).toBe(false);
+      expect(isProtectedTool("read")).toBe(false);
+      expect(isProtectedTool(undefined)).toBe(false);
+    });
+
+    it("prunes a stale bulk result while a fresh 8K block survives", () => {
+      const messages: TestMsg[] = [
+        userMsg("turn 1"),
+        toolMsg("bash", "S".repeat(30_000)), // stale (index 1, before last-2-turns)
+        asstMsg("working on it"),
+        userMsg("turn 2"),
+        toolMsg("bash", "M".repeat(10_000)), // protected: within last 2 turns
+        userMsg("turn 3"),
+        toolMsg("read", "F".repeat(8_000)), // fresh, protected: within last 2 turns
+      ];
+      const result = pruneToolOutput(messages);
+      expect(result.changed).toBe(true);
+      expect(result.prunedCount).toBe(1);
+      expect(result.freedChars).toBe(30_000);
+      // Stale bulk replaced by a re-run marker…
+      expect(blockAt(result.messages, 1)).toContain("pruned to save context");
+      expect(isPrunedMarker(blockAt(result.messages, 1))).toBe(true);
+      // …while the fresh block and the last-2-turns block are untouched.
+      expect(blockAt(result.messages, 6)).toBe("F".repeat(8_000));
+      expect(blockAt(result.messages, 4)).toBe("M".repeat(10_000));
+    });
+
+    it("NEVER prunes skill/goal/memory results, even when stale and bulky", () => {
+      const messages: TestMsg[] = [
+        userMsg("turn 1"),
+        toolMsg("bash", "B".repeat(25_000)), // prunable generic (index 1)
+        toolMsg("memory", "M".repeat(15_000)), // protected by name (index 2)
+        toolMsg("goal", "G".repeat(15_000)), // protected by name (index 3)
+        { role: "custom", content: [{ type: "text", text: "K".repeat(15_000) }] }, // never a toolResult
+        userMsg("turn 2"),
+        userMsg("turn 3"),
+        toolMsg("read", "z"),
+      ];
+      const result = pruneToolOutput(messages);
+      expect(result.changed).toBe(true);
+      expect(result.prunedCount).toBe(1); // only the bash result
+      expect(blockAt(result.messages, 1)).toContain("pruned to save context");
+      expect(blockAt(result.messages, 2)).toBe("M".repeat(15_000)); // memory intact
+      expect(blockAt(result.messages, 3)).toBe("G".repeat(15_000)); // goal intact
+      expect(blockAt(result.messages, 4)).toBe("K".repeat(15_000)); // custom intact
+    });
+
+    it("no-op below the aggregate ceiling", () => {
+      const messages: TestMsg[] = [
+        userMsg("t1"),
+        toolMsg("bash", "x".repeat(10_000)),
+        userMsg("t2"),
+        userMsg("t3"),
+        toolMsg("read", "y"),
+      ];
+      const result = pruneToolOutput(messages);
+      expect(result.changed).toBe(false);
+      expect(result.prunedCount).toBe(0);
+      expect(blockAt(result.messages, 1)).toBe("x".repeat(10_000)); // untouched
+    });
+
+    it("no-op when aggregate is high but too little is prunable", () => {
+      const messages: TestMsg[] = [
+        userMsg("t1"),
+        toolMsg("bash", "x".repeat(15_000)), // stale but < 20K prunable floor
+        userMsg("t2"),
+        toolMsg("read", "y".repeat(30_000)), // protected: within last 2 turns
+        userMsg("t3"),
+      ];
+      const result = pruneToolOutput(messages);
+      expect(result.changed).toBe(false);
+      expect(blockAt(result.messages, 1)).toBe("x".repeat(15_000));
+    });
+
+    it("is idempotent — a second pass re-prunes nothing", () => {
+      const messages: TestMsg[] = [
+        userMsg("turn 1"),
+        toolMsg("bash", "S".repeat(30_000)),
+        userMsg("turn 2"),
+        userMsg("turn 3"),
+        toolMsg("read", "F".repeat(12_000)),
+      ];
+      const first = pruneToolOutput(messages);
+      expect(first.changed).toBe(true);
+      const second = pruneToolOutput(first.messages);
+      expect(second.changed).toBe(false);
+      expect(blockAt(second.messages, 1)).toContain("pruned to save context");
+    });
+
+    it("the context hook hands Pi a pruned message list", async () => {
+      const messages = [
+        { role: "user", content: [{ type: "text", text: "turn 1" }] },
+        {
+          role: "toolResult",
+          toolName: "bash",
+          content: [{ type: "text", text: "S".repeat(35_000) }],
+        },
+        { role: "user", content: [{ type: "text", text: "turn 2" }] },
+        { role: "user", content: [{ type: "text", text: "turn 3" }] },
+        {
+          role: "toolResult",
+          toolName: "read",
+          content: [{ type: "text", text: "F".repeat(8_000) }],
+        },
+      ];
+      const [patch] = await h.emit("context", { type: "context", messages });
+      const out = patch as { messages?: TestMsg[] } | undefined;
+      expect(out?.messages).toBeDefined();
+      expect(blockAt(out?.messages ?? [], 1)).toContain("pruned to save context");
+      expect(blockAt(out?.messages ?? [], 4)).toBe("F".repeat(8_000));
+      // Pruning must not trip a compaction on its own.
+      expect(h.compactCalls.length).toBe(0);
+    });
+  });
+
+  describe("templated compaction summary (T-216)", () => {
+    it("folds every schema field into the summarize instructions", () => {
+      const out = buildTemplatedInstructions("BASE INSTRUCTIONS");
+      expect(out).toContain("BASE INSTRUCTIONS");
+      for (const section of SUMMARY_SECTIONS) expect(out).toContain(section.heading);
+      // The exact five load-bearing headings.
+      expect(out).toContain("Goal");
+      expect(out).toContain("Progress");
+      expect(out).toContain("What's left");
+      expect(out).toContain("Critical files");
+      expect(out).toContain("Failing tests");
+    });
+
+    it("auto-compaction carries the templated schema into the summary", async () => {
+      stubUsage(h, 85_000, 100_000);
+      await emitContext(h);
+      expect(h.compactCalls.length).toBe(1);
+      const options = h.compactCalls[0] as { customInstructions?: string };
+      const instructions = options.customInstructions ?? "";
+      expect(instructions).toContain("Goal");
+      expect(instructions).toContain("Critical files");
+      expect(instructions).toContain("Failing tests");
+    });
+  });
+
+  describe("request_condensation op (T-216)", () => {
+    it("triggers an advisory compaction carrying the schema", async () => {
+      await h.callTool("compact", { op: "request_condensation" });
+      expect(h.compactCalls.length).toBe(1);
+      const options = h.compactCalls[0] as { customInstructions?: string };
+      expect(options.customInstructions ?? "").toContain("Goal");
+    });
+
+    it("still supports op:now and honours model-supplied instructions", async () => {
+      await h.callTool("compact", { op: "now", instructions: "keep the wire format" });
+      const options = h.compactCalls[0] as { customInstructions?: string };
+      expect(options.customInstructions).toBe("keep the wire format");
+    });
+  });
+
+  describe("toolresult ordering resolution (T-216)", () => {
+    it("defers per-result truncation to jardopi-toolresult when its unfold tool is active", async () => {
+      // Simulate jardopi-toolresult being loaded: its reversible-restore tool.
+      h.tools.set("unfold", {
+        name: "unfold",
+        description: "stub",
+        parameters: {},
+        execute: () => Promise.resolve({ content: [], details: undefined }),
+      });
+      const huge = "x".repeat(MAX_TOOL_RESULT_CHARS * 3);
+      const result = await h.emitToolResult({
+        toolName: "bash",
+        toolCallId: "t1",
+        input: {},
+        content: [{ type: "text", text: huge }],
+      });
+      // Untouched: toolresult owns oversized handling and stashes the true
+      // original first, so compaction must not truncate ahead of it.
+      expect(result.content[0]?.text).toBe(huge);
+    });
+
+    it("still truncates as a fallback when toolresult is absent", async () => {
+      const huge = "x".repeat(MAX_TOOL_RESULT_CHARS * 3);
+      const result = await h.emitToolResult({
+        toolName: "bash",
+        toolCallId: "t2",
+        input: {},
+        content: [{ type: "text", text: huge }],
+      });
+      expect(result.content[0]?.text).toContain("chars truncated");
     });
   });
 });

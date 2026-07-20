@@ -1,17 +1,21 @@
 /**
  * jardopi-compaction — adaptive context management (PLAN ext #11, C1a/b/c/f/h).
  *
- * No tool. One shared compaction path behind config flags: a threshold trigger
- * (C1a) that calls `ctx.compact({ customInstructions })` (C1b), an emergency
- * ceiling that fires even mid-compaction (C1c), a circuit breaker that stops
- * compaction loops (C1f), and tool-result truncation that trims huge outputs
- * before they hit the context (C1h). C1d/e/g deferred.
+ * One shared compaction path behind config flags: a threshold trigger (C1a)
+ * that calls `ctx.compact({ customInstructions })` (C1b), an emergency ceiling
+ * that fires even mid-compaction (C1c), and a circuit breaker that stops
+ * compaction loops (C1f). Tool output is kept in check two ways (C1h): the
+ * `context` hook smart-prunes stale spew across the whole message list (T-216,
+ * `prune.ts`), and a per-result fallback truncates a lone oversized block only
+ * when jardopi-toolresult isn't handling it reversibly. Compaction summaries use
+ * a fixed schema (T-216, `summary.ts`). C1d/e/g deferred.
  */
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { activeProfile, contextFillPercent, readProfile, stateDir } from "../../core/index.ts";
+import { DEFAULT_PRUNE_OPTIONS, pruneToolOutput } from "./prune.ts";
 import {
   type CompactionRulesFile,
   EMPTY_RULES,
@@ -20,6 +24,7 @@ import {
   validateRulesFile,
 } from "./rules.ts";
 import { type SegmentMessage, withSegmentPointers } from "./segments.ts";
+import { buildTemplatedInstructions } from "./summary.ts";
 
 /** Component flags — the pieces share the compaction path, so they live here. Code-default fallbacks. */
 const AUTO_COMPACT_ENABLED: boolean = true;
@@ -31,6 +36,15 @@ export const COMPACT_THRESHOLD = 0.8;
 export const EMERGENCY_THRESHOLD = 0.95;
 /** C1h: max chars a single text tool-result block may occupy (code-default fallback). */
 export const MAX_TOOL_RESULT_CHARS = 8000;
+/**
+ * T-216 ordering resolution: jardopi-toolresult (T-213) registers this tool as
+ * its reversible-restore surface. When it's active, toolresult owns oversized
+ * single-result handling (it stashes the TRUE original FIRST), so our per-result
+ * fallback truncation defers entirely — it must never shorten a block before
+ * toolresult can stash it. Detection is by tool name (feature-detect, not an
+ * import: L1 independence holds).
+ */
+export const TOOLRESULT_SENTINEL_TOOL = "unfold";
 /** C1f: ≥ this many attempts inside the window trips the breaker (code-default fallback). */
 const BREAKER_MAX_ATTEMPTS = 3;
 const BREAKER_WINDOW_MS = 120_000;
@@ -44,12 +58,17 @@ const COMPACT_INSTRUCTIONS =
 export const NUDGE_PERCENT = 85;
 /** The session-entry customType of the one-time self-compact nudge (L1 contract). */
 export const NUDGE_TYPE = "jardopi.compaction.nudge";
-/** The nudge body injected once into model context (never repeated per-N%). */
+/**
+ * The nudge body injected once into model context (never repeated per-N%).
+ * Advisory framing (T-216): compacting is *recommended, not required* at this
+ * fill — it's the model's call based on the task, never forced.
+ */
 const NUDGE_TEXT =
-  "Context is ~85% full. At a natural stopping point — between tasks, after " +
-  "finishing a step — call the `compact` tool to summarize-from-here so nothing " +
-  "in-flight is clipped. Ignore this if you are mid-task; a hard backstop will " +
-  "compact automatically if it fills further.";
+  "Context is ~85% full. Compacting now is recommended but not required — it's " +
+  "your call based on where the task stands. At a natural stopping point (between " +
+  'tasks, after a step) call `compact` (op:"request_condensation") to ' +
+  "summarize-from-here so nothing in-flight is clipped. Ignore this if you're " +
+  "mid-task; a hard backstop compacts automatically if it fills further.";
 
 /** Where the per-model rule engine reads its config (L3: `jardopi/compaction.json`). */
 function rulesFilePath(): string {
@@ -84,9 +103,18 @@ export function loadCompactionRules(): { file: CompactionRulesFile; invalid: boo
   return { file: EMPTY_RULES, invalid: true };
 }
 
-/** The self-compact tool the model triggers at a natural boundary (T-190). */
+/**
+ * The self-compact tool the model triggers at a natural boundary (T-190). Two
+ * ops (T-216): `now` compacts immediately; `request_condensation` is the model
+ * signalling it judges this a good moment to condense — same summarize-from-here
+ * effect, framed as advisory ("your call"), which pairs with the ~85% nudge.
+ */
 const COMPACT_TOOL_PARAMS = Type.Object({
-  op: Type.Literal("now", { description: "Compact now: summarize the conversation-so-far." }),
+  op: Type.Union([Type.Literal("now"), Type.Literal("request_condensation")], {
+    description:
+      '"now": compact immediately. "request_condensation": signal you judge it a ' +
+      "good moment to condense — same effect, your call based on the task.",
+  }),
   instructions: Type.Optional(
     Type.String({ description: "Optional custom guidance for what the summary must keep." }),
   ),
@@ -186,78 +214,103 @@ export default function (pi: ExtensionAPI): void {
       "the boundary, so nothing in-flight is clipped mid-task.",
     parameters: COMPACT_TOOL_PARAMS,
     async execute(_id, params, _signal, _onUpdate, ctx) {
+      // Model-supplied guidance wins as-is; otherwise fold in the fixed schema
+      // (T-216) so a self-compaction still carries the load-bearing fields.
       const custom =
         params.instructions !== undefined && params.instructions.trim() !== ""
           ? params.instructions.trim()
-          : COMPACT_INSTRUCTIONS;
+          : buildTemplatedInstructions(COMPACT_INSTRUCTIONS);
       compactionPending = true;
       nudged = false;
       summarizeFromHere(ctx, custom);
-      return { content: [{ type: "text", text: "compaction started" }], details: undefined };
+      const text =
+        params.op === "request_condensation" ? "condensation requested" : "compaction started";
+      return { content: [{ type: "text", text }], details: undefined };
     },
   });
 
-  // C1a/C1b/C1c/C1f — check usage before each LLM call. The auto cut point is
-  // the per-model rule (first-match: exact > regex > version), falling back to
-  // the profile/code threshold; the ~85% nudge (T-190) fires once BELOW that cut.
+  // Before each LLM call: run the auto-compaction decision (side effects only),
+  // then smart-prune stale tool output and hand the pruned message list back.
   pi.on("context", (event, ctx) => {
-    if (!autoCompactEnabled) return;
-    const usage = ctx.getContextUsage();
-    if (usage === undefined || usage.tokens === null) return;
-    const rule = resolveCompactionRule(rules.rules, ctx.model?.id ?? "");
-    const triggers = ruleTriggers(usage.tokens, usage.contextWindow, rule, compactThreshold);
-    if (!triggers) {
-      // Below the auto cut. Fire ONE late-zone nudge (~85%), reset once fill
-      // drops back under the zone so a later re-fill can nudge again.
-      const percent = contextFillPercent(usage) ?? 0;
-      if (percent < NUDGE_PERCENT) {
-        nudged = false;
-      } else if (!nudged && !compactionPending) {
-        nudged = true;
-        pi.sendMessage({
-          customType: NUDGE_TYPE,
-          content: NUDGE_TEXT,
-          display: false,
-          details: undefined,
-        });
+    // C1a/C1b/C1c/C1f — the auto cut point is the per-model rule (first-match:
+    // exact > regex > version), falling back to the profile/code threshold; the
+    // ~85% nudge (T-190) fires once BELOW that cut. Nested so its early returns
+    // don't short-circuit the pruning pass below.
+    const maybeAutoCompact = (): void => {
+      if (!autoCompactEnabled) return;
+      const usage = ctx.getContextUsage();
+      if (usage === undefined || usage.tokens === null) return;
+      const rule = resolveCompactionRule(rules.rules, ctx.model?.id ?? "");
+      const triggers = ruleTriggers(usage.tokens, usage.contextWindow, rule, compactThreshold);
+      if (!triggers) {
+        // Below the auto cut. Fire ONE late-zone nudge (~85%), reset once fill
+        // drops back under the zone so a later re-fill can nudge again.
+        const percent = contextFillPercent(usage) ?? 0;
+        if (percent < NUDGE_PERCENT) {
+          nudged = false;
+        } else if (!nudged && !compactionPending) {
+          nudged = true;
+          pi.sendMessage({
+            customType: NUDGE_TYPE,
+            content: NUDGE_TEXT,
+            display: false,
+            details: undefined,
+          });
+        }
+        breaker.reset();
+        compactionPending = false;
+        return;
       }
-      breaker.reset();
-      compactionPending = false;
-      return;
-    }
-    // At/over the auto cut — the hard backstop path. Allow a fresh nudge after.
-    nudged = false;
-    const now = Date.now();
-    if (breaker.tripped(now)) return;
-    const emergency = shouldCompact(usage.tokens, usage.contextWindow, emergencyThreshold);
-    if (compactionPending && !emergency) return;
-    compactionPending = true;
-    breaker.record(now);
-    // T-201: in segments mode, persist the pre-compaction transcript to global
-    // state and carry the segment file pointers into the summary instructions.
-    const segMessages: SegmentMessage[] = event.messages.map((message) => {
-      const role = (message as { role?: unknown }).role;
-      return {
-        role: typeof role === "string" ? role : "message",
-        content: (message as { content?: unknown }).content,
-      };
-    });
-    const instructions = withSegmentPointers(
-      COMPACT_INSTRUCTIONS,
-      segmentsEnabled,
-      ctx.sessionManager.getSessionFile() ?? "",
-      segMessages,
-    );
-    summarizeFromHere(ctx, instructions);
+      // At/over the auto cut — the hard backstop path. Allow a fresh nudge after.
+      nudged = false;
+      const now = Date.now();
+      if (breaker.tripped(now)) return;
+      const emergency = shouldCompact(usage.tokens, usage.contextWindow, emergencyThreshold);
+      if (compactionPending && !emergency) return;
+      compactionPending = true;
+      breaker.record(now);
+      // T-201: in segments mode, persist the pre-compaction transcript to global
+      // state and carry the segment file pointers into the summary instructions.
+      // T-216: the base is the templated schema so load-bearing fields survive.
+      const segMessages: SegmentMessage[] = event.messages.map((message) => {
+        const role = (message as { role?: unknown }).role;
+        return {
+          role: typeof role === "string" ? role : "message",
+          content: (message as { content?: unknown }).content,
+        };
+      });
+      const instructions = withSegmentPointers(
+        buildTemplatedInstructions(COMPACT_INSTRUCTIONS),
+        segmentsEnabled,
+        ctx.sessionManager.getSessionFile() ?? "",
+        segMessages,
+      );
+      summarizeFromHere(ctx, instructions);
+    };
+
+    maybeAutoCompact();
+
+    // T-216 smart-pruning: drop STALE tool-output spew (aggregate-gated, last two
+    // turns + skill/goal/memory protected) and hand the pruned list back to Pi.
+    // Gated by the shared tool-output switch (`truncateToolResults`).
+    if (!truncateEnabled || event.messages.length === 0) return undefined;
+    const pruned = pruneToolOutput(event.messages, DEFAULT_PRUNE_OPTIONS);
+    return pruned.changed ? { messages: pruned.messages } : undefined;
   });
 
   pi.on("session_compact", () => {
     compactionPending = false;
   });
 
-  // C1h — trim huge text tool outputs before they land in context.
+  // C1h — per-result FALLBACK: trim a single huge text block before it lands in
+  // context. T-216: this defers ENTIRELY to jardopi-toolresult when it's active —
+  // that extension shortens oversized results reversibly (it stashes the true
+  // original FIRST), so truncating here would irreversibly clobber what it stashes
+  // (an ordering bug). It only fires as a safety net when toolresult is absent;
+  // the primary mechanism is now the aggregate smart-prune in the context hook.
   pi.on("tool_result", (event) => {
     if (!truncateEnabled) return undefined;
+    if (toolresultActive(pi)) return undefined;
     let changed = false;
     const content = event.content.map((item) => {
       if (item.type !== "text" || item.text.length <= maxToolResultChars) return item;
@@ -266,4 +319,19 @@ export default function (pi: ExtensionAPI): void {
     });
     return changed ? { content } : undefined;
   });
+}
+
+/**
+ * Is jardopi-toolresult live in this session? Detected by its reversible-restore
+ * tool (`unfold`) being active — a name check, not an import (L1). Feature-detect
+ * defensively (host-version drift): a missing/throwing `getActiveTools` reads as
+ * "not active", so the fallback truncation still runs.
+ */
+function toolresultActive(pi: ExtensionAPI): boolean {
+  if (typeof pi.getActiveTools !== "function") return false;
+  try {
+    return pi.getActiveTools().includes(TOOLRESULT_SENTINEL_TOOL);
+  } catch {
+    return false;
+  }
 }
