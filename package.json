@@ -13,6 +13,7 @@
     "format": "oxfmt --write .",
     "format:check": "oxfmt --check .",
     "test": "vitest run",
+    "gen:schema": "tsx scripts/gen-profile-schema.ts",
     "smoke": "vitest run extensions",
     "check": "npm run typecheck && npm run lint && npm run format:check && npm run test"
   },

@@ -204,8 +204,12 @@ describe("jardopi-profile seeding (session_start)", () => {
     const work = join(h.home, "jardopi", "profiles", "work.json");
     expect(existsSync(personal)).toBe(true);
     expect(existsSync(work)).toBe(true);
-    expect(JSON.parse(readFileSync(personal, "utf8"))).toEqual({ permissions: "personal" });
-    expect(JSON.parse(readFileSync(work, "utf8"))).toEqual({ permissions: "work" });
+    const seededPersonal = JSON.parse(readFileSync(personal, "utf8")) as Record<string, unknown>;
+    const seededWork = JSON.parse(readFileSync(work, "utf8")) as Record<string, unknown>;
+    delete seededPersonal["$schema"]; // editor annotation, not profile content
+    delete seededWork["$schema"];
+    expect(seededPersonal).toEqual({ permissions: "personal" });
+    expect(seededWork).toEqual({ permissions: "work" });
     expect(activeProfile()).toBe("personal");
   });
 
@@ -218,10 +222,9 @@ describe("jardopi-profile seeding (session_start)", () => {
     await h.emit("session_start", {});
 
     const personal = join(h.home, "jardopi", "profiles", "personal.json");
-    expect(JSON.parse(readFileSync(personal, "utf8"))).toEqual({
-      theme: "custom",
-      permissions: "readonly",
-    });
+    const kept = JSON.parse(readFileSync(personal, "utf8")) as Record<string, unknown>;
+    delete kept["$schema"]; // editor annotation, not profile content
+    expect(kept).toEqual({ theme: "custom", permissions: "readonly" });
   });
 
   it("refuses to seed the default over a present-but-unreadable state.json (T-161)", async () => {

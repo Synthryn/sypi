@@ -1,0 +1,483 @@
+{
+  "type": "object",
+  "properties": {
+    "extensions": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "disabled": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "skills": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "disabled": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "permissions": {
+      "type": "string"
+    },
+    "mcp": {
+      "type": "object",
+      "patternProperties": {
+        "^.*$": {}
+      }
+    },
+    "prompt": {
+      "type": "string"
+    },
+    "model": {
+      "type": "string"
+    },
+    "theme": {
+      "type": "string"
+    },
+    "subagentPreset": {
+      "type": "string"
+    },
+    "effort": {
+      "type": "string"
+    },
+    "cacheAttribution": {
+      "type": "boolean"
+    },
+    "bashTimeout": {
+      "type": "object",
+      "properties": {
+        "defaultMs": {
+          "type": "number"
+        },
+        "maxMs": {
+          "type": "number"
+        }
+      }
+    },
+    "compaction": {
+      "type": "object",
+      "properties": {
+        "autoCompact": {
+          "type": "boolean"
+        },
+        "truncateToolResults": {
+          "type": "boolean"
+        },
+        "threshold": {
+          "type": "number"
+        },
+        "emergencyThreshold": {
+          "type": "number"
+        },
+        "maxToolResultChars": {
+          "type": "number"
+        },
+        "breakerMaxAttempts": {
+          "type": "number"
+        },
+        "breakerWindowMs": {
+          "type": "number"
+        },
+        "segments": {
+          "type": "boolean"
+        }
+      }
+    },
+    "memory": {
+      "type": "object",
+      "properties": {
+        "reSearch": {
+          "type": "boolean"
+        },
+        "autoCapture": {
+          "type": "boolean"
+        },
+        "dream": {
+          "type": "boolean"
+        }
+      }
+    },
+    "rtk": {
+      "type": "object",
+      "properties": {
+        "bypassPrefix": {
+          "type": "string"
+        },
+        "binary": {
+          "type": "string"
+        }
+      }
+    },
+    "statusline": {
+      "type": "object",
+      "properties": {
+        "tempo": {
+          "type": "boolean"
+        }
+      }
+    },
+    "inclean": {
+      "type": "object",
+      "properties": {
+        "filler": {
+          "type": "boolean"
+        }
+      }
+    },
+    "verify": {
+      "type": "object",
+      "properties": {
+        "greenLie": {
+          "type": "boolean"
+        },
+        "doneGate": {
+          "type": "boolean"
+        },
+        "receipt": {
+          "type": "boolean"
+        },
+        "testOnNonzero": {
+          "type": "boolean"
+        },
+        "citations": {
+          "type": "boolean"
+        },
+        "diagnosticsOnEdit": {
+          "type": "boolean"
+        },
+        "night": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "start": {
+                  "type": "number"
+                },
+                "end": {
+                  "type": "number"
+                }
+              }
+            },
+            {
+              "type": "boolean",
+              "const": false
+            }
+          ]
+        },
+        "gateTimeoutMs": {
+          "type": "number"
+        },
+        "rateLimitMs": {
+          "type": "number"
+        }
+      }
+    },
+    "scratch": {
+      "type": "object",
+      "properties": {
+        "ttlDays": {
+          "type": "number"
+        }
+      }
+    },
+    "caveman": {
+      "type": "object",
+      "properties": {
+        "output": {
+          "type": "boolean"
+        }
+      }
+    },
+    "loopguard": {
+      "type": "object",
+      "properties": {
+        "budgetUsd": {
+          "type": "number"
+        }
+      }
+    },
+    "drift": {
+      "type": "object",
+      "properties": {
+        "classifier": {
+          "type": "boolean"
+        },
+        "detour": {
+          "type": "boolean"
+        },
+        "detourThreshold": {
+          "type": "number"
+        },
+        "night": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "start": {
+                  "type": "number"
+                },
+                "end": {
+                  "type": "number"
+                }
+              }
+            },
+            {
+              "type": "boolean",
+              "const": false
+            }
+          ]
+        },
+        "rateLimitMs": {
+          "type": "number"
+        },
+        "classifierTimeoutMs": {
+          "type": "number"
+        }
+      }
+    },
+    "scope": {
+      "type": "object",
+      "properties": {
+        "readBeforeEdit": {
+          "type": "boolean"
+        },
+        "scopeGuard": {
+          "type": "boolean"
+        },
+        "blastRadius": {
+          "type": "boolean"
+        },
+        "maxFiles": {
+          "type": "number"
+        },
+        "maxLines": {
+          "type": "number"
+        },
+        "night": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "start": {
+                  "type": "number"
+                },
+                "end": {
+                  "type": "number"
+                }
+              }
+            },
+            {
+              "type": "boolean",
+              "const": false
+            }
+          ]
+        },
+        "rateLimitMs": {
+          "type": "number"
+        }
+      }
+    },
+    "playbook": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        }
+      }
+    },
+    "notify": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "minSeconds": {
+          "type": "number"
+        },
+        "ntfy": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "server": {
+              "type": "string"
+            },
+            "topic": {
+              "type": "string"
+            },
+            "token": {
+              "type": "string"
+            },
+            "priority": {
+              "type": "number"
+            }
+          }
+        }
+      }
+    },
+    "plan": {
+      "type": "object",
+      "properties": {
+        "minSteps": {
+          "type": "number"
+        }
+      }
+    },
+    "cacheaudit": {
+      "type": "object",
+      "properties": {
+        "auto": {
+          "type": "boolean"
+        }
+      }
+    },
+    "approval": {
+      "type": "object",
+      "properties": {
+        "posture": {
+          "type": "string"
+        },
+        "autoApprove": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "sandbox": {
+      "type": "object",
+      "properties": {
+        "mode": {
+          "type": "string"
+        },
+        "approval": {
+          "type": "string"
+        },
+        "trustedFolders": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "queue": {
+      "type": "object",
+      "properties": {
+        "defaultLane": {
+          "type": "string"
+        }
+      }
+    },
+    "osc": {
+      "type": "object",
+      "properties": {
+        "hyperlinks": {
+          "type": "boolean"
+        },
+        "marks": {
+          "type": "boolean"
+        },
+        "progress": {
+          "type": "boolean"
+        }
+      }
+    },
+    "web": {
+      "type": "object",
+      "properties": {
+        "fetchBackend": {
+          "type": "string"
+        },
+        "searchBackend": {
+          "type": "string"
+        },
+        "searxngUrl": {
+          "type": "string"
+        },
+        "cookieReuse": {
+          "type": "boolean"
+        }
+      }
+    },
+    "atlassian": {
+      "type": "object",
+      "properties": {
+        "readOnly": {
+          "type": "boolean"
+        },
+        "legacy3lo": {
+          "type": "boolean"
+        }
+      }
+    },
+    "codeIntel": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": true,
+      "description": "code-intel tunables (jardopi-code-intel)"
+    },
+    "debug": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": true,
+      "description": "debug tunables (jardopi-debug)"
+    },
+    "anthropic": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": true,
+      "description": "Anthropic provider tunables (jardopi-anthropic-billing)"
+    },
+    "providers": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": true,
+      "description": "provider defaults (config consolidation)"
+    },
+    "openrouter": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": true,
+      "description": "OpenRouter tunables (jardopi-openrouter)"
+    },
+    "mysql": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": true,
+      "description": "MySQL tunables (jardopi-mysql)"
+    },
+    "subagents": {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": true,
+      "description": "subagent tunables (jardopi-subagents)"
+    }
+  },
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://raw.githubusercontent.com/jardo5/jardopi/master/profile.schema.json",
+  "title": "jardopi profile",
+  "description": "A jardopi profile (jardopi/profiles/<name>.json). Permissive: unknown keys are allowed; this schema drives editor autocomplete and value-type hints, not enforcement.",
+  "additionalProperties": true
+}

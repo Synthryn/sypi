@@ -227,6 +227,262 @@ const PROFILE_BODY_SCHEMA = Type.Object({
   cacheAttribution: Type.Optional(Type.Boolean()),
 });
 
+// ---------------------------------------------------------------------------
+// Defensive per-key config read with warn-on-bad (T-268).
+//
+// Every per-extension block is read DEFENSIVELY (never in the strict Check
+// above), so a mistyped subfield can't invalidate the whole profile. This shared
+// helper adds the one behavior each extension used to lack: when a PRESENT value
+// is rejected it falls back to that key's default AND warns the user once, so a
+// mistyped setting is never silently ignored (Jarod's hard requirement).
+// ---------------------------------------------------------------------------
+
+/**
+ * A per-key coercer/validator: given the raw (present) value for one config key,
+ * return the accepted value, or `undefined` to reject it (→ the key's default +
+ * one warning). Wrap an existing Typebox schema in one line:
+ * `(raw) => Check(SCHEMA, raw) ? (raw as V) : undefined`.
+ */
+export type ConfigCoercer<V> = (raw: unknown) => V | undefined;
+
+/** A coercer per field of a config `T` — every key of the defaults is covered. */
+export type ConfigCoercers<T> = {
+  readonly [K in keyof T]: ConfigCoercer<T[K]>;
+};
+
+/** Options for {@link readExtConfig}. */
+export interface ReadExtConfigOptions {
+  /**
+   * Fired at most once per (scope, key) per session when a PRESENT value is
+   * rejected. Wire it to `ctx.ui.notify(message, "warning")` so a user who
+   * mistyped a setting is told, instead of silently sitting on the default and
+   * wondering why the change did nothing. `message` already names the offending
+   * key and its bad value; `key` is the bare field for callers that format their own.
+   */
+  onBadKey?: (message: string, key: string) => void;
+  /**
+   * Namespace for the warn-dedupe and the message prefix — pass the block name
+   * (e.g. "verify"). Keeps two extensions' same-named keys (both have `night`)
+   * from cross-suppressing each other's one-shot warning.
+   */
+  scope?: string;
+}
+
+/** Keys already warned about this session, so a persistently-bad value nags once. */
+const warnedConfigKeys = new Set<string>();
+
+/** Drop the once-per-session config-warn dedupe (tests). */
+export function resetExtConfigWarnings(): void {
+  warnedConfigKeys.clear();
+}
+
+/** Render a rejected value for the warning without ever throwing (bigint/circular safe). */
+function describeBadValue(value: unknown): string {
+  try {
+    return JSON.stringify(value) ?? String(value);
+  } catch {
+    return String(value);
+  }
+}
+
+function warnBadKey(raw: unknown, key: string, options: ReadExtConfigOptions | undefined): void {
+  if (options?.onBadKey === undefined) return;
+  const scope = options.scope ?? "";
+  const dedupe = `${scope}::${key}`;
+  if (warnedConfigKeys.has(dedupe)) return; // one notice per key per session
+  warnedConfigKeys.add(dedupe);
+  const where = scope === "" ? key : `${scope}.${key}`;
+  options.onBadKey(
+    `profile setting "${where}" is invalid (got ${describeBadValue(raw)}) — using the default`,
+    key,
+  );
+}
+
+/**
+ * Read a per-extension profile config block defensively, one key at a time.
+ *
+ * For every field named in `defaults`: an absent (or JSON-`null`-becomes-present)
+ * key is handled by its coercer. An absent value takes the default silently — the
+ * user simply hasn't set it. A PRESENT value the coercer rejects takes the default
+ * AND fires `onBadKey` once per session, so a mistyped setting is surfaced rather
+ * than silently ignored. Never throws: a non-object `block` yields the full defaults.
+ *
+ * Deliberately per-key, not a whole-block Typebox `Check`: one bad subfield must
+ * not discard the user's other valid settings. This is the fault isolation the
+ * strict `PROFILE_BODY_SCHEMA` preserves by omitting these blocks; wrapping an
+ * extension's existing defensive read here gets the warn-on-bad behavior for free.
+ */
+export function readExtConfig<T extends object>(
+  block: unknown,
+  coercers: ConfigCoercers<T>,
+  defaults: T,
+  options?: ReadExtConfigOptions,
+): T {
+  const record =
+    typeof block === "object" && block !== null ? (block as Record<string, unknown>) : undefined;
+  const defaultsRecord = defaults as Record<string, unknown>;
+  const coercersRecord = coercers as Record<string, ConfigCoercer<unknown>>;
+  const out: Record<string, unknown> = {};
+  for (const key of Object.keys(defaultsRecord)) {
+    const fallback = defaultsRecord[key];
+    const raw = record?.[key];
+    if (raw === undefined) {
+      out[key] = fallback; // absent — the default, silently (not a mistype)
+      continue;
+    }
+    const coerced = coercersRecord[key]?.(raw);
+    if (coerced === undefined) {
+      warnBadKey(raw, key, options); // present but rejected — default + one warn
+      out[key] = fallback;
+      continue;
+    }
+    out[key] = coerced;
+  }
+  return out as T;
+}
+
+// ---------------------------------------------------------------------------
+// Editor `$schema` (T-268) — a DOCUMENTATION schema, separate from the strict
+// runtime `PROFILE_BODY_SCHEMA` above. It covers every profile block, including
+// the per-extension ones the strict Check deliberately omits, and is permissive
+// (`additionalProperties: true`, every field optional) so it NEVER rejects a
+// profile: it exists only to drive editor autocomplete and value-type hints (a
+// boolean field typed as a string IS flagged; an unknown key is not). Generate
+// the committed `profile.schema.json` from it via `npm run gen:schema`.
+// ---------------------------------------------------------------------------
+
+/** URL an editor resolves the profile `$schema` from (the committed schema on the default branch). */
+export const PROFILE_SCHEMA_URL =
+  "https://raw.githubusercontent.com/jardo5/jardopi/master/profile.schema.json";
+
+// Fresh Typebox nodes per call (never a shared reference across many properties).
+const docBool = () => Type.Optional(Type.Boolean());
+const docNum = () => Type.Optional(Type.Number());
+const docStr = () => Type.Optional(Type.String());
+const docStrArr = () => Type.Optional(Type.Array(Type.String()));
+const docNight = () =>
+  Type.Optional(
+    Type.Union([
+      Type.Object({ start: Type.Optional(Type.Number()), end: Type.Optional(Type.Number()) }),
+      Type.Literal(false),
+    ]),
+  );
+/** A forward-looking block a later config-consolidation ticket details (T-269..T-278). */
+const docFuture = (description: string) =>
+  Type.Optional(Type.Object({}, { additionalProperties: true, description }));
+
+/**
+ * The documentation schema for a whole profile file. Serialized verbatim to
+ * `profile.schema.json`; every field is optional and the object is permissive.
+ */
+export const PROFILE_DOC_SCHEMA = Type.Object(
+  {
+    extensions: Type.Optional(GATE_SCHEMA),
+    skills: Type.Optional(GATE_SCHEMA),
+    permissions: docStr(),
+    mcp: Type.Optional(Type.Record(Type.String(), Type.Unknown())),
+    prompt: docStr(),
+    model: docStr(),
+    theme: docStr(),
+    subagentPreset: docStr(),
+    effort: docStr(),
+    cacheAttribution: docBool(),
+    bashTimeout: Type.Optional(BASH_TIMEOUT_SCHEMA),
+    compaction: Type.Optional(COMPACTION_SCHEMA),
+    memory: Type.Optional(MEMORY_SCHEMA),
+    rtk: Type.Optional(RTK_SCHEMA),
+    statusline: Type.Optional(STATUSLINE_SCHEMA),
+    inclean: Type.Optional(INCLEAN_SCHEMA),
+    verify: Type.Optional(
+      Type.Object({
+        greenLie: docBool(),
+        doneGate: docBool(),
+        receipt: docBool(),
+        testOnNonzero: docBool(),
+        citations: docBool(),
+        diagnosticsOnEdit: docBool(),
+        night: docNight(),
+        gateTimeoutMs: docNum(),
+        rateLimitMs: docNum(),
+      }),
+    ),
+    scratch: Type.Optional(Type.Object({ ttlDays: docNum() })),
+    caveman: Type.Optional(Type.Object({ output: docBool() })),
+    loopguard: Type.Optional(Type.Object({ budgetUsd: docNum() })),
+    drift: Type.Optional(
+      Type.Object({
+        classifier: docBool(),
+        detour: docBool(),
+        detourThreshold: docNum(),
+        night: docNight(),
+        rateLimitMs: docNum(),
+        classifierTimeoutMs: docNum(),
+      }),
+    ),
+    scope: Type.Optional(
+      Type.Object({
+        readBeforeEdit: docBool(),
+        scopeGuard: docBool(),
+        blastRadius: docBool(),
+        maxFiles: docNum(),
+        maxLines: docNum(),
+        night: docNight(),
+        rateLimitMs: docNum(),
+      }),
+    ),
+    playbook: Type.Optional(Type.Object({ enabled: docBool() })),
+    notify: Type.Optional(
+      Type.Object({
+        enabled: docBool(),
+        minSeconds: docNum(),
+        ntfy: Type.Optional(
+          Type.Object({
+            enabled: docBool(),
+            server: docStr(),
+            topic: docStr(),
+            token: docStr(),
+            priority: docNum(),
+          }),
+        ),
+      }),
+    ),
+    plan: Type.Optional(Type.Object({ minSteps: docNum() })),
+    cacheaudit: Type.Optional(Type.Object({ auto: docBool() })),
+    approval: Type.Optional(Type.Object({ posture: docStr(), autoApprove: docStrArr() })),
+    sandbox: Type.Optional(
+      Type.Object({ mode: docStr(), approval: docStr(), trustedFolders: docStrArr() }),
+    ),
+    queue: Type.Optional(Type.Object({ defaultLane: docStr() })),
+    osc: Type.Optional(
+      Type.Object({ hyperlinks: docBool(), marks: docBool(), progress: docBool() }),
+    ),
+    web: Type.Optional(
+      Type.Object({
+        fetchBackend: docStr(),
+        searchBackend: docStr(),
+        searxngUrl: docStr(),
+        cookieReuse: docBool(),
+      }),
+    ),
+    atlassian: Type.Optional(Type.Object({ readOnly: docBool(), legacy3lo: docBool() })),
+    codeIntel: docFuture("code-intel tunables (jardopi-code-intel)"),
+    debug: docFuture("debug tunables (jardopi-debug)"),
+    anthropic: docFuture("Anthropic provider tunables (jardopi-anthropic-billing)"),
+    providers: docFuture("provider defaults (config consolidation)"),
+    openrouter: docFuture("OpenRouter tunables (jardopi-openrouter)"),
+    mysql: docFuture("MySQL tunables (jardopi-mysql)"),
+    subagents: docFuture("subagent tunables (jardopi-subagents)"),
+  },
+  {
+    $schema: "http://json-schema.org/draft-07/schema#",
+    $id: PROFILE_SCHEMA_URL,
+    title: "jardopi profile",
+    description:
+      "A jardopi profile (jardopi/profiles/<name>.json). Permissive: unknown keys are allowed; this schema drives editor autocomplete and value-type hints, not enforcement.",
+    additionalProperties: true,
+  },
+);
+
 export interface JardopiState {
   activeProfile?: string;
   /** Misc cross-session switches (cached versions, flags). */
@@ -340,7 +596,11 @@ export function readProfile(name: string): Profile | undefined {
   try {
     const parsed: unknown = JSON.parse(readFileSync(profilePath(name), "utf8"));
     if (Check(PROFILE_BODY_SCHEMA, parsed)) {
-      return { name, ...(parsed as Omit<Profile, "name">) };
+      // `$schema` is an editor annotation, not profile data — drop it on read so
+      // it never leaks into the Profile object (writeProfile re-seeds it).
+      const body: Record<string, unknown> = { ...(parsed as Record<string, unknown>) };
+      delete body["$schema"];
+      return { name, ...(body as Omit<Profile, "name">) };
     }
   } catch {
     // missing or invalid profile
@@ -348,10 +608,15 @@ export function readProfile(name: string): Profile | undefined {
   return undefined;
 }
 
-/** Write a profile file. */
+/** Write a profile file, seeding the editor `$schema` pointer at the top (T-268). */
 export function writeProfile(profile: Profile): void {
   const { name, ...body } = profile;
-  writeFileSync(profilePath(name), `${JSON.stringify(body, null, 2)}\n`);
+  // Re-seed the canonical `$schema` first so an editor picks it up; drop any
+  // inbound pointer (a round-tripped profile may carry a stale one).
+  const rest: Record<string, unknown> = { ...body };
+  delete rest["$schema"];
+  const withSchema = { $schema: PROFILE_SCHEMA_URL, ...rest };
+  writeFileSync(profilePath(name), `${JSON.stringify(withSchema, null, 2)}\n`);
 }
 
 /** Does a gate allow a name? Default (no gate / empty gate): yes. */
