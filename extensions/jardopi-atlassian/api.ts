@@ -2,7 +2,7 @@
  * jardopi-atlassian/api — config + token store, MCP client, and the
  * Jira/Confluence operations behind the `atlassian` tool.
  *
- * T-092: ops call Atlassian's hosted MCP server (`mcp.atlassian.com`) over
+ * Ops call Atlassian's hosted MCP server (`mcp.atlassian.com`) over
  * MCP's streamable-http transport — NOT the classic Cloud REST API. The MCP
  * login mints tokens audience-bound to the MCP resource (RFC 8707),
  * so they are invalid for classic REST (`/ex/jira/...` 401s); the MCP tools
@@ -61,7 +61,7 @@ export class AtlassianHttpError extends AtlassianError {
 /**
  * Per-request cap (ms) for the OAuth login-path fetches — RFC 8414 discovery,
  * RFC 7591 DCR, and the authorization-code token exchange. The MCP RPC path has
- * its own {@link MCP_TIMEOUT_MS}; before T-173 the login path had NO timeout, so
+ * its own {@link MCP_TIMEOUT_MS}; the login path previously had NO timeout, so
  * a hung auth/token endpoint stalled the turn (the token exchange hangs AFTER
  * the browser callback has resolved — the "post-OAuth hard hang").
  */
@@ -151,7 +151,7 @@ export interface AtlassianConfig {
   redirectUri: string;
   scopes: string[];
   /**
-   * DEPRECATED escape hatch (T-088 rollout): set `"legacy3lo": true` to make
+   * DEPRECATED escape hatch: set `"legacy3lo": true` to make
    * `/atlassian login` use this self-registered 3LO app instead of the
    * zero-config MCP DCR flow. Will be removed once the MCP path is proven.
    */
@@ -307,7 +307,7 @@ async function refreshStored(deps: HttpDeps, auth: StoredAuth): Promise<StoredAu
     throw new AtlassianError("Atlassian token expired and no refresh token — run /atlassian login");
   }
   // MCP-flow tokens carry their own client identity; legacy 3LO tokens fall
-  // back to the self-registered app in config.json (deprecated, T-088).
+  // back to the self-registered app in config.json (deprecated).
   // A refresh is a token request, so the MCP flow re-states the RFC 8707
   // resource — otherwise a rotated token could come back with a different
   // (or broader) audience than the one minted at login.
@@ -924,7 +924,7 @@ function clip(text: string, max: number): string {
  * Hard ceiling on the text ANY op returns to the model. The per-op renderers
  * already bound their own output (compact lines, capped fields); this is the
  * final backstop so an unexpected server shape can never dump an unbounded
- * payload into the turn (T-173 — the model regurgitated a raw result).
+ * payload into the turn (guards against a raw result reaching the model).
  */
 export const MAX_RESULT_CHARS = 8000;
 

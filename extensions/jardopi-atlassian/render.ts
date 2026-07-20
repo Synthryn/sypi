@@ -1,7 +1,7 @@
 /**
  * jardopi-atlassian/render — compact bordered card for the `atlassian` tool
  *. Two states, mirroring the built-in tools' omp-style frame
- * (jardopi-tools T-134) but self-contained: L1 forbids importing that sibling,
+ * (jardopi-tools) but self-contained: L1 forbids importing that sibling,
  * so the frame is rebuilt here on core's width helpers.
  *
  *   ╭─ <glyph> atlassian jira_search  ok  → 3 issue(s) ──╮

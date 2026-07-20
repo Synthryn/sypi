@@ -48,7 +48,7 @@ import {
   type Fg,
 } from "./render.ts";
 
-/** Identity colouring: strip theme escapes so assertions see plain text (T-173 cards). */
+/** Identity colouring: strip theme escapes so assertions see plain text. */
 const cardFg: Fg = (_color, text) => text;
 import {
   buildMainRows,
@@ -864,7 +864,7 @@ describe("jardopi-atlassian", () => {
     });
   });
 
-  describe("/atlassian board (Convention-A, T-111)", () => {
+  describe("/atlassian board (Convention-A)", () => {
     it("buildMainRows: logged-out shows a log-in prompt, no scopes/tools rows are lost", () => {
       const rows = buildMainRows(undefined, false);
       expect(rows.map((r) => r.value)).toEqual(["auth", "scopes", "tools"]);
@@ -1065,7 +1065,7 @@ describe("jardopi-atlassian", () => {
       expect(auth?.scopes).toEqual(DEFAULT_SCOPES);
       expect(auth?.clientId).toBeUndefined();
       expect(h.tools.has("atlassian")).toBe(true);
-      // legacy default scopes include writes → read-write, as before T-088
+      // legacy default scopes include writes → read-write
       expect(opUnion(h.tools.get("atlassian")?.parameters)).toEqual([...READ_OPS, ...WRITE_OPS]);
     });
 
@@ -1101,7 +1101,7 @@ describe("jardopi-atlassian", () => {
     });
   });
 
-  describe("MCP ops (T-092 — DCR tokens route over streamable-http, never REST)", () => {
+  describe("MCP ops (DCR tokens route over streamable-http, never REST)", () => {
     it("jira_search calls searchJiraIssuesUsingJql with cloudId after the handshake", async () => {
       const { h, seen } = authedSetup(
         [
@@ -1714,7 +1714,7 @@ describe("jardopi-atlassian", () => {
     });
   });
 
-  describe("model-facing bound (T-173 — no raw dump reaches the model)", () => {
+  describe("model-facing bound (no raw dump reaches the model)", () => {
     it("jira_search caps a huge result set and clips long summaries", async () => {
       const issues = Array.from({ length: 300 }, (_, i) => ({
         key: `X-${i}`,
@@ -1776,7 +1776,7 @@ describe("jardopi-atlassian", () => {
     });
   });
 
-  describe("result card (T-173 — compact bordered rendering)", () => {
+  describe("result card (compact bordered rendering)", () => {
     it("opOf / describeCall / resultText read the call + result shape", () => {
       expect(opOf({ op: "jira_search" })).toBe("jira_search");
       expect(opOf(null)).toBe("");

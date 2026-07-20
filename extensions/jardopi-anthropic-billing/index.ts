@@ -1,6 +1,6 @@
 /**
  * jardopi-anthropic-billing — jardopi-owned Claude Pro/Max OAuth
- * (PLAN ext #2, B2, L6).
+ * (L6).
  *
  * Pi's native Claude login proved unreliable, so this extension owns the full
  * Anthropic OAuth flow end to end: browser/paste login (auth.ts), a 0600

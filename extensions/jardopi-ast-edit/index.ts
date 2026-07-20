@@ -1,5 +1,5 @@
 /**
- * jardopi-ast-edit — structural search & edit over `sg` (PLAN ext #19, D2).
+ * jardopi-ast-edit — structural search & edit over `sg`.
  *
  * One tool `ast_edit` with `op: search|preview|apply`, a deliberate two-phase
  * rewrite: search/preview never touch disk, apply is the explicit write step.

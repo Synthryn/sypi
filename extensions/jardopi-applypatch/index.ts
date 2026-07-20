@@ -1,5 +1,5 @@
 /**
- * jardopi-applypatch — model-gated edit adapter (PLAN ext #21, D3-D4/R2).
+ * jardopi-applypatch — model-gated edit adapter.
  *
  * OpenAI/Codex models edit more reliably with the freeform `apply_patch`
  * envelope than with line-anchored edits, so this extension offers ONE

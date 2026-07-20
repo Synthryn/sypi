@@ -303,7 +303,7 @@ describe("jardopi-ask", () => {
 
     it("mounts as a Convention-A anchored board (overlay:false + separator row)", async () => {
       const { frames, mountOptions } = await callAsk(h, { questions: [AUTH] }, [ENTER]);
-      // T-163: anchored in place of the editor, not a centered floating pane.
+      // anchored in place of the editor, not a centered floating pane.
       expect(mountOptions[0]).toEqual({ overlay: false });
       // boardWithSeparator appends one trailing blank row above the statusline.
       expect(frames[0]?.at(-1)).toBe("");

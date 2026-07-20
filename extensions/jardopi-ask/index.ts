@@ -634,7 +634,7 @@ function runBoard(
   questions: readonly AskQuestion[],
   signal: AbortSignal | undefined,
 ): Promise<AskOutcome> {
-  // T-163: Convention-A anchored board (`overlay: false`) — rendered in place of
+  // Convention-A anchored board (`overlay: false`) — rendered in place of
   // the editor, above the statusline, like native `/model`. Not a centered
   // floating pane. `boardWithSeparator` appends the trailing blank row so the
   // board's last line does not butt the statusline.

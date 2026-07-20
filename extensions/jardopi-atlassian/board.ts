@@ -2,7 +2,7 @@
  * jardopi-atlassian/board — the `/atlassian` Convention-A board.
  *
  * Bare `/atlassian` mounts one `SelectList`-backed overlay (`ctx.ui.custom`,
- * `overlay:false`, anchored above the prompt like native `/model` — T-089)
+ * `overlay:false`, anchored above the prompt like native `/model`)
  * with three main-view rows: auth/login state, granted scopes (drill-in to
  * the full list), and the live tool catalogue (drill-in, lazily fetched —
  * `mcpListTools` never fires just to render the board). A fourth row, write

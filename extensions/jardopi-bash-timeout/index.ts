@@ -1,5 +1,5 @@
 /**
- * jardopi-bash-timeout — default + max bash timeout policy (PLAN ext #17).
+ * jardopi-bash-timeout — default + max bash timeout policy.
  *
  * A cheap safety net: give every bash call a default timeout when it has none,
  * and cap any over-long timeout at a hard maximum so a runaway command can't

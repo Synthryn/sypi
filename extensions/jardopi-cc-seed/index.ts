@@ -1,5 +1,5 @@
 /**
- * jardopi-cc-seed — optional Claude Code credential reuse (PLAN Part 5, #3).
+ * jardopi-cc-seed — optional Claude Code credential reuse.
  *
  * On session_start: if Pi has no anthropic auth but Claude Code credentials
  * exist locally (`~/.claude/.credentials.json`, or the macOS Keychain entry
