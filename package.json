@@ -74,6 +74,7 @@
       "extensions/jardopi-inclean/index.ts",
       "extensions/jardopi-jsonheal/index.ts",
       "extensions/jardopi-kimi-oauth/index.ts",
+      "extensions/jardopi-l6test/index.ts",
       "extensions/jardopi-loopguard/index.ts",
       "extensions/jardopi-mcp/index.ts",
       "extensions/jardopi-memory/index.ts",
