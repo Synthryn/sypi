@@ -1466,6 +1466,43 @@ describe("jardopi-statusline extension wiring", () => {
     expect(line).toContain("!example.com");
   });
 
+  it("a multi-host call flags the FIRST newly-seen host, not the last iterated (T-237)", async () => {
+    const world = makeWorld();
+    activateStatuslineProfile({ egress: true });
+    statusline(world.pi as Parameters<typeof statusline>[0]);
+    await world.emit("session_start", { type: "session_start", reason: "startup" });
+
+    const touch = (command: string): Promise<void> =>
+      world.emit("tool_execution_start", {
+        type: "tool_execution_start",
+        toolCallId: "e",
+        toolName: "bash",
+        args: { command },
+      });
+
+    // seed one host so it is already in the ledger
+    await touch("curl https://seen.example.com");
+    let line = (world.footer()?.render(400) ?? [])[1] ?? "";
+    expect(line).toContain(`${ICONS.egress} 1`);
+    expect(line).toContain("!seen.example.com");
+
+    // one call touching a NEW host first, then the ALREADY-SEEN host last: the
+    // flag must name the new host, not whichever host the loop iterated last
+    // (the old bug flagged the last host, which here is already seen → no flag).
+    await touch("git clone https://alpha.example.com/x && curl https://seen.example.com/y");
+    line = (world.footer()?.render(400) ?? [])[1] ?? "";
+    expect(line).toContain(`${ICONS.egress} 2`);
+    expect(line).toContain("!alpha.example.com"); // FIRST newly-seen host flagged
+    expect(line).not.toContain("!seen.example.com"); // not the last-iterated host
+
+    // when several hosts are new in one call, the FIRST one wins the flag
+    await touch("git clone https://beta.example.com/x && curl https://gamma.example.com/y");
+    line = (world.footer()?.render(400) ?? [])[1] ?? "";
+    expect(line).toContain(`${ICONS.egress} 4`);
+    expect(line).toContain("!beta.example.com");
+    expect(line).not.toContain("!gamma.example.com");
+  });
+
   it("renders the context cell as a fill meter when enabled (T-237)", async () => {
     const world = makeWorld();
     activateStatuslineProfile({ contextMeter: true });

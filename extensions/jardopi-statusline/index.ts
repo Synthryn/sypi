@@ -1536,8 +1536,8 @@ export default function (pi: ExtensionAPI): void {
   let lastTurnMs: number | undefined; // last completed turn's latency
   let currentFollow: string | undefined; // basename[:line] the agent last touched
   const egressHosts = new Set<string>(); // distinct hosts touched this session
-  let lastEgressHost: string | undefined; // most-recently-touched host
-  let lastEgressNew = false; // was that host first-seen on its latest touch?
+  let lastEgressHost: string | undefined; // first newly-seen host of the latest call (the one to flag)
+  let lastEgressNew = false; // did the latest call introduce a new host?
 
   /**
    * Push the live working message: the running tool ("Reading manager.ts"),
@@ -1727,12 +1727,16 @@ export default function (pi: ExtensionAPI): void {
     // T-237 follow: the basename[:line] the agent is touching (last file wins).
     const follow = extractFollow(event.args);
     if (follow !== undefined) currentFollow = follow;
-    // T-237 egress ledger: add any host(s) this call touches, flag a first-seen one.
+    // T-237 egress ledger: record any host(s) this call touches, flagging the
+    // FIRST newly-seen one (the first host not already in the ledger) — not
+    // whichever host the call happened to list last, which may already be seen.
+    let firstNewHost: string | undefined;
     for (const host of extractHosts(event.args)) {
-      lastEgressNew = !egressHosts.has(host);
+      if (firstNewHost === undefined && !egressHosts.has(host)) firstNewHost = host;
       egressHosts.add(host);
-      lastEgressHost = host;
     }
+    lastEgressNew = firstNewHost !== undefined;
+    if (firstNewHost !== undefined) lastEgressHost = firstNewHost;
     if (workStartedAt === undefined) workStartedAt = Date.now();
     updateWorking(Date.now());
     // follow/egress are render-time overlays — nudge a re-render so they appear now.
