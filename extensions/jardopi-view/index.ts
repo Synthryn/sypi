@@ -4,8 +4,8 @@
  * One `md` tool (L2): the agent passes a markdown file path or raw markdown
  * content, and the result spawns inline as a themed component via the tool's
  * own `renderResult` — headings, bold/italic, inline + fenced code, lists,
- * blockquotes, tables, links. All colors come from `ctx.theme` tokens (T-034
- * maple), never hardcoded. Plain-text fallback everywhere: no-UI modes see
+ * blockquotes, tables, links. All colors come from `ctx.theme` tokens (maple),
+ * never hardcoded. Plain-text fallback everywhere: no-UI modes see
  * the raw markdown as the tool-result text, and the renderer degrades to
  * hard-wrapped plain text on parse failure or missing details. Big files are
  * length-capped: collapsed results preview the first lines (press the
@@ -375,7 +375,7 @@ export default function (pi: ExtensionAPI): void {
         return;
       }
 
-      // T-089: `overlay:false` renders in place of the editor, matching
+      // `overlay:false` renders in place of the editor, matching
       // /effort, /profile, /skills, /agents. See docs/extensions-map.md
       // "Picker UI convention".
       const chosen = await ctx.ui.custom<string | undefined>(

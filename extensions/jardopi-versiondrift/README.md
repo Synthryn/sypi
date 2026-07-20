@@ -13,4 +13,4 @@ drifted it surfaces a single-line banner: `info` for a plain version bump,
 An unchanged host stays silent -- the cached probe is reused, so the standing
 cost is one banner line only when something moved. Deterministic, no LLM, no
 per-turn cost, and no tool on the model surface (L2). The reusable probe shape
-lives in `probe.ts` (`HostProbe`, `EXPECTED_CAPABILITIES`) for T-236 to build on.
+lives in `probe.ts` (`HostProbe`, `EXPECTED_CAPABILITIES`) for the identity self-test to build on.

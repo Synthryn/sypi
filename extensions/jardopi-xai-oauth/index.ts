@@ -1,5 +1,5 @@
 /**
- * jardopi-xai-oauth — Grok subscription OAuth (PLAN ext #23, B/D3-B).
+ * jardopi-xai-oauth — Grok subscription OAuth.
  *
  * Pi's `xai` provider is API-key only. This adds an RFC-8628 device-code login
  * (built on core/oauth-device) so Grok runs on the subscription instead of an

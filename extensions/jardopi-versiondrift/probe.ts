@@ -11,7 +11,7 @@
  * Pi version, yielding a deterministic {@link HostProbe} with a stable
  * fingerprint. No LLM, no per-turn cost.
  *
- * The probed set is the *contract* jardopi extensions build on; T-236's identity
+ * The probed set is the *contract* jardopi extensions build on; the identity
  * self-test reuses {@link HostProbe} and {@link EXPECTED_CAPABILITIES}.
  */
 import { createHash } from "node:crypto";

@@ -124,7 +124,7 @@ function spyRunner(exitCode: number, output = ""): { run: CommandRunner; calls: 
   return { run, calls: () => calls };
 }
 
-// --- T-218: green-lie tripwire --------------------------------------------
+// --- green-lie tripwire --------------------------------------------
 
 describe("green-lie tripwire", () => {
   it("blocks a claim of success when the last verification command exited nonzero", async () => {
@@ -153,7 +153,7 @@ describe("green-lie tripwire", () => {
   });
 });
 
-// --- T-218: verification receipt ------------------------------------------
+// --- verification receipt ------------------------------------------
 
 describe("verification receipt", () => {
   it("lists the real commands and exit codes on a clean done-claim", async () => {
@@ -170,7 +170,7 @@ describe("verification receipt", () => {
   });
 });
 
-// --- T-218: outcome-grounded done-gate ------------------------------------
+// --- outcome-grounded done-gate ------------------------------------
 
 describe("outcome-grounded done-gate", () => {
   it("does NOT re-run the gate on a done-claim with no unverified changes", async () => {
@@ -218,7 +218,7 @@ describe("outcome-grounded done-gate", () => {
   });
 });
 
-// --- T-219: diagnostics-on-edit -------------------------------------------
+// --- diagnostics-on-edit -------------------------------------------
 
 describe("diagnostics-on-edit", () => {
   it("appends a new diagnostic, with the enclosing function, the same turn", async () => {
@@ -385,7 +385,7 @@ describe("diagnostics-on-edit", () => {
   });
 });
 
-// --- T-219: test-on-nonzero -----------------------------------------------
+// --- test-on-nonzero -----------------------------------------------
 
 describe("test-on-nonzero", () => {
   it("injects nothing when the gate passes after a change", async () => {
@@ -420,7 +420,7 @@ describe("test-on-nonzero", () => {
   });
 });
 
-// --- T-241: incident-brief-on-red -----------------------------------------
+// --- incident-brief-on-red -----------------------------------------
 
 describe("incident brief on red", () => {
   it("attaches a compact brief naming the changed files on a red done-gate", async () => {
@@ -558,7 +558,7 @@ describe("buildIncidentBrief", () => {
   });
 });
 
-// --- T-220: citation-validity ---------------------------------------------
+// --- citation-validity ---------------------------------------------
 
 /** A probe reporting each named suffix as a real file with N lines; all else absent. */
 function probeFor(files: Record<string, number>): FileProbe {

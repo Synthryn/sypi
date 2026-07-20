@@ -1,5 +1,5 @@
 /**
- * jardopi-verify — outcome-grounded verification (PLAN verification suite, T-218 + T-219).
+ * jardopi-verify — outcome-grounded verification.
  *
  * Five deterministic, no-LLM mechanisms wired onto two hook seams — a
  * `tool_result` middleware and a `turn_end` listener — plus the session ledger
@@ -30,7 +30,7 @@
  *      nudge — never a block.
  *
  * On a red gate (mechanisms 3 and 5) the failure carries a compact incident
- * brief (T-241, see `brief.ts`): the failing output, a `git diff --stat` summary
+ * brief (see `brief.ts`): the failing output, a `git diff --stat` summary
  * of what changed since the last green, and pointers to those files — never the
  * raw diff, and hard-clamped to a char budget.
  *
@@ -440,7 +440,7 @@ async function diagnoseChanged(
   for (const file of files) {
     const findings = await diagnostics(file, cwd);
     if (findings === undefined || findings.length === 0) continue;
-    // A baseline seeded at read-time (T-219, seedBaseline) holds the file's
+    // A baseline seeded at read-time (seedBaseline) holds the file's
     // pre-existing findings, so on the first edit only edit-introduced errors are
     // fresh. With no prior read there is no baseline and every finding surfaces
     // (report-all) — correct for a `write` of a brand-new file, where all findings

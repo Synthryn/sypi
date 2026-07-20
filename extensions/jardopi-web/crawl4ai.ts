@@ -258,7 +258,7 @@ export interface CrawlResult {
   error: string;
 }
 
-/** Reap the warm crawler after this much idle time (option b in T-050). */
+/** Reap the warm crawler after this much idle time. */
 export const DEFAULT_IDLE_TTL_MS = 300_000;
 
 export interface Crawl4aiManagerOptions {

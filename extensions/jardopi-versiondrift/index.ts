@@ -12,7 +12,7 @@
  * banner line only when something actually moved.
  *
  * `probe.ts` holds the reusable {@link HostProbe} contract; `drift.ts` the
- * decision + cache. T-236's identity self-test builds on the probe.
+ * decision + cache. The identity self-test builds on the probe.
  */
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { runDrift } from "./drift.ts";

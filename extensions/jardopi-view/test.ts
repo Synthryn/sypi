@@ -526,7 +526,7 @@ describe("jardopi-view extension", () => {
   it("/md appends a display-only entry (appendEntry, never sendMessage) — no context pollution", async () => {
     writeFileSync(join(h.cwd, "doc.md"), "# Doc");
     await h.runCommand("md", "doc.md");
-    // The whole point of T-145: the rendered file rides a custom entry (ignored
+    // The whole point: the rendered file rides a custom entry (ignored
     // by buildSessionContext), NOT a custom message (which re-enters LLM context
     // on every later turn). So appendEntry fires and sendMessage does not.
     expect(h.sentMessages).toHaveLength(0);
@@ -594,7 +594,7 @@ describe("jardopi-view extension", () => {
     await h.runCommand("md", "plain.md");
     expect(h.notifications.some((n) => n.message.includes("no interactive UI"))).toBe(true);
     // Custom entries only paint under the interactive renderer, and sendMessage
-    // is off-limits (context pollution, T-145) — so nothing is emitted here.
+    // is off-limits (context pollution) — so nothing is emitted here.
     expect(h.entries).toHaveLength(0);
     expect(h.sentMessages).toHaveLength(0);
   });

@@ -100,7 +100,7 @@ describe("renderCard — bordered card", () => {
     expect(body).toContain("«toolOutput:hello»");
   });
 
-  it("collapses a 100-line success payload to exactly two lines (T-134 budget)", () => {
+  it("collapses a 100-line success payload to exactly two lines (budget)", () => {
     const big = Array.from({ length: 100 }, (_, i) => `line ${i}`).join("\n");
     expect(card("bash", { text: big, target: "npm test" })).toHaveLength(2);
     expect(card("read", { text: big, target: "x.ts" })).toHaveLength(2);

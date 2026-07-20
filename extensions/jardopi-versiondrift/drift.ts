@@ -129,7 +129,7 @@ function toState(probe: HostProbe): DriftState {
  * One session-start drift check: probe the host, compare against the cached
  * probe, surface a banner on drift, and re-baseline the cache to the current
  * host so the next session compares against it. Returns the decision (for tests
- * and T-236). Never throws for the caller — a version-read failure degrades to
+ * and the identity self-test). Never throws for the caller — a version-read failure degrades to
  * `"unknown"` inside {@link readPiVersion}.
  */
 export async function runDrift(
