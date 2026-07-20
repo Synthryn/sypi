@@ -86,6 +86,7 @@
       "extensions/jardopi-redact/index.ts",
       "extensions/jardopi-report/index.ts",
       "extensions/jardopi-rtk/index.ts",
+      "extensions/jardopi-scope/index.ts",
       "extensions/jardopi-scratch/index.ts",
       "extensions/jardopi-sessions/index.ts",
       "extensions/jardopi-skills/index.ts",
