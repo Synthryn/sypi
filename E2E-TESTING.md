@@ -6,7 +6,7 @@ date: 2026-07-19
 
 # JardoPI E2E Test Plan
 
-Every shipped extension in `package.json` `pi.extensions` (50 total), one testable behavior at a time. **Part A** is this batch (new + changed, the 25 tickets T-202…T-265). **Part B** is a regression sweep over everything else.
+Every shipped extension in `package.json` `pi.extensions` (66 total), one testable behavior at a time. **Part A** is the first batch (T-202…T-265 core/tooling). **Part B** is a regression sweep over the older extensions. **Part C** is the second batch (Waves 6–9: T-220…T-266, the 16 new extensions + new features on existing ones).
 
 ## How to use
 
@@ -307,6 +307,125 @@ Work top to bottom. Each item is one concrete action (**Do:**) and the observabl
 ### jardopi-xai-oauth **Needs: xAI/Grok account (optional)**
 
 - [ ] **Grok subscription login** — Do: `/login` and pick the xai provider; finish the RFC-8628 device-code flow (user code + URL print for SSH/headless). Expect: Grok runs on the subscription (existing models kept), identity presents as `grok-cli/*` (never `jardopi`), host-pinned to `*.x.ai`.
+
+---
+
+## Part C — Second batch (Waves 6–9: new extensions + new features)
+
+### jardopi-authnote (T-234)
+
+- [ ] **Auth-reality note (model-only)** — Do: start `pi` with at least one provider authed. Expect: no user-visible clutter; the model silently receives a one-line note of which providers are usable on this box (steers routing). Unauthed providers are omitted.
+- [ ] **OAuth-expiry banner** — Do: start a session when an OAuth token is expired or within ~15 min of expiry. Expect: a user-facing `warning` notify naming the expiring provider. A fresh token or an api-key provider produces no banner.
+
+### jardopi-digest (T-262)
+
+- [ ] **Since-last-session digest** — Do: make a few git commits, quit `pi`, reopen it in the same repo. Expect: a session-start notify summarizing what changed since your last session (commits/files). A repo with no new commits stays quiet.
+
+### jardopi-drift (T-227) **Opt-in: profile `drift.enabled`**
+
+- [ ] **Detour nudge (zero-LLM)** — Do: enable `drift`, then have the agent make many `read`/`grep` calls in a row with no edit (past the detour threshold, default 12). Expect: a one-line "restate the plan or ask" nudge appended to a read result; rate-limited and suppressed at night.
+- [ ] **Off by default** — Do: with no `drift` config, run a normal session. Expect: nothing fires (the classifier is opt-in and never runs headless).
+
+### jardopi-loopguard (T-233) **Budget: profile `loopguard.budgetUsd`**
+
+- [ ] **Repeat-cycle block** — Do: have the agent run the exact same non-read command (e.g. `npm test`) enough times to hit the limit. Expect: the repeat is blocked with a "result already in your transcript" reason. A repeated `read`/`grep` of the same path is NOT blocked (read-family is exempt).
+- [ ] **Budget breaker** — Do: set `loopguard.budgetUsd` to a low metered cap, run until session spend reaches it (OAuth/subscription turns count as $0). Expect: tool calls pause with a budget-reached message.
+
+### jardopi-scope (T-226)
+
+- [ ] **Read-before-edit block** — Do: have the agent edit/write a file that exists on disk but was NOT opened via `read` this session. Expect: hard block. Reading it first (or a brand-new file) is allowed.
+- [ ] **Blast-radius gate** — Do: have the agent attempt a batch touching >4 files or ~150+ lines. Expect: one gate with "N files, ~M lines, touches auth/db/config"; a deliberate repeat proceeds (acknowledge-then-proceed).
+
+### jardopi-doctor (T-238)
+
+- [ ] **`/doctor` health report** — Do: run `/doctor`. Expect: a read-only rollup of auth reality, cheapQuery reachability, rtk, MCP, profile/state, gate discovery, and scratch — each ok/warn/fail, worst-health-wins overall. No mutation, no network.
+
+### jardopi-versiondrift (T-235)
+
+- [ ] **Version/capability drift banner** — Do: (fires on change) run after a Pi version bump, or delete `~/.pi/agent/jardopi/versiondrift/state.json` and reopen. Expect: a one-line banner when the `pi --version` or capability fingerprint differs from last seen; an absent expected capability escalates to a `warning`. Unchanged = silent.
+
+### jardopi-playbook (T-224) **Opt-in: profile `playbook.enabled`**
+
+- [ ] **Trigger→inject** — Do: enable `playbook`, then have the agent read/touch a `Dockerfile`. Expect: a terse "Docker gotchas" playbook is appended to that tool result, once per session. A path matching no trigger, or the ext off, injects nothing.
+
+### jardopi-notify (T-244) **Profile `notify` (+ optional `notify.ntfy`)**
+
+- [ ] **Turn-end banner** — Do: enable `notify`, run a turn longer than `minSeconds` (default 30s), tab away. Expect: a native desktop banner when it finishes. A short turn stays silent; a headless/subagent context never notifies.
+- [ ] **ntfy push (optional)** — Do: set `notify.ntfy` (server+topic), finish a long turn. Expect: a push to your ntfy topic. Off by default.
+
+### jardopi-plumber (T-261)
+
+- [ ] **Query a big blob as SQL** — Do: point the agent at a large/nested JSON or CSV (file path preferred) via `plumber op:load`, then `plumber op:query` with `SELECT cols WHERE … LIMIT …`. Expect: only the matching rows return; the huge source never enters context. `op:schema` lists columns without emitting data.
+- [ ] **Bounds + clean errors** — Do: load something over the caps (64 MiB / 200k rows) or malformed. Expect: a clean tool error, not a crash.
+
+### jardopi-plan (T-231)
+
+- [ ] **Editable plan → task list** — Do: run `/plan` for a multi-step task; the agent drafts a numbered plan. Edit/add/delete steps inline, then approve. Expect: NOTHING is written before approval; on approve, each step becomes a task (in `tasks/` or `~/.pi`, matching `/board`'s store). Cancel writes nothing.
+
+### jardopi-osc (T-257) **Opt-in: profile `osc.*`; supporting terminal**
+
+- [ ] **Clickable file:line (OSC 8)** — Do: on a hyperlink-capable terminal (WezTerm/kitty/iTerm2) enable `osc`, have the agent print in-project `path:line`. Expect: it renders as a clickable link to source. Unsupported terminal / off = plain text (no stray escapes).
+- [ ] **Progress + marks (OSC 133/9;4)** — Do: run a long op. Expect: dock/taskbar progress during it and prompt/turn marks in scrollback. On an unsupported terminal every path no-ops.
+
+### jardopi-stdin (T-245)
+
+- [ ] **Pipe into context** — Do: `cat error.log | pi` (or any `cmd | pi`) in a TUI. Expect: the piped text is ingested as the first turn's input (capped at 128 KB, truncation noted). An interactive (non-piped) session is unaffected; rpc/json/print modes no-op.
+
+### jardopi-cacheaudit (T-259)
+
+- [ ] **`/cacheaudit`** — Do: run `/cacheaudit`. Expect: a report flagging volatile content (dates, modes, uuids, usernames, unstable tool order) sitting in the cacheable prefix, with a move-to-tail recommendation; a clean prefix passes. Zero-LLM; the passive per-session scan is opt-in (`cacheaudit.auto`).
+
+### jardopi-sandbox (T-228) **macOS only; opt-in: profile `sandbox`**
+
+- [ ] **Shadow dry-run (report-only)** — Do: set `sandbox` mode `shadow`, have the agent run a bash command that writes outside cwd. Expect: a "wanted to write outside the workspace" report, ZERO blocking.
+- [ ] **Enforce (real kernel)** — Do: set mode `enforce`, have the agent write outside cwd/trusted-folders. Expect: the write is denied by `sandbox-exec` (in-cwd writes still work). `YOLO ` prefix bypasses for that one command only (never persisted, logged).
+- [ ] **Non-macOS no-op** — Do: on Linux/Windows, enable `sandbox`. Expect: complete no-op — commands unchanged, no notifications.
+
+### jardopi-l6test (T-236)
+
+- [ ] **Identity self-test on upgrade** — Do: (fires on `pi --version` change) after a Pi bump, make a request on each authed provider. Expect: nothing if identity is intact; a loud `warning` + audit entry if any provider's first-party UA broke, went missing, or contains `jardopi`/`pi-coding-agent`. Never logs a token value.
+
+### jardopi-memory — failure memory (T-222)
+
+- [ ] **Known-bad recurrence hint** — Do: let the agent run a command that fails, then a different command that fixes it (pairs at the session boundary). In a later session, propose the same known-bad command. Expect: one terse "this failed before; last time X worked" hint before it runs (never blocks). A novel command injects nothing.
+
+### jardopi-permissions — quarantine (T-229) + approval ergonomics (T-243)
+
+- [ ] **Untrusted-content quarantine** — Do: have the agent read a web page or call an MCP tool, then attempt `git push` / `curl … | sh` / an external-send MCP tool. Expect: the egress is blocked as a quarantine ("prompt-injection/exfil defense"); local reads/edits stay allowed. Clear it with `/permissions rearm`; auto-resets next session.
+- [ ] **Approval posture** — Do: set `approval.posture` to `autopilot`. Expect: known-safe local commands (ls/cat/npm test/git status…) and in-cwd `autoApprove` glob edits fast-path WITHOUT a prompt — but `rm -rf`, `git push`, `curl`/`http`/`aws`/`dig`, out-of-cwd writes, and any unrecognized binary STILL prompt (the catastrophic + egress floor holds under every posture).
+- [ ] **Denial learns** — Do: deny the same action twice. Expect: it compiles a standing deny (deny-only; never auto-approves later). `/permissions forget` clears it. `/fuckit` remains the only total bypass.
+
+### jardopi-verify — citations (T-220) + incident-brief (T-241)
+
+- [ ] **Stale citation nudge** — Do: after edits, have the agent cite a `path:line` that no longer exists (missing file or line past EOF). Expect: a soft nudge flagging the stale citation (never blocks; rate-limited/night-gated; cwd-scoped).
+- [ ] **Incident brief on red** — Do: trigger a failed gate (see verify Part A). Expect: the failure renders as failing-output tail + a `git diff --stat` churn summary + changed-file pointers, hard-clamped — never a raw diff dump.
+
+### jardopi-mcp — diet + validation + audience (T-254/255/256) **Needs: MCP server**
+
+- [ ] **resource_link diet** — Do: call an MCP tool that returns an oversized result (needs `unfold` active). Expect: it's parked to a compact handle you can `unfold`, not inlined; small results untouched.
+- [ ] **outputSchema warn-only** — Do: call an MCP tool whose result violates its declared `outputSchema`. Expect: one `warning` notify, but the result still passes through unchanged (never rejected).
+- [ ] **Audience binding** — Do: (HTTP-transport MCP) an audience-bound token is only sent to its own resource. Expect: a token minted for server A is withheld from server B.
+
+### jardopi-subagents — ambiguity escalation (T-264)
+
+- [ ] **Child asks instead of guessing** — Do: give a delegating agent a genuinely ambiguous subtask. Expect: the child routes a clarifying question up to the parent (over the T-105 channel) instead of assuming; the answer flows back down. If the channel is unavailable it fails closed (no fabricated guess).
+
+### jardopi-statusline — segment pack (T-237) **Profile `statusline.*`**
+
+- [ ] **Glanceable segments** — Do: enable `statusline.latency`, `statusline.usageLimit`, `statusline.contextMeter`, `statusline.follow`, `statusline.egress` (each toggles independently, all off by default). Expect: last-turn latency, a peak-utilization pill, a context-rot fill bar, the `basename:line` being touched, and a distinct-egress-host ledger (`!host` on first sight). Secret-safe: full paths, ports, userinfo, query strings never shown.
+
+### jardopi-queue — two-lane steer (T-242)
+
+- [ ] **Queue vs interrupt** — Do: while a long turn runs, send a message prefixed `>>` (queue) and later one prefixed `<<` (interrupt). Expect: `>>` lands after the work finishes; `<<` surfaces at the next tool boundary — neither kills the running turn. The bare-line default follows `queue.defaultLane`.
+
+### jardopi-profile — presets + explain (T-253)
+
+- [ ] **Presets** — Do: run `/profile preset lean` (also `full`, `paranoid`). Expect: a whole bundled config swaps in (behavior only — never your permissions/model/theme identity); never-clobber prompts before overwriting an edited preset.
+- [ ] **`/profile explain`** — Do: run `/profile explain`. Expect: plain-language descriptions of what each active setting does, plus what's at defaults — a static map, no LLM.
+
+### jardopi-bash-timeout — unit fix (T-266)
+
+- [ ] **Guard actually fires** — Do: have the agent run a command that hangs (e.g. `sleep 300`) with no explicit timeout. Expect: it's killed at the ~120s default cap (previously the ms/seconds bug made the cap ~33h, so it never fired); a request above the max is capped to ~600s.
 
 ---
 
