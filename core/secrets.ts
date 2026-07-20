@@ -1,6 +1,6 @@
 /**
  * jardopi-core/secrets — secret detection + deterministic shape-preserving
- * masking (Decision4 SEC1-6, PLAN ext #13).
+ * masking.
  *
  * Detection is layered: file-based (path looks secret) AND value-based
  * (token looks secret). Masking is one-way for the model: `maskValue` maps a
@@ -170,7 +170,7 @@ export function maskContent(text: string): MaskedContent {
 
 /**
  * Parse KEY=VALUE pairs from dotenv-style content (for loading REAL values
- * into a bash exec env — SEC4). Ignores comments and blank lines.
+ * into a bash exec env). Ignores comments and blank lines.
  */
 export function parseDotenv(text: string): Record<string, string> {
   const env: Record<string, string> = {};

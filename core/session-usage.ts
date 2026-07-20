@@ -4,9 +4,9 @@
  * Pure, host-call-free folds over `ctx.sessionManager.getEntries()`: they read
  * the per-assistant-message `usage` Pi persists (input/output/cacheRead and a
  * `cost.total`) and never mutate it. Promoted out of jardopi-statusline once
- * jardopi-context became a second consumer — the second-consumer rule
- * (PLAN Part 1.5 §3): logic two extensions must share lives in core, since an
- * extension may import only core (L1). `sessionCost` keeps its injected
+ * jardopi-context became a second consumer — the second-consumer rule: logic
+ * two extensions must share lives in core, since an extension may import only
+ * core (L1). `sessionCost` keeps its injected
  * `isOAuth` predicate so core stays free of any `ctx.modelRegistry` platform
  * call — the caller supplies it.
  */

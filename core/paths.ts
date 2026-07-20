@@ -1,7 +1,7 @@
 /**
  * jardopi-core/paths — every filesystem location jardopi touches.
  *
- * Layout (PLAN Part 1): Pi owns `~/.pi/agent/` (override: PI_CODING_AGENT_DIR).
+ * Layout: Pi owns `~/.pi/agent/` (override: PI_CODING_AGENT_DIR).
  * All jardopi global state lives under `<agent>/jardopi/`; per-project data is
  * keyed by a stable path slug. jardopi never writes into a user's repo — the
  * only in-repo path ever *read* is the explicit `.pi/jardopi/` override.

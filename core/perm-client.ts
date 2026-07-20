@@ -1,5 +1,5 @@
 /**
- * jardopi-core/perm-client — pure permission-ruleset client (E4).
+ * jardopi-core/perm-client — pure permission-ruleset client.
  *
  * Rules are JSONL, one rule per line, per ruleset file at
  * `jardopi/permissions/<ruleset>.jsonl`. First matching rule wins; no match →

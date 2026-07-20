@@ -1,6 +1,6 @@
 /**
  * jardopi-core/board — shared chrome for the Convention-A anchored boards
- * (PLAN Part 1.5, clause 6 / L10).
+ * (L10).
  *
  * A jardopi board mounts a bare `SelectList` (or a custom board component) via
  * `ctx.ui.custom(factory, { overlay: false })`, which Pi renders in place of the

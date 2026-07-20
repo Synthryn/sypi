@@ -229,7 +229,7 @@ What each extension does, how to configure it, and why it exists. 66 extensions,
 
 **Does:** Conditional allow/deny/ask gate on every tool call, with semantic bash-command analysis and a non-negotiable catastrophic-command floor.
 **Settings/modes:** `/permissions` (view/edit rules, `forget` learned denies), `/fuckit on|off` (session-scoped total bypass), `/permissions rearm` (clear untrusted-content quarantine); profile keys `profile.permissions` (ruleset), `approval.posture` (suggest|copilot|autopilot), `approval.autoApprove` globs.
-**Why:** The core safety engine (E4) — enforces per-profile rulesets, an untrusted-content exfil floor, and collapses approval friction without ever weakening the catastrophic floor.
+**Why:** The core safety engine — enforces per-profile rulesets, an untrusted-content exfil floor, and collapses approval friction without ever weakening the catastrophic floor.
 
 ## jardopi-plan
 
