@@ -53,6 +53,7 @@
       "extensions/jardopi-ask/index.ts",
       "extensions/jardopi-ast-edit/index.ts",
       "extensions/jardopi-atlassian/index.ts",
+      "extensions/jardopi-authnote/index.ts",
       "extensions/jardopi-bash-timeout/index.ts",
       "extensions/jardopi-caveman/index.ts",
       "extensions/jardopi-cc-seed/index.ts",
