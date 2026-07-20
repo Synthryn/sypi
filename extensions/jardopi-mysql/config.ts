@@ -11,7 +11,14 @@ import { join } from "node:path";
 import { Type } from "typebox";
 import type { Static } from "typebox";
 import { Value } from "typebox/value";
-import { jardopiHome, stateDir } from "../../core/index.ts";
+import {
+  activeProfile,
+  jardopiHome,
+  readExtConfig,
+  readProfile,
+  stateDir,
+} from "../../core/index.ts";
+import type { ConfigCoercers } from "../../core/index.ts";
 import type { Env, Policy } from "./gate.ts";
 
 /**
@@ -170,4 +177,156 @@ export function policyFor(config: Config, name: string, env: Env): Policy {
     return { kind: "allowlist", allow };
   }
   return { kind: "open", deny: config[env]?.deny ?? [] };
+}
+
+// ---------------------------------------------------------------------------
+// Profile-first settings (T-274).
+//
+// The cost budget and the connection-name allowlist now live in `profile.mysql`;
+// mysql.json remains the fallback / migration source for the budget and the
+// registry of connection DETAILS (host/port/user/schema). PASSWORDS ARE NEVER
+// READ HERE — they live only in the OS keyring, keyed by connection name, and
+// this reader only ever touches non-secret tunables.
+//
+// Fail-closed: a malformed `profile.mysql` block DISABLES all DB access and warns
+// the user once, and NEVER invalidates the whole profile (the block is read
+// defensively, outside core's strict profile Check — one bad subfield here can
+// not sink the rest of the profile). A security boundary must never degrade into
+// a permissive default, so a bad value refuses rather than falling back.
+// ---------------------------------------------------------------------------
+
+/** Effective mysql settings, resolved profile-first with mysql.json fallback. */
+export interface MysqlSettings {
+  /** Cost-budget threshold in estimated rows; undefined/0 disables the pre-flight EXPLAIN. */
+  readonly costBudgetRows: number | undefined;
+  /**
+   * Connection-name allowlist. `undefined` means the profile sets no allowlist,
+   * so every mysql.json connection is usable (back-compat). A list gates the
+   * agent to exactly those names — a connection outside it is refused even when
+   * mysql.json defines it; an empty list permits none.
+   */
+  readonly connections: readonly string[] | undefined;
+}
+
+/** Reading profile.mysql either yields usable settings or a fail-closed refusal. */
+export type MysqlSettingsResult =
+  | { readonly ok: true; readonly settings: MysqlSettings }
+  | { readonly ok: false; readonly reason: string };
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** A non-empty array of non-empty strings — the shape of the connection allowlist. */
+function isConnectionList(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((v) => typeof v === "string" && v.length > 0);
+}
+
+/** A non-negative integer — the shape of costBudgetRows (matches ConfigSchema). */
+function isRowBudget(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 0;
+}
+
+/**
+ * The `mysql` block of the active profile, or undefined when unset. Read through
+ * core's defensive profile reader: `mysql` is an extra key core's strict Check
+ * deliberately does not validate, so a malformed block never rejects the profile.
+ */
+function mysqlProfileBlock(): unknown {
+  const profile = readProfile(activeProfile());
+  if (profile === undefined) return undefined;
+  // `mysql` is a profile key the typed Profile interface does not declare (it is
+  // an extra block core's strict Check leaves unvalidated), so reach it via an
+  // index read rather than a property access.
+  return (profile as unknown as Record<string, unknown>)["mysql"];
+}
+
+/** Once-per-session dedupe for the fail-closed warning, so a persistently
+ * malformed block nags the user exactly once (matching core's warn-on-bad). */
+const warnedMalformed = new Set<string>();
+
+/** Clear the malformed-profile warn dedupe (tests). */
+export function resetMysqlProfileWarnings(): void {
+  warnedMalformed.clear();
+}
+
+function warnOnce(onWarn: ((message: string) => void) | undefined, message: string): void {
+  if (onWarn === undefined) return;
+  if (warnedMalformed.has(message)) return;
+  warnedMalformed.add(message);
+  onWarn(message);
+}
+
+/**
+ * Resolve the effective mysql settings, profile-first (T-274).
+ *
+ * `fallback` is the parsed mysql.json: the cost budget falls back to it when the
+ * profile omits one, and it stays the registry of connection details throughout.
+ * A malformed profile.mysql block fails CLOSED — DB access disabled (ok:false)
+ * and the user warned once — because both settings gate what the agent may do and
+ * neither may quietly widen. `onWarn` is wired by the caller to
+ * `ctx.ui.notify(message, "warning")`. The happy-path read goes through core's
+ * `readExtConfig`, so an absent key silently takes its fallback.
+ */
+export function readMysqlSettings(
+  fallback: Config,
+  onWarn?: (message: string) => void,
+): MysqlSettingsResult {
+  const block = mysqlProfileBlock();
+  if (block === undefined) {
+    // No profile.mysql — pure mysql.json (migration source), no agent allowlist.
+    return {
+      ok: true,
+      settings: { costBudgetRows: fallback.costBudgetRows, connections: undefined },
+    };
+  }
+  // Present but structurally invalid → fail closed. Each branch disables access
+  // rather than defaulting: readExtConfig's reject-to-default would be fail-OPEN
+  // for a security boundary whose permissive default is "every connection".
+  if (!isPlainObject(block)) {
+    warnOnce(
+      onWarn,
+      'profile setting "mysql" is invalid (expected an object) — MySQL access is disabled',
+    );
+    return {
+      ok: false,
+      reason: "profile.mysql is malformed (expected an object); refusing all connections",
+    };
+  }
+  if ("connections" in block && !isConnectionList(block["connections"])) {
+    warnOnce(
+      onWarn,
+      'profile setting "mysql.connections" is invalid (expected an array of connection names) — MySQL access is disabled',
+    );
+    return {
+      ok: false,
+      reason:
+        "profile.mysql.connections is malformed (expected an array of connection names); refusing all connections",
+    };
+  }
+  if ("costBudgetRows" in block && !isRowBudget(block["costBudgetRows"])) {
+    warnOnce(
+      onWarn,
+      'profile setting "mysql.costBudgetRows" is invalid (expected a non-negative integer) — MySQL access is disabled',
+    );
+    return {
+      ok: false,
+      reason:
+        "profile.mysql.costBudgetRows is malformed (expected a non-negative integer); refusing all connections",
+    };
+  }
+  // Valid block: read defensively, profile-first with the mysql.json fallback.
+  // The guard above already rejected any present-but-bad value, so the coercers
+  // here only ever accept or fall through an absent key to its fallback.
+  const coercers: ConfigCoercers<MysqlSettings> = {
+    costBudgetRows: (raw) => (isRowBudget(raw) ? raw : undefined),
+    connections: (raw) => (isConnectionList(raw) ? raw : undefined),
+  };
+  const settings = readExtConfig<MysqlSettings>(
+    block,
+    coercers,
+    { costBudgetRows: fallback.costBudgetRows, connections: undefined },
+    { onBadKey: (message) => warnOnce(onWarn, message), scope: "mysql" },
+  );
+  return { ok: true, settings };
 }

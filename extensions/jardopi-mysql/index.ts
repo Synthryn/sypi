@@ -33,6 +33,7 @@ import {
   getConnection,
   policyFor,
   readConfig,
+  readMysqlSettings,
   schemasFor,
   writeConfig,
 } from "./config.ts";
@@ -216,6 +217,9 @@ function ok(text: string): ToolResult {
 function fail(text: string): ToolResult {
   return { content: [{ type: "text", text }], details: undefined, isError: true };
 }
+
+/** Default profile-warn sink before a tool call / command captures a real one (T-274). */
+const noopNotify = (_message: string): void => {};
 
 /** Session-scoped prod grants. In memory only: a persisted grant could outlive
  * the session and silently re-authorise a later one. */
@@ -562,6 +566,13 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
   const now = deps.now ?? ((): number => Date.now());
   const grants = new Grants(now);
 
+  // Latest UI notifier, captured at each tool call / command entry so the
+  // defensive profile read (readMysqlSettings) can warn the user about a mistyped
+  // profile.mysql setting even though `prepare` has no ctx of its own (T-274). The
+  // warning is deduped once per session inside readMysqlSettings, so a stale
+  // capture only ever repeats a benign, identical, same-session notice.
+  let warnProfile: (message: string) => void = noopNotify;
+
   /** Everything the query path needs, or a refusal. Shared by `query`/`schema`. */
   async function prepare(name: string): Promise<
     | {
@@ -584,9 +595,24 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
         return { error: `${error.message} (refusing all connections)` };
       throw error;
     }
+
+    // Profile-first settings (T-274): cost budget + connection allowlist. A
+    // malformed profile.mysql block fails closed here — DB access disabled — and
+    // never invalidates the whole profile (see readMysqlSettings).
+    const settings = readMysqlSettings(config, warnProfile);
+    if (!settings.ok) return { error: settings.reason };
+
     const resolved = resolve(config, name);
     if ("error" in resolved) return { error: resolved.error };
     const { env, conn } = resolved;
+
+    // Connection allowlist from the profile, when set: a connection not named
+    // there is refused whatever mysql.json holds. An unset allowlist (undefined)
+    // leaves every configured connection usable.
+    const allowlist = settings.settings.connections;
+    if (allowlist !== undefined && !allowlist.includes(name)) {
+      return { error: `'${name}' is not in the profile's MySQL connection allowlist.` };
+    }
 
     if (env === "prod" && !grants.has(name)) {
       return {
@@ -614,7 +640,7 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
       policy: policyFor(config, name, env),
       password,
       gate: { env, schemas: schemasFor(conn) },
-      costBudgetRows: config.costBudgetRows,
+      costBudgetRows: settings.settings.costBudgetRows,
     };
   }
 
@@ -903,6 +929,8 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
     async execute(_toolCallId, params, _signal, _onUpdate, ctx): Promise<ToolResult> {
       const { op, conn: name, table, sql, rowLimit, timeoutMs, acceptCost } = params;
       const options: QueryOptions = { rowLimit, timeoutMs };
+      // Capture the notifier so the defensive profile read can warn the user.
+      warnProfile = (message): void => ctx.ui.notify(message, "warning");
 
       if (op === "connections") {
         let config: Config;
@@ -911,11 +939,18 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
         } catch (error) {
           return fail(error instanceof ConfigError ? error.message : String(error));
         }
+        // Honour the profile allowlist / fail-closed disable in the listing too,
+        // so the agent is never shown a connection it cannot actually use.
+        const settings = readMysqlSettings(config, warnProfile);
+        if (!settings.ok) return fail(settings.reason);
+        const allowlist = settings.settings.connections;
         const rows = Object.entries(config.connections ?? {})
           .map(([n, c]) => ({ name: n, env: envOf(n), host: c.host, schema: c.schema }))
           .filter((r) => r.env !== undefined)
           // Prod is not advertised unless it is currently unlocked.
-          .filter((r) => r.env !== "prod" || grants.has(r.name));
+          .filter((r) => r.env !== "prod" || grants.has(r.name))
+          // A profile allowlist, when set, hides connections outside it.
+          .filter((r) => allowlist === undefined || allowlist.includes(r.name));
         if (rows.length === 0) return ok("No usable connections. A human can add one from /mysql.");
         return ok(JSON.stringify(rows, null, 2));
       }
@@ -972,6 +1007,9 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
     description: "Manage MySQL connections — add, test, inspect, unlock prod",
     async handler(_args: string, ctx): Promise<void> {
       const c = ctx as unknown as CommandCtx;
+      // Capture the notifier so a defensive profile read reached from this
+      // human-facing flow (e.g. test-connection) can also warn (T-274).
+      warnProfile = (message): void => c.ui.notify(message, "warning");
       // No interactive UI (ssh, headless, RPC): show state, change nothing.
       // Every mutation below needs a human at a dialog, which is the whole point.
       if (!c.hasUI) {

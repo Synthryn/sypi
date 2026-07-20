@@ -12,8 +12,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createHarness } from "../../test/harness.ts";
+import { readProfile, resetExtConfigWarnings } from "../../core/index.ts";
 import type { Config, Connection } from "./config.ts";
-import { policyFor, readConfig } from "./config.ts";
+import { policyFor, readConfig, readMysqlSettings, resetMysqlProfileWarnings } from "./config.ts";
 import type { CredentialStore } from "./credentials.ts";
 import type { QueryResult, Runner } from "./db.ts";
 import { clampRowLimit, clampTimeout } from "./db.ts";
@@ -968,6 +969,15 @@ function seedConfig(config: Config): void {
 /** Path of the config the harness is currently pointed at. */
 function seededPath(): string {
   return join(process.env["PI_CODING_AGENT_DIR"] ?? "", "jardopi", "mysql.json");
+}
+
+/** Seed a `personal` profile carrying the given `mysql` block into the harness's
+ * temp PI_CODING_AGENT_DIR (T-274). The block is written verbatim so a test can
+ * feed a malformed value to exercise the fail-closed path. */
+function seedProfile(mysql: unknown): void {
+  const dir = join(process.env["PI_CODING_AGENT_DIR"] ?? "", "jardopi", "profiles");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "personal.json"), JSON.stringify({ mysql }));
 }
 
 /**
@@ -2589,5 +2599,190 @@ describe("/mysql key directory", () => {
     h.queueCustom({ kind: "done" } satisfies MysqlAction);
     await h.runCommand("mysql", "");
     expect(JSON.parse(readFileSync(seededPath(), "utf8")).keyDir).toBeUndefined();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Profile-first settings (T-274): cost budget + connection allowlist read from
+// `profile.mysql`, with mysql.json as the fallback. A malformed block fails
+// closed — DB access disabled + warn — without invalidating the whole profile.
+// Passwords are never in the profile (they stay in the fake keyring store here).
+// ---------------------------------------------------------------------------
+describe("profile.mysql settings (T-274)", () => {
+  const base: Config = {
+    connections: {
+      "dev-a": { host: "a-dev.example.com", port: 3306, user: "u", schema: "a" },
+      "dev-b": { host: "b-dev.example.com", port: 3306, user: "u", schema: "b" },
+    },
+  };
+
+  beforeEach(() => {
+    resetMysqlProfileWarnings();
+    resetExtConfigWarnings();
+  });
+
+  it("honours costBudgetRows from the profile (over-budget query refused pre-run)", async () => {
+    const ran: string[] = [];
+    const h = setup({
+      config: base,
+      store: fakeStore({ "dev-a": "pw" }),
+      runner: costRunner([{ table: "a", type: "ALL", rows: 250000 }], ran),
+    });
+    seedProfile({ costBudgetRows: 100 });
+    const r = await h.callTool("mysql", { op: "query", conn: "dev-a", sql: "SELECT * FROM a" });
+    expect(r.isError).toBe(true);
+    expect(r.content?.[0]?.text).toMatch(/Cost budget exceeded/);
+    expect(ran).toEqual(["EXPLAIN SELECT * FROM a"]);
+  });
+
+  it("profile costBudgetRows overrides the mysql.json value", async () => {
+    const ran: string[] = [];
+    const h = setup({
+      config: { ...base, costBudgetRows: 10_000_000 },
+      store: fakeStore({ "dev-a": "pw" }),
+      runner: costRunner([{ table: "a", type: "ALL", rows: 5000 }], ran),
+    });
+    seedProfile({ costBudgetRows: 100 });
+    const r = await h.callTool("mysql", { op: "query", conn: "dev-a", sql: "SELECT * FROM a" });
+    expect(r.isError).toBe(true);
+    expect(r.content?.[0]?.text).toMatch(/Cost budget exceeded/);
+  });
+
+  it("falls back to the mysql.json budget when the profile block omits it", async () => {
+    const ran: string[] = [];
+    const h = setup({
+      config: { ...base, costBudgetRows: 100 },
+      store: fakeStore({ "dev-a": "pw" }),
+      runner: costRunner([{ table: "a", type: "ALL", rows: 250000 }], ran),
+    });
+    seedProfile({ connections: ["dev-a"] }); // present block, no costBudgetRows
+    const r = await h.callTool("mysql", { op: "query", conn: "dev-a", sql: "SELECT * FROM a" });
+    expect(r.isError).toBe(true);
+    expect(r.content?.[0]?.text).toMatch(/Cost budget exceeded/);
+  });
+
+  it("enforces the profile connection allowlist: a connection outside it is refused", async () => {
+    const h = setup({ config: base, store: fakeStore({ "dev-a": "pw", "dev-b": "pw" }) });
+    seedProfile({ connections: ["dev-a"] });
+    const denied = await h.callTool("mysql", { op: "query", conn: "dev-b", sql: "SELECT 1" });
+    expect(denied.isError).toBe(true);
+    expect(denied.content?.[0]?.text).toMatch(/not in the profile's MySQL connection allowlist/);
+    expect(h.ran).toEqual([]); // never reached the runner
+  });
+
+  it("allows a connection named in the profile allowlist", async () => {
+    const h = setup({ config: base, store: fakeStore({ "dev-a": "pw" }) });
+    seedProfile({ connections: ["dev-a"] });
+    const r = await h.callTool("mysql", { op: "query", conn: "dev-a", sql: "SELECT 1" });
+    expect(r.isError).toBeUndefined();
+    expect(h.ran).toEqual(["SELECT 1"]);
+  });
+
+  it("op:connections lists only allowlisted connections", async () => {
+    const h = setup({ config: base, store: fakeStore({ "dev-a": "pw", "dev-b": "pw" }) });
+    seedProfile({ connections: ["dev-a"] });
+    const text = (await h.callTool("mysql", { op: "connections" })).content?.[0]?.text ?? "";
+    expect(text).toContain("dev-a");
+    expect(text).not.toContain("dev-b");
+  });
+
+  it("an empty allowlist permits no connection", async () => {
+    const h = setup({ config: base, store: fakeStore({ "dev-a": "pw" }) });
+    seedProfile({ connections: [] });
+    const r = await h.callTool("mysql", { op: "query", conn: "dev-a", sql: "SELECT 1" });
+    expect(r.isError).toBe(true);
+    expect(h.ran).toEqual([]);
+  });
+
+  it("no profile block: mysql.json remains the source, every connection usable", async () => {
+    const h = setup({ config: base, store: fakeStore({ "dev-a": "pw", "dev-b": "pw" }) });
+    // No seedProfile — pure migration-source behaviour.
+    const a = await h.callTool("mysql", { op: "query", conn: "dev-a", sql: "SELECT 1" });
+    const b = await h.callTool("mysql", { op: "query", conn: "dev-b", sql: "SELECT 1" });
+    expect(a.isError).toBeUndefined();
+    expect(b.isError).toBeUndefined();
+  });
+
+  it("disables DB access and warns when profile.mysql is not an object (fail-closed)", async () => {
+    const h = setup({ config: base, store: fakeStore({ "dev-a": "pw" }) });
+    seedProfile("garbage");
+    const r = await h.callTool("mysql", { op: "query", conn: "dev-a", sql: "SELECT 1" });
+    expect(r.isError).toBe(true);
+    expect(r.content?.[0]?.text).toMatch(/refusing all connections/);
+    expect(h.ran).toEqual([]);
+    expect(h.notifications.some((n) => n.level === "warning" && /mysql/i.test(n.message))).toBe(
+      true,
+    );
+  });
+
+  it("disables DB access and warns on a bad connections value (fail-closed, never fail-open)", async () => {
+    const h = setup({ config: base, store: fakeStore({ "dev-a": "pw" }) });
+    seedProfile({ connections: "dev-a" }); // a string, not string[]
+    const r = await h.callTool("mysql", { op: "query", conn: "dev-a", sql: "SELECT 1" });
+    expect(r.isError).toBe(true);
+    expect(h.ran).toEqual([]);
+    expect(
+      h.notifications.some((n) => n.level === "warning" && /connections/.test(n.message)),
+    ).toBe(true);
+  });
+
+  it("disables DB access and warns on a bad costBudgetRows value", async () => {
+    const h = setup({ config: base, store: fakeStore({ "dev-a": "pw" }) });
+    seedProfile({ costBudgetRows: "lots" });
+    const r = await h.callTool("mysql", { op: "query", conn: "dev-a", sql: "SELECT 1" });
+    expect(r.isError).toBe(true);
+    expect(h.ran).toEqual([]);
+    expect(
+      h.notifications.some((n) => n.level === "warning" && /costBudgetRows/.test(n.message)),
+    ).toBe(true);
+  });
+
+  it("op:connections is also disabled when the block is malformed", async () => {
+    const h = setup({ config: base, store: fakeStore({ "dev-a": "pw" }) });
+    seedProfile({ connections: 42 });
+    const r = await h.callTool("mysql", { op: "connections" });
+    expect(r.isError).toBe(true);
+    expect(r.content?.[0]?.text).toMatch(/refusing all connections/);
+  });
+
+  it("a malformed mysql block does not invalidate the rest of the profile", () => {
+    setup({ config: base, store: fakeStore({ "dev-a": "pw" }) });
+    seedProfile({ connections: 42 });
+    // The profile still parses (the malformed block is an unvalidated extra key)...
+    expect(readProfile("personal")).toBeDefined();
+    // ...but reading its mysql settings fails closed.
+    expect(readMysqlSettings(base).ok).toBe(false);
+  });
+
+  it("still refuses writes under a valid profile (read-only preserved)", async () => {
+    const h = setup({ config: base, store: fakeStore({ "dev-a": "pw" }) });
+    seedProfile({ connections: ["dev-a"], costBudgetRows: 0 });
+    const r = await h.callTool("mysql", {
+      op: "query",
+      conn: "dev-a",
+      sql: "DELETE FROM a WHERE id = 1",
+    });
+    expect(r.isError).toBe(true);
+    expect(h.ran).toEqual([]);
+  });
+
+  it("still refuses a stacked/version-comment bypass under a valid profile", async () => {
+    const h = setup({ config: base, store: fakeStore({ "dev-a": "pw" }) });
+    seedProfile({ connections: ["dev-a"] });
+    const r = await h.callTool("mysql", {
+      op: "query",
+      conn: "dev-a",
+      sql: "SELECT 1 /*!32302 ; DROP TABLE a */",
+    });
+    expect(r.isError).toBe(true);
+    expect(h.ran).toEqual([]);
+  });
+
+  it("warns only once per session for a persistently malformed block", async () => {
+    const h = setup({ config: base, store: fakeStore({ "dev-a": "pw" }) });
+    seedProfile("garbage");
+    await h.callTool("mysql", { op: "query", conn: "dev-a", sql: "SELECT 1" });
+    await h.callTool("mysql", { op: "query", conn: "dev-a", sql: "SELECT 1" });
+    expect(h.notifications.filter((n) => n.level === "warning").length).toBe(1);
   });
 });
