@@ -1,8 +1,8 @@
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
-import { deviceLogin, refreshTokens } from "../../core/index.ts";
+import { afterEach, describe, expect, it } from "vitest";
+import { deviceLogin, refreshTokens, resetExtConfigWarnings } from "../../core/index.ts";
 import { createHarness } from "../../test/harness.ts";
 import extension, {
   buildKimiOAuth,
@@ -19,9 +19,17 @@ import extension, {
   kimiIdentityHeaders,
   kimiThinking,
   readKimiCliSession,
+  resolveKimiHome,
   withKimiIdentity,
   type KimiIdentity,
 } from "./index.ts";
+
+/** Write a `providers` block into the harness home's active ("personal") profile. */
+function writeProvidersProfile(home: string, providers: Record<string, unknown>): void {
+  const dir = join(home, "jardopi", "profiles");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "personal.json"), JSON.stringify({ providers }), "utf8");
+}
 
 interface ScriptedResponse {
   status: number;
@@ -82,6 +90,10 @@ function writeCliSession(home: string, session: Record<string, unknown>): string
 }
 
 describe("jardopi-kimi-oauth", () => {
+  afterEach(() => {
+    delete process.env["KIMI_CODE_HOME"];
+  });
+
   it("pins endpoints to official Kimi hosts and never presents jardopi", () => {
     expect(KIMI_DEVICE_AUTH_URL.startsWith("https://auth.kimi.com/")).toBe(true);
     expect(KIMI_TOKEN_URL.startsWith("https://auth.kimi.com/")).toBe(true);
@@ -326,6 +338,41 @@ describe("jardopi-kimi-oauth", () => {
       expect(model.reasoning).toBe(true);
       expect(model.thinkingLevelMap).toBeDefined();
     }
+  });
+
+  it("resolves the CLI home from the profile, with the env as an override", () => {
+    const h = createHarness();
+    const fallback = join(homedir(), ".kimi-code");
+    // No profile, no env → the default ~/.kimi-code.
+    expect(resolveKimiHome()).toBe(fallback);
+    // A profile home is honored as the base (trimmed).
+    writeProvidersProfile(h.home, { kimi: { home: "  /tmp/profile-kimi  " } });
+    expect(resolveKimiHome()).toBe("/tmp/profile-kimi");
+    // The env var overrides the profile base when set.
+    process.env["KIMI_CODE_HOME"] = "/tmp/env-kimi";
+    expect(resolveKimiHome()).toBe("/tmp/env-kimi");
+  });
+
+  it("warns and falls back to the default home on a mistyped home", () => {
+    const h = createHarness();
+    resetExtConfigWarnings();
+    writeProvidersProfile(h.home, { kimi: { home: 99 } });
+    const warned: string[] = [];
+    expect(resolveKimiHome(undefined, (message) => warned.push(message))).toBe(
+      join(homedir(), ".kimi-code"),
+    );
+    expect(warned).toHaveLength(1);
+    expect(warned[0]).toContain("providers.kimi.home");
+  });
+
+  it("surfaces a mistyped home to the user once at session start", async () => {
+    const h = createHarness();
+    resetExtConfigWarnings();
+    writeProvidersProfile(h.home, { kimi: { home: 99 } });
+    await h.load(extension);
+    await h.emit("session_start", {});
+    const warning = h.notifications.find((n) => n.message.includes("providers.kimi.home"));
+    expect(warning?.level).toBe("warning");
   });
 
   it("loads as an extension without throwing", async () => {

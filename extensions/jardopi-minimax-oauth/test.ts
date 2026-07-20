@@ -1,4 +1,7 @@
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { resetExtConfigWarnings } from "../../core/index.ts";
 import { createHarness } from "../../test/harness.ts";
 import extension, {
   buildMinimaxModels,
@@ -8,10 +11,18 @@ import extension, {
   MINIMAX_OAUTH_SCOPE,
   normalizeExpires,
   resolveApiBaseUrl,
+  resolveMinimaxHost,
   resolveRegion,
   stripOauthPrefix,
   tokenUrl,
 } from "./index.ts";
+
+/** Write a `providers` block into the harness home's active ("personal") profile. */
+function writeProvidersProfile(home: string, providers: Record<string, unknown>): void {
+  const dir = join(home, "jardopi", "profiles");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "personal.json"), JSON.stringify({ providers }), "utf8");
+}
 
 interface SeenRequest {
   url: string;
@@ -73,12 +84,46 @@ describe("jardopi-minimax-oauth", () => {
     expect(MINIMAX_OAUTH_SCOPE).toBe("group_id profile model.completion");
   });
 
-  it("resolves region and OpenAI-compatible base URL from MINIMAX_API_HOST", () => {
-    expect(resolveRegion()).toBe("global");
-    expect(resolveApiBaseUrl("global")).toBe("https://api.minimax.io/v1");
-    process.env["MINIMAX_API_HOST"] = "https://api.minimaxi.com";
-    expect(resolveRegion()).toBe("cn");
-    expect(resolveApiBaseUrl(resolveRegion())).toBe("https://api.minimaxi.com/v1");
+  it("derives region and OpenAI-compatible base URL from the resolved host", () => {
+    // Empty host → global region defaults.
+    expect(resolveRegion("")).toBe("global");
+    expect(resolveApiBaseUrl("")).toBe("https://api.minimax.io/v1");
+    // A CN host selects the cn region and is used verbatim (trailing slash trimmed).
+    expect(resolveRegion("https://api.minimaxi.com")).toBe("cn");
+    expect(resolveApiBaseUrl("https://api.minimaxi.com/")).toBe("https://api.minimaxi.com/v1");
+  });
+
+  it("resolves the API host from the profile, with the env as an override", () => {
+    const h = createHarness();
+    // No profile, no env → region defaults (empty host).
+    expect(resolveMinimaxHost()).toBe("");
+    // A profile host is honored as the base and selects the region.
+    writeProvidersProfile(h.home, { minimax: { host: "https://api.minimaxi.com" } });
+    expect(resolveMinimaxHost()).toBe("https://api.minimaxi.com");
+    expect(resolveRegion(resolveMinimaxHost())).toBe("cn");
+    // The env var overrides the profile base when set.
+    process.env["MINIMAX_API_HOST"] = "https://api.minimax.io";
+    expect(resolveMinimaxHost()).toBe("https://api.minimax.io");
+  });
+
+  it("warns and falls back to the region default on a mistyped host", () => {
+    const h = createHarness();
+    resetExtConfigWarnings();
+    writeProvidersProfile(h.home, { minimax: { host: 42 } });
+    const warned: string[] = [];
+    expect(resolveMinimaxHost(undefined, (message) => warned.push(message))).toBe("");
+    expect(warned).toHaveLength(1);
+    expect(warned[0]).toContain("providers.minimax.host");
+  });
+
+  it("surfaces a mistyped host to the user once at session start", async () => {
+    const h = createHarness();
+    resetExtConfigWarnings();
+    writeProvidersProfile(h.home, { minimax: { host: 42 } });
+    await h.load(extension);
+    await h.emit("session_start", {});
+    const warning = h.notifications.find((n) => n.message.includes("providers.minimax.host"));
+    expect(warning?.level).toBe("warning");
   });
 
   it("normalizes expired_in across relative seconds, epoch seconds, and epoch ms", () => {

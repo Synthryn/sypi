@@ -10,13 +10,21 @@
  * `extensions/minimax/oauth.ts`) is a PKCE + user_code grant, not plain
  * RFC-8628, so it is implemented here rather than on core/oauth-device.
  * Identity is the official Coding Plan client id — never `jardopi` (L6);
- * endpoints are host-pinned to MiniMax's own domains. `MINIMAX_API_KEY` stays
- * as fallback (with an accidental `oauth:` prefix stripped); `MINIMAX_API_HOST`
- * selects the CN region (`api.minimaxi.com`).
+ * endpoints are host-pinned to MiniMax's own domains. The API host comes from
+ * `profile.providers.minimax.host` (region-selecting; empty = region default),
+ * with the legacy `MINIMAX_API_HOST` env as an override. `MINIMAX_API_KEY` stays
+ * as the secret fallback (with an accidental `oauth:` prefix stripped) and, like
+ * the OAuth tokens, is never read from the profile.
  */
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { OAuthError, type OAuthTokens } from "../../core/index.ts";
+import {
+  activeProfile,
+  OAuthError,
+  readExtConfig,
+  readProfile,
+  type OAuthTokens,
+} from "../../core/index.ts";
 
 export type MinimaxRegion = "global" | "cn";
 
@@ -50,20 +58,45 @@ export function tokenUrl(region: MinimaxRegion): string {
   return `${MINIMAX_OAUTH_HOSTS[region]}/oauth2/token`;
 }
 
-/** CN when MINIMAX_API_HOST points at api.minimaxi.com; global otherwise. */
-export function resolveRegion(): MinimaxRegion {
-  const host = process.env["MINIMAX_API_HOST"];
-  return host !== undefined && host.includes("minimaxi.com") ? "cn" : "global";
+/** CN when the resolved host points at minimaxi.com; global otherwise. */
+export function resolveRegion(host: string): MinimaxRegion {
+  return host.includes("minimaxi.com") ? "cn" : "global";
 }
 
-/** OpenAI-compatible chat base URL: MINIMAX_API_HOST override or region default, + /v1. */
-export function resolveApiBaseUrl(region: MinimaxRegion): string {
+/** OpenAI-compatible chat base URL for a resolved host ("" = region default), + /v1. */
+export function resolveApiBaseUrl(host: string): string {
+  const base = host !== "" ? host.replace(/\/+$/, "") : MINIMAX_API_HOSTS[resolveRegion(host)];
+  return `${base}/v1`;
+}
+
+/** Non-secret minimax provider config, folded into `profile.providers.minimax` (T-272). */
+export interface MinimaxProviderConfig {
+  /** API host base (region-selecting); env `MINIMAX_API_HOST` overrides. "" = region default. */
+  host: string;
+}
+
+/**
+ * Resolve the effective MiniMax API host: `profile.providers.minimax.host` is
+ * the base (empty = region default), and `MINIMAX_API_HOST` overrides it. A
+ * present-but-malformed profile value falls back to the default AND fires
+ * `onBadKey` once, so a mistyped setting is surfaced rather than swallowed.
+ */
+export function resolveMinimaxHost(
+  cwd?: string,
+  onBadKey?: (message: string, key: string) => void,
+): string {
+  const profile = readProfile(activeProfile(cwd)) as unknown as
+    | { providers?: Record<string, unknown> }
+    | undefined;
+  const block = profile?.providers?.["minimax"];
+  const base = readExtConfig<MinimaxProviderConfig>(
+    block,
+    { host: (raw) => (typeof raw === "string" ? raw : undefined) },
+    { host: "" },
+    { scope: "providers.minimax", ...(onBadKey !== undefined ? { onBadKey } : {}) },
+  ).host;
   const override = process.env["MINIMAX_API_HOST"];
-  const host =
-    override !== undefined && override !== ""
-      ? override.replace(/\/+$/, "")
-      : MINIMAX_API_HOSTS[region];
-  return `${host}/v1`;
+  return override !== undefined && override !== "" ? override : base;
 }
 
 /** sinamtz safeguard: a stored key accidentally saved as `oauth:...` 401s raw. */
@@ -354,8 +387,15 @@ export function buildMinimaxModels(baseUrl: string): MinimaxModel[] {
 }
 
 export default function (pi: ExtensionAPI): void {
-  const region = resolveRegion();
-  const baseUrl = resolveApiBaseUrl(region);
+  // Config is resolved at load (registerProvider is synchronous). A mistyped
+  // profile value is captured here and surfaced once at session start, where a
+  // `ctx.ui` exists to notify the user.
+  const warnings: string[] = [];
+  const host = resolveMinimaxHost(undefined, (message) => {
+    warnings.push(message);
+  });
+  const region = resolveRegion(host);
+  const baseUrl = resolveApiBaseUrl(host);
   const oauth = buildMinimaxOAuth({ region, clientId: MINIMAX_CLIENT_ID });
   const envKey = process.env["MINIMAX_API_KEY"];
   // Re-register Pi's `minimax` provider: `models` replaces the native
@@ -372,4 +412,9 @@ export default function (pi: ExtensionAPI): void {
     oauth,
   } as unknown as Parameters<ExtensionAPI["registerProvider"]>[1];
   pi.registerProvider("minimax", config);
+  if (warnings.length > 0) {
+    pi.on("session_start", (_event, ctx) => {
+      for (const message of warnings) ctx.ui.notify(message, "warning");
+    });
+  }
 }

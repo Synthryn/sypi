@@ -29,7 +29,15 @@ import { randomBytes } from "node:crypto";
 import { chmodSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir, hostname, machine, release } from "node:os";
 import { join } from "node:path";
-import { deviceLogin, refreshTokens, stateDir, type OAuthTokens } from "../../core/index.ts";
+import {
+  activeProfile,
+  deviceLogin,
+  readExtConfig,
+  readProfile,
+  refreshTokens,
+  stateDir,
+  type OAuthTokens,
+} from "../../core/index.ts";
 
 /** Host-pinned to the official Kimi domains. Not overridable. */
 export const KIMI_DEVICE_AUTH_URL = "https://auth.kimi.com/api/oauth/device_authorization";
@@ -108,10 +116,45 @@ export function asciiHeaderValue(value: string, fallback = "unknown"): string {
   return cleaned === "" ? fallback : cleaned;
 }
 
-/** The official CLI's home (`$KIMI_CODE_HOME` or `~/.kimi-code`) — read-only. */
-export function kimiCodeHome(): string {
+/** Non-secret kimi provider config, folded into `profile.providers.kimi` (T-272). */
+export interface KimiProviderConfig {
+  /** Official Kimi Code CLI home for read-only session reuse; env `KIMI_CODE_HOME` overrides. */
+  home: string;
+}
+
+/** Default official-CLI home when neither profile nor env sets one. */
+function defaultKimiCodeHome(): string {
+  return join(homedir(), ".kimi-code");
+}
+
+/**
+ * Resolve the official CLI's home: `profile.providers.kimi.home` is the base
+ * (default `~/.kimi-code`) and `KIMI_CODE_HOME` overrides it. A present-but-bad
+ * profile value falls back to the default AND fires `onBadKey` once, so a
+ * mistyped setting is surfaced rather than silently ignored. Read-only — the
+ * official CLI's files are never written.
+ */
+export function resolveKimiHome(
+  cwd?: string,
+  onBadKey?: (message: string, key: string) => void,
+): string {
+  const profile = readProfile(activeProfile(cwd)) as unknown as
+    | { providers?: Record<string, unknown> }
+    | undefined;
+  const block = profile?.providers?.["kimi"];
+  const base = readExtConfig<KimiProviderConfig>(
+    block,
+    { home: (raw) => (typeof raw === "string" && raw.trim() !== "" ? raw.trim() : undefined) },
+    { home: defaultKimiCodeHome() },
+    { scope: "providers.kimi", ...(onBadKey !== undefined ? { onBadKey } : {}) },
+  ).home;
   const override = process.env["KIMI_CODE_HOME"]?.trim();
-  return override !== undefined && override !== "" ? override : join(homedir(), ".kimi-code");
+  return override !== undefined && override !== "" ? override : base;
+}
+
+/** The official CLI's home (profile `providers.kimi.home` / `$KIMI_CODE_HOME` / `~/.kimi-code`), read-only. */
+export function kimiCodeHome(): string {
+  return resolveKimiHome();
 }
 
 function readTrimmedFile(path: string): string | undefined {
@@ -479,7 +522,14 @@ export const KIMI_MODELS = [
 ];
 
 export default function (pi: ExtensionAPI): void {
-  const oauth = buildKimiOAuth({ deviceLogin, refreshTokens });
+  // Config is resolved at load (registerProvider is synchronous). A mistyped
+  // profile value is captured here and surfaced once at session start, where a
+  // `ctx.ui` exists to notify the user.
+  const warnings: string[] = [];
+  const home = resolveKimiHome(undefined, (message) => {
+    warnings.push(message);
+  });
+  const oauth = buildKimiOAuth({ deviceLogin, refreshTokens, kimiCodeHome: home });
   const streamSimple = buildStreamSimpleKimi({ delegate: openAICompletionsApi().streamSimple });
   // Re-register Pi's kimi-coding provider on the OpenAI-compatible endpoint
   // with OAuth attached; `$KIMI_API_KEY` remains the non-subscription fallback.
@@ -497,4 +547,9 @@ export default function (pi: ExtensionAPI): void {
     oauth,
   } as unknown as Parameters<ExtensionAPI["registerProvider"]>[1];
   pi.registerProvider(PROVIDER_ID, config);
+  if (warnings.length > 0) {
+    pi.on("session_start", (_event, ctx) => {
+      for (const message of warnings) ctx.ui.notify(message, "warning");
+    });
+  }
 }

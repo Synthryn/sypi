@@ -3,13 +3,22 @@
  *
  * Pi's `xai` provider is API-key only. This adds an RFC-8628 device-code login
  * (built on core/oauth-device) so Grok runs on the subscription instead of an
- * API key. Endpoints are host-pinned to `*.x.ai`; the client id is overridable
- * via `XAI_OAUTH_CLIENT_ID`. Identity is `grok-cli/*` if a UA is needed — never
- * `jardopi` (L6). Prints the code + URL through the /login callbacks so it works
- * over SSH/headless.
+ * API key. Endpoints are host-pinned to `*.x.ai`; the client id comes from
+ * `profile.providers.xai.clientId` (default `grok-cli`), with the legacy
+ * `XAI_OAUTH_CLIENT_ID` env as an override. Identity is `grok-cli/*` if a UA is
+ * needed — never `jardopi` (L6). Prints the code + URL through the /login
+ * callbacks so it works over SSH/headless. Secrets (the OAuth tokens) live in
+ * Pi's auth store, never the profile.
  */
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { deviceLogin, refreshTokens, type OAuthTokens } from "../../core/index.ts";
+import {
+  activeProfile,
+  deviceLogin,
+  readExtConfig,
+  readProfile,
+  refreshTokens,
+  type OAuthTokens,
+} from "../../core/index.ts";
 
 /** Host-pinned to *.x.ai. Overridable only within that host for safety. */
 export const XAI_DEVICE_AUTH_URL = "https://accounts.x.ai/oauth2/device/code";
@@ -38,9 +47,41 @@ export interface OAuthDeps {
   now?: () => number;
 }
 
-export function resolveClientId(): string {
+/** Non-secret xai provider config, folded into `profile.providers.xai` (T-272). */
+export interface XaiProviderConfig {
+  /** OAuth client id presented to x.ai; env `XAI_OAUTH_CLIENT_ID` overrides it. */
+  clientId: string;
+}
+
+/**
+ * Read `providers.xai` off the active profile, defensively. A present-but-bad
+ * value falls back to the default AND fires `onBadKey` once, so a mistyped
+ * setting is surfaced to the user instead of silently ignored.
+ */
+export function readXaiConfig(
+  cwd?: string,
+  onBadKey?: (message: string, key: string) => void,
+): XaiProviderConfig {
+  const profile = readProfile(activeProfile(cwd)) as unknown as
+    | { providers?: Record<string, unknown> }
+    | undefined;
+  const block = profile?.providers?.["xai"];
+  return readExtConfig<XaiProviderConfig>(
+    block,
+    { clientId: (raw) => (typeof raw === "string" && raw !== "" ? raw : undefined) },
+    { clientId: DEFAULT_CLIENT_ID },
+    { scope: "providers.xai", ...(onBadKey !== undefined ? { onBadKey } : {}) },
+  );
+}
+
+/** Client id: profile `providers.xai.clientId` is the base; `XAI_OAUTH_CLIENT_ID` overrides. */
+export function resolveClientId(
+  cwd?: string,
+  onBadKey?: (message: string, key: string) => void,
+): string {
+  const base = readXaiConfig(cwd, onBadKey).clientId;
   const override = process.env["XAI_OAUTH_CLIENT_ID"];
-  return override !== undefined && override !== "" ? override : DEFAULT_CLIENT_ID;
+  return override !== undefined && override !== "" ? override : base;
 }
 
 function toCredentials(tokens: OAuthTokens): OAuthCredentialsLike {
@@ -97,7 +138,14 @@ export function buildXaiOAuth(deps: OAuthDeps): {
 }
 
 export default function (pi: ExtensionAPI): void {
-  const oauth = buildXaiOAuth({ deviceLogin, refreshTokens, clientId: resolveClientId() });
+  // Config is resolved at load (registerProvider is synchronous). A mistyped
+  // profile value is captured here and surfaced once at session start, where a
+  // `ctx.ui` exists to notify the user.
+  const warnings: string[] = [];
+  const clientId = resolveClientId(undefined, (message) => {
+    warnings.push(message);
+  });
+  const oauth = buildXaiOAuth({ deviceLogin, refreshTokens, clientId });
   // Attach OAuth (and a first-party UA) to the existing xai provider, keeping
   // its built-in models. registerProvider merges onto the existing provider.
   // Double-cast: our OAuth credential shape is structurally compatible with the
@@ -106,4 +154,9 @@ export default function (pi: ExtensionAPI): void {
     ExtensionAPI["registerProvider"]
   >[1];
   pi.registerProvider("xai", config);
+  if (warnings.length > 0) {
+    pi.on("session_start", (_event, ctx) => {
+      for (const message of warnings) ctx.ui.notify(message, "warning");
+    });
+  }
 }

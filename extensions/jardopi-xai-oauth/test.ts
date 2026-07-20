@@ -1,4 +1,7 @@
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { resetExtConfigWarnings } from "../../core/index.ts";
 import { createHarness } from "../../test/harness.ts";
 import extension, {
   buildXaiOAuth,
@@ -8,6 +11,13 @@ import extension, {
   XAI_DEVICE_AUTH_URL,
   XAI_TOKEN_URL,
 } from "./index.ts";
+
+/** Write a `providers` block into the harness home's active ("personal") profile. */
+function writeProvidersProfile(home: string, providers: Record<string, unknown>): void {
+  const dir = join(home, "jardopi", "profiles");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "personal.json"), JSON.stringify({ providers }), "utf8");
+}
 
 interface ScriptedResponse {
   status: number;
@@ -48,10 +58,36 @@ describe("jardopi-xai-oauth", () => {
     expect(GROK_USER_AGENT).not.toContain("jardopi");
   });
 
-  it("resolves the client id, honoring the env override", () => {
+  it("resolves the client id from the profile, with the env as an override", () => {
+    const h = createHarness();
+    // No profile, no env → the built-in default.
     expect(resolveClientId()).toBe(DEFAULT_CLIENT_ID);
-    process.env["XAI_OAUTH_CLIENT_ID"] = "custom-id";
-    expect(resolveClientId()).toBe("custom-id");
+    // A profile value is honored as the base.
+    writeProvidersProfile(h.home, { xai: { clientId: "profile-id" } });
+    expect(resolveClientId()).toBe("profile-id");
+    // The env var overrides the profile base when set.
+    process.env["XAI_OAUTH_CLIENT_ID"] = "env-id";
+    expect(resolveClientId()).toBe("env-id");
+  });
+
+  it("warns and falls back to the default on a mistyped clientId", () => {
+    const h = createHarness();
+    resetExtConfigWarnings();
+    writeProvidersProfile(h.home, { xai: { clientId: 123 } });
+    const warned: string[] = [];
+    expect(resolveClientId(undefined, (message) => warned.push(message))).toBe(DEFAULT_CLIENT_ID);
+    expect(warned).toHaveLength(1);
+    expect(warned[0]).toContain("providers.xai.clientId");
+  });
+
+  it("surfaces a mistyped clientId to the user once at session start", async () => {
+    const h = createHarness();
+    resetExtConfigWarnings();
+    writeProvidersProfile(h.home, { xai: { clientId: 123 } });
+    await h.load(extension);
+    await h.emit("session_start", {});
+    const warning = h.notifications.find((n) => n.message.includes("providers.xai.clientId"));
+    expect(warning?.level).toBe("warning");
   });
 
   it("runs the device-code login and surfaces the code + URL", async () => {
