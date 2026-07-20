@@ -18,7 +18,7 @@ import { authPath } from "../../core/index.ts";
 import type { EffortLevel, FallbackStep } from "./agentdefs.ts";
 
 /** Availability states. `engine-unavailable` ≠ `not-authed` (see header);
- * `cooling-down` = authed but runtime-exhausted (quota/429, T-181). */
+ * `cooling-down` = authed but runtime-exhausted (quota/429). */
 export type AuthState = "authed" | "not-authed" | "engine-unavailable" | "cooling-down";
 
 export type RoutingPolicy = "openrouter-last" | "openrouter-direct";
@@ -97,7 +97,7 @@ const COOLDOWN_MAX_MS = 60 * 60_000;
 
 /**
  * Session-scoped registry of providers observed runtime-exhausted (quota /
- * rate-limit failures from child runs, T-181). A noted provider is walked past
+ * rate-limit failures from child runs). A noted provider is walked past
  * — with the distinct `cooling-down` reason — until its TTL expires: 5 minutes
  * on the first strike, doubling per repeat up to 60 minutes. Keys are provider
  * ids (an exhausted window is a provider-wide condition, not per-model).
@@ -124,7 +124,7 @@ export function createCooldownRegistry(clock: () => number = () => Date.now()): 
 
 /**
  * Does a child's failure text look like quota/rate-limit exhaustion?
- * Matched against the captured failure reason (exit + stderr tail, T-178).
+ * Matched against the captured failure reason (exit + stderr tail).
  */
 export function isExhaustionSignal(text: string): boolean {
   const lower = text.toLowerCase();
@@ -184,7 +184,7 @@ export function decayEffort(effort: EffortLevel, positions: number): EffortLevel
  * exhausted — subs before money; `openrouter-direct` (work) keeps the given
  * order. Returns undefined when nothing is available.
  *
- * Effort-decay (T-182, rule 3): a chosen step that FELL below the walked
+ * Effort-decay (rule 3): a chosen step that FELL below the walked
  * order's first position has its explicit effort dropped one ladder level per
  * position fallen (max→xhigh→high→medium→low, floor low) — fallback providers
  * absorb overflow, so don't compound their quota drain. A step with no

@@ -2,14 +2,14 @@
  * jardopi-subagents/roster — default roster, presets, routing policy, alias
  * resolution, reviewer rule, and the shared per-profile store.
  *
- * Aliases (resolved from first-party vendor docs, see T-059):
+ * Aliases (resolved from first-party vendor docs):
  *   Terra / Sol / Luna = OpenAI GPT-5.6 tiers (`gpt-5.6-terra|sol|luna`),
  *   reachable via the ChatGPT/Codex subscription (Pi provider `openai-codex`);
  *   Fable 5 = Anthropic `claude-fable-5` (API-only).
  * Two presets ship: `personal` (default; roster table, OpenRouter-last) and
  * `work` (OpenRouter DeepSeek v4 Flash, v4 Pro for hard-tier roles,
  * OpenRouter-direct). Everything is editable configuration persisted per
- * profile in `~/.pi/agent/jardopi/subagents.json` (T-031 store pattern; L3 —
+ * profile in `~/.pi/agent/jardopi/subagents.json` (the per-extension store pattern; L3 —
  * its own file, never models.json, never a repo).
  */
 import { readFileSync } from "node:fs";
@@ -47,7 +47,7 @@ import {
   walkFallback,
 } from "./auth.ts";
 
-/** Alias → concrete provider model (build-time resolution, T-059). */
+/** Alias → concrete provider model (build-time resolution). */
 export const ALIAS_MODELS: Readonly<Record<string, { provider: string; model: string }>> = {
   terra: { provider: "openai-codex", model: "gpt-5.6-terra" },
   sol: { provider: "openai-codex", model: "gpt-5.6-sol" },
@@ -92,7 +92,7 @@ export interface RoleConfig {
   description: string;
   /** Primary model (concrete after seeding). */
   model: FallbackStep;
-  /** Ordered fallback chain, walked by T-057 when auth is missing. */
+  /** Ordered fallback chain, walked when auth is missing. */
   fallback: FallbackStep[];
   /** Least-privilege tool allow-list — ONLY what the role's job requires. */
   tools: string[];
@@ -111,7 +111,7 @@ export interface SubagentsPrefs {
   /** Active preset name. */
   preset: string;
   presets: Record<string, PresetConfig>;
-  /** `provider/model` keys the user has cost-confirmed (T-059: Fable 5). */
+  /** `provider/model` keys the user has cost-confirmed (e.g. Fable 5). */
   confirmedModels: string[];
 }
 
@@ -120,7 +120,7 @@ const HARD_ROLES: ReadonlySet<RoleId> = new Set(["deep-frontend", "deep-backend"
 
 /**
  * The 14 built-in roster roles, parsed once from repo `agents/*.md` (the source
- * of truth — T-080). A missing or malformed repo file simply drops that role
+ * of truth). A missing or malformed repo file simply drops that role
  * from the map; `seedPersonalPreset` fills the gap with a safe default so the
  * roster never crashes on a broken install.
  */
@@ -181,9 +181,9 @@ function fallbackRoleConfig(id: RoleId): RoleConfig {
 }
 
 /**
- * The default roster (T-038 table) as the personal preset. Role data — model,
+ * The default roster table as the personal preset. Role data — model,
  * fallback chain, tools, description — is parsed from the repo
- * `agents/*.md` files (T-080 source of truth), not hand-authored literals.
+ * `agents/*.md` files (the source of truth), not hand-authored literals.
  */
 export function seedPersonalPreset(): PresetConfig {
   const repo = repoRosterDefs();
@@ -303,11 +303,11 @@ function readStateFile(): Record<string, unknown> {
 export function readPrefs(profile: string): SubagentsPrefs {
   const prefs = parsePrefs(readStateFile()[profile]);
   const profileFile = readProfile(profile);
-  // T-085: the profile JSON's `subagentPreset` overrides the stored preset
+  // The profile JSON's `subagentPreset` overrides the stored preset
   // when it names a known preset (the /profile editor writes that field).
   const declared = profileFile?.subagentPreset;
   if (declared !== undefined && prefs.presets[declared] !== undefined) prefs.preset = declared;
-  // T-275: overlay the per-role model/effort overrides from `profile.subagents`
+  // Overlay the per-role model/effort overrides from `profile.subagents`
   // (profile-first) on top of the store/.md base. Silent here (no ctx) — the
   // session_start lint surfaces a bad override to the user once.
   const block =
@@ -332,7 +332,7 @@ export function updatePrefs(
 }
 
 // ---------------------------------------------------------------------------
-// T-275: per-role model/effort overrides folded into `profile.subagents`.
+// Per-role model/effort overrides folded into `profile.subagents`.
 //
 // The one config surface is the profile. A `subagents` block maps a role id to
 // `{ model?, effort? }` — the user's per-role override, layered ON TOP of the
@@ -527,7 +527,7 @@ export function setRoleOverride(
 }
 
 /**
- * T-059 AC "Fable 5 flagged for user confirmation": claude-fable-5 is API-only
+ * Fable 5 is flagged for user confirmation: claude-fable-5 is API-only
  * (~$10/$50 per 1M) — a spawn onto it needs an explicit one-time user ack.
  */
 export function requiresCostConfirmation(modelRef: string): boolean {
@@ -592,7 +592,7 @@ function stepRef(step: FallbackStep): string {
 }
 
 /** The active preset's roles as built-in agent defs; prompts come from the repo
- * `agents/*.md` bodies (T-080 source of truth). */
+ * `agents/*.md` bodies (the source of truth). */
 export function rosterAgentDefs(cwd?: string): Map<string, AgentDef> {
   const prefs = readPrefs(activeProfile(cwd));
   const preset = prefs.presets[prefs.preset] ?? seedPersonalPreset();
@@ -611,7 +611,7 @@ export function rosterAgentDefs(cwd?: string): Map<string, AgentDef> {
     if (config.model.effort !== undefined) def.effort = config.model.effort;
     if (config.fallback.length > 0) def.fallback = config.fallback.map((step) => ({ ...step }));
     // `spawns` is a structural delegation constraint, so it stays sourced from
-    // the repo `.md` (T-080 source of truth), not the per-profile store.
+    // the repo `.md` (the source of truth), not the per-profile store.
     if (repoDef?.spawns !== undefined && repoDef.spawns.length > 0) {
       def.spawns = [...repoDef.spawns];
     }
@@ -631,7 +631,7 @@ export function rosterAgentDefs(cwd?: string): Map<string, AgentDef> {
 }
 
 /**
- * T-057 collapse: with only a Claude sub authed, roster roles collapse to
+ * Claude-only collapse: with only a Claude sub authed, roster roles collapse to
  * Claude models (Sonnet 5 / Opus 4.8 / Haiku 4.5) keeping per-agent effort.
  * Reviewer is deliberately absent — cross-vendor is non-negotiable, so it
  * errors instead of collapsing onto the session's own vendor.

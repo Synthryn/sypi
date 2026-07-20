@@ -2,16 +2,14 @@
  * Task materializer — writes approved plan steps as task files in the SAME
  * on-disk shape jardopi-tasks reads, WITHOUT importing that extension
  * (L1: an extension imports only jardopi-core). The frontmatter key order, the
- * scalar quoting, and the body template are mirrored byte-for-byte from
- * jardopi-tasks' `frontmatter.ts` / `yaml.ts` / `store.ts` so a plan-created
- * task round-trips through ordna's writer unchanged.
+ * scalar quoting, and the body template reproduce that task-file format exactly,
+ * so a plan-created task round-trips through the ordna-format reader unchanged.
  *
  * This duplication is the cost of L1 with no shared task-store helper in core.
  * The right fix is to promote the task write path to `jardopi-core` so both
- * extensions share one implementation — flagged for T-231 review; NOT done here
- * because this ticket may not edit `core/**`.
+ * extensions share one implementation, which would remove the duplication.
  *
- * On-disk format adapted from ordna — https://github.com/FreHilm/ordna (MIT).
+ * Reads and writes the ordna task-file format (`.ordna/config.yaml`, `tasks/*.md`).
  */
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -25,7 +23,7 @@ export interface TaskConfig {
   zeroPad: number;
 }
 
-/** Upstream ordna defaults (mirror of jardopi-tasks' DEFAULT_CONFIG). */
+/** Default ordna config, used when no `.ordna/config.yaml` is found. */
 const DEFAULT_CONFIG: TaskConfig = {
   tasksDir: "tasks",
   statuses: ["todo", "doing", "done"],
@@ -61,8 +59,7 @@ function unquote(raw: string): string {
 /**
  * Minimal `.ordna/config.yaml` reader — only the four keys a write needs.
  * Handles block (`statuses:` + `  - x`) and flow (`[a, b]`) sequences. Throws
- * for a non-`file` storage backend, matching jardopi-tasks (which supports only
- * the file backend).
+ * for a non-`file` storage backend (only the file backend is supported).
  */
 function readOrdnaConfig(root: string): TaskConfig {
   const text = readFileSync(join(root, ".ordna", "config.yaml"), "utf8");
@@ -148,8 +145,8 @@ function findBareTasksRoot(startDir: string): string | undefined {
 }
 
 /**
- * Resolve where a plan's tasks should land, matching jardopi-tasks' detection so
- * the created tasks show up in `/tasks`:
+ * Resolve where a plan's tasks should land, matching the task list's own
+ * detection so the created tasks show up in `/tasks`:
  *   1. `.ordna/config.yaml` at/above cwd → its `tasksDir` + config.
  *   2. bare `tasks/` with task files at/above cwd → that dir, default config.
  *   3. otherwise → per-repo native store under `~/.pi` (never the repo, L3).
@@ -167,7 +164,7 @@ export function resolveTaskTarget(cwd: string): TaskTarget {
   return { dir: projectDir("tasks", cwd), config: DEFAULT_CONFIG };
 }
 
-// ── YAML scalar serialization (mirror of jardopi-tasks' yaml.ts) ─────────────
+// ── YAML scalar serialization ────────────────────────────────────────────────
 
 function needsQuote(value: string): boolean {
   if (value === "") return true;
@@ -180,7 +177,7 @@ function needsQuote(value: string): boolean {
   return false;
 }
 
-/** Serialize one scalar, quoting like the `yaml` npm package would. */
+/** Serialize one scalar, quoting the way a YAML serializer would. */
 function serializeScalar(value: string | null): string {
   if (value === null) return "null";
   if (!needsQuote(value)) return value;
@@ -191,9 +188,9 @@ function serializeScalar(value: string | null): string {
 const LINE_WIDTH = 80;
 
 /**
- * Render `key: value`, folding at spaces like the `yaml` npm package when the
- * line would exceed 80 columns. Copied from jardopi-tasks so titles fold
- * identically and files round-trip byte-for-byte.
+ * Render `key: value`, folding at spaces the way a YAML serializer does when the
+ * line would exceed 80 columns, so titles fold identically and files round-trip
+ * byte-for-byte.
  */
 function renderScalarLine(key: string, value: string | null, indent = "  "): string {
   const scalar = serializeScalar(value);
@@ -229,19 +226,19 @@ function renderScalarLine(key: string, value: string | null, indent = "  "): str
   return prefix + parts.join(`\n${indent}`);
 }
 
-/** ordna's new-task body template (mirror of jardopi-tasks' TEMPLATE_BODY). */
+/** The ordna new-task body template. */
 const TEMPLATE_BODY = "\n## Goal\n\n## Acceptance Criteria\n\n- [ ]\n\n## Notes\n\n## Progress\n";
 
-/** Today's date, UTC, as `YYYY-MM-DD` (matches upstream ordna). */
+/** Today's date, UTC, as `YYYY-MM-DD` (the date format ordna task files use). */
 function utcToday(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
 /**
  * Serialize a task doc in ordna's fixed key order + block sequences. Exported so
- * a cross-extension parity test can assert this stays byte-identical to
- * jardopi-tasks' `serializeTask` (they intentionally duplicate the format under
- * L1; the guard test catches drift — T-267).
+ * a cross-extension parity test can assert this stays byte-identical to the task
+ * store's own serializer — the two intentionally reproduce the same format under
+ * L1, and the guard test catches drift.
  */
 export function serializeTask(id: string, title: string, status: string, today: string): string {
   const lines = [

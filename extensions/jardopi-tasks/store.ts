@@ -4,7 +4,7 @@
  * Two homes, auto-detected per repo (never forced into the tree, L3):
  *   • interop  — an existing in-repo task source: `.ordna/config.yaml` at/above
  *     cwd, or a bare `tasks/` dir holding task-shaped files. Read/written in
- *     place, byte-compatible with ordna (https://github.com/FreHilm/ordna, MIT).
+ *     place, byte-compatible with ordna.
  *   • native   — no in-repo source → per-repo store under
  *     `~/.pi/agent/jardopi/tasks/<slug>/`, so orchestration works in any repo
  *     without adopting ordna.
@@ -231,12 +231,12 @@ function assertStatus(store: TaskStore, status: string): void {
 
 const PRIORITIES = ["high", "medium", "low"];
 
-/** Today's date, UTC, as `YYYY-MM-DD` (matches upstream ordna). */
+/** Today's date, UTC, as `YYYY-MM-DD` (matches ordna's format). */
 export function utcToday(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
-/** Upstream ordna's new-task body template. */
+/** ordna's new-task body template. */
 export const TEMPLATE_BODY =
   "\n## Goal\n\n## Acceptance Criteria\n\n- [ ]\n\n## Notes\n\n## Progress\n";
 

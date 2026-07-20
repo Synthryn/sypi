@@ -1,8 +1,6 @@
 /**
- * `.ordna/config.yaml` reader — all keys optional, defaults match upstream.
+ * `.ordna/config.yaml` reader — all keys optional, defaults match ordna's.
  * Only the `file` storage backend is supported (git-ref/hybrid out of scope).
- *
- * Adapted from ordna — https://github.com/FreHilm/ordna (MIT).
  */
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";

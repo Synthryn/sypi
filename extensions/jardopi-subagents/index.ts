@@ -1,9 +1,9 @@
 /**
- * jardopi-subagents — Claude-Code-style background subagents (PLAN ext #22).
+ * jardopi-subagents — background subagents (PLAN ext #22).
  *
  * ONE `agent` tool (op: spawn|list|status) + a `/agents` keybind picker
- *: Enter "becomes" the hovered agent (the main session adopts its
- * model + effort + system-prompt persona + tool allowlist, T-130; default
+ * — Enter "becomes" the hovered agent (the main session adopts its
+ * model + effort + system-prompt persona + tool allowlist; default
  * `general`, surfaced in the
  * statusline via the `jardopi.subagents.active` entry), `b` spawns it as a
  * background worktree child, `e` opens the hovered agent's editor directly, esc
@@ -123,15 +123,15 @@ export interface SubagentControlHooks {
   onPermissionRequest: (record: AgentRecord, query: PermQuery) => Promise<PermDecision>;
   /** Deliver a general child→parent message; blocking kinds return the answer. */
   onMessage: (record: AgentRecord, message: ChildMessage) => Promise<string | void>;
-  /** A child finished — its `wait` resolved with the T-130 outcome. Drives the
+  /** A child finished — its `wait` resolved with the captured outcome. Drives the
    *  done/failed lifecycle card; absent in wirings without cards. */
   onFinish?: (record: AgentRecord, outcome: ChildOutcome) => void;
 }
 
-/** What a finished child's `wait` resolves with (T-130 result + T-136 tokens). */
+/** What a finished child's `wait` resolves with (result + tokens). */
 export interface ChildOutcome {
   ok: boolean;
-  /** Captured final assistant text (bounded, T-130). */
+  /** Captured final assistant text (bounded). */
   result?: string;
   /** Tokens the child consumed (input + output), when its stream was observed. */
   tokens?: number;
@@ -173,7 +173,7 @@ export interface SubagentWiring {
   /**
    * Child-side ambiguity-escalation channel: present only inside a
    * subagent whose parent set up a reply dir, so `op:ask` routes a clarifying
-   * question UP the T-105 channel instead of guessing. Absent ⇒ no parent to
+   * question UP the child↔parent channel instead of guessing. Absent ⇒ no parent to
    * ask, and `op:ask` fails closed. Injected in tests; production auto-detects it
    * from the channel env markers (`autoQuestionChannel`).
    */
@@ -252,7 +252,7 @@ export async function mergeWorktreeReal(
 ): Promise<MergeResult> {
   try {
     await gitRunner(["add", "-A"], record.worktree);
-    // T-207: a worktree child symlinks node_modules to reuse the main tree's
+    // a worktree child symlinks node_modules to reuse the main tree's
     // deps; `git add -A` stages that symlink (gitignore's `node_modules/` never
     // matches a symlink). Unstage it before the diff so the merge can't clobber
     // the working tree's real node_modules.
@@ -278,7 +278,7 @@ export async function mergeWorktreeReal(
   }
 }
 
-/** Remove an isolated agent's worktree, then prune stale refs (best-effort, T-121). */
+/** Remove an isolated agent's worktree, then prune stale refs (best-effort). */
 export async function pruneWorktreeReal(record: AgentRecord, repoRoot: string): Promise<void> {
   try {
     await gitRunner(["worktree", "remove", "--force", record.worktree], repoRoot);
@@ -342,7 +342,7 @@ function knownToolSet(pi: ExtensionAPI): ReadonlySet<string> | undefined {
  * Allowlist-only: `--tools` is ALWAYS passed — the def's `tools:` list
  * is the child's entire tool surface; calling anything else is an unknown-tool
  * error surfaced to the model. The list itself is `allowedToolsFor` (default
- * fallback + the T-122 delegate gate). No `--exclude-tools` — one axis, no
+ * fallback + the delegate gate). No `--exclude-tools` — one axis, no
  * denylist. This is a model-surface control (env-free, CLI only), not a
  * security boundary: a compromised child extension could still spawn a process
  * directly.
@@ -361,10 +361,10 @@ export function childArgs(def: AgentDef, profile?: string): string[] {
  * name-allowlist appended as delegation guidance when present (prompt-level
  * enforcement of the second constraint axis).
  *
- * T-180: a child runs as a full `pi` process, so OTHER loaded extensions inject
+ * A child runs as a full `pi` process, so OTHER loaded extensions inject
  * their own context — e.g. jardopi-scratch unconditionally offers a scratch
  * workspace and tells the agent to "Read/Write/Bash freely … or use the
- * `scratch` tool". A `--tools`-restricted child (allowlist-only, T-128) has none
+ * `scratch` tool". A `--tools`-restricted child (allowlist-only) has none
  * of those, and chases a tool that just errors. This block states the child's
  * REAL tools authoritatively — built from the SAME `allowedToolsFor` list as its
  * `--tools` flag, so the prompt and the enforced surface can never diverge — and
@@ -384,7 +384,7 @@ export function buildChildPrompt(
     HANDOFF_INSTRUCTION,
   ];
   if (def.spawns !== undefined && def.spawns.length > 0) {
-    // T-185: each spawnable agent as a `name — description` catalog row, so the
+    // each spawnable agent as a `name — description` catalog row, so the
     // child routes by fit instead of guessing from bare names.
     const rows = def.spawns.map((name) => catalogLine(name, defs?.get(name)));
     parts.push(
@@ -392,7 +392,7 @@ export function buildChildPrompt(
         `${rows.join("\n")}\nDo not spawn any other agent.`,
     );
   }
-  // T-264 ask-never-assume: only agents that actually hold the `agent` tool can
+  // ask-never-assume: only agents that actually hold the `agent` tool can
   // reach op:ask, so teach the rule only to them — a leaf child with no `agent`
   // tool would just chase a tool it cannot call.
   if (tools.includes("agent")) {
@@ -431,9 +431,9 @@ const RESULT_MAX = 8_000;
 
 /**
  * Split the child's JSON-mode stdout into lines and dispatch each by shape
- *: a jardopi control envelope (`parseChildControl`) routes to `onControl`
- * and stops there; every other line feeds usage accounting, the tail
- *, and the final-answer capture (`onAssistantText`, T-130) exactly as
+ * — a jardopi control envelope (`parseChildControl`) routes to `onControl`
+ * and stops there; every other line feeds usage accounting, the tail,
+ * and the final-answer capture (`onAssistantText`) exactly as
  * before. Telemetry and control lines are unambiguously distinguishable by
  * their `type`, so ordinary runs are unregressed. All sinks read the SAME
  * stream — the tail + channel + result capture cost no extra tokens.
@@ -520,7 +520,7 @@ export function childFailureReason(
  * JSON mode so `report` can account its per-message token usage back to the
  * parent session. `report` is absent only in low-level tests.
  *
- * T-105 channel: the child talks UP over stdout (control envelopes on the same
+ * Child↔parent channel: the child talks UP over stdout (control envelopes on the same
  * event stream usage/tail already read) and the owner replies DOWN via a per-
  * child REPLY DIR — `<replyDir>/<id>.json` files the child's gate polls for. The
  * reply dir is a side channel independent of pi's stdio, so stdin still gets
@@ -543,7 +543,7 @@ export function launchChild(
   const replyDir = mkdtempSync(join(stateDir("subagents"), "chan-"));
   const child = spawn(command, [...JSON_MODE_ARGS, ...childArgs(def, profile)], {
     cwd: record.worktree,
-    // T-178: pipe stderr (was ignored) so a child that dies at startup can say
+    // pipe stderr (was ignored) so a child that dies at startup can say
     // WHY — its stderr tail becomes the failure reason on a resultless failure.
     stdio: ["pipe", "pipe", "pipe"],
     env: {
@@ -552,10 +552,10 @@ export function launchChild(
       // definition. jardopi-permissions reads this to collapse a headless
       // unmatched "ask" to allow — the child has no UI to confirm.
       JARDOPI_SUBAGENT: "1",
-      // T-105: a live reply channel exists — the child's gate can ESCALATE an ask
+      // a live reply channel exists — the child's gate can ESCALATE an ask
       // to the owner (writing a request up its stdout, awaiting a reply file in
       // JARDOPI_SUBAGENT_REPLY_DIR) instead of self-deciding. The distinct marker
-      // keeps the T-104 no-channel fallback intact where it isn't set.
+      // keeps the no-channel fallback intact where it isn't set.
       JARDOPI_SUBAGENT_CHANNEL: "1",
       JARDOPI_SUBAGENT_REPLY_DIR: replyDir,
       ...(def.model !== undefined ? { JARDOPI_AGENT_MODEL: def.model } : {}),
@@ -581,7 +581,7 @@ export function launchChild(
   }
 
   const account = report?.begin(def.name, def.model ?? "");
-  // T-136: count this child's own tokens (for its done card) while forwarding
+  // count this child's own tokens (for its done card) while forwarding
   // every observation to the shared accountant unchanged.
   let tokens = 0;
   const counted: ChildAccount = {
@@ -591,7 +591,7 @@ export function launchChild(
     },
     end: (): void => account?.end(),
   };
-  // T-178: keep a bounded tail of the child's stderr — the failure reason for a
+  // keep a bounded tail of the child's stderr — the failure reason for a
   // child that dies before emitting any final answer. Always consumed so the
   // child never blocks on a full stderr pipe; the swallowing 'error' listener
   // keeps a late pipe reset from taking the host down (same guard as stdout).
@@ -605,7 +605,7 @@ export function launchChild(
       stderrTail = (stderrTail + chunk).slice(-STDERR_TAIL_MAX);
     });
   }
-  // T-130: the last assistant message WITH text on the stream is the child's
+  // the last assistant message WITH text on the stream is the child's
   // final answer — kept bounded so a huge dump can't bloat the record.
   let finalText: string | undefined;
   if (child.stdout !== null) {
@@ -633,7 +633,7 @@ export function launchChild(
       account?.end();
       cleanup();
       const exitedOk = code === 0;
-      // T-178: a failed child with no captured answer still reports WHY — its
+      // a failed child with no captured answer still reports WHY — its
       // exit code + stderr tail — so the failed card / op:status are never blank.
       const result =
         finalText ?? (exitedOk ? undefined : childFailureReason(code, signal, stderrTail));
@@ -689,7 +689,7 @@ async function heuristicSummary(record: AgentRecord): Promise<string> {
 
 /**
  * The full def roster for a cwd: the 14 built-in roles (repo `agents/*.md` via
- * the active preset), then user-global (`rosterDir()`, T-106) then project
+ * the active preset), then user-global (`rosterDir()`) then project
  * (`<cwd>/.pi/agents/`) `.md` overrides — later scopes win on name collision
  * (project > user > repo). Malformed override files are dropped here; the
  * session-start diagnostic surfaces them.
@@ -699,7 +699,7 @@ export function loadAllDefs(cwd: string): Map<string, AgentDef> {
   const { defs } = loadAgentDefsFromDirs([rosterDir(), projectAgentsDir(cwd)]);
   for (const [name, def] of defs) {
     // `delegate` is a structural, repo-owned flag for roster role ids (same
-    // reasoning as the T-127 roster.ts propagation): a stale seeded override
+    // reasoning as the roster.ts propagation): a stale seeded override
     // that predates the flag must not strip the spawn gate from the one role
     // that needs it. A file that says nothing inherits the base's
     // delegate:true; an explicit `delegate: false` still revokes; non-roster
@@ -736,8 +736,8 @@ function reconcileOldRosterSeeds(): string[] {
 }
 
 /**
- * Sidecar sentinel for a file the user has (or is treated as having) hand-edited
- *: recorded in place of a content hash so `seedRoster()` NEVER
+ * Sidecar sentinel for a file the user has (or is treated as having) hand-edited:
+ * recorded in place of a content hash so `seedRoster()` NEVER
  * auto-overwrites the file on any future bundled change. The escape hatches are
  * deleting the file (re-seeds fresh) or a /profile reset (other lane).
  */
@@ -748,7 +748,7 @@ function seedHashesPath(): string {
   return join(rosterDir(), ".seed-hashes.json");
 }
 
-/** sha256 hex of UTF-8 text (T-139 seed reconcile). */
+/** sha256 hex of UTF-8 text (seed reconcile). */
 function sha256(text: string): string {
   return createHash("sha256").update(text).digest("hex");
 }
@@ -771,7 +771,7 @@ function readSeedHashes(): Record<string, string> {
 
 /**
  * Seed the 14 bundled roster defs into `rosterDir()`, then keep unedited ones in
- * sync with the bundle (T-139 content reconcile). A per-file sidecar records the
+ * sync with the bundle (content reconcile). A per-file sidecar records the
  * sha256 of the bundled content each file was seeded from, or the `SEED_EDITED`
  * sentinel once a file is known to be hand-edited:
  *   - file absent            → seed it, record the bundled hash.
@@ -937,8 +937,8 @@ export function createAgentPicker(
 const TOOLS_TOGGLE_MAX_VISIBLE = 14;
 
 /**
- * The tools-toggle pane's title + hint lines, NAMING the scope it saves to
- *: a role editing its `work` list must not read as editing tools
+ * The tools-toggle pane's title + hint lines, NAMING the scope it saves to:
+ * a role editing its `work` list must not read as editing tools
  * globally. The base pane says so; a profile pane says its edits leave the base
  * list untouched and offers `b` to jump to the base list.
  */
@@ -1016,7 +1016,7 @@ export function createToolsToggle(
 }
 
 /**
- * The T-168 tools-editing seam handed to `editRole`: the known tool set (live
+ * The tools-editing seam handed to `editRole`: the known tool set (live
  * registry ∪ builtins), the toggle picker over it (`ctx.ui.custom`), and the
  * seed-sidecar anchor so a rewritten file is never reconciled away. Built where
  * `pi` + the live `ctx` are in scope (the `/agents` `e` action).
@@ -1092,7 +1092,7 @@ const cooldowns = createCooldownRegistry();
 
 /**
  * Mark a failed child's provider cooling-down when its failure reason (the
- * T-178 exit + stderr capture in `outcome.result`) carries an exhaustion
+ * exit + stderr capture in `outcome.result`) carries an exhaustion
  * signal. The def's model here is the RESOLVED `provider/model` ref,
  * so its provider prefix is the provider that just exhausted. Returns the
  * marked provider (test observability), or undefined when nothing matched.
@@ -1129,10 +1129,10 @@ const realWiring: SubagentWiring = {
       worktreeRoot: join(projectDir("subagents", cwd), "worktrees"),
       git: gitRunner,
       launch: (record, def, onTail, onControl) => {
-        // T-162: resolve any per-profile tools map against the session's active
+        // resolve any per-profile tools map against the session's active
         // profile at spawn time (the child runs in a worktree, so the profile
         // comes from the session cwd, not the child's cwd). The loaded defs feed
-        // the T-185 delegation catalog (name — description per spawnable agent).
+        // the delegation catalog (name — description per spawnable agent).
         const handle = launchChild(
           record,
           def,
@@ -1142,13 +1142,13 @@ const realWiring: SubagentWiring = {
           activeProfile(cwd),
           loadAllDefs(cwd),
         );
-        // T-181: a quota/rate-limit failure cools the child's provider down so
+        // a quota/rate-limit failure cools the child's provider down so
         // the next spawn's walk routes around it until the window resets.
         void handle.wait.then((outcome) => {
           noteExhaustion(cooldowns, def, outcome);
         });
-        // T-136: the resolved wait IS the finish moment — surface it (with the
-        // T-130 result + token count) to the done-card hook. Never rejects.
+        // the resolved wait IS the finish moment — surface it (with the
+        // result + token count) to the done-card hook. Never rejects.
         const finished = hooks?.onFinish;
         if (finished !== undefined) {
           void handle.wait.then((outcome) => {
@@ -1268,7 +1268,7 @@ const STATUS_TAIL_ROWS = 8;
  */
 export function statusText(record: AgentRecord): string {
   if (record.status === "done" || record.status === "failed") {
-    // T-189: a structured handoff is served as the parent-actionable result;
+    // a structured handoff is served as the parent-actionable result;
     // branch artifacts name the worktree merge target. Fall back to the verbatim
     // freeform answer when the child emitted no valid handoff.
     if (record.handoff !== undefined) {
@@ -1319,19 +1319,19 @@ export async function waitForSettle(
 /** Wire the `agent` tool + `/agents` command using injected seams. */
 export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): void {
   const managers = new Map<string, AgentManager>();
-  // T-264: the child-side ask channel — injected in tests, else auto-detected
-  // from the T-105 channel env markers. Present ⇒ this process is a subagent that
+  // the child-side ask channel — injected in tests, else auto-detected
+  // from the channel env markers. Present ⇒ this process is a subagent that
   // can escalate an ambiguous fork to its parent via op:ask; absent ⇒ op:ask
   // fails closed (no parent to ask).
   const askChannel = wiring.askChannel ?? autoQuestionChannel();
   // One accountant per extension load, shared across every cwd's manager (and so
   // every child), so token usage aggregates across concurrent agents and flows
-  // back to the parent session via appendEntry — the only channel (L1, T-067).
+  // back to the parent session via appendEntry — the only channel (L1).
   const accountant: UsageReporter = new UsageAccountant({
     appendEntry: (type, data) => pi.appendEntry(type, data),
     now: () => Date.now(),
   });
-  // T-136: lifecycle note cards — display-only custom entries in the chat
+  // lifecycle note cards — display-only custom entries in the chat
   // transcript. The custom-entry seam renders live, never joins LLM context,
   // and never starts a turn; the emitter is just `pi.appendEntry`, so tests
   // capture cards off the fake pi with no live UI.
@@ -1374,12 +1374,12 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
     }
     pokeWidget?.();
   };
-  // T-105 channel seams — read the CURRENT liveCtx at call time (like setPill),
+  // channel seams — read the CURRENT liveCtx at call time (like setPill),
   // so a child's ask surfaces in whatever session is live now, guarded the same
   // way. Every failure path (no live ctx, stale ctx) FAILS CLOSED: deny.
   const controlHooks: SubagentControlHooks = {
     onPermissionRequest: async (record, query): Promise<PermDecision> => {
-      // T-136: the blocked card lands in the transcript even when the ask is
+      // the blocked card lands in the transcript even when the ask is
       // about to fail closed — the human sees WHY the pill flipped.
       emitCard({ kind: "blocked", id: record.id, name: record.name, query: describeQuery(query) });
       const ctx = liveCtx;
@@ -1412,8 +1412,8 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
         return "";
       }
     },
-    // T-136: the done/failed card — emitted the moment a child's wait resolves,
-    // carrying the child's token count and the FULL T-130 result so
+    // the done/failed card — emitted the moment a child's wait resolves,
+    // carrying the child's token count and the FULL result so
     // ctrl+o can expand the whole answer inline; collapsed shows its first line.
     onFinish: (record, outcome): void => {
       emitCard({
@@ -1510,7 +1510,7 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
       if (typeof resolved === "string") return resolved;
       spawnDef = resolved;
     }
-    // T-059: Fable 5 is API-only (~$10/$50 per 1M) — gate the first spawn behind
+    // Fable 5 is API-only (~$10/$50 per 1M) — gate the first spawn behind
     // an explicit user confirmation, persisted per profile.
     if (spawnDef.model !== undefined && requiresCostConfirmation(spawnDef.model)) {
       const profile = activeProfile(ctx.cwd);
@@ -1528,7 +1528,7 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
       // Spread (not assign undefined) so exactOptionalPropertyTypes stays happy.
       ...(ticket !== undefined && ticket !== "" ? { ticket } : {}),
     });
-    // T-172: no spawn card — the below-editor live widget already shows the new
+    // no spawn card — the below-editor live widget already shows the new
     // agent; carding every spawn floods the transcript. A card lands only when
     // the agent SETTLES (done/failed/blocked/merged).
     return record;
@@ -1563,9 +1563,9 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
       }
       if (resolvedDef !== undefined) note = await wiring.applyPersona(pi, resolvedDef, ctx);
     }
-    // T-130: an explicit become adopts the def's TOOL surface too — the SAME
+    // an explicit become adopts the def's TOOL surface too — the SAME
     // allowlist a spawned child gets (allowedToolsFor: default fallback + the
-    // T-122 delegate gate, so `agent` survives only for delegate:true defs).
+    // delegate gate, so `agent` survives only for delegate:true defs).
     // Only this explicit path restricts; session start never does.
     if (def !== undefined) {
       const tools = allowedToolsFor(def, activeProfile(ctx.cwd));
@@ -1592,7 +1592,7 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
 
   // Refresh the live ctx on (re)start so the pill targets the current session,
   // reset the active agent to the neutral default (session-scoped), seed the
-  // user-editable roster dir (T-106, idempotent — never clobbers a hand-edited
+  // user-editable roster dir (idempotent — never clobbers a hand-edited
   // file), surface any malformed agent `.md` as a startup diagnostic (skipped,
   // not fatal), and run the roster doctor so a def naming a tool that
   // doesn't exist or an unknown profile key is reported, never silently dropped.
@@ -1629,7 +1629,7 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
         ctx.ui.notify(issue, "warning");
       }
     }
-    // T-275: validate the profile.subagents per-role overrides once — a dead
+    // validate the profile.subagents per-role overrides once — a dead
     // role key or an unavailable/deauthed model warns and falls back to the
     // role's `.md` default (never crashes the roster).
     resolveRoleOverrides(activeProfile(ctx.cwd), {
@@ -1644,12 +1644,12 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
       clearInterval(widgetTimer);
       widgetTimer = undefined;
     }
-    // T-121: stop every running child and prune every isolated worktree, so a
+    // stop every running child and prune every isolated worktree, so a
     // session exit never orphans a child process or leaks a worktree.
     await Promise.all([...managers.values()].map((manager) => manager.shutdown()));
   });
 
-  // T-185: the model-facing routing catalog — every loaded def (roster +
+  // the model-facing routing catalog — every loaded def (roster +
   // user-global + project) as a compact `name — description` row appended to
   // the tool description. The description is static at registration and the
   // defs resolve against the register-time cwd, so a roster edit refreshes it
@@ -1682,7 +1682,7 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
     parameters,
     async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
       if (params.op === "ask") {
-        // T-264 ask-never-assume: route a clarifying question UP the T-105
+        // ask-never-assume: route a clarifying question UP the child↔parent
         // channel to the parent instead of guessing. Fails closed — no channel or
         // no answer yields clearly-marked UNRESOLVED guidance, never an invented
         // answer the model would act on.
@@ -1707,7 +1707,7 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
         });
       }
       if (params.op === "collisions") {
-        // T-211: deterministic, zero-LLM preflight — which of these tickets touch
+        // deterministic, zero-LLM preflight — which of these tickets touch
         // overlapping files, and the serialization that avoids merge conflicts.
         const report = collisionReport(ctx.cwd, params.tickets);
         return ok(renderCollisionReport(report), {
@@ -1734,21 +1734,21 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
         if (params.id === undefined || params.id === "") {
           return fail(`op:${params.op} requires an id`);
         }
-        // Snapshot before the merge deletes the record (T-136 card name).
+        // Snapshot before the merge deletes the record (card name).
         const target = params.op === "merge" ? manager.status(params.id) : undefined;
         const result: MergeResult =
           params.op === "merge" ? await manager.merge(params.id) : await manager.prune(params.id);
         if (!result.ok) return fail(result.reason ?? `op:${params.op} failed`);
         let closeNote = "";
         if (params.op === "merge") {
-          // T-136: merged / nothing-to-merge card in the transcript.
+          // merged / nothing-to-merge card in the transcript.
           emitCard({
             kind: "merged",
             id: params.id,
             name: target?.name ?? params.id,
             noop: result.noop === true,
           });
-          // T-212: a clean merge that actually landed changes auto-closes the
+          // a clean merge that actually landed changes auto-closes the
           // bound ticket from real merge state. A no-op merge (agent changed
           // nothing) never closes — no evidence of work — and a conflict already
           // returned above, so the ticket stays open exactly when it should.
@@ -1764,7 +1764,7 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
               : `merged ${params.id} into the working tree and pruned its worktree${closeNote}`;
         return ok(message, { op: params.op, id: params.id });
       }
-      // T-130 defense-in-depth: an explicitly become'd persona without
+      // defense-in-depth: an explicitly become'd persona without
       // delegate:true must not spawn even if the agent tool is still reachable
       // (the become already dropped it from the active set for non-delegates).
       if (explicitBecome) {
@@ -1797,7 +1797,7 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
     },
   });
 
-  // T-086/T-090: `/agents` is a keybind picker. Enter "becomes" the hovered
+  // `/agents` is a keybind picker. Enter "becomes" the hovered
   // agent (adopts model/effort/persona), `b` spawns it as a background child,
   // `e` opens the hovered agent's editor directly, esc closes. Non-interactive
   // contexts get a text roster + active-agent readout instead.
@@ -1812,7 +1812,7 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
         return;
       }
       const rows = buildAgentRows(ctx.cwd, activeAgent);
-      // T-089: `overlay:false` anchors the picker in place of the editor,
+      // `overlay:false` anchors the picker in place of the editor,
       // like native `/model`, instead of a centered floating pane.
       const action = await ctx.ui.custom<AgentAction | undefined>(
         (_tui, _theme, _keybindings, done) =>
@@ -1825,9 +1825,9 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
         return;
       }
       if (action.kind === "edit") {
-        // T-090: `e` opens the HOVERED agent's editor directly, not the full
+        // `e` opens the HOVERED agent's editor directly, not the full
         // roster list. Every picker row is a roster role, so the guard passes.
-        // T-168: the editor can now also toggle the role's tools (buildToolsEditor).
+        // the editor can now also toggle the role's tools (buildToolsEditor).
         if (isRoleId(action.name)) {
           await editRole(ctx, activeProfile(ctx.cwd), action.name, buildToolsEditor(pi, ctx));
         }
@@ -1841,11 +1841,11 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
     },
   });
 
-  // T-091: /subagents — live monitor overlay for RUNNING instances (distinct
+  // /subagents — live monitor overlay for RUNNING instances (distinct
   // from /agents, which picks roster DEFS). Lists the agents active when it
   // opens, tails each one's activity from its own JSON stream, and aborts a
   // running one with `x`.
-  // T-160: the live agent monitor opens on a keybind (alt+a), not a typed
+  // the live agent monitor opens on a keybind (alt+a), not a typed
   // command. Glance at the belowEditor widget, press alt+a to arrow through every
   // agent this session (running AND finished) and read any one's full output in a
   // scrollable pane (enter) — view-only, though `x` still aborts a runaway.
@@ -1881,7 +1881,7 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
     handler: openAgentMonitor,
   });
 
-  // T-079: /ultracode session orchestration toggle (directive injection + reset).
+  // /ultracode session orchestration toggle (directive injection + reset).
   registerUltracode(pi);
 }
 

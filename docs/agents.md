@@ -1,6 +1,6 @@
 # Agents (subagents & roster)
 
-`jardopi-subagents` gives you Claude-Code-style background subagents plus a full
+`jardopi-subagents` gives you background subagents plus a full
 role-roster system, all through one `agent` tool (`op: spawn|list|status`) and a single
 `/agents` picker.
 

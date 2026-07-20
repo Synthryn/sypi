@@ -4,8 +4,6 @@
  * sequences (`key:` + `  - item`). No nesting, anchors, or multi-line scalars.
  * The serializer mirrors the `yaml` npm package's output style so files
  * round-trip byte-for-byte.
- *
- * Format adapted from ordna — https://github.com/FreHilm/ordna (MIT).
  */
 
 export type YamlScalar = string | number | boolean | null;

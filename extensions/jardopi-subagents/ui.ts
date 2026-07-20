@@ -1,14 +1,14 @@
 /**
  * jardopi-subagents/ui — the roster view/edit surface, folded into the
- * `/agents` picker's `e` action (T-086; the standalone `/roster` command is
+ * `/agents` picker's `e` action (the standalone `/roster` command is
  * gone).
  *
  * `editRoster` flows `ctx.ui.select` over the roster config: pick an agent,
  * then edit its model or effort, or add/remove custom models; the top level
  * also switches the active preset. The model picker offers ONLY models whose
- * provider is currently authed (T-057 gating) plus the agent's own authed
- * custom models. Effort options are the T-030 level set. Edits persist per
- * profile through the T-031-pattern store (roster.ts). `rosterTableText`
+ * provider is currently authed (auth gating) plus the agent's own authed
+ * custom models. Effort options are the effort level set. Edits persist per
+ * profile through the per-extension store (roster.ts). `rosterTableText`
  * renders the table for the non-interactive `/agents` fallback.
  *
  * The `tools` row edits the role's `tools:` allowlist for the active
@@ -149,7 +149,7 @@ function currentToolsFor(
 }
 
 /**
- * Edit the role's `tools:` allowlist (T-168, scope-named per T-176): toggle the
+ * Edit the role's `tools:` allowlist (scope-named per profile): toggle the
  * known tools (any already-declared tool the live registry doesn't know is
  * still offered, pre-checked, so a save never silently drops it), then rewrite
  * the roster `.md` frontmatter and anchor the file in the seed sidecar. The
@@ -254,7 +254,7 @@ export async function editRole(
     if (choice === undefined) return;
     const step = parseModelKey(choice);
     if (step === undefined) return;
-    // T-275: the model override now persists to `profile.subagents` (profile-
+    // the model override now persists to `profile.subagents` (profile-
     // first); spreading the current entry preserves any per-role effort override.
     setRoleOverride(profile, roleId, (cur) => ({ ...cur, model: choice }));
     ctx.ui.notify(`roster: ${roleId} model -> ${choice} (profile ${profile})`, "info");
@@ -267,7 +267,7 @@ export async function editRole(
       ...EFFORT_LEVELS,
     ]);
     if (choice === undefined) return;
-    // T-275: the effort override now persists to `profile.subagents` (profile-
+    // the effort override now persists to `profile.subagents` (profile-
     // first). "(model default)" clears the override so the role falls back to
     // its `.md` effort; the current model override (if any) is preserved.
     setRoleOverride(profile, roleId, (cur) => {

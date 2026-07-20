@@ -5,7 +5,7 @@
  * always carries the load-bearing fields (goal / progress / what's-left /
  * critical files / failing tests) instead of tersing them away.
  *
- * T-201 parity: segments recovery (see `segments.ts`) is ORTHOGONAL — it persists
+ * Segments recovery (see `segments.ts`) is ORTHOGONAL — it persists
  * the raw pre-compaction transcript as re-readable file pointers but writes NO
  * structured summary. So the schema below is a genuine gap, not a duplicate; it
  * composes with segments (the templated string is what `withSegmentPointers`

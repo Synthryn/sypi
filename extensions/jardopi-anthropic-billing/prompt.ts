@@ -111,7 +111,7 @@ export function resolveRewriteMode(options: ResolveRewriteModeOptions): RewriteM
   return rewriteMode;
 }
 
-/** The `anthropic` config block of the active profile (defensive read, T-271). */
+/** The `anthropic` config block of the active profile (defensive read). */
 export function anthropicConfigBlock(): unknown {
   const profile = readProfile(activeProfile());
   if (profile === undefined) return undefined;

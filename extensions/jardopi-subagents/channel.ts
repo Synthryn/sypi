@@ -4,7 +4,7 @@
  *
  * A subagent child runs headless (`--mode json -p`); its stdout is already a
  * stream of JSON-event lines that `usage.ts` (tokens) and `drilldown.ts` (tail)
- * scan. T-105 layers a small typed control protocol on the SAME stream: a line
+ * scan. This layers a small typed control protocol on the SAME stream: a line
  * whose `type` names a jardopi control envelope is a request from the child; any
  * other line (pi's own `message_end` etc.) falls through untouched to the usage /
  * tail parsers. Replies flow back down the child's kept-open stdin.
@@ -91,8 +91,8 @@ const ChildMessageSchema = Type.Object({
   text: Type.String(),
 });
 
-/** The parent→child answer, as it arrives in a `<id>.json` reply file (T-264 —
- *  the child side of the blocking `question`/`confirm` round-trip validates its
+/** The parent→child answer, as it arrives in a `<id>.json` reply file (the
+ *  child side of the blocking `question`/`confirm` round-trip validates its
  *  own reply, mirroring how jardopi-permissions gates its `perm.reply`). */
 const MessageReplySchema = Type.Object({
   type: Type.Literal(CHILD_MESSAGE_REPLY),

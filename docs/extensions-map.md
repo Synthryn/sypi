@@ -1,7 +1,7 @@
 # Extensions map
 
 Reference archive of the extension catalog. The authoritative **install list** is
-now the `pi.extensions` array in [`package.json`](../package.json) (T-081 — Pi
+now the `pi.extensions` array in [`package.json`](../package.json) (Pi
 packaging replaced the old `extensions.json` + `jardopi` CLI). This file preserves
 the design metadata that catalog carried — build **tier** (rough dependency order)
 and each extension's **core** modules — which the `pi` manifest has no place for.
@@ -64,19 +64,19 @@ channel now ships — a subagent's blocked ask (write / exec / guard hit) escala
 session over a reply-file side channel, fail-closed, while pure reads stay cheap. **No open
 L10 gaps remain.**
 
-## Board-on-enter UI standard (T-089 → T-099 / L10)
+## Board-on-enter UI standard (L10)
 
 **The standard (Convention A, canonical).** Every command that surfaces persistent, standing
 state opens a **board on Enter**: a `SelectList` mounted **anchored above the prompt** via
 `ctx.ui.custom(factory, { overlay: false })` — the same code path Pi's own `/model` uses. Rows
 drill in; edits act in place. This is the single picker convention for the whole jardopi surface
 (PLAN Part 1.5, clause 6). The sweep covered **every** standing-state command, including
-`/permissions` and `/mysql`, which used Pi-native dialog primitives and have since been converted
-. Two other UI kinds are legitimate but are **not** boards and must not be confused
+`/permissions` and `/mysql`, which used Pi-native dialog primitives and have since been converted.
+Two other UI kinds are legitimate but are **not** boards and must not be confused
 with one: **fast-path** (a single action on Enter, no picker) and **dialog** (a transient
 Pi-native `select`/`input`, or a deliberately floating form). The overlay mechanics that make
 Convention A work — and why the earlier "opens in the center of the screen" complaint happened —
-are the original T-089 finding, preserved below.
+are the original finding, preserved below.
 
 **Command classification.** Board = standing state (Convention A). Fast-path = one action, no
 picker. Dialog = native primitive / floating form, by design.
@@ -87,8 +87,8 @@ picker. Dialog = native primitive / floating form, by design.
 | `/profile` (+ profile editor) | board     | overlay:false SelectList                                                                             | yes              |
 | `/skills`                     | board     | overlay:false SelectList                                                                             | yes              |
 | `/agents` + `alt+a` shortcut  | board     | overlay:false SelectList + live monitor drill-in (alt+a; enter = read-mode output)                   | yes              |
-| `/permissions`                | board     | Convention-A board (was `ctx.ui.select`/`input` native dialog, T-112)                                | yes              |
-| `/mysql`                      | board     | Convention-A board (was native picker, T-113)                                                        | yes              |
+| `/permissions`                | board     | Convention-A board (was `ctx.ui.select`/`input` native dialog)                                       | yes              |
+| `/mysql`                      | board     | Convention-A board (was native picker)                                                               | yes              |
 | `/memory`                     | board     | list + forget rows                                                                                   | yes              |
 | `/mcp`                        | board     | per-server rows, drill-in reconnect                                                                  | yes              |
 | `/atlassian`                  | board     | auth state, scopes, tools, write step-up                                                             | yes              |
@@ -127,22 +127,22 @@ uses `ctx.ui.select`/`ctx.ui.input`, Pi's own native dialog primitives, not a ja
 true`, custom `overlayOptions` sizing) is a deliberately different UI — a floating form, not a
 single-select list mimicking a builtin picker — and stays an overlay by design.
 
-## Seeding and resource dirs (T-099 / L10, Part 1.5)
+## Seeding and resource dirs (L10, Part 1.5)
 
 Each extension **self-seeds** its defaults on `session_start` (there is no installer step —
-Part 4 retired, T-081). Every seeded resource is a plain, **user-editable** file loaded from its
+Part 4 retired). Every seeded resource is a plain, **user-editable** file loaded from its
 global dir at runtime, not a bundled constant — add/edit/remove needs no code change. Seeding is
 idempotent and **write-if-absent**; a retired default is **migrated, never clobbered** (L3, Part
 1.5 clauses 2–4).
 
-| Extension           | Global dir                         | Resource kind      | Seeded on first session                                                                     | User-editable |
-| ------------------- | ---------------------------------- | ------------------ | ------------------------------------------------------------------------------------------- | ------------- |
-| jardopi-profile     | `jardopi/profiles/` + `state.json` | profiles           | `personal.json`, `work.json`                                                                | yes           |
-| jardopi-permissions | `jardopi/permissions/`             | rulesets           | `personal.jsonl`, `work.jsonl` (T-093 migrate-don't-clobber)                                | yes           |
-| jardopi-subagents   | `jardopi/subagents/roster/`        | subagent role defs | 14 seeded `*.md` role defs, user-editable                                                   | yes           |
-| jardopi-skills      | `jardopi/skills/`                  | skills             | bundled `SKILL.md` + user drop-ins; gate is `profile.skills` (`skills.json` retired, T-116) | yes           |
-| jardopi-statusline  | `jardopi/themes/`                  | theme              | `maple.json` (T-116; mirrored to Pi's native custom-themes dir)                             | yes           |
-| jardopi-slop        | `jardopi/slop/`                    | slop rules         | `tropes.json`, `backend-smells.json`, `commit-tells.json`                                   | yes           |
-| _config consts_     | per-profile / seeded (→ T-115)     | tunables           | bash-timeout, compaction thresholds, rtk-wrap — promoted, nothing closed                    | yes           |
+| Extension           | Global dir                         | Resource kind      | Seeded on first session                                                              | User-editable |
+| ------------------- | ---------------------------------- | ------------------ | ------------------------------------------------------------------------------------ | ------------- |
+| jardopi-profile     | `jardopi/profiles/` + `state.json` | profiles           | `personal.json`, `work.json`                                                         | yes           |
+| jardopi-permissions | `jardopi/permissions/`             | rulesets           | `personal.jsonl`, `work.jsonl` (migrate-don't-clobber)                               | yes           |
+| jardopi-subagents   | `jardopi/subagents/roster/`        | subagent role defs | 14 seeded `*.md` role defs, user-editable                                            | yes           |
+| jardopi-skills      | `jardopi/skills/`                  | skills             | bundled `SKILL.md` + user drop-ins; gate is `profile.skills` (`skills.json` retired) | yes           |
+| jardopi-statusline  | `jardopi/themes/`                  | theme              | `maple.json` (mirrored to Pi's native custom-themes dir)                             | yes           |
+| jardopi-slop        | `jardopi/slop/`                    | slop rules         | `tropes.json`, `backend-smells.json`, `commit-tells.json`                            | yes           |
+| _config consts_     | per-profile / seeded               | tunables           | bash-timeout, compaction thresholds, rtk-wrap — promoted, nothing closed             | yes           |
 
 All are idempotent and never overwrite an existing file (L3).

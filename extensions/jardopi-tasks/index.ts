@@ -7,8 +7,7 @@
  * existing in-repo `.ordna`/`tasks` source when present, else keeps per-repo
  * state under `~/.pi` — never forced into the tree (L3). Ids are prefix-
  * agnostic (T-/MEM-/J-…) and `depends_on` edges hide blocked tasks until their
- * dependencies clear. File format is byte-compatible with ordna
- * (https://github.com/FreHilm/ordna, MIT).
+ * dependencies clear. File format is byte-compatible with ordna.
  */
 import { type Static, Type } from "typebox";
 import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
@@ -195,7 +194,7 @@ function runOp(store: TaskStore, params: Params): string {
   }
 }
 
-// ── /tasks board (T-109: Convention-A board-on-enter) ───────────────────────
+// ── /tasks board (Convention-A board-on-enter) ──────────────────────────────
 
 /** One row action the board resolves to (undefined = esc/cancel). */
 export type BoardAction =
@@ -261,7 +260,7 @@ export function createTaskBoard(
  * Bare `/tasks` (interactive): open the board, loop until Esc. Enter shows a
  * task's full detail; `c`/`m`/`a` create/move/assign then refresh the rows in
  * place (re-fetching `listTasks`), matching the `/agents` board-on-enter
- * convention (T-089: `overlay:false` anchors in place of the editor).
+ * convention (`overlay:false` anchors in place of the editor).
  */
 async function runBoard(store: TaskStore, ctx: ExtensionCommandContext): Promise<void> {
   for (;;) {

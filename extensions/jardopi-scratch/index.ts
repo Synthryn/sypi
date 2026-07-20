@@ -1,7 +1,7 @@
 /**
  * jardopi-scratch — a per-session throwaway workspace (PLAN ext, L2/L3).
  *
- * Pi has no equivalent of Claude Code's scratchpad. This gives the agent one
+ * Pi has no built-in scratchpad. This gives the agent one
  * directory, OUTSIDE any repo, for intermediate/scratch files:
  * `~/.pi/agent/jardopi/scratch/<session>/` (via core `scratchDir`). A single
  * `scratch` tool (op: path|write|read|list|clear, L2) resolves every op strictly

@@ -25,7 +25,7 @@ What each extension does, how to configure it, and why it exists. 66 extensions,
 
 **Does:** Registers an `ask_user` tool letting the agent ask the user 1-4 structured multiple-choice questions mid-loop, rendered as a themed anchored board in the TUI.
 **Settings/modes:** Tool `ask_user` (per-question `multiSelect`, optional per-option `preview`); no config, no state. Degrades to `ui.select`/`ui.input` off-TUI, auto-picks the recommended option when headless.
-**Why:** Gives Pi a native AskUserQuestion-style prompt so the agent surfaces choices instead of guessing.
+**Why:** Gives Pi a native structured multiple-choice prompt so the agent surfaces choices instead of guessing.
 
 ## jardopi-ast-edit
 
@@ -187,7 +187,7 @@ What each extension does, how to configure it, and why it exists. 66 extensions,
 
 **Does:** Local vector memory — saves, recalls, and auto-injects durable notes/facts across turns and sessions.
 **Settings/modes:** `memory` tool (`op:` add/search/forget/why); `/memory [query|forget <id>]` command; profile keys `memory.reSearch`, `memory.autoCapture`, `memory.dream`, `memory.localEmbedder` (all opt-in).
-**Why:** Gives the agent a persistent, semantically-searchable memory that survives compaction and grows/curates itself (T-197/199/200/201/221/222).
+**Why:** Gives the agent a persistent, semantically-searchable memory that survives compaction and grows/curates itself.
 
 ## jardopi-minimax-oauth
 
@@ -229,7 +229,7 @@ What each extension does, how to configure it, and why it exists. 66 extensions,
 
 **Does:** Conditional allow/deny/ask gate on every tool call, with semantic bash-command analysis and a non-negotiable catastrophic-command floor.
 **Settings/modes:** `/permissions` (view/edit rules, `forget` learned denies), `/fuckit on|off` (session-scoped total bypass), `/permissions rearm` (clear untrusted-content quarantine); profile keys `profile.permissions` (ruleset), `approval.posture` (suggest|copilot|autopilot), `approval.autoApprove` globs.
-**Why:** The core safety engine (E4) — enforces per-profile rulesets, an untrusted-content exfil floor, and collapses approval friction without ever weakening the catastrophic floor (T-093/229/243).
+**Why:** The core safety engine (E4) — enforces per-profile rulesets, an untrusted-content exfil floor, and collapses approval friction without ever weakening the catastrophic floor.
 
 ## jardopi-plan
 
@@ -301,7 +301,7 @@ What each extension does, how to configure it, and why it exists. 66 extensions,
 
 **Does:** Gives the agent a per-session throwaway workspace outside any repo (`~/.pi/agent/jardopi/scratch/<session>/`) for intermediate files, with lifecycle cleanup on shutdown/start.
 **Settings/modes:** `scratch` tool with `op: path|write|read|list|clear`; profile key `scratch.ttlDays` (default 7); env `JARDOPI_SCRATCH_TTL_DAYS` (overrides), `JARDOPI_SCRATCH_KEEP=1` (keep dir on exit).
-**Why:** Pi lacks Claude Code's scratchpad; this provides one that never writes into the user's project (L3).
+**Why:** Pi lacks a throwaway scratchpad workspace; this provides one that never writes into the user's project (L3).
 
 ## jardopi-sessions
 
@@ -341,7 +341,7 @@ What each extension does, how to configure it, and why it exists. 66 extensions,
 
 ## jardopi-subagents
 
-**Does:** Claude-Code-style background subagents plus a 14-role roster — spawn, monitor, and merge parallel/isolated agents with cross-vendor routing and a reviewer gate.
+**Does:** Background subagents plus a 14-role roster — spawn, monitor, and merge parallel/isolated agents with cross-vendor routing and a reviewer gate.
 **Settings/modes:** One `agent` tool (`op: spawn|list|status|wait|merge|prune|ask`); `/agents` picker, `alt+a` monitor, `/ultracode` toggle; profile `subagentPreset`; env `JARDOPI_AGENT_MODEL`, `JARDOPI_AGENT_EFFORT`, `JARDOPI_SUBAGENT_CHANNEL`, `JARDOPI_SUBAGENT_REPLY_DIR`. Roster defs are user-editable `.md` files under `~/.pi/agent/jardopi/subagents/roster/`.
 **Why:** Lets the main session fan work out to specialized, least-privilege agents (parallel/isolated when needed) and read their results, without a JS workflow runtime Pi lacks.
 

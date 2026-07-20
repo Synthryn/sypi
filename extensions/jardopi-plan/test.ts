@@ -82,9 +82,9 @@ describe("jardopi-plan", () => {
     expect((await h.callTool("plan", { op: "show" })).content[0]?.text).toBe("Plan: T\n1. a\n2. b");
   });
 
-  // ── approve (materializes into the T-209 task shape) ─────────────────────────
+  // ── approve (materializes into the task-file shape) ──────────────────────────
 
-  it("op:approve materializes each step as a task in the T-209 on-disk shape", async () => {
+  it("op:approve materializes each step as a task in the on-disk task-file shape", async () => {
     await h.callTool("plan", { op: "draft", steps: ["build the parser", "wire the CLI"] });
     const result = await h.callTool("plan", { op: "approve" });
     expect(result.isError).not.toBe(true);

@@ -1,6 +1,6 @@
 /**
  * jardopi-subagents/tasks — batch orchestration helpers over the task board
- * (T-211 collision preview, T-212 ticket↔worktree binding + auto-close).
+ * (collision preview, ticket↔worktree binding + auto-close).
  *
  * L1: this extension may NOT import jardopi-tasks. The on-disk task board is a
  * documented markdown-with-frontmatter contract (ordna-compatible), so this
@@ -245,7 +245,7 @@ export function listTasks(dir: string): RawTask[] {
   return tasks;
 }
 
-// ── T-211: file-scope derivation + collision analysis ───────────────────────
+// ── file-scope derivation + collision analysis ──────────────────────────────────
 
 /** How a ticket's file scope was derived (drives confidence in the preview). */
 export type ScopeSource = "declared" | "section" | "heuristic" | "none";
@@ -490,7 +490,7 @@ export function renderCollisionReport(report: CollisionReport): string {
   return lines.join("\n");
 }
 
-// ── T-212: bind a worktree to a ticket, auto-close on a clean merge ──────────
+// ── bind a worktree to a ticket, auto-close on a clean merge ───────────────────────
 
 /** Today's date, UTC, as `YYYY-MM-DD` (matches the ordna writer). */
 function utcToday(): string {

@@ -17,7 +17,7 @@ export interface PlanState {
   taskIds?: string[];
 }
 
-/** Default minimum step count above which planning is recommended (AC "N steps"). */
+/** Default minimum step count above which planning is recommended. */
 export const DEFAULT_MIN_STEPS = 3;
 
 /**
@@ -25,7 +25,7 @@ export const DEFAULT_MIN_STEPS = 3;
  * ones — the canonical form stored and rendered. The whitespace collapse is
  * load-bearing: a model-drafted step with an embedded newline would otherwise
  * become a bare line in the materialized task frontmatter and make the file
- * unparseable (single-line, like an ordna title).
+ * unparseable (single-line, as the task frontmatter requires).
  */
 export function normalizeSteps(raw: readonly string[]): string[] {
   return raw.map((step) => step.trim().replace(/\s+/g, " ")).filter((step) => step !== "");
@@ -52,9 +52,8 @@ export function renderPlan(plan: PlanState): string {
 /**
  * The active profile's `plan.minSteps`, read defensively: the `plan` key is not
  * (yet) in core's profile schema, but the schema tolerates unknown keys and
- * `readProfile` preserves them, so a profile may still carry it (mirrors the
- * jardopi-verify pattern). Falls back to {@link DEFAULT_MIN_STEPS} for any
- * missing/invalid value.
+ * `readProfile` preserves them, so a profile may still carry it. Falls back to
+ * {@link DEFAULT_MIN_STEPS} for any missing/invalid value.
  */
 export function planMinSteps(cwd?: string): number {
   const profile = readProfile(activeProfile(cwd)) as { plan?: { minSteps?: unknown } } | undefined;

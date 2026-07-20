@@ -1,5 +1,5 @@
 /**
- * jardopi-plan — editable plan preview -> task list (T-231, sanctioned command).
+ * jardopi-plan — editable plan preview -> task list (sanctioned command).
  *
  * Pi has no /plan feature. For a multi-step task the agent drafts a numbered
  * plan (`plan op:draft`) that the human reviews and edits inline BEFORE any file
@@ -280,7 +280,7 @@ export default function (pi: ExtensionAPI): void {
       }
 
       // /plan <task…> — ask the agent to draft a plan. This is the model's own
-      // turn (no LLM call spawned here), mirroring /goal's immediate turn-start.
+      // turn (no LLM call spawned here).
       const guidance =
         `Draft a step-by-step plan for: ${trimmed}\n` +
         `Call plan op:draft with the numbered steps. Do not edit any files until I approve ` +

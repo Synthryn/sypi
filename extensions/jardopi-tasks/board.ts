@@ -3,10 +3,10 @@
  *
  * A read-only terminal Kanban computed from the markdown store: one column per
  * configured status, one compact card per visible task (blocked tasks are held
- * out until their dependencies clear). Modeled on ordna's board but rendered in
- * the jardopi theme — every colour is a theme token via the injected `fg`
- * (never hardcoded), and every line funnels through `clampLines` so an over-wide
- * terminal degrades instead of crashing the session (core/width).
+ * out until their dependencies clear). Rendered in the jardopi theme — every
+ * colour is a theme token via the injected `fg` (never hardcoded), and every
+ * line funnels through `clampLines` so an over-wide terminal degrades instead
+ * of crashing the session (core/width).
  *
  * `renderKanban` is pure (theme injected), so the whole board tests headless
  * with an identity style; `createTaskKanban` wraps it as a Convention-A

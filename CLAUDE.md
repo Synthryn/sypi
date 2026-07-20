@@ -61,7 +61,7 @@ Change not done until `check` green. No adding extension to manifest on red.
 - **L6 First-party identity:** on any subscription-OAuth provider request, present as **that provider's official first-party client** (Anthropic → `claude-code/…`, xAI → `grok-cli/…`). **Never emit `jardopi`** on those requests; honest UA is fine on plain API calls. (Security-sensitive — get exactly right.)
 - **L7 TypeScript + jiti:** extensions are TypeScript loaded by Pi's jiti loader — **no build step**. Tool params use Typebox schemas. Keep dependency-free except via core (only `jardopi-memory` has runtime deps).
 - **L8 License:** GNU GPL v2 — copyleft; derivatives must stay open under GPLv2. Rebuilds are my own implementations.
-- **L9 Definition of done:** an extension is done when (1) its mock-loop + CLI smoke test passes, (2) it has a one-paragraph `README.md` in its folder, (3) it's listed in the `pi.extensions` manifest of `package.json` (superseded the old `ready:true` catalog, T-081). Operational detail in §8.
+- **L9 Definition of done:** an extension is done when (1) its mock-loop + CLI smoke test passes, (2) it has a one-paragraph `README.md` in its folder, (3) it's listed in the `pi.extensions` manifest of `package.json` (superseded the old `ready:true` catalog). Operational detail in §8.
 - **L10 Uniform structure:** every extension puts state and surfaces UI the same way (§6 is the concrete contract): global state under `~/.pi/agent/jardopi/<domain>/` via `core/paths`, per-project nested by `<slug>` (L3); each extension **self-seeds** its defaults on `session_start`, **idempotent and write-if-absent** — never clobbering a hand-edit, migrating retired defaults rather than deleting them; every seeded resource is a **plain user-editable file** loaded from its dir, tunable consts promoted to seeded/per-profile config with **nothing hardcoded shut**; every standing-state command opens a **board-on-enter** picker (Convention A).
 
 ## 6. Storage & conventions (the L10 contract)
@@ -84,7 +84,7 @@ Change not done until `check` green. No adding extension to manifest on red.
 
 - Every extension ships `test.ts` using `test/harness.ts` (fake `pi`/`ctx`): mock-loop asserting tool/hook behavior + CLI smoke for anything shelling out (`sg`, `rtk`, LSP).
 - Tests run against **temp `PI_CODING_AGENT_DIR`**, never real `~/.pi`.
-- **Definition of done (L9):** `npm run check` green · one-paragraph `README.md` in extension folder · listed in `pi.extensions` manifest of `package.json`. Distribution Pi-native: `pi install git:github.com/jardo5/jardopi` on fresh machine, `pi update --extensions` to refresh (superseded old `jardopi sync`, T-081). User config (`settings.json`, profile edits) syncs via chezmoi, not this repo.
+- **Definition of done (L9):** `npm run check` green · one-paragraph `README.md` in extension folder · listed in `pi.extensions` manifest of `package.json`. Distribution Pi-native: `pi install git:github.com/jardo5/jardopi` on fresh machine, `pi update --extensions` to refresh (superseded old `jardopi sync`). User config (`settings.json`, profile edits) syncs via chezmoi, not this repo.
 
 ## 9. Commits
 

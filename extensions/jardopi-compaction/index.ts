@@ -5,10 +5,10 @@
  * that calls `ctx.compact({ customInstructions })` (C1b), an emergency ceiling
  * that fires even mid-compaction (C1c), and a circuit breaker that stops
  * compaction loops (C1f). Tool output is kept in check two ways (C1h): the
- * `context` hook smart-prunes stale spew across the whole message list (T-216,
- * `prune.ts`), and a per-result fallback truncates a lone oversized block only
+ * `context` hook smart-prunes stale spew across the whole message list
+ * (`prune.ts`), and a per-result fallback truncates a lone oversized block only
  * when jardopi-toolresult isn't handling it reversibly. Compaction summaries use
- * a fixed schema (T-216, `summary.ts`). C1d/e/g deferred.
+ * a fixed schema (`summary.ts`). C1d/e/g deferred.
  */
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -37,7 +37,7 @@ export const EMERGENCY_THRESHOLD = 0.95;
 /** C1h: max chars a single text tool-result block may occupy (code-default fallback). */
 export const MAX_TOOL_RESULT_CHARS = 8000;
 /**
- * T-216 ordering resolution: jardopi-toolresult registers this tool as
+ * Ordering resolution: jardopi-toolresult registers this tool as
  * its reversible-restore surface. When it's active, toolresult owns oversized
  * single-result handling (it stashes the TRUE original FIRST), so our per-result
  * fallback truncation defers entirely — it must never shorten a block before
@@ -54,7 +54,7 @@ const COMPACT_INSTRUCTIONS =
   "Preserve the current goal, recent decisions, file paths, and unfinished work; " +
   "summarize older exchanges tersely.";
 
-/** T-190: fill percent at which the model gets ONE self-compact nudge (below the auto cut). */
+/** Fill percent at which the model gets ONE self-compact nudge (below the auto cut). */
 export const NUDGE_PERCENT = 85;
 /** The session-entry customType of the one-time self-compact nudge (L1 contract). */
 export const NUDGE_TYPE = "jardopi.compaction.nudge";
@@ -179,7 +179,7 @@ export default function (pi: ExtensionAPI): void {
   const compactThreshold = compaction?.threshold ?? COMPACT_THRESHOLD;
   const emergencyThreshold = compaction?.emergencyThreshold ?? EMERGENCY_THRESHOLD;
   const maxToolResultChars = compaction?.maxToolResultChars ?? MAX_TOOL_RESULT_CHARS;
-  /** T-201: segments recovery mode — persist per-segment markdown + summary pointers. */
+  /** Segments recovery mode — persist per-segment markdown + summary pointers. */
   const segmentsEnabled = compaction?.segments ?? false;
   const breaker = new CircuitBreaker(
     compaction?.breakerMaxAttempts ?? BREAKER_MAX_ATTEMPTS,
@@ -187,7 +187,7 @@ export default function (pi: ExtensionAPI): void {
   );
   /** True between our compact() call and the next session_compact event. */
   let compactionPending = false;
-  /** T-190: whether the one-time ~85% nudge has already fired this fill cycle. */
+  /** Whether the one-time ~85% nudge has already fired this fill cycle. */
   let nudged = false;
   /** Per-model rule engine, loaded on session_start; empty until then. */
   let rules: CompactionRulesFile = loadCompactionRules().file;
@@ -204,7 +204,7 @@ export default function (pi: ExtensionAPI): void {
     }
   });
 
-  // T-190: the model self-triggers a summarize-from-here at its own boundary.
+  // The model self-triggers a summarize-from-here at its own boundary.
   pi.registerTool({
     name: "compact",
     label: "Compact",
@@ -269,9 +269,9 @@ export default function (pi: ExtensionAPI): void {
       if (compactionPending && !emergency) return;
       compactionPending = true;
       breaker.record(now);
-      // T-201: in segments mode, persist the pre-compaction transcript to global
+      // In segments mode, persist the pre-compaction transcript to global
       // state and carry the segment file pointers into the summary instructions.
-      // T-216: the base is the templated schema so load-bearing fields survive.
+      // The base is the templated schema so load-bearing fields survive.
       const segMessages: SegmentMessage[] = event.messages.map((message) => {
         const role = (message as { role?: unknown }).role;
         return {
@@ -290,7 +290,7 @@ export default function (pi: ExtensionAPI): void {
 
     maybeAutoCompact();
 
-    // T-216 smart-pruning: drop STALE tool-output spew (aggregate-gated, last two
+    // Smart-pruning: drop STALE tool-output spew (aggregate-gated, last two
     // turns + skill/goal/memory protected) and hand the pruned list back to Pi.
     // Gated by the shared tool-output switch (`truncateToolResults`).
     if (!truncateEnabled || event.messages.length === 0) return undefined;
@@ -303,7 +303,7 @@ export default function (pi: ExtensionAPI): void {
   });
 
   // C1h — per-result FALLBACK: trim a single huge text block before it lands in
-  // context. T-216: this defers ENTIRELY to jardopi-toolresult when it's active —
+  // context. This defers ENTIRELY to jardopi-toolresult when it's active —
   // that extension shortens oversized results reversibly (it stashes the true
   // original FIRST), so truncating here would irreversibly clobber what it stashes
   // (an ordering bug). It only fires as a safety net when toolresult is absent;

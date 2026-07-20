@@ -1,11 +1,11 @@
 /**
- * jardopi-subagents/agentdefs — Claude-style markdown agent definitions (F2).
+ * jardopi-subagents/agentdefs — markdown agent definitions (F2).
  *
  * An agent def is a `.md` file: YAML frontmatter (`name, description, tools,
  * spawns, model, effort, fallback`) then a body that is the agent's system
  * prompt. Three sources are merged, later winning on name collision:
  *   1. `<ext>/agents/*.md`                              — the 14 built-in roster roles (bundled source of truth)
- *   2. `~/.pi/agent/jardopi/subagents/roster/*.md`       — user-global overrides (seeded from #1 on first run, T-106)
+ *   2. `~/.pi/agent/jardopi/subagents/roster/*.md`       — user-global overrides (seeded from #1 on first run)
  *   3. `<cwd>/.pi/agents/*.md`                           — project overrides (trust-gated; see README)
  * Frontmatter is parsed by Pi's own `parseFrontmatter` (real YAML, the host's
  * dep — L7-clean, not a dep of ours). Every parsed def is gated through a
@@ -22,13 +22,13 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { agentDir, DEFAULT_PROFILE, stateDir } from "../../core/index.ts";
 
 /**
- * Pi's thinking-level union — the T-030 effort set. Derived directly from Pi's
+ * Pi's thinking-level union — the effort set. Derived directly from Pi's
  * `getThinkingLevel` return type, so it stays compile-checked against the host
  * (no parallel enum, no cross-extension import — L1).
  */
 export type EffortLevel = ReturnType<ExtensionAPI["getThinkingLevel"]>;
 
-/** The T-030 effort levels (Pi's thinking-level set). */
+/** The effort levels (Pi's thinking-level set). */
 export const EFFORT_LEVELS = [
   "off",
   "minimal",
@@ -133,7 +133,7 @@ export interface AgentDef {
    */
   delegate?: boolean;
   model?: string;
-  /** Thinking effort for this agent (T-030 level set). */
+  /** Thinking effort for this agent (the effort level set). */
   effort?: EffortLevel;
   /** Ordered fallback chain, walked when the primary's provider isn't authed. */
   fallback?: FallbackStep[];
@@ -291,7 +291,7 @@ function sameNames(a: readonly string[], b: readonly string[]): boolean {
  *         `{ base: <original list>, <profile>: newTools }`, capturing the
  *         profile override without disturbing the base — UNLESS `newTools`
  *         holds the same names as the base, in which case it stays a flat list
- *         (no pointless map, T-176).
+ *         (no pointless map).
  * Returns the full new file text, or undefined when `text` has no parseable
  * leading `---` frontmatter block (caller then leaves the file untouched).
  */
@@ -358,7 +358,7 @@ export function repoAgentsDir(): string {
 
 /**
  * Pi-native `~/.pi/agent/agents/` — the roster's OLD user override scope,
- * retired in favor of `rosterDir()` (T-106; the flagship L10 conformance case,
+ * retired in favor of `rosterDir()` (the flagship L10 conformance case,
  * pain-point #2). Kept only so callers/tests can assert it is no longer part
  * of the roster's load path.
  */
@@ -386,7 +386,7 @@ export function projectAgentsDir(cwd: string): string {
  * One renamed role's old bundled seed body, keyed by its OLD role id — used by
  * `seedRoster()` (index.ts) to migrate an untouched old seed file to the
  * rename without clobbering a user's edit. Empty until a role is actually
- * renamed (framework only, T-106; no live renames exist yet — do not
+ * renamed (framework only; no live renames exist yet — do not
  * fabricate entries).
  */
 export const RENAMED_ROLE_SEEDS: Readonly<
@@ -403,14 +403,14 @@ export const RENAMED_ROLE_SEEDS: Readonly<
  * sidecar installs to pick the change up immediately rather than one run later.
  */
 export const PRIOR_ROSTER_FILE_HASHES: Readonly<Record<string, readonly string[]>> = {
-  // general.md before T-162 broadened it from a read-only discussion partner
+  // general.md before it was broadened from a read-only discussion partner
   // into the everyday driver (broad toolset + generalist prompt).
   general: ["96b4239409969cfde761c9a3e0b884faa84444b18bee0a63eab7e85e42ac7ba0"],
 };
 
 /**
- * Pi's built-in tool names — always part of the roster doctor's known-tool set
- *, even when the live registry can't be read. Unioned with the live
+ * Pi's built-in tool names — always part of the roster doctor's known-tool set,
+ * even when the live registry can't be read. Unioned with the live
  * `getAllTools()` names at session start to validate a def's `tools:` list.
  */
 export const BUILTIN_TOOL_NAMES: readonly string[] = [
@@ -424,7 +424,7 @@ export const BUILTIN_TOOL_NAMES: readonly string[] = [
 ];
 
 /**
- * Semantic lint of ONE agent def against the live tool + profile sets (T-167
+ * Semantic lint of ONE agent def against the live tool + profile sets (the
  * "roster doctor"). Returns a human-readable diagnostic per violation (empty =
  * clean); the caller notifies each at session start. NEVER mutates the def — an
  * unknown tool still passes through / is stripped as before (`allowedToolsFor`);

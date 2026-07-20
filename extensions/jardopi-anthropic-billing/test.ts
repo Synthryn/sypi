@@ -396,7 +396,7 @@ describe("system prompt shaping (L6)", () => {
   });
 });
 
-describe("rewrite-mode resolution (profile-first, env override) — T-271", () => {
+describe("rewrite-mode resolution (profile-first, env override)", () => {
   beforeEach(() => {
     resetExtConfigWarnings();
     resetRewriteModeEnvWarning();

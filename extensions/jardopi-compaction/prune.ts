@@ -1,5 +1,5 @@
 /**
- * jardopi-compaction — smart tool-output pruning (T-216, OpenCode model).
+ * jardopi-compaction — smart tool-output pruning.
  *
  * The old per-result path blind-truncated EVERY text block over ~8000 chars —
  * mangling a fresh tool_result exactly like stale spew. This replaces that with

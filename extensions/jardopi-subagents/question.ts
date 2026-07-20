@@ -3,7 +3,7 @@
  *
  * The house rule is ask-never-assume: when a subagent hits a genuinely ambiguous
  * fork it must route a clarifying QUESTION up to its parent instead of guessing.
- * This is the child half of that round-trip, and it reuses the shipped T-105
+ * This is the child half of that round-trip, and it reuses the shipped child↔parent
  * channel verbatim — the SAME transport `jardopi-permissions` uses to escalate a
  * permission ask:
  *
@@ -164,7 +164,7 @@ export function createQuestionChannel(deps: QuestionChannelDeps): QuestionChanne
 
 /**
  * The live ask channel, present only inside a subagent child whose parent set up
- * a reply dir (T-105 markers). `undefined` in a normal session, a plain headless
+ * a reply dir (the channel markers). `undefined` in a normal session, a plain headless
  * `pi -p`, or a subagent with no reply dir — so `op:ask` there fails closed (no
  * parent to ask) instead of pretending to have one.
  */

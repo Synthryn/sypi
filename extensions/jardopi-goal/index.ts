@@ -136,7 +136,7 @@ export default function (pi: ExtensionAPI): void {
       persist();
       render(ctx);
       ctx.ui.notify(`goal set: ${goal.text}`, "info");
-      // Claude Code style: /goal <text> immediately starts the turn, like typing the message.
+      // /goal <text> immediately starts the turn, like typing the message.
       if (ctx.isIdle()) {
         pi.sendUserMessage(trimmed);
       } else {
@@ -172,10 +172,10 @@ export default function (pi: ExtensionAPI): void {
     );
   });
 
-  // T-223: goal survival across compaction. A lossy summary can drop the active
-  // goal; mirror T-201's post-compaction re-injection (jardopi-memory) — re-state
-  // the goal so it's back in the fresh context. Passive (no triggerTurn): only
-  // preserves the goal, never spends a continuation from the agent_settled cap.
+  // Goal survival across compaction. A lossy summary can drop the active goal;
+  // re-state it so it's back in the fresh context — the same post-compaction
+  // re-injection jardopi-memory does. Passive (no triggerTurn): only preserves
+  // the goal, never spends a continuation from the agent_settled cap.
   pi.on("session_compact", async (_event, _ctx) => {
     if (goal === null) return;
     pi.sendMessage({

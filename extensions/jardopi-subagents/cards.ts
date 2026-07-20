@@ -11,7 +11,7 @@
  * by `buildSessionContext`, so a card never enters the model's context and
  * never triggers a turn — display only.
  *
- * Pure rendering: the same rounded, dim-bordered full-width frame as the T-134
+ * Pure rendering: the same rounded, dim-bordered full-width frame as the
  * tool cards (L1 forbids importing jardopi-tools, so the geometry is mirrored
  * here), theme tokens via an injected `fg`, and the Nerd Font status glyphs
  * shared with the widget. Card data read back from a session file on reload is
@@ -23,7 +23,7 @@ import { truncateToWidth, visibleWidth } from "../../core/index.ts";
 import type { AgentStatus } from "./manager.ts";
 import { type Fg, formatElapsed, statusColor, statusGlyph } from "./widget.ts";
 
-/** Session-entry type carrying one lifecycle card (display-only, T-136). */
+/** Session-entry type carrying one lifecycle card (display-only). */
 export const CARD_ENTRY = "jardopi.subagents.card";
 
 export type AgentCard =
@@ -35,8 +35,8 @@ export type AgentCard =
       elapsedMs: number;
       /**
        * The child's captured final answer, stored in FULL: collapsed the
-       * card shows only its first line; ctrl+o expands to the whole wrapped body
-       *, so the reader never has to leave the transcript.
+       * card shows only its first line; ctrl+o expands to the whole wrapped body,
+       * so the reader never has to leave the transcript.
        */
       result?: string;
       /** Tokens the child consumed (input + output), when its stream was observed. */
@@ -156,7 +156,7 @@ export function wrapText(text: string, width: number): string[] {
 /**
  * The payload rows inside the frame. Blocked/merged cards are one-liners; a
  * done/failed card shows its result's FIRST line collapsed and the WHOLE
- * wrapped answer when `expanded` (the ctrl+o inline reading path, T-172).
+ * wrapped answer when `expanded` (the ctrl+o inline reading path).
  * `inner` is the frame's usable column count (the wrap target).
  */
 function bodyLines(card: AgentCard, expanded: boolean, inner: number): string[] {
@@ -190,8 +190,8 @@ function hintOf(card: AgentCard, expanded: boolean): string | undefined {
 }
 
 /**
- * Rounded dim-bordered frame, every line exactly `width` columns (the T-134
- * card geometry): header in the top border, optional hint in the bottom one —
+ * Rounded dim-bordered frame, every line exactly `width` columns (the tool-card
+ * geometry): header in the top border, optional hint in the bottom one —
  * the hint drops and the header/body truncate when width runs out, so a
  * border can never wrap.
  */

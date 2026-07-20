@@ -54,7 +54,7 @@ export interface AgentRecord {
   /** Wall-clock ms of the child's most recent activity, refreshed each time it
    *  emits a tail line or control message so a hung child stops looking fresh —
    *  the statusline/widget reads it to distinguish "working" from "stalled"
-   *  (D3-2, T-142). Display-only freshness; never enters LLM context. Seeded at
+   *  (D3-2). Display-only freshness; never enters LLM context. Seeded at
    *  spawn from `startedAt`. */
   lastBeatAt?: number;
   /** Wall-clock ms when the child settled (done/failed); drives how long a
@@ -145,7 +145,7 @@ export class AgentManager {
   private readonly records = new Map<string, AgentRecord>();
   private readonly handles = new Map<string, AgentHandle>();
   private readonly cancelled = new Set<string>();
-  /** Callbacks awaiting each id's settle (op:wait, T-179); fired once by `finish`. */
+  /** Callbacks awaiting each id's settle (op:wait); fired once by `finish`. */
   private readonly settleWaiters = new Map<string, Array<(record: AgentRecord) => void>>();
   private ordinal = 0;
   private wtCounter = 0;
@@ -218,11 +218,11 @@ export class AgentManager {
     record.status = status;
     record.finishedAt = this.deps.now();
     if (result !== undefined) {
-      // T-130: keep the child's final answer — op:status serves it verbatim,
+      // keep the child's final answer — op:status serves it verbatim,
       // and the summary becomes its first line so list/widget rows show the
       // outcome instead of a stale "starting".
       record.result = result;
-      // T-189: a valid handoff block gives a structured outcome; its summary
+      // a valid handoff block gives a structured outcome; its summary
       // becomes the row line, else fall back to the first line of freeform text.
       const handoff = parseHandoff(result);
       if (handoff !== undefined) record.handoff = handoff;
@@ -231,7 +231,7 @@ export class AgentManager {
     }
     this.handles.delete(id);
     this.emit();
-    // T-179: settle any op:wait waiters with the finished record (result now set).
+    // settle any op:wait waiters with the finished record (result now set).
     const waiters = this.settleWaiters.get(id);
     if (waiters !== undefined) {
       this.settleWaiters.delete(id);
@@ -294,7 +294,7 @@ export class AgentManager {
   }
 
   /** Abort an agent: kill its child (it then settles as `failed`, and a `finish`
-   *  prunes its worktree — cancel discards, T-121). */
+   *  prunes its worktree — cancel discards). */
   cancel(id: string): void {
     this.cancelled.add(id);
     this.handles.get(id)?.cancel();
@@ -385,7 +385,7 @@ export class AgentManager {
     if (record.tail.length > TAIL_MAX) {
       record.tail.splice(0, record.tail.length - TAIL_MAX);
     }
-    // T-130: the rolling summary tracks real activity — the newest tail line
+    // the rolling summary tracks real activity — the newest tail line
     // replaces the spawn-time "starting" (heuristicSummary stays the fork seam).
     const latest = record.tail[record.tail.length - 1];
     if (latest !== undefined) {

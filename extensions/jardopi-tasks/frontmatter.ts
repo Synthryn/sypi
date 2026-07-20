@@ -3,8 +3,6 @@
  * the body (everything after the closing `---`) is kept verbatim so files
  * round-trip byte-for-byte with ordna's writer (fixed key order, block
  * sequences, `[]` when empty, `null` when unset).
- *
- * Format adapted from ordna — https://github.com/FreHilm/ordna (MIT).
  */
 import { parseYamlBlock, renderScalarLine, serializeScalar, type YamlValue } from "./yaml.ts";
 

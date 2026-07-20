@@ -2,8 +2,8 @@
  * Anthropic-messages stream handler that owns Claude Pro/Max OAuth requests.
  *
  * Registered via `pi.registerProvider("anthropic", { streamSimple })`, which
- * keys handlers by API — so this runs for EVERY anthropic-messages model
- * (copilot, openrouter, …); non-anthropic providers are delegated to pi-ai's
+ * keys handlers by API — so this runs for EVERY anthropic-messages model,
+ * regardless of provider; non-anthropic providers are delegated to pi-ai's
  * stock implementation. For the anthropic provider it drives the official
  * @anthropic-ai/sdk client directly, presenting the exact Claude Code identity
  * on OAuth tokens (Bearer auth, pinned UA, x-app, beta flags, identity system

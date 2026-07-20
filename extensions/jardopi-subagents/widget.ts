@@ -1,8 +1,8 @@
 /**
- * jardopi-subagents/widget — the belowEditor live-agent widget (C, T-091).
+ * jardopi-subagents/widget — the belowEditor live-agent widget.
  *
  * One compact row per ACTIVE background agent (running / needs-approval), so a
- * glance at the prompt shows what every subagent is doing, opencode-style: the
+ * glance at the prompt shows what every subagent is doing: the
  * footer pill rolls the count up, this widget expands it. Pure + an injected
  * `fg`, so it tests without a real Theme — the extension passes `theme.fg` and
  * width-clamps the result (core `clampLines`) before handing it to the TUI.
