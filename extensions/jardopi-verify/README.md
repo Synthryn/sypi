@@ -13,6 +13,10 @@ Outcome-grounded verification (T-218 + T-219) — five deterministic, no-LLM gua
 - **Diagnostics-on-edit** — after an `edit`/`write`/`ast_edit`/`apply_patch` applies, runs diagnostics on the touched file and appends only the **new** errors, each rendered with its enclosing function and the offending line marked (`> 12 | …`). Fail-closed when no diagnostics source is available; off by default and TS/JS-only (per-edit typecheck is heavy — opt in via `verify.diagnosticsOnEdit`).
 - **Test-on-nonzero** — after edits (no claim), runs the discovered gate synchronously and bounded, injecting output **only on failure**. The fired command is explicit and rate-limited so the agent never polls a process to learn the outcome.
 
+**T-241 — incident brief on red**
+
+- **Incident brief** — when either red path above fires (done-gate or test-on-nonzero), the failure carries a compact brief instead of a bare error: the failing output (tail-capped), a churn **summary** of what changed since the last green (`git diff --stat` scoped to the changed files — never the raw diff, which could be hundreds of lines), and pointers to those files so the agent pulls specifics on demand. The "since last green" delta lives in the ledger (reset on any green gate); the whole brief is hard-clamped to a char budget. The `git diff --stat` is READ-ONLY and scoped to `cwd` — it never mutates the project repo (L3), and degrades to bare file pointers when git is unavailable.
+
 All ask/nudge/gate injections are rate-limited; soft nudges (receipt, test-on-nonzero) also honor a night "don't-nag" window, while the correctness guards (tripwire, done-gate) still fire. The gate/diagnostics source, command runner, config, and clock are all injectable (`registerVerify(pi, deps)`) so the suite is driven deterministically in `test.ts`.
 
 **Profile config** (`verify` key, all optional): `greenLie`, `doneGate`, `receipt`, `testOnNonzero` (default on) · `diagnosticsOnEdit` (default off) · `night` (`{start,end}` local hours, default `22→7`, or `false`) · `gateTimeoutMs` (default 120000) · `rateLimitMs` (default 60000).

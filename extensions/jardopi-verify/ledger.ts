@@ -60,6 +60,8 @@ export function commandKind(command: string): CommandKind | undefined {
 export class VerifyLedger {
   private readonly commands: CommandRecord[] = [];
   private readonly changed = new Set<string>();
+  /** Files edited since the last green gate run — reset whenever the gate goes green. */
+  private readonly changedSinceGreen = new Set<string>();
   /** True when edits landed with no passing gate run since. */
   private dirty = false;
   /** Exit code of the most recent gate run; `undefined` until one is seen. */
@@ -76,14 +78,20 @@ export class VerifyLedger {
     this.commands.push({ label, exitCode, kind });
     if (exitCode === null) return;
     this.lastGateExit = exitCode;
-    if (exitCode === 0) this.dirty = false;
+    if (exitCode === 0) this.markGreen();
   }
 
   /** Record a gate/test run this extension fired (always counts as a gate run). */
   recordGateRun(label: string, exitCode: number, kind: CommandKind = "check"): void {
     this.commands.push({ label, exitCode, kind });
     this.lastGateExit = exitCode;
-    if (exitCode === 0) this.dirty = false;
+    if (exitCode === 0) this.markGreen();
+  }
+
+  /** A passing gate clears the unverified flag and the since-green delta. */
+  private markGreen(): void {
+    this.dirty = false;
+    this.changedSinceGreen.clear();
   }
 
   /** Record that files were mutated; the tree is now unverified until re-checked. */
@@ -92,6 +100,7 @@ export class VerifyLedger {
     for (const file of files) {
       if (file === "") continue;
       this.changed.add(file);
+      this.changedSinceGreen.add(file);
       any = true;
     }
     if (any) this.dirty = true;
@@ -119,6 +128,11 @@ export class VerifyLedger {
       if (record !== undefined) return record.label;
     }
     return undefined;
+  }
+
+  /** Files edited since the last green gate run (empty right after a green). */
+  filesSinceGreen(): string[] {
+    return [...this.changedSinceGreen].toSorted();
   }
 
   /** A read-only snapshot for receipt assembly. */

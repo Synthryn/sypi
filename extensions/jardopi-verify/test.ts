@@ -1,8 +1,11 @@
-import { writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { Finding, GateDescriptor } from "../../core/index.ts";
 import { createHarness, type Harness } from "../../test/harness.ts";
+import { BRIEF_MAX, buildIncidentBrief } from "./brief.ts";
 import { assertsSuccess, assistantText } from "./claims.ts";
 import { type VerifyConfig, DEFAULT_CONFIG } from "./config.ts";
 import { pickNewFindings, renderFinding } from "./diagnostics.ts";
@@ -164,6 +167,7 @@ describe("outcome-grounded done-gate (T-218)", () => {
       readConfig: () => cfg(),
       discover: () => FOUND_GATE,
       runCommand: runner.run,
+      gitStat: () => Promise.resolve(""),
     });
     await editResult(h, "src/a.ts"); // unverified change
     await turnEnd(h, "Fixed it, tests pass.");
@@ -272,6 +276,7 @@ describe("test-on-nonzero (T-219)", () => {
       readConfig: () => cfg(),
       discover: () => FOUND_GATE,
       runCommand: runner.run,
+      gitStat: () => Promise.resolve(""),
     });
     await editResult(h, "src/a.ts");
     await turnEnd(h, "Made a change.");
@@ -280,6 +285,144 @@ describe("test-on-nonzero (T-219)", () => {
     expect(runner.calls()).toBe(1);
     expect(h.sentMessages).toHaveLength(1);
     expect(h.sentMessages[0]?.customType).toBe("jardopi.verify.test");
+  });
+});
+
+// --- T-241: incident-brief-on-red -----------------------------------------
+
+describe("incident brief on red (T-241)", () => {
+  it("attaches a compact brief naming the changed files on a red done-gate", async () => {
+    const runner = spyRunner(1, "FAIL src/a.test.ts");
+    const h = await load({
+      readConfig: () => cfg(),
+      discover: () => FOUND_GATE,
+      runCommand: runner.run,
+      gitStat: () => Promise.resolve(" src/a.ts | 4 ++--\n 1 file changed, 2 insertions(+)"),
+    });
+    await editResult(h, "src/a.ts");
+    await turnEnd(h, "Fixed it, tests pass.");
+
+    const body = String(h.sentMessages[0]?.content);
+    expect(body).toContain("incident brief");
+    expect(body).toContain("1 file changed"); // the --stat summary, not the raw diff
+    expect(body).toContain("src/a.ts"); // pointer to the changed file
+    expect(body.length).toBeLessThanOrEqual(BRIEF_MAX + 200); // + the short wrapper line
+  });
+
+  it("clamps the brief under budget even with a huge failure and changeset", async () => {
+    const hugeStat = "src/x.ts | 999 ++++++\n".repeat(500);
+    const runner = spyRunner(1, "boom\n".repeat(500));
+    const h = await load({
+      readConfig: () => cfg(),
+      discover: () => FOUND_GATE,
+      runCommand: runner.run,
+      gitStat: () => Promise.resolve(hugeStat),
+    });
+    await editResult(h, "src/a.ts");
+    await turnEnd(h, "Done.");
+
+    const body = String(h.sentMessages[0]?.content);
+    expect(body).toContain("incident brief");
+    expect(body.length).toBeLessThanOrEqual(BRIEF_MAX + 200);
+    expect(body).not.toContain(hugeStat); // the whole stat is never dumped wholesale
+  });
+
+  it("produces NO incident brief when the gate passes green", async () => {
+    const runner = spyRunner(0);
+    const h = await load({
+      readConfig: () => cfg(),
+      discover: () => FOUND_GATE,
+      runCommand: runner.run,
+      gitStat: () => Promise.resolve("should not appear"),
+    });
+    await editResult(h, "src/a.ts");
+    await turnEnd(h, "Done, all green.");
+
+    expect(h.sentMessages).toHaveLength(1);
+    expect(h.sentMessages[0]?.customType).toBe("jardopi.verify.receipt");
+    expect(String(h.sentMessages[0]?.content)).not.toContain("incident brief");
+  });
+
+  it("summarizes with `git diff --stat` and never dumps the raw diff (real git)", async () => {
+    const repo = mkdtempSync(join(tmpdir(), "jardopi-verify-git-"));
+    const git = (...args: string[]): void => {
+      execFileSync("git", ["-C", repo, ...args], { stdio: "pipe" });
+    };
+    git("init", "-q");
+    git("config", "user.email", "t@example.com");
+    git("config", "user.name", "t");
+    const file = "a.ts";
+    writeFileSync(join(repo, file), "export const x = 1;\n");
+    git("add", "-A");
+    git("commit", "-q", "-m", "base");
+    // Diverge the committed file so `git diff --stat HEAD` reports real churn.
+    writeFileSync(
+      join(repo, file),
+      "export const x = 1;\nexport const y = 2;\nexport const z = 3;\n",
+    );
+
+    const runner = spyRunner(1, "FAIL a.test.ts");
+    const h = await load(
+      { readConfig: () => cfg(), discover: () => FOUND_GATE, runCommand: runner.run },
+      { cwd: repo },
+    );
+    await editResult(h, file);
+    await turnEnd(h, "Fixed it, all green.");
+
+    const body = String(h.sentMessages[0]?.content);
+    expect(body).toContain("incident brief");
+    expect(body).toContain("a.ts"); // named by --stat
+    expect(body).toMatch(/file changed|insertion|\|/); // --stat churn shape
+    expect(body).not.toContain("@@"); // raw diff hunk header never appears
+    expect(body).not.toContain("export const y"); // raw added line never dumped
+    expect(body.length).toBeLessThanOrEqual(BRIEF_MAX + 200);
+  });
+});
+
+describe("buildIncidentBrief (T-241)", () => {
+  it("includes the failure tail and the git --stat summary", () => {
+    const brief = buildIncidentBrief({
+      exitCode: 1,
+      failure: "FAIL src/a.test.ts\nexpected 1 got 2",
+      filesSinceGreen: ["src/a.ts"],
+      statSummary: " src/a.ts | 4 ++--\n 1 file changed, 2 insertions(+), 2 deletions(-)",
+    });
+    expect(brief).toContain("gate red (exit 1)");
+    expect(brief).toContain("expected 1 got 2");
+    expect(brief).toContain("git diff --stat");
+    expect(brief).toContain("1 file changed");
+  });
+
+  it("falls back to bare file pointers when no git stat is available", () => {
+    const brief = buildIncidentBrief({
+      exitCode: 2,
+      failure: "boom",
+      filesSinceGreen: ["src/a.ts", "src/b.ts"],
+      statSummary: "",
+    });
+    expect(brief).toContain("changed since last green (2 file(s))");
+    expect(brief).toContain("src/a.ts");
+    expect(brief).toContain("src/b.ts");
+  });
+
+  it("stays under the budget for a huge failure and changeset", () => {
+    const brief = buildIncidentBrief({
+      exitCode: 1,
+      failure: "x".repeat(10_000),
+      filesSinceGreen: Array.from({ length: 200 }, (_, i) => `src/f${i}.ts`),
+      statSummary: "y".repeat(10_000),
+    });
+    expect(brief.length).toBeLessThanOrEqual(BRIEF_MAX);
+  });
+
+  it("keeps the tail of the failure, where the error lands", () => {
+    const brief = buildIncidentBrief({
+      exitCode: 1,
+      failure: `${"noise\n".repeat(400)}ERROR: the real cause`,
+      filesSinceGreen: [],
+      statSummary: "",
+    });
+    expect(brief).toContain("ERROR: the real cause");
   });
 });
 
@@ -348,6 +491,22 @@ describe("VerifyLedger", () => {
     ledger.recordCommand("ls -la", 0);
     expect(ledger.snapshot().commands).toHaveLength(0);
     expect(ledger.lastGateFailed()).toBe(false);
+  });
+
+  it("tracks files changed since the last green and resets them on green", () => {
+    const ledger = new VerifyLedger();
+    ledger.recordChange(["src/a.ts"]);
+    ledger.recordChange(["src/b.ts"]);
+    expect(ledger.filesSinceGreen()).toEqual(["src/a.ts", "src/b.ts"]);
+
+    ledger.recordGateRun("npm test", 1); // red → the delta persists
+    expect(ledger.filesSinceGreen()).toEqual(["src/a.ts", "src/b.ts"]);
+
+    ledger.recordGateRun("npm test", 0); // green → the delta clears
+    expect(ledger.filesSinceGreen()).toEqual([]);
+
+    ledger.recordChange(["src/c.ts"]); // edits after green start a fresh delta
+    expect(ledger.filesSinceGreen()).toEqual(["src/c.ts"]);
   });
 });
 

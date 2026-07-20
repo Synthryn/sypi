@@ -22,6 +22,11 @@
  *      gate synchronously+bounded and inject output ONLY on failure — the fired
  *      command is explicit, so the agent never polls a process.
  *
+ * On a red gate (mechanisms 3 and 5) the failure carries a compact incident
+ * brief (T-241, see `brief.ts`): the failing output, a `git diff --stat` summary
+ * of what changed since the last green, and pointers to those files — never the
+ * raw diff, and hard-clamped to a char budget.
+ *
  * All injections are rate-limited and honor a night "don't-nag" window (soft
  * nudges only — the tripwire and done-gate guard correctness and still fire).
  * L1: imports only jardopi-core. L2: registers no model-facing tool. L3: no
@@ -36,6 +41,7 @@ import {
   type GateDescriptor,
   parseGateOutput,
 } from "../../core/index.ts";
+import { buildIncidentBrief } from "./brief.ts";
 import { assertsSuccess, assistantText } from "./claims.ts";
 import { type VerifyConfig, readVerifyConfig } from "./config.ts";
 import { pickNewFindings, renderFinding } from "./diagnostics.ts";
@@ -60,15 +66,22 @@ export type CommandRunner = (
 /** Produces diagnostics for one file, or `undefined` when none can be obtained (fail-closed). */
 export type DiagnosticsProvider = (file: string, cwd: string) => Promise<Finding[] | undefined>;
 
+/** A compact `git diff --stat` churn summary for `files`, or `""` when git is unavailable. */
+export type GitStatProvider = (files: readonly string[], cwd: string) => Promise<string>;
+
 /** Injection seams so the extension is driven deterministically in tests. */
 export interface VerifyDeps {
   discover?: (cwd: string) => GateDescriptor;
   runCommand?: CommandRunner;
   diagnostics?: DiagnosticsProvider;
+  gitStat?: GitStatProvider;
   readConfig?: (cwd: string) => VerifyConfig;
   /** Current time in ms (rate limiter + night window). */
   now?: () => number;
 }
+
+/** Wall-clock ceiling for the read-only `git diff --stat` behind an incident brief. */
+const GIT_STAT_TIMEOUT_MS = 10_000;
 
 /** Result of running the discovered gate once. */
 interface GateRun {
@@ -183,6 +196,23 @@ export function registerVerify(pi: ExtensionAPI, deps: VerifyDeps = {}): void {
       );
     });
 
+  // Default churn summary: a READ-ONLY `git diff --stat` scoped to the changed
+  // files (vs HEAD). `--stat` only ever emits per-file churn counts, never the
+  // raw diff. Any failure — not a repo, no HEAD, git absent — yields "" and the
+  // brief falls back to bare file pointers. Never mutates the project repo (L3).
+  const gitStat: GitStatProvider =
+    deps.gitStat ??
+    (async (files, cwd) => {
+      const base = ["-C", cwd, "diff", "--stat", "HEAD"];
+      const args = files.length > 0 ? [...base, "--", ...files] : base;
+      try {
+        const result = await pi.exec("git", args, { cwd, timeout: GIT_STAT_TIMEOUT_MS });
+        return result.code === 0 ? result.stdout : "";
+      } catch {
+        return "";
+      }
+    });
+
   const ledger = new VerifyLedger();
   const knownByFile = new Map<string, Set<string>>();
   // Rate limiter is (re)built lazily so a live config change to rateLimitMs takes effect.
@@ -239,6 +269,23 @@ export function registerVerify(pi: ExtensionAPI, deps: VerifyDeps = {}): void {
     for (const c of run.commands) ledger.recordGateRun(c.label, c.exitCode, c.kind);
   };
 
+  /**
+   * Assemble the compact incident brief for a red gate run (T-241): the failing
+   * output, a `git diff --stat` churn summary of what changed since the last
+   * green, and pointers to those files. Bounded by construction — the raw diff
+   * is never fetched, only the `--stat` summary. Called only on the red path.
+   */
+  const redBrief = async (run: GateRun, cwd: string): Promise<string> => {
+    const files = ledger.filesSinceGreen();
+    const statSummary = await gitStat(files, cwd);
+    return buildIncidentBrief({
+      exitCode: run.exitCode,
+      failure: failureDetail(run),
+      filesSinceGreen: files,
+      statSummary,
+    });
+  };
+
   // --- tool_result: feed the ledger + diagnostics-on-edit (T-219) -----------
   pi.on("tool_result", async (event, ctx) => {
     const config = readConfig(ctx.cwd);
@@ -284,7 +331,7 @@ export function registerVerify(pi: ExtensionAPI, deps: VerifyDeps = {}): void {
           if (rate.allow("donegate", nowMs)) {
             inject(
               DONE_GATE_TYPE,
-              `done-gate: your done-claim followed unverified edits, so the gate was re-run and FAILED (exit ${run.exitCode}). Fix these before claiming done:\n${failureDetail(run)}`,
+              `done-gate: your done-claim followed unverified edits — the gate was re-run and FAILED. Fix before claiming done.\n${await redBrief(run, ctx.cwd)}`,
               true,
             );
           }
@@ -310,7 +357,7 @@ export function registerVerify(pi: ExtensionAPI, deps: VerifyDeps = {}): void {
         if (run.exitCode !== 0) {
           inject(
             TEST_TYPE,
-            `verification: the gate failed after your changes (exit ${run.exitCode}) — re-run and fix:\n${failureDetail(run)}`,
+            `verification: the gate failed after your changes — re-run and fix.\n${await redBrief(run, ctx.cwd)}`,
             false,
           );
         }
