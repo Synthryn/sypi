@@ -37,7 +37,8 @@ This is a lot of suggestions, issues, and grievances:
 * /board and /task shouldnt really be seperate commands.
 * Remove the "full, lean, paranoid" default profiles. Work and Personal (default) are the only ones we provide. The idea is Personal has everything on and set to free ride. Work is more restricted as you wouldnt want an agent going crazy on a repo shared with dozens of others.
 * We need a way to add skill/mcps inline instead of having to edit the config. Similar in vein to Opencode and Claude Code 
-
+* How does the codegraph work? Does it auto graph the repo? Or do I have to ask the agent? I'd prefer to either have command or something.
+* the explain in /profile makes no sense, remove it
 
 
 
