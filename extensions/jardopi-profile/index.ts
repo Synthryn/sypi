@@ -180,7 +180,9 @@ export function disabledExtensionsFor(
 
 /** Pi package-filter force-exclude patterns for a set of disabled extensions. */
 export function gatePatterns(disabled: readonly string[]): string[] {
-  return disabled.map((name) => `-extensions/${name}/index.ts`);
+  // The manifest points at the entry stubs (T-304), so that is the path Pi's
+  // package filter matches against.
+  return disabled.map((name) => `-extensions/${name}/entry.ts`);
 }
 
 /**
@@ -193,7 +195,11 @@ export function mergeGatePatterns(
   known: readonly string[],
   patterns: readonly string[],
 ): string[] {
-  const managed = new Set(known.map((name) => `extensions/${name}/index.ts`));
+  // Both entry paths are managed: `entry.ts` is what gatePatterns writes today,
+  // `index.ts` sweeps up stale pre-T-304 patterns left in user settings.
+  const managed = new Set(
+    known.flatMap((name) => [`extensions/${name}/index.ts`, `extensions/${name}/entry.ts`]),
+  );
   const kept = existing.filter((entry) => {
     const stripped =
       entry.startsWith("!") || entry.startsWith("+") || entry.startsWith("-")
