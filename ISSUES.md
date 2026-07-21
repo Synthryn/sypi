@@ -43,7 +43,7 @@ This is a lot of suggestions, issues, and grievances:
 * Dependabot had some PRs up. Please take a look at them
 * We need a commit lint, dont let users commit unless lint passes. Possibly a .github workflow too for PRs and such.
 * Issue Templates, labels etc.
-* 
+* Review has major issue of tuncated diff's which is ok but the agent is struggling to see the full diff. There has to be a more token efficent and time efficent way
 
 
 
