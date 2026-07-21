@@ -274,15 +274,26 @@ describe("jardopi-ask", () => {
       expect(validateAsk([q])).toContain("single-select only");
     });
 
-    it("rejects a (Recommended) option that is not first", () => {
+    it("accepts a recommended option in any position", () => {
       const q: AskQuestion = {
         ...authSpec,
         options: [
           { label: "API keys", description: "a" },
-          { label: "OAuth (Recommended)", description: "b" },
+          { label: "OAuth", description: "b", recommended: true },
         ],
       };
-      expect(validateAsk([q])).toContain("must be FIRST");
+      expect(validateAsk([q])).toBeUndefined();
+    });
+
+    it("rejects more than one recommended option", () => {
+      const q: AskQuestion = {
+        ...authSpec,
+        options: [
+          { label: "OAuth", description: "a", recommended: true },
+          { label: "API keys", description: "b", recommended: true },
+        ],
+      };
+      expect(validateAsk([q])).toContain("one option can be recommended");
     });
 
     it("fails the tool call before any UI when validation trips", async () => {
@@ -320,11 +331,13 @@ describe("jardopi-ask", () => {
       // RIGHT jumps to Q2 (DB), DOWN parks its cursor on Postgres, LEFT returns to
       // Q1 (AUTH), DOWN parks its cursor on API keys. Two returns then commit each
       // question's parked cursor — a result only reachable if ←→ actually moved.
+      // A final ENTER submits from the review tab all questions land on once answered.
       const { result } = await callAsk(h, { questions: [AUTH, DB] }, [
         RIGHT,
         DOWN,
         LEFT,
         DOWN,
+        ENTER,
         ENTER,
         ENTER,
       ]);
@@ -344,35 +357,43 @@ describe("jardopi-ask", () => {
       expect(details(result).annotations[AUTH.question]?.notes).toBe("custom auth");
     });
 
-    it("advances to the next unanswered question and submits when all are answered", async () => {
-      const { result, frames } = await callAsk(h, { questions: [AUTH, DB] }, [ENTER, DOWN, ENTER]);
+    it("advances to the next unanswered question then submits from the review tab", async () => {
+      // ENTER answers Q1, DOWN+ENTER answers Q2 (landing on Review), ENTER submits.
+      const { result, frames } = await callAsk(h, { questions: [AUTH, DB] }, [
+        ENTER,
+        DOWN,
+        ENTER,
+        ENTER,
+      ]);
       // After answering Q1 the overlay shows Q2.
       expect(frames[1]?.join("\n")).toContain(DB.question);
-      expect(details(result).answers[AUTH.question]).toBe("OAuth (Recommended)");
+      // The legacy "(Recommended)" suffix is stripped from the returned label.
+      expect(details(result).answers[AUTH.question]).toBe("OAuth");
       expect(details(result).answers[DB.question]).toBe("Postgres");
     });
 
-    it("tab and shift+tab cycle between questions without answering", () => {
+    it("tab and shift+tab cycle through questions and the review tab", () => {
+      // Two questions → three tabs (Q1, Q2, Review at index 2).
       const questions = [authSpec, dbSpec];
       const state = createState(questions);
       handleKey(questions, state, { kind: "tab" });
       expect(state.active).toBe(1);
       handleKey(questions, state, { kind: "shiftTab" });
       expect(state.active).toBe(0);
-      handleKey(questions, state, { kind: "shiftTab" });
-      expect(state.active).toBe(1);
+      handleKey(questions, state, { kind: "shiftTab" }); // wraps back to the review tab
+      expect(state.active).toBe(2);
       expect(state.qs.every((qs) => !qs.answered)).toBe(true);
     });
 
-    it("left/right arrows move between questions (wrapping) like tab", () => {
+    it("left/right arrows move between questions and the review tab (wrapping)", () => {
       const questions = [authSpec, dbSpec];
       const state = createState(questions);
       handleKey(questions, state, { kind: "right" });
       expect(state.active).toBe(1);
       handleKey(questions, state, { kind: "left" });
       expect(state.active).toBe(0);
-      handleKey(questions, state, { kind: "left" }); // wraps to last
-      expect(state.active).toBe(1);
+      handleKey(questions, state, { kind: "left" }); // wraps to the review tab
+      expect(state.active).toBe(2);
       expect(state.qs.every((qs) => !qs.answered)).toBe(true);
     });
 
@@ -383,7 +404,7 @@ describe("jardopi-ask", () => {
     });
 
     it("renders header chips, descriptions, and key hints", async () => {
-      const { frames } = await callAsk(h, { questions: [AUTH, DB] }, [ENTER, ENTER]);
+      const { frames } = await callAsk(h, { questions: [AUTH, DB] }, [ENTER, ENTER, ENTER]);
       const first = frames[0]?.join("\n") ?? "";
       expect(first).toContain(" Auth ");
       expect(first).toContain(" Database ");
@@ -427,6 +448,59 @@ describe("jardopi-ask", () => {
       const { answers, notes } = answersFrom(questions, state);
       expect(answers[MULTI.question]).toBe("Alpha, extra");
       expect(notes[MULTI.question]).toBe("extra");
+    });
+
+    it("renders a Recommended badge and strips the legacy label suffix", async () => {
+      const { frames } = await callAsk(h, { questions: [AUTH] }, [ENTER]);
+      const first = frames[0]?.join("\n") ?? "";
+      // The badge is rendered text; the '(Recommended)' suffix is not label text.
+      expect(first).toContain("Recommended");
+      expect(first).not.toContain("OAuth (Recommended)");
+      expect(first).toContain("OAuth");
+    });
+
+    it("honours an explicit recommended flag on any option (badge + headless pick)", async () => {
+      const q = {
+        question: "Which store should we use?",
+        header: "Store",
+        options: [
+          { label: "Redis", description: "fast, volatile" },
+          { label: "Postgres", description: "durable", recommended: true },
+        ],
+      };
+      const { frames } = await callAsk(h, { questions: [q] }, [ENTER]);
+      expect((frames[0]?.join("\n") ?? "").includes("Recommended")).toBe(true);
+      h.hasUI = false;
+      const headless = await h.callTool("ask_user", { questions: [q] });
+      expect(details(headless).answers[q.question]).toBe("Postgres");
+    });
+
+    it("shows a review tab summarising answers, submitted with a final Return", async () => {
+      const { result, frames } = await callAsk(h, { questions: [AUTH, DB] }, [
+        ENTER,
+        DOWN,
+        ENTER,
+        ENTER,
+      ]);
+      const review = frames.map((f) => f.join("\n")).find((f) => f.includes("Auth: OAuth"));
+      expect(review).toBeDefined();
+      expect(review).toContain("Database: Postgres");
+      expect(details(result).answers[DB.question]).toBe("Postgres");
+    });
+
+    it("opens an inline Other editor showing the typed note before commit", async () => {
+      // DOWN×2 parks on Other, ENTER opens the inline editor, text shows inline;
+      // the first ESC closes the editor, the second cancels the prompt.
+      const { frames } = await callAsk(h, { questions: [AUTH] }, [
+        DOWN,
+        DOWN,
+        ENTER,
+        "hi",
+        ESC,
+        ESC,
+      ]);
+      const editing = frames.map((f) => f.join("\n")).find((f) => f.includes("Other: hi"));
+      expect(editing).toBeDefined();
     });
 
     it("echoes input annotations and metadata.source in the details", async () => {
@@ -479,7 +553,7 @@ describe("jardopi-ask", () => {
       const result = await h.callTool("ask_user", { questions: [AUTH, MULTI] });
       expect(result.isError ?? false).toBe(false);
       expect(details(result).via).toBe("headless-default");
-      expect(details(result).answers[AUTH.question]).toBe("OAuth (Recommended)");
+      expect(details(result).answers[AUTH.question]).toBe("OAuth");
       expect(details(result).answers[MULTI.question]).toBe("Alpha");
       expect(result.content[0]?.text).toContain("auto-selected");
     });
