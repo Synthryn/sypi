@@ -221,9 +221,23 @@ function diffCounts(diff: string): { added: number; removed: number } {
   return { added, removed };
 }
 
-/** Grep result → { matches, files } parsed from `path:line:` output. */
+/** Leading summary line of a condensed grep result — a content contract with
+ * jardopi-toolresult's `searchCondense` (L1 bars importing it): an oversized
+ * grep result is rewritten to "N matches across M files:" before render, so
+ * the card recovers its counts from that line once the raw `path:line:` lines
+ * are gone. Keep in lockstep with searchCondense's format. */
+const CONDENSED_GREP = /^(\d+) matches across (\d+) files?:/;
+
+/** Grep result → { matches, files } parsed from `path:line:` output, or from
+ * the condenser's summary line when the raw matches were rewritten away. */
 function grepCounts(text: string): { matches: number; files: number } {
   if (text.trim().startsWith("No matches")) return { matches: 0, files: 0 };
+  const condensed = CONDENSED_GREP.exec(text.trimStart());
+  const matchCount = condensed?.[1];
+  const fileCount = condensed?.[2];
+  if (matchCount !== undefined && fileCount !== undefined) {
+    return { matches: Number(matchCount), files: Number(fileCount) };
+  }
   const files = new Set<string>();
   let matches = 0;
   for (const line of text.split("\n")) {

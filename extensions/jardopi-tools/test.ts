@@ -280,6 +280,23 @@ describe("summarize", () => {
     expect(untag(summarize("grep", "No matches found", undefined, false, fg))).toBe(
       "0 matches · 0 files",
     ));
+  it("grep → counts recovered from the condenser summary line (T-292 content contract)", () => {
+    // The shape jardopi-toolresult's searchCondense emits (L1 bars importing it).
+    const condensed = [
+      "34 matches across 3 files:",
+      "src/a.ts — 20 matches",
+      "src/b.ts — 13 matches",
+      "lib/c.ts — 1 match",
+      '[jardopi: 34 grep matches summarized to per-file counts. Full original preserved — call unfold(op:"retrieve", id:"abc123def456") to restore it, or re-run with a narrower range.]',
+    ].join("\n");
+    expect(untag(summarize("grep", condensed, undefined, false, fg))).toBe("34 matches · 3 files");
+  });
+  it("grep → single-file condensed summary parses too", () =>
+    expect(
+      untag(
+        summarize("grep", "5 matches across 1 file:\nsrc/a.ts — 5 matches", undefined, false, fg),
+      ),
+    ).toBe("5 matches · 1 file"));
   it("ls → entries", () =>
     expect(untag(summarize("ls", "a\nb\nc", undefined, false, fg))).toBe("3 entries"));
   it("write → bytes", () =>
