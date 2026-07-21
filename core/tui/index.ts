@@ -8,6 +8,10 @@
  * truncateToWidth so component code never hand-measures columns.
  */
 export * from "./component.ts";
+export * from "./keyvalue.ts";
 export * from "./layout.ts";
+export * from "./progress.ts";
+export * from "./segment.ts";
 export * from "./span.ts";
+export * from "./table.ts";
 export { sliceByColumn } from "@earendil-works/pi-tui";
