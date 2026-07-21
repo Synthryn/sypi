@@ -406,8 +406,9 @@ describe("jardopi-ask", () => {
     it("renders header chips, descriptions, and key hints", async () => {
       const { frames } = await callAsk(h, { questions: [AUTH, DB] }, [ENTER, ENTER, ENTER]);
       const first = frames[0]?.join("\n") ?? "";
-      expect(first).toContain(" Auth ");
-      expect(first).toContain(" Database ");
+      // Core Tabs renders the chip strip (validity mark + header, `·`-joined).
+      expect(first).toContain("Auth");
+      expect(first).toContain("Database");
       expect(first).toContain(AUTH.question);
       expect(first).toContain("Simple, less secure");
       expect(first).toContain("Other…");
