@@ -33,8 +33,14 @@ export interface McpRow {
   detail: string;
 }
 
-/** Board result: Enter always requests a reconnect of the hovered server. */
-export type McpBoardAction = { kind: "reconnect"; name: string };
+/**
+ * Board result: Enter reconnects the hovered server, `a` opens the add-server
+ * form, `d` requests removal of the hovered server. Esc (undefined) closes.
+ */
+export type McpBoardAction =
+  | { kind: "reconnect"; name: string }
+  | { kind: "remove"; name: string }
+  | { kind: "add" };
 
 /** nf-fa check / circle-o / times — active / inactive / failed. No emoji. */
 const STATUS_GLYPH: Record<McpRowStatus, string> = {
@@ -75,7 +81,7 @@ const BOARD_LAYOUT: SelectListLayoutOptions = {
 };
 const BOARD_SEP_WIDTH = 48;
 /** One-line key hint under the detail panel. */
-export const BOARD_HINT = "enter reconnect · esc close";
+export const BOARD_HINT = "enter reconnect · a add · d remove · esc close";
 
 /** The hovered row's detail panel: coloured status head + full detail text. */
 export function renderRowDetail(row: McpRow, fg: Fg): string[] {
@@ -134,6 +140,17 @@ export function createMcpBoard(deps: McpBoardDeps): Component {
       return clampLines([...list.render(width), sep, ...detail, deps.fg("dim", BOARD_HINT)], width);
     },
     handleInput(data: string): void {
+      // `a` adds a server (no hovered row needed); `d` removes the hovered one.
+      // Everything else (arrows, enter, esc) belongs to the list.
+      if (data === "a") {
+        deps.done({ kind: "add" });
+        return;
+      }
+      if (data === "d") {
+        const row = selectedRow();
+        if (row !== undefined) deps.done({ kind: "remove", name: row.name });
+        return;
+      }
       list.handleInput(data);
     },
     invalidate(): void {
