@@ -14,7 +14,13 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { activeProfile, contextFillPercent, readProfile, stateDir } from "../../core/index.ts";
+import {
+  activeProfile,
+  contextFillPercent,
+  middleOut,
+  readProfile,
+  stateDir,
+} from "../../core/index.ts";
 import { DEFAULT_PRUNE_OPTIONS, pruneToolOutput } from "./prune.ts";
 import {
   type CompactionRulesFile,
@@ -163,13 +169,15 @@ export class CircuitBreaker {
   }
 }
 
-/** C1h — pure middle-out truncation: keep head + tail around a marker. */
+/**
+ * C1h — pure middle-out truncation: keep head + tail around a marker. Delegates
+ * to core's `middleOut` (T-327); the marker text is pinned here because
+ * jardopi-context parses the `[N chars truncated]` shape to tally saved tokens.
+ */
 export function truncateToolResult(text: string, max: number): string {
-  if (text.length <= max) return text;
-  const head = Math.ceil(max / 2);
-  const tail = max - head;
-  const removed = text.length - max;
-  return `${text.slice(0, head)}\n…[${removed} chars truncated]…\n${text.slice(text.length - tail)}`;
+  return middleOut(text, max, {
+    sizeMarker: (removed) => `…[${removed} chars truncated]…`,
+  }).text;
 }
 
 export default function (pi: ExtensionAPI): void {
