@@ -12,11 +12,15 @@
  *
  * `/tokens` — one place for what's EATING context now and what's SAVING it over
  * time. Five views:
- *   (a) composition — how the context window is spent right now: system prompt /
- *       instruction+context files / skills / tool defs / message history, plus
- *       the autocompact buffer and free space. Per-category tokens are a chars/4
- *       estimate reconciled to the real total from `ctx.getContextUsage()` (the
- *       supi rescale model); labelled an approximation when no usage data yet.
+ *   (a) composition — exact per-item accounting of the context window: the
+ *       system prompt carved into semantic items (measure.ts), tools split
+ *       system/custom/MCP, and live messages split user / agent text / agent
+ *       thinking / agent tool calls / per-tool output (usage.ts). Per-item
+ *       tokens are honest chars/4 sums — NEVER rescaled — and the header shows
+ *       `ctx.getContextUsage()`'s total verbatim beside them (T-319). Rendered
+ *       as a map + dotted-leader legend + Enter content preview (view.ts). The
+ *       standing prompt is frozen from `before_agent_start` + the first context
+ *       event; a command ctx re-carves fresh via getSystemPromptOptions().
  *   (b) spend ranking — per-turn (folded at user-message boundaries) and
  *       per-subagent token+dollar cost, sorted by cost. Per-turn reuses core
  *       `assistantUsageMessage`/`sessionCost` OAuth-zeroing; per-subagent reads
@@ -63,6 +67,17 @@ import {
   type SessionTotals,
   stateDir,
 } from "../../core/index.ts";
+import {
+  carvePrompt,
+  type PromptItem,
+  type PromptOptionsSlice,
+  type ToolSlice,
+} from "./measure.ts";
+import { classifyUsage, fmtTokens, mcpServerOf, type UsageSnapshot } from "./usage.ts";
+import { createUsageView, type Fg, renderUsageLines, usageHeaderLine } from "./view.ts";
+
+// Historically part of this module's surface; now owned by usage.ts.
+export { fmtPercent, fmtTokens, mcpServerOf } from "./usage.ts";
 
 // ── cross-extension coupling (L1: re-declared, never imported) ───────────────
 
@@ -77,107 +92,112 @@ const SUBAGENT_COMPLETION_ENTRY = "jardopi.subagents.complete";
 /** Chars-per-token estimate factor (the supi chars/4 heuristic). */
 const CHARS_PER_TOKEN = 4;
 
-/**
- * Fraction of the context window Pi keeps free as the autocompact headroom.
- * Mirrors jardopi-compaction's COMPACT_THRESHOLD (0.8 → 0.2 reserved);
- * re-declared local rather than imported (L1). Display-only.
- */
-const AUTOCOMPACT_RESERVE = 0.2;
-
-// ── view (a): composition ────────────────────────────────────────────────────
-
-export type SegmentKey = "system" | "files" | "skills" | "tools" | "history" | "buffer" | "free";
-
-export interface ContextSegment {
-  key: SegmentKey;
-  label: string;
-  tokens: number;
-}
-
-export interface CompositionInput {
-  /** Real context tokens in use (`getContextUsage().tokens`); null when unknown. */
-  tokens: number | null;
-  contextWindow: number;
-  systemPromptChars: number;
-  filesChars: number;
-  skillsChars: number;
-  toolDefsChars: number;
-  historyChars: number;
-}
-
-export interface Composition {
-  segments: ContextSegment[];
-  /** Tokens in use (real total, or the summed chars/4 estimate when approximate). */
-  used: number;
-  contextWindow: number;
-  /** True when there was no real usage total — category tokens are raw estimates. */
-  approximate: boolean;
-}
-
-const MEASURED_LABELS: Record<Exclude<SegmentKey, "buffer" | "free">, string> = {
-  system: "system prompt",
-  files: "instruction + context files",
-  skills: "skills",
-  tools: "tool definitions",
-  history: "message history",
-};
+// ── view (a): composition — exact per-item accounting (T-319) ────────────────
 
 /**
- * Scale `values` so they sum exactly to `target`, absorbing the rounding
- * remainder into the largest entry (so segments always sum to the real total).
- * An all-zero input stays zero; an exact match is returned untouched.
+ * Live capture: `before_agent_start` prepares an owned options slice, the first
+ * context event freezes the carved prompt items, and every context event keeps
+ * the latest provider-bound messages for classification.
  */
-function reconcile(values: readonly number[], target: number): number[] {
-  const sum = values.reduce((acc, v) => acc + v, 0);
-  if (sum === 0) return values.map(() => 0);
-  if (sum === target) return [...values];
-  const scale = target / sum;
-  const scaled = values.map((v) => Math.round(v * scale));
-  const diff = target - scaled.reduce((acc, v) => acc + v, 0);
-  if (diff !== 0 && scaled.length > 0) {
-    let maxIdx = 0;
-    for (let i = 1; i < scaled.length; i += 1) {
-      if ((scaled[i] ?? 0) > (scaled[maxIdx] ?? 0)) maxIdx = i;
-    }
-    scaled[maxIdx] = Math.max(0, (scaled[maxIdx] ?? 0) + diff);
-  }
-  return scaled;
+export interface CaptureState {
+  pending:
+    | { slice: PromptOptionsSlice; toolSnippets: Record<string, string> | undefined }
+    | undefined;
+  /** Prompt items frozen at the first context event after a prepare. */
+  frozenItems: readonly PromptItem[] | undefined;
+  /** Latest provider-bound messages seen on a context event. */
+  lastMessages: readonly unknown[] | undefined;
 }
 
-/**
- * Context-window composition. Estimates each measured category as chars/4, then
- * (when a real total is known) rescales those five so they sum to it exactly;
- * appends the autocompact buffer + free space as their own segments. Without a
- * real total (`tokens: null`) the estimates stand as-is and `approximate` is set.
- */
-export function analyzeContext(input: CompositionInput): Composition {
-  const keys = ["system", "files", "skills", "tools", "history"] as const;
-  const chars: Record<(typeof keys)[number], number> = {
-    system: Math.max(0, input.systemPromptChars),
-    files: Math.max(0, input.filesChars),
-    skills: Math.max(0, input.skillsChars),
-    tools: Math.max(0, input.toolDefsChars),
-    history: Math.max(0, input.historyChars),
+/** Fresh, empty capture state. */
+export function createCaptureState(): CaptureState {
+  return { pending: undefined, frozenItems: undefined, lastMessages: undefined };
+}
+
+/** Owned measurement slice of Pi's BuildSystemPromptOptions. */
+export function toPromptSlice(options: BuildSystemPromptOptions): PromptOptionsSlice {
+  return {
+    cwd: options.cwd,
+    homeDir: process.env["HOME"],
+    customPrompt: options.customPrompt,
+    appendSystemPrompt: options.appendSystemPrompt,
+    contextFilePaths: options.contextFiles?.map((file) => file.path),
+    skills: options.skills
+      ?.filter((skill) => !skill.disableModelInvocation)
+      .map((skill) => ({
+        name: skill.name,
+        description: skill.description,
+        filePath: skill.filePath,
+      })),
   };
-  const estimates = keys.map((k) => Math.round(chars[k] / CHARS_PER_TOKEN));
-  const estTotal = estimates.reduce((acc, v) => acc + v, 0);
-  const approximate = input.tokens === null;
-  const used = approximate ? estTotal : Math.max(0, input.tokens ?? 0);
-  const scaled = approximate ? estimates : reconcile(estimates, used);
+}
 
-  const segments: ContextSegment[] = keys.map((k, i) => ({
-    key: k,
-    label: MEASURED_LABELS[k],
-    tokens: scaled[i] ?? 0,
-  }));
+/** Snapshot the active tool surface with provenance and payload definitions. */
+export function toToolSlices(
+  allTools: readonly ToolInfo[],
+  activeNames: readonly string[],
+  toolSnippets: Readonly<Record<string, string>> | undefined,
+): ToolSlice[] {
+  const active = new Set(activeNames);
+  return allTools
+    .filter((tool) => active.has(tool.name))
+    .map((tool) => ({
+      name: tool.name,
+      description: tool.description,
+      parametersJson: toolParametersJson(tool),
+      snippet: toolSnippets?.[tool.name],
+      guidelines: tool.promptGuidelines ?? [],
+      // Optional-chained defensively: harness fakes may omit sourceInfo.
+      source: tool.sourceInfo?.source ?? "unknown",
+    }));
+}
 
-  const window = Math.max(used, input.contextWindow);
-  const buffer = Math.min(Math.max(0, window - used), Math.round(window * AUTOCOMPACT_RESERVE));
-  const free = Math.max(0, window - used - buffer);
-  segments.push({ key: "buffer", label: "autocompact buffer", tokens: buffer });
-  segments.push({ key: "free", label: "free space", tokens: free });
+function toolParametersJson(tool: ToolInfo): string {
+  try {
+    return JSON.stringify(tool.parameters ?? {}) ?? "{}";
+  } catch {
+    // circular / non-serialisable params — name+description is enough of an estimate
+    return "{}";
+  }
+}
 
-  return { segments, used, contextWindow: window, approximate };
+/** Session-entry messages — the fallback before any context event was seen. */
+function messagesFromEntries(entries: readonly unknown[]): unknown[] {
+  const messages: unknown[] = [];
+  for (const entry of entries) {
+    if (typeof entry !== "object" || entry === null) continue;
+    const record = entry as Record<string, unknown>;
+    if (record["type"] === "message" && record["message"] !== undefined) {
+      messages.push(record["message"]);
+    }
+  }
+  return messages;
+}
+
+/**
+ * The composition snapshot. A command ctx exposes getSystemPromptOptions(), so
+ * carve the live prompt fresh; otherwise fall back to the frozen first-turn
+ * capture, and degrade to a marker-less carve when neither exists. Messages
+ * prefer the provider-bound context-event capture over raw session entries.
+ * Per-item sums stay honest; the host total rides along verbatim.
+ */
+export function buildUsageSnapshot(deps: ContextDeps): UsageSnapshot {
+  const options = deps.getSystemPromptOptions?.();
+  const items =
+    options !== undefined
+      ? carvePrompt(
+          deps.getSystemPrompt(),
+          toPromptSlice(options),
+          toToolSlices(deps.getAllTools(), deps.getActiveTools(), options.toolSnippets),
+        )
+      : (deps.getFrozenItems() ??
+        carvePrompt(
+          deps.getSystemPrompt(),
+          { cwd: deps.cwd },
+          toToolSlices(deps.getAllTools(), deps.getActiveTools(), undefined),
+        ));
+  const messages = deps.getContextMessages() ?? messagesFromEntries(deps.getEntries());
+  return classifyUsage({ items, messages, reported: deps.getContextUsage() });
 }
 
 // ── view (b): spend ranking ──────────────────────────────────────────────────
@@ -338,22 +358,7 @@ export function subagentSpends(
 }
 
 // ── view (c): MCP standing-surface audit ─────────────────────────────────────
-
-/**
- * The server a namespaced tool belongs to, or undefined for a plain built-in.
- * jardopi-mcp surfaces a server's tools as `<server>__<tool>` (L1: the naming
- * convention is re-declared here, never imported). Some hosts prefix a further
- * `mcp__` (`mcp__<server>__<tool>`); both are recognised. A name without a `__`
- * separator is not an MCP tool.
- */
-export function mcpServerOf(name: string): string | undefined {
-  const parts = name.split("__");
-  if (parts.length < 2) return undefined;
-  if (parts[0] === "mcp" && parts.length >= 3) {
-    return parts[1] === "" ? undefined : parts[1];
-  }
-  return parts[0] === "" ? undefined : parts[0];
-}
+// (`mcpServerOf` — the `<server>__<tool>` naming split — lives in usage.ts.)
 
 export interface ServerCost {
   server: string;
@@ -628,15 +633,7 @@ export function meteredSpend(
   return { rows, total: rows.reduce((acc, r) => acc + r.cost, 0) };
 }
 
-// ── formatting helpers (local; L1) ──────────────────────────────────────────
-
-/** Compact token count: 1200 → "1.2k", 340000 → "340k", 2500000 → "2.5M". */
-export function fmtTokens(count: number): string {
-  if (count < 1000) return String(Math.round(count));
-  if (count < 10_000) return `${(count / 1000).toFixed(1)}k`;
-  if (count < 1_000_000) return `${Math.round(count / 1000)}k`;
-  return `${(count / 1_000_000).toFixed(1)}M`;
-}
+// ── formatting helpers (local; L1 — fmtTokens lives in usage.ts) ────────────
 
 /** Dollar cost, or an em-dash when the rate is unknown. */
 export function fmtCost(cost: number | undefined): string {
@@ -654,10 +651,6 @@ export function fmtDuration(ms: number): string {
   return `${m}m${String(Math.floor(s % 60)).padStart(2, "0")}s`;
 }
 
-function pct(part: number, whole: number): number {
-  return whole > 0 ? Math.round((part / whole) * 100) : 0;
-}
-
 /** A `cells`-wide block bar (Block Elements range — passes the glyph gate). */
 function bar(part: number, whole: number, cells = 10): string {
   const filled = whole > 0 ? Math.max(0, Math.min(cells, Math.round((part / whole) * cells))) : 0;
@@ -667,7 +660,8 @@ function bar(part: number, whole: number, cells = 10): string {
 // ── report assembly ─────────────────────────────────────────────────────────
 
 export interface ContextReport {
-  composition: Composition;
+  /** Exact per-item composition snapshot (honest sums + host total verbatim). */
+  usage: UsageSnapshot;
   turns: TurnSpend[];
   subagents: SubagentSpend[];
   /** Whole-session token totals (core `sessionTotals`); undefined when no turns. */
@@ -683,12 +677,19 @@ export interface ContextReport {
 }
 
 export interface ContextDeps {
+  /** Session working directory (footer detection for the degraded carve). */
+  cwd: string;
   getContextUsage: () => ContextUsage | undefined;
   getSystemPrompt: () => string;
-  /** Present only on command contexts — gives the files/skills split. */
+  /** Present only on command contexts — enables the fresh live carve. */
   getSystemPromptOptions: (() => BuildSystemPromptOptions) | undefined;
   getAllTools: () => readonly ToolInfo[];
+  getActiveTools: () => readonly string[];
   getEntries: () => readonly unknown[];
+  /** Prompt items frozen at the first context event, or undefined pre-turn. */
+  getFrozenItems: () => readonly PromptItem[] | undefined;
+  /** Latest provider-bound context-event messages, or undefined pre-turn. */
+  getContextMessages: () => readonly unknown[] | undefined;
   isOAuth: (provider: string, modelId: string) => boolean;
   costOf: (modelId: string, tokens: TokenCounts) => number | undefined;
   /** rtk's lifetime savings (`rtk gain -f json`), or undefined when unavailable. */
@@ -707,56 +708,12 @@ function toolDefChars(tool: ToolInfo): number {
   return chars;
 }
 
-/** Rough char count of the message-history content across session entries. */
-function historyChars(entries: readonly unknown[]): number {
-  let chars = 0;
-  for (const entry of entries) {
-    if (typeof entry !== "object" || entry === null) continue;
-    const record = entry as Record<string, unknown>;
-    if (record["type"] !== "message") continue;
-    const message = record["message"];
-    if (typeof message !== "object" || message === null) continue;
-    const content = (message as Record<string, unknown>)["content"];
-    if (typeof content === "string") {
-      chars += content.length;
-    } else if (content !== undefined) {
-      try {
-        chars += JSON.stringify(content).length;
-      } catch {
-        // ignore non-serialisable content
-      }
-    }
-  }
-  return chars;
-}
-
 /** Compose the full context report from injected deps. */
 export function buildReport(deps: ContextDeps): ContextReport {
-  const usage = deps.getContextUsage();
-  const opts = deps.getSystemPromptOptions?.();
-  const filesChars = (opts?.contextFiles ?? []).reduce((acc, f) => acc + f.content.length, 0);
-  const skillsChars = (opts?.skills ?? []).reduce(
-    (acc, s) => acc + s.name.length + s.description.length,
-    0,
-  );
-  const fullPrompt = deps.getSystemPrompt();
-  const systemPromptChars = Math.max(0, fullPrompt.length - filesChars - skillsChars);
   const tools = deps.getAllTools();
-  const toolDefsChars = tools.reduce((acc, t) => acc + toolDefChars(t), 0);
   const entries = deps.getEntries();
-
-  const composition = analyzeContext({
-    tokens: usage?.tokens ?? null,
-    contextWindow: usage?.contextWindow ?? 0,
-    systemPromptChars,
-    filesChars,
-    skillsChars,
-    toolDefsChars,
-    historyChars: historyChars(entries),
-  });
-
   return {
-    composition,
+    usage: buildUsageSnapshot(deps),
     turns: turnSpends(entries, deps.isOAuth),
     subagents: subagentSpends(entries, deps.costOf),
     sessionTokens: sessionTotals(entries),
@@ -783,25 +740,6 @@ export function sessionLine(report: ContextReport): string {
 
 /** Cap on rendered spend rows per section. */
 const MAX_ROWS = 20;
-
-export function renderCompositionLines(comp: Composition): string[] {
-  const lines: string[] = [];
-  lines.push(
-    comp.contextWindow > 0
-      ? `context  ${fmtTokens(comp.used)} / ${fmtTokens(comp.contextWindow)}  (${pct(comp.used, comp.contextWindow)}% used)`
-      : `context  ${fmtTokens(comp.used)} used`,
-  );
-  if (comp.approximate) {
-    lines.push("no usage data — send a message to refresh (estimates shown)");
-  }
-  const denom = comp.contextWindow > 0 ? comp.contextWindow : Math.max(1, comp.used);
-  for (const seg of comp.segments) {
-    lines.push(
-      `  ${seg.label.padEnd(28)} ${fmtTokens(seg.tokens).padStart(7)}  ${bar(seg.tokens, denom)}  ${String(pct(seg.tokens, denom)).padStart(3)}%`,
-    );
-  }
-  return lines;
-}
 
 export function renderSpendLines(
   turns: readonly TurnSpend[],
@@ -880,7 +818,7 @@ export function renderMeteredLines(ledger: MeteredLedger): string[] {
 /** Full text report (every view) — the no-UI fallback + tool result text. */
 export function renderReportText(report: ContextReport): string {
   return [
-    ...renderCompositionLines(report.composition),
+    ...renderUsageLines(report.usage),
     "",
     sessionLine(report),
     "",
@@ -907,15 +845,6 @@ const BOARD_LAYOUT: SelectListLayoutOptions = {
   maxPrimaryColumnWidth: 32,
 };
 export const BOARD_HINT = "v cycle view · enter/esc close";
-
-function compositionRows(comp: Composition): SelectItem[] {
-  const denom = comp.contextWindow > 0 ? comp.contextWindow : Math.max(1, comp.used);
-  return comp.segments.map((seg) => ({
-    value: seg.key,
-    label: seg.label,
-    description: `${fmtTokens(seg.tokens)}  ${bar(seg.tokens, denom)} ${pct(seg.tokens, denom)}%`,
-  }));
-}
 
 function auditRows(audit: McpAudit): SelectItem[] {
   if (audit.servers.length === 0) return [{ value: "none", label: "(no MCP servers active)" }];
@@ -969,14 +898,6 @@ function spendRows(turns: readonly TurnSpend[], subagents: readonly SubagentSpen
 }
 
 function boardHeader(view: ContextView, report: ContextReport): string[] {
-  if (view === "composition") {
-    const c = report.composition;
-    const head =
-      c.contextWindow > 0
-        ? `context composition — ${fmtTokens(c.used)} / ${fmtTokens(c.contextWindow)} (${pct(c.used, c.contextWindow)}%)`
-        : `context composition — ${fmtTokens(c.used)} used`;
-    return c.approximate ? [head, "(estimates — no usage data yet)"] : [head];
-  }
   if (view === "spend") {
     return [
       `spend ranking — ${report.turns.length} turns · ${report.subagents.length} subagents`,
@@ -994,9 +915,8 @@ function boardHeader(view: ContextView, report: ContextReport): string[] {
   return [`metered spend — ${fmtCost(report.metered.total)} on paid providers`];
 }
 
-/** Board rows for a view. */
-function viewRows(view: ContextView, report: ContextReport): SelectItem[] {
-  if (view === "composition") return compositionRows(report.composition);
+/** Board rows for a SelectList view (composition mounts its own component). */
+function viewRows(view: Exclude<ContextView, "composition">, report: ContextReport): SelectItem[] {
   if (view === "spend") return spendRows(report.turns, report.subagents);
   if (view === "audit") return auditRows(report.audit);
   if (view === "savings") return savingsRows(report.savings);
@@ -1004,19 +924,25 @@ function viewRows(view: ContextView, report: ContextReport): SelectItem[] {
 }
 
 /**
- * The /tokens board: a `SelectList` (Convention A) with an in-place view cycle.
- * It is a **read-only** board — `v` cycles composition → spend → audit → savings
- * → metered, Enter and Esc both dismiss (no drill-in; the rows already carry the
- * per-row detail). The rows are the ranking, not a gateway to a chat re-print.
+ * The /tokens board (Convention A, anchored — never a fullscreen overlay). `v`
+ * cycles composition → spend → audit → savings → metered in place. The
+ * composition view is the interactive map/legend/preview component (view.ts) —
+ * ↑↓ move, Enter previews, Esc closes. The other views stay read-only
+ * `SelectList`s where Enter and Esc both dismiss (the rows already carry the
+ * per-row detail; they are the ranking, not a gateway to a chat re-print).
  */
 export function createContextBoard(
   initialView: ContextView,
   report: ContextReport,
   listTheme: SelectListTheme,
+  fg: Fg,
   done: () => void,
 ): Component {
   let view: ContextView = initialView;
-  const build = (): SelectList => {
+  const build = (): Component => {
+    if (view === "composition") {
+      return createUsageView({ snapshot: report.usage, fg, done });
+    }
     const list = new SelectList(viewRows(view, report), BOARD_MAX_VISIBLE, listTheme, BOARD_LAYOUT);
     list.onSelect = (): void => {
       done();
@@ -1026,22 +952,23 @@ export function createContextBoard(
     };
     return list;
   };
-  let list = build();
+  let inner = build();
   return {
     render(width: number): string[] {
-      return clampLines([...boardHeader(view, report), ...list.render(width), BOARD_HINT], width);
+      if (view === "composition") return inner.render(width);
+      return clampLines([...boardHeader(view, report), ...inner.render(width), BOARD_HINT], width);
     },
     handleInput(data: string): void {
       if (data === "v" || data === "\t") {
         const idx = VIEW_CYCLE.indexOf(view);
         view = VIEW_CYCLE[(idx + 1) % VIEW_CYCLE.length] ?? "composition";
-        list = build();
+        inner = build();
         return;
       }
-      list.handleInput(data);
+      inner.handleInput?.(data);
     },
     invalidate(): void {
-      list.invalidate();
+      inner.invalidate?.();
     },
   };
 }
@@ -1089,12 +1016,7 @@ function isToolDetails(value: unknown): value is ToolDetails {
 
 function collapsedSummary(details: ToolDetails): string {
   const r = details.report;
-  if (details.op === "composition") {
-    const c = r.composition;
-    return c.contextWindow > 0
-      ? `context ${fmtTokens(c.used)}/${fmtTokens(c.contextWindow)} (${pct(c.used, c.contextWindow)}%)`
-      : `context ${fmtTokens(c.used)} used${c.approximate ? " (estimate)" : ""}`;
-  }
+  if (details.op === "composition") return usageHeaderLine(r.usage);
   if (details.op === "spend") {
     const top = r.turns[0];
     return `spend: ${r.turns.length} turns · ${r.subagents.length} subagents${top !== undefined ? ` · top ${fmtCost(top.cost)}` : ""}`;
@@ -1111,7 +1033,7 @@ function collapsedSummary(details: ToolDetails): string {
 
 function expandedText(details: ToolDetails): string {
   const r = details.report;
-  if (details.op === "composition") return renderCompositionLines(r.composition).join("\n");
+  if (details.op === "composition") return renderUsageLines(r.usage).join("\n");
   if (details.op === "spend") {
     return [sessionLine(r), "", ...renderSpendLines(r.turns, r.subagents)].join("\n");
   }
@@ -1143,10 +1065,14 @@ function lineComponent(build: (width: number) => string[]): LineComponent {
 
 // ── host wiring (injected via getDeps for testability) ───────────────────────
 
-export type GetDeps = (pi: ExtensionAPI, ctx: ExtensionContext) => ContextDeps;
+export type GetDeps = (
+  pi: ExtensionAPI,
+  ctx: ExtensionContext,
+  capture: CaptureState,
+) => ContextDeps;
 
-/** Real deps from a live pi + ctx. */
-function realDeps(pi: ExtensionAPI, ctx: ExtensionContext): ContextDeps {
+/** Real deps from a live pi + ctx + the register-owned capture state. */
+function realDeps(pi: ExtensionAPI, ctx: ExtensionContext, capture: CaptureState): ContextDeps {
   const isOAuth = (provider: string, modelId: string): boolean => {
     const model = ctx.modelRegistry.find(provider, modelId);
     return model !== undefined && ctx.modelRegistry.isUsingOAuth(model);
@@ -1163,11 +1089,15 @@ function realDeps(pi: ExtensionAPI, ctx: ExtensionContext): ContextDeps {
   };
   const optionsFn = (ctx as Partial<ExtensionCommandContext>).getSystemPromptOptions;
   return {
+    cwd: ctx.cwd,
     getContextUsage: () => ctx.getContextUsage(),
     getSystemPrompt: () => ctx.getSystemPrompt(),
     getSystemPromptOptions: typeof optionsFn === "function" ? optionsFn.bind(ctx) : undefined,
     getAllTools: () => pi.getAllTools(),
+    getActiveTools: () => pi.getActiveTools(),
     getEntries: () => ctx.sessionManager.getEntries(),
+    getFrozenItems: () => capture.frozenItems,
+    getContextMessages: () => capture.lastMessages,
     isOAuth,
     costOf,
     readRtkGain,
@@ -1225,15 +1155,44 @@ function parseView(arg: string): ContextView {
   return "composition";
 }
 
-/** Wire the `context_report` tool + `/tokens` command (with `/context` alias) via an injected deps factory. */
+/**
+ * Wire the capture events, the `context_report` tool, and the `/tokens` command
+ * (with `/context` alias) via an injected deps factory. The standing-prompt
+ * snapshot is frozen from `before_agent_start` (owned options slice) plus the
+ * first context event (final system prompt + active tool surface); every later
+ * context event only refreshes the provider-bound message capture.
+ */
 export function register(pi: ExtensionAPI, getDeps: GetDeps): void {
+  const capture = createCaptureState();
+
+  pi.on("before_agent_start", (event): void => {
+    if (capture.frozenItems !== undefined) return;
+    const options = event.systemPromptOptions;
+    capture.pending = {
+      slice: toPromptSlice(options),
+      toolSnippets: options.toolSnippets === undefined ? undefined : { ...options.toolSnippets },
+    };
+  });
+
+  pi.on("context", (event, ctx): void => {
+    capture.lastMessages = [...event.messages];
+    if (capture.frozenItems !== undefined || capture.pending === undefined) return;
+    capture.frozenItems = carvePrompt(
+      ctx.getSystemPrompt(),
+      capture.pending.slice,
+      toToolSlices(pi.getAllTools(), pi.getActiveTools(), capture.pending.toolSnippets),
+    );
+    capture.pending = undefined;
+  });
+
   pi.registerTool<typeof parameters, ToolDetails | undefined>({
     name: "context_report",
     label: "Tokens",
     description:
       "Inspect the session's context window, spend, and token savings. " +
-      "op:composition returns the context-window category breakdown (system prompt, files, " +
-      "skills, tool defs, message history, autocompact buffer, free space). op:spend returns " +
+      "op:composition returns the exact per-item context breakdown (system prompt, tools split " +
+      "system/custom/MCP, memory files, skills, user/agent/thinking/tool-call messages, per-tool " +
+      "output, free space) — honest chars/4 sums with the host total verbatim. op:spend returns " +
       "per-turn and per-subagent token+dollar cost, ranked. op:audit returns the per-MCP-server " +
       "standing token cost of the tool surface. op:savings returns the per-plugin savings " +
       "leaderboard (rtk + compaction + toolresult + …). op:metered returns per-provider spend on " +
@@ -1246,7 +1205,7 @@ export function register(pi: ExtensionAPI, getDeps: GetDeps): void {
           toolError("context_report: op must be composition|spend|audit|savings|metered"),
         );
       }
-      const report = buildReport(getDeps(pi, ctx));
+      const report = buildReport(getDeps(pi, ctx, capture));
       const details: ToolDetails = { op: params.op, report };
       const text = expandedText(details);
       return Promise.resolve({ content: [{ type: "text", text }], details });
@@ -1275,7 +1234,7 @@ export function register(pi: ExtensionAPI, getDeps: GetDeps): void {
   // backward-compat alias for the same handler — this command absorbed /context.
   const handler = async (args: string, ctx: ExtensionCommandContext): Promise<void> => {
     const view = parseView(args);
-    const report = buildReport(getDeps(pi, ctx));
+    const report = buildReport(getDeps(pi, ctx, capture));
 
     if (ctx.mode !== "tui" || !ctx.hasUI) {
       ctx.ui.notify(renderReportText(report), "info");
@@ -1283,8 +1242,17 @@ export function register(pi: ExtensionAPI, getDeps: GetDeps): void {
     }
 
     await ctx.ui.custom<void>(
-      (_tui, _theme, _keybindings, done) =>
-        boardWithSeparator(createContextBoard(view, report, getSelectListTheme(), done)),
+      (_tui, theme, _keybindings, done) =>
+        boardWithSeparator(
+          createContextBoard(
+            view,
+            report,
+            getSelectListTheme(),
+            // Lazily closed over so list-only views never touch the theme.
+            (color, text) => theme.fg(color, text),
+            done,
+          ),
+        ),
       { overlay: false },
     );
   };
