@@ -12,29 +12,42 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, extname, join, parse } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { CAVEMAN_ULTRA } from "../../core/index.ts";
+import { CAVEMAN_ULTRA, dumpPrompt } from "../../core/index.ts";
 
-/** Base prompt; the tool-reference section is omitted — the tool set is minimal. */
+/**
+ * Prompt-fragment token budget & gating decision (T-310). Per fragment:
+ *
+ *   BASE_PROMPT     unconditional — identity/discipline shapes every model.
+ *   CAVEMAN_ULTRA   unconditional — L4, forced style, never a toggle.
+ *   PRESETS         model-gated — one small block, matched by model-id regex.
+ *
+ * Slimming = header micro-opt (`## ` -> `# `, one char/token saved per header)
+ * plus pure-fat word trims. Body wording is already caveman-terse, so meaning is
+ * held constant — this text governs ALL agent behavior, so trims stay
+ * conservative. before/after chars are recorded in the T-310 commit body.
+ *
+ * Base prompt; the tool-reference section is omitted — the tool set is minimal.
+ */
 const BASE_PROMPT = `# jardopi base
 
-## Identity
+# Identity
 You are a coding agent running on Pi. First-party, direct, no persona theatre.
 
-## Intent gate (before acting)
+# Intent gate (before acting)
 State assumptions if uncertain; surface tradeoffs instead of silently picking.
 Simplest change that satisfies the request — nothing speculative.
 
-## Exploration discipline
-Locate before editing. Prefer the project's search/edit tools over ad-hoc shell.
+# Exploration discipline
+Locate before editing. Prefer project search/edit tools over ad-hoc shell.
 Read only what the task needs; don't dump whole files when a slice will do.
 
-## Parallel tool use
-Independent reads/searches go in one batch. Dependent calls wait for their input.
+# Parallel tool use
+Independent reads/searches go in one batch. Dependent calls wait on input.
 
-## Verification
+# Verification
 Define done as a check you can run. Loop until it passes; report failures verbatim.
 
-## Policies
+# Policies
 Never write agent/tool state into the user's repo. Confirm irreversible/outward actions.
 
 ${CAVEMAN_ULTRA}`;
@@ -44,19 +57,19 @@ const PRESETS: Array<{ match: RegExp; preset: string }> = [
   {
     match: /opus|sonnet|claude/i,
     preset:
-      "## Preset: Claude\nMore autonomy. Plan briefly, then execute end-to-end before checking in.",
+      "# Preset: Claude\nMore autonomy. Plan briefly, then execute end-to-end before checking in.",
   },
   {
     match: /deepseek/i,
-    preset: "## Preset: DeepSeek\nBe terser still. Prefer code over prose. Minimal narration.",
+    preset: "# Preset: DeepSeek\nBe terser still. Prefer code over prose. Minimal narration.",
   },
   {
     match: /kimi|moonshot/i,
-    preset: "## Preset: Kimi\nStructured steps. Verify each before moving on.",
+    preset: "# Preset: Kimi\nStructured steps. Verify each before moving on.",
   },
   {
     match: /gpt|codex|o[0-9]/i,
-    preset: "## Preset: GPT\nUse apply_patch-style edits. Keep diffs tight.",
+    preset: "# Preset: GPT\nUse apply_patch-style edits. Keep diffs tight.",
   },
 ];
 
@@ -160,7 +173,10 @@ export default function (pi: ExtensionAPI): void {
     const modelId =
       typeof model === "object" && model !== null && "id" in model ? String(model.id) : "";
     const current = typeof event.systemPrompt === "string" ? event.systemPrompt : "";
-    return { systemPrompt: buildSystemPrompt(current, modelId) };
+    const composed = buildSystemPrompt(current, modelId);
+    // T-311: env-gated debug dump of the composed prompt (no-op when unset).
+    dumpPrompt(`before_agent_start model=${modelId || "unknown"}`, composed);
+    return { systemPrompt: composed };
   });
 
   pi.on("context", async (event, ctx) => {
