@@ -1,0 +1,24 @@
+name: Feature request
+description: Propose a new extension or a change to an existing one
+labels: ["feature"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What's missing or awkward today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: What would you like jardopi to do? Note which extension this belongs to, or if it's a new one -- see CLAUDE.md L1-L10 for the design laws a new extension must follow.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+    validations:
+      required: false

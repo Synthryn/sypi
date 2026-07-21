@@ -1,0 +1,106 @@
+name: Bug report
+description: Something in jardopi is broken
+labels: ["bug"]
+body:
+  - type: dropdown
+    id: extension
+    attributes:
+      label: Extension
+      description: Which extension (or core) is affected? See docs/extensions-map.md.
+      options:
+        - core
+        - anthropic-billing
+        - applypatch
+        - ask
+        - ast-edit
+        - atlassian
+        - authnote
+        - bash-timeout
+        - cacheaudit
+        - caveman
+        - cc-seed
+        - checkpoint
+        - code-intel
+        - codegraph
+        - compaction
+        - context
+        - debug
+        - digest
+        - doctor
+        - drift
+        - effort
+        - fff
+        - goal
+        - hashline
+        - inclean
+        - jsonheal
+        - kimi-oauth
+        - l6test
+        - loopguard
+        - mcp
+        - memory
+        - minimax-oauth
+        - mysql
+        - netpeek
+        - notify
+        - openrouter
+        - osc
+        - permissions
+        - plan
+        - playbook
+        - plumber
+        - profile
+        - prompt
+        - queue
+        - redact
+        - report
+        - rtk
+        - scope
+        - scratch
+        - sessions
+        - skills
+        - slashguard
+        - slop
+        - statusline
+        - stdin
+        - subagents
+        - swagger
+        - tasks
+        - tool-pair-guard
+        - toolresult
+        - tools
+        - verify
+        - versiondrift
+        - view
+        - web
+        - xai-oauth
+        - sandbox
+        - other / not sure
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      description: Minimal steps, config, or profile settings needed to trigger it.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Pi / jardopi version
+      description: Output of `pi --version` and the jardopi ref you're on.
+    validations:
+      required: false
