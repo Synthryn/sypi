@@ -1,0 +1,24 @@
+#!/usr/bin/env sh
+# Fast lint gate for staged files. The full gate is `npm run check`; this
+# hook only runs the fast subset (oxlint on staged files) -- never the full
+# test suite. Installed as a git pre-commit hook; see CONTRIBUTING.md.
+set -e
+
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+OXLINT="$ROOT/node_modules/.bin/oxlint"
+
+STAGED="$(git diff --cached --name-only --diff-filter=ACMR -- '*.ts' '*.tsx')"
+if [ -z "$STAGED" ]; then
+  exit 0
+fi
+
+if [ ! -x "$OXLINT" ]; then
+  echo "pre-commit: oxlint not found at $OXLINT -- run npm install" >&2
+  exit 1
+fi
+
+# shellcheck disable=SC2086
+if ! (cd "$ROOT" && "$OXLINT" --deny-warnings $STAGED); then
+  echo "pre-commit: oxlint failed on staged files (see above)" >&2
+  exit 1
+fi

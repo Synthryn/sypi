@@ -24,6 +24,26 @@ A change is not done until `check` is green. Do not open a PR, add an extension
 to the manifest, or commit on red. `oxfmt` also formats Markdown, so run
 `npm run format` after editing any docs or the `format:check` step fails.
 
+CI runs the same `npm run check` on every PR and on pushes to `master`
+(`.github/workflows/ci.yml`).
+
+## Local commit hooks
+
+Optional but recommended: install the versioned hooks in `scripts/git-hooks/`
+so bad commits get caught before they leave your machine.
+
+```
+git config core.hooksPath scripts/git-hooks
+```
+
+This wires up two hooks (no husky, plain POSIX `sh`):
+
+- `commit-msg` -- rejects a commit subject that isn't Conventional Commits
+  format (see "Commit conventions" below).
+- `pre-commit` -- runs `oxlint` on staged `.ts`/`.tsx` files only. This is a
+  fast subset, not the full gate -- it does not run `typecheck`, `format:check`,
+  or `test`. Run `npm run check` yourself before opening a PR.
+
 ## Extension architecture
 
 Each extension is one directory under `extensions/` and owns one domain. The

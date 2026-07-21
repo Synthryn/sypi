@@ -1,0 +1,23 @@
+#!/usr/bin/env sh
+# Enforce Conventional Commits on the subject line (CLAUDE.md §9).
+# Installed as a git commit-msg hook; see CONTRIBUTING.md for one-line setup.
+set -e
+
+MSG_FILE="$1"
+SUBJECT="$(head -n1 "$MSG_FILE")"
+
+# Merge/revert/fixup/squash commits don't follow the format -- let them through.
+case "$SUBJECT" in
+  "Merge "* | "Revert \""* | fixup!* | squash!*)
+    exit 0
+    ;;
+esac
+
+PATTERN='^(feat|fix|docs|style|refactor|perf|test|chore|build|ci|revert)(\([a-z0-9_-]+\))?!?: .+'
+if ! printf '%s\n' "$SUBJECT" | grep -Eq "$PATTERN"; then
+  echo "commit-msg: subject line is not Conventional Commits format:" >&2
+  echo "  $SUBJECT" >&2
+  echo "expected: <type>(<scope>)?: <description>, e.g. feat(hashline): add board" >&2
+  echo "  types: feat fix docs style refactor perf test chore build ci revert" >&2
+  exit 1
+fi
