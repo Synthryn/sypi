@@ -34,7 +34,7 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 import { getSelectListTheme } from "@earendil-works/pi-coding-agent";
 import type { Component } from "@earendil-works/pi-tui";
-import { boardWithSeparator, clampLines, truncateToWidth, visibleWidth } from "../../core/index.ts";
+import { boardWithSeparator, frameCard, linesComponent } from "../../core/index.ts";
 import type { BoardItem, SlopBoardResult } from "./board.ts";
 import { createSlopBoard, renderSlopText } from "./board.ts";
 import { detectRepoFrontend, frontendGateOpen } from "./frontend.ts";
@@ -217,9 +217,9 @@ export function renderReportText(report: ScanReport): string {
 // Chat display only — the tool's returned content (what the model reads) is
 // untouched. Header: summary + duration; collapsed body: at most two
 // flagged-item lines; `ctrl+o` expands to the full report text inside the
-// borders. The card frame + duration helpers are deliberately duplicated from
-// jardopi-tools (no cross-extension import — L1); glyphs are the same Nerd
-// Font set the repo already uses.
+// borders. The card frame comes from core's shared `frameCard` (the tui layer);
+// the duration helpers stay local. Glyphs are the same Nerd Font set the repo
+// already uses.
 
 const GUTTER = "┊";
 const GLYPH_SCAN = ""; // nf-fa-search
@@ -277,37 +277,6 @@ function readDurationMs(state: unknown, now: number = Date.now()): number | unde
     slot.durationMs = Math.max(0, now - slot.startedAt);
   }
   return slot.durationMs;
-}
-
-/**
- * omp-style rounded card (duplicated ~20 lines from jardopi-tools — L1 forbids
- * a cross-extension import). `header` and `body` arrive pre-coloured; borders
- * and the optional footer `hint` render dim. Every line is built to exactly
- * `width` columns — the hint drops and the header truncates when width runs
- * out — so a border can never wrap.
- */
-export function frameCard(
-  header: string,
-  body: readonly string[],
-  hint: string | undefined,
-  width: number,
-  fg: Fg,
-): string[] {
-  const shownHeader = truncateToWidth(header, Math.max(1, width - 6), "…");
-  const topFill = Math.max(0, width - 5 - visibleWidth(shownHeader));
-  const lines = [`${fg("dim", "╭─ ")}${shownHeader} ${fg("dim", `${"─".repeat(topFill)}╮`)}`];
-  const inner = Math.max(1, width - 4);
-  for (const raw of body) {
-    const shown = visibleWidth(raw) <= inner ? raw : truncateToWidth(raw, inner, "…");
-    const pad = " ".repeat(Math.max(0, inner - visibleWidth(shown)));
-    lines.push(`${fg("dim", "│ ")}${shown}${pad}${fg("dim", " │")}`);
-  }
-  if (hint !== undefined && visibleWidth(hint) <= width - 6) {
-    lines.push(fg("dim", `╰─ ${hint} ${"─".repeat(width - 5 - visibleWidth(hint))}╯`));
-  } else {
-    lines.push(fg("dim", `╰${"─".repeat(Math.max(0, width - 2))}╯`));
-  }
-  return lines;
 }
 
 /** First text block of a tool result, or "". */
@@ -393,21 +362,7 @@ export function renderSlopCard(input: SlopCardInput, width: number, fg: Fg): str
   return frameCard(header, input.expanded ? full : collapsed, hint, width, fg);
 }
 
-/** Width-clamped, cached line component (same shape jardopi-tools uses). */
-function linesComponent(build: (width: number) => string[]): Component {
-  let cache: { width: number; lines: string[] } | undefined;
-  return {
-    render(width: number): string[] {
-      if (cache === undefined || cache.width !== width) {
-        cache = { width, lines: clampLines(build(width), width) };
-      }
-      return cache.lines;
-    },
-    invalidate(): void {
-      cache = undefined;
-    },
-  };
-}
+// The width-clamped, cached line component is core's `linesComponent`.
 
 /** Parse `/slop [--diff] [paths…]` into scan params. */
 function parseCommandArgs(args: string): Params {
