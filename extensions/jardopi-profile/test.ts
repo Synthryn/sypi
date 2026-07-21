@@ -349,6 +349,36 @@ describe("extension gate", () => {
     };
     expect(settings.packages[0]?.extensions).toEqual(["-extensions/jardopi-rtk/index.ts"]);
   });
+
+  it("a switch never touches the old ctx after reload tears the session down", async () => {
+    const h = await setup();
+    const command = h.commands.get("profile");
+    if (command === undefined) throw new Error("profile command not registered");
+
+    let stale = false;
+    let reloads = 0;
+    const base = h.ctx as unknown as Record<string, unknown>;
+    const raw = {
+      ...base,
+      reload: async (): Promise<void> => {
+        reloads += 1;
+        stale = true; // reload replaces the session — the old ctx dies here
+      },
+    };
+    // Mirror Pi's guard: once stale, ANY property access on the old ctx throws.
+    const ctx = new Proxy(raw, {
+      get: (t, prop, receiver): unknown => {
+        if (stale) {
+          throw new Error("This extension ctx is stale after session replacement or reload.");
+        }
+        return Reflect.get(t, prop, receiver);
+      },
+    }) as unknown as ExtensionContext;
+
+    await expect(Promise.resolve(command.handler("work", ctx))).resolves.toBeUndefined();
+    expect(reloads).toBe(1);
+    expect(activeProfile()).toBe("work");
+  });
 });
 
 describe("/profile editor", () => {

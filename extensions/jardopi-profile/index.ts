@@ -274,6 +274,12 @@ async function applyActiveProfile(ctx: ExtensionCommandContext): Promise<void> {
     const message = error instanceof Error ? error.message : String(error);
     ctx.ui.notify(`profile: extension gate not synced — ${message}`, "warning");
   }
+  // reload() tears the session down (session_shutdown fires) and invalidates
+  // this ctx — Pi's guard throws on ANY later use. So this await is the last
+  // statement here, and every caller treats applyActiveProfile as its final
+  // ctx use. reload has no withSession seam (switchSession/newSession/fork
+  // do); post-reload work belongs in a session_start (reason "reload")
+  // handler. Pattern: core/stale.ts.
   await ctx.reload();
 }
 
