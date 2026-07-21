@@ -20,6 +20,13 @@ export interface NightWindow {
   end: number;
 }
 
+/**
+ * When the mid-work gate (test-on-nonzero) fires: `every-dirty-turn` runs it on
+ * each unverified-edit turn (rate-limited); `done-claim` turns the mid-work run
+ * off entirely — the gate then runs only via the done-gate on a done-claim.
+ */
+export type TestOnNonzeroMode = "every-dirty-turn" | "done-claim";
+
 /** Fully-resolved verify tunables (every field defaulted). */
 export interface VerifyConfig {
   /** Block a turn that claims success while the last gate run failed. */
@@ -30,6 +37,8 @@ export interface VerifyConfig {
   receipt: boolean;
   /** After edits, run the discovered gate and inject output only on failure. */
   testOnNonzero: boolean;
+  /** When test-on-nonzero fires (mid-work every dirty turn vs done-claims only). */
+  testOnNonzeroMode: TestOnNonzeroMode;
   /** Run diagnostics on each edit and append new errors. Off by default (per-edit typecheck is heavy). */
   diagnosticsOnEdit: boolean;
   /** After edits, flag `file:line` citations in the model's own text that no longer point at a real line. */
@@ -47,6 +56,7 @@ export const DEFAULT_CONFIG: VerifyConfig = {
   doneGate: true,
   receipt: true,
   testOnNonzero: true,
+  testOnNonzeroMode: "every-dirty-turn",
   diagnosticsOnEdit: false,
   citations: true,
   night: { start: 22, end: 7 },
@@ -64,6 +74,9 @@ const VERIFY_SCHEMA = Type.Object({
   doneGate: Type.Optional(Type.Boolean()),
   receipt: Type.Optional(Type.Boolean()),
   testOnNonzero: Type.Optional(Type.Boolean()),
+  testOnNonzeroMode: Type.Optional(
+    Type.Union([Type.Literal("every-dirty-turn"), Type.Literal("done-claim")]),
+  ),
   diagnosticsOnEdit: Type.Optional(Type.Boolean()),
   citations: Type.Optional(Type.Boolean()),
   night: Type.Optional(Type.Union([NIGHT_SCHEMA, Type.Literal(false)])),
@@ -77,6 +90,7 @@ type RawVerify = {
   doneGate?: boolean;
   receipt?: boolean;
   testOnNonzero?: boolean;
+  testOnNonzeroMode?: TestOnNonzeroMode;
   diagnosticsOnEdit?: boolean;
   citations?: boolean;
   night?: NightWindow | false;
@@ -92,6 +106,7 @@ export function resolveConfig(raw: RawVerify | undefined): VerifyConfig {
     doneGate: raw.doneGate ?? DEFAULT_CONFIG.doneGate,
     receipt: raw.receipt ?? DEFAULT_CONFIG.receipt,
     testOnNonzero: raw.testOnNonzero ?? DEFAULT_CONFIG.testOnNonzero,
+    testOnNonzeroMode: raw.testOnNonzeroMode ?? DEFAULT_CONFIG.testOnNonzeroMode,
     diagnosticsOnEdit: raw.diagnosticsOnEdit ?? DEFAULT_CONFIG.diagnosticsOnEdit,
     citations: raw.citations ?? DEFAULT_CONFIG.citations,
     night: raw.night ?? DEFAULT_CONFIG.night,

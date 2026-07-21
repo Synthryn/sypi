@@ -96,17 +96,18 @@ Runtime guards, budgets, and turn-time behavior.
 
 Deterministic, no-LLM guards that ground "done" claims in real outcomes.
 
-| Key                 | Type                                          | Default                 | What it does                                                    |
-| ------------------- | --------------------------------------------- | ----------------------- | --------------------------------------------------------------- |
-| `greenLie`          | boolean                                       | `true`                  | Trip when a success claim contradicts a non-zero exit.          |
-| `doneGate`          | boolean                                       | `true`                  | Re-run the gate before accepting a done-claim.                  |
-| `receipt`           | boolean                                       | `true`                  | Emit a proof-not-prose verification receipt.                    |
-| `testOnNonzero`     | boolean                                       | `true`                  | Run tests when a command exits non-zero.                        |
-| `citations`         | boolean                                       | `true`                  | Flag `file:line` citations that no longer point at a real line. |
-| `diagnosticsOnEdit` | boolean                                       | `false`                 | Pull diagnostics after an edit.                                 |
-| `night`             | `{ start?: number, end?: number }` \| `false` | `{ start: 22, end: 7 }` | Quiet window that suppresses nags; `false` disables it.         |
-| `gateTimeoutMs`     | number                                        | `120000`                | Wall-clock ceiling on one gate run.                             |
-| `rateLimitMs`       | number                                        | `60000`                 | Minimum gap between guard fires.                                |
+| Key                 | Type                                          | Default                 | What it does                                                       |
+| ------------------- | --------------------------------------------- | ----------------------- | ------------------------------------------------------------------ |
+| `greenLie`          | boolean                                       | `true`                  | Trip when a success claim contradicts a non-zero exit.             |
+| `doneGate`          | boolean                                       | `true`                  | Re-run the gate before accepting a done-claim.                     |
+| `receipt`           | boolean                                       | `true`                  | Emit a proof-not-prose verification receipt.                       |
+| `testOnNonzero`     | boolean                                       | `true`                  | Run tests when a command exits non-zero.                           |
+| `testOnNonzeroMode` | `"every-dirty-turn"` \| `"done-claim"`        | `"every-dirty-turn"`    | When the mid-work gate fires; `done-claim` disables mid-work runs. |
+| `citations`         | boolean                                       | `true`                  | Flag `file:line` citations that no longer point at a real line.    |
+| `diagnosticsOnEdit` | boolean                                       | `false`                 | Pull diagnostics after an edit.                                    |
+| `night`             | `{ start?: number, end?: number }` \| `false` | `{ start: 22, end: 7 }` | Quiet window that suppresses nags; `false` disables it.            |
+| `gateTimeoutMs`     | number                                        | `120000`                | Wall-clock ceiling on one gate run.                                |
+| `rateLimitMs`       | number                                        | `60000`                 | Minimum gap between guard fires.                                   |
 
 ### drift
 

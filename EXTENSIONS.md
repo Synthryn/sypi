@@ -378,7 +378,7 @@ What each extension does, how to configure it, and why it exists. 66 extensions,
 ## jardopi-verify
 
 **Does:** Deterministic no-LLM guards that make the agent's success claims true — green-lie tripwire, verification receipt, done-gate, diagnostics-on-edit, test-on-nonzero, citation check, plus an incident brief on red.
-**Settings/modes:** No tool/command; profile `verify` keys: `greenLie`, `doneGate`, `receipt`, `testOnNonzero`, `citations` (on), `diagnosticsOnEdit` (off), `night` (default `22->7`), `gateTimeoutMs` (120000), `rateLimitMs` (60000).
+**Settings/modes:** No tool/command; profile `verify` keys: `greenLie`, `doneGate`, `receipt`, `testOnNonzero`, `testOnNonzeroMode` (`every-dirty-turn`), `citations` (on), `diagnosticsOnEdit` (off), `night` (default `22->7`), `gateTimeoutMs` (120000), `rateLimitMs` (60000).
 **Why:** Grounds "done" claims in real outcomes (exit codes, re-run gates, diagnostics, live file:line) instead of the model's prose.
 
 ## jardopi-versiondrift

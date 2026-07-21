@@ -168,6 +168,23 @@ describe("verification receipt", () => {
     expect(body).toContain("npm run check");
     expect(body).toContain("(exit 0)");
   });
+
+  it("emits NO receipt on a done-claim with an empty ledger (nothing ran, nothing changed)", async () => {
+    const h = await load({ readConfig: () => cfg(), discover: () => NO_GATE });
+    await turnEnd(h, "Done.");
+    expect(h.sentMessages).toHaveLength(0);
+  });
+
+  it("still emits a receipt on a done-claim with real changes and no gate", async () => {
+    const h = await load({ readConfig: () => cfg(), discover: () => NO_GATE });
+    await editResult(h, "src/a.ts");
+    await turnEnd(h, "Done.");
+
+    expect(h.sentMessages).toHaveLength(1);
+    const message = h.sentMessages[0];
+    expect(message?.customType).toBe("jardopi.verify.receipt");
+    expect(String(message?.content)).toContain("src/a.ts");
+  });
 });
 
 // --- outcome-grounded done-gate ------------------------------------
@@ -417,6 +434,86 @@ describe("test-on-nonzero", () => {
     expect(runner.calls()).toBe(1);
     expect(h.sentMessages).toHaveLength(1);
     expect(h.sentMessages[0]?.customType).toBe("jardopi.verify.test");
+  });
+
+  it("never fires mid-work when testOnNonzeroMode is done-claim (gate runs only via the done-gate)", async () => {
+    const runner = spyRunner(1, "FAIL src/a.test.ts");
+    const h = await load({
+      readConfig: () => cfg({ testOnNonzeroMode: "done-claim" }),
+      discover: () => FOUND_GATE,
+      runCommand: runner.run,
+      gitStat: () => Promise.resolve(""),
+    });
+    await editResult(h, "src/a.ts");
+    await turnEnd(h, "Made a change."); // dirty, no claim → mode suppresses the run
+    expect(runner.calls()).toBe(0);
+    expect(h.sentMessages).toHaveLength(0);
+
+    await turnEnd(h, "Done, all green."); // the done-gate still fires on the claim
+    expect(runner.calls()).toBe(1);
+    expect(h.sentMessages).toHaveLength(1);
+    expect(h.sentMessages[0]?.customType).toBe("jardopi.verify.donegate");
+  });
+});
+
+// --- tooling-absent (exit 127) -------------------------------------
+
+describe("tooling-absent (exit 127)", () => {
+  it("reports a spawn-failed done-gate as tooling-absent, never a red gate", async () => {
+    const runner = spyRunner(127, "spawn npm ENOENT");
+    const h = await load({
+      readConfig: () => cfg(),
+      discover: () => FOUND_GATE,
+      runCommand: runner.run,
+    });
+    await editResult(h, "src/a.ts");
+    await turnEnd(h, "Done, all green.");
+
+    const types = h.sentMessages.map((m) => m.customType);
+    expect(types).not.toContain("jardopi.verify.donegate");
+    expect(types).toContain("jardopi.verify.tooling");
+    const note = h.sentMessages.find((m) => m.customType === "jardopi.verify.tooling");
+    expect(String(note?.content)).toContain("npm test"); // names the missing tool
+    expect(String(note?.content)).toContain("127");
+    // Soft note — never a forced corrective turn.
+    expect((note?.options as { triggerTurn?: boolean } | undefined)?.triggerTurn).toBeUndefined();
+    // The claim still gets its receipt (real changes) — tooling-absent is not a block.
+    expect(types).toContain("jardopi.verify.receipt");
+  });
+
+  it("reports tooling-absent instead of a failed gate mid-work", async () => {
+    const runner = spyRunner(127, "spawn npm ENOENT");
+    const h = await load({
+      readConfig: () => cfg(),
+      discover: () => FOUND_GATE,
+      runCommand: runner.run,
+    });
+    await editResult(h, "src/a.ts");
+    await turnEnd(h, "Made a change."); // no claim → test-on-nonzero path
+
+    expect(h.sentMessages).toHaveLength(1);
+    const message = h.sentMessages[0];
+    expect(message?.customType).toBe("jardopi.verify.tooling");
+    expect(
+      (message?.options as { triggerTurn?: boolean } | undefined)?.triggerTurn,
+    ).toBeUndefined();
+  });
+
+  it("does not arm the green-lie tripwire from a spawn-failed run", async () => {
+    const runner = spyRunner(127, "spawn npm ENOENT");
+    const h = await load({
+      readConfig: () => cfg(),
+      discover: () => FOUND_GATE,
+      runCommand: runner.run,
+    });
+    await editResult(h, "src/a.ts");
+    await turnEnd(h, "Made a change."); // spawn-fail run — must not enter the ledger red
+    await turnEnd(h, "Done."); // claim: done-gate re-runs (127 again), no tripwire
+
+    expect(runner.calls()).toBe(2);
+    const types = h.sentMessages.map((m) => m.customType);
+    expect(types).not.toContain("jardopi.verify.tripwire");
+    expect(types).not.toContain("jardopi.verify.donegate");
   });
 });
 

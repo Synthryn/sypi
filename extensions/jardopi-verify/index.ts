@@ -69,6 +69,7 @@ const DONE_GATE_TYPE = "jardopi.verify.donegate";
 const TEST_TYPE = "jardopi.verify.test";
 const RECEIPT_TYPE = "jardopi.verify.receipt";
 const CITATION_TYPE = "jardopi.verify.citation";
+const TOOLING_TYPE = "jardopi.verify.tooling";
 
 /** Runs a command bounded by a timeout, returning its exit code and combined output. */
 export type CommandRunner = (
@@ -106,6 +107,8 @@ interface GateRun {
   exitCode: number;
   findings: Finding[];
   output: string;
+  /** A gate command could not be spawned (exit 127) — tooling absent, never a red gate. */
+  toolingAbsent: boolean;
 }
 
 const TS_LIKE = /\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs)$/;
@@ -155,6 +158,12 @@ function changedFiles(
 function tail(output: string, max: number): string {
   const trimmed = output.trim();
   return trimmed.length <= max ? trimmed : `…\n${trimmed.slice(trimmed.length - max)}`;
+}
+
+/** Soft note for a gate command that could not be spawned — never a block. */
+function toolingNote(run: GateRun): string {
+  const label = run.commands.at(-1)?.label ?? "the gate command";
+  return `verify: \`${label}\` could not be spawned (exit 127) — tooling absent, gate skipped. Not a gate failure; install the tool (or fix PATH) to re-enable verification.`;
 }
 
 /** Render a gate failure as findings (preferred) or an output tail. */
@@ -261,6 +270,7 @@ export function registerVerify(pi: ExtensionAPI, deps: VerifyDeps = {}): void {
     const commands: GateRun["commands"] = [];
     const outputs: string[] = [];
     let exitCode = 0;
+    let toolingAbsent = false;
     for (const cmd of gate.commands) {
       const result = await runCommand(cmd.command, cmd.args, cwd, timeoutMs);
       commands.push({
@@ -271,6 +281,7 @@ export function registerVerify(pi: ExtensionAPI, deps: VerifyDeps = {}): void {
       outputs.push(result.output);
       if (result.exitCode !== 0) {
         exitCode = result.exitCode;
+        toolingAbsent = result.exitCode === 127;
         break;
       }
     }
@@ -279,11 +290,16 @@ export function registerVerify(pi: ExtensionAPI, deps: VerifyDeps = {}): void {
       commands,
       exitCode,
       output,
+      toolingAbsent,
       findings: parseGateOutput(output, { cwd, exitCode }).findings,
     };
   };
 
   const recordGate = (run: GateRun): void => {
+    // A spawn-failed run never enters the ledger: tooling-absent is not a red
+    // gate, and recording exit 127 would arm the green-lie tripwire on a
+    // missing binary instead of a real failure.
+    if (run.toolingAbsent) return;
     for (const c of run.commands) ledger.recordGateRun(c.label, c.exitCode, c.kind);
   };
 
@@ -371,7 +387,13 @@ export function registerVerify(pi: ExtensionAPI, deps: VerifyDeps = {}): void {
       if (gate.found) {
         const run = await runGate(gate, ctx.cwd, config.gateTimeoutMs);
         recordGate(run);
-        if (run.exitCode !== 0) {
+        if (run.toolingAbsent) {
+          // Spawn failure is tooling-absent, never a red gate: soft note, no
+          // block, and fall through to the receipt like a claim with no gate.
+          if (!night && rate.allow("tooling", nowMs)) {
+            inject(TOOLING_TYPE, toolingNote(run), false);
+          }
+        } else if (run.exitCode !== 0) {
           if (rate.allow("donegate", nowMs)) {
             inject(
               DONE_GATE_TYPE,
@@ -381,7 +403,7 @@ export function registerVerify(pi: ExtensionAPI, deps: VerifyDeps = {}): void {
           }
           return; // blocked — no clean receipt on a red gate
         }
-        // passed → fall through to the receipt (a verified done-claim)
+        // passed (or tooling-absent) → fall through to the receipt
       } else if (config.greenLie && ledger.lastGateFailed()) {
         // No gate to re-run, but a prior run failed — fall back to the cheap tripwire.
         fireTripwire(rate, nowMs);
@@ -390,7 +412,15 @@ export function registerVerify(pi: ExtensionAPI, deps: VerifyDeps = {}): void {
     } else if (claim && config.greenLie && ledger.lastGateFailed()) {
       fireTripwire(rate, nowMs);
       return;
-    } else if (!claim && dirty && config.testOnNonzero && !night) {
+    } else if (
+      !claim &&
+      dirty &&
+      config.testOnNonzero &&
+      config.testOnNonzeroMode === "every-dirty-turn" &&
+      !night
+    ) {
+      // Mode "done-claim" skips this branch entirely — the gate then runs only
+      // via the done-gate, never mid-work.
       // Rate-limit the RUN (not just the injection): the gate fires at most once
       // per window while the agent edits, so it never runs on every turn.
       if (!rate.allow("test-run", nowMs)) return;
@@ -398,7 +428,10 @@ export function registerVerify(pi: ExtensionAPI, deps: VerifyDeps = {}): void {
       if (gate.found) {
         const run = await runGate(gate, ctx.cwd, config.gateTimeoutMs);
         recordGate(run);
-        if (run.exitCode !== 0) {
+        if (run.toolingAbsent) {
+          // Missing binary, not a failing gate — report tooling-absent softly.
+          if (rate.allow("tooling", nowMs)) inject(TOOLING_TYPE, toolingNote(run), false);
+        } else if (run.exitCode !== 0) {
           inject(
             TEST_TYPE,
             `verification: the gate failed after your changes — re-run and fix.\n${await redBrief(run, ctx.cwd)}`,
@@ -409,8 +442,14 @@ export function registerVerify(pi: ExtensionAPI, deps: VerifyDeps = {}): void {
       return;
     }
 
-    if (claim && config.receipt && !night && rate.allow("receipt", nowMs)) {
-      inject(RECEIPT_TYPE, buildReceipt(ledger.snapshot()), false);
+    if (claim && config.receipt && !night) {
+      const snapshot = ledger.snapshot();
+      // A no-change done-claim (empty ledger: nothing ran, nothing changed)
+      // gets no receipt — silence, not a content-free proof line.
+      const empty = snapshot.commands.length === 0 && snapshot.filesChanged.length === 0;
+      if (!empty && rate.allow("receipt", nowMs)) {
+        inject(RECEIPT_TYPE, buildReceipt(snapshot), false);
+      }
     }
   });
 

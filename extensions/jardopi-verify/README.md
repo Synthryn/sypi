@@ -11,7 +11,7 @@ Outcome-grounded verification — five deterministic, no-LLM guards that make th
 **Edit/test feedback**
 
 - **Diagnostics-on-edit** — after an `edit`/`write`/`ast_edit`/`apply_patch` applies, runs diagnostics on the touched file and appends only the **new** errors, each rendered with its enclosing function and the offending line marked (`> 12 | …`). A **baseline** is seeded the first time a file is opened via `read` (its pre-existing findings are captured as "known"), so the first edit surfaces only the errors it _introduced_, not ones that were already there. A file edited with no prior read has no baseline and reports all findings — the least-surprising fallback, since that case is dominated by `write` of a brand-new file where every finding genuinely is new (and Pi's edit tool requires a prior read anyway). Fail-closed when no diagnostics source is available; off by default and TS/JS-only (per-edit typecheck is heavy — opt in via `verify.diagnosticsOnEdit`).
-- **Test-on-nonzero** — after edits (no claim), runs the discovered gate synchronously and bounded, injecting output **only on failure**. The fired command is explicit and rate-limited so the agent never polls a process to learn the outcome.
+- **Test-on-nonzero** — after edits (no claim), runs the discovered gate synchronously and bounded, injecting output **only on failure**. The fired command is explicit and rate-limited so the agent never polls a process to learn the outcome. `verify.testOnNonzeroMode: "done-claim"` turns the mid-work run off entirely (the gate then runs only via the done-gate). On both this path and the done-gate, exit 127 (a command that could not be spawned) is reported as a soft **tooling-absent** note — never a red gate, never recorded in the ledger, so a missing binary cannot arm the tripwire or block a claim.
 
 **Citation-validity**
 
@@ -23,6 +23,6 @@ Outcome-grounded verification — five deterministic, no-LLM guards that make th
 
 All ask/nudge/gate injections are rate-limited; soft nudges (receipt, test-on-nonzero) also honor a night "don't-nag" window, while the correctness guards (tripwire, done-gate) still fire. The gate/diagnostics source, command runner, config, and clock are all injectable (`registerVerify(pi, deps)`) so the suite is driven deterministically in `test.ts`.
 
-**Profile config** (`verify` key, all optional): `greenLie`, `doneGate`, `receipt`, `testOnNonzero`, `citations` (default on) · `diagnosticsOnEdit` (default off) · `night` (`{start,end}` local hours, default `22→7`, or `false`) · `gateTimeoutMs` (default 120000) · `rateLimitMs` (default 60000).
+**Profile config** (`verify` key, all optional): `greenLie`, `doneGate`, `receipt`, `testOnNonzero`, `citations` (default on) · `testOnNonzeroMode` (`"every-dirty-turn"` default, or `"done-claim"`) · `diagnosticsOnEdit` (default off) · `night` (`{start,end}` local hours, default `22→7`, or `false`) · `gateTimeoutMs` (default 120000) · `rateLimitMs` (default 60000).
 
 **Design note (L1):** the diagnostics source is an injectable `DiagnosticsProvider`; the default runs the discovered typecheck gate and filters findings to the touched file, because L1 forbids importing `jardopi-code-intel`. Wiring the code-intel LSP backend as a faster provider is a host-composition concern the injection seam exists for.
