@@ -148,6 +148,9 @@ describe("hygiene transforms", () => {
     const result = searchCondense.run(state);
     expect(result?.lossy).toBe(true);
     expect(result?.text).toContain("matches across 3 files");
+    // Format pin (T-292): jardopi-tools' grep card re-parses this leading
+    // summary line for its counts (content contract — L1 bars an import).
+    expect(result?.text).toMatch(/^\d+ matches across \d+ files?:/);
     expect(result?.text).toContain("src/a.ts");
     // condensed far below the original
     expect(result === undefined ? dump.length : result.text.length).toBeLessThan(dump.length);
@@ -277,6 +280,31 @@ describe("tool_result hook + unfold tool", () => {
     expect(restored.content[0]?.text).toBe(original);
   });
 
+  it("unfold results are exempt from the condense pass (T-293)", async () => {
+    const h = createHarness();
+    await h.load(toolresult);
+    const original = bigDump(200); // well over OVERSIZED_TOKENS
+    // Condense an oversized result, then restore it via the unfold tool…
+    const condensed = await runResult(h, { toolName: "bash", text: original });
+    const id = /id:"([0-9a-f]{12})"/.exec(condensed)?.[1];
+    expect(id).toBeDefined();
+    const restored = await h.callTool("unfold", { op: "retrieve", id });
+    expect(restored.content[0]?.text).toBe(original);
+    // …and the unfold result flowing back through the hook stays the full
+    // original — never a fresh stub.
+    const rendered = await runResult(h, { toolName: "unfold", text: original });
+    expect(rendered).toBe(original);
+    expect(rendered).not.toContain("lines elided");
+  });
+
+  it("any uncovered tool over the oversize threshold still collapses (generic fallback, T-305)", async () => {
+    const h = createHarness();
+    await h.load(toolresult);
+    const text = await runResult(h, { toolName: "some_uncovered_tool", text: bigDump(200) });
+    expect(text).toContain("lines elided");
+    expect(text).toContain("[jardopi:");
+  });
+
   it("unfold reports a miss for an unknown id", async () => {
     const h = createHarness();
     await h.load(toolresult);
@@ -379,6 +407,27 @@ describe("per-tool condensers", () => {
     expect(result?.text).toContain("chars elided"); // oversized string leaf capped
     expect(result?.text).toContain("more items elided"); // long array capped
     expect(result?.text.length ?? payload.length).toBeLessThan(payload.length);
+  });
+
+  it("mcpTrim collapses a non-JSON MCP listing to head + tail (T-305)", () => {
+    const listing = Array.from({ length: 120 }, (_unused, i) => `[DIR] project-folder-${i}`).join(
+      "\n",
+    );
+    const state = makeState(listing, { toolName: "mcp__filesystem__list_directory" });
+    expect(mcpTrim.match(state)).toBe(true);
+    const result = mcpTrim.run(state);
+    expect(result?.lossy).toBe(true);
+    expect(result?.text).toContain("[DIR] project-folder-0"); // head kept
+    expect(result?.text).toContain("[DIR] project-folder-119"); // tail kept
+    expect(result?.text).toContain("lines elided");
+    expect(result?.text.length ?? listing.length).toBeLessThan(listing.length);
+  });
+
+  it("mcpTrim leaves a small non-JSON MCP listing alone", () => {
+    const small = Array.from({ length: 20 }, (_unused, i) => `[DIR] d${i}`).join("\n");
+    expect(mcpTrim.match(makeState(small, { toolName: "mcp__filesystem__list_directory" }))).toBe(
+      false,
+    );
   });
 
   it("mysqlCondense keeps fields + first rows and elides the tail", () => {
@@ -495,6 +544,24 @@ describe("file-skeleton + per-tool condensers through the hook + unfold", () => 
     const id = /id:"([0-9a-f]{12})"/.exec(text)?.[1];
     const restored = await h.callTool("unfold", { op: "retrieve", id });
     expect(restored.content[0]?.text).toBe(payload);
+  });
+
+  it("collapses a plain-text MCP listing through the hook and unfold restores it (T-305)", async () => {
+    const h = createHarness();
+    await h.load(toolresult);
+    const original = Array.from({ length: 120 }, (_unused, i) => `[DIR] project-folder-${i}`).join(
+      "\n",
+    );
+    const text = await runResult(h, {
+      toolName: "mcp__filesystem__list_directory",
+      text: original,
+    });
+    expect(text).toContain("lines elided");
+    expect(text).toContain("[jardopi:");
+    expect(text.length).toBeLessThan(original.length);
+    const id = /id:"([0-9a-f]{12})"/.exec(text)?.[1];
+    const restored = await h.callTool("unfold", { op: "retrieve", id });
+    expect(restored.content[0]?.text).toBe(original);
   });
 
   it("condenses a mysql dump and unfold recovers the original", async () => {

@@ -7,6 +7,9 @@
  *
  *   - `mcpTrim`      — verbose MCP JSON → its signal-bearing fields: envelope/
  *     protocol-noise keys dropped, oversized string leaves and long arrays capped.
+ *     Non-JSON MCP text (directory listings, rendered trees) collapses to head +
+ *     tail with the middle elided — generic coverage for any MCP tool, so a big
+ *     plain-text listing can't slip below the oversized-dump threshold uncondensed.
  *     The real payoff given the standing MCP surface. Lossy → unfold restores it.
  *   - `mysqlCondense`— a big `mysql` result set → `fields` + `rowCount` + the first
  *     rows, the rest elided with a count. Lossy.
@@ -140,15 +143,49 @@ function emitPruned(
   return { text, lossy: true, note };
 }
 
-/** Verbose MCP JSON → signal-bearing fields. Lossy → hook stashes the original. */
+/** Non-JSON MCP output keeps this many lines from the head / tail. */
+const MCP_HEAD_LINES = 25;
+const MCP_TAIL_LINES = 5;
+
+/**
+ * Non-JSON MCP text (a directory listing, a rendered tree) → head + tail with
+ * the middle elided. The generic fallback for any MCP tool whose output isn't
+ * JSON: without it a big plain-text listing under `oversizedDump`'s threshold
+ * escaped every condenser. Declines on short output or when it wouldn't shrink.
+ */
+function collapseMcpText(state: TransformState): TransformResult | undefined {
+  const lines = state.text.split("\n");
+  if (lines.length <= MCP_HEAD_LINES + MCP_TAIL_LINES + 5) return undefined;
+  const elided = lines.length - MCP_HEAD_LINES - MCP_TAIL_LINES;
+  const text = [
+    ...lines.slice(0, MCP_HEAD_LINES),
+    `… ${elided} lines elided …`,
+    ...lines.slice(lines.length - MCP_TAIL_LINES),
+  ].join("\n");
+  if (text.length >= state.text.length) return undefined;
+  return { text, lossy: true, note: `${elided} of ${lines.length} MCP output lines elided` };
+}
+
+/** Verbose MCP JSON → signal-bearing fields; non-JSON MCP text → head + tail.
+ * Lossy → hook stashes the original. */
 export const mcpTrim: Transform = {
   name: "mcp-trim",
   match: (state: TransformState): boolean =>
-    isMcpTool(state.toolName) && state.tokens > CONDENSER_MIN_TOKENS && looksJson(state.text),
+    isMcpTool(state.toolName) && state.tokens > CONDENSER_MIN_TOKENS,
   run: (state): TransformResult | undefined => {
-    const parsed = tryParseJson(state.text);
-    if (parsed === undefined) return undefined;
-    return emitPruned(parsed, MCP_OPTS, state.text, "MCP result trimmed to signal-bearing fields");
+    if (looksJson(state.text)) {
+      const parsed = tryParseJson(state.text);
+      if (parsed !== undefined) {
+        return emitPruned(
+          parsed,
+          MCP_OPTS,
+          state.text,
+          "MCP result trimmed to signal-bearing fields",
+        );
+      }
+      // JSON-looking but unparseable → treat as text and fall through.
+    }
+    return collapseMcpText(state);
   },
 };
 
