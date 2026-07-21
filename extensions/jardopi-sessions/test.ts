@@ -227,6 +227,43 @@ describe("jardopi-sessions", () => {
     expect(note?.message).toContain("resume manually");
     expect(note?.message).toContain("s.jsonl");
   });
+
+  it("never touches the old ctx after switchSession replaces the session", async () => {
+    const h = createHarness();
+    writeSession(h.home, "s.jsonl", { id: "sess-1", prompt: "hello", mtime: 1000 });
+    registerSessionsCommand(h.pi); // default resume seam — the real switchSession path
+    const target = listSessions(h.home)[0];
+    if (target === undefined) throw new Error("fixture missing");
+    const command = h.commands.get("history");
+    if (command === undefined) throw new Error("history not registered");
+
+    let stale = false;
+    const switched: string[] = [];
+    const base = h.ctx as unknown as Record<string, unknown>;
+    const raw = {
+      ...base,
+      ui: {
+        ...(base["ui"] as Record<string, unknown>),
+        custom: async (): Promise<string> => target.path,
+      },
+      switchSession: async (path: string): Promise<{ cancelled: boolean }> => {
+        switched.push(path);
+        stale = true; // the switch replaces the session — the old ctx dies here
+        return { cancelled: false };
+      },
+    };
+    // Mirror Pi's guard: once stale, ANY property access on the old ctx throws.
+    const ctx = new Proxy(raw, {
+      get: (t, prop, receiver): unknown => {
+        if (stale)
+          throw new Error("This extension ctx is stale after session replacement or reload.");
+        return Reflect.get(t, prop, receiver);
+      },
+    }) as unknown as ExtensionContext;
+
+    await expect(Promise.resolve(command.handler("", ctx))).resolves.toBeUndefined();
+    expect(switched).toEqual([target.path]);
+  });
 });
 
 describe("jardopi-sessions /exit", () => {
@@ -351,18 +388,31 @@ function fakeCtx(opts: CtxOptions): ExtensionContext {
   } as unknown as ExtensionContext;
 }
 
-/** A fake pi recording setSessionName and capturing the turn_end handler. */
+/** The host's stale-guard message, thrown by a replaced session's pi/ctx. */
+const STALE_MESSAGE = "This extension ctx is stale after session replacement or reload.";
+
+/** A fake pi recording setSessionName and capturing the turn_end handler.
+ *  `invalidate` marks it stale as Pi does on session replacement. */
 function recordingPi(initialName?: string): {
   pi: ExtensionAPI;
   names: string[];
   fireTurnEnd: (ctx: ExtensionContext) => void;
+  invalidate: () => void;
 } {
   const names: string[] = [];
   let current = initialName;
+  let stale = false;
+  const assertActive = (): void => {
+    if (stale) throw new Error(STALE_MESSAGE);
+  };
   let turnEnd: ((event: unknown, ctx: ExtensionContext) => void) | undefined;
   const pi = {
-    getSessionName: (): string | undefined => current,
+    getSessionName: (): string | undefined => {
+      assertActive();
+      return current;
+    },
     setSessionName: (name: string): void => {
+      assertActive();
       current = name;
       names.push(name);
     },
@@ -373,7 +423,14 @@ function recordingPi(initialName?: string): {
   const fireTurnEnd = (ctx: ExtensionContext): void => {
     turnEnd?.({ type: "turn_end", turnIndex: 0 }, ctx);
   };
-  return { pi, names, fireTurnEnd };
+  return {
+    pi,
+    names,
+    fireTurnEnd,
+    invalidate: (): void => {
+      stale = true;
+    },
+  };
 }
 
 /** Drain the microtask queue so a fire-and-forget promise settles. */
@@ -517,6 +574,41 @@ describe("jardopi-sessions auto-name", () => {
 
     expect(calls).toBe(1);
     expect(names).toEqual(["Auto Named Session"]);
+  });
+
+  it("bails silently when the session is replaced while the naming call is in flight", async () => {
+    const { pi, names, invalidate } = recordingPi();
+    const complete: CompleteFn = () => {
+      // The replacement lands while the completion is in flight: the captured
+      // pi is stale by the time the title comes back.
+      invalidate();
+      return Promise.resolve(assistantMessage("Too Late"));
+    };
+    const ctx = fakeCtx({
+      branch: userBranch("do a thing"),
+      available: [fakeModel("anthropic", "claude-haiku-4-5", 1)],
+    });
+
+    await expect(autoNameSession(pi, ctx, complete)).resolves.toBeUndefined();
+    expect(names).toEqual([]);
+  });
+
+  it("still propagates a non-stale failure after the completion — no blanket swallow", async () => {
+    let calls = 0;
+    const pi = {
+      getSessionName: (): string | undefined => {
+        if (calls++ === 0) return undefined;
+        throw new Error("registry exploded");
+      },
+      setSessionName: (): void => {},
+    } as unknown as ExtensionAPI;
+    const ctx = fakeCtx({
+      branch: userBranch("do a thing"),
+      available: [fakeModel("anthropic", "claude-haiku-4-5", 1)],
+    });
+    const complete: CompleteFn = () => Promise.resolve(assistantMessage("Title"));
+
+    await expect(autoNameSession(pi, ctx, complete)).rejects.toThrow("registry exploded");
   });
 
   it("loads via the default export and wires a turn_end handler", async () => {

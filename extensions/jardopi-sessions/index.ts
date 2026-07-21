@@ -43,7 +43,7 @@ import type {
 import { getSelectListTheme } from "@earendil-works/pi-coding-agent";
 import type { Component, SelectItem, SelectListTheme } from "@earendil-works/pi-tui";
 import { SelectList } from "@earendil-works/pi-tui";
-import { boardWithSeparator, clampLines } from "../../core/index.ts";
+import { boardWithSeparator, clampLines, isStaleContextError } from "../../core/index.ts";
 
 /** A one-line summary of a past session — enough to browse and resume it. */
 export interface SessionSummary {
@@ -190,6 +190,11 @@ async function defaultResume(ctx: ExtensionCommandContext, path: string): Promis
     ctx.ui.notify(`history: resume manually with  pi --resume ${path}`, "info");
     return false;
   }
+  // switchSession replaces the session and invalidates this ctx, so this await
+  // is the LAST use of it — neither this function nor its caller touches ctx
+  // afterwards. Post-replacement work would go in switchSession's withSession
+  // callback, which receives the NEW ctx (none is needed here; core/stale.ts
+  // documents the pattern).
   const result = await ctx.switchSession(path);
   return !result.cancelled;
 }
@@ -394,6 +399,11 @@ export interface AutoNameDeps {
  * throws) when the session is already named, has no prompt yet, or no cheap
  * model / auth is reachable. Auth + headers come from Pi's own resolver, so the
  * request keeps first-party identity (L6) — nothing is hand-rolled.
+ *
+ * Stale-ctx invariant: every `ctx` read happens before the first await (a
+ * session replacement invalidates the captured ctx — see core/stale.ts); after
+ * the completion resolves only `pi` is touched, guarded below so a replacement
+ * that landed while the call was in flight makes this bail, not throw.
  */
 export async function autoNameSession(
   pi: ExtensionAPI,
@@ -432,8 +442,17 @@ export async function autoNameSession(
   // Re-check the name now that the completion has resolved: the user may have
   // named the session (e.g. native `/name`) while the model call was in flight.
   // Only set our title if it is still unnamed — never clobber a name they set
-  // during that window.
-  const current = pi.getSessionName();
+  // during that window. The session may also have been REPLACED in that window
+  // (reload/switch): the captured `pi` then throws Pi's stale guard on any
+  // call — bail silently, the title belongs to a session that no longer
+  // exists. Any other failure still propagates.
+  let current: string | undefined;
+  try {
+    current = pi.getSessionName();
+  } catch (error) {
+    if (isStaleContextError(error)) return;
+    throw error;
+  }
   if (current === undefined || current.trim() === "") pi.setSessionName(title);
 }
 
