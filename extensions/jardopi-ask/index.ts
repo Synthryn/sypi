@@ -6,11 +6,13 @@
  * 2-4 described options, optional per-option preview (single-select only,
  * rendered side-by-side), per-question multiSelect, and an always-available
  * free-text "Other" escape. In the TUI the prompt is a themed `ctx.ui.custom`
- * anchored board (Tab or ←/→ between questions, ↑/↓ move, Space toggles, Return
- * submits, Escape cancels); dialog-capable non-TUI modes fall back to `ui.select` /
- * `ui.input` flows; headless contexts auto-select each question's first
- * (recommended-by-convention) option and say so. Returns an answers map
- * (question text → answer, multi-select comma-joined) plus annotations.
+ * anchored board (Tab or ←/→ between question tabs and, for multi-question
+ * prompts, a trailing review/submit tab; ↑/↓ move, Space toggles, Return
+ * advances then submits, Escape cancels); dialog-capable non-TUI modes fall
+ * back to `ui.select` / `ui.input` flows; headless contexts auto-select each
+ * question's `recommended` option (else the first) and say so. Returns an
+ * answers map (question text → answer, multi-select comma-joined) plus
+ * annotations.
  */
 import { Type, type Static } from "typebox";
 import type {
@@ -19,19 +21,26 @@ import type {
   ExtensionUIContext,
   Theme,
 } from "@earendil-works/pi-coding-agent";
-import { boardWithSeparator, clampLines } from "../../core/index.ts";
+import { boardWithSeparator, clampLines, frameCard } from "../../core/index.ts";
 
 // ── input schema ─────────────────────────────────────────────────────────────
 
 const optionSchema = Type.Object({
   label: Type.String({
     description:
-      "Option label, 1-5 words. If you recommend an option, make it FIRST and suffix its " +
-      "label with ' (Recommended)'.",
+      "Option label, 1-5 words. To recommend it set `recommended: true` (a legacy " +
+      "' (Recommended)' label suffix is still honoured for back-compat).",
   }),
   description: Type.String({
     description: "One line: the trade-off or implication of choosing this option.",
   }),
+  recommended: Type.Optional(
+    Type.Boolean({
+      description:
+        "Mark this the recommended option — rendered as a distinct badge and auto-picked " +
+        "when there is no interactive UI. At most one option per question.",
+    }),
+  ),
   preview: Type.Optional(
     Type.String({
       description:
@@ -98,6 +107,7 @@ type QuestionParam = AskParams["questions"][number];
 export interface AskOption {
   label: string;
   description: string;
+  recommended?: boolean;
   preview?: string;
 }
 
@@ -112,22 +122,29 @@ export type AskOutcome =
   | { cancelled: true }
   | { cancelled: false; answers: Record<string, string>; notes: Record<string, string> };
 
+/** Legacy convention: a ' (Recommended)' label suffix, still parsed for back-compat. */
+const RECOMMENDED_RE = /\(recommended\)\s*$/i;
+
 function toSpec(q: QuestionParam): AskQuestion {
   return {
     question: q.question,
     header: q.header,
     multiSelect: q.multiSelect === true,
-    options: q.options.map((o) => ({
-      label: o.label,
-      description: o.description,
-      ...(o.preview !== undefined ? { preview: o.preview } : {}),
-    })),
+    options: q.options.map((o) => {
+      const recommended = o.recommended === true || RECOMMENDED_RE.test(o.label);
+      // Strip the legacy suffix — it becomes a rendered badge, never label text.
+      const label = o.label.replace(RECOMMENDED_RE, "").trimEnd();
+      return {
+        label,
+        description: o.description,
+        recommended,
+        ...(o.preview !== undefined ? { preview: o.preview } : {}),
+      };
+    }),
   };
 }
 
 // ── validation (defense beyond the Typebox schema) ───────────────────────────
-
-const RECOMMENDED_RE = /\(recommended\)\s*$/i;
 
 export function validateAsk(questions: readonly AskQuestion[]): string | undefined {
   if (questions.length < 1 || questions.length > 4) return "ask_user needs 1-4 questions";
@@ -141,7 +158,8 @@ export function validateAsk(questions: readonly AskQuestion[]): string | undefin
       return `question "${q.question}" needs 2-4 options`;
     }
     const labels = new Set<string>();
-    for (const [index, option] of q.options.entries()) {
+    let recommended = 0;
+    for (const option of q.options) {
       const label = option.label.trim();
       if (labels.has(label)) {
         return `duplicate option label "${label}" in question "${q.question}"`;
@@ -150,12 +168,13 @@ export function validateAsk(questions: readonly AskQuestion[]): string | undefin
       if (label.toLowerCase() === "other") {
         return `never list an "Other" option — one is added automatically (question "${q.question}")`;
       }
-      if (RECOMMENDED_RE.test(label) && index !== 0) {
-        return `the "(Recommended)" option must be FIRST (question "${q.question}")`;
-      }
+      if (option.recommended) recommended += 1;
       if (option.preview !== undefined && q.multiSelect) {
         return `preview is single-select only — question "${q.question}" is multiSelect`;
       }
+    }
+    if (recommended > 1) {
+      return `only one option can be recommended (question "${q.question}")`;
     }
   }
   return undefined;
@@ -294,11 +313,21 @@ function openEditor(state: AskState, qs: QuestionState): void {
   state.buffer = qs.otherText ?? "";
 }
 
-function advanceOrSubmit(state: AskState): AskEffect {
+/**
+ * Move to the next unanswered question; once all are answered land on the
+ * review tab (multi-question) or submit outright (a lone question has no tab).
+ */
+function advanceOrSubmit(state: AskState, questionCount: number): AskEffect {
   const next = state.qs.findIndex((qs) => !qs.answered);
-  if (next === -1) return "submit";
-  state.active = next;
-  return undefined;
+  if (next !== -1) {
+    state.active = next;
+    return undefined;
+  }
+  if (questionCount > 1) {
+    state.active = questionCount; // the review/submit tab
+    return undefined;
+  }
+  return "submit";
 }
 
 function commitOther(
@@ -306,6 +335,7 @@ function commitOther(
   q: AskQuestion,
   qs: QuestionState,
   otherIndex: number,
+  questionCount: number,
 ): AskEffect {
   state.editing = false;
   const text = state.buffer.trim();
@@ -324,7 +354,7 @@ function commitOther(
   }
   qs.selected = new Set([otherIndex]);
   refreshAnswered(qs);
-  return advanceOrSubmit(state);
+  return advanceOrSubmit(state, questionCount);
 }
 
 /**
@@ -338,6 +368,29 @@ export function handleKey(
   state: AskState,
   key: AskKey,
 ): AskEffect {
+  // A review/submit tab trails the questions only when there is more than one.
+  const reviewIndex = questions.length;
+  const tabCount = questions.length > 1 ? questions.length + 1 : questions.length;
+
+  if (questions.length > 1 && state.active === reviewIndex) {
+    switch (key.kind) {
+      case "tab":
+      case "right":
+        state.active = (state.active + 1) % tabCount;
+        return undefined;
+      case "shiftTab":
+      case "left":
+        state.active = (state.active + tabCount - 1) % tabCount;
+        return undefined;
+      case "escape":
+        return "cancel";
+      case "enter":
+        return state.qs.every((qs) => qs.answered) ? "submit" : undefined;
+      default:
+        return undefined;
+    }
+  }
+
   const q = questions[state.active];
   const qs = state.qs[state.active];
   if (q === undefined || qs === undefined) return undefined;
@@ -361,7 +414,7 @@ export function handleKey(
       state.buffer = "";
       return undefined;
     }
-    if (key.kind === "enter") return commitOther(state, q, qs, otherIndex);
+    if (key.kind === "enter") return commitOther(state, q, qs, otherIndex, questions.length);
     return undefined;
   }
 
@@ -374,11 +427,11 @@ export function handleKey(
       return undefined;
     case "tab":
     case "right":
-      state.active = (state.active + 1) % questions.length;
+      state.active = (state.active + 1) % tabCount;
       return undefined;
     case "shiftTab":
     case "left":
-      state.active = (state.active + questions.length - 1) % questions.length;
+      state.active = (state.active + tabCount - 1) % tabCount;
       return undefined;
     case "escape":
       return "cancel";
@@ -403,7 +456,7 @@ export function handleKey(
         qs.selected = new Set([qs.cursor]);
       }
       refreshAnswered(qs);
-      return qs.answered ? advanceOrSubmit(state) : undefined;
+      return qs.answered ? advanceOrSubmit(state, questions.length) : undefined;
     }
     case "backspace":
       return undefined;
@@ -518,6 +571,31 @@ function renderBox(title: string, body: string, width: number, style: AskStyle):
   return [style.fg("border", top), ...rows, style.fg("border", bottom)];
 }
 
+/** NF check glyph (nf-fa-check) — the answered/valid tick. */
+const CHECK = "";
+
+/** The review/submit tab body: every question with its chosen answer, in a card. */
+function renderReviewBody(
+  questions: readonly AskQuestion[],
+  state: AskState,
+  width: number,
+  style: AskStyle,
+): string[] {
+  const { answers } = answersFrom(questions, state);
+  const body = questions.map((question, i) => {
+    const ok = state.qs[i]?.answered === true;
+    const answer = answers[question.question] ?? "";
+    const shown = answer === "" ? "(unanswered)" : answer;
+    const row = `${ok ? CHECK : "·"} ${question.header}: ${shown}`;
+    return ok ? style.fg("text", row) : style.fg("muted", row);
+  });
+  const allOk = state.qs.every((qs) => qs.answered);
+  const hint = allOk
+    ? "enter: submit · esc: cancel"
+    : "answer every question, then submit · esc: cancel";
+  return frameCard(style.bold("Review"), body, hint, width, style.fg);
+}
+
 /** Pure overlay renderer: questions + state → themed lines. */
 export function renderAsk(
   questions: readonly AskQuestion[],
@@ -526,13 +604,11 @@ export function renderAsk(
   style: AskStyle,
 ): string[] {
   const w = Math.max(24, width);
-  const q = questions[state.active];
-  const qs = state.qs[state.active];
-  if (q === undefined || qs === undefined) return [];
-
+  const showReview = questions.length > 1;
+  const reviewIndex = questions.length;
   const lines: string[] = [];
 
-  // Header chips — one per question, active highlighted, answered ticked.
+  // Header chips — one per question (validity-ticked) plus a Review tab.
   const chips = questions.map((question, i) => {
     const st = state.qs[i];
     const mark = st?.answered === true ? " " : "";
@@ -540,8 +616,25 @@ export function renderAsk(
     if (i === state.active) return style.bg("selectedBg", style.bold(text));
     return style.fg(st?.answered === true ? "success" : "dim", text);
   });
+  if (showReview) {
+    const allOk = state.qs.every((s) => s.answered);
+    const text = " Review ";
+    chips.push(
+      state.active === reviewIndex
+        ? style.bg("selectedBg", style.bold(text))
+        : style.fg(allOk ? "success" : "dim", text),
+    );
+  }
   lines.push(chips.join(" "));
   lines.push("");
+
+  if (showReview && state.active === reviewIndex) {
+    return [...lines, ...renderReviewBody(questions, state, w, style)];
+  }
+
+  const q = questions[state.active];
+  const qs = state.qs[state.active];
+  if (q === undefined || qs === undefined) return lines;
   for (const line of wrap(q.question, w - 2)) lines.push(style.bold(line));
   lines.push("");
 
@@ -551,12 +644,20 @@ export function renderAsk(
   const leftWidth = sideBySide ? Math.min(44, Math.floor(w * 0.45)) : w;
 
   const optionLines: string[] = [];
-  const pushRow = (row: number, label: string, description: string | undefined): void => {
+  const pushRow = (
+    row: number,
+    label: string,
+    description: string | undefined,
+    recommended?: boolean,
+  ): void => {
     const isCursor = qs.cursor === row;
     const isSelected = qs.selected.has(row);
     const marker = q.multiSelect ? (isSelected ? "[x]" : "[ ]") : isSelected ? "" : "";
     const head = `${isCursor ? " " : "  "}${marker} ${label}`;
-    optionLines.push(isCursor ? style.fg("accent", head) : style.fg("text", head));
+    const badge =
+      recommended === true ? ` ${style.bg("selectedBg", style.bold(" Recommended "))}` : "";
+    const row0 = `${head}${badge}`;
+    optionLines.push(isCursor ? style.fg("accent", row0) : style.fg("text", row0));
     if (description !== undefined) {
       for (const line of wrap(description, leftWidth - 6)) {
         optionLines.push(style.fg("muted", `      ${line}`));
@@ -564,7 +665,7 @@ export function renderAsk(
     }
   };
   q.options.forEach((option, i) => {
-    pushRow(i, option.label, option.description);
+    pushRow(i, option.label, option.description, option.recommended);
   });
   const otherLabel = state.editing
     ? `Other: ${state.buffer}▌`
@@ -752,8 +853,8 @@ async function dialogFlow(questions: readonly AskQuestion[], ui: DialogUi): Prom
 function headlessOutcome(questions: readonly AskQuestion[]): AskOutcome {
   const answers: Record<string, string> = {};
   for (const q of questions) {
-    const first = q.options[0];
-    answers[q.question] = first === undefined ? "" : first.label;
+    const pick = q.options.find((o) => o.recommended) ?? q.options[0];
+    answers[q.question] = pick === undefined ? "" : pick.label;
   }
   return { cancelled: false, answers, notes: {} };
 }
@@ -803,7 +904,7 @@ function summarize(
 ): string {
   const head =
     via === "headless-default"
-      ? "No interactive UI — auto-selected the first (recommended) option for each question.\n\n"
+      ? "No interactive UI — auto-selected the recommended option for each question.\n\n"
       : "User answered:\n\n";
   const blocks = questions.map((q) => `Q: ${q.question}\nA: ${answers[q.question] ?? ""}`);
   return head + blocks.join("\n\n");
@@ -821,9 +922,10 @@ export default function jardopiAsk(pi: ExtensionAPI): void {
       "requirements) — not for things you can decide yourself. Per question: a short header " +
       "chip (max 12 chars), the full question text ending in '?', and 2-4 options each with a " +
       "label (1-5 words) and a one-line description of the trade-off. Question texts and " +
-      "option labels must be unique. If you recommend an option, put it FIRST and suffix its " +
-      "label with ' (Recommended)'. Never include an 'Other' option — a free-text Other is " +
-      "always added automatically. Set multiSelect:true when several options can apply " +
+      "option labels must be unique. To recommend an option set its `recommended` flag (shown " +
+      "as a badge, at most one per question); it need not be first. Never include an 'Other' " +
+      "option — a free-text Other is always added automatically. Set multiSelect:true when " +
+      "several options can apply " +
       "(answers come back comma-joined). An option may carry a `preview` (code/config/mockup) " +
       "rendered side-by-side for comparison — single-select questions only. Returns an " +
       "`answers` map keyed by question text, plus annotations with any free-text the user " +
