@@ -1,0 +1,23 @@
+{
+  "_doc": "Known layer gaps exempted from check-boundaries UI rules (T-324 / T-340). Each key is a repo-relative path; the value is the reason. Entries are a RATCHET: as an extension migrates onto the core tui layer (core card()/rule/frame primitives), delete its entry here so the ban re-tightens. Adding a NEW box-drawing/width-math site to a non-listed extension must FAIL — never add an entry to silence new code, only to record a pre-existing, tracked gap.",
+  "boxDrawing": {
+    "extensions/jardopi-statusline/index.ts": "horizontal-rule separator + bg-role chips + fill-meter + viewport-fill — no core primitive yet (T-340 statusline batch)",
+    "extensions/jardopi-subagents/index.ts": "settings-section rule separator — no core rule primitive yet (T-340 subagents batch)",
+    "extensions/jardopi-subagents/cards.ts": "pre-wrap card frame — core card() migration pending (T-340 subagents batch)",
+    "extensions/jardopi-subagents/drilldown.ts": "drilldown rule separator — no core rule primitive yet (T-340 subagents batch)",
+    "extensions/jardopi-editor/editor.ts": "live-editor rounded-box frame — local until a core frame primitive lands (T-340 editor)",
+    "extensions/jardopi-tools/index.ts": "tool-result card frame + gutter — core card() migration pending (T-340 tools batch)",
+    "extensions/jardopi-atlassian/render.ts": "tool-result card frame — core card() migration pending (T-340)",
+    "extensions/jardopi-slop/index.ts": "transcript card frame + gutter — core card() migration pending (T-340)",
+    "extensions/jardopi-ask/index.ts": "prompt overlay box frame — core frame migration pending (T-340)",
+    "extensions/jardopi-mcp/board.ts": "board rule separator — no core rule primitive yet (T-340)",
+    "extensions/jardopi-tasks/board.ts": "board horizontal rule — no core rule primitive yet (T-340)"
+  },
+  "widthMath": {
+    "extensions/jardopi-subagents/cards.ts": "card pad/fill math (inner - visibleWidth) — pending core card() (T-340 subagents batch)",
+    "extensions/jardopi-tools/index.ts": "card pad/fill math (inner - visibleWidth) — pending core card() (T-340 tools batch)",
+    "extensions/jardopi-atlassian/render.ts": "card pad/fill math (inner - visibleWidth) — pending core card() (T-340)",
+    "extensions/jardopi-slop/index.ts": "card pad/fill math (inner - visibleWidth) — pending core card() (T-340)",
+    "extensions/jardopi-editor/editor.ts": "live-editor interior fill math — local until a core frame primitive lands (T-340 editor)"
+  }
+}
