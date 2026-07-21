@@ -39,6 +39,12 @@ export const PERM_REQUEST = "jardopi.perm.request";
 export const PERM_REPLY = "jardopi.perm.reply";
 export const CHILD_MESSAGE = "jardopi.msg";
 export const CHILD_MESSAGE_REPLY = "jardopi.msg.reply";
+export const PARENT_NOTE = "jardopi.note";
+
+/** Filename prefix for an unsolicited parent→child note in the reply dir —
+ *  namespaced apart from ask-reply files (`ask-N.json`) so the two flows share
+ *  the dir without ever consuming each other's files. */
+export const NOTE_FILE_PREFIX = "note-";
 
 /** A child's escalated permission ask (up). */
 export interface PermRequest {
@@ -72,6 +78,15 @@ export interface MessageReply {
   answer: string;
 }
 
+/** An unsolicited parent→child note (down): op:send drops it as a
+ *  `note-<seq>.json` file in the reply dir; the child drains it at its next
+ *  turn boundary (or op:ask). Fire-and-forget — nothing flows back up. */
+export interface ParentNote {
+  type: typeof PARENT_NOTE;
+  id: string;
+  text: string;
+}
+
 const PermQuerySchema = Type.Object({
   tool: Type.String(),
   command: Type.Optional(Type.String()),
@@ -98,6 +113,13 @@ const MessageReplySchema = Type.Object({
   type: Type.Literal(CHILD_MESSAGE_REPLY),
   id: Type.String(),
   answer: Type.String(),
+});
+
+/** An unsolicited parent note, as it arrives in a `note-<seq>.json` file. */
+const ParentNoteSchema = Type.Object({
+  type: Type.Literal(PARENT_NOTE),
+  id: Type.String(),
+  text: Type.String(),
 });
 
 /**
@@ -128,6 +150,29 @@ export function permReply(id: string, decision: PermDecision): PermReply {
 /** Build the answer reply for a blocking general message. */
 export function messageReply(id: string, answer: string): MessageReply {
   return { type: CHILD_MESSAGE_REPLY, id, answer };
+}
+
+/** Build an unsolicited parent→child note (op:send). The id doubles as the
+ *  reply-dir filename stem, so it must carry the `note-` namespace prefix. */
+export function parentNote(id: string, text: string): ParentNote {
+  return { type: PARENT_NOTE, id, text };
+}
+
+/**
+ * Parse a `note-*.json` file body into a `ParentNote`, or `undefined` when it
+ * is blank, not JSON, or the wrong shape. Fail closed: the child's drain drops
+ * an unparseable note file instead of delivering garbage. Never throws.
+ */
+export function parseParentNote(contents: string): ParentNote | undefined {
+  const trimmed = contents.trim();
+  if (trimmed === "") return undefined;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(trimmed);
+  } catch {
+    return undefined;
+  }
+  return Check(ParentNoteSchema, parsed) ? parsed : undefined;
 }
 
 /**

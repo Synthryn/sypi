@@ -24,9 +24,15 @@
  * The fs reader and both timers are injected so the round-trip + timeout test
  * without a real process, a real dir, or a real sleep.
  */
-import { existsSync, readFileSync, unlinkSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
-import { CHILD_MESSAGE, type ChildMessage, parseMessageReply } from "./channel.ts";
+import {
+  CHILD_MESSAGE,
+  type ChildMessage,
+  NOTE_FILE_PREFIX,
+  parseMessageReply,
+  parseParentNote,
+} from "./channel.ts";
 
 /**
  * How long the child waits on an escalated question before failing closed. A
@@ -50,6 +56,14 @@ export interface QuestionChannel {
   /** Escalate a clarifying question up to the parent; resolves to the owner's
    *  answer, or `resolved:false` on timeout / empty answer (fail closed). */
   ask: (text: string) => Promise<AskResult>;
+  /**
+   * Consume any pending unsolicited parent→child notes (op:send) from the
+   * reply dir, oldest first. Only `note-*.json` files are touched — the ask
+   * flow's `<askId>.json` reply files are never consumed, so the two flows
+   * compose over the shared dir. A malformed note file is dropped, never
+   * delivered (fail closed). Optional so test fakes stay minimal.
+   */
+  drain?: () => string[];
 }
 
 export interface QuestionChannelDeps {
@@ -72,6 +86,9 @@ export interface QuestionChannelDeps {
   schedulePoll?: (cb: () => void, ms: number) => () => void;
   /** Correlation-id generator. Injected for deterministic tests. */
   nextId?: () => string;
+  /** Consume pending parent notes. Injected for tests; production reads
+   *  `note-*.json` files off the reply dir (`makeDrainNotes`). */
+  drainNotes?: () => string[];
 }
 
 const defaultScheduleDeadline = (cb: () => void, ms: number): (() => void) => {
@@ -89,6 +106,52 @@ const defaultSchedulePoll = (cb: () => void, ms: number): (() => void) => {
     clearInterval(timer);
   };
 };
+
+/** Numeric ordering key of a `note-<seq>.json` filename (unparseable → last). */
+function noteSeq(name: string): number {
+  const seq = Number.parseInt(name.slice(NOTE_FILE_PREFIX.length), 10);
+  return Number.isFinite(seq) ? seq : Number.MAX_SAFE_INTEGER;
+}
+
+/**
+ * Consume the pending `note-*.json` files in the reply dir, oldest first
+ * (by their monotonic parent-side sequence), returning the valid notes' texts.
+ * Every touched note file is removed — a malformed one is dropped rather than
+ * delivered or rescanned forever (fail closed). Other files (ask replies,
+ * tmp halves of an in-flight rename) are never touched. Never throws.
+ */
+function makeDrainNotes(replyDir: string): () => string[] {
+  return () => {
+    let names: string[];
+    try {
+      names = readdirSync(replyDir);
+    } catch {
+      return []; // dir gone (parent cleaned up) — nothing pending
+    }
+    const texts: string[] = [];
+    const noteFiles = names
+      .filter((name) => name.startsWith(NOTE_FILE_PREFIX) && name.endsWith(".json"))
+      .toSorted((a, b) => noteSeq(a) - noteSeq(b));
+    for (const name of noteFiles) {
+      const path = join(replyDir, name);
+      let contents: string | undefined;
+      try {
+        contents = readFileSync(path, "utf8");
+      } catch {
+        contents = undefined;
+      }
+      try {
+        unlinkSync(path);
+      } catch {
+        // Already consumed elsewhere / dir being torn down — nothing owed.
+      }
+      if (contents === undefined) continue;
+      const note = parseParentNote(contents);
+      if (note !== undefined) texts.push(note.text);
+    }
+    return texts;
+  };
+}
 
 /** Read + remove `<replyDir>/<id>.json`, or `undefined` if it is not there yet. */
 function makeReadReply(replyDir: string): (id: string) => string | undefined {
@@ -124,8 +187,10 @@ export function createQuestionChannel(deps: QuestionChannelDeps): QuestionChanne
   const schedulePoll = deps.schedulePoll ?? defaultSchedulePoll;
   let counter = 0;
   const nextId = deps.nextId ?? ((): string => `ask-${(counter += 1)}`);
+  const drain = deps.drainNotes ?? makeDrainNotes(deps.replyDir);
 
   return {
+    drain,
     ask: (text: string): Promise<AskResult> => {
       const id = nextId();
       const line: ChildMessage = { type: CHILD_MESSAGE, id, kind: "question", text };
