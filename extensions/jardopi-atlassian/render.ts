@@ -1,8 +1,8 @@
 /**
  * jardopi-atlassian/render — compact bordered card for the `atlassian` tool
- *. Two states, mirroring the built-in tools' omp-style frame
- * (jardopi-tools) but self-contained: L1 forbids importing that sibling,
- * so the frame is rebuilt here on core's width helpers.
+ *. Two states, mirroring the built-in tools' omp-style frame; the frame chrome
+ * itself comes from core's shared `frameCard`/`linesComponent` (the tui layer),
+ * so no box-drawing or width math lives here.
  *
  *   ╭─ <glyph> atlassian jira_search  ok  → 3 issue(s) ──╮
  *   │ ACME-1  [In Progress] Bug  Fix login  @Jarod       │
@@ -14,8 +14,7 @@
  * bounded text, the user gets a card, and nothing gets regurgitated.
  */
 import type { ThemeColor } from "@earendil-works/pi-coding-agent";
-import type { Component } from "@earendil-works/pi-tui";
-import { clampLines, truncateToWidth, visibleWidth } from "../../core/index.ts";
+import { frameCard, linesComponent } from "../../core/index.ts";
 
 /** A theme colouring function — `theme.fg`, or a test double. */
 export type Fg = (color: ThemeColor, text: string) => string;
@@ -32,37 +31,6 @@ const GLYPH_ERR = String.fromCodePoint(0xf00d); // nf-fa-times
 const HINT = "ctrl+o for full output";
 /** Collapsed body budget — the first result lines under the header summary. */
 const COLLAPSED_LINES = 3;
-
-/**
- * omp-style rounded card. `header` arrives pre-coloured; borders and the footer
- * `hint` render dim. Every line is built to exactly `width` columns — the hint
- * drops and the header truncates when width runs out — so a border can never
- * wrap. Copied minimal from jardopi-tools' frameCard; L1 forbids the
- * import.
- */
-export function frameCard(
-  header: string,
-  body: readonly string[],
-  hint: string | undefined,
-  width: number,
-  fg: Fg,
-): string[] {
-  const shownHeader = truncateToWidth(header, Math.max(1, width - 6), "…");
-  const topFill = Math.max(0, width - 5 - visibleWidth(shownHeader));
-  const lines = [`${fg("dim", "╭─ ")}${shownHeader} ${fg("dim", `${"─".repeat(topFill)}╮`)}`];
-  const inner = Math.max(1, width - 4);
-  for (const raw of body) {
-    const shown = visibleWidth(raw) <= inner ? raw : truncateToWidth(raw, inner, "…");
-    const pad = " ".repeat(Math.max(0, inner - visibleWidth(shown)));
-    lines.push(`${fg("dim", "│ ")}${shown}${pad}${fg("dim", " │")}`);
-  }
-  if (hint !== undefined && visibleWidth(hint) <= width - 6) {
-    lines.push(fg("dim", `╰─ ${hint} ${"─".repeat(width - 5 - visibleWidth(hint))}╯`));
-  } else {
-    lines.push(fg("dim", `╰${"─".repeat(Math.max(0, width - 2))}╯`));
-  }
-  return lines;
-}
 
 /** First non-empty line of a result — the compact renderers put the count there. */
 function firstLine(text: string): string {
@@ -136,18 +104,6 @@ export function renderCallLine(op: string, target: string, fg: Fg): string {
   return `${fg("dim", GLYPH_RUNNING)} ${label} ${targetPart}${fg("dim", "→ …")}`;
 }
 
-/** Wrap a width→lines builder in a width-clamped, cached component. */
-export function linesComponent(build: (width: number) => string[]): Component {
-  let cache: { width: number; lines: string[] } | undefined;
-  return {
-    render(width: number): string[] {
-      if (cache === undefined || cache.width !== width) {
-        cache = { width, lines: clampLines(build(width), width) };
-      }
-      return cache.lines;
-    },
-    invalidate(): void {
-      cache = undefined;
-    },
-  };
-}
+// The width-clamped cached-component wrapper is core's `linesComponent`
+// (re-exported so `index.ts` keeps importing it from this render module).
+export { linesComponent };
