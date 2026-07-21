@@ -156,8 +156,9 @@ export interface Profile {
   approval?: { posture?: string; autoApprove?: string[] };
   /** macOS seatbelt sandbox (jardopi-sandbox; opt-in, no-op off-macOS). */
   sandbox?: { mode?: string; approval?: string; trustedFolders?: string[] };
-  /** Two-lane steer default (jardopi-queue; steer|followUp, default steer). */
-  queue?: { defaultLane?: string };
+  /** Type-while-working queue (jardopi-queue): armed flag (default off), two-lane
+   *  steer default (steer|followUp, default steer), watchdog force-flush delay. */
+  queue?: { enabled?: boolean; defaultLane?: string; watchdogMs?: number };
   /** Terminal OSC escapes (jardopi-osc; all off by default). */
   osc?: { hyperlinks?: boolean; marks?: boolean; progress?: boolean };
   /** Web access backends (jardopi-web; by name, never credentials). */
@@ -487,7 +488,9 @@ export const PROFILE_DOC_SCHEMA = Type.Object(
     sandbox: Type.Optional(
       Type.Object({ mode: docStr(), approval: docStr(), trustedFolders: docStrArr() }),
     ),
-    queue: Type.Optional(Type.Object({ defaultLane: docStr() })),
+    queue: Type.Optional(
+      Type.Object({ enabled: docBool(), defaultLane: docStr(), watchdogMs: docNum() }),
+    ),
     osc: Type.Optional(
       Type.Object({ hyperlinks: docBool(), marks: docBool(), progress: docBool() }),
     ),
