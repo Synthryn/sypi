@@ -4,7 +4,6 @@ import { initTheme } from "@earendil-works/pi-coding-agent";
 import type { SelectListTheme } from "@earendil-works/pi-tui";
 import { createHarness } from "../../test/harness.ts";
 import contextExtension, {
-  analyzeContext,
   BOARD_HINT,
   buildReport,
   buildSavings,
@@ -18,6 +17,9 @@ import contextExtension, {
   subagentSpends,
   turnSpends,
 } from "./index.ts";
+import { carvePrompt, type PromptOptionsSlice, type ToolSlice } from "./measure.ts";
+import { buildUsageMap, classifyUsage, type UsageSnapshot } from "./usage.ts";
+import { createUsageView, usageHeaderLine } from "./view.ts";
 
 /** anthropic turns bill $0 (subscription); everything else is API-billed. */
 function isAnthropicOAuth(provider: string): boolean {
@@ -33,6 +35,9 @@ const FAKE_LIST_THEME: SelectListTheme = {
   noMatch: (t) => t,
 };
 
+/** Identity Fg so views render headless without an initialized theme. */
+const FAKE_FG = (_color: unknown, text: string): string => text;
+
 function assistant(
   provider: string,
   model: string,
@@ -42,7 +47,7 @@ function assistant(
 }
 
 function user(text: string): { type: "message"; message: Record<string, unknown> } {
-  return { type: "message", message: { role: "user", content: text } };
+  return { type: "message", message: { role: "user", content: text, timestamp: 1 } };
 }
 
 function completion(data: Record<string, unknown>): {
@@ -53,52 +58,266 @@ function completion(data: Record<string, unknown>): {
   return { type: "custom", customType: "jardopi.subagents.complete", data };
 }
 
-describe("jardopi-context composition (view a)", () => {
-  it("rescales measured categories to the real total and fills the window", () => {
-    const comp = analyzeContext({
-      tokens: 10_000,
-      contextWindow: 100_000,
-      systemPromptChars: 4000, // ~1000 est
-      filesChars: 8000, // ~2000 est
-      skillsChars: 4000, // ~1000 est
-      toolDefsChars: 8000, // ~2000 est
-      historyChars: 16_000, // ~4000 est
-    });
-    const measured = comp.segments.filter((s) => s.key !== "buffer" && s.key !== "free");
-    const measuredSum = measured.reduce((acc, s) => acc + s.tokens, 0);
-    // measured categories rescale to sum exactly to the real used total
-    expect(measuredSum).toBe(10_000);
-    expect(comp.used).toBe(10_000);
-    expect(comp.approximate).toBe(false);
-    // every category present
-    expect(comp.segments.map((s) => s.key)).toEqual([
-      "system",
-      "files",
-      "skills",
-      "tools",
-      "history",
-      "buffer",
-      "free",
-    ]);
-    // all seven segments fill the window exactly
-    const allSum = comp.segments.reduce((acc, s) => acc + s.tokens, 0);
-    expect(allSum).toBe(comp.contextWindow);
-    // autocompact buffer is the reserved headroom (~20% of the window)
-    expect(comp.segments.find((s) => s.key === "buffer")?.tokens).toBe(20_000);
+// ── a fake system prompt built with Pi's exact structural markers ────────────
+
+const CWD = "/tmp/proj";
+const CLAUDE_MD = "# rules\nalways test things";
+const APPEND = "APPEND-BLOCK caveman ultra";
+const SKILL = {
+  name: "caveman",
+  description: "talk like caveman",
+  filePath: "/skills/caveman/SKILL.md",
+};
+const SNIPPET = "Inspect the context window";
+const GUIDELINE = "prefer rtk over raw git";
+
+function fakePrompt(): string {
+  return (
+    [
+      "You are an expert coding assistant operating inside pi.",
+      "",
+      "Available tools:",
+      `- context_report: ${SNIPPET}`,
+      "",
+      "Guidelines:",
+      "- Be concise in your responses",
+      `- ${GUIDELINE}`,
+    ].join("\n") +
+    `\n\n${APPEND}` +
+    "\n\n<project_context>\n\nProject-specific instructions and guidelines:\n\n" +
+    `<project_instructions path="${CWD}/CLAUDE.md">\n${CLAUDE_MD}\n</project_instructions>\n\n` +
+    "</project_context>\n" +
+    "\n\nThe following skills provide specialized instructions for specific tasks.\n" +
+    "Use the read tool to load a skill's file when the task matches its description.\n" +
+    "\n<available_skills>\n  <skill>\n    <name>caveman</name>\n" +
+    `    <description>${SKILL.description}</description>\n` +
+    `    <location>${SKILL.filePath}</location>\n  </skill>\n</available_skills>` +
+    `\nCurrent working directory: ${CWD}` +
+    "\n\nEXTENSION ADDITION: appended by a before_agent_start handler"
+  );
+}
+
+const PROMPT_SLICE: PromptOptionsSlice = {
+  cwd: CWD,
+  appendSystemPrompt: APPEND,
+  contextFilePaths: [`${CWD}/CLAUDE.md`],
+  skills: [SKILL],
+};
+
+const TOOL_SLICES: ToolSlice[] = [
+  {
+    name: "read",
+    description: "Read a file from disk",
+    parametersJson: '{"path":"string"}',
+    guidelines: [],
+    source: "builtin",
+  },
+  {
+    name: "context_report",
+    description: "Inspect tokens",
+    parametersJson: "{}",
+    snippet: SNIPPET,
+    guidelines: [GUIDELINE],
+    source: "npm:jardopi",
+  },
+  {
+    name: "filesystem__read_file",
+    description: "MCP read",
+    parametersJson: "{}",
+    guidelines: [],
+    source: "npm:jardopi-mcp",
+  },
+];
+
+/** Provider-bound messages covering every classification split. */
+const FAKE_MESSAGES: unknown[] = [
+  { role: "user", content: "hello", timestamp: 1 },
+  {
+    role: "assistant",
+    content: [
+      { type: "text", text: "hi there" },
+      { type: "thinking", thinking: "hmm let me think" },
+      { type: "toolCall", id: "t1", name: "read", arguments: { path: "a.ts" } },
+    ],
+    timestamp: 2,
+  },
+  {
+    role: "toolResult",
+    toolName: "read",
+    content: [{ type: "text", text: "file body" }],
+    timestamp: 3,
+  },
+  {
+    role: "toolResult",
+    toolName: "bash",
+    content: [{ type: "text", text: "ls output" }],
+    timestamp: 4,
+  },
+  { role: "custom", customType: "jardopi.note", content: "note text", timestamp: 5 },
+  { role: "compactionSummary", summary: "old stuff summarised", timestamp: 6 },
+];
+
+describe("jardopi-context measure (system-prompt carving)", () => {
+  const items = carvePrompt(fakePrompt(), PROMPT_SLICE, TOOL_SLICES);
+  const byId = new Map(items.map((item) => [item.id, item]));
+
+  it("carves append, context files, skills, and additions out of the base prompt", () => {
+    expect(byId.get("append-prompt")?.text).toBe(APPEND);
+    expect(byId.get(`context-file:${CWD}/CLAUDE.md`)?.text).toBe(CLAUDE_MD);
+    const skills = byId.get("skills");
+    expect(skills?.children).toHaveLength(1);
+    expect(skills?.children?.[0]?.label).toBe("caveman");
+    expect(byId.get("addition")?.text).toContain("EXTENSION ADDITION");
+
+    const base = byId.get("base-prompt");
+    expect(base).toBeDefined();
+    expect(base?.text).not.toContain(APPEND);
+    expect(base?.text).not.toContain(CLAUDE_MD);
+    expect(base?.text).not.toContain("available_skills");
+    expect(base?.text).not.toContain("EXTENSION ADDITION");
+    expect(base?.text).not.toContain("Current working directory");
+    // the custom tool's snippet + guideline lines were carved out too
+    expect(base?.text).not.toContain(SNIPPET);
+    expect(base?.text).not.toContain(GUIDELINE);
   });
 
-  it("labels an approximation when there is no usage total", () => {
-    const comp = analyzeContext({
-      tokens: null,
-      contextWindow: 0,
-      systemPromptChars: 4000,
-      filesChars: 0,
-      skillsChars: 0,
-      toolDefsChars: 0,
-      historyChars: 0,
+  it("attributes per-tool items with builtin aggregation and honest chars/4 sizes", () => {
+    const builtin = byId.get("tool:builtin");
+    expect(builtin?.children?.map((c) => c.label)).toEqual(["read"]);
+    const custom = byId.get("tool:npm:jardopi:context_report");
+    expect(custom?.text).toContain(SNIPPET);
+    expect(custom?.text).toContain(GUIDELINE);
+    expect(custom?.text).toContain("Inspect tokens");
+    expect(byId.get("tool:npm:jardopi-mcp:filesystem__read_file")).toBeDefined();
+    // honesty: every item's tokens are exactly ceil(chars/4) of its own text
+    const append = byId.get("append-prompt");
+    expect(append?.tokens).toBe(Math.ceil(APPEND.length / 4));
+    for (const item of items) {
+      if (item.children === undefined) expect(item.tokens).toBe(Math.ceil(item.chars / 4));
+    }
+  });
+});
+
+describe("jardopi-context usage classification (no rescale)", () => {
+  const items = carvePrompt(fakePrompt(), PROMPT_SLICE, TOOL_SLICES);
+  const snapshot = classifyUsage({
+    items,
+    messages: FAKE_MESSAGES,
+    // Deliberately absurd host total: per-item sums must NOT be rescaled to it.
+    reported: { tokens: 999_999, contextWindow: 200_000, percent: 42 },
+  });
+  const ids = snapshot.categories.map((c) => c.id);
+
+  it("splits prompt items into system/custom/mcp tools, memory files, and skills", () => {
+    expect(ids).toContain("system-prompt");
+    expect(ids).toContain("system-tools");
+    expect(ids).toContain("custom-tools");
+    expect(ids).toContain("mcp-tools");
+    expect(ids).toContain("context-files");
+    expect(ids).toContain("skills");
+  });
+
+  it("splits messages into user/agent-text/thinking/tool-call + per-tool output children", () => {
+    expect(ids).toContain("user-messages");
+    expect(ids).toContain("agent-text");
+    expect(ids).toContain("agent-thinking");
+    expect(ids).toContain("agent-tool-calls");
+    expect(ids).toContain("extension-messages");
+    expect(ids).toContain("compacted");
+    const toolOutput = snapshot.categories.find((c) => c.id === "tool-output");
+    const childIds = (toolOutput?.children ?? []).map((c) => c.id);
+    expect(childIds).toContain("tool-result:read");
+    expect(childIds).toContain("tool-result:bash");
+    // the parent is the exact sum of its children — no remainder, no rescale
+    const childSum = (toolOutput?.children ?? []).reduce((acc, c) => acc + c.tokens, 0);
+    expect(toolOutput?.tokens).toBe(childSum);
+  });
+
+  it("keeps honest sums and carries the host total verbatim, even when they disagree", () => {
+    const sum = snapshot.categories.reduce((acc, c) => acc + c.tokens, 0);
+    expect(snapshot.estimatedTokens).toBe(sum);
+    expect(snapshot.estimatedTokens).not.toBe(999_999); // no reconcile() rescale
+    expect(snapshot.reported).toEqual({ tokens: 999_999, contextWindow: 200_000, percent: 42 });
+  });
+
+  it("mcpServerOf distinguishes MCP tools from single-underscore built-ins", () => {
+    expect(mcpServerOf("filesystem__read_file")).toBe("filesystem");
+    expect(mcpServerOf("mcp__context7__query")).toBe("context7");
+    expect(mcpServerOf("read")).toBeUndefined();
+    expect(mcpServerOf("context_report")).toBeUndefined(); // single underscore ≠ MCP
+  });
+});
+
+describe("jardopi-context map + header", () => {
+  const halfFull: UsageSnapshot = {
+    categories: [{ id: "user-messages", label: "user messages", tokens: 50_000 }],
+    estimatedTokens: 50_000,
+    reported: { tokens: 50_000, contextWindow: 100_000, percent: 50 },
+  };
+
+  it("builds a proportional map with free cells for the unused window", () => {
+    const map = buildUsageMap(halfFull, 10, 10);
+    expect(map).toBeDefined();
+    const occupied = (map?.cells ?? []).filter((cell) => cell.fill !== "free");
+    const free = (map?.cells ?? []).filter((cell) => cell.fill === "free");
+    expect(occupied).toHaveLength(50);
+    expect(free).toHaveLength(50);
+    expect(occupied[0]?.categoryId).toBe("user-messages");
+  });
+
+  it("returns no map without a context window", () => {
+    expect(buildUsageMap({ ...halfFull, reported: undefined })).toBeUndefined();
+  });
+
+  it("shows the host total verbatim beside the honest itemised sum", () => {
+    expect(usageHeaderLine(halfFull)).toBe("context — 50k/100k (50%) · ≈50k itemised");
+    expect(usageHeaderLine({ ...halfFull, reported: undefined })).toBe(
+      "context — ≈50k itemised (no usage data yet)",
+    );
+  });
+});
+
+describe("jardopi-context composition view (map/legend/preview)", () => {
+  function freshView(done: () => void): ReturnType<typeof createUsageView> {
+    const items = carvePrompt(fakePrompt(), PROMPT_SLICE, TOOL_SLICES);
+    const snapshot = classifyUsage({
+      items,
+      messages: FAKE_MESSAGES,
+      reported: { tokens: 43_800, contextWindow: 200_000, percent: 22 },
     });
-    expect(comp.approximate).toBe(true);
-    expect(comp.used).toBe(1000); // 4000 chars / 4, unscaled
+    return createUsageView({ snapshot, fg: FAKE_FG, done });
+  }
+
+  it("renders the map, dotted-leader legend, and free space", () => {
+    const view = freshView(() => {});
+    const out = view.render(80).join("\n");
+    expect(out).toContain("context — 44k/200k (22%)");
+    expect(out).toContain("user messages");
+    expect(out).toMatch(/ \.{3,} /); // dotted leader between label and value
+    expect(out).toContain("█"); // map cells
+    expect(out).toContain("░"); // free map cells
+
+    // the trailing free-space row scrolls into view at the bottom of the legend
+    view.handleInput?.("\x1b[6~"); // PageDown
+    view.handleInput?.("\x1b[6~");
+    expect(view.render(80).join("\n")).toContain("free space");
+  });
+
+  it("Enter opens the hovered category's content preview; Esc returns; Esc closes", () => {
+    let closed = 0;
+    const view = freshView(() => {
+      closed += 1;
+    });
+    view.handleInput?.("\r"); // Enter on the first category (system prompt)
+    const preview = view.render(80).join("\n");
+    expect(preview).toContain("expert coding assistant"); // base prompt content
+    expect(preview).toContain("esc back");
+    expect(closed).toBe(0); // preview does not close the board
+
+    view.handleInput?.("\x1b"); // Esc → back to the legend
+    expect(view.render(80).join("\n")).toContain("system prompt");
+    view.handleInput?.("\x1b"); // Esc from the legend → close
+    expect(closed).toBe(1);
   });
 });
 
@@ -179,16 +398,25 @@ describe("jardopi-context spend (view b)", () => {
 describe("jardopi-context buildReport", () => {
   function deps(overrides: Partial<ContextDeps>): ContextDeps {
     return {
+      cwd: CWD,
       getContextUsage: () => ({ tokens: 5000, contextWindow: 50_000, percent: 10 }),
-      getSystemPrompt: () => "x".repeat(8000),
+      getSystemPrompt: () => fakePrompt(),
       getSystemPromptOptions: () => ({
-        cwd: "/tmp",
-        contextFiles: [{ path: "CLAUDE.md", content: "y".repeat(2000) }],
+        cwd: CWD,
+        appendSystemPrompt: APPEND,
+        contextFiles: [{ path: `${CWD}/CLAUDE.md`, content: CLAUDE_MD }],
         skills: [],
+        toolSnippets: { context_report: SNIPPET },
       }),
       getAllTools: () => [
-        { name: "read", description: "read a file", parameters: {}, sourceInfo: {} } as never,
+        {
+          name: "read",
+          description: "read a file",
+          parameters: {},
+          sourceInfo: { source: "builtin" },
+        } as never,
       ],
+      getActiveTools: () => ["read"],
       getEntries: () => [
         user("hi"),
         assistant("openrouter", "m", {
@@ -198,6 +426,8 @@ describe("jardopi-context buildReport", () => {
           cost: { total: 0.4 },
         }),
       ],
+      getFrozenItems: () => undefined,
+      getContextMessages: () => undefined,
       isOAuth: isAnthropicOAuth,
       costOf: () => 0,
       readRtkGain: () => undefined,
@@ -206,12 +436,18 @@ describe("jardopi-context buildReport", () => {
     };
   }
 
-  it("splits files out of the system prompt and totals the session", () => {
+  it("carves memory files honestly and keeps the host total verbatim", () => {
     const report = buildReport(deps({}));
-    const files = report.composition.segments.find((s) => s.key === "files");
-    const system = report.composition.segments.find((s) => s.key === "system");
-    expect(files?.tokens).toBeGreaterThan(0);
+    const files = report.usage.categories.find((c) => c.id === "context-files");
+    expect(files?.tokens).toBe(Math.ceil(CLAUDE_MD.length / 4));
+    const system = report.usage.categories.find((c) => c.id === "system-prompt");
     expect(system?.tokens).toBeGreaterThan(0);
+    // host total verbatim, per-item sum honest — the two are independent
+    expect(report.usage.reported?.tokens).toBe(5000);
+    const sum = report.usage.categories.reduce((acc, c) => acc + c.tokens, 0);
+    expect(report.usage.estimatedTokens).toBe(sum);
+    // session-entry fallback classified the user message
+    expect(report.usage.categories.some((c) => c.id === "user-messages")).toBe(true);
     expect(report.sessionTokens).toEqual({ input: 100, output: 50, cacheRead: 0, cacheWrite: 0 });
     expect(report.sessionCost).toBeCloseTo(0.4);
     expect(report.turns).toHaveLength(1);
@@ -220,36 +456,38 @@ describe("jardopi-context buildReport", () => {
 
 describe("jardopi-context board (Convention A)", () => {
   const report = buildReport({
+    cwd: CWD,
     getContextUsage: () => ({ tokens: 5000, contextWindow: 50_000, percent: 10 }),
-    getSystemPrompt: () => "x".repeat(4000),
+    getSystemPrompt: () => fakePrompt(),
     getSystemPromptOptions: undefined,
     getAllTools: () => [],
+    getActiveTools: () => [],
     getEntries: () => [
       user("hi"),
       assistant("openrouter", "m", { input: 100, output: 50, cacheRead: 0, cost: { total: 0.4 } }),
     ],
+    getFrozenItems: () => undefined,
+    getContextMessages: () => undefined,
     isOAuth: isAnthropicOAuth,
     costOf: () => 0,
     readRtkGain: () => undefined,
     readStashChars: () => undefined,
   });
 
-  it("mounts a SelectList, toggles view on 'v', and carries no drill-in", () => {
+  it("mounts the map/legend composition view and cycles to the list views on 'v'", () => {
     let closed = 0;
-    const board = createContextBoard("composition", report, FAKE_LIST_THEME, () => {
+    const board = createContextBoard("composition", report, FAKE_LIST_THEME, FAKE_FG, () => {
       closed += 1;
     });
     const first = board.render(80).join("\n");
-    expect(first).toContain("context composition");
-    expect(first).toContain(BOARD_HINT);
+    expect(first).toContain("context — 5.0k/50k (10%)"); // host total verbatim in the header
+    expect(first).toContain("enter preview");
 
-    // 'v' toggles composition ↔ spend in place.
+    // 'v' cycles composition → spend in place.
     board.handleInput?.("v");
-    expect(board.render(80).join("\n")).toContain("spend ranking");
-
-    // The board is read-only now: the hint advertises no drill, and nothing has
-    // closed it (Enter/Esc both call done, but neither was pressed here).
-    expect(BOARD_HINT).not.toContain("drill");
+    const second = board.render(80).join("\n");
+    expect(second).toContain("spend ranking");
+    expect(second).toContain(BOARD_HINT);
     expect(closed).toBe(0);
   });
 });
@@ -257,10 +495,12 @@ describe("jardopi-context board (Convention A)", () => {
 describe("jardopi-context extension wiring", () => {
   function fixtureDeps(): ContextDeps {
     return {
+      cwd: CWD,
       getContextUsage: () => ({ tokens: 5000, contextWindow: 50_000, percent: 10 }),
-      getSystemPrompt: () => "x".repeat(4000),
+      getSystemPrompt: () => fakePrompt(),
       getSystemPromptOptions: undefined,
       getAllTools: () => [],
+      getActiveTools: () => [],
       getEntries: () => [
         user("hi"),
         assistant("openrouter", "m", {
@@ -270,6 +510,8 @@ describe("jardopi-context extension wiring", () => {
           cost: { total: 0.4 },
         }),
       ],
+      getFrozenItems: () => undefined,
+      getContextMessages: () => undefined,
       isOAuth: isAnthropicOAuth,
       costOf: () => 0,
       readRtkGain: () => undefined,
@@ -293,6 +535,33 @@ describe("jardopi-context extension wiring", () => {
     expect(harness.tools.has("context_report")).toBe(true);
   });
 
+  it("freezes a snapshot from before_agent_start + first context event", async () => {
+    const harness = createHarness();
+    await harness.load((pi) =>
+      register(pi, (_pi, _ctx, capture) => ({
+        ...fixtureDeps(),
+        getFrozenItems: () => capture.frozenItems,
+        getContextMessages: () => capture.lastMessages,
+      })),
+    );
+    await harness.emit("before_agent_start", {
+      type: "before_agent_start",
+      prompt: "hello",
+      systemPrompt: fakePrompt(),
+      systemPromptOptions: { cwd: CWD, contextFiles: [], skills: [] },
+    });
+    await harness.emit("context", { type: "context", messages: FAKE_MESSAGES });
+
+    const result = await harness.callTool("context_report", { op: "composition" });
+    const text = result.content[0]?.text ?? "";
+    // messages came from the captured context event, not session entries
+    expect(text).toContain("user messages");
+    expect(text).toContain("tool output");
+    // the frozen carve exists (harness ctx serves an empty prompt, so the
+    // classifier sees the captured tool surface rather than prompt text)
+    expect(text).toContain("custom tools");
+  });
+
   it("op:composition and op:spend return the right details; bad op fails closed", async () => {
     const harness = createHarness();
     await harness.load((pi) => register(pi, () => fixtureDeps()));
@@ -300,6 +569,7 @@ describe("jardopi-context extension wiring", () => {
     const comp = await harness.callTool("context_report", { op: "composition" });
     expect(comp.isError ?? false).toBe(false);
     expect((comp.details as { op: string }).op).toBe("composition");
+    expect(comp.content[0]?.text).toContain("context — 5.0k/50k (10%)");
 
     const spend = await harness.callTool("context_report", { op: "spend" });
     expect((spend.details as { op: string }).op).toBe("spend");
@@ -365,7 +635,8 @@ describe("jardopi-context extension wiring", () => {
     await harness.runCommand("tokens", "");
     expect(harness.notifications).toHaveLength(1);
     const msg = harness.notifications[0]?.message ?? "";
-    expect(msg).toContain("context");
+    expect(msg).toContain("context — 5.0k/50k (10%)");
+    expect(msg).toContain("free space");
     expect(msg).toContain("per-turn spend");
     expect(msg).toContain("mcp standing surface");
     expect(msg).toContain("savings leaderboard");
@@ -394,13 +665,6 @@ describe("jardopi-context MCP standing-surface audit (view c)", () => {
     expect(audit.servers.map((s) => s.server)).toContain("context7");
     // the total is the sum of the per-server costs (the ~67k standing-surface audit)
     expect(audit.totalTokens).toBe(audit.servers.reduce((a, s) => a + s.tokens, 0));
-  });
-
-  it("mcpServerOf distinguishes MCP tools from single-underscore built-ins", () => {
-    expect(mcpServerOf("filesystem__read_file")).toBe("filesystem");
-    expect(mcpServerOf("mcp__context7__query")).toBe("context7");
-    expect(mcpServerOf("read")).toBeUndefined();
-    expect(mcpServerOf("context_report")).toBeUndefined(); // single underscore ≠ MCP
   });
 });
 
