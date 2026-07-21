@@ -93,13 +93,16 @@ import {
 import {
   activeRouting,
   confirmModel,
+  DEFAULT_WIDGET_PREFS,
   isModelConfirmed,
   isRoleId,
+  readWidgetPrefs,
   requiresCostConfirmation,
   resolveRoleOverrides,
   resolveSpawnDef,
   ROLE_IDS,
   rosterAgentDefs,
+  type WidgetPrefs,
 } from "./roster.ts";
 import {
   editRole,
@@ -1179,6 +1182,8 @@ const parameters = Type.Object({
       Type.Literal("list"),
       Type.Literal("status"),
       Type.Literal("wait"),
+      Type.Literal("cancel"),
+      Type.Literal("send"),
       Type.Literal("merge"),
       Type.Literal("prune"),
       Type.Literal("collisions"),
@@ -1186,12 +1191,28 @@ const parameters = Type.Object({
     ],
     {
       description:
-        "spawn a subagent · list active agents · status of one · wait for one to finish and return its result (prefer over polling status) · merge a finished isolated agent's worktree into the working tree then prune it · prune (discard) a finished agent's worktree · collisions previews which tickets touch overlapping files so you serialize instead of colliding · ask (subagents only) routes a clarifying question up to your parent on an ambiguous fork instead of guessing",
+        "spawn a subagent · list active agents · status of one · wait for one to finish and return its result (prefer over polling status) · cancel aborts a running agent (settles as failed; an isolated worktree is discarded) · send drops a message a running agent reads at its next turn · merge a finished isolated agent's worktree into the working tree then prune it · prune (discard) a finished agent's worktree · collisions previews which tickets touch overlapping files so you serialize instead of colliding · ask (subagents only) routes a clarifying question up to your parent on an ambiguous fork instead of guessing",
     },
   ),
   name: Type.Optional(Type.String({ description: "agent def name (op:spawn)" })),
   task: Type.Optional(Type.String({ description: "what the subagent should do (op:spawn)" })),
-  id: Type.Optional(Type.String({ description: "agent id (op:status|wait|merge|prune)" })),
+  id: Type.Optional(
+    Type.String({ description: "agent id (op:status|wait|cancel|send|merge|prune)" }),
+  ),
+  message: Type.Optional(
+    Type.String({
+      description:
+        "op:send — the message to deliver to the running subagent (new/changed instructions, " +
+        "extra context); it reads the note at its next turn",
+    }),
+  ),
+  timeoutS: Type.Optional(
+    Type.Number({
+      description:
+        "op:wait — bounded recheck: return the agent's LIVE status after this many seconds " +
+        "instead of blocking the full default (600s). Use short values to interleave other work",
+    }),
+  ),
   worktree: Type.Optional(
     Type.Boolean({
       description:
@@ -1256,6 +1277,44 @@ const ASK_NO_PARENT =
 const ASK_TIMED_OUT =
   "UNRESOLVED — your parent did not answer in time. Do NOT guess or assume a default. Stop this " +
   "ambiguous path and end your run with a `blocked` handoff naming the open question.";
+
+/**
+ * Drained parent notes rendered for the child model — the op:ask ride-along
+ * and the turn-boundary system-prompt block share this text, so an op:send
+ * note reads identically wherever it lands.
+ */
+export function parentNotesText(notes: readonly string[]): string {
+  return (
+    "MESSAGE FROM YOUR PARENT (mid-task update — adjust course accordingly):\n" +
+    notes.map((note) => `- ${note}`).join("\n")
+  );
+}
+
+/** Longest settled-notice brief (the result's first line, capped). */
+const NOTICE_BRIEF_MAX = 120;
+
+/**
+ * One settled-notice line (model-facing): id, name, outcome, and the first
+ * line of the result as a brief — enough to route, never the whole answer
+ * (op:status serves that on demand; L4 keeps the push cheap).
+ */
+export function settledNoticeText(record: AgentRecord, outcome: ChildOutcome): string {
+  const first = (outcome.result ?? "").split("\n", 1)[0]?.trim() ?? "";
+  const brief =
+    first.length > NOTICE_BRIEF_MAX ? `${first.slice(0, NOTICE_BRIEF_MAX - 1)}…` : first;
+  const head = `${record.id} (${record.name}) ${outcome.ok ? "done" : "failed"}`;
+  return brief === "" ? head : `${head} — ${brief}`;
+}
+
+/** The completion-push block appended to the orchestrator's next-turn prompt. */
+export function settledNoticesBlock(notices: readonly string[]): string {
+  return (
+    "<jardopi-subagents-settled>\nBackground subagents settled since your last turn:\n" +
+    `${notices.join("\n")}\n` +
+    "Fetch a full result with the agent tool (op:status <id>); op:merge <id> lands an " +
+    "isolated worktree.\n</jardopi-subagents-settled>"
+  );
+}
 
 /** Tail rows echoed under a RUNNING agent's op:status one-liner. */
 const STATUS_TAIL_ROWS = 8;
@@ -1366,6 +1425,9 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
   // advances. Undefined until a TUI session mounts the widget.
   let pokeWidget: (() => void) | undefined;
   let widgetTimer: ReturnType<typeof setInterval> | undefined;
+  // finished-row display tuning (profile `subagents.widget`, L10) — refreshed
+  // each session_start so a profile edit lands on the next session.
+  let widgetPrefs: WidgetPrefs = DEFAULT_WIDGET_PREFS;
   const setPill = (text: string | undefined): void => {
     try {
       liveCtx?.ui.setStatus("subagents", text);
@@ -1373,6 +1435,18 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
       // ctx invalidated by a reload/session replacement — drop the stale write.
     }
     pokeWidget?.();
+  };
+  // completion push — when a child settles, the orchestrator MODEL learns at
+  // its NEXT turn boundary (the before_agent_start hook below appends these to
+  // the chained system prompt), so it never needs to poll op:status. Distinct
+  // from the display-only done card, which stays out of LLM context. A notice
+  // the model already consumed via op:wait / op:status is dropped — never told
+  // twice. Injection is one turn's cache bust, only when something settled.
+  const settledNotices: Array<{ id: string; text: string }> = [];
+  const dropSettledNotice = (id: string): void => {
+    for (let i = settledNotices.length - 1; i >= 0; i -= 1) {
+      if (settledNotices[i]?.id === id) settledNotices.splice(i, 1);
+    }
   };
   // channel seams — read the CURRENT liveCtx at call time (like setPill),
   // so a child's ask surfaces in whatever session is live now, guarded the same
@@ -1426,6 +1500,8 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
         ...(outcome.tokens === undefined ? {} : { tokens: outcome.tokens }),
         ...(record.isolated === true ? { isolated: true } : {}),
       });
+      // queue the model-visible settle notice for the next turn boundary.
+      settledNotices.push({ id: record.id, text: settledNoticeText(record, outcome) });
     },
   };
   const managerFor = (ctx: ExtensionContext): AgentManager => {
@@ -1453,7 +1529,12 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
             const mgr = liveCtx === undefined ? undefined : managers.get(liveCtx.cwd);
             const records = mgr === undefined ? [] : mgr.list();
             return clampLines(
-              renderWidget(records, Date.now(), (color, text) => theme.fg(color, text)),
+              renderWidget(
+                records,
+                Date.now(),
+                (color, text) => theme.fg(color, text),
+                widgetPrefs,
+              ),
               width,
             );
           },
@@ -1470,9 +1551,17 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
       const mgr = liveCtx === undefined ? undefined : managers.get(liveCtx.cwd);
       if (mgr === undefined) return;
       const records = mgr.list();
-      // Tick while anything is active OR a finished row is still lingering, so the
-      // linger window expires on schedule even after the last agent settles.
-      if (hasActive(records) || hasRecentFinished(records, Date.now())) pokeWidget?.();
+      // Tick while anything is active OR a finished row is still lingering, so
+      // the linger window expires on schedule even after the last agent
+      // settles. Hold mode needs no expiry tick — a held row is frozen and
+      // re-renders on record changes (merge/prune) via setPill instead.
+      if (
+        hasActive(records) ||
+        (!widgetPrefs.holdFinished &&
+          hasRecentFinished(records, Date.now(), widgetPrefs.finishedTtlMs))
+      ) {
+        pokeWidget?.();
+      }
     }, 1_000);
     widgetTimer.unref?.();
   };
@@ -1579,15 +1668,28 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
     );
   };
 
-  // While a non-neutral agent is active, append its persona to this turn's
-  // (chained) system prompt — the durable half of "become". `general` is the
-  // neutral default and injects nothing (a plain main session). Fires per turn,
-  // so the persona tracks the live selection without a reload.
+  // The ONE turn-boundary injection point (a single handler so the three
+  // blocks compose instead of last-writer-wins on systemPrompt):
+  //   1. persona — while a non-neutral agent is active, its persona block (the
+  //      durable half of "become"; `general` injects nothing). Fires per turn,
+  //      so the persona tracks the live selection without a reload.
+  //   2. parent notes (CHILD side) — unsolicited op:send notes drained from the
+  //      reply dir, so a mid-task parent message reaches the child model at its
+  //      next turn even if it never op:asks.
+  //   3. completion push (PARENT side) — settled-agent notices, drained once.
   pi.on("before_agent_start", async (event, ctx) => {
-    if (activeAgent === DEFAULT_AGENT) return undefined;
-    const def = wiring.loadDefs(ctx.cwd).get(activeAgent);
-    if (def === undefined || def.prompt.trim() === "") return undefined;
-    return { systemPrompt: `${event.systemPrompt}\n\n${personaBlock(def)}` };
+    const blocks: string[] = [];
+    if (activeAgent !== DEFAULT_AGENT) {
+      const def = wiring.loadDefs(ctx.cwd).get(activeAgent);
+      if (def !== undefined && def.prompt.trim() !== "") blocks.push(personaBlock(def));
+    }
+    const notes = askChannel?.drain?.() ?? [];
+    if (notes.length > 0) blocks.push(parentNotesText(notes));
+    if (settledNotices.length > 0) {
+      blocks.push(settledNoticesBlock(settledNotices.splice(0).map((notice) => notice.text)));
+    }
+    if (blocks.length === 0) return undefined;
+    return { systemPrompt: `${event.systemPrompt}\n\n${blocks.join("\n\n")}` };
   });
 
   // Refresh the live ctx on (re)start so the pill targets the current session,
@@ -1600,6 +1702,9 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
     liveCtx = ctx;
     activeAgent = DEFAULT_AGENT;
     explicitBecome = false;
+    widgetPrefs = readWidgetPrefs(activeProfile(ctx.cwd), (message) =>
+      ctx.ui.notify(message, "warning"),
+    );
     if (ctx.mode === "tui") mountWidget(ctx);
     for (const notice of seedRoster()) ctx.ui.notify(notice, "warning");
     for (const diagnostic of wiring.diagnostics?.(ctx.cwd) ?? []) {
@@ -1674,10 +1779,14 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
       "auto-closes that ticket; op:list shows active agents; op:status id shows one " +
       "agent's state + recent activity while it runs, and returns its full final answer " +
       "once it is done; op:wait id blocks until the agent finishes and returns its result " +
-      "(prefer this over polling op:status in a loop); op:merge id folds a finished " +
+      "(prefer this over polling op:status in a loop — pass timeoutS for a bounded recheck " +
+      "that returns live status instead); op:cancel id aborts a running agent (it settles " +
+      "as failed, an isolated worktree is discarded); op:send id message:… delivers a note " +
+      "a running agent reads at its next turn; op:merge id folds a finished " +
       "isolated agent's worktree into the working tree and prunes it; op:prune id discards " +
       "a worktree; op:collisions tickets:[…] previews which of a batch's tickets touch " +
-      "overlapping files and recommends a serialization order. A footer pill tracks running agents." +
+      "overlapping files and recommends a serialization order. When an agent settles you " +
+      "are notified on your next turn — no need to poll. A footer pill tracks running agents." +
       catalog,
     parameters,
     async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
@@ -1690,7 +1799,14 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
         if (question === "") return fail("op:ask requires a question");
         if (askChannel === undefined) return ok(ASK_NO_PARENT, { op: "ask" });
         const result = await askChannel.ask(question);
-        return ok(result.resolved ? result.answer : ASK_TIMED_OUT, { op: "ask" });
+        // Any unsolicited parent notes (op:send) that arrived meanwhile ride
+        // along with the answer, so the child sees them without waiting for
+        // its next turn boundary. Drain consumes — no double delivery.
+        const notes = askChannel.drain?.() ?? [];
+        const answer = result.resolved ? result.answer : ASK_TIMED_OUT;
+        return ok(notes.length === 0 ? answer : `${answer}\n\n${parentNotesText(notes)}`, {
+          op: "ask",
+        });
       }
       const manager = managerFor(ctx);
       if (params.op === "list") {
@@ -1719,16 +1835,65 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
         if (params.id === undefined || params.id === "") return fail("op:status requires an id");
         const record = manager.status(params.id);
         if (record === undefined) return fail(`no agent ${params.id}`);
+        // A settled status just delivered the outcome — its push notice is moot.
+        if (record.status === "done" || record.status === "failed") dropSettledNotice(record.id);
         return ok(statusText(record), { op: "status", id: record.id });
       }
       if (params.op === "wait") {
         if (params.id === undefined || params.id === "") return fail("op:wait requires an id");
         if (manager.status(params.id) === undefined) return fail(`no agent ${params.id}`);
-        // Block until it settles (or the safety timeout), then serve exactly what
-        // op:status serves — the full result for a settled agent.
-        const settled = await waitForSettle(manager, params.id, WAIT_TIMEOUT_MS);
+        // Block until it settles (or a timeout), then serve exactly what
+        // op:status serves — the full result for a settled agent. A caller-
+        // supplied timeoutS bounds the block for a recheck (live status on
+        // expiry, never an error); junk values fall back to the safety default.
+        const timeoutMs =
+          params.timeoutS !== undefined && Number.isFinite(params.timeoutS) && params.timeoutS > 0
+            ? Math.min(params.timeoutS * 1_000, WAIT_TIMEOUT_MS)
+            : WAIT_TIMEOUT_MS;
+        const settled = await waitForSettle(manager, params.id, timeoutMs);
         if (settled === undefined) return fail(`no agent ${params.id}`);
+        // The model just read this settle — drop its queued push notice.
+        dropSettledNotice(settled.id);
         return ok(statusText(settled), { op: "wait", id: settled.id });
+      }
+      if (params.op === "cancel") {
+        if (params.id === undefined || params.id === "") return fail("op:cancel requires an id");
+        const record = manager.status(params.id);
+        // Refuse an unknown or already-settled id gracefully — a clear error,
+        // never a throw and never a silent no-op the model would misread.
+        if (record === undefined) return fail(`no agent ${params.id} — nothing to cancel`);
+        if (record.status === "done" || record.status === "failed") {
+          return fail(`${params.id} already settled (${record.status}) — nothing to cancel`);
+        }
+        manager.cancel(params.id);
+        const discard = record.isolated === true ? "; its worktree is discarded" : "";
+        return ok(`cancelling ${params.id} (${record.name}) — it settles as failed${discard}`, {
+          op: "cancel",
+          id: params.id,
+        });
+      }
+      if (params.op === "send") {
+        if (params.id === undefined || params.id === "") return fail("op:send requires an id");
+        const text = params.message?.trim() ?? "";
+        if (text === "") return fail("op:send requires a message");
+        const record = manager.status(params.id);
+        if (record === undefined) return fail(`no agent ${params.id} — nothing to send to`);
+        if (record.status === "done" || record.status === "failed") {
+          return fail(
+            `${params.id} already settled (${record.status}) — message not delivered; ` +
+              `op:status ${params.id} for its result`,
+          );
+        }
+        // Down the reply-dir channel (NOT stdin — the child's stdin closed at
+        // launch). Fail closed: report non-delivery instead of pretending.
+        if (!manager.post(params.id, text)) {
+          return fail(`${params.id} has no live channel — message not delivered`);
+        }
+        return ok(
+          `sent to ${params.id} (${record.name}) — it reads the note at its next turn ` +
+            `(or its next op:ask)`,
+          { op: "send", id: params.id },
+        );
       }
       if (params.op === "merge" || params.op === "prune") {
         if (params.id === undefined || params.id === "") {

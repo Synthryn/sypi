@@ -70,8 +70,12 @@ import {
   CHILD_MESSAGE,
   CHILD_MESSAGE_REPLY,
   type ChildControl,
+  NOTE_FILE_PREFIX,
+  PARENT_NOTE,
+  parentNote,
   parseChildControl,
   parseMessageReply,
+  parseParentNote,
   PERM_REPLY,
   PERM_REQUEST,
 } from "./channel.ts";
@@ -88,6 +92,7 @@ import {
   openrouterBackstop,
   pickReviewer,
   readPrefs,
+  readWidgetPrefs,
   requiresCostConfirmation,
   resolveAlias,
   resolveRoleOverrides,
@@ -153,6 +158,7 @@ import extension, {
   registerSubagents,
   SEED_EDITED,
   seedRoster,
+  settledNoticeText,
   type SubagentControlHooks,
   type SubagentWiring,
   toolsToggleChrome,
@@ -5562,5 +5568,334 @@ describe("subagents ticket binding + auto-close", () => {
     expect(merged.content[0]?.text).not.toContain("closed");
     expect(readFileSync(join(root, "tasks", "T-902.md"), "utf8")).toContain("status: doing");
     rmSync(root, { recursive: true, force: true });
+  });
+});
+
+// ── T-313: op:cancel · op:send · completion push · wait recheck · widget TTL ──
+
+describe("subagents parent-note channel (op:send wire)", () => {
+  it("parentNote builds the reply-dir envelope and parseParentNote round-trips it", () => {
+    const note = parentNote(`${NOTE_FILE_PREFIX}1`, "scope changed");
+    expect(note).toEqual({ type: PARENT_NOTE, id: "note-1", text: "scope changed" });
+    expect(parseParentNote(JSON.stringify(note))).toEqual(note);
+  });
+
+  it("parseParentNote fails closed on blank / garbage / wrong-shaped bodies", () => {
+    expect(parseParentNote("")).toBeUndefined();
+    expect(parseParentNote("not json")).toBeUndefined();
+    expect(parseParentNote(JSON.stringify({ type: "jardopi.note", id: "n" }))).toBeUndefined();
+    expect(
+      parseParentNote(JSON.stringify({ type: CHILD_MESSAGE_REPLY, id: "a", answer: "x" })),
+    ).toBeUndefined();
+  });
+});
+
+describe("subagents question-channel drain (child-side pickup)", () => {
+  it("consumes note-*.json oldest-first, drops garbage, and never touches ask replies", () => {
+    const dir = mkdtempSync(join(tmpdir(), "jardopi-chan-"));
+    const noteFile = (id: string, text: string): void => {
+      writeFileSync(join(dir, `${id}.json`), JSON.stringify(parentNote(id, text)));
+    };
+    noteFile("note-2", "second");
+    noteFile("note-10", "third"); // numeric order, not lexicographic
+    noteFile("note-1", "first");
+    writeFileSync(join(dir, "note-3.json"), "garbage"); // malformed → dropped
+    // An in-flight ask reply shares the dir — the drain must leave it alone.
+    writeFileSync(
+      join(dir, "ask-1.json"),
+      JSON.stringify({ type: CHILD_MESSAGE_REPLY, id: "ask-1", answer: "yes" }),
+    );
+    const channel = createQuestionChannel({ replyDir: dir, write: () => {}, timeoutMs: 1000 });
+    expect(channel.drain?.()).toEqual(["first", "second", "third"]);
+    expect(existsSync(join(dir, "note-1.json"))).toBe(false); // consumed
+    expect(existsSync(join(dir, "note-3.json"))).toBe(false); // dropped, not delivered
+    expect(existsSync(join(dir, "ask-1.json"))).toBe(true); // ask flow untouched
+    expect(channel.drain?.()).toEqual([]); // drained once, never twice
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("drain fails closed (empty) when the reply dir is gone", () => {
+    const channel = createQuestionChannel({
+      replyDir: join(tmpdir(), "jardopi-chan-missing"),
+      write: () => {},
+      timeoutMs: 1000,
+    });
+    expect(channel.drain?.()).toEqual([]);
+  });
+});
+
+describe("subagents manager.post (parent→child note)", () => {
+  it("posts a namespaced note down a running agent's reply pipe", async () => {
+    const { manager, replies } = controlManager();
+    await manager.spawn(parseAgentDef(DEF_MD, "reviewer"), "task");
+    expect(manager.post("agent-1", "new priority")).toBe(true);
+    expect(replies[0]).toMatchObject({ type: PARENT_NOTE, text: "new priority" });
+    expect((replies[0] as { id: string }).id.startsWith(NOTE_FILE_PREFIX)).toBe(true);
+  });
+
+  it("fails closed for unknown, pipeless, and settled agents", async () => {
+    const { manager } = controlManager();
+    expect(manager.post("ghost", "x")).toBe(false);
+    const fake = fakeManagerDeps(); // launch handle has no reply pipe
+    const pipeless = new AgentManager(fake.deps);
+    await pipeless.spawn(parseAgentDef(DEF_MD, "reviewer"), "t");
+    expect(pipeless.post("agent-1", "x")).toBe(false);
+    fake.finish(true);
+    await tick();
+    expect(pipeless.post("agent-1", "x")).toBe(false); // settled
+  });
+});
+
+function cancelWiring(): { wiring: SubagentWiring; cancelled: string[] } {
+  const cancelled: string[] = [];
+  const wiring: SubagentWiring = {
+    loadDefs: () => new Map([["reviewer", parseAgentDef(DEF_MD, "reviewer")]]),
+    managerFor: (cwd, onPill) =>
+      new AgentManager({
+        repoRoot: cwd,
+        worktreeRoot: `${cwd}/.wt`,
+        git: async () => {},
+        launch: (record) => ({
+          wait: new Promise(() => {}),
+          cancel: () => {
+            cancelled.push(record.id);
+          },
+        }),
+        summarize: async () => "working",
+        now: () => 0,
+        idFor: (ordinal) => `agent-${ordinal + 1}`,
+        onChange: (records) => onPill(renderPill(records)),
+      }),
+  };
+  return { wiring, cancelled };
+}
+
+describe("subagents op:cancel tool", () => {
+  it("cancels a running agent through the manager", async () => {
+    const h = createHarness();
+    const w = cancelWiring();
+    registerSubagents(h.pi, w.wiring);
+    await h.callTool("agent", { op: "spawn", name: "reviewer", task: "t" });
+    const res = await h.callTool("agent", { op: "cancel", id: "agent-1" });
+    expect(res.isError).toBeFalsy();
+    expect(res.content[0]?.text).toContain("cancelling agent-1");
+    expect(w.cancelled).toEqual(["agent-1"]);
+  });
+
+  it("refuses a missing or unknown id gracefully", async () => {
+    const h = createHarness();
+    registerSubagents(h.pi, testWiring());
+    expect((await h.callTool("agent", { op: "cancel" })).isError).toBe(true);
+    const unknown = await h.callTool("agent", { op: "cancel", id: "ghost" });
+    expect(unknown.isError).toBe(true);
+    expect(unknown.content[0]?.text).toContain("nothing to cancel");
+  });
+
+  it("refuses an already-settled agent — cancel is for running children", async () => {
+    const h = createHarness();
+    registerSubagents(h.pi, cardWiring({ ok: true, result: "done" }));
+    await h.callTool("agent", { op: "spawn", name: "reviewer", task: "t" });
+    await tick();
+    const res = await h.callTool("agent", { op: "cancel", id: "agent-1" });
+    expect(res.isError).toBe(true);
+    expect(res.content[0]?.text).toContain("already settled");
+  });
+});
+
+function sendWiring(withReply = true): { wiring: SubagentWiring; replies: unknown[] } {
+  const replies: unknown[] = [];
+  const wiring: SubagentWiring = {
+    loadDefs: () => new Map([["reviewer", parseAgentDef(DEF_MD, "reviewer")]]),
+    managerFor: (cwd, onPill) =>
+      new AgentManager({
+        repoRoot: cwd,
+        worktreeRoot: `${cwd}/.wt`,
+        git: async () => {},
+        launch: () => ({
+          wait: new Promise(() => {}),
+          cancel: () => {},
+          ...(withReply ? { reply: (message: unknown) => replies.push(message) } : {}),
+        }),
+        summarize: async () => "working",
+        now: () => 0,
+        idFor: (ordinal) => `agent-${ordinal + 1}`,
+        onChange: (records) => onPill(renderPill(records)),
+      }),
+  };
+  return { wiring, replies };
+}
+
+describe("subagents op:send tool", () => {
+  it("delivers a note down the reply-dir channel of a running agent", async () => {
+    const h = createHarness();
+    const w = sendWiring();
+    registerSubagents(h.pi, w.wiring);
+    await h.callTool("agent", { op: "spawn", name: "reviewer", task: "t" });
+    const res = await h.callTool("agent", {
+      op: "send",
+      id: "agent-1",
+      message: "widen the scope to auth.ts too",
+    });
+    expect(res.isError).toBeFalsy();
+    expect(res.content[0]?.text).toContain("sent to agent-1");
+    expect(w.replies[0]).toMatchObject({
+      type: PARENT_NOTE,
+      text: "widen the scope to auth.ts too",
+    });
+  });
+
+  it("refuses missing args and unknown ids gracefully", async () => {
+    const h = createHarness();
+    registerSubagents(h.pi, sendWiring().wiring);
+    expect((await h.callTool("agent", { op: "send", id: "x" })).isError).toBe(true);
+    expect((await h.callTool("agent", { op: "send", message: "hi" })).isError).toBe(true);
+    const unknown = await h.callTool("agent", { op: "send", id: "ghost", message: "hi" });
+    expect(unknown.isError).toBe(true);
+    expect(unknown.content[0]?.text).toContain("nothing to send");
+  });
+
+  it("fails closed on a settled agent and on a handle with no reply pipe", async () => {
+    const h = createHarness();
+    registerSubagents(h.pi, cardWiring({ ok: true, result: "done" }));
+    await h.callTool("agent", { op: "spawn", name: "reviewer", task: "t" });
+    await tick();
+    const settled = await h.callTool("agent", { op: "send", id: "agent-1", message: "hi" });
+    expect(settled.isError).toBe(true);
+    expect(settled.content[0]?.text).toContain("already settled");
+
+    const h2 = createHarness();
+    registerSubagents(h2.pi, sendWiring(false).wiring); // no reply pipe
+    await h2.callTool("agent", { op: "spawn", name: "reviewer", task: "t" });
+    const pipeless = await h2.callTool("agent", { op: "send", id: "agent-1", message: "hi" });
+    expect(pipeless.isError).toBe(true);
+    expect(pipeless.content[0]?.text).toContain("no live channel");
+  });
+});
+
+describe("subagents completion push (model-visible settle notice)", () => {
+  it("announces a settled agent at the next turn boundary, exactly once", async () => {
+    const h = createHarness();
+    const w = waitWiring();
+    registerSubagents(h.pi, w.wiring);
+    await h.callTool("agent", { op: "spawn", name: "reviewer", task: "t" });
+    // Still running — nothing to push.
+    expect((await h.emit("before_agent_start", AGENT_START))[0]).toBeUndefined();
+    w.finish({ ok: true, result: "Renamed the token mint.\ndetails follow" });
+    await tick();
+    const injected = (await h.emit("before_agent_start", AGENT_START))[0] as
+      | { systemPrompt: string }
+      | undefined;
+    expect(injected?.systemPrompt).toContain("BASE"); // appended, never replaced
+    expect(injected?.systemPrompt).toContain("<jardopi-subagents-settled>");
+    expect(injected?.systemPrompt).toContain("agent-1 (reviewer) done — Renamed the token mint.");
+    expect(injected?.systemPrompt).toContain("op:status");
+    // Drained — the next turn boundary is quiet again.
+    expect((await h.emit("before_agent_start", AGENT_START))[0]).toBeUndefined();
+  });
+
+  it("op:wait consuming the result also consumes the pending notice", async () => {
+    const h = createHarness();
+    const w = waitWiring();
+    registerSubagents(h.pi, w.wiring);
+    await h.callTool("agent", { op: "spawn", name: "reviewer", task: "t" });
+    w.finish({ ok: true, result: "answer" });
+    await tick();
+    await h.callTool("agent", { op: "wait", id: "agent-1" });
+    expect((await h.emit("before_agent_start", AGENT_START))[0]).toBeUndefined();
+  });
+
+  it("op:status on the settled agent consumes the notice too", async () => {
+    const h = createHarness();
+    const w = waitWiring();
+    registerSubagents(h.pi, w.wiring);
+    await h.callTool("agent", { op: "spawn", name: "reviewer", task: "t" });
+    w.finish({ ok: false, result: "exit 1 — boom" });
+    await tick();
+    await h.callTool("agent", { op: "status", id: "agent-1" });
+    expect((await h.emit("before_agent_start", AGENT_START))[0]).toBeUndefined();
+  });
+
+  it("settledNoticeText briefs the result's first line, capped", () => {
+    const record: AgentRecord = {
+      id: "agent-9",
+      name: "coder",
+      task: "t",
+      worktree: "/w",
+      status: "done",
+      summary: "s",
+      startedAt: 0,
+    };
+    expect(settledNoticeText(record, { ok: true, result: "fixed it\nlong details" })).toBe(
+      "agent-9 (coder) done — fixed it",
+    );
+    expect(settledNoticeText(record, { ok: false })).toBe("agent-9 (coder) failed");
+    const long = settledNoticeText(record, { ok: true, result: "x".repeat(400) });
+    expect(long.length).toBeLessThan(200);
+  });
+});
+
+describe("subagents op:wait bounded recheck (timeoutS)", () => {
+  it("returns LIVE status after timeoutS instead of blocking the full default", async () => {
+    const h = createHarness();
+    registerSubagents(h.pi, waitWiring().wiring); // never settles
+    await h.callTool("agent", { op: "spawn", name: "reviewer", task: "t" });
+    const res = await h.callTool("agent", { op: "wait", id: "agent-1", timeoutS: 0.05 });
+    expect(res.isError).toBeFalsy();
+    expect(res.content[0]?.text).toContain("[running]");
+    expect(res.content[0]?.text).not.toContain("--- result ---");
+  });
+});
+
+describe("subagents op:ask ride-along notes", () => {
+  it("appends drained parent notes to the ask answer", async () => {
+    const h = createHarness();
+    const channel: QuestionChannel = {
+      ask: async () => ({ resolved: true, answer: "pick A" }),
+      drain: () => ["scope changed: skip the docs"],
+    };
+    registerSubagents(h.pi, askWiring(channel));
+    const result = await h.callTool("agent", { op: "ask", question: "A or B?" });
+    expect(result.content[0]?.text).toContain("pick A");
+    expect(result.content[0]?.text).toContain("MESSAGE FROM YOUR PARENT");
+    expect(result.content[0]?.text).toContain("scope changed: skip the docs");
+  });
+});
+
+describe("subagents widget prefs (profile subagents.widget)", () => {
+  it("defaults to the 60s TTL with hold off", () => {
+    createHarness();
+    expect(readWidgetPrefs("personal")).toEqual({ finishedTtlMs: 60_000, holdFinished: false });
+  });
+
+  it("reads finishedTtlS + holdFinished from the profile block", () => {
+    createHarness();
+    writeSubagents("personal", { widget: { finishedTtlS: 300, holdFinished: true } });
+    expect(readWidgetPrefs("personal")).toEqual({ finishedTtlMs: 300_000, holdFinished: true });
+  });
+
+  it("warns once and falls back on bad values", () => {
+    createHarness();
+    resetExtConfigWarnings();
+    writeSubagents("personal", { widget: { finishedTtlS: "forever", holdFinished: 1 } });
+    const warnings: string[] = [];
+    expect(readWidgetPrefs("personal", (message) => warnings.push(message))).toEqual({
+      finishedTtlMs: 60_000,
+      holdFinished: false,
+    });
+    expect(warnings.some((w) => w.includes("finishedTtlS"))).toBe(true);
+    expect(warnings.some((w) => w.includes("holdFinished"))).toBe(true);
+  });
+
+  it("the widget key is reserved — never an unknown-role warning", () => {
+    createHarness();
+    resetExtConfigWarnings();
+    writeSubagents("personal", { widget: { finishedTtlS: 10 } });
+    const warnings: string[] = [];
+    resolveRoleOverrides("personal", {
+      auth: {},
+      now: NOW,
+      onBadKey: (message) => warnings.push(message),
+    });
+    expect(warnings).toEqual([]);
   });
 });

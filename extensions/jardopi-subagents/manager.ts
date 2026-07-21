@@ -12,6 +12,8 @@ import {
   type ChildControl,
   type ChildMessage,
   messageReply,
+  NOTE_FILE_PREFIX,
+  parentNote,
   PERM_REQUEST,
   type PermDecision,
   permReply,
@@ -149,6 +151,8 @@ export class AgentManager {
   private readonly settleWaiters = new Map<string, Array<(record: AgentRecord) => void>>();
   private ordinal = 0;
   private wtCounter = 0;
+  /** Monotonic sequence for parent→child note ids (drives drain ordering). */
+  private noteSeq = 0;
 
   constructor(private readonly deps: ManagerDeps) {}
 
@@ -298,6 +302,23 @@ export class AgentManager {
   cancel(id: string): void {
     this.cancelled.add(id);
     this.handles.get(id)?.cancel();
+  }
+
+  /**
+   * Post an unsolicited parent→child note (op:send): dropped down the child's
+   * reply-dir channel as a `note-<seq>.json` file its drain consumes at the
+   * next turn boundary (or op:ask). Returns false — never throws — when the
+   * agent is unknown, already settled, or its handle has no reply pipe
+   * (fail closed: the caller reports non-delivery instead of pretending).
+   */
+  post(id: string, text: string): boolean {
+    const record = this.records.get(id);
+    if (record === undefined) return false;
+    if (record.status !== "running" && record.status !== "needs-approval") return false;
+    const reply = this.handles.get(id)?.reply;
+    if (reply === undefined) return false;
+    reply(parentNote(`${NOTE_FILE_PREFIX}${(this.noteSeq += 1)}`, text));
+    return true;
   }
 
   /**

@@ -202,4 +202,32 @@ describe("hasRecentFinished", () => {
     expect(hasRecentFinished([rec({ status: "running" })], 10_000)).toBe(false);
     expect(hasRecentFinished([rec({ status: "done" })], 10_000)).toBe(false); // no finishedAt
   });
+
+  it("honours a caller-supplied TTL (profile subagents.widget.finishedTtlS)", () => {
+    const done = rec({ status: "done", finishedAt: 0 });
+    expect(hasRecentFinished([done], 30_000, 60_000)).toBe(true);
+    expect(hasRecentFinished([done], 30_000, 10_000)).toBe(false);
+  });
+});
+
+describe("renderWidget — configurable finished linger (T-313)", () => {
+  it("honours a custom finishedTtlMs", () => {
+    const done = rec({ status: "done", startedAt: 0, finishedAt: 100_000 });
+    expect(renderWidget([done], 130_000, fg, { finishedTtlMs: 20_000 })).toEqual([]);
+    expect(renderWidget([done], 130_000, fg, { finishedTtlMs: 60_000 })).toHaveLength(1);
+  });
+
+  it("holdFinished keeps a finished row past any TTL until its record is cleared", () => {
+    const done = rec({ status: "done", startedAt: 0, finishedAt: 0 });
+    const lines = renderWidget([done], 10_000_000, fg, {
+      finishedTtlMs: 1_000,
+      holdFinished: true,
+    });
+    expect(lines).toHaveLength(1);
+    expect(untag(lines[0] ?? "")).toContain("done");
+  });
+
+  it("hold never resurrects a settled record with no finishedAt stamp", () => {
+    expect(renderWidget([rec({ status: "done" })], 0, fg, { holdFinished: true })).toEqual([]);
+  });
 });

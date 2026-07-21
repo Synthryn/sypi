@@ -46,9 +46,18 @@ const TOOL_GLYPH = "";
 
 /** Rows past this collapse into a `+N more` line so the widget stays short. */
 const MAX_ROWS = 5;
-/** A finished agent lingers in the widget this long after settling, then quiets
- *  (its output stays readable in the alt+a monitor regardless). */
-const WIDGET_FINISHED_TTL_MS = 60_000;
+/** Default finished-row linger: a finished agent stays in the widget this long
+ *  after settling, then quiets (its output stays readable in the alt+a monitor
+ *  regardless). Tunable per profile via `subagents.widget.finishedTtlS`. */
+export const WIDGET_FINISHED_TTL_MS = 60_000;
+
+/** Display tuning for finished rows (profile `subagents.widget`, L10): the
+ *  linger TTL, and hold-until-cleared mode — finished rows stay visible until
+ *  their record is cleared (op:merge / op:prune) instead of expiring. */
+export interface WidgetOpts {
+  finishedTtlMs?: number;
+  holdFinished?: boolean;
+}
 
 /** Nerd Font status glyph for one agent status (shared with the drill-in). */
 export function statusGlyph(status: AgentStatus): string {
@@ -72,19 +81,23 @@ export function hasActive(records: readonly AgentRecord[]): boolean {
   return records.some((r) => isActive(r.status));
 }
 
-/** A finished agent still inside its widget-linger window. */
-function isRecentFinished(record: AgentRecord, now: number): boolean {
-  return (
-    !isActive(record.status) &&
-    record.finishedAt !== undefined &&
-    now - record.finishedAt < WIDGET_FINISHED_TTL_MS
-  );
+/** A finished agent still inside its widget-linger window (or held open). */
+function isRecentFinished(record: AgentRecord, now: number, opts?: WidgetOpts): boolean {
+  if (isActive(record.status) || record.finishedAt === undefined) return false;
+  if (opts?.holdFinished === true) return true; // held until merged/pruned
+  return now - record.finishedAt < (opts?.finishedTtlMs ?? WIDGET_FINISHED_TTL_MS);
 }
 
 /** Whether a recently-finished agent should keep the widget ticking so its
- *  linger window expires on time even with nothing active. */
-export function hasRecentFinished(records: readonly AgentRecord[], now: number): boolean {
-  return records.some((r) => isRecentFinished(r, now));
+ *  linger window expires on time even with nothing active. TTL-only by design:
+ *  a HELD row freezes its elapsed and never expires, so it needs no tick —
+ *  the caller re-renders it on record changes instead. */
+export function hasRecentFinished(
+  records: readonly AgentRecord[],
+  now: number,
+  finishedTtlMs: number = WIDGET_FINISHED_TTL_MS,
+): boolean {
+  return records.some((r) => isRecentFinished(r, now, { finishedTtlMs }));
 }
 
 /** Compact elapsed: `12s`, `3m 05s`, `1h 04m`. */
@@ -105,12 +118,17 @@ export function formatElapsed(ms: number): string {
  * clamps (core `clampLines`) with the live terminal width, so real ANSI colours
  * measure as zero-width and never overflow.
  */
-export function renderWidget(records: readonly AgentRecord[], now: number, fg: Fg): string[] {
+export function renderWidget(
+  records: readonly AgentRecord[],
+  now: number,
+  fg: Fg,
+  opts?: WidgetOpts,
+): string[] {
   // Active first (running / needs-you), then recently-finished (done / failed)
   // so a completion stays visible for a moment instead of vanishing — its full
   // output is a keypress away in the alt+a monitor.
   const active = records.filter((r) => isActive(r.status));
-  const finished = records.filter((r) => isRecentFinished(r, now));
+  const finished = records.filter((r) => isRecentFinished(r, now, opts));
   const ordered = [...active, ...finished];
   if (ordered.length === 0) return [];
   const shown = ordered.slice(0, MAX_ROWS);

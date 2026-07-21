@@ -46,6 +46,7 @@ import {
   stepKey,
   walkFallback,
 } from "./auth.ts";
+import { WIDGET_FINISHED_TTL_MS } from "./widget.ts";
 
 /** Alias → concrete provider model (build-time resolution). */
 export const ALIAS_MODELS: Readonly<Record<string, { provider: string; model: string }>> = {
@@ -370,6 +371,9 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+/** Non-role keys reserved inside `profile.subagents` (never "unknown role"). */
+const SUBAGENTS_RESERVED_KEYS: ReadonlySet<string> = new Set(["widget"]);
+
 /**
  * Parse a `provider/model` key into its parts (provider = first segment). Kept
  * local to avoid a roster<->ui import cycle (ui imports this module).
@@ -425,8 +429,9 @@ function resolveOverridesFromBlock(
     return out;
   }
   // A key that names no known role is a mistype — warn, then ignore it.
+  // Reserved non-role keys (the widget block) are config, not mistypes.
   for (const key of Object.keys(block)) {
-    if (!isRoleId(key)) {
+    if (!isRoleId(key) && !SUBAGENTS_RESERVED_KEYS.has(key)) {
       cx.onBadKey?.(`profile setting "subagents.${key}" names an unknown role — ignored`, key);
     }
   }
@@ -471,6 +476,50 @@ export function resolveRoleOverrides(
   cx: OverrideResolveCtx,
 ): Map<RoleId, RoleOverride> {
   return resolveOverridesFromBlock(subagentsProfileBlock(profile), cx);
+}
+
+// ---------------------------------------------------------------------------
+// Widget display prefs folded into `profile.subagents.widget` (L10: the
+// once-hardcoded 60s finished-row TTL promoted to per-profile config).
+// ---------------------------------------------------------------------------
+
+/** Resolved widget display prefs (profile `subagents.widget`). */
+export interface WidgetPrefs {
+  /** How long a finished row lingers in the belowEditor widget (ms). */
+  finishedTtlMs: number;
+  /** Hold finished rows until cleared (op:merge/op:prune) instead of expiring. */
+  holdFinished: boolean;
+}
+
+/** Defaults when the profile sets nothing (mirrors `WIDGET_FINISHED_TTL_MS`). */
+export const DEFAULT_WIDGET_PREFS: WidgetPrefs = {
+  finishedTtlMs: WIDGET_FINISHED_TTL_MS,
+  holdFinished: false,
+};
+
+/**
+ * Read `profile.subagents.widget` defensively: `finishedTtlS` (seconds, >= 0)
+ * and `holdFinished` (boolean). A present-but-bad value warns once per session
+ * via `onBadKey` and falls back to its default; an absent one defaults
+ * silently. Never throws.
+ */
+export function readWidgetPrefs(
+  profile: string,
+  onBadKey?: (message: string, key: string) => void,
+): WidgetPrefs {
+  const block = subagentsProfileBlock(profile);
+  const widget = isPlainObject(block) ? block["widget"] : undefined;
+  const raw = readExtConfig<{ finishedTtlS: number; holdFinished: boolean }>(
+    widget,
+    {
+      finishedTtlS: (value) =>
+        typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : undefined,
+      holdFinished: (value) => (typeof value === "boolean" ? value : undefined),
+    },
+    { finishedTtlS: WIDGET_FINISHED_TTL_MS / 1000, holdFinished: false },
+    { scope: "subagents.widget", ...(onBadKey !== undefined ? { onBadKey } : {}) },
+  );
+  return { finishedTtlMs: raw.finishedTtlS * 1000, holdFinished: raw.holdFinished };
 }
 
 /** Overlay the profile overrides onto the active preset's roles (silent). */
