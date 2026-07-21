@@ -79,8 +79,8 @@ function isReadOnlyTool(tool: string): boolean {
 /**
  * The live reply channel, present only inside a subagent child whose parent set
  * up a reply dir. `undefined` in a normal session, a plain headless
- * `pi -p`, or a subagent with no reply dir — so those paths are untouched and the
- * fallback stands.
+ * `pi -p`, or a subagent with no reply dir — with no channel and no UI there is
+ * no human to answer, so an ask fails closed (deny).
  */
 function autoChannel(): ReplyChannel | undefined {
   if (process.env["JARDOPI_SUBAGENT_CHANNEL"] !== "1") return undefined;
@@ -480,6 +480,22 @@ interface PromptUi {
     select: (title: string, options: readonly string[]) => Promise<string | undefined>;
     notify: (message: string, level?: string) => void;
   };
+}
+
+/**
+ * Conservative interactivity probe (fail closed): a ctx may prompt ONLY when it
+ * affirmatively carries a usable UI — `hasUI === true` AND a callable
+ * `ui.select`. Anything less (missing flag, absent `ui` object, non-function
+ * `select`) is treated as non-interactive, so an uncertain context collapses an
+ * ask to deny instead of crashing into — or silently faking — a prompt.
+ */
+export function canPrompt(ctx: unknown): boolean {
+  if (typeof ctx !== "object" || ctx === null) return false;
+  const c = ctx as { hasUI?: unknown; ui?: unknown };
+  if (c.hasUI !== true) return false;
+  const ui = c.ui;
+  if (typeof ui !== "object" || ui === null) return false;
+  return typeof (ui as { select?: unknown }).select === "function";
 }
 
 /** Session-entry channel other extensions (e.g. the statusline) read to
@@ -910,8 +926,7 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
       return undefined;
     }
 
-    const prompt = ctx as unknown as PromptUi;
-    if (!prompt.hasUI) {
+    if (!canPrompt(ctx)) {
       const isSubagent = process.env["JARDOPI_SUBAGENT"] === "1";
       if (isSubagent && channel !== undefined) {
         // A live reply channel to the owner exists — ESCALATE the ask
@@ -922,13 +937,15 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
         const ownerDecision = await channel.request(query);
         return ownerDecision === "allow" ? undefined : { block: true, reason: "denied by owner" };
       }
-      // Fallback (no live channel): a marked subagent collapses an
-      // unmatched "ask" with zero guard hits to allow — its `--tools` allowlist
-      // is the real boundary. Guard hits still hard-block (no free pass), and a
-      // plain headless `pi -p` with no marker keeps denying exactly as before.
-      if (isSubagent && hits.length === 0) return undefined;
-      return { block: true, reason: headlessReason(hits) };
+      // No human can answer this ask — a plain headless run, a subagent with
+      // no live reply channel, or a ctx whose interactivity is uncertain. FAIL
+      // CLOSED: collapse ask → deny, with the reason surfaced in the block
+      // result so the run's output shows exactly why. (The old marker-only
+      // fallback that collapsed a zero-hit subagent ask to allow is retired —
+      // a `--tools` allowlist bounds which tools exist, not what they may do.)
+      return { block: true, reason: headlessReason(isSubagent, hits) };
     }
+    const prompt = ctx as unknown as PromptUi;
     // A read-only tool that trips no semantic guard never needs a prompt — this
     // is the interactive twin of the subagent read collapse above. Without it, a
     // ruleset that merely defaults to "ask" (empty, or resolved to a profile
@@ -1123,11 +1140,23 @@ interface CommandCtx {
   };
 }
 
-/** Headless block reason: name the danger when the guard flagged one. */
-function headlessReason(hits: readonly GuardHit[]): string {
+/**
+ * Fail-closed deny reason for an ask no human can answer: names the
+ * non-interactive context (headless vs channel-less subagent) and the danger
+ * when the guard flagged one, so the run's output shows why it was denied.
+ */
+function headlessReason(isSubagent: boolean, hits: readonly GuardHit[]): string {
+  const context = isSubagent
+    ? "subagent with no owner reply channel — ask fails closed"
+    : "no interactive UI to confirm — ask fails closed";
   const danger = hits[0];
-  if (danger === undefined) return "denied (no interactive UI to confirm)";
-  return `denied (no interactive UI): dangerous command — ${danger.reason} [${danger.id}]`;
+  if (danger === undefined) {
+    return (
+      `denied (${context}). This action needs human approval: re-run interactively,` +
+      " or have the user add an explicit allow rule to the active ruleset."
+    );
+  }
+  return `denied (${context}): dangerous command — ${danger.reason} [${danger.id}]`;
 }
 
 /** Sentinel row values for the board's two fixed action rows. */

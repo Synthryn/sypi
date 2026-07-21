@@ -10,7 +10,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { SelectItem, SelectListTheme } from "@earendil-works/pi-tui";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createHarness, type Harness } from "../../test/harness.ts";
@@ -30,6 +30,7 @@ import extension, {
   ADD_ROW,
   buildPermissionsRows,
   buildRulesetSwitchRows,
+  canPrompt,
   createPermissionsPicker,
   describeRule,
   EDITED_SENTINEL,
@@ -81,6 +82,9 @@ function writeRules(rules: object[]): void {
 function ids(command: string, config: GuardConfig = {}): string[] {
   return inspectCommand(command, config).map((hit) => hit.id);
 }
+
+/** A usable `ui.select` stub for the canPrompt probe tests. */
+const select = (): Promise<string | undefined> => Promise.resolve(undefined);
 
 /** The `data` payloads of every `jardopi.fuckit` session entry, in write order. */
 function fuckitEntries(h: Harness): unknown[] {
@@ -717,23 +721,74 @@ describe("jardopi-permissions", () => {
     });
   });
 
-  describe("headless subagent unblock", () => {
+  describe("non-interactive ask fails closed (T-325)", () => {
     // The marker is process-global; each test sets it explicitly and this clears
     // it so a leaked value can never bleed into the plain-headless regression.
     afterEach(() => {
       delete process.env["JARDOPI_SUBAGENT"];
     });
 
-    it("collapses an unmatched headless ask to allow only when the subagent marker is set", async () => {
+    it("denies an unmatched subagent ask with a reason naming the missing channel", async () => {
+      // The old marker-only fallback collapsed this to allow; without a live
+      // owner reply channel there is no human to answer, so it must fail closed.
       writeRules([]);
       h.hasUI = false;
       process.env["JARDOPI_SUBAGENT"] = "1";
+      const blocked = await h.emitToolCall({
+        toolName: "bash",
+        toolCallId: "t1",
+        input: { command: "npm run build" },
+      });
+      expect(blocked?.block).toBe(true);
+      expect(blocked?.reason).toContain("fails closed");
+      expect(blocked?.reason).toContain("subagent with no owner reply channel");
+    });
+
+    it("the same ask still prompts interactively (control)", async () => {
+      writeRules([]);
+      h.queueSelect("allow once");
       const allowed = await h.emitToolCall({
         toolName: "bash",
         toolCallId: "t1",
         input: { command: "npm run build" },
       });
-      expect(allowed).toBeUndefined();
+      expect(allowed).toBeUndefined(); // the prompt ran and consumed the queued answer
+    });
+
+    it("canPrompt is conservative: only an affirmative, usable UI counts as interactive", () => {
+      expect(canPrompt(undefined)).toBe(false);
+      expect(canPrompt({})).toBe(false);
+      expect(canPrompt({ hasUI: 1 })).toBe(false); // truthy but not the affirmative boolean
+      expect(canPrompt({ hasUI: true })).toBe(false); // no ui object at all
+      expect(canPrompt({ hasUI: true, ui: {} })).toBe(false); // no select
+      expect(canPrompt({ hasUI: true, ui: { select: "x" } })).toBe(false); // select not callable
+      expect(canPrompt({ hasUI: false, ui: { select } })).toBe(false);
+      expect(canPrompt({ hasUI: true, ui: { select } })).toBe(true);
+    });
+
+    it("treats an uncertain ctx (hasUI true but no usable select) as non-interactive → deny", async () => {
+      writeRules([]);
+      let gate: ((event: unknown, ctx: unknown) => unknown) | undefined;
+      const fakePi = {
+        on: (event: string, fn: (event: unknown, ctx: unknown) => unknown): void => {
+          if (event === "tool_call") gate = fn;
+        },
+        registerCommand: (): void => {},
+        appendEntry: (): void => {},
+      };
+      registerPermissions(fakePi as unknown as ExtensionAPI);
+      if (gate === undefined) throw new Error("tool_call gate not registered");
+      for (const ctx of [
+        { cwd: h.cwd, hasUI: true }, // ui object missing entirely
+        { cwd: h.cwd, hasUI: true, ui: { select: "not-a-function" } }, // select unusable
+      ]) {
+        const result = (await gate(
+          { toolName: "bash", toolCallId: "t1", input: { command: "npm run build" } },
+          ctx,
+        )) as { block?: boolean; reason?: string } | undefined;
+        expect(result?.block).toBe(true);
+        expect(result?.reason).toContain("fails closed");
+      }
     });
 
     it("still hard-blocks a guard-flagged command for a subagent (no free pass)", async () => {
