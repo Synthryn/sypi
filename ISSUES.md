@@ -40,7 +40,7 @@ This is a lot of suggestions, issues, and grievances:
 * How does the codegraph work? Does it auto graph the repo? Or do I have to ask the agent? I'd prefer to either have command or something.
 * the explain in /profile makes no sense, remove it
 * "Warning: L6 identity self-test FAILED after Pi 0.80.10 (anthropic): Anthropic (Claude Code): expected user-agent claude-code/<version>, but none was sent" error
-
+* Dependabot had some PRs up. Please take a look at them
 
 
 
