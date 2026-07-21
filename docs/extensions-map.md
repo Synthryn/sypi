@@ -124,6 +124,14 @@ Notify wording rides the same uniformity: `ctx.ui.notify` messages are one short
 lowercase line - a past-tense receipt on success ("T-001 created", "T-001 → doing")
 as `"info"`, and the caught `Error`'s message verbatim as `"warning"`.
 
+These surfaces exist to serve people migrating from GUI apps, so they carry a UX
+contract beyond looking uniform: plain-language wording, a visible key legend on
+every interactive surface, no blank empty states, one legend/confirm/notify
+format, defined narrow-width behavior, and keyboard-first input. That contract -
+the rules a reviewer checks a UI-carrying diff against, plus a PR checklist - is
+[`docs/ux-doctrine.md`](./ux-doctrine.md); the kit and TUI layer (`core/tui/`)
+implement it, this section is where they plug in.
+
 Migrated exemplars: jardopi-mysql (card) and jardopi-tasks (picker + board
 geometry). The remaining local copies (`frameCard`/`Fg`/`linesComponent` in
 jardopi-tools, jardopi-atlassian, jardopi-slop; ad-hoc pickers elsewhere) migrate
