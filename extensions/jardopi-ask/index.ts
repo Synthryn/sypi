@@ -21,7 +21,18 @@ import type {
   ExtensionUIContext,
   Theme,
 } from "@earendil-works/pi-coding-agent";
-import { boardWithSeparator, clampLines, frameCard } from "../../core/index.ts";
+import {
+  boardWithSeparator,
+  clampLines,
+  frameCard,
+  type ReviewRow,
+  reviewPane,
+  sliceByColumn,
+  type TabPane,
+  Tabs,
+  truncateToWidth,
+  visibleWidth,
+} from "../../core/index.ts";
 
 // ── input schema ─────────────────────────────────────────────────────────────
 
@@ -500,20 +511,16 @@ export function answersFrom(questions: readonly AskQuestion[], state: AskState):
 /** The slice of Pi's Theme the renderer needs (fake-able in tests). */
 export type AskStyle = Pick<Theme, "fg" | "bg" | "bold">;
 
-const ANSI_RE = new RegExp(`${ESC}\\[[0-9;]*m`, "g");
-
-function visibleLength(text: string): number {
-  return text.replace(ANSI_RE, "").length;
-}
-
 function padVisible(text: string, width: number): string {
-  const pad = width - visibleLength(text);
+  const pad = width - visibleWidth(text);
   return pad > 0 ? text + " ".repeat(pad) : text;
 }
 
+/** Split a line into pieces of at most `size` visible columns (ANSI/wide-aware). */
 function chunk(text: string, size: number): string[] {
   const parts: string[] = [];
-  for (let i = 0; i < text.length; i += size) parts.push(text.slice(i, i + size));
+  const total = visibleWidth(text);
+  for (let col = 0; col < total; col += size) parts.push(sliceByColumn(text, col, size));
   return parts;
 }
 
@@ -556,23 +563,20 @@ function renderBox(title: string, body: string, width: number, style: AskStyle):
   const inner = Math.max(10, width - 4);
   const contentLines = body
     .split("\n")
-    .flatMap((line) => (line.length <= inner ? [line] : chunk(line, inner)));
+    .flatMap((line) => (visibleWidth(line) <= inner ? [line] : chunk(line, inner)));
   const shown = contentLines.slice(0, PREVIEW_CAP);
   if (contentLines.length > PREVIEW_CAP) {
     shown.push(`… ${contentLines.length - PREVIEW_CAP} more line(s)`);
   }
-  const titleText = title.length > inner ? title.slice(0, inner) : title;
-  const top = `┌─ ${titleText} ${"─".repeat(inner - titleText.length)}┐`;
+  const titleText = truncateToWidth(title, inner, "");
+  const top = `┌─ ${titleText} ${"─".repeat(Math.max(0, inner - visibleWidth(titleText)))}┐`;
   const rows = shown.map(
     (line) =>
-      `${style.fg("border", "│")} ${style.fg("toolOutput", line.padEnd(inner))} ${style.fg("border", "│")}`,
+      `${style.fg("border", "│")} ${style.fg("toolOutput", padVisible(line, inner))} ${style.fg("border", "│")}`,
   );
   const bottom = `└${"─".repeat(inner + 2)}┘`;
   return [style.fg("border", top), ...rows, style.fg("border", bottom)];
 }
-
-/** NF check glyph (nf-fa-check) — the answered/valid tick. */
-const CHECK = "";
 
 /** The review/submit tab body: every question with its chosen answer, in a card. */
 function renderReviewBody(
@@ -582,59 +586,33 @@ function renderReviewBody(
   style: AskStyle,
 ): string[] {
   const { answers } = answersFrom(questions, state);
-  const body = questions.map((question, i) => {
-    const ok = state.qs[i]?.answered === true;
-    const answer = answers[question.question] ?? "";
-    const shown = answer === "" ? "(unanswered)" : answer;
-    const row = `${ok ? CHECK : "·"} ${question.header}: ${shown}`;
-    return ok ? style.fg("text", row) : style.fg("muted", row);
-  });
+  const rows: ReviewRow[] = questions.map((question, i) => ({
+    label: question.header,
+    value: answers[question.question] ?? "",
+    valid: state.qs[i]?.answered === true,
+  }));
+  const w = Math.max(24, width);
+  const body = reviewPane(rows, style.fg)(Math.max(1, w - 4));
   const allOk = state.qs.every((qs) => qs.answered);
   const hint = allOk
     ? "enter: submit · esc: cancel"
     : "answer every question, then submit · esc: cancel";
-  return frameCard(style.bold("Review"), body, hint, width, style.fg);
+  return frameCard(style.bold("Review"), body, hint, w, style.fg);
 }
 
-/** Pure overlay renderer: questions + state → themed lines. */
-export function renderAsk(
+/** One question's tab body: the wrapped question text plus its option/preview rows. */
+function renderQuestionBody(
   questions: readonly AskQuestion[],
   state: AskState,
+  index: number,
   width: number,
   style: AskStyle,
 ): string[] {
   const w = Math.max(24, width);
-  const showReview = questions.length > 1;
-  const reviewIndex = questions.length;
+  const q = questions[index];
+  const qs = state.qs[index];
+  if (q === undefined || qs === undefined) return [];
   const lines: string[] = [];
-
-  // Header chips — one per question (validity-ticked) plus a Review tab.
-  const chips = questions.map((question, i) => {
-    const st = state.qs[i];
-    const mark = st?.answered === true ? " " : "";
-    const text = ` ${mark}${question.header} `;
-    if (i === state.active) return style.bg("selectedBg", style.bold(text));
-    return style.fg(st?.answered === true ? "success" : "dim", text);
-  });
-  if (showReview) {
-    const allOk = state.qs.every((s) => s.answered);
-    const text = " Review ";
-    chips.push(
-      state.active === reviewIndex
-        ? style.bg("selectedBg", style.bold(text))
-        : style.fg(allOk ? "success" : "dim", text),
-    );
-  }
-  lines.push(chips.join(" "));
-  lines.push("");
-
-  if (showReview && state.active === reviewIndex) {
-    return [...lines, ...renderReviewBody(questions, state, w, style)];
-  }
-
-  const q = questions[state.active];
-  const qs = state.qs[state.active];
-  if (q === undefined || qs === undefined) return lines;
   for (const line of wrap(q.question, w - 2)) lines.push(style.bold(line));
   lines.push("");
 
@@ -691,11 +669,50 @@ export function renderAsk(
     lines.push(...optionLines);
   }
 
-  lines.push("");
-  const hint = state.editing
-    ? "enter: save · esc: discard"
-    : "↑↓: move · ←→/tab: question · space: toggle · enter: select/submit · esc: cancel";
-  lines.push(style.fg("dim", hint));
+  return lines;
+}
+
+/**
+ * Pure overlay renderer: questions + state → themed lines. The tab strip, the
+ * per-question/review body switch, and the review pane are composed by core
+ * `Tabs` (generalised from this prompt in T-339); ask keeps its own state
+ * machine (`handleKey`) as the navigation source of truth and only mirrors the
+ * active index onto the component for rendering. The key-legend row is ask's
+ * own (context-sensitive: editing vs navigating), so the component's legend is
+ * suppressed and the hint is appended here — omitted on the review tab, whose
+ * framed card carries its own footer.
+ */
+export function renderAsk(
+  questions: readonly AskQuestion[],
+  state: AskState,
+  width: number,
+  style: AskStyle,
+): string[] {
+  const w = Math.max(24, width);
+  const panes: TabPane[] = questions.map((question, i) => ({
+    label: question.header,
+    valid: state.qs[i]?.answered === true,
+    body: (bw: number): string[] => renderQuestionBody(questions, state, i, bw, style),
+  }));
+  const showReview = questions.length > 1;
+  const tabs = new Tabs(panes, {
+    fg: style.fg,
+    bold: style.bold,
+    showLegend: false,
+    ...(showReview
+      ? { review: (bw: number): string[] => renderReviewBody(questions, state, bw, style) }
+      : {}),
+  });
+  tabs.setActive(state.active);
+  const lines = tabs.render(w);
+
+  const onReview = showReview && state.active === questions.length;
+  if (!onReview) {
+    const hint = state.editing
+      ? "enter: save · esc: discard"
+      : "↑↓: move · ←→/tab: question · space: toggle · enter: select/submit · esc: cancel";
+    lines.push("", style.fg("dim", hint));
+  }
   return lines;
 }
 
