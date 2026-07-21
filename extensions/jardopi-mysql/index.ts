@@ -30,15 +30,13 @@ import type {
   SelectListTheme,
 } from "@earendil-works/pi-tui";
 import { SelectList } from "@earendil-works/pi-tui";
-import { boardWithSeparator, clampLines } from "../../core/index.ts";
+import { boardWithSeparator, clampLines, type Fg, linesComponent } from "../../core/index.ts";
 import {
   describeCall,
-  linesComponent,
   opOf,
   renderCallLine,
   renderResultCard,
   resultText,
-  type Fg,
   type MysqlCardInput,
 } from "./render.ts";
 import { audit } from "./audit.ts";

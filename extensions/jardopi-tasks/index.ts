@@ -15,14 +15,15 @@
 import { type Static, Type } from "typebox";
 import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import { getSelectListTheme } from "@earendil-works/pi-coding-agent";
-import type {
-  Component,
-  SelectItem,
-  SelectListLayoutOptions,
-  SelectListTheme,
-} from "@earendil-works/pi-tui";
+import type { Component, SelectItem, SelectListTheme } from "@earendil-works/pi-tui";
 import { SelectList } from "@earendil-works/pi-tui";
-import { boardWithSeparator, clampLines } from "../../core/index.ts";
+import {
+  BOARD_LAYOUT,
+  BOARD_MAX_VISIBLE,
+  boardWithSeparator,
+  clampLines,
+  pickValue,
+} from "../../core/index.ts";
 import { createTaskKanban, PLAIN_STYLE, renderKanban } from "./board.ts";
 import type { TaskDoc } from "./frontmatter.ts";
 import {
@@ -208,11 +209,6 @@ export type BoardAction =
   | { kind: "move"; id: string }
   | { kind: "assign"; id: string };
 
-const BOARD_MAX_VISIBLE = 12;
-const BOARD_LAYOUT: SelectListLayoutOptions = {
-  minPrimaryColumnWidth: 12,
-  maxPrimaryColumnWidth: 48,
-};
 /** One-line key hint shown under the rows. */
 export const BOARD_HINT = "enter show · c create · e edit · m move · a assign · esc close";
 
@@ -262,27 +258,6 @@ export function createTaskBoard(
       list.invalidate();
     },
   };
-}
-
-/**
- * A Convention-A anchored submenu: a bare `SelectList` of `items` mounted in
- * place of the editor, resolving the chosen value (Esc → undefined). Used for
- * every closed-set pick (edit field, priority, status) so the board flow never
- * asks free text for an enumerable answer.
- */
-async function pickValue(
-  ctx: ExtensionCommandContext,
-  items: SelectItem[],
-): Promise<string | undefined> {
-  return ctx.ui.custom<string | undefined>(
-    (_tui, _theme, _keybindings, done) => {
-      const list = new SelectList(items, BOARD_MAX_VISIBLE, getSelectListTheme(), BOARD_LAYOUT);
-      list.onSelect = (item): void => done(item.value);
-      list.onCancel = (): void => done(undefined);
-      return boardWithSeparator(list);
-    },
-    { overlay: false },
-  );
 }
 
 /** Priority picker rows — "none" clears (maps to null). */
