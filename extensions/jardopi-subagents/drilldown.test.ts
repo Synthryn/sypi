@@ -128,6 +128,22 @@ describe("renderAgentDetail", () => {
     expect(body).toContain("step 11");
     expect(body).not.toContain("step 0"); // capped to the last 8
   });
+
+  it("shows a settings summary row between the task and the tail when given one", () => {
+    const summary = "model anthropic/claude-sonnet-5 · effort high · 3 tools · built-in";
+    const lines = renderAgentDetail(rec({ tail: ["step 0"] }), 0, fg, summary).map(untag);
+    expect(lines[1]).toContain("refactor the manager"); // task
+    expect(lines[2]).toBe(summary); // settings row before the tail
+    expect(lines.at(-1)).toContain("step 0");
+  });
+
+  it("omits the settings row when the summary is absent or empty", () => {
+    expect(renderAgentDetail(rec({ tail: ["step 0"] }), 0, fg).map(untag)).not.toContain(
+      "model anthropic/claude-sonnet-5 · effort high · 3 tools · built-in",
+    );
+    const empty = renderAgentDetail(rec({ tail: ["step 0"] }), 0, fg, "").map(untag);
+    expect(empty[2]).toContain("step 0"); // no blank settings row inserted
+  });
 });
 
 describe("agentOutputText", () => {
@@ -180,6 +196,17 @@ describe("createDrilldown", () => {
     const lines = comp.render(200).map(untag);
     expect(lines.join("\n")).toContain("alpha");
     expect(lines.at(-1)).toBe(DRILL_HINT);
+    comp.dispose();
+  });
+
+  it("shows the hovered agent's settings summary from the seam", () => {
+    const { comp } = build([rec({ id: "a", name: "alpha" })], {
+      settings: (name) =>
+        name === "alpha" ? "model x · effort high · 2 tools · built-in" : undefined,
+    });
+    expect(comp.render(200).map(untag).join("\n")).toContain(
+      "model x · effort high · 2 tools · built-in",
+    );
     comp.dispose();
   });
 

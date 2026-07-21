@@ -137,6 +137,7 @@ import {
 import extension, {
   ACTIVE_ENTRY,
   type AgentAction,
+  agentSource,
   allowedToolsFor,
   applyPersonaReal,
   buildAgentRows,
@@ -3351,6 +3352,42 @@ describe("subagents /agents picker", () => {
       { kind: "use", name: "reviewer" },
       undefined,
     ]);
+  });
+
+  it("renders the hovered row's settings block below the list, tracking selection", () => {
+    const items: SelectItem[] = [
+      { value: "reviewer", label: "reviewer", description: "d" },
+      { value: "quick", label: "quick", description: "d" },
+    ];
+    const details = new Map<string, readonly string[]>([
+      ["reviewer", ["--sep--", "model REV", "source built-in"]],
+      ["quick", ["--sep--", "model QCK"]],
+    ]);
+    const picker = createAgentPicker(items, FAKE_LIST_THEME, () => {}, details);
+    const first = picker.render(80);
+    expect(first).toContain("model REV"); // reviewer hovered
+    expect(first).not.toContain("model QCK");
+    expect(first.at(-1)).toBe(PICKER_HINT); // hint still trails the block
+    picker.handleInput?.("\u001b[B"); // arrow down → quick
+    const second = picker.render(80);
+    expect(second).toContain("model QCK");
+    expect(second).not.toContain("model REV");
+  });
+
+  it("omits the settings block when no details are supplied (back-compat)", () => {
+    const items: SelectItem[] = [{ value: "reviewer", label: "reviewer", description: "d" }];
+    const picker = createAgentPicker(items, FAKE_LIST_THEME, () => {});
+    expect(picker.render(80).at(-1)).toBe(PICKER_HINT);
+  });
+
+  it("agentSource classifies built-in roles, user names, and project overrides", () => {
+    const h = createHarness();
+    expect(agentSource(h.cwd, "reviewer")).toBe("built-in"); // a roster role id
+    expect(agentSource(h.cwd, "my-custom")).toBe("user"); // not a role id, no project file
+    const dir = projectAgentsDir(h.cwd);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "reviewer.md"), "---\nname: reviewer\ndescription: d\n---\np");
+    expect(agentSource(h.cwd, "reviewer")).toBe("project"); // project override wins
   });
 
   it("use: writes the active-agent entry and applies the persona (become)", async () => {
