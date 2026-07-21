@@ -49,20 +49,21 @@ import {
 import type { Component } from "@earendil-works/pi-tui";
 import { homedir } from "node:os";
 import {
+  card,
   clampLines,
   diffBody,
+  frameCard,
   langFromPath,
   parseDiffLine,
   SPLIT_MIN_WIDTH,
   tokenize,
-  truncateToWidth,
-  visibleWidth,
 } from "../../core/index.ts";
 
-// The themed split/unified diff view moved to core/tui/diff.ts under T-339 (its
-// second consumer is checkpoint /review). Re-export the symbols this
-// extension's tests import from here so the swap is invisible to them.
-export { diffBody, langFromPath, parseDiffLine, SPLIT_MIN_WIDTH, tokenize };
+// The themed split/unified diff view (T-339) and the card chrome (T-340) both
+// live in core now — the diff in core/tui/diff.ts (its second consumer is
+// checkpoint /review), the frame in core/tui/card.ts. Re-export the symbols this
+// extension's tests import from here so the swaps are invisible to them.
+export { diffBody, frameCard, langFromPath, parseDiffLine, SPLIT_MIN_WIDTH, tokenize };
 
 // ── palette + glyphs ─────────────────────────────────────────────────────────
 
@@ -117,7 +118,7 @@ type RenderCtx = {
   state: unknown;
 };
 
-// ── card frame + duration ────────────────────────────────────────────
+// ── duration ─────────────────────────────────────────────────────────
 
 /** Footer hint shown while collapsed with more payload behind `ctrl+o`. */
 const HINT = "ctrl+o for full output";
@@ -154,36 +155,6 @@ export function readDurationMs(state: unknown, now: number = Date.now()): number
     slot.durationMs = Math.max(0, now - slot.startedAt);
   }
   return slot.durationMs;
-}
-
-/**
- * omp-style rounded card. `header` and `body` arrive pre-coloured; borders and
- * the optional footer `hint` render dim. Every line is built to exactly
- * `width` columns — the hint drops and the header truncates when width runs
- * out — so a border can never wrap.
- */
-export function frameCard(
-  header: string,
-  body: readonly string[],
-  hint: string | undefined,
-  width: number,
-  fg: Fg,
-): string[] {
-  const shownHeader = truncateToWidth(header, Math.max(1, width - 6), "…");
-  const topFill = Math.max(0, width - 5 - visibleWidth(shownHeader));
-  const lines = [`${fg("dim", "╭─ ")}${shownHeader} ${fg("dim", `${"─".repeat(topFill)}╮`)}`];
-  const inner = Math.max(1, width - 4);
-  for (const raw of body) {
-    const shown = visibleWidth(raw) <= inner ? raw : truncateToWidth(raw, inner, "…");
-    const pad = " ".repeat(Math.max(0, inner - visibleWidth(shown)));
-    lines.push(`${fg("dim", "│ ")}${shown}${pad}${fg("dim", " │")}`);
-  }
-  if (hint !== undefined && visibleWidth(hint) <= width - 6) {
-    lines.push(fg("dim", `╰─ ${hint} ${"─".repeat(width - 5 - visibleWidth(hint))}╯`));
-  } else {
-    lines.push(fg("dim", `╰${"─".repeat(Math.max(0, width - 2))}╯`));
-  }
-  return lines;
 }
 
 // ── pure helpers (exported for tests) ────────────────────────────────────────
@@ -377,13 +348,13 @@ export function renderCard(name: string, input: CardInput, width: number, fg: Fg
     if (detail !== undefined) collapsed.push(fg("error", detail.trim()));
   }
   const more = full.length > (input.isError ? 1 : collapsed.length);
-  return frameCard(
-    header,
-    input.expanded ? full : collapsed,
-    !input.expanded && more ? HINT : undefined,
-    width,
+  return card({
+    title: header,
+    body: input.expanded ? full : collapsed,
+    // exactOptionalPropertyTypes: omit `hint` entirely rather than pass undefined.
+    ...(!input.expanded && more ? { hint: HINT } : {}),
     fg,
-  );
+  })(width);
 }
 
 /** In-flight mark — nf-fa-circle-o, the same glyph the subagents widget uses. */
