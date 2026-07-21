@@ -29,6 +29,7 @@
  * the profile JSON, read defensively (core's Profile omits the `osc` key).
  */
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { isStaleContextError } from "../../core/index.ts";
 import { type OscConfig, readOscConfig } from "./config.ts";
 import { linkifyCitations } from "./linkify.ts";
 import {
@@ -66,7 +67,17 @@ function defaultDeps(): OscDeps {
  * — most importantly a subagent whose stdout is the parent channel.
  */
 function isInteractive(ctx: ExtensionContext): boolean {
-  return ctx.hasUI === true && ctx.mode === "tui";
+  try {
+    return ctx.hasUI === true && ctx.mode === "tui";
+  } catch (error) {
+    // session_shutdown (and a late agent_* event) can deliver a ctx already
+    // invalidated by a session replacement/reload — any property read then
+    // throws Pi's stale guard. A stale ctx is by definition not interactive,
+    // so degrade to a no-op; anything that is not the staleness error still
+    // propagates (see core/stale.ts).
+    if (isStaleContextError(error)) return false;
+    throw error;
+  }
 }
 
 /** True when the turn ended in an error, derived from its tool results. */

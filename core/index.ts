@@ -18,6 +18,7 @@ export * from "./profile.ts";
 export * from "./rtk.ts";
 export * from "./secrets.ts";
 export * from "./session-usage.ts";
+export * from "./stale.ts";
 export * from "./state.ts";
 export * from "./usage.ts";
 export * from "./width.ts";

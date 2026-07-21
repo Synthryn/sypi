@@ -79,6 +79,12 @@ export interface BlockResult {
 
 type Handler = (event: unknown, ctx: unknown) => unknown;
 
+/** Pi's stale-ctx guard message (mirrors ExtensionRunner.invalidate's default). */
+const STALE_CTX_MESSAGE =
+  "This extension ctx is stale after session replacement or reload. Do not use a " +
+  "captured pi or command ctx after ctx.newSession(), ctx.fork(), ctx.switchSession(), " +
+  "or ctx.reload().";
+
 export interface ModelInfo {
   provider: string;
   id: string;
@@ -106,6 +112,7 @@ export class Harness {
   model: ModelInfo = { provider: "anthropic", id: "claude-test", name: "Claude Test" };
 
   private readonly handlers = new Map<string, Handler[]>();
+  private staleMessage: string | undefined;
   private readonly confirmQueue: boolean[] = [];
   private readonly selectQueue: string[] = [];
   private readonly inputQueue: string[] = [];
@@ -121,13 +128,34 @@ export class Harness {
   get pi(): ExtensionAPI {
     // The harness implements only the surface jardopi extensions touch; the
     // cast is the single seam between the fake and Pi's full type.
-    return this.buildPi() as unknown as ExtensionAPI;
+    return this.guardStale(this.buildPi()) as unknown as ExtensionAPI;
   }
 
   /** The fake ExtensionContext handed to handlers. */
   get ctx(): ExtensionContext {
     // Same seam as `pi` — partial surface, cast once.
-    return this.buildCtx() as unknown as ExtensionContext;
+    return this.guardStale(this.buildCtx()) as unknown as ExtensionContext;
+  }
+
+  /**
+   * Mark this harness's `pi` and `ctx` stale, as Pi does when the session is
+   * replaced (reload / switchSession / newSession / fork): any later property
+   * access on either throws the stale-guard message. Lets a test simulate a
+   * replacement landing mid-flight. A custom `message` simulates a NON-stale
+   * failure to assert it is not swallowed.
+   */
+  invalidate(message: string = STALE_CTX_MESSAGE): void {
+    this.staleMessage ??= message;
+  }
+
+  /** Mirror of Pi's runner guard: every member access throws once stale. */
+  private guardStale(target: Record<string, unknown>): Record<string, unknown> {
+    return new Proxy(target, {
+      get: (t, prop, receiver): unknown => {
+        if (this.staleMessage !== undefined) throw new Error(this.staleMessage);
+        return Reflect.get(t, prop, receiver);
+      },
+    });
   }
 
   /** Load an extension factory (the module's default export). */

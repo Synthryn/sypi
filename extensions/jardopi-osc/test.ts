@@ -6,7 +6,7 @@
 import { writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { profilePath } from "../../core/index.ts";
+import { isStaleContextError, profilePath } from "../../core/index.ts";
 import { createHarness } from "../../test/harness.ts";
 import {
   allDisabled,
@@ -330,5 +330,48 @@ describe("createOscExtension wiring", () => {
     const writes = loadOsc(h, ALL_ON, { hyperlinks: false, marks: true, progress: false });
     await h.emit("turn_start", { type: "turn_start", turnIndex: 0, timestamp: 0 });
     expect(writes).toEqual([]);
+  });
+});
+
+describe("stale ctx during teardown", () => {
+  const ALL_TOGGLES: OscConfig = { hyperlinks: true, marks: true, progress: true };
+
+  it("isStaleContextError matches only the host stale-guard error", () => {
+    expect(
+      isStaleContextError(
+        new Error("This extension ctx is stale after session replacement or reload."),
+      ),
+    ).toBe(true);
+    expect(isStaleContextError(new Error("boom"))).toBe(false);
+    expect(isStaleContextError("stale after session replacement")).toBe(false);
+  });
+
+  it("handlers degrade silently on a stale ctx instead of tripping the host guard", async () => {
+    // A session replacement (reload/switch) invalidates the old ctx before its
+    // teardown-path events finish delivering; the handlers must no-op cleanly.
+    const h = createHarness();
+    const writes = loadOsc(h, ALL_ON, ALL_TOGGLES);
+    h.invalidate();
+    await expect(h.emit("session_shutdown", { type: "session_shutdown" })).resolves.toBeDefined();
+    await expect(
+      h.emit("turn_end", { type: "turn_end", turnIndex: 0, message: {}, toolResults: [] }),
+    ).resolves.toBeDefined();
+    const result = await h.emitToolResult({
+      toolName: "grep",
+      toolCallId: "t1",
+      input: {},
+      content: [{ type: "text", text: "src/app.ts:7" }],
+    });
+    expect(writes).toEqual([]);
+    expect((result.content[0] as { text: string }).text).toBe("src/app.ts:7");
+  });
+
+  it("rethrows a non-stale error from ctx access — no blanket swallow", async () => {
+    const h = createHarness();
+    loadOsc(h, ALL_ON, ALL_TOGGLES);
+    h.invalidate("EIO: terminal gone");
+    await expect(h.emit("session_shutdown", { type: "session_shutdown" })).rejects.toThrow(
+      "EIO: terminal gone",
+    );
   });
 });
