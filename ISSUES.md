@@ -32,7 +32,7 @@ This is a lot of suggestions, issues, and grievances:
 * Nested sessions are possible when they shouldnt be. Doing /new and then /quit it just sends me back to the old session
 * Could we slim down the system prompt? It seems the whole "You are Claude Code, Anthropic's official CLI for Claude.You are an expert coding assistant operating inside Claude Code, a coding agent harness. You help users by reading files, executing commands,
  editing code, and writing new files....[etc]." might be overkill, are we doing this? It seems to be ~738 tokens. Which is ok but I think not only could it be condensed a little but it could be more informational. Only Claude models should see "You are Claude Code, Anthropic's official CLI for Claude." The ## is 2 tokens when * could be 1 or # or -. I feel a lot of tools aren't shown to the agent that could benefit him, he wont know something exists unless I tell him. 
-* For testing, benchmarking etc we should have a Docker style (or lighter) way to test Pi vs Opencode vs Claude Code in a controlled environment with the exact same prompts.
+* For testing, benchmarking etc we should have a Docker style (or lighter) way to test Pi vs Opencode vs Claude Code vs Oh-my-Pi vs JardoPi in a controlled environment with the exact same prompts.
 * The /task board is so bad and extremely hard to use and you can only add title no editing directly.
 * /board and /task shouldnt really be seperate commands.
 * Remove the "full, lean, paranoid" default profiles. Work and Personal (default) are the only ones we provide. The idea is Personal has everything on and set to free ride. Work is more restricted as you wouldnt want an agent going crazy on a repo shared with dozens of others.
