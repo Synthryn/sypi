@@ -13,7 +13,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createHarness } from "../../test/harness.ts";
-import { readProfile, resetExtConfigWarnings } from "../../core/index.ts";
+import { type Fg, readProfile, resetExtConfigWarnings } from "../../core/index.ts";
 import type { Config, Connection } from "./config.ts";
 import { policyFor, readConfig, readMysqlSettings, resetMysqlProfileWarnings } from "./config.ts";
 import type { CredentialStore } from "./credentials.ts";
@@ -76,7 +76,6 @@ import {
   renderResultCard,
   resultText,
   summarize,
-  type Fg,
 } from "./render.ts";
 import type { TunnelAuth } from "./tunnel.ts";
 import { hostKeyStatus, splitSshHost } from "./tunnel.ts";
