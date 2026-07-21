@@ -1,5 +1,5 @@
 /**
- * jardopi-tasks/board — the `/board` themed Kanban.
+ * jardopi-tasks/board — the `/tasks board` themed Kanban.
  *
  * A read-only terminal Kanban computed from the markdown store: one column per
  * configured status, one compact card per visible task (blocked tasks are held
@@ -107,7 +107,7 @@ export function renderKanban(data: BoardData, width: number, style: BoardStyle):
 }
 
 /**
- * The `/board` component: a static Kanban snapshot mounted in place of the
+ * The `/tasks board` component: a static Kanban snapshot mounted in place of the
  * editor (Convention-A). It has no row selection — any key (Esc, Enter, …)
  * dismisses it — so it stays a fast read-only glance at the board.
  */

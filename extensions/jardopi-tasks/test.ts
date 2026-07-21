@@ -1,9 +1,9 @@
 /**
  * jardopi-tasks — native markdown store: ordna byte-compatible
  * round-trip, repo-agnostic store detection (interop vs native ~/.pi),
- * mixed-prefix ids, dependency-edge hiding, the `/board` Kanban, and the
- * `tasks` tool + `/tasks` command. Temp dirs only; never the repo's real
- * tasks/ or a real ~/.pi.
+ * mixed-prefix ids, dependency-edge hiding, the `/tasks board` Kanban, and the
+ * `tasks` tool + `/tasks` command (board-on-enter with inline editing). Temp
+ * dirs only; never the repo's real tasks/ or a real ~/.pi.
  */
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
@@ -33,6 +33,7 @@ import {
   reconcile,
   TEMPLATE_BODY,
   terminalStatus,
+  updateTask,
   utcToday,
   visibleTasks,
 } from "./store.ts";
@@ -388,6 +389,42 @@ updated_at: ${today}
     expect(assignTask(store, "T-032", null).meta.assignee).toBeNull();
     expect(() => readTask(store, "T-777")).toThrow(/not found/);
     expect(() => createTask(store, { title: "x", priority: "urgent" })).toThrow(/invalid priority/);
+  });
+
+  it("updateTask patches title/priority/tags/body and bumps updated_at", () => {
+    const store = openStore(makeProject());
+    writeFileSync(
+      join(store.tasksDir, "T-032.md"),
+      FIXTURE_PLAIN.replaceAll("2026-07-14", "2020-01-01"),
+    );
+    const doc = updateTask(store, "32", {
+      title: "Renamed\n  with   runs",
+      priority: "high",
+      tags: ["cli", "sync"],
+      body: "\nNew body text\n",
+    });
+    expect(doc.meta.title).toBe("Renamed with runs");
+    expect(doc.meta.priority).toBe("high");
+    expect(doc.meta.tags).toEqual(["cli", "sync"]);
+    expect(doc.body).toBe("\nNew body text\n");
+    expect(doc.meta.updated_at).toBe(utcToday());
+    expect(doc.meta.created_at).toBe("2020-01-01");
+    // Round-trips on disk.
+    const reread = readTask(store, "T-032");
+    expect(reread.meta.title).toBe("Renamed with runs");
+    expect(reread.body).toBe("\nNew body text\n");
+    // priority: null clears; absent fields stay untouched.
+    const cleared = updateTask(store, "T-032", { priority: null });
+    expect(cleared.meta.priority).toBeNull();
+    expect(cleared.meta.title).toBe("Renamed with runs");
+  });
+
+  it("updateTask rejects an empty title and an unknown priority", () => {
+    const store = openStore(makeProject());
+    createTask(store, { title: "keep me" });
+    expect(() => updateTask(store, "T-001", { title: "   " })).toThrow(/title cannot be empty/);
+    expect(() => updateTask(store, "T-001", { priority: "urgent" })).toThrow(/invalid priority/);
+    expect(readTask(store, "T-001").meta.title).toBe("keep me");
   });
 
   it("lists tasks sorted and only task-shaped files", () => {
@@ -766,13 +803,13 @@ describe("tasks tool + /tasks command", () => {
   });
 });
 
-describe("/board command", () => {
+describe("/tasks board (kanban)", () => {
   it("notifies a plain-text Kanban when non-interactive", async () => {
     const h = createHarness({ cwd: makeProject() });
     await h.load(extension);
     await h.runCommand("tasks", "create Do the thing -s doing");
     h.hasUI = false;
-    await h.runCommand("board", "");
+    await h.runCommand("tasks", "board");
     const message = h.notifications.at(-1)?.message ?? "";
     expect(message).toContain("DOING 1");
     expect(message).toContain("Do the thing");
@@ -784,8 +821,17 @@ describe("/board command", () => {
     await h.load(extension);
     await h.runCommand("tasks", "create A task");
     // The fake ctx.ui.custom resolves undefined (esc) — the board just closes.
-    await h.runCommand("board", "");
+    await h.runCommand("tasks", "board");
     expect(h.notifications.some((n) => n.level === "warning")).toBe(false);
+  });
+
+  it("/board is a back-compat stub that redirects to /tasks", async () => {
+    const h = createHarness({ cwd: makeProject() });
+    await h.load(extension);
+    await h.runCommand("board", "");
+    const last = h.notifications.at(-1);
+    expect(last?.message).toContain("merged into /tasks");
+    expect(last?.level).toBe("info");
   });
 });
 
@@ -801,11 +847,16 @@ const FAKE_LIST_THEME: SelectListTheme = {
 };
 
 /**
- * A ctx whose `ui.custom` resolves each queued board action in turn (undefined
- * once the queue is empty, i.e. esc/cancel), so `/tasks`'s board loop is
- * drivable end-to-end. `ui.input` stays bound to the harness's input queue.
+ * A ctx whose `ui.custom` resolves each queued value in turn (undefined once
+ * the queue is empty, i.e. esc/cancel), so `/tasks`'s board loop is drivable
+ * end-to-end. Board renders resolve a `BoardAction`; submenu pickers (edit
+ * field, priority, status) resolve strings. `ui.input` stays bound to the
+ * harness's input queue.
  */
-function boardCtx(h: Harness, actions: readonly (BoardAction | undefined)[]): ExtensionContext {
+function boardCtx(
+  h: Harness,
+  actions: readonly (BoardAction | string | undefined)[],
+): ExtensionContext {
   const queue = [...actions];
   const base = h.ctx as unknown as Record<string, unknown>;
   const ui = base["ui"] as Record<string, unknown>;
@@ -824,7 +875,7 @@ describe("/tasks board", () => {
     expect(rows.map((r) => r.label)).toEqual(["T-001 todo !high First task", "T-002 doing Second"]);
   });
 
-  it("maps enter/c/m/a/esc to show/create/move/assign/cancel on the hovered row", () => {
+  it("maps enter/c/e/m/a/esc to show/create/edit/move/assign/cancel on the hovered row", () => {
     const items = [
       { value: "T-001", label: "T-001 todo First" },
       { value: "T-002", label: "T-002 todo Second" },
@@ -833,12 +884,14 @@ describe("/tasks board", () => {
     const board = createTaskBoard(items, FAKE_LIST_THEME, (r) => results.push(r));
     expect(board.render(80).at(-1)).toBe(BOARD_HINT);
     board.handleInput?.("c"); // create — no hovered-row requirement
-    board.handleInput?.("m"); // move on the hovered (first) row
+    board.handleInput?.("e"); // edit on the hovered (first) row
+    board.handleInput?.("m"); // move on the hovered row
     board.handleInput?.("a"); // assign on the hovered row
     board.handleInput?.("\r"); // enter → show (SelectList confirm)
     board.handleInput?.("\x1b"); // esc → cancel (the ESC byte, kitty-state independent)
     expect(results).toEqual([
       { kind: "create" },
+      { kind: "edit", id: "T-001" },
       { kind: "move", id: "T-001" },
       { kind: "assign", id: "T-001" },
       { kind: "show", id: "T-001" },
@@ -857,19 +910,33 @@ describe("/tasks board", () => {
     expect(h.notifications.at(-1)?.message).toContain("T-001 todo !high First task");
   });
 
-  it("board create/move/assign each mutate the store and refresh the rows", async () => {
+  it("board create captures title + priority; move picks a status from a submenu", async () => {
     const root = makeProject();
     const h = createHarness({ cwd: root });
     await h.load(extension);
     const store = openStore(root);
     createTask(store, { title: "First task" });
 
+    // create: title via input, then the priority submenu resolves "high".
     h.queueInput("A new task");
-    await h.commands.get("tasks")?.handler("", boardCtx(h, [{ kind: "create" }]));
-    expect(listTasks(store).map((d) => d.meta.id)).toEqual(["T-001", "T-002"]);
+    await h.commands.get("tasks")?.handler("", boardCtx(h, [{ kind: "create" }, "high"]));
+    expect(readTask(store, "T-002").meta.title).toBe("A new task");
+    expect(readTask(store, "T-002").meta.priority).toBe("high");
 
-    h.queueInput("done");
-    await h.commands.get("tasks")?.handler("", boardCtx(h, [{ kind: "move", id: "T-001" }]));
+    // create: "none" on the priority submenu leaves priority unset.
+    h.queueInput("No priority task");
+    await h.commands.get("tasks")?.handler("", boardCtx(h, [{ kind: "create" }, "none"]));
+    expect(readTask(store, "T-003").meta.priority).toBeNull();
+
+    // create: esc on the priority submenu aborts the whole create.
+    h.queueInput("Aborted task");
+    await h.commands.get("tasks")?.handler("", boardCtx(h, [{ kind: "create" }]));
+    expect(listTasks(store).map((d) => d.meta.id)).toEqual(["T-001", "T-002", "T-003"]);
+
+    // move: the status submenu resolves "done" — no free-text status.
+    await h.commands
+      .get("tasks")
+      ?.handler("", boardCtx(h, [{ kind: "move", id: "T-001" }, "done"]));
     expect(readTask(store, "T-001").meta.status).toBe("done");
 
     h.queueInput("jarod");
@@ -879,6 +946,52 @@ describe("/tasks board", () => {
     h.queueInput("");
     await h.commands.get("tasks")?.handler("", boardCtx(h, [{ kind: "assign", id: "T-001" }]));
     expect(readTask(store, "T-001").meta.assignee).toBeNull();
+  });
+
+  it("board edit changes title/description/priority/tags/status/assignee inline", async () => {
+    const root = makeProject();
+    const h = createHarness({ cwd: root });
+    await h.load(extension);
+    const store = openStore(root);
+    createTask(store, { title: "Original title" });
+    const edit: BoardAction = { kind: "edit", id: "T-001" };
+    const run = (actions: readonly (BoardAction | string | undefined)[]): Promise<void> | void =>
+      h.commands.get("tasks")?.handler("", boardCtx(h, actions));
+
+    h.queueInput("Renamed title");
+    await run([edit, "title"]);
+    expect(readTask(store, "T-001").meta.title).toBe("Renamed title");
+    expect(h.notifications.at(-1)?.message).toBe("T-001 title updated");
+
+    h.queueInput("Fresh description");
+    await run([edit, "description"]);
+    expect(readTask(store, "T-001").body).toBe("\nFresh description\n");
+
+    await run([edit, "priority", "medium"]);
+    expect(readTask(store, "T-001").meta.priority).toBe("medium");
+
+    h.queueInput(" cli , sync ,");
+    await run([edit, "tags"]);
+    expect(readTask(store, "T-001").meta.tags).toEqual(["cli", "sync"]);
+
+    await run([edit, "status", "doing"]);
+    expect(readTask(store, "T-001").meta.status).toBe("doing");
+
+    h.queueInput("jarod");
+    await run([edit, "assignee"]);
+    expect(readTask(store, "T-001").meta.assignee).toBe("jarod");
+  });
+
+  it("board edit: esc on the field submenu leaves the task untouched", async () => {
+    const root = makeProject();
+    const h = createHarness({ cwd: root });
+    await h.load(extension);
+    const store = openStore(root);
+    createTask(store, { title: "Untouched" });
+    const before = readTask(store, "T-001");
+
+    await h.commands.get("tasks")?.handler("", boardCtx(h, [{ kind: "edit", id: "T-001" }]));
+    expect(readTask(store, "T-001")).toEqual(before);
   });
 
   it("esc cancels the board with no mutation", async () => {

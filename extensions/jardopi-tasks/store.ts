@@ -293,6 +293,37 @@ export function assignTask(store: TaskStore, id: string, name: string | null): T
   return doc;
 }
 
+/** Editable-field patch for `updateTask` — absent fields are left untouched. */
+export interface UpdateInput {
+  title?: string;
+  priority?: string | null;
+  tags?: string[];
+  /** Replaces the task body (the markdown after the frontmatter). */
+  body?: string;
+}
+
+export function updateTask(store: TaskStore, id: string, patch: UpdateInput): TaskDoc {
+  const doc = readTask(store, id);
+  if (patch.title !== undefined) {
+    // Same whitespace collapse as createTask — a multi-line title would emit
+    // unparseable multi-line frontmatter.
+    const title = patch.title.trim().replace(/\s+/g, " ");
+    if (title === "") throw new Error("title cannot be empty");
+    doc.meta.title = title;
+  }
+  if (patch.priority !== undefined) {
+    if (patch.priority !== null && !PRIORITIES.includes(patch.priority)) {
+      throw new Error(`invalid priority "${patch.priority}" (${PRIORITIES.join(" | ")})`);
+    }
+    doc.meta.priority = patch.priority;
+  }
+  if (patch.tags !== undefined) doc.meta.tags = patch.tags;
+  if (patch.body !== undefined) doc.body = patch.body;
+  doc.meta.updated_at = utcToday();
+  writeTask(store, doc);
+  return doc;
+}
+
 // ── dependency edges ────────────────────────────────────────────────
 
 /** The status a dependency must reach to stop blocking — the last configured one. */

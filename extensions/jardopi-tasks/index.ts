@@ -1,9 +1,12 @@
 /**
  * jardopi-tasks — native markdown task store, in-pi.
  *
- * One `tasks` tool (op: list|show|create|move|assign|commit) plus two commands:
- * `/tasks` (the action board + flag grammar) and `/board` (a themed read-only
- * Kanban). The store is repo-agnostic (`store.ts`): it interops with an
+ * One `tasks` tool (op: list|show|create|move|assign|commit) plus one command:
+ * `/tasks` — bare opens the editable board (Convention A: show/create/edit/
+ * move/assign inline), `/tasks board` renders the themed read-only Kanban, and
+ * the other subcommands keep the flag grammar. `/board` is retired to a
+ * back-compat stub that points at `/tasks`. The store is repo-agnostic
+ * (`store.ts`): it interops with an
  * existing in-repo `.ordna`/`tasks` source when present, else keeps per-repo
  * state under `~/.pi` — never forced into the tree (L3). Ids are prefix-
  * agnostic (T-/MEM-/J-…) and `depends_on` edges hide blocked tasks until their
@@ -35,6 +38,7 @@ import {
   reconcile,
   type TaskStore,
   terminalStatus,
+  updateTask,
   visibleTasks,
 } from "./store.ts";
 
@@ -200,6 +204,7 @@ function runOp(store: TaskStore, params: Params): string {
 export type BoardAction =
   | { kind: "show"; id: string }
   | { kind: "create" }
+  | { kind: "edit"; id: string }
   | { kind: "move"; id: string }
   | { kind: "assign"; id: string };
 
@@ -209,7 +214,7 @@ const BOARD_LAYOUT: SelectListLayoutOptions = {
   maxPrimaryColumnWidth: 48,
 };
 /** One-line key hint shown under the rows. */
-export const BOARD_HINT = "enter show · c create · m move · a assign · esc close";
+export const BOARD_HINT = "enter show · c create · e edit · m move · a assign · esc close";
 
 /** Board rows from the store's current tasks: value=id, label=the compact `line()` format. */
 export function buildTaskRows(docs: readonly TaskDoc[]): SelectItem[] {
@@ -218,9 +223,9 @@ export function buildTaskRows(docs: readonly TaskDoc[]): SelectItem[] {
 
 /**
  * The board component: a `SelectList` (Enter → show the hovered task) wrapped
- * so `c` / `m` / `a` resolve create / move / assign instead — every other key
- * (arrows, enter, esc) delegates to the list. Mirrors `/agents`'s picker
- * (`jardopi-subagents/index.ts`'s `createAgentPicker`).
+ * so `c` / `e` / `m` / `a` resolve create / edit / move / assign instead —
+ * every other key (arrows, enter, esc) delegates to the list. Mirrors
+ * `/agents`'s picker (`jardopi-subagents/index.ts`'s `createAgentPicker`).
  */
 export function createTaskBoard(
   items: SelectItem[],
@@ -243,9 +248,12 @@ export function createTaskBoard(
         done({ kind: "create" });
         return;
       }
-      if (data === "m" || data === "a") {
+      if (data === "e" || data === "m" || data === "a") {
         const item = list.getSelectedItem();
-        if (item !== null) done({ kind: data === "m" ? "move" : "assign", id: item.value });
+        if (item !== null) {
+          const kind = data === "e" ? "edit" : data === "m" ? "move" : "assign";
+          done({ kind, id: item.value });
+        }
         return;
       }
       list.handleInput(data);
@@ -257,10 +265,119 @@ export function createTaskBoard(
 }
 
 /**
+ * A Convention-A anchored submenu: a bare `SelectList` of `items` mounted in
+ * place of the editor, resolving the chosen value (Esc → undefined). Used for
+ * every closed-set pick (edit field, priority, status) so the board flow never
+ * asks free text for an enumerable answer.
+ */
+async function pickValue(
+  ctx: ExtensionCommandContext,
+  items: SelectItem[],
+): Promise<string | undefined> {
+  return ctx.ui.custom<string | undefined>(
+    (_tui, _theme, _keybindings, done) => {
+      const list = new SelectList(items, BOARD_MAX_VISIBLE, getSelectListTheme(), BOARD_LAYOUT);
+      list.onSelect = (item): void => done(item.value);
+      list.onCancel = (): void => done(undefined);
+      return boardWithSeparator(list);
+    },
+    { overlay: false },
+  );
+}
+
+/** Priority picker rows — "none" clears (maps to null). */
+const PRIORITY_ITEMS: SelectItem[] = [
+  { value: "high", label: "!! high" },
+  { value: "medium", label: "! medium" },
+  { value: "low", label: "low" },
+  { value: "none", label: "none" },
+];
+
+/** The board's edit submenu — one row per editable task field. */
+const EDIT_FIELDS: SelectItem[] = [
+  { value: "title", label: "title" },
+  { value: "description", label: "description" },
+  { value: "priority", label: "priority" },
+  { value: "tags", label: "tags" },
+  { value: "status", label: "status" },
+  { value: "assignee", label: "assignee" },
+];
+
+/** Status picker rows straight from the store's configured statuses. */
+function statusItems(store: TaskStore): SelectItem[] {
+  return store.config.statuses.map((status) => ({ value: status, label: status }));
+}
+
+/**
+ * Inline-edit flow for one task (`e` on the board): a field submenu, then a
+ * picker for closed sets (priority/status) or `ctx.ui.input` for free text
+ * (title/description/tags/assignee). Esc anywhere leaves the task untouched;
+ * blank input is a no-op except the documented blank-clears cases (tags,
+ * assignee).
+ */
+async function editTask(store: TaskStore, ctx: ExtensionCommandContext, id: string): Promise<void> {
+  const field = await pickValue(ctx, EDIT_FIELDS);
+  if (field === undefined) return;
+  try {
+    const doc = readTask(store, id);
+    switch (field) {
+      case "title": {
+        const title = (await ctx.ui.input(`New title for ${id}`, doc.meta.title))?.trim();
+        if (title === undefined || title === "") return;
+        updateTask(store, id, { title });
+        break;
+      }
+      case "description": {
+        const text = (await ctx.ui.input(`Description for ${id} (replaces body)`))?.trim();
+        if (text === undefined || text === "") return;
+        updateTask(store, id, { body: `\n${text}\n` });
+        break;
+      }
+      case "priority": {
+        const priority = await pickValue(ctx, PRIORITY_ITEMS);
+        if (priority === undefined) return;
+        updateTask(store, id, { priority: priority === "none" ? null : priority });
+        break;
+      }
+      case "tags": {
+        const raw = await ctx.ui.input(
+          `Tags for ${id} (comma-separated, blank = clear)`,
+          doc.meta.tags.join(","),
+        );
+        if (raw === undefined) return;
+        const tags = raw
+          .split(",")
+          .map((tag) => tag.trim())
+          .filter((tag) => tag !== "");
+        updateTask(store, id, { tags });
+        break;
+      }
+      case "status": {
+        const status = await pickValue(ctx, statusItems(store));
+        if (status === undefined) return;
+        moveTask(store, id, status);
+        break;
+      }
+      case "assignee": {
+        const name = (await ctx.ui.input(`Assign ${id} to (blank = unassign)`))?.trim();
+        if (name === undefined) return;
+        assignTask(store, id, name === "" ? null : name);
+        break;
+      }
+      default:
+        return;
+    }
+    ctx.ui.notify(`${id} ${field} updated`, "info");
+  } catch (error) {
+    ctx.ui.notify((error as Error).message, "warning");
+  }
+}
+
+/**
  * Bare `/tasks` (interactive): open the board, loop until Esc. Enter shows a
- * task's full detail; `c`/`m`/`a` create/move/assign then refresh the rows in
- * place (re-fetching `listTasks`), matching the `/agents` board-on-enter
- * convention (`overlay:false` anchors in place of the editor).
+ * task's full detail; `c`/`e`/`m`/`a` create/edit/move/assign then refresh the
+ * rows in place (re-fetching `listTasks`), matching the `/agents`
+ * board-on-enter convention (`overlay:false` anchors in place of the editor).
  */
 async function runBoard(store: TaskStore, ctx: ExtensionCommandContext): Promise<void> {
   for (;;) {
@@ -280,19 +397,29 @@ async function runBoard(store: TaskStore, ctx: ExtensionCommandContext): Promise
       continue;
     }
     if (action.kind === "create") {
+      // Capture title + priority; Esc on the priority picker aborts the create.
       const title = (await ctx.ui.input("New task title"))?.trim();
       if (title === undefined || title === "") continue;
+      const priority = await pickValue(ctx, PRIORITY_ITEMS);
+      if (priority === undefined) continue;
       try {
-        const doc = createTask(store, { title });
+        const doc = createTask(store, {
+          title,
+          ...(priority === "none" ? {} : { priority }),
+        });
         ctx.ui.notify(`${doc.meta.id} created`, "info");
       } catch (error) {
         ctx.ui.notify((error as Error).message, "warning");
       }
       continue;
     }
+    if (action.kind === "edit") {
+      await editTask(store, ctx, action.id);
+      continue;
+    }
     if (action.kind === "move") {
-      const status = (await ctx.ui.input(`Move ${action.id} to status`))?.trim();
-      if (status === undefined || status === "") continue;
+      const status = await pickValue(ctx, statusItems(store));
+      if (status === undefined) continue;
       try {
         moveTask(store, action.id, status);
         ctx.ui.notify(`${action.id} → ${status}`, "info");
@@ -418,19 +545,20 @@ function commandParams(sub: string, args: ParsedArgs): Params {
       return { op: "reconcile" };
     default:
       throw new Error(
-        `unknown subcommand "${sub}" (list | show | create | move | assign | commit | reconcile)`,
+        `unknown subcommand "${sub}" (board | list | show | create | move | assign | commit | reconcile)`,
       );
   }
 }
 
 const USAGE =
   "markdown tasks (in-repo source if present, else per-repo ~/.pi store). " +
+  "/tasks — editable board · /tasks board — read-only Kanban · " +
   "/tasks list [-s status] [-a assignee] [-t tag] · /tasks show <id> · " +
   "/tasks create <title…> [-p prio] [-s status] [-a name] [-t tag]… [-d id]… · " +
   "/tasks move <id> <status> · /tasks assign <id> [name] · /tasks commit [-m msg] · " +
-  "/tasks reconcile · /board";
+  "/tasks reconcile";
 
-/** Render the Kanban to a plain-text block (non-TUI `/board` and headless dumps). */
+/** Render the Kanban to a plain-text block (non-TUI `/tasks board` and headless dumps). */
 function boardText(store: TaskStore): string {
   return renderKanban(buildBoard(store), 80, PLAIN_STYLE).join("\n");
 }
@@ -444,7 +572,7 @@ export default function (pi: ExtensionAPI): void {
       "per-repo store under ~/.pi). tasks op:list|show|create|move|assign|commit|reconcile. Ids " +
       "are prefix-agnostic (T-/MEM-/J-…); blocked tasks (unmet depends_on) are hidden from list. " +
       "reconcile flags tasks shipped-but-open (in git log) or diverged from the committed board. " +
-      "Use /board for the human Kanban.",
+      "Use /tasks board for the human Kanban.",
     parameters,
     async execute(_id, params, _signal, _onUpdate, ctx) {
       try {
@@ -461,29 +589,19 @@ export default function (pi: ExtensionAPI): void {
     },
   });
 
+  // Back-compat stub: /board is merged into /tasks (one command per domain).
   pi.registerCommand("board", {
-    description: "Themed Kanban of the task board: /board",
+    description: "(merged into /tasks) use /tasks — board · /tasks board — Kanban",
     handler: async (_args, ctx): Promise<void> => {
-      try {
-        const store = openStore(ctx.cwd);
-        if (ctx.mode !== "tui" || !ctx.hasUI) {
-          ctx.ui.notify(boardText(store), "info");
-          return;
-        }
-        const data = buildBoard(store);
-        await ctx.ui.custom<void>(
-          (_tui, theme, _keybindings, done) =>
-            boardWithSeparator(createTaskKanban(data, theme, () => done(undefined))),
-          { overlay: false },
-        );
-      } catch (error) {
-        ctx.ui.notify((error as Error).message, "warning");
-      }
+      ctx.ui.notify(
+        "/board merged into /tasks — /tasks opens the editable board, /tasks board the Kanban",
+        "info",
+      );
     },
   });
 
   pi.registerCommand("tasks", {
-    description: "markdown tasks: /tasks list|show|create|move|assign|commit",
+    description: "markdown tasks: /tasks board|list|show|create|move|assign|commit",
     handler: async (args, ctx): Promise<void> => {
       const tokens = args
         .trim()
@@ -492,6 +610,25 @@ export default function (pi: ExtensionAPI): void {
       const [sub, ...rest] = tokens;
       if (sub === "help") {
         ctx.ui.notify(USAGE, "info");
+        return;
+      }
+      if (sub === "board") {
+        // The read-only themed Kanban (formerly /board); plain text when headless.
+        try {
+          const store = openStore(ctx.cwd);
+          if (ctx.mode !== "tui" || !ctx.hasUI) {
+            ctx.ui.notify(boardText(store), "info");
+            return;
+          }
+          const data = buildBoard(store);
+          await ctx.ui.custom<void>(
+            (_tui, theme, _keybindings, done) =>
+              boardWithSeparator(createTaskKanban(data, theme, () => done(undefined))),
+            { overlay: false },
+          );
+        } catch (error) {
+          ctx.ui.notify((error as Error).message, "warning");
+        }
         return;
       }
       if (sub === undefined) {
