@@ -4,6 +4,7 @@
  * shared between extensions.
  */
 export * from "./board.ts";
+export * from "./bounder.ts";
 export * from "./card.ts";
 export * from "./caveman.ts";
 export * from "./context-fill.ts";
