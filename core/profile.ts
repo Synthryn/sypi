@@ -222,8 +222,31 @@ const RTK_SCHEMA = Type.Object({
   binary: Type.Optional(Type.String()),
 });
 
+const THRESHOLD_PAIR_SCHEMA = Type.Object({
+  warn: Type.Optional(Type.Number()),
+  critical: Type.Optional(Type.Number()),
+});
+
+/**
+ * Every statusline key (tempo + the enhancement pack + thresholds), declared so
+ * the editor `$schema` autocompletes them and flags a mistyped value. Used by
+ * `PROFILE_DOC_SCHEMA` only — deliberately NOT by the strict runtime
+ * `PROFILE_BODY_SCHEMA`, so a bad value degrades that key alone (the extension
+ * reads the block defensively) instead of invalidating the whole profile.
+ */
 const STATUSLINE_SCHEMA = Type.Object({
   tempo: Type.Optional(Type.Boolean()),
+  latency: Type.Optional(Type.Boolean()),
+  usageLimit: Type.Optional(Type.Boolean()),
+  contextMeter: Type.Optional(Type.Boolean()),
+  follow: Type.Optional(Type.Boolean()),
+  egress: Type.Optional(Type.Boolean()),
+  thresholds: Type.Optional(
+    Type.Object({
+      usage: Type.Optional(THRESHOLD_PAIR_SCHEMA),
+      context: Type.Optional(THRESHOLD_PAIR_SCHEMA),
+    }),
+  ),
 });
 
 const INCLEAN_SCHEMA = Type.Object({
@@ -237,12 +260,13 @@ const INCLEAN_SCHEMA = Type.Object({
  *
  * Note: the newer per-extension config blocks (verify/scratch/caveman/drift/
  * scope/playbook/notify/plan/cacheaudit/approval/sandbox/queue/osc/web/atlassian/
- * loopguard) are typed on the `Profile` interface above (the source-of-truth
- * shape) but intentionally NOT re-listed in this runtime gate: each of those
- * extensions reads its block DEFENSIVELY and coerces a mistyped value, so
- * validating them strictly here would let one bad subfield invalidate the whole
- * profile — the opposite of fault isolation. Editor-side validation belongs in a
- * generated `$schema`, not this runtime `Check`.
+ * loopguard/statusline) are typed on the `Profile` interface above (the
+ * source-of-truth shape) but intentionally NOT re-listed in this runtime gate:
+ * each of those extensions reads its block DEFENSIVELY and coerces a mistyped
+ * value, so validating them strictly here would let one bad subfield invalidate
+ * the whole profile — the opposite of fault isolation (a `statusline` typo used
+ * to zero the whole profile, theme included). Editor-side validation belongs in
+ * a generated `$schema`, not this runtime `Check`.
  */
 const PROFILE_BODY_SCHEMA = Type.Object({
   extensions: Type.Optional(GATE_SCHEMA),
@@ -258,7 +282,6 @@ const PROFILE_BODY_SCHEMA = Type.Object({
   compaction: Type.Optional(COMPACTION_SCHEMA),
   memory: Type.Optional(MEMORY_SCHEMA),
   rtk: Type.Optional(RTK_SCHEMA),
-  statusline: Type.Optional(STATUSLINE_SCHEMA),
   inclean: Type.Optional(INCLEAN_SCHEMA),
   cacheAttribution: Type.Optional(Type.Boolean()),
 });

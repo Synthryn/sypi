@@ -130,9 +130,10 @@ export interface TpsTracker {
  * clock since the message's request-start timestamp — averaged over thinking
  * time and long tool waits, so it read 1-2 tok/s during real work. This tracker
  * keeps (time, cumulative output) samples and reports the delta over the last
- * `windowMs`, i.e. how fast text streams NOW; with no fresh sample inside the
- * window it returns undefined so the HUD hides the rate (idle decay). Time is
- * always injected — no host clock here, so tests never sleep.
+ * `windowMs` measured against NOW, i.e. how fast text streams NOW; when
+ * streaming pauses the rate decays (the denominator keeps growing) and once no
+ * sample is left inside the window it returns undefined so the HUD hides the
+ * rate. Time is always injected — no host clock here, so tests never sleep.
  */
 export function createTpsTracker(windowMs: number = TPS_WINDOW_MS): TpsTracker {
   let samples: TpsSample[] = [];
@@ -161,7 +162,10 @@ export function createTpsTracker(windowMs: number = TPS_WINDOW_MS): TpsTracker {
       const first = samples[0];
       const last = samples[samples.length - 1];
       if (first === undefined || last === undefined || first === last) return undefined;
-      const seconds = (last.at - first.at) / 1000;
+      // Denominator runs to NOW, not the last sample: when streaming pauses the
+      // rate visibly decays toward zero instead of freezing at the last delta
+      // (samples older than the window still prune off, so it ends undefined).
+      const seconds = (Math.max(now, last.at) - first.at) / 1000;
       if (seconds <= 0) return undefined;
       return (last.output - first.output) / seconds;
     },
