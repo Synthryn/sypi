@@ -111,7 +111,16 @@ import {
 import { closeTicket, collisionReport, renderCollisionReport } from "./tasks.ts";
 import { registerUltracode } from "./ultracode.ts";
 import { type ChildAccount, parseUsageLine, UsageAccountant, type UsageReporter } from "./usage.ts";
-import { hasActive, hasRecentFinished, renderWidget } from "./widget.ts";
+import {
+  type AgentSettingsInput,
+  agentSettingsSummary,
+  type AgentSource,
+  type Fg,
+  hasActive,
+  hasRecentFinished,
+  renderAgentSettings,
+  renderWidget,
+} from "./widget.ts";
 
 /**
  * The live-UI seams a manager needs to service a child's channel, built
@@ -882,6 +891,57 @@ const PICKER_LAYOUT: SelectListLayoutOptions = {
 /** One-line key hint shown under the list. */
 export const PICKER_HINT = "enter use · b task · e edit · esc close";
 
+/** Dim separator width above the `/agents` board settings pane (matches the drill-in). */
+const SETTINGS_SEP_WIDTH = 48;
+
+/**
+ * Prompt-source scope of a roster name (the settings view's `source` field): a
+ * project `.pi/agents/<name>.md` override wins → "project"; a built-in roster
+ * role id → "built-in"; anything else (a user-added def under `rosterDir()`) →
+ * "user". Mirrors the layered load's precedence for the top-most scope.
+ */
+export function agentSource(cwd: string, name: string): AgentSource {
+  if (existsSync(join(projectAgentsDir(cwd), `${name}.md`))) return "project";
+  return isRoleId(name) ? "built-in" : "user";
+}
+
+/**
+ * Resolve a def's `provider/model` ref against the live registry to a settings
+ * status word: "" when it inherits (no ref), "alias" for a bare build-time alias
+ * (no provider prefix), else "ready" (found + authed), "no auth" (found,
+ * unauthed), or "unresolved" (not in the registry).
+ */
+function modelStatusFor(registry: ExtensionContext["modelRegistry"], ref: string): string {
+  if (ref === "") return "";
+  const slash = ref.indexOf("/");
+  if (slash <= 0) return "alias";
+  const model = registry.find(ref.slice(0, slash), ref.slice(slash + 1));
+  if (model === undefined) return "unresolved";
+  return registry.hasConfiguredAuth(model) ? "ready" : "no auth";
+}
+
+/**
+ * Resolve one def's settings inputs from the live seams — the effective tool
+ * allowlist for the active profile (`allowedToolsFor`), any tools absent from
+ * the live registry ∪ builtins (`getAllTools`), the prompt source, and the
+ * model's registry status — feeding the pure `renderAgentSettings` renderer.
+ */
+function settingsInputFor(
+  pi: ExtensionAPI,
+  ctx: ExtensionContext,
+  def: AgentDef,
+): AgentSettingsInput {
+  const tools = allowedToolsFor(def, activeProfile(ctx.cwd));
+  const known = knownToolSet(pi);
+  return {
+    source: agentSource(ctx.cwd, def.name),
+    tools,
+    unknownTools: known === undefined ? [] : tools.filter((tool) => !known.has(tool)),
+    modelRef: def.model ?? "",
+    modelStatus: modelStatusFor(ctx.modelRegistry, def.model ?? ""),
+  };
+}
+
 /**
  * Picker rows from the active roster: value = agent name, subtitle = the def's
  * description + its resolved model, the current `active` agent marked `*`.
@@ -901,12 +961,15 @@ export function buildAgentRows(cwd: string, active: string = DEFAULT_AGENT): Sel
 /**
  * The picker component: a `SelectList` (Enter → `use`, Esc → cancel) wrapped so
  * `b` / `e` on the hovered row resolve `task` / `edit` instead — every other key
- * (arrows, enter, esc) delegates to the list. A key-hint footer trails the rows.
+ * (arrows, enter, esc) delegates to the list. The hovered row's pre-rendered
+ * settings block (`details`, keyed by agent name — already fg-painted with its
+ * own leading separator) shows below the list, and a key-hint footer trails.
  */
 export function createAgentPicker(
   items: SelectItem[],
   listTheme: SelectListTheme,
   done: (result: AgentAction | undefined) => void,
+  details?: ReadonlyMap<string, readonly string[]>,
 ): Component {
   const list = new SelectList(items, PICKER_MAX_VISIBLE, listTheme, PICKER_LAYOUT);
   list.onSelect = (item): void => {
@@ -917,7 +980,12 @@ export function createAgentPicker(
   };
   return {
     render(width: number): string[] {
-      return clampLines([...list.render(width), PICKER_HINT], width);
+      const lines = [...list.render(width)];
+      const selected = list.getSelectedItem();
+      const block = selected === null ? undefined : details?.get(selected.value);
+      if (block !== undefined && block.length > 0) lines.push(...block);
+      lines.push(PICKER_HINT);
+      return clampLines(lines, width);
     },
     handleInput(data: string): void {
       if (data === "b" || data === "e") {
@@ -1813,10 +1881,25 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
       }
       const rows = buildAgentRows(ctx.cwd, activeAgent);
       // `overlay:false` anchors the picker in place of the editor,
-      // like native `/model`, instead of a centered floating pane.
+      // like native `/model`, instead of a centered floating pane. The hovered
+      // row also drills into a settings pane (model · tools · effort · source),
+      // pre-rendered once on mount from the merged defs + live registries.
       const action = await ctx.ui.custom<AgentAction | undefined>(
-        (_tui, _theme, _keybindings, done) =>
-          boardWithSeparator(createAgentPicker(rows, getSelectListTheme(), done)),
+        (_tui, theme, _keybindings, done) => {
+          const defs = loadAllDefs(ctx.cwd);
+          const fg: Fg = (color, text) => theme.fg(color, text);
+          const sep = fg("dim", "─".repeat(SETTINGS_SEP_WIDTH));
+          const details = new Map<string, readonly string[]>();
+          for (const row of rows) {
+            const def = defs.get(row.value);
+            if (def === undefined) continue;
+            details.set(row.value, [
+              sep,
+              ...renderAgentSettings(def, settingsInputFor(pi, ctx, def), fg),
+            ]);
+          }
+          return boardWithSeparator(createAgentPicker(rows, getSelectListTheme(), done, details));
+        },
         { overlay: false },
       );
       if (action === undefined) return;
@@ -1857,6 +1940,14 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
       ctx.ui.notify("no subagents this session", "info");
       return;
     }
+    // Resolve each roster def's settings once on open, so the hovered agent's
+    // one-line summary (model · effort · tools · source) rides under its detail
+    // without re-reading files on every poll tick.
+    const defs = loadAllDefs(ctx.cwd);
+    const summaries = new Map<string, string>();
+    for (const [name, def] of defs) {
+      summaries.set(name, agentSettingsSummary(def, settingsInputFor(pi, ctx, def)));
+    }
     await ctx.ui.custom<undefined>(
       (tui, theme, _keybindings, done) =>
         boardWithSeparator(
@@ -1865,6 +1956,7 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
             status: (id) => manager.status(id),
             now: () => Date.now(),
             cancel: (id) => manager.cancel(id),
+            settings: (name) => summaries.get(name),
             fg: (color, text) => theme.fg(color, text),
             listTheme: getSelectListTheme(),
             requestRender: () => {

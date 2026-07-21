@@ -12,10 +12,92 @@
  * whatever theme is active instead of hardcoding hue.
  */
 import type { ThemeColor } from "@earendil-works/pi-coding-agent";
+import type { AgentDef } from "./agentdefs.ts";
 import type { AgentRecord, AgentStatus } from "./manager.ts";
 
 /** Paint one theme token onto text (real: `theme.fg`; test: a marker fn). */
 export type Fg = (color: ThemeColor, text: string) => string;
+
+/** Where a roster agent's def is loaded from — the "prompt source" of the
+ *  settings view: a repo built-in role, a user-added def, or a project override. */
+export type AgentSource = "built-in" | "user" | "project";
+
+/**
+ * A def's settings pre-resolved against the live registries by the caller (the
+ * model registry + tool registry live where `pi`/`ctx` are in scope), so the
+ * renderers below stay pure. `renderAgentSettings` paints the four-line board
+ * pane; `agentSettingsSummary` condenses the same facts to one monitor row.
+ */
+export interface AgentSettingsInput {
+  /** Prompt-source scope of the def. */
+  source: AgentSource;
+  /** The effective tool allowlist for the active profile (`allowedToolsFor`). */
+  tools: readonly string[];
+  /** Declared tools absent from the live registry ∪ builtins; empty when the
+   *  known set is unreadable (the existence check is then skipped, never guessed). */
+  unknownTools: readonly string[];
+  /** The def's `provider/model` ref, "" when it inherits the session model. */
+  modelRef: string;
+  /** Model resolution word: "ready" | "no auth" | "unresolved" | "alias" | "". */
+  modelStatus: string;
+}
+
+/** Tool names shown in full before the remainder collapses to a `+N` tally. */
+const SETTINGS_TOOL_NAMES = 6;
+/** Label column width so the four settings rows align (longest label = "source"). */
+const SETTINGS_LABEL_WIDTH = 6;
+
+/** One dim `label   value` settings row. */
+function settingsRow(label: string, value: string, fg: Fg): string {
+  return fg("dim", `${label.padEnd(SETTINGS_LABEL_WIDTH)} ${value}`);
+}
+
+/** A tool allowlist as one row: the first names, then `+N` for the rest. */
+export function formatToolList(tools: readonly string[]): string {
+  if (tools.length === 0) return "(none)";
+  const shown = tools.slice(0, SETTINGS_TOOL_NAMES).join(", ");
+  const extra = tools.length - SETTINGS_TOOL_NAMES;
+  return extra > 0 ? `${shown} +${extra}` : shown;
+}
+
+/** The `model` row's value: the ref plus its resolution word, or `(inherit)`. */
+function modelValue(input: AgentSettingsInput): string {
+  if (input.modelRef === "") return "(inherit)";
+  return input.modelStatus === "" ? input.modelRef : `${input.modelRef} · ${input.modelStatus}`;
+}
+
+/**
+ * The four-line per-agent settings block for the `/agents` board detail pane —
+ * model, tools, effort, prompt source. Pure + an injected `fg`, so it tests via
+ * a marker fn without a real Theme; the caller adds any separator/width-clamp.
+ */
+export function renderAgentSettings(def: AgentDef, input: AgentSettingsInput, fg: Fg): string[] {
+  const tools =
+    input.unknownTools.length === 0
+      ? formatToolList(input.tools)
+      : `${formatToolList(input.tools)} · unknown: ${input.unknownTools.join(", ")}`;
+  return [
+    settingsRow("model", modelValue(input), fg),
+    settingsRow("tools", tools, fg),
+    settingsRow("effort", def.effort ?? "(default)", fg),
+    settingsRow("source", input.source, fg),
+  ];
+}
+
+/**
+ * The same settings condensed to one plain row for the live-monitor detail
+ * panel (`model … · effort … · N tools · source`). Returns unpainted text; the
+ * monitor wraps it in its own dim token.
+ */
+export function agentSettingsSummary(def: AgentDef, input: AgentSettingsInput): string {
+  const model = input.modelRef === "" ? "model (inherit)" : `model ${input.modelRef}`;
+  return [
+    model,
+    `effort ${def.effort ?? "default"}`,
+    `${input.tools.length} tools`,
+    input.source,
+  ].join(" · ");
+}
 
 /** Nerd Font (nf-fa) status glyph — PUA, renders in the font the statusline uses. */
 const STATUS_GLYPH: Record<AgentStatus, string> = {

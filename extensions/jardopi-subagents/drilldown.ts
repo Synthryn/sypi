@@ -151,10 +151,17 @@ export function extractAssistantText(line: string): string | undefined {
 
 /**
  * The detail panel for one agent: a coloured status head (glyph · name · label ·
- * elapsed), the task, then the last {@link DETAIL_TAIL_ROWS} activity lines. Pure
- * + injected `fg`, so it tests via a marker fn without a real Theme.
+ * elapsed), the task, an optional one-line settings summary (model · effort ·
+ * tools · source, when the caller resolves one), then the last
+ * {@link DETAIL_TAIL_ROWS} activity lines. Pure + injected `fg`, so it tests via
+ * a marker fn without a real Theme.
  */
-export function renderAgentDetail(record: AgentRecord, now: number, fg: Fg): string[] {
+export function renderAgentDetail(
+  record: AgentRecord,
+  now: number,
+  fg: Fg,
+  settings?: string,
+): string[] {
   const color = statusColor(record.status);
   const meta = fg(
     "dim",
@@ -164,6 +171,7 @@ export function renderAgentDetail(record: AgentRecord, now: number, fg: Fg): str
     `${fg(color, statusGlyph(record.status))} ${fg(color, record.name)}  ${meta}`,
     fg("dim", `task  ${collapse(record.task)}`),
   ];
+  if (settings !== undefined && settings !== "") lines.push(fg("dim", settings));
   const tail = record.tail ?? [];
   if (tail.length === 0) {
     lines.push(fg("dim", "(no activity yet)"));
@@ -212,6 +220,9 @@ export interface DrilldownDeps {
   now: () => number;
   /** Abort a running agent (manager.cancel). */
   cancel: (id: string) => void;
+  /** One-line settings summary for an agent by NAME (model · effort · tools ·
+   *  source), resolved by the caller from the roster; absent ⇒ no settings row. */
+  settings?: (name: string) => string | undefined;
   fg: Fg;
   listTheme: SelectListTheme;
   /** Re-render the overlay (tui.requestRender). */
@@ -271,7 +282,7 @@ export function createDrilldown(deps: DrilldownDeps): Component & { dispose(): v
       const detail =
         record === undefined
           ? [deps.fg("dim", "no agent selected")]
-          : renderAgentDetail(record, deps.now(), deps.fg);
+          : renderAgentDetail(record, deps.now(), deps.fg, deps.settings?.(record.name));
       const sep = deps.fg("dim", "─".repeat(Math.min(Math.max(1, width), DRILL_SEP_WIDTH)));
       return clampLines([...list.render(width), sep, ...detail, deps.fg("dim", DRILL_HINT)], width);
     },

@@ -1,6 +1,17 @@
 import { describe, expect, it } from "vitest";
+import type { AgentDef } from "./agentdefs.ts";
 import type { AgentRecord } from "./manager.ts";
-import { type Fg, formatElapsed, hasActive, hasRecentFinished, renderWidget } from "./widget.ts";
+import {
+  type AgentSettingsInput,
+  agentSettingsSummary,
+  type Fg,
+  formatElapsed,
+  formatToolList,
+  hasActive,
+  hasRecentFinished,
+  renderAgentSettings,
+  renderWidget,
+} from "./widget.ts";
 
 /** Marker style: «token:text» so assertions can see exactly what was painted. */
 const fg: Fg = (color, text) => `«${color}:${text}»`;
@@ -201,5 +212,79 @@ describe("hasRecentFinished", () => {
     expect(hasRecentFinished([rec({ status: "done", finishedAt: 0 })], 100_000)).toBe(false);
     expect(hasRecentFinished([rec({ status: "running" })], 10_000)).toBe(false);
     expect(hasRecentFinished([rec({ status: "done" })], 10_000)).toBe(false); // no finishedAt
+  });
+});
+
+const settingsInput = (over: Partial<AgentSettingsInput> = {}): AgentSettingsInput => ({
+  source: "built-in",
+  tools: ["read", "grep", "edit"],
+  unknownTools: [],
+  modelRef: "anthropic/claude-sonnet-5",
+  modelStatus: "ready",
+  ...over,
+});
+
+const def = (over: Partial<AgentDef> = {}): AgentDef => ({
+  name: "reviewer",
+  description: "d",
+  prompt: "p",
+  ...over,
+});
+
+describe("formatToolList", () => {
+  it("joins names and collapses the overflow to +N", () => {
+    expect(formatToolList([])).toBe("(none)");
+    expect(formatToolList(["read", "grep"])).toBe("read, grep");
+    expect(formatToolList(["a", "b", "c", "d", "e", "f", "g", "h"])).toBe("a, b, c, d, e, f +2");
+  });
+});
+
+describe("renderAgentSettings", () => {
+  it("renders model, tools, effort, and source rows", () => {
+    const lines = renderAgentSettings(def({ effort: "high" }), settingsInput(), fg).map(untag);
+    expect(lines).toHaveLength(4);
+    expect(lines[0]).toBe("model  anthropic/claude-sonnet-5 · ready");
+    expect(lines[1]).toBe("tools  read, grep, edit");
+    expect(lines[2]).toBe("effort high");
+    expect(lines[3]).toBe("source built-in");
+  });
+
+  it("shows (inherit) with no ref and (default) with no effort", () => {
+    const lines = renderAgentSettings(
+      def(),
+      settingsInput({ modelRef: "", modelStatus: "" }),
+      fg,
+    ).map(untag);
+    expect(lines[0]).toBe("model  (inherit)");
+    expect(lines[2]).toBe("effort (default)");
+  });
+
+  it("flags tools missing from the live registry", () => {
+    const lines = renderAgentSettings(
+      def(),
+      settingsInput({ tools: ["read", "bogus"], unknownTools: ["bogus"] }),
+      fg,
+    ).map(untag);
+    expect(lines[1]).toBe("tools  read, bogus · unknown: bogus");
+  });
+
+  it("paints every row with the dim token", () => {
+    for (const line of renderAgentSettings(def({ effort: "low" }), settingsInput(), fg)) {
+      expect(line).toContain("«dim:");
+    }
+  });
+});
+
+describe("agentSettingsSummary", () => {
+  it("condenses model, effort, tool count, and source to one row", () => {
+    expect(agentSettingsSummary(def({ effort: "high" }), settingsInput())).toBe(
+      "model anthropic/claude-sonnet-5 · effort high · 3 tools · built-in",
+    );
+  });
+
+  it("uses inherit/default fallbacks", () => {
+    expect(
+      agentSettingsSummary(def(), settingsInput({ modelRef: "", tools: [], source: "user" })),
+    ).toBe("model (inherit) · effort default · 0 tools · user");
   });
 });
