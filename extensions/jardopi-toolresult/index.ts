@@ -57,6 +57,10 @@ export default function (pi: ExtensionAPI): void {
 
   // The one seam: condense each tool_result, stashing anything lossy first.
   pi.on("tool_result", (event) => {
+    // An `unfold` result IS a restored original by definition — condensing it
+    // would immediately re-shorten what the model just asked to get back (an
+    // oversized original re-collapses to a fresh stub). Exempt it entirely.
+    if (event.toolName === "unfold") return undefined;
     const textParts: string[] = [];
     for (const item of event.content) {
       if (item.type === "text") textParts.push(item.text);

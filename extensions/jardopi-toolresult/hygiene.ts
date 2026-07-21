@@ -48,6 +48,12 @@ const SEARCH_LINE = /^([^:\n]+):/;
  * grep/search → filenames + per-file counts. Only fires on oversized `grep`
  * results whose lines are predominantly `path:…` shaped; otherwise it defers to
  * `oversizedDump` rather than risk mangling non-search output.
+ *
+ * The leading "N matches across M files:" summary line is a CONTENT CONTRACT
+ * with jardopi-tools' grep card: the card cannot import this extension (L1),
+ * so it re-parses that line to recover its match/file counts after the raw
+ * `path:line:` lines are gone. Change the format only in lockstep with
+ * jardopi-tools' `grepCounts`.
  */
 export const searchCondense: Transform = {
   name: "search-condense",
