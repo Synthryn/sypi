@@ -60,6 +60,7 @@ import {
   type LocalEmbedderOptions,
   resolveEmbedder,
 } from "./embed.ts";
+import { sanitizeForInjection } from "./scan.ts";
 import { HYBRID_FLOOR, MMR_LAMBDA, rankHybrid } from "./score.ts";
 import {
   GLOBAL_NAMESPACE,
@@ -591,7 +592,10 @@ export function registerMemory(
         if (params.query === undefined || params.query.trim() === "") {
           return fail("op:search requires a query");
         }
-        const hits = await opSearch(deps, ctx.cwd, params.query, params.k ?? 5);
+        // Search results enter model context too — scan them like an injection.
+        const hits = sanitizeForInjection(
+          await opSearch(deps, ctx.cwd, params.query, params.k ?? 5),
+        );
         const body =
           hits.length === 0
             ? "no matching notes"
@@ -683,9 +687,15 @@ export function registerMemory(
       const deps = await getDeps();
       const hits = await retrieve(deps, ctx.cwd, query, RETRIEVE_K);
       if (hits.length === 0) return undefined;
+      // Injection-time prompt-injection scan (scan.ts): a poisoned note becomes
+      // a [BLOCKED: <class>] placeholder here; the on-disk store is untouched.
       return {
         messages: [
-          { role: "user", content: formatInjection(hits), timestamp: Date.now() },
+          {
+            role: "user",
+            content: formatInjection(sanitizeForInjection(hits)),
+            timestamp: Date.now(),
+          },
           ...event.messages,
         ],
       };
@@ -711,7 +721,7 @@ export function registerMemory(
       if (hits.length === 0) return;
       pi.sendMessage({
         customType: RESEARCH_TYPE,
-        content: formatInjection(hits),
+        content: formatInjection(sanitizeForInjection(hits)),
         display: false,
         details: undefined,
       });
