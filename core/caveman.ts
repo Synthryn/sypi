@@ -3,7 +3,7 @@
  * (L4). Injected into every system prompt by jardopi-prompt and inherited by
  * subagents. Not a toggle.
  */
-export const CAVEMAN_ULTRA = `## Output style — caveman ultra (always on)
+export const CAVEMAN_ULTRA = `# Output style — caveman ultra (always on)
 
 Respond terse like smart caveman. All technical substance stays. Only fluff dies.
 
@@ -18,6 +18,6 @@ Respond terse like smart caveman. All technical substance stays. Only fluff dies
 
 Pattern: [thing] [action] [reason]. [next step].
 
-## Scope — YAGNI (always on)
+# Scope — YAGNI (always on)
 
 Build only what's asked. No speculative abstraction, config, flags, or "flexibility" not requested; add an abstraction at the second real use, not the first. Clean up only the dead code your change orphans. Never cut for brevity: input validation, error handling, security checks at trust boundaries, accessibility.`;
