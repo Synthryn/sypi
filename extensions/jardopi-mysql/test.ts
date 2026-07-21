@@ -69,6 +69,15 @@ import jardopiMysql, {
   UNLOCK,
 } from "./index.ts";
 import type { ImportedConnection } from "./import.ts";
+import {
+  describeCall,
+  opOf,
+  renderCallLine,
+  renderResultCard,
+  resultText,
+  summarize,
+  type Fg,
+} from "./render.ts";
 import type { TunnelAuth } from "./tunnel.ts";
 import { hostKeyStatus, splitSshHost } from "./tunnel.ts";
 import {
@@ -1566,6 +1575,109 @@ describe("tool cost-budget gate", () => {
     expect(r.isError).toBeFalsy();
     expect(r.content?.[0]?.text).toContain("EXPLAIN ANALYZE");
     expect(ran).toEqual(["EXPLAIN ANALYZE SELECT * FROM orders"]);
+  });
+});
+
+/** Identity colouring: strip theme escapes so assertions see plain text. */
+const cardFg: Fg = (_color, text) => text;
+
+describe("result card (compact bordered rendering, T-291)", () => {
+  it("the tool self-frames its result (renderShell + renderCall + renderResult wired)", () => {
+    const h = setup();
+    const tool = h.tools.get("mysql") as unknown as Record<string, unknown>;
+    expect(tool).toBeDefined();
+    expect(tool["renderShell"]).toBe("self");
+    expect(typeof tool["renderCall"]).toBe("function");
+    expect(typeof tool["renderResult"]).toBe("function");
+  });
+
+  it("opOf / describeCall / resultText read the call + result shape", () => {
+    expect(opOf({ op: "query" })).toBe("query");
+    expect(opOf(null)).toBe("");
+    expect(describeCall({ op: "query", conn: "dev-cdphp", sql: "SELECT 1\n  FROM dual" })).toBe(
+      "dev-cdphp · SELECT 1 FROM dual",
+    );
+    expect(describeCall({ op: "schema", conn: "dev-cdphp", table: "orders" })).toBe(
+      "dev-cdphp · orders",
+    );
+    expect(describeCall({ op: "connections" })).toBe("");
+    expect(resultText([{ type: "text", text: "hi" }])).toBe("hi");
+    expect(resultText([{ type: "image" }])).toBe("");
+  });
+
+  it("summarize counts rows / connections / allowlisted tables / lines", () => {
+    expect(summarize("query", JSON.stringify({ fields: [], rowCount: 2, rows: [{}, {}] }))).toBe(
+      "2 rows",
+    );
+    expect(summarize("query", JSON.stringify({ fields: [], rowCount: 1, rows: [{}] }))).toBe(
+      "1 row",
+    );
+    expect(summarize("connections", JSON.stringify([{ name: "dev-a" }]))).toBe("1 connection");
+    expect(summarize("schema", JSON.stringify({ allowlistedTables: ["orders"] }))).toBe(
+      "1 allowlisted table",
+    );
+    expect(summarize("explain", "-> Table scan\n-> Filter")).toBe("2 lines");
+  });
+
+  it("collapsed card carries the count in the header, never the rows", () => {
+    const body = JSON.stringify(
+      { fields: ["id"], rowCount: 2, rows: [{ id: "AAA" }, { id: "BBB" }] },
+      null,
+      2,
+    );
+    const card = renderResultCard(
+      { op: "query", text: body, isError: false, expanded: false },
+      "dev-cdphp",
+      120,
+      cardFg,
+    ).join("\n");
+    expect(card).toContain("mysql");
+    expect(card).toContain("query");
+    expect(card).toContain("2 rows");
+    expect(card).toContain("dev-cdphp");
+    expect(card).not.toContain("AAA"); // payload stays behind ctrl+o
+    expect(card).toContain("ctrl+o for full output");
+  });
+
+  it("expanded card shows the full payload, no hint", () => {
+    const body = JSON.stringify(
+      { fields: ["id"], rowCount: 2, rows: [{ id: "AAA" }, { id: "BBB" }] },
+      null,
+      2,
+    );
+    const card = renderResultCard(
+      { op: "query", text: body, isError: false, expanded: true },
+      "dev-cdphp",
+      120,
+      cardFg,
+    ).join("\n");
+    expect(card).toContain("AAA");
+    expect(card).toContain("BBB");
+    expect(card).not.toContain("ctrl+o for full output");
+  });
+
+  it("error card keeps the refusal line visible while collapsed", () => {
+    const card = renderResultCard(
+      {
+        op: "query",
+        text: "Refused: DELETE is not read-only",
+        isError: true,
+        expanded: false,
+      },
+      "dev-cdphp",
+      120,
+      cardFg,
+    ).join("\n");
+    expect(card).toContain("query");
+    expect(card).toContain("Refused: DELETE is not read-only");
+  });
+
+  it("in-flight line shows the op + target while a call runs", () => {
+    const line = renderCallLine("query", "dev-cdphp · SELECT 1", cardFg);
+    expect(line).toContain("mysql");
+    expect(line).toContain("query");
+    expect(line).toContain("dev-cdphp · SELECT 1");
+    expect(line).toContain("…");
   });
 });
 
