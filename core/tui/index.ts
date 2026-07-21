@@ -7,6 +7,8 @@
  * `sliceByColumn` is re-exported alongside width.ts' visibleWidth /
  * truncateToWidth so component code never hand-measures columns.
  */
+export * from "./card.ts";
+export * from "./collapsible.ts";
 export * from "./component.ts";
 export * from "./layout.ts";
 export * from "./span.ts";

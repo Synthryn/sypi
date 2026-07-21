@@ -16,7 +16,7 @@
  */
 import type { ThemeColor } from "@earendil-works/pi-coding-agent";
 import type { Component } from "@earendil-works/pi-tui";
-import { clampLines, truncateToWidth, visibleWidth } from "./width.ts";
+import { clampLines } from "./width.ts";
 
 /** A theme colouring function — `theme.fg`, or a test double. */
 export type Fg = (color: ThemeColor, text: string) => string;
@@ -24,35 +24,10 @@ export type Fg = (color: ThemeColor, text: string) => string;
 /** Standard footer hint shown while collapsed with more payload behind ctrl+o. */
 export const EXPAND_HINT = "ctrl+o for full output";
 
-/**
- * omp-style rounded card. `header` and `body` arrive pre-coloured; borders and
- * the optional footer `hint` render dim. Every line is built to exactly
- * `width` columns — the hint drops and the header truncates when width runs
- * out — so a border can never wrap.
- */
-export function frameCard(
-  header: string,
-  body: readonly string[],
-  hint: string | undefined,
-  width: number,
-  fg: Fg,
-): string[] {
-  const shownHeader = truncateToWidth(header, Math.max(1, width - 6), "…");
-  const topFill = Math.max(0, width - 5 - visibleWidth(shownHeader));
-  const lines = [`${fg("dim", "╭─ ")}${shownHeader} ${fg("dim", `${"─".repeat(topFill)}╮`)}`];
-  const inner = Math.max(1, width - 4);
-  for (const raw of body) {
-    const shown = visibleWidth(raw) <= inner ? raw : truncateToWidth(raw, inner, "…");
-    const pad = " ".repeat(Math.max(0, inner - visibleWidth(shown)));
-    lines.push(`${fg("dim", "│ ")}${shown}${pad}${fg("dim", " │")}`);
-  }
-  if (hint !== undefined && visibleWidth(hint) <= width - 6) {
-    lines.push(fg("dim", `╰─ ${hint} ${"─".repeat(width - 5 - visibleWidth(hint))}╯`));
-  } else {
-    lines.push(fg("dim", `╰${"─".repeat(Math.max(0, width - 2))}╯`));
-  }
-  return lines;
-}
+// `frameCard` moved to the primitives tier (`tui/card.ts`) under T-336; this
+// re-export keeps the existing card consumers (ask, mysql, …) importing from
+// core/card.ts unchanged. Migrating them to `card()` is T-340's job.
+export { frameCard } from "./tui/card.ts";
 
 /** Wrap a width→lines builder in a width-clamped, cached component. */
 export function linesComponent(build: (width: number) => string[]): Component {

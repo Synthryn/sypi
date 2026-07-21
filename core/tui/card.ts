@@ -1,0 +1,128 @@
+/**
+ * jardopi-core/tui/card — the titled/bordered card surface (components tier,
+ * T-336).
+ *
+ * The omp-style rounded frame every tool result and board panel renders inside:
+ *
+ *     ╭─ <title> ───────────────────── <status> ─╮
+ *     │ <body line>                               │
+ *     ╰─ <hint> ─────────────────────────────────╯
+ *
+ * Two entry points share one geometry. `frameCard` is the pure builder promoted
+ * out of core/card.ts (its call sites pass a pre-composed header string and
+ * pre-coloured body); it stays here so those consumers keep working while T-340
+ * migrates them. `card` is the structured component: it takes a `StyledText`
+ * title, an optional right-aligned `status` marker, `StyledText` body lines, and
+ * a footer `hint`, then paints them reset-safe through `renderSpans` and fills
+ * the borders to exactly `width` columns. Both floor at pathological widths —
+ * the status drops, then the hint drops, then the title truncates — so a border
+ * can never wrap and crash the renderer.
+ */
+import type { Fg } from "../card.ts";
+import { truncateToWidth, visibleWidth } from "../width.ts";
+import type { LineBuilder } from "./layout.ts";
+import { renderSpans, span, type StyledText, styledWidth } from "./span.ts";
+
+/**
+ * omp-style rounded card. `header` and `body` arrive pre-coloured; borders and
+ * the optional footer `hint` render dim. Every line is built to exactly
+ * `width` columns — the hint drops and the header truncates when width runs
+ * out — so a border can never wrap.
+ */
+export function frameCard(
+  header: string,
+  body: readonly string[],
+  hint: string | undefined,
+  width: number,
+  fg: Fg,
+): string[] {
+  const shownHeader = truncateToWidth(header, Math.max(1, width - 6), "…");
+  const topFill = Math.max(0, width - 5 - visibleWidth(shownHeader));
+  const lines = [`${fg("dim", "╭─ ")}${shownHeader} ${fg("dim", `${"─".repeat(topFill)}╮`)}`];
+  const inner = Math.max(1, width - 4);
+  for (const raw of body) {
+    const shown = visibleWidth(raw) <= inner ? raw : truncateToWidth(raw, inner, "…");
+    const pad = " ".repeat(Math.max(0, inner - visibleWidth(shown)));
+    lines.push(`${fg("dim", "│ ")}${shown}${pad}${fg("dim", " │")}`);
+  }
+  if (hint !== undefined && visibleWidth(hint) <= width - 6) {
+    lines.push(fg("dim", `╰─ ${hint} ${"─".repeat(width - 5 - visibleWidth(hint))}╯`));
+  } else {
+    lines.push(fg("dim", `╰${"─".repeat(Math.max(0, width - 2))}╯`));
+  }
+  return lines;
+}
+
+/** A structured card: styled title, optional status marker, body, footer hint. */
+export interface CardSpec {
+  /** Header title, painted left. */
+  readonly title: StyledText;
+  /** Optional status marker, right-aligned on the header rule (drops if it won't fit). */
+  readonly status?: StyledText;
+  /** Body lines between the borders (each truncates to the inner width). */
+  readonly body?: readonly StyledText[];
+  /** Footer hint on the bottom rule (drops when width runs out). */
+  readonly hint?: string;
+  /** Theme colouring function (`theme.fg`, or a test double). */
+  readonly fg: Fg;
+}
+
+/** Build the top border, placing `status` right-aligned when it fits. */
+function buildTop(spec: CardSpec, width: number): string {
+  const { fg, title, status } = spec;
+  if (status !== undefined) {
+    const titleW = styledWidth(title);
+    const statusW = styledWidth(status);
+    // chrome: "╭─ " (3) + " " before fill + " " after fill + " ─╮" (3) = 8.
+    const fill = width - 8 - titleW - statusW;
+    if (fill >= 1) {
+      return renderSpans(
+        [
+          span("dim", "╭─ "),
+          title,
+          span("dim", ` ${"─".repeat(fill)} `),
+          status,
+          span("dim", " ─╮"),
+        ],
+        fg,
+      );
+    }
+    // Not enough room for a status marker — fall through to a title-only rule.
+  }
+  const rendered = renderSpans(title, fg);
+  const maxTitle = Math.max(1, width - 6);
+  const shown =
+    styledWidth(title) <= maxTitle ? rendered : truncateToWidth(rendered, maxTitle, "…");
+  const topFill = Math.max(0, width - 5 - visibleWidth(shown));
+  return `${fg("dim", "╭─ ")}${shown} ${fg("dim", `${"─".repeat(topFill)}╮`)}`;
+}
+
+/** Render a structured card to exactly `width` columns. */
+function buildCard(spec: CardSpec, width: number): string[] {
+  const { fg } = spec;
+  const w = Math.max(2, width);
+  const lines = [buildTop(spec, w)];
+  const inner = Math.max(1, w - 4);
+  for (const raw of spec.body ?? []) {
+    const rendered = renderSpans(raw, fg);
+    const shown = styledWidth(raw) <= inner ? rendered : truncateToWidth(rendered, inner, "…");
+    const pad = " ".repeat(Math.max(0, inner - visibleWidth(shown)));
+    lines.push(`${fg("dim", "│ ")}${shown}${pad}${fg("dim", " │")}`);
+  }
+  const { hint } = spec;
+  if (hint !== undefined && visibleWidth(hint) <= w - 6) {
+    lines.push(fg("dim", `╰─ ${hint} ${"─".repeat(w - 5 - visibleWidth(hint))}╯`));
+  } else {
+    lines.push(fg("dim", `╰${"─".repeat(Math.max(0, w - 2))}╯`));
+  }
+  return lines;
+}
+
+/**
+ * A titled/bordered card as a `LineBuilder` — mount it through `tuiComponent`
+ * or compose it in a `vstack`. Borders auto-fill to the render width; the
+ * status marker, then the hint, then the title degrade as width runs out.
+ */
+export function card(spec: CardSpec): LineBuilder {
+  return (width) => buildCard(spec, width);
+}
