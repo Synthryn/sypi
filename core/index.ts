@@ -4,6 +4,7 @@
  * shared between extensions.
  */
 export * from "./board.ts";
+export * from "./card.ts";
 export * from "./caveman.ts";
 export * from "./context-fill.ts";
 export * from "./deliver.ts";
@@ -15,6 +16,7 @@ export * from "./oauth-code.ts";
 export * from "./oauth-device.ts";
 export * from "./paths.ts";
 export * from "./perm-client.ts";
+export * from "./picker.ts";
 export * from "./profile.ts";
 export * from "./rtk.ts";
 export * from "./secrets.ts";
