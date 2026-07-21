@@ -385,8 +385,14 @@
     "queue": {
       "type": "object",
       "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
         "defaultLane": {
           "type": "string"
+        },
+        "watchdogMs": {
+          "type": "number"
         }
       }
     },
