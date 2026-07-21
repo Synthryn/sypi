@@ -28,7 +28,7 @@ import {
   type StopReason,
   type ToolCall,
 } from "@earendil-works/pi-ai/compat";
-import { publishIdentityObservation } from "../../core/index.ts";
+import { dumpPrompt, publishIdentityObservation } from "../../core/index.ts";
 import { getUserAgent, isClaudeOAuthAccessToken } from "./auth.ts";
 import type { AttributionSample } from "./cache-attribution.ts";
 import {
@@ -270,7 +270,15 @@ export function buildAnthropicOAuthStream(
           ? resolveRewriteMode({ block: anthropicConfigBlock(), env: process.env })
           : undefined;
         const system = buildAnthropicSystemPrompt(context.systemPrompt, isOAuth, rewriteMode);
-        if (system !== undefined) params.system = system;
+        if (system !== undefined) {
+          params.system = system;
+          // T-311: env-gated debug dump of the exact system variant sent to the
+          // Anthropic API (OAuth-shaped when isOAuth). No-op when unset.
+          dumpPrompt(
+            `anthropic ${isOAuth ? "oauth" : "api"} model=${model.id}`,
+            system.map((block) => block.text).join("\n\n"),
+          );
+        }
         if (context.tools !== undefined && context.tools.length > 0) {
           params.tools = convertPiToolsToAnthropic(context.tools, isOAuth);
         }

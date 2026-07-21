@@ -18,6 +18,7 @@ export * from "./paths.ts";
 export * from "./perm-client.ts";
 export * from "./picker.ts";
 export * from "./profile.ts";
+export * from "./prompt-dump.ts";
 export * from "./rtk.ts";
 export * from "./secrets.ts";
 export * from "./session-usage.ts";
