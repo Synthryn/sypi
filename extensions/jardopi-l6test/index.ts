@@ -7,12 +7,15 @@
  * `claude-code/2.1.97` drifted stale after a Pi bump. This extension arms on a
  * detected Pi version change OR a capability-fingerprint drift (the fingerprint
  * also arms when `pi` is off PATH and the version reads
- * "unknown") and then passively observes the ACTUAL outgoing identity headers via
- * Pi's `before_provider_headers` event —
- * the real seam, not a copy of the provider extensions' shaping code, which L1
- * forbids importing. It fails loud (a `warning` notify + an audit entry) when a
- * provider's resolved user-agent is absent, off-shape, or leaks `jardopi` /
- * `pi-coding-agent`; it stays silent when identity is intact.
+ * "unknown") and then passively observes the ACTUAL outgoing identity headers at
+ * two seams — Pi's `before_provider_headers` event for providers shaped through
+ * Pi's pipeline, and core's identity witness for providers whose extension
+ * injects headers inside its own SDK client below that event (anthropic) —
+ * real observations, not a copy of the provider extensions' shaping code, which
+ * L1 forbids importing. It fails loud (a `warning` notify + an audit entry) when
+ * a provider's resolved user-agent is absent, off-shape, unobservable at its
+ * seam, or leaks `jardopi` / `pi-coding-agent`; it stays silent when identity is
+ * intact.
  *
  * `reference.ts` holds the independent known-good first-party UA table and the
  * pure verdict; `selftest.ts` the version-change trigger, live observation, and

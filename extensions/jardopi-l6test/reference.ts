@@ -9,9 +9,12 @@
  * jardopi-kimi-oauth, jardopi-minimax-oauth, jardopi-xai-oauth), which L1 forbids
  * this extension from importing. This module instead holds an INDEPENDENT record
  * of the known-good first-party User-Agent shape per provider plus a pure verdict
- * over the headers actually sent. The observed headers come from Pi's
- * `before_provider_headers` event (see `selftest.ts`), so the check measures the
- * REAL emitted identity — not a copy of the shaping code.
+ * over the headers actually sent. Observed headers come from one of two seams
+ * (see `selftest.ts`): Pi's `before_provider_headers` event for providers that
+ * shape headers through Pi's pipeline, or core's identity witness for providers
+ * whose extension builds headers inside its own SDK client BELOW that event —
+ * either way the check measures the REAL emitted identity, not a copy of the
+ * shaping code.
  *
  * A Pi upgrade is the trigger (a hardcoded `claude-code/2.1.97` once silently
  * broke on a Pi bump); this table is the yardstick the observed header is
@@ -36,6 +39,13 @@ export const BANNED_IDENTITY_TOKENS = ["jardopi", "pi-coding-agent"] as const;
 /** An observed outgoing header map (Pi's `ProviderHeaders`; `null` = deletion). */
 export type ObservedHeaders = Readonly<Record<string, string | null>>;
 
+/**
+ * Where an observed header map was captured. "pi-headers" is Pi's
+ * `before_provider_headers` event; "witness" is core's identity-witness seam,
+ * fed by a provider extension's own header injector.
+ */
+export type ObservationSeam = "pi-headers" | "witness";
+
 /** One provider's expected first-party identity on the wire. */
 export interface ProviderIdentity {
   /** Pi provider id (matches `ctx.model.provider`). */
@@ -52,6 +62,17 @@ export interface ProviderIdentity {
   readonly uaPattern: RegExp | undefined;
   /** The known-good UA shape, shown in messages when the pattern fails. */
   readonly expected: string;
+  /**
+   * The seam where this provider's wire identity is authoritatively
+   * observable. "pi-headers": the extension shapes headers through Pi's
+   * pipeline, so the `before_provider_headers` map IS the wire truth.
+   * "witness": the extension builds headers inside its own SDK client BELOW
+   * that event and publishes the real map via core's identity witness —
+   * judging the pi-headers map for UA shape there would be a false FAIL
+   * (the injector runs later). The universal never-`jardopi` scan applies at
+   * every seam regardless.
+   */
+  readonly seam: ObservationSeam;
   /**
    * When present and it returns true for the observed headers, the per-provider
    * UA-shape check is skipped (the universal never-`jardopi` scan still runs).
@@ -82,7 +103,13 @@ export const IDENTITY_REFERENCE: readonly ProviderIdentity[] = [
     label: "Anthropic (Claude Code)",
     uaPattern: /^claude-code\/\d+\.\d+\.\d+/,
     expected: "claude-code/<version>",
-    // API-key requests pass through un-shimmed (pi-ai default `claude-cli/<ver>`).
+    // jardopi-anthropic-billing drives its OWN @anthropic-ai/sdk client and
+    // injects the UA into that client's defaultHeaders — below Pi's
+    // `before_provider_headers` event, which therefore never sees the shaped
+    // map. The wire truth arrives via core's identity witness.
+    seam: "witness",
+    // API-key requests pass through un-shimmed (an `x-api-key` in the witness
+    // map — redacted value, name preserved — marks them).
     skipUaCheckWhen: (headers) => hasHeader(headers, "x-api-key"),
   },
   {
@@ -90,18 +117,23 @@ export const IDENTITY_REFERENCE: readonly ProviderIdentity[] = [
     label: "Kimi Code",
     uaPattern: /^kimi-code-cli\/\d+\.\d+\.\d+/,
     expected: "kimi-code-cli/<version>",
+    // Identity headers sit in the registered provider config, so Pi's own
+    // pipeline assembles them and `before_provider_headers` is the wire truth.
+    seam: "pi-headers",
   },
   {
     provider: "xai",
     label: "Grok CLI",
     uaPattern: /^grok-cli\/\d/,
     expected: "grok-cli/<version>",
+    seam: "pi-headers",
   },
   {
     provider: "minimax",
     label: "MiniMax (Coding Plan)",
     uaPattern: undefined,
     expected: "(no bespoke UA; first-party OAuth client id only)",
+    seam: "pi-headers",
   },
 ];
 
@@ -158,15 +190,19 @@ export interface IdentityVerdict {
  *     (`jardopi`/`pi-coding-agent`); this holds for every provider and every
  *     request, and never captures raw header values.
  *  2. Per-provider UA shape — when jardopi shapes a first-party UA for this
- *     provider, the observed `user-agent` must be present and match the expected
- *     prefix. A provider with no bespoke UA (MiniMax), or a request the entry
- *     marks as un-shaped (anthropic API-key), skips this check.
+ *     provider AND `seenAt` is the seam where that provider's wire identity is
+ *     authoritative, the observed `user-agent` must be present and match the
+ *     expected prefix. A map from the wrong seam (anthropic via pi-headers,
+ *     where the injector hasn't run yet), a provider with no bespoke UA
+ *     (MiniMax), or a request the entry marks as un-shaped (anthropic API-key)
+ *     skips this check.
  *
  * Deterministic; no I/O.
  */
 export function checkIdentity(
   provider: string | undefined,
   headers: ObservedHeaders,
+  seenAt: ObservationSeam,
 ): IdentityVerdict {
   const failures: string[] = [];
   const observedUserAgent = findUserAgent(headers);
@@ -179,6 +215,7 @@ export function checkIdentity(
   let checkedUa = false;
   if (
     reference !== undefined &&
+    reference.seam === seenAt &&
     reference.uaPattern !== undefined &&
     !(reference.skipUaCheckWhen?.(headers) ?? false)
   ) {

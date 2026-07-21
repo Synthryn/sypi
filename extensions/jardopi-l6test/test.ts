@@ -9,7 +9,12 @@
 import { existsSync, readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { resetStateCache, writeJsonState } from "../../core/index.ts";
+import {
+  publishIdentityObservation,
+  resetIdentityWitness,
+  resetStateCache,
+  writeJsonState,
+} from "../../core/index.ts";
 import { createHarness, type Harness } from "../../test/harness.ts";
 import {
   BANNED_IDENTITY_TOKENS,
@@ -31,6 +36,9 @@ import {
 
 beforeEach(() => {
   resetStateCache();
+  // Witness listeners live in a process-global registry; drop the previous
+  // test's subscriptions so a stale armed closure can't observe this test.
+  resetIdentityWitness();
 });
 
 describe("reference table soundness (L6 canary)", () => {
@@ -107,12 +115,16 @@ describe("probeCapabilityFingerprint", () => {
 });
 
 describe("checkIdentity verdicts", () => {
-  it("passes a clean Claude Code OAuth request", () => {
-    const verdict = checkIdentity("anthropic", {
-      "user-agent": "claude-code/2.1.211",
-      authorization: "Bearer sk-ant-oat01-xxxx",
-      "x-app": "cli",
-    });
+  it("passes a clean Claude Code OAuth request at the witness seam", () => {
+    const verdict = checkIdentity(
+      "anthropic",
+      {
+        "user-agent": "claude-code/2.1.211",
+        authorization: "<redacted>",
+        "x-app": "cli",
+      },
+      "witness",
+    );
     expect(verdict.ok).toBe(true);
     expect(verdict.checkedUa).toBe(true);
     expect(verdict.failures).toEqual([]);
@@ -120,58 +132,91 @@ describe("checkIdentity verdicts", () => {
 
   it("catches an anthropic OAuth request whose shaping silently no-op'd", () => {
     // Pi upgrade breaks the shim -> pi-ai's default `claude-cli/<ver>` leaks out.
-    const verdict = checkIdentity("anthropic", { "user-agent": "claude-cli/2.1.0" });
+    const verdict = checkIdentity("anthropic", { "user-agent": "claude-cli/2.1.0" }, "witness");
     expect(verdict.ok).toBe(false);
     expect(verdict.checkedUa).toBe(true);
     expect(verdict.failures.join(" ")).toContain("does not match");
   });
 
+  it("does not judge an anthropic pi-headers map for UA shape (wrong seam)", () => {
+    // The billing extension injects its UA below Pi's event, so the pi-headers
+    // map legitimately lacks `claude-code/<ver>` — judging it was the false
+    // FAIL the witness seam fixes. The universal scan still applies.
+    const verdict = checkIdentity(
+      "anthropic",
+      { accept: "application/json", "user-agent": "claude-cli/2.1.0" },
+      "pi-headers",
+    );
+    expect(verdict.ok).toBe(true);
+    expect(verdict.checkedUa).toBe(false);
+  });
+
   it("does not false-positive on a legitimate anthropic API-key request", () => {
-    const verdict = checkIdentity("anthropic", {
-      "user-agent": "claude-cli/2.1.0",
-      "x-api-key": "sk-ant-api03-xxxx",
-    });
+    const verdict = checkIdentity(
+      "anthropic",
+      {
+        "user-agent": "claude-cli/2.1.0",
+        "x-api-key": "<redacted>",
+      },
+      "witness",
+    );
     expect(verdict.ok).toBe(true);
     expect(verdict.checkedUa).toBe(false);
   });
 
   it("catches an absent user-agent on a shaped provider", () => {
-    const verdict = checkIdentity("kimi-coding", { accept: "application/json" });
+    const verdict = checkIdentity("kimi-coding", { accept: "application/json" }, "pi-headers");
     expect(verdict.ok).toBe(false);
     expect(verdict.failures.join(" ")).toContain("none was sent");
   });
 
-  it("catches a leaked jardopi identity regardless of provider", () => {
+  it("catches a leaked jardopi identity regardless of provider and seam", () => {
     for (const provider of ["anthropic", "kimi-coding", "xai", "minimax", "openai"]) {
-      const verdict = checkIdentity(provider, { "user-agent": "jardopi/0.1" });
-      expect(verdict.ok).toBe(false);
-      expect(verdict.failures.join(" ")).toContain("jardopi");
+      for (const seenAt of ["pi-headers", "witness"] as const) {
+        const verdict = checkIdentity(provider, { "user-agent": "jardopi/0.1" }, seenAt);
+        expect(verdict.ok).toBe(false);
+        expect(verdict.failures.join(" ")).toContain("jardopi");
+      }
     }
   });
 
   it("passes clean kimi and xai first-party UAs", () => {
-    expect(checkIdentity("kimi-coding", { "User-Agent": "kimi-code-cli/0.26.0" }).ok).toBe(true);
-    expect(checkIdentity("xai", { "user-agent": "grok-cli/1.0 (external, cli)" }).ok).toBe(true);
+    expect(
+      checkIdentity("kimi-coding", { "User-Agent": "kimi-code-cli/0.26.0" }, "pi-headers").ok,
+    ).toBe(true);
+    expect(
+      checkIdentity("xai", { "user-agent": "grok-cli/1.0 (external, cli)" }, "pi-headers").ok,
+    ).toBe(true);
   });
 
   it("passes a MiniMax request with no bespoke UA (universal check only)", () => {
-    const verdict = checkIdentity("minimax", { "user-agent": "pi (darwin 25.3.0; arm64)" });
+    const verdict = checkIdentity(
+      "minimax",
+      { "user-agent": "pi (darwin 25.3.0; arm64)" },
+      "pi-headers",
+    );
     expect(verdict.ok).toBe(true);
     expect(verdict.checkedUa).toBe(false);
   });
 
   it("catches a pi-coding-agent leak on a MiniMax request", () => {
-    const verdict = checkIdentity("minimax", {
-      "user-agent": "pi-coding-agent/2.0",
-    });
+    const verdict = checkIdentity(
+      "minimax",
+      {
+        "user-agent": "pi-coding-agent/2.0",
+      },
+      "pi-headers",
+    );
     expect(verdict.ok).toBe(false);
     expect(verdict.failures.join(" ")).toContain("pi-coding-agent");
   });
 
   it("runs universal-only for an unmapped provider", () => {
-    expect(checkIdentity("openrouter", { "user-agent": "openrouter/x" }).ok).toBe(true);
-    expect(checkIdentity(undefined, { "user-agent": "anything/1" }).ok).toBe(true);
-    expect(checkIdentity(undefined, { "x-jardopi": "1" }).ok).toBe(false);
+    expect(checkIdentity("openrouter", { "user-agent": "openrouter/x" }, "pi-headers").ok).toBe(
+      true,
+    );
+    expect(checkIdentity(undefined, { "user-agent": "anything/1" }, "pi-headers").ok).toBe(true);
+    expect(checkIdentity(undefined, { "x-jardopi": "1" }, "pi-headers").ok).toBe(false);
   });
 });
 
@@ -191,6 +236,11 @@ function install(h: Harness, version: string, fingerprint?: string): Promise<voi
 function observe(h: Harness, provider: string, headers: ObservedHeaders): Promise<unknown[]> {
   h.model = { provider, id: "model-x", name: "Model X" };
   return h.emit("before_provider_headers", { type: "before_provider_headers", headers });
+}
+
+/** Publish an injector-level observation through core's identity witness. */
+function witness(provider: string, headers: Record<string, string>): void {
+  publishIdentityObservation({ provider, transport: "test", headers, at: 0 });
 }
 
 function warnings(h: Harness): string[] {
@@ -221,7 +271,12 @@ describe("self-test arming + fail-loud", () => {
     writeJsonState(l6StatePath(), { verifiedVersion: "2.1.0", verifiedAt: 0 });
     await install(h, "2.2.0"); // upgraded
     await h.emit("session_start", { type: "session_start" });
-    await observe(h, "anthropic", { "user-agent": "jardopi-anthropic/0.1" });
+    // Pi's own event carries an un-shaped map for anthropic (the injector runs
+    // below it) — that alone must NOT fail (the old false FAIL) ...
+    await observe(h, "anthropic", { "user-agent": "claude-cli/2.2.0" });
+    expect(warnings(h)).toEqual([]);
+    // ... but the injector's actual map carrying a broken UA MUST.
+    witness("anthropic", { "user-agent": "claude-cli/2.2.0", authorization: "<redacted>" });
 
     expect(warnings(h)).toHaveLength(1);
     expect(warnings(h)[0]).toContain("L6 identity self-test FAILED");
@@ -236,7 +291,8 @@ describe("self-test arming + fail-loud", () => {
     writeJsonState(l6StatePath(), { verifiedVersion: "2.1.0", verifiedAt: 0 });
     await install(h, "2.2.0");
     await h.emit("session_start", { type: "session_start" });
-    await observe(h, "anthropic", { "user-agent": "claude-code/2.2.5" });
+    await observe(h, "anthropic", { "user-agent": "claude-cli/2.2.0" });
+    witness("anthropic", { "user-agent": "claude-code/2.2.5", authorization: "<redacted>" });
 
     expect(warnings(h)).toEqual([]);
     expect(failEntries(h)).toEqual([]);
@@ -307,7 +363,8 @@ describe("self-test arming + fail-loud", () => {
     const h = createHarness();
     await install(h, "2.2.0", "fp-1"); // first run -> arms via version
     await h.emit("session_start", { type: "session_start" });
-    await observe(h, "anthropic", { "user-agent": "claude-code/2.2.5" });
+    await observe(h, "anthropic", { accept: "application/json" });
+    witness("anthropic", { "user-agent": "claude-code/2.2.5" });
     expect(readVerifiedVersion()).toBe("2.2.0");
     expect(readVerifiedFingerprint()).toBe("fp-1");
   });
@@ -326,11 +383,72 @@ describe("self-test arming + fail-loud", () => {
     const h = createHarness();
     await install(h, "3.0.0");
     await h.emit("session_start", { type: "session_start" });
-    await observe(h, "anthropic", { "user-agent": "claude-code/3.0.1" }); // clean -> marks
+    await observe(h, "anthropic", { accept: "application/json" });
+    witness("anthropic", { "user-agent": "claude-code/3.0.1" }); // clean -> marks
     expect(readVerifiedVersion()).toBe("3.0.0");
     await observe(h, "xai", { "user-agent": "jardopi/leak" }); // break -> rollback
     expect(readVerifiedVersion()).toBe("");
     expect(warnings(h)).toHaveLength(1);
+  });
+
+  it("warns when the injector never publishes (wire identity unobservable)", async () => {
+    const h = createHarness();
+    await install(h, "3.0.0");
+    await h.emit("session_start", { type: "session_start" });
+    // First anthropic request: witness pending, nothing to conclude yet.
+    await observe(h, "anthropic", { accept: "application/json" });
+    expect(warnings(h)).toEqual([]);
+    // Second request with the first still unwitnessed: the injector is not
+    // publishing — fail loud, never silently pass an unobservable identity.
+    await observe(h, "anthropic", { accept: "application/json" });
+    expect(warnings(h)).toHaveLength(1);
+    expect(warnings(h)[0]).toContain("unobservable");
+    expect(failEntries(h)).toHaveLength(1);
+    expect(readVerifiedVersion()).not.toBe("3.0.0");
+  });
+
+  it("blocks the marker while a witness is pending, even if another provider passes", async () => {
+    const h = createHarness();
+    await install(h, "3.0.0");
+    await h.emit("session_start", { type: "session_start" });
+    await observe(h, "anthropic", { accept: "application/json" }); // witness pending
+    await observe(h, "xai", { "user-agent": "grok-cli/1.0 (external, cli)" }); // clean
+    // The clean xai pass must not certify a session whose anthropic wire
+    // identity has not been observed yet (fail-closed).
+    expect(readVerifiedVersion()).toBeUndefined();
+    witness("anthropic", { "user-agent": "claude-code/3.0.1" });
+    expect(readVerifiedVersion()).toBe("3.0.0");
+  });
+
+  it("verifies from a witness observation alone (no pi-headers event required)", async () => {
+    const h = createHarness();
+    await install(h, "3.0.0");
+    await h.emit("session_start", { type: "session_start" });
+    witness("anthropic", { "user-agent": "claude-code/3.0.1" });
+    expect(warnings(h)).toEqual([]);
+    expect(readVerifiedVersion()).toBe("3.0.0");
+  });
+
+  it("records an audit entry for a witness failure even with no prior request ctx", async () => {
+    const h = createHarness();
+    await install(h, "3.0.0");
+    await h.emit("session_start", { type: "session_start" });
+    witness("anthropic", { "user-agent": "claude-cli/3.0.0" });
+    // No before_provider_headers ever fired, so there is no ctx to notify
+    // through — the audit entry still records the failure and the marker
+    // stays un-advanced, re-arming the next session.
+    expect(failEntries(h)).toHaveLength(1);
+    expect(readVerifiedVersion()).toBeUndefined();
+  });
+
+  it("ignores witness observations while disarmed", async () => {
+    const h = createHarness();
+    writeJsonState(l6StatePath(), { verifiedVersion: "2.2.0", verifiedAt: 0 });
+    await install(h, "2.2.0"); // same version -> dormant
+    await h.emit("session_start", { type: "session_start" });
+    witness("anthropic", { "user-agent": "jardopi/evil" });
+    expect(warnings(h)).toEqual([]);
+    expect(failEntries(h)).toEqual([]);
   });
 
   it("never throws on a malformed headers event", async () => {

@@ -16,10 +16,15 @@
  * read — our own probe is order-independent. The fingerprint is capability-only
  * (no version), so a bare `unknown`<->real version flip never churns it.
  *
- * While armed, a passive `before_provider_headers` listener sees the ACTUAL
- * headers each provider extension assembled (Pi fires it after the headers are
- * built, before the HTTP call). We never mutate them — this is a detector, not
- * an enforcer. The pure verdict lives in `reference.ts`. A clean observation
+ * While armed, the test observes two seams, and each provider's reference
+ * entry (`reference.ts`) names which one carries its wire truth: a passive
+ * `before_provider_headers` listener sees the headers Pi's own pipeline
+ * assembled (fired after the headers are built, before the HTTP call), and a
+ * core identity-witness subscription sees the default-header map a provider
+ * extension's OWN SDK client was handed — the injector layer BELOW Pi's
+ * event, where jardopi-anthropic-billing sets its UA (judging the pi-headers
+ * map there was a false FAIL). We never mutate either — this is a detector,
+ * not an enforcer. The pure verdict lives in `reference.ts`. A clean observation
  * records the verified version (silent; the state file is the audit trail) and
  * the next session goes quiet; a failed one fires a `warning` notify and an
  * audit entry, and does NOT advance the marker so the check keeps nagging until
@@ -30,8 +35,20 @@ import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { Type, type Static } from "typebox";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { readJsonState, stateDir, writeJsonState } from "../../core/index.ts";
-import { checkIdentity, type IdentityVerdict, type ObservedHeaders } from "./reference.ts";
+import {
+  type IdentityObservation,
+  onIdentityObservation,
+  readJsonState,
+  stateDir,
+  writeJsonState,
+} from "../../core/index.ts";
+import {
+  checkIdentity,
+  type IdentityVerdict,
+  type ObservedHeaders,
+  type ProviderIdentity,
+  referenceFor,
+} from "./reference.ts";
 
 /**
  * The identity this box last verified clean: the Pi version AND the capability
@@ -165,6 +182,13 @@ export function installL6SelfTest(pi: ExtensionAPI, options?: L6SelfTestOptions)
   let sawFailure = false;
   let notified = false;
   let markedVerified = false;
+  /** The last request context seen, for notifying on ctx-less witness events. */
+  let lastCtx: ExtensionContext | undefined;
+  /**
+   * Witness-seam providers with an in-flight request whose injector hasn't
+   * published its identity observation yet (fail-closed bookkeeping).
+   */
+  const awaitingWitness = new Set<string>();
 
   pi.on("session_start", async (): Promise<void> => {
     try {
@@ -191,20 +215,36 @@ export function installL6SelfTest(pi: ExtensionAPI, options?: L6SelfTestOptions)
     }
   });
 
-  // `before_provider_headers` is the last header-mutation point Pi exposes: its
-  // type doc states it fires "after request headers are assembled, before the
-  // provider HTTP call", and no later header event exists (only
-  // `after_provider_response`, post-send). So the map seen here is the shaped,
-  // about-to-be-sent identity. ASSUMPTION: Pi performs no further header mutation
-  // between this event and the socket write; a UA set BELOW this layer (inside
-  // pi-ai's transport) would be unobservable and could read as absent/stale — a
-  // false FAIL, which is safe-direction (we never false-PASS a leak).
+  // `before_provider_headers` fires "after request headers are assembled,
+  // before the provider HTTP call" — the wire truth for providers that shape
+  // headers through Pi's pipeline (reference seam "pi-headers"). For a
+  // "witness"-seam provider the injector runs BELOW this event inside the
+  // extension's own SDK client, so this map is judged for the universal
+  // never-`jardopi` invariant only (checkIdentity skips the UA-shape check on
+  // a seam mismatch); the shaped identity arrives via the witness
+  // subscription instead. This event still marks that a request is in flight,
+  // which drives the fail-closed unobservability check below.
   pi.on("before_provider_headers", (event, ctx): void => {
     if (!armed) return;
     try {
+      lastCtx = ctx;
+      const provider = readProvider(ctx);
+      const reference = referenceFor(provider);
+      if (reference?.seam === "witness") {
+        // The injector publishes its observation while building the SDK
+        // client — strictly after this event fires for the same request. So a
+        // PREVIOUS request still pending here means the injector never
+        // published: the wire identity is unobservable, which must fail loud
+        // rather than silently pass (a broken seam is indistinguishable from
+        // a broken identity to an honest observer).
+        if (awaitingWitness.has(reference.provider)) {
+          recordFailure(ctx, unobservableVerdict(reference));
+        }
+        awaitingWitness.add(reference.provider);
+      }
       const headers = extractHeaders(event);
       if (headers === undefined) return;
-      const verdict = checkIdentity(readProvider(ctx), headers);
+      const verdict = checkIdentity(provider, headers, "pi-headers");
       if (verdict.ok) recordPass();
       else recordFailure(ctx, verdict);
     } catch {
@@ -212,10 +252,34 @@ export function installL6SelfTest(pi: ExtensionAPI, options?: L6SelfTestOptions)
     }
   });
 
+  // The injector-level seam: a witness-seam provider extension publishes the
+  // default-header map it actually handed its SDK client (credential values
+  // redacted in core). This is the map `before_provider_headers` cannot see.
+  onIdentityObservation((observation: IdentityObservation): void => {
+    if (!armed) return;
+    try {
+      awaitingWitness.delete(observation.provider);
+      const verdict = checkIdentity(observation.provider, observation.headers, "witness");
+      // No ctx flows through the witness seam; the pi-headers event for the
+      // same request fired just before, so `lastCtx` carries the notify. When
+      // no such event ever fired, the audit entry still records the failure
+      // and the un-advanced marker re-arms the next session.
+      if (verdict.ok) recordPass();
+      else recordFailure(lastCtx, verdict);
+    } catch {
+      // Same contract as above: never break the provider request path.
+    }
+  });
+
   function recordPass(): void {
     // A failure seen earlier this session keeps the marker un-advanced so the
     // next session re-arms; a clean-only session advances it and goes quiet.
     if (sawFailure || markedVerified) return;
+    // A witness-seam request is still awaiting its injector observation:
+    // advancing the marker now could verify a session whose wire identity was
+    // never actually observed (fail-closed — the observation moments later
+    // advances it instead).
+    if (awaitingWitness.size > 0) return;
     markedVerified = true;
     writeJsonState(l6StatePath(), {
       verifiedVersion: currentVersion,
@@ -224,7 +288,7 @@ export function installL6SelfTest(pi: ExtensionAPI, options?: L6SelfTestOptions)
     });
   }
 
-  function recordFailure(ctx: ExtensionContext, verdict: IdentityVerdict): void {
+  function recordFailure(ctx: ExtensionContext | undefined, verdict: IdentityVerdict): void {
     if (markedVerified) {
       // Roll back a marker written by an earlier clean request this session so a
       // later break still re-arms the next session (an empty version and
@@ -247,10 +311,28 @@ export function installL6SelfTest(pi: ExtensionAPI, options?: L6SelfTestOptions)
       failures: verdict.failures,
       at: Date.now(),
     });
-    ctx.ui.notify(
+    ctx?.ui.notify(
       `L6 identity self-test FAILED after Pi ${currentVersion} (${verdict.provider}): ` +
         verdict.failures.join("; "),
       "warning",
     );
   }
+}
+
+/**
+ * Fail verdict for a witness-seam request whose injector never published an
+ * identity observation. Unobservable is NOT clean: the shaping code may have
+ * silently decoupled from the seam (the exact failure mode this replaces).
+ */
+function unobservableVerdict(reference: ProviderIdentity): IdentityVerdict {
+  return {
+    ok: false,
+    provider: reference.provider,
+    observedUserAgent: undefined,
+    failures: [
+      `${reference.label}: no identity observation was published for the previous request` +
+        ` — the wire identity is unobservable`,
+    ],
+    checkedUa: false,
+  };
 }
