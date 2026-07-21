@@ -12,6 +12,7 @@
     "extensions/jardopi-slop/index.ts": "GUTTER '┊' running-line content glyph — decoration, not frame chrome; no primitive covers it"
   },
   "widthMath": {
-    "extensions/jardopi-editor/editor.ts": "live-editor interior fill math — local until a core frame primitive lands (T-340 editor)"
+    "extensions/jardopi-editor/editor.ts": "live-editor interior fill math — local until a core frame primitive lands (T-340 editor)",
+    "extensions/jardopi-ask/index.ts": "padVisible pad-to-column helper — pending core padTo primitive (T-345)"
   }
 }
