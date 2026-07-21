@@ -15,6 +15,5 @@ export default defineConfig({
     // 8-core machine an unbounded fork pool oversubscribes the scheduler and
     // starves those children into timeouts. Cap workers for deterministic runs.
     maxWorkers: 3,
-    minWorkers: 1,
   },
 });
