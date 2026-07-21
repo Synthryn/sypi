@@ -1442,15 +1442,26 @@ export default function (pi: ExtensionAPI): void {
     requestRender?.();
   };
 
-  // Lightweight tick: decay a stale tok/s and advance the clock / reset
-  // countdowns via a fresh render. Never touches git/usage.
+  // Lightweight tick: decay a stale tok/s, re-derive the subagent + tempo
+  // rates (so they move/decay between message_update bursts too), and advance
+  // the clock / reset countdowns via a fresh render. Never touches git/usage.
   const tick = (): void => {
+    const now = Date.now();
     if (state !== undefined) {
       const next: HudState = { ...state };
-      applyTps(next, Date.now());
+      applyTps(next, now);
+      const ctx = liveCtx;
+      if (ctx !== undefined) {
+        const subagentTps = readSubagentTps(ctx.sessionManager.getEntries(), now);
+        if (subagentTps === undefined) delete next.subagentTps;
+        else next.subagentTps = subagentTps;
+        const tempoReading = readTempo(ctx);
+        if (tempoReading === undefined) delete next.tempo;
+        else next.tempo = tempoReading;
+      }
       state = next;
     }
-    updateWorking(Date.now()); // advance the "· Ns" elapsed suffix
+    updateWorking(now); // advance the "· Ns" elapsed suffix
     requestRender?.();
   };
 

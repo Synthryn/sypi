@@ -1174,16 +1174,40 @@ describe("jardopi-statusline extension wiring", () => {
     const lines = world.footer()?.render(400) ?? [];
     expect(lines[0]).toContain("4000 tok/s"); // 2000 tokens / 0.5s
 
-    // streaming stops and the tracker's sample window lapses, but the
-    // last rate is HELD on screen (not dropped on the spot) for TPS_HOLD_MS.
-    vi.advanceTimersByTime(14_500); // tracker now idle; hold still inside its window
+    // streaming stops: each 1s tick re-derives the rate against NOW, so the
+    // displayed value DECAYS instead of freezing at 4000; once the sample
+    // window empties, the last decayed rate is held (TPS_HOLD_MS) — it never
+    // snaps back up or vanishes on the spot.
+    vi.advanceTimersByTime(14_500); // tracker idle; hold replays the decayed rate
     const held = world.footer()?.render(400) ?? [];
-    expect(held[0]).toContain("4000 tok/s");
+    expect(held[0]).not.toContain("4000 tok/s"); // frozen-rate regression guard
+    expect(held[0]).toContain("200 tok/s"); // 2000 tokens over the full 10s window
 
     // once the hold window (TPS_HOLD_MS past the last live sample) lapses, drop it.
     vi.advanceTimersByTime(10_000);
     const idle = world.footer()?.render(400) ?? [];
     expect(idle[0]).not.toContain("tok/s");
+  });
+
+  it("the 1s tick re-derives subagent tok/s — no message_update needed", async () => {
+    const world = makeWorld();
+    statusline(world.pi as Parameters<typeof statusline>[0]);
+    await world.emit("session_start", { type: "session_start", reason: "startup" });
+    expect((world.footer()?.render(400) ?? [])[0]).not.toContain("tok/s");
+
+    // a subagent heartbeat lands between message_update events…
+    world.entries.push({
+      type: "custom",
+      customType: "jardopi.subagents.usage",
+      data: { active: 2, tokensLast10s: 500, at: Date.now() },
+    });
+    // …and the next tick alone surfaces it (500 tokens / 10s window = +50)
+    vi.advanceTimersByTime(1_000);
+    expect((world.footer()?.render(400) ?? [])[0]).toContain("(+50)");
+
+    // once the heartbeat goes stale the tick drops the suffix again
+    vi.advanceTimersByTime(31_000);
+    expect((world.footer()?.render(400) ?? [])[0]).not.toContain("(+");
   });
 
   it("applies the active profile's theme instead of maple when set", async () => {
