@@ -8,6 +8,8 @@
  * truncateToWidth so component code never hand-measures columns.
  */
 export * from "./board.ts";
+export * from "./card.ts";
+export * from "./collapsible.ts";
 export * from "./component.ts";
 export * from "./layout.ts";
 export * from "./scroll.ts";
