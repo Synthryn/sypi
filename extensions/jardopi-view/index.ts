@@ -26,7 +26,7 @@ import type { SelectItem, SelectListLayoutOptions, SelectListTheme } from "@eare
 import { SelectList } from "@earendil-works/pi-tui";
 import {
   boardWithSeparator,
-  clampLines,
+  linesComponent,
   plainFallback,
   renderMarkdown,
   type MdStyle,
@@ -198,27 +198,7 @@ export function buildViewLines(
   return lines;
 }
 
-/** Minimal pi-tui Component shape (structural — no runtime pi-tui import, L7). */
-export interface ViewComponent {
-  render(width: number): string[];
-  invalidate(): void;
-}
-
-/** Wrap a line builder in a width-cached Component. */
-export function viewComponent(build: (width: number) => string[]): ViewComponent {
-  let cache: { width: number; lines: string[] } | undefined;
-  return {
-    render(width: number): string[] {
-      if (cache === undefined || cache.width !== width) {
-        cache = { width, lines: clampLines(build(width), width) };
-      }
-      return cache.lines;
-    },
-    invalidate(): void {
-      cache = undefined;
-    },
-  };
-}
+// The width-cached component wrapper is core's `linesComponent` (the tui layer).
 
 /**
  * Local result shape: `AgentToolResult<ViewDetails | undefined>` plus the
@@ -308,13 +288,13 @@ export default function (pi: ExtensionAPI): void {
         // Graceful fallback: plain hard-wrapped text, themed as error/output.
         const text = textOf(result.content);
         const color = context.isError ? "error" : "toolOutput";
-        return viewComponent((width) =>
+        return linesComponent((width) =>
           plainFallback(text, width).map((line) => theme.fg(color, line)),
         );
       }
       const details = result.details;
       const expandKey = keyText(EXPAND_KEYBINDING);
-      return viewComponent((width) =>
+      return linesComponent((width) =>
         buildViewLines(details, theme, width, options.expanded, expandKey),
       );
     },
@@ -327,7 +307,7 @@ export default function (pi: ExtensionAPI): void {
   pi.registerEntryRenderer<ViewDetails>(ENTRY_TYPE, (entry, options, theme: Theme) => {
     const details = isViewDetails(entry.data) ? entry.data : { markdown: "" };
     const expandKey = keyText(EXPAND_KEYBINDING);
-    return viewComponent((width) =>
+    return linesComponent((width) =>
       buildViewLines(details, theme, width, options.expanded, expandKey),
     );
   });

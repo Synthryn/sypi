@@ -23,9 +23,9 @@ import extension, {
   findMarkdownFiles,
   MAX_MARKDOWN_CHARS,
   PREVIEW_LINES,
-  viewComponent,
   type ViewDetails,
 } from "./index.ts";
+import { linesComponent } from "../../core/index.ts";
 
 /** Identity SelectListTheme so the picker builds without an initialized theme. */
 const FAKE_LIST_THEME: SelectListTheme = {
@@ -344,9 +344,9 @@ describe("jardopi-view buildViewLines & component", () => {
     expect(capMarkdown("small")).toEqual({ markdown: "small", truncated: false });
   });
 
-  it("viewComponent caches per width and honors invalidate", () => {
+  it("linesComponent caches per width and honors invalidate", () => {
     let builds = 0;
-    const component = viewComponent((width) => {
+    const component = linesComponent((width) => {
       builds += 1;
       return [`w${width}`];
     });
