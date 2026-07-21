@@ -3,14 +3,14 @@
  *
  * Replaces Pi's built-in footer (`ctx.ui.setFooter`) with a single jardopi
  * statusline below the chat/editor — no duplicate footers. A module-owned 1s
- * timer (plus throttled `message_update`) keeps it live so CPU/MEM, tps, the
+ * timer (plus throttled `message_update`) keeps it live so tps, the
  * session clock, and reset countdowns move without a turn boundary. Two lines
  *: line 1 is hard segment cells separated by U+258F on a subtle chip
  * background, line 2 is soft `·`-separated groups; segments drop right-to-left
  * when the terminal narrows (agents pill / cwd first), sticky ones (cost,
  * cache, the first provider's 5h+7d bars) compact instead of dropping:
  *   L1: <icon> model effort ▏ ctx N% window ▏ tok/s (+sub) ▏ branch ▏ profile ▏ agents pill
- *   L2: $cost session · cache N% · ↑/↓ tokens · Claude 5h <bar> N% · 7d <bar> N% · elapsed · CPU/MEM · goal · ~/dir
+ *   L2: $cost session · cache N% · ↑/↓ tokens · Claude 5h <bar> N% · 7d <bar> N% · elapsed · goal · ~/dir
  *   warnings row (only when active): /fuckit bypass · ULTRACODE
  * The interactive working indicator is themed too: an amber pulse
  * (theme-token-colored frames via `setWorkingIndicator`) plus a live message
@@ -20,13 +20,12 @@
  * HUD follows the active theme. Ships the "maple" theme; on session start it
  * seeds a user-editable copy at `jardopi/themes/maple.json` (write-if-absent),
  * copies THAT into Pi's custom-themes dir (a derived mirror, not
- * authoritative), and applies the active profile's theme (default "maple"). Rendering is pure and unit-tested; host CPU/MEM sampling
- * uses node:os builtins only, cached ~1s. Cross-extension state (/fuckit,
+ * authoritative), and applies the active profile's theme (default "maple").
+ * Rendering is pure and unit-tested. Cross-extension state (/fuckit,
  * subagent usage, ultracode) is read from session entries only (L1).
  */
-import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { cpus, freemem, homedir, loadavg, totalmem } from "node:os";
+import { homedir } from "node:os";
 import { basename, join, sep } from "node:path";
 import { performance } from "node:perf_hooks";
 import { fileURLToPath } from "node:url";
@@ -87,8 +86,6 @@ const THEME_NAME = "maple";
  * them by name instead of magic characters.
  */
 export const ICONS = {
-  cpu: "",
-  mem: "",
   branch: "",
   elapsed: "",
   reset: "",
@@ -181,7 +178,6 @@ export interface HudState {
   /** The subagents footer pill set via ctx.ui.setStatus (read off FooterDataProvider). */
   agentsPill?: string;
   usage: Array<{ label: string; icon?: string; usage: ProviderUsage }>;
-  sys?: SysStats;
   /** /fuckit permission bypass is active. */
   bypass?: boolean;
   /** Ultracode mode is active. */
@@ -225,13 +221,6 @@ export function usageColor(utilization: number): ThemeColor {
   if (utilization >= 90) return "error";
   if (utilization >= 70) return "warning";
   return "success";
-}
-
-/** Theme token for a host-load percentage (CPU/MEM). */
-export function levelColor(percent: number): ThemeColor {
-  if (percent >= 95) return "error";
-  if (percent >= 85) return "warning";
-  return "muted";
 }
 
 /**
@@ -289,12 +278,6 @@ export function formatTokens(count: number): string {
   if (count < 10_000) return `${(count / 1000).toFixed(1)}k`;
   if (count < 1_000_000) return `${Math.round(count / 1000)}k`;
   return `${(count / 1_000_000).toFixed(1)}M`;
-}
-
-/** GiB with one decimal under 10: 16 GiB → "16", 3.5 GiB → "3.5". */
-export function formatGib(bytes: number): string {
-  const gib = bytes / 2 ** 30;
-  return gib >= 10 ? String(Math.round(gib)) : gib.toFixed(1);
 }
 
 /** Session duration: `<1m` / `23m` / `1h23m`. */
@@ -392,29 +375,6 @@ export function providerRow(
     if (reset !== "") spans.push({ color: "dim", text: `  ${reset}` });
   }
   return spans;
-}
-
-/** CPU + MEM bar segments for the HUD (already-sampled stats in, spans out). */
-export function sysSpans(stats: SysStats, cells: number): Span[][] {
-  const groups: Span[][] = [];
-  if (stats.cpuPercent !== undefined) {
-    const color = levelColor(stats.cpuPercent);
-    groups.push([
-      { color: "muted", text: `${ICONS.cpu} ` },
-      { color, text: bar(stats.cpuPercent, cells) },
-      { color, text: ` ${Math.round(stats.cpuPercent)}%` },
-    ]);
-  }
-  const memColor = levelColor(stats.memPercent);
-  groups.push([
-    { color: "muted", text: `${ICONS.mem} ` },
-    { color: memColor, text: bar(stats.memPercent, cells) },
-    {
-      color: memColor,
-      text: ` ${formatGib(stats.memUsedBytes)}/${formatGib(stats.memTotalBytes)}Gi`,
-    },
-  ]);
-  return groups;
 }
 
 /** The warnings line: /fuckit bypass and/or ULTRACODE, or empty when neither is active. */
@@ -619,14 +579,6 @@ function buildSoft(state: HudState, now: number, cells: number, compact: boolean
       ],
     });
   }
-  if (state.sys !== undefined) {
-    const spans: Span[] = [];
-    sysSpans(state.sys, cells).forEach((group, i) => {
-      if (i > 0) spans.push({ color: "dim", text: "  " });
-      spans.push(...group);
-    });
-    soft.push({ spans });
-  }
   if (state.tempo !== undefined) {
     soft.push({ spans: tempoSpans(state.tempo) });
   }
@@ -668,148 +620,6 @@ export function paint(lines: Span[][], style: HudStyle): string[] {
       })
       .join(""),
   );
-}
-
-// ── host CPU/MEM sampling (node:os only, cached ~1s) ─────────────────────────
-
-export interface CpuTimes {
-  idle: number;
-  total: number;
-}
-
-export interface SysStats {
-  /** 0-100; sampled CPU busy delta (normalized 1-min load on first sample). */
-  cpuPercent?: number;
-  /** 0-100. */
-  memPercent: number;
-  memUsedBytes: number;
-  memTotalBytes: number;
-}
-
-export interface SysReaders {
-  cpu: () => CpuTimes;
-  /** total + genuinely-available bytes (available excludes only truly-used memory). */
-  mem: () => { total: number; available: number };
-  load: () => { load1: number; cores: number };
-}
-
-export function readCpuTimes(): CpuTimes {
-  let idle = 0;
-  let total = 0;
-  for (const cpu of cpus()) {
-    idle += cpu.times.idle;
-    total += cpu.times.user + cpu.times.nice + cpu.times.sys + cpu.times.idle + cpu.times.irq;
-  }
-  return { idle, total };
-}
-
-/**
- * macOS `vm_stat` → available bytes = (free + inactive + speculative + purgeable)
- * pages × page size. These are all reclaimable, unlike `os.freemem()` which
- * counts only truly-free pages and so reports ~99% used on cache-heavy macOS.
- * Returns 0 when the output can't be parsed (caller falls back).
- */
-export function parseVmStatAvailable(out: string): number {
-  const pageSize = Number(/page size of (\d+) bytes/.exec(out)?.[1] ?? 0);
-  if (pageSize <= 0) return 0;
-  const pages = (label: string): number => {
-    const match = new RegExp(`Pages ${label}:\\s+(\\d+)`).exec(out);
-    return match?.[1] !== undefined ? Number(match[1]) : 0;
-  };
-  return (pages("free") + pages("inactive") + pages("speculative") + pages("purgeable")) * pageSize;
-}
-
-/** Linux `/proc/meminfo` → {total, available} bytes (MemAvailable, else MemFree). */
-export function parseMeminfo(text: string): { total: number; available: number } | undefined {
-  const kb = (label: string): number | undefined => {
-    const match = new RegExp(`^${label}:\\s+(\\d+)\\s+kB`, "m").exec(text);
-    return match?.[1] !== undefined ? Number(match[1]) * 1024 : undefined;
-  };
-  const total = kb("MemTotal");
-  if (total === undefined) return undefined;
-  return { total, available: kb("MemAvailable") ?? kb("MemFree") ?? 0 };
-}
-
-/**
- * Real host memory. `available` counts reclaimable memory (file cache / inactive
- * pages), so `used = total - available` reflects actual pressure. `os.freemem()`
- * excludes that on macOS/Linux and hugely overstates used; Windows' `freemem()`
- * already reports available physical memory, so it stays the fallback. One cheap
- * `vm_stat` subprocess on macOS, cached with the 1s sample; any error falls back.
- */
-export function readMemory(): { total: number; available: number } {
-  const total = totalmem();
-  try {
-    if (process.platform === "darwin") {
-      const available = parseVmStatAvailable(
-        execFileSync("vm_stat", [], { encoding: "utf8", timeout: 1_000 }),
-      );
-      if (available > 0) return { total, available: Math.min(total, available) };
-    } else if (process.platform === "linux") {
-      const parsed = parseMeminfo(readFileSync("/proc/meminfo", "utf8"));
-      if (parsed !== undefined) {
-        return { total: parsed.total, available: Math.min(parsed.total, parsed.available) };
-      }
-    }
-    return { total, available: freemem() };
-  } catch {
-    return { total, available: freemem() };
-  }
-}
-
-const defaultReaders: SysReaders = {
-  cpu: readCpuTimes,
-  mem: readMemory,
-  load: () => ({ load1: loadavg()[0] ?? 0, cores: cpus().length }),
-};
-
-/** Busy CPU percentage between two cumulative samples (undefined when no time passed). */
-export function cpuPercentBetween(prev: CpuTimes, next: CpuTimes): number | undefined {
-  const total = next.total - prev.total;
-  if (total <= 0) return undefined;
-  const busy = total - (next.idle - prev.idle);
-  return Math.min(100, Math.max(0, (busy / total) * 100));
-}
-
-const SYS_TTL_MS = 1_000;
-let sysCache: { fetchedAt: number; stats: SysStats; sample: CpuTimes } | undefined;
-
-/** Drop the cached sample (tests). */
-export function clearSysCache(): void {
-  sysCache = undefined;
-}
-
-/**
- * Host CPU/MEM stats, cached ~1s so the HUD visibly moves. CPU% is the busy
- * delta between the previous and current `os.cpus()` sample; the first sample
- * uses the normalized 1-minute load average. MEM uses real available memory
- * (one cached `vm_stat`/`/proc/meminfo` read; see readMemory).
- */
-export function getSysStats(
-  now: number = Date.now(),
-  readers: SysReaders = defaultReaders,
-): SysStats {
-  const cached = sysCache;
-  if (cached !== undefined && now - cached.fetchedAt < SYS_TTL_MS) return cached.stats;
-
-  const sample = readers.cpu();
-  let cpu: number | undefined;
-  if (cached === undefined) {
-    const { load1, cores } = readers.load();
-    cpu = cores > 0 ? Math.min(100, Math.max(0, (load1 / cores) * 100)) : undefined;
-  } else {
-    cpu = cpuPercentBetween(cached.sample, sample);
-  }
-  const { total, available } = readers.mem();
-  const memUsedBytes = Math.max(0, total - available);
-  const stats: SysStats = {
-    memUsedBytes,
-    memTotalBytes: total,
-    memPercent: total > 0 ? (memUsedBytes / total) * 100 : 0,
-    ...(cpu !== undefined ? { cpuPercent: cpu } : {}),
-  };
-  sysCache = { fetchedAt: now, stats, sample };
-  return stats;
 }
 
 // ── startup header (JardoPi wordmark) ───────────────────────────────────────
@@ -1173,7 +983,6 @@ async function buildState(
     profile: activeProfile(ctx.cwd),
     dir: tildify(ctx.cwd),
     usage,
-    sys: getSysStats(live.now),
     ...(live.effort !== undefined ? { effort: live.effort } : {}),
     ...(live.liveTps !== undefined ? { tps: live.liveTps } : {}),
     ...(subagentTps !== undefined ? { subagentTps } : {}),
@@ -1633,11 +1442,11 @@ export default function (pi: ExtensionAPI): void {
     requestRender?.();
   };
 
-  // Lightweight tick: re-sample host stats (1s TTL), decay a stale tok/s, and
-  // advance the clock / reset countdowns via a fresh render. Never touches git/usage.
+  // Lightweight tick: decay a stale tok/s and advance the clock / reset
+  // countdowns via a fresh render. Never touches git/usage.
   const tick = (): void => {
     if (state !== undefined) {
-      const next: HudState = { ...state, sys: getSysStats() };
+      const next: HudState = { ...state };
       applyTps(next, Date.now());
       state = next;
     }

@@ -29,9 +29,7 @@ import statusline, {
   bar,
   barCells,
   clearDiffCache,
-  clearSysCache,
   contextColor,
-  cpuPercentBetween,
   createTpsHold,
   DEFAULT_CONTEXT_THRESHOLDS,
   DEFAULT_USAGE_THRESHOLDS,
@@ -39,19 +37,14 @@ import statusline, {
   extractFollow,
   extractHosts,
   formatElapsed,
-  formatGib,
   formatLatency,
   formatReset,
   formatTokens,
-  getSysStats,
   ICONS,
   inlineBarCells,
   installMapleTheme,
-  levelColor,
   paint,
-  parseMeminfo,
   parseShortstat,
-  parseVmStatAvailable,
   providerRow,
   readActiveAgent,
   readFuckit,
@@ -75,11 +68,9 @@ import statusline, {
   type HudStyle,
   type HudTempo,
   type Span,
-  type SysReaders,
 } from "./index.ts";
 
 const NOW = Date.parse("2026-07-13T12:00:00Z");
-const GIB = 2 ** 30;
 
 function usage(five: number, seven: number | undefined, resetsAt?: string): ProviderUsage {
   return {
@@ -131,13 +122,11 @@ describe("jardopi-statusline pure rendering", () => {
     expect(formatReset(undefined, NOW)).toBe("");
   });
 
-  it("formats token counts and GiB compactly", () => {
+  it("formats token counts compactly", () => {
     expect(formatTokens(999)).toBe("999");
     expect(formatTokens(1200)).toBe("1.2k");
     expect(formatTokens(340_000)).toBe("340k");
     expect(formatTokens(2_500_000)).toBe("2.5M");
-    expect(formatGib(16 * GIB)).toBe("16");
-    expect(formatGib(3.5 * GIB)).toBe("3.5");
   });
 
   it("formats session elapsed time", () => {
@@ -168,13 +157,10 @@ describe("jardopi-statusline pure rendering", () => {
     expect(hold.value(undefined, 16_001)).toBeUndefined(); // >10s past t=6s — dropped
   });
 
-  it("maps utilization, load, and context levels to theme tokens", () => {
+  it("maps utilization and context levels to theme tokens", () => {
     expect(usageColor(42)).toBe("success");
     expect(usageColor(74)).toBe("warning");
     expect(usageColor(92)).toBe("error");
-    expect(levelColor(50)).toBe("muted");
-    expect(levelColor(85)).toBe("warning");
-    expect(levelColor(95)).toBe("error");
     expect(contextColor(50)).toBe("success");
     expect(contextColor(70)).toBe("warning");
     expect(contextColor(90)).toBe("error");
@@ -228,7 +214,6 @@ describe("jardopi-statusline pure rendering", () => {
       { label: "OpenAI", icon: ICONS.openai, usage: usage(8, undefined, "2026-07-13T16:00:00Z") },
       { label: "Grok", icon: ICONS.grok, usage: usage(61, undefined, "2026-07-13T12:40:00Z") },
     ],
-    sys: { cpuPercent: 12, memPercent: 50, memUsedBytes: 16 * GIB, memTotalBytes: 32 * GIB },
   };
 
   it("builds the two-line segmented HUD: hard cells on line 1, soft groups on line 2", () => {
@@ -241,16 +226,13 @@ describe("jardopi-statusline pure rendering", () => {
     expect(lines[0]).toContain("↑2");
     expect(lines[0]).toContain("work");
     expect(lines[0]).toContain("▏");
-    // line 2 — $cost · ↑/↓ tokens · provider bars · CPU/MEM · goal · cwd
+    // line 2 — $cost · ↑/↓ tokens · provider bars · goal · cwd
     expect(lines[1]).toContain("$0.42 session");
     expect(lines[1]).toContain("↑1.2k ↓800");
     expect(lines[1]).toContain("Claude");
     expect(lines[1]).toContain("5h ");
     expect(lines[1]).toContain("7d ");
     expect(lines[1]).toContain("Grok");
-    expect(lines[1]).toContain(`${ICONS.cpu} `);
-    expect(lines[1]).toContain("12%");
-    expect(lines[1]).toContain("16/32Gi");
     expect(lines[1]).toContain("ship v1");
     expect(lines[1]).toContain("~/proj");
   });
@@ -751,98 +733,6 @@ describe("jardopi-statusline session-entry contracts", () => {
   });
 });
 
-describe("jardopi-statusline host CPU/MEM sampling", () => {
-  beforeEach(() => {
-    clearSysCache();
-  });
-
-  it("computes CPU busy percentage between samples", () => {
-    expect(cpuPercentBetween({ idle: 0, total: 0 }, { idle: 50, total: 100 })).toBe(50);
-    expect(cpuPercentBetween({ idle: 100, total: 200 }, { idle: 110, total: 300 })).toBe(90);
-    expect(cpuPercentBetween({ idle: 0, total: 100 }, { idle: 0, total: 100 })).toBeUndefined();
-  });
-
-  it("uses normalized load on first sample, delta afterwards, cached ~1s", () => {
-    let cpuCalls = 0;
-    const samples = [
-      { idle: 100, total: 200 },
-      { idle: 110, total: 300 },
-    ];
-    const readers: SysReaders = {
-      cpu: () => {
-        const sample = samples[Math.min(cpuCalls, samples.length - 1)];
-        cpuCalls += 1;
-        return sample ?? { idle: 0, total: 0 };
-      },
-      mem: () => ({ total: 32 * GIB, available: 16 * GIB }),
-      load: () => ({ load1: 4, cores: 8 }),
-    };
-
-    const first = getSysStats(0, readers);
-    expect(first.cpuPercent).toBe(50); // 4 / 8 cores
-    expect(first.memPercent).toBe(50);
-    expect(first.memUsedBytes).toBe(16 * GIB);
-    expect(cpuCalls).toBe(1);
-
-    // within the 1s TTL: cached, no re-read
-    expect(getSysStats(500, readers)).toBe(first);
-    expect(cpuCalls).toBe(1);
-
-    // after TTL: sampled delta between the two cpu readings
-    const second = getSysStats(1_500, readers);
-    expect(cpuCalls).toBe(2);
-    expect(second.cpuPercent).toBe(90); // busy 90 of 100 delta
-  });
-
-  it("passes readers.mem().total through to memTotalBytes verbatim (no rounding/override)", () => {
-    const distinctiveTotal = 123_456_789_012;
-    const readers: SysReaders = {
-      cpu: () => ({ idle: 0, total: 0 }),
-      mem: () => ({ total: distinctiveTotal, available: 1_000 }),
-      load: () => ({ load1: 1, cores: 4 }),
-    };
-
-    const stats = getSysStats(0, readers);
-    expect(stats.memTotalBytes).toBe(distinctiveTotal);
-  });
-});
-
-describe("memory availability parsers", () => {
-  const VM_STAT = `Mach Virtual Memory Statistics: (page size of 16384 bytes)
-Pages free:                               10000.
-Pages active:                             95292.
-Pages inactive:                           20000.
-Pages speculative:                         5000.
-Pages wired down:                        233688.
-Pages purgeable:                            1000.
-`;
-
-  it("parseVmStatAvailable sums reclaimable pages × page size", () => {
-    // (10000 + 20000 + 5000 + 1000) * 16384 = 36000 * 16384
-    expect(parseVmStatAvailable(VM_STAT)).toBe(36000 * 16384);
-  });
-
-  it("parseVmStatAvailable returns 0 on unparseable output", () => {
-    expect(parseVmStatAvailable("garbage")).toBe(0);
-    expect(parseVmStatAvailable("")).toBe(0);
-  });
-
-  it("parseMeminfo prefers MemAvailable, falls back to MemFree", () => {
-    const info =
-      "MemTotal:       16000000 kB\nMemFree:         1000000 kB\nMemAvailable:    8000000 kB\n";
-    expect(parseMeminfo(info)).toEqual({ total: 16_000_000 * 1024, available: 8_000_000 * 1024 });
-    const noAvail = "MemTotal:       16000000 kB\nMemFree:         1000000 kB\n";
-    expect(parseMeminfo(noAvail)).toEqual({
-      total: 16_000_000 * 1024,
-      available: 1_000_000 * 1024,
-    });
-  });
-
-  it("parseMeminfo returns undefined without MemTotal", () => {
-    expect(parseMeminfo("MemFree: 100 kB\n")).toBeUndefined();
-  });
-});
-
 describe("maple theme asset", () => {
   const schemaPath = fileURLToPath(
     new URL(
@@ -1103,7 +993,6 @@ function activateStatuslineProfile(block: Record<string, unknown>): void {
 
 describe("jardopi-statusline extension wiring", () => {
   beforeEach(() => {
-    clearSysCache();
     clearDiffCache();
     // "Date" is faked so advanceTimersByTime is the injected-clock seam for the
     // windowed tok/s tracker — tests drive time, never sleep.
@@ -1145,12 +1034,7 @@ describe("jardopi-statusline extension wiring", () => {
     expect(lines[0]).toContain("ctx 37%");
     expect(lines[1]).toContain("↑1.2k ↓800");
     expect(lines[1]).toContain("$0.42");
-    expect(lines[1]).toContain(ICONS.mem);
     expect(lines[1]).toContain("«borderAccent: ship v1»");
-
-    // narrow render drops the host-stats segment entirely
-    const narrow = footer?.render(60) ?? [];
-    expect(narrow.join("\n")).not.toContain(ICONS.mem);
 
     // turn_end re-collects state and requests a re-render
     const before = world.renders();
