@@ -11,15 +11,15 @@
  * by `buildSessionContext`, so a card never enters the model's context and
  * never triggers a turn — display only.
  *
- * Pure rendering: the same rounded, dim-bordered full-width frame as the
- * tool cards (L1 forbids importing jardopi-tools, so the geometry is mirrored
- * here), theme tokens via an injected `fg`, and the Nerd Font status glyphs
- * shared with the widget. Card data read back from a session file on reload is
- * external input, so it re-enters through a Typebox gate.
+ * Pure rendering: the shared rounded, dim-bordered `card` component from core
+ * (the same geometry the tool cards render, promoted out of jardopi-tools which
+ * L1 forbids importing), theme tokens via an injected `fg`, and the Nerd Font
+ * status glyphs shared with the widget. Card data read back from a session file
+ * on reload is external input, so it re-enters through a Typebox gate.
  */
 import { Type } from "typebox";
 import { Check } from "typebox/value";
-import { truncateToWidth, visibleWidth } from "../../core/index.ts";
+import { card as cardBox, span, type StyledText, visibleWidth } from "../../core/index.ts";
 import type { AgentStatus } from "./manager.ts";
 import { type Fg, formatElapsed, statusColor, statusGlyph } from "./widget.ts";
 
@@ -190,48 +190,26 @@ function hintOf(card: AgentCard, expanded: boolean): string | undefined {
 }
 
 /**
- * Rounded dim-bordered frame, every line exactly `width` columns (the tool-card
- * geometry): header in the top border, optional hint in the bottom one —
- * the hint drops and the header/body truncate when width runs out, so a
- * border can never wrap.
- */
-function frame(
-  header: string,
-  body: readonly string[],
-  hint: string | undefined,
-  width: number,
-  fg: Fg,
-): string[] {
-  const shownHeader = truncateToWidth(header, Math.max(1, width - 6), "…");
-  const topFill = Math.max(0, width - 5 - visibleWidth(shownHeader));
-  const lines = [`${fg("dim", "╭─ ")}${shownHeader} ${fg("dim", `${"─".repeat(topFill)}╮`)}`];
-  const inner = Math.max(1, width - 4);
-  for (const raw of body) {
-    const shown = visibleWidth(raw) <= inner ? raw : truncateToWidth(raw, inner, "…");
-    const pad = " ".repeat(Math.max(0, inner - visibleWidth(shown)));
-    lines.push(`${fg("dim", "│ ")}${shown}${pad}${fg("dim", " │")}`);
-  }
-  if (hint !== undefined && visibleWidth(hint) <= width - 6) {
-    lines.push(fg("dim", `╰─ ${hint} ${"─".repeat(Math.max(0, width - 5 - visibleWidth(hint)))}╯`));
-  } else {
-    lines.push(fg("dim", `╰${"─".repeat(Math.max(0, width - 2))}╯`));
-  }
-  return lines;
-}
-
-/**
  * One lifecycle card as rendered lines: status glyph + name in the status's
- * theme token, meta dim, payload plain, borders dim. `expanded` (from the
- * EntryRenderer's ctrl+o toggle) unfolds a done/failed card's full answer
- *. Lines are built to `width` but NOT clamped here — the caller funnels
- * through core `clampLines` with the live terminal width (the repo invariant
- * for custom components).
+ * theme token, meta dim, payload plain, borders dim — built on the shared
+ * `card` component (the tool-card geometry, promoted to core). `expanded` (from
+ * the EntryRenderer's ctrl+o toggle) unfolds a done/failed card's full answer.
+ * Lines are built to `width` but NOT clamped here — the caller funnels through
+ * core `clampLines` with the live terminal width (the repo invariant for custom
+ * components).
  */
 export function renderCard(card: AgentCard, width: number, fg: Fg, expanded = false): string[] {
   const status = statusOf(card);
-  const header =
-    fg(statusColor(status), `${statusGlyph(status)} subagent ${card.name}`) +
-    fg("dim", ` (${card.id}) · ${metaOf(card)}`);
+  const title: StyledText = [
+    span(statusColor(status), `${statusGlyph(status)} subagent ${card.name}`),
+    span("dim", ` (${card.id}) · ${metaOf(card)}`),
+  ];
   const inner = Math.max(1, width - 4);
-  return frame(header, bodyLines(card, expanded, inner), hintOf(card, expanded), width, fg);
+  const hint = hintOf(card, expanded);
+  return cardBox({
+    title,
+    body: bodyLines(card, expanded, inner),
+    ...(hint === undefined ? {} : { hint }),
+    fg,
+  })(width);
 }

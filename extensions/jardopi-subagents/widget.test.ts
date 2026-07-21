@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { spinnerFrame } from "../../core/index.ts";
 import type { AgentDef } from "./agentdefs.ts";
 import type { AgentRecord } from "./manager.ts";
 import {
@@ -93,7 +94,7 @@ describe("renderWidget", () => {
     expect(body).not.toContain("delta");
   });
 
-  it("paints needs-approval peach with the triangle glyph, running blue with the ring", () => {
+  it("paints needs-approval peach with the triangle glyph, running blue with the spinner", () => {
     const [runLine, approveLine] = renderWidget(
       [
         rec({ id: "a", name: "alpha", status: "running" }),
@@ -103,7 +104,7 @@ describe("renderWidget", () => {
       fg,
     );
     expect(runLine).toContain("«accent:");
-    expect(runLine).toContain(""); // nf-fa-circle-o
+    expect(runLine).toContain(spinnerFrame(0)); // running -> live spinner frame
     expect(approveLine).toContain("«syntaxType:");
     expect(approveLine).toContain(""); // nf-fa-exclamation-triangle
     expect(untag(approveLine ?? "")).toContain("needs you");
@@ -127,8 +128,10 @@ describe("renderWidget", () => {
       0,
       fg,
     );
-    // The short name is padded to the widest, before colouring.
-    expect(lines[0]).toContain(`«accent:x${" ".repeat(7)}»`);
+    // The short name aligns to the widest; progressList pads after the coloured
+    // `glyph name` label, so the fill trails the name span rather than sitting
+    // inside its colour.
+    expect(lines[0]).toContain(`«accent:x»${" ".repeat(7)}`);
   });
 
   it("uses only Nerd Font PUA glyphs — no emoji or dingbats", () => {
@@ -143,12 +146,15 @@ describe("renderWidget", () => {
     for (const cp of [0x25c7, 0x25c6, 0x2713, 0x2717, 0x25c8]) {
       expect(body).not.toContain(String.fromCodePoint(cp));
     }
-    // Every non-ASCII, non-middot glyph must sit in the Private Use Area.
+    // Every non-ASCII, non-middot glyph must sit in the Private Use Area — save
+    // the running spinner, whose shared frames are Braille cells (U+2800-28FF,
+    // a Nerd-Font-independent block the glyph policy permits, not a dingbat).
     for (const ch of body.replace(/«[^:]*:|»/g, "")) {
       const cp = ch.codePointAt(0) ?? 0;
       if (cp > 0x7f && ch !== "·") {
-        expect(cp).toBeGreaterThanOrEqual(0xe000);
-        expect(cp).toBeLessThanOrEqual(0xf8ff);
+        const braille = cp >= 0x2800 && cp <= 0x28ff;
+        const pua = cp >= 0xe000 && cp <= 0xf8ff;
+        expect(braille || pua).toBe(true);
       }
     }
   });

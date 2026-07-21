@@ -27,7 +27,7 @@ import type {
   SelectListTheme,
 } from "@earendil-works/pi-tui";
 import { SelectList } from "@earendil-works/pi-tui";
-import { clampLines } from "../../core/index.ts";
+import { clampLines, clampScrollOffset, scrollRegion } from "../../core/index.ts";
 import type { AgentRecord } from "./manager.ts";
 import { type Fg, formatElapsed, statusColor, statusGlyph, statusLabel } from "./widget.ts";
 
@@ -267,9 +267,10 @@ export function createDrilldown(deps: DrilldownDeps): Component & { dispose(): v
       const record = selectedRecord();
       if (readMode && record !== undefined) {
         const body = wrapText(agentOutputText(record), width);
-        const maxOffset = Math.max(0, body.length - READ_WINDOW);
-        scroll = Math.min(Math.max(0, scroll), maxOffset);
-        const visible = body.slice(scroll, scroll + READ_WINDOW);
+        // The windowed read pane rides the shared scroll region: `clampScrollOffset`
+        // keeps the stored top row in range, `scrollRegion` emits the visible slice.
+        scroll = clampScrollOffset(scroll, body.length, READ_WINDOW);
+        const visible = scrollRegion(() => body, { offset: scroll, budget: READ_WINDOW })(width);
         const color = statusColor(record.status);
         const head = `${deps.fg(color, statusGlyph(record.status))} ${deps.fg(color, record.name)}  ${deps.fg("dim", "output")}`;
         const last = Math.min(scroll + READ_WINDOW, body.length);

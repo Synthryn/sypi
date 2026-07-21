@@ -7,13 +7,32 @@
  * `fg`, so it tests without a real Theme — the extension passes `theme.fg` and
  * width-clamps the result (core `clampLines`) before handing it to the TUI.
  *
- * Glyphs are Nerd Font (nf-fa PUA) — never emoji/dingbats — the same font the
- * statusline uses. Colours are maple theme tokens via `fg`, so the rows track
- * whatever theme is active instead of hardcoding hue.
+ * Status glyphs are Nerd Font (nf-fa PUA) — never emoji/dingbats — the same font
+ * the statusline uses; a running row instead shows the shared Braille spinner so
+ * it visibly turns while it ticks. Colours are maple theme tokens via `fg`, so
+ * the rows track whatever theme is active instead of hardcoding hue.
  */
 import type { ThemeColor } from "@earendil-works/pi-coding-agent";
+import {
+  keyValue,
+  type KeyValueRow,
+  progressList,
+  type ProgressRowInput,
+  span,
+  spinnerFrame,
+  type StyledText,
+} from "../../core/index.ts";
 import type { AgentDef } from "./agentdefs.ts";
 import type { AgentRecord, AgentStatus } from "./manager.ts";
+
+/**
+ * `progressList` / `keyValue` are width-parametric, but the widget rows and the
+ * settings pane are single-line surfaces the CALLER width-clamps (`clampLines`
+ * with the live terminal width). Collapse stays disabled, so the primitive's
+ * output is width-invariant; a wide nominal width keeps a value from wrapping
+ * before that real clamp.
+ */
+const NOMINAL_WIDTH = 4_096;
 
 /** Paint one theme token onto text (real: `theme.fg`; test: a marker fn). */
 export type Fg = (color: ThemeColor, text: string) => string;
@@ -44,13 +63,9 @@ export interface AgentSettingsInput {
 
 /** Tool names shown in full before the remainder collapses to a `+N` tally. */
 const SETTINGS_TOOL_NAMES = 6;
-/** Label column width so the four settings rows align (longest label = "source"). */
-const SETTINGS_LABEL_WIDTH = 6;
-
-/** One dim `label   value` settings row. */
-function settingsRow(label: string, value: string, fg: Fg): string {
-  return fg("dim", `${label.padEnd(SETTINGS_LABEL_WIDTH)} ${value}`);
-}
+/** One space between the settings label column and its value (keyValue aligns the
+ *  labels to their shared 6-column width — "source"/"effort" being the widest). */
+const SETTINGS_GAP = 1;
 
 /** A tool allowlist as one row: the first names, then `+N` for the rest. */
 export function formatToolList(tools: readonly string[]): string {
@@ -68,20 +83,22 @@ function modelValue(input: AgentSettingsInput): string {
 
 /**
  * The four-line per-agent settings block for the `/agents` board detail pane —
- * model, tools, effort, prompt source. Pure + an injected `fg`, so it tests via
- * a marker fn without a real Theme; the caller adds any separator/width-clamp.
+ * model, tools, effort, prompt source — built on the shared `keyValue` pane so
+ * the labels align to one column. Pure + an injected `fg`, so it tests via a
+ * marker fn without a real Theme; the caller adds any separator/width-clamp.
  */
 export function renderAgentSettings(def: AgentDef, input: AgentSettingsInput, fg: Fg): string[] {
   const tools =
     input.unknownTools.length === 0
       ? formatToolList(input.tools)
       : `${formatToolList(input.tools)} · unknown: ${input.unknownTools.join(", ")}`;
-  return [
-    settingsRow("model", modelValue(input), fg),
-    settingsRow("tools", tools, fg),
-    settingsRow("effort", def.effort ?? "(default)", fg),
-    settingsRow("source", input.source, fg),
+  const rows: KeyValueRow[] = [
+    { label: span("dim", "model"), value: span("dim", modelValue(input)) },
+    { label: span("dim", "tools"), value: span("dim", tools) },
+    { label: span("dim", "effort"), value: span("dim", def.effort ?? "(default)") },
+    { label: span("dim", "source"), value: span("dim", input.source) },
   ];
+  return keyValue(rows, fg, { gap: SETTINGS_GAP })(NOMINAL_WIDTH);
 }
 
 /**
@@ -124,7 +141,7 @@ const STATUS_LABEL: Record<AgentStatus, string> = {
 };
 
 /** nf-fa wrench (U+F0AD) — the tool-call throughput glyph next to elapsed. */
-const TOOL_GLYPH = "";
+const TOOL_GLYPH = "";
 
 /** Rows past this collapse into a `+N more` line so the widget stays short. */
 const MAX_ROWS = 5;
@@ -139,6 +156,21 @@ export const WIDGET_FINISHED_TTL_MS = 60_000;
 export interface WidgetOpts {
   finishedTtlMs?: number;
   holdFinished?: boolean;
+}
+
+/** How long each running-spinner frame holds; one frame per widget tick (~1s). */
+const SPINNER_PERIOD_MS = 1_000;
+
+/**
+ * The widget row's leading glyph: a live spinner for a running agent (the shared
+ * `spinnerFrame` ring, advanced by wall-clock so it turns while the widget
+ * ticks), the static status glyph otherwise. Only the animated widget spins; the
+ * transcript cards and the drill-in keep the steady `statusGlyph`.
+ */
+function rowGlyph(status: AgentStatus, now: number): string {
+  return status === "running"
+    ? spinnerFrame(Math.floor(now / SPINNER_PERIOD_MS))
+    : STATUS_GLYPH[status];
 }
 
 /** Nerd Font status glyph for one agent status (shared with the drill-in). */
@@ -214,25 +246,27 @@ export function renderWidget(
   const ordered = [...active, ...finished];
   if (ordered.length === 0) return [];
   const shown = ordered.slice(0, MAX_ROWS);
-  const nameWidth = Math.max(...shown.map((r) => r.name.length));
-  const rows = shown.map((r) => {
+  // Each row is a progress row: a coloured `glyph name` label (aligned to a
+  // shared column by `progressList`), a dim status word, the elapsed cell, and
+  // the summary as the trailing detail.
+  const rows: ProgressRowInput[] = shown.map((r) => {
     const color = STATUS_COLOR[r.status];
-    const glyph = fg(color, STATUS_GLYPH[r.status]);
-    const name = fg(color, r.name.padEnd(nameWidth));
     // A finished agent freezes its run duration at settle; an active one counts up.
     const endMs = isActive(r.status) ? now : (r.finishedAt ?? now);
-    // `running · 12s · 8⟨wrench⟩` — append the tool count once the child has made
-    // one, so an idle-just-spawned row stays clean.
+    // `12s · 8⟨wrench⟩` — append the tool count once the child has made one, so
+    // an idle-just-spawned row stays clean.
     const calls = r.toolCalls ?? 0;
     const tools = calls > 0 ? ` · ${calls}${TOOL_GLYPH}` : "";
-    const meta = fg(
-      "dim",
-      `${STATUS_LABEL[r.status]} · ${formatElapsed(endMs - r.startedAt)}${tools}`,
-    );
-    const summary = r.summary === "" ? "" : fg("dim", `· ${r.summary}`);
-    return `${glyph} ${name}  ${meta}  ${summary}`.trimEnd();
+    const label: StyledText = [span(color, rowGlyph(r.status, now)), " ", span(color, r.name)];
+    const row: ProgressRowInput = {
+      label,
+      status: span("dim", STATUS_LABEL[r.status]),
+      elapsed: span("dim", `${formatElapsed(endMs - r.startedAt)}${tools}`),
+    };
+    return r.summary === "" ? row : { ...row, detail: span("dim", `· ${r.summary}`) };
   });
+  const lines = progressList(rows, fg)(NOMINAL_WIDTH);
   const overflow = ordered.length - shown.length;
-  if (overflow > 0) rows.push(fg("dim", `  +${overflow} more`));
-  return rows;
+  if (overflow > 0) lines.push(fg("dim", `  +${overflow} more`));
+  return lines;
 }

@@ -48,6 +48,7 @@ import {
   clampLines,
   DEFAULT_PROFILE,
   listProfiles,
+  mountBoard,
   projectDir,
   stateDir,
 } from "../../core/index.ts";
@@ -1098,12 +1099,8 @@ function buildToolsEditor(pi: ExtensionAPI, ctx: ExtensionContext): ToolsEditor 
     knownTools: known === undefined ? [...BUILTIN_TOOL_NAMES] : [...known].toSorted(),
     markEdited: markRosterFileEdited,
     pickTools: (options, checked, scope) =>
-      ctx.ui.custom<ToolsPickResult>(
-        (_tui, _theme, _keybindings, done) =>
-          boardWithSeparator(
-            createToolsToggle(options, new Set(checked), scope, getSelectListTheme(), done),
-          ),
-        { overlay: false },
+      mountBoard<ToolsPickResult>(ctx, (done) =>
+        createToolsToggle(options, new Set(checked), scope, getSelectListTheme(), done),
       ),
   };
 }
@@ -2045,28 +2042,27 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
         return;
       }
       const rows = buildAgentRows(ctx.cwd, activeAgent);
-      // `overlay:false` anchors the picker in place of the editor,
-      // like native `/model`, instead of a centered floating pane. The hovered
-      // row also drills into a settings pane (model · tools · effort · source),
-      // pre-rendered once on mount from the merged defs + live registries.
-      const action = await ctx.ui.custom<AgentAction | undefined>(
-        (_tui, theme, _keybindings, done) => {
-          const defs = loadAllDefs(ctx.cwd);
-          const fg: Fg = (color, text) => theme.fg(color, text);
-          const sep = fg("dim", "─".repeat(SETTINGS_SEP_WIDTH));
-          const details = new Map<string, readonly string[]>();
-          for (const row of rows) {
-            const def = defs.get(row.value);
-            if (def === undefined) continue;
-            details.set(row.value, [
-              sep,
-              ...renderAgentSettings(def, settingsInputFor(pi, ctx, def), fg),
-            ]);
-          }
-          return boardWithSeparator(createAgentPicker(rows, getSelectListTheme(), done, details));
-        },
-        { overlay: false },
-      );
+      // `mountBoard` anchors the picker in place of the editor, like native
+      // `/model`, instead of a centered floating pane. The hovered row also
+      // drills into a settings pane (model · tools · effort · source),
+      // pre-rendered on mount from the merged defs + live registries. The build
+      // runs inside the anchored-mount factory, so `ctx.ui.theme` is the live
+      // theme there (the seam a test's stubbed `ui.custom` never reaches).
+      const action = await mountBoard<AgentAction | undefined>(ctx, (done) => {
+        const defs = loadAllDefs(ctx.cwd);
+        const fg: Fg = (color, text) => ctx.ui.theme.fg(color, text);
+        const sep = fg("dim", "─".repeat(SETTINGS_SEP_WIDTH));
+        const details = new Map<string, readonly string[]>();
+        for (const row of rows) {
+          const def = defs.get(row.value);
+          if (def === undefined) continue;
+          details.set(row.value, [
+            sep,
+            ...renderAgentSettings(def, settingsInputFor(pi, ctx, def), fg),
+          ]);
+        }
+        return createAgentPicker(rows, getSelectListTheme(), done, details);
+      });
       if (action === undefined) return;
       if (action.kind === "use") {
         await useAgent(action.name, ctx);
