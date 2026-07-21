@@ -1,0 +1,103 @@
+/**
+ * jardopi-core/tui/scroll — windowed scroll region (components tier, T-337).
+ *
+ * The one primitive behind every paginated surface: given a child that renders
+ * more lines than fit, `scrollRegion` shows a `budget`-tall window at a clamped
+ * `offset`, optionally with a scrollbar column drawn down the right edge. It
+ * retires the 39 hand-rolled `slice(offset, offset + max)` sites and the
+ * `BOARD_MAX_VISIBLE` juggling — that constant is simply this region's default
+ * budget. The offset is the caller's state (a key handler bumps it and re-mounts);
+ * `clampScrollOffset` is the shared bounds check so a stored offset can never
+ * scroll past the content or below zero.
+ */
+import { visibleWidth } from "@earendil-works/pi-tui";
+import type { LineBuilder } from "./layout.ts";
+
+/** Standard visible-row budget for anchored boards and scroll regions. */
+export const DEFAULT_SCROLL_BUDGET = 12;
+
+/** Columns the scrollbar reserves at the right edge (one gap + one bar). */
+const SCROLLBAR_COLUMNS = 2;
+
+/** Filled thumb / empty track glyphs for the scrollbar column. */
+const THUMB = "█";
+const TRACK = "░";
+
+export interface ScrollOptions {
+  /** Desired top row; clamped to the content. Defaults to 0. */
+  readonly offset?: number;
+  /** Maximum visible rows. Defaults to `DEFAULT_SCROLL_BUDGET` (12). */
+  readonly budget?: number;
+  /** Draw a scrollbar column at the right edge when the content overflows. */
+  readonly scrollbar?: boolean;
+}
+
+/**
+ * Clamp a desired scroll `offset` to `[0, max(0, total - budget)]`, flooring
+ * fractional or non-finite inputs to a valid top row. The single bounds check
+ * every scroll site shares — a stored offset survives content shrinking without
+ * scrolling into empty space.
+ */
+export function clampScrollOffset(offset: number, total: number, budget: number): number {
+  const b = Math.max(1, Math.floor(budget));
+  const maxOffset = Math.max(0, total - b);
+  if (!Number.isFinite(offset)) return 0;
+  return Math.min(Math.max(0, Math.floor(offset)), maxOffset);
+}
+
+/**
+ * Wrap `child` in a windowed scroll region. The child renders at the content
+ * width (the full width, or two columns narrower when a scrollbar is drawn),
+ * and only the `budget` rows from the clamped `offset` are emitted. With
+ * `scrollbar` on, an overflowing region gets a thumb column sized and
+ * positioned to the window; a non-overflowing region keeps the reserved column
+ * blank so the layout never reflows as content grows.
+ */
+export function scrollRegion(child: LineBuilder, options: ScrollOptions = {}): LineBuilder {
+  const budget = Math.max(1, Math.floor(options.budget ?? DEFAULT_SCROLL_BUDGET));
+  const scrollbar = options.scrollbar ?? false;
+  return (width) => {
+    const contentWidth = scrollbar ? Math.max(1, width - SCROLLBAR_COLUMNS) : width;
+    const all = child(contentWidth);
+    const total = all.length;
+    const offset = clampScrollOffset(options.offset ?? 0, total, budget);
+    const windowed = all.slice(offset, offset + budget);
+    if (!scrollbar) return windowed;
+    return decorateScrollbar(windowed, offset, total, budget, contentWidth);
+  };
+}
+
+/** The thumb's [start, start+size) row range within `slots` visible rows. */
+function thumbRange(
+  offset: number,
+  total: number,
+  budget: number,
+  slots: number,
+): {
+  start: number;
+  size: number;
+} {
+  const size = Math.max(1, Math.min(slots, Math.round((slots * budget) / total)));
+  const maxThumb = slots - size;
+  const maxOffset = Math.max(1, total - budget);
+  const start = maxThumb <= 0 ? 0 : Math.round((offset / maxOffset) * maxThumb);
+  return { start: Math.min(Math.max(0, start), Math.max(0, maxThumb)), size };
+}
+
+/** Append the scrollbar column to each windowed line, padded to the content width. */
+function decorateScrollbar(
+  lines: readonly string[],
+  offset: number,
+  total: number,
+  budget: number,
+  contentWidth: number,
+): string[] {
+  const overflow = total > budget;
+  const thumb = overflow ? thumbRange(offset, total, budget, lines.length) : undefined;
+  return lines.map((line, i) => {
+    const pad = " ".repeat(Math.max(0, contentWidth - visibleWidth(line)));
+    const bar =
+      thumb === undefined ? " " : i >= thumb.start && i < thumb.start + thumb.size ? THUMB : TRACK;
+    return `${line}${pad} ${bar}`;
+  });
+}
