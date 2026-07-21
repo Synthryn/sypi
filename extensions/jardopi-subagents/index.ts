@@ -370,6 +370,29 @@ export function childArgs(def: AgentDef, profile?: string): string[] {
 }
 
 /**
+ * The child process environment: the parent env plus the subagent markers.
+ * `JARDOPI_SUBAGENT` is unconditional (every child launched here IS a subagent —
+ * jardopi-permissions reads it to fail an unanswerable ask closed); the channel
+ * markers wire the ask-escalation reply dir; model/effort are injected only when
+ * the def sets them (mirroring `childArgs`). Pure over its inputs so the
+ * stamping contract is unit-testable without spawning a real child.
+ */
+export function childEnv(
+  baseEnv: NodeJS.ProcessEnv,
+  def: AgentDef,
+  replyDir: string,
+): NodeJS.ProcessEnv {
+  return {
+    ...baseEnv,
+    JARDOPI_SUBAGENT: "1",
+    JARDOPI_SUBAGENT_CHANNEL: "1",
+    JARDOPI_SUBAGENT_REPLY_DIR: replyDir,
+    ...(def.model !== undefined ? { JARDOPI_AGENT_MODEL: def.model } : {}),
+    ...(def.effort !== undefined ? { JARDOPI_AGENT_EFFORT: def.effort } : {}),
+  };
+}
+
+/**
  * The child's initial system-prompt block: caveman-ultra (L4) + the def's own
  * prompt + an authoritative tool-surface declaration, with the `spawns`
  * name-allowlist appended as delegation guidance when present (prompt-level
@@ -560,21 +583,7 @@ export function launchChild(
     // pipe stderr (was ignored) so a child that dies at startup can say
     // WHY — its stderr tail becomes the failure reason on a resultless failure.
     stdio: ["pipe", "pipe", "pipe"],
-    env: {
-      ...process.env,
-      // Unconditional marker: every child launched here is a subagent by
-      // definition. jardopi-permissions reads this to collapse a headless
-      // unmatched "ask" to allow — the child has no UI to confirm.
-      JARDOPI_SUBAGENT: "1",
-      // a live reply channel exists — the child's gate can ESCALATE an ask
-      // to the owner (writing a request up its stdout, awaiting a reply file in
-      // JARDOPI_SUBAGENT_REPLY_DIR) instead of self-deciding. The distinct marker
-      // keeps the no-channel fallback intact where it isn't set.
-      JARDOPI_SUBAGENT_CHANNEL: "1",
-      JARDOPI_SUBAGENT_REPLY_DIR: replyDir,
-      ...(def.model !== undefined ? { JARDOPI_AGENT_MODEL: def.model } : {}),
-      ...(def.effort !== undefined ? { JARDOPI_AGENT_EFFORT: def.effort } : {}),
-    },
+    env: childEnv(process.env, def, replyDir),
   });
   // a child that dies before/while we feed its stdin EPIPEs the
   // write pipe, and an unhandled 'error' on a writable stream throws out of the

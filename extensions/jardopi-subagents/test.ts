@@ -144,6 +144,7 @@ import extension, {
   buildChildPrompt,
   catalogLine,
   childArgs,
+  childEnv,
   childFailureReason,
   createAgentPicker,
   createToolsToggle,
@@ -2502,21 +2503,41 @@ describe("subagents child invocation", () => {
     }
   });
 
-  // Spawns a real OS child; generous ceiling absorbs worst-case scheduler
-  // starvation under the full parallel suite (the work itself is sub-second).
-  it("stamps JARDOPI_SUBAGENT=1 in the child env unconditionally", { timeout: 60000 }, async () => {
-    // Bare def (no model/effort) and a full def both get the marker — unlike
-    // the conditional JARDOPI_AGENT_MODEL/JARDOPI_AGENT_EFFORT injections.
-    expect(await captureChildEnv({ name: "bare", description: "", prompt: "p" })).toBe("1");
-    expect(
-      await captureChildEnv({
+  // The env-stamping contract is asserted purely via `childEnv` (no real OS
+  // child): the marker is unconditional, model/effort conditional. This replaces
+  // a real-spawn test that timed out under full-suite parallel load (T-333).
+  it("stamps JARDOPI_SUBAGENT=1 in the child env unconditionally", () => {
+    const bare = childEnv({}, { name: "bare", description: "", prompt: "p" }, "/reply");
+    expect(bare["JARDOPI_SUBAGENT"]).toBe("1");
+    expect(bare["JARDOPI_SUBAGENT_CHANNEL"]).toBe("1");
+    expect(bare["JARDOPI_SUBAGENT_REPLY_DIR"]).toBe("/reply");
+    // Bare def carries no model/effort markers.
+    expect(bare["JARDOPI_AGENT_MODEL"]).toBeUndefined();
+    expect(bare["JARDOPI_AGENT_EFFORT"]).toBeUndefined();
+
+    const full = childEnv(
+      { PATH: "/usr/bin" },
+      {
         name: "full",
         description: "",
         prompt: "p",
         model: "openai-codex/gpt-5.6-sol",
         effort: "high",
-      }),
-    ).toBe("1");
+      },
+      "/reply",
+    );
+    expect(full["JARDOPI_SUBAGENT"]).toBe("1");
+    expect(full["JARDOPI_AGENT_MODEL"]).toBe("openai-codex/gpt-5.6-sol");
+    expect(full["JARDOPI_AGENT_EFFORT"]).toBe("high");
+    // Parent env is preserved.
+    expect(full["PATH"]).toBe("/usr/bin");
+  });
+
+  // One real-spawn end-to-end check that the env actually reaches the child
+  // process. Kept because childEnv() alone can't prove spawn wiring; the
+  // generous ceiling absorbs scheduler starvation under the parallel suite.
+  it("delivers the marker to a real child process", { timeout: 60000, retry: 2 }, async () => {
+    expect(await captureChildEnv({ name: "bare", description: "", prompt: "p" })).toBe("1");
   });
 });
 
