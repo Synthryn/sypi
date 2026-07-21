@@ -49,7 +49,7 @@ the extension is dependency-free.
 | jardopi-mcp               | board, paths, profile, state, width                              | -                                               | One generic MCP client, connecting to the servers listed in the active profile.                           |
 | jardopi-memory            | board, llm-child, paths, profile, width                          | fastembed, sqlite-vec                           | Local vector memory: one `memory` tool (add/search, project or global scope), on-device embeds.           |
 | jardopi-minimax-oauth     | oauth-device, profile                                            | -                                               | Adds MiniMax Coding Plan subscription OAuth (the provider is API-key only by default).                    |
-| jardopi-mysql             | board, paths, profile, width                                     | @napi-rs/keyring, mysql2, node-sql-parser, ssh2 | Read-only MySQL via an explicit connection registry: keychain creds, SSH tunnels, prod-unlock, allowlist. |
+| jardopi-mysql             | board, card, paths, profile, width                               | @napi-rs/keyring, mysql2, node-sql-parser, ssh2 | Read-only MySQL via an explicit connection registry: keychain creds, SSH tunnels, prod-unlock, allowlist. |
 | jardopi-netpeek           | secrets                                                          | -                                               | Reads the browser's Network tab directly, so you stop pasting cURL and response bodies into chat.         |
 | jardopi-notify            | profile                                                          | @napi-rs/keyring                                | Fires a notification when a long turn finishes, so you get a ping when it is done.                        |
 | jardopi-openrouter        | board, paths, profile                                            | -                                               | Per-model OpenRouter provider pinning: force a specific upstream provider for a given model.              |
@@ -75,7 +75,7 @@ the extension is dependency-free.
 | jardopi-stdin             | deliver                                                          | -                                               | Pipe a command's output into the session as its first turn (`cat error.log \| pi`).                       |
 | jardopi-subagents         | board, caveman, paths, profile, state, width                     | -                                               | Background subagents: one `agent` tool and `/agents` board, plus a seeded user-editable roster.           |
 | jardopi-swagger           | paths, state                                                     | @scalar/openapi-parser                          | Query an OpenAPI/Swagger spec without pouring the whole document into context.                            |
-| jardopi-tasks             | board, markdown, paths, width                                    | -                                               | Native markdown task store, in-pi and repo-agnostic: one `tasks` tool (list/show/create/move/...).        |
+| jardopi-tasks             | board, markdown, paths, picker, width                            | -                                               | Native markdown task store, in-pi and repo-agnostic: one `tasks` tool (list/show/create/move/...).        |
 | jardopi-tool-pair-guard   | -                                                                | -                                               | Strips orphan tool-result messages whose `toolCallId` has no matching assistant `toolCall`.               |
 | jardopi-toolresult        | paths, state                                                     | -                                               | Owns the `tool_result` seam: deterministic condensers shrink oversized, noisy, or empty output.           |
 | jardopi-tools             | width                                                            | -                                               | Compact, maple-themed rendering for Pi's seven built-in tools, re-registering them (adds none).           |
@@ -94,6 +94,41 @@ picker uses. Rows drill in; edits act in place. Two other UI kinds are deliberat
 **not** boards and should not be confused with one: **fast-path** (a single action on
 Enter, no picker - e.g. `/goal`) and **dialog** (a transient native `select`/`input`
 or a floating form - e.g. `/ask` and inline confirmations).
+
+## UI kit (T-330) - one way to display information and selections
+
+Every extension displays information and selections the **exact same way**, through
+the shared core UI kit; a local reimplementation of any kit surface is banned (L1:
+the kit lives in core, an extension imports only core). The kit has three surfaces:
+
+- **Card - `core/card.ts`.** `frameCard(header, body, hint, width, fg)` is the one
+  bordered surface for a settled tool call: an omp-style rounded frame whose every
+  line is built to exactly `width` columns (header truncates, hint drops - a border
+  can never wrap). The collapsed card is header + footer only, plus a failure's
+  first error line; the full payload sits behind ctrl+o with the standard
+  `EXPAND_HINT` footer ("ctrl+o for full output"). `linesComponent(build)` is the
+  standard width-clamped, per-width-cached `Component` wrapper every card renderer
+  mounts through, and `Fg` is the theme-colouring function type (`theme.fg` or a
+  test double).
+- **Picker - `core/picker.ts`.** `pickValue(ctx, items)` is the one closed-set
+  submenu: a bare `SelectList` anchored in place of the editor (Convention A, via
+  `boardWithSeparator`), resolving the chosen value, Esc → `undefined`. Any
+  enumerable answer (field, priority, status, ...) goes through it - never free-text
+  input. `BOARD_MAX_VISIBLE` (12 rows) and `BOARD_LAYOUT` (primary column 12-48)
+  are the standard geometry for **every** anchored list, boards included.
+- **Board - `core/board.ts`.** Every Convention-A board mounts through
+  `boardWithSeparator(inner)`: it appends the one trailing separator row above the
+  statusline and doubles as the open-board signal (`openBoardCount`).
+
+Notify wording rides the same uniformity: `ctx.ui.notify` messages are one short
+lowercase line - a past-tense receipt on success ("T-001 created", "T-001 → doing")
+as `"info"`, and the caught `Error`'s message verbatim as `"warning"`.
+
+Migrated exemplars: jardopi-mysql (card) and jardopi-tasks (picker + board
+geometry). The remaining local copies (`frameCard`/`Fg`/`linesComponent` in
+jardopi-tools, jardopi-atlassian, jardopi-slop; ad-hoc pickers elsewhere) migrate
+mechanically: delete the local copy, import the same names from
+`../../core/index.ts`.
 
 ## Self-seeding of user-editable defaults
 
