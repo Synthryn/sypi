@@ -5,11 +5,13 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ExtensionContext, ExtensionUIContext, Theme } from "@earendil-works/pi-coding-agent";
 import {
+  boardWithSeparator,
   cacheHitPercent,
   clampLines,
   contextFillLevel,
   contextFillPercent,
   profilePath,
+  resetOpenBoards,
   visibleWidth,
   writeProfile,
   writeState,
@@ -377,6 +379,18 @@ describe("jardopi-statusline pure rendering", () => {
     expect(warn[0]).toContain("«warning:ctx 71%»");
     const err = paint(renderHud({ ...base, contextPercent: 91 }, NOW, 240), markerStyle);
     expect(err[0]).toContain("«error:ctx 91%»");
+  });
+
+  it("renders a separator rule above line 1 only when a board is open", () => {
+    const open = texts(renderHud({ ...base, overlayOpen: true }, NOW, 80));
+    expect(open[0]).toBe("─".repeat(80)); // full-width rule, then the two HUD lines
+    expect(open[1]).toContain("Opus");
+    const painted = paint(renderHud({ ...base, overlayOpen: true }, NOW, 80), markerStyle);
+    expect(painted[0]).toBe(`«dim:${"─".repeat(80)}»`);
+    // nothing open → no rule row
+    const closed = texts(renderHud(base, NOW, 80));
+    expect(closed[0]).not.toContain("─");
+    expect(closed[0]).toContain("Opus");
   });
 
   it("renders the active-agent span only when present", () => {
@@ -994,6 +1008,7 @@ function activateStatuslineProfile(block: Record<string, unknown>): void {
 describe("jardopi-statusline extension wiring", () => {
   beforeEach(() => {
     clearDiffCache();
+    resetOpenBoards();
     // "Date" is faked so advanceTimersByTime is the injected-clock seam for the
     // windowed tok/s tracker — tests drive time, never sleep.
     vi.useFakeTimers({
@@ -1187,6 +1202,29 @@ describe("jardopi-statusline extension wiring", () => {
     vi.advanceTimersByTime(10_000);
     const idle = world.footer()?.render(400) ?? [];
     expect(idle[0]).not.toContain("tok/s");
+  });
+
+  it("shows a separator rule while a Convention-A board is open (core seam)", async () => {
+    const world = makeWorld();
+    statusline(world.pi as Parameters<typeof statusline>[0]);
+    await world.emit("session_start", { type: "session_start", reason: "startup" });
+
+    const before = world.footer()?.render(400) ?? [];
+    expect(before[0]).not.toContain("─");
+
+    // any extension mounting a board through the core chrome flips the signal
+    const board = boardWithSeparator({
+      render: (): string[] => ["list"],
+      invalidate: (): void => {},
+    }) as { dispose?: () => void };
+    const during = world.footer()?.render(400) ?? [];
+    expect(during[0]).toContain("«dim:───");
+    expect(during[1]).toContain("«accent:Claude Test»");
+
+    // the host disposing the board (close) drops the rule again
+    board.dispose?.();
+    const after = world.footer()?.render(400) ?? [];
+    expect(after[0]).not.toContain("─");
   });
 
   it("the 1s tick re-derives subagent tok/s — no message_update needed", async () => {

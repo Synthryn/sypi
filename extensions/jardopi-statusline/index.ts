@@ -48,6 +48,7 @@ import {
   contextFillLevel,
   createTpsTracker,
   getUsage,
+  openBoardCount,
   readJsonState,
   readProfile,
   sessionCost,
@@ -196,6 +197,8 @@ export interface HudState {
   follow?: string;
   /** egress ledger: distinct hosts touched this session, first-seen flagged. */
   egress?: EgressReading;
+  /** A Convention-A board is open above the footer → render a separator rule. */
+  overlayOpen?: boolean;
 }
 
 // ── pure rendering ──────────────────────────────────────────────────────────
@@ -595,6 +598,13 @@ export function renderHud(state: HudState, now: number, columns: number): Span[]
 
   const l1 = joinCells(fitSegments(buildCells(state), columns, 1, 2));
 
+  // separator rule between an open Convention-A board and the footer, so the
+  // board's last row doesn't visually run into the statusline.
+  const rule: Span[][] =
+    state.overlayOpen === true && columns > 0
+      ? [[{ color: "dim", text: "─".repeat(columns) }]]
+      : [];
+
   let soft = fitSegments(buildSoft(state, now, cells, false), columns, 3);
   if (segmentsWidth(soft, 3, 0) > columns) {
     // sticky segments alone still overflow → re-render them in compact form
@@ -602,7 +612,7 @@ export function renderHud(state: HudState, now: number, columns: number): Span[]
   }
   const l2 = joinSoft(soft);
 
-  const lines: Span[][] = [l1, l2];
+  const lines: Span[][] = [...rule, l1, l2];
   const warn = warningsRow(state);
   if (warn.length > 0) lines.push(warn);
   return lines;
@@ -1416,6 +1426,8 @@ export default function (pi: ExtensionAPI): void {
           ...state,
           ...(pill !== undefined ? { agentsPill: pill } : {}),
           ...liveSegments(),
+          // separator rule when a Convention-A board is open (core seam).
+          ...(openBoardCount() > 0 ? { overlayOpen: true } : {}),
         };
         return clampLines(paint(renderHud(hud, Date.now(), width), theme), width);
       },
