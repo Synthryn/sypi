@@ -24,7 +24,7 @@
  * Rendering is pure and unit-tested. Cross-extension state (/fuckit,
  * subagent usage, ultracode) is read from session entries only (L1).
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join, sep } from "node:path";
 import { performance } from "node:perf_hooks";
@@ -48,6 +48,7 @@ import {
   contextFillLevel,
   createTpsTracker,
   getUsage,
+  jardopiHome,
   openBoardCount,
   readExtConfig,
   readJsonState,
@@ -657,21 +658,72 @@ const PI_ROWS: readonly string[] = [
 
 const LOGO_WIDTH = 40;
 
+/** Rows held below a full-height start page for the footer HUD + prompt. */
+const START_PAGE_RESERVE_ROWS = 3;
+
+/** What's-loaded snapshot for the start page, built from jardopi's own manifest/registry. */
+export interface LoadedSummary {
+  /** Extensions in jardopi's `pi.extensions` manifest. */
+  extensions: number;
+  /** Installed skills under jardopi's own skills root. */
+  skills: number;
+  /** Active jardopi profile name. */
+  profile: string;
+  /** Active model name. */
+  model: string;
+}
+
+/** Options for the start-page header: terminal height (full-height pad) + what's-loaded summary. */
+export interface LogoOptions {
+  /** Terminal height in rows; when set, the page pads to fill the viewport so it scrolls away. */
+  rows?: number;
+  /** What's-loaded summary line, built from jardopi's own manifest/registry. */
+  summary?: LoadedSummary;
+}
+
+/** One-line what's-loaded summary in the wordmark's visual language (dot-separated, accent counts). */
+function renderSummaryLine(theme: Theme, s: LoadedSummary): string {
+  const dot = theme.fg("dim", "  ·  ");
+  return [
+    `${theme.fg("accent", String(s.extensions))} ${theme.fg("muted", "extensions")}`,
+    `${theme.fg("accent", String(s.skills))} ${theme.fg("muted", "skills")}`,
+    `${theme.fg("muted", "profile ")}${theme.fg("text", s.profile)}`,
+    `${theme.fg("muted", "model ")}${theme.fg("text", s.model)}`,
+  ].join(dot);
+}
+
 /**
  * Build the JardoPi startup wordmark for `ctx.ui.setHeader`. "JARDO" renders in
  * the theme foreground, "PI" in the accent. Falls back to a compact single-line
- * mark when the terminal is narrower than the wordmark.
+ * mark when the terminal is narrower than the wordmark. When `opts.rows` (the
+ * terminal height) is known, the page pads to fill the viewport so the logo +
+ * summary scrolls away naturally as the chat begins (no alt-buffer); an unknown
+ * height leaves the original compact header. `opts.summary`, when present, adds
+ * a what's-loaded line below the subtitle.
  */
-export function renderLogo(theme: Theme, width: number): string[] {
+export function renderLogo(theme: Theme, width: number, opts?: LogoOptions): string[] {
   const subtitle = `${theme.fg("muted", "personal pi coding-agent")}${theme.fg("dim", `  ·  jardopi v${JARDOPI_VERSION} · pi v${VERSION}`)}`;
-  if (width < LOGO_WIDTH) {
-    return ["", `${theme.fg("text", "Jardo")}${theme.fg("accent", "Pi")}`, subtitle, ""];
+  const base =
+    width < LOGO_WIDTH
+      ? ["", `${theme.fg("text", "Jardo")}${theme.fg("accent", "Pi")}`, subtitle]
+      : [
+          "",
+          ...JARDO_ROWS.map(
+            (jardo, i) => `${theme.fg("text", jardo)}${theme.fg("accent", PI_ROWS[i] ?? "")}`,
+          ),
+          "",
+          subtitle,
+        ];
+  const lines =
+    opts?.summary !== undefined ? [...base, "", renderSummaryLine(theme, opts.summary)] : base;
+  // Feature-detect terminal height: pad the start page to fill the viewport so
+  // it scrolls away as content arrives; unknown height keeps the compact header.
+  const termRows = opts?.rows;
+  if (termRows !== undefined && Number.isFinite(termRows) && termRows > 0) {
+    const target = Math.max(lines.length + 1, termRows - START_PAGE_RESERVE_ROWS);
+    return [...lines, ...Array<string>(target - lines.length).fill("")];
   }
-  const rows = JARDO_ROWS.map((jardo, i) => {
-    const pi = PI_ROWS[i] ?? "";
-    return `${theme.fg("text", jardo)}${theme.fg("accent", pi)}`;
-  });
-  return ["", ...rows, "", subtitle, ""];
+  return [...lines, ""];
 }
 
 // ── maple theme install + apply ─────────────────────────────────────────────
@@ -702,6 +754,47 @@ function readJardopiVersion(): string {
 }
 
 const JARDOPI_VERSION = readJardopiVersion();
+
+/**
+ * Count jardopi's own extensions from the `pi.extensions` array of the root
+ * `package.json` (jardopi's OWN manifest — not Pi internals). Guarded: a
+ * missing/malformed file yields 0, never throws.
+ */
+function readManifestExtensionCount(): number {
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(jardopiPackagePath, "utf8"));
+    if (typeof parsed === "object" && parsed !== null) {
+      const pi = (parsed as { pi?: unknown }).pi;
+      if (typeof pi === "object" && pi !== null) {
+        const exts = (pi as { extensions?: unknown }).extensions;
+        if (Array.isArray(exts)) return exts.length;
+      }
+    }
+  } catch {
+    // fall through to 0
+  }
+  return 0;
+}
+
+/**
+ * Count installed jardopi skills — subdirs holding a `SKILL.md` under the user
+ * skills root (`~/.pi/agent/jardopi/skills/`, jardopi-skills' own dir; read
+ * directly, not imported — L1). Read-only + guarded: a missing dir or read
+ * error yields 0, never throws.
+ */
+function countInstalledSkills(): number {
+  try {
+    const dir = join(jardopiHome(), "skills");
+    if (!existsSync(dir)) return 0;
+    let count = 0;
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (entry.isDirectory() && existsSync(join(dir, entry.name, "SKILL.md"))) count += 1;
+    }
+    return count;
+  } catch {
+    return 0;
+  }
+}
 
 /**
  * Seed the user-editable maple theme copy at `~/.pi/agent/jardopi/themes/
@@ -1544,8 +1637,24 @@ export default function (pi: ExtensionAPI): void {
       intervalMs: WORKING_INTERVAL_MS,
     });
     effort = readThinkingLevel(ctx.sessionManager.getEntries()) ?? effort;
-    ctx.ui.setHeader((_tui, theme) => ({
-      render: (width: number): string[] => renderLogo(theme, width),
+    // Startup snapshot of what's loaded, from jardopi's OWN sources (manifest,
+    // skills root, active profile, model) — never scraping Pi internals. The
+    // start page is a one-shot banner that scrolls away, so a snapshot is right.
+    const loadedSummary: LoadedSummary = {
+      extensions: readManifestExtensionCount(),
+      skills: countInstalledSkills(),
+      profile: activeProfile(ctx.cwd),
+      model: typeof ctx.model?.name === "string" ? ctx.model.name : "model",
+    };
+    ctx.ui.setHeader((tui, theme) => ({
+      render: (width: number): string[] => {
+        // Feature-detect the terminal height (missing → compact header).
+        const rows = tui.terminal?.rows;
+        return renderLogo(theme, width, {
+          summary: loadedSummary,
+          ...(typeof rows === "number" && rows > 0 ? { rows } : {}),
+        });
+      },
       invalidate(): void {},
     }));
     ctx.ui.setFooter(footerFactory);
