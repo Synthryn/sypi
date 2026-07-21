@@ -50,6 +50,18 @@ describe("core/tui segment bar", () => {
     expect(line).toContain("…");
   });
 
+  it("never drops a sticky segment, holding the floor even when it overflows", () => {
+    const bar = createSegmentBar();
+    bar.register(() => ({ text: "cost", priority: 1, sticky: true }));
+    bar.register(() => ({ text: "cache", priority: 1, sticky: true }));
+    bar.register(() => ({ text: "cwd", priority: 5 }));
+    // the droppable high-priority `cwd` goes first, then the sticky floor stays
+    expect(texts(bar.fit(12))).toEqual(["cost", "cache"]);
+    // both sticky and still over-wide: kept anyway, render truncates the line
+    expect(texts(bar.fit(4))).toEqual(["cost", "cache"]);
+    expect(visibleWidth(bar.render(4, plain))).toBeLessThanOrEqual(4);
+  });
+
   it("renders the named empty state when nothing is live", () => {
     const bar = createSegmentBar({ empty: "statusline: no segments" });
     bar.register(() => undefined);

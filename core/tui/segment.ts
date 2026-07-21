@@ -23,6 +23,13 @@ import { renderSpans, styledWidth } from "./span.ts";
 export interface SegmentSpec {
   readonly text: StyledText;
   readonly priority: number;
+  /**
+   * A sticky segment is a floor width degradation never drops (a statusline's
+   * cost/cache/first-provider cells). When only sticky segments remain and the
+   * line still overflows, they are kept and the survivors are truncated rather
+   * than dropping below the floor.
+   */
+  readonly sticky?: boolean;
 }
 
 /** A registered segment source — returns its spec, or undefined to show nothing. */
@@ -38,19 +45,24 @@ export interface SegmentBarOptions {
 export interface SegmentBar {
   /** Add a provider; segments compose in registration order. */
   register(provider: SegmentProvider): void;
-  /** Surviving segments for `width`, registration order (drop lowest priority first). */
+  /** Surviving segments for `width`, registration order (drop lowest priority first, sticky never). */
   fit(width: number): readonly SegmentSpec[];
   /** The composed, painted line for `width`, or the empty state. */
   render(width: number, fg: Fg): string;
 }
 
-/** Index of the segment to drop next: lowest priority, rightmost on a tie. */
-function lowestPriority(specs: readonly SegmentSpec[]): number {
-  let pick = 0;
-  for (let i = 1; i < specs.length; i += 1) {
+/**
+ * Index of the droppable segment to drop next: lowest priority, rightmost on a
+ * tie. Sticky segments are the floor and are never chosen; `-1` means only
+ * sticky segments remain, so the caller stops dropping.
+ */
+function lowestDroppable(specs: readonly SegmentSpec[]): number {
+  let pick = -1;
+  for (let i = 0; i < specs.length; i += 1) {
     const here = specs[i];
-    const best = specs[pick];
-    if (here !== undefined && best !== undefined && here.priority <= best.priority) pick = i;
+    if (here === undefined || here.sticky === true) continue;
+    const best = pick >= 0 ? specs[pick] : undefined;
+    if (best === undefined || here.priority <= best.priority) pick = i;
   }
   return pick;
 }
@@ -72,7 +84,9 @@ export function createSegmentBar(options: SegmentBarOptions = {}): SegmentBar {
       .map((provider) => provider())
       .filter((spec): spec is SegmentSpec => spec !== undefined);
     while (live.length > 1 && composedWidth(live, sepWidth) > width) {
-      live.splice(lowestPriority(live), 1);
+      const drop = lowestDroppable(live);
+      if (drop < 0) break; // only sticky segments left — hold the floor, render truncates
+      live.splice(drop, 1);
     }
     return live;
   };
