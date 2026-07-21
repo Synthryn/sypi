@@ -85,11 +85,15 @@ describe("core/session-usage createTpsTracker", () => {
     expect(tracker.rate(65_000)).toBe(500);
   });
 
-  it("decays to undefined when no sample lands inside the window (idle)", () => {
+  it("decays against now while idle, then to undefined once the window empties", () => {
     const tracker = createTpsTracker();
     tracker.sample({ usage: { output: 100 } }, 0);
     tracker.sample({ usage: { output: 600 } }, 1_000);
     expect(tracker.rate(1_000)).toBe(500);
+    // streaming pauses: the same 500-token delta over a growing denominator —
+    // the rate decays instead of freezing at the last sample delta
+    expect(tracker.rate(2_000)).toBe(250);
+    expect(tracker.rate(5_000)).toBe(100);
     expect(tracker.rate(12_000)).toBeUndefined(); // stale past TPS_WINDOW_MS
   });
 
