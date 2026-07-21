@@ -16,7 +16,15 @@ import { condense } from "./registry.ts";
 import type { TransformState } from "./registry.ts";
 import { fileSkeleton, outlineSource } from "./skeleton.ts";
 import { estimateTokens, OVERSIZED_TOKENS, sizeText } from "./tokenizer.ts";
-import { hasUnfoldMarker, retrieveOriginal, stashOriginal, stubPointer } from "./unfold.ts";
+import { INDEX_MIN_CHARS, indexOriginal, resetIndex, searchIndexed } from "./fts.ts";
+import {
+  exportOriginal,
+  hasUnfoldMarker,
+  retrieveOriginal,
+  sliceLines,
+  stashOriginal,
+  stubPointer,
+} from "./unfold.ts";
 import toolresult from "./index.ts";
 
 const ESC = String.fromCharCode(0x1b);
@@ -575,5 +583,105 @@ describe("file-skeleton + per-tool condensers through the hook + unfold", () => 
     const id = /id:"([0-9a-f]{12})"/.exec(text)?.[1];
     const restored = await h.callTool("unfold", { op: "retrieve", id });
     expect(restored.content[0]?.text).toBe(payload);
+  });
+});
+
+/** A huge multi-line dump (≥ INDEX_MIN_CHARS) with one unique needle line. */
+function hugeWithNeedle(): string {
+  const lines: string[] = [];
+  for (let i = 0; i < 400; i += 1) {
+    lines.push(
+      i === 250 ? `NEEDLE unique marker at line ${i}` : `filler line ${i} ${"blah ".repeat(10)}`,
+    );
+  }
+  return lines.join("\n");
+}
+
+describe("retrieval overflow index (T-323)", () => {
+  it("indexes and searches lines, returning line numbers", () => {
+    createHarness();
+    resetIndex(); // reopen the DB against this test's temp home
+    const original = hugeWithNeedle();
+    expect(original.length).toBeGreaterThanOrEqual(INDEX_MIN_CHARS);
+    const lineCount = indexOriginal("abcabcabcabc", original);
+    expect(lineCount).toBe(400);
+    const hits = searchIndexed("abcabcabcabc", "NEEDLE", 10);
+    expect(hits).toBeDefined();
+    expect(hits?.[0]?.lineno).toBe(251); // 1-based
+    expect(hits?.[0]?.line).toContain("NEEDLE");
+  });
+
+  it("re-indexing the same stub is idempotent (content-addressed)", () => {
+    createHarness();
+    resetIndex();
+    const original = hugeWithNeedle();
+    expect(indexOriginal("ffffffffffff", original)).toBe(400);
+    expect(indexOriginal("ffffffffffff", original)).toBe(400); // no duplicate rows
+    const hits = searchIndexed("ffffffffffff", "NEEDLE", 10);
+    expect(hits?.length).toBe(1);
+  });
+
+  it("sliceLines clamps a range and exportOriginal writes a file", () => {
+    createHarness();
+    const original = hugeWithNeedle();
+    const { stubId } = stashOriginal(original);
+    const slice = sliceLines(stubId, 251, 251);
+    expect(slice?.text).toContain("NEEDLE");
+    expect(slice?.total).toBe(400);
+    // Out-of-range is clamped, never thrown.
+    expect(sliceLines(stubId, 9000, 9999)?.from).toBe(400);
+    const path = exportOriginal(stubId);
+    expect(path).toBeDefined();
+    expect(path?.endsWith(`${stubId}.txt`)).toBe(true);
+  });
+});
+
+describe("retrieval-based overflow through the hook (T-323)", () => {
+  it("indexes a genuinely huge result and search/get/export ops answer", async () => {
+    const h = createHarness();
+    resetIndex();
+    await h.load(toolresult);
+    const original = hugeWithNeedle();
+    const text = await runResult(h, { toolName: "bash", text: original });
+    expect(text).toContain("indexed");
+    const id = /id:"([0-9a-f]{12})"/.exec(text)?.[1];
+    expect(id).toBeDefined();
+
+    const searched = await h.callTool("unfold", { op: "search", id, query: "NEEDLE" });
+    expect(searched.isError).not.toBe(true);
+    expect(searched.content[0]?.text).toContain("NEEDLE unique marker");
+    expect(searched.content[0]?.text).toContain("> 251:"); // matched line flagged
+
+    const got = await h.callTool("unfold", { op: "get", id, from: 251, to: 251 });
+    expect(got.content[0]?.text).toContain("NEEDLE");
+
+    const exported = await h.callTool("unfold", { op: "export", id });
+    expect(exported.content[0]?.text).toContain("written to");
+
+    // retrieve still restores the exact original.
+    const restored = await h.callTool("unfold", { op: "retrieve", id });
+    expect(restored.content[0]?.text).toBe(original);
+  });
+
+  it("opt-in by size: an oversized-but-small result gets a plain (non-indexed) pointer", async () => {
+    const h = createHarness();
+    resetIndex();
+    await h.load(toolresult);
+    const original = bigDump(200); // oversized yet under INDEX_MIN_CHARS
+    expect(original.length).toBeLessThan(INDEX_MIN_CHARS);
+    const text = await runResult(h, { toolName: "bash", text: original });
+    expect(text).toContain("[jardopi:");
+    expect(text).not.toContain("indexed");
+  });
+
+  it("search reports a clean miss when a query has no matches", async () => {
+    const h = createHarness();
+    resetIndex();
+    await h.load(toolresult);
+    const text = await runResult(h, { toolName: "bash", text: hugeWithNeedle() });
+    const id = /id:"([0-9a-f]{12})"/.exec(text)?.[1];
+    const searched = await h.callTool("unfold", { op: "search", id, query: "zzzznomatch" });
+    expect(searched.isError).not.toBe(true);
+    expect(searched.content[0]?.text).toContain("no matches");
   });
 });

@@ -11,7 +11,7 @@
  * either returns the whole original or nothing.
  */
 import { createHash } from "node:crypto";
-import { readdirSync, statSync, unlinkSync } from "node:fs";
+import { mkdirSync, readdirSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Type } from "typebox";
 import { readJsonState, stateDir, writeJsonState } from "../../core/index.ts";
@@ -98,6 +98,62 @@ export function stubPointer(stubId: string, note: string): string {
     `[jardopi: ${detail}. Full original preserved — call ` +
     `unfold(op:"retrieve", id:"${stubId}") to restore it, or re-run with a narrower range.]`
   );
+}
+
+/**
+ * The marker for a condensed result whose full original was ALSO indexed for
+ * retrieval (T-323). It advertises the search/get/export ops so the model queries
+ * the overflow instead of restoring it wholesale. Still embeds the `retrieve`
+ * signature so {@link hasUnfoldMarker} recognizes it and the pass stays idempotent.
+ */
+export function stubPointerIndexed(stubId: string, note: string, lineCount: number): string {
+  const detail = note === "" ? "output condensed" : note;
+  return (
+    `[jardopi: ${detail}. Full output preserved & indexed (${lineCount} lines) — ` +
+    `search it with unfold(op:"search", id:"${stubId}", query:"…"); ` +
+    `fetch a range with unfold(op:"get", id:"${stubId}", from:1, to:40); ` +
+    `restore all with unfold(op:"retrieve", id:"${stubId}"); ` +
+    `or write it to a file for offline grep with unfold(op:"export", id:"${stubId}").]`
+  );
+}
+
+/** A slice of a stashed original: the resolved (clamped) range, total lines, and text. */
+export interface LineSlice {
+  readonly from: number;
+  readonly to: number;
+  readonly total: number;
+  readonly text: string;
+}
+
+/**
+ * Return lines `from`..`to` (1-based, inclusive) of the stashed original, clamped
+ * into range, or undefined when no original is stored. Reads from the same stash
+ * `retrieve` uses, so `get` and search-neighbor context work even when the FTS
+ * index is unavailable.
+ */
+export function sliceLines(stubId: string, from: number, to: number): LineSlice | undefined {
+  const original = retrieveOriginal(stubId);
+  if (original === undefined) return undefined;
+  const lines = original.split("\n");
+  const total = lines.length;
+  const lo = Math.max(1, Math.min(from, total));
+  const hi = Math.max(lo, Math.min(to, total));
+  return { from: lo, to: hi, total, text: lines.slice(lo - 1, hi).join("\n") };
+}
+
+/**
+ * Write the full stashed original to a plain file under the toolresult state dir
+ * (never the user repo — L3) and return its absolute path, or undefined when no
+ * original is stored. The path is for offline `grep`/`rg` over the whole output.
+ */
+export function exportOriginal(stubId: string): string | undefined {
+  const original = retrieveOriginal(stubId);
+  if (original === undefined) return undefined;
+  const dir = join(stateDir("toolresult"), "exports");
+  mkdirSync(dir, { recursive: true });
+  const path = join(dir, `${stubId}.txt`);
+  writeFileSync(path, original);
+  return path;
 }
 
 /** The distinctive signature `stubPointer` always embeds — the retrieve call. */
