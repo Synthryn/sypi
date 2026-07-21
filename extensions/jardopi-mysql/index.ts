@@ -16,7 +16,12 @@ import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { Type } from "typebox";
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type {
+  AgentToolResult,
+  ExtensionAPI,
+  Theme,
+  ToolRenderResultOptions,
+} from "@earendil-works/pi-coding-agent";
 import { getSelectListTheme } from "@earendil-works/pi-coding-agent";
 import type {
   Component,
@@ -26,6 +31,16 @@ import type {
 } from "@earendil-works/pi-tui";
 import { SelectList } from "@earendil-works/pi-tui";
 import { boardWithSeparator, clampLines } from "../../core/index.ts";
+import {
+  describeCall,
+  linesComponent,
+  opOf,
+  renderCallLine,
+  renderResultCard,
+  resultText,
+  type Fg,
+  type MysqlCardInput,
+} from "./render.ts";
 import { audit } from "./audit.ts";
 import type { Config, Connection } from "./config.ts";
 import {
@@ -931,6 +946,10 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
     await schemaPickerFlow(c, name);
   }
 
+  /** The render-context fields the card reads (structural — the full
+   * ToolRenderContext is not root-exported; mirrors jardopi-tools' RenderCtx). */
+  type RenderCtx = { args: unknown; isError: boolean; isPartial: boolean };
+
   pi.registerTool({
     name: "mysql",
     label: "MySQL (read-only)",
@@ -973,6 +992,35 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
         }),
       ),
     }),
+    // Self-frame the result as a collapsed card so a large result set never
+    // lands raw in the chat body — the count lives in the header, the payload
+    // behind ctrl+o (T-291).
+    renderShell: "self",
+    renderCall: (args: unknown, theme: Theme, context: RenderCtx): Component => {
+      const fg: Fg = (color, text) => theme.fg(color, text);
+      // Once settled, the result card owns the row — render nothing here.
+      if (!context.isPartial) return linesComponent(() => []);
+      return linesComponent(() => [renderCallLine(opOf(args), describeCall(args), fg)]);
+    },
+    renderResult: (
+      result: AgentToolResult<unknown>,
+      options: ToolRenderResultOptions,
+      theme: Theme,
+      context: RenderCtx,
+    ): Component => {
+      // Streaming/partial results stay collapsed behind the in-flight line.
+      if (options.isPartial) return linesComponent(() => []);
+      const fg: Fg = (color, text) => theme.fg(color, text);
+      const input: MysqlCardInput = {
+        op: opOf(context.args),
+        text: resultText(result.content),
+        isError: context.isError,
+        expanded: options.expanded,
+      };
+      return linesComponent((width) =>
+        renderResultCard(input, describeCall(context.args), width, fg),
+      );
+    },
     async execute(_toolCallId, params, signal, _onUpdate, ctx): Promise<ToolResult> {
       const { op, conn: name, table, sql, rowLimit, timeoutMs, acceptCost } = params;
       // The host's abort signal rides along so Esc kills an in-flight query
