@@ -12,7 +12,9 @@ import type {
   Model,
   Tool,
 } from "@earendil-works/pi-ai/compat";
-import { AuthStorage } from "@earendil-works/pi-coding-agent";
+// Namespace import + runtime lookup: ≥0.80.10 dropped the AuthStorage root
+// export, so a named import would fail to typecheck (the index.ts drift note).
+import * as piHost from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createHarness, type Harness } from "../../test/harness.ts";
@@ -1036,15 +1038,23 @@ describe("provider registration", () => {
   it("still registers the additions when no host registry API is constructible", async () => {
     // Simulates a host generation whose registry surface we can't feature-detect
     // (the WSL 0.80.10 "reading 'inMemory'" load crash class).
-    const spy = vi.spyOn(AuthStorage, "inMemory").mockImplementation(() => {
-      throw new TypeError("Cannot read properties of undefined (reading 'inMemory')");
-    });
+    const authStorage = (piHost as Record<string, unknown>)["AuthStorage"] as
+      | { inMemory: () => unknown }
+      | undefined;
+    // On a host that still exports AuthStorage, poison it to force the fallback;
+    // on ≥0.80.10 the export is gone and the fallback path runs natively.
+    const spy =
+      authStorage === undefined
+        ? undefined
+        : vi.spyOn(authStorage, "inMemory").mockImplementation(() => {
+            throw new TypeError("Cannot read properties of undefined (reading 'inMemory')");
+          });
     try {
       const models = await collectAnthropicModels();
       expect(models.length).toBeGreaterThan(0);
       expect(models.some((entry) => entry.id === "claude-fable-5")).toBe(true);
     } finally {
-      spy.mockRestore();
+      spy?.mockRestore();
     }
   });
 
