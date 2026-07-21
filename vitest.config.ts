@@ -4,7 +4,9 @@ export default defineConfig({
   test: {
     // default pattern + each extension's `test.ts` (PLAN L9 naming)
     include: ["**/*.test.ts", "extensions/**/test.ts"],
-    exclude: ["**/node_modules/**"],
+    // Peer-agent worktrees carry stale test copies that read the main tree's
+    // files (schema-sync etc.) — never part of this checkout's suite.
+    exclude: ["**/node_modules/**", "**/.claude/**"],
     // Native embedding (fastembed/sqlite-vec) and real child-process spawn
     // tests exceed the 5s default under full-suite parallel contention.
     testTimeout: 20000,
