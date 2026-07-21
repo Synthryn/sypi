@@ -9,6 +9,9 @@
  *     the turn; `turn_end` + `agent_settled` are fail-safe flushes for a turn
  *     that ends with no further tools.
  *   • follow-up / queue — delivered once the whole run settles (`agent_settled`).
+ * A flush WATCHDOG backstops both lanes: a wedged stream that never emits a
+ * boundary event force-flushes captured input after `queue.watchdogMs`
+ * (default 2 min), so the queue can never eat input permanently (T-303).
  * Two-lane steer: a bare line takes the profile's `queue.defaultLane`
  * (default "steer"); a leading `>>` forces the follow-up (queue) lane and a
  * leading `<<` forces the steer (interrupt) lane, so either lane is one keystroke
@@ -21,8 +24,9 @@
  * ANSI frame extraction (host-drift hazard, see the `pi-host-version-drift`
  * lesson). Opt-in and default-off because it intercepts input.
  *
- * L1 (core only) · L2 (one `q` command, no model tool) · L3 (armed flag under
- * `jardopi/queue/`, lanes in memory only).
+ * L1 (core only) · L2 (one `q` command, no model tool) · L3 (armed flag is the
+ * profile's `queue.enabled` — `/q on|off` is a fast toggle over it; the legacy
+ * `jardopi/queue/state.json` flag is migration-read only — lanes in memory only).
  */
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import {
@@ -32,7 +36,13 @@ import {
   type DeliverPi,
   MessageDeliveryError,
 } from "../../core/index.ts";
-import { defaultLane, isQueueEnabled, setQueueEnabled } from "./store.ts";
+import {
+  defaultLane,
+  isQueueEnabled,
+  migrateLegacyState,
+  setQueueEnabled,
+  watchdogMs,
+} from "./store.ts";
 
 /** The prefix that forces a typed line into the follow-up (queue) lane. */
 const FOLLOWUP_PREFIX = ">>";
@@ -105,6 +115,24 @@ export function registerQueue(pi: ExtensionAPI): void {
     ctx.ui.setStatus("queue", pillText(lanes));
   };
 
+  // Flush watchdog (T-303): captured input must never wait forever on a
+  // boundary event a wedged stream will not emit. The clock starts at the first
+  // capture into an empty queue, is cleared once both lanes drain, and on fire
+  // force-flushes both lanes (re-arming while anything is still queued), so
+  // input reaches the host within `queue.watchdogMs` even if tool_result /
+  // turn_end / agent_settled never arrive.
+  let watchdog: ReturnType<typeof setTimeout> | undefined;
+
+  const clearWatchdog = (): void => {
+    if (watchdog === undefined) return;
+    clearTimeout(watchdog);
+    watchdog = undefined;
+  };
+
+  const clearWatchdogIfDrained = (): void => {
+    if (lanes.steer.length === 0 && lanes.followUp.length === 0) clearWatchdog();
+  };
+
   /** Flush one lane FIFO, fail-closed; a non-accept re-prepends the remainder. */
   const flush = async (
     lane: LaneName,
@@ -128,16 +156,47 @@ export function registerQueue(pi: ExtensionAPI): void {
       }
     }
     updatePill(ctx);
+    clearWatchdogIfDrained();
   };
+
+  const fireWatchdog = async (ctx: ExtensionContext, delay: number): Promise<void> => {
+    ctx.ui.notify(
+      `queue: no stream boundary within ${Math.round(delay / 1000)}s — flushing queued input`,
+      "warning",
+    );
+    await flush("steer", ctx, "steer");
+    await flush("followUp", ctx, "followUp");
+    // A failed (requeued) delivery re-arms so input is never stranded for good.
+    if (lanes.steer.length > 0 || lanes.followUp.length > 0) armWatchdog(ctx);
+  };
+
+  const armWatchdog = (ctx: ExtensionContext): void => {
+    if (watchdog !== undefined) return; // the first queued item's clock is running
+    const delay = watchdogMs(ctx.cwd);
+    watchdog = setTimeout(() => {
+      watchdog = undefined;
+      fireWatchdog(ctx, delay).catch((error: unknown) => {
+        ctx.ui.notify(`queue: watchdog flush failed — ${String(error)}`, "error");
+      });
+    }, delay);
+    if (typeof watchdog.unref === "function") watchdog.unref();
+  };
+
+  // Fold the pre-T-303 persisted armed flag into the profile (idempotent,
+  // never-clobber; see store.migrateLegacyState).
+  pi.on("session_start", (_event, ctx) => {
+    migrateLegacyState(ctx.cwd);
+  });
 
   // Capture interactive input while the agent streams; idle input is a normal turn.
   pi.on("input", (event, ctx) => {
     if (event.source !== "interactive") return { action: "continue" };
-    if (!isQueueEnabled()) return { action: "continue" };
+    if (!isQueueEnabled(ctx.cwd)) return { action: "continue" };
     if (event.streamingBehavior === undefined) return { action: "continue" };
     const routed = routeInput(event.text, defaultLane(ctx.cwd));
     if (routed.text === "") return { action: "continue" };
     lanes[routed.lane].push(routed.text);
+    armWatchdog(ctx);
     updatePill(ctx);
     ctx.ui.notify(`queued (${routed.lane === "followUp" ? "follow-up" : "steer"})`, "info");
     return { action: "handled" };
@@ -173,16 +232,17 @@ export function registerQueue(pi: ExtensionAPI): void {
           ctx.ui.notify(listText(lanes), "info");
           return;
         case "on":
-          setQueueEnabled(true);
+          setQueueEnabled(true, ctx.cwd);
           ctx.ui.notify("queue armed — input while working is captured", "info");
           return;
         case "off":
-          setQueueEnabled(false);
+          setQueueEnabled(false, ctx.cwd);
           ctx.ui.notify("queue disarmed", "info");
           return;
         case "clear":
           lanes.steer.length = 0;
           lanes.followUp.length = 0;
+          clearWatchdog();
           updatePill(ctx);
           ctx.ui.notify("queue cleared", "info");
           return;
@@ -193,6 +253,7 @@ export function registerQueue(pi: ExtensionAPI): void {
             return;
           }
           const removed = cancelAt(lanes, position);
+          clearWatchdogIfDrained();
           updatePill(ctx);
           ctx.ui.notify(
             removed === undefined ? `no queued item ${position}` : `cancelled: ${removed}`,

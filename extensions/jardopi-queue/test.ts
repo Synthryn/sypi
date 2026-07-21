@@ -1,12 +1,22 @@
-import { writeFileSync } from "node:fs";
-import { beforeEach, describe, expect, it } from "vitest";
-import { profilePath, writeState } from "../../core/index.ts";
+import { readFileSync, writeFileSync } from "node:fs";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  profilePath,
+  readProfile,
+  writeJsonState,
+  writeProfile,
+  writeState,
+} from "../../core/index.ts";
 import { createHarness, type Harness } from "../../test/harness.ts";
 import extension, { cancelAt, listText, pillText, routeInput } from "./index.ts";
+import { DEFAULT_WATCHDOG_MS, queueStatePath } from "./store.ts";
 
-/** Write a profile with a `queue.defaultLane` and make it active for this harness. */
+/** Write an armed profile with a `queue.defaultLane` and make it active for this harness. */
 function activateDefaultLane(lane: "steer" | "followUp"): void {
-  writeFileSync(profilePath("t242"), JSON.stringify({ queue: { defaultLane: lane } }));
+  writeFileSync(
+    profilePath("t242"),
+    JSON.stringify({ queue: { enabled: true, defaultLane: lane } }),
+  );
   writeState({ activeProfile: "t242" });
 }
 
@@ -242,5 +252,127 @@ describe("jardopi-queue /q command", () => {
     await h.runCommand("q", "clear");
     await h.emit("agent_settled", { type: "agent_settled" });
     expect(h.sentMessages.length).toBe(0);
+  });
+});
+
+describe("jardopi-queue flush watchdog", () => {
+  let h: Harness;
+  beforeEach(async () => {
+    vi.useFakeTimers();
+    h = createHarness();
+    await h.load(extension);
+    await h.runCommand("q", "on");
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("force-flushes both lanes after the default timeout when no boundary event arrives", async () => {
+    await typeInput(h, "wedged steer", true);
+    await typeInput(h, ">> wedged follow-up", true);
+    await vi.advanceTimersByTimeAsync(DEFAULT_WATCHDOG_MS - 1);
+    expect(delivered(h)).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(delivered(h)).toEqual(["wedged steer", "wedged follow-up"]);
+  });
+
+  it("does not fire after a boundary event already drained the lanes", async () => {
+    await typeInput(h, "steer this", true);
+    await h.emit("tool_result", {
+      type: "tool_result",
+      toolName: "bash",
+      toolCallId: "c1",
+      input: {},
+      content: [{ type: "text", text: "ok" }],
+      isError: false,
+    });
+    expect(delivered(h)).toEqual(["steer this"]);
+    await vi.advanceTimersByTimeAsync(DEFAULT_WATCHDOG_MS * 3);
+    // No duplicate delivery — the drain cleared the watchdog.
+    expect(delivered(h)).toEqual(["steer this"]);
+  });
+
+  it("does not fire after /q clear emptied the lanes", async () => {
+    await typeInput(h, "abandoned", true);
+    await h.runCommand("q", "clear");
+    await vi.advanceTimersByTimeAsync(DEFAULT_WATCHDOG_MS * 3);
+    expect(delivered(h)).toEqual([]);
+  });
+
+  it("honors a profile-tuned queue.watchdogMs", async () => {
+    writeFileSync(
+      profilePath("t303"),
+      JSON.stringify({ queue: { enabled: true, watchdogMs: 5_000 } }),
+    );
+    writeState({ activeProfile: "t303" });
+    await typeInput(h, "fast flush", true);
+    await vi.advanceTimersByTimeAsync(4_999);
+    expect(delivered(h)).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(delivered(h)).toEqual(["fast flush"]);
+  });
+});
+
+describe("jardopi-queue armed-state migration (legacy state.json -> profile)", () => {
+  let h: Harness;
+  beforeEach(async () => {
+    h = createHarness();
+    await h.load(extension);
+  });
+
+  it("honors the legacy armed flag before migration runs", async () => {
+    writeJsonState(queueStatePath(), { enabled: true });
+    expect((await typeInput(h, "captured", true)).action).toBe("handled");
+  });
+
+  it("folds the legacy flag into the profile on session_start, then retires it", async () => {
+    writeJsonState(queueStatePath(), { enabled: true });
+    writeProfile({ name: "personal" });
+    writeState({ activeProfile: "personal" });
+    await h.emit("session_start", { type: "session_start" });
+    expect(readProfile("personal")?.queue?.enabled).toBe(true);
+    // Honored once — the legacy file no longer carries the flag.
+    expect(JSON.parse(readFileSync(queueStatePath(), "utf8"))).toEqual({});
+    expect((await typeInput(h, "still captured", true)).action).toBe("handled");
+  });
+
+  it("never clobbers a hand-set profile value — the profile wins over the legacy flag", async () => {
+    writeJsonState(queueStatePath(), { enabled: true });
+    writeProfile({ name: "personal", queue: { enabled: false } });
+    writeState({ activeProfile: "personal" });
+    expect((await typeInput(h, "ignored", true)).action).toBe("continue");
+    await h.emit("session_start", { type: "session_start" });
+    expect(readProfile("personal")?.queue?.enabled).toBe(false);
+  });
+
+  it("leaves the legacy flag in place when no profile file exists yet", async () => {
+    writeJsonState(queueStatePath(), { enabled: true });
+    await h.emit("session_start", { type: "session_start" });
+    expect(JSON.parse(readFileSync(queueStatePath(), "utf8"))).toEqual({ enabled: true });
+    expect((await typeInput(h, "still honored", true)).action).toBe("handled");
+  });
+});
+
+describe("jardopi-queue /q as a fast toggle over the profile", () => {
+  let h: Harness;
+  beforeEach(async () => {
+    h = createHarness();
+    await h.load(extension);
+  });
+
+  it("/q on and /q off persist queue.enabled on the active profile", async () => {
+    await h.runCommand("q", "on");
+    expect(readProfile("personal")?.queue?.enabled).toBe(true);
+    expect((await typeInput(h, "captured", true)).action).toBe("handled");
+    await h.runCommand("q", "off");
+    expect(readProfile("personal")?.queue?.enabled).toBe(false);
+    expect((await typeInput(h, "passed through", true)).action).toBe("continue");
+  });
+
+  it("preserves the profile's other queue fields on toggle", async () => {
+    writeFileSync(profilePath("t303"), JSON.stringify({ queue: { defaultLane: "followUp" } }));
+    writeState({ activeProfile: "t303" });
+    await h.runCommand("q", "on");
+    expect(readProfile("t303")?.queue).toEqual({ defaultLane: "followUp", enabled: true });
   });
 });
