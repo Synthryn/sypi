@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { clampScrollOffset, DEFAULT_SCROLL_BUDGET, scrollRegion } from "../../core/tui/scroll.ts";
+import {
+  clampScrollOffset,
+  DEFAULT_SCROLL_BUDGET,
+  followCursor,
+  scrollRegion,
+} from "../../core/tui/scroll.ts";
 import type { LineBuilder } from "../../core/tui/layout.ts";
 
 /** A builder emitting `n` numbered rows, ignoring width. */
@@ -30,7 +35,31 @@ describe("core/tui/scroll clampScrollOffset", () => {
   });
 });
 
+describe("core/tui/scroll followCursor", () => {
+  it("keeps an in-window cursor's offset untouched", () => {
+    expect(followCursor(5, 7, 30, 4)).toBe(5);
+  });
+
+  it("pulls the window up when the cursor is above it", () => {
+    expect(followCursor(10, 3, 30, 4)).toBe(3);
+  });
+
+  it("pulls the window down so the cursor is the last visible row", () => {
+    expect(followCursor(0, 9, 30, 4)).toBe(6);
+  });
+
+  it("clamps the cursor and the resulting offset to the content", () => {
+    expect(followCursor(0, 999, 30, 4)).toBe(26);
+    expect(followCursor(0, -5, 30, 4)).toBe(0);
+  });
+});
+
 describe("core/tui/scroll scrollRegion", () => {
+  it("follows the cursor into the window when a cursor is given", () => {
+    const out = scrollRegion(rows(30), { budget: 4, offset: 0, cursor: 9 })(40);
+    expect(out).toEqual(["row 6", "row 7", "row 8", "row 9"]);
+  });
+
   it("windows to the default budget (12) from the top", () => {
     const out = scrollRegion(rows(30))(40);
     expect(out).toHaveLength(DEFAULT_SCROLL_BUDGET);

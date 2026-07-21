@@ -16,7 +16,7 @@ import type {
   SelectListTheme,
 } from "@earendil-works/pi-tui";
 import { SelectList } from "@earendil-works/pi-tui";
-import { clampLines } from "../../core/index.ts";
+import { clampLines, rule } from "../../core/index.ts";
 
 /** Paint one theme token onto text (real: `theme.fg`; test: a marker fn). */
 export type Fg = (color: ThemeColor, text: string) => string;
@@ -130,7 +130,7 @@ export function createMcpBoard(deps: McpBoardDeps): Component {
       const row = selectedRow();
       const detail =
         row === undefined ? [deps.fg("dim", "no server selected")] : renderRowDetail(row, deps.fg);
-      const sep = deps.fg("dim", "─".repeat(Math.min(Math.max(1, width), BOARD_SEP_WIDTH)));
+      const sep = deps.fg("dim", rule()(Math.min(Math.max(1, width), BOARD_SEP_WIDTH))[0] ?? "");
       return clampLines([...list.render(width), sep, ...detail, deps.fg("dim", BOARD_HINT)], width);
     },
     handleInput(data: string): void {

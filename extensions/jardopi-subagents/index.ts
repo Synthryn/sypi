@@ -50,6 +50,7 @@ import {
   listProfiles,
   mountBoard,
   projectDir,
+  rule,
   stateDir,
 } from "../../core/index.ts";
 import {
@@ -2051,7 +2052,7 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
       const action = await mountBoard<AgentAction | undefined>(ctx, (done) => {
         const defs = loadAllDefs(ctx.cwd);
         const fg: Fg = (color, text) => ctx.ui.theme.fg(color, text);
-        const sep = fg("dim", "─".repeat(SETTINGS_SEP_WIDTH));
+        const sep = fg("dim", rule()(SETTINGS_SEP_WIDTH)[0] ?? "");
         const details = new Map<string, readonly string[]>();
         for (const row of rows) {
           const def = defs.get(row.value);

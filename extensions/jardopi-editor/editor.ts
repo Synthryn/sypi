@@ -12,18 +12,19 @@
  */
 import type { CustomEditor, KeybindingsManager, Theme } from "@earendil-works/pi-coding-agent";
 import type { EditorTheme, TUI } from "@earendil-works/pi-tui";
-import { clampLines, truncateToWidth, visibleWidth } from "../../core/index.ts";
+import {
+  clampLines,
+  FRAME_GLYPHS,
+  padTo,
+  truncateToWidth,
+  visibleWidth,
+} from "../../core/index.ts";
 
 /** SGR reset — the base editor emits it, so the interior bg must be re-armed after each one. */
 const RESET = "\x1b[0m";
 
-// Rounded frame glyphs.
-const TL = "╭";
-const TR = "╮";
-const BL = "╰";
-const BR = "╯";
-const H = "─";
-const V = "│";
+// Rounded frame glyphs, from the one core home (T-345).
+const { tl: TL, tr: TR, bl: BL, br: BR, h: H, v: V } = FRAME_GLYPHS.rounded;
 
 /** Prompt prefix drawn on the first content row. */
 export const PROMPT = "› ";
@@ -162,9 +163,11 @@ export function renderBox(
   // Pad the visible run to the inner width, arm the interior bg across it
   // (re-arming after every RESET the base emits), and wrap it in side borders.
   const dressInterior = (visible: string): string => {
-    const fill = " ".repeat(Math.max(0, inner - visibleWidth(visible)));
-    const body =
-      bg === "" ? visible + fill : bg + visible.replaceAll(RESET, RESET + bg) + fill + RESET;
+    // Arm the interior bg across the visible run (re-arming after every RESET the
+    // base emits), then pad to the inner width — core `padTo` owns the fill math.
+    const armed = bg === "" ? visible : bg + visible.replaceAll(RESET, RESET + bg);
+    const filled = padTo(armed, inner);
+    const body = bg === "" ? filled : filled + RESET;
     return palette.frame(V) + body + palette.frame(V);
   };
 
