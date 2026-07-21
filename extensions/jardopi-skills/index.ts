@@ -61,7 +61,8 @@
  * message whose location is outside the jardopi roots before the model sees
  * it.
  */
-import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import {
   formatSkillsForPrompt,
@@ -86,12 +87,26 @@ import {
   clampLines,
   gateAllows,
   jardopiHome,
+  pickValue,
   projectOverrideDir,
   readProfile,
   setGateEntry,
   stateDir,
   writeProfile,
 } from "../../core/index.ts";
+import type { DiscoveredSkill } from "./install.ts";
+import {
+  cloneRepo,
+  discoverSkills,
+  expandHome,
+  installPreview,
+  installSkill,
+  parseGitHubUrl,
+  readOrigins,
+  recordOrigin,
+  sanitizeSkillName,
+  searchGitHub,
+} from "./install.ts";
 
 interface JardopiSkill {
   skill: Skill;
@@ -309,7 +324,22 @@ const PICKER_LAYOUT: SelectListLayoutOptions = {
   minPrimaryColumnWidth: 12,
   maxPrimaryColumnWidth: 32,
 };
-export const PICKER_HINT = "enter toggle · esc close";
+export const PICKER_HINT = "enter select · u update · esc close";
+
+/**
+ * Sentinel row values for the two always-present action rows. A NUL prefix can
+ * never collide with a real skill name (Pi's `validateName` rejects it), so
+ * `Enter` can tell an action row from a skill row by value alone.
+ */
+const INSTALL_VALUE = " install";
+const SEARCH_VALUE = " search";
+
+/** What the `/skills` board resolves on Enter (or `u`); Esc resolves undefined. */
+export type SkillsAction =
+  | { kind: "toggle"; name: string }
+  | { kind: "install" }
+  | { kind: "search" }
+  | { kind: "update"; name: string };
 
 /** Picker rows: value/label = skill name, subtitle = enabled/disabled + flags. */
 export function buildSkillsMenu(cwd: string, projectTrusted: boolean): SelectItem[] {
@@ -324,22 +354,49 @@ export function buildSkillsMenu(cwd: string, projectTrusted: boolean): SelectIte
   });
 }
 
+/** The always-present install/search action rows (so the board is never blank). */
+const ACTION_ITEMS: SelectItem[] = [
+  {
+    value: INSTALL_VALUE,
+    label: "install a skill",
+    description: "from a github url or local path",
+  },
+  {
+    value: SEARCH_VALUE,
+    label: "search skills",
+    description: "search github for skills to install",
+  },
+];
+
+/** The full board item list: skill rows followed by the two action rows. */
+export function buildSkillsBoard(cwd: string, projectTrusted: boolean): SelectItem[] {
+  return [...buildSkillsMenu(cwd, projectTrusted), ...ACTION_ITEMS];
+}
+
+/** Map a row value to the action Enter should resolve. */
+function actionForValue(value: string): SkillsAction {
+  if (value === INSTALL_VALUE) return { kind: "install" };
+  if (value === SEARCH_VALUE) return { kind: "search" };
+  return { kind: "toggle", name: value };
+}
+
 /**
  * Wire a `SelectList` overlay component with a key-hint footer: preselects
- * `activeIndex`, `done(value)` on Enter (the caller re-renders a fresh picker
- * to reflect the toggle and keep it "open" — see `skillsToggleLoop`), `done
- * (undefined)` on Esc.
+ * `activeIndex`, resolves an action on Enter (toggle a skill, or open the
+ * install/search flow), resolves `{ kind: "update" }` on `u` over a skill row,
+ * and `undefined` on Esc. The caller re-renders a fresh picker after each action
+ * to keep the board "open" — see `skillsToggleLoop`.
  */
 export function createSkillsPicker(
   items: SelectItem[],
   activeIndex: number,
   listTheme: SelectListTheme,
-  done: (value: string | undefined) => void,
+  done: (action: SkillsAction | undefined) => void,
 ): Component {
   const list = new SelectList(items, PICKER_MAX_VISIBLE, listTheme, PICKER_LAYOUT);
   if (activeIndex >= 0) list.setSelectedIndex(activeIndex);
   list.onSelect = (item): void => {
-    done(item.value);
+    done(actionForValue(item.value));
   };
   list.onCancel = (): void => {
     done(undefined);
@@ -349,6 +406,15 @@ export function createSkillsPicker(
       return clampLines([...list.render(width), PICKER_HINT], width);
     },
     handleInput(data: string): void {
+      // `u` updates the hovered skill (re-fetch from its origin). It is inert on
+      // an action row, which has no origin to update.
+      if (data === "u") {
+        const value = list.getSelectedItem()?.value;
+        if (value !== undefined && value !== INSTALL_VALUE && value !== SEARCH_VALUE) {
+          done({ kind: "update", name: value });
+        }
+        return;
+      }
       list.handleInput(data);
     },
     invalidate(): void {
@@ -375,27 +441,26 @@ function persistSkillToggle(cwd: string, name: string, enable: boolean): string 
 }
 
 /**
- * Reopen the picker until Esc; every Enter toggles the hovered skill and
- * persists it (per-profile, T-085), then rebuilds the rows so the reopened
- * picker reflects the new state — the SelectList itself closes on Enter, so
- * this loop is what keeps toggling feel "open" until the user backs out.
- * Returns whether anything was toggled (a reload is only needed then).
+ * Reopen the board until Esc; every action (toggle a skill, or open the
+ * install/search/update flow) is applied and persisted, then the rows are
+ * rebuilt so the reopened board reflects the new state — the SelectList itself
+ * closes on Enter, so this loop is what keeps the board "open" until the user
+ * backs out. Returns whether anything changed (a reload is only needed then).
  */
 async function skillsToggleLoop(
+  pi: ExtensionAPI,
   ctx: ExtensionCommandContext,
   projectTrusted: boolean,
 ): Promise<boolean> {
   let dirty = false;
   let lastIndex = 0;
   for (;;) {
-    const items = buildSkillsMenu(ctx.cwd, projectTrusted);
-    if (items.length === 0) {
-      if (!dirty) ctx.ui.notify("skills: no skills found", "warning");
-      return dirty;
-    }
+    // The two action rows are always present, so the board is never blank —
+    // even the first-run zero-skills state offers install/search.
+    const items = buildSkillsBoard(ctx.cwd, projectTrusted);
     // T-089: `overlay:false` anchors the picker in place of the editor, like
     // native `/model`, instead of a centered floating pane.
-    const chosen = await ctx.ui.custom<string | undefined>(
+    const action = await ctx.ui.custom<SkillsAction | undefined>(
       (_tui, _theme, _keybindings, done) =>
         boardWithSeparator(
           createSkillsPicker(
@@ -407,14 +472,159 @@ async function skillsToggleLoop(
         ),
       { overlay: false },
     );
-    if (chosen === undefined) return dirty;
-    lastIndex = Math.max(
-      0,
-      items.findIndex((item) => item.value === chosen),
-    );
-    persistSkillToggle(ctx.cwd, chosen, !gateAllows(skillGate(ctx.cwd), chosen));
-    dirty = true;
+    if (action === undefined) return dirty;
+    switch (action.kind) {
+      case "toggle": {
+        lastIndex = Math.max(
+          0,
+          items.findIndex((item) => item.value === action.name),
+        );
+        persistSkillToggle(ctx.cwd, action.name, !gateAllows(skillGate(ctx.cwd), action.name));
+        dirty = true;
+        break;
+      }
+      case "install":
+        if (await runInstallFlow(pi, ctx)) dirty = true;
+        break;
+      case "search":
+        if (await runSearchFlow(pi, ctx)) dirty = true;
+        break;
+      case "update":
+        if (await runUpdateFlow(pi, ctx, action.name)) dirty = true;
+        break;
+    }
   }
+}
+
+// ── install / search / update flows ──────────────────────────────────
+
+/**
+ * Resolve a source (local path or GitHub repo), discover the standard skills in
+ * it, show the trust-gate preview, and — on confirm — copy them into the user
+ * skills root (`~/.pi/agent/jardopi/skills/`), overwriting a same-named skill
+ * (the update path). `only` narrows a multi-skill source to one skill (update).
+ * Returns whether at least one skill was installed. Nothing from a skill is ever
+ * executed; `git` runs against the URL, not against file contents.
+ */
+async function installFromSource(
+  pi: ExtensionAPI,
+  ctx: ExtensionCommandContext,
+  source: string,
+  only?: string,
+): Promise<boolean> {
+  const skillsRoot = stateDir("skills");
+  const local = expandHome(source);
+  let discovered: DiscoveredSkill[];
+  let cleanup: (() => void) | undefined;
+  if (existsSync(local)) {
+    discovered = discoverSkills(local);
+  } else {
+    const spec = parseGitHubUrl(source);
+    if (spec === undefined) {
+      ctx.ui.notify(
+        "skills: not a local path or github url — try owner/repo or a full path",
+        "warning",
+      );
+      return false;
+    }
+    const tmp = mkdtempSync(join(tmpdir(), "jardopi-skill-"));
+    cleanup = (): void => rmSync(tmp, { recursive: true, force: true });
+    const cloned = await cloneRepo(spec, tmp, pi.exec);
+    if (!cloned.ok) {
+      cleanup();
+      ctx.ui.notify(`skills: clone failed — ${cloned.error ?? "unknown error"}`, "warning");
+      return false;
+    }
+    discovered = discoverSkills(cloned.dir);
+  }
+  if (only !== undefined) {
+    discovered = discovered.filter((skill) => sanitizeSkillName(skill.name) === only);
+  }
+  if (discovered.length === 0) {
+    cleanup?.();
+    ctx.ui.notify("skills: no SKILL.md skill found at that source", "warning");
+    return false;
+  }
+  const ok = await ctx.ui.confirm("install skills", installPreview(discovered, skillsRoot));
+  if (!ok) {
+    cleanup?.();
+    ctx.ui.notify("skills: install cancelled", "info");
+    return false;
+  }
+  let installed = 0;
+  for (const skill of discovered) {
+    try {
+      const result = installSkill(skill, skillsRoot);
+      recordOrigin(result.name, source);
+      installed += 1;
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : "install failed";
+      ctx.ui.notify(`skills: ${skill.name} skipped — ${detail}`, "warning");
+    }
+  }
+  cleanup?.();
+  if (installed === 0) return false;
+  ctx.ui.notify(`skills: installed ${installed} skill(s) — reloading on close`, "info");
+  return true;
+}
+
+/** The board's install action: ask for a source, then install from it. */
+async function runInstallFlow(pi: ExtensionAPI, ctx: ExtensionCommandContext): Promise<boolean> {
+  const source = await ctx.ui.input(
+    "install skill — github url or local path",
+    "owner/repo or ~/path/to/skill",
+  );
+  if (source === undefined || source.trim() === "") {
+    ctx.ui.notify("skills: install cancelled", "info");
+    return false;
+  }
+  return installFromSource(pi, ctx, source.trim());
+}
+
+/** The board's search action: query GitHub, pick a repo, then install from it. */
+async function runSearchFlow(pi: ExtensionAPI, ctx: ExtensionCommandContext): Promise<boolean> {
+  const query = await ctx.ui.input("search github for skills", "e.g. claude agent skills");
+  if (query === undefined || query.trim() === "") {
+    ctx.ui.notify("skills: search cancelled", "info");
+    return false;
+  }
+  const { hits, error } = await searchGitHub(query.trim(), pi.exec);
+  if (error !== undefined) {
+    ctx.ui.notify(`skills: search failed — ${error}`, "warning");
+    return false;
+  }
+  if (hits.length === 0) {
+    ctx.ui.notify("skills: no repos found — try a different query", "info");
+    return false;
+  }
+  const items: SelectItem[] = hits.map((hit) => ({
+    value: hit.fullName,
+    label: hit.fullName,
+    description: hit.description === "" ? "(no description)" : hit.description,
+  }));
+  const chosen = await pickValue(ctx, items);
+  if (chosen === undefined) return false;
+  return installFromSource(pi, ctx, chosen);
+}
+
+/**
+ * The board's update action (`u`): re-install the hovered skill from the origin
+ * recorded at install time; if none is remembered, ask for the source. The
+ * re-install overwrites the existing skill dir.
+ */
+async function runUpdateFlow(
+  pi: ExtensionAPI,
+  ctx: ExtensionCommandContext,
+  name: string,
+): Promise<boolean> {
+  const stored = readOrigins()[name];
+  if (stored !== undefined) return installFromSource(pi, ctx, stored, name);
+  const source = await ctx.ui.input(`update ${name} — source`, "owner/repo or ~/path/to/skill");
+  if (source === undefined || source.trim() === "") {
+    ctx.ui.notify("skills: update cancelled", "info");
+    return false;
+  }
+  return installFromSource(pi, ctx, source.trim(), name);
 }
 
 export default function (pi: ExtensionAPI): void {
@@ -542,7 +752,7 @@ export default function (pi: ExtensionAPI): void {
           return;
         }
         ctx.ui.notify(skillsHeader(ctx.cwd), "info");
-        if (await skillsToggleLoop(ctx, projectTrusted)) await ctx.reload();
+        if (await skillsToggleLoop(pi, ctx, projectTrusted)) await ctx.reload();
         return;
       }
       const spaceIndex = trimmed.indexOf(" ");
