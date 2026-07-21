@@ -8,16 +8,27 @@
  */
 import { Type } from "typebox";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { sessionTotals } from "../../core/index.ts";
 
 const ENTRY_TYPE = "jardopi.goal";
 const STATUS_KEY = "jardopi-goal";
-/** Hard stop so a never-cleared goal cannot loop forever. */
+/**
+ * Dual backstop so a never-cleared goal cannot loop forever: it stops at
+ * whichever trips first — a continuation count OR the output tokens spent since
+ * the goal was set. The token cap catches a goal that burns few continuations
+ * but huge turns; the count cap catches many cheap turns. (TGYD pi-goal parity,
+ * T-329.) Both are consts here, matching this extension's deliberately simple
+ * no-profile design; promote to profile fields if they ever need tuning.
+ */
 const MAX_CONTINUATIONS = 50;
+const MAX_OUTPUT_TOKENS = 400_000;
 
 export interface GoalState {
   text: string;
   criteria?: string;
   continuations: number;
+  /** Output tokens spent at goal-write; the token backstop measures from here. */
+  tokenBaseline?: number;
 }
 
 interface GoalEntryData {
@@ -69,6 +80,7 @@ export default function (pi: ExtensionAPI): void {
         goal = {
           text: params.text.trim(),
           continuations: 0,
+          tokenBaseline: sessionTotals(ctx.sessionManager.getEntries())?.output ?? 0,
           ...(params.criteria !== undefined ? { criteria: params.criteria } : {}),
         };
         persist();
@@ -153,10 +165,13 @@ export default function (pi: ExtensionAPI): void {
     render(ctx);
   });
 
-  // Continuation loop: agent settled + active goal → re-engage.
-  pi.on("agent_settled", async (_event, _ctx) => {
+  // Continuation loop: agent settled + active goal → re-engage, unless a
+  // backstop trips (continuation count OR output tokens since goal-write).
+  pi.on("agent_settled", async (_event, ctx) => {
     if (goal === null) return;
     if (goal.continuations >= MAX_CONTINUATIONS) return;
+    const output = sessionTotals(ctx.sessionManager.getEntries())?.output ?? 0;
+    if (output - (goal.tokenBaseline ?? 0) >= MAX_OUTPUT_TOKENS) return;
     goal.continuations += 1;
     persist();
     pi.sendMessage(

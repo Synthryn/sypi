@@ -83,6 +83,21 @@ describe("jardopi-goal", () => {
     expect(h.sentMessages.length).toBe(50);
   });
 
+  it("stops re-engaging once output tokens since goal-write exceed the budget (T-329)", async () => {
+    await h.callTool("goal", { op: "write", text: "token hog" });
+    // First settle re-engages (baseline 0, no spend yet).
+    await h.emit("agent_settled", { type: "agent_settled" });
+    expect(h.sentMessages.length).toBe(1);
+    // Simulate a huge assistant turn (over the 400k output budget).
+    h.entries.push({
+      type: "message",
+      message: { role: "assistant", usage: { output: 500_000 } },
+    } as unknown as (typeof h.entries)[number]);
+    // Next settle sees the budget tripped → no further continuation.
+    await h.emit("agent_settled", { type: "agent_settled" });
+    expect(h.sentMessages.length).toBe(1);
+  });
+
   it("rejects write without text", async () => {
     const result = await h.callTool("goal", { op: "write" });
     expect(result.isError).toBe(true);
