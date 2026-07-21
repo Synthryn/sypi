@@ -11,6 +11,7 @@ import {
   contextFillLevel,
   contextFillPercent,
   profilePath,
+  resetExtConfigWarnings,
   resetOpenBoards,
   visibleWidth,
   writeProfile,
@@ -481,6 +482,7 @@ describe("jardopi-statusline pure rendering", () => {
 
   it("readStatuslineSettings parses toggles + thresholds defensively", () => {
     expect(defaultStatuslineSettings()).toEqual({
+      tempo: false,
       latency: false,
       usageLimit: false,
       contextMeter: false,
@@ -490,10 +492,12 @@ describe("jardopi-statusline pure rendering", () => {
       contextThresholds: DEFAULT_CONTEXT_THRESHOLDS,
     });
     const s = readStatuslineSettings({
+      tempo: true,
       latency: true,
       egress: true,
       thresholds: { usage: { warn: 80, critical: 95 } },
     });
+    expect(s.tempo).toBe(true);
     expect(s.latency).toBe(true);
     expect(s.egress).toBe(true);
     expect(s.usageLimit).toBe(false);
@@ -508,6 +512,26 @@ describe("jardopi-statusline pure rendering", () => {
       warn: 60,
       critical: DEFAULT_CONTEXT_THRESHOLDS.critical,
     });
+  });
+
+  it("a mistyped key degrades that key only and warns once — siblings survive", () => {
+    resetExtConfigWarnings();
+    const warns: string[] = [];
+    const bad = readStatuslineSettings(
+      { latency: "yes", follow: 1, egress: true, thresholds: { usage: { warn: 80 } } },
+      { onBadKey: (message) => warns.push(message) },
+    );
+    // mistyped keys fall to their defaults…
+    expect(bad.latency).toBe(false);
+    expect(bad.follow).toBe(false);
+    // …while the valid siblings are still honored (never a zeroed block)
+    expect(bad.egress).toBe(true);
+    expect(bad.usageThresholds).toEqual({ warn: 80, critical: DEFAULT_USAGE_THRESHOLDS.critical });
+    // one warning per bad key, naming it
+    expect(warns).toHaveLength(2);
+    expect(warns.join("\n")).toContain("statusline.latency");
+    expect(warns.join("\n")).toContain("statusline.follow");
+    resetExtConfigWarnings();
   });
 
   it("renders each segment, and drops each cleanly when its field is absent", () => {
@@ -1009,6 +1033,7 @@ describe("jardopi-statusline extension wiring", () => {
   beforeEach(() => {
     clearDiffCache();
     resetOpenBoards();
+    resetExtConfigWarnings();
     // "Date" is faked so advanceTimersByTime is the injected-clock seam for the
     // windowed tok/s tracker — tests drive time, never sleep.
     vi.useFakeTimers({
@@ -1458,6 +1483,32 @@ describe("jardopi-statusline extension wiring", () => {
     // makeWorld's getContextUsage stub reports 37% → bar + pct
     const lines = world.footer()?.render(400) ?? [];
     expect(lines[0]).toContain(`ctx ${bar(37)} 37%`);
+  });
+
+  it("a mistyped statusline key never zeroes the block or the profile (theme survives)", async () => {
+    const world = makeWorld();
+    // `latency: "yes"` is a typo; `follow: true` is valid; theme rides the same profile
+    writeFileSync(
+      profilePath("nite"),
+      `${JSON.stringify({ theme: "solarized", statusline: { latency: "yes", follow: true } }, null, 2)}\n`,
+    );
+    writeState({ activeProfile: "nite" });
+    statusline(world.pi as Parameters<typeof statusline>[0]);
+    await world.emit("session_start", { type: "session_start", reason: "startup" });
+
+    // the profile itself survives the typo — its theme is still applied
+    expect(world.themesSet).toEqual(["solarized"]);
+    // the mistyped key is surfaced once, by name, as a warning
+    const warning = world.notifications.find((n) => n.message.includes("statusline.latency"));
+    expect(warning?.level).toBe("warning");
+    // the valid sibling key still works: follow renders on the next tool event
+    await world.emit("tool_execution_start", {
+      type: "tool_execution_start",
+      toolCallId: "t1",
+      toolName: "read",
+      args: { path: "/repo/src/manager.ts", offset: 42 },
+    });
+    expect((world.footer()?.render(400) ?? [])[0]).toContain(`${ICONS.follow} manager.ts:42`);
   });
 
   it("shows no enhancement-pack segments under the default (unconfigured) profile", async () => {

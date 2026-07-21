@@ -49,6 +49,7 @@ import {
   createTpsTracker,
   getUsage,
   openBoardCount,
+  readExtConfig,
   readJsonState,
   readProfile,
   sessionCost,
@@ -56,7 +57,9 @@ import {
   stateDir,
   visibleWidth,
   writeJsonState,
+  type ConfigCoercer,
   type ProviderUsage,
+  type ReadExtConfigOptions,
   type UsageWindow,
 } from "../../core/index.ts";
 import { modelTpsCap, TempoLedger, TPS_NONE } from "./tempo.ts";
@@ -1080,6 +1083,8 @@ export function toolLabel(toolName: string, args: unknown): string {
 
 /** Resolved statusline segment toggles + thresholds for the active profile. */
 export interface StatuslineSettings {
+  /** Show the tempo ledger line (TTFT + gated gen-speed). */
+  tempo: boolean;
   /** Show the last-turn latency segment. */
   latency: boolean;
   /** Show the always-visible usage-limit peak pill. */
@@ -1099,6 +1104,7 @@ export interface StatuslineSettings {
 /** All segments off, thresholds at their defaults — the pre-config baseline. */
 export function defaultStatuslineSettings(): StatuslineSettings {
   return {
+    tempo: false,
     latency: false,
     usageLimit: false,
     contextMeter: false,
@@ -1119,27 +1125,50 @@ function readThresholds(raw: unknown, fallback: Thresholds): Thresholds {
   };
 }
 
+/** Accept only a real boolean; anything else is a mistype → default + warn. */
+const asBool: ConfigCoercer<boolean> = (raw) => (typeof raw === "boolean" ? raw : undefined);
+
+/** Accept only an object for the `thresholds` sub-block (fields read per-field). */
+const asRecord: ConfigCoercer<Record<string, unknown>> = (raw) =>
+  typeof raw === "object" && raw !== null ? (raw as Record<string, unknown>) : undefined;
+
 /**
  * Resolve the segment toggles + thresholds from a profile's `statusline`
- * sub-object. Read defensively: these keys are not (yet) in the core Profile
- * schema, so an absent or malformed value leaves a segment off / a threshold at
- * its default. Each segment is thus individually profile-toggleable.
+ * sub-object via the shared per-key defensive read (`readExtConfig`): a bad
+ * value in one key falls back to that key's default — and warns once when
+ * `onBadKey` is wired — without ever zeroing the sibling keys (the whole-profile
+ * gate deliberately omits `statusline`, so a typo can't kill the block or the
+ * profile). Threshold fields additionally fall back per-field.
  */
-export function readStatuslineSettings(statusline: unknown): StatuslineSettings {
-  const rec =
-    typeof statusline === "object" && statusline !== null
-      ? (statusline as Record<string, unknown>)
-      : {};
-  const thresholds =
-    typeof rec["thresholds"] === "object" && rec["thresholds"] !== null
-      ? (rec["thresholds"] as Record<string, unknown>)
-      : {};
+export function readStatuslineSettings(
+  statusline: unknown,
+  options?: ReadExtConfigOptions,
+): StatuslineSettings {
+  const parsed = readExtConfig(
+    statusline,
+    {
+      tempo: asBool,
+      latency: asBool,
+      usageLimit: asBool,
+      contextMeter: asBool,
+      follow: asBool,
+      egress: asBool,
+      thresholds: asRecord,
+    },
+    {
+      tempo: false,
+      latency: false,
+      usageLimit: false,
+      contextMeter: false,
+      follow: false,
+      egress: false,
+      thresholds: {} as Record<string, unknown>,
+    },
+    { scope: "statusline", ...options },
+  );
+  const { thresholds, ...toggles } = parsed;
   return {
-    latency: rec["latency"] === true,
-    usageLimit: rec["usageLimit"] === true,
-    contextMeter: rec["contextMeter"] === true,
-    follow: rec["follow"] === true,
-    egress: rec["egress"] === true,
+    ...toggles,
     usageThresholds: readThresholds(thresholds["usage"], DEFAULT_USAGE_THRESHOLDS),
     contextThresholds: readThresholds(thresholds["context"], DEFAULT_CONTEXT_THRESHOLDS),
   };
@@ -1497,10 +1526,13 @@ export default function (pi: ExtensionAPI): void {
     }
     applyProfileTheme(ctx);
     // the tempo ledger and the enhancement-pack segments are opt-in
-    // via the profile's `statusline` block (no new slash command).
+    // via the profile's `statusline` block (no new slash command). A mistyped
+    // key falls to its default and warns once, per-key (never zeroing the block).
     const profileStatusline = readProfile(activeProfile(ctx.cwd))?.statusline;
-    tempoEnabled = profileStatusline?.tempo === true;
-    settings = readStatuslineSettings(profileStatusline);
+    settings = readStatuslineSettings(profileStatusline, {
+      onBadKey: (message) => ctx.ui.notify(`jardopi-statusline: ${message}`, "warning"),
+    });
+    tempoEnabled = settings.tempo;
     if (tempoEnabled && learnedCaps.size === 0) {
       for (const [id, cap] of loadTempoCache()) learnedCaps.set(id, cap);
     }
