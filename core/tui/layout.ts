@@ -49,6 +49,17 @@ export interface HstackOptions {
   readonly collapseBelow?: number;
 }
 
+/**
+ * Pad `text` with trailing spaces to at least `width` visible columns
+ * (ANSI/wide-glyph aware). Over-wide text is returned unchanged — this pads, it
+ * never truncates. `padTo("", n)` yields exactly `n` spaces: the column-fill
+ * every interior-fill site needs without hand-rolling `.repeat` + `visibleWidth`.
+ */
+export function padTo(text: string, width: number): string {
+  const pad = Math.max(0, Math.floor(width) - visibleWidth(text));
+  return pad > 0 ? text + " ".repeat(pad) : text;
+}
+
 /** Fit one line to at most `width` columns (ANSI/wide-glyph aware, ellipsis on cut). */
 function fit(line: string, width: number): string {
   if (width <= 0) return "";

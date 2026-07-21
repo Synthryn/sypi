@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Fg } from "../../core/card.ts";
-import { renderSpans, span, styledWidth } from "../../core/tui/index.ts";
+import type { Bg } from "../../core/tui/index.ts";
+import { bgSpan, renderSpans, span, styledWidth } from "../../core/tui/index.ts";
 
 // A double mimicking theme.fg: SGR colour open, foreground-only reset close —
 // the exact reset that used to strip an outer colour when calls were nested.
@@ -11,6 +12,8 @@ const CODES: Record<string, string> = {
   dim: "\x1b[2m",
 };
 const fg: Fg = (color, text) => `${CODES[color] ?? "\x1b[0m"}${text}${RESET}`;
+// A double mimicking theme.bg: arms a background around already-painted text.
+const bg: Bg = (role, text) => `«bg:${role}»${text}«/bg»`;
 const RED = CODES["error"] ?? "";
 const MAG = CODES["syntaxKeyword"] ?? "";
 const DIM = CODES["dim"] ?? "";
@@ -54,6 +57,26 @@ describe("core/tui renderSpans", () => {
   it("concatenates array children in order, mixing plain and styled", () => {
     const out = renderSpans(["a", span("dim", "b"), "c"], fg);
     expect(out).toBe(`a${DIM}b${RESET}c`);
+  });
+});
+
+describe("core/tui renderSpans background roles", () => {
+  it("arms a chip background around the foreground paint of its run", () => {
+    const out = renderSpans(bgSpan("customMessageBg", span("error", "x")), fg, bg);
+    expect(out).toBe(`«bg:customMessageBg»${RED}x${RESET}«/bg»`);
+  });
+
+  it("ignores the background role when no bg painter is supplied", () => {
+    expect(renderSpans(bgSpan("customMessageBg", span("error", "x")), fg)).toBe(`${RED}x${RESET}`);
+  });
+
+  it("lets a nested span keep the inherited background", () => {
+    const out = renderSpans(bgSpan("customMessageBg", "a", span("dim", "b")), fg, bg);
+    expect(out).toBe(`«bg:customMessageBg»a«/bg»«bg:customMessageBg»${DIM}b${RESET}«/bg»`);
+  });
+
+  it("adds nothing to the measured width", () => {
+    expect(styledWidth(bgSpan("customMessageBg", span("error", "ab")))).toBe(2);
   });
 });
 

@@ -30,6 +30,12 @@ export interface ScrollOptions {
   readonly budget?: number;
   /** Draw a scrollbar column at the right edge when the content overflows. */
   readonly scrollbar?: boolean;
+  /**
+   * Cursor-follow: keep this row inside the window. When set, `offset` is nudged
+   * the minimum distance so the cursor stays visible (a selected board row never
+   * scrolls out from under the highlight).
+   */
+  readonly cursor?: number;
 }
 
 /**
@@ -43,6 +49,26 @@ export function clampScrollOffset(offset: number, total: number, budget: number)
   const maxOffset = Math.max(0, total - b);
   if (!Number.isFinite(offset)) return 0;
   return Math.min(Math.max(0, Math.floor(offset)), maxOffset);
+}
+
+/**
+ * Shift `offset` the minimum distance so `cursor` sits inside the `budget`-tall
+ * window, then clamp: a cursor above the window pulls the top up to it, one below
+ * pulls the top down so the cursor is the last visible row. The bounds check
+ * behind cursor-follow scrolling — the highlighted row is always on screen.
+ */
+export function followCursor(
+  offset: number,
+  cursor: number,
+  total: number,
+  budget: number,
+): number {
+  const b = Math.max(1, Math.floor(budget));
+  const cur = Math.max(0, Math.min(Math.floor(cursor), Math.max(0, total - 1)));
+  let top = Number.isFinite(offset) ? Math.floor(offset) : 0;
+  if (cur < top) top = cur;
+  else if (cur >= top + b) top = cur - b + 1;
+  return clampScrollOffset(top, total, b);
 }
 
 /**
@@ -60,7 +86,10 @@ export function scrollRegion(child: LineBuilder, options: ScrollOptions = {}): L
     const contentWidth = scrollbar ? Math.max(1, width - SCROLLBAR_COLUMNS) : width;
     const all = child(contentWidth);
     const total = all.length;
-    const offset = clampScrollOffset(options.offset ?? 0, total, budget);
+    const offset =
+      options.cursor !== undefined
+        ? followCursor(options.offset ?? 0, options.cursor, total, budget)
+        : clampScrollOffset(options.offset ?? 0, total, budget);
     const windowed = all.slice(offset, offset + budget);
     if (!scrollbar) return windowed;
     return decorateScrollbar(windowed, offset, total, budget, contentWidth);

@@ -20,8 +20,12 @@
  */
 import type { Fg } from "../card.ts";
 import { truncateToWidth, visibleWidth } from "../width.ts";
+import { FRAME_GLYPHS } from "./frame.ts";
 import type { LineBuilder } from "./layout.ts";
 import { renderSpans, span, type StyledText, styledWidth } from "./span.ts";
+
+/** The rounded frame glyphs this card draws with (the one home for the chars). */
+const R = FRAME_GLYPHS.rounded;
 
 /**
  * omp-style rounded card. `header` and `body` arrive pre-coloured; borders and
@@ -38,17 +42,21 @@ export function frameCard(
 ): string[] {
   const shownHeader = truncateToWidth(header, Math.max(1, width - 6), "…");
   const topFill = Math.max(0, width - 5 - visibleWidth(shownHeader));
-  const lines = [`${fg("dim", "╭─ ")}${shownHeader} ${fg("dim", `${"─".repeat(topFill)}╮`)}`];
+  const lines = [
+    `${fg("dim", `${R.tl}${R.h} `)}${shownHeader} ${fg("dim", `${R.h.repeat(topFill)}${R.tr}`)}`,
+  ];
   const inner = Math.max(1, width - 4);
   for (const raw of body) {
     const shown = visibleWidth(raw) <= inner ? raw : truncateToWidth(raw, inner, "…");
     const pad = " ".repeat(Math.max(0, inner - visibleWidth(shown)));
-    lines.push(`${fg("dim", "│ ")}${shown}${pad}${fg("dim", " │")}`);
+    lines.push(`${fg("dim", `${R.v} `)}${shown}${pad}${fg("dim", ` ${R.v}`)}`);
   }
   if (hint !== undefined && visibleWidth(hint) <= width - 6) {
-    lines.push(fg("dim", `╰─ ${hint} ${"─".repeat(width - 5 - visibleWidth(hint))}╯`));
+    lines.push(
+      fg("dim", `${R.bl}${R.h} ${hint} ${R.h.repeat(width - 5 - visibleWidth(hint))}${R.br}`),
+    );
   } else {
-    lines.push(fg("dim", `╰${"─".repeat(Math.max(0, width - 2))}╯`));
+    lines.push(fg("dim", `${R.bl}${R.h.repeat(Math.max(0, width - 2))}${R.br}`));
   }
   return lines;
 }
@@ -78,11 +86,11 @@ function buildTop(spec: CardSpec, width: number): string {
     if (fill >= 1) {
       return renderSpans(
         [
-          span("dim", "╭─ "),
+          span("dim", `${R.tl}${R.h} `),
           title,
-          span("dim", ` ${"─".repeat(fill)} `),
+          span("dim", ` ${R.h.repeat(fill)} `),
           status,
-          span("dim", " ─╮"),
+          span("dim", ` ${R.h}${R.tr}`),
         ],
         fg,
       );
@@ -94,7 +102,7 @@ function buildTop(spec: CardSpec, width: number): string {
   const shown =
     styledWidth(title) <= maxTitle ? rendered : truncateToWidth(rendered, maxTitle, "…");
   const topFill = Math.max(0, width - 5 - visibleWidth(shown));
-  return `${fg("dim", "╭─ ")}${shown} ${fg("dim", `${"─".repeat(topFill)}╮`)}`;
+  return `${fg("dim", `${R.tl}${R.h} `)}${shown} ${fg("dim", `${R.h.repeat(topFill)}${R.tr}`)}`;
 }
 
 /** Render a structured card to exactly `width` columns. */
@@ -107,13 +115,13 @@ function buildCard(spec: CardSpec, width: number): string[] {
     const rendered = renderSpans(raw, fg);
     const shown = styledWidth(raw) <= inner ? rendered : truncateToWidth(rendered, inner, "…");
     const pad = " ".repeat(Math.max(0, inner - visibleWidth(shown)));
-    lines.push(`${fg("dim", "│ ")}${shown}${pad}${fg("dim", " │")}`);
+    lines.push(`${fg("dim", `${R.v} `)}${shown}${pad}${fg("dim", ` ${R.v}`)}`);
   }
   const { hint } = spec;
   if (hint !== undefined && visibleWidth(hint) <= w - 6) {
-    lines.push(fg("dim", `╰─ ${hint} ${"─".repeat(w - 5 - visibleWidth(hint))}╯`));
+    lines.push(fg("dim", `${R.bl}${R.h} ${hint} ${R.h.repeat(w - 5 - visibleWidth(hint))}${R.br}`));
   } else {
-    lines.push(fg("dim", `╰${"─".repeat(Math.max(0, w - 2))}╯`));
+    lines.push(fg("dim", `${R.bl}${R.h.repeat(Math.max(0, w - 2))}${R.br}`));
   }
   return lines;
 }

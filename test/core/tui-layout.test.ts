@@ -1,10 +1,27 @@
 import { describe, expect, it } from "vitest";
 import type { Column, LineBuilder } from "../../core/tui/index.ts";
-import { box, hstack, vstack } from "../../core/tui/index.ts";
+import { box, hstack, padTo, vstack } from "../../core/tui/index.ts";
 import { visibleWidth } from "../../core/width.ts";
 
 const RED = "\x1b[31m";
 const RESET = "\x1b[39m";
+
+describe("core/tui/layout padTo", () => {
+  it("pads to the column width and yields pure padding from empty", () => {
+    expect(padTo("ab", 5)).toBe("ab   ");
+    expect(padTo("", 3)).toBe("   ");
+  });
+
+  it("returns over-wide or exact text unchanged (pads, never truncates)", () => {
+    expect(padTo("abcdef", 4)).toBe("abcdef");
+    expect(padTo("abc", 3)).toBe("abc");
+  });
+
+  it("measures visible columns, ignoring ANSI and counting wide glyphs as two", () => {
+    expect(padTo(`${RED}ab${RESET}`, 4)).toBe(`${RED}ab${RESET}  `);
+    expect(padTo("漢", 4)).toBe("漢  ");
+  });
+});
 
 /** A builder returning fixed lines while recording the widths it was given. */
 function recorder(lines: string[]): { build: LineBuilder; widths: number[] } {
