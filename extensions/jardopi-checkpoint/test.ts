@@ -7,11 +7,11 @@ import type { SelectListTheme } from "@earendil-works/pi-tui";
 import { projectDir } from "../../core/index.ts";
 import { createHarness, type Harness } from "../../test/harness.ts";
 import extension, {
+  budgetDiff,
   buildReviewRequest,
   deriveIntentLabel,
   parseCheckpointRow,
   parseReviewArgs,
-  truncateDiff,
   validateLabel,
 } from "./index.ts";
 import type { BranchBoardResult } from "./board.ts";
@@ -524,18 +524,70 @@ describe("parseReviewArgs", () => {
   });
 });
 
-describe("truncateDiff", () => {
-  it("passes short diffs through unchanged", () => {
-    const diff = "line1\nline2\nline3";
-    expect(truncateDiff(diff, "main", "feature")).toBe(diff);
+/** A synthetic unified-diff section: 4 header lines + `bodyLines` added lines. */
+function fileSection(path: string, bodyLines: number): string {
+  const header = [
+    `diff --git a/${path} b/${path}`,
+    "index 0000000..1111111 100644",
+    `--- a/${path}`,
+    `+++ b/${path}`,
+  ];
+  const body = Array.from({ length: bodyLines }, (_, i) => `+${path} line ${i}`);
+  return [...header, ...body].join("\n");
+}
+
+describe("budgetDiff", () => {
+  it("passes diffs within the budget through unchanged", () => {
+    const diff = [fileSection("a.txt", 5), fileSection("b.txt", 5)].join("\n");
+    expect(budgetDiff(diff, "main", "feature")).toBe(diff);
   });
-  it("caps long diffs and appends a note pointing at the full command", () => {
-    const diff = Array.from({ length: 450 }, (_, i) => `line ${i}`).join("\n");
-    const out = truncateDiff(diff, "main", "feature");
+
+  it("keeps small files whole and truncates the large one with a per-file fetch hint", () => {
+    const diff = [
+      fileSection("small1.txt", 6),
+      fileSection("big.txt", 500),
+      fileSection("small2.txt", 6),
+    ].join("\n");
+    const out = budgetDiff(diff, "main", "feature");
+    // Small files survive intact, in original order around the big one.
+    expect(out).toContain("+small1.txt line 5");
+    expect(out).toContain("+small2.txt line 5");
+    expect(out.indexOf("small1.txt")).toBeLessThan(out.indexOf("big.txt"));
+    expect(out.indexOf("big.txt")).toBeLessThan(out.lastIndexOf("small2.txt"));
+    // The big file is cut but present, with a scoped fetch hint.
+    expect(out).toContain("+big.txt line 0");
+    expect(out).not.toContain("+big.txt line 499");
+    expect(out).toContain("line(s) hidden");
+    expect(out).toContain("git diff main...feature -- big.txt");
+    // Total stays at the budget plus the hint line.
+    expect(out.split("\n").length).toBeLessThanOrEqual(401);
+  });
+
+  it("never drops a file — every diff header survives even when files outnumber the budget", () => {
+    const count = 150; // floor(400 / 150) < 4 → the per-file header floor kicks in
+    const diff = Array.from({ length: count }, (_, i) => fileSection(`f${i}.txt`, 20)).join("\n");
+    const out = budgetDiff(diff, "main", "feature");
+    for (let i = 0; i < count; i += 1) {
+      expect(out).toContain(`diff --git a/f${i}.txt b/f${i}.txt`);
+    }
+    expect(out).toContain("git diff main...feature -- f0.txt");
+  });
+
+  it("caps a single huge file like a plain truncation, hint scoped to its path", () => {
+    const out = budgetDiff(fileSection("only.txt", 500), "main", "feature");
     const lines = out.split("\n");
     expect(lines).toHaveLength(401);
-    expect(lines[400]).toContain("more line(s) truncated");
-    expect(lines[400]).toContain("git diff main...feature");
+    expect(lines[400]).toContain("line(s) hidden");
+    expect(lines[400]).toContain("git diff main...feature -- only.txt");
+    expect(out).not.toContain("+only.txt line 499");
+  });
+
+  it("falls back to the unscoped command when the diff has no file headers", () => {
+    const diff = Array.from({ length: 450 }, (_, i) => `line ${i}`).join("\n");
+    const out = budgetDiff(diff, "main", "feature");
+    const lines = out.split("\n");
+    expect(lines).toHaveLength(401);
+    expect(lines[400]).toContain("git diff main...feature`");
     expect(out).not.toContain("line 449");
   });
 });

@@ -145,8 +145,10 @@ const parameters = Type.Object({
 });
 
 const AGAINST = "against";
-/** Cap on how many diff lines are fed to the model per `/review` before truncating. */
-const MAX_DIFF_LINES = 400;
+/** Total line budget for the model-facing `/review` diff, allocated across files. */
+const DIFF_LINE_BUDGET = 400;
+/** Floor per file: the `diff --git`/index/`---`/`+++` header always survives truncation. */
+const SECTION_MIN_LINES = 4;
 /** Custom-message tag for the model-facing review request (never shown to the user). */
 const REVIEW_MESSAGE_TYPE = "jardopi.review";
 
@@ -178,16 +180,62 @@ export function parseReviewArgs(raw: string): ReviewRefs {
   };
 }
 
-/** Cap a diff at MAX_DIFF_LINES, appending a note pointing at the full command. */
-export function truncateDiff(diff: string, base: string, compare: string): string {
-  const lines = diff.split("\n");
-  if (lines.length <= MAX_DIFF_LINES) return diff;
-  const hidden = lines.length - MAX_DIFF_LINES;
-  const shown = lines.slice(0, MAX_DIFF_LINES);
-  shown.push(
-    `… (${hidden} more line(s) truncated — run \`git diff ${base}...${compare}\` for the full diff)`,
-  );
-  return shown.join("\n");
+interface DiffSection {
+  /** Post-image path from the `diff --git a/<old> b/<new>` line, when parseable. */
+  path: string | undefined;
+  lines: string[];
+}
+
+/** Split a unified diff into per-file sections on `diff --git` boundaries. */
+function splitDiffSections(diff: string): DiffSection[] {
+  const sections: DiffSection[] = [];
+  let current: DiffSection | undefined;
+  for (const line of diff.split("\n")) {
+    const match = /^diff --git a\/.* b\/(.*)$/.exec(line);
+    if (match !== null || current === undefined) {
+      current = { path: match?.[1], lines: [] };
+      sections.push(current);
+    }
+    current.lines.push(line);
+  }
+  return sections;
+}
+
+/**
+ * Fit a diff into DIFF_LINE_BUDGET lines by splitting it per file and
+ * water-filling the budget smallest-file-first: small files stay whole, large
+ * ones split what remains evenly and end with a per-file fetch hint. Every
+ * file always appears (at least its diff header) — nothing is silently
+ * dropped, so with many files the output may overrun the budget by the header
+ * floor. Output preserves the original file order.
+ */
+export function budgetDiff(diff: string, base: string, compare: string): string {
+  if (diff.split("\n").length <= DIFF_LINE_BUDGET) return diff;
+  const sections = splitDiffSections(diff);
+  const shownBySection = new Map<DiffSection, string[]>();
+  const order = sections.toSorted((a, b) => a.lines.length - b.lines.length);
+  let remaining = DIFF_LINE_BUDGET;
+  let left = order.length;
+  for (const section of order) {
+    const share = Math.max(Math.floor(remaining / left), SECTION_MIN_LINES);
+    left -= 1;
+    if (section.lines.length <= share) {
+      shownBySection.set(section, section.lines);
+      remaining = Math.max(remaining - section.lines.length, 0);
+      continue;
+    }
+    const shown = section.lines.slice(0, share);
+    const hidden = section.lines.length - share;
+    const scope = section.path === undefined ? "" : ` -- ${section.path}`;
+    shown.push(
+      `… (${hidden} line(s) hidden — run \`git diff ${base}...${compare}${scope}\` for this file's full diff)`,
+    );
+    shownBySection.set(section, shown);
+    remaining = Math.max(remaining - shown.length, 0);
+  }
+  return sections
+    .map((section) => (shownBySection.get(section) ?? section.lines).join("\n"))
+    .join("\n");
 }
 
 /**
@@ -200,7 +248,9 @@ export function buildReviewRequest(base: string, compare: string, diff: string):
     `Perform a focused code review of the diff below — it is what \`${compare}\` adds over ` +
     `\`${base}\` (three-dot / merge-base view). Report correctness bugs, risky or incomplete ` +
     `changes, and concrete improvements; skip praise and do not restate the diff back to me. ` +
-    `If the diff was truncated, run \`git diff ${base}...${compare}\` to read the rest.\n\n${diff}`
+    `Every changed file appears below, but a large file may be cut short with a "hidden" note — ` +
+    `before reviewing such a file, run \`git diff ${base}...${compare} -- <path>\` to read it ` +
+    `in full.\n\n${diff}`
   );
 }
 
@@ -357,7 +407,7 @@ export function registerReviewCommands(pi: ExtensionAPI): void {
     pi.sendMessage(
       {
         customType: REVIEW_MESSAGE_TYPE,
-        content: buildReviewRequest(base, compare, truncateDiff(body, base, compare)),
+        content: buildReviewRequest(base, compare, budgetDiff(body, base, compare)),
         display: false,
       },
       { triggerTurn: true },
