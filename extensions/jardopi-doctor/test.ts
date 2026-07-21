@@ -17,6 +17,7 @@ import {
   authRows,
   buildReport,
   type ConfigResources,
+  type DoctorReport,
   type DoctorSeams,
   formatBytes,
   formatDuration,
@@ -387,13 +388,48 @@ describe("buildReport + renderReport (acceptance scenarios)", () => {
     expect(text.startsWith(`${GLYPH.fail} jardopi doctor — FAIL`)).toBe(true);
   });
 
-  it("renders a clean box as OK with a check glyph header", () => {
+  it("renders a clean box as OK with a check glyph header and one summary line", () => {
     // Default fixture auth is a valid kimi-coding OAuth cred, which satisfies
     // both the auth probe and the cheap-provider catalog, so every probe is ok.
     const report = buildReport(makeSeams());
     expect(report.overall).toBe("ok");
-    expect(renderReport(report).startsWith(`${GLYPH.ok} jardopi doctor — OK`)).toBe(true);
     expect(report.probes).toHaveLength(9);
+    const text = renderReport(report);
+    expect(text.startsWith(`${GLYPH.ok} jardopi doctor — OK`)).toBe(true);
+    // All nine ok probes fold into the summary line — nothing else renders.
+    expect(text.split("\n")).toEqual([
+      `${GLYPH.ok} jardopi doctor — OK`,
+      `${GLYPH.ok} 9 checks OK`,
+    ]);
+  });
+
+  it("skips ok probes but keeps full warn/fail detail, with a singular summary", () => {
+    const report: DoctorReport = {
+      generatedAt: NOW,
+      overall: "fail",
+      probes: [
+        { id: "a", title: "Alpha", health: "ok", summary: "fine", detail: ["hidden detail"] },
+        { id: "b", title: "Beta", health: "warn", summary: "wobbly", detail: ["tighten it"] },
+        { id: "c", title: "Gamma", health: "fail", summary: "broken", detail: [] },
+      ],
+    };
+    const text = renderReport(report);
+    expect(text).not.toContain("Alpha");
+    expect(text).not.toContain("hidden detail");
+    expect(text).toContain(`${GLYPH.warn} Beta: wobbly`);
+    expect(text).toContain("    tighten it");
+    expect(text).toContain(`${GLYPH.fail} Gamma: broken`);
+    expect(text.split("\n").at(-1)).toBe(`${GLYPH.ok} 1 check OK`);
+  });
+
+  it("omits the summary line when no probe is ok", () => {
+    const report: DoctorReport = {
+      generatedAt: NOW,
+      overall: "fail",
+      probes: [{ id: "a", title: "Alpha", health: "fail", summary: "broken", detail: [] }],
+    };
+    expect(renderReport(report)).not.toContain("OK\n");
+    expect(renderReport(report).split("\n").at(-1)).toBe(`${GLYPH.fail} Alpha: broken`);
   });
 
   it("reads its clock exactly once (generatedAt is the seams' now)", () => {
