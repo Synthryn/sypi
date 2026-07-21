@@ -861,6 +861,34 @@ describe("startup logo", () => {
     expect(lines.join("")).toContain("«accent:Pi»");
     expect(lines.join("")).toContain(`jardopi v${jardopiVersion}`);
   });
+
+  it("appends a what's-loaded summary from jardopi's own sources", () => {
+    const lines = renderLogo(theme, 80, {
+      summary: { extensions: 66, skills: 12, profile: "maple", model: "claude-opus-4-8" },
+    });
+    const joined = lines.join("\n");
+    expect(joined).toContain("«accent:66» «muted:extensions»");
+    expect(joined).toContain("«accent:12» «muted:skills»");
+    expect(joined).toContain("«muted:profile »«text:maple»");
+    expect(joined).toContain("«muted:model »«text:claude-opus-4-8»");
+  });
+
+  it("pads the start page to fill the viewport when rows is known", () => {
+    const lines = renderLogo(theme, 80, { rows: 40 });
+    // fills to terminal height minus the footer/prompt reserve
+    expect(lines).toHaveLength(37);
+    // still scrolls away naturally — trailing lines are blank padding
+    expect(lines.at(-1)).toBe("");
+    // the logo art is preserved at the top
+    expect(lines.filter((l) => l.includes("█"))).toHaveLength(5);
+  });
+
+  it("keeps the compact header when rows is missing or invalid", () => {
+    const withoutRows = renderLogo(theme, 80);
+    const withZeroRows = renderLogo(theme, 80, { rows: 0 });
+    // no full-height padding — same compact length as the no-opts header
+    expect(withZeroRows).toHaveLength(withoutRows.length);
+  });
 });
 
 // ── integration: session_start wires footer + theme, live refresh + cleanup ──
