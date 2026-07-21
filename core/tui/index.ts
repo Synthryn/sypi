@@ -7,7 +7,9 @@
  * `sliceByColumn` is re-exported alongside width.ts' visibleWidth /
  * truncateToWidth so component code never hand-measures columns.
  */
+export * from "./board.ts";
 export * from "./component.ts";
 export * from "./layout.ts";
+export * from "./scroll.ts";
 export * from "./span.ts";
 export { sliceByColumn } from "@earendil-works/pi-tui";
