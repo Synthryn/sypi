@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { formatSkillsForPrompt, type Skill } from "@earendil-works/pi-coding-agent";
@@ -6,7 +6,24 @@ import type { SelectItem, SelectListTheme } from "@earendil-works/pi-tui";
 import { beforeEach, describe, expect, it } from "vitest";
 import { readProfile, writeProfile, writeState } from "../../core/index.ts";
 import { createHarness, Harness } from "../../test/harness.ts";
-import extension, { buildSkillsMenu, createSkillsPicker, PICKER_HINT } from "./index.ts";
+import extension, {
+  buildSkillsMenu,
+  createSkillsPicker,
+  PICKER_HINT,
+  type SkillsAction,
+} from "./index.ts";
+import type { ExecFn } from "./install.ts";
+import {
+  cloneRepo,
+  discoverSkills,
+  installPreview,
+  installSkill,
+  parseGitHubUrl,
+  readOrigins,
+  recordOrigin,
+  sanitizeSkillName,
+  searchGitHub,
+} from "./install.ts";
 
 /** Harness whose ctx reports a switchable project-trust state (default trusted). */
 class TrustHarness extends Harness {
@@ -615,7 +632,10 @@ const FAKE_LIST_THEME: SelectListTheme = {
  * Enter — and whose `reload` is counted, so the toggle loop is drivable
  * end-to-end without a real TUI.
  */
-async function runSkillsPicker(h: Harness, overlays: Array<string | undefined>): Promise<number> {
+async function runSkillsPicker(
+  h: Harness,
+  overlays: Array<SkillsAction | undefined>,
+): Promise<number> {
   const command = h.commands.get("skills");
   if (command === undefined) throw new Error("skills command not registered");
   let reloads = 0;
@@ -627,7 +647,7 @@ async function runSkillsPicker(h: Harness, overlays: Array<string | undefined>):
     },
     ui: {
       ...(base["ui"] as Record<string, unknown>),
-      custom: async (): Promise<string | undefined> => overlays.shift(),
+      custom: async (): Promise<SkillsAction | undefined> => overlays.shift(),
     },
   } as unknown as ExtensionContext;
   await command.handler("", ctx);
@@ -649,20 +669,24 @@ describe("jardopi-skills /skills toggle picker", () => {
     expect(buildSkillsMenu(h.cwd, true)[0]?.description).toBe("off · user, trusted");
   });
 
-  it("createSkillsPicker shows the key-hint footer and resolves on select / undefined on cancel", () => {
+  it("createSkillsPicker shows the key-hint footer and resolves toggle / update / cancel", () => {
     const items: SelectItem[] = [
       { value: "demo", label: "demo", description: "on · user, trusted" },
     ];
-    let resolved: string | undefined = "sentinel";
-    const picker = createSkillsPicker(items, 0, FAKE_LIST_THEME, (value) => {
-      resolved = value;
+    let resolved: SkillsAction | undefined;
+    const picker = createSkillsPicker(items, 0, FAKE_LIST_THEME, (action) => {
+      resolved = action;
     });
     expect(picker.render(40).at(-1)).toBe(PICKER_HINT);
 
-    picker.handleInput?.("\r"); // enter -> select (the caller treats this as a toggle)
-    expect(resolved).toBe("demo");
+    picker.handleInput?.("\r"); // enter over a skill row -> toggle
+    expect(resolved).toEqual({ kind: "toggle", name: "demo" });
 
-    resolved = "sentinel";
+    resolved = undefined;
+    picker.handleInput?.("u"); // u over a skill row -> update
+    expect(resolved).toEqual({ kind: "update", name: "demo" });
+
+    resolved = undefined;
     picker.handleInput?.("\u001b"); // esc -> cancel
     expect(resolved).toBeUndefined();
   });
@@ -678,7 +702,11 @@ describe("jardopi-skills /skills toggle picker", () => {
     await h.load(extension);
 
     // Toggle demo off, toggle extra off, then Esc — one reload for the batch.
-    const reloads = await runSkillsPicker(h, ["demo", "extra", undefined]);
+    const reloads = await runSkillsPicker(h, [
+      { kind: "toggle", name: "demo" },
+      { kind: "toggle", name: "extra" },
+      undefined,
+    ]);
 
     expect(reloads).toBe(1);
     expect(readProfile("personal")?.skills).toEqual({ disabled: ["demo", "extra"] });
@@ -692,7 +720,11 @@ describe("jardopi-skills /skills toggle picker", () => {
     writeProfile({ name: "personal" });
     await h.load(extension);
 
-    const reloads = await runSkillsPicker(h, ["demo", "demo", undefined]);
+    const reloads = await runSkillsPicker(h, [
+      { kind: "toggle", name: "demo" },
+      { kind: "toggle", name: "demo" },
+      undefined,
+    ]);
 
     expect(reloads).toBe(1);
     expect(readProfile("personal")?.skills).toEqual({ disabled: [] });
@@ -723,5 +755,269 @@ describe("jardopi-skills /skills toggle picker", () => {
 
     const listing = h.notifications.at(-1)?.message ?? "";
     expect(listing).toContain("on  demo — a demo skill [user, trusted]");
+  });
+});
+
+// ── importer (SKILL.md standard, .claude/skills layouts) T-331 ───────
+
+const okExec: ExecFn = async () => ({ stdout: "", stderr: "", code: 0, killed: false });
+const noGhExec: ExecFn = async () => ({ stdout: "", stderr: "", code: 1, killed: false });
+const gitFailExec: ExecFn = async () => ({
+  stdout: "",
+  stderr: "fatal: repository not found",
+  code: 128,
+  killed: false,
+});
+const ghSearchExec: ExecFn = async (cmd, args) => {
+  if (cmd === "gh" && args[0] === "--version") {
+    return { stdout: "gh 2.0", stderr: "", code: 0, killed: false };
+  }
+  if (cmd === "gh" && args[0] === "search") {
+    return {
+      stdout: JSON.stringify([{ fullName: "o/r", description: "skills" }]),
+      stderr: "",
+      code: 0,
+      killed: false,
+    };
+  }
+  return { stdout: "", stderr: "", code: 1, killed: false };
+};
+
+describe("jardopi-skills importer", () => {
+  it("discoverSkills reads a lone SKILL.md dir and a path to the file itself", () => {
+    const h = createHarness();
+    const dir = join(h.home, "src", "demo");
+    writeSkill(dir, DEMO_SKILL);
+    expect(discoverSkills(dir).map((s) => s.name)).toEqual(["demo"]);
+    // A path to the SKILL.md file resolves to its dir.
+    expect(discoverSkills(join(dir, "SKILL.md")).map((s) => s.name)).toEqual(["demo"]);
+  });
+
+  it("discoverSkills reads a .claude/skills tree of many skills", () => {
+    const h = createHarness();
+    const root = join(h.home, "proj", ".claude", "skills");
+    writeSkill(join(root, "one"), "---\nname: one\ndescription: first\n---\nA");
+    writeSkill(join(root, "two"), "---\nname: two\ndescription: second\n---\nB");
+    expect(
+      discoverSkills(root)
+        .map((s) => s.name)
+        .toSorted(),
+    ).toEqual(["one", "two"]);
+  });
+
+  it("sanitizeSkillName neutralizes traversal and rejects unsafe names", () => {
+    expect(sanitizeSkillName("good_1.skill")).toBe("good_1.skill");
+    expect(sanitizeSkillName("../../etc")).toBe("etc"); // traversal stripped to basename
+    expect(sanitizeSkillName("..")).toBeUndefined();
+    expect(sanitizeSkillName("has space")).toBeUndefined();
+    expect(sanitizeSkillName("  ")).toBeUndefined();
+  });
+
+  it("installSkill copies files, skips symlinks, and overwrites on re-install", () => {
+    const h = createHarness();
+    const src = join(h.home, "s", "demo");
+    writeSkill(src, DEMO_SKILL);
+    writeFileSync(join(src, "ref.txt"), "hello");
+    symlinkSync("/etc/passwd", join(src, "evil-link")); // must never be copied
+    const root = join(h.home, "root");
+
+    const result = installSkill({ name: "demo", description: "d", dir: src }, root);
+    expect(result.name).toBe("demo");
+    expect(existsSync(join(root, "demo", "SKILL.md"))).toBe(true);
+    expect(existsSync(join(root, "demo", "ref.txt"))).toBe(true);
+    expect(existsSync(join(root, "demo", "evil-link"))).toBe(false);
+
+    // Re-install with fewer files overwrites (stale files gone).
+    const src2 = join(h.home, "s2", "demo");
+    writeSkill(src2, DEMO_SKILL);
+    installSkill({ name: "demo", description: "d", dir: src2 }, root);
+    expect(existsSync(join(root, "demo", "ref.txt"))).toBe(false);
+  });
+
+  it("installPreview names each skill, its target, and that nothing runs", () => {
+    const preview = installPreview(
+      [{ name: "demo", description: "a demo", dir: "/x" }],
+      "/skills-root",
+    );
+    expect(preview).toContain("untrusted source");
+    expect(preview).toContain("demo — a demo");
+    expect(preview).toContain(join("/skills-root", "demo"));
+    expect(preview).toContain("nothing in a skill runs on install");
+  });
+
+  it("parseGitHubUrl accepts the common source forms", () => {
+    expect(parseGitHubUrl("owner/repo")).toMatchObject({
+      owner: "owner",
+      repo: "repo",
+      cloneUrl: "https://github.com/owner/repo.git",
+    });
+    expect(parseGitHubUrl("https://github.com/o/r.git")).toMatchObject({ owner: "o", repo: "r" });
+    expect(parseGitHubUrl("https://github.com/o/r/tree/main/skills/x")).toMatchObject({
+      ref: "main",
+      subpath: "skills/x",
+    });
+    expect(parseGitHubUrl("git@github.com:o/r.git")).toMatchObject({ owner: "o", repo: "r" });
+    expect(parseGitHubUrl("just some words")).toBeUndefined();
+  });
+
+  it("cloneRepo shallow-clones via git and resolves the branch + subpath", async () => {
+    const h = createHarness();
+    const calls: string[][] = [];
+    const exec: ExecFn = async (cmd, args) => {
+      calls.push([cmd, ...args]);
+      return { stdout: "", stderr: "", code: 0, killed: false };
+    };
+    const spec = parseGitHubUrl("https://github.com/o/r/tree/main/skills");
+    if (spec === undefined) throw new Error("expected a spec");
+    const dest = join(h.home, "clone");
+    const res = await cloneRepo(spec, dest, exec);
+    expect(res.ok).toBe(true);
+    expect(res.dir).toBe(join(dest, "skills"));
+    expect(calls[0]).toEqual([
+      "git",
+      "clone",
+      "--depth",
+      "1",
+      "--branch",
+      "main",
+      "https://github.com/o/r.git",
+      dest,
+    ]);
+  });
+
+  it("cloneRepo refuses a subpath that escapes the clone dir", async () => {
+    const res = await cloneRepo(
+      { owner: "o", repo: "r", ref: undefined, subpath: "../../etc", cloneUrl: "x" },
+      "/tmp/clone",
+      okExec,
+    );
+    expect(res.ok).toBe(false);
+    expect(res.error).toContain("escapes");
+  });
+
+  it("cloneRepo surfaces a git failure", async () => {
+    const spec = parseGitHubUrl("o/r");
+    if (spec === undefined) throw new Error("expected a spec");
+    const res = await cloneRepo(spec, "/tmp/c", gitFailExec);
+    expect(res.ok).toBe(false);
+    expect(res.error).toContain("repository not found");
+  });
+
+  it("searchGitHub uses gh when present", async () => {
+    const { hits } = await searchGitHub("skills", ghSearchExec);
+    expect(hits).toEqual([{ fullName: "o/r", description: "skills" }]);
+  });
+
+  it("searchGitHub falls back to the public API when gh is absent", async () => {
+    const fetchImpl = (async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({ items: [{ full_name: "a/b", description: "x" }] }),
+    })) as unknown as typeof fetch;
+    const { hits } = await searchGitHub("skills", noGhExec, fetchImpl);
+    expect(hits).toEqual([{ fullName: "a/b", description: "x" }]);
+  });
+
+  it("searchGitHub degrades gracefully on a failing API", async () => {
+    const fetchImpl = (async () => ({
+      ok: false,
+      status: 503,
+      json: async () => ({}),
+    })) as unknown as typeof fetch;
+    const { hits, error } = await searchGitHub("skills", noGhExec, fetchImpl);
+    expect(hits).toEqual([]);
+    expect(error).toContain("503");
+  });
+
+  it("recordOrigin / readOrigins round-trips the install source", () => {
+    createHarness();
+    recordOrigin("demo", "owner/repo");
+    expect(readOrigins()).toEqual({ demo: "owner/repo" });
+  });
+});
+
+// ── install / update flows on the /skills board (T-309) ──────────────
+
+describe("jardopi-skills install flows", () => {
+  it("board install: a local path copies the skill into the user root and reloads", async () => {
+    const h = createHarness();
+    const src = join(h.home, "src", "demo");
+    writeSkill(src, DEMO_SKILL);
+    await h.load(extension);
+
+    h.queueInput(src); // install source
+    h.queueConfirm(true); // trust-gate confirm
+    const reloads = await runSkillsPicker(h, [{ kind: "install" }, undefined]);
+
+    expect(reloads).toBe(1);
+    const installed = join(h.home, "jardopi", "skills", "demo", "SKILL.md");
+    expect(existsSync(installed)).toBe(true);
+    expect(readFileSync(installed, "utf8")).toContain("a demo skill");
+    expect(readOrigins()).toEqual({ demo: src });
+  });
+
+  it("board install: declining the trust-gate writes nothing and never reloads", async () => {
+    const h = createHarness();
+    const src = join(h.home, "src", "demo");
+    writeSkill(src, DEMO_SKILL);
+    await h.load(extension);
+
+    h.queueInput(src);
+    h.queueConfirm(false); // decline
+    const reloads = await runSkillsPicker(h, [{ kind: "install" }, undefined]);
+
+    expect(reloads).toBe(0);
+    expect(existsSync(join(h.home, "jardopi", "skills", "demo"))).toBe(false);
+  });
+
+  it("board install: a bad source reports and installs nothing", async () => {
+    const h = createHarness();
+    await h.load(extension);
+
+    h.queueInput("not a path or repo!!");
+    const reloads = await runSkillsPicker(h, [{ kind: "install" }, undefined]);
+
+    expect(reloads).toBe(0);
+    expect(h.notifications.some((n) => n.message.includes("not a local path or github url"))).toBe(
+      true,
+    );
+  });
+
+  it("board update: re-installs from the recorded origin, overwriting", async () => {
+    const h = createHarness();
+    const src = join(h.home, "src", "demo");
+    writeSkill(src, DEMO_SKILL);
+    await h.load(extension);
+
+    h.queueInput(src);
+    h.queueConfirm(true);
+    await runSkillsPicker(h, [{ kind: "install" }, undefined]);
+
+    // Change the source, then update from the remembered origin (no re-entry).
+    writeSkill(src, "---\nname: demo\ndescription: updated demo\n---\nNew steps.");
+    h.queueConfirm(true);
+    const reloads = await runSkillsPicker(h, [{ kind: "update", name: "demo" }, undefined]);
+
+    expect(reloads).toBe(1);
+    const installed = readFileSync(join(h.home, "jardopi", "skills", "demo", "SKILL.md"), "utf8");
+    expect(installed).toContain("updated demo");
+  });
+
+  it("an installed skill toggles through the profile.skills gate like any other", async () => {
+    const h = createHarness();
+    const src = join(h.home, "src", "demo");
+    writeSkill(src, DEMO_SKILL);
+    writeProfile({ name: "personal" });
+    await h.load(extension);
+
+    h.queueInput(src);
+    h.queueConfirm(true);
+    await runSkillsPicker(h, [{ kind: "install" }, undefined]);
+    // Installed skill is discoverable and enabled by default.
+    expect(buildSkillsMenu(h.cwd, true).map((i) => i.value)).toEqual(["demo"]);
+
+    // Toggle it off via the same board — persists to profile.skills.
+    await runSkillsPicker(h, [{ kind: "toggle", name: "demo" }, undefined]);
+    expect(readProfile("personal")?.skills).toEqual({ disabled: ["demo"] });
   });
 });

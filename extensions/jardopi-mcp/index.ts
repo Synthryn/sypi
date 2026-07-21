@@ -18,12 +18,19 @@ import { Type } from "typebox";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { getSelectListTheme } from "@earendil-works/pi-coding-agent";
 import type { TSchema } from "typebox";
-import { activeProfile, boardWithSeparator, readProfile } from "../../core/index.ts";
-import type { Profile } from "../../core/index.ts";
+import {
+  activeProfile,
+  boardWithSeparator,
+  readProfile,
+  runForm,
+  writeProfile,
+} from "../../core/index.ts";
+import type { FormStep, Profile } from "../../core/index.ts";
 import type { McpBoardAction, McpRow } from "./board.ts";
 import { createMcpBoard } from "./board.ts";
-import { McpClient, spawnStdioTransport } from "./client.ts";
+import { createHttpTransport, McpClient, spawnStdioTransport } from "./client.ts";
 import type {
+  HttpTransportConfig,
   McpClientOptions,
   McpToolCallResult,
   McpToolDefinition,
@@ -33,18 +40,32 @@ import type {
 import { dietMcpText } from "./diet.ts";
 import { outputSchemaDrift } from "./validate.ts";
 
-/** Injected seams: how to open a transport, and (optionally) the clock/client. */
+/** Injected seams: how to open each transport, and (optionally) the timeout. */
 export interface McpDeps {
   spawn: (config: SpawnConfig) => McpTransport;
+  /** Open a streamable-http transport; defaults to `createHttpTransport`. */
+  spawnHttp?: (config: HttpTransportConfig) => McpTransport;
   timeoutMs?: number;
 }
 
-interface ServerConfig {
+/** A spawnable stdio server (`command` + `args`). */
+interface StdioServerConfig {
+  transport: "stdio";
   name: string;
   command: string;
   args: string[];
   env: Record<string, string> | undefined;
 }
+
+/** A remote streamable-http server (`url` + optional static `headers`). */
+interface HttpServerConfig {
+  transport: "http";
+  name: string;
+  url: string;
+  headers: Record<string, string> | undefined;
+}
+
+type ServerConfig = StdioServerConfig | HttpServerConfig;
 
 interface Connection {
   server: string;
@@ -127,15 +148,28 @@ function classifyServer(name: string, raw: unknown, activeName: string): Classif
     return { status: "inactive", inactive: { name, reason: { kind: "gated", profiles: gate } } };
   }
   const command = raw["command"];
-  if (typeof command !== "string" || command === "") {
+  if (typeof command === "string" && command !== "") {
     return {
-      status: "inactive",
-      inactive: { name, reason: { kind: "malformed", detail: 'missing or empty "command"' } },
+      status: "active",
+      config: {
+        transport: "stdio",
+        name,
+        command,
+        args: toStringArray(raw["args"]),
+        env: toStringRecord(raw["env"]),
+      },
+    };
+  }
+  const url = raw["url"];
+  if (typeof url === "string" && url !== "") {
+    return {
+      status: "active",
+      config: { transport: "http", name, url, headers: toStringRecord(raw["headers"]) },
     };
   }
   return {
-    status: "active",
-    config: { name, command, args: toStringArray(raw["args"]), env: toStringRecord(raw["env"]) },
+    status: "inactive",
+    inactive: { name, reason: { kind: "malformed", detail: 'missing "command" or "url"' } },
   };
 }
 
@@ -292,6 +326,19 @@ function registerMcpTool(
  * connect path shared by the bulk `connectServers` pass and `reconnectOne`
  * — never two divergent implementations of "connect a server".
  */
+/** Open the transport a classified-active server needs (stdio spawn or http POST). */
+function openTransport(deps: McpDeps, server: ServerConfig): McpTransport {
+  if (server.transport === "http") {
+    const spawnHttp = deps.spawnHttp ?? createHttpTransport;
+    const config: HttpTransportConfig = { url: server.url };
+    if (server.headers !== undefined) config.headers = server.headers;
+    return spawnHttp(config);
+  }
+  const spawnConfig: SpawnConfig = { command: server.command, args: server.args };
+  if (server.env !== undefined) spawnConfig.env = server.env;
+  return deps.spawn(spawnConfig);
+}
+
 async function connectOneServer(
   pi: ExtensionAPI,
   ctx: ExtensionContext,
@@ -300,11 +347,9 @@ async function connectOneServer(
   server: ServerConfig,
 ): Promise<void> {
   try {
-    const spawnConfig: SpawnConfig = { command: server.command, args: server.args };
-    if (server.env !== undefined) spawnConfig.env = server.env;
     const clientOptions: McpClientOptions = {};
     if (deps.timeoutMs !== undefined) clientOptions.timeoutMs = deps.timeoutMs;
-    const client = new McpClient(deps.spawn(spawnConfig), clientOptions);
+    const client = new McpClient(openTransport(deps, server), clientOptions);
     await client.initialize();
     const tools = await client.listTools();
     for (const tool of tools) registerMcpTool(pi, server.name, client, tool);
@@ -403,14 +448,11 @@ export function buildServerRows(state: McpState): McpRow[] {
   return rows.toSorted((a, b) => a.name.localeCompare(b.name));
 }
 
-/** The `profile.mcp` shape, shown so an empty/broken state is self-explanatory. */
+/** Where new servers come from: the interactive add flow, no hand-edited JSON. */
 function howToAddHint(profileName: string): string {
   return [
-    `To add a server, edit "mcp" in jardopi/profiles/${profileName}.json:`,
-    '  "mcp": {',
-    '    "my-server": { "command": "npx", "args": ["-y", "@scope/mcp-server"] }',
-    "  }",
-    'Optional per-server keys: "env" (vars), "enabled": false (turn off), "profiles": ["work"] (restrict to profiles).',
+    "add a server from the /mcp board (press a) — no JSON to hand-edit",
+    `servers are stored under "mcp" in jardopi/profiles/${profileName}.json`,
   ].join("\n");
 }
 
@@ -454,10 +496,140 @@ export function renderMcpStatus(state: McpState): string {
     "",
     connections.length === 0
       ? howToAddHint(profileName)
-      : `Add more servers under "mcp" in jardopi/profiles/${profileName}.json.`,
+      : "add or remove servers from the /mcp board (a add · d remove)",
   );
 
   return sections.join("\n");
+}
+
+// ── add / remove flows (no hand-edited JSON) ─────────────────────────
+
+/** A server name is a filesystem-safe, tool-prefix-safe token. */
+const MCP_NAME_RE = /^[a-zA-Z0-9._-]+$/;
+
+/** Split a shell-style command line into `command` + `args` (whitespace-delimited). */
+function stdioConfig(line: string): Record<string, unknown> {
+  const parts = line
+    .trim()
+    .split(/\s+/)
+    .filter((part) => part !== "");
+  const [command = "", ...args] = parts;
+  return args.length > 0 ? { command, args } : { command };
+}
+
+/** Write one server into the active profile's `mcp`, preserving every other field. */
+function addServerToProfile(cwd: string, name: string, config: Record<string, unknown>): void {
+  const profileName = activeProfile(cwd);
+  const profile = readProfile(profileName) ?? { name: profileName };
+  writeProfile({ ...profile, mcp: { ...profile.mcp, [name]: config } });
+}
+
+/** Drop one server from the active profile's `mcp`, preserving every other field. */
+function removeServerFromProfile(cwd: string, name: string): void {
+  const profileName = activeProfile(cwd);
+  const profile = readProfile(profileName);
+  if (profile?.mcp === undefined) return;
+  const mcp = { ...profile.mcp };
+  delete mcp[name];
+  writeProfile({ ...profile, mcp });
+}
+
+/**
+ * The `/mcp` board's `a` action: a Convention-B form (name → transport →
+ * command|url) that writes `profile.mcp` and connects the new server live.
+ * Returns whether a server was added (an escape at any step aborts, writing
+ * nothing). Two forms because the last step's prompt depends on the transport.
+ */
+async function runAddFlow(
+  pi: ExtensionAPI,
+  ctx: ExtensionContext,
+  deps: McpDeps,
+  state: McpState,
+): Promise<boolean> {
+  const existing = new Set(Object.keys(readProfile(activeProfile(ctx.cwd))?.mcp ?? {}));
+  const nameStep: FormStep = {
+    kind: "input",
+    key: "name",
+    title: "server name",
+    placeholder: "e.g. github",
+    validate: (value: string): string | undefined => {
+      const name = value.trim();
+      if (name === "") return "name required";
+      if (!MCP_NAME_RE.test(name)) return "use letters, digits, . _ - only";
+      if (existing.has(name)) return `"${name}" already configured`;
+      return undefined;
+    },
+  };
+  const transportStep: FormStep = {
+    kind: "pick",
+    key: "transport",
+    title: "transport",
+    items: [
+      { value: "stdio", label: "stdio", description: "run a local command" },
+      { value: "http", label: "http", description: "connect to a remote url" },
+    ],
+  };
+  const theme = getSelectListTheme();
+  const first = await runForm(ctx, [nameStep, transportStep], theme);
+  if (first.aborted) {
+    ctx.ui.notify("mcp: add cancelled", "info");
+    return false;
+  }
+  const name = (first.values["name"] ?? "").trim();
+  const transport = first.values["transport"] ?? "stdio";
+  const detailStep: FormStep =
+    transport === "http"
+      ? {
+          kind: "input",
+          key: "url",
+          title: "server url",
+          placeholder: "https://host/mcp",
+          validate: (value: string): string | undefined =>
+            /^https?:\/\/\S+$/.test(value.trim()) ? undefined : "must be an http(s) url",
+        }
+      : {
+          kind: "input",
+          key: "command",
+          title: "command",
+          placeholder: "e.g. npx -y @scope/mcp-server",
+          validate: (value: string): string | undefined =>
+            value.trim() === "" ? "command required" : undefined,
+        };
+  const second = await runForm(ctx, [detailStep], theme);
+  if (second.aborted) {
+    ctx.ui.notify("mcp: add cancelled", "info");
+    return false;
+  }
+  const config =
+    transport === "http"
+      ? { url: (second.values["url"] ?? "").trim() }
+      : stdioConfig(second.values["command"] ?? "");
+  addServerToProfile(ctx.cwd, name, config);
+  await reconnectOne(pi, ctx, deps, state, name);
+  ctx.ui.notify(`mcp: added ${name}`, "info");
+  return true;
+}
+
+/**
+ * The `/mcp` board's `d` action: confirm, then drop the hovered server from
+ * `profile.mcp` and from the live state (closing its client). Its already-
+ * registered tools linger until a reload — Pi exposes no unregister seam.
+ */
+async function runRemoveFlow(ctx: ExtensionContext, state: McpState, name: string): Promise<void> {
+  const ok = await ctx.ui.confirm(
+    "remove mcp server",
+    `remove "${name}" from profile "${activeProfile(ctx.cwd)}"?`,
+  );
+  if (!ok) {
+    ctx.ui.notify("mcp: remove cancelled", "info");
+    return;
+  }
+  removeServerFromProfile(ctx.cwd, name);
+  state.connections.find((conn) => conn.server === name)?.client.close();
+  state.connections = state.connections.filter((conn) => conn.server !== name);
+  state.failed = state.failed.filter((server) => server.server !== name);
+  state.inactive = state.inactive.filter((server) => server.name !== name);
+  ctx.ui.notify(`mcp: removed ${name} — run /reload to drop its tools`, "info");
 }
 
 /**
@@ -476,10 +648,11 @@ export function activate(pi: ExtensionAPI, deps: McpDeps): void {
   });
 
   // `/mcp` is a Convention-A board — one row per configured server
-  // (active/inactive/failed), Enter drills in by reconnecting the hovered
-  // server. Headless/non-TUI keeps the original flat-text status dump.
+  // (active/inactive/failed). Enter reconnects the hovered server, `a` adds a
+  // server via a form, `d` removes the hovered one. Headless/non-TUI keeps the
+  // flat-text status dump (the add/remove forms need an interactive UI).
   pi.registerCommand("mcp", {
-    description: "MCP server board: enter reconnect the hovered server · esc close",
+    description: "MCP server board: enter reconnect · a add · d remove · esc close",
     handler: async (_args, ctx): Promise<void> => {
       if (ctx.mode !== "tui" || !ctx.hasUI) {
         ctx.ui.notify(renderMcpStatus(state), "info");
@@ -488,8 +661,11 @@ export function activate(pi: ExtensionAPI, deps: McpDeps): void {
       for (;;) {
         const rows = buildServerRows(state);
         if (rows.length === 0) {
-          ctx.ui.notify(renderMcpStatus(state), "info");
-          return;
+          // Empty state is never a dead-end board — go straight to the add flow.
+          const profileName = state.profileName || activeProfile(ctx.cwd);
+          ctx.ui.notify(`mcp: no servers in profile "${profileName}" — adding one`, "info");
+          if (!(await runAddFlow(pi, ctx, deps, state))) return;
+          continue;
         }
         // `overlay:false` anchors the board in place of the editor.
         const action = await ctx.ui.custom<McpBoardAction | undefined>(
@@ -505,6 +681,14 @@ export function activate(pi: ExtensionAPI, deps: McpDeps): void {
           { overlay: false },
         );
         if (action === undefined) return;
+        if (action.kind === "add") {
+          await runAddFlow(pi, ctx, deps, state);
+          continue;
+        }
+        if (action.kind === "remove") {
+          await runRemoveFlow(ctx, state, action.name);
+          continue;
+        }
         await reconnectOne(pi, ctx, deps, state, action.name);
       }
     },
@@ -521,5 +705,5 @@ export function activate(pi: ExtensionAPI, deps: McpDeps): void {
 }
 
 export default function (pi: ExtensionAPI): void {
-  activate(pi, { spawn: spawnStdioTransport });
+  activate(pi, { spawn: spawnStdioTransport, spawnHttp: createHttpTransport });
 }

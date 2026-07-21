@@ -3,13 +3,13 @@ import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { SelectListTheme } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import { beforeEach, describe, expect, it } from "vitest";
-import { readJsonState, stateDir, writeProfile } from "../../core/index.ts";
+import { readJsonState, readProfile, stateDir, writeProfile } from "../../core/index.ts";
 import { createHarness, type Harness } from "../../test/harness.ts";
 import { bearerForResource, canonicalResource } from "./audience.ts";
 import type { McpBoardAction } from "./board.ts";
 import { createMcpBoard, statusColor, statusGlyph } from "./board.ts";
 import { createHttpTransport, McpClient, parseSseData, spawnStdioTransport } from "./client.ts";
-import type { McpTransport, SpawnConfig } from "./client.ts";
+import type { HttpTransportConfig, McpTransport, SpawnConfig } from "./client.ts";
 import { dietMcpText, estimateTokens, OVERSIZED_TOKENS } from "./diet.ts";
 import { activate, buildServerRows, classifyServers } from "./index.ts";
 import { encodeMessage, MessageDecoder } from "./rpc.ts";
@@ -372,7 +372,7 @@ describe("jardopi-mcp extension", () => {
     await h.runCommand("mcp");
     const message = h.notifications.at(-1)?.message ?? "";
     expect(message).toContain('no servers configured in profile "personal"');
-    expect(message).toContain('"my-server": { "command": "npx"');
+    expect(message).toContain("add a server from the /mcp board (press a)");
     expect(message).toContain("jardopi/profiles/personal.json");
   });
 
@@ -400,7 +400,7 @@ describe("jardopi-mcp extension", () => {
     const message = h.notifications.at(-1)?.message ?? "";
     expect([...h.tools.keys()]).toEqual([]);
     expect(message).toContain("inactive (1):");
-    expect(message).toContain('oops: ignored — missing or empty "command"');
+    expect(message).toContain('oops: ignored — missing "command" or "url"');
   });
 
   it("surfaces a failed-to-start server with its error via /mcp", async () => {
@@ -483,6 +483,16 @@ describe("jardopi-mcp classifyServers", () => {
     expect(active).toEqual([]);
     expect(inactive).toEqual([]);
   });
+
+  it("classifies a url-only server as an active http transport", () => {
+    const { active } = classifyServers(
+      { name: "personal", mcp: { remote: { url: "https://host/mcp" } } },
+      "personal",
+    );
+    expect(active).toEqual([
+      { transport: "http", name: "remote", url: "https://host/mcp", headers: undefined },
+    ]);
+  });
 });
 
 // ── /mcp board (rows, glyphs, reconnect) ─────────────────────────────
@@ -564,6 +574,22 @@ describe("jardopi-mcp board component", () => {
     expect(glyphs.size).toBe(3);
     expect(colors.size).toBe(3);
   });
+
+  it("'a' requests add; 'd' requests removal of the hovered row", () => {
+    const rows = [
+      { name: "alpha", status: "active" as const, subtitle: "1 tool(s)", detail: "1 tool(s)" },
+    ];
+    const results: Array<McpBoardAction | undefined> = [];
+    const board = createMcpBoard({
+      rows,
+      fg: (_color, text) => text,
+      listTheme: FAKE_LIST_THEME,
+      done: (result) => results.push(result),
+    });
+    board.handleInput?.("a"); // add
+    board.handleInput?.("d"); // remove hovered (alpha)
+    expect(results).toEqual([{ kind: "add" }, { kind: "remove", name: "alpha" }]);
+  });
 });
 
 describe("jardopi-mcp /mcp board reconnect", () => {
@@ -608,6 +634,100 @@ describe("jardopi-mcp /mcp board reconnect", () => {
     const message = h.notifications.at(-1)?.message ?? "";
     expect(message).toContain("failed to start (1):");
     expect(message).toContain("stub: second spawn fails");
+  });
+});
+
+// ── /mcp add + remove flows (no hand-edited JSON, T-309) ──────────────
+
+describe("jardopi-mcp add/remove flows", () => {
+  it("empty profile: /mcp goes straight to the add form and connects a stdio server", async () => {
+    const h = createHarness();
+    writeProfile({ name: "personal" });
+    const { spawn, spawns } = makeFakeSpawn();
+    activate(h.pi, { spawn, timeoutMs: 1000 });
+    await startSession(h);
+
+    h.queueInput("gh"); // name
+    h.queueCustom("stdio"); // transport pick
+    h.queueInput("node server.js"); // command
+    h.queueCustom(undefined); // board close
+    await h.runCommand("mcp");
+
+    expect(readProfile("personal")?.mcp).toEqual({ gh: { command: "node", args: ["server.js"] } });
+    expect(spawns).toEqual([{ command: "node", args: ["server.js"] }]);
+    expect([...h.tools.keys()]).toEqual(["gh__echo"]);
+  });
+
+  it("board 'a' adds a second stdio server via the form, preserving the first", async () => {
+    const h = createHarness();
+    writeProfile({ name: "personal", mcp: { one: { command: "node", args: [] } } });
+    activate(h.pi, { spawn: makeFakeSpawn().spawn, timeoutMs: 1000 });
+    await startSession(h);
+
+    h.queueCustom({ kind: "add" }); // board action
+    h.queueInput("two"); // name
+    h.queueCustom("stdio"); // transport pick
+    h.queueInput("python -m srv"); // command
+    h.queueCustom(undefined); // board close
+    await h.runCommand("mcp");
+
+    expect(readProfile("personal")?.mcp).toEqual({
+      one: { command: "node", args: [] },
+      two: { command: "python", args: ["-m", "srv"] },
+    });
+  });
+
+  it("board 'a' with http transport writes {url} and connects via spawnHttp", async () => {
+    const h = createHarness();
+    writeProfile({ name: "personal" });
+    const httpConfigs: HttpTransportConfig[] = [];
+    const spawnHttp = (config: HttpTransportConfig): McpTransport => {
+      httpConfigs.push(config);
+      return makeFakeServer();
+    };
+    activate(h.pi, { spawn: makeFakeSpawn().spawn, spawnHttp, timeoutMs: 1000 });
+    await startSession(h);
+
+    h.queueInput("remote"); // name
+    h.queueCustom("http"); // transport pick
+    h.queueInput("https://host/mcp"); // url
+    h.queueCustom(undefined); // board close
+    await h.runCommand("mcp");
+
+    expect(readProfile("personal")?.mcp).toEqual({ remote: { url: "https://host/mcp" } });
+    expect(httpConfigs).toEqual([{ url: "https://host/mcp" }]);
+    expect([...h.tools.keys()]).toEqual(["remote__echo"]);
+  });
+
+  it("board 'd' removes the hovered server after confirm, preserving the rest", async () => {
+    const h = createHarness();
+    writeProfile({
+      name: "personal",
+      mcp: { drop: { command: "node", args: [] }, keep: { command: "node", args: [] } },
+    });
+    activate(h.pi, { spawn: makeFakeSpawn().spawn, timeoutMs: 1000 });
+    await startSession(h);
+
+    h.queueConfirm(true);
+    await h.commands
+      .get("mcp")
+      ?.handler("", boardCtx(h, [{ kind: "remove", name: "drop" }, undefined]));
+
+    expect(readProfile("personal")?.mcp).toEqual({ keep: { command: "node", args: [] } });
+  });
+
+  it("board 'd' cancelled leaves profile.mcp untouched", async () => {
+    const h = createHarness();
+    writeProfile({ name: "personal", mcp: { drop: { command: "node", args: [] } } });
+    activate(h.pi, { spawn: makeFakeSpawn().spawn, timeoutMs: 1000 });
+    await startSession(h);
+
+    h.queueConfirm(false);
+    await h.commands
+      .get("mcp")
+      ?.handler("", boardCtx(h, [{ kind: "remove", name: "drop" }, undefined]));
+
+    expect(readProfile("personal")?.mcp).toEqual({ drop: { command: "node", args: [] } });
   });
 });
 
