@@ -48,12 +48,14 @@ import {
   contextFillLevel,
   createSegmentBar,
   createTpsTracker,
+  fillMeter,
   getUsage,
   jardopiHome,
   openBoardCount,
   readExtConfig,
   readJsonState,
   readProfile,
+  rule,
   sessionCost,
   sessionTotals,
   stateDir,
@@ -209,10 +211,9 @@ export interface HudState {
 
 // ── pure rendering ──────────────────────────────────────────────────────────
 
-/** A `cells`-wide utilization bar (default 5 cells). */
+/** A `cells`-wide utilization bar (default 5 cells) — the core ▓░ fill meter. */
 export function bar(utilization: number, cells: number = 5): string {
-  const filled = Math.max(0, Math.min(cells, Math.round((utilization / 100) * cells)));
-  return "▓".repeat(filled) + "░".repeat(cells - filled);
+  return fillMeter(utilization / 100, cells);
 }
 
 /** Width-proportional bar cell count, clamped to [5, 20], so bars grow with the terminal. */
@@ -614,10 +615,10 @@ export function renderHud(state: HudState, now: number, columns: number): Span[]
   const l1 = joinCells(fitLine(buildCells(state), columns, CELL_SEP.text, 2));
 
   // separator rule between an open Convention-A board and the footer, so the
-  // board's last row doesn't visually run into the statusline.
-  const rule: Span[][] =
+  // board's last row doesn't visually run into the statusline (core `rule`).
+  const ruleRow: Span[][] =
     state.overlayOpen === true && columns > 0
-      ? [[{ color: "dim", text: "─".repeat(columns) }]]
+      ? [[{ color: "dim", text: rule()(columns)[0] ?? "" }]]
       : [];
 
   let soft = fitLine(buildSoft(state, now, cells, false), columns, SEP.text);
@@ -627,7 +628,7 @@ export function renderHud(state: HudState, now: number, columns: number): Span[]
   }
   const l2 = joinSoft(soft);
 
-  const lines: Span[][] = [...rule, l1, l2];
+  const lines: Span[][] = [...ruleRow, l1, l2];
   const warn = warningsRow(state);
   if (warn.length > 0) lines.push(warn);
   return lines;

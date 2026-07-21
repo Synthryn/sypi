@@ -24,15 +24,21 @@ import type {
 import {
   boardWithSeparator,
   clampLines,
+  FRAME_GLYPHS,
   frameCard,
+  padTo,
   type ReviewRow,
   reviewPane,
+  rule,
   sliceByColumn,
   type TabPane,
   Tabs,
   truncateToWidth,
   visibleWidth,
 } from "../../core/index.ts";
+
+/** Square frame glyphs for the preview box, from the one core home (T-345). */
+const SQ = FRAME_GLYPHS.square;
 
 // ── input schema ─────────────────────────────────────────────────────────────
 
@@ -511,11 +517,6 @@ export function answersFrom(questions: readonly AskQuestion[], state: AskState):
 /** The slice of Pi's Theme the renderer needs (fake-able in tests). */
 export type AskStyle = Pick<Theme, "fg" | "bg" | "bold">;
 
-function padVisible(text: string, width: number): string {
-  const pad = width - visibleWidth(text);
-  return pad > 0 ? text + " ".repeat(pad) : text;
-}
-
 /** Split a line into pieces of at most `size` visible columns (ANSI/wide-aware). */
 function chunk(text: string, size: number): string[] {
   const parts: string[] = [];
@@ -569,12 +570,13 @@ function renderBox(title: string, body: string, width: number, style: AskStyle):
     shown.push(`… ${contentLines.length - PREVIEW_CAP} more line(s)`);
   }
   const titleText = truncateToWidth(title, inner, "");
-  const top = `┌─ ${titleText} ${"─".repeat(Math.max(0, inner - visibleWidth(titleText)))}┐`;
+  const topFill = rule(SQ.h)(Math.max(0, inner - visibleWidth(titleText)))[0] ?? "";
+  const top = `${SQ.tl}${SQ.h} ${titleText} ${topFill}${SQ.tr}`;
   const rows = shown.map(
     (line) =>
-      `${style.fg("border", "│")} ${style.fg("toolOutput", padVisible(line, inner))} ${style.fg("border", "│")}`,
+      `${style.fg("border", SQ.v)} ${style.fg("toolOutput", padTo(line, inner))} ${style.fg("border", SQ.v)}`,
   );
-  const bottom = `└${"─".repeat(inner + 2)}┘`;
+  const bottom = `${SQ.bl}${rule(SQ.h)(inner + 2)[0] ?? ""}${SQ.br}`;
   return [style.fg("border", top), ...rows, style.fg("border", bottom)];
 }
 
@@ -660,7 +662,7 @@ function renderQuestionBody(
       const box = renderBox(title, body, w - leftWidth - 1, style);
       const rows = Math.max(optionLines.length, box.length);
       for (let r = 0; r < rows; r += 1) {
-        lines.push(`${padVisible(optionLines[r] ?? "", leftWidth)} ${box[r] ?? ""}`);
+        lines.push(`${padTo(optionLines[r] ?? "", leftWidth)} ${box[r] ?? ""}`);
       }
     } else {
       lines.push(...optionLines, "", ...renderBox(title, body, w, style));

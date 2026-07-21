@@ -27,7 +27,7 @@ import type {
   SelectListTheme,
 } from "@earendil-works/pi-tui";
 import { SelectList } from "@earendil-works/pi-tui";
-import { clampLines, clampScrollOffset, scrollRegion } from "../../core/index.ts";
+import { clampLines, clampScrollOffset, rule, scrollRegion } from "../../core/index.ts";
 import type { AgentRecord } from "./manager.ts";
 import { type Fg, formatElapsed, statusColor, statusGlyph, statusLabel } from "./widget.ts";
 
@@ -284,7 +284,7 @@ export function createDrilldown(deps: DrilldownDeps): Component & { dispose(): v
         record === undefined
           ? [deps.fg("dim", "no agent selected")]
           : renderAgentDetail(record, deps.now(), deps.fg, deps.settings?.(record.name));
-      const sep = deps.fg("dim", "─".repeat(Math.min(Math.max(1, width), DRILL_SEP_WIDTH)));
+      const sep = deps.fg("dim", rule()(Math.min(Math.max(1, width), DRILL_SEP_WIDTH))[0] ?? "");
       return clampLines([...list.render(width), sep, ...detail, deps.fg("dim", DRILL_HINT)], width);
     },
     handleInput(data: string): void {

@@ -13,7 +13,13 @@
  * component that any key dismisses.
  */
 import type { Component } from "@earendil-works/pi-tui";
-import { clampLines, type MdColor, truncateToWidth, visibleWidth } from "../../core/index.ts";
+import {
+  clampLines,
+  type MdColor,
+  rule as ruleLine,
+  truncateToWidth,
+  visibleWidth,
+} from "../../core/index.ts";
 import type { TaskDoc } from "./frontmatter.ts";
 import type { BoardData } from "./store.ts";
 
@@ -65,7 +71,7 @@ function column(
   const header = style.bold(
     style.fg("mdHeading", padCell(`${status.toUpperCase()} ${tasks.length}`, width)),
   );
-  const rule = style.fg("mdHr", "─".repeat(width));
+  const rule = style.fg("mdHr", ruleLine()(width)[0] ?? "");
   if (tasks.length === 0) return [header, rule, style.fg("dim", padCell("·", width))];
   const shown = tasks.slice(0, MAX_CARDS);
   const cards = shown.map((doc) => style.fg("text", padCell(cardLabel(doc), width)));
