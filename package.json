@@ -13,6 +13,7 @@
     "format": "oxfmt --write .",
     "format:check": "oxfmt --check .",
     "test": "vitest run",
+    "test:e2e": "vitest run --config vitest.e2e.config.ts",
     "gen:schema": "tsx scripts/gen-profile-schema.ts",
     "smoke": "vitest run extensions",
     "check": "npm run typecheck && npm run lint && npm run format:check && npm run test"
@@ -36,6 +37,7 @@
     "@types/node": "^26.1.1",
     "@types/ssh2": "^1.15.5",
     "@vitest/coverage-v8": "^4.1.10",
+    "@xterm/headless": "^6.0.0",
     "oxfmt": "^0.59.0",
     "oxlint": "^1.73",
     "tsx": "^4",
