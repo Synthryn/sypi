@@ -404,6 +404,6 @@ describe("manifest load order", () => {
     };
     const list = pkg.pi?.extensions ?? [];
     expect(list.length).toBeGreaterThan(0);
-    expect(list[list.length - 1]).toBe("extensions/jardopi-sandbox/index.ts");
+    expect(list[list.length - 1]).toBe("extensions/jardopi-sandbox/entry.ts");
   });
 });

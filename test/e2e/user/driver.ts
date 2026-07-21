@@ -102,7 +102,9 @@ const DEFAULT_REDACTIONS: readonly RegExp[] = [
   /\d+(?:\.\d+)?%/g, // context / cache percentages
   /\b\d+(?:\.\d+)?k\b/g, // token counts (e.g. 200k)
   /\d{4}-\d{2}-\d{2}(?:[ T]\d{2}:\d{2}(?::\d{2})?)?/g, // dates / timestamps
-  /[⠀-⣿─-◿⣷⠋⠙]/g, // spinner / block glyphs
+  // Braille spinners (U+2800-28FF) + box-drawing/blocks/geometric (U+2500-25FF),
+  // written as escapes: literal glyphs in that range trip the repo glyph gate.
+  /[\u2800-\u28ff\u2500-\u25ff]/gu,
 ];
 
 const REDACTION_MARK = "§";
