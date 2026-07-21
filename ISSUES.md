@@ -41,6 +41,9 @@ This is a lot of suggestions, issues, and grievances:
 * the explain in /profile makes no sense, remove it
 * "Warning: L6 identity self-test FAILED after Pi 0.80.10 (anthropic): Anthropic (Claude Code): expected user-agent claude-code/<version>, but none was sent" error
 * Dependabot had some PRs up. Please take a look at them
+* We need a commit lint, dont let users commit unless lint passes. Possibly a .github workflow too for PRs and such.
+* Issue Templates, labels etc.
+* 
 
 
 
