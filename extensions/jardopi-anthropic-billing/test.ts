@@ -33,7 +33,15 @@ import {
   type CacheAttributionEntry,
   type RequestFingerprint,
 } from "./cache-attribution.ts";
-import { resetExtConfigWarnings, setActiveProfile, writeProfile } from "../../core/index.ts";
+import {
+  type IdentityObservation,
+  onIdentityObservation,
+  REDACTED_HEADER_VALUE,
+  resetExtConfigWarnings,
+  resetIdentityWitness,
+  setActiveProfile,
+  writeProfile,
+} from "../../core/index.ts";
 import {
   AUTHORIZE_URL,
   CLAUDE_CODE_VERSION_FALLBACK,
@@ -70,6 +78,7 @@ import {
 import { loadTokens, tokensPath, type AnthropicCredentials } from "./store.ts";
 import {
   buildAnthropicOAuthStream,
+  defaultStreamDeps,
   makeDefaultHeaders,
   REQUIRED_OAUTH_BETAS,
   type StreamClientConfig,
@@ -684,6 +693,52 @@ describe("request headers", () => {
     expect(headers["x-app"]).toBeUndefined();
     expect(headers["anthropic-beta"]).toBe("interleaved-thinking-2025-05-14");
     expect(headers["x-api-key"]).toBe("sk-ant-api03-x");
+  });
+});
+
+describe("identity witness (L6 observability)", () => {
+  // The production injector (defaultStreamDeps) sits below Pi's
+  // `before_provider_headers` event, so jardopi-l6test verifies the identity
+  // from the observation published here. Client construction is local — no
+  // request leaves the machine.
+  beforeEach(() => {
+    resetIdentityWitness();
+  });
+
+  it("publishes the SDK default-header map with credentials redacted (OAuth)", () => {
+    const seen: IdentityObservation[] = [];
+    onIdentityObservation((o) => seen.push(o));
+    defaultStreamDeps().createClient({
+      baseUrl: "https://api.anthropic.com",
+      apiKey: OAT,
+      isOAuth: true,
+      defaultHeaders: makeDefaultHeaders(true),
+    });
+    expect(seen).toHaveLength(1);
+    const observed = seen[0];
+    expect(observed?.provider).toBe("anthropic");
+    expect(observed?.transport).toBe("anthropic-sdk");
+    expect(observed?.headers["user-agent"]).toMatch(USER_AGENT_PATTERN);
+    expect(observed?.headers["x-app"]).toBe("cli");
+    expect(observed?.headers["anthropic-beta"]).toBe(REQUIRED_OAUTH_BETAS.join(","));
+    expect(observed?.headers["authorization"]).toBe(REDACTED_HEADER_VALUE);
+    expect(JSON.stringify(observed)).not.toContain(OAT);
+  });
+
+  it("marks API-key requests with a redacted x-api-key (observer skips the OAuth UA check)", () => {
+    const seen: IdentityObservation[] = [];
+    onIdentityObservation((o) => seen.push(o));
+    defaultStreamDeps().createClient({
+      baseUrl: "https://api.anthropic.com",
+      apiKey: "sk-ant-api03-secret",
+      isOAuth: false,
+      defaultHeaders: makeDefaultHeaders(false),
+    });
+    expect(seen).toHaveLength(1);
+    const observed = seen[0];
+    expect(observed?.headers["x-api-key"]).toBe(REDACTED_HEADER_VALUE);
+    expect(observed?.headers["user-agent"]).toBeUndefined();
+    expect(JSON.stringify(observed)).not.toContain("sk-ant-api03-secret");
   });
 });
 

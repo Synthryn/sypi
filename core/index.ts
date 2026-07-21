@@ -8,6 +8,7 @@ export * from "./caveman.ts";
 export * from "./context-fill.ts";
 export * from "./deliver.ts";
 export * from "./gate.ts";
+export * from "./identity-witness.ts";
 export * from "./llm-child.ts";
 export * from "./markdown.ts";
 export * from "./oauth-code.ts";

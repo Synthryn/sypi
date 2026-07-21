@@ -28,6 +28,7 @@ import {
   type StopReason,
   type ToolCall,
 } from "@earendil-works/pi-ai/compat";
+import { publishIdentityObservation } from "../../core/index.ts";
 import { getUserAgent, isClaudeOAuthAccessToken } from "./auth.ts";
 import type { AttributionSample } from "./cache-attribution.ts";
 import {
@@ -158,6 +159,22 @@ export function defaultStreamDeps(): StreamDeps {
     createClient: (config) => {
       const defaultHeaders: Record<string, string> = { ...config.defaultHeaders };
       if (config.isOAuth) defaultHeaders["authorization"] = `Bearer ${config.apiKey}`;
+      // L6 witness: this client sits BELOW Pi's `before_provider_headers`
+      // event, so publish the exact default-header map handed to the SDK
+      // through core's identity witness — jardopi-l6test verifies the real
+      // outgoing identity from this observation (L1 forbids it importing us).
+      // API-key mode mirrors the `x-api-key` the SDK itself adds, so the
+      // observer can tell an un-shaped API-key request from a broken OAuth
+      // one. Credential values are redacted inside core before fan-out, and
+      // publishing never throws into the request path.
+      publishIdentityObservation({
+        provider: "anthropic",
+        transport: "anthropic-sdk",
+        headers: config.isOAuth
+          ? defaultHeaders
+          : { ...defaultHeaders, "x-api-key": config.apiKey },
+        at: Date.now(),
+      });
       const client = new Anthropic({
         baseURL: config.baseUrl,
         apiKey: config.isOAuth ? null : config.apiKey,
