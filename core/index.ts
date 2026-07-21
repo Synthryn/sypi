@@ -23,5 +23,6 @@ export * from "./secrets.ts";
 export * from "./session-usage.ts";
 export * from "./stale.ts";
 export * from "./state.ts";
+export * from "./tui/index.ts";
 export * from "./usage.ts";
 export * from "./width.ts";
