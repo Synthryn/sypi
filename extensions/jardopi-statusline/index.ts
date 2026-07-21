@@ -46,6 +46,7 @@ import {
   CONTEXT_RED_PCT,
   CONTEXT_WARN_PCT,
   contextFillLevel,
+  createSegmentBar,
   createTpsTracker,
   getUsage,
   jardopiHome,
@@ -61,6 +62,7 @@ import {
   type ConfigCoercer,
   type ProviderUsage,
   type ReadExtConfigOptions,
+  type SegmentSpec,
   type UsageWindow,
 } from "../../core/index.ts";
 import { modelTpsCap, TempoLedger, TPS_NONE } from "./tempo.ts";
@@ -414,27 +416,36 @@ function segmentsWidth(segments: readonly Segment[], sepWidth: number, pad: numb
 }
 
 /**
- * Width degradation: drop non-sticky segments right-to-left until the joined
- * line fits `columns`. Sticky segments always survive (a still-over-wide line
- * is finally truncated by the footer's clampLines guard).
+ * Width degradation through the core segment bar (priority-drop + sticky floor):
+ * drop non-sticky segments right-to-left until the joined line fits `columns`,
+ * keeping sticky segments even when they still overflow (the footer's clampLines
+ * guard finally truncates). Each footer segment maps to a plain, correctly-sized
+ * `SegmentSpec` so only the drop geometry is shared — the chip/soft painting
+ * stays local because a `Span` carries a chip `bg` the span layer has no role
+ * for. `separator` supplies the inter-segment gap width; `pad` folds each
+ * segment's own surrounding chrome (the line-1 chip's two spaces) into its width.
  */
-export function fitSegments(
+function fitLine(
   segments: readonly Segment[],
   columns: number,
-  sepWidth: number,
+  separator: string,
   pad: number = 0,
 ): Segment[] {
-  const kept = [...segments];
-  while (kept.length > 0 && segmentsWidth(kept, sepWidth, pad) > columns) {
-    let dropped = false;
-    for (let i = kept.length - 1; i >= 0; i -= 1) {
-      if (kept[i]?.sticky !== true) {
-        kept.splice(i, 1);
-        dropped = true;
-        break;
-      }
-    }
-    if (!dropped) break;
+  const segmentBar = createSegmentBar({ separator });
+  const bySpec = new Map<SegmentSpec, Segment>();
+  for (const segment of segments) {
+    const spec: SegmentSpec = {
+      text: " ".repeat(segmentWidth(segment) + pad),
+      priority: 0,
+      ...(segment.sticky === true ? { sticky: true } : {}),
+    };
+    bySpec.set(spec, segment);
+    segmentBar.register(() => spec);
+  }
+  const kept: Segment[] = [];
+  for (const spec of segmentBar.fit(columns)) {
+    const segment = bySpec.get(spec);
+    if (segment !== undefined) kept.push(segment);
   }
   return kept;
 }
@@ -600,7 +611,7 @@ function buildSoft(state: HudState, now: number, cells: number, compact: boolean
 export function renderHud(state: HudState, now: number, columns: number): Span[][] {
   const cells = inlineBarCells(columns);
 
-  const l1 = joinCells(fitSegments(buildCells(state), columns, 1, 2));
+  const l1 = joinCells(fitLine(buildCells(state), columns, CELL_SEP.text, 2));
 
   // separator rule between an open Convention-A board and the footer, so the
   // board's last row doesn't visually run into the statusline.
@@ -609,10 +620,10 @@ export function renderHud(state: HudState, now: number, columns: number): Span[]
       ? [[{ color: "dim", text: "─".repeat(columns) }]]
       : [];
 
-  let soft = fitSegments(buildSoft(state, now, cells, false), columns, 3);
-  if (segmentsWidth(soft, 3, 0) > columns) {
+  let soft = fitLine(buildSoft(state, now, cells, false), columns, SEP.text);
+  if (segmentsWidth(soft, visibleWidth(SEP.text), 0) > columns) {
     // sticky segments alone still overflow → re-render them in compact form
-    soft = fitSegments(buildSoft(state, now, cells, true), columns, 3);
+    soft = fitLine(buildSoft(state, now, cells, true), columns, SEP.text);
   }
   const l2 = joinSoft(soft);
 
