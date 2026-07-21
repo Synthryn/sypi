@@ -3,15 +3,20 @@ import { visibleWidth } from "../../core/index.ts";
 import { createHarness } from "../../test/harness.ts";
 import extension, {
   describeTarget,
+  diffBody,
   formatDuration,
   frameCard,
+  langFromPath,
+  parseDiffLine,
   readDurationMs,
   renderCallLine,
   renderCard,
   resultText,
   SKIP,
+  SPLIT_MIN_WIDTH,
   stampStart,
   summarize,
+  tokenize,
   type CardInput,
   type Fg,
 } from "./index.ts";
@@ -77,7 +82,7 @@ describe("renderCard — bordered card", () => {
     expect(untag(header)).not.toMatch(/\d+\.\ds/);
   });
 
-  it("expands an edit diff into coloured +/- lines inside the borders", () => {
+  it("expands an edit diff into red/green lines inside the borders (unified, narrow)", () => {
     const lines = card("edit", {
       diff: "+ added\n- removed\n context",
       target: "a.ts",
@@ -85,9 +90,12 @@ describe("renderCard — bordered card", () => {
     });
     expect(untag(lines[0] ?? "")).toContain("+1");
     const body = lines.join("\n");
-    expect(body).toContain("«toolDiffAdded:+ added»");
-    expect(body).toContain("«toolDiffRemoved:- removed»");
-    expect(body).toContain("«toolDiffContext: context»");
+    // sign + non-token content carry the kind's base colour (no whole-line nesting)
+    expect(body).toContain("«toolDiffAdded:+»");
+    expect(body).toContain("«toolDiffAdded:added»");
+    expect(body).toContain("«toolDiffRemoved:-»");
+    expect(body).toContain("«toolDiffRemoved:removed»");
+    expect(body).toContain("«toolDiffContext:context»");
     // expanded → the footer border carries no ctrl+o hint
     expect(untag(lines[lines.length - 1] ?? "")).not.toContain("ctrl+o");
   });
@@ -161,6 +169,90 @@ describe("frameCard — width discipline", () => {
     );
     for (const line of lines) expect(visibleWidth(line)).toBeLessThanOrEqual(16);
     expect(lines[lines.length - 1]).not.toContain("ctrl+o");
+  });
+});
+
+describe("parseDiffLine — generateDiffString shape", () => {
+  it("splits sign, line-number field, and code (indent preserved)", () => {
+    const p = parseDiffLine("+ 12     const x = 1;");
+    expect(p.kind).toBe("add");
+    expect(p.num).toBe(" 12");
+    expect(p.code).toBe("    const x = 1;");
+  });
+  it("classifies removals and context", () => {
+    expect(parseDiffLine("-  3 old").kind).toBe("del");
+    expect(parseDiffLine("   3 same").kind).toBe("ctx");
+  });
+});
+
+describe("tokenize / langFromPath — dependency-free highlighter", () => {
+  it("maps extensions to a spec, unknown → undefined", () => {
+    expect(langFromPath("src/a.tsx")).toBeDefined();
+    expect(langFromPath("main.py")).toBeDefined();
+    expect(langFromPath("notes.txt")).toBeUndefined();
+    expect(langFromPath("Makefile")).toBeUndefined();
+  });
+  it("splits keyword / string / comment / plain spans", () => {
+    const spec = langFromPath("a.ts");
+    expect(spec).toBeDefined();
+    if (spec === undefined) return;
+    const spans = tokenize('const x = "hi"; // note', spec);
+    const byKind = (k: string): string[] => spans.filter((s) => s.kind === k).map((s) => s.text);
+    expect(byKind("keyword")).toContain("const");
+    expect(byKind("string")).toContain('"hi"');
+    expect(byKind("comment")).toContain("// note");
+    // reassembling the spans reproduces the input exactly (full coverage)
+    expect(spans.map((s) => s.text).join("")).toBe('const x = "hi"; // note');
+  });
+  it("respects string escapes and python # comments", () => {
+    const py = langFromPath("x.py");
+    expect(py).toBeDefined();
+    if (py === undefined) return;
+    const spans = tokenize('s = "a\\"b" # done', py);
+    expect(spans.some((s) => s.kind === "string" && s.text === '"a\\"b"')).toBe(true);
+    expect(spans.some((s) => s.kind === "comment" && s.text === "# done")).toBe(true);
+  });
+});
+
+describe("diffBody — split vs unified themed diff", () => {
+  const diff = '+ 1 const a = "x";\n-  2 let b = 1;\n   3 keep';
+
+  it("unified below the threshold: one column, red/green + highlighted tokens", () => {
+    const lines = diffBody(diff, "a.ts", SPLIT_MIN_WIDTH - 1, fg);
+    expect(lines).toHaveLength(3);
+    const body = lines.join("\n");
+    expect(body).toContain("«toolDiffAdded:+»"); // add sign green
+    expect(body).toContain("«toolDiffRemoved:-»"); // del sign red
+    expect(body).toContain("«syntaxKeyword:const»"); // token highlighting on
+    expect(body).toContain('«syntaxString:"x"»');
+    expect(body).not.toContain(" │ "); // no split separator
+  });
+
+  it("side-by-side at/above the threshold: two columns split by a gutter", () => {
+    const lines = diffBody(diff, "a.ts", 120, fg);
+    const body = lines.join("\n");
+    expect(body).toContain("«dim: │ »"); // themed column separator
+    // removal sits on the left, addition on the right of the same row
+    const paired = lines.find((l) => l.includes("«toolDiffRemoved:-»"));
+    expect(paired).toBeDefined();
+    expect(paired ?? "").toContain("«toolDiffAdded:+»");
+  });
+
+  it("split rows never exceed the inner width (columns fit the card)", () => {
+    const width = 120;
+    const inner = width - 4;
+    const colW = Math.floor((inner - 3) / 2);
+    const lines = diffBody(diff, "a.ts", width, plain);
+    for (const line of lines) {
+      expect(visibleWidth(line)).toBeLessThanOrEqual(inner);
+      expect(visibleWidth(line)).toBe(2 * colW + 3);
+    }
+  });
+
+  it("unknown extension → no highlighting, still red/green", () => {
+    const body = diffBody("+ 1 const a = 1;", "notes.txt", 80, fg).join("\n");
+    expect(body).toContain("«toolDiffAdded:+»");
+    expect(body).not.toContain("«syntaxKeyword:"); // plain text, no tokens
   });
 });
 
