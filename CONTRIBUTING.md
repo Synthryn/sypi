@@ -107,8 +107,12 @@ drawing) stays legal everywhere.
    shells out. Tests run against a temp agent dir, never real `~/.pi`.
 3. Add a one-paragraph `README.md` in the extension folder describing what it
    does and its done criteria.
-4. Add the entry path (`extensions/jardopi-<name>/index.ts`) to the
-   `pi.extensions` array in `package.json`.
+4. Add a gate-before-import stub `extensions/jardopi-<name>/entry.ts` (copy an
+   existing one and change the extension name it passes to `lazyExtension`),
+   and add that entry path (`extensions/jardopi-<name>/entry.ts`) to the
+   `pi.extensions` array in `package.json`. The stub keeps a profile-disabled
+   extension from ever being transpiled at startup; `test/entry-stubs.test.ts`
+   enforces the pairing.
 5. Run `npm run check` and confirm it is green.
 
 An extension is "shipped" once it is listed in the `pi.extensions` manifest,

@@ -51,7 +51,14 @@ const IMPORT_SIDE_EFFECT = /^\s*import\s*["']([^"']+)["']/u;
 const IMPORT_DYNAMIC = /\bimport\s*\(\s*["']([^"']+)["']/u;
 
 // Climbing specifiers that are legitimately allowed from an extension file.
-const ALLOWED_CLIMB = new Set(["../../core/index.ts", "../../test/harness.ts"]);
+// `core/lazy.ts` is the ONE allowed deep core import: entry stubs (T-304) must
+// stay dependency-light, and pulling the barrel would transpile all of core
+// before the gate can skip a disabled extension.
+const ALLOWED_CLIMB = new Set([
+  "../../core/index.ts",
+  "../../core/lazy.ts",
+  "../../test/harness.ts",
+]);
 
 type Allowlist = {
   boxDrawing: Record<string, string>;

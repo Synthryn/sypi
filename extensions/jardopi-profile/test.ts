@@ -294,13 +294,14 @@ describe("extension gate", () => {
   });
 
   it("builds Pi force-exclude patterns and merges them preserving foreign entries", () => {
-    expect(gatePatterns(["jardopi-web"])).toEqual(["-extensions/jardopi-web/index.ts"]);
+    expect(gatePatterns(["jardopi-web"])).toEqual(["-extensions/jardopi-web/entry.ts"]);
+    // Stale pre-T-304 index.ts patterns are managed too (swept on merge).
     const merged = mergeGatePatterns(
-      ["-extensions/jardopi-web/index.ts", "!custom/**"],
-      ["jardopi-web", "jardopi-mcp"],
-      ["-extensions/jardopi-mcp/index.ts"],
+      ["-extensions/jardopi-web/entry.ts", "-extensions/jardopi-osc/index.ts", "!custom/**"],
+      ["jardopi-web", "jardopi-mcp", "jardopi-osc"],
+      ["-extensions/jardopi-mcp/entry.ts"],
     );
-    expect(merged).toEqual(["!custom/**", "-extensions/jardopi-mcp/index.ts"]);
+    expect(merged).toEqual(["!custom/**", "-extensions/jardopi-mcp/entry.ts"]);
   });
 
   it("syncExtensionGate writes the active profile's gate into the jardopi package entry", async () => {
@@ -314,7 +315,7 @@ describe("extension gate", () => {
     };
     expect(settings.packages[0]).toEqual({
       source: PACKAGE_ROOT,
-      extensions: ["-extensions/jardopi-web/index.ts"],
+      extensions: ["-extensions/jardopi-web/entry.ts"],
     });
 
     // Idempotent: a second sync changes nothing.
@@ -349,7 +350,7 @@ describe("extension gate", () => {
     const settings = JSON.parse(readFileSync(join(h.home, "settings.json"), "utf8")) as {
       packages: Array<{ extensions?: string[] }>;
     };
-    expect(settings.packages[0]?.extensions).toEqual(["-extensions/jardopi-rtk/index.ts"]);
+    expect(settings.packages[0]?.extensions).toEqual(["-extensions/jardopi-rtk/entry.ts"]);
   });
 
   it("a switch never touches the old ctx after reload tears the session down", async () => {
