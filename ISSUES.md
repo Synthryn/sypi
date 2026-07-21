@@ -36,7 +36,7 @@ This is a lot of suggestions, issues, and grievances:
 * The /task board is so bad and extremely hard to use and you can only add title no editing directly.
 * /board and /task shouldnt really be seperate commands.
 * Remove the "full, lean, paranoid" default profiles. Work and Personal (default) are the only ones we provide. The idea is Personal has everything on and set to free ride. Work is more restricted as you wouldnt want an agent going crazy on a repo shared with dozens of others.
-* 
+* We need a way to add skill/mcps inline instead of having to edit the config. Similar in vein to Opencode and Claude Code 
 
 
 
