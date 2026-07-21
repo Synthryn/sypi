@@ -28,6 +28,7 @@ import { Check } from "typebox/value";
 import type { CheapQueryFn } from "./capture.ts";
 import { FACT_MAX_CHARS, FACT_MIN_CHARS } from "./capture.ts";
 import type { Embedder } from "./embed.ts";
+import { sanitizeForInjection } from "./scan.ts";
 import type { MemoryRecord, MemoryStore } from "./store.ts";
 
 /** Default: min wall-clock hours since the last dream run before another may fire. */
@@ -266,7 +267,14 @@ export async function dreamConsolidate(
   const facts = namespaces.flatMap((ns) => deps.store.list(ns)).slice(0, MAX_DREAM_FACTS);
   if (facts.length < minFacts) return empty;
 
-  const listing = facts.map((fact, i) => `${i}: ${fact.text}`).join("\n");
+  // Scan before the text reaches the cheap-LLM child: a poisoned fact could
+  // hijack the clustering call (prompt injection) just as it could a recall
+  // injection. Reuses the recall-path scanner (T-326); a hit shows the LLM the
+  // [BLOCKED] placeholder instead. Index alignment holds — sanitize preserves
+  // order and length, so cluster member indices still map to `facts`.
+  const listing = sanitizeForInjection(facts)
+    .map((fact, i) => `${i}: ${fact.text}`)
+    .join("\n");
   const raw = await cheapQuery(`Facts:\n\n${listing}`, {
     system: SYSTEM_PROMPT,
     maxChars: 4000,
