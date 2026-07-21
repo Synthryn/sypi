@@ -24,7 +24,14 @@
  * jardopi-profile itself is never gated (self-lockout guard). When jardopi is
  * not installed as a Pi package (dev `pi -e` paths), the gate is a no-op.
  */
-import { existsSync, readdirSync, readFileSync, realpathSync, renameSync } from "node:fs";
+import {
+  existsSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  unlinkSync,
+} from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type {
@@ -788,14 +795,7 @@ export function seedProfiles(): void {
     if (existsSync(profilePath(name))) continue;
     writeProfile({ name, ...body });
   }
-  // Presets are seeded as ordinary profiles so they are swappable via
-  // the picker or `/profile <name>`. Same never-destructive guard: a user's
-  // edited preset profile is left untouched. `/profile preset <name>`
-  // re-materializes the pristine bundle on demand.
-  for (const [name, preset] of Object.entries(PRESETS)) {
-    if (existsSync(profilePath(name))) continue;
-    writeProfile({ name, ...preset.body });
-  }
+  retireLegacyPresets();
   // Set the active profile only on a GENUINE first run: activeProfile unset AND
   // no state.json on disk. A present-but-unreadable state.json (torn write,
   // corruption) must never be "seeded" over — that would cause a silent
@@ -814,68 +814,46 @@ export function stateUnreadable(): boolean {
   return readState().activeProfile === undefined && existsSync(join(jardopiHome(), "state.json"));
 }
 
-// ── presets + explain ────────────────────────────────────────────────
+// ── legacy preset retirement ─────────────────────────────────────────
 
 /**
- * A named preset: a whole-profile body tuned for a task class, plus a one-line
- * plain summary. Presets deliberately tune BEHAVIOR only (thinking effort,
- * memory growth, compaction, observability) — never identity (permissions,
- * model, theme, extension/skill gates), which is per-machine and user-owned, so
- * a preset is safe to swap onto any machine without clobbering local choices.
+ * Retired preset bundles (T-306): jardopi used to also seed `lean`/`full`/
+ * `paranoid` as ordinary swappable profiles. Only `personal`/`work` are
+ * seeded now (`SEED_PROFILES`) — these bodies are kept solely so
+ * `retireLegacyPresets` can recognize a pristine (never-edited) copy on disk
+ * and remove it; a user-edited copy is left in place and stays selectable via
+ * `/profile <name>`.
  */
-interface Preset {
-  summary: string;
-  body: Omit<Profile, "name">;
-}
-
-/**
- * The bundled presets. Each is a coherent config set the user swaps in as a
- * whole profile rather than fiddling per key. These are the substrate the
- * night/autonomy toggles snap into.
- */
-const PRESETS: Record<string, Preset> = {
+const RETIRED_PRESETS: Record<string, Omit<Profile, "name">> = {
   lean: {
-    summary: "fast + cheap: low effort, aggressive compaction, filler stripped",
-    body: {
-      effort: "low",
-      compaction: { autoCompact: true, truncateToolResults: true },
-      inclean: { filler: true },
-    },
+    effort: "low",
+    compaction: { autoCompact: true, truncateToolResults: true },
+    inclean: { filler: true },
   },
   full: {
-    summary: "max capability: high effort, memory + segments + tempo + billing on",
-    body: {
-      effort: "high",
-      memory: { autoCapture: true, dream: true, reSearch: true },
-      compaction: { autoCompact: true, segments: true },
-      statusline: { tempo: true },
-      cacheAttribution: true,
-    },
+    effort: "high",
+    memory: { autoCapture: true, dream: true, reSearch: true },
+    compaction: { autoCompact: true, segments: true },
+    statusline: { tempo: true },
+    cacheAttribution: true,
   },
   paranoid: {
-    summary: "cautious: nothing automatic, everything observable",
-    body: {
-      effort: "medium",
-      memory: { autoCapture: false, dream: false, reSearch: false },
-      compaction: { autoCompact: false, truncateToolResults: false },
-      statusline: { tempo: true },
-      cacheAttribution: true,
-    },
+    effort: "medium",
+    memory: { autoCapture: false, dream: false, reSearch: false },
+    compaction: { autoCompact: false, truncateToolResults: false },
+    statusline: { tempo: true },
+    cacheAttribution: true,
   },
 };
 
-/** Preset names (sorted) — the values `/profile preset <name>` accepts. */
-export function presetNames(): string[] {
-  return Object.keys(PRESETS).toSorted();
-}
-
 /**
- * Bundled body for a profile name: a preset's body, else a personal/work seed,
+ * Bundled body for a profile name: a retired preset's pristine body (so a kept
+ * edited copy still resets to something coherent), else a personal/work seed,
  * else an empty body (a plain custom profile resets to pure defaults). Used by
- * both seeding and the reset escape hatch so a preset resets to its bundle.
+ * the reset-to-defaults escape hatch.
  */
 export function bundledProfileBody(name: string): Omit<Profile, "name"> {
-  return PRESETS[name]?.body ?? SEED_PROFILES[name] ?? {};
+  return RETIRED_PRESETS[name] ?? SEED_PROFILES[name] ?? {};
 }
 
 /** Canonical JSON (recursively key-sorted) for order-insensitive equality. */
@@ -888,44 +866,21 @@ function canonicalJson(value: unknown): string {
 }
 
 /**
- * Apply a preset: (re)materialize its bundle as its own profile, then switch to
- * it. A pristine or absent target is written straight through; an *edited*
- * preset profile is only overwritten after an explicit confirm (never silently
- * clobber a user's edits).
+ * T-306 seed migration: delete a retired `lean`/`full`/`paranoid` profile file
+ * ONLY when its on-disk bytes still exactly equal the pristine bundle it was
+ * seeded with (never-clobber) — a user-edited copy is left untouched and
+ * remains a normal, selectable profile. Runs on every `session_start`;
+ * byte-equality makes it naturally idempotent (already-removed is a no-op).
  */
-async function applyPreset(name: string, ctx: ExtensionCommandContext): Promise<void> {
-  const preset = PRESETS[name];
-  if (preset === undefined) {
-    ctx.ui.notify(`unknown preset "${name}" — available: ${presetNames().join(", ")}`, "error");
-    return;
+export function retireLegacyPresets(): void {
+  for (const [name, body] of Object.entries(RETIRED_PRESETS)) {
+    const existing = readProfile(name);
+    if (existing === undefined) continue; // absent or malformed — nothing to retire
+    const pristine: Profile = { name, ...body };
+    if (canonicalJson(existing) === canonicalJson(pristine)) {
+      unlinkSync(profilePath(name));
+    }
   }
-  const materialized: Profile = { name, ...preset.body };
-  const existing = readProfile(name);
-  if (existing !== undefined && canonicalJson(existing) !== canonicalJson(materialized)) {
-    const confirmed = await ctx.ui.confirm(
-      `Apply the "${name}" preset?`,
-      `This replaces your edited "${name}" profile with the bundled ${name} preset (${preset.summary}). The current file is overwritten, not backed up.`,
-    );
-    if (!confirmed) return;
-  }
-  writeProfile(materialized);
-  ctx.ui.notify(`preset: applied "${name}"`, "info");
-  await switchProfile(name, ctx);
-}
-
-/** `/profile preset [name]`: apply directly, or pick from a summary list. */
-async function presetCommand(name: string, ctx: ExtensionCommandContext): Promise<void> {
-  if (name !== "") {
-    await applyPreset(name, ctx);
-    return;
-  }
-  const items: SelectItem[] = presetNames().map((preset) => ({
-    value: preset,
-    label: preset,
-    description: PRESETS[preset]?.summary ?? "",
-  }));
-  const chosen = await pickOverlay(ctx, items, 0);
-  if (chosen !== undefined && chosen !== "") await applyPreset(chosen, ctx);
 }
 
 /** One explained setting: human label, current value, and what it does for you. */
@@ -1145,15 +1100,10 @@ export default function (pi: ExtensionAPI): void {
 
   pi.registerCommand("profile", {
     description:
-      "Profiles: /profile opens a picker+editor, /profile <name> switches, /profile preset [name] applies a bundle, /profile explain [name] describes it",
+      "Profiles: /profile opens a picker+editor, /profile <name> switches, /profile explain [name] describes it",
     getArgumentCompletions: (prefix): AutocompleteItem[] | null => {
       const keywords: AutocompleteItem[] = [
         { value: "explain", label: "explain", description: "explain what a profile's settings do" },
-        {
-          value: "preset",
-          label: "preset",
-          description: "apply a bundled preset (lean/full/paranoid)",
-        },
       ].filter((item) => item.value.startsWith(prefix));
       const names: AutocompleteItem[] = listProfiles()
         .filter((name) => name.startsWith(prefix))
@@ -1172,10 +1122,6 @@ export default function (pi: ExtensionAPI): void {
       const rest = space === -1 ? "" : trimmed.slice(space + 1).trim();
       if (op === "explain") {
         await explainProfileCommand(rest, ctx);
-        return;
-      }
-      if (op === "preset") {
-        await presetCommand(rest, ctx);
         return;
       }
       if (trimmed !== "") {

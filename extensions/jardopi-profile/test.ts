@@ -4,7 +4,13 @@ import { fileURLToPath } from "node:url";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { SelectItem, SelectListTheme } from "@earendil-works/pi-tui";
 import { describe, expect, it } from "vitest";
-import { activeProfile, profilePath, readProfile, writeProfile } from "../../core/index.ts";
+import {
+  activeProfile,
+  listProfiles,
+  profilePath,
+  readProfile,
+  writeProfile,
+} from "../../core/index.ts";
 import { createHarness, type Harness } from "../../test/harness.ts";
 import profileExtension, {
   buildEditorRows,
@@ -17,9 +23,9 @@ import profileExtension, {
   knownExtensions,
   mcpServerOn,
   mergeGatePatterns,
-  presetNames,
   profileSummary,
   renderExplain,
+  retireLegacyPresets,
   syncExtensionGate,
   toggleMcpServer,
   updateProfile,
@@ -185,10 +191,10 @@ describe("jardopi-profile", () => {
     const complete = completionsOf(h);
 
     expect(complete?.("w")?.map((c) => c.value)).toEqual(["work"]);
-    // Keywords (explain/preset) lead, then profile names.
-    expect(complete?.("")?.map((c) => c.value)).toEqual(["explain", "preset", "personal", "work"]);
+    // The explain keyword leads, then profile names.
+    expect(complete?.("")?.map((c) => c.value)).toEqual(["explain", "personal", "work"]);
     expect(complete?.("e")?.map((c) => c.value)).toEqual(["explain"]);
-    expect(complete?.("p")?.map((c) => c.value)).toEqual(["preset", "personal"]);
+    expect(complete?.("p")?.map((c) => c.value)).toEqual(["personal"]);
     expect(complete?.("zzz")).toBeNull();
   });
 });
@@ -575,87 +581,72 @@ describe("reset to defaults", () => {
   });
 });
 
-describe("presets", () => {
-  it("names the three bundled presets", () => {
-    expect(presetNames()).toEqual(["full", "lean", "paranoid"]);
-  });
-
-  it("seeds the presets as ordinary swappable profiles on session_start", async () => {
+describe("legacy preset retirement (T-306)", () => {
+  it("seeds only personal + work on a fresh install — no lean/full/paranoid", async () => {
     const h = createHarness();
     await h.load(profileExtension);
     await h.emit("session_start", {});
 
+    expect(listProfiles()).toEqual(["personal", "work"]);
     for (const name of ["lean", "full", "paranoid"]) {
-      expect(existsSync(profilePath(name))).toBe(true);
-      // The seeded profile file is exactly the bundle body (plus its name).
-      expect(readProfile(name)).toEqual({ name, ...bundledProfileBody(name) });
+      expect(existsSync(profilePath(name))).toBe(false);
     }
   });
 
-  it("bundledProfileBody falls back: preset > seed > empty", () => {
+  it("bundledProfileBody falls back: retired preset > seed > empty", () => {
     expect(bundledProfileBody("full").effort).toBe("high");
     expect(bundledProfileBody("work")).toEqual({ permissions: "work" });
     expect(bundledProfileBody("nope")).toEqual({});
   });
 
-  it("`/profile preset <name>` materializes the bundle and switches to it", async () => {
-    const h = await setup();
+  it("deletes a pristine legacy preset file (bytes still equal the bundled body)", () => {
+    createHarness();
+    writeProfile({ name: "lean", ...bundledProfileBody("lean") });
 
-    const reloads = await runProfile(h, "preset lean");
+    retireLegacyPresets();
 
-    expect(readProfile("lean")).toEqual({ name: "lean", ...bundledProfileBody("lean") });
-    expect(activeProfile()).toBe("lean");
-    // Applying a preset is a switch → one reload.
-    expect(reloads).toBe(1);
-    expect(h.notifications.some((n) => n.message === 'preset: applied "lean"')).toBe(true);
+    expect(existsSync(profilePath("lean"))).toBe(false);
   });
 
-  it("`/profile preset` (no arg) applies the picked preset", async () => {
-    const h = await setup();
+  it("leaves a user-edited legacy preset file untouched and selectable", () => {
+    createHarness();
+    writeProfile({ name: "paranoid", ...bundledProfileBody("paranoid"), effort: "low" });
 
-    // picker → "full".
-    await runProfile(h, "preset", ["full"]);
+    retireLegacyPresets();
 
-    expect(readProfile("full")).toEqual({ name: "full", ...bundledProfileBody("full") });
-    expect(activeProfile()).toBe("full");
+    expect(existsSync(profilePath("paranoid"))).toBe(true);
+    expect(readProfile("paranoid")?.effort).toBe("low");
+    expect(listProfiles()).toContain("paranoid");
   });
 
-  it("re-applying an edited preset asks to confirm; declining is a no-op", async () => {
-    const h = await setup();
-    // A user-edited "lean" profile that differs from the bundle.
-    writeProfile({ name: "lean", effort: "high" });
-    h.queueConfirm(false);
+  it("is idempotent — a second pass no-ops once a pristine copy is already gone", () => {
+    createHarness();
+    writeProfile({ name: "full", ...bundledProfileBody("full") });
 
-    const reloads = await runProfile(h, "preset lean");
+    retireLegacyPresets();
+    retireLegacyPresets();
 
-    // Edits survive, no switch, no reload.
-    expect(readProfile("lean")).toEqual({ name: "lean", effort: "high" });
-    expect(activeProfile()).toBe("personal");
-    expect(reloads).toBe(0);
+    expect(existsSync(profilePath("full"))).toBe(false);
   });
 
-  it("re-applying an edited preset overwrites after an explicit confirm", async () => {
+  it("never touches personal or work", async () => {
     const h = await setup();
-    writeProfile({ name: "lean", effort: "high" });
-    h.queueConfirm(true);
 
-    const reloads = await runProfile(h, "preset lean");
+    retireLegacyPresets();
 
-    expect(readProfile("lean")).toEqual({ name: "lean", ...bundledProfileBody("lean") });
-    expect(activeProfile()).toBe("lean");
-    expect(reloads).toBe(1);
+    expect(readProfile("personal")).toBeDefined();
+    expect(readProfile("work")).toBeDefined();
+    expect(h.notifications.some((n) => n.message.includes("personal"))).toBe(false);
   });
 
-  it("errors on an unknown preset name and keeps the active profile", async () => {
-    const h = await setup();
-    await runProfile(h, "work");
+  it("runs the migration again every session_start (still catches a pristine copy left by an old build)", async () => {
+    const h = createHarness();
+    writeProfile({ name: "lean", ...bundledProfileBody("lean") });
+    await h.load(profileExtension);
 
-    await runProfile(h, "preset ghost");
+    await h.emit("session_start", {});
 
-    const last = h.notifications.at(-1);
-    expect(last?.level).toBe("error");
-    expect(last?.message).toContain("ghost");
-    expect(activeProfile()).toBe("work");
+    expect(existsSync(profilePath("lean"))).toBe(false);
   });
 });
 
