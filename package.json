@@ -70,6 +70,7 @@
       "extensions/jardopi-digest/index.ts",
       "extensions/jardopi-doctor/index.ts",
       "extensions/jardopi-drift/index.ts",
+      "extensions/jardopi-editor/index.ts",
       "extensions/jardopi-effort/index.ts",
       "extensions/jardopi-fff/index.ts",
       "extensions/jardopi-goal/index.ts",
