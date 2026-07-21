@@ -132,6 +132,48 @@
       "properties": {
         "tempo": {
           "type": "boolean"
+        },
+        "latency": {
+          "type": "boolean"
+        },
+        "usageLimit": {
+          "type": "boolean"
+        },
+        "contextMeter": {
+          "type": "boolean"
+        },
+        "follow": {
+          "type": "boolean"
+        },
+        "egress": {
+          "type": "boolean"
+        },
+        "thresholds": {
+          "type": "object",
+          "properties": {
+            "usage": {
+              "type": "object",
+              "properties": {
+                "warn": {
+                  "type": "number"
+                },
+                "critical": {
+                  "type": "number"
+                }
+              }
+            },
+            "context": {
+              "type": "object",
+              "properties": {
+                "warn": {
+                  "type": "number"
+                },
+                "critical": {
+                  "type": "number"
+                }
+              }
+            }
+          }
         }
       }
     },

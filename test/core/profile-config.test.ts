@@ -6,7 +6,7 @@
  * generated `profile.schema.json` (validates a sample, stays in sync, and seeds
  * a `$schema` pointer into written profiles).
  */
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Check } from "typebox/value";
 import { afterEach, describe, expect, it } from "vitest";
@@ -165,6 +165,26 @@ describe("core/profile PROFILE_DOC_SCHEMA", () => {
     for (const block of blocks) expect(props).toHaveProperty(block);
   });
 
+  it("declares every statusline pack key for editor autocomplete + typo hints", () => {
+    const full = {
+      statusline: {
+        tempo: true,
+        latency: true,
+        usageLimit: true,
+        contextMeter: false,
+        follow: true,
+        egress: true,
+        thresholds: { usage: { warn: 80, critical: 95 }, context: { warn: 60 } },
+      },
+    };
+    expect(Check(PROFILE_DOC_SCHEMA, full)).toBe(true);
+    // a mistyped declared value IS flagged by the editor schema…
+    expect(Check(PROFILE_DOC_SCHEMA, { statusline: { latency: "yes" } })).toBe(false);
+    expect(
+      Check(PROFILE_DOC_SCHEMA, { statusline: { thresholds: { usage: { warn: "80" } } } }),
+    ).toBe(false);
+  });
+
   it("requires nothing — a permissive doc schema never rejects on missing fields", () => {
     expect(Check(PROFILE_DOC_SCHEMA, {})).toBe(true);
     expect((PROFILE_DOC_SCHEMA as { required?: unknown }).required).toBeUndefined();
@@ -187,6 +207,19 @@ describe("core/profile writeProfile $schema seed", () => {
     const profile = readProfile("work");
     expect(profile?.name).toBe("work");
     expect(profile?.permissions).toBe("strict");
+  });
+
+  it("a mistyped statusline value never invalidates the whole profile (fault isolation)", () => {
+    createHarness();
+    writeProfile({ name: "work", theme: "maple" });
+    // hand-corrupt one statusline value — …but at runtime the strict gate must
+    // NOT reject the profile for it (the extension reads the block per-key).
+    const raw = JSON.parse(readFileSync(profilePath("work"), "utf8")) as Record<string, unknown>;
+    raw["statusline"] = { tempo: "yes", latency: true };
+    writeFileSync(profilePath("work"), `${JSON.stringify(raw, null, 2)}\n`);
+    const profile = readProfile("work");
+    expect(profile?.theme).toBe("maple"); // profile survives — theme not zeroed
+    expect(profile?.statusline).toEqual({ tempo: "yes", latency: true }); // passed through
   });
 
   it("does not duplicate the pointer on a round-trip re-write", () => {
