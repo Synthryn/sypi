@@ -233,6 +233,20 @@ export default function (pi: ExtensionAPI): void {
     "/plan reviews & edits the draft, then approve to seed tasks · /plan approve · " +
     "/plan show · /plan clear";
 
+  /**
+   * Ask the agent (its own turn, no LLM call spawned here) to draft a plan for
+   * `goal`. Callers are responsible for ensuring `goal` is a real task
+   * description, not a bare keyword/placeholder.
+   */
+  const sendDraftRequest = (goal: string, ctx: ExtensionContext): void => {
+    const guidance =
+      `Draft a step-by-step plan for: ${goal}\n` +
+      `Call plan op:draft with the numbered steps. Do not edit any files until I approve ` +
+      `the plan (tasks of ${planMinSteps(ctx.cwd)}+ steps should always be planned first).`;
+    if (ctx.isIdle()) pi.sendUserMessage(guidance);
+    else pi.sendUserMessage(guidance, { deliverAs: "steer" });
+  };
+
   pi.registerCommand("plan", {
     description:
       "Draft, edit, and approve a plan that becomes the task list: /plan [<task> | show | approve | clear]",
@@ -279,14 +293,28 @@ export default function (pi: ExtensionAPI): void {
         return;
       }
 
+      // "start"/"begin" read as "start planning", not as the task itself — a
+      // bare `/plan start` must not be forwarded as the literal goal. Ask for
+      // the real goal instead of drafting a plan "for: start".
+      if (keyword === "start" || keyword === "begin") {
+        if (!ctx.hasUI) {
+          ctx.ui.notify("plan: what do you want to plan — try /plan <task description>", "info");
+          return;
+        }
+        const goal = (
+          await ctx.ui.input("What to plan", "e.g. add rate limiting to the API")
+        )?.trim();
+        if (goal === undefined || goal === "") {
+          ctx.ui.notify("plan: no goal given — nothing drafted", "info");
+          return;
+        }
+        sendDraftRequest(goal, ctx);
+        return;
+      }
+
       // /plan <task…> — ask the agent to draft a plan. This is the model's own
       // turn (no LLM call spawned here).
-      const guidance =
-        `Draft a step-by-step plan for: ${trimmed}\n` +
-        `Call plan op:draft with the numbered steps. Do not edit any files until I approve ` +
-        `the plan (tasks of ${planMinSteps(ctx.cwd)}+ steps should always be planned first).`;
-      if (ctx.isIdle()) pi.sendUserMessage(guidance);
-      else pi.sendUserMessage(guidance, { deliverAs: "steer" });
+      sendDraftRequest(trimmed, ctx);
     },
   });
 
