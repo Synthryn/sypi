@@ -152,6 +152,7 @@ describe("core/profile PROFILE_DOC_SCHEMA", () => {
       "sandbox",
       "queue",
       "osc",
+      "codegraph",
       "web",
       "atlassian",
       "codeIntel",

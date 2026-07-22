@@ -452,6 +452,14 @@
         }
       }
     },
+    "codegraph": {
+      "type": "object",
+      "properties": {
+        "autoIndex": {
+          "type": "boolean"
+        }
+      }
+    },
     "web": {
       "type": "object",
       "properties": {
