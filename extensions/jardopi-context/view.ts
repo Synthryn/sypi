@@ -13,7 +13,7 @@
 import type { ThemeColor } from "@earendil-works/pi-coding-agent";
 import type { Component } from "@earendil-works/pi-tui";
 import { Key, matchesKey, wrapTextWithAnsi } from "@earendil-works/pi-tui";
-import { clampLines, hstack } from "../../core/index.ts";
+import { clampLines, hstack, rowBudget } from "../../core/index.ts";
 import {
   buildUsageMap,
   collectPreviewEntries,
@@ -44,10 +44,15 @@ const PART_CELL = "▓"; // dark shade
 const COMPACTED_CELL = "▒"; // medium shade
 const FREE_CELL = "░"; // light shade
 
-/** Legend rows visible at once (the map is the same height). */
-const LEGEND_VISIBLE = 12;
-/** Preview body lines visible at once — roomier in the centered frame. */
-const PREVIEW_VISIBLE = 16;
+/**
+ * Legend rows visible at once (the map is the same height), and preview body
+ * lines visible at once. Both size from the terminal height via core's
+ * `rowBudget()` — 12 on a desktop/unknown terminal, fewer on a short phone
+ * viewport where the old fixed 12/16 windows overran the few rows there are
+ * (a 16-row preview can never fit a phone) (T-360).
+ */
+const LEGEND_VISIBLE = rowBudget();
+const PREVIEW_VISIBLE = rowBudget();
 /** Content lines kept per preview entry before eliding. */
 const PREVIEW_ENTRY_MAX_LINES = 14;
 /** Minimum width for the side-by-side map + legend layout. */
