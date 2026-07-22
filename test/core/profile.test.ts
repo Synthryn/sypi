@@ -1,5 +1,5 @@
-import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { mkdirSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   activeProfile,
@@ -7,6 +7,7 @@ import {
   isEnabled,
   listProfiles,
   onProfileChange,
+  profilePath,
   readProfile,
   readState,
   resetProfileWatch,
@@ -132,6 +133,75 @@ describe("core/profile silent-reset resilience", () => {
   it("still defaults to personal on a genuine first run (fresh home)", () => {
     createHarness(); // fresh PI_CODING_AGENT_DIR — the last-good cache is dropped
     expect(activeProfile()).toBe("personal");
+  });
+});
+
+describe("core/profile mtime-cache", () => {
+  afterEach(() => {
+    resetProfileWatch();
+  });
+
+  it("caches a validated profile until the file changes on disk", () => {
+    createHarness();
+    resetProfileWatch();
+    const path = profilePath("p");
+    // Equal-length bodies + a fixed ms-precision mtime so the frozen (mtime,size)
+    // key reproduces exactly (APFS keeps sub-ms mtimes utimesSync would round).
+    const frozen = new Date(1_700_000_000_000);
+    writeFileSync(path, '{"model":"aaa"}\n');
+    utimesSync(path, frozen, frozen);
+    expect(readProfile("p")?.model).toBe("aaa"); // reads + caches at `frozen`
+
+    writeFileSync(path, '{"model":"bbb"}\n');
+    utimesSync(path, frozen, frozen); // freeze key → a hit must serve the old parse
+    expect(readProfile("p")?.model).toBe("aaa"); // no re-read on the hot path
+
+    const later = new Date(frozen.getTime() + 2000);
+    writeFileSync(path, '{"model":"ccc"}\n');
+    utimesSync(path, later, later);
+    expect(readProfile("p")?.model).toBe("ccc"); // hand-edit picked up on mtime change
+  });
+
+  it("missing or schema-invalid profile stays undefined and heals on edit", () => {
+    createHarness();
+    resetProfileWatch();
+    expect(readProfile("ghost")).toBeUndefined(); // missing file
+    const path = profilePath("bad");
+    writeFileSync(path, '{"model":123}\n'); // model must be a string → invalid
+    expect(readProfile("bad")).toBeUndefined();
+    const later = new Date(statSync(path).mtime.getTime() + 2000);
+    writeFileSync(path, '{"model":"ok"}\n');
+    utimesSync(path, later, later);
+    expect(readProfile("bad")?.model).toBe("ok");
+  });
+
+  it("writeProfile invalidates the cache so an immediate read reflects the write", () => {
+    createHarness();
+    resetProfileWatch();
+    writeProfile({ name: "p", model: "first" });
+    expect(readProfile("p")?.model).toBe("first"); // caches
+    writeProfile({ name: "p", model: "second" }); // same-ms rewrite must still show
+    expect(readProfile("p")?.model).toBe("second");
+  });
+
+  it("caches state.json by mtime; a frozen-mtime edit is not re-read, a real write is", () => {
+    createHarness();
+    resetProfileWatch();
+    const path = statePath();
+    mkdirSync(dirname(path), { recursive: true });
+    const frozen = new Date(1_700_000_000_000);
+    writeFileSync(path, '{"activeProfile":"aaa"}');
+    utimesSync(path, frozen, frozen);
+    expect(readState().activeProfile).toBe("aaa"); // reads + caches at `frozen`
+
+    writeFileSync(path, '{"activeProfile":"bbb"}'); // equal length
+    utimesSync(path, frozen, frozen);
+    expect(readState().activeProfile).toBe("aaa"); // cache hit — no re-read
+
+    const later = new Date(frozen.getTime() + 2000);
+    writeFileSync(path, '{"activeProfile":"ccc"}');
+    utimesSync(path, later, later);
+    expect(readState().activeProfile).toBe("ccc"); // external write picked up
   });
 });
 
