@@ -47,21 +47,25 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import type {
   AutocompleteItem,
+  Component,
   SelectItem,
   SelectListLayoutOptions,
   SelectListTheme,
 } from "@earendil-works/pi-tui";
 import { SelectList } from "@earendil-works/pi-tui";
-import type { Profile, ToggleGate } from "../../core/index.ts";
+import type { Fg, Profile, ToggleGate } from "../../core/index.ts";
 import {
   activeProfile,
   agentDir,
   boardWithSeparator,
+  boundTheme,
   DEFAULT_PROFILE,
   gateAllows,
   incleanFillerEnabled,
   jardopiHome,
   listProfiles,
+  mountBoard,
+  padTo,
   profilePath,
   projectOverrideDir,
   readProfile,
@@ -69,6 +73,7 @@ import {
   setActiveProfile,
   setGateEntry,
   stateDir,
+  visibleWidth,
   writeProfile,
   writeState,
 } from "../../core/index.ts";
@@ -146,6 +151,157 @@ async function pickOverlay(
     (_tui, _theme, _keybindings, done) =>
       boardWithSeparator(createProfilePicker(items, activeIndex, getSelectListTheme(), done)),
     { overlay: false },
+  );
+}
+
+/** Legend for both /profile boards — canonical `key action · … · esc close`. */
+const PROFILE_MENU_LEGEND = "↑↓ move · enter open · esc close";
+const PROFILE_EDITOR_LEGEND = "↑↓ move · enter edit · esc close";
+
+/**
+ * The profile PICKER as a centered floating board (T-346): the same navigable
+ * `SelectList` (name + one-line theme/provider hint), framed with a title and
+ * the key legend on its bottom rule. Resolves the chosen profile name (Esc →
+ * undefined). Degrades to the anchored mount on a host without overlay support.
+ */
+async function pickProfileBoard(
+  ctx: ExtensionCommandContext,
+  items: SelectItem[],
+  activeIndex: number,
+): Promise<string | undefined> {
+  return mountBoard<string | undefined>(
+    ctx,
+    (done) => createProfilePicker(items, activeIndex, getSelectListTheme(), done),
+    { height: "centered", title: "profiles", legend: () => [PROFILE_MENU_LEGEND] },
+  );
+}
+
+/**
+ * Logical groups for the profile editor board — its display AND keyboard-nav
+ * order (the `SelectList` is rebuilt in this order so ↑↓ walks top-to-bottom).
+ * A key with no matching row is skipped; any row outside every group falls into
+ * a trailing "other" section, so a new editor row never silently vanishes.
+ */
+const EDITOR_GROUPS: ReadonlyArray<{ readonly title: string; readonly keys: readonly string[] }> = [
+  { title: "modules", keys: ["extensions", "skills", "mcp"] },
+  { title: "model & agents", keys: ["model", "effort", "subagentPreset"] },
+  { title: "environment", keys: ["theme", "permissions", "inclean"] },
+  { title: "profile", keys: ["use", "reset"] },
+];
+
+/** A titled section of editor rows in display order. */
+interface EditorSection {
+  readonly title: string;
+  readonly rows: SelectItem[];
+}
+
+/**
+ * Reorder the flat editor rows into the grouped display/nav order and return
+ * both the flattened order (for the `SelectList`) and the sections (for the
+ * two-column render). Rows are matched by value; any not claimed by a group are
+ * appended under "other" so nothing is dropped.
+ */
+export function groupEditorRows(rows: readonly SelectItem[]): {
+  ordered: SelectItem[];
+  sections: EditorSection[];
+} {
+  const byValue = new Map(rows.map((row) => [row.value, row]));
+  const claimed = new Set<string>();
+  const sections: EditorSection[] = [];
+  for (const group of EDITOR_GROUPS) {
+    const groupRows = group.keys.flatMap((key) => {
+      const row = byValue.get(key);
+      if (row === undefined) return [];
+      claimed.add(key);
+      return [row];
+    });
+    if (groupRows.length > 0) sections.push({ title: group.title, rows: groupRows });
+  }
+  const rest = rows.filter((row) => !claimed.has(row.value));
+  if (rest.length > 0) sections.push({ title: "other", rows: rest });
+  return { ordered: sections.flatMap((section) => section.rows), sections };
+}
+
+/** Display name of an editor row (labels carry a trailing space for the anchored picker). */
+function settingName(row: SelectItem): string {
+  return row.label.trimEnd();
+}
+
+/** Selected-row cursor + its blank counterpart (arrow is glyph-gate legal). */
+const CURSOR = "→ ";
+const NO_CURSOR = "  ";
+
+/**
+ * The profile EDITOR as a centered board: a two-column settings grid (setting
+ * name · current value/state) laid out in logical sections, far more readable
+ * than a tall single column. A `SelectList` (built in the grouped order) owns
+ * selection + keyboard nav; this component renders its own grid instead of the
+ * list's default rows, highlighting the focused setting with an accent cursor.
+ * Enter resolves the focused row's key (the editor loop then drills into its
+ * sub-picker); Esc resolves undefined. All painting goes through the bound
+ * `fg` — never a bare `theme.fg` (that would crash on `this`).
+ */
+export function createProfileEditorBoard(
+  rows: readonly SelectItem[],
+  listTheme: SelectListTheme,
+  fg: Fg,
+  done: (value: string | undefined) => void,
+): Component {
+  const { ordered, sections } = groupEditorRows(rows);
+  const list = new SelectList([...ordered], PICKER_MAX_VISIBLE, listTheme, PICKER_LAYOUT);
+  list.onSelect = (item): void => {
+    done(item.value);
+  };
+  list.onCancel = (): void => {
+    done(undefined);
+  };
+  const nameCol = Math.max(1, ...ordered.map((row) => visibleWidth(settingName(row))));
+  const gap = "  ";
+  return {
+    render(_width: number): string[] {
+      const focused = list.getSelectedItem()?.value;
+      const lines: string[] = [];
+      sections.forEach((section, index) => {
+        if (index > 0) lines.push("");
+        lines.push(fg("dim", section.title));
+        for (const row of section.rows) {
+          const selected = row.value === focused;
+          const namePad = padTo(settingName(row), nameCol);
+          const value = row.description ?? "";
+          lines.push(
+            selected
+              ? fg("accent", `${CURSOR}${namePad}${gap}${value}`)
+              : `${NO_CURSOR}${namePad}${gap}${fg("dim", value)}`,
+          );
+        }
+      });
+      return lines;
+    },
+    handleInput(data: string): void {
+      list.handleInput(data);
+    },
+    invalidate(): void {
+      list.invalidate();
+    },
+  };
+}
+
+/**
+ * Mount the profile editor board centered (T-346) and resolve the chosen row
+ * key. `boundTheme(ctx.ui.theme).fg` is captured inside the mount factory, where
+ * the live theme is available. Falls back to the anchored mount on an
+ * overlay-less host (handled inside `mountBoard`).
+ */
+async function editorBoard(
+  ctx: ExtensionCommandContext,
+  name: string,
+  rows: SelectItem[],
+): Promise<string | undefined> {
+  return mountBoard<string | undefined>(
+    ctx,
+    (done) =>
+      createProfileEditorBoard(rows, getSelectListTheme(), boundTheme(ctx.ui.theme).fg, done),
+    { height: "centered", title: `profile: ${name}`, legend: () => [PROFILE_EDITOR_LEGEND] },
   );
 }
 
@@ -763,7 +919,7 @@ async function editProfile(name: string, ctx: ExtensionCommandContext): Promise<
       extensions: knownExtensions(),
       skills: knownSkillNames(ctx.cwd, ctx.isProjectTrusted()),
     });
-    const chosen = await pickOverlay(ctx, rows, 0);
+    const chosen = await editorBoard(ctx, name, rows);
     if (chosen === undefined) break;
     if (chosen === "use") {
       await switchProfile(name, ctx);
@@ -926,7 +1082,7 @@ export default function (pi: ExtensionAPI): void {
         ctx.ui.notify("no profiles found", "warning");
         return;
       }
-      const chosen = await pickOverlay(ctx, menu.items, menu.activeIndex);
+      const chosen = await pickProfileBoard(ctx, menu.items, menu.activeIndex);
       if (chosen !== undefined && chosen !== "") await editProfile(chosen, ctx);
     },
   });
