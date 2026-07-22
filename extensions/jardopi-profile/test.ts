@@ -17,6 +17,7 @@ import profileExtension, {
   buildProfileMenu,
   bundledProfileBody,
   createProfilePicker,
+  groupEditorRows,
   disabledExtensionsFor,
   gatePatterns,
   knownExtensions,
@@ -574,6 +575,52 @@ describe("reset to defaults", () => {
     await runProfile(h, "", ["work", "reset", "roster", undefined]);
 
     expect(h.notifications.some((n) => n.message.includes("nothing to reset"))).toBe(true);
+  });
+});
+
+describe("profile editor board layout", () => {
+  it("groups editor rows into logical sections in display/nav order", () => {
+    const rows = buildEditorRows(
+      { name: "work" },
+      { extensions: ["jardopi-profile"], skills: ["demo"] },
+    );
+    const { ordered, sections } = groupEditorRows(rows);
+
+    expect(sections.map((s) => s.title)).toEqual([
+      "modules",
+      "model & agents",
+      "environment",
+      "profile",
+    ]);
+    // Flattened nav order follows the sections top-to-bottom.
+    expect(ordered.map((r) => r.value)).toEqual([
+      "extensions",
+      "skills",
+      "mcp",
+      "model",
+      "effort",
+      "subagentPreset",
+      "theme",
+      "permissions",
+      "inclean",
+      "use",
+      "reset",
+    ]);
+    // Every source row survives the regrouping (nothing dropped).
+    expect(ordered).toHaveLength(rows.length);
+  });
+
+  it("puts an unrecognized row into a trailing 'other' section", () => {
+    const rows: SelectItem[] = [
+      { value: "use", label: "use" },
+      { value: "mystery", label: "mystery", description: "?" },
+    ];
+    const { ordered, sections } = groupEditorRows(rows);
+    expect(sections.at(-1)).toEqual({
+      title: "other",
+      rows: [{ value: "mystery", label: "mystery", description: "?" }],
+    });
+    expect(ordered.map((r) => r.value)).toContain("mystery");
   });
 });
 
