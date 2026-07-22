@@ -399,7 +399,7 @@ function statusItems(store: TaskStore): SelectItem[] {
  * assignee).
  */
 async function editTask(store: TaskStore, ctx: ExtensionCommandContext, id: string): Promise<void> {
-  const field = await pickValue(ctx, EDIT_FIELDS);
+  const field = await pickValue(ctx, EDIT_FIELDS, undefined, "centered");
   if (field === undefined) return;
   try {
     const doc = readTask(store, id);
@@ -417,7 +417,7 @@ async function editTask(store: TaskStore, ctx: ExtensionCommandContext, id: stri
         break;
       }
       case "priority": {
-        const priority = await pickValue(ctx, PRIORITY_ITEMS);
+        const priority = await pickValue(ctx, PRIORITY_ITEMS, undefined, "centered");
         if (priority === undefined) return;
         updateTask(store, id, { priority: priority === "none" ? null : priority });
         break;
@@ -436,7 +436,7 @@ async function editTask(store: TaskStore, ctx: ExtensionCommandContext, id: stri
         break;
       }
       case "status": {
-        const status = await pickValue(ctx, statusItems(store));
+        const status = await pickValue(ctx, statusItems(store), undefined, "centered");
         if (status === undefined) return;
         moveTask(store, id, status);
         break;
@@ -497,7 +497,7 @@ async function runBoard(store: TaskStore, ctx: ExtensionCommandContext): Promise
       // Capture title + priority; Esc on the priority picker aborts the create.
       const title = (await ctx.ui.input("New task title"))?.trim();
       if (title === undefined || title === "") continue;
-      const priority = await pickValue(ctx, PRIORITY_ITEMS);
+      const priority = await pickValue(ctx, PRIORITY_ITEMS, undefined, "centered");
       if (priority === undefined) continue;
       try {
         const doc = createTask(store, {
@@ -515,7 +515,7 @@ async function runBoard(store: TaskStore, ctx: ExtensionCommandContext): Promise
       continue;
     }
     if (action.kind === "move") {
-      const status = await pickValue(ctx, statusItems(store));
+      const status = await pickValue(ctx, statusItems(store), undefined, "centered");
       if (status === undefined) continue;
       try {
         moveTask(store, action.id, status);

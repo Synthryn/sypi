@@ -611,7 +611,7 @@ async function runSearchFlow(pi: ExtensionAPI, ctx: ExtensionCommandContext): Pr
     label: hit.fullName,
     description: hit.description === "" ? "(no description)" : hit.description,
   }));
-  const chosen = await pickValue(ctx, items);
+  const chosen = await pickValue(ctx, items, undefined, "centered");
   if (chosen === undefined) return false;
   return installFromSource(pi, ctx, chosen);
 }
