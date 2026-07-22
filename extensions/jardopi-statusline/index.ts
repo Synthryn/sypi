@@ -705,6 +705,33 @@ function renderSummaryLine(theme: Theme, s: LoadedSummary): string {
 }
 
 /**
+ * Horizontally center one line within `width` columns: left-pad by
+ * `floor((width - visibleWidth(line)) / 2)`, using the core `visibleWidth`
+ * (ANSI/wide-aware — never hand-counted). Clamped at 0, so a line wider than
+ * `width` (a narrow terminal) falls back to left-aligned instead of a
+ * negative pad. A blank spacer line passes through untouched.
+ */
+function centerLine(line: string, width: number): string {
+  if (line === "") return line;
+  const pad = Math.max(0, Math.floor((width - visibleWidth(line)) / 2));
+  return pad > 0 ? " ".repeat(pad) + line : line;
+}
+
+/**
+ * Center a multi-row block (the block-art wordmark) as a unit: every row gets
+ * the SAME left pad, derived from the block's widest row, so the ASCII art
+ * stays aligned instead of each row centering independently and skewing.
+ * Blank rows stay blank.
+ */
+function centerBlock(rows: readonly string[], width: number): string[] {
+  const widest = Math.max(0, ...rows.map((row) => visibleWidth(row)));
+  const pad = Math.max(0, Math.floor((width - widest) / 2));
+  if (pad === 0) return [...rows];
+  const padding = " ".repeat(pad);
+  return rows.map((row) => (row === "" ? row : padding + row));
+}
+
+/**
  * Build the JardoPi startup wordmark for `ctx.ui.setHeader`. "JARDO" renders in
  * the theme foreground, "PI" in the accent. Falls back to a compact single-line
  * mark when the terminal is narrower than the wordmark, OR (since this host has
@@ -718,20 +745,32 @@ function renderSummaryLine(theme: Theme, s: LoadedSummary): string {
  * pad can no longer push the logo past the bottom of the screen and off the
  * top via native scroll. An unknown height leaves the original compact header.
  * `opts.summary`, when present, adds a what's-loaded line below the subtitle.
+ * The wordmark (as a block), the subtitle, and the summary line are each
+ * horizontally centered within `width` independently (see {@link centerBlock} /
+ * {@link centerLine}); a line wider than `width` falls back to left-aligned
+ * rather than overflowing with a negative pad.
  */
 export function renderLogo(theme: Theme, width: number, opts?: LogoOptions): string[] {
-  const subtitle = `${theme.fg("muted", "personal pi coding-agent")}${theme.fg("dim", `  ·  jardopi v${JARDOPI_VERSION} · pi v${VERSION}`)}`;
-  const compactBase = ["", `${theme.fg("text", "Jardo")}${theme.fg("accent", "Pi")}`, subtitle];
-  const fullBase = [
-    "",
-    ...JARDO_ROWS.map(
+  const subtitle = centerLine(
+    `${theme.fg("muted", "personal pi coding-agent")}${theme.fg("dim", `  ·  jardopi v${JARDOPI_VERSION} · pi v${VERSION}`)}`,
+    width,
+  );
+  const compactWordmark = centerBlock(
+    [`${theme.fg("text", "Jardo")}${theme.fg("accent", "Pi")}`],
+    width,
+  );
+  const fullWordmark = centerBlock(
+    JARDO_ROWS.map(
       (jardo, i) => `${theme.fg("text", jardo)}${theme.fg("accent", PI_ROWS[i] ?? "")}`,
     ),
-    "",
-    subtitle,
-  ];
+    width,
+  );
+  const compactBase = ["", ...compactWordmark, subtitle];
+  const fullBase = ["", ...fullWordmark, "", subtitle];
   const withSummary = (base: readonly string[]): string[] =>
-    opts?.summary !== undefined ? [...base, "", renderSummaryLine(theme, opts.summary)] : [...base];
+    opts?.summary !== undefined
+      ? [...base, "", centerLine(renderSummaryLine(theme, opts.summary), width)]
+      : [...base];
   const fullLines = withSummary(fullBase);
 
   // Feature-detect terminal height: an unknown/invalid height keeps the
