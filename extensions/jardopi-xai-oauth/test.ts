@@ -33,7 +33,7 @@ function scriptedFetch(script: ScriptedResponse[], seen: string[]): typeof fetch
   };
 }
 
-import { deviceLogin, refreshTokens } from "../../core/index.ts";
+import { deviceLogin, refreshTokens } from "../../core/oauth-device.ts";
 
 function deps(fetchImpl: typeof fetch): Parameters<typeof buildXaiOAuth>[0] {
   return {

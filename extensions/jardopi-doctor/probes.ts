@@ -18,15 +18,14 @@
  *, scratch growth, and codegraph index freshness.
  */
 import {
-  credentialValid,
   type AuthMap,
   type CheapProvider,
   type CheapQueryFailure,
   type GateDescriptor,
   type Profile,
   PROFILE_DOC_SCHEMA,
-  resolveCheapProvider,
 } from "../../core/index.ts";
+import { credentialValid, resolveCheapProvider } from "../../core/llm-child.ts";
 
 /** Coarse health of a single probe (and, rolled up, the whole report). */
 export type Health = "ok" | "warn" | "fail";

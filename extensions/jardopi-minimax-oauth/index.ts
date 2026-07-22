@@ -18,13 +18,8 @@
  */
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import {
-  activeProfile,
-  OAuthError,
-  readExtConfig,
-  readProfile,
-  type OAuthTokens,
-} from "../../core/index.ts";
+import { activeProfile, readExtConfig, readProfile, type OAuthTokens } from "../../core/index.ts";
+import { OAuthError } from "../../core/oauth-device.ts";
 
 export type MinimaxRegion = "global" | "cn";
 

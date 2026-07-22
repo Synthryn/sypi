@@ -36,7 +36,6 @@ import {
   boardWithSeparator,
   boundTheme,
   evaluate,
-  isSecretFile,
   listRulesets,
   loadRuleset,
   mountBoard,
@@ -54,6 +53,7 @@ import {
   type StyledText,
   type TableColumn,
 } from "../../core/index.ts";
+import { isSecretFile } from "../../core/secrets.ts";
 import {
   canonicalCommandText,
   guardConfigPath,

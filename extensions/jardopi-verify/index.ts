@@ -42,12 +42,8 @@
 import { readFileSync } from "node:fs";
 import { isAbsolute, join, relative } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import {
-  discoverGate,
-  type Finding,
-  type GateDescriptor,
-  parseGateOutput,
-} from "../../core/index.ts";
+import { type Finding, type GateDescriptor } from "../../core/index.ts";
+import { discoverGate, parseGateOutput } from "../../core/gate.ts";
 import { buildIncidentBrief } from "./brief.ts";
 import {
   buildCitationNudge,

@@ -35,12 +35,11 @@ import {
   boardWithSeparator,
   boundTheme,
   type CredentialStore,
-  CredentialStoreUnavailableError,
   type Fg,
-  keyringStore,
   linesComponent,
   mountBoard,
 } from "../../core/index.ts";
+import { CredentialStoreUnavailableError, keyringStore } from "../../core/credentials.ts";
 import {
   describeCall,
   opOf,

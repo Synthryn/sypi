@@ -91,12 +91,24 @@ const IMPORT_SIDE_EFFECT = /^\s*import\s*["']([^"']+)["']/u;
 const IMPORT_DYNAMIC = /\bimport\s*\(\s*["']([^"']+)["']/u;
 
 // Climbing specifiers that are legitimately allowed from an extension file.
-// `core/lazy.ts` is the ONE allowed deep core import: entry stubs must
-// stay dependency-light, and pulling the barrel would transpile all of core
-// before the gate can skip a disabled extension.
+// `core/lazy.ts` is allowed deep: entry stubs must stay dependency-light, and
+// pulling the barrel would transpile all of core before the gate can skip a
+// disabled extension. The heavy leaf modules (T-351) are allowed deep for the
+// same transpile reason in reverse: the barrel re-exports them `export type *`
+// only (erased at runtime), so an extension that needs one of their VALUES
+// imports that module directly and pays its transpile cost alone — every
+// other extension imports the light barrel and never evals them.
 const ALLOWED_CLIMB = new Set([
   "../../core/index.ts",
   "../../core/lazy.ts",
+  "../../core/bounder.ts",
+  "../../core/credentials.ts",
+  "../../core/gate.ts",
+  "../../core/llm-child.ts",
+  "../../core/markdown.ts",
+  "../../core/oauth-code.ts",
+  "../../core/oauth-device.ts",
+  "../../core/secrets.ts",
   "../../test/harness.ts",
 ]);
 

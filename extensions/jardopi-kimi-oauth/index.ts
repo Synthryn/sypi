@@ -30,13 +30,12 @@ import { homedir, hostname, machine, release } from "node:os";
 import { join } from "node:path";
 import {
   activeProfile,
-  deviceLogin,
   readExtConfig,
   readProfile,
-  refreshTokens,
   stateDir,
   type OAuthTokens,
 } from "../../core/index.ts";
+import { deviceLogin, refreshTokens } from "../../core/oauth-device.ts";
 
 /** Host-pinned to the official Kimi domains. Not overridable. */
 export const KIMI_DEVICE_AUTH_URL = "https://auth.kimi.com/api/oauth/device_authorization";

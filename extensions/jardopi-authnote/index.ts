@@ -18,7 +18,7 @@
  * call, and never throws into session start. L2: a session_start hook, no tool.
  */
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { type AuthMap, credentialValid, readAuthMap } from "../../core/index.ts";
+import { type AuthMap, credentialValid, readAuthMap } from "../../core/llm-child.ts";
 
 /** A provider we surface auth reality for: its auth.json key + a display label. */
 export interface ProviderSpec {
