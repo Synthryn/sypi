@@ -20,15 +20,17 @@ import { getSelectListTheme } from "@earendil-works/pi-coding-agent";
 import type { TSchema } from "typebox";
 import {
   activeProfile,
-  boardWithSeparator,
   boundTheme,
+  mountBoard,
+  pickValue,
   readProfile,
   runForm,
   writeProfile,
 } from "../../core/index.ts";
+import type { SelectItem } from "@earendil-works/pi-tui";
 import type { FormStep, Profile } from "../../core/index.ts";
 import type { McpBoardAction, McpRow } from "./board.ts";
-import { createMcpBoard } from "./board.ts";
+import { BOARD_HINT, createMcpBoard } from "./board.ts";
 import { createHttpTransport, McpClient, spawnStdioTransport } from "./client.ts";
 import type {
   HttpTransportConfig,
@@ -72,6 +74,8 @@ interface Connection {
   server: string;
   toolCount: number;
   client: McpClient;
+  /** Transport kind of the connected server (surfaced as a `/mcp` column). */
+  transport?: ServerConfig["transport"];
 }
 
 /** Why a configured server surfaced nothing (it was never spawned). */
@@ -90,6 +94,8 @@ interface InactiveServer {
 interface FailedServer {
   server: string;
   error: string;
+  /** Transport kind of the server that failed (surfaced as a `/mcp` column). */
+  transport?: ServerConfig["transport"];
 }
 
 interface McpState {
@@ -354,10 +360,15 @@ async function connectOneServer(
     await client.initialize();
     const tools = await client.listTools();
     for (const tool of tools) registerMcpTool(pi, server.name, client, tool);
-    state.connections.push({ server: server.name, toolCount: tools.length, client });
+    state.connections.push({
+      server: server.name,
+      toolCount: tools.length,
+      client,
+      transport: server.transport,
+    });
   } catch (error) {
     const message = describeError(error);
-    state.failed.push({ server: server.name, error: message });
+    state.failed.push({ server: server.name, error: message, transport: server.transport });
     ctx.ui.notify(`mcp: server "${server.name}" unavailable — ${message}`, "warning");
   }
 }
@@ -432,7 +443,13 @@ export function buildServerRows(state: McpState): McpRow[] {
   const rows: McpRow[] = [];
   for (const conn of state.connections) {
     const detail = `${conn.toolCount} tool(s)`;
-    rows.push({ name: conn.server, status: "active", subtitle: detail, detail });
+    rows.push({
+      name: conn.server,
+      status: "active",
+      subtitle: detail,
+      detail,
+      ...(conn.transport !== undefined ? { transport: conn.transport } : {}),
+    });
   }
   for (const server of state.failed) {
     rows.push({
@@ -440,6 +457,7 @@ export function buildServerRows(state: McpState): McpRow[] {
       status: "failed",
       subtitle: server.error,
       detail: server.error,
+      ...(server.transport !== undefined ? { transport: server.transport } : {}),
     });
   }
   for (const server of state.inactive) {
@@ -561,23 +579,24 @@ async function runAddFlow(
       return undefined;
     },
   };
-  const transportStep: FormStep = {
-    kind: "pick",
-    key: "transport",
-    title: "transport",
-    items: [
-      { value: "stdio", label: "stdio", description: "run a local command" },
-      { value: "http", label: "http", description: "connect to a remote url" },
-    ],
-  };
+  const transportItems: SelectItem[] = [
+    { value: "stdio", label: "stdio", description: "run a local command" },
+    { value: "http", label: "http", description: "connect to a remote url" },
+  ];
   const theme = getSelectListTheme();
-  const first = await runForm(ctx, [nameStep, transportStep], theme);
-  if (first.aborted) {
+  // Name first (a text step), then the transport as a CENTERED pick (T-346) —
+  // the one board-shaped step of the add form floats over the transcript.
+  const nameResult = await runForm(ctx, [nameStep], theme);
+  if (nameResult.aborted) {
     ctx.ui.notify("mcp: add cancelled", "info");
     return false;
   }
-  const name = (first.values["name"] ?? "").trim();
-  const transport = first.values["transport"] ?? "stdio";
+  const name = (nameResult.values["name"] ?? "").trim();
+  const transport = await pickValue(ctx, transportItems, theme, "centered");
+  if (transport === undefined) {
+    ctx.ui.notify("mcp: add cancelled", "info");
+    return false;
+  }
   const detailStep: FormStep =
     transport === "http"
       ? {
@@ -668,18 +687,26 @@ export function activate(pi: ExtensionAPI, deps: McpDeps): void {
           if (!(await runAddFlow(pi, ctx, deps, state))) return;
           continue;
         }
-        // `overlay:false` anchors the board in place of the editor.
-        const action = await ctx.ui.custom<McpBoardAction | undefined>(
-          (_tui, theme, _keybindings, done) =>
-            boardWithSeparator(
-              createMcpBoard({
-                rows,
-                fg: boundTheme(theme).fg,
-                listTheme: getSelectListTheme(),
-                done,
-              }),
-            ),
-          { overlay: false },
+        // A centered floating overlay (T-346): a titled framed card over the
+        // transcript, wide enough for the `name · transport · status` rows and
+        // the detail pane. The frame draws the key legend on its bottom rule, so
+        // the board renders `framed`. `mountBoard` degrades to an anchored mount
+        // on a host without centered-overlay support.
+        const action = await mountBoard<McpBoardAction | undefined>(
+          ctx,
+          (done) =>
+            createMcpBoard({
+              rows,
+              fg: boundTheme(ctx.ui.theme).fg,
+              listTheme: getSelectListTheme(),
+              done,
+              framed: true,
+            }),
+          {
+            height: "centered",
+            title: `mcp servers · ${state.profileName || activeProfile(ctx.cwd)}`,
+            legend: () => [BOARD_HINT],
+          },
         );
         if (action === undefined) return;
         if (action.kind === "add") {

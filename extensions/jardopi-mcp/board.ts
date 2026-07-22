@@ -16,17 +16,23 @@ import type {
   SelectListTheme,
 } from "@earendil-works/pi-tui";
 import { SelectList } from "@earendil-works/pi-tui";
-import { clampLines, rule } from "../../core/index.ts";
+import type { KeyValueRow } from "../../core/index.ts";
+import { clampLines, keyValue, renderSpans, rule, span } from "../../core/index.ts";
 
 /** Paint one theme token onto text (real: `theme.fg`; test: a marker fn). */
 export type Fg = (color: ThemeColor, text: string) => string;
 
 export type McpRowStatus = "active" | "inactive" | "failed";
 
+/** A configured server's transport kind (absent when never classified, e.g. inactive). */
+export type McpTransportKind = "stdio" | "http";
+
 /** One board row: a configured server plus its current status + detail text. */
 export interface McpRow {
   name: string;
   status: McpRowStatus;
+  /** Transport kind, when known (connected/failed servers); a `/mcp` column. */
+  transport?: McpTransportKind;
   /** One-line summary shown beside the name in the list. */
   subtitle: string;
   /** Full detail text (never truncated) shown in the hovered-row panel. */
@@ -75,22 +81,42 @@ export function statusLabel(status: McpRowStatus): string {
 }
 
 const BOARD_MAX_VISIBLE = 10;
+// The centered frame gives the list room; a wider name column keeps the
+// `name · transport · status` shape legible without squeezing.
 const BOARD_LAYOUT: SelectListLayoutOptions = {
-  minPrimaryColumnWidth: 12,
-  maxPrimaryColumnWidth: 24,
+  minPrimaryColumnWidth: 16,
+  maxPrimaryColumnWidth: 36,
 };
-const BOARD_SEP_WIDTH = 48;
-/** One-line key hint under the detail panel. */
+const BOARD_SEP_WIDTH = 64;
+/** One-line key hint (the centered frame's footer legend, or the in-body row). */
 export const BOARD_HINT = "enter reconnect · a add · d remove · esc close";
 
-/** The hovered row's detail panel: coloured status head + full detail text. */
-export function renderRowDetail(row: McpRow, fg: Fg): string[] {
+/** The secondary column beside the name: `<transport> · <status>` (transport dropped when unknown). */
+export function rowSummary(row: McpRow): string {
+  return row.transport === undefined
+    ? statusLabel(row.status)
+    : `${row.transport} · ${statusLabel(row.status)}`;
+}
+
+/**
+ * The hovered row's detail panel: a coloured name head, then a label/value
+ * pane (status · transport · detail) that uses the frame's width — the wide
+ * `name · transport · status` columns the centered `/mcp` board earns.
+ */
+export function renderRowDetail(row: McpRow, fg: Fg, width: number): string[] {
   const color = statusColor(row.status);
-  const head = `${fg(color, statusGlyph(row.status))} ${fg(color, row.name)}  ${fg(
-    "dim",
-    statusLabel(row.status),
-  )}`;
-  return [head, fg("dim", row.detail)];
+  const rows: KeyValueRow[] = [
+    {
+      label: span("dim", "status"),
+      value: span(color, `${statusGlyph(row.status)} ${statusLabel(row.status)}`),
+    },
+  ];
+  if (row.transport !== undefined) {
+    rows.push({ label: span("dim", "transport"), value: row.transport });
+  }
+  rows.push({ label: span("dim", "detail"), value: span("dim", row.detail) });
+  const head = renderSpans(span(color, `${statusGlyph(row.status)} ${row.name}`), fg);
+  return [head, ...keyValue(rows, fg, { gap: 2 })(width)];
 }
 
 /** Plain (uncoloured) `SelectItem`s from board rows — colour lives only in the detail panel. */
@@ -98,7 +124,7 @@ export function rowsToItems(rows: readonly McpRow[]): SelectItem[] {
   return rows.map((row) => ({
     value: row.name,
     label: `${statusGlyph(row.status)} ${row.name}`,
-    description: row.subtitle,
+    description: `${rowSummary(row)} · ${row.subtitle}`,
   }));
 }
 
@@ -109,6 +135,12 @@ export interface McpBoardDeps {
   listTheme: SelectListTheme;
   /** Close the board (esc) or resolve a reconnect request (enter). */
   done: (result: McpBoardAction | undefined) => void;
+  /**
+   * Mounted inside the centered-overlay frame, which draws the key legend on its
+   * bottom rule: suppress the in-body hint to avoid a duplicate. Default false
+   * (a standalone/anchored mount keeps its own footer).
+   */
+  framed?: boolean;
 }
 
 /**
@@ -135,9 +167,13 @@ export function createMcpBoard(deps: McpBoardDeps): Component {
     render(width: number): string[] {
       const row = selectedRow();
       const detail =
-        row === undefined ? [deps.fg("dim", "no server selected")] : renderRowDetail(row, deps.fg);
+        row === undefined
+          ? [deps.fg("dim", "no server selected — a add · esc close")]
+          : renderRowDetail(row, deps.fg, width);
       const sep = deps.fg("dim", rule()(Math.min(Math.max(1, width), BOARD_SEP_WIDTH))[0] ?? "");
-      return clampLines([...list.render(width), sep, ...detail, deps.fg("dim", BOARD_HINT)], width);
+      const lines = [...list.render(width), sep, ...detail];
+      if (deps.framed !== true) lines.push(deps.fg("dim", BOARD_HINT));
+      return clampLines(lines, width);
     },
     handleInput(data: string): void {
       // `a` adds a server (no hovered row needed); `d` removes the hovered one.
