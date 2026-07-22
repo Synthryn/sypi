@@ -97,6 +97,222 @@ export function sessionCost(
   return seen ? cost : undefined;
 }
 
+// ── single-pass session fold (T-353, absorbing T-354) ────────────────────────
+
+/**
+ * Everything the statusline reads off the transcript on a refresh, collapsed
+ * into ONE forward pass instead of 7 independent O(n) scans: token totals, cost,
+ * the active goal, the acting agent, the live subagent tok/s, and the /fuckit +
+ * ultracode toggles. The last-seen `custom` record wins for each contract (they
+ * are latest-writer standing state), matching the old per-scan readers exactly
+ * so the rendered HUD stays byte-identical. Subagent tok/s is time-sensitive, so
+ * it is derived from `now` at read time rather than baked into the walk (see
+ * {@link createSessionFold}).
+ */
+export interface SessionFold {
+  totals: SessionTotals | undefined;
+  cost: number | undefined;
+  activeGoal: string | undefined;
+  activeAgent: string | undefined;
+  subagentTps: number | undefined;
+  fuckit: boolean;
+  ultracode: boolean;
+}
+
+/**
+ * Subagent heartbeat contract, mirrored here (L1 forbids importing the
+ * jardopi-subagents producer's own constants — same posture the statusline
+ * takes). A heartbeat older than {@link SUBAGENT_STALE_MS} is stale; its
+ * `tokensLast10s` counts over {@link SUBAGENT_TPS_WINDOW_SECONDS}.
+ */
+const SUBAGENT_STALE_MS = 30_000;
+const SUBAGENT_TPS_WINDOW_SECONDS = 10;
+
+/** The now-independent result of one forward pass (memoizable by entries identity). */
+interface SessionWalk {
+  totals: SessionTotals | undefined;
+  cost: number | undefined;
+  activeGoal: string | undefined;
+  activeAgent: string | undefined;
+  fuckit: boolean;
+  ultracode: boolean;
+  /** Latest `jardopi.subagents.usage` heartbeat data (tok/s derived per-read from `now`). */
+  subagentUsage: Record<string, unknown> | undefined;
+}
+
+/** Active goal text from the latest `jardopi.goal` record (mirrors the old readActiveGoal). */
+function deriveGoal(data: Record<string, unknown> | undefined): string | undefined {
+  if (data === undefined) return undefined;
+  const goal = data["goal"];
+  if (typeof goal === "object" && goal !== null && "text" in goal) {
+    return String((goal as { text: unknown }).text);
+  }
+  return undefined;
+}
+
+/** Acting agent name from the latest `jardopi.subagents.active` record. */
+function deriveAgent(data: Record<string, unknown> | undefined): string | undefined {
+  const name = data?.["name"];
+  return typeof name === "string" && name !== "" ? name : undefined;
+}
+
+/** Subagent tok/s from the latest heartbeat, honoring staleness against `now`. */
+function deriveSubagentTps(
+  data: Record<string, unknown> | undefined,
+  now: number,
+): number | undefined {
+  if (data === undefined) return undefined;
+  const at = data["at"];
+  if (typeof at === "number" && now - at > SUBAGENT_STALE_MS) return undefined;
+  const tokens = data["tokensLast10s"];
+  if (typeof tokens !== "number" || tokens <= 0) return undefined;
+  const active = data["active"];
+  if (typeof active === "number" && active <= 0) return undefined;
+  return tokens / SUBAGENT_TPS_WINDOW_SECONDS;
+}
+
+/** One forward pass: totals + cost accumulation plus the latest record per contract. */
+function walkSession(
+  entries: readonly unknown[],
+  isOAuth: (provider: string, modelId: string) => boolean,
+): SessionWalk {
+  let input = 0;
+  let output = 0;
+  let cacheRead = 0;
+  let cacheWrite = 0;
+  let totalsSeen = false;
+  let cost = 0;
+  let costSeen = false;
+  let goalData: Record<string, unknown> | undefined;
+  let activeData: Record<string, unknown> | undefined;
+  let usageData: Record<string, unknown> | undefined;
+  let fuckitData: Record<string, unknown> | undefined;
+  let ultraData: Record<string, unknown> | undefined;
+
+  for (const entry of entries) {
+    const msg = assistantUsageMessage(entry);
+    if (msg !== undefined) {
+      const u = msg.usage;
+      if (typeof u["input"] === "number") input += u["input"];
+      if (typeof u["output"] === "number") output += u["output"];
+      if (typeof u["cacheRead"] === "number") cacheRead += u["cacheRead"];
+      if (typeof u["cacheWrite"] === "number") cacheWrite += u["cacheWrite"];
+      totalsSeen = true;
+      costSeen = true;
+      const provider = msg.record["provider"];
+      const model = msg.record["model"];
+      if (
+        !(typeof provider === "string" && typeof model === "string" && isOAuth(provider, model))
+      ) {
+        const usageCost = msg.usage["cost"];
+        if (typeof usageCost === "object" && usageCost !== null) {
+          const total = (usageCost as Record<string, unknown>)["total"];
+          if (typeof total === "number") cost += total;
+        }
+      }
+      continue;
+    }
+    if (typeof entry !== "object" || entry === null) continue;
+    const rec = entry as Record<string, unknown>;
+    if (rec["type"] !== "custom") continue;
+    const rawData = rec["data"];
+    const data =
+      typeof rawData === "object" && rawData !== null
+        ? (rawData as Record<string, unknown>)
+        : undefined;
+    switch (rec["customType"]) {
+      case "jardopi.goal":
+        goalData = data;
+        break;
+      case "jardopi.subagents.active":
+        activeData = data;
+        break;
+      case "jardopi.subagents.usage":
+        usageData = data;
+        break;
+      case "jardopi.fuckit":
+        fuckitData = data;
+        break;
+      case "jardopi.ultracode":
+        ultraData = data;
+        break;
+      default:
+        break;
+    }
+  }
+
+  return {
+    totals: totalsSeen ? { input, output, cacheRead, cacheWrite } : undefined,
+    cost: costSeen ? cost : undefined,
+    activeGoal: deriveGoal(goalData),
+    activeAgent: deriveAgent(activeData),
+    fuckit: fuckitData?.["bypass"] === true,
+    ultracode: ultraData?.["on"] === true,
+    subagentUsage: usageData,
+  };
+}
+
+/**
+ * Single-pass fold over the transcript (pure). Equivalent to running
+ * `sessionTotals`, `sessionCost`, and the statusline's five contract readers,
+ * but in one walk.
+ */
+export function foldSessionUsage(
+  entries: readonly unknown[],
+  now: number,
+  isOAuth: (provider: string, modelId: string) => boolean,
+): SessionFold {
+  const walk = walkSession(entries, isOAuth);
+  return {
+    totals: walk.totals,
+    cost: walk.cost,
+    activeGoal: walk.activeGoal,
+    activeAgent: walk.activeAgent,
+    fuckit: walk.fuckit,
+    ultracode: walk.ultracode,
+    subagentTps: deriveSubagentTps(walk.subagentUsage, now),
+  };
+}
+
+/** A memoized {@link foldSessionUsage} — reuses the walk while the transcript is unchanged. */
+export interface SessionFoldReader {
+  read(
+    entries: readonly unknown[],
+    now: number,
+    isOAuth: (provider: string, modelId: string) => boolean,
+  ): SessionFold;
+}
+
+/**
+ * A fold reader that memoizes the (now-independent) forward pass by the entries
+ * array identity and length: an unchanged transcript reuses the walk, so a
+ * back-to-back refresh does zero rescanning. Only the time-sensitive subagent
+ * tok/s is re-derived from `now` on every read, so it never goes stale-blind.
+ */
+export function createSessionFold(): SessionFoldReader {
+  let cacheEntries: readonly unknown[] | undefined;
+  let cacheLen = -1;
+  let walk: SessionWalk | undefined;
+  return {
+    read(entries, now, isOAuth): SessionFold {
+      if (walk === undefined || entries !== cacheEntries || entries.length !== cacheLen) {
+        walk = walkSession(entries, isOAuth);
+        cacheEntries = entries;
+        cacheLen = entries.length;
+      }
+      return {
+        totals: walk.totals,
+        cost: walk.cost,
+        activeGoal: walk.activeGoal,
+        activeAgent: walk.activeAgent,
+        fuckit: walk.fuckit,
+        ultracode: walk.ultracode,
+        subagentTps: deriveSubagentTps(walk.subagentUsage, now),
+      };
+    },
+  };
+}
+
 /** One sliding-window sample: cumulative output tokens observed at `at` (epoch ms). */
 export interface TpsSample {
   at: number;

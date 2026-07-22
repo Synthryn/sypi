@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   assistantUsageMessage,
+  createSessionFold,
   createTpsTracker,
+  foldSessionUsage,
   sessionCost,
   sessionTotals,
 } from "../../core/session-usage.ts";
@@ -10,6 +12,8 @@ import {
 function isAnthropicOAuth(provider: string): boolean {
   return provider === "anthropic";
 }
+
+const neverOAuth = (): boolean => false;
 
 describe("core/session-usage sessionTotals", () => {
   it("sums assistant token usage and ignores other entries", () => {
@@ -112,6 +116,80 @@ describe("core/session-usage createTpsTracker", () => {
     expect(tracker.rate(2_000)).toBe(50);
     tracker.reset();
     expect(tracker.rate(2_000)).toBeUndefined();
+  });
+});
+
+describe("core/session-usage foldSessionUsage (single-pass, T-353/T-354)", () => {
+  const entries = [
+    {
+      type: "message",
+      message: {
+        role: "assistant",
+        provider: "openrouter",
+        model: "some-model",
+        usage: { input: 1000, output: 500, cacheRead: 100, cacheWrite: 40, cost: { total: 0.3 } },
+      },
+    },
+    { type: "custom", customType: "jardopi.goal", data: { goal: { text: "ship v1" } } },
+    { type: "custom", customType: "jardopi.goal", data: { goal: { text: "ship v2" } } },
+    { type: "custom", customType: "jardopi.subagents.active", data: { name: "codegraph" } },
+    { type: "custom", customType: "jardopi.fuckit", data: { bypass: true } },
+    { type: "custom", customType: "jardopi.ultracode", data: { on: true } },
+    {
+      type: "custom",
+      customType: "jardopi.subagents.usage",
+      data: { active: 2, tokensLast10s: 500, at: 1_000 },
+    },
+  ];
+
+  it("equals running every per-scan reader independently", () => {
+    const fold = foldSessionUsage(entries, 1_000, neverOAuth);
+    // totals + cost match the standalone helpers exactly
+    expect(fold.totals).toEqual(sessionTotals(entries));
+    expect(fold.cost).toBe(sessionCost(entries, neverOAuth));
+    // latest-writer standing state
+    expect(fold.activeGoal).toBe("ship v2");
+    expect(fold.activeAgent).toBe("codegraph");
+    expect(fold.fuckit).toBe(true);
+    expect(fold.ultracode).toBe(true);
+    expect(fold.subagentTps).toBe(50); // 500 / 10s window
+  });
+
+  it("honors OAuth (subscription) turns and empty transcripts", () => {
+    expect(foldSessionUsage(entries, 1_000, isAnthropicOAuth).cost).toBeCloseTo(0.3); // openrouter billed
+    const empty = foldSessionUsage([], 0, neverOAuth);
+    expect(empty).toEqual({
+      totals: undefined,
+      cost: undefined,
+      activeGoal: undefined,
+      activeAgent: undefined,
+      subagentTps: undefined,
+      fuckit: false,
+      ultracode: false,
+    });
+  });
+
+  it("drops a stale subagent heartbeat but keeps the now-independent fields", () => {
+    // 40s past the heartbeat's `at` → stale (>30s) → no tok/s, rest unchanged
+    const fold = foldSessionUsage(entries, 41_000, neverOAuth);
+    expect(fold.subagentTps).toBeUndefined();
+    expect(fold.activeGoal).toBe("ship v2");
+  });
+
+  it("createSessionFold reuses the walk for an unchanged transcript, re-derives tok/s", () => {
+    const reader = createSessionFold();
+    const first = reader.read(entries, 1_000, neverOAuth);
+    expect(first.subagentTps).toBe(50);
+    // same array identity → cached walk, but a later `now` re-derives staleness
+    const stale = reader.read(entries, 41_000, neverOAuth);
+    expect(stale.subagentTps).toBeUndefined();
+    expect(stale.activeGoal).toBe("ship v2");
+    // a grown transcript busts the cache
+    const grown = [
+      ...entries,
+      { type: "custom", customType: "jardopi.fuckit", data: { bypass: false } },
+    ];
+    expect(reader.read(grown, 1_000, neverOAuth).fuckit).toBe(false);
   });
 });
 

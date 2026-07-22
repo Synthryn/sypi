@@ -24,7 +24,7 @@
  * Rendering is pure and unit-tested. Cross-extension state (/fuckit,
  * subagent usage, ultracode) is read from session entries only (L1).
  */
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join, sep } from "node:path";
 import { performance } from "node:perf_hooks";
@@ -47,6 +47,7 @@ import {
   CONTEXT_WARN_PCT,
   contextFillLevel,
   createSegmentBar,
+  createSessionFold,
   createTpsTracker,
   fillMeter,
   getUsage,
@@ -56,8 +57,6 @@ import {
   readJsonState,
   readProfile,
   rule,
-  sessionCost,
-  sessionTotals,
   stateDir,
   visibleWidth,
   writeJsonState,
@@ -875,14 +874,48 @@ export function seedMapleTheme(): string {
 }
 
 /**
+ * In-process cache of the seeded maple source, keyed by path + mtime so a
+ * repeat `installMapleTheme` skips re-reading the seeded file when it is
+ * unchanged (P7). The target is always still read + compared so the derived
+ * mirror's overwrite-back guarantee holds; only the redundant source read is
+ * elided. Reset by {@link clearThemeAssetCache} (tests).
+ */
+let themeAssetCache: { path: string; mtimeMs: number; content: string } | undefined;
+
+/** Drop the cached seeded-theme content (tests). */
+export function clearThemeAssetCache(): void {
+  themeAssetCache = undefined;
+}
+
+/** Read the seeded maple source, reusing the cache when its mtime is unchanged (P7). */
+function readSeededTheme(path: string): string {
+  try {
+    // `.mtime.getTime()` (integer ms) rather than the sub-ms `.mtimeMs` float, so
+    // the freshness comparison is stable across filesystems.
+    const mtimeMs = statSync(path).mtime.getTime();
+    const cached = themeAssetCache;
+    if (cached !== undefined && cached.path === path && cached.mtimeMs === mtimeMs) {
+      return cached.content;
+    }
+    const content = readFileSync(path, "utf8");
+    themeAssetCache = { path, mtimeMs, content };
+    return content;
+  } catch {
+    // stat failed for some reason — fall back to a plain read (no cache)
+    return readFileSync(path, "utf8");
+  }
+}
+
+/**
  * Copy the jardopi-owned maple theme (seeded by `seedMapleTheme`) into Pi's
  * native custom-themes dir — a derived mirror, not authoritative (idempotent:
  * only writes when missing or stale against the jardopi copy). A user's edit
  * to the jardopi copy propagates here on the next call; a direct edit to the
- * Pi-native copy is overwritten back. Returns the installed path.
+ * Pi-native copy is overwritten back. The seeded source read is cached by mtime
+ * so a fresh start skips it (P7). Returns the installed path.
  */
 export function installMapleTheme(themesDir: string = join(agentDir(), "themes")): string {
-  const source = readFileSync(seedMapleTheme(), "utf8");
+  const source = readSeededTheme(seedMapleTheme());
   mkdirSync(themesDir, { recursive: true });
   const target = join(themesDir, `${THEME_NAME}.json`);
   if (!existsSync(target) || readFileSync(target, "utf8") !== source) {
@@ -998,6 +1031,28 @@ export function readSubagentActive(entries: readonly unknown[], now: number): nu
   return typeof active === "number" && active > 0 ? active : undefined;
 }
 
+/**
+ * tok/s AND live count from a SINGLE scan of the latest subagent heartbeat —
+ * the 1s tick needs both, so folding them into one pass halves its per-tick
+ * entry scans (R3). Semantics match {@link readSubagentTps} + {@link readSubagentActive}.
+ */
+export function readSubagentUsage(
+  entries: readonly unknown[],
+  now: number,
+): { tps?: number; active?: number } {
+  const data = latestCustomData(entries, "jardopi.subagents.usage");
+  if (data === undefined || heartbeatStale(data, now)) return {};
+  const activeRaw = data["active"];
+  const active = typeof activeRaw === "number" && activeRaw > 0 ? activeRaw : undefined;
+  const tokens = data["tokensLast10s"];
+  const live = typeof activeRaw === "number" && activeRaw <= 0;
+  const tps =
+    typeof tokens === "number" && tokens > 0 && !live
+      ? tokens / SUBAGENT_TPS_WINDOW_SECONDS
+      : undefined;
+  return { ...(tps !== undefined ? { tps } : {}), ...(active !== undefined ? { active } : {}) };
+}
+
 /** Restore the current effort from the latest `thinking_level_change` entry. */
 export function readThinkingLevel(entries: readonly unknown[]): string | undefined {
   for (let i = entries.length - 1; i >= 0; i -= 1) {
@@ -1011,43 +1066,50 @@ export function readThinkingLevel(entries: readonly unknown[]): string | undefin
   return undefined;
 }
 
-function readActiveGoal(entries: readonly unknown[]): string | undefined {
-  for (let i = entries.length - 1; i >= 0; i -= 1) {
-    const entry = entries[i];
-    if (typeof entry !== "object" || entry === null) continue;
-    const record = entry as Record<string, unknown>;
-    if (record["type"] !== "custom" || record["customType"] !== "jardopi.goal") continue;
-    const data = record["data"];
-    if (typeof data === "object" && data !== null && "goal" in data) {
-      const goal = (data as { goal: unknown }).goal;
-      if (typeof goal === "object" && goal !== null && "text" in goal) {
-        return String((goal as { text: unknown }).text);
-      }
-    }
-    return undefined;
-  }
-  return undefined;
+interface GitStatus {
+  branch?: string;
+  unpushed?: number;
 }
 
-async function gitStatus(
-  pi: ExtensionAPI,
-  cwd: string,
-): Promise<{ branch?: string; unpushed?: number }> {
+const GIT_STATUS_TTL_MS = 5_000;
+let statusCache: { fetchedAt: number; cwd: string; status: GitStatus } | undefined;
+
+/** Drop the cached git status (tests). */
+export function clearGitStatusCache(): void {
+  statusCache = undefined;
+}
+
+/**
+ * Branch + unpushed count, cached with the same 5s TTL as {@link gitDiffStat}:
+ * a refresh (turn_end / model_select) reuses the last reading rather than
+ * spawning two git processes every time (R1). Time is injected so tests drive it.
+ */
+async function gitStatus(pi: ExtensionAPI, cwd: string, now: number): Promise<GitStatus> {
+  const cached = statusCache;
+  if (cached !== undefined && cached.cwd === cwd && now - cached.fetchedAt < GIT_STATUS_TTL_MS) {
+    return cached.status;
+  }
+  let status: GitStatus;
   try {
     const branchResult = await pi.exec("git", ["-C", cwd, "rev-parse", "--abbrev-ref", "HEAD"], {
       timeout: 2000,
     });
-    if (branchResult.code !== 0) return {};
-    const branch = branchResult.stdout.trim();
-    const countResult = await pi.exec("git", ["-C", cwd, "rev-list", "--count", "@{u}..HEAD"], {
-      timeout: 2000,
-    });
-    const unpushed =
-      countResult.code === 0 ? Number.parseInt(countResult.stdout.trim(), 10) : Number.NaN;
-    return Number.isNaN(unpushed) ? { branch } : { branch, unpushed };
+    if (branchResult.code !== 0) {
+      status = {};
+    } else {
+      const branch = branchResult.stdout.trim();
+      const countResult = await pi.exec("git", ["-C", cwd, "rev-list", "--count", "@{u}..HEAD"], {
+        timeout: 2000,
+      });
+      const unpushed =
+        countResult.code === 0 ? Number.parseInt(countResult.stdout.trim(), 10) : Number.NaN;
+      status = Number.isNaN(unpushed) ? { branch } : { branch, unpushed };
+    }
   } catch {
-    return {};
+    status = {};
   }
+  statusCache = { fetchedAt: now, cwd, status };
+  return status;
 }
 
 /** Parse `git diff --shortstat` output. Undefined when there are no changes. */
@@ -1102,7 +1164,15 @@ interface LiveInputs {
   settings: StatuslineSettings;
   /** Last-turn latency, ms — set at turn_end, undefined before the first turn. */
   lastTurnMs?: number;
+  /**
+   * Skip the expensive probes (git spawns + provider-usage read) for the first
+   * cheap paint — they fill in on the deferred follow-up refresh (S5/A2).
+   */
+  deferExpensive?: boolean;
 }
+
+/** Memoized single-pass transcript fold (R2) — reused across back-to-back refreshes. */
+const sessionFold = createSessionFold();
 
 async function buildState(
   pi: ExtensionAPI,
@@ -1110,27 +1180,33 @@ async function buildState(
   live: LiveInputs,
 ): Promise<HudState> {
   const modelName = typeof ctx.model?.name === "string" ? ctx.model.name : "model";
+  const defer = live.deferExpensive === true;
 
   const usage: Array<{ label: string; icon: string; usage: ProviderUsage }> = [];
-  for (const provider of PROVIDERS) {
-    const providerUsage = await getUsage(provider.id);
-    if (providerUsage !== undefined) {
-      usage.push({ label: provider.label, icon: provider.icon, usage: providerUsage });
+  if (!defer) {
+    for (const provider of PROVIDERS) {
+      const providerUsage = await getUsage(provider.id);
+      if (providerUsage !== undefined) {
+        usage.push({ label: provider.label, icon: provider.icon, usage: providerUsage });
+      }
     }
   }
 
-  const git = await gitStatus(pi, ctx.cwd);
-  const diff = await gitDiffStat(pi, ctx.cwd, live.now);
+  const git = defer ? {} : await gitStatus(pi, ctx.cwd, live.now);
+  const diff = defer ? undefined : await gitDiffStat(pi, ctx.cwd, live.now);
   const entries = ctx.sessionManager.getEntries();
-  const totals = sessionTotals(entries);
   const isOAuth = (provider: string, modelId: string): boolean => {
     const model = ctx.modelRegistry.find(provider, modelId);
     return model !== undefined && ctx.modelRegistry.isUsingOAuth(model);
   };
-  const costUsd = sessionCost(entries, isOAuth);
-  const goal = readActiveGoal(entries);
-  const activeAgent = readActiveAgent(entries);
-  const subagentTps = readSubagentTps(entries, live.now);
+  // ONE pass over the transcript instead of 7 (R2): totals, cost, goal, agent,
+  // subagent tok/s, and the /fuckit + ultracode toggles.
+  const fold = sessionFold.read(entries, live.now, isOAuth);
+  const totals = fold.totals;
+  const costUsd = fold.cost;
+  const goal = fold.activeGoal;
+  const activeAgent = fold.activeAgent;
+  const subagentTps = fold.subagentTps;
   const contextUsage = ctx.getContextUsage();
   const contextPercent =
     contextUsage !== undefined && contextUsage.percent !== null ? contextUsage.percent : undefined;
@@ -1174,8 +1250,8 @@ async function buildState(
     ...(git.unpushed !== undefined ? { unpushed: git.unpushed } : {}),
     ...(diff !== undefined ? { diff } : {}),
     ...(Number.isNaN(sessionStartMs) ? {} : { sessionStartMs }),
-    ...(readFuckit(entries) ? { bypass: true } : {}),
-    ...(readUltracode(entries) ? { ultracode: true } : {}),
+    ...(fold.fuckit ? { bypass: true } : {}),
+    ...(fold.ultracode ? { ultracode: true } : {}),
     ...(goal !== undefined ? { goal } : {}),
     ...(activeAgent !== undefined ? { activeAgent } : {}),
     // segments (profile-gated). follow + egress are injected live at render
@@ -1549,14 +1625,18 @@ export default function (pi: ExtensionAPI): void {
    * Push the live working message: the running tool ("Reading manager.ts"),
    * else "N agents live" (subagent heartbeat), plus elapsed seconds; restores
    * Pi's default message when neither applies. Deduped so the 1s tick doesn't
-   * spam identical setWorkingMessage calls.
+   * spam identical setWorkingMessage calls. `known` lets the caller pass a
+   * subagent count it already scanned for (the tick), so this doesn't rescan.
    */
-  const updateWorking = (now: number): void => {
+  const updateWorking = (now: number, known?: { active: number | undefined }): void => {
     const ctx = liveCtx;
     if (ctx === undefined) return;
     let label = currentTool;
     if (label === undefined) {
-      const active = readSubagentActive(ctx.sessionManager.getEntries(), now);
+      const active =
+        known !== undefined
+          ? known.active
+          : readSubagentActive(ctx.sessionManager.getEntries(), now);
       if (active !== undefined) label = `${active} agent${active === 1 ? "" : "s"} live`;
     }
     if (label === undefined) {
@@ -1641,26 +1721,61 @@ export default function (pi: ExtensionAPI): void {
     requestRender?.();
   };
 
+  /**
+   * Deferred fill of the expensive probes (git + provider usage) after the cheap
+   * first paint (S5/A2). It MERGES onto the current `state` rather than
+   * rebuilding — a full refresh here would race message_update and clobber the
+   * live tok/s with a stale snapshot; this only patches the git + usage cells.
+   */
+  const deferredFill = async (ctx: ExtensionContext): Promise<void> => {
+    const now = Date.now();
+    const git = await gitStatus(pi, ctx.cwd, now);
+    const diff = await gitDiffStat(pi, ctx.cwd, now);
+    const usage: Array<{ label: string; icon: string; usage: ProviderUsage }> = [];
+    for (const provider of PROVIDERS) {
+      const providerUsage = await getUsage(provider.id);
+      if (providerUsage !== undefined) {
+        usage.push({ label: provider.label, icon: provider.icon, usage: providerUsage });
+      }
+    }
+    if (state === undefined) return;
+    const peak = settings.usageLimit ? usagePeak(usage) : undefined;
+    state = {
+      ...state,
+      usage,
+      ...(git.branch !== undefined ? { branch: git.branch } : {}),
+      ...(git.unpushed !== undefined ? { unpushed: git.unpushed } : {}),
+      ...(diff !== undefined ? { diff } : {}),
+      ...(peak !== undefined ? { usagePeak: peak, usageThresholds: settings.usageThresholds } : {}),
+    };
+    requestRender?.();
+  };
+
   // Lightweight tick: decay a stale tok/s, re-derive the subagent + tempo
   // rates (so they move/decay between message_update bursts too), and advance
   // the clock / reset countdowns via a fresh render. Never touches git/usage.
   const tick = (): void => {
     const now = Date.now();
+    const ctx = liveCtx;
+    // ONE scan for the latest subagent heartbeat, reused for both the tok/s
+    // segment and the "N agents live" working message (R3: was two scans).
+    let subActive: number | undefined;
     if (state !== undefined) {
       const next: HudState = { ...state };
       applyTps(next, now);
-      const ctx = liveCtx;
       if (ctx !== undefined) {
-        const subagentTps = readSubagentTps(ctx.sessionManager.getEntries(), now);
-        if (subagentTps === undefined) delete next.subagentTps;
-        else next.subagentTps = subagentTps;
+        const sub = readSubagentUsage(ctx.sessionManager.getEntries(), now);
+        subActive = sub.active;
+        if (sub.tps === undefined) delete next.subagentTps;
+        else next.subagentTps = sub.tps;
         const tempoReading = readTempo(ctx);
         if (tempoReading === undefined) delete next.tempo;
         else next.tempo = tempoReading;
       }
       state = next;
     }
-    updateWorking(now); // advance the "· Ns" elapsed suffix
+    // reuse the scan above (only meaningful when a ctx was present to scan)
+    updateWorking(now, ctx !== undefined ? { active: subActive } : undefined);
     requestRender?.();
   };
 
@@ -1674,7 +1789,7 @@ export default function (pi: ExtensionAPI): void {
   pi.on("session_start", async (_event, ctx) => {
     if (ctx.mode !== "tui") return;
     try {
-      seedMapleTheme();
+      // installMapleTheme seeds the user copy itself, so no separate seed call.
       installMapleTheme();
     } catch (error) {
       ctx.ui.notify(
@@ -1723,9 +1838,31 @@ export default function (pi: ExtensionAPI): void {
       invalidate(): void {},
     }));
     ctx.ui.setFooter(footerFactory);
-    await refresh(ctx);
+    // First paint from CHEAP state only: defer the two git spawns + the
+    // provider-usage read so the footer shows up immediately instead of blocking
+    // on them (S5/A2). The deferred refresh below fills git + usage right after.
+    const now = Date.now();
+    liveTps = tpsHold.value(tpsTracker.rate(now), now);
+    const tempoReading = readTempo(ctx);
+    state = await buildState(pi, ctx, {
+      now,
+      settings,
+      deferExpensive: true,
+      ...(effort !== undefined ? { effort } : {}),
+      ...(liveTps !== undefined ? { liveTps } : {}),
+      ...(tempoReading !== undefined ? { tempo: tempoReading } : {}),
+      ...(lastTurnMs !== undefined ? { lastTurnMs } : {}),
+    });
+    requestRender?.();
     stopTimer();
     timer = setInterval(tick, REFRESH_INTERVAL_MS);
+    // Deferred fill: git + provider usage, off the first-paint critical path.
+    void deferredFill(ctx).catch((error) => {
+      ctx.ui.notify(
+        `jardopi-statusline: initial refresh failed (${error instanceof Error ? error.message : String(error)})`,
+        "warning",
+      );
+    });
   });
 
   pi.on("session_shutdown", (_event, _ctx) => {

@@ -1,4 +1,11 @@
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -32,6 +39,8 @@ import statusline, {
   bar,
   barCells,
   clearDiffCache,
+  clearGitStatusCache,
+  clearThemeAssetCache,
   contextColor,
   createTpsHold,
   DEFAULT_CONTEXT_THRESHOLDS,
@@ -953,6 +962,8 @@ interface World {
   indicators: Array<{ frames?: string[]; intervalMs?: number } | undefined>;
   /** The fake session entries (tests may push contract entries). */
   entries: unknown[];
+  /** How many times getEntries() has been called (scan-coalescing guard). */
+  entriesReads: () => number;
 }
 
 function makeWorld(options?: { uiThemeName?: string; setThemeSuccess?: boolean }): World {
@@ -968,6 +979,7 @@ function makeWorld(options?: { uiThemeName?: string; setThemeSuccess?: boolean }
   let footerComponent: ReturnType<FooterFactory> | undefined;
   let headerComponent: { render: (width: number) => string[] } | undefined;
   let renderCount = 0;
+  let getEntriesCalls = 0;
 
   const world: World = {
     home,
@@ -980,6 +992,7 @@ function makeWorld(options?: { uiThemeName?: string; setThemeSuccess?: boolean }
     footer: () => footerComponent,
     header: () => headerComponent,
     renders: () => renderCount,
+    entriesReads: () => getEntriesCalls,
     setThemeSuccess: options?.setThemeSuccess ?? true,
     uiThemeName: options?.uiThemeName ?? "dark",
     pi: undefined,
@@ -1026,7 +1039,10 @@ function makeWorld(options?: { uiThemeName?: string; setThemeSuccess?: boolean }
     mode: "tui",
     model: { name: "Claude Test" },
     sessionManager: {
-      getEntries: () => entries,
+      getEntries: () => {
+        getEntriesCalls += 1;
+        return entries;
+      },
       getHeader: () => ({
         type: "session",
         id: "s",
@@ -1096,6 +1112,8 @@ function activateStatuslineProfile(block: Record<string, unknown>): void {
 describe("jardopi-statusline extension wiring", () => {
   beforeEach(() => {
     clearDiffCache();
+    clearGitStatusCache();
+    clearThemeAssetCache();
     resetOpenBoards();
     resetExtConfigWarnings();
     // "Date" is faked so advanceTimersByTime is the injected-clock seam for the
@@ -1433,6 +1451,102 @@ describe("jardopi-statusline extension wiring", () => {
     expect(second).toBe(first);
     expect(readFileSync(second, "utf8")).toBe("hand-edited"); // never clobbered
     expect(asset).not.toBe("hand-edited");
+  });
+
+  it("caches the seeded theme by mtime and skips the re-read when fresh (P7)", () => {
+    const world = makeWorld();
+    const dir = join(world.home, "themes");
+    const src = seedMapleTheme();
+    const original = readFileSync(src, "utf8");
+    installMapleTheme(dir); // caches source by mtime, writes the mirror
+    const target = join(dir, "maple.json");
+    expect(readFileSync(target, "utf8")).toBe(original);
+
+    // corrupt the source content but RESTORE its exact mtime → looks unchanged
+    const mtime = statSync(src).mtime;
+    writeFileSync(src, "STALE-EDIT");
+    utimesSync(src, mtime, mtime);
+    installMapleTheme(dir);
+    // the source read was skipped (mtime fresh) → the stale bytes never reach
+    // the mirror, which still holds the ORIGINAL — proof the copy short-circuited
+    expect(readFileSync(target, "utf8")).toBe(original);
+
+    // a genuine edit with a clearly-later mtime busts the cache and propagates
+    // (set the mtime explicitly — the whole test runs sub-millisecond, so a bare
+    // write could collide on the same integer-ms stamp)
+    const later = new Date(mtime.getTime() + 10_000);
+    writeFileSync(src, "FRESH-EDIT");
+    utimesSync(src, later, later);
+    installMapleTheme(dir);
+    expect(readFileSync(target, "utf8")).toBe("FRESH-EDIT");
+  });
+
+  // ── R1 git-status cache + S5/A2 deferred first paint ────────────────
+
+  it("caches git status across refreshes within the TTL — no repeat spawns (R1)", async () => {
+    const world = makeWorld();
+    let revParse = 0;
+    (world.pi as { exec: unknown }).exec = (
+      _cmd: string,
+      args: string[],
+    ): Promise<{ stdout: string; stderr: string; code: number; killed: boolean }> => {
+      if (args.includes("rev-parse")) revParse += 1;
+      return Promise.resolve({
+        stdout: args.includes("rev-parse") ? "main" : "0",
+        stderr: "",
+        code: 0,
+        killed: false,
+      });
+    };
+    statusline(world.pi as Parameters<typeof statusline>[0]);
+    // session_start's cheap paint defers git; turn_end flushes the first real
+    // refresh (populating the status cache at the faked `now`).
+    await world.emit("session_start", { type: "session_start", reason: "startup" });
+    await world.emit("turn_end", { type: "turn_end" });
+    const afterFirst = revParse;
+    expect(afterFirst).toBeGreaterThan(0);
+
+    // a second refresh at the SAME clock reuses the cache — zero new git spawns
+    await world.emit("turn_end", { type: "turn_end" });
+    expect(revParse).toBe(afterFirst);
+  });
+
+  it("defers git off the first paint, then fills it on the deferred refresh (S5/A2)", async () => {
+    const world = makeWorld();
+    (world.pi as { exec: unknown }).exec = (
+      _cmd: string,
+      args: string[],
+    ): Promise<{ stdout: string; stderr: string; code: number; killed: boolean }> =>
+      Promise.resolve({
+        stdout: args.includes("rev-parse") ? "featurex" : "0",
+        stderr: "",
+        code: 0,
+        killed: false,
+      });
+    statusline(world.pi as Parameters<typeof statusline>[0]);
+    await world.emit("session_start", { type: "session_start", reason: "startup" });
+
+    // synchronous first paint: cheap fields present, git branch NOT yet resolved
+    const first = world.footer()?.render(400) ?? [];
+    expect(first[0]).toContain("«accent:Claude Test»");
+    expect(first.join("")).not.toContain("featurex");
+
+    // the deferred refresh completes (flushed by the next awaited event) → branch fills in
+    await world.emit("turn_end", { type: "turn_end" });
+    expect((world.footer()?.render(400) ?? []).join("")).toContain("featurex");
+  });
+
+  it("the 1s tick makes a SINGLE entries scan (subagent tok/s + count coalesced, R3)", async () => {
+    const world = makeWorld();
+    statusline(world.pi as Parameters<typeof statusline>[0]);
+    await world.emit("session_start", { type: "session_start", reason: "startup" });
+    // settle the deferred first refresh so its scans don't bleed into the count
+    await world.emit("turn_end", { type: "turn_end" });
+
+    const before = world.entriesReads();
+    vi.advanceTimersByTime(1_000); // exactly one tick
+    // one scan for the heartbeat, reused for both tok/s and the working message
+    expect(world.entriesReads() - before).toBe(1);
   });
 
   // ── enhancement pack wiring ─────────────────────────────────────────
