@@ -979,12 +979,17 @@ export function buildAgentRows(cwd: string, active: string = DEFAULT_AGENT): Sel
  * (arrows, enter, esc) delegates to the list. The hovered row's pre-rendered
  * settings block (`details`, keyed by agent name — already fg-painted with its
  * own leading separator) shows below the list, and a key-hint footer trails.
+ *
+ * `framed` (T-346) drops that trailing hint: the centered-overlay frame draws
+ * the legend on its own bottom rule as the footer, so the inner picker must not
+ * repeat it. Anchored mounts leave it `false` and keep the inline hint.
  */
 export function createAgentPicker(
   items: SelectItem[],
   listTheme: SelectListTheme,
   done: (result: AgentAction | undefined) => void,
   details?: ReadonlyMap<string, readonly string[]>,
+  framed: boolean = false,
 ): Component {
   const list = new SelectList(items, PICKER_MAX_VISIBLE, listTheme, PICKER_LAYOUT);
   list.onSelect = (item): void => {
@@ -999,7 +1004,7 @@ export function createAgentPicker(
       const selected = list.getSelectedItem();
       const block = selected === null ? undefined : details?.get(selected.value);
       if (block !== undefined && block.length > 0) lines.push(...block);
-      lines.push(PICKER_HINT);
+      if (!framed) lines.push(PICKER_HINT);
       return clampLines(lines, width);
     },
     handleInput(data: string): void {
@@ -2045,27 +2050,34 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
         return;
       }
       const rows = buildAgentRows(ctx.cwd, activeAgent);
-      // `mountBoard` anchors the picker in place of the editor, like native
-      // `/model`, instead of a centered floating pane. The hovered row also
-      // drills into a settings pane (model · tools · effort · source),
-      // pre-rendered on mount from the merged defs + live registries. The build
-      // runs inside the anchored-mount factory, so `ctx.ui.theme` is the live
-      // theme there (the seam a test's stubbed `ui.custom` never reaches).
-      const action = await mountBoard<AgentAction | undefined>(ctx, (done) => {
-        const defs = loadAllDefs(ctx.cwd);
-        const fg: Fg = boundTheme(ctx.ui.theme).fg;
-        const sep = fg("dim", rule()(SETTINGS_SEP_WIDTH)[0] ?? "");
-        const details = new Map<string, readonly string[]>();
-        for (const row of rows) {
-          const def = defs.get(row.value);
-          if (def === undefined) continue;
-          details.set(row.value, [
-            sep,
-            ...renderAgentSettings(def, settingsInputFor(pi, ctx, def), fg),
-          ]);
-        }
-        return createAgentPicker(rows, getSelectListTheme(), done, details);
-      });
+      // `/agents` mounts as a CENTERED overlay board (T-346 showcase): a framed
+      // card floating over the undisturbed transcript, more room than the
+      // anchored strip. The hovered row still drills into a settings pane
+      // (model · tools · effort · source), pre-rendered on mount from the merged
+      // defs + live registries. The build runs inside the mount factory, so
+      // `ctx.ui.theme` is the live theme there (the seam a test's stubbed
+      // `ui.custom` never reaches). `framed` drops the inner hint — the frame
+      // draws the legend on its bottom rule. On a host without overlay support,
+      // `mountBoard` transparently falls back to the anchored mount.
+      const action = await mountBoard<AgentAction | undefined>(
+        ctx,
+        (done) => {
+          const defs = loadAllDefs(ctx.cwd);
+          const fg: Fg = boundTheme(ctx.ui.theme).fg;
+          const sep = fg("dim", rule()(SETTINGS_SEP_WIDTH)[0] ?? "");
+          const details = new Map<string, readonly string[]>();
+          for (const row of rows) {
+            const def = defs.get(row.value);
+            if (def === undefined) continue;
+            details.set(row.value, [
+              sep,
+              ...renderAgentSettings(def, settingsInputFor(pi, ctx, def), fg),
+            ]);
+          }
+          return createAgentPicker(rows, getSelectListTheme(), done, details, true);
+        },
+        { height: "centered", title: "agents", legend: () => [`↑↓ move · ${PICKER_HINT}`] },
+      );
       if (action === undefined) return;
       if (action.kind === "use") {
         await useAgent(action.name, ctx);
