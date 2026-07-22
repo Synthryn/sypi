@@ -42,8 +42,8 @@ import { Check } from "typebox/value";
 import {
   activeProfile,
   agentDir,
-  boardWithSeparator,
   type ConfigCoercers,
+  mountBoard,
   readExtConfig,
   readProfile,
   stateDir,
@@ -420,30 +420,33 @@ function createPicker(
 
 const CLEAR_PIN = " clear"; // sentinel value for the "(auto)" row
 
+/** Key legend for both picker steps — the frame draws it on its bottom rule. */
+const PICKER_HINT = "type filter · ↑↓ move · enter pick · esc close";
+
 async function pick(
   ctx: ExtensionCommandContext,
   items: SelectItem[],
   activeIndex: number,
+  title: string,
 ): Promise<string | undefined> {
-  // Convention-A board: mounted anchored above the prompt (`overlay: false`),
-  // like native `/model`, with one trailing separator row — not a floating overlay.
-  // Type-to-filter is wired via FilterableList: `tui.requestRender`
-  // repaints after each keystroke, and the pi Theme dims the `filter: …` line.
-  return ctx.ui.custom<string | undefined>(
-    (tui, theme, _keybindings, done) =>
-      boardWithSeparator(
-        createPicker(
-          items,
-          activeIndex,
-          getSelectListTheme(),
-          () => {
-            tui.requestRender();
-          },
-          (text) => theme.fg("dim", text),
-          done,
-        ),
+  // Centered-overlay board (T-346): a titled frame floating over the
+  // transcript. Type-to-filter is wired via FilterableList; the host TUI
+  // already repaints after every `handleInput` dispatch, so the
+  // `requestRender` callback is a no-op here (nothing to force). The dim
+  // `filter: …` line reads `ctx.ui.theme` directly — the live theme at
+  // command-handler scope (the same seam `/agents` uses).
+  return mountBoard<string | undefined>(
+    ctx,
+    (done) =>
+      createPicker(
+        items,
+        activeIndex,
+        getSelectListTheme(),
+        () => {},
+        (text) => ctx.ui.theme.fg("dim", text),
+        done,
       ),
-    { overlay: false },
+    { height: "centered", title, legend: () => [PICKER_HINT] },
   );
 }
 
@@ -465,7 +468,7 @@ async function runPicker(ctx: ExtensionCommandContext): Promise<void> {
       description: pinned !== undefined && pinned !== "" ? `→ ${pinned}` : "(auto)",
     };
   });
-  const modelId = await pick(ctx, modelItems, 0);
+  const modelId = await pick(ctx, modelItems, 0, "provider: pick a model");
   if (modelId === undefined || modelId === "") return;
 
   const providers = await fetchProviders();
@@ -486,7 +489,7 @@ async function runPicker(ctx: ExtensionCommandContext): Promise<void> {
     })),
   ];
   const activeIndex = current === undefined ? 0 : Math.max(0, providers.indexOf(current) + 1);
-  const chosen = await pick(ctx, providerItems, activeIndex);
+  const chosen = await pick(ctx, providerItems, activeIndex, `provider: ${modelId}`);
   if (chosen === undefined) return; // Esc — leave the pin untouched
   const slug = chosen === CLEAR_PIN ? undefined : chosen;
   setPin(ctx.cwd, modelId, slug, warn);
