@@ -61,6 +61,7 @@ import { join } from "node:path";
 import {
   assistantUsageMessage,
   boardWithSeparator,
+  boundTheme,
   clampLines,
   sessionCost,
   sessionTotals,
@@ -1249,7 +1250,7 @@ export function register(pi: ExtensionAPI, getDeps: GetDeps): void {
             report,
             getSelectListTheme(),
             // Lazily closed over so list-only views never touch the theme.
-            (color, text) => theme.fg(color, text),
+            boundTheme(theme).fg,
             done,
           ),
         ),
