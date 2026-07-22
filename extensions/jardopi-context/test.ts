@@ -19,7 +19,7 @@ import contextExtension, {
 } from "./index.ts";
 import { carvePrompt, type PromptOptionsSlice, type ToolSlice } from "./measure.ts";
 import { buildUsageMap, classifyUsage, type UsageSnapshot } from "./usage.ts";
-import { createUsageView, usageHeaderLine } from "./view.ts";
+import { createUsageView, type HintRef, usageHeaderLine } from "./view.ts";
 
 /** anthropic turns bill $0 (subscription); everything else is API-billed. */
 function isAnthropicOAuth(provider: string): boolean {
@@ -490,6 +490,35 @@ describe("jardopi-context board (Convention A)", () => {
     expect(second).toContain(BOARD_HINT);
     expect(closed).toBe(0);
   });
+
+  it("framed (hint ref) routes the per-view legend to the footer, not inline", () => {
+    const hint: HintRef = { text: "" };
+    const board = createContextBoard(
+      "composition",
+      report,
+      FAKE_LIST_THEME,
+      FAKE_FG,
+      () => {},
+      hint,
+    );
+    // composition render feeds the ref its legend and drops the inline row
+    const comp = board.render(80).join("\n");
+    expect(hint.text).toBe("↑↓ move · enter preview · v cycle view · esc close");
+    expect(comp).not.toContain("v cycle view · esc close");
+    // cycling to a list view swaps the footer legend to the board hint
+    board.handleInput?.("v");
+    const spend = board.render(80).join("\n");
+    expect(hint.text).toBe(BOARD_HINT);
+    expect(spend).not.toContain(BOARD_HINT);
+  });
+
+  it("composition lays the map and legend side-by-side in a wide frame", () => {
+    const board = createContextBoard("composition", report, FAKE_LIST_THEME, FAKE_FG, () => {});
+    const rows = board.render(90);
+    // a body row carries map cells on the left and a dotted-leader label on the right
+    const sideBySide = rows.find((r) => /[█▓▒░]/.test(r) && /\.{3,}/.test(r));
+    expect(sideBySide).toBeDefined();
+  });
 });
 
 describe("jardopi-context extension wiring", () => {
@@ -592,18 +621,26 @@ describe("jardopi-context extension wiring", () => {
     expect(bad.details).toBeUndefined();
   });
 
-  it("bare /context mounts an overlay:false board; /context spend selects view b", async () => {
+  it("bare /context mounts a centered overlay board; /context spend selects view b", async () => {
     initTheme(); // the factory calls getSelectListTheme() internally
     const harness = createHarness();
     await harness.load((pi) => register(pi, () => fixtureDeps()));
     const command = harness.commands.get("context");
     expect(command).toBeDefined();
 
+    // Identity theme so the framed card paints headless.
+    const fakeTheme = {
+      fg: (_c: unknown, t: string): string => t,
+      bg: (_r: unknown, t: string): string => t,
+      bold: (t: string): string => t,
+    };
     const captured: Array<{ factory: unknown; options: unknown }> = [];
     const fakeCtx = {
       mode: "tui",
       hasUI: true,
+      cwd: CWD,
       ui: {
+        theme: fakeTheme,
         custom: (factory: unknown, options: unknown): Promise<undefined> => {
           captured.push({ factory, options });
           return Promise.resolve(undefined);
@@ -614,7 +651,13 @@ describe("jardopi-context extension wiring", () => {
 
     await command?.handler("spend", fakeCtx);
     expect(captured).toHaveLength(1);
-    expect(captured[0]?.options).toEqual({ overlay: false });
+    // mountBoard height:"centered" → a floating overlay anchored at center.
+    const options = captured[0]?.options as {
+      overlay: boolean;
+      overlayOptions?: { anchor?: string };
+    };
+    expect(options.overlay).toBe(true);
+    expect(options.overlayOptions?.anchor).toBe("center");
 
     const factory = captured[0]?.factory as (
       tui: unknown,
@@ -622,9 +665,11 @@ describe("jardopi-context extension wiring", () => {
       keybindings: unknown,
       done: (r: unknown) => void,
     ) => { render: (w: number) => string[] };
-    const board = factory(undefined, undefined, undefined, () => {});
-    // fast-path arg jumped straight to the spend view
-    expect(board.render(80).join("\n")).toContain("spend ranking");
+    const board = factory(undefined, fakeTheme, undefined, () => {});
+    const rendered = board.render(80).join("\n");
+    // fast-path arg jumped straight to the spend view, inside the titled frame
+    expect(rendered).toContain("spend ranking");
+    expect(rendered).toContain("tokens"); // frame title on the top rule
   });
 
   it("non-TUI /tokens notifies a text report covering every section", async () => {

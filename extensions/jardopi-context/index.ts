@@ -60,9 +60,9 @@ import { statSync } from "node:fs";
 import { join } from "node:path";
 import {
   assistantUsageMessage,
-  boardWithSeparator,
   boundTheme,
   clampLines,
+  mountBoard,
   sessionCost,
   sessionTotals,
   type SessionTotals,
@@ -75,7 +75,13 @@ import {
   type ToolSlice,
 } from "./measure.ts";
 import { classifyUsage, fmtTokens, mcpServerOf, type UsageSnapshot } from "./usage.ts";
-import { createUsageView, type Fg, renderUsageLines, usageHeaderLine } from "./view.ts";
+import {
+  createUsageView,
+  type Fg,
+  type HintRef,
+  renderUsageLines,
+  usageHeaderLine,
+} from "./view.ts";
 
 // Historically part of this module's surface; now owned by usage.ts.
 export { fmtPercent, fmtTokens, mcpServerOf } from "./usage.ts";
@@ -938,11 +944,16 @@ export function createContextBoard(
   listTheme: SelectListTheme,
   fg: Fg,
   done: () => void,
+  hint?: HintRef,
 ): Component {
   let view: ContextView = initialView;
   const build = (): Component => {
     if (view === "composition") {
-      return createUsageView({ snapshot: report.usage, fg, done });
+      return createUsageView(
+        hint !== undefined
+          ? { snapshot: report.usage, fg, done, hint }
+          : { snapshot: report.usage, fg, done },
+      );
     }
     const list = new SelectList(viewRows(view, report), BOARD_MAX_VISIBLE, listTheme, BOARD_LAYOUT);
     list.onSelect = (): void => {
@@ -957,7 +968,14 @@ export function createContextBoard(
   return {
     render(width: number): string[] {
       if (view === "composition") return inner.render(width);
-      return clampLines([...boardHeader(view, report), ...inner.render(width), BOARD_HINT], width);
+      const head = boardHeader(view, report);
+      const body = inner.render(width);
+      // Framed: the legend goes to the frame footer; standalone: inline it.
+      if (hint !== undefined) {
+        hint.text = BOARD_HINT;
+        return clampLines([...head, ...body], width);
+      }
+      return clampLines([...head, ...body, BOARD_HINT], width);
     },
     handleInput(data: string): void {
       if (data === "v" || data === "\t") {
@@ -1242,19 +1260,23 @@ export function register(pi: ExtensionAPI, getDeps: GetDeps): void {
       return;
     }
 
-    await ctx.ui.custom<void>(
-      (_tui, theme, _keybindings, done) =>
-        boardWithSeparator(
-          createContextBoard(
-            view,
-            report,
-            getSelectListTheme(),
-            // Lazily closed over so list-only views never touch the theme.
-            boundTheme(theme).fg,
-            done,
-          ),
+    // Centered floating card (T-346): the wide frame lets the composition view
+    // lay its map + dotted-leader legend out side-by-side. The frame draws the
+    // title on its top rule and the per-view legend on its bottom rule, fed the
+    // live hint via the shared ref the board updates on each render.
+    const hint: HintRef = { text: BOARD_HINT };
+    await mountBoard<void>(
+      ctx,
+      (done) =>
+        createContextBoard(
+          view,
+          report,
+          getSelectListTheme(),
+          boundTheme(ctx.ui.theme).fg,
+          () => done(),
+          hint,
         ),
-      { overlay: false },
+      { height: "centered", title: "tokens", legend: () => [hint.text] },
     );
   };
 
