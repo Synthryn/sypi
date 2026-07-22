@@ -2134,8 +2134,9 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
   // from /agents, which picks roster DEFS). Lists the agents active when it
   // opens, tails each one's activity from its own JSON stream, and aborts a
   // running one with `x`.
-  // the live agent monitor opens on a keybind (alt+a), not a typed
-  // command. Glance at the belowEditor widget, press alt+a to arrow through every
+  // the live agent monitor opens on a keybind (alt+a) or the `/subagents`
+  // command (the non-chord, mobile-reachable path — both hit `openAgentMonitor`).
+  // Glance at the belowEditor widget, press alt+a to arrow through every
   // agent this session (running AND finished — including runs a merge/prune
   // already cleared, kept in the session history log) and read any one's full
   // output in a scrollable pane (enter). `x` aborts a runaway; `m`/`p` merge or
@@ -2191,6 +2192,16 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
     description:
       "Subagent monitor: read output · merge/prune finished (↑↓ select · enter open · x abort · m merge · p prune)",
     handler: openAgentMonitor,
+  });
+  // Non-chord path to the same monitor: `alt+a` needs an accessory bar on
+  // mobile, so `/subagents` reaches the identical board by a typed command.
+  // Both stay live; the command just delegates to `openAgentMonitor`.
+  pi.registerCommand("subagents", {
+    description:
+      "Subagent monitor: read output · merge/prune finished (↑↓ select · enter open · x abort · m merge · p prune)",
+    handler: async (_args, ctx) => {
+      await openAgentMonitor(ctx);
+    },
   });
 
   // /ultracode session orchestration toggle (directive injection + reset).

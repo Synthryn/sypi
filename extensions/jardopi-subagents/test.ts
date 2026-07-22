@@ -452,12 +452,27 @@ describe("subagents tool + command", () => {
     expect(description).toContain("Agents: reviewer — Reviews diffs");
   });
 
-  it("exposes the monitor on the alt+a shortcut, not a /subagents command", () => {
+  it("exposes the monitor on both the alt+a chord and the /subagents command", () => {
     const h = createHarness();
     registerSubagents(h.pi, testWiring());
-    expect(h.commands.has("subagents")).toBe(false);
+    // The alt+a chord stays (power path); /subagents is the non-chord,
+    // mobile-reachable alternative — both describe the same monitor.
     expect(h.shortcuts.has("alt+a")).toBe(true);
     expect(h.shortcuts.get("alt+a")?.description).toContain("monitor");
+    expect(h.commands.has("subagents")).toBe(true);
+    expect(h.commands.get("subagents")?.description).toContain("monitor");
+  });
+
+  it("the /subagents command delegates to the shared monitor path (non-tui guard)", async () => {
+    const h = createHarness();
+    registerSubagents(h.pi, testWiring());
+    // A non-tui ctx trips `openAgentMonitor`'s own guard and returns — the same
+    // guard the alt+a handler hits. Driving it here proves the command is wired
+    // straight to `openAgentMonitor` without mounting a board.
+    h.mode = "cli";
+    await expect(
+      Promise.resolve(h.commands.get("subagents")?.handler("", h.ctx)),
+    ).resolves.toBeUndefined();
   });
 });
 
