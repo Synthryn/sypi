@@ -3401,6 +3401,17 @@ describe("subagents /agents picker", () => {
     expect(picker.render(80).at(-1)).toBe(PICKER_HINT);
   });
 
+  it("drops the inline hint when framed — the centered frame owns the footer (T-346)", () => {
+    const items: SelectItem[] = [{ value: "reviewer", label: "reviewer", description: "d" }];
+    const details = new Map<string, readonly string[]>([["reviewer", ["--sep--", "model REV"]]]);
+    const picker = createAgentPicker(items, FAKE_LIST_THEME, () => {}, details, true);
+    const lines = picker.render(80);
+    // The settings block still renders inside the frame body...
+    expect(lines).toContain("model REV");
+    // ...but the picker no longer repeats the legend (the frame draws it).
+    expect(lines).not.toContain(PICKER_HINT);
+  });
+
   it("agentSource classifies built-in roles, user names, and project overrides", () => {
     const h = createHarness();
     expect(agentSource(h.cwd, "reviewer")).toBe("built-in"); // a roster role id

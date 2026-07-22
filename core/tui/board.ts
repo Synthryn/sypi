@@ -21,11 +21,15 @@ import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { getSelectListTheme } from "@earendil-works/pi-coding-agent";
 import type {
   Component,
+  OverlayOptions,
   SelectItem,
   SelectListLayoutOptions,
   SelectListTheme,
+  SizeValue,
 } from "@earendil-works/pi-tui";
 import { SelectList } from "@earendil-works/pi-tui";
+import type { Fg } from "../card.ts";
+import { card } from "./card.ts";
 import type { LineBuilder } from "./layout.ts";
 import {
   installBoardMouse,
@@ -33,6 +37,7 @@ import {
   type MouseTerminal,
   type TerminalInputRegistrar,
 } from "./mouse.ts";
+import { boundTheme, span } from "./span.ts";
 
 /** A mounted Convention-A board — a component with Pi's optional dispose hook. */
 export type Board = Component & { dispose?: () => void };
@@ -94,22 +99,32 @@ function markClosed(token: symbol): void {
   for (const listener of listeners) listener("close", count);
 }
 
-/** Anchored above the prompt (default) or full-height (the T-341 mouse seam). */
-export type BoardHeight = "anchored" | "full";
+/**
+ * Where a board sits: `"anchored"` above the prompt (default), `"full"`
+ * full-height (the T-341 mouse seam), or `"centered"` — a floating framed card
+ * over the undisturbed transcript (T-346), for transient editing surfaces.
+ */
+export type BoardHeight = "anchored" | "full" | "centered";
 
 export interface BoardOptions {
   /**
-   * An optional key-legend row (`↑↓ move · ⏎ pick · esc cancel`), rendered by
-   * the board below the content. Pass a builder so the legend fits the width;
-   * paint it with the caller's theme before handing it over.
+   * An optional key-legend row (`↑↓ move · ⏎ pick · esc cancel`). Anchored/full
+   * boards render it below the content painted by the caller; a `"centered"`
+   * board draws it (plain, painted dim by the frame) on the frame's bottom rule
+   * as the footer legend — so pass plain text there, not a pre-painted line.
    */
   readonly legend?: LineBuilder;
   /**
    * Anchored boards sit above the prompt and get the trailing separator row so
-   * they don't butt the statusline. `"full"` is reserved for the full-height
-   * variant (T-341 mouse support) and owns its own bottom edge — no separator.
+   * they don't butt the statusline. `"full"` and `"centered"` own their own
+   * bottom edge — no separator.
    */
   readonly height?: BoardHeight;
+  /**
+   * Title shown on the top rule of a `"centered"` board's frame. Ignored by
+   * anchored/full boards (which have no frame of their own).
+   */
+  readonly title?: string;
 }
 
 /**
@@ -122,7 +137,7 @@ export interface BoardOptions {
 export function boardWithSeparator(inner: Component, options: BoardOptions = {}): Board {
   const token = Symbol("jardopi-board");
   markOpen(token);
-  const anchored = (options.height ?? "anchored") !== "full";
+  const anchored = (options.height ?? "anchored") === "anchored";
   const legend = options.legend;
   const wrapper: Board = {
     render: (width: number): string[] => [
@@ -150,15 +165,18 @@ export function boardWithSeparator(inner: Component, options: BoardOptions = {})
 /**
  * Mount a board through the Convention-A anchored-mount handshake: build the
  * inner component (wired to `done`), wrap it in the board chrome, and resolve
- * whatever `done` reports. The one place `ctx.ui.custom(..., { overlay: false })`
- * is called for a board — every picker and board flow funnels through here.
+ * whatever `done` reports. `"anchored"`/`"full"` mount in place of the editor
+ * via `ctx.ui.custom(..., { overlay: false })`; `"centered"` floats a framed
+ * card over the transcript (feature-detected — see {@link mountCentered}).
  */
 export function mountBoard<T>(
   ctx: Pick<ExtensionContext, "ui">,
   build: (done: (result: T) => void) => Component,
   options: BoardOptions = {},
 ): Promise<T> {
-  const full = (options.height ?? "anchored") === "full";
+  const height = options.height ?? "anchored";
+  if (height === "centered") return mountCentered(ctx, build, options);
+  const full = height === "full";
   return ctx.ui.custom<T>(
     (tui, _theme, _keybindings, done) => {
       const inner = build(done);
@@ -168,6 +186,121 @@ export function mountBoard<T>(
     },
     { overlay: false },
   );
+}
+
+/** Centered-overlay sizing: a comfortable modal, capped so it never sprawls wide. */
+const CENTERED_WIDTH_CAP = 90;
+const CENTERED_WIDTH_FRACTION = 0.7;
+const CENTERED_MIN_WIDTH = 40;
+const CENTERED_MAX_HEIGHT: SizeValue = "80%";
+/** Extra left inset inside the frame body, for generous internal padding. */
+const CENTERED_BODY_PAD = 2;
+
+/**
+ * Sizing for the centered overlay: `70%` of the terminal width, capped at
+ * {@link CENTERED_WIDTH_CAP} so it stays a modal on wide terminals and floored
+ * at {@link CENTERED_MIN_WIDTH} so it stays usable. Falls back to a `"70%"`
+ * percentage when the column count is unknown (the host clamps it either way).
+ */
+function centeredOverlayOptions(): OverlayOptions {
+  const cols = process.stdout.columns;
+  const width: SizeValue =
+    typeof cols === "number" && cols > 0
+      ? Math.max(
+          CENTERED_MIN_WIDTH,
+          Math.min(CENTERED_WIDTH_CAP, Math.floor(cols * CENTERED_WIDTH_FRACTION)),
+        )
+      : "70%";
+  return { anchor: "center", width, maxHeight: CENTERED_MAX_HEIGHT };
+}
+
+/**
+ * Mount a board as a centered floating card (T-346). The host's overlay support
+ * is **feature-detected**: our vendored `@earendil-works/pi-coding-agent` types
+ * declare `custom`'s `overlayOptions` (`anchor`/`width`/`maxHeight`), and the
+ * interactive host routes them through `TUI.showOverlay`. On a host too old to
+ * support it (Pi version drift), the overlay mount rejects — we catch that,
+ * surface a one-line diagnostic, and fall back to the anchored in-editor mount
+ * so the board still works. It never crashes.
+ */
+async function mountCentered<T>(
+  ctx: Pick<ExtensionContext, "ui">,
+  build: (done: (result: T) => void) => Component,
+  options: BoardOptions,
+): Promise<T> {
+  try {
+    return await ctx.ui.custom<T>(
+      (_tui, theme, _keybindings, done) => {
+        const inner = build(done);
+        const framed = framedBoard(inner, {
+          title: options.title ?? "",
+          legend: options.legend,
+          fg: boundTheme(theme).fg,
+        });
+        return boardWithSeparator(framed, { height: "centered" });
+      },
+      { overlay: true, overlayOptions: centeredOverlayOptions() },
+    );
+  } catch {
+    // Host without centered-overlay support (Pi version drift): degrade to the
+    // anchored in-editor mount so the board still works — never crash.
+    ctx.ui.notify("board: centered overlay unsupported — using anchored layout", "warning");
+    return ctx.ui.custom<T>(
+      (_tui, _theme, _keybindings, done) =>
+        boardWithSeparator(build(done), { ...options, height: "anchored" }),
+      { overlay: false },
+    );
+  }
+}
+
+/** The centered frame's build inputs — the title, footer legend, and painter. */
+interface FramedBoardSpec {
+  readonly title: string;
+  readonly legend: LineBuilder | undefined;
+  readonly fg: Fg;
+}
+
+/**
+ * Wrap a board's inner component in a polished centered-overlay frame (T-346): a
+ * titled {@link card} with generous internal padding (a blank row above and
+ * below, a {@link CENTERED_BODY_PAD}-column left inset) and the key legend on
+ * the bottom rule as the footer. The inner component renders into the padded
+ * body; `handleInput`/`invalidate`/`dispose` forward to it unchanged so keyboard
+ * nav and cleanup behave exactly as they do anchored. The `card` borders auto-fit
+ * every width and floor at pathological widths, so the frame can never wrap.
+ */
+function framedBoard(inner: Component, spec: FramedBoardSpec): Board {
+  const { title, legend, fg } = spec;
+  const wrapper: Board = {
+    render: (width: number): string[] => {
+      const frameInner = Math.max(1, width - 4); // between "│ " and " │"
+      const contentWidth = Math.max(1, frameInner - CENTERED_BODY_PAD);
+      const lead = " ".repeat(CENTERED_BODY_PAD);
+      const bodyLines = inner.render(contentWidth).map((line) => lead + line);
+      const legendText = legend?.(frameInner)[0];
+      return card({
+        title: span("accent", title),
+        body: ["", ...bodyLines, ""],
+        fg,
+        ...(legendText !== undefined && legendText !== "" ? { hint: legendText } : {}),
+      })(width);
+    },
+    invalidate: (): void => {
+      inner.invalidate();
+    },
+  };
+  if (inner.handleInput !== undefined) {
+    wrapper.handleInput = (data: string): void => {
+      inner.handleInput?.(data);
+    };
+  }
+  const innerDispose = (inner as Board).dispose;
+  if (innerDispose !== undefined) {
+    wrapper.dispose = (): void => {
+      innerDispose.call(inner);
+    };
+  }
+  return wrapper;
 }
 
 /** Pull `tui.terminal` (the write surface) if the host exposes it (drift-safe). */
