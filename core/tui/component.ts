@@ -1,5 +1,5 @@
 /**
- * jardopi-core/tui/component — the width-safe component boundary (T-335).
+ * jardopi-core/tui/component — the width-safe component boundary.
  *
  * `tuiComponent` is the one mount point for custom TUI surfaces: it wraps a
  * `LineBuilder` in a pi-tui `Component` that (1) clamps every emitted line at

@@ -1,6 +1,6 @@
 /**
  * jardopi-mysql/render — compact bordered card for the `mysql` tool, on the
- * core UI kit's shared `frameCard`/`linesComponent`/`EXPAND_HINT` (T-330) —
+ * core UI kit's shared `frameCard`/`linesComponent`/`EXPAND_HINT` —
  * the same omp-style frame the built-in tools render.
  *
  *   ╭─ <glyph> mysql query  ok  dev-cdphp · SELECT … → 42 rows ──╮

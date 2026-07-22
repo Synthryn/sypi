@@ -272,7 +272,7 @@ export function buildAnthropicOAuthStream(
         const system = buildAnthropicSystemPrompt(context.systemPrompt, isOAuth, rewriteMode);
         if (system !== undefined) {
           params.system = system;
-          // T-311: env-gated debug dump of the exact system variant sent to the
+          // Env-gated debug dump of the exact system variant sent to the
           // Anthropic API (OAuth-shaped when isOAuth). No-op when unset.
           dumpPrompt(
             `anthropic ${isOAuth ? "oauth" : "api"} model=${model.id}`,

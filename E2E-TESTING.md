@@ -76,7 +76,7 @@ Work top to bottom. Each item is one action (**Do:**) and the observable to look
   ```
   Paste: What project rules or instructions are you currently operating under? List them.
   ```
-- [ ] **CLAUDE / GEMINI / CODEX picked up** — Do: add `CLAUDE.md`, `GEMINI.md`, `CODEX.md` each with a distinctive line, start a new session, then ask. Expect: all present files are merged into the injected rules, nearest-last, deduped so each rides once. (See known-limitations re exact-mirror dedup, T-267.)
+- [ ] **CLAUDE / GEMINI / CODEX picked up** — Do: add `CLAUDE.md`, `GEMINI.md`, `CODEX.md` each with a distinctive line, start a new session, then ask. Expect: all present files are merged into the injected rules, nearest-last, deduped so each rides once. (See known-limitations re exact-mirror dedup.)
   ```
   Paste: List every project rule you can see and tell me which file each one came from.
   ```
@@ -120,7 +120,7 @@ Work top to bottom. Each item is one action (**Do:**) and the observable to look
   ```
   Paste: Grep this repo for the string "registerTool" and tell me the per-file match counts.
   ```
-- [ ] **ANSI/CR scrub on non-rtk output** — Do: have the agent run a `NORTK `-prefixed or piped command emitting ANSI colour / carriage returns. Expect: the escape/`\r` noise is stripped from the model-facing result. (File-skeleton/signature-outline pruning is T-214, deferred — do not expect it here.)
+- [ ] **ANSI/CR scrub on non-rtk output** — Do: have the agent run a `NORTK `-prefixed or piped command emitting ANSI colour / carriage returns. Expect: the escape/`\r` noise is stripped from the model-facing result. (File-skeleton/signature-outline pruning is deferred — do not expect it here.)
   ```
   Paste: Run this in bash: NORTK printf '\x1b[31mred\x1b[0m\rlast-line\n'
   ```
@@ -185,7 +185,7 @@ Work top to bottom. Each item is one action (**Do:**) and the observable to look
   ```
   Paste: Using code_intel, run op:pull-diagnostics on a .ts file, op:symbols with a fuzzy project-wide query, and op:inlay-hints for a small range. Show me each result.
   ```
-- [ ] **Dynamic non-TS server** — Do: open a Python (or Rust/Go) file and run a `code_intel` op on it (set `JARDOPI_PY_LSP` if needed). Expect: its own server attaches on demand, one process per server key; a missing server returns an install hint, not a crash. **Needs: a language server for the target language.** (See known-limitations re crashed-server eviction, T-267.)
+- [ ] **Dynamic non-TS server** — Do: open a Python (or Rust/Go) file and run a `code_intel` op on it (set `JARDOPI_PY_LSP` if needed). Expect: its own server attaches on demand, one process per server key; a missing server returns an install hint, not a crash. **Needs: a language server for the target language.** (See known-limitations re crashed-server eviction.)
   ```
   Paste: Open a Python file (create /tmp/e2e.py with a small function if none exists) and run code_intel op:hover on a symbol in it. Tell me whether its language server attached or returned an install hint.
   ```
@@ -483,7 +483,7 @@ Work top to bottom. Each item is one action (**Do:**) and the observable to look
 
 ### 1.7 Reliability backstops
 
-#### Core internals (jardopi-core, T-202 / T-217 / T-258)
+#### Core internals (jardopi-core)
 
 - [ ] **Corrupt state surfaces, never silently resets** — Do: with `pi` closed, write junk into a jardopi state file (`printf '{bad json' > ~/.pi/agent/jardopi/effort.json`), start `pi`. Expect: exactly one notify `state file ... unreadable - reset to default`, and effort falls back to the profile default (not a silent wipe).
 - [ ] **Atomic write / no-clobber** — Do: run two quick `/effort <level>` changes back-to-back, then reopen `~/.pi/agent/jardopi/effort.json`. Expect: valid JSON every time, never a truncated/half-written blob (the cross-process test in `test/core/state.test.ts` covers the race).
@@ -535,7 +535,7 @@ Work top to bottom. Each item is one action (**Do:**) and the observable to look
 
 #### jardopi-rtk
 
-- [ ] **Missing binary -> raw run + one-time notice** — Do: with `pi` closed, rename rtk (`mv "$(which rtk)" "$(which rtk).bak"`), start a fresh `pi`, then have the agent run a command (restore the binary after). Expect: the command runs raw (correct output) and a single "rtk unavailable" notice appears — not an ENOENT failure on every call. (Probe is once-at-init; see known-limitations re mid-session ENOENT, T-267.)
+- [ ] **Missing binary -> raw run + one-time notice** — Do: with `pi` closed, rename rtk (`mv "$(which rtk)" "$(which rtk).bak"`), start a fresh `pi`, then have the agent run a command (restore the binary after). Expect: the command runs raw (correct output) and a single "rtk unavailable" notice appears — not an ENOENT failure on every call. (Probe is once-at-init; see known-limitations re mid-session ENOENT.)
   ```
   Paste: Run ls in this directory and show me the output.
   ```
@@ -626,7 +626,7 @@ Work top to bottom. Each item is one action (**Do:**) and the observable to look
   ```
   Paste: Using the agent tool, spawn a worktree subagent (op:spawn, worktree:true) that makes a one-line edit to a file. When it finishes, merge it with op:merge and confirm node_modules still resolves afterward.
   ```
-- [ ] **Child asks instead of guessing** — Do: give a delegating agent a genuinely ambiguous subtask. Expect: the child routes a clarifying question up to the parent (over the T-105 channel) instead of assuming; the answer flows back down. If the channel is unavailable it fails closed (no fabricated guess).
+- [ ] **Child asks instead of guessing** — Do: give a delegating agent a genuinely ambiguous subtask. Expect: the child routes a clarifying question up to the parent (over the child↔parent channel) instead of assuming; the answer flows back down. If the channel is unavailable it fails closed (no fabricated guess).
   ```
   Paste: Using the agent tool, delegate this deliberately ambiguous subtask to a subagent: "Fix the thing in the config." Leave it underspecified on purpose.
   ```
@@ -702,7 +702,7 @@ Work top to bottom. Each item is one action (**Do:**) and the observable to look
   ```
   Paste: Using the mysql tool, run op:explain on a SELECT against <table>, then op:explainAnalyze on the same query, and show me both cost trees.
   ```
-- [ ] **Cost-budget gate** — Do: set `"costBudgetRows": 10000` in `~/.pi/agent/jardopi/mysql.json`, then have the agent run a full-table-scan SELECT over a big table. Expect: a pre-flight `EXPLAIN` refuses it before running, unless the call passes `acceptCost:true`. Absent/`0` = no pre-flight (default). (See known-limitations re join-product estimate, T-267.)
+- [ ] **Cost-budget gate** — Do: set `"costBudgetRows": 10000` in `~/.pi/agent/jardopi/mysql.json`, then have the agent run a full-table-scan SELECT over a big table. Expect: a pre-flight `EXPLAIN` refuses it before running, unless the call passes `acceptCost:true`. Absent/`0` = no pre-flight (default). (See known-limitations re join-product estimate.)
   ```
   Paste: Using mysql op:query, run a full-table-scan SELECT over a large table and show me what happens.
   ```
@@ -834,7 +834,7 @@ Work top to bottom. Each item is one action (**Do:**) and the observable to look
 
 - [ ] **debug — single flat DAP session only.** vscode-js-debug's multi-session child topology isn't driven; if the default adapter doesn't stop as expected, point `JARDOPI_JS_DEBUG` at a flat/single-session adapter (works cleanly with those and with debugpy). Missing adapter returning an isError is by design.
 - [ ] **netpeek — live-browser path unverified.** The whole flow is tested against an in-memory fake; the real CDP-over-`:9222` attach hasn't been exercised end-to-end. Pre-Node-22 hosts without a global `WebSocket` intentionally degrade to a "use `op:har`" error. Use the HAR path if live attach misbehaves.
-- [ ] **verify diagnostics-on-edit — pre-existing errors on a file's FIRST edit.** The hook fires post-edit with no pre-edit baseline, so the first edit to a file can surface pre-existing errors as "new" (T-267 follow-up: seed a read-time baseline). Default-off anyway.
+- [ ] **verify diagnostics-on-edit — pre-existing errors on a file's FIRST edit.** The hook fires post-edit with no pre-edit baseline, so the first edit to a file can surface pre-existing errors as "new" (follow-up: seed a read-time baseline). Default-off anyway.
 - [ ] **mysql — cost gate join-product + explainAnalyze preflight.** `op:explainAnalyze` skips the cost-budget pre-flight, and the gate uses the largest single-step `maxRows`, so a join product (e.g. 1000x1000) can slip a 10k budget. Not a security gap (still read-only).
 - [ ] **caveman — two prose edge gaps.** Bare hyphen tokens whose leading segment is a caveman word can get mangled, and 4-space-indented markdown code blocks aren't masked (only fenced/backtick are). Off by default.
 - [ ] **code-intel — crashed server not evicted.** A language server that inits then crashes stays in the client map; later ops on it can hang for the session. Restart the session to recover.

@@ -1,5 +1,5 @@
 /**
- * jardopi-skills/install — the skill importer + GitHub search (T-309, T-331).
+ * jardopi-skills/install — the skill importer + GitHub search.
  *
  * Skills follow the agent-skills standard (a `SKILL.md` with YAML frontmatter,
  * the same format Claude Code / Codex read), so importing one is mostly a

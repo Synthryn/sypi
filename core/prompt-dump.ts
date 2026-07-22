@@ -1,6 +1,6 @@
 /**
  * jardopi-core/prompt-dump — env-gated debug dump of the exact composed system
- * prompt (T-311). Off by default: a single env read and nothing else when
+ * prompt. Off by default: a single env read and nothing else when
  * JARDOPI_DUMP_PROMPT is unset, so it costs nothing on the hot path.
  *
  * When set, each composed prompt is appended (with a labeled, timestamped

@@ -1,5 +1,5 @@
 /**
- * jardopi-toolresult/fts — retrieval-based overflow index (T-323).
+ * jardopi-toolresult/fts — retrieval-based overflow index.
  *
  * A genuinely huge tool result is blind-truncated only as a last resort. Above a
  * size threshold its full text is ALSO indexed line-by-line into a SQLite FTS5
@@ -15,7 +15,7 @@
  *
  * Everything fails OPEN to the deterministic truncation: if the DB can't open or a
  * query errors, the caller falls back to the head+tail it already produced. This
- * is also the seam T-294's review-diff feed will index into later — it only needs
+ * is also the seam a future review-diff feed will index into later — it only needs
  * `indexOriginal` + the search/get surface, no checkpoint wiring here.
  */
 import { DatabaseSync } from "node:sqlite";

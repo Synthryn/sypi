@@ -1,7 +1,7 @@
 /**
  * jardopi-core/tui/wrap — column-aware, span-aware word wrap (primitives tier).
  *
- * Promoted out of `keyvalue.ts` (T-345) so every surface that wraps styled text
+ * Promoted out of `keyvalue.ts` so every surface that wraps styled text
  * — key/value values, progress details, preview panes — shares one wrapper
  * instead of re-deriving word-break + repaint logic. Each run is split on
  * whitespace and its fragments repainted with the run's role, so a colour is

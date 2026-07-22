@@ -90,7 +90,7 @@ the extension is dependency-free.
 Every command that surfaces persistent, standing state opens a **board** on Enter
 (Jarod approved 2026-07-21): a titled card mounted as a **centered overlay** floating
 over the dimmed transcript, via `mountBoard(ctx, build, { height: "centered", title })`
-(`core/tui/board.ts`, T-346) - `ctx.ui.custom(factory, { overlay: true, overlayOptions })`
+(`core/tui/board.ts`) - `ctx.ui.custom(factory, { overlay: true, overlayOptions })`
 under the hood, feature-detected with a graceful fallback to the old anchored mount on
 a host too old to support overlays. Rows drill in; edits act in place. Because the
 centered frame is wider than the old anchored strip, a board's content should be
@@ -101,15 +101,15 @@ word-wrapped into a narrow single column.
 pickers, editors, selection, settings, `/tokens`, `/profile`, etc.), `"anchored"` (the
 old `SelectList` mounted in place of the editor via
 `ctx.ui.custom(factory, { overlay: false })` - the same code path Pi's own `/model`
-picker uses), and `"full"` (full-height, screen-owning, the T-341 mouse seam).
+picker uses), and `"full"` (full-height, screen-owning, the mouse seam).
 **Exclusions stay anchored/pinned, not centered:** surfaces that must stay visible
 _while work streams_, not a one-shot standing-state board - the subagent progress
 widget (`setWidget` belowEditor), the statusline footer/header, the live `/subagents`
 monitor, and any task/progress bar pinned to chat. A floating overlay would cover the
 transcript mid-stream, which these surfaces must never do.
 
-Mouse: full-height boards carry mouse support (wheel scroll, hover, click-select,
-T-341); centered boards are **keyboard-first** - no mouse routing, since the
+Mouse: full-height boards carry mouse support (wheel scroll, hover, click-select);
+centered boards are **keyboard-first** - no mouse routing, since the
 transcript behind them stays addressable and a modal card has no need for it.
 
 Two other UI kinds are deliberately **not** boards and should not be confused with
@@ -117,7 +117,7 @@ one: **fast-path** (a single action on Enter, no picker - e.g. `/goal`) and
 **dialog** (a transient native `select`/`input` or a floating form - e.g. `/ask` and
 inline confirmations).
 
-## UI kit (T-330) - one way to display information and selections
+## UI kit - one way to display information and selections
 
 Every extension displays information and selections the **exact same way**, through
 the shared core UI kit; a local reimplementation of any kit surface is banned (L1:

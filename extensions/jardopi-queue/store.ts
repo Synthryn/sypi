@@ -3,12 +3,12 @@
  * armed-flag migration.
  *
  * The type-while-working queue INTERCEPTS interactive input, so it is opt-in and
- * default-off. Since T-303 the armed flag is a per-profile setting
+ * default-off. The armed flag is a per-profile setting
  * (`queue.enabled`), toggled by `/q on|off` — no separate state file. The
  * in-flight lane contents are session-scoped and stay in memory — a queued
  * thought is not worth persisting across a restart.
  *
- * Migration: before T-303 the flag was persisted at `jardopi/queue/state.json`.
+ * Migration: the flag used to be persisted at `jardopi/queue/state.json`.
  * That file is now migration-read only — honored while the profile has no
  * `queue.enabled` of its own, and folded into the profile once on
  * `session_start` (never-clobber: a hand-set profile value always wins), after
@@ -29,7 +29,7 @@ import {
   writeProfile,
 } from "../../core/index.ts";
 
-/** The pre-T-303 persisted armed flag (migration-read only). */
+/** The legacy persisted armed flag (migration-read only). */
 const LEGACY_STATE_SCHEMA = Type.Object({
   enabled: Type.Optional(Type.Boolean()),
 });
@@ -45,7 +45,7 @@ export type DefaultLane = "steer" | "followUp";
  */
 export const DEFAULT_WATCHDOG_MS = 120_000;
 
-/** Path to the legacy armed-flag file (migration-read only since T-303). */
+/** Path to the legacy armed-flag file (migration-read only). */
 export function queueStatePath(): string {
   return join(stateDir("queue"), "state.json");
 }
@@ -59,7 +59,7 @@ function queueBlock(cwd?: string): Record<string, unknown> | undefined {
 
 /**
  * Whether the queue is armed to intercept input (default: false). The active
- * profile's `queue.enabled` wins; while it is unset, a legacy pre-T-303
+ * profile's `queue.enabled` wins; while it is unset, a legacy
  * `state.json` flag is still honored (until `migrateLegacyState` retires it).
  */
 export function isQueueEnabled(cwd?: string): boolean {
@@ -80,7 +80,7 @@ export function setQueueEnabled(enabled: boolean, cwd?: string): void {
 }
 
 /**
- * Fold the pre-T-303 legacy armed flag into the active profile, once.
+ * Fold the legacy armed flag into the active profile, once.
  * Never-clobber discipline: the flag is copied only when the profile has no
  * `queue.enabled` of its own (a hand-set value always wins); either way the
  * legacy file is then emptied so the profile is the single source of truth. A

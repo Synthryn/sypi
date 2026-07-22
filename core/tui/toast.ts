@@ -1,6 +1,6 @@
 /**
  * jardopi-core/tui/toast — notify helpers encoding the UX-doctrine wording
- * (components tier, T-339).
+ * (components tier).
  *
  * `ctx.ui.notify` is jardopi's one-line status receipt, and the doctrine (§1
  * wording, §3 consistency) fixes exactly one style for it: a **lowercase

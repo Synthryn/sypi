@@ -1,16 +1,16 @@
 /**
- * jardopi-core/tui/diff — the themed split/unified diff view (components tier,
- * T-339).
+ * jardopi-core/tui/diff — the themed split/unified diff view (components
+ * tier).
  *
  * The side-by-side (old|new) and unified diff renderer promoted out of
  * jardopi-tools, with its dependency-free comment/string/keyword highlighter.
  * `diffBody` renders side-by-side at or above `SPLIT_MIN_WIDTH` and unified
  * below — the one `collapseBelow`-style breakpoint owned here now that a second
- * consumer (checkpoint `/review`, T-340) needs the same view. Red/green line
+ * consumer (checkpoint `/review`) needs the same view. Red/green line
  * colouring plus per-language token highlighting keyed off the target path's
  * extension; every cell truncates to its column so a diff row can never wrap and
  * crash the renderer. jardopi-tools keeps working by importing these symbols
- * back from core (the T-339 import swap).
+ * back from core (the import swap).
  */
 import type { ThemeColor } from "@earendil-works/pi-coding-agent";
 import type { Fg } from "../card.ts";

@@ -11,7 +11,7 @@
  *   • follow-up / queue — delivered once the whole run settles (`agent_settled`).
  * A flush WATCHDOG backstops both lanes: a wedged stream that never emits a
  * boundary event force-flushes captured input after `queue.watchdogMs`
- * (default 2 min), so the queue can never eat input permanently (T-303).
+ * (default 2 min), so the queue can never eat input permanently.
  * Two-lane steer: a bare line takes the profile's `queue.defaultLane`
  * (default "steer"); a leading `>>` forces the follow-up (queue) lane and a
  * leading `<<` forces the steer (interrupt) lane, so either lane is one keystroke
@@ -115,7 +115,7 @@ export function registerQueue(pi: ExtensionAPI): void {
     ctx.ui.setStatus("queue", pillText(lanes));
   };
 
-  // Flush watchdog (T-303): captured input must never wait forever on a
+  // Flush watchdog: captured input must never wait forever on a
   // boundary event a wedged stream will not emit. The clock starts at the first
   // capture into an empty queue, is cleared once both lanes drain, and on fire
   // force-flushes both lanes (re-arming while anything is still queued), so
@@ -182,7 +182,7 @@ export function registerQueue(pi: ExtensionAPI): void {
     if (typeof watchdog.unref === "function") watchdog.unref();
   };
 
-  // Fold the pre-T-303 persisted armed flag into the profile (idempotent,
+  // Fold the legacy persisted armed flag into the profile (idempotent,
   // never-clobber; see store.migrateLegacyState).
   pi.on("session_start", (_event, ctx) => {
     migrateLegacyState(ctx.cwd);

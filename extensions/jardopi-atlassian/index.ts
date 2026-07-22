@@ -604,12 +604,12 @@ export function setup(pi: ExtensionAPI, deps?: AtlassianDeps): void {
         return;
       }
 
-      // Fold onto the first-class centered board (`mountBoard`, T-346/T-349):
+      // Fold onto the first-class centered board (`mountBoard`):
       // it frames the board in a titled card floating over the transcript and
       // feature-detects overlay support (degrading to the anchored mount on an
       // older host). The board re-renders in place after async login/logout/
       // tool-fetch, which is exactly why it needs the `host.requestRender` seam
-      // `mountBoard` now forwards to `build` (T-349). No `legend` is passed —
+      // `mountBoard` now forwards to `build`. No `legend` is passed —
       // the board renders its own inline legend as its last line, and that
       // legend changes between the main view and a drill-in (which the frame's
       // static footer could not track).

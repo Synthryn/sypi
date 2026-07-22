@@ -1,5 +1,5 @@
 /**
- * jardopi-core/tui/scroll — windowed scroll region (components tier, T-337).
+ * jardopi-core/tui/scroll — windowed scroll region (components tier).
  *
  * The one primitive behind every paginated surface: given a child that renders
  * more lines than fit, `scrollRegion` shows a `budget`-tall window at a clamped

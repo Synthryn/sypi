@@ -464,7 +464,7 @@ async function editTask(store: TaskStore, ctx: ExtensionCommandContext, id: stri
  */
 async function runBoard(store: TaskStore, ctx: ExtensionCommandContext): Promise<void> {
   for (;;) {
-    // Mount CENTERED (T-346): the list + selected-task detail float in a framed
+    // Mount CENTERED: the list + selected-task detail float in a framed
     // card over the transcript. The detail builders are resolved inside the mount
     // factory so `ctx.ui.theme` is the live theme there (the seam a stubbed
     // `ui.custom` never reaches); `framed:true` drops the inline hint — the frame
@@ -706,7 +706,7 @@ export default function (pi: ExtensionAPI): void {
             ctx.ui.notify(boardText(store), "info");
             return;
           }
-          // Mount CENTERED (T-346): the Kanban floats in a framed card. The style
+          // Mount CENTERED: the Kanban floats in a framed card. The style
           // is bound inside the factory (`boundTheme` — never a bare `theme.fg`),
           // and the `esc close` legend is drawn by the frame's bottom rule.
           const data = buildBoard(store);

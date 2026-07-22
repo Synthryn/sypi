@@ -87,7 +87,7 @@ export function renderSlopDetail(item: BoardItem): string[] {
 export type SlopBoard = Component & {
   handleInput(data: string): void;
   /** Current key hint, including the live "N selected" count — for a
-   * centered board's frame legend (T-346), which can't see the board's
+   * centered board's frame legend, which can't see the board's
    * internal state on its own. */
   currentHint(): string;
 };
@@ -99,7 +99,7 @@ export type SlopBoard = Component & {
  * markers live in the row labels, so a toggle rebuilds the `SelectList` while
  * preserving the hovered index.
  *
- * `framed` (T-346, centered-overlay boards): the frame draws the key legend
+ * `framed` (centered-overlay boards): the frame draws the key legend
  * on its own bottom rule (reading `currentHint()`), so the inner board must
  * not repeat it inline. Anchored mounts leave it `false` and keep the list's
  * own inline footer.

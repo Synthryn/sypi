@@ -1,5 +1,5 @@
 /**
- * jardopi-core/tui/table — aligned columns + dotted-leader rows (T-338).
+ * jardopi-core/tui/table — aligned columns + dotted-leader rows.
  *
  * A `table` distributes a viewport across columns — fixed cells, "grow" cells,
  * or (the default) auto-sized to their content — draws a header row, and stacks

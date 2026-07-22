@@ -1,4 +1,4 @@
-# e2e user tier (T-344) — Playwright-style pty driver
+# e2e user tier — Playwright-style pty driver
 
 A full user-simulation e2e tier: a real `pi` child is spawned in a pseudo-terminal
 at a fixed geometry, driven like a person at the keyboard, and asserted on the

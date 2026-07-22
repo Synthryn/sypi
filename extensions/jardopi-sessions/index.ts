@@ -213,7 +213,7 @@ export function buildHistoryRows(sessions: readonly SessionSummary[]): SelectIte
  * highlighted row's path (→ resume); Esc resolves `undefined` (→ dismiss, no
  * resume) — Convention A (`boardOnEnterStandard`).
  *
- * `framed` (T-346, centered-overlay boards): the frame draws the key legend
+ * `framed` (centered-overlay boards): the frame draws the key legend
  * on its own bottom rule, so the inner picker must not repeat `HISTORY_HINT`.
  * Anchored mounts leave it `false` and keep the inline hint.
  */

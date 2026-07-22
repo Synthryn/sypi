@@ -1,5 +1,5 @@
 /**
- * jardopi-core/tui/progress — status rows + a spinner convention (T-338).
+ * jardopi-core/tui/progress — status rows + a spinner convention.
  *
  * `progressRow` renders one `label   status · elapsed   detail` line — the
  * subagents-widget and tasks-board shape: a label, a status word, an optional

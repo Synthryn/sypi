@@ -1,7 +1,7 @@
 /**
- * jardopi-core/tui/tabs — the multi-pane tabbed dialog (components tier, T-339).
+ * jardopi-core/tui/tabs — the multi-pane tabbed dialog (components tier).
  *
- * Generalised from jardopi-ask's T-312 prompt: a strip of validity-marked chips
+ * Generalised from jardopi-ask's prompt: a strip of validity-marked chips
  * across the top, one pane body shown at a time, an optional trailing review
  * pane summarising every tab, and uniform cross-tab navigation. The component
  * owns only the *chrome* — the chip strip, the active-tab cursor, the review

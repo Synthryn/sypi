@@ -159,7 +159,7 @@ const PROFILE_MENU_LEGEND = "↑↓ move · enter open · esc close";
 const PROFILE_EDITOR_LEGEND = "↑↓ move · enter edit · esc close";
 
 /**
- * The profile PICKER as a centered floating board (T-346): the same navigable
+ * The profile PICKER as a centered floating board: the same navigable
  * `SelectList` (name + one-line theme/provider hint), framed with a title and
  * the key legend on its bottom rule. Resolves the chosen profile name (Esc →
  * undefined). Degrades to the anchored mount on a host without overlay support.
@@ -287,7 +287,7 @@ export function createProfileEditorBoard(
 }
 
 /**
- * Mount the profile editor board centered (T-346) and resolve the chosen row
+ * Mount the profile editor board centered and resolve the chosen row
  * key. `boundTheme(ctx.ui.theme).fg` is captured inside the mount factory, where
  * the live theme is available. Falls back to the anchored mount on an
  * overlay-less host (handled inside `mountBoard`).
@@ -336,7 +336,7 @@ export function disabledExtensionsFor(
 
 /** Pi package-filter force-exclude patterns for a set of disabled extensions. */
 export function gatePatterns(disabled: readonly string[]): string[] {
-  // The manifest points at the entry stubs (T-304), so that is the path Pi's
+  // The manifest points at the entry stubs, so that is the path Pi's
   // package filter matches against.
   return disabled.map((name) => `-extensions/${name}/entry.ts`);
 }
@@ -352,7 +352,7 @@ export function mergeGatePatterns(
   patterns: readonly string[],
 ): string[] {
   // Both entry paths are managed: `entry.ts` is what gatePatterns writes today,
-  // `index.ts` sweeps up stale pre-T-304 patterns left in user settings.
+  // `index.ts` sweeps up stale legacy patterns left in user settings.
   const managed = new Set(
     known.flatMap((name) => [`extensions/${name}/index.ts`, `extensions/${name}/entry.ts`]),
   );
@@ -971,7 +971,7 @@ export function stateUnreadable(): boolean {
 // ── legacy preset retirement ─────────────────────────────────────────
 
 /**
- * Retired preset bundles (T-306): jardopi used to also seed `lean`/`full`/
+ * Retired preset bundles: jardopi used to also seed `lean`/`full`/
  * `paranoid` as ordinary swappable profiles. Only `personal`/`work` are
  * seeded now (`SEED_PROFILES`) — these bodies are kept solely so
  * `retireLegacyPresets` can recognize a pristine (never-edited) copy on disk
@@ -1020,7 +1020,7 @@ function canonicalJson(value: unknown): string {
 }
 
 /**
- * T-306 seed migration: delete a retired `lean`/`full`/`paranoid` profile file
+ * Retired-seed migration: delete a retired `lean`/`full`/`paranoid` profile file
  * ONLY when its on-disk bytes still exactly equal the pristine bundle it was
  * seeded with (never-clobber) — a user-edited copy is left untouched and
  * remains a normal, selectable profile. Runs on every `session_start`;

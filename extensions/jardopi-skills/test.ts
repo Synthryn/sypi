@@ -758,7 +758,7 @@ describe("jardopi-skills /skills toggle picker", () => {
   });
 });
 
-// ── importer (SKILL.md standard, .claude/skills layouts) T-331 ───────
+// ── importer (SKILL.md standard, .claude/skills layouts) ───────
 
 const okExec: ExecFn = async () => ({ stdout: "", stderr: "", code: 0, killed: false });
 const noGhExec: ExecFn = async () => ({ stdout: "", stderr: "", code: 1, killed: false });
@@ -936,7 +936,7 @@ describe("jardopi-skills importer", () => {
   });
 });
 
-// ── install / update flows on the /skills board (T-309) ──────────────
+// ── install / update flows on the /skills board ──────────────
 
 describe("jardopi-skills install flows", () => {
   it("board install: a local path copies the skill into the user root and reloads", async () => {

@@ -1,6 +1,6 @@
 /**
- * jardopi-core/tui/card — the titled/bordered card surface (components tier,
- * T-336).
+ * jardopi-core/tui/card — the titled/bordered card surface (components
+ * tier).
  *
  * The omp-style rounded frame every tool result and board panel renders inside:
  *
@@ -10,9 +10,9 @@
  *
  * Two entry points share one geometry. `frameCard` is the pure builder promoted
  * out of core/card.ts (its call sites pass a pre-composed header string and
- * pre-coloured body); it stays here so those consumers keep working while T-340
- * migrates them. `card` is the structured component: it takes a `StyledText`
- * title, an optional right-aligned `status` marker, `StyledText` body lines, and
+ * pre-coloured body); it stays here so those consumers keep working while a
+ * later migration moves them. `card` is the structured component: it takes a
+ * `StyledText` title, an optional right-aligned `status` marker, `StyledText` body lines, and
  * a footer `hint`, then paints them reset-safe through `renderSpans` and fills
  * the borders to exactly `width` columns. Both floor at pathological widths —
  * the status drops, then the hint drops, then the title truncates — so a border

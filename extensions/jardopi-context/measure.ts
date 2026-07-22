@@ -15,7 +15,7 @@
  *     appended by `before_agent_start` handlers (extension prompt additions)
  *
  * Every item's `tokens` is a plain chars/4 estimate of exactly the text it
- * owns — never rescaled to any external total (T-319). No pi API access, so
+ * owns — never rescaled to any external total. No pi API access, so
  * the whole module is unit-testable with hand-built prompts.
  */
 

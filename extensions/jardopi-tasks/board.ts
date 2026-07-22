@@ -143,7 +143,7 @@ export function renderKanban(
 
 /**
  * The `/tasks board` component: a static Kanban snapshot floated in a centered
- * frame (T-346). It has no row selection — any key (Esc, Enter, …) dismisses it —
+ * frame. It has no row selection — any key (Esc, Enter, …) dismisses it —
  * so it stays a fast read-only glance. The hint is suppressed here because the
  * centered frame draws the `esc close` legend on its own bottom rule.
  */

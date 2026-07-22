@@ -156,7 +156,7 @@ describe("hygiene transforms", () => {
     const result = searchCondense.run(state);
     expect(result?.lossy).toBe(true);
     expect(result?.text).toContain("matches across 3 files");
-    // Format pin (T-292): jardopi-tools' grep card re-parses this leading
+    // Format pin: jardopi-tools' grep card re-parses this leading
     // summary line for its counts (content contract — L1 bars an import).
     expect(result?.text).toMatch(/^\d+ matches across \d+ files?:/);
     expect(result?.text).toContain("src/a.ts");

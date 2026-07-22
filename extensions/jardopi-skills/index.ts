@@ -1,7 +1,7 @@
 /**
- * jardopi-skills — Pi-NATIVE skills, pinned to the two jardopi roots (PLAN ext #14, T-063).
+ * jardopi-skills — Pi-NATIVE skills, pinned to the two jardopi roots.
  *
- * Architecture (T-063 pivot): instead of running a parallel SKILL.md loader,
+ * Architecture: instead of running a parallel SKILL.md loader,
  * this extension points Pi's OWN skills machinery at the jardopi roots. The
  * `resources_discover` hook hands Pi the SKILL.md file paths of every ENABLED
  * skill under the user root `~/.pi/agent/jardopi/skills/` and the project
@@ -113,7 +113,7 @@ interface JardopiSkill {
   source: "user" | "project";
 }
 
-/** LEGACY per-skill disable list (pre-T-085), persisted in jardopi global state (L3). */
+/** LEGACY per-skill disable list, persisted in jardopi global state (L3). */
 function togglePath(): string {
   return join(jardopiHome(), "skills.json");
 }
@@ -464,7 +464,7 @@ async function skillsToggleLoop(
     // The two action rows are always present, so the board is never blank —
     // even the first-run zero-skills state offers install/search.
     const items = buildSkillsBoard(ctx.cwd, projectTrusted);
-    // A centered floating overlay (T-346): a titled framed card over the
+    // A centered floating overlay: a titled framed card over the
     // transcript, wide enough for the two-column skill toggles and the
     // install/search action rows. The frame draws the key legend on its bottom
     // rule, so the picker renders `framed`. `mountBoard` degrades to an anchored

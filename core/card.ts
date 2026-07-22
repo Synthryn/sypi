@@ -1,5 +1,5 @@
 /**
- * jardopi-core/card — the shared bordered-card surface (the T-330 UI kit).
+ * jardopi-core/card — the shared bordered-card surface (the UI kit).
  *
  * One omp-style rounded card, promoted from the identical copies that lived in
  * jardopi-tools, jardopi-mysql, jardopi-atlassian, and jardopi-slop. Every tool
@@ -24,9 +24,9 @@ export type Fg = (color: ThemeColor, text: string) => string;
 /** Standard footer hint shown while collapsed with more payload behind ctrl+o. */
 export const EXPAND_HINT = "ctrl+o for full output";
 
-// `frameCard` moved to the primitives tier (`tui/card.ts`) under T-336; this
+// `frameCard` moved to the primitives tier (`tui/card.ts`); this
 // re-export keeps the existing card consumers (ask, mysql, …) importing from
-// core/card.ts unchanged. Migrating them to `card()` is T-340's job.
+// core/card.ts unchanged. Migrating them to `card()` is still pending.
 export { frameCard } from "./tui/card.ts";
 
 /** Wrap a width→lines builder in a width-clamped, cached component. */

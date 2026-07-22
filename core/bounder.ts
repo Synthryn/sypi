@@ -1,5 +1,5 @@
 /**
- * jardopi-core/bounder — byte + line budgeting for tool results (T-327).
+ * jardopi-core/bounder — byte + line budgeting for tool results.
  *
  * A deterministic, dependency-free size bounder promoted to core because two
  * extensions need it (L1 core-promotion): jardopi-toolresult (the deterministic

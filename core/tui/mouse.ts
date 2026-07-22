@@ -1,10 +1,10 @@
 /**
  * jardopi-core/tui/mouse — SGR-1006 mouse decoding + a board-scoped router
- * (components tier, T-341).
+ * (components tier).
  *
  * The Pi host does **not** decode SGR mouse reports anywhere (its stdin-buffer
  * only splits a batched read into whole sequences; `parseKey` has no mouse
- * branch — the T-343 empirical finding). So a full-height jardopi board that
+ * branch — an empirical finding). So a full-height jardopi board that
  * wants mouse must (1) turn tracking on by writing the enable sequences itself,
  * (2) parse the raw `\x1b[<b;x;yM` / `…m` bytes it then receives, and (3) turn
  * tracking off again on dispose. This module owns exactly those three jobs:

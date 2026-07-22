@@ -102,7 +102,7 @@ export function stubPointer(stubId: string, note: string): string {
 
 /**
  * The marker for a condensed result whose full original was ALSO indexed for
- * retrieval (T-323). It advertises the search/get/export ops so the model queries
+ * retrieval. It advertises the search/get/export ops so the model queries
  * the overflow instead of restoring it wholesale. Still embeds the `retrieve`
  * signature so {@link hasUnfoldMarker} recognizes it and the pass stays idempotent.
  */
