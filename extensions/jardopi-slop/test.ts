@@ -815,6 +815,39 @@ describe("slop fix dispatch", () => {
     expect(task).toContain("src/b.ts:3 — comment-restates-code");
   });
 
+  it("centered 'where?' picker dispatches to this session on that choice", async () => {
+    const h = createHarness();
+    const deps = memDeps({ [join(h.cwd, "x.ts")]: "lorem ipsum" });
+    await h.load(buildSlop(deps));
+    h.queueCustom({ items: BOARD_ITEMS } satisfies SlopBoardResult); // board: fix selected
+    h.queueCustom("This session"); // centered where? picker (pickValue)
+    await h.runCommand("slop", "");
+    expect(h.sentMessages).toHaveLength(1);
+    expect(h.sentMessages[0]?.content).toContain("with your edit tools");
+    expect(h.notifications.at(-1)?.message).toContain("dispatched 2 finding(s) to this session");
+  });
+
+  it("centered 'where?' picker dispatches to a background subagent on that choice", async () => {
+    const h = createHarness();
+    const deps = memDeps({ [join(h.cwd, "x.ts")]: "lorem ipsum" });
+    await h.load(buildSlop(deps));
+    h.queueCustom({ items: BOARD_ITEMS } satisfies SlopBoardResult);
+    h.queueCustom("Background subagent");
+    await h.runCommand("slop", "");
+    expect(h.sentMessages[0]?.content).toContain("Spawn a background subagent");
+    expect(h.notifications.at(-1)?.message).toContain("a background subagent");
+  });
+
+  it("esc on the centered 'where?' picker aborts cleanly — no message sent", async () => {
+    const h = createHarness();
+    const deps = memDeps({ [join(h.cwd, "x.ts")]: "lorem ipsum" });
+    await h.load(buildSlop(deps));
+    h.queueCustom({ items: BOARD_ITEMS } satisfies SlopBoardResult);
+    h.queueCustom(undefined); // esc on the picker
+    await h.runCommand("slop", "");
+    expect(h.sentMessages).toHaveLength(0);
+  });
+
   it("renders a diff-like drill-in detail for one item", () => {
     const detail = renderSlopDetail(ITEM_A).join("\n");
     expect(detail).toContain("src/a.ts:12");

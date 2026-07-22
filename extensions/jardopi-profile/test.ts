@@ -58,14 +58,13 @@ async function setup(): Promise<Harness> {
 
 /**
  * Run /profile with a scripted command ctx: `overlays` feeds successive
- * `ctx.ui.custom` results (picker + editor + sub-pickers), `inputs` feeds
- * `ctx.ui.input`, and `reload` is stubbed (counted).
+ * `ctx.ui.custom` results (picker + editor + sub-pickers, including the
+ * centered model/theme field prompts) and `reload` is stubbed (counted).
  */
 async function runProfile(
   h: Harness,
   args: string,
   overlays: Array<string | undefined> = [],
-  inputs: Array<string | undefined> = [],
 ): Promise<number> {
   const command = h.commands.get("profile");
   if (command === undefined) throw new Error("profile command not registered");
@@ -79,7 +78,6 @@ async function runProfile(
     ui: {
       ...(base["ui"] as Record<string, unknown>),
       custom: async (): Promise<string | undefined> => overlays.shift(),
-      input: async (): Promise<string | undefined> => inputs.shift(),
     },
   } as unknown as ExtensionContext;
   await command.handler(args, ctx);
@@ -457,12 +455,25 @@ describe("/profile editor", () => {
     await runProfile(h, "", ["work", "effort", "high", undefined]);
     expect(readProfile("work")?.effort).toBe("high");
 
-    await runProfile(h, "", ["work", "model", undefined], ["openrouter/deepseek-v4"]);
+    // The model field prompt now mounts centered through `ctx.ui.custom` (a
+    // `runForm`), so the entered value is queued as another overlay.
+    await runProfile(h, "", ["work", "model", "openrouter/deepseek-v4", undefined]);
     expect(readProfile("work")?.model).toBe("openrouter/deepseek-v4");
 
     // The empty sentinel value clears the field.
     await runProfile(h, "", ["work", "effort", "", undefined]);
     expect(readProfile("work")?.effort).toBeUndefined();
+  });
+
+  it("esc on the centered model field prompt aborts cleanly, leaving the field untouched", async () => {
+    const h = await setup();
+    await runProfile(h, "", ["work", "model", "openrouter/deepseek-v4", undefined]);
+    expect(readProfile("work")?.model).toBe("openrouter/deepseek-v4");
+
+    // Reopening and escaping the centered prompt (undefined) commits nothing.
+    const reloads = await runProfile(h, "", ["work", "model", undefined, undefined]);
+    expect(readProfile("work")?.model).toBe("openrouter/deepseek-v4");
+    expect(reloads).toBe(0);
   });
 
   it("input-clean sub-picker persists inclean.filler on/off", async () => {
