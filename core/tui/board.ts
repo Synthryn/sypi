@@ -27,9 +27,24 @@ import type {
 } from "@earendil-works/pi-tui";
 import { SelectList } from "@earendil-works/pi-tui";
 import type { LineBuilder } from "./layout.ts";
+import {
+  installBoardMouse,
+  type MouseRegionTarget,
+  type MouseTerminal,
+  type TerminalInputRegistrar,
+} from "./mouse.ts";
 
 /** A mounted Convention-A board — a component with Pi's optional dispose hook. */
 export type Board = Component & { dispose?: () => void };
+
+/**
+ * A board's inner component that opts into mouse routing by exposing the region
+ * mouse events drive. Only honored on a `height: "full"` board (the T-341
+ * scope); an anchored board never reads it.
+ */
+export type MouseAwareComponent = Component & {
+  readonly mouseTarget?: MouseRegionTarget;
+};
 
 /** A board lifecycle transition. */
 export type BoardEvent = "open" | "close";
@@ -143,10 +158,73 @@ export function mountBoard<T>(
   build: (done: (result: T) => void) => Component,
   options: BoardOptions = {},
 ): Promise<T> {
+  const full = (options.height ?? "anchored") === "full";
   return ctx.ui.custom<T>(
-    (_tui, _theme, _keybindings, done) => boardWithSeparator(build(done), options),
+    (tui, _theme, _keybindings, done) => {
+      const inner = build(done);
+      const board = boardWithSeparator(inner, options);
+      if (full) attachBoardMouse(board, inner, tui, ctx);
+      return board;
+    },
     { overlay: false },
   );
+}
+
+/** Pull `tui.terminal` (the write surface) if the host exposes it (drift-safe). */
+function extractTerminal(tui: unknown): MouseTerminal | undefined {
+  if (typeof tui !== "object" || tui === null) return undefined;
+  const terminal = (tui as { terminal?: unknown }).terminal;
+  if (typeof terminal !== "object" || terminal === null) return undefined;
+  return typeof (terminal as { write?: unknown }).write === "function"
+    ? (terminal as MouseTerminal)
+    : undefined;
+}
+
+/** Pull `ctx.ui.onTerminalInput` if the host exposes it (interactive mode only). */
+function extractOnTerminalInput(
+  ctx: Pick<ExtensionContext, "ui">,
+): TerminalInputRegistrar | undefined {
+  const ui = ctx.ui as { onTerminalInput?: unknown };
+  const register = ui.onTerminalInput;
+  return typeof register === "function" ? (register.bind(ui) as TerminalInputRegistrar) : undefined;
+}
+
+/**
+ * Wire mouse into a full-height board when its inner component exposes a
+ * `mouseTarget`. Enables tracking, and threads mouse routing through both the
+ * host's `onTerminalInput` (which consumes the bytes so they never leak into
+ * the editor) and the board's own `handleInput` (the path hosts/harnesses that
+ * lack `onTerminalInput` deliver raw bytes on). The board's `dispose` is wrapped
+ * so tracking is always torn down, even if the inner dispose throws.
+ */
+function attachBoardMouse(
+  board: Board,
+  inner: Component,
+  tui: unknown,
+  ctx: Pick<ExtensionContext, "ui">,
+): void {
+  const target = (inner as MouseAwareComponent).mouseTarget;
+  if (target === undefined) return;
+  const mouse = installBoardMouse({
+    terminal: extractTerminal(tui),
+    onTerminalInput: extractOnTerminalInput(ctx),
+    target,
+  });
+
+  const forwardInput = board.handleInput;
+  board.handleInput = (data: string): void => {
+    if (mouse.handle(data)) return; // consumed a mouse report — don't forward as a key
+    forwardInput?.(data);
+  };
+
+  const priorDispose = board.dispose;
+  board.dispose = (): void => {
+    try {
+      mouse.dispose();
+    } finally {
+      priorDispose?.();
+    }
+  };
 }
 
 /** Standard row budget — an anchored board/picker shows at most this many rows. */
@@ -159,26 +237,97 @@ export const BOARD_LAYOUT: SelectListLayoutOptions = {
 };
 
 /**
- * A Convention-A anchored submenu: a bare `SelectList` of `items` mounted in
- * place of the editor (folded onto `mountBoard`), resolving the chosen value
- * (Esc → undefined). `listTheme` defaults to the live theme
- * (`getSelectListTheme()`); tests pass an identity theme so the list builds
- * without an initialized theme.
+ * A Convention-A submenu: a bare `SelectList` of `items` mounted in place of the
+ * editor (folded onto `mountBoard`), resolving the chosen value (Esc →
+ * undefined). `listTheme` defaults to the live theme (`getSelectListTheme()`);
+ * tests pass an identity theme so the list builds without an initialized theme.
+ *
+ * `height` defaults to `"anchored"` (the classic picker). Passing `"full"`
+ * mounts the picker full-height and wires **mouse** (T-341): the wheel moves the
+ * selection, hovering highlights a row, and a left-click selects it — the one
+ * consumer that proves the full-height mouse seam.
  */
 export async function pickValue(
   ctx: Pick<ExtensionContext, "ui">,
   items: SelectItem[],
   listTheme?: SelectListTheme,
+  height: BoardHeight = "anchored",
 ): Promise<string | undefined> {
-  return mountBoard<string | undefined>(ctx, (done) => {
-    const list = new SelectList(
-      items,
-      BOARD_MAX_VISIBLE,
-      listTheme ?? getSelectListTheme(),
-      BOARD_LAYOUT,
-    );
-    list.onSelect = (item): void => done(item.value);
-    list.onCancel = (): void => done(undefined);
-    return list;
-  });
+  return mountBoard<string | undefined>(
+    ctx,
+    (done) => buildPicker(items, listTheme ?? getSelectListTheme(), done, height === "full"),
+    { height },
+  );
+}
+
+/**
+ * Map a 0-based frame-local row to the item index the `SelectList` paints there,
+ * mirroring its own visible-window math (centered on `selectedIndex`, clamped so
+ * the last page stays full). Returns undefined for rows below/above the list.
+ */
+export function selectListHitTest(
+  row: number,
+  selectedIndex: number,
+  count: number,
+  maxVisible: number,
+): number | undefined {
+  if (count <= 0 || row < 0) return undefined;
+  const startIndex = Math.max(
+    0,
+    Math.min(selectedIndex - Math.floor(maxVisible / 2), Math.max(0, count - maxVisible)),
+  );
+  const visibleCount = Math.min(maxVisible, count);
+  if (row >= visibleCount) return undefined;
+  const index = startIndex + row;
+  return index < count ? index : undefined;
+}
+
+/**
+ * Build the picker's inner component. Anchored → the bare `SelectList`. Full →
+ * the same list wrapped as a {@link MouseAwareComponent}: a `mouseTarget` drives
+ * the list through its public surface, mirroring the keyboard selection so hover
+ * highlight, wheel scroll and click-select all read the true selected row.
+ */
+function buildPicker(
+  items: SelectItem[],
+  listTheme: SelectListTheme,
+  done: (result: string | undefined) => void,
+  full: boolean,
+): MouseAwareComponent {
+  const list = new SelectList(items, BOARD_MAX_VISIBLE, listTheme, BOARD_LAYOUT);
+  list.onSelect = (item): void => done(item.value);
+  list.onCancel = (): void => done(undefined);
+  if (!full) return list;
+
+  // Track the selected index out-of-band (SelectList keeps it private): seed at
+  // 0, keep it in step with keyboard nav via onSelectionChange, and drive it
+  // from mouse events. pickValue never filters, so items and the list's visible
+  // set stay identical — indexOf by reference is exact.
+  let index = 0;
+  list.onSelectionChange = (item): void => {
+    const found = items.indexOf(item);
+    if (found >= 0) index = found;
+  };
+  const target: MouseRegionTarget = {
+    hitTest: (row): number | undefined =>
+      selectListHitTest(row, index, items.length, BOARD_MAX_VISIBLE),
+    scrollBy: (delta): void => {
+      index = Math.max(0, Math.min(index + delta, items.length - 1));
+      list.setSelectedIndex(index);
+    },
+    hover: (i): void => {
+      index = i;
+      list.setSelectedIndex(i);
+    },
+    activate: (i): void => {
+      const item = items[i];
+      if (item !== undefined) done(item.value);
+    },
+  };
+  return {
+    render: (width): string[] => list.render(width),
+    invalidate: (): void => list.invalidate(),
+    handleInput: (data): void => list.handleInput(data),
+    mouseTarget: target,
+  };
 }

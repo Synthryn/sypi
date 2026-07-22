@@ -17,6 +17,7 @@ export * from "./frame.ts";
 export * from "./keyvalue.ts";
 export * from "./layout.ts";
 export * from "./meter.ts";
+export * from "./mouse.ts";
 export * from "./progress.ts";
 export * from "./scroll.ts";
 export * from "./segment.ts";
