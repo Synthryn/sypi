@@ -87,13 +87,35 @@ the extension is dependency-free.
 
 ## Board UI convention
 
-Every command that surfaces persistent, standing state opens a **board** on Enter: a
-`SelectList` mounted anchored above the prompt via
+Every command that surfaces persistent, standing state opens a **board** on Enter
+(Jarod approved 2026-07-21): a titled card mounted as a **centered overlay** floating
+over the dimmed transcript, via `mountBoard(ctx, build, { height: "centered", title })`
+(`core/tui/board.ts`, T-346) - `ctx.ui.custom(factory, { overlay: true, overlayOptions })`
+under the hood, feature-detected with a graceful fallback to the old anchored mount on
+a host too old to support overlays. Rows drill in; edits act in place. Because the
+centered frame is wider than the old anchored strip, a board's content should be
+**laid out to use that width** - columns, side-by-side detail - not mechanically
+word-wrapped into a narrow single column.
+
+`BoardHeight` has three values: `"centered"` (the default for interactive boards -
+pickers, editors, selection, settings, `/tokens`, `/profile`, etc.), `"anchored"` (the
+old `SelectList` mounted in place of the editor via
 `ctx.ui.custom(factory, { overlay: false })` - the same code path Pi's own `/model`
-picker uses. Rows drill in; edits act in place. Two other UI kinds are deliberately
-**not** boards and should not be confused with one: **fast-path** (a single action on
-Enter, no picker - e.g. `/goal`) and **dialog** (a transient native `select`/`input`
-or a floating form - e.g. `/ask` and inline confirmations).
+picker uses), and `"full"` (full-height, screen-owning, the T-341 mouse seam).
+**Exclusions stay anchored/pinned, not centered:** surfaces that must stay visible
+_while work streams_, not a one-shot standing-state board - the subagent progress
+widget (`setWidget` belowEditor), the statusline footer/header, the live `/subagents`
+monitor, and any task/progress bar pinned to chat. A floating overlay would cover the
+transcript mid-stream, which these surfaces must never do.
+
+Mouse: full-height boards carry mouse support (wheel scroll, hover, click-select,
+T-341); centered boards are **keyboard-first** - no mouse routing, since the
+transcript behind them stays addressable and a modal card has no need for it.
+
+Two other UI kinds are deliberately **not** boards and should not be confused with
+one: **fast-path** (a single action on Enter, no picker - e.g. `/goal`) and
+**dialog** (a transient native `select`/`input` or a floating form - e.g. `/ask` and
+inline confirmations).
 
 ## UI kit (T-330) - one way to display information and selections
 
@@ -110,15 +132,19 @@ the kit lives in core, an extension imports only core). The kit has three surfac
   standard width-clamped, per-width-cached `Component` wrapper every card renderer
   mounts through, and `Fg` is the theme-colouring function type (`theme.fg` or a
   test double).
-- **Picker - `core/picker.ts`.** `pickValue(ctx, items)` is the one closed-set
-  submenu: a bare `SelectList` anchored in place of the editor (Convention A, via
-  `boardWithSeparator`), resolving the chosen value, Esc → `undefined`. Any
-  enumerable answer (field, priority, status, ...) goes through it - never free-text
-  input. `BOARD_MAX_VISIBLE` (12 rows) and `BOARD_LAYOUT` (primary column 12-48)
-  are the standard geometry for **every** anchored list, boards included.
-- **Board - `core/board.ts`.** Every Convention-A board mounts through
-  `boardWithSeparator(inner)`: it appends the one trailing separator row above the
-  statusline and doubles as the open-board signal (`openBoardCount`).
+- **Picker - `core/picker.ts`.** `pickValue(ctx, items, listTheme?, height?)` is the
+  one closed-set submenu, mounted through `mountBoard` (Convention A), resolving the
+  chosen value, Esc → `undefined`. Any enumerable answer (field, priority, status,
+  ...) goes through it - never free-text input. `height` defaults to `"anchored"` for
+  call sites that opt out (e.g. `core/tui/form.ts`'s multi-step flows); a
+  standing-state picker passes `height: "centered"` to match the board convention
+  above. `BOARD_MAX_VISIBLE` (12 rows) and `BOARD_LAYOUT` (primary column 12-48) are
+  the standard geometry for **every** list, anchored or centered, boards included.
+- **Board - `core/tui/board.ts`.** Every Convention-A board mounts through
+  `mountBoard`, which wraps the inner component with `boardWithSeparator`: anchored
+  boards get the one trailing separator row above the statusline, centered boards get
+  a titled frame (`framedBoard`) instead. Either way it doubles as the open-board
+  signal (`openBoardCount`).
 
 Notify wording rides the same uniformity: `ctx.ui.notify` messages are one short
 lowercase line - a past-tense receipt on success ("T-001 created", "T-001 → doing")

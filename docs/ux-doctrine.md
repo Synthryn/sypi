@@ -173,9 +173,11 @@ operable from; anything else is additive and may be absent.
 - **Mouse is additive-only, and only in full-height overlays (T-341).** Mouse
   support (wheel scroll, hover, click-select) is scoped to full-height overlay
   pickers, where the surface owns the screen — never the inline transcript
-  (scrollback is unaddressable and mouse tracking steals native text selection).
-  Wherever mouse is enabled it duplicates a keyboard path that already works; it
-  never introduces an action the keyboard cannot reach. Enable tracking on show,
+  (scrollback is unaddressable and mouse tracking steals native text selection),
+  and never the **centered** overlay (T-346) that most boards now mount as by
+  default — a centered board stays keyboard-first, no mouse routing. Wherever
+  mouse is enabled it duplicates a keyboard path that already works; it never
+  introduces an action the keyboard cannot reach. Enable tracking on show,
   disable on dispose.
 
 ---
