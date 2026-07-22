@@ -25,8 +25,8 @@ import { getSelectListTheme, keyText } from "@earendil-works/pi-coding-agent";
 import type { SelectItem, SelectListLayoutOptions, SelectListTheme } from "@earendil-works/pi-tui";
 import { SelectList } from "@earendil-works/pi-tui";
 import {
-  boardWithSeparator,
   linesComponent,
+  mountBoard,
   plainFallback,
   renderMarkdown,
   type MdStyle,
@@ -355,13 +355,10 @@ export default function (pi: ExtensionAPI): void {
         return;
       }
 
-      // `overlay:false` renders in place of the editor, matching
-      // /effort, /profile, /skills, /agents. See docs/extensions-map.md
-      // "Picker UI convention".
-      const chosen = await ctx.ui.custom<string | undefined>(
-        (_tui, _theme, _keybindings, done) =>
-          boardWithSeparator(createMdPicker(buildMdMenu(paths), getSelectListTheme(), done)),
-        { overlay: false },
+      const chosen = await mountBoard<string | undefined>(
+        ctx,
+        (done) => createMdPicker(buildMdMenu(paths), getSelectListTheme(), done),
+        { height: "centered", title: "md", legend: () => ["↑↓ move · enter pick · esc close"] },
       );
       if (chosen === undefined) return;
       renderFile(chosen, ctx);
