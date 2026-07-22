@@ -111,6 +111,19 @@ export const MOUSE_TRACKING_ON = "\x1b[?1000h\x1b[?1003h\x1b[?1006h";
 /** The disable sequences (reverse order of {@link MOUSE_TRACKING_ON}). */
 export const MOUSE_TRACKING_OFF = "\x1b[?1006l\x1b[?1003l\x1b[?1000l";
 
+/**
+ * Click-only tracking: 1000h = button press/release (+ wheel) and 1006h = SGR,
+ * but **not** 1003h any-motion. Any-motion makes the terminal report every
+ * pointer move; on a touch terminal (iOS Blink) that swallows the native
+ * tap-to-scroll and long-press-to-copy gestures — the only scroll and copy a
+ * phone has. Dropping 1003h keeps a left-tap arriving as an SGR click (so a tap
+ * can select a row) while leaving those native gestures alive. Hover is lost (no
+ * motion reports), which a touch surface never had anyway.
+ */
+export const MOUSE_TRACKING_ON_CLICK = "\x1b[?1000h\x1b[?1006h";
+/** The disable sequences for {@link MOUSE_TRACKING_ON_CLICK} (reverse order). */
+export const MOUSE_TRACKING_OFF_CLICK = "\x1b[?1006l\x1b[?1000l";
+
 /** Minimal terminal write surface (the `tui.terminal` slot), feature-detected. */
 export interface MouseTerminal {
   write(data: string): void;
@@ -147,6 +160,13 @@ export interface InstallBoardMouseOptions {
   readonly onTerminalInput?: TerminalInputRegistrar | undefined;
   /** The region mouse events drive. */
   readonly target: MouseRegionTarget;
+  /**
+   * Enable click-only tracking ({@link MOUSE_TRACKING_ON_CLICK}, no any-motion)
+   * instead of the full any-motion set — for a centered/touch board where hover
+   * is unwanted and the phone's native tap-scroll/long-press-copy must survive.
+   * Defaults to false (a full-height desktop board keeps any-motion hover).
+   */
+  readonly clickOnly?: boolean;
 }
 
 /**
@@ -163,7 +183,9 @@ export interface InstallBoardMouseOptions {
  * version drift.
  */
 export function installBoardMouse(options: InstallBoardMouseOptions): BoardMouseHandle {
-  const { terminal, onTerminalInput, target } = options;
+  const { terminal, onTerminalInput, target, clickOnly } = options;
+  const on = clickOnly === true ? MOUSE_TRACKING_ON_CLICK : MOUSE_TRACKING_ON;
+  const off = clickOnly === true ? MOUSE_TRACKING_OFF_CLICK : MOUSE_TRACKING_OFF;
   const write =
     terminal !== undefined && typeof terminal.write === "function"
       ? (data: string): void => terminal.write(data)
@@ -177,7 +199,7 @@ export function installBoardMouse(options: InstallBoardMouseOptions): BoardMouse
     return true;
   };
 
-  if (write !== undefined) write(MOUSE_TRACKING_ON);
+  if (write !== undefined) write(on);
 
   let unsubscribe: (() => void) | undefined;
   try {
@@ -186,7 +208,7 @@ export function installBoardMouse(options: InstallBoardMouseOptions): BoardMouse
     }
   } catch (error) {
     // Never leave tracking on: roll it back before surfacing the failure.
-    if (write !== undefined) write(MOUSE_TRACKING_OFF);
+    if (write !== undefined) write(off);
     throw error;
   }
 
@@ -197,7 +219,7 @@ export function installBoardMouse(options: InstallBoardMouseOptions): BoardMouse
     try {
       unsubscribe?.();
     } finally {
-      if (write !== undefined) write(MOUSE_TRACKING_OFF);
+      if (write !== undefined) write(off);
     }
   };
 

@@ -2,12 +2,16 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
 import type { Component } from "@earendil-works/pi-tui";
 import {
+  BOARD_MAX_VISIBLE,
   boardWithSeparator,
   type BoardEvent,
+  centeredBoardMaxHeight,
+  centeredBoardWidth,
   mountBoard,
   onBoardEvent,
   openBoardCount,
   resetOpenBoards,
+  rowBudget,
 } from "../../core/tui/board.ts";
 
 function fakeBoard(overrides?: Partial<Component & { dispose?: () => void }>): Component {
@@ -109,6 +113,108 @@ describe("core/tui/board chrome", () => {
   it("omits the trailing separator for a centered board (T-346)", () => {
     const wrapped = boardWithSeparator(fakeBoard(), { height: "centered" });
     expect(wrapped.render(42)).toEqual(["row 42"]);
+  });
+});
+
+describe("core/tui/board q-as-close (T-358)", () => {
+  afterEach(() => {
+    resetOpenBoards();
+  });
+
+  it("translates a bare q into Esc for the inner component (iOS soft keyboard has no Esc)", () => {
+    const seen: string[] = [];
+    const wrapped = boardWithSeparator(
+      fakeBoard({
+        handleInput: (d: string): void => {
+          seen.push(d);
+        },
+      }),
+    );
+    wrapped.handleInput?.("q");
+    expect(seen).toEqual(["\x1b"]);
+  });
+
+  it("does not break Esc — Esc still reaches the inner unchanged", () => {
+    const seen: string[] = [];
+    const wrapped = boardWithSeparator(
+      fakeBoard({
+        handleInput: (d: string): void => {
+          seen.push(d);
+        },
+      }),
+    );
+    wrapped.handleInput?.("\x1b");
+    expect(seen).toEqual(["\x1b"]);
+  });
+
+  it("forwards any other key untouched (only a bare q is close)", () => {
+    const seen: string[] = [];
+    const wrapped = boardWithSeparator(
+      fakeBoard({
+        handleInput: (d: string): void => {
+          seen.push(d);
+        },
+      }),
+    );
+    wrapped.handleInput?.("j");
+    wrapped.handleInput?.("query"); // a multi-char chunk that merely starts with q
+    expect(seen).toEqual(["j", "query"]);
+  });
+});
+
+describe("core/tui/board rowBudget (T-358)", () => {
+  it("returns the historical 12 when the row count is unknown", () => {
+    expect(rowBudget(undefined)).toBe(12);
+    expect(rowBudget(0)).toBe(12);
+    expect(rowBudget(Number.NaN)).toBe(12);
+  });
+
+  it("caps at 12 on a tall terminal so desktop stays byte-identical", () => {
+    expect(rowBudget(24)).toBe(12);
+    expect(rowBudget(40)).toBe(12);
+    expect(rowBudget(20)).toBe(12); // 20 - 5 chrome = 15, capped to 12
+  });
+
+  it("shrinks below 12 on a short terminal (rows minus 5 chrome)", () => {
+    expect(rowBudget(15)).toBe(10); // 15 - 5
+    expect(rowBudget(12)).toBe(7); // 12 - 5 — an iPhone portrait viewport
+  });
+
+  it("floors at 3 on a pathologically short terminal", () => {
+    expect(rowBudget(6)).toBe(3);
+    expect(rowBudget(1)).toBe(3);
+  });
+
+  it("BOARD_MAX_VISIBLE is derived from rowBudget (12 under the non-TTY test runner)", () => {
+    expect(BOARD_MAX_VISIBLE).toBe(rowBudget());
+    expect(BOARD_MAX_VISIBLE).toBe(12);
+  });
+});
+
+describe("core/tui/board centered sizing (T-358)", () => {
+  it("goes (near-)full-width on a narrow terminal, guarded to never exceed cols", () => {
+    expect(centeredBoardWidth(40)).toBe(40); // was a fixed-40 modal — now full-width
+    expect(centeredBoardWidth(50)).toBe(50);
+    expect(centeredBoardWidth(32)).toBe(32); // would have overflowed at the old min-40
+  });
+
+  it("keeps the historical modal on a wide terminal (byte-identical desktop)", () => {
+    expect(centeredBoardWidth(60)).toBe(42); // floor(60 * 0.7)
+    expect(centeredBoardWidth(90)).toBe(62); // floor(90 * 0.7) — 62.999… in IEEE754
+    expect(centeredBoardWidth(200)).toBe(90); // capped at 90
+  });
+
+  it("falls back to a percentage when the column count is unknown", () => {
+    expect(centeredBoardWidth(undefined)).toBe("70%");
+    expect(centeredBoardWidth(0)).toBe("70%");
+  });
+
+  it("goes full-height on a short terminal, keeps the 80% cap on a tall one", () => {
+    expect(centeredBoardMaxHeight(12)).toBe("100%"); // phone rows
+    expect(centeredBoardMaxHeight(15)).toBe("100%");
+    expect(centeredBoardMaxHeight(20)).toBe("80%"); // at the breakpoint, still capped
+    expect(centeredBoardMaxHeight(40)).toBe("80%");
+    expect(centeredBoardMaxHeight(undefined)).toBe("80%");
   });
 });
 

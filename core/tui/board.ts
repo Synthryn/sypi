@@ -125,6 +125,20 @@ export interface BoardOptions {
    * anchored/full boards (which have no frame of their own).
    */
   readonly title?: string;
+  /**
+   * Opt a `"centered"` board into click-only mouse so a left-tap on a row selects
+   * it — the mobile win where hunting arrows on a soft keyboard is painful. Off
+   * by default; ignored by anchored/full boards. Click-only tracking
+   * ({@link MOUSE_TRACKING_ON_CLICK}, no any-motion) so the phone keeps its
+   * native tap-scroll and long-press-copy — hover is intentionally absent. Only
+   * honored when the inner component exposes a {@link MouseRegionTarget} whose
+   * `hitTest` reads overlay-frame rows (row 0 = the card's top rule); otherwise a
+   * no-op. Leave it off for a scroll-heavy board where stealing the tap would
+   * strand scrolling, and note it assumes the board fills the screen (the narrow/
+   * short case Fix 1 produces on a phone), so a desktop mid-screen float is
+   * pointedly not wired.
+   */
+  readonly tapSelect?: boolean;
 }
 
 /**
@@ -151,7 +165,12 @@ export function boardWithSeparator(inner: Component, options: BoardOptions = {})
   };
   if (inner.handleInput !== undefined) {
     wrapper.handleInput = (data: string): void => {
-      inner.handleInput?.(data);
+      // `q` is a universal close: an iOS soft keyboard has no Esc (the single
+      // hardest key to reach on a phone), so a bare `q` is translated to Esc for
+      // the inner component — every board closes on `q` centrally, and Esc itself
+      // still closes. (A board whose inner consumes a free-text `q` is the rare
+      // exception; no UI-kit board does.)
+      inner.handleInput?.(data === "q" ? "\x1b" : data);
     };
   }
   const innerDispose = (inner as Board).dispose;
@@ -228,24 +247,69 @@ const CENTERED_MIN_WIDTH = 40;
 const CENTERED_MAX_HEIGHT: SizeValue = "80%";
 /** Extra left inset inside the frame body, for generous internal padding. */
 const CENTERED_BODY_PAD = 2;
+/**
+ * Below this column count a centered board goes (near-)full-width instead of a
+ * modal — an iPhone portrait viewport (~40-55 cols) where a floored-at-40 modal
+ * either overflows a 39-col screen or wastes half a 57-col one.
+ */
+const CENTERED_NARROW_COLS = 60;
+/**
+ * Below this row count a centered board goes full-height (drops the 80% cap) — a
+ * phone's low-teens-row viewport, where an 80% cap wastes the few rows there are.
+ */
+const CENTERED_SHORT_ROWS = 20;
 
 /**
- * Sizing for the centered overlay: `70%` of the terminal width, capped at
- * {@link CENTERED_WIDTH_CAP} so it stays a modal on wide terminals and floored
- * at {@link CENTERED_MIN_WIDTH} so it stays usable. Falls back to a `"70%"`
- * percentage when the column count is unknown (the host clamps it either way).
+ * The centered overlay's width for a terminal `cols`. A wide terminal
+ * (≥ {@link CENTERED_NARROW_COLS}) keeps the historical modal — `70%` of the
+ * width, capped at {@link CENTERED_WIDTH_CAP}, floored at {@link
+ * CENTERED_MIN_WIDTH} — byte-for-byte unchanged. A narrow terminal goes
+ * (near-)full-width (the column count itself). An unknown count falls back to
+ * `"70%"` (the host clamps it). Every branch is overflow-guarded (`min(_, cols)`)
+ * so the overlay width never exceeds the screen.
+ */
+export function centeredBoardWidth(cols: number | undefined): SizeValue {
+  if (typeof cols !== "number" || cols <= 0) return "70%";
+  if (cols < CENTERED_NARROW_COLS) return cols;
+  const modal = Math.max(
+    CENTERED_MIN_WIDTH,
+    Math.min(CENTERED_WIDTH_CAP, Math.floor(cols * CENTERED_WIDTH_FRACTION)),
+  );
+  return Math.min(modal, cols);
+}
+
+/**
+ * The centered overlay's max height for a terminal `rows`: the historical `"80%"`
+ * modal cap on a tall (or unknown-height) terminal, but full height (`"100%"`) on
+ * a short one (< {@link CENTERED_SHORT_ROWS} rows), where the cap would strand the
+ * few rows a phone has.
+ */
+export function centeredBoardMaxHeight(rows: number | undefined): SizeValue {
+  if (typeof rows === "number" && rows > 0 && rows < CENTERED_SHORT_ROWS) return "100%";
+  return CENTERED_MAX_HEIGHT;
+}
+
+/**
+ * Sizing for the centered overlay, feature-detecting the terminal dimensions
+ * (`process.stdout.columns`/`rows`, undefined on a non-TTY host). Wide/tall keeps
+ * the historical modal; narrow/short goes (near-)full-width and full-height for a
+ * phone. See {@link centeredBoardWidth} / {@link centeredBoardMaxHeight}.
  */
 function centeredOverlayOptions(): OverlayOptions {
-  const cols = process.stdout.columns;
-  const width: SizeValue =
-    typeof cols === "number" && cols > 0
-      ? Math.max(
-          CENTERED_MIN_WIDTH,
-          Math.min(CENTERED_WIDTH_CAP, Math.floor(cols * CENTERED_WIDTH_FRACTION)),
-        )
-      : "70%";
-  return { anchor: "center", width, maxHeight: CENTERED_MAX_HEIGHT };
+  return {
+    anchor: "center",
+    width: centeredBoardWidth(process.stdout.columns),
+    maxHeight: centeredBoardMaxHeight(process.stdout.rows),
+  };
 }
+
+/**
+ * Rows the centered frame spends above the inner component's first list row: the
+ * card's top rule (row 0) and the leading blank body row (row 1). A mouse
+ * hit-test on a centered board subtracts this so an overlay-frame click row maps
+ * to the inner list's own row. See {@link framedBoard} (`body: ["", ...]`).
+ */
+const CENTERED_FRAME_TOP_ROWS = 2;
 
 /**
  * Mount a board as a centered floating card. The host's overlay support
@@ -270,7 +334,14 @@ async function mountCentered<T>(
           legend: options.legend,
           fg: boundTheme(theme).fg,
         });
-        return boardWithSeparator(framed, { height: "centered" });
+        const board = boardWithSeparator(framed, { height: "centered" });
+        if (options.tapSelect === true) {
+          attachBoardMouse(board, inner, tui, ctx, {
+            clickOnly: true,
+            rowOffset: CENTERED_FRAME_TOP_ROWS,
+          });
+        }
+        return board;
       },
       { overlay: true, overlayOptions: centeredOverlayOptions() },
     );
@@ -355,26 +426,55 @@ function extractOnTerminalInput(
   return typeof register === "function" ? (register.bind(ui) as TerminalInputRegistrar) : undefined;
 }
 
+/** Per-attach mouse tuning: click-only tracking and a frame-row offset. */
+interface AttachMouseOptions {
+  /** Enable click-only tracking (no any-motion) — for a centered/touch board. */
+  readonly clickOnly?: boolean;
+  /** Subtract this many frame rows from a hit-test row (a centered card's chrome). */
+  readonly rowOffset?: number;
+}
+
 /**
- * Wire mouse into a full-height board when its inner component exposes a
- * `mouseTarget`. Enables tracking, and threads mouse routing through both the
- * host's `onTerminalInput` (which consumes the bytes so they never leak into
- * the editor) and the board's own `handleInput` (the path hosts/harnesses that
- * lack `onTerminalInput` deliver raw bytes on). The board's `dispose` is wrapped
- * so tracking is always torn down, even if the inner dispose throws.
+ * Shift a region's hit-test rows down by `topRows`, so a click reported in
+ * overlay-frame coordinates (row 0 = the card's top rule) maps to the inner
+ * list's own rows. Rows inside the chrome (above the list) hit nothing. The
+ * scroll/hover/activate callbacks are index-based, so they pass through.
+ */
+function frameOffsetTarget(target: MouseRegionTarget, topRows: number): MouseRegionTarget {
+  return {
+    hitTest: (row): number | undefined =>
+      row < topRows ? undefined : target.hitTest(row - topRows),
+    scrollBy: (delta): void => target.scrollBy(delta),
+    hover: (index): void => target.hover(index),
+    activate: (index): void => target.activate(index),
+  };
+}
+
+/**
+ * Wire mouse into a board when its inner component exposes a `mouseTarget`.
+ * Enables tracking (any-motion by default, or click-only via `mouseOptions` for a
+ * centered/touch board), and threads mouse routing through both the host's
+ * `onTerminalInput` (which consumes the bytes so they never leak into the editor)
+ * and the board's own `handleInput` (the path hosts/harnesses that lack
+ * `onTerminalInput` deliver raw bytes on). The board's `dispose` is wrapped so
+ * tracking is always torn down, even if the inner dispose throws.
  */
 function attachBoardMouse(
   board: Board,
   inner: Component,
   tui: unknown,
   ctx: Pick<ExtensionContext, "ui">,
+  mouseOptions: AttachMouseOptions = {},
 ): void {
-  const target = (inner as MouseAwareComponent).mouseTarget;
-  if (target === undefined) return;
+  const rawTarget = (inner as MouseAwareComponent).mouseTarget;
+  if (rawTarget === undefined) return;
+  const rowOffset = mouseOptions.rowOffset ?? 0;
+  const target = rowOffset > 0 ? frameOffsetTarget(rawTarget, rowOffset) : rawTarget;
   const mouse = installBoardMouse({
     terminal: extractTerminal(tui),
     onTerminalInput: extractOnTerminalInput(ctx),
     target,
+    clickOnly: mouseOptions.clickOnly ?? false,
   });
 
   const forwardInput = board.handleInput;
@@ -393,8 +493,40 @@ function attachBoardMouse(
   };
 }
 
+/**
+ * Chrome rows a centered board spends around its list — the framed card's top
+ * rule (title), a leading blank body row, the bottom rule (legend), the anchored
+ * separator, and one line of breathing room: five rows that are not the list.
+ */
+const CENTERED_CHROME_ROWS = 5;
+/** Smallest list window {@link rowBudget} returns — a board is never < this tall. */
+const ROW_BUDGET_FLOOR = 3;
+/**
+ * The historical fixed budget — the value {@link rowBudget} returns when the row
+ * count is unknown, and the **ceiling** it never exceeds. Capping here is what
+ * keeps a tall desktop terminal byte-identical (always 12); the budget only ever
+ * shrinks below it, on a genuinely short terminal.
+ */
+const ROW_BUDGET_MAX = 12;
+
+/**
+ * The list-row budget for a board: terminal `rows` minus the centered chrome
+ * ({@link CENTERED_CHROME_ROWS}), clamped to `[`{@link ROW_BUDGET_FLOOR}`, `
+ * {@link ROW_BUDGET_MAX}`]`. Feature-detects the terminal height
+ * (`process.stdout.rows` — undefined on a non-TTY host or under the test runner)
+ * and returns the historical fixed 12 when it is unknown. Capped at 12 so a tall
+ * desktop terminal is unchanged (byte-identical) and only a real short terminal
+ * (a phone's low-teens rows) shrinks the window. Exported clean for
+ * jardopi-tasks/context (T-360), which size their own scroll windows from it.
+ */
+export function rowBudget(rows: number | undefined = process.stdout.rows): number {
+  if (typeof rows !== "number" || !Number.isFinite(rows) || rows <= 0) return ROW_BUDGET_MAX;
+  const derived = Math.floor(rows) - CENTERED_CHROME_ROWS;
+  return Math.min(ROW_BUDGET_MAX, Math.max(ROW_BUDGET_FLOOR, derived));
+}
+
 /** Standard row budget — an anchored board/picker shows at most this many rows. */
-export const BOARD_MAX_VISIBLE = 12;
+export const BOARD_MAX_VISIBLE = rowBudget();
 
 /** Standard column layout for anchored boards and pickers. */
 export const BOARD_LAYOUT: SelectListLayoutOptions = {
