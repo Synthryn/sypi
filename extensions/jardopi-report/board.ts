@@ -72,12 +72,17 @@ export function buildReportBoardRows(records: readonly ReportRecord[], now: numb
  * so the single-letter action keys resolve directly — `y`/`c` copy-all (open
  * view only), `n` new (open view only), `d` delete the hovered row, `a`
  * toggles open/archived. Every other key delegates to the list.
+ *
+ * `framed` (T-346, centered-overlay boards): the frame draws the key legend
+ * on its own bottom rule, so the inner board must not repeat it. Anchored
+ * mounts leave it `false` and keep the inline hint.
  */
 export function createReportBoard(
   items: SelectItem[],
   listTheme: SelectListTheme,
   archivedView: boolean,
   done: (result: ReportBoardAction | undefined) => void,
+  framed: boolean = false,
 ): Component {
   const list = new SelectList(items, BOARD_MAX_VISIBLE, listTheme, BOARD_LAYOUT);
   list.onSelect = (item): void => {
@@ -88,7 +93,10 @@ export function createReportBoard(
   };
   return {
     render(width: number): string[] {
-      return clampLines([...list.render(width), archivedView ? ARCHIVED_HINT : OPEN_HINT], width);
+      const lines = framed
+        ? [...list.render(width)]
+        : [...list.render(width), archivedView ? ARCHIVED_HINT : OPEN_HINT];
+      return clampLines(lines, width);
     },
     handleInput(data: string): void {
       if (!archivedView && (data === "y" || data === "c")) {
