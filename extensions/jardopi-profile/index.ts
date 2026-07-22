@@ -1040,23 +1040,31 @@ export function retireLegacyPresets(): void {
 export default function (pi: ExtensionAPI): void {
   let warnedUnreadableState = false;
   pi.on("session_start", async (_event, ctx) => {
-    seedProfiles();
-    if (!warnedUnreadableState && stateUnreadable()) {
-      warnedUnreadableState = true;
-      ctx.ui.notify(
-        "profile: state.json unreadable — keeping last active profile, not resetting to default",
-        "warning",
-      );
-    }
-    // Keep Pi's settings-level extension gate in step with the active profile
-    // (covers a profile hand-edited between sessions). The loaded extension
-    // set only changes on reload, so just point at /reload when it drifted.
-    try {
-      const changed = await syncExtensionGate(ctx.cwd);
-      if (changed) ctx.ui.notify("profile: extension gate updated — /reload to apply", "info");
-    } catch {
-      // Pi settings unavailable — the gate re-syncs on the next switch
-    }
+    // Defer the write-if-absent profile seeding + its dependent gate sync a tick
+    // past first paint (T-355): none of it is needed to render or for the first
+    // turn, and deferring the whole body keeps the original internal ordering
+    // (seedProfiles → stateUnreadable → syncExtensionGate, which reads the seeded
+    // profiles). Timing moves a tick later; the seeding semantics are unchanged.
+    setTimeout(() => {
+      seedProfiles();
+      if (!warnedUnreadableState && stateUnreadable()) {
+        warnedUnreadableState = true;
+        ctx.ui.notify(
+          "profile: state.json unreadable — keeping last active profile, not resetting to default",
+          "warning",
+        );
+      }
+      // Keep Pi's settings-level extension gate in step with the active profile
+      // (covers a profile hand-edited between sessions). The loaded extension
+      // set only changes on reload, so just point at /reload when it drifted.
+      void syncExtensionGate(ctx.cwd)
+        .then((changed) => {
+          if (changed) ctx.ui.notify("profile: extension gate updated — /reload to apply", "info");
+        })
+        .catch(() => {
+          // Pi settings unavailable — the gate re-syncs on the next switch
+        });
+    }, 0);
   });
 
   pi.registerCommand("profile", {

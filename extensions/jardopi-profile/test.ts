@@ -30,6 +30,12 @@ import profileExtension, {
   updateProfile,
 } from "./index.ts";
 
+/** Flush the profile seeding + gate sync deferred a macrotask past first paint
+ * (T-355) so the seeded files + diagnostics are observable. */
+async function flushDeferred(): Promise<void> {
+  await new Promise((done) => setTimeout(done, 0));
+}
+
 /** Identity SelectListTheme so the picker builds without an initialized theme. */
 const FAKE_THEME: SelectListTheme = {
   selectedPrefix: (text) => text,
@@ -201,6 +207,7 @@ describe("jardopi-profile seeding (session_start)", () => {
     const h = createHarness();
     await h.load(profileExtension);
     await h.emit("session_start", {});
+    await flushDeferred();
 
     const personal = join(h.home, "jardopi", "profiles", "personal.json");
     const work = join(h.home, "jardopi", "profiles", "work.json");
@@ -222,6 +229,7 @@ describe("jardopi-profile seeding (session_start)", () => {
     await h.load(profileExtension);
     await h.emit("session_start", {});
     await h.emit("session_start", {});
+    await flushDeferred();
 
     const personal = join(h.home, "jardopi", "profiles", "personal.json");
     const kept = JSON.parse(readFileSync(personal, "utf8")) as Record<string, unknown>;
@@ -237,6 +245,7 @@ describe("jardopi-profile seeding (session_start)", () => {
     writeFileSync(join(h.home, "jardopi", "state.json"), "{ not json");
     await h.load(profileExtension);
     await h.emit("session_start", {});
+    await flushDeferred();
 
     expect(readFileSync(join(h.home, "jardopi", "state.json"), "utf8")).toBe("{ not json");
     expect(h.notifications.some((n) => n.message.includes("state.json unreadable"))).toBe(true);
@@ -629,6 +638,7 @@ describe("legacy preset retirement (T-306)", () => {
     const h = createHarness();
     await h.load(profileExtension);
     await h.emit("session_start", {});
+    await flushDeferred();
 
     expect(listProfiles()).toEqual(["personal", "work"]);
     for (const name of ["lean", "full", "paranoid"]) {
@@ -688,6 +698,7 @@ describe("legacy preset retirement (T-306)", () => {
     await h.load(profileExtension);
 
     await h.emit("session_start", {});
+    await flushDeferred();
 
     expect(existsSync(profilePath("lean"))).toBe(false);
   });
