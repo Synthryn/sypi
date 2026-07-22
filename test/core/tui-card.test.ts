@@ -61,4 +61,17 @@ describe("core/tui/card card", () => {
     const lines = tuiComponent({ build }).render(1);
     for (const line of lines) expect(visibleWidth(line)).toBeLessThanOrEqual(1);
   });
+
+  it("arms an opaque panel bg over every line without changing visible width", () => {
+    const open = "\x1b[48;5;236m";
+    const close = "\x1b[49m";
+    const panelBg = (line: string): string => open + line + close;
+    const lines = card({ title: "Read", body: ["hello"], hint: "more", fg, panelBg })(50);
+    expect(lines).toHaveLength(3);
+    for (const line of lines) {
+      expect(line.startsWith(open)).toBe(true); // panel bg armed at the line start
+      expect(line.endsWith(close)).toBe(true); // and closed at the line end
+      expect(visibleWidth(line)).toBe(50); // pure SGR — geometry untouched
+    }
+  });
 });

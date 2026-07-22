@@ -30,6 +30,18 @@ const IDENTITY_THEME = {
   bold: (text: string): string => text,
 } as unknown as Theme;
 
+/** Panel-bg SGR the theme double below arms behind a centered board's cells. */
+const PANEL_OPEN = "\x1b[48;5;236m";
+const BG_RESET = "\x1b[49m";
+
+/** Like IDENTITY_THEME but with a real (non-identity) bg — fg stays verbatim so
+ * frame glyphs read plainly, while bg wraps text in a distinct panel colour. */
+const PANEL_THEME = {
+  fg: (_role: string, text: string): string => text,
+  bg: (_role: string, text: string): string => `${PANEL_OPEN}${text}${BG_RESET}`,
+  bold: (text: string): string => text,
+} as unknown as Theme;
+
 describe("core/tui/board open/close events", () => {
   afterEach(() => {
     resetOpenBoards();
@@ -384,6 +396,80 @@ describe("core/tui/board centered overlay (T-346)", () => {
     expect(framed.join("\n")).toContain("reviewer *");
     expect(framed.at(-1)).toContain("╰");
     expect(framed.at(-1)).toContain("esc close");
+  });
+
+  it("arms an opaque panel bg on every centered frame line, re-arming past inner resets", async () => {
+    let framed: string[] = [];
+    const ctx = {
+      ui: {
+        notify: (): void => {},
+        custom: (factory: CustomFactory<string>, _options: CustomOptions): Promise<string> =>
+          new Promise((resolve) => {
+            const component = factory(undefined, PANEL_THEME, undefined, resolve);
+            framed = component.render(60);
+            component.handleInput?.("\r");
+          }),
+      },
+    } as unknown as Pick<ExtensionContext, "ui">;
+
+    await mountBoard<string>(
+      ctx,
+      (done) => ({
+        // An inner row that resets its own bg mid-line (a SelectList selected row):
+        // the panel must re-arm after it so the fill never gets a hole.
+        render: (): string[] => [`sel${BG_RESET}tail`, "plain"],
+        invalidate: (): void => {},
+        handleInput: (data: string): void => {
+          if (data === "\r") done("x");
+        },
+      }),
+      { height: "centered", title: "agents", legend: () => ["esc close"] },
+    );
+
+    // Every frame line — top rule, body, bottom rule — opens on the panel bg and
+    // closes it, so the whole card is one solid block over the transcript.
+    expect(framed.length).toBeGreaterThan(0);
+    for (const line of framed) {
+      expect(line.startsWith(PANEL_OPEN)).toBe(true);
+      expect(line.endsWith(BG_RESET)).toBe(true);
+    }
+    // The inner row's own bg reset is re-armed with the panel bg so the tail of
+    // that row still sits on the panel, not the terminal's default background.
+    const rearmed = framed.find((l) => l.includes("sel") && l.includes("tail"));
+    expect(rearmed).toBeDefined();
+    expect(rearmed).toContain(`${BG_RESET}${PANEL_OPEN}`);
+  });
+
+  it("renders sane with no panel bg when the theme bg is a no-op (fallback path)", async () => {
+    let framed: string[] = [];
+    const ctx = {
+      ui: {
+        notify: (): void => {},
+        custom: (factory: CustomFactory<string>, _options: CustomOptions): Promise<string> =>
+          new Promise((resolve) => {
+            const component = factory(undefined, IDENTITY_THEME, undefined, resolve);
+            framed = component.render(60);
+            component.handleInput?.("\r");
+          }),
+      },
+    } as unknown as Pick<ExtensionContext, "ui">;
+
+    await mountBoard<string>(
+      ctx,
+      (done) => ({
+        render: (): string[] => ["row"],
+        invalidate: (): void => {},
+        handleInput: (data: string): void => {
+          if (data === "\r") done("x");
+        },
+      }),
+      { height: "centered", title: "agents", legend: () => ["esc close"] },
+    );
+
+    // An identity (no-op) bg yields no panel arming at all — the frame is exactly
+    // the plain card, so no line carries the panel-open SGR. Never crashes.
+    for (const line of framed) expect(line.includes(PANEL_OPEN)).toBe(false);
+    expect(framed[0]).toContain("agents");
   });
 
   it("feature-detects: falls back to the anchored mount and warns when the overlay is unsupported", async () => {

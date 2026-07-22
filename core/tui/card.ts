@@ -73,6 +73,16 @@ export interface CardSpec {
   readonly hint?: string;
   /** Theme colouring function (`theme.fg`, or a test double). */
   readonly fg: Fg;
+  /**
+   * Opt-in opaque panel background: arms a theme bg across **every** cell of
+   * **every** line (borders, padding and body), edge to edge and top to bottom,
+   * so the card reads as a solid block over the transcript instead of loose
+   * borders floating in chat. Applied last, wrapping each fully-built line — see
+   * {@link buildCard}. Only the centered-overlay frame passes it; the plain
+   * transcript card leaves it unset so it blends. Zero visible width (pure SGR),
+   * so every geometry invariant still holds.
+   */
+  readonly panelBg?: (line: string) => string;
 }
 
 /** Build the top border, placing `status` right-aligned when it fits. */
@@ -123,7 +133,10 @@ function buildCard(spec: CardSpec, width: number): string[] {
   } else {
     lines.push(fg("dim", `${R.bl}${R.h.repeat(Math.max(0, w - 2))}${R.br}`));
   }
-  return lines;
+  // Arm the opaque panel bg last, over every fully-built line, so borders,
+  // padding and body all sit on one solid block (no-op when unset).
+  const { panelBg } = spec;
+  return panelBg === undefined ? lines : lines.map(panelBg);
 }
 
 /**

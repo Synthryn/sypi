@@ -17,7 +17,7 @@
  * is on screen without importing any board-owning extension. `openBoardCount`
  * is the compatibility read over that registry.
  */
-import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
 import { getSelectListTheme } from "@earendil-works/pi-coding-agent";
 import type {
   Component,
@@ -37,7 +37,7 @@ import {
   type MouseTerminal,
   type TerminalInputRegistrar,
 } from "./mouse.ts";
-import { boundTheme, span } from "./span.ts";
+import { boundTheme, span, type ThemeBg } from "./span.ts";
 
 /** A mounted Convention-A board — a component with Pi's optional dispose hook. */
 export type Board = Component & { dispose?: () => void };
@@ -312,6 +312,50 @@ function centeredOverlayOptions(): OverlayOptions {
 const CENTERED_FRAME_TOP_ROWS = 2;
 
 /**
+ * The theme bg role a centered board's panel fills with — a subtle, theme-driven
+ * background that reads on both light and dark. `customMessageBg` is the real
+ * host {@link ThemeBg} token the statusline already uses for its chip cells; the
+ * host exposes no dedicated "card" bg role on `theme.bg` (that name lives only in
+ * the HTML-export palette), so the panel reuses the one subtle fill token that
+ * exists.
+ */
+const CENTERED_PANEL_BG: ThemeBg = "customMessageBg";
+
+/** SGR that resets only the background colour (leaves the foreground alone). */
+const BG_RESET = "\x1b[49m";
+/** SGR that resets all attributes (fg + bg) — re-armed so the panel survives it. */
+const FULL_RESET = "\x1b[0m";
+
+/**
+ * Build the opaque-panel line wrapper for a centered board, or `undefined` when
+ * no usable bg is available — an identity/test theme, an unknown role, or a host
+ * whose `theme.bg` throws (Pi version drift): every such case degrades to no
+ * panel bg, never a crash. The wrapper arms the panel bg at the start of a line
+ * and **re-arms** it after every embedded reset (`\x1b[0m`/`\x1b[49m`) an inner
+ * row carries — e.g. a `SelectList`'s selected row resets its own highlight bg
+ * mid-line — so the fill stays a solid block edge to edge, then closes the bg at
+ * the line's end. Pure SGR, zero visible width, so card geometry is untouched.
+ */
+function centeredPanelBg(theme: Theme): ((line: string) => string) | undefined {
+  const { bg } = boundTheme(theme);
+  try {
+    const marker = " ";
+    const probe = bg(CENTERED_PANEL_BG, marker);
+    const at = probe.indexOf(marker);
+    // at <= 0 ⇒ a no-op bg with no opening SGR (identity/test theme) — no panel.
+    if (at <= 0) return undefined;
+    const open = probe.slice(0, at);
+    return (line: string): string =>
+      open +
+      line.replaceAll(FULL_RESET, FULL_RESET + open).replaceAll(BG_RESET, BG_RESET + open) +
+      BG_RESET;
+  } catch {
+    // Unknown role or a host without a working theme.bg — degrade to no panel bg.
+    return undefined;
+  }
+}
+
+/**
  * Mount a board as a centered floating card. The host's overlay support
  * is **feature-detected**: our vendored `@earendil-works/pi-coding-agent` types
  * declare `custom`'s `overlayOptions` (`anchor`/`width`/`maxHeight`), and the
@@ -333,6 +377,7 @@ async function mountCentered<T>(
           title: options.title ?? "",
           legend: options.legend,
           fg: boundTheme(theme).fg,
+          panelBg: centeredPanelBg(theme),
         });
         const board = boardWithSeparator(framed, { height: "centered" });
         if (options.tapSelect === true) {
@@ -362,6 +407,12 @@ interface FramedBoardSpec {
   readonly title: string;
   readonly legend: LineBuilder | undefined;
   readonly fg: Fg;
+  /**
+   * The opaque-panel line wrapper (from {@link centeredPanelBg}), or `undefined`
+   * when the theme has no usable bg. Passed straight to {@link card} so every
+   * frame line sits on one solid panel over the transcript.
+   */
+  readonly panelBg: ((line: string) => string) | undefined;
 }
 
 /**
@@ -374,7 +425,7 @@ interface FramedBoardSpec {
  * every width and floor at pathological widths, so the frame can never wrap.
  */
 function framedBoard(inner: Component, spec: FramedBoardSpec): Board {
-  const { title, legend, fg } = spec;
+  const { title, legend, fg, panelBg } = spec;
   const wrapper: Board = {
     render: (width: number): string[] => {
       const frameInner = Math.max(1, width - 4); // between "│ " and " │"
@@ -386,6 +437,7 @@ function framedBoard(inner: Component, spec: FramedBoardSpec): Board {
         title: span("accent", title),
         body: ["", ...bodyLines, ""],
         fg,
+        ...(panelBg !== undefined ? { panelBg } : {}),
         ...(legendText !== undefined && legendText !== "" ? { hint: legendText } : {}),
       })(width);
     },
