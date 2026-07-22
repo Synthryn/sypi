@@ -18,7 +18,8 @@
  */
 import { Type } from "typebox";
 import { Check } from "typebox/value";
-import { authCodeLogin, type AuthCodeCallbackWaiter, type OAuthTokens } from "../../core/index.ts";
+import { type AuthCodeCallbackWaiter, type OAuthTokens } from "../../core/index.ts";
+import { authCodeLogin } from "../../core/oauth-code.ts";
 import {
   AtlassianError,
   AUTH_TIMEOUT_MS,

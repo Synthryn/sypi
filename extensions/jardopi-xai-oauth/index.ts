@@ -11,14 +11,8 @@
  * Pi's auth store, never the profile.
  */
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import {
-  activeProfile,
-  deviceLogin,
-  readExtConfig,
-  readProfile,
-  refreshTokens,
-  type OAuthTokens,
-} from "../../core/index.ts";
+import { activeProfile, readExtConfig, readProfile, type OAuthTokens } from "../../core/index.ts";
+import { deviceLogin, refreshTokens } from "../../core/oauth-device.ts";
 
 /** Host-pinned to *.x.ai. Overridable only within that host for safety. */
 export const XAI_DEVICE_AUTH_URL = "https://accounts.x.ai/oauth2/device/code";

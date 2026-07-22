@@ -20,7 +20,7 @@
  * passes) — a third, host-level layer. netpeek never imports it (L1): the two
  * share only jardopi-core's primitives.
  */
-import { maskContent } from "../../core/index.ts";
+import { maskContent } from "../../core/secrets.ts";
 import type { NetworkEntry } from "./capture.ts";
 
 /** Marker shown in place of a stripped credential — unmistakably synthetic. */

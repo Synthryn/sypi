@@ -27,7 +27,7 @@
  */
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { boundToolResult } from "../../core/index.ts";
+import { boundToolResult } from "../../core/bounder.ts";
 import { INDEX_MIN_CHARS, indexOriginal, searchIndexed } from "./fts.ts";
 import { condense } from "./registry.ts";
 import {

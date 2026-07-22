@@ -15,7 +15,7 @@
  */
 import { Type } from "typebox";
 import { Check } from "typebox/value";
-import { cheapQuery } from "../../core/index.ts";
+import { cheapQuery } from "../../core/llm-child.ts";
 
 /** A candidate consequential op: the label surfaced to the classifier + user. */
 export interface Candidate {

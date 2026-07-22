@@ -19,14 +19,8 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import {
-  entropy,
-  isSecretFile,
-  jardopiHome,
-  maskContent,
-  maskValue,
-  parseDotenv,
-} from "../../core/index.ts";
+import { jardopiHome } from "../../core/index.ts";
+import { entropy, isSecretFile, maskContent, maskValue, parseDotenv } from "../../core/secrets.ts";
 
 /** The session-only fake→real map. Never persisted, never shown to the model. */
 export class SecretVault {

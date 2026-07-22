@@ -18,7 +18,6 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { getSelectListTheme } from "@earendil-works/pi-coding-agent";
 import {
   activeProfile,
-  cheapQuery,
   memoryAutoCaptureEnabled,
   memoryDreamEnabled,
   mountBoard,
@@ -26,6 +25,7 @@ import {
   readProfile,
   stateDir,
 } from "../../core/index.ts";
+import { cheapQuery } from "../../core/llm-child.ts";
 import {
   BOARD_HINT,
   buildMemoryBoardRows,

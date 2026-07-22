@@ -20,7 +20,8 @@
  */
 import { chmodSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { refreshAuthCodeTokens, stateDir, type OAuthTokens } from "../../core/index.ts";
+import { stateDir, type OAuthTokens } from "../../core/index.ts";
+import { refreshAuthCodeTokens } from "../../core/oauth-code.ts";
 
 export const ATLASSIAN_AUTH_URL = "https://auth.atlassian.com/authorize";
 export const ATLASSIAN_TOKEN_URL = "https://auth.atlassian.com/oauth/token";

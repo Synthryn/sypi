@@ -24,13 +24,8 @@ import type { ExtensionAPI, ExtensionCommandContext, Theme } from "@earendil-wor
 import { getSelectListTheme, keyText } from "@earendil-works/pi-coding-agent";
 import type { SelectItem, SelectListLayoutOptions, SelectListTheme } from "@earendil-works/pi-tui";
 import { SelectList } from "@earendil-works/pi-tui";
-import {
-  linesComponent,
-  mountBoard,
-  plainFallback,
-  renderMarkdown,
-  type MdStyle,
-} from "../../core/index.ts";
+import { linesComponent, mountBoard, type MdStyle } from "../../core/index.ts";
+import { plainFallback, renderMarkdown } from "../../core/markdown.ts";
 
 /** Custom-entry type used by /md (rendered by the entry renderer below). */
 export const ENTRY_TYPE = "jardopi.view.md";

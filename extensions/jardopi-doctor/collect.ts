@@ -13,20 +13,22 @@ import { basename, delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   activeProfile,
-  DEFAULT_CHEAP_CATALOG,
-  discoverGate,
   jardopiHome,
   listProfiles,
   listRulesets,
   profilePath,
   projectSlug,
-  readAuthMap,
   readProfile,
-  recentCheapQueryFailures,
   scratchRoot,
   stateDir,
   statePath,
 } from "../../core/index.ts";
+import { discoverGate } from "../../core/gate.ts";
+import {
+  DEFAULT_CHEAP_CATALOG,
+  readAuthMap,
+  recentCheapQueryFailures,
+} from "../../core/llm-child.ts";
 import type {
   CodegraphSnapshot,
   ConfigResources,

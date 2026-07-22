@@ -33,13 +33,13 @@ import { getSelectListTheme } from "@earendil-works/pi-coding-agent";
 import type { Component } from "@earendil-works/pi-tui";
 import {
   activeProfile,
-  authCodeLogin,
   boundTheme,
   mountBoard,
   readProfile,
   type AuthCodeCallbackWaiter,
   type OAuthTokens,
 } from "../../core/index.ts";
+import { authCodeLogin } from "../../core/oauth-code.ts";
 import {
   ATLASSIAN_AUTH_URL,
   ATLASSIAN_TOKEN_URL,
