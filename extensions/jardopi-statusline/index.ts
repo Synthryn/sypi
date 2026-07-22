@@ -684,9 +684,9 @@ export interface LoadedSummary {
   model: string;
 }
 
-/** Options for the start-page header: terminal height (full-height pad) + what's-loaded summary. */
+/** Options for the start-page header: terminal height (compact-vs-full pick) + what's-loaded summary. */
 export interface LogoOptions {
-  /** Terminal height in rows; when set, the page pads to fill the viewport so it scrolls away. */
+  /** Terminal height in rows; when the full wordmark wouldn't fit, the compact mark is used so the logo stays visible. Never pads the viewport. */
   rows?: number;
   /** What's-loaded summary line, built from jardopi's own manifest/registry. */
   summary?: LoadedSummary;
@@ -735,14 +735,13 @@ function centerBlock(rows: readonly string[], width: number): string[] {
  * the theme foreground, "PI" in the accent. Falls back to a compact single-line
  * mark when the terminal is narrower than the wordmark, OR (since this host has
  * no alt-screen — the header prints into native scrollback) when it's too
- * *short*: the full wordmark + summary must comfortably fit inside
- * `rows - START_PAGE_RESERVE_ROWS`, with at least one spare row, or the compact
- * mark is used instead. When `opts.rows` is known and the chosen content
- * comfortably fits, the page pads with trailing blanks to fill the viewport so
- * it scrolls away naturally as the chat begins — but the padding target is
- * capped at the viewport itself (never taller than `rows - RESERVE`), so the
- * pad can no longer push the logo past the bottom of the screen and off the
- * top via native scroll. An unknown height leaves the original compact header.
+ * *short*: the full wordmark + summary must fit inside
+ * `rows - START_PAGE_RESERVE_ROWS`, or the compact mark is used instead so the
+ * logo is never clipped. The header is emitted at its natural height and is
+ * NEVER padded to fill the viewport — a viewport-tall header plus the footer and
+ * prompt would exceed the terminal and scroll the logo off the top on load. It
+ * sits at the top and scrolls away naturally as the chat begins. An unknown
+ * height leaves the full block.
  * `opts.summary`, when present, adds a what's-loaded line below the subtitle.
  * The wordmark (as a block), the subtitle, and the summary line are each
  * horizontally centered within `width` independently (see {@link centerBlock} /
@@ -772,22 +771,23 @@ export function renderLogo(theme: Theme, width: number, opts?: LogoOptions): str
       : [...base];
   const fullLines = withSummary(fullBase);
 
-  // Feature-detect terminal height: an unknown/invalid height keeps the
-  // original width-only compact fallback and never pads.
+  // The header renders into the normal buffer (no alt-screen), so it must NOT
+  // be padded to fill the viewport — a viewport-tall header plus the footer and
+  // prompt exceeds the terminal height and scrolls the logo off the top, where
+  // it can't be seen on load. Emit the logo compactly at its natural height so
+  // it sits at the top and scrolls away naturally as the chat begins.
+  //
+  // Terminal height is still used, but only to pick the COMPACT wordmark when
+  // the full block wouldn't fit — so even a short terminal shows the logo
+  // rather than clipping it. An unknown height keeps the full block.
   const termRows = opts?.rows;
   const available =
     termRows !== undefined && Number.isFinite(termRows) && termRows > 0
       ? termRows - START_PAGE_RESERVE_ROWS
       : undefined;
-
-  // Too short = the full wordmark wouldn't have at least one spare row inside
-  // the viewport — use the compact mark instead so the logo itself stays
-  // visible rather than the terminal scrolling it off the top.
   const tooShort = available !== undefined && available <= fullLines.length;
   const lines = width < LOGO_WIDTH || tooShort ? withSummary(compactBase) : fullLines;
-
-  if (available === undefined || available <= lines.length) return [...lines, ""];
-  return [...lines, ...Array<string>(available - lines.length).fill("")];
+  return [...lines, ""];
 }
 
 // ── maple theme install + apply ─────────────────────────────────────────────

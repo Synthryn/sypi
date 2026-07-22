@@ -882,21 +882,23 @@ describe("startup logo", () => {
     expect(joined).toContain("«muted:model »«text:claude-opus-4-8»");
   });
 
-  it("pads the start page to fill the viewport when rows is known", () => {
+  it("emits the logo at natural height, never padded to fill the viewport", () => {
     const lines = renderLogo(theme, 80, { rows: 40 });
-    // fills to terminal height minus the footer/prompt reserve
-    expect(lines).toHaveLength(37);
-    // still scrolls away naturally — trailing lines are blank padding
+    // NOT padded to rows-reserve (37) — a viewport-tall header would scroll the
+    // logo off the top on load. Natural full-wordmark height only.
+    expect(lines.length).toBeLessThan(15);
+    // last line is a single trailing separator blank, not a pad block
     expect(lines.at(-1)).toBe("");
-    // the logo art is preserved at the top
+    expect(lines.at(-2)).not.toBe("");
+    // the logo art is present at the top
     expect(lines.filter((l) => l.includes("█"))).toHaveLength(5);
   });
 
-  it("keeps the compact header when rows is missing or invalid", () => {
+  it("renders the same natural height whether or not rows is known", () => {
     const withoutRows = renderLogo(theme, 80);
-    const withZeroRows = renderLogo(theme, 80, { rows: 0 });
-    // no full-height padding — same compact length as the no-opts header
-    expect(withZeroRows).toHaveLength(withoutRows.length);
+    const withAmpleRows = renderLogo(theme, 80, { rows: 40 });
+    // rows never pads — a tall terminal gets the same block as an unknown one.
+    expect(withAmpleRows).toHaveLength(withoutRows.length);
   });
 
   describe("height matrix (logo must stay visible, never padded off-screen)", () => {
