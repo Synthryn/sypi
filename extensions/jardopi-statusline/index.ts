@@ -707,35 +707,49 @@ function renderSummaryLine(theme: Theme, s: LoadedSummary): string {
 /**
  * Build the JardoPi startup wordmark for `ctx.ui.setHeader`. "JARDO" renders in
  * the theme foreground, "PI" in the accent. Falls back to a compact single-line
- * mark when the terminal is narrower than the wordmark. When `opts.rows` (the
- * terminal height) is known, the page pads to fill the viewport so the logo +
- * summary scrolls away naturally as the chat begins (no alt-buffer); an unknown
- * height leaves the original compact header. `opts.summary`, when present, adds
- * a what's-loaded line below the subtitle.
+ * mark when the terminal is narrower than the wordmark, OR (since this host has
+ * no alt-screen — the header prints into native scrollback) when it's too
+ * *short*: the full wordmark + summary must comfortably fit inside
+ * `rows - START_PAGE_RESERVE_ROWS`, with at least one spare row, or the compact
+ * mark is used instead. When `opts.rows` is known and the chosen content
+ * comfortably fits, the page pads with trailing blanks to fill the viewport so
+ * it scrolls away naturally as the chat begins — but the padding target is
+ * capped at the viewport itself (never taller than `rows - RESERVE`), so the
+ * pad can no longer push the logo past the bottom of the screen and off the
+ * top via native scroll. An unknown height leaves the original compact header.
+ * `opts.summary`, when present, adds a what's-loaded line below the subtitle.
  */
 export function renderLogo(theme: Theme, width: number, opts?: LogoOptions): string[] {
   const subtitle = `${theme.fg("muted", "personal pi coding-agent")}${theme.fg("dim", `  ·  jardopi v${JARDOPI_VERSION} · pi v${VERSION}`)}`;
-  const base =
-    width < LOGO_WIDTH
-      ? ["", `${theme.fg("text", "Jardo")}${theme.fg("accent", "Pi")}`, subtitle]
-      : [
-          "",
-          ...JARDO_ROWS.map(
-            (jardo, i) => `${theme.fg("text", jardo)}${theme.fg("accent", PI_ROWS[i] ?? "")}`,
-          ),
-          "",
-          subtitle,
-        ];
-  const lines =
-    opts?.summary !== undefined ? [...base, "", renderSummaryLine(theme, opts.summary)] : base;
-  // Feature-detect terminal height: pad the start page to fill the viewport so
-  // it scrolls away as content arrives; unknown height keeps the compact header.
+  const compactBase = ["", `${theme.fg("text", "Jardo")}${theme.fg("accent", "Pi")}`, subtitle];
+  const fullBase = [
+    "",
+    ...JARDO_ROWS.map(
+      (jardo, i) => `${theme.fg("text", jardo)}${theme.fg("accent", PI_ROWS[i] ?? "")}`,
+    ),
+    "",
+    subtitle,
+  ];
+  const withSummary = (base: readonly string[]): string[] =>
+    opts?.summary !== undefined ? [...base, "", renderSummaryLine(theme, opts.summary)] : [...base];
+  const fullLines = withSummary(fullBase);
+
+  // Feature-detect terminal height: an unknown/invalid height keeps the
+  // original width-only compact fallback and never pads.
   const termRows = opts?.rows;
-  if (termRows !== undefined && Number.isFinite(termRows) && termRows > 0) {
-    const target = Math.max(lines.length + 1, termRows - START_PAGE_RESERVE_ROWS);
-    return [...lines, ...Array<string>(target - lines.length).fill("")];
-  }
-  return [...lines, ""];
+  const available =
+    termRows !== undefined && Number.isFinite(termRows) && termRows > 0
+      ? termRows - START_PAGE_RESERVE_ROWS
+      : undefined;
+
+  // Too short = the full wordmark wouldn't have at least one spare row inside
+  // the viewport — use the compact mark instead so the logo itself stays
+  // visible rather than the terminal scrolling it off the top.
+  const tooShort = available !== undefined && available <= fullLines.length;
+  const lines = width < LOGO_WIDTH || tooShort ? withSummary(compactBase) : fullLines;
+
+  if (available === undefined || available <= lines.length) return [...lines, ""];
+  return [...lines, ...Array<string>(available - lines.length).fill("")];
 }
 
 // ── maple theme install + apply ─────────────────────────────────────────────

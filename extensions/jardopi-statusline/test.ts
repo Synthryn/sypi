@@ -889,6 +889,42 @@ describe("startup logo", () => {
     // no full-height padding — same compact length as the no-opts header
     expect(withZeroRows).toHaveLength(withoutRows.length);
   });
+
+  describe("height matrix (logo must stay visible, never padded off-screen)", () => {
+    const summary = { extensions: 66, skills: 12, profile: "maple", model: "claude-opus-4-8" };
+
+    // the footer/prompt reserve (START_PAGE_RESERVE_ROWS) — total printed
+    // height (header + this) must never exceed `rows`, or the header scrolls
+    // above the fold before the footer/prompt are even drawn.
+    const RESERVE = 3;
+
+    for (const rows of [20, 30, 50]) {
+      it(`fits the full wordmark within the viewport at rows=${rows}`, () => {
+        const lines = renderLogo(theme, 80, { rows, summary });
+        // total header height must never exceed the viewport reserved for it
+        expect(lines.length).toBeLessThanOrEqual(rows - RESERVE);
+        // the wordmark art survives (full form chosen, not the compact fallback)
+        const artIndex = lines.findIndex((l) => l.includes("█"));
+        expect(artIndex).toBeGreaterThanOrEqual(0);
+        // the logo sits at the top of the filled region, well within the
+        // visible rows — not pushed down/off by leading padding.
+        expect(artIndex).toBeLessThan(rows - RESERVE);
+      });
+    }
+
+    it("falls back to the compact mark on a very short terminal (rows=10)", () => {
+      const lines = renderLogo(theme, 80, { rows: 10, summary });
+      // the block-pixel wordmark never renders — it alone would already
+      // overflow a 10-row terminal once the footer/prompt reserve is added.
+      expect(lines.some((l) => l.includes("█"))).toBe(false);
+      // the compact single-line mark is present instead, at the very top
+      expect(lines[0]).toBe("");
+      expect(lines[1]).toContain("«text:Jardo»");
+      expect(lines[1]).toContain("«accent:Pi»");
+      // total printed height (header + reserve) must still fit the terminal
+      expect(lines.length + RESERVE).toBeLessThanOrEqual(10);
+    });
+  });
 });
 
 // ── integration: session_start wires footer + theme, live refresh + cleanup ──
