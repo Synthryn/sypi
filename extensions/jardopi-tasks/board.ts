@@ -16,6 +16,7 @@ import type { Component } from "@earendil-works/pi-tui";
 import {
   clampLines,
   type MdColor,
+  rowBudget,
   rule as ruleLine,
   truncateToWidth,
   visibleWidth,
@@ -39,8 +40,13 @@ export const KANBAN_HINT = "esc close";
 const MIN_COLUMN = 18;
 /** Three spaces between columns — a touch of air now the board floats centered. */
 const COLUMN_GAP = "   ";
-/** Cap cards per column so a repo with hundreds of tasks stays one screen. */
-const MAX_CARDS = 18;
+/**
+ * Cap cards per column so a repo with hundreds of tasks stays one screen. Sized
+ * from the terminal height via core's `rowBudget()` — 12 on a desktop/unknown
+ * terminal (byte-identical to the old fixed cap's effect), fewer on a short
+ * phone viewport so the board never overruns the few rows there are (T-360).
+ */
+const MAX_CARDS = rowBudget();
 
 /** `!!` high · `!` medium · nothing otherwise — a compact priority marker. */
 function priorityMark(priority: string | null): string {
@@ -113,19 +119,33 @@ export function renderKanban(
   options: KanbanOptions = {},
 ): string[] {
   const count = Math.max(1, data.statuses.length);
-  const columnWidth = Math.max(
-    MIN_COLUMN,
-    Math.floor((width - COLUMN_GAP.length * (count - 1)) / count),
-  );
-  const columns = data.statuses.map((status) =>
-    column(status, data.columns.get(status) ?? [], columnWidth, style),
-  );
-
   const lines: string[] = [];
-  const rows = columns.length === 0 ? 0 : Math.max(...columns.map((lines_) => lines_.length));
-  const blank = " ".repeat(columnWidth);
-  for (let row = 0; row < rows; row += 1) {
-    lines.push(columns.map((lines_) => lines_[row] ?? blank).join(COLUMN_GAP));
+
+  // Breakpoint: side-by-side only survives when every status column can hold its
+  // MIN_COLUMN floor at once. Below that the columns would overflow `width` and
+  // `clampLines` would shear off every column past the first ~1.8 — useless on a
+  // phone. So stack the statuses vertically instead: one full-width labeled
+  // section per status, its cards listed beneath it (T-360). At/above the
+  // breakpoint the historical side-by-side layout renders byte-for-byte unchanged.
+  const sideBySideFloor = count * MIN_COLUMN + COLUMN_GAP.length * (count - 1);
+  if (width < sideBySideFloor) {
+    data.statuses.forEach((status, index) => {
+      if (index > 0) lines.push("");
+      lines.push(...column(status, data.columns.get(status) ?? [], width, style));
+    });
+  } else {
+    const columnWidth = Math.max(
+      MIN_COLUMN,
+      Math.floor((width - COLUMN_GAP.length * (count - 1)) / count),
+    );
+    const columns = data.statuses.map((status) =>
+      column(status, data.columns.get(status) ?? [], columnWidth, style),
+    );
+    const rows = columns.length === 0 ? 0 : Math.max(...columns.map((lines_) => lines_.length));
+    const blank = " ".repeat(columnWidth);
+    for (let row = 0; row < rows; row += 1) {
+      lines.push(columns.map((lines_) => lines_[row] ?? blank).join(COLUMN_GAP));
+    }
   }
 
   if (data.blocked.length > 0) {
