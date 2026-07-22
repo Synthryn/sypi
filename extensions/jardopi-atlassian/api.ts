@@ -18,7 +18,7 @@
  * call goes through an injected `fetch`, so tests run fully offline. Output is
  * compact text — never raw JSON dumps.
  */
-import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { refreshAuthCodeTokens, stateDir, type OAuthTokens } from "../../core/index.ts";
 
@@ -244,8 +244,25 @@ export function readAuth(): StoredAuth | undefined {
   return auth;
 }
 
+/**
+ * Persist tokens to the `0600` store (§6 doctrine: OS keyring OR a 0600 file
+ * written atomically). Atlassian stays on the file — see the extension README
+ * for the deliberate keyring-vs-0600 decision (T-098). Two properties matter
+ * for a secret at rest, and the naive `writeFileSync(path, ..., {mode:0o600})`
+ * gives neither on an overwrite: (1) `mode` is honoured only when the file is
+ * *created*, so re-saving over a file that already exists with looser perms
+ * leaves those perms untouched — `chmodSync` re-asserts `0600` every write;
+ * (2) a direct write is non-atomic, so a crash or a concurrent reader can see a
+ * truncated token file — write to a sibling temp path then `rename` (atomic on
+ * the same filesystem) so a reader only ever sees the whole old or whole new
+ * file. The token value is never logged or put in an error message.
+ */
 export function writeAuth(auth: StoredAuth): void {
-  writeFileSync(authStorePath(), `${JSON.stringify(auth, null, 2)}\n`, { mode: 0o600 });
+  const target = authStorePath();
+  const tmp = `${target}.${process.pid}.tmp`;
+  writeFileSync(tmp, `${JSON.stringify(auth, null, 2)}\n`, { mode: 0o600 });
+  chmodSync(tmp, 0o600);
+  renameSync(tmp, target);
 }
 
 export function clearAuth(): void {
