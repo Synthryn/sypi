@@ -2089,25 +2089,21 @@ describe("/mysql board components", () => {
     expect(results).toEqual([{ kind: "connection", name: "dev-cdphp" }, undefined]);
   });
 
-  it("createConnectionBoard: renders the title above the list and resolves a row action", () => {
+  it("createConnectionBoard: renders the rows bare and resolves a row action (title rides the frame)", () => {
     const rows = connectionBoardRows({ isProd: true, unlocked: false });
     const results: Array<ConnAction | undefined> = [];
-    const title = "prod-cdphp — u@h:3306/cdphp";
-    const board = createConnectionBoard(title, rows, FAKE_LIST_THEME, (r) => results.push(r));
-    expect(board.render(60)[0]).toBe(title);
+    const board = createConnectionBoard(rows, FAKE_LIST_THEME, (r) => results.push(r));
+    expect(board.render(60).join("\n")).toContain(TEST);
     board.handleInput?.("\r"); // Enter on TEST (the first row)
     expect(results).toEqual([{ kind: "test" }]);
   });
 
   it("createSchemaBoard: Enter resolves the chosen schema value, Esc cancels", () => {
     const results: Array<string | undefined> = [];
-    const board = createSchemaBoard(
-      "Default schema for dev-x",
-      ["appdb", SCHEMA_NONE],
-      FAKE_LIST_THEME,
-      (r) => results.push(r),
+    const board = createSchemaBoard(["appdb", SCHEMA_NONE], FAKE_LIST_THEME, (r) =>
+      results.push(r),
     );
-    expect(board.render(60)[0]).toBe("Default schema for dev-x");
+    expect(board.render(60).join("\n")).toContain("appdb");
     board.handleInput?.("\r"); // Enter on "appdb" (first row)
     board.handleInput?.("\u001b"); // Esc
     expect(results).toEqual(["appdb", undefined]);

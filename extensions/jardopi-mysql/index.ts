@@ -19,6 +19,7 @@ import { Type } from "typebox";
 import type {
   AgentToolResult,
   ExtensionAPI,
+  ExtensionContext,
   Theme,
   ToolRenderResultOptions,
 } from "@earendil-works/pi-coding-agent";
@@ -33,9 +34,9 @@ import { SelectList } from "@earendil-works/pi-tui";
 import {
   boardWithSeparator,
   boundTheme,
-  clampLines,
   type Fg,
   linesComponent,
+  mountBoard,
 } from "../../core/index.ts";
 import {
   describeCall,
@@ -346,17 +347,46 @@ function notifyStatus(c: CommandCtx): void {
 
 // --- board (Convention A) -------------------------------------------------
 //
-// `/mysql` renders a board on Enter — a jardopi `SelectList` mounted
-// anchored above the prompt via `ctx.ui.custom(factory, { overlay: false })`,
-// the same path native `/model` uses — instead of Pi's native `ctx.ui.select`
-// dialogs. Enter is the primary action on the highlighted row, Esc dismisses.
-// The security surface is untouched: this reshapes rendering/input only.
+// `/mysql` renders a board on Enter — a jardopi `SelectList` floated over the
+// transcript in a centered frame (T-346) via `mountBoard(height:"centered")`,
+// which owns the frame title and the key legend. Enter is the primary action on
+// the highlighted row, Esc dismisses. The security surface is untouched: this
+// reshapes rendering/input only. The one exception is the in-flight cancel board
+// (`cancellableFlow`), which stays anchored — it is a transient cancel affordance
+// racing a query, not a standing picker.
 
 const BOARD_MAX_VISIBLE = 12;
 const BOARD_LAYOUT: SelectListLayoutOptions = {
   minPrimaryColumnWidth: 12,
-  maxPrimaryColumnWidth: 48,
+  // Roomy enough that a connection's `name [env] user@host/schema state` row
+  // reads whole in the wider centered frame.
+  maxPrimaryColumnWidth: 72,
 };
+
+/** Key legend for the top-level connections board (drawn on the frame footer). */
+const MAIN_BOARD_LEGEND = "↑↓ move · enter open · esc close";
+/** Key legend for a connection's drill-in board. */
+const CONNECTION_BOARD_LEGEND = "↑↓ move · enter select · esc back";
+/** Key legend for the default-schema picker board. */
+const SCHEMA_BOARD_LEGEND = "↑↓ move · enter pick · esc cancel";
+
+/**
+ * Mount a mysql picker as a centered floating card (T-346). `c` is the real
+ * `ExtensionContext` at runtime (the `/mysql` handler narrows it to
+ * {@link CommandCtx} for the security surface); `mountBoard` needs the full `ui`
+ * type, which the narrow view does not carry — hence the checked double cast.
+ */
+function centeredBoard<T>(
+  c: CommandCtx,
+  build: (done: (result: T) => void) => Component,
+  spec: { readonly title: string; readonly legend: string },
+): Promise<T> {
+  return mountBoard<T>(c as unknown as Pick<ExtensionContext, "ui">, build, {
+    height: "centered",
+    title: spec.title,
+    legend: () => [spec.legend],
+  });
+}
 
 /** What Enter on a top-level board row does (undefined = Esc/dismiss). */
 export type MysqlAction =
@@ -489,15 +519,15 @@ export function createMysqlBoard(
 }
 
 /**
- * A connection's drill-in board: the connection's title above a `SelectList`
- * whose Enter resolves the row's action and whose Esc resolves `undefined`.
+ * A connection's drill-in board: a `SelectList` whose Enter resolves the row's
+ * action and whose Esc resolves `undefined`. The connection title now rides the
+ * centered frame's top rule (see {@link centeredBoard}), so the list stands bare.
  */
 export function createConnectionBoard(
-  title: string,
   rows: readonly BoardRow<ConnAction>[],
   listTheme: SelectListTheme,
   done: (result: ConnAction | undefined) => void,
-): Component {
+): SelectList {
   const list = new SelectList(
     rows.map((r) => r.item),
     BOARD_MAX_VISIBLE,
@@ -511,31 +541,21 @@ export function createConnectionBoard(
   list.onCancel = (): void => {
     done(undefined);
   };
-  return {
-    render(width: number): string[] {
-      return clampLines([title, ...list.render(width)], width);
-    },
-    handleInput(data: string): void {
-      list.handleInput(data);
-    },
-    invalidate(): void {
-      list.invalidate();
-    },
-  };
+  return list;
 }
 
 /**
- * The default-schema picker board: a titled `SelectList` of database
- * names whose Enter resolves the chosen value (a schema name or {@link
- * SCHEMA_NONE}) and whose Esc resolves `undefined`. Same anchored Convention-A
- * shape as {@link createConnectionBoard}, but rows carry plain string values.
+ * The default-schema picker board: a `SelectList` of database names whose Enter
+ * resolves the chosen value (a schema name or {@link SCHEMA_NONE}) and whose Esc
+ * resolves `undefined`. The title rides the centered frame's top rule, so the
+ * list stands bare — same shape as {@link createConnectionBoard}, rows carrying
+ * plain string values.
  */
 export function createSchemaBoard(
-  title: string,
   values: readonly string[],
   listTheme: SelectListTheme,
   done: (result: string | undefined) => void,
-): Component {
+): SelectList {
   const list = new SelectList(
     values.map((v) => ({ value: v, label: v })),
     BOARD_MAX_VISIBLE,
@@ -548,17 +568,7 @@ export function createSchemaBoard(
   list.onCancel = (): void => {
     done(undefined);
   };
-  return {
-    render(width: number): string[] {
-      return clampLines([title, ...list.render(width)], width);
-    },
-    handleInput(data: string): void {
-      list.handleInput(data);
-    },
-    invalidate(): void {
-      list.invalidate();
-    },
-  };
+  return list;
 }
 
 /** Edit the SSH key directory used as a fallback for stale `ssh.keyFile`
@@ -900,12 +910,10 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
     const found = await discoverDatabases(name);
     if ("error" in found) return c.ui.notify(found.error, "error");
     const values = [...orderSchemas(found.dbs), SCHEMA_NONE];
-    const picked = await c.ui.custom<string | undefined>(
-      (_tui, _theme, _keybindings, done) =>
-        boardWithSeparator(
-          createSchemaBoard(`Default schema for ${name}`, values, getSelectListTheme(), done),
-        ),
-      { overlay: false },
+    const picked = await centeredBoard<string | undefined>(
+      c,
+      (done) => createSchemaBoard(values, getSelectListTheme(), done),
+      { title: `Default schema for ${name}`, legend: SCHEMA_BOARD_LEGEND },
     );
     if (picked === undefined) {
       return c.ui.notify(`'${name}' left schema-less; you'll be asked again next time.`, "info");
@@ -1184,10 +1192,10 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
         hasActiveGrant: grants.active().length > 0,
         keyDir: config.keyDir,
       });
-      const action = await c.ui.custom<MysqlAction | undefined>(
-        (_tui, _theme, _keybindings, done) =>
-          boardWithSeparator(createMysqlBoard(rows, getSelectListTheme(), done)),
-        { overlay: false },
+      const action = await centeredBoard<MysqlAction | undefined>(
+        c,
+        (done) => createMysqlBoard(rows, getSelectListTheme(), done),
+        { title: "MySQL connections", legend: MAIN_BOARD_LEGEND },
       );
       if (action === undefined || action.kind === "done") return;
       if (action.kind === "add") {
@@ -1230,17 +1238,13 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
         unlocked: grants.has(name),
         schemaLabel: `${SET_SCHEMA}: ${conn.schema ?? "(none)"}`,
       });
-      const action = await c.ui.custom<ConnAction | undefined>(
-        (_tui, _theme, _keybindings, done) =>
-          boardWithSeparator(
-            createConnectionBoard(
-              `${name} — ${conn.user}@${conn.host}:${conn.port}/${conn.schema ?? "(no schema)"}`,
-              rows,
-              getSelectListTheme(),
-              done,
-            ),
-          ),
-        { overlay: false },
+      const action = await centeredBoard<ConnAction | undefined>(
+        c,
+        (done) => createConnectionBoard(rows, getSelectListTheme(), done),
+        {
+          title: `${name} — ${conn.user}@${conn.host}:${conn.port}/${conn.schema ?? "(no schema)"}`,
+          legend: CONNECTION_BOARD_LEGEND,
+        },
       );
       if (action === undefined || action.kind === "back") return;
 
