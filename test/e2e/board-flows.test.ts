@@ -6,20 +6,15 @@
  * (`createTaskKanban`). Every assertion reads `viewport()` — the emulated screen
  * grid after a real differential render — not the component's own `render()`.
  *
- * ── SGR-1006 mouse: VERDICT = NOT DECODED → mouse tests SKIPPED (not faked) ──
- * Investigated per the ticket (pi-tui `stdin-buffer.js` + `keys.js` + `tui.js`):
- *   • `stdin-buffer.js` RECOGNISES SGR-1006 (`ESC[<b;x;y[Mm]`) and legacy
- *     (`ESC[M …`) mouse reports, but ONLY to buffer/split a batched read into one
- *     whole event — it never decodes button/coordinate/wheel semantics.
- *   • `keys.js` `parseKey` has NO mouse branch (only Kitty `…u` / functional `…~`
- *     / standard keys); there is no `MouseEvent` type anywhere.
- *   • `tui.js` `handleInput` forwards the raw bytes straight to
- *     `focusedComponent.handleInput(data)` — no mouse dispatch, no `onMouse`.
- *   • No consumer decodes them: `SelectList` (its "scroll" is list paging, not a
- *     wheel), core `board`/`picker`, and jardopi boards ignore mouse bytes.
- * Feeding `ESC[<0;C;RM` would therefore produce NO observable behavior, so a
- * mouse assertion would assert nothing real. Per the ticket ("do NOT fake it"),
- * mouse coverage is skipped below and revisited only if pi-tui grows a decoder.
+ * ── SGR-1006 mouse: jardopi decodes it at the board seam (T-341) ──
+ * The Pi host never decodes SGR mouse reports (its stdin-buffer only splits a
+ * batched read into whole sequences; `parseKey` has no mouse branch). So a
+ * full-height jardopi board parses the raw `ESC[<b;x;yM` bytes itself: core's
+ * `installBoardMouse` turns tracking on, and the board threads mouse bytes
+ * through its own `handleInput` (the path this harness exercises — `tui.js`
+ * forwards raw bytes to `focusedComponent.handleInput`, and there is no
+ * `onTerminalInput` off a fake ctx). The full-height `pickValue` below is the
+ * proof consumer: wheel scrolls, click selects.
  */
 import { describe, expect, it } from "vitest";
 import type { SelectItem, SelectListTheme } from "@earendil-works/pi-tui";
@@ -101,8 +96,28 @@ describe("core picker (pickValue) — Convention-A anchored SelectList", () => {
     board.dispose();
   });
 
-  // SGR-1006 mouse is not decoded by pi-tui (see file header) — nothing to drive.
-  it.skip("wheel/click via SGR-1006 bytes — pi-tui has no mouse decoder", () => {});
+  it("full-height: a wheel-down SGR report moves the selection", async () => {
+    const { board } = await mountViaCustom<string | undefined>(
+      (ctx) => pickValue(ctx, items, IDENTITY_LIST_THEME, "full"),
+      { cols: 40, rows: 12 },
+    );
+    // Wheel down (button 65 = 64|1); position is irrelevant for a wheel notch.
+    await board.send("\x1b[<65;1;1M");
+    expect(board.viewport().some((line) => line.startsWith("→ Bravo"))).toBe(true);
+    expect(board.viewport().some((line) => line.startsWith("→ Alpha"))).toBe(false);
+    board.dispose();
+  });
+
+  it("full-height: a left-click SGR report selects the clicked row", async () => {
+    const { board, result } = await mountViaCustom<string | undefined>(
+      (ctx) => pickValue(ctx, items, IDENTITY_LIST_THEME, "full"),
+      { cols: 40, rows: 12 },
+    );
+    // Left press (button 0) at wire row 3 → 0-based row 2 → "charlie".
+    await board.send("\x1b[<0;1;3M");
+    await expect(result).resolves.toBe("charlie");
+    board.dispose();
+  });
 });
 
 describe("jardopi-tasks Kanban (createTaskKanban)", () => {
