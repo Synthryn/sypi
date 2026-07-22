@@ -18,7 +18,11 @@
 import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { ExtensionAPI, ProjectTrustEventResult } from "@earendil-works/pi-coding-agent";
+import type {
+  ExtensionAPI,
+  ExtensionCommandContext,
+  ProjectTrustEventResult,
+} from "@earendil-works/pi-coding-agent";
 import { getSelectListTheme } from "@earendil-works/pi-coding-agent";
 import type {
   Component,
@@ -30,18 +34,25 @@ import { SelectList } from "@earendil-works/pi-tui";
 import {
   activeProfile,
   boardWithSeparator,
+  boundTheme,
   evaluate,
   isSecretFile,
   listRulesets,
   loadRuleset,
+  mountBoard,
   readProfile,
   rulesetFor,
   rulesetPath,
+  span,
   stateDir,
+  table,
   writeRuleset,
+  type Fg,
   type PermissionDecision,
   type PermissionQuery,
   type PermissionRule,
+  type StyledText,
+  type TableColumn,
 } from "../../core/index.ts";
 import {
   canonicalCommandText,
@@ -1113,7 +1124,7 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
       // Surface the active approval posture / globs / learned denies alongside
       // the editor board (posture itself is a profile setting).
       c.ui.notify(approvalSummary(c.cwd, ruleset), "info");
-      await editorLoop(c, ruleset);
+      await editorLoop(ctx, ruleset);
     },
   });
 }
@@ -1233,6 +1244,156 @@ export function describeRule(rule: PermissionRule): string {
   return parts.join(" ");
 }
 
+// ── /permissions centered board (T-346) ─────────────────────────────────────
+
+/** Legend for the permissions board — canonical `key action · … · esc close`. */
+const PERMISSIONS_LEGEND = "↑↓ move · enter select · esc close";
+
+/** The focused-row cursor (arrow is glyph-gate legal, unlike geometric shapes). */
+const CURSOR = "→";
+
+/** A rule split into the board's three columns — effect · tool · what it matches. */
+export function ruleColumns(rule: PermissionRule): {
+  effect: string;
+  tool: string;
+  match: string;
+} {
+  const match =
+    rule.command !== undefined
+      ? `command  ${rule.command}`
+      : rule.path !== undefined
+        ? `path  ${rule.path}`
+        : "(any)";
+  return { effect: rule.action, tool: rule.tool ?? "*", match };
+}
+
+/**
+ * The visible rule window for a `count`-row list focused at `index`, centered on
+ * the focus and clamped so the last page stays full — mirrors `SelectList`'s own
+ * windowing so the board scrolls in step with keyboard nav. When the focus is on
+ * an action row past the rules (`index >= count`), the window pins to the last
+ * page of rules.
+ */
+export function ruleWindow(
+  index: number,
+  count: number,
+  maxVisible: number,
+): { start: number; end: number } {
+  if (count <= 0) return { start: 0, end: 0 };
+  const focus = Math.min(Math.max(index, 0), count - 1);
+  const start = Math.max(
+    0,
+    Math.min(focus - Math.floor(maxVisible / 2), Math.max(0, count - maxVisible)),
+  );
+  return { start, end: Math.min(count, start + maxVisible) };
+}
+
+/**
+ * The `/permissions` editor as a centered board (T-346): the ruleset laid out as
+ * a real three-column table — effect · tool · match — far clearer than the old
+ * cramped `allow bash command:git push` one-liners, with allow/deny colour-coded
+ * and the focused rule accent-highlighted. A `SelectList` (rules + the two fixed
+ * action rows) owns selection + keyboard nav; the table renders only the visible
+ * window so a long ruleset scrolls. Enter resolves the focused row's value (rule
+ * index / `__add__` / `__switch__`); Esc resolves undefined. Every paint routes
+ * through the bound `fg` — never a bare `theme.fg`.
+ */
+export function createPermissionsBoard(
+  rules: readonly PermissionRule[],
+  listTheme: SelectListTheme,
+  fg: Fg,
+  done: (value: string | undefined) => void,
+): Component {
+  const items = buildPermissionsRows(rules);
+  const list = new SelectList(items, PICKER_MAX_VISIBLE, listTheme, PICKER_LAYOUT);
+  list.onSelect = (item): void => {
+    done(item.value);
+  };
+  list.onCancel = (): void => {
+    done(undefined);
+  };
+  // SelectList keeps its index private — mirror it out-of-band so the table
+  // window and the row highlight track the true focus (items is stable, so
+  // indexOf by reference is exact). Seeded at 0, the initial selection.
+  let index = 0;
+  list.onSelectionChange = (item): void => {
+    const found = items.indexOf(item);
+    if (found >= 0) index = found;
+  };
+  const ruleCount = rules.length;
+  const cols = rules.map(ruleColumns);
+  const effectW = Math.max(6, ...cols.map((c) => c.effect.length));
+  const toolW = Math.min(20, Math.max(4, ...cols.map((c) => c.tool.length)));
+  const actionLabels = [ADD_LABEL, SWITCH_LABEL];
+  return {
+    render(width: number): string[] {
+      const lines: string[] = [];
+      if (ruleCount === 0) {
+        lines.push(fg("dim", "no rules yet — every matching action prompts; add one below"));
+      } else {
+        const { start, end } = ruleWindow(index, ruleCount, PICKER_MAX_VISIBLE);
+        const columns: TableColumn[] = [
+          { header: "", size: 2 },
+          { header: span("dim", "effect"), size: effectW },
+          { header: span("dim", "tool"), size: toolW },
+          { header: span("dim", "match"), size: "grow" },
+        ];
+        const bodyRows: StyledText[][] = rules.slice(start, end).map((rule, offset) => {
+          const globalIndex = start + offset;
+          const selected = globalIndex === index;
+          const c = ruleColumns(rule);
+          const marker: StyledText = selected ? span("accent", CURSOR) : "";
+          if (selected) {
+            return [
+              marker,
+              span("accent", c.effect),
+              span("accent", c.tool),
+              span("accent", c.match),
+            ];
+          }
+          const effect: StyledText = span(rule.action === "allow" ? "success" : "error", c.effect);
+          return [marker, effect, c.tool, span("dim", c.match)];
+        });
+        lines.push(...table({ columns, rows: bodyRows, gap: 1, collapseBelow: 44 }, fg)(width));
+        if (ruleCount > PICKER_MAX_VISIBLE) {
+          lines.push(fg("dim", `rules ${start + 1}-${end} of ${ruleCount}`));
+        }
+      }
+      lines.push("");
+      actionLabels.forEach((label, k) => {
+        const selected = index === ruleCount + k;
+        lines.push(selected ? fg("accent", `${CURSOR} ${label}`) : `  ${label}`);
+      });
+      return lines;
+    },
+    handleInput(data: string): void {
+      list.handleInput(data);
+    },
+    invalidate(): void {
+      list.invalidate();
+    },
+  };
+}
+
+/**
+ * Mount the permissions board centered and resolve the chosen row value.
+ * `boundTheme(ctx.ui.theme).fg` is captured in the mount factory where the live
+ * theme is available; `mountBoard` falls back to the anchored mount on a host
+ * without overlay support.
+ */
+async function mountPermissionsBoard(
+  ctx: ExtensionCommandContext,
+  ruleset: string,
+  rules: readonly PermissionRule[],
+): Promise<string | undefined> {
+  return mountBoard<string | undefined>(
+    ctx,
+    (done) =>
+      createPermissionsBoard(rules, getSelectListTheme(), boundTheme(ctx.ui.theme).fg, done),
+    { height: "centered", title: `permissions: ${ruleset}`, legend: () => [PERMISSIONS_LEGEND] },
+  );
+}
+
 /** Read-only fallback used when there is no interactive UI. */
 function notifyRuleset(c: CommandCtx, ruleset: string): void {
   const rules = loadRuleset(ruleset);
@@ -1251,11 +1412,12 @@ function notifyRuleset(c: CommandCtx, ruleset: string): void {
  * Esc (`chosen === undefined`) closes the board. Same control flow as the old
  * `ctx.ui.select` menu loop — only the picker mechanics changed.
  */
-async function editorLoop(c: CommandCtx, initial: string): Promise<void> {
+async function editorLoop(ctx: ExtensionCommandContext, initial: string): Promise<void> {
+  const c = ctx as unknown as CommandCtx;
   let ruleset = initial;
   for (;;) {
     const rules = loadRuleset(ruleset);
-    const chosen = await pickPermissionsOverlay(c, buildPermissionsRows(rules), 0);
+    const chosen = await mountPermissionsBoard(ctx, ruleset, rules);
     if (chosen === undefined) return;
     if (chosen === ADD_ROW) {
       await addRuleFlow(c, ruleset, rules);

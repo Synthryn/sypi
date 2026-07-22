@@ -39,6 +39,8 @@ import extension, {
   PRIOR_SEED_HASHES,
   queryFromToolCall,
   registerPermissions,
+  ruleColumns,
+  ruleWindow,
   seedRulesets,
   SWITCH_ROW,
 } from "./index.ts";
@@ -332,6 +334,39 @@ describe("jardopi-permissions", () => {
       expect(rows.map((r) => r.label)).toEqual(["default", "strict *", "work"]);
       // Only the active one is marked; its value stays the bare name (no regex hack).
       expect(rows[1]).toEqual({ value: "strict", label: "strict *" });
+    });
+
+    it("splits a rule into effect · tool · match columns for the table", () => {
+      expect(ruleColumns({ action: "deny", tool: "bash", command: "rm -rf*" })).toEqual({
+        effect: "deny",
+        tool: "bash",
+        match: "command  rm -rf*",
+      });
+      expect(ruleColumns({ action: "allow", tool: "read", path: "**/*.ts" })).toEqual({
+        effect: "allow",
+        tool: "read",
+        match: "path  **/*.ts",
+      });
+      // No tool → "*"; no command/path → "(any)".
+      expect(ruleColumns({ action: "allow" })).toEqual({
+        effect: "allow",
+        tool: "*",
+        match: "(any)",
+      });
+    });
+
+    it("windows the rule list centered on the focus, clamping the last page full", () => {
+      // Focus near the top: window starts at 0.
+      expect(ruleWindow(1, 30, 10)).toEqual({ start: 0, end: 10 });
+      // Focus mid-list: centered (focus - floor(max/2)).
+      expect(ruleWindow(15, 30, 10)).toEqual({ start: 10, end: 20 });
+      // Focus at the end / on an action row past the rules: pinned to the last page.
+      expect(ruleWindow(29, 30, 10)).toEqual({ start: 20, end: 30 });
+      expect(ruleWindow(35, 30, 10)).toEqual({ start: 20, end: 30 });
+      // Fewer rules than the window: the whole list.
+      expect(ruleWindow(0, 4, 10)).toEqual({ start: 0, end: 4 });
+      // Empty ruleset: an empty window (no crash).
+      expect(ruleWindow(0, 0, 10)).toEqual({ start: 0, end: 0 });
     });
   });
 
