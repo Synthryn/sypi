@@ -163,15 +163,48 @@ export function boardWithSeparator(inner: Component, options: BoardOptions = {})
 }
 
 /**
+ * The host seam a board's `build` receives alongside `done`. `requestRender`
+ * asks the host TUI to repaint after async work resolves outside a keypress
+ * (a login/logout/fetch that finishes between keystrokes) — the seam a board
+ * that mutates itself in place needs so the new state actually shows. Derived
+ * from the host `tui.requestRender` and **feature-detected**: a no-op on a host
+ * that doesn't expose it (Pi version drift), so a board that calls it never
+ * crashes on an older host.
+ */
+export interface BoardHost {
+  readonly requestRender: () => void;
+}
+
+/** The `build` callback shape: wire the inner component to `done`, and to the host. */
+export type BoardBuild<T> = (done: (result: T) => void, host: BoardHost) => Component;
+
+/** Derive a drift-safe {@link BoardHost} from the factory's `tui` (no-op if absent). */
+function boardHost(tui: unknown): BoardHost {
+  const raw =
+    typeof tui === "object" && tui !== null
+      ? (tui as { requestRender?: unknown }).requestRender
+      : undefined;
+  if (typeof raw !== "function") return { requestRender: (): void => {} };
+  const request = raw as () => void;
+  return {
+    requestRender: (): void => {
+      request.call(tui);
+    },
+  };
+}
+
+/**
  * Mount a board through the Convention-A anchored-mount handshake: build the
- * inner component (wired to `done`), wrap it in the board chrome, and resolve
- * whatever `done` reports. `"anchored"`/`"full"` mount in place of the editor
- * via `ctx.ui.custom(..., { overlay: false })`; `"centered"` floats a framed
- * card over the transcript (feature-detected — see {@link mountCentered}).
+ * inner component (wired to `done` and the {@link BoardHost}), wrap it in the
+ * board chrome, and resolve whatever `done` reports. `"anchored"`/`"full"` mount
+ * in place of the editor via `ctx.ui.custom(..., { overlay: false })`;
+ * `"centered"` floats a framed card over the transcript (feature-detected — see
+ * {@link mountCentered}). `build`'s second arg (the host) is optional to
+ * receive — existing single-arg callers keep working unchanged.
  */
 export function mountBoard<T>(
   ctx: Pick<ExtensionContext, "ui">,
-  build: (done: (result: T) => void) => Component,
+  build: BoardBuild<T>,
   options: BoardOptions = {},
 ): Promise<T> {
   const height = options.height ?? "anchored";
@@ -179,7 +212,7 @@ export function mountBoard<T>(
   const full = height === "full";
   return ctx.ui.custom<T>(
     (tui, _theme, _keybindings, done) => {
-      const inner = build(done);
+      const inner = build(done, boardHost(tui));
       const board = boardWithSeparator(inner, options);
       if (full) attachBoardMouse(board, inner, tui, ctx);
       return board;
@@ -225,13 +258,13 @@ function centeredOverlayOptions(): OverlayOptions {
  */
 async function mountCentered<T>(
   ctx: Pick<ExtensionContext, "ui">,
-  build: (done: (result: T) => void) => Component,
+  build: BoardBuild<T>,
   options: BoardOptions,
 ): Promise<T> {
   try {
     return await ctx.ui.custom<T>(
-      (_tui, theme, _keybindings, done) => {
-        const inner = build(done);
+      (tui, theme, _keybindings, done) => {
+        const inner = build(done, boardHost(tui));
         const framed = framedBoard(inner, {
           title: options.title ?? "",
           legend: options.legend,
@@ -246,8 +279,8 @@ async function mountCentered<T>(
     // anchored in-editor mount so the board still works — never crash.
     ctx.ui.notify("board: centered overlay unsupported — using anchored layout", "warning");
     return ctx.ui.custom<T>(
-      (_tui, _theme, _keybindings, done) =>
-        boardWithSeparator(build(done), { ...options, height: "anchored" }),
+      (tui, _theme, _keybindings, done) =>
+        boardWithSeparator(build(done, boardHost(tui)), { ...options, height: "anchored" }),
       { overlay: false },
     );
   }

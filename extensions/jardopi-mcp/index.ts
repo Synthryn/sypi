@@ -584,9 +584,10 @@ async function runAddFlow(
     { value: "http", label: "http", description: "connect to a remote url" },
   ];
   const theme = getSelectListTheme();
-  // Name first (a text step), then the transport as a CENTERED pick (T-346) —
-  // the one board-shaped step of the add form floats over the transcript.
-  const nameResult = await runForm(ctx, [nameStep], theme);
+  // The whole add form floats over the transcript as centered surfaces (T-348):
+  // the name text step through the centered `Input`, the transport as a centered
+  // pick, and the detail text step likewise — no step drops to a Pi-native dialog.
+  const nameResult = await runForm(ctx, [nameStep], theme, "centered");
   if (nameResult.aborted) {
     ctx.ui.notify("mcp: add cancelled", "info");
     return false;
@@ -615,7 +616,7 @@ async function runAddFlow(
           validate: (value: string): string | undefined =>
             value.trim() === "" ? "command required" : undefined,
         };
-  const second = await runForm(ctx, [detailStep], theme);
+  const second = await runForm(ctx, [detailStep], theme, "centered");
   if (second.aborted) {
     ctx.ui.notify("mcp: add cancelled", "info");
     return false;
