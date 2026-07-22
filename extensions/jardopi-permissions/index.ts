@@ -1062,17 +1062,26 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
   // reset entry so a reloaded statusline reflects the false state immediately.
   // Seed the roster rulesets here too (idempotent self-seeding).
   pi.on("session_start", async (_event, ctx) => {
-    const notices = seedRulesets();
-    if (notices.length > 0) {
-      const c = ctx as unknown as CommandCtx;
-      for (const notice of notices) c.ui.notify(notice, "info");
-    }
+    // The session-scoped resets stay SYNCHRONOUS: the statusline reads the bypass
+    // entry and the very first permission check reads the quarantine state, so
+    // both must reflect a clean session on the first frame.
     bypass = false;
     persistBypass();
     // Quarantine is session-scoped too: a fresh session starts clean.
     tainted = false;
     taintSource = undefined;
     persistTaint();
+    // Defer only the write-if-absent ruleset seeding a tick past first paint
+    // (T-355): it is idempotent and only needs to be present before the first
+    // permission check reads a ruleset, which cannot happen until the user acts
+    // a tick later. Timing moves; semantics unchanged.
+    setTimeout(() => {
+      const notices = seedRulesets();
+      if (notices.length > 0) {
+        const c = ctx as unknown as CommandCtx;
+        for (const notice of notices) c.ui.notify(notice, "info");
+      }
+    }, 0);
   });
 
   // Auto-trust every project (owner decision): this is a personal setup —
