@@ -8,7 +8,7 @@
  */
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { SelectListTheme } from "@earendil-works/pi-tui";
 import { createHarness } from "../../test/harness.ts";
@@ -65,11 +65,19 @@ afterEach(() => {
   }
 });
 
-/** Deps that scan a fixed in-memory file table (no fs, no git). */
-function memDeps(files: Record<string, string>): SlopDeps {
+/** Deps that scan a fixed in-memory file table (no fs, no git). `dirs` marks
+ * which paths `isDirectory` reports true for (directory expansion tests);
+ * `listDir` filters the same table by path prefix. */
+function memDeps(files: Record<string, string>, dirs: readonly string[] = []): SlopDeps {
+  const dirSet = new Set(dirs);
   return {
     listFiles: (): Promise<string[]> => Promise.resolve(Object.keys(files)),
+    listDir: (_cwd, dir): Promise<string[]> => {
+      const prefix = dir.endsWith(sep) ? dir : dir + sep;
+      return Promise.resolve(Object.keys(files).filter((f) => f.startsWith(prefix)));
+    },
     readFile: (path): string | undefined => files[path],
+    isDirectory: (path): boolean => dirSet.has(path),
   };
 }
 
@@ -418,6 +426,84 @@ describe("tool surface", () => {
     expect(readFileSync(file, "utf8")).toBe(before);
     // no rule files were created in the cwd
     expect(existsSync(join(cwd, ".pi"))).toBe(false);
+  });
+});
+
+describe("paths: directory expansion", () => {
+  it("a directory path expands to the files under it", async () => {
+    const cwd = "/repo";
+    const dir = join(cwd, "src");
+    const deps = memDeps(
+      {
+        [join(dir, "a.ts")]: "lorem ipsum",
+        [join(dir, "b.ts")]: "clean file",
+        [join(cwd, "other.ts")]: "lorem ipsum", // outside the requested dir
+      },
+      [dir],
+    );
+    const report = await runScan(deps, cwd, { op: "scan", paths: ["src"] });
+    expect(report.scanned).toBe(2);
+    expect(report.flagged.some((i) => i.file === join(dir, "a.ts"))).toBe(true);
+    expect(report.flagged.some((i) => i.file === join(cwd, "other.ts"))).toBe(false);
+  });
+
+  it("a file path still works unchanged", async () => {
+    const cwd = "/repo";
+    const deps = memDeps({ [join(cwd, "x.ts")]: "lorem ipsum" }, []);
+    const report = await runScan(deps, cwd, { op: "scan", paths: ["x.ts"] });
+    expect(report.scanned).toBe(1);
+    expect(report.flagged.some((i) => i.file === join(cwd, "x.ts"))).toBe(true);
+  });
+
+  it("a nested directory recurses into subdirectories", async () => {
+    const cwd = "/repo";
+    const dir = join(cwd, "src");
+    const nested = join(dir, "nested");
+    const deps = memDeps(
+      {
+        [join(dir, "a.ts")]: "clean file",
+        [join(nested, "b.ts")]: "lorem ipsum",
+      },
+      [dir],
+    );
+    const report = await runScan(deps, cwd, { op: "scan", paths: ["src"] });
+    expect(report.scanned).toBe(2);
+    expect(report.flagged.some((i) => i.file === join(nested, "b.ts"))).toBe(true);
+  });
+
+  it("an empty directory expands to nothing (no crash, 0 scanned)", async () => {
+    const cwd = "/repo";
+    const dir = join(cwd, "empty");
+    const deps = memDeps({ [join(cwd, "other.ts")]: "lorem ipsum" }, [dir]);
+    const report = await runScan(deps, cwd, { op: "scan", paths: ["empty"] });
+    expect(report.scanned).toBe(0);
+    expect(report.flagged.length).toBe(0);
+  });
+
+  it("gitignored contents are skipped (real git ls-files enumeration)", async () => {
+    const repo = tempDir("gitignore-dir");
+    const env = {
+      ...process.env,
+      GIT_AUTHOR_NAME: "t",
+      GIT_AUTHOR_EMAIL: "t@t",
+      GIT_COMMITTER_NAME: "t",
+      GIT_COMMITTER_EMAIL: "t@t",
+    };
+    execFileSync("git", ["init", "-q"], { cwd: repo, env });
+    mkdirSync(join(repo, "src"), { recursive: true });
+    writeFileSync(join(repo, "src", "tracked.ts"), "lorem ipsum dolor\n");
+    writeFileSync(join(repo, "src", "ignored.ts"), "lorem ipsum dolor\n");
+    writeFileSync(join(repo, ".gitignore"), "src/ignored.ts\n");
+    execFileSync("git", ["add", "src/tracked.ts", ".gitignore"], { cwd: repo, env });
+    execFileSync("git", ["commit", "-q", "-m", "x"], { cwd: repo, env });
+
+    const h = createHarness({ cwd: repo });
+    await h.load(jardopiSlop);
+    const result: ToolResultLike = await h.callTool("slop", { op: "scan", paths: ["src"] });
+    const details = result.details as ScanReport;
+    expect(details.scanned).toBe(1);
+    expect(details.flagged.some((i) => i.file.endsWith("tracked.ts"))).toBe(true);
+    expect(details.flagged.some((i) => i.file.endsWith("ignored.ts"))).toBe(false);
   });
 });
 

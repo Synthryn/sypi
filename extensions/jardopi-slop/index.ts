@@ -20,7 +20,7 @@
  * CSS/frontend tropes (`scope:'frontend'`) fire only on frontend files/repos, so
  * a backend TS repo trips none of them.
  */
-import { copyFileSync, existsSync, readdirSync, readFileSync } from "node:fs";
+import { copyFileSync, existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { Type } from "typebox";
 import type { Static } from "typebox";
@@ -48,8 +48,13 @@ const GIT_TIMEOUT_MS = 5000;
 export interface SlopDeps {
   /** Enumerate candidate files (absolute paths): whole repo, or diff vs HEAD. */
   listFiles(cwd: string, diff: boolean): Promise<string[]>;
+  /** Enumerate tracked files (absolute paths) under `dir`, same gitignore
+   * convention as `listFiles` — used to expand a directory `paths` entry. */
+  listDir(cwd: string, dir: string): Promise<string[]>;
   /** Read a file's text, or undefined when it can't be read (binary/missing). */
   readFile(path: string): string | undefined;
+  /** True when `path` is a directory (used to expand `paths` entries). */
+  isDirectory(path: string): boolean;
 }
 
 /** One regex/heuristic hit, resolved to its rule for reporting. */
@@ -105,7 +110,9 @@ const parameters = Type.Object({
   ),
   paths: Type.Optional(
     Type.Array(Type.String(), {
-      description: "specific files to scan (cwd-relative or absolute); default: whole repo",
+      description:
+        "specific files or directories to scan (cwd-relative or absolute); a directory " +
+        "expands to its tracked files; default: whole repo",
     }),
   ),
   diff: Type.Optional(
@@ -123,10 +130,36 @@ const DESCRIPTION =
   "fix guidance, including model-judgment rules to apply by inspection. Report-only — " +
   "you apply the fixes with your normal edit tools.";
 
-/** Resolve the target file list: explicit paths (cwd-relative → absolute) or git. */
+/** Absurd-expansion guard: a single directory entry expands to at most this
+ * many files (repo-wide scan already has no such cap — only explicit `paths`
+ * directory expansion does, since a huge tree handed in by mistake shouldn't
+ * silently balloon the scan). */
+const MAX_DIR_EXPANSION_FILES = 2000;
+
+/**
+ * Expand a directory `paths` entry to the tracked files under it (`listDir`),
+ * capped against an absurd tree. A path outside the git tree (or no git repo)
+ * expands to nothing, matching the existing whole-repo-scan convention.
+ */
+async function expandDirectory(deps: SlopDeps, cwd: string, dir: string): Promise<string[]> {
+  const files = await deps.listDir(cwd, dir);
+  return files.slice(0, MAX_DIR_EXPANSION_FILES);
+}
+
+/** Resolve the target file list: explicit paths (cwd-relative → absolute,
+ * directories expanded to their files) or git. */
 async function resolveFiles(deps: SlopDeps, cwd: string, params: Params): Promise<string[]> {
   if (params.paths !== undefined && params.paths.length > 0) {
-    return params.paths.map((path) => (isAbsolute(path) ? path : join(cwd, path)));
+    const files: string[] = [];
+    for (const path of params.paths) {
+      const absolute = isAbsolute(path) ? path : join(cwd, path);
+      if (deps.isDirectory(absolute)) {
+        files.push(...(await expandDirectory(deps, cwd, absolute)));
+      } else {
+        files.push(absolute);
+      }
+    }
+    return files;
   }
   return deps.listFiles(cwd, params.diff === true);
 }
@@ -594,15 +627,45 @@ async function gitListFiles(pi: ExtensionAPI, cwd: string, diff: boolean): Promi
   }
 }
 
+/** Tracked files (absolute paths) under `dir` — a directory `paths` entry
+ * scoped as a git pathspec, so gitignore/tracking is resolved by git itself
+ * rather than by string-matching against a separately-resolved root (`dir`
+ * may traverse a symlink `cwd` doesn't, e.g. macOS's `/tmp`). */
+async function gitListDir(pi: ExtensionAPI, cwd: string, dir: string): Promise<string[]> {
+  const root = await gitTopLevel(pi, cwd);
+  if (root === undefined) return [];
+  try {
+    const result = await pi.exec("git", ["-C", cwd, "ls-files", "--full-name", "--", dir], {
+      timeout: GIT_TIMEOUT_MS,
+    });
+    if (result.code !== 0) return [];
+    return result.stdout
+      .split("\n")
+      .map((line) => line.trim())
+      .filter((line) => line !== "")
+      .map((rel) => join(root, rel));
+  } catch {
+    return [];
+  }
+}
+
 /** Default export: the real extension, wiring git + fs through the host. */
 export default function jardopiSlop(pi: ExtensionAPI): void {
   const deps: SlopDeps = {
     listFiles: (cwd, diff) => gitListFiles(pi, cwd, diff),
+    listDir: (cwd, dir) => gitListDir(pi, cwd, dir),
     readFile: (path) => {
       try {
         return readFileSync(path, "utf8");
       } catch {
         return undefined;
+      }
+    },
+    isDirectory: (path) => {
+      try {
+        return statSync(path).isDirectory();
+      } catch {
+        return false;
       }
     },
   };
