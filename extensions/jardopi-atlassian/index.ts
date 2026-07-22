@@ -30,13 +30,15 @@ import type {
   ToolRenderResultOptions,
 } from "@earendil-works/pi-coding-agent";
 import { getSelectListTheme } from "@earendil-works/pi-coding-agent";
-import type { Component } from "@earendil-works/pi-tui";
+import type { Component, OverlayOptions, TUI } from "@earendil-works/pi-tui";
 import {
   activeProfile,
   authCodeLogin,
   boardWithSeparator,
   boundTheme,
+  card,
   readProfile,
+  span,
   type AuthCodeCallbackWaiter,
   type OAuthTokens,
 } from "../../core/index.ts";
@@ -604,33 +606,99 @@ export function setup(pi: ExtensionAPI, deps?: AtlassianDeps): void {
         return;
       }
 
-      await ctx.ui.custom<undefined>(
-        (tui, _theme, _keybindings, done) =>
-          boardWithSeparator(
-            createAtlassianBoard({
-              listTheme: getSelectListTheme(),
-              readState: () => ({
-                auth: readAuth(),
-                readOnly: registered ? registeredReadOnly : effectiveReadOnly(),
-              }),
-              listTools: () => mcpListTools(http),
-              login: (write) => performLogin(write, ctx.ui, ctx.hasUI),
-              logout: () => {
-                performLogout(ctx.ui);
+      const buildBoard = (tui: TUI, done: (result: undefined) => void): Component =>
+        createAtlassianBoard({
+          listTheme: getSelectListTheme(),
+          readState: () => ({
+            auth: readAuth(),
+            readOnly: registered ? registeredReadOnly : effectiveReadOnly(),
+          }),
+          listTools: () => mcpListTools(http),
+          login: (write) => performLogin(write, ctx.ui, ctx.hasUI),
+          logout: () => {
+            performLogout(ctx.ui);
+          },
+          notify: (message, type) => {
+            ctx.ui.notify(message, type);
+          },
+          requestRender: () => {
+            tui.requestRender();
+          },
+          done,
+        });
+
+      // Centered floating card (T-346). On a host too old for overlay support
+      // (Pi version drift), the overlay mount rejects — fall back to the anchored
+      // in-editor mount so the board still works, never crashing.
+      try {
+        await ctx.ui.custom<undefined>(
+          (tui, theme, _keybindings, done) =>
+            boardWithSeparator(
+              framedCenter(buildBoard(tui, done), "Atlassian", boundTheme(theme).fg),
+              {
+                height: "centered",
               },
-              notify: (message, type) => {
-                ctx.ui.notify(message, type);
-              },
-              requestRender: () => {
-                tui.requestRender();
-              },
-              done,
-            }),
-          ),
-        { overlay: false },
-      );
+            ),
+          { overlay: true, overlayOptions: atlassianOverlayOptions() },
+        );
+      } catch {
+        ctx.ui.notify("atlassian: centered overlay unsupported — using anchored layout", "warning");
+        await ctx.ui.custom<undefined>(
+          (tui, _theme, _keybindings, done) => boardWithSeparator(buildBoard(tui, done)),
+          { overlay: false },
+        );
+      }
     },
   });
+}
+
+/**
+ * Centered-overlay sizing for the `/atlassian` board (T-346): `70%` of the
+ * terminal width, capped at 90 so it stays a modal on wide terminals and floored
+ * at 40 so it stays usable; `"70%"` when the column count is unknown. Height caps
+ * at `80%`. Mirrors `core/tui/board`'s `centeredOverlayOptions` — the board is
+ * mounted locally rather than through `mountBoard` because it re-renders in place
+ * after async login/logout/tool-fetch and so needs the factory's `tui`
+ * (`tui.requestRender`), which `mountBoard`'s `build(done)` callback does not
+ * forward.
+ */
+function atlassianOverlayOptions(): OverlayOptions {
+  const cols = process.stdout.columns;
+  const width =
+    typeof cols === "number" && cols > 0
+      ? Math.max(40, Math.min(90, Math.floor(cols * 0.7)))
+      : "70%";
+  return { anchor: "center", width, maxHeight: "80%" };
+}
+
+/**
+ * Wrap the board in the same centered frame `core/tui/board` draws: a titled
+ * {@link card} with a blank pad row above and below the body and a two-column
+ * left inset. The board keeps rendering its own key legend as its last line —
+ * that legend changes between the main view and a drill-in, which the frame's
+ * static footer could not track — so no legend is passed to the frame here.
+ * `handleInput`/`invalidate` forward to the board unchanged.
+ */
+function framedCenter(inner: Component, title: string, fg: Fg): Component {
+  const PAD = 2;
+  const wrapper: Component = {
+    render: (width: number): string[] => {
+      const frameInner = Math.max(1, width - 4);
+      const contentWidth = Math.max(1, frameInner - PAD);
+      const lead = " ".repeat(PAD);
+      const bodyLines = inner.render(contentWidth).map((line) => lead + line);
+      return card({ title: span("accent", title), body: ["", ...bodyLines, ""], fg })(width);
+    },
+    invalidate: (): void => {
+      inner.invalidate();
+    },
+  };
+  if (inner.handleInput !== undefined) {
+    wrapper.handleInput = (data: string): void => {
+      inner.handleInput?.(data);
+    };
+  }
+  return wrapper;
 }
 
 export default function (pi: ExtensionAPI): void {
