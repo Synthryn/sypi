@@ -5,7 +5,9 @@
  * (like the `/agents` picker) listing every agent this session — running AND
  * finished — with the hovered agent's live detail + a rolling **activity tail**
  * below it. Enter opens a scrollable read-mode pane of a settled agent's full
- * output (`agentOutputText`); `x` aborts a running one. The tail is parsed from the child's own `--mode json` stdout — the
+ * output (`agentOutputText`); `x` aborts a running one; `m`/`p` merge or prune a
+ * finished isolated agent from the board (the outcome shows as a transient
+ * notice, the run then living on in the session history log). The tail is parsed from the child's own `--mode json` stdout — the
  * same stream usage.ts drains — so it costs no extra tokens: each `message_end`
  * assistant event carries `content: (TextContent | ThinkingContent | ToolCall)[]`
  * (pi-ai types.d.ts:276), and we surface its tool calls (`chevron name target`)
@@ -28,7 +30,7 @@ import type {
 } from "@earendil-works/pi-tui";
 import { SelectList } from "@earendil-works/pi-tui";
 import { clampLines, clampScrollOffset, rule, scrollRegion } from "../../core/index.ts";
-import type { AgentRecord } from "./manager.ts";
+import type { AgentRecord, MergeResult } from "./manager.ts";
 import { type Fg, formatElapsed, statusColor, statusGlyph, statusLabel } from "./widget.ts";
 
 /** nf-fa chevron-right (U+F054) — the tail's tool-action bullet. */
@@ -46,7 +48,7 @@ const DRILL_LAYOUT: SelectListLayoutOptions = {
 const DRILL_TICK_MS = 500;
 const DRILL_SEP_WIDTH = 48;
 /** One-line key hint under the detail panel (arrows + · are policy-legal). */
-export const DRILL_HINT = "↑↓ select · enter open · x abort · esc close";
+export const DRILL_HINT = "↑↓ select · enter open · x abort · m merge · p prune · esc close";
 /** Key hint under the read-mode output pane. */
 export const READ_HINT = "↑↓ scroll · esc back";
 /** Rows of a settled agent's output shown at once in read mode (scroll for more). */
@@ -220,6 +222,12 @@ export interface DrilldownDeps {
   now: () => number;
   /** Abort a running agent (manager.cancel). */
   cancel: (id: string) => void;
+  /** Merge a finished isolated agent's worktree, then clear its live record
+   *  (manager.merge). Absent ⇒ merge disabled (the key is a no-op). */
+  merge?: (id: string) => Promise<MergeResult>;
+  /** Discard a finished agent's record/worktree without merging (manager.prune).
+   *  Absent ⇒ prune disabled (the key is a no-op). */
+  prune?: (id: string) => Promise<MergeResult>;
   /** One-line settings summary for an agent by NAME (model · effort · tools ·
    *  source), resolved by the caller from the roster; absent ⇒ no settings row. */
   settings?: (name: string) => string | undefined;
@@ -257,9 +265,40 @@ export function createDrilldown(deps: DrilldownDeps): Component & { dispose(): v
   let readMode = false;
   let scroll = 0;
 
+  // A transient one-line result of the last merge/prune, shown under the detail
+  // until the next navigation clears it (no standing state to persist).
+  let notice: string | undefined;
+
   const selectedRecord = (): AgentRecord | undefined => {
     const id = list.getSelectedItem()?.value;
     return id === undefined ? undefined : deps.status(id);
+  };
+
+  // Merge/prune the hovered finished agent from the board. Only settled agents
+  // qualify (the manager also guards + reports why); the outcome shows as a
+  // transient notice. The record then lives on in the history log, so the row
+  // stays listed with its result reachable even after it's cleared.
+  const runAction = (kind: "merge" | "prune"): void => {
+    const record = selectedRecord();
+    if (record === undefined) return;
+    if (record.status === "running" || record.status === "needs-approval") {
+      notice = `agent still running — ${kind} after it settles`;
+      deps.requestRender();
+      return;
+    }
+    const action = kind === "merge" ? deps.merge : deps.prune;
+    if (action === undefined) return; // seam not wired — the key is a no-op
+    const settled = kind === "merge" ? "merged" : "pruned";
+    notice = `${kind}…`;
+    void action(record.id).then((result) => {
+      notice = result.ok
+        ? result.noop === true
+          ? `${settled} — no changes`
+          : settled
+        : `${kind} failed: ${result.reason ?? "unknown"}`;
+      deps.requestRender();
+    });
+    deps.requestRender();
   };
 
   return {
@@ -285,7 +324,11 @@ export function createDrilldown(deps: DrilldownDeps): Component & { dispose(): v
           ? [deps.fg("dim", "no agent selected")]
           : renderAgentDetail(record, deps.now(), deps.fg, deps.settings?.(record.name));
       const sep = deps.fg("dim", rule()(Math.min(Math.max(1, width), DRILL_SEP_WIDTH))[0] ?? "");
-      return clampLines([...list.render(width), sep, ...detail, deps.fg("dim", DRILL_HINT)], width);
+      const noticeLine = notice === undefined ? [] : [deps.fg("dim", notice)];
+      return clampLines(
+        [...list.render(width), sep, ...detail, ...noticeLine, deps.fg("dim", DRILL_HINT)],
+        width,
+      );
     },
     handleInput(data: string): void {
       if (readMode) {
@@ -309,6 +352,14 @@ export function createDrilldown(deps: DrilldownDeps): Component & { dispose(): v
         }
         return;
       }
+      if (data === "m") {
+        runAction("merge");
+        return;
+      }
+      if (data === "p") {
+        runAction("prune");
+        return;
+      }
       if (data === KEY_ENTER || data === "\n") {
         if (selectedRecord() !== undefined) {
           readMode = true;
@@ -317,6 +368,8 @@ export function createDrilldown(deps: DrilldownDeps): Component & { dispose(): v
         }
         return;
       }
+      // A navigation key moves the selection, so the stale action notice goes.
+      notice = undefined;
       list.handleInput(data);
     },
     invalidate(): void {
