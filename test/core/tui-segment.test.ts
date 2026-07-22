@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Fg } from "../../core/card.ts";
-import type { SegmentSpec } from "../../core/tui/index.ts";
-import { createSegmentBar, span } from "../../core/tui/index.ts";
+import { span } from "../../core/tui/index.ts";
+import { createSegmentBar, type SegmentSpec } from "../../core/tui/segment.ts";
 import { visibleWidth } from "../../core/width.ts";
 
 const RED = "\x1b[31m";

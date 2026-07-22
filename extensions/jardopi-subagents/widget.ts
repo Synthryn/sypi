@@ -13,15 +13,9 @@
  * the rows track whatever theme is active instead of hardcoding hue.
  */
 import type { ThemeColor } from "@earendil-works/pi-coding-agent";
-import {
-  keyValue,
-  type KeyValueRow,
-  progressList,
-  type ProgressRowInput,
-  span,
-  spinnerFrame,
-  type StyledText,
-} from "../../core/index.ts";
+import { keyValue, type KeyValueRow, span, type StyledText } from "../../core/index.ts";
+// Heavy tui component — type-only in the barrel (T-357); values deep-imported.
+import { progressList, type ProgressRowInput, spinnerFrame } from "../../core/tui/progress.ts";
 import type { AgentDef } from "./agentdefs.ts";
 import type { AgentRecord, AgentStatus } from "./manager.ts";
 

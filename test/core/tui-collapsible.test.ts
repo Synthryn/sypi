@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Fg } from "../../core/card.ts";
-import { Collapsible, FocusRing, focusRingComponent } from "../../core/tui/index.ts";
+import { Collapsible, FocusRing, focusRingComponent } from "../../core/tui/collapsible.ts";
 import { visibleWidth } from "../../core/width.ts";
 
 /** Identity colouring — geometry and content are what these tests assert. */

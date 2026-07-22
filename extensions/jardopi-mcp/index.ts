@@ -24,11 +24,12 @@ import {
   mountBoard,
   pickValue,
   readProfile,
-  runForm,
   writeProfile,
 } from "../../core/index.ts";
+// Heavy tui component — type-only in the barrel (T-357); values deep-imported.
+import { type FormStep, runForm } from "../../core/tui/form.ts";
 import type { SelectItem } from "@earendil-works/pi-tui";
-import type { FormStep, Profile } from "../../core/index.ts";
+import type { Profile } from "../../core/index.ts";
 import type { McpBoardAction, McpRow } from "./board.ts";
 import { BOARD_HINT, createMcpBoard } from "./board.ts";
 import { createHttpTransport, McpClient, spawnStdioTransport } from "./client.ts";

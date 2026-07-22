@@ -29,7 +29,9 @@ import type {
   SelectListTheme,
 } from "@earendil-works/pi-tui";
 import { SelectList } from "@earendil-works/pi-tui";
-import { clampLines, clampScrollOffset, rule, scrollRegion } from "../../core/index.ts";
+import { clampLines, rule } from "../../core/index.ts";
+// Heavy tui component — type-only in the barrel (T-357); values deep-imported.
+import { clampScrollOffset, scrollRegion } from "../../core/tui/scroll.ts";
 import type { AgentRecord, MergeResult } from "./manager.ts";
 import { type Fg, formatElapsed, statusColor, statusGlyph, statusLabel } from "./widget.ts";
 

@@ -28,15 +28,13 @@ import {
   frameCard,
   mountBoard,
   padTo,
-  type ReviewRow,
-  reviewPane,
   rule,
   sliceByColumn,
-  type TabPane,
-  Tabs,
   truncateToWidth,
   visibleWidth,
 } from "../../core/index.ts";
+// Heavy tui component — type-only in the barrel (T-357); values deep-imported.
+import { type ReviewRow, reviewPane, type TabPane, Tabs } from "../../core/tui/tabs.ts";
 
 /** Square frame glyphs for the preview box, from the one core home. */
 const SQ = FRAME_GLYPHS.square;

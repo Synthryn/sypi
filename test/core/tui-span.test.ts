@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import type { Fg } from "../../core/card.ts";
 import type { Bg } from "../../core/tui/index.ts";
-import { boundTheme, bgSpan, renderSpans, span, styledWidth, table } from "../../core/tui/index.ts";
+import { boundTheme, bgSpan, renderSpans, span, styledWidth } from "../../core/tui/index.ts";
+import { table } from "../../core/tui/table.ts";
 
 // A double mimicking theme.fg: SGR colour open, foreground-only reset close —
 // the exact reset that used to strip an outer colour when calls were nested.

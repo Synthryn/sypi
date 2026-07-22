@@ -46,7 +46,6 @@ import {
   CONTEXT_RED_PCT,
   CONTEXT_WARN_PCT,
   contextFillLevel,
-  createSegmentBar,
   createSessionFold,
   createTpsTracker,
   fillMeter,
@@ -63,9 +62,10 @@ import {
   type ConfigCoercer,
   type ProviderUsage,
   type ReadExtConfigOptions,
-  type SegmentSpec,
   type UsageWindow,
 } from "../../core/index.ts";
+// Heavy tui component — type-only in the barrel (T-357); values deep-imported.
+import { createSegmentBar, type SegmentSpec } from "../../core/tui/segment.ts";
 import { modelTpsCap, TempoLedger, TPS_NONE } from "./tempo.ts";
 
 /** The factory Pi's `ctx.ui.setFooter` expects (tui, theme, footerData) => Component. */

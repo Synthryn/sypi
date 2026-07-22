@@ -12,7 +12,10 @@
  * importable from the barrel for free. Code that needs one of their VALUES
  * deep-imports that module directly (e.g. `../../core/markdown.ts`); the
  * boundaries script allowlists exactly those paths. tsc enforces the split:
- * a value import of a type-only re-export is a compile error.
+ * a value import of a type-only re-export is a compile error. The tui barrel
+ * applies the same split one tier down (T-357): its heavy rare components
+ * (diff, tabs, form, table, scroll, segment, progress, collapsible) are
+ * type-only there too, so `export * from "./tui/index.ts"` stays light.
  */
 export * from "./board.ts";
 export * from "./card.ts";
