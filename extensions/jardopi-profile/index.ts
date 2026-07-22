@@ -77,6 +77,7 @@ import {
   writeProfile,
   writeState,
 } from "../../core/index.ts";
+import { type FormStep, runForm } from "../../core/tui/form.ts";
 
 const PICKER_MAX_VISIBLE = 10;
 const PICKER_LAYOUT: SelectListLayoutOptions = {
@@ -670,8 +671,15 @@ async function inputField(
   placeholder: string,
   current: string | undefined,
 ): Promise<boolean> {
-  const value = await ctx.ui.input(`${field} for profile "${name}"`, current ?? placeholder);
-  if (value === undefined) return false;
+  const fieldStep: FormStep = {
+    kind: "input",
+    key: field,
+    title: `${field} for profile "${name}"`,
+    placeholder: current ?? placeholder,
+  };
+  const result = await runForm(ctx, [fieldStep], getSelectListTheme(), "centered");
+  if (result.aborted) return false;
+  const value = result.values[field] ?? "";
   updateProfile(name, (profile) => {
     const next = { ...profile };
     const trimmed = value.trim();
