@@ -7,12 +7,17 @@
  * under `~/.pi/agent/jardopi/codegraph/<slug>.json` (L3 — never in the user's
  * repo), rebuilt when files change or on `refresh`. No MCP, no external binary,
  * no runtime deps — the query surface is one token-lean tool (L2).
+ *
+ * `codegraph.autoIndex` (profile, default off): when set, `session_start`
+ * kicks off a background build/refresh via the same lazy `getIndex` machinery
+ * a tool call would use, deferred a tick so it never blocks startup, and with
+ * any failure swallowed — a warm cache on the next tool call, nothing more.
  */
 import { type Dirent, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { Type } from "typebox";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { projectSlug, stateDir } from "../../core/index.ts";
+import { activeProfile, projectSlug, readProfile, stateDir } from "../../core/index.ts";
 import {
   buildIndex,
   buildRepoMap,
@@ -131,6 +136,16 @@ export function getIndex(cwd: string, now: number, refresh: boolean): CodeIndex 
 /** Reset the in-memory cache (test seam). */
 export function clearIndexCache(): void {
   memo.clear();
+}
+
+/**
+ * Whether the active profile requests a background auto-index on
+ * `session_start` (default: false). Read defensively — an absent/malformed
+ * `codegraph` block is simply "off", never a startup failure (the verify/queue
+ * precedent).
+ */
+export function autoIndexEnabled(cwd?: string): boolean {
+  return readProfile(activeProfile(cwd))?.codegraph?.autoIndex === true;
 }
 
 const parameters = Type.Object({
@@ -305,5 +320,21 @@ export default function (pi: ExtensionAPI): void {
       const body = `files: ${index.files.length}\nsymbols: ${index.defs.length}\nrefs: ${index.refs.length}\nbuilt: ${builtAgo}s ago`;
       return ok(body, "status", index.defs.length);
     },
+  });
+
+  pi.on("session_start", (_event, ctx): void => {
+    if (!autoIndexEnabled(ctx.cwd)) return;
+    const cwd = ctx.cwd;
+    // Deferred a tick so the handler returns immediately — the (synchronous,
+    // potentially slow) repo walk never blocks session startup — and dispatched
+    // fire-and-forget: a background index refresh must never surface or crash
+    // the session on failure.
+    setTimeout(() => {
+      try {
+        getIndex(cwd, Date.now(), false);
+      } catch {
+        // best-effort background refresh only
+      }
+    }, 0);
   });
 }

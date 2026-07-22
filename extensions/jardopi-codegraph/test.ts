@@ -1,7 +1,8 @@
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { jardopiHome, projectSlug, writeProfile } from "../../core/index.ts";
 import { createHarness } from "../../test/harness.ts";
 import {
   buildIndex,
@@ -14,7 +15,7 @@ import {
   getNode,
   searchSymbols,
 } from "./indexer.ts";
-import extension, { clearIndexCache, readRepoFiles } from "./index.ts";
+import extension, { autoIndexEnabled, clearIndexCache, readRepoFiles } from "./index.ts";
 
 const USER_TS = `export function createUser(name: string) {
   return validate(name);
@@ -184,5 +185,64 @@ describe("jardopi-codegraph tool", () => {
     await h.load(extension);
     const bad = await h.callTool("codegraph", { op: "callers" });
     expect(bad.isError).toBe(true);
+  });
+});
+
+describe("codegraph.autoIndex (profile-gated session_start build)", () => {
+  let dir: string;
+
+  afterEach(() => {
+    clearIndexCache();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("autoIndexEnabled is false by default, or with no profile at all", () => {
+    dir = mkdtempSync(join(tmpdir(), "jardopi-cg-"));
+    createHarness({ cwd: dir });
+    expect(autoIndexEnabled(dir)).toBe(false);
+  });
+
+  it("autoIndexEnabled reads codegraph.autoIndex off the active profile, defensively", () => {
+    dir = mkdtempSync(join(tmpdir(), "jardopi-cg-"));
+    createHarness({ cwd: dir });
+    writeProfile({ name: "personal", codegraph: { autoIndex: true } });
+    expect(autoIndexEnabled(dir)).toBe(true);
+    // A present-but-wrong-shaped value is simply "off" — never a startup fault.
+    writeProfile({ name: "personal", codegraph: { autoIndex: "yes" as unknown as boolean } });
+    expect(autoIndexEnabled(dir)).toBe(false);
+  });
+
+  it("session_start builds the index in the background when autoIndex is on, never blocking the hook", async () => {
+    dir = mkdtempSync(join(tmpdir(), "jardopi-cg-"));
+    mkdirSync(join(dir, "src"));
+    writeFileSync(join(dir, "src", "user.ts"), USER_TS);
+    const h = createHarness({ cwd: dir });
+    writeProfile({ name: "personal", codegraph: { autoIndex: true } });
+    await h.load(extension);
+
+    const snapshotPath = join(jardopiHome(), "codegraph", `${projectSlug(dir)}.json`);
+    expect(() => readFileSync(snapshotPath, "utf8")).toThrow(); // not yet — deferred
+
+    await h.emit("session_start", { type: "session_start", reason: "startup" });
+    // Still deferred immediately after the hook resolves.
+    expect(() => readFileSync(snapshotPath, "utf8")).toThrow();
+
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const snapshot = JSON.parse(readFileSync(snapshotPath, "utf8")) as { defs: unknown[] };
+    expect(snapshot.defs.length).toBeGreaterThan(0);
+  });
+
+  it("session_start never writes an index when autoIndex is off", async () => {
+    dir = mkdtempSync(join(tmpdir(), "jardopi-cg-"));
+    mkdirSync(join(dir, "src"));
+    writeFileSync(join(dir, "src", "user.ts"), USER_TS);
+    const h = createHarness({ cwd: dir });
+    await h.load(extension);
+
+    await h.emit("session_start", { type: "session_start", reason: "startup" });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    const snapshotPath = join(jardopiHome(), "codegraph", `${projectSlug(dir)}.json`);
+    expect(() => readFileSync(snapshotPath, "utf8")).toThrow();
   });
 });
