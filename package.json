@@ -103,6 +103,7 @@
       "extensions/jardopi-redact/entry.ts",
       "extensions/jardopi-report/entry.ts",
       "extensions/jardopi-rtk/entry.ts",
+      "extensions/jardopi-scheduler/entry.ts",
       "extensions/jardopi-scope/entry.ts",
       "extensions/jardopi-scratch/entry.ts",
       "extensions/jardopi-sessions/entry.ts",
