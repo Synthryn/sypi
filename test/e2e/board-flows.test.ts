@@ -182,7 +182,7 @@ describe("centered tap-select (T-358) — opt-in click-only mouse on a centered 
 });
 
 describe("jardopi-tasks Kanban (createTaskKanban)", () => {
-  it("renders status columns, cards and the hint (40 cols); any key dismisses", async () => {
+  it("stacks status sections + cards on a narrow phone width (40 cols); any key dismisses", async () => {
     const data: BoardData = {
       statuses: ["todo", "doing", "done"],
       columns: new Map<string, TaskDoc[]>([
@@ -193,17 +193,24 @@ describe("jardopi-tasks Kanban (createTaskKanban)", () => {
       blocked: [],
       skipped: [],
     };
+    // Narrow width (40 cols) is what drives the vertical stack; the viewport is
+    // given ample rows so the whole stacked board is visible to assert on.
     const board = await mountBoard<void>(
       (_tui, _theme, _keybindings, done) => createTaskKanban(data, PLAIN_STYLE, done),
-      { cols: 40, rows: 12 },
+      { cols: 40, rows: 24 },
     );
     const screen = board.screen();
     expect(screen).toContain("TODO");
     expect(screen).toContain("DOING");
     expect(screen).toContain("T-1");
-    expect(screen).toContain("esc close");
+    // At 40 cols three MIN_COLUMN=18 columns can't sit side-by-side, so the
+    // kanban stacks each status vertically (T-360). The "esc close" legend is
+    // owned by the centered frame in production, so this unframed direct mount
+    // emits no inline hint of its own.
+    expect(screen).not.toContain("esc close");
 
-    await board.press("escape");
+    // Any key dismisses — including T-358's `q`-close (the phone-friendly Esc).
+    await board.send("q");
     await expect(board.done).resolves.toBeUndefined();
     board.dispose();
   });
