@@ -48,17 +48,15 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import type { Component } from "@earendil-works/pi-tui";
 import { homedir } from "node:os";
+import { boundTheme, card, clampLines, frameCard } from "../../core/index.ts";
+// Heavy tui component — type-only in the barrel (T-357); values deep-imported.
 import {
-  boundTheme,
-  card,
-  clampLines,
   diffBody,
-  frameCard,
   langFromPath,
   parseDiffLine,
   SPLIT_MIN_WIDTH,
   tokenize,
-} from "../../core/index.ts";
+} from "../../core/tui/diff.ts";
 
 // The themed split/unified diff view and the card chrome both
 // live in core now — the diff in core/tui/diff.ts (its second consumer is

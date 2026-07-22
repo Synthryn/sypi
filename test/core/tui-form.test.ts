@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
 import type { Component, SelectListTheme } from "@earendil-works/pi-tui";
 import { resetOpenBoards } from "../../core/tui/board.ts";
-import { type FormStep, runForm } from "../../core/tui/index.ts";
+import { type FormStep, runForm } from "../../core/tui/form.ts";
 
 /** Identity SelectListTheme so the anchored pick builds without a live theme. */
 const FAKE_LIST_THEME: SelectListTheme = {

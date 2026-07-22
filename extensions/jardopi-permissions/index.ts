@@ -44,15 +44,15 @@ import {
   rulesetPath,
   span,
   stateDir,
-  table,
   writeRuleset,
   type Fg,
   type PermissionDecision,
   type PermissionQuery,
   type PermissionRule,
   type StyledText,
-  type TableColumn,
 } from "../../core/index.ts";
+// Heavy tui component — type-only in the barrel (T-357); values deep-imported.
+import { table, type TableColumn } from "../../core/tui/table.ts";
 import { isSecretFile } from "../../core/secrets.ts";
 import {
   canonicalCommandText,

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Fg } from "../../core/card.ts";
-import { dottedLeaders, span, table, tuiComponent } from "../../core/tui/index.ts";
+import { span, tuiComponent } from "../../core/tui/index.ts";
+import { dottedLeaders, table } from "../../core/tui/table.ts";
 import { visibleWidth } from "../../core/width.ts";
 
 const RED = "\x1b[31m";

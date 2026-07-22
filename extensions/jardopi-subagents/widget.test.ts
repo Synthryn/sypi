@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { spinnerFrame } from "../../core/index.ts";
+import { spinnerFrame } from "../../core/tui/progress.ts";
 import type { AgentDef } from "./agentdefs.ts";
 import type { AgentRecord } from "./manager.ts";
 import {

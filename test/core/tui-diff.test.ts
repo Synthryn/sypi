@@ -6,7 +6,7 @@ import {
   parseDiffLine,
   SPLIT_MIN_WIDTH,
   tokenize,
-} from "../../core/tui/index.ts";
+} from "../../core/tui/diff.ts";
 import { visibleWidth } from "../../core/width.ts";
 
 /** Marker style: «token:text» so assertions see exactly what was painted. */

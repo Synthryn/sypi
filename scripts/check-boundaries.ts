@@ -97,7 +97,10 @@ const IMPORT_DYNAMIC = /\bimport\s*\(\s*["']([^"']+)["']/u;
 // same transpile reason in reverse: the barrel re-exports them `export type *`
 // only (erased at runtime), so an extension that needs one of their VALUES
 // imports that module directly and pays its transpile cost alone — every
-// other extension imports the light barrel and never evals them.
+// other extension imports the light barrel and never evals them. The heavy
+// tui components (T-357) extend the same pattern one tier down: the tui
+// barrel re-exports them `export type *` only, so their few value consumers
+// deep-import the component module directly.
 const ALLOWED_CLIMB = new Set([
   "../../core/index.ts",
   "../../core/lazy.ts",
@@ -109,6 +112,14 @@ const ALLOWED_CLIMB = new Set([
   "../../core/oauth-code.ts",
   "../../core/oauth-device.ts",
   "../../core/secrets.ts",
+  "../../core/tui/collapsible.ts",
+  "../../core/tui/diff.ts",
+  "../../core/tui/form.ts",
+  "../../core/tui/progress.ts",
+  "../../core/tui/scroll.ts",
+  "../../core/tui/segment.ts",
+  "../../core/tui/table.ts",
+  "../../core/tui/tabs.ts",
   "../../test/harness.ts",
 ]);
 
