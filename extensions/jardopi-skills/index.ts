@@ -94,6 +94,7 @@ import {
   stateDir,
   writeProfile,
 } from "../../core/index.ts";
+import { type FormStep, runForm } from "../../core/tui/form.ts";
 import type { DiscoveredSkill } from "./install.ts";
 import {
   cloneRepo,
@@ -579,10 +580,14 @@ async function installFromSource(
 
 /** The board's install action: ask for a source, then install from it. */
 async function runInstallFlow(pi: ExtensionAPI, ctx: ExtensionCommandContext): Promise<boolean> {
-  const source = await ctx.ui.input(
-    "install skill — github url or local path",
-    "owner/repo or ~/path/to/skill",
-  );
+  const sourceStep: FormStep = {
+    kind: "input",
+    key: "source",
+    title: "install skill — github url or local path",
+    placeholder: "owner/repo or ~/path/to/skill",
+  };
+  const result = await runForm(ctx, [sourceStep], getSelectListTheme(), "centered");
+  const source = result.aborted ? undefined : result.values["source"];
   if (source === undefined || source.trim() === "") {
     ctx.ui.notify("skills: install cancelled", "info");
     return false;
@@ -592,7 +597,14 @@ async function runInstallFlow(pi: ExtensionAPI, ctx: ExtensionCommandContext): P
 
 /** The board's search action: query GitHub, pick a repo, then install from it. */
 async function runSearchFlow(pi: ExtensionAPI, ctx: ExtensionCommandContext): Promise<boolean> {
-  const query = await ctx.ui.input("search github for skills", "e.g. claude agent skills");
+  const queryStep: FormStep = {
+    kind: "input",
+    key: "query",
+    title: "search github for skills",
+    placeholder: "e.g. claude agent skills",
+  };
+  const result = await runForm(ctx, [queryStep], getSelectListTheme(), "centered");
+  const query = result.aborted ? undefined : result.values["query"];
   if (query === undefined || query.trim() === "") {
     ctx.ui.notify("skills: search cancelled", "info");
     return false;
@@ -628,7 +640,14 @@ async function runUpdateFlow(
 ): Promise<boolean> {
   const stored = readOrigins()[name];
   if (stored !== undefined) return installFromSource(pi, ctx, stored, name);
-  const source = await ctx.ui.input(`update ${name} — source`, "owner/repo or ~/path/to/skill");
+  const sourceStep: FormStep = {
+    kind: "input",
+    key: "source",
+    title: `update ${name} — source`,
+    placeholder: "owner/repo or ~/path/to/skill",
+  };
+  const result = await runForm(ctx, [sourceStep], getSelectListTheme(), "centered");
+  const source = result.aborted ? undefined : result.values["source"];
   if (source === undefined || source.trim() === "") {
     ctx.ui.notify("skills: update cancelled", "info");
     return false;

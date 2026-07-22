@@ -630,11 +630,13 @@ const FAKE_LIST_THEME: SelectListTheme = {
  * Run bare `/skills` with a ctx whose `ui.custom` resolves successive queued
  * values — one per picker open, since the toggle loop reopens after every
  * Enter — and whose `reload` is counted, so the toggle loop is drivable
- * end-to-end without a real TUI.
+ * end-to-end without a real TUI. The install/search/update source prompts now
+ * mount centered through `ctx.ui.custom` too (a `runForm`), so an entered
+ * source string is just another queued overlay in board-open order.
  */
 async function runSkillsPicker(
   h: Harness,
-  overlays: Array<SkillsAction | undefined>,
+  overlays: Array<SkillsAction | string | undefined>,
 ): Promise<number> {
   const command = h.commands.get("skills");
   if (command === undefined) throw new Error("skills command not registered");
@@ -647,7 +649,7 @@ async function runSkillsPicker(
     },
     ui: {
       ...(base["ui"] as Record<string, unknown>),
-      custom: async (): Promise<SkillsAction | undefined> => overlays.shift(),
+      custom: async (): Promise<SkillsAction | string | undefined> => overlays.shift(),
     },
   } as unknown as ExtensionContext;
   await command.handler("", ctx);
@@ -945,9 +947,8 @@ describe("jardopi-skills install flows", () => {
     writeSkill(src, DEMO_SKILL);
     await h.load(extension);
 
-    h.queueInput(src); // install source
     h.queueConfirm(true); // trust-gate confirm
-    const reloads = await runSkillsPicker(h, [{ kind: "install" }, undefined]);
+    const reloads = await runSkillsPicker(h, [{ kind: "install" }, src, undefined]);
 
     expect(reloads).toBe(1);
     const installed = join(h.home, "jardopi", "skills", "demo", "SKILL.md");
@@ -962,20 +963,35 @@ describe("jardopi-skills install flows", () => {
     writeSkill(src, DEMO_SKILL);
     await h.load(extension);
 
-    h.queueInput(src);
     h.queueConfirm(false); // decline
-    const reloads = await runSkillsPicker(h, [{ kind: "install" }, undefined]);
+    const reloads = await runSkillsPicker(h, [{ kind: "install" }, src, undefined]);
 
     expect(reloads).toBe(0);
     expect(existsSync(join(h.home, "jardopi", "skills", "demo"))).toBe(false);
+  });
+
+  it("board install: esc on the centered source prompt aborts cleanly, no install/reload", async () => {
+    const h = createHarness();
+    await h.load(extension);
+
+    // The source prompt now mounts centered through `ctx.ui.custom`; an
+    // undefined resolution there is the same esc-abort `runForm` reports for
+    // any other step.
+    const reloads = await runSkillsPicker(h, [{ kind: "install" }, undefined, undefined]);
+
+    expect(reloads).toBe(0);
+    expect(h.notifications.some((n) => n.message === "skills: install cancelled")).toBe(true);
   });
 
   it("board install: a bad source reports and installs nothing", async () => {
     const h = createHarness();
     await h.load(extension);
 
-    h.queueInput("not a path or repo!!");
-    const reloads = await runSkillsPicker(h, [{ kind: "install" }, undefined]);
+    const reloads = await runSkillsPicker(h, [
+      { kind: "install" },
+      "not a path or repo!!",
+      undefined,
+    ]);
 
     expect(reloads).toBe(0);
     expect(h.notifications.some((n) => n.message.includes("not a local path or github url"))).toBe(
@@ -989,9 +1005,8 @@ describe("jardopi-skills install flows", () => {
     writeSkill(src, DEMO_SKILL);
     await h.load(extension);
 
-    h.queueInput(src);
     h.queueConfirm(true);
-    await runSkillsPicker(h, [{ kind: "install" }, undefined]);
+    await runSkillsPicker(h, [{ kind: "install" }, src, undefined]);
 
     // Change the source, then update from the remembered origin (no re-entry).
     writeSkill(src, "---\nname: demo\ndescription: updated demo\n---\nNew steps.");
@@ -1010,9 +1025,8 @@ describe("jardopi-skills install flows", () => {
     writeProfile({ name: "personal" });
     await h.load(extension);
 
-    h.queueInput(src);
     h.queueConfirm(true);
-    await runSkillsPicker(h, [{ kind: "install" }, undefined]);
+    await runSkillsPicker(h, [{ kind: "install" }, src, undefined]);
     // Installed skill is discoverable and enabled by default.
     expect(buildSkillsMenu(h.cwd, true).map((i) => i.value)).toEqual(["demo"]);
 
