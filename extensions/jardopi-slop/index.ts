@@ -33,8 +33,8 @@ import type {
   ToolRenderResultOptions,
 } from "@earendil-works/pi-coding-agent";
 import { getSelectListTheme } from "@earendil-works/pi-coding-agent";
-import type { Component } from "@earendil-works/pi-tui";
-import { boundTheme, frameCard, linesComponent, mountBoard } from "../../core/index.ts";
+import type { Component, SelectItem } from "@earendil-works/pi-tui";
+import { boundTheme, frameCard, linesComponent, mountBoard, pickValue } from "../../core/index.ts";
 import type { BoardItem, SlopBoard, SlopBoardResult } from "./board.ts";
 import { createSlopBoard, renderSlopText } from "./board.ts";
 import { detectRepoFrontend, frontendGateOpen } from "./frontend.ts";
@@ -562,10 +562,11 @@ async function dispatchFix(
   ctx: ExtensionCommandContext,
   items: readonly BoardItem[],
 ): Promise<void> {
-  const choice = await ctx.ui.select(`Fix ${items.length} slop finding(s) — where?`, [
-    "This session",
-    "Background subagent",
-  ]);
+  const options: SelectItem[] = [
+    { value: "This session", label: "This session" },
+    { value: "Background subagent", label: "Background subagent" },
+  ];
+  const choice = await pickValue(ctx, options, undefined, "centered");
   if (choice === undefined) return;
   const viaSubagent = choice === "Background subagent";
   pi.sendUserMessage(buildFixTask(items, viaSubagent));
