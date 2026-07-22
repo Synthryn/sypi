@@ -14,6 +14,11 @@
  */
 import { type Static, Type } from "typebox";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { getSelectListTheme } from "@earendil-works/pi-coding-agent";
+import type { Component, SelectItem, SelectListTheme } from "@earendil-works/pi-tui";
+import { SelectList } from "@earendil-works/pi-tui";
+import { BOARD_LAYOUT, BOARD_MAX_VISIBLE, mountBoard, truncateToWidth } from "../../core/index.ts";
+import { type FormStep, runForm } from "../../core/tui/form.ts";
 import { type PlanState, normalizeSteps, planMinSteps, renderPlan } from "./plan.ts";
 import { materializePlan } from "./taskstore.ts";
 
@@ -48,19 +53,83 @@ const parameters = Type.Object({
 type Params = Static<typeof parameters>;
 
 /**
- * Prompt for a 1-based step number and return its 0-based index, or undefined
- * when the input is blank/out of range.
+ * Prompt for a 1-based step number in a centered form and return its 0-based
+ * index, or undefined when the user escapes. An out-of-range/non-numeric entry
+ * re-prompts (form `validate`) rather than silently cancelling.
  */
 async function promptIndex(
   ctx: ExtensionContext,
   title: string,
   count: number,
 ): Promise<number | undefined> {
-  const raw = (await ctx.ui.input(title))?.trim();
-  if (raw === undefined || raw === "") return undefined;
-  const n = Number.parseInt(raw, 10);
-  if (!Number.isInteger(n) || n < 1 || n > count) return undefined;
+  const step: FormStep = {
+    kind: "input",
+    key: "n",
+    title,
+    placeholder: `1-${count}`,
+    validate: (value: string): string | undefined => {
+      const n = Number.parseInt(value.trim(), 10);
+      if (!Number.isInteger(n) || n < 1 || n > count) return `enter a number 1-${count}`;
+      return undefined;
+    },
+  };
+  const result = await runForm(ctx, [step], getSelectListTheme(), "centered");
+  if (result.aborted) return undefined;
+  const n = Number.parseInt((result.values["n"] ?? "").trim(), 10);
   return n - 1;
+}
+
+/**
+ * Prompt for a line of free text in a centered form; undefined on escape or an
+ * empty entry. Used for the edit-step and add-step text inputs.
+ */
+async function promptText(ctx: ExtensionContext, title: string): Promise<string | undefined> {
+  const step: FormStep = { kind: "input", key: "text", title };
+  const result = await runForm(ctx, [step], getSelectListTheme(), "centered");
+  if (result.aborted) return undefined;
+  const text = (result.values["text"] ?? "").trim();
+  return text === "" ? undefined : text;
+}
+
+/** The review board's action rows — plan steps shown above, these are the choices. */
+const REVIEW_ITEMS: readonly SelectItem[] = [
+  { value: "approve", label: "approve", description: "seed the steps as tasks" },
+  { value: "edit", label: "edit step", description: "change a step's text" },
+  { value: "add", label: "add step", description: "append a new step" },
+  { value: "delete", label: "delete step", description: "remove a step" },
+];
+
+/** The review board's key legend (canonical form; escape leads with `q`). */
+const REVIEW_LEGEND = "↑↓ move · enter select · q/esc cancel";
+
+/**
+ * The review board's inner component: the numbered plan rendered as the body,
+ * with the action rows ({@link REVIEW_ITEMS}) as a `SelectList` beneath it.
+ * `done` resolves the chosen action value, or undefined on escape. Body lines
+ * truncate to the render width so the card can never wrap.
+ */
+export function buildReviewBoard(
+  current: PlanState,
+  listTheme: SelectListTheme,
+  done: (action: string | undefined) => void,
+): Component {
+  const list = new SelectList([...REVIEW_ITEMS], BOARD_MAX_VISIBLE, listTheme, BOARD_LAYOUT);
+  list.onSelect = (item): void => done(item.value);
+  list.onCancel = (): void => done(undefined);
+  const bodyLines = renderPlan(current).split("\n");
+  return {
+    render: (width: number): string[] => [
+      ...bodyLines.map((line) => truncateToWidth(line, width, "…")),
+      "",
+      ...list.render(width),
+    ],
+    invalidate: (): void => {
+      list.invalidate();
+    },
+    handleInput: (data: string): void => {
+      list.handleInput(data);
+    },
+  };
 }
 
 const DRAFT_HINT =
@@ -168,27 +237,27 @@ export default function (pi: ExtensionAPI): void {
   });
 
   /**
-   * Interactive review: show the numbered plan, let the user edit/add/delete
-   * steps inline, then approve (materialize) or cancel (write nothing). Uses only
-   * select/input primitives so it works in any TUI and is deterministic to test.
+   * Interactive review: a centered board that shows the numbered plan as its
+   * body and offers approve/edit/add/delete as its choices (esc → nothing
+   * written). Edits run through centered forms (step number, new text). The plan
+   * data flow is unchanged — only its presentation moved from a notify-dump +
+   * select loop to a proper board.
    */
   const review = async (ctx: ExtensionContext): Promise<void> => {
+    const listTheme = getSelectListTheme();
     for (;;) {
       const current = plan;
       if (current === null) return;
-      ctx.ui.notify(renderPlan(current), "info");
-      const choice = await ctx.ui.select("Review plan", [
-        "approve",
-        "edit step",
-        "add step",
-        "delete step",
-        "cancel",
-      ]);
-      if (choice === undefined || choice === "cancel") {
+      const action = await mountBoard<string | undefined>(
+        ctx,
+        (done) => buildReviewBoard(current, listTheme, done),
+        { height: "centered", title: "plan review", legend: () => [REVIEW_LEGEND] },
+      );
+      if (action === undefined) {
         ctx.ui.notify("plan not approved — nothing written", "info");
         return;
       }
-      if (choice === "approve") {
+      if (action === "approve") {
         try {
           const ids = approve(current, ctx.cwd);
           render(ctx);
@@ -201,26 +270,26 @@ export default function (pi: ExtensionAPI): void {
         }
         return;
       }
-      if (choice === "edit step") {
-        const idx = await promptIndex(ctx, "Step number to edit", current.steps.length);
+      if (action === "edit") {
+        const idx = await promptIndex(ctx, "step number to edit", current.steps.length);
         if (idx === undefined) continue;
-        const text = (await ctx.ui.input(`New text for step ${idx + 1}`))?.trim();
-        if (text === undefined || text === "") continue;
+        const text = await promptText(ctx, `new text for step ${idx + 1}`);
+        if (text === undefined) continue;
         current.steps[idx] = text;
         persist();
         render(ctx);
         continue;
       }
-      if (choice === "add step") {
-        const text = (await ctx.ui.input("New step text"))?.trim();
-        if (text === undefined || text === "") continue;
+      if (action === "add") {
+        const text = await promptText(ctx, "new step text");
+        if (text === undefined) continue;
         current.steps.push(text);
         persist();
         render(ctx);
         continue;
       }
-      // delete step
-      const idx = await promptIndex(ctx, "Step number to delete", current.steps.length);
+      // delete
+      const idx = await promptIndex(ctx, "step number to delete", current.steps.length);
       if (idx === undefined) continue;
       current.steps.splice(idx, 1);
       persist();
@@ -301,9 +370,20 @@ export default function (pi: ExtensionAPI): void {
           ctx.ui.notify("plan: what do you want to plan — try /plan <task description>", "info");
           return;
         }
-        const goal = (
-          await ctx.ui.input("What to plan", "e.g. add rate limiting to the API")
-        )?.trim();
+        const result = await runForm(
+          ctx,
+          [
+            {
+              kind: "input",
+              key: "goal",
+              title: "what to plan",
+              placeholder: "e.g. add rate limiting to the API",
+            },
+          ],
+          getSelectListTheme(),
+          "centered",
+        );
+        const goal = result.aborted ? undefined : (result.values["goal"] ?? "").trim();
         if (goal === undefined || goal === "") {
           ctx.ui.notify("plan: no goal given — nothing drafted", "info");
           return;
