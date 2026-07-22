@@ -13,12 +13,13 @@
 import type { ThemeColor } from "@earendil-works/pi-coding-agent";
 import type { Component } from "@earendil-works/pi-tui";
 import { Key, matchesKey, wrapTextWithAnsi } from "@earendil-works/pi-tui";
-import { clampLines } from "../../core/index.ts";
+import { clampLines, hstack } from "../../core/index.ts";
 import {
   buildUsageMap,
   collectPreviewEntries,
   fmtPercent,
   fmtTokens,
+  MAP_COLUMNS,
   type PreviewEntry,
   type UsageCategory,
   type UsageMapCell,
@@ -28,6 +29,16 @@ import {
 /** Paint one theme token onto text (real: `theme.fg`; test: a marker fn). */
 export type Fg = (color: ThemeColor, text: string) => string;
 
+/**
+ * A mutable legend slot the centered frame draws on its bottom rule. When
+ * present, the view writes its current hint here (and omits the inline hint
+ * line) so the framed footer owns the legend; when absent the view renders the
+ * hint inline (the standalone/anchored path the component tests drive).
+ */
+export interface HintRef {
+  text: string;
+}
+
 const FULL_CELL = "█"; // full block
 const PART_CELL = "▓"; // dark shade
 const COMPACTED_CELL = "▒"; // medium shade
@@ -35,12 +46,16 @@ const FREE_CELL = "░"; // light shade
 
 /** Legend rows visible at once (the map is the same height). */
 const LEGEND_VISIBLE = 12;
-/** Preview body lines visible at once. */
-const PREVIEW_VISIBLE = 12;
+/** Preview body lines visible at once — roomier in the centered frame. */
+const PREVIEW_VISIBLE = 16;
 /** Content lines kept per preview entry before eliding. */
-const PREVIEW_ENTRY_MAX_LINES = 12;
+const PREVIEW_ENTRY_MAX_LINES = 14;
 /** Minimum width for the side-by-side map + legend layout. */
 const MAP_MIN_WIDTH = 48;
+/** At/above this frame width the map widens to fill the roomier layout. */
+const WIDE_MAP_MIN = 68;
+/** Map columns in a wide frame (a finer proportional picture than the base). */
+const WIDE_MAP_COLUMNS = 16;
 const MAP_GAP = 2;
 
 export const USAGE_HINT = "↑↓ move · enter preview · v cycle view · esc close";
@@ -163,6 +178,8 @@ export interface UsageViewDeps {
   fg: Fg;
   /** Close the whole board (Esc from the legend). */
   done: () => void;
+  /** When set, hints go to the framed footer instead of an inline row. */
+  hint?: HintRef;
 }
 
 /**
@@ -174,6 +191,15 @@ export interface UsageViewDeps {
 export function createUsageView(deps: UsageViewDeps): Component {
   const snapshot = deps.snapshot;
   const fg = deps.fg;
+  // Framed: write the hint to the frame's footer slot, no inline row. Standalone
+  // (anchored / component tests): render the hint inline as the last body line.
+  const hintTail = (text: string): string[] => {
+    if (deps.hint !== undefined) {
+      deps.hint.text = text;
+      return [];
+    }
+    return [fg("dim", text)];
+  };
   const rows = buildLegendRows(snapshot);
   const selectableCount = rows.filter((row) => row.kind === "category").length;
   let selected = 0;
@@ -238,34 +264,41 @@ export function createUsageView(deps: UsageViewDeps): Component {
     return fg(categoryColor(cell.categoryId), glyph);
   };
 
-  const renderLegend = (width: number): string[] => {
-    const map = width >= MAP_MIN_WIDTH ? buildUsageMap(snapshot) : undefined;
-    const legendWidth = map === undefined ? width : Math.max(20, width - map.columns - MAP_GAP);
+  // The dotted-leader legend column, rendered to whatever width the layout hands
+  // it (the map's leftover under hstack, or the full frame when the map is gone).
+  const legendColumn = (legendWidth: number): string[] => {
     const visible = rows.slice(offset, offset + LEGEND_VISIBLE);
-    const legendLines = visible.map((row, i) => renderLegendRow(row, offset + i, legendWidth));
+    const lines = visible.map((row, i) => renderLegendRow(row, offset + i, legendWidth));
     if (rows.length > LEGEND_VISIBLE) {
-      legendLines.push(
-        fg("dim", `  (${Math.min(offset + LEGEND_VISIBLE, rows.length)}/${rows.length})`),
-      );
+      lines.push(fg("dim", `  (${Math.min(offset + LEGEND_VISIBLE, rows.length)}/${rows.length})`));
     }
-    const body: string[] = [];
-    const mapLines =
-      map === undefined
-        ? []
-        : Array.from({ length: map.rows }, (_, row) => {
-            const start = row * map.columns;
-            return map.cells
-              .slice(start, start + map.columns)
-              .map((cell) => mapCell(cell))
-              .join("");
-          });
-    const count = Math.max(mapLines.length, legendLines.length);
-    for (let i = 0; i < count; i += 1) {
-      const mapPart =
-        map === undefined ? "" : `${mapLines[i] ?? " ".repeat(map.columns)}${" ".repeat(MAP_GAP)}`;
-      body.push(`${mapPart}${legendLines[i] ?? ""}`);
-    }
-    return [fg("accent", usageHeaderLine(snapshot)), ...body, fg("dim", USAGE_HINT)];
+    return lines;
+  };
+
+  const renderLegend = (width: number): string[] => {
+    const header = fg("accent", usageHeaderLine(snapshot));
+    // Narrow (below the side-by-side floor): the map drops and the legend takes
+    // the full width — defined narrow behaviour (doctrine §4).
+    const columns = width >= WIDE_MAP_MIN ? WIDE_MAP_COLUMNS : MAP_COLUMNS;
+    const map = width >= MAP_MIN_WIDTH ? buildUsageMap(snapshot, columns) : undefined;
+    if (map === undefined) return [header, ...legendColumn(width), ...hintTail(USAGE_HINT)];
+    const mapLines = Array.from({ length: map.rows }, (_, row) => {
+      const start = row * map.columns;
+      return map.cells
+        .slice(start, start + map.columns)
+        .map((cell) => mapCell(cell))
+        .join("");
+    });
+    // Map on the left at its fixed cell width, dotted-leader legend growing to
+    // fill the rest — the wide centered frame's side-by-side composition layout.
+    const body = hstack(
+      [
+        { child: () => mapLines, size: map.columns },
+        { child: (w) => legendColumn(w), size: "grow" },
+      ],
+      { gap: MAP_GAP },
+    )(width);
+    return [header, ...body, ...hintTail(USAGE_HINT)];
   };
 
   const previewBody = (category: UsageCategory, width: number): string[] => {
@@ -302,7 +335,7 @@ export function createUsageView(deps: UsageViewDeps): Component {
       total > PREVIEW_VISIBLE
         ? [fg("dim", `  (${Math.min(previewOffset + PREVIEW_VISIBLE, total)}/${total})`)]
         : [];
-    return [header, ...body, ...scroll, fg("dim", PREVIEW_HINT)];
+    return [header, ...body, ...scroll, ...hintTail(PREVIEW_HINT)];
   };
 
   return {
