@@ -34,7 +34,7 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 import { getSelectListTheme } from "@earendil-works/pi-coding-agent";
 import type { Component } from "@earendil-works/pi-tui";
-import { boardWithSeparator, frameCard, linesComponent } from "../../core/index.ts";
+import { boardWithSeparator, boundTheme, frameCard, linesComponent } from "../../core/index.ts";
 import type { BoardItem, SlopBoardResult } from "./board.ts";
 import { createSlopBoard, renderSlopText } from "./board.ts";
 import { detectRepoFrontend, frontendGateOpen } from "./frontend.ts";
@@ -433,7 +433,7 @@ export function buildSlop(deps: SlopDeps): (pi: ExtensionAPI) => void {
       renderShell: "self",
       // In-flight: one dim line. Settled: empty — the result card owns the row.
       renderCall(_args: Params, theme: Theme, context: RenderCtx): Component {
-        const fg: Fg = (color, text) => theme.fg(color, text);
+        const fg: Fg = boundTheme(theme).fg;
         // First execution render stamps the start time on the shared row state.
         if (context.isPartial && context.executionStarted) stampStart(context.state);
         if (!context.isPartial) return linesComponent(() => []);
@@ -445,7 +445,7 @@ export function buildSlop(deps: SlopDeps): (pi: ExtensionAPI) => void {
         theme: Theme,
         context: RenderCtx,
       ): Component {
-        const fg: Fg = (color, text) => theme.fg(color, text);
+        const fg: Fg = boundTheme(theme).fg;
         const input: SlopCardInput = {
           text: firstText(result),
           details: result.details,

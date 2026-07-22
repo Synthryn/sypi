@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
+import type { Theme } from "@earendil-works/pi-coding-agent";
 import type { Fg } from "../../core/card.ts";
 import type { Bg } from "../../core/tui/index.ts";
-import { bgSpan, renderSpans, span, styledWidth } from "../../core/tui/index.ts";
+import { boundTheme, bgSpan, renderSpans, span, styledWidth, table } from "../../core/tui/index.ts";
 
 // A double mimicking theme.fg: SGR colour open, foreground-only reset close —
 // the exact reset that used to strip an outer colour when calls were nested.
@@ -93,5 +94,53 @@ describe("core/tui styledWidth", () => {
   it("measures plain strings and empty trees", () => {
     expect(styledWidth("abc")).toBe(3);
     expect(styledWidth([])).toBe(0);
+  });
+});
+
+describe("core/tui boundTheme — the standalone-call contract", () => {
+  // A Theme double whose paint methods read `this` — Pi's real Theme reads
+  // `this.fgColors`. Detach the method from its object and `this` is undefined
+  // (ESM is strict mode), so a BARE call throws the exact app-fatal TypeError
+  // boundTheme exists to prevent. Methods, never arrows, so `this` binds late.
+  class ThemeDouble {
+    private readonly fgCodes: Record<string, string> = { error: RED };
+    fg(color: string, text: string): string {
+      return `${this.fgCodes[color] ?? ""}${text}${RESET}`;
+    }
+    bg(role: string, text: string): string {
+      return `«${role}»${text}«/»`;
+    }
+    bold(text: string): string {
+      return `**${text}**`;
+    }
+  }
+  // boundTheme wants a full Theme; the double supplies only the three paint/weight
+  // methods a core component ever calls — cast past the unused surface (test double).
+  const makeTheme = (): Theme => new ThemeDouble() as unknown as Theme;
+
+  it("throws when a raw theme method is passed BARE into renderSpans", () => {
+    const theme = makeTheme();
+    // renderSpans calls `fg(role, text)` with no receiver — `this` is lost.
+    expect(() => renderSpans(span("error", "x"), theme.fg)).toThrow(TypeError);
+  });
+
+  it("renders — never throws — when fg is extracted via boundTheme", () => {
+    const theme = makeTheme();
+    expect(() => renderSpans(span("error", "x"), boundTheme(theme).fg)).not.toThrow();
+    expect(renderSpans(span("error", "x"), boundTheme(theme).fg)).toBe(`${RED}x${RESET}`);
+  });
+
+  it("locks the contract at the component level: table throws raw, renders bound", () => {
+    const theme = makeTheme();
+    const spec = { columns: [{ header: "k" }], rows: [[span("error", "v")]] } as const;
+    expect(() => table(spec, theme.fg)(20)).toThrow(TypeError);
+    expect(() => table(spec, boundTheme(theme).fg)(20)).not.toThrow();
+    expect(table(spec, boundTheme(theme).fg)(20)).toContain(`${RED}v${RESET}`);
+  });
+
+  it("exposes bg and bold as standalone callables too", () => {
+    const bound = boundTheme(makeTheme());
+    expect(bound.bg("selectedBg", "x")).toBe("«selectedBg»x«/»");
+    expect(bound.bold("x")).toBe("**x**");
   });
 });

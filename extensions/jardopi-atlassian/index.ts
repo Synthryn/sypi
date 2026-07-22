@@ -35,6 +35,7 @@ import {
   activeProfile,
   authCodeLogin,
   boardWithSeparator,
+  boundTheme,
   readProfile,
   type AuthCodeCallbackWaiter,
   type OAuthTokens,
@@ -464,7 +465,7 @@ export function setup(pi: ExtensionAPI, deps?: AtlassianDeps): void {
       // never lands raw in the chat body for the model to echo.
       renderShell: "self",
       renderCall: (args: unknown, theme: Theme, context: RenderCtx): Component => {
-        const fg: Fg = (color, text) => theme.fg(color, text);
+        const fg: Fg = boundTheme(theme).fg;
         // Once settled, the result card owns the row — render nothing here.
         if (!context.isPartial) return linesComponent(() => []);
         return linesComponent(() => [renderCallLine(opOf(args), describeCall(args), fg)]);
@@ -477,7 +478,7 @@ export function setup(pi: ExtensionAPI, deps?: AtlassianDeps): void {
       ): Component => {
         // Streaming/partial results stay collapsed behind the in-flight line.
         if (options.isPartial) return linesComponent(() => []);
-        const fg: Fg = (color, text) => theme.fg(color, text);
+        const fg: Fg = boundTheme(theme).fg;
         const input: AtlassianCardInput = {
           op: opOf(context.args),
           text: resultText(result.content),

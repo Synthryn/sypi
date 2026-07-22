@@ -44,6 +44,7 @@ import { SelectList } from "@earendil-works/pi-tui";
 import {
   activeProfile,
   boardWithSeparator,
+  boundTheme,
   CAVEMAN_ULTRA,
   clampLines,
   DEFAULT_PROFILE,
@@ -1480,10 +1481,7 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
     const expanded = options.expanded;
     return {
       render: (width: number): string[] =>
-        clampLines(
-          renderCard(card, width, (color, text) => theme.fg(color, text), expanded),
-          width,
-        ),
+        clampLines(renderCard(card, width, boundTheme(theme).fg, expanded), width),
       invalidate: (): void => {
         // stateless — the entry data + live theme are read on each render
       },
@@ -1604,12 +1602,7 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
             const mgr = liveCtx === undefined ? undefined : managers.get(liveCtx.cwd);
             const records = mgr === undefined ? [] : mgr.list();
             return clampLines(
-              renderWidget(
-                records,
-                Date.now(),
-                (color, text) => theme.fg(color, text),
-                widgetPrefs,
-              ),
+              renderWidget(records, Date.now(), boundTheme(theme).fg, widgetPrefs),
               width,
             );
           },
@@ -2060,7 +2053,7 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
       // theme there (the seam a test's stubbed `ui.custom` never reaches).
       const action = await mountBoard<AgentAction | undefined>(ctx, (done) => {
         const defs = loadAllDefs(ctx.cwd);
-        const fg: Fg = (color, text) => ctx.ui.theme.fg(color, text);
+        const fg: Fg = boundTheme(ctx.ui.theme).fg;
         const sep = fg("dim", rule()(SETTINGS_SEP_WIDTH)[0] ?? "");
         const details = new Map<string, readonly string[]>();
         for (const row of rows) {
@@ -2128,7 +2121,7 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
             now: () => Date.now(),
             cancel: (id) => manager.cancel(id),
             settings: (name) => summaries.get(name),
-            fg: (color, text) => theme.fg(color, text),
+            fg: boundTheme(theme).fg,
             listTheme: getSelectListTheme(),
             requestRender: () => {
               tui.requestRender();

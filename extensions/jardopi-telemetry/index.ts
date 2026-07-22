@@ -34,7 +34,7 @@
 import { randomUUID } from "node:crypto";
 import { basename } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { assistantUsageMessage, card } from "../../core/index.ts";
+import { assistantUsageMessage, boundTheme, card } from "../../core/index.ts";
 import {
   buildSummarySpec,
   isRunSummary,
@@ -233,7 +233,7 @@ export default function (pi: ExtensionAPI): void {
 
   pi.registerEntryRenderer<unknown>(SUMMARY_ENTRY_TYPE, (entry, _options, theme) => {
     if (!isRunSummary(entry.data)) return undefined;
-    const spec = buildSummarySpec(entry.data, (color, text) => theme.fg(color, text));
+    const spec = buildSummarySpec(entry.data, boundTheme(theme).fg);
     return {
       render: (width: number): string[] => card(spec)(width),
       invalidate: (): void => {

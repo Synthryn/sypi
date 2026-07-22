@@ -30,7 +30,13 @@ import type {
   SelectListTheme,
 } from "@earendil-works/pi-tui";
 import { SelectList } from "@earendil-works/pi-tui";
-import { boardWithSeparator, clampLines, type Fg, linesComponent } from "../../core/index.ts";
+import {
+  boardWithSeparator,
+  boundTheme,
+  clampLines,
+  type Fg,
+  linesComponent,
+} from "../../core/index.ts";
 import {
   describeCall,
   opOf,
@@ -995,7 +1001,7 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
     // behind ctrl+o (T-291).
     renderShell: "self",
     renderCall: (args: unknown, theme: Theme, context: RenderCtx): Component => {
-      const fg: Fg = (color, text) => theme.fg(color, text);
+      const fg: Fg = boundTheme(theme).fg;
       // Once settled, the result card owns the row — render nothing here.
       if (!context.isPartial) return linesComponent(() => []);
       return linesComponent(() => [renderCallLine(opOf(args), describeCall(args), fg)]);
@@ -1008,7 +1014,7 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
     ): Component => {
       // Streaming/partial results stay collapsed behind the in-flight line.
       if (options.isPartial) return linesComponent(() => []);
-      const fg: Fg = (color, text) => theme.fg(color, text);
+      const fg: Fg = boundTheme(theme).fg;
       const input: MysqlCardInput = {
         op: opOf(context.args),
         text: resultText(result.content),
