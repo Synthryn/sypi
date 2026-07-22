@@ -67,10 +67,16 @@ export interface MountedBoard<T> {
   dispose(): void;
 }
 
-// Boards under test read styling through their own params (a `SelectListTheme`,
-// a `BoardStyle`, …), never the factory's `theme` arg — so a structural stub
-// fills the slot without standing up a live, terminal-dependent theme.
-const TEST_THEME = {} as unknown as Theme;
+// Most boards read styling through their own params (a `SelectListTheme`, a
+// `BoardStyle`, …), but a centered/framed board paints through the factory's
+// `theme` arg via `boundTheme(theme).fg` — so the stub supplies identity
+// fg/bg/bold (return the text unchanged) rather than an empty object that would
+// throw when a frame paints.
+const TEST_THEME = {
+  fg: (_color: unknown, text: string): string => text,
+  bg: (_role: unknown, text: string): string => text,
+  bold: (text: string): string => text,
+} as unknown as Theme;
 
 /** Placeholder resolver, replaced synchronously by each Promise executor below. */
 const NOOP = (): void => {};
