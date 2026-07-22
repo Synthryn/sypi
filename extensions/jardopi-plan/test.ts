@@ -201,6 +201,31 @@ describe("jardopi-plan", () => {
     expect(taskFiles(h.cwd)).toEqual([]);
   });
 
+  it("/plan start asks what to plan instead of drafting for the literal word 'start'", async () => {
+    h.queueInput("add rate limiting to the API");
+    await h.runCommand("plan", "start");
+    expect(h.sentMessages.length).toBe(1);
+    const message = h.sentMessages[0] as { content?: unknown };
+    expect(String(message.content)).toContain("add rate limiting to the API");
+    expect(String(message.content)).not.toContain("for: start");
+  });
+
+  it("/plan begin with no answer drafts nothing (graceful ask, no vague prompt)", async () => {
+    // Harness input queue defaults to "" when empty — simulates a blank/cancelled answer.
+    await h.runCommand("plan", "begin");
+    expect(h.sentMessages.length).toBe(0);
+    expect(h.notifications.at(-1)?.message).toBe("plan: no goal given — nothing drafted");
+  });
+
+  it("/plan start with no UI notifies instead of prompting or drafting", async () => {
+    const command = h.commands.get("plan");
+    if (command === undefined) throw new Error("plan command not registered");
+    const noUiCtx: ExtensionContext = { ...h.ctx, hasUI: false };
+    await command.handler("start", noUiCtx);
+    expect(h.sentMessages.length).toBe(0);
+    expect(h.notifications.at(-1)?.message).toContain("what do you want to plan");
+  });
+
   it("/plan <task> steers when the agent is streaming", async () => {
     const command = h.commands.get("plan");
     if (command === undefined) throw new Error("plan command not registered");
