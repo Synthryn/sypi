@@ -7,9 +7,15 @@
  * The interactive prompt + parser-aware bash analysis live in
  * jardopi-permissions; this client stays small and dependency-free.
  */
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { activeProfile, readProfile, rulesetFor } from "./profile.ts";
+import {
+  activeProfile,
+  readFileMtimeCached,
+  readProfile,
+  rulesetFor,
+  type MtimeEntry,
+} from "./profile.ts";
 import { stateDir } from "./paths.ts";
 
 export type PermissionDecision = "allow" | "deny" | "ask";
@@ -116,14 +122,8 @@ export function rulesetPath(name: string): string {
   return join(stateDir("permissions"), `${name}.jsonl`);
 }
 
-/** Load a ruleset (JSONL; malformed lines are skipped). Missing file → []. */
-export function loadRuleset(name: string): PermissionRule[] {
-  let raw: string;
-  try {
-    raw = readFileSync(rulesetPath(name), "utf8");
-  } catch {
-    return [];
-  }
+/** Parse ruleset JSONL into rules; malformed lines are skipped (never throws). */
+function parseRuleset(raw: string): PermissionRule[] {
   const rules: PermissionRule[] = [];
   for (const line of raw.split("\n")) {
     const trimmed = line.trim();
@@ -147,6 +147,24 @@ export function loadRuleset(name: string): PermissionRule[] {
   return rules;
 }
 
+/**
+ * mtime-keyed cache of parsed rulesets. loadRuleset runs on EVERY tool_call
+ * (the permissions gate); this avoids re-reading + re-parsing the JSONL when the
+ * file is unchanged. A hand-edit bumps the mtime and is picked up on the next
+ * call; a missing/unreadable file still yields [] (deny-by-default preserved).
+ */
+const rulesetCache = new Map<string, MtimeEntry<PermissionRule[]>>();
+
+/** Drop the ruleset cache (tests). */
+export function resetRulesetCache(): void {
+  rulesetCache.clear();
+}
+
+/** Load a ruleset (JSONL; malformed lines are skipped). Missing file → []. */
+export function loadRuleset(name: string): PermissionRule[] {
+  return readFileMtimeCached(rulesetCache, rulesetPath(name), parseRuleset, () => []);
+}
+
 /** Names of all ruleset files on disk (sorted). */
 export function listRulesets(): string[] {
   try {
@@ -165,7 +183,11 @@ export function listRulesets(): string[] {
  */
 export function writeRuleset(name: string, rules: readonly PermissionRule[]): void {
   const body = rules.map((rule) => JSON.stringify(rule)).join("\n");
-  writeFileSync(rulesetPath(name), rules.length > 0 ? `${body}\n` : "");
+  const path = rulesetPath(name);
+  writeFileSync(path, rules.length > 0 ? `${body}\n` : "");
+  // Drop the cached parse so an immediate loadRuleset reflects this write even if
+  // the new mtime collides with the cached one (same-millisecond rewrite).
+  rulesetCache.delete(path);
 }
 
 /**

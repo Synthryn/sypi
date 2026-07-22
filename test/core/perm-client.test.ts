@@ -1,12 +1,14 @@
-import { writeFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { statSync, utimesSync, writeFileSync } from "node:fs";
+import { afterEach, describe, expect, it } from "vitest";
 import {
   check,
   evaluate,
   globToRegExp,
   loadRuleset,
+  resetRulesetCache,
   ruleMatches,
   rulesetPath,
+  writeRuleset,
   type PermissionRule,
 } from "../../core/perm-client.ts";
 import { createHarness } from "../harness.ts";
@@ -59,5 +61,63 @@ describe("core/perm-client", () => {
     expect(check({ tool: "bash", command: "git status" })).toBe("ask");
     expect(check({ tool: "bash", command: "git status" }, { headless: true })).toBe("deny");
     expect(loadRuleset("missing")).toEqual([]);
+  });
+});
+
+describe("core/perm-client mtime-cache", () => {
+  afterEach(() => {
+    resetRulesetCache();
+  });
+
+  it("serves an unchanged ruleset from cache (no re-read) but re-reads on an mtime bump", () => {
+    createHarness();
+    resetRulesetCache();
+    const path = rulesetPath("personal");
+    // `aaa` and `bbb` are equal byte length, so freezing (mtime,size) after the
+    // swap yields an identical cache key — a re-read would see `bbb`, a hit `aaa`.
+    const a = JSON.stringify({ action: "allow", tool: "aaa" });
+    const b = JSON.stringify({ action: "allow", tool: "bbb" });
+    // A fixed, ms-precision mtime so the frozen key reproduces exactly (APFS keeps
+    // sub-ms mtimes, which utimesSync from a Date would otherwise round away).
+    const frozen = new Date(1_700_000_000_000);
+    writeFileSync(path, `${a}\n`);
+    utimesSync(path, frozen, frozen);
+    expect(loadRuleset("personal")[0]?.tool).toBe("aaa"); // reads + caches at `frozen`
+
+    // Content changes but (mtime,size) is frozen → a cache HIT must serve the old
+    // parse, proving loadRuleset did not re-read the file on the hot path.
+    writeFileSync(path, `${b}\n`);
+    utimesSync(path, frozen, frozen);
+    expect(loadRuleset("personal")[0]?.tool).toBe("aaa"); // stale hit — no re-read
+
+    // A genuine mtime bump (a hand-edit) invalidates and is picked up immediately.
+    const later = new Date(frozen.getTime() + 2000);
+    utimesSync(path, later, later);
+    expect(loadRuleset("personal")[0]?.tool).toBe("bbb");
+  });
+
+  it("missing/corrupt ruleset still yields [] (deny-by-default) and heals on edit", () => {
+    createHarness();
+    resetRulesetCache();
+    expect(loadRuleset("ghost")).toEqual([]); // missing → []
+    const path = rulesetPath("broken");
+    writeFileSync(path, "not json\n{bad");
+    expect(loadRuleset("broken")).toEqual([]); // all lines malformed → []
+    const later = new Date(statSync(path).mtime.getTime() + 2000);
+    writeFileSync(path, `${JSON.stringify({ action: "deny", tool: "x" })}\n`);
+    utimesSync(path, later, later);
+    expect(loadRuleset("broken")[0]?.action).toBe("deny"); // fix picked up on mtime change
+  });
+
+  it("writeRuleset invalidates the cache so the next load reflects the write", () => {
+    createHarness();
+    resetRulesetCache();
+    writeRuleset("personal", [{ action: "allow", tool: "old" }]);
+    expect(loadRuleset("personal")[0]?.tool).toBe("old"); // caches
+    // A rewrite must be reflected even if it lands in the same millisecond: the
+    // cache entry is dropped on write, so mtime resolution can't serve a stale hit.
+    writeRuleset("personal", [{ action: "deny", tool: "new" }]);
+    expect(loadRuleset("personal")[0]?.tool).toBe("new");
+    expect(loadRuleset("personal")[0]?.action).toBe("deny");
   });
 });

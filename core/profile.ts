@@ -12,6 +12,7 @@ import {
   readdirSync,
   readFileSync,
   renameSync,
+  statSync,
   watch,
   writeFileSync,
   type FSWatcher,
@@ -20,6 +21,61 @@ import { join } from "node:path";
 import { Type } from "typebox";
 import { Check } from "typebox/value";
 import { projectOverrideDir, statePath, stateDir } from "./paths.ts";
+
+// ---------------------------------------------------------------------------
+// mtime-keyed read cache (shared by readProfile here + loadRuleset in
+// perm-client). These files are read on every tool_call / config lookup (61+
+// sites); re-reading + re-parsing each time is the P2 hot path. The parsed
+// value is cached keyed by the file's (mtimeMs, size): an unchanged file is
+// served from memory WITHOUT a read or parse, while ANY on-disk change — a
+// hand-edit or an atomic write-then-rename — bumps the key and forces a fresh
+// read on the next call, so a user edit always takes immediately and a stale
+// value is never served after the file changes. A missing/unreadable/corrupt
+// file drops the entry and returns the caller's `fallback`, exactly as the
+// un-cached code did (fail-closed semantics preserved by the caller's parse).
+// ---------------------------------------------------------------------------
+
+/** One cache slot: the parsed value and the file identity (mtime + size) it came from. */
+export interface MtimeEntry<V> {
+  mtimeMs: number;
+  size: number;
+  value: V;
+}
+
+/**
+ * Read + parse a file through an mtime-keyed cache. `parse` runs only on first
+ * read or after the file's (mtime, size) changes; otherwise the cached value is
+ * returned with no `readFileSync`. A stat/read/parse failure drops the entry and
+ * returns `fallback()` — preserving the un-cached fallback behavior exactly.
+ */
+export function readFileMtimeCached<V>(
+  cache: Map<string, MtimeEntry<V>>,
+  path: string,
+  parse: (raw: string) => V,
+  fallback: () => V,
+): V {
+  let mtimeMs: number;
+  let size: number;
+  try {
+    const stat = statSync(path);
+    mtimeMs = stat.mtimeMs;
+    size = stat.size;
+  } catch {
+    cache.delete(path);
+    return fallback();
+  }
+  const hit = cache.get(path);
+  if (hit !== undefined && hit.mtimeMs === mtimeMs && hit.size === size) return hit.value;
+  let value: V;
+  try {
+    value = parse(readFileSync(path, "utf8"));
+  } catch {
+    cache.delete(path);
+    return fallback();
+  }
+  cache.set(path, { mtimeMs, size, value });
+  return value;
+}
 
 /** On/off gate over a set of names: `enabled` is a whitelist when present, else `disabled` subtracts. */
 export interface ToggleGate {
@@ -568,10 +624,20 @@ export const DEFAULT_PROFILE = "personal";
 let lastGoodState: JardopiState | undefined;
 let cachedStatePath: string | undefined;
 
+/** mtime-keyed cache of the last valid state.json parse (single slot; path-guarded). */
+let stateCache: MtimeEntry<JardopiState> | undefined;
+
+/** mtime-keyed cache of validated profiles, keyed by profile file path. */
+const profileCache = new Map<string, MtimeEntry<Profile | undefined>>();
+
+/** mtime-keyed cache of project `.pi/jardopi/profile` pins, keyed by pin file path. */
+const pinCache = new Map<string, MtimeEntry<string>>();
+
 function syncStateCache(path: string): void {
   if (path !== cachedStatePath) {
     cachedStatePath = path;
     lastGoodState = undefined;
+    stateCache = undefined;
   }
 }
 
@@ -583,17 +649,32 @@ function syncStateCache(path: string): void {
 export function readState(): JardopiState {
   const path = statePath();
   syncStateCache(path);
+  let mtimeMs: number;
+  let size: number;
+  try {
+    const stat = statSync(path);
+    mtimeMs = stat.mtimeMs;
+    size = stat.size;
+  } catch {
+    // Absent (first run) or a transient stat error — the last good, else empty.
+    return lastGoodState ?? {};
+  }
+  // Unchanged file: serve the cached parse without a read (the hot path).
+  if (stateCache !== undefined && stateCache.mtimeMs === mtimeMs && stateCache.size === size) {
+    return stateCache.value;
+  }
   let raw: string;
   try {
     raw = readFileSync(path, "utf8");
   } catch {
-    // Absent (first run) or a transient read error — the last good, else empty.
+    // A transient read error — the last good, else empty.
     return lastGoodState ?? {};
   }
   try {
     const parsed: unknown = JSON.parse(raw);
     if (typeof parsed === "object" && parsed !== null) {
       lastGoodState = parsed as JardopiState;
+      stateCache = { mtimeMs, size, value: lastGoodState };
       return lastGoodState;
     }
   } catch {
@@ -618,6 +699,9 @@ export function writeState(patch: Partial<JardopiState>): JardopiState {
   renameSync(tmp, path);
   cachedStatePath = path;
   lastGoodState = next;
+  // The rename changed the file's mtime; drop the cached slot so the next read
+  // re-stats and re-parses the just-written file rather than serving a stale hit.
+  stateCache = undefined;
   return next;
 }
 
@@ -630,10 +714,14 @@ export function activeProfile(cwd?: string): string {
     const override = projectOverrideDir(cwd);
     if (override !== undefined) {
       const pin = join(override, "profile");
-      if (existsSync(pin)) {
-        const name = readFileSync(pin, "utf8").trim();
-        if (name !== "") return name;
-      }
+      // Missing pin → statSync throws → fallback "" (an absent pin is not a pin).
+      const name = readFileMtimeCached(
+        pinCache,
+        pin,
+        (raw) => raw.trim(),
+        () => "",
+      );
+      if (name !== "") return name;
     }
   }
   return readState().activeProfile ?? DEFAULT_PROFILE;
@@ -657,21 +745,30 @@ export function listProfiles(): string[] {
   }
 }
 
-/** Read one profile; undefined when the file is missing or fails schema validation. */
-export function readProfile(name: string): Profile | undefined {
-  try {
-    const parsed: unknown = JSON.parse(readFileSync(profilePath(name), "utf8"));
-    if (Check(PROFILE_BODY_SCHEMA, parsed)) {
-      // `$schema` is an editor annotation, not profile data — drop it on read so
-      // it never leaks into the Profile object (writeProfile re-seeds it).
-      const body: Record<string, unknown> = { ...(parsed as Record<string, unknown>) };
-      delete body["$schema"];
-      return { name, ...(body as Omit<Profile, "name">) };
-    }
-  } catch {
-    // missing or invalid profile
+/** Parse + validate one profile's raw JSON; undefined when it fails schema validation. */
+function parseProfile(name: string, raw: string): Profile | undefined {
+  const parsed: unknown = JSON.parse(raw);
+  if (Check(PROFILE_BODY_SCHEMA, parsed)) {
+    // `$schema` is an editor annotation, not profile data — drop it on read so
+    // it never leaks into the Profile object (writeProfile re-seeds it).
+    const body: Record<string, unknown> = { ...(parsed as Record<string, unknown>) };
+    delete body["$schema"];
+    return { name, ...(body as Omit<Profile, "name">) };
   }
   return undefined;
+}
+
+/** Read one profile; undefined when the file is missing or fails schema validation. */
+export function readProfile(name: string): Profile | undefined {
+  // mtime-cached: a valid parse is reused until the file changes on disk; a
+  // schema-invalid file caches `undefined`; a missing/corrupt-JSON file returns
+  // undefined without caching (statSync throws / parse throws → fallback).
+  return readFileMtimeCached(
+    profileCache,
+    profilePath(name),
+    (raw) => parseProfile(name, raw),
+    () => undefined,
+  );
 }
 
 /** Write a profile file, seeding the editor `$schema` pointer at the top. */
@@ -682,7 +779,11 @@ export function writeProfile(profile: Profile): void {
   const rest: Record<string, unknown> = { ...body };
   delete rest["$schema"];
   const withSchema = { $schema: PROFILE_SCHEMA_URL, ...rest };
-  writeFileSync(profilePath(name), `${JSON.stringify(withSchema, null, 2)}\n`);
+  const path = profilePath(name);
+  writeFileSync(path, `${JSON.stringify(withSchema, null, 2)}\n`);
+  // Drop the cached parse so an immediate readProfile reflects this write even if
+  // the new mtime collides with the cached one (same-millisecond rewrite).
+  profileCache.delete(path);
 }
 
 /** Does a gate allow a name? Default (no gate / empty gate): yes. */
@@ -781,6 +882,9 @@ export function resetProfileWatch(): void {
   lastSeen = undefined;
   lastGoodState = undefined;
   cachedStatePath = undefined;
+  stateCache = undefined;
+  profileCache.clear();
+  pinCache.clear();
 }
 
 /** The live state.json watcher, if armed (tests). */
