@@ -17,8 +17,13 @@
  * proof consumer: wheel scrolls, click selects.
  */
 import { describe, expect, it } from "vitest";
+import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { SelectItem, SelectListTheme } from "@earendil-works/pi-tui";
-import { pickValue } from "../../core/index.ts";
+import {
+  mountBoard as mountCoreBoard,
+  type MouseRegionTarget,
+  pickValue,
+} from "../../core/index.ts";
 import { createTaskKanban, PLAIN_STYLE } from "../../extensions/jardopi-tasks/board.ts";
 import type { TaskDoc } from "../../extensions/jardopi-tasks/frontmatter.ts";
 import type { BoardData } from "../../extensions/jardopi-tasks/store.ts";
@@ -116,6 +121,62 @@ describe("core picker (pickValue) — Convention-A anchored SelectList", () => {
     // Left press (button 0) at wire row 3 → 0-based row 2 → "charlie".
     await board.send("\x1b[<0;1;3M");
     await expect(result).resolves.toBe("charlie");
+    board.dispose();
+  });
+});
+
+describe("centered tap-select (T-358) — opt-in click-only mouse on a centered board", () => {
+  const rows = ["one", "two", "three"];
+
+  /** A minimal centered board whose inner exposes a frame-local MouseRegionTarget. */
+  function tapBoard(ctx: Pick<ExtensionContext, "ui">): Promise<string | undefined> {
+    return mountCoreBoard<string | undefined>(
+      ctx,
+      (done) => {
+        const target: MouseRegionTarget = {
+          hitTest: (row) => (row >= 0 && row < rows.length ? row : undefined),
+          scrollBy: (): void => {},
+          hover: (): void => {},
+          activate: (index): void => done(rows[index]),
+        };
+        return {
+          render: (): string[] => rows,
+          invalidate: (): void => {},
+          handleInput: (): void => {},
+          mouseTarget: target,
+        };
+      },
+      { height: "centered", tapSelect: true, title: "tap", legend: () => ["esc close · q close"] },
+    );
+  }
+
+  it("a left-tap on a framed row activates it (frame-offset aware)", async () => {
+    const { board, result } = await mountViaCustom<string | undefined>(tapBoard, {
+      cols: 40,
+      rows: 20,
+    });
+    // Card top rule = screen row 0, leading blank body row = row 1, first item = row 2.
+    // A tap at wire row 4 → 0-based row 3 → minus the 2-row frame chrome → inner row 1.
+    await board.send("\x1b[<0;5;4M");
+    await expect(result).resolves.toBe("two");
+    board.dispose();
+  });
+
+  it("a tap inside the frame chrome (above the list) selects nothing", async () => {
+    const { board } = await mountViaCustom<string | undefined>(tapBoard, { cols: 40, rows: 20 });
+    // Wire row 1 → 0-based row 0 → inside the 2-row chrome → no activation.
+    await board.send("\x1b[<0;5;1M");
+    let settled = false;
+    void board.done.then(
+      () => {
+        settled = true;
+      },
+      () => {
+        settled = true;
+      },
+    );
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(settled).toBe(false);
     board.dispose();
   });
 });

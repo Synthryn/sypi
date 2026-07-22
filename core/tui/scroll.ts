@@ -11,10 +11,16 @@
  * scroll past the content or below zero.
  */
 import { visibleWidth } from "@earendil-works/pi-tui";
+import { rowBudget } from "./board.ts";
 import type { LineBuilder } from "./layout.ts";
 
-/** Standard visible-row budget for anchored boards and scroll regions. */
-export const DEFAULT_SCROLL_BUDGET = 12;
+/**
+ * Standard visible-row budget for anchored boards and scroll regions, derived
+ * from the terminal height via {@link rowBudget} (feature-detected; 12 when the
+ * row count is unknown, e.g. a non-TTY host or the test runner). A short phone
+ * viewport gets a window that fits its rows instead of a fixed 12 that overflows.
+ */
+export const DEFAULT_SCROLL_BUDGET = rowBudget();
 
 /** Columns the scrollbar reserves at the right edge (one gap + one bar). */
 const SCROLLBAR_COLUMNS = 2;

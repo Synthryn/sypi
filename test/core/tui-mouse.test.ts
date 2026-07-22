@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   installBoardMouse,
   MOUSE_TRACKING_OFF,
+  MOUSE_TRACKING_OFF_CLICK,
   MOUSE_TRACKING_ON,
+  MOUSE_TRACKING_ON_CLICK,
   type MouseRegionTarget,
   parseSgrMouse,
   routeMouse,
@@ -132,6 +134,18 @@ describe("installBoardMouse lifecycle", () => {
     expect(writes).toEqual([MOUSE_TRACKING_ON]);
     handle.dispose();
     expect(writes).toEqual([MOUSE_TRACKING_ON, MOUSE_TRACKING_OFF]);
+  });
+
+  it("writes click-only tracking (no any-motion) when clickOnly is set (T-358)", () => {
+    const { terminal, writes } = terminalSpy();
+    const handle = installBoardMouse({ terminal, target: noopTarget, clickOnly: true });
+    expect(writes).toEqual([MOUSE_TRACKING_ON_CLICK]);
+    // 1003h any-motion is dropped so a touch terminal keeps native scroll + copy.
+    expect(MOUSE_TRACKING_ON_CLICK).toContain("1000h");
+    expect(MOUSE_TRACKING_ON_CLICK).toContain("1006h");
+    expect(MOUSE_TRACKING_ON_CLICK).not.toContain("1003h");
+    handle.dispose();
+    expect(writes).toEqual([MOUSE_TRACKING_ON_CLICK, MOUSE_TRACKING_OFF_CLICK]);
   });
 
   it("registers an onTerminalInput handler that consumes mouse and passes keys", () => {
