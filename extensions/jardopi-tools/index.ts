@@ -49,6 +49,7 @@ import {
 import type { Component } from "@earendil-works/pi-tui";
 import { homedir } from "node:os";
 import {
+  boundTheme,
   card,
   clampLines,
   diffBody,
@@ -418,7 +419,7 @@ function override<P extends TSchema, D>(pi: ExtensionAPI, def: ToolDefinition<P,
     // `StaticType` are distinct generic identities — structural `unknown` is the
     // same dodge RenderCtx uses (describeTarget narrows internally).
     renderCall: (args: unknown, theme: Theme, context: RenderCtx): Component => {
-      const fg: Fg = (color, text) => theme.fg(color, text);
+      const fg: Fg = boundTheme(theme).fg;
       // First execution render stamps the start time on the shared row state.
       if (context.isPartial && context.executionStarted) stampStart(context.state);
       if (!context.isPartial) return linesComponent(() => []);
@@ -432,7 +433,7 @@ function override<P extends TSchema, D>(pi: ExtensionAPI, def: ToolDefinition<P,
     ): Component => {
       // Streaming/partial results stay collapsed behind the in-flight line.
       if (options.isPartial) return linesComponent(() => []);
-      const fg: Fg = (color, text) => theme.fg(color, text);
+      const fg: Fg = boundTheme(theme).fg;
       const input: CardInput = {
         text: resultText(result),
         diff: resultDiff(result),
