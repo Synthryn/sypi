@@ -6,8 +6,9 @@
  * Here each `Collapsible` owns its own `expanded` bool, and a `FocusRing` lets a
  * surface cycle focus across its collapsibles (j/k, tab) and toggle only the
  * focused one (enter/o) — so expanding one detail no longer unfurls the whole
- * screen. The global signal stays a fallback: ctrl+O (or `setAllExpanded`)
- * expands or collapses every item together.
+ * screen. The global signal stays a fallback: `a` (a single reachable key for
+ * mobile, where chords need an accessory bar) or ctrl+O (the power-user chord),
+ * or `setAllExpanded`, expands or collapses every item together.
  *
  * A collapsible declares its content and never touches expansion state itself:
  * a `header` row always shows, a `summary` shows only while collapsed (the
@@ -29,7 +30,11 @@ const KEY_DOWN = "\u001b[B";
 const KEY_TAB = "\t";
 const KEY_BACKTAB = "\u001b[Z"; // shift+tab
 const KEY_ENTER = "\r";
-const KEY_CTRL_O = "\u000f"; // ctrl+O — the global expand-all fallback.
+const KEY_CTRL_O = "\u000f"; // ctrl+O — the global expand-all chord (power path).
+// `a` (all) — a single reachable key for expand-all, so mobile terminals whose
+// Ctrl/Alt live behind an accessory bar still get the global toggle. Free of the
+// ring's nav keys (j/k/o/enter/tab/arrows). Both this and ctrl+O stay live.
+const KEY_ALL = "a";
 
 // Nerd Font caret glyphs (FontAwesome private-use; the terminal is NF-patched).
 // Geometric-shape triangles are banned by the glyph gate, so the expand
@@ -41,7 +46,7 @@ const CARET_EXPANDED = "\u{f0d7}"; // fa caret-down
 const DEFAULT_FOCUS_ROLE: ThemeColor = "accent";
 
 /** Plain-language key legend shown beneath a ring's items. */
-const DEFAULT_LEGEND = "j/k move · enter expand · ctrl+o all";
+const DEFAULT_LEGEND = "j/k move · enter expand · a all";
 
 /** Content of one collapsible section — the extension declares this, never state. */
 export interface CollapsibleSpec {
@@ -120,7 +125,8 @@ export interface FocusRingOptions {
 /**
  * A focus cursor over a set of `Collapsible`s. Cycles focus (j/k, tab/backtab,
  * arrows), toggles only the focused item (enter/o), and keeps the global
- * expand-all as a fallback (ctrl+O, or `setAllExpanded`). `render` draws every
+ * expand-all reachable (`a` single-key, ctrl+O chord, or `setAllExpanded`).
+ * `render` draws every
  * item plus a trailing legend row; `stateHash` fingerprints focus + expansion
  * so a mounting `tuiComponent` rebuilds after input.
  */
@@ -191,8 +197,10 @@ export class FocusRing {
       case "o":
         this.toggleFocused();
         return true;
+      case KEY_ALL:
       case KEY_CTRL_O:
-        // Global fallback: expand all if any is collapsed, else collapse all.
+        // Global toggle: expand all if any is collapsed, else collapse all.
+        // `a` is the reachable single-key path; ctrl+O stays as the chord.
         this.setAllExpanded(this.items.some((item) => !item.expanded));
         return true;
       default:

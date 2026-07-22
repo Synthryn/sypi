@@ -89,6 +89,29 @@ describe("core/tui/collapsible FocusRing", () => {
     expect(a.expanded || b.expanded).toBe(false);
   });
 
+  it("`a` expands all then collapses all — the single-key mobile alternative", () => {
+    const a = section("A", "da");
+    const b = section("B", "db");
+    const ring = new FocusRing([a, b], { fg });
+    expect(ring.handleInput("a")).toBe(true);
+    expect(a.expanded && b.expanded).toBe(true);
+    ring.handleInput("a");
+    expect(a.expanded || b.expanded).toBe(false);
+  });
+
+  it("`a` and ctrl+O drive the identical expand-all action", () => {
+    const single = new FocusRing([section("A", "da"), section("B", "db")], { fg });
+    const chord = new FocusRing([section("A", "da"), section("B", "db")], { fg });
+    single.handleInput("a");
+    chord.handleInput(KEY_CTRL_O);
+    expect(single.stateHash()).toBe(chord.stateHash());
+  });
+
+  it("advertises the single-key `a` expand-all in its legend", () => {
+    const lines = new FocusRing([section("A", "da")], { fg }).render(60);
+    expect(lines.some((l) => l.includes("a all"))).toBe(true);
+  });
+
   it("setAllExpanded drives every item (host global-signal path)", () => {
     const a = section("A", "da");
     const b = section("B", "db");
