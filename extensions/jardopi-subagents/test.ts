@@ -167,6 +167,12 @@ import extension, {
   waitForSettle,
 } from "./index.ts";
 
+/** Flush the session_start seeding/diagnostics deferred a macrotask past first
+ * paint (T-355) so their notifications + seeded files are observable. */
+async function flushDeferred(): Promise<void> {
+  await new Promise((resolve) => setTimeout(resolve, 0));
+}
+
 const DEF_MD = `---
 name: reviewer
 description: Reviews diffs
@@ -1632,11 +1638,13 @@ describe("subagents roster seeding (flagship user-editable roster)", () => {
     const h = createHarness();
     registerSubagents(h.pi, testWiring());
     await h.emit("session_start", { type: "session_start", reason: "startup" });
+    await flushDeferred();
     const path = join(rosterDir(), "reviewer.md");
     const before = readFileSync(path, "utf8");
     await expect(
       h.emit("session_start", { type: "session_start", reason: "reload" }),
     ).resolves.not.toThrow();
+    await flushDeferred();
     expect(readFileSync(path, "utf8")).toBe(before);
   });
 
@@ -1861,6 +1869,7 @@ describe("subagents malformed defs", () => {
     };
     registerSubagents(h.pi, wiring);
     await h.emit("session_start", { type: "session_start", reason: "startup" });
+    await flushDeferred();
     const note = h.notifications.at(-1);
     expect(note?.message).toContain("broken.md");
     expect(note?.level).toBe("warning");
@@ -1949,6 +1958,7 @@ describe("subagents roster doctor", () => {
     const wiring: SubagentWiring = { ...testWiring(), loadDefs: () => new Map([["general", bad]]) };
     registerSubagents(h.pi, wiring);
     await h.emit("session_start", { type: "session_start", reason: "startup" });
+    await flushDeferred();
     expect(
       h.notifications.some(
         (n) =>
@@ -1972,6 +1982,7 @@ describe("subagents roster doctor", () => {
     const wiring: SubagentWiring = { ...testWiring(), loadDefs: () => new Map([["general", def]]) };
     registerSubagents(h.pi, wiring);
     await h.emit("session_start", { type: "session_start", reason: "startup" });
+    await flushDeferred();
     expect(h.notifications.some((n) => n.message.includes("unknown tool"))).toBe(false);
   });
 
@@ -1984,6 +1995,7 @@ describe("subagents roster doctor", () => {
     const wiring: SubagentWiring = { ...testWiring(), loadDefs: () => new Map([["general", bad]]) };
     registerSubagents(h.pi, wiring);
     await h.emit("session_start", { type: "session_start", reason: "startup" });
+    await flushDeferred();
     expect(
       h.notifications.some((n) => n.message === 'roster: general.md — unknown profile "staging"'),
     ).toBe(true);

@@ -47,6 +47,12 @@ import extension, {
 import { createReplyChannel, type PermDecision, type ReplyChannel } from "./channel.ts";
 import { guardConfigPath, inspectCommand, normalize, type GuardConfig } from "./guard.ts";
 
+/** Flush the ruleset seeding deferred a macrotask past first paint (T-355) so
+ * the seeded files + migration notices are observable. */
+async function flushDeferred(): Promise<void> {
+  await new Promise((resolve) => setTimeout(resolve, 0));
+}
+
 /** Identity SelectListTheme so the board factory builds without an initialized theme. */
 const FAKE_THEME: SelectListTheme = {
   selectedPrefix: (text) => text,
@@ -973,6 +979,7 @@ describe("jardopi-permissions ruleset seeding (session_start)", () => {
     const h = createHarness();
     await h.load(extension);
     await h.emit("session_start", {});
+    await flushDeferred();
 
     expect(existsSync(rulesetPath("personal"))).toBe(true);
     expect(existsSync(rulesetPath("work"))).toBe(true);
@@ -997,6 +1004,7 @@ describe("jardopi-permissions ruleset seeding (session_start)", () => {
     writeFileSync(rulesetPath("personal"), '{"action":"deny"}\n');
     await h.load(extension);
     await h.emit("session_start", {});
+    await flushDeferred();
 
     expect(readFileSync(rulesetPath("personal"), "utf8")).toBe('{"action":"deny"}\n');
   });
@@ -1022,6 +1030,7 @@ describe("jardopi-permissions ruleset seeding (session_start)", () => {
     );
     await h.load(extension);
     await h.emit("session_start", {});
+    await flushDeferred();
 
     // The old blanket-allow work seed is replaced by the strict deny-list.
     expect(loadRuleset("work")).toContainEqual({
