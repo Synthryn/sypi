@@ -977,6 +977,15 @@ describe("jardopi-memory board component", () => {
 });
 
 /**
+ * Minimal Theme double for the centered board's frame (T-346): only `.fg` is
+ * touched, via `boundTheme(theme).fg` inside `core/tui/board.ts`'s
+ * `framedBoard`. Not a real `Theme` instance (its private fields make one
+ * expensive to construct in a test) — the factory's `theme` param is typed
+ * `unknown` below, so a shape-compatible stub is enough.
+ */
+const IDENTITY_THEME = { fg: (_role: string, text: string) => text };
+
+/**
  * A ctx whose `ui.custom` intercepts the board factory, drives it with a
  * throwaway `done`, and hands back the rendered lines — so a test can assert
  * on the rows the command actually built, without a real terminal.
@@ -996,7 +1005,7 @@ function captureBoardCtx(h: Harness, captured: { lines: string[] }): ExtensionCo
           done: (result: unknown) => void,
         ) => { render: (width: number) => string[] },
       ) => {
-        const component = factory(undefined, undefined, undefined, () => {});
+        const component = factory(undefined, IDENTITY_THEME, undefined, () => {});
         captured.lines = component.render(200);
         return undefined;
       },
