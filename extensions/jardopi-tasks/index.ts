@@ -19,11 +19,27 @@ import { SelectList } from "@earendil-works/pi-tui";
 import {
   BOARD_LAYOUT,
   BOARD_MAX_VISIBLE,
-  boardWithSeparator,
+  boundTheme,
   clampLines,
+  type Fg,
+  hstack,
+  keyValue,
+  type KeyValueRow,
+  type LineBuilder,
+  mountBoard,
   pickValue,
+  renderSpans,
+  rule,
+  span,
+  wrapStyled,
 } from "../../core/index.ts";
-import { createTaskKanban, PLAIN_STYLE, renderKanban } from "./board.ts";
+import {
+  type BoardStyle,
+  createTaskKanban,
+  KANBAN_HINT,
+  PLAIN_STYLE,
+  renderKanban,
+} from "./board.ts";
 import type { TaskDoc } from "./frontmatter.ts";
 import {
   assignTask,
@@ -208,24 +224,100 @@ export type BoardAction =
   | { kind: "move"; id: string }
   | { kind: "assign"; id: string };
 
-/** One-line key hint shown under the rows. */
+/** One-line key legend — drawn on the centered frame's bottom rule. */
 export const BOARD_HINT = "enter show · c create · e edit · m move · a assign · esc close";
+
+/** Fixed width of the task-list pane; the detail pane grows into the rest. */
+const LIST_PANE_WIDTH = 34;
+/** Below this content width the two panes stack (list over detail) at full width. */
+const TWO_PANE_COLLAPSE = 62;
+/** How many body lines the detail pane previews before it stops. */
+const DETAIL_BODY_LINES = 8;
 
 /** Board rows from the store's current tasks: value=id, label=the compact `line()` format. */
 export function buildTaskRows(docs: readonly TaskDoc[]): SelectItem[] {
   return docs.map((doc) => ({ value: doc.meta.id, label: line(doc) }));
 }
 
+/** Human priority label for the detail pane (`—` when unset). */
+function priorityLabel(priority: string | null): string {
+  if (priority === "high") return "!! high";
+  if (priority === "medium") return "! medium";
+  if (priority === "low") return "low";
+  return "—";
+}
+
+/** The dim em-dash an empty detail field renders (shared, immutable). */
+const EMPTY_FIELD = span("dim", "—");
+
 /**
- * The board component: a `SelectList` (Enter → show the hovered task) wrapped
- * so `c` / `e` / `m` / `a` resolve create / edit / move / assign instead —
- * every other key (arrows, enter, esc) delegates to the list. Mirrors
- * `/agents`'s picker (`jardopi-subagents/index.ts`'s `createAgentPicker`).
+ * The selected task's detail pane (the right half of the two-pane board): its
+ * title as a heading, the editable metadata as an aligned label/value block
+ * (status · priority · assignee · tags · depends · updated, plus a blocked-by
+ * row when deps are pending), and a short preview of the body. A width-aware
+ * `LineBuilder` so long values wrap in place; every run is painted through the
+ * bound `fg` (never a bare `theme.fg`).
+ */
+export function taskDetail(doc: TaskDoc, blocking: readonly string[], fg: Fg): LineBuilder {
+  const meta = doc.meta;
+  const rows: KeyValueRow[] = [
+    { label: span("muted", "status"), value: span("text", meta.status) },
+    { label: span("muted", "priority"), value: span("text", priorityLabel(meta.priority)) },
+    {
+      label: span("muted", "assignee"),
+      value: meta.assignee !== null ? span("text", `@${meta.assignee}`) : EMPTY_FIELD,
+    },
+    {
+      label: span("muted", "tags"),
+      value: meta.tags.length > 0 ? span("text", meta.tags.join(", ")) : EMPTY_FIELD,
+    },
+    {
+      label: span("muted", "depends"),
+      value: meta.depends_on.length > 0 ? span("text", meta.depends_on.join(", ")) : EMPTY_FIELD,
+    },
+    { label: span("muted", "updated"), value: span("dim", meta.updated_at) },
+  ];
+  if (blocking.length > 0) {
+    rows.push({ label: span("muted", "blocked by"), value: span("text", blocking.join(", ")) });
+  }
+  return (width: number): string[] => {
+    const inner = Math.max(1, width);
+    const out: string[] = [renderSpans(span("dim", meta.id), fg)];
+    out.push(...wrapStyled(span("mdHeading", meta.title), inner, fg));
+    out.push("");
+    out.push(...keyValue(rows, fg, { gap: 2 })(inner));
+    const body = doc.body.trim();
+    if (body !== "") {
+      out.push("");
+      out.push(fg("dim", rule()(inner)[0] ?? ""));
+      for (const raw of body.split("\n").slice(0, DETAIL_BODY_LINES)) {
+        if (raw.trim() === "") out.push("");
+        else out.push(...wrapStyled(span("text", raw), inner, fg));
+      }
+    }
+    return out;
+  };
+}
+
+/**
+ * The board component: a `SelectList` (Enter → show the hovered task) wrapped so
+ * `c` / `e` / `m` / `a` resolve create / edit / move / assign instead — every
+ * other key (arrows, enter, esc) delegates to the list. Mirrors `/agents`'s
+ * picker (`jardopi-subagents/index.ts`'s `createAgentPicker`).
+ *
+ * When `details` is supplied the board renders **two panes** — the task list on
+ * the left, the hovered task's detail (`taskDetail`) on the right — via `hstack`,
+ * which collapses to a vertical stack below {@link TWO_PANE_COLLAPSE} columns.
+ * `framed` (centered mount) drops the inline hint: the frame draws the legend on
+ * its bottom rule. Without `details` (headless / empty), it renders the plain
+ * list + hint exactly as before.
  */
 export function createTaskBoard(
   items: SelectItem[],
   listTheme: SelectListTheme,
   done: (action: BoardAction | undefined) => void,
+  details?: ReadonlyMap<string, LineBuilder>,
+  framed: boolean = false,
 ): Component {
   const list = new SelectList(items, BOARD_MAX_VISIBLE, listTheme, BOARD_LAYOUT);
   list.onSelect = (item): void => {
@@ -236,7 +328,24 @@ export function createTaskBoard(
   };
   return {
     render(width: number): string[] {
-      return clampLines([...list.render(width), BOARD_HINT], width);
+      if (items.length === 0) {
+        const empty = "no tasks yet — press c to create one";
+        return clampLines(framed ? [empty] : [empty, BOARD_HINT], width);
+      }
+      const selected = list.getSelectedItem();
+      const detail = selected === null ? undefined : details?.get(selected.value);
+      const lines =
+        detail === undefined
+          ? [...list.render(width)]
+          : hstack(
+              [
+                { child: (w) => list.render(w), size: LIST_PANE_WIDTH },
+                { child: (w) => detail(w), size: "grow" },
+              ],
+              { gap: 3, collapseBelow: TWO_PANE_COLLAPSE },
+            )(width);
+      if (!framed) lines.push(BOARD_HINT);
+      return clampLines(lines, width);
     },
     handleInput(data: string): void {
       if (data === "c") {
@@ -355,11 +464,25 @@ async function editTask(store: TaskStore, ctx: ExtensionCommandContext, id: stri
  */
 async function runBoard(store: TaskStore, ctx: ExtensionCommandContext): Promise<void> {
   for (;;) {
-    const rows = buildTaskRows(listTasks(store));
-    const action = await ctx.ui.custom<BoardAction | undefined>(
-      (_tui, _theme, _keybindings, done) =>
-        boardWithSeparator(createTaskBoard(rows, getSelectListTheme(), done)),
-      { overlay: false },
+    // Mount CENTERED (T-346): the list + selected-task detail float in a framed
+    // card over the transcript. The detail builders are resolved inside the mount
+    // factory so `ctx.ui.theme` is the live theme there (the seam a stubbed
+    // `ui.custom` never reaches); `framed:true` drops the inline hint — the frame
+    // draws the legend on its bottom rule. On a host without overlay support,
+    // `mountBoard` transparently falls back to the anchored mount.
+    const action = await mountBoard<BoardAction | undefined>(
+      ctx,
+      (done) => {
+        const docs = listTasks(store);
+        const fg = boundTheme(ctx.ui.theme).fg;
+        const terminal = terminalStatus(store);
+        const details = new Map<string, LineBuilder>();
+        for (const doc of docs) {
+          details.set(doc.meta.id, taskDetail(doc, blockingDeps(doc, docs, terminal), fg));
+        }
+        return createTaskBoard(buildTaskRows(docs), getSelectListTheme(), done, details, true);
+      },
+      { height: "centered", title: "tasks", legend: () => [BOARD_HINT] },
     );
     if (action === undefined) return;
     if (action.kind === "show") {
@@ -583,11 +706,18 @@ export default function (pi: ExtensionAPI): void {
             ctx.ui.notify(boardText(store), "info");
             return;
           }
+          // Mount CENTERED (T-346): the Kanban floats in a framed card. The style
+          // is bound inside the factory (`boundTheme` — never a bare `theme.fg`),
+          // and the `esc close` legend is drawn by the frame's bottom rule.
           const data = buildBoard(store);
-          await ctx.ui.custom<void>(
-            (_tui, theme, _keybindings, done) =>
-              boardWithSeparator(createTaskKanban(data, theme, () => done(undefined))),
-            { overlay: false },
+          await mountBoard<void>(
+            ctx,
+            (done) => {
+              const bound = boundTheme(ctx.ui.theme);
+              const style: BoardStyle = { fg: bound.fg, bold: bound.bold };
+              return createTaskKanban(data, style, () => done(undefined));
+            },
+            { height: "centered", title: "board", legend: () => [KANBAN_HINT] },
           );
         } catch (error) {
           ctx.ui.notify((error as Error).message, "warning");

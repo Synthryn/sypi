@@ -35,10 +35,12 @@ export const PLAIN_STYLE: BoardStyle = { fg: (_color, text) => text, bold: (text
 /** One-line key hint shown under the board. */
 export const KANBAN_HINT = "esc close";
 
-const MIN_COLUMN = 14;
-const COLUMN_GAP = "  ";
+/** A floored column width, wide enough for a real card once the frame gives us room. */
+const MIN_COLUMN = 18;
+/** Three spaces between columns — a touch of air now the board floats centered. */
+const COLUMN_GAP = "   ";
 /** Cap cards per column so a repo with hundreds of tasks stays one screen. */
-const MAX_CARDS = 14;
+const MAX_CARDS = 18;
 
 /** `!!` high · `!` medium · nothing otherwise — a compact priority marker. */
 function priorityMark(priority: string | null): string {
@@ -61,7 +63,23 @@ function padCell(text: string, width: number): string {
   return gap > 0 ? clipped + " ".repeat(gap) : clipped;
 }
 
-/** Build one column's coloured lines: header, rule, cards (or an empty marker). */
+/**
+ * One card line: the label painted left and — now the columns are wide — the
+ * assignee tucked dim on the right when it fits. The label yields first,
+ * truncating with an ellipsis so the `@name` always survives; a column too
+ * narrow for both drops the assignee and pads the label alone.
+ */
+function renderCard(doc: TaskDoc, width: number, style: BoardStyle): string {
+  const label = cardLabel(doc);
+  const who = doc.meta.assignee !== null ? `@${doc.meta.assignee}` : "";
+  const whoWidth = visibleWidth(who);
+  if (who === "" || whoWidth + 2 >= width) return style.fg("text", padCell(label, width));
+  const left = truncateToWidth(label, width - whoWidth - 1, "…");
+  const gap = Math.max(1, width - visibleWidth(left) - whoWidth);
+  return style.fg("text", left) + " ".repeat(gap) + style.fg("dim", who);
+}
+
+/** Build one column's coloured lines: header, rule, a spacer, then cards. */
 function column(
   status: string,
   tasks: readonly TaskDoc[],
@@ -72,17 +90,28 @@ function column(
     style.fg("mdHeading", padCell(`${status.toUpperCase()} ${tasks.length}`, width)),
   );
   const rule = style.fg("mdHr", ruleLine()(width)[0] ?? "");
-  if (tasks.length === 0) return [header, rule, style.fg("dim", padCell("·", width))];
+  if (tasks.length === 0) return [header, rule, "", style.fg("dim", padCell("no tasks", width))];
   const shown = tasks.slice(0, MAX_CARDS);
-  const cards = shown.map((doc) => style.fg("text", padCell(cardLabel(doc), width)));
+  const cards = shown.map((doc) => renderCard(doc, width, style));
   if (tasks.length > MAX_CARDS) {
     cards.push(style.fg("dim", padCell(`+${tasks.length - MAX_CARDS} more`, width)));
   }
-  return [header, rule, ...cards];
+  return [header, rule, "", ...cards];
+}
+
+/** Extra render controls for the Kanban (the framed board draws its own hint). */
+export interface KanbanOptions {
+  /** Append the `esc close` hint row (default true — the framed board sets false). */
+  readonly hint?: boolean;
 }
 
 /** Render the whole Kanban to terminal lines, clamped to `width`. */
-export function renderKanban(data: BoardData, width: number, style: BoardStyle): string[] {
+export function renderKanban(
+  data: BoardData,
+  width: number,
+  style: BoardStyle,
+  options: KanbanOptions = {},
+): string[] {
   const count = Math.max(1, data.statuses.length);
   const columnWidth = Math.max(
     MIN_COLUMN,
@@ -108,19 +137,20 @@ export function renderKanban(data: BoardData, width: number, style: BoardStyle):
     const files = data.skipped.map((entry) => entry.file).join(", ");
     lines.push(style.fg("dim", `skipped ${data.skipped.length} unreadable: ${files}`));
   }
-  lines.push(style.fg("muted", KANBAN_HINT));
+  if (options.hint ?? true) lines.push(style.fg("muted", KANBAN_HINT));
   return clampLines(lines, width);
 }
 
 /**
- * The `/tasks board` component: a static Kanban snapshot mounted in place of the
- * editor (Convention-A). It has no row selection — any key (Esc, Enter, …)
- * dismisses it — so it stays a fast read-only glance at the board.
+ * The `/tasks board` component: a static Kanban snapshot floated in a centered
+ * frame (T-346). It has no row selection — any key (Esc, Enter, …) dismisses it —
+ * so it stays a fast read-only glance. The hint is suppressed here because the
+ * centered frame draws the `esc close` legend on its own bottom rule.
  */
 export function createTaskKanban(data: BoardData, style: BoardStyle, done: () => void): Component {
   return {
     render(width: number): string[] {
-      return renderKanban(data, width, style);
+      return renderKanban(data, width, style, { hint: false });
     },
     handleInput(_data: string): void {
       done();
