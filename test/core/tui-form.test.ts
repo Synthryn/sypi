@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
 import type { Component, SelectListTheme } from "@earendil-works/pi-tui";
 import { resetOpenBoards } from "../../core/tui/board.ts";
 import { type FormStep, runForm } from "../../core/tui/index.ts";
@@ -12,6 +12,53 @@ const FAKE_LIST_THEME: SelectListTheme = {
   scrollInfo: (t) => t,
   noMatch: (t) => t,
 };
+
+/** Identity Theme so a centered form's frame paints its glyphs verbatim. */
+const IDENTITY_THEME = {
+  fg: (_role: string, text: string): string => text,
+  bg: (_role: string, text: string): string => text,
+  bold: (text: string): string => text,
+} as unknown as Theme;
+
+/**
+ * A ctx whose `ui.custom` mounts a centered step against an identity theme and a
+ * spy `tui.requestRender`, capturing the built component so the test can drive
+ * keys into the framed `Input`/pick directly.
+ */
+function centeredCtx(): {
+  ctx: Pick<ExtensionContext, "ui">;
+  mounted: () => Component;
+  renders: () => number;
+} {
+  let component: Component | undefined;
+  let count = 0;
+  const tui = {
+    requestRender: (): void => {
+      count += 1;
+    },
+  };
+  const custom = (
+    factory: (
+      tui: { requestRender: () => void },
+      theme: Theme,
+      keybindings: undefined,
+      done: (result: string | undefined) => void,
+    ) => Component,
+    _options: unknown,
+  ): Promise<string | undefined> =>
+    new Promise((resolve) => {
+      component = factory(tui, IDENTITY_THEME, undefined, resolve);
+    });
+  const ctx = { ui: { notify: (): void => {}, custom } } as unknown as Pick<ExtensionContext, "ui">;
+  return {
+    ctx,
+    mounted: (): Component => {
+      if (component === undefined) throw new Error("centered step not mounted");
+      return component;
+    },
+    renders: (): number => count,
+  };
+}
 
 interface FakeOpts {
   /** Queued `ctx.ui.input` results — a string submits, undefined is escape. */
@@ -133,5 +180,76 @@ describe("core/tui/form runForm", () => {
     const ctx = formCtx({ inputs: ["ada"], drives: [escape] });
     const result = await runForm(ctx, steps, FAKE_LIST_THEME);
     expect(result).toEqual({ aborted: true });
+  });
+});
+
+describe("core/tui/form runForm centered (T-348)", () => {
+  afterEach(() => {
+    resetOpenBoards();
+  });
+
+  it("renders a text input framed with the step title and submits a valid value", async () => {
+    const steps: FormStep[] = [
+      {
+        kind: "input",
+        key: "name",
+        title: "server name",
+        validate: (v) => (v === "" ? "name required" : undefined),
+      },
+    ];
+    const h = centeredCtx();
+    const done = runForm(h.ctx, steps, FAKE_LIST_THEME, "centered");
+    await Promise.resolve(); // let the mount settle
+    const component = h.mounted();
+    // Framed as a centered card carrying the step title on its top rule.
+    expect(component.render(60).join("\n")).toContain("server name");
+    component.handleInput?.("g");
+    component.handleInput?.("h");
+    component.handleInput?.("\r"); // submit
+    expect(await done).toEqual({ aborted: false, values: { name: "gh" } });
+  });
+
+  it("rejects an invalid input in place (redraw via requestRender), then esc aborts", async () => {
+    const seen: string[] = [];
+    const steps: FormStep[] = [
+      {
+        kind: "input",
+        key: "name",
+        title: "name",
+        validate: (v) => {
+          seen.push(v);
+          return v.length < 2 ? "too short" : undefined;
+        },
+      },
+    ];
+    const h = centeredCtx();
+    const done = runForm(h.ctx, steps, FAKE_LIST_THEME, "centered");
+    await Promise.resolve();
+    const component = h.mounted();
+    component.handleInput?.("x");
+    component.handleInput?.("\r"); // rejected — stays mounted, asks for a redraw
+    expect(seen).toEqual(["x"]);
+    expect(h.renders()).toBeGreaterThan(0);
+    component.handleInput?.("\x1b"); // esc aborts the whole flow
+    expect(await done).toEqual({ aborted: true });
+  });
+
+  it("threads height to a centered pick step and resolves the chosen value", async () => {
+    const steps: FormStep[] = [
+      {
+        kind: "pick",
+        key: "transport",
+        title: "transport",
+        items: [
+          { value: "stdio", label: "stdio" },
+          { value: "http", label: "http" },
+        ],
+      },
+    ];
+    const h = centeredCtx();
+    const done = runForm(h.ctx, steps, FAKE_LIST_THEME, "centered");
+    await Promise.resolve();
+    h.mounted().handleInput?.("\r"); // enter on the first row
+    expect(await done).toEqual({ aborted: false, values: { transport: "stdio" } });
   });
 });
