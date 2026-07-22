@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import { writeFileSync } from "node:fs";
+import { readdirSync, statSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import type { SelectListTheme } from "@earendil-works/pi-tui";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
@@ -29,6 +30,7 @@ import {
   MAX_RESULT_CHARS,
   MCP_ENDPOINT,
   MCP_TIMEOUT_MS,
+  authStorePath,
   readAuth,
   storageToText,
   textToAdf,
@@ -303,6 +305,34 @@ const FAKE_LIST_THEME: SelectListTheme = {
 function fakeToolSchema(name: string): McpToolSchema {
   return { name, description: `${name} description`, required: [], properties: [] };
 }
+
+describe("jardopi-atlassian token storage (T-098)", () => {
+  it("round-trips tokens through the 0600 store", () => {
+    createHarness();
+    const auth = baseAuth();
+    writeAuth(auth);
+    expect(readAuth()).toEqual(auth);
+  });
+
+  it("writes the token file 0600 and re-asserts 0600 on overwrite", () => {
+    createHarness();
+    writeAuth(baseAuth());
+    const modeAfterCreate = statSync(authStorePath()).mode & 0o777;
+    expect(modeAfterCreate).toBe(0o600);
+    // A second write over the existing file must keep perms locked to 0600
+    // (the naive writeFileSync(mode) path would silently leave them as-is).
+    writeAuth({ ...baseAuth(), access: "acc-2" });
+    expect(statSync(authStorePath()).mode & 0o777).toBe(0o600);
+    expect(readAuth()?.access).toBe("acc-2");
+  });
+
+  it("leaves no temp file behind after an atomic write", () => {
+    createHarness();
+    writeAuth(baseAuth());
+    const dir = dirname(authStorePath());
+    expect(readdirSync(dir).filter((f) => f.endsWith(".tmp"))).toEqual([]);
+  });
+});
 
 describe("jardopi-atlassian", () => {
   it("pins endpoints to Atlassian hosts and asks for offline_access", () => {
