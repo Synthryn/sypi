@@ -647,9 +647,9 @@ describe("jardopi-mcp add/remove flows", () => {
     activate(h.pi, { spawn, timeoutMs: 1000 });
     await startSession(h);
 
-    h.queueInput("gh"); // name
+    h.queueCustom("gh"); // name (centered input, T-348)
     h.queueCustom("stdio"); // transport pick
-    h.queueInput("node server.js"); // command
+    h.queueCustom("node server.js"); // command (centered input, T-348)
     h.queueCustom(undefined); // board close
     await h.runCommand("mcp");
 
@@ -665,9 +665,9 @@ describe("jardopi-mcp add/remove flows", () => {
     await startSession(h);
 
     h.queueCustom({ kind: "add" }); // board action
-    h.queueInput("two"); // name
+    h.queueCustom("two"); // name (centered input, T-348)
     h.queueCustom("stdio"); // transport pick
-    h.queueInput("python -m srv"); // command
+    h.queueCustom("python -m srv"); // command (centered input, T-348)
     h.queueCustom(undefined); // board close
     await h.runCommand("mcp");
 
@@ -688,9 +688,9 @@ describe("jardopi-mcp add/remove flows", () => {
     activate(h.pi, { spawn: makeFakeSpawn().spawn, spawnHttp, timeoutMs: 1000 });
     await startSession(h);
 
-    h.queueInput("remote"); // name
+    h.queueCustom("remote"); // name (centered input, T-348)
     h.queueCustom("http"); // transport pick
-    h.queueInput("https://host/mcp"); // url
+    h.queueCustom("https://host/mcp"); // url (centered input, T-348)
     h.queueCustom(undefined); // board close
     await h.runCommand("mcp");
 
