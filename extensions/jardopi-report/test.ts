@@ -158,7 +158,7 @@ describe("jardopi-report board actions", () => {
     registerReport(h.pi, fakeDeps().deps);
     seed(h, "existing bug");
     h.queueCustom({ kind: "new" } satisfies ReportBoardAction);
-    h.queueInput("board-filed bug");
+    h.queueCustom("board-filed bug"); // the "New report" prompt now mounts centered
     h.queueCustom(undefined);
     await h.runCommand("report");
     expect(readReports().map((r) => r.text)).toContain("board-filed bug");
@@ -169,8 +169,19 @@ describe("jardopi-report board actions", () => {
     registerReport(h.pi, fakeDeps().deps);
     seed(h, "existing bug");
     h.queueCustom({ kind: "new" } satisfies ReportBoardAction);
-    h.queueInput("   ");
+    h.queueCustom("   ");
     h.queueCustom(undefined);
+    await h.runCommand("report");
+    expect(readReports()).toHaveLength(1);
+  });
+
+  it("esc on the centered 'new report' prompt aborts cleanly, files nothing", async () => {
+    const h = createHarness();
+    registerReport(h.pi, fakeDeps().deps);
+    seed(h, "existing bug");
+    h.queueCustom({ kind: "new" } satisfies ReportBoardAction);
+    h.queueCustom(undefined); // esc on the centered input — runForm reports aborted
+    h.queueCustom(undefined); // board reopens; esc out
     await h.runCommand("report");
     expect(readReports()).toHaveLength(1);
   });

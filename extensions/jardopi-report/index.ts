@@ -16,6 +16,7 @@ import { basename } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { getSelectListTheme } from "@earendil-works/pi-coding-agent";
 import { mountBoard } from "../../core/index.ts";
+import { type FormStep, runForm } from "../../core/tui/form.ts";
 import {
   ARCHIVED_HINT,
   buildReportBoardRows,
@@ -189,7 +190,14 @@ export function registerReport(pi: ExtensionAPI, deps: ReportDeps): void {
           continue;
         }
         if (action.kind === "new") {
-          const entered = ((await ctx.ui.input("New report", "what broke?")) ?? "").trim();
+          const textStep: FormStep = {
+            kind: "input",
+            key: "text",
+            title: "New report",
+            placeholder: "what broke?",
+          };
+          const result = await runForm(ctx, [textStep], getSelectListTheme(), "centered");
+          const entered = (result.aborted ? "" : (result.values["text"] ?? "")).trim();
           if (entered !== "") await capture(entered, ctx);
           continue;
         }
