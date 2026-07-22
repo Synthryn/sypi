@@ -2048,9 +2048,9 @@ describe("subagents roster editor (folded into /agents e)", () => {
       { provider: "anthropic", id: "claude-sonnet-5", name: "Sonnet" },
       { provider: "xai", id: "grok-4.5", name: "Grok" },
     ]);
-    h.queueSelect("execution — openai-codex/gpt-5.6-terra@high");
-    h.queueSelect("change model");
-    h.queueSelect("anthropic/claude-sonnet-5"); // xai/grok must not be offered
+    h.queueCustom("execution — openai-codex/gpt-5.6-terra@high");
+    h.queueCustom("change model");
+    h.queueCustom("anthropic/claude-sonnet-5"); // xai/grok must not be offered
     await editRoster(ctx);
     const prefs = readPrefs("personal");
     expect(prefs.presets["personal"]?.roles.execution.model).toEqual({
@@ -2063,9 +2063,9 @@ describe("subagents roster editor (folded into /agents e)", () => {
   it("edits a role's effort using the level set", async () => {
     const h = createHarness();
     registerSubagents(h.pi, testWiring());
-    h.queueSelect("planner — anthropic/claude-opus-4-8@high");
-    h.queueSelect("change effort (high)");
-    h.queueSelect("xhigh");
+    h.queueCustom("planner — anthropic/claude-opus-4-8@high");
+    h.queueCustom("change effort (high)");
+    h.queueCustom("xhigh");
     await editRoster(withRegistry(h, []));
     expect(readPrefs("personal").presets["personal"]?.roles.planner.model.effort).toBe("xhigh");
   });
@@ -2074,9 +2074,9 @@ describe("subagents roster editor (folded into /agents e)", () => {
     const h = createHarness();
     registerSubagents(h.pi, testWiring());
     writeAuth(h, { openrouter: { type: "api_key", key: "sk" } });
-    h.queueSelect("quick — openai-codex/gpt-5.6-luna@low");
-    h.queueSelect("add custom model");
-    h.queueInput("openrouter/qwen/qwen-4-coder");
+    h.queueCustom("quick — openai-codex/gpt-5.6-luna@low");
+    h.queueCustom("add custom model");
+    h.queueCustom("openrouter/qwen/qwen-4-coder"); // centered runForm input
     await editRoster(withRegistry(h, []));
     const config = readPrefs("personal").presets["personal"]?.roles.quick;
     expect(config?.customModels).toEqual(["openrouter/qwen/qwen-4-coder"]);
@@ -2100,9 +2100,9 @@ describe("subagents roster editor (folded into /agents e)", () => {
       prefs.presets["personal"]?.roles.quick.customModels.push("xai/grok-4.5");
       return prefs;
     });
-    h.queueSelect("quick — openai-codex/gpt-5.6-luna@low");
-    h.queueSelect("remove custom model");
-    h.queueSelect("xai/grok-4.5");
+    h.queueCustom("quick — openai-codex/gpt-5.6-luna@low");
+    h.queueCustom("remove custom model");
+    h.queueCustom("xai/grok-4.5");
     await editRoster(withRegistry(h, []));
     expect(readPrefs("personal").presets["personal"]?.roles.quick.customModels).toEqual([]);
   });
@@ -2110,8 +2110,8 @@ describe("subagents roster editor (folded into /agents e)", () => {
   it("switches presets", async () => {
     const h = createHarness();
     registerSubagents(h.pi, testWiring());
-    h.queueSelect("preset: personal (switch)");
-    h.queueSelect("work");
+    h.queueCustom("preset: personal (switch)");
+    h.queueCustom("work");
     await editRoster(withRegistry(h, []));
     expect(readPrefs("personal").preset).toBe("work");
   });
@@ -2228,9 +2228,9 @@ describe("subagents profile.subagents per-role overrides", () => {
     registerSubagents(h.pi, testWiring());
     writeAuth(h, { anthropic: { type: "api_key", key: "sk" } });
     const ctx = withRegistry(h, [{ provider: "anthropic", id: "claude-sonnet-5", name: "Sonnet" }]);
-    h.queueSelect("quick — openai-codex/gpt-5.6-luna@low");
-    h.queueSelect("change model");
-    h.queueSelect("anthropic/claude-sonnet-5");
+    h.queueCustom("quick — openai-codex/gpt-5.6-luna@low");
+    h.queueCustom("change model");
+    h.queueCustom("anthropic/claude-sonnet-5");
     await editRoster(ctx);
     // Persisted into the PROFILE block, not the subagents.json store.
     expect(subagentsBlock("personal")?.["quick"]).toEqual({ model: "anthropic/claude-sonnet-5" });
@@ -2245,9 +2245,9 @@ describe("subagents profile.subagents per-role overrides", () => {
   it("the /agents editor persists an effort change to profile.subagents", async () => {
     const h = createHarness();
     registerSubagents(h.pi, testWiring());
-    h.queueSelect("quick — openai-codex/gpt-5.6-luna@low");
-    h.queueSelect("change effort (low)");
-    h.queueSelect("xhigh");
+    h.queueCustom("quick — openai-codex/gpt-5.6-luna@low");
+    h.queueCustom("change effort (low)");
+    h.queueCustom("xhigh");
     await editRoster(withRegistry(h, []));
     expect(subagentsBlock("personal")?.["quick"]).toEqual({ effort: "xhigh" });
     expect(readPrefs("personal").presets["personal"]?.roles.quick.model).toEqual({
@@ -3099,7 +3099,7 @@ describe("editRole tools row", () => {
     const h = createHarness();
     seedRoster();
     const { editor, marked } = toolsEditor({ pickTools: async () => save(["read", "web"]) });
-    h.queueSelect("tools");
+    h.queueCustom("tools");
     await editRole(h.ctx, "work", "general", editor);
     const parsed = parseAgentDef(readFileSync(join(rosterDir(), "general.md"), "utf8"), "general");
     expect(resolveTools(parsed.tools, "work")).toEqual(["read", "web"]);
@@ -3140,7 +3140,7 @@ describe("editRole tools row", () => {
         return save([...checked]); // keep everything, including the unknown tools
       },
     });
-    h.queueSelect("tools");
+    h.queueCustom("tools");
     await editRole(h.ctx, "work", "general", editor);
     expect(offered).toContain("atlassian");
     expect(offered).toContain("mysql");
@@ -3155,7 +3155,7 @@ describe("editRole tools row", () => {
     const { editor, marked } = toolsEditor({
       pickTools: async (_o, checked) => save([...checked]),
     });
-    h.queueSelect("tools");
+    h.queueCustom("tools");
     await editRole(h.ctx, "personal", "reviewer", editor);
     expect(readFileSync(join(rosterDir(), "reviewer.md"), "utf8")).toBe(before);
     expect(marked).toEqual([]);
@@ -3168,7 +3168,7 @@ describe("editRole tools row", () => {
       pickTools: async () => save(["read"]), // quick.md ships read, edit, apply_patch — a real change
       markEdited: markRosterFileEdited,
     });
-    h.queueSelect("tools");
+    h.queueCustom("tools");
     await editRole(h.ctx, "personal", "quick", editor);
     const edited = readFileSync(join(rosterDir(), "quick.md"), "utf8");
     expect(readSidecar()["quick.md"]).toBe(SEED_EDITED);
@@ -3182,7 +3182,7 @@ describe("editRole tools row", () => {
     const before = readFileSync(join(rosterDir(), "reviewer.md"), "utf8");
     // Legacy path (editRoster → editRole without a ToolsEditor): "tools" is not a
     // real action, so selecting it changes no roster file.
-    h.queueSelect("tools");
+    h.queueCustom("tools");
     await editRole(h.ctx, "personal", "reviewer");
     expect(readFileSync(join(rosterDir(), "reviewer.md"), "utf8")).toBe(before);
   });
@@ -3199,7 +3199,7 @@ describe("editRole tools row", () => {
         return save([...checked]);
       },
     });
-    h.queueSelect("tools");
+    h.queueCustom("tools");
     await editRole(h.ctx, "work", "quick", editor);
     // Editing under `work`: the pane is scoped to work and can jump to base.
     expect(scope).toMatchObject({
@@ -3220,7 +3220,7 @@ describe("editRole tools row", () => {
         return save([...checked]);
       },
     });
-    h.queueSelect("tools");
+    h.queueCustom("tools");
     await editRole(h.ctx, "personal", "reviewer", editor);
     expect(scope).toMatchObject({ editingBase: false, canEditBase: false });
   });
@@ -3238,7 +3238,7 @@ describe("editRole tools row", () => {
         return save([...checked].filter((tool) => tool !== "edit"));
       },
     });
-    h.queueSelect("tools");
+    h.queueCustom("tools");
     await editRole(h.ctx, "work", "quick", editor);
     // First pane = work profile; second = the base list (after `b`).
     expect(scopes[0]).toMatchObject({ profile: "work", editingBase: false });
@@ -3260,7 +3260,7 @@ describe("editRole tools row", () => {
     seedRoster();
     const before = readFileSync(join(rosterDir(), "quick.md"), "utf8");
     const { editor, marked } = toolsEditor({ pickTools: async () => ({ kind: "cancel" }) });
-    h.queueSelect("tools");
+    h.queueCustom("tools");
     await editRole(h.ctx, "work", "quick", editor);
     expect(readFileSync(join(rosterDir(), "quick.md"), "utf8")).toBe(before);
     expect(marked).toEqual([]);
@@ -3349,17 +3349,30 @@ const FAKE_LIST_THEME: SelectListTheme = {
 };
 
 /**
- * A ctx whose `ui.custom` resolves a fixed picker action (the harness stub
- * always cancels), so the `/agents` dispatch is drivable end-to-end. `ui.input`
- * / `ui.select` stay bound to the harness queues.
+ * A ctx whose FIRST `ui.custom` resolves the picker action (the `/agents` board
+ * result), so the dispatch is drivable end-to-end. Every later `ui.custom`
+ * delegates to the harness `queueCustom` queue — the seam an editRole drill-in
+ * (now centered `pickValue`/`runForm` over `ui.custom`) resolves through.
+ * `ui.input` stays bound to the harness queue.
  */
 function pickerCtx(h: Harness, action: AgentAction | undefined): ExtensionContext {
   const base = h.ctx as unknown as Record<string, unknown>;
   const ui = base["ui"] as Record<string, unknown>;
+  const baseCustom = ui["custom"] as () => Promise<unknown>;
+  let first = true;
   return {
     ...base,
     modelRegistry: { getAvailable: () => [], find: () => undefined },
-    ui: { ...ui, custom: async () => action },
+    ui: {
+      ...ui,
+      custom: async (): Promise<unknown> => {
+        if (first) {
+          first = false;
+          return action;
+        }
+        return baseCustom();
+      },
+    },
   } as unknown as ExtensionContext;
 }
 
@@ -3518,8 +3531,9 @@ describe("subagents /agents picker", () => {
     const h = createHarness();
     registerSubagents(h.pi, testWiring());
     // editRole for the hovered role, not the full roster list — no preset switch.
-    h.queueSelect("change effort (high)");
-    h.queueSelect("low");
+    // The centered editRole drill-in resolves through ctx.ui.custom (queueCustom).
+    h.queueCustom("change effort (high)");
+    h.queueCustom("low");
     await h.commands.get("agents")?.handler("", pickerCtx(h, { kind: "edit", name: "execution" }));
     expect(readPrefs("personal").presets["personal"]?.roles.execution.model.effort).toBe("low");
   });

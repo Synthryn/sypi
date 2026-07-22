@@ -3,9 +3,12 @@
  * `/agents` picker's `e` action (the standalone `/roster` command is
  * gone).
  *
- * `editRoster` flows `ctx.ui.select` over the roster config: pick an agent,
- * then edit its model or effort, or add/remove custom models; the top level
- * also switches the active preset. The model picker offers ONLY models whose
+ * `editRoster` flows centered `pickValue` boards over the roster config: pick an
+ * agent, then edit its model or effort, or add/remove custom models; the top
+ * level also switches the active preset. Every drill-in is a centered card
+ * floating over the transcript (matching the `/agents` board it opens from), and
+ * the custom-model entry runs through a centered `runForm` input. The model
+ * picker offers ONLY models whose
  * provider is currently authed (auth gating) plus the agent's own authed
  * custom models. Effort options are the effort level set. Edits persist per
  * profile through the per-extension store (roster.ts). `rosterTableText`
@@ -20,7 +23,10 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { activeProfile, DEFAULT_PROFILE } from "../../core/index.ts";
+import type { SelectItem } from "@earendil-works/pi-tui";
+import { activeProfile, DEFAULT_PROFILE, pickValue } from "../../core/index.ts";
+// Heavy tui component — type-only in the barrel (T-357); the value is deep-imported.
+import { runForm } from "../../core/tui/form.ts";
 import {
   EFFORT_LEVELS,
   type FallbackStep,
@@ -40,6 +46,11 @@ import {
   setRoleOverride,
   updatePrefs,
 } from "./roster.ts";
+
+/** Map plain option strings to centered-picker items (value === label). */
+function asItems(values: readonly string[]): SelectItem[] {
+  return values.map((value) => ({ value, label: value }));
+}
 
 /** `provider/model[@effort]` display + storage key for one step. */
 export function describeStep(step: FallbackStep): string {
@@ -229,13 +240,18 @@ export async function editRole(
   const config = preset.roles[roleId];
   const removeOption = config.customModels.length > 0 ? ["remove custom model"] : [];
   const toolsOption = toolsEditor !== undefined ? ["tools"] : [];
-  const action = await ctx.ui.select(`${roleId} — ${describeStep(config.model)}`, [
-    "change model",
-    `change effort (${config.model.effort ?? "model default"})`,
-    ...toolsOption,
-    "add custom model",
-    ...removeOption,
-  ]);
+  const action = await pickValue(
+    ctx,
+    asItems([
+      "change model",
+      `change effort (${config.model.effort ?? "model default"})`,
+      ...toolsOption,
+      "add custom model",
+      ...removeOption,
+    ]),
+    undefined,
+    "centered",
+  );
   if (action === undefined) return;
 
   if (action === "tools" && toolsEditor !== undefined) {
@@ -250,7 +266,7 @@ export async function editRole(
       ctx.ui.notify("roster: no authed providers — log in to a provider first", "warning");
       return;
     }
-    const choice = await ctx.ui.select(`Model for ${roleId} (authed only)`, options);
+    const choice = await pickValue(ctx, asItems(options), undefined, "centered");
     if (choice === undefined) return;
     const step = parseModelKey(choice);
     if (step === undefined) return;
@@ -262,10 +278,12 @@ export async function editRole(
   }
 
   if (action.startsWith("change effort")) {
-    const choice = await ctx.ui.select(`Effort for ${roleId}`, [
-      "(model default)",
-      ...EFFORT_LEVELS,
-    ]);
+    const choice = await pickValue(
+      ctx,
+      asItems(["(model default)", ...EFFORT_LEVELS]),
+      undefined,
+      "centered",
+    );
     if (choice === undefined) return;
     // the effort override now persists to `profile.subagents` (profile-
     // first). "(model default)" clears the override so the role falls back to
@@ -282,7 +300,16 @@ export async function editRole(
   }
 
   if (action === "add custom model") {
-    const key = (await ctx.ui.input(`Custom model for ${roleId} (provider/model)`)) ?? "";
+    // Centered text entry (runForm) — escape aborts cleanly (no side effect);
+    // a non-empty but malformed key still reports the same validation error.
+    const form = await runForm(
+      ctx,
+      [{ kind: "input", key: "model", title: `Custom model for ${roleId} (provider/model)` }],
+      undefined,
+      "centered",
+    );
+    if (form.aborted) return;
+    const key = form.values["model"] ?? "";
     if (parseModelKey(key.trim()) === undefined) {
       ctx.ui.notify("roster: custom model must be provider/model", "error");
       return;
@@ -298,7 +325,7 @@ export async function editRole(
   }
 
   if (action === "remove custom model") {
-    const choice = await ctx.ui.select(`Remove custom model from ${roleId}`, config.customModels);
+    const choice = await pickValue(ctx, asItems(config.customModels), undefined, "centered");
     if (choice === undefined) return;
     updatePrefs(profile, (current) => {
       const active = current.presets[current.preset];
@@ -333,14 +360,19 @@ export async function editRoster(ctx: ExtensionContext): Promise<void> {
   const prefs = readPrefs(profile);
   const preset = prefs.presets[prefs.preset];
   if (preset === undefined) return;
-  const top = await ctx.ui.select(`Roster (preset ${prefs.preset})`, [
-    `preset: ${prefs.preset} (switch)`,
-    ...ROLE_IDS.map((id) => `${id} — ${describeStep(preset.roles[id].model)}`),
-  ]);
+  const top = await pickValue(
+    ctx,
+    asItems([
+      `preset: ${prefs.preset} (switch)`,
+      ...ROLE_IDS.map((id) => `${id} — ${describeStep(preset.roles[id].model)}`),
+    ]),
+    undefined,
+    "centered",
+  );
   if (top === undefined) return;
   if (top.startsWith("preset:")) {
     const names = Object.keys(prefs.presets).toSorted();
-    const choice = await ctx.ui.select("Switch preset", names);
+    const choice = await pickValue(ctx, asItems(names), undefined, "centered");
     if (choice === undefined || prefs.presets[choice] === undefined) return;
     updatePrefs(profile, (current) => ({ ...current, preset: choice }));
     ctx.ui.notify(`roster: preset -> ${choice} (profile ${profile})`, "info");
