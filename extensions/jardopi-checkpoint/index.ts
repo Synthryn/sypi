@@ -14,8 +14,8 @@ import { join } from "node:path";
 import { Type } from "typebox";
 import type { ExecResult, ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { getSelectListTheme } from "@earendil-works/pi-coding-agent";
-import { boardWithSeparator, projectDir } from "../../core/index.ts";
-import { type BranchBoardResult, createBranchBoard } from "./board.ts";
+import { mountBoard, projectDir } from "../../core/index.ts";
+import { BRANCH_BOARD_HINT, type BranchBoardResult, createBranchBoard } from "./board.ts";
 
 const ENTRY_TYPE = "jardopi.checkpoint";
 /** Tools whose successful results auto-snapshot the tree. */
@@ -353,10 +353,10 @@ export function registerReviewCommands(pi: ExtensionAPI): void {
     if (compare === undefined && raw.trim() === "" && ctx.mode === "tui" && ctx.hasUI) {
       const { branches, current } = await listBranches(cwd);
       if (branches.length > 0) {
-        const picked = await ctx.ui.custom<BranchBoardResult>(
-          (_tui, _theme, _keybindings, done) =>
-            boardWithSeparator(createBranchBoard(branches, current, getSelectListTheme(), done)),
-          { overlay: false },
+        const picked = await mountBoard<BranchBoardResult>(
+          ctx,
+          (done) => createBranchBoard(branches, current, getSelectListTheme(), done),
+          { height: "centered", title: "Review a branch", legend: () => [BRANCH_BOARD_HINT] },
         );
         if (picked === undefined) return;
         compare = picked;

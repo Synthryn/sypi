@@ -15,7 +15,7 @@ import extension, {
   validateLabel,
 } from "./index.ts";
 import type { BranchBoardResult } from "./board.ts";
-import { BRANCH_BOARD_HINT, buildBranchRows, createBranchBoard } from "./board.ts";
+import { branchCountLine, buildBranchRows, createBranchBoard } from "./board.ts";
 
 function shadowGit(shadow: string, project: string, args: string[]): string {
   return execFileSync(
@@ -448,10 +448,10 @@ describe("branch picker board", () => {
     expect(rows[2]?.label).toBe("main");
   });
 
-  it("lists every branch and shows the filter hint before typing", () => {
+  it("lists every branch and shows the branch count before typing", () => {
     const { board } = mount();
     const view = board.render(80).join("\n");
-    expect(view).toContain(BRANCH_BOARD_HINT);
+    expect(view).toContain(branchCountLine(BRANCHES.length));
     for (const branch of BRANCHES) expect(view).toContain(branch);
   });
 
@@ -473,7 +473,7 @@ describe("branch picker board", () => {
     expect(board.render(80).join("\n")).not.toContain("feature");
     board.handleInput("\x7f");
     const view = board.render(80).join("\n");
-    expect(view).toContain(BRANCH_BOARD_HINT);
+    expect(view).toContain(branchCountLine(BRANCHES.length));
     expect(view).toContain("feature");
   });
 

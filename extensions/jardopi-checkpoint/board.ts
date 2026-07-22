@@ -1,13 +1,16 @@
 /**
  * jardopi-checkpoint/board — the `/review` branch picker (Convention-A board, L10).
  *
- * An anchored, searchable `SelectList` mounted in place of the editor
- * (`overlay:false`, like native `/model`) listing the repo's local branches with
- * the current branch first. Typing filters the list by branch-name prefix: the
- * bare `SelectList` exposes `setFilter` but never captures the keystrokes, so
- * this wrapper collects printable input into a query and drives the filter.
- * Enter reviews the highlighted branch, Esc dismisses. The board only picks a
- * branch name — it runs no git and never edits.
+ * A centered, searchable `SelectList` floated over the transcript (T-346) listing
+ * the repo's local branches with the current branch first. Typing filters the
+ * list by branch-name prefix: the bare `SelectList` exposes `setFilter` but never
+ * captures the keystrokes, so this wrapper collects printable input into a query
+ * and drives the filter. The centered frame owns the title and key legend
+ * ({@link BRANCH_BOARD_HINT}); the board's own top line is the live search
+ * feedback — the branch count while idle, the query while filtering — so the
+ * user always sees whether a filter is active. Enter reviews the highlighted
+ * branch, Esc dismisses. The board only picks a branch name — it runs no git and
+ * never edits.
  */
 import type {
   Component,
@@ -21,11 +24,17 @@ import { clampLines } from "../../core/index.ts";
 const MAX_VISIBLE = 14;
 const LAYOUT: SelectListLayoutOptions = {
   minPrimaryColumnWidth: 16,
-  maxPrimaryColumnWidth: 48,
+  // Wide enough that long branch names read whole in the centered frame.
+  maxPrimaryColumnWidth: 72,
 };
 
-/** One-line key hint shown above the branch list before any filtering. */
+/** The centered frame's key legend — every key the picker honors. */
 export const BRANCH_BOARD_HINT = "type to filter · enter review · esc cancel";
+
+/** The board's idle top line: the branch count, so the surface is never blank. */
+export function branchCountLine(count: number): string {
+  return count === 1 ? "1 branch" : `${count} branches`;
+}
 
 /** The picker's outcome: the chosen branch name, or undefined when dismissed. */
 export type BranchBoardResult = string | undefined;
@@ -76,7 +85,7 @@ export function createBranchBoard(
 
   return {
     render(width: number): string[] {
-      const header = query === "" ? BRANCH_BOARD_HINT : `filter: ${query}`;
+      const header = query === "" ? branchCountLine(branches.length) : `filter: ${query}`;
       return clampLines([header, ...list.render(width)], width);
     },
     handleInput(data: string): void {
