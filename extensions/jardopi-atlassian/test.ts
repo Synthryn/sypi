@@ -705,12 +705,17 @@ describe("jardopi-atlassian", () => {
       expect(seen.length).toBe(0); // no OAuth flow started
     });
 
-    it("bare /atlassian in an interactive TUI mounts the Convention-A board", async () => {
+    it("bare /atlassian in an interactive TUI mounts the centered Convention-A board", async () => {
       const { h } = authedSetup([]);
       const { ctx, calls } = customCaptureCtx(h);
       await h.commands.get("atlassian")?.handler("", ctx);
       expect(calls).toHaveLength(1);
-      expect(calls[0]?.options).toEqual({ overlay: false });
+      const options = calls[0]?.options as {
+        overlay?: boolean;
+        overlayOptions?: { anchor?: string };
+      };
+      expect(options.overlay).toBe(true);
+      expect(options.overlayOptions?.anchor).toBe("center");
     });
 
     it("/atlassian --write steps up without typing 'login'", async () => {

@@ -28,7 +28,9 @@ import { tokenAllowsWrite, type McpToolSchema, type StoredAuth } from "./api.ts"
 const BOARD_MAX_VISIBLE = 8;
 const BOARD_LAYOUT: SelectListLayoutOptions = {
   minPrimaryColumnWidth: 12,
-  maxPrimaryColumnWidth: 28,
+  // Wider label column so the auth-row description (site, mode, expiry) breathes
+  // in the centered frame instead of crowding the primary column.
+  maxPrimaryColumnWidth: 40,
 };
 /** One-line key hint shown under the main view. */
 export const BOARD_HINT_MAIN = "enter act · l logout · esc close";
