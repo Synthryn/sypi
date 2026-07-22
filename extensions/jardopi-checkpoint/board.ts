@@ -29,7 +29,7 @@ const LAYOUT: SelectListLayoutOptions = {
 };
 
 /** The centered frame's key legend — every key the picker honors. */
-export const BRANCH_BOARD_HINT = "type to filter · enter review · esc cancel";
+export const BRANCH_BOARD_HINT = "type to filter · enter review · q/esc cancel";
 
 /** The board's idle top line: the branch count, so the surface is never blank. */
 export function branchCountLine(count: number): string {

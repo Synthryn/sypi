@@ -1255,8 +1255,8 @@ export function describeRule(rule: PermissionRule): string {
 
 // ── /permissions centered board ──────────────────────────────────────────────
 
-/** Legend for the permissions board — canonical `key action · … · esc close`. */
-const PERMISSIONS_LEGEND = "↑↓ move · enter select · esc close";
+/** Legend for the permissions board — canonical `key action · … · q/esc close`. */
+const PERMISSIONS_LEGEND = "↑↓ move · enter select · q/esc close";
 
 /** The focused-row cursor (arrow is glyph-gate legal, unlike geometric shapes). */
 const CURSOR = "→";

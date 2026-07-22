@@ -33,9 +33,9 @@ const BOARD_LAYOUT: SelectListLayoutOptions = {
   maxPrimaryColumnWidth: 40,
 };
 /** One-line key hint shown under the main view. */
-export const BOARD_HINT_MAIN = "enter act · l logout · esc close";
+export const BOARD_HINT_MAIN = "enter act · l logout · q/esc close";
 /** One-line key hint shown under a drill-in view. */
-export const BOARD_HINT_SUB = "esc back";
+export const BOARD_HINT_SUB = "q/esc back";
 /** Shown while an async action (login/tool fetch) is in flight. */
 export const BOARD_WORKING = "Atlassian: working…";
 

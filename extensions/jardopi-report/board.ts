@@ -33,8 +33,8 @@ const BOARD_LAYOUT: SelectListLayoutOptions = {
 };
 /** Key hints, one per view. */
 export const OPEN_HINT =
-  "enter view · y/c copy all + archive · n new · d delete · a archived · esc close";
-export const ARCHIVED_HINT = "enter view · d delete · a open · esc close";
+  "enter view · y/c copy all + archive · n new · d delete · a archived · q/esc close";
+export const ARCHIVED_HINT = "enter view · d delete · a open · q/esc close";
 /** Longest label shown per row before truncation. */
 const MAX_LABEL = 60;
 

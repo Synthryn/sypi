@@ -154,9 +154,9 @@ async function pickOverlay(
   );
 }
 
-/** Legend for both /profile boards — canonical `key action · … · esc close`. */
-const PROFILE_MENU_LEGEND = "↑↓ move · enter open · esc close";
-const PROFILE_EDITOR_LEGEND = "↑↓ move · enter edit · esc close";
+/** Legend for both /profile boards — canonical `key action · … · q/esc close`. */
+const PROFILE_MENU_LEGEND = "↑↓ move · enter open · q/esc close";
+const PROFILE_EDITOR_LEGEND = "↑↓ move · enter edit · q/esc close";
 
 /**
  * The profile PICKER as a centered floating board: the same navigable

@@ -3374,7 +3374,7 @@ describe("subagents /agents picker", () => {
     ];
     const results: Array<AgentAction | undefined> = [];
     const picker = createAgentPicker(items, FAKE_LIST_THEME, (r) => results.push(r));
-    expect(picker.render(40).at(-1)).toBe(PICKER_HINT);
+    expect(picker.render(50).at(-1)).toBe(PICKER_HINT);
     picker.handleInput?.("b"); // task on the hovered (first) row
     picker.handleInput?.("e"); // edit on the hovered row
     picker.handleInput?.("\r"); // enter → use (SelectList confirm)

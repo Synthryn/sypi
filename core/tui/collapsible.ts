@@ -41,7 +41,7 @@ const CARET_EXPANDED = "\u{f0d7}"; // fa caret-down
 const DEFAULT_FOCUS_ROLE: ThemeColor = "accent";
 
 /** Plain-language key legend shown beneath a ring's items. */
-const DEFAULT_LEGEND = "j/k move · enter expand · ctrl+o all";
+const DEFAULT_LEGEND = "j/k move · enter expand · a all";
 
 /** Content of one collapsible section — the extension declares this, never state. */
 export interface CollapsibleSpec {

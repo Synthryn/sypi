@@ -421,7 +421,7 @@ function createPicker(
 const CLEAR_PIN = " clear"; // sentinel value for the "(auto)" row
 
 /** Key legend for both picker steps — the frame draws it on its bottom rule. */
-const PICKER_HINT = "type filter · ↑↓ move · enter pick · esc close";
+const PICKER_HINT = "type filter · ↑↓ move · enter pick · q/esc close";
 
 async function pick(
   ctx: ExtensionCommandContext,

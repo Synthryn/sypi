@@ -32,7 +32,7 @@ const BOARD_LAYOUT: SelectListLayoutOptions = {
   maxPrimaryColumnWidth: 48,
 };
 /** One-line key hint shown under the rows. */
-export const BOARD_HINT = "enter view · f forget · esc close";
+export const BOARD_HINT = "enter view · f forget · q/esc close";
 /** Longest label shown per row before truncation. */
 const MAX_LABEL = 60;
 

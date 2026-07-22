@@ -31,7 +31,7 @@ const MARK_VALID = "\u{f00c}"; // fa check — this tab is complete
 const MARK_PENDING = "\u{f10c}"; // fa circle-o — this tab still needs input
 
 /** Canonical tabs legend — advertises every key `Tabs` itself honours. */
-const DEFAULT_LEGEND = "←→/tab switch · esc cancel";
+const DEFAULT_LEGEND = "←→/tab switch · q/esc cancel";
 
 /** Theme role for the marker/label of a valid, inactive tab. */
 const VALID_ROLE: ThemeColor = "success";

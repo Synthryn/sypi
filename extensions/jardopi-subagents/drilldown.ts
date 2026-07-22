@@ -50,9 +50,9 @@ const DRILL_LAYOUT: SelectListLayoutOptions = {
 const DRILL_TICK_MS = 500;
 const DRILL_SEP_WIDTH = 48;
 /** One-line key hint under the detail panel (arrows + · are policy-legal). */
-export const DRILL_HINT = "↑↓ select · enter open · x abort · m merge · p prune · esc close";
+export const DRILL_HINT = "↑↓ select · enter open · x abort · m merge · p prune · q/esc close";
 /** Key hint under the read-mode output pane. */
-export const READ_HINT = "↑↓ scroll · esc back";
+export const READ_HINT = "↑↓ scroll · q/esc back";
 /** Rows of a settled agent's output shown at once in read mode (scroll for more). */
 const READ_WINDOW = 16;
 /** Raw terminal byte sequences handled directly in read mode. */

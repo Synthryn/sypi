@@ -78,7 +78,7 @@ export type FormResult =
 export type FormContext = Pick<ExtensionContext, "ui">;
 
 /** The centered input step's footer legend — the linear-flow escape idiom. */
-const CENTERED_INPUT_LEGEND = "enter submit · esc cancel";
+const CENTERED_INPUT_LEGEND = "enter submit · q/esc cancel";
 
 /**
  * Build a centered input step's inner component: a pi-tui `Input` whose submit

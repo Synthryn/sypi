@@ -905,7 +905,7 @@ const PICKER_LAYOUT: SelectListLayoutOptions = {
   maxPrimaryColumnWidth: 24,
 };
 /** One-line key hint shown under the list. */
-export const PICKER_HINT = "enter use · b task · e edit · esc close";
+export const PICKER_HINT = "enter use · b task · e edit · q/esc close";
 
 /** Dim separator width above the `/agents` board settings pane (matches the drill-in). */
 const SETTINGS_SEP_WIDTH = 48;
@@ -1066,7 +1066,7 @@ export function toolsToggleChrome(scope: ToolsPickScope): { title: string; hint:
     : `saves to the "${scope.profile}" list · base list unchanged`;
   const keys = ["space toggle", "enter save"];
   if (scope.canEditBase && !scope.editingBase) keys.push("b edit base list");
-  keys.push("esc cancel");
+  keys.push("q/esc cancel");
   return { title, hint: [scopeNote, keys.join(" · ")] };
 }
 

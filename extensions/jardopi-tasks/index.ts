@@ -225,7 +225,7 @@ export type BoardAction =
   | { kind: "assign"; id: string };
 
 /** One-line key legend — drawn on the centered frame's bottom rule. */
-export const BOARD_HINT = "enter show · c create · e edit · m move · a assign · esc close";
+export const BOARD_HINT = "enter show · c create · e edit · m move · a assign · q/esc close";
 
 /** Fixed width of the task-list pane; the detail pane grows into the rest. */
 const LIST_PANE_WIDTH = 34;

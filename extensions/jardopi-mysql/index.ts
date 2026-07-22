@@ -364,11 +364,11 @@ const BOARD_LAYOUT: SelectListLayoutOptions = {
 };
 
 /** Key legend for the top-level connections board (drawn on the frame footer). */
-const MAIN_BOARD_LEGEND = "↑↓ move · enter open · esc close";
+const MAIN_BOARD_LEGEND = "↑↓ move · enter open · q/esc close";
 /** Key legend for a connection's drill-in board. */
-const CONNECTION_BOARD_LEGEND = "↑↓ move · enter select · esc back";
+const CONNECTION_BOARD_LEGEND = "↑↓ move · enter select · q/esc back";
 /** Key legend for the default-schema picker board. */
-const SCHEMA_BOARD_LEGEND = "↑↓ move · enter pick · esc cancel";
+const SCHEMA_BOARD_LEGEND = "↑↓ move · enter pick · q/esc cancel";
 
 /**
  * Mount a mysql picker as a centered floating card. `c` is the real
