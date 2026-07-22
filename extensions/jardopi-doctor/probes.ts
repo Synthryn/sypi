@@ -15,7 +15,7 @@
  * reachability, profile/state parse health (the silent self-heal fragility),
  * active-profile config validation (bad values, unknown keys,
  * dangling resource references), the discovered verification gate
- *, and scratch growth.
+ *, scratch growth, and codegraph index freshness.
  */
 import {
   credentialValid,
@@ -330,6 +330,55 @@ export function probeMcp(
     health,
     summary,
     detail: rows.map((r) => `${r.name} — ${r.note}`),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// codegraph index freshness
+//
+// L1 CRITICAL: doctor never imports jardopi-codegraph. This probe reads the
+// SAME persisted snapshot that extension writes (`~/.pi/agent/jardopi/
+// codegraph/<slug>.json`, via core/paths' `stateDir`+`projectSlug`
+// convention) directly, off the raw JSON shape, so the two extensions stay
+// fully independent (removing either breaks nothing else).
+// ---------------------------------------------------------------------------
+
+/** The persisted codegraph index, read structurally (never via the extension). */
+export interface CodegraphSnapshot {
+  /** False when no snapshot file exists yet (never indexed on this box/repo). */
+  readonly present: boolean;
+  /** Epoch ms the snapshot was built at; 0 when absent. */
+  readonly builtAt: number;
+  readonly files: number;
+  readonly defs: number;
+  readonly refs: number;
+}
+
+/** Warn once a present snapshot is older than this (age since its last build). */
+export const CODEGRAPH_STALE_MS = 24 * 60 * 60 * 1000; // 24h
+
+export function probeCodegraph(snapshot: CodegraphSnapshot, now: number): ProbeResult {
+  if (!snapshot.present) {
+    return {
+      id: "codegraph",
+      title: "codegraph index",
+      health: "warn",
+      summary: "no index built yet",
+      detail: [
+        "run the codegraph tool once, or set profile codegraph.autoIndex to build it on session_start",
+      ],
+    };
+  }
+  const age = now - snapshot.builtAt;
+  const stale = age > CODEGRAPH_STALE_MS;
+  return {
+    id: "codegraph",
+    title: "codegraph index",
+    health: stale ? "warn" : "ok",
+    summary: `${snapshot.defs} symbol(s) across ${snapshot.files} file(s), built ${formatDuration(age)} ago`,
+    detail: stale
+      ? ["stale — refresh via codegraph op:status refresh:true, or set profile codegraph.autoIndex"]
+      : [],
   };
 }
 
@@ -671,6 +720,8 @@ export interface DoctorSeams {
   scratch: ScratchUsage;
   /** On-disk resource sets a profile may reference (config validation). */
   configResources: ConfigResources;
+  /** The persisted codegraph index snapshot, read structurally (L1). */
+  codegraph: CodegraphSnapshot;
 }
 
 /**
@@ -691,6 +742,7 @@ export function buildReport(seams: DoctorSeams): DoctorReport {
     probeConfig(seams.activeProfileRaw, seams.configResources),
     probeGate(seams.gate),
     probeScratch(seams.scratch),
+    probeCodegraph(seams.codegraph, now),
   ];
   return { generatedAt: now, overall: rollup(probes.map((p) => p.health)), probes };
 }

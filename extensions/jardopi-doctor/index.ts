@@ -8,7 +8,8 @@
  * MCP server reachability, profile/state parse health (the silent self-heal
  * fragility), active-profile config validation — bad values,
  * unknown keys, dangling resource references — the discovered
- * verification gate, and scratch growth. All probes are deterministic,
+ * verification gate, scratch growth, and codegraph index freshness. All probes
+ * are deterministic,
  * bounded, and strictly READ-ONLY
  * — /doctor never mutates and never issues an LLM call, so it costs zero
  * standing tokens and only runs when invoked.

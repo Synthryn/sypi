@@ -161,6 +161,10 @@ export interface Profile {
   queue?: { enabled?: boolean; defaultLane?: string; watchdogMs?: number };
   /** Terminal OSC escapes (jardopi-osc; all off by default). */
   osc?: { hyperlinks?: boolean; marks?: boolean; progress?: boolean };
+  /** Native code graph (jardopi-codegraph); autoIndex builds/refreshes the index
+   *  in the background on session_start instead of only lazily on first tool
+   *  call (default off). */
+  codegraph?: { autoIndex?: boolean };
   /** Web access backends (jardopi-web; by name, never credentials). */
   web?: {
     fetchBackend?: string;
@@ -517,6 +521,7 @@ export const PROFILE_DOC_SCHEMA = Type.Object(
     osc: Type.Optional(
       Type.Object({ hyperlinks: docBool(), marks: docBool(), progress: docBool() }),
     ),
+    codegraph: Type.Optional(Type.Object({ autoIndex: docBool() })),
     web: Type.Optional(
       Type.Object({
         fetchBackend: docStr(),
