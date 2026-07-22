@@ -21,6 +21,7 @@ import type { TSchema } from "typebox";
 import {
   activeProfile,
   boardWithSeparator,
+  boundTheme,
   readProfile,
   runForm,
   writeProfile,
@@ -673,7 +674,7 @@ export function activate(pi: ExtensionAPI, deps: McpDeps): void {
             boardWithSeparator(
               createMcpBoard({
                 rows,
-                fg: (color, text) => theme.fg(color, text),
+                fg: boundTheme(theme).fg,
                 listTheme: getSelectListTheme(),
                 done,
               }),
