@@ -1,10 +1,10 @@
 /**
- * check-boundaries — static boundary linter for the gate (T-324 + T-340).
+ * check-boundaries — static boundary linter for the gate (T-324 + T-340 + T-347).
  *
- * Enforces two design laws that were convention-only across the extension set,
- * plus one advisory. Pure line/regex scan — NO TypeScript compile — so it stays
- * well under the 5s gate budget. Run via `npm run check` (wired into the gate)
- * or directly with `npx tsx scripts/check-boundaries.ts`.
+ * Enforces three design/safety laws that were convention-only across the
+ * extension set, plus one advisory. Pure line/regex scan — NO TypeScript
+ * compile — so it stays well under the 5s gate budget. Run via `npm run check`
+ * (wired into the gate) or directly with `npx tsx scripts/check-boundaries.ts`.
  *
  * Rules
  *   1. L1 imports (FAIL). An extension file may import only the core BARREL
@@ -17,7 +17,16 @@
  *      (U+2500..U+257F) and manual width-fill math (`.repeat(...)` computed from
  *      `visibleWidth(...)`) are banned — the core tui layer owns frames/rules.
  *      Known pre-existing gaps are recorded in the allowlist file and skipped.
- *   3. Oversize (WARN only, never fails). Source files over 600 lines.
+ *   3. Theme binding (FAIL, T-347). A raw `Theme`'s `fg`/`bg`/`bold` are METHODS
+ *      that read `this`. Passing one as a BARE VALUE — `renderSpans(x, theme.fg)`,
+ *      `{ fg: theme.fg }`, `mountBoard(..., theme.bold)` — loses `this`, and the
+ *      moment a core/tui component calls it standalone it crashes on
+ *      `this.fgColors` (an app-fatal, ships past the gate, dies in a user's
+ *      terminal — the exact ask-crash of commit 93f36a3). `boundTheme(theme).fg`
+ *      is the canonical fix. Flag a bare `<ident>.fg/.bg/.bold` (NOT called)
+ *      where the ident ends in `theme`/`Theme`. The runtime backstop lives in
+ *      test/core/tui-span.test.ts; this is the static ratchet.
+ *   4. Oversize (WARN only, never fails). Source files over 600 lines.
  *
  * Precision tradeoffs (regex, not an AST — documented deliberately):
  *   - Imports are matched per line (`from "x"`, `import("x")`, `import "x"`);
@@ -32,6 +41,27 @@
  *   - Width-math flags a line carrying both `.repeat(` and `visibleWidth`, the
  *     signature of manual pad/fill. `visibleWidth` is a UI-layer helper, so this
  *     is specific; plain `"x".repeat(n)` (indentation, non-UI) is not flagged.
+ *   - Theme binding tightens to false-positive-zero on this repo, deliberately
+ *     accepting some false-NEGATIVES (a runtime test backstops the miss):
+ *       · IDENT NAMING. Only idents ending in `theme`/`Theme` (`theme`,
+ *         `ctx.ui.theme`, `myTheme`) are flagged — the codebase convention where
+ *         a name ending in `theme` holds a RAW `Theme`. `style`/`*Style` are
+ *         POINTEDLY EXCLUDED: convention names the already-bound `BoundTheme`
+ *         `style` (jardopi-ask, jardopi-tasks board, core/markdown), so bare
+ *         `style.fg` is SAFE — including it would false-positive on real code
+ *         (`{ fg: style.fg }` in jardopi-ask). A raw theme bound into a var not
+ *         named `*theme` (e.g. `const t = ctx.ui.theme; f(t.fg)`) is missed —
+ *         accepted; the convention is strong and the runtime test catches it.
+ *       · CALL vs VALUE. `.fg`/`.bg`/`.bold` immediately followed by `(` is a
+ *         method call (`theme.fg(role, text)`) and SAFE — never flagged. Only a
+ *         bare reference-as-value trips. `\b` before the lookahead also spares
+ *         member reads like `theme.fgColors` (not one of the three methods).
+ *       · ALREADY BOUND. `boundTheme(theme).fg` reads `.fg` off the call RESULT
+ *         (`).fg`), not off a bare `theme.` — so it never matches. The fix seam
+ *         itself, `core/tui/span.ts`, is skipped outright.
+ *       · COMMENTS/STRINGS. Comment-leading lines are skipped (the docs are full
+ *         of `theme.fg` prose). A `theme.fg` inside a TRAILING comment or a
+ *         string literal on a code line would false-positive; none exist today.
  */
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
@@ -46,6 +76,16 @@ const OVERSIZE_LINES = 600;
 // THIS file never contains a literal box-drawing glyph (never trips its own rule).
 const BOX_DRAWING = new RegExp("[\\u2500-\\u257f]", "u");
 const COMMENT_LINE = /^\s*(?:\/\/|\/\*|\*\/|\*)/u;
+
+// Crash-class theme binding (T-347). A bare `<ident>.fg/.bg/.bold` where the
+// ident ends in `theme`/`Theme` and is NOT immediately called. Leading lookbehind
+// pins a real identifier boundary (so `ctx.ui.theme.fg` matches on `theme`, and
+// `boundTheme(theme).fg` does not — its `.fg` follows `)`, not `theme.`). The
+// `\b` after the method name spares `.fgColors`; the negative lookahead spares
+// method calls `theme.fg(...)`. See the header for the full precision rationale.
+const BARE_THEME = /(?<![A-Za-z0-9_$])[A-Za-z0-9_$]*[Tt]heme\.(?:fg|bg|bold)\b(?!\s*\()/u;
+// The fix seam itself defines/returns the raw methods — never flag it.
+const THEME_BINDING_SKIP = "core/tui/span.ts";
 const IMPORT_FROM = /(?:^|\s)from\s*["']([^"']+)["']/u;
 const IMPORT_SIDE_EFFECT = /^\s*import\s*["']([^"']+)["']/u;
 const IMPORT_DYNAMIC = /\bimport\s*\(\s*["']([^"']+)["']/u;
@@ -80,9 +120,11 @@ function loadAllowlist(): Allowlist {
 function ruleGroup(v: Violation): string {
   return v.message.startsWith("deep core") || v.message.startsWith("cross-extension")
     ? "L1 imports"
-    : v.message.startsWith("raw box-drawing")
-      ? "box-drawing (T-340)"
-      : "width-math (T-340)";
+    : v.message.startsWith("crash-class")
+      ? "theme-binding (T-347)"
+      : v.message.startsWith("raw box-drawing")
+        ? "box-drawing (T-340)"
+        : "width-math (T-340)";
 }
 
 function byFileLine(a: Violation, b: Violation): number {
@@ -154,6 +196,31 @@ function checkUi(file: string, lines: string[], allow: Allowlist, out: Violation
   });
 }
 
+/**
+ * Rule 3 (T-347): a bare theme paint/weight method passed as a value crashes
+ * when a core/tui component later calls it standalone (`this` lost →
+ * `this.fgColors`). Flag `<*theme>.fg/.bg/.bold` when NOT immediately called;
+ * the fix is `boundTheme(theme).fg`. Comment-leading lines and the fix seam
+ * (`core/tui/span.ts`) are skipped. See the header for precision tradeoffs.
+ */
+function checkThemeBinding(file: string, lines: string[], out: Violation[]): void {
+  const relPath = rel(file);
+  if (relPath === THEME_BINDING_SKIP) {
+    return;
+  }
+  lines.forEach((line, i) => {
+    if (COMMENT_LINE.test(line) || !BARE_THEME.test(line)) {
+      return;
+    }
+    out.push({
+      file: relPath,
+      line: i + 1,
+      message:
+        "crash-class: bare theme method as value (theme.fg/.bg/.bold reads `this`) — pass boundTheme(theme).fg into core/tui, never a bare theme.fg (T-347)",
+    });
+  });
+}
+
 function main(): void {
   const allow = loadAllowlist();
   const extFiles = walk(EXT_DIR).filter((f) => !f.endsWith("/test.ts") && !f.endsWith("\\test.ts"));
@@ -168,6 +235,13 @@ function main(): void {
     const lines = readFileSync(file, "utf8").split("\n");
     checkL1(file, lines, failures);
     checkUi(file, lines, allow, failures);
+    checkThemeBinding(file, lines, failures);
+  }
+
+  // Theme binding (T-347) also applies inside core — a core caller can pass a
+  // bare theme method into another core/tui component just as fatally.
+  for (const file of coreFiles) {
+    checkThemeBinding(file, readFileSync(file, "utf8").split("\n"), failures);
   }
 
   // Oversize advisory (extensions + core), WARN only.
