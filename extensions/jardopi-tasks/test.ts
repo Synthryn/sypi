@@ -824,15 +824,6 @@ describe("/tasks board (kanban)", () => {
     await h.runCommand("tasks", "board");
     expect(h.notifications.some((n) => n.level === "warning")).toBe(false);
   });
-
-  it("/board is a back-compat stub that redirects to /tasks", async () => {
-    const h = createHarness({ cwd: makeProject() });
-    await h.load(extension);
-    await h.runCommand("board", "");
-    const last = h.notifications.at(-1);
-    expect(last?.message).toContain("merged into /tasks");
-    expect(last?.level).toBe("info");
-  });
 });
 
 // ── /tasks board-on-enter ────────────────────────────────────────────

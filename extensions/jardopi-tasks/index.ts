@@ -4,8 +4,7 @@
  * One `tasks` tool (op: list|show|create|move|assign|commit) plus one command:
  * `/tasks` — bare opens the editable board (Convention A: show/create/edit/
  * move/assign inline), `/tasks board` renders the themed read-only Kanban, and
- * the other subcommands keep the flag grammar. `/board` is retired to a
- * back-compat stub that points at `/tasks`. The store is repo-agnostic
+ * the other subcommands keep the flag grammar. The store is repo-agnostic
  * (`store.ts`): it interops with an
  * existing in-repo `.ordna`/`tasks` source when present, else keeps per-repo
  * state under `~/.pi` — never forced into the tree (L3). Ids are prefix-
@@ -561,17 +560,6 @@ export default function (pi: ExtensionAPI): void {
           isError: true,
         };
       }
-    },
-  });
-
-  // Back-compat stub: /board is merged into /tasks (one command per domain).
-  pi.registerCommand("board", {
-    description: "(merged into /tasks) use /tasks — board · /tasks board — Kanban",
-    handler: async (_args, ctx): Promise<void> => {
-      ctx.ui.notify(
-        "/board merged into /tasks — /tasks opens the editable board, /tasks board the Kanban",
-        "info",
-      );
     },
   });
 
