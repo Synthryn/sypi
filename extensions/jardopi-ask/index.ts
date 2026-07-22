@@ -5,8 +5,8 @@
  * questions in a single prompt: per question a short header chip (≤12 chars),
  * 2-4 described options, optional per-option preview (single-select only,
  * rendered side-by-side), per-question multiSelect, and an always-available
- * free-text "Other" escape. In the TUI the prompt is a themed `ctx.ui.custom`
- * anchored board (Tab or ←/→ between question tabs and, for multi-question
+ * free-text "Other" escape. In the TUI the prompt is a themed centered-overlay
+ * board (Tab or ←/→ between question tabs and, for multi-question
  * prompts, a trailing review/submit tab; ↑/↓ move, Space toggles, Return
  * advances then submits, Escape cancels); dialog-capable non-TUI modes fall
  * back to `ui.select` / `ui.input` flows; headless contexts auto-select each
@@ -22,11 +22,11 @@ import type {
   Theme,
 } from "@earendil-works/pi-coding-agent";
 import {
-  boardWithSeparator,
   boundTheme,
   clampLines,
   FRAME_GLYPHS,
   frameCard,
+  mountBoard,
   padTo,
   type ReviewRow,
   reviewPane,
@@ -676,20 +676,37 @@ function renderQuestionBody(
 }
 
 /**
+ * The context-sensitive key legend, drawn on the centered frame's bottom rule
+ * (T-346): editing the inline Other field, the normal navigation legend, or —
+ * on the review tab, whose framed card already carries its own submit footer —
+ * blank, so the frame draws a plain rule rather than a duplicate hint.
+ */
+export function askLegend(state: AskState, questionCount: number): string {
+  if (state.editing) return "enter save · esc discard";
+  const onReview = questionCount > 1 && state.active === questionCount;
+  if (onReview) return "";
+  return "↑↓ move · ←→/tab question · space toggle · enter select · esc cancel";
+}
+
+/**
  * Pure overlay renderer: questions + state → themed lines. The tab strip, the
  * per-question/review body switch, and the review pane are composed by core
  * `Tabs` (generalised from this prompt in T-339); ask keeps its own state
  * machine (`handleKey`) as the navigation source of truth and only mirrors the
- * active index onto the component for rendering. The key-legend row is ask's
- * own (context-sensitive: editing vs navigating), so the component's legend is
- * suppressed and the hint is appended here — omitted on the review tab, whose
- * framed card carries its own footer.
+ * active index onto the component for rendering.
+ *
+ * `framed` — set when the prompt is mounted inside the centered-overlay frame
+ * (the live path): the frame draws the key legend on its bottom rule
+ * ({@link askLegend}), so the in-body hint is suppressed to avoid a duplicate.
+ * Unframed (tests / a degraded mount) the context-sensitive hint is appended
+ * here so the surface still teaches itself.
  */
 export function renderAsk(
   questions: readonly AskQuestion[],
   state: AskState,
   width: number,
   style: AskStyle,
+  framed = false,
 ): string[] {
   const w = Math.max(24, width);
   const panes: TabPane[] = questions.map((question, i) => ({
@@ -709,12 +726,14 @@ export function renderAsk(
   tabs.setActive(state.active);
   const lines = tabs.render(w);
 
-  const onReview = showReview && state.active === questions.length;
-  if (!onReview) {
-    const hint = state.editing
-      ? "enter: save · esc: discard"
-      : "↑↓: move · ←→/tab: question · space: toggle · enter: select/submit · esc: cancel";
-    lines.push("", style.fg("dim", hint));
+  if (!framed) {
+    const onReview = showReview && state.active === questions.length;
+    if (!onReview) {
+      const hint = state.editing
+        ? "enter save · esc discard"
+        : "↑↓ move · ←→/tab question · space toggle · enter select · esc cancel";
+      lines.push("", style.fg("dim", hint));
+    }
   }
   return lines;
 }
@@ -727,24 +746,29 @@ export interface AskComponent {
   invalidate(): void;
 }
 
-/** Build the board Component; `finish` fires once on submit or cancel. */
+/**
+ * Build the board Component over a caller-owned `state` (hoisted so the centered
+ * frame's legend closure reads the same live state); `finish` fires once on
+ * submit or cancel. The prompt always renders `framed` — it is mounted inside
+ * the centered-overlay frame, which draws the key legend on its bottom rule. The
+ * host re-renders after every `handleInput`, so no explicit render request is
+ * needed.
+ */
 export function buildAskComponent(
   questions: readonly AskQuestion[],
-  requestRender: () => void,
+  state: AskState,
   style: AskStyle,
   finish: (outcome: AskOutcome) => void,
 ): AskComponent {
-  const state = createState(questions);
   return {
     render: (width: number): string[] =>
-      clampLines(renderAsk(questions, state, width, style), width),
+      clampLines(renderAsk(questions, state, width, style, true), width),
     handleInput: (data: string): void => {
       const key = keyOf(data);
       if (key === undefined) return;
       const effect = handleKey(questions, state, key);
       if (effect === "submit") finish({ cancelled: false, ...answersFrom(questions, state) });
       else if (effect === "cancel") finish({ cancelled: true });
-      requestRender();
     },
     invalidate: (): void => {},
   };
@@ -755,12 +779,16 @@ function runBoard(
   questions: readonly AskQuestion[],
   signal: AbortSignal | undefined,
 ): Promise<AskOutcome> {
-  // Convention-A anchored board (`overlay: false`) — rendered in place of
-  // the editor, above the statusline, like native `/model`. Not a centered
-  // floating pane. `boardWithSeparator` appends the trailing blank row so the
-  // board's last line does not butt the statusline.
-  return ctx.ui.custom<AskOutcome>(
-    (tui, theme, _keybindings, done) => {
+  // Centered floating overlay (T-346): a titled framed card over the
+  // undisturbed transcript, more room than the anchored strip for the question
+  // options and the review pane. `mountBoard` feature-detects the host's
+  // centered-overlay support and degrades to an anchored mount on version drift.
+  // `state` is hoisted here so the frame's legend closure and the component
+  // render the same live state (context-sensitive: editing vs navigating).
+  const state = createState(questions);
+  return mountBoard<AskOutcome>(
+    ctx,
+    (done) => {
       let finished = false;
       const finish = (outcome: AskOutcome): void => {
         if (finished) return;
@@ -774,21 +802,20 @@ function runBoard(
       // Bind the theme's methods before handing them to core components: a core
       // component calls `fg(role, text)` BARE (e.g. renderSpans inside Tabs), so
       // an unbound `theme.fg` would lose `this` and crash on `this.fgColors`.
-      const component = buildAskComponent(
-        questions,
-        () => tui.requestRender(),
-        boundTheme(theme),
-        finish,
-      );
+      const component = buildAskComponent(questions, state, boundTheme(ctx.ui.theme), finish);
       const board: AskComponent & { dispose(): void } = {
         ...component,
         dispose: (): void => {
           signal?.removeEventListener("abort", onAbort);
         },
       };
-      return boardWithSeparator(board);
+      return board;
     },
-    { overlay: false },
+    {
+      height: "centered",
+      title: "questions",
+      legend: () => [askLegend(state, questions.length)],
+    },
   );
 }
 

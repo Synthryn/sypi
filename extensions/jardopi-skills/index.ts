@@ -83,10 +83,10 @@ import type { Profile, ToggleGate } from "../../core/index.ts";
 import {
   activeProfile,
   agentDir,
-  boardWithSeparator,
   clampLines,
   gateAllows,
   jardopiHome,
+  mountBoard,
   pickValue,
   projectOverrideDir,
   readProfile,
@@ -320,9 +320,11 @@ function skillsHeader(cwd: string): string {
 // ── /skills toggle picker ───────────────────────────────────────────
 
 const PICKER_MAX_VISIBLE = 10;
+// The centered frame gives the toggle list room: a wider name column so the
+// `name  ·  state · flags` two-column rows breathe instead of squeezing.
 const PICKER_LAYOUT: SelectListLayoutOptions = {
-  minPrimaryColumnWidth: 12,
-  maxPrimaryColumnWidth: 32,
+  minPrimaryColumnWidth: 18,
+  maxPrimaryColumnWidth: 40,
 };
 export const PICKER_HINT = "enter select · u update · esc close";
 
@@ -392,6 +394,7 @@ export function createSkillsPicker(
   activeIndex: number,
   listTheme: SelectListTheme,
   done: (action: SkillsAction | undefined) => void,
+  framed = false,
 ): Component {
   const list = new SelectList(items, PICKER_MAX_VISIBLE, listTheme, PICKER_LAYOUT);
   if (activeIndex >= 0) list.setSelectedIndex(activeIndex);
@@ -403,7 +406,10 @@ export function createSkillsPicker(
   };
   return {
     render(width: number): string[] {
-      return clampLines([...list.render(width), PICKER_HINT], width);
+      // Mounted inside the centered-overlay frame the legend sits on the frame's
+      // bottom rule, so the in-body hint is dropped to avoid a duplicate.
+      const lines = framed ? list.render(width) : [...list.render(width), PICKER_HINT];
+      return clampLines(lines, width);
     },
     handleInput(data: string): void {
       // `u` updates the hovered skill (re-fetch from its origin). It is inert on
@@ -458,19 +464,22 @@ async function skillsToggleLoop(
     // The two action rows are always present, so the board is never blank —
     // even the first-run zero-skills state offers install/search.
     const items = buildSkillsBoard(ctx.cwd, projectTrusted);
-    // T-089: `overlay:false` anchors the picker in place of the editor, like
-    // native `/model`, instead of a centered floating pane.
-    const action = await ctx.ui.custom<SkillsAction | undefined>(
-      (_tui, _theme, _keybindings, done) =>
-        boardWithSeparator(
-          createSkillsPicker(
-            items,
-            Math.min(lastIndex, items.length - 1),
-            getSelectListTheme(),
-            done,
-          ),
+    // A centered floating overlay (T-346): a titled framed card over the
+    // transcript, wide enough for the two-column skill toggles and the
+    // install/search action rows. The frame draws the key legend on its bottom
+    // rule, so the picker renders `framed`. `mountBoard` degrades to an anchored
+    // mount on a host without centered-overlay support.
+    const action = await mountBoard<SkillsAction | undefined>(
+      ctx,
+      (done) =>
+        createSkillsPicker(
+          items,
+          Math.min(lastIndex, items.length - 1),
+          getSelectListTheme(),
+          done,
+          true,
         ),
-      { overlay: false },
+      { height: "centered", title: "skills", legend: () => [PICKER_HINT] },
     );
     if (action === undefined) return dirty;
     switch (action.kind) {

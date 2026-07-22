@@ -135,11 +135,13 @@ function overlayCtx(
     });
   };
   // Partial fake over the harness ctx — same single-cast seam the harness uses.
+  // `ui.theme` is the live theme the centered mount reads for the prompt body
+  // (the identity `style`, so assertions still see raw text).
   return {
     ...base,
     mode: "tui",
     hasUI: true,
-    ui: { ...baseUi, custom },
+    ui: { ...baseUi, custom, theme: style },
   } as unknown as ExtensionContext;
 }
 
@@ -312,12 +314,19 @@ describe("jardopi-ask", () => {
       expect(result.content[0]?.text).toContain("A: API keys");
     });
 
-    it("mounts as a Convention-A anchored board (overlay:false + separator row)", async () => {
+    it("mounts as a centered floating overlay (T-346) with a titled frame", async () => {
       const { frames, mountOptions } = await callAsk(h, { questions: [AUTH] }, [ENTER]);
-      // anchored in place of the editor, not a centered floating pane.
-      expect(mountOptions[0]).toEqual({ overlay: false });
-      // boardWithSeparator appends one trailing blank row above the statusline.
-      expect(frames[0]?.at(-1)).toBe("");
+      // A centered floating card over the transcript, not an anchored strip.
+      const options = mountOptions[0] as {
+        overlay?: boolean;
+        overlayOptions?: { anchor?: string };
+      };
+      expect(options.overlay).toBe(true);
+      expect(options.overlayOptions?.anchor).toBe("center");
+      // The frame draws its own bottom rule (no trailing blank separator row).
+      expect(frames[0]?.at(-1)).not.toBe("");
+      // The framed card is titled.
+      expect(frames[0]?.join("\n")).toContain("questions");
     });
 
     it("navigates with the kitty event-type arrow Pi actually sends", async () => {
@@ -412,7 +421,8 @@ describe("jardopi-ask", () => {
       expect(first).toContain(AUTH.question);
       expect(first).toContain("Simple, less secure");
       expect(first).toContain("Other…");
-      expect(first).toContain("tab: question");
+      // The key legend is drawn on the centered frame's bottom rule.
+      expect(first).toContain("tab question");
     });
 
     it("renders single-select previews side-by-side and follows the cursor", async () => {
