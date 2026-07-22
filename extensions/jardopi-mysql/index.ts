@@ -34,7 +34,10 @@ import { SelectList } from "@earendil-works/pi-tui";
 import {
   boardWithSeparator,
   boundTheme,
+  type CredentialStore,
+  CredentialStoreUnavailableError,
   type Fg,
+  keyringStore,
   linesComponent,
   mountBoard,
 } from "../../core/index.ts";
@@ -57,8 +60,6 @@ import {
   schemasFor,
   writeConfig,
 } from "./config.ts";
-import type { CredentialStore } from "./credentials.ts";
-import { CredentialStoreUnavailableError, keyringStore } from "./credentials.ts";
 import type { ImportedConnection } from "./import.ts";
 import { mergeImport, parseJdbcText, parseWorkbenchXml, resolveKeyFile } from "./import.ts";
 import type { TunnelAuth } from "./tunnel.ts";

@@ -8,6 +8,7 @@ export * from "./bounder.ts";
 export * from "./card.ts";
 export * from "./caveman.ts";
 export * from "./context-fill.ts";
+export * from "./credentials.ts";
 export * from "./deliver.ts";
 export * from "./gate.ts";
 export * from "./identity-witness.ts";

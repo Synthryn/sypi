@@ -1,10 +1,10 @@
 /**
- * jardopi-mysql/credentials — password storage via the OS credential store.
+ * jardopi-core/credentials — secret storage via the OS credential store.
  *
- * Deliberately free of any mysql-specific types so this file can lift to
- * `core/credentials.ts` for other extensions to share (L1 means sharing must
- * go through core). Keep it that way — a `Connection` import here turns that
- * lift into a rewrite.
+ * Lifted from jardopi-mysql (T-098): free of any extension-specific types so
+ * it can be shared (L1 means sharing must go through core). The service name is
+ * caller-supplied — keep it that way; a hardcoded service turns the shared
+ * store back into a single-extension one.
  *
  * Backed by @napi-rs/keyring (bindings to keyring-rs): one code path across
  * macOS Keychain, Windows Credential Manager and Linux Secret Service. Loaded
