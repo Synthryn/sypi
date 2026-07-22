@@ -19,13 +19,21 @@ import {
   listProfiles,
   listRulesets,
   profilePath,
+  projectSlug,
   readAuthMap,
   readProfile,
   recentCheapQueryFailures,
   scratchRoot,
+  stateDir,
   statePath,
 } from "../../core/index.ts";
-import type { ConfigResources, DoctorSeams, ScratchUsage, StateHealth } from "./probes.ts";
+import type {
+  CodegraphSnapshot,
+  ConfigResources,
+  DoctorSeams,
+  ScratchUsage,
+  StateHealth,
+} from "./probes.ts";
 
 /** True when `path` exists and is executable. */
 function isExecutable(path: string): boolean {
@@ -189,6 +197,59 @@ export function listInstalledExtensions(): readonly string[] | undefined {
   }
 }
 
+const EMPTY_CODEGRAPH_SNAPSHOT: CodegraphSnapshot = {
+  present: false,
+  builtAt: 0,
+  files: 0,
+  defs: 0,
+  refs: 0,
+};
+
+/**
+ * Read the persisted codegraph index snapshot directly off disk, at the SAME
+ * path jardopi-codegraph itself uses (`stateDir("codegraph")/<projectSlug>.json`
+ * — L1: this never imports that extension, only the shared `core/paths`
+ * convention). Absent, unreadable, or structurally-off-shape all yield the
+ * "not present" snapshot rather than throwing.
+ */
+export function readCodegraphSnapshot(cwd: string): CodegraphSnapshot {
+  const path = join(stateDir("codegraph"), `${projectSlug(cwd)}.json`);
+  let text: string;
+  try {
+    text = readFileSync(path, "utf8");
+  } catch {
+    return EMPTY_CODEGRAPH_SNAPSHOT;
+  }
+  try {
+    const parsed: unknown = JSON.parse(text);
+    if (
+      typeof parsed === "object" &&
+      parsed !== null &&
+      Array.isArray((parsed as Record<string, unknown>)["defs"]) &&
+      Array.isArray((parsed as Record<string, unknown>)["refs"]) &&
+      Array.isArray((parsed as Record<string, unknown>)["files"]) &&
+      typeof (parsed as Record<string, unknown>)["builtAt"] === "number"
+    ) {
+      const record = parsed as {
+        defs: unknown[];
+        refs: unknown[];
+        files: unknown[];
+        builtAt: number;
+      };
+      return {
+        present: true,
+        builtAt: record.builtAt,
+        files: record.files.length,
+        defs: record.defs.length,
+        refs: record.refs.length,
+      };
+    }
+  } catch {
+    // fall through to "not present"
+  }
+  return EMPTY_CODEGRAPH_SNAPSHOT;
+}
+
 /** On-disk resource sets a profile may reference (config validation). */
 export function collectConfigResources(): ConfigResources {
   return {
@@ -224,5 +285,6 @@ export function realSeams(cwd: string): DoctorSeams {
     gate: discoverGate(cwd),
     scratch: measureScratch(),
     configResources: collectConfigResources(),
+    codegraph: readCodegraphSnapshot(cwd),
   };
 }

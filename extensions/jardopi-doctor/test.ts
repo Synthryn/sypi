@@ -2,12 +2,20 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import type { AuthMap, CheapProvider, GateDescriptor, Profile } from "../../core/index.ts";
+import {
+  jardopiHome,
+  projectSlug,
+  type AuthMap,
+  type CheapProvider,
+  type GateDescriptor,
+  type Profile,
+} from "../../core/index.ts";
 import { createHarness } from "../../test/harness.ts";
 import {
   defaultBinaryExists,
   listInstalledExtensions,
   measureScratch,
+  readCodegraphSnapshot,
   readProfileRaw,
   readStateHealth,
   realSeams,
@@ -16,6 +24,7 @@ import { registerDoctor } from "./index.ts";
 import {
   authRows,
   buildReport,
+  type CodegraphSnapshot,
   type ConfigResources,
   type DoctorReport,
   type DoctorSeams,
@@ -25,6 +34,7 @@ import {
   probeAuth,
   probeCheapFailures,
   probeCheapQuery,
+  probeCodegraph,
   probeConfig,
   probeGate,
   probeMcp,
@@ -57,6 +67,14 @@ const NO_GATE: GateDescriptor = {
 const profileWith = (mcp: Record<string, unknown>): Profile => ({ name: "personal", mcp });
 const goodOnly = (name: string): Profile | undefined => (name === "good" ? { name } : undefined);
 
+const FRESH_CODEGRAPH: CodegraphSnapshot = {
+  present: true,
+  builtAt: NOW - 60_000,
+  files: 3,
+  defs: 5,
+  refs: 8,
+};
+
 function makeSeams(overrides: Partial<DoctorSeams> = {}): DoctorSeams {
   return {
     now: () => NOW,
@@ -74,6 +92,7 @@ function makeSeams(overrides: Partial<DoctorSeams> = {}): DoctorSeams {
     gate: FOUND_GATE,
     scratch: { bytes: 1024, sessions: 1, truncated: false },
     configResources: { rulesets: undefined, themes: undefined, extensions: undefined },
+    codegraph: FRESH_CODEGRAPH,
     ...overrides,
   };
 }
@@ -368,6 +387,34 @@ describe("probeGate + probeScratch", () => {
   });
 });
 
+describe("probeCodegraph", () => {
+  it("warns when no index has ever been built", () => {
+    const result = probeCodegraph({ present: false, builtAt: 0, files: 0, defs: 0, refs: 0 }, NOW);
+    expect(result.health).toBe("warn");
+    expect(result.summary).toContain("no index built");
+  });
+
+  it("is ok with entry count + age for a fresh index", () => {
+    const result = probeCodegraph(
+      { present: true, builtAt: NOW - 5 * 60_000, files: 12, defs: 40, refs: 90 },
+      NOW,
+    );
+    expect(result.health).toBe("ok");
+    expect(result.summary).toContain("40 symbol(s)");
+    expect(result.summary).toContain("12 file(s)");
+    expect(result.summary).toContain("5m ago");
+  });
+
+  it("warns when a present index is stale (older than 24h)", () => {
+    const result = probeCodegraph(
+      { present: true, builtAt: NOW - 25 * 60 * 60_000, files: 1, defs: 1, refs: 1 },
+      NOW,
+    );
+    expect(result.health).toBe("warn");
+    expect(result.detail.join("\n")).toContain("stale");
+  });
+});
+
 describe("buildReport + renderReport (acceptance scenarios)", () => {
   it("surfaces a missing rtk, an expired token, and an unreachable MCP in one report", () => {
     const report = buildReport(
@@ -393,13 +440,13 @@ describe("buildReport + renderReport (acceptance scenarios)", () => {
     // both the auth probe and the cheap-provider catalog, so every probe is ok.
     const report = buildReport(makeSeams());
     expect(report.overall).toBe("ok");
-    expect(report.probes).toHaveLength(9);
+    expect(report.probes).toHaveLength(10);
     const text = renderReport(report);
     expect(text.startsWith(`${GLYPH.ok} jardopi doctor — OK`)).toBe(true);
-    // All nine ok probes fold into the summary line — nothing else renders.
+    // All ten ok probes fold into the summary line — nothing else renders.
     expect(text.split("\n")).toEqual([
       `${GLYPH.ok} jardopi doctor — OK`,
-      `${GLYPH.ok} 9 checks OK`,
+      `${GLYPH.ok} 10 checks OK`,
     ]);
   });
 
@@ -500,6 +547,31 @@ describe("collect seams (impure, read-only)", () => {
     const names = listInstalledExtensions();
     expect(names).toBeDefined();
     expect(names).toContain("jardopi-doctor");
+  });
+
+  it("readCodegraphSnapshot reports absent for a repo never indexed", () => {
+    createHarness(); // temp PI_CODING_AGENT_DIR
+    const dir = mkdtempSync(join(tmpdir(), "doctor-codegraph-"));
+    expect(readCodegraphSnapshot(dir).present).toBe(false);
+  });
+
+  it("readCodegraphSnapshot reads entry counts + builtAt off the persisted index file", () => {
+    createHarness(); // temp PI_CODING_AGENT_DIR
+    const dir = mkdtempSync(join(tmpdir(), "doctor-codegraph-"));
+    const cgDir = join(jardopiHome(), "codegraph");
+    mkdirSync(cgDir, { recursive: true });
+    writeFileSync(
+      join(cgDir, `${projectSlug(dir)}.json`),
+      JSON.stringify({ defs: [1, 2], refs: [1], files: ["a.ts"], builtAt: 1_700_000_000_000 }),
+    );
+    const snapshot = readCodegraphSnapshot(dir);
+    expect(snapshot).toEqual({
+      present: true,
+      builtAt: 1_700_000_000_000,
+      files: 1,
+      defs: 2,
+      refs: 1,
+    });
   });
 });
 
