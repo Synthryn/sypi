@@ -1,10 +1,11 @@
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { SelectListTheme } from "@earendil-works/pi-tui";
 import { beforeEach, describe, expect, it } from "vitest";
 import { profilePath, resetProfileWatch, setActiveProfile } from "../../core/index.ts";
 import { createHarness, type Harness } from "../../test/harness.ts";
-import extension from "./index.ts";
+import extension, { buildReviewBoard } from "./index.ts";
 import { DEFAULT_MIN_STEPS, normalizeSteps, planMinSteps, renderPlan } from "./plan.ts";
 import { resolveTaskTarget } from "./taskstore.ts";
 
@@ -127,14 +128,59 @@ describe("jardopi-plan", () => {
     expect(readTaskFile(h.cwd, "T-001.md")).toContain('title: "fix: the thing"');
   });
 
+  // ── review board (centered) ──────────────────────────────────────────────────
+
+  const IDENTITY_LIST_THEME: SelectListTheme = {
+    selectedPrefix: (t) => t,
+    selectedText: (t) => t,
+    description: (t) => t,
+    scrollInfo: (t) => t,
+    noMatch: (t) => t,
+  };
+
+  it("the review board renders the plan steps as its body and the review actions as choices", () => {
+    const board = buildReviewBoard(
+      { title: "ship v1", steps: ["do x", "do y"], approved: false },
+      IDENTITY_LIST_THEME,
+      () => {},
+    );
+    const text = board.render(80).join("\n");
+    // The plan is shown (no notify-dump) — title + numbered steps.
+    expect(text).toContain("Plan: ship v1");
+    expect(text).toContain("1. do x");
+    expect(text).toContain("2. do y");
+    // The review actions are the board's choices.
+    expect(text).toContain("approve");
+    expect(text).toContain("edit step");
+    expect(text).toContain("add step");
+    expect(text).toContain("delete step");
+  });
+
+  it("the review board resolves the chosen action, and escape resolves undefined", () => {
+    let picked: string | undefined = "unset";
+    const board = buildReviewBoard(
+      { steps: ["only"], approved: false },
+      IDENTITY_LIST_THEME,
+      (action) => {
+        picked = action;
+      },
+    );
+    board.render(80); // realize the list before driving it
+    board.handleInput?.("\r"); // enter selects the first row (approve)
+    expect(picked).toBe("approve");
+    picked = "unset";
+    board.handleInput?.("\x1b"); // esc cancels
+    expect(picked).toBeUndefined();
+  });
+
   // ── /plan command: inline review + edit before approval ──────────────────────
 
   it("/plan edits a step inline before approval, then approve seeds the edited task", async () => {
     await h.callTool("plan", { op: "draft", steps: ["a", "b", "c"] });
-    h.queueSelect("edit step");
-    h.queueInput("2");
-    h.queueInput("B-edited");
-    h.queueSelect("approve");
+    h.queueCustom("edit"); // review board action
+    h.queueCustom("2"); // step number (centered form)
+    h.queueCustom("B-edited"); // new text (centered form)
+    h.queueCustom("approve"); // review board action
     await h.runCommand("plan");
 
     const files = taskFiles(h.cwd);
@@ -146,11 +192,11 @@ describe("jardopi-plan", () => {
 
   it("/plan add + delete edit the step list before approval", async () => {
     await h.callTool("plan", { op: "draft", steps: ["a", "b"] });
-    h.queueSelect("add step");
-    h.queueInput("c");
-    h.queueSelect("delete step");
-    h.queueInput("1");
-    h.queueSelect("approve");
+    h.queueCustom("add"); // review board action
+    h.queueCustom("c"); // new step text (centered form)
+    h.queueCustom("delete"); // review board action
+    h.queueCustom("1"); // step number (centered form)
+    h.queueCustom("approve"); // review board action
     await h.runCommand("plan");
 
     // started [a,b] -> add c -> [a,b,c] -> delete #1 -> [b,c]
@@ -161,7 +207,7 @@ describe("jardopi-plan", () => {
 
   it("/plan cancel writes nothing", async () => {
     await h.callTool("plan", { op: "draft", steps: ["a", "b"] });
-    h.queueSelect("cancel");
+    h.queueCustom(undefined); // review board dismissed (esc)
     await h.runCommand("plan");
     expect(taskFiles(h.cwd)).toEqual([]);
     expect(h.notifications.at(-1)?.message).toBe("plan not approved — nothing written");
@@ -202,7 +248,7 @@ describe("jardopi-plan", () => {
   });
 
   it("/plan start asks what to plan instead of drafting for the literal word 'start'", async () => {
-    h.queueInput("add rate limiting to the API");
+    h.queueCustom("add rate limiting to the API"); // centered "what to plan" form
     await h.runCommand("plan", "start");
     expect(h.sentMessages.length).toBe(1);
     const message = h.sentMessages[0] as { content?: unknown };
@@ -211,7 +257,7 @@ describe("jardopi-plan", () => {
   });
 
   it("/plan begin with no answer drafts nothing (graceful ask, no vague prompt)", async () => {
-    // Harness input queue defaults to "" when empty — simulates a blank/cancelled answer.
+    // Harness custom queue defaults to undefined when empty — simulates an escaped form.
     await h.runCommand("plan", "begin");
     expect(h.sentMessages.length).toBe(0);
     expect(h.notifications.at(-1)?.message).toBe("plan: no goal given — nothing drafted");
