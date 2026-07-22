@@ -1,5 +1,5 @@
 /**
- * check-boundaries — static boundary linter for the gate (T-324 + T-340 + T-347).
+ * check-boundaries — static boundary linter for the gate.
  *
  * Enforces three design/safety laws that were convention-only across the
  * extension set, plus one advisory. Pure line/regex scan — NO TypeScript
@@ -13,11 +13,11 @@
  *        - `../../core/<file>.ts`  -> deep core import, skips the barrel
  *        - `../<other-ext>/...`    -> cross-extension import
  *      Carve-out: test files may import `../../test/harness.ts` (test infra).
- *   2. UI layer (FAIL, T-340). Outside `core/`, raw box-drawing characters
+ *   2. UI layer (FAIL). Outside `core/`, raw box-drawing characters
  *      (U+2500..U+257F) and manual width-fill math (`.repeat(...)` computed from
  *      `visibleWidth(...)`) are banned — the core tui layer owns frames/rules.
  *      Known pre-existing gaps are recorded in the allowlist file and skipped.
- *   3. Theme binding (FAIL, T-347). A raw `Theme`'s `fg`/`bg`/`bold` are METHODS
+ *   3. Theme binding (FAIL). A raw `Theme`'s `fg`/`bg`/`bold` are METHODS
  *      that read `this`. Passing one as a BARE VALUE — `renderSpans(x, theme.fg)`,
  *      `{ fg: theme.fg }`, `mountBoard(..., theme.bold)` — loses `this`, and the
  *      moment a core/tui component calls it standalone it crashes on
@@ -77,7 +77,7 @@ const OVERSIZE_LINES = 600;
 const BOX_DRAWING = new RegExp("[\\u2500-\\u257f]", "u");
 const COMMENT_LINE = /^\s*(?:\/\/|\/\*|\*\/|\*)/u;
 
-// Crash-class theme binding (T-347). A bare `<ident>.fg/.bg/.bold` where the
+// Crash-class theme binding. A bare `<ident>.fg/.bg/.bold` where the
 // ident ends in `theme`/`Theme` and is NOT immediately called. Leading lookbehind
 // pins a real identifier boundary (so `ctx.ui.theme.fg` matches on `theme`, and
 // `boundTheme(theme).fg` does not — its `.fg` follows `)`, not `theme.`). The
@@ -91,7 +91,7 @@ const IMPORT_SIDE_EFFECT = /^\s*import\s*["']([^"']+)["']/u;
 const IMPORT_DYNAMIC = /\bimport\s*\(\s*["']([^"']+)["']/u;
 
 // Climbing specifiers that are legitimately allowed from an extension file.
-// `core/lazy.ts` is the ONE allowed deep core import: entry stubs (T-304) must
+// `core/lazy.ts` is the ONE allowed deep core import: entry stubs must
 // stay dependency-light, and pulling the barrel would transpile all of core
 // before the gate can skip a disabled extension.
 const ALLOWED_CLIMB = new Set([
@@ -197,7 +197,7 @@ function checkUi(file: string, lines: string[], allow: Allowlist, out: Violation
 }
 
 /**
- * Rule 3 (T-347): a bare theme paint/weight method passed as a value crashes
+ * Rule 3: a bare theme paint/weight method passed as a value crashes
  * when a core/tui component later calls it standalone (`this` lost →
  * `this.fgColors`). Flag `<*theme>.fg/.bg/.bold` when NOT immediately called;
  * the fix is `boundTheme(theme).fg`. Comment-leading lines and the fix seam
@@ -238,7 +238,7 @@ function main(): void {
     checkThemeBinding(file, lines, failures);
   }
 
-  // Theme binding (T-347) also applies inside core — a core caller can pass a
+  // Theme binding also applies inside core — a core caller can pass a
   // bare theme method into another core/tui component just as fatally.
   for (const file of coreFiles) {
     checkThemeBinding(file, readFileSync(file, "utf8").split("\n"), failures);

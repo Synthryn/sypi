@@ -1000,7 +1000,7 @@ export function buildAgentRows(cwd: string, active: string = DEFAULT_AGENT): Sel
  * settings block (`details`, keyed by agent name — already fg-painted with its
  * own leading separator) shows below the list, and a key-hint footer trails.
  *
- * `framed` (T-346) drops that trailing hint: the centered-overlay frame draws
+ * `framed` drops that trailing hint: the centered-overlay frame draws
  * the legend on its own bottom rule as the footer, so the inner picker must not
  * repeat it. Anchored mounts leave it `false` and keep the inline hint.
  *
@@ -2077,7 +2077,7 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
         return;
       }
       const rows = buildAgentRows(ctx.cwd, activeAgent);
-      // `/agents` mounts as a CENTERED overlay board (T-346 showcase): a framed
+      // `/agents` mounts as a CENTERED overlay board: a framed
       // card floating over the undisturbed transcript, more room than the
       // anchored strip. The hovered row still drills into a settings pane
       // (model · tools · effort · source), pre-rendered on mount from the merged

@@ -1244,7 +1244,7 @@ export function describeRule(rule: PermissionRule): string {
   return parts.join(" ");
 }
 
-// ── /permissions centered board (T-346) ─────────────────────────────────────
+// ── /permissions centered board ──────────────────────────────────────────────
 
 /** Legend for the permissions board — canonical `key action · … · esc close`. */
 const PERMISSIONS_LEGEND = "↑↓ move · enter select · esc close";
@@ -1289,7 +1289,7 @@ export function ruleWindow(
 }
 
 /**
- * The `/permissions` editor as a centered board (T-346): the ruleset laid out as
+ * The `/permissions` editor as a centered board: the ruleset laid out as
  * a real three-column table — effect · tool · match — far clearer than the old
  * cramped `allow bash command:git push` one-liners, with allow/deny colour-coded
  * and the focused rule accent-highlighted. A `SelectList` (rules + the two fixed

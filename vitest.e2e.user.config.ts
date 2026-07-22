@@ -1,10 +1,10 @@
 import { defineConfig } from "vitest/config";
 
-// The pty user-simulation e2e tier (T-344). A real pi child is spawned in a
+// The pty user-simulation e2e tier. A real pi child is spawned in a
 // pseudo-terminal, driven like a user, and asserted on the xterm-headless grid.
 // Kept in its own config + `npm run test:e2e:user`, NEVER part of `npm run check`
 // (whose vitest, vitest.config.ts, excludes all of test/e2e). Distinct `.spec.ts`
-// suffix so neither the check tier nor the in-process board tier (T-343, which
+// suffix so neither the check tier nor the in-process board tier (which
 // globs test/e2e/**/*.test.ts) ever collects these.
 //
 // One worker: a spawned pi cold-starts in ~4s under jiti and the tier reuses a

@@ -1,5 +1,5 @@
 /**
- * core/bounder tests (T-327) — the middle-out primitive (char + byte + line
+ * core/bounder tests — the middle-out primitive (char + byte + line
  * budgets, custom markers) and the tool-result shape (text bounding, image
  * passthrough, structured-field dropping, truncation notice).
  */

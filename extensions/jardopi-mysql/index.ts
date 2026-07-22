@@ -349,7 +349,7 @@ function notifyStatus(c: CommandCtx): void {
 // --- board (Convention A) -------------------------------------------------
 //
 // `/mysql` renders a board on Enter — a jardopi `SelectList` floated over the
-// transcript in a centered frame (T-346) via `mountBoard(height:"centered")`,
+// transcript in a centered frame via `mountBoard(height:"centered")`,
 // which owns the frame title and the key legend. Enter is the primary action on
 // the highlighted row, Esc dismisses. The security surface is untouched: this
 // reshapes rendering/input only. The one exception is the in-flight cancel board
@@ -372,7 +372,7 @@ const CONNECTION_BOARD_LEGEND = "↑↓ move · enter select · esc back";
 const SCHEMA_BOARD_LEGEND = "↑↓ move · enter pick · esc cancel";
 
 /**
- * Mount a mysql picker as a centered floating card (T-346). `c` is the real
+ * Mount a mysql picker as a centered floating card. `c` is the real
  * `ExtensionContext` at runtime (the `/mysql` handler narrows it to
  * {@link CommandCtx} for the security surface); `mountBoard` needs the full `ui`
  * type, which the narrow view does not carry — hence the checked double cast.
@@ -1007,7 +1007,7 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
     }),
     // Self-frame the result as a collapsed card so a large result set never
     // lands raw in the chat body — the count lives in the header, the payload
-    // behind ctrl+o (T-291).
+    // behind ctrl+o.
     renderShell: "self",
     renderCall: (args: unknown, theme: Theme, context: RenderCtx): Component => {
       const fg: Fg = boundTheme(theme).fg;

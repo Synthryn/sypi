@@ -1,7 +1,7 @@
 /**
  * jardopi-checkpoint/board — the `/review` branch picker (Convention-A board, L10).
  *
- * A centered, searchable `SelectList` floated over the transcript (T-346) listing
+ * A centered, searchable `SelectList` floated over the transcript listing
  * the repo's local branches with the current branch first. Typing filters the
  * list by branch-name prefix: the bare `SelectList` exposes `setFilter` but never
  * captures the keystrokes, so this wrapper collects printable input into a query

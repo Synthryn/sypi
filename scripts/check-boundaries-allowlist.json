@@ -1,7 +1,7 @@
 {
-  "_doc": "Known layer gaps exempted from check-boundaries UI rules (T-324 / T-340). Each key is a repo-relative path; the value is the reason. Entries are a RATCHET: as an extension migrates onto the core tui layer (core card()/rule/frame primitives), delete its entry here so the ban re-tightens. Adding a NEW box-drawing/width-math site to a non-listed extension must FAIL — never add an entry to silence new code, only to record a pre-existing, tracked gap.",
+  "_doc": "Known layer gaps exempted from check-boundaries UI rules. Each key is a repo-relative path; the value is the reason. Entries are a RATCHET: as an extension migrates onto the core tui layer (core card()/rule/frame primitives), delete its entry here so the ban re-tightens. Adding a NEW box-drawing/width-math site to a non-listed extension must FAIL — never add an entry to silence new code, only to record a pre-existing, tracked gap.",
   "boxDrawing": {
-    "extensions/jardopi-tools/index.ts": "tool-result card frame + gutter — core card() migration pending (T-340 tools batch)",
+    "extensions/jardopi-tools/index.ts": "tool-result card frame + gutter — core card() migration pending (tools batch)",
     "extensions/jardopi-slop/index.ts": "GUTTER '┊' running-line content glyph — decoration, not frame chrome; no primitive covers it"
   },
   "widthMath": {}

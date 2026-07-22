@@ -269,7 +269,7 @@ export async function dreamConsolidate(
 
   // Scan before the text reaches the cheap-LLM child: a poisoned fact could
   // hijack the clustering call (prompt injection) just as it could a recall
-  // injection. Reuses the recall-path scanner (T-326); a hit shows the LLM the
+  // injection. Reuses the recall-path scanner; a hit shows the LLM the
   // [BLOCKED] placeholder instead. Index alignment holds — sanitize preserves
   // order and length, so cluster member indices still map to `facts`.
   const listing = sanitizeForInjection(facts)

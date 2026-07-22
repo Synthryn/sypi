@@ -1,5 +1,5 @@
 /**
- * jardopi-core/tui/span — reset-safe styled text (primitives tier, T-335).
+ * jardopi-core/tui/span — reset-safe styled text (primitives tier).
  *
  * `theme.fg` closes every painted run with an SGR foreground reset, so naive
  * nesting — `fg("error", "a " + fg("syntaxKeyword", "kw") + " b")` — loses the
@@ -11,7 +11,7 @@
  * each leaf's innermost role — concatenated, never nested — so a token colour
  * inside a line colour always survives.
  *
- * A span may also carry a *background* role (T-345): the statusline chip-cell
+ * A span may also carry a *background* role: the statusline chip-cell
  * contract, where a subtle `theme.bg` sits behind a run of foreground-painted
  * text. Background arming is applied *outside* the foreground paint, so a run's
  * foreground-only reset never strips the chip — and any full `\x1b[0m` reset the

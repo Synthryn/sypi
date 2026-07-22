@@ -6,7 +6,7 @@
  * (`createTaskKanban`). Every assertion reads `viewport()` — the emulated screen
  * grid after a real differential render — not the component's own `render()`.
  *
- * ── SGR-1006 mouse: jardopi decodes it at the board seam (T-341) ──
+ * ── SGR-1006 mouse: jardopi decodes it at the board seam ──
  * The Pi host never decodes SGR mouse reports (its stdin-buffer only splits a
  * batched read into whole sequences; `parseKey` has no mouse branch). So a
  * full-height jardopi board parses the raw `ESC[<b;x;yM` bytes itself: core's

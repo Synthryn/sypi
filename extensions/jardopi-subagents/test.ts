@@ -2505,7 +2505,7 @@ describe("subagents child invocation", () => {
 
   // The env-stamping contract is asserted purely via `childEnv` (no real OS
   // child): the marker is unconditional, model/effort conditional. This replaces
-  // a real-spawn test that timed out under full-suite parallel load (T-333).
+  // a real-spawn test that timed out under full-suite parallel load.
   it("stamps JARDOPI_SUBAGENT=1 in the child env unconditionally", () => {
     const bare = childEnv({}, { name: "bare", description: "", prompt: "p" }, "/reply");
     expect(bare["JARDOPI_SUBAGENT"]).toBe("1");
@@ -5642,7 +5642,7 @@ describe("subagents ticket binding + auto-close", () => {
   });
 });
 
-// ── T-313: op:cancel · op:send · completion push · wait recheck · widget TTL ──
+// ── op:cancel · op:send · completion push · wait recheck · widget TTL ──
 
 describe("subagents parent-note channel (op:send wire)", () => {
   it("parentNote builds the reply-dir envelope and parseParentNote round-trips it", () => {

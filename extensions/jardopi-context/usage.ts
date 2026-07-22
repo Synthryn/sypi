@@ -3,7 +3,7 @@
  *
  * Combines the carved prompt/tool items with the live provider-bound messages
  * into a category tree where **every total is the exact sum of its parts**
- * (chars/4 per item, T-319). The host's `getContextUsage()` total is carried
+ * (chars/4 per item). The host's `getContextUsage()` total is carried
  * verbatim in `reported` for the header — the two are allowed to disagree
  * (tokenizer, serialisation, caching), and that disagreement is shown honestly
  * instead of being rescaled away.

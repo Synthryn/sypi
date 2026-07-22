@@ -276,7 +276,7 @@ async function fetchProviders(): Promise<string[]> {
 // ── legacy state migration ──────────────────────────────────────────
 
 /**
- * One-time relocation of pre-T-149 state from `~/.pi/agent/` (the L3 breach)
+ * One-time relocation of legacy state from `~/.pi/agent/` (the L3 breach)
  * into the jardopi-scoped `~/.pi/agent/jardopi/openrouter/` subtree. Runs on
  * load and is strictly best-effort: a missing legacy file, an already-populated
  * scope, or any IO error is a silent no-op, so load never crashes. The legacy
@@ -429,7 +429,7 @@ async function pick(
   activeIndex: number,
   title: string,
 ): Promise<string | undefined> {
-  // Centered-overlay board (T-346): a titled frame floating over the
+  // Centered-overlay board: a titled frame floating over the
   // transcript. Type-to-filter is wired via FilterableList; the host TUI
   // already repaints after every `handleInput` dispatch, so the
   // `requestRender` callback is a no-op here (nothing to force). The dim
@@ -500,8 +500,8 @@ async function runPicker(ctx: ExtensionCommandContext): Promise<void> {
 }
 
 export default function (pi: ExtensionAPI): void {
-  migrateLegacyState(); // T-149: relocate pre-scope state into ~/.pi/agent/jardopi/openrouter/
-  migratePinsToProfile(); // T-273: fold the side file into the active profile's openrouter.pins
+  migrateLegacyState(); // relocate pre-scope state into ~/.pi/agent/jardopi/openrouter/
+  migratePinsToProfile(); // fold the side file into the active profile's openrouter.pins
 
   pi.on("before_provider_request", (event, ctx) => {
     const pins = loadPins(ctx.cwd, (message) => {

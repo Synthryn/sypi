@@ -16,8 +16,8 @@ const STATUS_KEY = "jardopi-goal";
  * Dual backstop so a never-cleared goal cannot loop forever: it stops at
  * whichever trips first — a continuation count OR the output tokens spent since
  * the goal was set. The token cap catches a goal that burns few continuations
- * but huge turns; the count cap catches many cheap turns. (TGYD pi-goal parity,
- * T-329.) Both are consts here, matching this extension's deliberately simple
+ * but huge turns; the count cap catches many cheap turns. (TGYD pi-goal
+ * parity.) Both are consts here, matching this extension's deliberately simple
  * no-profile design; promote to profile fields if they ever need tuning.
  */
 const MAX_CONTINUATIONS = 50;

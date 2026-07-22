@@ -1,6 +1,6 @@
 /**
  * jardopi-core/tui/frame — frame glyphs, the horizontal rule, and an untitled
- * frame (primitives tier, T-345).
+ * frame (primitives tier).
  *
  * The box-drawing chrome every bordered surface shares, owned in one place so an
  * extension never embeds a raw box-drawing glyph (the check-boundaries UI rule).

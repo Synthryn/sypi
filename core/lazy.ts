@@ -1,5 +1,5 @@
 /**
- * jardopi-core/lazy — gate-before-import startup fast path (T-304).
+ * jardopi-core/lazy — gate-before-import startup fast path.
  *
  * Pi's host loader eagerly `jiti.import`s every path in the `pi.extensions`
  * manifest, so with 67 extensions every session paid the full transpile+eval

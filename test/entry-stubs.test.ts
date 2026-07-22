@@ -1,5 +1,5 @@
 /**
- * Manifest/stub parity for the gate-before-import layer (T-304).
+ * Manifest/stub parity for the gate-before-import layer.
  *
  * Invariants: every `pi.extensions` manifest entry is an `entry.ts` stub, every
  * stub gates its own folder name and lazily imports its sibling `index.ts`, and

@@ -73,7 +73,7 @@ export function buildReportBoardRows(records: readonly ReportRecord[], now: numb
  * view only), `n` new (open view only), `d` delete the hovered row, `a`
  * toggles open/archived. Every other key delegates to the list.
  *
- * `framed` (T-346, centered-overlay boards): the frame draws the key legend
+ * `framed` (centered-overlay boards): the frame draws the key legend
  * on its own bottom rule, so the inner board must not repeat it. Anchored
  * mounts leave it `false` and keep the inline hint.
  */

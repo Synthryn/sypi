@@ -1,6 +1,6 @@
 /**
- * jardopi-core/tui/board — the first-class Convention-A board (components tier,
- * T-337).
+ * jardopi-core/tui/board — the first-class Convention-A board (components
+ * tier).
  *
  * A jardopi board mounts a bare `SelectList` (or a custom board component) via
  * `ctx.ui.custom(factory, { overlay: false })`, which Pi renders in place of the
@@ -44,8 +44,8 @@ export type Board = Component & { dispose?: () => void };
 
 /**
  * A board's inner component that opts into mouse routing by exposing the region
- * mouse events drive. Only honored on a `height: "full"` board (the T-341
- * scope); an anchored board never reads it.
+ * mouse events drive. Only honored on a `height: "full"` board; an anchored
+ * board never reads it.
  */
 export type MouseAwareComponent = Component & {
   readonly mouseTarget?: MouseRegionTarget;
@@ -101,8 +101,8 @@ function markClosed(token: symbol): void {
 
 /**
  * Where a board sits: `"anchored"` above the prompt (default), `"full"`
- * full-height (the T-341 mouse seam), or `"centered"` — a floating framed card
- * over the undisturbed transcript (T-346), for transient editing surfaces.
+ * full-height (the mouse seam), or `"centered"` — a floating framed card
+ * over the undisturbed transcript, for transient editing surfaces.
  */
 export type BoardHeight = "anchored" | "full" | "centered";
 
@@ -248,7 +248,7 @@ function centeredOverlayOptions(): OverlayOptions {
 }
 
 /**
- * Mount a board as a centered floating card (T-346). The host's overlay support
+ * Mount a board as a centered floating card. The host's overlay support
  * is **feature-detected**: our vendored `@earendil-works/pi-coding-agent` types
  * declare `custom`'s `overlayOptions` (`anchor`/`width`/`maxHeight`), and the
  * interactive host routes them through `TUI.showOverlay`. On a host too old to
@@ -294,7 +294,7 @@ interface FramedBoardSpec {
 }
 
 /**
- * Wrap a board's inner component in a polished centered-overlay frame (T-346): a
+ * Wrap a board's inner component in a polished centered-overlay frame: a
  * titled {@link card} with generous internal padding (a blank row above and
  * below, a {@link CENTERED_BODY_PAD}-column left inset) and the key legend on
  * the bottom rule as the footer. The inner component renders into the padded
@@ -409,7 +409,7 @@ export const BOARD_LAYOUT: SelectListLayoutOptions = {
  * tests pass an identity theme so the list builds without an initialized theme.
  *
  * `height` defaults to `"anchored"` (the classic picker). Passing `"full"`
- * mounts the picker full-height and wires **mouse** (T-341): the wheel moves the
+ * mounts the picker full-height and wires **mouse**: the wheel moves the
  * selection, hovering highlights a row, and a left-click selects it — the one
  * consumer that proves the full-height mouse seam.
  */

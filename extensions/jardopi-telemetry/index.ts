@@ -1,6 +1,6 @@
 /**
  * jardopi-telemetry — durable SQLite metrics over runs/turns/tool calls/
- * provider requests, with cost + latency (T-332).
+ * provider requests, with cost + latency.
  *
  * Passive hooks only — ZERO model-facing surface (no `registerTool`, no new
  * command; L2/no-new-commands-preference). Every write is a hook handler

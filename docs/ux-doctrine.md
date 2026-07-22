@@ -129,7 +129,7 @@ individually fine.
 
 ## 4. Responsiveness
 
-Made normative from the T-335 primitives (`core/tui/`): a component is not done
+Made normative from the primitives (`core/tui/`): a component is not done
 until it has defined behavior at every terminal width. The layer makes the
 crash class impossible by construction; the doctrine makes the _quality_ at
 narrow widths a review gate.
@@ -166,15 +166,15 @@ operable from; anything else is additive and may be absent.
 
 - **Keyboard operates everything.** Every action a surface offers has a key,
   advertised in the legend (§2). No action is mouse-only.
-- **Per-item expansion is keyboard-driven (T-336).** Collapsible content expands
+- **Per-item expansion is keyboard-driven.** Collapsible content expands
   the _focused_ item via keyboard focus cycling — not only a global toggle. The
   global `ctrl+o` remains, but a board of many items must let the user expand one
   without expanding all.
-- **Mouse is additive-only, and only in full-height overlays (T-341).** Mouse
+- **Mouse is additive-only, and only in full-height overlays.** Mouse
   support (wheel scroll, hover, click-select) is scoped to full-height overlay
   pickers, where the surface owns the screen — never the inline transcript
   (scrollback is unaddressable and mouse tracking steals native text selection),
-  and never the **centered** overlay (T-346) that most boards now mount as by
+  and never the **centered** overlay that most boards now mount as by
   default — a centered board stays keyboard-first, no mouse routing. Wherever
   mouse is enabled it duplicates a keyboard path that already works; it never
   introduces an action the keyboard cannot reach. Enable tracking on show,

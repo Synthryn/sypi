@@ -1,7 +1,7 @@
 /**
  * test/e2e/responsive — core/tui responsive layout proven against a real render.
  *
- * `hstack(collapseBelow)` is the T-335 responsive primitive: above the breakpoint
+ * `hstack(collapseBelow)` is the responsive primitive: above the breakpoint
  * its columns sit side by side, below it they stack vertically at full width.
  * These tests mount an `hstack` component through the VT harness and read the
  * emulated grid at 20/40/60 columns — so the breakpoint is verified against what

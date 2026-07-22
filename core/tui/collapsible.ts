@@ -1,6 +1,6 @@
 /**
- * jardopi-core/tui/collapsible — per-item expandable sections (components tier,
- * T-336).
+ * jardopi-core/tui/collapsible — per-item expandable sections (components
+ * tier).
  *
  * The pain this retires: a single global ctrl+O expanded every card at once.
  * Here each `Collapsible` owns its own `expanded` bool, and a `FocusRing` lets a

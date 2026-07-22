@@ -15,7 +15,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { CAVEMAN_ULTRA, dumpPrompt } from "../../core/index.ts";
 
 /**
- * Prompt-fragment token budget & gating decision (T-310). Per fragment:
+ * Prompt-fragment token budget & gating decision. Per fragment:
  *
  *   BASE_PROMPT     unconditional — identity/discipline shapes every model.
  *   CAVEMAN_ULTRA   unconditional — L4, forced style, never a toggle.
@@ -24,7 +24,7 @@ import { CAVEMAN_ULTRA, dumpPrompt } from "../../core/index.ts";
  * Slimming = header micro-opt (`## ` -> `# `, one char/token saved per header)
  * plus pure-fat word trims. Body wording is already caveman-terse, so meaning is
  * held constant — this text governs ALL agent behavior, so trims stay
- * conservative. before/after chars are recorded in the T-310 commit body.
+ * conservative. before/after chars are recorded in the commit body.
  *
  * Base prompt; the tool-reference section is omitted — the tool set is minimal.
  */
@@ -174,7 +174,7 @@ export default function (pi: ExtensionAPI): void {
       typeof model === "object" && model !== null && "id" in model ? String(model.id) : "";
     const current = typeof event.systemPrompt === "string" ? event.systemPrompt : "";
     const composed = buildSystemPrompt(current, modelId);
-    // T-311: env-gated debug dump of the composed prompt (no-op when unset).
+    // Env-gated debug dump of the composed prompt (no-op when unset).
     dumpPrompt(`before_agent_start model=${modelId || "unknown"}`, composed);
     return { systemPrompt: composed };
   });

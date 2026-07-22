@@ -171,7 +171,7 @@ export class CircuitBreaker {
 
 /**
  * C1h — pure middle-out truncation: keep head + tail around a marker. Delegates
- * to core's `middleOut` (T-327); the marker text is pinned here because
+ * to core's `middleOut`; the marker text is pinned here because
  * jardopi-context parses the `[N chars truncated]` shape to tally saved tokens.
  */
 export function truncateToolResult(text: string, max: number): string {

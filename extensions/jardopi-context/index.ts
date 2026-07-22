@@ -17,7 +17,7 @@
  *       system/custom/MCP, and live messages split user / agent text / agent
  *       thinking / agent tool calls / per-tool output (usage.ts). Per-item
  *       tokens are honest chars/4 sums — NEVER rescaled — and the header shows
- *       `ctx.getContextUsage()`'s total verbatim beside them (T-319). Rendered
+ *       `ctx.getContextUsage()`'s total verbatim beside them. Rendered
  *       as a map + dotted-leader legend + Enter content preview (view.ts). The
  *       standing prompt is frozen from `before_agent_start` + the first context
  *       event; a command ctx re-carves fresh via getSystemPromptOptions().
@@ -99,7 +99,7 @@ const SUBAGENT_COMPLETION_ENTRY = "jardopi.subagents.complete";
 /** Chars-per-token estimate factor (the supi chars/4 heuristic). */
 const CHARS_PER_TOKEN = 4;
 
-// ── view (a): composition — exact per-item accounting (T-319) ────────────────
+// ── view (a): composition — exact per-item accounting ────────────────────────
 
 /**
  * Live capture: `before_agent_start` prepares an owned options slice, the first
@@ -1260,7 +1260,7 @@ export function register(pi: ExtensionAPI, getDeps: GetDeps): void {
       return;
     }
 
-    // Centered floating card (T-346): the wide frame lets the composition view
+    // Centered floating card: the wide frame lets the composition view
     // lay its map + dotted-leader legend out side-by-side. The frame draws the
     // title on its top rule and the per-view legend on its bottom rule, fed the
     // live hint via the shared ref the board updates on each render.

@@ -38,7 +38,7 @@ import {
   visibleWidth,
 } from "../../core/index.ts";
 
-/** Square frame glyphs for the preview box, from the one core home (T-345). */
+/** Square frame glyphs for the preview box, from the one core home. */
 const SQ = FRAME_GLYPHS.square;
 
 // ── input schema ─────────────────────────────────────────────────────────────
@@ -676,8 +676,8 @@ function renderQuestionBody(
 }
 
 /**
- * The context-sensitive key legend, drawn on the centered frame's bottom rule
- * (T-346): editing the inline Other field, the normal navigation legend, or —
+ * The context-sensitive key legend, drawn on the centered frame's bottom
+ * rule: editing the inline Other field, the normal navigation legend, or —
  * on the review tab, whose framed card already carries its own submit footer —
  * blank, so the frame draws a plain rule rather than a duplicate hint.
  */
@@ -691,7 +691,7 @@ export function askLegend(state: AskState, questionCount: number): string {
 /**
  * Pure overlay renderer: questions + state → themed lines. The tab strip, the
  * per-question/review body switch, and the review pane are composed by core
- * `Tabs` (generalised from this prompt in T-339); ask keeps its own state
+ * `Tabs` (generalised from this prompt); ask keeps its own state
  * machine (`handleKey`) as the navigation source of truth and only mirrors the
  * active index onto the component for rendering.
  *
@@ -779,7 +779,7 @@ function runBoard(
   questions: readonly AskQuestion[],
   signal: AbortSignal | undefined,
 ): Promise<AskOutcome> {
-  // Centered floating overlay (T-346): a titled framed card over the
+  // Centered floating overlay: a titled framed card over the
   // undisturbed transcript, more room than the anchored strip for the question
   // options and the review pane. `mountBoard` feature-detects the host's
   // centered-overlay support and degrades to an anchored mount on version drift.

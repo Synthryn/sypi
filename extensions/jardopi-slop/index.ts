@@ -533,7 +533,7 @@ export function buildSlop(deps: SlopDeps): (pi: ExtensionAPI) => void {
         }
         // `board` is captured for the legend closure below: the frame can't
         // see the board's live selection count on its own, so the legend
-        // reads it back off the mounted board (T-346).
+        // reads it back off the mounted board.
         let board: SlopBoard | undefined;
         const result = await mountBoard<SlopBoardResult>(
           ctx,

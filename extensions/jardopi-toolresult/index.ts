@@ -9,7 +9,7 @@
  * (L2: one tool per extension, behaviours via `op:`); the condensers add ZERO
  * tools to the model's surface (they are hook-dispatched).
  *
- * Retrieval-based overflow (T-323): a genuinely huge original is ALSO indexed into
+ * Retrieval-based overflow: a genuinely huge original is ALSO indexed into
  * a SQLite FTS5 table (opt-in by size), so `unfold` grows `search`/`get`/`export`
  * ops — the model queries the overflow with snippet-first, neighbor-capped results
  * instead of only seeing the deterministic head+tail, which always remains as the
@@ -227,7 +227,7 @@ export default function (pi: ExtensionAPI): void {
           : `${finalText}\n${stubPointerIndexed(stubId, note, indexedLines)}`;
     }
 
-    // Byte/line safety net + structured-field dropping + image passthrough (T-327).
+    // Byte/line safety net + structured-field dropping + image passthrough.
     const images = event.content.filter((item) => item.type !== "text");
     const bounded = boundToolResult(
       { content: [{ type: "text" as const, text: finalText }, ...images], details: event.details },

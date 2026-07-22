@@ -56,7 +56,7 @@ export function buildMemoryBoardRows(rows: readonly MemoryBoardRow[]): SelectIte
  * so `f` on the hovered row resolves `forget` instead — every other key
  * (arrows, enter, esc) delegates to the list. A key-hint footer trails the rows.
  *
- * `framed` (T-346, centered-overlay boards): the frame draws the key legend
+ * `framed` (centered-overlay boards): the frame draws the key legend
  * on its own bottom rule, so the inner board must not repeat `BOARD_HINT`.
  * Anchored mounts leave it `false` and keep the inline hint.
  */

@@ -977,7 +977,7 @@ describe("jardopi-memory board component", () => {
 });
 
 /**
- * Minimal Theme double for the centered board's frame (T-346): only `.fg` is
+ * Minimal Theme double for the centered board's frame: only `.fg` is
  * touched, via `boundTheme(theme).fg` inside `core/tui/board.ts`'s
  * `framedBoard`. Not a real `Theme` instance (its private fields make one
  * expensive to construct in a test) — the factory's `theme` param is typed

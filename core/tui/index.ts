@@ -1,5 +1,5 @@
 /**
- * jardopi-core/tui — the primitives tier beneath every kit surface (T-335).
+ * jardopi-core/tui — the primitives tier beneath every kit surface.
  *
  * Width-safe component boundary, stack/box layout, reset-safe styled spans,
  * and the (width, state-hash) render memo. Card/Board/Picker and every future

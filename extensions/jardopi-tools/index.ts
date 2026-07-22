@@ -60,7 +60,7 @@ import {
   tokenize,
 } from "../../core/index.ts";
 
-// The themed split/unified diff view (T-339) and the card chrome (T-340) both
+// The themed split/unified diff view and the card chrome both
 // live in core now — the diff in core/tui/diff.ts (its second consumer is
 // checkpoint /review), the frame in core/tui/card.ts. Re-export the symbols this
 // extension's tests import from here so the swaps are invisible to them.

@@ -23,7 +23,7 @@ import {
 /** SGR reset — the base editor emits it, so the interior bg must be re-armed after each one. */
 const RESET = "\x1b[0m";
 
-// Rounded frame glyphs, from the one core home (T-345).
+// Rounded frame glyphs, from the one core home.
 const { tl: TL, tr: TR, bl: BL, br: BR, h: H, v: V } = FRAME_GLYPHS.rounded;
 
 /** Prompt prefix drawn on the first content row. */

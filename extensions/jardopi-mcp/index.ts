@@ -584,7 +584,7 @@ async function runAddFlow(
     { value: "http", label: "http", description: "connect to a remote url" },
   ];
   const theme = getSelectListTheme();
-  // The whole add form floats over the transcript as centered surfaces (T-348):
+  // The whole add form floats over the transcript as centered surfaces:
   // the name text step through the centered `Input`, the transport as a centered
   // pick, and the detail text step likewise — no step drops to a Pi-native dialog.
   const nameResult = await runForm(ctx, [nameStep], theme, "centered");
@@ -688,7 +688,7 @@ export function activate(pi: ExtensionAPI, deps: McpDeps): void {
           if (!(await runAddFlow(pi, ctx, deps, state))) return;
           continue;
         }
-        // A centered floating overlay (T-346): a titled framed card over the
+        // A centered floating overlay: a titled framed card over the
         // transcript, wide enough for the `name · transport · status` rows and
         // the detail pane. The frame draws the key legend on its bottom rule, so
         // the board renders `framed`. `mountBoard` degrades to an anchored mount

@@ -1,5 +1,5 @@
 /**
- * jardopi-telemetry/store — the SQLite sink (T-332).
+ * jardopi-telemetry/store — the SQLite sink.
  *
  * Four tables — runs, turns, tool_calls, provider_requests — recording
  * cost/latency over time. SQLite comes from the built-in `node:sqlite`, the

@@ -1,5 +1,5 @@
 /**
- * jardopi-core/tui/segment — a priority-ranked statusline registry (T-338).
+ * jardopi-core/tui/segment — a priority-ranked statusline registry.
  *
  * The oh-my-pi segment pattern, owned in core: callers `register` providers that
  * each return a styled `text` plus a `priority`, and `render` composes the live
@@ -12,7 +12,7 @@
  * `fit` is the pure geometry half — the surviving segments for a width, testable
  * without a theme — and `render` paints them. With no live segments the bar
  * renders its named empty state (doctrine §2). This is the composition engine;
- * migrating jardopi-statusline onto it is a separate change (T-340).
+ * migrating jardopi-statusline onto it is a separate change.
  */
 import type { Fg } from "../card.ts";
 import { truncateToWidth, visibleWidth } from "../width.ts";

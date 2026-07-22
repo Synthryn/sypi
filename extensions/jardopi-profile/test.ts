@@ -296,7 +296,7 @@ describe("extension gate", () => {
 
   it("builds Pi force-exclude patterns and merges them preserving foreign entries", () => {
     expect(gatePatterns(["jardopi-web"])).toEqual(["-extensions/jardopi-web/entry.ts"]);
-    // Stale pre-T-304 index.ts patterns are managed too (swept on merge).
+    // Stale legacy index.ts patterns are managed too (swept on merge).
     const merged = mergeGatePatterns(
       ["-extensions/jardopi-web/entry.ts", "-extensions/jardopi-osc/index.ts", "!custom/**"],
       ["jardopi-web", "jardopi-mcp", "jardopi-osc"],

@@ -1,6 +1,5 @@
 /**
- * jardopi-core/tui/meter — the ▓░ proportional fill meter (primitives tier,
- * T-345).
+ * jardopi-core/tui/meter — the ▓░ proportional fill meter (primitives tier).
  *
  * One `cells`-wide bar whose filled portion is a ratio of the whole: the
  * statusline usage/context bars and the context-usage map cells share it instead

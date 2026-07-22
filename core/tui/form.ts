@@ -1,11 +1,11 @@
 /**
- * jardopi-core/tui/form — the Convention-B linear flow (components tier, T-339).
+ * jardopi-core/tui/form — the Convention-B linear flow (components tier).
  *
  * A declarative sequence of steps — `input`, `pick`, `confirm` — run one after
  * another for the one-shot flows Convention B covers (no standing state, so no
  * board). Each step renders through the tui layer: `pick`/`confirm` over
  * `pickValue`, and `input` over the Pi-native `ctx.ui.input` dialog. A form may
- * pass `height: "centered"` (T-348) to float the whole flow in a framed card
+ * pass `height: "centered"` to float the whole flow in a framed card
  * over the transcript instead — the picks through `pickValue`'s centered
  * variant and text inputs through a centered `Input`, since the Pi-native
  * `ctx.ui.input` dialog has no centered form. The whole flow shares **one**
@@ -28,7 +28,7 @@ import { mountBoard, pickValue, type BoardHeight, type BoardHost } from "./board
 /**
  * A free-text step; escape aborts, `validate` re-prompts. Anchored it runs over
  * the Pi-native `ctx.ui.input` dialog; in a centered form it runs through a
- * centered `Input` (T-348).
+ * centered `Input`.
  */
 export interface InputStep {
   readonly kind: "input";
@@ -83,8 +83,8 @@ const CENTERED_INPUT_LEGEND = "enter submit · esc cancel";
 /**
  * Build a centered input step's inner component: a pi-tui `Input` whose submit
  * runs `validate` — on failure the invalid value stays editable and the reason
- * shows as a footer line, redrawn in place via the host's `requestRender` (the
- * T-349 seam), so escape stays the single way out. Escape aborts the flow. When
+ * shows as a footer line, redrawn in place via the host's `requestRender`
+ * seam, so escape stays the single way out. Escape aborts the flow. When
  * the field is empty the placeholder shows as a hint line instead of the reason.
  */
 function buildInputStep(
@@ -127,7 +127,7 @@ function buildInputStep(
   };
 }
 
-/** Run one input step centered in a framed card floating over the transcript (T-348). */
+/** Run one input step centered in a framed card floating over the transcript. */
 function runInputCentered(ctx: FormContext, step: InputStep): Promise<string | undefined> {
   return mountBoard<string | undefined>(ctx, (done, host) => buildInputStep(step, done, host), {
     height: "centered",
@@ -212,7 +212,7 @@ function runStep(
  * the whole flow renders: `"anchored"` (default) keeps the classic Pi-native
  * text dialogs; `"centered"` floats every step in a framed card over the
  * transcript — pick/confirm through `pickValue`, and text inputs through the
- * centered `Input` (T-348).
+ * centered `Input`.
  */
 export async function runForm(
   ctx: FormContext,

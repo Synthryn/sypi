@@ -1,5 +1,5 @@
 /**
- * jardopi-core/tui/layout — stack/box composition (primitives tier, T-335).
+ * jardopi-core/tui/layout — stack/box composition (primitives tier).
  *
  * A layout node is a plain `LineBuilder` — `(width) => lines` — the same shape
  * Pi's renderer drives, so builders compose freely and mount through

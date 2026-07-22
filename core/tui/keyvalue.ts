@@ -1,5 +1,5 @@
 /**
- * jardopi-core/tui/keyvalue — a label/value pane with wrapping values (T-338).
+ * jardopi-core/tui/keyvalue — a label/value pane with wrapping values.
  *
  * The agents-settings / doctor-probe / mysql `describeCall` shape: a left label
  * column padded so every value starts at the same column, and a value that
