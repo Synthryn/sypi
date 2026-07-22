@@ -107,18 +107,20 @@ One surface, one format. A user who learns a legend on one board must read every
 other board for free. Divergence is a defect even when each variant is
 individually fine.
 
-- **One legend / hint-row format.** `key action · key action · esc close`:
+- **One legend / hint-row format.** `key action · key action · q/esc close`:
   lowercase, `·` between items, key then a one-word verb (no `:` and no `=`
-  between them), movement written `↑↓`, always ending in the escape hatch
-  (`esc close` for boards, `esc cancel` for linear flows, `esc back` for a
-  drill-in). Canonical: `"↑↓ move · enter preview · v cycle view · esc close"`.
-  Non-conforming reals to migrate: `"enter: submit · esc: cancel"` (drop the
-  colons), `"Agent roster picker: enter=use · b=bg task · e=edit · esc"` (drop
-  the `=`, drop the sentence prefix, close with `esc close`).
-- **One confirm/cancel idiom.** Affirmative on `enter`, escape on `esc`, stated
-  as `enter <verb> · esc <verb>`: `"enter save · esc discard"`,
-  `"enter submit · esc cancel"`. `esc` always aborts without side effect; it is
-  never repurposed for a positive action.
+  between them), movement written `↑↓`, always ending in the escape hatch —
+  which **leads with the mobile-reachable `q`** (a universal close, translated to
+  Esc centrally, since a soft/iOS keyboard cannot reach Esc): `q/esc close` for
+  boards, `q/esc cancel` for linear flows, `q/esc back` for a drill-in. Canonical:
+  `"↑↓ move · enter preview · v cycle view · q/esc close"`. Non-conforming reals
+  to migrate: `"enter: submit · esc: cancel"` (drop the colons, lead with `q`),
+  `"Agent roster picker: enter=use · b=bg task · e=edit · esc"` (drop the `=`,
+  drop the sentence prefix, close with `q/esc close`).
+- **One confirm/cancel idiom.** Affirmative on `enter`, escape on `q`/`esc`,
+  stated as `enter <verb> · q/esc <verb>`: `"enter save · q/esc discard"`,
+  `"enter submit · q/esc cancel"`. `q`/`esc` always aborts without side effect; it
+  is never repurposed for a positive action.
 - **One Toast/notify wording style.** The §1 wording rules are the single style;
   there is not a second one for toasts.
 - **One way to display, period.** Cards, boards, and pickers come from the UI kit
@@ -168,17 +170,23 @@ operable from; anything else is additive and may be absent.
   advertised in the legend (§2). No action is mouse-only.
 - **Per-item expansion is keyboard-driven.** Collapsible content expands
   the _focused_ item via keyboard focus cycling — not only a global toggle. The
-  global `ctrl+o` remains, but a board of many items must let the user expand one
-  without expanding all.
-- **Mouse is additive-only, and only in full-height overlays.** Mouse
-  support (wheel scroll, hover, click-select) is scoped to full-height overlay
-  pickers, where the surface owns the screen — never the inline transcript
-  (scrollback is unaddressable and mouse tracking steals native text selection),
-  and never the **centered** overlay that most boards now mount as by
-  default — a centered board stays keyboard-first, no mouse routing. Wherever
-  mouse is enabled it duplicates a keyboard path that already works; it never
-  introduces an action the keyboard cannot reach. Enable tracking on show,
-  disable on dispose.
+  global expand-all (`a`, or the `ctrl+o` chord) remains, but a board of many
+  items must let the user expand one without expanding all.
+- **Mobile-reachable keys lead.** A soft/iOS keyboard cannot reach Esc, and
+  chords are awkward — so every board close **leads with `q`** (a universal
+  close, translated to Esc centrally): legends read `q/esc close`, never `esc
+close` alone. A multi-key chord (`ctrl+o`) always earns a single-key
+  alternative (`a` expand-all) that the legend advertises first.
+- **Mouse is additive-only — two keyboard-first routing paths.** Mouse
+  support always duplicates a keyboard path that already works; it never
+  introduces an action the keyboard cannot reach, and never routes over the
+  inline transcript (scrollback is unaddressable). A **full-height** overlay
+  owns the screen and takes the any-motion path — wheel scroll, hover-highlight,
+  click-select. A **centered** board (what most boards mount as by default) MAY
+  opt into **click-only tap-select**: a tap selects the row under it, using
+  click-only tracking (`1000h`+`1006h`, no motion reports) so native scroll and
+  text selection stay intact. Both stay keyboard-first with mouse as an additive
+  aid. Enable tracking on show, disable on dispose.
 
 ---
 
@@ -191,7 +199,8 @@ with a one-line reason.
       terminal period, domain-prefixed, and names both the condition and the remedy;
       no jargon or internal codes.
 - [ ] **Legend** — every interactive surface renders a key legend in the
-      canonical `key action · … · esc close` format; no honored key is unadvertised.
+      canonical `key action · … · q/esc close` format (close leads with the
+      mobile-reachable `q`); no honored key is unadvertised.
 - [ ] **Empty state** — no interactive surface can render blank; the empty/first-run
       case names what the surface is and what to press.
 - [ ] **Consistency** — legend, confirm/cancel idiom, and notify style match the
@@ -201,6 +210,7 @@ with a one-line reason.
       no fixed-width/hand-measured math; legible and non-throwing down to 20 columns.
 - [ ] **Boundary** — every custom surface mounts through `tuiComponent` (width
       clamp + memo).
-- [ ] **Input** — keyboard operates every action; per-item expansion is
-      keyboard-driven; any mouse support is additive-only and confined to full-height
-      overlays.
+- [ ] **Input** — keyboard operates every action; close leads with the
+      mobile-reachable `q`; per-item expansion is keyboard-driven; any mouse support is
+      additive-only — full-height overlays take the any-motion path, centered boards may
+      opt into click-only tap-select.

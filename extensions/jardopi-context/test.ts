@@ -503,7 +503,7 @@ describe("jardopi-context board (Convention A)", () => {
     );
     // composition render feeds the ref its legend and drops the inline row
     const comp = board.render(80).join("\n");
-    expect(hint.text).toBe("↑↓ move · enter preview · v cycle view · esc close");
+    expect(hint.text).toBe("↑↓ move · enter preview · v cycle view · q/esc close");
     expect(comp).not.toContain("v cycle view · esc close");
     // cycling to a list view swaps the footer legend to the board hint
     board.handleInput?.("v");

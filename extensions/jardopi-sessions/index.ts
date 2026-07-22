@@ -201,7 +201,7 @@ async function defaultResume(ctx: ExtensionCommandContext, path: string): Promis
 
 const HISTORY_MAX_VISIBLE = 12;
 /** One-line key hint shown under the board. */
-export const HISTORY_HINT = "enter resume · esc close";
+export const HISTORY_HINT = "enter resume · q/esc close";
 
 /** Board rows: one per session, value = path (the unique key back to the summary). */
 export function buildHistoryRows(sessions: readonly SessionSummary[]): SelectItem[] {
@@ -249,7 +249,7 @@ export function registerSessionsCommand(pi: ExtensionAPI, deps: Partial<Sessions
   const resume = deps.resume ?? defaultResume;
 
   pi.registerCommand("history", {
-    description: "Past sessions board: enter resume · esc close",
+    description: "Past sessions board: enter resume · q/esc close",
     handler: async (_args, ctx): Promise<void> => {
       if (!ctx.hasUI) {
         ctx.ui.notify("history: needs an interactive UI to browse", "warning");

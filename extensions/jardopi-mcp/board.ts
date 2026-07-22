@@ -89,7 +89,7 @@ const BOARD_LAYOUT: SelectListLayoutOptions = {
 };
 const BOARD_SEP_WIDTH = 64;
 /** One-line key hint (the centered frame's footer legend, or the in-body row). */
-export const BOARD_HINT = "enter reconnect · a add · d remove · esc close";
+export const BOARD_HINT = "enter reconnect · a add · d remove · q/esc close";
 
 /** The secondary column beside the name: `<transport> · <status>` (transport dropped when unknown). */
 export function rowSummary(row: McpRow): string {
@@ -168,7 +168,7 @@ export function createMcpBoard(deps: McpBoardDeps): Component {
       const row = selectedRow();
       const detail =
         row === undefined
-          ? [deps.fg("dim", "no server selected — a add · esc close")]
+          ? [deps.fg("dim", "no server selected — a add · q/esc close")]
           : renderRowDetail(row, deps.fg, width);
       const sep = deps.fg("dim", rule()(Math.min(Math.max(1, width), BOARD_SEP_WIDTH))[0] ?? "");
       const lines = [...list.render(width), sep, ...detail];

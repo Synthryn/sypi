@@ -318,7 +318,11 @@ export default function (pi: ExtensionAPI): void {
       const chosen = await mountBoard<string | undefined>(
         ctx,
         (done) => createEffortPicker(menu.items, menu.activeIndex, getSelectListTheme(), done),
-        { height: "centered", title: "effort", legend: () => ["↑↓ move · enter pick · esc close"] },
+        {
+          height: "centered",
+          title: "effort",
+          legend: () => ["↑↓ move · enter pick · q/esc close"],
+        },
       );
       if (chosen !== undefined && chosen !== "" && isThinkingLevel(chosen)) {
         applyEffort(pi, profile, chosen, ctx);

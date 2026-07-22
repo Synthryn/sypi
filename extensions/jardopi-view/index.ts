@@ -353,7 +353,7 @@ export default function (pi: ExtensionAPI): void {
       const chosen = await mountBoard<string | undefined>(
         ctx,
         (done) => createMdPicker(buildMdMenu(paths), getSelectListTheme(), done),
-        { height: "centered", title: "md", legend: () => ["↑↓ move · enter pick · esc close"] },
+        { height: "centered", title: "md", legend: () => ["↑↓ move · enter pick · q/esc close"] },
       );
       if (chosen === undefined) return;
       renderFile(chosen, ctx);

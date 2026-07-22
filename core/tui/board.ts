@@ -108,7 +108,7 @@ export type BoardHeight = "anchored" | "full" | "centered";
 
 export interface BoardOptions {
   /**
-   * An optional key-legend row (`↑↓ move · ⏎ pick · esc cancel`). Anchored/full
+   * An optional key-legend row (`↑↓ move · ⏎ pick · q/esc cancel`). Anchored/full
    * boards render it below the content painted by the caller; a `"centered"`
    * board draws it (plain, painted dim by the frame) on the frame's bottom rule
    * as the footer legend — so pass plain text there, not a pre-painted line.

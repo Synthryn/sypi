@@ -674,7 +674,7 @@ export function activate(pi: ExtensionAPI, deps: McpDeps): void {
   // server via a form, `d` removes the hovered one. Headless/non-TUI keeps the
   // flat-text status dump (the add/remove forms need an interactive UI).
   pi.registerCommand("mcp", {
-    description: "MCP server board: enter reconnect · a add · d remove · esc close",
+    description: "MCP server board: enter reconnect · a add · d remove · q/esc close",
     handler: async (_args, ctx): Promise<void> => {
       if (ctx.mode !== "tui" || !ctx.hasUI) {
         ctx.ui.notify(renderMcpStatus(state), "info");

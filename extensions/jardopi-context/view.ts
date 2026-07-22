@@ -63,8 +63,8 @@ const WIDE_MAP_MIN = 68;
 const WIDE_MAP_COLUMNS = 16;
 const MAP_GAP = 2;
 
-export const USAGE_HINT = "↑↓ move · enter preview · v cycle view · esc close";
-const PREVIEW_HINT = "↑↓ scroll · esc back";
+export const USAGE_HINT = "↑↓ move · enter preview · v cycle view · q/esc close";
+const PREVIEW_HINT = "↑↓ scroll · q/esc back";
 
 /** One legend line: a category at a depth, or the trailing free-space row. */
 type LegendRow =

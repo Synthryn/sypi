@@ -596,8 +596,8 @@ function renderReviewBody(
   const body = reviewPane(rows, style.fg)(Math.max(1, w - 4));
   const allOk = state.qs.every((qs) => qs.answered);
   const hint = allOk
-    ? "enter: submit · esc: cancel"
-    : "answer every question, then submit · esc: cancel";
+    ? "enter: submit · q/esc: cancel"
+    : "answer every question, then submit · q/esc: cancel";
   return frameCard(style.bold("Review"), body, hint, w, style.fg);
 }
 
@@ -680,10 +680,10 @@ function renderQuestionBody(
  * blank, so the frame draws a plain rule rather than a duplicate hint.
  */
 export function askLegend(state: AskState, questionCount: number): string {
-  if (state.editing) return "enter save · esc discard";
+  if (state.editing) return "enter save · q/esc discard";
   const onReview = questionCount > 1 && state.active === questionCount;
   if (onReview) return "";
-  return "↑↓ move · ←→/tab question · space toggle · enter select · esc cancel";
+  return "↑↓ move · ←→/tab question · space toggle · enter select · q/esc cancel";
 }
 
 /**
@@ -728,8 +728,8 @@ export function renderAsk(
     const onReview = showReview && state.active === questions.length;
     if (!onReview) {
       const hint = state.editing
-        ? "enter save · esc discard"
-        : "↑↓ move · ←→/tab question · space toggle · enter select · esc cancel";
+        ? "enter save · q/esc discard"
+        : "↑↓ move · ←→/tab question · space toggle · enter select · q/esc cancel";
       lines.push("", style.fg("dim", hint));
     }
   }

@@ -326,7 +326,7 @@ const PICKER_LAYOUT: SelectListLayoutOptions = {
   minPrimaryColumnWidth: 18,
   maxPrimaryColumnWidth: 40,
 };
-export const PICKER_HINT = "enter select · u update · esc close";
+export const PICKER_HINT = "enter select · u update · q/esc close";
 
 /**
  * Sentinel row values for the two always-present action rows. A NUL prefix can

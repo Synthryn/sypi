@@ -34,7 +34,7 @@ export interface BoardStyle {
 export const PLAIN_STYLE: BoardStyle = { fg: (_color, text) => text, bold: (text) => text };
 
 /** One-line key hint shown under the board. */
-export const KANBAN_HINT = "esc close";
+export const KANBAN_HINT = "q/esc close";
 
 /** A floored column width, wide enough for a real card once the frame gives us room. */
 const MIN_COLUMN = 18;
@@ -107,7 +107,7 @@ function column(
 
 /** Extra render controls for the Kanban (the framed board draws its own hint). */
 export interface KanbanOptions {
-  /** Append the `esc close` hint row (default true — the framed board sets false). */
+  /** Append the `q/esc close` hint row (default true — the framed board sets false). */
   readonly hint?: boolean;
 }
 
@@ -165,7 +165,7 @@ export function renderKanban(
  * The `/tasks board` component: a static Kanban snapshot floated in a centered
  * frame. It has no row selection — any key (Esc, Enter, …) dismisses it —
  * so it stays a fast read-only glance. The hint is suppressed here because the
- * centered frame draws the `esc close` legend on its own bottom rule.
+ * centered frame draws the `q/esc close` legend on its own bottom rule.
  */
 export function createTaskKanban(data: BoardData, style: BoardStyle, done: () => void): Component {
   return {

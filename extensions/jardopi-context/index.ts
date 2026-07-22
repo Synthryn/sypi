@@ -851,7 +851,7 @@ const BOARD_LAYOUT: SelectListLayoutOptions = {
   minPrimaryColumnWidth: 16,
   maxPrimaryColumnWidth: 32,
 };
-export const BOARD_HINT = "v cycle view · enter/esc close";
+export const BOARD_HINT = "v cycle view · enter/q/esc close";
 
 function auditRows(audit: McpAudit): SelectItem[] {
   if (audit.servers.length === 0) return [{ value: "none", label: "(no MCP servers active)" }];

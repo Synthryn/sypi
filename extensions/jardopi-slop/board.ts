@@ -45,10 +45,10 @@ export interface SlopFixRequest {
 export type SlopBoardResult = SlopFixRequest | undefined;
 
 /** One-line key hint shown under the list. */
-export const SLOP_BOARD_HINT = "space select · a all · enter fix/detail · esc close";
+export const SLOP_BOARD_HINT = "space select · a all · enter fix/detail · q/esc close";
 
 /** Back-out hint shown under the drill-in detail view. */
-export const SLOP_DETAIL_HINT = "enter/esc back";
+export const SLOP_DETAIL_HINT = "enter/q/esc back";
 
 /** Board rows: value = `file:line`, label = `basename:line`, subtitle = rule + fix. */
 export function buildSlopRows(items: readonly BoardItem[]): SelectItem[] {
