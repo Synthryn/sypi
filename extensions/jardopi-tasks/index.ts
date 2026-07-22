@@ -33,6 +33,8 @@ import {
   span,
   wrapStyled,
 } from "../../core/index.ts";
+// Heavy tui component — type-only in the barrel (T-357); the value is deep-imported.
+import { type FormStep, runForm } from "../../core/tui/form.ts";
 import {
   type BoardStyle,
   createTaskKanban,
@@ -392,11 +394,30 @@ function statusItems(store: TaskStore): SelectItem[] {
 }
 
 /**
+ * One centered free-text entry — the drill-in replacement for the Pi-native
+ * `ctx.ui.input` (which pops anchored, off-center from the centered board it
+ * drills in from). Same contract: resolves the typed value, or `undefined`
+ * on Esc (matching `ctx.ui.input`'s cancel signal).
+ */
+async function askInput(
+  ctx: ExtensionCommandContext,
+  title: string,
+  placeholder?: string,
+): Promise<string | undefined> {
+  const step: FormStep =
+    placeholder === undefined
+      ? { kind: "input", key: "value", title }
+      : { kind: "input", key: "value", title, placeholder };
+  const result = await runForm(ctx, [step], undefined, "centered");
+  return result.aborted ? undefined : result.values["value"];
+}
+
+/**
  * Inline-edit flow for one task (`e` on the board): a field submenu, then a
- * picker for closed sets (priority/status) or `ctx.ui.input` for free text
- * (title/description/tags/assignee). Esc anywhere leaves the task untouched;
- * blank input is a no-op except the documented blank-clears cases (tags,
- * assignee).
+ * picker for closed sets (priority/status) or a centered `askInput` for free
+ * text (title/description/tags/assignee). Esc anywhere leaves the task
+ * untouched; blank input is a no-op except the documented blank-clears cases
+ * (tags, assignee).
  */
 async function editTask(store: TaskStore, ctx: ExtensionCommandContext, id: string): Promise<void> {
   const field = await pickValue(ctx, EDIT_FIELDS);
@@ -405,13 +426,13 @@ async function editTask(store: TaskStore, ctx: ExtensionCommandContext, id: stri
     const doc = readTask(store, id);
     switch (field) {
       case "title": {
-        const title = (await ctx.ui.input(`New title for ${id}`, doc.meta.title))?.trim();
+        const title = (await askInput(ctx, `New title for ${id}`, doc.meta.title))?.trim();
         if (title === undefined || title === "") return;
         updateTask(store, id, { title });
         break;
       }
       case "description": {
-        const text = (await ctx.ui.input(`Description for ${id} (replaces body)`))?.trim();
+        const text = (await askInput(ctx, `Description for ${id} (replaces body)`))?.trim();
         if (text === undefined || text === "") return;
         updateTask(store, id, { body: `\n${text}\n` });
         break;
@@ -423,7 +444,8 @@ async function editTask(store: TaskStore, ctx: ExtensionCommandContext, id: stri
         break;
       }
       case "tags": {
-        const raw = await ctx.ui.input(
+        const raw = await askInput(
+          ctx,
           `Tags for ${id} (comma-separated, blank = clear)`,
           doc.meta.tags.join(","),
         );
@@ -442,7 +464,7 @@ async function editTask(store: TaskStore, ctx: ExtensionCommandContext, id: stri
         break;
       }
       case "assignee": {
-        const name = (await ctx.ui.input(`Assign ${id} to (blank = unassign)`))?.trim();
+        const name = (await askInput(ctx, `Assign ${id} to (blank = unassign)`))?.trim();
         if (name === undefined) return;
         assignTask(store, id, name === "" ? null : name);
         break;
@@ -495,7 +517,7 @@ async function runBoard(store: TaskStore, ctx: ExtensionCommandContext): Promise
     }
     if (action.kind === "create") {
       // Capture title + priority; Esc on the priority picker aborts the create.
-      const title = (await ctx.ui.input("New task title"))?.trim();
+      const title = (await askInput(ctx, "New task title"))?.trim();
       if (title === undefined || title === "") continue;
       const priority = await pickValue(ctx, PRIORITY_ITEMS);
       if (priority === undefined) continue;
@@ -527,7 +549,7 @@ async function runBoard(store: TaskStore, ctx: ExtensionCommandContext): Promise
     }
     // action.kind === "assign" — empty input unassigns (matches commandParams'
     // assign semantics, index.ts:230-234).
-    const name = (await ctx.ui.input(`Assign ${action.id} to (blank = unassign)`))?.trim();
+    const name = (await askInput(ctx, `Assign ${action.id} to (blank = unassign)`))?.trim();
     if (name === undefined) continue;
     try {
       const doc = assignTask(store, action.id, name === "" ? null : name);

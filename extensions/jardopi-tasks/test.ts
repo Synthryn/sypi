@@ -841,8 +841,10 @@ const FAKE_LIST_THEME: SelectListTheme = {
  * A ctx whose `ui.custom` resolves each queued value in turn (undefined once
  * the queue is empty, i.e. esc/cancel), so `/tasks`'s board loop is drivable
  * end-to-end. Board renders resolve a `BoardAction`; submenu pickers (edit
- * field, priority, status) resolve strings. `ui.input` stays bound to the
- * harness's input queue.
+ * field, priority, status) and the centered `askInput` text drill-ins
+ * (title/description/tags/assignee — all `runForm(..., "centered")`, which
+ * mounts over `ui.custom` too) resolve strings from the same queue, in the
+ * order their step fires.
  */
 function boardCtx(
   h: Harness,
@@ -908,20 +910,22 @@ describe("/tasks board", () => {
     const store = openStore(root);
     createTask(store, { title: "First task" });
 
-    // create: title via input, then the priority submenu resolves "high".
-    h.queueInput("A new task");
-    await h.commands.get("tasks")?.handler("", boardCtx(h, [{ kind: "create" }, "high"]));
+    // create: title via a centered `askInput`, then the priority submenu resolves "high".
+    await h.commands
+      .get("tasks")
+      ?.handler("", boardCtx(h, [{ kind: "create" }, "A new task", "high"]));
     expect(readTask(store, "T-002").meta.title).toBe("A new task");
     expect(readTask(store, "T-002").meta.priority).toBe("high");
 
     // create: "none" on the priority submenu leaves priority unset.
-    h.queueInput("No priority task");
-    await h.commands.get("tasks")?.handler("", boardCtx(h, [{ kind: "create" }, "none"]));
+    await h.commands
+      .get("tasks")
+      ?.handler("", boardCtx(h, [{ kind: "create" }, "No priority task", "none"]));
     expect(readTask(store, "T-003").meta.priority).toBeNull();
 
-    // create: esc on the priority submenu aborts the whole create.
-    h.queueInput("Aborted task");
-    await h.commands.get("tasks")?.handler("", boardCtx(h, [{ kind: "create" }]));
+    // create: esc on the priority submenu (queue exhausted after the title) aborts the
+    // whole create.
+    await h.commands.get("tasks")?.handler("", boardCtx(h, [{ kind: "create" }, "Aborted task"]));
     expect(listTasks(store).map((d) => d.meta.id)).toEqual(["T-001", "T-002", "T-003"]);
 
     // move: the status submenu resolves "done" — no free-text status.
@@ -930,12 +934,12 @@ describe("/tasks board", () => {
       ?.handler("", boardCtx(h, [{ kind: "move", id: "T-001" }, "done"]));
     expect(readTask(store, "T-001").meta.status).toBe("done");
 
-    h.queueInput("jarod");
-    await h.commands.get("tasks")?.handler("", boardCtx(h, [{ kind: "assign", id: "T-001" }]));
+    await h.commands
+      .get("tasks")
+      ?.handler("", boardCtx(h, [{ kind: "assign", id: "T-001" }, "jarod"]));
     expect(readTask(store, "T-001").meta.assignee).toBe("jarod");
 
-    h.queueInput("");
-    await h.commands.get("tasks")?.handler("", boardCtx(h, [{ kind: "assign", id: "T-001" }]));
+    await h.commands.get("tasks")?.handler("", boardCtx(h, [{ kind: "assign", id: "T-001" }, ""]));
     expect(readTask(store, "T-001").meta.assignee).toBeNull();
   });
 
@@ -949,27 +953,23 @@ describe("/tasks board", () => {
     const run = (actions: readonly (BoardAction | string | undefined)[]): Promise<void> | void =>
       h.commands.get("tasks")?.handler("", boardCtx(h, actions));
 
-    h.queueInput("Renamed title");
-    await run([edit, "title"]);
+    await run([edit, "title", "Renamed title"]);
     expect(readTask(store, "T-001").meta.title).toBe("Renamed title");
     expect(h.notifications.at(-1)?.message).toBe("T-001 title updated");
 
-    h.queueInput("Fresh description");
-    await run([edit, "description"]);
+    await run([edit, "description", "Fresh description"]);
     expect(readTask(store, "T-001").body).toBe("\nFresh description\n");
 
     await run([edit, "priority", "medium"]);
     expect(readTask(store, "T-001").meta.priority).toBe("medium");
 
-    h.queueInput(" cli , sync ,");
-    await run([edit, "tags"]);
+    await run([edit, "tags", " cli , sync ,"]);
     expect(readTask(store, "T-001").meta.tags).toEqual(["cli", "sync"]);
 
     await run([edit, "status", "doing"]);
     expect(readTask(store, "T-001").meta.status).toBe("doing");
 
-    h.queueInput("jarod");
-    await run([edit, "assignee"]);
+    await run([edit, "assignee", "jarod"]);
     expect(readTask(store, "T-001").meta.assignee).toBe("jarod");
   });
 
