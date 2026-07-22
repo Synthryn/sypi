@@ -3380,9 +3380,9 @@ describe("subagents /agents picker", () => {
       { value: "reviewer", label: "reviewer", description: "d" },
       { value: "quick", label: "quick", description: "d" },
     ];
-    const details = new Map<string, readonly string[]>([
-      ["reviewer", ["--sep--", "model REV", "source built-in"]],
-      ["quick", ["--sep--", "model QCK"]],
+    const details = new Map<string, (width: number) => string[]>([
+      ["reviewer", () => ["--sep--", "model REV", "source built-in"]],
+      ["quick", () => ["--sep--", "model QCK"]],
     ]);
     const picker = createAgentPicker(items, FAKE_LIST_THEME, () => {}, details);
     const first = picker.render(80);
@@ -3403,7 +3403,9 @@ describe("subagents /agents picker", () => {
 
   it("drops the inline hint when framed — the centered frame owns the footer (T-346)", () => {
     const items: SelectItem[] = [{ value: "reviewer", label: "reviewer", description: "d" }];
-    const details = new Map<string, readonly string[]>([["reviewer", ["--sep--", "model REV"]]]);
+    const details = new Map<string, (width: number) => string[]>([
+      ["reviewer", () => ["--sep--", "model REV"]],
+    ]);
     const picker = createAgentPicker(items, FAKE_LIST_THEME, () => {}, details, true);
     const lines = picker.render(80);
     // The settings block still renders inside the frame body...
