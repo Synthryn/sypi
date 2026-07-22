@@ -63,6 +63,7 @@ import {
   type PermDecision,
   type PermQuery,
 } from "./channel.ts";
+import { runForm } from "../../core/tui/form.ts";
 import { HANDOFF_INSTRUCTION, renderHandoff } from "./handoff.ts";
 import { autoQuestionChannel, type QuestionChannel } from "./question.ts";
 import {
@@ -1136,14 +1137,16 @@ export function createToolsToggle(
  * seed-sidecar anchor so a rewritten file is never reconciled away. Built where
  * `pi` + the live `ctx` are in scope (the `/agents` `e` action).
  */
-function buildToolsEditor(pi: ExtensionAPI, ctx: ExtensionContext): ToolsEditor {
+export function buildToolsEditor(pi: ExtensionAPI, ctx: ExtensionContext): ToolsEditor {
   const known = knownToolSet(pi);
   return {
     knownTools: known === undefined ? [...BUILTIN_TOOL_NAMES] : [...known].toSorted(),
     markEdited: markRosterFileEdited,
     pickTools: (options, checked, scope) =>
-      mountBoard<ToolsPickResult>(ctx, (done) =>
-        createToolsToggle(options, new Set(checked), scope, getSelectListTheme(), done),
+      mountBoard<ToolsPickResult>(
+        ctx,
+        (done) => createToolsToggle(options, new Set(checked), scope, getSelectListTheme(), done),
+        { height: "centered" },
       ),
   };
 }
@@ -2122,8 +2125,17 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
         }
         return;
       }
-      const task = await ctx.ui.input(`Background task for ${action.name}`);
-      if (task === undefined || task.trim() === "") return;
+      // Centered (runForm), matching the centered `/agents` board it drills in
+      // from — escape aborts cleanly (no spawn), same as an empty submission.
+      const form = await runForm(
+        ctx,
+        [{ kind: "input", key: "task", title: `Background task for ${action.name}` }],
+        undefined,
+        "centered",
+      );
+      if (form.aborted) return;
+      const task = form.values["task"] ?? "";
+      if (task.trim() === "") return;
       const result = await spawnAgent(action.name, task.trim(), ctx);
       if (typeof result === "string") ctx.ui.notify(result, "error");
       else ctx.ui.notify(`spawned ${result.id} (${result.name}) — background`, "info");

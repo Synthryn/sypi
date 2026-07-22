@@ -142,6 +142,7 @@ import extension, {
   applyPersonaReal,
   buildAgentRows,
   buildChildPrompt,
+  buildToolsEditor,
   catalogLine,
   childArgs,
   childEnv,
@@ -3267,6 +3268,36 @@ describe("editRole tools row", () => {
   });
 });
 
+describe("subagents buildToolsEditor", () => {
+  it("pickTools mounts the tools-toggle pane centered — a drill-in from the centered /agents editor", async () => {
+    const pi = {
+      getAllTools: (): Array<{ name: string }> => [{ name: "read" }, { name: "edit" }],
+    } as unknown as ExtensionAPI;
+    let capturedOptions: { overlay?: boolean } | undefined;
+    const ctx = {
+      ui: {
+        custom: (_factory: unknown, options?: unknown): Promise<unknown> => {
+          capturedOptions = options as { overlay?: boolean };
+          return Promise.resolve({ kind: "cancel" });
+        },
+      },
+    } as unknown as ExtensionContext;
+
+    const editor = buildToolsEditor(pi, ctx);
+    const result = await editor.pickTools(["read", "edit"], ["read"], {
+      roleId: "general",
+      profile: "personal",
+      editingBase: true,
+      canEditBase: false,
+    });
+
+    expect(result).toEqual({ kind: "cancel" });
+    // `overlay: true` is mountBoard's centered signature (vs `overlay: false`
+    // for the anchored default) — proves the pane mounts centered, not anchored.
+    expect(capturedOptions?.overlay).toBe(true);
+  });
+});
+
 describe("toolsToggleChrome", () => {
   it("names the profile scope and offers the base jump", () => {
     const { title, hint } = toolsToggleChrome({
@@ -3349,28 +3380,29 @@ const FAKE_LIST_THEME: SelectListTheme = {
 };
 
 /**
- * A ctx whose FIRST `ui.custom` resolves the picker action (the `/agents` board
- * result), so the dispatch is drivable end-to-end. Every later `ui.custom`
- * delegates to the harness `queueCustom` queue — the seam an editRole drill-in
- * (now centered `pickValue`/`runForm` over `ui.custom`) resolves through.
- * `ui.input` stays bound to the harness queue.
+ * A ctx whose `ui.custom` resolves a fixed picker action on its FIRST call (the
+ * `/agents` board mount), so the `/agents` dispatch is drivable end-to-end.
+ * Any LATER `ui.custom` — an editRole drill-in or the `b` action's centered
+ * `runForm` task input — falls through to the harness's own `custom` (driven by
+ * `h.queueCustom`), so a follow-on board's resolution is scriptable per test.
+ * `ui.input` / `ui.select` stay bound to the harness queues.
  */
 function pickerCtx(h: Harness, action: AgentAction | undefined): ExtensionContext {
   const base = h.ctx as unknown as Record<string, unknown>;
   const ui = base["ui"] as Record<string, unknown>;
-  const baseCustom = ui["custom"] as () => Promise<unknown>;
-  let first = true;
+  const passthroughCustom = ui["custom"] as (...args: unknown[]) => Promise<unknown>;
+  let firstCall = true;
   return {
     ...base,
     modelRegistry: { getAvailable: () => [], find: () => undefined },
     ui: {
       ...ui,
-      custom: async (): Promise<unknown> => {
-        if (first) {
-          first = false;
-          return action;
+      custom: (...args: unknown[]): Promise<unknown> => {
+        if (firstCall) {
+          firstCall = false;
+          return Promise.resolve(action);
         }
-        return baseCustom();
+        return passthroughCustom(...args);
       },
     },
   } as unknown as ExtensionContext;
@@ -3511,18 +3543,27 @@ describe("subagents /agents picker", () => {
     expect(applied).toEqual(["general"]);
   });
 
-  it("b: prompts for a task and spawns a background worktree child", async () => {
+  it("b: centered runForm task input spawns a background worktree child", async () => {
     const h = createHarness();
     registerSubagents(h.pi, testWiring());
-    h.queueInput("review the diff");
+    h.queueCustom("review the diff"); // centered runForm bg-task input
     await h.commands.get("agents")?.handler("", pickerCtx(h, { kind: "task", name: "reviewer" }));
     expect(h.statuses.get("subagents")).toBe(" 1 agent");
     expect(h.notifications.at(-1)?.message).toContain("background");
   });
 
-  it("b: an empty task cancels without spawning", async () => {
+  it("b: esc-cancel on the centered runForm task input spawns nothing", async () => {
     const h = createHarness();
     registerSubagents(h.pi, testWiring());
+    // no queued custom result — the harness resolves undefined, matching esc.
+    await h.commands.get("agents")?.handler("", pickerCtx(h, { kind: "task", name: "reviewer" }));
+    expect(h.statuses.get("subagents")).toBeUndefined();
+  });
+
+  it("b: an empty (non-aborted) task submission spawns nothing", async () => {
+    const h = createHarness();
+    registerSubagents(h.pi, testWiring());
+    h.queueCustom(""); // submitted empty — same no-spawn outcome as esc
     await h.commands.get("agents")?.handler("", pickerCtx(h, { kind: "task", name: "reviewer" }));
     expect(h.statuses.get("subagents")).toBeUndefined();
   });
