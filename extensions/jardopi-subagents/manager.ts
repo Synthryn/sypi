@@ -147,6 +147,11 @@ export class AgentManager {
   private readonly records = new Map<string, AgentRecord>();
   private readonly handles = new Map<string, AgentHandle>();
   private readonly cancelled = new Set<string>();
+  /** Every run that settled this session, oldest-first — the recent-history log
+   *  the monitor reads. Entries are the SAME record objects held in `records`, so
+   *  a merge/prune that drops the live record leaves its finished snapshot here
+   *  (result + status intact), keeping finished runs visible after they're cleared. */
+  private readonly historyLog: AgentRecord[] = [];
   /** Callbacks awaiting each id's settle (op:wait); fired once by `finish`. */
   private readonly settleWaiters = new Map<string, Array<(record: AgentRecord) => void>>();
   private ordinal = 0;
@@ -233,6 +238,10 @@ export class AgentManager {
       const first = handoff !== undefined ? summaryLine(handoff.summary) : summaryLine(result);
       if (first !== "") record.summary = first;
     }
+    // Log the settled run for the session's recent-history view — the same
+    // object reference, so it outlives a later merge/prune that drops the live
+    // record. Guard against a double-settle logging it twice.
+    if (!this.historyLog.includes(record)) this.historyLog.push(record);
     this.handles.delete(id);
     this.emit();
     // settle any op:wait waiters with the finished record (result now set).
@@ -437,6 +446,19 @@ export class AgentManager {
 
   status(id: string): AgentRecord | undefined {
     return this.records.get(id);
+  }
+
+  /** Every settled run this session (oldest-first) — the recent-history list.
+   *  Survives merge/prune, which drop only the live record, so the monitor can
+   *  still show what ran and reach its final result. */
+  history(): AgentRecord[] {
+    return [...this.historyLog];
+  }
+
+  /** A settled run by id from the history log — the fallback lookup for a record
+   *  the monitor still lists after a merge/prune cleared it from `records`. */
+  historyEntry(id: string): AgentRecord | undefined {
+    return this.historyLog.find((record) => record.id === id);
   }
 
   /**

@@ -2136,12 +2136,21 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
   // running one with `x`.
   // the live agent monitor opens on a keybind (alt+a), not a typed
   // command. Glance at the belowEditor widget, press alt+a to arrow through every
-  // agent this session (running AND finished) and read any one's full output in a
-  // scrollable pane (enter) — view-only, though `x` still aborts a runaway.
+  // agent this session (running AND finished — including runs a merge/prune
+  // already cleared, kept in the session history log) and read any one's full
+  // output in a scrollable pane (enter). `x` aborts a runaway; `m`/`p` merge or
+  // prune a finished isolated agent straight from the board.
   const openAgentMonitor = async (ctx: ExtensionContext): Promise<void> => {
     if (ctx.mode !== "tui" || !ctx.hasUI) return;
     const manager = managerFor(ctx);
-    const records = manager.list();
+    // Everything that ran this session, oldest-first: the live records (running
+    // + still-listed finished) unioned with the history log (finished runs that a
+    // merge/prune already cleared from the live set). Live wins on id so a row
+    // shows its freshest state. This is the recent-history list.
+    const byId = new Map<string, AgentRecord>();
+    for (const record of manager.history()) byId.set(record.id, record);
+    for (const record of manager.list()) byId.set(record.id, record);
+    const records = [...byId.values()].toSorted((a, b) => a.startedAt - b.startedAt);
     if (records.length === 0) {
       ctx.ui.notify("no subagents this session", "info");
       return;
@@ -2159,9 +2168,13 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
         boardWithSeparator(
           createDrilldown({
             records,
-            status: (id) => manager.status(id),
+            // Live record first, else the history-log snapshot — so a row a
+            // merge/prune cleared still resolves its detail + final result.
+            status: (id) => manager.status(id) ?? manager.historyEntry(id),
             now: () => Date.now(),
             cancel: (id) => manager.cancel(id),
+            merge: (id) => manager.merge(id),
+            prune: (id) => manager.prune(id),
             settings: (name) => summaries.get(name),
             fg: boundTheme(theme).fg,
             listTheme: getSelectListTheme(),
@@ -2175,7 +2188,8 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
     );
   };
   pi.registerShortcut("alt+a", {
-    description: "Subagent monitor: read any agent's output (↑↓ select · enter open · x abort)",
+    description:
+      "Subagent monitor: read output · merge/prune finished (↑↓ select · enter open · x abort · m merge · p prune)",
     handler: openAgentMonitor,
   });
 

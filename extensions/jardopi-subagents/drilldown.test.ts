@@ -210,6 +210,52 @@ describe("createDrilldown", () => {
     comp.dispose();
   });
 
+  it("keeps a finished run listed with a distinct done status", () => {
+    const { comp } = build([rec({ id: "a", name: "alpha", status: "done", result: "the answer" })]);
+    const lines = comp.render(200).map(untag);
+    expect(lines.join("\n")).toContain("alpha"); // still in the list
+    expect(lines.join("\n")).toContain("done"); // distinct settled status label
+    comp.dispose();
+  });
+
+  it("merges / prunes a finished agent from the board via the seams", async () => {
+    const merges: string[] = [];
+    const prunes: string[] = [];
+    const { comp } = build([rec({ id: "a", status: "done", isolated: true })], {
+      merge: async (id) => {
+        merges.push(id);
+        return { ok: true };
+      },
+      prune: async (id) => {
+        prunes.push(id);
+        return { ok: true };
+      },
+    });
+    comp.handleInput?.("m");
+    expect(merges).toEqual(["a"]);
+    await Promise.resolve();
+    expect(comp.render(200).map(untag).join("\n")).toContain("merged");
+    comp.handleInput?.("p");
+    expect(prunes).toEqual(["a"]);
+    await Promise.resolve();
+    expect(comp.render(200).map(untag).join("\n")).toContain("pruned");
+    comp.dispose();
+  });
+
+  it("never merges / prunes a running agent, and reports why", () => {
+    const merges: string[] = [];
+    const { comp } = build([rec({ id: "a", status: "running" })], {
+      merge: async (id) => {
+        merges.push(id);
+        return { ok: true };
+      },
+    });
+    comp.handleInput?.("m");
+    expect(merges).toEqual([]); // guarded off before the seam
+    expect(comp.render(200).map(untag).join("\n")).toContain("still running");
+    comp.dispose();
+  });
+
   it("aborts a running selection on x, but never a finished one", () => {
     const running = build([rec({ id: "a", status: "running" })]);
     running.comp.handleInput?.("x");
@@ -277,6 +323,32 @@ describe("AgentManager — abort + tail", () => {
     const r = await mgr.spawn(DEF, "t");
     feed?.([`${BULLET} read x`]);
     expect(mgr.status(r.id)?.tail).toEqual([`${BULLET} read x`]);
+  });
+
+  it("keeps a settled run in recent history after a prune clears the live record", async () => {
+    let settle: ((v: { ok: boolean; result?: string }) => void) | undefined;
+    const mgr = new AgentManager(
+      managerDeps({
+        launch: () => ({
+          wait: new Promise<{ ok: boolean; result?: string }>((res) => {
+            settle = res;
+          }),
+          cancel: () => {},
+        }),
+        pruneWorktree: async () => {},
+      }),
+    );
+    const r = await mgr.spawn(DEF, "t");
+    settle?.({ ok: true, result: "final answer" });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(mgr.status(r.id)?.status).toBe("done");
+    expect(mgr.history().map((h) => h.id)).toContain(r.id);
+
+    await mgr.prune(r.id);
+    expect(mgr.status(r.id)).toBeUndefined(); // gone from the live set
+    expect(mgr.history().map((h) => h.id)).toContain(r.id); // still in history
+    expect(mgr.historyEntry(r.id)?.result).toBe("final answer"); // result reachable
   });
 
   it("cancel kills the child, which then settles the agent as failed", async () => {
