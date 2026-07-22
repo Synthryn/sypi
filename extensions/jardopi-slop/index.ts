@@ -34,8 +34,8 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 import { getSelectListTheme } from "@earendil-works/pi-coding-agent";
 import type { Component } from "@earendil-works/pi-tui";
-import { boardWithSeparator, boundTheme, frameCard, linesComponent } from "../../core/index.ts";
-import type { BoardItem, SlopBoardResult } from "./board.ts";
+import { boundTheme, frameCard, linesComponent, mountBoard } from "../../core/index.ts";
+import type { BoardItem, SlopBoard, SlopBoardResult } from "./board.ts";
 import { createSlopBoard, renderSlopText } from "./board.ts";
 import { detectRepoFrontend, frontendGateOpen } from "./frontend.ts";
 import type { RuleDiagnostic } from "./rules.ts";
@@ -498,10 +498,17 @@ export function buildSlop(deps: SlopDeps): (pi: ExtensionAPI) => void {
           ctx.ui.notify(`slop: no items flagged (${report.scanned} files scanned)`, "info");
           return;
         }
-        const result = await ctx.ui.custom<SlopBoardResult>(
-          (_tui, _theme, _keybindings, done) =>
-            boardWithSeparator(createSlopBoard(items, getSelectListTheme(), done)),
-          { overlay: false },
+        // `board` is captured for the legend closure below: the frame can't
+        // see the board's live selection count on its own, so the legend
+        // reads it back off the mounted board (T-346).
+        let board: SlopBoard | undefined;
+        const result = await mountBoard<SlopBoardResult>(
+          ctx,
+          (done) => {
+            board = createSlopBoard(items, getSelectListTheme(), done, true);
+            return board;
+          },
+          { height: "centered", title: "slop", legend: () => [board?.currentHint() ?? ""] },
         );
         if (result !== undefined && result.items.length > 0) {
           await dispatchFix(pi, ctx, result.items);

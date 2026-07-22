@@ -15,8 +15,14 @@ import { randomUUID } from "node:crypto";
 import { basename } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { getSelectListTheme } from "@earendil-works/pi-coding-agent";
-import { boardWithSeparator } from "../../core/index.ts";
-import { buildReportBoardRows, createReportBoard, type ReportBoardAction } from "./board.ts";
+import { mountBoard } from "../../core/index.ts";
+import {
+  ARCHIVED_HINT,
+  buildReportBoardRows,
+  createReportBoard,
+  OPEN_HINT,
+  type ReportBoardAction,
+} from "./board.ts";
 import {
   appendReport,
   archivedReports,
@@ -151,19 +157,21 @@ export function registerReport(pi: ExtensionAPI, deps: ReportDeps): void {
           );
           return;
         }
-        // `overlay:false` places the board in place of
-        // the editor, like native `/model`, instead of a centered floating pane.
-        const action = await ctx.ui.custom<ReportBoardAction | undefined>(
-          (_tui, _theme, _keybindings, done) =>
-            boardWithSeparator(
-              createReportBoard(
-                buildReportBoardRows(rows, Date.now()),
-                getSelectListTheme(),
-                archivedView,
-                done,
-              ),
+        const action = await mountBoard<ReportBoardAction | undefined>(
+          ctx,
+          (done) =>
+            createReportBoard(
+              buildReportBoardRows(rows, Date.now()),
+              getSelectListTheme(),
+              archivedView,
+              done,
+              true,
             ),
-          { overlay: false },
+          {
+            height: "centered",
+            title: archivedView ? "reports (archived)" : "reports",
+            legend: () => [archivedView ? ARCHIVED_HINT : OPEN_HINT],
+          },
         );
         if (action === undefined) return;
         if (action.kind === "view") {

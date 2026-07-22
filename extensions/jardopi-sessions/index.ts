@@ -43,7 +43,7 @@ import type {
 import { getSelectListTheme } from "@earendil-works/pi-coding-agent";
 import type { Component, SelectItem, SelectListTheme } from "@earendil-works/pi-tui";
 import { SelectList } from "@earendil-works/pi-tui";
-import { boardWithSeparator, clampLines, isStaleContextError } from "../../core/index.ts";
+import { clampLines, isStaleContextError, mountBoard } from "../../core/index.ts";
 
 /** A one-line summary of a past session — enough to browse and resume it. */
 export interface SessionSummary {
@@ -212,18 +212,24 @@ export function buildHistoryRows(sessions: readonly SessionSummary[]): SelectIte
  * The `/history` board: a `SelectList` of past sessions. Enter resolves the
  * highlighted row's path (→ resume); Esc resolves `undefined` (→ dismiss, no
  * resume) — Convention A (`boardOnEnterStandard`).
+ *
+ * `framed` (T-346, centered-overlay boards): the frame draws the key legend
+ * on its own bottom rule, so the inner picker must not repeat `HISTORY_HINT`.
+ * Anchored mounts leave it `false` and keep the inline hint.
  */
 export function createHistoryPicker(
   rows: SelectItem[],
   listTheme: SelectListTheme,
   done: (path: string | undefined) => void,
+  framed: boolean = false,
 ): Component {
   const list = new SelectList(rows, HISTORY_MAX_VISIBLE, listTheme);
   list.onSelect = (item): void => done(item.value);
   list.onCancel = (): void => done(undefined);
   return {
     render(width: number): string[] {
-      return clampLines([...list.render(width), HISTORY_HINT], width);
+      const lines = framed ? [...list.render(width)] : [...list.render(width), HISTORY_HINT];
+      return clampLines(lines, width);
     },
     handleInput(data: string): void {
       list.handleInput(data);
@@ -260,12 +266,10 @@ export function registerSessionsCommand(pi: ExtensionAPI, deps: Partial<Sessions
         return;
       }
       const rows = buildHistoryRows(sessions);
-      // overlay:false anchors the board in place of the editor, like native
-      // /model, instead of a centered floating pane.
-      const path = await ctx.ui.custom<string | undefined>(
-        (_tui, _theme, _keybindings, done) =>
-          boardWithSeparator(createHistoryPicker(rows, getSelectListTheme(), done)),
-        { overlay: false },
+      const path = await mountBoard<string | undefined>(
+        ctx,
+        (done) => createHistoryPicker(rows, getSelectListTheme(), done, true),
+        { height: "centered", title: "history", legend: () => [HISTORY_HINT] },
       );
       if (path === undefined) return;
       await resume(ctx, path);

@@ -18,15 +18,20 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { getSelectListTheme } from "@earendil-works/pi-coding-agent";
 import {
   activeProfile,
-  boardWithSeparator,
   cheapQuery,
   memoryAutoCaptureEnabled,
   memoryDreamEnabled,
+  mountBoard,
   projectSlug,
   readProfile,
   stateDir,
 } from "../../core/index.ts";
-import { buildMemoryBoardRows, createMemoryBoard, type MemoryBoardAction } from "./board.ts";
+import {
+  BOARD_HINT,
+  buildMemoryBoardRows,
+  createMemoryBoard,
+  type MemoryBoardAction,
+} from "./board.ts";
 import {
   captureSession,
   type CaptureOptions,
@@ -660,14 +665,14 @@ export function registerMemory(
         ctx.ui.notify(trimmed === "" ? "no memories" : "no matching notes", "info");
         return;
       }
-      // `overlay:false` places the board in place of the
-      // editor, like native `/model`, instead of a centered floating pane.
-      const action = await ctx.ui.custom<MemoryBoardAction | undefined>(
-        (_tui, _theme, _keybindings, done) =>
-          boardWithSeparator(
-            createMemoryBoard(buildMemoryBoardRows(rows), getSelectListTheme(), done),
-          ),
-        { overlay: false },
+      const action = await mountBoard<MemoryBoardAction | undefined>(
+        ctx,
+        (done) => createMemoryBoard(buildMemoryBoardRows(rows), getSelectListTheme(), done, true),
+        {
+          height: "centered",
+          title: trimmed === "" ? "memory" : `memory: ${trimmed}`,
+          legend: () => [BOARD_HINT],
+        },
       );
       if (action === undefined) return;
       if (action.kind === "view") {

@@ -1,8 +1,8 @@
 /**
  * jardopi-slop/board — the `/slop` Convention-A board (L10 clause 6).
  *
- * An anchored `SelectList` mounted in place of the editor (`overlay:false`,
- * like native `/model`), listing the flagged items: row = `file:line`, subtitle
+ * A `SelectList` mounted as a centered floating card (`mountBoard`,
+ * `height: "centered"`), listing the flagged items: row = `file:line`, subtitle
  * = rule name + the first line of its fix. Space toggles a row's `[x]`
  * selection, `a` selects/clears all; Enter with a selection dispatches those
  * items for fixing (the caller wires the ask-each-time flow), while Enter on an
@@ -83,18 +83,33 @@ export function renderSlopDetail(item: BoardItem): string[] {
   return lines;
 }
 
+/** The board's returned component, plus a live hint readout for a centered frame's legend. */
+export type SlopBoard = Component & {
+  handleInput(data: string): void;
+  /** Current key hint, including the live "N selected" count — for a
+   * centered board's frame legend (T-346), which can't see the board's
+   * internal state on its own. */
+  currentHint(): string;
+};
+
 /**
  * The board component. Space toggles the hovered row's selection, `a`
  * selects/clears all; Enter dispatches the selected items (or, with none
  * selected, drills into the hovered item's detail). Esc dismisses. Selection
  * markers live in the row labels, so a toggle rebuilds the `SelectList` while
  * preserving the hovered index.
+ *
+ * `framed` (T-346, centered-overlay boards): the frame draws the key legend
+ * on its own bottom rule (reading `currentHint()`), so the inner board must
+ * not repeat it inline. Anchored mounts leave it `false` and keep the list's
+ * own inline footer.
  */
 export function createSlopBoard(
   items: readonly BoardItem[],
   listTheme: SelectListTheme,
   done: (result: SlopBoardResult) => void,
-): Component & { handleInput(data: string): void } {
+  framed: boolean = false,
+): SlopBoard {
   const selected = new Set<string>();
   let mode: "list" | "detail" = "list";
   let hover = 0;
@@ -129,6 +144,8 @@ export function createSlopBoard(
     list = buildList();
     list.invalidate();
   };
+  const hint = (): string =>
+    selected.size > 0 ? `${SLOP_BOARD_HINT} · ${selected.size} selected` : SLOP_BOARD_HINT;
 
   return {
     render(width: number): string[] {
@@ -136,9 +153,11 @@ export function createSlopBoard(
       if (mode === "detail" && item !== undefined) {
         return clampLines(renderSlopDetail(item), width);
       }
-      const footer =
-        selected.size > 0 ? `${SLOP_BOARD_HINT} · ${selected.size} selected` : SLOP_BOARD_HINT;
-      return clampLines([...list.render(width), footer], width);
+      const lines = framed ? [...list.render(width)] : [...list.render(width), hint()];
+      return clampLines(lines, width);
+    },
+    currentHint(): string {
+      return hint();
     },
     handleInput(data: string): void {
       if (mode === "detail") {

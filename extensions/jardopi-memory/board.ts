@@ -55,11 +55,16 @@ export function buildMemoryBoardRows(rows: readonly MemoryBoardRow[]): SelectIte
  * The board component: a `SelectList` (Enter → `view`, Esc → cancel) wrapped
  * so `f` on the hovered row resolves `forget` instead — every other key
  * (arrows, enter, esc) delegates to the list. A key-hint footer trails the rows.
+ *
+ * `framed` (T-346, centered-overlay boards): the frame draws the key legend
+ * on its own bottom rule, so the inner board must not repeat `BOARD_HINT`.
+ * Anchored mounts leave it `false` and keep the inline hint.
  */
 export function createMemoryBoard(
   items: SelectItem[],
   listTheme: SelectListTheme,
   done: (result: MemoryBoardAction | undefined) => void,
+  framed: boolean = false,
 ): Component {
   const list = new SelectList(items, BOARD_MAX_VISIBLE, listTheme, BOARD_LAYOUT);
   list.onSelect = (item): void => {
@@ -70,7 +75,8 @@ export function createMemoryBoard(
   };
   return {
     render(width: number): string[] {
-      return clampLines([...list.render(width), BOARD_HINT], width);
+      const lines = framed ? [...list.render(width)] : [...list.render(width), BOARD_HINT];
+      return clampLines(lines, width);
     },
     handleInput(data: string): void {
       if (data === "f") {
