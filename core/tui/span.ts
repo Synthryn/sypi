@@ -28,6 +28,28 @@ export type ThemeBg = Parameters<Theme["bg"]>[0];
 /** Arm a background role behind already-painted `text` (`theme.bg`, or a test double). */
 export type Bg = (role: ThemeBg, text: string) => string;
 
+/** Theme paint/weight functions, safe to call BARE (unbound from the theme). */
+export interface BoundTheme {
+  readonly fg: Fg;
+  readonly bg: Bg;
+  readonly bold: (text: string) => string;
+}
+
+/**
+ * Extract a theme's paint/weight functions as standalone callables. `theme.fg`
+ * et al. are METHODS that read `this` — a core component calls them bare (e.g.
+ * `renderSpans(text, fg)` → `fg(role, text)`), which would lose `this` and crash
+ * on `this.fgColors`. Always pass `boundTheme(theme).fg` (never `theme.fg`) into
+ * a core/tui component. The only correct extraction seam.
+ */
+export function boundTheme(theme: Theme): BoundTheme {
+  return {
+    fg: (color, text) => theme.fg(color, text),
+    bg: (role, text) => theme.bg(role, text),
+    bold: (text) => theme.bold(text),
+  };
+}
+
 /** A styled-text tree: plain leaves, arrays concatenate, spans set a role. */
 export type StyledText = string | StyledSpan | readonly StyledText[];
 

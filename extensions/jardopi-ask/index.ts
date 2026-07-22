@@ -23,6 +23,7 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 import {
   boardWithSeparator,
+  boundTheme,
   clampLines,
   FRAME_GLYPHS,
   frameCard,
@@ -770,7 +771,15 @@ function runBoard(
         finish({ cancelled: true });
       };
       signal?.addEventListener("abort", onAbort);
-      const component = buildAskComponent(questions, () => tui.requestRender(), theme, finish);
+      // Bind the theme's methods before handing them to core components: a core
+      // component calls `fg(role, text)` BARE (e.g. renderSpans inside Tabs), so
+      // an unbound `theme.fg` would lose `this` and crash on `this.fgColors`.
+      const component = buildAskComponent(
+        questions,
+        () => tui.requestRender(),
+        boundTheme(theme),
+        finish,
+      );
       const board: AskComponent & { dispose(): void } = {
         ...component,
         dispose: (): void => {
