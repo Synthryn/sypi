@@ -1,9 +1,8 @@
 /**
  * jardopi-effort — the thinking-level (“effort”) domain.
  *
- * `/effort` (no args) opens a picker anchored like native `/model`
- * (`ctx.ui.custom({overlay:false})` renders in place of the editor, same as
- * Pi's builtin selectors — not a centered floating pane): every thinking
+ * `/effort` (no args) opens a centered floating picker (`mountBoard`,
+ * `height: "centered"`) over the undisturbed transcript: every thinking
  * level the current model supports, the CURRENT level
  * preselected and the profile DEFAULT marked `(default)`; Esc cancels.
  * `/effort <level>` is a fast-path direct set (with argument completions).
@@ -29,8 +28,8 @@ import type {
 import { SelectList } from "@earendil-works/pi-tui";
 import {
   activeProfile,
-  boardWithSeparator,
   jardopiHome,
+  mountBoard,
   onProfileChange,
   readJsonState,
   readProfile,
@@ -316,15 +315,10 @@ export default function (pi: ExtensionAPI): void {
         effortFor(profile),
         supportedLevels(ctx.model),
       );
-      // `overlay:false` renders in place of the editor — the same
-      // `showSelector` path native `/model` uses — instead of a centered
-      // floating pane. See docs/extensions-map.md "Picker UI convention".
-      const chosen = await ctx.ui.custom<string | undefined>(
-        (_tui, _theme, _keybindings, done) =>
-          boardWithSeparator(
-            createEffortPicker(menu.items, menu.activeIndex, getSelectListTheme(), done),
-          ),
-        { overlay: false },
+      const chosen = await mountBoard<string | undefined>(
+        ctx,
+        (done) => createEffortPicker(menu.items, menu.activeIndex, getSelectListTheme(), done),
+        { height: "centered", title: "effort", legend: () => ["↑↓ move · enter pick · esc close"] },
       );
       if (chosen !== undefined && chosen !== "" && isThinkingLevel(chosen)) {
         applyEffort(pi, profile, chosen, ctx);
