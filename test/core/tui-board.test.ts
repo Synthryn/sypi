@@ -153,6 +153,74 @@ describe("core/tui/board mountBoard", () => {
     expect(result).toBe("picked");
     expect(received).toBe("go");
   });
+
+  it("forwards the host tui.requestRender to build's host arg (T-349)", async () => {
+    let rendered = 0;
+    const tui = {
+      requestRender: (): void => {
+        rendered += 1;
+      },
+    };
+    const ctx = {
+      ui: {
+        custom: (
+          factory: (
+            tui: { requestRender: () => void },
+            theme: undefined,
+            keybindings: undefined,
+            done: (result: string) => void,
+          ) => Component,
+          _options: { overlay?: boolean },
+        ): Promise<string> =>
+          new Promise((resolve) => {
+            const component = factory(tui, undefined, undefined, resolve);
+            component.handleInput?.("go");
+          }),
+      },
+    } as unknown as Pick<ExtensionContext, "ui">;
+
+    const result = await mountBoard<string>(ctx, (done, host) => ({
+      render: (): string[] => ["x"],
+      invalidate: (): void => {},
+      handleInput: (): void => {
+        host.requestRender(); // async-rerender seam: forwards to the host tui
+        done("ok");
+      },
+    }));
+    expect(result).toBe("ok");
+    expect(rendered).toBe(1);
+  });
+
+  it("host.requestRender is a no-op (never throws) when the host lacks it — drift-safe", async () => {
+    const ctx = {
+      ui: {
+        custom: (
+          factory: (
+            tui: undefined,
+            theme: undefined,
+            keybindings: undefined,
+            done: (result: string) => void,
+          ) => Component,
+          _options: { overlay?: boolean },
+        ): Promise<string> =>
+          new Promise((resolve) => {
+            // A host that does not expose requestRender (older Pi): tui is undefined.
+            const component = factory(undefined, undefined, undefined, resolve);
+            component.handleInput?.("go");
+          }),
+      },
+    } as unknown as Pick<ExtensionContext, "ui">;
+
+    const result = await mountBoard<string>(ctx, (done, host) => ({
+      render: (): string[] => ["x"],
+      invalidate: (): void => {},
+      handleInput: (): void => {
+        host.requestRender(); // must not throw
+        done("ok");
+      },
+    }));
+    expect(result).toBe("ok");
+  });
 });
 
 describe("core/tui/board centered overlay (T-346)", () => {
