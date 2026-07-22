@@ -26,11 +26,12 @@ import type { AgentDef } from "./agentdefs.ts";
 import type { AgentRecord, AgentStatus } from "./manager.ts";
 
 /**
- * `progressList` / `keyValue` are width-parametric, but the widget rows and the
- * settings pane are single-line surfaces the CALLER width-clamps (`clampLines`
- * with the live terminal width). Collapse stays disabled, so the primitive's
- * output is width-invariant; a wide nominal width keeps a value from wrapping
- * before that real clamp.
+ * `progressList` is width-parametric, but the widget rows are single-line
+ * surfaces the CALLER width-clamps (`clampLines` with the live terminal width).
+ * Collapse stays disabled, so the primitive's output is width-invariant; a wide
+ * nominal width keeps a value from wrapping before that real clamp. (The `/agents`
+ * settings pane, by contrast, is rendered at its true frame width so long values
+ * wrap — see `renderAgentSettings`.)
  */
 const NOMINAL_WIDTH = 4_096;
 
@@ -55,10 +56,16 @@ export interface AgentSettingsInput {
   /** Declared tools absent from the live registry ∪ builtins; empty when the
    *  known set is unreadable (the existence check is then skipped, never guessed). */
   unknownTools: readonly string[];
-  /** The def's `provider/model` ref, "" when it inherits the session model. */
+  /** The def's `provider/model` ref (what it ASKS for), "" when it inherits the session model. */
   modelRef: string;
-  /** Model resolution word: "ready" | "no auth" | "unresolved" | "alias" | "". */
-  modelStatus: string;
+  /**
+   * What the def will ACTUALLY run as, resolved against what's authed + any quota
+   * cooldowns (same seam a real spawn uses): "" when it runs exactly as requested
+   * (ready); a `provider/model` ref (with " · effort <x>" when a fallback decayed
+   * the effort) when auth/quota degrade it to a different model; or
+   * "no authed provider" when nothing in its chain is available.
+   */
+  effective: string;
 }
 
 /** Tool names shown in full before the remainder collapses to a `+N` tally. */
@@ -75,19 +82,35 @@ export function formatToolList(tools: readonly string[]): string {
   return extra > 0 ? `${shown} +${extra}` : shown;
 }
 
-/** The `model` row's value: the ref plus its resolution word, or `(inherit)`. */
+/**
+ * The `model` row's value, phrased so the reader knows what it will REALLY run
+ * as: `(inherit)` with no ref; `<ref> · ready` when it runs exactly as requested;
+ * `<ref> → <effective>` when auth/quota degrade it to a different model (or
+ * `<ref> → no authed provider` when nothing is available). Never a bare status
+ * word.
+ */
 function modelValue(input: AgentSettingsInput): string {
   if (input.modelRef === "") return "(inherit)";
-  return input.modelStatus === "" ? input.modelRef : `${input.modelRef} · ${input.modelStatus}`;
+  return input.effective === ""
+    ? `${input.modelRef} · ready`
+    : `${input.modelRef} → ${input.effective}`;
 }
 
 /**
- * The four-line per-agent settings block for the `/agents` board detail pane —
- * model, tools, effort, prompt source — built on the shared `keyValue` pane so
- * the labels align to one column. Pure + an injected `fg`, so it tests via a
- * marker fn without a real Theme; the caller adds any separator/width-clamp.
+ * The per-agent settings block for the `/agents` board detail pane — model,
+ * tools, effort, prompt source — built on the shared `keyValue` pane so the
+ * labels align to one column and long values (a big tools list, a `wants →
+ * effective` model line) WRAP onto continuation lines within `width` instead of
+ * being clipped. Rendered at the frame's true inner width by the board; the
+ * default keeps back-compat callers single-line. Pure + an injected `fg`, so it
+ * tests via a marker fn without a real Theme.
  */
-export function renderAgentSettings(def: AgentDef, input: AgentSettingsInput, fg: Fg): string[] {
+export function renderAgentSettings(
+  def: AgentDef,
+  input: AgentSettingsInput,
+  fg: Fg,
+  width: number = NOMINAL_WIDTH,
+): string[] {
   const tools =
     input.unknownTools.length === 0
       ? formatToolList(input.tools)
@@ -98,7 +121,7 @@ export function renderAgentSettings(def: AgentDef, input: AgentSettingsInput, fg
     { label: span("dim", "effort"), value: span("dim", def.effort ?? "(default)") },
     { label: span("dim", "source"), value: span("dim", input.source) },
   ];
-  return keyValue(rows, fg, { gap: SETTINGS_GAP })(NOMINAL_WIDTH);
+  return keyValue(rows, fg, { gap: SETTINGS_GAP })(width);
 }
 
 /**
@@ -107,7 +130,12 @@ export function renderAgentSettings(def: AgentDef, input: AgentSettingsInput, fg
  * monitor wraps it in its own dim token.
  */
 export function agentSettingsSummary(def: AgentDef, input: AgentSettingsInput): string {
-  const model = input.modelRef === "" ? "model (inherit)" : `model ${input.modelRef}`;
+  const model =
+    input.modelRef === ""
+      ? "model (inherit)"
+      : input.effective === ""
+        ? `model ${input.modelRef}`
+        : `model ${input.modelRef} → ${input.effective}`;
   return [
     model,
     `effort ${def.effort ?? "default"}`,

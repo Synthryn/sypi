@@ -48,6 +48,7 @@ import {
   CAVEMAN_ULTRA,
   clampLines,
   DEFAULT_PROFILE,
+  type LineBuilder,
   listProfiles,
   mountBoard,
   projectDir,
@@ -921,25 +922,44 @@ export function agentSource(cwd: string, name: string): AgentSource {
 }
 
 /**
- * Resolve a def's `provider/model` ref against the live registry to a settings
- * status word: "" when it inherits (no ref), "alias" for a bare build-time alias
- * (no provider prefix), else "ready" (found + authed), "no auth" (found,
- * unauthed), or "unresolved" (not in the registry).
+ * What a def will ACTUALLY run as, resolved through the very seam a real spawn
+ * uses (`resolveSpawnDef`: alias resolution + provider-auth walk + quota
+ * cooldowns + Claude-collapse + OpenRouter backstop) — NOT a bare
+ * `registry.find`, which misses jardopi's short alias refs (`anthropic/
+ * claude-sonnet-5`) and reads "unresolved" for every agent. Returns "" when it
+ * runs exactly as its requested ref (ready), the effective `provider/model`
+ * (with " · effort <x>" when a fallback decayed the effort) when it degrades, or
+ * "no authed provider" when nothing in the chain is available. Never throws — a
+ * resolution error degrades to the plain "no authed provider" note.
  */
-function modelStatusFor(registry: ExtensionContext["modelRegistry"], ref: string): string {
-  if (ref === "") return "";
-  const slash = ref.indexOf("/");
-  if (slash <= 0) return "alias";
-  const model = registry.find(ref.slice(0, slash), ref.slice(slash + 1));
-  if (model === undefined) return "unresolved";
-  return registry.hasConfiguredAuth(model) ? "ready" : "no auth";
+function effectiveModelFor(ctx: ExtensionContext, def: AgentDef): string {
+  if (def.model === undefined || def.model === "") return "";
+  let resolved: AgentDef | string;
+  try {
+    resolved = resolveSpawnDef(def, {
+      auth: readAuthMap(),
+      routing: activeRouting(ctx.cwd),
+      sessionProvider: ctx.model?.provider ?? "",
+      quirks,
+      cooldowns,
+    });
+  } catch {
+    return "no authed provider";
+  }
+  if (typeof resolved === "string") return "no authed provider";
+  const ref = resolved.model ?? "";
+  if (ref === "" || ref === def.model) return "";
+  return resolved.effort !== undefined && resolved.effort !== def.effort
+    ? `${ref} · effort ${resolved.effort}`
+    : ref;
 }
 
 /**
  * Resolve one def's settings inputs from the live seams — the effective tool
  * allowlist for the active profile (`allowedToolsFor`), any tools absent from
- * the live registry ∪ builtins (`getAllTools`), the prompt source, and the
- * model's registry status — feeding the pure `renderAgentSettings` renderer.
+ * the live registry ∪ builtins (`getAllTools`), the prompt source, and what the
+ * model will REALLY run as given auth/quota (`effectiveModelFor`) — feeding the
+ * pure `renderAgentSettings` renderer.
  */
 function settingsInputFor(
   pi: ExtensionAPI,
@@ -953,7 +973,7 @@ function settingsInputFor(
     tools,
     unknownTools: known === undefined ? [] : tools.filter((tool) => !known.has(tool)),
     modelRef: def.model ?? "",
-    modelStatus: modelStatusFor(ctx.modelRegistry, def.model ?? ""),
+    effective: effectiveModelFor(ctx, def),
   };
 }
 
@@ -983,12 +1003,16 @@ export function buildAgentRows(cwd: string, active: string = DEFAULT_AGENT): Sel
  * `framed` (T-346) drops that trailing hint: the centered-overlay frame draws
  * the legend on its own bottom rule as the footer, so the inner picker must not
  * repeat it. Anchored mounts leave it `false` and keep the inline hint.
+ *
+ * `details` are width-aware BUILDERS (not pre-rendered lines): the hovered row's
+ * block is rendered at the picker's true render width, so long settings values
+ * wrap to fit the frame instead of being clipped by the final `clampLines`.
  */
 export function createAgentPicker(
   items: SelectItem[],
   listTheme: SelectListTheme,
   done: (result: AgentAction | undefined) => void,
-  details?: ReadonlyMap<string, readonly string[]>,
+  details?: ReadonlyMap<string, LineBuilder>,
   framed: boolean = false,
 ): Component {
   const list = new SelectList(items, PICKER_MAX_VISIBLE, listTheme, PICKER_LAYOUT);
@@ -1002,8 +1026,11 @@ export function createAgentPicker(
     render(width: number): string[] {
       const lines = [...list.render(width)];
       const selected = list.getSelectedItem();
-      const block = selected === null ? undefined : details?.get(selected.value);
-      if (block !== undefined && block.length > 0) lines.push(...block);
+      const build = selected === null ? undefined : details?.get(selected.value);
+      if (build !== undefined) {
+        const block = build(width);
+        if (block.length > 0) lines.push(...block);
+      }
       if (!framed) lines.push(PICKER_HINT);
       return clampLines(lines, width);
     },
@@ -2064,14 +2091,17 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
         (done) => {
           const defs = loadAllDefs(ctx.cwd);
           const fg: Fg = boundTheme(ctx.ui.theme).fg;
-          const sep = fg("dim", rule()(SETTINGS_SEP_WIDTH)[0] ?? "");
-          const details = new Map<string, readonly string[]>();
+          const details = new Map<string, LineBuilder>();
           for (const row of rows) {
             const def = defs.get(row.value);
             if (def === undefined) continue;
-            details.set(row.value, [
-              sep,
-              ...renderAgentSettings(def, settingsInputFor(pi, ctx, def), fg),
+            const input = settingsInputFor(pi, ctx, def);
+            // A width-aware builder: the separator rule and the settings pane both
+            // lay out to the frame's true inner width, so long values wrap in place
+            // rather than being clipped by the outer clampLines.
+            details.set(row.value, (w) => [
+              fg("dim", rule()(Math.min(SETTINGS_SEP_WIDTH, w))[0] ?? ""),
+              ...renderAgentSettings(def, input, fg, w),
             ]);
           }
           return createAgentPicker(rows, getSelectListTheme(), done, details, true);

@@ -254,7 +254,7 @@ const settingsInput = (over: Partial<AgentSettingsInput> = {}): AgentSettingsInp
   tools: ["read", "grep", "edit"],
   unknownTools: [],
   modelRef: "anthropic/claude-sonnet-5",
-  modelStatus: "ready",
+  effective: "",
   ...over,
 });
 
@@ -284,13 +284,46 @@ describe("renderAgentSettings", () => {
   });
 
   it("shows (inherit) with no ref and (default) with no effort", () => {
-    const lines = renderAgentSettings(
-      def(),
-      settingsInput({ modelRef: "", modelStatus: "" }),
-      fg,
-    ).map(untag);
+    const lines = renderAgentSettings(def(), settingsInput({ modelRef: "" }), fg).map(untag);
     expect(lines[0]).toBe("model  (inherit)");
     expect(lines[2]).toBe("effort (default)");
+  });
+
+  it("shows wants → effective when auth/quota degrade the model", () => {
+    const lines = renderAgentSettings(
+      def(),
+      settingsInput({ effective: "openrouter/deepseek-v4-flash" }),
+      fg,
+    ).map(untag);
+    expect(lines[0]).toBe("model  anthropic/claude-sonnet-5 → openrouter/deepseek-v4-flash");
+  });
+
+  it("names 'no authed provider' plainly, never a bare status word", () => {
+    const lines = renderAgentSettings(
+      def(),
+      settingsInput({ effective: "no authed provider" }),
+      fg,
+    ).map(untag);
+    expect(lines[0]).toBe("model  anthropic/claude-sonnet-5 → no authed provider");
+  });
+
+  it("wraps a long model line onto continuation lines instead of clipping it", () => {
+    const lines = renderAgentSettings(
+      def(),
+      settingsInput({ effective: "openrouter/deepseek-v4-flash · effort medium" }),
+      fg,
+      40,
+    ).map(untag);
+    // The value wraps at word boundaries within the 40-col width; collapse the
+    // wrap whitespace back to single spaces and the full wants → effective text
+    // survives verbatim — nothing clipped, no ellipsis.
+    const flat = lines.join(" ").replace(/\s+/g, " ").trim();
+    expect(flat).toBe(
+      "model anthropic/claude-sonnet-5 → openrouter/deepseek-v4-flash · effort medium tools read, grep, edit effort (default) source built-in",
+    );
+    expect(lines.length).toBeGreaterThan(4); // the model value took extra rows
+    expect(lines.every((l) => l.length <= 40)).toBe(true);
+    expect(lines.some((l) => l.includes("…"))).toBe(false);
   });
 
   it("flags tools missing from the live registry", () => {
@@ -320,5 +353,16 @@ describe("agentSettingsSummary", () => {
     expect(
       agentSettingsSummary(def(), settingsInput({ modelRef: "", tools: [], source: "user" })),
     ).toBe("model (inherit) · effort default · 0 tools · user");
+  });
+
+  it("shows wants → effective when the model degrades", () => {
+    expect(
+      agentSettingsSummary(
+        def({ effort: "high" }),
+        settingsInput({ effective: "no authed provider" }),
+      ),
+    ).toBe(
+      "model anthropic/claude-sonnet-5 → no authed provider · effort high · 3 tools · built-in",
+    );
   });
 });
