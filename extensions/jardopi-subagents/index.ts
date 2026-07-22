@@ -1802,46 +1802,46 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
     liveCtx = ctx;
     activeAgent = DEFAULT_AGENT;
     explicitBecome = false;
-    widgetPrefs = readWidgetPrefs(activeProfile(ctx.cwd), (message) =>
-      ctx.ui.notify(message, "warning"),
-    );
+    // Resolve the active profile ONCE per session_start (was 4× fs re-reads) and
+    // thread the value through the widget prefs + the deferred diagnostics below
+    // (T-355 perf; each read within a session yields the same profile anyway).
+    const profile = activeProfile(ctx.cwd);
+    widgetPrefs = readWidgetPrefs(profile, (message) => ctx.ui.notify(message, "warning"));
     if (ctx.mode === "tui") mountWidget(ctx);
-    for (const notice of seedRoster()) ctx.ui.notify(notice, "warning");
-    for (const diagnostic of wiring.diagnostics?.(ctx.cwd) ?? []) {
-      ctx.ui.notify(
-        `subagents: skipped malformed agent def ${diagnostic.file} — ${diagnostic.reason}`,
-        "warning",
-      );
-    }
-    const knownTools = knownToolSet(pi);
-    // `base` is exempt in the linter itself; DEFAULT_PROFILE + the active one are
-    // always valid even before their profile file exists on disk.
-    const knownProfiles = new Set<string>([
-      DEFAULT_PROFILE,
-      activeProfile(ctx.cwd),
-      ...listProfiles(),
-    ]);
-    // Tool names are validated only for the ACTIVE profile's resolved list —
-    // other profiles' lists reference tools their own extension gate loads.
-    for (const [name, def] of wiring.loadDefs(ctx.cwd)) {
-      for (const issue of lintAgentDef(
-        `${name}.md`,
-        def,
-        knownTools,
-        knownProfiles,
-        activeProfile(ctx.cwd),
-      )) {
-        ctx.ui.notify(issue, "warning");
+    // Defer the write-if-absent roster seeding + its validation diagnostics a
+    // tick past first paint (T-355): the widget above is all the first frame
+    // needs; seeding is idempotent and the malformed-def / lint / role-override
+    // checks only surface warnings, none of it gates the first turn. seedRoster
+    // runs first so the subsequent loadDefs sees the seeded files — original
+    // ordering preserved, only its timing moves a tick later.
+    setTimeout(() => {
+      for (const notice of seedRoster()) ctx.ui.notify(notice, "warning");
+      for (const diagnostic of wiring.diagnostics?.(ctx.cwd) ?? []) {
+        ctx.ui.notify(
+          `subagents: skipped malformed agent def ${diagnostic.file} — ${diagnostic.reason}`,
+          "warning",
+        );
       }
-    }
-    // validate the profile.subagents per-role overrides once — a dead
-    // role key or an unavailable/deauthed model warns and falls back to the
-    // role's `.md` default (never crashes the roster).
-    resolveRoleOverrides(activeProfile(ctx.cwd), {
-      auth: readAuthMap(),
-      now: Date.now(),
-      onBadKey: (message) => ctx.ui.notify(message, "warning"),
-    });
+      const knownTools = knownToolSet(pi);
+      // `base` is exempt in the linter itself; DEFAULT_PROFILE + the active one are
+      // always valid even before their profile file exists on disk.
+      const knownProfiles = new Set<string>([DEFAULT_PROFILE, profile, ...listProfiles()]);
+      // Tool names are validated only for the ACTIVE profile's resolved list —
+      // other profiles' lists reference tools their own extension gate loads.
+      for (const [name, def] of wiring.loadDefs(ctx.cwd)) {
+        for (const issue of lintAgentDef(`${name}.md`, def, knownTools, knownProfiles, profile)) {
+          ctx.ui.notify(issue, "warning");
+        }
+      }
+      // validate the profile.subagents per-role overrides once — a dead
+      // role key or an unavailable/deauthed model warns and falls back to the
+      // role's `.md` default (never crashes the roster).
+      resolveRoleOverrides(profile, {
+        auth: readAuthMap(),
+        now: Date.now(),
+        onBadKey: (message) => ctx.ui.notify(message, "warning"),
+      });
+    }, 0);
   });
 
   pi.on("session_shutdown", async (_event, _ctx): Promise<void> => {
