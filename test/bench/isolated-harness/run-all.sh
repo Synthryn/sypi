@@ -96,6 +96,10 @@ for id in "${ALL[@]}"; do
   rm -rf "results/$id"
   mkdir -p "results/$id"
 
+  # disk footprint (heaviness a user weighs): image size in bytes.
+  size=$(docker image inspect "bench-$id" --format '{{.Size}}' 2>/dev/null || echo 0)
+  python3 -c "import json; open('results/$id/image.json','w').write(json.dumps({'imageBytes': $size}))"
+
   if [ -n "$DOCTOR" ]; then
     echo "== $id: doctor preflight =="
     docker run --rm \
@@ -103,20 +107,21 @@ for id in "${ALL[@]}"; do
       -e OPENROUTER_API_KEY \
       -v "$PWD/results/$id:/out" \
       "bench-$id" --doctor || echo "  ($id doctor exited non-zero)"
-    continue
+  else
+    for i in $(seq 1 "$REPEATS"); do
+      echo "== $id: cold run $i/$REPEATS =="
+      docker run --rm \
+        --cpus="$CPUS" --memory="$MEM" --memory-swap="$MEM" \
+        -e OPENROUTER_API_KEY \
+        -v "$PWD/results/$id:/out" \
+        "bench-$id" --repeat "$i" || echo "  (run $i exited non-zero; partial result kept)"
+    done
   fi
 
-  # disk footprint (heaviness a user weighs): image size in bytes.
-  size=$(docker image inspect "bench-$id" --format '{{.Size}}' 2>/dev/null || echo 0)
-  python3 -c "import json; open('results/$id/image.json','w').write(json.dumps({'imageBytes': $size}))"
-  for i in $(seq 1 "$REPEATS"); do
-    echo "== $id: cold run $i/$REPEATS =="
-    docker run --rm \
-      --cpus="$CPUS" --memory="$MEM" --memory-swap="$MEM" \
-      -e OPENROUTER_API_KEY \
-      -v "$PWD/results/$id:/out" \
-      "bench-$id" --repeat "$i" || echo "  (run $i exited non-zero; partial result kept)"
-  done
+  # Reclaim disk immediately: drop this harness's image + build cache so the 12
+  # images never pile up (~20GB peak -> ~2GB). The shared base is kept.
+  docker rmi -f "bench-$id" >/dev/null 2>&1 || true
+  docker builder prune -f >/dev/null 2>&1 || true
 done
 
 if [ -n "$DOCTOR" ]; then
