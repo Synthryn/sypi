@@ -145,6 +145,10 @@ const parameters = Type.Object({
 });
 
 const AGAINST = "against";
+/** `/review` token gating a Jira ticket cross-check, e.g. `ticket:PROJ-123`. */
+const TICKET_PREFIX = "ticket:";
+/** Sentinel tool name gating the ticket cross-check — a name check, not an import (L1). */
+const ATLASSIAN_TOOL = "atlassian";
 /** Total line budget for the model-facing `/review` diff, allocated across files. */
 const DIFF_LINE_BUDGET = 400;
 /** Floor per file: the `diff --git`/index/`---`/`+++` header always survives truncation. */
@@ -155,6 +159,47 @@ const REVIEW_MESSAGE_TYPE = "jardopi.review";
 interface ReviewRefs {
   base: string | undefined;
   compare: string | undefined;
+}
+
+interface TicketExtraction {
+  ticket: string | undefined;
+  rest: string;
+}
+
+/**
+ * Pull an optional `ticket:<KEY>` token out of the raw `/review` args
+ * (matched case-insensitively, anywhere in the string) so the remaining
+ * text can still be parsed as `<base> against <compare>`.
+ */
+export function extractTicket(raw: string): TicketExtraction {
+  const tokens = raw
+    .trim()
+    .split(/\s+/)
+    .filter((token) => token !== "");
+  const index = tokens.findIndex((token) => token.toLowerCase().startsWith(TICKET_PREFIX));
+  if (index === -1) return { ticket: undefined, rest: raw };
+  const ticket = tokens[index]?.slice(TICKET_PREFIX.length);
+  tokens.splice(index, 1);
+  return { ticket, rest: tokens.join(" ") };
+}
+
+/** Reject a `ticket:` value that isn't shaped like a Jira issue key (`PROJ-123`). */
+export function validateTicket(ticket: string): string | undefined {
+  const trimmed = ticket.trim();
+  if (trimmed === "") return "ticket cannot be empty — use ticket:<KEY>, e.g. ticket:PROJ-123";
+  if (!/^[A-Za-z][A-Za-z0-9]*-\d+$/.test(trimmed))
+    return `ticket must look like a Jira key (e.g. PROJ-123) — got "${trimmed}"`;
+  return undefined;
+}
+
+/** Is jardopi-atlassian's `atlassian` tool live? A name check, not an import (L1). */
+export function atlassianActive(pi: ExtensionAPI): boolean {
+  if (typeof pi.getActiveTools !== "function") return false;
+  try {
+    return pi.getActiveTools().includes(ATLASSIAN_TOOL);
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -238,14 +283,26 @@ export function budgetDiff(diff: string, base: string, compare: string): string 
  * so the diff feeds the model but never lands in the visible transcript — only
  * the review the model writes back does.
  */
-export function buildReviewRequest(base: string, compare: string, diff: string): string {
+export function buildReviewRequest(
+  base: string,
+  compare: string,
+  diff: string,
+  ticket?: string,
+): string {
+  const ticketInstruction =
+    ticket === undefined
+      ? ""
+      : ` The author says this addresses Jira ticket ${ticket} — call the \`atlassian\` tool ` +
+        `(op:get_issue, key:${ticket}) to fetch its summary, description, and acceptance ` +
+        `criteria, then check whether the diff actually satisfies what the ticket asks for and ` +
+        `call out any gaps or scope mismatch.`;
   return (
     `Perform a focused code review of the diff below — it is what \`${compare}\` adds over ` +
-    `\`${base}\` (three-dot / merge-base view). Report correctness bugs, risky or incomplete ` +
-    `changes, and concrete improvements; skip praise and do not restate the diff back to me. ` +
-    `Every changed file appears below, but a large file may be cut short with a "hidden" note — ` +
-    `before reviewing such a file, run \`git diff ${base}...${compare} -- <path>\` to read it ` +
-    `in full.\n\n${diff}`
+    `\`${base}\` (three-dot / merge-base view).${ticketInstruction} Report correctness bugs, ` +
+    `risky or incomplete changes, and concrete improvements; skip praise and do not restate the ` +
+    `diff back to me. Every changed file appears below, but a large file may be cut short with a ` +
+    `"hidden" note — before reviewing such a file, run \`git diff ${base}...${compare} -- <path>\` ` +
+    `to read it in full.\n\n${diff}`
   );
 }
 
@@ -325,11 +382,28 @@ export function registerReviewCommands(pi: ExtensionAPI): void {
       ctx.ui.notify(`${invocation}: not a git repository (${cwd})`, "error");
       return;
     }
-    const parsed = parseReviewArgs(raw);
+    const { ticket: rawTicket, rest } = extractTicket(raw);
+    let ticket: string | undefined;
+    if (rawTicket !== undefined) {
+      const invalid = validateTicket(rawTicket);
+      if (invalid !== undefined) {
+        ctx.ui.notify(`${invocation}: ${invalid}`, "error");
+        return;
+      }
+      if (!atlassianActive(pi)) {
+        ctx.ui.notify(
+          `${invocation}: ticket lookup needs Jira connected - run /atlassian to log in first`,
+          "error",
+        );
+        return;
+      }
+      ticket = rawTicket.trim().toUpperCase();
+    }
+    const parsed = parseReviewArgs(rest);
     // Multiple refs but no "against" keyword → the whole string would be parsed
     // as one (invalid) base ref, producing a confusing "branch not found" error.
     // Catch it up front with a clear hint instead.
-    const rawTokens = raw
+    const rawTokens = rest
       .trim()
       .split(/\s+/)
       .filter((token) => token !== "");
@@ -343,7 +417,7 @@ export function registerReviewCommands(pi: ExtensionAPI): void {
     }
     let compare = parsed.compare;
     // No explicit target → open the branch picker (TUI only). Esc cancels.
-    if (compare === undefined && raw.trim() === "" && ctx.mode === "tui" && ctx.hasUI) {
+    if (compare === undefined && rest.trim() === "" && ctx.mode === "tui" && ctx.hasUI) {
       const { branches, current } = await listBranches(cwd);
       if (branches.length > 0) {
         const picked = await mountBoard<BranchBoardResult>(
@@ -400,7 +474,7 @@ export function registerReviewCommands(pi: ExtensionAPI): void {
     pi.sendMessage(
       {
         customType: REVIEW_MESSAGE_TYPE,
-        content: buildReviewRequest(base, compare, budgetDiff(body, base, compare)),
+        content: buildReviewRequest(base, compare, budgetDiff(body, base, compare), ticket),
         display: false,
       },
       { triggerTurn: true },
@@ -418,7 +492,8 @@ export function registerReviewCommands(pi: ExtensionAPI): void {
 
   pi.registerCommand("review", {
     description:
-      "Read-only diff of what a branch adds over another: /review <base> against <compare>",
+      "Read-only diff of what a branch adds over another: /review <base> against <compare> " +
+      "[ticket:<KEY>] — with Jira connected, ticket:<KEY> also checks the diff against that issue",
     handler: makeHandler("review"),
   });
 }

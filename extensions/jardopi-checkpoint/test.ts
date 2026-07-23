@@ -10,9 +10,11 @@ import extension, {
   budgetDiff,
   buildReviewRequest,
   deriveIntentLabel,
+  extractTicket,
   parseCheckpointRow,
   parseReviewArgs,
   validateLabel,
+  validateTicket,
 } from "./index.ts";
 import type { BranchBoardResult } from "./board.ts";
 import { branchCountLine, buildBranchRows, createBranchBoard } from "./board.ts";
@@ -412,6 +414,80 @@ describe("jardopi-checkpoint /review", () => {
     const note = h2.notifications.at(-1);
     expect(note?.level).toBe("error");
     expect(note?.message).toContain("not a git repository");
+  });
+
+  function fakeAtlassianTool(): void {
+    h.tools.set("atlassian", {
+      name: "atlassian",
+      description: "stub",
+      parameters: {},
+      execute: () => Promise.resolve({ content: [], details: undefined }),
+    });
+  }
+
+  it("rejects a ticket param when Jira isn't connected", async () => {
+    await h.runCommand("review", "main against feature ticket:PROJ-123");
+    expect(lastNote().level).toBe("error");
+    expect(lastNote().message).toContain("run /atlassian to log in first");
+    expect(h.sentMessages).toHaveLength(0);
+  });
+
+  it("rejects a malformed ticket key even when Jira is connected", async () => {
+    fakeAtlassianTool();
+    await h.runCommand("review", "main against feature ticket:not-a-key");
+    expect(lastNote().level).toBe("error");
+    expect(lastNote().message).toContain("must look like a Jira key");
+    expect(h.sentMessages).toHaveLength(0);
+  });
+
+  it("threads a valid ticket into the model-facing review request", async () => {
+    fakeAtlassianTool();
+    await h.runCommand("review", "main against feature ticket:proj-123");
+    const review = lastReview();
+    expect(review).toContain("Jira ticket PROJ-123");
+    expect(review).toContain("op:get_issue, key:PROJ-123");
+    expect(review).toContain("feature.txt");
+    expect(lastNote().message).toContain("reviewing main...feature");
+  });
+
+  it("accepts a bare ticket param and still resolves branches sensibly", async () => {
+    fakeAtlassianTool();
+    h.hasUI = false;
+    await h.runCommand("review", "ticket:PROJ-123");
+    expect(lastReview()).toContain("Jira ticket PROJ-123");
+    expect(lastNote().message).toContain("reviewing main...feature");
+  });
+});
+
+describe("extractTicket", () => {
+  it("pulls a ticket token out from anywhere in the string, case-insensitively", () => {
+    expect(extractTicket("main against feature TICKET:PROJ-123")).toEqual({
+      ticket: "PROJ-123",
+      rest: "main against feature",
+    });
+    expect(extractTicket("ticket:PROJ-123 main against feature")).toEqual({
+      ticket: "PROJ-123",
+      rest: "main against feature",
+    });
+  });
+
+  it("leaves the string untouched when no ticket token is present", () => {
+    expect(extractTicket("main against feature")).toEqual({
+      ticket: undefined,
+      rest: "main against feature",
+    });
+  });
+});
+
+describe("validateTicket", () => {
+  it("accepts a Jira-shaped key", () => {
+    expect(validateTicket("PROJ-123")).toBeUndefined();
+  });
+
+  it("rejects an empty or malformed key", () => {
+    expect(validateTicket("  ")).toContain("cannot be empty");
+    expect(validateTicket("not-a-key")).toContain("must look like a Jira key");
+    expect(validateTicket("PROJ")).toContain("must look like a Jira key");
   });
 });
 
