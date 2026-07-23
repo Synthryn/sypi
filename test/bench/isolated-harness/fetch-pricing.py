@@ -14,6 +14,8 @@ proceed to spend credits producing a report with no cost.
 """
 
 import json
+import shutil
+import subprocess
 import sys
 import urllib.error
 import urllib.request
@@ -29,14 +31,40 @@ def as_float(value):
         return None
 
 
+def fetch_json(url: str):
+    """
+    Fetch + parse JSON. Prefer curl (uses the OS trust store, so it works on
+    macOS where Python's urllib often can't verify certs - CERTIFICATE_VERIFY_
+    FAILED); fall back to urllib with certifi's CA bundle if curl is absent.
+    """
+    if shutil.which("curl"):
+        r = subprocess.run(
+            ["curl", "-fsS", "--max-time", "30", url],
+            capture_output=True, text=True,
+        )
+        if r.returncode != 0 or not r.stdout.strip():
+            raise RuntimeError(f"curl failed (rc={r.returncode}): {r.stderr.strip()[:200]}")
+        return json.loads(r.stdout)
+
+    ctx = None
+    try:
+        import ssl
+
+        import certifi
+        ctx = ssl.create_default_context(cafile=certifi.where())
+    except ImportError:
+        ctx = None
+    req = urllib.request.Request(url, headers={"User-Agent": "jardopi-bench"})
+    with urllib.request.urlopen(req, timeout=30, context=ctx) as resp:
+        return json.load(resp)
+
+
 def main() -> int:
     model = json.loads((HERE / "tasks.json").read_text())["model"]["openrouterId"]
     url = f"https://openrouter.ai/api/v1/model/{model}"
-    req = urllib.request.Request(url, headers={"User-Agent": "jardopi-bench"})
     try:
-        with urllib.request.urlopen(req, timeout=30) as resp:
-            data = json.load(resp)
-    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as e:
+        data = fetch_json(url)
+    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError, RuntimeError, OSError) as e:
         print(f"pricing fetch failed ({e})", file=sys.stderr)
         return 1
 
