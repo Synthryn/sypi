@@ -1,0 +1,27 @@
+# Shared fairness base for every harness image.
+#
+# Identical OS, node, python, and bench runner for all CLIs, so the only
+# variable between images is the agent under test. Per-container RESOURCE
+# limits (--cpus/--memory, applied at `docker run` in run-all.sh) give the
+# "same RAM, same CPU" fairness; this image gives the same software floor.
+#
+# We do NOT measure image build or install time (per spec: the metric is the
+# app's own launch, not how it got there). Build caching is therefore fine;
+# "cold" is enforced by a fresh `--rm` container per repeat.
+FROM node:26.4.0-slim@sha256:a1d9d671994fc2d26e297ac56b4b1522a8bc7fa71c43b14cd1b1fe6c5116f7dc
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      git ca-certificates curl python3 python3-venv python3-pip procps \
+    && rm -rf /var/lib/apt/lists/*
+
+# One venv holds the bench runner's deps (pexpect drives the pty, psutil reads
+# RSS) and doubles as the install target for python-based harnesses (aider).
+RUN python3 -m venv /opt/pyenv && /opt/pyenv/bin/pip install --no-cache-dir pexpect psutil
+ENV PATH="/opt/pyenv/bin:${PATH}"
+
+WORKDIR /opt/bench
+COPY bench.py harnesses.json tasks.json ./
+
+# Each harness image sets HARNESS_ID and (optionally) installs its CLI, then
+# inherits this entrypoint. bench.py selects its descriptor by HARNESS_ID.
+ENTRYPOINT ["python3", "/opt/bench/bench.py"]

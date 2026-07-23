@@ -4,6 +4,7 @@ node_modules/
 dist/
 .pi-test-home/
 site/site/
+test/bench/isolated-harness/results/
 
 # AI tool cruft — NEVER commit (see CLAUDE.md §1). Backstop only; do not create these.
 tasks/
@@ -26,3 +27,4 @@ CLAUDE.local.md
 .ai/
 scratchpad/
 *.session.json
+__pycache__/

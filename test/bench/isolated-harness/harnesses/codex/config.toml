@@ -1,0 +1,10 @@
+# Codex -> OpenRouter/DeepSeek. PROVISIONAL: verify against `codex` docs on the
+# version installed; wire_api and env_key names have shifted across releases.
+model = "deepseek/deepseek-v4-flash"
+model_provider = "openrouter"
+
+[model_providers.openrouter]
+name = "OpenRouter"
+base_url = "https://openrouter.ai/api/v1"
+env_key = "OPENROUTER_API_KEY"
+wire_api = "chat"

@@ -1,0 +1,95 @@
+#!/usr/bin/env bash
+# run-all.sh - build each harness image and run it as N cold containers under
+# identical resource caps, then aggregate. "Cold" = a fresh `--rm` container per
+# repeat (empty caches, first app launch). Fairness = every container gets the
+# SAME --cpus/--memory and the same base image; the only variable is the CLI.
+#
+# Usage:
+#   export OPENROUTER_API_KEY=sk-or-...
+#   ./run-all.sh                       # all buildable harnesses, 5 repeats
+#   ./run-all.sh -n 3 opencode codex   # only these, 3 repeats
+#   CPUS=4 MEM=8g ./run-all.sh         # change the (shared) resource envelope
+#   GH_TOKEN=ghp_... ./run-all.sh      # only if jardo5/jardopi is a private repo
+set -euo pipefail
+cd "$(dirname "$0")"
+
+: "${OPENROUTER_API_KEY:?set OPENROUTER_API_KEY (this run spends real DeepSeek credits)}"
+REPEATS=5
+CPUS="${CPUS:-2}"
+MEM="${MEM:-4g}"
+
+while getopts "n:" opt; do
+  case "$opt" in
+    n) REPEATS="$OPTARG" ;;
+    *) echo "usage: $0 [-n repeats] [harness ...]" >&2; exit 2 ;;
+  esac
+done
+shift $((OPTIND - 1))
+FILTER=("$@")
+
+# Read the roster via python (no jq dependency). while-read, not mapfile, so
+# this works on macOS's stock bash 3.2 (mapfile is bash 4+).
+ALL=()
+while IFS= read -r _id; do
+  [ -n "$_id" ] && ALL+=("$_id")
+done < <(python3 -c "import json
+for h in json.load(open('harnesses.json'))['harnesses']:
+    print(h['id'])")
+
+want() {
+  [ ${#FILTER[@]} -eq 0 ] && return 0
+  for f in "${FILTER[@]}"; do [ "$f" = "$1" ] && return 0; done
+  return 1
+}
+blocked_reason() {
+  python3 -c "import json;print(next((h.get('blocked','') for h in json.load(open('harnesses.json'))['harnesses'] if h['id']=='$1'),''))"
+}
+
+mkdir -p results
+echo "== fetching live deepseek pricing from OpenRouter =="
+python3 fetch-pricing.py || echo "  (pricing fetch failed; cost columns will show '-')"
+
+echo "== building shared base =="
+docker build -f Dockerfile.base -t jardopi-bench-base:latest .
+
+for id in "${ALL[@]}"; do
+  want "$id" || continue
+  reason="$(blocked_reason "$id")"
+  if [ -n "$reason" ]; then
+    echo "== SKIP $id: $reason"
+    continue
+  fi
+
+  echo "== building $id =="
+  # Every harness installs from a registry/git, so the build context is always
+  # this dir. jardopi installs from git:github.com/jardo5/jardopi; if the repo
+  # is private, $GH_TOKEN is forwarded as a BuildKit secret (never a layer).
+  SECRET_ARG=""
+  if [ "$id" = "jardopi" ] && [ -n "${GH_TOKEN:-}" ]; then
+    export DOCKER_BUILDKIT=1
+    SECRET_ARG="--secret id=gh_token,env=GH_TOKEN"
+  fi
+  # Non-fatal: a provisional harness with a wrong package name fails to build;
+  # skip it and keep the suite going rather than aborting every other harness.
+  if ! docker build $SECRET_ARG -f "harnesses/$id/Dockerfile" -t "bench-$id" .; then
+    echo "== SKIP $id: image build failed (provisional config? see the build log above) =="
+    continue
+  fi
+
+  rm -rf "results/$id"
+  mkdir -p "results/$id"
+  # disk footprint (heaviness a user weighs): image size in bytes.
+  size=$(docker image inspect "bench-$id" --format '{{.Size}}' 2>/dev/null || echo 0)
+  python3 -c "import json; open('results/$id/image.json','w').write(json.dumps({'imageBytes': $size}))"
+  for i in $(seq 1 "$REPEATS"); do
+    echo "== $id: cold run $i/$REPEATS =="
+    docker run --rm \
+      --cpus="$CPUS" --memory="$MEM" --memory-swap="$MEM" \
+      -e OPENROUTER_API_KEY \
+      -v "$PWD/results/$id:/out" \
+      "bench-$id" --repeat "$i" || echo "  (run $i exited non-zero; partial result kept)"
+  done
+done
+
+echo "== aggregating =="
+python3 aggregate.py

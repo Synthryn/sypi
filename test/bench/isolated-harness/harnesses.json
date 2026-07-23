@@ -1,0 +1,341 @@
+{
+  "_schema": {
+    "note": "One entry per agent CLI. bench.py (in-container) and run-all.sh (host) are fully driven by this file; adding a harness is a data edit, not a code change.",
+    "fields": {
+      "id": "dir name under harnesses/ and results/",
+      "label": "human name in the report",
+      "verified": "true only after a real successful run confirmed install + ready-regex + usage parse. false = provisional, expect to calibrate.",
+      "blocked": "if set, run-all skips this harness and prints the string. Use when the tool has no confirmed headless+OpenRouter path yet.",
+      "install": "shell lines baked into the harness Dockerfile (FROM the shared base). Not timed (per spec: we measure app start, not install).",
+      "env": "env vars exported before every invocation. Values may contain ${OPENROUTER_API_KEY}.",
+      "providerFiles": "files copied from harnesses/<id>/ into the container home so the CLI routes to OpenRouter/deepseek.",
+      "bin": "the binary a user types.",
+      "interactive": "argv that opens the TUI. Timed spawn->ready = the 'type <cli>, it opens' metric.",
+      "ready": "regex (python re, MULTILINE) proving the TUI booted and accepts input. PROVISIONAL until calibrated (bench.py --calibrate dumps raw paint to fix it).",
+      "headless": "argv for one non-interactive query. {prompt} is substituted. Used for TTFT/tok-s/tokens/cost/accuracy.",
+      "stream": "true if headless streams token events (real TTFT). false = single blob (TTFT == full duration, noted).",
+      "usage": "how to pull tokens/cost from headless output. mode: json|ndjson|regex."
+    }
+  },
+  "harnesses": [
+    {
+      "id": "pi",
+      "label": "pi (bare host, no extensions)",
+      "verified": false,
+      "_note": "baseline: vanilla Pi with zero jardopi extensions. The contrast with `jardopi` (same host + all extensions) is exactly jardopi's launch/context overhead.",
+      "install": ["npm install -g @earendil-works/pi-coding-agent@0.80.10"],
+      "env": {},
+      "bin": "pi",
+      "interactive": ["pi"],
+      "ready": "(?i)(esc to (interrupt|clear|exit|quit)|/help|type your (message|prompt)|for commands|send a message)",
+      "headless": [
+        "pi",
+        "--print",
+        "--mode",
+        "json",
+        "--provider",
+        "openrouter",
+        "--model",
+        "deepseek/deepseek-v4-flash",
+        "--api-key",
+        "${OPENROUTER_API_KEY}",
+        "{prompt}"
+      ],
+      "stream": true,
+      "usage": {
+        "mode": "ndjson",
+        "firstTokenMatch": "message_delta|turn_delta|\"text\"",
+        "event": "turn_end",
+        "tokenPaths": [
+          "message.usage.input",
+          "message.usage.output",
+          "message.usage.cacheRead",
+          "message.usage.cacheWrite"
+        ],
+        "inputTokenPaths": [
+          "message.usage.input",
+          "message.usage.cacheRead",
+          "message.usage.cacheWrite"
+        ],
+        "outputTokenPaths": ["message.usage.output"],
+        "cachedTokenPaths": ["message.usage.cacheRead"],
+        "costPath": "message.usage.cost.total"
+      }
+    },
+    {
+      "id": "jardopi",
+      "label": "jardopi (Pi, full extensions)",
+      "verified": false,
+      "install": [
+        "npm install -g @earendil-works/pi-coding-agent@0.80.10",
+        "COPY_REPO",
+        "pi install /opt/jardopi --no-approve"
+      ],
+      "env": {},
+      "bin": "pi",
+      "interactive": ["pi"],
+      "ready": "(?i)(esc to (interrupt|clear|exit|quit)|/help|type your (message|prompt)|for commands|send a message)",
+      "headless": [
+        "pi",
+        "--print",
+        "--mode",
+        "json",
+        "--provider",
+        "openrouter",
+        "--model",
+        "deepseek/deepseek-v4-flash",
+        "--api-key",
+        "${OPENROUTER_API_KEY}",
+        "{prompt}"
+      ],
+      "stream": true,
+      "usage": {
+        "mode": "ndjson",
+        "firstTokenMatch": "message_delta|turn_delta|\"text\"",
+        "event": "turn_end",
+        "tokenPaths": [
+          "message.usage.input",
+          "message.usage.output",
+          "message.usage.cacheRead",
+          "message.usage.cacheWrite"
+        ],
+        "inputTokenPaths": [
+          "message.usage.input",
+          "message.usage.cacheRead",
+          "message.usage.cacheWrite"
+        ],
+        "outputTokenPaths": ["message.usage.output"],
+        "cachedTokenPaths": ["message.usage.cacheRead"],
+        "costPath": "message.usage.cost.total"
+      }
+    },
+    {
+      "id": "opencode",
+      "label": "opencode",
+      "verified": false,
+      "install": ["npm install -g opencode-ai"],
+      "providerFiles": ["opencode.json"],
+      "env": { "OPENROUTER_API_KEY": "${OPENROUTER_API_KEY}" },
+      "bin": "opencode",
+      "interactive": ["opencode"],
+      "ready": "(?i)(opencode|/help|ask|type|esc)",
+      "headless": [
+        "opencode",
+        "run",
+        "--model",
+        "openrouter/deepseek/deepseek-v4-flash",
+        "--format",
+        "json",
+        "{prompt}"
+      ],
+      "stream": true,
+      "usage": {
+        "mode": "ndjson",
+        "firstTokenMatch": "\"type\":\"text\"|part.*text",
+        "event": "step_finish",
+        "tokenPaths": ["part.tokens.input", "part.tokens.output", "part.tokens.reasoning"],
+        "inputTokenPaths": ["part.tokens.input"],
+        "outputTokenPaths": ["part.tokens.output"],
+        "costPath": "part.cost"
+      }
+    },
+    {
+      "id": "claude-code",
+      "label": "Claude Code (OpenRouter /v1/messages)",
+      "verified": false,
+      "install": ["npm install -g @anthropic-ai/claude-code"],
+      "env": {
+        "ANTHROPIC_BASE_URL": "https://openrouter.ai/api",
+        "ANTHROPIC_API_KEY": "${OPENROUTER_API_KEY}",
+        "ANTHROPIC_MODEL": "deepseek/deepseek-v4-flash"
+      },
+      "bin": "claude",
+      "interactive": ["claude"],
+      "ready": "(?i)(welcome|/help|try|esc to|claude)",
+      "headless": ["claude", "-p", "{prompt}", "--output-format", "stream-json", "--verbose"],
+      "stream": true,
+      "usage": {
+        "mode": "ndjson",
+        "firstTokenMatch": "\"type\":\"assistant\"|content_block_delta",
+        "event": "\"type\":\"result\"",
+        "tokenPaths": ["usage.input_tokens", "usage.output_tokens"],
+        "inputTokenPaths": [
+          "usage.input_tokens",
+          "usage.cache_read_input_tokens",
+          "usage.cache_creation_input_tokens"
+        ],
+        "outputTokenPaths": ["usage.output_tokens"],
+        "cachedTokenPaths": ["usage.cache_read_input_tokens"],
+        "costPath": "total_cost_usd"
+      }
+    },
+    {
+      "id": "codex",
+      "label": "OpenAI Codex CLI",
+      "verified": false,
+      "install": ["npm install -g @openai/codex"],
+      "providerFiles": ["config.toml"],
+      "env": { "OPENROUTER_API_KEY": "${OPENROUTER_API_KEY}" },
+      "bin": "codex",
+      "interactive": ["codex"],
+      "ready": "(?i)(codex|/help|esc|send a message|type)",
+      "headless": [
+        "codex",
+        "exec",
+        "--json",
+        "--dangerously-bypass-approvals-and-sandbox",
+        "{prompt}"
+      ],
+      "stream": true,
+      "usage": {
+        "mode": "ndjson",
+        "firstTokenMatch": "agent_message_delta|\"type\":\"item.delta\"",
+        "event": "token_count",
+        "tokenPaths": [
+          "info.total_token_usage.input_tokens",
+          "info.total_token_usage.output_tokens"
+        ],
+        "inputTokenPaths": ["info.total_token_usage.input_tokens"],
+        "outputTokenPaths": ["info.total_token_usage.output_tokens"],
+        "cachedTokenPaths": ["info.total_token_usage.cached_input_tokens"],
+        "costPath": null
+      }
+    },
+    {
+      "id": "aider",
+      "label": "aider",
+      "verified": false,
+      "install": ["/opt/pyenv/bin/pip install --no-cache-dir aider-chat"],
+      "env": { "OPENROUTER_API_KEY": "${OPENROUTER_API_KEY}" },
+      "bin": "aider",
+      "interactive": [
+        "aider",
+        "--model",
+        "openrouter/deepseek/deepseek-v4-flash",
+        "--no-auto-commits",
+        "--yes-always"
+      ],
+      "ready": ">|aider|tokens",
+      "headless": [
+        "aider",
+        "--model",
+        "openrouter/deepseek/deepseek-v4-flash",
+        "--message",
+        "{prompt}",
+        "--yes-always",
+        "--no-auto-commits",
+        "--no-stream",
+        "--no-git",
+        "--map-tokens",
+        "0"
+      ],
+      "stream": false,
+      "usage": {
+        "mode": "regex",
+        "tokensRe": "Tokens:\\s*([\\d.]+)k?\\s*sent.*?([\\d.]+)k?\\s*received",
+        "costRe": "\\$([\\d.]+)"
+      }
+    },
+    {
+      "id": "qwen-code",
+      "label": "Qwen Code",
+      "verified": false,
+      "install": ["npm install -g @qwen-code/qwen-code"],
+      "env": {
+        "OPENAI_BASE_URL": "https://openrouter.ai/api/v1",
+        "OPENAI_API_KEY": "${OPENROUTER_API_KEY}",
+        "OPENAI_MODEL": "deepseek/deepseek-v4-flash"
+      },
+      "bin": "qwen",
+      "interactive": ["qwen"],
+      "ready": "(?i)(qwen|/help|type your|esc|>)",
+      "headless": ["qwen", "-p", "{prompt}"],
+      "stream": false,
+      "usage": { "mode": "regex", "tokensRe": "([\\d,]+)\\s*tokens", "costRe": "\\$([\\d.]+)" }
+    },
+    {
+      "id": "goose",
+      "label": "Goose (Block)",
+      "verified": false,
+      "install": [
+        "CURL_INSTALL https://github.com/block/goose/releases/download/stable/download_cli.sh"
+      ],
+      "env": {
+        "GOOSE_PROVIDER": "openrouter",
+        "GOOSE_MODEL": "deepseek/deepseek-v4-flash",
+        "OPENROUTER_API_KEY": "${OPENROUTER_API_KEY}"
+      },
+      "bin": "goose",
+      "interactive": ["goose", "session"],
+      "ready": "(?i)(goose|>|type|context)",
+      "headless": ["goose", "run", "-t", "{prompt}"],
+      "stream": false,
+      "usage": { "mode": "regex", "tokensRe": "([\\d,]+)\\s*tokens", "costRe": "\\$([\\d.]+)" }
+    },
+    {
+      "id": "crush",
+      "label": "Crush (Charm)",
+      "verified": false,
+      "install": ["npm install -g @charmland/crush"],
+      "providerFiles": ["crush.json"],
+      "env": { "OPENROUTER_API_KEY": "${OPENROUTER_API_KEY}" },
+      "bin": "crush",
+      "interactive": ["crush"],
+      "ready": "(?i)(crush|/help|esc|type|>)",
+      "headless": ["crush", "run", "{prompt}"],
+      "stream": false,
+      "usage": { "mode": "regex", "tokensRe": "([\\d,]+)\\s*tokens", "costRe": "\\$([\\d.]+)" }
+    },
+    {
+      "id": "kilo-code",
+      "label": "Kilo Code",
+      "verified": false,
+      "_note": "PROVISIONAL: kilo has a standalone CLI (`kilo run --auto`, headless); npm package name + OpenRouter routing env unverified - calibrate.",
+      "install": ["npm install -g @kilocode/cli"],
+      "env": {
+        "OPENROUTER_API_KEY": "${OPENROUTER_API_KEY}",
+        "KILOCODE_PROVIDER": "openrouter",
+        "KILOCODE_MODEL": "deepseek/deepseek-v4-flash"
+      },
+      "bin": "kilo",
+      "interactive": ["kilo"],
+      "ready": "(?i)(kilo|/help|esc|type|>)",
+      "headless": ["kilo", "run", "--auto", "{prompt}"],
+      "stream": false,
+      "usage": { "mode": "regex", "tokensRe": "([\\d,]+)\\s*tokens", "costRe": "\\$([\\d.]+)" }
+    },
+    {
+      "id": "oh-my-pi",
+      "label": "Oh-My-Pi (omp, Pi fork)",
+      "verified": false,
+      "_note": "PROVISIONAL: can1357/oh-my-pi, a Pi fork. `omp -p` headless; OpenRouter via ~/.omp/agent/models.yml (openai-completions) + config.yml. Schema + output format unverified.",
+      "install": ["npm install -g bun", "bun install -g @oh-my-pi/pi-coding-agent"],
+      "providerFiles": ["models.yml", "config.yml"],
+      "env": { "OPENROUTER_API_KEY": "${OPENROUTER_API_KEY}" },
+      "bin": "omp",
+      "interactive": ["omp"],
+      "ready": "(?i)(omp|oh-my-pi|/help|esc|type|>)",
+      "headless": ["omp", "-p", "{prompt}"],
+      "stream": false,
+      "usage": { "mode": "regex", "tokensRe": "([\\d,]+)\\s*tokens", "costRe": "\\$([\\d.]+)" }
+    },
+    {
+      "id": "kimi-code",
+      "label": "Kimi Code (Moonshot)",
+      "verified": false,
+      "_note": "PROVISIONAL and the likeliest holdout: install via code.kimi.com is confirmed, but a headless flag and OpenAI-compatible base_url routing to deepseek are UNCONFIRMED (Kimi targets Moonshot endpoints). Expect this one to need real fixing or to fall back to blocked.",
+      "install": ["CURL_INSTALL https://code.kimi.com/install.sh"],
+      "env": {
+        "OPENAI_API_KEY": "${OPENROUTER_API_KEY}",
+        "OPENAI_BASE_URL": "https://openrouter.ai/api/v1",
+        "OPENAI_MODEL": "deepseek/deepseek-v4-flash"
+      },
+      "bin": "kimi",
+      "interactive": ["kimi"],
+      "ready": "(?i)(kimi|/help|esc|type|>)",
+      "headless": ["kimi", "-p", "{prompt}"],
+      "stream": false,
+      "usage": { "mode": "regex", "tokensRe": "([\\d,]+)\\s*tokens", "costRe": "\\$([\\d.]+)" }
+    }
+  ]
+}

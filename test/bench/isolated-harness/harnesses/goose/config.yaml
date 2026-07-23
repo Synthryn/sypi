@@ -1,0 +1,4 @@
+# Goose -> OpenRouter/DeepSeek. PROVISIONAL: verify keys against `goose configure`
+# output on the installed version.
+GOOSE_PROVIDER: openrouter
+GOOSE_MODEL: deepseek/deepseek-v4-flash
