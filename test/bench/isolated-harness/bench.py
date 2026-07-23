@@ -39,10 +39,22 @@ OPEN_TIMEOUT_S = 60
 TASK_TIMEOUT_S = 180
 PROXY_TIMEOUT_S = 40
 POLL_S = 0.15  # open-probe poll interval
-IDLE_WINDOW_S = 0.8  # CPU must stay idle this long to count as "booted + waiting"
-IDLE_CPU_FRAC = 0.05  # < 5% of one core = idle (a blinking cursor is ~0)
+IDLE_WINDOW_S = 0.8  # main proc must stay off-CPU (blocked) this long = "booted + waiting"
 DOCTOR_OPEN_TIMEOUT_S = 25  # shorter cap for the preflight probe
 DOCTOR_TASK_TIMEOUT_S = 90
+
+
+def on_cpu(wchan: str) -> bool:
+    """
+    True when the process is executing on a CPU (kernel wchan '0'/empty), False
+    when blocked in a syscall (wchan is a symbol like 'ep_poll'). The universal,
+    harness-agnostic boot signal: every TUI in the roster settles blocked in
+    ep_poll (epoll_wait) once it is open and waiting for input - confirmed by the
+    doctor across all 12. Ready = the main proc has been off-CPU (blocked) for a
+    sustained window. This ignores CPU% (background timers, blinking cursors) and
+    is unfooled by cosmetic output - it's the same measurement for all harnesses.
+    """
+    return wchan in ("0", "", "?")
 
 
 def log(msg: str) -> None:
@@ -187,24 +199,23 @@ def rss_mb(pid: int) -> float | None:
 def time_open(entry: dict, env: dict, cwd: Path):
     """
     Spawn the interactive TUI and time spawn -> ready with ONE signal used
-    IDENTICALLY for every harness (fairness: same ruler for all): CPU going idle.
-    An app is "open and waiting for input" when it stops burning CPU (boot work
-    done, sitting at the prompt). No regex, no banner, no per-harness pattern -
-    every TUI paints something different, but they all stop working once they
-    wait on you.
+    IDENTICALLY for every harness (fairness: same ruler for all): the main
+    process going off-CPU. An app is "open and waiting for input" when it stops
+    executing and blocks in a syscall (epoll_wait) at the prompt. No regex, no
+    banner - every TUI paints differently, but the doctor confirmed all 12 settle
+    blocked in ep_poll.
 
-    CPU-idle (not stream-silence) is the uniform signal precisely because it is
-    the only one that works for ALL of them: a byte-silence "finished drawing"
-    heuristic hangs on any animated TUI (a blinking cursor or redraw loop keeps
-    emitting bytes but ~no CPU - observed: pi in a fresh container spams cursor
-    escapes forever). Using silence for the quiet ones and CPU for the animated
-    ones would measure different harnesses with different rulers - unfair. So
-    CPU-idle for everyone. It also matches `time <cli>` (user+sys boot work).
+    off-CPU (not CPU%, not stream-silence) is the uniform signal because it's the
+    only one that works for ALL of them: byte-silence hangs on animated TUIs
+    (cursor/redraw loops keep emitting bytes), and a CPU-percent threshold is
+    fooled by background timers AND by measurement noise (a vanishing child makes
+    a tree-CPU-sum go negative). Reading the main proc's kernel wchan is clean:
+    '0' = on-CPU, a symbol = blocked.
 
-    Method: sample process-tree CPU each POLL_S; once it has been busy and then
-    stays under IDLE_CPU_FRAC of a core for IDLE_WINDOW_S, ready = the moment it
-    went idle. Returns (open_ms, rss_mb, cpu_s, method="cpu-idle"). open_ms is
-    None only if it never settled within the timeout (stuck) - an honest null.
+    Method: sample the main proc's wchan each POLL_S; once it has been on-CPU and
+    then stays off-CPU (blocked) for IDLE_WINDOW_S, ready = the moment it went
+    off-CPU. Returns (open_ms, rss_mb, cpu_s, method="idle"). open_ms is None only
+    if it never settled within the timeout (genuinely stuck) - an honest null.
     """
     argv = [expand(a) for a in entry["interactive"]]
     log(f"open probe: {' '.join(argv)}")
@@ -215,13 +226,11 @@ def time_open(entry: dict, env: dict, cwd: Path):
     )
     open_ms = rss = cpu = method = None
     busy_seen = False
-    idle_since = None
-    prev_cpu = cpu_s(child.pid) or 0.0
-    prev_t = t0
+    last_on_cpu = t0
     try:
         while time.monotonic() - t0 < OPEN_TIMEOUT_S:
             # Drain the pty so the child never blocks on a full buffer; the
-            # bytes are ignored - only CPU decides readiness, the same for all.
+            # bytes are ignored - only the wchan decides readiness, same for all.
             try:
                 child.read_nonblocking(size=4096, timeout=POLL_S)
             except pexpect.TIMEOUT:
@@ -229,20 +238,13 @@ def time_open(entry: dict, env: dict, cwd: Path):
             except pexpect.EOF:
                 break
             now = time.monotonic()
-            cur = cpu_s(child.pid)
-            if cur is not None and now > prev_t:
-                rate = (cur - prev_cpu) / (now - prev_t)
-                prev_cpu, prev_t = cur, now
-                if rate > IDLE_CPU_FRAC:
-                    busy_seen, idle_since = True, None
-                elif busy_seen:
-                    if idle_since is None:
-                        idle_since = now
-                    elif now - idle_since >= IDLE_WINDOW_S:
-                        open_ms = round((idle_since - t0) * 1000)  # when it went idle
-                        rss, cpu, method = rss_mb(child.pid), cur, "cpu-idle"
-                        log(f"  ready (cpu-idle) ~{open_ms}ms, cpu {cpu}s, rss {rss}MB")
-                        break
+            if on_cpu(read_wchan(child.pid)):
+                busy_seen, last_on_cpu = True, now
+            elif busy_seen and (now - last_on_cpu) >= IDLE_WINDOW_S:
+                open_ms = round((last_on_cpu - t0) * 1000)  # when it last stopped executing
+                rss, cpu, method = rss_mb(child.pid), cpu_s(child.pid), "idle"
+                log(f"  ready (off-cpu) ~{open_ms}ms, cpu {cpu}s, rss {rss}MB")
+                break
         if open_ms is None:
             log(f"  never settled within {OPEN_TIMEOUT_S}s (still busy or never booted)")
     finally:
@@ -272,9 +274,9 @@ def doctor_open(entry: dict, env: dict, cwd: Path) -> dict:
     buf = ""
     prev_total = sum(p["cpu"] for p in tree_snapshot(child.pid)) or 0.0
     prev_t = t0
-    cpu_idle_ms = None
+    open_ms = None
     busy_seen = False
-    idle_since = None
+    last_on_cpu = t0
     try:
         while time.monotonic() - t0 < DOCTOR_OPEN_TIMEOUT_S:
             try:
@@ -290,31 +292,30 @@ def doctor_open(entry: dict, env: dict, cwd: Path) -> dict:
             total = sum(p["cpu"] for p in snap)
             rate = (total - prev_total) / (now - prev_t) if now > prev_t else 0.0
             prev_total, prev_t = total, now
+            main_wchan = read_wchan(child.pid)
             trace.append({
                 "t": round(now - t0, 2),
                 "cpuRate": round(rate, 3),
+                "mainWchan": main_wchan,
                 "bytes": len(got),
                 "nproc": len(snap),
                 "states": [p["status"] for p in snap],
                 "wchans": [p["wchan"] for p in snap],
             })
-            # Track when the current cpu-idle rule WOULD fire (for reference).
-            if rate > IDLE_CPU_FRAC:
-                busy_seen, idle_since = True, None
-            elif busy_seen:
-                if idle_since is None:
-                    idle_since = now
-                elif now - idle_since >= IDLE_WINDOW_S and cpu_idle_ms is None:
-                    cpu_idle_ms = round((idle_since - t0) * 1000)
-            # Stop ~2s after cpu-idle would have fired; else run the full window.
-            if cpu_idle_ms is not None and (now - t0) * 1000 > cpu_idle_ms + 2000:
+            # Ready = the main proc has been off-CPU (blocked) for IDLE_WINDOW_S.
+            if on_cpu(main_wchan):
+                busy_seen, last_on_cpu = True, now
+            elif busy_seen and (now - last_on_cpu) >= IDLE_WINDOW_S and open_ms is None:
+                open_ms = round((last_on_cpu - t0) * 1000)
+            # Stop ~2s after ready; else run the full window for diagnostics.
+            if open_ms is not None and (now - t0) * 1000 > open_ms + 2000:
                 break
     finally:
         try:
             child.terminate(force=True)
         except Exception:  # noqa: BLE001
             pass
-    return {"cpuIdleMs": cpu_idle_ms, "trace": trace, "tailBytes": len(buf), "tail": buf[-600:]}
+    return {"openMs": open_ms, "trace": trace, "tailBytes": len(buf), "tail": buf[-600:]}
 
 
 def run_doctor(entry: dict, env: dict, cwd: Path) -> dict:
@@ -324,13 +325,13 @@ def run_doctor(entry: dict, env: dict, cwd: Path) -> dict:
     diag = doctor_open(entry, env, cwd)
 
     # Print the open verdict + a compact trace (settling region).
-    ms = diag["cpuIdleMs"]
-    print(f"[doctor:{hid}] OPEN: cpu-idle rule -> {ms}ms" if ms is not None
-          else f"[doctor:{hid}] OPEN: cpu-idle rule NEVER fired in {DOCTOR_OPEN_TIMEOUT_S}s")
+    ms = diag["openMs"]
+    print(f"[doctor:{hid}] OPEN (off-cpu rule) -> {ms}ms" if ms is not None
+          else f"[doctor:{hid}] OPEN: never settled off-CPU in {DOCTOR_OPEN_TIMEOUT_S}s")
     print(f"[doctor:{hid}]   samples={len(diag['trace'])} outputBytes={diag['tailBytes']}")
     for s in diag["trace"]:
-        print(f"[doctor:{hid}]   t={s['t']:>5} cpuRate={s['cpuRate']:>6} "
-              f"bytes={s['bytes']:>5} nproc={s['nproc']} "
+        print(f"[doctor:{hid}]   t={s['t']:>5} mainWchan={s.get('mainWchan', '?'):>16} "
+              f"cpuRate={s['cpuRate']:>6} bytes={s['bytes']:>5} nproc={s['nproc']} "
               f"states={','.join(sorted(set(s['states'])))} wchans={','.join(sorted(set(s['wchans'])))}")
     if diag["tail"]:
         print(f"[doctor:{hid}]   output tail: {diag['tail'][-200:]!r}")

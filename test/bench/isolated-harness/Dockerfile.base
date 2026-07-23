@@ -11,12 +11,15 @@
 FROM node:26.4.0-slim@sha256:a1d9d671994fc2d26e297ac56b4b1522a8bc7fa71c43b14cd1b1fe6c5116f7dc
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      git ca-certificates curl python3 python3-venv python3-pip procps \
+      git ca-certificates curl python3 python3-venv python3-pip procps bzip2 \
     && rm -rf /var/lib/apt/lists/*
 
 # One venv holds the bench runner's deps (pexpect drives the pty, psutil reads
-# RSS) and doubles as the install target for python-based harnesses (aider).
-RUN python3 -m venv /opt/pyenv && /opt/pyenv/bin/pip install --no-cache-dir pexpect psutil
+# RSS) and doubles as the install target for python-based harnesses (aider);
+# setuptools+wheel let aider's sdist deps build.
+RUN python3 -m venv /opt/pyenv \
+    && /opt/pyenv/bin/pip install --no-cache-dir --upgrade pip setuptools wheel \
+    && /opt/pyenv/bin/pip install --no-cache-dir pexpect psutil
 ENV PATH="/opt/pyenv/bin:${PATH}"
 
 WORKDIR /opt/bench
