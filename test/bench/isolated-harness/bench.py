@@ -41,6 +41,8 @@ PROXY_TIMEOUT_S = 40
 POLL_S = 0.15  # open-probe poll interval
 IDLE_WINDOW_S = 0.8  # CPU must stay idle this long to count as "booted + waiting"
 IDLE_CPU_FRAC = 0.05  # < 5% of one core = idle (a blinking cursor is ~0)
+DOCTOR_OPEN_TIMEOUT_S = 25  # shorter cap for the preflight probe
+DOCTOR_TASK_TIMEOUT_S = 90
 
 
 def log(msg: str) -> None:
@@ -129,6 +131,44 @@ def cpu_s(pid: int) -> float | None:
         return None
 
 
+def read_wchan(pid: int) -> str:
+    """
+    What the kernel says this pid is blocked in (Linux /proc/<pid>/wchan): a
+    symbol like 'n_tty_read', 'ep_poll', 'do_select' when waiting for input, or
+    '0' when running. The direct "is it waiting on you" signal - candidate for a
+    truly universal ready detector once we see it's consistent across harnesses.
+    """
+    try:
+        with open(f"/proc/{pid}/wchan", encoding="ascii") as f:
+            return f.read().strip() or "0"
+    except OSError:
+        return "?"
+
+
+def tree_snapshot(pid: int) -> list:
+    """Per-process {pid,name,status,cpu,wchan,threads} for the process tree."""
+    out = []
+    try:
+        root = psutil.Process(pid)
+        procs = [root] + root.children(recursive=True)
+    except psutil.Error:
+        return out
+    for q in procs:
+        try:
+            ct = q.cpu_times()
+            out.append({
+                "pid": q.pid,
+                "name": q.name()[:14],
+                "status": q.status(),
+                "cpu": round(ct.user + ct.system, 3),
+                "wchan": read_wchan(q.pid),
+                "threads": q.num_threads(),
+            })
+        except psutil.Error:
+            pass
+    return out
+
+
 def rss_mb(pid: int) -> float | None:
     """Resident memory of a process tree, in MB (the TUI's launch footprint)."""
     try:
@@ -213,6 +253,110 @@ def time_open(entry: dict, env: dict, cwd: Path):
     return open_ms, rss, cpu, method
 
 
+def doctor_open(entry: dict, env: dict, cwd: Path) -> dict:
+    """
+    Diagnostic open probe: spawn the TUI and sample the WHOLE process tree every
+    POLL_S - tree CPU rate, per-proc status + wchan (what it's blocked in), and
+    output activity - for the full window. Emits the raw trace so we can compare
+    across harnesses and find a signal that marks "ready" for ALL of them.
+    Does not stop at the current cpu-idle rule; captures everything.
+    """
+    argv = [expand(a) for a in entry["interactive"]]
+    log(f"[doctor] open probe: {' '.join(argv)} (up to {DOCTOR_OPEN_TIMEOUT_S}s)")
+    t0 = time.monotonic()
+    child = pexpect.spawn(
+        argv[0], argv[1:], cwd=str(cwd), env=env, encoding="utf-8",
+        dimensions=(40, 120), timeout=DOCTOR_OPEN_TIMEOUT_S,
+    )
+    trace = []
+    buf = ""
+    prev_total = sum(p["cpu"] for p in tree_snapshot(child.pid)) or 0.0
+    prev_t = t0
+    cpu_idle_ms = None
+    busy_seen = False
+    idle_since = None
+    try:
+        while time.monotonic() - t0 < DOCTOR_OPEN_TIMEOUT_S:
+            try:
+                got = child.read_nonblocking(size=4096, timeout=POLL_S)
+            except pexpect.TIMEOUT:
+                got = ""
+            except pexpect.EOF:
+                break
+            now = time.monotonic()
+            if got:
+                buf += got
+            snap = tree_snapshot(child.pid)
+            total = sum(p["cpu"] for p in snap)
+            rate = (total - prev_total) / (now - prev_t) if now > prev_t else 0.0
+            prev_total, prev_t = total, now
+            trace.append({
+                "t": round(now - t0, 2),
+                "cpuRate": round(rate, 3),
+                "bytes": len(got),
+                "nproc": len(snap),
+                "states": [p["status"] for p in snap],
+                "wchans": [p["wchan"] for p in snap],
+            })
+            # Track when the current cpu-idle rule WOULD fire (for reference).
+            if rate > IDLE_CPU_FRAC:
+                busy_seen, idle_since = True, None
+            elif busy_seen:
+                if idle_since is None:
+                    idle_since = now
+                elif now - idle_since >= IDLE_WINDOW_S and cpu_idle_ms is None:
+                    cpu_idle_ms = round((idle_since - t0) * 1000)
+            # Stop ~2s after cpu-idle would have fired; else run the full window.
+            if cpu_idle_ms is not None and (now - t0) * 1000 > cpu_idle_ms + 2000:
+                break
+    finally:
+        try:
+            child.terminate(force=True)
+        except Exception:  # noqa: BLE001
+            pass
+    return {"cpuIdleMs": cpu_idle_ms, "trace": trace, "tailBytes": len(buf), "tail": buf[-600:]}
+
+
+def run_doctor(entry: dict, env: dict, cwd: Path) -> dict:
+    """One-stop preflight for a single harness: diagnostic open probe + one cheap
+    query. Prints a paste-friendly summary and writes /out/doctor.json."""
+    hid = entry["id"]
+    diag = doctor_open(entry, env, cwd)
+
+    # Print the open verdict + a compact trace (settling region).
+    ms = diag["cpuIdleMs"]
+    print(f"[doctor:{hid}] OPEN: cpu-idle rule -> {ms}ms" if ms is not None
+          else f"[doctor:{hid}] OPEN: cpu-idle rule NEVER fired in {DOCTOR_OPEN_TIMEOUT_S}s")
+    print(f"[doctor:{hid}]   samples={len(diag['trace'])} outputBytes={diag['tailBytes']}")
+    for s in diag["trace"]:
+        print(f"[doctor:{hid}]   t={s['t']:>5} cpuRate={s['cpuRate']:>6} "
+              f"bytes={s['bytes']:>5} nproc={s['nproc']} "
+              f"states={','.join(sorted(set(s['states'])))} wchans={','.join(sorted(set(s['wchans'])))}")
+    if diag["tail"]:
+        print(f"[doctor:{hid}]   output tail: {diag['tail'][-200:]!r}")
+
+    # One cheap query end-to-end (the cheapest task), short timeout.
+    tasks = json.loads((HERE / "tasks.json").read_text())["tasks"]
+    warm = next((t for t in tasks if t["id"] == "warmup"), tasks[0])
+    res = run_task(entry, env, cwd, warm, 0, timeout=DOCTOR_TASK_TIMEOUT_S)
+    verdict = "OK" if res["ok"] else f"FAIL exit={res['exitCode']}"
+    print(f"[doctor:{hid}] QUERY({warm['id']}): {verdict} "
+          f"{res['totalMs']}ms tokens={res['tokens']} cost={res['cost']}")
+    try:
+        stderr_tail = Path("/work/stderr.log").read_text()[-300:]
+    except OSError:
+        stderr_tail = ""
+    if not res["ok"] and stderr_tail:
+        print(f"[doctor:{hid}]   stderr tail: {stderr_tail!r}")
+
+    out = {"harness": hid, "open": diag, "query": res}
+    outdir = Path("/out")
+    outdir.mkdir(parents=True, exist_ok=True)
+    (outdir / "doctor.json").write_text(json.dumps(out, indent=2))
+    print(f"[doctor:{hid}] wrote /out/doctor.json  ({'READY-OK' if ms is not None and res['ok'] else 'NEEDS ATTENTION'})")
+    return out
+
+
 def parse_usage(entry: dict, raw_lines: list, line_ts: list, start: float):
     """
     Pull ttft/tokens/outputTokens/cost from captured stdout per the usage spec.
@@ -284,7 +428,8 @@ def parse_usage(entry: dict, raw_lines: list, line_ts: list, start: float):
     return out
 
 
-def run_task(entry: dict, env: dict, cwd: Path, task: dict, repeat: int):
+def run_task(entry: dict, env: dict, cwd: Path, task: dict, repeat: int,
+             timeout: float = TASK_TIMEOUT_S):
     argv = [expand(a).replace("{prompt}", task["prompt"]) for a in entry["headless"]]
     log(f"task {task['id']}: {entry['bin']} headless")
     raw_lines: list = []
@@ -314,7 +459,7 @@ def run_task(entry: dict, env: dict, cwd: Path, task: dict, repeat: int):
                 r = rss_mb(proc.pid)
                 if r is not None and (peak_rss is None or r > peak_rss):
                     peak_rss = r
-            if time.monotonic() - start > TASK_TIMEOUT_S:
+            if time.monotonic() - start > timeout:
                 proc.kill()
                 break
         code = proc.wait(timeout=10)
@@ -376,6 +521,7 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--repeat", type=int, default=0)
     ap.add_argument("--calibrate", action="store_true")
+    ap.add_argument("--doctor", action="store_true", help="preflight: diagnostic open probe + one query")
     args = ap.parse_args()
 
     harness_id = os.environ.get("HARNESS_ID")
@@ -394,6 +540,10 @@ def main() -> int:
     try:
         if args.calibrate:
             calibrate(entry, env, repo)
+            return 0
+
+        if args.doctor:
+            run_doctor(entry, env, repo)
             return 0
 
         cold_ms, rss, cold_cpu, cold_method = time_open(entry, env, repo)

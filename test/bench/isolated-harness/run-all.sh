@@ -18,10 +18,12 @@ REPEATS=5
 CPUS="${CPUS:-2}"
 MEM="${MEM:-4g}"
 
-while getopts "n:" opt; do
+DOCTOR=""
+while getopts "n:c" opt; do
   case "$opt" in
     n) REPEATS="$OPTARG" ;;
-    *) echo "usage: $0 [-n repeats] [harness ...]" >&2; exit 2 ;;
+    c) DOCTOR=1 ;;
+    *) echo "usage: $0 [-n repeats] [-c] [harness ...]  (-c = doctor preflight)" >&2; exit 2 ;;
   esac
 done
 shift $((OPTIND - 1))
@@ -46,10 +48,12 @@ blocked_reason() {
 }
 
 mkdir -p results
-echo "== fetching live deepseek pricing from OpenRouter =="
-if ! python3 fetch-pricing.py; then
-  echo "ABORT: could not fetch live pricing - refusing to spend credits on a report with no cost." >&2
-  exit 1
+if [ -z "$DOCTOR" ]; then
+  echo "== fetching live deepseek pricing from OpenRouter =="
+  if ! python3 fetch-pricing.py; then
+    echo "ABORT: could not fetch live pricing - refusing to spend credits on a report with no cost." >&2
+    exit 1
+  fi
 fi
 
 echo "== building shared base =="
@@ -91,6 +95,17 @@ for id in "${ALL[@]}"; do
 
   rm -rf "results/$id"
   mkdir -p "results/$id"
+
+  if [ -n "$DOCTOR" ]; then
+    echo "== $id: doctor preflight =="
+    docker run --rm \
+      --cpus="$CPUS" --memory="$MEM" --memory-swap="$MEM" \
+      -e OPENROUTER_API_KEY \
+      -v "$PWD/results/$id:/out" \
+      "bench-$id" --doctor || echo "  ($id doctor exited non-zero)"
+    continue
+  fi
+
   # disk footprint (heaviness a user weighs): image size in bytes.
   size=$(docker image inspect "bench-$id" --format '{{.Size}}' 2>/dev/null || echo 0)
   python3 -c "import json; open('results/$id/image.json','w').write(json.dumps({'imageBytes': $size}))"
@@ -104,5 +119,11 @@ for id in "${ALL[@]}"; do
   done
 done
 
-echo "== aggregating =="
-python3 aggregate.py
+if [ -n "$DOCTOR" ]; then
+  echo ""
+  echo "== doctor summary (compare settled-wchans across harnesses to find a universal ready signal) =="
+  python3 doctor-summary.py
+else
+  echo "== aggregating =="
+  python3 aggregate.py
+fi

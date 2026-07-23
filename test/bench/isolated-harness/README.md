@@ -52,11 +52,21 @@ time - the metric is the app's own launch, not how it got onto the machine.
 ```bash
 export OPENROUTER_API_KEY=sk-or-...
 cd test/bench/isolated-harness
+./run-all.sh -c                    # DOCTOR PREFLIGHT: one open probe + one query
+                                   #   per harness, no repeats. Run this FIRST.
 ./run-all.sh                       # all buildable harnesses, 5 cold repeats
 ./run-all.sh -n 3 opencode codex   # subset, 3 repeats
 CPUS=4 MEM=8g ./run-all.sh         # change the shared resource envelope
 GH_TOKEN=ghp_... ./run-all.sh      # only if jardo5/jardopi is a private repo
 ```
+
+**Always run `./run-all.sh -c` (doctor) before a full run.** It builds each
+harness and does ONE diagnostic open probe (full CPU + process-state + wchan
+trace) plus ONE cheap query, then prints a pass/fail matrix and the blocking
+syscall every harness settles into - so a broken harness (won't open, won't
+route) is caught in seconds instead of wasting a 5x credit-spending matrix.
+`doctor-summary.py` intersects the settled wchans to surface a universal
+ready signal.
 
 Results land in `results/<harness>/run-*.json`; `run-all.sh` finishes by calling
 `aggregate.py`, which writes `results/report.md` and prints the tables. This
