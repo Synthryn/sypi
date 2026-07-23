@@ -1,18 +1,7 @@
 /**
- * jardopi-core/tui/layout — stack/box composition (primitives tier).
- *
- * A layout node is a plain `LineBuilder` — `(width) => lines` — the same shape
- * Pi's renderer drives, so builders compose freely and mount through
- * `tuiComponent` (which adds the boundary width clamp and render memo). Scope
- * is capped by design: vertical stacks, one horizontal row of fixed/grow
- * columns, padding and alignment. No wrapping flexbox, no grow/shrink
- * negotiation — a layout that seems to need flex needs a second column stack.
- *
- * Responsive by construction: `hstack` takes a declarative `collapseBelow`
- * breakpoint — under it the columns stack vertically at full width (the tools
- * split-diff `>= 100` pattern, owned here instead of per component) — and
- * every builder has defined behavior at pathological widths: cells truncate,
- * widths floor at zero, nothing garbles or throws.
+ * jardopi-core/tui/layout — stack/box composition. A layout node is a plain
+ * `LineBuilder` — `(width) => lines`. Scope is capped by design: vstack,
+ * one hstack row of fixed/grow columns, padding, alignment; no flexbox.
  */
 import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 
@@ -50,10 +39,8 @@ export interface HstackOptions {
 }
 
 /**
- * Pad `text` with trailing spaces to at least `width` visible columns
- * (ANSI/wide-glyph aware). Over-wide text is returned unchanged — this pads, it
- * never truncates. `padTo("", n)` yields exactly `n` spaces: the column-fill
- * every interior-fill site needs without hand-rolling `.repeat` + `visibleWidth`.
+ * Pad `text` with trailing spaces to at least `width` visible columns.
+ * Over-wide text is returned unchanged — this pads, it never truncates.
  */
 export function padTo(text: string, width: number): string {
   const pad = Math.max(0, Math.floor(width) - visibleWidth(text));
@@ -100,11 +87,8 @@ export function box(child: LineBuilder, options: BoxOptions = {}): LineBuilder {
 }
 
 /**
- * One horizontal row of columns. Fixed columns take their size (clipped to
- * what remains, left to right); grow columns split the leftover, the leftmost
- * taking the rounding remainder one column each. Cells truncate to their
- * column, shorter columns pad with blanks to the tallest, and below
- * `collapseBelow` the whole row degrades to a vertical stack at full width.
+ * One horizontal row of columns. Fixed columns take their size, grow columns
+ * split the leftover; below `collapseBelow` it degrades to a vertical stack.
  */
 export function hstack(columns: readonly Column[], options: HstackOptions = {}): LineBuilder {
   const gap = Math.max(0, options.gap ?? 1);

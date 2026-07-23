@@ -1,19 +1,4 @@
-/**
- * jardopi-ask — AskUserQuestion-style structured question tool.
- *
- * One `ask_user` tool the agent calls mid-loop to ask the user 1-4 structured
- * questions in a single prompt: per question a short header chip (≤12 chars),
- * 2-4 described options, optional per-option preview (single-select only,
- * rendered side-by-side), per-question multiSelect, and an always-available
- * free-text "Other" escape. In the TUI the prompt is a themed centered-overlay
- * board (Tab or ←/→ between question tabs and, for multi-question
- * prompts, a trailing review/submit tab; ↑/↓ move, Space toggles, Return
- * advances then submits, Escape cancels); dialog-capable non-TUI modes fall
- * back to `ui.select` / `ui.input` flows; headless contexts auto-select each
- * question's `recommended` option (else the first) and say so. Returns an
- * answers map (question text → answer, multi-select comma-joined) plus
- * annotations.
- */
+/** The `ask_user` tool: ask the user 1-4 structured questions in one interactive prompt. */
 import { Type, type Static } from "typebox";
 import type {
   ExtensionAPI,
@@ -33,10 +18,9 @@ import {
   truncateToWidth,
   visibleWidth,
 } from "../../core/index.ts";
-// Heavy tui component — type-only in the barrel (T-357); values deep-imported.
+// Heavy tui component: type-only in the barrel, values deep-imported.
 import { type ReviewRow, reviewPane, type TabPane, Tabs } from "../../core/tui/tabs.ts";
 
-/** Square frame glyphs for the preview box, from the one core home. */
 const SQ = FRAME_GLYPHS.square;
 
 // ── input schema ─────────────────────────────────────────────────────────────
@@ -148,7 +132,7 @@ function toSpec(q: QuestionParam): AskQuestion {
     multiSelect: q.multiSelect === true,
     options: q.options.map((o) => {
       const recommended = o.recommended === true || RECOMMENDED_RE.test(o.label);
-      // Strip the legacy suffix — it becomes a rendered badge, never label text.
+      // Strip the legacy suffix; it becomes a rendered badge, never label text.
       const label = o.label.replace(RECOMMENDED_RE, "").trimEnd();
       return {
         label,
@@ -227,7 +211,7 @@ const LEGACY_KEYS = new Map<string, AskKey>([
   [ESC, { kind: "escape" }],
   [`${ESC}[A`, { kind: "up" }],
   [`${ESC}[B`, { kind: "down" }],
-  // SS3 / application-cursor-key form (DECCKM) — some terminals send arrows this way.
+  // SS3 / application-cursor-key form (DECCKM): some terminals send arrows this way.
   [`${ESC}OA`, { kind: "up" }],
   [`${ESC}OB`, { kind: "down" }],
   [`${ESC}OC`, { kind: "right" }],
@@ -235,7 +219,6 @@ const LEGACY_KEYS = new Map<string, AskKey>([
   [" ", { kind: "space" }],
 ]);
 
-/** Parse one raw terminal input chunk into the small key alphabet the overlay uses. */
 export function keyOf(data: string): AskKey | undefined {
   const legacy = LEGACY_KEYS.get(data);
   if (legacy !== undefined) return legacy;
@@ -260,7 +243,7 @@ export function keyOf(data: string): AskKey | undefined {
     }
     // Arrows: CSI A..D, or CSI 1;<mods>[:<event>] A..D. Pi runs the Kitty
     // keyboard protocol with "report event types" on, so an unmodified press
-    // arrives as `1;1A` or `1;1:1A` — the `:<event>` field the plain form omits.
+    // arrives as `1;1A` or `1;1:1A`; the `:<event>` field the plain form omits.
     // Modifiers/events are ignored here (release events are filtered upstream);
     // only the direction letter matters.
     const arrow = /^(?:1;\d+(?::\d+)?)?([ABCD])$/.exec(body);
@@ -290,7 +273,7 @@ export function keyOf(data: string): AskKey | undefined {
 // ── prompt state machine (pure, exported for tests) ─────────────────────────
 
 export interface QuestionState {
-  /** 0..options.length — options.length is the synthetic "Other" row. */
+  /** 0..options.length (options.length is the synthetic "Other" row). */
   cursor: number;
   selected: Set<number>;
   otherText?: string;
@@ -373,12 +356,6 @@ function commitOther(
   return advanceOrSubmit(state, questionCount);
 }
 
-/**
- * Apply one key to the prompt state. Keys: Tab/Shift+Tab or ←/→ move between
- * questions, ↑/↓ move the cursor, Space toggles (multi) or selects (single),
- * Return confirms the active question (submitting once all are answered),
- * the "Other" row opens a free-text field, Escape cancels.
- */
 export function handleKey(
   questions: readonly AskQuestion[],
   state: AskState,
@@ -556,7 +533,6 @@ function wrap(text: string, width: number): string[] {
   return out;
 }
 
-/** How many preview lines the side box shows before truncating. */
 const PREVIEW_CAP = 16;
 
 function renderBox(title: string, body: string, width: number, style: AskStyle): string[] {
@@ -579,7 +555,6 @@ function renderBox(title: string, body: string, width: number, style: AskStyle):
   return [style.fg("border", top), ...rows, style.fg("border", bottom)];
 }
 
-/** The review/submit tab body: every question with its chosen answer, in a card. */
 function renderReviewBody(
   questions: readonly AskQuestion[],
   state: AskState,
@@ -601,7 +576,6 @@ function renderReviewBody(
   return frameCard(style.bold("Review"), body, hint, w, style.fg);
 }
 
-/** One question's tab body: the wrapped question text plus its option/preview rows. */
 function renderQuestionBody(
   questions: readonly AskQuestion[],
   state: AskState,
@@ -673,12 +647,7 @@ function renderQuestionBody(
   return lines;
 }
 
-/**
- * The context-sensitive key legend, drawn on the centered frame's bottom
- * rule: editing the inline Other field, the normal navigation legend, or —
- * on the review tab, whose framed card already carries its own submit footer —
- * blank, so the frame draws a plain rule rather than a duplicate hint.
- */
+/** Context-sensitive key legend for the frame's bottom rule; blank on the review tab, whose card already carries its own submit footer. */
 export function askLegend(state: AskState, questionCount: number): string {
   if (state.editing) return "enter save · q/esc discard";
   const onReview = questionCount > 1 && state.active === questionCount;
@@ -687,17 +656,9 @@ export function askLegend(state: AskState, questionCount: number): string {
 }
 
 /**
- * Pure overlay renderer: questions + state → themed lines. The tab strip, the
- * per-question/review body switch, and the review pane are composed by core
- * `Tabs` (generalised from this prompt); ask keeps its own state
- * machine (`handleKey`) as the navigation source of truth and only mirrors the
- * active index onto the component for rendering.
- *
- * `framed` — set when the prompt is mounted inside the centered-overlay frame
- * (the live path): the frame draws the key legend on its bottom rule
- * ({@link askLegend}), so the in-body hint is suppressed to avoid a duplicate.
- * Unframed (tests / a degraded mount) the context-sensitive hint is appended
- * here so the surface still teaches itself.
+ * Pure overlay renderer: questions + state → themed lines. `framed` is set
+ * when mounted inside the centered-overlay frame, which draws the key legend
+ * itself; unframed (tests / a degraded mount) the hint is appended here instead.
  */
 export function renderAsk(
   questions: readonly AskQuestion[],
@@ -745,12 +706,9 @@ export interface AskComponent {
 }
 
 /**
- * Build the board Component over a caller-owned `state` (hoisted so the centered
- * frame's legend closure reads the same live state); `finish` fires once on
- * submit or cancel. The prompt always renders `framed` — it is mounted inside
- * the centered-overlay frame, which draws the key legend on its bottom rule. The
- * host re-renders after every `handleInput`, so no explicit render request is
- * needed.
+ * Build the board Component over a caller-owned `state` (hoisted so the
+ * centered frame's legend closure reads the same live state); `finish` fires
+ * once on submit or cancel.
  */
 export function buildAskComponent(
   questions: readonly AskQuestion[],

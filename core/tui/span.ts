@@ -1,22 +1,7 @@
 /**
- * jardopi-core/tui/span — reset-safe styled text (primitives tier).
- *
- * `theme.fg` closes every painted run with an SGR foreground reset, so naive
- * nesting — `fg("error", "a " + fg("syntaxKeyword", "kw") + " b")` — loses the
- * outer colour the moment the inner reset lands: " b" renders in the default
- * colour. Call sites worked around it by painting tokens independently and
- * concatenating (jardopi-tools' paintCode: "coloured independently and
- * concatenated — never nested"). The span tree retires that workaround: styles
- * nest structurally, and `renderSpans` flattens the tree into runs painted with
- * each leaf's innermost role — concatenated, never nested — so a token colour
- * inside a line colour always survives.
- *
- * A span may also carry a *background* role: the statusline chip-cell
- * contract, where a subtle `theme.bg` sits behind a run of foreground-painted
- * text. Background arming is applied *outside* the foreground paint, so a run's
- * foreground-only reset never strips the chip — and any full `\x1b[0m` reset the
- * text already carries is re-armed, so background survives embedded reset-bearing
- * content (the editor's interior-fill contract, generalised).
+ * jardopi-core/tui/span — reset-safe styled text. `theme.fg` closes every
+ * painted run with an SGR reset, so naive nesting loses the outer colour; the
+ * span tree nests structurally and `renderSpans` flattens it into safe runs.
  */
 import type { Theme, ThemeColor } from "@earendil-works/pi-coding-agent";
 import { visibleWidth } from "@earendil-works/pi-tui";
@@ -37,10 +22,8 @@ export interface BoundTheme {
 
 /**
  * Extract a theme's paint/weight functions as standalone callables. `theme.fg`
- * et al. are METHODS that read `this` — a core component calls them bare (e.g.
- * `renderSpans(text, fg)` → `fg(role, text)`), which would lose `this` and crash
- * on `this.fgColors`. Always pass `boundTheme(theme).fg` (never `theme.fg`) into
- * a core/tui component. The only correct extraction seam.
+ * et al. are methods that read `this`, so always pass `boundTheme(theme).fg`
+ * (never bare `theme.fg`) into a core/tui component.
  */
 export function boundTheme(theme: Theme): BoundTheme {
   return {
@@ -108,13 +91,9 @@ function flatten(
 }
 
 /**
- * Flatten a styled tree into one ANSI string. Each run is painted with its
- * innermost enclosing role via `fg` and concatenated, so a child's trailing
- * reset can never strip an ancestor's colour; text outside any span renders
- * unpainted. A run carrying a background role is armed through `bg` (when one is
- * supplied) *around* its foreground paint: `theme.fg` emits a foreground-only
- * reset, so the chip background survives beneath the painted text — the
- * statusline chip-cell contract (`bg(role, fg(role, text))`).
+ * Flatten a styled tree into one ANSI string. Each run paints with its
+ * innermost enclosing role, so a child's trailing reset never strips an
+ * ancestor's colour. A background role is armed around the foreground paint.
  */
 export function renderSpans(text: StyledText, fg: Fg, bg?: Bg): string {
   const runs: Run[] = [];

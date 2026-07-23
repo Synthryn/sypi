@@ -1,17 +1,3 @@
-/**
- * jardopi-core/tui/tabs — the multi-pane tabbed dialog (components tier).
- *
- * Generalised from jardopi-ask's prompt: a strip of validity-marked chips
- * across the top, one pane body shown at a time, an optional trailing review
- * pane summarising every tab, and uniform cross-tab navigation. The component
- * owns only the *chrome* — the chip strip, the active-tab cursor, the review
- * tab, and a key legend — and delegates each pane's body to a `LineBuilder`, so
- * a caller (ask, and any future multi-question dialog) keeps its own per-pane
- * input while sharing one tabbed shell. `Tabs.handleInput` consumes only the
- * tab-switch and escape keys and reports everything else back as `"ignored"`, so
- * the host routes body keys itself; every advertised key is in the legend, and
- * the chip strip truncates rather than wraps at narrow widths.
- */
 import type { ThemeColor } from "@earendil-works/pi-coding-agent";
 import type { Fg } from "../card.ts";
 import { truncateToWidth, visibleWidth } from "../width.ts";
@@ -38,7 +24,6 @@ const VALID_ROLE: ThemeColor = "success";
 /** Theme role for the active tab's chip. */
 const ACTIVE_ROLE: ThemeColor = "accent";
 
-/** One tab: a chip label, a validity flag, and the pane body builder. */
 export interface TabPane {
   /** Chip label shown in the tab strip (keep it short — it truncates when narrow). */
   readonly label: string;
@@ -63,7 +48,6 @@ export interface TabsOptions {
   readonly showLegend?: boolean;
 }
 
-/** One review row: a tab's label, the value chosen for it, and its validity. */
 export interface ReviewRow {
   /** Row label, e.g. the tab header. */
   readonly label: string;
@@ -100,11 +84,9 @@ export function reviewPane(rows: readonly ReviewRow[], fg: Fg): LineBuilder {
 }
 
 /**
- * A tabbed dialog over a set of panes plus an optional review pane. Owns the
- * active-tab cursor and the chip strip; cycles tabs on ←/→ and tab/shift-tab,
- * cancels on escape, and reports every other key as `"ignored"` for the host.
- * `render` draws the chip strip, the active body, and the legend; `stateHash`
- * fingerprints the active index and per-tab validity for the render memo.
+ * A tabbed dialog over a set of panes plus an optional review pane. Cycles
+ * tabs on ←/→ and tab/shift-tab, cancels on escape, reports everything else
+ * as `"ignored"` for the host.
  */
 export class Tabs {
   private readonly panes: readonly TabPane[];
@@ -142,7 +124,6 @@ export class Tabs {
     return this.active;
   }
 
-  /** Whether the review tab is the active one. */
   get onReview(): boolean {
     return this.active === this.reviewIndex;
   }
@@ -211,9 +192,8 @@ export class Tabs {
   }
 
   /**
-   * The full dialog: chip strip, a blank rule, the active pane's body (or the
-   * review pane), a blank rule, and the legend. Every line is fitted to `width`;
-   * the chip strip truncates rather than wrapping when the tabs do not fit.
+   * The full dialog: chip strip, blank rule, active pane body, blank rule,
+   * legend. Every line is fitted to `width`.
    */
   render(width: number): string[] {
     const lines = [this.strip(width), ""];

@@ -1,21 +1,3 @@
-/**
- * jardopi-core/tui/table — aligned columns + dotted-leader rows.
- *
- * A `table` distributes a viewport across columns — fixed cells, "grow" cells,
- * or (the default) auto-sized to their content — draws a header row, and stacks
- * the body beneath it, every row sharing one width distribution so the columns
- * line up. It composes over `hstack`, so cells truncate inside their column and
- * a declared `collapseBelow` degrades the whole table to per-row `header value`
- * pairs at full width rather than overflowing.
- *
- * `dottedLeaders` is the context-legend variant — `label ···· value` with the
- * value flush right and a dotted leader filling the gap (the `/tokens` legend
- * shape), the same right-aligned reading order without the column machinery.
- *
- * Both define behavior down to 20 columns: labels truncate with an ellipsis,
- * widths floor at one, nothing garbles, and an empty input renders its named
- * empty-state line (doctrine §2) rather than a blank pane.
- */
 import type { Fg } from "../card.ts";
 import { truncateToWidth, visibleWidth } from "../width.ts";
 import type { Align, Column, LineBuilder } from "./layout.ts";
@@ -23,7 +5,6 @@ import { hstack } from "./layout.ts";
 import type { StyledText } from "./span.ts";
 import { renderSpans, styledWidth } from "./span.ts";
 
-/** One table column: a styled header, alignment, and an optional fixed/grow width. */
 export interface TableColumn {
   readonly header: StyledText;
   readonly align?: Align;
@@ -44,10 +25,8 @@ export interface TableSpec {
 }
 
 /**
- * Build an aligned table. Columns without an explicit `size` are auto-sized to
- * the widest of their header and cells; every row reuses the one column-size
- * spec so `hstack` distributes width identically and the columns align. Below
- * `collapseBelow` each row stacks as `header value` pairs at full width.
+ * Build an aligned table. Columns without an explicit `size` auto-size to
+ * the widest header/cell. Below `collapseBelow` each row stacks as `header value` pairs.
  */
 export function table(spec: TableSpec, fg: Fg): LineBuilder {
   const cols = spec.columns;
@@ -84,7 +63,6 @@ export function table(spec: TableSpec, fg: Fg): LineBuilder {
   };
 }
 
-/** One dotted-leader row: a label, its value, and an optional indent depth. */
 export interface LeaderRow {
   readonly label: StyledText;
   readonly value: StyledText;
@@ -102,11 +80,8 @@ export interface LeaderOptions {
 }
 
 /**
- * Render `label ···· value` rows with the value flush right and a dotted leader
- * filling the gap. The value is kept whole (truncated only if it alone exceeds
- * the width); the label yields first, truncating with an ellipsis so at least
- * one leader glyph always separates the two. The context legend's reading order,
- * without a column layout.
+ * Render `label ···· value` rows, value flush right. The value is kept
+ * whole; the label yields first, truncating so a leader glyph always separates the two.
  */
 export function dottedLeaders(
   rows: readonly LeaderRow[],

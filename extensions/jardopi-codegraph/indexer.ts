@@ -1,12 +1,8 @@
 /**
- * jardopi-codegraph/indexer — the pure code-graph core.
- *
- * A dependency-free, heuristic TS/JS symbol + reference index. It scans source
- * text (comments/strings stripped) for definitions and call-sites, then answers
- * structural queries (callers/callees/impact/…) over the result. It is NOT a
- * full tree-sitter parse — see the README for the v1 deviation — but it is
- * deterministic and needs no runtime deps or external binary, so it fits L1/L7.
- * Everything here is pure: it takes source strings in, never touches the disk.
+ * The pure code-graph core: a dependency-free, heuristic TS/JS symbol +
+ * reference index (NOT a full tree-sitter parse — see the README's v1 deviation;
+ * needs no runtime deps or external binary, so it fits L1/L7). Everything here
+ * is pure — source strings in, never touches the disk.
  */
 
 export type SymbolKind =
@@ -206,7 +202,6 @@ function matchDefHead(stripped: string): DefHead | undefined {
   return undefined;
 }
 
-/** Forward brace-match from `start` to find a declaration's last line. */
 function spanEnd(stripped: readonly string[], start: number): number {
   let depth = 0;
   let opened = false;
@@ -229,7 +224,6 @@ function spanEnd(stripped: readonly string[], start: number): number {
 
 const CALL_RE = /\b([A-Za-z_$][\w$]*)\s*\(/g;
 
-/** Extract every definition and call-site from one file's source. */
 export function extractFile(file: string, source: string): { defs: Def[]; refs: Ref[] } {
   const lines = source.split("\n");
   const stripped = stripCode(lines);
@@ -258,7 +252,6 @@ export function extractFile(file: string, source: string): { defs: Def[]; refs: 
   return { defs, refs };
 }
 
-/** Build the whole index from a map of repo-relative path → source. */
 export function buildIndex(files: ReadonlyMap<string, string>, now: number): CodeIndex {
   const defs: Def[] = [];
   const refs: Ref[] = [];
@@ -290,7 +283,6 @@ function subsequenceScore(query: string, name: string): number {
   return qi === q.length ? score : -1;
 }
 
-/** Fuzzy symbol search over definition names. */
 export function searchSymbols(index: CodeIndex, query: string, limit: number): Def[] {
   return index.defs
     .map((def) => ({ def, score: subsequenceScore(query, def.name) }))
@@ -305,7 +297,6 @@ export function getNode(index: CodeIndex, name: string): Def[] {
   return index.defs.filter((def) => def.name === name);
 }
 
-/** The definition whose span encloses (file, line), if any. */
 export function enclosingSymbol(index: CodeIndex, file: string, line: number): Def | undefined {
   let best: Def | undefined;
   for (const def of index.defs) {
@@ -391,7 +382,6 @@ export interface Neighborhood {
   callees: string[];
 }
 
-/** Immediate structural neighborhood of a symbol. */
 export function explore(index: CodeIndex, name: string): Neighborhood {
   return {
     node: getNode(index, name),
@@ -405,7 +395,6 @@ export interface FileSummary {
   defs: number;
 }
 
-/** Files in the index with their definition counts. */
 export function listFiles(index: CodeIndex): FileSummary[] {
   const counts = new Map<string, number>();
   for (const file of index.files) counts.set(file, 0);
@@ -432,9 +421,8 @@ const CALLABLE_KINDS: ReadonlySet<SymbolKind> = new Set<SymbolKind>(["function",
 
 /**
  * Exported callable symbols (functions/classes) with no call-site anywhere in
- * the graph — the anti-dead-code signal, off the same index knip would need a
- * dep for. Best-effort: entry points and framework-invoked exports have no
- * in-repo caller and will appear here.
+ * the graph. Best-effort: entry points and framework-invoked exports have no
+ * in-repo caller and will appear here too.
  */
 export function findDeadSymbols(index: CodeIndex): DeadSymbol[] {
   const dead: DeadSymbol[] = [];
@@ -455,11 +443,9 @@ interface RankedDef {
 }
 
 /**
- * PageRank over the symbol call graph. Nodes are defined names; a caller→callee
- * edge is added for each call-site whose enclosing symbol is itself defined, so
- * importance flows to widely-called symbols. `focus` biases the random jump
- * toward symbols defined in files whose path contains one of the fragments
- * (empty, or no match, ⇒ uniform). Highest rank first, name as tie-break.
+ * PageRank over the symbol call graph, so importance flows to widely-called
+ * symbols. `focus` biases the random jump toward matching file-path fragments
+ * (empty/no-match ⇒ uniform). Highest rank first.
  */
 function pageRankSymbols(index: CodeIndex, focus: readonly string[]): RankedDef[] {
   const repDef = new Map<string, Def>();

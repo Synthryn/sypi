@@ -12,7 +12,6 @@
  * wraps its pointer block around).
  */
 
-/** One load-bearing section of the summary schema: a heading + what fills it. */
 export interface SummarySection {
   readonly heading: string;
   readonly hint: string;

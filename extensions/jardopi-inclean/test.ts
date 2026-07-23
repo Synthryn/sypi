@@ -1,8 +1,4 @@
-/**
- * jardopi-inclean tests — the pure transforms (ANSI-strip, filler-compress,
- * code-span preservation, determinism) and the `input`-event wiring (interactive
- * gate, default-on filler toggle, images passthrough).
- */
+/** jardopi-inclean tests — the pure transforms and the `input`-event wiring. */
 import { describe, expect, it } from "vitest";
 import { createHarness } from "../../test/harness.ts";
 import { writeProfile } from "../../core/index.ts";

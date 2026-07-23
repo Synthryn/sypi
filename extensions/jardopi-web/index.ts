@@ -1,13 +1,13 @@
 /**
- * jardopi-web — key-free web access for Pi (fetch + search), SSRF-safe.
+ * jardopi-web: key-free web access for Pi (fetch + search), SSRF-safe.
  *
- * ONE `web` tool (L2): op:fetch turns a URL into readability-cleaned,
+ * ONE `web` tool: op:fetch turns a URL into readability-cleaned,
  * length-capped markdown (HTML + PDF); op:search returns ranked results from
  * the key-free DuckDuckGo HTML endpoint. NO API keys exist anywhere in this
- * extension — the default path is zero-config, and the only alternatives are
+ * extension; the default path is zero-config, and the only alternatives are
  * local, self-hosted backends selected (never keyed) via the active profile's
  * `web` section. All traffic flows through mandatory SSRF guards and an honest
- * jardopi-web User-Agent (L6: identify truthfully, impersonate nobody).
+ * jardopi-web User-Agent (identify truthfully, impersonate nobody).
  */
 import { Type } from "typebox";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
@@ -24,7 +24,7 @@ export type FetchBackendName = "plain" | "crawl4ai";
 export type SearchBackendName = "ddg" | "searxng" | "crawl4ai";
 
 /**
- * Backend SELECTION lives in the active profile's `web` section — names and
+ * Backend SELECTION lives in the active profile's `web` section: names and
  * local URLs only, never credentials. There is no key slot by design.
  */
 export interface WebConfig {
@@ -32,11 +32,10 @@ export interface WebConfig {
   searchBackend: SearchBackendName;
   /** Base URL of a self-hosted SearXNG instance (searchBackend: "searxng"). */
   searxngUrl?: string;
-  /** Opt-in placeholder — browser-cookie reuse is NOT implemented yet. */
+  /** Opt-in placeholder: browser-cookie reuse is NOT implemented yet. */
   cookieReuse: boolean;
 }
 
-/** Read the `web` section of the active profile (defaults when absent). */
 export function webConfig(cwd: string): WebConfig {
   const config: WebConfig = { fetchBackend: "plain", searchBackend: "ddg", cookieReuse: false };
   const profile: unknown = readProfile(activeProfile(cwd));
@@ -55,7 +54,6 @@ export function webConfig(cwd: string): WebConfig {
   return config;
 }
 
-/** Pluggable fetch backend: URL → rendered page. */
 export interface FetchBackend {
   readonly name: FetchBackendName;
   fetch(
@@ -67,7 +65,6 @@ export interface FetchBackend {
   ): Promise<PageResult>;
 }
 
-/** Pluggable search backend: query → ranked results. */
 export interface SearchBackend {
   readonly name: SearchBackendName;
   search(
@@ -115,7 +112,6 @@ export const SEARCH_BACKENDS: Record<SearchBackendName, SearchBackend> = {
   },
 };
 
-/** Render search results compactly: rank, title, URL, one snippet line. */
 export function formatResults(items: readonly SearchItem[]): string {
   if (items.length === 0) {
     return "no results (the endpoint may be rate-limiting — retry, or simplify the query)";
@@ -130,12 +126,12 @@ export function formatResults(items: readonly SearchItem[]): string {
 
 export const DEFAULT_LIMIT = 5;
 export const MAX_LIMIT = 10;
-/** op:research — how many top hits get their full content extracted. */
+/** op:research: how many top hits get their full content extracted. */
 export const DEFAULT_TOP_K = 3;
 export const MAX_TOP_K = 5;
-/** op:research — smaller per-body cap than op:fetch, since k bodies share a turn. */
+/** op:research: smaller per-body cap than op:fetch, since k bodies share a turn. */
 export const DEFAULT_RESEARCH_CHARS = 6_000;
-/** op:map — URL-inventory caps (larger than search, still bounded/token-lean). */
+/** op:map: URL-inventory caps (larger than search, still bounded/token-lean). */
 export const DEFAULT_MAP_LIMIT = 50;
 export const MAX_MAP_LIMIT = 200;
 
@@ -340,7 +336,6 @@ async function runResearch(
   return { text: formatResearch(items, hits), count: hits.length, backend: backend.name };
 }
 
-/** Render a site URL inventory compactly. */
 function formatSiteMap(map: SiteMap): string {
   if (map.urls.length === 0) return `no URLs found (sitemap source: ${map.source})`;
   const list = map.urls.map((url, index) => `${index + 1}. ${url}`).join("\n");
@@ -349,10 +344,8 @@ function formatSiteMap(map: SiteMap): string {
 
 /**
  * Wire the `web` tool onto Pi with an injected network surface plus the
- * optional Crawl4AI tier: a lazily-spawned crawler owned by `crawler` that
- * self-provisions (venv + headless Chromium) inline on its first use, and a
- * session_shutdown hook that reaps it. The default tier never touches any of
- * that.
+ * optional Crawl4AI tier: a lazily-spawned crawler that self-provisions
+ * inline on its first use, reaped by a `session_shutdown` hook.
  */
 export function registerWeb(
   pi: ExtensionAPI,

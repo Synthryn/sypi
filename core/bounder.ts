@@ -1,26 +1,10 @@
 /**
- * jardopi-core/bounder — byte + line budgeting for tool results.
- *
- * A deterministic, dependency-free size bounder promoted to core because two
- * extensions need it (L1 core-promotion): jardopi-toolresult (the deterministic
- * safety net under its retrieval overflow) and jardopi-compaction (its
- * `truncateToolResult`). It is the cleanest reusable shape of the TGYD
- * computer-use `tool-result.ts` pattern (byte budgets, halve-toward-fit,
- * structured-field dropping, image passthrough) — pattern only, our own code.
- *
- * Two layers:
- *   - `middleOut`  — the pure primitive: keep head + tail around an elision
- *     marker, in char OR byte units, with an optional line budget. String in,
- *     string out; no I/O, no clock — trivially unit-testable and cache-safe.
- *   - `boundToolResult` — the tool-result shape: bounds each text block by
- *     bytes/lines, DROPS an over-budget structured `details` field, PASSES
- *     non-text content (images) through untouched, and reports a notice.
+ * jardopi-core/bounder — byte + line budgeting for tool results, shared by
+ * jardopi-toolresult and jardopi-compaction (L1 core-promotion).
  */
 
-/** Unit a size budget is measured in. */
 export type BoundUnit = "chars" | "bytes";
 
-/** Options for {@link middleOut}. */
 export interface MiddleOutOptions {
   /** Measure the size budget in "chars" (JS string length, default) or "bytes" (UTF-8). */
   readonly unit?: BoundUnit;
@@ -32,14 +16,12 @@ export interface MiddleOutOptions {
   readonly lineMarker?: (removed: number) => string;
 }
 
-/** Outcome of a {@link middleOut} pass. */
 export interface MiddleOutResult {
   readonly text: string;
   /** True if the line pass and/or the size pass removed anything. */
   readonly bounded: boolean;
   /** Size units (chars or bytes) removed by the size pass. */
   readonly removedSize: number;
-  /** Lines removed by the line pass. */
   readonly removedLines: number;
 }
 
@@ -83,9 +65,8 @@ function tailBytes(text: string, maxBytes: number): string {
 }
 
 /**
- * Middle-out truncation: keep the head and tail around an elision marker. An
- * optional line budget runs first (elide the middle lines), then the size budget
- * (bytes or chars). Returns the original untouched when it already fits.
+ * Middle-out truncation: keep head + tail around an elision marker, optional
+ * line budget first then size budget. Untouched when it already fits.
  */
 export function middleOut(
   text: string,
@@ -97,7 +78,6 @@ export function middleOut(
   const lineMarker = opts.lineMarker ?? DEFAULT_LINE_MARKER;
   let current = text;
 
-  // 1. Line budget (optional): keep head + tail lines, elide the middle.
   let removedLines = 0;
   if (opts.maxLines !== undefined && opts.maxLines >= 0) {
     const lines = current.split("\n");
@@ -112,7 +92,6 @@ export function middleOut(
     }
   }
 
-  // 2. Size budget: middle-out truncate to `budget` units.
   let removedSize = 0;
   const size = sizeOf(current, unit);
   if (budget >= 0 && size > budget) {
@@ -137,7 +116,6 @@ export interface BoundableBlock {
   readonly type: string;
 }
 
-/** Options for {@link boundToolResult}. */
 export interface BoundResultOptions {
   /** Byte budget for each text content block. */
   readonly maxBytes: number;
@@ -149,7 +127,6 @@ export interface BoundResultOptions {
   readonly detailsReplacement?: (droppedBytes: number) => unknown;
 }
 
-/** Outcome of a {@link boundToolResult} pass, preserving the caller's block type. */
 export interface BoundResult<B> {
   readonly content: B[];
   readonly details: unknown;
@@ -171,10 +148,8 @@ function buildNotice(textBounded: boolean, detailsDropped: boolean): string | un
 }
 
 /**
- * Bound a tool result to byte + line budgets. Each text block is middle-out
- * truncated; non-text blocks (images) pass through untouched; an over-budget
- * serialized `details` field is dropped for a compact marker. The caller's block
- * type is preserved so the bounded content is a drop-in replacement.
+ * Bounds each text block via middle-out truncation; non-text blocks pass
+ * through untouched; an over-budget `details` field is dropped for a marker.
  */
 export function boundToolResult<B extends BoundableBlock>(
   result: { readonly content: readonly B[]; readonly details?: unknown },
@@ -182,7 +157,7 @@ export function boundToolResult<B extends BoundableBlock>(
 ): BoundResult<B> {
   let textBounded = false;
   const content = result.content.map((block): B => {
-    if (block.type !== "text") return block; // image / non-text → passthrough
+    if (block.type !== "text") return block;
     const value = (block as { readonly text?: unknown }).text;
     if (typeof value !== "string") return block;
     const bounded = middleOut(value, opts.maxBytes, {

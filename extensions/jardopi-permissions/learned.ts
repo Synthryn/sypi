@@ -76,10 +76,8 @@ function saveLearnedStore(ruleset: string, store: LearnedStore): void {
 }
 
 /**
- * The deny rule a denial of `query` compiles to: targeted at the exact action
- * (command/path), not broadened to the whole tool — an implicit learn should
- * only silence what the user actually kept denying. Command globs are
- * prefix-tolerant (core's matcher), so a chained/flagged variant is still caught.
+ * Targeted at the exact action, not broadened to the whole tool: an implicit
+ * learn should only silence what the user actually kept denying.
  */
 export function learnedRuleFor(query: PermissionQuery): PermissionRule {
   const rule: PermissionRule = { action: "deny", tool: query.tool };

@@ -1,24 +1,20 @@
 /**
- * jardopi-anthropic-billing — jardopi-owned Claude Pro/Max OAuth
- * (L6).
+ * jardopi-anthropic-billing: jardopi-owned Claude Pro/Max OAuth (L6).
  *
  * Pi's native Claude login proved unreliable, so this extension owns the full
- * Anthropic OAuth flow end to end: browser/paste login (auth.ts), a 0600
- * token store in jardopi state (store.ts, L3), token refresh, and a
- * registered anthropic provider whose streamSimple handler drives the
- * official @anthropic-ai/sdk client with the exact Claude Code identity on
- * OAuth requests (stream.ts/prompt.ts/convert.ts) — deliberately replacing
- * Pi's native anthropic OAuth + streaming path. Every wire detail presents as
- * Anthropic's first-party client (client id, UA, betas, x-app, identity
- * system block, tool-name shims); `jardopi` never appears in a request (L6).
- * Tokens are never logged.
+ * Anthropic OAuth flow (browser/paste login, a 0600 token store in jardopi
+ * state per L3, refresh) and registers an anthropic provider whose streamSimple
+ * handler drives the official @anthropic-ai/sdk client. Every wire detail
+ * presents as Anthropic's first-party client (client id, UA, betas, x-app,
+ * identity system block, tool-name shims); `jardopi` never appears in a
+ * request (L6). Tokens are never logged.
  */
 // Namespace import: the registry-construction surface differs across Pi hosts
 // (≤0.80.6 exports AuthStorage + ModelRegistry.create; ≥0.80.10 dropped the
 // AuthStorage root export and made ModelRegistry wrap a ModelRuntime). A named
-// import of a symbol a host doesn't export arrives as `undefined` under jiti —
-// the "Cannot read properties of undefined (reading 'inMemory')" load crash —
-// so everything version-dependent is feature-detected off the namespace.
+// import of a symbol a host doesn't export arrives as `undefined` under jiti,
+// producing a "Cannot read properties of undefined (reading 'inMemory')" load
+// crash, so everything version-dependent is feature-detected off the namespace.
 import * as piHost from "@earendil-works/pi-coding-agent";
 import type { ExtensionAPI, ProviderConfig } from "@earendil-works/pi-coding-agent";
 import { activeProfile, cacheAttributionEnabled, readProfile } from "../../core/index.ts";
@@ -48,13 +44,7 @@ function isCacheAttributionEntry(value: unknown): value is CacheAttributionEntry
   );
 }
 
-/**
- * Build the cache-break attribution sink. Profile-gated (off unless the
- * active profile sets `cacheAttribution: true`); on each completed anthropic
- * request it diffs the fingerprint against the previous turn, values the miss
- * from REAL usage, and records a display-only session entry. `tracker` holds
- * the previous-turn fingerprint in memory only (L3).
- */
+/** Cache-break attribution sink; `tracker` holds the previous-turn fingerprint in memory only (L3). */
 export function createAttributionSink(
   pi: ExtensionAPI,
   tracker: CacheAttributionTracker,
@@ -115,10 +105,9 @@ type RegistryLike = {
 };
 
 /**
- * Build a FRESH registry over Pi's builtin model catalog — fresh so it reads
- * the host's stock anthropic models, not the provider this extension itself
- * registers (reading `ctx.modelRegistry` after registration would be circular).
- * Feature-detected per host generation; `undefined` when neither API exists.
+ * Fresh registry so it reads the host's stock models, not the provider this
+ * extension itself registers (reading `ctx.modelRegistry` post-registration
+ * would be circular). `undefined` when neither host generation's API exists.
  */
 async function builtinRegistry(): Promise<RegistryLike | undefined> {
   // Cross-version host access: symbols exist on one generation or the other,
@@ -148,9 +137,7 @@ async function builtinRegistry(): Promise<RegistryLike | undefined> {
 
 /**
  * Pi's built-in anthropic catalog plus the DEFAULT_MODELS it doesn't know yet.
- * The HOST registry is the source of truth (never a pinned list); DEFAULT_MODELS
- * only add models newer than the host's catalog. Async because ≥0.80.10 builds
- * its runtime asynchronously.
+ * The HOST registry is the source of truth, never a pinned list.
  */
 export async function collectAnthropicModels(): Promise<ProviderModels> {
   let models: ProviderModels = [];
@@ -162,7 +149,7 @@ export async function collectAnthropicModels(): Promise<ProviderModels> {
       // headers, compat, …) propagates instead of being hand-picked.
       .map((model) => ({ ...model, api: model.api ?? "anthropic-messages" }));
   } catch {
-    models = []; // unreadable catalog — the additions below still register
+    models = []; // unreadable catalog; the additions below still register
   }
   for (const fallback of DEFAULT_MODELS) {
     if (!models.some((model) => model.id === fallback.id)) models.push(fallback);
@@ -198,10 +185,7 @@ export function buildProviderConfig(
 export default function (pi: ExtensionAPI): void {
   const deps = defaultStreamDeps();
 
-  // Cache-break attribution: off unless the active profile opts in.
-  // The tracker keeps the previous turn's fingerprint in memory only (L3); the
-  // sink diffs, values the miss from REAL usage, and records a session entry
-  // the renderer below paints. Fingerprint state never touches disk.
+  // Fingerprint state stays in memory only, never touches disk (L3).
   const tracker = new CacheAttributionTracker();
   deps.onAttribution = createAttributionSink(pi, tracker);
 
@@ -216,10 +200,7 @@ export default function (pi: ExtensionAPI): void {
     };
   });
 
-  // Rewrite-mode config warning: the request path (stream.ts) resolves
-  // `profile.anthropic.rewriteMode` (env-overridable) but has no UI to warn on a
-  // mistyped value. This hook re-resolves per turn purely to surface that warning
-  // via ctx.ui.notify — deduped once per session by readExtConfig / the env guard.
+  // stream.ts has no UI surface to warn on a mistyped rewriteMode value.
   pi.on("context", (_event, ctx) => {
     resolveRewriteMode({
       block: anthropicConfigBlock(),
@@ -228,17 +209,14 @@ export default function (pi: ExtensionAPI): void {
     });
   });
 
-  // Registering under "anthropic" deliberately replaces Pi's native Claude
-  // OAuth provider and anthropic-messages stream handler with jardopi's own.
-  // Two-phase: register instantly (DEFAULT_MODELS keep the provider usable),
-  // then re-register with the host's full catalog once the async read lands —
-  // re-registration replaces the config in place on every host generation.
+  // Two-phase: register instantly with DEFAULT_MODELS so the provider is
+  // usable immediately, then re-register once the async catalog read lands.
   pi.registerProvider("anthropic", buildProviderConfig(deps));
   void collectAnthropicModels()
     .then((models) => {
       pi.registerProvider("anthropic", buildProviderConfig(deps, models));
     })
     .catch(() => {
-      // Catalog unreadable — the phase-1 registration stays in effect.
+      // Catalog unreadable; the phase-1 registration stays in effect.
     });
 }

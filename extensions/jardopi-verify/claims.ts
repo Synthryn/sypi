@@ -1,9 +1,9 @@
 /**
- * jardopi-verify/claims — deterministic detection of a "success / done" claim
+ * jardopi-verify/claims: deterministic detection of a "success / done" claim
  * in the model's own prose. No LLM: a positive-claim regex minus an explicit
  * failure-admission regex, so "tests still fail" or "not done yet" never reads
- * as a claim. The point is to catch the #1 documented failure — asserting
- * success without having run anything — so the positive set is deliberately
+ * as a claim. The point is to catch the #1 documented failure: asserting
+ * success without having run anything, so the positive set is deliberately
  * broad and the negative set vetoes it.
  */
 
@@ -23,10 +23,6 @@ const CHECK_MARK = /[\u2705\u2713\u2714]/;
 /** Cross marks: U+274C cross, U+2717 ballot X. */
 const CROSS_MARK = /[\u274c\u2717]/;
 
-/**
- * True when `text` asserts success/completion and does not admit failure. Empty
- * or whitespace-only text is never a claim.
- */
 export function assertsSuccess(text: string): boolean {
   if (text.trim() === "") return false;
   const negative = NEGATIVE.test(text) || CROSS_MARK.test(text);

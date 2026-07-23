@@ -1,11 +1,7 @@
 /**
- * jardopi-core/perm-client — pure permission-ruleset client.
- *
- * Rules are JSONL, one rule per line, per ruleset file at
- * `jardopi/permissions/<ruleset>.jsonl`. First matching rule wins; no match →
- * "ask"; headless (no UI to ask) downgrades "ask" to "deny" — safe default.
- * The interactive prompt + parser-aware bash analysis live in
- * jardopi-permissions; this client stays small and dependency-free.
+ * jardopi-core/perm-client — pure permission-ruleset client. Rules are JSONL
+ * per `jardopi/permissions/<ruleset>.jsonl`; first match wins, no match →
+ * "ask", headless downgrades "ask" to "deny" (safe default).
  */
 import { readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -92,7 +88,6 @@ export function commandGlobMatches(glob: string, command: string): boolean {
   return commandMatches(glob, command);
 }
 
-/** Does a single rule match a query? */
 export function ruleMatches(rule: PermissionRule, query: PermissionQuery): boolean {
   if (rule.tool !== undefined && rule.tool !== "*" && rule.tool !== query.tool) return false;
   if (rule.command !== undefined) {
@@ -117,7 +112,6 @@ export function evaluate(
   return "ask";
 }
 
-/** Path of a ruleset file. */
 export function rulesetPath(name: string): string {
   return join(stateDir("permissions"), `${name}.jsonl`);
 }
@@ -148,10 +142,8 @@ function parseRuleset(raw: string): PermissionRule[] {
 }
 
 /**
- * mtime-keyed cache of parsed rulesets. loadRuleset runs on EVERY tool_call
- * (the permissions gate); this avoids re-reading + re-parsing the JSONL when the
- * file is unchanged. A hand-edit bumps the mtime and is picked up on the next
- * call; a missing/unreadable file still yields [] (deny-by-default preserved).
+ * mtime-keyed cache of parsed rulesets — loadRuleset runs on every tool_call,
+ * so an unchanged file is served without re-parsing; a hand-edit bumps mtime.
  */
 const rulesetCache = new Map<string, MtimeEntry<PermissionRule[]>>();
 

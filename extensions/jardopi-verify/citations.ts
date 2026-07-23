@@ -1,22 +1,21 @@
 /**
- * jardopi-verify/citations — deterministic `file:line` staleness catcher.
+ * jardopi-verify/citations: deterministic `file:line` staleness catcher.
  *
  * After edits shift line numbers, a `path:line` reference the model wrote in a
  * prior/current message may no longer point at a real line. This module answers
  * that with no LLM: scan text for citations, resolve each path INSIDE the
- * project (out-of-cwd paths are ignored — we only vouch for this repo), read the
+ * project (out-of-cwd paths are ignored; we only vouch for this repo), read the
  * file, and flag the ones that are missing or cite a line past EOF.
  *
  * Deliberately narrow to stay low-noise: a citation must carry a recognizable
  * source/doc extension, so URLs (`site.com:8080`), clock times (`9:45`) and
  * version numbers (`1.2:3`) never register. Leading-slash absolute paths are
- * skipped too — the project-relative `file:line` convention is what the model
+ * skipped too; the project-relative `file:line` convention is what the model
  * (and this repo's tooling) actually emits.
  */
 import { isAbsolute, resolve, sep } from "node:path";
 import { readFileSync, statSync } from "node:fs";
 
-/** A `path:line` reference lifted out of text. */
 export interface Citation {
   /** The path exactly as written (project-relative or absolute). */
   path: string;
@@ -24,7 +23,6 @@ export interface Citation {
   line: number;
 }
 
-/** A stale citation and why it is stale. */
 export type CitationProblem =
   | { citation: Citation; kind: "missing" }
   | { citation: Citation; kind: "out-of-range"; lineCount: number };
@@ -41,11 +39,11 @@ export type FileProbe = (absPath: string) => { exists: boolean; lineCount: numbe
 const CITATION_RE =
   /(?<![\w./:@-])((?:[\w.-]+\/)*[\w.-]+\.(?:tsx?|mts|cts|jsx?|mjs|cjs|json|mdx?|py|go|rs|java|rb|c|h|cc|cpp|hpp|cs|txt|toml|ya?ml|sh|bash|css|scss|less|html?|sql)):(\d{1,6})(?::\d{1,6})?/gi;
 
-/** Hard cap on citations parsed from one text — bounds a pathological message. */
+/** Hard cap on citations parsed from one text: bounds a pathological message. */
 const MAX_CITATIONS = 200;
 /** Byte ceiling above which a file's lines are not counted (treated as all in-range). */
 const MAX_PROBE_BYTES = 5_000_000;
-/** Distinct files probed per scan — bounds filesystem reads. */
+/** Distinct files probed per scan: bounds filesystem reads. */
 const MAX_PROBE_FILES = 25;
 /** Stale citations listed before the tail collapses into a count. */
 const MAX_LISTED = 12;
@@ -76,7 +74,7 @@ export function extractCitations(text: string): Citation[] {
 /**
  * Resolve `path` to an absolute path INSIDE `cwd`, or `undefined` when it points
  * outside the project (absolute elsewhere, or escaping via `..`). We only vouch
- * for files under the working tree — anything else is out of scope, not stale.
+ * for files under the working tree; anything else is out of scope, not stale.
  */
 function resolveInProject(path: string, cwd: string): string | undefined {
   const root = resolve(cwd);
@@ -88,7 +86,7 @@ function resolveInProject(path: string, cwd: string): string | undefined {
 /**
  * The default disk probe: a missing/unreadable path or non-file reads as absent;
  * a file over the byte ceiling reports an effectively-infinite line count (so it
- * is never flagged out-of-range — existence is still verified, cost stays bounded).
+ * is never flagged out-of-range; existence is still verified, cost stays bounded).
  */
 export function probeFileOnDisk(absPath: string): { exists: boolean; lineCount: number } {
   let size: number;
@@ -136,7 +134,6 @@ export function checkCitations(
   return problems;
 }
 
-/** Render the stale citations as a compact, list-capped soft nudge. */
 export function buildCitationNudge(problems: readonly CitationProblem[]): string {
   const lines = [
     `citation check: ${problems.length} file:line reference(s) may be stale after your edits — re-check before relying on them:`,

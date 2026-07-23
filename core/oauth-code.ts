@@ -1,12 +1,7 @@
 /**
- * jardopi-core/oauth-code — RFC-6749 authorization-code flow with PKCE.
- *
- * Complements oauth-device for providers that only offer the browser
- * authorization-code grant (e.g. Atlassian 3LO). Opens nothing itself: the
- * authorize URL is handed to a callback, and the redirect is captured by a
+ * jardopi-core/oauth-code — RFC-6749 authorization-code flow with PKCE, for
+ * providers that only offer the browser grant. Redirect is captured by a
  * local loopback HTTP server (injectable, so tests run fully offline).
- * PKCE (S256) is always sent; a client secret is included only when the
- * provider requires a confidential client.
  */
 import { createHash, randomBytes } from "node:crypto";
 import { createServer } from "node:http";
@@ -129,7 +124,6 @@ function waitOnLoopback(redirectUri: string, timeoutMs: number): Promise<AuthCod
   });
 }
 
-/** Run the full authorization-code + PKCE login flow; resolves with tokens. */
 export async function authCodeLogin(config: AuthCodeLoginConfig): Promise<OAuthTokens> {
   const fetchImpl = config.fetchImpl ?? fetch;
   const now = config.now ?? Date.now;

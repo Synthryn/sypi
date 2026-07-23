@@ -1,10 +1,6 @@
 /**
- * jardopi-cc-seed — optional Claude Code credential reuse.
- *
- * On session_start: if Pi has no anthropic auth but Claude Code credentials
- * exist locally (`~/.claude/.credentials.json`, or the macOS Keychain entry
- * `Claude Code-credentials`), offer to seed Pi's auth.json so even the one
- * native /login is skipped. Pure convenience; every failure is a silent no-op.
+ * jardopi-cc-seed: optionally seed Pi's anthropic auth from local Claude Code
+ * credentials. Pure convenience; every failure is a silent no-op.
  */
 import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";

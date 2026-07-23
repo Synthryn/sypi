@@ -1,5 +1,5 @@
 /**
- * jardopi-applypatch — model-gated edit adapter.
+ * jardopi-applypatch: model-gated edit adapter.
  *
  * OpenAI/Codex models edit more reliably with the freeform `apply_patch`
  * envelope than with line-anchored edits, so this extension offers ONE
@@ -9,12 +9,8 @@
  * It is NOT a third general edit tool: the tool only *applies* when the active
  * model is OpenAI/Codex. For any other model it returns a short, non-error
  * note pointing the agent at the default edit tool (jardopi-hashline `edit`).
- * Gating lives entirely inside this tool — it never touches hashline or Pi's
+ * Gating lives entirely inside this tool; it never touches hashline or Pi's
  * active-tool set. A `model_select` hook just notifies which format is live.
- *
- * The parser (`parseApplyPatch`), applier (`applyPatch`) and model check
- * (`isApplyPatchModel`) are pure, exported, and unit-tested. Stateless; no
- * core deps.
  */
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
@@ -323,10 +319,6 @@ export interface ModelLike {
 /** Matches OpenAI/Codex model ids (gpt-*, codex, o3/o4/…) without hitting Claude ids. */
 const OPENAI_MODEL_ID = /gpt|codex|o[0-9]/i;
 
-/**
- * True when the active model edits best via apply_patch: any OpenAI-provider
- * model, or an id that names a GPT/Codex/o-series model.
- */
 export function isApplyPatchModel(model: ModelLike | undefined): boolean {
   if (model === undefined) return false;
   if (model.provider === "openai") return true;

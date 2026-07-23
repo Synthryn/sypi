@@ -1,5 +1,5 @@
 /**
- * jardopi-web/content — the default (zero-config) fetch pipeline: SSRF-guarded
+ * jardopi-web/content: the default (zero-config) fetch pipeline: SSRF-guarded
  * GET → HTML through readability → compact markdown, or PDF → text. Everything
  * is boilerplate-stripped and length-capped for token efficiency.
  */
@@ -9,7 +9,7 @@ import { capChars, decodeEntities, htmlToMarkdown, squeezeText } from "./markdow
 import { guardedFetch, type WebIO } from "./ssrf.ts";
 
 /**
- * Honest identity (L6): this string truthfully names the tool. It never
+ * Honest identity: this string truthfully names the tool. It never
  * impersonates a browser or any first-party client.
  */
 export const USER_AGENT = "jardopi-web/0.1 (personal Pi coding-agent extension; automated fetch)";
@@ -19,7 +19,6 @@ export const DEFAULT_MAX_CHARS = 15_000;
 /** Absolute response-body cap; bigger downloads are refused, not truncated. */
 export const MAX_FETCH_BYTES = 20 * 1024 * 1024;
 
-/** Headers sent with every outbound request. */
 export function baseHeaders(): Record<string, string> {
   return {
     "user-agent": USER_AGENT,
@@ -33,7 +32,6 @@ export interface PageResult {
   url: string;
   status: number;
   contentType: "html" | "pdf" | "text";
-  /** Rendered output: title header + cleaned body, already capped. */
   markdown: string;
   truncated: boolean;
   totalChars: number;

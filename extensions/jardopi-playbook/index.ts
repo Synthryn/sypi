@@ -1,8 +1,8 @@
 /**
- * jardopi-playbook — playbook injection.
+ * jardopi-playbook: playbook injection.
  *
  * Small STATIC task-specific snippets injected into context ONLY when a
- * deterministic trigger fires — e.g. a tool action touches a `Dockerfile`, so a
+ * deterministic trigger fires, e.g. a tool action touches a `Dockerfile`, so a
  * terse "Docker gotchas" playbook is appended to that tool's result. Pure
  * keyword/path match, zero embedding, zero LLM anywhere. FAIL-CLOSED: no trigger
  * match (and the opt-in toggle off) injects nothing. Each playbook is injected
@@ -14,7 +14,7 @@
  * appended as an extra text block, right where the model has just seen the
  * matching file/command.
  *
- * L1: imports only jardopi-core. L2: registers NO model-facing tool — it is a
+ * L1: imports only jardopi-core. L2: registers NO model-facing tool: it is a
  * hook, and the opt-in is a profile setting, not a new command. L3: the corpus
  * loads from ~/.pi (never the repo) and the once-per-session dedupe is in-memory
  * per process. L6: no provider requests, so no client identity is ever emitted.
@@ -32,7 +32,7 @@ interface ToolEvent {
   isError?: boolean;
 }
 
-/** The tool-result content blocks we return — literal `type` so the patch is
+/** The tool-result content blocks we return; literal `type` so the patch is
  *  assignable to Pi's `(TextContent | ImageContent)[]`. Non-text blocks pass through. */
 type ResultBlock =
   | { type: "text"; text: string }
@@ -51,10 +51,8 @@ export interface PlaybookDeps {
 }
 
 /**
- * Wire playbook injection onto `pi`. The config reader and the corpus loader are
- * both injectable; the defaults are the real implementations. The corpus is
- * loaded and compiled ONCE at registration (playbooks are static content, not
- * live state), and the once-per-session dedupe set lives for the process.
+ * The corpus is loaded and compiled ONCE at registration, since playbooks
+ * are static content, not live state.
  */
 export function registerPlaybook(pi: ExtensionAPI, deps: PlaybookDeps = {}): void {
   const readConfig = deps.readConfig ?? readPlaybookConfig;
@@ -70,15 +68,15 @@ export function registerPlaybook(pi: ExtensionAPI, deps: PlaybookDeps = {}): voi
     if (!readConfig(playbookCtx.cwd).enabled) return undefined;
 
     const matches = matchInput(compiled, typed.input ?? {}).filter((pb) => !injected.has(pb.id));
-    if (matches.length === 0) return undefined; // no trigger fired — inject nothing
+    if (matches.length === 0) return undefined;
 
     // Only ever APPEND to an existing block array. If the result content is some
-    // other shape, leave it untouched — substituting would drop the real output.
+    // other shape, leave it untouched; substituting would drop the real output.
     if (!Array.isArray(typed.content)) return undefined;
     const blocks = typed.content as ResultBlock[];
     const additions: ResultBlock[] = [];
     for (const pb of matches) {
-      injected.add(pb.id); // at most once per session
+      injected.add(pb.id);
       additions.push({ type: "text", text: renderPlaybook(pb) });
     }
     return { content: [...blocks, ...additions] };

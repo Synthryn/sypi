@@ -1,31 +1,16 @@
-/**
- * jardopi-core/tui/scroll — windowed scroll region (components tier).
- *
- * The one primitive behind every paginated surface: given a child that renders
- * more lines than fit, `scrollRegion` shows a `budget`-tall window at a clamped
- * `offset`, optionally with a scrollbar column drawn down the right edge. It
- * retires the 39 hand-rolled `slice(offset, offset + max)` sites and the
- * `BOARD_MAX_VISIBLE` juggling — that constant is simply this region's default
- * budget. The offset is the caller's state (a key handler bumps it and re-mounts);
- * `clampScrollOffset` is the shared bounds check so a stored offset can never
- * scroll past the content or below zero.
- */
 import { visibleWidth } from "@earendil-works/pi-tui";
 import { rowBudget } from "./board.ts";
 import type { LineBuilder } from "./layout.ts";
 
 /**
  * Standard visible-row budget for anchored boards and scroll regions, derived
- * from the terminal height via {@link rowBudget} (feature-detected; 12 when the
- * row count is unknown, e.g. a non-TTY host or the test runner). A short phone
- * viewport gets a window that fits its rows instead of a fixed 12 that overflows.
+ * from the terminal height via {@link rowBudget} (12 when unknown).
  */
 export const DEFAULT_SCROLL_BUDGET = rowBudget();
 
 /** Columns the scrollbar reserves at the right edge (one gap + one bar). */
 const SCROLLBAR_COLUMNS = 2;
 
-/** Filled thumb / empty track glyphs for the scrollbar column. */
 const THUMB = "█";
 const TRACK = "░";
 
@@ -36,19 +21,13 @@ export interface ScrollOptions {
   readonly budget?: number;
   /** Draw a scrollbar column at the right edge when the content overflows. */
   readonly scrollbar?: boolean;
-  /**
-   * Cursor-follow: keep this row inside the window. When set, `offset` is nudged
-   * the minimum distance so the cursor stays visible (a selected board row never
-   * scrolls out from under the highlight).
-   */
+  /** Cursor-follow: keep this row inside the window (a selected row never scrolls off). */
   readonly cursor?: number;
 }
 
 /**
- * Clamp a desired scroll `offset` to `[0, max(0, total - budget)]`, flooring
- * fractional or non-finite inputs to a valid top row. The single bounds check
- * every scroll site shares — a stored offset survives content shrinking without
- * scrolling into empty space.
+ * Clamp a desired scroll `offset` to `[0, max(0, total - budget)]`, so a
+ * stored offset survives content shrinking without scrolling into empty space.
  */
 export function clampScrollOffset(offset: number, total: number, budget: number): number {
   const b = Math.max(1, Math.floor(budget));
@@ -58,10 +37,8 @@ export function clampScrollOffset(offset: number, total: number, budget: number)
 }
 
 /**
- * Shift `offset` the minimum distance so `cursor` sits inside the `budget`-tall
- * window, then clamp: a cursor above the window pulls the top up to it, one below
- * pulls the top down so the cursor is the last visible row. The bounds check
- * behind cursor-follow scrolling — the highlighted row is always on screen.
+ * Shift `offset` the minimum distance so `cursor` sits inside the `budget`-
+ * tall window, then clamp — the highlighted row is always on screen.
  */
 export function followCursor(
   offset: number,
@@ -78,12 +55,9 @@ export function followCursor(
 }
 
 /**
- * Wrap `child` in a windowed scroll region. The child renders at the content
- * width (the full width, or two columns narrower when a scrollbar is drawn),
- * and only the `budget` rows from the clamped `offset` are emitted. With
- * `scrollbar` on, an overflowing region gets a thumb column sized and
- * positioned to the window; a non-overflowing region keeps the reserved column
- * blank so the layout never reflows as content grows.
+ * Wrap `child` in a windowed scroll region: only the `budget` rows from the
+ * clamped `offset` are emitted. With `scrollbar` on, an overflowing region
+ * gets a sized thumb column; a non-overflowing one keeps it blank.
  */
 export function scrollRegion(child: LineBuilder, options: ScrollOptions = {}): LineBuilder {
   const budget = Math.max(1, Math.floor(options.budget ?? DEFAULT_SCROLL_BUDGET));
@@ -102,7 +76,6 @@ export function scrollRegion(child: LineBuilder, options: ScrollOptions = {}): L
   };
 }
 
-/** The thumb's [start, start+size) row range within `slots` visible rows. */
 function thumbRange(
   offset: number,
   total: number,
@@ -119,7 +92,6 @@ function thumbRange(
   return { start: Math.min(Math.max(0, start), Math.max(0, maxThumb)), size };
 }
 
-/** Append the scrollbar column to each windowed line, padded to the content width. */
 function decorateScrollbar(
   lines: readonly string[],
   offset: number,

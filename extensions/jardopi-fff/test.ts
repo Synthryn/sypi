@@ -57,8 +57,6 @@ describe("jardopi-fff", () => {
 
   it("ranks the best fuzzy match first (usrctl → controller, not utils/other)", () => {
     const ranked = rankPaths("usrctl", walk(root), 20);
-    // The ticket's acceptance example: controller ranks above utils/other, which
-    // isn't even a subsequence match for "usrctl".
     expect(ranked[0]?.path).toBe("src/user/controller.ts");
     expect(ranked.some((r) => r.path === "src/utils/other.ts")).toBe(false);
   });

@@ -434,7 +434,7 @@ describe("jardopi-view extension", () => {
     await h.load(extension);
   });
 
-  it("registers exactly one tool and the /md command (L2)", () => {
+  it("registers exactly one tool and the /md command", () => {
     expect([...h.tools.keys()]).toEqual(["md"]);
     expect(h.commands.has("md")).toBe(true);
     expect(h.commands.has("view")).toBe(false);

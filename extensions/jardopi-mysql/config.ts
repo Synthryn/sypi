@@ -2,7 +2,7 @@
  * jardopi-mysql/config — the connection registry and prod table allowlist.
  *
  * Lives at `~/.pi/agent/jardopi/mysql.json` (L3: never in a user's repo).
- * Passwords are NEVER stored here — they live in the credential store, keyed by
+ * Passwords are NEVER stored here; they live in the credential store, keyed by
  * connection name. An invalid config refuses everything rather than falling back
  * to a permissive default.
  */
@@ -23,7 +23,7 @@ import type { Env, Policy } from "./gate.ts";
 
 /**
  * SSH tunnel metadata, populated by the import flow from a MySQL
- * Workbench export. It is NOT a secret — `keyFile` is a path on disk, never a
+ * Workbench export. It is NOT a secret: `keyFile` is a path on disk, never a
  * key. When present, every connection is routed through the bastion via
  * tunnel.ts (host-key-verified against known_hosts, fail closed); the import
  * flow resolves `keyFile` against the configured `keyDir`.
@@ -51,7 +51,7 @@ export const ConnectionSchema = Type.Object({
    *
    * Queries here are normally written schema-qualified (`SELECT * FROM
    * orgtable.table`), and by default only the connection's own `schema` is
-   * permitted — otherwise an allowlisted table name would reach the same-named
+   * permitted; otherwise an allowlisted table name would reach the same-named
    * table in any other database on the host. Widen this only deliberately, and
    * never to reach another org.
    */
@@ -60,7 +60,7 @@ export const ConnectionSchema = Type.Object({
    * A deliberate "no default schema" choice. Distinguishes a connection
    * the user has chosen to keep schema-less from one that simply has not been
    * asked yet: when true, the first-use schema picker no longer prompts. Only
-   * ever set when `schema` is absent — picking a real schema clears it.
+   * ever set when `schema` is absent; picking a real schema clears it.
    */
   noDefaultSchema: Type.Optional(Type.Boolean()),
   ssh: Type.Optional(SshSchema),
@@ -70,7 +70,7 @@ export const ConnectionSchema = Type.Object({
    * "verify" = TLS verified against the system trust store; "off" = plain TCP,
    * never upgraded. Absent = plain TCP, but a server that refuses with
    * `require_secure_transport=ON` (error 3159) is retried once over TLS as if
-   * "required" — set "off" to forbid even that.
+   * "required"; set "off" to forbid even that.
    */
   ssl: Type.Optional(
     Type.Union([Type.Literal("required"), Type.Literal("verify"), Type.Literal("off")]),
@@ -101,15 +101,15 @@ export const ConfigSchema = Type.Object({
   test: Type.Optional(EnvPolicySchema),
   /**
    * Directory holding SSH `.pem` keys. When an imported connection's stored
-   * `ssh.keyFile` no longer exists, `<keyDir>/<basename>` is tried as a fallback
-   *. Set via the /mysql board; never an env var.
+   * `ssh.keyFile` no longer exists, `<keyDir>/<basename>` is tried as a
+   * fallback. Set via the /mysql board; never an env var.
    */
   keyDir: Type.Optional(Type.String({ minLength: 1 })),
   /**
    * Cost-budget threshold in estimated rows. When set to a positive
    * number, `op:'query'` runs a cheap `EXPLAIN` first and refuses a query whose
-   * worst-case row estimate exceeds this budget — catching a full-table scan
-   * before it runs — unless the call passes `acceptCost:true`. Absent or `0`
+   * worst-case row estimate exceeds this budget, catching a full-table scan
+   * before it runs, unless the call passes `acceptCost:true`. Absent or `0`
    * disables the gate entirely (the default: no pre-flight EXPLAIN, no change to
    * the query path). Tunable per install by hand in this file.
    */
@@ -131,7 +131,7 @@ export class ConfigError extends Error {
 
 /**
  * Read and validate the config. A missing file is an empty config (dev/test are
- * usable with only a connection entry). A malformed file throws — never
+ * usable with only a connection entry). A malformed file throws: never
  * degrades into a permissive default.
  */
 export function readConfig(): Config {
@@ -168,15 +168,13 @@ export function getConnection(config: Config, name: string): Connection | undefi
 
 /** Database qualifiers a connection's queries may name: its own schema (when it
  * has one), plus any deliberately configured extras. A schema-less connection
- * yields only its extras — an empty list until the user names some. */
+ * yields only its extras: an empty list until the user names some. */
 export function schemasFor(conn: Connection): string[] {
   return [...(conn.schema !== undefined ? [conn.schema] : []), ...(conn.schemas ?? [])];
 }
 
 /**
- * Resolve the effective policy for a connection.
- *
- * prod → allowlist (shared `prod.tables` plus per-connection add/remove).
+ * prod → allowlist (shared `prod.tables` plus per-connection add/remove);
  * dev/test → open, minus an optional deny list.
  */
 export function policyFor(config: Config, name: string, env: Env): Policy {
@@ -196,12 +194,12 @@ export function policyFor(config: Config, name: string, env: Env): Policy {
 // The cost budget and the connection-name allowlist now live in `profile.mysql`;
 // mysql.json remains the fallback / migration source for the budget and the
 // registry of connection DETAILS (host/port/user/schema). PASSWORDS ARE NEVER
-// READ HERE — they live only in the OS keyring, keyed by connection name, and
+// READ HERE, they live only in the OS keyring, keyed by connection name, and
 // this reader only ever touches non-secret tunables.
 //
 // Fail-closed: a malformed `profile.mysql` block DISABLES all DB access and warns
 // the user once, and NEVER invalidates the whole profile (the block is read
-// defensively, outside core's strict profile Check — one bad subfield here can
+// defensively, outside core's strict profile Check; one bad subfield here can
 // not sink the rest of the profile). A security boundary must never degrade into
 // a permissive default, so a bad value refuses rather than falling back.
 // ---------------------------------------------------------------------------
@@ -213,7 +211,7 @@ export interface MysqlSettings {
   /**
    * Connection-name allowlist. `undefined` means the profile sets no allowlist,
    * so every mysql.json connection is usable (back-compat). A list gates the
-   * agent to exactly those names — a connection outside it is refused even when
+   * agent to exactly those names; a connection outside it is refused even when
    * mysql.json defines it; an empty list permits none.
    */
   readonly connections: readonly string[] | undefined;
@@ -228,12 +226,12 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/** A non-empty array of non-empty strings — the shape of the connection allowlist. */
+/** A non-empty array of non-empty strings: the shape of the connection allowlist. */
 function isConnectionList(value: unknown): value is string[] {
   return Array.isArray(value) && value.every((v) => typeof v === "string" && v.length > 0);
 }
 
-/** A non-negative integer — the shape of costBudgetRows (matches ConfigSchema). */
+/** A non-negative integer: the shape of costBudgetRows (matches ConfigSchema). */
 function isRowBudget(value: unknown): value is number {
   return typeof value === "number" && Number.isInteger(value) && value >= 0;
 }
@@ -269,15 +267,8 @@ function warnOnce(onWarn: ((message: string) => void) | undefined, message: stri
 }
 
 /**
- * Resolve the effective mysql settings, profile-first.
- *
- * `fallback` is the parsed mysql.json: the cost budget falls back to it when the
- * profile omits one, and it stays the registry of connection details throughout.
- * A malformed profile.mysql block fails CLOSED — DB access disabled (ok:false)
- * and the user warned once — because both settings gate what the agent may do and
- * neither may quietly widen. `onWarn` is wired by the caller to
- * `ctx.ui.notify(message, "warning")`. The happy-path read goes through core's
- * `readExtConfig`, so an absent key silently takes its fallback.
+ * A malformed profile.mysql block fails CLOSED (DB access disabled, user
+ * warned once), since neither setting may quietly widen what the agent can do.
  */
 export function readMysqlSettings(
   fallback: Config,
@@ -285,7 +276,7 @@ export function readMysqlSettings(
 ): MysqlSettingsResult {
   const block = mysqlProfileBlock();
   if (block === undefined) {
-    // No profile.mysql — pure mysql.json (migration source), no agent allowlist.
+    // No profile.mysql: pure mysql.json (migration source), no agent allowlist.
     return {
       ok: true,
       settings: { costBudgetRows: fallback.costBudgetRows, connections: undefined },

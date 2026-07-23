@@ -76,13 +76,9 @@ export function readApprovalConfig(cwd: string): ApprovalConfig {
 }
 
 /**
- * Realpath the target by resolving symlinks in its nearest EXISTING ancestor,
- * then re-attaching the not-yet-existing tail. A fresh write target usually does
- * not exist, so we walk up to the closest real path (cwd always exists, so this
- * terminates), `realpathSync` that, and re-append the remaining segments. This
- * is what defeats an in-cwd symlink escape (`cwd/link -> /etc`, target
- * `cwd/link/x` ⇒ `/etc/x`). Throws only if `realpathSync` fails — the caller
- * treats that as NOT contained (fail safe).
+ * A fresh write target usually does not exist, so this walks up to the
+ * closest real ancestor and re-appends the remaining segments, defeating an
+ * in-cwd symlink escape (`cwd/link -> /etc`, target `cwd/link/x` ⇒ `/etc/x`).
  */
 function realFromNearestAncestor(abs: string): string {
   let ancestor = abs;
@@ -98,12 +94,9 @@ function realFromNearestAncestor(abs: string): string {
 }
 
 /**
- * Is `path` a real location strictly inside `cwd`? Resolves relative paths
- * against `cwd` AND resolves symlinks (via {@link realFromNearestAncestor}) on
- * both sides before comparing — a lexical check alone lets an in-cwd symlink
- * (`cwd/link -> /etc`) smuggle a write out of the tree. The cwd itself and
- * anything at/above it (a `..` escape, a different drive) are OUT. Degrades SAFE:
- * any fs/realpath failure returns `false` (→ prompt), never a false "contained".
+ * A lexical check alone lets an in-cwd symlink smuggle a write out of the
+ * tree, so both sides are resolved via {@link realFromNearestAncestor}
+ * first. Degrades SAFE: any fs/realpath failure returns `false` (→ prompt).
  */
 export function pathWithinCwd(path: string, cwd: string): boolean {
   try {
@@ -118,10 +111,8 @@ export function pathWithinCwd(path: string, cwd: string): boolean {
 }
 
 /**
- * Does `path` sit inside `cwd` AND match one of the `autoApprove` globs? Globs
- * are matched against the cwd-relative, forward-slash form (`src/**` matches
- * `src/a/b.ts`) and, as a fallback, the raw path as given. Empty glob list or an
- * out-of-cwd path ⇒ never a match.
+ * Globs are matched against the cwd-relative, forward-slash form and, as a
+ * fallback, the raw path as given.
  */
 export function pathMatchesAutoApprove(
   globs: readonly string[],

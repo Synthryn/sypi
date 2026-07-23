@@ -1,8 +1,8 @@
 /**
- * Plan model — the pure, deterministic core of jardopi-plan. A plan is a
+ * Plan model: the pure, deterministic core of jardopi-plan. A plan is a
  * numbered, ordered list of steps that a human reviews and edits BEFORE any file
  * is touched; on approval the steps are materialized into the task store. No LLM
- * call, no I/O here — just shape, rendering, and edits.
+ * call, no I/O here, just shape, rendering, and edits.
  */
 import { readProfile, activeProfile } from "../../core/index.ts";
 
@@ -21,11 +21,8 @@ export interface PlanState {
 export const DEFAULT_MIN_STEPS = 3;
 
 /**
- * Trim each step, collapse internal whitespace to single spaces, and drop blank
- * ones — the canonical form stored and rendered. The whitespace collapse is
- * load-bearing: a model-drafted step with an embedded newline would otherwise
- * become a bare line in the materialized task frontmatter and make the file
- * unparseable (single-line, as the task frontmatter requires).
+ * The whitespace collapse is load-bearing: a model-drafted step with an
+ * embedded newline would otherwise break the materialized task frontmatter.
  */
 export function normalizeSteps(raw: readonly string[]): string[] {
   return raw.map((step) => step.trim().replace(/\s+/g, " ")).filter((step) => step !== "");
@@ -49,12 +46,7 @@ export function renderPlan(plan: PlanState): string {
   return lines.join("\n");
 }
 
-/**
- * The active profile's `plan.minSteps`, read defensively: the `plan` key is not
- * (yet) in core's profile schema, but the schema tolerates unknown keys and
- * `readProfile` preserves them, so a profile may still carry it. Falls back to
- * {@link DEFAULT_MIN_STEPS} for any missing/invalid value.
- */
+/** Read defensively: the `plan` key is not (yet) in core's profile schema. */
 export function planMinSteps(cwd?: string): number {
   const profile = readProfile(activeProfile(cwd)) as { plan?: { minSteps?: unknown } } | undefined;
   const raw = profile?.plan?.minSteps;

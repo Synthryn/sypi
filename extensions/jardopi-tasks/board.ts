@@ -44,7 +44,7 @@ const COLUMN_GAP = "   ";
  * Cap cards per column so a repo with hundreds of tasks stays one screen. Sized
  * from the terminal height via core's `rowBudget()` — 12 on a desktop/unknown
  * terminal (byte-identical to the old fixed cap's effect), fewer on a short
- * phone viewport so the board never overruns the few rows there are (T-360).
+ * phone viewport so the board never overruns the few rows there are.
  */
 const MAX_CARDS = rowBudget();
 
@@ -70,10 +70,9 @@ function padCell(text: string, width: number): string {
 }
 
 /**
- * One card line: the label painted left and — now the columns are wide — the
- * assignee tucked dim on the right when it fits. The label yields first,
- * truncating with an ellipsis so the `@name` always survives; a column too
- * narrow for both drops the assignee and pads the label alone.
+ * One card line: the label painted left and the assignee tucked dim on the
+ * right when it fits. The label truncates with an ellipsis so `@name`
+ * always survives; a column too narrow for both drops the assignee.
  */
 function renderCard(doc: TaskDoc, width: number, style: BoardStyle): string {
   const label = cardLabel(doc);
@@ -125,7 +124,7 @@ export function renderKanban(
   // MIN_COLUMN floor at once. Below that the columns would overflow `width` and
   // `clampLines` would shear off every column past the first ~1.8 — useless on a
   // phone. So stack the statuses vertically instead: one full-width labeled
-  // section per status, its cards listed beneath it (T-360). At/above the
+  // section per status, its cards listed beneath it. At/above the
   // breakpoint the historical side-by-side layout renders byte-for-byte unchanged.
   const sideBySideFloor = count * MIN_COLUMN + COLUMN_GAP.length * (count - 1);
   if (width < sideBySideFloor) {
@@ -162,10 +161,9 @@ export function renderKanban(
 }
 
 /**
- * The `/tasks board` component: a static Kanban snapshot floated in a centered
- * frame. It has no row selection — any key (Esc, Enter, …) dismisses it —
- * so it stays a fast read-only glance. The hint is suppressed here because the
- * centered frame draws the `q/esc close` legend on its own bottom rule.
+ * The `/tasks board` component: a static Kanban snapshot floated in a
+ * centered frame. No row selection — any key dismisses it. The hint is
+ * suppressed since the frame draws its own legend.
  */
 export function createTaskKanban(data: BoardData, style: BoardStyle, done: () => void): Component {
   return {

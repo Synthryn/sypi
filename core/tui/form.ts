@@ -1,24 +1,7 @@
 /**
- * jardopi-core/tui/form — the Convention-B linear flow (components tier).
- *
- * A declarative sequence of steps — `input`, `pick`, `confirm` — run one after
- * another for the one-shot flows Convention B covers (no standing state, so no
- * board). Each step renders through the tui layer: `pick`/`confirm` over
- * `pickValue`, and `input` over the Pi-native `ctx.ui.input` dialog. A form may
- * pass `height: "centered"` to float the whole flow in a framed card
- * over the transcript instead — the picks through `pickValue`'s centered
- * variant and text inputs through a centered `Input`, since the Pi-native
- * `ctx.ui.input` dialog has no centered form. The whole flow shares **one**
- * escape rule — the recorded
- * tasks-create decision: **escape anywhere aborts the entire flow**, not just
- * the current step. A cancelled step (its seam resolves `undefined`) ends the
- * run with `{ aborted: true }` and nothing is committed; only when every step
- * resolves a value does the flow return the collected `values`.
- *
- * An `input` step may carry a `validate` that rejects a value with a plain
- * message; the step re-prompts (the message appended to its title, doctrine
- * `<title> — <what to fix>`) until the value passes or the user escapes — so
- * escape stays the single way out.
+ * jardopi-core/tui/form — the Convention-B linear flow: a declarative
+ * sequence of `input`/`pick`/`confirm` steps. Escape anywhere aborts the
+ * entire flow; `height: "centered"` floats it in a framed card.
  */
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { Component, SelectItem, SelectListTheme } from "@earendil-works/pi-tui";
@@ -34,9 +17,7 @@ export interface InputStep {
   readonly kind: "input";
   /** Key the entered value lands under in the result. */
   readonly key: string;
-  /** Prompt title. */
   readonly title: string;
-  /** Optional placeholder shown in the empty field. */
   readonly placeholder?: string;
   /** Reject a value with a plain message; the step re-prompts until it passes. */
   readonly validate?: (value: string) => string | undefined;
@@ -49,7 +30,6 @@ export interface PickStep {
   readonly key: string;
   /** Prompt title (unused by the anchored list, kept for parity + non-TUI seams). */
   readonly title: string;
-  /** The options to choose from. */
   readonly items: readonly SelectItem[];
 }
 
@@ -58,7 +38,6 @@ export interface ConfirmStep {
   readonly kind: "confirm";
   /** Key the answer (`yes` value) lands under in the result. */
   readonly key: string;
-  /** Prompt title. */
   readonly title: string;
   /** Affirmative label + value (default `"yes"`). */
   readonly yes?: string;
@@ -66,7 +45,6 @@ export interface ConfirmStep {
   readonly no?: string;
 }
 
-/** One declarative form step. */
 export type FormStep = InputStep | PickStep | ConfirmStep;
 
 /** The flow outcome: aborted (nothing committed) or the collected values. */
@@ -77,15 +55,11 @@ export type FormResult =
 /** The `ctx` slice a form needs: `ui.input` for text, `ui` for the anchored picks. */
 export type FormContext = Pick<ExtensionContext, "ui">;
 
-/** The centered input step's footer legend — the linear-flow escape idiom. */
 const CENTERED_INPUT_LEGEND = "enter submit · q/esc cancel";
 
 /**
- * Build a centered input step's inner component: a pi-tui `Input` whose submit
- * runs `validate` — on failure the invalid value stays editable and the reason
- * shows as a footer line, redrawn in place via the host's `requestRender`
- * seam, so escape stays the single way out. Escape aborts the flow. When
- * the field is empty the placeholder shows as a hint line instead of the reason.
+ * Build a centered input step's inner component: submit runs `validate`; on
+ * failure the value stays editable and the reason shows as a footer line.
  */
 function buildInputStep(
   step: InputStep,
@@ -127,7 +101,6 @@ function buildInputStep(
   };
 }
 
-/** Run one input step centered in a framed card floating over the transcript. */
 function runInputCentered(ctx: FormContext, step: InputStep): Promise<string | undefined> {
   return mountBoard<string | undefined>(ctx, (done, host) => buildInputStep(step, done, host), {
     height: "centered",
@@ -204,15 +177,9 @@ function runStep(
 }
 
 /**
- * Run a linear form: step through `steps` in order, collecting each value under
- * its `key`. The moment any step is escaped the flow aborts and returns
- * `{ aborted: true }` with nothing collected; otherwise it returns the full
- * `values` map. `listTheme` is forwarded to the picks (tests pass an identity
- * theme so the list builds without an initialised theme). `height` sets where
- * the whole flow renders: `"anchored"` (default) keeps the classic Pi-native
- * text dialogs; `"centered"` floats every step in a framed card over the
- * transcript — pick/confirm through `pickValue`, and text inputs through the
- * centered `Input`.
+ * Run a linear form: step through `steps` in order, collecting each value
+ * under its `key`. The moment any step is escaped, the flow aborts with
+ * nothing collected; `height` sets `"anchored"` (default) vs `"centered"`.
  */
 export async function runForm(
   ctx: FormContext,

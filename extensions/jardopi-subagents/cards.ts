@@ -128,9 +128,8 @@ function hardChunks(token: string, max: number): string[] {
 
 /**
  * Greedy word-wrap `text` to lines at most `width` columns (wide-char aware).
- * Existing newlines are preserved as hard breaks (so paragraph structure
- * survives) and tokens wider than `width` are hard-split, so the expanded body
- * never overflows the frame — the whole answer stays readable.
+ * Existing newlines are preserved as hard breaks, and tokens wider than
+ * `width` are hard-split, so the expanded body never overflows the frame.
  */
 export function wrapText(text: string, width: number): string[] {
   const max = Math.max(1, width);
@@ -155,9 +154,8 @@ export function wrapText(text: string, width: number): string[] {
 
 /**
  * The payload rows inside the frame. Blocked/merged cards are one-liners; a
- * done/failed card shows its result's FIRST line collapsed and the WHOLE
+ * done/failed card shows its result's first line collapsed, or the whole
  * wrapped answer when `expanded` (the ctrl+o inline reading path).
- * `inner` is the frame's usable column count (the wrap target).
  */
 function bodyLines(card: AgentCard, expanded: boolean, inner: number): string[] {
   if (card.kind === "blocked") return firstLine(card.query) === "" ? [] : [firstLine(card.query)];
@@ -191,12 +189,8 @@ function hintOf(card: AgentCard, expanded: boolean): string | undefined {
 
 /**
  * One lifecycle card as rendered lines: status glyph + name in the status's
- * theme token, meta dim, payload plain, borders dim — built on the shared
- * `card` component (the tool-card geometry, promoted to core). `expanded` (from
- * the EntryRenderer's ctrl+o toggle) unfolds a done/failed card's full answer.
- * Lines are built to `width` but NOT clamped here — the caller funnels through
- * core `clampLines` with the live terminal width (the repo invariant for custom
- * components).
+ * theme token, meta dim, payload plain, borders dim. `expanded` unfolds a
+ * done/failed card's full answer; lines are built to `width` but not clamped.
  */
 export function renderCard(card: AgentCard, width: number, fg: Fg, expanded = false): string[] {
   const status = statusOf(card);

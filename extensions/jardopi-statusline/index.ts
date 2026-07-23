@@ -64,7 +64,7 @@ import {
   type ReadExtConfigOptions,
   type UsageWindow,
 } from "../../core/index.ts";
-// Heavy tui component — type-only in the barrel (T-357); values deep-imported.
+// Heavy tui component: type-only in the barrel; values deep-imported.
 import { createSegmentBar, type SegmentSpec } from "../../core/tui/segment.ts";
 import { modelTpsCap, TempoLedger, TPS_NONE } from "./tempo.ts";
 
@@ -416,14 +416,9 @@ function segmentsWidth(segments: readonly Segment[], sepWidth: number, pad: numb
 }
 
 /**
- * Width degradation through the core segment bar (priority-drop + sticky floor):
- * drop non-sticky segments right-to-left until the joined line fits `columns`,
- * keeping sticky segments even when they still overflow (the footer's clampLines
- * guard finally truncates). Each footer segment maps to a plain, correctly-sized
- * `SegmentSpec` so only the drop geometry is shared — the chip/soft painting
- * stays local because a `Span` carries a chip `bg` the span layer has no role
- * for. `separator` supplies the inter-segment gap width; `pad` folds each
- * segment's own surrounding chrome (the line-1 chip's two spaces) into its width.
+ * Width degradation through the core segment bar: drop non-sticky segments
+ * right-to-left until the joined line fits `columns`, keeping sticky segments
+ * even when they still overflow (the footer's clampLines guard truncates).
  */
 function fitLine(
   segments: readonly Segment[],
@@ -486,7 +481,6 @@ function buildCells(state: HudState): Segment[] {
     const pct = Math.round(state.contextPercent);
     const window = state.contextWindow !== undefined ? ` ${formatTokens(state.contextWindow)}` : "";
     if (state.contextMeter === true) {
-      // context-rot meter: a fill bar + threshold color instead of bare text.
       const thresholds = state.contextThresholds ?? DEFAULT_CONTEXT_THRESHOLDS;
       cells.push({
         spans: [
@@ -503,7 +497,6 @@ function buildCells(state: HudState): Segment[] {
   }
 
   if (state.usagePeak !== undefined) {
-    // usage-limit pill: always-visible peak utilization for the provider juggle.
     const thresholds = state.usageThresholds ?? DEFAULT_USAGE_THRESHOLDS;
     cells.push({
       spans: [
@@ -520,7 +513,6 @@ function buildCells(state: HudState): Segment[] {
   if (tps !== undefined) cells.push({ spans: [{ color: "dim", text: tps }] });
 
   if (state.follow !== undefined) {
-    // follow-in-statusline: the file:line the agent is currently touching.
     cells.push({ spans: [{ color: "muted", text: `${ICONS.follow} ${state.follow}` }] });
   }
 
@@ -571,13 +563,11 @@ function buildSoft(state: HudState, now: number, cells: number, compact: boolean
     });
   }
   if (state.lastTurnMs !== undefined) {
-    // last-turn latency (wall-clock turn_start→turn_end).
     soft.push({
       spans: [{ color: "muted", text: `${ICONS.latency} ${formatLatency(state.lastTurnMs)}` }],
     });
   }
   if (state.egress !== undefined) {
-    // egress ledger: distinct hosts touched this session; flag a first-seen host.
     const spans: Span[] = [{ color: "muted", text: `${ICONS.egress} ${state.egress.count}` }];
     if (state.egress.newHost !== undefined) {
       spans.push({ color: "warning", text: ` !${state.egress.newHost}` });
@@ -704,11 +694,9 @@ function renderSummaryLine(theme: Theme, s: LoadedSummary): string {
 }
 
 /**
- * Horizontally center one line within `width` columns: left-pad by
- * `floor((width - visibleWidth(line)) / 2)`, using the core `visibleWidth`
- * (ANSI/wide-aware — never hand-counted). Clamped at 0, so a line wider than
- * `width` (a narrow terminal) falls back to left-aligned instead of a
- * negative pad. A blank spacer line passes through untouched.
+ * Horizontally center one line within `width` columns, using the core
+ * `visibleWidth` (ANSI/wide-aware). Clamped at 0, so a line wider than `width`
+ * falls back to left-aligned instead of a negative pad.
  */
 function centerLine(line: string, width: number): string {
   if (line === "") return line;
@@ -718,9 +706,8 @@ function centerLine(line: string, width: number): string {
 
 /**
  * Center a multi-row block (the block-art wordmark) as a unit: every row gets
- * the SAME left pad, derived from the block's widest row, so the ASCII art
- * stays aligned instead of each row centering independently and skewing.
- * Blank rows stay blank.
+ * the SAME left pad, derived from the widest row, so the art stays aligned
+ * instead of each row centering independently and skewing.
  */
 function centerBlock(rows: readonly string[], width: number): string[] {
   const widest = Math.max(0, ...rows.map((row) => visibleWidth(row)));
@@ -731,22 +718,9 @@ function centerBlock(rows: readonly string[], width: number): string[] {
 }
 
 /**
- * Build the JardoPi startup wordmark for `ctx.ui.setHeader`. "JARDO" renders in
- * the theme foreground, "PI" in the accent. Falls back to a compact single-line
- * mark when the terminal is narrower than the wordmark, OR (since this host has
- * no alt-screen — the header prints into native scrollback) when it's too
- * *short*: the full wordmark + summary must fit inside
- * `rows - START_PAGE_RESERVE_ROWS`, or the compact mark is used instead so the
- * logo is never clipped. The header is emitted at its natural height and is
- * NEVER padded to fill the viewport — a viewport-tall header plus the footer and
- * prompt would exceed the terminal and scroll the logo off the top on load. It
- * sits at the top and scrolls away naturally as the chat begins. An unknown
- * height leaves the full block.
- * `opts.summary`, when present, adds a what's-loaded line below the subtitle.
- * The wordmark (as a block), the subtitle, and the summary line are each
- * horizontally centered within `width` independently (see {@link centerBlock} /
- * {@link centerLine}); a line wider than `width` falls back to left-aligned
- * rather than overflowing with a negative pad.
+ * Build the JardoPi startup wordmark. Falls back to a compact mark when the
+ * terminal is narrower than the wordmark, or too short to fit above the fold
+ * (no alt-screen, so an oversized header scrolls the logo off-screen).
  */
 export function renderLogo(theme: Theme, width: number, opts?: LogoOptions): string[] {
   const subtitle = centerLine(
@@ -842,9 +816,8 @@ function readManifestExtensionCount(): number {
 
 /**
  * Count installed jardopi skills — subdirs holding a `SKILL.md` under the user
- * skills root (`~/.pi/agent/jardopi/skills/`, jardopi-skills' own dir; read
- * directly, not imported — L1). Read-only + guarded: a missing dir or read
- * error yields 0, never throws.
+ * skills root (read directly, not imported — L1). Read-only + guarded: a
+ * missing dir or read error yields 0, never throws.
  */
 function countInstalledSkills(): number {
   try {
@@ -861,11 +834,9 @@ function countInstalledSkills(): number {
 }
 
 /**
- * Seed the user-editable maple theme copy at `~/.pi/agent/jardopi/themes/
- * maple.json` — write-if-absent only, so a hand-edit there is
- * permanent. This is the authoritative source `installMapleTheme` copies out
- * from; the bundled asset (`themeAssetPath`) is only ever read here, once,
- * to seed a fresh install. Returns the seeded path.
+ * Seed the user-editable maple theme copy — write-if-absent only, so a
+ * hand-edit there is permanent. This is the authoritative source
+ * `installMapleTheme` copies out from. Returns the seeded path.
  */
 export function seedMapleTheme(): string {
   const target = join(stateDir("themes"), `${THEME_NAME}.json`);
@@ -876,7 +847,7 @@ export function seedMapleTheme(): string {
 /**
  * In-process cache of the seeded maple source, keyed by path + mtime so a
  * repeat `installMapleTheme` skips re-reading the seeded file when it is
- * unchanged (P7). The target is always still read + compared so the derived
+ * unchanged. The target is always still read + compared so the derived
  * mirror's overwrite-back guarantee holds; only the redundant source read is
  * elided. Reset by {@link clearThemeAssetCache} (tests).
  */
@@ -887,7 +858,7 @@ export function clearThemeAssetCache(): void {
   themeAssetCache = undefined;
 }
 
-/** Read the seeded maple source, reusing the cache when its mtime is unchanged (P7). */
+/** Read the seeded maple source, reusing the cache when its mtime is unchanged. */
 function readSeededTheme(path: string): string {
   try {
     // `.mtime.getTime()` (integer ms) rather than the sub-ms `.mtimeMs` float, so
@@ -907,12 +878,9 @@ function readSeededTheme(path: string): string {
 }
 
 /**
- * Copy the jardopi-owned maple theme (seeded by `seedMapleTheme`) into Pi's
- * native custom-themes dir — a derived mirror, not authoritative (idempotent:
- * only writes when missing or stale against the jardopi copy). A user's edit
- * to the jardopi copy propagates here on the next call; a direct edit to the
- * Pi-native copy is overwritten back. The seeded source read is cached by mtime
- * so a fresh start skips it (P7). Returns the installed path.
+ * Copy the jardopi-owned maple theme into Pi's native custom-themes dir — a
+ * derived mirror, not authoritative: a user's edit to the jardopi copy
+ * propagates here; a direct edit to the Pi-native copy is overwritten back.
  */
 export function installMapleTheme(themesDir: string = join(agentDir(), "themes")): string {
   const source = readSeededTheme(seedMapleTheme());
@@ -974,9 +942,8 @@ export function readUltracode(entries: readonly unknown[]): boolean {
 
 /**
  * The agent the session is acting as (`jardopi.subagents.active` contract:
- * `{ name }`, written by jardopi-subagents on `/agents` "use"). Undefined when
- * unset — the HUD then shows no active-agent span. Once an agent is selected
- * (including the neutral `general`) it is surfaced.
+ * `{ name }`, written by jardopi-subagents on `/agents` "use"). Undefined
+ * when unset — the HUD then shows no active-agent span.
  */
 export function readActiveAgent(entries: readonly unknown[]): string | undefined {
   const name = latestCustomData(entries, "jardopi.subagents.active")?.["name"];
@@ -1008,10 +975,9 @@ function heartbeatStale(data: Record<string, unknown>, now: number): boolean {
 }
 
 /**
- * Subagent tokens/sec from the latest `jardopi.subagents.usage` heartbeat
- * (contract), converted from the heartbeat's ~10s window count. Undefined
- * when zero, missing, stale, or the latest entry is a completion record (no
- * live rate).
+ * Subagent tokens/sec from the latest `jardopi.subagents.usage` heartbeat,
+ * converted from its ~10s window count. Undefined when zero, missing, stale,
+ * or the latest entry is a completion record (no live rate).
  */
 export function readSubagentTps(entries: readonly unknown[], now: number): number | undefined {
   const data = latestCustomData(entries, "jardopi.subagents.usage");
@@ -1034,7 +1000,7 @@ export function readSubagentActive(entries: readonly unknown[], now: number): nu
 /**
  * tok/s AND live count from a SINGLE scan of the latest subagent heartbeat —
  * the 1s tick needs both, so folding them into one pass halves its per-tick
- * entry scans (R3). Semantics match {@link readSubagentTps} + {@link readSubagentActive}.
+ * entry scans. Semantics match {@link readSubagentTps} + {@link readSubagentActive}.
  */
 export function readSubagentUsage(
   entries: readonly unknown[],
@@ -1082,7 +1048,7 @@ export function clearGitStatusCache(): void {
 /**
  * Branch + unpushed count, cached with the same 5s TTL as {@link gitDiffStat}:
  * a refresh (turn_end / model_select) reuses the last reading rather than
- * spawning two git processes every time (R1). Time is injected so tests drive it.
+ * spawning two git processes every time. Time is injected so tests drive it.
  */
 async function gitStatus(pi: ExtensionAPI, cwd: string, now: number): Promise<GitStatus> {
   const cached = statusCache;
@@ -1166,12 +1132,12 @@ interface LiveInputs {
   lastTurnMs?: number;
   /**
    * Skip the expensive probes (git spawns + provider-usage read) for the first
-   * cheap paint — they fill in on the deferred follow-up refresh (S5/A2).
+   * cheap paint — they fill in on the deferred follow-up refresh.
    */
   deferExpensive?: boolean;
 }
 
-/** Memoized single-pass transcript fold (R2) — reused across back-to-back refreshes. */
+/** Memoized single-pass transcript fold — reused across back-to-back refreshes. */
 const sessionFold = createSessionFold();
 
 async function buildState(
@@ -1199,7 +1165,7 @@ async function buildState(
     const model = ctx.modelRegistry.find(provider, modelId);
     return model !== undefined && ctx.modelRegistry.isUsingOAuth(model);
   };
-  // ONE pass over the transcript instead of 7 (R2): totals, cost, goal, agent,
+  // ONE pass over the transcript instead of 7: totals, cost, goal, agent,
   // subagent tok/s, and the /fuckit + ultracode toggles.
   const fold = sessionFold.read(entries, live.now, isOAuth);
   const totals = fold.totals;
@@ -1298,12 +1264,9 @@ const TOOL_VERBS: Record<string, string> = {
 };
 
 /**
- * Working-indicator label for a running tool: `Reading manager.ts`.
- *
- * Only ever surfaces a filename (the path's basename) — never a raw arg value
- * such as a command string, which can carry secrets (connection strings, tokens,
- * passwords) into the live footer. Command-bearing tools (bash) show just the
- * verb; a filesystem basename is not a credential vector.
+ * Working-indicator label for a running tool: `Reading manager.ts`. Only ever
+ * surfaces a filename basename — never a raw arg value, which can carry
+ * secrets (connection strings, tokens) into the live footer.
  */
 export function toolLabel(toolName: string, args: unknown): string {
   const record = typeof args === "object" && args !== null ? (args as Record<string, unknown>) : {};
@@ -1368,11 +1331,8 @@ const asRecord: ConfigCoercer<Record<string, unknown>> = (raw) =>
 
 /**
  * Resolve the segment toggles + thresholds from a profile's `statusline`
- * sub-object via the shared per-key defensive read (`readExtConfig`): a bad
- * value in one key falls back to that key's default — and warns once when
- * `onBadKey` is wired — without ever zeroing the sibling keys (the whole-profile
- * gate deliberately omits `statusline`, so a typo can't kill the block or the
- * profile). Threshold fields additionally fall back per-field.
+ * sub-object via the shared per-key defensive read: a bad value in one key
+ * falls back to that key's default, never zeroing the sibling keys.
  */
 export function readStatuslineSettings(
   statusline: unknown,
@@ -1434,11 +1394,9 @@ function hostFromAuthority(authority: string): string | undefined {
 }
 
 /**
- * Distinct egress hosts referenced by a tool call: scans a `url` arg and
- * any `command`/`cmd` string for `http(s)://host` authorities and returns just
- * the hostnames. Only the host is ever surfaced — never the path, query, or
- * userinfo — so a token embedded in a URL never reaches the footer (the same
- * secret-safety posture as {@link toolLabel}).
+ * Distinct egress hosts referenced by a tool call: scans `url`/`command`/`cmd`
+ * for `http(s)://host` authorities. Only the host is surfaced — never path,
+ * query, or userinfo — so a token embedded in a URL never reaches the footer.
  */
 export function extractHosts(args: unknown): string[] {
   const record = typeof args === "object" && args !== null ? (args as Record<string, unknown>) : {};
@@ -1622,11 +1580,9 @@ export default function (pi: ExtensionAPI): void {
   let lastEgressNew = false; // did the latest call introduce a new host?
 
   /**
-   * Push the live working message: the running tool ("Reading manager.ts"),
-   * else "N agents live" (subagent heartbeat), plus elapsed seconds; restores
-   * Pi's default message when neither applies. Deduped so the 1s tick doesn't
-   * spam identical setWorkingMessage calls. `known` lets the caller pass a
-   * subagent count it already scanned for (the tick), so this doesn't rescan.
+   * Push the live working message: the running tool, else "N agents live"
+   * (subagent heartbeat), plus elapsed seconds; restores Pi's default message
+   * when neither applies. `known` lets the caller pass an already-scanned count.
    */
   const updateWorking = (now: number, known?: { active: number | undefined }): void => {
     const ctx = liveCtx;
@@ -1723,9 +1679,8 @@ export default function (pi: ExtensionAPI): void {
 
   /**
    * Deferred fill of the expensive probes (git + provider usage) after the cheap
-   * first paint (S5/A2). It MERGES onto the current `state` rather than
-   * rebuilding — a full refresh here would race message_update and clobber the
-   * live tok/s with a stale snapshot; this only patches the git + usage cells.
+   * first paint. Merges onto the current `state` rather than rebuilding — a
+   * full refresh here would race message_update and clobber the live tok/s.
    */
   const deferredFill = async (ctx: ExtensionContext): Promise<void> => {
     const now = Date.now();
@@ -1758,7 +1713,7 @@ export default function (pi: ExtensionAPI): void {
     const now = Date.now();
     const ctx = liveCtx;
     // ONE scan for the latest subagent heartbeat, reused for both the tok/s
-    // segment and the "N agents live" working message (R3: was two scans).
+    // segment and the "N agents live" working message.
     let subActive: number | undefined;
     if (state !== undefined) {
       const next: HudState = { ...state };
@@ -1840,7 +1795,7 @@ export default function (pi: ExtensionAPI): void {
     ctx.ui.setFooter(footerFactory);
     // First paint from CHEAP state only: defer the two git spawns + the
     // provider-usage read so the footer shows up immediately instead of blocking
-    // on them (S5/A2). The deferred refresh below fills git + usage right after.
+    // on them. The deferred refresh below fills git + usage right after.
     const now = Date.now();
     liveTps = tpsHold.value(tpsTracker.rate(now), now);
     const tempoReading = readTempo(ctx);

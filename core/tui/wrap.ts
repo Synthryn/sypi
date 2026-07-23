@@ -1,12 +1,7 @@
 /**
- * jardopi-core/tui/wrap — column-aware, span-aware word wrap (primitives tier).
- *
- * Promoted out of `keyvalue.ts` so every surface that wraps styled text
- * — key/value values, progress details, preview panes — shares one wrapper
- * instead of re-deriving word-break + repaint logic. Each run is split on
- * whitespace and its fragments repainted with the run's role, so a colour is
- * never carried across a wrap nor cut mid-escape; a word longer than the width is
- * hard-split; whitespace never opens a line.
+ * jardopi-core/tui/wrap — column-aware, span-aware word wrap, shared by
+ * every surface that wraps styled text. Each run's fragments repaint with
+ * the run's role so a colour is never carried across a wrap.
  */
 import type { ThemeColor } from "@earendil-works/pi-coding-agent";
 import type { Fg } from "../card.ts";
@@ -32,7 +27,6 @@ function toRuns(node: StyledText, role: ThemeColor | undefined, out: Run[]): voi
   for (const child of node) toRuns(child, role, out);
 }
 
-/** Paint one run fragment with its role (unpainted when the run had none). */
 function paint(role: ThemeColor | undefined, text: string, fg: Fg): string {
   return role === undefined ? text : fg(role, text);
 }

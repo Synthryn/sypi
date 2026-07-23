@@ -1,12 +1,7 @@
 /**
- * jardopi-core/secrets — secret detection + deterministic shape-preserving
- * masking.
- *
- * Detection is layered: file-based (path looks secret) AND value-based
- * (token looks secret). Masking is one-way for the model: `maskValue` maps a
- * real value to a fake with identical length and char-classes, hash-seeded so
- * the same secret always masks to the same fake. The fake→real map is returned
- * to the caller (jardopi-redact keeps it session-only, never in context).
+ * jardopi-core/secrets — secret detection (file-based + value-based) and
+ * deterministic shape-preserving masking. `maskValue` hash-seeds a fake so
+ * the same secret always masks the same; the fake→real map stays with the caller.
  */
 import { createHash } from "node:crypto";
 import { basename } from "node:path";
@@ -28,7 +23,6 @@ const SECRET_FILE_PATTERNS: RegExp[] = [
 
 const SECRET_PATH_PATTERNS: RegExp[] = [/\.aws\/credentials$/, /\.ssh\/[^/]+$/];
 
-/** File-based detection: does this path look like a secret store? */
 export function isSecretFile(path: string): boolean {
   const name = basename(path);
   if (SECRET_FILE_PATTERNS.some((re) => re.test(name))) return true;
@@ -118,7 +112,6 @@ export function entropy(value: string): number {
   return bits;
 }
 
-/** Value-based detection for a bare token. */
 export function looksSecret(value: string): boolean {
   if (value.length < 8) return false;
   if (PLACEHOLDER.test(value)) return false;
@@ -133,9 +126,8 @@ const LOWER = "abcdefghijklmnopqrstuvwxyz";
 const UPPER = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 
 /**
- * Deterministic shape-preserving fake: same length, same char-classes,
- * separators kept, hash-seeded per real value. `gh334-34-343` -> e.g.
- * `xk992-11-874`. Guaranteed !== input for non-empty alnum-bearing values.
+ * Deterministic shape-preserving fake: same length/char-classes, hash-seeded
+ * per real value. Guaranteed !== input for non-empty alnum-bearing values.
  */
 export function maskValue(real: string): string {
   if (real.length === 0) return real;
@@ -183,11 +175,7 @@ function maskToken(real: string, map: Map<string, string>): string {
   return fake;
 }
 
-/**
- * Mask every secret-shaped value in a text blob. Keys/structure stay intact;
- * values are replaced with shape-preserving fakes. Returns the masked text and
- * the fake→real map.
- */
+/** Mask every secret-shaped value in a text blob, keys/structure intact. */
 export function maskContent(text: string): MaskedContent {
   const map = new Map<string, string>();
   const lines = text.split("\n").map((line) => {

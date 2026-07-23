@@ -16,7 +16,6 @@
 import { homedir } from "node:os";
 import { isAbsolute, resolve, sep } from "node:path";
 
-/** One out-of-boundary write the scan flagged. */
 export interface WriteIntent {
   /** The resolved absolute target path. */
   target: string;
@@ -61,10 +60,9 @@ function isDeviceOrStream(target: string): boolean {
 }
 
 /**
- * Tokenize a command on whitespace while keeping simple single/double-quoted
- * runs intact, so `> "my dir/x"` yields one target token. Not a full shell
- * lexer — good enough to locate redirect and verb targets. Bounded by
- * {@link MAX_TOKENS}.
+ * Tokenize a command on whitespace while keeping simple quoted runs intact,
+ * so `> "my dir/x"` yields one target token. Not a full shell lexer, just
+ * enough to locate redirect and verb targets. Bounded by {@link MAX_TOKENS}.
  */
 export function tokenize(command: string): string[] {
   const tokens: string[] = [];
@@ -108,18 +106,14 @@ function resolveTarget(raw: string, cwd: string): string {
   return resolve(cwd, raw);
 }
 
-/** Is `target` inside any of the canonical `roots`? */
 export function isInsideRoots(target: string, roots: readonly string[]): boolean {
   return roots.some((root) => target === root || target.startsWith(root + sep));
 }
 
 /**
- * Add the de-`/private` alias of each root so a target the shell resolves to the
- * pre-symlink path (`/tmp/x`, `/var/folders/...`) still matches a root that was
- * canonicalized to its real path (`/private/tmp`, `/private/var/folders`). Pure
- * string work — no filesystem I/O in the hot path — since the analyzer resolves
- * targets with `path.resolve` (which does not follow symlinks). Without this,
- * ordinary temp/cwd writes would be false-flagged on every macOS command.
+ * Add the de-`/private` alias of each root so a target resolved to the
+ * pre-symlink path (`/tmp/x`) still matches a root canonicalized to its
+ * real path (`/private/tmp`). Without this, ordinary temp/cwd writes false-flag on macOS.
  */
 export function withSymlinkAliases(roots: readonly string[]): string[] {
   const out = new Set(roots);

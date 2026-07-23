@@ -1,5 +1,5 @@
 /**
- * jardopi-verify/diagnostics — render a diagnostic with the context an agent
+ * jardopi-verify/diagnostics: render a diagnostic with the context an agent
  * actually needs to act on it: the enclosing function (found heuristically) with
  * the offending line marked, not a bare `file:23:36`. Plus new-vs-known triage
  * so an edit only ever appends errors it just introduced.
@@ -10,16 +10,14 @@ import type { Finding } from "../../core/index.ts";
 const DECL =
   /^\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?(?:function|class|interface|type|enum|namespace|module|const|let|var|public|private|protected|static|readonly|get|set|it|test|describe|beforeEach|afterEach|def|fn|func|impl|struct|trait)\b|=>\s*\{?\s*$/;
 
-/** Width of a line's leading whitespace. */
 function indentOf(line: string): number {
   return line.length - line.trimStart().length;
 }
 
 /**
  * Scan upward from `idx` for the enclosing scope opener: the nearest decl line
- * indented LESS than the offending line (so a local `const` at the same depth is
- * not mistaken for the enclosing function). Bounded lookback; falls back to a few
- * lines of leading context.
+ * indented LESS than the offending line, so a local `const` at the same depth
+ * is not mistaken for the enclosing function. Bounded lookback.
  */
 function findDeclStart(lines: string[], idx: number, lookback: number): number {
   const target = indentOf(lines[idx] ?? "");
@@ -49,11 +47,9 @@ function severityTag(finding: Finding): string {
 }
 
 /**
- * Render a single finding as a compact code snippet: a header line
- * (`file  severity RULE  message`) followed by the enclosing scope with the
- * offending line prefixed `>` and a caret under the column. The window never
- * exceeds `maxLines`, always includes the offending line, and degrades to just
- * the header when the source or line number is unavailable.
+ * Render a single finding as a compact code snippet: a header line followed by
+ * the enclosing scope with the offending line prefixed `>` and a caret under
+ * the column. Degrades to just the header when source or line is unavailable.
  */
 export function renderFinding(source: string, finding: Finding, maxLines = 24): string {
   const where = finding.file ?? "<unknown>";

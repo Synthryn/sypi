@@ -1,25 +1,7 @@
 /**
- * jardopi-core/llm-child — a headless ONE-SHOT LLM query on the cheapest
- * currently-authed provider. The L1 backbone for offline passes (memory
- * capture, dream consolidation): memory can grow WITHOUT importing
- * jardopi-subagents — the spawn/LLM capability is core-owned.
- *
- * PATH CHOICE (investigated). Pi does expose a direct in-process completion
- * seam — `complete` from `@earendil-works/pi-ai/compat` fed by
- * `ctx.modelRegistry.getApiKeyAndHeaders` (jardopi-sessions uses it to
- * auto-name sessions). It is lighter per call, but it needs a LIVE
- * `ExtensionContext` (a model registry), which a truly headless/offline pass
- * does not have, and it would re-derive the model choice each call. This
- * primitive instead spawns a full `pi --mode json -p --no-session` child
- * (the same shape jardopi-subagents launches — referenced, never imported):
- *   - it needs no `ctx` — the provider is resolved from `auth.json` alone, so
- *     `opts` is genuinely optional and a dream/capture pass can call it cold;
- *   - the child process loads the OAuth provider extensions, and THEY inject
- *     each provider's first-party identity headers via their own hooks, so L6
- *     identity is preserved automatically — this module never emits `jardopi`
- *     nor hand-rolls any provider identity.
- * Bounded (timeout + output cap) and fail-closed: any no-auth / spawn / parse /
- * timeout condition resolves `undefined`, never throwing into the caller.
+ * jardopi-core/llm-child — a headless one-shot LLM query on the cheapest
+ * currently-authed provider, spawning a `pi --mode json` child (its own OAuth
+ * extensions inject first-party identity headers, L6, automatically).
  */
 import { execFileSync, spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -44,11 +26,8 @@ export function readAuthMap(path: string = authPath()): AuthMap {
 }
 
 /**
- * Is one stored credential currently usable? Mirrors jardopi-subagents' auth
- * check conceptually but kept in core so no extension is imported: an API
- * key needs a non-empty `key`; an OAuth entry needs a
- * non-empty `access` that is either unexpired or backed by a `refresh` token
- * (Pi's AuthStorage refreshes expired access tokens on use).
+ * Is one stored credential currently usable? An API key needs a non-empty
+ * `key`; an OAuth entry needs an `access` token that's unexpired or refreshable.
  */
 export function credentialValid(value: unknown, now: number): boolean {
   if (typeof value !== "object" || value === null) return false;
@@ -74,11 +53,8 @@ export interface CheapProvider {
 }
 
 /**
- * Cheapest-first resolution catalog. Flat-rate subscription-OAuth coding plans
- * come first (~zero marginal cost, prefer when authed), then the metered floor
- * (DeepSeek via OpenRouter). Model ids are best-effort defaults — a drifted id
- * makes the child fail-closed (→ `undefined`), and callers may override the
- * whole catalog via `CheapQueryOptions.catalog`.
+ * Cheapest-first resolution catalog: flat-rate subscription plans before the
+ * metered floor. A drifted model id fails closed; override via `catalog`.
  */
 export const DEFAULT_CHEAP_CATALOG: readonly CheapProvider[] = [
   { authKey: "kimi-coding", model: "kimi-coding/kimi-for-coding-highspeed" },
@@ -87,10 +63,7 @@ export const DEFAULT_CHEAP_CATALOG: readonly CheapProvider[] = [
   { authKey: "openrouter", model: "openrouter/deepseek/deepseek-chat" },
 ];
 
-/**
- * The first catalog step whose auth key holds a valid credential — subscription
- * OAuth beats metered floor beats nothing. `undefined` when none is authed.
- */
+/** The first catalog step whose auth key holds a valid credential; `undefined` when none is authed. */
 export function resolveCheapProvider(
   auth: AuthMap,
   now: number,
@@ -146,7 +119,6 @@ export function parseFinalText(stdout: string): string | undefined {
   return last;
 }
 
-/** A spawned child: its accumulated stdout once it exits, and a kill switch. */
 export interface LlmChildHandle {
   /** Resolves the full stdout on a clean exit, or `undefined` on failure. */
   wait: Promise<string | undefined>;
@@ -169,29 +141,20 @@ export type SpawnChild = (
 const JSON_MODE_ARGS = ["--mode", "json", "-p", "--no-session"] as const;
 /** Cap on stdout we accumulate, so a runaway child can't bloat memory. */
 const STDOUT_CAP = 256 * 1024;
-/** Default query timeout. */
 const DEFAULT_TIMEOUT_MS = 60_000;
-/** Default cap on the returned answer length. */
 const DEFAULT_MAX_CHARS = 4_000;
 
 /**
- * The flag by which `pi` would accept a JSON schema for provider-constrained
- * decoding (Anthropic structured outputs / strict tool use, forwarded by the
- * CLI). This is an API param, NOT client identity — L6-safe. No released Pi
- * (≤0.80.x) exposes such a flag, so the `--help` probe below returns false and
- * the validate-and-retry fallback runs; when a Pi version ships structured
- * outputs, point this constant at the real flag and both the capability probe
- * and {@link spawnPiChild}'s emission move together — they can never disagree.
+ * The flag `pi` would accept a JSON schema on for constrained decoding — an
+ * API param, not client identity (L6-safe). No released Pi exposes it yet.
  */
 const STRUCTURED_OUTPUT_FLAG = "--output-schema";
 /** Total attempts in the no-constraint fallback: one shot plus one retry. */
 const JSON_RETRY_ATTEMPTS = 2;
 
 /**
- * Whether the host `pi` accepts a schema for constrained decoding. Feature-
- * detected off `pi --help` (Pi version drift is real — a pinned version list
- * would rot), so it reflects the actual installed binary rather than an
- * assumption. Injectable in {@link CheapQueryOptions.structuredOutput} for tests.
+ * Whether the host `pi` accepts a schema for constrained decoding.
+ * Feature-detected off `pi --help` rather than a pinned version list.
  */
 export type StructuredOutputProbe = () => boolean;
 
@@ -243,15 +206,9 @@ function validateJson(schema: TSchema, text: string | undefined): string | undef
 }
 
 /**
- * The real spawn: `pi --mode json -p --no-session --model <ref>`, prompt fed on
- * stdin (system block prepended when present), stdout accumulated (bounded) and
- * resolved on a clean exit. The child loads the OAuth provider extensions, so
- * its request carries the provider's first-party identity (L6) — nothing here
- * sets any identity. The binary is overridable via `JARDOPI_LLM_CMD` (tests /
- * alt installs). Never throws — a spawn error resolves `undefined`. When
- * `schema` is supplied the request carries {@link STRUCTURED_OUTPUT_FLAG} so the
- * provider constrains its output to it (only reached when the host advertises
- * the flag — a schema-as-API-param, never an identity signal, so L6 holds).
+ * The real spawn: `pi --mode json -p --no-session --model <ref>`, prompt fed
+ * on stdin, stdout accumulated (bounded). The child's own OAuth extensions
+ * carry provider identity (L6) — nothing here sets any. Never throws.
  */
 function spawnPiChild(
   model: string,
@@ -297,16 +254,9 @@ function spawnPiChild(
 }
 
 /**
- * Why a {@link cheapQuery} attempt yielded no answer. Coarse by necessity: this
- * boundary reads only the child's exit code and stdout (stderr is `ignore`d), so
- * a quota-exhausted or auth-rejected provider is indistinguishable here from any
- * other non-zero exit.
- *  - `timeout` — the bounded wait fired and the child was killed.
- *  - `exit`    — the child produced nothing (non-zero exit / spawn failure);
- *                this is also how quota exhaustion and provider errors surface.
- *  - `parse`   — the child exited clean but emitted no usable answer (no
- *                assistant text, or output that failed schema validation).
- *  - `error`   — an unexpected throw inside cheapQuery's guarded body.
+ * Why a {@link cheapQuery} attempt yielded no answer. Coarse by necessity:
+ * stderr is ignored, so a quota-exhausted provider looks like any other
+ * non-zero exit (`exit`); see also `timeout`, `parse`, `error`.
  */
 export type CheapQueryFailureReason = "timeout" | "exit" | "parse" | "error";
 
@@ -327,7 +277,6 @@ const RECENT_FAILURE_CAP = 20;
  *  costs zero standing tokens and never affects cheapQuery's fail-open contract. */
 const recentFailures: CheapQueryFailure[] = [];
 
-/** Append one failure to the ring, evicting the oldest once it exceeds the cap. */
 function recordCheapQueryFailure(
   provider: string,
   reason: CheapQueryFailureReason,
@@ -338,11 +287,8 @@ function recordCheapQueryFailure(
 }
 
 /**
- * The most recent cheapQuery failures (oldest→newest), bounded at
- * {@link RECENT_FAILURE_CAP}. Returned as a copy so a caller cannot mutate the
- * ring. Lets /doctor answer 'why didn't memory grow last night?' — a
- * quota/timeout/parse failure in an offline capture or dream pass is otherwise
- * invisible. Never populated on success.
+ * The most recent cheapQuery failures (oldest→newest), a copy so a caller
+ * can't mutate the ring. Lets /doctor surface an otherwise-invisible failure.
  */
 export function recentCheapQueryFailures(): readonly CheapQueryFailure[] {
   return recentFailures.slice();
@@ -375,7 +321,6 @@ async function waitBounded(handle: LlmChildHandle, timeoutMs: number): Promise<B
   }
 }
 
-/** Options for {@link cheapQuery}; every field is optional (and injectable). */
 export interface CheapQueryOptions {
   /** Optional system-prompt block, prepended to the prompt. */
   system?: string;
@@ -392,11 +337,8 @@ export interface CheapQueryOptions {
   /** Override the spawn seam (tests). */
   spawn?: SpawnChild;
   /**
-   * Typebox schema the answer must satisfy. When set, the resolved string is
-   * guaranteed to `JSON.parse` into a schema-valid value: the host constrains
-   * decoding to the schema when it can, otherwise the answer is validate-and-
-   * retried against it. Absent (the default) leaves behavior byte-for-byte as
-   * the free-text path. An API param, never client identity (L6).
+   * Typebox schema the answer must satisfy — host-constrained when it can,
+   * else validate-and-retried. An API param, never client identity (L6).
    */
   schema?: TSchema;
   /** Override the host structured-output capability probe (tests). */
@@ -428,17 +370,9 @@ async function fetchFinalText(
 }
 
 /**
- * Run a ONE-SHOT LLM query on the cheapest currently-authed provider. Resolves
- * the model's final answer, or `undefined` when no provider is authed, the child
- * fails to spawn, times out, or emits no parsable answer. Fail-closed by
- * contract: never throws into the caller.
- *
- * With `opts.schema`, the answer is made schema-valid instead of free text:
- * when the host can constrain decoding (feature-detected — Pi drift is real) the
- * schema rides on the request and one shot suffices; otherwise the answer is
- * validate-and-retried against the schema, and the retry loop is what makes
- * malformed JSON survivable. Either way the resolved string `JSON.parse`s into a
- * schema-valid value. The free-text path (no schema) is unchanged.
+ * Run a one-shot LLM query on the cheapest currently-authed provider.
+ * Fail-closed: resolves `undefined` rather than throwing on any failure.
+ * With `opts.schema`, the resolved string is guaranteed schema-valid JSON.
  */
 export async function cheapQuery(
   prompt: string,

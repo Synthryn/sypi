@@ -17,12 +17,11 @@ function oauth(expires: number): Record<string, unknown> {
   return { type: "oauth", access: "a", refresh: "r", expires };
 }
 
-/** An api-key entry — usable, and never carries an expiry timestamp. */
+/** An api-key entry, usable, and never carries an expiry timestamp. */
 function apiKey(): Record<string, unknown> {
   return { type: "api_key", key: "k" };
 }
 
-/** Drop an auth.json into a harness's temp PI dir. */
 function writeAuth(h: Harness, obj: Record<string, unknown>): void {
   writeFileSync(join(h.home, "auth.json"), JSON.stringify(obj));
 }

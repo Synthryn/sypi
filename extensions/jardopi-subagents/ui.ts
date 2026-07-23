@@ -25,7 +25,7 @@ import { join } from "node:path";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { SelectItem } from "@earendil-works/pi-tui";
 import { activeProfile, DEFAULT_PROFILE, pickValue } from "../../core/index.ts";
-// Heavy tui component — type-only in the barrel (T-357); the value is deep-imported.
+// Heavy tui component: type-only in the barrel; the value is deep-imported.
 import { runForm } from "../../core/tui/form.ts";
 import {
   EFFORT_LEVELS,
@@ -142,10 +142,9 @@ function sameTools(a: readonly string[], b: readonly string[]): boolean {
 }
 
 /**
- * The pre-checked list a scope shows: the shared base list itself when editing
- * base (the flat list, or a map's `base` key) — resolved directly, NOT via
- * `resolveTools(DEFAULT_PROFILE)`, which would fall to an explicit `personal`
- * key if one existed — else the active profile's resolved list.
+ * The pre-checked list a scope shows: the shared base list itself when
+ * editing base (resolved directly, not via `resolveTools(DEFAULT_PROFILE)`,
+ * which could fall to an explicit `personal` key) — else the active list.
  */
 function currentToolsFor(
   tools: ToolsSpec | undefined,
@@ -160,13 +159,9 @@ function currentToolsFor(
 }
 
 /**
- * Edit the role's `tools:` allowlist (scope-named per profile): toggle the
- * known tools (any already-declared tool the live registry doesn't know is
- * still offered, pre-checked, so a save never silently drops it), then rewrite
- * the roster `.md` frontmatter and anchor the file in the seed sidecar. The
- * pane names the scope it saves to; from a non-base profile the user can switch
- * to editing the shared base list (to remove a tool everywhere) without leaving
- * the pane. A no-op change writes nothing.
+ * Edit the role's `tools:` allowlist (scope-named per profile): toggle known
+ * tools (an already-declared unknown tool stays pre-checked, so save never
+ * drops it), then rewrite the frontmatter and anchor it in the seed sidecar.
  */
 async function editRoleTools(
   ctx: ExtensionContext,
@@ -350,10 +345,9 @@ export function rosterTableText(profile: string): string {
 }
 
 /**
- * The folded roster editor — reached via the `/agents` picker `e` action
- *. Top level switches the active preset or drills into a role's
- * model/effort/custom-model edit; all edits persist per profile (roster.ts
- * store). TUI-only; the caller guards for a non-interactive context.
+ * The folded roster editor — reached via the `/agents` picker `e` action.
+ * Top level switches the active preset or drills into a role's
+ * model/effort/custom-model edit; all edits persist per profile.
  */
 export async function editRoster(ctx: ExtensionContext): Promise<void> {
   const profile = activeProfile(ctx.cwd);

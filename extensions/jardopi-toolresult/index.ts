@@ -1,29 +1,16 @@
 /**
- * jardopi-toolresult — the tool_result rewrite seam.
+ * jardopi-toolresult: the tool_result rewrite seam. One hook runs a registry of
+ * deterministic condensers over every result's text. Anything lossy is stashed
+ * to global jardopi state FIRST, then a stub marker tells the model how to get
+ * the full original back, so every condensation is reversible via the single
+ * `unfold` tool (op-dispatched; the condensers add ZERO tools to the model's
+ * surface). A genuinely huge original is additionally indexed into SQLite FTS5
+ * so `unfold` can search/get/export it.
  *
- * One `tool_result` hook runs a registry of deterministic condensers over every
- * result's text (ANSI/noise scrub → empty-output sentinel → grep summary →
- * oversized head+tail). Anything lossy is stashed to global jardopi state FIRST,
- * and a stub marker tells the model how to get the full original back — so every
- * condensation is reversible. Reversal is the extension's single tool, `unfold`
- * (L2: one tool per extension, behaviours via `op:`); the condensers add ZERO
- * tools to the model's surface (they are hook-dispatched).
- *
- * Retrieval-based overflow: a genuinely huge original is ALSO indexed into
- * a SQLite FTS5 table (opt-in by size), so `unfold` grows `search`/`get`/`export`
- * ops — the model queries the overflow with snippet-first, neighbor-capped results
- * instead of only seeing the deterministic head+tail, which always remains as the
- * fallback when the index is unavailable.
- *
- * Cache-safety: the condense pass is pure/deterministic, so the same result
- * always rewrites to the same text — it never invalidates prompt caching. Stashing
- * and indexing are content-addressed side effects that never change the visible
- * text. Fail-closed: if a lossy result cannot be stashed, the original is passed
- * through untouched rather than shortened irreversibly.
- *
- * New condensers plug into `DEFAULT_TRANSFORMS`, never this hook: the file-skeleton
- * + read-cache transforms and the MCP / mysql / swagger / web condensers
- * are all just registry entries dispatched by the one seam below.
+ * The condense pass is pure/deterministic, so a result always rewrites to the
+ * same text and never invalidates prompt caching. Fail-closed: a lossy result
+ * that cannot be stashed is passed through untouched rather than shortened
+ * irreversibly. New condensers plug into `DEFAULT_TRANSFORMS`, not this hook.
  */
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
@@ -41,22 +28,19 @@ import {
 } from "./unfold.ts";
 
 /**
- * Hard byte ceilings — a deterministic safety net under the token-based
- * condensers (invariant, so const per §6 tier 3). The text ceiling sits well
- * above any condensed preview, so it only ever fires as a last resort; the
- * details ceiling drops an over-budget structured field the text condensers
- * never touch (the TGYD `MAX_DETAILS_BYTES` role).
+ * Hard byte ceilings: a deterministic safety net under the token-based
+ * condensers. The text ceiling sits well above any condensed preview, so it
+ * only ever fires as a last resort; the details ceiling drops an over-budget
+ * structured field the text condensers never touch.
  */
 const HARD_RESULT_BYTES = 131_072;
 const HARD_DETAILS_BYTES = 16_384;
 
-/** Search defaults + caps (snippet-first with neighbor caps). */
 const SEARCH_DEFAULT_LIMIT = 10;
 const SEARCH_MAX_LIMIT = 50;
 const SEARCH_DEFAULT_CONTEXT = 2;
 const SEARCH_MAX_CONTEXT = 5;
 
-/** The `unfold` tool params — one tool, op-dispatched (L2). */
 const RETRIEVE_PARAMS = Type.Object({
   op: Type.Literal("retrieve", {
     description: "Fetch the full, un-condensed original of a shortened tool result.",
@@ -101,12 +85,10 @@ const EXPORT_PARAMS = Type.Object({
 });
 const UNFOLD_PARAMS = Type.Union([RETRIEVE_PARAMS, SEARCH_PARAMS, GET_PARAMS, EXPORT_PARAMS]);
 
-/** A text tool-result payload. */
 function textResult(text: string, isError = false) {
   return { content: [{ type: "text" as const, text }], details: undefined, isError };
 }
 
-/** Render a slice with 1-based line numbers, flagging the matched line. */
 function renderSlice(slice: LineSlice, highlight?: number): string {
   const lines = slice.text.split("\n");
   return lines
@@ -135,7 +117,6 @@ function runSearch(id: string, query: string, limit: number, context: number) {
 }
 
 export default function (pi: ExtensionAPI): void {
-  // Reversal + retrieval surface for every lossy condensation (L2: the one tool).
   pi.registerTool({
     name: "unfold",
     label: "Unfold",
@@ -185,9 +166,8 @@ export default function (pi: ExtensionAPI): void {
     },
   });
 
-  // The one seam: condense each tool_result, stashing anything lossy first.
   pi.on("tool_result", (event) => {
-    // An `unfold` result IS a restored original by definition — condensing it
+    // An `unfold` result IS a restored original by definition; condensing it
     // would immediately re-shorten what the model just asked to get back (an
     // oversized original re-collapses to a fresh stub). Exempt it entirely.
     if (event.toolName === "unfold") return undefined;
@@ -227,7 +207,6 @@ export default function (pi: ExtensionAPI): void {
           : `${finalText}\n${stubPointerIndexed(stubId, note, indexedLines)}`;
     }
 
-    // Byte/line safety net + structured-field dropping + image passthrough.
     const images = event.content.filter((item) => item.type !== "text");
     const bounded = boundToolResult(
       { content: [{ type: "text" as const, text: finalText }, ...images], details: event.details },

@@ -28,7 +28,6 @@ export interface IngestOptions {
   source: string;
 }
 
-/** Normalize a raw blob into a `Table`, or throw `PlumberError` on bad input. */
 export function ingest(text: string, options: IngestOptions): Table {
   const format = options.format === "auto" ? sniff(text) : options.format;
   const rows = format === "csv" ? parseCsv(text) : parseJson(text, options.rootPath);
@@ -50,7 +49,6 @@ export function ingest(text: string, options: IngestOptions): Table {
   };
 }
 
-/** Cheap format sniff: leading `{`/`[` is JSON, otherwise assume CSV. */
 function sniff(text: string): Format {
   const head = text.trimStart()[0];
   return head === "{" || head === "[" ? "json" : "csv";
@@ -97,10 +95,8 @@ function resolvePath(root: unknown, path: string): unknown {
 }
 
 /**
- * Find the best array to tabularize without an explicit path: a top-level array
- * wins; otherwise the largest array-of-objects reachable by a bounded search
- * (so a `{ data: { items: [...] } }` envelope just works); otherwise the value
- * itself becomes a single-row table.
+ * No explicit path: prefer a top-level array, else the largest
+ * array-of-objects found by bounded search, else the value itself.
  */
 function autoDetect(root: unknown): unknown {
   if (Array.isArray(root)) return root;
@@ -124,7 +120,6 @@ function autoDetect(root: unknown): unknown {
   return best ?? root;
 }
 
-/** A resolved target (array or single value) becomes rows. */
 function tabularize(target: unknown): Row[] {
   const elements = Array.isArray(target) ? target : [target];
   return elements.map(rowFrom);
@@ -140,7 +135,6 @@ function rowFrom(element: unknown): Row {
   return { value: toCell(element) };
 }
 
-/** Recursively flatten an object into dotted scalar columns. */
 function flatten(obj: Record<string, unknown>, prefix: string, depth: number, out: Row): void {
   for (const key of Object.keys(obj)) {
     const column = prefix === "" ? key : `${prefix}.${key}`;
@@ -191,7 +185,6 @@ function parseCsv(text: string): Row[] {
   return rows;
 }
 
-/** Split raw CSV text into an array of field-arrays via a small state machine. */
 function splitCsv(text: string): string[][] {
   const records: string[][] = [];
   let field = "";
@@ -262,7 +255,6 @@ function coerce(raw: string): Cell {
 
 // ── columns ─────────────────────────────────────────────────────────────────
 
-/** Union the keys across all rows (bounded) and infer a type per column. */
 function inferColumns(rows: Row[]): Column[] {
   const seen = new Set<string>();
   const order: string[] = [];

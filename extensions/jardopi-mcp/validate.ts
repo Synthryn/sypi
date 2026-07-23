@@ -20,13 +20,9 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /**
- * Check `structured` against a server-declared `outputSchema`. Returns a short
- * human note describing the drift, or `undefined` when it conforms (or when there
- * is nothing to check).
- *
- * Conservative on our own limits: a missing schema, absent structured content, or
- * a schema so malformed that `Check` throws all read as "nothing to warn about" —
- * validation never invents a warning it can't stand behind, and never throws.
+ * Check `structured` against a server-declared `outputSchema`. Returns a
+ * short human note describing the drift, or `undefined` when it conforms,
+ * there's nothing to check, or the schema itself is unusable.
  */
 export function outputSchemaDrift(outputSchema: unknown, structured: unknown): string | undefined {
   if (!isRecord(outputSchema)) return undefined;

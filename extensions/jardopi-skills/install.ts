@@ -1,11 +1,10 @@
 /**
  * jardopi-skills/install — the skill importer + GitHub search.
  *
- * Skills follow the agent-skills standard (a `SKILL.md` with YAML frontmatter,
- * the same format Claude Code / Codex read), so importing one is mostly a
- * path-and-copy job: Pi's own `loadSkillsFromDir` does the frontmatter parse and
- * layout discovery (a lone skill dir, or a `.claude/skills/` tree of many),
- * this module copies the discovered skill dirs into
+ * Skills follow the agent-skills standard (a `SKILL.md` with YAML frontmatter),
+ * so importing one is mostly a path-and-copy job: Pi's own `loadSkillsFromDir`
+ * does the frontmatter parse and layout discovery (a lone skill dir, or a
+ * `.claude/skills/` tree of many), this module copies the discovered skill dirs into
  * `~/.pi/agent/jardopi/skills/`, and the existing `profile.skills` gate then
  * toggles them like any other jardopi skill.
  *
@@ -64,9 +63,8 @@ export function expandHome(input: string): string {
 
 /**
  * A filesystem-safe, collision-safe skill name, or undefined when the name
- * cannot be made safe (empty, `.`/`..`, or containing a path separator). The
- * `basename` strips any directory component a hostile frontmatter `name` tried
- * to smuggle in, so the install target can never escape the skills root.
+ * cannot be made safe (empty, `.`/`..`, or a path separator). `basename` strips
+ * any directory component a hostile frontmatter `name` tried to smuggle in.
  */
 export function sanitizeSkillName(name: string): string | undefined {
   const base = basename(name.trim());
@@ -76,11 +74,9 @@ export function sanitizeSkillName(name: string): string | undefined {
 }
 
 /**
- * Discover every standard skill under a local path via Pi's own loader —
- * a single skill dir, or a `.claude/skills/`-style tree of many. Only
- * `SKILL.md`-rooted skills are importable (loose `.md` files share a parent dir
- * and have no self-contained root to copy), so those are dropped. A path that is
- * itself a `SKILL.md` file resolves to its containing dir.
+ * Discover every standard skill under a local path via Pi's own loader.
+ * Only `SKILL.md`-rooted skills are importable (loose `.md` files share a
+ * parent dir with no self-contained root to copy), so those are dropped.
  */
 export function discoverSkills(rootPath: string): DiscoveredSkill[] {
   if (!existsSync(rootPath)) return [];
@@ -97,10 +93,9 @@ export function discoverSkills(rootPath: string): DiscoveredSkill[] {
 }
 
 /**
- * Recursively copy a skill dir into `destDir`, regular-files-only. Symlinks are
- * skipped (never followed — the anti-traversal core), each destination is
- * re-checked to sit inside `destDir`, and the file-count + byte caps abort a
- * runaway source. Returns the number of files written.
+ * Recursively copy a skill dir into `destDir`, regular-files-only. Symlinks
+ * are never followed, each destination is re-checked to sit inside `destDir`,
+ * and file-count/byte caps abort a runaway source.
  */
 function copySkillDir(srcDir: string, destDir: string): number {
   const destRoot = resolve(destDir);
@@ -217,9 +212,8 @@ export interface CloneResult {
 
 /**
  * Shallow-clone a GitHub spec into `destDir` via `git`, honoring a `ref` branch
- * and narrowing to a `subpath`. The subpath is confined to `destDir` (a `..`
- * component is refused), so a crafted source cannot point discovery outside the
- * clone.
+ * and narrowing to a `subpath`. The subpath is confined to `destDir` — a `..`
+ * component is refused, so a crafted source can't point discovery outside it.
  */
 export async function cloneRepo(
   spec: GitHubSpec,
@@ -318,11 +312,9 @@ function parseApiHits(payload: unknown): RepoHit[] {
 }
 
 /**
- * Search GitHub for repos matching `query`, preferring the `gh` CLI and falling
- * back to the public search API over `fetch`. Degrades gracefully: a missing
- * `gh`, an offline API, or a non-2xx response returns a diagnostic rather than
- * throwing. This talks to GitHub's plain public API — an honest UA is fine (L6
- * governs subscription-OAuth providers, not this).
+ * Search GitHub for repos matching `query`, preferring the `gh` CLI and
+ * falling back to the public search API. Degrades gracefully: a missing `gh`,
+ * offline API, or non-2xx response returns a diagnostic rather than throwing.
  */
 export async function searchGitHub(
   query: string,

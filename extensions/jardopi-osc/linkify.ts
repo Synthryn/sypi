@@ -1,22 +1,22 @@
 /**
- * jardopi-osc/linkify — wrap `file:line` citations in OSC 8 hyperlinks.
+ * jardopi-osc/linkify: wrap `file:line` citations in OSC 8 hyperlinks.
  *
  * A pure, deterministic transform (no I/O, no clock): scan text for `path:line`
  * references that carry a recognizable source/doc extension and rewrite each as
  * a clickable link to a `file://` URI, leaving the visible text (still
- * `path:line`) untouched. The matcher is deliberately narrow — the same
- * lookbehind + extension allowlist jardopi-verify uses — so URLs
+ * `path:line`) untouched. The matcher is deliberately narrow: the same
+ * lookbehind + extension allowlist jardopi-verify uses: so URLs
  * (`site.com:8080`), clock times (`9:45`) and versions (`1.2:3`) never match.
  *
  * Only paths that resolve INSIDE the project are linked; an out-of-project or
  * escaping path is left as plain text (we only vouch for files under the working
- * tree). If the text already carries an ESC byte — pre-existing ANSI or another
- * extension's escapes — the whole transform is skipped, so nothing is mangled.
+ * tree). If the text already carries an ESC byte: pre-existing ANSI or another
+ * extension's escapes: the whole transform is skipped, so nothing is mangled.
  */
 import { isAbsolute, resolve, sep } from "node:path";
 import { hyperlink } from "./osc.ts";
 
-/** ESC (0x1b) — presence means the text already holds escapes; leave it alone. */
+/** ESC (0x1b): presence means the text already holds escapes; leave it alone. */
 const ESC = String.fromCharCode(0x1b);
 
 /**
@@ -29,7 +29,7 @@ const ESC = String.fromCharCode(0x1b);
 const CITATION_RE =
   /(?<![\w./:@-])((?:[\w.-]+\/)*[\w.-]+\.(?:tsx?|mts|cts|jsx?|mjs|cjs|json|mdx?|py|go|rs|java|rb|c|h|cc|cpp|hpp|cs|txt|toml|ya?ml|sh|bash|css|scss|less|html?|sql)):(\d{1,6})(?::\d{1,6})?/gi;
 
-/** Above this size, skip linkification entirely — a huge dump is not worth the scan. */
+/** Above this size, skip linkification entirely: a huge dump is not worth the scan. */
 const MAX_TEXT_BYTES = 262_144;
 
 /**

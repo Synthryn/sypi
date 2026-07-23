@@ -1,17 +1,13 @@
 /**
- * jardopi-toolresult/registry — the condenser registry.
+ * jardopi-toolresult/registry: the condenser registry.
  *
  * One `tool_result` hook, N transforms. Each transform declares a `match`
  * predicate (usually a tool name and/or a size gate) and a pure `run` that
  * rewrites the result text. `condense` threads the text through the registered
- * transforms in order — each sees the output of the previous — and reports
+ * transforms in order (each sees the output of the previous) and reports
  * whether anything changed and whether any step was lossy. It performs NO I/O:
  * the hook owns stashing the original + appending the unfold marker, so every
- * transform stays a deterministic, unit-testable string function (L7).
- *
- * This is the seam the file-skeleton / smart-pruning and MCP / per-tool
- * condensers plug into: they add transforms to the default list, they
- * do not touch the hook.
+ * transform stays a deterministic, unit-testable string function.
  */
 import { ansiStrip } from "./ansi.ts";
 import { mcpTrim, mysqlCondense, swaggerCondense, webCondense } from "./condensers.ts";
@@ -21,7 +17,6 @@ import { fileSkeleton } from "./skeleton.ts";
 import { estimateTokens } from "./tokenizer.ts";
 import { hasUnfoldMarker } from "./unfold.ts";
 
-/** What a transform sees: the result's tool, error flag, current text + size. */
 export interface TransformState {
   readonly toolName: string;
   readonly isError: boolean;
@@ -30,29 +25,26 @@ export interface TransformState {
   readonly tokens: number;
   /**
    * The originating tool call's input (e.g. `read`'s `{ path }`). Carried so a
-   * transform can key on it — file-skeleton and read-cache need the path.
+   * transform can key on it: file-skeleton and read-cache need the path.
    * Frozen at pass start; a transform must not mutate it.
    */
   readonly input: Readonly<Record<string, unknown>>;
 }
 
-/** What a transform returns: replacement text, plus whether it dropped detail. */
 export interface TransformResult {
   readonly text: string;
-  /** True when detail was discarded — the hook then stashes the original. */
+  /** True when detail was discarded; the hook then stashes the original. */
   readonly lossy?: boolean;
   /** Short human note surfaced in the unfold marker (e.g. "820 lines elided"). */
   readonly note?: string;
 }
 
-/** A registered condenser: gate + pure rewrite. */
 export interface Transform {
   readonly name: string;
   readonly match: (state: TransformState) => boolean;
   readonly run: (state: TransformState) => TransformResult | undefined;
 }
 
-/** Input to a condense pass — the raw text of a single tool_result. */
 export interface CondenseInput {
   readonly toolName: string;
   readonly isError: boolean;
@@ -61,11 +53,10 @@ export interface CondenseInput {
   readonly input?: Readonly<Record<string, unknown>>;
 }
 
-/** Outcome of a condense pass. */
 export interface CondenseOutcome {
   readonly text: string;
   readonly changed: boolean;
-  /** True if any applied transform was lossy — the hook must stash to reverse it. */
+  /** True if any applied transform was lossy; the hook must stash to reverse it. */
   readonly lossy: boolean;
   /** Notes from the lossy transforms, in application order. */
   readonly notes: readonly string[];
@@ -79,7 +70,7 @@ export interface CondenseOutcome {
  * an unchanged re-read to a tiny stub (so a repeat `read` never re-skeletonizes),
  * then `fileSkeleton` outlines a large first read. The tool-specific condensers
  * (grep, then MCP / mysql / swagger / web) each fire on their own tool and shape,
- * so `oversizedDump` — the blunt head+tail catch-all — only sees what nothing
+ * so `oversizedDump` (the blunt head+tail catch-all) only sees what nothing
  * more precise claimed.
  */
 export const DEFAULT_TRANSFORMS: readonly Transform[] = [
@@ -105,8 +96,8 @@ export function condense(
   transforms: readonly Transform[] = DEFAULT_TRANSFORMS,
 ): CondenseOutcome {
   // A result already bearing an unfold marker was condensed on a prior pass;
-  // re-condensing would stash a duplicate original and overwrite the marker's id
-  //. Leave a marked block exactly as-is — the pass is idempotent.
+  // re-condensing would stash a duplicate original and overwrite the marker's id.
+  // Leave a marked block exactly as-is: the pass is idempotent.
   if (hasUnfoldMarker(input.text)) {
     return { text: input.text, changed: false, lossy: false, notes: [] };
   }

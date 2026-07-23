@@ -30,7 +30,7 @@ import type {
 } from "@earendil-works/pi-tui";
 import { SelectList } from "@earendil-works/pi-tui";
 import { clampLines, rule } from "../../core/index.ts";
-// Heavy tui component — type-only in the barrel (T-357); values deep-imported.
+// Heavy tui component: type-only in the barrel; values deep-imported.
 import { clampScrollOffset, scrollRegion } from "../../core/tui/scroll.ts";
 import type { AgentRecord, MergeResult } from "./manager.ts";
 import { type Fg, formatElapsed, statusColor, statusGlyph, statusLabel } from "./widget.ts";
@@ -128,10 +128,9 @@ export function extractTailLines(line: string): string[] {
 }
 
 /**
- * The full (uncollapsed) text of a `message_end` assistant event — the child's
- * final-answer capture keeps the LAST one seen on the stream. Returns
- * `undefined` for non-assistant events, tool-call-only messages, and malformed
- * lines, so the capture always holds the latest assistant message WITH text.
+ * The full (uncollapsed) text of a `message_end` assistant event — the last
+ * one seen on the stream. Undefined for non-assistant events, tool-call-only
+ * messages, and malformed lines.
  */
 export function extractAssistantText(line: string): string | undefined {
   const trimmed = line.trim();
@@ -154,11 +153,9 @@ export function extractAssistantText(line: string): string | undefined {
 }
 
 /**
- * The detail panel for one agent: a coloured status head (glyph · name · label ·
- * elapsed), the task, an optional one-line settings summary (model · effort ·
- * tools · source, when the caller resolves one), then the last
- * {@link DETAIL_TAIL_ROWS} activity lines. Pure + injected `fg`, so it tests via
- * a marker fn without a real Theme.
+ * The detail panel for one agent: a coloured status head (glyph · name ·
+ * label · elapsed), the task, an optional settings summary, then the last
+ * {@link DETAIL_TAIL_ROWS} activity lines. Pure + injected `fg`.
  */
 export function renderAgentDetail(
   record: AgentRecord,
@@ -242,10 +239,9 @@ export interface DrilldownDeps {
 }
 
 /**
- * The live-monitor overlay: a `SelectList` of the open-time agents (Esc closes,
- * arrows move) with the hovered agent's live detail + tail rendered below, and
- * `x` aborting a running selection. A poll tick keeps the tail + elapsed moving;
- * `dispose` clears it when the overlay closes.
+ * The live-monitor overlay: a `SelectList` of the open-time agents with the
+ * hovered agent's live detail + tail rendered below, and `x` aborting a
+ * running selection. A poll tick keeps the tail + elapsed moving.
  */
 export function createDrilldown(deps: DrilldownDeps): Component & { dispose(): void } {
   const items: SelectItem[] = deps.records.map((r) => ({

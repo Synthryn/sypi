@@ -1,14 +1,7 @@
 /**
- * jardopi-compaction — adaptive context management.
- *
- * One shared compaction path behind config flags: a threshold trigger (C1a)
- * that calls `ctx.compact({ customInstructions })` (C1b), an emergency ceiling
- * that fires even mid-compaction (C1c), and a circuit breaker that stops
- * compaction loops (C1f). Tool output is kept in check two ways (C1h): the
- * `context` hook smart-prunes stale spew across the whole message list
- * (`prune.ts`), and a per-result fallback truncates a lone oversized block only
- * when jardopi-toolresult isn't handling it reversibly. Compaction summaries use
- * a fixed schema (`summary.ts`). C1d/e/g deferred.
+ * Adaptive context management: threshold/emergency compaction behind a circuit
+ * breaker, smart tool-output pruning (`prune.ts`), and templated summaries
+ * (`summary.ts`).
  */
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -31,11 +24,11 @@ import { buildTemplatedInstructions } from "./summary.ts";
 const AUTO_COMPACT_ENABLED: boolean = true;
 const TRUNCATE_TOOL_RESULTS_ENABLED: boolean = true;
 
-/** C1a: compact when used/contextWindow reaches this ratio (code-default fallback). */
+/** Compact when used/contextWindow reaches this ratio (code-default fallback). */
 export const COMPACT_THRESHOLD = 0.8;
-/** C1c: hard ceiling — force compaction even if one is already pending (code-default fallback). */
+/** Hard ceiling — force compaction even if one is already pending (code-default fallback). */
 export const EMERGENCY_THRESHOLD = 0.95;
-/** C1h: max chars a single text tool-result block may occupy (code-default fallback). */
+/** Max chars a single text tool-result block may occupy (code-default fallback). */
 export const MAX_TOOL_RESULT_CHARS = 8000;
 /**
  * Ordering resolution: jardopi-toolresult registers this tool as
@@ -46,11 +39,11 @@ export const MAX_TOOL_RESULT_CHARS = 8000;
  * import: L1 independence holds).
  */
 export const TOOLRESULT_SENTINEL_TOOL = "unfold";
-/** C1f: ≥ this many attempts inside the window trips the breaker (code-default fallback). */
+/** ≥ this many attempts inside the window trips the breaker (code-default fallback). */
 const BREAKER_MAX_ATTEMPTS = 3;
 const BREAKER_WINDOW_MS = 120_000;
 
-/** C1b: default summarize-from-here instructions for auto compactions. */
+/** Default summarize-from-here instructions for auto compactions. */
 const COMPACT_INSTRUCTIONS =
   "Preserve the current goal, recent decisions, file paths, and unfinished work; " +
   "summarize older exchanges tersely.";
@@ -85,7 +78,7 @@ function seedRulesFile(): void {
 /**
  * Load + validate the whole rule file. A missing file is the safe default (no
  * rules); a present-but-malformed file also falls back to no rules and flags
- * `invalid` so the caller can surface a startup diagnostic (Part 1.5 §5).
+ * `invalid` so the caller can surface a startup diagnostic.
  */
 export function loadCompactionRules(): { file: CompactionRulesFile; invalid: boolean } {
   const path = rulesFilePath();
@@ -104,12 +97,6 @@ export function loadCompactionRules(): { file: CompactionRulesFile; invalid: boo
   return { file: EMPTY_RULES, invalid: true };
 }
 
-/**
- * The self-compact tool the model triggers at a natural boundary. Two
- * ops: `now` compacts immediately; `request_condensation` is the model
- * signalling it judges this a good moment to condense — same summarize-from-here
- * effect, framed as advisory ("your call"), which pairs with the ~85% nudge.
- */
 const COMPACT_TOOL_PARAMS = Type.Object({
   op: Type.Union([Type.Literal("now"), Type.Literal("request_condensation")], {
     description:
@@ -121,13 +108,11 @@ const COMPACT_TOOL_PARAMS = Type.Object({
   ),
 });
 
-/** C1a — pure threshold check. */
 export function shouldCompact(tokens: number, contextWindow: number, threshold: number): boolean {
   if (contextWindow <= 0) return false;
   return tokens / contextWindow >= threshold;
 }
 
-/** C1b — the one compaction call site: summarize-from-here via customInstructions. */
 export function summarizeFromHere(
   ctx: Pick<ExtensionContext, "compact">,
   customInstructions?: string,
@@ -136,7 +121,7 @@ export function summarizeFromHere(
 }
 
 /**
- * C1f — deterministic sliding-window circuit breaker. Callers pass timestamps
+ * Deterministic sliding-window circuit breaker. Callers pass timestamps
  * explicitly; the breaker trips when `maxAttempts` compactions land inside
  * `windowMs` (a compaction that shrank usage resets it via `reset()`).
  */
@@ -165,7 +150,7 @@ export class CircuitBreaker {
 }
 
 /**
- * C1h — pure middle-out truncation: keep head + tail around a marker. Delegates
+ * Pure middle-out truncation: keep head + tail around a marker. Delegates
  * to core's `middleOut`; the marker text is pinned here because
  * jardopi-context parses the `[N chars truncated]` shape to tally saved tokens.
  */
@@ -182,7 +167,6 @@ export default function (pi: ExtensionAPI): void {
   const compactThreshold = compaction?.threshold ?? COMPACT_THRESHOLD;
   const emergencyThreshold = compaction?.emergencyThreshold ?? EMERGENCY_THRESHOLD;
   const maxToolResultChars = compaction?.maxToolResultChars ?? MAX_TOOL_RESULT_CHARS;
-  /** Segments recovery mode — persist per-segment markdown + summary pointers. */
   const segmentsEnabled = compaction?.segments ?? false;
   const breaker = new CircuitBreaker(
     compaction?.breakerMaxAttempts ?? BREAKER_MAX_ATTEMPTS,
@@ -207,7 +191,6 @@ export default function (pi: ExtensionAPI): void {
     }
   });
 
-  // The model self-triggers a summarize-from-here at its own boundary.
   pi.registerTool({
     name: "compact",
     label: "Compact",
@@ -235,7 +218,7 @@ export default function (pi: ExtensionAPI): void {
   // Before each LLM call: run the auto-compaction decision (side effects only),
   // then smart-prune stale tool output and hand the pruned message list back.
   pi.on("context", (event, ctx) => {
-    // C1a/C1b/C1c/C1f — the auto cut point is the per-model rule (first-match:
+    // The auto cut point is the per-model rule (first-match:
     // exact > regex > version), falling back to the profile/code threshold; the
     // ~85% nudge fires once BELOW that cut. Nested so its early returns
     // don't short-circuit the pruning pass below.
@@ -305,7 +288,7 @@ export default function (pi: ExtensionAPI): void {
     compactionPending = false;
   });
 
-  // C1h — per-result FALLBACK: trim a single huge text block before it lands in
+  // Per-result FALLBACK: trim a single huge text block before it lands in
   // context. This defers ENTIRELY to jardopi-toolresult when it's active —
   // that extension shortens oversized results reversibly (it stashes the true
   // original FIRST), so truncating here would irreversibly clobber what it stashes
@@ -325,9 +308,8 @@ export default function (pi: ExtensionAPI): void {
 }
 
 /**
- * Is jardopi-toolresult live in this session? Detected by its reversible-restore
- * tool (`unfold`) being active — a name check, not an import (L1). Feature-detect
- * defensively (host-version drift): a missing/throwing `getActiveTools` reads as
+ * Is jardopi-toolresult live? Detected by its `unfold` tool being active — a
+ * name check, not an import (L1). A missing/throwing `getActiveTools` reads as
  * "not active", so the fallback truncation still runs.
  */
 function toolresultActive(pi: ExtensionAPI): boolean {

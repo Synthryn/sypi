@@ -1,10 +1,10 @@
 /**
- * jardopi-atlassian/board — the `/atlassian` Convention-A board.
+ * jardopi-atlassian/board: the `/atlassian` Convention-A board.
  *
  * Bare `/atlassian` mounts one `SelectList`-backed overlay (`ctx.ui.custom`,
  * `overlay:false`, anchored above the prompt like native `/model`)
  * with three main-view rows: auth/login state, granted scopes (drill-in to
- * the full list), and the live tool catalogue (drill-in, lazily fetched —
+ * the full list), and the live tool catalogue (drill-in, lazily fetched;
  * `mcpListTools` never fires just to render the board). A fourth row, write
  * step-up, appears only when the stored token cannot write. Login/logout act
  * in place: the same overlay re-renders afterward instead of closing, and
@@ -12,7 +12,7 @@
  *
  * Every side effect (login, logout, the lazy tool fetch, notify, re-render)
  * is injected via {@link AtlassianBoardDeps}, so `createAtlassianBoard` tests
- * fully offline — no real `ctx.ui.custom`/TUI needed, mirroring
+ * fully offline, no real `ctx.ui.custom`/TUI needed, mirroring
  * `jardopi-subagents/drilldown.ts`.
  */
 import type {
@@ -42,7 +42,7 @@ export const BOARD_WORKING = "Atlassian: working…";
 type View = "main" | "scopes" | "tools";
 
 /**
- * Same text the pre-board `status` fast-path computed inline — reused so the
+ * Same text the pre-board `status` fast-path computed inline, reused so the
  * board's auth row and `/atlassian status` never drift apart.
  */
 export function describeAuthStatus(auth: StoredAuth, readOnly: boolean): string {
@@ -95,12 +95,12 @@ export function buildToolRows(tools: readonly McpToolSchema[]): SelectItem[] {
   }));
 }
 
-/** What the board needs from the caller — all seams, so it tests headless. */
+/** What the board needs from the caller: all seams, so it tests headless. */
 export interface AtlassianBoardDeps {
   listTheme: SelectListTheme;
   /** Re-read current auth + the effective read-only mode (fresh after login/logout). */
   readState: () => { auth: StoredAuth | undefined; readOnly: boolean };
-  /** Lazy tool fetch — called at most once per drill-in, only on demand. */
+  /** Lazy tool fetch, called at most once per drill-in, only on demand. */
   listTools: () => Promise<McpToolSchema[]>;
   /** Perform login (read-only, or write step-up when `write` is true). */
   login: (write: boolean) => Promise<void>;
@@ -114,7 +114,7 @@ export interface AtlassianBoardDeps {
 
 /**
  * The board: a `SelectList` of the current view's rows (main/scopes/tools),
- * with row actions performed in place — login/logout/tool-fetch re-render the
+ * with row actions performed in place: login/logout/tool-fetch re-render the
  * same overlay instead of closing it. Esc backs out one view, then closes.
  */
 export function createAtlassianBoard(deps: AtlassianBoardDeps): Component {

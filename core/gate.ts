@@ -1,20 +1,7 @@
 /**
- * jardopi-core/gate — discover a repo's REAL verification gate and normalize
- * its output.
- *
- * Two independent halves:
- *
- *  1. `discoverGate(cwd)` sniffs the project's own config for the gate it
- *     actually runs — package.json scripts (prefer `check`, else the
- *     `typecheck`/`lint`/`test` set), a Makefile/justfile `check|test|lint`
- *     target, or a pre-commit config. Nothing about oxlint/tsc/vitest is
- *     hardcoded; a repo that simply does not test yields an explicit
- *     `found: false` descriptor, which is a valid answer, not an error.
- *
- *  2. `parseGateOutput(text)` turns a gate run's stdout/stderr into a
- *     normalized, SARIF-ish result: a list of findings each carrying a stable
- *     `fingerprint` so a caller can triage new-vs-existing across runs. It is
- *     deliberately best-effort — unrecognized lines are ignored, never fatal.
+ * jardopi-core/gate — discover a repo's REAL verification gate (package.json
+ * scripts, Makefile/justfile target, or pre-commit config; nothing hardcoded)
+ * and normalize a gate run's output into fingerprinted findings.
  */
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
@@ -24,7 +11,6 @@ import { isAbsolute, join, relative } from "node:path";
 // Discovery
 // ---------------------------------------------------------------------------
 
-/** Which config file the gate was discovered from. */
 export type GateSource = "package.json" | "makefile" | "justfile" | "pre-commit" | "none";
 
 /** A single command to invoke, split for `spawn`-style execution. */
@@ -37,7 +23,6 @@ export interface GateCommand {
   label: string;
 }
 
-/** Normalized description of a repo's verification gate. */
 export interface GateDescriptor {
   /** False when no gate could be discovered — a valid outcome, not an error. */
   found: boolean;
@@ -49,10 +34,8 @@ export interface GateDescriptor {
   reason: string;
 }
 
-/** JS package managers, detected by lockfile. */
 type PackageManager = "npm" | "pnpm" | "yarn" | "bun";
 
-/** Detect the package manager from lockfiles; default `npm`. */
 function detectPackageManager(cwd: string): PackageManager {
   if (existsSync(join(cwd, "bun.lockb")) || existsSync(join(cwd, "bun.lock"))) return "bun";
   if (existsSync(join(cwd, "pnpm-lock.yaml"))) return "pnpm";
@@ -60,7 +43,6 @@ function detectPackageManager(cwd: string): PackageManager {
   return "npm";
 }
 
-/** Build a `run <script>` invocation for the given package manager. */
 function scriptCommand(pm: PackageManager, script: string): GateCommand {
   // yarn runs a script as `yarn <script>`; npm/pnpm/bun need the `run` verb to
   // avoid colliding with built-in subcommands (e.g. `npm test` works but
@@ -111,7 +93,6 @@ function discoverFromPackageJson(cwd: string): GateDescriptor | undefined {
   return undefined;
 }
 
-/** Parse the target/recipe names a Makefile or justfile declares. */
 function ruleTargets(text: string): Set<string> {
   const targets = new Set<string>();
   for (const line of text.split("\n")) {
@@ -123,7 +104,6 @@ function ruleTargets(text: string): Set<string> {
   return targets;
 }
 
-/** Pick the best gate target present, in `check` > `test` > `lint` order. */
 function pickTarget(targets: Set<string>): string | undefined {
   for (const name of ["check", "test", "lint"]) {
     if (targets.has(name)) return name;
@@ -186,10 +166,8 @@ function discoverFromPreCommit(cwd: string): GateDescriptor | undefined {
 }
 
 /**
- * Discover the verification gate a repo actually runs. Sources are consulted in
- * a fixed priority — package.json, Makefile, justfile, pre-commit — and the
- * first that yields a gate wins. Returns `{ found: false, source: "none" }`
- * when nothing is detected; that is a valid answer (some repos do not test).
+ * Discover the verification gate a repo actually runs, trying package.json,
+ * Makefile, justfile, then pre-commit in order. `found: false` when none exist.
  */
 export function discoverGate(cwd: string): GateDescriptor {
   const found =
@@ -211,10 +189,8 @@ export function discoverGate(cwd: string): GateDescriptor {
 // Result normalization
 // ---------------------------------------------------------------------------
 
-/** Severity of a normalized finding. */
 export type Severity = "error" | "warning" | "info";
 
-/** One normalized diagnostic from a gate run. */
 export interface Finding {
   /**
    * Stable identity for new-vs-existing triage. Derived from the relative file,
@@ -232,9 +208,7 @@ export interface Finding {
   message: string;
 }
 
-/** Normalized result of parsing a gate run. */
 export interface GateResult {
-  /** True when the gate passed. */
   ok: boolean;
   findings: Finding[];
 }
@@ -334,10 +308,8 @@ function relativize(file: string, cwd: string | undefined): string {
 }
 
 /**
- * Compute a finding's stable fingerprint. Line/column are intentionally
- * excluded so identity survives edits elsewhere in the file; two findings that
- * differ only by position collapse to one identity, which is the intended
- * new-vs-existing triage behavior.
+ * Compute a finding's stable fingerprint. Line/column are excluded so
+ * identity survives unrelated edits elsewhere in the file.
  */
 export function findingFingerprint(parts: {
   file?: string;
@@ -350,10 +322,8 @@ export function findingFingerprint(parts: {
 }
 
 /**
- * Parse a gate run's combined output into a normalized result. Best-effort:
- * recognized diagnostic lines become findings with stable fingerprints;
- * everything else is ignored. `ok` follows `exitCode` when supplied, otherwise
- * it is true exactly when no error-severity finding was seen.
+ * Parse a gate run's combined output into findings. Best-effort: unrecognized
+ * lines are ignored. `ok` follows `exitCode` when supplied, else no errors seen.
  */
 export function parseGateOutput(output: string, options: ParseOptions = {}): GateResult {
   const findings: Finding[] = [];

@@ -114,11 +114,9 @@ function noteSeq(name: string): number {
 }
 
 /**
- * Consume the pending `note-*.json` files in the reply dir, oldest first
- * (by their monotonic parent-side sequence), returning the valid notes' texts.
- * Every touched note file is removed — a malformed one is dropped rather than
- * delivered or rescanned forever (fail closed). Other files (ask replies,
- * tmp halves of an in-flight rename) are never touched. Never throws.
+ * Consume the pending `note-*.json` files in the reply dir, oldest first,
+ * returning the valid notes' texts. Every touched file is removed — a
+ * malformed one is dropped rather than delivered or rescanned forever.
  */
 function makeDrainNotes(replyDir: string): () => string[] {
   return () => {
@@ -174,11 +172,9 @@ function makeReadReply(replyDir: string): (id: string) => string | undefined {
 }
 
 /**
- * A per-child question channel over an injected reply dir. Each `ask` writes a
- * `jardopi.msg` question line up (stdout) and polls the reply dir for its answer
- * file; the first valid, id-matched `jardopi.msg.reply` settles the ask. A
- * malformed file is ignored (polling continues), an empty answer is fail-closed
- * (unresolved), and an unanswered ask hits the deadline → `resolved:false`.
+ * A per-child question channel over an injected reply dir. Each `ask` writes
+ * a question line and polls for its answer; a malformed file is ignored, an
+ * empty answer fails closed, and a deadline miss resolves `resolved:false`.
  */
 export function createQuestionChannel(deps: QuestionChannelDeps): QuestionChannel {
   const pollMs = deps.pollMs ?? DEFAULT_POLL_MS;
@@ -228,10 +224,9 @@ export function createQuestionChannel(deps: QuestionChannelDeps): QuestionChanne
 }
 
 /**
- * The live ask channel, present only inside a subagent child whose parent set up
- * a reply dir (the channel markers). `undefined` in a normal session, a plain headless
- * `pi -p`, or a subagent with no reply dir — so `op:ask` there fails closed (no
- * parent to ask) instead of pretending to have one.
+ * The live ask channel, present only inside a subagent child whose parent set
+ * up a reply dir. Undefined in a normal session or headless run, so `op:ask`
+ * fails closed instead of pretending to have a parent.
  */
 export function autoQuestionChannel(
   env: NodeJS.ProcessEnv = process.env,

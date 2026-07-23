@@ -3,12 +3,7 @@ node_modules/
 .DS_Store
 dist/
 .pi-test-home/
-
-# e2e user-tier failure artifacts (final screen + byte log) — never committed
-test/e2e/user/.artifacts/
-
-# Internal owner docs -- keep local, do not publish (untracked, see CLAUDE.md)
-E2E-TESTING.md
+site/site/
 
 # AI tool cruft — NEVER commit (see CLAUDE.md §1). Backstop only; do not create these.
 tasks/
@@ -31,4 +26,3 @@ CLAUDE.local.md
 .ai/
 scratchpad/
 *.session.json
-docs/manual-testing.md

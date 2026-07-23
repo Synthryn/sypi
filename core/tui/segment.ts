@@ -1,19 +1,3 @@
-/**
- * jardopi-core/tui/segment — a priority-ranked statusline registry.
- *
- * The oh-my-pi segment pattern, owned in core: callers `register` providers that
- * each return a styled `text` plus a `priority`, and `render` composes the live
- * ones into a single separator-joined line. When the line will not fit, the
- * lowest-priority segments drop first (ties break right-to-left, the statusline
- * reading order) until it does; the last survivor is kept and truncated rather
- * than blanking the bar. A provider returning `undefined` contributes nothing
- * that frame, so a segment appears only when it has something to say.
- *
- * `fit` is the pure geometry half — the surviving segments for a width, testable
- * without a theme — and `render` paints them. With no live segments the bar
- * renders its named empty state (doctrine §2). This is the composition engine;
- * migrating jardopi-statusline onto it is a separate change.
- */
 import type { Fg } from "../card.ts";
 import { truncateToWidth, visibleWidth } from "../width.ts";
 import type { StyledText } from "./span.ts";
@@ -23,12 +7,7 @@ import { renderSpans, styledWidth } from "./span.ts";
 export interface SegmentSpec {
   readonly text: StyledText;
   readonly priority: number;
-  /**
-   * A sticky segment is a floor width degradation never drops (a statusline's
-   * cost/cache/first-provider cells). When only sticky segments remain and the
-   * line still overflows, they are kept and the survivors are truncated rather
-   * than dropping below the floor.
-   */
+  /** A sticky segment is a floor width degradation never drops; kept and truncated instead. */
   readonly sticky?: boolean;
 }
 
@@ -67,7 +46,6 @@ function lowestDroppable(specs: readonly SegmentSpec[]): number {
   return pick;
 }
 
-/** Composed width of `specs` joined by a separator of `sepWidth` columns. */
 function composedWidth(specs: readonly SegmentSpec[], sepWidth: number): number {
   const content = specs.reduce((acc, spec) => acc + styledWidth(spec.text), 0);
   return content + Math.max(0, specs.length - 1) * sepWidth;

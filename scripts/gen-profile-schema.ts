@@ -1,10 +1,6 @@
 /**
- * Regenerate the committed `profile.schema.json` from the single source
- * of truth, `PROFILE_DOC_SCHEMA` in core/profile.ts. Run via `npm run gen:schema`.
- *
- * Typebox schemas ARE JSON Schema, so this is a serialize-to-disk. The result is
- * committed at the repo root so editors resolve the profile `$schema` without a
- * build step; a vitest drift guard fails if the committed file falls out of sync.
+ * Regenerate the committed `profile.schema.json` from `PROFILE_DOC_SCHEMA`
+ * (core/profile.ts). A vitest drift guard fails if it falls out of sync.
  */
 import { writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";

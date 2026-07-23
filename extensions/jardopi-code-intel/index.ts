@@ -1,19 +1,13 @@
 /**
- * jardopi-code-intel — LSP as one tool.
+ * jardopi-code-intel — LSP as one tool (L2: all behaviors are ops on `code_intel`).
  *
- * ONE `code_intel` tool (op: rename|rename-preview|diagnostics|pull-diagnostics|
- * defs|refs|hover|code-actions|symbols|inlay-hints) over language servers spawned
- * per workspace, JSON-RPC on stdio. rename propagates cross-file import edits via
- * the server's WorkspaceEdit; rename-preview counts sites first without writing;
- * diagnostics reads pushed errors and pull-diagnostics fetches them on demand;
- * hover/code-actions/symbols/inlay-hints are added verbs; defs/refs share the
- * same tool (L2). Servers load dynamically per language: a built-in registry
- * (TS/JS by default, plus Python/Rust/Go on demand) resolves a server from the
- * file extension, its launch command configurable via the `codeIntel.servers`
- * profile block (env vars JARDOPI_LSP_SERVERS / JARDOPI_*_LSP still override), and
- * each op is gated on the server's negotiated capabilities. The backend is injectable so the
- * tool is tested without a running server. Nothing is persisted; edits touch the
- * user's files only on an explicit rename or applied code action (L3).
+ * Language servers load dynamically per language (TS/JS built in; Python/Rust/Go
+ * and others on demand), resolved from the file extension and configurable via the
+ * `codeIntel.servers` profile block (env vars JARDOPI_LSP_SERVERS / JARDOPI_*_LSP
+ * still override). Each op is gated on the server's negotiated capabilities. The
+ * backend is injectable so the tool is tested without a running server. Nothing is
+ * persisted; edits touch the user's files only on an explicit rename or applied
+ * code action (L3).
  */
 import { spawn } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -250,10 +244,9 @@ function coerceServers(raw: unknown): Record<string, string> | undefined {
 const CODE_INTEL_COERCERS: ConfigCoercers<CodeIntelConfig> = { servers: coerceServers };
 
 /**
- * Coerce a raw `codeIntel` profile block into the typed config. `onBadKey`, when
- * given, surfaces a one-shot warning (wire it to `ctx.ui.notify`) for a malformed
- * `servers` value; never throws and falls back to an empty map — i.e. the
- * env/default behavior — on a missing or invalid block. Pure (no I/O) for tests.
+ * Coerce a raw `codeIntel` profile block into the typed config. `onBadKey`
+ * surfaces a one-shot warning for a malformed `servers` value; never throws,
+ * falling back to an empty map on a missing or invalid block.
  */
 export function resolveCodeIntelConfig(
   block: unknown,
@@ -288,10 +281,8 @@ function parseCommandString(value: string): { command: string; args: string[] } 
 
 /**
  * Resolve the language server for a file. Precedence, high to low: the
- * `JARDOPI_LSP_SERVERS` env registry (unchanged, so existing setups win) →
- * per-language env var (binary only) → the profile `servers` launch command →
- * the built-in default. A file with no built-in falls back to a profile
- * `servers` entry keyed by its extension.
+ * `JARDOPI_LSP_SERVERS` env registry → per-language env var → the profile
+ * `servers` launch command → the built-in default.
  */
 export function serverFor(
   path: string,
@@ -342,7 +333,6 @@ export function serverFor(
   return undefined;
 }
 
-/** Does the server advertise `codeAction/resolve` support? */
 function resolvesCodeActions(capability: unknown): boolean {
   return (
     typeof capability === "object" &&

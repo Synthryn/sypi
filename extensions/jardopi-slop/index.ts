@@ -9,7 +9,7 @@
  *   - command `/slop` — a Convention-A anchored board (`overlay:false`) listing
  *     the flagged items; a text readout in non-UI/subagent contexts.
  *
- * Transcript rendering is an omp-style bordered card: the header line
+ * Transcript rendering is a bordered card: the header line
  * carries the scan summary plus the call duration; collapsed, the body shows
  * at most two flagged-item lines and the footer border hints `ctrl+o`, which
  * expands to the full report inside the borders. The content returned to the
@@ -395,8 +395,6 @@ export function renderSlopCard(input: SlopCardInput, width: number, fg: Fg): str
   return frameCard(header, input.expanded ? full : collapsed, hint, width, fg);
 }
 
-// The width-clamped, cached line component is core's `linesComponent`.
-
 /** Parse `/slop [--diff] [paths…]` into scan params. */
 function parseCommandArgs(args: string): Params {
   const parts = args
@@ -553,9 +551,8 @@ export function buildSlop(deps: SlopDeps): (pi: ExtensionAPI) => void {
 
 /**
  * Ask where to fix the selected findings — this session or a background
- * subagent — then hand the agent an actionable task. The board never edits;
- * fixing is always dispatched (L1: /slop doesn't import jardopi-subagents — the
- * subagent path just asks the orchestrator to spawn one).
+ * subagent — then hand the agent an actionable task. The board never edits
+ * directly; fixing is always dispatched.
  */
 async function dispatchFix(
   pi: ExtensionAPI,

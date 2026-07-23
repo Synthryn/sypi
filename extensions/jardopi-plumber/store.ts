@@ -41,12 +41,10 @@ function currentPath(): string {
   return join(stateDir("plumber"), "current.json");
 }
 
-/** Persist the freshly loaded table as the current one. */
 export function writeCurrent(table: Table): void {
   writeJsonState(currentPath(), table);
 }
 
-/** The current table, or undefined if nothing is loaded (or the cache is corrupt). */
 export function readCurrent(): Table | undefined {
   return readJsonState(currentPath(), TABLE_SCHEMA, undefined);
 }

@@ -1,10 +1,10 @@
 /**
- * jardopi-tool-pair-guard — strip unpaired tool messages.
+ * jardopi-tool-pair-guard: strip unpaired tool messages.
  *
  * Providers 400 on a broken tool pair in either direction:
  *   - a `toolResult` whose `toolCallId` has no originating assistant `toolCall`
- *     (an orphan result — compaction and tree edits can leave these behind);
- *   - an assistant `toolCall` with no matching `toolResult` (a dangling call —
+ *     (an orphan result: compaction and tree edits can leave these behind);
+ *   - an assistant `toolCall` with no matching `toolResult` (a dangling call:
  *     an interrupt mid-turn leaves one behind, routine in long solo sessions).
  * This hook drops both non-destructively. Pure logic in `stripOrphans` (results)
  * and `stripDanglingCalls` (calls).
@@ -27,7 +27,6 @@ function toolCallIdOf(message: MessageLike): string | undefined {
   return undefined;
 }
 
-/** Collect the ids of every tool call produced by assistant messages. */
 export function collectToolCallIds(messages: readonly MessageLike[]): Set<string> {
   const ids = new Set<string>();
   for (const message of messages) {
@@ -48,7 +47,6 @@ export function collectToolCallIds(messages: readonly MessageLike[]): Set<string
   return ids;
 }
 
-/** Collect the toolCallId of every tool result present in the message list. */
 export function collectToolResultIds(messages: readonly MessageLike[]): Set<string> {
   const ids = new Set<string>();
   for (const message of messages) {
@@ -59,7 +57,6 @@ export function collectToolResultIds(messages: readonly MessageLike[]): Set<stri
   return ids;
 }
 
-/** Drop tool-result messages whose toolCallId has no originating tool call. */
 export function stripOrphans<T extends MessageLike>(messages: readonly T[]): T[] {
   const known = collectToolCallIds(messages);
   return messages.filter((message) => {
@@ -99,7 +96,6 @@ export function stripDanglingCalls<T extends MessageLike>(messages: readonly T[]
   return kept;
 }
 
-/** True when two message lists hold the same elements in order (by reference). */
 function sameMessages(a: readonly MessageLike[], b: readonly MessageLike[]): boolean {
   if (a.length !== b.length) return false;
   for (let i = 0; i < a.length; i++) {

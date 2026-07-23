@@ -1,11 +1,11 @@
 /**
- * jardopi-osc/config — read the extension's toggles off the active profile.
+ * jardopi-osc/config: read the extension's toggles off the active profile.
  *
  * The switches live under an `osc` key in the profile JSON. Core's `Profile`
  * type does not declare that key, so we read it defensively (mirroring
  * jardopi-verify): narrow the profile to `unknown`, validate its `osc`
  * sub-object against a local Typebox schema, and fall back to code defaults on
- * anything missing or malformed. There is NO command — every switch is a profile
+ * anything missing or malformed. There is NO command: every switch is a profile
  * setting, where the rest of jardopi's tunables live.
  *
  * Defaults are conservative: all three OFF. These are terminal writes to a
@@ -44,7 +44,6 @@ type RawOsc = {
   progress?: boolean;
 };
 
-/** Merge a validated raw config over the defaults, dropping `undefined` fields. */
 export function resolveConfig(raw: RawOsc | undefined): OscConfig {
   if (raw === undefined) return DEFAULT_CONFIG;
   return {
@@ -56,7 +55,7 @@ export function resolveConfig(raw: RawOsc | undefined): OscConfig {
 
 /**
  * Read the active profile's `osc` config, validated. Any read/parse/shape
- * failure yields the all-off defaults — a broken profile never spontaneously
+ * failure yields the all-off defaults: a broken profile never spontaneously
  * starts writing escapes.
  */
 export function readOscConfig(cwd: string): OscConfig {
@@ -68,7 +67,7 @@ export function readOscConfig(cwd: string): OscConfig {
   return resolveConfig(raw as RawOsc);
 }
 
-/** True when every toggle is off — the extension can skip all wiring. */
+/** True when every toggle is off: the extension can skip all wiring. */
 export function allDisabled(config: OscConfig): boolean {
   return !config.hyperlinks && !config.marks && !config.progress;
 }

@@ -1,16 +1,16 @@
 /**
- * jardopi-playbook/playbooks — the playbook type, its validation schema, the
+ * jardopi-playbook/playbooks: the playbook type, its validation schema, the
  * shipped seed corpus, and the user-authored loader.
  *
  * A playbook is a small STATIC snippet of task-specific guidance plus a
  * deterministic trigger (path globs and/or keyword substrings). It is CONTENT,
- * not agent state — the seed corpus ships in-repo (it is documentation the model
+ * not agent state; the seed corpus ships in-repo (it is documentation the model
  * reads at the right moment, not something the agent writes). Users author their
  * own playbooks as JSON files under `~/.pi/agent/jardopi/playbooks/` (L3): those
  * are merged over the seed set, a user id shadowing a seed of the same id.
  *
  * The seed set is deliberately drawn from DOCUMENTED agent failure modes rather
- * than guesses — the confident-green-lie (claiming tests pass without a real
+ * than guesses: the confident-green-lie (claiming tests pass without a real
  * run), wrong-runtime / package-manager mixing, destructive-schema clobbers,
  * git history-rewrite clobbers, and secret leakage. Each fires only when a tool
  * action actually touches its domain.
@@ -55,7 +55,7 @@ export const PLAYBOOK_SCHEMA = Type.Object({
 /**
  * The shipped seed corpus. Every body is terse, ASCII-only, and grounded in a
  * documented AI-agent failure mode so these are battle-tested gotchas, not
- * speculation. Keep bodies short — they are injected in-context, once each.
+ * speculation. Keep bodies short: they are injected in-context, once each.
  */
 export const SEED_PLAYBOOKS: readonly Playbook[] = [
   {
@@ -178,18 +178,15 @@ export const SEED_PLAYBOOKS: readonly Playbook[] = [
 ];
 
 /**
- * Load user-authored playbooks from `~/.pi/agent/jardopi/playbooks/*.json`
- * (L3 — never the repo). Each file is one playbook, validated against
- * {@link PLAYBOOK_SCHEMA}; a missing dir, an unreadable file, or an off-schema
- * file is skipped, never thrown. Fail-closed: a broken corpus yields no user
- * playbooks rather than a crash.
+ * Fail-closed: a missing dir, unreadable file, or off-schema file is
+ * skipped, never thrown, so a broken corpus yields no user playbooks.
  */
 export function loadUserPlaybooks(): Playbook[] {
   let files: string[];
   try {
     files = readdirSync(stateDir("playbooks")).filter((f) => f.endsWith(".json"));
   } catch {
-    // No playbooks dir yet, or it is unreadable — nothing to add.
+    // No playbooks dir yet, or it is unreadable; nothing to add.
     return [];
   }
   const dir = stateDir("playbooks");
@@ -199,7 +196,7 @@ export function loadUserPlaybooks(): Playbook[] {
       const raw: unknown = JSON.parse(readFileSync(join(dir, file), "utf8"));
       if (Check(PLAYBOOK_SCHEMA, raw)) out.push(raw as Playbook);
     } catch {
-      // Malformed JSON or a read error on one file — skip it, keep the rest.
+      // Malformed JSON or a read error on one file; skip it, keep the rest.
     }
   }
   return out;

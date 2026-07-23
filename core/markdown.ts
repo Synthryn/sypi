@@ -1,13 +1,7 @@
 /**
  * jardopi-core/markdown — compact markdown → terminal-lines renderer.
- *
- * Hand-rolled (L7: zero deps) and scoped to the common blocks: headings,
- * bold/italic, inline + fenced code, lists (nested), blockquotes, tables,
- * links, and horizontal rules. Anything else renders as a plain paragraph.
- * Painting goes through the `MdStyle` slice of Pi's `Theme` — theme tokens
- * only, never hardcoded colors — so output follows the active theme (maple
- * included). `renderMarkdown` never throws: any parse/render failure falls
- * back to hard-wrapped plain text.
+ * Hand-rolled (L7: zero deps), scoped to common blocks. Paints only through
+ * theme tokens, never hardcoded colors; never throws (falls back to plain text).
  */
 
 /** Theme tokens the markdown renderer paints with (a subset of Pi's ThemeColor). */
@@ -27,10 +21,7 @@ export type MdColor =
   | "mdHr"
   | "mdListBullet";
 
-/**
- * The slice of Pi's `Theme` the renderer needs. Pi's real `Theme` satisfies
- * this structurally (its `fg` accepts every `MdColor`), and tests fake it.
- */
+/** The slice of Pi's `Theme` the renderer needs; tests fake it. */
 export interface MdStyle {
   fg(color: MdColor, text: string): string;
   bold(text: string): string;
@@ -38,13 +29,11 @@ export interface MdStyle {
   underline(text: string): string;
 }
 
-/** One styled run of inline text. */
 export interface MdSpan {
   text: string;
   bold?: boolean;
   italic?: boolean;
   code?: boolean;
-  /** Link target when this span is part of a `[text](url)` link. */
   href?: string;
   /** Paint with this token instead of the contextual color (e.g. URL suffixes). */
   color?: MdColor;
@@ -52,7 +41,6 @@ export interface MdSpan {
 
 export interface MdListItem {
   spans: MdSpan[];
-  /** Nested blocks under this item (deeper lists). */
   children: MdBlock[];
 }
 
@@ -223,7 +211,6 @@ function sameFlags(a: MdSpan, b: MdSpan): boolean {
   );
 }
 
-/** Parse one line/segment of inline markdown into styled spans. */
 export function parseInline(text: string): MdSpan[] {
   const raw: MdSpan[] = [];
   scanInline(text, { bold: false, italic: false, href: undefined }, raw);
@@ -236,7 +223,6 @@ export function parseInline(text: string): MdSpan[] {
   return merged;
 }
 
-/** Plain (unstyled) text of spans. */
 export function plainText(spans: readonly MdSpan[]): string {
   return spans.map((span) => span.text).join("");
 }
@@ -554,7 +540,6 @@ function paintSpan(span: MdSpan, style: MdStyle, base: MdColor): string {
   return out;
 }
 
-/** Paint one wrapped line of spans with theme tokens. */
 export function paintSpans(spans: readonly MdSpan[], style: MdStyle, base: MdColor): string {
   return spans.map((span) => paintSpan(span, style, base)).join("");
 }
@@ -700,7 +685,6 @@ export function renderBlocks(
   return out;
 }
 
-/** Plain-text fallback: source hard-wrapped to `width`, no styling at all. */
 export function plainFallback(source: string, width: number): string[] {
   const out: string[] = [];
   for (const line of source.replace(/\r\n?/g, "\n").split("\n")) {
@@ -710,7 +694,6 @@ export function plainFallback(source: string, width: number): string[] {
 }
 
 export interface MarkdownRenderOptions {
-  /** Viewport width in columns. */
   width: number;
   /** Cap on returned lines; when hit, `truncated` is true and `total` has the full count. */
   maxLines?: number;

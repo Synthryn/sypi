@@ -2,8 +2,7 @@
  * jardopi-report/store — JSONL persistence for on-the-fly bug reports.
  *
  * One line per report at `jardopi/reports/reports.jsonl` (L3 global state,
- * Part 1.5 clause 1 — a growing per-domain log, the `mysql/audit.jsonl`
- * precedent). Reads skip malformed lines instead of failing (clause 5);
+ * a growing per-domain log). Reads skip malformed lines instead of failing;
  * rewrites (archive / delete) go write-then-rename so a crash never
  * truncates the log.
  */
@@ -11,7 +10,6 @@ import { appendFileSync, existsSync, readFileSync, renameSync, writeFileSync } f
 import { join } from "node:path";
 import { stateDir } from "../../core/index.ts";
 
-/** One filed report plus the session context captured with it. */
 export interface ReportRecord {
   id: string;
   createdAt: number;
@@ -24,7 +22,6 @@ export interface ReportRecord {
   archivedAt?: number;
 }
 
-/** The reports log path; its dir is created on demand. */
 export function reportsPath(): string {
   return join(stateDir("reports"), "reports.jsonl");
 }
@@ -40,7 +37,6 @@ function isReportRecord(value: unknown): value is ReportRecord {
   );
 }
 
-/** Every stored report in file order. Malformed lines are skipped, never fatal. */
 export function readReports(): ReportRecord[] {
   const path = reportsPath();
   if (!existsSync(path)) return [];
@@ -51,13 +47,12 @@ export function readReports(): ReportRecord[] {
       const parsed: unknown = JSON.parse(line);
       if (isReportRecord(parsed)) records.push(parsed);
     } catch {
-      // A corrupt line loses one report, never the board (Part 1.5 clause 5).
+      // A corrupt line loses one report, never the board.
     }
   }
   return records;
 }
 
-/** Append one report to the log. */
 export function appendReport(record: ReportRecord): void {
   appendFileSync(reportsPath(), `${JSON.stringify(record)}\n`, "utf8");
 }
@@ -71,12 +66,10 @@ export function writeReports(records: readonly ReportRecord[]): void {
   renameSync(tmp, path);
 }
 
-/** Reports not yet flushed by a copy-all. */
 export function openReports(records: readonly ReportRecord[]): ReportRecord[] {
   return records.filter((record) => record.archivedAt === undefined);
 }
 
-/** Reports already flushed by a copy-all. */
 export function archivedReports(records: readonly ReportRecord[]): ReportRecord[] {
   return records.filter((record) => record.archivedAt !== undefined);
 }

@@ -1,18 +1,15 @@
 /**
- * jardopi-versiondrift/probe — feature-detect the live Pi host surface.
+ * jardopi-versiondrift/probe: feature-detect the live Pi host surface.
  *
- * Pi versions drift across machines (the 8GB Mac Mini, the laptop, a fresh
- * `pi install`). Extensions are loaded as TS under jiti, and a *named import of
- * an export that a given Pi version does not have resolves to `undefined`* — so
- * a capability the jardopi extensions rely on can vanish with no error, only a
- * silent no-op at the call site. This module makes that surface observable: it
- * probes the concrete `pi.*` methods jardopi depends on (a `typeof` check per
- * capability — never assuming an export exists) and pairs them with the running
- * Pi version, yielding a deterministic {@link HostProbe} with a stable
- * fingerprint. No LLM, no per-turn cost.
- *
- * The probed set is the *contract* jardopi extensions build on; the identity
- * self-test reuses {@link HostProbe} and {@link EXPECTED_CAPABILITIES}.
+ * Pi versions drift across machines, and extensions are loaded as TS under
+ * jiti, where a *named import of an export that a given Pi version does not
+ * have resolves to `undefined`*, so a capability the jardopi extensions rely
+ * on can vanish with no error, only a silent no-op at the call site. This
+ * module makes that surface observable: it probes the concrete `pi.*` methods
+ * jardopi depends on (a `typeof` check per capability, never assuming an
+ * export exists) and pairs them with the running Pi version, yielding a
+ * deterministic {@link HostProbe} with a stable fingerprint. No LLM, no
+ * per-turn cost.
  */
 import { createHash } from "node:crypto";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
@@ -21,12 +18,12 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
  * The `pi.*` capabilities the jardopi extensions rely on, in a stable order.
  * Every entry is a real member of Pi's `ExtensionAPI` (types.d.ts); on a
  * matching host all are present. On an older/newer Pi, a member added or removed
- * across versions shows up here as a drift — and an *absent* one is exactly the
+ * across versions shows up here as a drift, and an *absent* one is exactly the
  * silent-`undefined` breakage this extension exists to surface. `events` is the
  * only non-function member (an `EventBus` object); the rest are methods.
  */
 export const EXPECTED_CAPABILITIES = [
-  // Event bus + registration — breakage here is catastrophic for every extension.
+  // Event bus + registration: breakage here is catastrophic for every extension.
   "on",
   "registerTool",
   "registerCommand",
@@ -58,10 +55,8 @@ export const EXPECTED_CAPABILITIES = [
   "events",
 ] as const;
 
-/** One capability name from {@link EXPECTED_CAPABILITIES}. */
 export type Capability = (typeof EXPECTED_CAPABILITIES)[number];
 
-/** A deterministic snapshot of the running host's jardopi-relevant surface. */
 export interface HostProbe {
   /** Running Pi version (`pi --version`), or `"unknown"` when undetectable. */
   readonly piVersion: string;
@@ -69,7 +64,7 @@ export interface HostProbe {
   readonly capabilities: Record<Capability, boolean>;
   /** Expected capabilities that ARE present, in {@link EXPECTED_CAPABILITIES} order. */
   readonly present: Capability[];
-  /** Expected capabilities that are ABSENT — the silent-`undefined` risk set. */
+  /** Expected capabilities that are ABSENT: the silent-`undefined` risk set. */
   readonly missing: Capability[];
   /** Stable 12-hex digest of `version + present set`; a single-field drift key. */
   readonly fingerprint: string;
@@ -78,7 +73,7 @@ export interface HostProbe {
 /**
  * Presence of every expected capability on `pi`. `events` must be a non-null
  * object; every other member must be a function. A missing member is `undefined`
- * under jiti, so both checks reject it — that is the whole point.
+ * under jiti, so both checks reject it, which is the whole point.
  */
 export function probeCapabilities(pi: ExtensionAPI): Record<Capability, boolean> {
   const surface = pi as unknown as Record<string, unknown>;
@@ -91,7 +86,6 @@ export function probeCapabilities(pi: ExtensionAPI): Record<Capability, boolean>
   return capabilities;
 }
 
-/** Stable fingerprint over the version and the present-capability set. */
 export function fingerprint(piVersion: string, present: readonly string[]): string {
   return createHash("sha256")
     .update(`${piVersion}\n${[...present].join(",")}`)
@@ -99,7 +93,6 @@ export function fingerprint(piVersion: string, present: readonly string[]): stri
     .slice(0, 12);
 }
 
-/** Assemble a {@link HostProbe} from a version string and a capability map (pure). */
 export function makeProbe(piVersion: string, capabilities: Record<Capability, boolean>): HostProbe {
   const present = EXPECTED_CAPABILITIES.filter((cap) => capabilities[cap]);
   const missing = EXPECTED_CAPABILITIES.filter((cap) => !capabilities[cap]);
@@ -118,11 +111,9 @@ const VERSION_TIMEOUT_MS = 2_000;
 const SEMVER = /\d+\.\d+\.\d+[\w.-]*/;
 
 /**
- * The running Pi version via `pi --version` — the actual on-PATH binary, which
- * is the one that loaded this extension, so it reflects the host that would
- * break (not the repo's pinned `node_modules`). Best-effort: a non-zero exit, an
- * unparseable line, or a missing/failing `exec` all yield `"unknown"`, and the
- * capability fingerprint still detects drift on its own.
+ * The running Pi version via `pi --version`: the actual on-PATH binary, so it
+ * reflects the host that would break. Best-effort: a non-zero exit or an
+ * unparseable line yields `"unknown"`; the fingerprint still detects drift.
  */
 export async function readPiVersion(pi: ExtensionAPI): Promise<string> {
   try {
@@ -135,10 +126,6 @@ export async function readPiVersion(pi: ExtensionAPI): Promise<string> {
   }
 }
 
-/**
- * Probe the live host: feature-detect capabilities (synchronous) and read the
- * version (async, injectable for tests). Deterministic and cheap.
- */
 export async function probeHost(
   pi: ExtensionAPI,
   readVersion: () => Promise<string>,

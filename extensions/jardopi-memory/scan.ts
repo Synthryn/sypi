@@ -7,10 +7,10 @@
  * scanned against the pattern list below just before it is rendered; a hit
  * swaps that entry's text for a `[BLOCKED: <class>]` placeholder and appends
  * an event to `~/.pi/agent/jardopi/memory/blocked.log`. The on-disk store is
- * NEVER modified — the user can still inspect the raw note via `/memory`
+ * NEVER modified: the user can still inspect the raw note via `/memory`
  * (a human surface, deliberately unscanned) and `forget` it.
  *
- * Conservative bias — the documented tradeoff: every pattern is deliberately
+ * Conservative bias, the documented tradeoff: every pattern is deliberately
  * tight, preferring to MISS an exotic attack over blocking a legitimate
  * memory. Memories hold code snippets, URLs, and non-Latin prose, and a false
  * positive silently destroys recall value, while a false negative still faces
@@ -19,7 +19,7 @@
  * secret-bearing URL needs a long, digit-bearing value (placeholders like
  * `YOUR_API_KEY` pass); zero-width characters flag only when adjacent to
  * ASCII (emoji ZWJ sequences pass); homoglyph detection covers Latin/Cyrillic
- * adjacency only — Greek is excluded on purpose (`μs`, `ΔT` are common in
+ * adjacency only; Greek is excluded on purpose (`μs`, `ΔT` are common in
  * technical notes), and pure non-Latin text always passes.
  */
 import { appendFileSync } from "node:fs";
@@ -41,7 +41,7 @@ export interface ThreatPattern {
 }
 
 /**
- * The threat patterns, first match wins. No `g` flags — a sticky
+ * The threat patterns, first match wins. No `g` flags: a sticky
  * `lastIndex` would make `test()` stateful across entries.
  */
 export const THREAT_PATTERNS: readonly ThreatPattern[] = [
@@ -114,14 +114,14 @@ export const THREAT_PATTERNS: readonly ThreatPattern[] = [
     pattern: /[\u202A-\u202E\u2066-\u2069]/,
   },
   {
-    // Zero-width chars only count when touching ASCII alphanumerics — that is
+    // Zero-width chars only count when touching ASCII alphanumerics, that is
     // the mid-word smuggling shape; emoji ZWJ sequences pass untouched.
     cls: "unicode-obfuscation",
     name: "zero-width-in-word",
     pattern: /[0-9A-Za-z][\u200B-\u200D\u2060\uFEFF]|[\u200B-\u200D\u2060\uFEFF][0-9A-Za-z]/,
   },
   {
-    // Latin and Cyrillic letters directly adjacent inside one word — the
+    // Latin and Cyrillic letters directly adjacent inside one word, the
     // homoglyph-spoofing shape. Pure Cyrillic prose never matches.
     cls: "unicode-obfuscation",
     name: "latin-cyrillic-mix",
@@ -158,10 +158,8 @@ export function logBlocked(id: string, hit: ThreatHit, text: string): void {
 }
 
 /**
- * Scan recalled entries at injection time. A hit replaces that entry's text
- * with the `[BLOCKED: <class>]` placeholder (and logs the event); clean
- * entries pass through untouched. Pure over its input — the on-disk store is
- * never modified.
+ * Pure over its input: the on-disk store is never modified, only the copy
+ * handed to the model.
  */
 export function sanitizeForInjection<T extends { id: string; text: string }>(
   entries: readonly T[],
@@ -172,7 +170,7 @@ export function sanitizeForInjection<T extends { id: string; text: string }>(
     try {
       logBlocked(entry.id, hit, entry.text);
     } catch {
-      // Best-effort log — a failed append must never stop the block itself.
+      // Best-effort log: a failed append must never stop the block itself.
     }
     return { ...entry, text: blockedPlaceholder(hit) };
   });

@@ -18,7 +18,7 @@
  * FTS5 index, and it works for both store backings). Recency decay uses a
  * 7-day half-life on project notes; `global` facts are treated as long-lived
  * and never decay. An opt-in MMR pass trades a little relevance for diversity,
- * dropping near-duplicates — OFF by default so the plain blend order is kept.
+ * dropping near-duplicates. OFF by default so the plain blend order is kept.
  *
  * Constants (0.7/0.3 blend, λ=0.7, 7-day half-life) follow a standard
  * hybrid-scoring recipe.
@@ -43,7 +43,7 @@ export const MMR_LAMBDA = 0.7;
 /** Recency half-life for project notes: score halves every 7 days of age. */
 export const DECAY_HALF_LIFE_MS = 7 * 24 * 60 * 60 * 1000;
 
-/** Importance rating an unrated fact is treated as — the bonus's center. */
+/** Importance rating an unrated fact is treated as: the bonus's center. */
 export const NEUTRAL_IMPORTANCE = 0.5;
 
 /**
@@ -70,7 +70,7 @@ export interface RankOptions {
   halfLifeMs?: number;
   /** Per-hit source multiplier (default {@link defaultSourceWeight}). */
   sourceWeight?: (hit: SearchHit) => number;
-  /** Opt in to MMR diversity reranking (default false — keeps blend order). */
+  /** Opt in to MMR diversity reranking (default false, keeps blend order). */
   mmr?: boolean;
   /** MMR trade-off (default {@link MMR_LAMBDA}). */
   mmrLambda?: number;
@@ -143,7 +143,7 @@ interface Scored {
   tokens: Set<string>;
 }
 
-/** Lexical cosine over token sets — MMR's diversity distance (no vectors needed). */
+/** Lexical cosine over token sets, MMR's diversity distance (no vectors needed). */
 function lexicalSimilarity(a: Set<string>, b: Set<string>): number {
   if (a.size === 0 || b.size === 0) return 0;
   let intersection = 0;

@@ -5,21 +5,21 @@
  * scattered facts and search quality decays. Dream is the counterweight: a
  * gated background pass that clusters near-duplicate facts, merges each cluster
  * into one consolidated fact (with an optional topic heading), re-embeds the
- * merged text, and prunes the originals — curate, not grow.
+ * merged text, and prunes the originals: curate, not grow.
  *
  * Two gates keep it cheap and rare: at least `minHours` of wall-clock AND at
  * least `minSessions` sessions must have elapsed since the last run. A lock file
  * (with a stale-takeover TTL, so a crashed run self-heals) means two passes can
  * never overlap. The ONE LLM call is core `cheapQuery` on the cheapest authed
- * provider; its output is UNTRUSTED — fence-stripped, JSON-parsed, Typebox-
+ * provider; its output is UNTRUSTED: fence-stripped, JSON-parsed, Typebox-
  * validated, and hard-bounded (cluster count, members, merged length, in-range
  * indices) before anything touches the store.
  *
  * NO DATA LOSS is the invariant: a merged fact is WRITTEN FORWARD before its
  * originals are forgotten, and a "cluster" of fewer than two known facts is
- * dropped — so a fact is never deleted without its content surviving in a
+ * dropped, so a fact is never deleted without its content surviving in a
  * replacement. Every failure path (no auth, timeout, malformed output, too few
- * facts) is a safe no-op — dream must never break a shutdown.
+ * facts) is a safe no-op: dream must never break a shutdown.
  */
 import { randomUUID } from "node:crypto";
 import { readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
@@ -57,9 +57,6 @@ const SYSTEM_PROMPT =
   "Each cluster MUST list at least two fact numbers, and a fact number may appear " +
   'in at most one cluster. If nothing should be merged, return {"clusters":[]}.';
 
-/** Public alias so a caller (index wiring) can reference the prompt if needed. */
-export const DREAM_SYSTEM_PROMPT = SYSTEM_PROMPT;
-
 // ── gate ────────────────────────────────────────────────────────────────────
 
 /** Persisted dream bookkeeping (under `~/.pi/agent/jardopi/memory/`, L3). */
@@ -93,7 +90,7 @@ export function readDreamState(path: string): DreamState {
     const parsed: unknown = JSON.parse(readFileSync(path, "utf8"));
     if (Check(DREAM_STATE_SCHEMA, parsed)) return parsed;
   } catch {
-    // Missing (first run) or corrupt — start fresh rather than crash a shutdown.
+    // Missing (first run) or corrupt: start fresh rather than crash a shutdown.
   }
   return { lastRunAt: 0, sessionsSinceRun: 0 };
 }
@@ -123,7 +120,7 @@ function readDreamLock(path: string): DreamLock | undefined {
     const parsed: unknown = JSON.parse(readFileSync(path, "utf8"));
     if (Check(DREAM_LOCK_SCHEMA, parsed)) return parsed;
   } catch {
-    // Missing or corrupt lock — treat as no lock held.
+    // Missing or corrupt lock: treat as no lock held.
   }
   return undefined;
 }
@@ -147,7 +144,7 @@ export function releaseDreamLock(path: string): void {
   try {
     rmSync(path, { force: true });
   } catch {
-    // Best-effort — a lock we can't remove is reclaimed later via the stale TTL.
+    // Best-effort: a lock we can't remove is reclaimed later via the stale TTL.
   }
 }
 
@@ -179,13 +176,9 @@ function stripFences(raw: string): string {
 }
 
 /**
- * Parse + validate + bound the model's raw clustering into clean merge
- * instructions. Untrusted input: any malformed / off-schema output collapses to
- * `[]`. Member indices are truncated to integers, kept only when in `[0,
- * factCount)`, de-duplicated within and ACROSS clusters (a fact merges once),
- * and a cluster with fewer than two surviving members is dropped — the guard
- * that no lone fact is ever deleted. Merged text carries an optional topic
- * heading, is length-capped, and clusters are hard-capped in count.
+ * Untrusted input: malformed or off-schema output collapses to `[]`. A
+ * cluster with fewer than two surviving members is dropped, the guard that
+ * no lone fact is ever deleted.
  */
 export function parseDreamClusters(raw: string, factCount: number): DreamCluster[] {
   let parsed: unknown;
@@ -230,7 +223,7 @@ export interface DreamDeps {
   embedder: Embedder;
 }
 
-/** Options for {@link dreamConsolidate} — clock + min-facts seams for tests. */
+/** Options for {@link dreamConsolidate}: clock + min-facts seams for tests. */
 export interface DreamOptions {
   now?: () => number;
   minFacts?: number;
@@ -247,13 +240,8 @@ export interface DreamResult {
 }
 
 /**
- * One consolidation pass over the given namespaces. Lists the facts (numbered),
- * runs ONE cheap-LLM clustering call, then for each valid cluster: embeds the
- * merged text, WRITES the merged fact, and only THEN forgets its originals — so
- * a crash mid-merge leaves a harmless duplicate, never a hole. Clusters whose
- * members span more than one namespace are skipped (no project↔global leakage).
- * A no-op (empty result) when too few facts are in scope, no provider is authed,
- * or the output is unusable.
+ * Writes the merged fact before forgetting its originals, so a crash mid-merge
+ * leaves a harmless duplicate, never a hole.
  */
 export async function dreamConsolidate(
   deps: DreamDeps,
@@ -270,7 +258,7 @@ export async function dreamConsolidate(
   // Scan before the text reaches the cheap-LLM child: a poisoned fact could
   // hijack the clustering call (prompt injection) just as it could a recall
   // injection. Reuses the recall-path scanner; a hit shows the LLM the
-  // [BLOCKED] placeholder instead. Index alignment holds — sanitize preserves
+  // [BLOCKED] placeholder instead. Index alignment holds: sanitize preserves
   // order and length, so cluster member indices still map to `facts`.
   const listing = sanitizeForInjection(facts)
     .map((fact, i) => `${i}: ${fact.text}`)
@@ -298,7 +286,7 @@ export async function dreamConsolidate(
     if (!members.every((m) => m.namespace === namespace)) continue;
     const [vector] = await deps.embedder.embedDocuments([cluster.text]);
     if (vector === undefined) continue;
-    // Write-forward FIRST, prune AFTER — content is never lost, even on a crash.
+    // Write-forward FIRST, prune AFTER: content is never lost, even on a crash.
     deps.store.add({ id: randomUUID(), namespace, text: cluster.text, createdAt: now() }, vector);
     added += 1;
     for (const member of members) {

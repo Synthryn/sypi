@@ -50,7 +50,6 @@ export function queueStatePath(): string {
   return join(stateDir("queue"), "state.json");
 }
 
-/** The active profile's raw `queue` block, when it is an object at all. */
 function queueBlock(cwd?: string): Record<string, unknown> | undefined {
   const raw: unknown = readProfile(activeProfile(cwd))?.queue;
   if (typeof raw !== "object" || raw === null) return undefined;
@@ -80,12 +79,9 @@ export function setQueueEnabled(enabled: boolean, cwd?: string): void {
 }
 
 /**
- * Fold the legacy armed flag into the active profile, once.
- * Never-clobber discipline: the flag is copied only when the profile has no
- * `queue.enabled` of its own (a hand-set value always wins); either way the
- * legacy file is then emptied so the profile is the single source of truth. A
- * missing/invalid profile file leaves the legacy flag in place (it is still
- * honored by `isQueueEnabled`) and the migration retries next session.
+ * Fold the legacy armed flag into the active profile, once. Copied only
+ * when the profile has no `queue.enabled` of its own (never clobber a
+ * hand-set value); a missing/invalid profile retries the migration next session.
  */
 export function migrateLegacyState(cwd?: string): void {
   const legacy = readJsonState(queueStatePath(), LEGACY_STATE_SCHEMA, undefined);
@@ -99,10 +95,9 @@ export function migrateLegacyState(cwd?: string): void {
 }
 
 /**
- * The default lane for an unmarked mid-run message, read from the active
- * profile's `queue.defaultLane`. A read/parse failure — or an absent/invalid
- * value — yields "steer" so a broken profile never silently reroutes captured
- * input.
+ * The default lane for an unmarked mid-run message. A read/parse failure
+ * or invalid value yields "steer" so a broken profile never silently
+ * reroutes captured input.
  */
 export function defaultLane(cwd?: string): DefaultLane {
   const raw = queueBlock(cwd)?.["defaultLane"];

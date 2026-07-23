@@ -31,7 +31,6 @@ import { blastFingerprint, computeBlast, overBudget, renderBlast, touchedPaths }
 import { type ScopeConfig, readScopeConfig } from "./config.ts";
 import { isNight, RateLimiter } from "./nag.ts";
 
-/** Session-message customType for the one soft signal this extension emits. */
 const SCOPE_FLAG_TYPE = "jardopi.scope.flag";
 
 /** Injection seams so the guard is driven deterministically in tests. */
@@ -60,12 +59,10 @@ interface BlockResult {
   reason: string;
 }
 
-/** Resolve a possibly-relative tool path against cwd. */
 function absPath(file: string, cwd: string): string {
   return isAbsolute(file) ? file : join(cwd, file);
 }
 
-/** The file path a read/edit/write call names, if any. */
 function pathArg(input: Record<string, unknown>): string | undefined {
   for (const key of ["path", "file", "filePath"]) {
     const value = input[key];

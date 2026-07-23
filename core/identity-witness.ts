@@ -1,22 +1,7 @@
 /**
- * jardopi-core/identity-witness — the in-process seam where a provider
- * extension that builds request headers inside its OWN HTTP client (below
- * Pi's `before_provider_headers` event) publishes the default-header map it
- * actually hands its SDK, so an observer extension (jardopi-l6test) can
- * verify the REAL outgoing identity (L6) without importing the provider (L1).
- *
- * The listener registry lives on `globalThis` under a `Symbol.for` key: jiti
- * may instantiate this module more than once across extension loads, and a
- * module-local singleton would then silently split publisher from observer —
- * exactly the unobservable state this seam exists to prevent. One process,
- * one registry.
- *
- * Secrets never reach a listener: `publishIdentityObservation` replaces the
- * VALUE of every credential-bearing header before fan-out. The header NAME is
- * preserved — presence is identity-relevant (an `x-api-key` marks an
- * un-shaped anthropic API-key request). Publishing sits on the provider's hot
- * request path, so it never throws: a throwing listener is contained and the
- * request proceeds.
+ * jardopi-core/identity-witness — lets a provider publish its real outgoing
+ * header map so an observer can verify identity (L6) without importing it
+ * (L1). globalThis-keyed registry (jiti-safe); credential values redacted.
  */
 
 export interface IdentityObservation {
@@ -38,7 +23,6 @@ export type IdentityObservationListener = (observation: IdentityObservation) => 
 /** Header names (lowercase) whose values are redacted before fan-out. */
 const CREDENTIAL_HEADERS = new Set(["authorization", "proxy-authorization", "x-api-key", "cookie"]);
 
-/** Placeholder standing in for a redacted credential value. */
 export const REDACTED_HEADER_VALUE = "<redacted>";
 
 interface WitnessStore {
@@ -87,7 +71,6 @@ export function publishIdentityObservation(observation: IdentityObservation): vo
   }
 }
 
-/** Subscribe to identity observations; returns an unsubscribe function. */
 export function onIdentityObservation(listener: IdentityObservationListener): () => void {
   const { listeners } = witnessStore();
   listeners.add(listener);

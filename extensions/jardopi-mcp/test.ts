@@ -735,11 +735,9 @@ describe("jardopi-mcp add/remove flows", () => {
 
 describe("jardopi-mcp spawnStdioTransport", () => {
   it("a server that dies with writes in flight degrades to a clean disconnect, not an uncaught crash", async () => {
-    // The child never reads its stdin and exits shortly. The frames we keep
-    // writing pile up unread, so when the child exits and its read end closes,
-    // those queued writes complete with EPIPE on child.stdin. Without an 'error'
-    // listener that EPIPE is unhandled and takes this whole test run down — which
-    // is exactly the host crash this test guards against. The fix swallows it as a disconnect.
+    // The child never reads its stdin and exits shortly, so queued writes
+    // complete with EPIPE on child.stdin. Without an 'error' listener that
+    // crashes the whole test run; the fix swallows it as a disconnect.
     const transport = spawnStdioTransport({
       command: process.execPath,
       args: ["-e", "setTimeout(() => process.exit(0), 150);"],

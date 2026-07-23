@@ -37,7 +37,6 @@ import type {
   StateHealth,
 } from "./probes.ts";
 
-/** True when `path` exists and is executable. */
 function isExecutable(path: string): boolean {
   try {
     accessSync(path, constants.X_OK);
@@ -60,10 +59,9 @@ export function defaultBinaryExists(binary: string): boolean {
 }
 
 /**
- * Parse health of a JSON state file: `absent` when the file is missing (a first
- * run, not a fault), `corrupt` when present but unparseable, else `ok`. Never
- * throws and never rewrites — this is the read-only counterpart to core's
- * silent-self-heal recovery, so /doctor can name a corruption the runtime hides.
+ * Parse health of a JSON state file: `absent` when the file is missing (a
+ * first run, not a fault), `corrupt` when present but unparseable, else `ok`.
+ * Never throws or rewrites — it only names a corruption the runtime masks.
  */
 export function readStateHealth(path: string = statePath()): StateHealth {
   let raw: string;
@@ -86,10 +84,8 @@ const SCRATCH_NODE_CAP = 100_000;
 
 /**
  * Sum the byte size of the per-session scratch tree and count its direct
- * session subdirectories. Bounded by {@link SCRATCH_NODE_CAP}; when the cap is
- * hit the returned size is a floor (`truncated: true`). Symlinks are never
- * followed (lstat), so the walk can never escape the scratch root, and any
- * unreadable/vanished entry is skipped rather than thrown.
+ * session subdirectories. Bounded by {@link SCRATCH_NODE_CAP} (size becomes a
+ * floor past that); symlinks are never followed, so the walk can't escape the root.
  */
 export function measureScratch(root: string = scratchRoot()): ScratchUsage {
   let bytes = 0;
@@ -144,11 +140,9 @@ export function measureScratch(root: string = scratchRoot()): ScratchUsage {
 }
 
 /**
- * Raw parsed JSON of a profile file, for config validation. Undefined
- * when the file is missing, unparseable, or not a JSON object. Strictly
- * read-only — unlike {@link readProfile} it applies no schema, so a profile with
- * a bad value in a permissive per-extension block still parses here and its bad
- * value is visible to the config probe (readProfile would have rejected it).
+ * Raw parsed JSON of a profile file, for config validation. Undefined when
+ * missing/unparseable/not-an-object. Unlike {@link readProfile} it applies no
+ * schema, so a bad value in a permissive block still parses and stays visible.
  */
 export function readProfileRaw(name: string): Record<string, unknown> | undefined {
   let text: string;
@@ -183,10 +177,9 @@ export function listThemes(): readonly string[] | undefined {
 }
 
 /**
- * Installed jardopi extension folder names — the name space the extensions gate
- * validates against (mirrors jardopi-profile's `knownExtensions`). Resolved from
- * this package's own `extensions/` dir (collect.ts lives at
- * `extensions/jardopi-doctor/`, so `../` is that dir). Undefined when unreadable.
+ * Installed jardopi extension folder names — the name space the extensions
+ * gate validates against. Resolved from this package's own `extensions/` dir.
+ * Undefined when unreadable.
  */
 export function listInstalledExtensions(): readonly string[] | undefined {
   try {
@@ -208,11 +201,9 @@ const EMPTY_CODEGRAPH_SNAPSHOT: CodegraphSnapshot = {
 };
 
 /**
- * Read the persisted codegraph index snapshot directly off disk, at the SAME
- * path jardopi-codegraph itself uses (`stateDir("codegraph")/<projectSlug>.json`
- * — L1: this never imports that extension, only the shared `core/paths`
- * convention). Absent, unreadable, or structurally-off-shape all yield the
- * "not present" snapshot rather than throwing.
+ * Read the persisted codegraph index snapshot directly off disk, at the same
+ * path jardopi-codegraph itself uses (L1: never imports that extension, only
+ * the shared `core/paths` convention). Any read/shape failure yields "not present".
  */
 export function readCodegraphSnapshot(cwd: string): CodegraphSnapshot {
   const path = join(stateDir("codegraph"), `${projectSlug(cwd)}.json`);
@@ -252,7 +243,6 @@ export function readCodegraphSnapshot(cwd: string): CodegraphSnapshot {
   return EMPTY_CODEGRAPH_SNAPSHOT;
 }
 
-/** On-disk resource sets a profile may reference (config validation). */
 export function collectConfigResources(): ConfigResources {
   return {
     rulesets: listRulesets(),
@@ -261,13 +251,7 @@ export function collectConfigResources(): ConfigResources {
   };
 }
 
-/**
- * Gather the live seams for the current working directory. Reads only: Pi's
- * auth store, the active profile (for the rtk binary name and MCP map), the
- * on-disk profile list, state.json parse health, the discovered gate, the
- * scratch tree size, the in-process cheapQuery failure ring, and — for config
- * validation — the raw active profile plus the referenceable resource sets.
- */
+/** Gather the live seams for the current working directory. Read-only. */
 export function realSeams(cwd: string): DoctorSeams {
   const activeProfileName = activeProfile(cwd);
   const profile = readProfile(activeProfileName);

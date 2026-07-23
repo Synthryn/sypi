@@ -276,16 +276,9 @@ export function typeMatches(value: unknown, expected: StructuredType): boolean {
 }
 
 /**
- * Read the structural JSON type a schema property expects, or `undefined` when it
- * is a string/primitive/unknown (in which case the value must be left untouched).
- * Handles the direct `type` keyword plus the TypeBox `Array`/`Object` shapes and
- * `anyOf`/`oneOf` unions that include a structural member.
- */
-/**
  * Does this schema member permit a string value? If so, a raw string arg is
- * already valid and must not be healed. `null`/`number`/`boolean`/`integer`/
- * structural members do NOT permit a string; an open (typeless, hint-less)
- * member could match anything, so treat it as permitting a string (conservative).
+ * already valid and must not be healed. An open (typeless) member could match
+ * anything, so it's treated as permitting a string too (conservative).
  */
 function permitsString(member: unknown): boolean {
   if (typeof member !== "object" || member === null) return true;
@@ -297,6 +290,11 @@ function permitsString(member: unknown): boolean {
   return true; // open schema — could match a string
 }
 
+/**
+ * Read the structural JSON type a schema property expects, or `undefined` when
+ * it's a string/primitive/unknown that must be left untouched. Handles the
+ * `type` keyword, TypeBox array/object shapes, and anyOf/oneOf unions.
+ */
 export function expectedStructuredType(propSchema: unknown): StructuredType | undefined {
   if (typeof propSchema !== "object" || propSchema === null) return undefined;
   const schema = propSchema as Record<string, unknown>;
@@ -309,10 +307,9 @@ export function expectedStructuredType(propSchema: unknown): StructuredType | un
     for (const key of ["anyOf", "oneOf"] as const) {
       const members = schema[key];
       if (Array.isArray(members) && members.length > 0) {
-        // If any member permits a STRING, a raw string value is already
-        // schema-valid, so rewriting it would corrupt a legitimate value — never
-        // heal (the never-corrupt-a-string rule). A `null | array` union is safe:
-        // null doesn't permit a string, so a `[`-leading string is a real array.
+        // If any member permits a string, a raw string value is already
+        // schema-valid, so rewriting it would corrupt it: never heal. A
+        // `null | array` union is still safe since null doesn't permit a string.
         if (members.some(permitsString)) return undefined;
         return members.map((m) => expectedStructuredType(m)).find((t) => t !== undefined);
       }
@@ -331,9 +328,8 @@ export function healArgValue(value: string, expected: StructuredType): unknown {
   const [open, close] = expected === "array" ? (["[", "]"] as const) : (["{", "}"] as const);
   if (!trimmed.startsWith(open)) return undefined; // not an embedded JSON literal
   // Refuse a truncated structural arg: if it doesn't end with its closing
-  // bracket it was cut off, and healing it would silently apply a PARTIAL
-  // operation (dropped tail edits) for a mutating tool — worse than the failed
-  // call it replaces. Complete-but-malformed (trailing commas, quotes) still heals.
+  // bracket it was cut off, and healing it would silently apply a partial
+  // mutation. Complete-but-malformed (trailing commas, quotes) still heals.
   if (!trimmed.endsWith(close)) return undefined;
   let parsed: unknown;
   let ok = false;

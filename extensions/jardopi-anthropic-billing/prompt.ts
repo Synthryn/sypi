@@ -6,7 +6,7 @@
  * `Pi`/`pi` mentions are rewritten to `Claude Code`. The rewrite pattern is
  * selectable via `profile.anthropic.rewriteMode` (`aggressive` default;
  * `path-safe`/`technical-safe` spare technical tokens; `off` disables the
- * word rewrite — the identity block and paragraph filter always apply). The
+ * word rewrite; the identity block and paragraph filter always apply). The
  * JARDOPI_ANTHROPIC_REWRITE_MODE env var overrides the profile when set; an
  * invalid value from either source warns the user once and falls back.
  */
@@ -78,11 +78,9 @@ export interface ResolveRewriteModeOptions {
 }
 
 /**
- * Resolve the URL-rewrite mode. `profile.anthropic.rewriteMode` is the
- * base — read defensively, so a mistyped value warns once and falls back to
- * {@link DEFAULT_REWRITE_MODE}. The JARDOPI_ANTHROPIC_REWRITE_MODE env var
- * overrides the profile when set; a bad override warns once and is ignored (the
- * profile-resolved value stands).
+ * Resolve the URL-rewrite mode: `profile.anthropic.rewriteMode`, overridable
+ * by the JARDOPI_ANTHROPIC_REWRITE_MODE env var. A mistyped value from either
+ * source warns once and falls back to {@link DEFAULT_REWRITE_MODE}.
  */
 export function resolveRewriteMode(options: ResolveRewriteModeOptions): RewriteMode {
   const env = options.env ?? process.env;

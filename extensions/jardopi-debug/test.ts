@@ -146,8 +146,8 @@ describe("debug DapClient", () => {
 });
 
 /** A scripted in-memory DAP adapter: each command maps to a handler returning a
- * response body and optionally pushing events. Mirrors code-intel's scripted
- * server — a real debugger is never spawned. */
+ * response body and optionally pushing events — a real debugger is never
+ * spawned. */
 type CommandHandler = (args: unknown, push: (message: DapMessage) => void) => unknown;
 
 interface FakeAdapter {

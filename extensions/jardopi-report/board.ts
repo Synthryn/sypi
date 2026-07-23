@@ -31,11 +31,9 @@ const BOARD_LAYOUT: SelectListLayoutOptions = {
   minPrimaryColumnWidth: 20,
   maxPrimaryColumnWidth: 48,
 };
-/** Key hints, one per view. */
 export const OPEN_HINT =
   "enter view · y/c copy all + archive · n new · d delete · a archived · q/esc close";
 export const ARCHIVED_HINT = "enter view · d delete · a open · q/esc close";
-/** Longest label shown per row before truncation. */
 const MAX_LABEL = 60;
 
 /** Flatten whitespace and cap length so a row's label stays one readable line. */
@@ -58,7 +56,6 @@ function whereOf(record: ReportRecord): string {
   return record.branch === undefined ? record.repo : `${record.repo}@${record.branch}`;
 }
 
-/** Board rows: label = the complaint, description = age + where it was filed. */
 export function buildReportBoardRows(records: readonly ReportRecord[], now: number): SelectItem[] {
   return records.map((record) => ({
     value: record.id,
@@ -68,14 +65,9 @@ export function buildReportBoardRows(records: readonly ReportRecord[], now: numb
 }
 
 /**
- * The board component: a `SelectList` (Enter → `view`, Esc → cancel) wrapped
- * so the single-letter action keys resolve directly — `y`/`c` copy-all (open
- * view only), `n` new (open view only), `d` delete the hovered row, `a`
- * toggles open/archived. Every other key delegates to the list.
- *
- * `framed` (centered-overlay boards): the frame draws the key legend
- * on its own bottom rule, so the inner board must not repeat it. Anchored
- * mounts leave it `false` and keep the inline hint.
+ * The board component: a `SelectList` wrapped so single-letter action keys
+ * (`y`/`c` copy-all, `n` new, `d` delete, `a` archive toggle) resolve
+ * directly; `framed` boards draw the key legend themselves, so pass `false` to keep the inline hint.
  */
 export function createReportBoard(
   items: SelectItem[],

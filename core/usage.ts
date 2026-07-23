@@ -1,9 +1,7 @@
 /**
  * jardopi-core/usage — subscription usage windows per provider, cached ~60s.
- *
- * Anthropic's endpoint is confirmed (`GET /api/oauth/usage` with the OAuth
- * access token). Other providers return undefined until their endpoints are
- * discovered — consumers (statusline) simply omit the row.
+ * Anthropic's endpoint is confirmed; other providers return undefined and
+ * consumers (statusline) simply omit the row.
  */
 import { readFileSync } from "node:fs";
 import { authPath } from "./paths.ts";
@@ -45,7 +43,6 @@ export function clearUsageCache(): void {
   failures.clear();
 }
 
-/** Read a provider's OAuth access token from Pi's auth.json. */
 export function readAccessToken(provider: string): string | undefined {
   try {
     const parsed: unknown = JSON.parse(readFileSync(authPath(), "utf8"));
@@ -123,7 +120,6 @@ export async function getUsage(
         options?.timeoutMs ?? FETCH_TIMEOUT_MS,
       );
     }
-    // openai / xai: no public usage endpoint mapped yet — extend here.
   } catch {
     usage = undefined;
   }

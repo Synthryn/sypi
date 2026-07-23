@@ -227,15 +227,8 @@ function isNodeModulesPath(path: string): boolean {
 
 /**
  * Unstage any `node_modules` entry from the worktree index before the merge
- * patch is captured. A fresh worktree has no `node_modules` (gitignored,
- * not copied), so a child symlinks it back to the main tree's real deps to run
- * its tooling. `.gitignore`'s `node_modules/` (directory form) does NOT match
- * that SYMLINK, so the `git add -A` above stages it; left in the patch, `git
- * apply` checks the symlink out over the working tree's REAL `node_modules`
- * directory — deleting every dependency (the "mode 120000 node_modules"
- * clobber). Unstaging drops it from `git diff --cached`, so the merge never
- * touches node_modules and the working deps survive. Best-effort: a git failure
- * leaves the index as-is, no worse than before this guard.
+ * patch is captured: `git add -A` stages the symlink a child creates to run
+ * its tooling, and applying that patch would clobber the real node_modules.
  */
 async function stripStagedNodeModules(worktree: string): Promise<void> {
   let staged: string;
@@ -258,10 +251,8 @@ async function stripStagedNodeModules(worktree: string): Promise<void> {
 
 /**
  * Merge an isolated agent's worktree edits into the working tree: stage
- * everything in the worktree, capture the full patch vs its base commit, and
- * `git apply` it onto `repoRoot`. `git apply` is atomic — on any conflict it
- * changes nothing and throws, so a conflict is reported and the worktree is KEPT
- * (never a half-merge). An agent that changed nothing merges as a no-op.
+ * everything, capture the full patch vs its base commit, and `git apply` it
+ * onto `repoRoot`. Atomic — any conflict changes nothing and the worktree is kept.
  */
 export async function mergeWorktreeReal(
   record: AgentRecord,
@@ -316,13 +307,9 @@ export async function pruneWorktreeReal(record: AgentRecord, repoRoot: string): 
 export const DEFAULT_CHILD_TOOLS: readonly string[] = ["read", "grep", "find", "ls"];
 
 /**
- * A def's effective tool allowlist — the ONE computation shared by the child
- * argv (`childArgs`) and the live-session "become" restriction, so the two
- * surfaces can never diverge: the declared `tools:` (or the read-only
- * `DEFAULT_CHILD_TOOLS` when none), with `agent` stripped unless the def is
- * `delegate: true`, and a list left empty by the strip falling back to
- * the default set. A per-profile tools map is resolved HERE, at spawn
- * time, against `profile` (the active profile); undefined resolves to `base`.
+ * A def's effective tool allowlist — shared by `childArgs` and the live
+ * "become" restriction so they can never diverge. `agent` is stripped unless
+ * `delegate: true`; an empty result falls back to `DEFAULT_CHILD_TOOLS`.
  */
 export function allowedToolsFor(def: AgentDef, profile?: string): string[] {
   const resolved = resolveTools(def.tools, profile);
@@ -332,11 +319,9 @@ export function allowedToolsFor(def: AgentDef, profile?: string): string[] {
 }
 
 /**
- * The known-tool set for the roster doctor: the live registry's tool
- * names (`pi.getAllTools()`) unioned with Pi's builtins. Returns undefined when
- * the live list is unreadable or empty — the caller then SKIPS the tool-
- * existence check rather than false-positive against a set it cannot trust
- * (builtins alone can't vouch for extension tools like `agent` / `web`).
+ * The known-tool set for the roster doctor: the live registry unioned with
+ * Pi's builtins. Undefined when the live list is unreadable — the caller
+ * then skips the tool-existence check rather than false-positive.
  */
 function knownToolSet(pi: ExtensionAPI): ReadonlySet<string> | undefined {
   let names: string[];
@@ -351,18 +336,9 @@ function knownToolSet(pi: ExtensionAPI): ReadonlySet<string> | undefined {
 }
 
 /**
- * CLI argv carrying the resolved model + effort + tool allowlist to the child —
- * Pi's own `--model <provider>/<pattern>`, `--thinking <level>`, and `--tools
- * <name,name>` flags, so the auth-walked resolution drives which model runs AND
- * the def's `tools:` is actually enforced (a real allowlist, not cosmetic).
- *
- * Allowlist-only: `--tools` is ALWAYS passed — the def's `tools:` list
- * is the child's entire tool surface; calling anything else is an unknown-tool
- * error surfaced to the model. The list itself is `allowedToolsFor` (default
- * fallback + the delegate gate). No `--exclude-tools` — one axis, no
- * denylist. This is a model-surface control (env-free, CLI only), not a
- * security boundary: a compromised child extension could still spawn a process
- * directly.
+ * CLI argv carrying model + effort + tool allowlist to the child. `--tools`
+ * is always passed as the child's entire tool surface — a real allowlist
+ * enforced by Pi, not cosmetic; there's no `--exclude-tools` denylist axis.
  */
 export function childArgs(def: AgentDef, profile?: string): string[] {
   const args: string[] = [];
@@ -373,12 +349,9 @@ export function childArgs(def: AgentDef, profile?: string): string[] {
 }
 
 /**
- * The child process environment: the parent env plus the subagent markers.
- * `JARDOPI_SUBAGENT` is unconditional (every child launched here IS a subagent —
- * jardopi-permissions reads it to fail an unanswerable ask closed); the channel
- * markers wire the ask-escalation reply dir; model/effort are injected only when
- * the def sets them (mirroring `childArgs`). Pure over its inputs so the
- * stamping contract is unit-testable without spawning a real child.
+ * The child process environment: parent env plus subagent markers.
+ * `JARDOPI_SUBAGENT` lets jardopi-permissions fail an unanswerable ask
+ * closed; the channel markers wire the ask-escalation reply dir.
  */
 export function childEnv(
   baseEnv: NodeJS.ProcessEnv,
@@ -396,19 +369,9 @@ export function childEnv(
 }
 
 /**
- * The child's initial system-prompt block: caveman-ultra (L4) + the def's own
- * prompt + an authoritative tool-surface declaration, with the `spawns`
- * name-allowlist appended as delegation guidance when present (prompt-level
- * enforcement of the second constraint axis).
- *
- * A child runs as a full `pi` process, so OTHER loaded extensions inject
- * their own context — e.g. jardopi-scratch unconditionally offers a scratch
- * workspace and tells the agent to "Read/Write/Bash freely … or use the
- * `scratch` tool". A `--tools`-restricted child (allowlist-only) has none
- * of those, and chases a tool that just errors. This block states the child's
- * REAL tools authoritatively — built from the SAME `allowedToolsFor` list as its
- * `--tools` flag, so the prompt and the enforced surface can never diverge — and
- * tells it to ignore any note offering tools outside that list.
+ * The child's initial system-prompt block: caveman-ultra + the def's own
+ * prompt + an authoritative tool-surface declaration, since other loaded
+ * extensions may offer tools outside a restricted child's actual allowlist.
  */
 export function buildChildPrompt(
   def: AgentDef,
@@ -470,13 +433,9 @@ const JSON_MODE_ARGS = ["--mode", "json", "-p", "--no-session"] as const;
 const RESULT_MAX = 8_000;
 
 /**
- * Split the child's JSON-mode stdout into lines and dispatch each by shape
- * — a jardopi control envelope (`parseChildControl`) routes to `onControl`
- * and stops there; every other line feeds usage accounting, the tail,
- * and the final-answer capture (`onAssistantText`) exactly as
- * before. Telemetry and control lines are unambiguously distinguishable by
- * their `type`, so ordinary runs are unregressed. All sinks read the SAME
- * stream — the tail + channel + result capture cost no extra tokens.
+ * Split the child's JSON-mode stdout into lines and dispatch each by shape —
+ * a jardopi control envelope routes to `onControl`; every other line feeds
+ * usage, tail, and final-answer capture off the same stream, no extra tokens.
  */
 function consumeChildStream(
   stdout: Readable,
@@ -539,11 +498,9 @@ function replyId(message: unknown): string | undefined {
 const STDERR_TAIL_MAX = 2_000;
 
 /**
- * The reason a child that produced no final answer failed: its exit
- * code (or the signal that killed it) plus the tail of its stderr, so a child
- * that dies at startup — e.g. an authed-but-unusable model, a bad `--model`
- * flag — reports WHY instead of leaving an empty card. Falls back to a fixed
- * note when stderr was silent, so the message is never blank.
+ * The reason a child that produced no final answer failed: its exit code (or
+ * killing signal) plus a stderr tail, so a startup death reports WHY instead
+ * of leaving an empty card. Falls back to a fixed note when stderr was silent.
  */
 export function childFailureReason(
   code: number | null,
@@ -556,17 +513,9 @@ export function childFailureReason(
 }
 
 /**
- * Launch a real subagent child in its worktree, prompt fed on stdin, running in
- * JSON mode so `report` can account its per-message token usage back to the
- * parent session. `report` is absent only in low-level tests.
- *
- * Child↔parent channel: the child talks UP over stdout (control envelopes on the same
- * event stream usage/tail already read) and the owner replies DOWN via a per-
- * child REPLY DIR — `<replyDir>/<id>.json` files the child's gate polls for. The
- * reply dir is a side channel independent of pi's stdio, so stdin still gets
- * `end()`'d here (pi --mode json builds the prompt only after stdin EOF — keeping
- * it open as a reply pipe would hang the child at startup). A lost reply fails
- * closed via the child's own request timeout, so the dir is best-effort.
+ * Launch a real subagent child in its worktree, prompt fed on stdin, running
+ * in JSON mode. Replies flow down via a per-child reply dir the child's gate
+ * polls, since stdin must end for `pi --mode json` to build the prompt.
  */
 export function launchChild(
   record: AgentRecord,
@@ -714,11 +663,9 @@ async function heuristicSummary(record: AgentRecord): Promise<string> {
 }
 
 /**
- * The full def roster for a cwd: the 14 built-in roles (repo `agents/*.md` via
- * the active preset), then user-global (`rosterDir()`) then project
- * (`<cwd>/.pi/agents/`) `.md` overrides — later scopes win on name collision
- * (project > user > repo). Malformed override files are dropped here; the
- * session-start diagnostic surfaces them.
+ * The full def roster for a cwd: built-in roles, then user-global
+ * (`rosterDir()`) then project overrides — later scopes win on name
+ * collision. Malformed override files are dropped; the diagnostic surfaces them.
  */
 export function loadAllDefs(cwd: string): Map<string, AgentDef> {
   const merged = rosterAgentDefs(cwd);
@@ -742,12 +689,9 @@ export function loadAllDefs(cwd: string): Map<string, AgentDef> {
 }
 
 /**
- * Migrate off old seed files for renamed roles: an old `<oldId>.md` in
- * `rosterDir()` whose bytes still exactly equal its known old bundled seed
- * (i.e. never edited) is removed — it's been superseded by `<to>.md`, which
- * `seedRoster()`'s main loop seeds normally. A byte-mismatch (the user edited
- * it) is left in place and reported as a notice, never clobbered. Framework
- * only — `RENAMED_ROLE_SEEDS` is empty until a role is actually renamed.
+ * Migrate off old seed files for renamed roles: an old `<oldId>.md` whose
+ * bytes still exactly equal its known old bundled seed (never edited) is
+ * removed in favor of `<to>.md`; a byte-mismatch is left in place and noted.
  */
 function reconcileOldRosterSeeds(): string[] {
   const notices: string[] = [];
@@ -796,26 +740,9 @@ function readSeedHashes(): Record<string, string> {
 }
 
 /**
- * Seed the 14 bundled roster defs into `rosterDir()`, then keep unedited ones in
- * sync with the bundle (content reconcile). A per-file sidecar records the
- * sha256 of the bundled content each file was seeded from, or the `SEED_EDITED`
- * sentinel once a file is known to be hand-edited:
- *   - file absent            → seed it, record the bundled hash.
- *   - recorded == SEED_EDITED → a hand-edited file; NEVER touch it again (a
- *     bundled update skips it permanently; deleting the file re-seeds fresh).
- *   - file == recorded hash  → untouched since we seeded it; if the bundle has
- *     since changed, adopt the new bundle and re-record. (A user edit makes the
- *     hash differ, so it is left alone — L3: a user edit always wins.)
- *   - no sidecar entry (pre-existing install predating the sidecar) → if the
- *     file matches the current bundle or a KNOWN prior bundled version it is
- *     provably unedited, so adopt the current bundle and record its hash;
- *     otherwise we cannot tell a user edit from an unknown older version, so we
- *     treat it as hand-edited: record SEED_EDITED and never auto-overwrite it.
- *     (Earlier this recorded the file's own hash as a baseline, which then let
- *     the NEXT bundled change clobber the file — the bug this fixes.)
- * Reconciles any since-renamed role's old seed file first. A missing bundled
- * source (should not happen) is skipped, not fatal. Idempotent and safe on every
- * `session_start`. Returns migration notices to surface.
+ * Seed the bundled roster defs into `rosterDir()`, keeping unedited ones in
+ * sync via a per-file content-hash sidecar: a hash mismatch means a hand-edit
+ * and is never touched again — an unknown pre-sidecar file is treated the same.
  */
 export function seedRoster(): string[] {
   const notices = reconcileOldRosterSeeds();
@@ -870,11 +797,9 @@ export function seedRoster(): string[] {
 }
 
 /**
- * Mark a roster file as hand-edited in the seed sidecar: records the
- * `SEED_EDITED` sentinel for `fileName` (e.g. `general.md`) so a future
- * `seedRoster()` never auto-overwrites it. Called after the `/agents` editor
- * rewrites a file's frontmatter — it now IS a user edit. Creates the sidecar if
- * absent; never throws.
+ * Mark a roster file as hand-edited in the seed sidecar: records
+ * `SEED_EDITED` for `fileName` so a future `seedRoster()` never overwrites
+ * it. Called after the `/agents` editor rewrites a file's frontmatter.
  */
 export function markRosterFileEdited(fileName: string): void {
   mkdirSync(rosterDir(), { recursive: true });
@@ -912,10 +837,9 @@ export const PICKER_HINT = "enter use · b task · e edit · q/esc close";
 const SETTINGS_SEP_WIDTH = 48;
 
 /**
- * Prompt-source scope of a roster name (the settings view's `source` field): a
- * project `.pi/agents/<name>.md` override wins → "project"; a built-in roster
- * role id → "built-in"; anything else (a user-added def under `rosterDir()`) →
- * "user". Mirrors the layered load's precedence for the top-most scope.
+ * Prompt-source scope of a roster name: a project override wins →
+ * "project"; a built-in roster role id → "built-in"; anything else →
+ * "user". Mirrors the layered load's precedence.
  */
 export function agentSource(cwd: string, name: string): AgentSource {
   if (existsSync(join(projectAgentsDir(cwd), `${name}.md`))) return "project";
@@ -923,15 +847,9 @@ export function agentSource(cwd: string, name: string): AgentSource {
 }
 
 /**
- * What a def will ACTUALLY run as, resolved through the very seam a real spawn
- * uses (`resolveSpawnDef`: alias resolution + provider-auth walk + quota
- * cooldowns + Claude-collapse + OpenRouter backstop) — NOT a bare
- * `registry.find`, which misses jardopi's short alias refs (`anthropic/
- * claude-sonnet-5`) and reads "unresolved" for every agent. Returns "" when it
- * runs exactly as its requested ref (ready), the effective `provider/model`
- * (with " · effort <x>" when a fallback decayed the effort) when it degrades, or
- * "no authed provider" when nothing in the chain is available. Never throws — a
- * resolution error degrades to the plain "no authed provider" note.
+ * What a def will ACTUALLY run as, resolved through the same seam a real
+ * spawn uses (alias + auth walk + cooldowns + backstop) — not a bare
+ * registry lookup, which misses jardopi's short alias refs.
  */
 function effectiveModelFor(ctx: ExtensionContext, def: AgentDef): string {
   if (def.model === undefined || def.model === "") return "";
@@ -956,11 +874,9 @@ function effectiveModelFor(ctx: ExtensionContext, def: AgentDef): string {
 }
 
 /**
- * Resolve one def's settings inputs from the live seams — the effective tool
- * allowlist for the active profile (`allowedToolsFor`), any tools absent from
- * the live registry ∪ builtins (`getAllTools`), the prompt source, and what the
- * model will REALLY run as given auth/quota (`effectiveModelFor`) — feeding the
- * pure `renderAgentSettings` renderer.
+ * Resolve one def's settings inputs from the live seams: effective tool
+ * allowlist, any tools absent from the live registry, prompt source, and
+ * what the model will really run as given auth/quota.
  */
 function settingsInputFor(
   pi: ExtensionAPI,
@@ -995,19 +911,9 @@ export function buildAgentRows(cwd: string, active: string = DEFAULT_AGENT): Sel
 }
 
 /**
- * The picker component: a `SelectList` (Enter → `use`, Esc → cancel) wrapped so
- * `b` / `e` on the hovered row resolve `task` / `edit` instead — every other key
- * (arrows, enter, esc) delegates to the list. The hovered row's pre-rendered
- * settings block (`details`, keyed by agent name — already fg-painted with its
- * own leading separator) shows below the list, and a key-hint footer trails.
- *
- * `framed` drops that trailing hint: the centered-overlay frame draws
- * the legend on its own bottom rule as the footer, so the inner picker must not
- * repeat it. Anchored mounts leave it `false` and keep the inline hint.
- *
- * `details` are width-aware BUILDERS (not pre-rendered lines): the hovered row's
- * block is rendered at the picker's true render width, so long settings values
- * wrap to fit the frame instead of being clipped by the final `clampLines`.
+ * The picker component: a `SelectList` (Enter → `use`, Esc → cancel) wrapped
+ * so `b`/`e` on the hovered row resolve `task`/`edit` instead. The hovered
+ * row's settings block renders below the list at the picker's true width.
  */
 export function createAgentPicker(
   items: SelectItem[],
@@ -1053,10 +959,8 @@ export function createAgentPicker(
 const TOOLS_TOGGLE_MAX_VISIBLE = 14;
 
 /**
- * The tools-toggle pane's title + hint lines, NAMING the scope it saves to:
- * a role editing its `work` list must not read as editing tools
- * globally. The base pane says so; a profile pane says its edits leave the base
- * list untouched and offers `b` to jump to the base list.
+ * The tools-toggle pane's title + hint lines, naming the scope it saves to:
+ * a role editing its `work` list must not read as editing tools globally.
  */
 export function toolsToggleChrome(scope: ToolsPickScope): { title: string; hint: string[] } {
   const title = scope.editingBase
@@ -1072,13 +976,9 @@ export function toolsToggleChrome(scope: ToolsPickScope): { title: string; hint:
 }
 
 /**
- * A checkbox toggle list over `options`: space toggles the hovered row's
- * `[x]`/`[ ]`, enter resolves the checked list, esc cancels. A scope-named title
- * + hint ride above/below the list, and `b` jumps to editing the shared
- * base list when the active profile isn't the base. Built on `SelectList` (which
- * has no native multi-select) — a toggle rebuilds the list with fresh labels,
- * preserving the cursor. Rendering is only exercised at runtime; the write path
- * is tested through the injected `pickTools` seam.
+ * A checkbox toggle list over `options`: space toggles, enter resolves the
+ * checked list, esc cancels. Built on `SelectList` (no native multi-select) —
+ * a toggle rebuilds the list with fresh labels, preserving the cursor.
  */
 export function createToolsToggle(
   options: readonly string[],
@@ -1132,10 +1032,9 @@ export function createToolsToggle(
 }
 
 /**
- * The tools-editing seam handed to `editRole`: the known tool set (live
- * registry ∪ builtins), the toggle picker over it (`ctx.ui.custom`), and the
- * seed-sidecar anchor so a rewritten file is never reconciled away. Built where
- * `pi` + the live `ctx` are in scope (the `/agents` `e` action).
+ * The tools-editing seam handed to `editRole`: the known tool set, the toggle
+ * picker over it, and the seed-sidecar anchor so a rewritten file is never
+ * reconciled away.
  */
 export function buildToolsEditor(pi: ExtensionAPI, ctx: ExtensionContext): ToolsEditor {
   const known = knownToolSet(pi);
@@ -1166,9 +1065,8 @@ export function personaBlock(def: AgentDef): string {
 
 /**
  * Real "become" application: resolve the def's `provider/model` in the live
- * registry and apply it + its effort to the session. Missing API keys make
- * `setModel` return false — reported, not thrown (the persona prompt still
- * applies, so the become degrades gracefully).
+ * registry and apply it + its effort. Missing API keys make `setModel`
+ * return false — reported, not thrown; the persona prompt still applies.
  */
 export async function applyPersonaReal(
   pi: ExtensionAPI,
@@ -1195,8 +1093,8 @@ export async function applyPersonaReal(
   return notes.join(", ");
 }
 
-// Session-scoped "authed but engine unavailable" markers (openai/codex#31967,
-// GPT-5.6 Luna over ChatGPT OAuth) — distinct from not-authed in the walk.
+// Session-scoped "authed but engine unavailable" markers (GPT-5.6 Luna over
+// ChatGPT OAuth) — distinct from not-authed in the walk.
 const quirks = createQuirkRegistry();
 
 // Session-scoped runtime-exhaustion markers: a child failing on a
@@ -1205,11 +1103,9 @@ const quirks = createQuirkRegistry();
 const cooldowns = createCooldownRegistry();
 
 /**
- * Mark a failed child's provider cooling-down when its failure reason (the
- * exit + stderr capture in `outcome.result`) carries an exhaustion
- * signal. The def's model here is the RESOLVED `provider/model` ref,
- * so its provider prefix is the provider that just exhausted. Returns the
- * marked provider (test observability), or undefined when nothing matched.
+ * Mark a failed child's provider cooling-down when its failure reason carries
+ * an exhaustion signal. The def's model here is the resolved provider/model
+ * ref, so its prefix is the provider that just exhausted.
  */
 export function noteExhaustion(
   registry: CooldownRegistry,
@@ -1431,10 +1327,9 @@ export function settledNoticesBlock(notices: readonly string[]): string {
 const STATUS_TAIL_ROWS = 8;
 
 /**
- * The op:status text for one record — the ONE renderer shared by op:status and
- * op:wait, so a settled agent reads identically whichever asked. A
- * finished agent serves its captured final answer verbatim; a running
- * one shows its one-liner plus recent activity.
+ * The op:status text for one record — the ONE renderer shared by op:status
+ * and op:wait, so a settled agent reads identically whichever asked. A
+ * running one shows its one-liner plus recent activity.
  */
 export function statusText(record: AgentRecord): string {
   if (record.status === "done" || record.status === "failed") {
@@ -1727,15 +1622,9 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
   };
 
   /**
-   * "Become" an agent: record it as active (session entry for the statusline)
-   * and adopt its model + effort via the wiring seam — for EVERY agent including
-   * the neutral `general` default (its persona prompt stays light, but its
-   * model/effort still apply). The model is resolved through the SAME auth-aware
-   * path real spawns use (`resolveDef` → resolveSpawnDef: walk primary→fallback
-   * by what is authed, collapse onto the Claude sub), so "become" adopts a model
-   * that actually runs rather than a hardcoded one that `setModel` would reject.
-   * A resolution failure is surfaced, never a silent no-op. The persona system
-   * prompt is injected per-turn by the hook below.
+   * "Become" an agent: record it as active and adopt its model + effort,
+   * resolved through the same auth-aware path real spawns use, so "become"
+   * adopts a model that actually runs. A resolution failure is surfaced.
    */
   const useAgent = async (name: string, ctx: ExtensionContext): Promise<void> => {
     activeAgent = name;
@@ -1795,28 +1684,22 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
     return { systemPrompt: `${event.systemPrompt}\n\n${blocks.join("\n\n")}` };
   });
 
-  // Refresh the live ctx on (re)start so the pill targets the current session,
-  // reset the active agent to the neutral default (session-scoped), seed the
-  // user-editable roster dir (idempotent — never clobbers a hand-edited
-  // file), surface any malformed agent `.md` as a startup diagnostic (skipped,
-  // not fatal), and run the roster doctor so a def naming a tool that
-  // doesn't exist or an unknown profile key is reported, never silently dropped.
+  // Refresh live ctx + reset active agent for the new session, seed the
+  // user-editable roster dir (idempotent, never clobbers a hand-edit), and
+  // surface malformed defs as warnings — never fatal.
   pi.on("session_start", async (_event, ctx): Promise<void> => {
     liveCtx = ctx;
     activeAgent = DEFAULT_AGENT;
     explicitBecome = false;
     // Resolve the active profile ONCE per session_start (was 4× fs re-reads) and
     // thread the value through the widget prefs + the deferred diagnostics below
-    // (T-355 perf; each read within a session yields the same profile anyway).
+    // (perf: each read within a session yields the same profile anyway).
     const profile = activeProfile(ctx.cwd);
     widgetPrefs = readWidgetPrefs(profile, (message) => ctx.ui.notify(message, "warning"));
     if (ctx.mode === "tui") mountWidget(ctx);
-    // Defer the write-if-absent roster seeding + its validation diagnostics a
-    // tick past first paint (T-355): the widget above is all the first frame
-    // needs; seeding is idempotent and the malformed-def / lint / role-override
-    // checks only surface warnings, none of it gates the first turn. seedRoster
-    // runs first so the subsequent loadDefs sees the seeded files — original
-    // ordering preserved, only its timing moves a tick later.
+    // Defer roster seeding + its diagnostics a tick past first paint: the widget
+    // above is what the first frame needs, and none of this gates the turn.
+    // seedRoster runs first so the later loadDefs sees the seeded files.
     setTimeout(() => {
       for (const notice of seedRoster()) ctx.ui.notify(notice, "warning");
       for (const diagnostic of wiring.diagnostics?.(ctx.cwd) ?? []) {

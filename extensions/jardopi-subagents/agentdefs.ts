@@ -1,5 +1,5 @@
 /**
- * jardopi-subagents/agentdefs — markdown agent definitions (F2).
+ * jardopi-subagents/agentdefs — markdown agent definitions.
  *
  * An agent def is a `.md` file: YAML frontmatter (`name, description, tools,
  * spawns, model, effort, fallback`) then a body that is the agent's system
@@ -28,7 +28,6 @@ import { agentDir, DEFAULT_PROFILE, stateDir } from "../../core/index.ts";
  */
 export type EffortLevel = ReturnType<ExtensionAPI["getThinkingLevel"]>;
 
-/** The effort levels (Pi's thinking-level set). */
 export const EFFORT_LEVELS = [
   "off",
   "minimal",
@@ -91,10 +90,9 @@ export const AgentDefSchema = Type.Object({
 });
 
 /**
- * Resolve a def's tool spec to a flat list for a given profile. A flat
- * list is profile-independent; a map picks the active profile's key, else
- * `base`, else undefined (a map with neither → caller applies the read-only
- * default). `profile` undefined (no active-profile context) resolves to `base`.
+ * Resolve a def's tool spec to a flat list for a given profile. A flat list
+ * is profile-independent; a map picks the active profile's key, else `base`,
+ * else undefined. `profile` undefined resolves to `base`.
  */
 export function resolveTools(tools: ToolsSpec | undefined, profile?: string): string[] | undefined {
   if (tools === undefined || Array.isArray(tools)) return tools;
@@ -133,7 +131,6 @@ export interface AgentDef {
    */
   delegate?: boolean;
   model?: string;
-  /** Thinking effort for this agent (the effort level set). */
   effort?: EffortLevel;
   /** Ordered fallback chain, walked when the primary's provider isn't authed. */
   fallback?: FallbackStep[];
@@ -142,10 +139,9 @@ export interface AgentDef {
 }
 
 /**
- * Parse one fallback reference in compact string form:
- * `provider/model[@effort]` — or a bare alias like `Terra@medium` (no `/`),
- * whose provider is resolved at build time. OpenRouter models keep their inner
- * slash: `openrouter/deepseek/deepseek-v4-flash`.
+ * Parse one fallback reference in compact string form: `provider/model[@effort]`
+ * — or a bare alias like `Terra@medium` (no `/`). OpenRouter models keep their
+ * inner slash: `openrouter/deepseek/deepseek-v4-flash`.
  */
 export function parseFallbackRef(raw: string): FallbackStep | undefined {
   let rest = raw.trim();
@@ -196,11 +192,9 @@ function asList(value: unknown): string[] | undefined {
 }
 
 /**
- * A YAML `tools:` value normalised to a `ToolsSpec`: a scalar/list form
- * (`asList`) stays a flat list; a MAP (profile → list) becomes a
- * `Record<string, string[]>`, each value run through `asList` (so a profile's
- * tools may itself be a comma scalar or a YAML list). Empty forms collapse to
- * undefined (→ read-only default).
+ * A YAML `tools:` value normalised to a `ToolsSpec`: a scalar/list stays a
+ * flat list; a map (profile → list) becomes `Record<string, string[]>`. Empty
+ * forms collapse to undefined (→ read-only default).
  */
 function asToolsSpec(value: unknown): ToolsSpec | undefined {
   if (value !== null && typeof value === "object" && !Array.isArray(value)) {
@@ -216,9 +210,8 @@ function asToolsSpec(value: unknown): ToolsSpec | undefined {
 
 /**
  * Parse one agent def from `.md` text via Pi's frontmatter parser; falls back
- * to `fallbackName` when frontmatter omits `name`. Throws only when the YAML
- * frontmatter is malformed (Pi's parser throws) — callers turn that into a
- * diagnostic. Otherwise the result is Typebox-gated (never trusted raw).
+ * to `fallbackName` when frontmatter omits `name`. Throws only on malformed
+ * YAML (callers turn that into a diagnostic); result is Typebox-gated.
  */
 export function parseAgentDef(text: string, fallbackName: string): AgentDef {
   const { frontmatter, body } = parseFrontmatter(text);
@@ -254,10 +247,8 @@ export function parseAgentDef(text: string, fallbackName: string): AgentDef {
 
 /**
  * Serialize a `ToolsSpec` to frontmatter lines: a flat list becomes one
- * comma-scalar line (`tools: a, b`); a map becomes a `tools:` block with a
- * 2-space-indented `key: a, b` line per entry — the byte-style the roster ships.
- * An empty list drops the value (`tools:` / `  key:`) rather than a trailing
- * space.
+ * comma-scalar line; a map becomes a `tools:` block with an indented `key: a, b`
+ * line per entry. An empty list drops the value rather than a trailing space.
  */
 function toolsLine(key: string, list: readonly string[]): string {
   return list.length === 0 ? `${key}:` : `${key}: ${list.join(", ")}`;
@@ -278,22 +269,9 @@ function sameNames(a: readonly string[], b: readonly string[]): boolean {
 }
 
 /**
- * Rewrite ONLY the `tools:` field of a roster `.md` file's frontmatter, leaving
- * every other frontmatter line and the body byte-for-byte. `profile` is
- * the active profile the edit is scoped to; `newTools` the full replacement list
- * for it. Shape rules (the `base` map key ↔ `DEFAULT_PROFILE`):
- *   - current spec is a MAP → set `map[key]` where `key` is `base` when editing
- *     under the default profile, else the profile name (created if new); every
- *     other key is preserved.
- *   - current spec is a flat list / scalar / absent:
- *       - editing under the default profile → stays a flat list (`tools: …`).
- *       - editing under a non-default profile → converts to a map
- *         `{ base: <original list>, <profile>: newTools }`, capturing the
- *         profile override without disturbing the base — UNLESS `newTools`
- *         holds the same names as the base, in which case it stays a flat list
- *         (no pointless map).
- * Returns the full new file text, or undefined when `text` has no parseable
- * leading `---` frontmatter block (caller then leaves the file untouched).
+ * Rewrite ONLY the `tools:` field of a roster `.md` file's frontmatter,
+ * leaving every other line and the body byte-for-byte. Converts to a
+ * `{base, <profile>}` map only when the profile's tools diverge from base.
  */
 export function rewriteToolsFrontmatter(
   text: string,
@@ -345,12 +323,9 @@ export function rewriteToolsFrontmatter(
 }
 
 /**
- * Built-in `agents/` dir (the 14 roster roles, source of truth). Bundled inside
- * this extension's own subtree (`<ext>/agents/`) and resolved relative to this
- * file, so it points at the shipped roles whether jardopi runs from the repo or
- * is installed as a Pi package. Critically it is NOT `<ext>/../../agents`
- * — that would resolve to Pi's user agents dir (`~/.pi/agent/agents`) once
- * installed and collide with `userAgentsDir()` override files.
+ * Built-in `agents/` dir (the 14 roster roles, source of truth). Resolved
+ * relative to this file, not `<ext>/../../agents`, so it never collides with
+ * Pi's user agents dir once installed as a package.
  */
 export function repoAgentsDir(): string {
   return join(dirname(fileURLToPath(import.meta.url)), "agents");
@@ -358,20 +333,17 @@ export function repoAgentsDir(): string {
 
 /**
  * Pi-native `~/.pi/agent/agents/` — the roster's OLD user override scope,
- * retired in favor of `rosterDir()` (the flagship L10 conformance case,
- * pain-point #2). Kept only so callers/tests can assert it is no longer part
- * of the roster's load path.
+ * retired in favor of `rosterDir()`. Kept only so callers/tests can assert
+ * it is no longer part of the roster's load path.
  */
 export function userAgentsDir(): string {
   return join(agentDir(), "agents");
 }
 
 /**
- * User-global roster dir — `~/.pi/agent/jardopi/subagents/roster/` (respects
- * `PI_CODING_AGENT_DIR`). The jardopi-owned user override scope: seeded from
- * `repoAgentsDir()` on first run (`seedRoster()`) and never clobbered
- * thereafter, so a role or its system prompt is a plain file edit here — no
- * code change, no reinstall.
+ * User-global roster dir — `~/.pi/agent/jardopi/subagents/roster/`. Seeded
+ * from `repoAgentsDir()` on first run and never clobbered thereafter, so a
+ * role's system prompt is a plain file edit here — no code change.
  */
 export function rosterDir(): string {
   return join(stateDir("subagents"), "roster");
@@ -445,19 +417,8 @@ export const BUILTIN_TOOL_NAMES: readonly string[] = [
 
 /**
  * Semantic lint of ONE agent def against the live tool + profile sets (the
- * "roster doctor"). Returns a human-readable diagnostic per violation (empty =
- * clean); the caller notifies each at session start. NEVER mutates the def — an
- * unknown tool still passes through / is stripped as before (`allowedToolsFor`);
- * the point is only to TELL the user, loudly, so a typo is not silent.
- *
- *   - every tool in the def's ToolsSpec — each profile key AND `base`, or the
- *     flat list — must be in `knownTools`; an unknown name warns, naming the
- *     file, the tool, and (for a map) the profile key it sat under.
- *   - every map key must be a known profile (`knownProfiles`) or the literal
- *     `base`; an unknown key warns, naming the file + key.
- * `knownTools === undefined` means the live registry was unreadable → the
- * tool-existence check is skipped (never false-positive); profile-key checks
- * still run.
+ * "roster doctor"). Returns a diagnostic per violation; never mutates the def
+ * — the point is only to warn loudly so a typo isn't silent.
  */
 export function lintAgentDef(
   file: string,
@@ -506,10 +467,9 @@ export interface LoadedDefs {
 }
 
 /**
- * Load every `.md` def across `dirs` in order; later dirs win on name collision
- * (callers pass `[user, project]` for project-over-user precedence). A file
- * whose YAML frontmatter is malformed is skipped and recorded as a diagnostic —
- * the load itself never throws.
+ * Load every `.md` def across `dirs` in order; later dirs win on name
+ * collision. A file whose YAML frontmatter is malformed is skipped and
+ * recorded as a diagnostic — the load itself never throws.
  */
 export function loadAgentDefsFromDirs(dirs: readonly string[]): LoadedDefs {
   const defs = new Map<string, AgentDef>();

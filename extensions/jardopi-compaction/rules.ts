@@ -134,10 +134,9 @@ export function resolveCompactionRule(
 }
 
 /**
- * Does usage reach the compaction cut point for a resolved rule? With no rule,
- * or a rule that sets neither cut point, falls back to `fallbackFraction`
- * (profile/code threshold). A rule combines its token + fraction cut points per
- * `combine` — "and" needs both defined-and-hit, "or" (default) needs either.
+ * Does usage reach the cut point for a resolved rule? No rule (or one with
+ * neither cut point) falls back to `fallbackFraction`. `combine` picks "and"
+ * (both must hit) vs "or", the default.
  */
 export function ruleTriggers(
   tokens: number,

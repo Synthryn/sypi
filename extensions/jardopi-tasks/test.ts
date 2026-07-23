@@ -839,12 +839,8 @@ const FAKE_LIST_THEME: SelectListTheme = {
 
 /**
  * A ctx whose `ui.custom` resolves each queued value in turn (undefined once
- * the queue is empty, i.e. esc/cancel), so `/tasks`'s board loop is drivable
- * end-to-end. Board renders resolve a `BoardAction`; submenu pickers (edit
- * field, priority, status) and the centered `askInput` text drill-ins
- * (title/description/tags/assignee — all `runForm(..., "centered")`, which
- * mounts over `ui.custom` too) resolve strings from the same queue, in the
- * order their step fires.
+ * the queue is empty), so `/tasks`'s board loop is drivable end-to-end.
+ * Submenu pickers and drill-ins resolve strings from the same queue, in fire order.
  */
 function boardCtx(
   h: Harness,

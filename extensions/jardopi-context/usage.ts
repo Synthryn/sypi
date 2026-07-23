@@ -1,15 +1,11 @@
 /**
- * jardopi-context/usage — pure per-item context classification. No rescale.
+ * jardopi-context/usage — pure per-item context classification.
  *
- * Combines the carved prompt/tool items with the live provider-bound messages
- * into a category tree where **every total is the exact sum of its parts**
- * (chars/4 per item). The host's `getContextUsage()` total is carried
- * verbatim in `reported` for the header — the two are allowed to disagree
- * (tokenizer, serialisation, caching), and that disagreement is shown honestly
- * instead of being rescaled away.
- *
- * Messages arrive as `unknown` and are narrowed structurally — the session
- * transcript is external input (§2). No pi API access — unit-testable.
+ * Every total is the exact sum of its parts (chars/4 per item) — NEVER
+ * rescaled. The host's `getContextUsage()` total is carried verbatim in
+ * `reported`; the two are allowed to disagree (tokenizer, serialisation,
+ * caching) and that gap is shown honestly instead of rescaled away. Messages
+ * are external input, narrowed structurally from `unknown`. No pi API access.
  */
 import type { PromptItem } from "./measure.ts";
 
@@ -42,7 +38,6 @@ export interface ReportedUsage {
   percent: number | null;
 }
 
-/** The classified context composition. */
 export interface UsageSnapshot {
   categories: readonly UsageCategory[];
   /** Honest sum of the top-level category estimates — never rescaled. */
@@ -61,10 +56,8 @@ export interface UsageInput {
 
 /**
  * The server a namespaced tool belongs to, or undefined for a plain built-in.
- * jardopi-mcp surfaces a server's tools as `<server>__<tool>` (L1: the naming
- * convention is re-declared here, never imported). Some hosts prefix a further
- * `mcp__` (`mcp__<server>__<tool>`); both are recognised. A name without a `__`
- * separator is not an MCP tool.
+ * MCP tools are named `<server>__<tool>` or `mcp__<server>__<tool>`; a name
+ * without a `__` separator is not an MCP tool.
  */
 export function mcpServerOf(name: string): string | undefined {
   const parts = name.split("__");
@@ -108,7 +101,6 @@ export function collectPreviewEntries(category: UsageCategory): PreviewEntry[] {
 
 // ── standing-prompt classification ───────────────────────────────────────────
 
-/** Map carved items to system-prompt/tool/memory/skill categories. */
 function classifyPromptItems(items: readonly PromptItem[]): UsageCategory[] {
   const systemPrompt: UsageCategory[] = [];
   const systemTools: UsageCategory[] = [];
@@ -153,7 +145,6 @@ function breakdownFromItem(item: PromptItem): UsageCategory[] {
   return item.children.map((child) => leafFromItem(child));
 }
 
-/** Category carrying one item's label, honest estimate, and content entry. */
 function leafFromItem(item: PromptItem): UsageCategory {
   return {
     id: `item:${item.id}`,
@@ -263,7 +254,6 @@ function classifyMessages(messages: readonly unknown[]): UsageCategory[] {
   ]);
 }
 
-/** Split one assistant message into text / thinking / tool-call entries. */
 function classifyAssistant(
   message: Record<string, unknown>,
   timestamp: number | undefined,
@@ -426,7 +416,6 @@ function withoutEmpty(categories: Array<UsageCategory | undefined>): UsageCatego
   );
 }
 
-/** Accumulate a preview entry under a map key. */
 function appendEntry(totals: Map<string, PreviewEntry[]>, key: string, entry: PreviewEntry): void {
   const entries = totals.get(key);
   if (entries === undefined) totals.set(key, [entry]);

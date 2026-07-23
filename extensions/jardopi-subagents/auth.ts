@@ -9,8 +9,8 @@
  * Models are only offered for authed providers; when a primary's provider
  * isn't authed the ordered fallback chain is walked, honouring the
  * per-preset routing policy: personal = OpenRouter-last, work =
- * OpenRouter-direct. "Authed but engine unavailable" (the GPT-5.6 Luna /
- * ChatGPT-OAuth quirk, openai/codex#31967) is a DISTINCT state from
+ * OpenRouter-direct. "Authed but engine unavailable" (a known GPT-5.6 Luna /
+ * ChatGPT-OAuth quirk) is a DISTINCT state from
  * "not-authed": quirked models are skipped by the walk with their own reason.
  */
 import { readFileSync } from "node:fs";
@@ -72,9 +72,9 @@ export function providerAuthed(provider: string, auth: AuthMap, now: number): bo
 
 /**
  * Session-scoped registry of models observed "authed but engine unavailable"
- * (openai/codex#31967: GPT-5.6 Luna can resolve to a missing internal engine
- * for ChatGPT-OAuth originators). Noted models are walked past — with the
- * distinct `engine-unavailable` reason — until the session ends.
+ * (GPT-5.6 Luna can resolve to a missing internal engine for ChatGPT-OAuth
+ * originators). Noted models are walked past — with the distinct
+ * `engine-unavailable` reason — until the session ends.
  */
 export interface QuirkRegistry {
   noteEngineUnavailable(key: string): void;
@@ -166,8 +166,8 @@ export interface WalkResult {
 }
 
 /**
- * Effort-decay ladder (rule 3, docs/subagent-routing-v4.md). Efforts below the
- * ladder (off/minimal) are already cheaper than the floor and never touched.
+ * Effort-decay ladder. Efforts below the ladder (off/minimal) are already
+ * cheaper than the floor and never touched.
  */
 const EFFORT_DECAY: readonly EffortLevel[] = ["max", "xhigh", "high", "medium", "low"];
 
@@ -180,15 +180,8 @@ export function decayEffort(effort: EffortLevel, positions: number): EffortLevel
 
 /**
  * Walk primary → fallback chain, routing-policy aware: `openrouter-last`
- * (personal) defers every OpenRouter step until all sub providers are
- * exhausted — subs before money; `openrouter-direct` (work) keeps the given
- * order. Returns undefined when nothing is available.
- *
- * Effort-decay (rule 3): a chosen step that FELL below the walked
- * order's first position has its explicit effort dropped one ladder level per
- * position fallen (max→xhigh→high→medium→low, floor low) — fallback providers
- * absorb overflow, so don't compound their quota drain. A step with no
- * explicit effort is never given one; the input steps are never mutated.
+ * (personal) defers OpenRouter until subs are exhausted, `openrouter-direct`
+ * (work) keeps given order. A step that fell in the order decays one effort level (floor low).
  */
 export function walkFallback(
   steps: readonly FallbackStep[],

@@ -1,14 +1,13 @@
 /**
- * jardopi-netpeek/cdp — a minimal Chrome DevTools Protocol client over an
+ * jardopi-netpeek/cdp: a minimal Chrome DevTools Protocol client over an
  * injectable transport.
  *
  * CDP is JSON-RPC-shaped (`{id, method, params}` requests, `{id, result|error}`
  * responses, `{method, params}` events) carried over a WebSocket, where each
- * WebSocket message is exactly one complete JSON object — so, unlike MCP's
- * NDJSON or LSP's `Content-Length` framing, there is nothing to re-frame. All
- * I/O goes through the `CdpTransport` seam (mirroring `jardopi-mcp`'s
- * `McpTransport`), so tests drive the whole client with an in-memory fake and
- * no real browser. The one production transport, `createWebSocketTransport`,
+ * WebSocket message is exactly one complete JSON object, so there is nothing to
+ * re-frame. All I/O goes through the `CdpTransport` seam, so tests drive the
+ * whole client with an in-memory fake and no real browser. The one production
+ * transport, `createWebSocketTransport`,
  * wraps the host's global `WebSocket` (Node 22+); it is feature-detected so a
  * host without it degrades to a clear error instead of crashing (HAR import
  * still works without any browser).
@@ -77,7 +76,7 @@ export interface CdpClientOptions {
 /**
  * A CDP client bound to one target's WebSocket. Correlates requests to
  * responses by id and fans domain events out to registered listeners (the
- * capture buffer subscribes here). Mirrors `jardopi-mcp`'s `McpClient`.
+ * capture buffer subscribes here).
  */
 export class CdpClient {
   private readonly transport: CdpTransport;
@@ -153,7 +152,7 @@ export class CdpClient {
     try {
       message = JSON.parse(frame);
     } catch {
-      return; // non-JSON noise — drop it
+      return; // non-JSON noise, drop it
     }
     if (!isRecord(message)) return;
     const id = message["id"];
@@ -194,10 +193,9 @@ function isTarget(value: unknown): value is CdpTarget {
 }
 
 /**
- * List a browser's debuggable targets via its HTTP endpoint
- * (`http://<host>:<port>/json`). Uses the injected `fetch` so target discovery
- * is testable without a live browser. Throws on a non-OK response so `attach`
- * can turn a refused connection into a launch hint.
+ * Uses the injected `fetch` so target discovery is testable without a live
+ * browser. Throws on a non-OK response so `attach` can turn a refused
+ * connection into a launch hint.
  */
 export async function fetchTargets(base: string, fetchImpl: typeof fetch): Promise<CdpTarget[]> {
   const response = await fetchImpl(`${base}/json`);
@@ -237,11 +235,8 @@ function frameData(event: unknown): string | undefined {
 }
 
 /**
- * Production transport: one WebSocket to a CDP target's `webSocketDebuggerUrl`.
  * The host's global `WebSocket` is feature-detected (Node 22+); its absence
- * throws a clear, actionable error rather than a `ReferenceError`. Frames sent
- * before the socket opens are queued and flushed on open. Never used by tests
- * (they inject a fake) — it only has to stay type-clean and not crash the host.
+ * throws a clear, actionable error rather than a `ReferenceError`.
  */
 export function createWebSocketTransport(url: string): CdpTransport {
   const ctor = (globalThis as { WebSocket?: WebSocketCtor }).WebSocket;
@@ -272,7 +267,7 @@ export function createWebSocketTransport(url: string): CdpTransport {
   };
   socket.addEventListener("close", emitClose);
   // A socket error (refused, reset) must degrade to a disconnect, never an
-  // uncaught host crash — same discipline as jardopi-mcp's stdio transport.
+  // uncaught host crash.
   socket.addEventListener("error", emitClose);
 
   return {
@@ -293,7 +288,7 @@ export function createWebSocketTransport(url: string): CdpTransport {
       try {
         socket.close();
       } catch {
-        // already closing/closed — nothing to do
+        // already closing/closed, nothing to do
       }
     },
   };

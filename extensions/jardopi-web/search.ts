@@ -1,5 +1,5 @@
 /**
- * jardopi-web/search — key-free web search. Default backend scrapes the
+ * jardopi-web/search: key-free web search. Default backend scrapes the
  * DuckDuckGo HTML endpoint (no API key, no signup); an optional local SearXNG
  * instance is a config-selected alternative. No keyed providers exist here.
  */
@@ -41,7 +41,6 @@ function resolveDdgHref(href: string): string | undefined {
   return absolute;
 }
 
-/** Parse the DuckDuckGo HTML-endpoint markup into ranked results. */
 export function parseDdgHtml(html: string, limit: number): SearchItem[] {
   const anchorPattern = /<a\s[^>]*class="[^"]*result__a[^"]*"[^>]*>([\s\S]*?)<\/a>/g;
   const snippetPattern = /class="[^"]*result__snippet[^"]*"[^>]*>([\s\S]*?)<\/(?:a|div|span|td)>/g;
@@ -94,10 +93,9 @@ function asSearchItem(value: unknown): SearchItem | undefined {
 }
 
 /**
- * Optional local SearXNG backend (config-selected, still key-free). The base
- * URL is user-provided config pointing at their own instance — deliberately
- * NOT SSRF-guarded, since local instances are the normal case and the host
- * comes from the profile, never from the model.
+ * Optional local SearXNG backend (config-selected, still key-free). Deliberately
+ * NOT SSRF-guarded: the base URL is user-provided config from the profile,
+ * never from the model, and local instances are the normal case.
  */
 export async function searxngSearch(
   query: string,

@@ -34,33 +34,26 @@ import { resolve } from "node:path";
 const SEATBELT_SIGNATURE = `jardopi-seatbelt-v1-${randomBytes(8).toString("hex")}`;
 
 /**
- * True only when `command` was wrapped by THIS process — it carries our unique
- * signature. Deliberately not a bare `sandbox-exec` match: that would let a
- * model-forged `sandbox-exec -p '(allow default)' ...` be mistaken for an
- * already-sandboxed command and skipped, running under the model's own
- * permissive profile (permissions is no backstop — its normalizer does not
- * unwrap sandbox-exec). Requiring our signature means a forged wrapper is not
- * recognized, so enforce mode nests it inside our deny-default outer.
+ * True only when `command` carries our unique signature. Deliberately not a
+ * bare `sandbox-exec` match: that would let a model-forged permissive profile
+ * be mistaken for already-sandboxed and skipped instead of nested inside ours.
  */
 export function isSandboxWrapped(command: string): boolean {
   return command.includes(SEATBELT_SIGNATURE);
 }
 
-/** Single-quote a string for POSIX sh, escaping any embedded single quotes. */
 export function shellSingleQuote(value: string): string {
   return `'${value.replace(/'/g, "'\\''")}'`;
 }
 
-/** A path as a double-quoted seatbelt string literal (escapes `\` and `"`). */
 function seatbeltLiteral(path: string): string {
   return `"${path.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
 }
 
 /**
- * Canonical absolute form of a root for seatbelt subpath matching. macOS temp
- * paths are symlinks (`/tmp` -> `/private/tmp`, `/var/folders` under `/private`)
- * and seatbelt matches the REAL path, so resolve symlinks when the path exists;
- * fall back to a plain resolve for a not-yet-created trusted folder.
+ * Canonical absolute form of a root for seatbelt subpath matching. macOS
+ * temp paths are symlinks (`/tmp` -> `/private/tmp`) and seatbelt matches
+ * the real path, so resolve symlinks when the path exists.
  */
 export function canonicalRoot(path: string): string {
   const abs = resolve(path);
@@ -88,11 +81,8 @@ const ALWAYS_WRITABLE_DEVICES = [
 
 /**
  * Build the seatbelt profile: allow-by-default, deny all file writes, then
- * re-allow writes only under `writeRoots` (already canonicalized) and the device
- * nodes. Last match wins in seatbelt, so the trailing allows carve the roots back
- * out of the blanket write-deny. The first line is our signature as an SBPL
- * comment (`;` runs to end of line, so the profile is newline-joined — passed as
- * one `-p` argument, seatbelt parses the multi-line string fine).
+ * re-allow only `writeRoots` and the device nodes. Last match wins in
+ * seatbelt, so the trailing allows carve the roots back out of the write-deny.
  */
 export function buildSeatbeltProfile(writeRoots: readonly string[]): string {
   const rootAllows = writeRoots.map((root) => `(subpath ${seatbeltLiteral(root)})`);
@@ -113,10 +103,9 @@ export function buildSeatbeltProfile(writeRoots: readonly string[]): string {
 }
 
 /**
- * The write roots for a working directory: the (canonicalized) cwd, the OS temp
- * dirs, and any trusted folders. Temp dirs are included because build tools,
- * git, and package managers write there constantly; excluding them would make
- * `enforce` mode break ordinary work rather than contain it.
+ * The write roots for a working directory: cwd, OS temp dirs, and trusted
+ * folders. Temp dirs are included because build tools, git, and package
+ * managers write there constantly; excluding them would break ordinary work.
  */
 export function defaultWriteRoots(cwd: string, trustedFolders: readonly string[]): string[] {
   const tmp = process.env["TMPDIR"];
@@ -132,16 +121,11 @@ export function defaultWriteRoots(cwd: string, trustedFolders: readonly string[]
   return [...new Set(canonical)];
 }
 
-/** Wrap a command to run under seatbelt with an explicit set of write roots. */
 export function wrapCommandWithRoots(command: string, writeRoots: readonly string[]): string {
   const profile = buildSeatbeltProfile(writeRoots);
   return `sandbox-exec -p ${shellSingleQuote(profile)} /bin/sh -c ${shellSingleQuote(command)}`;
 }
 
-/**
- * Wrap a bash command so out-of-boundary file writes are denied by the kernel.
- * The boundary is cwd + the OS temp dirs + `trustedFolders`.
- */
 export function wrapWithSandbox(
   command: string,
   cwd: string,

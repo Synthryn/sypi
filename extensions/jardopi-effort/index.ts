@@ -1,19 +1,4 @@
-/**
- * jardopi-effort — the thinking-level (“effort”) domain.
- *
- * `/effort` (no args) opens a centered floating picker (`mountBoard`,
- * `height: "centered"`) over the undisturbed transcript: every thinking
- * level the current model supports, the CURRENT level
- * preselected and the profile DEFAULT marked `(default)`; Esc cancels.
- * `/effort <level>` is a fast-path direct set (with argument completions).
- * The chosen level applies via Pi's `setThinkingLevel` and is persisted per
- * active profile to `~/.pi/agent/jardopi/effort.json` (L3 — never a repo), then
- * re-applied on session start, after model switches (Pi re-clamps to the new
- * model), and on profile change. This is the successor to the `/effort` that
- * lived in jardopi-models; on first run it migrates any per-profile `effort`
- * found in the legacy `models.json` (one-time, best-effort). L2: no tool, one
- * command.
- */
+/** jardopi-effort — the thinking-level ("effort") domain. L2: no tool, one command. */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Type } from "typebox";
@@ -53,7 +38,6 @@ export const THINKING_LEVELS = [
   "max",
 ] as const satisfies readonly ThinkingLevel[];
 
-/** One-line description per level, shown as the picker's secondary column. */
 export const LEVEL_DESCRIPTIONS: Record<ThinkingLevel, string> = {
   off: "No extended thinking (fastest)",
   minimal: "Minimal reasoning",
@@ -87,7 +71,6 @@ function modelsStatePath(): string {
 /** A non-array object; per-entry level validation happens in `toEffortMap`. */
 const EFFORT_FILE_SCHEMA = Type.Record(Type.String(), Type.Unknown());
 
-/** Keep only the valid per-profile thinking levels from a raw effort.json object. */
 function toEffortMap(raw: Record<string, unknown>): Record<string, ThinkingLevel> {
   const out: Record<string, ThinkingLevel> = {};
   for (const [profile, level] of Object.entries(raw)) {
@@ -96,7 +79,6 @@ function toEffortMap(raw: Record<string, unknown>): Record<string, ThinkingLevel
   return out;
 }
 
-/** Whole effort file keyed by profile name ({} when missing/corrupt). */
 function readEffortFile(): Record<string, ThinkingLevel> {
   return toEffortMap(readJsonState(effortStatePath(), EFFORT_FILE_SCHEMA, {}));
 }
@@ -106,7 +88,6 @@ function writeEffortFile(map: Record<string, ThinkingLevel>): void {
   writeJsonState(effortStatePath(), map);
 }
 
-/** Read one profile's saved level (undefined when unset). */
 export function readStoredEffort(profile: string): ThinkingLevel | undefined {
   return readEffortFile()[profile];
 }
@@ -177,7 +158,7 @@ interface ModelCapabilities {
 
 /**
  * The levels the current model actually supports: everything for an unknown
- * model, only `off` for a non-reasoning model, and — for a reasoning model —
+ * model, only `off` for a non-reasoning model, and for a reasoning model,
  * all levels minus any the model's `thinkingLevelMap` marks unsupported (null).
  */
 export function supportedLevels(model: ModelCapabilities | undefined): ThinkingLevel[] {
@@ -193,15 +174,9 @@ export interface EffortMenu {
   /** Index of the current level in `items`, or -1 when it is not shown. */
   activeIndex: number;
   current: ThinkingLevel;
-  /** The profile's saved level, or undefined when unset. */
   default: ThinkingLevel | undefined;
 }
 
-/**
- * Build the picker rows: value = level, label marks the profile default with
- * `(default)`; description is the level's one-liner. `activeIndex` points at the
- * current level so the overlay preselects it.
- */
 export function buildEffortMenu(
   current: ThinkingLevel,
   defaultLevel: ThinkingLevel | undefined,
@@ -215,11 +190,7 @@ export function buildEffortMenu(
   return { items, activeIndex: supported.indexOf(current), current, default: defaultLevel };
 }
 
-/**
- * Wire a `SelectList` overlay component: the current row preselected, `onSelect`
- * resolves with the chosen level, `onCancel` (Esc) resolves undefined.
- * `listTheme` is injected so tests can drive it without an initialized theme.
- */
+/** `listTheme` is injected so tests can drive the picker without an initialized theme. */
 export function createEffortPicker(
   items: SelectItem[],
   activeIndex: number,
@@ -249,7 +220,6 @@ function applyEffort(
   ctx.ui.notify(`effort: ${level} (saved to profile ${profile})`, "info");
 }
 
-/** Read the active profile's effective level and apply it (no-op when unset). */
 function applyStoredEffort(pi: ExtensionAPI, cwd: string | undefined): void {
   const level = effortFor(activeProfile(cwd));
   if (level !== undefined) pi.setThinkingLevel(level);
@@ -259,7 +229,7 @@ export default function (pi: ExtensionAPI): void {
   // One-time carry-over from the retired jardopi-models /effort.
   migrateFromModelsJson();
 
-  // The cwd last seen from a real context — lets the profile-change listener
+  // The cwd last seen from a real context, so the profile-change listener can
   // honor a project-pinned profile, where switching the global one is a no-op.
   let lastCwd: string | undefined;
 

@@ -1,15 +1,10 @@
 /**
- * jardopi-cacheaudit/audit — the prefix audit engine (pure, host-free).
+ * The prefix audit engine (pure, host-free).
  *
- * `auditPrefix` folds the volatile-pattern detectors over an assembled prefix —
- * the system prompt, the tool definitions, and the leading (non-tail) messages —
- * and returns findings, each tagged with the region it sits in and a
- * recommendation to move it to the tail (or, for the two structural risks, to
- * canonicalize). The system prompt and tool block are the DEEPEST cache region,
- * so a volatile byte there is the worst: it voids every breakpoint after it.
- *
- * The tail (the live user turn) is excluded by the caller — volatile content in
- * the turn being sent uncached anyway is expected and not a finding.
+ * The system prompt and tool block are the DEEPEST cache region, so a volatile
+ * byte there is the worst: it voids every breakpoint after it. The tail (the
+ * live user turn) is excluded by the caller; volatile content in the turn being
+ * sent uncached anyway is expected and not a finding.
  *
  * The input shapes are deliberately Pi-agnostic (`ToolLike`, `MessageLike`) so
  * the engine unit-tests with plain objects; `index.ts` adapts Pi's `ToolInfo`
@@ -104,7 +99,6 @@ function recommendationFor(kind: FindingKind, region: Region): string {
   return `Move this out of ${describeRegion(region)} into the live turn tail (a late system-reminder or the current user message), where re-sending it costs nothing.`;
 }
 
-/** Scan one text region and turn each hit into a finding. */
 function findingsForText(text: string, region: Region): Finding[] {
   return scanText(text).map((hit) => ({
     kind: hit.kind,
@@ -115,19 +109,15 @@ function findingsForText(text: string, region: Region): Finding[] {
   }));
 }
 
-/** Flatten a tool's model-visible strings (description + guidelines) for scanning. */
 function toolText(tool: ToolLike): string {
   return [tool.description, ...tool.guidelines].filter((part) => part !== "").join("\n");
 }
 
-/**
- * Audit an assembled stable prefix. Findings are returned worst-first; the
- * report is `clean` (via `isClean`) only when the array is empty.
- */
+/** Findings are returned worst-first (see the `SEVERITY_RANK` sort below). */
 export function auditPrefix(input: AuditInput): AuditReport {
   const findings: Finding[] = [];
 
-  // System prompt — the deepest, most-reused region.
+  // System prompt: the deepest, most-reused region.
   findings.push(...findingsForText(input.systemPrompt, { kind: "system", label: "system prompt" }));
 
   // Tool block: a non-canonical ORDER risks a reorder-induced miss; each tool's
@@ -181,7 +171,6 @@ export function auditPrefix(input: AuditInput): AuditReport {
   };
 }
 
-/** No volatile content found in the stable prefix. */
 export function isClean(report: AuditReport): boolean {
   return report.findings.length === 0;
 }
@@ -191,7 +180,6 @@ export function hasHighPrefixVolatility(report: AuditReport): boolean {
   return report.findings.some((finding) => finding.severity === "high");
 }
 
-/** Count findings by severity. */
 export function severityCounts(report: AuditReport): Record<Severity, number> {
   const counts: Record<Severity, number> = { high: 0, medium: 0, advisory: 0 };
   for (const finding of report.findings) counts[finding.severity] += 1;

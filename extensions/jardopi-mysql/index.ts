@@ -371,10 +371,8 @@ const CONNECTION_BOARD_LEGEND = "↑↓ move · enter select · q/esc back";
 const SCHEMA_BOARD_LEGEND = "↑↓ move · enter pick · q/esc cancel";
 
 /**
- * Mount a mysql picker as a centered floating card. `c` is the real
- * `ExtensionContext` at runtime (the `/mysql` handler narrows it to
- * {@link CommandCtx} for the security surface); `mountBoard` needs the full `ui`
- * type, which the narrow view does not carry — hence the checked double cast.
+ * `c` is the real `ExtensionContext` at runtime, narrowed to {@link CommandCtx}
+ * for the security surface; `mountBoard` needs the full `ui` type, hence the cast.
  */
 function centeredBoard<T>(
   c: CommandCtx,
@@ -422,11 +420,8 @@ export function keyDirLabel(keyDir: string | undefined): string {
 }
 
 /**
- * Top-level board rows: one per connection (label = {@link connectionLabel}),
- * then `ADD`, `IMPORT`, the SSH-key-directory setting, `PROD_TABLES` (only when
- * a prod connection exists), `LOCK_ALL` (only while a grant is active), and the
- * exit row — the same conditions the native menu applied
- * (`entries.some(env==="prod")`, `grants.active()`).
+ * `PROD_TABLES` and `LOCK_ALL` rows appear only under the same conditions the
+ * native menu applied (a prod connection exists; a grant is active).
  */
 export function mainBoardRows(
   connections: readonly { readonly value: string; readonly label: string }[],
@@ -545,11 +540,8 @@ export function createConnectionBoard(
 }
 
 /**
- * The default-schema picker board: a `SelectList` of database names whose Enter
- * resolves the chosen value (a schema name or {@link SCHEMA_NONE}) and whose Esc
- * resolves `undefined`. The title rides the centered frame's top rule, so the
- * list stands bare — same shape as {@link createConnectionBoard}, rows carrying
- * plain string values.
+ * The title rides the centered frame's top rule, so the list stands bare,
+ * same shape as {@link createConnectionBoard}.
  */
 export function createSchemaBoard(
   values: readonly string[],
@@ -708,15 +700,9 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
   }
 
   /**
-   * Run gated SQL.
-   *
    * `policyOverride` exists for exactly one caller: `op:'schema'` on prod, which
-   * has already checked its table against the allowlist by hand and then builds
-   * the SQL itself from a validated identifier. Without it, the gate's
-   * "DESCRIBE cannot be table-checked on prod" rule — which is correct for
-   * agent-supplied SQL — would refuse our own already-checked query.
-   *
-   * It must NEVER be passed for SQL that originated from the model.
+   * has already checked its table by hand. It must NEVER be passed for SQL
+   * that originated from the model.
    */
   async function runGated(
     name: string,
@@ -769,13 +755,8 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
   }
 
   /**
-   * Cost-budget pre-flight, shared by `op:query` and `op:explainAnalyze`
-   * (both execute the SELECT). Opt-in via config `costBudgetRows`: run a cheap
-   * `EXPLAIN` and return a refusal message when the estimated rows examined — the
-   * PRODUCT of the per-step estimates, so a runaway nested-loop join is caught —
-   * exceeds the budget, else `undefined`. A disabled budget or a failed EXPLAIN
-   * both return `undefined` — the real query then runs unchanged, so this can
-   * only ever refuse, never mask a query's own error behind an EXPLAIN failure.
+   * A disabled budget or a failed EXPLAIN both return `undefined`, so this
+   * can only ever refuse, never mask a query's own error behind an EXPLAIN failure.
    */
   async function costPreflight(
     prepared: {
@@ -808,16 +789,9 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
   }
 
   /**
-   * Run EXPLAIN / EXPLAIN ANALYZE for a SELECT and render a legible cost tree
-   *. The inner SQL passes the full read-only gate first — EXPLAIN ANALYZE
-   * executes it, and even a plain EXPLAIN must not reach a non-allowlisted table,
-   * so nothing is relaxed here. Only a single SELECT is planned: the gate also
-   * permits SHOW/DESCRIBE/EXPLAIN, none of which yield a meaningful plan tree.
-   *
-   * `op:explainAnalyze` EXECUTES the SELECT, so it runs the same cost-budget
-   * pre-flight as `op:query` (a runaway plan must be caught before ANALYZE runs
-   * it), honouring `acceptCost`. Plain `op:explain` (FORMAT=TREE) does not
-   * execute the query, so it is never budgeted.
+   * The inner SQL passes the full read-only gate first, since EXPLAIN ANALYZE
+   * executes it, so nothing is relaxed here. `op:explainAnalyze` runs the same
+   * cost-budget pre-flight as `op:query`; plain `op:explain` is never budgeted.
    */
   async function runExplain(
     name: string,
@@ -900,11 +874,9 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
   }
 
   /**
-   * Pick (or clear) a connection's default schema by choosing from SHOW
-   * DATABASES in an anchored Convention-A board. Persists the choice: a
-   * real name becomes the connection's `schema`; {@link SCHEMA_NONE} records a
-   * deliberate schema-less connection so first-use stops asking; Esc changes
-   * nothing, leaving it to be offered again next time.
+   * Persists the choice: a real name becomes the connection's `schema`;
+   * {@link SCHEMA_NONE} records a deliberate schema-less choice so first-use
+   * stops asking; Esc leaves it to be offered again next time.
    */
   async function schemaPickerFlow(c: CommandCtx, name: string): Promise<void> {
     const found = await discoverDatabases(name);
@@ -938,10 +910,8 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
   }
 
   /**
-   * First-use hook: when a human uses a schema-less connection that has
-   * not been pinned schema-less, offer the default-schema picker before the op
-   * runs (the op re-reads config, so a pick takes effect immediately). dev/test
-   * only — prod never enumerates databases — and only with an interactive UI.
+   * dev/test only: prod never enumerates databases, and only with an
+   * interactive UI.
    */
   async function maybePromptDefaultSchema(c: CommandCtx, name: string): Promise<void> {
     if (!c.hasUI) return;
@@ -984,7 +954,7 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
             "explain: estimated cost tree for a SELECT. explainAnalyze: run the SELECT and show actual-vs-estimated rows.",
         },
       ),
-      conn: Type.Optional(Type.String({ description: "Connection name, e.g. 'dev-cdphp'." })),
+      conn: Type.Optional(Type.String({ description: "Connection name, e.g. 'dev-acme'." })),
       table: Type.Optional(
         Type.String({ description: "Table name for op:'schema'. Omit to list tables." }),
       ),
@@ -1333,7 +1303,7 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
     if (envChoice === undefined || envChoice === CANCEL) return;
     const env: Env = envChoice === ENV_DEV ? "dev" : envChoice === ENV_TEST ? "test" : "prod";
 
-    const org = await c.ui.input(`Organisation (name becomes "${env}-<org>")`, "cdphp");
+    const org = await c.ui.input(`Organisation (name becomes "${env}-<org>")`, "acme");
     if (org === undefined || org.trim() === "") return c.ui.notify("Cancelled.", "info");
     const name = `${env}-${org.trim()}`;
     if (getConnection(config, name) !== undefined) {
@@ -1452,11 +1422,8 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
   }
 
   /**
-   * Bulk-import connections from a MySQL Workbench `connections.xml` or pasted
-   * JDBC/AWS key-value text. The merge is previewed (pure) so the confirm shows
-   * exactly what will be added and skipped; only on confirm is the config
-   * written. Passwords found in a JDBC source go straight to the credential
-   * store — never to disk — mirroring the add wizard.
+   * The merge is previewed (pure) so the confirm shows exactly what will be
+   * added and skipped; only on confirm is the config written.
    */
   async function importFlow(c: CommandCtx, config: Config): Promise<void> {
     const source = await c.ui.select("Import connections from?", [IMPORT_XML, IMPORT_KV, CANCEL]);
@@ -1580,11 +1547,8 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
   }
 
   /**
-   * Run one runner-backed board action behind a cancel row: a single-row
-   * anchored SelectList (Convention A) whose Enter/Esc aborts the in-flight
-   * query — the signal destroys the mysql2 connection (and SSH tunnel), so
-   * cancel kills the work immediately instead of waiting out a timeout.
-   * Headless contexts run the flow directly with no board.
+   * The cancel row's signal destroys the mysql2 connection (and SSH tunnel),
+   * so cancel kills the work immediately instead of waiting out a timeout.
    */
   async function cancellableFlow<T>(
     c: CommandCtx,

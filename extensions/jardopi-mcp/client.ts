@@ -160,12 +160,10 @@ export class McpClient {
     this.notify("notifications/initialized", {});
   }
 
-  /** List the tools the server exposes. */
   async listTools(): Promise<McpToolDefinition[]> {
     return extractTools(await this.request("tools/list", {}));
   }
 
-  /** Invoke a tool by name with the given arguments. */
   async callTool(name: string, args: unknown): Promise<McpToolCallResult> {
     return extractCallResult(await this.request("tools/call", { name, arguments: args ?? {} }));
   }
@@ -233,8 +231,7 @@ export class McpClient {
 
 /**
  * Production transport: spawn an MCP server subprocess and pipe JSON-RPC over
- * its stdin/stdout. Never used by tests (they inject a fake); it only needs to
- * stay type-clean. A spawn failure surfaces as an `onClose` so the client
+ * its stdin/stdout. A spawn failure surfaces as an `onClose` so the client
  * rejects its pending handshake instead of hanging.
  */
 export function spawnStdioTransport(config: SpawnConfig): McpTransport {
@@ -392,12 +389,9 @@ export function parseSseData(text: string): string[] {
 }
 
 /**
- * MCP streamable-http transport: each JSON-RPC frame is one HTTP POST to the
- * MCP endpoint (`Accept: application/json, text/event-stream`). A `application/
- * json` reply is one JSON-RPC message; a `text/event-stream` reply is parsed
- * back into JSON-RPC frames. An `Mcp-Session-Id` issued by the server is echoed
- * on later requests. The bearer is read fresh per request (rotation-safe). This
- * is transport-agnostic — it hardcodes no particular server.
+ * MCP streamable-http transport: each JSON-RPC frame is one HTTP POST, parsed
+ * back from a JSON or `text/event-stream` reply into JSON-RPC frames. Session
+ * id and bearer are both read/echoed fresh per request (rotation-safe).
  */
 export function createHttpTransport(config: HttpTransportConfig): McpTransport {
   const fetchImpl = config.fetchImpl ?? fetch;
@@ -417,10 +411,9 @@ export function createHttpTransport(config: HttpTransportConfig): McpTransport {
       "MCP-Protocol-Version": PROTOCOL_VERSION,
       ...config.headers,
     };
-    // Prefer an audience-bound bearer, presented only to its bound
-    // resource (RFC 8707). A configured `getBoundToken` fully owns auth — we do
-    // NOT fall back to the unbound `getToken` on a mismatch, or the binding would
-    // be pointless. Without `getBoundToken`, the legacy unbound path stands.
+    // Prefer an audience-bound bearer (RFC 8707). A configured `getBoundToken`
+    // fully owns auth, with no fallback to unbound `getToken` on a mismatch
+    // (the binding would be pointless); without it, the legacy path stands.
     if (config.getBoundToken !== undefined) {
       // The `?? config.url` fallback is path-preserving and thus strict: an
       // origin-audienced token is withheld (401) unless `resource` is set to the

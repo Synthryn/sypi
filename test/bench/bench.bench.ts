@@ -11,7 +11,7 @@
  * part of `npm run check`.
  */
 import { afterAll, expect, test } from "vitest";
-import { killAllSessions } from "../e2e/user/fixtures.ts";
+import { killAllSessions } from "./harness/fixtures.ts";
 import { argsFromEnv, render, runBench } from "./run.ts";
 
 afterAll(async () => {

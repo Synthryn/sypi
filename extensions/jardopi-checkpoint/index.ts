@@ -110,7 +110,7 @@ interface CheckpointRow {
   labels: string[];
 }
 
-/** Parse one `%h\t%s\t%D` log line, pulling jj-style bookmark names out of the ref decorations. */
+/** Parse one `%h\t%s\t%D` log line, pulling bookmark (tag) names out of the ref decorations. */
 export function parseCheckpointRow(line: string): CheckpointRow {
   const [shortid = "", subject = "", refs = ""] = line.split("\t");
   const labels = refs
@@ -138,7 +138,7 @@ const parameters = Type.Object({
   label: Type.Optional(
     Type.String({
       description:
-        "op:snapshot — attach a movable named bookmark (jj-style) to the snapshot, " +
+        "op:snapshot — attach a movable named bookmark to the snapshot, " +
         "navigable later as op:restore ref:<label>",
     }),
   ),
@@ -158,10 +158,9 @@ interface ReviewRefs {
 }
 
 /**
- * Parse `<base> against <compare>` into ref names. Either side may be omitted:
- * `""` → both default, `"main"` → base only, `"main against feat"` → both,
- * `"against feat"` → compare only, `"main against"` → base only. The `against`
- * keyword is matched case-insensitively as a standalone token.
+ * Parse `<base> against <compare>` into ref names. Either side may be omitted
+ * (`"main"` → base only, `"against feat"` → compare only); `against` is
+ * matched case-insensitively as a standalone token.
  */
 export function parseReviewArgs(raw: string): ReviewRefs {
   const trimmed = raw.trim();
@@ -186,7 +185,6 @@ interface DiffSection {
   lines: string[];
 }
 
-/** Split a unified diff into per-file sections on `diff --git` boundaries. */
 function splitDiffSections(diff: string): DiffSection[] {
   const sections: DiffSection[] = [];
   let current: DiffSection | undefined;
@@ -202,12 +200,9 @@ function splitDiffSections(diff: string): DiffSection[] {
 }
 
 /**
- * Fit a diff into DIFF_LINE_BUDGET lines by splitting it per file and
- * water-filling the budget smallest-file-first: small files stay whole, large
- * ones split what remains evenly and end with a per-file fetch hint. Every
- * file always appears (at least its diff header) — nothing is silently
- * dropped, so with many files the output may overrun the budget by the header
- * floor. Output preserves the original file order.
+ * Fit a diff into DIFF_LINE_BUDGET lines, water-filling smallest-file-first:
+ * small files stay whole, large ones truncate with a per-file fetch hint.
+ * Every file's header always survives, even if that overruns the budget.
  */
 export function budgetDiff(diff: string, base: string, compare: string): string {
   if (diff.split("\n").length <= DIFF_LINE_BUDGET) return diff;
@@ -255,11 +250,9 @@ export function buildReviewRequest(base: string, compare: string, diff: string):
 }
 
 /**
- * Register `/review` — a READ-ONLY three-dot branch diff (`git diff
- * <base>...<compare>`, the merge-base "PR view" of what `compare` adds over
- * `base`). Every git call here is read-only; nothing touches the repo,
- * working tree, or index. Defaults: compare = current branch, base = the repo
- * default branch (origin/HEAD, else local main/master).
+ * Register `/review` — a READ-ONLY three-dot branch diff (merge-base "PR
+ * view" of what `compare` adds over `base`). Defaults: compare = current
+ * branch, base = the repo default branch (origin/HEAD, else main/master).
  */
 export function registerReviewCommands(pi: ExtensionAPI): void {
   const projectGit = (cwd: string, args: string[]): Promise<ExecResult> =>
@@ -506,7 +499,7 @@ export default function jardopiCheckpoint(pi: ExtensionAPI): void {
     return head.code === 0 && head.stdout.trim() !== "" ? head.stdout.trim() : undefined;
   };
 
-  /** Point a movable named bookmark (git tag) at a commit; `-f` moves an existing one (jj-style). */
+  /** Point a movable named bookmark (git tag) at a commit; `-f` moves an existing one. */
   const applyLabel = (ctx: ExtensionContext, label: string, commit: string): Promise<void> =>
     serialize(async (): Promise<void> => {
       const shadow = await ensureShadow(ctx.cwd);

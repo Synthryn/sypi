@@ -1,7 +1,7 @@
 /**
- * jardopi-notify — a native desktop banner when a long turn finishes.
+ * jardopi-notify: a native desktop banner when a long turn finishes.
  *
- * You tab away during a long run — a build, a test sweep, a night batch — and
+ * You tab away during a long run (a build, a test sweep, a night batch) and
  * want a ping when control comes back. This wires two Pi hook seams:
  *   - `turn_start` records when the turn began (an injected clock),
  *   - `turn_end` measures the elapsed time and, only past the profile's
@@ -12,12 +12,12 @@
  * `pi.exec` with an argv array (never a shell string): macOS `terminal-notifier`
  * (falling back to `osascript`), Linux `notify-send`, Windows a PowerShell WinRT
  * toast. Inside tmux the macOS banner wires click-to-focus back to the pane. A
- * missing tool degrades to the next candidate and, failing all, stays silent —
+ * missing tool degrades to the next candidate and, failing all, stays silent,
  * a notification never errors the turn. An OPTIONAL ntfy phone-push (a single
  * HTTPS POST) rides along only when the profile turns it on; the default is a
  * local banner and nothing else.
  *
- * No LLM, no model-facing tool, no new command — every switch is a profile
+ * No LLM, no model-facing tool, no new command: every switch is a profile
  * setting. L1: imports only jardopi-core. L3: no state outside `~/.pi` (config
  * lives in the profile; turn timings are in-memory, per session).
  */
@@ -66,12 +66,8 @@ export interface NotifyDeps {
 }
 
 /**
- * Resolve the ntfy bearer token for a push, keyring-first. The keyring is
- * the source of truth; a legacy plaintext `notify.ntfy.token` still in the profile
- * is migrated into the keyring once (then stripped from the profile) and used. A
- * store the keyring cannot write leaves the profile copy in place and yields
- * undefined — the caller skips the push. Never throws (the store swallows read
- * errors; a write error is caught here).
+ * Keyring-first. A legacy plaintext token still in the profile is migrated
+ * into the keyring once, then stripped from the profile. Never throws.
  */
 async function resolveNtfyToken(store: TokenStore, cwd: string): Promise<string | undefined> {
   const existing = await store.get();
@@ -81,7 +77,7 @@ async function resolveNtfyToken(store: TokenStore, cwd: string): Promise<string 
   try {
     await store.set(legacy);
   } catch {
-    // Keyring unwritable (headless/locked) — keep the profile's copy for a later
+    // Keyring unwritable (headless/locked); keep the profile's copy for a later
     // interactive session and skip the push this turn without erroring.
     return undefined;
   }
@@ -92,7 +88,7 @@ async function resolveNtfyToken(store: TokenStore, cwd: string): Promise<string 
 /** Wall-clock ceiling for a banner command; a stuck notifier never holds a turn. */
 const EXEC_TIMEOUT_MS = 5000;
 
-/** Assemble the short, sanitized banner for a finished turn — never model output. */
+/** Assemble the short, sanitized banner for a finished turn; never model output. */
 export function buildNotification(
   cwd: string,
   elapsedMs: number,
@@ -119,7 +115,7 @@ async function deliverLocal(
       const result = await exec(candidate.command, candidate.args, { timeout: EXEC_TIMEOUT_MS });
       if (result.code === 0) return;
     } catch {
-      // Binary not spawnable (e.g. terminal-notifier not installed) — try the next.
+      // Binary not spawnable (e.g. terminal-notifier not installed); try the next.
     }
   }
 }
@@ -146,7 +142,7 @@ export function registerNotify(pi: ExtensionAPI, deps: NotifyDeps = {}): void {
   /** turnIndex -> start time (ms). Deleted on the matching turn_end. */
   const startedAt = new Map<number, number>();
 
-  /** ntfy is enabled but no token is stored — warn once per session, then stay quiet. */
+  /** ntfy is enabled but no token is stored: warn once per session, then stay quiet. */
   let warnedMissingToken = false;
 
   pi.on("turn_start", (event) => {
@@ -156,15 +152,15 @@ export function registerNotify(pi: ExtensionAPI, deps: NotifyDeps = {}): void {
   pi.on("turn_end", async (event, ctx) => {
     const startMs = startedAt.get(event.turnIndex);
     startedAt.delete(event.turnIndex);
-    // Only the interactive session notifies — never a headless subagent.
+    // Only the interactive session notifies; never a headless subagent.
     if (!ctx.hasUI) return;
-    if (startMs === undefined) return; // no paired turn_start — cannot measure.
+    if (startMs === undefined) return; // no paired turn_start, cannot measure.
 
     // A mistyped profile key falls back to its default AND warns the user once.
     const config = readConfig(ctx.cwd, (message) => ctx.ui.notify(message, "warning"));
     if (!config.enabled) return;
     const elapsedMs = now() - startMs;
-    if (elapsedMs < config.minSeconds * 1000) return; // short turn — stay silent.
+    if (elapsedMs < config.minSeconds * 1000) return; // short turn, stay silent.
 
     const notification = buildNotification(ctx.cwd, elapsedMs, env);
     try {

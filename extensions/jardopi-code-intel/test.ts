@@ -648,10 +648,8 @@ describe("code-intel spawn failure (real SpawnBackend)", () => {
 });
 
 /**
- * A scripted server whose transport records inbound methods and can be crashed:
- * `crash(err)` fires the transport's fatal-error handler (as a real server exit
- * would), after which `send` is a no-op — exactly the dead-client state that
- * must be evicted so the next op re-spawns instead of hanging on the corpse.
+ * A scripted server whose transport records inbound methods and can be
+ * crashed: `crash(err)` fires the fatal-error handler, leaving `send` a no-op.
  */
 function crashableServer(): {
   transport: Transport;

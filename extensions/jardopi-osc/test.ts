@@ -1,5 +1,5 @@
 /**
- * jardopi-osc tests — the pure pieces (escape builders, capability detection,
+ * jardopi-osc tests: the pure pieces (escape builders, capability detection,
  * profile config, citation linkify) and the event wiring (per-capability
  * registration, the interactive gate, per-event profile toggles, exit status).
  */

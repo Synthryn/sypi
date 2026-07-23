@@ -1,9 +1,9 @@
 /**
- * jardopi-netpeek/har — parse a Chrome DevTools "Export HAR" file into the same
+ * jardopi-netpeek/har: parse a Chrome DevTools "Export HAR" file into the same
  * `NetworkEntry` shape live capture produces, so `list` / `get` / `curl` work
  * identically on imported traffic. This is the fallback for locked-down work
  * browsers where the `--remote-debugging-port` flag is blocked: the user
- * exports a HAR from the Network panel and points netpeek at it — no live
+ * exports a HAR from the Network panel and points netpeek at it; no live
  * connection, no debug port.
  *
  * HAR is a well-specified JSON envelope (`log.entries[]`, each with `request`
@@ -23,7 +23,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
 
-/** HAR headers are `[{name, value}]` arrays (vs CDP's object) — flatten them. */
+/** HAR headers are `[{name, value}]` arrays (vs CDP's object); flatten them. */
 function headerArrayToMap(value: unknown): Record<string, string> {
   const out: Record<string, string> = {};
   if (!Array.isArray(value)) return out;

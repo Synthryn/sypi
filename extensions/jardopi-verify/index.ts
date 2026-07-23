@@ -1,19 +1,19 @@
 /**
- * jardopi-verify — outcome-grounded verification.
+ * jardopi-verify: outcome-grounded verification.
  *
- * Five deterministic, no-LLM mechanisms wired onto two hook seams — a
- * `tool_result` middleware and a `turn_end` listener — plus the session ledger
+ * Five deterministic, no-LLM mechanisms wired onto two hook seams (a
+ * `tool_result` middleware and a `turn_end` listener) plus the session ledger
  * they share:
  *
  *   1. Green-lie tripwire: the model asserts success while the last
  *      verification command exited nonzero → block the turn (force a corrective
  *      turn). Needs only the last exit code.
  *   2. Verification receipt: on a done-claim, emit a compact
- *      commands+exit-codes+files-changed receipt assembled from the ledger —
+ *      commands+exit-codes+files-changed receipt assembled from the ledger,
  *      proof, not prose.
  *   3. Outcome-grounded done-gate: a done-claim that FOLLOWS unverified
  *      edits re-runs the discovered gate (core `discoverGate`) synchronously and
- *      blocks on failure — but never re-runs on a claim with nothing pending.
+ *      blocks on failure, but never re-runs on a claim with nothing pending.
  *   4. Diagnostics-on-edit: after an edit applies, run diagnostics on the
  *      touched file and append only the NEW errors, rendered with the enclosing
  *      function and the bad line marked. A baseline seeded when the file is opened
@@ -22,21 +22,21 @@
  *      Fail-closed with no diagnostics source; profile-gated (off by default;
  *      TS/JS files only).
  *   5. Test-on-nonzero: after edits with no claim, run the discovered
- *      gate synchronously+bounded and inject output ONLY on failure — the fired
+ *      gate synchronously+bounded and inject output ONLY on failure; the fired
  *      command is explicit, so the agent never polls a process.
  *   6. Citation-validity: once edits have landed, scan the model's own
  *      message for `file:line` citations and flag the ones that no longer point
  *      at a real line (file missing, or line past EOF). Zero-LLM, bounded, a soft
- *      nudge — never a block.
+ *      nudge, never a block.
  *
  * On a red gate (mechanisms 3 and 5) the failure carries a compact incident
  * brief (see `brief.ts`): the failing output, a `git diff --stat` summary
- * of what changed since the last green, and pointers to those files — never the
+ * of what changed since the last green, and pointers to those files, never the
  * raw diff, and hard-clamped to a char budget.
  *
  * All injections are rate-limited and honor a night "don't-nag" window (soft
- * nudges only — the tripwire and done-gate guard correctness and still fire).
- * L1: imports only jardopi-core. L2: registers no model-facing tool. L3: no
+ * nudges only; the tripwire and done-gate guard correctness and still fire).
+ * It imports only jardopi-core, registers no model-facing tool, and keeps no
  * state outside `~/.pi`; the ledger is in-memory, per session.
  */
 import { readFileSync } from "node:fs";
@@ -59,7 +59,6 @@ import { type CommandKind, commandKind, VerifyLedger } from "./ledger.ts";
 import { isNight, RateLimiter } from "./nag.ts";
 import { buildReceipt } from "./receipt.ts";
 
-/** Session-entry customTypes (L1 contract — stable, namespaced). */
 const TRIPWIRE_TYPE = "jardopi.verify.tripwire";
 const DONE_GATE_TYPE = "jardopi.verify.donegate";
 const TEST_TYPE = "jardopi.verify.test";
@@ -67,7 +66,6 @@ const RECEIPT_TYPE = "jardopi.verify.receipt";
 const CITATION_TYPE = "jardopi.verify.citation";
 const TOOLING_TYPE = "jardopi.verify.tooling";
 
-/** Runs a command bounded by a timeout, returning its exit code and combined output. */
 export type CommandRunner = (
   command: string,
   args: string[],
@@ -87,34 +85,29 @@ export interface VerifyDeps {
   runCommand?: CommandRunner;
   diagnostics?: DiagnosticsProvider;
   gitStat?: GitStatProvider;
-  /** Probe a file's existence + line count for citation validity. */
   probeFile?: FileProbe;
   readConfig?: (cwd: string) => VerifyConfig;
-  /** Current time in ms (rate limiter + night window). */
   now?: () => number;
 }
 
 /** Wall-clock ceiling for the read-only `git diff --stat` behind an incident brief. */
 const GIT_STAT_TIMEOUT_MS = 10_000;
 
-/** Result of running the discovered gate once. */
 interface GateRun {
   commands: Array<{ label: string; exitCode: number; kind: CommandKind }>;
   exitCode: number;
   findings: Finding[];
   output: string;
-  /** A gate command could not be spawned (exit 127) — tooling absent, never a red gate. */
+  /** A gate command could not be spawned (exit 127): tooling absent, never a red gate. */
   toolingAbsent: boolean;
 }
 
 const TS_LIKE = /\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs)$/;
 
-/** Resolve a possibly-relative tool path against cwd. */
 function absPath(file: string, cwd: string): string {
   return isAbsolute(file) ? file : join(cwd, file);
 }
 
-/** Read a bash tool-result's exit code, or `null` when unavailable. */
 function bashExitCode(details: unknown): number | null {
   if (typeof details !== "object" || details === null) return null;
   const code = (details as { exitCode?: unknown }).exitCode;
@@ -150,13 +143,12 @@ function changedFiles(
   return [];
 }
 
-/** Trim `output` to a tail of at most `max` chars, prefixing an ellipsis when cut. */
 function tail(output: string, max: number): string {
   const trimmed = output.trim();
   return trimmed.length <= max ? trimmed : `…\n${trimmed.slice(trimmed.length - max)}`;
 }
 
-/** Soft note for a gate command that could not be spawned — never a block. */
+/** Soft note for a gate command that could not be spawned; never a block. */
 function toolingNote(run: GateRun): string {
   const label = run.commands.at(-1)?.label ?? "the gate command";
   return `verify: \`${label}\` could not be spawned (exit 127) — tooling absent, gate skipped. Not a gate failure; install the tool (or fix PATH) to re-enable verification.`;
@@ -195,14 +187,14 @@ export function registerVerify(pi: ExtensionAPI, deps: VerifyDeps = {}): void {
         const result = await pi.exec(command, args, { cwd, timeout: timeoutMs });
         return { exitCode: result.code, output: `${result.stdout}\n${result.stderr}`.trim() };
       } catch (error) {
-        // pi.exec rejects when the binary can't be spawned — surface as 127.
+        // pi.exec rejects when the binary can't be spawned; surface as 127.
         return { exitCode: 127, output: error instanceof Error ? error.message : String(error) };
       }
     });
 
   // Default diagnostics: run the discovered typecheck gate on a TS/JS file and
   // keep the findings for that file. Returns undefined (fail-closed) for non-TS
-  // files or a repo with no typecheck gate — the "no LSP" case.
+  // files or a repo with no typecheck gate: the "no LSP" case.
   const diagnostics: DiagnosticsProvider =
     deps.diagnostics ??
     (async (file, cwd) => {
@@ -220,9 +212,8 @@ export function registerVerify(pi: ExtensionAPI, deps: VerifyDeps = {}): void {
     });
 
   // Default churn summary: a READ-ONLY `git diff --stat` scoped to the changed
-  // files (vs HEAD). `--stat` only ever emits per-file churn counts, never the
-  // raw diff. Any failure — not a repo, no HEAD, git absent — yields "" and the
-  // brief falls back to bare file pointers. Never mutates the project repo (L3).
+  // files. Any failure (not a repo, no HEAD, git absent) yields "" and the
+  // brief falls back to bare file pointers.
   const gitStat: GitStatProvider =
     deps.gitStat ??
     (async (files, cwd) => {
@@ -301,9 +292,8 @@ export function registerVerify(pi: ExtensionAPI, deps: VerifyDeps = {}): void {
 
   /**
    * Assemble the compact incident brief for a red gate run: the failing
-   * output, a `git diff --stat` churn summary of what changed since the last
-   * green, and pointers to those files. Bounded by construction — the raw diff
-   * is never fetched, only the `--stat` summary. Called only on the red path.
+   * output, a `git diff --stat` churn summary, and pointers to those files.
+   * The raw diff is never fetched, only the `--stat` summary.
    */
   const redBrief = async (run: GateRun, cwd: string): Promise<string> => {
     const files = ledger.filesSinceGreen();
@@ -328,11 +318,9 @@ export function registerVerify(pi: ExtensionAPI, deps: VerifyDeps = {}): void {
 
     if (event.isError) return undefined; // a failed edit changed nothing
 
-    // Diagnostics baseline: the first time a file is opened via `read`,
-    // capture its CURRENT diagnostics as "known", so a later edit reports only the
-    // errors it introduced — not pre-existing ones the edit merely fired the hook
-    // atop. Seeded once per file (a re-read is a no-op; a file first touched by an
-    // edit keeps report-all). Only runs when diagnostics-on-edit is enabled.
+    // Diagnostics baseline: the first time a file is opened via `read`, capture
+    // its CURRENT diagnostics as "known", so a later edit reports only the
+    // errors it introduced, not pre-existing ones. Seeded once per file.
     if (event.toolName === "read") {
       const path = typeof event.input["path"] === "string" ? event.input["path"] : "";
       if (config.diagnosticsOnEdit && path !== "" && !knownByFile.has(absPath(path, ctx.cwd))) {
@@ -366,11 +354,9 @@ export function registerVerify(pi: ExtensionAPI, deps: VerifyDeps = {}): void {
     const claim = assertsSuccess(text);
     const dirty = ledger.isDirty();
 
-    // Citation-validity check: once edits have landed (line numbers may
-    // have shifted), flag any `file:line` the model cited in this message that no
-    // longer points at a real line. A soft nudge — deterministic, night-gated,
-    // rate-limited, never a block; it runs before the claim cascade so it fires
-    // whenever the tree is dirty, independent of whether a done-claim was made.
+    // Citation-validity check: flag any `file:line` the model cited that no
+    // longer points at a real line. A soft nudge, never a block; runs before
+    // the claim cascade so it fires independent of whether a claim was made.
     if (config.citations && dirty && !night) {
       const problems = checkCitations(extractCitations(text), ctx.cwd, probeFile);
       if (problems.length > 0 && rate.allow("citation", nowMs)) {
@@ -397,11 +383,11 @@ export function registerVerify(pi: ExtensionAPI, deps: VerifyDeps = {}): void {
               true,
             );
           }
-          return; // blocked — no clean receipt on a red gate
+          return; // blocked: no clean receipt on a red gate
         }
         // passed (or tooling-absent) → fall through to the receipt
       } else if (config.greenLie && ledger.lastGateFailed()) {
-        // No gate to re-run, but a prior run failed — fall back to the cheap tripwire.
+        // No gate to re-run, but a prior run failed; fall back to the cheap tripwire.
         fireTripwire(rate, nowMs);
         return;
       }
@@ -415,7 +401,7 @@ export function registerVerify(pi: ExtensionAPI, deps: VerifyDeps = {}): void {
       config.testOnNonzeroMode === "every-dirty-turn" &&
       !night
     ) {
-      // Mode "done-claim" skips this branch entirely — the gate then runs only
+      // Mode "done-claim" skips this branch entirely; the gate then runs only
       // via the done-gate, never mid-work.
       // Rate-limit the RUN (not just the injection): the gate fires at most once
       // per window while the agent edits, so it never runs on every turn.
@@ -425,7 +411,7 @@ export function registerVerify(pi: ExtensionAPI, deps: VerifyDeps = {}): void {
         const run = await runGate(gate, ctx.cwd, config.gateTimeoutMs);
         recordGate(run);
         if (run.toolingAbsent) {
-          // Missing binary, not a failing gate — report tooling-absent softly.
+          // Missing binary, not a failing gate; report tooling-absent softly.
           if (rate.allow("tooling", nowMs)) inject(TOOLING_TYPE, toolingNote(run), false);
         } else if (run.exitCode !== 0) {
           inject(
@@ -441,7 +427,7 @@ export function registerVerify(pi: ExtensionAPI, deps: VerifyDeps = {}): void {
     if (claim && config.receipt && !night) {
       const snapshot = ledger.snapshot();
       // A no-change done-claim (empty ledger: nothing ran, nothing changed)
-      // gets no receipt — silence, not a content-free proof line.
+      // gets no receipt: silence, not a content-free proof line.
       const empty = snapshot.commands.length === 0 && snapshot.filesChanged.length === 0;
       if (!empty && rate.allow("receipt", nowMs)) {
         inject(RECEIPT_TYPE, buildReceipt(snapshot), false);
@@ -475,12 +461,9 @@ async function diagnoseChanged(
   for (const file of files) {
     const findings = await diagnostics(file, cwd);
     if (findings === undefined || findings.length === 0) continue;
-    // A baseline seeded at read-time (seedBaseline) holds the file's
-    // pre-existing findings, so on the first edit only edit-introduced errors are
-    // fresh. With no prior read there is no baseline and every finding surfaces
-    // (report-all) — correct for a `write` of a brand-new file, where all findings
-    // are new. Subsequent edits report only newly-changed findings (fingerprint
-    // dedup below). Keyed absolute so a read and an edit of the same file align.
+    // A baseline seeded at read-time holds the file's pre-existing findings,
+    // so on the first edit only edit-introduced errors are fresh. With no
+    // prior read there is no baseline, so every finding surfaces (report-all).
     const key = absPath(file, cwd);
     const known = knownByFile.get(key) ?? new Set<string>();
     const fresh = pickNewFindings(findings, known);
@@ -499,11 +482,9 @@ async function diagnoseChanged(
 }
 
 /**
- * Seed the diagnostics baseline for `file`: record the fingerprints of
- * its findings at read-time as the "known" set, so a later edit's `pickNewFindings`
- * surfaces only the errors that edit introduces. A file with no diagnostics source
- * (non-TS, or no typecheck gate) seeds nothing — the edit path then falls back to
- * report-all. Keyed absolute to match `diagnoseChanged`.
+ * Seed the diagnostics baseline for `file`: record the fingerprints of its
+ * findings at read-time as the "known" set, so a later edit's `pickNewFindings`
+ * surfaces only the errors that edit introduces.
  */
 async function seedBaseline(
   file: string,

@@ -1,21 +1,7 @@
 /**
- * jardopi-core — the ONE shared library (L1/X1″).
- * Extensions import this via `../../jardopi/core/index.ts`; nothing else is
- * shared between extensions.
- *
- * Transpile diet (T-351): under jiti the first enabled extension transpiles
- * and evals everything this barrel VALUE-exports, so only the light,
- * always-needed modules are re-exported eagerly. The heavy leaf modules
- * (markdown render, llm-child, oauth flows, secrets, credentials, bounder,
- * gate discovery)
- * are re-exported `export type *` — erased at runtime, so their types stay
- * importable from the barrel for free. Code that needs one of their VALUES
- * deep-imports that module directly (e.g. `../../core/markdown.ts`); the
- * boundaries script allowlists exactly those paths. tsc enforces the split:
- * a value import of a type-only re-export is a compile error. The tui barrel
- * applies the same split one tier down (T-357): its heavy rare components
- * (diff, tabs, form, table, scroll, segment, progress, collapsible) are
- * type-only there too, so `export * from "./tui/index.ts"` stays light.
+ * jardopi-core — the ONE shared library; extensions import only this (L1).
+ * Heavy leaf modules re-export `export type *` (erased at runtime) so jiti's
+ * eager barrel transpile stays light; values need a direct deep import.
  */
 export * from "./board.ts";
 export * from "./card.ts";

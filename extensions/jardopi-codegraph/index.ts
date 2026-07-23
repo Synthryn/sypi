@@ -1,17 +1,7 @@
 /**
- * jardopi-codegraph — native code graph, one tool.
- *
- * ONE `codegraph` tool (op: search|node|callers|callees|impact|explore|files|
- * status) over a dependency-free heuristic TS/JS index (see indexer.ts). The
- * index is built by walking the repo, cached in memory per cwd, and persisted
- * under `~/.pi/agent/jardopi/codegraph/<slug>.json` (L3 — never in the user's
- * repo), rebuilt when files change or on `refresh`. No MCP, no external binary,
- * no runtime deps — the query surface is one token-lean tool (L2).
- *
- * `codegraph.autoIndex` (profile, default off): when set, `session_start`
- * kicks off a background build/refresh via the same lazy `getIndex` machinery
- * a tool call would use, deferred a tick so it never blocks startup, and with
- * any failure swallowed — a warm cache on the next tool call, nothing more.
+ * One `codegraph` tool over a dependency-free heuristic TS/JS index (see
+ * indexer.ts), persisted per-cwd under jardopi state, never the user's repo
+ * (L3); one token-lean tool surface (L2).
  */
 import { type Dirent, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
@@ -53,7 +43,6 @@ function extensionOf(name: string): string {
   return dot === -1 ? "" : name.slice(dot);
 }
 
-/** Walk `root`, returning repo-relative path → source for indexable files. */
 export function readRepoFiles(root: string): Map<string, string> {
   const files = new Map<string, string>();
   const stack: string[] = [root];
@@ -84,7 +73,6 @@ export function readRepoFiles(root: string): Map<string, string> {
   return files;
 }
 
-/** True if any indexed file is newer than the snapshot, or the set changed. */
 function isStale(root: string, index: CodeIndex): boolean {
   const current = readRepoFiles(root);
   if (current.size !== index.files.length) return true;
@@ -111,7 +99,6 @@ function loadSnapshot(path: string): CodeIndex | undefined {
 
 const memo = new Map<string, CodeIndex>();
 
-/** Get the index for `cwd`, using memory/disk cache unless stale or refreshing. */
 export function getIndex(cwd: string, now: number, refresh: boolean): CodeIndex {
   const snapshotPath = join(stateDir("codegraph"), `${projectSlug(cwd)}.json`);
   if (!refresh) {
@@ -138,12 +125,7 @@ export function clearIndexCache(): void {
   memo.clear();
 }
 
-/**
- * Whether the active profile requests a background auto-index on
- * `session_start` (default: false). Read defensively — an absent/malformed
- * `codegraph` block is simply "off", never a startup failure (the verify/queue
- * precedent).
- */
+/** Read defensively — an absent/malformed `codegraph` block is "off", never a startup failure. */
 export function autoIndexEnabled(cwd?: string): boolean {
   return readProfile(activeProfile(cwd))?.codegraph?.autoIndex === true;
 }

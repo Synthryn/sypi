@@ -1,17 +1,7 @@
 /**
  * jardopi-core/credentials — secret storage via the OS credential store.
- *
- * Lifted from jardopi-mysql (T-098): free of any extension-specific types so
- * it can be shared (L1 means sharing must go through core). The service name is
- * caller-supplied — keep it that way; a hardcoded service turns the shared
- * store back into a single-extension one.
- *
- * Backed by @napi-rs/keyring (bindings to keyring-rs): one code path across
- * macOS Keychain, Windows Credential Manager and Linux Secret Service. Loaded
- * lazily (L7: no build step; matches jardopi-memory/embed.ts).
- *
- * A future Vaultwarden/`bw` backend could slot in — the interface exists for
- * it, but do not add one speculatively.
+ * Backed by @napi-rs/keyring: one code path across macOS Keychain, Windows
+ * Credential Manager, and Linux Secret Service. Service name is caller-supplied.
  */
 
 /** Storage for one secret, keyed by (service, account). */
@@ -22,14 +12,9 @@ export type CredentialStore = {
 };
 
 /**
- * Raised when the OS credential store cannot be reached at all — as opposed to
- * a secret simply being absent.
- *
- * This is a real, routinely-hit case, not a theoretical one: the macOS Security
- * framework refuses with "User interaction is not allowed" whenever there is no
- * GUI login session (ssh, cron, a headless subagent, a sandboxed tool call).
- * It must never be reported as a wrong password or a failed connection — that
- * misdiagnosis costs real debugging time.
+ * Raised when the OS credential store itself is unreachable, as opposed to a
+ * secret being absent — e.g. macOS refuses without a GUI login session (ssh,
+ * cron, headless). Must never be misreported as a wrong password.
  */
 export class CredentialStoreUnavailableError extends Error {
   override name = "CredentialStoreUnavailableError";
@@ -68,7 +53,6 @@ async function loadKeyring(): Promise<KeyringModule> {
   }
 }
 
-/** The OS-keyring-backed store. */
 export function keyringStore(): CredentialStore {
   return {
     async get(service, account) {

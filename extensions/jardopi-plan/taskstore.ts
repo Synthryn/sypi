@@ -1,13 +1,9 @@
 /**
- * Task materializer — writes approved plan steps as task files in the SAME
+ * Task materializer: writes approved plan steps as task files in the SAME
  * on-disk shape jardopi-tasks reads, WITHOUT importing that extension
  * (L1: an extension imports only jardopi-core). The frontmatter key order, the
  * scalar quoting, and the body template reproduce that task-file format exactly,
  * so a plan-created task round-trips through the ordna-format reader unchanged.
- *
- * This duplication is the cost of L1 with no shared task-store helper in core.
- * The right fix is to promote the task write path to `jardopi-core` so both
- * extensions share one implementation, which would remove the duplication.
  *
  * Reads and writes the ordna task-file format (`.ordna/config.yaml`, `tasks/*.md`).
  */
@@ -56,11 +52,7 @@ function unquote(raw: string): string {
   return value;
 }
 
-/**
- * Minimal `.ordna/config.yaml` reader — only the four keys a write needs.
- * Handles block (`statuses:` + `  - x`) and flow (`[a, b]`) sequences. Throws
- * for a non-`file` storage backend (only the file backend is supported).
- */
+/** Handles block (`statuses:` + `  - x`) and flow (`[a, b]`) sequences. */
 function readOrdnaConfig(root: string): TaskConfig {
   const text = readFileSync(join(root, ".ordna", "config.yaml"), "utf8");
   const config: TaskConfig = { ...DEFAULT_CONFIG };
@@ -110,9 +102,7 @@ function findOrdnaRoot(startDir: string): string | undefined {
 }
 
 /**
- * True when `dir` holds at least one file that both looks like a task
- * (`<prefix>-<n>.md`) AND carries frontmatter with a non-empty `id:` and
- * `status:`. The frontmatter check is what stops a docs repo whose filenames
+ * The frontmatter check is what stops a docs repo whose filenames
  * coincidentally match (`part-2.md`) from being adopted as a task board.
  */
 function hasTaskFiles(dir: string): boolean {
@@ -144,13 +134,7 @@ function findBareTasksRoot(startDir: string): string | undefined {
   }
 }
 
-/**
- * Resolve where a plan's tasks should land, matching the task list's own
- * detection so the created tasks show up in `/tasks`:
- *   1. `.ordna/config.yaml` at/above cwd → its `tasksDir` + config.
- *   2. bare `tasks/` with task files at/above cwd → that dir, default config.
- *   3. otherwise → per-repo native store under `~/.pi` (never the repo, L3).
- */
+/** Matches the task list's own detection so created tasks show up in `/tasks`. */
 export function resolveTaskTarget(cwd: string): TaskTarget {
   const ordnaRoot = findOrdnaRoot(cwd);
   if (ordnaRoot !== undefined) {
@@ -235,10 +219,8 @@ function utcToday(): string {
 }
 
 /**
- * Serialize a task doc in ordna's fixed key order + block sequences. Exported so
- * a cross-extension parity test can assert this stays byte-identical to the task
- * store's own serializer — the two intentionally reproduce the same format under
- * L1, and the guard test catches drift.
+ * Exported so a cross-extension parity test can assert this stays
+ * byte-identical to the task store's own serializer.
  */
 export function serializeTask(id: string, title: string, status: string, today: string): string {
   const lines = [
@@ -275,12 +257,7 @@ function nextId(target: TaskTarget): string {
   return `${idPrefix}-${String(max + 1).padStart(zeroPad, "0")}`;
 }
 
-/**
- * Materialize `steps` as one task file each, in id order, and return the created
- * ids. `status` is the config's first status (default "todo"). Each write
- * re-scans for the next id so consecutive creates never collide. Throws if a
- * derived id is not a safe `PREFIX-NUMBER` (traversal guard).
- */
+/** Each write re-scans for the next id so consecutive creates never collide. */
 export function materializePlan(cwd: string, steps: readonly string[]): string[] {
   const target = resolveTaskTarget(cwd);
   const status = target.config.statuses[0] ?? "todo";

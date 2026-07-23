@@ -1,7 +1,7 @@
 /**
- * jardopi-verify/receipt — assemble a compact verification receipt from the
+ * jardopi-verify/receipt: assemble a compact verification receipt from the
  * ledger. Proof, not prose: the exact commands that ran with their exit codes,
- * and the files that changed. No LLM, no narration — the receipt is the same
+ * and the files that changed. No LLM, no narration; the receipt is the same
  * whether the model told the truth or not.
  */
 import type { ReceiptData } from "./ledger.ts";
@@ -17,7 +17,7 @@ function commandLine(label: string, exitCode: number | null): string {
 
 /**
  * Render the receipt. With no recorded commands and no changed files it returns
- * a single explicit line — an empty ledger is itself proof that nothing ran.
+ * a single explicit line: an empty ledger is itself proof that nothing ran.
  */
 export function buildReceipt(data: ReceiptData): string {
   const { commands, filesChanged } = data;

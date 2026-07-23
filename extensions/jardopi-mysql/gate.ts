@@ -93,18 +93,9 @@ const ALLOWED_TYPES: ReadonlySet<string> = new Set(["select", "show", "desc", "e
 const DESTRUCTIVE_TYPES: ReadonlySet<string> = new Set(["update", "delete"]);
 
 /**
- * The destructive-write semantic guard, mirroring the bash guard applied
- * to SQL: recognise an UPDATE/DELETE and refuse it in its own terms, loudest for
- * the classic footgun of a missing WHERE clause (which would rewrite or erase
- * every row). Returns a refusal for those statements, `undefined` for anything
- * else.
- *
- * This is a message/UX layer, NOT a permission: it never lets a write through —
- * ALLOWED_TYPES refuses these regardless — it only makes the refusal say why.
- * The WHERE test is a textual heuristic over the already comment-free,
- * literal-blanked SQL: a WHERE buried in a subquery would read as "keyed", but
- * since both forms are refused either way, that only softens the wording, never
- * the outcome.
+ * A message/UX layer, NOT a permission: ALLOWED_TYPES already refuses every
+ * write regardless, this only makes the refusal say why, loudest for the
+ * classic footgun of a missing WHERE clause.
  */
 export function destructiveGuard(type: string, blanked: string): Verdict | undefined {
   if (!DESTRUCTIVE_TYPES.has(type)) return undefined;
@@ -180,26 +171,9 @@ const RAW_DENY: readonly { readonly pattern: RegExp; readonly reason: string }[]
 const MAX_SQL_LENGTH = 100_000;
 
 /**
- * Walk `sql` once, tracking string/identifier literals, and report comments
- * found OUTSIDE them along with a copy whose literal contents are blanked.
- *
- * Both outputs are load-bearing:
- *
- *  - **Comments must be refused.** MySQL treats a comment as a token separator,
- *    so `INTO/**\/OUTFILE` is `INTO OUTFILE` to the server — while `\s` in the
- *    RAW_DENY patterns never matches it, and node-sql-parser then drops the
- *    clause entirely, leaving a clean-looking `select`. That is the same
- *    parser-differential as `/*!`, reachable through a second door, and it
- *    defeats every token-adjacency rule at once. Agent-supplied SQL has no need
- *    of comments, so refusing them kills the whole class rather than playing
- *    whack-a-mole with each pattern.
- *  - **Literals must be blanked before RAW_DENY runs**, or `WHERE note =
- *    'sleep(1)'` is refused for containing the text of a banned function. The
- *    rules care about SQL syntax, not about string data.
- *
- * Handles MySQL's `''`/`""` doubling and backslash escapes. Errs toward
- * reporting a comment: an unterminated literal leaves us unsure where code ends,
- * which is exactly when refusing is right.
+ * Comments must be refused: MySQL treats a comment as a token separator, so
+ * `INTO/**\/OUTFILE` still reaches the server as `INTO OUTFILE`. Literals are
+ * blanked first so string data can't trigger a pattern meant for SQL syntax.
  */
 export function scanSql(sql: string): { readonly hasComment: boolean; readonly blanked: string } {
   const out: string[] = [];
@@ -340,13 +314,9 @@ export type ParsedStatement = {
 };
 
 /**
- * Schema qualifier named by a SHOW/DESCRIBE statement, if any.
- *
- * node-sql-parser reports `tableList: []` for every SHOW variant — even
- * `SHOW CREATE TABLE otherorg.patients` — so the qualifier must be recovered
- * from the text. Safe to regex here only because `blanked` is already
- * comment-free and literal-free (see `scanSql`); on raw text,
- * `SHOW CREATE TABLE mysql/**\/./**\/user` would evade it.
+ * node-sql-parser reports `tableList: []` for every SHOW variant, so the
+ * qualifier must be recovered from the text. Safe to regex only because
+ * `blanked` is already comment-free and literal-free (see `scanSql`).
  */
 export function showQualifier(blanked: string): string | undefined {
   const match = /\b(?:from|in|table|view)\s+`?([A-Za-z0-9_$]+)`?\s*\./i.exec(blanked);
@@ -354,11 +324,9 @@ export function showQualifier(blanked: string): string | undefined {
 }
 
 /**
- * Refuse any schema-qualified reference naming a database outside `ctx.schemas`.
- *
- * Matching is case-insensitive: MySQL database-name case sensitivity depends on
- * the server's filesystem, and treating `CDPHP` and `cdphp` as different here
- * would only ever fail open.
+ * Matching is case-insensitive: MySQL database-name case sensitivity depends
+ * on the server's filesystem, and treating `ACME` and `acme` as different
+ * here would only ever fail open.
  */
 export function checkSchemas(tableList: readonly string[], ctx: GateContext): Verdict {
   for (const entry of tableList) {
@@ -383,8 +351,6 @@ export function checkSchemas(tableList: readonly string[], ctx: GateContext): Ve
 }
 
 /**
- * Decide whether one already-parsed statement may run.
- *
  * Split from `checkSql` so the parser dependency stays at the edge and every
  * rule here is testable as a pure function over plain data.
  */

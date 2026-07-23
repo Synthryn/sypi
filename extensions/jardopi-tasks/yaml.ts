@@ -75,10 +75,8 @@ export function parseYamlBlock(text: string): Record<string, YamlValue> {
 
 /**
  * True when `next` continues the scalar accumulated in `rest`: the quote is
- * still open, or `next` is an indented fold continuation of a plain scalar
- * (the yaml lib folds plain scalars past 80 columns too). Keys live at
- * column 0 in this flat format, so an indented `key:` line is unsupported
- * nesting and must keep erroring, not silently join.
+ * still open, or `next` is an indented fold continuation of a plain scalar.
+ * Keys live at column 0 in this flat format, so an indented `key:` still errors.
  */
 function isFoldContinuation(rest: string, next: string): boolean {
   if (rest === "") return false; // block sequence, not a scalar

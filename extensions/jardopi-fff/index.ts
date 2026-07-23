@@ -1,12 +1,7 @@
 /**
- * jardopi-fff — native fast file find.
- *
- * One tool `fff`: a fuzzy filename query → ranked repo-relative paths, resolved
- * by walking the filesystem natively (no fd/fzf/rg, no MCP). Ranking is a
- * subsequence fuzzy matcher that rewards contiguous runs, matches at path/word
- * boundaries, and matches inside the basename, then breaks ties toward shorter
- * paths. The directory walk skips heavy/irrelevant dirs by default and refuses
- * to follow symlinks so it can never loop.
+ * jardopi-fff — native fast file find. One tool `fff`: a fuzzy filename query →
+ * ranked repo-relative paths, resolved by a self-contained filesystem walk (no
+ * external binaries, no MCP) and a subsequence fuzzy matcher.
  */
 import { existsSync, readdirSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
@@ -193,7 +188,6 @@ function defaultReadDir(dir: string): DirEntry[] {
 }
 
 function isIgnoredDir(name: string, ignoreDirs: ReadonlySet<string>): boolean {
-  // Any dotdir is skipped (.git, .pi, .cache, …) plus the named heavy dirs.
   return name.startsWith(".") || ignoreDirs.has(name);
 }
 

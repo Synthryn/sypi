@@ -1,5 +1,5 @@
 /**
- * jardopi-toolresult tests — the pure pieces (tokenizer preflight, ANSI scrub,
+ * jardopi-toolresult tests: the pure pieces (tokenizer preflight, ANSI scrub,
  * unfold round-trip, hygiene transforms, the condense pass) and the
  * `tool_result` hook + `unfold` tool wired through the harness.
  *
@@ -117,7 +117,7 @@ describe("ANSI / progress-noise scrub", () => {
 
 describe("unfold store round-trip", () => {
   it("stashes an original and retrieves it by stub id", () => {
-    createHarness(); // sets a temp PI_CODING_AGENT_DIR for the L3 store
+    createHarness(); // sets a temp PI_CODING_AGENT_DIR for the state store
     const original = "the full original output\nwith several lines\n".repeat(50);
     const { stubId, path } = stashOriginal(original);
     expect(stubId).toMatch(/^[0-9a-f]{12}$/);
@@ -157,7 +157,7 @@ describe("hygiene transforms", () => {
     expect(result?.lossy).toBe(true);
     expect(result?.text).toContain("matches across 3 files");
     // Format pin: jardopi-tools' grep card re-parses this leading
-    // summary line for its counts (content contract — L1 bars an import).
+    // summary line for its counts (content contract).
     expect(result?.text).toMatch(/^\d+ matches across \d+ files?:/);
     expect(result?.text).toContain("src/a.ts");
     // condensed far below the original
@@ -288,7 +288,7 @@ describe("tool_result hook + unfold tool", () => {
     expect(restored.content[0]?.text).toBe(original);
   });
 
-  it("unfold results are exempt from the condense pass (T-293)", async () => {
+  it("unfold results are exempt from the condense pass", async () => {
     const h = createHarness();
     await h.load(toolresult);
     const original = bigDump(200); // well over OVERSIZED_TOKENS
@@ -299,13 +299,13 @@ describe("tool_result hook + unfold tool", () => {
     const restored = await h.callTool("unfold", { op: "retrieve", id });
     expect(restored.content[0]?.text).toBe(original);
     // …and the unfold result flowing back through the hook stays the full
-    // original — never a fresh stub.
+    // original, never a fresh stub.
     const rendered = await runResult(h, { toolName: "unfold", text: original });
     expect(rendered).toBe(original);
     expect(rendered).not.toContain("lines elided");
   });
 
-  it("any uncovered tool over the oversize threshold still collapses (generic fallback, T-305)", async () => {
+  it("any uncovered tool over the oversize threshold still collapses (generic fallback)", async () => {
     const h = createHarness();
     await h.load(toolresult);
     const text = await runResult(h, { toolName: "some_uncovered_tool", text: bigDump(200) });
@@ -340,9 +340,9 @@ describe("file-skeleton transform", () => {
     const src = [
       "type Foo =", // file line 1
       "  | Alpha", // 2
-      "  | Beta;", // 3 — statement ends here
+      "  | Beta;", // 3: statement ends here
       "", // 4
-      "const f = () => 1;", // 5 — single-line brace-less
+      "const f = () => 1;", // 5: single-line brace-less
     ].join("\n");
     const outline = outlineSource(src, 1);
     const foo = outline.defs.find((d) => d.signature.startsWith("type Foo"));
@@ -417,7 +417,7 @@ describe("per-tool condensers", () => {
     expect(result?.text.length ?? payload.length).toBeLessThan(payload.length);
   });
 
-  it("mcpTrim collapses a non-JSON MCP listing to head + tail (T-305)", () => {
+  it("mcpTrim collapses a non-JSON MCP listing to head + tail", () => {
     const listing = Array.from({ length: 120 }, (_unused, i) => `[DIR] project-folder-${i}`).join(
       "\n",
     );
@@ -554,7 +554,7 @@ describe("file-skeleton + per-tool condensers through the hook + unfold", () => 
     expect(restored.content[0]?.text).toBe(payload);
   });
 
-  it("collapses a plain-text MCP listing through the hook and unfold restores it (T-305)", async () => {
+  it("collapses a plain-text MCP listing through the hook and unfold restores it", async () => {
     const h = createHarness();
     await h.load(toolresult);
     const original = Array.from({ length: 120 }, (_unused, i) => `[DIR] project-folder-${i}`).join(
@@ -597,7 +597,7 @@ function hugeWithNeedle(): string {
   return lines.join("\n");
 }
 
-describe("retrieval overflow index (T-323)", () => {
+describe("retrieval overflow index", () => {
   it("indexes and searches lines, returning line numbers", () => {
     createHarness();
     resetIndex(); // reopen the DB against this test's temp home
@@ -636,7 +636,7 @@ describe("retrieval overflow index (T-323)", () => {
   });
 });
 
-describe("retrieval-based overflow through the hook (T-323)", () => {
+describe("retrieval-based overflow through the hook", () => {
   it("indexes a genuinely huge result and search/get/export ops answer", async () => {
     const h = createHarness();
     resetIndex();

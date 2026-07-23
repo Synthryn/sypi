@@ -1,34 +1,16 @@
 /**
- * jardopi-digest — session-start upstream digest.
- *
- * Solo multi-machine work means HEAD moves while you aren't watching: the other
- * box pushes, you pull, or last night's batch merges overnight. When you next
- * open a session on THIS box, the working tree is ahead of where you left it and
- * nothing tells you what changed — you either re-read `git log` by hand or work
- * from stale memory of "where things were."
- *
- * This extension closes that gap. On `session_start` it compares the current
- * HEAD against the commit HEAD pointed at the end of the last session on this
- * box (a per-project marker persisted under `~/.pi`, never the repo — L3) and,
- * when new commits landed, surfaces a concise one-shot digest: how many, and
- * their subject lines. It is the "morning recap" — grounded in real git state,
- * not stale memory.
- *
- * Deliberately token-cheap and NOT local-LLM-forward (8GB Mac Mini ceiling): the
- * digest is `git log` output formatted for a human, with zero model tokens spent
- * — no tool on the model surface (L2), no completion call. First run on a repo
- * establishes the baseline silently; an unchanged HEAD stays quiet.
+ * jardopi-digest — on `session_start`, recap the commits that landed since the
+ * last session on THIS box. The marker is per-machine because `~/.pi` isn't
+ * synced, and lives under `~/.pi`, never the repo (L3). The digest is plain
+ * `git log` output — zero model tokens, no tool on the model surface (L2).
  */
 import { join } from "node:path";
 import { Type, type Static } from "typebox";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { projectDir, readJsonState, writeJsonState } from "../../core/index.ts";
 
-/** How long any single git invocation may run before we give up (quiet). */
 const GIT_TIMEOUT_MS = 2_000;
-/** Most commit subjects listed inline before collapsing the rest to a count. */
 const MAX_SHOWN = 10;
-/** Longest commit subject kept before truncation. */
 const SUBJECT_MAX = 72;
 
 /** The last-seen marker for one project on this box (`~/.pi`, per L3). */
@@ -40,7 +22,6 @@ const DIGEST_STATE_SCHEMA = Type.Object({
 });
 export type DigestState = Static<typeof DIGEST_STATE_SCHEMA>;
 
-/** One commit in the digest: short hash + first line of the message. */
 export interface DigestCommit {
   hash: string;
   subject: string;
@@ -71,10 +52,8 @@ async function gitHead(pi: ExtensionAPI, cwd: string): Promise<string | undefine
 
 /**
  * Commits in `since..HEAD`, most-recent first. Undefined when the range can't be
- * computed — the stored commit is no longer in history (rebase, force-push,
- * shallow clone) — so the caller re-baselines and stays quiet rather than
- * guessing. A unit-separator (0x1F) delimits hash from subject; it never occurs
- * in either, so the split is unambiguous.
+ * computed (rebase/force-push/shallow clone), so the caller re-baselines rather
+ * than guessing. A unit-separator (0x1F) delimits hash from subject.
  */
 async function gitLogSince(
   pi: ExtensionAPI,
@@ -94,7 +73,6 @@ async function gitLogSince(
   }
 }
 
-/** Parse the `%h\x1f%s`-per-line log into commits, skipping malformed lines. */
 export function parseGitLog(out: string): DigestCommit[] {
   const commits: DigestCommit[] = [];
   for (const line of out.split("\n")) {
@@ -109,7 +87,6 @@ export function parseGitLog(out: string): DigestCommit[] {
   return commits;
 }
 
-/** Build the concise, human-facing digest text (zero model tokens). */
 export function formatDigest(commits: readonly DigestCommit[]): string {
   const count = commits.length;
   const header = `${count} commit${count === 1 ? "" : "s"} since last session:`;
@@ -124,12 +101,6 @@ export function formatDigest(commits: readonly DigestCommit[]): string {
   return [header, ...shown, ...overflow].join("\n");
 }
 
-/**
- * Compute and surface the digest for one session start. No-ops when `cwd` is not
- * a git repo. First run establishes the baseline silently; an unchanged HEAD
- * stays quiet; otherwise it notifies with the commits since the last session and
- * re-baselines to the current HEAD.
- */
 export async function runDigest(pi: ExtensionAPI, ctx: ExtensionContext): Promise<void> {
   const head = await gitHead(pi, ctx.cwd);
   if (head === undefined) return; // not a git repo / no commits — nothing to ground
@@ -161,7 +132,6 @@ export async function runDigest(pi: ExtensionAPI, ctx: ExtensionContext): Promis
   ctx.ui.notify(formatDigest(commits), "info");
 }
 
-/** Wire the one-shot digest to `session_start` (fires at most once per session). */
 export function registerDigest(pi: ExtensionAPI): void {
   let ran = false;
   pi.on("session_start", async (_event, ctx): Promise<void> => {

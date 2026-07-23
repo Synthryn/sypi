@@ -1,14 +1,12 @@
 /**
  * jardopi-context/view — the composition view: proportional context-window map,
- * a dotted-leader legend with per-category percentages, and an Enter-opened
- * scrollable content preview per category.
+ * a dotted-leader legend, and an Enter-opened content preview per category.
  *
- * Rendered as a Convention-A **anchored** board component (mounted by index.ts
- * via `ctx.ui.custom(..., { overlay: false })` — never a fullscreen overlay).
- * The header shows the host `getContextUsage()` total **verbatim** next to the
- * honest per-item sum; the two may disagree and that gap is shown, not hidden.
- * Map cells use Block Elements only (glyph-gate legal). Theme access is the
- * injected `Fg` seam so the whole component renders headless in tests.
+ * Mounted by index.ts as a Convention-A anchored board (`overlay: false` —
+ * never a fullscreen overlay). The header shows the host total verbatim next to
+ * the honest per-item sum. Map cells use Block Elements only (glyph-gate legal).
+ * Theme access is the injected `Fg` seam so the component renders headless in
+ * tests.
  */
 import type { ThemeColor } from "@earendil-works/pi-coding-agent";
 import type { Component } from "@earendil-works/pi-tui";
@@ -48,8 +46,7 @@ const FREE_CELL = "░"; // light shade
  * Legend rows visible at once (the map is the same height), and preview body
  * lines visible at once. Both size from the terminal height via core's
  * `rowBudget()` — 12 on a desktop/unknown terminal, fewer on a short phone
- * viewport where the old fixed 12/16 windows overran the few rows there are
- * (a 16-row preview can never fit a phone) (T-360).
+ * viewport where a fixed 12/16 window would overrun the few rows there are.
  */
 const LEGEND_VISIBLE = rowBudget();
 const PREVIEW_VISIBLE = rowBudget();
@@ -139,7 +136,6 @@ function legendLabel(row: LegendRow): string {
   return row.category.label;
 }
 
-/** Marker glyph for one legend row. */
 function legendMarker(row: LegendRow): string {
   if (row.kind === "free") return FREE_CELL;
   if (row.depth > 0) return "·";
@@ -188,10 +184,9 @@ export interface UsageViewDeps {
 }
 
 /**
- * The interactive composition view: ↑↓ move the legend cursor, Enter opens the
- * hovered category's chronological content preview (↑↓ scroll, Esc back), Esc
- * from the legend closes the board. Free space trails the legend but has no
- * preview. Everything funnels through `clampLines` (width safety).
+ * The interactive composition view: ↑↓ move the legend cursor, Enter opens a
+ * content preview (↑↓ scroll, Esc back), Esc closes the board. Free space
+ * trails the legend but has no preview.
  */
 export function createUsageView(deps: UsageViewDeps): Component {
   const snapshot = deps.snapshot;
@@ -443,7 +438,6 @@ function inline(text: string): string {
   return sanitize(text).replace(/\s+/g, " ").trim();
 }
 
-/** Two-digit datetime cell. */
 function pad(value: number): string {
   return String(value).padStart(2, "0");
 }

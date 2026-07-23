@@ -1,17 +1,10 @@
 /**
- * jardopi-compaction — smart tool-output pruning.
- *
- * The old per-result path blind-truncated EVERY text block over ~8000 chars —
- * mangling a fresh tool_result exactly like stale spew. This replaces that with
- * an aggregate, recency-aware prune that runs over the whole message list before
- * an LLM call. It fires ONLY when the total tool output in context exceeds a
- * ceiling AND enough of it sits outside the recent window; it never touches the
- * last N turns (still load-bearing), and it never touches skill / goal / memory
- * results (never spew). Pruned output is replaced by a one-line marker telling
- * the model to re-run the tool if it needs the detail again.
- *
- * Everything here is pure + host-call-free so it unit-tests without Pi; the
- * `context` hook adapts `event.messages` to it and returns the pruned list.
+ * Smart tool-output pruning. An aggregate, recency-aware prune over the whole
+ * message list — it replaces an older per-result path that blind-truncated
+ * EVERY block over a fixed size, mangling fresh results exactly like stale spew.
+ * Fires ONLY when total tool output exceeds a ceiling AND enough sits outside
+ * the recent window; never touches the last N turns or skill/goal/memory
+ * results. Pure + host-call-free so it unit-tests without Pi.
  */
 
 /** Total tool output (chars) must exceed this before any pruning happens. */
@@ -27,28 +20,24 @@ export const PROTECTED_TOOL_PATTERN = /skill|memory|goal|recall|unfold/i;
 /** Marker tag embedded in a pruned result — also the idempotency sentinel. */
 const PRUNE_TAG = "pruned to save context";
 
-/** The minimal message shape pruning needs: a role, optional toolName, content. */
 export interface PrunableMessage {
   role: string;
   toolName?: string;
   content?: unknown;
 }
 
-/** Pruning knobs (all three are fixed requirements, exposed for tests). */
 export interface PruneOptions {
   aggregateThreshold: number;
   minPrunable: number;
   protectTurns: number;
 }
 
-/** Code-default thresholds — the shape the `context` hook passes. */
 export const DEFAULT_PRUNE_OPTIONS: PruneOptions = {
   aggregateThreshold: PRUNE_AGGREGATE_THRESHOLD,
   minPrunable: PRUNE_MIN_PRUNABLE,
   protectTurns: PRUNE_PROTECT_TURNS,
 };
 
-/** Outcome of a prune pass. `changed` is false when nothing was pruned. */
 export interface PruneResult<T> {
   readonly messages: T[];
   readonly changed: boolean;
@@ -56,7 +45,6 @@ export interface PruneResult<T> {
   readonly freedChars: number;
 }
 
-/** The one-line replacement left in place of a pruned tool result. */
 export function pruneMarker(toolName: string, removedChars: number): string {
   return (
     `[jardopi: ${removedChars} chars of earlier \`${toolName}\` output ${PRUNE_TAG} — ` +
@@ -89,7 +77,6 @@ function blockText(block: unknown): string | undefined {
   return undefined;
 }
 
-/** Sum of text-block lengths in a tool result's content. */
 function toolResultTextSize(content: unknown): number {
   let size = 0;
   for (const block of contentBlocks(content)) {
@@ -99,7 +86,6 @@ function toolResultTextSize(content: unknown): number {
   return size;
 }
 
-/** Whether this result already carries a prune marker (idempotency guard). */
 function alreadyPruned(content: unknown): boolean {
   for (const block of contentBlocks(content)) {
     const text = blockText(block);
@@ -108,7 +94,6 @@ function alreadyPruned(content: unknown): boolean {
   return false;
 }
 
-/** Is this tool's output load-bearing (skill / goal / memory) and thus protected? */
 export function isProtectedTool(toolName: string | undefined): boolean {
   return toolName !== undefined && PROTECTED_TOOL_PATTERN.test(toolName);
 }
@@ -120,11 +105,9 @@ function prunedContent(content: unknown, toolName: string, removed: number): unk
 }
 
 /**
- * Prune stale tool output from `messages`. Returns the (possibly rewritten) list
- * plus how much was freed. No-op — `changed:false`, a copy of the input — unless
- * BOTH gates hold: aggregate tool output > `aggregateThreshold` AND prunable
- * chars ≥ `minPrunable`. Tool results in the last `protectTurns` user-turns, and
- * skill/goal/memory results anywhere, are never touched.
+ * Prune stale tool output from `messages`. No-op unless aggregate output >
+ * `aggregateThreshold` AND prunable chars ≥ `minPrunable`; recent turns and
+ * skill/goal/memory results are never touched.
  */
 export function pruneToolOutput<T extends PrunableMessage>(
   messages: readonly T[],

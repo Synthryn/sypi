@@ -48,7 +48,6 @@ export class SecretVault {
   }
 }
 
-/** Extract the file path a Read/cat-style tool result refers to. */
 function pathFromInput(input: unknown): string | undefined {
   if (typeof input !== "object" || input === null) return undefined;
   const record = input as Record<string, unknown>;
@@ -93,21 +92,14 @@ interface RedactedBlocks {
 const MARKER_OPEN = "[redacted:";
 const MARKER_CLOSE = "]";
 
-/** Escape a fake literal for use inside a RegExp alternation. */
 function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 /**
- * Wrap each shape-preserving fake produced by core's `maskContent` in a
- * `[redacted:…]` marker. The model formerly saw a bare fake that looked
- * like a genuine secret and confabulated explanations over it; the marker makes
- * the value unmistakably synthetic while keeping core's deterministic derivation
- * intact — same secret → same fake → same marker within a session.
- *
- * Returns the marked text plus a marker→real map for the exec-time de-swap: the
- * model only ever sees (and therefore only ever pastes) the marker, so the vault
- * is keyed on markers, not bare fakes.
+ * Wrap each fake from core's `maskContent` in a `[redacted:...]` marker, so
+ * the model can't mistake it for a genuine secret and confabulate over it.
+ * Also returns the marker->real map, since the vault keys on markers, not bare fakes.
  */
 function wrapMarkers(
   masked: string,
@@ -178,7 +170,6 @@ export class SecretMemory {
     this.lengths.add(value.length);
   }
 
-  /** Has this exact value been redacted earlier this session? */
   recalls(value: string): boolean {
     if (!this.lengths.has(value.length)) return false;
     return this.hashes.has(SecretMemory.hash(value));
@@ -217,7 +208,6 @@ export class Allowlist {
   }
 }
 
-/** Coerce an unknown JSON field to a string[] (dropping non-strings). */
 function stringArray(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : [];
 }
@@ -241,12 +231,9 @@ export function loadAllowlist(): Allowlist {
 }
 
 /**
- * Secondary redaction beyond core's `maskContent`. Runs on already-masked
- * text, so core's fakes are skipped via `map.has`. In order: (0) restore any
- * allowlisted value core masked; (1) mask exact recurrences of session-known
- * secrets; (2) mask residual high-entropy tokens. Mutates `map` (fake→real) in
- * place and records every surviving real into `memory` so it re-redacts on
- * recurrence later.
+ * Secondary redaction beyond core's `maskContent`: (0) restore allowlisted
+ * values, (1) mask exact recurrences of session-known secrets, (2) mask
+ * residual high-entropy tokens. Mutates `map` and records survivors into `memory`.
  */
 function maskSecondary(
   masked: string,
@@ -319,13 +306,11 @@ function redactBlocks(content: unknown, memory: SecretMemory, allow: Allowlist):
       for (const [marker, real] of markerMap) map.set(marker, real);
       return { ...block, text };
     }
-    // Non-text block (image, etc.) — pass through untouched.
     return block as ContentBlock;
   });
   return { content: out, map, hadText };
 }
 
-/** Collect real KEY=VALUE pairs from the project's dotenv files. */
 export function loadProjectEnv(cwd: string): Record<string, string> {
   const env: Record<string, string> = {};
   for (const name of [".env", ".env.local"]) {

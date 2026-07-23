@@ -57,10 +57,9 @@ function extensionOf(base: string): string {
 }
 
 /**
- * True for anything slop must NOT scan: build artifacts / generated output
- * (`node_modules/`, `dist/`, `build/`, `*.min.*`), and — the scope gate —
- * any file whose extension is not in the code+docs allowlist (images, binaries,
- * data/`.json`, extensionless files). Pure string check on the path.
+ * True for anything slop must NOT scan: build artifacts/generated output, plus
+ * any file whose extension is outside the code+docs allowlist (images,
+ * binaries, data, extensionless). Pure string check on the path.
  */
 export function shouldSkipPath(path: string): boolean {
   const normalized = path.replace(/\\/g, "/");
@@ -113,12 +112,9 @@ function snippetOf(match: string): string {
 }
 
 /**
- * Compile a rule's stored (byte-faithful) regex into an executable one. The
- * stored pattern may use an inline `(?m)` prefix (V8 rejects inline flag
- * groups) — it is stripped and re-expressed as the `m` flag. Base flags are
- * `giu`: global (matchAll), case-insensitive (the corpus authoring convention),
- * unicode (required by `\p{Extended_Pictographic}` and correct for astral emoji
- * in char classes). Returns undefined for an absent or uncompilable pattern.
+ * Compile a rule's stored (byte-faithful) regex into an executable one. An
+ * inline `(?m)` prefix is stripped and re-expressed as the `m` flag (V8
+ * rejects inline flag groups); base flags are `giu`. Undefined on failure.
  */
 export function compileRuleRegex(regex: string | undefined): RegExp | undefined {
   if (regex === undefined || regex === "") return undefined;

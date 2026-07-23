@@ -2,11 +2,11 @@
  * jardopi-mysql/tunnel — the SSH tunnelling path db.ts was designed for.
  *
  * A connection whose config carries `ssh:` metadata (imported from MySQL
- * Workbench "TCP/IP over SSH" entries) cannot be reached directly — its DB host
+ * Workbench "TCP/IP over SSH" entries) cannot be reached directly; its DB host
  * is only routable through the bastion, which is why a direct connect dies with
  * EHOSTUNREACH while Workbench works. This module opens one SSH connection per
  * query (matching db.ts's no-pooling rule), forwards a stream to the DB
- * host/port, and hands that stream to mysql2 — no local listening port is ever
+ * host/port, and hands that stream to mysql2; no local listening port is ever
  * opened.
  *
  * Security posture:
@@ -16,7 +16,7 @@
  *    key refuses loudly. There is no accept-on-first-use.
  *  - Auth material: the connection's resolved `ssh.keyFile` (read at connect
  *    time, never cached), the keychain SSH password (`<name>#ssh`), and the
- *    running ssh-agent (`SSH_AUTH_SOCK`) — whichever are present. Nothing here
+ *    running ssh-agent (`SSH_AUTH_SOCK`), whichever are present. Nothing here
  *    reads `~/.ssh/config`; the bastion host/user/key come from the imported
  *    metadata, exactly the fields Workbench itself uses.
  *
@@ -58,12 +58,7 @@ export type TunnelOpener = (
   signal?: AbortSignal,
 ) => Promise<Tunnel>;
 
-/**
- * Split a Workbench `sshHost` value into host and optional port: Workbench
- * routinely stores `bastion.example.com:22` in one field. A lone trailing
- * `:digits` is a port; anything else (including IPv6 colons) is left as a bare
- * host.
- */
+/** Workbench routinely stores `bastion.example.com:22` in one field. */
 export function splitSshHost(raw: string): { host: string; port?: number } {
   const match = /^(.+):(\d{1,5})$/.exec(raw);
   if (match === null) return { host: raw };
@@ -77,7 +72,7 @@ export function splitSshHost(raw: string): { host: string; port?: number } {
 /**
  * Verdict of checking one host key against known_hosts content:
  * `match` (a line fully vouches), `mismatch` (the host is known under this key
- * type but with a DIFFERENT key — refuse loudly), `absent` (no entry).
+ * type but with a DIFFERENT key: refuse loudly), `absent` (no entry).
  */
 export type HostKeyVerdict = "match" | "mismatch" | "absent";
 
@@ -112,12 +107,7 @@ function hostTokenCovers(token: string, hostPattern: string): boolean {
   return token.toLowerCase() === hostPattern.toLowerCase();
 }
 
-/**
- * Check `keyBlob` for `host`:`port` against known_hosts `content`. Pure —
- * content is injected so tests never read the real file. OpenSSH semantics for
- * the cases that matter: any fully-matching line wins; a `@revoked` marker for
- * a matching key is a mismatch; other markers (`@cert-authority`) are skipped.
- */
+/** Pure: content is injected so tests never read the real file. */
 export function hostKeyStatus(
   content: string,
   host: string,
@@ -137,7 +127,7 @@ export function hostKeyStatus(
     const first = fields[0];
     if (first !== undefined && first.startsWith("@")) {
       if (first === "@revoked") revoked = true;
-      else continue; // @cert-authority — not a plain host key line.
+      else continue; // @cert-authority, not a plain host key line.
       fields = fields.slice(1);
     }
     const [hosts, type, b64] = fields;

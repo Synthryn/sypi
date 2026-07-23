@@ -1,16 +1,15 @@
 /**
- * jardopi-playbook/config — read the extension's opt-in toggle off the active
+ * jardopi-playbook/config: read the extension's opt-in toggle off the active
  * profile, under a `playbook` key.
  *
- * Core's `Profile` type does not declare `playbook`, so we read it defensively
- * (the task forbids editing core/profile.ts): the profile is narrowed to
- * `unknown`, its `playbook` sub-object validated against a local Typebox schema,
- * and anything missing or malformed falls back to the code default. No new
- * command — the switch is a profile setting, where jardopi's tunables live
- * ([[no-new-commands-prefer-profile]]).
+ * Core's `Profile` type does not declare `playbook`, so we read it defensively:
+ * the profile is narrowed to `unknown`, its `playbook` sub-object validated
+ * against a local Typebox schema, and anything missing or malformed falls
+ * back to the code default. No new command; the switch is a profile setting,
+ * where jardopi's tunables live.
  *
  * OPT-IN: injection is OFF by default. A missing key, a missing profile, or a
- * broken profile all leave it off — fail-closed, so nothing is ever injected
+ * broken profile all leave it off; fail-closed, so nothing is ever injected
  * until the user explicitly turns it on.
  */
 import { Type } from "typebox";
@@ -40,7 +39,7 @@ export function resolveConfig(raw: RawConfig | undefined): PlaybookConfig {
 
 /**
  * Read the active profile's `playbook` config, validated. Any read/parse/shape
- * failure yields the default (injection off) — a broken profile never
+ * failure yields the default (injection off); a broken profile never
  * accidentally arms injection.
  */
 export function readPlaybookConfig(cwd: string): PlaybookConfig {

@@ -1,11 +1,11 @@
 /**
- * jardopi-verify/config — read the extension's tunables off the active profile.
+ * jardopi-verify/config: read the extension's tunables off the active profile.
  *
  * The knobs live under a `verify` key in the profile JSON. Core's `Profile`
  * type does not (yet) declare that key, so we read it defensively: the profile
  * object is narrowed to `unknown`, its `verify` sub-object validated against a
  * local Typebox schema, and anything missing or malformed falls back to the
- * code defaults. No new command — every switch is a profile setting, where the
+ * code defaults. No new command; every switch is a profile setting, where the
  * rest of jardopi's tunables live.
  */
 import { Type } from "typebox";
@@ -14,20 +14,17 @@ import { activeProfile, readProfile } from "../../core/index.ts";
 
 /** A local-time "don't-nag" window; `end` may wrap past midnight. */
 export interface NightWindow {
-  /** Hour (0-23) the quiet window opens. */
   start: number;
-  /** Hour (0-23) the quiet window closes. */
   end: number;
 }
 
 /**
  * When the mid-work gate (test-on-nonzero) fires: `every-dirty-turn` runs it on
  * each unverified-edit turn (rate-limited); `done-claim` turns the mid-work run
- * off entirely — the gate then runs only via the done-gate on a done-claim.
+ * off entirely; the gate then runs only via the done-gate on a done-claim.
  */
 export type TestOnNonzeroMode = "every-dirty-turn" | "done-claim";
 
-/** Fully-resolved verify tunables (every field defaulted). */
 export interface VerifyConfig {
   /** Block a turn that claims success while the last gate run failed. */
   greenLie: boolean;
@@ -98,7 +95,6 @@ type RawVerify = {
   rateLimitMs?: number;
 };
 
-/** Merge a validated raw config over the defaults, dropping `undefined` fields. */
 export function resolveConfig(raw: RawVerify | undefined): VerifyConfig {
   if (raw === undefined) return DEFAULT_CONFIG;
   return {
@@ -117,7 +113,7 @@ export function resolveConfig(raw: RawVerify | undefined): VerifyConfig {
 
 /**
  * Read the active profile's `verify` config, validated. Any read/parse/shape
- * failure yields the defaults — a broken profile never disarms verification.
+ * failure yields the defaults, so a broken profile never disarms verification.
  */
 export function readVerifyConfig(cwd: string): VerifyConfig {
   const profile = readProfile(activeProfile(cwd));

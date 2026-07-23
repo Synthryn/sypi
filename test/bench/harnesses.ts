@@ -1,9 +1,9 @@
 /**
  * test/bench/harnesses — the pluggable set of agent CLIs under benchmark.
  *
- * Every harness is driven through the SAME pty rig as the e2e user tier
- * (`../e2e/user/driver.ts` — binary-agnostic: spawn any command at a fixed
- * geometry, drive keystrokes, read the grid, time events). A harness only has to
+ * Every harness is driven through the SAME pty rig (`./harness/driver.ts` —
+ * binary-agnostic: spawn any command at a fixed geometry, drive keystrokes,
+ * read the grid, time events). A harness only has to
  * say (a) whether it is available on this machine (a `which` + env gate — most
  * are absent in CI and skip gracefully), (b) how to stand up its fixture and
  * spawn its session, and (c) three screen predicates the runner times against:
@@ -12,24 +12,27 @@
  * harnesses own only setup + predicates.
  *
  * Two tiers:
- *   - `jardopi-mock` (mode "mock") — the self-vs-self baseline. Reuses the e2e
- *     `fixtures.ts` glue: a throwaway agent dir, jardopi seeded, model pointed at
- *     the local mock server (`mock-model.ts`). No network, no key, deterministic.
- *     This is what runs in the gate.
+ *   - `jardopi-mock` (mode "mock") — the self-vs-self baseline. Reuses the
+ *     bench-owned `harness/fixtures.ts` glue: a throwaway agent dir, jardopi
+ *     seeded, model pointed at the local mock server (`harness/mock-model.ts`).
+ *     No network, no key, deterministic. This is what runs in the gate.
  *   - live harnesses (mode "live") — real Pi (via OpenRouter), opencode, Claude
  *     Code. Each gated by a binary `which`-check and/or an env key; skipped with
  *     a reason when absent. Their ready/done predicates are provisional until run
  *     against the real binary (documented in README) — they exist so the matrix
- *     is ready to extend, not a claim they are calibrated.
+ *     is ready to extend, not a claim they are calibrated. The `pi` harness's
+ *     model is parameterized via `BENCH_MODEL` (default: real OpenRouter
+ *     DeepSeek v4 Flash), so the live run exercises a fixed, known model rather
+ *     than whatever profile happens to be active on the machine.
  */
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { TerminalSession } from "../e2e/user/driver.ts";
-import { TerminalSession as Session } from "../e2e/user/driver.ts";
-import { startMockModel } from "../e2e/user/mock-model.ts";
-import { mockModels, seedAgentDir, startPiSession, type AgentEnv } from "../e2e/user/fixtures.ts";
+import type { TerminalSession } from "./harness/driver.ts";
+import { TerminalSession as Session } from "./harness/driver.ts";
+import { startMockModel } from "./harness/mock-model.ts";
+import { mockModels, seedAgentDir, startPiSession, type AgentEnv } from "./harness/fixtures.ts";
 import { type BenchTask, FIXTURE_CONTENT, FIXTURE_FILE } from "./tasks.ts";
 
 export type Predicate = (screen: string) => boolean;
@@ -144,6 +147,10 @@ interface ExternalCliConfig {
   readonly args?: readonly string[];
   /** Env var required for the binary to reach a model (skip if unset). */
   readonly requiresEnv?: string;
+  /** Env var whose value, if set, is passed to the binary as `--model <value>` (T-370). */
+  readonly modelEnv?: string;
+  /** Model ref used when `modelEnv` is set but empty in the environment. */
+  readonly defaultModel?: string;
   /** Provisional: text proving the TUI has booted and is accepting input. */
   readonly readyText?: string;
   readonly cols?: number;
@@ -176,11 +183,20 @@ function externalCliHarness(config: ExternalCliConfig): BenchHarness {
       }
       env["TERM"] = "xterm-256color";
 
+      // Model is parameterized via `modelEnv` (falling back to `defaultModel`)
+      // so a live run exercises a fixed, known model rather than whatever
+      // profile happens to be active on the machine (T-370).
+      const modelArgs: string[] = [];
+      if (config.modelEnv !== undefined) {
+        const model = process.env[config.modelEnv] ?? config.defaultModel;
+        if (model !== undefined) modelArgs.push("--model", model);
+      }
+
       return {
         spawn: () =>
           Session.start({
             command: config.binary,
-            args: [...(config.args ?? [])],
+            args: [...(config.args ?? []), ...modelArgs],
             cwd: repo,
             env,
             ...(config.cols !== undefined ? { cols: config.cols } : {}),
@@ -205,10 +221,16 @@ function externalCliHarness(config: ExternalCliConfig): BenchHarness {
   };
 }
 
-/** Real Pi through OpenRouter — same rig, real model. Gated on the key. */
+/**
+ * Real Pi through OpenRouter — same rig, real model. Gated on the key. Model is
+ * `BENCH_MODEL` (default: OpenRouter DeepSeek v4 Flash, the same
+ * `provider/vendor/model` ref jardopi-subagents' work preset routes to).
+ */
 export const piLiveHarness: BenchHarness = externalCliHarness({
   name: "pi",
   binary: "pi",
+  modelEnv: "BENCH_MODEL",
+  defaultModel: "openrouter/deepseek/deepseek-v4-flash",
   requiresEnv: "OPENROUTER_API_KEY",
 });
 

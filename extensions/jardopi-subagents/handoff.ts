@@ -68,9 +68,8 @@ const FENCE_RE = /```(?:json)?\s*\n([\s\S]*?)\n```/g;
 
 /**
  * Extract + validate a `HandoffV1` from a child's final assistant text. Scans
- * for the LAST fenced JSON block (the child may narrate before it), parses, and
- * Typebox-checks it. Returns `undefined` on any failure — the caller then keeps
- * the existing freeform rolling-summary behaviour.
+ * for the LAST fenced JSON block, parses, and Typebox-checks it. Undefined on
+ * any failure — the caller keeps the existing freeform summary behaviour.
  */
 export function parseHandoff(finalText: string): HandoffV1 | undefined {
   const blocks: string[] = [];

@@ -65,10 +65,9 @@ export interface ReadOptions {
 }
 
 /**
- * Read piped stdin once, bounded by size and time. Resolves `undefined` (never
- * rejects) when there is nothing to ingest: an interactive terminal (`isTTY`), an
- * already-drained stream, a read error, or an empty / whitespace-only pipe.
- * Otherwise resolves the decoded content and whether it was cut short.
+ * Read piped stdin once, bounded by size and time. Resolves `undefined`
+ * (never rejects) for an interactive terminal, an already-drained stream, a
+ * read error, or an empty/whitespace-only pipe; otherwise the decoded content.
  */
 export function readPipedStdin(
   stream: StdinStream,

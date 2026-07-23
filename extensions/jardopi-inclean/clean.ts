@@ -1,12 +1,8 @@
 /**
- * jardopi-inclean/clean — the pure input-cleaning transforms.
- *
- * Two deterministic passes: `stripAnsi` removes terminal escape sequences (a
- * terminal paste carries them), and `compressFiller` drops filler words from
- * prose while leaving code spans verbatim. Both are pure string rules — no
- * clock, no randomness, no model call — so the same input always maps to the
- * same output. That determinism is what keeps the `input`-event rewrite
- * cache-safe (a stable prefix on every replay).
+ * jardopi-inclean/clean — pure input-cleaning transforms. `stripAnsi` and
+ * `compressFiller` are pure string rules (no clock, randomness, or model call),
+ * so the same input always maps to the same output — which is what keeps the
+ * `input`-event rewrite cache-safe (a stable prefix on every replay).
  */
 
 // ESC / BEL injected via char codes so no control characters sit in this source
@@ -67,10 +63,9 @@ function compressProse(text: string): string {
 }
 
 /**
- * Remove filler words from prose while preserving code verbatim: fenced blocks
- * (```…```) and inline spans (`…`) are masked out before tidying and restored
- * after, so a pasted log or snippet is never mangled and its bordering spaces
- * (and any filler-looking token inside it) survive.
+ * Remove filler words from prose while preserving code verbatim: fenced and
+ * inline spans are masked out before tidying and restored after, so a pasted
+ * log or snippet is never mangled.
  */
 export function compressFiller(text: string): string {
   const spans: string[] = [];
@@ -85,7 +80,6 @@ export function compressFiller(text: string): string {
   );
 }
 
-/** Options for {@link cleanInput}. */
 export interface CleanOptions {
   /** When true, also run the filler-compress pass over prose (profile default: on). */
   filler: boolean;

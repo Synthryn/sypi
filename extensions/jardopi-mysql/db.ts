@@ -13,7 +13,7 @@
  *
  *  - Every query runs inside `START TRANSACTION READ ONLY` and is always rolled
  *    back. This catches DML that reached the server (error 1792). It does NOT
- *    stop DDL — DDL implicit-commits before executing, ending the transaction
+ *    stop DDL: DDL implicit-commits before executing, ending the transaction
  *    rather than being refused by it. DDL is stopped by gate.ts, not here. That
  *    is a known and deliberate division; it is not a bug to "fix".
  *
@@ -131,11 +131,10 @@ function cancelledError(): Error {
   return new Error("cancelled");
 }
 
-/** The real runner. Opens one connection, runs one gated statement, rolls back.
- * With `tunnel` set, the socket is an SSH-forwarded stream (one tunnel per
- * query, torn down with the connection — same no-pooling rule). A server that
- * refuses plain TCP with error 3159 is retried once over TLS unless the
- * connection pins `ssl: "off"`. */
+/**
+ * A server that refuses plain TCP with error 3159 is retried once over TLS
+ * unless the connection pins `ssl: "off"`.
+ */
 export const liveRunner: Runner = async (conn, password, sql, options, tunnel) => {
   try {
     return await runOnce(conn, password, sql, options, tunnel, false);
@@ -182,10 +181,10 @@ async function runOnce(
       port: conn.port,
       user: conn.user,
       password,
-      // A schema-less connection selects no default database — the mysql2
+      // A schema-less connection selects no default database: the mysql2
       // `database` field is omitted entirely, not sent empty.
       ...(conn.schema !== undefined ? { database: conn.schema } : {}),
-      // Security control, not a preference — see the file header.
+      // Security control, not a preference; see the file header.
       multipleStatements: false,
       connectTimeout: CONNECT_TIMEOUT_MS,
       dateStrings: true,

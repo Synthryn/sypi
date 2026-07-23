@@ -129,12 +129,9 @@ const PROBED_CAPABILITIES = [
 ] as const;
 
 /**
- * A stable 12-hex digest of the present-capability set on the live `pi` object —
- * capability-ONLY (no version), so a bare `pi --version` `unknown`<->real flip
- * never churns it while a genuine host-surface change does. `events` is the only
- * non-function member (an `EventBus` object); every other member must be callable.
- * A missing member is `undefined` under jiti, so both checks reject it — exactly
- * the silent-`undefined` drift we want to catch.
+ * A stable 12-hex digest of the present-capability set on the live `pi`
+ * object, capability-only so a bare version flip never churns it while a
+ * genuine host-surface change does.
  */
 export function probeCapabilityFingerprint(pi: ExtensionAPI): string {
   const surface = pi as unknown as Record<string, unknown>;
@@ -195,14 +192,9 @@ export function installL6SelfTest(pi: ExtensionAPI, options?: L6SelfTestOptions)
       currentVersion = await readVersion(pi);
       currentFingerprint = readFingerprint(pi);
       const state = readJsonState(l6StatePath(), L6_STATE_SCHEMA, undefined);
-      // Arm on a real version change (or a first run: no prior verified marker).
-      // An "unknown" probe never arms VIA VERSION — drift can't be attributed to
-      // a version we couldn't read. But a capability-fingerprint drift arms
-      // REGARDLESS of the version: an upgrade that leaves `pi` off PATH still
-      // moves the host surface, so the identity check runs even when the version
-      // reads "unknown". A drift needs a prior
-      // fingerprint to differ from; the first run has none, and the version/
-      // first-run arm covers that case.
+      // Version change or first run arms the test. Fingerprint drift arms
+      // independently of version, so an upgrade that leaves `pi` off PATH
+      // (version reads "unknown") still triggers the identity check.
       const priorFingerprint = state?.verifiedFingerprint;
       const versionChanged =
         currentVersion !== "unknown" && state?.verifiedVersion !== currentVersion;
@@ -215,15 +207,9 @@ export function installL6SelfTest(pi: ExtensionAPI, options?: L6SelfTestOptions)
     }
   });
 
-  // `before_provider_headers` fires "after request headers are assembled,
-  // before the provider HTTP call" — the wire truth for providers that shape
-  // headers through Pi's pipeline (reference seam "pi-headers"). For a
-  // "witness"-seam provider the injector runs BELOW this event inside the
-  // extension's own SDK client, so this map is judged for the universal
-  // never-`jardopi` invariant only (checkIdentity skips the UA-shape check on
-  // a seam mismatch); the shaped identity arrives via the witness
-  // subscription instead. This event still marks that a request is in flight,
-  // which drives the fail-closed unobservability check below.
+  // For a "pi-headers"-seam provider this map is the wire truth. For a
+  // "witness"-seam provider the injector runs below this event, so only the
+  // universal never-`jardopi` scan applies here; UA shape is judged via the witness subscription instead.
   pi.on("before_provider_headers", (event, ctx): void => {
     if (!armed) return;
     try {
@@ -231,12 +217,9 @@ export function installL6SelfTest(pi: ExtensionAPI, options?: L6SelfTestOptions)
       const provider = readProvider(ctx);
       const reference = referenceFor(provider);
       if (reference?.seam === "witness") {
-        // The injector publishes its observation while building the SDK
-        // client — strictly after this event fires for the same request. So a
-        // PREVIOUS request still pending here means the injector never
-        // published: the wire identity is unobservable, which must fail loud
-        // rather than silently pass (a broken seam is indistinguishable from
-        // a broken identity to an honest observer).
+        // The injector publishes strictly after this event fires, so a
+        // previous request still pending here means it never published: fail
+        // loud rather than silently pass an unobservable identity.
         if (awaitingWitness.has(reference.provider)) {
           recordFailure(ctx, unobservableVerdict(reference));
         }
@@ -260,10 +243,9 @@ export function installL6SelfTest(pi: ExtensionAPI, options?: L6SelfTestOptions)
     try {
       awaitingWitness.delete(observation.provider);
       const verdict = checkIdentity(observation.provider, observation.headers, "witness");
-      // No ctx flows through the witness seam; the pi-headers event for the
-      // same request fired just before, so `lastCtx` carries the notify. When
-      // no such event ever fired, the audit entry still records the failure
-      // and the un-advanced marker re-arms the next session.
+      // No ctx flows through the witness seam, so `lastCtx` (set by the prior
+      // pi-headers event) carries the notify; the audit entry still records a
+      // failure even if that event never fired.
       if (verdict.ok) recordPass();
       else recordFailure(lastCtx, verdict);
     } catch {
@@ -276,9 +258,8 @@ export function installL6SelfTest(pi: ExtensionAPI, options?: L6SelfTestOptions)
     // next session re-arms; a clean-only session advances it and goes quiet.
     if (sawFailure || markedVerified) return;
     // A witness-seam request is still awaiting its injector observation:
-    // advancing the marker now could verify a session whose wire identity was
-    // never actually observed (fail-closed — the observation moments later
-    // advances it instead).
+    // advancing now could verify a session whose identity was never actually
+    // observed. Fail-closed; the observation moments later advances it instead.
     if (awaitingWitness.size > 0) return;
     markedVerified = true;
     writeJsonState(l6StatePath(), {

@@ -1,5 +1,5 @@
 /**
- * jardopi-notify/ntfy — the optional phone-push path, a single plain HTTPS POST.
+ * jardopi-notify/ntfy: the optional phone-push path, a single plain HTTPS POST.
  *
  * ntfy (https://ntfy.sh) delivers a push by POSTing the message body to
  * `<server>/<topic>`, with the banner title and priority carried as headers.
@@ -10,7 +10,7 @@
  * by the caller, closing the CR/LF header-injection vector.
  *
  * The bearer token is a keyring secret, so it is passed in as an argument
- * — never read from the profile-backed `NtfyConfig`.
+ *, never read from the profile-backed `NtfyConfig`.
  */
 import type { NtfyConfig } from "./config.ts";
 
@@ -60,7 +60,7 @@ export function ntfyHeaders(
 /**
  * Fire one ntfy push. Returns true only on a 2xx. A disabled config, an unusable
  * server/topic, a non-2xx, or any thrown error all return false without
- * propagating — the push never breaks the turn.
+ * propagating; the push never breaks the turn.
  */
 export async function sendNtfy(
   config: NtfyConfig,
@@ -84,7 +84,7 @@ export async function sendNtfy(
     });
     return response.ok;
   } catch {
-    // Network failure, abort, or an offline phone — a push is best-effort.
+    // Network failure, abort, or an offline phone; a push is best-effort.
     return false;
   } finally {
     clearTimeout(timer);

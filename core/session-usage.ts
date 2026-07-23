@@ -1,14 +1,7 @@
 /**
  * jardopi-core/session-usage — session token + cost accounting (L1 shared).
- *
- * Pure, host-call-free folds over `ctx.sessionManager.getEntries()`: they read
- * the per-assistant-message `usage` Pi persists (input/output/cacheRead and a
- * `cost.total`) and never mutate it. Promoted out of jardopi-statusline once
- * jardopi-context became a second consumer — the second-consumer rule: logic
- * two extensions must share lives in core, since an extension may import only
- * core (L1). `sessionCost` keeps its injected
- * `isOAuth` predicate so core stays free of any `ctx.modelRegistry` platform
- * call — the caller supplies it.
+ * Pure folds over `ctx.sessionManager.getEntries()`; `sessionCost` takes an
+ * injected `isOAuth` predicate so core stays free of any `ctx.modelRegistry` call.
  */
 
 export interface SessionTotals {
@@ -19,7 +12,6 @@ export interface SessionTotals {
   cacheWrite: number;
 }
 
-/** Narrow a session entry to an assistant message with a usage object. */
 export function assistantUsageMessage(
   entry: unknown,
 ): { record: Record<string, unknown>; usage: Record<string, unknown> } | undefined {
@@ -56,10 +48,8 @@ export function sessionTotals(entries: readonly unknown[]): SessionTotals | unde
 }
 
 /**
- * Cache-hit rate for a session: cached-read tokens over all input-side tokens
- * (uncached input + cache reads + cache writes). Undefined when there is no
- * input-side traffic yet. The single source of the statusline's `cache N%`
- * — omitting `cacheWrite` from the denominator overstates the rate.
+ * Cache-hit rate: cached-read tokens over all input-side tokens (including
+ * cache writes — omitting them overstates the rate). Undefined if idle.
  */
 export function cacheHitPercent(totals: SessionTotals | undefined): number | undefined {
   if (totals === undefined) return undefined;
@@ -68,11 +58,7 @@ export function cacheHitPercent(totals: SessionTotals | undefined): number | und
   return (totals.cacheRead / inputSide) * 100;
 }
 
-/**
- * Session cost counting only API-billed turns. OAuth (subscription) turns
- * contribute $0; every other turn sums `usage.cost.total`. Read-side filter —
- * persisted usage is never mutated.
- */
+/** Session cost counting only API-billed turns; OAuth (subscription) turns contribute $0. */
 export function sessionCost(
   entries: readonly unknown[],
   isOAuth: (provider: string, modelId: string) => boolean,
@@ -97,17 +83,12 @@ export function sessionCost(
   return seen ? cost : undefined;
 }
 
-// ── single-pass session fold (T-353, absorbing T-354) ────────────────────────
+// ── single-pass session fold ─────────────────────────────────────────────────
 
 /**
- * Everything the statusline reads off the transcript on a refresh, collapsed
- * into ONE forward pass instead of 7 independent O(n) scans: token totals, cost,
- * the active goal, the acting agent, the live subagent tok/s, and the /fuckit +
- * ultracode toggles. The last-seen `custom` record wins for each contract (they
- * are latest-writer standing state), matching the old per-scan readers exactly
- * so the rendered HUD stays byte-identical. Subagent tok/s is time-sensitive, so
- * it is derived from `now` at read time rather than baked into the walk (see
- * {@link createSessionFold}).
+ * Everything the statusline reads off the transcript, collapsed into ONE
+ * forward pass instead of several independent O(n) scans. Subagent tok/s is
+ * time-sensitive, so it's derived from `now` at read time (see {@link createSessionFold}).
  */
 export interface SessionFold {
   totals: SessionTotals | undefined;
@@ -120,10 +101,8 @@ export interface SessionFold {
 }
 
 /**
- * Subagent heartbeat contract, mirrored here (L1 forbids importing the
- * jardopi-subagents producer's own constants — same posture the statusline
- * takes). A heartbeat older than {@link SUBAGENT_STALE_MS} is stale; its
- * `tokensLast10s` counts over {@link SUBAGENT_TPS_WINDOW_SECONDS}.
+ * Subagent heartbeat contract, mirrored here since L1 forbids importing the
+ * producer extension's own constants.
  */
 const SUBAGENT_STALE_MS = 30_000;
 const SUBAGENT_TPS_WINDOW_SECONDS = 10;
@@ -284,10 +263,8 @@ export interface SessionFoldReader {
 }
 
 /**
- * A fold reader that memoizes the (now-independent) forward pass by the entries
- * array identity and length: an unchanged transcript reuses the walk, so a
- * back-to-back refresh does zero rescanning. Only the time-sensitive subagent
- * tok/s is re-derived from `now` on every read, so it never goes stale-blind.
+ * A fold reader that memoizes the forward pass by entries array identity and
+ * length. Only subagent tok/s is re-derived from `now` on every read.
  */
 export function createSessionFold(): SessionFoldReader {
   let cacheEntries: readonly unknown[] | undefined;
@@ -342,14 +319,9 @@ export interface TpsTracker {
 }
 
 /**
- * Windowed streaming rate. The old formula — cumulative output ÷ wall
- * clock since the message's request-start timestamp — averaged over thinking
- * time and long tool waits, so it read 1-2 tok/s during real work. This tracker
- * keeps (time, cumulative output) samples and reports the delta over the last
- * `windowMs` measured against NOW, i.e. how fast text streams NOW; when
- * streaming pauses the rate decays (the denominator keeps growing) and once no
- * sample is left inside the window it returns undefined so the HUD hides the
- * rate. Time is always injected — no host clock here, so tests never sleep.
+ * Windowed streaming rate: reports the delta over the last `windowMs`
+ * measured against NOW, so a pause visibly decays instead of averaging over
+ * thinking time. Time is always injected — no host clock, so tests never sleep.
  */
 export function createTpsTracker(windowMs: number = TPS_WINDOW_MS): TpsTracker {
   let samples: TpsSample[] = [];

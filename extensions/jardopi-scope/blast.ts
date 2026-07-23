@@ -9,17 +9,13 @@
  */
 import { isAbsolute, join, relative } from "node:path";
 
-/** A pending call's estimated blast radius. */
 export interface Blast {
   /** Repo-root-relative paths the call touches (for display / scope compare). */
   files: string[];
-  /** Absolute paths the call touches. */
   abs: string[];
   /** Estimated changed lines (added/written/patched). Best-effort, never negative. */
   lines: number;
-  /** Sensitive categories any touched file falls into. */
   categories: string[];
-  /** The touched files that matched a sensitive category. */
   sensitiveFiles: string[];
 }
 
@@ -33,7 +29,6 @@ function strArrayField(input: Record<string, unknown>, key: string): string[] {
   return Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : [];
 }
 
-/** Non-empty line count of a block of text (0 for empty/whitespace). */
 function lineCount(text: string): number {
   if (text === "") return 0;
   return text.split("\n").length;
@@ -53,7 +48,6 @@ function patchFiles(patch: string): string[] {
   return out;
 }
 
-/** Added + removed body lines in an apply_patch envelope. */
 function patchLines(patch: string): number {
   let count = 0;
   for (const line of patch.split("\n")) {
@@ -64,10 +58,9 @@ function patchLines(patch: string): number {
 }
 
 /**
- * The (possibly-relative) file paths a mutating tool call touches, as written in
- * its input. Covers the four edit surfaces jardopi exposes: `edit`/`write`
- * (single `path`), `ast_edit` (`op:apply` over `paths`), and `apply_patch`
- * (a parsed envelope). Anything else touches no files.
+ * The (possibly-relative) file paths a mutating tool call touches. Covers
+ * `edit`/`write` (single `path`), `ast_edit` (`op:apply` over `paths`), and
+ * `apply_patch` (a parsed envelope). Anything else touches no files.
  */
 export function touchedPaths(toolName: string, input: Record<string, unknown>): string[] {
   if (toolName === "edit" || toolName === "write") {
@@ -85,7 +78,6 @@ export function touchedPaths(toolName: string, input: Record<string, unknown>): 
   return [];
 }
 
-/** Estimated changed-line count for a mutating call (added/written/patched). */
 export function estimateLines(toolName: string, input: Record<string, unknown>): number {
   if (toolName === "edit") return lineCount(strField(input, "text") ?? "");
   if (toolName === "write")
@@ -113,7 +105,6 @@ const SENSITIVE: ReadonlyArray<readonly [string, RegExp]> = [
   ["secrets", /(secret|\.pem$|\.key$|\.p12$|id_rsa|credentials)/i],
 ];
 
-/** Which sensitive categories a repo-relative path falls into (deduped, ordered). */
 export function classifySensitive(relPath: string): string[] {
   const out: string[] = [];
   for (const [category, matcher] of SENSITIVE) {
@@ -122,7 +113,6 @@ export function classifySensitive(relPath: string): string[] {
   return out;
 }
 
-/** Resolve a possibly-relative tool path against cwd. */
 function absPath(file: string, cwd: string): string {
   return isAbsolute(file) ? file : join(cwd, file);
 }
@@ -159,16 +149,14 @@ export function computeBlast(
   };
 }
 
-/** True when a batch trips the file-count OR diff-size budget. */
 export function overBudget(blast: Blast, maxFiles: number, maxLines: number): boolean {
   return blast.files.length > maxFiles || blast.lines > maxLines;
 }
 
 /**
- * Stable id for a batch, so a repeat of the exact same file set is recognised
- * (the acknowledge-then-proceed escape): the model sees the preview once, then a
- * deliberate retry of the same change is let through. Keyed on the file set (not
- * the line estimate, which can wobble between attempts).
+ * Stable id for a batch, so a repeat of the exact same file set is
+ * recognised as a deliberate retry and let through. Keyed on the file set,
+ * not the line estimate, which can wobble between attempts.
  */
 export function blastFingerprint(blast: Blast): string {
   return blast.abs.toSorted().join("|");

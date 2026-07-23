@@ -4,7 +4,7 @@
  * Converts the bare `/memory` and `/memory <query>` forms from a flat
  * `notify`'d text dump into a `SelectList`-backed board: rows are the recent
  * (or search-ranked) notes, Enter resolves a "view" action for the hovered
- * row's full text, and `f` resolves a "forget" action for it — no retyping
+ * row's full text, and `f` resolves a "forget" action for it, no retyping
  * the id into a second `/memory forget <id>` call. Mirrors the
  * `jardopi-subagents` picker/drilldown split (`createAgentPicker`,
  * `createDrilldown`): a pure row-builder plus a thin `SelectList` wrapper that
@@ -52,13 +52,9 @@ export function buildMemoryBoardRows(rows: readonly MemoryBoardRow[]): SelectIte
 }
 
 /**
- * The board component: a `SelectList` (Enter → `view`, Esc → cancel) wrapped
- * so `f` on the hovered row resolves `forget` instead — every other key
- * (arrows, enter, esc) delegates to the list. A key-hint footer trails the rows.
- *
- * `framed` (centered-overlay boards): the frame draws the key legend
- * on its own bottom rule, so the inner board must not repeat `BOARD_HINT`.
- * Anchored mounts leave it `false` and keep the inline hint.
+ * `framed` (centered-overlay boards): the frame draws the key legend on its
+ * own bottom rule, so the inner board must not repeat `BOARD_HINT`. Anchored
+ * mounts leave it `false` and keep the inline hint.
  */
 export function createMemoryBoard(
   items: SelectItem[],

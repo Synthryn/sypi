@@ -1,21 +1,9 @@
 /**
  * jardopi-doctor/probes — the deterministic, READ-ONLY health probes behind
- * `/doctor` and the pure `buildReport` that aggregates them.
- *
- * Every probe is a pure function over already-gathered inputs (the impure
- * filesystem reads live in `collect.ts`, injected as seams). No probe spawns a
- * subprocess, makes a network call, or issues an LLM query — the whole report
- * is a snapshot of state that already exists, so it is instant, bounded, and
- * costs zero standing tokens. Nothing here mutates: `/doctor` only ever reads.
- *
- * The probes surface the failure classes that otherwise fail silent: per-box
- * OAuth reality + expiry, whether a cheap background provider is even
- * reachable and the recent failure ring when it wasn't, the
- * forced rtk proxy's missing-binary degradation, MCP server
- * reachability, profile/state parse health (the silent self-heal fragility),
- * active-profile config validation (bad values, unknown keys,
- * dangling resource references), the discovered verification gate
- *, scratch growth, and codegraph index freshness.
+ * `/doctor` and the pure `buildReport` that aggregates them. Each probe is a
+ * pure function over already-gathered inputs (the impure filesystem reads live
+ * in `collect.ts`, injected as seams): no subprocess, no network call, no LLM
+ * query, so the report is instant, bounded, and costs zero standing tokens.
  */
 import {
   type AuthMap,
@@ -27,11 +15,8 @@ import {
 } from "../../core/index.ts";
 import { credentialValid, resolveCheapProvider } from "../../core/llm-child.ts";
 
-/** Coarse health of a single probe (and, rolled up, the whole report). */
 export type Health = "ok" | "warn" | "fail";
 
-/** One probe's verdict: a stable id, a title, a health, a one-line summary, and
- *  optional indented detail lines. */
 export interface ProbeResult {
   readonly id: string;
   readonly title: string;
@@ -40,7 +25,6 @@ export interface ProbeResult {
   readonly detail: readonly string[];
 }
 
-/** The aggregated `/doctor` snapshot. */
 export interface DoctorReport {
   /** Epoch ms the report was built at (the seams' single clock read). */
   readonly generatedAt: number;
@@ -49,10 +33,8 @@ export interface DoctorReport {
   readonly probes: readonly ProbeResult[];
 }
 
-/** Parse state of a single JSON state file on disk. */
 export type StateHealth = "ok" | "absent" | "corrupt";
 
-/** Measured size of the per-session scratch tree. */
 export interface ScratchUsage {
   readonly bytes: number;
   /** Number of direct per-session subdirectories under the scratch root. */
@@ -61,7 +43,6 @@ export interface ScratchUsage {
   readonly truncated: boolean;
 }
 
-/** Worst health wins: any fail → fail, else any warn → warn, else ok. */
 export function rollup(healths: readonly Health[]): Health {
   if (healths.includes("fail")) return "fail";
   if (healths.includes("warn")) return "warn";
@@ -103,7 +84,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 // auth — per-provider validity + OAuth expiry
 // ---------------------------------------------------------------------------
 
-/** One provider's credential state, as `/doctor` reports it. */
 export interface AuthRow {
   readonly provider: string;
   readonly valid: boolean;
@@ -138,7 +118,6 @@ function authNote(value: unknown, now: number): { valid: boolean; note: string }
   };
 }
 
-/** Per-provider rows from an auth map, sorted by provider name. */
 export function authRows(auth: AuthMap, now: number): AuthRow[] {
   return Object.keys(auth)
     .toSorted()
@@ -198,7 +177,6 @@ export function probeCheapQuery(
   };
 }
 
-/** How many recent failures to spell out in the detail (newest first). */
 const FAILURE_DETAIL_CAP = 5;
 
 export function probeCheapFailures(
@@ -248,7 +226,6 @@ export function probeRtk(binary: string, binaryExists: (binary: string) => boole
 // MCP server reachability
 // ---------------------------------------------------------------------------
 
-/** Reachability state of one configured MCP server. */
 export type McpState = "reachable" | "missing" | "remote" | "disabled" | "gated" | "malformed";
 
 /** One MCP server row, mirroring jardopi-mcp's classify order (never imports it — L1). */
@@ -286,7 +263,6 @@ function classifyMcp(
   return { name, state: "malformed", note: 'missing "command" and "url"' };
 }
 
-/** Classify every server in a profile's `mcp` map, sorted by name. */
 export function mcpRows(
   profile: Profile | undefined,
   activeProfileName: string,
@@ -470,7 +446,7 @@ export function probeScratch(scratch: ScratchUsage): ProbeResult {
  * seam. `undefined` OR an empty set means "not enumerable / nothing materialized
  * here" and that category's dangling-reference check is SKIPPED — a fresh box
  * whose resources are not yet seeded must never be reported as dangling (never a
- * false positive), the same discipline as jardopi-subagents' `knownTools` skip.
+ * false positive).
  */
 export interface ConfigResources {
   /** Permission ruleset names on disk (jardopi/permissions/<name>.jsonl). */
@@ -481,7 +457,6 @@ export interface ConfigResources {
   readonly extensions: readonly string[] | undefined;
 }
 
-/** One bad-value rule: a `block.key` whose present value must satisfy `accepts`. */
 interface ConfigValueRule {
   readonly block: string;
   readonly key: string;
@@ -577,13 +552,11 @@ function renderValue(value: unknown): string {
   }
 }
 
-/** The present nested value `raw[block][key]`, or undefined when absent / block is not an object. */
 function nestedValue(raw: Record<string, unknown>, block: string, key: string): unknown {
   const inner = raw[block];
   return isRecord(inner) ? inner[key] : undefined;
 }
 
-/** The string entries of a gate array (`enabled`/`disabled`), skipping non-strings. */
 function stringEntries(value: unknown): readonly string[] {
   return Array.isArray(value)
     ? value.filter((entry): entry is string => typeof entry === "string")
@@ -663,11 +636,8 @@ function configSummary(bad: number, dangling: number, unknown: number): string {
 }
 
 /**
- * Validate the ACTIVE profile: bad per-extension values, dangling resource
- * references, and unknown top-level keys. Pure over the raw parsed profile and
- * the injected on-disk resource sets. Health is `warn` when there is any bad
- * value or dangling reference; unknown keys are advisory and never raise health.
- * A missing/unparseable profile yields ok here — the `profiles` probe owns that.
+ * Validate the ACTIVE profile: bad values, dangling refs, unknown keys. `warn`
+ * on any bad value/dangling ref; unknown keys are advisory only.
  */
 export function probeConfig(
   raw: Record<string, unknown> | undefined,
@@ -724,10 +694,8 @@ export interface DoctorSeams {
 }
 
 /**
- * Aggregate every probe into one report. Pure: the clock is read exactly once
- * (so all "expires in / ago" figures share a consistent `now`) and every input
- * arrives via `seams`. Ordered most-actionable first (auth reality, then the
- * background-LLM path, then local tooling).
+ * Aggregate every probe into one report. The clock is read exactly once (so
+ * "expires in / ago" figures share one `now`); ordered most-actionable first.
  */
 export function buildReport(seams: DoctorSeams): DoctorReport {
   const now = seams.now();

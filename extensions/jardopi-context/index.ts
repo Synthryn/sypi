@@ -1,41 +1,16 @@
 /**
- * jardopi-context — the /tokens deep-dive.
+ * jardopi-context — the /tokens deep-dive. Domain: context.
  *
- * Domain: context. L1 — imports only `../../core/index.ts` + node builtins +
- * typebox + host `@earendil-works/*` peers; never a peer extension (the peer
- * extensions whose savings this folds in — rtk, compaction, toolresult — are
- * read through their persisted signals, never imported). L2 — exactly one
- * `pi.registerTool` (`context_report`, behaviours via an `op:` param) plus the
- * `/tokens` command (with a `/context` alias). L3 — reads session entries, peer
- * state under `~/.pi/agent/jardopi/`, and Pi platform calls only; writes NO
- * on-disk state. No L6 (no provider identity).
+ * L1 — imports only `../../core/index.ts` + node builtins + typebox + host
+ * `@earendil-works/*` peers; never a peer extension (rtk, compaction, and
+ * toolresult savings are read through their persisted signals, never imported).
+ * L2 — exactly one `pi.registerTool` (`context_report`, behaviours via an `op:`
+ * param) plus the `/tokens` command (with a `/context` alias). L3 — reads
+ * session entries, peer state under `~/.pi/agent/jardopi/`, and Pi platform
+ * calls only; writes NO on-disk state. No L6 (no provider identity).
  *
- * `/tokens` — one place for what's EATING context now and what's SAVING it over
- * time. Five views:
- *   (a) composition — exact per-item accounting of the context window: the
- *       system prompt carved into semantic items (measure.ts), tools split
- *       system/custom/MCP, and live messages split user / agent text / agent
- *       thinking / agent tool calls / per-tool output (usage.ts). Per-item
- *       tokens are honest chars/4 sums — NEVER rescaled — and the header shows
- *       `ctx.getContextUsage()`'s total verbatim beside them. Rendered
- *       as a map + dotted-leader legend + Enter content preview (view.ts). The
- *       standing prompt is frozen from `before_agent_start` + the first context
- *       event; a command ctx re-carves fresh via getSystemPromptOptions().
- *   (b) spend ranking — per-turn (folded at user-message boundaries) and
- *       per-subagent token+dollar cost, sorted by cost. Per-turn reuses core
- *       `assistantUsageMessage`/`sessionCost` OAuth-zeroing; per-subagent reads
- *       the already-emitted `jardopi.subagents.complete` entries.
- *   (c) audit — per-MCP-server standing token cost (the ~67k always-there tool
- *       surface), grouped by server from the live tool schemas.
- *   (d) savings — a per-plugin leaderboard folding rtk (its own `rtk gain`
- *       tally), compaction (tool-result truncation), and toolresult (condenser)
- *       savings into one total (rtk-gain style); inclean/slop keep no post-hoc
- *       signal and show as honest unmeasured rows.
- *   (e) metered — the inverse of `sessionCost`'s OAuth-zeroing: the non-zeroed
- *       dollars spent on the turns that fell to a paid provider, per provider.
- *
- * Every host seam is injected via `getDeps()` so tests never touch a live
- * session (futureExtensionTemplate item 7).
+ * Per-item tokens are honest chars/4 sums — NEVER rescaled — and the header
+ * shows `ctx.getContextUsage()`'s total verbatim beside them.
  */
 import { Type } from "typebox";
 import { Check } from "typebox/value";
@@ -96,7 +71,6 @@ export { fmtPercent, fmtTokens, mcpServerOf } from "./usage.ts";
  */
 const SUBAGENT_COMPLETION_ENTRY = "jardopi.subagents.complete";
 
-/** Chars-per-token estimate factor (the supi chars/4 heuristic). */
 const CHARS_PER_TOKEN = 4;
 
 // ── view (a): composition — exact per-item accounting ────────────────────────
@@ -116,12 +90,10 @@ export interface CaptureState {
   lastMessages: readonly unknown[] | undefined;
 }
 
-/** Fresh, empty capture state. */
 export function createCaptureState(): CaptureState {
   return { pending: undefined, frozenItems: undefined, lastMessages: undefined };
 }
 
-/** Owned measurement slice of Pi's BuildSystemPromptOptions. */
 export function toPromptSlice(options: BuildSystemPromptOptions): PromptOptionsSlice {
   return {
     cwd: options.cwd,
@@ -139,7 +111,6 @@ export function toPromptSlice(options: BuildSystemPromptOptions): PromptOptionsS
   };
 }
 
-/** Snapshot the active tool surface with provenance and payload definitions. */
 export function toToolSlices(
   allTools: readonly ToolInfo[],
   activeNames: readonly string[],
@@ -182,11 +153,9 @@ function messagesFromEntries(entries: readonly unknown[]): unknown[] {
 }
 
 /**
- * The composition snapshot. A command ctx exposes getSystemPromptOptions(), so
- * carve the live prompt fresh; otherwise fall back to the frozen first-turn
- * capture, and degrade to a marker-less carve when neither exists. Messages
- * prefer the provider-bound context-event capture over raw session entries.
- * Per-item sums stay honest; the host total rides along verbatim.
+ * The composition snapshot. A command ctx carves the live prompt fresh;
+ * otherwise falls back to the frozen first-turn capture. Per-item sums stay
+ * honest; the host total rides along verbatim.
  */
 export function buildUsageSnapshot(deps: ContextDeps): UsageSnapshot {
   const options = deps.getSystemPromptOptions?.();
@@ -237,7 +206,7 @@ export interface SubagentSpend {
   cost: number | undefined;
 }
 
-/** Per-million ModelCostRates, mirroring pi-ai's `ModelCost` shape. */
+/** Per-million cost rates (input/output/cacheRead/cacheWrite). */
 export interface CostRates {
   input: number;
   output: number;
@@ -245,7 +214,7 @@ export interface CostRates {
   cacheWrite: number;
 }
 
-/** Dollar cost from per-million rates (pi-ai `calculateCost` math, tier-free). */
+/** Dollar cost from per-million rates. */
 export function computeCost(rates: CostRates, tokens: TokenCounts): number {
   return (
     (rates.input * tokens.input +
@@ -271,9 +240,8 @@ function tokensTotal(row: { input: number; output: number; cacheRead: number }):
 
 /**
  * Per-turn spend, folding assistant-usage entries and resetting at every
- * user-message boundary. OAuth (subscription) turns bill $0 via the injected
- * predicate; every other turn sums `usage.cost.total`. Turns with no assistant
- * tokens are dropped. Sorted descending by cost, tie-broken by total tokens.
+ * user-message boundary. OAuth turns bill $0; turns with no assistant tokens
+ * are dropped. Sorted descending by cost, tie-broken by total tokens.
  */
 export function turnSpends(
   entries: readonly unknown[],
@@ -380,11 +348,9 @@ export interface McpAudit {
 }
 
 /**
- * Per-MCP-server standing token cost: the schema (name + description + params)
- * of every tool a server puts on the model's surface, grouped by server and
- * summed as chars/4. This is the "always-there" audit — tokens spent before the
- * model does anything — ranked so the heaviest server is obvious. Sorted by
- * tokens desc, name-tie-broken.
+ * Per-MCP-server standing token cost: every tool's schema a server puts on
+ * the model's surface, grouped by server and summed as chars/4 — the
+ * "always-there" audit. Sorted by tokens desc, name-tie-broken.
  */
 export function mcpServerCosts(tools: readonly ToolInfo[]): McpAudit {
   const byServer = new Map<string, { tools: number; chars: number }>();
@@ -410,7 +376,7 @@ export function mcpServerCosts(tools: readonly ToolInfo[]): McpAudit {
   };
 }
 
-// ── view (d): savings leaderboard (rtk-gain style) ───────────────────────────
+// ── view (d): savings leaderboard ────────────────────────────────────────────
 
 export type SavingsScope = "session" | "lifetime";
 
@@ -438,11 +404,9 @@ const TRUNCATION_MARKER = /\[(\d+) chars truncated\]/g;
 const STASH_MARKER = /unfold\(op:"retrieve",\s*id:"([0-9a-f]{12})"\)/g;
 
 /**
- * Every leaf string across the session entries. The char-based savings scanners
- * read markers the peer extensions left in the persisted transcript, so this
- * flattens whatever shape an entry has (message content is sometimes a string,
- * sometimes nested blocks) into the raw strings to scan. Depth-bounded so a
- * pathological entry can't spin.
+ * Every leaf string across the session entries, flattened so the char-based
+ * savings scanners can read the markers peer extensions left in the
+ * transcript. Depth-bounded so a pathological entry can't spin.
  */
 export function collectStrings(entries: readonly unknown[]): string[] {
   const out: string[] = [];
@@ -480,12 +444,9 @@ export function compactionSavings(strings: readonly string[]): {
 }
 
 /**
- * Chars saved by jardopi-toolresult's condensers: for every condensation marker
- * in the transcript, the stashed original's size minus the condensed block that
- * still carries the marker. `stashChars(id)` returns the original's char count
- * (undefined when the stash was pruned past its TTL). `measured` is true once any
- * stash resolves — an events count with `measured:false` means everything was
- * pruned, so the token figure understates.
+ * Chars saved by jardopi-toolresult's condensers: original size minus the
+ * condensed block, per marker. `measured` is true once any stash resolves;
+ * `measured:false` means every stash was pruned, so the figure understates.
  */
 export function toolresultSavings(
   strings: readonly string[],
@@ -516,11 +477,9 @@ export interface SavingsInput {
 }
 
 /**
- * The unified savings receipt: one row per plugin, folded into a single total
- * (rtk-gain style). rtk reports a lifetime tally from its own store; compaction
- * and toolresult are measured from this session's transcript; inclean and slop
- * keep no post-hoc signal, so they appear as honest unmeasured rows rather than a
- * fabricated number. Sorted measured-first, then by tokens saved.
+ * The unified savings receipt: one row per plugin, folded into a single
+ * total. rtk/compaction/toolresult are measured; inclean/slop show as honest
+ * unmeasured rows rather than a fabricated number.
  */
 export function buildSavings(input: SavingsInput): SavingsLedger {
   const strings = collectStrings(input.entries);
@@ -594,11 +553,9 @@ export interface MeteredLedger {
 }
 
 /**
- * Per-provider spend on the turns that fell to a PAID provider — the inverse of
- * core `sessionCost`, which zeroes subscription (OAuth) turns. Any assistant turn
- * whose provider/model is NOT OAuth is metered: grouped by provider+model,
- * summing `usage.cost.total` and tokens. Subscription turns are dropped. Sorted
- * by cost desc.
+ * Per-provider spend on turns that fell to a PAID provider — the inverse of
+ * `sessionCost`'s OAuth-zeroing. Grouped by provider+model; subscription
+ * turns are dropped. Sorted by cost desc.
  */
 export function meteredSpend(
   entries: readonly unknown[],
@@ -715,7 +672,6 @@ function toolDefChars(tool: ToolInfo): number {
   return chars;
 }
 
-/** Compose the full context report from injected deps. */
 export function buildReport(deps: ContextDeps): ContextReport {
   const tools = deps.getAllTools();
   const entries = deps.getEntries();
@@ -731,7 +687,6 @@ export function buildReport(deps: ContextDeps): ContextReport {
   };
 }
 
-/** One-line whole-session summary from the promoted core helpers. */
 export function sessionLine(report: ContextReport): string {
   const t = report.sessionTokens;
   const tok =
@@ -745,7 +700,6 @@ export function sessionLine(report: ContextReport): string {
 
 // ── text rendering (plain lines; themed by callers / no-UI fallback) ─────────
 
-/** Cap on rendered spend rows per section. */
 const MAX_ROWS = 20;
 
 export function renderSpendLines(
@@ -931,12 +885,9 @@ function viewRows(view: Exclude<ContextView, "composition">, report: ContextRepo
 }
 
 /**
- * The /tokens board (Convention A, anchored — never a fullscreen overlay). `v`
- * cycles composition → spend → audit → savings → metered in place. The
- * composition view is the interactive map/legend/preview component (view.ts) —
- * ↑↓ move, Enter previews, Esc closes. The other views stay read-only
- * `SelectList`s where Enter and Esc both dismiss (the rows already carry the
- * per-row detail; they are the ranking, not a gateway to a chat re-print).
+ * The /tokens board (anchored — never a fullscreen overlay). `v` cycles
+ * composition → spend → audit → savings → metered in place; composition is
+ * the interactive map/legend/preview, the rest are read-only `SelectList`s.
  */
 export function createContextBoard(
   initialView: ContextView,
@@ -1090,7 +1041,6 @@ export type GetDeps = (
   capture: CaptureState,
 ) => ContextDeps;
 
-/** Real deps from a live pi + ctx + the register-owned capture state. */
 function realDeps(pi: ExtensionAPI, ctx: ExtensionContext, capture: CaptureState): ContextDeps {
   const isOAuth = (provider: string, modelId: string): boolean => {
     const model = ctx.modelRegistry.find(provider, modelId);
@@ -1125,10 +1075,9 @@ function realDeps(pi: ExtensionAPI, ctx: ExtensionContext, capture: CaptureState
 }
 
 /**
- * rtk's own lifetime savings tally via `rtk gain -f json`. A short synchronous
- * probe (rtk is local + fast); any failure — rtk absent, non-JSON, timeout —
- * degrades to undefined so the savings row shows unmeasured rather than throwing.
- * L1: rtk is invoked as its CLI, never imported.
+ * rtk's own lifetime savings tally via `rtk gain -f json`. Any failure
+ * degrades to undefined so the savings row shows unmeasured. L1: invoked as
+ * its CLI, never imported.
  */
 function readRtkGain(): { tokensSaved: number; events: number } | undefined {
   try {
@@ -1152,10 +1101,9 @@ function readRtkGain(): { tokensSaved: number; events: number } | undefined {
 }
 
 /**
- * Char size of a jardopi-toolresult stash by stub id, from its on-disk file
- * under `~/.pi/agent/jardopi/toolresult/` (the original before condensation).
- * The byte size is a close chars/4-grade proxy for the original length; undefined
- * when the stash was pruned past its TTL or the id is unknown. L3: read-only.
+ * Char size of a jardopi-toolresult stash by stub id (the original before
+ * condensation); undefined when pruned past its TTL or the id is unknown.
+ * L3: read-only.
  */
 function readStashChars(id: string): number | undefined {
   try {
@@ -1175,11 +1123,9 @@ function parseView(arg: string): ContextView {
 }
 
 /**
- * Wire the capture events, the `context_report` tool, and the `/tokens` command
- * (with `/context` alias) via an injected deps factory. The standing-prompt
- * snapshot is frozen from `before_agent_start` (owned options slice) plus the
- * first context event (final system prompt + active tool surface); every later
- * context event only refreshes the provider-bound message capture.
+ * Wire the capture events, the `context_report` tool, and the `/tokens`
+ * command (with `/context` alias) via an injected deps factory. The
+ * standing-prompt snapshot freezes at the first context event.
  */
 export function register(pi: ExtensionAPI, getDeps: GetDeps): void {
   const capture = createCaptureState();

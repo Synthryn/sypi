@@ -1,25 +1,25 @@
 # jardopi-telemetry
 
 Durable, queryable metrics over time, complementing the live-only statusline/usage
-displays. Four passive hooks — `agent_start`/`agent_settled` (runs), `turn_start`/
-`turn_end` (turns, cost/tokens pulled via `core/session-usage`'s
-`assistantUsageMessage`), `tool_execution_start`/`tool_execution_end` (tool
-calls), and `before_provider_request`/`after_provider_response` (provider
-requests) — write cost + latency into a SQLite database at
+displays. Four passive hooks (`agent_start`/`agent_settled` for runs, `turn_start`/
+`turn_end` for turns, cost/tokens pulled via `core/session-usage`'s
+`assistantUsageMessage`, `tool_execution_start`/`tool_execution_end` for tool
+calls, and `before_provider_request`/`after_provider_response` for provider
+requests) write cost and latency into a SQLite database at
 `~/.pi/agent/jardopi/telemetry/telemetry.db` via the built-in `node:sqlite`
 (the same zero-dependency approach `jardopi-memory`/`jardopi-toolresult` use, so
-no runtime dependency is added — L7). Every insert fails open: if `node:sqlite`
+no runtime dependency is added). Every insert fails open: if `node:sqlite`
 is unavailable the hooks still fire and simply write nothing, so telemetry can
 never break a turn. Growth is bounded by a row-cap prune (`store.ts`'s
 `MAX_RUNS`/`MAX_TURNS`/`MAX_TOOL_CALLS`/`MAX_PROVIDER_REQUESTS`) swept once per
-`session_start`. There is **no** model-facing tool or new command — zero tokens
-added to the model surface. The one optional UI surface is display-only: when a
+`session_start`. There is **no** model-facing tool or new command, so zero tokens
+are added to the model surface. The one optional UI surface is display-only: when a
 run settles, a small run-summary card is appended via `pi.appendEntry` (a
 custom entry, so it never re-enters LLM context on later turns).
 
 ## Reading the data
 
-There is no query tool — the database plus these recipes are the read path.
+There is no query tool. The database plus these recipes are the read path.
 Open it directly with the `sqlite3` CLI (or any SQLite client):
 
 ```bash

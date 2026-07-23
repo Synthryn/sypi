@@ -1,26 +1,26 @@
 /**
- * jardopi-atlassian/render — compact bordered card for the `atlassian` tool
- *. Two states, mirroring the built-in tools' omp-style frame; the frame chrome
+ * jardopi-atlassian/render: compact bordered card for the `atlassian` tool.
+ * Two states, mirroring the built-in tools' frame; the frame chrome
  * itself comes from core's shared `frameCard`/`linesComponent` (the tui layer),
  * so no box-drawing or width math lives here.
  *
  *   ╭─ <glyph> atlassian jira_search  ok  → 3 issue(s) ──╮
- *   │ ACME-1  [In Progress] Bug  Fix login  @Jarod       │
+ *   │ ACME-1  [In Progress] Bug  Fix login  @alice        │
  *   ╰─ ctrl+o for full output ───────────────────────────╯
  *
  * The collapsed card shows a one-line summary in the header plus the first few
- * result lines; the full (already-compacted, bounded — see api.ts) payload sits
+ * result lines; the full (already-compacted, bounded, see api.ts) payload sits
  * behind ctrl+o. This keeps the raw result OUT of the chat body: the model gets
  * bounded text, the user gets a card, and nothing gets regurgitated.
  */
 import type { ThemeColor } from "@earendil-works/pi-coding-agent";
 import { frameCard, linesComponent } from "../../core/index.ts";
 
-/** A theme colouring function — `theme.fg`, or a test double. */
+/** A theme colouring function: `theme.fg`, or a test double. */
 export type Fg = (color: ThemeColor, text: string) => string;
 
 // Nerd Font (nf-fa) glyphs by codepoint. Built via String.fromCodePoint so this
-// file carries no glyph literal — the glyph gate scans characters, and the
+// file carries no glyph literal; the glyph gate scans characters, and the
 // runtime string is still a valid private-use nf glyph.
 const GLYPH_TOOL = String.fromCodePoint(0xf140); // nf-fa-dot-circle-o (bullseye)
 const GLYPH_RUNNING = String.fromCodePoint(0xf10c); // nf-fa-circle-o
@@ -29,10 +29,10 @@ const GLYPH_ERR = String.fromCodePoint(0xf00d); // nf-fa-times
 
 /** Footer hint shown while collapsed with more payload behind ctrl+o. */
 const HINT = "ctrl+o for full output";
-/** Collapsed body budget — the first result lines under the header summary. */
+/** Collapsed body budget: the first result lines under the header summary. */
 const COLLAPSED_LINES = 3;
 
-/** First non-empty line of a result — the compact renderers put the count there. */
+/** First non-empty line of a result: the compact renderers put the count there. */
 function firstLine(text: string): string {
   for (const line of text.split("\n")) {
     if (line.trim() !== "") return line.trim();
@@ -83,7 +83,7 @@ export function renderResultCard(input: AtlassianCardInput, width: number, fg: F
     `${fg("dim", GLYPH_TOOL)} atlassian ${fg("dim", input.op)} ` +
     `${mark} ${fg("dim", "→")} ${summary}`;
   const bodyLines = input.text.replace(/\s+$/, "").split("\n");
-  // The header already carries the first line as the summary — don't repeat it.
+  // The header already carries the first line as the summary; don't repeat it.
   const preview = bodyLines.length > 1 ? bodyLines.slice(1) : [];
   const full = preview.map((line) => fg("toolOutput", line));
   const collapsed = full.slice(0, COLLAPSED_LINES);

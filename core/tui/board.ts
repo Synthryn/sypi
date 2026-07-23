@@ -1,21 +1,7 @@
 /**
- * jardopi-core/tui/board — the first-class Convention-A board (components
- * tier).
- *
- * A jardopi board mounts a bare `SelectList` (or a custom board component) via
- * `ctx.ui.custom(factory, { overlay: false })`, which Pi renders in place of the
- * editor — directly above the statusline. Unlike Pi's own native selectors that
- * leaves no gap, so a board's last row butts the statusline and is hard to read.
- * The board type owns that chrome: `boardWithSeparator` appends one trailing
- * blank separator row (restoring the break native `/model` has) and an optional
- * key-legend row, and `mountBoard` drives the whole anchored-mount handshake.
- *
- * The board is also the source of the **open/close events**. Every board mounts
- * through `boardWithSeparator`, so wrapping fires `open` and the host's dispose
- * of the wrapper fires `close`, through a typed listener registry — the L1-legal
- * seam a consumer (jardopi-statusline's footer separator) uses to know a board
- * is on screen without importing any board-owning extension. `openBoardCount`
- * is the compatibility read over that registry.
+ * jardopi-core/tui/board — the first-class Convention-A board. Mounts a
+ * component and owns the chrome plus the open/close event registry a
+ * consumer (jardopi-statusline) reads without importing any board.
  */
 import type { ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
 import { getSelectListTheme } from "@earendil-works/pi-coding-agent";
@@ -43,24 +29,19 @@ import { boundTheme, span, type ThemeBg } from "./span.ts";
 export type Board = Component & { dispose?: () => void };
 
 /**
- * A board's inner component that opts into mouse routing by exposing the region
- * mouse events drive. Only honored on a `height: "full"` board; an anchored
- * board never reads it.
+ * A board's inner component that opts into mouse routing. Only honored on a
+ * `height: "full"` board; an anchored board never reads it.
  */
 export type MouseAwareComponent = Component & {
   readonly mouseTarget?: MouseRegionTarget;
 };
 
-/** A board lifecycle transition. */
 export type BoardEvent = "open" | "close";
 
-/** Notified on every board open/close, receiving the resulting open count. */
 export type BoardListener = (event: BoardEvent, openCount: number) => void;
 
-/** One token per currently-mounted board (removed by the wrapper's dispose). */
 const openBoards = new Set<symbol>();
 
-/** Registered open/close listeners (the real-events registry). */
 const listeners = new Set<BoardListener>();
 
 /**
@@ -74,7 +55,6 @@ export function onBoardEvent(listener: BoardListener): () => void {
   };
 }
 
-/** How many Convention-A boards are currently open (0 when none). */
 export function openBoardCount(): number {
   return openBoards.size;
 }
@@ -85,68 +65,42 @@ export function resetOpenBoards(): void {
   listeners.clear();
 }
 
-/** Record a board open and notify listeners with the new count. */
 function markOpen(token: symbol): void {
   openBoards.add(token);
   const count = openBoards.size;
   for (const listener of listeners) listener("open", count);
 }
 
-/** Record a board close (idempotent) and notify listeners with the new count. */
 function markClosed(token: symbol): void {
   if (!openBoards.delete(token)) return;
   const count = openBoards.size;
   for (const listener of listeners) listener("close", count);
 }
 
-/**
- * Where a board sits: `"anchored"` above the prompt (default), `"full"`
- * full-height (the mouse seam), or `"centered"` — a floating framed card
- * over the undisturbed transcript, for transient editing surfaces.
- */
+/** Where a board sits: `"anchored"` (default), `"full"`-height, or `"centered"` floating card. */
 export type BoardHeight = "anchored" | "full" | "centered";
 
 export interface BoardOptions {
   /**
-   * An optional key-legend row (`↑↓ move · ⏎ pick · q/esc cancel`). Anchored/full
-   * boards render it below the content painted by the caller; a `"centered"`
-   * board draws it (plain, painted dim by the frame) on the frame's bottom rule
-   * as the footer legend — so pass plain text there, not a pre-painted line.
+   * Optional key-legend row. Anchored/full render it below the content;
+   * `"centered"` draws it as the frame's bottom-rule footer (plain text).
    */
   readonly legend?: LineBuilder;
-  /**
-   * Anchored boards sit above the prompt and get the trailing separator row so
-   * they don't butt the statusline. `"full"` and `"centered"` own their own
-   * bottom edge — no separator.
-   */
+  /** Anchored boards get the trailing separator row; `"full"`/`"centered"` own their own bottom edge. */
   readonly height?: BoardHeight;
-  /**
-   * Title shown on the top rule of a `"centered"` board's frame. Ignored by
-   * anchored/full boards (which have no frame of their own).
-   */
+  /** Title on a `"centered"` board's frame top rule; ignored by anchored/full. */
   readonly title?: string;
   /**
-   * Opt a `"centered"` board into click-only mouse so a left-tap on a row selects
-   * it — the mobile win where hunting arrows on a soft keyboard is painful. Off
-   * by default; ignored by anchored/full boards. Click-only tracking
-   * ({@link MOUSE_TRACKING_ON_CLICK}, no any-motion) so the phone keeps its
-   * native tap-scroll and long-press-copy — hover is intentionally absent. Only
-   * honored when the inner component exposes a {@link MouseRegionTarget} whose
-   * `hitTest` reads overlay-frame rows (row 0 = the card's top rule); otherwise a
-   * no-op. Leave it off for a scroll-heavy board where stealing the tap would
-   * strand scrolling, and note it assumes the board fills the screen (the narrow/
-   * short case Fix 1 produces on a phone), so a desktop mid-screen float is
-   * pointedly not wired.
+   * Opt a `"centered"` board into click-only mouse so a tap selects a row —
+   * the mobile win where hunting arrows on a soft keyboard is painful.
    */
   readonly tapSelect?: boolean;
 }
 
 /**
  * Wrap a board component in the standard Convention-A chrome: an optional
- * key-legend row and, for anchored boards, one trailing separator row above the
- * statusline. `handleInput` / `invalidate` / `dispose` forward to the inner
- * component unchanged, and the wrapper drives the open-board signal — open on
- * wrap, closed on the host's dispose.
+ * legend row and, for anchored boards, a trailing separator row. Drives the
+ * open-board signal — open on wrap, closed on the host's dispose.
  */
 export function boardWithSeparator(inner: Component, options: BoardOptions = {}): Board {
   const token = Symbol("jardopi-board");
@@ -165,11 +119,8 @@ export function boardWithSeparator(inner: Component, options: BoardOptions = {})
   };
   if (inner.handleInput !== undefined) {
     wrapper.handleInput = (data: string): void => {
-      // `q` is a universal close: an iOS soft keyboard has no Esc (the single
-      // hardest key to reach on a phone), so a bare `q` is translated to Esc for
-      // the inner component — every board closes on `q` centrally, and Esc itself
-      // still closes. (A board whose inner consumes a free-text `q` is the rare
-      // exception; no UI-kit board does.)
+      // `q` is a universal close: an iOS soft keyboard has no Esc, so `q`
+      // translates to Esc centrally for every board.
       inner.handleInput?.(data === "q" ? "\x1b" : data);
     };
   }
@@ -183,18 +134,13 @@ export function boardWithSeparator(inner: Component, options: BoardOptions = {})
 
 /**
  * The host seam a board's `build` receives alongside `done`. `requestRender`
- * asks the host TUI to repaint after async work resolves outside a keypress
- * (a login/logout/fetch that finishes between keystrokes) — the seam a board
- * that mutates itself in place needs so the new state actually shows. Derived
- * from the host `tui.requestRender` and **feature-detected**: a no-op on a host
- * that doesn't expose it (Pi version drift), so a board that calls it never
- * crashes on an older host.
+ * asks the host TUI to repaint after async work resolves outside a keypress.
+ * Feature-detected: a no-op on a host that doesn't expose it (Pi drift).
  */
 export interface BoardHost {
   readonly requestRender: () => void;
 }
 
-/** The `build` callback shape: wire the inner component to `done`, and to the host. */
 export type BoardBuild<T> = (done: (result: T) => void, host: BoardHost) => Component;
 
 /** Derive a drift-safe {@link BoardHost} from the factory's `tui` (no-op if absent). */
@@ -213,13 +159,9 @@ function boardHost(tui: unknown): BoardHost {
 }
 
 /**
- * Mount a board through the Convention-A anchored-mount handshake: build the
- * inner component (wired to `done` and the {@link BoardHost}), wrap it in the
- * board chrome, and resolve whatever `done` reports. `"anchored"`/`"full"` mount
- * in place of the editor via `ctx.ui.custom(..., { overlay: false })`;
- * `"centered"` floats a framed card over the transcript (feature-detected — see
- * {@link mountCentered}). `build`'s second arg (the host) is optional to
- * receive — existing single-arg callers keep working unchanged.
+ * Mount a board through the Convention-A anchored-mount handshake.
+ * `"anchored"`/`"full"` mount in place of the editor; `"centered"` floats a
+ * framed card over the transcript (feature-detected — see {@link mountCentered}).
  */
 export function mountBoard<T>(
   ctx: Pick<ExtensionContext, "ui">,
@@ -247,25 +189,14 @@ const CENTERED_MIN_WIDTH = 40;
 const CENTERED_MAX_HEIGHT: SizeValue = "80%";
 /** Extra left inset inside the frame body, for generous internal padding. */
 const CENTERED_BODY_PAD = 2;
-/**
- * Below this column count a centered board goes (near-)full-width instead of a
- * modal — an iPhone portrait viewport (~40-55 cols) where a floored-at-40 modal
- * either overflows a 39-col screen or wastes half a 57-col one.
- */
+/** Below this column count a centered board goes (near-)full-width instead of a modal. */
 const CENTERED_NARROW_COLS = 60;
-/**
- * Below this row count a centered board goes full-height (drops the 80% cap) — a
- * phone's low-teens-row viewport, where an 80% cap wastes the few rows there are.
- */
+/** Below this row count a centered board goes full-height (drops the 80% cap). */
 const CENTERED_SHORT_ROWS = 20;
 
 /**
- * The centered overlay's width for a terminal `cols`. A wide terminal
- * (≥ {@link CENTERED_NARROW_COLS}) keeps the historical modal — `70%` of the
- * width, capped at {@link CENTERED_WIDTH_CAP}, floored at {@link
- * CENTERED_MIN_WIDTH} — byte-for-byte unchanged. A narrow terminal goes
- * (near-)full-width (the column count itself). An unknown count falls back to
- * `"70%"` (the host clamps it). Every branch is overflow-guarded (`min(_, cols)`)
+ * The centered overlay's width for a terminal `cols`: a wide terminal keeps
+ * the `70%`-capped modal, a narrow one goes (near-)full-width. Overflow-guarded
  * so the overlay width never exceeds the screen.
  */
 export function centeredBoardWidth(cols: number | undefined): SizeValue {
@@ -279,10 +210,8 @@ export function centeredBoardWidth(cols: number | undefined): SizeValue {
 }
 
 /**
- * The centered overlay's max height for a terminal `rows`: the historical `"80%"`
- * modal cap on a tall (or unknown-height) terminal, but full height (`"100%"`) on
- * a short one (< {@link CENTERED_SHORT_ROWS} rows), where the cap would strand the
- * few rows a phone has.
+ * The centered overlay's max height: `"80%"` on a tall/unknown terminal, but
+ * `"100%"` on a short one where the cap would strand a phone's few rows.
  */
 export function centeredBoardMaxHeight(rows: number | undefined): SizeValue {
   if (typeof rows === "number" && rows > 0 && rows < CENTERED_SHORT_ROWS) return "100%";
@@ -290,10 +219,8 @@ export function centeredBoardMaxHeight(rows: number | undefined): SizeValue {
 }
 
 /**
- * Sizing for the centered overlay, feature-detecting the terminal dimensions
- * (`process.stdout.columns`/`rows`, undefined on a non-TTY host). Wide/tall keeps
- * the historical modal; narrow/short goes (near-)full-width and full-height for a
- * phone. See {@link centeredBoardWidth} / {@link centeredBoardMaxHeight}.
+ * Sizing for the centered overlay, feature-detecting the terminal dimensions.
+ * See {@link centeredBoardWidth} / {@link centeredBoardMaxHeight}.
  */
 function centeredOverlayOptions(): OverlayOptions {
   return {
@@ -304,20 +231,15 @@ function centeredOverlayOptions(): OverlayOptions {
 }
 
 /**
- * Rows the centered frame spends above the inner component's first list row: the
- * card's top rule (row 0) and the leading blank body row (row 1). A mouse
- * hit-test on a centered board subtracts this so an overlay-frame click row maps
- * to the inner list's own row. See {@link framedBoard} (`body: ["", ...]`).
+ * Rows the centered frame spends above the inner component's first list row
+ * (top rule + leading blank). A mouse hit-test subtracts this to map an
+ * overlay-frame click row to the inner list's own row.
  */
 const CENTERED_FRAME_TOP_ROWS = 2;
 
 /**
- * The theme bg role a centered board's panel fills with — a subtle, theme-driven
- * background that reads on both light and dark. `customMessageBg` is the real
- * host {@link ThemeBg} token the statusline already uses for its chip cells; the
- * host exposes no dedicated "card" bg role on `theme.bg` (that name lives only in
- * the HTML-export palette), so the panel reuses the one subtle fill token that
- * exists.
+ * The theme bg role a centered board's panel fills with. The host exposes no
+ * dedicated "card" bg role, so this reuses the statusline's chip-cell token.
  */
 const CENTERED_PANEL_BG: ThemeBg = "customMessageBg";
 
@@ -327,14 +249,8 @@ const BG_RESET = "\x1b[49m";
 const FULL_RESET = "\x1b[0m";
 
 /**
- * Build the opaque-panel line wrapper for a centered board, or `undefined` when
- * no usable bg is available — an identity/test theme, an unknown role, or a host
- * whose `theme.bg` throws (Pi version drift): every such case degrades to no
- * panel bg, never a crash. The wrapper arms the panel bg at the start of a line
- * and **re-arms** it after every embedded reset (`\x1b[0m`/`\x1b[49m`) an inner
- * row carries — e.g. a `SelectList`'s selected row resets its own highlight bg
- * mid-line — so the fill stays a solid block edge to edge, then closes the bg at
- * the line's end. Pure SGR, zero visible width, so card geometry is untouched.
+ * Build the opaque-panel line wrapper, or `undefined` when no usable bg is
+ * available. Re-arms the bg after every embedded reset an inner row carries.
  */
 function centeredPanelBg(theme: Theme): ((line: string) => string) | undefined {
   const { bg } = boundTheme(theme);
@@ -356,13 +272,9 @@ function centeredPanelBg(theme: Theme): ((line: string) => string) | undefined {
 }
 
 /**
- * Mount a board as a centered floating card. The host's overlay support
- * is **feature-detected**: our vendored `@earendil-works/pi-coding-agent` types
- * declare `custom`'s `overlayOptions` (`anchor`/`width`/`maxHeight`), and the
- * interactive host routes them through `TUI.showOverlay`. On a host too old to
- * support it (Pi version drift), the overlay mount rejects — we catch that,
- * surface a one-line diagnostic, and fall back to the anchored in-editor mount
- * so the board still works. It never crashes.
+ * Mount a board as a centered floating card. Overlay support is
+ * feature-detected: on a host too old to support it, the mount rejects and
+ * we fall back to the anchored in-editor mount. Never crashes.
  */
 async function mountCentered<T>(
   ctx: Pick<ExtensionContext, "ui">,
@@ -391,8 +303,7 @@ async function mountCentered<T>(
       { overlay: true, overlayOptions: centeredOverlayOptions() },
     );
   } catch {
-    // Host without centered-overlay support (Pi version drift): degrade to the
-    // anchored in-editor mount so the board still works — never crash.
+    // Host without centered-overlay support: degrade to anchored, never crash.
     ctx.ui.notify("board: centered overlay unsupported — using anchored layout", "warning");
     return ctx.ui.custom<T>(
       (tui, _theme, _keybindings, done) =>
@@ -402,27 +313,18 @@ async function mountCentered<T>(
   }
 }
 
-/** The centered frame's build inputs — the title, footer legend, and painter. */
 interface FramedBoardSpec {
   readonly title: string;
   readonly legend: LineBuilder | undefined;
   readonly fg: Fg;
-  /**
-   * The opaque-panel line wrapper (from {@link centeredPanelBg}), or `undefined`
-   * when the theme has no usable bg. Passed straight to {@link card} so every
-   * frame line sits on one solid panel over the transcript.
-   */
+  /** The opaque-panel line wrapper, or `undefined` when the theme has no usable bg. */
   readonly panelBg: ((line: string) => string) | undefined;
 }
 
 /**
  * Wrap a board's inner component in a polished centered-overlay frame: a
- * titled {@link card} with generous internal padding (a blank row above and
- * below, a {@link CENTERED_BODY_PAD}-column left inset) and the key legend on
- * the bottom rule as the footer. The inner component renders into the padded
- * body; `handleInput`/`invalidate`/`dispose` forward to it unchanged so keyboard
- * nav and cleanup behave exactly as they do anchored. The `card` borders auto-fit
- * every width and floor at pathological widths, so the frame can never wrap.
+ * titled {@link card} with padding and the key legend as the footer.
+ * `handleInput`/`invalidate`/`dispose` forward to the inner unchanged.
  */
 function framedBoard(inner: Component, spec: FramedBoardSpec): Board {
   const { title, legend, fg, panelBg } = spec;
@@ -478,7 +380,6 @@ function extractOnTerminalInput(
   return typeof register === "function" ? (register.bind(ui) as TerminalInputRegistrar) : undefined;
 }
 
-/** Per-attach mouse tuning: click-only tracking and a frame-row offset. */
 interface AttachMouseOptions {
   /** Enable click-only tracking (no any-motion) — for a centered/touch board. */
   readonly clickOnly?: boolean;
@@ -487,10 +388,8 @@ interface AttachMouseOptions {
 }
 
 /**
- * Shift a region's hit-test rows down by `topRows`, so a click reported in
- * overlay-frame coordinates (row 0 = the card's top rule) maps to the inner
- * list's own rows. Rows inside the chrome (above the list) hit nothing. The
- * scroll/hover/activate callbacks are index-based, so they pass through.
+ * Shift a region's hit-test rows down by `topRows`, so an overlay-frame click
+ * maps to the inner list's own rows. Rows inside the chrome hit nothing.
  */
 function frameOffsetTarget(target: MouseRegionTarget, topRows: number): MouseRegionTarget {
   return {
@@ -503,13 +402,9 @@ function frameOffsetTarget(target: MouseRegionTarget, topRows: number): MouseReg
 }
 
 /**
- * Wire mouse into a board when its inner component exposes a `mouseTarget`.
- * Enables tracking (any-motion by default, or click-only via `mouseOptions` for a
- * centered/touch board), and threads mouse routing through both the host's
- * `onTerminalInput` (which consumes the bytes so they never leak into the editor)
- * and the board's own `handleInput` (the path hosts/harnesses that lack
- * `onTerminalInput` deliver raw bytes on). The board's `dispose` is wrapped so
- * tracking is always torn down, even if the inner dispose throws.
+ * Wire mouse into a board when its inner component exposes a `mouseTarget`,
+ * routing through the host's `onTerminalInput` and the board's `handleInput`.
+ * `dispose` is wrapped so tracking always tears down.
  */
 function attachBoardMouse(
   board: Board,
@@ -545,31 +440,17 @@ function attachBoardMouse(
   };
 }
 
-/**
- * Chrome rows a centered board spends around its list — the framed card's top
- * rule (title), a leading blank body row, the bottom rule (legend), the anchored
- * separator, and one line of breathing room: five rows that are not the list.
- */
+/** Chrome rows a centered board spends around its list (title, blank, legend, separator). */
 const CENTERED_CHROME_ROWS = 5;
 /** Smallest list window {@link rowBudget} returns — a board is never < this tall. */
 const ROW_BUDGET_FLOOR = 3;
-/**
- * The historical fixed budget — the value {@link rowBudget} returns when the row
- * count is unknown, and the **ceiling** it never exceeds. Capping here is what
- * keeps a tall desktop terminal byte-identical (always 12); the budget only ever
- * shrinks below it, on a genuinely short terminal.
- */
+/** The fixed budget when row count is unknown, and the ceiling it never exceeds. */
 const ROW_BUDGET_MAX = 12;
 
 /**
- * The list-row budget for a board: terminal `rows` minus the centered chrome
- * ({@link CENTERED_CHROME_ROWS}), clamped to `[`{@link ROW_BUDGET_FLOOR}`, `
- * {@link ROW_BUDGET_MAX}`]`. Feature-detects the terminal height
- * (`process.stdout.rows` — undefined on a non-TTY host or under the test runner)
- * and returns the historical fixed 12 when it is unknown. Capped at 12 so a tall
- * desktop terminal is unchanged (byte-identical) and only a real short terminal
- * (a phone's low-teens rows) shrinks the window. Exported clean for
- * jardopi-tasks/context (T-360), which size their own scroll windows from it.
+ * The list-row budget for a board: terminal `rows` minus the centered chrome,
+ * clamped to `[`{@link ROW_BUDGET_FLOOR}`, `{@link ROW_BUDGET_MAX}`]`. Falls
+ * back to the historical fixed 12 when the terminal height is unknown.
  */
 export function rowBudget(rows: number | undefined = process.stdout.rows): number {
   if (typeof rows !== "number" || !Number.isFinite(rows) || rows <= 0) return ROW_BUDGET_MAX;
@@ -587,15 +468,9 @@ export const BOARD_LAYOUT: SelectListLayoutOptions = {
 };
 
 /**
- * A Convention-A submenu: a bare `SelectList` of `items` mounted in place of the
- * editor (folded onto `mountBoard`), resolving the chosen value (Esc →
- * undefined). `listTheme` defaults to the live theme (`getSelectListTheme()`);
- * tests pass an identity theme so the list builds without an initialized theme.
- *
- * `height` defaults to `"anchored"` (the classic picker). Passing `"full"`
- * mounts the picker full-height and wires **mouse**: the wheel moves the
- * selection, hovering highlights a row, and a left-click selects it — the one
- * consumer that proves the full-height mouse seam.
+ * A Convention-A submenu: a bare `SelectList` mounted via `mountBoard`,
+ * resolving the chosen value (Esc → undefined). `height: "full"` mounts
+ * full-height and wires mouse (wheel/hover/click).
  */
 export async function pickValue(
   ctx: Pick<ExtensionContext, "ui">,
@@ -611,9 +486,8 @@ export async function pickValue(
 }
 
 /**
- * Map a 0-based frame-local row to the item index the `SelectList` paints there,
- * mirroring its own visible-window math (centered on `selectedIndex`, clamped so
- * the last page stays full). Returns undefined for rows below/above the list.
+ * Map a 0-based frame-local row to the item index `SelectList` paints there,
+ * mirroring its visible-window math. Undefined for rows outside the list.
  */
 export function selectListHitTest(
   row: number,
@@ -633,10 +507,8 @@ export function selectListHitTest(
 }
 
 /**
- * Build the picker's inner component. Anchored → the bare `SelectList`. Full →
- * the same list wrapped as a {@link MouseAwareComponent}: a `mouseTarget` drives
- * the list through its public surface, mirroring the keyboard selection so hover
- * highlight, wheel scroll and click-select all read the true selected row.
+ * Build the picker's inner component. Anchored → the bare `SelectList`.
+ * Full → wrapped as a {@link MouseAwareComponent} mirroring keyboard selection.
  */
 function buildPicker(
   items: SelectItem[],
@@ -649,10 +521,7 @@ function buildPicker(
   list.onCancel = (): void => done(undefined);
   if (!full) return list;
 
-  // Track the selected index out-of-band (SelectList keeps it private): seed at
-  // 0, keep it in step with keyboard nav via onSelectionChange, and drive it
-  // from mouse events. pickValue never filters, so items and the list's visible
-  // set stay identical — indexOf by reference is exact.
+  // Track the selected index out-of-band (SelectList keeps it private).
   let index = 0;
   list.onSelectionChange = (item): void => {
     const found = items.indexOf(item);

@@ -1,10 +1,7 @@
 /**
- * jardopi-goal — one persistent goal + continuation loop.
- *
- * No todos: one active goal with success criteria. The goal lives in session
- * entries (`pi.appendEntry`) and the footer. When the agent settles while a
- * goal is active, a continuation message re-engages it — until the goal is
- * cleared (criteria met) or the continuation cap trips.
+ * jardopi-goal — one persistent goal (no todos) with success criteria. When the
+ * agent settles while a goal is active, a continuation message re-engages it
+ * until the goal is cleared or a backstop trips.
  */
 import { Type } from "typebox";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
@@ -13,12 +10,8 @@ import { sessionTotals } from "../../core/index.ts";
 const ENTRY_TYPE = "jardopi.goal";
 const STATUS_KEY = "jardopi-goal";
 /**
- * Dual backstop so a never-cleared goal cannot loop forever: it stops at
- * whichever trips first — a continuation count OR the output tokens spent since
- * the goal was set. The token cap catches a goal that burns few continuations
- * but huge turns; the count cap catches many cheap turns. (TGYD pi-goal
- * parity.) Both are consts here, matching this extension's deliberately simple
- * no-profile design; promote to profile fields if they ever need tuning.
+ * Dual backstop so a never-cleared goal cannot loop forever: stops at whichever
+ * trips first, a continuation count or output tokens spent since goal-write.
  */
 const MAX_CONTINUATIONS = 50;
 const MAX_OUTPUT_TOKENS = 400_000;
@@ -187,10 +180,9 @@ export default function (pi: ExtensionAPI): void {
     );
   });
 
-  // Goal survival across compaction. A lossy summary can drop the active goal;
-  // re-state it so it's back in the fresh context — the same post-compaction
-  // re-injection jardopi-memory does. Passive (no triggerTurn): only preserves
-  // the goal, never spends a continuation from the agent_settled cap.
+  // Goal survival across compaction: a lossy summary can drop the active
+  // goal, so re-state it in the fresh context. Passive (no triggerTurn) so it
+  // never spends a continuation from the agent_settled cap.
   pi.on("session_compact", async (_event, _ctx) => {
     if (goal === null) return;
     pi.sendMessage({

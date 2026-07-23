@@ -1,40 +1,13 @@
 /**
- * jardopi-core/lazy — gate-before-import startup fast path.
- *
- * Pi's host loader eagerly `jiti.import`s every path in the `pi.extensions`
- * manifest, so with 67 extensions every session paid the full transpile+eval
- * cost even for extensions the active profile disables. The manifest therefore
- * points at per-extension `entry.ts` stubs; each stub calls
- * {@link lazyExtension}, which checks the active profile's extension gate
- * BEFORE dynamically importing the real `index.ts`. A disabled extension's
- * module graph is never transpiled or evaluated. Runtime laziness only — no
- * build step (L7).
- *
- * This module is deliberately DEPENDENCY-FREE (node builtins + a type-only
- * host import): it is transpiled once per extension stub, so pulling the core
- * barrel here would re-create the exact cost it exists to remove. It carries a
- * minimal, fail-open replica of `core/profile.ts` gate reading
- * (`activeProfile` -> `readProfile(...).extensions` -> `gateAllows`); keep the
- * two in sync when gate semantics change. The boundaries script carves out
- * `../../core/lazy.ts` as the one allowed deep core import for this reason.
- *
- * Semantics:
- *  - Fail-open: any read/parse error means "enabled" — a broken profile file
- *    must never dark-launch a session with extensions missing.
- *  - `jardopi-profile` is never gated (mirrors `disabledExtensionsFor`): the
- *    gate is edited through its board, so gating it would lock the user out.
- *  - Seeding survives gating: a disabled extension's factory never runs, so
- *    its `session_start` seeder is skipped for that session. Seeding is
- *    idempotent write-if-absent on EVERY session start (L10), so when the
- *    extension is re-enabled the next session seeds anything still missing —
- *    nothing is lost, seeding is merely deferred while disabled.
+ * jardopi-core/lazy — gate-before-import startup fast path: each extension's
+ * `entry.ts` stub checks the profile gate before importing its real `index.ts`.
+ * Dependency-free (a fail-open replica of `core/profile.ts` gate reading).
  */
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
-/** Shape of a real extension module as loaded by an entry stub. */
 export interface LazyExtensionModule {
   default: (pi: ExtensionAPI) => void | Promise<void>;
 }

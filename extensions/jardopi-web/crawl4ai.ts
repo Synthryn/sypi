@@ -1,9 +1,9 @@
 /**
- * jardopi-web/crawl4ai — the optional, key-free power backend.
+ * jardopi-web/crawl4ai: the optional, key-free power backend.
  *
  * Lifecycle contract: the Python venv + headless Chromium under
  * `<state>/web/crawl4ai` are provisioned AUTOMATICALLY on the first Crawl4AI-tier
- * call (single-flight, `Crawl4aiManager.ensureProvisioned`) — provisioning is
+ * call (single-flight, `Crawl4aiManager.ensureProvisioned`); provisioning is
  * DISK ONLY, nothing runs. The crawler process then spawns lazily on that same
  * call, is reaped after an idle TTL and on `session_shutdown`, and is never a
  * daemon. The default fetch/search tier never touches any of this. The spawner,
@@ -20,13 +20,12 @@ import { DDG_ENDPOINT, parseDdgHtml, type SearchItem } from "./search.ts";
 import { assertResolvedAllowed, assertUrlAllowed, SsrfError, type WebIO } from "./ssrf.ts";
 
 // ---------------------------------------------------------------------------
-// Paths + installed check (all under global state — never a repo, L3)
+// Paths + installed check (all under global state, never a repo)
 // ---------------------------------------------------------------------------
 
 export interface Crawl4aiPaths {
-  /** `<state>/web/crawl4ai` — everything Crawl4AI lives here. */
+  /** `<state>/web/crawl4ai`: everything Crawl4AI lives here. */
   root: string;
-  /** The Python venv directory. */
   venv: string;
   /** The venv's python binary (also the installed marker). */
   python: string;
@@ -36,7 +35,6 @@ export interface Crawl4aiPaths {
   server: string;
 }
 
-/** Resolve every Crawl4AI path under `stateDir("web")/crawl4ai`. */
 export function crawl4aiPaths(): Crawl4aiPaths {
   const root = join(stateDir("web"), "crawl4ai");
   const venv = join(root, "venv");
@@ -55,7 +53,7 @@ export function crawl4aiInstalled(): boolean {
 }
 
 // ---------------------------------------------------------------------------
-// Auto-provisioner (venv + browser, run inline on first use — NO keys)
+// Auto-provisioner (venv + browser, run inline on first use, NO keys)
 // ---------------------------------------------------------------------------
 
 /** Exec seam: `pi.exec` in production, a recording fake in tests. */
@@ -96,7 +94,7 @@ export async function runCrawl4aiInstall(
         break;
       }
     } catch {
-      // candidate missing entirely — try the next one
+      // candidate missing entirely, try the next one
     }
   }
   if (python === undefined) {
@@ -124,7 +122,7 @@ export async function runCrawl4aiInstall(
 /**
  * The crawler server: one JSON request per stdin line (`{id, url}`), one JSON
  * response per stdout line. Each crawl opens and closes its own
- * AsyncWebCrawler, so Chromium only runs DURING a crawl — between calls the
+ * AsyncWebCrawler, so Chromium only runs DURING a crawl; between calls the
  * warm process holds no browser.
  */
 export const SERVER_PY = `import asyncio
@@ -173,7 +171,7 @@ export interface Crawl4aiProc {
   send(line: string): void;
   onLine(handler: (line: string) => void): void;
   onExit(handler: () => void): void;
-  /** Fatal spawn/stream failure — the caller must settle any pending crawl. */
+  /** Fatal spawn/stream failure: the caller must settle any pending crawl. */
   onError(handler: (error: Error) => void): void;
   kill(): void;
 }
@@ -190,7 +188,7 @@ export function defaultSpawner(): Crawl4aiProc {
   let errorHandler: ((error: Error) => void) | undefined;
   let failure: Error | undefined;
   // Any spawn/stream failure makes the crawler unusable: record the first one
-  // and fail closed — a reported error the caller can reject with, never an
+  // and fail closed: a reported error the caller can reject with, never an
   // uncaught process 'error' event that would crash the host.
   const fail = (error: Crawl4aiUnavailableError): void => {
     if (failure !== undefined) return;
@@ -198,7 +196,7 @@ export function defaultSpawner(): Crawl4aiProc {
     errorHandler?.(error);
   };
   // spawn ENOENT (missing venv python / broken venv) emits 'error' with no
-  // 'exit' — WITHOUT this listener Node rethrows it as an uncaught exception.
+  // 'exit'; WITHOUT this listener Node rethrows it as an uncaught exception.
   child.on("error", (error) => {
     const missing = "code" in error && error.code === "ENOENT";
     const cause = missing
@@ -230,7 +228,7 @@ export function defaultSpawner(): Crawl4aiProc {
       try {
         child.stdin?.write(`${line}\n`);
       } catch (error) {
-        // Synchronous EPIPE on an already-dead pipe — route it through fail().
+        // Synchronous EPIPE on an already-dead pipe; route it through fail().
         fail(new Crawl4aiUnavailableError(`crawl4ai unavailable: ${String(error)}`));
       }
     },
@@ -258,7 +256,6 @@ export interface CrawlResult {
   error: string;
 }
 
-/** Reap the warm crawler after this much idle time. */
 export const DEFAULT_IDLE_TTL_MS = 300_000;
 
 export interface Crawl4aiManagerOptions {
@@ -296,7 +293,6 @@ export class Crawl4aiManager {
     this.provision = options?.provision ?? runCrawl4aiInstall;
   }
 
-  /** True while a crawler process is alive (tests + reap assertions). */
   get running(): boolean {
     return this.proc !== undefined;
   }
@@ -313,9 +309,7 @@ export class Crawl4aiManager {
   /**
    * Ensure the venv + headless browser exist, provisioning INLINE on the first
    * Crawl4AI-tier call. Single-flight: concurrent callers await one shared
-   * provisioning promise. On failure the promise is cleared so the next call
-   * retries; the error names the install location. Returns immediately (no
-   * work) once provisioned.
+   * provisioning promise, cleared on failure so the next call retries.
    */
   async ensureProvisioned(exec: ExecLike, notify: (message: string) => void): Promise<void> {
     if (this.isInstalled()) return;
@@ -406,7 +400,7 @@ export class Crawl4aiManager {
       for (const waiter of waiting) waiter.reject(new Error("crawl4ai crawler exited"));
     });
     // Spawn ENOENT / broken venv / stream failure: the crawler never produced
-    // output, so 'exit' may never fire — reject anything pending on the error.
+    // output, so 'exit' may never fire; reject anything pending on the error.
     proc.onError((error) => {
       if (this.proc === proc) this.proc = undefined;
       if (this.idleTimer !== undefined) {
@@ -426,7 +420,7 @@ export class Crawl4aiManager {
     try {
       parsed = JSON.parse(line);
     } catch {
-      return; // stray non-JSON output (warnings etc.) — ignore
+      return; // stray non-JSON output (warnings etc.), ignore
     }
     if (typeof parsed !== "object" || parsed === null) return;
     const record = parsed as Record<string, unknown>;
@@ -461,9 +455,8 @@ export class Crawl4aiManager {
 
 /**
  * Fetch via the crawler. The SSRF policy runs BEFORE the URL reaches the
- * browser (static checks + DNS re-validation); redirects followed inside the
- * headless browser cannot be re-validated per hop — that guarantee is only for
- * the default `plain` tier, which is why Crawl4AI stays opt-in.
+ * browser; redirects followed inside the headless browser cannot be
+ * re-validated per hop, which is why Crawl4AI stays opt-in.
  */
 export async function crawl4aiFetchPage(
   rawUrl: string,

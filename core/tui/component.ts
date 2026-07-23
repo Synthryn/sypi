@@ -1,14 +1,7 @@
 /**
  * jardopi-core/tui/component — the width-safe component boundary.
- *
- * `tuiComponent` is the one mount point for custom TUI surfaces: it wraps a
- * `LineBuilder` in a pi-tui `Component` that (1) clamps every emitted line at
- * the boundary — the over-wide session-crash class is impossible by
- * construction, at any width down to one column — and (2) memoizes the render
- * per (width, state-hash) pair, the oh-my-pi pattern that retires the copied
- * `linesComponent` caches. State changes surface through `stateHash` (a cheap
- * fingerprint string); a changed hash or width rebuilds on the next render,
- * `invalidate()` forces one.
+ * `tuiComponent` is the one mount point for custom TUI surfaces: it clamps
+ * every emitted line and memoizes the render per (width, state-hash) pair.
  */
 import type { Component } from "@earendil-works/pi-tui";
 import { clampLines } from "../width.ts";

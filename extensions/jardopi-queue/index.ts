@@ -44,15 +44,11 @@ import {
   watchdogMs,
 } from "./store.ts";
 
-/** The prefix that forces a typed line into the follow-up (queue) lane. */
 const FOLLOWUP_PREFIX = ">>";
-
-/** The prefix that forces a typed line into the steer (interrupt) lane. */
 const STEER_PREFIX = "<<";
 
 type LaneName = "steer" | "followUp";
 
-/** The two in-memory FIFO lanes for the active session. */
 interface Lanes {
   steer: string[];
   followUp: string[];
@@ -84,7 +80,6 @@ export function pillText(lanes: Lanes): string | undefined {
   return parts.length === 0 ? undefined : `queue: ${parts.join(", ")}`;
 }
 
-/** A one-block readable listing of both lanes for `/q`. */
 export function listText(lanes: Lanes): string {
   if (lanes.steer.length === 0 && lanes.followUp.length === 0) return "queue: empty";
   const rows: string[] = [];

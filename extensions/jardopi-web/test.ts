@@ -266,7 +266,7 @@ describe("jardopi-web fetch pipeline", () => {
     expect(page.markdown).toContain("**bold**");
     expect(page.markdown).not.toContain("nav-boilerplate");
     expect(page.markdown).not.toContain("footer-boilerplate");
-    // honest identity (L6): truthfully jardopi-web, impersonating nobody
+    // honest identity: truthfully jardopi-web, impersonating nobody
     expect(requests[0]?.headers["user-agent"]).toBe(USER_AGENT);
     expect(USER_AGENT.startsWith("jardopi-web/")).toBe(true);
     expect(USER_AGENT).not.toContain("Mozilla");
@@ -533,12 +533,12 @@ function crawlProfile(web: Record<string, unknown>): void {
 }
 
 describe("jardopi-web crawl4ai", () => {
-  it("registers no slash command — provisioning is automatic, not a command", async () => {
+  it("registers no slash command; provisioning is automatic, not a command", async () => {
     const h = createHarness();
     await h.load(extension);
     expect(h.commands.has("crawl4ai-install")).toBe(false);
     expect(h.commands.size).toBe(0);
-    // still exactly ONE tool (L2)
+    // still exactly ONE tool
     expect([...h.tools.keys()]).toEqual(["web"]);
   });
 
@@ -619,7 +619,7 @@ describe("jardopi-web crawl4ai", () => {
     crawler.shutdown();
   });
 
-  it("reaps the crawler after the idle TTL — no persistent daemon", async () => {
+  it("reaps the crawler after the idle TTL, no persistent daemon", async () => {
     createHarness();
     const { spawner, procs } = fakeCrawler(() => CRAWL_OK);
     const crawler = new Crawl4aiManager({ spawner, isInstalled: () => true, idleTtlMs: 20 });
@@ -684,7 +684,7 @@ describe("jardopi-web crawl4ai", () => {
     crawler.shutdown();
   });
 
-  it("single-flights concurrent provisioning — installs once for simultaneous calls", async () => {
+  it("single-flights concurrent provisioning: installs once for simultaneous calls", async () => {
     const h = createHarness();
     crawlProfile({ fetchBackend: "crawl4ai", searchBackend: "crawl4ai" });
     let installed = false;
@@ -884,7 +884,7 @@ describe("jardopi-web tiered fetch", () => {
     expect(procs).toHaveLength(1);
     const plainHitsAfterFirst = requests.length;
 
-    // a second URL on the remembered domain escalates directly — no plain fetch
+    // a second URL on the remembered domain escalates directly, no plain fetch
     const second = await tieredFetch(
       "https://js-app.example/other",
       DEFAULT_MAX_CHARS,
@@ -955,7 +955,7 @@ describe("jardopi-web llms.txt", () => {
 });
 
 // ---------------------------------------------------------------------------
-// op:map — sitemap URL inventory
+// op:map: sitemap URL inventory
 // ---------------------------------------------------------------------------
 
 describe("jardopi-web sitemap", () => {

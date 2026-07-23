@@ -1,5 +1,5 @@
 /**
- * jardopi-telemetry tests — the run/turn/tool-call/provider-request hook wiring
+ * jardopi-telemetry tests: the run/turn/tool-call/provider-request hook wiring
  * through the harness, the SQLite sink (row shape + row-cap prune), and the
  * pure summary-card formatting.
  */
@@ -86,7 +86,7 @@ describe("run/turn/tool-call/provider-request lifecycle through the hooks", () =
     const req = db.prepare("select * from provider_requests").get() as Record<string, unknown>;
     expect(req["status"]).toBe(200);
 
-    // Display-only summary card entry — never re-enters LLM context.
+    // Display-only summary card entry; never re-enters LLM context.
     expect(h.entries.length).toBe(1);
     expect(h.entries[0]?.customType).toBe("jardopi.telemetry.run-summary");
     const summary = h.entries[0]?.data as RunSummary;
@@ -100,7 +100,7 @@ describe("run/turn/tool-call/provider-request lifecycle through the hooks", () =
     const h = createHarness();
     resetTelemetryDb();
     await h.load(telemetry);
-    // No agent_start — nothing to correlate against; must not throw.
+    // No agent_start, nothing to correlate against; must not throw.
     await expect(
       h.emit("tool_execution_end", {
         type: "tool_execution_end",
@@ -123,7 +123,7 @@ describe("run/turn/tool-call/provider-request lifecycle through the hooks", () =
       status: 200,
       headers: {},
     });
-    // The stray, unmatched response — must not insert a second row.
+    // The stray, unmatched response must not insert a second row.
     await h.emit("after_provider_response", {
       type: "after_provider_response",
       status: 500,

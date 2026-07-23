@@ -1,20 +1,17 @@
 /**
- * jardopi-debug — agent-driven debugging as ONE tool over the Debug Adapter
- * Protocol, mirroring how code-intel drives a language server.
+ * jardopi-debug — agent-driven debugging as ONE `debug` tool over the Debug
+ * Adapter Protocol (op: launch|attach|break|trace|step|inspect|eval|terminate).
  *
- * ONE `debug` tool (op: launch|attach|break|trace|step|inspect|eval|terminate)
- * spawns a JS debug adapter (vscode-js-debug) on demand and speaks DAP to it over
- * stdio (Content-Length framing, JSON messages). break/trace before launch queue
- * and apply once the adapter is up; trace sets a NON-STOPPING logpoint that emits
- * printf-style output WITHOUT editing source (L3-perfect zero-edit tracing);
- * step/inspect/eval drive a stopped thread. The adapter is spawned lazily on the
- * first launch/attach and killed when the session ends, so there is zero standing
- * cost and only one live session's memory at a time (safe under the 8GB ceiling).
- * The transport is injectable so the whole client is tested against a scripted
- * fake adapter with no real debugger present, and a missing adapter binary
- * fails closed with an install hint rather than crashing Pi (like code-intel's
- * LSP-missing path). Nothing is persisted; the tool never writes the user's files
- * (L3) — logpoints are the zero-edit substitute for print statements.
+ * Spawns a JS debug adapter (vscode-js-debug) lazily on the first launch/attach
+ * and kills it when the session ends, so there is zero standing cost and only
+ * one live session's memory at a time (safe under the 8GB ceiling). break/trace
+ * before launch queue and apply once the adapter is up; trace sets a
+ * NON-STOPPING logpoint that emits output WITHOUT editing source — the L3
+ * zero-edit substitute for print statements. A missing adapter binary fails
+ * closed with an install hint rather than crashing Pi. Nothing is persisted and
+ * the tool never writes the user's files (L3). The transport is injectable so
+ * the whole client is tested against a scripted fake adapter with no real
+ * debugger present.
  */
 import { spawn } from "node:child_process";
 import { isAbsolute, join } from "node:path";
@@ -159,10 +156,9 @@ function parseAdapterCommand(spec: string): AdapterCommand | undefined {
 }
 
 /**
- * Resolve the adapter command. The profile's `debug.jsAdapter` string is the base
- * (default `js-debug-adapter`; a non-string there warns once via `warn` and falls
- * back to the default); `JARDOPI_JS_DEBUG`, when set and non-empty, OVERRIDES it.
- * Either source is split on spaces so `node /path/dapDebugServer.js` works.
+ * Resolve the adapter command: the profile's `debug.jsAdapter` is the base,
+ * `JARDOPI_JS_DEBUG` overrides it when set — both split on spaces so
+ * `node /path/dapDebugServer.js` works.
  */
 export function resolveAdapter(cwd?: string, warn?: (message: string) => void): AdapterCommand {
   const { jsAdapter } = readExtConfig(profileDebugBlock(cwd), DEBUG_COERCERS, DEBUG_DEFAULTS, {
@@ -179,7 +175,6 @@ export function resolveAdapter(cwd?: string, warn?: (message: string) => void): 
 // can't crash the host process.
 function ignoreStreamError(): void {}
 
-/** Spawn a debug adapter and expose its stdio as a DAP transport. */
 function spawnTransport(adapter: AdapterCommand, cwd: string): Transport {
   const child = spawn(adapter.command, adapter.args, { cwd, stdio: ["pipe", "pipe", "pipe"] });
   let disposed = false;
@@ -723,7 +718,7 @@ export function registerDebug(
   };
 
   // Never leak a spawned adapter child past the Pi session (8GB ceiling + the
-  // "adapter exits after the session" contract). mirrors netpeek/mcp shutdown.
+  // "adapter exits after the session" contract).
   pi.on("session_shutdown", () => {
     for (const session of sessions.values()) session.dispose();
     sessions.clear();

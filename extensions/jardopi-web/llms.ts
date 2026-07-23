@@ -1,5 +1,5 @@
 /**
- * jardopi-web/llms — the llms.txt preference.
+ * jardopi-web/llms: the llms.txt preference.
  *
  * Growing numbers of sites publish `/llms.txt`: a curated, markdown manifest
  * written for agents, far leaner than scraping the rendered homepage. When a

@@ -10,7 +10,6 @@
  */
 import type { DoctorReport, Health } from "./probes.ts";
 
-/** Nerd Font status glyph per health. */
 export const GLYPH: Record<Health, string> = {
   ok: "\u{f00c}",
   warn: "\u{f071}",

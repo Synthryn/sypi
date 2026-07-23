@@ -1,5 +1,5 @@
 /**
- * jardopi-plan — editable plan preview -> task list (sanctioned command).
+ * jardopi-plan: editable plan preview -> task list (sanctioned command).
  *
  * Pi has no /plan feature. For a multi-step task the agent drafts a numbered
  * plan (`plan op:draft`) that the human reviews and edits inline BEFORE any file
@@ -7,7 +7,7 @@
  * so an approved plan literally becomes the todo list. Nothing is written until
  * approval.
  *
- * Cost bias: the extension is deterministic — it parses, stores, and
+ * Cost bias: the extension is deterministic; it parses, stores, and
  * renders the plan and writes task files. The drafting itself is the model's own
  * turn (no extra LLM call is spawned here) and there is no standing per-turn hook.
  * Plan state lives in session entries (L3); tasks land in the task dir or ~/.pi.
@@ -91,7 +91,7 @@ async function promptText(ctx: ExtensionContext, title: string): Promise<string 
   return text === "" ? undefined : text;
 }
 
-/** The review board's action rows — plan steps shown above, these are the choices. */
+/** The review board's action rows; plan steps shown above, these are the choices. */
 const REVIEW_ITEMS: readonly SelectItem[] = [
   { value: "approve", label: "approve", description: "seed the steps as tasks" },
   { value: "edit", label: "edit step", description: "change a step's text" },
@@ -102,12 +102,7 @@ const REVIEW_ITEMS: readonly SelectItem[] = [
 /** The review board's key legend (canonical form; escape leads with `q`). */
 const REVIEW_LEGEND = "↑↓ move · enter select · q/esc cancel";
 
-/**
- * The review board's inner component: the numbered plan rendered as the body,
- * with the action rows ({@link REVIEW_ITEMS}) as a `SelectList` beneath it.
- * `done` resolves the chosen action value, or undefined on escape. Body lines
- * truncate to the render width so the card can never wrap.
- */
+/** Body lines truncate to the render width so the card can never wrap. */
 export function buildReviewBoard(
   current: PlanState,
   listTheme: SelectListTheme,
@@ -236,13 +231,6 @@ export default function (pi: ExtensionAPI): void {
     },
   });
 
-  /**
-   * Interactive review: a centered board that shows the numbered plan as its
-   * body and offers approve/edit/add/delete as its choices (esc → nothing
-   * written). Edits run through centered forms (step number, new text). The plan
-   * data flow is unchanged — only its presentation moved from a notify-dump +
-   * select loop to a proper board.
-   */
   const review = async (ctx: ExtensionContext): Promise<void> => {
     const listTheme = getSelectListTheme();
     for (;;) {
@@ -362,7 +350,7 @@ export default function (pi: ExtensionAPI): void {
         return;
       }
 
-      // "start"/"begin" read as "start planning", not as the task itself — a
+      // "start"/"begin" read as "start planning", not as the task itself; a
       // bare `/plan start` must not be forwarded as the literal goal. Ask for
       // the real goal instead of drafting a plan "for: start".
       if (keyword === "start" || keyword === "begin") {
@@ -392,7 +380,7 @@ export default function (pi: ExtensionAPI): void {
         return;
       }
 
-      // /plan <task…> — ask the agent to draft a plan. This is the model's own
+      // /plan <task…>: ask the agent to draft a plan. This is the model's own
       // turn (no LLM call spawned here).
       sendDraftRequest(trimmed, ctx);
     },

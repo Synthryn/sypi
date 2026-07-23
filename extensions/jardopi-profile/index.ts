@@ -85,7 +85,6 @@ const PICKER_LAYOUT: SelectListLayoutOptions = {
   maxPrimaryColumnWidth: 32,
 };
 
-/** One-line hint for a profile row: theme + provider drawn from the JSON. */
 export function profileSummary(profile: Profile | undefined): string {
   if (profile === undefined) return "(unreadable)";
   const parts: string[] = [];
@@ -104,7 +103,6 @@ export interface ProfileMenu {
   active: string;
 }
 
-/** Build the picker rows: value = name, label marks the active one with `*`. */
 export function buildProfileMenu(cwd?: string): ProfileMenu {
   const names = listProfiles();
   const active = activeProfile(cwd);
@@ -160,10 +158,9 @@ const PROFILE_MENU_LEGEND = "↑↓ move · enter open · q/esc close";
 const PROFILE_EDITOR_LEGEND = "↑↓ move · enter edit · q/esc close";
 
 /**
- * The profile PICKER as a centered floating board: the same navigable
- * `SelectList` (name + one-line theme/provider hint), framed with a title and
- * the key legend on its bottom rule. Resolves the chosen profile name (Esc →
- * undefined). Degrades to the anchored mount on a host without overlay support.
+ * The profile PICKER as a centered floating board, framed with a title and
+ * key legend. Resolves the chosen profile name (Esc -> undefined); degrades
+ * to the anchored mount on a host without overlay support.
  */
 async function pickProfileBoard(
   ctx: ExtensionCommandContext,
@@ -190,17 +187,15 @@ const EDITOR_GROUPS: ReadonlyArray<{ readonly title: string; readonly keys: read
   { title: "profile", keys: ["use", "reset"] },
 ];
 
-/** A titled section of editor rows in display order. */
 interface EditorSection {
   readonly title: string;
   readonly rows: SelectItem[];
 }
 
 /**
- * Reorder the flat editor rows into the grouped display/nav order and return
- * both the flattened order (for the `SelectList`) and the sections (for the
- * two-column render). Rows are matched by value; any not claimed by a group are
- * appended under "other" so nothing is dropped.
+ * Reorder flat editor rows into grouped display/nav order. Matched by
+ * value; anything unclaimed by a group is appended under "other" so
+ * nothing is dropped.
  */
 export function groupEditorRows(rows: readonly SelectItem[]): {
   ordered: SelectItem[];
@@ -233,14 +228,9 @@ const CURSOR = "→ ";
 const NO_CURSOR = "  ";
 
 /**
- * The profile EDITOR as a centered board: a two-column settings grid (setting
- * name · current value/state) laid out in logical sections, far more readable
- * than a tall single column. A `SelectList` (built in the grouped order) owns
- * selection + keyboard nav; this component renders its own grid instead of the
- * list's default rows, highlighting the focused setting with an accent cursor.
- * Enter resolves the focused row's key (the editor loop then drills into its
- * sub-picker); Esc resolves undefined. All painting goes through the bound
- * `fg` — never a bare `theme.fg` (that would crash on `this`).
+ * The profile EDITOR as a centered board: a two-column settings grid, with
+ * a `SelectList` owning nav but rendering its own grid instead of default
+ * rows. Painting must go through the bound `fg` — a bare `theme.fg` crashes on `this`.
  */
 export function createProfileEditorBoard(
   rows: readonly SelectItem[],
@@ -288,10 +278,8 @@ export function createProfileEditorBoard(
 }
 
 /**
- * Mount the profile editor board centered and resolve the chosen row
- * key. `boundTheme(ctx.ui.theme).fg` is captured inside the mount factory, where
- * the live theme is available. Falls back to the anchored mount on an
- * overlay-less host (handled inside `mountBoard`).
+ * Mount the profile editor board centered and resolve the chosen row key.
+ * `fg` is captured inside the mount factory, where the live theme is available.
  */
 async function editorBoard(
   ctx: ExtensionCommandContext,
@@ -308,10 +296,8 @@ async function editorBoard(
 
 // ── extension gating ─────────────────────────────────────────────────────────
 
-/** Root of the jardopi package this extension is running from. */
 const PACKAGE_ROOT = resolve(fileURLToPath(new URL("../..", import.meta.url)));
 
-/** Names of every jardopi extension shipped in this package (folder names). */
 export function knownExtensions(root: string = PACKAGE_ROOT): string[] {
   try {
     const dir = join(root, "extensions");
@@ -335,7 +321,6 @@ export function disabledExtensionsFor(
   );
 }
 
-/** Pi package-filter force-exclude patterns for a set of disabled extensions. */
 export function gatePatterns(disabled: readonly string[]): string[] {
   // The manifest points at the entry stubs, so that is the path Pi's
   // package filter matches against.
@@ -381,11 +366,9 @@ function arraysEqual(a: readonly string[], b: readonly string[]): boolean {
 }
 
 /**
- * Sync the active profile's extension gate into Pi's global settings: find the
- * jardopi package entry (the one whose installed path is this package) and set
- * its `extensions` filter to force-exclude every disabled extension. Returns
- * true when settings changed (a `ctx.reload()` is then needed to apply).
- * No-ops when jardopi is not configured as a Pi package (dev `pi -e` mode).
+ * Sync the active profile's extension gate into Pi's global settings,
+ * force-excluding every disabled extension. Returns true when settings
+ * changed (a `ctx.reload()` is then needed). No-ops in dev `pi -e` mode.
  */
 export async function syncExtensionGate(cwd: string): Promise<boolean> {
   const known = knownExtensions();
@@ -430,12 +413,9 @@ export async function syncExtensionGate(cwd: string): Promise<boolean> {
 }
 
 /**
- * Re-apply the active profile. The extension set and MCP servers cannot
- * hot-apply — Pi resolves extensions from settings only at (re)load, and
- * jardopi-mcp connects on session_start — so this syncs the extension gate
- * and then does a clean `ctx.reload()` (the reload
- * fires session_shutdown + session_start(reason:"reload"), re-running every
- * domain). Hot domains (theme, effort) also follow `onProfileChange` directly.
+ * Re-apply the active profile. Extensions and MCP servers cannot hot-apply
+ * (Pi resolves them only at load), so this syncs the gate and does a clean
+ * `ctx.reload()`; hot domains (theme, effort) follow `onProfileChange` instead.
  */
 async function applyActiveProfile(ctx: ExtensionCommandContext): Promise<void> {
   try {
@@ -453,7 +433,6 @@ async function applyActiveProfile(ctx: ExtensionCommandContext): Promise<void> {
   await ctx.reload();
 }
 
-/** Switch the active profile via core, then re-apply every profile domain. */
 async function switchProfile(name: string, ctx: ExtensionCommandContext): Promise<void> {
   try {
     setActiveProfile(name);
@@ -512,7 +491,6 @@ function gateCounts(gate: ToggleGate | undefined, names: readonly string[]): str
   return `${names.length - off} on / ${off} off`;
 }
 
-/** Rows of the profile editor overlay; each drills into a sub-picker. */
 export function buildEditorRows(
   profile: Profile,
   known: { extensions: readonly string[]; skills: readonly string[] },
@@ -596,7 +574,6 @@ function knownPresets(): string[] {
   return [...names].toSorted();
 }
 
-/** Ruleset names in jardopi/permissions/ plus the built-in default. */
 function knownRulesets(): string[] {
   const names = new Set<string>(["default"]);
   try {
@@ -711,7 +688,6 @@ async function pickIncleanFiller(
 
 // ── reset to defaults ────────────────────────────────────────────────
 
-/** Domains the reset escape hatch can restore to bundled defaults. */
 type ResetDomain = "roster" | "rulesets" | "profile";
 
 function isResetDomain(value: string): value is ResetDomain {
@@ -719,12 +695,9 @@ function isResetDomain(value: string): value is ResetDomain {
 }
 
 /**
- * On-disk target for a reset domain, via core path helpers so
- * PI_CODING_AGENT_DIR is honored. These MIRROR where jardopi-subagents seeds its
- * roster (`subagents/roster/*.md`) and jardopi-permissions its rulesets
- * (`permissions/<name>.jsonl`) — those extensions cannot be imported (L1), so
- * the paths are reconstructed from `jardopiHome()`. jardopiHome (not `stateDir`)
- * is used so probing a domain never CREATES the very dir we are about to back up.
+ * On-disk target for a reset domain, mirroring where the roster/ruleset
+ * extensions seed their own state (they can't be imported directly, L1).
+ * Uses `jardopiHome()`, not `stateDir`, so probing never creates the dir.
  */
 function resetTarget(domain: ResetDomain, name: string): string {
   switch (domain) {
@@ -737,7 +710,6 @@ function resetTarget(domain: ResetDomain, name: string): string {
   }
 }
 
-/** Human label for a reset domain (confirm text + notices). */
 function resetLabel(domain: ResetDomain, name: string): string {
   switch (domain) {
     case "roster":
@@ -761,12 +733,9 @@ function backupStamp(now: Date): string {
 }
 
 /**
- * Reset one domain: back up its on-disk target to a `<target>.bak-<stamp>`
- * sibling (rename — never delete), then restore defaults. This extension owns
- * the profile seeds (SEED_PROFILES) so a profile is re-seeded here immediately;
- * it CANNOT re-run another extension's seeder (L1), so roster/rulesets are left
- * for their own `session_start` seeders on the next /reload. Returns whether a
- * profile file was written (so the editor re-applies an active-profile reset).
+ * Reset one domain: back up its on-disk target (rename, never delete), then
+ * restore defaults. Only the profile domain re-seeds immediately (owned
+ * here); roster/rulesets wait for their own extension's next session_start (L1).
  */
 function resetDomain(
   domain: ResetDomain,
@@ -794,10 +763,9 @@ function resetDomain(
 }
 
 /**
- * The "reset to defaults" editor row: pick a domain (or all), confirm with an
- * explicit warning naming what will be reset, then back up + restore. A
- * cancelled picker or confirm is a no-op. Returns whether the profile JSON was
- * rewritten (drives the editor's re-apply on close for an active-profile reset).
+ * The "reset to defaults" editor row: pick a domain, confirm, back up +
+ * restore. Returns whether the profile JSON was rewritten, so the editor
+ * knows to re-apply on close.
  */
 async function resetToDefaults(name: string, ctx: ExtensionCommandContext): Promise<boolean> {
   const items: SelectItem[] = [
@@ -1009,10 +977,8 @@ const RETIRED_PRESETS: Record<string, Omit<Profile, "name">> = {
 };
 
 /**
- * Bundled body for a profile name: a retired preset's pristine body (so a kept
- * edited copy still resets to something coherent), else a personal/work seed,
- * else an empty body (a plain custom profile resets to pure defaults). Used by
- * the reset-to-defaults escape hatch.
+ * Bundled body for a profile name: a retired preset's pristine body, else a
+ * seed, else empty (a plain custom profile resets to pure defaults).
  */
 export function bundledProfileBody(name: string): Omit<Profile, "name"> {
   return RETIRED_PRESETS[name] ?? SEED_PROFILES[name] ?? {};
@@ -1028,11 +994,9 @@ function canonicalJson(value: unknown): string {
 }
 
 /**
- * Retired-seed migration: delete a retired `lean`/`full`/`paranoid` profile file
- * ONLY when its on-disk bytes still exactly equal the pristine bundle it was
- * seeded with (never-clobber) — a user-edited copy is left untouched and
- * remains a normal, selectable profile. Runs on every `session_start`;
- * byte-equality makes it naturally idempotent (already-removed is a no-op).
+ * Retired-seed migration: delete a retired preset file only when its bytes
+ * still exactly match the pristine bundle (never-clobber); a user-edited
+ * copy is left untouched as a normal, selectable profile.
  */
 export function retireLegacyPresets(): void {
   for (const [name, body] of Object.entries(RETIRED_PRESETS)) {
@@ -1048,11 +1012,9 @@ export function retireLegacyPresets(): void {
 export default function (pi: ExtensionAPI): void {
   let warnedUnreadableState = false;
   pi.on("session_start", async (_event, ctx) => {
-    // Defer the write-if-absent profile seeding + its dependent gate sync a tick
-    // past first paint (T-355): none of it is needed to render or for the first
-    // turn, and deferring the whole body keeps the original internal ordering
-    // (seedProfiles → stateUnreadable → syncExtensionGate, which reads the seeded
-    // profiles). Timing moves a tick later; the seeding semantics are unchanged.
+    // Defer seeding + gate sync a tick past first paint; neither is needed
+    // for the first turn, and the tick preserves the original ordering
+    // (seedProfiles -> stateUnreadable -> syncExtensionGate).
     setTimeout(() => {
       seedProfiles();
       if (!warnedUnreadableState && stateUnreadable()) {

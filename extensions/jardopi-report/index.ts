@@ -33,7 +33,6 @@ import {
   writeReports,
 } from "./store.ts";
 
-/** Git facts captured with a report; both best-effort. */
 export interface GitInfo {
   repo?: string;
   branch?: string;
@@ -107,12 +106,10 @@ function byNewest(a: ReportRecord, b: ReportRecord): number {
   return b.createdAt - a.createdAt;
 }
 
-/** One compact line per report for the non-TUI dump. */
 function formatReportLine(record: ReportRecord): string {
   return `${new Date(record.createdAt).toISOString()}  ${record.text}`;
 }
 
-/** Wire the `/report` command onto Pi, using injected effects. */
 export function registerReport(pi: ExtensionAPI, deps: ReportDeps): void {
   async function capture(text: string, ctx: ExtensionContext): Promise<void> {
     const git = await deps.git(ctx.cwd);

@@ -1,11 +1,11 @@
 /**
- * jardopi-netpeek/capture — the in-memory network buffer and the pure
+ * jardopi-netpeek/capture: the in-memory network buffer and the pure
  * formatters behind the `list` / `get` / `curl` ops.
  *
  * A `NetworkBuffer` folds CDP Network events (or HAR-imported entries) into one
  * `NetworkEntry` per request, keyed by a stable netpeek id (`n1`, `n2`, …). It
  * is L3-clean: purely in-memory, capped so a long session cannot grow without
- * bound (the 8GB-Mac-Mini ceiling), never written to disk or the repo. Every
+ * bound, never written to disk or the repo. Every
  * formatter routes its output through `./redact.ts` first, so no captured
  * cookie/auth header/token reaches model context unmasked.
  */
@@ -16,7 +16,7 @@ import { curlFor, redactBody, redactEntry, redactUrl } from "./redact.ts";
 export interface NetworkEntry {
   /** Stable netpeek id shown to the model (`n1`, `n2`, …). */
   id: string;
-  /** Which attached client/session (or `"har"`) produced this — used to route
+  /** Which attached client/session (or `"har"`) produced this, used to route
    *  a lazy `Network.getResponseBody` back to the right socket. */
   clientKey: string;
   /** The CDP requestId, needed to fetch the body live. */
@@ -219,10 +219,8 @@ function clampPath(path: string, max = 48): string {
 }
 
 /**
- * Compact filterable table — one row per matching request, newest first,
- * ~10 tokens/row: `id  method  status  size  host  path`. The path is scrubbed
- * of sensitive query params (`?token=…`) before display, so even this cheap
- * view never leaks a credential.
+ * The path is scrubbed of sensitive query params before display, so even
+ * this cheap view never leaks a credential.
  */
 export function formatList(entries: NetworkEntry[], filter: ListFilter): string {
   const limit = filter.limit ?? DEFAULT_LIST_LIMIT;

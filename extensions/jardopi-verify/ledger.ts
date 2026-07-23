@@ -1,5 +1,5 @@
 /**
- * jardopi-verify/ledger — the deterministic session record the whole extension
+ * jardopi-verify/ledger: the deterministic session record the whole extension
  * reasons over. It answers three questions with no LLM:
  *
  *   • what was the last verification command, and did it pass?  (green-lie)
@@ -10,10 +10,8 @@
  * ledger's command history, so the receipt stays proof-not-noise.
  */
 
-/** The kind of verification a command performs, or `undefined` if it is not one. */
 export type CommandKind = "test" | "build" | "typecheck" | "lint" | "check";
 
-/** One recorded verification command and its outcome. */
 export interface CommandRecord {
   label: string;
   /** Exit code, or `null` when the runner could not determine one. */
@@ -21,7 +19,6 @@ export interface CommandRecord {
   kind: CommandKind;
 }
 
-/** The data a receipt is assembled from — a read-only view of the ledger. */
 export interface ReceiptData {
   commands: CommandRecord[];
   filesChanged: string[];
@@ -40,7 +37,7 @@ export function commandKind(command: string): CommandKind | undefined {
   if (/\b(tsc|typecheck|type-check)\b/.test(c)) return "typecheck";
   if (/\b(eslint|oxlint|biome|ruff)\b/.test(c)) return "lint";
   if (/\bpre-commit\b/.test(c)) return "check";
-  // A gate run THROUGH a package/build runner — anchored so bare-word matches
+  // A gate run THROUGH a package/build runner, anchored so bare-word matches
   // in non-gate commands (`grep test src/`, `docker build`, `git check-ignore`,
   // `cat test.txt`) never register as the gate and fire a false green-lie block.
   const m =
@@ -56,11 +53,10 @@ export function commandKind(command: string): CommandKind | undefined {
   return undefined;
 }
 
-/** Mutable per-session verification ledger. */
 export class VerifyLedger {
   private readonly commands: CommandRecord[] = [];
   private readonly changed = new Set<string>();
-  /** Files edited since the last green gate run — reset whenever the gate goes green. */
+  /** Files edited since the last green gate run; reset whenever the gate goes green. */
   private readonly changedSinceGreen = new Set<string>();
   /** True when edits landed with no passing gate run since. */
   private dirty = false;
@@ -88,13 +84,11 @@ export class VerifyLedger {
     if (exitCode === 0) this.markGreen();
   }
 
-  /** A passing gate clears the unverified flag and the since-green delta. */
   private markGreen(): void {
     this.dirty = false;
     this.changedSinceGreen.clear();
   }
 
-  /** Record that files were mutated; the tree is now unverified until re-checked. */
   recordChange(files: readonly string[]): void {
     let any = false;
     for (const file of files) {
@@ -111,17 +105,14 @@ export class VerifyLedger {
     this.dirty = true;
   }
 
-  /** Are there tree edits with no passing gate run since? */
   isDirty(): boolean {
     return this.dirty;
   }
 
-  /** Did the most recent gate run fail (and none has passed since)? */
   lastGateFailed(): boolean {
     return this.lastGateExit !== undefined && this.lastGateExit !== 0;
   }
 
-  /** Label of the most recent gate command, for the tripwire message. */
   lastGateLabel(): string | undefined {
     for (let i = this.commands.length - 1; i >= 0; i -= 1) {
       const record = this.commands[i];
@@ -130,12 +121,10 @@ export class VerifyLedger {
     return undefined;
   }
 
-  /** Files edited since the last green gate run (empty right after a green). */
   filesSinceGreen(): string[] {
     return [...this.changedSinceGreen].toSorted();
   }
 
-  /** A read-only snapshot for receipt assembly. */
   snapshot(): ReceiptData {
     return { commands: [...this.commands], filesChanged: [...this.changed].toSorted() };
   }

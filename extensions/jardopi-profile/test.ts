@@ -31,7 +31,7 @@ import profileExtension, {
 } from "./index.ts";
 
 /** Flush the profile seeding + gate sync deferred a macrotask past first paint
- * (T-355) so the seeded files + diagnostics are observable. */
+ * so the seeded files + diagnostics are observable. */
 async function flushDeferred(): Promise<void> {
   await new Promise((done) => setTimeout(done, 0));
 }
@@ -644,7 +644,7 @@ describe("profile editor board layout", () => {
   });
 });
 
-describe("legacy preset retirement (T-306)", () => {
+describe("legacy preset retirement", () => {
   it("seeds only personal + work on a fresh install — no lean/full/paranoid", async () => {
     const h = createHarness();
     await h.load(profileExtension);

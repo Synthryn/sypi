@@ -1,5 +1,5 @@
 /**
- * jardopi-toolresult/fts — retrieval-based overflow index.
+ * jardopi-toolresult/fts: retrieval-based overflow index.
  *
  * A genuinely huge tool result is blind-truncated only as a last resort. Above a
  * size threshold its full text is ALSO indexed line-by-line into a SQLite FTS5
@@ -8,15 +8,13 @@
  * the visible result; the index is a side channel the marker advertises.
  *
  * SQLite comes from the built-in `node:sqlite` (Node ≥ 22.5; verified with FTS5
- * on the Node 26 host) — the SAME zero-dependency approach jardopi-memory already
- * uses, so no runtime dependency is added (L7: only memory carries runtime deps).
- * FTS5 (not sqlite-vec) is right here: the model queries with literal tokens from
- * the output it just saw, so lexical match beats embeddings and needs no model.
+ * on the Node 26 host), the same zero-dependency approach jardopi-memory already
+ * uses, so no runtime dependency is added. FTS5 (not sqlite-vec) is right here:
+ * the model queries with literal tokens from the output it just saw, so lexical
+ * match beats embeddings and needs no model.
  *
- * Everything fails OPEN to the deterministic truncation: if the DB can't open or a
- * query errors, the caller falls back to the head+tail it already produced. This
- * is also the seam a future review-diff feed will index into later — it only needs
- * `indexOriginal` + the search/get surface, no checkpoint wiring here.
+ * Everything fails open to the deterministic truncation: if the DB can't open or
+ * a query errors, the caller falls back to the head+tail it already produced.
  */
 import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
@@ -33,7 +31,6 @@ export const INDEX_MIN_CHARS = 20_000;
 let db: DatabaseSync | undefined;
 let dbUnavailable = false;
 
-/** Open (once) the FTS index DB, or return undefined if node:sqlite/FTS5 is unavailable. */
 function openDb(): DatabaseSync | undefined {
   if (dbUnavailable) return undefined;
   if (db !== undefined) return db;
@@ -59,7 +56,7 @@ export function resetIndex(): void {
     try {
       db.close();
     } catch {
-      // already closed / vanished — nothing to release
+      // already closed / vanished, nothing to release
     }
   }
   db = undefined;
@@ -106,7 +103,6 @@ export function indexOriginal(stubId: string, text: string): number | undefined 
   }
 }
 
-/** One FTS match: the matched line and its 1-based number in the original. */
 export interface FtsHit {
   readonly lineno: number;
   readonly line: string;
@@ -114,9 +110,8 @@ export interface FtsHit {
 
 /**
  * Turn a raw user query into a safe FTS5 MATCH expression: each whitespace token
- * becomes a quoted phrase (internal quotes doubled), joined by space (implicit
- * AND). Quoting fences off FTS5 operator syntax so a stray `*`/`(`/`:` in the
- * query can never become a syntax error or an injection.
+ * becomes a quoted phrase, joined by space (implicit AND). Quoting fences off
+ * FTS5 operator syntax so a stray `*`/`(`/`:` can never cause a syntax error.
  */
 function toMatchExpr(query: string): string {
   return query

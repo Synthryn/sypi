@@ -1,7 +1,6 @@
 /**
  * jardopi-scheduler — schedule a prompt on cron / interval / once, injected into
- * the live session when it fires (rebuilt the jardopi way from TGYD's
- * pi-task-scheduler prior art: croner + a PID lock + `sendUserMessage`).
+ * the live session when it fires (a PID lock + `sendUserMessage`).
  *
  * ONE op-dispatch tool (`schedule`, L2) with op: add | list | remove | run-now.
  * A schedule is a user-authored prompt plus a schedule string — a 5-field cron
@@ -61,7 +60,6 @@ function json(value: unknown): ToolResult {
   return ok(JSON.stringify(value, null, 2));
 }
 
-/** A trimmed, model-facing view of a schedule (drops nothing meaningful). */
 function view(s: Schedule): Record<string, unknown> {
   return {
     id: s.id,
@@ -76,11 +74,9 @@ function view(s: Schedule): Record<string, unknown> {
 }
 
 /**
- * Fire every enabled schedule whose next run is due at `now`: inject the prompt,
- * bump its counters, and recompute its next run (a "once" — or a cron with no
- * further match — is disabled after firing). One fire per due schedule, never a
- * catch-up storm: a schedule that came due during downtime fires once and
- * reschedules from `now`. Returns the ids fired.
+ * Fire every enabled schedule due at `now`: inject the prompt, bump its
+ * counters, recompute its next run. One fire per due schedule, never a
+ * catch-up storm, so downtime doesn't replay missed fires. Returns the ids fired.
  */
 export function fireDue(
   now: number,
@@ -113,7 +109,6 @@ export function fireDue(
   return fired;
 }
 
-/** Runner seams: the clock, this process's identity, and the injection sink. */
 export interface RunnerDeps extends LockDeps {
   send: (prompt: string) => void;
   onCorrupt?: (message: string) => void;
@@ -125,7 +120,6 @@ export function runTick(deps: RunnerDeps): void {
   fireDue(deps.now(), deps.send, deps.onCorrupt);
 }
 
-/** The live deps: system clock + real pid/liveness. `send` is wired per-session. */
 function liveLockDeps(): LockDeps {
   return { now: () => Date.now(), pid: process.pid, isAlive: processAlive };
 }
@@ -155,7 +149,6 @@ const ToolParamsSchema = Type.Object({
 
 type ScheduleToolParams = Static<typeof ToolParamsSchema>;
 
-/** Build the human-readable next-run summary for a board row. */
 function describeNext(s: Schedule): string {
   if (!s.enabled) return "disabled";
   if (s.nextRunAt === null) return "no upcoming run";
@@ -167,7 +160,6 @@ function truncate(text: string, max = 60): string {
   return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
 }
 
-/** A one-line text listing (headless fallback and `/schedule list`). */
 function listText(schedules: readonly Schedule[]): string {
   if (schedules.length === 0) return "scheduler: no schedules";
   return schedules
@@ -292,7 +284,6 @@ export function registerScheduler(pi: ExtensionAPI, lockDeps: LockDeps = liveLoc
   });
 }
 
-/** Execute one tool op against the store; pure but for the store + `send`. */
 function runOp(params: ScheduleToolParams, send: (prompt: string) => void): ToolResult {
   switch (params.op) {
     case "add": {

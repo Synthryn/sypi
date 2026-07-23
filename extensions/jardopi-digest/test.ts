@@ -34,7 +34,6 @@ function makeRepo(): string {
   return repo;
 }
 
-/** Read the persisted marker for `repo`, or undefined when unwritten. */
 function readState(repo: string): DigestState | undefined {
   const path = digestStatePath(repo);
   if (!existsSync(path)) return undefined;

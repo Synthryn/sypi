@@ -1,13 +1,13 @@
 /**
- * jardopi-atlassian/auth — zero-config OAuth 2.1 login via Atlassian's hosted
+ * jardopi-atlassian/auth: zero-config OAuth 2.1 login via Atlassian's hosted
  * MCP server.
  *
  * Replicates the `mcp-remote` client flow natively (L7: no npm dep, no shell
  * out): RFC 8414 authorization-server metadata discovery → RFC 7591 Dynamic
- * Client Registration (mints an ephemeral `client_id` per login — no
+ * Client Registration (mints an ephemeral `client_id` per login, no
  * pre-registered app, no client secret) → authorization-code + PKCE with a
  * localhost callback via core's oauth-code helper. The DCR client_name is the
- * honest "jardopi" — L6 first-party impersonation applies to model providers
+ * honest "jardopi"; L6 first-party impersonation applies to model providers
  * only, and nothing jardopi-branded ever appears in the authorize URL (the
  * client_id is server-minted and opaque).
  *
@@ -161,9 +161,9 @@ export interface McpLoginOptions {
 
 export interface McpLoginResult {
   tokens: OAuthTokens;
-  /** The DCR-minted client id — needed for refresh, so it is persisted. */
+  /** The DCR-minted client id, needed for refresh, so it is persisted. */
   clientId: string;
-  /** The discovered token endpoint — persisted for rotation-safe refresh. */
+  /** The discovered token endpoint, persisted for rotation-safe refresh. */
   tokenUrl: string;
   /** Scopes requested at login; drives read-only vs read-write mode. */
   scopes: string[];
@@ -172,8 +172,8 @@ export interface McpLoginResult {
 /** Run the zero-config MCP OAuth 2.1 login; resolves with tokens + client. */
 export async function mcpLogin(options: McpLoginOptions): Promise<McpLoginResult> {
   const redirectUri = options.redirectUri ?? DEFAULT_REDIRECT_URI;
-  // Every login-path fetch is timeout-bounded: discovery, DCR, and —
-  // critically — the token exchange, which core runs on this same `fetchImpl`.
+  // Every login-path fetch is timeout-bounded: discovery, DCR, and,
+  // critically, the token exchange, which core runs on this same `fetchImpl`.
   // Without it a hung token endpoint hangs the turn AFTER the browser callback
   // has already resolved (the reported post-OAuth hard hang).
   const timedFetch = fetchWithTimeout(options.fetchImpl, AUTH_TIMEOUT_MS);
@@ -186,7 +186,7 @@ export async function mcpLogin(options: McpLoginOptions): Promise<McpLoginResult
     clientId,
     scopes,
     redirectUri,
-    // resource (RFC 8707) binds the minted token to the MCP endpoint — the
+    // resource (RFC 8707) binds the minted token to the MCP endpoint, the
     // only transport the tool uses. The old `audience:
     // api.atlassian.com` was the classic-REST vestige behind the post-login
     // 401s: the auth server binds tokens to the MCP resource regardless, so
@@ -195,7 +195,7 @@ export async function mcpLogin(options: McpLoginOptions): Promise<McpLoginResult
     // the old one.
     extraAuthParams: { resource: MCP_ENDPOINT, prompt: "consent" },
     // RFC 8707 requires the resource in the token request as well as the
-    // authorization request — the token endpoint is where the audience is
+    // authorization request; the token endpoint is where the audience is
     // actually minted.
     extraTokenParams: { resource: MCP_ENDPOINT },
     onAuthUrl: options.onAuthUrl,

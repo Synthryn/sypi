@@ -1,12 +1,9 @@
 /**
- * jardopi-hashline — the ONE edit tool.
- *
- * Content-hash-anchored edits: every line has a stable 8-hex anchor
- * (sha256 of the line, trailing whitespace ignored). The agent addresses
- * edits by anchor hash or exact line text — no brittle whole-string match,
- * no line-number drift. On a miss the tool returns the nearest candidate
- * anchors instead of failing blind, and every edit returns fresh anchors
- * for the touched region so follow-up edits need no re-read.
+ * jardopi-hashline — the ONE edit tool. Content-hash-anchored edits: every line
+ * has a stable 8-hex anchor (sha256 of the line, trailing whitespace ignored),
+ * so edits address by anchor hash or exact line text with no line-number drift.
+ * On a miss the tool returns nearest candidate anchors; every edit returns fresh
+ * anchors for the touched region so follow-up edits need no re-read.
  */
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -170,7 +167,6 @@ export default function (pi: ExtensionAPI): void {
         return fail(`op:${params.op} requires text`);
       }
 
-      // insert supports the @start/@end pseudo-anchors.
       let start: number;
       if (params.op === "insert" && params.anchor === "@start") {
         start = -1;

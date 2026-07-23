@@ -1,28 +1,17 @@
 /**
- * jardopi-cacheaudit — prompt-cache stable-prefix audit.
- *
- * A one-byte change early in the prompt voids every cache breakpoint after it,
- * turning cache-reads into cache-writes and inflating the metered-fallback bill.
- * This extension runs a DETERMINISTIC, zero-LLM lint over the assembled stable
- * prefix — the system prompt, the tool definitions, and the leading (non-tail)
- * conversation messages — and flags volatile content sitting there: interpolated
- * dates, wall-clock times, session ids, mode/permission flags, usernames, plus
- * two structural risks (a non-canonical tool order and non-canonical JSON key
- * order). Each finding recommends moving the value to the tail (the live turn,
- * re-sent uncached anyway) or canonicalizing.
+ * jardopi-cacheaudit: prompt-cache stable-prefix audit.
  *
  * Two surfaces, one registration:
  *   - `/cacheaudit` (on demand): full audit of the last-assembled prefix,
  *     rendered to the UI. The only command; registers NO model-facing tool (L2).
  *   - a `context` hook (periodic): captures the prefix each turn for the command
  *     and, once per session and only when `cacheaudit.auto` is on, notifies if a
- *     HIGH-severity volatile item is voiding the cache. Read-only — it never
+ *     HIGH-severity volatile item is voiding the cache. Read-only: it never
  *     mutates the context (returns undefined).
  *
- * Payoff is observable via the existing `cache N%` statusline metric
- * (core `cacheHitPercent`, session-usage.ts). L1: imports only jardopi-core (via
- * config) and host types. L3: no state outside the session — the prefix snapshot
- * and the once-per-session latch are in-memory.
+ * L1: imports only jardopi-core (via config) and host types. L3: no state
+ * outside the session; the prefix snapshot and once-per-session latch are
+ * in-memory.
  */
 import type {
   ExtensionAPI,
@@ -45,7 +34,6 @@ export interface CacheAuditDeps {
   readConfig?: (cwd: string) => CacheAuditConfig;
 }
 
-/** Flatten a message's `content` (string or text parts) to plain text. */
 function messageText(content: unknown): string {
   if (typeof content === "string") return content;
   if (Array.isArray(content)) {
@@ -62,7 +50,6 @@ function messageText(content: unknown): string {
   return "";
 }
 
-/** Adapt Pi's assembled messages onto the audit's Pi-agnostic shape. */
 function adaptMessages(raw: readonly unknown[]): MessageLike[] {
   const out: MessageLike[] = [];
   for (const entry of raw) {
@@ -77,7 +64,6 @@ function adaptMessages(raw: readonly unknown[]): MessageLike[] {
   return out;
 }
 
-/** Adapt Pi's `ToolInfo[]` onto the audit's `ToolLike[]` (defensive narrowing). */
 function adaptTools(raw: readonly unknown[]): ToolLike[] {
   const out: ToolLike[] = [];
   for (const entry of raw) {
@@ -120,7 +106,6 @@ function allToolsOf(pi: ExtensionAPI): readonly unknown[] {
   return [];
 }
 
-/** Wire the audit onto `pi`: the on-demand command plus the passive context hook. */
 export function registerCacheAudit(pi: ExtensionAPI, deps: CacheAuditDeps = {}): void {
   const readConfig = deps.readConfig ?? readCacheAuditConfig;
   // Leading (non-tail) messages from the most recent context assembly, so the

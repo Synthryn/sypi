@@ -1,9 +1,9 @@
 /**
  * jardopi-mysql/render — compact bordered card for the `mysql` tool, on the
  * core UI kit's shared `frameCard`/`linesComponent`/`EXPAND_HINT` —
- * the same omp-style frame the built-in tools render.
+ * the same framed card the built-in tools render.
  *
- *   ╭─ <glyph> mysql query  ok  dev-cdphp · SELECT … → 42 rows ──╮
+ *   ╭─ <glyph> mysql query  ok  dev-acme · SELECT … → 42 rows ──╮
  *   ╰─ ctrl+o for full output ───────────────────────────────────╯
  *
  * The collapsed card is header + footer only: the header carries the op, the
@@ -23,7 +23,6 @@ const GLYPH_RUNNING = String.fromCodePoint(0xf10c); // nf-fa-circle-o
 const GLYPH_OK = String.fromCodePoint(0xf00c); // nf-fa-check
 const GLYPH_ERR = String.fromCodePoint(0xf00d); // nf-fa-times
 
-/** Read one string field off unknown tool args. */
 function strField(args: unknown, key: string): string | undefined {
   if (typeof args !== "object" || args === null) return undefined;
   const value = (args as Record<string, unknown>)[key];
@@ -76,10 +75,9 @@ function count(n: number, noun: string): string {
 }
 
 /**
- * The header count summary for a successful result. Query/schema results are
- * `{fields, rowCount, rows}` JSON → row count; op:connections is a JSON array →
- * connection count; the prod schema listing is `{allowlistedTables}` → table
- * count; anything else (explain tree, notices) falls back to a line count.
+ * Query/schema results are `{fields, rowCount, rows}` JSON → row count;
+ * op:connections is a JSON array → connection count; anything else falls
+ * back to a line count.
  */
 export function summarize(op: string, text: string): string {
   const parsed = tryParseJson(text);

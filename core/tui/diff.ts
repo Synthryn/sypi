@@ -1,31 +1,18 @@
 /**
- * jardopi-core/tui/diff — the themed split/unified diff view (components
- * tier).
- *
- * The side-by-side (old|new) and unified diff renderer promoted out of
- * jardopi-tools, with its dependency-free comment/string/keyword highlighter.
- * `diffBody` renders side-by-side at or above `SPLIT_MIN_WIDTH` and unified
- * below — the one `collapseBelow`-style breakpoint owned here now that a second
- * consumer (checkpoint `/review`) needs the same view. Red/green line
- * colouring plus per-language token highlighting keyed off the target path's
- * extension; every cell truncates to its column so a diff row can never wrap and
- * crash the renderer. jardopi-tools keeps working by importing these symbols
- * back from core (the import swap).
+ * jardopi-core/tui/diff — the themed split/unified diff view, shared by
+ * jardopi-tools and checkpoint `/review`. Every cell truncates to its column
+ * so a diff row can never wrap and crash the renderer.
  */
 import type { ThemeColor } from "@earendil-works/pi-coding-agent";
 import type { Fg } from "../card.ts";
 import { truncateToWidth, visibleWidth } from "../width.ts";
 
 /**
- * Card width at or above which the edit/write diff renders side-by-side (old on
- * the left, new on the right); below it, the diff falls back to a single unified
- * column. A layout threshold, invariant across profiles — kept a `const` per the
- * §6 config tiers (promote to a profile/global field only if it ever needs to
- * vary work-vs-personal, which a column-fit threshold does not).
+ * Card width at or above which the diff renders side-by-side; below it,
+ * a single unified column. A layout threshold, invariant across profiles.
  */
 export const SPLIT_MIN_WIDTH = 100;
 
-/** One parsed diff line: its change kind, line-number field, and code text. */
 export interface DiffLine {
   kind: "add" | "del" | "ctx";
   num: string;
@@ -39,7 +26,6 @@ const DIFF_BASE: Record<DiffLine["kind"], ThemeColor> = {
   ctx: "toolDiffContext", // dim
 };
 
-/** The gutter sign shown ahead of each diff line. */
 const DIFF_SIGN: Record<DiffLine["kind"], string> = { add: "+", del: "-", ctx: " " };
 
 /**
@@ -177,10 +163,8 @@ const isIdentStart = (c: string): boolean => /[A-Za-z_$]/.test(c);
 const isIdentPart = (c: string): boolean => /[A-Za-z0-9_$]/.test(c);
 
 /**
- * Split a code line into comment / string / keyword / plain spans. Single pass,
- * line-oriented (diffs are already line-split): line + single-line block
- * comments, escape-aware strings, and word-boundary keywords. No multi-line
- * block state — deliberately minimal.
+ * Split a code line into comment / string / keyword / plain spans. Single
+ * pass, line-oriented — no multi-line block state, deliberately minimal.
  */
 export function tokenize(code: string, spec: LangSpec): Span[] {
   const spans: Span[] = [];
@@ -241,7 +225,6 @@ export function tokenize(code: string, spec: LangSpec): Span[] {
   return spans;
 }
 
-/** A syntax span kind → its theme colour token. */
 const SPAN_COLOR: Record<Exclude<SpanKind, "plain">, ThemeColor> = {
   comment: "syntaxComment",
   string: "syntaxString",

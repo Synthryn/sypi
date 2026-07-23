@@ -42,10 +42,8 @@ function escapeRegExp(s: string): string {
 
 /**
  * True when `dir` holds at least one file that both looks like a task
- * (`<prefix>-<n>.md`) AND parses as one (frontmatter with id + status). The
- * parse check is what stops a docs/content repo whose filenames coincidentally
- * match (`part-2.md`, `route-53.md`) from being adopted as an interop board —
- * which would write `T-001.md` into that repo's tree (an L3 violation).
+ * (`<prefix>-<n>.md`) AND parses as one. The parse check stops a docs repo
+ * whose filenames coincidentally match from being adopted as an interop board.
  */
 function hasTaskFiles(dir: string): boolean {
   try {
@@ -77,10 +75,8 @@ function findBareTasksRoot(startDir: string): string | undefined {
 }
 
 /**
- * Open the task store for `cwd`. Detection order:
- *   1. `.ordna/config.yaml` at/above cwd → interop (its config + `tasksDir`).
- *   2. bare `tasks/` with task files at/above cwd → interop (default config).
- *   3. otherwise → native store under `~/.pi/agent/jardopi/tasks/<slug>/`.
+ * Open the task store for `cwd`. Detection order: `.ordna/config.yaml`, else
+ * a bare `tasks/` with task files, else the native store under `~/.pi`.
  * Never throws for "no tasks" — an empty native store is a valid first run.
  */
 export function openStore(cwd: string): TaskStore {
@@ -167,10 +163,9 @@ function compareIds(a: string, b: string): number {
 }
 
 /**
- * Read + parse every task file, isolating each in its own try/catch so a single
- * corrupt file is skipped (and reported in `skipped`) instead of throwing and
- * hiding the whole board. Docs are sorted by (prefix, id number). Never throws
- * for a bad file — only for an unreadable tasks dir, which is a real fault.
+ * Read + parse every task file, isolating each in its own try/catch so a
+ * single corrupt file is skipped (and reported in `skipped`) instead of
+ * hiding the whole board. Docs are sorted by (prefix, id number).
  */
 export function listTasksWithDiagnostics(store: TaskStore): TaskListing {
   if (!existsSync(store.tasksDir)) return { docs: [], skipped: [] };
@@ -261,7 +256,6 @@ export function createTask(store: TaskStore, input: CreateInput): TaskDoc {
     // Collapse every whitespace run (incl. embedded newlines/tabs) to a single
     // space so a multi-line title can't emit an unparseable multi-line
     // frontmatter line. A plain single-line title is byte-unchanged.
-    // Mirrors jardopi-plan's already-fixed title normalization.
     title: input.title.trim().replace(/\s+/g, " "),
     status,
     assignee: input.assignee ?? null,
@@ -460,10 +454,9 @@ export interface ReconcileResult {
 }
 
 /**
- * Run git in `root`, returning stdout, or `undefined` when git exits non-zero
- * (not a repo, no HEAD yet, unknown path) — reconciliation degrades to "nothing
- * to report" rather than throwing. stderr is discarded so a missing object does
- * not leak a git error to the caller.
+ * Run git in `root`, returning stdout, or `undefined` when git exits
+ * non-zero — reconciliation degrades to "nothing to report" rather than
+ * throwing. stderr is discarded so a missing object never leaks.
  */
 function tryGit(root: string, args: readonly string[]): string | undefined {
   try {
@@ -484,10 +477,9 @@ function tryGit(root: string, args: readonly string[]): string | undefined {
 const ID_IN_TEXT = /\b[A-Za-z][A-Za-z0-9]*-\d+\b/g;
 
 /**
- * Open tasks whose id appears in ANY commit subject — advisory, deliberately
- * loose (a subject cannot reliably distinguish a completion commit from an
- * in-progress one; see the `stale` note above). Empty when `root` is not a git
- * repo.
+ * Open tasks whose id appears in any commit subject — advisory, deliberately
+ * loose (a subject can't reliably distinguish a completion commit from an
+ * in-progress one). Empty when `root` is not a git repo.
  */
 function staleFromLog(store: TaskStore, open: readonly TaskDoc[]): StaleFlag[] {
   const log = tryGit(store.root, ["log", "--format=%s"]);
@@ -511,10 +503,9 @@ function staleFromLog(store: TaskStore, open: readonly TaskDoc[]): StaleFlag[] {
 }
 
 /**
- * Tasks whose on-disk `status:` differs from the committed copy at HEAD. Uses
- * `HEAD:./<rel>` (cwd-relative revision syntax) so it is correct even when the
- * board lives in a subdirectory of the git repo. A file absent from HEAD (new,
- * untracked) is not divergence; a copy that fails to parse is skipped.
+ * Tasks whose on-disk `status:` differs from the committed copy at HEAD.
+ * A file absent from HEAD (new, untracked) is not divergence; a copy that
+ * fails to parse is skipped.
  */
 function divergentFromHead(store: TaskStore): DivergentFlag[] {
   if (!existsSync(store.tasksDir)) return [];

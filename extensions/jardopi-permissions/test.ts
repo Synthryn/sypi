@@ -47,7 +47,7 @@ import extension, {
 import { createReplyChannel, type PermDecision, type ReplyChannel } from "./channel.ts";
 import { guardConfigPath, inspectCommand, normalize, type GuardConfig } from "./guard.ts";
 
-/** Flush the ruleset seeding deferred a macrotask past first paint (T-355) so
+/** Flush the ruleset seeding deferred a macrotask past first paint so
  * the seeded files + migration notices are observable. */
 async function flushDeferred(): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, 0));
@@ -62,12 +62,7 @@ const FAKE_THEME: SelectListTheme = {
   noMatch: (text) => text,
 };
 
-/**
- * Run /permissions with a scripted board: `overlays` feeds successive
- * `ctx.ui.custom` results (the anchored board + the switch picker), while the
- * drill-in sub-flows (add/edit/switch) keep consuming the harness's queued
- * `select`/`input` answers. Mirrors jardopi-profile/test.ts's `runProfile`.
- */
+/** `overlays` feeds successive `ctx.ui.custom` results (the anchored board + the switch picker). */
 async function runPermissions(h: Harness, overlays: Array<string | undefined>): Promise<void> {
   const command = h.commands.get("permissions");
   if (command === undefined) throw new Error("permissions command not registered");
@@ -762,7 +757,7 @@ describe("jardopi-permissions", () => {
     });
   });
 
-  describe("non-interactive ask fails closed (T-325)", () => {
+  describe("non-interactive ask fails closed", () => {
     // The marker is process-global; each test sets it explicitly and this clears
     // it so a leaked value can never bleed into the plain-headless regression.
     afterEach(() => {

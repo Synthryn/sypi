@@ -1,13 +1,10 @@
 /**
- * jardopi-compaction — segments recovery mode.
- *
- * When compaction fires with segments mode on, the pre-compaction conversation
- * is chunked into clean per-segment markdown files written to GLOBAL jardopi
- * state (`~/.pi/agent/jardopi/compaction/segments/<session>/`, via `stateDir` —
- * NEVER the user repo, L3). The summary is then asked to carry the segment file
- * paths as pointers, so the model can re-read a segment ON DEMAND with its
- * ordinary file-read tool (progressive disclosure — no extra tool, no per-turn
- * cost). Everything here is pure/host-scoped so it unit-tests without Pi.
+ * Segments recovery mode. On compaction (when enabled) the pre-compaction
+ * transcript is chunked into per-segment markdown files under GLOBAL jardopi
+ * state (via `stateDir` — NEVER the user repo, L3); the summary then carries
+ * their paths as pointers, so the model re-reads a segment ON DEMAND with its
+ * ordinary file-read tool (progressive disclosure — no extra tool registered).
+ * Pure/host-scoped so it unit-tests without Pi.
  */
 import { writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
@@ -16,13 +13,11 @@ import { stateDir } from "../../core/index.ts";
 /** Messages per segment file — a chunk small enough to re-read cheaply on demand. */
 export const DEFAULT_SEGMENT_SIZE = 20;
 
-/** The minimal message shape segments need (role + arbitrary content). */
 export interface SegmentMessage {
   role: string;
   content?: unknown;
 }
 
-/** Result of a segment write: the files on disk plus the summary pointer block. */
 export interface SegmentWriteResult {
   paths: string[];
   pointerText: string;
@@ -35,7 +30,6 @@ export function segmentsDir(sessionId: string): string {
   return stateDir(join("compaction", "segments", segment));
 }
 
-/** Flatten a message's content into plain text (string, or text parts joined). */
 function messageText(content: unknown): string {
   if (typeof content === "string") return content;
   if (!Array.isArray(content)) return "";
@@ -53,7 +47,6 @@ function messageText(content: unknown): string {
   return parts.join("\n");
 }
 
-/** Render one chunk of messages as clean markdown. */
 export function renderSegment(index: number, messages: readonly SegmentMessage[]): string {
   const lines: string[] = [`# Segment ${index}`, ""];
   for (const message of messages) {
@@ -62,7 +55,6 @@ export function renderSegment(index: number, messages: readonly SegmentMessage[]
   return `${lines.join("\n").trimEnd()}\n`;
 }
 
-/** Human/model-readable pointer block listing the segment files (empty when none). */
 export function formatPointers(paths: readonly string[]): string {
   if (paths.length === 0) return "";
   const lines = paths.map((path) => `- ${path}`);
@@ -96,16 +88,14 @@ export function writeSegments(
   return { paths, pointerText: formatPointers(paths) };
 }
 
-/** Derive a filesystem-safe session id from the session file path. */
 export function sessionIdFromFile(sessionFile: string): string {
   const base = basename(sessionFile).replace(/\.[^.]*$/, "");
   return base === "" ? "session" : base;
 }
 
 /**
- * When segments mode is on, persist the pre-compaction transcript to global
- * state and fold the segment pointers into the summarize instructions so the
- * generated summary carries re-readable file paths. Off (or no messages) →
+ * When segments mode is on, persist the pre-compaction transcript and fold the
+ * segment pointers into the summarize instructions. Off (or no messages) →
  * returns `base` unchanged.
  */
 export function withSegmentPointers(

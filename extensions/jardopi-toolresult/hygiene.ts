@@ -1,26 +1,12 @@
 /**
- * jardopi-toolresult/hygiene — the output-hygiene transforms.
- *
- * Three deterministic rewrites, all pure (the registry owns stashing so these
- * stay string-in/string-out and unit-testable):
- *
- *   - `emptySentinel`  — a whitespace-only result becomes an explicit "(no output)"
- *     sentinel so a blank never reads as a truncation or a failure. This is also
- *     the tightly-scoped Silent-success filter: it ONLY replaces genuinely empty
- *     output, so a real `git log` / `grep` / `cat` result (which is never empty)
- *     is never blinded.
- *   - `searchCondense` — an oversized `grep` result collapses to per-file match
- *     counts (lossy → reversible via unfold), the shape the model actually needs
- *     to pick a file, at a fraction of the tokens.
- *   - `oversizedDump`  — any other oversized result keeps head + tail + the
- *     error/warning lines from the middle, with an elision marker (lossy).
+ * jardopi-toolresult/hygiene: the output-hygiene transforms (emptySentinel,
+ * searchCondense, oversizedDump). All pure — the registry owns stashing, so
+ * these stay string-in/string-out and unit-testable.
  */
 import type { Transform, TransformResult, TransformState } from "./registry.ts";
 import { OVERSIZED_CHARS, OVERSIZED_TOKENS } from "./tokenizer.ts";
 
-/** Sentinel for a successful command that produced no output. */
 export const EMPTY_SENTINEL = "(no output)";
-/** Sentinel for a failed command that produced no output. */
 export const EMPTY_ERROR_SENTINEL = "(no output — command failed)";
 
 /**
@@ -45,15 +31,9 @@ const SEARCH_SHAPE_RATIO = 0.7;
 const SEARCH_LINE = /^([^:\n]+):/;
 
 /**
- * grep/search → filenames + per-file counts. Only fires on oversized `grep`
- * results whose lines are predominantly `path:…` shaped; otherwise it defers to
- * `oversizedDump` rather than risk mangling non-search output.
- *
- * The leading "N matches across M files:" summary line is a CONTENT CONTRACT
- * with jardopi-tools' grep card: the card cannot import this extension (L1),
- * so it re-parses that line to recover its match/file counts after the raw
- * `path:line:` lines are gone. Change the format only in lockstep with
- * jardopi-tools' `grepCounts`.
+ * grep/search → filenames + per-file counts (oversized `grep` only). The
+ * leading "N matches across M files:" line is a content contract with
+ * jardopi-tools' grep card, which re-parses it: change format in lockstep.
  */
 export const searchCondense: Transform = {
   name: "search-condense",
@@ -82,10 +62,8 @@ export const searchCondense: Transform = {
   },
 };
 
-/** Lines kept from the top / bottom of an oversized dump. */
 const HEAD_LINES = 40;
 const TAIL_LINES = 20;
-/** At most this many error/warning lines are surfaced from the elided middle. */
 const MAX_ERROR_LINES = 20;
 /** Lines matching this are surfaced from the middle so failures aren't elided. */
 const ERROR_LINE = /\b(error|errors|failed|failure|exception|panic|fatal|warning)\b/i;
@@ -101,9 +79,8 @@ function middleOut(text: string, max: number): string {
 
 /**
  * Oversized dump → head + surfaced error/warning lines + tail, with an elision
- * marker naming how many lines went and how to recover them. A result with too
- * few (very long) lines to slice falls back to char-based middle-out truncation.
- * Always lossy → the hook stashes the original for unfold.
+ * marker naming how to recover them. Too few (very long) lines to slice falls
+ * back to char-based middle-out truncation. Always lossy.
  */
 export const oversizedDump: Transform = {
   name: "oversized-dump",

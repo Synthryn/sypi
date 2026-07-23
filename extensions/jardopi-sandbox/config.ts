@@ -28,7 +28,6 @@ export type SandboxMode = "off" | "shadow" | "enforce";
 /** The human-escalation axis. `never` never prompts (overnight-safe default). */
 export type ApprovalPolicy = "never" | "on-request" | "untrusted";
 
-/** Fully-resolved sandbox tunables (every field defaulted). */
 export interface SandboxConfig {
   mode: SandboxMode;
   approval: ApprovalPolicy;
@@ -75,10 +74,9 @@ type RawSandbox = {
 };
 
 /**
- * When a profile opts in (`sandbox` present) but leaves `mode` unset, default to
- * `shadow`: turning the sandbox ON must never silently start blocking — observe
- * first, enforce only on an explicit `mode:"enforce"`. `approval` defaults to
- * `never` so a long unattended run is never gated by a prompt.
+ * When `mode` is unset, default to `shadow`: turning the sandbox on must
+ * never silently start blocking. `approval` defaults to `never` so a long
+ * unattended run is never gated by a prompt.
  */
 export function resolveConfig(raw: RawSandbox): SandboxResolution {
   const mode = raw.mode ?? "shadow";
@@ -106,10 +104,9 @@ const SHADOW_FALLBACK: SandboxConfig = {
 };
 
 /**
- * Read the active profile's `sandbox` config. An absent field is the opt-in gate
- * (`off`); a present-but-malformed field is `invalid` — surfaced (not silently
- * disarmed) and failed CLOSED to a `shadow` fallback, so a security control the
- * user thinks is on degrades to observe-only rather than vanishing quietly.
+ * Read the active profile's `sandbox` config. Absent means the opt-in gate
+ * (`off`); malformed fails CLOSED to a `shadow` fallback, so a security
+ * control the user thinks is on degrades to observe-only, never vanishes.
  */
 export function readSandboxConfig(cwd?: string): SandboxResolution {
   const profile = readProfile(activeProfile(cwd));

@@ -51,7 +51,7 @@ import {
   type PermissionRule,
   type StyledText,
 } from "../../core/index.ts";
-// Heavy tui component — type-only in the barrel (T-357); values deep-imported.
+// Heavy tui component: type-only in the barrel; values deep-imported.
 import { table, type TableColumn } from "../../core/tui/table.ts";
 import { isSecretFile } from "../../core/secrets.ts";
 import {
@@ -88,10 +88,8 @@ function isReadOnlyTool(tool: string): boolean {
 }
 
 /**
- * The live reply channel, present only inside a subagent child whose parent set
- * up a reply dir. `undefined` in a normal session, a plain headless
- * `pi -p`, or a subagent with no reply dir — with no channel and no UI there is
- * no human to answer, so an ask fails closed (deny).
+ * `undefined` in a normal session, plain headless `pi -p`, or a subagent with
+ * no reply dir: with no channel and no UI, an ask fails closed (deny).
  */
 function autoChannel(): ReplyChannel | undefined {
   if (process.env["JARDOPI_SUBAGENT_CHANNEL"] !== "1") return undefined;
@@ -125,7 +123,6 @@ export function queryFromToolCall(
   return query;
 }
 
-/** Which ruleset is active for this cwd. */
 function activeRuleset(cwd: string): string {
   return rulesetFor(readProfile(activeProfile(cwd)));
 }
@@ -142,10 +139,8 @@ export interface CommandDecision {
 }
 
 /**
- * Decide a bash command against the ruleset *semantically*: every normalized
- * segment (chain parts, unwrapped `bash -c` bodies, substitutions) is
- * evaluated. Any deny hit — raw or per segment — is a hard deny; a chained
- * command is only allowed when every segment matches an allow rule.
+ * Any deny hit, raw or per segment, is a hard deny; a chained command is
+ * only allowed when every segment matches an allow rule.
  */
 export function decideCommand(
   rules: readonly PermissionRule[],
@@ -261,11 +256,8 @@ function mcpActionTokens(tool: string): string[] {
 }
 
 /**
- * The specific high-risk actions gated once a session is tainted: pushing to a
- * remote, any network-egress shell binary, and external-send MCP tools. Returns
- * a short human reason when the action is one of these, else `undefined`.
- * Chains and `bash -c "…"` wrappers are covered because `commands` is already
- * the normalized (flattened, unwrapped) command list.
+ * Chains and `bash -c "…"` wrappers are covered because `commands` is
+ * already the normalized (flattened, unwrapped) command list.
  */
 export function highRiskEgress(
   query: PermissionQuery,
@@ -314,11 +306,8 @@ export function quarantineReason(egress: string, source: string | undefined): st
 // ---------------------------------------------------------------------------
 
 /**
- * The global catastrophic floor: the FULL built-in guard set (empty config =
- * nothing disabled) over the normalized commands. Returns the model-facing block
- * reason when a disaster is present, else `undefined`. Shared by the `allow`
- * branch and the approval fast-path so both enforce the identical floor and can
- * never drift — auto-approve calls this before honoring any fast-path.
+ * Shared by the `allow` branch and the approval fast-path so both enforce
+ * the identical floor and can never drift.
  */
 function catastrophicFloorReason(commands: readonly SimpleCommand[]): string | undefined {
   const hits = runGuard(commands, {});
@@ -396,11 +385,9 @@ const GIT_SAFE_VERBS: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * Is every segment of a normalized command line a known-safe local command?
  * Fail-closed: a chain is safe only when EVERY segment's binary is on the
- * allowlist (git restricted to {@link GIT_SAFE_VERBS}); a runtime-produced
- * binary (`$(…)`) or any unrecognized binary makes the whole line unsafe → a
- * prompt. No segment ⇒ unsafe (nothing to vouch for).
+ * allowlist; a runtime-produced or unrecognized binary makes the whole line
+ * unsafe (a prompt).
  */
 function isSafeLocalCommand(commands: readonly SimpleCommand[]): boolean {
   const segments = commands.filter((cmd) => cmd.argv.length > 0);
@@ -418,18 +405,9 @@ function isSafeLocalCommand(commands: readonly SimpleCommand[]): boolean {
 }
 
 /**
- * May this `ask` be silently approved by the active posture / autoApprove globs?
- * Only the safe, ordinarily-approved majority qualifies:
- *   - an edit/write to a path INSIDE cwd — under `copilot`/`autopilot` any such
- *     path, under `suggest` only one matching a declared `autoApprove` glob;
- *   - under `autopilot` only, a local shell command whose every segment is on the
- *     {@link SAFE_LOCAL_COMMANDS} allowlist AND is not an egress form (fail-closed
- *     — egress/unknown binaries, and inline-eval `node -e`/`python -c`, prompt).
- * Returns `false` for every out-of-cwd path, every bash command below autopilot,
- * and every non-allowlisted command. It is NEVER consulted for a guard-flagged
- * ask (the caller gates on `hits.length === 0`), and the caller still runs the
- * catastrophic floor before honoring a `true` — so this can only widen approval
- * of the harmless majority, never lower the floor.
+ * NEVER consulted for a guard-flagged ask, and the caller still runs the
+ * catastrophic floor before honoring a `true`, so this can only widen
+ * approval of the harmless majority, never lower the floor.
  */
 function autoApproveAsk(
   cfg: ApprovalConfig,
@@ -494,11 +472,9 @@ interface PromptUi {
 }
 
 /**
- * Conservative interactivity probe (fail closed): a ctx may prompt ONLY when it
- * affirmatively carries a usable UI — `hasUI === true` AND a callable
- * `ui.select`. Anything less (missing flag, absent `ui` object, non-function
- * `select`) is treated as non-interactive, so an uncertain context collapses an
- * ask to deny instead of crashing into — or silently faking — a prompt.
+ * Fail closed: anything less than an affirmative, usable UI is treated as
+ * non-interactive, so an uncertain context collapses an ask to deny instead
+ * of crashing into (or silently faking) a prompt.
  */
 export function canPrompt(ctx: unknown): boolean {
   if (typeof ctx !== "object" || ctx === null) return false;
@@ -660,11 +636,8 @@ function oldSeedBody(name: string): string | undefined {
 }
 
 /**
- * One-time, no-clobber migration off the legacy seeds. Rewrites an untouched
- * old `personal`/`work` ruleset to its new seed and removes the retired role
- * rulesets and the stray `work.guard.json` — but ONLY when the file is still
- * byte-identical to a known old seed. Returns the notices for the caller to
- * surface.
+ * Rewrites an untouched old ruleset to its new seed, but ONLY when the file
+ * is still byte-identical to a known old seed.
  */
 function reconcileOldSeeds(): string[] {
   const notices: string[] = [];
@@ -757,23 +730,9 @@ export const PRIOR_SEED_HASHES: Readonly<Record<string, readonly string[]>> = {
 export const EDITED_SENTINEL = "edited";
 
 /**
- * Migrate off the legacy seeds, then seed the profile rulesets and keep the
- * unedited ones in sync with the bundle (content reconcile, mirroring the
- * roster sidecar). A per-file `.seed-hashes.json` records the sha256 of
- * the bundled body each file was seeded from:
- *   - file absent           → seed it, record the bundled hash.
- *   - file == recorded hash → untouched since we seeded it; if the bundle has
- *     since changed, adopt it and re-record. (A user edit makes the hash differ,
- *     so it is left alone — L3: a user edit always wins.)
- *   - recorded == the EDITED sentinel → a user-edited file; never touched again.
- *   - no sidecar entry (a pre-existing install predating the sidecar) → if the
- *     file matches the current bundle or a KNOWN prior bundled version it is
- *     provably unedited, so adopt the current bundle; otherwise we ASSUME the
- *     owner's custom rules and mark the file EDITED — it is never auto-overwritten
- *     on this or any future run (a user's custom rules are never clobbered
- *     by a bundle update; the escape hatch is an explicit /profile reset or
- *     deleting the file, which re-seeds fresh).
- * Idempotent and safe on every `session_start`. Returns migration notices to log.
+ * A per-file `.seed-hashes.json` sidecar tracks whether each ruleset is
+ * still the bundled seed; a hash mismatch means a user edit, which is left
+ * alone forever (L3: a user edit always wins). Idempotent, safe every `session_start`.
  */
 export function seedRulesets(): string[] {
   const notices = reconcileOldSeeds();
@@ -1071,10 +1030,10 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
     tainted = false;
     taintSource = undefined;
     persistTaint();
-    // Defer only the write-if-absent ruleset seeding a tick past first paint
-    // (T-355): it is idempotent and only needs to be present before the first
-    // permission check reads a ruleset, which cannot happen until the user acts
-    // a tick later. Timing moves; semantics unchanged.
+    // Defer the write-if-absent ruleset seeding a tick past first paint: it is
+    // idempotent and only needs to be present before the first permission
+    // check reads a ruleset, which cannot happen until the user acts a tick
+    // later. Timing moves; semantics unchanged.
     setTimeout(() => {
       const notices = seedRulesets();
       if (notices.length > 0) {
@@ -1209,12 +1168,7 @@ export function buildRulesetSwitchRows(names: readonly string[], current: string
   }));
 }
 
-/**
- * Wire a `SelectList` overlay (Convention A): `activeIndex` preselected,
- * `onSelect` resolves the chosen value, `onCancel` (Esc) resolves undefined.
- * `listTheme` is injected so tests can drive it without an initialized theme
- * (mirrors jardopi-profile's `createProfilePicker`).
- */
+/** `listTheme` is injected so tests can drive it without an initialized theme. */
 export function createPermissionsPicker(
   items: SelectItem[],
   activeIndex: number,
@@ -1277,11 +1231,8 @@ export function ruleColumns(rule: PermissionRule): {
 }
 
 /**
- * The visible rule window for a `count`-row list focused at `index`, centered on
- * the focus and clamped so the last page stays full — mirrors `SelectList`'s own
- * windowing so the board scrolls in step with keyboard nav. When the focus is on
- * an action row past the rules (`index >= count`), the window pins to the last
- * page of rules.
+ * Mirrors `SelectList`'s own windowing so the board scrolls in step with
+ * keyboard nav.
  */
 export function ruleWindow(
   index: number,
@@ -1298,14 +1249,9 @@ export function ruleWindow(
 }
 
 /**
- * The `/permissions` editor as a centered board: the ruleset laid out as
- * a real three-column table — effect · tool · match — far clearer than the old
- * cramped `allow bash command:git push` one-liners, with allow/deny colour-coded
- * and the focused rule accent-highlighted. A `SelectList` (rules + the two fixed
- * action rows) owns selection + keyboard nav; the table renders only the visible
- * window so a long ruleset scrolls. Enter resolves the focused row's value (rule
- * index / `__add__` / `__switch__`); Esc resolves undefined. Every paint routes
- * through the bound `fg` — never a bare `theme.fg`.
+ * A `SelectList` owns selection + keyboard nav; the table renders only the
+ * visible window so a long ruleset scrolls. Every paint routes through the
+ * bound `fg`, never a bare `theme.fg`.
  */
 export function createPermissionsBoard(
   rules: readonly PermissionRule[],
@@ -1384,12 +1330,7 @@ export function createPermissionsBoard(
   };
 }
 
-/**
- * Mount the permissions board centered and resolve the chosen row value.
- * `boundTheme(ctx.ui.theme).fg` is captured in the mount factory where the live
- * theme is available; `mountBoard` falls back to the anchored mount on a host
- * without overlay support.
- */
+/** `mountBoard` falls back to the anchored mount on a host without overlay support. */
 async function mountPermissionsBoard(
   ctx: ExtensionCommandContext,
   ruleset: string,
@@ -1414,13 +1355,6 @@ function notifyRuleset(c: CommandCtx, ruleset: string): void {
   c.ui.notify(body, "info");
 }
 
-/**
- * Interactive view/edit loop over one ruleset — a Convention-A board:
- * an anchored `SelectList` of rule rows plus the two fixed action rows. Enter
- * on a rule row drills into its edit sub-flow; the action rows run add/switch;
- * Esc (`chosen === undefined`) closes the board. Same control flow as the old
- * `ctx.ui.select` menu loop — only the picker mechanics changed.
- */
 async function editorLoop(ctx: ExtensionCommandContext, initial: string): Promise<void> {
   const c = ctx as unknown as CommandCtx;
   let ruleset = initial;
@@ -1503,7 +1437,7 @@ async function addRuleFlow(
 /**
  * Pick another ruleset file to view/edit; returns the chosen name (or current
  * on Esc). The active ruleset is marked in its row `label` (`name *`) via
- * `buildRulesetSwitchRows`, not the old ` (current)` string-suffix hack.
+ * `buildRulesetSwitchRows`.
  */
 async function switchRulesetFlow(c: CommandCtx, current: string): Promise<string> {
   const names = listRulesets();

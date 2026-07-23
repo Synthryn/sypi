@@ -5,17 +5,17 @@
  * MISTAKES: it pairs a failed tool call (`tool_result.isError`) with the fix that
  * followed and stores a terse lesson keyed by a hash of the failing command. On a
  * later session, when that exact command RECURS, one short hint is injected before
- * it runs — "this failed before; last time X worked". Reflexion, cheaply.
+ * it runs: "this failed before; last time X worked". Reflexion, cheaply.
  *
  * Standing cost is ~0: detection is deterministic (no LLM). The per-call work is a
  * string normalize + a sha256 + a Map push at `tool_result`, and a Map lookup at
  * `tool_call`. Pairing + persistence happen once, at a session boundary, alongside
  * the capture pass that already runs there. Lessons live in a single JSON file
- * under `~/.pi/agent/jardopi/memory/` (L3) — a distinct record type, so existing
+ * under `~/.pi/agent/jardopi/memory/` (L3), a distinct record type, so existing
  * vector facts are untouched.
  *
  * The store file is treated as untrusted: malformed/off-shape entries are dropped
- * on read, and every path is best-effort — failure memory must never break a tool
+ * on read, and every path is best-effort: failure memory must never break a tool
  * call or a boundary.
  */
 import { createHash } from "node:crypto";
@@ -26,7 +26,7 @@ import { dirname } from "node:path";
 export const MAX_LESSONS = 200;
 /** Max tool-call events buffered per session before the oldest are dropped. */
 export const MAX_EVENTS = 2000;
-/** Error text is trimmed to this many chars — a lesson is a hint, not a log. */
+/** Error text is trimmed to this many chars: a lesson is a hint, not a log. */
 export const ERROR_SNIPPET_MAX = 160;
 /** Marks an injected failure hint so it's recognizable in the transcript. */
 export const FAILURE_MARKER = "⟦jardopi-memory:failure⟧";
@@ -35,7 +35,7 @@ export const FAILURE_MARKER = "⟦jardopi-memory:failure⟧";
 export interface FailureEvent {
   /** The tool that ran (e.g. "bash"). */
   toolName: string;
-  /** Canonical command string — the hashed identity + the human-readable form. */
+  /** Canonical command string: the hashed identity + the human-readable form. */
   key: string;
   /** Hash of {@link key}; the store lookup key. */
   hash: string;
@@ -47,7 +47,7 @@ export interface FailureEvent {
   seq: number;
 }
 
-/** A failure paired with the fix that followed — the deterministic pairing output. */
+/** A failure paired with the fix that followed: the deterministic pairing output. */
 export interface PairedLesson {
   /** Hash of the failing command (the store key). */
   hash: string;
@@ -89,7 +89,7 @@ function stableStringify(value: unknown): string {
 }
 
 /**
- * The canonical command string for a tool call — the identity we hash and pair on.
+ * The canonical command string for a tool call: the identity we hash and pair on.
  * Bash keys on its `command` (the dominant failing surface); every other tool keys
  * on its whole input, serialized order-stably so argument order can't split a hash.
  */
@@ -101,7 +101,7 @@ export function commandKey(toolName: string, input: unknown): string {
   return `${toolName} ${normalizeWhitespace(stableStringify(input))}`;
 }
 
-/** Hash a command key to its store lookup key (truncated sha256 — ample, compact). */
+/** Hash a command key to its store lookup key (truncated sha256, ample, compact). */
 export function hashCommand(key: string): string {
   return createHash("sha256").update(key).digest("hex").slice(0, 32);
 }
@@ -120,12 +120,9 @@ export function errorSnippet(content: unknown): string {
 }
 
 /**
- * Pair failures with their fixes over an ordered event log. For each success, the
- * earliest still-open failure of the SAME tool whose command DIFFERS is treated as
- * fixed (a genuine correction); absent a differing one, the oldest open failure is
- * paired (a transient that succeeded on retry). Failures never followed by a fix
- * are returned as `unpaired`, so a boundary can re-seed them and still pair a fix
- * that lands after a compaction. Deterministic — no model, no I/O.
+ * For each success, pairs the earliest still-open failure of the same tool
+ * whose command differs (a genuine fix); absent one, the oldest open failure
+ * (a transient retry). Unfixed failures return as `unpaired` to re-seed later.
  */
 export function pairFailures(events: readonly FailureEvent[]): {
   lessons: PairedLesson[];
@@ -160,10 +157,8 @@ export function pairFailures(events: readonly FailureEvent[]): {
 }
 
 /**
- * Render the terse hint injected when a known-bad command recurs. The "worked
- * instead" clause is suppressed when the recorded fix is the failing command
- * itself — a same-command transient that succeeded on retry — since suggesting
- * the identical command reads as confusing noise.
+ * The "worked instead" clause is suppressed when the recorded fix equals the
+ * failing command itself, since suggesting the identical command is just noise.
  */
 export function formatFailureHint(lesson: FailureLesson): string {
   const cause = lesson.error === "" ? "" : ` (${lesson.error})`;
@@ -199,13 +194,13 @@ function readLessons(path: string): Map<string, FailureLesson> {
   try {
     raw = readFileSync(path, "utf8");
   } catch {
-    return map; // no file yet — a fresh store
+    return map; // no file yet, a fresh store
   }
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
   } catch {
-    return map; // corrupt file — start clean rather than throw
+    return map; // corrupt file, start clean rather than throw
   }
   if (typeof parsed !== "object" || parsed === null) return map;
   const lessons = (parsed as Record<string, unknown>)["lessons"];
@@ -234,7 +229,7 @@ function evict(map: Map<string, FailureLesson>, max: number): void {
 /**
  * The persisted failure-lesson store: a single JSON file, lazily loaded and cached
  * in memory so per-turn lookups are pure Map hits (no per-turn I/O). Recall is by
- * exact command hash within a namespace — no embeddings, no vector search.
+ * exact command hash within a namespace, no embeddings, no vector search.
  */
 export class FailureStore {
   private lessons: Map<string, FailureLesson> | undefined;
@@ -255,9 +250,8 @@ export class FailureStore {
   }
 
   /**
-   * Merge paired lessons for `namespace`, bumping the count (and refreshing the
-   * fix + error) on a repeat, then persist. Evicts once over {@link MAX_LESSONS}.
-   * A no-op when there is nothing to record, so a clean boundary writes nothing.
+   * Merge paired lessons for `namespace`, bumping the count on a repeat, then
+   * persist. No-op when there's nothing to record.
    */
   record(namespace: string, paired: readonly PairedLesson[], now: number): void {
     if (paired.length === 0) return;

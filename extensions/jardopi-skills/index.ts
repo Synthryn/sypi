@@ -148,13 +148,9 @@ function migratedTogglePath(): string {
 }
 
 /**
- * One-time, no-clobber migration off the legacy global skills.json: a
- * profile with no `skills` field yet, read while an un-reconciled legacy list
- * exists, has that list folded into its `skills` field and written back; the
- * legacy file is then renamed to `skills.json.migrated` so it is never
- * consulted again for ANY profile. A profile that already has a `skills`
- * field — migrated or hand-edited — is returned unchanged, so a later
- * hand-edit is never clobbered back from the (by then reconciled) legacy file.
+ * One-time, no-clobber migration off the legacy global skills.json: folds it
+ * into the profile's `skills` field on first read, then renames the legacy
+ * file so it's never consulted again — an already-migrated profile is untouched.
  */
 function migrateLegacyToggle(profile: Profile): Profile {
   if (profile.skills !== undefined) return profile;
@@ -170,10 +166,9 @@ function migrateLegacyToggle(profile: Profile): Profile {
 }
 
 /**
- * The effective per-skill gate: the ACTIVE profile's `skills`
- * field is the single source of truth, migrating the legacy global
- * skills.json disabled list into it on first read. Only when no profile file
- * exists at all does the legacy list still apply directly.
+ * The effective per-skill gate: the active profile's `skills` field is the
+ * source of truth, migrating the legacy global list into it on first read;
+ * with no profile file at all, the legacy list still applies directly.
  */
 function skillGate(cwd: string): ToggleGate {
   const profile = readProfile(activeProfile(cwd));
@@ -384,11 +379,9 @@ function actionForValue(value: string): SkillsAction {
 }
 
 /**
- * Wire a `SelectList` overlay component with a key-hint footer: preselects
- * `activeIndex`, resolves an action on Enter (toggle a skill, or open the
- * install/search flow), resolves `{ kind: "update" }` on `u` over a skill row,
- * and `undefined` on Esc. The caller re-renders a fresh picker after each action
- * to keep the board "open" — see `skillsToggleLoop`.
+ * Wire a `SelectList` overlay with a key-hint footer: resolves an action on
+ * Enter (toggle/install/search), `{ kind: "update" }` on `u`, or undefined on
+ * Esc. The caller re-renders a fresh picker after each action to keep the board open.
  */
 export function createSkillsPicker(
   items: SelectItem[],
@@ -448,11 +441,9 @@ function persistSkillToggle(cwd: string, name: string, enable: boolean): string 
 }
 
 /**
- * Reopen the board until Esc; every action (toggle a skill, or open the
- * install/search/update flow) is applied and persisted, then the rows are
- * rebuilt so the reopened board reflects the new state — the SelectList itself
- * closes on Enter, so this loop is what keeps the board "open" until the user
- * backs out. Returns whether anything changed (a reload is only needed then).
+ * Reopen the board until Esc; every action is applied and persisted, then the
+ * rows are rebuilt — the SelectList itself closes on Enter, so this loop is
+ * what keeps the board "open". Returns whether anything changed.
  */
 async function skillsToggleLoop(
   pi: ExtensionAPI,
@@ -509,12 +500,9 @@ async function skillsToggleLoop(
 // ── install / search / update flows ──────────────────────────────────
 
 /**
- * Resolve a source (local path or GitHub repo), discover the standard skills in
- * it, show the trust-gate preview, and — on confirm — copy them into the user
- * skills root (`~/.pi/agent/jardopi/skills/`), overwriting a same-named skill
- * (the update path). `only` narrows a multi-skill source to one skill (update).
- * Returns whether at least one skill was installed. Nothing from a skill is ever
- * executed; `git` runs against the URL, not against file contents.
+ * Resolve a source (local path or GitHub repo), discover skills in it, show
+ * the trust-gate preview, and on confirm copy into the user skills root
+ * (overwriting a same-named skill for update). Nothing from a skill executes.
  */
 async function installFromSource(
   pi: ExtensionAPI,

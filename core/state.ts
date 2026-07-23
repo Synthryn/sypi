@@ -1,38 +1,17 @@
 /**
- * jardopi-core/state — honest, crash-safe JSON state I/O.
- *
- * Two fragilities this retires, generalized from the last-known-good pattern in
- * `profile.ts`:
- *
- *  1. Silent self-heal on read. A file caught mid-write by another session or a
- *     worktree subagent parses as garbage; the old hand-rolled `catch → default`
- *     sites quietly reset to an empty/default value, so a live setting (active
- *     profile, armed queue, saved effort) vanished without a trace. `readJsonState`
- *     instead reuses the last value it read successfully in-process and — when the
- *     caller wires `onCorrupt` — surfaces exactly one notice. Never silent.
- *
- *  2. Clobbered writes. Two agents doing read-modify-write on the same per-profile
- *     file both read the old contents and the second write drops the first's
- *     change (lost update). `updateJsonState` runs the whole read-modify-write
- *     under a filesystem lock and writes via temp-file + rename, so a reader never
- *     sees a torn file and concurrent writers serialize.
- *
- * Dependency-free by design (L7): the lock is a `mkdir` (atomic create-or-fail
- * across processes), not `proper-lockfile`; the atomic write is temp + rename,
- * not `write-file-atomic`.
+ * jardopi-core/state — honest, crash-safe JSON state I/O. `readJsonState`
+ * reuses the last-known-good on a corrupt read instead of silently resetting;
+ * `updateJsonState` locks (`mkdir`, dependency-free) around read-modify-write.
  */
 import { lstatSync, mkdirSync, readFileSync, renameSync, rmdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import type { Static, TSchema } from "typebox";
 import { Check } from "typebox/value";
 
-/** Options controlling how a corrupt read is surfaced. */
 export interface ReadJsonStateOptions {
   /**
-   * Called at most once per corruption episode with a human-readable message —
-   * wire it to `ctx.ui.notify(msg, "warning")`. Omit it for regenerable caches,
-   * where a corrupt file is simply a miss and a re-fetch is the correct, silent
-   * recovery. The single-fire is reset once the file reads cleanly again.
+   * Called at most once per corruption episode; wire to `ctx.ui.notify`.
+   * Omit for regenerable caches, where a corrupt file is simply a miss.
    */
   onCorrupt?: (message: string) => void;
   /** Friendly name for the file in the notice (defaults to the path). */
@@ -40,10 +19,8 @@ export interface ReadJsonStateOptions {
 }
 
 /**
- * Last value successfully read (or written) for a path, kept in-process so a
- * transient corrupt read returns the live value rather than the default. Keyed
- * by absolute path, so a different `PI_CODING_AGENT_DIR` (e.g. between tests)
- * never leaks state across homes.
+ * Last value successfully read (or written) for a path, so a transient
+ * corrupt read returns the live value rather than the default.
  */
 const lastGood = new Map<string, unknown>();
 /** Paths already notified about, so a persistently-corrupt file nags only once. */
@@ -72,14 +49,9 @@ function surfaceCorrupt(
 }
 
 /**
- * Read and Typebox-validate a JSON state file. A genuinely absent file is a
- * first run and yields the default silently. A present-but-corrupt or
- * schema-invalid file reuses the last value read in-process (else the default)
- * and, when `onCorrupt` is wired, surfaces one notice instead of silently
- * resetting.
- *
- * Pass a concrete `fallback` for a state file with a sensible default; pass
- * `undefined` for a regenerable cache, where absent/corrupt is simply a miss.
+ * Read and Typebox-validate a JSON state file. Absent yields the default
+ * silently; corrupt/invalid reuses the last-known-good and, when `onCorrupt`
+ * is wired, surfaces one notice instead of silently resetting.
  */
 export function readJsonState<S extends TSchema>(
   path: string,
@@ -143,12 +115,9 @@ function sleepSync(ms: number): void {
 }
 
 /**
- * Run `body` while holding a `mkdir`-based lock on `path`. `mkdir` is atomic
- * create-or-fail across processes, so exactly one holder wins; others spin with
- * a short backoff. If a holder crashed and left a stale lock, the wait times out
- * and we proceed best-effort — the temp + rename write is still atomic, so the
- * worst case is a lost update in that rare window, never a torn file or a
- * permanent deadlock.
+ * Run `body` while holding a `mkdir`-based lock on `path` (atomic
+ * create-or-fail across processes). A stale lock from a crashed holder is
+ * reclaimed after `LOCK_TIMEOUT_MS`, never a permanent deadlock.
  */
 function withLock<T>(path: string, body: () => T): T {
   const lock = `${path}.lock`;
@@ -162,10 +131,8 @@ function withLock<T>(path: string, body: () => T): T {
       break;
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-      // Reclaim a stale lock (crashed holder) instead of spinning forever: a
-      // real read-modify-write body never holds longer than the timeout, so an
-      // older lock is dead. rename stays atomic, so a reclaim race only risks a
-      // lost update, never a torn file.
+      // Reclaim a stale lock instead of spinning forever — a real
+      // read-modify-write body never holds longer than the timeout.
       try {
         if (Date.now() - lstatSync(lock).mtimeMs > LOCK_TIMEOUT_MS) {
           rmdirSync(lock);
@@ -200,10 +167,8 @@ function writeAtomic(path: string, value: unknown): void {
 }
 
 /**
- * Replace a state file wholesale, atomically (temp + rename) under the lock, and
- * refresh the in-process last-known-good. Use when the caller already holds the
- * full next value; use `updateJsonState` when it must be derived from the
- * current contents.
+ * Replace a state file wholesale, atomically, under the lock. Use when the
+ * caller already holds the full next value; `updateJsonState` derives it.
  */
 export function writeJsonState(path: string, value: unknown): void {
   withLock(path, () => {
@@ -212,11 +177,8 @@ export function writeJsonState(path: string, value: unknown): void {
 }
 
 /**
- * Read-modify-write a state file with the whole cycle under the lock, so two
- * concurrent agents editing the same file can't lose each other's change. The
- * read re-validates from disk (last-known-good / `onCorrupt` semantics apply),
- * `mutate` derives the next value, and it is written atomically. Returns the
- * written value.
+ * Read-modify-write a state file with the whole cycle under the lock, so
+ * two concurrent agents editing the same file can't lose each other's change.
  */
 export function updateJsonState<S extends TSchema>(
   path: string,

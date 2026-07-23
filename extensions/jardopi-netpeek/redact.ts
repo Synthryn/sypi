@@ -1,29 +1,28 @@
 /**
- * jardopi-netpeek/redact — scrub captured traffic BEFORE it reaches model
+ * jardopi-netpeek/redact: scrub captured traffic BEFORE it reaches model
  * context. Network traffic carries the highest-value secrets on the machine
- * (session cookies, bearer tokens, API keys), so this is the security boundary
- * the ticket calls out: nothing here is optional.
+ * (session cookies, bearer tokens, API keys), so this is a security boundary:
+ * nothing here is optional.
  *
  * Two layers, defence in depth:
- *   1. Name-based stripping (this module) — headers and URL query params whose
+ *   1. Name-based stripping (this module): headers and URL query params whose
  *      NAME is credential-shaped (Cookie, Authorization, X-Api-Key, ?token=…)
  *      are replaced with a `[redacted]` marker. This is essential because a
  *      session cookie is often LOW entropy and its header name is not a
  *      `key=value` assignment, so a generic secret scanner misses it.
- *   2. Value-based masking — every remaining body / header value / URL runs
- *      through jardopi-core's `maskContent` (the same shape-preserving,
- *      deterministic masking the `jardopi-redact` extension is built on), which
- *      catches provider-prefixed tokens and JWTs embedded anywhere.
+ *   2. Value-based masking: every remaining body / header value / URL runs
+ *      through jardopi-core's `maskContent` (shape-preserving, deterministic),
+ *      which catches provider-prefixed tokens and JWTs embedded anywhere.
  *
  * When the `jardopi-redact` extension is also installed, its `tool_result`
  * hook re-scans this tool's output session-wide (its entropy + recurrence
- * passes) — a third, host-level layer. netpeek never imports it (L1): the two
+ * passes), a third, host-level layer. netpeek never imports it (L1): the two
  * share only jardopi-core's primitives.
  */
 import { maskContent } from "../../core/secrets.ts";
 import type { NetworkEntry } from "./capture.ts";
 
-/** Marker shown in place of a stripped credential — unmistakably synthetic. */
+/** Marker shown in place of a stripped credential, unmistakably synthetic. */
 export const REDACTED = "[redacted]";
 
 /** Header names (lower-cased) whose VALUE is always a credential. */
@@ -83,11 +82,9 @@ export function redactHeaders(headers: Record<string, string>): Record<string, s
 }
 
 /**
- * Redact a URL OR a bare path+query: sensitive-by-name query values become
- * `[redacted]`; the result is also swept for provider tokens. A relative input
- * (the `list` table's `path`) is parsed against a dummy base and re-emitted
- * without it, so `?token=…` is redacted there too. Truly unparseable input
- * falls back to the text sweep so nothing leaks through malformed input.
+ * A relative input is parsed against a dummy base and re-emitted without it.
+ * Truly unparseable input falls back to the text sweep so nothing leaks
+ * through malformed input.
  */
 export function redactUrl(url: string): string {
   let parsed: URL;
@@ -102,7 +99,7 @@ export function redactUrl(url: string): string {
       return redactBody(url);
     }
   }
-  // Collect names first, then set — mutating searchParams while iterating its
+  // Collect names first, then set: mutating searchParams while iterating its
   // live key view is fragile.
   const sensitive: string[] = [];
   parsed.searchParams.forEach((_value, name) => {
@@ -145,11 +142,9 @@ function shellQuote(value: string): string {
 }
 
 /**
- * Build a reproducible cURL for an entry. Credentials are redacted first (the
- * command stays STRUCTURALLY complete — method, URL, every header, body — with
- * only credential VALUES masked), because the model must never receive a live
- * cookie or bearer, even inside a runnable command. `Host` is dropped (cURL
- * derives it from the URL); CDP pseudo-headers (`:method`, …) are skipped.
+ * Credentials are redacted first, structurally complete but with only the
+ * values masked, because the model must never receive a live cookie or
+ * bearer, even inside a runnable command.
  */
 export function curlFor(entry: NetworkEntry): string {
   const safe = redactEntry(entry);

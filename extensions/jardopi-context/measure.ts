@@ -1,25 +1,14 @@
 /**
  * jardopi-context/measure — pure system-prompt carving.
  *
- * Splits the assembled system prompt into semantic items so every token in the
- * standing prompt is attributed to what put it there. Splitting keys off the
- * structural markers Pi's own `buildSystemPrompt()` emits deterministically
- * (verified against the host's `dist/core/system-prompt.js`, 0.80.x):
- *
- *   - context files  `<project_instructions path="…">…</project_instructions>`
- *     inside one `<project_context>…</project_context>` section
- *   - skills         the "The following skills provide specialized
- *     instructions" intro sentence through `</available_skills>`
- *   - footer         an optional `Current date: …` line plus the
- *     `Current working directory: <cwd>` line — anything AFTER the footer was
- *     appended by `before_agent_start` handlers (extension prompt additions)
- *
- * Every item's `tokens` is a plain chars/4 estimate of exactly the text it
- * owns — never rescaled to any external total. No pi API access, so
- * the whole module is unit-testable with hand-built prompts.
+ * Splits the assembled system prompt into semantic items by keying off the
+ * structural markers Pi's own `buildSystemPrompt()` emits (verified against the
+ * host's `dist/core/system-prompt.js`, 0.80.x) — so this breaks if Pi changes
+ * its prompt format. Every item's `tokens` is a plain chars/4 estimate of
+ * exactly the text it owns — never rescaled to any external total. No pi API
+ * access, so the whole module is unit-testable with hand-built prompts.
  */
 
-/** Chars-per-token estimate factor (the same chars/4 heuristic the host uses). */
 const CHARS_PER_TOKEN = 4;
 
 /** One model-visible skill before Pi adds its XML transport framing. */
@@ -89,16 +78,11 @@ interface Span {
   end: number;
 }
 
-/** chars/4 token estimate for a text slice. */
 export function textTokens(text: string): number {
   return Math.ceil(text.length / CHARS_PER_TOKEN);
 }
 
-/**
- * Carve the assembled system prompt into semantic items: base prompt, appended
- * prompt, context files, skills, per-tool contributions, and whatever
- * `before_agent_start` handlers appended after Pi's footer.
- */
+/** Carve the system prompt into semantic items; text after Pi's footer is attributed as extension additions. */
 export function carvePrompt(
   systemPrompt: string,
   options: PromptOptionsSlice,
@@ -268,7 +252,6 @@ function carveAppendPrompt(
   carved.push({ start, end: start + append.length });
 }
 
-/** Build one measured item with derived char/token sizes. */
 function promptItem(
   id: string,
   kind: PromptItemKind,
@@ -332,7 +315,6 @@ function findFooter(systemPrompt: string, cwd: string): Span | undefined {
   return { start, end: start + cwdLine.length };
 }
 
-/** Span of the first exact occurrence of `needle`, or undefined. */
 function findExact(haystack: string, needle: string): Span | undefined {
   const start = haystack.indexOf(needle);
   return start === -1 ? undefined : { start, end: start + needle.length };

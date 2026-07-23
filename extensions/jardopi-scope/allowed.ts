@@ -31,7 +31,6 @@ const TASK_FILE = /^[A-Za-z][A-Za-z0-9]*-\d+\.md$/;
 /** A path-shaped token: at least one `/`, allowing `*`/`**` glob segments. */
 const PATH_TOKEN = /(?:\.\/)?(?:[\w@.-]+\/)+[\w@.*-]+/g;
 
-/** The declared allowed paths plus the root they are relative to. */
 export interface AllowedScope {
   /** Repo/tasks root the allowed entries (and edit paths) are compared against. */
   root: string;
@@ -39,13 +38,11 @@ export interface AllowedScope {
   allowed: Set<string>;
 }
 
-/** Strip wrapping punctuation and a leading `./` from a raw path token. */
 function cleanToken(token: string): string {
   const trimmed = token.replace(/^[`'"([]+/, "").replace(/[`'".,;:)\]]+$/, "");
   return trimmed.startsWith("./") ? trimmed.slice(2) : trimmed;
 }
 
-/** Lift every path-shaped token out of a block of free text. */
 export function extractPathTokens(text: string): string[] {
   const out: string[] = [];
   for (const match of text.match(PATH_TOKEN) ?? []) {
@@ -60,7 +57,6 @@ interface GoalLike {
   criteria?: unknown;
 }
 
-/** The most recent active goal recorded in the session entries, if any. */
 function goalFromEntries(entries: readonly unknown[]): GoalLike | undefined {
   let found: GoalLike | undefined;
   for (const entry of entries) {
@@ -79,7 +75,6 @@ function goalFromEntries(entries: readonly unknown[]): GoalLike | undefined {
   return found;
 }
 
-/** Path tokens declared by the active goal's text + criteria. */
 function goalPaths(entries: readonly unknown[]): string[] {
   const goal = goalFromEntries(entries);
   if (goal === undefined) return [];
@@ -88,7 +83,6 @@ function goalPaths(entries: readonly unknown[]): string[] {
   return extractPathTokens(`${text}\n${criteria}`);
 }
 
-/** Read `tasksDir:` out of an `.ordna/config.yaml` (defaults to `tasks`). */
 function ordnaTasksDir(root: string): string {
   try {
     const yaml = readFileSync(join(root, ".ordna", "config.yaml"), "utf8");
@@ -100,7 +94,6 @@ function ordnaTasksDir(root: string): string {
   }
 }
 
-/** True when `dir` holds at least one task-shaped `.md` file with frontmatter. */
 function hasTaskFiles(dir: string): boolean {
   try {
     for (const name of readdirSync(dir)) {
@@ -126,7 +119,6 @@ function findTasksRoot(cwd: string): { root: string; tasksDir: string } | undefi
   }
 }
 
-/** The `status:` value from a task file's YAML frontmatter, lowercased. */
 function taskStatus(text: string): string | undefined {
   if (!text.startsWith("---\n")) return undefined;
   const end = text.indexOf("\n---\n", 3);
@@ -138,7 +130,6 @@ function taskStatus(text: string): string | undefined {
     .toLowerCase();
 }
 
-/** Path tokens declared by every doing-like task under `tasksDir`. */
 function activeTaskPaths(tasksDir: string): string[] {
   const out: string[] = [];
   let names: string[];

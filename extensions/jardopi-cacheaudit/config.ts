@@ -1,5 +1,5 @@
 /**
- * jardopi-cacheaudit/config — read the extension's one tunable off the profile.
+ * jardopi-cacheaudit/config: read the extension's one tunable off the profile.
  *
  * The knob lives under a `cacheaudit` key in the active profile JSON. Core's
  * `Profile` type does not declare that key, so it is read defensively: the

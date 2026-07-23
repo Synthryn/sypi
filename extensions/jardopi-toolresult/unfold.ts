@@ -1,10 +1,10 @@
 /**
- * jardopi-toolresult/unfold — the on-demand unfold store.
+ * jardopi-toolresult/unfold: the on-demand unfold store.
  *
  * Every lossy condenser is only safe because it is reversible: before a result
- * is shortened, its full original is stashed to GLOBAL jardopi state (via
- * `stateDir`, under `~/.pi/agent/jardopi/toolresult/` — L3-clean, NEVER the user
- * repo) keyed by a content hash. The shortened result carries that stub id in a
+ * is shortened, its full original is stashed to global jardopi state (via
+ * `stateDir`, under `~/.pi/agent/jardopi/toolresult/`, never the user repo)
+ * keyed by a content hash. The shortened result carries that stub id in a
  * marker, and the model reverses the condensation with the extension's single
  * `unfold` tool (`op:"retrieve"`). Persistence goes through `core/state`'s
  * crash-safe atomic writer, so a reader never sees a torn stash and a retrieval
@@ -16,7 +16,6 @@ import { join } from "node:path";
 import { Type } from "typebox";
 import { readJsonState, stateDir, writeJsonState } from "../../core/index.ts";
 
-/** A stashed original is stored as a single JSON string. */
 const STASH_SCHEMA = Type.String();
 
 /** Stashes are session-local; don't retain raw (secret-bearing) output forever. */
@@ -25,7 +24,7 @@ const PRUNE_THROTTLE_MS = 5 * 60 * 1000;
 let lastPruneMs = 0;
 
 /** Evict stash files older than the TTL. Throttled so a stash-heavy session
- * doesn't re-scan the dir on every write. Best-effort — errors are ignored. */
+ * doesn't re-scan the dir on every write. Best-effort: errors are ignored. */
 function pruneStashes(): void {
   const nowMs = Date.now();
   if (nowMs - lastPruneMs < PRUNE_THROTTLE_MS) return;
@@ -44,7 +43,7 @@ function pruneStashes(): void {
     try {
       if (statSync(path).mtimeMs < cutoff) unlinkSync(path);
     } catch {
-      // vanished / unreadable — skip
+      // vanished / unreadable, skip
     }
   }
 }
@@ -52,7 +51,6 @@ function pruneStashes(): void {
 /** A stub id is exactly 12 lowercase hex chars (first 48 bits of a sha256). */
 const STUB_ID = /^[0-9a-f]{12}$/;
 
-/** A stash: the id embedded in the marker and the on-disk path it lives at. */
 export interface Stash {
   readonly stubId: string;
   readonly path: string;
@@ -78,9 +76,8 @@ export function stashOriginal(original: string): Stash {
 
 /**
  * Fetch a stashed original by stub id, or `undefined` if none is stored (or the
- * id is malformed — the shape check also fences off any path traversal via a
- * crafted id). A present-but-corrupt stash reads back as `undefined` rather than
- * throwing, so a failed unfold degrades to an honest "not found".
+ * id is malformed, which also fences off path traversal via a crafted id). A
+ * corrupt stash reads back as `undefined` rather than throwing.
  */
 export function retrieveOriginal(stubId: string): string | undefined {
   if (!STUB_ID.test(stubId)) return undefined;
@@ -89,7 +86,7 @@ export function retrieveOriginal(stubId: string): string | undefined {
 
 /**
  * The one-line marker appended to a condensed result. It names what was dropped
- * and tells the model exactly how to get the full original back — either via the
+ * and tells the model exactly how to get the full original back, either via the
  * `unfold` tool or by re-running the command with a narrower range.
  */
 export function stubPointer(stubId: string, note: string): string {
@@ -102,8 +99,7 @@ export function stubPointer(stubId: string, note: string): string {
 
 /**
  * The marker for a condensed result whose full original was ALSO indexed for
- * retrieval. It advertises the search/get/export ops so the model queries
- * the overflow instead of restoring it wholesale. Still embeds the `retrieve`
+ * retrieval, advertising the search/get/export ops. Still embeds the `retrieve`
  * signature so {@link hasUnfoldMarker} recognizes it and the pass stays idempotent.
  */
 export function stubPointerIndexed(stubId: string, note: string, lineCount: number): string {
@@ -117,7 +113,6 @@ export function stubPointerIndexed(stubId: string, note: string, lineCount: numb
   );
 }
 
-/** A slice of a stashed original: the resolved (clamped) range, total lines, and text. */
 export interface LineSlice {
   readonly from: number;
   readonly to: number;
@@ -143,7 +138,7 @@ export function sliceLines(stubId: string, from: number, to: number): LineSlice 
 
 /**
  * Write the full stashed original to a plain file under the toolresult state dir
- * (never the user repo — L3) and return its absolute path, or undefined when no
+ * (never the user repo) and return its absolute path, or undefined when no
  * original is stored. The path is for offline `grep`/`rg` over the whole output.
  */
 export function exportOriginal(stubId: string): string | undefined {
@@ -156,17 +151,13 @@ export function exportOriginal(stubId: string): string | undefined {
   return path;
 }
 
-/** The distinctive signature `stubPointer` always embeds — the retrieve call. */
+/** The distinctive signature `stubPointer` always embeds: the retrieve call. */
 const UNFOLD_MARKER = /\bunfold\(op:"retrieve", id:"[0-9a-f]{12}"\)/;
 
 /**
  * Whether `text` already carries a jardopi unfold marker from a prior condensation.
  * The condense pass consults this to refuse re-condensing an already-condensed
- * result: doing so would stash a duplicate original and clobber the existing
- * marker's id when a later pass surfaces the block again. The stash is
- * content-addressed so the original is never lost, but the visible id must stay
- * stable, so a marked block is left exactly as-is. The signature is specific enough
- * that genuine tool output never trips it.
+ * result, since doing so would clobber the existing marker's stable id.
  */
 export function hasUnfoldMarker(text: string): boolean {
   return UNFOLD_MARKER.test(text);

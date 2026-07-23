@@ -1,5 +1,5 @@
 /**
- * jardopi-notify/platform — pure builders for native desktop-banner commands.
+ * jardopi-notify/platform: pure builders for native desktop-banner commands.
  *
  * Every function here is a pure transform from a {@link Notification} to the
  * argv the extension will later hand to `pi.exec` (argv array, NEVER a shell
@@ -7,8 +7,8 @@
  * shell is never involved. Dynamic text (the project name) is sanitized to a
  * single control-char-free line first, and the two paths that must embed text
  * inside a script string (macOS `osascript`, Windows PowerShell) escape it for
- * that specific quoting context. Notification copy is a short static summary —
- * a duration and the project dir name — never raw model output.
+ * that specific quoting context. Notification copy is a short static summary,
+ * a duration and the project dir name, never raw model output.
  */
 
 /** The platforms with a native banner path; anything else yields no candidates. */
@@ -32,11 +32,8 @@ export interface Notification {
 const SAFE_PANE = /^%?[A-Za-z0-9_-]{1,32}$/;
 
 /**
- * Collapse to a single line: drop control characters (incl. CR/LF, which would
- * otherwise inject headers or extra AppleScript lines), squeeze whitespace, and
- * clamp length. Applied to every dynamic component before it enters a command.
- * A codepoint scan (not a control-char regex) keeps the source free of literal
- * control bytes.
+ * Drops control characters (incl. CR/LF, which would otherwise inject
+ * headers or extra AppleScript lines) before a dynamic value enters a command.
  */
 export function sanitizeLine(text: string, max = 200): string {
   let out = "";
@@ -101,10 +98,8 @@ function powershellToastCommand(n: Notification): NotifyCommand {
 }
 
 /**
- * The ordered banner candidates for a platform. The caller tries each in turn
- * and stops at the first that spawns and exits zero, so a missing tool (e.g.
- * `terminal-notifier` not installed) degrades to the next without erroring the
- * turn. An unknown platform yields no candidates (silent, never a throw).
+ * The caller tries each candidate in turn and stops at the first that spawns
+ * and exits zero. An unknown platform yields no candidates, never a throw.
  */
 export function localNotifyCandidates(platform: string, n: Notification): NotifyCommand[] {
   switch (platform) {

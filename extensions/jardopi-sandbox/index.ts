@@ -58,23 +58,19 @@ interface SandboxCtx {
   };
 }
 
-/** True when the command carries the `YOLO ` bypass prefix. */
 export function isYolo(command: string): boolean {
   return YOLO_PREFIX.test(command);
 }
 
-/** Strip the `YOLO ` prefix, returning the raw command to run unsandboxed. */
 export function stripYolo(command: string): string {
   return command.replace(YOLO_PREFIX, "");
 }
 
-/** Append a bypass to the persistent log (`jardopi/logs/sandbox-bypass.log`). */
 export function logSandboxBypass(command: string): void {
   const path = join(stateDir("logs"), "sandbox-bypass.log");
   appendFileSync(path, `${new Date().toISOString()}\t${command.trim()}\n`);
 }
 
-/** A short list of flagged targets for a message (capped). */
 function targetList(intents: readonly WriteIntent[]): string {
   return intents
     .slice(0, 3)
@@ -82,12 +78,10 @@ function targetList(intents: readonly WriteIntent[]): string {
     .join(", ");
 }
 
-/** Whether an out-of-bounds command should escalate to a human prompt. */
 function wantsPrompt(config: SandboxConfig, flagged: boolean, hasUI: boolean): boolean {
   return flagged && hasUI && (config.approval === "on-request" || config.approval === "untrusted");
 }
 
-/** Report (report-only) that a command wants to write outside the boundary. */
 function reportShadow(pi: ExtensionAPI, c: SandboxCtx, intents: readonly WriteIntent[]): void {
   pi.appendEntry(SANDBOX_ENTRY, {
     mode: "shadow",
@@ -193,7 +187,6 @@ export function registerSandbox(pi: ExtensionAPI, options?: SandboxOptions): voi
   });
 }
 
-/** Model-facing text for a shadow-mode human block. */
 function shadowBlockReason(intents: readonly WriteIntent[]): string {
   return (
     `Blocked by the user: this command writes outside the sandbox workspace boundary (${targetList(intents)}).` +
@@ -201,7 +194,6 @@ function shadowBlockReason(intents: readonly WriteIntent[]): string {
   );
 }
 
-/** Model-facing text for an enforce-mode human block. */
 function enforceBlockReason(intents: readonly WriteIntent[]): string {
   return (
     `Blocked by jardopi-sandbox (enforce): this command writes outside the sandbox workspace boundary` +

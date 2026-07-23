@@ -36,12 +36,10 @@ import {
 /** Just the notify surface the fallback notice needs (a full ctx satisfies it). */
 type Notifier = Pick<ExtensionContext, "ui">;
 
-/** Escape a user-supplied bypass keyword for safe use inside a RegExp. */
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-/** True when `path` exists and is executable. */
 function isExecutable(path: string): boolean {
   try {
     accessSync(path, constants.X_OK);
@@ -73,7 +71,6 @@ let cachedBinary: string | undefined;
 let cachedAvailable = false;
 let notifiedMissing = false;
 
-/** Cached rtk-presence check; re-probes only when `binary` changes. */
 function rtkAvailable(binary: string): boolean {
   if (binary !== cachedBinary) {
     cachedBinary = binary;
@@ -83,10 +80,9 @@ function rtkAvailable(binary: string): boolean {
 }
 
 /**
- * Force the probe cache to "rtk absent" for `binary` without re-probing. Called
- * when a wrapped command fails at exec time because rtk was deleted after the
- * init probe, so every later command (this hook and the tool_call rewrite) runs
- * raw for the rest of the session.
+ * Force the probe cache to "rtk absent" without re-probing, for when a
+ * wrapped command fails at exec time because rtk was deleted after the
+ * init probe — every later command then runs raw for the rest of the session.
  */
 function markRtkMissing(binary: string): void {
   cachedBinary = binary;
@@ -120,7 +116,6 @@ interface ResolvedRtk {
   prefix: RegExp;
 }
 
-/** Resolve the active profile's rtk binary and bypass prefix (code defaults otherwise). */
 function resolveRtk(): ResolvedRtk {
   const rtk = readProfile(activeProfile())?.rtk;
   const prefix =
@@ -133,13 +128,8 @@ function resolveRtk(): ResolvedRtk {
 
 /**
  * Wrap a command through rtk, honoring a profile's custom bypass prefix.
- *
- * `wrapBash` still hardcodes the built-in `NORTK ` bypass in its own
- * short-circuit, so once a profile sets a different prefix, a command that
- * merely starts with the stale `NORTK ` word is no longer an escape hatch and
- * would be run raw (and unlogged) instead of proxied. When only that stale
- * check would fire, re-decide from the de-prefixed command (so pipelines still
- * stay raw) and wrap the original.
+ * `wrapBash` still hardcodes the built-in `NORTK ` bypass, so once a profile
+ * overrides the prefix, a stale `NORTK `-only match needs re-deciding from the de-prefixed command.
  */
 function wrapThroughRtk(command: string, binary: string, prefix: RegExp): string {
   const wrapped = wrapBash(command, binary);
@@ -151,10 +141,9 @@ function wrapThroughRtk(command: string, binary: string, prefix: RegExp): string
 }
 
 /**
- * The L5 transform for one command: the (possibly profile-overridden) bypass
- * prefix is logged and stripped to run raw; everything else is wrapped through
- * the (possibly profile-overridden) rtk binary. When rtk is not installed, the
- * command runs raw (unwrapped) and `ctx` — when given — gets a one-time notice.
+ * The L5 transform for one command: a bypass prefix is logged and stripped
+ * to run raw; everything else wraps through rtk. If rtk is not installed,
+ * the command runs raw and `ctx` gets a one-time notice.
  */
 export function transformCommand(command: string, ctx?: Notifier): string {
   const { binary, prefix } = resolveRtk();
@@ -178,16 +167,14 @@ const CMD_NOT_FOUND = 127;
 /** Cap on the leading output scanned for a missing-binary signal. */
 const CAPTURE_LIMIT = 4096;
 
-/** True when `err` is a spawn ENOENT (binary not on PATH). */
 function isEnoent(err: unknown): boolean {
   return typeof err === "object" && err !== null && (err as { code?: unknown }).code === "ENOENT";
 }
 
 /**
- * True when `output` is a shell "command not found" naming `binary` as the
- * missing command. Anchored to `binary` as the subject so an inner command that
- * rtk itself fails to find (rtk present, child absent) is not mistaken for rtk
- * being gone.
+ * True when `output` is a shell "command not found" naming `binary`.
+ * Anchored to `binary` as the subject so an inner command rtk itself
+ * fails to find isn't mistaken for rtk being gone.
  */
 function isMissingBinaryOutput(output: string, binary: string): boolean {
   const b = escapeRegExp(binary);
@@ -199,15 +186,9 @@ function isMissingBinaryOutput(output: string, binary: string): boolean {
 }
 
 /**
- * Execute one user_bash command through rtk with a mid-session fallback.
- *
- * While rtk is cached present the command is wrapped (the fast path). If rtk was
- * deleted after the init probe, the wrapped command fails with "command not
- * found"; this catches that — a thrown ENOENT, or exit 127 whose output names
- * the binary — flips the cache to absent, warns once, and re-execs the RAW
- * command so it still runs. Commands that were not rtk-wrapped (a bypass, a
- * compound construct, or rtk already known absent) run straight through with no
- * extra exec.
+ * Execute one user_bash command through rtk with a mid-session fallback:
+ * if rtk was deleted after the init probe, catch the resulting "command
+ * not found", flip the cache to absent, warn once, and re-exec raw.
  */
 export async function execWithRtkFallback(
   local: BashOps,

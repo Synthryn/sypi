@@ -106,9 +106,8 @@ export function ruleLoadDirs(cwd: string): string[] {
 
 /**
  * Load every `*.json` rule file across `dirs` in order; later dirs win on `id`.
- * Each file is a JSON array of rules; each element is Typebox-gated. A parse
- * error, a non-array file, or an invalid element becomes a diagnostic — the
- * load itself never throws and always yields the valid rules.
+ * Each element is Typebox-gated; a parse error, non-array file, or invalid
+ * element becomes a diagnostic — the load itself never throws.
  */
 export function loadRulesFromDirs(dirs: readonly string[]): LoadedRules {
   const byId = new Map<string, Rule>();

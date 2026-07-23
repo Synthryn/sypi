@@ -1,12 +1,12 @@
 /**
- * jardopi-xai-oauth — Grok subscription OAuth.
+ * jardopi-xai-oauth: Grok subscription OAuth.
  *
  * Pi's `xai` provider is API-key only. This adds an RFC-8628 device-code login
  * (built on core/oauth-device) so Grok runs on the subscription instead of an
  * API key. Endpoints are host-pinned to `*.x.ai`; the client id comes from
  * `profile.providers.xai.clientId` (default `grok-cli`), with the legacy
  * `XAI_OAUTH_CLIENT_ID` env as an override. Identity is `grok-cli/*` if a UA is
- * needed — never `jardopi` (L6). Prints the code + URL through the /login
+ * needed, never `jardopi`. Prints the code + URL through the /login
  * callbacks so it works over SSH/headless. Secrets (the OAuth tokens) live in
  * Pi's auth store, never the profile.
  */
@@ -85,7 +85,6 @@ function toCredentials(tokens: OAuthTokens): OAuthCredentialsLike {
   return creds;
 }
 
-/** Build the provider OAuth config (login/refresh/getApiKey). Deps injectable. */
 export function buildXaiOAuth(deps: OAuthDeps): {
   name: string;
   login: (callbacks: LoginCallbacks) => Promise<OAuthCredentialsLike>;

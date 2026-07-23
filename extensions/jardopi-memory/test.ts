@@ -1432,7 +1432,7 @@ describe("jardopi-memory dream — dreamConsolidate", () => {
     expect(opList(deps, "/repo/app", 10)).toHaveLength(3);
   });
 
-  it("scans facts before the cheap-LLM sees them — a poisoned fact shows as [BLOCKED] (T-334)", async () => {
+  it("scans facts before the cheap-LLM sees them: a poisoned fact shows as [BLOCKED]", async () => {
     const deps = memDeps();
     await opAdd(
       deps,

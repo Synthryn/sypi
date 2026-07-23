@@ -1,9 +1,6 @@
 /**
- * jardopi-core/rtk — helpers for the forced rtk proxy (L5).
- *
- * `wrapBash` rewrites a bash command through `rtk`; `NORTK ` prefix is the
- * explicit, logged escape hatch. Commands with shell-control operators are
- * left raw (rtk proxies single commands, not shell pipelines).
+ * jardopi-core/rtk — helpers for the forced rtk proxy (L5). `wrapBash`
+ * rewrites a command through `rtk`; `NORTK ` is the logged escape hatch.
  */
 import { appendFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
@@ -13,12 +10,10 @@ import { jardopiHome } from "./paths.ts";
 export const BYPASS_PREFIX = /^\s*NORTK\s+/;
 const SHELL_CONTROL = /[|&;<>`]|\$\(|^\s*(?:cd|source|\.|export|for|while|if)\s/;
 
-/** True when the command carries the (possibly custom) bypass prefix. */
 export function isBypass(command: string, prefix: RegExp = BYPASS_PREFIX): boolean {
   return prefix.test(command);
 }
 
-/** Remove the bypass prefix, returning the raw command. */
 export function stripBypass(command: string, prefix: RegExp = BYPASS_PREFIX): string {
   return command.replace(prefix, "");
 }
@@ -37,7 +32,6 @@ export function wrapBash(command: string, binary: string = "rtk"): string {
   return `${binary} ${trimmed}`;
 }
 
-/** Append a bypass to the persistent log (`jardopi/logs/rtk-bypass.log`). */
 export function logBypass(command: string): void {
   const dir = join(jardopiHome(), "logs");
   mkdirSync(dir, { recursive: true });

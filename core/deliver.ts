@@ -1,17 +1,7 @@
 /**
- * jardopi-core/deliver — fail-closed user-message delivery.
- *
- * `pi.sendUserMessage` is fire-and-forget. While the agent is streaming the host
- * QUEUES the message, but a drop is silent — an injected turn can vanish with no
- * signal. This wraps the call with a bounded confirm-poll on
- * `ctx.hasPendingMessages()` so a non-accept is observed and surfaced instead of
- * lost. When the agent is idle the message starts a turn synchronously (nothing
- * is ever "pending"), so we deliver and return without polling.
- *
- * Shared primitive (the ticket's "shared jardopi-core helper if both call sites
- * converge"): `jardopi-queue` is the first real consumer; any extension
- * that injects a turn via `sendUserMessage` should route through here so delivery
- * stays fail-closed.
+ * jardopi-core/deliver — fail-closed wrapper over `pi.sendUserMessage`.
+ * While streaming, the host queues silently on drop; this confirm-polls
+ * `ctx.hasPendingMessages()` so a non-accept is observed instead of lost.
  */
 
 /** How a queued (streaming) message is scheduled by the host. */
@@ -22,7 +12,6 @@ export interface DeliverPi {
   sendUserMessage(content: string, options?: { deliverAs?: DeliverAs }): void;
 }
 
-/** The slice of the extension context this helper needs. */
 export interface DeliverCtx {
   isIdle(): boolean;
   hasPendingMessages(): boolean;
@@ -93,10 +82,8 @@ export async function deliverUserMessage(
 }
 
 /**
- * Deliver a FIFO batch fail-closed. Each message is confirmed before the next is
- * sent; on the first non-accept the failing message and every message after it
- * are re-prepended into the `remaining` list of the thrown `MessageDeliveryError`
- * so the caller can requeue them — nothing is silently dropped.
+ * Deliver a FIFO batch fail-closed. On the first non-accept, that message and
+ * every message after it land in the thrown error's `remaining` for requeue.
  */
 export async function deliverBatch(
   pi: DeliverPi,

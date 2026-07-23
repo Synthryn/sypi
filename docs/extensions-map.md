@@ -124,7 +124,7 @@ the shared core UI kit; a local reimplementation of any kit surface is banned (L
 the kit lives in core, an extension imports only core). The kit has three surfaces:
 
 - **Card - `core/card.ts`.** `frameCard(header, body, hint, width, fg)` is the one
-  bordered surface for a settled tool call: an omp-style rounded frame whose every
+  bordered surface for a settled tool call: a rounded frame whose every
   line is built to exactly `width` columns (header truncates, hint drops - a border
   can never wrap). The collapsed card is header + footer only, plus a failure's
   first error line; the full payload sits behind ctrl+o with the standard
@@ -155,7 +155,7 @@ contract beyond looking uniform: plain-language wording, a visible key legend on
 every interactive surface, no blank empty states, one legend/confirm/notify
 format, defined narrow-width behavior, and keyboard-first input. That contract -
 the rules a reviewer checks a UI-carrying diff against, plus a PR checklist - is
-[`docs/ux-doctrine.md`](./ux-doctrine.md); the kit and TUI layer (`core/tui/`)
+[`AGENTS.md`](../AGENTS.md) §UX contract; the kit and TUI layer (`core/tui/`)
 implement it, this section is where they plug in.
 
 Migrated exemplars: jardopi-mysql (card) and jardopi-tasks (picker + board

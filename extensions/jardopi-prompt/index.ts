@@ -15,18 +15,13 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { CAVEMAN_ULTRA, dumpPrompt } from "../../core/index.ts";
 
 /**
- * Prompt-fragment token budget & gating decision. Per fragment:
+ * Prompt fragments, layered per turn:
  *
  *   BASE_PROMPT     unconditional — identity/discipline shapes every model.
  *   CAVEMAN_ULTRA   unconditional — L4, forced style, never a toggle.
  *   PRESETS         model-gated — one small block, matched by model-id regex.
  *
- * Slimming = header micro-opt (`## ` -> `# `, one char/token saved per header)
- * plus pure-fat word trims. Body wording is already caveman-terse, so meaning is
- * held constant — this text governs ALL agent behavior, so trims stay
- * conservative. before/after chars are recorded in the commit body.
- *
- * Base prompt; the tool-reference section is omitted — the tool set is minimal.
+ * This text governs ALL agent behavior, so wording stays conservative and terse.
  */
 const BASE_PROMPT = `# jardopi base
 
@@ -52,7 +47,6 @@ Never write agent/tool state into the user's repo. Confirm irreversible/outward 
 
 ${CAVEMAN_ULTRA}`;
 
-/** Per-model-family presets layered over the base. */
 const PRESETS: Array<{ match: RegExp; preset: string }> = [
   {
     match: /opus|sonnet|claude/i,
@@ -82,10 +76,8 @@ export function presetFor(modelId: string): string | undefined {
 // injection order (AGENTS.md first); missing ones are skipped, never an error.
 const RULES_FILENAMES = ["AGENTS.md", "CLAUDE.md", "GEMINI.md", "CODEX.md"];
 const RULES_SUBPATHS = [join(".cursor", "rules"), join(".claude", "rules")];
-/** Extensions of individual rule files inside a rules directory (`.cursor/rules/…`). */
 const RULES_DIR_EXTS = new Set([".md", ".mdc"]);
 
-/** The `*.md` / `*.mdc` rule files inside a rules directory, sorted; [] if unreadable. */
 function readRulesDir(dir: string): string[] {
   let names: string[];
   try {
@@ -101,10 +93,8 @@ function readRulesDir(dir: string): string[] {
 
 /**
  * Collect rules files from cwd up to filesystem root, nearest last. A rules
- * subpath that resolves to a directory (e.g. `.cursor/rules/`, the common real
- * layout) expands to the sorted `*.md` / `*.mdc` files inside it; a plain file
- * is taken as-is. Directories used to be `readFileSync`'d straight, hitting
- * EISDIR that the caller swallowed — so directory rule sets injected nothing.
+ * subpath that resolves to a directory (e.g. `.cursor/rules/`) expands to the
+ * sorted `*.md`/`*.mdc` files inside it, since reading it directly hits EISDIR.
  */
 export function collectRulesFiles(cwd: string): string[] {
   const found: string[] = [];

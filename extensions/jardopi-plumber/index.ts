@@ -2,23 +2,12 @@
  * jardopi-plumber — query a huge JSON/CSV/tool-response as SQL, get back only
  * the rows you asked for.
  *
- * The problem: an API response Jarod works with is 20k lines of heavily nested
- * JSON. Dumping it into context to read three fields is a token bonfire. This
- * tool ingests the blob ONCE into an in-memory relational view cached under
- * `~/.pi` (L3, never the repo, never context), then runs a small deterministic
- * SQL subset over it and returns the compact result set. The source never
- * enters context — only the queried rows do. That is the entire saving.
- *
- * ONE tool (L2), behaviors behind `op:`:
- *   load   — ingest a file (token-optimal: the blob stays on disk) or inline
- *            `data`, JSON or CSV, and make it the current table.
- *   schema — list the current table's columns + row count, so the model knows
- *            what to query without ever seeing the data.
- *   query  — run a SELECT and return only the matching rows.
- *
- * Dependency-free (L7): the parser and engine are hand-rolled; there is no
- * sql.js/duckdb/sqlite. Zero LLM in the query path — pure, deterministic,
- * bounded (see LIMITS) for the 8GB Mac Mini ceiling.
+ * Ingests a blob ONCE into an in-memory relational view cached under `~/.pi`
+ * (L3, never the repo, never context), then runs a small deterministic SQL
+ * subset over it and returns the compact result set — the source never enters
+ * context, only the queried rows do. One tool (L2), behaviors behind `op:`.
+ * Dependency-free (L7): the parser and engine are hand-rolled, bounded (see
+ * LIMITS) for an 8GB-RAM ceiling.
  */
 import { readFileSync, statSync } from "node:fs";
 import { basename } from "node:path";
@@ -46,7 +35,6 @@ function fail(message: string): ToolResult {
   return { content: [{ type: "text", text: message }], details: undefined, isError: true };
 }
 
-/** Read a source blob, refusing anything past the input ceiling before load. */
 function readSource(params: { path?: string; data?: string }): { text: string; source: string } {
   const path = params.path?.trim();
   const hasData = params.data !== undefined;
@@ -98,7 +86,6 @@ function schemaView(table: Table): unknown {
   };
 }
 
-/** Register the plumber tool. */
 export function registerPlumber(pi: ExtensionAPI): void {
   pi.registerTool({
     name: "plumber",
@@ -170,7 +157,6 @@ export function registerPlumber(pi: ExtensionAPI): void {
           return Promise.resolve(ok(schemaView(requireCurrent())));
         }
 
-        // op === "query"
         const sql = params.sql?.trim();
         if (sql === undefined || sql === "") return Promise.resolve(fail("op:'query' needs `sql`"));
         const table = requireCurrent();

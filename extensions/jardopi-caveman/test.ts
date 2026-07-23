@@ -1,8 +1,3 @@
-/**
- * jardopi-caveman tests — the pure compressor (word-drop, code-span/identifier
- * preservation, determinism) and the `message_end` wiring (assistant-only,
- * default-off toggle, toolCall/thinking/signed-text passthrough).
- */
 import { describe, expect, it } from "vitest";
 import { createHarness } from "../../test/harness.ts";
 import { type Profile, writeProfile } from "../../core/index.ts";
@@ -14,7 +9,6 @@ import {
   compressText,
 } from "./compress.ts";
 
-/** Turn the caveman output toggle on for the active (personal) profile. */
 function enableOutput(): void {
   const profile: Profile & CavemanProfileView = { name: "personal", caveman: { output: true } };
   writeProfile(profile);
@@ -72,7 +66,7 @@ describe("compressText", () => {
 
   it("keeps a hyphen-joined token whose leading segment is a droppable word", () => {
     // "the"/"an" would each drop bare, but here they are segments of a hyphenated
-    // token — dropping one would chew "the-thing"/"an-example" into "-thing"/"-example".
+    // token; dropping one would chew "the-thing"/"an-example" into "-thing"/"-example".
     expect(compressText("the the-thing and an-example survive")).toBe(
       "the-thing and an-example survive",
     );
@@ -128,7 +122,7 @@ describe("compressAssistantContent", () => {
       thinking,
     ]);
     expect(result).toEqual([{ type: "text", text: "read file" }, toolCall, thinking]);
-    // Non-text parts are passed through by reference — never rebuilt or edited.
+    // Non-text parts are passed through by reference, never rebuilt or edited.
     expect(result?.[1]).toBe(toolCall);
     expect(result?.[2]).toBe(thinking);
   });

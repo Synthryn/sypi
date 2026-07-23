@@ -1,28 +1,12 @@
 /**
- * jardopi-toolresult/condensers — the per-tool prune rules.
- *
- * Concrete, deterministic condensers for the noisiest tools, each registered into
- * the registry as one more `Transform` — so a new noisy tool plugs in by
- * adding a rule here, never by touching the single tool_result hook.
- *
- *   - `mcpTrim`      — verbose MCP JSON → its signal-bearing fields: envelope/
- *     protocol-noise keys dropped, oversized string leaves and long arrays capped.
- *     Non-JSON MCP text (directory listings, rendered trees) collapses to head +
- *     tail with the middle elided — generic coverage for any MCP tool, so a big
- *     plain-text listing can't slip below the oversized-dump threshold uncondensed.
- *     The real payoff given the standing MCP surface. Lossy → unfold restores it.
- *   - `mysqlCondense`— a big `mysql` result set → `fields` + `rowCount` + the first
- *     rows, the rest elided with a count. Lossy.
- *   - `swaggerCondense` — an OpenAPI spec dump → a compact `METHOD /path — summary`
- *     endpoint list (schemas/examples dropped); non-spec JSON → the generic prune.
- *   - `webCondense`  — fetched web/article text → whitespace-normalized (collapsed
- *     blank-line runs, trailing space stripped). Lossless: no stash needed, and it
- *     composes with the oversized-dump fallback for a genuinely huge page.
+ * jardopi-toolresult/condensers: the per-tool prune rules, each registered into
+ * the registry as one more `Transform`, so a new noisy tool plugs in by adding a
+ * rule here, never by touching the single tool_result hook.
  *
  * The mysql/swagger/web rules match their EXACT first-party tool names. A DB, API,
  * or page reached through an MCP server (`mcp__server__tool`) is deliberately left
- * to `mcpTrim` above — such a result is generic MCP JSON, `mcpTrim` runs first and
- * caps its oversized leaves/arrays, so broadening the exact-name rules to MCP names
+ * to `mcpTrim`: such a result is generic MCP JSON, `mcpTrim` runs first and caps
+ * its oversized leaves/arrays, so broadening the exact-name rules to MCP names
  * would only double-handle what is already condensed. A design boundary, not a gap.
  *
  * All rules are pure string→string (the hook owns stashing), and each declines
@@ -35,15 +19,12 @@ import type { Transform, TransformResult, TransformState } from "./registry.ts";
 const CONDENSER_MIN_TOKENS = 400;
 /** Web output is chattier; only normalize once it's genuinely large. */
 const WEB_MIN_TOKENS = 800;
-/** mysql rows kept before eliding the tail. */
 const MYSQL_KEEP_ROWS = 20;
 
-/** Whether `name` is an MCP-namespaced tool (`mcp__server__tool`, `mcp-…`). */
 function isMcpTool(name: string): boolean {
   return /^mcp[_-]/i.test(name);
 }
 
-/** Cheap gate: does `text` look like a JSON object/array (first non-space is {/[)? */
 function looksJson(text: string): boolean {
   const head = text.trimStart()[0];
   return head === "{" || head === "[";
@@ -74,9 +55,8 @@ interface PruneResult {
 
 /**
  * Recursively prune a parsed JSON value: truncate over-long string leaves, cap
- * long arrays (tail replaced by an elision sentinel), and drop `dropKeys`. Pure;
- * `dropped` reports whether anything was actually trimmed so a caller can decline
- * a no-op.
+ * long arrays, and drop `dropKeys`. `dropped` reports whether anything was
+ * actually trimmed, so a caller can decline a no-op.
  */
 function pruneValue(value: unknown, opts: PruneOpts): PruneResult {
   if (typeof value === "string") {
@@ -129,7 +109,6 @@ const JSON_OPTS: PruneOpts = {
   dropKeys: new Set(["$schema"]),
 };
 
-/** Re-serialize a pruned value, declining if it didn't actually get smaller. */
 function emitPruned(
   parsed: unknown,
   opts: PruneOpts,
@@ -143,15 +122,13 @@ function emitPruned(
   return { text, lossy: true, note };
 }
 
-/** Non-JSON MCP output keeps this many lines from the head / tail. */
 const MCP_HEAD_LINES = 25;
 const MCP_TAIL_LINES = 5;
 
 /**
- * Non-JSON MCP text (a directory listing, a rendered tree) → head + tail with
- * the middle elided. The generic fallback for any MCP tool whose output isn't
- * JSON: without it a big plain-text listing under `oversizedDump`'s threshold
- * escaped every condenser. Declines on short output or when it wouldn't shrink.
+ * Non-JSON MCP text → head + tail with the middle elided: the generic fallback
+ * for any MCP tool whose output isn't JSON, since otherwise a big plain-text
+ * listing could escape every condenser. Declines when it wouldn't shrink.
  */
 function collapseMcpText(state: TransformState): TransformResult | undefined {
   const lines = state.text.split("\n");
@@ -217,8 +194,8 @@ export const mysqlCondense: Transform = {
   },
 };
 
-/** OpenAPI path-item keys that are HTTP operations (the rest — parameters, $ref,
- * summary, description, servers — are NOT methods and must be skipped). */
+/** OpenAPI path-item keys that are HTTP operations (the rest, parameters, $ref,
+ * summary, description, servers, are NOT methods and must be skipped). */
 const HTTP_METHODS = new Set(["get", "put", "post", "delete", "patch", "head", "options", "trace"]);
 
 /** Extract a `METHOD /path — summary` line list from an OpenAPI `paths` object. */
@@ -227,7 +204,7 @@ function endpointLines(paths: Record<string, unknown>): string[] {
   for (const [route, ops] of Object.entries(paths)) {
     if (!isRecord(ops)) continue;
     for (const [method, op] of Object.entries(ops)) {
-      if (!HTTP_METHODS.has(method.toLowerCase())) continue; // skip non-method keys
+      if (!HTTP_METHODS.has(method.toLowerCase())) continue;
       const label = isRecord(op) ? (op["summary"] ?? op["operationId"]) : undefined;
       const suffix = typeof label === "string" && label !== "" ? ` — ${label}` : "";
       lines.push(`${method.toUpperCase()} ${route}${suffix}`);
@@ -256,7 +233,7 @@ export const swaggerCondense: Transform = {
   },
 };
 
-/** Collapse blank-line runs and strip trailing whitespace — lossless web normalize. */
+/** Collapse blank-line runs and strip trailing whitespace: lossless web normalize. */
 function normalizeWeb(text: string): string {
   const out: string[] = [];
   let blanks = 0;
@@ -274,12 +251,9 @@ function normalizeWeb(text: string): string {
 }
 
 /**
- * Fetched web text → whitespace-normalized. Marked `lossy:false` DELIBERATELY: only
- * insignificant whitespace (blank-line runs, trailing spaces) is dropped, so prose
- * meaning is fully preserved. The exact original whitespace is intentionally NOT
- * recoverable — it carries no signal, so a lossless normalize (no stash) is the
- * correct call here, not an oversight. If the page is ALSO oversized, `oversizedDump`
- * still stashes and reverses that separate, genuinely-lossy truncation.
+ * Fetched web text → whitespace-normalized. `lossy:false` is deliberate: only
+ * insignificant whitespace is dropped, so nothing worth stashing is lost. A
+ * separately oversized page still gets stashed by `oversizedDump`.
  */
 export const webCondense: Transform = {
   name: "web-condense",

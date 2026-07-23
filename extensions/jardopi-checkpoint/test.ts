@@ -263,10 +263,9 @@ function gitIn(repo: string, args: string[]): string {
 }
 
 /**
- * Build a project repo with `main` and a diverged `feature` branch. `feature`
- * adds feature.txt; `main` mutates base.txt AFTER the branch point — so a
- * three-dot diff (merge-base) must show only feature.txt, never base.txt.
- * Leaves the repo checked out on `feature`.
+ * A project repo with `main` and a diverged `feature` branch; `main` mutates
+ * base.txt after the branch point, so a three-dot diff must show only
+ * feature.txt. Leaves the repo checked out on `feature`.
  */
 function makeReviewRepo(): string {
   const repo = mkdtempSync(join(tmpdir(), "jardopi-review-repo-"));

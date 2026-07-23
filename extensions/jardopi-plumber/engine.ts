@@ -1,23 +1,19 @@
 /**
  * jardopi-plumber/engine — run a parsed `SelectQuery` over normalized rows.
  *
- * Deterministic, pure, no LLM (the whole point: only the queried rows come
- * back). Pipeline: WHERE filter -> (GROUP BY + aggregate | projection) ->
- * ORDER BY -> OFFSET/LIMIT, with a hard result cap so a bare `SELECT *` can
- * never dump the whole table into context. Comparisons follow a small SQL-ish
- * rule set (any comparison against NULL except `IS NULL` is false; numbers
- * compare numerically, everything else by string form).
+ * Deterministic and pure, with a hard result cap so a bare `SELECT *` can never
+ * dump the whole table into context. Comparisons follow a small SQL-ish rule
+ * set (any comparison against NULL except `IS NULL` is false; numbers compare
+ * numerically, everything else by string form).
  */
 import type { AggFn, Expr, OrderKey, SelectItem, SelectQuery } from "./sql.ts";
 import type { Cell, Row, Table } from "./types.ts";
 import { LIMITS, PlumberError } from "./types.ts";
 
 export interface QueryResult {
-  /** Rows after the whole pipeline, capped at the result ceiling. */
   rows: Row[];
-  /** Total rows that matched WHERE, before OFFSET/LIMIT (so counts are honest). */
+  /** Rows that matched WHERE, before OFFSET/LIMIT — so counts stay honest. */
   matched: number;
-  /** True when the result ceiling clipped the returned rows. */
   truncated: boolean;
 }
 
@@ -121,7 +117,6 @@ function selectAll(row: Row, table: Table): Row {
 // ── aggregation ───────────────────────────────────────────────────────────
 
 function aggregate(rows: Row[], query: SelectQuery): Row[] {
-  // A plain column in the SELECT list is only legal when it is grouped on.
   const groupSet = new Set(query.groupBy);
   for (const item of query.items) {
     if (item.kind === "column" && !groupSet.has(item.name)) {
@@ -175,7 +170,6 @@ function computeAgg(fn: AggFn, arg: string | "*", rows: Row[]): Cell {
   return numbers.reduce((a, b) => (b > a ? b : a));
 }
 
-/** The output key an aggregate/column produces (its alias, else a synthesized name). */
 function outputName(item: SelectItem): string {
   if (item.alias !== undefined) return item.alias;
   if (item.kind === "column") return item.name;

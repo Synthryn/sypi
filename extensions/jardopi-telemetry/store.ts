@@ -1,24 +1,18 @@
 /**
- * jardopi-telemetry/store — the SQLite sink.
- *
- * Four tables — runs, turns, tool_calls, provider_requests — recording
- * cost/latency over time. SQLite comes from the built-in `node:sqlite`, the
- * same zero-dependency approach jardopi-memory and jardopi-toolresult already
- * use (L7: no new runtime dependency). Fails OPEN on an unavailable DB: every
- * insert becomes a silent no-op rather than crashing a hook (telemetry must
- * never be the reason a turn fails), mirroring toolresult/fts.ts's
- * `dbUnavailable` guard.
+ * jardopi-telemetry/store: the SQLite sink (four tables: runs, turns,
+ * tool_calls, provider_requests). Fails open on an unavailable DB — every
+ * insert becomes a silent no-op rather than crashing a hook, because telemetry
+ * must never be the reason a turn fails.
  */
 import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 import { stateDir } from "../../core/index.ts";
 
 /**
- * Bounded growth (row-cap prune, not age-based — a fixed cap is O(1) to
+ * Bounded growth (row-cap prune, not age-based): a fixed cap is O(1) to
  * enforce via a rowid comparison and bounds worst-case DB size regardless of
- * how long jardopi has been running). Each row is well under 200 bytes, so
- * these caps land the DB in the low tens of MB at worst. Raise them if you
- * want a longer queryable history.
+ * how long jardopi has been running. Raise these if you want a longer
+ * queryable history.
  */
 export const MAX_RUNS = 2_000;
 export const MAX_TURNS = 20_000;
@@ -99,7 +93,7 @@ function openDb(): DatabaseSync | undefined {
     db = opened;
     return opened;
   } catch {
-    dbUnavailable = true; // no node:sqlite on this host — recording stays a no-op
+    dbUnavailable = true; // no node:sqlite on this host: recording stays a no-op
     return undefined;
   }
 }
@@ -110,7 +104,7 @@ export function resetTelemetryDb(): void {
     try {
       db.close();
     } catch {
-      // already closed / vanished — nothing to release
+      // already closed / vanished, nothing to release
     }
   }
   db = undefined;
@@ -279,10 +273,6 @@ function pruneTable(conn: DatabaseSync, table: string, cap: number): void {
   );
 }
 
-/**
- * Prune all four tables to their caps. Cheap (an indexed rowid comparison, no
- * subquery materialization) — safe to call once per `session_start`.
- */
 export function pruneAll(): void {
   const conn = openDb();
   if (conn === undefined) return;

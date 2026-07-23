@@ -1,22 +1,7 @@
 /**
- * jardopi-core/tui/collapsible — per-item expandable sections (components
- * tier).
- *
- * The pain this retires: a single global ctrl+O expanded every card at once.
- * Here each `Collapsible` owns its own `expanded` bool, and a `FocusRing` lets a
- * surface cycle focus across its collapsibles (j/k, tab) and toggle only the
- * focused one (enter/o) — so expanding one detail no longer unfurls the whole
- * screen. The global signal stays a fallback: `a` (a single reachable key for
- * mobile, where chords need an accessory bar) or ctrl+O (the power-user chord),
- * or `setAllExpanded`, expands or collapses every item together.
- *
- * A collapsible declares its content and never touches expansion state itself:
- * a `header` row always shows, a `summary` shows only while collapsed (the
- * error line kept visible), and `detail(width)` builds the full payload shown
- * only while expanded. Focus is drawn by colouring the caret (bright when
- * focused, dim otherwise) — width-stable, so the header never shifts — and the
- * ring prints a plain-language key legend beneath its items. Input is handled
- * through `tuiComponent`'s `handleInput` seam via `focusRingComponent`.
+ * jardopi-core/tui/collapsible — per-item expandable sections. Each owns its
+ * own `expanded` bool, so expanding one no longer unfurls every card; a
+ * `FocusRing` cycles/toggles focus, with a global expand-all fallback.
  */
 import type { ThemeColor } from "@earendil-works/pi-coding-agent";
 import type { Fg } from "../card.ts";
@@ -42,10 +27,8 @@ const KEY_ALL = "a";
 const CARET_COLLAPSED = "\u{f0da}"; // fa caret-right
 const CARET_EXPANDED = "\u{f0d7}"; // fa caret-down
 
-/** Theme role a focused caret is painted in when none is given. */
 const DEFAULT_FOCUS_ROLE: ThemeColor = "accent";
 
-/** Plain-language key legend shown beneath a ring's items. */
 const DEFAULT_LEGEND = "j/k move · enter expand · a all";
 
 /** Content of one collapsible section — the extension declares this, never state. */
@@ -82,22 +65,18 @@ export class Collapsible {
     this.expandedState = expanded;
   }
 
-  /** Whether this section is currently expanded. */
   get expanded(): boolean {
     return this.expandedState;
   }
 
-  /** Set the expansion state directly (the global-signal path). */
   setExpanded(value: boolean): void {
     this.expandedState = value;
   }
 
-  /** Flip the expansion state (the focused-toggle path). */
   toggle(): void {
     this.expandedState = !this.expandedState;
   }
 
-  /** Lines for this section at `width`; the caret is bright when `focused`. */
   render(width: number, focused: boolean): string[] {
     const { fg, header } = this.spec;
     const caret = this.expandedState ? CARET_EXPANDED : CARET_COLLAPSED;
@@ -112,7 +91,6 @@ export class Collapsible {
   }
 }
 
-/** Ring-level chrome: the legend fg and its text. */
 export interface FocusRingOptions {
   /** Theme colouring function for the legend row. */
   readonly fg: Fg;
@@ -123,12 +101,9 @@ export interface FocusRingOptions {
 }
 
 /**
- * A focus cursor over a set of `Collapsible`s. Cycles focus (j/k, tab/backtab,
- * arrows), toggles only the focused item (enter/o), and keeps the global
- * expand-all reachable (`a` single-key, ctrl+O chord, or `setAllExpanded`).
- * `render` draws every
- * item plus a trailing legend row; `stateHash` fingerprints focus + expansion
- * so a mounting `tuiComponent` rebuilds after input.
+ * A focus cursor over a set of `Collapsible`s: cycles focus, toggles only the
+ * focused item, and keeps the global expand-all reachable. `stateHash`
+ * fingerprints focus + expansion so a mounting `tuiComponent` rebuilds.
  */
 export class FocusRing {
   private readonly items: readonly Collapsible[];
@@ -167,12 +142,10 @@ export class FocusRing {
     }
   }
 
-  /** Toggle only the focused item. */
   toggleFocused(): void {
     this.focused?.toggle();
   }
 
-  /** Set every item's expansion state (the global-signal path). */
   setAllExpanded(value: boolean): void {
     for (const item of this.items) item.setExpanded(value);
   }
@@ -213,7 +186,6 @@ export class FocusRing {
     return `${this.focus}:${this.items.map((item) => (item.expanded ? "1" : "0")).join("")}`;
   }
 
-  /** All item lines followed by the legend row (a `LineBuilder`). */
   render(width: number): string[] {
     const out: string[] = [];
     this.items.forEach((item, i) => {

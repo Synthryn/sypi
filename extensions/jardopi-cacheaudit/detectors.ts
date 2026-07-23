@@ -1,5 +1,5 @@
 /**
- * jardopi-cacheaudit/detectors — pure, deterministic volatile-pattern detectors.
+ * jardopi-cacheaudit/detectors: pure, deterministic volatile-pattern detectors.
  *
  * Prompt caching keys on a byte-identical STABLE PREFIX (system prompt + tool
  * definitions + the leading, unchanging conversation messages). A single byte
@@ -11,7 +11,7 @@
  * These heuristics are ZERO-LLM string/structure scans. `scanText` runs a fixed
  * set of regex detectors over one prefix region; the two structural helpers
  * (`isCanonicalOrder`, `isCanonicalJson`) catch a reordered tool list and a
- * non-canonical JSON key order — the cheap guarantee against reorder-induced
+ * non-canonical JSON key order, the cheap guarantee against reorder-induced
  * cache misses. No Pi imports: the module is a pure function of its input so it
  * unit-tests without a host.
  */
@@ -58,7 +58,7 @@ const SNIPPET_MAX = 80;
 
 /**
  * The detector set, ordered high-to-low confidence. Each pattern is global and
- * anchored on word boundaries to keep precision high — a lint people ignore is
+ * anchored on word boundaries to keep precision high; a lint people ignore is
  * worse than no lint. `clock-time` deliberately requires a seconds field, an
  * am/pm marker, or a timezone so a bare `12:30` (or a `file:12:30` column ref)
  * never fires; `unix-timestamp` is scoped to the 2020-2033 second/ms range and
@@ -129,7 +129,6 @@ export const DETECTORS: readonly Detector[] = [
   },
 ];
 
-/** Run every detector over `text`, returning each match as a hit. */
 export function scanText(text: string): DetectorHit[] {
   const hits: DetectorHit[] = [];
   for (const detector of DETECTORS) {
@@ -177,7 +176,7 @@ export function isCanonicalJson(value: unknown): boolean {
   try {
     return JSON.stringify(value) === JSON.stringify(canonicalizeJson(value));
   } catch {
-    // Unserializable (circular) — cannot prove instability, so raise no flag.
+    // Unserializable (circular); cannot prove instability, so raise no flag.
     return true;
   }
 }

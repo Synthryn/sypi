@@ -14,7 +14,7 @@
  * Sync is always a `waitFor` poll against the grid (inherited from the driver) —
  * no fixed sleeps — so timings reflect what a user would actually see settle.
  */
-import type { TerminalSession } from "../e2e/user/driver.ts";
+import type { TerminalSession } from "./harness/driver.ts";
 import type { BenchHarness } from "./harnesses.ts";
 import type { BenchTask } from "./tasks.ts";
 

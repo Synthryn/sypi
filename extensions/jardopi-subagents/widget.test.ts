@@ -227,7 +227,7 @@ describe("hasRecentFinished", () => {
   });
 });
 
-describe("renderWidget — configurable finished linger (T-313)", () => {
+describe("renderWidget — configurable finished linger", () => {
   it("honours a custom finishedTtlMs", () => {
     const done = rec({ status: "done", startedAt: 0, finishedAt: 100_000 });
     expect(renderWidget([done], 130_000, fg, { finishedTtlMs: 20_000 })).toEqual([]);

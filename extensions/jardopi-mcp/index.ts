@@ -1,18 +1,11 @@
 /**
- * jardopi-mcp — one generic MCP client.
- *
- * Pi has no native MCP. This extension connects to the MCP servers configured
- * in the ACTIVE profile (`profile.mcp`) and surfaces each server's tools into
- * Pi under a namespaced name `<server>__<tool>`, routing calls back to that
- * server's `tools/call`. Which servers are active is decided per profile — a
- * server absent from the active profile, marked `enabled: false`, or gated to
- * other profiles surfaces nothing. Native rebuilds (codegraph, fff) do NOT go
- * through MCP; this is only for genuinely external servers.
- *
- * The transport is injected (see `./client.ts`) so the whole flow is testable
- * against an in-memory fake server with no subprocess. A server that fails to
- * start or handshake is logged via `ctx.ui.notify` and skipped — it never
- * crashes the extension or the other servers.
+ * jardopi-mcp — one generic MCP client (Pi has no native MCP). Connects to the
+ * MCP servers configured in the ACTIVE profile (`profile.mcp`) and surfaces each
+ * server's tools namespaced `<server>__<tool>`; a server absent, `enabled:false`,
+ * or gated to other profiles surfaces nothing. Native rebuilds (codegraph, fff)
+ * do NOT go through MCP — this is only for genuinely external servers. A server
+ * that fails to start or handshake is notified and skipped, never crashing its
+ * siblings; the transport is injected (`./client.ts`) so the flow tests headless.
  */
 import { Type } from "typebox";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
@@ -26,7 +19,7 @@ import {
   readProfile,
   writeProfile,
 } from "../../core/index.ts";
-// Heavy tui component — type-only in the barrel (T-357); values deep-imported.
+// Heavy tui component — type-only in the barrel; values deep-imported.
 import { type FormStep, runForm } from "../../core/tui/form.ts";
 import type { SelectItem } from "@earendil-works/pi-tui";
 import type { Profile } from "../../core/index.ts";
@@ -137,9 +130,8 @@ type ClassifiedServer =
 
 /**
  * Classify one `profile.mcp[name]` entry: either a spawnable config, or an
- * inactive server carrying the reason it was skipped (disabled, gated to other
- * profiles, or malformed). Gate order matches the original silent-drop order —
- * `enabled:false` wins over a profile gate wins over a missing command.
+ * inactive server carrying why it was skipped. Precedence: `enabled:false`,
+ * then a profile gate, then a missing command.
  */
 function classifyServer(name: string, raw: unknown, activeName: string): ClassifiedServer {
   if (!isRecord(raw)) {
@@ -248,11 +240,9 @@ function describeError(error: unknown): string {
 const UNFOLD_TOOL = "unfold";
 
 /**
- * Is jardopi-toolresult's `unfold` tool live? The diet only fires when it
- * is, so a dieted result's restore marker is never a dead end (and so removing
- * jardopi-toolresult simply inlines MCP results again — L1). Detected by name,
- * not import (L1); feature-detected defensively (host-version drift): a missing or
- * throwing `getActiveTools` reads as "not active", so the diet stays off.
+ * Is jardopi-toolresult's `unfold` tool live? The diet only fires when it is,
+ * so removing jardopi-toolresult simply inlines MCP results again (L1).
+ * Feature-detected by name, defensive against a missing/throwing `getActiveTools`.
  */
 function unfoldActive(pi: ExtensionAPI): boolean {
   if (typeof pi.getActiveTools !== "function") return false;
@@ -265,9 +255,8 @@ function unfoldActive(pi: ExtensionAPI): boolean {
 
 /**
  * Park an oversized MCP result as a compact reference (preview + restore
- * marker) instead of inlining the blob, but only when `unfold` can restore it and
- * only when it is actually a net token saver (`dietMcpText` owns those gates). The
- * structured `details` is left intact — it is not part of the model's token budget.
+ * marker) instead of inlining the blob, gated on `unfold` availability and net
+ * token savings (both owned by `dietMcpText`). `details` is left intact.
  */
 function dietResult(pi: ExtensionAPI, result: ToolResult): ToolResult {
   if (!unfoldActive(pi)) return result;
@@ -328,12 +317,6 @@ function registerMcpTool(
   });
 }
 
-/**
- * Spawn one classified-active server, registering its tools on success or
- * recording it in `state.failed` (with a warning notify) on failure. The one
- * connect path shared by the bulk `connectServers` pass and `reconnectOne`
- * — never two divergent implementations of "connect a server".
- */
 /** Open the transport a classified-active server needs (stdio spawn or http POST). */
 function openTransport(deps: McpDeps, server: ServerConfig): McpTransport {
   if (server.transport === "http") {
@@ -347,6 +330,11 @@ function openTransport(deps: McpDeps, server: ServerConfig): McpTransport {
   return deps.spawn(spawnConfig);
 }
 
+/**
+ * Spawn one classified-active server, registering its tools on success or
+ * recording it in `state.failed` (with a warning notify) on failure. The one
+ * connect path shared by the bulk `connectServers` pass and `reconnectOne`.
+ */
 async function connectOneServer(
   pi: ExtensionAPI,
   ctx: ExtensionContext,
@@ -390,13 +378,9 @@ async function connectServers(
 }
 
 /**
- * Reconnect exactly ONE named server (the `/mcp` board's Enter action):
- * close its existing client if it was connected, drop it from whichever of
- * `connections`/`failed`/`inactive` it currently sits in, re-classify it
- * against the current profile snapshot, and re-spawn via the same
- * `connectOneServer` path `connectServers` uses. A server no longer present in
- * `profile.mcp` re-classifies as malformed (config is not an object) rather
- * than throwing.
+ * Reconnect exactly one named server (the `/mcp` board's Enter action): close
+ * its existing client, drop it from whichever state list it's in, re-classify
+ * against the current profile, and re-spawn via `connectOneServer`.
  */
 async function reconnectOne(
   pi: ExtensionAPI,
@@ -435,9 +419,8 @@ function formatInactiveReason(reason: InactiveReason, activeName: string): strin
 }
 
 /**
- * The `/mcp` board's rows: one per configured server — connected,
- * failed-to-start, or inactive — sorted by name. Reuses `state`'s existing
- * per-server shapes verbatim; no new state fields. `detail` carries the FULL
+ * The `/mcp` board's rows: one per configured server (connected,
+ * failed-to-start, or inactive), sorted by name. `detail` carries the full
  * text (never truncated) shown in the board's hovered-row panel.
  */
 export function buildServerRows(state: McpState): McpRow[] {
@@ -555,10 +538,9 @@ function removeServerFromProfile(cwd: string, name: string): void {
 }
 
 /**
- * The `/mcp` board's `a` action: a Convention-B form (name → transport →
- * command|url) that writes `profile.mcp` and connects the new server live.
- * Returns whether a server was added (an escape at any step aborts, writing
- * nothing). Two forms because the last step's prompt depends on the transport.
+ * The `/mcp` board's `a` action: a form (name → transport → command|url)
+ * that writes `profile.mcp` and connects the new server live. Returns whether
+ * a server was added; an escape at any step aborts, writing nothing.
  */
 async function runAddFlow(
   pi: ExtensionAPI,
@@ -669,10 +651,9 @@ export function activate(pi: ExtensionAPI, deps: McpDeps): void {
     await connectServers(pi, ctx, deps, state);
   });
 
-  // `/mcp` is a Convention-A board — one row per configured server
-  // (active/inactive/failed). Enter reconnects the hovered server, `a` adds a
-  // server via a form, `d` removes the hovered one. Headless/non-TUI keeps the
-  // flat-text status dump (the add/remove forms need an interactive UI).
+  // `/mcp` is a board: one row per configured server (active/inactive/failed).
+  // Enter reconnects, `a` adds, `d` removes. Headless/non-TUI keeps the
+  // flat-text status dump since the add/remove forms need an interactive UI.
   pi.registerCommand("mcp", {
     description: "MCP server board: enter reconnect · a add · d remove · q/esc close",
     handler: async (_args, ctx): Promise<void> => {
@@ -689,11 +670,9 @@ export function activate(pi: ExtensionAPI, deps: McpDeps): void {
           if (!(await runAddFlow(pi, ctx, deps, state))) return;
           continue;
         }
-        // A centered floating overlay: a titled framed card over the
-        // transcript, wide enough for the `name · transport · status` rows and
-        // the detail pane. The frame draws the key legend on its bottom rule, so
-        // the board renders `framed`. `mountBoard` degrades to an anchored mount
-        // on a host without centered-overlay support.
+        // A centered floating overlay wide enough for the `name · transport ·
+        // status` rows and detail pane; `mountBoard` degrades to an anchored
+        // mount on a host without centered-overlay support.
         const action = await mountBoard<McpBoardAction | undefined>(
           ctx,
           (done) =>

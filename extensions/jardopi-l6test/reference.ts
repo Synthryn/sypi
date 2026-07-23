@@ -103,10 +103,9 @@ export const IDENTITY_REFERENCE: readonly ProviderIdentity[] = [
     label: "Anthropic (Claude Code)",
     uaPattern: /^claude-code\/\d+\.\d+\.\d+/,
     expected: "claude-code/<version>",
-    // jardopi-anthropic-billing drives its OWN @anthropic-ai/sdk client and
-    // injects the UA into that client's defaultHeaders — below Pi's
-    // `before_provider_headers` event, which therefore never sees the shaped
-    // map. The wire truth arrives via core's identity witness.
+    // jardopi-anthropic-billing drives its own @anthropic-ai/sdk client and
+    // injects the UA into that client's defaultHeaders, below Pi's
+    // `before_provider_headers` event, so the wire truth arrives via core's identity witness.
     seam: "witness",
     // API-key requests pass through un-shimmed (an `x-api-key` in the witness
     // map — redacted value, name preserved — marks them).
@@ -184,20 +183,9 @@ export interface IdentityVerdict {
 }
 
 /**
- * Pure L6 verdict over an observed outgoing header map. Two independent checks:
- *
- *  1. Universal — NO header name/value may contain a banned identity token
- *     (`jardopi`/`pi-coding-agent`); this holds for every provider and every
- *     request, and never captures raw header values.
- *  2. Per-provider UA shape — when jardopi shapes a first-party UA for this
- *     provider AND `seenAt` is the seam where that provider's wire identity is
- *     authoritative, the observed `user-agent` must be present and match the
- *     expected prefix. A map from the wrong seam (anthropic via pi-headers,
- *     where the injector hasn't run yet), a provider with no bespoke UA
- *     (MiniMax), or a request the entry marks as un-shaped (anthropic API-key)
- *     skips this check.
- *
- * Deterministic; no I/O.
+ * Pure L6 verdict: a universal banned-identity-token scan (every provider,
+ * every seam) plus a per-provider UA-shape check that only applies at the
+ * seam where that provider's wire identity is authoritative. Deterministic; no I/O.
  */
 export function checkIdentity(
   provider: string | undefined,

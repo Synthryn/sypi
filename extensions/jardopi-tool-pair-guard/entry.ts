@@ -1,8 +1,7 @@
 /**
- * Gate-before-import entry stub. Pi's manifest points here instead of
- * `index.ts` so a profile-disabled extension is never transpiled by jiti.
- * Keep this file dependency-free: `core/lazy.ts` only, real module via the
- * dynamic-import thunk.
+ * Gate-before-import stub so a profile-disabled extension is never
+ * transpiled by jiti. Keep dependency-free (only `core/lazy.ts`); the
+ * real module loads via dynamic import.
  */
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { lazyExtension } from "../../core/lazy.ts";

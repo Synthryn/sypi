@@ -1,30 +1,20 @@
 /**
- * jardopi-tools — compact, maple-themed rendering for Pi's built-in tools.
+ * jardopi-tools: compact, maple-themed rendering for Pi's built-in tools.
  *
  * Overrides read / grep / find / ls / write / edit / bash by re-registering each
  * built-in via `createXToolDefinition(cwd)` with `renderShell:"self"` + a compact
- * `renderResult`. Execute, schema, and prompt metadata are inherited untouched —
- * the model sees identical tools, so this costs ZERO added tokens; only the TUI
+ * `renderResult`. Execute, schema, and prompt metadata are inherited untouched,
+ * so the model sees identical tools and this costs ZERO added tokens; only the TUI
  * block changes. This is Pi's officially supported "Overriding Built-in Tools"
- * path (extensions.md §"Overriding Built-in Tools"); a benign one-time warning
- * per override shows in interactive mode. Remove the extension (or run
- * `pi --no-builtin-tools`) to restore native rendering.
+ * path; a benign one-time warning per override shows in interactive mode. Remove
+ * the extension (or run `pi --no-builtin-tools`) to restore native rendering.
  *
- * Layout — an omp-style bordered card per settled call:
+ * Layout: a bordered card per settled call:
  *
  *     ╭─ <glyph> bash  npm test → exit 1 · 0.3s ────────╮
  *     │ AssertionError: expected '…' to contain 'tok/s' │
  *     ╰─ ctrl+o for full output ────────────────────────╯
  *
- * While a call runs, one dim borderless in-flight line (`renderCall`) shows;
- * once the result settles it renders empty and the card takes over, so nothing
- * duplicates. Collapsed budget: header + footer on success, plus one dim-red
- * detail line on failure — never the payload. `ctrl+o` (options.expanded) puts
- * the full diff / output inside the borders; the footer border carries the
- * hint only while collapsed with more to show. The header duration comes from
- * a start stamp on Pi's shared per-row renderer state (`ctx.state`). Colours
- * are maple theme tokens via `theme.fg`, so the cards track whatever theme is
- * active. Glyphs are Nerd Font (nf-fa), the same set the statusline uses.
  * Every line is built to the given width and clamped (core `clampLines`) so a
  * card can never overflow and crash the TUI.
  */
@@ -49,7 +39,7 @@ import {
 import type { Component } from "@earendil-works/pi-tui";
 import { homedir } from "node:os";
 import { boundTheme, card, clampLines, frameCard } from "../../core/index.ts";
-// Heavy tui component — type-only in the barrel (T-357); values deep-imported.
+// Heavy tui component: type-only in the barrel; values deep-imported.
 import {
   diffBody,
   langFromPath,
@@ -58,10 +48,10 @@ import {
   tokenize,
 } from "../../core/tui/diff.ts";
 
-// The themed split/unified diff view and the card chrome both
-// live in core now — the diff in core/tui/diff.ts (its second consumer is
-// checkpoint /review), the frame in core/tui/card.ts. Re-export the symbols this
-// extension's tests import from here so the swaps are invisible to them.
+// The themed split/unified diff view and the card chrome both live in core
+// now: the diff in core/tui/diff.ts, the frame in core/tui/card.ts. Re-export
+// the symbols this extension's tests import from here so the swaps are
+// invisible to them.
 export { diffBody, frameCard, langFromPath, parseDiffLine, SPLIT_MIN_WIDTH, tokenize };
 
 // ── palette + glyphs ─────────────────────────────────────────────────────────
@@ -88,7 +78,7 @@ const FAMILY_COLOR: Record<Family, ThemeColor> = {
   bash: "syntaxKeyword", // maple purple
 };
 
-/** Nerd Font (nf-fa) glyph per tool — same font range the statusline uses. */
+/** Nerd Font (nf-fa) glyph per tool: same font range the statusline uses. */
 const ICON: Record<string, string> = {
   read: "", // nf-fa-file-text-o
   grep: "", // nf-fa-search
@@ -102,13 +92,12 @@ const ICON: Record<string, string> = {
 /** Longest built-in name, for target alignment. */
 const NAME_WIDTH = 5;
 
-/** A theme colouring function — `theme.fg`, or a test double. */
+/** A theme colouring function: `theme.fg`, or a test double. */
 export type Fg = (color: ThemeColor, text: string) => string;
 
-/** The render-context fields the compact renderer reads (structural — the full
- * ToolRenderContext is not root-exported). `state` is Pi's shared per-row
- * renderer state (tool-execution.ts initializes it to `{}`), used for the
- * duration stamp. */
+/** The render-context fields the compact renderer reads (structural, since the
+ * full ToolRenderContext is not root-exported). `state` is Pi's shared per-row
+ * renderer state, used for the duration stamp. */
 type RenderCtx = {
   args: unknown;
   isError: boolean;
@@ -119,7 +108,6 @@ type RenderCtx = {
 
 // ── duration ─────────────────────────────────────────────────────────
 
-/** Footer hint shown while collapsed with more payload behind `ctrl+o`. */
 const HINT = "ctrl+o for full output";
 
 /** `0.3s` under a minute; `1m04s` beyond. */
@@ -140,7 +128,7 @@ function asDurationState(state: unknown): DurationState | undefined {
   return typeof state === "object" && state !== null ? (state as DurationState) : undefined;
 }
 
-/** Stamp the execution start on the shared renderer state — first call wins. */
+/** Stamp the execution start on the shared renderer state; first call wins. */
 export function stampStart(state: unknown, now: number = Date.now()): void {
   const slot = asDurationState(state);
   if (slot !== undefined && slot.startedAt === undefined) slot.startedAt = now;
@@ -158,7 +146,6 @@ export function readDurationMs(state: unknown, now: number = Date.now()): number
 
 // ── pure helpers (exported for tests) ────────────────────────────────────────
 
-/** First text block of a tool result, or "". */
 export function resultText(result: AgentToolResult<unknown>): string {
   for (const block of result.content) {
     if (block.type === "text") return block.text;
@@ -168,16 +155,13 @@ export function resultText(result: AgentToolResult<unknown>): string {
 
 const HOME = homedir();
 
-/** Collapse `$HOME` → `~`; leave everything else. */
 function shortPath(path: string): string {
   if (path === HOME) return "~";
   return path.startsWith(`${HOME}/`) ? `~${path.slice(HOME.length)}` : path;
 }
 
-/** Read one string field off unknown tool args. */
 function strField(args: unknown, key: string): string | undefined {
   if (typeof args !== "object" || args === null) return undefined;
-  // Safe narrowing after the object guard; not `any`.
   const value = (args as Record<string, unknown>)[key];
   return typeof value === "string" ? value : undefined;
 }
@@ -194,7 +178,6 @@ export function describeTarget(name: string, args: unknown): string {
   return path !== undefined ? shortPath(path) : "";
 }
 
-/** Count added / removed lines in an edit diff. */
 function diffCounts(diff: string): { added: number; removed: number } {
   let added = 0;
   let removed = 0;
@@ -205,11 +188,9 @@ function diffCounts(diff: string): { added: number; removed: number } {
   return { added, removed };
 }
 
-/** Leading summary line of a condensed grep result — a content contract with
- * jardopi-toolresult's `searchCondense` (L1 bars importing it): an oversized
- * grep result is rewritten to "N matches across M files:" before render, so
- * the card recovers its counts from that line once the raw `path:line:` lines
- * are gone. Keep in lockstep with searchCondense's format. */
+/** Leading summary line of a condensed grep result: a content contract with
+ * jardopi-toolresult's `searchCondense`, which rewrites an oversized grep result
+ * to "N matches across M files:" before render. Keep in lockstep with its format. */
 const CONDENSED_GREP = /^(\d+) matches across (\d+) files?:/;
 
 /** Grep result → { matches, files } parsed from `path:line:` output, or from
@@ -294,7 +275,7 @@ export function summarize(
   }
 }
 
-/** Expanded (`ctrl+o`) body lines — the full payload, framed by the card. */
+/** Expanded (`ctrl+o`) body lines: the full payload, framed by the card. */
 function expandedLines(
   name: string,
   text: string,
@@ -329,7 +310,7 @@ export interface CardInput {
   durationMs: number | undefined;
 }
 
-/** The bordered omp-style card for one settled tool call. */
+/** The bordered card for one settled tool call. */
 export function renderCard(name: string, input: CardInput, width: number, fg: Fg): string[] {
   const family = FAMILY[name] ?? "read";
   const glyph = ICON[name] ?? "";
@@ -356,7 +337,7 @@ export function renderCard(name: string, input: CardInput, width: number, fg: Fg
   })(width);
 }
 
-/** In-flight mark — nf-fa-circle-o, the same glyph the subagents widget uses. */
+/** In-flight mark: nf-fa-circle-o, the same glyph the subagents widget uses. */
 const RUNNING = "";
 
 /** The single dim in-flight line shown while a call has no settled result. */
@@ -386,7 +367,6 @@ function linesComponent(build: (width: number) => string[]): Component {
   };
 }
 
-/** Pull the display diff off an edit/write result, if present. */
 function resultDiff(result: AgentToolResult<unknown>): string | undefined {
   const details = result.details;
   if (typeof details !== "object" || details === null) return undefined;
@@ -395,27 +375,24 @@ function resultDiff(result: AgentToolResult<unknown>): string | undefined {
 }
 
 /**
- * Built-ins that another jardopi extension already overrides — Pi refuses two
- * registrations of the same name, so jardopi-tools must not touch these.
- * jardopi-hashline owns `edit`.
- *
- * Static on purpose: `getAllTools()` would detect this dynamically, but it is an
- * action method that throws ("Extension runtime not initialized") if called
- * during extension loading — which is exactly when registration runs.
+ * Built-ins that another jardopi extension already overrides (Pi refuses two
+ * registrations of the same name, so jardopi-tools must not touch these;
+ * jardopi-hashline owns `edit`). Static on purpose: `getAllTools()` would
+ * detect this dynamically, but it throws if called during extension loading,
+ * which is exactly when registration runs.
  */
 export const SKIP: ReadonlySet<string> = new Set(["edit"]);
 
 /** Re-register one built-in with the compact renderer, inheriting everything else. */
 function override<P extends TSchema, D>(pi: ExtensionAPI, def: ToolDefinition<P, D>): void {
   const name = def.name;
-  if (SKIP.has(name)) return; // another extension already owns this built-in
+  if (SKIP.has(name)) return;
   pi.registerTool<P, D>({
     ...def,
     renderShell: "self",
-    // In-flight: one dim line. Settled: empty — the result card owns the row.
+    // In-flight: one dim line. Settled: empty; the result card owns the row.
     // `args: unknown`: the def's typebox `Static` and pi-ai's nested-typebox
-    // `StaticType` are distinct generic identities — structural `unknown` is the
-    // same dodge RenderCtx uses (describeTarget narrows internally).
+    // `StaticType` are distinct generic identities, so it's kept structural.
     renderCall: (args: unknown, theme: Theme, context: RenderCtx): Component => {
       const fg: Fg = boundTheme(theme).fg;
       // First execution render stamps the start time on the shared row state.

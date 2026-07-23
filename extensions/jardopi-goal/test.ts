@@ -83,7 +83,7 @@ describe("jardopi-goal", () => {
     expect(h.sentMessages.length).toBe(50);
   });
 
-  it("stops re-engaging once output tokens since goal-write exceed the budget (T-329)", async () => {
+  it("stops re-engaging once output tokens since goal-write exceed the budget", async () => {
     await h.callTool("goal", { op: "write", text: "token hog" });
     // First settle re-engages (baseline 0, no spend yet).
     await h.emit("agent_settled", { type: "agent_settled" });

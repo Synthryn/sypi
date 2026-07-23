@@ -2,16 +2,16 @@
  * test/bench/run — the benchmark driver library (T-318).
  *
  * Runs a fixed set of canned tasks (`tasks.ts`) against a set of agent CLIs
- * (`harnesses.ts`) through the binary-agnostic pty rig the e2e user tier already
- * ships, recording time-to-first-paint, keystroke→first-response, wall-clock to
- * task-done, and any token/cost the harness surfaces (`runner.ts`).
+ * (`harnesses.ts`) through the binary-agnostic pty rig bench owns
+ * (`harness/driver.ts`), recording time-to-first-paint, keystroke→first-response,
+ * wall-clock to task-done, and any token/cost the harness surfaces (`runner.ts`).
  *
  * It is executed through vitest (`npm run bench` → `vitest.bench.config.ts` +
  * `bench.bench.ts`), NOT tsx: the pty driver imports `@xterm/headless`, whose
  * only `exports`-less entry is a CJS UMD bundle Node's ESM loader can't take a
- * named import from — vite's resolver (which vitest uses, and the whole e2e user
- * tier already depends on) picks the package's ESM build instead. Reusing that
- * runtime keeps the bench dependency-free. Options come from env vars because
+ * named import from — vite's resolver (which vitest uses) picks the package's
+ * ESM build instead. Reusing that runtime keeps the bench dependency-free.
+ * Options come from env vars because
  * vitest owns the CLI argv (see `argsFromEnv`). Opt-in infra — NOT part of
  * `npm run check`.
  *

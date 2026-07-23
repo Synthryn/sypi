@@ -1,5 +1,5 @@
 /**
- * jardopi-web/ssrf — mandatory SSRF guards for every outbound request.
+ * jardopi-web/ssrf: mandatory SSRF guards for every outbound request.
  *
  * Deny non-http(s) schemes; block loopback, RFC-1918 private, link-local
  * (incl. the 169.254.169.254 cloud-metadata endpoint), unique-local and
@@ -8,7 +8,6 @@
  */
 import { lookup } from "node:dns/promises";
 
-/** A request refused by the SSRF policy. */
 export class SsrfError extends Error {}
 
 /** Minimal fetch seam: url + init in, WHATWG Response out. No auto-redirects. */
@@ -25,13 +24,11 @@ export type Transport = (
 /** DNS seam: hostname → every resolved address (v4 + v6). */
 export type Resolver = (hostname: string) => Promise<string[]>;
 
-/** The injectable network surface every backend runs through. */
 export interface WebIO {
   transport: Transport;
   resolve: Resolver;
 }
 
-/** Real network + real DNS. */
 export function defaultIO(): WebIO {
   return {
     transport: (url, init) => fetch(url, init),
@@ -145,7 +142,6 @@ export async function assertResolvedAllowed(url: URL, resolve: Resolver): Promis
   }
 }
 
-/** Redirect-hop cap for guardedFetch. */
 export const MAX_REDIRECTS = 5;
 
 export interface GuardedResponse {

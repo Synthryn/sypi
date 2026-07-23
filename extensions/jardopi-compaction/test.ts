@@ -78,7 +78,7 @@ describe("jardopi-compaction", () => {
     await h.load(extension);
   });
 
-  describe("shouldCompact (C1a)", () => {
+  describe("shouldCompact", () => {
     it("is false below, true at, true above the threshold", () => {
       expect(shouldCompact(79_999, 100_000, COMPACT_THRESHOLD)).toBe(false);
       expect(shouldCompact(80_000, 100_000, COMPACT_THRESHOLD)).toBe(true);
@@ -90,7 +90,7 @@ describe("jardopi-compaction", () => {
     });
   });
 
-  describe("truncateToolResult (C1h)", () => {
+  describe("truncateToolResult", () => {
     it("leaves short text unchanged", () => {
       expect(truncateToolResult("hello", 100)).toBe("hello");
     });
@@ -128,7 +128,7 @@ describe("jardopi-compaction", () => {
     expect(result.content[0]?.text).toBe("small output");
   });
 
-  describe("threshold trigger (C1a/C1b)", () => {
+  describe("threshold trigger", () => {
     it("compacts with custom instructions when over threshold", async () => {
       stubUsage(h, 85_000, 100_000);
       await emitContext(h);
@@ -154,14 +154,14 @@ describe("jardopi-compaction", () => {
     });
   });
 
-  it("emergency ceiling forces compaction even while pending (C1c)", async () => {
+  it("emergency ceiling forces compaction even while pending", async () => {
     stubUsage(h, EMERGENCY_THRESHOLD * 100_000, 100_000);
     await emitContext(h);
     await emitContext(h);
     expect(h.compactCalls.length).toBe(2);
   });
 
-  describe("circuit breaker (C1f)", () => {
+  describe("circuit breaker", () => {
     it("stops auto-compaction after repeated attempts", async () => {
       stubUsage(h, 90_000, 100_000);
       for (let i = 0; i < 6; i += 1) {

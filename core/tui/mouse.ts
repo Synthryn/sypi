@@ -1,26 +1,9 @@
 /**
- * jardopi-core/tui/mouse — SGR-1006 mouse decoding + a board-scoped router
- * (components tier).
- *
- * The Pi host does **not** decode SGR mouse reports anywhere (its stdin-buffer
- * only splits a batched read into whole sequences; `parseKey` has no mouse
- * branch — an empirical finding). So a full-height jardopi board that
- * wants mouse must (1) turn tracking on by writing the enable sequences itself,
- * (2) parse the raw `\x1b[<b;x;yM` / `…m` bytes it then receives, and (3) turn
- * tracking off again on dispose. This module owns exactly those three jobs:
- * {@link parseSgrMouse} (the decoder), {@link routeMouse} (the MouseRegion
- * router — wheel→scroll, motion→hover, left-click→hit-test→activate), and
- * {@link installBoardMouse} (the enable/parse/disable lifecycle, exception-safe
- * so tracking is never left on).
- *
- * Scope is **full-height overlay boards only**: mouse tracking steals the
- * terminal's native text selection while on, so it is confined to a board that
- * owns the whole screen and is torn down promptly. Structural types (not Pi
- * imports) keep this module free of any component→host import cycle and let it
- * feature-detect the host surfaces it touches (version drift).
+ * jardopi-core/tui/mouse — SGR-1006 mouse decoding + a board-scoped router.
+ * Pi's host doesn't decode mouse reports itself, so a full-height board must
+ * enable tracking, parse the raw bytes, and disable it on dispose.
  */
 
-/** A decoded SGR mouse report. */
 export interface SgrMouseEvent {
   /** Raw button code (bit 32 = motion, bit 64 = wheel, low bits = button). */
   readonly button: number;
@@ -65,10 +48,8 @@ export function parseSgrMouse(data: string): SgrMouseEvent | null {
 }
 
 /**
- * A hit-testable, scrollable region the router drives. Kept structural (rather
- * than importing SelectList) so any full-height board can expose one. `hitTest`
- * maps a 0-based frame-local row to a selectable item index (undefined off the
- * list); the callbacks act on that index.
+ * A hit-testable, scrollable region the router drives. Kept structural so
+ * any full-height board can expose one; `hitTest` maps a row to an item index.
  */
 export interface MouseRegionTarget {
   /** Frame-local row → item index, or undefined when the row hits no item. */
@@ -81,13 +62,9 @@ export interface MouseRegionTarget {
   activate(index: number): void;
 }
 
-/**
- * Route a decoded mouse event against a region: wheel → `scrollBy`, motion over
- * an item → `hover`, left-click on an item → `activate`. Returns true when the
- * event drove an action (a wheel notch, or a hit on an item). Off-list motion
- * and clicks return false — the event was still a mouse report (the caller
- * consumes it regardless) but changed nothing.
- */
+/** Route one mouse event to a region; returns true when it was consumed (a
+ *  wheel scroll, or a hover/click that landed on a row), false when it fell
+ *  outside every row so the caller can let the event fall through. */
 export function routeMouse(target: MouseRegionTarget, event: SgrMouseEvent): boolean {
   if (event.wheel !== null) {
     target.scrollBy(event.wheel);
@@ -112,13 +89,8 @@ export const MOUSE_TRACKING_ON = "\x1b[?1000h\x1b[?1003h\x1b[?1006h";
 export const MOUSE_TRACKING_OFF = "\x1b[?1006l\x1b[?1003l\x1b[?1000l";
 
 /**
- * Click-only tracking: 1000h = button press/release (+ wheel) and 1006h = SGR,
- * but **not** 1003h any-motion. Any-motion makes the terminal report every
- * pointer move; on a touch terminal (iOS Blink) that swallows the native
- * tap-to-scroll and long-press-to-copy gestures — the only scroll and copy a
- * phone has. Dropping 1003h keeps a left-tap arriving as an SGR click (so a tap
- * can select a row) while leaving those native gestures alive. Hover is lost (no
- * motion reports), which a touch surface never had anyway.
+ * Click-only tracking (1000h + 1006h, no 1003h any-motion): on a touch
+ * terminal, any-motion swallows the native tap-scroll/long-press-copy gestures.
  */
 export const MOUSE_TRACKING_ON_CLICK = "\x1b[?1000h\x1b[?1006h";
 /** The disable sequences for {@link MOUSE_TRACKING_ON_CLICK} (reverse order). */
@@ -129,7 +101,6 @@ export interface MouseTerminal {
   write(data: string): void;
 }
 
-/** What an `onTerminalInput` handler returns to consume or rewrite the bytes. */
 export interface TerminalInputDecision {
   consume?: boolean;
   data?: string;
@@ -140,13 +111,10 @@ export type TerminalInputRegistrar = (
   handler: (data: string) => TerminalInputDecision | undefined,
 ) => () => void;
 
-/** A live board-mouse install: route bytes via `handle`, tear down via `dispose`. */
 export interface BoardMouseHandle {
   /**
-   * Route raw input bytes. Returns true when `data` was a mouse report (so the
-   * caller consumes it instead of forwarding it as a keystroke), false
-   * otherwise. Used by hosts that deliver mouse bytes through a component's
-   * `handleInput` rather than `onTerminalInput`.
+   * Route raw input bytes; true when `data` was a mouse report. Used by
+   * hosts that deliver mouse bytes through `handleInput` rather than `onTerminalInput`.
    */
   handle(data: string): boolean;
   /** Disable tracking and unsubscribe. Idempotent; safe to call more than once. */
@@ -158,29 +126,15 @@ export interface InstallBoardMouseOptions {
   readonly terminal?: MouseTerminal | undefined;
   /** The `ctx.ui.onTerminalInput` registrar; absent → the host-consume path is off. */
   readonly onTerminalInput?: TerminalInputRegistrar | undefined;
-  /** The region mouse events drive. */
   readonly target: MouseRegionTarget;
-  /**
-   * Enable click-only tracking ({@link MOUSE_TRACKING_ON_CLICK}, no any-motion)
-   * instead of the full any-motion set — for a centered/touch board where hover
-   * is unwanted and the phone's native tap-scroll/long-press-copy must survive.
-   * Defaults to false (a full-height desktop board keeps any-motion hover).
-   */
+  /** Enable click-only tracking for a centered/touch board (default false, any-motion). */
   readonly clickOnly?: boolean;
 }
 
 /**
- * Enable mouse tracking for a full-height board, parse the reports it then
- * receives, and route them to `target`. Returns a handle whose `dispose`
- * disables tracking and unsubscribes.
- *
- * Exception-safe by contract: tracking is turned on first, and if wiring the
- * `onTerminalInput` subscription throws, tracking is turned back off before the
- * error propagates — so a failed mount never leaves the terminal stuck in
- * mouse mode (which would swallow the user's native text selection). `dispose`
- * likewise turns tracking off in a `finally`, even if the unsubscribe throws.
- * Both `terminal.write` and `onTerminalInput` are feature-detected for host
- * version drift.
+ * Enable mouse tracking for a full-height board, parse reports, route them
+ * to `target`. Exception-safe: a failed mount rolls tracking back off before
+ * the error propagates, and `dispose` always turns tracking off.
  */
 export function installBoardMouse(options: InstallBoardMouseOptions): BoardMouseHandle {
   const { terminal, onTerminalInput, target, clickOnly } = options;

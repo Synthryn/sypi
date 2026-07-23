@@ -1,17 +1,15 @@
 /**
- * jardopi-editor — a boxed prompt input, in the spirit of archimedes' editor.
+ * jardopi-editor — a boxed prompt input.
  *
- * Rebuilds the input as a rounded box with a prompt prefix and theme-driven
- * colors by subclassing Pi's `CustomEditor` and registering it through
- * `ctx.ui.setEditorComponent`. Both of those APIs are recent, so BOTH are
- * feature-detected at `session_start` — the class via a namespace probe of the
- * host (a named import of a missing export resolves to `undefined` under jiti,
- * silently), the method via a `typeof` check on the UI context. If either is
- * absent the extension emits one startup diagnostic and no-ops; it never
- * crashes and never touches a non-interactive (json/rpc/headless) session.
+ * Subclasses Pi's `CustomEditor` and registers it through
+ * `ctx.ui.setEditorComponent`. Both APIs are recent, so both are feature-detected
+ * at `session_start` — the class via a namespace probe of the host (a named
+ * import of a missing export resolves to `undefined` under jiti, silently), the
+ * method via a `typeof` check. If either is absent the extension notifies once
+ * and no-ops; it never crashes and never touches a non-interactive session.
  *
  * L1: imports only jardopi-core plus the Pi host. L2: registers NO model-facing
- * tool — this is pure UI chrome. L3: no state, nothing written anywhere.
+ * tool — pure UI chrome. L3: no state, nothing written anywhere.
  */
 import * as PiHost from "@earendil-works/pi-coding-agent";
 import type {
@@ -24,18 +22,15 @@ import type { EditorTheme, TUI } from "@earendil-works/pi-tui";
 import { isStaleContextError } from "../../core/index.ts";
 import { type BoxedEditorFactory, makeBoxedEditorClass, PROMPT, resolvePalette } from "./editor.ts";
 
-/** Shown once when the running Pi lacks the editor-swap surface. */
 export const DIAGNOSTIC =
   "jardopi-editor: this Pi build lacks setEditorComponent/CustomEditor — boxed input disabled.";
 
-/** The slice of the UI context this extension probes and drives. */
 export interface EditorUi {
   setEditorComponent?: (factory: BoxedEditorFactory | undefined) => void;
   notify?: (message: string, level?: "info" | "warning" | "error") => void;
   theme?: unknown;
 }
 
-/** Narrow an unknown `ui.theme` to a usable {@link Theme}, or `undefined`. */
 function extractTheme(value: unknown): Theme | undefined {
   if (
     value !== null &&
@@ -48,12 +43,6 @@ function extractTheme(value: unknown): Theme | undefined {
   return undefined;
 }
 
-/**
- * Feature-detect BOTH `ui.setEditorComponent` and the host's `CustomEditor`
- * class; when either is missing, notify once and no-op. Returns whether the
- * boxed editor was installed. Pure over its inputs so a test drives it with
- * fakes — no harness UI surface required.
- */
 export function installBoxedEditor(ui: EditorUi, Base: unknown): boolean {
   const setEditor = ui.setEditorComponent;
   if (typeof setEditor !== "function" || typeof Base !== "function") {

@@ -1,24 +1,12 @@
 /**
  * jardopi-drift — drift nudges: ask-vs-assume classifier + detour counter.
  *
- * Encodes Jarod's #1 house rule ([[ask-never-assume]]) as infrastructure without
- * becoming a token-burning nag ("too many questions kills overnight productivity"
- * — repeated 3x). Two hook-only mechanisms, zero model-facing tools (L2):
- *
- *   1. Ask-vs-assume classifier (`tool_call`): before a CONSEQUENTIAL op (an edit
- *      or a destructive command) a GATED cheapQuery decides whether the agent is
- *      about to guess on a genuinely ambiguous point; if so the op is BLOCKED and
- *      the clarifying question surfaced. Opt-in (off by default — it spawns an LLM
- *      and blocks). Gated hard: only mutations/destructive ops, never headless,
- *      never at night, rate-limited — at most one spawn per window.
- *   2. Detour counter (`tool_result`): deterministic, zero-LLM. Counts read/search
- *      calls since the last edit; past a threshold it appends a "restate the plan
- *      or ask" nudge to that read's own result. On by default (cheap, in-context).
- *
- * CRITICAL anti-nag (Jarod, 3x): both are rate-limited AND honor a night quiet
- * window; the classifier additionally requires an interactive UI (an overnight /
- * subagent run has no one to answer, so it never fires there). Every threshold /
- * toggle / window is profile-tunable via the `drift` key, read defensively.
+ * Two hook-only mechanisms encoding the ask-never-assume rule without becoming a
+ * token-burning nag: a gated, blocking cheapQuery classifier (opt-in, off by
+ * default) and a zero-LLM detour counter (on by default). Both are rate-limited
+ * and night-suppressed; the classifier additionally requires an interactive UI
+ * (an overnight/subagent run has no one to answer). Every knob is profile-tunable
+ * via the `drift` key, read defensively.
  *
  * L1: imports only jardopi-core. L2: registers no model-facing tool. L3: no state
  * outside the process (the counter + rate limiter are in-memory, per session).
@@ -29,7 +17,6 @@ import { type DriftConfig, readDriftConfig } from "./config.ts";
 import { classifyTool, DetourCounter, detourNudge } from "./detour.ts";
 import { isNight, RateLimiter } from "./nag.ts";
 
-/** A tool_call / tool_result event, narrowed to the fields this extension reads. */
 interface ToolEvent {
   toolName: string;
   input: Record<string, unknown>;
@@ -37,13 +24,11 @@ interface ToolEvent {
   isError?: boolean;
 }
 
-/** The tool-result content blocks we return — literal `type` so the patch is
- *  assignable to Pi's `(TextContent | ImageContent)[]`. Non-text blocks pass through. */
+/** Literal `type` so the patch is assignable to Pi's `(TextContent | ImageContent)[]`. */
 type ResultBlock =
   | { type: "text"; text: string }
   | { type: "image"; data: string; mimeType: string };
 
-/** The slice of ExtensionContext the extension reads. */
 interface DriftCtx {
   cwd: string;
   hasUI: boolean;
@@ -53,23 +38,14 @@ interface DriftCtx {
 /** Injection seams so the extension is driven deterministically in tests. */
 export interface DriftDeps {
   readConfig?: (cwd: string) => DriftConfig;
-  /** The ask-vs-assume classifier (defaults to a schema-constrained cheapQuery). */
   classify?: AskClassifier;
-  /** Current time in ms (rate limiter + night window). */
   now?: () => number;
-  /** Extract recent task context for the classifier prompt (defaults to session entries). */
   recentContext?: (ctx: DriftCtx) => string;
 }
 
-/** Cap on the recent-context string handed to the classifier (keeps the spawn cheap). */
 const CONTEXT_CAP = 1_500;
 
-/**
- * Best-effort recent-task context from session entries: the tail text of the most
- * recent user/assistant messages, capped. Purely defensive — Pi's entry shape is
- * read through `unknown`, and anything unrecognized yields "" (the classifier
- * prompt handles empty context). Never throws.
- */
+/** Defensive — an unrecognized entry shape yields "" rather than throwing. */
 export function recentContext(ctx: DriftCtx): string {
   let entries: unknown[];
   try {
@@ -86,7 +62,6 @@ export function recentContext(ctx: DriftCtx): string {
   return joined.length > CONTEXT_CAP ? joined.slice(joined.length - CONTEXT_CAP) : joined;
 }
 
-/** Pull the text of a user/assistant message entry, or undefined for anything else. */
 function messageText(entry: unknown): string | undefined {
   if (typeof entry !== "object" || entry === null) return undefined;
   const record = entry as Record<string, unknown>;
@@ -111,10 +86,6 @@ function messageText(entry: unknown): string | undefined {
   return text === "" ? undefined : text;
 }
 
-/**
- * Wire drift-correction onto `pi`. Config, the classifier, the clock, and the
- * context extractor are all injectable; the defaults are the real implementations.
- */
 export function registerDrift(pi: ExtensionAPI, deps: DriftDeps = {}): void {
   const readConfig = deps.readConfig ?? readDriftConfig;
   const now = deps.now ?? ((): number => Date.now());
@@ -143,9 +114,9 @@ export function registerDrift(pi: ExtensionAPI, deps: DriftDeps = {}): void {
     // Anti-nag gates, cheapest-first — all deterministic, BEFORE any spawn.
     if (!config.classifier) return undefined; // opt-in: off by default
     if (!driftCtx.hasUI) return undefined; // headless: no one to answer a question
-    if (isNight(new Date(now()), config.night)) return undefined; // night quiet window
+    if (isNight(new Date(now()), config.night)) return undefined;
     const candidate = candidateOp(typed.toolName, typed.input ?? {});
-    if (candidate === undefined) return undefined; // only mutations / destructive ops
+    if (candidate === undefined) return undefined;
     // Consume the rate-limit slot on the RUN (not just the block), so a "no
     // question needed" verdict still bounds the next spawn to one per window.
     if (!limiterFor(config.rateLimitMs).allow("classifier", now())) return undefined;
@@ -188,8 +159,8 @@ export function registerDrift(pi: ExtensionAPI, deps: DriftDeps = {}): void {
     }
 
     if (!counter.crossed(config.detourThreshold)) return undefined;
-    if (isNight(new Date(now()), config.night)) return undefined; // night quiet window
-    if (!limiterFor(config.rateLimitMs).allow("detour", now())) return undefined; // rate-limit
+    if (isNight(new Date(now()), config.night)) return undefined;
+    if (!limiterFor(config.rateLimitMs).allow("detour", now())) return undefined;
 
     const blocks: ResultBlock[] = Array.isArray(typed.content)
       ? (typed.content as ResultBlock[])

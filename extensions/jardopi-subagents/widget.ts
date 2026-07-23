@@ -14,7 +14,7 @@
  */
 import type { ThemeColor } from "@earendil-works/pi-coding-agent";
 import { keyValue, type KeyValueRow, span, type StyledText } from "../../core/index.ts";
-// Heavy tui component — type-only in the barrel (T-357); values deep-imported.
+// Heavy tui component: type-only in the barrel; values deep-imported.
 import { progressList, type ProgressRowInput, spinnerFrame } from "../../core/tui/progress.ts";
 import type { AgentDef } from "./agentdefs.ts";
 import type { AgentRecord, AgentStatus } from "./manager.ts";
@@ -77,11 +77,9 @@ export function formatToolList(tools: readonly string[]): string {
 }
 
 /**
- * The `model` row's value, phrased so the reader knows what it will REALLY run
- * as: `(inherit)` with no ref; `<ref> · ready` when it runs exactly as requested;
- * `<ref> → <effective>` when auth/quota degrade it to a different model (or
- * `<ref> → no authed provider` when nothing is available). Never a bare status
- * word.
+ * The `model` row's value, phrased so the reader knows what it will really
+ * run as: `(inherit)` with no ref; `<ref> · ready` when exact; `<ref> →
+ * <effective>` when auth/quota degrades it.
  */
 function modelValue(input: AgentSettingsInput): string {
   if (input.modelRef === "") return "(inherit)";
@@ -92,12 +90,8 @@ function modelValue(input: AgentSettingsInput): string {
 
 /**
  * The per-agent settings block for the `/agents` board detail pane — model,
- * tools, effort, prompt source — built on the shared `keyValue` pane so the
- * labels align to one column and long values (a big tools list, a `wants →
- * effective` model line) WRAP onto continuation lines within `width` instead of
- * being clipped. Rendered at the frame's true inner width by the board; the
- * default keeps back-compat callers single-line. Pure + an injected `fg`, so it
- * tests via a marker fn without a real Theme.
+ * tools, effort, prompt source — built on the shared `keyValue` pane so long
+ * values wrap onto continuation lines instead of being clipped.
  */
 export function renderAgentSettings(
   def: AgentDef,
@@ -184,10 +178,9 @@ export interface WidgetOpts {
 const SPINNER_PERIOD_MS = 1_000;
 
 /**
- * The widget row's leading glyph: a live spinner for a running agent (the shared
- * `spinnerFrame` ring, advanced by wall-clock so it turns while the widget
- * ticks), the static status glyph otherwise. Only the animated widget spins; the
- * transcript cards and the drill-in keep the steady `statusGlyph`.
+ * The widget row's leading glyph: a live spinner for a running agent
+ * (advanced by wall-clock so it turns while the widget ticks), the static
+ * status glyph otherwise.
  */
 function rowGlyph(status: AgentStatus, now: number): string {
   return status === "running"
@@ -247,12 +240,9 @@ export function formatElapsed(ms: number): string {
 }
 
 /**
- * One row per active agent (running / needs-approval) then per recently-finished
- * one (within its linger window), oldest-first, capped at MAX_ROWS with a
- * `+N more` overflow row. Empty array when nothing is active or recently done —
- * the widget then renders nothing. Lines are NOT width-clamped here; the caller
- * clamps (core `clampLines`) with the live terminal width, so real ANSI colours
- * measure as zero-width and never overflow.
+ * One row per active agent then per recently-finished one (within its linger
+ * window), oldest-first, capped at MAX_ROWS with a `+N more` overflow row.
+ * Empty array when nothing is active or recently done.
  */
 export function renderWidget(
   records: readonly AgentRecord[],

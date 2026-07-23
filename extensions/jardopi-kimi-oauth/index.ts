@@ -127,10 +127,8 @@ function defaultKimiCodeHome(): string {
 
 /**
  * Resolve the official CLI's home: `profile.providers.kimi.home` is the base
- * (default `~/.kimi-code`) and `KIMI_CODE_HOME` overrides it. A present-but-bad
- * profile value falls back to the default AND fires `onBadKey` once, so a
- * mistyped setting is surfaced rather than silently ignored. Read-only — the
- * official CLI's files are never written.
+ * (default `~/.kimi-code`), `KIMI_CODE_HOME` overrides it, and a bad profile
+ * value falls back to default while firing `onBadKey` once. Read-only.
  */
 export function resolveKimiHome(
   cwd?: string,
@@ -445,10 +443,9 @@ export interface KimiStreamDeps {
 }
 
 /**
- * Thin wrapper around pi-ai's `openai-completions` streamer: routes our
- * custom `kimi-openai-completions` api id to the OpenAI protocol, injects
- * the first-party identity headers, and rewrites Pi's `reasoning_effort`
- * into Kimi's `thinking: { type, effort }` request parameter.
+ * Thin wrapper around pi-ai's `openai-completions` streamer: injects the
+ * first-party identity headers and rewrites Pi's `reasoning_effort` into
+ * Kimi's `thinking: { type, effort }` request parameter.
  */
 export function buildStreamSimpleKimi(deps: KimiStreamDeps): StreamSimpleFn {
   return (model, context, options) => {
@@ -485,7 +482,7 @@ export function buildStreamSimpleKimi(deps: KimiStreamDeps): StreamSimpleFn {
 const COST_STANDARD = { input: 0.897, output: 3.724, cacheRead: 0.179, cacheWrite: 0.897 };
 const COST_HIGH_SPEED = { input: 1.793, output: 7.448, cacheRead: 0.359, cacheWrite: 1.793 };
 
-/** The subscription model catalog served by /coding/v1 (per the reference impl). */
+/** The subscription model catalog served by /coding/v1. */
 export const KIMI_MODELS = [
   {
     id: "kimi-for-coding",
@@ -531,9 +528,8 @@ export default function (pi: ExtensionAPI): void {
   const streamSimple = buildStreamSimpleKimi({ delegate: openAICompletionsApi().streamSimple });
   // Re-register Pi's kimi-coding provider on the OpenAI-compatible endpoint
   // with OAuth attached; `$KIMI_API_KEY` remains the non-subscription fallback.
-  // Double-cast (as in jardopi-xai-oauth): our OAuth credential shape is
-  // structurally compatible with the provider's generic OAuthConfig but not
-  // nominally assignable through it.
+  // Double-cast: our OAuth credential shape is structurally compatible with
+  // the provider's generic OAuthConfig but not nominally assignable through it.
   const config = {
     name: "Kimi For Coding",
     baseUrl: KIMI_BASE_URL,

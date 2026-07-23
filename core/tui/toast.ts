@@ -1,18 +1,7 @@
 /**
- * jardopi-core/tui/toast — notify helpers encoding the UX-doctrine wording
- * (components tier).
- *
- * `ctx.ui.notify` is jardopi's one-line status receipt, and the doctrine (§1
- * wording, §3 consistency) fixes exactly one style for it: a **lowercase
- * domain prefix**, the plain condition, and — where there is a fix — an
- * em-dash remedy (`"<domain>: <what happened> — <what to do>"`), with **no
- * terminal period**. Severity is mapped by intent, not guessed at the call
- * site: a success receipt is `"info"`, a caught `Error`'s message surfaces
- * **verbatim** as `"warning"`, and a usage/validation refusal is `"error"`.
- *
- * `notifyLine` composes the string; `toasts(ui)` binds the whole set to a UI so
- * a call reads `t.info("roster", "logged in")` rather than hand-assembling the
- * prefix and picking a severity each time.
+ * jardopi-core/tui/toast — notify helpers encoding the UX-doctrine wording:
+ * a lowercase domain prefix, no terminal period, an em-dash remedy when one
+ * exists. `toasts(ui)` binds the set so a call reads `t.info("roster", "logged in")`.
  */
 
 /** Pi's notify severities. */
@@ -24,12 +13,8 @@ export interface NotifyUI {
 }
 
 /**
- * Compose a doctrine status line: `"<domain>: <text>"`, with the domain token
- * lowercased (§1: the prefix is lowercase even when the product name is
- * capitalised elsewhere) and an optional ` — <remedy>` appended. A single
- * trailing period on `text` is trimmed so the receipt never ends in a full
- * stop; the rest of the wording (lowercase, no jargon, present tense) is the
- * caller's to get right per §1.
+ * Compose a doctrine status line: `"<domain>: <text>"`, domain lowercased,
+ * with an optional ` — <remedy>` appended. A trailing period on `text` is trimmed.
  */
 export function notifyLine(domain: string, text: string, remedy?: string): string {
   const body = text.replace(/\.\s*$/, "");
@@ -45,11 +30,7 @@ export interface Toasts {
   warn(domain: string, text: string, remedy?: string): void;
   /** A hard validation error at `"error"`: `"<domain>: <text>"` (+ optional remedy). */
   fail(domain: string, text: string, remedy?: string): void;
-  /**
-   * Surface a caught error's message **verbatim** at `"warning"` — the throw
-   * site owns the wording (§1), so it is not re-prefixed here. A non-`Error`
-   * value is coerced to its string form.
-   */
+  /** Surface a caught error's message verbatim at `"warning"`, not re-prefixed. */
   fromError(error: unknown): void;
   /** A malformed-invocation reply at `"warning"`: `"usage: <shape>"`. */
   usage(shape: string): void;

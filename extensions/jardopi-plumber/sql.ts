@@ -150,7 +150,6 @@ function tokenize(input: string): Token[] {
       i = j;
       continue;
     }
-    // Number: optional sign, digits, fraction, exponent.
     if (/[0-9]/.test(ch) || (ch === "-" && /[0-9]/.test(input[i + 1] ?? ""))) {
       const match = /^-?\d+(\.\d+)?([eE][+-]?\d+)?/.exec(input.slice(i));
       if (match === null) throw new PlumberError(`bad number at position ${i}`);
@@ -159,7 +158,6 @@ function tokenize(input: string): Token[] {
       i += text.length;
       continue;
     }
-    // Multi/single-char operators.
     const two = input.slice(i, i + 2);
     if (two === "!=" || two === "<>" || two === "<=" || two === ">=") {
       tokens.push({ type: "op", value: two === "<>" ? "!=" : two, pos: i });
@@ -338,7 +336,6 @@ class Parser {
     return { limit, offset };
   }
 
-  // expr := or
   private parseExpr(): Expr {
     return this.parseOr();
   }
@@ -372,13 +369,11 @@ class Parser {
       return expr;
     }
     const column = this.expectIdent();
-    // IS [NOT] NULL
     if (this.eatKeyword("is")) {
       const negate = this.eatKeyword("not");
       this.expectKeyword("null");
       return { kind: "null", column, negate };
     }
-    // [NOT] LIKE / [NOT] IN
     const negate = this.eatKeyword("not");
     if (this.eatKeyword("like")) {
       const token = this.next();
@@ -398,7 +393,6 @@ class Parser {
     if (negate) {
       throw new PlumberError("NOT here must be followed by LIKE or IN");
     }
-    // column op value
     const op = this.peek();
     if (op.type !== "op") {
       throw new PlumberError(`expected a comparison operator but found "${this.describe()}"`);
@@ -443,7 +437,6 @@ class Parser {
   }
 }
 
-/** Parse a query string into a validated `SelectQuery`, or throw `PlumberError`. */
 export function parseQuery(sql: string): SelectQuery {
   const trimmed = sql.trim();
   if (trimmed === "") throw new PlumberError("empty query");

@@ -33,7 +33,7 @@ import {
   span,
   wrapStyled,
 } from "../../core/index.ts";
-// Heavy tui component — type-only in the barrel (T-357); the value is deep-imported.
+// Heavy tui component: type-only in the barrel; the value is deep-imported.
 import { type FormStep, runForm } from "../../core/tui/form.ts";
 import {
   type BoardStyle,
@@ -254,11 +254,8 @@ const EMPTY_FIELD = span("dim", "—");
 
 /**
  * The selected task's detail pane (the right half of the two-pane board): its
- * title as a heading, the editable metadata as an aligned label/value block
- * (status · priority · assignee · tags · depends · updated, plus a blocked-by
- * row when deps are pending), and a short preview of the body. A width-aware
- * `LineBuilder` so long values wrap in place; every run is painted through the
- * bound `fg` (never a bare `theme.fg`).
+ * title as a heading, the editable metadata as an aligned label/value block,
+ * and a short preview of the body. A width-aware `LineBuilder` so long values wrap.
  */
 export function taskDetail(doc: TaskDoc, blocking: readonly string[], fg: Fg): LineBuilder {
   const meta = doc.meta;
@@ -302,17 +299,9 @@ export function taskDetail(doc: TaskDoc, blocking: readonly string[], fg: Fg): L
 }
 
 /**
- * The board component: a `SelectList` (Enter → show the hovered task) wrapped so
- * `c` / `e` / `m` / `a` resolve create / edit / move / assign instead — every
- * other key (arrows, enter, esc) delegates to the list. Mirrors `/agents`'s
- * picker (`jardopi-subagents/index.ts`'s `createAgentPicker`).
- *
- * When `details` is supplied the board renders **two panes** — the task list on
- * the left, the hovered task's detail (`taskDetail`) on the right — via `hstack`,
- * which collapses to a vertical stack below {@link TWO_PANE_COLLAPSE} columns.
- * `framed` (centered mount) drops the inline hint: the frame draws the legend on
- * its bottom rule. Without `details` (headless / empty), it renders the plain
- * list + hint exactly as before.
+ * The board component: a `SelectList` (Enter → show) wrapped so
+ * `c`/`e`/`m`/`a` resolve create/edit/move/assign instead. With `details`,
+ * renders two panes (list + hovered task's detail) via `hstack`.
  */
 export function createTaskBoard(
   items: SelectItem[],
@@ -395,9 +384,8 @@ function statusItems(store: TaskStore): SelectItem[] {
 
 /**
  * One centered free-text entry — the drill-in replacement for the Pi-native
- * `ctx.ui.input` (which pops anchored, off-center from the centered board it
- * drills in from). Same contract: resolves the typed value, or `undefined`
- * on Esc (matching `ctx.ui.input`'s cancel signal).
+ * `ctx.ui.input` (off-center from the centered board it drills in from).
+ * Same contract: resolves the typed value, or undefined on Esc.
  */
 async function askInput(
   ctx: ExtensionCommandContext,
@@ -413,11 +401,9 @@ async function askInput(
 }
 
 /**
- * Inline-edit flow for one task (`e` on the board): a field submenu, then a
- * picker for closed sets (priority/status) or a centered `askInput` for free
- * text (title/description/tags/assignee). Esc anywhere leaves the task
- * untouched; blank input is a no-op except the documented blank-clears cases
- * (tags, assignee).
+ * Inline-edit flow for one task: a field submenu, then a picker for closed
+ * sets or a centered `askInput` for free text. Esc anywhere leaves the task
+ * untouched; blank input is a no-op except the documented blank-clears cases.
  */
 async function editTask(store: TaskStore, ctx: ExtensionCommandContext, id: string): Promise<void> {
   const field = await pickValue(ctx, EDIT_FIELDS, undefined, "centered");
@@ -480,9 +466,8 @@ async function editTask(store: TaskStore, ctx: ExtensionCommandContext, id: stri
 
 /**
  * Bare `/tasks` (interactive): open the board, loop until Esc. Enter shows a
- * task's full detail; `c`/`e`/`m`/`a` create/edit/move/assign then refresh the
- * rows in place (re-fetching `listTasks`), matching the `/agents`
- * board-on-enter convention (`overlay:false` anchors in place of the editor).
+ * task's full detail; `c`/`e`/`m`/`a` create/edit/move/assign then refresh
+ * the rows in place.
  */
 async function runBoard(store: TaskStore, ctx: ExtensionCommandContext): Promise<void> {
   for (;;) {

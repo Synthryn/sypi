@@ -3,13 +3,10 @@
  *
  * Every Anthropic request re-places its `cache_control` breakpoint, so a naive
  * request-to-request diff reports a change every turn. This module fingerprints
- * each request's cache-relevant segments — system, tools, and every message
- * SEPARATELY — AFTER stripping `cache_control`, then diffs the fingerprint
- * against the previous turn's to NAME why the cache broke: a tool-list change,
- * a system-prompt change, an in-place history mutation, a compaction, a
- * model/thinking switch, or a plain TTL expiry (structure unchanged but the
- * cached prefix aged out). The dollar impact is read from the provider's real
- * `usage.cache_read`/`cache_write` counts — never estimated.
+ * each request's cache-relevant segments (system, tools, and every message
+ * SEPARATELY) AFTER stripping `cache_control`, then diffs against the previous
+ * turn to name why the cache broke. The dollar impact is read from the
+ * provider's real `usage.cache_read`/`cache_write` counts, never estimated.
  *
  * All state is in-memory (L3); nothing is written to disk.
  */
@@ -91,7 +88,7 @@ export interface AttributionResult {
 /**
  * Deterministic JSON with sorted keys, OMITTING every `cache_control` key at
  * any depth. Pi moves that breakpoint each request, so hashing it would flag a
- * false change on every turn — stripping it is what makes the diff meaningful.
+ * false change on every turn; stripping it is what makes the diff meaningful.
  */
 function stableStringify(value: unknown): string {
   if (value === null || value === undefined) return "null";
@@ -126,7 +123,6 @@ export function fingerprintPayload(sample: {
   };
 }
 
-/** Length of the shared leading run of two hash arrays. */
 function commonPrefixLength(a: readonly string[], b: readonly string[]): number {
   const limit = Math.min(a.length, b.length);
   let i = 0;
@@ -175,14 +171,13 @@ export function cacheDollars(usage: CacheUsageInfo, cost: CacheCostRates): Cache
 }
 
 /**
- * In-memory, per-conversation cache-break tracker (L3 — never persisted). The
+ * In-memory, per-conversation cache-break tracker (L3, never persisted). The
  * `key` scopes the previous-fingerprint slot so distinct conversations in one
  * process (e.g. subagents) don't cross-contaminate.
  */
 export class CacheAttributionTracker {
   private readonly previous = new Map<string, RequestFingerprint>();
 
-  /** Fingerprint the sample, diff against the last turn, and record the verdict. */
   attribute(key: string, sample: AttributionSample): AttributionResult {
     const fingerprint = fingerprintPayload(sample);
     const cause = diffCause(this.previous.get(key), fingerprint, sample.usage);

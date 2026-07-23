@@ -142,10 +142,9 @@ export function repoRosterDefs(): Map<RoleId, AgentDef> {
 }
 
 /**
- * The flat list a per-profile tool spec collapses to for the STORE: the
- * `base` list of a map, or the list itself. The map's full per-profile shape is
- * a repo-`.md` structural field carried straight to spawn time by
- * `rosterAgentDefs` (like `spawns`/`delegate`), so the store keeps a plain list.
+ * The flat list a per-profile tool spec collapses to for the store: the
+ * `base` list of a map, or the list itself. The map's full shape is a
+ * repo-`.md` structural field carried straight to spawn time.
  */
 function toolBaseList(tools: ToolsSpec | undefined): string[] {
   if (tools === undefined) return [];
@@ -466,10 +465,9 @@ function resolveOverridesFromBlock(
 }
 
 /**
- * Read + validate the per-role model/effort overrides from `profile.subagents`
- *. Dead-role keys and unavailable/deauthed models warn via `onBadKey`
- * and drop out (the role then falls back to its `.md` default). Used by the
- * session_start lint (onBadKey wired to `ctx.ui.notify`) and by tests.
+ * Read + validate the per-role model/effort overrides from
+ * `profile.subagents`. Dead-role keys and unavailable/deauthed models warn
+ * via `onBadKey` and drop out, falling back to the role's `.md` default.
  */
 export function resolveRoleOverrides(
   profile: string,
@@ -498,10 +496,9 @@ export const DEFAULT_WIDGET_PREFS: WidgetPrefs = {
 };
 
 /**
- * Read `profile.subagents.widget` defensively: `finishedTtlS` (seconds, >= 0)
- * and `holdFinished` (boolean). A present-but-bad value warns once per session
- * via `onBadKey` and falls back to its default; an absent one defaults
- * silently. Never throws.
+ * Read `profile.subagents.widget` defensively: `finishedTtlS` (seconds) and
+ * `holdFinished` (boolean). A bad value warns once via `onBadKey` and falls
+ * back to its default; an absent one defaults silently.
  */
 export function readWidgetPrefs(
   profile: string,
@@ -541,9 +538,8 @@ function applyRoleOverrides(prefs: SubagentsPrefs, block: unknown): void {
 
 /**
  * Persist a per-role model/effort override into `profile.subagents`.
- * `update` receives the role's current stored override and returns the next
- * (an empty result clears the entry). Every other profile field is preserved;
- * an emptied block is dropped so the profile stays clean.
+ * `update` receives the current stored override and returns the next (empty
+ * clears the entry); every other profile field is preserved.
  */
 export function setRoleOverride(
   profile: string,
@@ -605,10 +601,9 @@ export function vendorOf(provider: string): string {
 }
 
 /**
- * The Reviewer rule, enforced in code: cross-vendor ALWAYS — Sonnet 5
- * reviews GPT/Grok output, Sol reviews Claude output — never same-vendor,
- * never `max` effort (clamped to high). Same-session reuse can't happen by
- * construction: every spawn is a fresh child process in its own worktree.
+ * The Reviewer rule, enforced in code: cross-vendor ALWAYS — Sonnet 5 reviews
+ * GPT/Grok output, Sol reviews Claude output — never same-vendor, never `max`
+ * effort. Same-session reuse can't happen: every spawn is a fresh child.
  */
 export function pickReviewer(sessionProvider: string): FallbackStep {
   const step =
@@ -713,15 +708,9 @@ export interface ResolveOptions {
 }
 
 /**
- * The preset-level OpenRouter backstop: the final resort when a def's
- * whole fallback chain — and any Claude collapse — is exhausted with nothing
- * authed. Routes to OpenRouter DeepSeek v4 (Pro for the hard-tier roles the work
- * preset upgrades, Flash otherwise), so a spawn NEVER dies "not-authed" while
- * OpenRouter is authed. This holds for both presets: the personal preset's
- * openrouter-last policy already defers OpenRouter to last, and a backstop is
- * last by construction, so it never jumps ahead of an authed sub. The reviewer
- * is excluded — its cross-vendor invariant outranks never-failing, so it errors
- * rather than have OpenRouter review OpenRouter output.
+ * The preset-level OpenRouter backstop: the final resort when a def's whole
+ * fallback chain is exhausted with nothing authed. Excludes the reviewer —
+ * its cross-vendor invariant outranks never-failing.
  */
 export function openrouterBackstop(def: AgentDef): FallbackStep | undefined {
   if (def.name === "reviewer") return undefined;
@@ -735,13 +724,9 @@ export function openrouterBackstop(def: AgentDef): FallbackStep | undefined {
 }
 
 /**
- * Resolve a def's model at spawn time: resolve aliases, apply the
- * reviewer rule, walk primary → fallback under the preset's routing policy.
- * Returns the resolved def, or an error string when no provider is available
- * ("engine unavailable" reported distinctly from "not authed"). Defs without
- * a provider-qualified model (plain `.md` defs) pass through untouched —
- * EXCEPT a def named `reviewer`, which always goes through the cross-vendor
- * gate (never pass-through, never same-vendor, never max).
+ * Resolve a def's model at spawn time: resolve aliases, apply the reviewer
+ * rule, walk primary → fallback under the preset's routing policy. Returns
+ * the resolved def, or an error string when no provider is available.
  */
 export function resolveSpawnDef(def: AgentDef, options: ResolveOptions): AgentDef | string {
   const now = options.now ?? Date.now();

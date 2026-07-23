@@ -1,5 +1,5 @@
 /**
- * jardopi-toolresult/readcache — the re-read dedup transform.
+ * jardopi-toolresult/readcache: the re-read dedup transform.
  *
  * A model that re-`read`s a file it already read this session pays the full token
  * cost for content already in context. This transform keeps a session-scoped
@@ -11,23 +11,20 @@
  *
  * This is the ONE deliberately-stateful transform. It stays cache-safe because
  * each tool_result is condensed exactly once, when it arrives, then frozen into
- * history — the hook never re-condenses a past result, so the ledger's order
+ * history; the hook never re-condenses a past result, so the ledger's order
  * dependence can't retro-rewrite anything already cached. The ledger is in-memory
- * only (dies with the process = the session); it writes nothing to disk or repo
- * (L3). `resetReadLedger` exists so tests start from an empty ledger.
+ * only (dies with the process = the session); it writes nothing to disk or repo.
  */
 import { createHash } from "node:crypto";
 import type { Transform, TransformResult, TransformState } from "./registry.ts";
 
-/** Session-scoped `path → last-seen content hash`. In-memory only (L3-clean). */
 const ledger = new Map<string, string>();
 
-/** Clear the ledger. For tests — each case starts from a known-empty session. */
+/** Clear the ledger. For tests: each case starts from a known-empty session. */
 export function resetReadLedger(): void {
   ledger.clear();
 }
 
-/** A stable content hash for change detection (first 16 hex of a sha256). */
 function contentHash(text: string): string {
   return createHash("sha256").update(text).digest("hex").slice(0, 16);
 }

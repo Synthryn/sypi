@@ -1,25 +1,25 @@
 /**
- * jardopi-netpeek — read the browser's Network tab directly, killing the
+ * jardopi-netpeek: read the browser's Network tab directly, killing the
  * copy-paste-cURL-and-response-into-the-agent loop.
  *
- * ONE model tool, `netpeek`, with five ops (L2 — one tool per domain, behaviour
+ * ONE model tool, `netpeek`, with five ops (L2: one tool per domain, behaviour
  * via `op`):
- *   attach — connect to a Chromium browser's CDP over ws://localhost:9222,
- *            subscribe to the Network domain, and buffer request/response
- *            events into in-memory ext state (L3 — nothing on disk or in the repo).
- *   list   — compact filterable table (method/host/path/status/size), ~10 tok/row.
- *   get    — full request + response for one id, body fetched via
- *            Network.getResponseBody.
- *   curl   — a reproducible (credential-redacted) cURL for one id.
- *   har    — import a DevTools "Export HAR" file (fallback for locked-down
- *            browsers where the debug flag is blocked).
+ *   attach: connect to a Chromium browser's CDP over ws://localhost:9222,
+ *           subscribe to the Network domain, and buffer request/response
+ *           events into in-memory ext state (L3, nothing on disk or in the repo).
+ *   list: compact filterable table (method/host/path/status/size), ~10 tok/row.
+ *   get: full request + response for one id, body fetched via
+ *        Network.getResponseBody.
+ *   curl: a reproducible (credential-redacted) cURL for one id.
+ *   har: import a DevTools "Export HAR" file (fallback for locked-down
+ *        browsers where the debug flag is blocked).
  *
- * The CDP client is built over an injectable transport seam (`./cdp.ts`,
- * mirroring jardopi-mcp), so the whole flow is tested against an in-memory fake
- * with no live browser. Zero runtime deps (raw WebSocket + JSON — L7).
+ * The CDP client is built over an injectable transport seam (`./cdp.ts`), so
+ * the whole flow is tested against an in-memory fake with no live browser. Zero
+ * runtime deps (raw WebSocket + JSON, L7).
  *
  * SECURITY: every captured request/response is scrubbed by `./redact.ts` before
- * it enters model context — cookies, auth headers, and embedded tokens never
+ * it enters model context: cookies, auth headers, and embedded tokens never
  * reach the model raw (see that module). netpeek imports only jardopi-core (L1);
  * it shares the redaction primitives with the jardopi-redact extension rather
  * than importing it.
@@ -134,7 +134,7 @@ async function opAttach(
       await client.enableNetwork();
       state.clients.set(target.id, client);
       // Redact: a tab URL/title routinely carries a live credential (OAuth
-      // callback ?access_token=, magic-login ?token=) — never emit it raw.
+      // callback ?access_token=, magic-login ?token=), never emit it raw.
       const label = target.title
         ? redactBody(target.title)
         : target.url
@@ -167,7 +167,7 @@ async function opGet(state: NetpeekState, id: string | undefined): Promise<ToolR
         const { body, base64Encoded } = await client.getResponseBody(entry.requestId);
         entry.responseBody = decodeBody(body, base64Encoded);
       } catch {
-        // Body no longer available (evicted, or the request had none) — headers only.
+        // Body no longer available (evicted, or the request had none); headers only.
       }
     }
   }

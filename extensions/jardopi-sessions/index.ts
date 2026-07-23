@@ -210,12 +210,8 @@ export function buildHistoryRows(sessions: readonly SessionSummary[]): SelectIte
 
 /**
  * The `/history` board: a `SelectList` of past sessions. Enter resolves the
- * highlighted row's path (→ resume); Esc resolves `undefined` (→ dismiss, no
- * resume) — Convention A (`boardOnEnterStandard`).
- *
- * `framed` (centered-overlay boards): the frame draws the key legend
- * on its own bottom rule, so the inner picker must not repeat `HISTORY_HINT`.
- * Anchored mounts leave it `false` and keep the inline hint.
+ * highlighted row's path (→ resume); Esc resolves `undefined` (→ dismiss).
+ * When `framed`, the frame already draws the key legend, so the inline hint is suppressed.
  */
 export function createHistoryPicker(
   rows: SelectItem[],
@@ -358,10 +354,8 @@ function cheapest(models: readonly Model<Api>[]): Model<Api> | undefined {
 
 /**
  * Pick the cheapest reachable model to name a session, preferring
- * subscription-OAuth providers: (a) Anthropic Haiku on OAuth, then (b) the
- * smallest xAI Grok on OAuth, then (c) the cheapest OpenRouter model — its
- * presence in `getAvailable()` already implies OpenRouter auth is configured.
- * Returns undefined when nothing qualifies, so the caller silently skips.
+ * subscription-OAuth: Anthropic Haiku, then smallest xAI Grok, then cheapest
+ * OpenRouter. Undefined when nothing qualifies, so the caller silently skips.
  */
 export function pickCheapModel(source: CheapModelSource): Model<Api> | undefined {
   const available = source.getAvailable();
@@ -399,15 +393,9 @@ export interface AutoNameDeps {
 }
 
 /**
- * Name the current session from its first user prompt, once. No-ops (never
- * throws) when the session is already named, has no prompt yet, or no cheap
- * model / auth is reachable. Auth + headers come from Pi's own resolver, so the
- * request keeps first-party identity (L6) — nothing is hand-rolled.
- *
- * Stale-ctx invariant: every `ctx` read happens before the first await (a
- * session replacement invalidates the captured ctx — see core/stale.ts); after
- * the completion resolves only `pi` is touched, guarded below so a replacement
- * that landed while the call was in flight makes this bail, not throw.
+ * Name the current session from its first user prompt, once; no-ops when
+ * already named, promptless, or nothing reachable. Every `ctx` read happens
+ * before the first await, since a mid-call session replacement invalidates it.
  */
 export async function autoNameSession(
   pi: ExtensionAPI,

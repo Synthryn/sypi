@@ -1,9 +1,9 @@
 /**
- * jardopi-atlassian/api — config + token store, MCP client, and the
+ * jardopi-atlassian/api: config + token store, MCP client, and the
  * Jira/Confluence operations behind the `atlassian` tool.
  *
  * Ops call Atlassian's hosted MCP server (`mcp.atlassian.com`) over
- * MCP's streamable-http transport — NOT the classic Cloud REST API. The MCP
+ * MCP's streamable-http transport, NOT the classic Cloud REST API. The MCP
  * login mints tokens audience-bound to the MCP resource (RFC 8707),
  * so they are invalid for classic REST (`/ex/jira/...` 401s); the MCP tools
  * are the only surface those tokens can reach. The tiny MCP requester here is
@@ -11,22 +11,27 @@
  * extension, and streamable-http replies arrive in the POST response, so no
  * decoupled transport is needed. The classic REST layer below is retained
  * ONLY for the deprecated `legacy3lo` flow (self-registered 3LO app, whose
- * tokens carry the classic REST audience); routing is by token provenance —
+ * tokens carry the classic REST audience); routing is by token provenance:
  * a stored DCR `clientId` means MCP, its absence means legacy REST.
  *
  * All state lives under `~/.pi/agent/jardopi/atlassian/` (L3). Every network
  * call goes through an injected `fetch`, so tests run fully offline. Output is
- * compact text — never raw JSON dumps.
+ * compact text, never raw JSON dumps.
  */
 import { chmodSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { stateDir, type OAuthTokens } from "../../core/index.ts";
 import { refreshAuthCodeTokens } from "../../core/oauth-code.ts";
+import { CredentialStoreUnavailableError, type CredentialStore } from "../../core/credentials.ts";
+
+/** Keyring coordinates for the migrated legacy3lo client secret. */
+const CREDENTIAL_SERVICE = "jardopi-atlassian";
+const LEGACY_SECRET_ACCOUNT = "legacy3lo-client-secret";
 
 export const ATLASSIAN_AUTH_URL = "https://auth.atlassian.com/authorize";
 export const ATLASSIAN_TOKEN_URL = "https://auth.atlassian.com/oauth/token";
 export const ATLASSIAN_API_BASE = "https://api.atlassian.com";
-/** Atlassian's hosted MCP endpoint — the streamable-http POST target AND the
+/** Atlassian's hosted MCP endpoint: the streamable-http POST target AND the
  * RFC 8707 resource the login mints tokens for. */
 export const MCP_ENDPOINT = "https://mcp.atlassian.com/v1/mcp";
 export const DEFAULT_REDIRECT_URI = "http://localhost:8976/atlassian/callback";
@@ -60,20 +65,16 @@ export class AtlassianHttpError extends AtlassianError {
 }
 
 /**
- * Per-request cap (ms) for the OAuth login-path fetches — RFC 8414 discovery,
- * RFC 7591 DCR, and the authorization-code token exchange. The MCP RPC path has
- * its own {@link MCP_TIMEOUT_MS}; the login path previously had NO timeout, so
- * a hung auth/token endpoint stalled the turn (the token exchange hangs AFTER
- * the browser callback has resolved — the "post-OAuth hard hang").
+ * Per-request cap (ms) for the OAuth login-path fetches: RFC 8414 discovery,
+ * RFC 7591 DCR, and the authorization-code token exchange. Without it a hung
+ * auth/token endpoint stalls the turn after the browser callback resolves.
  */
 export const AUTH_TIMEOUT_MS = 30_000;
 
 /**
- * Wrap a `fetch` so every request it makes is bounded by `timeoutMs`. On expiry
- * the in-flight request is aborted AND the returned promise rejects via a race —
- * so even a transport that ignores the `AbortSignal` (see the login flow's
- * loopback edge cases) can never hang the turn. Mirrors {@link mcpRpc}'s cap for
- * the auth path, which core's token exchange runs on the passed `fetchImpl`.
+ * Wrap a `fetch` so every request it makes is bounded by `timeoutMs`. Aborts
+ * AND races the returned promise, so even a transport that ignores the
+ * `AbortSignal` can never hang the turn.
  */
 export function fetchWithTimeout(fetchImpl: typeof fetch, timeoutMs: number): typeof fetch {
   return async (input, init) => {
@@ -141,13 +142,17 @@ function stringArray(value: unknown): string[] | undefined {
 }
 
 // ---------------------------------------------------------------------------
-// Config (OAuth app registration) + stored tokens — jardopi state, never a repo
+// Config (OAuth app registration) + stored tokens: jardopi state, never a repo
 // ---------------------------------------------------------------------------
 
 export interface AtlassianConfig {
   /** OAuth 2.0 (3LO) app client id from developer.atlassian.com (config value, not an API key). */
   clientId: string;
-  /** Only if the app was registered as a confidential client. */
+  /**
+   * Only if the app was registered as a confidential client. A plaintext
+   * value here is a legacy shape: `readConfig` migrates it into the OS
+   * credential store and strips the field on next read.
+   */
   clientSecret?: string;
   redirectUri: string;
   scopes: string[];
@@ -163,11 +168,23 @@ export function configPath(): string {
   return join(stateDir("atlassian"), "config.json");
 }
 
-/** Read `atlassian/config.json`; undefined when missing or lacking a clientId. */
-export function readConfig(): AtlassianConfig | undefined {
+/**
+ * Read `atlassian/config.json`; undefined when missing or lacking a clientId.
+ * A plaintext `clientSecret` field is migrated into `store` on first read and
+ * stripped from the file; the keyring holds it from then on. Migration is
+ * best-effort: if `store` is unavailable this call still returns the secret
+ * (read from the file), it just doesn't migrate yet.
+ */
+export async function readConfig(store: CredentialStore): Promise<AtlassianConfig | undefined> {
+  let raw: string;
+  try {
+    raw = readFileSync(configPath(), "utf8");
+  } catch {
+    return undefined;
+  }
   let parsed: unknown;
   try {
-    parsed = JSON.parse(readFileSync(configPath(), "utf8"));
+    parsed = JSON.parse(raw);
   } catch {
     return undefined;
   }
@@ -181,8 +198,30 @@ export function readConfig(): AtlassianConfig | undefined {
     scopes: stringArray(record["scopes"]) ?? DEFAULT_SCOPES,
     legacy3lo: record["legacy3lo"] === true,
   };
-  const secret = asString(record["clientSecret"]);
-  if (secret !== undefined && secret !== "") config.clientSecret = secret;
+  const plaintextSecret = asString(record["clientSecret"]);
+  if (plaintextSecret !== undefined && plaintextSecret !== "") {
+    config.clientSecret = plaintextSecret;
+    try {
+      await store.set(CREDENTIAL_SERVICE, LEGACY_SECRET_ACCOUNT, plaintextSecret);
+      const { clientSecret: _drop, ...rest } = record;
+      const target = configPath();
+      const tmp = `${target}.${process.pid}.tmp`;
+      writeFileSync(tmp, `${JSON.stringify(rest, null, 2)}\n`);
+      renameSync(tmp, target);
+    } catch (error) {
+      if (!(error instanceof CredentialStoreUnavailableError)) throw error;
+      // Keyring unreachable this run — keep using the plaintext value, migrate
+      // next time the store is reachable.
+    }
+    return config;
+  }
+  try {
+    const stored = await store.get(CREDENTIAL_SERVICE, LEGACY_SECRET_ACCOUNT);
+    if (stored !== undefined) config.clientSecret = stored;
+  } catch (error) {
+    if (!(error instanceof CredentialStoreUnavailableError)) throw error;
+    // No keyring access this run — proceed as if no confidential-client secret exists.
+  }
   return config;
 }
 
@@ -204,7 +243,7 @@ export interface StoredAuth {
   clientId?: string;
   /** token_endpoint to refresh against (MCP flow; legacy falls back to 3LO). */
   tokenUrl?: string;
-  /** Scopes granted at login — the real read-only vs read-write boundary. */
+  /** Scopes granted at login: the real read-only vs read-write boundary. */
   scopes?: string[];
 }
 
@@ -212,7 +251,7 @@ export function authStorePath(): string {
   return join(stateDir("atlassian"), "tokens.json");
 }
 
-/** Read stored tokens; undefined when absent/invalid — this is the tool gate. */
+/** Read stored tokens; undefined when absent/invalid, this is the tool gate. */
 export function readAuth(): StoredAuth | undefined {
   let parsed: unknown;
   try {
@@ -246,17 +285,9 @@ export function readAuth(): StoredAuth | undefined {
 }
 
 /**
- * Persist tokens to the `0600` store (§6 doctrine: OS keyring OR a 0600 file
- * written atomically). Atlassian stays on the file — see the extension README
- * for the deliberate keyring-vs-0600 decision (T-098). Two properties matter
- * for a secret at rest, and the naive `writeFileSync(path, ..., {mode:0o600})`
- * gives neither on an overwrite: (1) `mode` is honoured only when the file is
- * *created*, so re-saving over a file that already exists with looser perms
- * leaves those perms untouched — `chmodSync` re-asserts `0600` every write;
- * (2) a direct write is non-atomic, so a crash or a concurrent reader can see a
- * truncated token file — write to a sibling temp path then `rename` (atomic on
- * the same filesystem) so a reader only ever sees the whole old or whole new
- * file. The token value is never logged or put in an error message.
+ * Persist tokens to the `0600` store, atomically (temp file then `rename`,
+ * with `0600` re-asserted every write since `writeFileSync`'s `mode` is
+ * ignored on an overwrite). The token value is never logged.
  */
 export function writeAuth(auth: StoredAuth): void {
   const target = authStorePath();
@@ -273,7 +304,7 @@ export function clearAuth(): void {
 /**
  * Combine fresh OAuth tokens with the selected site into a StoredAuth. The
  * client identity (clientId/tokenUrl/scopes) is carried over so a refresh
- * never drops it — rotation-safe.
+ * never drops it, rotation-safe.
  */
 export function mergeTokens(
   site: Pick<StoredAuth, "cloudId" | "siteUrl" | "siteName"> &
@@ -306,12 +337,13 @@ export function tokenAllowsWrite(auth: StoredAuth | undefined): boolean {
 }
 
 // ---------------------------------------------------------------------------
-// LEGACY classic-REST client (deprecated, `legacy3lo` only — see header note)
+// LEGACY classic-REST client (deprecated, `legacy3lo` only; see header note)
 // ---------------------------------------------------------------------------
 
 export interface HttpDeps {
   fetchImpl: typeof fetch;
   now: () => number;
+  store: CredentialStore;
 }
 
 export interface ApiResult {
@@ -327,14 +359,14 @@ async function refreshStored(deps: HttpDeps, auth: StoredAuth): Promise<StoredAu
   // MCP-flow tokens carry their own client identity; legacy 3LO tokens fall
   // back to the self-registered app in config.json (deprecated).
   // A refresh is a token request, so the MCP flow re-states the RFC 8707
-  // resource — otherwise a rotated token could come back with a different
+  // resource; otherwise a rotated token could come back with a different
   // (or broader) audience than the one minted at login.
   const mcpFlow = auth.clientId !== undefined;
   let clientId = auth.clientId;
   let clientSecret: string | undefined;
   let tokenUrl = auth.tokenUrl ?? ATLASSIAN_TOKEN_URL;
   if (clientId === undefined) {
-    const config = readConfig();
+    const config = await readConfig(deps.store);
     if (config === undefined) {
       throw new AtlassianError(
         `Atlassian OAuth config missing at ${configPath()} — run /atlassian login`,
@@ -406,7 +438,7 @@ export interface AccessibleSite {
   name: string;
 }
 
-/** LEGACY post-login site listing — needs a classic-REST-audience 3LO token. */
+/** LEGACY post-login site listing; needs a classic-REST-audience 3LO token. */
 export async function fetchAccessibleSites(
   deps: HttpDeps,
   access: string,
@@ -437,10 +469,9 @@ export async function fetchAccessibleSites(
 export const MCP_PROTOCOL_VERSION = "2025-03-26";
 
 /**
- * Hard per-request cap (ms) for one MCP RPC — spans the initial POST *and* any
- * SSE read that follows. A hung server, or one that accepts the request but
- * never sends (or holds an event-stream open without) the matching response,
- * must never stall the turn; on expiry the request is aborted and rejects.
+ * Hard per-request cap (ms) for one MCP RPC: spans the initial POST and any
+ * SSE read that follows, so a server that never sends the matching response
+ * can never stall the turn; on expiry the request is aborted and rejects.
  */
 export const MCP_TIMEOUT_MS = 15_000;
 
@@ -513,13 +544,8 @@ function matchResponse(message: unknown, id: number): { value: unknown } | undef
 
 /**
  * POST one JSON-RPC message to the MCP endpoint and return the matching
- * `result`. The response may be plain JSON or an SSE stream (`data:` events);
- * the SSE case is streamed and returns as soon as the matching response
- * arrives (the spec says a server SHOULD close the stream after responding,
- * but one that holds it open must not hang the tool — the caller-supplied
- * `signal` bounds that, see {@link mcpRpc}). Echoes the server-issued
- * `Mcp-Session-Id`; throws `AtlassianHttpError` on HTTP failure (the 401 case
- * drives token refresh) and `AtlassianError` on a JSON-RPC error.
+ * `result`. Handles both a plain-JSON response and an SSE stream, returning
+ * as soon as the matching response arrives.
  */
 async function mcpRpcRequest(
   deps: HttpDeps,
@@ -544,7 +570,7 @@ async function mcpRpcRequest(
   if (issued !== null && issued !== "") session.sessionId = issued;
   if (!response.ok) throw new AtlassianHttpError(response.status);
   const id = payload["id"];
-  if (typeof id !== "number") return undefined; // notification — 202, no body
+  if (typeof id !== "number") return undefined; // notification: 202, no body
   const noResponse = (): AtlassianError =>
     new AtlassianError("Atlassian MCP endpoint returned no response to the request");
   const contentType = response.headers.get("content-type") ?? "";
@@ -595,10 +621,8 @@ async function mcpRpcRequest(
 
 /**
  * {@link mcpRpcRequest} under a hard {@link MCP_TIMEOUT_MS} cap. The shared
- * `AbortSignal` cancels the in-flight fetch/stream on expiry (so a real server
- * request is actually torn down, not left dangling), and the race rejects with
- * `AtlassianError` even if the transport ignores the signal. Behaviour on the
- * success path is identical to a bare request.
+ * `AbortSignal` tears down the in-flight fetch/stream on expiry, and the race
+ * rejects even if the transport ignores the signal.
  */
 async function mcpRpc(
   deps: HttpDeps,
@@ -675,8 +699,7 @@ async function mcpCallToolRaw(
 /**
  * Call one Atlassian MCP tool with the stored auth: proactive refresh when
  * expiring, `cloudId` injected into every call, and a single refresh + retry
- * on 401 (with a fresh MCP session, since the old one was minted under the
- * stale token).
+ * on 401 with a fresh MCP session.
  */
 export async function mcpCallTool(
   deps: HttpDeps,
@@ -705,7 +728,7 @@ export interface McpToolSchema {
   name: string;
   description: string;
   required: readonly string[];
-  /** Each arg with its JSON-Schema type — so call sites match the exact shape. */
+  /** Each arg with its JSON-Schema type, so call sites match the exact shape. */
   properties: ReadonlyArray<{ name: string; type: string }>;
 }
 
@@ -758,9 +781,8 @@ async function mcpListToolsRaw(
 }
 
 /**
- * The live tool catalogue from the MCP server (`tools/list`) — the authoritative
+ * The live tool catalogue from the MCP server (`tools/list`): the authoritative
  * arg schemas, so tool calls are built from ground truth rather than guessed.
- * Uses the stored auth with the same refresh-on-401 retry as `mcpCallTool`.
  */
 export async function mcpListTools(deps: HttpDeps): Promise<McpToolSchema[]> {
   let auth = readAuth();
@@ -799,10 +821,9 @@ export function renderToolSchemas(tools: readonly McpToolSchema[]): string {
 }
 
 /**
- * Post-login site listing over MCP (`getAccessibleAtlassianResources`) with an
- * explicit just-minted token — this is what fixes custom domains: the cloudId
- * comes from the MCP server itself, never from a classic-REST lookup the
- * MCP-audience token cannot reach.
+ * Post-login site listing over MCP (`getAccessibleAtlassianResources`): the
+ * cloudId comes from the MCP server itself, never from a classic-REST lookup
+ * the MCP-audience token cannot reach.
  */
 export async function fetchAccessibleSitesViaMcp(
   deps: HttpDeps,
@@ -939,10 +960,8 @@ function clip(text: string, max: number): string {
 }
 
 /**
- * Hard ceiling on the text ANY op returns to the model. The per-op renderers
- * already bound their own output (compact lines, capped fields); this is the
- * final backstop so an unexpected server shape can never dump an unbounded
- * payload into the turn (guards against a raw result reaching the model).
+ * Hard ceiling on the text ANY op returns to the model: the final backstop
+ * so an unexpected server shape can never dump an unbounded payload.
  */
 export const MAX_RESULT_CHARS = 8000;
 
@@ -952,13 +971,13 @@ export function boundResult(text: string): string {
 }
 
 // ---------------------------------------------------------------------------
-// Jira ops — MCP tools by default; classic REST only on the legacy3lo path.
+// Jira ops: MCP tools by default; classic REST only on the legacy3lo path.
 // MCP tool names/arg shapes follow github.com/atlassian/atlassian-mcp-server;
 // a live pilot against mcp.atlassian.com must confirm them (see README).
 // ---------------------------------------------------------------------------
 
-/** Max rows any search op renders, whatever the server returns — defends the
- * model-facing output against a server that ignores `maxResults`. */
+/** Max rows any search op renders, defending the model-facing output against
+ * a server that ignores `maxResults`. */
 const SEARCH_RESULT_CAP = 25;
 /** Per-row cap for a free-text field (issue summary / page title). */
 const LINE_FIELD_MAX = 120;
@@ -1021,7 +1040,6 @@ export async function jiraSearch(deps: HttpDeps, jql: string, limit: number): Pr
   return body === undefined ? truncate(text) : renderIssueSearch(body);
 }
 
-/** Compact multi-line rendering of one issue body (ADF description flattened). */
 /** A Jira rich-text field may arrive as ADF (object) or already-rendered text. */
 function adfOrText(node: unknown): string {
   return typeof node === "string" ? node : adfToText(node);
@@ -1047,7 +1065,7 @@ function renderComments(fields: unknown): string[] {
   return lines;
 }
 
-/** Status transitions from the changelog — answers "who moved/approved it". */
+/** Status transitions from the changelog: answers "who moved/approved it". */
 function renderStatusHistory(body: unknown): string[] {
   const histories = asArray(get(body, "changelog", "histories")) ?? [];
   const rows: string[] = [];
@@ -1388,7 +1406,7 @@ export async function confluenceUpdatePage(
     throw new AtlassianError("update_page: nothing to update — pass title or body");
   }
   if (!useClassicRest()) {
-    // The MCP updateConfluencePage tool marks `body` required — a title-only
+    // The MCP updateConfluencePage tool marks `body` required; a title-only
     // update would 400 (-32602). Fail with a clear message instead.
     if (args.body === undefined) {
       throw new AtlassianError(

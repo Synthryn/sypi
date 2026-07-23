@@ -6,9 +6,7 @@ export default defineConfig({
     include: ["**/*.test.ts", "extensions/**/test.ts"],
     // Peer-agent worktrees carry stale test copies that read the main tree's
     // files (schema-sync etc.) — never part of this checkout's suite.
-    // test/e2e is the opt-in in-process board tier: its own config
-    // (vitest.e2e.config.ts) + `npm run test:e2e`, never part of `npm run check`.
-    exclude: ["**/node_modules/**", "**/.claude/**", "test/e2e/**"],
+    exclude: ["**/node_modules/**", "**/.claude/**"],
     // Native embedding (fastembed/sqlite-vec) and real child-process spawn
     // tests exceed the 5s default under full-suite parallel contention.
     testTimeout: 20000,

@@ -1,24 +1,21 @@
 /**
- * jardopi-toolresult/skeleton — the file-skeleton transform.
+ * jardopi-toolresult/skeleton: the file-skeleton transform.
  *
  * A `read` of a large TS/JS file is mostly body the model does not need yet: it
- * needs the SHAPE (what is defined, where) so it can then read the one span that
- * matters. This transform rewrites such a read to its outline — the import lines
- * plus every top-level and member signature with its `Lstart-Lend` range — and a
+ * needs the shape (what is defined, where) so it can then read the one span that
+ * matters. This transform rewrites such a read to its outline (the import lines
+ * plus every top-level and member signature with its `Lstart-Lend` range) and a
  * one-line "read a range for the body" hint. It is lossy, so the hook stashes the
  * full original; `unfold` restores it verbatim.
  *
- * The outline is a dependency-free heuristic (comment/string strip → brace-span →
- * signature matchers), the same shape jardopi-codegraph's indexer proved out. L1
- * forbids importing that extension and there is no vendored tree-sitter grammar to
- * reuse (ast-edit shells to `sg`, codegraph is regex), and L7 forbids adding a
- * parser dependency — so the minimal necessary subset is replicated here. Non-TS/JS
- * reads (and reads with no resolvable path) fall through untouched to the generic
- * oversized-dump fallback.
+ * The outline is a dependency-free heuristic (comment/string strip, brace-span,
+ * signature matchers): no vendored tree-sitter grammar is used, so the minimal
+ * necessary subset is replicated here. Non-TS/JS reads (and reads with no
+ * resolvable path) fall through untouched to the generic oversized-dump fallback.
  */
 import type { Transform, TransformResult, TransformState } from "./registry.ts";
 
-/** A read is outlined only above this many lines — smaller files are cheap whole. */
+/** A read is outlined only above this many lines; smaller files are cheap whole. */
 const SKELETON_MIN_LINES = 200;
 
 /** Extensions whose signatures the heuristic matchers understand. */
@@ -41,7 +38,6 @@ interface OutlineDef {
 /**
  * Strip comment bodies and string/template *contents* so braces and def keywords
  * counted downstream are real code, never text inside a `"…"` / `` `…` `` / `//`.
- * Ported minimal from codegraph's `stripCode` (L1: cannot import it).
  */
 function stripCode(lines: readonly string[]): string[] {
   const out: string[] = [];
@@ -139,7 +135,6 @@ const METHOD_EXCLUDE = new Set([
   "do",
 ]);
 
-/** Whether `stripped` opens a definition worth an outline row (not import). */
 function defKind(stripped: string): SymbolKind | undefined {
   for (const matcher of DEF_MATCHERS) {
     if (matcher.re.exec(stripped)?.[matcher.group] !== undefined) return matcher.kind;
@@ -153,13 +148,9 @@ function defKind(stripped: string): SymbolKind | undefined {
 }
 
 /**
- * Best-effort last line of the declaration opening at `start`. A brace-bearing decl
- * (interface/class/function body/object type) ends where its brace depth balances.
- * A brace-less decl — a multi-line `type Foo = A | B;` or a single-expression arrow
- * — ends at its terminating `;`, so its continuation lines are scanned rather than
- * the statement being assumed single-line (the old rule collapsed it to `start`). A
- * blank line or the start of the next definition bounds the scan, so a `;`-less
- * (ASI) statement ends at the previous line instead of running away to EOF.
+ * Best-effort last line of the declaration opening at `start`. A brace-bearing
+ * decl ends where its brace depth balances; a brace-less decl (a multi-line
+ * type or single-expression arrow) scans to its terminating `;`, bounded by a blank line or the next definition so it never runs away to EOF.
  */
 function spanEnd(stripped: readonly string[], start: number): number {
   let depth = 0;
@@ -187,7 +178,6 @@ function spanEnd(stripped: readonly string[], start: number): number {
   return stripped.length - 1;
 }
 
-/** The outline of a source: import lines + signature rows, in file order. */
 export interface Outline {
   readonly imports: readonly string[];
   readonly defs: readonly OutlineDef[];
@@ -223,7 +213,6 @@ export function outlineSource(source: string, baseLine: number): Outline {
   return { imports, defs, total: lines.length };
 }
 
-/** Render an outline to the model-facing skeleton text. */
 function renderOutline(path: string, outline: Outline): string {
   const parts: string[] = [];
   if (outline.imports.length > 0) parts.push(outline.imports.join("\n"));
@@ -257,10 +246,9 @@ function isSkeletonizable(state: TransformState): boolean {
 }
 
 /**
- * Large TS/JS `read` → import lines + signature outline with line ranges. Fires
- * only above `SKELETON_MIN_LINES`; yields nothing (defers) when the file has too
- * few definitions to be worth outlining, so a long data/JSON-ish `.ts` isn't
- * mangled into a near-empty skeleton.
+ * Large TS/JS `read` → import lines + signature outline with line ranges. Defers
+ * when the file has too few definitions to be worth outlining, so a long
+ * data/JSON-ish `.ts` isn't mangled into a near-empty skeleton.
  */
 export const fileSkeleton: Transform = {
   name: "file-skeleton",
@@ -271,7 +259,7 @@ export const fileSkeleton: Transform = {
     const offset = state.input["offset"];
     const baseLine = typeof offset === "number" && offset > 0 ? offset : 1;
     const outline = outlineSource(state.text, baseLine);
-    // Too sparse to be a useful map — leave it for the generic fallback.
+    // Too sparse to be a useful map: leave it for the generic fallback.
     if (outline.defs.length < 3) return undefined;
     const text = renderOutline(path, outline);
     if (text.length >= state.text.length) return undefined;

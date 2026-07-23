@@ -1,0 +1,14 @@
+# Keep the bench image isolated from host/dev-environment cruft (T-370).
+# The image runs its own `npm ci` — never reuse a host node_modules.
+node_modules/
+.git/
+*.log
+.DS_Store
+dist/
+coverage/
+.pi-test-home/
+tasks/
+.ordna/
+.claude/
+scratchpad/
+*.session.json

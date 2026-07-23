@@ -1,23 +1,22 @@
 /**
- * jardopi-atlassian — Jira + Confluence as ONE `atlassian` tool.
+ * jardopi-atlassian: Jira + Confluence as ONE `atlassian` tool.
  *
  * The useful slice of the Atlassian MCP server as a direct Pi tool: ops call
- * the hosted MCP server over streamable-http (api.ts) — no MCP
+ * the hosted MCP server over streamable-http (api.ts), no MCP
  * subprocess, no SDK, and no classic Cloud REST (the MCP-minted tokens are
  * audience-bound to the MCP resource and 401 against classic REST). Auth is
  * zero-config OAuth 2.1 via that same server (auth.ts): bare
- * `/atlassian` auto-detects — logged out it discovers the auth server,
- * dynamically registers an ephemeral client (RFC 7591 — no manual app
+ * `/atlassian` auto-detects: logged out it discovers the auth server,
+ * dynamically registers an ephemeral client (RFC 7591, no manual app
  * registration), and runs the browser PKCE flow; logged in it shows status.
  * Read-only scopes by default; `/atlassian --write` is the step-up re-auth
  * that adds write scopes. The deprecated self-registered 3LO app (classic
  * REST transport) remains behind `"legacy3lo": true` in
  * `~/.pi/agent/jardopi/atlassian/config.json` during rollout. The tool is
  * gated: it registers only when OAuth tokens are present in jardopi state (and
- * the active profile doesn't set `atlassian: false`). Until the preset
- * system lands, that token gate stands in for the work preset. The identity
- * presented to Atlassian is honest — L6 first-party impersonation applies to
- * model providers only.
+ * the active profile doesn't set `atlassian: false`). The identity presented
+ * to Atlassian is honest; L6 first-party impersonation applies to model
+ * providers only.
  */
 import { Type, type Static } from "typebox";
 import { Check } from "typebox/value";
@@ -40,6 +39,7 @@ import {
   type OAuthTokens,
 } from "../../core/index.ts";
 import { authCodeLogin } from "../../core/oauth-code.ts";
+import { keyringStore, type CredentialStore } from "../../core/credentials.ts";
 import {
   ATLASSIAN_AUTH_URL,
   ATLASSIAN_TOKEN_URL,
@@ -88,17 +88,18 @@ export interface AtlassianDeps {
   fetchImpl?: typeof fetch;
   now?: () => number;
   waitForCallback?: AuthCodeCallbackWaiter;
+  store?: CredentialStore;
 }
 
 /**
- * The render-context fields the card reads (structural — the full
+ * The render-context fields the card reads (structural: the full
  * ToolRenderContext is not root-exported; mirrors jardopi-tools' RenderCtx).
  */
 type RenderCtx = { args: unknown; isError: boolean; isPartial: boolean };
 
 /** Profile-level `atlassian` config, resolved to concrete flags. */
 export interface AtlassianMode {
-  /** Whether the tool registers at all (interim work-preset gate). */
+  /** Whether the tool registers at all. */
   enabled: boolean;
   /** When true, only read ops are exposed and write ops are hard-rejected. */
   readOnly: boolean;
@@ -139,7 +140,7 @@ export function resolveAtlassianMode(): AtlassianMode {
   }
   const record = asRecord(flag);
   if (record !== undefined) {
-    // Object-shaped but malformed (e.g. {"readOnly":"true"} — a quoted boolean).
+    // Object-shaped but malformed (e.g. {"readOnly":"true"}, a quoted boolean).
     // Fail SAFE on the read-only safety toggle: a bad or typo'd readOnly must
     // never silently downgrade to read-write. Honor only an explicit, valid
     // `false`; default every other value (missing/malformed/truthy) to read-only.
@@ -153,17 +154,16 @@ export function resolveAtlassianMode(): AtlassianMode {
 }
 
 /**
- * Work-preset gate (interim): the active profile may set `atlassian: false`
- * (or `{ enabled: false }`) to hide the tool even when authed. When presets
- * land, the work preset flips this flag instead.
+ * The active profile may set `atlassian: false` (or `{ enabled: false }`)
+ * to hide the tool even when authed.
  */
 export function profileAllows(): boolean {
   return resolveAtlassianMode().enabled;
 }
 
-/** Read ops — always exposed. */
+/** Read ops: always exposed. */
 export const READ_OPS = ["jira_search", "get_issue", "confluence_search", "get_page"] as const;
-/** Write ops — hidden from the schema and rejected by dispatch in read-only mode. */
+/** Write ops: hidden from the schema and rejected by dispatch in read-only mode. */
 export const WRITE_OPS = [
   "create_issue",
   "update_issue",
@@ -179,7 +179,7 @@ function isWriteOp(op: string): boolean {
 }
 
 // Op literals are written out (not derived from READ_OPS/WRITE_OPS) so TypeBox
-// preserves the string-literal union — the exhaustive dispatch switch depends
+// preserves the string-literal union; the exhaustive dispatch switch depends
 // on it. A test asserts the two stay in sync with the exposed schema.
 const READ_OP_SCHEMAS = [
   Type.Literal("jira_search"),
@@ -196,7 +196,7 @@ const WRITE_OP_SCHEMAS = [
   Type.Literal("update_page"),
 ] as const;
 
-/** Optional args shared by every op — identical in read-only and read-write schemas. */
+/** Optional args shared by every op: identical in read-only and read-write schemas. */
 const commonProperties = {
   jql: Type.Optional(Type.String({ description: "JQL query (op:jira_search)" })),
   cql: Type.Optional(Type.String({ description: "CQL query (op:confluence_search)" })),
@@ -267,7 +267,7 @@ function need(value: string | undefined, op: string, name: string): string {
 
 async function dispatch(deps: HttpDeps, params: Params, readOnly: boolean): Promise<string> {
   // Defense in depth: the read-only schema already hides write ops from the
-  // model, but reject them here too — the schema is only advisory. (The real
+  // model, but reject them here too; the schema is only advisory. (The real
   // boundary is scope-level: a read-only login never mints write scopes.)
   if (readOnly && isWriteOp(params.op)) {
     throw new AtlassianError(
@@ -380,8 +380,8 @@ async function login(
   write: boolean,
 ): Promise<void> {
   // readConfig() only returns a config when a clientId exists, so the legacy
-  // flag can never route to a clientId-less flow — it falls back to MCP.
-  const config = readConfig();
+  // flag can never route to a clientId-less flow; it falls back to MCP.
+  const config = await readConfig(deps.store);
   const legacyConfig = config !== undefined && config.legacy3lo ? config : undefined;
   const minted: MintedLogin =
     legacyConfig !== undefined
@@ -396,12 +396,12 @@ async function login(
           ...(waitForCallback !== undefined ? { waitForCallback } : {}),
         });
   // Site (cloudId) lookup must match the token's audience: MCP-minted tokens
-  // can only reach the MCP server (this is what fixes custom domains — no
+  // can only reach the MCP server (this is what fixes custom domains, no
   // classic-REST accessible-resources call); legacy 3LO tokens the reverse.
   const sites =
     legacyConfig !== undefined
       ? await fetchAccessibleSites(
-          { fetchImpl: fetchWithTimeout(deps.fetchImpl, AUTH_TIMEOUT_MS), now: deps.now },
+          { ...deps, fetchImpl: fetchWithTimeout(deps.fetchImpl, AUTH_TIMEOUT_MS) },
           minted.tokens.access,
         )
       : await fetchAccessibleSitesViaMcp(deps, minted.tokens.access);
@@ -445,9 +445,10 @@ export function setup(pi: ExtensionAPI, deps?: AtlassianDeps): void {
   const http: HttpDeps = {
     fetchImpl: deps?.fetchImpl ?? fetch,
     now: deps?.now ?? Date.now,
+    store: deps?.store ?? keyringStore(),
   };
   let registered = false;
-  // The readOnly flag captured at registration — the mode the tool actually
+  // The readOnly flag captured at registration: the mode the tool actually
   // enforces. status reports this so it can never diverge from enforcement even
   // if the active profile changes after the tool has registered.
   let registeredReadOnly = false;
@@ -466,7 +467,7 @@ export function setup(pi: ExtensionAPI, deps?: AtlassianDeps): void {
       renderShell: "self",
       renderCall: (args: unknown, theme: Theme, context: RenderCtx): Component => {
         const fg: Fg = boundTheme(theme).fg;
-        // Once settled, the result card owns the row — render nothing here.
+        // Once settled, the result card owns the row; render nothing here.
         if (!context.isPartial) return linesComponent(() => []);
         return linesComponent(() => [renderCallLine(opOf(args), describeCall(args), fg)]);
       },
@@ -514,7 +515,7 @@ export function setup(pi: ExtensionAPI, deps?: AtlassianDeps): void {
     if (mode.enabled) registerAtlassianTool(mode.readOnly || !tokenAllowsWrite(readAuth()));
   };
 
-  // Gate (interim work-preset stand-in): only visible once Atlassian is authed.
+  // Gate: only visible once Atlassian is authed.
   if (readAuth() !== undefined) registerIfEnabled();
 
   // Shared by the fast-path `login` action and the board's auth/step-up rows,
@@ -534,7 +535,7 @@ export function setup(pi: ExtensionAPI, deps?: AtlassianDeps): void {
   };
 
   // The pre-board text actions (login/logout/status/tools), unchanged in
-  // behavior — reachable as fast-path args (`/atlassian login|logout|status|
+  // behavior, reachable as fast-path args (`/atlassian login|logout|status|
   // tools`) and, for `login`/`status`-with-no-args, as the fallback in
   // non-interactive contexts where a board can't be mounted.
   const runAction = async (action: string, flags: Set<string>, ctx: NotifyCtx): Promise<void> => {
@@ -590,7 +591,7 @@ export function setup(pi: ExtensionAPI, deps?: AtlassianDeps): void {
       }
 
       // `--write` with no word is the pre-board step-up shortcut
-      // (`/atlassian --write`, no "login" typed) — keeps working as a direct
+      // (`/atlassian --write`, no "login" typed): keeps working as a direct
       // fast-path, additive to the board's own step-up row.
       if (flags.has("--write")) {
         await runAction("login", flags, ctx);
@@ -598,7 +599,7 @@ export function setup(pi: ExtensionAPI, deps?: AtlassianDeps): void {
       }
 
       // Non-interactive contexts (no board possible): keep the old
-      // auto-detect text behavior — not logged in → log in, else show status.
+      // auto-detect text behavior: not logged in → log in, else show status.
       if (ctx.mode !== "tui" || !ctx.hasUI) {
         await runAction(readAuth() === undefined ? "login" : "status", flags, ctx);
         return;
@@ -609,7 +610,7 @@ export function setup(pi: ExtensionAPI, deps?: AtlassianDeps): void {
       // feature-detects overlay support (degrading to the anchored mount on an
       // older host). The board re-renders in place after async login/logout/
       // tool-fetch, which is exactly why it needs the `host.requestRender` seam
-      // `mountBoard` now forwards to `build`. No `legend` is passed —
+      // `mountBoard` now forwards to `build`. No `legend` is passed;
       // the board renders its own inline legend as its last line, and that
       // legend changes between the main view and a drill-in (which the frame's
       // static footer could not track).

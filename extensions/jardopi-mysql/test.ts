@@ -127,9 +127,9 @@ async function realParse(): Promise<ParseFn> {
 
 const OPEN: Policy = { kind: "open", deny: [] };
 
-/** Gate contexts for the suites below. `cdphp` is the connection's own schema. */
-const DEV: GateContext = { env: "dev", schemas: ["cdphp"] };
-const PRODCTX: GateContext = { env: "prod", schemas: ["cdphp"] };
+/** Gate contexts for the suites below. `acme` is the connection's own schema. */
+const DEV: GateContext = { env: "dev", schemas: ["acme"] };
+const PRODCTX: GateContext = { env: "prod", schemas: ["acme"] };
 const PROD: Policy = { kind: "allowlist", allow: ["orders", "order_items", "ref_*"] };
 
 describe("gate: statement allowlist", () => {
@@ -389,7 +389,7 @@ describe("gate: prod table allowlist", () => {
     expect(v.ok).toBe(false);
     if (!v.ok) expect(v.reason).toMatch(/schema 'information_schema' is not permitted/);
 
-    const bothWidened: GateContext = { env: "prod", schemas: ["cdphp", "information_schema"] };
+    const bothWidened: GateContext = { env: "prod", schemas: ["acme", "information_schema"] };
     expect(
       checkSql("SELECT * FROM information_schema.tables", bothWidened, tableAllowed, parse).ok,
     ).toBe(true);
@@ -425,7 +425,7 @@ describe("gate: schema qualifier", () => {
   });
 
   it("allows a reference qualified with the connection's own schema", () => {
-    expect(checkSql("SELECT * FROM cdphp.orders WHERE x = 'x'", DEV, OPEN, parse).ok).toBe(true);
+    expect(checkSql("SELECT * FROM acme.orders WHERE x = 'x'", DEV, OPEN, parse).ok).toBe(true);
   });
 
   it("refuses another org's schema even when the table name is allowlisted", () => {
@@ -442,7 +442,7 @@ describe("gate: schema qualifier", () => {
 
   it("refuses a cross-schema JOIN", () => {
     const v = checkSql(
-      "SELECT * FROM cdphp.orders o JOIN otherorg.orders p ON p.id=o.id",
+      "SELECT * FROM acme.orders o JOIN otherorg.orders p ON p.id=o.id",
       DEV,
       OPEN,
       parse,
@@ -457,12 +457,12 @@ describe("gate: schema qualifier", () => {
   });
 
   it("permits a schema explicitly configured as an extra", () => {
-    const widened: GateContext = { env: "dev", schemas: ["cdphp", "shared_ref"] };
+    const widened: GateContext = { env: "dev", schemas: ["acme", "shared_ref"] };
     expect(checkSql("SELECT * FROM shared_ref.codes", widened, OPEN, parse).ok).toBe(true);
   });
 
   it("matches schema names case-insensitively (case sensitivity is filesystem-dependent)", () => {
-    expect(checkSql("SELECT * FROM CDPHP.orders", DEV, OPEN, parse).ok).toBe(true);
+    expect(checkSql("SELECT * FROM ACME.orders", DEV, OPEN, parse).ok).toBe(true);
   });
 });
 
@@ -588,7 +588,7 @@ describe("gate: SHOW schema qualifier (regression)", () => {
 
   it("still allows unqualified and own-schema SHOW", () => {
     expect(checkSql("SHOW TABLES", DEV, OPEN, parse).ok).toBe(true);
-    expect(checkSql("SHOW COLUMNS FROM cdphp.orders", DEV, OPEN, parse).ok).toBe(true);
+    expect(checkSql("SHOW COLUMNS FROM acme.orders", DEV, OPEN, parse).ok).toBe(true);
   });
 });
 
@@ -627,10 +627,10 @@ describe("gate: representative real-world queries", () => {
   });
 
   it.each([
-    ["SELECT * FROM cdphp.orders WHERE x = 'x'"],
+    ["SELECT * FROM acme.orders WHERE x = 'x'"],
     ["SELECT * FROM orders o JOIN order_items i ON i.oid = o.id WHERE o.status = 'open'"],
-    ["SELECT o.id, COUNT(*) FROM cdphp.orders o GROUP BY o.id HAVING COUNT(*) > 1"],
-    ["SELECT * FROM cdphp.orders WHERE created_at > '2026-01-01' ORDER BY id DESC LIMIT 10"],
+    ["SELECT o.id, COUNT(*) FROM acme.orders o GROUP BY o.id HAVING COUNT(*) > 1"],
+    ["SELECT * FROM acme.orders WHERE created_at > '2026-01-01' ORDER BY id DESC LIMIT 10"],
     ["SELECT * FROM orders WHERE id IN (SELECT oid FROM order_items)"],
   ])("allows: %s", (sql) => {
     expect(checkSql(sql, DEV, OPEN, parse).ok).toBe(true);
@@ -664,20 +664,20 @@ describe("gate: dev/test deny list", () => {
 
 describe("gate: helpers", () => {
   it("maps prefixes to environments, case-sensitively", () => {
-    expect(envOf("dev-cdphp")).toBe("dev");
-    expect(envOf("test-cdphp")).toBe("test");
-    expect(envOf("prod-cdphp")).toBe("prod");
-    expect(envOf("Dev-cdphp")).toBeUndefined();
-    expect(envOf("staging-cdphp")).toBeUndefined();
-    expect(envOf("cdphp")).toBeUndefined();
+    expect(envOf("dev-acme")).toBe("dev");
+    expect(envOf("test-acme")).toBe("test");
+    expect(envOf("prod-acme")).toBe("prod");
+    expect(envOf("Dev-acme")).toBeUndefined();
+    expect(envOf("staging-acme")).toBeUndefined();
+    expect(envOf("acme")).toBeUndefined();
     expect(envOf("")).toBeUndefined();
   });
 
   it("flags production-looking hosts", () => {
     expect(hostLooksProd("prod-db-1.aws.com")).toBe(true);
-    expect(hostLooksProd("cdphp-prd.aws.com")).toBe(true);
+    expect(hostLooksProd("acme-prd.aws.com")).toBe(true);
     expect(hostLooksProd("live-db.aws.com")).toBe(true);
-    expect(hostLooksProd("cdphp-dev.aws.com")).toBe(false);
+    expect(hostLooksProd("acme-dev.aws.com")).toBe(false);
   });
 
   it("classifies table refs, distinguishing 'no table' from 'could not parse'", () => {
@@ -783,8 +783,8 @@ describe("explain: TREE plan parsing", () => {
   });
 
   it("renders an estimated cost tree, flagging a full scan and hiding actuals", () => {
-    const out = renderCostTree(parseExplainTree(ESTIMATED), { analyze: false, conn: "dev-cdphp" });
-    expect(out).toContain("EXPLAIN (estimated) — dev-cdphp");
+    const out = renderCostTree(parseExplainTree(ESTIMATED), { analyze: false, conn: "dev-acme" });
+    expect(out).toContain("EXPLAIN (estimated) — dev-acme");
     expect(out).toContain("Nested loop inner join");
     expect(out).toContain("est=1.0k");
     expect(out).toContain("FULL SCAN");
@@ -792,8 +792,8 @@ describe("explain: TREE plan parsing", () => {
   });
 
   it("renders an ANALYZE tree, flagging est-vs-actual row skew", () => {
-    const out = renderCostTree(parseExplainTree(ANALYZED), { analyze: true, conn: "dev-cdphp" });
-    expect(out).toContain("EXPLAIN ANALYZE — dev-cdphp");
+    const out = renderCostTree(parseExplainTree(ANALYZED), { analyze: true, conn: "dev-acme" });
+    expect(out).toContain("EXPLAIN ANALYZE — dev-acme");
     expect(out).toContain("actual=5.0k");
     // est 100 vs actual 5000 is a 50x under-estimate.
     expect(out).toContain("SKEW 50.0x under-estimate");
@@ -916,10 +916,10 @@ describe("config", () => {
     const config: Config = {
       prod: {
         tables: ["orders", "audit_log"],
-        overrides: { "prod-cdphp": { add: ["extra"] }, "prod-globex": { remove: ["audit_log"] } },
+        overrides: { "prod-acme": { add: ["extra"] }, "prod-globex": { remove: ["audit_log"] } },
       },
     };
-    expect(policyFor(config, "prod-cdphp", "prod")).toEqual({
+    expect(policyFor(config, "prod-acme", "prod")).toEqual({
       kind: "allowlist",
       allow: ["orders", "audit_log", "extra"],
     });
@@ -1025,9 +1025,6 @@ function setup(
 /**
  * Walk the real /mysql board to unlock a prod connection, exactly as a human
  * would: main board → drill into the connection → Unlock → confirm → back out.
- *
- * Each `queueCustom` supplies the typed action the next board resolves to; the
- * confirm is a real native modal (the second gate), still queued separately.
  */
 async function unlockViaMenu(
   h: ReturnType<typeof setup>,
@@ -1057,25 +1054,25 @@ async function lockOneViaMenu(h: ReturnType<typeof setup>, name: string): Promis
 describe("tool surface", () => {
   const config: Config = {
     connections: {
-      "dev-cdphp": { host: "cdphp-dev.aws.com", port: 3306, user: "u", schema: "cdphp" },
-      "prod-cdphp": { host: "cdphp-prod.aws.com", port: 3306, user: "u", schema: "cdphp" },
+      "dev-acme": { host: "acme-dev.aws.com", port: 3306, user: "u", schema: "acme" },
+      "prod-acme": { host: "acme-prod.aws.com", port: 3306, user: "u", schema: "acme" },
     },
     prod: { tables: ["orders"] },
   };
 
   it("hides prod connections while locked, and lists dev", async () => {
-    const h = setup({ config, store: fakeStore({ "dev-cdphp": "pw", "prod-cdphp": "pw" }) });
+    const h = setup({ config, store: fakeStore({ "dev-acme": "pw", "prod-acme": "pw" }) });
     const r = await h.callTool("mysql", { op: "connections" });
     const text = r.content?.[0]?.text ?? "";
-    expect(text).toContain("dev-cdphp");
-    expect(text).not.toContain("prod-cdphp");
+    expect(text).toContain("dev-acme");
+    expect(text).not.toContain("prod-acme");
   });
 
   it("refuses a prod query while locked", async () => {
-    const h = setup({ config, store: fakeStore({ "prod-cdphp": "pw" }) });
+    const h = setup({ config, store: fakeStore({ "prod-acme": "pw" }) });
     const r = await h.callTool("mysql", {
       op: "query",
-      conn: "prod-cdphp",
+      conn: "prod-acme",
       sql: "SELECT * FROM orders",
     });
     expect(r.isError).toBe(true);
@@ -1084,10 +1081,10 @@ describe("tool surface", () => {
 
   it("refuses an unprefixed connection even if configured by hand", async () => {
     const h = setup({
-      config: { connections: { cdphp: { host: "h", port: 3306, user: "u", schema: "s" } } },
-      store: fakeStore({ cdphp: "pw" }),
+      config: { connections: { acme: { host: "h", port: 3306, user: "u", schema: "s" } } },
+      store: fakeStore({ acme: "pw" }),
     });
-    const r = await h.callTool("mysql", { op: "query", conn: "cdphp", sql: "SELECT 1" });
+    const r = await h.callTool("mysql", { op: "query", conn: "acme", sql: "SELECT 1" });
     expect(r.isError).toBe(true);
     expect(r.content?.[0]?.text).toMatch(/no recognised environment prefix/);
   });
@@ -1105,10 +1102,10 @@ describe("tool surface", () => {
   });
 
   it("runs a permitted dev query", async () => {
-    const h = setup({ config, store: fakeStore({ "dev-cdphp": "pw" }) });
+    const h = setup({ config, store: fakeStore({ "dev-acme": "pw" }) });
     const r = await h.callTool("mysql", {
       op: "query",
-      conn: "dev-cdphp",
+      conn: "dev-acme",
       sql: "SELECT * FROM orders",
     });
     expect(r.isError).toBeUndefined();
@@ -1116,47 +1113,47 @@ describe("tool surface", () => {
   });
 
   it("never reaches the runner when the gate refuses", async () => {
-    const h = setup({ config, store: fakeStore({ "dev-cdphp": "pw" }) });
-    await h.callTool("mysql", { op: "query", conn: "dev-cdphp", sql: "DROP TABLE orders" });
+    const h = setup({ config, store: fakeStore({ "dev-acme": "pw" }) });
+    await h.callTool("mysql", { op: "query", conn: "dev-acme", sql: "DROP TABLE orders" });
     expect(h.ran).toEqual([]);
   });
 
   it("reports a missing password distinctly", async () => {
     const h = setup({ config, store: fakeStore() });
-    const r = await h.callTool("mysql", { op: "query", conn: "dev-cdphp", sql: "SELECT 1" });
+    const r = await h.callTool("mysql", { op: "query", conn: "dev-acme", sql: "SELECT 1" });
     expect(r.content?.[0]?.text).toMatch(/no stored password/);
   });
 
   it("schema op validates the table against the prod allowlist directly", async () => {
-    const h = setup({ config, store: fakeStore({ "prod-cdphp": "pw" }) });
-    await unlockViaMenu(h, "prod-cdphp");
-    const bad = await h.callTool("mysql", { op: "schema", conn: "prod-cdphp", table: "patients" });
+    const h = setup({ config, store: fakeStore({ "prod-acme": "pw" }) });
+    await unlockViaMenu(h, "prod-acme");
+    const bad = await h.callTool("mysql", { op: "schema", conn: "prod-acme", table: "patients" });
     expect(bad.isError).toBe(true);
-    const good = await h.callTool("mysql", { op: "schema", conn: "prod-cdphp", table: "orders" });
+    const good = await h.callTool("mysql", { op: "schema", conn: "prod-acme", table: "orders" });
     expect(good.isError).toBeUndefined();
     expect(h.ran).toContain("DESCRIBE `orders`");
   });
 
   it("schema op on prod reports the allowlist rather than enumerating every table", async () => {
-    const h = setup({ config, store: fakeStore({ "prod-cdphp": "pw" }) });
-    await unlockViaMenu(h, "prod-cdphp");
-    const r = await h.callTool("mysql", { op: "schema", conn: "prod-cdphp" });
+    const h = setup({ config, store: fakeStore({ "prod-acme": "pw" }) });
+    await unlockViaMenu(h, "prod-acme");
+    const r = await h.callTool("mysql", { op: "schema", conn: "prod-acme" });
     expect(r.content?.[0]?.text).toContain("allowlistedTables");
     // SHOW TABLES would leak the names of non-allowlisted (PHI) tables.
     expect(h.ran).toEqual([]);
   });
 
   it("schema op on dev lists tables normally", async () => {
-    const h = setup({ config, store: fakeStore({ "dev-cdphp": "pw" }) });
-    await h.callTool("mysql", { op: "schema", conn: "dev-cdphp" });
+    const h = setup({ config, store: fakeStore({ "dev-acme": "pw" }) });
+    await h.callTool("mysql", { op: "schema", conn: "dev-acme" });
     expect(h.ran).toEqual(["SHOW TABLES"]);
   });
 
   it("schema op refuses an injection-shaped table name", async () => {
-    const h = setup({ config, store: fakeStore({ "dev-cdphp": "pw" }) });
+    const h = setup({ config, store: fakeStore({ "dev-acme": "pw" }) });
     const r = await h.callTool("mysql", {
       op: "schema",
-      conn: "dev-cdphp",
+      conn: "dev-acme",
       table: "orders`; DROP TABLE x; --",
     });
     expect(r.isError).toBe(true);
@@ -1164,9 +1161,9 @@ describe("tool surface", () => {
   });
 
   it("refuses everything when the config is malformed", async () => {
-    const h = setup({ config, store: fakeStore({ "dev-cdphp": "pw" }) });
+    const h = setup({ config, store: fakeStore({ "dev-acme": "pw" }) });
     writeFileSync(seededPath(), "{broken");
-    const r = await h.callTool("mysql", { op: "query", conn: "dev-cdphp", sql: "SELECT 1" });
+    const r = await h.callTool("mysql", { op: "query", conn: "dev-acme", sql: "SELECT 1" });
     expect(r.isError).toBe(true);
   });
 
@@ -1251,8 +1248,8 @@ function explainAnalyzeCostRunner(
 describe("tool op:explain / op:explainAnalyze", () => {
   const config: Config = {
     connections: {
-      "dev-cdphp": { host: "cdphp-dev.aws.com", port: 3306, user: "u", schema: "cdphp" },
-      "prod-cdphp": { host: "cdphp-prod.aws.com", port: 3306, user: "u", schema: "cdphp" },
+      "dev-acme": { host: "acme-dev.aws.com", port: 3306, user: "u", schema: "acme" },
+      "prod-acme": { host: "acme-prod.aws.com", port: 3306, user: "u", schema: "acme" },
     },
     prod: { tables: ["orders"] },
   };
@@ -1269,12 +1266,12 @@ describe("tool op:explain / op:explainAnalyze", () => {
     const ran: string[] = [];
     const h = setup({
       config,
-      store: fakeStore({ "dev-cdphp": "pw" }),
+      store: fakeStore({ "dev-acme": "pw" }),
       runner: explainRunner(TREE, ANALYZE, ran),
     });
     const r = await h.callTool("mysql", {
       op: "explain",
-      conn: "dev-cdphp",
+      conn: "dev-acme",
       sql: "SELECT * FROM orders",
     });
     expect(r.isError).toBeFalsy();
@@ -1287,12 +1284,12 @@ describe("tool op:explain / op:explainAnalyze", () => {
     const ran: string[] = [];
     const h = setup({
       config,
-      store: fakeStore({ "dev-cdphp": "pw" }),
+      store: fakeStore({ "dev-acme": "pw" }),
       runner: explainRunner(TREE, ANALYZE, ran),
     });
     const r = await h.callTool("mysql", {
       op: "explainAnalyze",
-      conn: "dev-cdphp",
+      conn: "dev-acme",
       sql: "SELECT * FROM orders",
     });
     expect(r.isError).toBeFalsy();
@@ -1305,12 +1302,12 @@ describe("tool op:explain / op:explainAnalyze", () => {
     const ran: string[] = [];
     const h = setup({
       config,
-      store: fakeStore({ "dev-cdphp": "pw" }),
+      store: fakeStore({ "dev-acme": "pw" }),
       runner: explainRunner(TREE, ANALYZE, ran),
     });
     const r = await h.callTool("mysql", {
       op: "explain",
-      conn: "dev-cdphp",
+      conn: "dev-acme",
       sql: "UPDATE orders SET x = 1",
     });
     expect(r.isError).toBe(true);
@@ -1321,20 +1318,20 @@ describe("tool op:explain / op:explainAnalyze", () => {
     const ran: string[] = [];
     const h = setup({
       config,
-      store: fakeStore({ "prod-cdphp": "pw" }),
+      store: fakeStore({ "prod-acme": "pw" }),
       runner: explainRunner(TREE, ANALYZE, ran),
     });
-    await unlockViaMenu(h, "prod-cdphp");
+    await unlockViaMenu(h, "prod-acme");
     const bad = await h.callTool("mysql", {
       op: "explain",
-      conn: "prod-cdphp",
+      conn: "prod-acme",
       sql: "SELECT * FROM patients",
     });
     expect(bad.isError).toBe(true);
     expect(ran).toEqual([]);
     const good = await h.callTool("mysql", {
       op: "explain",
-      conn: "prod-cdphp",
+      conn: "prod-acme",
       sql: "SELECT * FROM orders",
     });
     expect(good.isError).toBeFalsy();
@@ -1345,18 +1342,18 @@ describe("tool op:explain / op:explainAnalyze", () => {
     const ran: string[] = [];
     const h = setup({
       config,
-      store: fakeStore({ "dev-cdphp": "pw" }),
+      store: fakeStore({ "dev-acme": "pw" }),
       runner: explainRunner(TREE, ANALYZE, ran),
     });
-    const r = await h.callTool("mysql", { op: "explain", conn: "dev-cdphp", sql: "SHOW TABLES" });
+    const r = await h.callTool("mysql", { op: "explain", conn: "dev-acme", sql: "SHOW TABLES" });
     expect(r.isError).toBe(true);
     expect(r.content?.[0]?.text).toMatch(/only.*SELECT/i);
     expect(ran).toEqual([]);
   });
 
   it("requires sql", async () => {
-    const h = setup({ config, store: fakeStore({ "dev-cdphp": "pw" }) });
-    const r = await h.callTool("mysql", { op: "explain", conn: "dev-cdphp" });
+    const h = setup({ config, store: fakeStore({ "dev-acme": "pw" }) });
+    const r = await h.callTool("mysql", { op: "explain", conn: "dev-acme" });
     expect(r.isError).toBe(true);
     expect(r.content?.[0]?.text).toMatch(/'sql' is required/);
   });
@@ -1365,7 +1362,7 @@ describe("tool op:explain / op:explainAnalyze", () => {
 describe("tool cost-budget gate", () => {
   const base: Config = {
     connections: {
-      "dev-cdphp": { host: "cdphp-dev.aws.com", port: 3306, user: "u", schema: "cdphp" },
+      "dev-acme": { host: "acme-dev.aws.com", port: 3306, user: "u", schema: "acme" },
     },
   };
 
@@ -1373,12 +1370,12 @@ describe("tool cost-budget gate", () => {
     const ran: string[] = [];
     const h = setup({
       config: { ...base, costBudgetRows: 100000 },
-      store: fakeStore({ "dev-cdphp": "pw" }),
+      store: fakeStore({ "dev-acme": "pw" }),
       runner: costRunner([{ table: "orders", type: "ALL", rows: 250000 }], ran),
     });
     const r = await h.callTool("mysql", {
       op: "query",
-      conn: "dev-cdphp",
+      conn: "dev-acme",
       sql: "SELECT * FROM orders",
     });
     expect(r.isError).toBe(true);
@@ -1392,7 +1389,7 @@ describe("tool cost-budget gate", () => {
     const ran: string[] = [];
     const h = setup({
       config: { ...base, costBudgetRows: 10000 },
-      store: fakeStore({ "dev-cdphp": "pw" }),
+      store: fakeStore({ "dev-acme": "pw" }),
       runner: costRunner(
         [
           { table: "a", type: "ALL", rows: 1000 },
@@ -1403,7 +1400,7 @@ describe("tool cost-budget gate", () => {
     });
     const r = await h.callTool("mysql", {
       op: "query",
-      conn: "dev-cdphp",
+      conn: "dev-acme",
       sql: "SELECT * FROM a JOIN b ON a.id = b.id",
     });
     // 1000 x 1000 = 1M rows examined; the largest single step (1000) is well
@@ -1419,7 +1416,7 @@ describe("tool cost-budget gate", () => {
     const ran: string[] = [];
     const h = setup({
       config: { ...base, costBudgetRows: 10000 },
-      store: fakeStore({ "dev-cdphp": "pw" }),
+      store: fakeStore({ "dev-acme": "pw" }),
       runner: costRunner(
         [
           { table: "a", type: "ALL", rows: 5_000_000 },
@@ -1430,7 +1427,7 @@ describe("tool cost-budget gate", () => {
     });
     const r = await h.callTool("mysql", {
       op: "query",
-      conn: "dev-cdphp",
+      conn: "dev-acme",
       sql: "SELECT * FROM a JOIN b ON a.id = b.id",
     });
     // The NULL step floors to 1, so rowProduct stays 5M (> 10k) rather than
@@ -1445,12 +1442,12 @@ describe("tool cost-budget gate", () => {
     const ran: string[] = [];
     const h = setup({
       config: { ...base, costBudgetRows: 100000 },
-      store: fakeStore({ "dev-cdphp": "pw" }),
+      store: fakeStore({ "dev-acme": "pw" }),
       runner: costRunner([{ table: "orders", type: "ref", rows: 50 }], ran),
     });
     const r = await h.callTool("mysql", {
       op: "query",
-      conn: "dev-cdphp",
+      conn: "dev-acme",
       sql: "SELECT * FROM orders WHERE id = 1",
     });
     expect(r.isError).toBeFalsy();
@@ -1464,12 +1461,12 @@ describe("tool cost-budget gate", () => {
     const ran: string[] = [];
     const h = setup({
       config: { ...base, costBudgetRows: 100000 },
-      store: fakeStore({ "dev-cdphp": "pw" }),
+      store: fakeStore({ "dev-acme": "pw" }),
       runner: costRunner([{ table: "orders", type: "ALL", rows: 250000 }], ran),
     });
     const r = await h.callTool("mysql", {
       op: "query",
-      conn: "dev-cdphp",
+      conn: "dev-acme",
       sql: "SELECT * FROM orders",
       acceptCost: true,
     });
@@ -1481,12 +1478,12 @@ describe("tool cost-budget gate", () => {
     const ran: string[] = [];
     const h = setup({
       config: base,
-      store: fakeStore({ "dev-cdphp": "pw" }),
+      store: fakeStore({ "dev-acme": "pw" }),
       runner: costRunner([{ table: "orders", type: "ALL", rows: 250000 }], ran),
     });
     const r = await h.callTool("mysql", {
       op: "query",
-      conn: "dev-cdphp",
+      conn: "dev-acme",
       sql: "SELECT * FROM orders",
     });
     expect(r.isError).toBeFalsy();
@@ -1497,12 +1494,12 @@ describe("tool cost-budget gate", () => {
     const ran: string[] = [];
     const h = setup({
       config: { ...base, costBudgetRows: 100000 },
-      store: fakeStore({ "dev-cdphp": "pw" }),
+      store: fakeStore({ "dev-acme": "pw" }),
       runner: explainRunner("-> Table scan on o  (cost=0.70 rows=1000)", "", ran),
     });
     const r = await h.callTool("mysql", {
       op: "explain",
-      conn: "dev-cdphp",
+      conn: "dev-acme",
       sql: "SELECT * FROM orders",
     });
     expect(r.isError).toBeFalsy();
@@ -1516,7 +1513,7 @@ describe("tool cost-budget gate", () => {
     const ran: string[] = [];
     const h = setup({
       config: { ...base, costBudgetRows: 100000 },
-      store: fakeStore({ "dev-cdphp": "pw" }),
+      store: fakeStore({ "dev-acme": "pw" }),
       runner: explainAnalyzeCostRunner(
         [{ table: "orders", type: "ALL", rows: 250000 }],
         ANALYZE_PLAN,
@@ -1525,7 +1522,7 @@ describe("tool cost-budget gate", () => {
     });
     const r = await h.callTool("mysql", {
       op: "explainAnalyze",
-      conn: "dev-cdphp",
+      conn: "dev-acme",
       sql: "SELECT * FROM orders",
     });
     expect(r.isError).toBe(true);
@@ -1538,7 +1535,7 @@ describe("tool cost-budget gate", () => {
     const ran: string[] = [];
     const h = setup({
       config: { ...base, costBudgetRows: 100000 },
-      store: fakeStore({ "dev-cdphp": "pw" }),
+      store: fakeStore({ "dev-acme": "pw" }),
       runner: explainAnalyzeCostRunner(
         [{ table: "orders", type: "ref", rows: 50 }],
         ANALYZE_PLAN,
@@ -1547,7 +1544,7 @@ describe("tool cost-budget gate", () => {
     });
     const r = await h.callTool("mysql", {
       op: "explainAnalyze",
-      conn: "dev-cdphp",
+      conn: "dev-acme",
       sql: "SELECT * FROM orders WHERE id = 1",
     });
     expect(r.isError).toBeFalsy();
@@ -1562,7 +1559,7 @@ describe("tool cost-budget gate", () => {
     const ran: string[] = [];
     const h = setup({
       config: { ...base, costBudgetRows: 100000 },
-      store: fakeStore({ "dev-cdphp": "pw" }),
+      store: fakeStore({ "dev-acme": "pw" }),
       runner: explainAnalyzeCostRunner(
         [{ table: "orders", type: "ALL", rows: 250000 }],
         ANALYZE_PLAN,
@@ -1571,7 +1568,7 @@ describe("tool cost-budget gate", () => {
     });
     const r = await h.callTool("mysql", {
       op: "explainAnalyze",
-      conn: "dev-cdphp",
+      conn: "dev-acme",
       sql: "SELECT * FROM orders",
       acceptCost: true,
     });
@@ -1584,7 +1581,7 @@ describe("tool cost-budget gate", () => {
 /** Identity colouring: strip theme escapes so assertions see plain text. */
 const cardFg: Fg = (_color, text) => text;
 
-describe("result card (compact bordered rendering, T-291)", () => {
+describe("result card (compact bordered rendering)", () => {
   it("the tool self-frames its result (renderShell + renderCall + renderResult wired)", () => {
     const h = setup();
     const tool = h.tools.get("mysql") as unknown as Record<string, unknown>;
@@ -1597,11 +1594,11 @@ describe("result card (compact bordered rendering, T-291)", () => {
   it("opOf / describeCall / resultText read the call + result shape", () => {
     expect(opOf({ op: "query" })).toBe("query");
     expect(opOf(null)).toBe("");
-    expect(describeCall({ op: "query", conn: "dev-cdphp", sql: "SELECT 1\n  FROM dual" })).toBe(
-      "dev-cdphp · SELECT 1 FROM dual",
+    expect(describeCall({ op: "query", conn: "dev-acme", sql: "SELECT 1\n  FROM dual" })).toBe(
+      "dev-acme · SELECT 1 FROM dual",
     );
-    expect(describeCall({ op: "schema", conn: "dev-cdphp", table: "orders" })).toBe(
-      "dev-cdphp · orders",
+    expect(describeCall({ op: "schema", conn: "dev-acme", table: "orders" })).toBe(
+      "dev-acme · orders",
     );
     expect(describeCall({ op: "connections" })).toBe("");
     expect(resultText([{ type: "text", text: "hi" }])).toBe("hi");
@@ -1630,14 +1627,14 @@ describe("result card (compact bordered rendering, T-291)", () => {
     );
     const card = renderResultCard(
       { op: "query", text: body, isError: false, expanded: false },
-      "dev-cdphp",
+      "dev-acme",
       120,
       cardFg,
     ).join("\n");
     expect(card).toContain("mysql");
     expect(card).toContain("query");
     expect(card).toContain("2 rows");
-    expect(card).toContain("dev-cdphp");
+    expect(card).toContain("dev-acme");
     expect(card).not.toContain("AAA"); // payload stays behind ctrl+o
     expect(card).toContain("ctrl+o for full output");
   });
@@ -1650,7 +1647,7 @@ describe("result card (compact bordered rendering, T-291)", () => {
     );
     const card = renderResultCard(
       { op: "query", text: body, isError: false, expanded: true },
-      "dev-cdphp",
+      "dev-acme",
       120,
       cardFg,
     ).join("\n");
@@ -1667,7 +1664,7 @@ describe("result card (compact bordered rendering, T-291)", () => {
         isError: true,
         expanded: false,
       },
-      "dev-cdphp",
+      "dev-acme",
       120,
       cardFg,
     ).join("\n");
@@ -1676,10 +1673,10 @@ describe("result card (compact bordered rendering, T-291)", () => {
   });
 
   it("in-flight line shows the op + target while a call runs", () => {
-    const line = renderCallLine("query", "dev-cdphp · SELECT 1", cardFg);
+    const line = renderCallLine("query", "dev-acme · SELECT 1", cardFg);
     expect(line).toContain("mysql");
     expect(line).toContain("query");
-    expect(line).toContain("dev-cdphp · SELECT 1");
+    expect(line).toContain("dev-acme · SELECT 1");
     expect(line).toContain("…");
   });
 });
@@ -1687,28 +1684,28 @@ describe("result card (compact bordered rendering, T-291)", () => {
 describe("prod unlock (human-only, via the /mysql picker)", () => {
   const config: Config = {
     connections: {
-      "prod-cdphp": { host: "cdphp-prod.aws.com", port: 3306, user: "u", schema: "cdphp" },
+      "prod-acme": { host: "acme-prod.aws.com", port: 3306, user: "u", schema: "acme" },
     },
     prod: { tables: ["orders"] },
   };
 
   it("grants access after confirmation, and the query then runs", async () => {
-    const h = setup({ config, store: fakeStore({ "prod-cdphp": "pw" }) });
-    await unlockViaMenu(h, "prod-cdphp");
+    const h = setup({ config, store: fakeStore({ "prod-acme": "pw" }) });
+    await unlockViaMenu(h, "prod-acme");
     const r = await h.callTool("mysql", {
       op: "query",
-      conn: "prod-cdphp",
+      conn: "prod-acme",
       sql: "SELECT * FROM orders",
     });
     expect(r.isError).toBeUndefined();
   });
 
   it("grants nothing when the human declines the confirm", async () => {
-    const h = setup({ config, store: fakeStore({ "prod-cdphp": "pw" }) });
-    await unlockViaMenu(h, "prod-cdphp", { confirm: false });
+    const h = setup({ config, store: fakeStore({ "prod-acme": "pw" }) });
+    await unlockViaMenu(h, "prod-acme", { confirm: false });
     const r = await h.callTool("mysql", {
       op: "query",
-      conn: "prod-cdphp",
+      conn: "prod-acme",
       sql: "SELECT * FROM orders",
     });
     expect(r.isError).toBe(true);
@@ -1717,24 +1714,24 @@ describe("prod unlock (human-only, via the /mysql picker)", () => {
   it("refuses to unlock when no tables are allowlisted (every query would fail anyway)", async () => {
     const h = setup({
       config: { ...config, prod: { tables: [] } },
-      store: fakeStore({ "prod-cdphp": "pw" }),
+      store: fakeStore({ "prod-acme": "pw" }),
     });
-    await unlockViaMenu(h, "prod-cdphp");
+    await unlockViaMenu(h, "prod-acme");
     expect(h.notifications.some((n) => /no allowlisted tables/.test(n.message))).toBe(true);
   });
 
   it("expires the grant after the TTL", async () => {
     let clock = 1_000_000;
-    const h = setup({ config, store: fakeStore({ "prod-cdphp": "pw" }), now: () => clock });
-    await unlockViaMenu(h, "prod-cdphp");
+    const h = setup({ config, store: fakeStore({ "prod-acme": "pw" }), now: () => clock });
+    await unlockViaMenu(h, "prod-acme");
     expect(
-      (await h.callTool("mysql", { op: "query", conn: "prod-cdphp", sql: "SELECT * FROM orders" }))
+      (await h.callTool("mysql", { op: "query", conn: "prod-acme", sql: "SELECT * FROM orders" }))
         .isError,
     ).toBeUndefined();
     clock += 31 * 60 * 1000;
     const after = await h.callTool("mysql", {
       op: "query",
-      conn: "prod-cdphp",
+      conn: "prod-acme",
       sql: "SELECT * FROM orders",
     });
     expect(after.isError).toBe(true);
@@ -1742,14 +1739,14 @@ describe("prod unlock (human-only, via the /mysql picker)", () => {
   });
 
   it("'Lock all prod' revokes immediately", async () => {
-    const h = setup({ config, store: fakeStore({ "prod-cdphp": "pw" }) });
-    await unlockViaMenu(h, "prod-cdphp");
+    const h = setup({ config, store: fakeStore({ "prod-acme": "pw" }) });
+    await unlockViaMenu(h, "prod-acme");
     // LOCK_ALL only appears on the board while a grant is live.
     h.queueCustom({ kind: "lockAll" } satisfies MysqlAction);
     h.queueCustom({ kind: "done" } satisfies MysqlAction);
     await h.runCommand("mysql", "");
     expect(
-      (await h.callTool("mysql", { op: "query", conn: "prod-cdphp", sql: "SELECT * FROM orders" }))
+      (await h.callTool("mysql", { op: "query", conn: "prod-acme", sql: "SELECT * FROM orders" }))
         .isError,
     ).toBe(true);
   });
@@ -1757,13 +1754,13 @@ describe("prod unlock (human-only, via the /mysql picker)", () => {
   it("a grant covers only the connection that was unlocked", async () => {
     const two: Config = {
       connections: {
-        "prod-cdphp": { host: "a-prod", port: 3306, user: "u", schema: "s" },
+        "prod-acme": { host: "a-prod", port: 3306, user: "u", schema: "s" },
         "prod-globex": { host: "b-prod", port: 3306, user: "u", schema: "s" },
       },
       prod: { tables: ["orders"] },
     };
-    const h = setup({ config: two, store: fakeStore({ "prod-cdphp": "pw", "prod-globex": "pw" }) });
-    await unlockViaMenu(h, "prod-cdphp");
+    const h = setup({ config: two, store: fakeStore({ "prod-acme": "pw", "prod-globex": "pw" }) });
+    await unlockViaMenu(h, "prod-acme");
     expect(
       (await h.callTool("mysql", { op: "query", conn: "prod-globex", sql: "SELECT * FROM orders" }))
         .isError,
@@ -1773,21 +1770,21 @@ describe("prod unlock (human-only, via the /mysql picker)", () => {
   it("'Lock now' revokes only the target grant, leaving other unlocked connections live", async () => {
     const two: Config = {
       connections: {
-        "prod-cdphp": { host: "a-prod", port: 3306, user: "u", schema: "s" },
+        "prod-acme": { host: "a-prod", port: 3306, user: "u", schema: "s" },
         "prod-globex": { host: "b-prod", port: 3306, user: "u", schema: "s" },
       },
       prod: { tables: ["orders"] },
     };
-    const h = setup({ config: two, store: fakeStore({ "prod-cdphp": "pw", "prod-globex": "pw" }) });
-    await unlockViaMenu(h, "prod-cdphp");
+    const h = setup({ config: two, store: fakeStore({ "prod-acme": "pw", "prod-globex": "pw" }) });
+    await unlockViaMenu(h, "prod-acme");
     await unlockViaMenu(h, "prod-globex");
 
-    // Lock ONLY prod-cdphp.
-    await lockOneViaMenu(h, "prod-cdphp");
+    // Lock ONLY prod-acme.
+    await lockOneViaMenu(h, "prod-acme");
 
     // The target is now locked.
     expect(
-      (await h.callTool("mysql", { op: "query", conn: "prod-cdphp", sql: "SELECT * FROM orders" }))
+      (await h.callTool("mysql", { op: "query", conn: "prod-acme", sql: "SELECT * FROM orders" }))
         .isError,
     ).toBe(true);
     // The other connection's grant must survive: "Lock now" is not "Lock all".
@@ -1798,11 +1795,11 @@ describe("prod unlock (human-only, via the /mysql picker)", () => {
   });
 
   it("does not survive a new session", async () => {
-    const h1 = setup({ config, store: fakeStore({ "prod-cdphp": "pw" }) });
-    await unlockViaMenu(h1, "prod-cdphp");
-    const h2 = setup({ config, store: fakeStore({ "prod-cdphp": "pw" }) });
+    const h1 = setup({ config, store: fakeStore({ "prod-acme": "pw" }) });
+    await unlockViaMenu(h1, "prod-acme");
+    const h2 = setup({ config, store: fakeStore({ "prod-acme": "pw" }) });
     expect(
-      (await h2.callTool("mysql", { op: "query", conn: "prod-cdphp", sql: "SELECT * FROM orders" }))
+      (await h2.callTool("mysql", { op: "query", conn: "prod-acme", sql: "SELECT * FROM orders" }))
         .isError,
     ).toBe(true);
   });
@@ -1838,11 +1835,11 @@ function queueAdd(
 
 describe("/mysql add wizard", () => {
   const fields = {
-    org: "cdphp",
-    host: "cdphp-dev.aws.com",
+    org: "acme",
+    host: "acme-dev.aws.com",
     port: "3306",
     user: "readonly",
-    schema: "cdphp",
+    schema: "acme",
     password: "hunter2",
   };
 
@@ -1851,9 +1848,9 @@ describe("/mysql add wizard", () => {
     const h = setup({ store });
     queueAdd(h, fields);
     await h.runCommand("mysql", "");
-    // The user typed "cdphp"; the env button supplied "dev-".
+    // The user typed "acme"; the env button supplied "dev-".
     expect(Object.keys(JSON.parse(readFileSync(seededPath(), "utf8")).connections)).toEqual([
-      "dev-cdphp",
+      "dev-acme",
     ]);
   });
 
@@ -1863,12 +1860,12 @@ describe("/mysql add wizard", () => {
     queueAdd(h, fields);
     await h.runCommand("mysql", "");
 
-    expect(store.data.get("dev-cdphp")).toBe("hunter2");
+    expect(store.data.get("dev-acme")).toBe("hunter2");
     const raw = readFileSync(seededPath(), "utf8");
     expect(raw).not.toContain("hunter2");
     expect(JSON.parse(raw)).toMatchObject({
       connections: {
-        "dev-cdphp": { host: "cdphp-dev.aws.com", port: 3306, user: "readonly", schema: "cdphp" },
+        "dev-acme": { host: "acme-dev.aws.com", port: 3306, user: "readonly", schema: "acme" },
       },
     });
   });
@@ -1901,8 +1898,7 @@ describe("/mysql add wizard", () => {
     h.queueCustom({ kind: "add" } satisfies MysqlAction);
     h.queueSelect(ENV_DEV);
     // org, SSH host (none), MySQL host, port, user, password, schema
-    for (const v of ["cdphp", "", "cdphp-prod.aws.com", "3306", "u", "pw", "cdphp"])
-      h.queueInput(v);
+    for (const v of ["acme", "", "acme-prod.aws.com", "3306", "u", "pw", "acme"]) h.queueInput(v);
     h.queueConfirm(false); // "Host looks like production ... save anyway?" -> no
     h.queueCustom({ kind: "done" } satisfies MysqlAction);
     await h.runCommand("mysql", "");
@@ -1915,7 +1911,7 @@ describe("/mysql add wizard", () => {
     h.queueCustom({ kind: "add" } satisfies MysqlAction);
     h.queueSelect(ENV_DEV);
     for (const v of [
-      "cdphp", // org -> dev-cdphp
+      "acme", // org -> dev-acme
       "bastion.example.com:22", // SSH tunnel host
       "tunnel", // SSH user
       "", // SSH key file blank -> use a password
@@ -1934,14 +1930,14 @@ describe("/mysql add wizard", () => {
     await h.runCommand("mysql", "");
 
     // Both passwords in the credential store, keyed distinctly; neither on disk.
-    expect(store.data.get("dev-cdphp")).toBe("mysqlpw");
-    expect(store.data.get("dev-cdphp#ssh")).toBe("sshpw");
+    expect(store.data.get("dev-acme")).toBe("mysqlpw");
+    expect(store.data.get("dev-acme#ssh")).toBe("sshpw");
     const raw = readFileSync(seededPath(), "utf8");
     expect(raw).not.toContain("sshpw");
     expect(raw).not.toContain("mysqlpw");
 
     // Config keeps the SSH metadata (host/user, no keyFile) and no schema.
-    const conn = JSON.parse(raw).connections["dev-cdphp"];
+    const conn = JSON.parse(raw).connections["dev-acme"];
     expect(conn).toEqual({
       host: "db.internal.example.com",
       port: 3306,
@@ -1956,12 +1952,12 @@ describe("/mysql without a UI", () => {
   it("lists connections read-only and mutates nothing", async () => {
     const h = setup({
       config: {
-        connections: { "dev-cdphp": { host: "h", port: 3306, user: "u", schema: "cdphp" } },
+        connections: { "dev-acme": { host: "h", port: 3306, user: "u", schema: "acme" } },
       },
     });
     h.hasUI = false;
     await h.runCommand("mysql", "");
-    expect(h.notifications.at(-1)?.message).toContain("dev-cdphp");
+    expect(h.notifications.at(-1)?.message).toContain("dev-acme");
   });
 });
 
@@ -1982,15 +1978,15 @@ const FAKE_LIST_THEME: SelectListTheme = {
 
 describe("/mysql board rows", () => {
   const conns = [
-    { value: "dev-cdphp", label: "dev-cdphp  [dev]  u@h/cdphp  ready" },
-    { value: "prod-cdphp", label: "prod-cdphp  [prod]  u@h/cdphp  locked" },
+    { value: "dev-acme", label: "dev-acme  [dev]  u@h/acme  ready" },
+    { value: "prod-acme", label: "prod-acme  [prod]  u@h/acme  locked" },
   ];
 
   it("lists connections then ADD/IMPORT/KEY_DIR, with PROD_TABLES/LOCK_ALL appearing only per condition", () => {
     const none = mainBoardRows(conns, { hasProd: false, hasActiveGrant: false, keyDir: undefined });
     expect(none.map((r) => r.item.value)).toEqual([
-      "dev-cdphp",
-      "prod-cdphp",
+      "dev-acme",
+      "prod-acme",
       ADD,
       IMPORT,
       KEY_DIR,
@@ -1999,8 +1995,8 @@ describe("/mysql board rows", () => {
 
     const full = mainBoardRows(conns, { hasProd: true, hasActiveGrant: true, keyDir: undefined });
     expect(full.map((r) => r.item.value)).toEqual([
-      "dev-cdphp",
-      "prod-cdphp",
+      "dev-acme",
+      "prod-acme",
       ADD,
       IMPORT,
       KEY_DIR,
@@ -2014,7 +2010,7 @@ describe("/mysql board rows", () => {
     const full = mainBoardRows(conns, { hasProd: true, hasActiveGrant: true, keyDir: undefined });
     const action = (value: string): MysqlAction | undefined =>
       full.find((r) => r.item.value === value)?.action;
-    expect(action("dev-cdphp")).toEqual({ kind: "connection", name: "dev-cdphp" });
+    expect(action("dev-acme")).toEqual({ kind: "connection", name: "dev-acme" });
     expect(action(ADD)).toEqual({ kind: "add" });
     expect(action(IMPORT)).toEqual({ kind: "import" });
     expect(action(KEY_DIR)).toEqual({ kind: "keyDir" });
@@ -2025,7 +2021,7 @@ describe("/mysql board rows", () => {
 
   it("uses the connectionLabel string verbatim as the row label", () => {
     const rows = mainBoardRows(conns, { hasProd: false, hasActiveGrant: false, keyDir: undefined });
-    expect(rows[0]?.item.label).toBe("dev-cdphp  [dev]  u@h/cdphp  ready");
+    expect(rows[0]?.item.label).toBe("dev-acme  [dev]  u@h/acme  ready");
   });
 
   it("shows the current key directory (or '(not set)') in the KEY_DIR row label", () => {
@@ -2080,17 +2076,17 @@ describe("/mysql board rows", () => {
 
 describe("/mysql board components", () => {
   it("createMysqlBoard: Enter resolves the highlighted row's action, Esc cancels", () => {
-    const rows = mainBoardRows([{ value: "dev-cdphp", label: "dev-cdphp ready" }], {
+    const rows = mainBoardRows([{ value: "dev-acme", label: "dev-acme ready" }], {
       hasProd: false,
       hasActiveGrant: false,
       keyDir: undefined,
     });
     const results: Array<MysqlAction | undefined> = [];
     const board = createMysqlBoard(rows, FAKE_LIST_THEME, (r) => results.push(r));
-    expect(board.render(60).join("\n")).toContain("dev-cdphp");
+    expect(board.render(60).join("\n")).toContain("dev-acme");
     board.handleInput("\r"); // Enter on the first row → drill into the connection
     board.handleInput("\u001b"); // Esc → cancel
-    expect(results).toEqual([{ kind: "connection", name: "dev-cdphp" }, undefined]);
+    expect(results).toEqual([{ kind: "connection", name: "dev-acme" }, undefined]);
   });
 
   it("createConnectionBoard: renders the rows bare and resolves a row action (title rides the frame)", () => {
@@ -2636,13 +2632,13 @@ describe("/mysql default-schema picker", () => {
     const h = setup({
       config: {
         connections: {
-          "dev-cdphp": { host: "cdphp.example.com", port: 3306, user: "u", schema: "cdphp" },
+          "dev-acme": { host: "acme.example.com", port: 3306, user: "u", schema: "acme" },
         },
       },
-      store: fakeStore({ "dev-cdphp": "pw" }),
+      store: fakeStore({ "dev-acme": "pw" }),
       runner: dbRunner(["appdb"], ran),
     });
-    await h.callTool("mysql", { op: "schema", conn: "dev-cdphp" });
+    await h.callTool("mysql", { op: "schema", conn: "dev-acme" });
     // Straight to SHOW TABLES — no SHOW DATABASES discovery prompt.
     expect(ran).toEqual(["SHOW TABLES"]);
   });

@@ -1,0 +1,64 @@
+# Dockerfile.bench — isolated container for `npm run bench` (T-370).
+#
+# Runs the existing benchmark suite (vitest.bench.config.ts, collecting
+# test/bench/**/*.bench.ts — bench.bench.ts's cross-harness matrix +
+# perf.bench.ts's micro-benchmarks) standalone, independent of the host dev
+# environment: pinned Node base, exact-lockfile install, no host node_modules
+# or git history baked in (.dockerignore). Does NOT change what the suite
+# benchmarks or its scope — same tasks, same harnesses, same metrics.
+#
+# The live "pi" harness (test/bench/harnesses.ts) drives real Pi through
+# OpenRouter and is what exercises deepseek-v4-flash: gated on
+# OPENROUTER_API_KEY + BENCH_LIVE=1, model picked via BENCH_MODEL (default
+# openrouter/deepseek/deepseek-v4-flash) — all supplied at `docker run` time
+# via -e, never baked into the image. See test/bench/README.md for the exact
+# build/run commands.
+#
+# Structure modeled on InnoIPA/llm-benchmark's docker/Dockerfile
+# (github.com/InnoIPA/llm-benchmark): pinned slim base image, WORKDIR, deps
+# installed from the lockfile before the source is copied in, CMD left as a
+# plain invocation of the tool rather than an opaque wrapper script — flags
+# and env are supplied at `docker run`, not baked in. Two stages (their single
+# stage doesn't need this) because this suite's node-pty has no linux-arm64
+# prebuild for a Node this new: it needs a C/C++ toolchain to compile once,
+# but that toolchain must not bleed into the image that actually runs.
+
+FROM node:26.4.0-slim@sha256:a1d9d671994fc2d26e297ac56b4b1522a8bc7fa71c43b14cd1b1fe6c5116f7dc AS deps
+
+WORKDIR /bench
+
+# Build toolchain for node-pty's native addon (no prebuild for every
+# linux/arch/Node combo) — this stage only, never copied into the final image.
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends python3 make g++ \
+  && rm -rf /var/lib/apt/lists/*
+
+# Lockfile-exact install so it layer-caches independently of source edits.
+# --include=dev: the suite runs THROUGH vitest/node-pty/@xterm-headless (all
+# devDependencies — see vitest.bench.config.ts + test/bench/run.ts), so a
+# prod-only install would break it; still a clean, isolated install (no host
+# node_modules, no floating versions outside the lockfile).
+COPY package.json package-lock.json ./
+RUN npm ci --include=dev
+
+# ---------------------------------------------------------------------------
+
+FROM node:26.4.0-slim@sha256:a1d9d671994fc2d26e297ac56b4b1522a8bc7fa71c43b14cd1b1fe6c5116f7dc
+
+WORKDIR /bench
+
+# The finished install only — no compiler, no apt cache, no host node_modules.
+COPY --from=deps /bench/node_modules ./node_modules
+
+# Only what the bench actually touches at runtime: its own config and the
+# fully self-contained test/bench/ suite (test/bench/harness/ owns its own
+# pty driver + fixtures + mock model — no other test tier needed) plus
+# core/ + extensions/ (the always-on jardopi-mock harness seeds a real
+# extension into a throwaway agent dir). No docs/, tasks/, scripts/, or
+# lint/format configs — none of that is needed to run it.
+COPY package.json tsconfig.json vitest.bench.config.ts ./
+COPY core ./core
+COPY extensions ./extensions
+COPY test ./test
+
+CMD ["npm", "run", "bench"]

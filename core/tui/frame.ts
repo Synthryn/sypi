@@ -1,14 +1,7 @@
 /**
- * jardopi-core/tui/frame — frame glyphs, the horizontal rule, and an untitled
- * frame (primitives tier).
- *
- * The box-drawing chrome every bordered surface shares, owned in one place so an
- * extension never embeds a raw box-drawing glyph (the check-boundaries UI rule).
- * `FRAME_GLYPHS` carries the rounded and square corner/edge sets — `card` and the
- * editor/ask boxes draw from them; `rule` is the one-line horizontal separator
- * (every board/settings divider); `plainFrame` wraps body lines in an untitled
- * square-or-rounded border (the *titled* variant is `card`, which shares these
- * glyphs).
+ * jardopi-core/tui/frame — frame glyphs, horizontal rule, and untitled frame:
+ * the box-drawing chrome every bordered surface shares, owned in one place
+ * so an extension never embeds a raw box-drawing glyph.
  */
 import type { Fg } from "../card.ts";
 import { truncateToWidth, visibleWidth } from "../width.ts";
@@ -25,13 +18,12 @@ export interface FrameGlyphSet {
   readonly v: string;
 }
 
-/** Rounded (omp-style) and square frame glyph sets — the one home for the glyphs. */
+/** Rounded and square frame glyph sets — the one home for the glyphs. */
 export const FRAME_GLYPHS: { readonly rounded: FrameGlyphSet; readonly square: FrameGlyphSet } = {
   rounded: { tl: "╭", tr: "╮", bl: "╰", br: "╯", h: "─", v: "│" },
   square: { tl: "┌", tr: "┐", bl: "└", br: "┘", h: "─", v: "│" },
 } as const;
 
-/** Which glyph set a frame draws with. */
 export type FrameVariant = "rounded" | "square";
 
 /**
@@ -56,9 +48,7 @@ export interface PlainFrameSpec {
 
 /**
  * An untitled square-or-rounded frame — `card` without the title/status/hint
- * chrome. Every line is built to exactly the render width (an over-wide body line
- * truncates) so a border can never wrap. Titled surfaces use `card`, which shares
- * `FRAME_GLYPHS`.
+ * chrome. Every line is built to exactly the render width so a border can never wrap.
  */
 export function plainFrame(spec: PlainFrameSpec): LineBuilder {
   const g = FRAME_GLYPHS[spec.variant ?? "rounded"];

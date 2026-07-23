@@ -1455,7 +1455,7 @@ describe("jardopi-statusline extension wiring", () => {
     expect(asset).not.toBe("hand-edited");
   });
 
-  it("caches the seeded theme by mtime and skips the re-read when fresh (P7)", () => {
+  it("caches the seeded theme by mtime and skips the re-read when fresh", () => {
     const world = makeWorld();
     const dir = join(world.home, "themes");
     const src = seedMapleTheme();
@@ -1483,9 +1483,9 @@ describe("jardopi-statusline extension wiring", () => {
     expect(readFileSync(target, "utf8")).toBe("FRESH-EDIT");
   });
 
-  // ── R1 git-status cache + S5/A2 deferred first paint ────────────────
+  // ── git-status cache + deferred first paint ────────────────
 
-  it("caches git status across refreshes within the TTL — no repeat spawns (R1)", async () => {
+  it("caches git status across refreshes within the TTL — no repeat spawns", async () => {
     const world = makeWorld();
     let revParse = 0;
     (world.pi as { exec: unknown }).exec = (
@@ -1513,7 +1513,7 @@ describe("jardopi-statusline extension wiring", () => {
     expect(revParse).toBe(afterFirst);
   });
 
-  it("defers git off the first paint, then fills it on the deferred refresh (S5/A2)", async () => {
+  it("defers git off the first paint, then fills it on the deferred refresh", async () => {
     const world = makeWorld();
     (world.pi as { exec: unknown }).exec = (
       _cmd: string,
@@ -1538,7 +1538,7 @@ describe("jardopi-statusline extension wiring", () => {
     expect((world.footer()?.render(400) ?? []).join("")).toContain("featurex");
   });
 
-  it("the 1s tick makes a SINGLE entries scan (subagent tok/s + count coalesced, R3)", async () => {
+  it("the 1s tick makes a SINGLE entries scan (subagent tok/s + count coalesced)", async () => {
     const world = makeWorld();
     statusline(world.pi as Parameters<typeof statusline>[0]);
     await world.emit("session_start", { type: "session_start", reason: "startup" });

@@ -1,20 +1,18 @@
 /**
- * jardopi-netpeek/browsers — detect ANY Chromium-based browser present on the
+ * jardopi-netpeek/browsers: detect any Chromium-based browser present on the
  * machine and produce the right per-OS launch hint for the remote-debugging
- * flag. Vivaldi is deliberately just one candidate among many, never assumed
- * (Jarod's machines don't all have it).
+ * flag.
  *
- * Detection is best-effort and only feeds the hint shown when `attach` can't
- * reach a browser (connection refused). It is fully injectable — platform, a
- * path-exists probe, and a PATH-binary probe are passed in — so the logic is
- * unit-tested without touching the real filesystem.
+ * Detection only feeds the hint shown when `attach` can't reach a browser. It
+ * is fully injectable: platform, a path-exists probe, and a PATH-binary probe
+ * are passed in, so the logic is unit-tested without touching the real
+ * filesystem.
  */
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
 export interface BrowserInfo {
-  /** Human name, e.g. "Google Chrome". */
   name: string;
   /** A ready-to-run command that launches it with the debug port open. */
   launchHint: string;
@@ -117,7 +115,7 @@ export function defaultDetectDeps(): DetectDeps {
 
 /**
  * The multi-line hint shown when no browser can be reached: each detected
- * browser's exact launch command, or — if none were detected — the generic
+ * browser's exact launch command, or, if none were detected, the generic
  * per-OS forms so the user is never left without a next step.
  */
 export function launchHelp(browsers: BrowserInfo[], port: number = DEFAULT_PORT): string {

@@ -6,8 +6,8 @@
  * (request|response|event), and command/event fields rather than JSON-RPC's
  * method/id. This module is the pure codec — encode a message to a framed
  * buffer, incrementally decode framed messages from a byte stream — so it
- * unit-tests without spawning an adapter. (Duplicated rather than shared with
- * code-intel: L1 forbids importing another extension.)
+ * unit-tests without spawning an adapter. (Duplicated rather than shared:
+ * L1 forbids importing another extension.)
  */
 
 /** A DAP protocol message: request, response, or event (fields per `type`). */

@@ -79,16 +79,9 @@ function previewOf(text: string): string {
 }
 
 /**
- * Diet one MCP result's combined text, or return `undefined` to leave it inline.
- *
- * Declines (returns `undefined`) unless the text is genuinely oversized AND the
- * compact replacement is actually smaller — so the diet is only ever a net token
- * saver, never a rewrite that grows or churns a small result. When it fires it
- * stashes the original for `unfold` and returns `preview + restore marker`.
- *
- * The caller must only invoke this when the `unfold` tool is active (so the
- * restore marker is never a dead end); this function owns the size gate and the
- * stash, not that availability check.
+ * Diet one MCP result's combined text, or `undefined` to leave it inline:
+ * only fires when oversized AND the compact replacement is smaller, so it's
+ * always a net token saver. Caller must gate on `unfold` being active first.
  */
 export function dietMcpText(text: string): string | undefined {
   const tokens = estimateTokens(text);

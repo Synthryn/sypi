@@ -79,7 +79,7 @@ const dbSpec: AskQuestion = { ...DB, multiSelect: false };
 const multiSpec: AskQuestion = { ...MULTI, multiSelect: true };
 const previewSpec: AskQuestion = { ...PREVIEW, multiSelect: false };
 
-/** Plain style — identity color functions so assertions see raw text. */
+/** Plain style: identity color functions so assertions see raw text. */
 const style: AskStyle = {
   fg: (_color, text) => text,
   bg: (_color, text) => text,
@@ -134,7 +134,7 @@ function overlayCtx(
       if (!settled) reject(new Error("overlay never finished — key script incomplete"));
     });
   };
-  // Partial fake over the harness ctx — same single-cast seam the harness uses.
+  // Partial fake over the harness ctx: same single-cast seam the harness uses.
   // `ui.theme` is the live theme the centered mount reads for the prompt body
   // (the identity `style`, so assertions still see raw text).
   return {
@@ -314,7 +314,7 @@ describe("jardopi-ask", () => {
       expect(result.content[0]?.text).toContain("A: API keys");
     });
 
-    it("mounts as a centered floating overlay (T-346) with a titled frame", async () => {
+    it("mounts as a centered floating overlay with a titled frame", async () => {
       const { frames, mountOptions } = await callAsk(h, { questions: [AUTH] }, [ENTER]);
       // A centered floating card over the transcript, not an anchored strip.
       const options = mountOptions[0] as {
@@ -339,7 +339,7 @@ describe("jardopi-ask", () => {
     it("←→ switch questions in the mounted board", async () => {
       // RIGHT jumps to Q2 (DB), DOWN parks its cursor on Postgres, LEFT returns to
       // Q1 (AUTH), DOWN parks its cursor on API keys. Two returns then commit each
-      // question's parked cursor — a result only reachable if ←→ actually moved.
+      // question's parked cursor, a result only reachable if ←→ actually moved.
       // A final ENTER submits from the review tab all questions land on once answered.
       const { result } = await callAsk(h, { questions: [AUTH, DB] }, [
         RIGHT,

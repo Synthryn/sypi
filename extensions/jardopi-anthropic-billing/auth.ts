@@ -1,14 +1,10 @@
 /**
- * Anthropic Claude Pro/Max OAuth — jardopi owns the full flow.
+ * Anthropic Claude Pro/Max OAuth (authorization-code + PKCE).
  *
- * Authorization-code + PKCE against Anthropic's official Claude Code client
- * (client id, endpoints, scopes and token-request shape copied verbatim from
- * the first-party flow — L6: every request presents as the official client,
- * never as jardopi). The browser redirect is captured on a local loopback
- * server with a manual paste fallback for SSH/headless use. All transport is
- * injectable so tests run fully offline. Tokens are persisted to the jardopi
- * token store (0600) and returned to Pi for its own auth bookkeeping; they are
- * never logged.
+ * L6: the client id, endpoints, scopes and token-request shape are copied
+ * verbatim from Anthropic's first-party Claude Code flow, and every request
+ * presents as that official client, never as jardopi. Transport is injectable
+ * so tests run offline; tokens are persisted 0600 and never logged.
  */
 import { execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
@@ -33,24 +29,17 @@ export const SCOPES = [
   "user:file_upload",
 ].join(" ");
 /**
- * Last-resort Claude Code version, used only when the installed client can't be
- * queried at runtime. Pinned so the L6 identity still presents a plausible
- * version offline — deliberately a fallback, never the primary source: a frozen
- * literal drifts stale (this one read 2.1.97 while the real client had shipped
- * 2.1.2xx), which is exactly what runtime resolution fixes.
+ * Last-resort Claude Code version, used only when the installed client can't
+ * be queried at runtime. A frozen literal drifts stale, which is why runtime
+ * resolution is preferred whenever the real client is available.
  */
 export const CLAUDE_CODE_VERSION_FALLBACK = "2.1.97";
 
-/** Resolves the Claude Code version at runtime; `undefined` when unavailable. */
 export type VersionResolver = () => string | undefined;
 
 /**
- * Where the runtime version comes from: the locally-installed Claude Code, via
- * `claude --version` (output like "2.1.211 (Claude Code)"). We present as
- * exactly the client on this machine (L6) rather than a version that drifts
- * behind a hardcoded string. Returns `undefined` — so callers fall back to
- * CLAUDE_CODE_VERSION_FALLBACK — when Claude Code isn't on PATH, the call
- * fails/times out, or the output carries no semver. No env vars are consulted.
+ * Reads the installed Claude Code version via `claude --version` so the
+ * presented identity (L6) tracks the real client rather than a hardcoded string.
  */
 export function resolveClaudeCodeVersion(): string | undefined {
   try {
@@ -61,7 +50,7 @@ export function resolveClaudeCodeVersion(): string | undefined {
     });
     return /\b(\d+\.\d+\.\d+)\b/.exec(output)?.[1];
   } catch {
-    // Claude Code not installed / not on PATH — the pinned fallback covers it.
+    // Claude Code not installed / not on PATH; the pinned fallback covers it.
     return undefined;
   }
 }
@@ -74,10 +63,8 @@ export function computeUserAgent(resolve: VersionResolver): string {
 let cachedUserAgent: string | undefined;
 
 /**
- * The exact User-Agent Claude Code presents on OAuth requests (L6),
- * `claude-code/<version>`. The version is resolved once from the installed
- * Claude Code (resolveClaudeCodeVersion) and memoized, so every request reuses
- * the same value; `jardopi` never appears.
+ * The exact User-Agent Claude Code presents on OAuth requests (L6). Resolved
+ * once and memoized so every request reuses the same value.
  */
 export function getUserAgent(): string {
   cachedUserAgent ??= computeUserAgent(resolveClaudeCodeVersion);
@@ -159,7 +146,7 @@ export function ensureClaudeCodeSymlink(home: string): void {
   try {
     if (existsSync(target) && !existsSync(link)) symlinkSync(target, link);
   } catch {
-    // Cosmetic first-party shim only — never block login on it.
+    // Cosmetic first-party shim only; never block login on it.
   }
 }
 
@@ -187,7 +174,7 @@ export function parseAuthInput(input: string): { code: string; state: string } |
     const state = url.searchParams.get("state");
     if (code !== null && state !== null) return { code, state };
   } catch {
-    // Not a URL — fall through to the other formats.
+    // Not a URL; fall through to the other formats.
   }
   const parts = text.split("#");
   const code = parts[0];
@@ -290,10 +277,7 @@ async function awaitAuthInput(
   return manualInput ?? null;
 }
 
-/**
- * Run the full browser/paste login and exchange the code for tokens.
- * Persists to the jardopi token store and returns Pi-compatible credentials.
- */
+/** Run the full browser/paste login and exchange the code for tokens. */
 export async function loginAnthropic(
   callbacks: LoginCallbacks,
   transport: AuthTransport = {},
@@ -312,7 +296,7 @@ export async function loginAnthropic(
   try {
     server = await resolved.openCallbackServer(state);
   } catch {
-    server = undefined; // Port busy etc. — fall back to the hosted callback page.
+    server = undefined; // Port busy etc.; fall back to the hosted callback page.
   }
   if (server !== undefined) {
     redirectUri = server.redirectUri;

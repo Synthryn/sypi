@@ -1,29 +1,18 @@
 /**
- * jardopi-doctor — `/doctor`, a read-only health aggregator.
+ * jardopi-doctor — `/doctor`, a read-only health aggregator: one command that
+ * surfaces the failure classes which otherwise fail silent on a box (auth/OAuth,
+ * background-LLM reachability, rtk, MCP, profile/config health, gate, scratch,
+ * codegraph). Deterministic, bounded, READ-ONLY — never mutates, never issues an
+ * LLM call, so it costs zero standing tokens and only runs when invoked.
  *
- * One command that surfaces the failure classes which otherwise fail silent on
- * a given box: provider auth reality + OAuth expiry, whether a cheap
- * background provider is reachable and the recent failure ring when it
- * wasn't, the forced rtk proxy's missing-binary degradation,
- * MCP server reachability, profile/state parse health (the silent self-heal
- * fragility), active-profile config validation — bad values,
- * unknown keys, dangling resource references — the discovered
- * verification gate, scratch growth, and codegraph index freshness. All probes
- * are deterministic,
- * bounded, and strictly READ-ONLY
- * — /doctor never mutates and never issues an LLM call, so it costs zero
- * standing tokens and only runs when invoked.
- *
- * L1: imports only jardopi-core. L2: registers no model-facing tool (a human
- * command adds nothing to the model's surface). L3: reads `~/.pi` and the cwd's
- * config; writes nowhere.
+ * L1: imports only jardopi-core. L2: registers no model-facing tool. L3: reads
+ * `~/.pi` and the cwd's config; writes nowhere.
  */
 import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import { realSeams } from "./collect.ts";
 import { buildReport, type DoctorSeams, type Health } from "./probes.ts";
 import { renderReport } from "./render.ts";
 
-/** Notification severity for a rolled-up health. */
 function notifyLevel(overall: Health): "info" | "warning" | "error" {
   if (overall === "fail") return "error";
   if (overall === "warn") return "warning";

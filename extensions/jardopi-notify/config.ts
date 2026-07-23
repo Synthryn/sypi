@@ -1,5 +1,5 @@
 /**
- * jardopi-notify/config — read the extension's tunables off the active profile.
+ * jardopi-notify/config: read the extension's tunables off the active profile.
  *
  * The knobs live under a `notify` key in the profile JSON. Core's `Profile` type
  * does not (strictly) validate that key, so we read it defensively via core's
@@ -9,7 +9,7 @@
  * setting is surfaced, never silently ignored. A broken profile never fires
  * spurious pushes: the safe defaults win (local banner on, ntfy off).
  *
- * The ntfy bearer TOKEN is deliberately NOT part of this config — it is a secret
+ * The ntfy bearer TOKEN is deliberately NOT part of this config: it is a secret
  * and lives in the OS keyring (see `secrets.ts`), never the profile JSON.
  * The only place this module touches the token is the one-time migration seam
  * (`readLegacyNtfyToken` / `stripNtfyToken`) that lifts a legacy plaintext token
@@ -27,7 +27,7 @@ import {
 } from "../../core/index.ts";
 
 /** Optional ntfy phone-push target (off unless explicitly enabled). The bearer
- *  token is a secret and is NOT here — it lives in the OS keyring. */
+ *  token is a secret and is NOT here; it lives in the OS keyring. */
 export interface NtfyConfig {
   /** Master switch for the HTTPS push; default OFF (local banner is the default). */
   enabled: boolean;
@@ -107,10 +107,9 @@ function readNotifyBlock(cwd: string): unknown {
 }
 
 /**
- * Read the active profile's `notify` config, one key at a time. Any absent field
- * takes its code default silently; a present-but-invalid field takes the default
- * and (when `onBadKey` is given) fires a one-shot warning. Never reads the ntfy
- * token — that is a keyring secret.
+ * A present-but-invalid field takes the default and (when `onBadKey` is
+ * given) fires a one-shot warning. Never reads the ntfy token: that is a
+ * keyring secret.
  */
 export function readNotifyConfig(cwd: string, onBadKey?: OnBadKey): NotifyConfig {
   const raw = readNotifyBlock(cwd);
@@ -131,10 +130,8 @@ export function readNotifyConfig(cwd: string, onBadKey?: OnBadKey): NotifyConfig
 }
 
 /**
- * The one-time migration read: a legacy plaintext `notify.ntfy.token` still sitting
- * in the profile, or undefined when there is none. This is the ONLY path that reads
- * the token from the profile — steady-state reads never do. Once migrated
- * into the keyring, `stripNtfyToken` removes it here so this returns undefined next.
+ * This is the ONLY path that reads the token from the profile; steady-state
+ * reads never do.
  */
 export function readLegacyNtfyToken(cwd: string): string | undefined {
   const raw = readNotifyBlock(cwd);
@@ -146,10 +143,8 @@ export function readLegacyNtfyToken(cwd: string): string | undefined {
 }
 
 /**
- * Remove a migrated `notify.ntfy.token` from the profile file, preserving every
- * other key. Best-effort: an unwritable profile is swallowed (the keyring copy
- * already wins on read, so the orphaned plaintext is harmless) so migration never
- * breaks the turn.
+ * Best-effort: an unwritable profile is swallowed, since the keyring copy
+ * already wins on read, so the orphaned plaintext is harmless.
  */
 export function stripNtfyToken(cwd: string): void {
   const name = activeProfile(cwd);
@@ -166,7 +161,7 @@ export function stripNtfyToken(cwd: string): void {
   try {
     writeProfile(next);
   } catch {
-    // Profile unwritable (permissions, a race with a live edit) — the token is
+    // Profile unwritable (permissions, a race with a live edit); the token is
     // already in the keyring and wins on read, so the leftover plaintext is inert.
     // A notification must never error the turn.
   }

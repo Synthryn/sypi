@@ -1,22 +1,7 @@
 /**
- * jardopi-core/tui/card — the titled/bordered card surface (components
- * tier).
- *
- * The omp-style rounded frame every tool result and board panel renders inside:
- *
- *     ╭─ <title> ───────────────────── <status> ─╮
- *     │ <body line>                               │
- *     ╰─ <hint> ─────────────────────────────────╯
- *
- * Two entry points share one geometry. `frameCard` is the pure builder promoted
- * out of core/card.ts (its call sites pass a pre-composed header string and
- * pre-coloured body); it stays here so those consumers keep working while a
- * later migration moves them. `card` is the structured component: it takes a
- * `StyledText` title, an optional right-aligned `status` marker, `StyledText` body lines, and
- * a footer `hint`, then paints them reset-safe through `renderSpans` and fills
- * the borders to exactly `width` columns. Both floor at pathological widths —
- * the status drops, then the hint drops, then the title truncates — so a border
- * can never wrap and crash the renderer.
+ * jardopi-core/tui/card — the titled/bordered card surface every tool result
+ * renders inside. `frameCard` is the pure pre-coloured builder; `card` is the
+ * structured `StyledText` component. Both floor so a border can never wrap.
  */
 import type { Fg } from "../card.ts";
 import { truncateToWidth, visibleWidth } from "../width.ts";
@@ -28,10 +13,8 @@ import { renderSpans, span, type StyledText, styledWidth } from "./span.ts";
 const R = FRAME_GLYPHS.rounded;
 
 /**
- * omp-style rounded card. `header` and `body` arrive pre-coloured; borders and
- * the optional footer `hint` render dim. Every line is built to exactly
- * `width` columns — the hint drops and the header truncates when width runs
- * out — so a border can never wrap.
+ * Rounded card. `header`/`body` arrive pre-coloured; every line is built to
+ * exactly `width` columns so a border can never wrap.
  */
 export function frameCard(
   header: string,
@@ -61,9 +44,7 @@ export function frameCard(
   return lines;
 }
 
-/** A structured card: styled title, optional status marker, body, footer hint. */
 export interface CardSpec {
-  /** Header title, painted left. */
   readonly title: StyledText;
   /** Optional status marker, right-aligned on the header rule (drops if it won't fit). */
   readonly status?: StyledText;
@@ -74,13 +55,8 @@ export interface CardSpec {
   /** Theme colouring function (`theme.fg`, or a test double). */
   readonly fg: Fg;
   /**
-   * Opt-in opaque panel background: arms a theme bg across **every** cell of
-   * **every** line (borders, padding and body), edge to edge and top to bottom,
-   * so the card reads as a solid block over the transcript instead of loose
-   * borders floating in chat. Applied last, wrapping each fully-built line — see
-   * {@link buildCard}. Only the centered-overlay frame passes it; the plain
-   * transcript card leaves it unset so it blends. Zero visible width (pure SGR),
-   * so every geometry invariant still holds.
+   * Opt-in opaque panel background: arms a theme bg across every cell so the
+   * card reads as a solid block. Only the centered-overlay frame passes it.
    */
   readonly panelBg?: (line: string) => string;
 }

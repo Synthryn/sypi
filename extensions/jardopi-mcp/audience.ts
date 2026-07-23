@@ -7,7 +7,7 @@
  * this module enforces that binding at the point of PRESENTATION — the only half
  * of RFC 8707 jardopi-mcp owns.
  *
- * Who owns what (the ticket's "verify FIRST" step): Pi owns the OAuth store
+ * Who owns what: Pi owns the OAuth store
  * (`~/.pi/agent/auth.json`) and the token grant, so jardopi-mcp does NOT mint,
  * re-issue, or re-audience tokens — doing so would also risk L6 (it must present
  * as the provider's own first-party client and never emit "jardopi"). What
@@ -25,11 +25,9 @@ export interface BoundToken {
 }
 
 /**
- * Canonicalize a resource URI for audience comparison (RFC 8707 §2): lowercase
- * scheme and host, drop the default port, drop query and fragment, and normalize
- * a trailing slash. Path case is preserved (paths are case-sensitive). A URI that
- * does not parse is returned trimmed, so comparison degrades to string equality
- * rather than throwing.
+ * Canonicalize a resource URI for audience comparison (RFC 8707 §2):
+ * lowercase scheme/host, drop default port/query/fragment, normalize a
+ * trailing slash. An unparseable URI is returned trimmed for string equality.
  */
 export function canonicalResource(uri: string): string {
   let url: URL;
@@ -46,11 +44,9 @@ export function canonicalResource(uri: string): string {
 }
 
 /**
- * The `Authorization` value to present for a request targeting `targetResource`,
- * or `undefined` to send none. A bound token is presented only when its audience
- * canonicalizes equal to the target resource; a mismatch is a confused-deputy
- * attempt and yields `undefined` (the token is withheld). An absent or
- * empty-token binding also yields `undefined`.
+ * The `Authorization` value to present for a request targeting
+ * `targetResource`, or `undefined` when the audience doesn't match (a
+ * confused-deputy attempt) or the binding is absent/empty.
  */
 export function bearerForResource(
   bound: BoundToken | undefined,

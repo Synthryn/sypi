@@ -1,6 +1,6 @@
 # jardopi-scheduler
 
-Schedule a prompt to be injected into the session later — on a recurring cron/interval or a one-off timer — rebuilt the jardopi way from TGYD's `pi-task-scheduler` prior art (croner + a PID lock + `sendUserMessage`), but as **one op-dispatch tool** (L2) with no external dependencies (L7).
+Schedule a prompt to be injected into the session later — on a recurring cron/interval or a one-off timer — built the jardopi way (a PID lock + `sendUserMessage`), as **one op-dispatch tool** (L2) with no external dependencies (L7).
 
 **The `schedule` tool** takes an `op`:
 

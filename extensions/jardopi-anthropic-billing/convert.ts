@@ -180,7 +180,7 @@ export function convertPiMessagesToAnthropic(
 
     if (message.role === "assistant") {
       // Aborted/errored turns may carry tool_use blocks that will never get a
-      // matching result — dropping the whole turn keeps the history valid.
+      // matching result; dropping the whole turn keeps the history valid.
       if (message.stopReason === "aborted" || message.stopReason === "error") continue;
       flushPendingToolResults();
 
@@ -194,7 +194,7 @@ export function convertPiMessagesToAnthropic(
           // 400s if a tool-use assistant turn loses its signed thinking block.
           if (block.redacted === true) {
             // Redacted thinking: the opaque payload lives in thinkingSignature
-            // and goes back verbatim (an empty payload is useless — drop it).
+            // and goes back verbatim (an empty payload is useless, drop it).
             const data = block.thinkingSignature ?? "";
             if (data !== "") blocks.push({ type: "redacted_thinking", data });
             continue;
@@ -208,7 +208,7 @@ export function convertPiMessagesToAnthropic(
             });
           } else if (block.thinking.trim() !== "") {
             // Unsigned thinking (e.g. from an aborted stream) would be rejected
-            // as a thinking block — downgrade it to plain text.
+            // as a thinking block; downgrade it to plain text.
             blocks.push({ type: "text", text: sanitizeSurrogates(block.thinking) });
           }
         } else if (block.type === "toolCall") {

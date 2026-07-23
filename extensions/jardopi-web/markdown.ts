@@ -1,7 +1,7 @@
 /**
- * jardopi-web/markdown — tiny HTML→markdown serializer for token-efficient
+ * jardopi-web/markdown: tiny HTML→markdown serializer for token-efficient
  * output. It runs on readability-cleaned article HTML (a small, sanitized tag
- * set), so a staged regex pipeline is sufficient — no DOM dependency.
+ * set), so a staged regex pipeline is sufficient; no DOM dependency.
  */
 
 const NAMED_ENTITIES: Record<string, string> = {
@@ -23,7 +23,6 @@ const NAMED_ENTITIES: Record<string, string> = {
   reg: "®",
 };
 
-/** Decode numeric and common named HTML entities. */
 export function decodeEntities(text: string): string {
   return text
     .replace(/&#x([0-9a-fA-F]+);/g, (_, hex: string) => safeCodePoint(Number.parseInt(hex, 16)))
@@ -47,7 +46,6 @@ function isHttpUrl(candidate: string): boolean {
   return candidate.startsWith("http://") || candidate.startsWith("https://");
 }
 
-/** Convert readability-cleaned HTML to compact markdown. */
 export function htmlToMarkdown(html: string): string {
   let out = html.replace(/<!--[\s\S]*?-->/g, "");
 
@@ -125,7 +123,6 @@ export interface Capped {
   totalChars: number;
 }
 
-/** Cap output length with an explicit, actionable truncation marker. */
 export function capChars(text: string, maxChars: number): Capped {
   if (text.length <= maxChars) return { text, truncated: false, totalChars: text.length };
   const kept = text.slice(0, maxChars);

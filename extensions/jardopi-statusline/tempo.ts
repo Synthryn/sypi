@@ -86,10 +86,9 @@ export function gateTps(samples: readonly Sample[], stalls: number): TpsGate {
 }
 
 /**
- * Apply the sanity cap: a rate over MAX_PLAUSIBLE_TPS is a glitch → undefined; a
- * rate over the model cap is clamped to it. A tool-call turn is still clamped
- * but must not be used to learn a cap (that decision lives with the caller —
- * see {@link TempoLedger.tps} return `learnable`).
+ * Apply the sanity cap: a rate over MAX_PLAUSIBLE_TPS is a glitch → undefined;
+ * a rate over the model cap is clamped to it. A tool-call turn is clamped but
+ * must not be used to learn a cap — that decision lives with the caller.
  */
 export function sanitizeTps(rate: number, cap: number | undefined): number | undefined {
   if (rate > MAX_PLAUSIBLE_TPS) return undefined;

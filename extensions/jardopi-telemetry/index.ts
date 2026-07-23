@@ -1,35 +1,8 @@
 /**
- * jardopi-telemetry — durable SQLite metrics over runs/turns/tool calls/
- * provider requests, with cost + latency.
- *
- * Passive hooks only — ZERO model-facing surface (no `registerTool`, no new
- * command; L2/no-new-commands-preference). Every write is a hook handler
- * folding an already-firing Pi lifecycle event into `store.ts`:
- *
- *   - `agent_start` → `agent_settled` brackets one **run**; totals accumulate
- *     in-memory across the run and are written once at the end (one UPDATE,
- *     not N).
- *   - `turn_start` → `turn_end` brackets one **turn**; latency is wall-clock
- *     (`event.timestamp` at start, `Date.now()` at end) and cost/tokens come
- *     from the turn's assistant message via `core/session-usage`'s
- *     `assistantUsageMessage` — the same parser jardopi-statusline's cost
- *     line already trusts, now a third consumer (L1: extensions share only
- *     through core).
- *   - `tool_execution_start` → `tool_execution_end` brackets one **tool
- *     call**, correlated by `toolCallId`.
- *   - `before_provider_request` → `after_provider_response` brackets one
- *     **provider request**, correlated with a LIFO stack (requests are not
- *     expected to overlap in a single session; a stray unmatched response is
- *     silently dropped rather than mis-attributed).
- *
- * Reading surface is deliberately NOT a tool or command: the DB at
- * `~/.pi/agent/jardopi/telemetry/telemetry.db` plus the query recipes in
- * `README.md` are the read path. The one UI surface is optional and
- * display-only: a run-summary card appended via `pi.appendEntry` when a run
- * settles (see `summary-card.ts` — never re-enters LLM context).
- *
- * Every insert fails open (store.ts): if `node:sqlite` is unavailable, hooks
- * still fire and simply write nothing — telemetry never breaks a turn.
+ * jardopi-telemetry: durable SQLite metrics over runs, turns, tool calls, and
+ * provider requests. Passive lifecycle hooks only — no model-facing tool or
+ * command. Every insert fails open: if `node:sqlite` is unavailable, hooks
+ * still fire and write nothing, so telemetry never breaks a turn.
  */
 import { randomUUID } from "node:crypto";
 import { basename } from "node:path";
@@ -50,7 +23,6 @@ import {
   pruneAll,
 } from "./store.ts";
 
-/** In-memory totals for the run currently in flight (reset each `agent_start`). */
 interface RunState {
   readonly runId: string;
   readonly startedAt: number;
@@ -82,10 +54,8 @@ export default function (pi: ExtensionAPI): void {
   let currentTurnIndex: number | undefined;
   const turnStarts = new Map<number, number>();
   const toolStarts = new Map<string, number>();
-  const providerStarts: number[] = []; // LIFO — requests are not expected to overlap
+  const providerStarts: number[] = []; // LIFO: requests are not expected to overlap
 
-  // Bounded growth: a cheap row-cap sweep once per session (startup, resume,
-  // fork, reload all count — an idle sweep is a no-op past the caps).
   pi.on("session_start", () => {
     pruneAll();
   });
@@ -185,7 +155,7 @@ export default function (pi: ExtensionAPI): void {
 
   pi.on("after_provider_response", (event, ctx) => {
     const startedAt = providerStarts.pop();
-    if (startedAt === undefined) return; // unmatched response — drop rather than mis-attribute
+    if (startedAt === undefined) return; // unmatched response: drop rather than mis-attribute
     const endedAt = Date.now();
     insertProviderRequest({
       runId: run?.runId,
@@ -213,7 +183,7 @@ export default function (pi: ExtensionAPI): void {
       cacheWriteTokens: run.cacheWriteTokens,
     });
 
-    // Display-only summary card — a custom entry never enters LLM context.
+    // Display-only summary card: a custom entry never enters LLM context.
     const summary: RunSummary = {
       turnCount: run.turnCount,
       toolCallCount: run.toolCallCount,
@@ -237,7 +207,7 @@ export default function (pi: ExtensionAPI): void {
     return {
       render: (width: number): string[] => card(spec)(width),
       invalidate: (): void => {
-        // stateless — the entry data + live theme are read on each render
+        // stateless: the entry data + live theme are read on each render
       },
     };
   });

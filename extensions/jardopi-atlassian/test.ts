@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { readdirSync, statSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import type { SelectListTheme } from "@earendil-works/pi-tui";
@@ -11,6 +11,7 @@ import {
   type AuthCodeCallbackWaiter,
   type Profile,
 } from "../../core/index.ts";
+import { CredentialStoreUnavailableError, type CredentialStore } from "../../core/credentials.ts";
 import extension, {
   READ_OPS,
   resolveAtlassianMode,
@@ -73,7 +74,7 @@ interface Recorded {
 interface Scripted {
   status: number;
   body?: unknown;
-  /** Raw SSE body — served with Content-Type: text/event-stream. */
+  /** Raw SSE body, served with Content-Type: text/event-stream. */
   sse?: string;
   /** Extra response headers (e.g. mcp-session-id). */
   resHeaders?: Record<string, string>;
@@ -101,13 +102,12 @@ function scriptedFetch(script: Scripted[], seen: Recorded[]): typeof fetch {
   };
 }
 
-/** A transport that never resolves AND ignores the abort signal — proves the timeout race breaks the hang. */
+/** A transport that never resolves AND ignores the abort signal, proving the timeout race breaks the hang. */
 const neverFetch: typeof fetch = () => new Promise<Response>(() => undefined);
 
 /**
- * Serves `responses` for the first N calls, then hangs forever — models a
- * token endpoint that stops responding AFTER the browser callback resolved
- * (the reported post-OAuth hard hang).
+ * Serves `responses` for the first N calls, then hangs forever, modeling a
+ * token endpoint that stops responding AFTER the browser callback resolved.
  */
 function hangAfter(responses: Scripted[], seen: Recorded[]): typeof fetch {
   const script = [...responses];
@@ -141,6 +141,27 @@ function seedConfig(extra?: Record<string, unknown>): void {
   writeFileSync(configPath(), JSON.stringify({ clientId: "test-client", ...extra }));
 }
 
+/** In-memory CredentialStore double; `unavailable` makes every call reject like a headless keychain. */
+function fakeCredentialStore(opts?: { unavailable?: boolean }): CredentialStore & {
+  readonly data: Map<string, string>;
+} {
+  const data = new Map<string, string>();
+  const unavailable = opts?.unavailable ?? false;
+  return {
+    data,
+    get: (_s, a) => {
+      if (unavailable) return Promise.reject(new CredentialStoreUnavailableError("test"));
+      return Promise.resolve(data.get(a));
+    },
+    set: (_s, a, v) => {
+      if (unavailable) return Promise.reject(new CredentialStoreUnavailableError("test"));
+      data.set(a, v);
+      return Promise.resolve();
+    },
+    delete: (_s, a) => Promise.resolve(data.delete(a)),
+  };
+}
+
 function baseAuth(): StoredAuth {
   return { access: "acc-1", refresh: "ref-1", cloudId: "cloud-1", siteUrl: SITE, siteName: "Acme" };
 }
@@ -160,7 +181,7 @@ function mcpDiscovery(): Scripted {
   return {
     status: 200,
     body: {
-      // issuer intentionally mismatched — the flow must not validate it
+      // issuer intentionally mismatched: the flow must not validate it
       // (Atlassian's live metadata has a known issuer-mismatch bug).
       issuer: "https://mismatch.example.com",
       authorization_endpoint: AUTH_ENDPOINT,
@@ -226,7 +247,7 @@ function mcpLoginScript(): Scripted[] {
   ];
 }
 
-/** Stored auth minted by the MCP DCR flow — routes ops over MCP, not REST. */
+/** Stored auth minted by the MCP DCR flow: routes ops over MCP, not REST. */
 function mcpAuth(): StoredAuth {
   return { ...baseAuth(), clientId: "dcr-client-1", tokenUrl: TOKEN_ENDPOINT };
 }
@@ -269,9 +290,8 @@ function authedSetup(
 
 /**
  * A ctx whose `ui.custom` records each call (factory + options) and resolves
- * `undefined` — enough to assert the board mount shape without
- * exercising the factory (the board's own logic is tested directly below,
- * mirroring `jardopi-subagents/test.ts`'s `pickerCtx`).
+ * `undefined`, enough to assert the board mount shape without exercising
+ * the factory (the board's own logic is tested directly below).
  */
 function customCaptureCtx(h: Harness): {
   ctx: ExtensionContext;
@@ -306,7 +326,7 @@ function fakeToolSchema(name: string): McpToolSchema {
   return { name, description: `${name} description`, required: [], properties: [] };
 }
 
-describe("jardopi-atlassian token storage (T-098)", () => {
+describe("jardopi-atlassian token storage", () => {
   it("round-trips tokens through the 0600 store", () => {
     createHarness();
     const auth = baseAuth();
@@ -568,7 +588,7 @@ describe("jardopi-atlassian", () => {
       expect(authorize.searchParams.get("code_challenge_method")).toBe("S256");
       expect(authorize.searchParams.get("code_challenge")).not.toBeNull();
       // RFC 8707: the token is minted FOR the MCP resource; the classic-REST
-      // audience (api.atlassian.com) is gone — it was the post-login-401 bug.
+      // audience (api.atlassian.com) is gone, it was the post-login-401 bug.
       expect(authorize.searchParams.get("resource")).toBe(MCP_ENDPOINT);
       expect(authorize.searchParams.get("audience")).toBeNull();
       expect(authorize.toString()).not.toContain("jardopi");
@@ -579,11 +599,11 @@ describe("jardopi-atlassian", () => {
       expect(seen[2]?.body).toContain("client_id=dcr-client-1");
       expect(seen[2]?.body).toContain("code=auth-1");
       expect(seen[2]?.body).not.toContain("client_secret");
-      // RFC 8707: the resource is re-stated on the token request — the token
+      // RFC 8707: the resource is re-stated on the token request; the token
       // endpoint is where the audience is actually minted.
       expect(new URLSearchParams(seen[2]?.body ?? "").get("resource")).toBe(MCP_ENDPOINT);
 
-      // 7. cloudId via the MCP server itself — NEVER classic accessible-resources
+      // 7. cloudId via the MCP server itself, NEVER classic accessible-resources
       expect(seen[3]?.url).toBe(MCP_ENDPOINT);
       expect(seen[3]?.method).toBe("POST");
       expect(seen[3]?.headers["Authorization"]).toBe("Bearer acc-1");
@@ -725,7 +745,7 @@ describe("jardopi-atlassian", () => {
     });
 
     it("bare /atlassian in a non-interactive context falls back to auto-detect status text", async () => {
-      // No board is possible without a TUI — the pre-board auto-detect text
+      // No board is possible without a TUI; the pre-board auto-detect text
       // behavior is the fallback.
       const { h, seen } = authedSetup([]);
       h.mode = "print";
@@ -771,7 +791,7 @@ describe("jardopi-atlassian", () => {
         waitForCallback: badWaiter,
       });
       await h.runCommand("atlassian", "login");
-      expect(seen.length).toBe(2); // discovery + registration only — no token call
+      expect(seen.length).toBe(2); // discovery + registration only, no token call
       const errorNote = h.notifications.find((n) => n.level === "error");
       expect(errorNote?.message).toContain("state mismatch");
       expect(readAuth()).toBeUndefined();
@@ -805,7 +825,7 @@ describe("jardopi-atlassian", () => {
     it("a non-responding auth server times out instead of hanging the login", async () => {
       vi.useFakeTimers();
       try {
-        // The discovery fetch never resolves and ignores the abort signal — the
+        // The discovery fetch never resolves and ignores the abort signal; the
         // login-path timeout race must still break the turn out of the hang.
         const h = createHarness();
         setup(h.pi, { fetchImpl: neverFetch, now: () => 0, waitForCallback: okWaiter });
@@ -848,7 +868,7 @@ describe("jardopi-atlassian", () => {
     });
 
     it("a failed token exchange settles the login (no hang) and reports the error", async () => {
-      // The failure path must settle just like success — the callback flow
+      // The failure path must settle just like success: the callback flow
       // returns, nothing is stored, and an error surfaces (no dangling await).
       const h = createHarness();
       const seen: Recorded[] = [];
@@ -934,7 +954,7 @@ describe("jardopi-atlassian", () => {
       expect(rows[0]?.description).toBe("jira_search description");
     });
 
-    /** Board deps with everything injected — auth/readOnly mutate via `state`. */
+    /** Board deps with everything injected; auth/readOnly mutate via `state`. */
     function boardDeps(
       state: { auth: StoredAuth | undefined; readOnly: boolean },
       overrides?: Partial<AtlassianBoardDeps>,
@@ -1036,11 +1056,11 @@ describe("jardopi-atlassian", () => {
         },
       });
       const board = createAtlassianBoard(deps);
-      board.render(60); // board open — no fetch yet
+      board.render(60); // board open, no fetch yet
       expect(listToolsCalls).toBe(0);
       board.handleInput?.("[B"); // down
       board.handleInput?.("[B"); // down → tools row
-      board.handleInput?.("\r"); // drill in — fetch fires now
+      board.handleInput?.("\r"); // drill in, fetch fires now
       await Promise.resolve();
       await Promise.resolve();
       expect(listToolsCalls).toBe(1);
@@ -1133,6 +1153,54 @@ describe("jardopi-atlassian", () => {
       await h.runCommand("atlassian", "login");
       expect(seen[0]?.url).toBe(MCP_METADATA_URL);
       expect(readAuth()?.access).toBe("acc-1");
+    });
+
+    it("migrates a plaintext clientSecret into the credential store and strips it from config.json", async () => {
+      const h = createHarness();
+      seedConfig({ legacy3lo: true, clientSecret: "shh" });
+      const store = fakeCredentialStore();
+      const seen: Recorded[] = [];
+      const fetchImpl = scriptedFetch(
+        [
+          {
+            status: 200,
+            body: { access_token: "acc-1", refresh_token: "ref-1", expires_in: 3600 },
+          },
+          { status: 200, body: [{ id: "cloud-1", url: SITE, name: "Acme" }] },
+        ],
+        seen,
+      );
+      setup(h.pi, { fetchImpl, now: () => 0, waitForCallback: okWaiter, store });
+      await h.runCommand("atlassian", "login");
+
+      expect(seen[0]?.body).toContain("client_secret=shh");
+      expect(store.data.get("legacy3lo-client-secret")).toBe("shh");
+      const onDisk = JSON.parse(readFileSync(configPath(), "utf8")) as Record<string, unknown>;
+      expect(onDisk["clientSecret"]).toBeUndefined();
+      expect(onDisk["clientId"]).toBe("test-client");
+    });
+
+    it("falls back to the plaintext secret and leaves the file untouched when the store is unavailable", async () => {
+      const h = createHarness();
+      seedConfig({ legacy3lo: true, clientSecret: "shh" });
+      const store = fakeCredentialStore({ unavailable: true });
+      const seen: Recorded[] = [];
+      const fetchImpl = scriptedFetch(
+        [
+          {
+            status: 200,
+            body: { access_token: "acc-1", refresh_token: "ref-1", expires_in: 3600 },
+          },
+          { status: 200, body: [{ id: "cloud-1", url: SITE, name: "Acme" }] },
+        ],
+        seen,
+      );
+      setup(h.pi, { fetchImpl, now: () => 0, waitForCallback: okWaiter, store });
+      await h.runCommand("atlassian", "login");
+
+      expect(seen[0]?.body).toContain("client_secret=shh");
+      const onDisk = JSON.parse(readFileSync(configPath(), "utf8")) as Record<string, unknown>;
+      expect(onDisk["clientSecret"]).toBe("shh");
     });
   });
 
@@ -1315,7 +1383,7 @@ describe("jardopi-atlassian", () => {
       vi.useFakeTimers();
       try {
         // Worst case: a transport that never resolves AND ignores the abort
-        // signal — the timeout race must still break the turn out of the hang.
+        // signal; the timeout race must still break the turn out of the hang.
         const { h } = authedSetup([], { auth: mcpAuth(), deps: { fetchImpl: neverFetch } });
         const pending = h.callTool("atlassian", { op: "jira_search", jql: "x" });
         await vi.advanceTimersByTimeAsync(MCP_TIMEOUT_MS);
@@ -1661,7 +1729,7 @@ describe("jardopi-atlassian", () => {
       expect(seen[0]?.url).toBe(ATLASSIAN_TOKEN_URL);
       expect(seen[0]?.body).toContain("grant_type=refresh_token");
       expect(seen[0]?.body).toContain("refresh_token=ref-1");
-      // Legacy 3LO tokens carry the classic-REST audience — no MCP resource.
+      // Legacy 3LO tokens carry the classic-REST audience, no MCP resource.
       expect(seen[0]?.body).not.toContain("resource=");
       expect(seen[1]?.headers["Authorization"]).toBe("Bearer acc-2");
       expect(readAuth()?.access).toBe("acc-2");
@@ -1761,7 +1829,7 @@ describe("jardopi-atlassian", () => {
       const result = await h.callTool("atlassian", { op: "jira_search", jql: "x" });
       const text = result.content[0]?.text ?? "";
       expect(text).toContain("300 issue(s) (showing 25)");
-      // head + at most 25 rows — the server's 300 never all reach the model.
+      // head + at most 25 rows; the server's 300 never all reach the model.
       expect(text.split("\n").length).toBeLessThanOrEqual(26);
       expect(text.length).toBeLessThanOrEqual(MAX_RESULT_CHARS);
       // each summary is clipped well below its 500-char source.

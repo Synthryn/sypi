@@ -47,10 +47,9 @@ export const BUILTIN_COMMANDS: readonly string[] = [
 ];
 
 /**
- * Extract the leading slash-command name from raw input, or `undefined` when the
- * input is not a single-token-leading slash command. Prose, multi-line text, a
- * slash that is not at column 0 (spaces before it), and paths like `/usr/bin`
- * all return `undefined` and pass through untouched.
+ * Extract the leading slash-command name from raw input, or `undefined` when
+ * not a single-token-leading slash command. Prose, multi-line text, a
+ * leading-space slash, and paths like `/usr/bin` all pass through untouched.
  */
 export function parseSlashCommand(raw: string): string | undefined {
   // The slash must lead: anything before it (spaces, prose) means it is not a
@@ -74,7 +73,6 @@ export function isKnownCommand(name: string, commandNames: readonly string[]): b
   return commandNames.includes(name);
 }
 
-/** Levenshtein edit distance between two strings. */
 export function levenshtein(a: string, b: string): number {
   const m = a.length;
   const n = b.length;

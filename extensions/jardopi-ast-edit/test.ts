@@ -8,7 +8,6 @@ import {
   type SgRunResult,
 } from "./index.ts";
 
-/** A fake `sg` runner: returns canned output and records the args of each call. */
 function fakeRunner(result: SgRunResult): { run: SgRunner; calls: string[][] } {
   const calls: string[][] = [];
   const run: SgRunner = (args) => {

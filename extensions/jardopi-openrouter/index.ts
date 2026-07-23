@@ -58,7 +58,6 @@ import {
 // profile can't be written. Once the profile owns a `pins` key it wins even when
 // empty, so clearing the last pin can never be undone by a stale side file.
 
-/** Resolved OpenRouter tunables. Just the pins map today. */
 export interface OpenRouterConfig {
   /** model id → OpenRouter provider slug. */
   pins: Record<string, string>;
@@ -88,10 +87,8 @@ function blockHasPins(block: unknown): boolean {
 }
 
 /**
- * Resolve the active pins, profile-first. When the profile's
- * `openrouter.pins` block is present it is authoritative (validated; a malformed
- * value warns once via `onBadKey` and falls back to no pins). Until the profile
- * owns a pins block the legacy side file is the fallback source.
+ * Until the profile owns a `pins` block, the legacy side file is the
+ * fallback source. A malformed value warns once via `onBadKey`.
  */
 export function loadPins(cwd: string | undefined, onBadKey?: BadKeyWarner): Record<string, string> {
   const block = openrouterBlock(cwd);
@@ -110,10 +107,8 @@ export function loadPins(cwd: string | undefined, onBadKey?: BadKeyWarner): Reco
 }
 
 /**
- * Persist the full pins map. The active profile owns pins going forward: when it
- * reads cleanly the block is merged in via `writeProfile` (every other profile
- * setting preserved); when the profile is missing or malformed we fall back to
- * the legacy side file so a pin is never silently dropped.
+ * The active profile owns pins going forward; when it's missing or
+ * malformed we fall back to the legacy side file so a pin is never dropped.
  */
 export function writePins(cwd: string | undefined, pins: Record<string, string>): void {
   const profile = readProfile(activeProfile(cwd));
@@ -172,14 +167,8 @@ export function saveRoutingFile(routing: Record<string, string>): void {
 }
 
 /**
- * One-time fold of the legacy `routing.json` side file into the active profile's
- * `openrouter.pins` block. Best-effort, run on load: migrates only when
- * the active profile reads cleanly and does not already own a pins block, and
- * only when the side file actually holds pins. When the profile can't be written
- * (missing/malformed) the side file is left in place and stays the fallback
- * source. The file is never deleted — once the profile owns pins it simply wins,
- * leaving the file as an inert backup (the least-surprising, non-destructive
- * migration).
+ * Best-effort, run on load. The file is never deleted: once the profile owns
+ * pins it simply wins, leaving the file as an inert backup.
  */
 export function migratePinsToProfile(cwd?: string): void {
   try {
@@ -187,9 +176,9 @@ export function migratePinsToProfile(cwd?: string): void {
     if (profile === undefined) return; // not clean → keep the side file as fallback
     const existing = (profile as unknown as { openrouter?: { pins?: Record<string, string> } })
       .openrouter;
-    if (blockHasPins(existing)) return; // profile already owns pins
+    if (blockHasPins(existing)) return;
     const filePins = loadRoutingFromFile();
-    if (Object.keys(filePins).length === 0) return; // nothing to migrate
+    if (Object.keys(filePins).length === 0) return;
     const next = { ...profile, openrouter: { ...existing, pins: filePins } };
     writeProfile(next);
   } catch {
@@ -276,11 +265,8 @@ async function fetchProviders(): Promise<string[]> {
 // ── legacy state migration ──────────────────────────────────────────
 
 /**
- * One-time relocation of legacy state from `~/.pi/agent/` (the L3 breach)
- * into the jardopi-scoped `~/.pi/agent/jardopi/openrouter/` subtree. Runs on
- * load and is strictly best-effort: a missing legacy file, an already-populated
- * scope, or any IO error is a silent no-op, so load never crashes. The legacy
- * file is removed only once its contents are safely written to the new path.
+ * Strictly best-effort: a missing legacy file, an already-populated scope,
+ * or any IO error is a silent no-op, so load never crashes.
  */
 export function migrateLegacyState(): void {
   const moves: ReadonlyArray<readonly [string, string]> = [
@@ -333,13 +319,8 @@ function isPrintable(text: string): boolean {
 }
 
 /**
- * Type-to-filter wrapper around a `SelectList`, mirroring native
- * `/model`: printable keys extend a filter string (SelectList.setFilter is a
- * case-insensitive prefix match on each item's value), backspace trims it, and
- * Esc clears a non-empty filter before a second Esc closes the board. While a
- * filter is active a dim `filter: <text>` line is shown above the list — the
- * SelectList renders none of its own. Every other key (Up/Down/Enter/PageUp…,
- * all control sequences) falls through to the wrapped list unchanged.
+ * Type-to-filter wrapper around a `SelectList`, mirroring native `/model`.
+ * Esc clears a non-empty filter before a second Esc closes the board.
  */
 export class FilterableList implements Component {
   private filter = "";

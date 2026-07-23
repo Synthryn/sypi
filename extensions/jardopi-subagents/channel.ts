@@ -123,10 +123,9 @@ const ParentNoteSchema = Type.Object({
 });
 
 /**
- * Parse one child stdout line into a control envelope, or `undefined` when the
- * line is not a jardopi control line (pi's own events, usage/tail lines, blank
- * or malformed JSON). Never throws — a parse failure just means "not control",
- * so the caller falls through to the existing usage/tail handling unchanged.
+ * Parse one child stdout line into a control envelope, or `undefined` when
+ * not a jardopi control line (Pi's own events, usage/tail lines, blank or
+ * malformed JSON). Never throws — falls through to existing handling.
  */
 export function parseChildControl(line: string): ChildControl | undefined {
   const trimmed = line.trim();
@@ -176,11 +175,9 @@ export function parseParentNote(contents: string): ParentNote | undefined {
 }
 
 /**
- * Parse a `<id>.json` reply-file body into a `MessageReply`, or `undefined` when
- * it is blank, not JSON, or the wrong shape. The child-side ask channel
- * calls this on every polled file; an unparseable file is ignored so the ask
- * still fails closed on its deadline rather than resuming on garbage. Never
- * throws.
+ * Parse a `<id>.json` reply-file body into a `MessageReply`, or `undefined`
+ * when blank, not JSON, or the wrong shape. An unparseable file is ignored so
+ * the ask fails closed on its deadline rather than resuming on garbage.
  */
 export function parseMessageReply(contents: string): MessageReply | undefined {
   const trimmed = contents.trim();

@@ -1,19 +1,18 @@
 # jardopi docs
 
-User-facing config and usage docs, matching how the code actually behaves. `CLAUDE.md`
-(repo root) is the build spec for design laws and internals; these pages are the
-"how do I use it" companion.
+The user-facing docs — installation, profiles, permissions, subagents,
+extension reference, and everything else — moved to the published docs
+site: **[jardo5.github.io/jardopi](https://jardo5.github.io/jardopi/)**
+(built from `site/`, deployed by `.github/workflows/docs.yml`).
 
-- [`install.md`](./install.md) - installing/updating jardopi as a Pi package; the
-  `~/.pi/agent/jardopi/` storage model.
-- [`profiles.md`](./profiles.md) - profiles as the home base: what a profile gates,
-  `/profile`, the `personal` default.
-- [`permissions.md`](./permissions.md) - the profiles-based permission model, the global
-  catastrophic floor, `/permissions`, `/fuckit`.
-- [`agents.md`](./agents.md) - the `/agents` picker, the role roster, background subagents,
-  the reviewer contract.
-- [`atlassian.md`](./atlassian.md) - Jira/Confluence via zero-config browser OAuth.
-- [`extras.md`](./extras.md) - brief usage for skills, effort, memory, statusline, MCP.
-- [`extensions-map.md`](./extensions-map.md) - per-extension tier and core-module reference.
+Two files stay here, outside the site, because they're contributor-facing
+rather than user-facing:
 
-For the full extension catalog and design laws, see [`../CLAUDE.md`](../CLAUDE.md).
+- [`extensions-map.md`](./extensions-map.md) - per-extension core-module and
+  runtime-dependency table, plus the UI kit and board-mounting conventions
+  extension authors build against. Cross-referenced by
+  [`../AGENTS.md`](../AGENTS.md).
+- [`philosophy.md`](./philosophy.md) - a hand-authored draft on why jardopi
+  exists. Marked do-not-polish by its author; left as-is.
+
+For the design laws and repo-wide rules, see [`../AGENTS.md`](../AGENTS.md).

@@ -1,5 +1,5 @@
 /**
- * jardopi-versiondrift tests — deterministic, no network, no LLM.
+ * jardopi-versiondrift tests: deterministic, no network, no LLM.
  *
  * Capabilities are probed off hand-rolled fake `pi` objects so present/missing
  * are controlled exactly; the version reader is injected. The end-to-end drift
@@ -192,7 +192,7 @@ describe("decideDrift", () => {
   it("stays silent on an unknown<->real version flip when capabilities are unchanged", () => {
     // `pi` not always on PATH: `pi --version` alternates real<->"unknown" across
     // sessions. With an identical capability set that flip is PATH noise, not
-    // drift — the fingerprint differs (it folds in the version) but no banner.
+    // drift: the fingerprint differs (it folds in the version) but no banner.
     const realToUnknown = decideDrift(baselineState("0.80.6"), clean("unknown"));
     expect(realToUnknown.changed).toBe(false);
     expect(realToUnknown.banner).toBeUndefined();
@@ -207,7 +207,7 @@ describe("decideDrift", () => {
 
   it("still fires a real capability drift even when the version flips to unknown", () => {
     // The version reason is suppressed, but a genuinely-absent capability still
-    // surfaces — the capability fingerprint drives real drift detection.
+    // surfaces; the capability fingerprint drives real drift detection.
     const decision = decideDrift(
       baselineState("0.80.6"),
       makeProbe("unknown", probeCapabilities(piWithout("setModel"))),
@@ -231,7 +231,7 @@ describe("decideDrift", () => {
   });
 });
 
-describe("runDrift — end to end", () => {
+describe("runDrift: end to end", () => {
   let h: Harness;
 
   beforeEach(() => {
@@ -246,7 +246,7 @@ describe("runDrift — end to end", () => {
     expect(existsSync(driftStatePath())).toBe(true);
   });
 
-  it("reuses the cached probe within the same version — no second banner", async () => {
+  it("reuses the cached probe within the same version, no second banner", async () => {
     await runDrift(fullPi(), h.ctx, version("0.80.6"));
     await runDrift(fullPi(), h.ctx, version("0.80.6"));
     expect(h.notifications).toHaveLength(0);
@@ -254,8 +254,8 @@ describe("runDrift — end to end", () => {
 
   it("banners once when the Pi version changes, then goes quiet", async () => {
     await runDrift(fullPi(), h.ctx, version("0.80.6")); // baseline
-    await runDrift(fullPi(), h.ctx, version("0.80.7")); // bump — one banner
-    await runDrift(fullPi(), h.ctx, version("0.80.7")); // same — silent
+    await runDrift(fullPi(), h.ctx, version("0.80.7")); // bump: one banner
+    await runDrift(fullPi(), h.ctx, version("0.80.7")); // same: silent
 
     expect(h.notifications).toHaveLength(1);
     expect(h.notifications[0]?.message).toContain("0.80.6 → 0.80.7");
@@ -264,8 +264,8 @@ describe("runDrift — end to end", () => {
 
   it("stays silent across an unknown<->real version flip (pi off PATH is noise)", async () => {
     await runDrift(fullPi(), h.ctx, version("0.80.6")); // baseline, pi on PATH
-    await runDrift(fullPi(), h.ctx, version("unknown")); // pi off PATH — no banner
-    await runDrift(fullPi(), h.ctx, version("0.80.6")); // back on PATH — no banner
+    await runDrift(fullPi(), h.ctx, version("unknown")); // pi off PATH: no banner
+    await runDrift(fullPi(), h.ctx, version("0.80.6")); // back on PATH: no banner
     expect(h.notifications).toHaveLength(0);
   });
 

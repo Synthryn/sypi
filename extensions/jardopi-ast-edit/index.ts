@@ -1,22 +1,13 @@
 /**
- * jardopi-ast-edit — structural search & edit over `sg`.
- *
- * One tool `ast_edit` with `op: search|preview|apply`, a deliberate two-phase
- * rewrite: search/preview never touch disk, apply is the explicit write step.
- * All ops shell the user's installed ast-grep binary (`sg`) — nothing is
- * bundled. The process runner is a dependency-injected seam (`buildAstEdit`)
- * so tests drive canned `sg` output without the binary present; the default
- * export wires the real runner through `pi.exec`.
- *
- * sg flags (see README): every op runs `sg run --pattern <p> [--lang <l>]`.
- *   search  → + --json=stream            (matches as JSON, no rewrite/write)
- *   preview → + --rewrite <r>            (dry-run diff to stdout, no write)
- *   apply   → + --rewrite <r> --update-all --json=stream  (writes, JSON summary)
+ * One tool `ast_edit` (`op: search|preview|apply`) over the user's installed
+ * ast-grep binary (`sg`); nothing bundled. Two-phase by design: search/preview
+ * never touch disk, apply is the explicit write step. The process runner is a
+ * DI seam (`buildAstEdit`) so tests drive canned `sg` output with no binary.
  */
 import { Type } from "typebox";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
-/** Default per-run timeout for `sg` (ms). ast-grep is fast; this is a safety cap. */
+/** Per-run `sg` timeout (ms) — a safety cap, not a perf expectation. */
 const SG_TIMEOUT_MS = 120_000;
 
 export type AstEditOp = "search" | "preview" | "apply";
@@ -34,7 +25,6 @@ export type SgRunner = (
   signal: AbortSignal | undefined,
 ) => Promise<SgRunResult>;
 
-/** The subset of tool params that shape the `sg` argument list. */
 export interface SgArgsParams {
   pattern: string;
   rewrite?: string;
@@ -52,12 +42,6 @@ export interface SgMatch {
   replacement?: string;
 }
 
-/**
- * Build the `sg` argument list for an op. Pure — no I/O, unit-tested directly.
- *   search  : no --rewrite, no --update-all (+ --json=stream)
- *   preview : --rewrite, no --update-all (dry-run diff, no --json)
- *   apply   : --rewrite AND --update-all (+ --json=stream for the summary)
- */
 export function buildSgArgs(op: AstEditOp, params: SgArgsParams): string[] {
   const args: string[] = ["run", "--pattern", params.pattern];
   if (params.lang !== undefined) args.push("--lang", params.lang);
@@ -123,10 +107,7 @@ function parseJsonObjects(trimmed: string): unknown[] {
   return objects;
 }
 
-/**
- * Parse `sg --json` output (pretty array or `--json=stream` NDJSON) into
- * matches. Pure — unit-tested against a canned payload, no binary required.
- */
+/** Parse `sg --json` output (pretty array or `--json=stream` NDJSON) into matches. */
 export function parseSgMatches(stdout: string): SgMatch[] {
   const trimmed = stdout.trim();
   if (trimmed === "") return [];
@@ -138,7 +119,6 @@ export function parseSgMatches(stdout: string): SgMatch[] {
   return matches;
 }
 
-/** True when a non-zero `sg` run looks like the binary is absent from PATH. */
 function isMissingBinary(result: SgRunResult): boolean {
   if (result.code === 0) return false;
   if (result.code === 127) return true;
@@ -235,11 +215,7 @@ const parameters = Type.Object({
   ),
 });
 
-/**
- * Build the extension factory bound to a process runner. The default export
- * injects a real `pi.exec`-backed runner; tests inject a fake that returns
- * canned `sg` output and records the args it was called with.
- */
+/** Extension factory bound to a process runner (the test seam — see default export). */
 export function buildAstEdit(deps: { run: SgRunner }): (pi: ExtensionAPI) => void {
   const { run } = deps;
   return function registerAstEdit(pi: ExtensionAPI): void {
@@ -273,7 +249,6 @@ export function buildAstEdit(deps: { run: SgRunner }): (pi: ExtensionAPI) => voi
   };
 }
 
-/** Default export: the real extension, wiring `sg` through `pi.exec`. */
 export default function jardopiAstEdit(pi: ExtensionAPI): void {
   const run: SgRunner = async (args, signal) => {
     const options: { signal?: AbortSignal; timeout?: number } = { timeout: SG_TIMEOUT_MS };

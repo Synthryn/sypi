@@ -1,16 +1,8 @@
 /**
  * jardopi-checkpoint/board — the `/review` branch picker (Convention-A board, L10).
  *
- * A centered, searchable `SelectList` floated over the transcript listing
- * the repo's local branches with the current branch first. Typing filters the
- * list by branch-name prefix: the bare `SelectList` exposes `setFilter` but never
- * captures the keystrokes, so this wrapper collects printable input into a query
- * and drives the filter. The centered frame owns the title and key legend
- * ({@link BRANCH_BOARD_HINT}); the board's own top line is the live search
- * feedback — the branch count while idle, the query while filtering — so the
- * user always sees whether a filter is active. Enter reviews the highlighted
- * branch, Esc dismisses. The board only picks a branch name — it runs no git and
- * never edits.
+ * `SelectList` exposes `setFilter` but never captures keystrokes, so this wrapper
+ * collects printable input into a query and drives the filter itself.
  */
 import type {
   Component,
@@ -28,7 +20,6 @@ const LAYOUT: SelectListLayoutOptions = {
   maxPrimaryColumnWidth: 72,
 };
 
-/** The centered frame's key legend — every key the picker honors. */
 export const BRANCH_BOARD_HINT = "type to filter · enter review · q/esc cancel";
 
 /** The board's idle top line: the branch count, so the surface is never blank. */
@@ -36,7 +27,6 @@ export function branchCountLine(count: number): string {
   return count === 1 ? "1 branch" : `${count} branches`;
 }
 
-/** The picker's outcome: the chosen branch name, or undefined when dismissed. */
 export type BranchBoardResult = string | undefined;
 
 /** Rows: value + label = branch name (the value is what the prefix filter matches). */
@@ -50,18 +40,12 @@ export function buildBranchRows(
   }));
 }
 
-/** True for a single printable ASCII char — what type-to-filter should consume. */
 function isPrintable(data: string): boolean {
   if (data.length !== 1) return false;
   const code = data.charCodeAt(0);
   return code > 0x20 && code <= 0x7e;
 }
 
-/**
- * The branch-picker board. Printable keys extend a filter query (prefix match on
- * the branch name), Backspace trims it, and Enter reviews the highlighted branch
- * while Esc dismisses. Arrows/Enter/Esc fall through to the inner `SelectList`.
- */
 export function createBranchBoard(
   branches: readonly string[],
   current: string | undefined,

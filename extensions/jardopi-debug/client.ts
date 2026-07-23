@@ -1,13 +1,10 @@
 /**
  * jardopi-debug/client — a minimal DAP client over an injectable transport.
  *
- * Correlates DAP request/response pairs by `seq`, fans out events (`stopped`,
- * `output`, `terminated`, …) to subscribers, captures the adapter's negotiated
- * capabilities, and answers the adapter's reverse requests (`runInTerminal`,
- * `startDebugging`) minimally so it never stalls — the same defensive move
- * code-intel makes for `workspace/applyEdit`. The transport is injected (real =
- * a spawned adapter's stdio; test = an in-memory scripted adapter), so the whole
- * client is exercised without a real debugger.
+ * Answers the adapter's reverse requests (`runInTerminal`, `startDebugging`)
+ * minimally so it never stalls. The transport is injected (real = a spawned
+ * adapter's stdio; test = an in-memory scripted adapter), so the whole client
+ * is exercised without a real debugger.
  */
 import { type DapMessage, encodeMessage, MessageBuffer } from "./rpc.ts";
 

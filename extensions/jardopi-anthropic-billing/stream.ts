@@ -2,12 +2,12 @@
  * Anthropic-messages stream handler that owns Claude Pro/Max OAuth requests.
  *
  * Registered via `pi.registerProvider("anthropic", { streamSimple })`, which
- * keys handlers by API — so this runs for EVERY anthropic-messages model,
+ * keys handlers by API, so this runs for EVERY anthropic-messages model,
  * regardless of provider; non-anthropic providers are delegated to pi-ai's
  * stock implementation. For the anthropic provider it drives the official
  * @anthropic-ai/sdk client directly, presenting the exact Claude Code identity
  * on OAuth tokens (Bearer auth, pinned UA, x-app, beta flags, identity system
- * block, tool-name shims — L6) while API-key requests stay first-party too.
+ * block, tool-name shims, L6) while API-key requests stay first-party too.
  * The HTTP client is injectable so streaming is tested offline.
  */
 import Anthropic from "@anthropic-ai/sdk";
@@ -161,11 +161,8 @@ export function defaultStreamDeps(): StreamDeps {
       if (config.isOAuth) defaultHeaders["authorization"] = `Bearer ${config.apiKey}`;
       // L6 witness: this client sits BELOW Pi's `before_provider_headers`
       // event, so publish the exact default-header map handed to the SDK
-      // through core's identity witness — jardopi-l6test verifies the real
-      // outgoing identity from this observation (L1 forbids it importing us).
-      // API-key mode mirrors the `x-api-key` the SDK itself adds, so the
-      // observer can tell an un-shaped API-key request from a broken OAuth
-      // one. Credential values are redacted inside core before fan-out, and
+      // through core's identity witness for external verification.
+      // Credential values are redacted inside core before fan-out, and
       // publishing never throws into the request path.
       publishIdentityObservation({
         provider: "anthropic",
@@ -216,7 +213,7 @@ export function buildAnthropicOAuthStream(
   options?: SimpleStreamOptions,
 ) => AssistantMessageEventStream {
   return (model, context, options) => {
-    // streamSimple handlers are keyed by api, not provider — delegate every
+    // streamSimple handlers are keyed by api, not provider; delegate every
     // non-anthropic provider that also speaks anthropic-messages.
     if (model.provider !== "anthropic") return deps.fallback(model, context, options);
 
@@ -471,7 +468,7 @@ export function buildAnthropicOAuthStream(
               },
             });
           } catch {
-            // Attribution is diagnostic only — never let it break streaming.
+            // Attribution is diagnostic only; never let it break streaming.
           }
         }
 
@@ -497,7 +494,7 @@ function parseToolArguments(raw: string): ToolCall["arguments"] {
       return parsed as ToolCall["arguments"];
     }
   } catch {
-    // Fall through — malformed tool JSON yields empty arguments.
+    // Fall through; malformed tool JSON yields empty arguments.
   }
   return {};
 }

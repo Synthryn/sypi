@@ -6,12 +6,12 @@
  * (shutdown / pre-compaction) it reads the recent transcript, runs ONE cheap-LLM
  * pass (core `cheapQuery`) to extract a bounded list of durable facts,
  * semantically dedups them against what's already stored, and saves the rest
- * through the same bge-small + sqlite-vec store. No per-turn token cost — the
+ * through the same bge-small + sqlite-vec store. No per-turn token cost: the
  * only LLM call happens at the boundary, on the cheapest authed provider.
  *
  * The LLM's output is UNTRUSTED: it is fence-stripped, JSON-parsed, Typebox-
  * validated, and hard-capped (fact count + per-fact char length) before anything
- * touches the store. Every failure path is a safe no-op — capture must never
+ * touches the store. Every failure path is a safe no-op: capture must never
  * break a shutdown or a compaction.
  */
 import { randomUUID } from "node:crypto";
@@ -30,7 +30,7 @@ export type CheapQueryFn = (
 
 /** Max facts accepted from one extraction pass (bounds the untrusted output). */
 export const MAX_FACTS = 12;
-/** Per-fact char cap — a durable fact is a sentence, not a paragraph. */
+/** Per-fact char cap: a durable fact is a sentence, not a paragraph. */
 export const FACT_MAX_CHARS = 240;
 /** Shortest string worth storing as a fact. */
 export const FACT_MIN_CHARS = 4;
@@ -123,10 +123,8 @@ function stripFences(raw: string): string {
 }
 
 /**
- * Parse + validate + bound the model's raw answer into clean facts. Untrusted
- * input: any malformed / oversized / off-schema output collapses to `[]`. Facts
- * are trimmed, length-capped, de-noised (too-short dropped), and de-duplicated
- * by text within the batch, then hard-capped at {@link MAX_FACTS}.
+ * Untrusted model output: any malformed / oversized / off-schema entry is
+ * dropped rather than throwing, since capture must never break a shutdown.
  */
 export function parseExtractedFacts(raw: string): CapturedFact[] {
   let parsed: unknown;
@@ -170,7 +168,7 @@ export interface CaptureDeps {
   embedder: Embedder;
 }
 
-/** Options for {@link captureSession} — a clock seam plus write-time provenance. */
+/** Options for {@link captureSession}: a clock seam plus write-time provenance. */
 export interface CaptureOptions {
   now?: () => number;
   /** Provenance stamped on every fact this pass writes. */
@@ -178,11 +176,8 @@ export interface CaptureOptions {
 }
 
 /**
- * Extract → dedup → store. Returns the facts actually added (near-duplicates of
- * what's already stored, and intra-batch repeats, are skipped). A candidate is
- * skipped when its top cosine against the target namespace is ≥
- * {@link DEDUP_THRESHOLD}. Best-effort by contract: it embeds each survivor once
- * and reuses that vector for both the dedup check and the write.
+ * Extract, dedup, store. Skips a fact whose top cosine against the target
+ * namespace is ≥ {@link DEDUP_THRESHOLD}, so repeat runs don't bloat the store.
  */
 export async function captureSession(
   deps: CaptureDeps,

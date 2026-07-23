@@ -1,9 +1,5 @@
 /**
- * jardopi-core/board — compatibility re-export.
- *
- * The board chrome and its open/close event registry moved into the tui tier
- * (`tui/board.ts`). This file stays as a re-export so existing importers
- * of `../../core/board.ts` keep resolving; new code reaches the same symbols
- * through the core barrel.
+ * Compatibility re-export: board moved to tui/board.ts, kept so existing
+ * `../../core/board.ts` importers keep resolving.
  */
 export * from "./tui/board.ts";

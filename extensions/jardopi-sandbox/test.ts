@@ -391,10 +391,8 @@ describe("seatbelt kernel enforcement (macOS)", () => {
   });
 });
 
-// Load-order security guard: enforce mode wraps the bash command AFTER the other
-// tool_call hooks run, so jardopi-sandbox must be the LAST entry in pi.extensions.
-// Any extension appended after it would have its bash commands wrapped by us
-// (blinding its own view) — this test fails loudly if that ordering ever breaks.
+// jardopi-sandbox must be the LAST entry in pi.extensions, or a later
+// extension's bash view would be wrapped by us instead of seeing it raw.
 describe("manifest load order", () => {
   it("keeps jardopi-sandbox last in pi.extensions", () => {
     const pkg = JSON.parse(

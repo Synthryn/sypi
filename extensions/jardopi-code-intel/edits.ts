@@ -1,11 +1,8 @@
 /**
  * jardopi-code-intel/edits — LSP position/edit math, pure.
  *
- * Applying a server's rename means turning a `WorkspaceEdit` (ranges + new text
- * across many files) into new file contents. That math — URI↔path, sorting
- * edits so earlier ones don't shift later offsets, splicing text — is isolated
- * here so it is testable without a language server. It never touches the disk;
- * callers supply read/write.
+ * Edits are sorted so earlier ones don't shift later offsets. Never touches the
+ * disk — callers supply read/write — so it's testable without a language server.
  */
 
 export interface Position {
@@ -45,7 +42,6 @@ export function pathToUri(path: string): string {
   return `file://${normalized.split("/").map(encodeURIComponent).join("/")}`;
 }
 
-/** Flatten a WorkspaceEdit into per-URI edit lists. */
 export function editsByUri(edit: WorkspaceEdit): Map<string, TextEdit[]> {
   const out = new Map<string, TextEdit[]>();
   if (edit.changes !== undefined) {

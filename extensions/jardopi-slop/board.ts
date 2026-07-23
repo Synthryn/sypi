@@ -93,16 +93,9 @@ export type SlopBoard = Component & {
 };
 
 /**
- * The board component. Space toggles the hovered row's selection, `a`
- * selects/clears all; Enter dispatches the selected items (or, with none
- * selected, drills into the hovered item's detail). Esc dismisses. Selection
- * markers live in the row labels, so a toggle rebuilds the `SelectList` while
- * preserving the hovered index.
- *
- * `framed` (centered-overlay boards): the frame draws the key legend
- * on its own bottom rule (reading `currentHint()`), so the inner board must
- * not repeat it inline. Anchored mounts leave it `false` and keep the list's
- * own inline footer.
+ * The board component. Space toggles a row's selection, `a` selects/clears
+ * all; Enter dispatches the selection (or drills in with none selected).
+ * When `framed`, the frame owns the key legend, so the inline footer is dropped.
  */
 export function createSlopBoard(
   items: readonly BoardItem[],

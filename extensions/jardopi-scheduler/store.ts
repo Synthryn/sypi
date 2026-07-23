@@ -18,7 +18,6 @@ import { join } from "node:path";
 import { type Static, Type } from "typebox";
 import { readJsonState, stateDir, updateJsonState } from "../../core/index.ts";
 
-/** A single stored schedule. */
 export const ScheduleSchema = Type.Object({
   id: Type.String(),
   prompt: Type.String(),
@@ -66,7 +65,6 @@ export interface LockDeps {
   isAlive: (pid: number) => boolean;
 }
 
-/** Whether an OS process is alive; the live default for {@link LockDeps.isAlive}. */
 export function processAlive(pid: number): boolean {
   try {
     process.kill(pid, 0);
@@ -76,12 +74,10 @@ export function processAlive(pid: number): boolean {
   }
 }
 
-/** Path to the schedule list file. */
 export function schedulesPath(): string {
   return join(stateDir("scheduler"), "schedules.json");
 }
 
-/** Path to the runner lock file. */
 export function lockPath(): string {
   return join(stateDir("scheduler"), "runner.lock");
 }
@@ -94,14 +90,12 @@ export function listSchedules(onCorrupt?: (message: string) => void): Schedule[]
   }).schedules;
 }
 
-/** Append a schedule (already fully formed by the caller). */
 export function addSchedule(schedule: Schedule): void {
   updateJsonState(schedulesPath(), StoreSchema, EMPTY_STORE, (cur) => ({
     schedules: [...cur.schedules, schedule],
   }));
 }
 
-/** Remove a schedule by id; returns whether one was removed. */
 export function removeSchedule(id: string): boolean {
   let removed = false;
   updateJsonState(schedulesPath(), StoreSchema, EMPTY_STORE, (cur) => {
@@ -126,10 +120,9 @@ export function persistUpdates(updates: readonly Schedule[]): void {
 }
 
 /**
- * Acquire or refresh the runner lock. Returns true when THIS process now holds
- * it. Takeover is allowed when the lock is empty, already ours, held by a dead
- * pid, or its heartbeat has gone stale ({@link LOCK_TTL_MS}); otherwise we leave
- * the live holder's record untouched and return false.
+ * Acquire or refresh the runner lock. Returns true when this process now
+ * holds it. Takeover is allowed when empty, already ours, held by a dead
+ * pid, or stale ({@link LOCK_TTL_MS}); otherwise the live holder wins.
  */
 export function acquireRunnerLock(deps: LockDeps): boolean {
   let held = false;
@@ -149,7 +142,6 @@ export function acquireRunnerLock(deps: LockDeps): boolean {
   return held;
 }
 
-/** Release the runner lock if we hold it (best-effort, on shutdown). */
 export function releaseRunnerLock(deps: Pick<LockDeps, "pid">): void {
   updateJsonState(lockPath(), LockSchema, EMPTY_LOCK, (cur) =>
     cur.pid === deps.pid ? EMPTY_LOCK : cur,

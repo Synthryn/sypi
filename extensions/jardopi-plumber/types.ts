@@ -4,27 +4,21 @@
  * A loaded blob is normalized to a rectangular `Table`: every cell is a scalar
  * (`Cell`), nested objects are flattened to dotted columns, and arrays / deep
  * objects are JSON-encoded into a string cell so a row never fans out. That
- * keeps the query surface (parse + eval) tiny and deterministic — no dependency,
- * no LLM in the path (L7 + the whole point of the ticket: only queried rows,
- * never the 20k-line source, enter context).
+ * keeps the query surface tiny and deterministic (L7), so only queried rows —
+ * never the whole source — enter context.
  */
 
-/** Every table cell is a JSON scalar. Nested structure is flattened or encoded. */
 export type Cell = string | number | boolean | null;
 
-/** One normalized record: column name -> scalar. */
 export type Row = Record<string, Cell>;
 
-/** Inferred column type, for the schema view the model reads before querying. */
 export type ColumnType = "string" | "number" | "boolean" | "null" | "mixed";
 
-/** A column of the normalized table. */
 export interface Column {
   name: string;
   type: ColumnType;
 }
 
-/** A fully normalized, in-memory relational view of one source blob. */
 export interface Table {
   /** Display name (from `name`, the file basename, or "table"). */
   name: string;

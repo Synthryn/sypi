@@ -1,11 +1,9 @@
 /**
  * jardopi-code-intel/client — a minimal LSP client over an injectable transport.
  *
- * Correlates JSON-RPC requests/responses, answers the handful of server→client
- * requests we must (applyEdit, registerCapability) so servers don't stall, and
- * collects `publishDiagnostics`. The transport is injected (real = a spawned
- * server's stdio; test = an in-memory pair), so the whole client is exercised
- * without a language server.
+ * Answers server→client requests (applyEdit, registerCapability) so servers don't
+ * stall. The transport is injected so the client is exercised without a real
+ * language server.
  */
 import { encodeMessage, type JsonRpcMessage, MessageBuffer } from "./rpc.ts";
 import type { Location, Position, Range, WorkspaceEdit } from "./edits.ts";
@@ -67,7 +65,6 @@ interface Pending {
 
 const SEVERITY_LABEL: Record<number, string> = { 1: "error", 2: "warning", 3: "info", 4: "hint" };
 
-/** Human-readable one-liner for a diagnostic. */
 export function formatDiagnostic(uri: string, diagnostic: Diagnostic): string {
   const label = SEVERITY_LABEL[diagnostic.severity ?? 1] ?? "error";
   const line = diagnostic.range.start.line + 1;

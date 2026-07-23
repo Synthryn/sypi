@@ -1,14 +1,10 @@
 /**
- * jardopi-bash-timeout — default + max bash timeout policy.
+ * jardopi-bash-timeout: default + max bash timeout policy on `tool_call`.
  *
- * A cheap safety net: give every bash call a default timeout when it has none,
- * and cap any over-long timeout at a hard maximum so a runaway command can't
- * hang the session. Pure policy in `applyTimeout`, wired to `tool_call`.
- *
- * When that cap fires, Pi's bash tool SIGKILLs the command and returns an error
- * result — but a bare "Command timed out" reads like a dead end. `timeoutHint`
- * (wired to `tool_result`) appends a nudge so the model re-runs with a longer
- * timeout instead of retrying the same doomed command.
+ * When the cap fires Pi's bash tool SIGKILLs and returns a bare "Command timed
+ * out", which reads like a dead end. `timeoutHint` (on `tool_result`) appends a
+ * nudge so the model re-runs with a longer timeout instead of retrying the same
+ * doomed command.
  */
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { activeProfile, readProfile } from "../../core/index.ts";
@@ -29,7 +25,6 @@ export interface TimeoutPolicy {
   changed: boolean;
 }
 
-/** Resolve the effective timeout for a (possibly missing) requested value. */
 export function applyTimeout(requested: unknown, defaultMs: number, maxMs: number): TimeoutPolicy {
   if (typeof requested !== "number" || !Number.isFinite(requested) || requested <= 0) {
     return { timeout: defaultMs, changed: true };
@@ -54,7 +49,6 @@ interface BashCallEvent {
  *  (pi bash.js: `Command timed out after N seconds`). */
 const TIMEOUT_KILL = /Command timed out after (\d+) seconds/;
 
-/** Flatten (string | text-block[]) tool-result content to searchable text. */
 function resultText(content: unknown): string {
   if (typeof content === "string") return content;
   if (!Array.isArray(content)) return "";
@@ -69,9 +63,7 @@ function resultText(content: unknown): string {
     .join("");
 }
 
-/** The retry hint for a timeout-killed bash result, or undefined when the result
- *  is not a timeout kill. Echoes the cap Pi reported so it matches the line the
- *  model already sees. */
+/** Echoes the cap Pi reported so the hint matches the line the model already sees. */
 export function timeoutHint(content: unknown): string | undefined {
   const secs = TIMEOUT_KILL.exec(resultText(content))?.[1];
   if (secs === undefined) return undefined;

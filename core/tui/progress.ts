@@ -1,22 +1,3 @@
-/**
- * jardopi-core/tui/progress — status rows + a spinner convention.
- *
- * `progressRow` renders one `label   status · elapsed   detail` line — the
- * subagents-widget and tasks-board shape: a label, a status word, an optional
- * elapsed cell, and an optional trailing detail. `progressList` stacks many with
- * their labels aligned to a shared column and a named empty state when nothing
- * is running (doctrine §2). Elapsed and status arrive pre-styled, so a caller
- * colours "running" amber or "done" green through its own theme.
- *
- * `spinnerFrame` is the small shared spinner convention: a fixed frame ring the
- * caller advances by a tick (usually a render counter). Frames are Braille cells
- * (width 1, font-independent) — a widget that wants animation reads one frame
- * per render instead of each surface inventing its own.
- *
- * Narrow behavior is defined: below `collapseBelow` a row stacks its label over
- * an indented status line; otherwise the single line truncates at the boundary.
- * Down to 20 columns nothing overflows.
- */
 import type { Fg } from "../card.ts";
 import type { LineBuilder } from "./layout.ts";
 import type { StyledText } from "./span.ts";
@@ -32,13 +13,11 @@ export function spinnerFrame(tick: number): string {
   return SPINNER_FRAMES[i] ?? SPINNER_FRAMES[0];
 }
 
-/** One progress row: a label, a status word, an optional elapsed cell + detail. */
 export interface ProgressRowInput {
   readonly label: StyledText;
   readonly status: StyledText;
   /** Compact elapsed cell (`12s`, `3m 05s`), appended after the status. */
   readonly elapsed?: StyledText;
-  /** Trailing summary detail, appended after two spaces. */
   readonly detail?: StyledText;
 }
 
@@ -49,7 +28,6 @@ export interface ProgressOptions {
   readonly empty?: StyledText;
 }
 
-/** Build the metadata half: `status · elapsed  detail`, each piece optional. */
 function metaLine(input: ProgressRowInput, fg: Fg): string {
   const parts: StyledText[] = [input.status];
   if (input.elapsed !== undefined) parts.push(" · ", input.elapsed);
@@ -58,7 +36,6 @@ function metaLine(input: ProgressRowInput, fg: Fg): string {
   return out;
 }
 
-/** Render one row's lines, its label padded to `labelCol` columns. */
 function rowLines(
   input: ProgressRowInput,
   labelCol: number,
@@ -75,7 +52,6 @@ function rowLines(
   return [`${label}${pad}  ${meta}`];
 }
 
-/** A single status row (label sized to itself). */
 export function progressRow(
   input: ProgressRowInput,
   fg: Fg,
@@ -85,10 +61,8 @@ export function progressRow(
   return (width) => rowLines(input, styledWidth(input.label), width, collapseBelow, fg);
 }
 
-/**
- * A list of status rows with labels aligned to a shared column (auto-sized to
- * the widest label). Renders the named empty state when there are no rows.
- */
+/** Render several progress rows sharing one label column: the column is sized
+ *  to the widest label across all rows so every status/detail cell aligns. */
 export function progressList(
   rows: readonly ProgressRowInput[],
   fg: Fg,

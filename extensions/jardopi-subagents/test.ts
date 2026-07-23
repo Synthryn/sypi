@@ -169,7 +169,7 @@ import extension, {
 } from "./index.ts";
 
 /** Flush the session_start seeding/diagnostics deferred a macrotask past first
- * paint (T-355) so their notifications + seeded files are observable. */
+ * paint, so their notifications + seeded files are observable. */
 async function flushDeferred(): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, 0));
 }
@@ -2820,8 +2820,7 @@ interface ThinkingSpy {
 /**
  * Wire /ultracode against the harness, spying on the thinking-level surface
  * (the harness's own getter is a fixed "off"). `on`/`registerCommand`/
- * `appendEntry` stay bound to the harness, so h.runCommand / h.emit / h.entries
- * still drive and observe it.
+ * `appendEntry` stay bound to the harness.
  */
 function ultracodeHarness(h: Harness, startLevel: EffortLevel = "off"): ThinkingSpy {
   let level: EffortLevel = startLevel;
@@ -3380,12 +3379,9 @@ const FAKE_LIST_THEME: SelectListTheme = {
 };
 
 /**
- * A ctx whose `ui.custom` resolves a fixed picker action on its FIRST call (the
- * `/agents` board mount), so the `/agents` dispatch is drivable end-to-end.
- * Any LATER `ui.custom` — an editRole drill-in or the `b` action's centered
- * `runForm` task input — falls through to the harness's own `custom` (driven by
- * `h.queueCustom`), so a follow-on board's resolution is scriptable per test.
- * `ui.input` / `ui.select` stay bound to the harness queues.
+ * A ctx whose `ui.custom` resolves a fixed picker action on its first call
+ * (the `/agents` board mount); any later `ui.custom` falls through to the
+ * harness's own queue, so a follow-on board's resolution is scriptable.
  */
 function pickerCtx(h: Harness, action: AgentAction | undefined): ExtensionContext {
   const base = h.ctx as unknown as Record<string, unknown>;
@@ -3473,7 +3469,7 @@ describe("subagents /agents picker", () => {
     expect(picker.render(80).at(-1)).toBe(PICKER_HINT);
   });
 
-  it("drops the inline hint when framed — the centered frame owns the footer (T-346)", () => {
+  it("drops the inline hint when framed — the centered frame owns the footer", () => {
     const items: SelectItem[] = [{ value: "reviewer", label: "reviewer", description: "d" }];
     const details = new Map<string, (width: number) => string[]>([
       ["reviewer", () => ["--sep--", "model REV"]],
@@ -3862,9 +3858,8 @@ describe("subagents parseMessageReply", () => {
 
 /**
  * A `createQuestionChannel` wired with injected timers + an in-memory reply
- * store, so an ask's round-trip and its fail-closed deadline both drive without
- * real fs, stdout, or sleep. `poll`/`fireDeadline` fire the captured
- * callbacks by hand; `reply` drops a parent answer "file".
+ * store, so an ask's round-trip and its fail-closed deadline drive without
+ * real fs, stdout, or sleep.
  */
 function fakeAskChannel(): {
   channel: QuestionChannel;

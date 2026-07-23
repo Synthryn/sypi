@@ -2,7 +2,7 @@
  * jardopi-memory — local vector memory.
  *
  * One `memory` tool (op: add | search | forget) plus a `context` hook that
- * auto-retrieves the top-k relevant notes each turn and prepends them — bounded
+ * auto-retrieves the top-k relevant notes each turn and prepends them, bounded
  * to top-k, never the whole store. Facts are namespaced by project slug (with a
  * shared `global` namespace), embedded with bge-small-en-v1.5, and stored in a
  * single sqlite-vec file under `~/.pi/agent/jardopi/memory/`. Nothing is ever
@@ -112,10 +112,8 @@ function resolveNamespace(cwd: string, scope: "project" | "global" | undefined):
 }
 
 /**
- * The session's identifier for provenance: the session file's basename
- * without its `.jsonl` extension. Feature-detected defensively — ctx shape drifts
- * across Pi host versions, so a missing `sessionManager`/`getSessionFile` degrades
- * to `undefined` rather than throwing.
+ * The session file's basename without its `.jsonl` extension. Feature-detected
+ * defensively, since ctx shape drifts across Pi host versions.
  */
 export function sessionIdOf(ctx: { sessionManager?: unknown }): string | undefined {
   const sm = ctx.sessionManager;
@@ -162,7 +160,7 @@ export async function opAdd(
 
 /** Optional hybrid-ranking knobs threaded through search/retrieve. */
 export interface SearchOptions {
-  /** Opt in to MMR diversity reranking (default off — preserves blend order). */
+  /** Opt in to MMR diversity reranking (default off, preserves blend order). */
   mmr?: boolean;
   /** MMR relevance/diversity trade-off (default 0.7). */
   mmrLambda?: number;
@@ -173,7 +171,7 @@ export interface SearchOptions {
 /**
  * Hybrid semantic search across the project + global namespaces: overfetch a
  * vector candidate pool, then rerank by the blended vector+BM25 score with
- * source weights and recency decay. No injection floor here — an
+ * source weights and recency decay. No injection floor here: an
  * explicit search should surface whatever it can.
  */
 export async function opSearch(
@@ -199,7 +197,6 @@ export function opList(deps: MemoryDeps, cwd: string, limit: number): MemoryReco
   return notes.toSorted((a, b) => b.createdAt - a.createdAt).slice(0, Math.max(0, limit));
 }
 
-/** Forget one fact by id. */
 export function opForget(deps: MemoryDeps, id: string): boolean {
   return deps.store.forget(id);
 }
@@ -207,7 +204,7 @@ export function opForget(deps: MemoryDeps, id: string): boolean {
 /** Provenance of a stored fact (op:why). */
 export interface WhyResult {
   id: string;
-  /** When the fact was written (ms epoch) — its `createdAt`. */
+  /** When the fact was written (ms epoch), its `createdAt`. */
   timestamp: number;
   /** Write path that created it; "unknown" for an older fact with no source. */
   trigger: string;
@@ -216,14 +213,9 @@ export interface WhyResult {
 }
 
 /**
- * Where a recalled fact came from — the stamped source, or "unknown" provenance
- * (still with its timestamp) for an older fact. `undefined` if no such id.
- * Serves ask-never-assume: introspect a recalled fact before acting on it.
- *
- * Scoped to the calling project's namespaces (its slug + `global`): a UUID that
- * belongs to another project's namespace reads back as not-found, so op:why can't
- * be used to probe provenance across the namespace boundary the rest of the store
- * enforces.
+ * Where a recalled fact came from, or "unknown" provenance for an older fact.
+ * Scoped to the caller's own namespaces, so op:why can't probe another
+ * project's store across the namespace boundary.
  */
 export function opWhy(deps: MemoryDeps, cwd: string, id: string): WhyResult | undefined {
   const record = deps.store.get(id);
@@ -240,9 +232,7 @@ export function opWhy(deps: MemoryDeps, cwd: string, id: string): WhyResult | un
 
 /**
  * Top-k notes above the hybrid injection floor for the current turn's query.
- * Overfetches a vector candidate pool, then reranks by the blended
- * vector+BM25 score (source-weighted, recency-decayed) and keeps only the ones
- * that clear {@link INJECT_FLOOR}. All local — no per-turn token cost.
+ * All local, no per-turn token cost.
  */
 export async function retrieve(
   deps: MemoryDeps,
@@ -372,11 +362,8 @@ export interface CaptureConfig {
 }
 
 /**
- * Grow the store at session boundaries. A rolling buffer records the transcript
- * seen by the `context` hook each turn (zero extra token cost — it only reads
- * what Pi already assembled); at `session_shutdown` and `session_before_compact`
- * that buffer is handed to {@link captureSession}, which runs ONE cheap-LLM
- * extraction, dedups, and stores. Off unless `enabled(cwd)` returns true.
+ * Grow the store at session boundaries from a rolling transcript buffer.
+ * Off unless `enabled(cwd)` returns true.
  */
 function wireCapture(
   pi: ExtensionAPI,
@@ -384,7 +371,7 @@ function wireCapture(
   capture: CaptureConfig,
 ): void {
   let recent: readonly CaptureMessage[] = [];
-  // A second `context` handler (registered after retrieval's) only observes —
+  // A second `context` handler (registered after retrieval's) only observes:
   // it never patches messages, so it can't disturb injection order.
   pi.on("context", (event, _ctx) => {
     recent = event.messages as readonly CaptureMessage[];
@@ -408,7 +395,7 @@ function wireCapture(
       };
       await captureSession(deps, capture.cheapQuery, ctx.cwd, recent, opts);
     } catch {
-      // Best-effort — capture must never break a shutdown or a compaction.
+      // Best-effort: capture must never break a shutdown or a compaction.
     }
   };
   pi.on("session_before_compact", async (_event, ctx) => {
@@ -435,12 +422,9 @@ export interface DreamConfig {
 }
 
 /**
- * Curate the store at a session boundary. On `session_shutdown` (one per
- * session) the persisted session counter ticks up; a run fires only when BOTH
- * gates open — enough wall-clock hours AND enough sessions since the last run —
- * and only after the stale-aware lock is taken, so two passes never overlap. On
- * success the counter resets and `lastRunAt` advances. Off unless `enabled(cwd)`.
- * State + lock live under `~/.pi/agent/jardopi/memory/` (L3).
+ * Curate the store at a session boundary once both gates open and the
+ * stale-aware lock is taken, so two passes never overlap. Off unless
+ * `enabled(cwd)`.
  */
 function wireDream(pi: ExtensionAPI, getDeps: () => Promise<MemoryDeps>, dream: DreamConfig): void {
   const now = dream.now ?? Date.now;
@@ -468,17 +452,14 @@ function wireDream(pi: ExtensionAPI, getDeps: () => Promise<MemoryDeps>, dream: 
         releaseDreamLock(lockPath);
       }
     } catch {
-      // Best-effort — dream must never break a shutdown.
+      // Best-effort: dream must never break a shutdown.
     }
   });
 }
 
 /**
- * Failure-memory wiring. Injected so tests drive a controlled clock and a
- * temp-path store. Always wired — standing cost is ~0 and no LLM is involved: a
- * `tool_result` hook logs each call, a boundary pairs failures with the fix that
- * followed and persists terse lessons, and a `tool_call` hook injects one short
- * hint when a known-bad command recurs (never blocks). `now` seams the clock.
+ * Failure-memory wiring. Always wired: standing cost is ~0 and no LLM is
+ * involved. Injected so tests drive a controlled clock and a temp-path store.
  */
 export interface FailureConfig {
   store: FailureStore;
@@ -494,7 +475,7 @@ function wireFailures(pi: ExtensionAPI, failures: FailureConfig): void {
   // reminded once, not spammed.
   const hinted = new Set<string>();
 
-  // Log every tool result (zero LLM cost — a normalize + sha256 + push). Failures
+  // Log every tool result (zero LLM cost: a normalize + sha256 + push). Failures
   // carry a terse error snippet; successes are the fix candidates for pairing.
   pi.on("tool_result", (event, _ctx) => {
     try {
@@ -511,7 +492,7 @@ function wireFailures(pi: ExtensionAPI, failures: FailureConfig): void {
       });
       if (events.length > MAX_EVENTS) events = events.slice(-MAX_EVENTS);
     } catch {
-      // Best-effort bookkeeping — never disturb a tool result.
+      // Best-effort bookkeeping: never disturb a tool result.
     }
     return undefined;
   });
@@ -522,7 +503,7 @@ function wireFailures(pi: ExtensionAPI, failures: FailureConfig): void {
       const hash = hashCommand(commandKey(event.toolName, event.input));
       if (hinted.has(hash)) return undefined;
       const lesson = store.lookup(projectSlug(ctx.cwd), hash);
-      if (lesson === undefined) return undefined; // novel command — inject nothing
+      if (lesson === undefined) return undefined; // novel command, inject nothing
       hinted.add(hash);
       pi.sendMessage({
         customType: FAILURE_HINT_TYPE,
@@ -531,7 +512,7 @@ function wireFailures(pi: ExtensionAPI, failures: FailureConfig): void {
         details: undefined,
       });
     } catch {
-      // Best-effort — a hint must never block or break a tool call.
+      // Best-effort: a hint must never block or break a tool call.
     }
     return undefined; // never block execution
   });
@@ -544,7 +525,7 @@ function wireFailures(pi: ExtensionAPI, failures: FailureConfig): void {
       events = unpaired;
       store.record(projectSlug(cwd), lessons, now());
     } catch {
-      // Best-effort — failure memory must never break a boundary.
+      // Best-effort: failure memory must never break a boundary.
     }
   };
   pi.on("session_before_compact", (_event, ctx) => {
@@ -597,7 +578,7 @@ export function registerMemory(
         if (params.query === undefined || params.query.trim() === "") {
           return fail("op:search requires a query");
         }
-        // Search results enter model context too — scan them like an injection.
+        // Search results enter model context too, so scan them like an injection.
         const hits = sanitizeForInjection(
           await opSearch(deps, ctx.cwd, params.query, params.k ?? 5),
         );
@@ -618,13 +599,10 @@ export function registerMemory(
     },
   });
 
-  // Human-facing /memory — shares the one `getDeps` closure (same store/db) with
-  // the tool above, so command and tool never diverge. Bare and
-  // `<query>` forms open a Convention-A board (L10 boardOnEnterStandard):
-  // Enter views a row's full text, `f` forgets it directly. `forget
-  // <id>` (an explicit id argument is not ambiguous) stays a direct fast path,
-  // unchanged, in both TUI and headless contexts. Non-TUI/no-UI falls back to
-  // the pre-existing plain-text notify dump for all three forms.
+  // Human-facing /memory shares the one `getDeps` closure with the tool above,
+  // so command and tool never diverge. Bare and `<query>` forms open a
+  // Convention-A board; `forget <id>` stays a direct fast path. Non-TUI/no-UI
+  // falls back to a plain-text notify dump for all three forms.
   pi.registerCommand("memory", {
     description: "List, search, or forget memories: /memory [<query> | forget <id>]",
     handler: async (args, ctx): Promise<void> => {
@@ -705,7 +683,7 @@ export function registerMemory(
         ],
       };
     } catch {
-      // Memory is best-effort context — never break a turn if it fails.
+      // Memory is best-effort context: never break a turn if it fails.
       return undefined;
     }
   });
@@ -731,7 +709,7 @@ export function registerMemory(
         details: undefined,
       });
     } catch {
-      // Best-effort recovery — never break the post-compaction turn.
+      // Best-effort recovery: never break the post-compaction turn.
     }
   });
 
@@ -739,7 +717,7 @@ export function registerMemory(
   if (capture !== undefined) wireCapture(pi, getDeps, capture);
   // Dream consolidation is opt-in; only wire the boundary hook when configured.
   if (dream !== undefined) wireDream(pi, getDeps, dream);
-  // Failure memory is always on — ~0 standing cost, no LLM. Tests inject a
+  // Failure memory is always on: ~0 standing cost, no LLM. Tests inject a
   // temp-path store + clock; production defaults to the shared memory dir (L3).
   wireFailures(
     pi,
@@ -748,10 +726,9 @@ export function registerMemory(
 }
 
 /**
- * Default peer specifier the local-embedder opt-in dynamic-imports. It is
- * NOT a jardopi dependency — the user installs a module of this name that exports
- * `createEmbedder(): Embedder`, or overrides the name via `memory.localEmbedder.module`.
- * Absent (the default) → the import throws → the store keeps the fastembed embedder.
+ * Default peer specifier the local-embedder opt-in dynamic-imports. Not a
+ * jardopi dependency: the user installs a module of this name, or overrides
+ * it via `memory.localEmbedder.module`.
  */
 export const DEFAULT_LOCAL_EMBEDDER_MODULE = "jardopi-local-embedder";
 /** Conservative resident-footprint estimate for a small local embedder (256 MiB). */
@@ -759,10 +736,8 @@ export const DEFAULT_LOCAL_EMBEDDER_FOOTPRINT_BYTES = 256 * 1024 * 1024;
 
 /**
  * Read the opt-in local-embedder config from the active profile, or `undefined`
- * when unset (the default → fastembed). The `memory.localEmbedder` key is not yet
- * in core's profile schema, so it is read defensively via `unknown` narrowing
- * (same pattern as the `verify` key). Accepts `true` (use defaults) or
- * `{ module?, footprintMb? }` to point at a peer and declare its footprint.
+ * when unset (the default → fastembed). Read defensively via `unknown`
+ * narrowing since this key isn't in core's typed profile schema.
  */
 export function localEmbedderOptions(cwd?: string): LocalEmbedderOptions | undefined {
   const mem: unknown = readProfile(activeProfile(cwd))?.memory;

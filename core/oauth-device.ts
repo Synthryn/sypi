@@ -1,9 +1,6 @@
 /**
- * jardopi-core/oauth-device — RFC-8628 device-authorization flow.
- *
- * Used by jardopi-xai-oauth to put Grok on subscription quota. Prints the
- * user code + verification URL through a callback so it works headless/SSH.
- * All I/O (fetch, sleep, clock) is injectable for deterministic tests.
+ * jardopi-core/oauth-device — RFC-8628 device-authorization flow. Prints the
+ * user code + verification URL via callback so it works headless/SSH.
  */
 
 export class OAuthError extends Error {
@@ -94,7 +91,6 @@ function toTokens(body: Record<string, unknown>, config: TokenEndpointConfig): O
   return tokens;
 }
 
-/** Run the full device-code login flow; resolves with tokens. */
 export async function deviceLogin(config: DeviceLoginConfig): Promise<OAuthTokens> {
   const fetchImpl = config.fetchImpl ?? fetch;
   const sleep = config.sleep ?? defaultSleep;
@@ -161,7 +157,6 @@ export interface RefreshConfig {
   now?: () => number;
 }
 
-/** Exchange a refresh token for fresh tokens. */
 export async function refreshTokens(config: RefreshConfig): Promise<OAuthTokens> {
   const fetchImpl = config.fetchImpl ?? fetch;
   const now = config.now ?? Date.now;

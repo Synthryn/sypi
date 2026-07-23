@@ -6,10 +6,9 @@
  * `reasoning_content` as OpenAI-style delta chunks into visible output. This
  * re-registers `minimax` on the OpenAI-compatible endpoint (`/v1`, api
  * `openai-completions`) and attaches the Coding Plan OAuth flow so `/login`
- * puts MiniMax on the subscription. The flow (reversed from OpenClaw's
- * `extensions/minimax/oauth.ts`) is a PKCE + user_code grant, not plain
- * RFC-8628, so it is implemented here rather than on core/oauth-device.
- * Identity is the official Coding Plan client id — never `jardopi` (L6);
+ * puts MiniMax on the subscription. The flow is a PKCE + user_code grant, not
+ * plain RFC-8628, so it is implemented here rather than on core/oauth-device.
+ * Identity is the official Coding Plan client id, never `jardopi` (L6);
  * endpoints are host-pinned to MiniMax's own domains. The API host comes from
  * `profile.providers.minimax.host` (region-selecting; empty = region default),
  * with the legacy `MINIMAX_API_HOST` env as an override. `MINIMAX_API_KEY` stays
@@ -23,7 +22,7 @@ import { OAuthError } from "../../core/oauth-device.ts";
 
 export type MinimaxRegion = "global" | "cn";
 
-/** Official MiniMax Coding Plan OAuth client id (from OpenClaw) — L6: never `jardopi`. */
+/** Official MiniMax Coding Plan OAuth client id. L6: never `jardopi`. */
 export const MINIMAX_CLIENT_ID = "78257093-7e40-4613-99e0-527b14b39113";
 export const MINIMAX_OAUTH_SCOPE = "group_id profile model.completion";
 export const MINIMAX_USER_CODE_GRANT = "urn:ietf:params:oauth:grant-type:user_code";
@@ -38,7 +37,7 @@ export const MINIMAX_API_HOSTS: Record<MinimaxRegion, string> = {
   cn: "https://api.minimaxi.com",
 };
 
-/** MiniMax `expired_in` heuristics (mirrors OpenClaw): below this, relative seconds. */
+/** MiniMax `expired_in` heuristics: below this, relative seconds. */
 const RELATIVE_SECONDS_THRESHOLD = 1_000_000_000;
 /** Below this (and above the relative threshold), epoch seconds; above, epoch ms. */
 const ABSOLUTE_MS_THRESHOLD = 1_000_000_000_000;
@@ -53,7 +52,6 @@ export function tokenUrl(region: MinimaxRegion): string {
   return `${MINIMAX_OAUTH_HOSTS[region]}/oauth2/token`;
 }
 
-/** CN when the resolved host points at minimaxi.com; global otherwise. */
 export function resolveRegion(host: string): MinimaxRegion {
   return host.includes("minimaxi.com") ? "cn" : "global";
 }
@@ -71,9 +69,7 @@ export interface MinimaxProviderConfig {
 }
 
 /**
- * Resolve the effective MiniMax API host: `profile.providers.minimax.host` is
- * the base (empty = region default), and `MINIMAX_API_HOST` overrides it. A
- * present-but-malformed profile value falls back to the default AND fires
+ * A present-but-malformed profile value falls back to the default AND fires
  * `onBadKey` once, so a mistyped setting is surfaced rather than swallowed.
  */
 export function resolveMinimaxHost(
@@ -94,7 +90,7 @@ export function resolveMinimaxHost(
   return override !== undefined && override !== "" ? override : base;
 }
 
-/** sinamtz safeguard: a stored key accidentally saved as `oauth:...` 401s raw. */
+/** A stored key accidentally saved as `oauth:...` 401s raw, so strip the prefix. */
 export function stripOauthPrefix(key: string): string {
   return key.startsWith("oauth:") ? key.slice("oauth:".length) : key;
 }
@@ -165,8 +161,7 @@ type TokenPollResult =
 
 /**
  * MiniMax's token endpoint is non-standard: HTTP 200 with a `status` field
- * ("success" | "error" | anything-else = still pending), tokens flat in the
- * body, expiry in `expired_in`.
+ * ("success" | "error" | anything-else = still pending).
  */
 function parseTokenResponse(
   response: { status: number; body: Record<string, unknown> },
@@ -215,7 +210,6 @@ function toCredentials(tokens: OAuthTokens): OAuthCredentialsLike {
   return creds;
 }
 
-/** Build the provider OAuth config (login/refresh/getApiKey). Deps injectable. */
 export function buildMinimaxOAuth(deps: MinimaxOAuthDeps): {
   name: string;
   login: (callbacks: LoginCallbacks) => Promise<OAuthCredentialsLike>;
@@ -276,7 +270,7 @@ export function buildMinimaxOAuth(deps: MinimaxOAuthDeps): {
       });
 
       // The authorization endpoint returns an absolute epoch-ms deadline in
-      // `expired_in` (per OpenClaw); guard against a stale/relative value.
+      // `expired_in`; guard against a stale/relative value.
       const rawDeadline = num(start.body, "expired_in");
       const deadline =
         rawDeadline !== undefined && rawDeadline > now()
@@ -303,10 +297,9 @@ export function buildMinimaxOAuth(deps: MinimaxOAuthDeps): {
     },
     async refreshToken(credentials) {
       if (credentials.refresh === undefined) return credentials;
-      // Standard refresh_token grant against the same token endpoint. The
-      // response is parsed with MiniMax's non-standard `status` envelope;
-      // OpenClaw never exercises refresh explicitly, so on failure Pi falls
-      // back to asking for a fresh /login.
+      // Standard refresh_token grant against the same token endpoint, parsed
+      // with MiniMax's non-standard `status` envelope. Unverified against the
+      // live service, so on failure Pi falls back to asking for a fresh /login.
       const response = await postForm(fetchImpl, tokenUrl(deps.region), {
         grant_type: "refresh_token",
         refresh_token: credentials.refresh,

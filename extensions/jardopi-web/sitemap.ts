@@ -1,10 +1,10 @@
 /**
- * jardopi-web/sitemap — op:map, a URL inventory of a site.
+ * jardopi-web/sitemap: op:map, a URL inventory of a site.
  *
  * Discovers sitemaps (an explicit sitemap URL, `Sitemap:` lines in robots.txt,
  * or the conventional `/sitemap.xml`), fetches them SSRF-guarded, and extracts
  * `<loc>` URLs. One level of `<sitemapindex>` nesting is followed. The result
- * is a bounded, deduped inventory — nothing is fetched beyond the sitemaps
+ * is a bounded, deduped inventory; nothing is fetched beyond the sitemaps
  * themselves, keeping it token- and bandwidth-lean.
  */
 import { baseHeaders } from "./content.ts";
@@ -15,7 +15,6 @@ function isHttpUrl(candidate: string): boolean {
   return candidate.startsWith("http://") || candidate.startsWith("https://");
 }
 
-/** Extract `<loc>` URLs and whether the document is a sitemap INDEX. */
 export function parseSitemapLocs(xml: string): { locs: string[]; isIndex: boolean } {
   const locs: string[] = [];
   for (const match of xml.matchAll(/<loc>\s*([\s\S]*?)\s*<\/loc>/gi)) {
@@ -45,7 +44,6 @@ function looksLikeSitemap(rawUrl: string): boolean {
   return lower.endsWith(".xml") || lower.includes("sitemap");
 }
 
-/** Ordered, deduped list of sitemap URLs to try for a given input URL. */
 async function sitemapCandidates(
   rawUrl: string,
   origin: string,
@@ -101,7 +99,6 @@ export interface SiteMap {
   source: string;
 }
 
-/** Build a bounded URL inventory for a site or sitemap URL. */
 export async function mapSite(
   rawUrl: string,
   limit: number,

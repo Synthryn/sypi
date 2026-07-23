@@ -700,9 +700,9 @@ describe("request headers", () => {
 
 describe("identity witness (L6 observability)", () => {
   // The production injector (defaultStreamDeps) sits below Pi's
-  // `before_provider_headers` event, so jardopi-l6test verifies the identity
-  // from the observation published here. Client construction is local — no
-  // request leaves the machine.
+  // `before_provider_headers` event, so this verifies the identity from the
+  // observation published here. Client construction is local; no request
+  // leaves the machine.
   beforeEach(() => {
     resetIdentityWitness();
   });
@@ -1019,7 +1019,7 @@ describe("provider registration", () => {
     expect(ids).toContain("claude-fable-5");
     expect(config.oauth?.name).toContain("Claude Pro/Max");
     const creds: AnthropicCredentials = { access: OAT, refresh: "r", expires: 1 };
-    // getApiKey is synchronous and pure — it must hand Pi the access token.
+    // getApiKey is synchronous and pure; it must hand Pi the access token.
     expect(config.oauth?.getApiKey(creds)).toBe(OAT);
   });
 
@@ -1028,7 +1028,7 @@ describe("provider registration", () => {
     const fable = models.filter((entry) => entry.id === "claude-fable-5");
     expect(fable).toHaveLength(1);
     // On this dev host (0.80.6 API) the catalog itself is readable, so the
-    // list is the real catalog + additions — more than the additions alone.
+    // list is the real catalog + additions, more than the additions alone.
     expect(models.length).toBeGreaterThan(2);
     expect(
       models.every((entry) => entry.api === "anthropic-messages" || entry.api !== undefined),
@@ -1068,7 +1068,7 @@ describe("provider registration", () => {
       on: () => {},
     } as unknown as Parameters<typeof extension>[0];
     extension(fakePi);
-    // Phase 1 is synchronous — the provider is usable immediately.
+    // Phase 1 is synchronous; the provider is usable immediately.
     expect(registered).toHaveLength(1);
     expect(registered[0]?.name).toBe("anthropic");
     // Phase 2 re-registers with the host catalog once the async read lands.
@@ -1232,7 +1232,7 @@ describe("cache-attribution: tracker + line", () => {
       cost: COST,
     };
     expect(tracker.attribute("k", sample).cause).toBe("first-turn");
-    // Same structure, breakpoint moved onto a later block — still a hit.
+    // Same structure, breakpoint moved onto a later block; still a hit.
     const again: AttributionSample = { ...sample, system: [{ type: "text", text: "s" }] };
     expect(tracker.attribute("k", again).cause).toBe("cache-hit");
   });

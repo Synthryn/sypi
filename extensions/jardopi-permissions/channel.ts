@@ -114,10 +114,8 @@ function makeReadReply(replyDir: string): (id: string) => string | undefined {
 }
 
 /**
- * A per-child reply channel over an injected reply dir. Each `request` writes a
- * request line up (stdout) and polls the reply dir for its answer file; the first
- * valid, id-matched `jardopi.perm.reply` settles the ask. A malformed file is
- * ignored (polling continues) and an unanswered ask hits the deadline → `deny`.
+ * A malformed reply file is ignored (polling continues); an unanswered ask
+ * hits the deadline and resolves to `deny`.
  */
 export function createReplyChannel(deps: ReplyChannelDeps): ReplyChannel {
   const pollMs = deps.pollMs ?? DEFAULT_POLL_MS;

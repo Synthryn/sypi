@@ -11,7 +11,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { load as loadSqliteVec } from "sqlite-vec";
 
-/** Where a record came from — stamped once at write time. */
+/** Where a record came from, stamped once at write time. */
 export interface MemorySource {
   /** Write path that created it: "manual" | "capture:*" | "dream". */
   trigger: string;
@@ -26,7 +26,7 @@ export interface MemoryRecord {
   createdAt: number;
   /**
    * Write-time importance in [0,1]. Absent on older records, which
-   * the ranker treats as neutral — so older facts keep their prior ordering.
+   * the ranker treats as neutral, so older facts keep their prior ordering.
    */
   importance?: number;
   /** Provenance stamped at write time. Absent on older records. */
@@ -199,7 +199,7 @@ export class SqliteVecStore implements MemoryStore {
       );
     `);
     // Back-compat: an older DB created before these columns has the memories table already, so
-    // `create table if not exists` above is a no-op — add the new columns here.
+    // `create table if not exists` above is a no-op: add the new columns here.
     ensureColumn(db, "memories", "importance", "real");
     ensureColumn(db, "memories", "source", "text");
     return new SqliteVecStore(db, dim);

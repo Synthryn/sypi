@@ -1,11 +1,7 @@
 /**
- * jardopi-core/profile — active-profile resolution (P1-P4).
- *
- * Profiles are maximal, one JSON file each, under `jardopi/profiles/`. The
- * active profile name lives in `jardopi/state.json` (last-used wins across
- * restarts; `personal` on first run). A project can pin its own profile via a
- * `.pi/jardopi/profile` file. There is no god-extension: every extension
- * self-reads through this module.
+ * jardopi-core/profile — active-profile resolution. Profiles are one JSON
+ * file each under `jardopi/profiles/`; active name lives in `state.json`
+ * (a project can pin its own via `.pi/jardopi/profile`). No god-extension.
  */
 import {
   existsSync,
@@ -22,18 +18,9 @@ import { Type } from "typebox";
 import { Check } from "typebox/value";
 import { projectOverrideDir, statePath, stateDir } from "./paths.ts";
 
-// ---------------------------------------------------------------------------
 // mtime-keyed read cache (shared by readProfile here + loadRuleset in
-// perm-client). These files are read on every tool_call / config lookup (61+
-// sites); re-reading + re-parsing each time is the P2 hot path. The parsed
-// value is cached keyed by the file's (mtimeMs, size): an unchanged file is
-// served from memory WITHOUT a read or parse, while ANY on-disk change — a
-// hand-edit or an atomic write-then-rename — bumps the key and forces a fresh
-// read on the next call, so a user edit always takes immediately and a stale
-// value is never served after the file changes. A missing/unreadable/corrupt
-// file drops the entry and returns the caller's `fallback`, exactly as the
-// un-cached code did (fail-closed semantics preserved by the caller's parse).
-// ---------------------------------------------------------------------------
+// perm-client): an unchanged file is served from memory, any on-disk change
+// (hand-edit or atomic rewrite) forces a fresh read on the next call.
 
 /** One cache slot: the parsed value and the file identity (mtime + size) it came from. */
 export interface MtimeEntry<V> {
@@ -43,10 +30,9 @@ export interface MtimeEntry<V> {
 }
 
 /**
- * Read + parse a file through an mtime-keyed cache. `parse` runs only on first
- * read or after the file's (mtime, size) changes; otherwise the cached value is
- * returned with no `readFileSync`. A stat/read/parse failure drops the entry and
- * returns `fallback()` — preserving the un-cached fallback behavior exactly.
+ * Read + parse a file through an mtime-keyed cache; `parse` runs only when
+ * (mtime, size) changed. A stat/read/parse failure drops the entry and
+ * returns `fallback()`.
  */
 export function readFileMtimeCached<V>(
   cache: Map<string, MtimeEntry<V>>,
@@ -118,11 +104,8 @@ export interface Profile {
     segments?: boolean;
   };
   /**
-   * Memory tunables (jardopi-memory). `reSearch` = post-compaction re-search,
-   * off by default. `autoCapture` = boundary fact extractor that grows
-   * the store from the transcript via a cheap LLM, off by default.
-   * `dream` = gated consolidation pass that dedupes/reorganizes the grown store,
-   * off by default.
+   * Memory tunables (jardopi-memory): `reSearch` (post-compaction re-search),
+   * `autoCapture` (transcript fact extraction), `dream` (consolidation pass).
    */
   memory?: {
     reSearch?: boolean;
@@ -288,11 +271,9 @@ const THRESHOLD_PAIR_SCHEMA = Type.Object({
 });
 
 /**
- * Every statusline key (tempo + the enhancement pack + thresholds), declared so
- * the editor `$schema` autocompletes them and flags a mistyped value. Used by
- * `PROFILE_DOC_SCHEMA` only — deliberately NOT by the strict runtime
- * `PROFILE_BODY_SCHEMA`, so a bad value degrades that key alone (the extension
- * reads the block defensively) instead of invalidating the whole profile.
+ * Every statusline key, for editor `$schema` autocomplete only — deliberately
+ * not in the strict runtime `PROFILE_BODY_SCHEMA`, so a bad value degrades
+ * that key alone instead of invalidating the whole profile.
  */
 const STATUSLINE_SCHEMA = Type.Object({
   tempo: Type.Optional(Type.Boolean()),
@@ -314,19 +295,9 @@ const INCLEAN_SCHEMA = Type.Object({
 });
 
 /**
- * Everything in a profile file except `name` (which is the filename). Unknown
- * extra keys are allowed (forward-compatible); a known key with the wrong
- * shape makes the whole profile invalid.
- *
- * Note: the newer per-extension config blocks (verify/scratch/caveman/drift/
- * scope/playbook/notify/plan/cacheaudit/approval/sandbox/queue/osc/web/atlassian/
- * loopguard/statusline) are typed on the `Profile` interface above (the
- * source-of-truth shape) but intentionally NOT re-listed in this runtime gate:
- * each of those extensions reads its block DEFENSIVELY and coerces a mistyped
- * value, so validating them strictly here would let one bad subfield invalidate
- * the whole profile — the opposite of fault isolation (a `statusline` typo used
- * to zero the whole profile, theme included). Editor-side validation belongs in
- * a generated `$schema`, not this runtime `Check`.
+ * Everything in a profile file except `name`. A known key with the wrong
+ * shape invalidates the whole profile, so the newer per-extension blocks
+ * (each read defensively) are omitted here.
  */
 const PROFILE_BODY_SCHEMA = Type.Object({
   extensions: Type.Optional(GATE_SCHEMA),
@@ -346,21 +317,13 @@ const PROFILE_BODY_SCHEMA = Type.Object({
   cacheAttribution: Type.Optional(Type.Boolean()),
 });
 
-// ---------------------------------------------------------------------------
-// Defensive per-key config read with warn-on-bad.
-//
-// Every per-extension block is read DEFENSIVELY (never in the strict Check
-// above), so a mistyped subfield can't invalidate the whole profile. This shared
-// helper adds the one behavior each extension used to lack: when a PRESENT value
-// is rejected it falls back to that key's default AND warns the user once, so a
-// mistyped setting is never silently ignored (Jarod's hard requirement).
-// ---------------------------------------------------------------------------
+// Defensive per-key config read with warn-on-bad: a rejected present value
+// falls back to that key's default AND warns once, so a mistyped setting
+// is never silently ignored.
 
 /**
- * A per-key coercer/validator: given the raw (present) value for one config key,
- * return the accepted value, or `undefined` to reject it (→ the key's default +
- * one warning). Wrap an existing Typebox schema in one line:
- * `(raw) => Check(SCHEMA, raw) ? (raw as V) : undefined`.
+ * A per-key coercer/validator: returns the accepted value, or `undefined` to
+ * reject it (→ the key's default + one warning).
  */
 export type ConfigCoercer<V> = (raw: unknown) => V | undefined;
 
@@ -369,14 +332,10 @@ export type ConfigCoercers<T> = {
   readonly [K in keyof T]: ConfigCoercer<T[K]>;
 };
 
-/** Options for {@link readExtConfig}. */
 export interface ReadExtConfigOptions {
   /**
-   * Fired at most once per (scope, key) per session when a PRESENT value is
-   * rejected. Wire it to `ctx.ui.notify(message, "warning")` so a user who
-   * mistyped a setting is told, instead of silently sitting on the default and
-   * wondering why the change did nothing. `message` already names the offending
-   * key and its bad value; `key` is the bare field for callers that format their own.
+   * Fired at most once per (scope, key) per session when a present value is
+   * rejected. Wire to `ctx.ui.notify(message, "warning")`.
    */
   onBadKey?: (message: string, key: string) => void;
   /**
@@ -418,18 +377,9 @@ function warnBadKey(raw: unknown, key: string, options: ReadExtConfigOptions | u
 }
 
 /**
- * Read a per-extension profile config block defensively, one key at a time.
- *
- * For every field named in `defaults`: an absent (or JSON-`null`-becomes-present)
- * key is handled by its coercer. An absent value takes the default silently — the
- * user simply hasn't set it. A PRESENT value the coercer rejects takes the default
- * AND fires `onBadKey` once per session, so a mistyped setting is surfaced rather
- * than silently ignored. Never throws: a non-object `block` yields the full defaults.
- *
- * Deliberately per-key, not a whole-block Typebox `Check`: one bad subfield must
- * not discard the user's other valid settings. This is the fault isolation the
- * strict `PROFILE_BODY_SCHEMA` preserves by omitting these blocks; wrapping an
- * extension's existing defensive read here gets the warn-on-bad behavior for free.
+ * Read a per-extension profile config block defensively, one key at a time:
+ * absent takes the default silently, a rejected value takes the default and
+ * fires `onBadKey` once. Per-key so one bad subfield can't discard the rest.
  */
 export function readExtConfig<T extends object>(
   block: unknown,
@@ -460,15 +410,9 @@ export function readExtConfig<T extends object>(
   return out as T;
 }
 
-// ---------------------------------------------------------------------------
-// Editor `$schema` — a DOCUMENTATION schema, separate from the strict
-// runtime `PROFILE_BODY_SCHEMA` above. It covers every profile block, including
-// the per-extension ones the strict Check deliberately omits, and is permissive
-// (`additionalProperties: true`, every field optional) so it NEVER rejects a
-// profile: it exists only to drive editor autocomplete and value-type hints (a
-// boolean field typed as a string IS flagged; an unknown key is not). Generate
-// the committed `profile.schema.json` from it via `npm run gen:schema`.
-// ---------------------------------------------------------------------------
+// Editor `$schema` — a permissive DOCUMENTATION schema (never rejects a
+// profile), covering every block for autocomplete/type hints. Generated to
+// `profile.schema.json` via `npm run gen:schema`.
 
 /** URL an editor resolves the profile `$schema` from (the committed schema on the default branch). */
 export const PROFILE_SCHEMA_URL =
@@ -486,14 +430,11 @@ const docNight = () =>
       Type.Literal(false),
     ]),
   );
-/** A forward-looking block reserved for a future config-consolidation pass. */
+/** A permissive placeholder block for a config not yet strictly typed here. */
 const docFuture = (description: string) =>
   Type.Optional(Type.Object({}, { additionalProperties: true, description }));
 
-/**
- * The documentation schema for a whole profile file. Serialized verbatim to
- * `profile.schema.json`; every field is optional and the object is permissive.
- */
+/** The documentation schema for a whole profile file; serialized verbatim to `profile.schema.json`. */
 export const PROFILE_DOC_SCHEMA = Type.Object(
   {
     extensions: Type.Optional(GATE_SCHEMA),
@@ -614,12 +555,9 @@ export interface JardopiState {
 export const DEFAULT_PROFILE = "personal";
 
 /**
- * Last-known-good state, kept in memory and keyed by the resolved state.json
- * path. A transient read — a file caught mid-write by another session/subagent,
- * or a momentarily unparseable one — returns this instead of an empty `{}`, so a
- * blank state never masquerades as "no active profile" and drives a silent reset
- * to default. The path key drops the cache when the state home changes
- * (a different PI_CODING_AGENT_DIR, e.g. between tests).
+ * Last-known-good state, kept in memory. A transient or mid-write read
+ * returns this instead of `{}`, so a blank state never masquerades as
+ * "no active profile" and drives a silent reset to default.
  */
 let lastGoodState: JardopiState | undefined;
 let cachedStatePath: string | undefined;
@@ -642,9 +580,8 @@ function syncStateCache(path: string): void {
 }
 
 /**
- * Read `jardopi/state.json`. A genuine first run (absent file) yields the empty
- * state; a transient or corrupt read reuses the last-known-good so the active
- * profile is never silently lost when another process is mid-write.
+ * Read `jardopi/state.json`. A genuine first run yields empty state; a
+ * transient or corrupt read reuses the last-known-good instead.
  */
 export function readState(): JardopiState {
   const path = statePath();
@@ -685,10 +622,8 @@ export function readState(): JardopiState {
 }
 
 /**
- * Shallow-merge a patch into `jardopi/state.json`, written atomically (temp file
- * + rename) so a concurrent reader — another session or a subagent starting up —
- * never observes a truncated file and mistakes it for "no active profile"
- *. The in-memory last-known-good is updated in lock-step.
+ * Shallow-merge a patch into `jardopi/state.json`, written atomically (temp
+ * file + rename) so a concurrent reader never observes a truncated file.
  */
 export function writeState(patch: Partial<JardopiState>): JardopiState {
   stateDir("."); // ensure jardopi home exists
@@ -705,10 +640,7 @@ export function writeState(patch: Partial<JardopiState>): JardopiState {
   return next;
 }
 
-/**
- * Resolve the active profile name: project `.pi/jardopi/profile` override →
- * state.json last-used → "personal".
- */
+/** Resolve the active profile name: project pin → state.json last-used → "personal". */
 export function activeProfile(cwd?: string): string {
   if (cwd !== undefined) {
     const override = projectOverrideDir(cwd);
@@ -727,12 +659,10 @@ export function activeProfile(cwd?: string): string {
   return readState().activeProfile ?? DEFAULT_PROFILE;
 }
 
-/** Path of a profile file. */
 export function profilePath(name: string): string {
   return join(stateDir("profiles"), `${name}.json`);
 }
 
-/** Names of all profile files on disk. */
 export function listProfiles(): string[] {
   const dir = stateDir("profiles");
   try {
@@ -893,9 +823,8 @@ export function currentProfileWatcher(): FSWatcher | undefined {
 }
 
 /**
- * Subscribe to profile switches. In-process switches fire synchronously;
- * external writes to state.json are picked up via fs.watch. Returns an
- * unsubscribe function.
+ * Subscribe to profile switches: in-process fires synchronously, external
+ * writes are picked up via fs.watch. Returns an unsubscribe function.
  */
 export function onProfileChange(listener: ProfileListener): () => void {
   listeners.add(listener);

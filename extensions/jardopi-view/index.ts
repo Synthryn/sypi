@@ -1,10 +1,10 @@
 /**
- * jardopi-view — render markdown inline in the chat.
+ * jardopi-view: render markdown inline in the chat.
  *
- * One `md` tool (L2): the agent passes a markdown file path or raw markdown
+ * One `md` tool: the agent passes a markdown file path or raw markdown
  * content, and the result spawns inline as a themed component via the tool's
- * own `renderResult` — headings, bold/italic, inline + fenced code, lists,
- * blockquotes, tables, links. All colors come from `ctx.theme` tokens (maple),
+ * own `renderResult` (headings, bold/italic, inline + fenced code, lists,
+ * blockquotes, tables, links). All colors come from `ctx.theme` tokens (maple),
  * never hardcoded. Plain-text fallback everywhere: no-UI modes see
  * the raw markdown as the tool-result text, and the renderer degrades to
  * hard-wrapped plain text on parse failure or missing details. Big files are
@@ -13,9 +13,9 @@
  * input is truncated. `/md <file.md>` does the same for humans via a
  * display-only custom entry + entry renderer, so a rendered file never enters
  * the model's context on later turns. The markdown engine lives in jardopi-core
- * (`core/markdown.ts`) so other extensions can reuse it (L1-safe: extensions
- * import only core). The extension folder stays `jardopi-view` (catalog
- * identity) even though the user-facing surface is `md`.
+ * (`core/markdown.ts`) so other extensions can reuse it. The extension folder
+ * stays `jardopi-view` (catalog identity) even though the user-facing surface
+ * is `md`.
  */
 import { type Dirent, readdirSync, readFileSync } from "node:fs";
 import { join, relative, resolve, sep } from "node:path";
@@ -27,20 +27,15 @@ import { SelectList } from "@earendil-works/pi-tui";
 import { linesComponent, mountBoard, type MdStyle } from "../../core/index.ts";
 import { plainFallback, renderMarkdown } from "../../core/markdown.ts";
 
-/** Custom-entry type used by /md (rendered by the entry renderer below). */
 export const ENTRY_TYPE = "jardopi.view.md";
 /** Keybinding that toggles collapsed tool/message output (default ctrl+o). */
 export const EXPAND_KEYBINDING = "app.tools.expand";
-/** Collapsed tool-result preview length; expand to see the rest. */
 export const PREVIEW_LINES = 20;
-/** Hard cap even when expanded — keeps megafiles from flooding the TUI. */
+/** Hard cap even when expanded: keeps megafiles from flooding the TUI. */
 export const EXPANDED_MAX_LINES = 2000;
-/** Input cap: markdown beyond this many characters is truncated. */
 export const MAX_MARKDOWN_CHARS = 65_536;
 
-/** Extensions the bare `/md` picker enumerates. */
 const MD_EXTENSIONS = new Set([".md", ".markdown"]);
-/** Directories the walk never descends into (mirrors jardopi-codegraph's readRepoFiles). */
 const IGNORED_DIRS = new Set([
   ".git",
   "node_modules",
@@ -52,7 +47,7 @@ const IGNORED_DIRS = new Set([
   ".next",
   "vendor",
 ]);
-/** Picker list cap — this is a menu, not an index, so a modest number suffices. */
+/** Picker list cap: this is a menu, not an index, so a modest number suffices. */
 const MAX_MD_FILES = 500;
 const PICKER_MAX_VISIBLE = 10;
 const PICKER_LAYOUT: SelectListLayoutOptions = {
@@ -69,8 +64,7 @@ function extensionOf(name: string): string {
  * Stack-based recursive walk from `root`, returning repo-relative `.md`/
  * `.markdown` paths (posix-joined), sorted for a stable picker order. Skips
  * `IGNORED_DIRS` and dotdirs; capped at `MAX_MD_FILES`; never throws (an
- * unreadable directory is skipped, not fatal). Local to jardopi-view — not
- * imported from jardopi-codegraph (L1: no cross-extension imports).
+ * unreadable directory is skipped, not fatal).
  */
 export function findMarkdownFiles(root: string): string[] {
   const files: string[] = [];
@@ -98,16 +92,10 @@ export function findMarkdownFiles(root: string): string[] {
   return files.toSorted();
 }
 
-/** Picker rows for the bare `/md` command — one item per markdown path found. */
 export function buildMdMenu(paths: readonly string[]): SelectItem[] {
   return paths.map((path) => ({ value: path, label: path }));
 }
 
-/**
- * Wire a `SelectList` overlay: `onSelect` resolves with the chosen relative
- * path, `onCancel` (Esc) resolves undefined — mirrors `createEffortPicker`
- * (jardopi-effort/index.ts).
- */
 export function createMdPicker(
   items: SelectItem[],
   listTheme: SelectListTheme,
@@ -140,7 +128,6 @@ const parameters = Type.Object({
   ),
 });
 
-/** Cap oversized markdown input. */
 export function capMarkdown(markdown: string): { markdown: string; truncated: boolean } {
   if (markdown.length <= MAX_MARKDOWN_CHARS) return { markdown, truncated: false };
   return { markdown: markdown.slice(0, MAX_MARKDOWN_CHARS), truncated: true };
@@ -161,9 +148,7 @@ function isViewDetails(value: unknown): value is ViewDetails {
 /**
  * Themed lines for a view (pure; unit-tested): rendered markdown, capped to
  * a preview when collapsed and to a hard maximum when expanded, with dim
- * truncation hints. `expandKey` is the resolved label for the expand
- * keybinding (e.g. "ctrl+o"); when it is empty the collapsed hint degrades to
- * a generic wording rather than naming a missing key.
+ * truncation hints naming the expand keybinding when one is available.
  */
 export function buildViewLines(
   details: ViewDetails,
@@ -192,8 +177,6 @@ export function buildViewLines(
   }
   return lines;
 }
-
-// The width-cached component wrapper is core's `linesComponent` (the tui layer).
 
 /**
  * Local result shape: `AgentToolResult<ViewDetails | undefined>` plus the
@@ -295,7 +278,7 @@ export default function (pi: ExtensionAPI): void {
     },
   });
 
-  // Human-facing /md — same loader + renderer, delivered as a display-only
+  // Human-facing /md: same loader + renderer, delivered as a display-only
   // custom entry. Unlike a custom message (sendMessage), a custom entry is
   // ignored by buildSessionContext, so the rendered file never enters the
   // model's context on later turns and never triggers a turn.
@@ -307,7 +290,6 @@ export default function (pi: ExtensionAPI): void {
     );
   });
 
-  /** Load `target`, then append the display-only entry the renderer paints. */
   function renderFile(target: string, ctx: ExtensionCommandContext): void {
     const loaded = loadFile(ctx.cwd, target);
     if ("error" in loaded) {
@@ -316,9 +298,8 @@ export default function (pi: ExtensionAPI): void {
     }
     if (!ctx.hasUI) {
       // Custom entries only paint under the interactive entry renderer; with no
-      // TUI there is nothing to render them, and sendMessage is off-limits — it
-      // would leak the whole file into the model context on every later turn
-      //. Tell the user instead of appending an entry no one will see.
+      // TUI there is nothing to render them, and sendMessage would leak the
+      // whole file into the model context. Tell the user instead.
       ctx.ui.notify(
         `md: no interactive UI to render ${loaded.details.source ?? target}`,
         "warning",

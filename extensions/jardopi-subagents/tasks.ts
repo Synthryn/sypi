@@ -165,10 +165,8 @@ function findBareTasksRoot(startDir: string): string | undefined {
 
 /**
  * Resolve the task board for `cwd`, in the same order jardopi-tasks does:
- *   1. `.ordna/config.yaml` at/above cwd → its `tasksDir` + `statuses`.
- *   2. bare `tasks/` with task files at/above cwd → default ladder.
- *   3. otherwise → the native per-repo store under `~/.pi` (never the repo, L3).
- * Never throws — an empty native store is a valid first run.
+ * `.ordna/config.yaml`, else a bare `tasks/`, else the native per-repo store
+ * under `~/.pi`. Never throws — an empty native store is a valid first run.
  */
 export function resolveTaskSource(cwd: string): TaskSource {
   const ordnaRoot = findOrdnaRoot(cwd);
@@ -301,11 +299,9 @@ function scopeSection(body: string): string | undefined {
 }
 
 /**
- * Derive a ticket's file scope, most-authoritative first:
- *   1. frontmatter `files:`/`touches:` list        → "declared"
- *   2. a `## Files`/`## Scope`/… body section       → "section"
- *   3. path-like backtick spans anywhere in the body → "heuristic"
- *   4. nothing → "none" (unknown scope, flagged, never assumed disjoint).
+ * Derive a ticket's file scope, most-authoritative first: frontmatter
+ * `files:`/`touches:` list, else a `## Files`/`## Scope` body section, else
+ * path-like backtick spans; nothing → "none" (flagged, never assumed disjoint).
  */
 export function ticketScope(id: string, fm: string, body: string): TicketScope {
   const declared = [...yamlList(fm, "files"), ...yamlList(fm, "touches")]
@@ -384,10 +380,9 @@ export interface CollisionReport {
 }
 
 /**
- * Compute the file-overlap graph across `scopes` and recommend a serialization:
- * known-scope tickets sharing no files fire in parallel; each connected overlap
- * component is serialized; unknown-scope tickets are flagged (never assumed
- * disjoint). Deterministic and zero-LLM.
+ * Compute the file-overlap graph across `scopes` and recommend a
+ * serialization: known-scope tickets sharing no files fire in parallel, each
+ * overlap component is serialized, unknown-scope tickets are flagged.
  */
 export function analyzeCollisions(scopes: readonly TicketScope[]): CollisionReport {
   const known = scopes.filter((s) => s.source !== "none" && s.files.length > 0);
@@ -517,10 +512,8 @@ export interface CloseResult {
 
 /**
  * Move a ticket to the board's terminal (done) status by rewriting its `.md`
- * status + `updated_at` in place. Prefix-agnostic. The write targets the
- * task board — the same sanctioned surface jardopi-tasks' `move` writes — never
- * AI cruft. Missing/unreadable/unwritable ticket ⇒ `ok:false` with a reason;
- * an already-terminal ticket ⇒ `ok:true` no-op.
+ * status + `updated_at` in place. Missing/unreadable/unwritable ticket ⇒
+ * `ok:false` with a reason; an already-terminal ticket ⇒ `ok:true` no-op.
  */
 export function closeTicket(cwd: string, ticketId: string): CloseResult {
   const source = resolveTaskSource(cwd);

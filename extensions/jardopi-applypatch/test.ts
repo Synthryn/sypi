@@ -162,7 +162,7 @@ describe("jardopi-applypatch extension", () => {
     const result = await h.callTool("apply_patch", { patch: UPDATE_PATCH });
     expect(result.isError).not.toBe(true);
     expect(result.content[0]?.text).toContain("jardopi-hashline");
-    // the target file must be untouched — apply_patch did not run
+    // the target file must be untouched; apply_patch did not run
     expect(readFileSync(join(h.cwd, "greet.ts"), "utf8")).toBe(GREET);
   });
 

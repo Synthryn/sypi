@@ -20,10 +20,8 @@
  * these `Date.now()`; tests feed a fixed clock.
  */
 
-/** The three schedule kinds a user can express. */
 export type ScheduleKind = "cron" | "interval" | "once";
 
-/** Thrown when a schedule string is not valid for its kind. */
 export class ScheduleParseError extends Error {
   override readonly name = "ScheduleParseError";
 }
@@ -37,7 +35,6 @@ const FIELD_BOUNDS: ReadonlyArray<{ min: number; max: number }> = [
   { min: 0, max: 6 },
 ];
 
-/** A parsed cron expression: the allowed value set per field + restriction flags. */
 export interface ParsedCron {
   readonly minute: ReadonlySet<number>;
   readonly hour: ReadonlySet<number>;
@@ -53,7 +50,6 @@ export interface ParsedCron {
 /** How far ahead a cron search will look before giving up (≈ 366 days of minutes). */
 const MAX_CRON_MINUTES = 366 * 24 * 60;
 
-/** Parse one comma/range/step cron field into its allowed value set. */
 function parseCronField(spec: string, index: number): Set<number> {
   const bounds = FIELD_BOUNDS[index];
   if (bounds === undefined) throw new ScheduleParseError(`cron: no such field index ${index}`);
@@ -99,7 +95,6 @@ function parseCronField(spec: string, index: number): Set<number> {
   return out;
 }
 
-/** Parse a 5-field cron expression; throws {@link ScheduleParseError} on any fault. */
 export function parseCron(expr: string): ParsedCron {
   const fields = expr.trim().split(/\s+/);
   if (fields.length !== 5) {
@@ -117,7 +112,6 @@ export function parseCron(expr: string): ParsedCron {
   };
 }
 
-/** Whether a wall-clock `Date` (local time) satisfies a parsed cron expression. */
 export function matchesCron(parsed: ParsedCron, date: Date): boolean {
   if (!parsed.minute.has(date.getMinutes())) return false;
   if (!parsed.hour.has(date.getHours())) return false;
@@ -130,7 +124,6 @@ export function matchesCron(parsed: ParsedCron, date: Date): boolean {
   return true;
 }
 
-/** Next cron fire strictly after `from` (epoch ms), or null within the horizon. */
 export function nextCronFire(parsed: ParsedCron, from: number): number | null {
   const d = new Date(from);
   d.setSeconds(0, 0);
@@ -142,7 +135,6 @@ export function nextCronFire(parsed: ParsedCron, from: number): number | null {
   return null;
 }
 
-/** Milliseconds per interval unit. */
 const UNIT_MS: Readonly<Record<string, number>> = {
   s: 1_000,
   m: 60_000,
@@ -150,7 +142,6 @@ const UNIT_MS: Readonly<Record<string, number>> = {
   d: 86_400_000,
 };
 
-/** Parse an interval string (`30m`, `2h`, …) into milliseconds; throws on fault. */
 export function parseInterval(expr: string): number {
   const match = /^(\d+)\s*([smhd])$/.exec(expr.trim());
   if (match === null) {
@@ -164,7 +155,6 @@ export function parseInterval(expr: string): number {
   return n * unit;
 }
 
-/** Parse an ISO-8601 timestamp for a "once" schedule into epoch ms; throws on fault. */
 export function parseOnce(expr: string): number {
   const ms = Date.parse(expr.trim());
   if (Number.isNaN(ms)) throw new ScheduleParseError(`once: not an ISO timestamp: "${expr}"`);

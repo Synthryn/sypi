@@ -475,9 +475,9 @@ describe("tooling-absent (exit 127)", () => {
     const note = h.sentMessages.find((m) => m.customType === "jardopi.verify.tooling");
     expect(String(note?.content)).toContain("npm test"); // names the missing tool
     expect(String(note?.content)).toContain("127");
-    // Soft note — never a forced corrective turn.
+    // Soft note; never a forced corrective turn.
     expect((note?.options as { triggerTurn?: boolean } | undefined)?.triggerTurn).toBeUndefined();
-    // The claim still gets its receipt (real changes) — tooling-absent is not a block.
+    // The claim still gets its receipt (real changes); tooling-absent is not a block.
     expect(types).toContain("jardopi.verify.receipt");
   });
 
@@ -507,7 +507,7 @@ describe("tooling-absent (exit 127)", () => {
       runCommand: runner.run,
     });
     await editResult(h, "src/a.ts");
-    await turnEnd(h, "Made a change."); // spawn-fail run — must not enter the ledger red
+    await turnEnd(h, "Made a change."); // spawn-fail run: must not enter the ledger red
     await turnEnd(h, "Done."); // claim: done-gate re-runs (127 again), no tripwire
 
     expect(runner.calls()).toBe(2);

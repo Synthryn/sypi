@@ -1,11 +1,10 @@
 /**
- * jardopi-playbook/triggers — the one reusable trigger to inject mechanism.
+ * jardopi-playbook/triggers: the one reusable trigger to inject mechanism.
  *
  * Pure, deterministic, zero-embedding, zero-LLM: a playbook's trigger is
  * compiled once (globs to anchored RegExps, keywords lowercased) and then
- * matched against a tool call's input. This is the substrate the extension uses
- * today for path/keyword injection and that future trigger-recall / path-glob
- * recall can reuse unchanged — matching is separated from what fires on a match.
+ * matched against a tool call's input. Matching is separated from what
+ * fires on a match.
  *
  * FAIL-CLOSED: a trigger with no globs and no keywords never matches, and an
  * input that matches nothing yields the empty list. Nothing is injected unless a
@@ -31,12 +30,7 @@ function escapeRegExpChar(ch: string): string {
   return /[.+?^${}()|[\]\\]/.test(ch) ? `\\${ch}` : ch;
 }
 
-/**
- * Compile a constrained glob to an anchored, case-insensitive RegExp:
- *   `**` / `**` followed by `/` -> any leading path segments (including none),
- *   `*`  -> any run of non-slash chars,
- * everything else literal. Case-insensitive so `.ENV` still matches `.env`.
- */
+/** Case-insensitive so `.ENV` still matches `.env`. */
 export function globToRegExp(glob: string): RegExp {
   let re = "";
   let i = 0;
@@ -46,14 +40,14 @@ export function globToRegExp(glob: string): RegExp {
       const next = glob[i + 1] ?? "";
       if (next === "*") {
         if ((glob[i + 2] ?? "") === "/") {
-          re += "(?:.*/)?"; // `**/` — zero or more leading directory segments
+          re += "(?:.*/)?"; // `**/`: zero or more leading directory segments
           i += 3;
         } else {
-          re += ".*"; // trailing `**` — anything, slashes included
+          re += ".*"; // trailing `**`: anything, slashes included
           i += 2;
         }
       } else {
-        re += "[^/]*"; // `*` — within a single path segment
+        re += "[^/]*"; // `*`: within a single path segment
         i += 1;
       }
     } else {
@@ -64,7 +58,6 @@ export function globToRegExp(glob: string): RegExp {
   return new RegExp(`^${re}$`, "i");
 }
 
-/** Pre-compile a playbook's trigger. */
 export function compilePlaybook(playbook: Playbook): CompiledPlaybook {
   const globRes = (playbook.trigger.pathGlobs ?? []).map(globToRegExp);
   const keywords = (playbook.trigger.keywords ?? [])
@@ -122,7 +115,7 @@ function triggerFires(
   for (const keyword of compiled.keywords) {
     if (haystack.includes(keyword)) return true;
   }
-  return false; // no glob and no keyword hit — fail-closed
+  return false; // no glob and no keyword hit; fail-closed
 }
 
 /** Every compiled playbook whose trigger fires for this tool input, in order. */

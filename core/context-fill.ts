@@ -1,11 +1,6 @@
 /**
- * jardopi-core/context-fill — the ONE context-fill helper.
- *
- * Both jardopi-compaction (its ambient/nudge zone) and jardopi-statusline (the
- * `ctx N%` cell color and the session counter's fill color) consume this, so
- * the fill percent and its warn/red zones live in core. Pure — no host calls,
- * no theme types: the zone is a plain label the statusline maps to a maple
- * token, the compaction ext uses the percent for its nudge gate.
+ * jardopi-core/context-fill — the ONE context-fill helper, shared by
+ * jardopi-compaction and jardopi-statusline (L1 core-promotion).
  */
 
 /** The shape of `ctx.getContextUsage()` the fill helper reads (fake-able in tests). */
@@ -17,15 +12,12 @@ export interface ContextUsageLike {
   percent: number | null;
 }
 
-/** Warn zone: fill at or above this percent is "getting full". */
 export const CONTEXT_WARN_PCT = 70;
-/** Red zone: fill at or above this percent is "almost full". */
 export const CONTEXT_RED_PCT = 90;
 
 /** Context-fill zone label — statusline maps it to a theme color, compaction gates on it. */
 export type ContextFillLevel = "ok" | "warn" | "red";
 
-/** Zone for a fill percentage: ok → warn ≥70 → red ≥90. */
 export function contextFillLevel(percent: number): ContextFillLevel {
   if (percent >= CONTEXT_RED_PCT) return "red";
   if (percent >= CONTEXT_WARN_PCT) return "warn";
@@ -33,9 +25,8 @@ export function contextFillLevel(percent: number): ContextFillLevel {
 }
 
 /**
- * Fill percentage from a `getContextUsage()`-like value, or undefined when the
- * usage is missing or the token count is unknown. Prefers the host-reported
- * `percent`; falls back to `tokens / contextWindow` when only those are present.
+ * Fill percentage from a `getContextUsage()`-like value, undefined when
+ * missing/unknown. Prefers host-reported `percent`, falls back to a ratio.
  */
 export function contextFillPercent(usage: ContextUsageLike | undefined): number | undefined {
   if (usage === undefined) return undefined;

@@ -1,11 +1,11 @@
 /**
- * jardopi-notify/secrets — the ntfy bearer token in the OS keyring, never the
+ * jardopi-notify/secrets: the ntfy bearer token in the OS keyring, never the
  * profile JSON.
  *
  * The token is a secret, so it lives in the platform credential store via
  * @napi-rs/keyring (bindings to keyring-rs): one code path across macOS Keychain,
  * Windows Credential Manager and Linux Secret Service. The module is loaded lazily
- * (L7: no build step) and every failure is fail-quiet — a missing entry, a locked
+ * (L7: no build step) and every failure is fail-quiet: a missing entry, a locked
  * or headless keychain, or a load failure all read back as "no token", so the push
  * simply skips and never errors the turn.
  */
@@ -18,7 +18,7 @@ export type TokenStore = {
   set(secret: string): Promise<void>;
 };
 
-/** Namespaces the keyring entry — one ntfy token per machine/login. */
+/** Namespaces the keyring entry: one ntfy token per machine/login. */
 const NTFY_SERVICE = "jardopi-notify";
 const NTFY_ACCOUNT = "ntfy-token";
 
@@ -45,7 +45,7 @@ export function keyringTokenStore(): TokenStore {
         return await new AsyncEntry(NTFY_SERVICE, NTFY_ACCOUNT).getPassword();
       } catch {
         // A missing entry, a locked/headless keychain, or a failed native load all
-        // mean "no usable token here" — the caller skips the push, never throws.
+        // mean "no usable token here"; the caller skips the push, never throws.
         return undefined;
       }
     },

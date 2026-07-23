@@ -1,18 +1,9 @@
 /**
- * jardopi-inclean — clean the user's input before it reaches the model.
- *
- * On the `input` event it strips ANSI/VT escape sequences from the outgoing
- * user message (always on — terminal pastes carry them) and, unless the active
- * profile sets `inclean.filler: false`, drops filler words from prose while
- * leaving code spans verbatim. There is no command: filler-compress is a
- * profile setting (on by default), toggled where every other tunable lives.
- *
- * Cache-safety: the transform is DETERMINISTIC (pure string rules in
- * `clean.ts`, no clock/random/model), so the same input always yields the same
- * output. It rewrites only the newest user message — which sits *after* the
- * cached system-prompt + history prefix — so it never invalidates prompt
- * caching. Only `source:"interactive"` input is touched; programmatic injects
- * (e.g. another extension's `sendUserMessage`) pass through untouched.
+ * jardopi-inclean — clean the user's input before it reaches the model on the
+ * `input` event (ANSI-strip always, filler-compress unless the profile disables
+ * it). Cache-safety: rewriting only the newest user message — which sits *after*
+ * the cached system-prompt + history prefix — never invalidates prompt caching.
+ * Only `source:"interactive"` input is touched; programmatic injects pass through.
  */
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { activeProfile, incleanFillerEnabled, readProfile } from "../../core/index.ts";

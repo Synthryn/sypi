@@ -1,7 +1,6 @@
 /**
- * jardopi-cacheaudit tests — the deterministic detectors, the audit engine, and
- * the extension wiring. No LLM, no real ~/.pi: the harness uses a temp home and
- * the passive path's config is injected.
+ * No LLM, no real ~/.pi: the harness uses a temp home and the passive path's
+ * config is injected.
  */
 import { describe, expect, it } from "vitest";
 import { createHarness, type RegisteredTool } from "../../test/harness.ts";

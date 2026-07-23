@@ -1,14 +1,14 @@
 /**
- * jardopi-web/tiered — plain-HTTP-first fetch with headless-browser escalation.
+ * jardopi-web/tiered: plain-HTTP-first fetch with headless-browser escalation.
  *
  * The default `plain` tier fetches over plain HTTP; only when the response
  * carries SPA/anti-bot markers (an empty JS shell, a Cloudflare-style
- * challenge) does it escalate to the Crawl4AI headless-browser tier — and only
+ * challenge) does it escalate to the Crawl4AI headless-browser tier, and only
  * when that tier is already provisioned, so a default fetch never silently
  * kicks off the ~2-3 min install. Domains that needed the browser are
- * remembered under global state (L3: `~/.pi/agent/jardopi/web`, never the
+ * remembered under global state (`~/.pi/agent/jardopi/web`, never the
  * repo), so the next fetch on that host escalates directly and skips the wasted
- * plain attempt. This mechanism is reimplemented from its description — no AGPL
+ * plain attempt. This mechanism is reimplemented from its description; no AGPL
  * source was copied.
  */
 import { readFileSync, writeFileSync } from "node:fs";
@@ -37,11 +37,10 @@ export const CHALLENGE_MARKERS: readonly string[] = [
 /**
  * An HTML page whose extracted body is shorter than this is treated as an
  * empty SPA shell. Deliberately small so genuinely short articles don't trip
- * it — a real JS shell extracts to (near-)nothing.
+ * it; a real JS shell extracts to (near-)nothing.
  */
 export const SPA_EMPTY_SHELL_CHARS = 64;
 
-/** True when a plain-tier page looks JS-rendered or challenge-gated. */
 export function looksLikeSpaOrChallenge(page: PageResult): boolean {
   if (page.contentType !== "html") return false;
   const lowered = page.markdown.toLowerCase();
@@ -52,14 +51,13 @@ export function looksLikeSpaOrChallenge(page: PageResult): boolean {
 }
 
 // ---------------------------------------------------------------------------
-// Per-domain "needs browser" memory (global state — never the repo, L3)
+// Per-domain "needs browser" memory (global state, never the repo)
 // ---------------------------------------------------------------------------
 
 function spaStorePath(): string {
   return join(stateDir("web"), "spa-domains.json");
 }
 
-/** Load the remembered SPA-domain set, tolerating a missing/garbage file. */
 function loadSpaDomains(): Set<string> {
   let raw: string;
   try {
@@ -81,7 +79,6 @@ function saveSpaDomains(domains: Set<string>): void {
   writeFileSync(spaStorePath(), JSON.stringify([...domains].toSorted()));
 }
 
-/** Hostname of a URL, lowercased, or undefined when it does not parse. */
 export function domainOf(rawUrl: string): string | undefined {
   try {
     return new URL(rawUrl).hostname.toLowerCase();
@@ -90,12 +87,10 @@ export function domainOf(rawUrl: string): string | undefined {
   }
 }
 
-/** Has this domain previously required the headless-browser tier? */
 export function isKnownSpaDomain(domain: string): boolean {
   return loadSpaDomains().has(domain);
 }
 
-/** Remember that a domain needs the headless-browser tier (idempotent). */
 export function rememberSpaDomain(domain: string): void {
   const domains = loadSpaDomains();
   if (domains.has(domain)) return;
@@ -123,9 +118,8 @@ const NO_BROWSER_NOTE =
 
 /**
  * Fetch a URL plain-first, escalating to the headless-browser tier only when
- * SPA/challenge markers are detected (or the domain is already remembered as
- * needing it) AND that tier is provisioned. Remembers a detected SPA domain
- * regardless, so a later fetch escalates directly once the browser exists.
+ * SPA/challenge markers are detected AND that tier is provisioned. Remembers
+ * a detected SPA domain so a later fetch escalates directly.
  */
 export async function tieredFetch(
   rawUrl: string,

@@ -25,10 +25,10 @@ import extension, {
 const fg: Fg = (color, text) => `«${color}:${text}»`;
 /** Strip the markers to read the plain painted content back. */
 const untag = (s: string): string => s.replace(/«[^:]*:/g, "").replace(/»/g, "");
-/** Identity colouring — exact-width assertions need unpainted lines. */
+/** Identity colouring: exact-width assertions need unpainted lines. */
 const plain: Fg = (_color, text) => text;
 
-/** Status marks — the same Nerd Font pair renderCard paints (legal per glyph gate). */
+/** Status marks: the same Nerd Font pair renderCard paints (legal per glyph gate). */
 const MARK_OK = ""; // nf-fa-check
 const MARK_FAIL = ""; // nf-fa-times
 
@@ -44,7 +44,7 @@ function card(name: string, over: Partial<CardInput>, width = 80): string[] {
   return renderCard(name, { ...base, ...over }, width, fg);
 }
 
-describe("renderCard — bordered card", () => {
+describe("renderCard: bordered card", () => {
   it("collapsed success is header + footer: mark, family colour, target, summary", () => {
     const lines = card("read", { text: "a\nb\nc", target: "core/x.ts" });
     expect(lines).toHaveLength(2);
@@ -128,7 +128,7 @@ describe("renderCard — bordered card", () => {
   });
 });
 
-describe("frameCard — width discipline", () => {
+describe("frameCard: width discipline", () => {
   it("builds every line to exactly the given width (borders never wrap)", () => {
     const lines = frameCard("hdr", ["body line"], "ctrl+o hint", 40, plain);
     expect(lines).toHaveLength(3);
@@ -172,7 +172,7 @@ describe("frameCard — width discipline", () => {
   });
 });
 
-describe("parseDiffLine — generateDiffString shape", () => {
+describe("parseDiffLine: generateDiffString shape", () => {
   it("splits sign, line-number field, and code (indent preserved)", () => {
     const p = parseDiffLine("+ 12     const x = 1;");
     expect(p.kind).toBe("add");
@@ -185,7 +185,7 @@ describe("parseDiffLine — generateDiffString shape", () => {
   });
 });
 
-describe("tokenize / langFromPath — dependency-free highlighter", () => {
+describe("tokenize / langFromPath: dependency-free highlighter", () => {
   it("maps extensions to a spec, unknown → undefined", () => {
     expect(langFromPath("src/a.tsx")).toBeDefined();
     expect(langFromPath("main.py")).toBeDefined();
@@ -214,7 +214,7 @@ describe("tokenize / langFromPath — dependency-free highlighter", () => {
   });
 });
 
-describe("diffBody — split vs unified themed diff", () => {
+describe("diffBody: split vs unified themed diff", () => {
   const diff = '+ 1 const a = "x";\n-  2 let b = 1;\n   3 keep';
 
   it("unified below the threshold: one column, red/green + highlighted tokens", () => {
@@ -372,8 +372,8 @@ describe("summarize", () => {
     expect(untag(summarize("grep", "No matches found", undefined, false, fg))).toBe(
       "0 matches · 0 files",
     ));
-  it("grep → counts recovered from the condenser summary line (T-292 content contract)", () => {
-    // The shape jardopi-toolresult's searchCondense emits (L1 bars importing it).
+  it("grep → counts recovered from the condenser summary line (content contract)", () => {
+    // The shape jardopi-toolresult's searchCondense emits.
     const condensed = [
       "34 matches across 3 files:",
       "src/a.ts — 20 matches",

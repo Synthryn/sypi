@@ -20,7 +20,6 @@ export interface NightWindow {
   end: number;
 }
 
-/** Fully-resolved scope tunables (every field defaulted). */
 export interface ScopeConfig {
   /** Hard-block an edit/write to an existing file not read this session. */
   readBeforeEdit: boolean;
@@ -75,7 +74,6 @@ type RawScope = {
   rateLimitMs?: number;
 };
 
-/** Merge a validated raw config over the defaults, dropping `undefined` fields. */
 export function resolveConfig(raw: RawScope | undefined): ScopeConfig {
   if (raw === undefined) return DEFAULT_CONFIG;
   return {

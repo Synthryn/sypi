@@ -4,7 +4,7 @@
  * Refusals are logged as well as allows: a stream of refusals is the signal that
  * something is trying to write, which is precisely the event worth seeing.
  *
- * Never logs passwords and never logs result rows — dev data still is not ours
+ * Never logs passwords and never logs result rows: dev data still is not ours
  * to spill onto disk.
  */
 import { appendFileSync } from "node:fs";

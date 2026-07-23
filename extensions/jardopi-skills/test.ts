@@ -629,10 +629,7 @@ const FAKE_LIST_THEME: SelectListTheme = {
 /**
  * Run bare `/skills` with a ctx whose `ui.custom` resolves successive queued
  * values — one per picker open, since the toggle loop reopens after every
- * Enter — and whose `reload` is counted, so the toggle loop is drivable
- * end-to-end without a real TUI. The install/search/update source prompts now
- * mount centered through `ctx.ui.custom` too (a `runForm`), so an entered
- * source string is just another queued overlay in board-open order.
+ * Enter — so the loop is drivable end-to-end without a real TUI.
  */
 async function runSkillsPicker(
   h: Harness,

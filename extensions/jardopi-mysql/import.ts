@@ -82,12 +82,8 @@ function xmlField(block: string, key: string): string | undefined {
 }
 
 /**
- * Parse a MySQL Workbench `connections.xml`. Returns one entry per
- * `db.mgmt.Connection`; incomplete entries (missing name/host/user) are dropped
- * rather than half-imported. Never throws on malformed input — an unrecognised
- * file simply yields no connections.
- *
- * Passwords are always absent in Workbench XML, so none is read.
+ * Never throws on malformed input: an unrecognised file simply yields no
+ * connections. Passwords are always absent in Workbench XML, so none is read.
  */
 export function parseWorkbenchXml(xml: string): ImportedConnection[] {
   // Each connection is a sibling in a GRT list; the struct-name marker reliably
@@ -211,10 +207,8 @@ function jsonToKeyValues(value: unknown): Record<string, string> {
 }
 
 /**
- * Parse JDBC connection info pasted as `key=value` lines or JSON (one object or
- * an array of objects — an AWS secret). Throws only when text that looks like
- * JSON fails to parse; otherwise returns whatever valid connections it could
- * recover (a candidate with no username has no usable shape and is dropped).
+ * Throws only when text that looks like JSON fails to parse; otherwise
+ * returns whatever valid connections it could recover.
  */
 export function parseJdbcText(text: string): ImportedConnection[] {
   const trimmed = text.trim();
@@ -240,12 +234,7 @@ export function parseJdbcText(text: string): ImportedConnection[] {
 
 // --- keyDir resolution + merge ---------------------------------------------
 
-/**
- * Resolve an SSH key path against the configured key directory: keep the
- * original if it exists; otherwise, if `<keyDir>/<basename>` exists, use that;
- * otherwise keep the original unchanged. `exists` is injected so this stays a
- * pure function.
- */
+/** `exists` is injected so this stays a pure function. */
 export function resolveKeyFile(
   keyFile: string,
   keyDir: string | undefined,
@@ -298,10 +287,8 @@ function toConnection(
 }
 
 /**
- * Merge parsed connections into `config`, skipping any whose name already
- * exists (duplicates by name, including duplicates within the same import) and
- * any that fail validation. Pure: returns the new config plus a report; the
- * caller writes it and stores passwords separately.
+ * Pure: returns the new config plus a report; the caller writes it and
+ * stores passwords separately.
  */
 export function mergeImport(
   config: Config,

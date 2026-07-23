@@ -1,13 +1,8 @@
 /**
- * jardopi-plumber tests.
- *
- * The point of this tool is token savings: a huge nested source is ingested
- * once (never into context), and only the queried rows come back. The suite
- * proves exactly that — a large nested JSON reduces to a handful of rows whose
- * serialized size is a fraction of the raw — plus the query surface (projection,
- * WHERE, LIKE/IN/IS NULL, ORDER BY, LIMIT/OFFSET, GROUP BY aggregates), the CSV
- * path, the bounds, and that every malformed input returns a clean tool error
- * rather than throwing through.
+ * jardopi-plumber tests — the tool's point is token savings: a huge nested
+ * source is ingested once (never into context) and only the queried rows come
+ * back. The suite proves that reduction plus the query surface, the CSV path,
+ * the bounds, and clean tool errors on malformed input.
  */
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -91,7 +86,6 @@ describe("plumber: load + query nested JSON", () => {
       sql: "SELECT id WHERE active = true LIMIT 5",
     });
     const resultSize = text(res).length;
-    // The queried result is well under a twentieth of the raw source.
     expect(resultSize).toBeLessThan(blob.length / 20);
     expect(body(res)["matched"]).toBe(100); // 300/3 active, before LIMIT
     expect(body(res)["truncated"]).toBe(true); // 100 matched, only 5 returned
