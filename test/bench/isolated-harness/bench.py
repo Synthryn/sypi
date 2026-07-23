@@ -535,6 +535,18 @@ def main() -> int:
 
     Path("/work").mkdir(exist_ok=True)
     env = build_env(entry)
+
+    # Render any config files that carry ${ENV} placeholders (e.g. a secret that
+    # can't be baked into the image at build time). Done in-container where the
+    # env is present, before the CLI is spawned.
+    for rf in entry.get("renderFiles") or []:
+        try:
+            path = Path(rf)
+            path.write_text(expand(path.read_text()))
+            log(f"rendered {rf}")
+        except OSError as e:
+            log(f"WARNING: could not render {rf} ({e})")
+
     repo = clone_repo(tasks)
     proxy = start_proxy(entry, env)
 

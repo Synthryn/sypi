@@ -338,13 +338,11 @@
       "id": "kimi-code",
       "label": "Kimi Code (Moonshot)",
       "verified": false,
-      "_note": "PROVISIONAL and the likeliest holdout: install via code.kimi.com is confirmed, but a headless flag and OpenAI-compatible base_url routing to deepseek are UNCONFIRMED (Kimi targets Moonshot endpoints). Expect this one to need real fixing or to fall back to blocked.",
+      "_note": "routed via ~/.kimi/config.toml (type openai_legacy) per user-confirmed docs; the OpenRouter key is rendered into that file at runtime (Kimi reads creds only from the config file, not process.env). Headless `-p` is a guess; the doctor will confirm.",
       "install": ["CURL_INSTALL https://code.kimi.com/install.sh"],
-      "env": {
-        "OPENAI_API_KEY": "${OPENROUTER_API_KEY}",
-        "OPENAI_BASE_URL": "https://openrouter.ai/api/v1",
-        "OPENAI_MODEL": "deepseek/deepseek-v4-flash"
-      },
+      "env": {},
+      "renderFiles": ["/root/.kimi/config.toml"],
+      "providerFiles": ["config.toml"],
       "bin": "kimi",
       "interactive": ["kimi"],
       "headless": ["kimi", "-p", "{prompt}"],
