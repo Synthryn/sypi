@@ -47,7 +47,10 @@ blocked_reason() {
 
 mkdir -p results
 echo "== fetching live deepseek pricing from OpenRouter =="
-python3 fetch-pricing.py || echo "  (pricing fetch failed; cost columns will show '-')"
+if ! python3 fetch-pricing.py; then
+  echo "ABORT: could not fetch live pricing - refusing to spend credits on a report with no cost." >&2
+  exit 1
+fi
 
 echo "== building shared base =="
 docker build -f Dockerfile.base -t jardopi-bench-base:latest .
