@@ -4,14 +4,13 @@
     "fields": {
       "id": "dir name under harnesses/ and results/",
       "label": "human name in the report",
-      "verified": "true only after a real successful run confirmed install + ready-regex + usage parse. false = provisional, expect to calibrate.",
+      "verified": "true only after a real successful run confirmed install + usage parse. false = provisional, expect to calibrate.",
       "blocked": "if set, run-all skips this harness and prints the string. Use when the tool has no confirmed headless+OpenRouter path yet.",
       "install": "shell lines baked into the harness Dockerfile (FROM the shared base). Not timed (per spec: we measure app start, not install).",
       "env": "env vars exported before every invocation. Values may contain ${OPENROUTER_API_KEY}.",
       "providerFiles": "files copied from harnesses/<id>/ into the container home so the CLI routes to OpenRouter/deepseek.",
       "bin": "the binary a user types.",
-      "interactive": "argv that opens the TUI. Timed spawn->ready = the 'type <cli>, it opens' metric.",
-      "ready": "regex (python re, MULTILINE) proving the TUI booted and accepts input. PROVISIONAL until calibrated (bench.py --calibrate dumps raw paint to fix it).",
+      "interactive": "argv that opens the TUI. Timed spawn->CPU-idle = the 'type <cli>, it opens' metric (no regex; readiness = the app stops burning CPU and waits).",
       "headless": "argv for one non-interactive query. {prompt} is substituted. Used for TTFT/tok-s/tokens/cost/accuracy.",
       "stream": "true if headless streams token events (real TTFT). false = single blob (TTFT == full duration, noted).",
       "usage": "how to pull tokens/cost from headless output. mode: json|ndjson|regex."
@@ -27,7 +26,6 @@
       "env": {},
       "bin": "pi",
       "interactive": ["pi"],
-      "ready": "(?i)(esc to (interrupt|clear|exit|quit)|/help|type your (message|prompt)|for commands|send a message)",
       "headless": [
         "pi",
         "--print",
@@ -74,7 +72,6 @@
       "env": {},
       "bin": "pi",
       "interactive": ["pi"],
-      "ready": "(?i)(esc to (interrupt|clear|exit|quit)|/help|type your (message|prompt)|for commands|send a message)",
       "headless": [
         "pi",
         "--print",
@@ -115,10 +112,11 @@
       "verified": false,
       "install": ["npm install -g opencode-ai"],
       "providerFiles": ["opencode.json"],
-      "env": { "OPENROUTER_API_KEY": "${OPENROUTER_API_KEY}" },
+      "env": {
+        "OPENROUTER_API_KEY": "${OPENROUTER_API_KEY}"
+      },
       "bin": "opencode",
       "interactive": ["opencode"],
-      "ready": "(?i)(opencode|/help|ask|type|esc)",
       "headless": [
         "opencode",
         "run",
@@ -151,7 +149,6 @@
       },
       "bin": "claude",
       "interactive": ["claude"],
-      "ready": "(?i)(welcome|/help|try|esc to|claude)",
       "headless": ["claude", "-p", "{prompt}", "--output-format", "stream-json", "--verbose"],
       "stream": true,
       "usage": {
@@ -175,10 +172,11 @@
       "verified": false,
       "install": ["npm install -g @openai/codex"],
       "providerFiles": ["config.toml"],
-      "env": { "OPENROUTER_API_KEY": "${OPENROUTER_API_KEY}" },
+      "env": {
+        "OPENROUTER_API_KEY": "${OPENROUTER_API_KEY}"
+      },
       "bin": "codex",
       "interactive": ["codex"],
-      "ready": "(?i)(codex|/help|esc|send a message|type)",
       "headless": [
         "codex",
         "exec",
@@ -206,7 +204,9 @@
       "label": "aider",
       "verified": false,
       "install": ["/opt/pyenv/bin/pip install --no-cache-dir aider-chat"],
-      "env": { "OPENROUTER_API_KEY": "${OPENROUTER_API_KEY}" },
+      "env": {
+        "OPENROUTER_API_KEY": "${OPENROUTER_API_KEY}"
+      },
       "bin": "aider",
       "interactive": [
         "aider",
@@ -215,7 +215,6 @@
         "--no-auto-commits",
         "--yes-always"
       ],
-      "ready": ">|aider|tokens",
       "headless": [
         "aider",
         "--model",
@@ -248,10 +247,13 @@
       },
       "bin": "qwen",
       "interactive": ["qwen"],
-      "ready": "(?i)(qwen|/help|type your|esc|>)",
       "headless": ["qwen", "-p", "{prompt}"],
       "stream": false,
-      "usage": { "mode": "regex", "tokensRe": "([\\d,]+)\\s*tokens", "costRe": "\\$([\\d.]+)" }
+      "usage": {
+        "mode": "regex",
+        "tokensRe": "([\\d,]+)\\s*tokens",
+        "costRe": "\\$([\\d.]+)"
+      }
     },
     {
       "id": "goose",
@@ -267,10 +269,13 @@
       },
       "bin": "goose",
       "interactive": ["goose", "session"],
-      "ready": "(?i)(goose|>|type|context)",
       "headless": ["goose", "run", "-t", "{prompt}"],
       "stream": false,
-      "usage": { "mode": "regex", "tokensRe": "([\\d,]+)\\s*tokens", "costRe": "\\$([\\d.]+)" }
+      "usage": {
+        "mode": "regex",
+        "tokensRe": "([\\d,]+)\\s*tokens",
+        "costRe": "\\$([\\d.]+)"
+      }
     },
     {
       "id": "crush",
@@ -278,13 +283,18 @@
       "verified": false,
       "install": ["npm install -g @charmland/crush"],
       "providerFiles": ["crush.json"],
-      "env": { "OPENROUTER_API_KEY": "${OPENROUTER_API_KEY}" },
+      "env": {
+        "OPENROUTER_API_KEY": "${OPENROUTER_API_KEY}"
+      },
       "bin": "crush",
       "interactive": ["crush"],
-      "ready": "(?i)(crush|/help|esc|type|>)",
       "headless": ["crush", "run", "{prompt}"],
       "stream": false,
-      "usage": { "mode": "regex", "tokensRe": "([\\d,]+)\\s*tokens", "costRe": "\\$([\\d.]+)" }
+      "usage": {
+        "mode": "regex",
+        "tokensRe": "([\\d,]+)\\s*tokens",
+        "costRe": "\\$([\\d.]+)"
+      }
     },
     {
       "id": "kilo-code",
@@ -299,10 +309,13 @@
       },
       "bin": "kilo",
       "interactive": ["kilo"],
-      "ready": "(?i)(kilo|/help|esc|type|>)",
       "headless": ["kilo", "run", "--auto", "{prompt}"],
       "stream": false,
-      "usage": { "mode": "regex", "tokensRe": "([\\d,]+)\\s*tokens", "costRe": "\\$([\\d.]+)" }
+      "usage": {
+        "mode": "regex",
+        "tokensRe": "([\\d,]+)\\s*tokens",
+        "costRe": "\\$([\\d.]+)"
+      }
     },
     {
       "id": "oh-my-pi",
@@ -311,13 +324,18 @@
       "_note": "PROVISIONAL: can1357/oh-my-pi, a Pi fork. `omp -p` headless; OpenRouter via ~/.omp/agent/models.yml (openai-completions) + config.yml. Schema + output format unverified.",
       "install": ["npm install -g bun", "bun install -g @oh-my-pi/pi-coding-agent"],
       "providerFiles": ["models.yml", "config.yml"],
-      "env": { "OPENROUTER_API_KEY": "${OPENROUTER_API_KEY}" },
+      "env": {
+        "OPENROUTER_API_KEY": "${OPENROUTER_API_KEY}"
+      },
       "bin": "omp",
       "interactive": ["omp"],
-      "ready": "(?i)(omp|oh-my-pi|/help|esc|type|>)",
       "headless": ["omp", "-p", "{prompt}"],
       "stream": false,
-      "usage": { "mode": "regex", "tokensRe": "([\\d,]+)\\s*tokens", "costRe": "\\$([\\d.]+)" }
+      "usage": {
+        "mode": "regex",
+        "tokensRe": "([\\d,]+)\\s*tokens",
+        "costRe": "\\$([\\d.]+)"
+      }
     },
     {
       "id": "kimi-code",
@@ -332,10 +350,13 @@
       },
       "bin": "kimi",
       "interactive": ["kimi"],
-      "ready": "(?i)(kimi|/help|esc|type|>)",
       "headless": ["kimi", "-p", "{prompt}"],
       "stream": false,
-      "usage": { "mode": "regex", "tokensRe": "([\\d,]+)\\s*tokens", "costRe": "\\$([\\d.]+)" }
+      "usage": {
+        "mode": "regex",
+        "tokensRe": "([\\d,]+)\\s*tokens",
+        "costRe": "\\$([\\d.]+)"
+      }
     }
   ]
 }

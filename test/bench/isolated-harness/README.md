@@ -18,9 +18,13 @@ Per harness, over N cold runs (fresh `--rm` container each), every number is a
 median with p95 + stddev + sample size; an absent field is `-`, never a faked 0:
 
 - **App launch** - `coldMs`: spawn the interactive TUI in a real pty and time
-  until it is ready for input. The literal "type `claude`, wait for it to open"
-  number. Plus `warmMs` (second launch), TUI `rssMb` (memory right after it
-  opens), **disk (MB)** (image size), and **reliability** (ok task-runs / total).
+  until it is ready for input. Readiness is detected **harness-agnostically by
+  CPU going idle** - the app is "open and waiting" when it stops burning CPU
+  (boot work done). No per-harness banner regex (every TUI paints something
+  different, and a blinking cursor/redraw loop defeats byte matching but not
+  CPU). Also reported: **boot CPU (s)** (user+sys CPU to reach ready = what
+  `time <cli>` shows, throttle-independent), `warmMs` (second launch), TUI
+  `rssMb`, **disk (MB)** (image size), **reliability** (ok task-runs / total).
 - **Time to first token** - streamed first-content latency (real TTFT where the
   CLI streams; equal to total time where it only emits one blob, flagged).
 - **Total response time**, **output speed** (tok/s over the generation window).

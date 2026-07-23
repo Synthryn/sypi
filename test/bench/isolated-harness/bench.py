@@ -38,7 +38,9 @@ HERE = Path(__file__).resolve().parent
 OPEN_TIMEOUT_S = 60
 TASK_TIMEOUT_S = 180
 PROXY_TIMEOUT_S = 40
-SETTLE_S = 1.5  # quiet period after first output that counts as "TUI settled"
+POLL_S = 0.15  # open-probe poll interval
+IDLE_WINDOW_S = 0.8  # CPU must stay idle this long to count as "booted + waiting"
+IDLE_CPU_FRAC = 0.05  # < 5% of one core = idle (a blinking cursor is ~0)
 
 
 def log(msg: str) -> None:
@@ -144,59 +146,65 @@ def rss_mb(pid: int) -> float | None:
 
 def time_open(entry: dict, env: dict, cwd: Path):
     """
-    Spawn the interactive TUI and time spawn -> ready, two ways:
-      - "regex": the `ready` pattern matched (precise, trustworthy).
-      - "settle": the pattern never matched but output went quiet for SETTLE_S
-        after producing something (approx; the ready-regex is wrong/incomplete).
-    The settle fallback means an imperfect `ready` regex degrades to an
-    approximate number instead of a null - important with 12 provisional TUIs.
-    Returns (open_ms, rss_mb, method).
+    Spawn the interactive TUI and time spawn -> ready with ONE signal used
+    IDENTICALLY for every harness (fairness: same ruler for all): CPU going idle.
+    An app is "open and waiting for input" when it stops burning CPU (boot work
+    done, sitting at the prompt). No regex, no banner, no per-harness pattern -
+    every TUI paints something different, but they all stop working once they
+    wait on you.
+
+    CPU-idle (not stream-silence) is the uniform signal precisely because it is
+    the only one that works for ALL of them: a byte-silence "finished drawing"
+    heuristic hangs on any animated TUI (a blinking cursor or redraw loop keeps
+    emitting bytes but ~no CPU - observed: pi in a fresh container spams cursor
+    escapes forever). Using silence for the quiet ones and CPU for the animated
+    ones would measure different harnesses with different rulers - unfair. So
+    CPU-idle for everyone. It also matches `time <cli>` (user+sys boot work).
+
+    Method: sample process-tree CPU each POLL_S; once it has been busy and then
+    stays under IDLE_CPU_FRAC of a core for IDLE_WINDOW_S, ready = the moment it
+    went idle. Returns (open_ms, rss_mb, cpu_s, method="cpu-idle"). open_ms is
+    None only if it never settled within the timeout (stuck) - an honest null.
     """
     argv = [expand(a) for a in entry["interactive"]]
-    ready_re = re.compile(entry.get("ready", r"\S"), re.MULTILINE | re.IGNORECASE)
     log(f"open probe: {' '.join(argv)}")
     t0 = time.monotonic()
     child = pexpect.spawn(
         argv[0], argv[1:], cwd=str(cwd), env=env, encoding="utf-8",
         dimensions=(40, 120), timeout=OPEN_TIMEOUT_S,
     )
-    open_ms = None
-    rss = None
-    cpu = None
-    method = None
-    buf = ""
-    last_change = t0
+    open_ms = rss = cpu = method = None
+    busy_seen = False
+    idle_since = None
+    prev_cpu = cpu_s(child.pid) or 0.0
+    prev_t = t0
     try:
         while time.monotonic() - t0 < OPEN_TIMEOUT_S:
+            # Drain the pty so the child never blocks on a full buffer; the
+            # bytes are ignored - only CPU decides readiness, the same for all.
             try:
-                chunk = child.read_nonblocking(size=4096, timeout=0.3)
+                child.read_nonblocking(size=4096, timeout=POLL_S)
             except pexpect.TIMEOUT:
-                chunk = ""
+                pass
             except pexpect.EOF:
                 break
             now = time.monotonic()
-            if chunk:
-                buf += chunk
-                last_change = now
-                if ready_re.search(buf):
-                    open_ms = round((now - t0) * 1000)
-                    rss = rss_mb(child.pid)
-                    cpu = cpu_s(child.pid)
-                    method = "regex"
-                    log(f"  ready (regex) in {open_ms}ms, cpu {cpu}s, rss {rss}MB")
-                    break
-            elif buf.strip() and (now - last_change) >= SETTLE_S:
-                # Output produced then quiet: treat the moment it went quiet as
-                # ready. rss/cpu sampled now (child still up).
-                open_ms = round((last_change - t0) * 1000)
-                rss = rss_mb(child.pid)
-                cpu = cpu_s(child.pid)
-                method = "settle"
-                log(f"  ready (settle, regex missed) ~{open_ms}ms, cpu {cpu}s, rss {rss}MB")
-                break
+            cur = cpu_s(child.pid)
+            if cur is not None and now > prev_t:
+                rate = (cur - prev_cpu) / (now - prev_t)
+                prev_cpu, prev_t = cur, now
+                if rate > IDLE_CPU_FRAC:
+                    busy_seen, idle_since = True, None
+                elif busy_seen:
+                    if idle_since is None:
+                        idle_since = now
+                    elif now - idle_since >= IDLE_WINDOW_S:
+                        open_ms = round((idle_since - t0) * 1000)  # when it went idle
+                        rss, cpu, method = rss_mb(child.pid), cur, "cpu-idle"
+                        log(f"  ready (cpu-idle) ~{open_ms}ms, cpu {cpu}s, rss {rss}MB")
+                        break
         if open_ms is None:
-            tail = buf[-400:].replace("\n", " ")
-            log(f"  never ready within {OPEN_TIMEOUT_S}s; tail: {tail!r}")
+            log(f"  never settled within {OPEN_TIMEOUT_S}s (still busy or never booted)")
     finally:
         try:
             child.terminate(force=True)

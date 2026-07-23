@@ -102,11 +102,12 @@ def main():
 
     # ---- launch weight -----------------------------------------------------
     lines.append("\n## App launch (type the CLI, it opens)\n")
-    lines.append("The `boot CPU (s)` column is user+sys CPU to reach ready "
-                 "(what `time <cli>` shows) - throttle-independent, unlike the wall-clock "
-                 "`cold open` which inflates under the --cpus cap.\n")
-    lines.append("| harness | verified | cold open (ms) | boot CPU (s) | open by | warm open (ms) | TUI RSS (MB) | disk (MB) | reliability |")
-    lines.append("|---|---|---|---|---|---|---|---|---|")
+    lines.append("Readiness uses ONE signal for every harness (fair, same ruler): CPU going idle "
+                 "(the app stops working and waits) - no per-harness banner/regex. `boot CPU (s)` "
+                 "is user+sys CPU to reach ready (what `time <cli>` shows), throttle-independent, "
+                 "unlike wall-clock `cold open` which inflates under the --cpus cap.\n")
+    lines.append("| harness | verified | cold open (ms) | boot CPU (s) | warm open (ms) | TUI RSS (MB) | disk (MB) | reliability |")
+    lines.append("|---|---|---|---|---|---|---|---|")
     harness_dirs = sorted([d for d in RESULTS.iterdir() if d.is_dir()]) if RESULTS.exists() else []
     per_harness = {}
     for d in harness_dirs:
@@ -130,18 +131,10 @@ def main():
                     disk = str(round(b / (1024 * 1024)))
             except json.JSONDecodeError:
                 pass
-        # how the cold-open time was determined: regex-precise vs settle-approx
-        methods = [r["open"].get("method") for r in runs if r["open"].get("method")]
-        if not methods:
-            om = "-"
-        elif len(set(methods)) == 1:
-            om = methods[0]
-        else:
-            om = "mixed"
         # reliability: task-invocations that exited ok, across all runs
         oks = [t["ok"] for r in runs for t in r["tasks"]]
         rel = f"{sum(1 for o in oks if o)}/{len(oks)}" if oks else "-"
-        lines.append(f"| {label} | {verified} | {cell(cold)} | {cell(boot_cpu)} | {om} | {cell(warm)} | {cell(rss)} | {disk} | {rel} |")
+        lines.append(f"| {label} | {verified} | {cell(cold)} | {cell(boot_cpu)} | {cell(warm)} | {cell(rss)} | {disk} | {rel} |")
 
     # ---- per-task query metrics -------------------------------------------
     task_ids = []
