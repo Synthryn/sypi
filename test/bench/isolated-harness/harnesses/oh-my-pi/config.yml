@@ -1,3 +1,4 @@
-# PROVISIONAL omp config.yml - point every role at deepseek via the openrouter
-# provider defined in models.yml. Verify role keys against oh-my-pi docs.
-model: openrouter/deepseek/deepseek-v4-flash
+# omp config.yml - preconfigure the default model so the first-run picker/wizard
+# is skipped (per omp docs: modelRoles.default sets it without the picker).
+modelRoles:
+  default: openrouter/deepseek/deepseek-v4-flash

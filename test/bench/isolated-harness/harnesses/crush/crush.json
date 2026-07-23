@@ -1,19 +1,13 @@
 {
   "$schema": "https://charm.land/crush.json",
-  "_note": "PROVISIONAL: verify provider schema against the installed crush version.",
+  "models": {
+    "large": { "model": "deepseek/deepseek-v4-flash", "provider": "openrouter" },
+    "small": { "model": "deepseek/deepseek-v4-flash", "provider": "openrouter" }
+  },
   "providers": {
     "openrouter": {
-      "type": "openai-compat",
-      "base_url": "https://openrouter.ai/api/v1",
-      "api_key": "$OPENROUTER_API_KEY",
-      "models": [
-        {
-          "id": "deepseek/deepseek-v4-flash",
-          "name": "DeepSeek v4 Flash",
-          "context_window": 200000,
-          "default_max_tokens": 8000
-        }
-      ]
+      "type": "openrouter",
+      "api_key": "$OPENROUTER_API_KEY"
     }
   }
 }

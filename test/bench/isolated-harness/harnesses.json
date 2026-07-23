@@ -302,11 +302,8 @@
       "verified": false,
       "_note": "PROVISIONAL: kilo has a standalone CLI (`kilo run --auto`, headless); npm package name + OpenRouter routing env unverified - calibrate.",
       "install": ["npm install -g @kilocode/cli"],
-      "env": {
-        "OPENROUTER_API_KEY": "${OPENROUTER_API_KEY}",
-        "KILOCODE_PROVIDER": "openrouter",
-        "KILOCODE_MODEL": "deepseek/deepseek-v4-flash"
-      },
+      "env": { "OPENROUTER_API_KEY": "${OPENROUTER_API_KEY}" },
+      "providerFiles": ["kilo.json"],
       "bin": "kilo",
       "interactive": ["kilo"],
       "headless": ["kilo", "run", "--auto", "{prompt}"],

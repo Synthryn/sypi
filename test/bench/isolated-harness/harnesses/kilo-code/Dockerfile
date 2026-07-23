@@ -5,5 +5,6 @@
 FROM jardopi-bench-base:latest
 
 RUN npm install -g @kilocode/cli
+COPY harnesses/kilo-code/kilo.json /root/.config/kilo/kilo.json
 
 ENV HARNESS_ID=kilo-code

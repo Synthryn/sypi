@@ -1,10 +1,11 @@
-# PROVISIONAL omp models.yml - verify keys against oh-my-pi docs on first run.
-# Defines OpenRouter as an openai-completions provider serving deepseek.
+# omp models.yml - OpenRouter as an openai-completions provider serving deepseek.
 providers:
   openrouter:
-    api: openai-completions
     baseUrl: https://openrouter.ai/api/v1
-    apiKeyEnv: OPENROUTER_API_KEY
+    api: openai-completions
+    apiKey: ${OPENROUTER_API_KEY}
     models:
       - id: deepseek/deepseek-v4-flash
         name: DeepSeek v4 Flash
+        contextWindow: 1048576
+        maxTokens: 8000
