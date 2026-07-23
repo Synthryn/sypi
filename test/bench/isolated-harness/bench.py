@@ -39,21 +39,15 @@ OPEN_TIMEOUT_S = 60
 TASK_TIMEOUT_S = 180
 PROXY_TIMEOUT_S = 40
 POLL_S = 0.15  # open-probe poll interval
-IDLE_WINDOW_S = 0.8  # main proc must stay off-CPU (blocked) this long = "booted + waiting"
+IDLE_WINDOW_S = 0.8  # must stay idle this long to count as "booted + waiting"
+TREE_CPU_THRESH = 0.35  # tree CPU rate (cores) above this = the app is doing boot work
 DOCTOR_OPEN_TIMEOUT_S = 25  # shorter cap for the preflight probe
 DOCTOR_TASK_TIMEOUT_S = 90
 
 
 def on_cpu(wchan: str) -> bool:
-    """
-    True when the process is executing on a CPU (kernel wchan '0'/empty), False
-    when blocked in a syscall (wchan is a symbol like 'ep_poll'). The universal,
-    harness-agnostic boot signal: every TUI in the roster settles blocked in
-    ep_poll (epoll_wait) once it is open and waiting for input - confirmed by the
-    doctor across all 12. Ready = the main proc has been off-CPU (blocked) for a
-    sustained window. This ignores CPU% (background timers, blinking cursors) and
-    is unfooled by cosmetic output - it's the same measurement for all harnesses.
-    """
+    """True when the process is executing on a CPU (kernel wchan '0'/empty),
+    False when blocked in a syscall (wchan is a symbol like 'ep_poll')."""
     return wchan in ("0", "", "?")
 
 
@@ -198,23 +192,21 @@ def rss_mb(pid: int) -> float | None:
 
 def time_open(entry: dict, env: dict, cwd: Path):
     """
-    Spawn the interactive TUI and time spawn -> ready with ONE signal used
-    IDENTICALLY for every harness (fairness: same ruler for all): the main
-    process going off-CPU. An app is "open and waiting for input" when it stops
-    executing and blocks in a syscall (epoll_wait) at the prompt. No regex, no
-    banner - every TUI paints differently, but the doctor confirmed all 12 settle
-    blocked in ep_poll.
+    Spawn the interactive TUI and time spawn -> ready. No regex, no banner - every
+    TUI paints differently. Instead, detect when the app STOPS DOING BOOT WORK,
+    with two architectures handled by ONE rule (validated against a real 12-
+    harness doctor run):
 
-    off-CPU (not CPU%, not stream-silence) is the uniform signal because it's the
-    only one that works for ALL of them: byte-silence hangs on animated TUIs
-    (cursor/redraw loops keep emitting bytes), and a CPU-percent threshold is
-    fooled by background timers AND by measurement noise (a vanishing child makes
-    a tree-CPU-sum go negative). Reading the main proc's kernel wchan is clean:
-    '0' = on-CPU, a symbol = blocked.
+      - If the MAIN proc participates in boot (it is seen on-CPU at some point,
+        e.g. node/python TUIs), ready = the main proc then stays off-CPU (blocked
+        in a syscall) for IDLE_WINDOW_S. This catches apps whose worker/timer
+        keeps burning CPU while the main proc waits at the prompt (opencode).
+      - If the main proc NEVER goes on-CPU (a pure supervisor that hands boot to a
+        worker child - Go/Rust CLIs like codex/qwen/kilo/crush), ready = the whole
+        process TREE's CPU rate falls under TREE_CPU_THRESH for IDLE_WINDOW_S.
 
-    Method: sample the main proc's wchan each POLL_S; once it has been on-CPU and
-    then stays off-CPU (blocked) for IDLE_WINDOW_S, ready = the moment it went
-    off-CPU. Returns (open_ms, rss_mb, cpu_s, method="idle"). open_ms is None only
+    Tree CPU deltas are clamped to >=0 so a vanishing child (negative delta) never
+    reads as work. Returns (open_ms, rss_mb, cpu_s, method). open_ms is None only
     if it never settled within the timeout (genuinely stuck) - an honest null.
     """
     argv = [expand(a) for a in entry["interactive"]]
@@ -225,12 +217,14 @@ def time_open(entry: dict, env: dict, cwd: Path):
         dimensions=(40, 120), timeout=OPEN_TIMEOUT_S,
     )
     open_ms = rss = cpu = method = None
-    busy_seen = False
-    last_on_cpu = t0
+    main_busy = tree_busy = False
+    last_main_on = last_tree_busy = t0
+    prev_tree = cpu_s(child.pid) or 0.0
+    prev_t = t0
     try:
         while time.monotonic() - t0 < OPEN_TIMEOUT_S:
-            # Drain the pty so the child never blocks on a full buffer; the
-            # bytes are ignored - only the wchan decides readiness, same for all.
+            # Drain the pty so the child never blocks on a full buffer; bytes are
+            # ignored - CPU/wchan decide readiness, the same way for every harness.
             try:
                 child.read_nonblocking(size=4096, timeout=POLL_S)
             except pexpect.TIMEOUT:
@@ -238,12 +232,23 @@ def time_open(entry: dict, env: dict, cwd: Path):
             except pexpect.EOF:
                 break
             now = time.monotonic()
+            cur = cpu_s(child.pid)
+            rate = max(0.0, (cur - prev_tree) / (now - prev_t)) if (cur is not None and now > prev_t) else 0.0
+            if cur is not None:
+                prev_tree = cur
+            prev_t = now
             if on_cpu(read_wchan(child.pid)):
-                busy_seen, last_on_cpu = True, now
-            elif busy_seen and (now - last_on_cpu) >= IDLE_WINDOW_S:
-                open_ms = round((last_on_cpu - t0) * 1000)  # when it last stopped executing
-                rss, cpu, method = rss_mb(child.pid), cpu_s(child.pid), "idle"
-                log(f"  ready (off-cpu) ~{open_ms}ms, cpu {cpu}s, rss {rss}MB")
+                main_busy, last_main_on = True, now
+            if rate > TREE_CPU_THRESH:
+                tree_busy, last_tree_busy = True, now
+
+            if main_busy and (now - last_main_on) >= IDLE_WINDOW_S:
+                open_ms, method = round((last_main_on - t0) * 1000), "main-idle"
+            elif (not main_busy) and tree_busy and (now - last_tree_busy) >= IDLE_WINDOW_S:
+                open_ms, method = round((last_tree_busy - t0) * 1000), "tree-idle"
+            if open_ms is not None:
+                rss, cpu = rss_mb(child.pid), cpu_s(child.pid)
+                log(f"  ready ({method}) ~{open_ms}ms, cpu {cpu}s, rss {rss}MB")
                 break
         if open_ms is None:
             log(f"  never settled within {OPEN_TIMEOUT_S}s (still busy or never booted)")
@@ -275,8 +280,8 @@ def doctor_open(entry: dict, env: dict, cwd: Path) -> dict:
     prev_total = sum(p["cpu"] for p in tree_snapshot(child.pid)) or 0.0
     prev_t = t0
     open_ms = None
-    busy_seen = False
-    last_on_cpu = t0
+    main_busy = tree_busy = False
+    last_main_on = last_tree_busy = t0
     try:
         while time.monotonic() - t0 < DOCTOR_OPEN_TIMEOUT_S:
             try:
@@ -290,7 +295,7 @@ def doctor_open(entry: dict, env: dict, cwd: Path) -> dict:
                 buf += got
             snap = tree_snapshot(child.pid)
             total = sum(p["cpu"] for p in snap)
-            rate = (total - prev_total) / (now - prev_t) if now > prev_t else 0.0
+            rate = max(0.0, (total - prev_total) / (now - prev_t)) if now > prev_t else 0.0
             prev_total, prev_t = total, now
             main_wchan = read_wchan(child.pid)
             trace.append({
@@ -302,11 +307,17 @@ def doctor_open(entry: dict, env: dict, cwd: Path) -> dict:
                 "states": [p["status"] for p in snap],
                 "wchans": [p["wchan"] for p in snap],
             })
-            # Ready = the main proc has been off-CPU (blocked) for IDLE_WINDOW_S.
+            # Same combined rule as time_open: main-off-cpu (if main ever ran),
+            # else whole-tree CPU calm (pure-supervisor main).
             if on_cpu(main_wchan):
-                busy_seen, last_on_cpu = True, now
-            elif busy_seen and (now - last_on_cpu) >= IDLE_WINDOW_S and open_ms is None:
-                open_ms = round((last_on_cpu - t0) * 1000)
+                main_busy, last_main_on = True, now
+            if rate > TREE_CPU_THRESH:
+                tree_busy, last_tree_busy = True, now
+            if open_ms is None:
+                if main_busy and (now - last_main_on) >= IDLE_WINDOW_S:
+                    open_ms = round((last_main_on - t0) * 1000)
+                elif (not main_busy) and tree_busy and (now - last_tree_busy) >= IDLE_WINDOW_S:
+                    open_ms = round((last_tree_busy - t0) * 1000)
             # Stop ~2s after ready; else run the full window for diagnostics.
             if open_ms is not None and (now - t0) * 1000 > open_ms + 2000:
                 break
@@ -377,24 +388,29 @@ def parse_usage(entry: dict, raw_lines: list, line_ts: list, start: float):
                 break
 
     if mode in ("ndjson", "json"):
-        objs = []
+        # Keep each object paired with its RAW line: the `event` selector is
+        # matched against the raw text, not json.dumps(obj) (which re-adds a
+        # space after every colon, so an event like '"type":"result"' would
+        # never match the compact stream).
+        pairs = []
         if mode == "json":
+            joined = "".join(raw_lines)
             try:
-                objs = [json.loads("".join(raw_lines))]
+                pairs = [(joined, json.loads(joined))]
             except json.JSONDecodeError:
-                objs = []
+                pairs = []
         else:
             for raw in raw_lines:
                 s = raw.strip()
                 if not s:
                     continue
                 try:
-                    objs.append(json.loads(s))
+                    pairs.append((s, json.loads(s)))
                 except json.JSONDecodeError:
                     continue
         event = usage.get("event")
-        for obj in objs:
-            if event and event not in json.dumps(obj):
+        for raw, obj in pairs:
+            if event and event not in raw:
                 continue
             for field, spec in (("tokens", "tokenPaths"), ("inputTokens", "inputTokenPaths"),
                                 ("outputTokens", "outputTokenPaths"),

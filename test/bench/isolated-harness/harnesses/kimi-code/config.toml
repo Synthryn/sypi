@@ -1,14 +1,13 @@
 # ~/.kimi/config.toml - route Kimi CLI to deepseek via OpenRouter.
-# type = "openai": per Kimi docs, third-party REASONING models (DeepSeek, Qwen)
-# work out of the box under this type - the CLI handles the reasoning_content
-# field + reasoning_effort automatically (openai_legacy is for the Kimi model).
-# base_url overrides to OpenRouter; ${OPENROUTER_API_KEY} is substituted at
-# runtime by bench.py (renderFiles) since Kimi reads creds only from this file.
+# type MUST be "openai_legacy": the LEGACY kimi-cli installed here rejects
+# "openai" (a kimi-code-only type) with a pydantic literal_error. base_url incl
+# /api/v1; ${OPENROUTER_API_KEY} is substituted at runtime by bench.py
+# (renderFiles) since Kimi reads creds only from this file, never process.env.
 default_model = "deepseek_via_openrouter"
 default_thinking = false
 
 [providers.openrouter]
-type = "openai"
+type = "openai_legacy"
 base_url = "https://openrouter.ai/api/v1"
 api_key = "${OPENROUTER_API_KEY}"
 

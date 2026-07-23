@@ -187,15 +187,12 @@
       "stream": true,
       "usage": {
         "mode": "ndjson",
-        "firstTokenMatch": "agent_message_delta|\"type\":\"item.delta\"",
-        "event": "token_count",
-        "tokenPaths": [
-          "info.total_token_usage.input_tokens",
-          "info.total_token_usage.output_tokens"
-        ],
-        "inputTokenPaths": ["info.total_token_usage.input_tokens"],
-        "outputTokenPaths": ["info.total_token_usage.output_tokens"],
-        "cachedTokenPaths": ["info.total_token_usage.cached_input_tokens"],
+        "firstTokenMatch": "agent_message|item.completed",
+        "event": "\"type\":\"turn.completed\"",
+        "tokenPaths": ["usage.input_tokens", "usage.output_tokens"],
+        "inputTokenPaths": ["usage.input_tokens"],
+        "outputTokenPaths": ["usage.output_tokens"],
+        "cachedTokenPaths": ["usage.cached_input_tokens"],
         "costPath": null
       }
     },
@@ -321,6 +318,7 @@
       "_note": "PROVISIONAL: can1357/oh-my-pi, a Pi fork. `omp -p` headless; OpenRouter via ~/.omp/agent/models.yml (openai-completions) + config.yml. Schema + output format unverified.",
       "install": ["npm install -g bun", "bun install -g @oh-my-pi/pi-coding-agent"],
       "providerFiles": ["models.yml", "config.yml"],
+      "renderFiles": ["/root/.omp/agent/models.yml"],
       "env": {
         "OPENROUTER_API_KEY": "${OPENROUTER_API_KEY}"
       },
