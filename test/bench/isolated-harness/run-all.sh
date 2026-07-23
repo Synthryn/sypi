@@ -65,9 +65,19 @@ for id in "${ALL[@]}"; do
   # this dir. jardopi installs from git:github.com/jardo5/jardopi; if the repo
   # is private, $GH_TOKEN is forwarded as a BuildKit secret (never a layer).
   SECRET_ARG=""
-  if [ "$id" = "jardopi" ] && [ -n "${GH_TOKEN:-}" ]; then
-    export DOCKER_BUILDKIT=1
-    SECRET_ARG="--secret id=gh_token,env=GH_TOKEN"
+  if [ "$id" = "jardopi" ]; then
+    # Reuse an existing `gh` login if GH_TOKEN wasn't passed explicitly, so
+    # cloning the (private) repo just works on a machine already logged in.
+    if [ -z "${GH_TOKEN:-}" ] && command -v gh >/dev/null 2>&1; then
+      GH_TOKEN="$(gh auth token 2>/dev/null || true)"
+      export GH_TOKEN
+    fi
+    if [ -n "${GH_TOKEN:-}" ]; then
+      export DOCKER_BUILDKIT=1
+      SECRET_ARG="--secret id=gh_token,env=GH_TOKEN"
+    else
+      echo "  (no GH_TOKEN and no gh login; jardopi clone may fail if the repo is private)"
+    fi
   fi
   # Non-fatal: a provisional harness with a wrong package name fails to build;
   # skip it and keep the suite going rather than aborting every other harness.

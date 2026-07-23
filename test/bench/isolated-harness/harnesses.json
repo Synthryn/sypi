@@ -44,7 +44,7 @@
       "stream": true,
       "usage": {
         "mode": "ndjson",
-        "firstTokenMatch": "message_delta|turn_delta|\"text\"",
+        "firstTokenMatch": "(thinking|text|content)_(start|delta)",
         "event": "turn_end",
         "tokenPaths": [
           "message.usage.input",
@@ -91,7 +91,7 @@
       "stream": true,
       "usage": {
         "mode": "ndjson",
-        "firstTokenMatch": "message_delta|turn_delta|\"text\"",
+        "firstTokenMatch": "(thinking|text|content)_(start|delta)",
         "event": "turn_end",
         "tokenPaths": [
           "message.usage.input",
