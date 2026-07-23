@@ -41,49 +41,41 @@ const SEARCH_MAX_LIMIT = 50;
 const SEARCH_DEFAULT_CONTEXT = 2;
 const SEARCH_MAX_CONTEXT = 5;
 
-const RETRIEVE_PARAMS = Type.Object({
-  op: Type.Literal("retrieve", {
-    description: "Fetch the full, un-condensed original of a shortened tool result.",
-  }),
+// A single flat object with an `op` discriminant, NOT a Type.Union of one
+// object per op: some providers (DeepSeek/OpenRouter's function-calling
+// validator, unlike Anthropic's) reject a tool schema whose root isn't
+// `type: "object"`, which is exactly what Type.Union produces at the top level.
+const UNFOLD_PARAMS = Type.Object({
+  op: Type.Union(
+    [Type.Literal("retrieve"), Type.Literal("search"), Type.Literal("get"), Type.Literal("export")],
+    {
+      description:
+        "retrieve: full un-condensed original · search: full-text search the indexed original · " +
+        "get: a specific line range of the indexed original · " +
+        "export: write the full original to a file for offline grep",
+    },
+  ),
   id: Type.String({ description: 'The stub id from a "[jardopi: …]" condensation marker.' }),
-});
-const SEARCH_PARAMS = Type.Object({
-  op: Type.Literal("search", {
-    description:
-      "Full-text search the indexed original; returns snippet-first matches with neighbor context.",
-  }),
-  id: Type.String({ description: "The stub id." }),
-  query: Type.String({ description: "Search terms, matched over the indexed lines." }),
+  query: Type.Optional(
+    Type.String({ description: "op:search — search terms, matched over the indexed lines." }),
+  ),
   limit: Type.Optional(
     Type.Integer({
       minimum: 1,
       maximum: SEARCH_MAX_LIMIT,
-      description: "Max matches (default 10).",
+      description: "op:search — max matches (default 10).",
     }),
   ),
   context: Type.Optional(
     Type.Integer({
       minimum: 0,
       maximum: SEARCH_MAX_CONTEXT,
-      description: "Neighbor lines shown around each match (default 2).",
+      description: "op:search — neighbor lines shown around each match (default 2).",
     }),
   ),
+  from: Type.Optional(Type.Integer({ minimum: 1, description: "op:get — first line, 1-based." })),
+  to: Type.Optional(Type.Integer({ minimum: 1, description: "op:get — last line, inclusive." })),
 });
-const GET_PARAMS = Type.Object({
-  op: Type.Literal("get", {
-    description: "Fetch a specific line range of the indexed original.",
-  }),
-  id: Type.String({ description: "The stub id." }),
-  from: Type.Integer({ minimum: 1, description: "First line, 1-based." }),
-  to: Type.Integer({ minimum: 1, description: "Last line, inclusive." }),
-});
-const EXPORT_PARAMS = Type.Object({
-  op: Type.Literal("export", {
-    description: "Write the full original to a file for offline grep; returns the path.",
-  }),
-  id: Type.String({ description: "The stub id." }),
-});
-const UNFOLD_PARAMS = Type.Union([RETRIEVE_PARAMS, SEARCH_PARAMS, GET_PARAMS, EXPORT_PARAMS]);
 
 function textResult(text: string, isError = false) {
   return { content: [{ type: "text" as const, text }], details: undefined, isError };
@@ -136,6 +128,7 @@ export default function (pi: ExtensionAPI): void {
           return textResult(original);
         }
         case "search": {
+          if (params.query === undefined) return textResult('op:"search" requires query', true);
           const query = params.query.trim();
           if (query === "") return textResult("search query is empty", true);
           const limit = Math.min(params.limit ?? SEARCH_DEFAULT_LIMIT, SEARCH_MAX_LIMIT);
@@ -143,6 +136,9 @@ export default function (pi: ExtensionAPI): void {
           return runSearch(params.id, query, limit, context);
         }
         case "get": {
+          if (params.from === undefined || params.to === undefined) {
+            return textResult('op:"get" requires from and to', true);
+          }
           const slice = sliceLines(params.id, params.from, params.to);
           if (slice === undefined) {
             return textResult(`no stashed original found for id "${params.id}"`, true);
