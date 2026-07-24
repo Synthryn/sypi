@@ -6,16 +6,15 @@
  * rewrites the result text. `condense` threads the text through the registered
  * transforms in order (each sees the output of the previous) and reports
  * whether anything changed and whether any step was lossy. It performs NO I/O:
- * the hook owns stashing the original + appending the unfold marker, so every
+ * the hook owns spilling the original + appending the truncation note, so every
  * transform stays a deterministic, unit-testable string function.
  */
 import { ansiStrip } from "./ansi.ts";
 import { mcpTrim, mysqlCondense, swaggerCondense, webCondense } from "./condensers.ts";
 import { emptySentinel, oversizedDump, searchCondense } from "./hygiene.ts";
 import { readCache } from "./readcache.ts";
-import { fileSkeleton } from "./skeleton.ts";
+import { hasTruncationNote } from "./spill.ts";
 import { estimateTokens } from "./tokenizer.ts";
-import { hasUnfoldMarker } from "./unfold.ts";
 
 export interface TransformState {
   readonly toolName: string;
@@ -25,17 +24,17 @@ export interface TransformState {
   readonly tokens: number;
   /**
    * The originating tool call's input (e.g. `read`'s `{ path }`). Carried so a
-   * transform can key on it: file-skeleton and read-cache need the path.
-   * Frozen at pass start; a transform must not mutate it.
+   * transform can key on it: read-cache needs the path. Frozen at pass start;
+   * a transform must not mutate it.
    */
   readonly input: Readonly<Record<string, unknown>>;
 }
 
 export interface TransformResult {
   readonly text: string;
-  /** True when detail was discarded; the hook then stashes the original. */
+  /** True when detail was discarded; the hook then appends a truncation note. */
   readonly lossy?: boolean;
-  /** Short human note surfaced in the unfold marker (e.g. "820 lines elided"). */
+  /** Short human note surfaced in the truncation note (e.g. "820 lines elided"). */
   readonly note?: string;
 }
 
@@ -56,7 +55,7 @@ export interface CondenseInput {
 export interface CondenseOutcome {
   readonly text: string;
   readonly changed: boolean;
-  /** True if any applied transform was lossy; the hook must stash to reverse it. */
+  /** True if any applied transform was lossy; the hook then notes the truncation. */
   readonly lossy: boolean;
   /** Notes from the lossy transforms, in application order. */
   readonly notes: readonly string[];
@@ -66,18 +65,17 @@ export interface CondenseOutcome {
  * The default transform order. ANSI/noise scrub runs first so downstream
  * line-counting sees clean text; the empty-output sentinel next.
  *
- * The read-specific pair runs before the generic fallbacks: `readCache` collapses
- * an unchanged re-read to a tiny stub (so a repeat `read` never re-skeletonizes),
- * then `fileSkeleton` outlines a large first read. The tool-specific condensers
- * (grep, then MCP / mysql / swagger / web) each fire on their own tool and shape,
- * so `oversizedDump` (the blunt head+tail catch-all) only sees what nothing
- * more precise claimed.
+ * `readCache` collapses an unchanged re-read to a tiny stub; a first (or changed)
+ * read passes through whole, because Pi's native ranged read already caps and
+ * windows file content, so nothing here condenses a `read`. The tool-specific
+ * condensers (grep, then MCP / mysql / swagger / web) each fire on their own tool
+ * and shape, so `oversizedDump` (the blunt head+tail catch-all) only sees what
+ * nothing more precise claimed.
  */
 export const DEFAULT_TRANSFORMS: readonly Transform[] = [
   ansiStrip,
   emptySentinel,
   readCache,
-  fileSkeleton,
   searchCondense,
   mcpTrim,
   mysqlCondense,
@@ -95,10 +93,10 @@ export function condense(
   input: CondenseInput,
   transforms: readonly Transform[] = DEFAULT_TRANSFORMS,
 ): CondenseOutcome {
-  // A result already bearing an unfold marker was condensed on a prior pass;
-  // re-condensing would stash a duplicate original and overwrite the marker's id.
-  // Leave a marked block exactly as-is: the pass is idempotent.
-  if (hasUnfoldMarker(input.text)) {
+  // A result already bearing a truncation note was condensed on a prior pass;
+  // re-condensing would truncate a truncation and restate stats against the
+  // wrong original. Leave a noted block exactly as-is: the pass is idempotent.
+  if (hasTruncationNote(input.text)) {
     return { text: input.text, changed: false, lossy: false, notes: [] };
   }
   let text = input.text;

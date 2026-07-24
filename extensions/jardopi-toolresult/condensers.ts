@@ -9,7 +9,7 @@
  * its oversized leaves/arrays, so broadening the exact-name rules to MCP names
  * would only double-handle what is already condensed. A design boundary, not a gap.
  *
- * All rules are pure string→string (the hook owns stashing), and each declines
+ * All rules are pure string→string (the hook owns the truncation note), and each declines
  * (returns undefined) unless it actually shrinks the result, so a rule can never
  * make output larger or fire on a shape it doesn't understand.
  */
@@ -144,7 +144,7 @@ function collapseMcpText(state: TransformState): TransformResult | undefined {
 }
 
 /** Verbose MCP JSON → signal-bearing fields; non-JSON MCP text → head + tail.
- * Lossy → hook stashes the original. */
+ * Lossy → hook appends the truncation note. */
 export const mcpTrim: Transform = {
   name: "mcp-trim",
   match: (state: TransformState): boolean =>
@@ -182,7 +182,7 @@ export const mysqlCondense: Transform = {
       fields: parsed["fields"],
       rowCount: parsed["rowCount"] ?? all.length,
       rows: all.slice(0, MYSQL_KEEP_ROWS),
-      _elided: `${elided} of ${all.length} rows elided — unfold to restore`,
+      _elided: `${elided} of ${all.length} rows elided`,
     };
     const text = JSON.stringify(trimmed, null, 2);
     if (text.length >= state.text.length) return undefined;
@@ -252,8 +252,8 @@ function normalizeWeb(text: string): string {
 
 /**
  * Fetched web text → whitespace-normalized. `lossy:false` is deliberate: only
- * insignificant whitespace is dropped, so nothing worth stashing is lost. A
- * separately oversized page still gets stashed by `oversizedDump`.
+ * insignificant whitespace is dropped, so nothing worth recovering is lost. A
+ * separately oversized page is still truncated by `oversizedDump`.
  */
 export const webCondense: Transform = {
   name: "web-condense",

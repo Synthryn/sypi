@@ -81,10 +81,14 @@ function middleOut(text: string, max: number): string {
  * Oversized dump → head + surfaced error/warning lines + tail, with an elision
  * marker naming how to recover them. Too few (very long) lines to slice falls
  * back to char-based middle-out truncation. Always lossy.
+ *
+ * `read` is exempt: Pi's native read already caps and windows a file (offset +
+ * limit), so re-truncating a read here would only hide content the model asked
+ * for by range and can re-request the same way.
  */
 export const oversizedDump: Transform = {
   name: "oversized-dump",
-  match: (state) => state.tokens > OVERSIZED_TOKENS,
+  match: (state) => state.toolName !== "read" && state.tokens > OVERSIZED_TOKENS,
   run: (state): TransformResult | undefined => {
     const lines = state.text.split("\n");
     if (lines.length > HEAD_LINES + TAIL_LINES + 5) {

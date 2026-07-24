@@ -6,8 +6,9 @@
  * ledger of `path → content-hash`; when a read's content hashes to what the same
  * path last returned, it collapses to a ~13-token "unchanged" stub. A file that
  * CHANGED hashes differently, so it misses the ledger and re-expands in full (the
- * ledger then records the new hash). The stub is lossy → the hook stashes the
- * original and `unfold` restores it, so a dedup is never unrecoverable.
+ * ledger then records the new hash). The stub is NOT flagged lossy: the earlier
+ * read is still in context and the file is still on disk at the named path, so
+ * nothing here needs a truncation note or a spill file to stay recoverable.
  *
  * This is the ONE deliberately-stateful transform. It stays cache-safe because
  * each tool_result is condensed exactly once, when it arrives, then frozen into
@@ -51,9 +52,10 @@ export const readCache: Transform = {
     const seen = ledger.get(path);
     if (seen === hash) {
       return {
-        text: `(read: ${path} unchanged since an earlier read this session)`,
-        lossy: true,
-        note: `re-read of unchanged ${path} deduped`,
+        text:
+          `(read: ${path} unchanged since an earlier read this session - ` +
+          `reuse that content, or read a line range for a fresh copy)`,
+        lossy: false,
       };
     }
     // First sighting or changed content: remember it, let the full read through.
