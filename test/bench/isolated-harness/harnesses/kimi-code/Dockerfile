@@ -10,8 +10,13 @@ FROM jardopi-bench-base:latest
 
 ENV PATH="/root/.local/bin:${PATH}"
 ENV KIMI_CLI_FORCE_OLD=1
-RUN curl -fsSL https://code.kimi.com/install.sh | bash \
-    && (ln -sf /root/.local/bin/kimi /usr/local/bin/kimi 2>/dev/null || true)
+# Install kimi-cli deterministically via uv (the curl installer landed the binary
+# off PATH). The final `command -v kimi` fails the BUILD if it's missing, so a
+# broken install becomes a clean run-all SKIP instead of a runtime crash.
+RUN /opt/pyenv/bin/pip install --no-cache-dir uv \
+    && /opt/pyenv/bin/uv tool install --python 3.13 kimi-cli \
+    && ln -sf /root/.local/bin/kimi /usr/local/bin/kimi \
+    && command -v kimi
 COPY harnesses/kimi-code/config.toml /root/.kimi/config.toml
 
 ENV HARNESS_ID=kimi-code

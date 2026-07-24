@@ -249,10 +249,14 @@ def time_open(entry: dict, env: dict, cwd: Path):
     argv = [expand(a) for a in entry["interactive"]]
     log(f"open probe: {' '.join(argv)}")
     t0 = time.monotonic()
-    child = pexpect.spawn(
-        argv[0], argv[1:], cwd=str(cwd), env=env, encoding="utf-8",
-        dimensions=(40, 120), timeout=OPEN_TIMEOUT_S,
-    )
+    try:
+        child = pexpect.spawn(
+            argv[0], argv[1:], cwd=str(cwd), env=env, encoding="utf-8",
+            dimensions=(40, 120), timeout=OPEN_TIMEOUT_S,
+        )
+    except pexpect.ExceptionPexpect as e:
+        log(f"  spawn failed: {e}")
+        return None, None, None, None
     open_ms = rss = cpu = method = None
     main_busy = tree_busy = seen_output = False
     last_main_on = last_tree_busy = last_output = t0
@@ -313,10 +317,14 @@ def doctor_open(entry: dict, env: dict, cwd: Path) -> dict:
     argv = [expand(a) for a in entry["interactive"]]
     log(f"[doctor] open probe: {' '.join(argv)} (up to {DOCTOR_OPEN_TIMEOUT_S}s)")
     t0 = time.monotonic()
-    child = pexpect.spawn(
-        argv[0], argv[1:], cwd=str(cwd), env=env, encoding="utf-8",
-        dimensions=(40, 120), timeout=DOCTOR_OPEN_TIMEOUT_S,
-    )
+    try:
+        child = pexpect.spawn(
+            argv[0], argv[1:], cwd=str(cwd), env=env, encoding="utf-8",
+            dimensions=(40, 120), timeout=DOCTOR_OPEN_TIMEOUT_S,
+        )
+    except pexpect.ExceptionPexpect as e:
+        log(f"[doctor] spawn failed: {e}")
+        return {"openMs": None, "trace": [], "tailBytes": 0, "tail": f"spawn failed: {e}"}
     trace = []
     buf = ""
     prev_total = sum(p["cpu"] for p in tree_snapshot(child.pid)) or 0.0
@@ -503,10 +511,19 @@ def run_task(entry: dict, env: dict, cwd: Path, task: dict, repeat: int,
     last_token_ts = None
     peak_rss = None
     last_sample = 0.0
-    proc = subprocess.Popen(
-        argv, cwd=str(cwd), env=env, stdout=subprocess.PIPE,
-        stderr=open("/work/stderr.log", "w"), text=True, bufsize=1,
-    )
+    try:
+        proc = subprocess.Popen(
+            argv, cwd=str(cwd), env=env, stdout=subprocess.PIPE,
+            stderr=open("/work/stderr.log", "w"), text=True, bufsize=1,
+        )
+    except (FileNotFoundError, OSError) as e:
+        log(f"  spawn failed: {e}")
+        return {
+            "id": task["id"], "ttftMs": None, "totalMs": 0, "tokPerSec": None,
+            "tokens": None, "inputTokens": None, "outputTokens": None,
+            "cachedTokens": None, "usageSource": "cli", "peakRssMb": None,
+            "cost": None, "correct": None, "exitCode": 127, "ok": False,
+        }
     try:
         assert proc.stdout is not None
         for line in proc.stdout:
