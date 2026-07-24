@@ -11,6 +11,7 @@
 import { readFileSync } from "node:fs";
 import { Type } from "typebox";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { genericToolCard, strArg, toolCardRenderers } from "../../core/index.ts";
 import { discoverSpecUrl } from "./discover.ts";
 import { defaultFetcher, type SpecFetcher, SwaggerError } from "./net.ts";
 import {
@@ -155,6 +156,22 @@ function clampLimit(limit: number | undefined): number {
 /** Register the tool. Deps are injected so tests never hit the network. */
 export function registerSwagger(pi: ExtensionAPI, deps: SwaggerDeps): void {
   pi.registerTool({
+    ...toolCardRenderers(
+      "swagger",
+      genericToolCard({
+        // header target: the op plus its url/path/name/query, e.g. `load example.com`
+        target: (args: unknown): string => {
+          const op = strArg(args, "op") ?? "";
+          const detail =
+            strArg(args, "url") ??
+            strArg(args, "path") ??
+            strArg(args, "name") ??
+            strArg(args, "query") ??
+            "";
+          return op !== "" && detail !== "" ? `${op} ${detail}` : op || detail;
+        },
+      }),
+    ),
     name: "swagger",
     label: "OpenAPI query",
     description:

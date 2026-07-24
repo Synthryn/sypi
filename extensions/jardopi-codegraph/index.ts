@@ -7,7 +7,15 @@ import { type Dirent, readdirSync, readFileSync, statSync, writeFileSync } from 
 import { join, relative, sep } from "node:path";
 import { Type } from "typebox";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { activeProfile, projectSlug, readProfile, stateDir } from "../../core/index.ts";
+import {
+  activeProfile,
+  genericToolCard,
+  projectSlug,
+  readProfile,
+  stateDir,
+  strArg,
+  toolCardRenderers,
+} from "../../core/index.ts";
 import {
   buildIndex,
   buildRepoMap,
@@ -195,6 +203,7 @@ function renderCallSites(sites: readonly CallSite[]): string {
 
 export default function (pi: ExtensionAPI): void {
   pi.registerTool({
+    ...toolCardRenderers("codegraph", genericToolCard({ target: (a) => strArg(a, "op") ?? "" })),
     name: "codegraph",
     label: "Code Graph",
     description:

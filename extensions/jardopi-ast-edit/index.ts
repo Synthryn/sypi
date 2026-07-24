@@ -6,6 +6,7 @@
  */
 import { Type } from "typebox";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { genericToolCard, strArg, toolCardRenderers } from "../../core/index.ts";
 
 /** Per-run `sg` timeout (ms) — a safety cap, not a perf expectation. */
 const SG_TIMEOUT_MS = 120_000;
@@ -220,6 +221,10 @@ export function buildAstEdit(deps: { run: SgRunner }): (pi: ExtensionAPI) => voi
   const { run } = deps;
   return function registerAstEdit(pi: ExtensionAPI): void {
     pi.registerTool({
+      ...toolCardRenderers(
+        "ast_edit",
+        genericToolCard({ target: (a) => strArg(a, "pattern") ?? "" }),
+      ),
       name: "ast_edit",
       label: "AST Edit",
       description:

@@ -18,7 +18,15 @@ import { basename, dirname, isAbsolute, relative, resolve, sep } from "node:path
 import { Type } from "typebox";
 import { Check } from "typebox/value";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { activeProfile, profilePath, scratchDir, sweepScratch } from "../../core/index.ts";
+import {
+  activeProfile,
+  genericToolCard,
+  profilePath,
+  scratchDir,
+  strArg,
+  sweepScratch,
+  toolCardRenderers,
+} from "../../core/index.ts";
 
 const DEFAULT_TTL_DAYS = 7;
 
@@ -210,6 +218,7 @@ export function scratchContextMessage(dir: string): string {
 
 export default function (pi: ExtensionAPI): void {
   pi.registerTool({
+    ...toolCardRenderers("scratch", genericToolCard({ target: (a) => strArg(a, "op") ?? "" })),
     name: "scratch",
     label: "Scratch",
     description:

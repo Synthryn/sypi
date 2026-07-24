@@ -16,6 +16,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { dirname, isAbsolute, join } from "node:path";
 import { Type } from "typebox";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { genericToolCard, strArg, toolCardRenderers } from "../../core/index.ts";
 
 const BEGIN = "*** Begin Patch";
 const END = "*** End Patch";
@@ -352,6 +353,16 @@ const parameters = Type.Object({
   }),
 });
 
+/** Header target: the first file path touched by the patch envelope (the tool
+ * takes one raw multi-file patch, not a single `path` arg like read/edit). */
+const PATCH_PATH = /^\*\*\* (?:Add|Update|Delete) File: (.+)$/m;
+
+function patchTarget(args: unknown): string {
+  const patch = strArg(args, "patch");
+  if (patch === undefined) return "";
+  return PATCH_PATH.exec(patch)?.[1]?.trim() ?? "";
+}
+
 function fail(message: string): {
   content: Array<{ type: "text"; text: string }>;
   details: undefined;
@@ -362,6 +373,7 @@ function fail(message: string): {
 
 export default function (pi: ExtensionAPI): void {
   pi.registerTool({
+    ...toolCardRenderers("apply_patch", genericToolCard({ target: patchTarget })),
     name: "apply_patch",
     label: "Apply Patch",
     description:

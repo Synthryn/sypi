@@ -18,12 +18,15 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { getSelectListTheme } from "@earendil-works/pi-coding-agent";
 import {
   activeProfile,
+  genericToolCard,
   memoryAutoCaptureEnabled,
   memoryDreamEnabled,
   mountBoard,
   projectSlug,
   readProfile,
   stateDir,
+  strArg,
+  toolCardRenderers,
 } from "../../core/index.ts";
 import { cheapQuery } from "../../core/llm-child.ts";
 import {
@@ -545,6 +548,10 @@ export function registerMemory(
   failures?: FailureConfig,
 ): void {
   pi.registerTool({
+    ...toolCardRenderers(
+      "memory",
+      genericToolCard({ target: (args: unknown) => strArg(args, "op") ?? "" }),
+    ),
     name: "memory",
     label: "Memory",
     description:

@@ -17,8 +17,11 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import {
   activeProfile,
   type ConfigCoercers,
+  genericToolCard,
   readExtConfig,
   readProfile,
+  strArg,
+  toolCardRenderers,
 } from "../../core/index.ts";
 import {
   applyWorkspaceEdit,
@@ -731,6 +734,18 @@ export function registerCodeIntel(
   };
 
   pi.registerTool({
+    ...toolCardRenderers(
+      "code_intel",
+      genericToolCard({
+        // header target: the op plus its newName/query/path, e.g. `rename foo`
+        target: (args: unknown): string => {
+          const op = strArg(args, "op") ?? "";
+          const detail =
+            strArg(args, "newName") ?? strArg(args, "query") ?? strArg(args, "path") ?? "";
+          return op !== "" && detail !== "" ? `${op} ${detail}` : op || detail;
+        },
+      }),
+    ),
     name: "code_intel",
     label: "Code Intel",
     description:

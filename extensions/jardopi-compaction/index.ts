@@ -7,7 +7,14 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { activeProfile, contextFillPercent, readProfile, stateDir } from "../../core/index.ts";
+import {
+  activeProfile,
+  contextFillPercent,
+  genericToolCard,
+  readProfile,
+  stateDir,
+  toolCardRenderers,
+} from "../../core/index.ts";
 import { middleOut } from "../../core/bounder.ts";
 import { DEFAULT_PRUNE_OPTIONS, pruneToolOutput } from "./prune.ts";
 import {
@@ -192,6 +199,7 @@ export default function (pi: ExtensionAPI): void {
   });
 
   pi.registerTool({
+    ...toolCardRenderers("compact", genericToolCard()),
     name: "compact",
     label: "Compact",
     description:

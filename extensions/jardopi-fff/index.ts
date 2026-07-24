@@ -7,6 +7,13 @@ import { existsSync, readdirSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { Type } from "typebox";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import {
+  type Fg,
+  genericToolCard,
+  type ResultView,
+  strArg,
+  toolCardRenderers,
+} from "../../core/index.ts";
 
 // --- fuzzy scoring -------------------------------------------------------
 
@@ -279,8 +286,20 @@ function fail(message: string): {
   return { content: [{ type: "text", text: message }], details: undefined, isError: true };
 }
 
+/** Header summary: "N files" (or "0 files" when nothing matched). */
+function summarize(view: ResultView, fg: Fg): string {
+  if (view.isError) return fg("error", view.text.split("\n")[0]?.trim() || "error");
+  if (view.text.startsWith("no files matching")) return fg("success", "0 files");
+  const n = view.text.trim() === "" ? 0 : view.text.trim().split("\n").length;
+  return fg("success", `${n} ${n === 1 ? "file" : "files"}`);
+}
+
 export default function (pi: ExtensionAPI): void {
   pi.registerTool({
+    ...toolCardRenderers(
+      "fff",
+      genericToolCard({ target: (args: unknown) => strArg(args, "query") ?? "", summarize }),
+    ),
     name: "fff",
     label: "Fast File Find",
     description:

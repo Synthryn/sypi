@@ -25,7 +25,7 @@ import { type Static, Type } from "typebox";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { getSelectListTheme } from "@earendil-works/pi-coding-agent";
 import type { SelectItem } from "@earendil-works/pi-tui";
-import { pickValue } from "../../core/index.ts";
+import { genericToolCard, pickValue, strArg, toolCardRenderers } from "../../core/index.ts";
 import { nextFire, ScheduleParseError, validateSchedule } from "./cron.ts";
 import {
   acquireRunnerLock,
@@ -257,6 +257,7 @@ export function registerScheduler(pi: ExtensionAPI, lockDeps: LockDeps = liveLoc
   });
 
   pi.registerTool({
+    ...toolCardRenderers("schedule", genericToolCard({ target: (a) => strArg(a, "op") ?? "" })),
     name: "schedule",
     label: "Schedule a prompt",
     description:

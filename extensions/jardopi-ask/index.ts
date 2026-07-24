@@ -11,10 +11,12 @@ import {
   clampLines,
   FRAME_GLYPHS,
   frameCard,
+  genericToolCard,
   mountBoard,
   padTo,
   rule,
   sliceByColumn,
+  toolCardRenderers,
   truncateToWidth,
   visibleWidth,
 } from "../../core/index.ts";
@@ -925,6 +927,7 @@ function summarize(
 
 export default function jardopiAsk(pi: ExtensionAPI): void {
   pi.registerTool({
+    ...toolCardRenderers("ask_user", genericToolCard()),
     name: "ask_user",
     label: "Ask User",
     description:

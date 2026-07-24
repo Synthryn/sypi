@@ -13,6 +13,7 @@ import { readFileSync, statSync } from "node:fs";
 import { basename } from "node:path";
 import { Type } from "typebox";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { genericToolCard, strArg, toolCardRenderers } from "../../core/index.ts";
 import { ingest } from "./ingest.ts";
 import type { Format } from "./ingest.ts";
 import { runQuery } from "./engine.ts";
@@ -88,6 +89,7 @@ function schemaView(table: Table): unknown {
 
 export function registerPlumber(pi: ExtensionAPI): void {
   pi.registerTool({
+    ...toolCardRenderers("plumber", genericToolCard({ target: (a) => strArg(a, "op") ?? "" })),
     name: "plumber",
     label: "data plumber",
     description:

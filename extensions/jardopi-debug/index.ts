@@ -20,8 +20,11 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import {
   activeProfile,
   type ConfigCoercers,
+  genericToolCard,
   readExtConfig,
   readProfile,
+  strArg,
+  toolCardRenderers,
 } from "../../core/index.ts";
 import {
   type Breakpoint,
@@ -725,6 +728,7 @@ export function registerDebug(
   });
 
   pi.registerTool({
+    ...toolCardRenderers("debug", genericToolCard({ target: (a) => strArg(a, "op") ?? "" })),
     name: "debug",
     label: "Debug",
     description:

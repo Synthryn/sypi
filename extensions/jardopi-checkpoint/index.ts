@@ -14,7 +14,13 @@ import { join } from "node:path";
 import { Type } from "typebox";
 import type { ExecResult, ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { getSelectListTheme } from "@earendil-works/pi-coding-agent";
-import { mountBoard, projectDir } from "../../core/index.ts";
+import {
+  genericToolCard,
+  mountBoard,
+  projectDir,
+  strArg,
+  toolCardRenderers,
+} from "../../core/index.ts";
 import { BRANCH_BOARD_HINT, type BranchBoardResult, createBranchBoard } from "./board.ts";
 
 const ENTRY_TYPE = "jardopi.checkpoint";
@@ -684,6 +690,7 @@ export default function jardopiCheckpoint(pi: ExtensionAPI): void {
   };
 
   pi.registerTool({
+    ...toolCardRenderers("checkpoint", genericToolCard({ target: (a) => strArg(a, "op") ?? "" })),
     name: "checkpoint",
     label: "Checkpoint",
     description:

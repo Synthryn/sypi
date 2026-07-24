@@ -28,6 +28,7 @@ import { readFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { Type } from "typebox";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { genericToolCard, strArg, toolCardRenderers } from "../../core/index.ts";
 import type { ListFilter } from "./capture.ts";
 import { formatCurl, formatEntry, formatList, NetworkBuffer } from "./capture.ts";
 import type { CdpTransport } from "./cdp.ts";
@@ -269,6 +270,10 @@ export function activate(pi: ExtensionAPI, deps: NetpeekDeps): void {
   const state: NetpeekState = { buffer: new NetworkBuffer(), clients: new Map() };
 
   pi.registerTool({
+    ...toolCardRenderers(
+      "netpeek",
+      genericToolCard({ target: (args: unknown) => strArg(args, "op") ?? "" }),
+    ),
     name: "netpeek",
     label: "netpeek",
     description:

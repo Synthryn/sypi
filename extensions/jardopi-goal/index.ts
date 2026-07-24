@@ -5,7 +5,7 @@
  */
 import { Type } from "typebox";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { sessionTotals } from "../../core/index.ts";
+import { genericToolCard, sessionTotals, strArg, toolCardRenderers } from "../../core/index.ts";
 
 const ENTRY_TYPE = "jardopi.goal";
 const STATUS_KEY = "jardopi-goal";
@@ -55,6 +55,10 @@ export default function (pi: ExtensionAPI): void {
   };
 
   pi.registerTool({
+    ...toolCardRenderers(
+      "goal",
+      genericToolCard({ target: (args: unknown) => strArg(args, "op") ?? "" }),
+    ),
     name: "goal",
     label: "Goal",
     description:

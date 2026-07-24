@@ -22,6 +22,7 @@ import {
   boundTheme,
   clampLines,
   type Fg,
+  genericToolCard,
   hstack,
   keyValue,
   type KeyValueRow,
@@ -31,6 +32,8 @@ import {
   renderSpans,
   rule,
   span,
+  strArg,
+  toolCardRenderers,
   wrapStyled,
 } from "../../core/index.ts";
 // Heavy tui component: type-only in the barrel; the value is deep-imported.
@@ -669,6 +672,17 @@ function boardText(store: TaskStore): string {
 
 export default function (pi: ExtensionAPI): void {
   pi.registerTool({
+    ...toolCardRenderers(
+      "tasks",
+      genericToolCard({
+        // header target: the op plus its id/title, e.g. `move T-032`
+        target: (args: unknown): string => {
+          const op = strArg(args, "op") ?? "";
+          const detail = strArg(args, "id") ?? strArg(args, "title") ?? "";
+          return op !== "" && detail !== "" ? `${op} ${detail}` : op || detail;
+        },
+      }),
+    ),
     name: "tasks",
     label: "Tasks",
     description:

@@ -17,7 +17,15 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import { getSelectListTheme } from "@earendil-works/pi-coding-agent";
 import type { Component, SelectItem, SelectListTheme } from "@earendil-works/pi-tui";
 import { SelectList } from "@earendil-works/pi-tui";
-import { BOARD_LAYOUT, BOARD_MAX_VISIBLE, mountBoard, truncateToWidth } from "../../core/index.ts";
+import {
+  BOARD_LAYOUT,
+  BOARD_MAX_VISIBLE,
+  genericToolCard,
+  mountBoard,
+  strArg,
+  toolCardRenderers,
+  truncateToWidth,
+} from "../../core/index.ts";
 import { type FormStep, runForm } from "../../core/tui/form.ts";
 import { type PlanState, normalizeSteps, planMinSteps, renderPlan } from "./plan.ts";
 import { materializePlan } from "./taskstore.ts";
@@ -158,6 +166,7 @@ export default function (pi: ExtensionAPI): void {
   };
 
   pi.registerTool({
+    ...toolCardRenderers("plan", genericToolCard({ target: (a) => strArg(a, "op") ?? "" })),
     name: "plan",
     label: "Plan",
     description:

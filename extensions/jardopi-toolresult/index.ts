@@ -15,6 +15,7 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { boundToolResult } from "../../core/bounder.ts";
+import { genericToolCard, strArg, toolCardRenderers } from "../../core/index.ts";
 import { INDEX_MIN_CHARS, indexOriginal, searchIndexed } from "./fts.ts";
 import { condense } from "./registry.ts";
 import {
@@ -110,6 +111,10 @@ function runSearch(id: string, query: string, limit: number, context: number) {
 
 export default function (pi: ExtensionAPI): void {
   pi.registerTool({
+    ...toolCardRenderers(
+      "unfold",
+      genericToolCard({ target: (a) => strArg(a, "op") ?? strArg(a, "id") ?? "" }),
+    ),
     name: "unfold",
     label: "Unfold",
     description:
