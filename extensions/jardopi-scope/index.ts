@@ -90,6 +90,11 @@ export function registerScope(pi: ExtensionAPI, deps: ScopeDeps = {}): void {
   // Files known this session: opened with `read`, or written/edited by an
   // already-allowed call. The read-before-edit set.
   const known = new Set<string>();
+  // Files read IN FULL this session (no offset/limit range on the read call).
+  // T-405: a blast-radius block on a target the agent already fully read
+  // should lead with repeat-to-proceed, not smaller-edits, since the model
+  // has everything it needs to safely resend the identical write.
+  const fullyRead = new Set<string>();
   // Blast fingerprints already previewed — a repeat is let through.
   const acknowledged = new Set<string>();
   // Files this session's own incremental edits left dirty (unverified since) —
@@ -128,7 +133,12 @@ export function registerScope(pi: ExtensionAPI, deps: ScopeDeps = {}): void {
     // Track reads — the source of the read-before-edit known set.
     if (toolName === "read") {
       const p = pathArg(input);
-      if (p !== undefined) known.add(absPath(p, cwd));
+      if (p !== undefined) {
+        const a = absPath(p, cwd);
+        known.add(a);
+        // A ranged read (offset and/or limit) is partial, not "fully read".
+        if (input["offset"] === undefined && input["limit"] === undefined) fullyRead.add(a);
+      }
       return undefined;
     }
 
@@ -164,14 +174,24 @@ export function registerScope(pi: ExtensionAPI, deps: ScopeDeps = {}): void {
         const fingerprint = blastFingerprint(blast);
         if (!acknowledged.has(fingerprint)) {
           acknowledged.add(fingerprint);
-          return {
-            block: true,
-            reason:
-              `scope gate: this batch is large — ${renderBlast(blast)}. Break it into smaller, ` +
+          // T-405: if every touched file exists AND was already fully read
+          // this session, the agent has what it needs to safely resend the
+          // identical write — lead with that instead of "break it up",
+          // which was steering models into the expensive hashline edit
+          // spiral the gate exists to prevent. A brand-new file was never
+          // read (nothing to read), so it does not qualify.
+          const wasFullyRead = abs.every((a) => exists(a) && fullyRead.has(a));
+          const reason = wasFullyRead
+            ? `scope gate: this batch is large — ${renderBlast(blast)}. Every file here was ` +
+              `already read in full this session — re-send the identical write to proceed ` +
+              `deliberately, or break it into smaller, verifiable edits (the surgical-changes ` +
+              `rule) if you'd rather. Recovery carve-out: a whole-file write to a path you ` +
+              `already edited this session passes automatically, no repeat needed.`
+            : `scope gate: this batch is large — ${renderBlast(blast)}. Break it into smaller, ` +
               `verifiable edits (the surgical-changes rule), or repeat this exact change to ` +
               `proceed deliberately. Recovery carve-out: a whole-file write to a path you ` +
-              `already edited this session passes automatically, no repeat needed.`,
-          } satisfies BlockResult;
+              `already edited this session passes automatically, no repeat needed.`;
+          return { block: true, reason } satisfies BlockResult;
         }
       }
     }

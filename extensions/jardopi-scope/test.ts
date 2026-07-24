@@ -210,6 +210,66 @@ describe("blast-radius gate", () => {
     const result = await write(h, "other.ts", big);
     expect(result?.block).toBe(true);
   });
+
+  // --- fully-read message ordering (T-405) ---
+
+  it("leads with repeat-to-proceed when the target was fully read this session", async () => {
+    const h = await load({ readConfig: () => cfg({ maxLines: 5 }) });
+    writeFileSync(join(h.cwd, "clean.ts"), "old\n");
+    await read(h, "clean.ts"); // full read, no offset/limit
+    const big = Array.from({ length: 20 }, (_, i) => `line ${i}`).join("\n");
+    const result = await write(h, "clean.ts", big);
+    expect(result?.block).toBe(true);
+    const reason = result?.reason ?? "";
+    const repeatIdx = reason.indexOf("re-send the identical write to proceed");
+    const smallerIdx = reason.indexOf("break it into smaller");
+    expect(repeatIdx).toBeGreaterThan(-1);
+    expect(smallerIdx).toBeGreaterThan(-1);
+    expect(repeatIdx).toBeLessThan(smallerIdx);
+  });
+
+  it("keeps the current message order for an unread target", async () => {
+    const h = await load({ readConfig: () => cfg({ maxLines: 5 }) });
+    const big = Array.from({ length: 20 }, (_, i) => `line ${i}`).join("\n");
+    const result = await write(h, "clean.ts", big); // never read, brand-new
+    expect(result?.block).toBe(true);
+    const reason = result?.reason ?? "";
+    const repeatIdx = reason.indexOf("repeat this exact change to proceed deliberately");
+    const smallerIdx = reason.indexOf("Break it into smaller");
+    expect(repeatIdx).toBeGreaterThan(-1);
+    expect(smallerIdx).toBeGreaterThan(-1);
+    expect(smallerIdx).toBeLessThan(repeatIdx);
+  });
+
+  it("keeps the current message order for a partially (ranged) read target", async () => {
+    const h = await load({ readConfig: () => cfg({ maxLines: 5 }) });
+    writeFileSync(join(h.cwd, "partial.ts"), "old\n");
+    await h.emitToolCall({
+      toolName: "read",
+      toolCallId: "read-partial.ts",
+      input: { path: "partial.ts", offset: 1, limit: 1 },
+    });
+    const big = Array.from({ length: 20 }, (_, i) => `line ${i}`).join("\n");
+    const result = await write(h, "partial.ts", big);
+    expect(result?.block).toBe(true);
+    const reason = result?.reason ?? "";
+    const repeatIdx = reason.indexOf("repeat this exact change to proceed deliberately");
+    const smallerIdx = reason.indexOf("Break it into smaller");
+    expect(repeatIdx).toBeGreaterThan(-1);
+    expect(smallerIdx).toBeGreaterThan(-1);
+    expect(smallerIdx).toBeLessThan(repeatIdx);
+  });
+
+  it("still applies the T-398 dirty-recovery carve-out when the file was fully read first", async () => {
+    const h = await load({ readConfig: () => cfg({ maxLines: 5 }) });
+    writeFileSync(join(h.cwd, "broken.ts"), "old\n");
+    await read(h, "broken.ts");
+    expect(await edit(h, "broken.ts", "x")).toBeUndefined(); // dirties broken.ts
+    const big = Array.from({ length: 20 }, (_, i) => `line ${i}`).join("\n");
+    // recovery carve-out still applies: no block at all, not even the
+    // fully-read-reordered one.
+    expect(await write(h, "broken.ts", big)).toBeUndefined();
+  });
 });
 
 // --- scope flag ------------------------------------------------------------
