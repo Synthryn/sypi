@@ -286,6 +286,100 @@ describe("jardopi-checkpoint", () => {
       shadowGit(shadow, project, ["rev-parse", "--verify", "--quiet", "HEAD"]),
     ).toThrow();
   });
+
+  it("parent-of-repos checkpoint fails loudly with a non-empty cause, never an empty message", async () => {
+    // Incident repro (T-396): session cwd is the PARENT of a git repo and the
+    // edits live INSIDE the nested repo. Pre-T-383 this returned
+    // `shadow commit failed:` with an EMPTY message, leaving no rollback.
+    const nested = join(project, "Acme-Native-Members");
+    execFileSync("git", ["init", "-q", nested]);
+    execFileSync("git", ["-C", nested, "config", "user.email", "test@jardopi"]);
+    execFileSync("git", ["-C", nested, "config", "user.name", "jardopi test"]);
+    writeFileSync(join(nested, "app.ts"), "export const x = 1\n");
+    execFileSync("git", ["-C", nested, "add", "-A"]);
+    execFileSync("git", ["-C", nested, "commit", "-q", "-m", "init"]);
+    // An uncommitted edit inside the nested repo, as the incident had.
+    writeFileSync(join(nested, "app.ts"), "export const x = 2 // TODO keep me\n");
+
+    const result = await h.callTool("checkpoint", { op: "snapshot" });
+    expect(result.isError).toBe(true);
+    const text = result.content[0]?.text ?? "";
+    // The core of T-396: the failure message is never blank.
+    expect(text.trim()).not.toBe("");
+    expect(text).not.toMatch(/^shadow commit failed:\s*$/);
+    // T-383 makes it fail loudly with the nested-repo diagnostic as the cause.
+    expect(text).toContain("nested git repositories");
+  });
+
+  it("restore_file reverts a file to its last checkpoint content, read-only", async () => {
+    writeFileSync(join(project, "a.txt"), "good\n");
+    await h.callTool("checkpoint", { op: "snapshot" });
+    writeFileSync(join(project, "a.txt"), "bad edit\n");
+    const result = await h.callTool("checkpoint", { op: "restore_file", file: "a.txt" });
+    expect(result.isError).not.toBe(true);
+    expect(result.content[0]?.text).toBe("restored a.txt from checkpoint");
+    expect(readFileSync(join(project, "a.txt"), "utf8")).toBe("good\n");
+    // Read-only: no .git ever appears in the project working tree.
+    expect(existsSync(join(project, ".git"))).toBe(false);
+  });
+
+  it("restore_file falls back to git HEAD when no checkpoint holds the file, mutating nothing", async () => {
+    const repo = mkdtempSync(join(tmpdir(), "jardopi-checkpoint-headrepo-"));
+    execFileSync("git", ["init", "-q", repo]);
+    execFileSync("git", ["-C", repo, "config", "user.email", "test@jardopi"]);
+    execFileSync("git", ["-C", repo, "config", "user.name", "jardopi test"]);
+    writeFileSync(join(repo, "c.txt"), "committed\n");
+    execFileSync("git", ["-C", repo, "add", "-A"]);
+    execFileSync("git", ["-C", repo, "commit", "-q", "-m", "init"]);
+    const headBefore = execFileSync("git", ["-C", repo, "rev-parse", "HEAD"], {
+      encoding: "utf8",
+    }).trim();
+
+    const h2 = createHarness({ cwd: repo });
+    await h2.load(extension);
+    writeFileSync(join(repo, "c.txt"), "dirty\n");
+    const result = await h2.callTool("checkpoint", { op: "restore_file", file: "c.txt" });
+    expect(result.isError).not.toBe(true);
+    expect(result.content[0]?.text).toBe("restored c.txt from HEAD");
+    expect(readFileSync(join(repo, "c.txt"), "utf8")).toBe("committed\n");
+    // No mutating git: HEAD unmoved and the tree matches HEAD again (clean).
+    expect(
+      execFileSync("git", ["-C", repo, "rev-parse", "HEAD"], { encoding: "utf8" }).trim(),
+    ).toBe(headBefore);
+    expect(execFileSync("git", ["-C", repo, "status", "--porcelain"], { encoding: "utf8" })).toBe(
+      "",
+    );
+  });
+
+  it("restore_file resolves a file inside a nested repo from a parent-of-repos cwd", async () => {
+    // The recovery path for the exact incident layout: cwd is the parent, the
+    // file lives in a nested repo, and only read-only git is used.
+    const nested = join(project, "Acme-Native-Members");
+    execFileSync("git", ["init", "-q", nested]);
+    execFileSync("git", ["-C", nested, "config", "user.email", "test@jardopi"]);
+    execFileSync("git", ["-C", nested, "config", "user.name", "jardopi test"]);
+    writeFileSync(join(nested, "app.ts"), "export const x = 1 // TODO keep me\n");
+    execFileSync("git", ["-C", nested, "add", "-A"]);
+    execFileSync("git", ["-C", nested, "commit", "-q", "-m", "init"]);
+    writeFileSync(join(nested, "app.ts"), "export const x = 2\n");
+
+    const result = await h.callTool("checkpoint", {
+      op: "restore_file",
+      file: join("Acme-Native-Members", "app.ts"),
+    });
+    expect(result.isError).not.toBe(true);
+    expect(result.content[0]?.text).toContain("from HEAD");
+    expect(readFileSync(join(nested, "app.ts"), "utf8")).toBe(
+      "export const x = 1 // TODO keep me\n",
+    );
+  });
+
+  it("restore_file requires a file and warns clearly when it is in neither checkpoint nor HEAD", async () => {
+    expect((await h.callTool("checkpoint", { op: "restore_file" })).isError).toBe(true);
+    const missing = await h.callTool("checkpoint", { op: "restore_file", file: "nope.txt" });
+    expect(missing.isError).toBe(true);
+    expect(missing.content[0]?.text).toContain("cannot restore nope.txt");
+  });
 });
 
 function fakeResult(patch: Partial<ExecResult>): ExecResult {

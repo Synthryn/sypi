@@ -12,7 +12,12 @@
  *   2. Blast-radius preview + diff-size budget (gate): before a batch that trips
  *      the file-count or estimated-line budget, block ONCE with a preview
  *      ("N files, ~M lines, touches auth/db") — a deliberate repeat of the exact
- *      same batch is then let through (acknowledge-then-proceed).
+ *      same batch is then let through (acknowledge-then-proceed). Recovery
+ *      carve-out: a whole-file `write` to a path this session already edited
+ *      incrementally (dirty, unverified since) passes without the repeat
+ *      ritual — the correct recovery for a botched incremental-edit sequence is
+ *      a fresh whole-file write, not another patch a weak model may not know to
+ *      repeat deliberately.
  *   3. Scope flag (soft nudge): an edit landing outside the declared scope —
  *      derived from the active goal entry and doing-tasks WITHOUT importing
  *      jardopi-goal/jardopi-tasks (allowed.ts reads their entry/file shapes) — is
@@ -87,6 +92,9 @@ export function registerScope(pi: ExtensionAPI, deps: ScopeDeps = {}): void {
   const known = new Set<string>();
   // Blast fingerprints already previewed — a repeat is let through.
   const acknowledged = new Set<string>();
+  // Files this session's own incremental edits left dirty (unverified since) —
+  // the recovery carve-out: a whole-file write to one of these is not gated.
+  const dirty = new Set<string>();
   // Rate limiter for the soft scope flag; rebuilt if the window is reconfigured.
   let limiterWindow = readConfig("").rateLimitMs;
   let limiter = new RateLimiter(limiterWindow);
@@ -146,10 +154,13 @@ export function registerScope(pi: ExtensionAPI, deps: ScopeDeps = {}): void {
       }
     }
 
-    // 2. Blast-radius preview + diff-size budget (gate once per batch).
+    // 2. Blast-radius preview + diff-size budget (gate once per batch), with a
+    //    recovery carve-out: a whole-file `write` to a path this session already
+    //    edited incrementally (dirty, unverified) skips the gate entirely.
     if (config.blastRadius) {
       const blast = computeBlast(toolName, input, cwd, cwd);
-      if (overBudget(blast, config.maxFiles, config.maxLines)) {
+      const isRecovery = toolName === "write" && abs.every((a) => dirty.has(a));
+      if (overBudget(blast, config.maxFiles, config.maxLines) && !isRecovery) {
         const fingerprint = blastFingerprint(blast);
         if (!acknowledged.has(fingerprint)) {
           acknowledged.add(fingerprint);
@@ -158,7 +169,8 @@ export function registerScope(pi: ExtensionAPI, deps: ScopeDeps = {}): void {
             reason:
               `scope gate: this batch is large — ${renderBlast(blast)}. Break it into smaller, ` +
               `verifiable edits (the surgical-changes rule), or repeat this exact change to ` +
-              `proceed deliberately.`,
+              `proceed deliberately. Recovery carve-out: a whole-file write to a path you ` +
+              `already edited this session passes automatically, no repeat needed.`,
           } satisfies BlockResult;
         }
       }
@@ -167,6 +179,15 @@ export function registerScope(pi: ExtensionAPI, deps: ScopeDeps = {}): void {
     // Gates passed — the edit is going through. Mark the touched files known so a
     // follow-up edit to the same file is not re-blocked by read-before-edit.
     for (const a of abs) known.add(a);
+
+    // Track the recovery carve-out: an incremental edit leaves a file dirty
+    // (unverified) until a whole-file write re-establishes a known-good state,
+    // which then clears it.
+    if (toolName === "write") {
+      for (const a of abs) dirty.delete(a);
+    } else if (toolName === "edit" || toolName === "ast_edit" || toolName === "apply_patch") {
+      for (const a of abs) dirty.add(a);
+    }
 
     // 3. Scope flag (soft, rate-limited, night-gated). Never blocks.
     if (config.scopeGuard) {

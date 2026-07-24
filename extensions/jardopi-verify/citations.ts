@@ -13,7 +13,7 @@
  * skipped too; the project-relative `file:line` convention is what the model
  * (and this repo's tooling) actually emits.
  */
-import { isAbsolute, resolve, sep } from "node:path";
+import { basename, isAbsolute, resolve, sep } from "node:path";
 import { readFileSync, statSync } from "node:fs";
 
 export interface Citation {
@@ -72,15 +72,53 @@ export function extractCitations(text: string): Citation[] {
 }
 
 /**
- * Resolve `path` to an absolute path INSIDE `cwd`, or `undefined` when it points
- * outside the project (absolute elsewhere, or escaping via `..`). We only vouch
- * for files under the working tree; anything else is out of scope, not stale.
+ * Resolve `path` to an absolute path INSIDE `root`, or `undefined` when it points
+ * outside (absolute elsewhere, or escaping via `..`). We only vouch for files
+ * under a known root; anything else is out of scope, not stale.
  */
-function resolveInProject(path: string, cwd: string): string | undefined {
-  const root = resolve(cwd);
-  const abs = isAbsolute(path) ? resolve(path) : resolve(root, path);
-  if (abs !== root && !abs.startsWith(root + sep)) return undefined;
+function resolveInProject(path: string, root: string): string | undefined {
+  const base = resolve(root);
+  const abs = isAbsolute(path) ? resolve(path) : resolve(base, path);
+  if (abs !== base && !abs.startsWith(base + sep)) return undefined;
   return abs;
+}
+
+/**
+ * Extra scopes a citation may resolve against beyond the session cwd (T-389):
+ * every known gate root, plus a basename match against the changed files. A file
+ * that lives in a sub-repo but is cited by a bare basename resolves via one of
+ * these, so it is never falsely reported missing.
+ */
+export interface CitationScope {
+  /** Known gate roots (absolute) to also resolve project-relative citations against. */
+  roots?: readonly string[];
+  /** Absolute paths of changed files, matched by basename against bare citations. */
+  changedFiles?: readonly string[];
+}
+
+/**
+ * Every distinct absolute candidate a citation could refer to: as-given under
+ * `cwd`, under each extra root, and any changed file sharing its basename. The
+ * `inProject` flag is true when at least one candidate resolved inside a known
+ * scope (so an out-of-project citation is skipped, never probed).
+ */
+function candidatesFor(
+  path: string,
+  cwd: string,
+  scope: CitationScope,
+): { inProject: boolean; paths: string[] } {
+  const paths = new Set<string>();
+  const primary = resolveInProject(path, cwd);
+  if (primary !== undefined) paths.add(primary);
+  for (const root of scope.roots ?? []) {
+    const inRoot = resolveInProject(path, root);
+    if (inRoot !== undefined) paths.add(inRoot);
+  }
+  const base = basename(path);
+  for (const changed of scope.changedFiles ?? []) {
+    if (basename(changed) === base) paths.add(resolve(changed));
+  }
+  return { inProject: paths.size > 0, paths: [...paths] };
 }
 
 /**
@@ -107,28 +145,45 @@ export function probeFileOnDisk(absPath: string): { exists: boolean; lineCount: 
 
 /**
  * Check each citation against the filesystem via `probe`, returning the stale
- * ones. Each distinct file is probed at most once, and no more than
- * `MAX_PROBE_FILES` files are read; citations outside the project are skipped.
+ * ones. A citation is resolved against the session cwd, each known gate root,
+ * and by basename against the changed files (T-389): if ANY candidate exists on
+ * disk the citation is valid. Each distinct file is probed at most once, and no
+ * more than `MAX_PROBE_FILES` files are read; citations resolving outside every
+ * known scope are skipped, never probed.
  */
 export function checkCitations(
   citations: readonly Citation[],
   cwd: string,
   probe: FileProbe,
+  scope: CitationScope = {},
 ): CitationProblem[] {
   const problems: CitationProblem[] = [];
   const probed = new Map<string, { exists: boolean; lineCount: number }>();
   for (const citation of citations) {
-    const abs = resolveInProject(citation.path, cwd);
-    if (abs === undefined) continue;
-    let info = probed.get(abs);
-    if (info === undefined) {
-      if (probed.size >= MAX_PROBE_FILES) break;
-      info = probe(abs);
-      probed.set(abs, info);
+    const { inProject, paths } = candidatesFor(citation.path, cwd, scope);
+    if (!inProject) continue;
+
+    let maxLines = -1;
+    let capped = false;
+    for (const abs of paths) {
+      let info = probed.get(abs);
+      if (info === undefined) {
+        if (probed.size >= MAX_PROBE_FILES) {
+          capped = true;
+          continue;
+        }
+        info = probe(abs);
+        probed.set(abs, info);
+      }
+      if (info.exists) maxLines = Math.max(maxLines, info.lineCount);
     }
-    if (!info.exists) problems.push({ citation, kind: "missing" });
-    else if (citation.line > info.lineCount) {
-      problems.push({ citation, kind: "out-of-range", lineCount: info.lineCount });
+
+    if (maxLines < 0) {
+      // No candidate exists. A probe cap we hit could hide a real file, so only
+      // flag missing when we actually got to check every candidate.
+      if (!capped) problems.push({ citation, kind: "missing" });
+    } else if (citation.line > maxLines) {
+      problems.push({ citation, kind: "out-of-range", lineCount: maxLines });
     }
   }
   return problems;

@@ -18,6 +18,8 @@ export function lineHash(line: string): string {
 
 interface AnchorMatch {
   index: number;
+  /** set when the line was matched only after relaxing leading/trailing whitespace */
+  relaxed?: boolean;
 }
 
 interface AnchorMiss {
@@ -56,6 +58,19 @@ function nearestAnchors(lines: readonly string[], anchor: string): string {
   return `nearest candidates:\n${listing}`;
 }
 
+/**
+ * Render a short candidate table (line, hash, trimmed snippet) for an ambiguous
+ * or whitespace-relaxed match, numbered so an `occurrence` maps 1:1 to a row.
+ */
+function candidateTable(lines: readonly string[], matches: readonly number[]): string {
+  return matches
+    .map((i, n) => {
+      const line = lines[i] ?? "";
+      return `  ${n + 1}  L${i + 1}  ${lineHash(line)}  ${line.trim()}`;
+    })
+    .join("\n");
+}
+
 function findAnchor(
   lines: readonly string[],
   anchor: string,
@@ -68,20 +83,58 @@ function findAnchor(
     if (lineHash(line) === anchor || line.trimEnd() === target) matches.push(i);
   }
   if (matches.length === 0) {
-    return { error: `anchor not found: "${anchor}". ${nearestAnchors(lines, anchor)}` };
+    // No exact (trailing-whitespace-tolerant) match. Relax to full-trim so an
+    // anchor differing only in leading whitespace still resolves — but ONLY when
+    // it is unique. Ambiguous relaxation never mutates; it hard-fails with
+    // candidates. Relaxation picks the line to edit; the caller's replacement
+    // text is written verbatim, so no indentation is ever rewritten.
+    return relaxedResolve(lines, anchor);
   }
   if (matches.length > 1 && occurrence === undefined) {
     return {
       error:
-        `anchor is ambiguous: ${matches.length} matching lines ` +
-        `(${matches.map((i) => `L${i + 1}`).join(", ")}). Pass occurrence: 1-${matches.length}.`,
+        `anchor matches ${matches.length} lines - pass occurrence 1-${matches.length} to pick one:\n` +
+        candidateTable(lines, matches),
     };
   }
   const pick = matches[(occurrence ?? 1) - 1];
   if (pick === undefined) {
-    return { error: `occurrence ${occurrence ?? 1} out of range (${matches.length} matches).` };
+    return {
+      error: `occurrence ${occurrence ?? 1} out of range - anchor matches ${matches.length} line(s)`,
+    };
   }
   return { index: pick };
+}
+
+/**
+ * No exact match: try a whitespace-relaxed (full-trim) match. A relaxed match
+ * only ever differs in LEADING whitespace (trailing is already tolerated by the
+ * exact tier). A UNIQUE relaxed match resolves and is flagged so the receipt can
+ * disclose it; MULTIPLE never mutate and hard-fail with candidates; none falls
+ * through to the nearest-candidate miss.
+ */
+function relaxedResolve(lines: readonly string[], anchor: string): AnchorMatch | AnchorMiss {
+  if (isHexAnchor(anchor)) {
+    return { error: `anchor not found: "${anchor}". ${nearestAnchors(lines, anchor)}` };
+  }
+  const relaxedTarget = anchor.trim();
+  const relaxed: number[] = [];
+  if (relaxedTarget.length > 0) {
+    for (let i = 0; i < lines.length; i += 1) {
+      if ((lines[i] ?? "").trim() === relaxedTarget) relaxed.push(i);
+    }
+  }
+  if (relaxed.length === 1) {
+    return { index: relaxed[0] ?? 0, relaxed: true };
+  }
+  if (relaxed.length > 1) {
+    return {
+      error:
+        `no exact match; ${relaxed.length} lines match ignoring whitespace ` +
+        `- pick one and use its hash:\n${candidateTable(lines, relaxed)}`,
+    };
+  }
+  return { error: `anchor not found: "${anchor}". ${nearestAnchors(lines, anchor)}` };
 }
 
 /**
@@ -151,6 +204,17 @@ function isBalanced(t: BracketTally): boolean {
   );
 }
 
+/** Signed imbalance for one bracket kind: `+2 close )` or `+1 open (`, else undefined. */
+function delta(
+  pair: { open: number; close: number },
+  openCh: string,
+  closeCh: string,
+): string | undefined {
+  const diff = pair.close - pair.open;
+  if (diff === 0) return undefined;
+  return diff > 0 ? `+${diff} close ${closeCh}` : `+${-diff} open ${openCh}`;
+}
+
 /**
  * Soft post-edit sanity: if the OLD file's brackets were balanced but the NEW
  * one's are not, return a labeled heuristic warning. Returns undefined when the
@@ -162,17 +226,12 @@ function bracketWarning(oldText: string, newText: string): string | undefined {
   if (!isBalanced(before)) return undefined;
   const after = bracketTally(newText);
   if (isBalanced(after)) return undefined;
-  const parts: string[] = [];
-  if (after.round.open !== after.round.close) {
-    parts.push(`${after.round.open} ( vs ${after.round.close} )`);
-  }
-  if (after.square.open !== after.square.close) {
-    parts.push(`${after.square.open} [ vs ${after.square.close} ]`);
-  }
-  if (after.curly.open !== after.curly.close) {
-    parts.push(`${after.curly.open} { vs ${after.curly.close} }`);
-  }
-  return `warning: brackets look unbalanced after this edit (heuristic: ${parts.join(", ")}) — re-check the region`;
+  const parts = [
+    delta(after.round, "(", ")"),
+    delta(after.square, "[", "]"),
+    delta(after.curly, "{", "}"),
+  ].filter((p): p is string => p !== undefined);
+  return `warning: brackets unbalanced after edit (${parts.join(", ")}) - verify structure`;
 }
 
 const parameters = Type.Object({
@@ -269,8 +328,16 @@ export default function (pi: ExtensionAPI): void {
       if ((params.op === "replace" || params.op === "insert") && params.text === undefined) {
         return fail(`op:${params.op} requires text`);
       }
+      // Anchors address a single line by hash or exact text. A newline in an
+      // anchor means the caller wants a range — tell them the right shape.
+      if (params.anchor.includes("\n") || (params.endAnchor?.includes("\n") ?? false)) {
+        return fail(
+          "anchors are single-line - for a multi-line range set anchor to the first line and endAnchor to the last",
+        );
+      }
 
       let start: number;
+      let startRelaxed = false;
       if (params.op === "insert" && params.anchor === "@start") {
         start = -1;
       } else if (params.op === "insert" && params.anchor === "@end") {
@@ -279,6 +346,7 @@ export default function (pi: ExtensionAPI): void {
         const found = findAnchor(lines, params.anchor, params.occurrence);
         if ("error" in found) return fail(found.error);
         start = found.index;
+        startRelaxed = found.relaxed === true;
       }
 
       let end = start;
@@ -294,16 +362,24 @@ export default function (pi: ExtensionAPI): void {
 
       const next = [...lines];
       const newLines = params.text !== undefined ? params.text.split("\n") : [];
+      // Name both resolved anchors so the receipt is unambiguous about the exact
+      // range that changed — a single-line edit shows one, a range shows both.
+      const startHash = lineHash(lines[start] ?? "");
+      const endHash = lineHash(lines[end] ?? "");
+      const rangeDesc =
+        end > start
+          ? `L${start + 1}-L${end + 1} (anchor ${startHash} .. endAnchor ${endHash})`
+          : `L${start + 1} (anchor ${startHash})`;
       let summary: string;
       if (params.op === "replace") {
         next.splice(start, end - start + 1, ...newLines);
-        summary = `replaced L${start + 1}-L${end + 1} with ${newLines.length} line(s)`;
+        summary = `replaced ${rangeDesc} with ${newLines.length} line(s)`;
       } else if (params.op === "insert") {
         next.splice(start + 1, 0, ...newLines);
         summary = `inserted ${newLines.length} line(s) after L${start + 1}`;
       } else {
         next.splice(start, end - start + 1);
-        summary = `deleted L${start + 1}-L${end + 1}`;
+        summary = `deleted ${rangeDesc}`;
       }
 
       const nextText = next.join("\n");
@@ -317,10 +393,12 @@ export default function (pi: ExtensionAPI): void {
       const freshAnchors =
         next.length > 0 ? anchorListing(next, touchedFrom, touchedTo) : "(file is now empty)";
       const warning = bracketWarning(raw, nextText);
-      const body =
-        warning !== undefined
-          ? `${summary}\n${freshAnchors}\n${warning}`
-          : `${summary}\n${freshAnchors}`;
+      // Disclose a whitespace-relaxed resolution so an auto-picked line is
+      // auditable in the receipt, per the never-destroy-code contract.
+      const disclosure = startRelaxed ? `matched L${start + 1} (whitespace relaxed)` : undefined;
+      const body = [summary, disclosure, freshAnchors, warning]
+        .filter((line): line is string => line !== undefined)
+        .join("\n");
       return {
         content: [{ type: "text", text: body }],
         details: {

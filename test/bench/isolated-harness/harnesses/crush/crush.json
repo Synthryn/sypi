@@ -1,11 +1,11 @@
 {
   "$schema": "https://charm.land/crush.json",
   "models": {
-    "large": { "model": "deepseek/deepseek-v4-flash", "provider": "openrouter" },
-    "small": { "model": "deepseek/deepseek-v4-flash", "provider": "openrouter" }
+    "large": { "model": "deepseek/deepseek-v4-flash", "provider": "proxy" },
+    "small": { "model": "deepseek/deepseek-v4-flash", "provider": "proxy" }
   },
   "providers": {
-    "openrouter": {
+    "proxy": {
       "type": "openai-compat",
       "base_url": "http://127.0.0.1:8080/api/v1",
       "api_key": "$OPENROUTER_API_KEY",

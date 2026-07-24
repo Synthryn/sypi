@@ -29,6 +29,13 @@ export interface IncidentBriefInput {
   filesSinceGreen: readonly string[];
   /** `git diff --stat` churn for those files, or `""` when git is unavailable. */
   statSummary: string;
+  /**
+   * Files that were already dirty before this session began (T-387): listed once
+   * as an informational note, never attributed to the agent. Omit or empty for none.
+   */
+  preExistingDirty?: readonly string[];
+  /** A file-scoped fix hint for auto-fixable failures (T-390), or omit for none. */
+  remedy?: string;
 }
 
 function clipHead(text: string, max: number): string {
@@ -49,6 +56,7 @@ function clipTail(text: string, max: number): string {
  */
 export function buildIncidentBrief(input: IncidentBriefInput): string {
   const { exitCode, failure, filesSinceGreen, statSummary } = input;
+  const preExisting = input.preExistingDirty ?? [];
   const lines: string[] = [`incident brief — gate red (exit ${exitCode})`, "failure:"];
   lines.push(clipTail(failure, FAILURE_MAX));
 
@@ -68,6 +76,16 @@ export function buildIncidentBrief(input: IncidentBriefInput): string {
     lines.push("changed since last green: no file-level changes tracked");
   }
 
+  // Pre-existing dirty files: informational only, never blamed on the agent.
+  if (preExisting.length > 0) {
+    lines.push(
+      `note: ${preExisting.length} file(s) were already modified before this session (not yours):`,
+    );
+    for (const file of preExisting.slice(0, MAX_FILES)) lines.push(`  ${file}`);
+    if (preExisting.length > MAX_FILES) lines.push(`  …${preExisting.length - MAX_FILES} more`);
+  }
+
   lines.push("open the files above for specifics — the full diff is omitted by design");
+  if (input.remedy !== undefined && input.remedy !== "") lines.push(input.remedy);
   return clipHead(lines.join("\n"), BRIEF_MAX);
 }

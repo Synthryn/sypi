@@ -26,6 +26,7 @@ import argparse
 import json
 import os
 import re
+import shutil
 import socket
 import subprocess
 import sys
@@ -83,6 +84,15 @@ def dotget(obj, path: str):
 
 def clone_repo(tasks: dict) -> Path:
     repo = Path("/work/repo")
+    # Prefer the repo baked into the base image at build time: copying a local
+    # tree is instant and identical for every container, so the 60 cold runs of a
+    # matrix don't each do a network clone (dead pre-measurement wait + variance).
+    # The tag-pinned baked copy is byte-identical to a fresh clone of the same ref.
+    cache = Path("/opt/repo-cache")
+    if cache.is_dir():
+        log(f"copying baked repo from {cache}")
+        shutil.copytree(cache, repo)
+        return repo
     url = tasks["targetRepo"]["url"]
     ref = tasks["targetRepo"]["ref"]
     log(f"cloning {url} @ {ref}")
@@ -134,9 +144,16 @@ def read_proxy_usage(since_line: int):
             u = json.loads(ln)
         except json.JSONDecodeError:
             continue
+        li = u.get("inputTokens") or 0
+        lo = u.get("outputTokens") or 0
+        # Skip a pure-zero usage line: a real completion always has >0 tokens, so a
+        # 0/0 capture is noise (e.g. an errored/validation call) that must never mask
+        # a harness's real usage or short-circuit the native fallback.
+        if li == 0 and lo == 0:
+            continue
         seen = True
-        tin += u.get("inputTokens") or 0
-        tout += u.get("outputTokens") or 0
+        tin += li
+        tout += lo
         tcache += u.get("cachedTokens") or 0
         if isinstance(u.get("cost"), (int, float)):
             cost += u["cost"]

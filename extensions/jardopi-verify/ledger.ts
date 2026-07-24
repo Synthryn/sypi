@@ -53,6 +53,16 @@ export function commandKind(command: string): CommandKind | undefined {
   return undefined;
 }
 
+/** One ordered verification run, tagged by who fired it, for order-aware checks. */
+interface RunRecord {
+  kind: CommandKind;
+  exitCode: number;
+  /** `bash` = a command the agent ran; `gate` = a run this extension fired. */
+  source: "bash" | "gate";
+  /** Monotonic sequence, ordering runs against edits. */
+  seq: number;
+}
+
 export class VerifyLedger {
   private readonly commands: CommandRecord[] = [];
   private readonly changed = new Set<string>();
@@ -62,6 +72,14 @@ export class VerifyLedger {
   private dirty = false;
   /** Exit code of the most recent gate run; `undefined` until one is seen. */
   private lastGateExit: number | undefined;
+  /** Kind of the most recent gate run, for the tripwire's equivalence check. */
+  private lastGateKindValue: CommandKind | undefined;
+  /** Ordered record of every verification run (bash + gate), for T-388. */
+  private readonly runs: RunRecord[] = [];
+  /** Monotonic clock over edits and runs. */
+  private seq = 0;
+  /** Sequence of the most recent edit; runs after it are "re-runs since the edit". */
+  private lastEditSeq = 0;
 
   /**
    * Record a shell command's outcome. Non-verification commands are ignored.
@@ -74,6 +92,8 @@ export class VerifyLedger {
     this.commands.push({ label, exitCode, kind });
     if (exitCode === null) return;
     this.lastGateExit = exitCode;
+    this.lastGateKindValue = kind;
+    this.runs.push({ kind, exitCode, source: "bash", seq: (this.seq += 1) });
     if (exitCode === 0) this.markGreen();
   }
 
@@ -81,6 +101,8 @@ export class VerifyLedger {
   recordGateRun(label: string, exitCode: number, kind: CommandKind = "check"): void {
     this.commands.push({ label, exitCode, kind });
     this.lastGateExit = exitCode;
+    this.lastGateKindValue = kind;
+    this.runs.push({ kind, exitCode, source: "gate", seq: (this.seq += 1) });
     if (exitCode === 0) this.markGreen();
   }
 
@@ -97,12 +119,16 @@ export class VerifyLedger {
       this.changedSinceGreen.add(file);
       any = true;
     }
-    if (any) this.dirty = true;
+    if (any) {
+      this.dirty = true;
+      this.lastEditSeq = this.seq += 1;
+    }
   }
 
   /** Mark the tree unverified without a filename (a mutation we can't attribute). */
   markDirty(): void {
     this.dirty = true;
+    this.lastEditSeq = this.seq += 1;
   }
 
   isDirty(): boolean {
@@ -111,6 +137,27 @@ export class VerifyLedger {
 
   lastGateFailed(): boolean {
     return this.lastGateExit !== undefined && this.lastGateExit !== 0;
+  }
+
+  /** The kind of the most recent gate/verification run, or `undefined`. */
+  lastGateKind(): CommandKind | undefined {
+    return this.lastGateKindValue;
+  }
+
+  /**
+   * True when the agent's OWN most recent run of `kind` after the last edit
+   * exited 0 (T-388). The tripwire uses this to avoid a false accusation: if the
+   * agent verifiably re-ran the equivalent command green since editing, a later
+   * red from this extension's own gate run must not fire the tripwire. Only the
+   * agent's bash runs count; a more-recent agent red of the same kind re-arms it.
+   */
+  agentReRanGreenSinceEdit(kind: CommandKind): boolean {
+    let latest: RunRecord | undefined;
+    for (const run of this.runs) {
+      if (run.source !== "bash" || run.kind !== kind || run.seq <= this.lastEditSeq) continue;
+      if (latest === undefined || run.seq > latest.seq) latest = run;
+    }
+    return latest !== undefined && latest.exitCode === 0;
   }
 
   lastGateLabel(): string | undefined {
