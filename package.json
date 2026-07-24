@@ -112,6 +112,7 @@
       "extensions/jardopi-statusline/entry.ts",
       "extensions/jardopi-stdin/entry.ts",
       "extensions/jardopi-subagents/entry.ts",
+      "extensions/jardopi-survey/entry.ts",
       "extensions/jardopi-swagger/entry.ts",
       "extensions/jardopi-tasks/entry.ts",
       "extensions/jardopi-telemetry/entry.ts",
