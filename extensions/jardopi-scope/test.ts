@@ -171,6 +171,45 @@ describe("blast-radius gate", () => {
     await read(h, "small.ts");
     expect(await edit(h, "small.ts", "b")).toBeUndefined();
   });
+
+  // --- recovery carve-out (T-398) ---
+
+  it("allows a whole-file write as recovery once the same file was edited incrementally this session", async () => {
+    const h = await load({ readConfig: () => cfg({ maxLines: 5 }) });
+    writeFileSync(join(h.cwd, "broken.ts"), "old\n");
+    await read(h, "broken.ts");
+    // an incremental edit dirties the file (small enough to not itself gate).
+    expect(await edit(h, "broken.ts", "x")).toBeUndefined();
+    const big = Array.from({ length: 20 }, (_, i) => `line ${i}`).join("\n");
+    // a large whole-file write to the SAME file passes as recovery, no repeat.
+    expect(await write(h, "broken.ts", big)).toBeUndefined();
+  });
+
+  it("still blocks a large whole-file write to a clean, untouched file", async () => {
+    const h = await load({ readConfig: () => cfg({ maxLines: 5 }) });
+    const big = Array.from({ length: 20 }, (_, i) => `line ${i}`).join("\n");
+    const result = await write(h, "clean.ts", big);
+    expect(result?.block).toBe(true);
+    expect(result?.reason).toContain("scope gate");
+  });
+
+  it("names the recovery carve-out in the block message", async () => {
+    const h = await load({ readConfig: () => cfg({ maxLines: 5 }) });
+    const big = Array.from({ length: 20 }, (_, i) => `line ${i}`).join("\n");
+    const result = await write(h, "clean.ts", big);
+    expect(result?.reason?.toLowerCase()).toContain("recovery");
+    expect(result?.reason?.toLowerCase()).toContain("whole-file write");
+  });
+
+  it("does not treat a fresh write to an unrelated file as recovery", async () => {
+    const h = await load({ readConfig: () => cfg({ maxLines: 5 }) });
+    writeFileSync(join(h.cwd, "broken.ts"), "old\n");
+    await read(h, "broken.ts");
+    expect(await edit(h, "broken.ts", "x")).toBeUndefined(); // dirties broken.ts only
+    const big = Array.from({ length: 20 }, (_, i) => `line ${i}`).join("\n");
+    const result = await write(h, "other.ts", big);
+    expect(result?.block).toBe(true);
+  });
 });
 
 // --- scope flag ------------------------------------------------------------
