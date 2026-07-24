@@ -8,7 +8,7 @@ default_thinking = false
 
 [providers.openrouter]
 type = "openai_legacy"
-base_url = "https://openrouter.ai/api/v1"
+base_url = "http://127.0.0.1:8080/api/v1"
 api_key = "${OPENROUTER_API_KEY}"
 
 [models.deepseek_via_openrouter]

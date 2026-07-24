@@ -5,7 +5,7 @@ model_provider = "openrouter"
 
 [model_providers.openrouter]
 name = "OpenRouter"
-base_url = "https://openrouter.ai/api/v1"
+base_url = "http://127.0.0.1:8080/api/v1"
 env_key = "OPENROUTER_API_KEY"
 # codex dropped "chat"; it now requires "responses". Works only if OpenRouter
 # serves the Responses API for this model - else codex has no compatible path.

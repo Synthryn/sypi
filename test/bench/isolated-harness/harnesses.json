@@ -23,7 +23,9 @@
       "verified": false,
       "_note": "baseline: vanilla Pi with zero jardopi extensions. The contrast with `jardopi` (same host + all extensions) is exactly jardopi's launch/context overhead.",
       "install": ["npm install -g @earendil-works/pi-coding-agent@0.80.10"],
-      "env": {},
+      "env": {
+        "OPENROUTER_BASE_URL": "http://127.0.0.1:8080/api/v1"
+      },
       "bin": "pi",
       "interactive": ["pi"],
       "headless": [
@@ -69,7 +71,9 @@
         "COPY_REPO",
         "pi install /opt/jardopi --no-approve"
       ],
-      "env": {},
+      "env": {
+        "OPENROUTER_BASE_URL": "http://127.0.0.1:8080/api/v1"
+      },
       "bin": "pi",
       "interactive": ["pi"],
       "headless": [
@@ -143,7 +147,7 @@
       "verified": false,
       "install": ["npm install -g @anthropic-ai/claude-code"],
       "env": {
-        "ANTHROPIC_BASE_URL": "https://openrouter.ai/api",
+        "ANTHROPIC_BASE_URL": "http://127.0.0.1:8080/api",
         "ANTHROPIC_API_KEY": "${OPENROUTER_API_KEY}",
         "ANTHROPIC_MODEL": "deepseek/deepseek-v4-flash"
       },
@@ -202,7 +206,8 @@
       "verified": false,
       "install": ["/opt/pyenv/bin/pip install --no-cache-dir aider-chat"],
       "env": {
-        "OPENROUTER_API_KEY": "${OPENROUTER_API_KEY}"
+        "OPENROUTER_API_KEY": "${OPENROUTER_API_KEY}",
+        "OPENROUTER_API_BASE": "http://127.0.0.1:8080/api/v1"
       },
       "bin": "aider",
       "interactive": [
@@ -238,7 +243,7 @@
       "verified": false,
       "install": ["npm install -g @qwen-code/qwen-code"],
       "env": {
-        "OPENAI_BASE_URL": "https://openrouter.ai/api/v1",
+        "OPENAI_BASE_URL": "http://127.0.0.1:8080/api/v1",
         "OPENAI_API_KEY": "${OPENROUTER_API_KEY}",
         "OPENAI_MODEL": "deepseek/deepseek-v4-flash"
       },
@@ -263,7 +268,8 @@
       "env": {
         "GOOSE_PROVIDER": "openrouter",
         "GOOSE_MODEL": "deepseek/deepseek-v4-flash",
-        "OPENROUTER_API_KEY": "${OPENROUTER_API_KEY}"
+        "OPENROUTER_API_KEY": "${OPENROUTER_API_KEY}",
+        "OPENROUTER_HOST": "http://127.0.0.1:8080"
       },
       "bin": "goose",
       "interactive": ["goose", "session"],
@@ -300,7 +306,9 @@
       "verified": false,
       "_note": "PROVISIONAL: kilo has a standalone CLI (`kilo run --auto`, headless); npm package name + OpenRouter routing env unverified - calibrate.",
       "install": ["npm install -g @kilocode/cli"],
-      "env": { "OPENROUTER_API_KEY": "${OPENROUTER_API_KEY}" },
+      "env": {
+        "OPENROUTER_API_KEY": "${OPENROUTER_API_KEY}"
+      },
       "providerFiles": ["kilo.json"],
       "bin": "kilo",
       "interactive": ["kilo"],

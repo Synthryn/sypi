@@ -33,6 +33,7 @@ def main() -> None:
             "openMs": o.get("openMs"),
             "ok": q.get("ok"),
             "qMs": q.get("totalMs"),
+            "src": q.get("usageSource", "-"),
             "tok": q.get("tokens"),
             "st": ",".join(sorted(st)) or "-",
             "wch": ",".join(sorted(wch)) or "-",
@@ -43,10 +44,12 @@ def main() -> None:
         return
 
     w = max(len(r["h"]) for r in rows)
-    print(f"{'harness':{w}}  {'openMs':>7} {'query':>5} {'qMs':>6} {'tok':>6}  settled state | wchan")
+    print(f"{'harness':{w}}  {'openMs':>7} {'query':>5} {'qMs':>6} {'src':>6} {'tok':>6}  settled state | wchan")
     for r in rows:
         print(f"{r['h']:{w}}  {str(r['openMs']):>7} {('OK' if r['ok'] else 'FAIL'):>5} "
-              f"{str(r['qMs']):>6} {str(r['tok']):>6}  {r['st']} | {r['wch']}")
+              f"{str(r['qMs']):>6} {str(r['src']):>6} {str(r['tok']):>6}  {r['st']} | {r['wch']}")
+    print("\nsrc=proxy means token/cost came from the capture proxy (uniform, exact); "
+          "src=cli means the harness bypassed the proxy (fell back to its self-report).")
 
     # Intersect the settled wchans across every harness that produced a trace.
     common = None

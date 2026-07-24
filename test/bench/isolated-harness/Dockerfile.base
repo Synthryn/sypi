@@ -23,7 +23,7 @@ RUN python3 -m venv /opt/pyenv \
 ENV PATH="/opt/pyenv/bin:${PATH}"
 
 WORKDIR /opt/bench
-COPY bench.py harnesses.json tasks.json ./
+COPY bench.py proxy.py harnesses.json tasks.json ./
 
 # Each harness image sets HARNESS_ID and (optionally) installs its CLI, then
 # inherits this entrypoint. bench.py selects its descriptor by HARNESS_ID.

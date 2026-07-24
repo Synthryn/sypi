@@ -3,7 +3,7 @@
   "model": "openrouter/deepseek/deepseek-v4-flash",
   "provider": {
     "openrouter": {
-      "options": { "apiKey": "{env:OPENROUTER_API_KEY}" }
+      "options": { "apiKey": "{env:OPENROUTER_API_KEY}", "baseURL": "http://127.0.0.1:8080/api/v1" }
     }
   }
 }

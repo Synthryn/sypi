@@ -26,6 +26,7 @@ import argparse
 import json
 import os
 import re
+import socket
 import subprocess
 import sys
 import time
@@ -38,6 +39,8 @@ HERE = Path(__file__).resolve().parent
 OPEN_TIMEOUT_S = 60
 TASK_TIMEOUT_S = 180
 PROXY_TIMEOUT_S = 40
+PROXY_PORT = 8080
+PROXY_USAGE_LOG = "/work/proxy-usage.jsonl"
 POLL_S = 0.15  # open-probe poll interval
 IDLE_WINDOW_S = 0.8  # must stay idle this long to count as "booted + waiting"
 TREE_CPU_THRESH = 0.35  # tree CPU rate (cores) above this = the app is doing boot work
@@ -90,30 +93,64 @@ def clone_repo(tasks: dict) -> Path:
     return repo
 
 
-def start_proxy(entry: dict, env: dict):
-    """Claude Code path: bring up the LiteLLM Anthropic->OpenRouter proxy."""
-    cmd = entry.get("startProxy")
-    if not cmd:
-        return None
-    log("starting translation proxy")
+def start_capture_proxy(env: dict):
+    """Start the local capture proxy (proxy.py). Every harness is pointed at it
+    (base_url in its config/env), so token/cost/cache come from OpenRouter's own
+    usage - identically for all - instead of each CLI's self-report."""
     logf = open("/work/proxy.log", "w")
-    proc = subprocess.Popen(expand(cmd).split(), stdout=logf, stderr=subprocess.STDOUT, env=env)
-    deadline = time.monotonic() + PROXY_TIMEOUT_S
+    penv = dict(env)
+    penv["PROXY_USAGE_LOG"] = PROXY_USAGE_LOG
+    penv["PROXY_PORT"] = str(PROXY_PORT)
+    proc = subprocess.Popen(
+        [sys.executable, str(HERE / "proxy.py")], env=penv, stdout=logf, stderr=subprocess.STDOUT
+    )
+    deadline = time.monotonic() + 10
     while time.monotonic() < deadline:
         try:
-            r = subprocess.run(
-                ["curl", "-fsS", "http://localhost:4000/health/liveliness"],
-                capture_output=True,
-                timeout=3,
-            )
-            if r.returncode == 0:
-                log("proxy healthy")
-                return proc
-        except subprocess.SubprocessError:
-            pass
-        time.sleep(1)
-    log("WARNING: proxy never became healthy (see /work/proxy.log)")
+            sock = socket.create_connection(("127.0.0.1", PROXY_PORT), timeout=0.5)
+            sock.close()
+            log(f"capture proxy up on :{PROXY_PORT}")
+            return proc
+        except OSError:
+            time.sleep(0.1)
+    log("WARNING: capture proxy never came up (see /work/proxy.log)")
     return proc
+
+
+def read_proxy_usage(since_line: int):
+    """Sum the proxy-captured usage appended since line index `since_line`."""
+    try:
+        lines = Path(PROXY_USAGE_LOG).read_text().splitlines()
+    except OSError:
+        return None
+    new = lines[since_line:]
+    if not new:
+        return None
+    tin = tout = tcache = 0
+    cost = 0.0
+    seen = False
+    for ln in new:
+        try:
+            u = json.loads(ln)
+        except json.JSONDecodeError:
+            continue
+        seen = True
+        tin += u.get("inputTokens") or 0
+        tout += u.get("outputTokens") or 0
+        tcache += u.get("cachedTokens") or 0
+        if isinstance(u.get("cost"), (int, float)):
+            cost += u["cost"]
+    if not seen:
+        return None
+    return {"inputTokens": tin, "outputTokens": tout, "cachedTokens": tcache,
+            "tokens": tin + tout, "cost": cost or None}
+
+
+def usage_log_len() -> int:
+    try:
+        return len(Path(PROXY_USAGE_LOG).read_text().splitlines())
+    except OSError:
+        return 0
 
 
 def cpu_s(pid: int) -> float | None:
@@ -360,8 +397,9 @@ def run_doctor(entry: dict, env: dict, cwd: Path) -> dict:
     warm = next((t for t in tasks if t["id"] == "warmup"), tasks[0])
     res = run_task(entry, env, cwd, warm, 0, timeout=DOCTOR_TASK_TIMEOUT_S)
     verdict = "OK" if res["ok"] else f"FAIL exit={res['exitCode']}"
-    print(f"[doctor:{hid}] QUERY({warm['id']}): {verdict} "
-          f"{res['totalMs']}ms tokens={res['tokens']} cost={res['cost']}")
+    print(f"[doctor:{hid}] QUERY({warm['id']}): {verdict} {res['totalMs']}ms "
+          f"src={res['usageSource']} in={res['inputTokens']} out={res['outputTokens']} "
+          f"cached={res['cachedTokens']} cost={res['cost']}")
     try:
         stderr_tail = Path("/work/stderr.log").read_text()[-300:]
     except OSError:
@@ -457,6 +495,7 @@ def run_task(entry: dict, env: dict, cwd: Path, task: dict, repeat: int,
              timeout: float = TASK_TIMEOUT_S):
     argv = [expand(a).replace("{prompt}", task["prompt"]) for a in entry["headless"]]
     log(f"task {task['id']}: {entry['bin']} headless")
+    usage_mark = usage_log_len()  # proxy usage captured before this task
     raw_lines: list = []
     line_ts: list = []
     start = time.monotonic()
@@ -494,6 +533,16 @@ def run_task(entry: dict, env: dict, cwd: Path, task: dict, repeat: int,
     total_ms = round((time.monotonic() - start) * 1000)
 
     u = parse_usage(entry, raw_lines, line_ts, start)
+    # The capture proxy is AUTHORITATIVE for tokens/cost/cache - OpenRouter's own
+    # usage, identical across every harness. Fall back to the CLI's self-report
+    # only if the proxy captured nothing (harness bypassed it).
+    pu = read_proxy_usage(usage_mark)
+    if pu:
+        for k in ("tokens", "inputTokens", "outputTokens", "cachedTokens", "cost"):
+            u[k] = pu[k]
+        u["usageSource"] = "proxy"
+    else:
+        u["usageSource"] = "cli"
     # tok/s over the generation window when we have output tokens + a span.
     tok_per_sec = None
     if u["outputTokens"] and first_token_ts and last_token_ts and last_token_ts > first_token_ts:
@@ -520,6 +569,7 @@ def run_task(entry: dict, env: dict, cwd: Path, task: dict, repeat: int,
         "inputTokens": u["inputTokens"],
         "outputTokens": u["outputTokens"],
         "cachedTokens": u["cachedTokens"],
+        "usageSource": u.get("usageSource", "cli"),
         "peakRssMb": peak_rss,
         "cost": u["cost"],
         "correct": correct,
@@ -572,7 +622,7 @@ def main() -> int:
             log(f"WARNING: could not render {rf} ({e})")
 
     repo = clone_repo(tasks)
-    proxy = start_proxy(entry, env)
+    proxy = start_capture_proxy(env)
 
     try:
         if args.calibrate:
