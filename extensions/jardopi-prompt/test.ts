@@ -1,6 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
+import { writeProfile } from "../../core/index.ts";
 import { createHarness, type Harness } from "../../test/harness.ts";
 import extension, { buildSystemPrompt, collectRulesFiles, presetFor } from "./index.ts";
 
@@ -24,6 +25,49 @@ describe("jardopi-prompt", () => {
     expect(result?.systemPrompt).toContain("caveman ultra");
     expect(result?.systemPrompt).toContain("Scope — YAGNI");
     expect(result?.systemPrompt).toContain("Preset: Claude");
+  });
+
+  it("appends exactly the three promptGuidelines bullets by default (no profile field)", async () => {
+    h.model = { provider: "anthropic", id: "claude-opus", name: "Opus" };
+    const [result] = (await h.emit("before_agent_start", {
+      type: "before_agent_start",
+      prompt: "hi",
+      systemPrompt: "PI BASE",
+    })) as Array<{ systemPrompt: string }>;
+    const prompt = result?.systemPrompt ?? "";
+    expect(prompt).toContain("# Guidelines");
+    expect(prompt).toContain(
+      "surveying multiple dirs/repos: one batched command per sweep, never serial per-dir ls/cat",
+    );
+    expect(prompt).toContain(
+      "after an edit, trust the edit receipt: re-read only what the receipt says changed",
+    );
+    expect(prompt).toContain(
+      "cosmetic-only issues (blank lines, spacing): fix once or leave, never loop",
+    );
+    // exactly one Guidelines heading, exactly three bullets under it — no duplicates.
+    expect(prompt.split("# Guidelines").length - 1).toBe(1);
+    const guidelinesBlock = prompt.slice(prompt.indexOf("# Guidelines"));
+    expect(guidelinesBlock.split("\n- ").length - 1).toBe(3);
+  });
+
+  it("promptGuidelines: false disables the block cleanly; clearing restores the default", async () => {
+    h.model = { provider: "anthropic", id: "claude-opus", name: "Opus" };
+    writeProfile({ name: "personal", promptGuidelines: false });
+    const [off] = (await h.emit("before_agent_start", {
+      type: "before_agent_start",
+      prompt: "hi",
+      systemPrompt: "PI BASE",
+    })) as Array<{ systemPrompt: string }>;
+    expect(off?.systemPrompt).not.toContain("# Guidelines");
+
+    writeProfile({ name: "personal" });
+    const [on] = (await h.emit("before_agent_start", {
+      type: "before_agent_start",
+      prompt: "hi",
+      systemPrompt: "PI BASE",
+    })) as Array<{ systemPrompt: string }>;
+    expect(on?.systemPrompt).toContain("# Guidelines");
   });
 
   it("swaps the preset with the active model", () => {

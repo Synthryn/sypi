@@ -12,7 +12,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, extname, join, parse } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { CAVEMAN_ULTRA, dumpPrompt } from "../../core/index.ts";
+import { activeProfile, CAVEMAN_ULTRA, dumpPrompt, readProfile } from "../../core/index.ts";
 
 /**
  * Prompt fragments, layered per turn:
@@ -46,6 +46,14 @@ Define done as a check you can run. Loop until it passes; report failures verbat
 Never write agent/tool state into the user's repo. Confirm irreversible/outward actions.
 
 ${CAVEMAN_ULTRA}`;
+
+// Minimal standing guidance to prevent observed flail patterns. Appended, not
+// a replacement for the host's own default prompt — profile-toggleable via
+// `promptGuidelines` (default on).
+const PROMPT_GUIDELINES = `# Guidelines
+- surveying multiple dirs/repos: one batched command per sweep, never serial per-dir ls/cat
+- after an edit, trust the edit receipt: re-read only what the receipt says changed
+- cosmetic-only issues (blank lines, spacing): fix once or leave, never loop`;
 
 const PRESETS: Array<{ match: RegExp; preset: string }> = [
   {
@@ -132,9 +140,13 @@ export function collectRulesFiles(cwd: string): string[] {
   return found;
 }
 
-export function buildSystemPrompt(current: string, modelId: string): string {
+export function buildSystemPrompt(
+  current: string,
+  modelId: string,
+  guidelinesEnabled = true,
+): string {
   const preset = presetFor(modelId);
-  return [current, BASE_PROMPT, preset]
+  return [current, BASE_PROMPT, preset, guidelinesEnabled ? PROMPT_GUIDELINES : undefined]
     .filter((part) => part !== undefined && part !== "")
     .join("\n\n");
 }
@@ -163,7 +175,10 @@ export default function (pi: ExtensionAPI): void {
     const modelId =
       typeof model === "object" && model !== null && "id" in model ? String(model.id) : "";
     const current = typeof event.systemPrompt === "string" ? event.systemPrompt : "";
-    const composed = buildSystemPrompt(current, modelId);
+    // Defensive: readProfile fails safe to undefined (missing file, bad JSON,
+    // schema mismatch) — guidelines default on, off only when set to false.
+    const guidelinesEnabled = readProfile(activeProfile(ctx.cwd))?.promptGuidelines !== false;
+    const composed = buildSystemPrompt(current, modelId, guidelinesEnabled);
     // Env-gated debug dump of the composed prompt (no-op when unset).
     dumpPrompt(`before_agent_start model=${modelId || "unknown"}`, composed);
     return { systemPrompt: composed };
