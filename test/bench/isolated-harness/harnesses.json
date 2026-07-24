@@ -346,12 +346,8 @@
           "message.usage.cacheRead",
           "message.usage.cacheWrite"
         ],
-        "outputTokenPaths": [
-          "message.usage.output"
-        ],
-        "cachedTokenPaths": [
-          "message.usage.cacheRead"
-        ],
+        "outputTokenPaths": ["message.usage.output"],
+        "cachedTokenPaths": ["message.usage.cacheRead"],
         "costPath": "message.usage.cost.total"
       }
     },
