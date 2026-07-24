@@ -582,7 +582,7 @@ describe("bordered tool card", () => {
     return { h, deps, result };
   }
 
-  it("collapsed: at most 4 bordered lines — header, up to two flagged items, footer", async () => {
+  it("collapsed: a bordered header + footer, the full report behind ctrl+o", async () => {
     const { h, result } = await scanFixture();
     const rr = (h.tools.get("slop") as unknown as RenderSurface).renderResult;
     const comp = rr(
@@ -592,29 +592,22 @@ describe("bordered tool card", () => {
       ctxLike({}),
     );
     const lines = comp.render(400);
-    expect(lines.length).toBeLessThanOrEqual(4);
+    // success collapses to the shared card's header + footer only (identical to
+    // read/grep); the flagged items live behind ctrl+o, not in a preview body.
+    expect(lines).toHaveLength(2);
     expect(lines[0]).toContain("╭─");
     expect(untag(lines[0] ?? "")).toContain("slop hit(s) across 1 file(s)");
-    expect(lines[1]).toContain("│");
-    expect(untag(lines[1] ?? "")).toContain("x.ts:1 [lorem-ipsum]");
-    expect(untag(lines[lines.length - 1] ?? "")).toContain("ctrl+o for full report");
+    expect(untag(lines[lines.length - 1] ?? "")).toContain("ctrl+o for full output");
     // width-clamped: never overflows even when the marker fg inflates width
     for (const line of comp.render(30)) expect(visibleWidth(line)).toBeLessThanOrEqual(30);
   });
 
   it("renders every line within a 40-column terminal (borders never wrap)", () => {
-    const details = {
-      op: "scan",
-      scanned: 3,
-      flagged: [{ file: "a-very-long-path/to/some/file.ts", line: 12, ruleId: "lorem-ipsum" }],
-      rules: [],
-      agentGuidance: [],
-      diagnostics: [],
-    };
     const lines = renderSlopCard(
       {
         text: "1 slop hit(s) across 3 file(s):\n  long report line that overflows the terminal width",
-        details,
+        diff: undefined,
+        target: "",
         isError: false,
         expanded: false,
         durationMs: 340,
@@ -649,18 +642,11 @@ describe("bordered tool card", () => {
   });
 
   it("zero hits collapse to a clean header + footer", () => {
-    const details = {
-      op: "scan",
-      scanned: 7,
-      flagged: [],
-      rules: [],
-      agentGuidance: [],
-      diagnostics: [],
-    };
     const lines = renderSlopCard(
       {
         text: "No machine-detectable slop across 7 file(s).",
-        details,
+        diff: undefined,
+        target: "",
         isError: false,
         expanded: false,
         durationMs: undefined,
@@ -672,11 +658,12 @@ describe("bordered tool card", () => {
     expect(untag(lines[0] ?? "")).toContain("no slop across 7 file(s)");
   });
 
-  it("an error result collapses to a bordered header carrying the error", () => {
+  it("an error result keeps its first line inside the bordered card", () => {
     const lines = renderSlopCard(
       {
         text: "slop: boom",
-        details: { op: "scan" },
+        diff: undefined,
+        target: "",
         isError: true,
         expanded: false,
         durationMs: undefined,
@@ -684,7 +671,9 @@ describe("bordered tool card", () => {
       80,
       fg,
     );
-    expect(lines).toHaveLength(2);
+    // the shared card keeps an error's first line in its body (header + body +
+    // footer), the error text also colouring the header summary.
+    expect(lines).toHaveLength(3);
     expect(lines[0]).toContain("«error:slop: boom»");
   });
 
@@ -692,7 +681,8 @@ describe("bordered tool card", () => {
     const lines = renderSlopCard(
       {
         text: "slop: boom",
-        details: { op: "scan" },
+        diff: undefined,
+        target: "",
         isError: true,
         expanded: false,
         durationMs: 300,

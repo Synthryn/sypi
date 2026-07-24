@@ -21,20 +21,16 @@
 import { Type, type Static } from "typebox";
 import { Check } from "typebox/value";
 import type {
-  AgentToolResult,
   ExtensionAPI,
   ExtensionCommandContext,
   ExtensionUIContext,
-  Theme,
-  ToolRenderResultOptions,
 } from "@earendil-works/pi-coding-agent";
 import { getSelectListTheme } from "@earendil-works/pi-coding-agent";
-import type { Component } from "@earendil-works/pi-tui";
 import {
   activeProfile,
-  boundTheme,
   mountBoard,
   readProfile,
+  toolCardRenderers,
   type AuthCodeCallbackWaiter,
   type OAuthTokens,
 } from "../../core/index.ts";
@@ -72,16 +68,7 @@ import {
 } from "./api.ts";
 import { mcpLogin } from "./auth.ts";
 import { createAtlassianBoard, describeAuthStatus } from "./board.ts";
-import {
-  describeCall,
-  linesComponent,
-  opOf,
-  renderCallLine,
-  renderResultCard,
-  resultText,
-  type AtlassianCardInput,
-  type Fg,
-} from "./render.ts";
+import { atlassianSpec } from "./render.ts";
 
 /** Injectable seams so tests run fully offline (fake fetch + fake browser redirect). */
 export interface AtlassianDeps {
@@ -90,12 +77,6 @@ export interface AtlassianDeps {
   waitForCallback?: AuthCodeCallbackWaiter;
   store?: CredentialStore;
 }
-
-/**
- * The render-context fields the card reads (structural: the full
- * ToolRenderContext is not root-exported; mirrors jardopi-tools' RenderCtx).
- */
-type RenderCtx = { args: unknown; isError: boolean; isPartial: boolean };
 
 /** Profile-level `atlassian` config, resolved to concrete flags. */
 export interface AtlassianMode {
@@ -462,32 +443,10 @@ export function setup(pi: ExtensionAPI, deps?: AtlassianDeps): void {
       label: "Atlassian",
       description: readOnly ? READ_ONLY_DESCRIPTION : FULL_DESCRIPTION,
       parameters: readOnly ? readOnlyParameters : parameters,
-      // Self-frame the result as a compact card so the (already-bounded) text
-      // never lands raw in the chat body for the model to echo.
-      renderShell: "self",
-      renderCall: (args: unknown, theme: Theme, context: RenderCtx): Component => {
-        const fg: Fg = boundTheme(theme).fg;
-        // Once settled, the result card owns the row; render nothing here.
-        if (!context.isPartial) return linesComponent(() => []);
-        return linesComponent(() => [renderCallLine(opOf(args), describeCall(args), fg)]);
-      },
-      renderResult: (
-        result: AgentToolResult<unknown>,
-        options: ToolRenderResultOptions,
-        theme: Theme,
-        context: RenderCtx,
-      ): Component => {
-        // Streaming/partial results stay collapsed behind the in-flight line.
-        if (options.isPartial) return linesComponent(() => []);
-        const fg: Fg = boundTheme(theme).fg;
-        const input: AtlassianCardInput = {
-          op: opOf(context.args),
-          text: resultText(result.content),
-          isError: context.isError,
-          expanded: options.expanded,
-        };
-        return linesComponent((width) => renderResultCard(input, width, fg));
-      },
+      // Self-frame the result through core's shared tool card so the (already-
+      // bounded) text never lands raw in the chat body, and the atlassian tool
+      // renders in the exact same chrome as every other jardopi tool.
+      ...toolCardRenderers("atlassian", atlassianSpec),
       async execute(_toolCallId, params, _signal, _onUpdate, _ctx) {
         try {
           const text = boundResult(await dispatch(http, params, readOnly));

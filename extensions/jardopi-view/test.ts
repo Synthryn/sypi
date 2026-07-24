@@ -474,20 +474,33 @@ describe("jardopi-view extension", () => {
     expect(result.content[0]?.text).toContain(`truncated at ${MAX_MARKDOWN_CHARS}`);
   });
 
-  it("renderResult renders themed markdown inline", async () => {
+  it("renderResult renders the shared tool card, full markdown behind expand", async () => {
     const result = await h.callTool("md", { content: "# Inline\n\n**bold**" });
-    const component = getRenderResult(h)(
+    const renderResult = getRenderResult(h);
+    // Collapsed: header + footer only (shared card), the markdown body is hidden.
+    const collapsed = renderResult(
       result,
       { expanded: false, isPartial: false },
       style,
       renderContext(result),
-    );
-    const lines = component.render(80);
-    expect(lines[0]).toBe("<b><mdHeading># Inline</></b>");
-    expect(lines[2]).toContain("<b><text>bold</></b>");
+    ).render(80);
+    expect(collapsed).toHaveLength(2);
+    expect(untag(collapsed[0] ?? "")).toContain("md");
+    expect(untag(collapsed[0] ?? "")).toContain("→");
+    // Expanded: the markdown body renders between the borders (colour-only;
+    // bold/italic degrade to plain since a spec's expand receives only `fg`).
+    const expanded = renderResult(
+      result,
+      { expanded: true, isPartial: false },
+      style,
+      renderContext(result),
+    ).render(80);
+    expect(expanded.length).toBeGreaterThan(2);
+    expect(expanded.join("\n")).toContain("<mdHeading># Inline</>");
+    expect(untag(expanded.join("\n"))).toContain("bold");
   });
 
-  it("renderResult collapses long output to a preview with an expand hint", async () => {
+  it("renderResult collapses to a one-line card and expands to the full body", async () => {
     const doc = Array.from({ length: 40 }, (_, i) => `p${i}`).join("\n\n");
     const result = await h.callTool("md", { content: doc });
     const renderResult = getRenderResult(h);
@@ -496,29 +509,31 @@ describe("jardopi-view extension", () => {
       { expanded: false, isPartial: false },
       style,
       renderContext(result),
-    );
-    expect(collapsed.render(80)).toHaveLength(PREVIEW_LINES + 1);
-    // Hint wording depends on whether the expand keybinding resolves at runtime
-    // (real app: "press ctrl+o to expand"; no keybindings loaded: "expand to view").
-    expect(collapsed.render(80).at(-1)).toContain("expand");
+    ).render(80);
+    // Header + footer only; the expand hint rides the footer rule.
+    expect(collapsed).toHaveLength(2);
+    expect(untag(collapsed.at(-1) ?? "")).toContain("ctrl+o");
     const expanded = renderResult(
       result,
       { expanded: true, isPartial: false },
       style,
       renderContext(result),
-    );
-    expect(expanded.render(80)).toHaveLength(79);
+    ).render(80);
+    // 40 paragraphs → 79 rendered lines, wrapped by the top + bottom borders.
+    expect(expanded).toHaveLength(81);
+    expect(untag(expanded.join("\n"))).toContain("p39");
   });
 
-  it("renderResult falls back to plain error text for error results", async () => {
+  it("renderResult renders an error result inside the shared card", async () => {
     const result = await h.callTool("md", { file: "missing.md" });
-    const component = getRenderResult(h)(
+    const lines = getRenderResult(h)(
       result,
       { expanded: false, isPartial: false },
       style,
       renderContext(result),
-    );
-    const lines = component.render(80);
+    ).render(80);
+    // Error card: top border + the error detail line + footer.
+    expect(lines).toHaveLength(3);
     expect(lines[0]).toContain("<error>");
     expect(untag(lines.join(" "))).toContain("cannot read");
   });

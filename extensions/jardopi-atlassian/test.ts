@@ -6,9 +6,13 @@ import type { SelectListTheme } from "@earendil-works/pi-tui";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { createHarness, type Harness } from "../../test/harness.ts";
 import {
+  renderCallLine,
+  renderToolCard,
   writeProfile,
   writeState,
   type AuthCodeCallbackWaiter,
+  type CardInput,
+  type Fg,
   type Profile,
 } from "../../core/index.ts";
 import { CredentialStoreUnavailableError, type CredentialStore } from "../../core/credentials.ts";
@@ -42,14 +46,7 @@ import {
   type StoredAuth,
 } from "./api.ts";
 import { MCP_METADATA_URL, READ_SCOPES, WRITE_SCOPES } from "./auth.ts";
-import {
-  describeCall,
-  opOf,
-  renderCallLine,
-  renderResultCard,
-  resultText,
-  type Fg,
-} from "./render.ts";
+import { atlassianSpec, describeCall, opOf, resultText } from "./render.ts";
 
 /** Identity colouring: strip theme escapes so assertions see plain text. */
 const cardFg: Fg = (_color, text) => text;
@@ -1879,7 +1876,24 @@ describe("jardopi-atlassian", () => {
     });
   });
 
-  describe("result card (compact bordered rendering)", () => {
+  describe("result card (shared core tool card)", () => {
+    /** Build a settled card through core's shared assembler with atlassian's spec. */
+    function card(
+      args: unknown,
+      text: string,
+      opts: { isError?: boolean; expanded?: boolean } = {},
+    ): string {
+      const input: CardInput = {
+        text,
+        diff: undefined,
+        target: atlassianSpec.target(args),
+        isError: opts.isError ?? false,
+        expanded: opts.expanded ?? false,
+        durationMs: undefined,
+      };
+      return renderToolCard("atlassian", atlassianSpec, input, 120, cardFg).join("\n");
+    }
+
     it("opOf / describeCall / resultText read the call + result shape", () => {
       expect(opOf({ op: "jira_search" })).toBe("jira_search");
       expect(opOf(null)).toBe("");
@@ -1889,53 +1903,47 @@ describe("jardopi-atlassian", () => {
       expect(resultText([{ type: "image" }])).toBe("");
     });
 
-    it("collapsed card summarizes in the header and hides overflow behind ctrl+o", () => {
-      const card = renderResultCard(
-        {
-          op: "jira_search",
-          text: "3 issue(s)\nAAA\nBBB\nCCC\nDDD",
-          isError: false,
-          expanded: false,
-        },
-        120,
-        cardFg,
-      ).join("\n");
-      expect(card).toContain("atlassian");
-      expect(card).toContain("jira_search");
-      expect(card).toContain("3 issue(s)"); // the header summary line
-      expect(card).toContain("AAA");
-      expect(card).toContain("CCC");
-      expect(card).not.toContain("DDD"); // 4th row is behind the fold
-      expect(card).toContain("ctrl+o for full output");
+    it("collapsed card summarizes in the header and hides the body behind ctrl+o", () => {
+      const rendered = card(
+        { op: "jira_search", jql: "project = X" },
+        "3 issue(s)\nAAA\nBBB\nCCC\nDDD",
+      );
+      expect(rendered).toContain("atlassian");
+      expect(rendered).toContain("jira_search"); // header target
+      expect(rendered).toContain("3 issue(s)"); // the header summary line
+      // Shared chrome collapses success to header + footer only; body hidden.
+      expect(rendered).not.toContain("AAA");
+      expect(rendered).not.toContain("DDD");
+      expect(rendered).toContain("ctrl+o for full output");
     });
 
     it("expanded card shows the full (already-bounded) payload, no hint", () => {
-      const card = renderResultCard(
-        {
-          op: "jira_search",
-          text: "3 issue(s)\nAAA\nBBB\nCCC\nDDD",
-          isError: false,
-          expanded: true,
-        },
-        120,
-        cardFg,
-      ).join("\n");
-      expect(card).toContain("DDD");
-      expect(card).not.toContain("ctrl+o for full output");
+      const rendered = card(
+        { op: "jira_search", jql: "project = X" },
+        "3 issue(s)\nAAA\nBBB\nCCC\nDDD",
+        { expanded: true },
+      );
+      expect(rendered).toContain("AAA");
+      expect(rendered).toContain("DDD");
+      // The first line is the header summary, not repeated in the body.
+      expect(rendered).not.toContain("ctrl+o for full output");
     });
 
     it("error card carries the failure line as its summary", () => {
-      const card = renderResultCard(
-        { op: "get_issue", text: "Jira issue X-404 not found", isError: true, expanded: false },
-        120,
-        cardFg,
-      ).join("\n");
-      expect(card).toContain("get_issue");
-      expect(card).toContain("not found");
+      const rendered = card({ op: "get_issue", key: "X-404" }, "Jira issue X-404 not found", {
+        isError: true,
+      });
+      expect(rendered).toContain("get_issue");
+      expect(rendered).toContain("not found");
     });
 
     it("in-flight line shows the op + target while a call runs", () => {
-      const line = renderCallLine("jira_search", "project = X", cardFg);
+      const line = renderCallLine(
+        "atlassian",
+        atlassianSpec,
+        atlassianSpec.target({ op: "jira_search", jql: "project = X" }),
+        cardFg,
+      );
       expect(line).toContain("atlassian");
       expect(line).toContain("jira_search");
       expect(line).toContain("project = X");

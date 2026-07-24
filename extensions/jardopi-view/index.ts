@@ -24,8 +24,16 @@ import type { ExtensionAPI, ExtensionCommandContext, Theme } from "@earendil-wor
 import { getSelectListTheme, keyText } from "@earendil-works/pi-coding-agent";
 import type { SelectItem, SelectListLayoutOptions, SelectListTheme } from "@earendil-works/pi-tui";
 import { SelectList } from "@earendil-works/pi-tui";
-import { linesComponent, mountBoard, type MdStyle } from "../../core/index.ts";
-import { plainFallback, renderMarkdown } from "../../core/markdown.ts";
+import {
+  type Fg,
+  genericToolCard,
+  linesComponent,
+  type MdStyle,
+  mountBoard,
+  strArg,
+  toolCardRenderers,
+} from "../../core/index.ts";
+import { renderMarkdown } from "../../core/markdown.ts";
 
 export const ENTRY_TYPE = "jardopi.view.md";
 /** Keybinding that toggles collapsed tool/message output (default ctrl+o). */
@@ -193,17 +201,15 @@ function toolError(text: string): ViewToolResult {
   return { content: [{ type: "text", text }], details: undefined, isError: true };
 }
 
-/** Joined text blocks of a tool-result content array (defensive: unknown-in). */
-function textOf(content: readonly unknown[]): string {
-  const parts: string[] = [];
-  for (const item of content) {
-    if (typeof item !== "object" || item === null) continue;
-    const record = item as Record<string, unknown>;
-    if (record["type"] === "text" && typeof record["text"] === "string") {
-      parts.push(record["text"]);
-    }
-  }
-  return parts.join("\n");
+/**
+ * An `MdStyle` backed by a bare theme `fg`: colours paint through the theme,
+ * but bold/italic/underline degrade to plain text. The shared tool-card threads
+ * only `fg` into a spec's `expand`, so the `md` tool result renders colour-only
+ * markdown; full-weight rendering lives on the `/md` entry renderer, which still
+ * receives the real theme.
+ */
+function fgMdStyle(fg: Fg): MdStyle {
+  return { fg, bold: (t) => t, italic: (t) => t, underline: (t) => t };
 }
 
 /** Read + cap a markdown file; returns an error string instead of throwing. */
@@ -227,6 +233,16 @@ function loadFile(cwd: string, file: string): { details: ViewDetails } | { error
 
 export default function (pi: ExtensionAPI): void {
   pi.registerTool<typeof parameters, ViewDetails | undefined>({
+    ...toolCardRenderers(
+      "md",
+      genericToolCard({
+        target: (args) => strArg(args, "file") ?? "",
+        // Full markdown body behind ctrl+o: reproduces the entry renderer's
+        // expanded view (fgMdStyle: colour-only, since a spec's expand gets fg).
+        expand: (view, _target, width, fg): string[] =>
+          buildViewLines({ markdown: view.text }, fgMdStyle(fg), width, true, ""),
+      }),
+    ),
     name: "md",
     label: "Markdown",
     description:
@@ -260,21 +276,6 @@ export default function (pi: ExtensionAPI): void {
           ? `${details.markdown}\n… [truncated at ${MAX_MARKDOWN_CHARS} characters]`
           : details.markdown;
       return { content: [{ type: "text", text }], details };
-    },
-    renderResult(result, options, theme, context) {
-      if (context.isError || !isViewDetails(result.details)) {
-        // Graceful fallback: plain hard-wrapped text, themed as error/output.
-        const text = textOf(result.content);
-        const color = context.isError ? "error" : "toolOutput";
-        return linesComponent((width) =>
-          plainFallback(text, width).map((line) => theme.fg(color, line)),
-        );
-      }
-      const details = result.details;
-      const expandKey = keyText(EXPAND_KEYBINDING);
-      return linesComponent((width) =>
-        buildViewLines(details, theme, width, options.expanded, expandKey),
-      );
     },
   });
 

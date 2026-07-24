@@ -1,27 +1,26 @@
 /**
- * jardopi-mysql/render — compact bordered card for the `mysql` tool, on the
- * core UI kit's shared `frameCard`/`linesComponent`/`EXPAND_HINT` —
- * the same framed card the built-in tools render.
+ * jardopi-mysql/render — the mysql tool's `ToolCardSpec`: the domain-specific
+ * glyph, header target, and result summary it contributes to the ONE shared
+ * card every jardopi tool renders (core/toolcard). The bordered frame, the
+ * header-only collapse, the ctrl+o hint, the duration stamp, and the in-flight
+ * line all live in core, so mysql now reads identically to read/grep.
  *
- *   ╭─ <glyph> mysql query  ok  dev-acme · SELECT … → 42 rows ──╮
- *   ╰─ ctrl+o for full output ───────────────────────────────────╯
+ *   ╭─ <glyph> mysql  ok  query · dev-acme · SELECT … → 42 rows ──╮
+ *   ╰─ ctrl+o for full output ─────────────────────────────────────╯
  *
- * The collapsed card is header + footer only: the header carries the op, the
- * target (connection · sql/table) and a count summary parsed from the result
- * (rowCount for query/schema, connection count for op:connections), never the
- * rows themselves — a large result set can no longer flood the chat body. The
- * full JSON/tree payload sits behind ctrl+o; a failure shows its first error
- * line inside the collapsed frame so the refusal reason stays visible.
+ * Collapsed, the card is header-only: the header carries the op/target and a
+ * count parsed from the result (rows for query/schema, connections for
+ * op:connections), never the rows themselves, so a large result set can no
+ * longer flood the chat body. The full JSON/tree payload sits behind ctrl+o (the
+ * shared card's default full-text body); a failure keeps its first error line
+ * visible in the collapsed frame.
  */
-import { EXPAND_HINT, type Fg, frameCard } from "../../core/index.ts";
+import { genericToolCard, type Fg, type ResultView, type ToolCardSpec } from "../../core/index.ts";
 
-// Nerd Font (nf-fa) glyphs by codepoint. Built via String.fromCodePoint so this
-// file carries no glyph literal — the glyph gate scans characters, and the
-// runtime string is still a valid private-use nf glyph.
+// Nerd Font (nf-fa) database glyph by codepoint. Built via String.fromCodePoint
+// so this file carries no glyph literal — the glyph gate scans characters, and
+// the runtime string is still a valid private-use nf glyph.
 const GLYPH_TOOL = String.fromCodePoint(0xf1c0); // nf-fa-database
-const GLYPH_RUNNING = String.fromCodePoint(0xf10c); // nf-fa-circle-o
-const GLYPH_OK = String.fromCodePoint(0xf00c); // nf-fa-check
-const GLYPH_ERR = String.fromCodePoint(0xf00d); // nf-fa-times
 
 function strField(args: unknown, key: string): string | undefined {
   if (typeof args !== "object" || args === null) return undefined;
@@ -34,7 +33,7 @@ export function opOf(args: unknown): string {
   return strField(args, "op") ?? "";
 }
 
-/** The concrete target shown after the op: `conn · table-or-sql`. */
+/** The connection + detail part of the target: `conn · table-or-sql`. */
 export function describeCall(args: unknown): string {
   const parts: string[] = [];
   const conn = strField(args, "conn");
@@ -42,6 +41,15 @@ export function describeCall(args: unknown): string {
   const detail = strField(args, "table") ?? strField(args, "sql");
   if (detail !== undefined && detail !== "") parts.push(detail.replace(/\s+/g, " ").trim());
   return parts.join(" · ");
+}
+
+/** Header target after the tool name: `op · conn · sql`, or the op alone when
+ * there is no connection/detail (e.g. op:connections). The shared card has no
+ * separate op slot, so the op rides the target here. */
+export function describeTarget(args: unknown): string {
+  const op = opOf(args);
+  const rest = describeCall(args);
+  return rest === "" ? op : `${op} · ${rest}`;
 }
 
 /** First text block of a tool result's content, or "". */
@@ -76,14 +84,13 @@ function count(n: number, noun: string): string {
 
 /**
  * Query/schema results are `{fields, rowCount, rows}` JSON → row count;
- * op:connections is a JSON array → connection count; anything else falls
- * back to a line count.
+ * op:connections is the only op returning a top-level JSON array → connection
+ * count; a prod schema listing is `{allowlistedTables}`; anything else (an
+ * explain tree, a notice) falls back to a line count.
  */
-export function summarize(op: string, text: string): string {
+export function summarize(text: string): string {
   const parsed = tryParseJson(text);
-  if (Array.isArray(parsed)) {
-    return count(parsed.length, op === "connections" ? "connection" : "row");
-  }
+  if (Array.isArray(parsed)) return count(parsed.length, "connection");
   if (typeof parsed === "object" && parsed !== null) {
     const record = parsed as Record<string, unknown>;
     const rowCount = record["rowCount"];
@@ -95,55 +102,17 @@ export function summarize(op: string, text: string): string {
   return count(lines, "line");
 }
 
-export interface MysqlCardInput {
-  op: string;
-  text: string;
-  isError: boolean;
-  expanded: boolean;
-}
-
-/** The bordered card for one settled `mysql` call. */
-export function renderResultCard(
-  input: MysqlCardInput,
-  target: string,
-  width: number,
-  fg: Fg,
-): string[] {
-  const mark = input.isError ? fg("error", GLYPH_ERR) : fg("success", GLYPH_OK);
-  const summary = input.isError
-    ? fg("error", firstLine(input.text) || "error")
-    : fg("success", summarize(input.op, input.text));
-  const targetPart = target === "" ? "" : `${fg("dim", target)} `;
-  const header =
-    `${fg("dim", GLYPH_TOOL)} mysql ${fg("dim", input.op)} ` +
-    `${mark} ${targetPart}${fg("dim", "→")} ${summary}`;
-  const full =
-    input.text.trim() === ""
-      ? []
-      : input.text
-          .replace(/\s+$/, "")
-          .split("\n")
-          .map((line) => fg("toolOutput", line));
-  // Collapsed: header + footer only — never the payload. A failure keeps its
-  // first error line visible inside the frame.
-  const collapsed: string[] = [];
-  if (input.isError) {
-    const detail = firstLine(input.text);
-    if (detail !== "") collapsed.push(fg("error", detail));
-  }
-  const more = full.length > collapsed.length;
-  return frameCard(
-    header,
-    input.expanded ? full : collapsed,
-    !input.expanded && more ? EXPAND_HINT : undefined,
-    width,
-    fg,
-  );
-}
-
-/** The single dim in-flight line shown while a call has no settled result. */
-export function renderCallLine(op: string, target: string, fg: Fg): string {
-  const label = fg("dim", `${GLYPH_TOOL} mysql ${op}`);
-  const targetPart = target === "" ? "" : `${fg("dim", target)} `;
-  return `${fg("dim", GLYPH_RUNNING)} ${label} ${targetPart}${fg("dim", "→ …")}`;
-}
+/**
+ * The mysql tool's card spec: the shared chrome (from genericToolCard) with the
+ * mysql glyph, an `op · conn · sql` header target, and a row/connection/line
+ * summary. The full-payload body (JSON tables, explain trees) is the shared
+ * card's default full-text expansion, unchanged.
+ */
+export const mysqlCardSpec: ToolCardSpec = genericToolCard({
+  icon: GLYPH_TOOL,
+  target: describeTarget,
+  summarize: (view: ResultView, fg: Fg): string =>
+    view.isError
+      ? fg("error", firstLine(view.text) || "error")
+      : fg("success", summarize(view.text)),
+});

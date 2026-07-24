@@ -1,36 +1,24 @@
 /**
- * jardopi-atlassian/render: compact bordered card for the `atlassian` tool.
- * Two states, mirroring the built-in tools' frame; the frame chrome
- * itself comes from core's shared `frameCard`/`linesComponent` (the tui layer),
- * so no box-drawing or width math lives here.
+ * jardopi-atlassian/render: the `atlassian` tool's ToolCardSpec — the per-tool
+ * slice (op + call target, one-line count summary, expanded body) handed to
+ * core's shared tool card so the result renders in the exact same chrome as
+ * read/grep/edit (core/toolcard). The frame, collapse rule, duration stamp and
+ * ctrl+o hint all live in core; only the domain content stays here.
  *
- *   ╭─ <glyph> atlassian jira_search  ok  → 3 issue(s) ──╮
- *   │ ACME-1  [In Progress] Bug  Fix login  @alice        │
- *   ╰─ ctrl+o for full output ───────────────────────────╯
+ *   ╭─ <glyph> atlassian jira_search project = X → 3 issue(s) ─╮
+ *   │ ACME-1  [In Progress] Bug  Fix login  @alice             │
+ *   ╰─ ctrl+o for full output ─────────────────────────────────╯
  *
- * The collapsed card shows a one-line summary in the header plus the first few
- * result lines; the full (already-compacted, bounded, see api.ts) payload sits
- * behind ctrl+o. This keeps the raw result OUT of the chat body: the model gets
- * bounded text, the user gets a card, and nothing gets regurgitated.
+ * The already-compacted, bounded payload (see api.ts) sits behind ctrl+o; the
+ * header carries the first line as the summary, so the raw result never lands
+ * in the chat body for the model to regurgitate.
  */
-import type { ThemeColor } from "@earendil-works/pi-coding-agent";
-import { frameCard, linesComponent } from "../../core/index.ts";
+import { genericToolCard, type Fg, type ResultView, type ToolCardSpec } from "../../core/index.ts";
 
-/** A theme colouring function: `theme.fg`, or a test double. */
-export type Fg = (color: ThemeColor, text: string) => string;
-
-// Nerd Font (nf-fa) glyphs by codepoint. Built via String.fromCodePoint so this
+// Bullseye glyph (nf-fa-dot-circle-o) built via String.fromCodePoint so this
 // file carries no glyph literal; the glyph gate scans characters, and the
 // runtime string is still a valid private-use nf glyph.
-const GLYPH_TOOL = String.fromCodePoint(0xf140); // nf-fa-dot-circle-o (bullseye)
-const GLYPH_RUNNING = String.fromCodePoint(0xf10c); // nf-fa-circle-o
-const GLYPH_OK = String.fromCodePoint(0xf00c); // nf-fa-check
-const GLYPH_ERR = String.fromCodePoint(0xf00d); // nf-fa-times
-
-/** Footer hint shown while collapsed with more payload behind ctrl+o. */
-const HINT = "ctrl+o for full output";
-/** Collapsed body budget: the first result lines under the header summary. */
-const COLLAPSED_LINES = 3;
+const GLYPH_TOOL = String.fromCodePoint(0xf140);
 
 /** First non-empty line of a result: the compact renderers put the count there. */
 function firstLine(text: string): string {
@@ -55,7 +43,7 @@ export function resultText(content: ReadonlyArray<{ type: string; text?: string 
   return "";
 }
 
-/** The concrete target shown after the op (jql / cql / key / id / project). */
+/** The concrete call target shown after the op (jql / cql / key / id / project). */
 export function describeCall(args: unknown): string {
   if (typeof args !== "object" || args === null) return "";
   const record = args as Record<string, unknown>;
@@ -66,44 +54,31 @@ export function describeCall(args: unknown): string {
   return "";
 }
 
-export interface AtlassianCardInput {
-  op: string;
-  text: string;
-  isError: boolean;
-  expanded: boolean;
+/** Header target: `<op>` alone, or `<op> <call>` when a concrete target exists. */
+function target(args: unknown): string {
+  const op = opOf(args);
+  const call = describeCall(args);
+  if (op === "") return call;
+  return call === "" ? op : `${op} ${call}`;
 }
 
-/** The bordered card for one settled `atlassian` call. */
-export function renderResultCard(input: AtlassianCardInput, width: number, fg: Fg): string[] {
-  const mark = input.isError ? fg("error", GLYPH_ERR) : fg("success", GLYPH_OK);
-  const summary = input.isError
-    ? fg("error", firstLine(input.text) || "error")
-    : fg("success", firstLine(input.text) || "done");
-  const header =
-    `${fg("dim", GLYPH_TOOL)} atlassian ${fg("dim", input.op)} ` +
-    `${mark} ${fg("dim", "→")} ${summary}`;
-  const bodyLines = input.text.replace(/\s+$/, "").split("\n");
-  // The header already carries the first line as the summary; don't repeat it.
-  const preview = bodyLines.length > 1 ? bodyLines.slice(1) : [];
-  const full = preview.map((line) => fg("toolOutput", line));
-  const collapsed = full.slice(0, COLLAPSED_LINES);
-  const more = full.length > collapsed.length;
-  return frameCard(
-    header,
-    input.expanded ? full : collapsed,
-    !input.expanded && more ? HINT : undefined,
-    width,
-    fg,
-  );
+/** One-line summary: the leading count line (or done/error), semantically hued. */
+function summarize(view: ResultView, fg: Fg): string {
+  if (view.isError) return fg("error", firstLine(view.text) || "error");
+  return fg("success", firstLine(view.text) || "done");
 }
 
-/** The single dim in-flight line shown while a call has no settled result. */
-export function renderCallLine(op: string, target: string, fg: Fg): string {
-  const label = fg("dim", `${GLYPH_TOOL} atlassian ${op}`);
-  const targetPart = target === "" ? "" : `${fg("dim", target)} `;
-  return `${fg("dim", GLYPH_RUNNING)} ${label} ${targetPart}${fg("dim", "→ …")}`;
+/** Expanded body: the payload minus its first line (already the header summary). */
+function expand(view: ResultView, _target: string, _width: number, fg: Fg): string[] {
+  const lines = view.text.replace(/\s+$/, "").split("\n");
+  const body = lines.length > 1 ? lines.slice(1) : [];
+  return body.map((line) => fg("toolOutput", line));
 }
 
-// The width-clamped cached-component wrapper is core's `linesComponent`
-// (re-exported so `index.ts` keeps importing it from this render module).
-export { linesComponent };
+/** The atlassian tool's card spec: shared chrome, atlassian's own content. */
+export const atlassianSpec: ToolCardSpec = genericToolCard({
+  icon: GLYPH_TOOL,
+  target,
+  summarize,
+  expand,
+});

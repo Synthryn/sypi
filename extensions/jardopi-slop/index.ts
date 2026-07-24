@@ -9,9 +9,9 @@
  *   - command `/slop` — a Convention-A anchored board (`overlay:false`) listing
  *     the flagged items; a text readout in non-UI/subagent contexts.
  *
- * Transcript rendering is a bordered card: the header line
- * carries the scan summary plus the call duration; collapsed, the body shows
- * at most two flagged-item lines and the footer border hints `ctrl+o`, which
+ * Transcript rendering goes through core's shared tool card (identical chrome
+ * to read/grep): the header carries the scan summary plus the call duration;
+ * collapsed shows header + footer only, the footer hinting `ctrl+o`, which
  * expands to the full report inside the borders. The content returned to the
  * model is unchanged.
  *
@@ -24,23 +24,26 @@ import { copyFileSync, existsSync, readdirSync, readFileSync, statSync } from "n
 import { isAbsolute, join } from "node:path";
 import { Type } from "typebox";
 import type { Static } from "typebox";
-import type {
-  AgentToolResult,
-  ExtensionAPI,
-  ExtensionCommandContext,
-  Theme,
-  ThemeColor,
-  ToolRenderResultOptions,
-} from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import { getSelectListTheme } from "@earendil-works/pi-coding-agent";
-import type { Component, SelectItem } from "@earendil-works/pi-tui";
-import { boundTheme, frameCard, linesComponent, mountBoard, pickValue } from "../../core/index.ts";
+import type { SelectItem } from "@earendil-works/pi-tui";
+import {
+  genericToolCard,
+  mountBoard,
+  pickValue,
+  renderToolCard,
+  toolCardRenderers,
+} from "../../core/index.ts";
+import type { CardInput, Fg, ResultView, ToolCardSpec } from "../../core/index.ts";
 import type { BoardItem, SlopBoard, SlopBoardResult } from "./board.ts";
 import { createSlopBoard, renderSlopText } from "./board.ts";
 import { detectRepoFrontend, frontendGateOpen } from "./frontend.ts";
 import type { RuleDiagnostic } from "./rules.ts";
 import { bundledRulesDir, loadRules, userRulesDir } from "./rules.ts";
 import { scan, shouldSkipPath } from "./scan.ts";
+
+// Re-exported so importers (and the extension's tests) resolve `Fg` from here.
+export type { Fg };
 
 const GIT_TIMEOUT_MS = 5000;
 
@@ -245,154 +248,45 @@ export function renderReportText(report: ScanReport): string {
   return lines.join("\n");
 }
 
-// ── bordered transcript card ─────────────────────────────────────────
+// ── compact tool card ────────────────────────────────────────────────
 //
-// Chat display only — the tool's returned content (what the model reads) is
-// untouched. Header: summary + duration; collapsed body: at most two
-// flagged-item lines; `ctrl+o` expands to the full report text inside the
-// borders. The card frame comes from core's shared `frameCard` (the tui layer);
-// the duration helpers stay local. Glyphs are the same Nerd Font set the repo
-// already uses.
+// slop renders through core's shared card (identical chrome to read/grep): a
+// bordered header carrying a one-line summary, the full report behind ctrl+o.
+// slop contributes only its glyph, hue, and domain summary; the expanded body
+// is the report text verbatim (the generic full-text expansion). The returned
+// content the model reads is unchanged.
 
-const GUTTER = "┊";
 const GLYPH_SCAN = ""; // nf-fa-search
-const MARK_CLEAN = ""; // nf-fa-check
-const MARK_HITS = ""; // nf-fa-exclamation-triangle
-const MARK_FAIL = ""; // nf-fa-times
-const MARK_RUNNING = ""; // nf-fa-circle-o
-const MAX_COLLAPSED_ITEMS = 2;
 
-/** Footer hint shown while collapsed with the full report behind `ctrl+o`. */
-const HINT = "ctrl+o for full report";
-
-/** A theme colouring function — `theme.fg`, or a test double. */
-export type Fg = (color: ThemeColor, text: string) => string;
-
-/** The render-context fields the renderer reads (structural — the full
- * ToolRenderContext is not root-exported). `state` is Pi's shared per-row
- * renderer state, used for the duration stamp. */
-type RenderCtx = {
-  isError: boolean;
-  isPartial: boolean;
-  executionStarted: boolean;
-  state: unknown;
-};
-
-/** `0.3s` under a minute; `1m04s` beyond. */
-function formatDuration(ms: number): string {
-  if (ms < 60_000) return `${(ms / 1000).toFixed(1)}s`;
-  const mins = Math.floor(ms / 60_000);
-  const secs = Math.floor((ms % 60_000) / 1000);
-  return `${mins}m${String(secs).padStart(2, "0")}s`;
+/**
+ * slop's domain summary, derived from the report's first line (the shared
+ * `ResultView` carries the report text, not the structured scan counts):
+ * warning "<n> slop hit(s) across <m> file(s)" on hits, success "no slop across
+ * <m> file(s)" when clean, and the error's first line otherwise.
+ */
+function slopSummarize(view: ResultView, fg: Fg): string {
+  if (view.isError) return fg("error", view.text.split("\n")[0]?.trim() || "error");
+  const first =
+    view.text
+      .split("\n")
+      .find((line) => line.trim() !== "")
+      ?.trim() ?? "";
+  if (/^\d+ slop hit/.test(first)) return fg("warning", first.replace(/:$/, ""));
+  const clean = /across (\d+) file/.exec(first);
+  if (clean?.[1] !== undefined) return fg("success", `no slop across ${clean[1]} file(s)`);
+  return fg("success", first === "" ? "done" : first);
 }
 
-/** The duration slots this renderer stamps on Pi's shared per-row `ctx.state`. */
-interface DurationState {
-  startedAt?: number;
-  durationMs?: number;
+/** slop's card spec: the scan glyph + warning hue, its domain summary, and the
+ * generic full-report expansion. Everything else is the shared core card. */
+export function slopSpec(): ToolCardSpec {
+  return genericToolCard({ icon: GLYPH_SCAN, color: "warning", summarize: slopSummarize });
 }
 
-function asDurationState(state: unknown): DurationState | undefined {
-  return typeof state === "object" && state !== null ? (state as DurationState) : undefined;
-}
-
-/** Stamp the execution start on the shared renderer state — first call wins. */
-function stampStart(state: unknown, now: number = Date.now()): void {
-  const slot = asDurationState(state);
-  if (slot !== undefined && slot.startedAt === undefined) slot.startedAt = now;
-}
-
-/** Freeze and read the call duration once settled; undefined if never stamped. */
-function readDurationMs(state: unknown, now: number = Date.now()): number | undefined {
-  const slot = asDurationState(state);
-  if (slot === undefined) return undefined;
-  if (slot.durationMs === undefined && slot.startedAt !== undefined) {
-    slot.durationMs = Math.max(0, now - slot.startedAt);
-  }
-  return slot.durationMs;
-}
-
-/** First text block of a tool result, or "". */
-function firstText(result: AgentToolResult<unknown>): string {
-  for (const block of result.content) {
-    if (block.type === "text") return block.text;
-  }
-  return "";
-}
-
-/** The flagged-item fields the collapsed card shows. */
-interface FlaggedLine {
-  file: string;
-  line: number;
-  ruleId: string;
-}
-
-function isFlaggedLine(value: unknown): value is FlaggedLine {
-  if (typeof value !== "object" || value === null) return false;
-  const record = value as Record<string, unknown>;
-  return (
-    typeof record["file"] === "string" &&
-    typeof record["line"] === "number" &&
-    typeof record["ruleId"] === "string"
-  );
-}
-
-/** Narrow tool details back to the scan shape the card summarizes. */
-function scanDetails(details: unknown): { flagged: FlaggedLine[]; scanned: number } | undefined {
-  if (typeof details !== "object" || details === null) return undefined;
-  const record = details as Record<string, unknown>;
-  const flagged = record["flagged"];
-  if (!Array.isArray(flagged) || typeof record["scanned"] !== "number") return undefined;
-  return { flagged: flagged.filter(isFlaggedLine), scanned: record["scanned"] };
-}
-
-export interface SlopCardInput {
-  text: string;
-  details: unknown;
-  isError: boolean;
-  expanded: boolean;
-  durationMs: number | undefined;
-}
-
-/** The single dim in-flight line shown while a scan has no settled result. */
-export function renderSlopRunningLine(fg: Fg): string {
-  return `${fg("dim", GUTTER)} ${fg("dim", MARK_RUNNING)} ${fg("warning", `${GLYPH_SCAN} slop`)} ${fg("dim", "→ …")}`;
-}
-
-/** The bordered transcript card for one settled `slop` result. */
-export function renderSlopCard(input: SlopCardInput, width: number, fg: Fg): string[] {
-  const label = fg("warning", `${GLYPH_SCAN} slop`);
-  const duration =
-    input.durationMs === undefined ? "" : ` ${fg("dim", `· ${formatDuration(input.durationMs)}`)}`;
-  const full =
-    input.text.trim() === ""
-      ? []
-      : input.text
-          .replace(/\s+$/, "")
-          .split("\n")
-          .map((line) => fg("toolOutput", line));
-  if (input.isError) {
-    const detail = input.text.split("\n")[0]?.trim() ?? "";
-    const shown = detail === "" ? "error" : detail;
-    const header = `${label} ${fg("error", MARK_FAIL)} ${fg("error", shown)}${duration}`;
-    const hint = !input.expanded && full.length > 1 ? HINT : undefined;
-    return frameCard(header, input.expanded ? full : [], hint, width, fg);
-  }
-  const scanInfo = scanDetails(input.details);
-  const hits = scanInfo?.flagged.length ?? 0;
-  const mark = hits > 0 ? fg("warning", MARK_HITS) : fg("success", MARK_CLEAN);
-  const summary =
-    scanInfo === undefined
-      ? fg("success", input.text.split("\n")[0]?.trim() ?? "done")
-      : hits > 0
-        ? fg("warning", `${hits} slop hit(s) across ${scanInfo.scanned} file(s)`)
-        : fg("success", `no slop across ${scanInfo.scanned} file(s)`);
-  const header = `${label} ${mark} ${summary}${duration}`;
-  const collapsed = (scanInfo?.flagged ?? [])
-    .slice(0, MAX_COLLAPSED_ITEMS)
-    .map((item) => fg("dim", `${item.file}:${item.line} [${item.ruleId}]`));
-  const hint = !input.expanded && full.length > collapsed.length ? HINT : undefined;
-  return frameCard(header, input.expanded ? full : collapsed, hint, width, fg);
+/** The bordered card for one settled `slop` result (delegates to the core
+ * assembler with slop's spec; kept for the extension's tests). */
+export function renderSlopCard(input: CardInput, width: number, fg: Fg): string[] {
+  return renderToolCard("slop", slopSpec(), input, width, fg);
 }
 
 /** Parse `/slop [--diff] [paths…]` into scan params. */
@@ -457,35 +351,11 @@ export function buildSlop(deps: SlopDeps): (pi: ExtensionAPI) => void {
     });
 
     pi.registerTool({
+      ...toolCardRenderers("slop", slopSpec()),
       name: "slop",
       label: "Slop",
       description: DESCRIPTION,
       parameters,
-      renderShell: "self",
-      // In-flight: one dim line. Settled: empty — the result card owns the row.
-      renderCall(_args: Params, theme: Theme, context: RenderCtx): Component {
-        const fg: Fg = boundTheme(theme).fg;
-        // First execution render stamps the start time on the shared row state.
-        if (context.isPartial && context.executionStarted) stampStart(context.state);
-        if (!context.isPartial) return linesComponent(() => []);
-        return linesComponent(() => [renderSlopRunningLine(fg)]);
-      },
-      renderResult(
-        result: AgentToolResult<unknown>,
-        options: ToolRenderResultOptions,
-        theme: Theme,
-        context: RenderCtx,
-      ): Component {
-        const fg: Fg = boundTheme(theme).fg;
-        const input: SlopCardInput = {
-          text: firstText(result),
-          details: result.details,
-          isError: context.isError,
-          expanded: options.expanded,
-          durationMs: readDurationMs(context.state),
-        };
-        return linesComponent((width) => renderSlopCard(input, width, fg));
-      },
       async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
         try {
           const report = await runScan(deps, ctx.cwd, params);

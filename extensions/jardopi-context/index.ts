@@ -37,11 +37,14 @@ import {
   assistantUsageMessage,
   boundTheme,
   clampLines,
+  genericToolCard,
   mountBoard,
   sessionCost,
   sessionTotals,
   type SessionTotals,
   stateDir,
+  strArg,
+  toolCardRenderers,
 } from "../../core/index.ts";
 import {
   carvePrompt,
@@ -50,13 +53,7 @@ import {
   type ToolSlice,
 } from "./measure.ts";
 import { classifyUsage, fmtTokens, mcpServerOf, type UsageSnapshot } from "./usage.ts";
-import {
-  createUsageView,
-  type Fg,
-  type HintRef,
-  renderUsageLines,
-  usageHeaderLine,
-} from "./view.ts";
+import { createUsageView, type Fg, type HintRef, renderUsageLines } from "./view.ts";
 
 // Historically part of this module's surface; now owned by usage.ts.
 export { fmtPercent, fmtTokens, mcpServerOf } from "./usage.ts";
@@ -978,29 +975,6 @@ function toolError(text: string): ToolResult {
   return { content: [{ type: "text", text }], details: undefined, isError: true };
 }
 
-function isToolDetails(value: unknown): value is ToolDetails {
-  if (typeof value !== "object" || value === null) return false;
-  const op = (value as Record<string, unknown>)["op"];
-  return typeof op === "string" && (VIEW_CYCLE as readonly string[]).includes(op);
-}
-
-function collapsedSummary(details: ToolDetails): string {
-  const r = details.report;
-  if (details.op === "composition") return usageHeaderLine(r.usage);
-  if (details.op === "spend") {
-    const top = r.turns[0];
-    return `spend: ${r.turns.length} turns · ${r.subagents.length} subagents${top !== undefined ? ` · top ${fmtCost(top.cost)}` : ""}`;
-  }
-  if (details.op === "audit") {
-    return `mcp surface: ${fmtTokens(r.audit.totalTokens)} · ${r.audit.servers.length} server(s)`;
-  }
-  if (details.op === "savings") {
-    const measured = r.savings.sources.filter((s) => s.measured).length;
-    return `saved: ${fmtTokens(r.savings.totalTokens)} across ${measured} source(s)`;
-  }
-  return `metered: ${fmtCost(r.metered.total)} · ${r.metered.rows.length} paid model(s)`;
-}
-
 function expandedText(details: ToolDetails): string {
   const r = details.report;
   if (details.op === "composition") return renderUsageLines(r.usage).join("\n");
@@ -1012,26 +986,22 @@ function expandedText(details: ToolDetails): string {
   return renderMeteredLines(r.metered).join("\n");
 }
 
-/** Minimal pi-tui Component (structural — no runtime import, L7). */
-interface LineComponent {
-  render(width: number): string[];
-  invalidate(): void;
-}
-
-function lineComponent(build: (width: number) => string[]): LineComponent {
-  let cache: { width: number; lines: string[] } | undefined;
-  return {
-    render(width: number): string[] {
-      if (cache === undefined || cache.width !== width) {
-        cache = { width, lines: clampLines(build(width), width) };
-      }
-      return cache.lines;
-    },
-    invalidate(): void {
-      cache = undefined;
-    },
-  };
-}
+/**
+ * The compact card spec for `context_report`: the shared core card (no glyph,
+ * read-family hue), with the requested `op` as the header target, the report's
+ * canonical first line as the one-line summary, and the full report body behind
+ * ctrl+o. `execute` stores `expandedText(details)` as the result text, so the
+ * generic full-text expansion reproduces the report verbatim — only the outer
+ * chrome becomes the shared card.
+ */
+const contextCard = genericToolCard({
+  target: (args) => strArg(args, "op") ?? "",
+  summarize: (view, fg) => {
+    const first = view.text.split("\n")[0]?.trim() ?? "";
+    if (view.isError) return fg("error", first || "error");
+    return fg("toolOutput", first || "done");
+  },
+});
 
 // ── host wiring (injected via getDeps for testability) ───────────────────────
 
@@ -1151,6 +1121,7 @@ export function register(pi: ExtensionAPI, getDeps: GetDeps): void {
   });
 
   pi.registerTool<typeof parameters, ToolDetails | undefined>({
+    ...toolCardRenderers("context_report", contextCard),
     name: "context_report",
     label: "Tokens",
     description:
@@ -1174,24 +1145,6 @@ export function register(pi: ExtensionAPI, getDeps: GetDeps): void {
       const details: ToolDetails = { op: params.op, report };
       const text = expandedText(details);
       return Promise.resolve({ content: [{ type: "text", text }], details });
-    },
-    renderResult(result, options, theme, context) {
-      if (context.isError || !isToolDetails(result.details)) {
-        const text = result.content
-          .map((c) => (c.type === "text" ? c.text : ""))
-          .filter((t) => t !== "")
-          .join("\n");
-        return lineComponent((width) =>
-          clampLines([text], width).map((line) =>
-            theme.fg(context.isError ? "error" : "toolOutput", line),
-          ),
-        );
-      }
-      const details = result.details;
-      return lineComponent((_width) => {
-        const body = options.expanded ? expandedText(details) : collapsedSummary(details);
-        return body.split("\n").map((line) => theme.fg("toolOutput", line));
-      });
     },
   });
 

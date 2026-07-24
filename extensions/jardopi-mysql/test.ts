@@ -14,9 +14,12 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createHarness } from "../../test/harness.ts";
 import {
+  type CardInput,
   type CredentialStore,
   type Fg,
   readProfile,
+  renderCallLine,
+  renderToolCard,
   resetExtConfigWarnings,
 } from "../../core/index.ts";
 import type { Config, Connection } from "./config.ts";
@@ -75,9 +78,9 @@ import jardopiMysql, {
 import type { ImportedConnection } from "./import.ts";
 import {
   describeCall,
+  describeTarget,
+  mysqlCardSpec,
   opOf,
-  renderCallLine,
-  renderResultCard,
   resultText,
   summarize,
 } from "./render.ts";
@@ -1581,7 +1584,22 @@ describe("tool cost-budget gate", () => {
 /** Identity colouring: strip theme escapes so assertions see plain text. */
 const cardFg: Fg = (_color, text) => text;
 
-describe("result card (compact bordered rendering)", () => {
+/** Render the mysql result through the shared core card, exactly as the wired
+ * `renderResult` does: build a `CardInput` from the call args + result text and
+ * frame it with `mysqlCardSpec`. */
+function mysqlCard(args: unknown, text: string, expanded: boolean, isError = false): string {
+  const input: CardInput = {
+    text,
+    diff: undefined,
+    target: describeTarget(args),
+    isError,
+    expanded,
+    durationMs: undefined,
+  };
+  return renderToolCard("mysql", mysqlCardSpec, input, 120, cardFg).join("\n");
+}
+
+describe("result card (shared core card)", () => {
   it("the tool self-frames its result (renderShell + renderCall + renderResult wired)", () => {
     const h = setup();
     const tool = h.tools.get("mysql") as unknown as Record<string, unknown>;
@@ -1591,7 +1609,7 @@ describe("result card (compact bordered rendering)", () => {
     expect(typeof tool["renderResult"]).toBe("function");
   });
 
-  it("opOf / describeCall / resultText read the call + result shape", () => {
+  it("opOf / describeCall / describeTarget / resultText read the call + result shape", () => {
     expect(opOf({ op: "query" })).toBe("query");
     expect(opOf(null)).toBe("");
     expect(describeCall({ op: "query", conn: "dev-acme", sql: "SELECT 1\n  FROM dual" })).toBe(
@@ -1601,22 +1619,23 @@ describe("result card (compact bordered rendering)", () => {
       "dev-acme · orders",
     );
     expect(describeCall({ op: "connections" })).toBe("");
+    // The op has no separate slot in the shared card, so it rides the target.
+    expect(describeTarget({ op: "query", conn: "dev-acme", sql: "SELECT 1" })).toBe(
+      "query · dev-acme · SELECT 1",
+    );
+    expect(describeTarget({ op: "connections" })).toBe("connections");
     expect(resultText([{ type: "text", text: "hi" }])).toBe("hi");
     expect(resultText([{ type: "image" }])).toBe("");
   });
 
   it("summarize counts rows / connections / allowlisted tables / lines", () => {
-    expect(summarize("query", JSON.stringify({ fields: [], rowCount: 2, rows: [{}, {}] }))).toBe(
-      "2 rows",
-    );
-    expect(summarize("query", JSON.stringify({ fields: [], rowCount: 1, rows: [{}] }))).toBe(
-      "1 row",
-    );
-    expect(summarize("connections", JSON.stringify([{ name: "dev-a" }]))).toBe("1 connection");
-    expect(summarize("schema", JSON.stringify({ allowlistedTables: ["orders"] }))).toBe(
+    expect(summarize(JSON.stringify({ fields: [], rowCount: 2, rows: [{}, {}] }))).toBe("2 rows");
+    expect(summarize(JSON.stringify({ fields: [], rowCount: 1, rows: [{}] }))).toBe("1 row");
+    expect(summarize(JSON.stringify([{ name: "dev-a" }]))).toBe("1 connection");
+    expect(summarize(JSON.stringify({ allowlistedTables: ["orders"] }))).toBe(
       "1 allowlisted table",
     );
-    expect(summarize("explain", "-> Table scan\n-> Filter")).toBe("2 lines");
+    expect(summarize("-> Table scan\n-> Filter")).toBe("2 lines");
   });
 
   it("collapsed card carries the count in the header, never the rows", () => {
@@ -1625,12 +1644,7 @@ describe("result card (compact bordered rendering)", () => {
       null,
       2,
     );
-    const card = renderResultCard(
-      { op: "query", text: body, isError: false, expanded: false },
-      "dev-acme",
-      120,
-      cardFg,
-    ).join("\n");
+    const card = mysqlCard({ op: "query", conn: "dev-acme" }, body, false);
     expect(card).toContain("mysql");
     expect(card).toContain("query");
     expect(card).toContain("2 rows");
@@ -1645,35 +1659,25 @@ describe("result card (compact bordered rendering)", () => {
       null,
       2,
     );
-    const card = renderResultCard(
-      { op: "query", text: body, isError: false, expanded: true },
-      "dev-acme",
-      120,
-      cardFg,
-    ).join("\n");
+    const card = mysqlCard({ op: "query", conn: "dev-acme" }, body, true);
     expect(card).toContain("AAA");
     expect(card).toContain("BBB");
     expect(card).not.toContain("ctrl+o for full output");
   });
 
   it("error card keeps the refusal line visible while collapsed", () => {
-    const card = renderResultCard(
-      {
-        op: "query",
-        text: "Refused: DELETE is not read-only",
-        isError: true,
-        expanded: false,
-      },
-      "dev-acme",
-      120,
-      cardFg,
-    ).join("\n");
+    const card = mysqlCard({ op: "query" }, "Refused: DELETE is not read-only", false, true);
     expect(card).toContain("query");
     expect(card).toContain("Refused: DELETE is not read-only");
   });
 
   it("in-flight line shows the op + target while a call runs", () => {
-    const line = renderCallLine("query", "dev-acme · SELECT 1", cardFg);
+    const line = renderCallLine(
+      "mysql",
+      mysqlCardSpec,
+      describeTarget({ op: "query", conn: "dev-acme", sql: "SELECT 1" }),
+      cardFg,
+    );
     expect(line).toContain("mysql");
     expect(line).toContain("query");
     expect(line).toContain("dev-acme · SELECT 1");
