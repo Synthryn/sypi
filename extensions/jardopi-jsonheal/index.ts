@@ -1,21 +1,10 @@
 /**
- * jardopi-jsonheal — heal malformed tool-argument JSON before execution.
+ * jardopi-jsonheal — heals malformed tool-argument JSON before execution.
  *
- * Weak fallback providers (effort-decay routing to Kimi/MiniMax/etc.) author
- * malformed tool-call JSON more than a frontier model. Pi already repairs the
- * *top-level* arguments at the streaming layer, so at the `tool_call` seam
- * `event.input` is always a parsed object — the residual failure that survives
- * is a *double-encoded* argument: a property the tool's schema types as an
- * object/array arrives as a JSON *string*, often truncated. Pi never unwraps it
- * (the string is valid JSON), so the tool's schema validation fails and a whole
- * turn is wasted on the retry.
- *
- * This hook mutates `event.input` in place (per `types.d.ts:766` — hooks may
- * patch tool arguments there) to unwrap and, if needed, repair such strings.
- * It is schema-guided: it only ever touches a property the tool declares as an
- * object/array, so a genuine string argument (a `content` that happens to start
- * with `{`, say) is never corrupted. FAIL-OPEN throughout — it never blocks, and
- * anything it cannot confidently heal passes through byte-for-byte unchanged.
+ * Weak fallback models double-encode: a property the tool schema types as an
+ * object/array arrives as a JSON *string* (often truncated), which Pi's own
+ * top-level repair never unwraps. This hook mutates `event.input` in place,
+ * schema-guided so a genuine string arg is never touched, and fails open.
  */
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { expectedStructuredType, healArgValue } from "./repair.ts";

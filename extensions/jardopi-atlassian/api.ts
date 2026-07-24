@@ -2,21 +2,15 @@
  * jardopi-atlassian/api: config + token store, MCP client, and the
  * Jira/Confluence operations behind the `atlassian` tool.
  *
- * Ops call Atlassian's hosted MCP server (`mcp.atlassian.com`) over
- * MCP's streamable-http transport, NOT the classic Cloud REST API. The MCP
- * login mints tokens audience-bound to the MCP resource (RFC 8707),
- * so they are invalid for classic REST (`/ex/jira/...` 401s); the MCP tools
- * are the only surface those tokens can reach. The tiny MCP requester here is
- * self-contained by design: L1 forbids importing the sibling `jardopi-mcp`
- * extension, and streamable-http replies arrive in the POST response, so no
- * decoupled transport is needed. The classic REST layer below is retained
- * ONLY for the deprecated `legacy3lo` flow (self-registered 3LO app, whose
- * tokens carry the classic REST audience); routing is by token provenance:
- * a stored DCR `clientId` means MCP, its absence means legacy REST.
+ * Ops call Atlassian's hosted MCP server over MCP's streamable-http
+ * transport, not the classic Cloud REST API — MCP login mints tokens
+ * audience-bound to the MCP resource (RFC 8707), invalid for classic REST.
+ * The classic REST layer below survives only for the deprecated `legacy3lo`
+ * flow (self-registered 3LO app); routing is by token provenance: a stored
+ * DCR `clientId` means MCP, its absence means legacy REST.
  *
- * All state lives under `~/.pi/agent/jardopi/atlassian/` (L3). Every network
- * call goes through an injected `fetch`, so tests run fully offline. Output is
- * compact text, never raw JSON dumps.
+ * All state lives under `~/.pi/agent/jardopi/atlassian/`. Every network call
+ * goes through an injected `fetch`, so tests run fully offline.
  */
 import { chmodSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";

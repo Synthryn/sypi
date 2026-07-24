@@ -1,23 +1,11 @@
 /**
- * jardopi-scheduler/cron — a minimal, dependency-free schedule parser (L7).
+ * jardopi-scheduler/cron — a minimal, dependency-free schedule parser.
  *
- * Three schedule kinds, each a plain string the user writes:
- *
- *   • "cron"     — a 5-field cron expression `min hour dom month dow`, local
- *                  time. Each field supports `*`, a number, a comma list
- *                  (`1,15,30`), a range (`9-17`), and a step over `*` or a range
- *                  (`*​/15`, `0-30/10`). Minute 0-59, hour 0-23, day-of-month
- *                  1-31, month 1-12, day-of-week 0-6 (0 = Sunday; 7 also Sunday).
- *                  When BOTH day-of-month and day-of-week are restricted (neither
- *                  is `*`) a tick matches if EITHER matches (classic cron OR).
- *                  Seconds are not supported — the finest granularity is a minute.
- *   • "interval" — `<n><unit>` with unit s|m|h|d, e.g. "30m", "2h", "45s", "1d".
- *   • "once"     — an ISO-8601 timestamp, e.g. "2026-08-01T09:00:00Z".
- *
- * Everything here is pure: given a schedule and a "from" epoch it returns the
- * next fire time (epoch ms) or null when there is none (a past "once", an
- * interval/cron with no match inside the search horizon). Real scheduling feeds
- * these `Date.now()`; tests feed a fixed clock.
+ * Three kinds: "cron" (5-field `min hour dom month dow`, supporting `*`,
+ * lists, ranges, and steps; when both dom and dow are restricted, a tick
+ * matches on EITHER, classic cron OR), "interval" (`<n><unit>` with s|m|h|d),
+ * and "once" (an ISO-8601 timestamp). Pure: given a schedule and a "from"
+ * epoch, returns the next fire time or null when there is none.
  */
 
 export type ScheduleKind = "cron" | "interval" | "once";

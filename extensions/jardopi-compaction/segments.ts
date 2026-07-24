@@ -1,10 +1,8 @@
 /**
  * Segments recovery mode. On compaction (when enabled) the pre-compaction
- * transcript is chunked into per-segment markdown files under GLOBAL jardopi
- * state (via `stateDir` — NEVER the user repo, L3); the summary then carries
- * their paths as pointers, so the model re-reads a segment ON DEMAND with its
- * ordinary file-read tool (progressive disclosure — no extra tool registered).
- * Pure/host-scoped so it unit-tests without Pi.
+ * transcript is chunked into per-segment markdown files under global jardopi
+ * state; the summary then carries their paths as pointers, so the model
+ * re-reads a segment on demand with its ordinary file-read tool.
  */
 import { writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
@@ -23,7 +21,7 @@ export interface SegmentWriteResult {
   pointerText: string;
 }
 
-/** Global segments dir for a session (L3: under jardopi state, never the repo). */
+/** Global segments dir for a session, under jardopi state, never the user's repo. */
 export function segmentsDir(sessionId: string): string {
   const safe = sessionId.replace(/[^a-zA-Z0-9._-]/g, "_");
   const segment = safe === "" ? "session" : safe;

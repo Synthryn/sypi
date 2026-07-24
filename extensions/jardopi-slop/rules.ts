@@ -1,20 +1,12 @@
 /**
  * jardopi-slop/rules — the Typebox `Rule` schema and the layered rule loader.
  *
- * A rule is a seeded, hand-editable JSON object (see `rules/*.json`), not a
- * frozen `const`. Rules are a **discriminated union on `engine`** (L10 clause 5,
- * "adjust without code change"):
- *   - `regex`     — a byte-faithful regex run by the scanner (regex REQUIRED)
- *   - `heuristic` — a regex candidate set narrowed by a coded density predicate
- *   - `agent`     — pure model judgment, surfaced as guidance (regex FORBIDDEN)
- * The union is closed (`additionalProperties: false`) so an `agent` rule that
- * carries a `regex` fails validation, and a `regex` rule missing its `regex`
- * fails too — both rejected at load, never trusted.
- *
- * Load order mirrors `jardopi-subagents/agentdefs.ts:5-13`: three scopes, later
- * winning on `id` collision — bundled `rules/` → user `~/.pi/agent/jardopi/slop/`
- * → project `<cwd>/.pi/jardopi/slop/`. `enabled:false` disables a rule with no
- * code change. A malformed file is skipped and reported as a diagnostic.
+ * A rule is seeded, hand-editable JSON (`rules/*.json`), not a frozen `const`,
+ * discriminated on `engine`: `regex` (byte-faithful, regex required),
+ * `heuristic` (regex candidates narrowed by a density predicate), or `agent`
+ * (pure model judgment, regex forbidden) — the union is closed so a mismatched
+ * shape is rejected at load. Load order: bundled `rules/` → user → project,
+ * later wins on `id` collision; a malformed file becomes a diagnostic.
  */
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";

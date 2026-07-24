@@ -3,18 +3,13 @@
  *
  * Confused-deputy hardening for a setup that juggles several OAuth'd MCP servers:
  * a bearer minted for server A must never be replayed at server B. RFC 8707
- * (Resource Indicators) binds a token to the specific resource it was issued for;
- * this module enforces that binding at the point of PRESENTATION — the only half
- * of RFC 8707 jardopi-mcp owns.
+ * binds a token to the resource it was issued for; this module enforces that
+ * binding at the point of PRESENTATION — the only half of RFC 8707 jardopi-mcp owns.
  *
- * Who owns what: Pi owns the OAuth store
- * (`~/.pi/agent/auth.json`) and the token grant, so jardopi-mcp does NOT mint,
- * re-issue, or re-audience tokens — doing so would also risk L6 (it must present
- * as the provider's own first-party client and never emit "jardopi"). What
- * jardopi-mcp CAN do, purely client-side, is refuse to attach a token to an
- * outbound request whose target resource is not the token's bound audience. That
- * refusal is deterministic, zero-LLM, and adds nothing to the provider-facing
- * identity — it only decides whether an already-granted token is presented here.
+ * Pi owns the OAuth store and the token grant, so jardopi-mcp does not mint,
+ * re-issue, or re-audience tokens. What it can do, purely client-side, is refuse
+ * to attach a token to a request whose target resource isn't the token's bound
+ * audience — deterministic, zero-LLM, and it never touches the identity presented.
  */
 
 /** A bearer token tagged with the resource (audience) it was issued for. */

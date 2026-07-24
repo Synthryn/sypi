@@ -1,18 +1,10 @@
 /**
- * jardopi-toolresult/spill: the truncation spill store.
- *
- * Truncation is hard now — no tool reverses it, so the condensers cost the model
- * nothing on the request side. What keeps an expensive, non-rerunnable output
- * recoverable is a plain file: a genuinely oversized original is written verbatim
- * to jardopi's global toolresult state dir (`~/.pi/agent/jardopi/toolresult/`,
- * never the user repo — L3) and the truncation note names that path, so the model
- * greps it or reads a line range with Pi's native ranged read.
- *
- * The filename is a content hash, so an identical original always spills to the
- * same path (idempotent, self-deduping) and the note stays byte-identical across
- * runs, keeping the rewrite deterministic and prompt-cache-safe. Spilling is lazy
- * (only over {@link SPILL_MIN_CHARS}) and best-effort: a spill that cannot be
- * written simply yields a note without a path, never a thrown result.
+ * The truncation spill store. A genuinely oversized truncated original is
+ * written verbatim to jardopi's global toolresult state dir (never the user
+ * repo), and the truncation note names that path so the model greps it or
+ * reads a line range instead of losing it. Filename is a content hash
+ * (idempotent, self-deduping, cache-safe). Best-effort: a failed write yields
+ * a note without a path, never a thrown result.
  */
 import { createHash } from "node:crypto";
 import { readdirSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
@@ -73,7 +65,7 @@ export function spillOriginal(original: string): string | undefined {
     const id = createHash("sha256").update(original).digest("hex").slice(0, 12);
     const path = join(stateDir("toolresult"), `${id}.txt`);
     const tmp = `${path}.${process.pid}.tmp`;
-    // Spills hold raw tool output, which may carry secrets — owner-only (§7).
+    // Spills hold raw tool output, which may carry secrets — owner-only.
     writeFileSync(tmp, original, { mode: 0o600 });
     renameSync(tmp, path);
     return path;

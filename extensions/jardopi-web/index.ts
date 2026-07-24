@@ -1,13 +1,9 @@
 /**
- * jardopi-web: key-free web access for Pi (fetch + search), SSRF-safe.
- *
- * ONE `web` tool: op:fetch turns a URL into readability-cleaned,
- * length-capped markdown (HTML + PDF); op:search returns ranked results from
- * the key-free DuckDuckGo HTML endpoint. NO API keys exist anywhere in this
- * extension; the default path is zero-config, and the only alternatives are
- * local, self-hosted backends selected (never keyed) via the active profile's
- * `web` section. All traffic flows through mandatory SSRF guards and an honest
- * jardopi-web User-Agent (identify truthfully, impersonate nobody).
+ * Key-free web access for Pi (fetch + search), SSRF-safe. ONE `web` tool:
+ * op:fetch turns a URL into readability-cleaned, length-capped markdown
+ * (HTML + PDF); op:search returns ranked results from the key-free
+ * DuckDuckGo HTML endpoint. No API keys anywhere; alternatives are local,
+ * self-hosted backends selected via the active profile's `web` section.
  */
 import { Type } from "typebox";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";

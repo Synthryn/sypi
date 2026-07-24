@@ -2,18 +2,16 @@
  * jardopi-subagents/channel — the parent side of the child↔parent line protocol.
  *
  * A subagent child runs headless (`--mode json -p`); its stdout is already a
- * stream of JSON-event lines that `usage.ts` (tokens) and `drilldown.ts` (tail)
- * scan. This layers a small typed control protocol on the SAME stream: a line
- * whose `type` names a jardopi control envelope is a request from the child; any
- * other line (pi's own `message_end` etc.) falls through untouched to the usage /
- * tail parsers. Replies flow back down the child's kept-open stdin.
+ * stream of JSON-event lines that `usage.ts` and `drilldown.ts` scan. This
+ * layers a small typed control protocol on the same stream: a line whose
+ * `type` names a jardopi control envelope is a request from the child; any
+ * other line falls through untouched. Replies go back via a per-child reply-file
+ * dir, NOT stdin: stdin must close for `pi --mode json` to build the prompt.
  *
- * L1: extensions can't import each other, so the wire format is JSON-by-
- * convention — `jardopi-permissions` defines its own matching perm shapes. Only
- * the `type` string is the contract; keep the constants below byte-identical to
- * that extension's. Everything parsed off the wire is Typebox-gated, never
- * trusted raw; an unrecognized or malformed line is `undefined`, so telemetry and
- * control lines stay unambiguously distinguishable by their `type`.
+ * Extensions can't import each other, so the wire format is JSON-by-
+ * convention — `jardopi-permissions` defines its own matching perm shapes;
+ * keep the `type` constants below byte-identical to that extension's.
+ * Everything parsed off the wire is Typebox-gated, never trusted raw.
  */
 import { Type } from "typebox";
 import { Check } from "typebox/value";
@@ -105,9 +103,7 @@ const ChildMessageSchema = Type.Object({
   text: Type.String(),
 });
 
-/** The parent→child answer, as it arrives in a `<id>.json` reply file (the
- *  child side of the blocking `question`/`confirm` round-trip validates its
- *  own reply, mirroring how jardopi-permissions gates its `perm.reply`). */
+/** The parent→child answer, as it arrives in a `<id>.json` reply file. */
 const MessageReplySchema = Type.Object({
   type: Type.Literal(CHILD_MESSAGE_REPLY),
   id: Type.String(),
@@ -121,11 +117,8 @@ const ParentNoteSchema = Type.Object({
   text: Type.String(),
 });
 
-/**
- * Parse one child stdout line into a control envelope, or `undefined` when
- * not a jardopi control line (Pi's own events, usage/tail lines, blank or
- * malformed JSON). Never throws — falls through to existing handling.
- */
+/** Parse one child stdout line into a control envelope, or `undefined` when
+ *  not a jardopi control line. Never throws. */
 export function parseChildControl(line: string): ChildControl | undefined {
   const trimmed = line.trim();
   if (trimmed === "") return undefined;
@@ -140,7 +133,7 @@ export function parseChildControl(line: string): ChildControl | undefined {
   return undefined;
 }
 
-/** Build the decision reply written back down the child's stdin. */
+/** Build the decision reply dropped in the child's reply-file dir. */
 export function permReply(id: string, decision: PermDecision): PermReply {
   return { type: PERM_REPLY, id, decision };
 }
@@ -156,11 +149,8 @@ export function parentNote(id: string, text: string): ParentNote {
   return { type: PARENT_NOTE, id, text };
 }
 
-/**
- * Parse a `note-*.json` file body into a `ParentNote`, or `undefined` when it
- * is blank, not JSON, or the wrong shape. Fail closed: the child's drain drops
- * an unparseable note file instead of delivering garbage. Never throws.
- */
+/** Parse a `note-*.json` file body into a `ParentNote`, or `undefined` when
+ *  blank/malformed — the child's drain drops it rather than delivering garbage. */
 export function parseParentNote(contents: string): ParentNote | undefined {
   const trimmed = contents.trim();
   if (trimmed === "") return undefined;
@@ -173,11 +163,8 @@ export function parseParentNote(contents: string): ParentNote | undefined {
   return Check(ParentNoteSchema, parsed) ? parsed : undefined;
 }
 
-/**
- * Parse a `<id>.json` reply-file body into a `MessageReply`, or `undefined`
- * when blank, not JSON, or the wrong shape. An unparseable file is ignored so
- * the ask fails closed on its deadline rather than resuming on garbage.
- */
+/** Parse a `<id>.json` reply-file body into a `MessageReply`, or `undefined`
+ *  when malformed — the ask then fails closed on its deadline. */
 export function parseMessageReply(contents: string): MessageReply | undefined {
   const trimmed = contents.trim();
   if (trimmed === "") return undefined;

@@ -1,17 +1,9 @@
 /**
  * jardopi-core/toolcard — the ONE compact tool-result renderer every jardopi
- * tool renders through: a bordered card (core `card`), a one-line summary while
- * collapsed, the full payload behind ctrl+o. Pi exposes no global tool-render
- * hook, so each extension spreads `toolCardRenderers(name, spec)` into its own
- * `registerTool` call; identical chrome across every tool then follows from the
- * single shared assembler here.
- *
- * A tool contributes only what varies — its glyph, hue, header target, one-line
- * summary, and expanded body — as a `ToolCardSpec`. The card chrome, the
- * collapse rule (success is header-only; an error keeps its first line), the
- * duration stamp, the in-flight line, and the ctrl+o hint all live here so no
- * tool can drift. Built-in tools (jardopi-tools) pass a rich per-tool spec; any
- * other tool takes `genericToolCard()` defaults.
+ * tool renders through. Pi exposes no global tool-render hook, so each
+ * extension spreads `toolCardRenderers(name, spec)` into its own `registerTool`.
+ * A tool contributes only a `ToolCardSpec`; chrome, collapse rule, duration,
+ * and the ctrl+o hint are fixed here so no tool can drift.
  */
 import type {
   AgentToolResult,

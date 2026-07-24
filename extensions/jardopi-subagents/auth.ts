@@ -2,16 +2,11 @@
  * jardopi-subagents/auth — provider auth detection + gated offering + the
  * fallback walk.
  *
- * Reads Pi's native credential store (`auth.json` via core `authPath()`, the
- * same file Pi's AuthStorage and jardopi-xai-oauth write through): Anthropic =
- * Pi's Claude sub OAuth ("anthropic"), Codex/ChatGPT = "openai-codex" OAuth,
- * Grok = "xai" (jardopi-xai-oauth device-code tokens), OpenRouter = api key.
- * Models are only offered for authed providers; when a primary's provider
- * isn't authed the ordered fallback chain is walked, honouring the
- * per-preset routing policy: personal = OpenRouter-last, work =
- * OpenRouter-direct. "Authed but engine unavailable" (a known GPT-5.6 Luna /
- * ChatGPT-OAuth quirk) is a DISTINCT state from
- * "not-authed": quirked models are skipped by the walk with their own reason.
+ * Reads Pi's native credential store (`auth.json`). Models are only offered
+ * for authed providers; when a primary's provider isn't authed, the ordered
+ * fallback chain is walked per the preset's routing policy. "Authed but
+ * engine unavailable" (a known GPT-5.6 Luna / ChatGPT-OAuth quirk) is a
+ * distinct state from "not-authed", skipped by the walk with its own reason.
  */
 import { readFileSync } from "node:fs";
 import { authPath } from "../../core/index.ts";
@@ -70,12 +65,8 @@ export function providerAuthed(provider: string, auth: AuthMap, now: number): bo
   return authKeysFor(provider).some((key) => credentialValid(auth[key], now));
 }
 
-/**
- * Session-scoped registry of models observed "authed but engine unavailable"
- * (GPT-5.6 Luna can resolve to a missing internal engine for ChatGPT-OAuth
- * originators). Noted models are walked past — with the distinct
- * `engine-unavailable` reason — until the session ends.
- */
+/** Session-scoped registry of models observed "authed but engine
+ *  unavailable". Noted models are walked past until the session ends. */
 export interface QuirkRegistry {
   noteEngineUnavailable(key: string): void;
   isEngineUnavailable(key: string): boolean;
@@ -95,13 +86,9 @@ export function createQuirkRegistry(): QuirkRegistry {
 const COOLDOWN_BASE_MS = 5 * 60_000;
 const COOLDOWN_MAX_MS = 60 * 60_000;
 
-/**
- * Session-scoped registry of providers observed runtime-exhausted (quota /
- * rate-limit failures from child runs). A noted provider is walked past
- * — with the distinct `cooling-down` reason — until its TTL expires: 5 minutes
- * on the first strike, doubling per repeat up to 60 minutes. Keys are provider
- * ids (an exhausted window is a provider-wide condition, not per-model).
- */
+/** Session-scoped registry of providers observed runtime-exhausted. A noted
+ *  provider is walked past until its TTL expires (5 min, doubling per
+ *  repeat up to 60). Keys are provider ids — exhaustion is provider-wide. */
 export interface CooldownRegistry {
   noteExhausted(key: string): void;
   isCoolingDown(key: string, now: number): boolean;
@@ -122,10 +109,7 @@ export function createCooldownRegistry(clock: () => number = () => Date.now()): 
   };
 }
 
-/**
- * Does a child's failure text look like quota/rate-limit exhaustion?
- * Matched against the captured failure reason (exit + stderr tail).
- */
+/** Does a child's failure text look like quota/rate-limit exhaustion? */
 export function isExhaustionSignal(text: string): boolean {
   const lower = text.toLowerCase();
   return ["429", "rate limit", "quota", "exhausted", "insufficient"].some((signal) =>
@@ -178,11 +162,9 @@ export function decayEffort(effort: EffortLevel, positions: number): EffortLevel
   return EFFORT_DECAY[Math.min(index + positions, EFFORT_DECAY.length - 1)] ?? effort;
 }
 
-/**
- * Walk primary → fallback chain, routing-policy aware: `openrouter-last`
- * (personal) defers OpenRouter until subs are exhausted, `openrouter-direct`
- * (work) keeps given order. A step that fell in the order decays one effort level (floor low).
- */
+/** Walk primary → fallback chain, routing-policy aware: `openrouter-last`
+ *  defers OpenRouter until subs are exhausted, `openrouter-direct` keeps
+ *  given order. A step that fell in the order decays one effort level. */
 export function walkFallback(
   steps: readonly FallbackStep[],
   options: {
@@ -221,10 +203,8 @@ export interface ProviderModelLike {
   id: string;
 }
 
-/**
- * Gate a model list to authed providers: with only a Claude sub the
- * offering collapses to Anthropic models; others unlock as subs are added.
- */
+/** Gate a model list to authed providers: with only a Claude sub the
+ *  offering collapses to Anthropic models. */
 export function gateOfferedModels<M extends ProviderModelLike>(
   models: readonly M[],
   auth: AuthMap,

@@ -1,13 +1,9 @@
 /**
  * jardopi-checkpoint — shadow-repo snapshots + restore.
- *
  * Snapshots the working tree into a SEPARATE shadow git repo under
- * `jardopi/checkpoints/<slug>/` (git-dir = shadow dir, work-tree = project cwd).
- * The project repo is never touched — no `.git`, no stash, no history noise
- * (L3). Snapshots dedup when the tree is unchanged. Restore reverts files by
- * checking the shadow commit out into the work tree; conversation restore is
- * v1-minimal — it resolves and reports the session entry the checkpoint was
- * taken at (recorded via `pi.appendEntry`), it does not rewind the session.
+ * `jardopi/checkpoints/<slug>/` (git-dir = shadow dir, work-tree = project cwd);
+ * the project repo is never touched. Conversation restore is v1-minimal: it
+ * reports the session entry the checkpoint was taken at, it does not rewind.
  */
 import { existsSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative } from "node:path";
@@ -172,7 +168,7 @@ const parameters = Type.Object({
 const AGAINST = "against";
 /** `/review` token gating a Jira ticket cross-check, e.g. `ticket:PROJ-123`. */
 const TICKET_PREFIX = "ticket:";
-/** Sentinel tool name gating the ticket cross-check — a name check, not an import (L1). */
+/** Sentinel tool name gating the ticket cross-check — a name check, not an import. */
 const ATLASSIAN_TOOL = "atlassian";
 /** Total line budget for the model-facing `/review` diff, allocated across files. */
 const DIFF_LINE_BUDGET = 400;
@@ -217,7 +213,7 @@ export function validateTicket(ticket: string): string | undefined {
   return undefined;
 }
 
-/** Is jardopi-atlassian's `atlassian` tool live? A name check, not an import (L1). */
+/** Is jardopi-atlassian's `atlassian` tool live? A name check, not an import. */
 export function atlassianActive(pi: ExtensionAPI): boolean {
   if (typeof pi.getActiveTools !== "function") return false;
   try {

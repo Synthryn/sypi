@@ -1,13 +1,9 @@
 /**
- * jardopi-verify/formatter: suggest a formatter pass in the receipt, but only
- * when jardopi-survey detected a formatter for the touched repo and it has not
- * already run this session (T-407). jardopi-survey is a separate extension
- * (L1: no cross-extension import), so its artifact is read as a documented
- * `~/.pi` file contract — the same way jardopi-mcp historically consumed
- * jardopi-toolresult's store — through an injectable provider, mirroring how
- * `DiagnosticsProvider` and `GateRootFinder` are injected in index.ts. Every
- * failure mode (extension not installed, no survey yet, malformed JSON, no
- * match) reads as "say nothing": noise is worse than a missed suggestion.
+ * Suggest a formatter pass in the receipt, but only when jardopi-survey
+ * detected one for the touched repo and it has not already run this session.
+ * jardopi-survey's artifact is read as a documented `~/.pi` file contract
+ * through an injectable provider. Every failure mode (not installed, no
+ * survey yet, malformed JSON, no match) reads as "say nothing".
  */
 import { isAbsolute, join, relative } from "node:path";
 import { Type } from "typebox";

@@ -1,12 +1,8 @@
 /**
- * jardopi-scope/config — read the extension's tunables off the active profile.
- *
- * The knobs live under a `scope` key in the profile JSON. Core's `Profile` type
- * does not declare that key, so it is read defensively (mirrors verify/config):
- * the profile object is narrowed to `unknown`, its `scope` sub-object validated
- * against a local Typebox schema, and anything missing or malformed falls back to
- * the code defaults. No new command — every switch is a profile setting, where
- * the rest of jardopi's tunables live.
+ * jardopi-scope/config — reads the extension's tunables off the active
+ * profile's `scope` key. Core's `Profile` type doesn't declare that key, so
+ * it's read defensively: narrowed to `unknown`, validated against a local
+ * Typebox schema, anything missing or malformed falls back to the defaults.
  */
 import { Type } from "typebox";
 import { Check } from "typebox/value";

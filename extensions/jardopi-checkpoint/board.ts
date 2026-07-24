@@ -1,6 +1,5 @@
 /**
- * jardopi-checkpoint/board — the `/review` branch picker (Convention-A board, L10).
- *
+ * jardopi-checkpoint/board — the `/review` branch picker.
  * `SelectList` exposes `setFilter` but never captures keystrokes, so this wrapper
  * collects printable input into a query and drives the filter itself.
  */

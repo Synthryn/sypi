@@ -1,25 +1,18 @@
 /**
  * jardopi-swagger/discover — resolve a base URL to its OpenAPI spec URL.
  *
- * Removes the manual "point me at the spec" step: given a base URL, find the
- * document via RFC 8631 (`service-desc` / `describedby` `Link` headers) and, as
- * a fallback, the common convention paths (`/openapi.json`, `/openapi.yaml`,
- * `/swagger.json`, …). Every candidate is *probed* — fetched and confirmed to
- * parse as an OpenAPI document — before it's accepted, so a stale link header or
- * a 404 landing page never dead-ends discovery. Uses the same injected
- * `SpecFetcher` as `load`, so it inherits the SSRF hardening and stays testable
- * without a socket.
+ * Given a base URL, find the document via RFC 8631 (`service-desc` /
+ * `describedby` `Link` headers) and, as a fallback, common convention paths
+ * (`/openapi.json`, `/swagger.json`, …). Every candidate is probed — fetched
+ * and confirmed to parse as OpenAPI — before it's accepted. Uses the same
+ * injected `SpecFetcher` as `load`, so it inherits the SSRF hardening.
  */
 import { normalize } from "@scalar/openapi-parser";
 import { Type } from "typebox";
 import { Check } from "typebox/value";
 import { assertHttp, type FetchedSpec, type SpecFetcher, SwaggerError } from "./net.ts";
 
-/**
- * Origin-relative convention locations, tried in order. Absolute paths resolve
- * against the base's origin (`new URL("/openapi.json", base)`), which is where
- * these documents almost always live.
- */
+/** Origin-relative convention locations, tried in order against the base's origin. */
 const CONVENTION_PATHS = [
   "/openapi.json",
   "/openapi.yaml",
@@ -31,11 +24,8 @@ const CONVENTION_PATHS = [
 /** The RFC 8631 / IANA link relations that point at a machine-readable spec. */
 const SPEC_RELS = ["service-desc", "describedby"] as const;
 
-/**
- * A normalized document is an OpenAPI spec iff it carries the version
- * discriminator. Validating the fetched-and-parsed candidate with Typebox keeps
- * us from ever trusting an HTML 404 page or an unrelated JSON body.
- */
+/** A normalized document is an OpenAPI spec iff it carries the version
+ *  discriminator — keeps us from trusting an HTML 404 page or stray JSON. */
 const OpenApiDiscriminator = Type.Union([
   Type.Object({ openapi: Type.String() }),
   Type.Object({ swagger: Type.String() }),
@@ -61,7 +51,6 @@ interface ParsedLink {
 /** Parse an HTTP `Link` header into its `<uri>; rel=…` entries. */
 function parseLinks(header: string): ParsedLink[] {
   const links: ParsedLink[] = [];
-  // <uri> followed by its `; key=value` params, stopping before the next entry.
   const entryRe = /<([^>]*)>((?:\s*;\s*[^;,<]+)*)/g;
   for (let m = entryRe.exec(header); m !== null; m = entryRe.exec(header)) {
     const uri = m[1] ?? "";
@@ -90,9 +79,8 @@ function specLinkUrls(header: string, base: string): string[] {
       try {
         const resolved = new URL(link.uri, base);
         // Host-pin: a Link header is attacker-controllable if the base is
-        // compromised/MITM'd, so a cross-host candidate would be fetched by
-        // loadSpec WITH the user's auth — SSRF + credential leak. Only trust
-        // same-origin advertised specs; the convention paths are same-origin too.
+        // MITM'd, and a cross-host candidate would be fetched with the
+        // user's auth — SSRF + credential leak. Same-origin only.
         if (resolved.host !== baseHost) continue;
         out.push(resolved.href);
       } catch {
@@ -103,20 +91,18 @@ function specLinkUrls(header: string, base: string): string[] {
   return out;
 }
 
-/**
- * Resolve `base` to the URL of its OpenAPI spec. Throws `SwaggerError` (message
- * user-facing) if the base isn't http(s) or nothing discoverable parses as a spec.
- */
+/** Resolve `base` to the URL of its OpenAPI spec. Throws `SwaggerError` if
+ *  the base isn't http(s) or nothing discoverable parses as a spec. */
 export async function discoverSpecUrl(
   base: string,
   fetcher: SpecFetcher,
   signal: AbortSignal | undefined,
 ): Promise<string> {
-  assertHttp(base); // fail fast on a non-http/invalid base before probing
+  assertHttp(base);
   const options = signal !== undefined ? { signal } : {};
 
-  // Probe the base once: it carries any RFC 8631 link header, and it might even
-  // return the spec directly.
+  // Probe the base once: it carries any RFC 8631 link header, and it might
+  // even return the spec directly.
   let baseResp: FetchedSpec | undefined;
   try {
     const result = await fetcher(base, options);

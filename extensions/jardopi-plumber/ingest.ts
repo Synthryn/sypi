@@ -9,7 +9,7 @@
  * embedded newlines), header row -> columns, cells lightly coerced to number /
  * boolean / null so `WHERE age > 30` works on text sources.
  *
- * Everything is deterministic and dependency-free (L7). All limits from
+ * Everything is deterministic and dependency-free. All limits from
  * {@link LIMITS} are enforced here so an oversized source fails cleanly.
  */
 import type { Cell, Column, ColumnType, Row, Table } from "./types.ts";

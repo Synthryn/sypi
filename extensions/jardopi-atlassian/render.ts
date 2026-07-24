@@ -1,17 +1,15 @@
 /**
- * jardopi-atlassian/render: the `atlassian` tool's ToolCardSpec — the per-tool
- * slice (op + call target, one-line count summary, expanded body) handed to
- * core's shared tool card so the result renders in the exact same chrome as
- * read/grep/edit (core/toolcard). The frame, collapse rule, duration stamp and
- * ctrl+o hint all live in core; only the domain content stays here.
+ * jardopi-atlassian/render: the `atlassian` tool's ToolCardSpec, handed to
+ * core's shared tool card (core/toolcard) so results render in the same
+ * chrome as read/grep/edit. Frame, collapse, and ctrl+o live in core; only
+ * the domain content (op + target, summary line, expanded body) is here.
  *
  *   ╭─ <glyph> atlassian jira_search project = X → 3 issue(s) ─╮
  *   │ ACME-1  [In Progress] Bug  Fix login  @alice             │
  *   ╰─ ctrl+o for full output ─────────────────────────────────╯
  *
- * The already-compacted, bounded payload (see api.ts) sits behind ctrl+o; the
- * header carries the first line as the summary, so the raw result never lands
- * in the chat body for the model to regurgitate.
+ * The bounded payload (see api.ts) sits behind ctrl+o; the header's first
+ * line is the summary, so the raw result never lands in chat.
  */
 import { genericToolCard, type Fg, type ResultView, type ToolCardSpec } from "../../core/index.ts";
 

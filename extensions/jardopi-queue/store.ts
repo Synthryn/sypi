@@ -1,22 +1,9 @@
 /**
- * jardopi-queue/store — the queue's profile-backed settings and the legacy
- * armed-flag migration.
+ * jardopi-queue/store — profile-backed queue settings.
  *
- * The type-while-working queue INTERCEPTS interactive input, so it is opt-in and
- * default-off. The armed flag is a per-profile setting
- * (`queue.enabled`), toggled by `/q on|off` — no separate state file. The
- * in-flight lane contents are session-scoped and stay in memory — a queued
- * thought is not worth persisting across a restart.
- *
- * Migration: the flag used to be persisted at `jardopi/queue/state.json`.
- * That file is now migration-read only — honored while the profile has no
- * `queue.enabled` of its own, and folded into the profile once on
- * `session_start` (never-clobber: a hand-set profile value always wins), after
- * which it is retired and the profile is the single source of truth.
- *
- * All profile keys (`queue.enabled` / `queue.defaultLane` / `queue.watchdogMs`)
- * are read defensively PER KEY (the jardopi-verify precedent): one mistyped
- * value falls back to that key's default without invalidating the others.
+ * The queue intercepts interactive input, so it is opt-in and default-off.
+ * Profile keys are read per-key, so one mistyped value does not invalidate
+ * the others. Lane contents are session-scoped and never persisted.
  */
 import { join } from "node:path";
 import { Type } from "typebox";
@@ -38,14 +25,12 @@ const LEGACY_STATE_SCHEMA = Type.Object({
 export type DefaultLane = "steer" | "followUp";
 
 /**
- * Default watchdog delay before captured input is force-flushed without a
- * streaming boundary event (2 minutes — long enough for any real tool boundary
- * to arrive first, short enough that a wedged stream never strands a thought).
- * Tunable per profile via `queue.watchdogMs` (L10: nothing hardcoded shut).
+ * Force-flush delay when no streaming boundary event arrives: long enough for
+ * a real tool boundary to land first, short enough that a wedged stream never
+ * strands a thought.
  */
 export const DEFAULT_WATCHDOG_MS = 120_000;
 
-/** Path to the legacy armed-flag file (migration-read only). */
 export function queueStatePath(): string {
   return join(stateDir("queue"), "state.json");
 }
@@ -56,22 +41,14 @@ function queueBlock(cwd?: string): Record<string, unknown> | undefined {
   return raw as Record<string, unknown>;
 }
 
-/**
- * Whether the queue is armed to intercept input (default: false). The active
- * profile's `queue.enabled` wins; while it is unset, a legacy
- * `state.json` flag is still honored (until `migrateLegacyState` retires it).
- */
+/** Armed state, default false. The profile wins; `state.json` is the fallback. */
 export function isQueueEnabled(cwd?: string): boolean {
   const fromProfile = queueBlock(cwd)?.["enabled"];
   if (typeof fromProfile === "boolean") return fromProfile;
   return readJsonState(queueStatePath(), LEGACY_STATE_SCHEMA, {}).enabled === true;
 }
 
-/**
- * Arm or disarm the queue by writing `queue.enabled` on the active profile
- * (creating a minimal profile file when none exists yet). Every other profile
- * field — including the rest of the `queue` block — is preserved.
- */
+/** Arms or disarms the queue, preserving every other profile field. */
 export function setQueueEnabled(enabled: boolean, cwd?: string): void {
   const name = activeProfile(cwd);
   const profile = readProfile(name) ?? { name };

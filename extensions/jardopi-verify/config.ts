@@ -1,12 +1,8 @@
 /**
- * jardopi-verify/config: read the extension's tunables off the active profile.
- *
- * The knobs live under a `verify` key in the profile JSON. Core's `Profile`
- * type does not (yet) declare that key, so we read it defensively: the profile
- * object is narrowed to `unknown`, its `verify` sub-object validated against a
- * local Typebox schema, and anything missing or malformed falls back to the
- * code defaults. No new command; every switch is a profile setting, where the
- * rest of jardopi's tunables live.
+ * Read the extension's tunables from a `verify` key in the profile JSON. Core's
+ * `Profile` type doesn't declare that key, so it's read defensively: narrowed
+ * to `unknown`, validated against a local Typebox schema, and anything missing
+ * or malformed falls back to the code defaults.
  */
 import { Type } from "typebox";
 import { Check } from "typebox/value";
@@ -47,10 +43,10 @@ export interface VerifyConfig {
   /** Minimum gap between two injections of the same kind. */
   rateLimitMs: number;
   /**
-   * Quiet window since the last edit before the mid-work gate runs (T-386).
-   * Coalesces a burst of edits into one run: a done-claim always forces a run,
-   * but between edits the gate waits until editing has been quiet this long.
-   * `0` disables debouncing (the gate runs on the next dirty turn, as before).
+   * Quiet window since the last edit before the mid-work gate runs. Coalesces
+   * a burst of edits into one run: a done-claim always forces a run, but
+   * between edits the gate waits until editing has been quiet this long.
+   * `0` disables debouncing.
    */
   debounceMs: number;
 }

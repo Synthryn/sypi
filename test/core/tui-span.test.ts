@@ -6,7 +6,7 @@ import { boundTheme, bgSpan, renderSpans, span, styledWidth } from "../../core/t
 import { table } from "../../core/tui/table.ts";
 
 // A double mimicking theme.fg: SGR colour open, foreground-only reset close —
-// the exact reset that used to strip an outer colour when calls were nested.
+// this exact reset strips an outer colour when nested calls aren't repainted.
 const RESET = "\x1b[39m";
 const CODES: Record<string, string> = {
   error: "\x1b[31m",
@@ -30,8 +30,8 @@ describe("core/tui renderSpans", () => {
   });
 
   it("re-establishes the outer colour after a nested span's reset", () => {
-    // The paintCode workaround, now owned by the layer: " b" must render red
-    // even though the keyword span emitted a reset right before it.
+    // " b" must render red even though the keyword span emitted a reset right
+    // before it — the outer colour has to be repainted after the nested reset.
     const out = renderSpans(span("error", "a ", span("syntaxKeyword", "kw"), " b"), fg);
     expect(out).toBe(`${RED}a ${RESET}${MAG}kw${RESET}${RED} b${RESET}`);
   });

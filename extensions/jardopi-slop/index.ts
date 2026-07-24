@@ -1,24 +1,12 @@
 /**
  * jardopi-slop — scan a repo/diff for AI-"slop" tells and report them.
  *
- * Surface (L2: exactly one tool, one command):
- *   - tool `slop` (op:scan) — returns to the agent BOTH the flagged items
- *     (file:line + ruleId) AND the applicable rules with fix guidance, including
- *     the `engine:'agent'` model-judgment rules. Report-only: no op edits code,
- *     writes rules, or mutates config — the agent fixes via its normal tools.
- *   - command `/slop` — a Convention-A anchored board (`overlay:false`) listing
- *     the flagged items; a text readout in non-UI/subagent contexts.
- *
- * Transcript rendering goes through core's shared tool card (identical chrome
- * to read/grep): the header carries the scan summary plus the call duration;
- * collapsed shows header + footer only, the footer hinting `ctrl+o`, which
- * expands to the full report inside the borders. The content returned to the
- * model is unchanged.
- *
- * The ruleset is seeded, hand-editable JSON under `~/.pi/agent/jardopi/slop/`
- * (L10 clause 5): tuning a trope is a file edit, never a code change. The ~30
- * CSS/frontend tropes (`scope:'frontend'`) fire only on frontend files/repos, so
- * a backend TS repo trips none of them.
+ * Tool `slop` (op:scan) returns flagged items (file:line + ruleId) plus fix
+ * guidance, including `engine:'agent'` model-judgment rules; report-only, the
+ * agent fixes via its normal tools. Command `/slop` boards the flagged items,
+ * or prints a text readout without a UI. The ruleset is seeded, hand-editable
+ * JSON under `~/.pi/agent/jardopi/slop/` — tuning a trope is a file edit,
+ * never a code change. ~30 CSS/frontend tropes fire only on frontend files/repos.
  */
 import { copyFileSync, existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
@@ -250,20 +238,14 @@ export function renderReportText(report: ScanReport): string {
 
 // ── compact tool card ────────────────────────────────────────────────
 //
-// slop renders through core's shared card (identical chrome to read/grep): a
-// bordered header carrying a one-line summary, the full report behind ctrl+o.
-// slop contributes only its glyph, hue, and domain summary; the expanded body
-// is the report text verbatim (the generic full-text expansion). The returned
-// content the model reads is unchanged.
+// slop renders through core's shared card: a bordered header with a one-line
+// summary, the full report behind ctrl+o. It contributes only glyph, hue, and
+// domain summary; the returned content the model reads is unchanged.
 
 const GLYPH_SCAN = ""; // nf-fa-search
 
-/**
- * slop's domain summary, derived from the report's first line (the shared
- * `ResultView` carries the report text, not the structured scan counts):
- * warning "<n> slop hit(s) across <m> file(s)" on hits, success "no slop across
- * <m> file(s)" when clean, and the error's first line otherwise.
- */
+/** Domain summary from the report's first line: warning on hits, success
+ * "no slop across <m> file(s)" when clean, else the error's first line. */
 function slopSummarize(view: ResultView, fg: Fg): string {
   if (view.isError) return fg("error", view.text.split("\n")[0]?.trim() || "error");
   const first =

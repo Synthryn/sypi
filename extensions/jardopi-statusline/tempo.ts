@@ -2,18 +2,11 @@
  * jardopi-statusline — TPS + TTFT tempo ledger.
  *
  * A timing state machine over turn_start / message_start / message_update /
- * message_end, driven entirely by injected `performance.now()` timestamps (no
- * host clock here, so tests never sleep). It records time-to-first-token (TTFT,
- * at the first update) and a three-branch TPS gate:
- *   - primary  (≥5 updates, avg inter-chunk gap ≥1ms, stall-free): pure gen speed;
- *   - fallback (≥2 updates, ≥200ms window): full-window rate (under-estimates);
- *   - else `—`.
- * A per-model cap map plus MAX_PLAUSIBLE_TPS nulls out implausible rates; a
- * tool-call turn is clamped to the cap but never used to set/raise a learned
- * cap. If the host buffers updates into one lump instead of streaming, the
- * update count never reaches the fallback minimum and the ledger degrades to `—`.
- *
- * Single consumer (statusline) → kept local to the extension, not core.
+ * message_end, driven entirely by injected `performance.now()` timestamps
+ * (so tests never sleep). Records TTFT and a three-branch TPS gate: primary
+ * (≥5 updates, stall-free) for pure gen speed, fallback (≥2 updates, ≥200ms)
+ * for a full-window rate, else `—`. A per-model cap plus MAX_PLAUSIBLE_TPS
+ * nulls out implausible rates; a tool-call turn is clamped but never learned from.
  */
 
 /** The `—` sentinel a caller renders when no plausible rate is available. */
@@ -30,12 +23,9 @@ export const FALLBACK_MIN_UPDATES = 2;
 /** Fallback branch needs at least this much elapsed streaming. */
 export const FALLBACK_MIN_MS = 200;
 
-/**
- * Per-model-family plausible-max tok/s. A computed rate above a model's cap is
- * clamped down to it (never nulled — a real fast burst just pins the bar). An
- * unknown family has no static cap (only MAX_PLAUSIBLE_TPS guards it), so the
- * learned cache can supply one.
- */
+/** Per-model-family plausible-max tok/s. A rate above a model's cap is
+ *  clamped to it (never nulled). An unknown family falls back to the
+ *  learned cache, guarded only by MAX_PLAUSIBLE_TPS. */
 const MODEL_TPS_CAPS: Array<{ pattern: RegExp; cap: number }> = [
   { pattern: /claude|anthropic/i, cap: 400 },
   { pattern: /gpt|o[134]|codex|openai/i, cap: 400 },
@@ -62,10 +52,7 @@ export interface TpsGate {
   branch: "primary" | "fallback" | "none";
 }
 
-/**
- * Pure three-branch gate over the produced-token samples of a turn. Exported so
- * the branch logic is unit-tested directly from synthetic streams.
- */
+/** Pure three-branch gate over the produced-token samples of a turn. */
 export function gateTps(samples: readonly Sample[], stalls: number): TpsGate {
   const n = samples.length;
   const first = samples[0];
@@ -85,11 +72,8 @@ export function gateTps(samples: readonly Sample[], stalls: number): TpsGate {
   return { branch: "none" };
 }
 
-/**
- * Apply the sanity cap: a rate over MAX_PLAUSIBLE_TPS is a glitch → undefined;
- * a rate over the model cap is clamped to it. A tool-call turn is clamped but
- * must not be used to learn a cap — that decision lives with the caller.
- */
+/** A rate over MAX_PLAUSIBLE_TPS is a glitch → undefined; a rate over the
+ *  model cap is clamped to it. */
 export function sanitizeTps(rate: number, cap: number | undefined): number | undefined {
   if (rate > MAX_PLAUSIBLE_TPS) return undefined;
   if (cap !== undefined && rate > cap) return cap;
@@ -106,11 +90,8 @@ export interface TempoReading {
   learnable: boolean;
 }
 
-/**
- * The timing state machine. Feed it the four stream events with injected
- * timestamps; read `tps(modelId, capFor)` for the gated + sanitized rate and
- * `ttftMs()` for time-to-first-token.
- */
+/** The timing state machine. Feed it the four stream events with injected
+ *  timestamps; read `tps()` for the gated + sanitized rate, `ttftMs()` for TTFT. */
 export class TempoLedger {
   private turnStartAt: number | undefined;
   private msgStartAt: number | undefined;
@@ -178,11 +159,8 @@ export class TempoLedger {
     return ttft >= 0 ? ttft : undefined;
   }
 
-  /**
-   * The current gated + sanitized reading. `capFor` supplies the per-model cap
-   * (static map ∪ learned cache); a stall-free non-tool primary/fallback rate is
-   * flagged `learnable` so the caller may raise the learned cap from it.
-   */
+  /** The current gated + sanitized reading; a stall-free non-tool rate is
+   *  flagged `learnable` so the caller may raise the learned cap from it. */
   tps(modelId: string, capFor: (id: string) => number | undefined): TempoReading {
     const gate = gateTps(this.samples, this.stalls);
     const reading: TempoReading = { learnable: false };

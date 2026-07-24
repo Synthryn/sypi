@@ -1,21 +1,11 @@
 /**
  * jardopi-subagents/cards — lifecycle note cards in the chat transcript.
  *
- * When a subagent SETTLES — finishes, blocks on an approval, or is merged — a
- * small bordered card is appended to the transcript so the HUMAN sees the
- * outcome without digging through tool results. Spawns are intentionally NOT
- * carded: the below-editor live widget already shows them, and one card
- * per running agent floods the transcript. Cards ride Pi's custom-entry
- * seam (`pi.appendEntry` + `pi.registerEntryRenderer`): entries render live in
- * interactive mode (`entry_appended` → `addCustomEntryToChat`) and are ignored
- * by `buildSessionContext`, so a card never enters the model's context and
- * never triggers a turn — display only.
- *
- * Pure rendering: the shared rounded, dim-bordered `card` component from core
- * (the same geometry the tool cards render, promoted out of jardopi-tools which
- * L1 forbids importing), theme tokens via an injected `fg`, and the Nerd Font
- * status glyphs shared with the widget. Card data read back from a session file
- * on reload is external input, so it re-enters through a Typebox gate.
+ * When a subagent settles — finishes, blocks on an approval, or is merged —
+ * a small bordered card is appended to the transcript. Spawns are
+ * intentionally not carded: the live widget already shows them. Cards ride
+ * Pi's custom-entry seam, so they render live but never enter the model's
+ * context or trigger a turn — display only.
  */
 import { Type } from "typebox";
 import { Check } from "typebox/value";
@@ -33,11 +23,8 @@ export type AgentCard =
       name: string;
       ok: boolean;
       elapsedMs: number;
-      /**
-       * The child's captured final answer, stored in FULL: collapsed the
-       * card shows only its first line; ctrl+o expands to the whole wrapped body,
-       * so the reader never has to leave the transcript.
-       */
+      /** The child's captured final answer, stored in full: collapsed shows
+       *  only its first line; ctrl+o expands to the whole wrapped body. */
       result?: string;
       /** Tokens the child consumed (input + output), when its stream was observed. */
       tokens?: number;
@@ -107,10 +94,8 @@ function metaOf(card: AgentCard): string {
   return card.tokens === undefined ? base : `${base} · ${formatTokens(card.tokens)}`;
 }
 
-/**
- * Split one whitespace-free token into chunks each at most `max` columns wide
- * (wide-char aware), so a long path/URL wraps rather than being truncated away.
- */
+/** Split one whitespace-free token into chunks each at most `max` columns
+ *  wide, so a long path/URL wraps rather than being truncated away. */
 function hardChunks(token: string, max: number): string[] {
   const chunks: string[] = [];
   let chunk = "";
@@ -126,11 +111,8 @@ function hardChunks(token: string, max: number): string[] {
   return chunks;
 }
 
-/**
- * Greedy word-wrap `text` to lines at most `width` columns (wide-char aware).
- * Existing newlines are preserved as hard breaks, and tokens wider than
- * `width` are hard-split, so the expanded body never overflows the frame.
- */
+/** Greedy word-wrap `text` to lines at most `width` columns. Existing
+ *  newlines are hard breaks; tokens wider than `width` are hard-split. */
 export function wrapText(text: string, width: number): string[] {
   const max = Math.max(1, width);
   const out: string[] = [];
@@ -152,11 +134,9 @@ export function wrapText(text: string, width: number): string[] {
   return out;
 }
 
-/**
- * The payload rows inside the frame. Blocked/merged cards are one-liners; a
- * done/failed card shows its result's first line collapsed, or the whole
- * wrapped answer when `expanded` (the ctrl+o inline reading path).
- */
+/** The payload rows inside the frame. Blocked/merged cards are one-liners; a
+ *  done/failed card shows its result's first line, or the whole wrapped
+ *  answer when `expanded`. */
 function bodyLines(card: AgentCard, expanded: boolean, inner: number): string[] {
   if (card.kind === "blocked") return firstLine(card.query) === "" ? [] : [firstLine(card.query)];
   if (card.kind === "merged") {
@@ -172,11 +152,7 @@ function bodyLines(card: AgentCard, expanded: boolean, inner: number): string[] 
   return wrapText(result.replace(/\s+$/, ""), inner);
 }
 
-/**
- * Follow-up hint woven into the bottom border, for done/failed cards only:
- * ctrl+o toggles the inline expand, and an isolated agent still points
- * at op:merge to fold its worktree in.
- */
+/** Follow-up hint woven into the bottom border, for done/failed cards only. */
 function hintOf(card: AgentCard, expanded: boolean): string | undefined {
   if (card.kind !== "done") return undefined;
   const parts: string[] = [];
@@ -187,11 +163,8 @@ function hintOf(card: AgentCard, expanded: boolean): string | undefined {
   return parts.length === 0 ? undefined : parts.join(" · ");
 }
 
-/**
- * One lifecycle card as rendered lines: status glyph + name in the status's
- * theme token, meta dim, payload plain, borders dim. `expanded` unfolds a
- * done/failed card's full answer; lines are built to `width` but not clamped.
- */
+/** One lifecycle card as rendered lines. `expanded` unfolds a done/failed
+ *  card's full answer; lines are built to `width` but not clamped. */
 export function renderCard(card: AgentCard, width: number, fg: Fg, expanded = false): string[] {
   const status = statusOf(card);
   const title: StyledText = [

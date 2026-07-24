@@ -1,11 +1,8 @@
 /**
- * jardopi-web/llms: the llms.txt preference.
- *
- * Growing numbers of sites publish `/llms.txt`: a curated, markdown manifest
- * written for agents, far leaner than scraping the rendered homepage. When a
- * root-URL fetch is requested we probe for it and, when present, return the
- * manifest INSTEAD of the raw HTML. The probe is SSRF-guarded like any fetch
- * and fails soft (missing/HTML/empty ⇒ undefined ⇒ normal fetch continues).
+ * The llms.txt preference: some sites publish `/llms.txt`, a curated markdown
+ * manifest for agents, leaner than scraping the rendered homepage. On a
+ * root-URL fetch, probe for it and return the manifest instead of raw HTML.
+ * SSRF-guarded like any fetch; fails soft to a normal fetch.
  */
 import { baseHeaders } from "./content.ts";
 import type { PageResult } from "./content.ts";

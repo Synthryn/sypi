@@ -1,15 +1,10 @@
 /**
  * jardopi-editor — a boxed prompt input.
  *
- * Subclasses Pi's `CustomEditor` and registers it through
- * `ctx.ui.setEditorComponent`. Both APIs are recent, so both are feature-detected
- * at `session_start` — the class via a namespace probe of the host (a named
- * import of a missing export resolves to `undefined` under jiti, silently), the
- * method via a `typeof` check. If either is absent the extension notifies once
- * and no-ops; it never crashes and never touches a non-interactive session.
- *
- * L1: imports only jardopi-core plus the Pi host. L2: registers NO model-facing
- * tool — pure UI chrome. L3: no state, nothing written anywhere.
+ * Subclasses Pi's `CustomEditor` via `ctx.ui.setEditorComponent`. Both are
+ * feature-detected at `session_start` (a named import of a missing export
+ * resolves to `undefined` under jiti, silently); absent either, notify once
+ * and no-op.
  */
 import * as PiHost from "@earendil-works/pi-coding-agent";
 import type {
@@ -64,16 +59,12 @@ export function installBoxedEditor(ui: EditorUi, Base: unknown): boolean {
   return true;
 }
 
-/**
- * Only an interactive TUI owns the shared editor surface. A json/rpc/headless
- * context (a subagent whose stdout is a parent channel) must be left untouched.
- */
+/** Only an interactive TUI owns the shared editor surface; a headless/subagent context must stay untouched. */
 function isInteractive(ctx: ExtensionContext): boolean {
   try {
     return ctx.hasUI === true && ctx.mode === "tui";
   } catch (error) {
-    // A ctx invalidated by a session replacement throws on any property read;
-    // a stale ctx is by definition not interactive, so degrade to a no-op.
+    // A stale ctx throws on any property read; treat that as not interactive.
     if (isStaleContextError(error)) return false;
     throw error;
   }

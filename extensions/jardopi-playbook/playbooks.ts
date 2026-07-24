@@ -2,18 +2,13 @@
  * jardopi-playbook/playbooks: the playbook type, its validation schema, the
  * shipped seed corpus, and the user-authored loader.
  *
- * A playbook is a small STATIC snippet of task-specific guidance plus a
- * deterministic trigger (path globs and/or keyword substrings). It is CONTENT,
- * not agent state; the seed corpus ships in-repo (it is documentation the model
- * reads at the right moment, not something the agent writes). Users author their
- * own playbooks as JSON files under `~/.pi/agent/jardopi/playbooks/` (L3): those
- * are merged over the seed set, a user id shadowing a seed of the same id.
- *
- * The seed set is deliberately drawn from DOCUMENTED agent failure modes rather
- * than guesses: the confident-green-lie (claiming tests pass without a real
- * run), wrong-runtime / package-manager mixing, destructive-schema clobbers,
- * git history-rewrite clobbers, and secret leakage. Each fires only when a tool
- * action actually touches its domain.
+ * A playbook is a small static snippet of task-specific guidance plus a
+ * deterministic trigger (path globs and/or keyword substrings) — content,
+ * not agent state. Users author their own as JSON files under
+ * `~/.pi/agent/jardopi/playbooks/`, merged over the seed set (a user id
+ * shadows a seed of the same id). The seed set draws from documented agent
+ * failure modes: the confident-green-lie, runtime/package-manager mixing,
+ * destructive-schema clobbers, git history rewrites, and secret leakage.
  */
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";

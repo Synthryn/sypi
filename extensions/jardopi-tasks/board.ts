@@ -1,16 +1,8 @@
 /**
- * jardopi-tasks/board — the `/tasks board` themed Kanban.
- *
- * A read-only terminal Kanban computed from the markdown store: one column per
- * configured status, one compact card per visible task (blocked tasks are held
- * out until their dependencies clear). Rendered in the jardopi theme — every
- * colour is a theme token via the injected `fg` (never hardcoded), and every
- * line funnels through `clampLines` so an over-wide terminal degrades instead
- * of crashing the session (core/width).
- *
- * `renderKanban` is pure (theme injected), so the whole board tests headless
- * with an identity style; `createTaskKanban` wraps it as a Convention-A
- * component that any key dismisses.
+ * The `/tasks board` themed Kanban: a read-only terminal board computed from
+ * the markdown store, one column per status, one compact card per visible
+ * task (blocked tasks held out until dependencies clear). `renderKanban` is
+ * pure (theme injected), so it tests headless with an identity style.
  */
 import type { Component } from "@earendil-works/pi-tui";
 import {
@@ -124,8 +116,7 @@ export function renderKanban(
   // MIN_COLUMN floor at once. Below that the columns would overflow `width` and
   // `clampLines` would shear off every column past the first ~1.8 — useless on a
   // phone. So stack the statuses vertically instead: one full-width labeled
-  // section per status, its cards listed beneath it. At/above the
-  // breakpoint the historical side-by-side layout renders byte-for-byte unchanged.
+  // section per status, its cards listed beneath it.
   const sideBySideFloor = count * MIN_COLUMN + COLUMN_GAP.length * (count - 1);
   if (width < sideBySideFloor) {
     data.statuses.forEach((status, index) => {

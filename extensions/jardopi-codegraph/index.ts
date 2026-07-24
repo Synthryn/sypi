@@ -1,7 +1,6 @@
 /**
  * One `codegraph` tool over a dependency-free heuristic TS/JS index (see
- * indexer.ts), persisted per-cwd under jardopi state, never the user's repo
- * (L3); one token-lean tool surface (L2).
+ * indexer.ts), persisted per-cwd under jardopi state, never the user's repo.
  */
 import { type Dirent, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";

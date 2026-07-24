@@ -1,15 +1,10 @@
 /**
- * jardopi-web/tiered: plain-HTTP-first fetch with headless-browser escalation.
- *
- * The default `plain` tier fetches over plain HTTP; only when the response
- * carries SPA/anti-bot markers (an empty JS shell, a Cloudflare-style
- * challenge) does it escalate to the Crawl4AI headless-browser tier, and only
- * when that tier is already provisioned, so a default fetch never silently
- * kicks off the ~2-3 min install. Domains that needed the browser are
- * remembered under global state (`~/.pi/agent/jardopi/web`, never the
- * repo), so the next fetch on that host escalates directly and skips the wasted
- * plain attempt. This mechanism is reimplemented from its description; no AGPL
- * source was copied.
+ * Plain-HTTP-first fetch with headless-browser escalation. The default
+ * `plain` tier fetches over plain HTTP; only on SPA/anti-bot markers does it
+ * escalate to the Crawl4AI headless-browser tier, and only when that tier is
+ * already provisioned. Domains that needed the browser are remembered under
+ * global state so the next fetch escalates directly. Reimplemented from its
+ * description; no AGPL source was copied.
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";

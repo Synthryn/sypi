@@ -2,15 +2,10 @@
  * jardopi-plan: editable plan preview -> task list (sanctioned command).
  *
  * Pi has no /plan feature. For a multi-step task the agent drafts a numbered
- * plan (`plan op:draft`) that the human reviews and edits inline BEFORE any file
- * is touched; on approval the steps are materialized into the task store,
- * so an approved plan literally becomes the todo list. Nothing is written until
- * approval.
- *
- * Cost bias: the extension is deterministic; it parses, stores, and
- * renders the plan and writes task files. The drafting itself is the model's own
- * turn (no extra LLM call is spawned here) and there is no standing per-turn hook.
- * Plan state lives in session entries (L3); tasks land in the task dir or ~/.pi.
+ * plan (`plan op:draft`) that the human reviews and edits inline before any
+ * file is touched; on approval the steps are materialized into the task
+ * store, so an approved plan becomes the todo list. Deterministic — no
+ * extra LLM call, no standing per-turn hook.
  */
 import { type Static, Type } from "typebox";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";

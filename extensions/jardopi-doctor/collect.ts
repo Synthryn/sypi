@@ -1,12 +1,9 @@
 /**
  * jardopi-doctor/collect — the impure seams `/doctor` reads the real world
  * through, kept out of `probes.ts` so the aggregation stays pure and testable.
- *
- * All three filesystem probes are strictly READ-ONLY and bounded: an executable
+ * All three filesystem probes are strictly read-only and bounded: an executable
  * lookup across PATH (no subprocess), a single-file parse check, and a scratch
- * walk with a hard node cap. `realSeams` wires the rest straight to the core
- * helpers (auth map, cheap-provider catalog, failure ring, profile/gate/scratch
- * locators) — no extension is imported (L1), and nothing is written anywhere.
+ * walk with a hard node cap. Nothing is written anywhere.
  */
 import { accessSync, constants, existsSync, lstatSync, readFileSync, readdirSync } from "node:fs";
 import { basename, delimiter, join } from "node:path";
@@ -202,8 +199,8 @@ const EMPTY_CODEGRAPH_SNAPSHOT: CodegraphSnapshot = {
 
 /**
  * Read the persisted codegraph index snapshot directly off disk, at the same
- * path jardopi-codegraph itself uses (L1: never imports that extension, only
- * the shared `core/paths` convention). Any read/shape failure yields "not present".
+ * path jardopi-codegraph itself uses (never imports that extension, only the
+ * shared `core/paths` convention). Any read/shape failure yields "not present".
  */
 export function readCodegraphSnapshot(cwd: string): CodegraphSnapshot {
   const path = join(stateDir("codegraph"), `${projectSlug(cwd)}.json`);

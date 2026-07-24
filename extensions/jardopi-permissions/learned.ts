@@ -1,19 +1,17 @@
 /**
  * jardopi-permissions/learned — denial-learns-rule store.
  *
- * When a human denies the same action twice, per-prompt confirmation for it is
- * pure friction: they clearly do not want it. The second identical denial
- * compiles into a *learned deny* — a standing rule the gate consults ABOVE the
- * ruleset and ABOVE the approval fast-path, so that action stops being asked
- * (and can never be re-prompted into an approve).
+ * When a human denies the same action twice, per-prompt confirmation for it
+ * is pure friction — the second identical denial compiles into a *learned
+ * deny*, a standing rule consulted ABOVE the ruleset and the approval
+ * fast-path, so that action stops being asked.
  *
- * SECURITY — fail-safe by construction. This store is DENY-ONLY:
- *   - `loadLearnedDenies` filters to `action:"deny"`, so even a hand-tampered
- *     file can never introduce an allow that some code path might honor.
- *   - A learned rule only ever makes a decision MORE restrictive; it is a floor,
- *     never a fast-path.
- * State lives in `~/.pi` (L3) next to the ruleset files, keyed by ruleset name,
- * in a `.json` (not `.jsonl`) file so it never shows up as a switchable ruleset.
+ * SECURITY — fail-safe by construction. Deny-only: `loadLearnedDenies`
+ * filters to `action:"deny"`, so even a hand-tampered file can never
+ * introduce an allow. A learned rule only ever makes a decision MORE
+ * restrictive; it is a floor, never a fast-path. State lives next to the
+ * ruleset files, keyed by ruleset name, in a `.json` (not `.jsonl`) file so
+ * it never shows up as a switchable ruleset.
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";

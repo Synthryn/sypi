@@ -1,13 +1,9 @@
 /**
  * jardopi-notify/secrets: the ntfy bearer token in the OS keyring, never the
- * profile JSON.
- *
- * The token is a secret, so it lives in the platform credential store via
- * @napi-rs/keyring (bindings to keyring-rs): one code path across macOS Keychain,
- * Windows Credential Manager and Linux Secret Service. The module is loaded lazily
- * (L7: no build step) and every failure is fail-quiet: a missing entry, a locked
- * or headless keychain, or a load failure all read back as "no token", so the push
- * simply skips and never errors the turn.
+ * profile JSON, via @napi-rs/keyring (macOS Keychain / Windows Credential
+ * Manager / Linux Secret Service). Every failure is fail-quiet: a missing
+ * entry, a locked/headless keychain, or a load failure all read back as "no
+ * token", so the push simply skips and never errors the turn.
  */
 
 /** A single-secret keyring surface, keyed by a fixed (service, account). */

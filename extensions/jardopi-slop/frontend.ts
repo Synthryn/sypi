@@ -1,11 +1,8 @@
 /**
- * jardopi-slop/frontend — frontend-file / frontend-repo detection.
- *
- * ~30 of the seeded tropes are CSS/Tailwind/JSX visual defaults (`scope:'frontend'`).
- * Firing them on a backend TypeScript repo is pure noise, so a frontend-scoped
- * rule runs only when the file is a frontend file OR the repo itself signals a
- * frontend (a react/vue/svelte/tailwind dependency, a `tailwind.config.*`, or an
- * `index.html`). `scope:'any'` rules ignore this gate entirely.
+ * jardopi-slop/frontend — frontend-file / frontend-repo detection. ~30 seeded
+ * tropes are CSS/Tailwind/JSX defaults (`scope:'frontend'`); firing them on a
+ * backend repo is noise, so those rules run only on a frontend file or a repo
+ * that signals frontend (framework dep, tailwind config, `index.html`).
  */
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";

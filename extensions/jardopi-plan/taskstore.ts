@@ -1,11 +1,9 @@
 /**
- * Task materializer: writes approved plan steps as task files in the SAME
- * on-disk shape jardopi-tasks reads, WITHOUT importing that extension
- * (L1: an extension imports only jardopi-core). The frontmatter key order, the
- * scalar quoting, and the body template reproduce that task-file format exactly,
- * so a plan-created task round-trips through the ordna-format reader unchanged.
- *
- * Reads and writes the ordna task-file format (`.ordna/config.yaml`, `tasks/*.md`).
+ * Task materializer: writes approved plan steps as task files in the same
+ * on-disk shape jardopi-tasks reads (`.ordna/config.yaml`, `tasks/*.md`),
+ * without importing that extension. Frontmatter key order, scalar quoting,
+ * and the body template reproduce that format exactly, so a plan-created
+ * task round-trips through the ordna reader unchanged.
  */
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";

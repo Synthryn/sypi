@@ -1,12 +1,8 @@
 /**
  * jardopi-context/measure — pure system-prompt carving.
- *
- * Splits the assembled system prompt into semantic items by keying off the
- * structural markers Pi's own `buildSystemPrompt()` emits (verified against the
- * host's `dist/core/system-prompt.js`, 0.80.x) — so this breaks if Pi changes
- * its prompt format. Every item's `tokens` is a plain chars/4 estimate of
- * exactly the text it owns — never rescaled to any external total. No pi API
- * access, so the whole module is unit-testable with hand-built prompts.
+ * Splits the prompt into semantic items by keying off structural markers
+ * Pi's `buildSystemPrompt()` emits (verified against host 0.80.x) — this
+ * breaks if Pi changes its prompt format. Tokens are chars/4, never rescaled.
  */
 
 const CHARS_PER_TOKEN = 4;

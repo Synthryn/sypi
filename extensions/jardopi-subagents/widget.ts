@@ -1,16 +1,9 @@
 /**
  * jardopi-subagents/widget — the belowEditor live-agent widget.
  *
- * One compact row per ACTIVE background agent (running / needs-approval), so a
- * glance at the prompt shows what every subagent is doing: the
- * footer pill rolls the count up, this widget expands it. Pure + an injected
- * `fg`, so it tests without a real Theme — the extension passes `theme.fg` and
- * width-clamps the result (core `clampLines`) before handing it to the TUI.
- *
- * Status glyphs are Nerd Font (nf-fa PUA) — never emoji/dingbats — the same font
- * the statusline uses; a running row instead shows the shared Braille spinner so
- * it visibly turns while it ticks. Colours are maple theme tokens via `fg`, so
- * the rows track whatever theme is active instead of hardcoding hue.
+ * One compact row per active background agent (running / needs-approval);
+ * the footer pill rolls the count up, this widget expands it. Pure + an
+ * injected `fg`, so it tests without a real Theme.
  */
 import type { ThemeColor } from "@earendil-works/pi-coding-agent";
 import { keyValue, type KeyValueRow, span, type StyledText } from "../../core/index.ts";
@@ -19,14 +12,9 @@ import { progressList, type ProgressRowInput, spinnerFrame } from "../../core/tu
 import type { AgentDef } from "./agentdefs.ts";
 import type { AgentRecord, AgentStatus } from "./manager.ts";
 
-/**
- * `progressList` is width-parametric, but the widget rows are single-line
- * surfaces the CALLER width-clamps (`clampLines` with the live terminal width).
- * Collapse stays disabled, so the primitive's output is width-invariant; a wide
- * nominal width keeps a value from wrapping before that real clamp. (The `/agents`
- * settings pane, by contrast, is rendered at its true frame width so long values
- * wrap — see `renderAgentSettings`.)
- */
+/** `progressList` is width-parametric, but widget rows are single-line
+ *  surfaces the caller width-clamps; a wide nominal width keeps a value
+ *  from wrapping before that real clamp. */
 const NOMINAL_WIDTH = 4_096;
 
 /** Paint one theme token onto text (real: `theme.fg`; test: a marker fn). */
@@ -36,29 +24,22 @@ export type Fg = (color: ThemeColor, text: string) => string;
  *  settings view: a repo built-in role, a user-added def, or a project override. */
 export type AgentSource = "built-in" | "user" | "project";
 
-/**
- * A def's settings pre-resolved against the live registries by the caller (the
- * model registry + tool registry live where `pi`/`ctx` are in scope), so the
- * renderers below stay pure. `renderAgentSettings` paints the four-line board
- * pane; `agentSettingsSummary` condenses the same facts to one monitor row.
- */
+/** A def's settings pre-resolved against the live registries by the caller,
+ *  so the renderers below stay pure. `renderAgentSettings` paints the board
+ *  pane; `agentSettingsSummary` condenses the same facts to one row. */
 export interface AgentSettingsInput {
   /** Prompt-source scope of the def. */
   source: AgentSource;
   /** The effective tool allowlist for the active profile (`allowedToolsFor`). */
   tools: readonly string[];
   /** Declared tools absent from the live registry ∪ builtins; empty when the
-   *  known set is unreadable (the existence check is then skipped, never guessed). */
+   *  known set is unreadable. */
   unknownTools: readonly string[];
-  /** The def's `provider/model` ref (what it ASKS for), "" when it inherits the session model. */
+  /** The def's `provider/model` ref (what it asks for), "" to inherit the session model. */
   modelRef: string;
-  /**
-   * What the def will ACTUALLY run as, resolved against what's authed + any quota
-   * cooldowns (same seam a real spawn uses): "" when it runs exactly as requested
-   * (ready); a `provider/model` ref (with " · effort <x>" when a fallback decayed
-   * the effort) when auth/quota degrade it to a different model; or
-   * "no authed provider" when nothing in its chain is available.
-   */
+  /** What the def will actually run as given auth/quota: "" when it runs
+   *  exactly as requested; a `provider/model` ref when degraded; or
+   *  "no authed provider" when nothing in its chain is available. */
   effective: string;
 }
 
@@ -76,11 +57,8 @@ export function formatToolList(tools: readonly string[]): string {
   return extra > 0 ? `${shown} +${extra}` : shown;
 }
 
-/**
- * The `model` row's value, phrased so the reader knows what it will really
- * run as: `(inherit)` with no ref; `<ref> · ready` when exact; `<ref> →
- * <effective>` when auth/quota degrades it.
- */
+/** The `model` row's value: `(inherit)` with no ref; `<ref> · ready` when
+ *  exact; `<ref> → <effective>` when auth/quota degrades it. */
 function modelValue(input: AgentSettingsInput): string {
   if (input.modelRef === "") return "(inherit)";
   return input.effective === ""
@@ -88,11 +66,8 @@ function modelValue(input: AgentSettingsInput): string {
     : `${input.modelRef} → ${input.effective}`;
 }
 
-/**
- * The per-agent settings block for the `/agents` board detail pane — model,
- * tools, effort, prompt source — built on the shared `keyValue` pane so long
- * values wrap onto continuation lines instead of being clipped.
- */
+/** The per-agent settings block for the `/agents` board detail pane — model,
+ *  tools, effort, source — on the shared `keyValue` pane so long values wrap. */
 export function renderAgentSettings(
   def: AgentDef,
   input: AgentSettingsInput,
@@ -112,11 +87,8 @@ export function renderAgentSettings(
   return keyValue(rows, fg, { gap: SETTINGS_GAP })(width);
 }
 
-/**
- * The same settings condensed to one plain row for the live-monitor detail
- * panel (`model … · effort … · N tools · source`). Returns unpainted text; the
- * monitor wraps it in its own dim token.
- */
+/** The same settings condensed to one row (`model … · effort … · N tools ·
+ *  source`). Returns unpainted text; the monitor wraps it in its own dim token. */
 export function agentSettingsSummary(def: AgentDef, input: AgentSettingsInput): string {
   const model =
     input.modelRef === ""
@@ -161,14 +133,11 @@ const TOOL_GLYPH = "";
 
 /** Rows past this collapse into a `+N more` line so the widget stays short. */
 const MAX_ROWS = 5;
-/** Default finished-row linger: a finished agent stays in the widget this long
- *  after settling, then quiets (its output stays readable in the alt+a monitor
- *  regardless). Tunable per profile via `subagents.widget.finishedTtlS`. */
+/** Default finished-row linger, tunable per profile via `subagents.widget.finishedTtlS`. */
 export const WIDGET_FINISHED_TTL_MS = 60_000;
 
-/** Display tuning for finished rows (profile `subagents.widget`, L10): the
- *  linger TTL, and hold-until-cleared mode — finished rows stay visible until
- *  their record is cleared (op:merge / op:prune) instead of expiring. */
+/** Display tuning for finished rows: the linger TTL, and hold-until-cleared
+ *  mode (stays visible until op:merge / op:prune instead of expiring). */
 export interface WidgetOpts {
   finishedTtlMs?: number;
   holdFinished?: boolean;
@@ -177,11 +146,8 @@ export interface WidgetOpts {
 /** How long each running-spinner frame holds; one frame per widget tick (~1s). */
 const SPINNER_PERIOD_MS = 1_000;
 
-/**
- * The widget row's leading glyph: a live spinner for a running agent
- * (advanced by wall-clock so it turns while the widget ticks), the static
- * status glyph otherwise.
- */
+/** The widget row's leading glyph: a live spinner for a running agent
+ *  (advanced by wall-clock), the static status glyph otherwise. */
 function rowGlyph(status: AgentStatus, now: number): string {
   return status === "running"
     ? spinnerFrame(Math.floor(now / SPINNER_PERIOD_MS))
@@ -218,9 +184,8 @@ function isRecentFinished(record: AgentRecord, now: number, opts?: WidgetOpts): 
 }
 
 /** Whether a recently-finished agent should keep the widget ticking so its
- *  linger window expires on time even with nothing active. TTL-only by design:
- *  a HELD row freezes its elapsed and never expires, so it needs no tick —
- *  the caller re-renders it on record changes instead. */
+ *  linger window expires on time. TTL-only: a held row never expires, so it
+ *  needs no tick — the caller re-renders it on record changes instead. */
 export function hasRecentFinished(
   records: readonly AgentRecord[],
   now: number,
@@ -239,34 +204,25 @@ export function formatElapsed(ms: number): string {
   return `${hours}h ${String(mins % 60).padStart(2, "0")}m`;
 }
 
-/**
- * One row per active agent then per recently-finished one (within its linger
- * window), oldest-first, capped at MAX_ROWS with a `+N more` overflow row.
- * Empty array when nothing is active or recently done.
- */
+/** One row per active agent then per recently-finished one, capped at
+ *  MAX_ROWS with a `+N more` overflow row. */
 export function renderWidget(
   records: readonly AgentRecord[],
   now: number,
   fg: Fg,
   opts?: WidgetOpts,
 ): string[] {
-  // Active first (running / needs-you), then recently-finished (done / failed)
-  // so a completion stays visible for a moment instead of vanishing — its full
-  // output is a keypress away in the alt+a monitor.
+  // Active first, then recently-finished, so a completion stays visible for
+  // a moment instead of vanishing.
   const active = records.filter((r) => isActive(r.status));
   const finished = records.filter((r) => isRecentFinished(r, now, opts));
   const ordered = [...active, ...finished];
   if (ordered.length === 0) return [];
   const shown = ordered.slice(0, MAX_ROWS);
-  // Each row is a progress row: a coloured `glyph name` label (aligned to a
-  // shared column by `progressList`), a dim status word, the elapsed cell, and
-  // the summary as the trailing detail.
   const rows: ProgressRowInput[] = shown.map((r) => {
     const color = STATUS_COLOR[r.status];
     // A finished agent freezes its run duration at settle; an active one counts up.
     const endMs = isActive(r.status) ? now : (r.finishedAt ?? now);
-    // `12s · 8⟨wrench⟩` — append the tool count once the child has made one, so
-    // an idle-just-spawned row stays clean.
     const calls = r.toolCalls ?? 0;
     const tools = calls > 0 ? ` · ${calls}${TOOL_GLYPH}` : "";
     const label: StyledText = [span(color, rowGlyph(r.status, now)), " ", span(color, r.name)];

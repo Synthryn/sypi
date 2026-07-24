@@ -1,16 +1,7 @@
 /**
- * jardopi-context — the /tokens deep-dive. Domain: context.
- *
- * L1 — imports only `../../core/index.ts` + node builtins + typebox + host
- * `@earendil-works/*` peers; never a peer extension (rtk, compaction, and
- * toolresult savings are read through their persisted signals, never imported).
- * L2 — exactly one `pi.registerTool` (`context_report`, behaviours via an `op:`
- * param) plus the `/tokens` command (with a `/context` alias). L3 — reads
- * session entries, peer state under `~/.pi/agent/jardopi/`, and Pi platform
- * calls only; writes NO on-disk state. No L6 (no provider identity).
- *
- * Per-item tokens are honest chars/4 sums — NEVER rescaled — and the header
- * shows `ctx.getContextUsage()`'s total verbatim beside them.
+ * jardopi-context — the /tokens deep-dive: `context_report` tool plus the
+ * `/tokens` (`/context`) command. Per-item tokens are honest chars/4 sums,
+ * never rescaled; the header shows `ctx.getContextUsage()`'s total verbatim.
  */
 import { Type } from "typebox";
 import { Check } from "typebox/value";
@@ -52,16 +43,14 @@ import {
 import { classifyUsage, fmtTokens, mcpServerOf, type UsageSnapshot } from "./usage.ts";
 import { createUsageView, type Fg, type HintRef, renderUsageLines } from "./view.ts";
 
-// Historically part of this module's surface; now owned by usage.ts.
 export { fmtPercent, fmtTokens, mcpServerOf } from "./usage.ts";
 
-// ── cross-extension coupling (L1: re-declared, never imported) ───────────────
+// ── cross-extension coupling (re-declared, never imported) ───────────────────
 
 /**
  * Session-entry customType owned by jardopi-subagents (`usage.ts`
- * COMPLETION_ENTRY). L1 forbids importing another extension, so the literal +
- * the fields we read are re-declared here and narrowed structurally. Keep this
- * byte-identical with jardopi-subagents/usage.ts (grep both on any change).
+ * COMPLETION_ENTRY), re-declared and narrowed structurally since extensions
+ * can't import each other. Keep byte-identical with jardopi-subagents/usage.ts.
  */
 const SUBAGENT_COMPLETION_ENTRY = "jardopi.subagents.complete";
 
@@ -397,8 +386,7 @@ const TRUNCATION_MARKER = /\[(\d+) chars truncated\]/g;
 /**
  * jardopi-toolresult's truncation note. Its stats clause states both sides of
  * the trade — `kept <N> of <M> lines, <kept size> of <original size>` — so the
- * saving reads off the note itself; truncation is hard now, and there is no
- * stash left to size.
+ * saving reads off the note itself.
  */
 const TRUNCATION_NOTE =
   /\[jardopi: [^\n]*? - kept \d+ of \d+ lines, ([\d.]+) (B|kB|MB) of ([\d.]+) (B|kB|MB) - /g;
@@ -603,7 +591,7 @@ export function meteredSpend(
   return { rows, total: rows.reduce((acc, r) => acc + r.cost, 0) };
 }
 
-// ── formatting helpers (local; L1 — fmtTokens lives in usage.ts) ────────────
+// ── formatting helpers (local; fmtTokens lives in usage.ts) ─────────────────
 
 /** Dollar cost, or an em-dash when the rate is unknown. */
 export function fmtCost(cost: number | undefined): string {
@@ -947,7 +935,7 @@ export function createContextBoard(
   };
 }
 
-// ── the one tool (L2) ────────────────────────────────────────────────────────
+// ── the one tool ──────────────────────────────────────────────────────────────
 
 const parameters = Type.Object({
   op: Type.Union(
@@ -1051,9 +1039,8 @@ function realDeps(pi: ExtensionAPI, ctx: ExtensionContext, capture: CaptureState
 }
 
 /**
- * rtk's own lifetime savings tally via `rtk gain -f json`. Any failure
- * degrades to undefined so the savings row shows unmeasured. L1: invoked as
- * its CLI, never imported.
+ * rtk's own lifetime savings tally via `rtk gain -f json` (invoked as a CLI,
+ * never imported). Any failure degrades to undefined so the row shows unmeasured.
  */
 function readRtkGain(): { tokensSaved: number; events: number } | undefined {
   try {
@@ -1141,8 +1128,7 @@ export function register(pi: ExtensionAPI, getDeps: GetDeps): void {
     },
   });
 
-  // /tokens is the human command (Jarod's chosen name); /context is a
-  // backward-compat alias for the same handler — this command absorbed /context.
+  // /tokens is the human command; /context is an alias for the same handler.
   const handler = async (args: string, ctx: ExtensionCommandContext): Promise<void> => {
     const view = parseView(args);
     const report = buildReport(getDeps(pi, ctx, capture));

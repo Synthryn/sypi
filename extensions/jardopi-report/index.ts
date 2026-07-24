@@ -2,13 +2,12 @@
  * jardopi-report — on-the-fly bug reports.
  *
  * `/report <text>` files a complaint instantly with session context attached
- * (repo, branch, cwd, model, time). Bare `/report` opens a Convention-A board
- * (L10) over the open reports: Enter views one, `y`/`c` copies ALL open
- * reports to the clipboard as paste-ready markdown and archives them, `n`
- * files a new one, `d` deletes, `a` flips to the archived view. State lives
- * at `jardopi/reports/reports.jsonl` (L3) — never in a repo. No tool: the
- * model is not in this loop; reports flush by pasting them wherever they get
- * triaged.
+ * (repo, branch, cwd, model, time). Bare `/report` opens a board over the
+ * open reports: Enter views one, `y`/`c` copies ALL open reports to the
+ * clipboard as paste-ready markdown and archives them, `n` files a new one,
+ * `d` deletes, `a` flips to the archived view. State lives at
+ * `jardopi/reports/reports.jsonl`, never in a repo. No tool: the model is
+ * not in this loop; reports flush by pasting them wherever they get triaged.
  */
 import { execFile, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";

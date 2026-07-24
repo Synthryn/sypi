@@ -1,15 +1,6 @@
 /**
- * jardopi-compaction — templated compaction summary.
- *
- * A fixed schema folded into the summarize-from-here instructions so the summary
- * always carries the load-bearing fields (goal / progress / what's-left /
- * critical files / failing tests) instead of tersing them away.
- *
- * Segments recovery (see `segments.ts`) is ORTHOGONAL — it persists
- * the raw pre-compaction transcript as re-readable file pointers but writes NO
- * structured summary. So the schema below is a genuine gap, not a duplicate; it
- * composes with segments (the templated string is what `withSegmentPointers`
- * wraps its pointer block around).
+ * jardopi-compaction — templated compaction summary schema.
+ * Orthogonal to segments.ts, which persists raw transcript pointers, not a structured summary.
  */
 
 export interface SummarySection {
@@ -26,11 +17,7 @@ export const SUMMARY_SECTIONS: readonly SummarySection[] = [
   { heading: "Failing tests", hint: "known-failing tests/checks, or 'none known'" },
 ];
 
-/**
- * Fold the fixed schema into `base`. The result asks the summarizer to write
- * every section under its exact heading (and to write "none" rather than omit an
- * empty one), so nothing load-bearing is summarized away.
- */
+/** Folds the fixed schema into `base` so nothing load-bearing gets summarized away. */
 export function buildTemplatedInstructions(base: string): string {
   const lines = SUMMARY_SECTIONS.map((section) => `- **${section.heading}:** ${section.hint}`);
   return (

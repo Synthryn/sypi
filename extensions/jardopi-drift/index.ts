@@ -1,15 +1,10 @@
 /**
  * jardopi-drift — drift nudges: ask-vs-assume classifier + detour counter.
- *
  * Two hook-only mechanisms encoding the ask-never-assume rule without becoming a
  * token-burning nag: a gated, blocking cheapQuery classifier (opt-in, off by
  * default) and a zero-LLM detour counter (on by default). Both are rate-limited
  * and night-suppressed; the classifier additionally requires an interactive UI
- * (an overnight/subagent run has no one to answer). Every knob is profile-tunable
- * via the `drift` key, read defensively.
- *
- * L1: imports only jardopi-core. L2: registers no model-facing tool. L3: no state
- * outside the process (the counter + rate limiter are in-memory, per session).
+ * (an overnight/subagent run has no one to answer).
  */
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { type AskClassifier, candidateOp, defaultClassifier } from "./classify.ts";

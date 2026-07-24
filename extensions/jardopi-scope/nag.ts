@@ -1,17 +1,11 @@
 /**
- * jardopi-scope/nag — the politeness layer for the ONE soft signal this
- * extension emits (the scope flag): a night "don't-nag" window and a per-key
- * rate limiter. Reimplemented locally rather than shared — L1 forbids importing
- * another extension (jardopi-verify has the twin of this file); both are tiny,
- * pure, and independently owned.
+ * jardopi-scope/nag — the politeness layer for the scope flag: a night
+ * "don't-nag" window and a per-key rate limiter.
  */
 import type { NightWindow } from "./config.ts";
 
-/**
- * Is `now` inside the quiet window? The window is local-hour based and may wrap
- * past midnight (`start` > `end`, e.g. 22→7). A zero-width window (start == end)
- * is never night. `false` disables the concept entirely.
- */
+/** Is `now` inside the quiet window? Local-hour based, may wrap past midnight
+ * (`start` > `end`, e.g. 22→7); `false` disables the concept entirely. */
 export function isNight(now: Date, window: NightWindow | false): boolean {
   if (window === false) return false;
   const { start, end } = window;

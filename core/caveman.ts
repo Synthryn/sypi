@@ -1,6 +1,6 @@
 /**
- * jardopi-core/caveman — the baked-in caveman-ultra style + YAGNI scope block
- * (L4). Injected into every system prompt by jardopi-prompt and inherited by
+ * jardopi-core/caveman — the baked-in caveman-ultra style + YAGNI scope block.
+ * Injected into every system prompt by jardopi-prompt and inherited by
  * subagents. Not a toggle.
  */
 export const CAVEMAN_ULTRA = `Output style — caveman ultra:

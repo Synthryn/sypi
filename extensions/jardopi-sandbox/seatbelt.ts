@@ -1,43 +1,24 @@
 /**
- * jardopi-sandbox/seatbelt — build a macOS seatbelt profile and wrap a bash
- * command so the kernel enforces it (`enforce` mode). Pure string helpers, no
- * side effects — the caller mutates the tool-call command with `wrapWithSandbox`.
- *
- * The policy is "workspace-write": everything is allowed EXCEPT file writes,
- * which are denied by default and re-allowed only under an explicit set of
- * roots (the working directory, the OS temp dirs, and any trusted folders).
- * Reads, process exec, and network all pass, so ordinary commands keep working
- * while writes outside the boundary are stopped by the kernel. A seatbelt
- * profile is inherited by child processes automatically, so wrapping the top
- * shell covers the whole process tree for free.
- *
- * The wrapped form is `sandbox-exec -p '<profile>' /bin/sh -c '<command>'`: the
- * original command is re-entered through a shell INSIDE the sandbox so its own
- * redirections (`> file`) are subject to the policy too, not run by the outer
- * shell where they would escape it.
+ * jardopi-sandbox/seatbelt — builds a macOS seatbelt profile and wraps a bash
+ * command so the kernel enforces it: allow-by-default, deny file writes, then
+ * re-allow under cwd + temp + trusted roots. Wrapped as `sandbox-exec -p
+ * '<profile>' /bin/sh -c '<command>'` so the command's own redirections run
+ * inside the sandbox, not the unsandboxed outer shell.
  */
 import { randomBytes } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { resolve } from "node:path";
 
 /**
- * Per-process signature stamped into every profile we generate, so a wrapped
- * command is recognizable as OURS — not merely "starts with sandbox-exec". The
- * version tag aids debugging; the random suffix makes it unforgeable by the
- * model: Pi executes the mutated (wrapped) command without reflecting it back to
- * the model, so the model never sees this nonce and cannot embed it to smuggle a
- * permissive `sandbox-exec -p '(allow default)'` past the idempotency skip.
- * A forged sandbox-exec lacks the signature, so it is NOT treated as wrapped and
- * gets nested inside our deny-default outer — which macOS can only further
- * restrict, never widen.
+ * Per-process signature stamped into every generated profile, marking a
+ * command as ours (not just "starts with sandbox-exec"). The random suffix is
+ * unforgeable by the model — Pi never reflects the wrapped command back to it
+ * — so a forged sandbox-exec lacks the signature, is NOT mistaken for already
+ * wrapped, and gets nested inside our deny-default outer, which can only
+ * further restrict, never widen.
  */
 const SEATBELT_SIGNATURE = `jardopi-seatbelt-v1-${randomBytes(8).toString("hex")}`;
 
-/**
- * True only when `command` carries our unique signature. Deliberately not a
- * bare `sandbox-exec` match: that would let a model-forged permissive profile
- * be mistaken for already-sandboxed and skipped instead of nested inside ours.
- */
 export function isSandboxWrapped(command: string): boolean {
   return command.includes(SEATBELT_SIGNATURE);
 }
@@ -50,11 +31,8 @@ function seatbeltLiteral(path: string): string {
   return `"${path.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
 }
 
-/**
- * Canonical absolute form of a root for seatbelt subpath matching. macOS
- * temp paths are symlinks (`/tmp` -> `/private/tmp`) and seatbelt matches
- * the real path, so resolve symlinks when the path exists.
- */
+/** Canonical absolute form for seatbelt subpath matching — macOS temp paths are
+ * symlinks (`/tmp` -> `/private/tmp`) and seatbelt matches the real path. */
 export function canonicalRoot(path: string): string {
   const abs = resolve(path);
   try {
@@ -64,11 +42,7 @@ export function canonicalRoot(path: string): string {
   }
 }
 
-/**
- * The device nodes commands routinely write to (stdout/stderr redirection, tty,
- * /dev/null). Denying these would break almost everything, so they are always
- * write-allowed regardless of the roots.
- */
+/** Device nodes commands routinely write to — always write-allowed regardless of roots. */
 const ALWAYS_WRITABLE_DEVICES = [
   "/dev/null",
   "/dev/zero",
@@ -79,11 +53,8 @@ const ALWAYS_WRITABLE_DEVICES = [
   "/dev/stderr",
 ];
 
-/**
- * Build the seatbelt profile: allow-by-default, deny all file writes, then
- * re-allow only `writeRoots` and the device nodes. Last match wins in
- * seatbelt, so the trailing allows carve the roots back out of the write-deny.
- */
+/** Allow-by-default, deny all writes, then re-allow `writeRoots` + devices —
+ * seatbelt's last-match-wins carves the roots back out of the deny. */
 export function buildSeatbeltProfile(writeRoots: readonly string[]): string {
   const rootAllows = writeRoots.map((root) => `(subpath ${seatbeltLiteral(root)})`);
   const deviceAllows = ALWAYS_WRITABLE_DEVICES.map((dev) => `(literal ${seatbeltLiteral(dev)})`);
@@ -102,11 +73,8 @@ export function buildSeatbeltProfile(writeRoots: readonly string[]): string {
     .join("\n");
 }
 
-/**
- * The write roots for a working directory: cwd, OS temp dirs, and trusted
- * folders. Temp dirs are included because build tools, git, and package
- * managers write there constantly; excluding them would break ordinary work.
- */
+/** Write roots for `cwd`: itself, OS temp dirs (build tools/git write there
+ * constantly), and trusted folders. */
 export function defaultWriteRoots(cwd: string, trustedFolders: readonly string[]): string[] {
   const tmp = process.env["TMPDIR"];
   const roots = [

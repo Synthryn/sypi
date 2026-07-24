@@ -1,29 +1,21 @@
 /**
- * Glyph policy, enforced.
+ * Glyph policy, enforced: terminal icons are Nerd Font glyphs only — no
+ * emoji, dingbats, or geometric shapes. The mixed set this repo had (U+2713,
+ * U+2717, U+25C8, U+25C7, U+25C6, U+25CE, U+25B8, U+26A0, U+276F) rendered
+ * inconsistently across terminals. Named by codepoint, not shown: this file
+ * is scanned by its own rule.
  *
- * The rule: icons rendered in the terminal are **Nerd Font glyphs only** — no
- * emoji, no dingbats, no geometric shapes. The user runs an NF-patched
- * terminal, NF is consistent across terminals, and the mixed set this repo had
- * accumulated (U+2713, U+2717, U+25C8, U+25C7, U+25C6, U+25CE, U+25B8, U+26A0,
- * U+276F) rendered inconsistently. Named by codepoint, not shown: this file is
- * scanned by the very rule it documents.
+ * No lint plugin covers this (oxlint's rules have nothing for emoji/unicode),
+ * so it runs as a vitest test instead, free inside `npm run check`.
  *
- * There is no lint plugin for this: oxlint 1.73 registers 615 rules and not one
- * matches emoji/unicode/irregular, and adding ESLint alongside oxlint to police
- * a single rule would contradict AGENTS.md §4. So it is a test — it runs inside
- * `npm run check` for free.
+ * Deliberately NOT banned:
+ *  - Typographic punctuation (— … · × ≤): 1,180 em-dashes live in prose; NF
+ *    has no replacement for punctuation.
+ *  - Arrows (→ ↑ ↓): 334 of them, almost all prose ("1200 → 1.2k").
+ *  - Box drawing (─ │ ┊ ╭): the standard for TUI frames; NF has no substitute.
  *
- * What is NOT banned, deliberately:
- *  - Typographic punctuation (— … · × ≤). 1,180 em-dashes live in prose; NF has
- *    no replacement for punctuation and rewriting them would mangle readable
- *    comments.
- *  - Arrows (→ ↑ ↓). 334 of them, almost all prose ("1200 → 1.2k").
- *  - Box drawing (─ │ ┊ ╭). Box drawing IS the standard for TUI frames; NF has
- *    no substitute, and the statusline/tools cards are built from it.
- *
- * Markdown is checked for emoji only. Docs are read on GitHub in a browser,
- * where Nerd Font private-use codepoints render as tofu — so .md uses ASCII
- * (`[x]`, `-`) rather than glyphs.
+ * Markdown bans only emoji — it renders on GitHub, where NF private-use
+ * codepoints show as tofu, so docs use ASCII (`[x]`, `-`) instead.
  */
 import { readFileSync } from "node:fs";
 import { execSync } from "node:child_process";

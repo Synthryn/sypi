@@ -1,5 +1,5 @@
 /**
- * jardopi-rtk — forced token-killer proxy (L5).
+ * jardopi-rtk — forced token-killer proxy.
  *
  * Every bash command is rewritten through `rtk` via `core/rtk.wrapBash`.
  * The explicit `NORTK ` prefix is the escape hatch: the command runs raw and
@@ -141,9 +141,9 @@ function wrapThroughRtk(command: string, binary: string, prefix: RegExp): string
 }
 
 /**
- * The L5 transform for one command: a bypass prefix is logged and stripped
- * to run raw; everything else wraps through rtk. If rtk is not installed,
- * the command runs raw and `ctx` gets a one-time notice.
+ * Transform one command: a bypass prefix is logged and stripped to run raw;
+ * everything else wraps through rtk. If rtk is not installed, the command
+ * runs raw and `ctx` gets a one-time notice.
  */
 export function transformCommand(command: string, ctx?: Notifier): string {
   const { binary, prefix } = resolveRtk();

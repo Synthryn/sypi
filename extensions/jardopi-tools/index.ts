@@ -1,24 +1,10 @@
 /**
- * jardopi-tools: compact, maple-themed rendering for Pi's built-in tools.
- *
- * Overrides read / grep / find / ls / write / edit / bash by re-registering each
- * built-in via `createXToolDefinition(cwd)` with the shared card renderers from
- * `core/toolcard` (`renderShell:"self"` + a compact `renderResult`). Execute,
- * schema, and prompt metadata are inherited untouched, so the model sees
- * identical tools and this costs ZERO added tokens; only the TUI block changes.
- * The card chrome, collapse rule, duration stamp, and ctrl+o hint all live in
- * core so every jardopi tool renders the exact same card; this extension only
- * supplies the built-in-specific glyph, hue, header target, summary, and diff
- * expansion as a `ToolCardSpec`. This is Pi's officially supported "Overriding
- * Built-in Tools" path; a benign one-time warning per override shows in
- * interactive mode. Remove the extension (or run `pi --no-builtin-tools`) to
- * restore native rendering.
- *
- * Layout: a bordered card per settled call:
- *
- *     ╭─ <glyph> bash  npm test → exit 1 · 0.3s ────────╮
- *     │ AssertionError: expected '…' to contain 'tok/s' │
- *     ╰─ ctrl+o for full output ────────────────────────╯
+ * Compact, maple-themed rendering for Pi's built-in tools (read/grep/find/ls/
+ * write/edit/bash): re-registers each with the shared card renderers from
+ * `core/toolcard`. Execute, schema, and prompt metadata are inherited
+ * untouched (zero added tokens; only the TUI block changes). Pi's officially
+ * supported "Overriding Built-in Tools" path; remove the extension (or run
+ * `pi --no-builtin-tools`) to restore native rendering.
  */
 import type { TSchema } from "typebox";
 import type { ExtensionAPI, ThemeColor, ToolDefinition } from "@earendil-works/pi-coding-agent";
@@ -50,11 +36,8 @@ import {
 } from "../../core/tui/diff.ts";
 import { homedir } from "node:os";
 
-// The themed split/unified diff view and the card chrome both live in core:
-// the diff in core/tui/diff.ts, the frame in core/tui/card.ts. The duration
-// stamp, result extraction, and the card assembler live in core/toolcard.ts.
-// Re-export the symbols this extension's tests import from here so the swaps
-// stay invisible to them.
+// Re-export symbols this extension's tests import from here, sourced from
+// core/tui/diff.ts and core/toolcard.ts.
 export { diffBody, frameCard, langFromPath, parseDiffLine, SPLIT_MIN_WIDTH, tokenize };
 export {
   type CardInput,

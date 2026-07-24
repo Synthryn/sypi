@@ -1,11 +1,8 @@
 /**
- * jardopi-web/sitemap: op:map, a URL inventory of a site.
- *
- * Discovers sitemaps (an explicit sitemap URL, `Sitemap:` lines in robots.txt,
- * or the conventional `/sitemap.xml`), fetches them SSRF-guarded, and extracts
- * `<loc>` URLs. One level of `<sitemapindex>` nesting is followed. The result
- * is a bounded, deduped inventory; nothing is fetched beyond the sitemaps
- * themselves, keeping it token- and bandwidth-lean.
+ * op:map: a URL inventory of a site. Discovers sitemaps (explicit URL,
+ * robots.txt `Sitemap:` lines, or `/sitemap.xml`), fetches them SSRF-guarded,
+ * and extracts `<loc>` URLs. One level of `<sitemapindex>` nesting is
+ * followed; the result is a bounded, deduped inventory.
  */
 import { baseHeaders } from "./content.ts";
 import { decodeEntities } from "./markdown.ts";

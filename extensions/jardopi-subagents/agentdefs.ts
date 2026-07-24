@@ -1,16 +1,11 @@
 /**
  * jardopi-subagents/agentdefs — markdown agent definitions.
  *
- * An agent def is a `.md` file: YAML frontmatter (`name, description, tools,
- * spawns, model, effort, fallback`) then a body that is the agent's system
- * prompt. Three sources are merged, later winning on name collision:
- *   1. `<ext>/agents/*.md`                              — the 14 built-in roster roles (bundled source of truth)
- *   2. `~/.pi/agent/jardopi/subagents/roster/*.md`       — user-global overrides (seeded from #1 on first run)
- *   3. `<cwd>/.pi/agents/*.md`                           — project overrides (trust-gated; see README)
- * Frontmatter is parsed by Pi's own `parseFrontmatter` (real YAML, the host's
- * dep — L7-clean, not a dep of ours). Every parsed def is gated through a
- * Typebox schema; a file whose YAML is malformed throws and is reported as a
- * diagnostic, never crashing the load.
+ * An agent def is a `.md` file: YAML frontmatter (name, description, tools,
+ * spawns, model, effort, fallback) then a body that is the system prompt.
+ * Three sources merge (built-in `agents/*.md`, user-global roster overrides,
+ * project overrides), later winning on name collision; malformed YAML is
+ * reported as a diagnostic, never crashing the load.
  */
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -21,11 +16,8 @@ import { parseFrontmatter } from "@earendil-works/pi-coding-agent";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { agentDir, DEFAULT_PROFILE, stateDir } from "../../core/index.ts";
 
-/**
- * Pi's thinking-level union — the effort set. Derived directly from Pi's
- * `getThinkingLevel` return type, so it stays compile-checked against the host
- * (no parallel enum, no cross-extension import — L1).
- */
+/** Pi's thinking-level union — derived from `getThinkingLevel`'s return type
+ *  so it stays compile-checked against the host, no parallel enum. */
 export type EffortLevel = ReturnType<ExtensionAPI["getThinkingLevel"]>;
 
 export const EFFORT_LEVELS = [
@@ -63,13 +55,9 @@ export const FallbackStepSchema = Type.Object({
   effort: Type.Optional(EffortSchema),
 });
 
-/**
- * A def's tool allowlist: a flat list (same tools on every profile) OR a
- * per-profile map keyed by profile name with a `base` default. The map
- * value for each profile is a FULL list (no additive syntax). Resolution at
- * spawn time (`resolveTools`): the active profile's key if present, else `base`,
- * else nothing (→ the read-only default is applied by `allowedToolsFor`).
- */
+/** A def's tool allowlist: a flat list (same on every profile) or a
+ *  per-profile map keyed by name with a `base` default (each value is a full
+ *  list, no additive syntax). Resolved at spawn time by `resolveTools`. */
 export type ToolsSpec = string[] | Record<string, string[]>;
 
 const ToolsSpecSchema = Type.Union([
@@ -89,11 +77,8 @@ export const AgentDefSchema = Type.Object({
   prompt: Type.String(),
 });
 
-/**
- * Resolve a def's tool spec to a flat list for a given profile. A flat list
- * is profile-independent; a map picks the active profile's key, else `base`,
- * else undefined. `profile` undefined resolves to `base`.
- */
+/** Resolve a def's tool spec to a flat list for a profile: a flat list is
+ *  profile-independent; a map picks the profile's key, else `base`. */
 export function resolveTools(tools: ToolsSpec | undefined, profile?: string): string[] | undefined {
   if (tools === undefined || Array.isArray(tools)) return tools;
   const byProfile = profile !== undefined ? tools[profile] : undefined;
@@ -115,20 +100,12 @@ export interface AgentDef {
   description: string;
   /** Tool allowlist — a flat list or a per-profile map; see `ToolsSpec`. */
   tools?: ToolsSpec;
-  /**
-   * Agent names this agent may delegate to via the `agent` tool — a pure
-   * name-allowlist (the second constraint axis alongside `tools`), surfaced into
-   * the child's prompt. Omit = no delegation guidance injected.
-   */
+  /** Agent names this agent may delegate to via the `agent` tool — a pure
+   *  name-allowlist surfaced into the child's prompt. */
   spawns?: string[];
-  /**
-   * Whether this agent may spawn subagents via the `agent` tool — the delegate
-   * gate. The child's tool surface is its `tools:` allowlist, and
-   * `agent` survives in that list only when this is true — absent/false strips
-   * it, so a non-delegate subagent has no spawn/list/status surface at all;
-   * `spawns` (above) then further restricts a delegate's targets. This is a
-   * model-surface control (the child's tool set), not a security boundary.
-   */
+  /** Whether this agent may spawn subagents: `agent` survives in the tool
+   *  allowlist only when true — absent/false strips it entirely. `spawns`
+   *  above then further restricts a delegate's targets. */
   delegate?: boolean;
   model?: string;
   effort?: EffortLevel;
@@ -138,11 +115,8 @@ export interface AgentDef {
   prompt: string;
 }
 
-/**
- * Parse one fallback reference in compact string form: `provider/model[@effort]`
- * — or a bare alias like `Terra@medium` (no `/`). OpenRouter models keep their
- * inner slash: `openrouter/deepseek/deepseek-v4-flash`.
- */
+/** Parse one fallback reference: `provider/model[@effort]`, or a bare alias
+ *  like `Terra@medium`. OpenRouter models keep their inner slash. */
 export function parseFallbackRef(raw: string): FallbackStep | undefined {
   let rest = raw.trim();
   if (rest === "") return undefined;
@@ -173,11 +147,8 @@ function asScalar(value: unknown): string | undefined {
   return undefined;
 }
 
-/**
- * A YAML value normalised to a string list: a real sequence (`[a, b]` or a
- * block `- a` list) or a comma-separated scalar (`a, b`). Empty lists collapse
- * to undefined.
- */
+/** A YAML value normalised to a string list: a real sequence or a
+ *  comma-separated scalar. Empty lists collapse to undefined. */
 function asList(value: unknown): string[] | undefined {
   let items: string[] | undefined;
   if (Array.isArray(value)) {
@@ -191,11 +162,8 @@ function asList(value: unknown): string[] | undefined {
   return items !== undefined && items.length > 0 ? items : undefined;
 }
 
-/**
- * A YAML `tools:` value normalised to a `ToolsSpec`: a scalar/list stays a
- * flat list; a map (profile → list) becomes `Record<string, string[]>`. Empty
- * forms collapse to undefined (→ read-only default).
- */
+/** A YAML `tools:` value normalised to a `ToolsSpec`: a scalar/list stays flat;
+ *  a map (profile → list) becomes `Record<string, string[]>`. */
 function asToolsSpec(value: unknown): ToolsSpec | undefined {
   if (value !== null && typeof value === "object" && !Array.isArray(value)) {
     const map: Record<string, string[]> = {};
@@ -208,11 +176,8 @@ function asToolsSpec(value: unknown): ToolsSpec | undefined {
   return asList(value);
 }
 
-/**
- * Parse one agent def from `.md` text via Pi's frontmatter parser; falls back
- * to `fallbackName` when frontmatter omits `name`. Throws only on malformed
- * YAML (callers turn that into a diagnostic); result is Typebox-gated.
- */
+/** Parse one agent def from `.md` text; falls back to `fallbackName` when
+ *  frontmatter omits `name`. Throws only on malformed YAML. */
 export function parseAgentDef(text: string, fallbackName: string): AgentDef {
   const { frontmatter, body } = parseFrontmatter(text);
   const def: AgentDef = {
@@ -245,11 +210,8 @@ export function parseAgentDef(text: string, fallbackName: string): AgentDef {
   return validateAgentDef(def) ?? { name: def.name, description: "", prompt: def.prompt };
 }
 
-/**
- * Serialize a `ToolsSpec` to frontmatter lines: a flat list becomes one
- * comma-scalar line; a map becomes a `tools:` block with an indented `key: a, b`
- * line per entry. An empty list drops the value rather than a trailing space.
- */
+/** Serialize a `ToolsSpec` to frontmatter lines: a flat list becomes one
+ *  comma-scalar line; a map becomes an indented `key: a, b` line per entry. */
 function toolsLine(key: string, list: readonly string[]): string {
   return list.length === 0 ? `${key}:` : `${key}: ${list.join(", ")}`;
 }
@@ -268,11 +230,9 @@ function sameNames(a: readonly string[], b: readonly string[]): boolean {
   return b.every((name) => set.has(name));
 }
 
-/**
- * Rewrite ONLY the `tools:` field of a roster `.md` file's frontmatter,
- * leaving every other line and the body byte-for-byte. Converts to a
- * `{base, <profile>}` map only when the profile's tools diverge from base.
- */
+/** Rewrite ONLY the `tools:` field of a roster `.md` file's frontmatter,
+ *  leaving every other line and the body byte-for-byte. Converts to a
+ *  `{base, <profile>}` map only when the profile's tools diverge from base. */
 export function rewriteToolsFrontmatter(
   text: string,
   profile: string,
@@ -322,29 +282,20 @@ export function rewriteToolsFrontmatter(
   return `---\n${nextFmLines.join("\n")}\n---${afterClose}`;
 }
 
-/**
- * Built-in `agents/` dir (the 14 roster roles, source of truth). Resolved
- * relative to this file, not `<ext>/../../agents`, so it never collides with
- * Pi's user agents dir once installed as a package.
- */
+/** Built-in `agents/` dir (the roster roles, source of truth). Resolved
+ *  relative to this file, so it never collides with Pi's user agents dir. */
 export function repoAgentsDir(): string {
   return join(dirname(fileURLToPath(import.meta.url)), "agents");
 }
 
-/**
- * Pi-native `~/.pi/agent/agents/` — the roster's OLD user override scope,
- * retired in favor of `rosterDir()`. Kept only so callers/tests can assert
- * it is no longer part of the roster's load path.
- */
+/** Pi-native `~/.pi/agent/agents/` — retired in favor of `rosterDir()`. Kept
+ *  only so callers/tests can assert it's no longer part of the load path. */
 export function userAgentsDir(): string {
   return join(agentDir(), "agents");
 }
 
-/**
- * User-global roster dir — `~/.pi/agent/jardopi/subagents/roster/`. Seeded
- * from `repoAgentsDir()` on first run and never clobbered thereafter, so a
- * role's system prompt is a plain file edit here — no code change.
- */
+/** User-global roster dir, seeded from `repoAgentsDir()` on first run and
+ *  never clobbered thereafter — a role's prompt is a plain file edit here. */
 export function rosterDir(): string {
   return join(stateDir("subagents"), "roster");
 }
@@ -354,38 +305,21 @@ export function projectAgentsDir(cwd: string): string {
   return join(cwd, ".pi", "agents");
 }
 
-/**
- * One renamed role's old bundled seed body, keyed by its OLD role id — used by
- * `seedRoster()` (index.ts) to migrate an untouched old seed file to the
- * rename without clobbering a user's edit. Empty until a role is actually
- * renamed (framework only; no live renames exist yet — do not
- * fabricate entries).
- */
+/** One renamed role's old bundled seed body, keyed by its OLD role id — used
+ *  by `seedRoster()` to migrate an untouched old seed file to the rename
+ *  without clobbering a user's edit. Empty until a role is actually renamed. */
 export const RENAMED_ROLE_SEEDS: Readonly<
   Record<string, { readonly to: string; readonly body: string }>
 > = {};
 
-/**
- * Known prior bundled FILE-content sha256 hashes per role id. When
- * a pre-existing install carries no seed-hash sidecar, a roster file whose
- * content hashes to one of these is provably an OLD bundled version the user
- * never edited — so `seedRoster()` may adopt the current bundle for it on the
- * first run, instead of the conservative record-baseline-and-defer path. Add an
- * entry ONLY when you change a bundled `agents/*.md` and want unedited pre-
- * sidecar installs to pick the change up immediately rather than one run later.
- */
+/** Known prior bundled FILE-content sha256 hashes per role id, so
+ *  `seedRoster()` can prove a pre-sidecar file is an unedited old bundle and
+ *  adopt the current one immediately rather than deferring a run. */
 export const PRIOR_ROSTER_FILE_HASHES: Readonly<Record<string, readonly string[]>> = {
-  // general.md before it was broadened from a read-only discussion partner
-  // into the everyday driver (broad toolset + generalist prompt), then before
-  // the 2026-07 tool-surface refresh (fff/code_intel/codegraph/ast_edit/memory/
-  // scratch/apply_patch + work-profile swagger/netpeek).
   general: [
     "96b4239409969cfde761c9a3e0b884faa84444b18bee0a63eab7e85e42ac7ba0",
     "6741055327caa285c67df9d4e7c68f8739dfb7c2e5ee6a4f902942da7a4cf84f",
   ],
-  // Pre-2026-07 tool-surface refresh: defs before the new tool extensions
-  // (fff, code_intel, codegraph, ast_edit, debug, swagger, memory, scratch,
-  // slop, netpeek, apply_patch) and the per-profile work: maps were added.
   bulk: ["7a51c7fe125f9ffd03c2f15ddba80b2bb1f40a9aad02be6c0caa448458575283"],
   "codebase-search": ["2aee7712110259e0c457b7e40b5fe9fba74fc56b205d5894fa64a486e0fe019e"],
   "debug-oracle": ["2eefbc8b89031b407f97b4a421dad081aa4f015c064495a00a95854570be86fc"],
@@ -400,11 +334,8 @@ export const PRIOR_ROSTER_FILE_HASHES: Readonly<Record<string, readonly string[]
   reviewer: ["78378906297e7db4663292896569d107af24bf2481f18bb124d4b11cef2d443e"],
 };
 
-/**
- * Pi's built-in tool names — always part of the roster doctor's known-tool set,
- * even when the live registry can't be read. Unioned with the live
- * `getAllTools()` names at session start to validate a def's `tools:` list.
- */
+/** Pi's built-in tool names — always part of the roster doctor's known-tool
+ *  set, unioned with the live `getAllTools()` names at session start. */
 export const BUILTIN_TOOL_NAMES: readonly string[] = [
   "read",
   "grep",
@@ -415,11 +346,8 @@ export const BUILTIN_TOOL_NAMES: readonly string[] = [
   "write",
 ];
 
-/**
- * Semantic lint of ONE agent def against the live tool + profile sets (the
- * "roster doctor"). Returns a diagnostic per violation; never mutates the def
- * — the point is only to warn loudly so a typo isn't silent.
- */
+/** Semantic lint of one agent def against the live tool + profile sets (the
+ *  "roster doctor"). Never mutates the def — only warns loudly on a typo. */
 export function lintAgentDef(
   file: string,
   def: AgentDef,
@@ -443,11 +371,9 @@ export function lintAgentDef(
       issues.push(`roster: ${file} — unknown profile "${key}"`);
     }
   }
-  // Tool-name validation ONLY against the list the ACTIVE profile resolves to:
-  // other profiles legitimately reference tools that only load under THEIR
-  // extension gate (e.g. general's `work:` list names atlassian, which isn't
-  // registered on a personal-profile session) — checking every key against
-  // this session's live tool set is a false positive by construction.
+  // Tool-name validation only against the active profile's resolved list —
+  // other profiles legitimately reference tools only registered under their
+  // own extension gate.
   const activeList = resolveTools(spec, activeProfile);
   const activeKey =
     activeProfile !== undefined && spec[activeProfile] !== undefined ? activeProfile : "base";
@@ -466,11 +392,8 @@ export interface LoadedDefs {
   diagnostics: AgentDefDiagnostic[];
 }
 
-/**
- * Load every `.md` def across `dirs` in order; later dirs win on name
- * collision. A file whose YAML frontmatter is malformed is skipped and
- * recorded as a diagnostic — the load itself never throws.
- */
+/** Load every `.md` def across `dirs` in order; later dirs win on name
+ *  collision. Malformed YAML is skipped and recorded as a diagnostic. */
 export function loadAgentDefsFromDirs(dirs: readonly string[]): LoadedDefs {
   const defs = new Map<string, AgentDef>();
   const diagnostics: AgentDefDiagnostic[] = [];

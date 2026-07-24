@@ -1,13 +1,8 @@
 /**
  * jardopi-debug/rpc — Debug Adapter Protocol base-protocol framing.
- *
- * DAP speaks JSON over the same `Content-Length: N\r\n\r\n<json>` framing as LSP,
- * but the message shape is DAP's own: a monotonic `seq`, a `type`
- * (request|response|event), and command/event fields rather than JSON-RPC's
- * method/id. This module is the pure codec — encode a message to a framed
- * buffer, incrementally decode framed messages from a byte stream — so it
- * unit-tests without spawning an adapter. (Duplicated rather than shared:
- * L1 forbids importing another extension.)
+ * DAP shares LSP's `Content-Length: N\r\n\r\n<json>` framing, but the message
+ * shape is DAP's own (`seq`, `type`, command/event fields, not JSON-RPC's
+ * method/id). Pure codec, duplicated from code-intel since extensions can't import each other.
  */
 
 /** A DAP protocol message: request, response, or event (fields per `type`). */

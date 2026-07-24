@@ -1,27 +1,15 @@
 /**
- * jardopi-memory/score — local hybrid ranking.
- *
- * The store returns a vector-similarity candidate set; this module reranks it
- * with a tuned blend so a growing store doesn't degrade injection quality. All
- * signals are LOCAL and cheap (no LLM, no API, zero per-turn token cost):
+ * jardopi-memory/score — local hybrid ranking of the store's vector-similarity
+ * candidate set. All signals are local and cheap (no LLM, no API):
  *
  *   final = (0.7·vector + 0.3·BM25) · sourceWeight · decay + importanceBonus
  *
- * `importanceBonus` is an additive nudge from the write-time importance
- * rating: `IMPORTANCE_BONUS · (importance − 0.5)`, so a fact rated above neutral
- * is lifted and one below is demoted. It centers on the neutral default (0.5),
- * meaning unrated facts contribute exactly zero and keep their
- * prior ordering. Importance nudges among comparably-relevant facts; it never
- * dominates relevance.
- *
- * BM25 is computed in-memory over the candidate set (lighter than a persisted
- * FTS5 index, and it works for both store backings). Recency decay uses a
- * 7-day half-life on project notes; `global` facts are treated as long-lived
- * and never decay. An opt-in MMR pass trades a little relevance for diversity,
- * dropping near-duplicates. OFF by default so the plain blend order is kept.
- *
- * Constants (0.7/0.3 blend, λ=0.7, 7-day half-life) follow a standard
- * hybrid-scoring recipe.
+ * `importanceBonus` is `IMPORTANCE_BONUS · (importance − 0.5)`, centered on the
+ * neutral default so an unrated fact contributes exactly zero; it nudges among
+ * comparably-relevant facts, never dominates relevance. BM25 runs in-memory
+ * over the candidate set. Recency decay uses a 7-day half-life on project
+ * notes; `global` facts never decay. An opt-in MMR pass trades relevance for
+ * diversity, dropping near-duplicates (off by default).
  */
 import { GLOBAL_NAMESPACE, type SearchHit } from "./store.ts";
 

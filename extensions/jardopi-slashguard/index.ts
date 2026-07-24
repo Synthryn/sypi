@@ -1,16 +1,12 @@
 /**
  * jardopi-slashguard — stop unknown slash-command typos from reaching the LLM.
  *
- * Pi silently forwards an unmatched `/cmd` as a normal user message: `prompt()`
- * tries `_tryExecuteExtensionCommand`, then template/skill expansion no-ops, and
- * the literal text goes to the model (`dist/core/agent-session.js` prompt()) —
- * that is the "/altassain login" incident. Pi emits an `input` event before that
- * expansion (`agent-session.js:794`), and an `input` handler may CANCEL the turn
- * by returning `{ action: "handled" }` (`runner.js emitInput`). This extension
- * uses that cancellation path: it detects a single-token-leading `/name`, and if
- * the name is not a known command it blocks the turn and notifies the user with a
- * nearest-command suggestion. Extension commands are already consumed before the
- * input event, so they never reach here; builtins and skills pass through.
+ * Pi silently forwards an unmatched `/cmd` as a normal user message once
+ * extension/template/skill expansion all no-op. Pi emits an `input` event
+ * before that expansion, and an `input` handler may cancel the turn by
+ * returning `{ action: "handled" }`. This extension uses that path: a
+ * single-token-leading `/name` that isn't a known command blocks the turn with
+ * a nearest-match suggestion instead of reaching the model.
  */
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
@@ -52,12 +48,9 @@ export const BUILTIN_COMMANDS: readonly string[] = [
  * leading-space slash, and paths like `/usr/bin` all pass through untouched.
  */
 export function parseSlashCommand(raw: string): string | undefined {
-  // The slash must lead: anything before it (spaces, prose) means it is not a
-  // command attempt. This also mirrors Pi's own `text.startsWith("/")` gate.
   if (!raw.startsWith("/")) return undefined;
   // raw begins with "/", so trim() only strips a trailing tail, never the slash.
   const trimmed = raw.trim();
-  // Multi-line input is never a command attempt.
   if (trimmed.includes("\n")) return undefined;
   const match = /^\/([a-z0-9_:-]+)(?:\s[\s\S]*)?$/.exec(trimmed);
   return match?.[1];
@@ -121,7 +114,6 @@ export default function (pi: ExtensionAPI): void {
     if (name === undefined) return { action: "continue" };
     const commandNames = pi.getCommands().map((command) => command.name);
     if (isKnownCommand(name, commandNames)) return { action: "continue" };
-    // Unknown slash command — cancel the turn so it never reaches the model.
     const suggestion = suggestCommand(name, [...BUILTIN_COMMANDS, ...commandNames]);
     const hint = suggestion === undefined ? "" : ` - did you mean /${suggestion}?`;
     ctx.ui.notify(`unknown command /${name}${hint}`, "warning");

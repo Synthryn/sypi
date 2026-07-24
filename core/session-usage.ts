@@ -100,10 +100,7 @@ export interface SessionFold {
   ultracode: boolean;
 }
 
-/**
- * Subagent heartbeat contract, mirrored here since L1 forbids importing the
- * producer extension's own constants.
- */
+/** Subagent heartbeat contract, mirrored here rather than imported from the producer extension. */
 const SUBAGENT_STALE_MS = 30_000;
 const SUBAGENT_TPS_WINDOW_SECONDS = 10;
 
@@ -119,7 +116,7 @@ interface SessionWalk {
   subagentUsage: Record<string, unknown> | undefined;
 }
 
-/** Active goal text from the latest `jardopi.goal` record (mirrors the old readActiveGoal). */
+/** Active goal text from the latest `jardopi.goal` record. */
 function deriveGoal(data: Record<string, unknown> | undefined): string | undefined {
   if (data === undefined) return undefined;
   const goal = data["goal"];

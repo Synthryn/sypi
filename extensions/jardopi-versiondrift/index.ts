@@ -1,18 +1,9 @@
 /**
- * jardopi-versiondrift: make Pi host-version drift VISIBLE.
- *
- * Pi versions differ across machines, and a named import of an export a given Pi
- * lacks silently becomes `undefined` under jiti, so a jardopi extension's call
- * then no-ops with no error. This extension probes the live `pi.*` surface the
- * jardopi extensions rely on, caches the probe per-machine under `~/.pi`,
- * and on `session_start` surfaces a single-line banner when the running Pi
- * version or capability set has drifted from what this box last saw, loudest
- * (a `warning`) when an expected capability is absent. Deterministic, no LLM, no
- * per-turn cost, no tool on the model surface; the standing cost is one
- * banner line only when something actually moved.
- *
- * `probe.ts` holds the reusable {@link HostProbe} contract; `drift.ts` the
- * decision + cache.
+ * Makes Pi host-version drift VISIBLE. A named import of an export a given Pi
+ * lacks silently becomes `undefined` under jiti, so probe the live `pi.*`
+ * surface jardopi relies on, cache it per-machine under `~/.pi`, and on
+ * `session_start` surface a single-line banner (`warning` when a capability
+ * is absent) when it has drifted from what this box last saw.
  */
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { runDrift } from "./drift.ts";

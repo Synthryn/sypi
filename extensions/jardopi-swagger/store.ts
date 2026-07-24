@@ -1,11 +1,10 @@
 /**
- * jardopi-swagger/store — the normalized-doc cache (L3: global state, never a repo).
+ * jardopi-swagger/store — the normalized-doc cache.
  *
- * A loaded spec is parsed once and cached at `~/.pi/agent/jardopi/swagger/` keyed
- * by a hash of its source (url or path). The cache holds the etag for conditional
- * refetches and a fetch timestamp for the TTL. A `current` pointer records the
- * last-loaded key so the query ops know which spec to read without repeating the
- * source on every call.
+ * A loaded spec is parsed once and cached at `~/.pi/agent/jardopi/swagger/`,
+ * keyed by a hash of its source (url or path), holding the etag for
+ * conditional refetches and a fetch timestamp for the TTL. A `current`
+ * pointer records the last-loaded key.
  */
 import { createHash } from "node:crypto";
 import { join } from "node:path";
@@ -49,10 +48,8 @@ function currentPath(): string {
   return join(dir(), "current.json");
 }
 
-/**
- * Read a cached entry by key, or undefined if absent/corrupt. A corrupt cache
- * file is just a miss — re-fetch, never crash — so the read is silent (no notify).
- */
+/** Read a cached entry by key, or undefined if absent/corrupt — a corrupt
+ *  file is just a miss, never a crash. */
 export function readEntry(key: string): CacheEntry | undefined {
   return readJsonState(entryPath(key), CACHE_ENTRY_SCHEMA, undefined);
 }

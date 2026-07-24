@@ -1,7 +1,7 @@
 /**
  * jardopi-core/llm-child — a headless one-shot LLM query on the cheapest
  * currently-authed provider, spawning a `pi --mode json` child (its own OAuth
- * extensions inject first-party identity headers, L6, automatically).
+ * extensions inject first-party identity headers automatically).
  */
 import { execFileSync, spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -52,10 +52,7 @@ export interface CheapProvider {
   model: string;
 }
 
-/**
- * Cheapest-first resolution catalog: flat-rate subscription plans before the
- * metered floor. A drifted model id fails closed; override via `catalog`.
- */
+/** Cheapest-first resolution catalog: flat-rate plans before the metered floor. */
 export const DEFAULT_CHEAP_CATALOG: readonly CheapProvider[] = [
   { authKey: "kimi-coding", model: "kimi-coding/kimi-for-coding-highspeed" },
   { authKey: "minimax", model: "minimax/MiniMax-M2.7-highspeed" },
@@ -144,23 +141,15 @@ const STDOUT_CAP = 256 * 1024;
 const DEFAULT_TIMEOUT_MS = 60_000;
 const DEFAULT_MAX_CHARS = 4_000;
 
-/**
- * The flag `pi` would accept a JSON schema on for constrained decoding — an
- * API param, not client identity (L6-safe). No released Pi exposes it yet.
- */
+/** Flag `pi` would accept a JSON schema on for constrained decoding — an API param, not identity. */
 const STRUCTURED_OUTPUT_FLAG = "--output-schema";
 /** Total attempts in the no-constraint fallback: one shot plus one retry. */
 const JSON_RETRY_ATTEMPTS = 2;
 
-/**
- * Whether the host `pi` accepts a schema for constrained decoding.
- * Feature-detected off `pi --help` rather than a pinned version list.
- */
+/** Whether the host `pi` accepts a schema for constrained decoding, feature-detected off `pi --help`. */
 export type StructuredOutputProbe = () => boolean;
 
-/** Memoized `--help` capability probe (the binary can't change mid-process).
- *  Fail-closed to `false`: any spawn/timeout error keeps callers on the
- *  validate-and-retry fallback rather than emitting a flag the host can't parse. */
+/** Memoized `--help` probe. Fail-closed to `false` on any error, so callers fall back to validate-and-retry. */
 let structuredOutputSupport: boolean | undefined;
 function hostSupportsStructuredOutput(): boolean {
   if (structuredOutputSupport === undefined) {
@@ -189,11 +178,7 @@ function extractJsonText(text: string): string {
   return end > start ? body.slice(start, end + 1) : body;
 }
 
-/**
- * Parse + validate `text` against `schema`, returning canonical JSON on success
- * and `undefined` on any malformed / off-schema output. This is the gate the
- * fallback retry loop turns on, and the defensive check on the constrained path.
- */
+/** Parse + validate `text` against `schema`, returning canonical JSON or `undefined` on any mismatch. */
 function validateJson(schema: TSchema, text: string | undefined): string | undefined {
   if (text === undefined) return undefined;
   let parsed: unknown;
@@ -208,7 +193,7 @@ function validateJson(schema: TSchema, text: string | undefined): string | undef
 /**
  * The real spawn: `pi --mode json -p --no-session --model <ref>`, prompt fed
  * on stdin, stdout accumulated (bounded). The child's own OAuth extensions
- * carry provider identity (L6) — nothing here sets any. Never throws.
+ * carry provider identity — nothing here sets any. Never throws.
  */
 function spawnPiChild(
   model: string,
@@ -253,11 +238,7 @@ function spawnPiChild(
   };
 }
 
-/**
- * Why a {@link cheapQuery} attempt yielded no answer. Coarse by necessity:
- * stderr is ignored, so a quota-exhausted provider looks like any other
- * non-zero exit (`exit`); see also `timeout`, `parse`, `error`.
- */
+/** Why a {@link cheapQuery} attempt yielded no answer. Coarse: stderr is ignored, so any non-zero exit is `exit`. */
 export type CheapQueryFailureReason = "timeout" | "exit" | "parse" | "error";
 
 /** One recorded background-call failure, for /doctor to surface. */
@@ -272,9 +253,7 @@ export interface CheapQueryFailure {
 
 /** How many recent failures the ring keeps; the oldest is evicted past this. */
 const RECENT_FAILURE_CAP = 20;
-/** Bounded in-memory ring of recent cheapQuery failures (oldest→newest). Purely
- *  additive observability: written only on failure, read only on demand, so it
- *  costs zero standing tokens and never affects cheapQuery's fail-open contract. */
+/** Bounded in-memory ring of recent cheapQuery failures (oldest→newest), for /doctor. */
 const recentFailures: CheapQueryFailure[] = [];
 
 function recordCheapQueryFailure(
@@ -286,10 +265,7 @@ function recordCheapQueryFailure(
   if (recentFailures.length > RECENT_FAILURE_CAP) recentFailures.shift();
 }
 
-/**
- * The most recent cheapQuery failures (oldest→newest), a copy so a caller
- * can't mutate the ring. Lets /doctor surface an otherwise-invisible failure.
- */
+/** The most recent cheapQuery failures (oldest→newest), a copy so a caller can't mutate the ring. */
 export function recentCheapQueryFailures(): readonly CheapQueryFailure[] {
   return recentFailures.slice();
 }
@@ -336,10 +312,7 @@ export interface CheapQueryOptions {
   now?: () => number;
   /** Override the spawn seam (tests). */
   spawn?: SpawnChild;
-  /**
-   * Typebox schema the answer must satisfy — host-constrained when it can,
-   * else validate-and-retried. An API param, never client identity (L6).
-   */
+  /** Typebox schema the answer must satisfy — host-constrained when it can, else validate-and-retried. An API param, never client identity. */
   schema?: TSchema;
   /** Override the host structured-output capability probe (tests). */
   structuredOutput?: StructuredOutputProbe;

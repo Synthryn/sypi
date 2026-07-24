@@ -1,26 +1,21 @@
 /**
  * jardopi-permissions/channel — the child side of the line protocol.
  *
- * Inside a subagent child there is no interactive UI, but there IS a side channel
- * back to the spawning session: the child writes a `jardopi.perm.request` line to
- * its stdout (which the parent already reads for usage/tail), and
- * the owner's decision comes back as a `<id>.json` file the parent drops into a
- * per-child REPLY DIR. The gate polls that dir for its reply file and resolves.
+ * Inside a subagent child there's no interactive UI, but there is a side
+ * channel to the spawning session: the child writes a `jardopi.perm.request`
+ * line to stdout, and the owner's decision comes back as a `<id>.json` file
+ * dropped into a per-child REPLY DIR. The gate polls that dir and resolves.
  *
- * Why a reply FILE and not the child's stdin: `pi --mode json -p` builds the
- * child's prompt only AFTER stdin reaches EOF (`readPipedStdin`), so keeping
- * stdin open as a reply pipe hangs the child at startup. The reply dir is a side
- * channel independent of pi's own stdio, so stdin stays `end()`'d and the child
- * runs — this is the whole reason the first (stdin-pipe) attempt was reverted.
+ * Reply is a FILE, not stdin: `pi --mode json -p` builds the child's prompt
+ * only after stdin reaches EOF, so a reply over stdin would hang the child
+ * at startup.
  *
  * SECURITY — fail closed: an unanswered request times out to `deny`, and a
- * malformed reply file is ignored (so it too ends in the timeout deny). Never a
- * hang, never a silent allow.
+ * malformed reply file is ignored (so it too ends in the timeout deny).
  *
- * L1: this extension can't import jardopi-subagents, so the wire `type` strings
- * are duplicated by convention — keep them byte-identical to that side. The fs
- * reader and both timers are injected, so the round-trip + timeout test without a
- * real process, a real dir, or a real sleep.
+ * This extension can't import jardopi-subagents, so the wire `type` strings
+ * are duplicated by convention — keep them byte-identical to that side. The
+ * fs reader and both timers are injected so tests avoid a real process/dir/sleep.
  */
 import { existsSync, readFileSync, unlinkSync } from "node:fs";
 import { join } from "node:path";

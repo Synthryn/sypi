@@ -165,7 +165,7 @@ function readTrimmedFile(path: string): string | undefined {
 /**
  * Stable device id: reuse the official CLI's `device_id` when present (keeps
  * our identity consistent with it), otherwise persist one under jardopi's own
- * global state (L3 — never the official CLI's dir, never a repo).
+ * global state — never the official CLI's dir, never a repo.
  */
 export function resolveDeviceId(home: string = kimiCodeHome()): string {
   const official = readTrimmedFile(join(home, "device_id"));

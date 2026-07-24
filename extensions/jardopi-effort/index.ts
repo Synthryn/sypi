@@ -1,4 +1,4 @@
-/** jardopi-effort — the thinking-level ("effort") domain. L2: no tool, one command. */
+/** jardopi-effort — the thinking-level ("effort") domain: no tool, one command. */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Type } from "typebox";
@@ -58,7 +58,7 @@ const PICKER_LAYOUT: SelectListLayoutOptions = {
   maxPrimaryColumnWidth: 24,
 };
 
-/** Path of the effort preference file (global jardopi state, L3). */
+/** Path of the effort preference file (global jardopi state). */
 export function effortStatePath(): string {
   return join(jardopiHome(), "effort.json");
 }

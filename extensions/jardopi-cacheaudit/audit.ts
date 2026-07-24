@@ -1,14 +1,10 @@
 /**
  * The prefix audit engine (pure, host-free).
  *
- * The system prompt and tool block are the DEEPEST cache region, so a volatile
- * byte there is the worst: it voids every breakpoint after it. The tail (the
- * live user turn) is excluded by the caller; volatile content in the turn being
- * sent uncached anyway is expected and not a finding.
- *
- * The input shapes are deliberately Pi-agnostic (`ToolLike`, `MessageLike`) so
- * the engine unit-tests with plain objects; `index.ts` adapts Pi's `ToolInfo`
- * and `AgentMessage` onto them.
+ * System prompt + tools are the deepest cache region, so volatile content
+ * there voids every breakpoint after it; the caller strips the live tail turn
+ * first. Input shapes are Pi-agnostic (`ToolLike`/`MessageLike`); `index.ts`
+ * adapts Pi's `ToolInfo`/`AgentMessage` onto them.
  */
 import {
   isCanonicalJson,

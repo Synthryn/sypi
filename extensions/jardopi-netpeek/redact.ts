@@ -1,23 +1,20 @@
 /**
  * jardopi-netpeek/redact: scrub captured traffic BEFORE it reaches model
  * context. Network traffic carries the highest-value secrets on the machine
- * (session cookies, bearer tokens, API keys), so this is a security boundary:
- * nothing here is optional.
+ * (session cookies, bearer tokens, API keys), so this is a security boundary.
  *
  * Two layers, defence in depth:
  *   1. Name-based stripping (this module): headers and URL query params whose
  *      NAME is credential-shaped (Cookie, Authorization, X-Api-Key, ?token=…)
- *      are replaced with a `[redacted]` marker. This is essential because a
- *      session cookie is often LOW entropy and its header name is not a
- *      `key=value` assignment, so a generic secret scanner misses it.
+ *      are replaced with a `[redacted]` marker. Essential because a session
+ *      cookie is often low-entropy and not a `key=value` assignment, so a
+ *      generic secret scanner misses it.
  *   2. Value-based masking: every remaining body / header value / URL runs
- *      through jardopi-core's `maskContent` (shape-preserving, deterministic),
- *      which catches provider-prefixed tokens and JWTs embedded anywhere.
+ *      through jardopi-core's `maskContent`, which catches provider-prefixed
+ *      tokens and JWTs embedded anywhere.
  *
- * When the `jardopi-redact` extension is also installed, its `tool_result`
- * hook re-scans this tool's output session-wide (its entropy + recurrence
- * passes), a third, host-level layer. netpeek never imports it (L1): the two
- * share only jardopi-core's primitives.
+ * A third, host-level layer exists when `jardopi-redact` is also installed
+ * (its `tool_result` hook re-scans this tool's output session-wide).
  */
 import { maskContent } from "../../core/secrets.ts";
 import type { NetworkEntry } from "./capture.ts";

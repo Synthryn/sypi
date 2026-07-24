@@ -1,12 +1,9 @@
 /**
- * jardopi-versiondrift/drift: decide when the host has drifted, and say so once.
- *
- * The last-seen {@link HostProbe} is cached per-machine under `~/.pi` (via
- * core `readJsonState`/`writeJsonState`, never the repo). On each session start
- * we probe the live host and compare: a changed Pi version, a capability that
- * vanished (silent-`undefined` risk), or one that newly appeared each surface a
- * single-line banner. An unchanged host stays silent: the cached probe is
- * reused, so the standing cost is one banner line only when something moved.
+ * Decide when the host has drifted, and say so once. The last-seen
+ * {@link HostProbe} is cached per-machine under `~/.pi`. Each session start
+ * probes the live host and compares: a changed Pi version, a vanished
+ * capability (silent-`undefined` risk), or a newly appeared one each surface
+ * a single-line banner. An unchanged host stays silent.
  */
 import { join } from "node:path";
 import { Type, type Static } from "typebox";

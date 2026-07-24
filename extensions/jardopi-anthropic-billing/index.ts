@@ -1,13 +1,12 @@
 /**
  * jardopi-anthropic-billing: jardopi-owned Claude Pro/Max OAuth (L6).
  *
- * Pi's native Claude login proved unreliable, so this extension owns the full
- * Anthropic OAuth flow (browser/paste login, a 0600 token store in jardopi
- * state per L3, refresh) and registers an anthropic provider whose streamSimple
- * handler drives the official @anthropic-ai/sdk client. Every wire detail
- * presents as Anthropic's first-party client (client id, UA, betas, x-app,
- * identity system block, tool-name shims); `jardopi` never appears in a
- * request (L6). Tokens are never logged.
+ * This extension owns the full Anthropic OAuth flow (browser/paste login, a
+ * 0600 token store in jardopi state, refresh) and registers an anthropic
+ * provider whose streamSimple handler drives the official @anthropic-ai/sdk
+ * client. Every wire detail presents as Anthropic's first-party client
+ * (client id, UA, betas, x-app, identity system block, tool-name shims);
+ * `jardopi` never appears in a request (L6). Tokens are never logged.
  */
 // Namespace import: the registry-construction surface differs across Pi hosts
 // (≤0.80.6 exports AuthStorage + ModelRegistry.create; ≥0.80.10 dropped the
@@ -44,7 +43,7 @@ function isCacheAttributionEntry(value: unknown): value is CacheAttributionEntry
   );
 }
 
-/** Cache-break attribution sink; `tracker` holds the previous-turn fingerprint in memory only (L3). */
+/** Cache-break attribution sink; `tracker` holds the previous-turn fingerprint in memory only. */
 export function createAttributionSink(
   pi: ExtensionAPI,
   tracker: CacheAttributionTracker,
@@ -185,7 +184,7 @@ export function buildProviderConfig(
 export default function (pi: ExtensionAPI): void {
   const deps = defaultStreamDeps();
 
-  // Fingerprint state stays in memory only, never touches disk (L3).
+  // Fingerprint state stays in memory only, never touches disk.
   const tracker = new CacheAttributionTracker();
   deps.onAttribution = createAttributionSink(pi, tracker);
 

@@ -1,17 +1,9 @@
 /**
  * jardopi-cacheaudit: prompt-cache stable-prefix audit.
  *
- * Two surfaces, one registration:
- *   - `/cacheaudit` (on demand): full audit of the last-assembled prefix,
- *     rendered to the UI. The only command; registers NO model-facing tool (L2).
- *   - a `context` hook (periodic): captures the prefix each turn for the command
- *     and, once per session and only when `cacheaudit.auto` is on, notifies if a
- *     HIGH-severity volatile item is voiding the cache. Read-only: it never
- *     mutates the context (returns undefined).
- *
- * L1: imports only jardopi-core (via config) and host types. L3: no state
- * outside the session; the prefix snapshot and once-per-session latch are
- * in-memory.
+ * A `context` hook captures each turn's prefix in memory and, once per
+ * session when `cacheaudit.auto` is on, warns of high-severity volatile
+ * content; `/cacheaudit` reruns the same audit on demand with the full report.
  */
 import type {
   ExtensionAPI,
@@ -109,7 +101,7 @@ function allToolsOf(pi: ExtensionAPI): readonly unknown[] {
 export function registerCacheAudit(pi: ExtensionAPI, deps: CacheAuditDeps = {}): void {
   const readConfig = deps.readConfig ?? readCacheAuditConfig;
   // Leading (non-tail) messages from the most recent context assembly, so the
-  // command audits the same prefix Pi last sent. In-memory, per session (L3).
+  // command audits the same prefix Pi last sent. In-memory, per session.
   let prefixMessages: readonly MessageLike[] = [];
   let passiveDone = false;
 

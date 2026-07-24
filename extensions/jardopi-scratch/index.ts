@@ -1,17 +1,11 @@
 /**
- * jardopi-scratch — a per-session throwaway workspace (L2/L3).
- *
- * Pi has no built-in scratchpad. This gives the agent one
- * directory, OUTSIDE any repo, for intermediate/scratch files:
- * `~/.pi/agent/jardopi/scratch/<session>/` (via core `scratchDir`). A single
- * `scratch` tool (op: path|write|read|list|clear, L2) resolves every op strictly
- * under that dir — escapes are rejected. The path is also surfaced to the agent
- * through THIS extension's own `context` hook (once per session) so plain
- * Read/Write/Bash work there too. Lifecycle: `session_shutdown` wipes this
- * session's dir (unless kept); `session_start` sweeps dirs older than the TTL (via
- * core `sweepScratch`) so crashed sessions leave nothing behind. TTL config:
- * profile `scratch.ttlDays` or env JARDOPI_SCRATCH_TTL_DAYS (default 7; env wins
- * as a one-off override). JARDOPI_SCRATCH_KEEP=1/true keeps the dir on exit.
+ * jardopi-scratch — a per-session throwaway workspace outside any repo:
+ * `~/.pi/agent/jardopi/scratch/<session>/`. A `scratch` tool
+ * (op: path|write|read|list|clear) resolves strictly under that dir (escapes
+ * rejected); a `context` hook surfaces the path once per session so plain
+ * Read/Write/Bash work there too. `session_shutdown` wipes the dir (unless
+ * kept via JARDOPI_SCRATCH_KEEP); `session_start` sweeps dirs older than the
+ * TTL (profile `scratch.ttlDays`, or env JARDOPI_SCRATCH_TTL_DAYS, default 7).
  */
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, relative, resolve, sep } from "node:path";

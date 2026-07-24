@@ -7,7 +7,7 @@ shaping (a hardcoded `claude-code/2.1.97` drifted stale after a Pi bump).
 On `session_start` this extension reads the running Pi version (`pi --version`)
 and probes the live `pi.*` capability surface, arming a self-test for the session
 when either has drifted from the identity this box last verified (cached under
-`~/.pi` -- L3). The capability fingerprint arms independently of the version, so
+`~/.pi`). The capability fingerprint arms independently of the version, so
 an upgrade that leaves `pi` off PATH -- where `pi --version` reads "unknown" and a
 version-only trigger would stay dormant -- still fires the check. While armed it
 passively observes the ACTUAL outgoing identity headers at two seams, and each
@@ -20,7 +20,7 @@ default-header map it hands `@anthropic-ai/sdk` (credential values redacted in
 core), because judging the pi-headers map there produced a false FAIL: the
 claude-code UA is set by an injector that event never sees. Either way the check
 observes emitted identity rather than a copy of the provider extensions' shaping
-code, which L1 forbids importing. It never mutates the request (a detector, not
+code -- this extension can't import the provider extensions' own. It never mutates the request (a detector, not
 an enforcer).
 
 Two invariants are checked per observed request: (1) universal -- no header name
@@ -40,7 +40,7 @@ A clean observation records the verified version silently (the state file is the
 audit trail) and the next session goes quiet; a broken one -- an absent,
 off-shape, or `jardopi`-leaking UA -- fires a `warning` notify plus an audit
 entry and does NOT advance the marker, so the check keeps nagging until a clean
-session passes. Deterministic, zero LLM, no tool on the model surface (L2); the
+session passes. Deterministic, zero LLM, no tool on the model surface; the
 standing cost is one `pi --version` per session only until the current version
 verifies.
 
@@ -48,7 +48,7 @@ The known-good first-party UA table and the pure verdict live in `reference.ts`;
 the version-change trigger, live observation, and fail-loud path in `selftest.ts`.
 
 **Reachability note:** the four provider extensions inject their user-agent at
-request time inside their own code (L1 forbids importing them). For providers
+request time inside their own code (this extension can't import them). For providers
 shaped through Pi's pipeline, `before_provider_headers` carries the assembled
 map; for anthropic, whose extension drives its own SDK client below that event,
 the injector itself publishes its default-header map through core's identity

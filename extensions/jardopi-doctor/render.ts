@@ -1,12 +1,8 @@
 /**
- * jardopi-doctor/render — turn a {@link DoctorReport} into the plain-text block
- * `/doctor` shows via `ctx.ui.notify`. Pure and deterministic.
- *
- * Status icons are Nerd Font glyphs (the user runs an NF-patched terminal),
- * written as `\u` escapes so the glyph-policy gate — which bans emoji, dingbats,
- * and geometric shapes, but not the Nerd Font private-use area — stays green and
- * the source carries no literal pictographs. check U+F00C, warning U+F071,
- * times U+F00D (the same picks jardopi-statusline uses).
+ * jardopi-doctor/render — turns a {@link DoctorReport} into the plain-text block
+ * `/doctor` shows via `ctx.ui.notify`.
+ * Status icons are Nerd Font glyphs written as `\u` escapes so the glyph-policy
+ * gate (which bans literal pictographs) stays green.
  */
 import type { DoctorReport, Health } from "./probes.ts";
 

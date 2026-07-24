@@ -1,6 +1,6 @@
 /**
  * jardopi-core/bounder — byte + line budgeting for tool results, shared by
- * jardopi-toolresult and jardopi-compaction (L1 core-promotion).
+ * jardopi-toolresult and jardopi-compaction.
  */
 
 export type BoundUnit = "chars" | "bytes";

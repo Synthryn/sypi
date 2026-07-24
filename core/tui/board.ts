@@ -28,10 +28,7 @@ import { boundTheme, span, type ThemeBg } from "./span.ts";
 /** A mounted Convention-A board — a component with Pi's optional dispose hook. */
 export type Board = Component & { dispose?: () => void };
 
-/**
- * A board's inner component that opts into mouse routing. Only honored on a
- * `height: "full"` board; an anchored board never reads it.
- */
+/** A board's inner component that opts into mouse routing (only honored on `height: "full"`). */
 export type MouseAwareComponent = Component & {
   readonly mouseTarget?: MouseRegionTarget;
 };
@@ -209,10 +206,7 @@ export function centeredBoardWidth(cols: number | undefined): SizeValue {
   return Math.min(modal, cols);
 }
 
-/**
- * The centered overlay's max height: `"80%"` on a tall/unknown terminal, but
- * `"100%"` on a short one where the cap would strand a phone's few rows.
- */
+/** The centered overlay's max height: `"80%"` normally, `"100%"` on a short terminal. */
 export function centeredBoardMaxHeight(rows: number | undefined): SizeValue {
   if (typeof rows === "number" && rows > 0 && rows < CENTERED_SHORT_ROWS) return "100%";
   return CENTERED_MAX_HEIGHT;
@@ -237,10 +231,7 @@ function centeredOverlayOptions(): OverlayOptions {
  */
 const CENTERED_FRAME_TOP_ROWS = 2;
 
-/**
- * The theme bg role a centered board's panel fills with. The host exposes no
- * dedicated "card" bg role, so this reuses the statusline's chip-cell token.
- */
+/** The theme bg role a centered board's panel fills with (no dedicated "card" bg role exists). */
 const CENTERED_PANEL_BG: ThemeBg = "customMessageBg";
 
 /** SGR that resets only the background colour (leaves the foreground alone). */
@@ -450,7 +441,7 @@ const ROW_BUDGET_MAX = 12;
 /**
  * The list-row budget for a board: terminal `rows` minus the centered chrome,
  * clamped to `[`{@link ROW_BUDGET_FLOOR}`, `{@link ROW_BUDGET_MAX}`]`. Falls
- * back to the historical fixed 12 when the terminal height is unknown.
+ * back to {@link ROW_BUDGET_MAX} when the terminal height is unknown.
  */
 export function rowBudget(rows: number | undefined = process.stdout.rows): number {
   if (typeof rows !== "number" || !Number.isFinite(rows) || rows <= 0) return ROW_BUDGET_MAX;

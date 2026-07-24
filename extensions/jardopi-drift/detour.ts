@@ -28,7 +28,7 @@ export function classifyTool(toolName: string, input: Record<string, unknown>): 
   return "ignore";
 }
 
-/** In-memory per session — no persistence, no LLM (L3). */
+/** In-memory per session — no persistence, no LLM. */
 export class DetourCounter {
   private count = 0;
 

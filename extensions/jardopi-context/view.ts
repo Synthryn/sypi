@@ -1,12 +1,8 @@
 /**
  * jardopi-context/view — the composition view: proportional context-window map,
  * a dotted-leader legend, and an Enter-opened content preview per category.
- *
- * Mounted by index.ts as a Convention-A anchored board (`overlay: false` —
- * never a fullscreen overlay). The header shows the host total verbatim next to
- * the honest per-item sum. Map cells use Block Elements only (glyph-gate legal).
- * Theme access is the injected `Fg` seam so the component renders headless in
- * tests.
+ * Mounted anchored (never fullscreen); map cells use Block Elements only
+ * (glyph-gate legal). Theme access is the injected `Fg` seam for headless tests.
  */
 import type { ThemeColor } from "@earendil-works/pi-coding-agent";
 import type { Component } from "@earendil-works/pi-tui";
@@ -278,7 +274,7 @@ export function createUsageView(deps: UsageViewDeps): Component {
   const renderLegend = (width: number): string[] => {
     const header = fg("accent", usageHeaderLine(snapshot));
     // Narrow (below the side-by-side floor): the map drops and the legend takes
-    // the full width — defined narrow behaviour (doctrine §4).
+    // the full width.
     const columns = width >= WIDE_MAP_MIN ? WIDE_MAP_COLUMNS : MAP_COLUMNS;
     const map = width >= MAP_MIN_WIDTH ? buildUsageMap(snapshot, columns) : undefined;
     if (map === undefined) return [header, ...legendColumn(width), ...hintTail(USAGE_HINT)];

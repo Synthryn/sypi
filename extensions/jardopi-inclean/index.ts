@@ -1,9 +1,7 @@
 /**
- * jardopi-inclean — clean the user's input before it reaches the model on the
- * `input` event (ANSI-strip always, filler-compress unless the profile disables
- * it). Cache-safety: rewriting only the newest user message — which sits *after*
- * the cached system-prompt + history prefix — never invalidates prompt caching.
- * Only `source:"interactive"` input is touched; programmatic injects pass through.
+ * jardopi-inclean — cleans the user's input on the `input` event (ANSI-strip
+ * always, filler-compress unless the profile disables it). Only rewrites the
+ * newest `source:"interactive"` message, so prompt caching stays intact.
  */
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { activeProfile, incleanFillerEnabled, readProfile } from "../../core/index.ts";

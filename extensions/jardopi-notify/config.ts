@@ -1,19 +1,13 @@
 /**
  * jardopi-notify/config: read the extension's tunables off the active profile.
  *
- * The knobs live under a `notify` key in the profile JSON. Core's `Profile` type
- * does not (strictly) validate that key, so we read it defensively via core's
- * `readExtConfig`: each field is coerced one at a time, an absent value takes the
- * code default silently, and a PRESENT-but-invalid value takes the default AND
- * fires a one-shot warning (wired to `ctx.ui.notify` by the caller) so a mistyped
- * setting is surfaced, never silently ignored. A broken profile never fires
- * spurious pushes: the safe defaults win (local banner on, ntfy off).
- *
- * The ntfy bearer TOKEN is deliberately NOT part of this config: it is a secret
- * and lives in the OS keyring (see `secrets.ts`), never the profile JSON.
- * The only place this module touches the token is the one-time migration seam
- * (`readLegacyNtfyToken` / `stripNtfyToken`) that lifts a legacy plaintext token
- * out of the profile and into the keyring.
+ * The knobs live under a `notify` key core's `Profile` type does not strictly
+ * validate, so each field is coerced defensively via `readExtConfig`: absent
+ * takes the code default silently, present-but-invalid takes the default and
+ * fires a one-shot warning. The ntfy bearer token is deliberately NOT part of
+ * this config; it's a secret in the OS keyring (see `secrets.ts`). The only
+ * place this module touches it is the migration seam (`readLegacyNtfyToken` /
+ * `stripNtfyToken`) that lifts a legacy plaintext token into the keyring.
  */
 import {
   activeProfile,
@@ -106,11 +100,8 @@ function readNotifyBlock(cwd: string): unknown {
   return (profile as unknown as { notify?: unknown }).notify;
 }
 
-/**
- * A present-but-invalid field takes the default and (when `onBadKey` is
- * given) fires a one-shot warning. Never reads the ntfy token: that is a
- * keyring secret.
- */
+/** A present-but-invalid field takes the default and (when `onBadKey` is given)
+ * fires a one-shot warning. Never reads the ntfy token. */
 export function readNotifyConfig(cwd: string, onBadKey?: OnBadKey): NotifyConfig {
   const raw = readNotifyBlock(cwd);
   const top = readExtConfig(

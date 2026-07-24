@@ -1,28 +1,13 @@
 /**
  * jardopi-sandbox — opt-in macOS filesystem sandbox (seatbelt), observe-first.
  *
- * A `tool_call` hook over bash that, per the active profile's two-axis `sandbox`
- * field, either OBSERVES writes that escape the workspace boundary (`shadow`,
- * report-only, the low-friction on-ramp) or ENFORCES the boundary with the
- * kernel by wrapping the command in `sandbox-exec` (`enforce`). It rewrites the
- * bash command in place through the same tool_call seam jardopi-rtk uses to
- * proxy commands (mutate `event.input.command`, return undefined) — the only
- * mechanism Pi exposes that can change what bash runs.
+ * A `tool_call` hook over bash that, per the profile's `sandbox` field, either
+ * OBSERVES writes escaping the workspace boundary (`shadow`, report-only) or
+ * ENFORCES it with the kernel via `sandbox-exec` (`enforce`), by mutating
+ * `event.input.command` in place. macOS only — Windows/Linux get a no-op.
  *
- * Design laws honored:
- *   - macOS ONLY: on Windows/Linux the extension registers nothing and is a
- *     complete no-op (hard constraint — never break those machines).
- *   - Opt-in: with no `sandbox` field the extension is inert. When opted in,
- *     `mode` defaults to `shadow` and `approval` to `never`, so a long unattended
- *     run is never gated by a prompt (observe-before-enforce, overnight-safe).
- *   - L1: imports only jardopi-core. L2: no model-facing tool, no new command —
- *     a hook plus a profile field. L3: state (the bypass log) lives under ~/.pi.
- *   - Deterministic, zero-LLM: the shadow scan is a bounded static analysis; the
- *     enforce wrap is a pure string transform. Neither slows bash.
- *
- * YOLO/bypass: a `YOLO ` command prefix runs that ONE command unsandboxed. It is
- * re-typed per invocation, never persisted as a setting, and appended to a
- * bypass log — extending /fuckit's accountability (a bypass is always recorded).
+ * `YOLO ` prefix runs that one command unsandboxed: re-typed per invocation,
+ * never persisted, always appended to a bypass log.
  */
 import { appendFileSync } from "node:fs";
 import { join } from "node:path";
@@ -40,7 +25,7 @@ export interface SandboxOptions {
 /** The `YOLO ` per-invocation bypass prefix — mirrors rtk's `NORTK ` escape hatch. */
 const YOLO_PREFIX = /^\s*YOLO\s+/;
 
-/** The session entry other extensions (e.g. the statusline) can read — L1 forbids importing this ext. */
+/** The session entry other extensions (e.g. the statusline) can read. */
 const SANDBOX_ENTRY = "jardopi.sandbox";
 
 interface SandboxEntry {
@@ -96,12 +81,9 @@ function reportShadow(pi: ExtensionAPI, c: SandboxCtx, intents: readonly WriteIn
 
 export function registerSandbox(pi: ExtensionAPI, options?: SandboxOptions): void {
   const platform = options?.platform ?? process.platform;
-  // Non-macOS: register NOTHING. seatbelt is macOS-only; Windows/Linux stay a
-  // complete no-op so those machines are never touched (hard constraint).
   if (platform !== "darwin") return;
 
-  // One-time notice that a malformed `sandbox` profile field failed CLOSED to
-  // shadow (never silently — the user may believe a stricter control is armed).
+  // One-time notice for a malformed `sandbox` field falling back to shadow.
   let notifiedInvalid = false;
 
   pi.on("tool_call", async (event, ctx) => {
@@ -115,9 +97,7 @@ export function registerSandbox(pi: ExtensionAPI, options?: SandboxOptions): voi
     const c = ctx as unknown as SandboxCtx;
     const resolution = readSandboxConfig(c.cwd);
     if (resolution.kind === "off") return undefined;
-    // Malformed config fails CLOSED to shadow (observe + report, never block)
-    // rather than disabling the sandbox — warn once, then run the shadow path
-    // below with the safe fallback config the resolution carries.
+    // Malformed config fails CLOSED to shadow — warn once, then run the shadow path below.
     if (resolution.kind === "invalid" && !notifiedInvalid) {
       notifiedInvalid = true;
       c.ui.notify(
@@ -128,8 +108,7 @@ export function registerSandbox(pi: ExtensionAPI, options?: SandboxOptions): voi
     }
     const config = resolution.config;
 
-    // YOLO: run this ONE command unsandboxed. Re-typed per invocation, never a
-    // persisted setting, always logged (accountability). Applies in any mode.
+    // YOLO applies in any mode.
     if (isYolo(command)) {
       const bare = stripYolo(command);
       logSandboxBypass(bare);
@@ -164,9 +143,7 @@ export function registerSandbox(pi: ExtensionAPI, options?: SandboxOptions): voi
       return undefined;
     }
 
-    // enforce: kernel deny-default. When a flagged command may escalate to a
-    // human (approval asks + UI), offer to run it outside the sandbox once
-    // (logged) or block; otherwise wrap it silently — the kernel enforces.
+    // enforce: escalate to run-outside-once or block; otherwise wrap silently.
     if (prompt) {
       const choice = await c.ui.select(
         `Sandbox (enforce): command writes outside boundary (${targetList(intents)}).`,

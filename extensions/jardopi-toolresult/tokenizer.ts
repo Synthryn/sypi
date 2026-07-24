@@ -1,11 +1,8 @@
 /**
- * jardopi-toolresult/tokenizer: a zero-dep heuristic token estimator.
- *
- * The token-budget preflight sizes every tool_result so the condensers know
- * when to fire. A real BPE tokenizer would be exact but is a runtime dependency
- * extensions must avoid, so this is a deterministic ~chars/4 approximation. It
- * only needs to be a stable, monotonic proxy for "how much context this result
- * will cost".
+ * A zero-dep heuristic token estimator, sizing every tool_result so the
+ * condensers know when to fire. A real BPE tokenizer is exact but a runtime
+ * dependency extensions must avoid; this deterministic ~chars/4 approximation
+ * only needs to be a stable, monotonic proxy for context cost.
  */
 
 /** Tokens above which a single tool_result is treated as oversized. */

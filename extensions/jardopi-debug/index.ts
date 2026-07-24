@@ -1,17 +1,10 @@
 /**
  * jardopi-debug — agent-driven debugging as ONE `debug` tool over the Debug
  * Adapter Protocol (op: launch|attach|break|trace|step|inspect|eval|terminate).
- *
- * Spawns a JS debug adapter (vscode-js-debug) lazily on the first launch/attach
- * and kills it when the session ends, so there is zero standing cost and only
- * one live session's memory at a time (safe under the 8GB ceiling). break/trace
- * before launch queue and apply once the adapter is up; trace sets a
- * NON-STOPPING logpoint that emits output WITHOUT editing source — the L3
- * zero-edit substitute for print statements. A missing adapter binary fails
- * closed with an install hint rather than crashing Pi. Nothing is persisted and
- * the tool never writes the user's files (L3). The transport is injectable so
- * the whole client is tested against a scripted fake adapter with no real
- * debugger present.
+ * Spawns a JS debug adapter (vscode-js-debug) lazily and kills it when the
+ * session ends. trace sets a non-stopping logpoint (emits output without
+ * editing source); a missing adapter binary fails closed with an install hint.
+ * The transport is injectable, so the client is tested against a scripted fake.
  */
 import { spawn } from "node:child_process";
 import { isAbsolute, join } from "node:path";
@@ -237,7 +230,7 @@ function toLines(chunks: string[]): string[] {
 /**
  * A live debug session: owns the DAP client, the pending breakpoint set, and the
  * stopped/terminated state. Spawns the adapter on the first launch/attach and
- * kills it when the program ends, so there is no standing process (L3). The
+ * kills it when the program ends, so there is no standing process. The
  * transport is injectable so the session is tested against a scripted adapter.
  */
 export class DebugSession implements DebugBackend {
@@ -537,7 +530,6 @@ export class DebugSession implements DebugBackend {
     const output = toLines(this.outputChunks);
     this.outputChunks = [];
     if (this.terminated) {
-      // Program ended: kill the adapter so it exits after the session (L3).
       this.dispose();
       return {
         reason: "terminated",

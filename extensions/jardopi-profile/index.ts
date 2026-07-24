@@ -1,28 +1,13 @@
 /**
  * jardopi-profile — active-context switcher + profile editor (the "home base").
  *
- * Bare `/profile` opens a navigable picker anchored like native `/model`
- * (`ctx.ui.custom({overlay:false})`, in place of the editor — not a
- * centered floating pane): every profile with a one-line theme/provider hint,
- * the active one preselected and marked `*`. Selecting a profile opens an
- * EDITOR (same mechanism) whose rows drill into sub-pickers — extensions
- * on/off, skills on/off, mcp servers on/off,
- * subagent preset, model, effort, permissions ruleset, theme — all persisted
- * to the profile JSON via core `writeProfile`. The editor's `use` row (and the
- * `/profile <name>` fast-path) switches via core `setActiveProfile`.
- *
- * Enforcement: Pi resolves WHICH extensions load only at (re)load
- * time, from settings.json — a package entry's `extensions` filter patterns
- * (`-<path>` force-excludes, exactly what `pi config` writes; applied by
- * `DefaultPackageManager.resolve()` → `applyPatterns`). There is no runtime
- * enable/disable API and `resources_discover` cannot contribute extension
- * paths. So on every switch this extension syncs the active profile's
- * extension gate into the jardopi package entry's filter and then does a clean
- * `ctx.reload()` — extensions and MCP servers (jardopi-mcp reconnects on the
- * reload's session_start) cannot hot-apply; theme/effort/preset/permissions
- * re-read the active profile on their own (`onProfileChange` or per-call).
- * jardopi-profile itself is never gated (self-lockout guard). When jardopi is
- * not installed as a Pi package (dev `pi -e` paths), the gate is a no-op.
+ * Bare `/profile` opens a navigable picker anchored like native `/model`:
+ * every profile with a one-line theme/provider hint, the active one
+ * preselected and marked `*`. Selecting a profile opens an editor whose rows
+ * drill into sub-pickers — extensions/skills/mcp on/off, subagent preset,
+ * model, effort, permissions ruleset, theme — persisted to the profile JSON.
+ * Switching profiles re-syncs the extension gate and reloads (see
+ * `applyActiveProfile`); jardopi-profile itself is never gated.
  */
 import {
   existsSync,
@@ -446,7 +431,7 @@ async function switchProfile(name: string, ctx: ExtensionCommandContext): Promis
 
 // ── /profile editor ─────────────────────────────────────────────────
 
-/** Mirrors Pi's thinking levels for the effort row (no cross-extension import, L1). */
+/** Mirrors Pi's thinking levels for the effort row (no cross-extension import). */
 const EFFORT_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
 
 /** Sub-picker sentinel meaning "clear this profile field". */
@@ -554,7 +539,7 @@ function knownSkillNames(cwd: string, projectTrusted: boolean): string[] {
   return [...names].toSorted();
 }
 
-/** Preset names from jardopi-subagents' store (read generically — L1, no import). */
+/** Preset names from jardopi-subagents' store (read generically, no import). */
 function knownPresets(): string[] {
   const names = new Set<string>(["personal", "work"]);
   try {
@@ -696,7 +681,7 @@ function isResetDomain(value: string): value is ResetDomain {
 
 /**
  * On-disk target for a reset domain, mirroring where the roster/ruleset
- * extensions seed their own state (they can't be imported directly, L1).
+ * extensions seed their own state (they can't be imported directly).
  * Uses `jardopiHome()`, not `stateDir`, so probing never creates the dir.
  */
 function resetTarget(domain: ResetDomain, name: string): string {
@@ -735,7 +720,7 @@ function backupStamp(now: Date): string {
 /**
  * Reset one domain: back up its on-disk target (rename, never delete), then
  * restore defaults. Only the profile domain re-seeds immediately (owned
- * here); roster/rulesets wait for their own extension's next session_start (L1).
+ * here); roster/rulesets wait for their own extension's next session_start.
  */
 function resetDomain(
   domain: ResetDomain,
@@ -916,9 +901,9 @@ const SEED_PROFILES: Record<string, Omit<Profile, "name">> = {
 };
 
 /**
- * Write the seed profiles + active-profile state on first run. Idempotent and
- * never destructive: an existing profile file or state.json is left untouched,
- * so a user's edits always win. L3 — writes only under `~/.pi/agent/jardopi/`.
+ * Write the seed profiles + active-profile state on first run. Idempotent
+ * and never destructive: an existing profile file or state.json is left
+ * untouched, so a user's edits always win.
  */
 export function seedProfiles(): void {
   for (const [name, body] of Object.entries(SEED_PROFILES)) {
@@ -947,11 +932,9 @@ export function stateUnreadable(): boolean {
 // ── legacy preset retirement ─────────────────────────────────────────
 
 /**
- * Retired preset bundles: jardopi used to also seed `lean`/`full`/
- * `paranoid` as ordinary swappable profiles. Only `personal`/`work` are
- * seeded now (`SEED_PROFILES`) — these bodies are kept solely so
- * `retireLegacyPresets` can recognize a pristine (never-edited) copy on disk
- * and remove it; a user-edited copy is left in place and stays selectable via
+ * Retired preset bundles, kept only so `retireLegacyPresets` can recognize a
+ * pristine (never-edited) copy of `lean`/`full`/`paranoid` on disk and
+ * remove it. A user-edited copy is left in place and stays selectable via
  * `/profile <name>`.
  */
 const RETIRED_PRESETS: Record<string, Omit<Profile, "name">> = {

@@ -1,31 +1,20 @@
 /**
- * jardopi-prompt — system prompt assembly, per-model presets, rules injection
- * (L4).
+ * jardopi-prompt — system prompt assembly, per-model presets, rules injection.
  *
- * before_agent_start: append the jardopi base block (identity, intent gate,
- * exploration/verification discipline, and the forced caveman-ultra style
- * from core) plus the active model-family preset.
- * context: inject nearest-first project rules files (AGENTS.md default, plus
- * CLAUDE.md/GEMINI.md/CODEX.md and .cursor rules) so they ride in as a user
- * message, deduped per session.
+ * before_agent_start: appends the jardopi base block (discipline rules plus
+ * the forced caveman-ultra style) and the active model-family preset.
+ * context: injects nearest-first project rules files (AGENTS.md default, plus
+ * CLAUDE.md/GEMINI.md/CODEX.md and .cursor rules) as a deduped user message.
  */
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, extname, join, parse } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { activeProfile, CAVEMAN_ULTRA, dumpPrompt, readProfile } from "../../core/index.ts";
 
-/**
- * Prompt fragments, layered per turn:
- *
- *   BASE_PROMPT     unconditional — identity/discipline shapes every model.
- *   CAVEMAN_ULTRA   unconditional — L4, forced style, never a toggle.
- *   PRESETS         model-gated — one small block, matched by model-id regex.
- *
- * This text governs ALL agent behavior, so wording stays conservative and terse.
- */
 // One rule per line, rendered as a bullet list under a single `jardopi:` label
 // to match the host prompt's own flat styling. No identity line — the host's
-// opening sentence already says what the agent is.
+// opening sentence already says what the agent is. This text governs ALL
+// agent behavior, so wording stays conservative and terse.
 const BASE_RULES = [
   "Intent: state assumptions when uncertain; surface tradeoffs instead of silently picking; make the simplest change that satisfies the request.",
   "Explore: locate before editing; prefer project search/edit tools over ad-hoc shell; read the slice the task needs, not whole files.",
@@ -42,9 +31,8 @@ const PROMPT_GUIDELINES = `jardopi guidelines:
 - after an edit, trust the edit receipt: re-read only what the receipt says changed
 - cosmetic-only issues (blank lines, spacing): fix once or leave, never loop`;
 
-// Model families answer differently, so each gets one extra rule. It rides in
-// as a plain rule beside the rest — never a named "preset", which would imply a
-// selectable setting; the family is derived from the model id and nothing else.
+// Model families answer differently, so each gets one extra rule rendered as a
+// plain rule beside the rest, derived from the model id alone.
 const PRESETS: Array<{ match: RegExp; rule: string }> = [
   {
     match: /opus|sonnet|claude/i,
@@ -186,11 +174,9 @@ export default function (pi: ExtensionAPI): void {
       try {
         const body = readFileSync(file, "utf8").trim();
         if (body === "") continue;
-        // Content-equality dedup on top of the per-path dedup: a repo that keeps
-        // AGENTS.md as an exact mirror of CLAUDE.md would inject the same bytes
-        // twice. Key on the normalized body (line endings folded to LF so a
-        // CRLF/LF checkout difference still reads as a true duplicate) and keep
-        // only the first occurrence — nearest-last order of the survivors holds.
+        // Content-equality dedup (line endings folded to LF) on top of the
+        // per-path dedup: a repo mirroring AGENTS.md into CLAUDE.md shouldn't
+        // inject the same bytes twice.
         const key = body.replaceAll("\r\n", "\n").replaceAll("\r", "\n");
         if (seenContent.has(key)) continue;
         seenContent.add(key);

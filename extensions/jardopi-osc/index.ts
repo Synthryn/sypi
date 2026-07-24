@@ -1,32 +1,18 @@
 /**
  * jardopi-osc: free terminal-native polish behind profile toggles.
  *
- * Three OSC escape families, each capability-detected and profile-gated. OSC 133
- * and OSC 9;4 are pure stdout control sequences and cost ZERO model tokens. OSC 8
- * is the exception: its bytes ride along in tool-result content, so it adds a
- * small, bounded, cache-stable per-citation cost: hence it is the most
- * conservative of the three (see below):
+ * Three OSC escape families, each capability-detected and profile-gated:
+ *   - OSC 8   clickable `file:line` citations in tool results. The one family
+ *             whose bytes ride along in tool-result content, so it is the most
+ *             conservative: default off, gated on a detected hyperlink-capable
+ *             terminal, skipped for text that already carries escapes.
+ *   - OSC 133 prompt/output/finished marks around each turn.
+ *   - OSC 9;4 dock/taskbar/tab progress across an agent run.
  *
- *   - OSC 8   makes `file:line` citations in tool results clickable (jump to
- *             source). This is the one family whose bytes ride along in
- *             tool-result content, so it is the most conservative: default off,
- *             only ever applied on a detected hyperlink-capable interactive
- *             terminal, and skipped for any text that already carries escapes.
- *   - OSC 133 drops prompt/output/finished marks around each turn, so a
- *             shell-integration terminal can jump between turns in scrollback and
- *             flag a failed one by its exit status.
- *   - OSC 9;4 drives dock/taskbar/tab progress for the span of an agent run,
- *             the "is it still working?" signal for an unattended night run.
- *
- * Safety: every emission is gated on `ctx.hasUI && ctx.mode === "tui"`, so a
- * headless / json / rpc context (a subagent whose stdout is a parent channel)
- * is never written to. Capability detection additionally requires a
- * real TTY, so a redirected stream emits nothing. On an unsupported terminal the
- * relevant handlers are never even registered: a true no-op.
- *
- * L1: imports only jardopi-core. L2: registers NO model-facing tool: these are
- * render/terminal hooks and profile toggles. L3: no state; the toggles live in
- * the profile JSON, read defensively (core's Profile omits the `osc` key).
+ * Every emission is gated on `ctx.hasUI && ctx.mode === "tui"`, so a headless /
+ * json / rpc context is never written to; capability detection additionally
+ * requires a real TTY. On an unsupported terminal the handlers are never even
+ * registered.
  */
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { isStaleContextError } from "../../core/index.ts";
@@ -61,20 +47,14 @@ function defaultDeps(): OscDeps {
   };
 }
 
-/**
- * Only "tui" with a live UI renders to the shared terminal stream. Every other
- * mode ("json"/"rpc"/"print", or a headless run) leaves the stream to its
- * owner, most importantly a subagent whose stdout is the parent channel.
- */
+/** Only "tui" with a live UI renders to the shared terminal stream; a
+ * subagent whose stdout is the parent channel leaves the stream alone. */
 function isInteractive(ctx: ExtensionContext): boolean {
   try {
     return ctx.hasUI === true && ctx.mode === "tui";
   } catch (error) {
-    // session_shutdown (and a late agent_* event) can deliver a ctx already
-    // invalidated by a session replacement/reload: any property read then
-    // throws Pi's stale guard. A stale ctx is by definition not interactive,
-    // so degrade to a no-op; anything that is not the staleness error still
-    // propagates (see core/stale.ts).
+    // A late/shutdown event can deliver a ctx already invalidated by a session
+    // reload, where any property read throws Pi's stale guard: treat as non-interactive.
     if (isStaleContextError(error)) return false;
     throw error;
   }
@@ -128,9 +108,7 @@ export function createOscExtension(pi: ExtensionAPI, deps: OscDeps): void {
     });
   }
 
-  // OSC 9;4: indeterminate progress across the agent run. Set at the loop
-  // start; cleared at loop end, at settle, and at shutdown (idempotent, so a
-  // host that fires only a subset still ends clean).
+  // OSC 9;4: set at run start, cleared at end/settle/shutdown (idempotent).
   if (caps.progress) {
     pi.on("agent_start", (_event, ctx) => {
       if (!isInteractive(ctx)) return;

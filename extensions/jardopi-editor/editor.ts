@@ -1,10 +1,9 @@
 /**
  * jardopi-editor/editor — the boxed prompt editor and its pure renderer.
  *
- * {@link makeBoxedEditorClass} takes the host's `CustomEditor` as a *parameter* —
- * never a top-level `extends` — so a Pi version that lacks the class can no-op
- * instead of throwing at module load (the silent-`undefined` version-drift
- * hazard). The box drawing itself is the pure {@link renderBox}.
+ * {@link makeBoxedEditorClass} takes the host's `CustomEditor` as a *parameter*,
+ * never a top-level `extends`, so a Pi build lacking the class can no-op
+ * instead of throwing at module load.
  */
 import type { CustomEditor, KeybindingsManager, Theme } from "@earendil-works/pi-coding-agent";
 import type { EditorTheme, TUI } from "@earendil-works/pi-tui";
@@ -165,10 +164,7 @@ export function renderBox(
   return clampLines([top, ...rows, bot, ...autoRows], width);
 }
 
-/**
- * Called only after the class is confirmed present (see index.ts), so the
- * `extends` is evaluated lazily and never throws on a host that lacks it.
- */
+/** Called only after the class is confirmed present, so the `extends` is evaluated lazily. */
 export function makeBoxedEditorClass(Base: typeof CustomEditor): BoxedEditorCtor {
   return class BoxedEditor extends Base {
     private readonly boxPalette: BoxPalette;

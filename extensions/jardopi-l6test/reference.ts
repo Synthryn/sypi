@@ -1,26 +1,18 @@
 /**
- * jardopi-l6test/reference — the L6 first-party identity reference table and the
- * pure verdict over an observed outgoing header map.
+ * jardopi-l6test/reference — the L6 first-party identity reference table and
+ * the pure verdict over an observed outgoing header map.
  *
- * L6 is the most security-sensitive law: on a subscription-OAuth provider
- * request every jardopi provider extension must present as that provider's
- * OFFICIAL first-party client — never as `jardopi` (nor `pi-coding-agent`). The
- * shaping itself lives inside each provider extension (jardopi-anthropic-billing,
- * jardopi-kimi-oauth, jardopi-minimax-oauth, jardopi-xai-oauth), which L1 forbids
- * this extension from importing. This module instead holds an INDEPENDENT record
- * of the known-good first-party User-Agent shape per provider plus a pure verdict
- * over the headers actually sent. Observed headers come from one of two seams
- * (see `selftest.ts`): Pi's `before_provider_headers` event for providers that
- * shape headers through Pi's pipeline, or core's identity witness for providers
- * whose extension builds headers inside its own SDK client BELOW that event —
- * either way the check measures the REAL emitted identity, not a copy of the
- * shaping code.
+ * Each provider extension shapes its own headers (jardopi-anthropic-billing,
+ * jardopi-kimi-oauth, jardopi-minimax-oauth, jardopi-xai-oauth); this module
+ * cannot import them, so it holds an INDEPENDENT record of the known-good
+ * first-party User-Agent per provider plus a pure verdict over the headers
+ * actually sent. Observed headers come from one of two seams (see
+ * `selftest.ts`): Pi's `before_provider_headers` event for providers shaped
+ * through Pi's pipeline, or core's identity witness for providers that build
+ * headers inside their own SDK client BELOW that event — either way the
+ * check measures the REAL emitted identity, never a copy of the shaping code.
  *
- * A Pi upgrade is the trigger (a hardcoded `claude-code/2.1.97` once silently
- * broke on a Pi bump); this table is the yardstick the observed header is
- * measured against.
- *
- * Values are transcribed (never imported — L1) from the provider extensions' own
+ * Values are transcribed (never imported) from the provider extensions' own
  * constants:
  *   anthropic   -> jardopi-anthropic-billing `getUserAgent()`  = `claude-code/<ver>`
  *   kimi-coding -> jardopi-kimi-oauth `KIMI_USER_AGENT`         = `kimi-code-cli/<ver>`

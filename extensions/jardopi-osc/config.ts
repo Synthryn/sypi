@@ -1,15 +1,9 @@
 /**
  * jardopi-osc/config: read the extension's toggles off the active profile.
  *
- * The switches live under an `osc` key in the profile JSON. Core's `Profile`
- * type does not declare that key, so we read it defensively (mirroring
- * jardopi-verify): narrow the profile to `unknown`, validate its `osc`
- * sub-object against a local Typebox schema, and fall back to code defaults on
- * anything missing or malformed. There is NO command: every switch is a profile
- * setting, where the rest of jardopi's tunables live.
- *
- * Defaults are conservative: all three OFF. These are terminal writes to a
- * shared stream, so they stay opt-in until the user turns them on for a profile.
+ * The switches live under an `osc` key core's `Profile` type does not declare,
+ * so it's read defensively: validated against a local Typebox schema, falling
+ * back to code defaults (all OFF) on anything missing or malformed.
  */
 import { Type } from "typebox";
 import { Check } from "typebox/value";

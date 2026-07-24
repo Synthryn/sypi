@@ -2,11 +2,11 @@
  * jardopi-plumber — query a huge JSON/CSV/tool-response as SQL, get back only
  * the rows you asked for.
  *
- * Ingests a blob ONCE into an in-memory relational view cached under `~/.pi`
- * (L3, never the repo, never context), then runs a small deterministic SQL
- * subset over it and returns the compact result set — the source never enters
- * context, only the queried rows do. One tool (L2), behaviors behind `op:`.
- * Dependency-free (L7): the parser and engine are hand-rolled, bounded (see
+ * Ingests a blob once into an in-memory relational view cached under
+ * `~/.pi` (never the repo, never context), then runs a small deterministic
+ * SQL subset over it and returns the compact result set — the source never
+ * enters context, only the queried rows do. One tool, behaviors behind `op:`.
+ * Dependency-free: the parser and engine are hand-rolled, bounded (see
  * LIMITS) for an 8GB-RAM ceiling.
  */
 import { readFileSync, statSync } from "node:fs";

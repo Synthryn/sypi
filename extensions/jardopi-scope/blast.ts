@@ -1,11 +1,8 @@
 /**
  * jardopi-scope/blast — deterministic, zero-LLM blast-radius accounting for a
- * single pending tool call. Pure functions only: given a tool name and its raw
- * input, work out which files it touches, roughly how many lines it changes, and
- * whether any of those files sit in a sensitive area (auth / db / config /
- * secrets). `overBudget` turns that into the file-count + diff-size gate; the
- * apply_patch envelope is parsed with a tiny local scanner (L1 forbids importing
- * jardopi-applypatch).
+ * pending tool call: which files it touches, roughly how many lines it
+ * changes, and whether any sit in a sensitive area (auth/db/config/secrets).
+ * `overBudget` turns that into the file-count + diff-size gate.
  */
 import { isAbsolute, join, relative } from "node:path";
 

@@ -1,9 +1,6 @@
 /**
- * jardopi-drift/nag — a night quiet window + per-key rate limiter that every
- * nudge/question routes through.
- *
- * L1: an independent copy of the same primitive jardopi-verify carries — an
- * extension may not import another extension, so the ~40 lines live here too.
+ * jardopi-drift/nag — night quiet window + per-key rate limiter that every
+ * nudge/question routes through. Duplicated from jardopi-verify since extensions can't import each other.
  */
 
 /** `end` may wrap past midnight (e.g. 22→7). */

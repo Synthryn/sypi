@@ -1,65 +1,30 @@
 /**
  * jardopi-skills — Pi-NATIVE skills, pinned to the two jardopi roots.
  *
- * Architecture: instead of running a parallel SKILL.md loader,
- * this extension points Pi's OWN skills machinery at the jardopi roots. The
- * `resources_discover` hook hands Pi the SKILL.md file paths of every ENABLED
- * skill under the user root `~/.pi/agent/jardopi/skills/` and the project
- * override `.pi/jardopi/skills/` (trusted projects only; project wins name
- * collisions). Pi's native
- * `loadSkills` then loads/validates them, `formatSkillsForPrompt` puts them in
- * the system prompt (excluding `disable-model-invocation` skills), and the
- * native `/skill:<name>` command invokes them. Enumeration here also uses Pi's
- * native `loadSkillsFromDir` — there is no jardopi-side SKILL.md parser.
+ * Points Pi's own skills machinery at the jardopi roots instead of running a
+ * parallel loader: `resources_discover` hands Pi the SKILL.md paths of every
+ * enabled skill under the user root and the (trust-gated) project override;
+ * Pi's native `loadSkills`/`formatSkillsForPrompt`/`/skill:<name>` do the rest.
  *
- * `/skills` command: bare lists every skill (name, description, source, on/off,
- * trust, manual-invocation flag); `enable|disable <name>` persists a per-skill
- * toggle (Pi has no per-skill switch) and is enforced by filtering the paths
- * handed to Pi; `on|off` is the global switch, written to Pi's native
- * `enableSkillCommands` setting.
+ * `/skills`: bare lists every skill; `enable|disable <name>` persists a
+ * per-skill toggle (filtered into the paths handed to Pi); `on|off` flips Pi's
+ * native `enableSkillCommands`. The toggle set lives in the active profile's
+ * `skills` field; a legacy global `skills.json` disabled list is folded into a
+ * profile's `skills` field the first time that profile is read, then renamed
+ * to `.migrated` and never consulted again. With an interactive UI, bare
+ * `/skills` opens a toggle picker (Enter flips, Esc closes + `/reload` applies).
  *
- * Per-profile gating: the toggle set keys off the ACTIVE profile — it
- * lives in the profile JSON's `skills` field (`enabled` whitelist or `disabled`
- * subtraction, core `ToggleGate` semantics) and is edited here and by the
- * `/profile` editor. `profile.skills` is the single source of truth:
- * the legacy global `~/.pi/agent/jardopi/skills.json` disabled list is only a
- * one-time migration source, folded into a profile's `skills` field the FIRST
- * time that profile is read (not only the first time it's toggled) — after
- * which the legacy file is renamed to `skills.json.migrated` and never
- * consulted again. A profile with its own `skills` field (migrated or
- * hand-written) is never overridden by the legacy file. No profile file at
- * all (rare — every install seeds one) still falls back to the legacy list
- * directly.
- *
- * `/skills` picker: bare, with an interactive UI, opens a toggle picker
- * styled like `/profile`/`/effort` — one row per skill, Enter toggles it
- * enabled/disabled for the ACTIVE profile and reopens the (updated) picker so
- * several skills can be flipped before Esc closes it and a single `/reload`
- * applies the batch (mirrors `jardopi-profile`'s toggleLoop; not imported,
- * L1 — each extension owns its own copy). `on|off`, `enable|disable <name>`,
- * and the headless (`!ctx.hasUI`) text listing are unchanged fast-paths.
- *
- * Isolation — still required, verified against Pi dist: Pi's package
- * manager auto-discovers `.agents/skills/` (cwd + ancestors) and `.pi/skills/`
- * in TRUSTED projects, gated only by the repo's own `.pi/settings.json`
- * override patterns — global settings cannot disable project-scope discovery,
- * so a cloned repo could still drop a SKILL.md into Pi's prompt. The project
- * root `.pi/jardopi/skills/` is itself TRUST-GATED: every surface skips it
- * unless `ctx.isProjectTrusted()`, so an untrusted clone cannot inject skills
- * through the jardopi override path either. Three hooks close the native
- * surfaces: (1) `before_agent_start` replaces any `<available_skills>` block
- * with one rebuilt (via native `formatSkillsForPrompt`) from enabled
- * jardopi-root skills only; (2) the `input` hook (Pi emits `input` BEFORE its
- * `_expandSkillCommand` runs) expands `/skill:<name>` itself from the verified
- * jardopi file — never Pi's name lookup, which a repo skill of the same name
- * would shadow (auto-discovered paths precede extension paths in Pi's loader) —
- * and declines every other `/skill:` invocation; (3) the `input` hook does NOT
- * cover Pi's `steer()`/`followUp()` (they call `_expandSkillCommand` directly,
- * reached from interactive compaction-queue flushes and RPC steer/follow_up),
- * so a `context` hook — fired before EVERY LLM call, and allowed to replace
- * messages — strips any expanded `<skill location=...>` block in a user
- * message whose location is outside the jardopi roots before the model sees
- * it.
+ * Isolation (still required — verified against Pi dist): Pi auto-discovers
+ * `.agents/skills/` and `.pi/skills/` in trusted projects regardless of global
+ * settings, so a cloned repo could otherwise inject a SKILL.md into the
+ * prompt. Three hooks close that off: (1) `before_agent_start` rebuilds
+ * `<available_skills>` from enabled jardopi-root skills only; (2) the `input`
+ * hook expands `/skill:<name>` itself from the verified jardopi file (before
+ * Pi's own lookup, which a same-named repo skill would otherwise shadow) and
+ * declines every other `/skill:`; (3) since Pi's `steer()`/`followUp()` expand
+ * skill commands without emitting `input`, a `context` hook (fires before
+ * every LLM call) strips any expanded skill block whose location falls
+ * outside the jardopi roots.
  */
 import { existsSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -165,31 +130,22 @@ function migrateLegacyToggle(profile: Profile): Profile {
   return migrated;
 }
 
-/**
- * The effective per-skill gate: the active profile's `skills` field is the
- * source of truth, migrating the legacy global list into it on first read;
- * with no profile file at all, the legacy list still applies directly.
- */
+/** Active profile's `skills` field (migrating the legacy list in on first
+ * read), or the legacy list directly with no profile file at all. */
 function skillGate(cwd: string): ToggleGate {
   const profile = readProfile(activeProfile(cwd));
   if (profile !== undefined) return migrateLegacyToggle(profile).skills ?? {};
   return { disabled: [...readDisabled()].toSorted() };
 }
 
-/**
- * The global on/off switch IS Pi's native `enableSkillCommands` setting.
- * Read from GLOBAL settings only — a repo's `.pi/settings.json` must not be
- * able to re-enable skills the user switched off.
- */
+/** Global switch — Pi's native `enableSkillCommands`, read from GLOBAL
+ * settings only so a repo can't re-enable skills the user switched off. */
 function skillsGloballyOn(cwd: string): boolean {
   return SettingsManager.create(cwd, agentDir()).getGlobalSettings().enableSkillCommands ?? true;
 }
 
-/**
- * The only two skill roots jardopi ever surfaces; project override listed
- * first so it wins. The project root is TRUST-GATED: an untrusted clone's
- * `.pi/jardopi/skills/` must never be read, listed, prompted, or expanded.
- */
+/** The only two skill roots jardopi surfaces, project override first (wins on
+ * collision); the project root is trust-gated and skipped when untrusted. */
 function jardopiRoots(
   cwd: string,
   projectTrusted: boolean,
@@ -239,15 +195,10 @@ const NATIVE_SKILLS_BLOCK =
 const SKILL_ENTRY =
   /  <skill>\n    <name>([\s\S]*?)<\/name>\n    <description>[\s\S]*?<\/description>\n    <location>([\s\S]*?)<\/location>\n  <\/skill>/g;
 
-/**
- * Session description-cache: the model only needs each skill's full
- * description once. `emittedDescriptions` remembers which names were sent this
- * session; after that a skill renders as `<skill name="…" location="…" />`
- * (name + location, no description). `lastSkillsSignature` resets the cache
- * when the enabled-skills set changes; the default export resets both on
- * session start. Both are module-scoped — one live extension per session.
- */
+/** Names already sent in full this session; after that a skill renders as a
+ * bare `<skill name="…" location="…" />` with no description. */
 const emittedDescriptions = new Set<string>();
+/** Resets `emittedDescriptions` whenever the enabled-skills set changes. */
 let lastSkillsSignature: string | undefined;
 
 /** Drop the description from any skill whose name was already emitted this session. */
@@ -261,12 +212,9 @@ function compactEmittedSkills(block: string): string {
   });
 }
 
-/**
- * Matches an expanded skill block in the exact shape Pi's `_expandSkillCommand`
- * produces; captures the `location` attribute — the file Pi actually read.
- * Non-greedy body: a hostile body embedding `</skill>` can only truncate its
- * own block, never swallow adjacent message text.
- */
+/** Matches an expanded skill block, capturing its `location`. Non-greedy body:
+ * a hostile body embedding `</skill>` can only truncate its own block, never
+ * swallow adjacent message text. */
 const EXPANDED_SKILL_BLOCK = /<skill name="[^"\n]*" location="([^"\n]*)">[\s\S]*?<\/skill>/g;
 
 const REMOVED_BLOCK_NOTICE =
@@ -400,14 +348,12 @@ export function createSkillsPicker(
   };
   return {
     render(width: number): string[] {
-      // Mounted inside the centered-overlay frame the legend sits on the frame's
-      // bottom rule, so the in-body hint is dropped to avoid a duplicate.
+      // framed: the overlay frame already draws the legend — drop the in-body hint.
       const lines = framed ? list.render(width) : [...list.render(width), PICKER_HINT];
       return clampLines(lines, width);
     },
     handleInput(data: string): void {
-      // `u` updates the hovered skill (re-fetch from its origin). It is inert on
-      // an action row, which has no origin to update.
+      // `u` re-fetches the hovered skill from its origin; inert on an action row.
       if (data === "u") {
         const value = list.getSelectedItem()?.value;
         if (value !== undefined && value !== INSTALL_VALUE && value !== SEARCH_VALUE) {
@@ -644,11 +590,9 @@ async function runUpdateFlow(
 }
 
 export default function (pi: ExtensionAPI): void {
-  // Session start: forget which descriptions were emitted last session.
   emittedDescriptions.clear();
   lastSkillsSignature = undefined;
 
-  // Hand Pi's native loader the enabled jardopi skills — and nothing else.
   pi.on("resources_discover", async (event, ctx) => {
     return {
       skillPaths: enabledSkills(event.cwd, ctx.isProjectTrusted()).map(
@@ -657,14 +601,11 @@ export default function (pi: ExtensionAPI): void {
     };
   });
 
-  // Rebuild the <available_skills> block from enabled jardopi skills only.
-  // Pi natively auto-discovers repo roots (.agents/skills, .pi/skills) in
-  // trusted projects; this hook is what keeps those out of the prompt.
   pi.on("before_agent_start", async (event, ctx) => {
     const current = typeof event.systemPrompt === "string" ? event.systemPrompt : "";
     const skills = enabledSkills(ctx.cwd, ctx.isProjectTrusted()).map((entry) => entry.skill);
-    // Reset the description-cache whenever the enabled-skills set changes,
-    // so a newly-added skill's description is emitted in full at least once.
+    // Reset the cache when the enabled-skills set changes, so a newly-added
+    // skill's description is emitted in full at least once.
     const signature = skills
       .map((skill) => skill.name)
       .toSorted()
@@ -680,12 +621,6 @@ export default function (pi: ExtensionAPI): void {
     return { systemPrompt: rebuilt };
   });
 
-  // Later choke point: Pi's steer()/followUp() expand /skill:<name>
-  // natively WITHOUT emitting `input`, resolving the name against
-  // auto-discovered repo skills too — so the `input` hook alone cannot cover
-  // them. `context` fires before every LLM call and may replace messages:
-  // strip any expanded skill block in a user message whose location is not
-  // under a jardopi root (project root counts only while trusted).
   pi.on("context", async (event, ctx) => {
     const allowedRoots = jardopiRoots(ctx.cwd, ctx.isProjectTrusted()).map((root) => root.dir);
     let changed = false;
@@ -711,9 +646,6 @@ export default function (pi: ExtensionAPI): void {
     return changed ? { messages: event.messages } : undefined;
   });
 
-  // Native `/skill:<name>`: expand enabled jardopi skills from their VERIFIED
-  // file (a repo skill of the same name shadows the name in Pi's own lookup);
-  // decline everything else. Runs before Pi's `_expandSkillCommand`.
   pi.on("input", async (event, ctx) => {
     if (!event.text.startsWith("/skill:")) return undefined;
     const spaceIndex = event.text.indexOf(" ");

@@ -2,15 +2,9 @@
  * jardopi-subagents/roster — default roster, presets, routing policy, alias
  * resolution, reviewer rule, and the shared per-profile store.
  *
- * Aliases (resolved from first-party vendor docs):
- *   Terra / Sol / Luna = OpenAI GPT-5.6 tiers (`gpt-5.6-terra|sol|luna`),
- *   reachable via the ChatGPT/Codex subscription (Pi provider `openai-codex`);
- *   Fable 5 = Anthropic `claude-fable-5` (API-only).
  * Two presets ship: `personal` (default; roster table, OpenRouter-last) and
- * `work` (OpenRouter DeepSeek v4 Flash, v4 Pro for hard-tier roles,
- * OpenRouter-direct). Everything is editable configuration persisted per
- * profile in `~/.pi/agent/jardopi/subagents.json` (the per-extension store pattern; L3 —
- * its own file, never models.json, never a repo).
+ * `work` (OpenRouter DeepSeek v4 Flash, v4 Pro for hard-tier roles). All of it
+ * is editable config persisted in `~/.pi/agent/jardopi/subagents.json`.
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -48,7 +42,8 @@ import {
 } from "./auth.ts";
 import { WIDGET_FINISHED_TTL_MS } from "./widget.ts";
 
-/** Alias → concrete provider model (build-time resolution). */
+/** Alias → concrete provider model. Terra/Sol/Luna = OpenAI GPT-5.6 tiers via
+ *  the ChatGPT/Codex subscription; Fable 5 = Anthropic claude-fable-5 (API-only). */
 export const ALIAS_MODELS: Readonly<Record<string, { provider: string; model: string }>> = {
   terra: { provider: "openai-codex", model: "gpt-5.6-terra" },
   sol: { provider: "openai-codex", model: "gpt-5.6-sol" },
@@ -119,12 +114,8 @@ export interface SubagentsPrefs {
 /** Built-in roster roles the work preset upgrades to DeepSeek v4 Pro. */
 const HARD_ROLES: ReadonlySet<RoleId> = new Set(["deep-frontend", "deep-backend", "debug-oracle"]);
 
-/**
- * The 14 built-in roster roles, parsed once from repo `agents/*.md` (the source
- * of truth). A missing or malformed repo file simply drops that role
- * from the map; `seedPersonalPreset` fills the gap with a safe default so the
- * roster never crashes on a broken install.
- */
+/** The built-in roster roles, parsed once from repo `agents/*.md`. A missing
+ *  or malformed file drops that role; `seedPersonalPreset` fills the gap. */
 let repoDefsCache: Map<RoleId, AgentDef> | undefined;
 export function repoRosterDefs(): Map<RoleId, AgentDef> {
   if (repoDefsCache !== undefined) return repoDefsCache;
@@ -141,11 +132,8 @@ export function repoRosterDefs(): Map<RoleId, AgentDef> {
   return map;
 }
 
-/**
- * The flat list a per-profile tool spec collapses to for the store: the
- * `base` list of a map, or the list itself. The map's full shape is a
- * repo-`.md` structural field carried straight to spawn time.
- */
+/** The flat list a per-profile tool spec collapses to for the store: the
+ *  `base` list of a map, or the list itself. */
 function toolBaseList(tools: ToolsSpec | undefined): string[] {
   if (tools === undefined) return [];
   if (Array.isArray(tools)) return tools;
@@ -180,11 +168,8 @@ function fallbackRoleConfig(id: RoleId): RoleConfig {
   };
 }
 
-/**
- * The default roster table as the personal preset. Role data — model,
- * fallback chain, tools, description — is parsed from the repo
- * `agents/*.md` files (the source of truth), not hand-authored literals.
- */
+/** The default roster table as the personal preset, parsed from the repo
+ *  `agents/*.md` files rather than hand-authored literals. */
 export function seedPersonalPreset(): PresetConfig {
   const repo = repoRosterDefs();
   const roles = {} as Record<RoleId, RoleConfig>;
@@ -219,7 +204,7 @@ export function seedPrefs(): SubagentsPrefs {
   };
 }
 
-/** Path of the subagents config file (global jardopi state, L3). */
+/** Path of the subagents config file (global jardopi state). */
 export function subagentsStatePath(): string {
   return join(jardopiHome(), "subagents.json");
 }
@@ -303,13 +288,10 @@ function readStateFile(): Record<string, unknown> {
 export function readPrefs(profile: string): SubagentsPrefs {
   const prefs = parsePrefs(readStateFile()[profile]);
   const profileFile = readProfile(profile);
-  // The profile JSON's `subagentPreset` overrides the stored preset
-  // when it names a known preset (the /profile editor writes that field).
   const declared = profileFile?.subagentPreset;
   if (declared !== undefined && prefs.presets[declared] !== undefined) prefs.preset = declared;
-  // Overlay the per-role model/effort overrides from `profile.subagents`
-  // (profile-first) on top of the store/.md base. Silent here (no ctx) — the
-  // session_start lint surfaces a bad override to the user once.
+  // Overlay per-role overrides on top of the store/.md base; silent here
+  // (no ctx) — the session_start lint surfaces a bad override once.
   const block =
     profileFile === undefined
       ? undefined
@@ -331,20 +313,10 @@ export function updatePrefs(
   return next;
 }
 
-// ---------------------------------------------------------------------------
-// Per-role model/effort overrides folded into `profile.subagents`.
-//
-// The one config surface is the profile. A `subagents` block maps a role id to
-// `{ model?, effort? }` — the user's per-role override, layered ON TOP of the
-// role's `agents/*.md` default (still the source of truth). Read profile-first
-// via core's `readExtConfig`; the pre-existing `subagents.json` store stays the
-// migration/fallback base BENEATH the profile (an untouched old override is
-// still honoured until the /agents editor rewrites it into the profile block).
-//
-// A bad override never crashes: a key that is not one of the 14 roles, or a
-// model whose provider is unavailable/deauthed, warns ONCE (onBadKey ->
-// ctx.ui.notify at session_start) and falls back to the role's `.md` default.
-// ---------------------------------------------------------------------------
+// Per-role model/effort overrides folded into `profile.subagents`: a block
+// maps a role id to `{ model?, effort? }`, layered on top of the role's
+// `agents/*.md` default. A bad override (unknown role key, unavailable
+// model) never crashes — it warns once via onBadKey and falls back.
 
 /** A validated, availability-checked per-role override from `profile.subagents`. */
 export interface RoleOverride {
@@ -373,30 +345,24 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 /** Non-role keys reserved inside `profile.subagents` (never "unknown role"). */
 const SUBAGENTS_RESERVED_KEYS: ReadonlySet<string> = new Set(["widget"]);
 
-/**
- * Parse a `provider/model` key into its parts (provider = first segment). Kept
- * local to avoid a roster<->ui import cycle (ui imports this module).
- */
+/** Parse a `provider/model` key into its parts. Kept local to avoid a
+ *  roster<->ui import cycle (ui imports this module). */
 function parseModelRef(key: string): { provider: string; model: string } | undefined {
   const slash = key.indexOf("/");
   if (slash <= 0 || slash === key.length - 1) return undefined;
   return { provider: key.slice(0, slash), model: key.slice(slash + 1) };
 }
 
-/**
- * The `subagents` block of a profile — an extra key the typed Profile does not
- * declare (index read, matching the other folded config blocks).
- */
+/** The `subagents` block of a profile — an extra key the typed Profile
+ *  doesn't declare (index read, matching the other folded config blocks). */
 function subagentsProfileBlock(profile: string): unknown {
   const parsed = readProfile(profile);
   if (parsed === undefined) return undefined;
   return (parsed as unknown as Record<string, unknown>)["subagents"];
 }
 
-/**
- * Per-role coercer: accept a `{ model?, effort? }` object, rejecting a present
- * but malformed model/effort (-> readExtConfig warns + defaults to no override).
- */
+/** Accept a `{ model?, effort? }` object, rejecting a present but malformed
+ *  model/effort (readExtConfig then warns + defaults to no override). */
 function roleOverrideCoercer(raw: unknown): RoleOverrideRaw | undefined {
   if (!isPlainObject(raw)) return undefined;
   const out: RoleOverrideRaw = {};
@@ -464,11 +430,8 @@ function resolveOverridesFromBlock(
   return out;
 }
 
-/**
- * Read + validate the per-role model/effort overrides from
- * `profile.subagents`. Dead-role keys and unavailable/deauthed models warn
- * via `onBadKey` and drop out, falling back to the role's `.md` default.
- */
+/** Dead-role keys and unavailable/deauthed models warn via `onBadKey` and
+ *  fall back to the role's `.md` default. */
 export function resolveRoleOverrides(
   profile: string,
   cx: OverrideResolveCtx,
@@ -476,10 +439,7 @@ export function resolveRoleOverrides(
   return resolveOverridesFromBlock(subagentsProfileBlock(profile), cx);
 }
 
-// ---------------------------------------------------------------------------
-// Widget display prefs folded into `profile.subagents.widget` (L10: the
-// once-hardcoded 60s finished-row TTL promoted to per-profile config).
-// ---------------------------------------------------------------------------
+// Widget display prefs folded into `profile.subagents.widget`.
 
 /** Resolved widget display prefs (profile `subagents.widget`). */
 export interface WidgetPrefs {
@@ -495,11 +455,8 @@ export const DEFAULT_WIDGET_PREFS: WidgetPrefs = {
   holdFinished: false,
 };
 
-/**
- * Read `profile.subagents.widget` defensively: `finishedTtlS` (seconds) and
- * `holdFinished` (boolean). A bad value warns once via `onBadKey` and falls
- * back to its default; an absent one defaults silently.
- */
+/** A bad value warns once via `onBadKey` and falls back to its default; an
+ *  absent one defaults silently. */
 export function readWidgetPrefs(
   profile: string,
   onBadKey?: (message: string, key: string) => void,
@@ -536,11 +493,8 @@ function applyRoleOverrides(prefs: SubagentsPrefs, block: unknown): void {
   }
 }
 
-/**
- * Persist a per-role model/effort override into `profile.subagents`.
- * `update` receives the current stored override and returns the next (empty
- * clears the entry); every other profile field is preserved.
- */
+/** Persist a per-role override into `profile.subagents`. `update` receives
+ *  the current override and returns the next (empty clears the entry). */
 export function setRoleOverride(
   profile: string,
   roleId: RoleId,
@@ -571,10 +525,8 @@ export function setRoleOverride(
   writeProfile(record as unknown as Profile);
 }
 
-/**
- * Fable 5 is flagged for user confirmation: claude-fable-5 is API-only
- * (~$10/$50 per 1M) — a spawn onto it needs an explicit one-time user ack.
- */
+/** claude-fable-5 is API-only (~$10/$50 per 1M) — a spawn onto it needs an
+ *  explicit one-time user ack. */
 export function requiresCostConfirmation(modelRef: string): boolean {
   const slash = modelRef.indexOf("/");
   const model = slash === -1 ? modelRef : modelRef.slice(slash + 1);
@@ -600,11 +552,8 @@ export function vendorOf(provider: string): string {
   return provider === "openai-codex" ? "openai" : provider;
 }
 
-/**
- * The Reviewer rule, enforced in code: cross-vendor ALWAYS — Sonnet 5 reviews
- * GPT/Grok output, Sol reviews Claude output — never same-vendor, never `max`
- * effort. Same-session reuse can't happen: every spawn is a fresh child.
- */
+/** The reviewer rule: cross-vendor always — Sonnet 5 reviews GPT/Grok
+ *  output, Sol reviews Claude output — never same-vendor, never `max` effort. */
 export function pickReviewer(sessionProvider: string): FallbackStep {
   const step =
     vendorOf(sessionProvider) === "anthropic"
@@ -654,18 +603,14 @@ export function rosterAgentDefs(cwd?: string): Map<string, AgentDef> {
     };
     if (config.model.effort !== undefined) def.effort = config.model.effort;
     if (config.fallback.length > 0) def.fallback = config.fallback.map((step) => ({ ...step }));
-    // `spawns` is a structural delegation constraint, so it stays sourced from
-    // the repo `.md` (the source of truth), not the per-profile store.
+    // `spawns` and `delegate` are structural, so they stay sourced from the
+    // repo `.md`, not the per-profile store.
     if (repoDef?.spawns !== undefined && repoDef.spawns.length > 0) {
       def.spawns = [...repoDef.spawns];
     }
-    // `delegate` is likewise a structural spawn-gate constraint,
-    // sourced from the repo `.md` source of truth, not the per-profile store.
     if (repoDef?.delegate === true) def.delegate = true;
-    // A per-profile tools MAP is structural too — the store can only
-    // hold a flat list (its `base`), so the full per-profile shape is sourced
-    // from the repo `.md` and carried to spawn time, where the active profile
-    // resolves it. A flat repo list stays store-editable (unchanged).
+    // A per-profile tools MAP is structural too — the store only holds a
+    // flat list (its `base`) — so the full shape comes from the repo `.md`.
     if (repoDef?.tools !== undefined && !Array.isArray(repoDef.tools)) {
       def.tools = { ...repoDef.tools };
     }
@@ -674,12 +619,8 @@ export function rosterAgentDefs(cwd?: string): Map<string, AgentDef> {
   return defs;
 }
 
-/**
- * Claude-only collapse: with only a Claude sub authed, roster roles collapse to
- * Claude models (Sonnet 5 / Opus 4.8 / Haiku 4.5) keeping per-agent effort.
- * Reviewer is deliberately absent — cross-vendor is non-negotiable, so it
- * errors instead of collapsing onto the session's own vendor.
- */
+/** With only a Claude sub authed, roster roles collapse to Claude models.
+ *  Reviewer is deliberately absent — cross-vendor is non-negotiable. */
 export const CLAUDE_COLLAPSE: Readonly<Partial<Record<RoleId, string>>> = {
   general: "claude-sonnet-5",
   orchestrator: "claude-sonnet-5",
@@ -707,11 +648,8 @@ export interface ResolveOptions {
   now?: number;
 }
 
-/**
- * The preset-level OpenRouter backstop: the final resort when a def's whole
- * fallback chain is exhausted with nothing authed. Excludes the reviewer —
- * its cross-vendor invariant outranks never-failing.
- */
+/** The final resort when a def's whole fallback chain is exhausted with
+ *  nothing authed. Excludes the reviewer — its invariant outranks never-failing. */
 export function openrouterBackstop(def: AgentDef): FallbackStep | undefined {
   if (def.name === "reviewer") return undefined;
   const hard = isRoleId(def.name) && HARD_ROLES.has(def.name);
@@ -723,11 +661,8 @@ export function openrouterBackstop(def: AgentDef): FallbackStep | undefined {
   return step;
 }
 
-/**
- * Resolve a def's model at spawn time: resolve aliases, apply the reviewer
- * rule, walk primary → fallback under the preset's routing policy. Returns
- * the resolved def, or an error string when no provider is available.
- */
+/** Resolve a def's model at spawn time: resolve aliases, apply the reviewer
+ *  rule, walk primary → fallback. Returns an error string when nothing is available. */
 export function resolveSpawnDef(def: AgentDef, options: ResolveOptions): AgentDef | string {
   const now = options.now ?? Date.now();
   const chain: FallbackStep[] = [];
@@ -742,11 +677,9 @@ export function resolveSpawnDef(def: AgentDef, options: ResolveOptions): AgentDe
   for (const raw of def.fallback ?? []) chain.push(resolveAlias(raw));
   let steps = chain.filter((step) => step.provider !== undefined);
   if (def.name === "reviewer") {
-    // Reviewer rule BEFORE the plain-def pass-through: a provider-less reviewer
-    // def must never bypass the cross-vendor gate. The configured chain keeps
-    // only its cross-vendor steps (max clamped to high) and OUTRANKS the
-    // built-in pick — e.g. the work preset's OpenRouter DeepSeek reviewer or a
-    // /roster edit stays first — with pickReviewer as the final fallback.
+    // A provider-less reviewer def must never bypass the cross-vendor gate.
+    // The configured chain keeps only cross-vendor steps (max clamped to
+    // high) and outranks pickReviewer, which is the final fallback.
     const configured = steps
       .filter(
         (step) =>

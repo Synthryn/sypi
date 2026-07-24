@@ -35,13 +35,9 @@
  *  - Comments are token separators to MySQL but not to `\s`: `INTO/**\/OUTFILE`
  *    reaches the server as `INTO OUTFILE` while the parser drops the clause and
  *    reports a clean `select`. This defeated EVERY whitespace-based rule here at
- *    once, so comments are refused outright (`scanSql`) rather than matched
- *    around. Found by adversarial review after the first version shipped green —
- *    which is the lesson: a rule that reads correct can still be one token-class
- *    short.
- *  - `SHOW` reports an EMPTY table list even when it names a schema
- *    (`SHOW CREATE TABLE mysql.user`), so `checkSchemas` cannot see the
- *    qualifier and it must be recovered from the text (`showQualifier`).
+ *    once, so comments are refused outright (`scanSql`) rather than matched around.
+ *  - `SHOW` reports an EMPTY table list even when it names a schema, so the
+ *    qualifier must be recovered from the text (see `showQualifier`).
  *
  * The recurring shape: node-sql-parser and the MySQL server disagree, and the
  * disagreement always favours the attacker. Where the AST cannot be trusted to

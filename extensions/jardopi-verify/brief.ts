@@ -1,16 +1,8 @@
 /**
- * jardopi-verify/brief: the incident brief assembled when the discovered gate
- * goes red.
- *
- * Compact by construction. On a failure the agent gets three things and no more:
- *   • the failing output, tail-capped (the error usually lives at the end);
- *   • a churn SUMMARY of what changed since the last green (`git diff --stat`),
- *     never the raw diff, which could be hundreds of lines;
- *   • pointers to the changed files, so the agent pulls specifics on demand.
- *
- * The whole brief is clamped to a hard char budget so a huge failure or a huge
- * changeset can never blow the context; the raw diff is never dumped wholesale
- * because it is never fetched in the first place. No LLM, no repo state.
+ * The incident brief assembled when the discovered gate goes red: the failing
+ * output (tail-capped), a `git diff --stat` churn summary (never the raw
+ * diff), and pointers to the changed files. Clamped to a hard char budget so
+ * a huge failure/changeset can never blow the context. No LLM, no repo state.
  */
 
 /** Files listed as pointers before the tail collapses into a count. */
@@ -29,12 +21,9 @@ export interface IncidentBriefInput {
   filesSinceGreen: readonly string[];
   /** `git diff --stat` churn for those files, or `""` when git is unavailable. */
   statSummary: string;
-  /**
-   * Files that were already dirty before this session began (T-387): listed once
-   * as an informational note, never attributed to the agent. Omit or empty for none.
-   */
+  /** Files already dirty before this session began; informational, never attributed to the agent. */
   preExistingDirty?: readonly string[];
-  /** A file-scoped fix hint for auto-fixable failures (T-390), or omit for none. */
+  /** A file-scoped fix hint for auto-fixable failures, or omit for none. */
   remedy?: string;
 }
 

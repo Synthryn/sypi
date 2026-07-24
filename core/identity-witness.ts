@@ -1,7 +1,7 @@
 /**
  * jardopi-core/identity-witness — lets a provider publish its real outgoing
- * header map so an observer can verify identity (L6) without importing it
- * (L1). globalThis-keyed registry (jiti-safe); credential values redacted.
+ * header map so an observer can verify first-party identity without importing
+ * it directly. globalThis-keyed registry (jiti-safe); credential values redacted.
  */
 
 export interface IdentityObservation {
@@ -9,10 +9,7 @@ export interface IdentityObservation {
   readonly provider: string;
   /** The injector that produced the map (e.g. "anthropic-sdk"). */
   readonly transport: string;
-  /**
-   * The default-header map handed to the HTTP client. Credential values are
-   * redacted by `publishIdentityObservation` before any listener sees them.
-   */
+  /** The default-header map handed to the HTTP client, redacted before any listener sees it. */
   readonly headers: Readonly<Record<string, string>>;
   /** Publish time (ms epoch). */
   readonly at: number;

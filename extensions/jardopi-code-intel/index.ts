@@ -1,13 +1,10 @@
 /**
- * jardopi-code-intel — LSP as one tool (L2: all behaviors are ops on `code_intel`).
- *
+ * jardopi-code-intel — LSP as one tool (all behaviors are ops on `code_intel`).
  * Language servers load dynamically per language (TS/JS built in; Python/Rust/Go
- * and others on demand), resolved from the file extension and configurable via the
- * `codeIntel.servers` profile block (env vars JARDOPI_LSP_SERVERS / JARDOPI_*_LSP
- * still override). Each op is gated on the server's negotiated capabilities. The
- * backend is injectable so the tool is tested without a running server. Nothing is
- * persisted; edits touch the user's files only on an explicit rename or applied
- * code action (L3).
+ * and others on demand), resolved from the file extension and configurable via
+ * the `codeIntel.servers` profile block. Each op is gated on the server's
+ * negotiated capabilities. The backend is injectable for testing without a
+ * running server.
  */
 import { spawn } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -224,8 +221,7 @@ function extensionOf(path: string): string {
  * The `codeIntel` profile block. `servers` maps a language name (built-ins:
  * `typescript` — covers JS too — `python`, `rust`, `go`) or a bare file
  * extension (`.vue`, for a language without a built-in) to a launch command
- * string (`"cmd --arg"`, split on whitespace). It's the profile-first source of
- * the LSP launch commands the env vars used to be the only way to set.
+ * string (`"cmd --arg"`, split on whitespace).
  */
 interface CodeIntelConfig {
   servers: Record<string, string>;

@@ -1,25 +1,15 @@
 /**
  * jardopi-notify: a native desktop banner when a long turn finishes.
  *
- * You tab away during a long run (a build, a test sweep, a night batch) and
- * want a ping when control comes back. This wires two Pi hook seams:
- *   - `turn_start` records when the turn began (an injected clock),
- *   - `turn_end` measures the elapsed time and, only past the profile's
- *     `notify.minSeconds` threshold, fires a banner. Short interactive turns
- *     stay silent; only turns that ran long enough to matter notify.
+ * `turn_start` records when the turn began; `turn_end` measures elapsed time
+ * and, only past the profile's `notify.minSeconds` threshold, fires a banner.
  *
- * The banner is cross-platform and shells out to whatever the OS ships, via
- * `pi.exec` with an argv array (never a shell string): macOS `terminal-notifier`
- * (falling back to `osascript`), Linux `notify-send`, Windows a PowerShell WinRT
- * toast. Inside tmux the macOS banner wires click-to-focus back to the pane. A
- * missing tool degrades to the next candidate and, failing all, stays silent,
- * a notification never errors the turn. An OPTIONAL ntfy phone-push (a single
- * HTTPS POST) rides along only when the profile turns it on; the default is a
- * local banner and nothing else.
- *
- * No LLM, no model-facing tool, no new command: every switch is a profile
- * setting. L1: imports only jardopi-core. L3: no state outside `~/.pi` (config
- * lives in the profile; turn timings are in-memory, per session).
+ * Cross-platform via `pi.exec` with an argv array (never a shell string):
+ * macOS `terminal-notifier` (falling back to `osascript`), Linux `notify-send`,
+ * Windows a PowerShell WinRT toast. Inside tmux the macOS banner wires
+ * click-to-focus back to the pane. A missing tool degrades to the next
+ * candidate and, failing all, stays silent. An optional ntfy phone-push rides
+ * along only when the profile turns it on.
  */
 import { basename } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";

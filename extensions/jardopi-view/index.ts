@@ -1,21 +1,10 @@
 /**
- * jardopi-view: render markdown inline in the chat.
- *
- * One `md` tool: the agent passes a markdown file path or raw markdown
- * content, and the result spawns inline as a themed component via the tool's
- * own `renderResult` (headings, bold/italic, inline + fenced code, lists,
- * blockquotes, tables, links). All colors come from `ctx.theme` tokens (maple),
- * never hardcoded. Plain-text fallback everywhere: no-UI modes see
- * the raw markdown as the tool-result text, and the renderer degrades to
- * hard-wrapped plain text on parse failure or missing details. Big files are
- * length-capped: collapsed results preview the first lines (press the
- * app.tools.expand key for the rest, hard cap beyond that) and oversized
- * input is truncated. `/md <file.md>` does the same for humans via a
- * display-only custom entry + entry renderer, so a rendered file never enters
- * the model's context on later turns. The markdown engine lives in jardopi-core
- * (`core/markdown.ts`) so other extensions can reuse it. The extension folder
- * stays `jardopi-view` (catalog identity) even though the user-facing surface
- * is `md`.
+ * Renders markdown inline in the chat. One `md` tool: pass a file path or raw
+ * markdown, and the result spawns as a themed component (headings, emphasis,
+ * code, lists, quotes, tables, links), plain-text-fallback everywhere. Big
+ * files are length-capped (preview + expand key, hard cap beyond that).
+ * `/md <file.md>` does the same for humans via a display-only custom entry,
+ * so a rendered file never enters the model's context on later turns.
  */
 import { type Dirent, readdirSync, readFileSync } from "node:fs";
 import { join, relative, resolve, sep } from "node:path";

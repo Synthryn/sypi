@@ -29,9 +29,8 @@ export function normalizeSteps(raw: readonly string[]): string[] {
 }
 
 /**
- * Render a plan as an ASCII, numbered block (glyph policy: no check/cross glyphs
- * in source). The optional title heads the list; an approved plan is annotated
- * with the ids it produced.
+ * Render a plan as an ASCII, numbered block. The optional title heads the
+ * list; an approved plan is annotated with the ids it produced.
  */
 export function renderPlan(plan: PlanState): string {
   const lines: string[] = [];

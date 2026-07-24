@@ -1,15 +1,10 @@
 /**
- * jardopi-tasks — native markdown task store, in-pi.
- *
- * One `tasks` tool (op: list|show|create|move|assign|commit) plus one command:
- * `/tasks` — bare opens the editable board (Convention A: show/create/edit/
- * move/assign inline), `/tasks board` renders the themed read-only Kanban, and
- * the other subcommands keep the flag grammar. The store is repo-agnostic
- * (`store.ts`): it interops with an
+ * Native markdown task store. One `tasks` tool (op: list|show|create|move|
+ * assign|commit) plus one command: bare `/tasks` opens the editable board,
+ * `/tasks board` renders the read-only Kanban. The store interops with an
  * existing in-repo `.ordna`/`tasks` source when present, else keeps per-repo
- * state under `~/.pi` — never forced into the tree (L3). Ids are prefix-
- * agnostic (T-/MEM-/J-…) and `depends_on` edges hide blocked tasks until their
- * dependencies clear. File format is byte-compatible with ordna.
+ * state under `~/.pi`. Ids are prefix-agnostic (T-/MEM-/J-…); `depends_on`
+ * edges hide blocked tasks until their dependencies clear.
  */
 import { type Static, Type } from "typebox";
 import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
@@ -720,7 +715,7 @@ export default function (pi: ExtensionAPI): void {
         return;
       }
       if (sub === "board") {
-        // The read-only themed Kanban (formerly /board); plain text when headless.
+        // The read-only themed Kanban; plain text when headless.
         try {
           const store = openStore(ctx.cwd);
           if (ctx.mode !== "tui" || !ctx.hasUI) {

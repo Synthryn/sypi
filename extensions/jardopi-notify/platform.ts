@@ -1,14 +1,11 @@
 /**
  * jardopi-notify/platform: pure builders for native desktop-banner commands.
  *
- * Every function here is a pure transform from a {@link Notification} to the
- * argv the extension will later hand to `pi.exec` (argv array, NEVER a shell
- * string), so tests assert the exact command without spawning anything and the
- * shell is never involved. Dynamic text (the project name) is sanitized to a
- * single control-char-free line first, and the two paths that must embed text
- * inside a script string (macOS `osascript`, Windows PowerShell) escape it for
- * that specific quoting context. Notification copy is a short static summary,
- * a duration and the project dir name, never raw model output.
+ * Every function is a pure transform from a {@link Notification} to the argv
+ * `pi.exec` will spawn (argv array, never a shell string). Dynamic text is
+ * sanitized to a single control-char-free line first; the two paths that must
+ * embed text inside a script string (macOS `osascript`, Windows PowerShell)
+ * additionally escape it for that quoting context.
  */
 
 /** The platforms with a native banner path; anything else yields no candidates. */
@@ -39,8 +36,7 @@ export function sanitizeLine(text: string, max = 200): string {
   let out = "";
   for (const ch of text) {
     const code = ch.codePointAt(0) ?? 0;
-    // C0 controls, DEL, and C1 controls (incl. CR/LF, the header/AppleScript
-    // injection vectors) become a space; everything else passes through.
+    // C0/C1 controls (incl. CR/LF, an injection vector) become a space.
     out += code < 0x20 || (code >= 0x7f && code <= 0x9f) ? " " : ch;
   }
   return out.replace(/\s+/g, " ").trim().slice(0, max);
@@ -70,8 +66,7 @@ function osascriptCommand(n: Notification): NotifyCommand {
 function terminalNotifierCommand(n: Notification): NotifyCommand {
   const args = ["-title", n.title, "-message", n.body, "-group", "jardopi"];
   if (n.tmuxPane !== undefined && SAFE_PANE.test(n.tmuxPane)) {
-    // Clicking the banner selects the originating tmux window/pane. The pane id
-    // is validated above, so this shell fragment carries no injectable input.
+    // Pane id already validated above, so this fragment carries no injectable input.
     args.push("-execute", `tmux select-window -t ${n.tmuxPane}`);
   }
   return { command: "terminal-notifier", args };

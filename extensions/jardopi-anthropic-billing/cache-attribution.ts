@@ -8,7 +8,7 @@
  * turn to name why the cache broke. The dollar impact is read from the
  * provider's real `usage.cache_read`/`cache_write` counts, never estimated.
  *
- * All state is in-memory (L3); nothing is written to disk.
+ * All state is in-memory; nothing is written to disk.
  */
 import { createHash } from "node:crypto";
 
@@ -171,8 +171,8 @@ export function cacheDollars(usage: CacheUsageInfo, cost: CacheCostRates): Cache
 }
 
 /**
- * In-memory, per-conversation cache-break tracker (L3, never persisted). The
- * `key` scopes the previous-fingerprint slot so distinct conversations in one
+ * In-memory, per-conversation cache-break tracker, never persisted. The `key`
+ * scopes the previous-fingerprint slot so distinct conversations in one
  * process (e.g. subagents) don't cross-contaminate.
  */
 export class CacheAttributionTracker {

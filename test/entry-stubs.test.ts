@@ -1,10 +1,8 @@
 /**
- * Manifest/stub parity for the gate-before-import layer.
- *
- * Invariants: every `pi.extensions` manifest entry is an `entry.ts` stub, every
- * stub gates its own folder name and lazily imports its sibling `index.ts`, and
- * every shipped extension folder (one that has an `index.ts`) is in the
- * manifest exactly once. A drifted name here would gate the wrong extension.
+ * Manifest/stub parity for the gate-before-import layer: every `pi.extensions`
+ * entry is an `entry.ts` stub gating its own folder and lazily importing its
+ * sibling `index.ts`, and every shipped extension folder is in the manifest
+ * exactly once. A drifted name here would gate the wrong extension.
  */
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";

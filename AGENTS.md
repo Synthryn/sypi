@@ -54,10 +54,15 @@ Use comments sparingly. The enforced standard:
 - **Never comment out code.** Delete it. Git remembers.
 - **Never narrate the act of changing code.** No past tense about edits — "added", "removed", "changed", "now handles", "updated to". Bad: `this.timeout(10_000); // Increase timeout for API calls`. Bad: `// This function now validates the input before processing`.
 - **Never restate what the next line obviously does.**
-- **Delete long explaining blocks on trivial code.** A comment longer than the code it sits on is a signal to cut it or reduce it to a one-line summary.
+- **A comment must be shorter than the code it documents.** A 4-line function gets at most a 1-line doc. Over that, cut it to one line or delete it. A comment longer than its code is the single most reliable bloat signal in this repo.
+- **File headers: 6 lines max**, `/**` and `*/` included. One sentence on what the module is, plus at most one genuinely non-obvious constraint. Not an architecture essay, not a migration history, not a restatement of what the exports already say.
+- **No doctrine citations in code.** `(L10: nothing hardcoded shut)`, `(L3)`, `per AGENTS.md §7`, `(T-358)`. The rule lives here; repeating it at the call site is noise. The one exception is L6 identity rationale, where the constraint is security-critical and non-obvious.
+- **State the fact once.** The same explanation in the file header and on the symbol means deleting it from the header.
+- **Consts earn a comment only when the VALUE is non-obvious.** Keep "2 minutes, long enough that a real boundary lands first"; drop "tunable per profile via `x.y`" — the schema already says that.
 - **Comment only what is genuinely non-obvious**: a tricky algorithm, a non-obvious workaround, a gotcha that would bite the next reader, or the "why" behind a security or protocol constraint (L6 identity, fail-closed permission checks, transport quirks). These earn their place — keep them tight.
-- **JSDoc is the documentation form** for exported functions: purpose, params, return. Not inline prose walking through the logic step by step. Add it where an export genuinely benefits; do not paper every symbol reflexively, and never JSDoc an individual `it(...)` block — the test name is the doc.
-- **Preserved by default**: license headers, `@ts-expect-error` and lint-suppression justifications (§2 requires them), functional directives that only look like comments (`# syntax=`, shebangs), and existing `// ── name ─────` section dividers, which are navigational structure, not narration.
+- **JSDoc is the documentation form** for exported functions: purpose, params, return. Not inline prose walking through the logic step by step. Add it where an export genuinely benefits; do not paper every symbol reflexively, and never JSDoc an individual `it(...)` block — the test name is the doc. If the name and signature already say it, there is no doc to write.
+- **Preserved by default**: license headers, `@ts-expect-error` and lint-suppression justifications (§2 requires them), functional directives that only look like comments (`# syntax=`, shebangs), and `// ── name ─────` section dividers in files over 250 lines, where they are navigation. Below that length a divider is decoration — cut it.
+- **Rule of thumb**: comment lines should sit near or below 15% of a file. Security and protocol modules (L6 identity, the permission guard, the SQL gate, SSRF, ANSI/transport handling) legitimately run higher — nothing else does.
 
 ## 4. Lint, format, glyphs
 

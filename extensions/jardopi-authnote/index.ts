@@ -1,21 +1,9 @@
 /**
  * jardopi-authnote: multi-machine auth surfacing.
  *
- * OAuth tokens live per-box in Pi's `auth.json` and do NOT sync (chezmoi carries
- * config, not secrets), so the set of providers you can actually reach differs
- * from machine to machine. Two silent failure modes follow: the model burns a
- * turn routing to a provider that isn't authed here (dead-route waste), and a
- * token that looked fine at login expires mid-session (auth face-plant).
- *
- * At session_start this reads Pi's auth store (via core, never a provider
- * extension, L1) and:
- *   - injects a one-line auth-reality note into the model's context naming which
- *     known providers are usable on THIS box (display:false: it steers routing,
- *     it does not clutter the transcript);
- *   - notifies the user when an OAuth token is expired or expiring soon, the
- *     actionable half that warrants a visible banner and a re-auth.
- * Token-free and best-effort: it reads one local JSON file, makes no network
- * call, and never throws into session start. L2: a session_start hook, no tool.
+ * OAuth tokens live per-box and don't sync, so reachable providers differ
+ * machine to machine. At session_start this reads the auth store, injects a
+ * routing note, and warns when a token is expired or expiring soon.
  */
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { type AuthMap, credentialValid, readAuthMap } from "../../core/llm-child.ts";
@@ -28,8 +16,7 @@ export interface ProviderSpec {
 /**
  * The known providers, keyed by their auth.json entry. Mirrors core's cheapest-
  * first catalog plus Anthropic (the subscription provider that catalog omits).
- * Kept local; a drifted entry here only under/over-reports the note, never
- * breaks anything, and this extension must not import a provider ext (L1).
+ * A drifted entry here only under/over-reports the note, never breaks anything.
  */
 export const AUTH_PROVIDERS: readonly ProviderSpec[] = [
   { authKey: "anthropic", label: "anthropic" },
@@ -68,8 +55,7 @@ function oauthExpiry(entry: unknown): number | undefined {
 
 /**
  * Classify every known provider against the auth store. "Usable" reuses core's
- * `credentialValid`, so the note matches what routing can actually reach; the
- * expiry scan is independent, so a dying token is surfaced either way.
+ * `credentialValid`; the expiry scan is independent, so a dying token surfaces either way.
  */
 export function probeAuth(
   auth: AuthMap,
@@ -105,11 +91,7 @@ function expiryPhrase(flag: ExpiryFlag): string {
     : `${flag.label} in ~${minutesLeft(flag.msLeft)}m`;
 }
 
-/**
- * The model-facing one-liner, or undefined when there is nothing to say (no
- * usable provider AND no expiry concern). Names only the usable providers,
- * then appends any expiry concern so routing sees the whole picture at once.
- */
+/** The model-facing one-liner, or undefined when there's nothing to say. */
 export function formatNote(report: AuthReport): string | undefined {
   if (report.authed.length === 0 && report.expiring.length === 0) return undefined;
   const parts: string[] = [
@@ -123,11 +105,7 @@ export function formatNote(report: AuthReport): string | undefined {
   return `Provider auth on this machine — ${parts.join("; ")}.`;
 }
 
-/**
- * The user-facing expiry banner, or undefined when no token is timing out. This
- * is the actionable half (re-auth), so it goes to a visible notification rather
- * than to silent context.
- */
+/** The user-facing expiry banner (re-auth prompt), or undefined when nothing is timing out. */
 export function formatExpiryBanner(report: AuthReport): string | undefined {
   if (report.expiring.length === 0) return undefined;
   const items = report.expiring

@@ -1,27 +1,10 @@
 /**
- * jardopi-mysql/explain — plan legibility. Pure: no I/O, no network, no fs.
+ * jardopi-mysql/explain — plan legibility. Pure, no I/O.
  *
- * Two shapes of EXPLAIN output are parsed here, both purely so they are testable
- * against captured strings without a live database:
- *
- *  - The MySQL 8 TREE format (`EXPLAIN FORMAT=TREE` and `EXPLAIN ANALYZE`) is an
- *    indented tree of operators, each annotated `(cost=X rows=Y)` and, under
- *    ANALYZE, a second `(actual time=.. rows=Z loops=N)` group. {@link
- *    parseExplainTree} turns that text into flat {@link ExplainNode}s carrying
- *    the indentation depth, and {@link renderCostTree} renders them back as a
- *    legible tree that flags full scans and, for ANALYZE, estimate-vs-actual row
- *    skew (the optimizer guessing wrong, the usual reason a plan is slow).
- *
- *  - The classic tabular `EXPLAIN` output (one row per access step, with a
- *    numeric `rows` estimate and a `type` of `ALL` for a full scan) drives the
- *    cost-budget gate: {@link explainRowCeiling} reduces it to the estimated rows
- *    examined, the PRODUCT of the per-step estimates, since a nested-loop join
- *    examines rows(A)xrows(B)x... (a 1000x1000 join is ~1M, invisible to the
- *    single largest step), plus the tables scanned in full, which the caller
- *    compares against a configured budget before running the real query.
- *
- * Nothing here is a security boundary; that is gate.ts. This is purely about
- * making cost visible so a full-table scan is caught before it runs, not after.
+ * Parses two EXPLAIN shapes: the TREE format ({@link parseExplainTree} /
+ * {@link renderCostTree}, flagging full scans and estimate-vs-actual skew),
+ * and classic tabular EXPLAIN ({@link explainRowCeiling}, the input to the
+ * cost-budget gate in gate.ts).
  */
 
 /** Above this estimate/actual ratio (either direction) a plan node is flagged
@@ -47,12 +30,8 @@ export interface ExplainNode {
 export interface RowCeiling {
   /** The largest single-step `rows` estimate across the plan. */
   readonly maxRows: number;
-  /**
-   * Product of every per-step `rows` estimate: the nested-loop join total, and
-   * what the budget is checked against. A 1000x1000 join estimates ~1M rows
-   * examined even though no single step exceeds 1000, so the product, not the
-   * largest step, is what catches a runaway join.
-   */
+  /** Product of every per-step `rows` estimate (a 1000x1000 join is ~1M rows
+   * examined even though no single step exceeds 1000); this is what the budget checks. */
   readonly rowProduct: number;
   /** Tables whose access `type` is `ALL` (a full table scan). */
   readonly fullScans: readonly string[];
@@ -174,10 +153,6 @@ export function renderCostTree(
   return lines.join("\n");
 }
 
-/**
- * `rowProduct` multiplies the per-step estimates, since the single largest
- * step alone hides a runaway nested-loop join that the product would catch.
- */
 export function explainRowCeiling(rows: readonly unknown[]): RowCeiling {
   let maxRows = 0;
   let rowProduct = 1;
@@ -189,11 +164,8 @@ export function explainRowCeiling(rows: readonly unknown[]): RowCeiling {
     const estimate = Number(record["rows"]);
     if (Number.isFinite(estimate)) {
       maxRows = Math.max(maxRows, estimate);
-      // Floor each factor at 1 so a step estimating 0/NULL rows cannot collapse
-      // the whole product to 0 (which would make a runaway join slip the budget,
-      // strictly worse than gating on the largest step). Classic EXPLAIN emits 0
-      // routinely (impossible WHERE, "optimized away", empty scan), and a NULL
-      // rows column arrives as JS null, where Number(null) === 0 is finite.
+      // Floor at 1: a 0/NULL row estimate (common, and Number(null) is finite 0)
+      // must not collapse the whole product and let a runaway join slip the budget.
       rowProduct *= estimate < 1 ? 1 : estimate;
       sawEstimate = true;
     }

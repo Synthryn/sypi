@@ -1,17 +1,10 @@
 /**
- * jardopi-toolresult/condensers: the per-tool prune rules, each registered into
- * the registry as one more `Transform`, so a new noisy tool plugs in by adding a
- * rule here, never by touching the single tool_result hook.
- *
- * The mysql/swagger/web rules match their EXACT first-party tool names. A DB, API,
- * or page reached through an MCP server (`mcp__server__tool`) is deliberately left
- * to `mcpTrim`: such a result is generic MCP JSON, `mcpTrim` runs first and caps
- * its oversized leaves/arrays, so broadening the exact-name rules to MCP names
- * would only double-handle what is already condensed. A design boundary, not a gap.
- *
- * All rules are pure string→string (the hook owns the truncation note), and each declines
- * (returns undefined) unless it actually shrinks the result, so a rule can never
- * make output larger or fire on a shape it doesn't understand.
+ * The per-tool prune rules, each registered as one more `Transform`, so a new
+ * noisy tool plugs in by adding a rule here, never by touching the tool_result
+ * hook. The mysql/swagger/web rules match their EXACT first-party tool names;
+ * anything reached through an MCP server is deliberately left to `mcpTrim`
+ * instead. All rules are pure string→string and decline unless they actually
+ * shrink the result.
  */
 import type { Transform, TransformResult, TransformState } from "./registry.ts";
 

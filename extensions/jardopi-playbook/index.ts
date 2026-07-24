@@ -1,23 +1,11 @@
 /**
  * jardopi-playbook: playbook injection.
  *
- * Small STATIC task-specific snippets injected into context ONLY when a
- * deterministic trigger fires, e.g. a tool action touches a `Dockerfile`, so a
- * terse "Docker gotchas" playbook is appended to that tool's result. Pure
- * keyword/path match, zero embedding, zero LLM anywhere. FAIL-CLOSED: no trigger
- * match (and the opt-in toggle off) injects nothing. Each playbook is injected
- * AT MOST ONCE per session.
- *
- * The injection seam is a `tool_result` append (the same proven, non-disruptive
- * mechanism jardopi-drift uses for its detour nudge): when a tool's result comes
- * back, any not-yet-injected playbook whose trigger matches the tool's input is
- * appended as an extra text block, right where the model has just seen the
- * matching file/command.
- *
- * L1: imports only jardopi-core. L2: registers NO model-facing tool: it is a
- * hook, and the opt-in is a profile setting, not a new command. L3: the corpus
- * loads from ~/.pi (never the repo) and the once-per-session dedupe is in-memory
- * per process. L6: no provider requests, so no client identity is ever emitted.
+ * Small static task-specific snippets injected into context only when a
+ * deterministic trigger fires (e.g. a tool touches a Dockerfile) — pure
+ * keyword/path match, zero embedding, zero LLM. Fail-closed: no trigger
+ * match (or the opt-in toggle off) injects nothing, and each playbook is
+ * injected at most once per session, appended to the tool_result content.
  */
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { type PlaybookConfig, readPlaybookConfig } from "./config.ts";

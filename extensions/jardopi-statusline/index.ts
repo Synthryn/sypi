@@ -1,28 +1,9 @@
 /**
  * jardopi-statusline — themed HUD footer + maple theme.
  *
- * Replaces Pi's built-in footer (`ctx.ui.setFooter`) with a single jardopi
- * statusline below the chat/editor — no duplicate footers. A module-owned 1s
- * timer (plus throttled `message_update`) keeps it live so tps, the
- * session clock, and reset countdowns move without a turn boundary. Two lines
- *: line 1 is hard segment cells separated by U+258F on a subtle chip
- * background, line 2 is soft `·`-separated groups; segments drop right-to-left
- * when the terminal narrows (agents pill / cwd first), sticky ones (cost,
- * cache, the first provider's 5h+7d bars) compact instead of dropping:
- *   L1: <icon> model effort ▏ ctx N% window ▏ tok/s (+sub) ▏ branch ▏ profile ▏ agents pill
- *   L2: $cost session · cache N% · ↑/↓ tokens · Claude 5h <bar> N% · 7d <bar> N% · elapsed · goal · ~/dir
- *   warnings row (only when active): /fuckit bypass · ULTRACODE
- * The interactive working indicator is themed too: an amber pulse
- * (theme-token-colored frames via `setWorkingIndicator`) plus a live message
- * (`setWorkingMessage`) naming the running tool ("Reading manager.ts"), or
- * "N agents live", with elapsed seconds — reset at turn end.
- * Bars scale with the terminal width; all colors come from theme tokens, so the
- * HUD follows the active theme. Ships the "maple" theme; on session start it
- * seeds a user-editable copy at `jardopi/themes/maple.json` (write-if-absent),
- * copies THAT into Pi's custom-themes dir (a derived mirror, not
- * authoritative), and applies the active profile's theme (default "maple").
- * Rendering is pure and unit-tested. Cross-extension state (/fuckit,
- * subagent usage, ultracode) is read from session entries only (L1).
+ * Replaces Pi's built-in footer with a two-line HUD; segments drop
+ * right-to-left as the terminal narrows. Rendering is pure and unit-tested;
+ * all colors come from theme tokens, so the HUD follows the active theme.
  */
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -232,11 +213,7 @@ export function usageColor(utilization: number): ThemeColor {
   return "success";
 }
 
-/**
- * Theme token for the context-window fill — delegates to the shared core
- * `contextFillLevel` helper (one helper, both the ambient `ctx N%`
- * cell and the session counter's fill color consume it) mapped to maple tokens.
- */
+/** Theme token for the context-window fill, via the shared `contextFillLevel` helper. */
 export function contextColor(percent: number): ThemeColor {
   switch (contextFillLevel(percent)) {
     case "red":
@@ -248,16 +225,10 @@ export function contextColor(percent: number): ThemeColor {
   }
 }
 
-/**
- * Default usage-limit thresholds — match the legacy {@link usageColor} 70/90
- * split so the pill colors identically until a profile overrides them.
- */
+/** Matches {@link usageColor}'s 70/90 split until a profile overrides them. */
 export const DEFAULT_USAGE_THRESHOLDS: Thresholds = { warn: 70, critical: 90 };
-/**
- * Default context-meter thresholds — the shared core zones (`CONTEXT_WARN_PCT` /
- * `CONTEXT_RED_PCT`), so the meter's color matches the bare `ctx N%` cell until a
- * profile overrides them.
- */
+/** Matches the shared core zones so the meter's color matches the bare
+ *  `ctx N%` cell until a profile overrides them. */
 export const DEFAULT_CONTEXT_THRESHOLDS: Thresholds = {
   warn: CONTEXT_WARN_PCT,
   critical: CONTEXT_RED_PCT,
@@ -314,11 +285,8 @@ export function formatDuration(ms: number): string {
   return `${(ms / 1000).toFixed(1)}s`;
 }
 
-/**
- * Last-turn latency for the HUD: `420ms` under a second, `12.3s` under a
- * minute, else `1m03s`. Longer than {@link formatDuration} tolerates because a
- * turn (thinking + tools) can run for minutes.
- */
+/** Last-turn latency: `420ms` under a second, `12.3s` under a minute, else
+ *  `1m03s` — longer range than {@link formatDuration} since a turn can run minutes. */
 export function formatLatency(ms: number): string {
   if (!Number.isFinite(ms) || ms < 0) return "0ms";
   if (ms < 1000) return `${Math.round(ms)}ms`;
@@ -355,11 +323,8 @@ function windowSpans(
   ];
 }
 
-/**
- * One provider's usage as a line-2 segment: `<icon> Claude 5h <bar> 42% · 7d
- * <bar> 18%  <reset>`. Compact form (width-degraded sticky segments) drops the
- * icon, the inner `·`, and the reset countdown so the bars themselves survive.
- */
+/** One provider's usage as a line-2 segment: `<icon> Claude 5h <bar> 42% · 7d
+ *  <bar> 18%  <reset>`. Compact form drops the icon, `·`, and reset countdown. */
 export function providerRow(
   label: string,
   icon: string,
@@ -415,11 +380,8 @@ function segmentsWidth(segments: readonly Segment[], sepWidth: number, pad: numb
   return content + Math.max(0, segments.length - 1) * sepWidth;
 }
 
-/**
- * Width degradation through the core segment bar: drop non-sticky segments
- * right-to-left until the joined line fits `columns`, keeping sticky segments
- * even when they still overflow (the footer's clampLines guard truncates).
- */
+/** Drops non-sticky segments right-to-left until the joined line fits
+ *  `columns`; sticky segments stay even when they still overflow. */
 function fitLine(
   segments: readonly Segment[],
   columns: number,
@@ -693,22 +655,16 @@ function renderSummaryLine(theme: Theme, s: LoadedSummary): string {
   ].join(dot);
 }
 
-/**
- * Horizontally center one line within `width` columns, using the core
- * `visibleWidth` (ANSI/wide-aware). Clamped at 0, so a line wider than `width`
- * falls back to left-aligned instead of a negative pad.
- */
+/** Horizontally center one line within `width` columns; clamped at 0, so a
+ *  line wider than `width` falls back to left-aligned. */
 function centerLine(line: string, width: number): string {
   if (line === "") return line;
   const pad = Math.max(0, Math.floor((width - visibleWidth(line)) / 2));
   return pad > 0 ? " ".repeat(pad) + line : line;
 }
 
-/**
- * Center a multi-row block (the block-art wordmark) as a unit: every row gets
- * the SAME left pad, derived from the widest row, so the art stays aligned
- * instead of each row centering independently and skewing.
- */
+/** Center a multi-row block as a unit: every row gets the same left pad,
+ *  derived from the widest row, so the art stays aligned. */
 function centerBlock(rows: readonly string[], width: number): string[] {
   const widest = Math.max(0, ...rows.map((row) => visibleWidth(row)));
   const pad = Math.max(0, Math.floor((width - widest) / 2));
@@ -745,15 +701,10 @@ export function renderLogo(theme: Theme, width: number, opts?: LogoOptions): str
       : [...base];
   const fullLines = withSummary(fullBase);
 
-  // The header renders into the normal buffer (no alt-screen), so it must NOT
-  // be padded to fill the viewport — a viewport-tall header plus the footer and
-  // prompt exceeds the terminal height and scrolls the logo off the top, where
-  // it can't be seen on load. Emit the logo compactly at its natural height so
-  // it sits at the top and scrolls away naturally as the chat begins.
-  //
-  // Terminal height is still used, but only to pick the COMPACT wordmark when
-  // the full block wouldn't fit — so even a short terminal shows the logo
-  // rather than clipping it. An unknown height keeps the full block.
+  // No alt-screen: the header must not be padded to fill the viewport, or a
+  // viewport-tall header plus footer/prompt scrolls the logo off the top
+  // before it can be seen. Terminal height only picks the compact wordmark
+  // when the full block wouldn't fit; unknown height keeps the full block.
   const termRows = opts?.rows;
   const available =
     termRows !== undefined && Number.isFinite(termRows) && termRows > 0
@@ -770,11 +721,8 @@ const themeAssetPath = fileURLToPath(new URL("./maple.json", import.meta.url));
 
 const jardopiPackagePath = fileURLToPath(new URL("../../package.json", import.meta.url));
 
-/**
- * Resolve jardopi's own version from the root `package.json` (source of truth).
- * Runs at module load, so a missing/unreadable/malformed file must not throw at
- * import time — any failure falls back to "0.0.0".
- */
+/** jardopi's own version from the root `package.json`. Runs at module load,
+ *  so any failure falls back to "0.0.0" rather than throwing at import time. */
 function readJardopiVersion(): string {
   try {
     const parsed: unknown = JSON.parse(readFileSync(jardopiPackagePath, "utf8"));
@@ -793,11 +741,8 @@ function readJardopiVersion(): string {
 
 const JARDOPI_VERSION = readJardopiVersion();
 
-/**
- * Count jardopi's own extensions from the `pi.extensions` array of the root
- * `package.json` (jardopi's OWN manifest — not Pi internals). Guarded: a
- * missing/malformed file yields 0, never throws.
- */
+/** Count jardopi's own extensions from `pi.extensions` in the root
+ *  `package.json`. Guarded: a missing/malformed file yields 0, never throws. */
 function readManifestExtensionCount(): number {
   try {
     const parsed: unknown = JSON.parse(readFileSync(jardopiPackagePath, "utf8"));
@@ -814,11 +759,8 @@ function readManifestExtensionCount(): number {
   return 0;
 }
 
-/**
- * Count installed jardopi skills — subdirs holding a `SKILL.md` under the user
- * skills root (read directly, not imported — L1). Read-only + guarded: a
- * missing dir or read error yields 0, never throws.
- */
+/** Count installed jardopi skills — subdirs holding a `SKILL.md` under the
+ *  user skills root. Guarded: a missing dir or read error yields 0. */
 function countInstalledSkills(): number {
   try {
     const dir = join(jardopiHome(), "skills");
@@ -833,24 +775,17 @@ function countInstalledSkills(): number {
   }
 }
 
-/**
- * Seed the user-editable maple theme copy — write-if-absent only, so a
- * hand-edit there is permanent. This is the authoritative source
- * `installMapleTheme` copies out from. Returns the seeded path.
- */
+/** Seed the user-editable maple theme copy, write-if-absent so a hand-edit
+ *  is permanent; the authoritative source `installMapleTheme` copies from. */
 export function seedMapleTheme(): string {
   const target = join(stateDir("themes"), `${THEME_NAME}.json`);
   if (!existsSync(target)) writeFileSync(target, readFileSync(themeAssetPath, "utf8"));
   return target;
 }
 
-/**
- * In-process cache of the seeded maple source, keyed by path + mtime so a
- * repeat `installMapleTheme` skips re-reading the seeded file when it is
- * unchanged. The target is always still read + compared so the derived
- * mirror's overwrite-back guarantee holds; only the redundant source read is
- * elided. Reset by {@link clearThemeAssetCache} (tests).
- */
+/** In-process cache of the seeded maple source, keyed by path + mtime, so a
+ *  repeat `installMapleTheme` skips re-reading it when unchanged. Reset by
+ *  {@link clearThemeAssetCache} (tests). */
 let themeAssetCache: { path: string; mtimeMs: number; content: string } | undefined;
 
 /** Drop the cached seeded-theme content (tests). */
@@ -861,8 +796,8 @@ export function clearThemeAssetCache(): void {
 /** Read the seeded maple source, reusing the cache when its mtime is unchanged. */
 function readSeededTheme(path: string): string {
   try {
-    // `.mtime.getTime()` (integer ms) rather than the sub-ms `.mtimeMs` float, so
-    // the freshness comparison is stable across filesystems.
+    // Integer ms (not the sub-ms `.mtimeMs` float) so the comparison is
+    // stable across filesystems.
     const mtimeMs = statSync(path).mtime.getTime();
     const cached = themeAssetCache;
     if (cached !== undefined && cached.path === path && cached.mtimeMs === mtimeMs) {
@@ -877,11 +812,9 @@ function readSeededTheme(path: string): string {
   }
 }
 
-/**
- * Copy the jardopi-owned maple theme into Pi's native custom-themes dir — a
- * derived mirror, not authoritative: a user's edit to the jardopi copy
- * propagates here; a direct edit to the Pi-native copy is overwritten back.
- */
+/** Copy the jardopi-owned maple theme into Pi's native custom-themes dir — a
+ *  derived mirror: an edit to the jardopi copy propagates here; a direct
+ *  edit to the Pi-native copy is overwritten back. */
 export function installMapleTheme(themesDir: string = join(agentDir(), "themes")): string {
   const source = readSeededTheme(seedMapleTheme());
   mkdirSync(themesDir, { recursive: true });
@@ -940,45 +873,28 @@ export function readUltracode(entries: readonly unknown[]): boolean {
   return latestCustomData(entries, "jardopi.ultracode")?.["on"] === true;
 }
 
-/**
- * The agent the session is acting as (`jardopi.subagents.active` contract:
- * `{ name }`, written by jardopi-subagents on `/agents` "use"). Undefined
- * when unset — the HUD then shows no active-agent span.
- */
+/** The agent the session is acting as (`jardopi.subagents.active`);
+ *  undefined when unset — the HUD then shows no active-agent span. */
 export function readActiveAgent(entries: readonly unknown[]): string | undefined {
   const name = latestCustomData(entries, "jardopi.subagents.active")?.["name"];
   return typeof name === "string" && name !== "" ? name : undefined;
 }
 
-/**
- * A `jardopi.subagents.usage` heartbeat older than this (by its `at` stamp) is
- * treated as stale: the producer stopped beating (crash / abrupt exit) so its
- * agents are no longer live. Comfortably above the producer's ~2s heartbeat.
- */
+/** A heartbeat older than this (by its `at` stamp) is stale: the producer
+ *  stopped beating, so its agents are no longer live. */
 export const SUBAGENT_STALE_MS = 30_000;
-/**
- * Seconds the heartbeat's `tokensLast10s` counts over — pinned to that field's
- * contract name (jardopi-subagents/usage.ts: "tok/s = value / 10"). Divides the
- * window count into a true per-second rate. L1 forbids importing the producer's
- * own constant, so the contract is mirrored here.
- */
+/** Seconds the heartbeat's `tokensLast10s` counts over, mirroring the
+ *  producer's contract (jardopi-subagents/usage.ts). */
 const SUBAGENT_TPS_WINDOW_SECONDS = 10;
 
-/**
- * A heartbeat is stale when its `at` stamp is older than {@link SUBAGENT_STALE_MS}.
- * An absent/non-numeric `at` is unknown, not stale — we don't drop it (defensive
- * against a producer that hasn't stamped a timestamp).
- */
+/** An absent/non-numeric `at` is unknown, not stale — never dropped. */
 function heartbeatStale(data: Record<string, unknown>, now: number): boolean {
   const at = data["at"];
   return typeof at === "number" && now - at > SUBAGENT_STALE_MS;
 }
 
-/**
- * Subagent tokens/sec from the latest `jardopi.subagents.usage` heartbeat,
- * converted from its ~10s window count. Undefined when zero, missing, stale,
- * or the latest entry is a completion record (no live rate).
- */
+/** Subagent tokens/sec from the latest usage heartbeat. Undefined when
+ *  zero, missing, stale, or the latest entry is a completion record. */
 export function readSubagentTps(entries: readonly unknown[], now: number): number | undefined {
   const data = latestCustomData(entries, "jardopi.subagents.usage");
   if (data === undefined || heartbeatStale(data, now)) return undefined;
@@ -997,11 +913,8 @@ export function readSubagentActive(entries: readonly unknown[], now: number): nu
   return typeof active === "number" && active > 0 ? active : undefined;
 }
 
-/**
- * tok/s AND live count from a SINGLE scan of the latest subagent heartbeat —
- * the 1s tick needs both, so folding them into one pass halves its per-tick
- * entry scans. Semantics match {@link readSubagentTps} + {@link readSubagentActive}.
- */
+/** tok/s AND live count from a single scan of the latest heartbeat — the 1s
+ *  tick needs both. Semantics match {@link readSubagentTps} + {@link readSubagentActive}. */
 export function readSubagentUsage(
   entries: readonly unknown[],
   now: number,
@@ -1045,11 +958,7 @@ export function clearGitStatusCache(): void {
   statusCache = undefined;
 }
 
-/**
- * Branch + unpushed count, cached with the same 5s TTL as {@link gitDiffStat}:
- * a refresh (turn_end / model_select) reuses the last reading rather than
- * spawning two git processes every time. Time is injected so tests drive it.
- */
+/** Branch + unpushed count, cached with the same 5s TTL as {@link gitDiffStat}. */
 async function gitStatus(pi: ExtensionAPI, cwd: string, now: number): Promise<GitStatus> {
   const cached = statusCache;
   if (cached !== undefined && cached.cwd === cwd && now - cached.fetchedAt < GIT_STATUS_TTL_MS) {
@@ -1237,12 +1146,8 @@ async function buildState(
 
 // ── working indicator ───────────────────────────────────────────────
 
-/**
- * Amber pulse for `ctx.ui.setWorkingIndicator`: one NF glyph stepped through
- * theme tokens (frames are rendered verbatim, so they may carry ANSI — Pi's
- * types.d.ts: "Custom frames are rendered as provided, so extensions must add
- * their own colors"). Under maple these tokens are the warm dim→amber ramp.
- */
+/** Amber pulse for `ctx.ui.setWorkingIndicator`: one NF glyph stepped through
+ *  theme tokens (frames are rendered verbatim, so we add our own colors). */
 export const WORKING_FRAME_TOKENS: readonly ThemeColor[] = [
   "dim",
   "muted",
@@ -1263,11 +1168,8 @@ const TOOL_VERBS: Record<string, string> = {
   fetch: "Fetching",
 };
 
-/**
- * Working-indicator label for a running tool: `Reading manager.ts`. Only ever
- * surfaces a filename basename — never a raw arg value, which can carry
- * secrets (connection strings, tokens) into the live footer.
- */
+/** Working-indicator label for a running tool: `Reading manager.ts`. Only
+ *  ever surfaces a filename basename — never a raw arg value (may carry secrets). */
 export function toolLabel(toolName: string, args: unknown): string {
   const record = typeof args === "object" && args !== null ? (args as Record<string, unknown>) : {};
   const verb = TOOL_VERBS[toolName.toLowerCase()] ?? toolName;
@@ -1329,11 +1231,8 @@ const asBool: ConfigCoercer<boolean> = (raw) => (typeof raw === "boolean" ? raw 
 const asRecord: ConfigCoercer<Record<string, unknown>> = (raw) =>
   typeof raw === "object" && raw !== null ? (raw as Record<string, unknown>) : undefined;
 
-/**
- * Resolve the segment toggles + thresholds from a profile's `statusline`
- * sub-object via the shared per-key defensive read: a bad value in one key
- * falls back to that key's default, never zeroing the sibling keys.
- */
+/** Resolve the segment toggles + thresholds via the shared per-key defensive
+ *  read: a bad value in one key falls back to its default, never the siblings. */
 export function readStatuslineSettings(
   statusline: unknown,
   options?: ReadExtConfigOptions,
@@ -1393,11 +1292,8 @@ function hostFromAuthority(authority: string): string | undefined {
   return host !== undefined && host !== "" ? host : undefined;
 }
 
-/**
- * Distinct egress hosts referenced by a tool call: scans `url`/`command`/`cmd`
- * for `http(s)://host` authorities. Only the host is surfaced — never path,
- * query, or userinfo — so a token embedded in a URL never reaches the footer.
- */
+/** Distinct egress hosts from a tool call's `url`/`command`/`cmd`. Only the
+ *  host is surfaced — never path, query, or userinfo. */
 export function extractHosts(args: unknown): string[] {
   const record = typeof args === "object" && args !== null ? (args as Record<string, unknown>) : {};
   const hosts = new Set<string>();
@@ -1432,11 +1328,8 @@ function firstLineNumber(record: Record<string, unknown>): number | undefined {
   return undefined;
 }
 
-/**
- * The `basename[:line]` a file-bearing tool call is touching (follow mode),
- * or undefined for a tool with no file arg. Only the basename is surfaced — never
- * the full path or any command value — matching {@link toolLabel}'s secret-safety.
- */
+/** The `basename[:line]` a file-bearing tool call is touching (follow mode).
+ *  Only the basename is surfaced, matching {@link toolLabel}'s secret-safety. */
 export function extractFollow(args: unknown): string | undefined {
   const record = typeof args === "object" && args !== null ? (args as Record<string, unknown>) : {};
   const path = record["path"] ?? record["file_path"];
@@ -1454,15 +1347,10 @@ const TPS_THROTTLE_MS = 250;
 /** How long the last live tok/s stays visible after streaming stops. */
 export const TPS_HOLD_MS = 10_000;
 
-/**
- * Keeps the last live tok/s on screen for {@link TPS_HOLD_MS} after the final
- * sample, so the segment doesn't vanish the instant streaming stops (before
- * this it flashed up during streaming and dropped the moment the tracker
- * idled). Feed it the tracker's current rate (undefined when idle): it echoes a
- * live rate (and remembers it + when it was seen), then replays that last rate
- * until the hold window lapses, then returns undefined so the segment drops.
- * Time is injected — tests never sleep.
- */
+/** Keeps the last live tok/s on screen for {@link TPS_HOLD_MS} after the final
+ *  sample, so the segment doesn't vanish the instant streaming stops. Feed it
+ *  the tracker's current rate (undefined when idle); it replays the last rate
+ *  until the hold window lapses, then returns undefined. */
 export interface TpsHold {
   value(liveRate: number | undefined, now: number): number | undefined;
 }
@@ -1579,11 +1467,8 @@ export default function (pi: ExtensionAPI): void {
   let lastEgressHost: string | undefined; // first newly-seen host of the latest call (the one to flag)
   let lastEgressNew = false; // did the latest call introduce a new host?
 
-  /**
-   * Push the live working message: the running tool, else "N agents live"
-   * (subagent heartbeat), plus elapsed seconds; restores Pi's default message
-   * when neither applies. `known` lets the caller pass an already-scanned count.
-   */
+  /** Push the live working message: the running tool, else "N agents live",
+   *  plus elapsed seconds; restores Pi's default message when neither applies. */
   const updateWorking = (now: number, known?: { active: number | undefined }): void => {
     const ctx = liveCtx;
     if (ctx === undefined) return;
@@ -1619,11 +1504,8 @@ export default function (pi: ExtensionAPI): void {
     else next.tps = liveTps;
   };
 
-  /**
-   * follow + egress overlay, read from the live module trackers at render
-   * time (like the subagents pill) so they update the instant a tool event fires,
-   * not only on the next refresh boundary. O(1) — kept cheap for the hot render.
-   */
+  /** follow + egress overlay, read live at render time so they update the
+   *  instant a tool event fires, not only on the next refresh boundary. */
   const liveSegments = (): Partial<HudState> => {
     const overlay: Partial<HudState> = {};
     if (settings.follow && currentFollow !== undefined) overlay.follow = currentFollow;
@@ -1654,9 +1536,7 @@ export default function (pi: ExtensionAPI): void {
         };
         return clampLines(paint(renderHud(hud, Date.now(), width), theme), width);
       },
-      invalidate(): void {
-        // nothing cached between renders; theme is resolved live
-      },
+      invalidate(): void {},
     };
   };
 
@@ -1677,11 +1557,8 @@ export default function (pi: ExtensionAPI): void {
     requestRender?.();
   };
 
-  /**
-   * Deferred fill of the expensive probes (git + provider usage) after the cheap
-   * first paint. Merges onto the current `state` rather than rebuilding — a
-   * full refresh here would race message_update and clobber the live tok/s.
-   */
+  /** Deferred fill of the expensive probes after the cheap first paint. Merges
+   *  onto the current `state` — a full refresh would race message_update. */
   const deferredFill = async (ctx: ExtensionContext): Promise<void> => {
     const now = Date.now();
     const git = await gitStatus(pi, ctx.cwd, now);

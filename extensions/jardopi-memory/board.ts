@@ -1,14 +1,10 @@
 /**
- * jardopi-memory/board — the `/memory` board (L10 boardOnEnterStandard).
+ * jardopi-memory/board — the `/memory` board.
  *
- * Converts the bare `/memory` and `/memory <query>` forms from a flat
- * `notify`'d text dump into a `SelectList`-backed board: rows are the recent
- * (or search-ranked) notes, Enter resolves a "view" action for the hovered
- * row's full text, and `f` resolves a "forget" action for it, no retyping
- * the id into a second `/memory forget <id>` call. Mirrors the
- * `jardopi-subagents` picker/drilldown split (`createAgentPicker`,
- * `createDrilldown`): a pure row-builder plus a thin `SelectList` wrapper that
- * intercepts one action key and delegates everything else to the list.
+ * `/memory` and `/memory <query>` render a `SelectList`-backed board: rows are
+ * the recent (or search-ranked) notes, Enter resolves "view" for the hovered
+ * row's full text, and `f` resolves "forget" for it directly, no retyping the
+ * id into a second call.
  */
 import type {
   Component,

@@ -1,12 +1,8 @@
 /**
  * jardopi-doctor — `/doctor`, a read-only health aggregator: one command that
- * surfaces the failure classes which otherwise fail silent on a box (auth/OAuth,
- * background-LLM reachability, rtk, MCP, profile/config health, gate, scratch,
- * codegraph). Deterministic, bounded, READ-ONLY — never mutates, never issues an
- * LLM call, so it costs zero standing tokens and only runs when invoked.
- *
- * L1: imports only jardopi-core. L2: registers no model-facing tool. L3: reads
- * `~/.pi` and the cwd's config; writes nowhere.
+ * surfaces failure classes which otherwise fail silent (auth/OAuth, background-LLM
+ * reachability, rtk, MCP, profile/config, gate, scratch, codegraph).
+ * Deterministic and read-only: never mutates, never calls an LLM.
  */
 import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import { realSeams } from "./collect.ts";

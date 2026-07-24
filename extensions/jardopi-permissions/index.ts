@@ -486,7 +486,7 @@ export function canPrompt(ctx: unknown): boolean {
 }
 
 /** Session-entry channel other extensions (e.g. the statusline) read to
- * learn the /fuckit bypass state — L1 forbids importing this extension. */
+ * learn the /fuckit bypass state. */
 const FUCKIT_ENTRY = "jardopi.fuckit";
 
 interface FuckitEntry {
@@ -494,7 +494,7 @@ interface FuckitEntry {
 }
 
 /** Session-entry channel exposing the quarantine state to observers (the
- * statusline can surface "TAINTED") — L1 forbids importing this extension. */
+ * statusline can surface "TAINTED"). */
 const TAINT_ENTRY = "jardopi.taint";
 
 interface TaintEntry {
@@ -503,12 +503,11 @@ interface TaintEntry {
 }
 
 /**
- * The two profile rulesets, seeded on session start (self-seeding, profiles-only
- * layout). JSONL, first match wins, unmatched → ask. Comment
- * lines are kept verbatim, so these are written raw rather than through
- * `writeRuleset`. Subagent/role rulesets are gone — subagents use `tools:`
- * allowlists now. The global catastrophic floor (see the `tool_call` handler)
- * protects both profiles regardless of what a ruleset allows.
+ * The two profile rulesets, seeded on session start. JSONL, first match
+ * wins, unmatched → ask. Comment lines are kept verbatim, so these are
+ * written raw rather than through `writeRuleset`. The global catastrophic
+ * floor (see the `tool_call` handler) protects both profiles regardless of
+ * what a ruleset allows.
  */
 const SEED_RULESETS: Record<string, string[]> = {
   // Personal machine (DEFAULT): loose — a blanket allow. There are no
@@ -564,11 +563,9 @@ const SEED_RULESETS: Record<string, string[]> = {
 
 /**
  * Legacy seed layout, kept verbatim so the one-time migration only ever
- * rewrites or removes a file whose content is *byte-identical* to what an older
- * jardopi wrote. A file the user edited never matches, so it is always left
- * untouched. Old `work`/`personal` were the previous seeds; `readonly`/`git`/
- * `default` were role rulesets since retired; `work.guard.json` carried the
- * removed `enforceOnAllow` opt-in.
+ * rewrites or removes a file whose content is byte-identical to what an
+ * older jardopi wrote. A user-edited file never matches, so it is always
+ * left untouched.
  */
 const OLD_SEED_RULESETS: Record<string, string[]> = {
   readonly: [
@@ -646,12 +643,9 @@ function reconcileOldSeeds(): string[] {
     const old = oldSeedBody(name);
     const next = SEED_RULESETS[name];
     if (old === undefined || next === undefined || !existsSync(path)) continue;
-    // A byte-identical legacy seed is migrated to the current seed. Anything
-    // else is NOT classified here — the sidecar reconcile in seedRulesets()
-    // decides (known-old bundled version → adopt, genuine user edit → leave
-    // silently, L3). Emitting a "left untouched" notice here would fire every
-    // session for any post-legacy file (including one the reconcile then
-    // adopts), so this branch stays silent.
+    // Migrated silently: the sidecar reconcile in seedRulesets() classifies
+    // anything else (known-old bundle → adopt, user edit → leave). A notice
+    // here would fire every session for any post-legacy file.
     if (readFileSync(path, "utf8") === old) writeFileSync(path, seedBody(next));
   }
   for (const name of ["readonly", "default", "git"] as const) {
@@ -706,14 +700,10 @@ function readSeedHashes(): Record<string, string> {
 
 /**
  * Known prior bundled seed-body hashes per ruleset name. A pre-existing
- * install carrying no sidecar whose ruleset file hashes to one of these is
- * provably an OLD bundled seed the user never edited, so `seedRulesets()` adopts
- * the current bundle for it on the very first run — the security point is that
- * the work profile's git-checkout/reset/clean/restore denies (and
- * the DB denies) REACH machines seeded under an earlier version. Only `work` has
- * a recoverable prior version — the legacy seed (commit 2ba86f8), before
- * `git restore/branch/revert/worktree` and the NoSQL/keystore denies were added
- * in 287d95d; `personal` never changed, so it has none.
+ * install with no sidecar whose file hashes to one of these is provably an
+ * old bundled seed the user never edited, so `seedRulesets()` adopts the
+ * current bundle on first run — this is how newly added `work` denies reach
+ * machines seeded under an earlier version.
  */
 export const PRIOR_SEED_HASHES: Readonly<Record<string, readonly string[]>> = {
   work: ["2efe3354cbb3fd716224e5b56f03c933b0f4af7acc46113ca39ad7c3a3d0292a"],
@@ -731,8 +721,8 @@ export const EDITED_SENTINEL = "edited";
 
 /**
  * A per-file `.seed-hashes.json` sidecar tracks whether each ruleset is
- * still the bundled seed; a hash mismatch means a user edit, which is left
- * alone forever (L3: a user edit always wins). Idempotent, safe every `session_start`.
+ * still the bundled seed; a hash mismatch means a user edit, left alone
+ * forever. Idempotent, safe every `session_start`.
  */
 export function seedRulesets(): string[] {
   const notices = reconcileOldSeeds();
@@ -766,8 +756,7 @@ export function seedRulesets(): string[] {
       if (fileHash !== bundledHash) writeFileSync(path, bundled);
       hashes[key] = bundledHash;
     } else {
-      // Unknown content on a pre-sidecar install — assume the owner's custom
-      // rules and freeze the file so no future bundle update overwrites it.
+      // Unverifiable pre-sidecar content — freeze as a custom ruleset.
       hashes[key] = EDITED_SENTINEL;
     }
     dirty = true;
@@ -818,12 +807,9 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
     // real cause (no UI / dangerous command) rather than a phantom rule.
     const commands = query.command !== undefined ? normalize(query.command) : [];
 
-    // Untrusted-content quarantine: once this session ingested web/MCP
-    // content, the SPECIFIC high-risk egress actions (push, network send,
-    // external MCP send) are gated until the human re-arms via `/permissions
-    // rearm`. Sits above the ruleset so a blanket allow (personal profile)
-    // cannot wave an exfil through; reads/edits/local commands fall straight
-    // through to the normal decision below (no session lockdown).
+    // Quarantine: gates high-risk egress above the ruleset so a blanket
+    // allow can't wave an exfil through; reads/edits/local commands pass
+    // straight through (see the section comment above).
     if (tainted) {
       const egress = highRiskEgress(query, commands);
       if (egress !== undefined) {
@@ -831,11 +817,10 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
       }
     }
 
-    // Learned denies: an action the user has denied repeatedly is a
-    // standing DENY here — fail-safe, ABOVE the ruleset and the approval
-    // fast-path, so a learned rule can only ever make a decision MORE
-    // restrictive (never an auto-approve). Bash goes through the same semantic
-    // decideCommand so a chained/wrapped variant cannot slip past it.
+    // Learned denies: a repeatedly-denied action becomes a standing deny
+    // here, above the ruleset and the approval fast-path — fail-safe, only
+    // ever MORE restrictive. Bash goes through the same decideCommand so a
+    // chained/wrapped variant can't slip past it.
     const learned = loadLearnedDenies(ruleset);
     if (learned.length > 0) {
       const learnedDecision =
@@ -861,10 +846,9 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
       return undefined;
     }
     if (decision === "deny") {
-      // Model-facing deny text. The old phrasing ("blocked by …") read as an
-      // obstacle, so the model retried variants to route around it. This
-      // states plainly that the block is a deliberate user policy and that
-      // retrying/rephrasing/chaining is futile, redirecting to the user instead.
+      // Model-facing deny text: states plainly this is a deliberate user
+      // policy and that retrying/rephrasing/chaining is futile, so the model
+      // redirects to the user instead of hunting for a workaround.
       const matched =
         denied !== undefined && denied !== query.command
           ? ` The blocked segment is \`${denied}\`.`
@@ -883,13 +867,11 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
     // with a clear reason; explicit rules above never reach this point.
     const hits = query.command !== undefined ? runGuard(commands, loadGuardConfig(ruleset)) : [];
 
-    // Approval fast-path: the active posture + autoApprove globs collapse
-    // the ordinarily-approved majority (in-cwd edits, and under autopilot local
-    // non-egress commands). It is gated on a CLEAN ask-level guard (a flagged
-    // command still prompts) AND runs the SAME catastrophic floor the allow
-    // branch does — so the fast-path sits strictly BELOW the floor, below the
-    // learned-deny + quarantine floors already applied above, and can never wave
-    // a floor/egress/quarantined op through. Applies to UI and headless alike.
+    // Approval fast-path: posture + autoApprove globs collapse the
+    // ordinarily-approved majority. Gated on a clean guard AND the same
+    // catastrophic floor the allow branch runs — strictly below the
+    // floor/learned-deny/quarantine gates above, so it can never wave a
+    // dangerous op through. Applies to UI and headless alike.
     if (hits.length === 0 && autoApproveAsk(readApprovalConfig(cwd), query, commands, cwd)) {
       const floor = query.command !== undefined ? catastrophicFloorReason(commands) : undefined;
       if (floor !== undefined) return { block: true, reason: floor };
@@ -908,20 +890,16 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
         return ownerDecision === "allow" ? undefined : { block: true, reason: "denied by owner" };
       }
       // No human can answer this ask — a plain headless run, a subagent with
-      // no live reply channel, or a ctx whose interactivity is uncertain. FAIL
-      // CLOSED: collapse ask → deny, with the reason surfaced in the block
-      // result so the run's output shows exactly why. (The old marker-only
-      // fallback that collapsed a zero-hit subagent ask to allow is retired —
-      // a `--tools` allowlist bounds which tools exist, not what they may do.)
+      // no live reply channel, or an uncertain ctx. FAIL CLOSED: collapse ask
+      // → deny, with the reason surfaced in the block result so the run's
+      // output shows exactly why.
       return { block: true, reason: headlessReason(isSubagent, hits) };
     }
     const prompt = ctx as unknown as PromptUi;
-    // A read-only tool that trips no semantic guard never needs a prompt — this
-    // is the interactive twin of the subagent read collapse above. Without it, a
-    // ruleset that merely defaults to "ask" (empty, or resolved to a profile
-    // whose ruleset is missing/unmapped) makes plain ls/find/grep/read prompt
-    // every time. Explicit allow/deny already returned earlier, so this
-    // only ever short-circuits an unmatched ask on a harmless read.
+    // A read-only tool that trips no semantic guard never needs a prompt —
+    // otherwise a ruleset that merely defaults to "ask" makes plain
+    // ls/find/grep/read prompt every time. Explicit allow/deny already
+    // returned earlier, so this only short-circuits an unmatched ask.
     if (hits.length === 0 && isReadOnlyTool(query.tool)) return undefined;
     const title =
       hits.length > 0
@@ -943,9 +921,8 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
     }
     if (choice === "allow once") return undefined;
     // "deny once" is an explicit human denial → feed denial-learns. A
-    // repeated identical denial compiles into a standing learned deny so the gate
-    // stops asking (fail-safe: it can only ever DENY). A cancel/dismiss (choice
-    // === undefined) is NOT a denial and is not counted.
+    // repeated identical denial compiles into a standing learned deny
+    // (fail-safe: only ever DENY). A cancel/dismiss is not a denial.
     if (choice === "deny once") {
       const { learned: justLearned } = recordDenial(ruleset, query);
       if (justLearned) {

@@ -12,5 +12,3 @@ The transform is **deterministic** — pure string rules (`clean.ts`), no clock,
 
 - `clean.ts` — pure transforms: `stripAnsi`, `compressFiller`, `cleanInput`, `FILLER_WORDS`.
 - `index.ts` — the `input`-event handler: interactive gate, reads `inclean.filler` from the active profile, change check.
-
-L1: imports only `jardopi-core` (the profile reader). L7: no runtime deps (pure string ops). L3: no repo/session state — filler-compress is a profile field read at input time.

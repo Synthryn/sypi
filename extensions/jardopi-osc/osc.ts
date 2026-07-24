@@ -1,20 +1,14 @@
 /**
  * jardopi-osc/osc: pure builders for the terminal control sequences.
  *
- * Every function returns a raw OSC (Operating System Command) escape string and
- * nothing else: no I/O, no clock, no env. A terminal that understands the
- * sequence acts on it (opens a link, drops a scrollback mark, moves the taskbar
- * progress); one that does not silently ignores it. None of these bytes occupy a
- * cell on the screen grid, so emitting them mid-render never disturbs the TUI
- * layout. They are control sequences, not glyphs: the CLAUDE.md glyph policy
- * exempts them.
+ * Every function returns a raw OSC escape string and nothing else: no I/O, no
+ * clock, no env. None of these bytes occupy a cell on the screen grid, so
+ * emitting them mid-render never disturbs the TUI layout.
  *
  * Framing: OSC opens with ESC then 0x5d, and a sequence ends with either ST
- * (ESC then 0x5c) or BEL. OSC 8 and OSC 133 use ST (the modern, unambiguous
- * terminator); OSC 9;4 uses BEL, the terminator its ConEmu / Windows Terminal
- * lineage expects. The control bytes are built with String.fromCharCode so the
- * source stays plain ASCII: no invisible byte can rot in the file or be
- * stripped by the formatter.
+ * (ESC then 0x5c) or BEL. OSC 8 and OSC 133 use ST, the modern terminator; OSC
+ * 9;4 uses BEL, what its ConEmu / Windows Terminal lineage expects. Control
+ * bytes are built with String.fromCharCode so the source stays plain ASCII.
  */
 
 /** ESC (0x1b): the C0 escape that introduces a control sequence. */

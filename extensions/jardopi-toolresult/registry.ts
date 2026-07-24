@@ -1,13 +1,9 @@
 /**
- * jardopi-toolresult/registry: the condenser registry.
- *
- * One `tool_result` hook, N transforms. Each transform declares a `match`
- * predicate (usually a tool name and/or a size gate) and a pure `run` that
- * rewrites the result text. `condense` threads the text through the registered
- * transforms in order (each sees the output of the previous) and reports
- * whether anything changed and whether any step was lossy. It performs NO I/O:
- * the hook owns spilling the original + appending the truncation note, so every
- * transform stays a deterministic, unit-testable string function.
+ * The condenser registry: one `tool_result` hook, N transforms. Each declares
+ * a `match` predicate and a pure `run` that rewrites the result text.
+ * `condense` threads the text through them in order and reports whether
+ * anything changed and whether any step was lossy. No I/O here: the hook owns
+ * spilling the original and appending the truncation note.
  */
 import { ansiStrip } from "./ansi.ts";
 import { mcpTrim, mysqlCondense, swaggerCondense, webCondense } from "./condensers.ts";
@@ -63,14 +59,10 @@ export interface CondenseOutcome {
 
 /**
  * The default transform order. ANSI/noise scrub runs first so downstream
- * line-counting sees clean text; the empty-output sentinel next.
- *
- * `readCache` collapses an unchanged re-read to a tiny stub; a first (or changed)
- * read passes through whole, because Pi's native ranged read already caps and
- * windows file content, so nothing here condenses a `read`. The tool-specific
- * condensers (grep, then MCP / mysql / swagger / web) each fire on their own tool
- * and shape, so `oversizedDump` (the blunt head+tail catch-all) only sees what
- * nothing more precise claimed.
+ * line-counting sees clean text, then the empty-output sentinel, then
+ * `readCache` (collapses an unchanged re-read to a stub). The tool-specific
+ * condensers each fire on their own tool and shape, so `oversizedDump` (the
+ * blunt head+tail catch-all) only sees what nothing more precise claimed.
  */
 export const DEFAULT_TRANSFORMS: readonly Transform[] = [
   ansiStrip,

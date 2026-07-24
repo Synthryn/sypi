@@ -1,8 +1,8 @@
 /**
  * jardopi-digest — on `session_start`, recap the commits that landed since the
  * last session on THIS box. The marker is per-machine because `~/.pi` isn't
- * synced, and lives under `~/.pi`, never the repo (L3). The digest is plain
- * `git log` output — zero model tokens, no tool on the model surface (L2).
+ * synced. The digest is plain `git log` output — zero model tokens, no tool
+ * on the model surface.
  */
 import { join } from "node:path";
 import { Type, type Static } from "typebox";
@@ -13,7 +13,7 @@ const GIT_TIMEOUT_MS = 2_000;
 const MAX_SHOWN = 10;
 const SUBJECT_MAX = 72;
 
-/** The last-seen marker for one project on this box (`~/.pi`, per L3). */
+/** The last-seen marker for one project on this box, under `~/.pi`. */
 const DIGEST_STATE_SCHEMA = Type.Object({
   /** Full HEAD sha as of the end of the previous session on this box. */
   lastCommit: Type.String(),

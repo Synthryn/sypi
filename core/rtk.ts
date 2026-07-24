@@ -1,5 +1,5 @@
 /**
- * jardopi-core/rtk — helpers for the forced rtk proxy (L5). `wrapBash`
+ * jardopi-core/rtk — helpers for the forced rtk proxy. `wrapBash`
  * rewrites a command through `rtk`; `NORTK ` is the logged escape hatch.
  */
 import { appendFileSync, mkdirSync } from "node:fs";

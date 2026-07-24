@@ -3,13 +3,9 @@
  * own output.
  *
  * A single deterministic pass drops caveman-droppable words (articles + hedge
- * fillers) from prose and tidies the whitespace their removal leaves. It is
- * REMOVAL-ONLY: no word is ever abbreviated or rewritten, and code spans are
- * masked out first, so identifiers, line-numbers, paths, and error strings are
- * never touched. That is the whole reason lossy model-based compression was
- * rejected (it mangles exact strings), and why this stays conservative: the same
- * input always maps to the same output, and anything code-shaped survives byte
- * for byte.
+ * fillers) and tidies the whitespace left behind. Removal-only: code spans are
+ * masked first, so identifiers, paths, and error strings are never touched —
+ * the same input always maps to the same output.
  */
 import type { Profile } from "../../core/index.ts";
 
@@ -34,12 +30,9 @@ export const CAVEMAN_WORDS: readonly string[] = [
   "quite",
 ];
 
-// A droppable word (whole-word) plus one horizontal space it leaves behind, so
-// no orphan space survives, including at a line start, where a bare per-line
-// trim would instead eat markdown list/quote indentation. A word touching a
-// hyphen on either side is left alone: it is a segment of a hyphen-joined token
-// (`the-thing`, `well-really-good`), not bare filler, and dropping it would chew
-// a real identifier/word.
+// Matches a droppable word plus one trailing space (so no orphan space
+// survives). Hyphen-adjacent matches are excluded — `the-thing` is a
+// hyphen-joined identifier, not bare filler.
 const DROPPABLE = new RegExp(`(?<!-)\\b(?:${CAVEMAN_WORDS.join("|")})\\b(?!-)[^\\S\\n]?`, "gi");
 
 // Opaque placeholder wrapping a masked code span (a NUL never appears in model
@@ -64,10 +57,9 @@ function compressProse(text: string): string {
 }
 
 /**
- * Mask markdown indented code blocks (a run of {@link INDENTED_LINE}s opening
- * after a blank line or the text start). Runs after fenced/inline masking, whose
- * placeholder lines are never indented, so a code block's droppable-looking
- * tokens survive rather than being chewed as prose.
+ * Mask markdown indented code blocks. Runs after fenced/inline masking, whose
+ * placeholder lines are never indented, so an indented code block's
+ * droppable-looking tokens survive rather than being chewed as prose.
  */
 function maskIndentedBlocks(text: string, mask: (span: string) => string): string {
   const lines = text.split("\n");
@@ -125,12 +117,7 @@ function isCompressibleText(
   );
 }
 
-/**
- * Compress the text parts of an assistant message's content, leaving toolCall,
- * thinking, and signed-text parts untouched. Returns a new content array when
- * anything changed, else undefined (so the caller can skip replacing a message
- * that would be identical).
- */
+/** Compress text parts, leaving toolCall/thinking/signed-text untouched; undefined if nothing changed. */
 export function compressAssistantContent(content: readonly unknown[]): unknown[] | undefined {
   let changed = false;
   const next = content.map((part) => {
@@ -143,11 +130,7 @@ export function compressAssistantContent(content: readonly unknown[]): unknown[]
   return changed ? next : undefined;
 }
 
-/**
- * The profile shape this extension reads. A superset of the core {@link Profile}:
- * the `caveman.output` toggle is stored under the profile without a core schema
- * field (the profile store preserves unknown keys), so the read lives here.
- */
+/** `caveman.output` isn't in core's {@link Profile} schema; read defensively via this view. */
 export type CavemanProfileView = { caveman?: { output?: boolean } };
 
 /** Whether caveman output-compression is on for a profile (default OFF, on only when explicitly true). */

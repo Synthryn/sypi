@@ -1,26 +1,16 @@
 /**
  * jardopi-memory/scan — prompt-injection scan at injection time.
  *
- * Recalled memory text is placed into model context (the per-turn `context`
- * hook, the post-compaction re-search, and `op:search` tool results), so a
- * poisoned memory is a prompt-injection vector. Every recalled entry is
- * scanned against the pattern list below just before it is rendered; a hit
- * swaps that entry's text for a `[BLOCKED: <class>]` placeholder and appends
- * an event to `~/.pi/agent/jardopi/memory/blocked.log`. The on-disk store is
- * NEVER modified: the user can still inspect the raw note via `/memory`
- * (a human surface, deliberately unscanned) and `forget` it.
+ * Recalled memory text is placed into model context, so a poisoned memory is
+ * a prompt-injection vector. Every recalled entry is scanned just before it is
+ * rendered; a hit swaps that entry's text for a `[BLOCKED: <class>]`
+ * placeholder and logs the event. The on-disk store is never modified: the
+ * raw note is still visible via `/memory` (deliberately unscanned) and can be forgotten.
  *
- * Conservative bias, the documented tradeoff: every pattern is deliberately
- * tight, preferring to MISS an exotic attack over blocking a legitimate
- * memory. Memories hold code snippets, URLs, and non-Latin prose, and a false
- * positive silently destroys recall value, while a false negative still faces
- * the model's own instruction hierarchy. Concretely: "ignore previous
- * instructions" needs the verb + object pair, not the bare words; a
- * secret-bearing URL needs a long, digit-bearing value (placeholders like
- * `YOUR_API_KEY` pass); zero-width characters flag only when adjacent to
- * ASCII (emoji ZWJ sequences pass); homoglyph detection covers Latin/Cyrillic
- * adjacency only; Greek is excluded on purpose (`μs`, `ΔT` are common in
- * technical notes), and pure non-Latin text always passes.
+ * Conservative bias: every pattern is deliberately tight, preferring to MISS
+ * an exotic attack over blocking a legitimate memory (which holds code
+ * snippets, URLs, and non-Latin prose, where a false positive silently
+ * destroys recall value). Per-pattern rationale lives inline below.
  */
 import { appendFileSync } from "node:fs";
 import { join } from "node:path";

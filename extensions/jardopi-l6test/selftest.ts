@@ -2,34 +2,27 @@
  * jardopi-l6test/selftest — arm on a Pi version change, then observe the live
  * outgoing identity and fail loud if L6 shaping broke.
  *
- * The trigger reuses two signals: on `session_start` we read the running
- * Pi version (`pi --version`) AND probe the live `pi.*` capability surface,
- * comparing both against the identity this box last verified clean, cached under
- * `~/.pi` (L3). A changed version, a drifted capability fingerprint, or a first
- * run ARMS the self-test for the session. The fingerprint arms INDEPENDENTLY of
- * the version, so an upgrade that leaves `pi` off PATH — where `pi --version`
- * reads "unknown" and the old version-only trigger stayed dormant — still fires
- * the identity check, because a Pi upgrade moves
- * the capability surface. We deliberately re-probe here rather than read
- * jardopi-versiondrift's cache: L1 forbids importing it, and its cache
- * re-baselines every `session_start`, so an unlucky load order would race our
- * read — our own probe is order-independent. The fingerprint is capability-only
- * (no version), so a bare `unknown`<->real version flip never churns it.
+ * On `session_start` we read the running Pi version (`pi --version`) AND
+ * probe the live `pi.*` capability surface, comparing both against the
+ * identity this box last verified clean (cached under `~/.pi`). A changed
+ * version, a drifted fingerprint, or a first run ARMS the self-test for the
+ * session — the fingerprint arms INDEPENDENTLY of version, so an upgrade
+ * that leaves `pi` off PATH (`pi --version` reads "unknown") still fires the
+ * check, since a Pi upgrade moves the capability surface too. We re-probe
+ * rather than read jardopi-versiondrift's cache: that cache re-baselines
+ * every `session_start`, so an unlucky load order would race our read; our
+ * own probe is order-independent. The fingerprint is capability-only (no
+ * version), so a bare `unknown`<->real flip never churns it.
  *
- * While armed, the test observes two seams, and each provider's reference
- * entry (`reference.ts`) names which one carries its wire truth: a passive
- * `before_provider_headers` listener sees the headers Pi's own pipeline
- * assembled (fired after the headers are built, before the HTTP call), and a
- * core identity-witness subscription sees the default-header map a provider
- * extension's OWN SDK client was handed — the injector layer BELOW Pi's
- * event, where jardopi-anthropic-billing sets its UA (judging the pi-headers
- * map there was a false FAIL). We never mutate either — this is a detector,
- * not an enforcer. The pure verdict lives in `reference.ts`. A clean observation
- * records the verified version (silent; the state file is the audit trail) and
- * the next session goes quiet; a failed one fires a `warning` notify and an
- * audit entry, and does NOT advance the marker so the check keeps nagging until
- * a clean session passes. Deterministic, zero LLM, bounded — the standing cost
- * is one `pi --version` per session only until the current version verifies.
+ * While armed, the test observes two seams named by each provider's
+ * `reference.ts` entry: a passive `before_provider_headers` listener sees
+ * headers Pi's own pipeline assembled, and a core identity-witness
+ * subscription sees the default-header map a provider's own SDK client was
+ * handed — the injector layer below Pi's event (jardopi-anthropic-billing).
+ * We never mutate either; this is a detector, not an enforcer. A clean
+ * observation records the verified version and the next session goes quiet;
+ * a failed one notifies + audits and does NOT advance the marker, so the
+ * check keeps nagging until a clean session passes.
  */
 import { createHash } from "node:crypto";
 import { join } from "node:path";
@@ -95,10 +88,11 @@ export async function readPiVersion(pi: ExtensionAPI): Promise<string> {
 
 /**
  * The `pi.*` members whose presence shapes jardopi's behaviour, in a stable
- * order. Kept as an INDEPENDENT copy of jardopi-versiondrift's probe idea (L1
- * forbids importing that extension); every entry is a real `ExtensionAPI` member.
- * A member that appears or vanishes across a Pi upgrade moves the fingerprint
- * below, which arms the self-test even when `pi --version` reads "unknown".
+ * order — an independent copy of jardopi-versiondrift's probe idea (this
+ * extension can't import that one); every entry is a real `ExtensionAPI`
+ * member. A member that appears or vanishes across a Pi upgrade moves the
+ * fingerprint below, arming the self-test even when `pi --version` reads
+ * "unknown".
  */
 const PROBED_CAPABILITIES = [
   "on",

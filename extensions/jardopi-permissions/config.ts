@@ -1,20 +1,10 @@
 /**
  * jardopi-permissions/config — approval ergonomics off the active profile.
  *
- * ~93% of permission prompts get approved, so per-prompt confirmation is mostly
- * theater. This reads two tunables that collapse that friction WITHOUT lowering
- * the catastrophic-op floor: an approval *posture* (the autonomy dial) and a set
- * of *autoApprove* path globs. They live under an `approval` key in the profile
- * JSON. Core's `Profile` type does not declare that key, so — exactly like
- * jardopi-verify's config — we read it defensively: the profile object is
- * narrowed to `unknown`, its `approval` sub-object validated against a local
- * Typebox schema, and anything missing or malformed falls back to the SAFE
- * default (`suggest`, no globs). A broken profile can only ever be conservative.
- *
- * Security: nothing here can auto-approve on its own. It only answers "does the
- * posture / a declared glob permit fast-pathing this ordinarily-approved ask?" —
- * the caller (index.ts) still runs the catastrophic floor, the learned-deny
- * floor, and the quarantine before honoring a `true`.
+ * Reads an approval posture and autoApprove path globs from the profile's
+ * `approval` key, validated defensively so a broken profile falls back to
+ * the safe default (`suggest`, no globs). Never auto-approves alone — the
+ * caller still runs the catastrophic floor, learned-deny, and quarantine.
  */
 import { existsSync, realpathSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
@@ -23,10 +13,8 @@ import { Check } from "typebox/value";
 import { activeProfile, globToRegExp, readProfile } from "../../core/index.ts";
 
 /**
- * The autonomy dial (AC1). More autonomous ⇒ more of the safe majority is
- * fast-pathed; the floor/quarantine/learned-deny gates are unchanged at every
- * level. `suggest` is the conservative default — it only ever fast-paths the
- * paths a user explicitly declared via `autoApprove` globs.
+ * Autonomy dial: higher posture fast-paths more of the safe majority. The
+ * floor/quarantine/learned-deny gates are unchanged at every level.
  */
 export type PermissionPosture = "suggest" | "copilot" | "autopilot";
 
@@ -34,7 +22,7 @@ export type PermissionPosture = "suggest" | "copilot" | "autopilot";
 export interface ApprovalConfig {
   /**
    * - `suggest`  (default): fast-path ONLY in-cwd edits/writes matching an
-   *   `autoApprove` glob. Everything else prompts, exactly like before.
+   *   `autoApprove` glob.
    * - `copilot`: also fast-path every in-cwd edit/write (no glob needed).
    * - `autopilot`: additionally fast-path local, non-egress shell commands.
    */

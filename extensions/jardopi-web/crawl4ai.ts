@@ -1,14 +1,10 @@
 /**
- * jardopi-web/crawl4ai: the optional, key-free power backend.
- *
- * Lifecycle contract: the Python venv + headless Chromium under
- * `<state>/web/crawl4ai` are provisioned AUTOMATICALLY on the first Crawl4AI-tier
- * call (single-flight, `Crawl4aiManager.ensureProvisioned`); provisioning is
- * DISK ONLY, nothing runs. The crawler process then spawns lazily on that same
- * call, is reaped after an idle TTL and on `session_shutdown`, and is never a
- * daemon. The default fetch/search tier never touches any of this. The spawner,
- * installed check, provisioner, and exec are injected seams so every behavior is
- * testable offline.
+ * The optional, key-free power backend. Lifecycle: the Python venv + headless
+ * Chromium under `<state>/web/crawl4ai` provision automatically on the first
+ * Crawl4AI-tier call (single-flight, disk only, nothing runs). The crawler
+ * process then spawns lazily on that same call, reaped after an idle TTL and
+ * on `session_shutdown`, never a daemon. The default fetch/search tier never
+ * touches any of this.
  */
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";

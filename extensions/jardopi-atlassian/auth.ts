@@ -2,19 +2,15 @@
  * jardopi-atlassian/auth: zero-config OAuth 2.1 login via Atlassian's hosted
  * MCP server.
  *
- * Replicates the `mcp-remote` client flow natively (L7: no npm dep, no shell
- * out): RFC 8414 authorization-server metadata discovery → RFC 7591 Dynamic
- * Client Registration (mints an ephemeral `client_id` per login, no
- * pre-registered app, no client secret) → authorization-code + PKCE with a
- * localhost callback via core's oauth-code helper. The DCR client_name is the
- * honest "jardopi"; L6 first-party impersonation applies to model providers
- * only, and nothing jardopi-branded ever appears in the authorize URL (the
- * client_id is server-minted and opaque).
+ * Replicates the `mcp-remote` client flow natively (no npm dep, no shell out):
+ * RFC 8414 metadata discovery → RFC 7591 Dynamic Client Registration (mints an
+ * ephemeral `client_id` per login, no pre-registered app or secret) →
+ * authorization-code + PKCE via core's oauth-code helper. The DCR
+ * client_name is the honest "jardopi" — first-party impersonation only
+ * applies to model providers, never here.
  *
- * Scopes are the real read/write boundary: the default login requests ONLY
- * read scopes (a leaked read-only token cannot write); `--write` performs a
- * step-up re-auth that adds the write scopes. Tool-layer filtering is a UX
- * nicety on top, never the enforcement.
+ * Scopes are the real read/write boundary: login defaults to read-only (a
+ * leaked token can't write); `--write` step-up re-auths for write scopes.
  */
 import { Type } from "typebox";
 import { Check } from "typebox/value";
@@ -54,10 +50,7 @@ export function scopesFor(write: boolean): string[] {
   return write ? [...READ_SCOPES, ...WRITE_SCOPES] : [...READ_SCOPES];
 }
 
-// ---------------------------------------------------------------------------
 // RFC 8414 discovery
-// ---------------------------------------------------------------------------
-
 /** The slice of the RFC 8414 metadata this flow needs (external input). */
 const AuthServerMetadata = Type.Object({
   authorization_endpoint: Type.String(),
@@ -107,10 +100,7 @@ export async function discoverAuthServer(fetchImpl: typeof fetch): Promise<Disco
   };
 }
 
-// ---------------------------------------------------------------------------
 // RFC 7591 Dynamic Client Registration
-// ---------------------------------------------------------------------------
-
 const RegistrationResponse = Type.Object({
   client_id: Type.String(),
 });
@@ -144,9 +134,7 @@ export async function registerClient(
   return body.client_id;
 }
 
-// ---------------------------------------------------------------------------
 // The full login: discover → register → PKCE authorization-code
-// ---------------------------------------------------------------------------
 
 export interface McpLoginOptions {
   fetchImpl: typeof fetch;
@@ -186,21 +174,14 @@ export async function mcpLogin(options: McpLoginOptions): Promise<McpLoginResult
     clientId,
     scopes,
     redirectUri,
-    // resource (RFC 8707) binds the minted token to the MCP endpoint, the
-    // only transport the tool uses. The old `audience:
-    // api.atlassian.com` was the classic-REST vestige behind the post-login
-    // 401s: the auth server binds tokens to the MCP resource regardless, so
-    // classic REST calls were always rejected. prompt=consent forces a fresh
-    // grant so a step-up re-auth always re-asks instead of silently reusing
-    // the old one.
+    // RFC 8707 resource binds the minted token to the MCP endpoint (the only
+    // transport used); prompt=consent forces a fresh grant so step-up re-auth
+    // always re-asks rather than reusing the prior grant.
     extraAuthParams: { resource: MCP_ENDPOINT, prompt: "consent" },
-    // RFC 8707 requires the resource in the token request as well as the
-    // authorization request; the token endpoint is where the audience is
-    // actually minted.
+    // RFC 8707 also requires resource on the token request — the token
+    // endpoint is where the audience is actually minted.
     extraTokenParams: { resource: MCP_ENDPOINT },
     onAuthUrl: options.onAuthUrl,
-    // Timeout-bounded so the token exchange (core runs it on this fetch) can
-    // never hang after the browser callback resolves.
     fetchImpl: timedFetch,
     now: options.now,
     ...(options.waitForCallback !== undefined ? { waitForCallback: options.waitForCallback } : {}),

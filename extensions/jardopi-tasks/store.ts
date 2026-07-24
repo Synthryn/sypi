@@ -1,16 +1,10 @@
 /**
- * Task store — file backend CRUD over ordna's on-disk markdown format.
- *
- * Two homes, auto-detected per repo (never forced into the tree, L3):
- *   • interop  — an existing in-repo task source: `.ordna/config.yaml` at/above
- *     cwd, or a bare `tasks/` dir holding task-shaped files. Read/written in
- *     place, byte-compatible with ordna.
- *   • native   — no in-repo source → per-repo store under
- *     `~/.pi/agent/jardopi/tasks/<slug>/`, so orchestration works in any repo
- *     without adopting ordna.
- *
- * Ids are prefix-agnostic: `T-`, `MEM-`, `J-`, … all round-trip. New tasks use
- * the config's `idPrefix`; every existing prefix is still listed and looked up.
+ * Task store — file backend CRUD over ordna's on-disk markdown format. Two
+ * homes, auto-detected per repo: `interop` — an existing in-repo task source
+ * (`.ordna/config.yaml` or a bare `tasks/` dir), read/written in place; or
+ * `native` — per-repo store under `~/.pi/agent/jardopi/tasks/<slug>/`. Ids
+ * are prefix-agnostic (`T-`, `MEM-`, `J-`, …); new tasks use the config's
+ * `idPrefix`, every existing prefix is still listed and looked up.
  */
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -408,23 +402,10 @@ export function commitTasks(store: TaskStore, message?: string): string {
 
 // ── reconciliation: board vs ground truth ───────────────────────────
 //
-// Two zero-LLM, deterministic checks against git — the only external view an
-// ordna file-storage board has (the markdown IS the store, so there is no
-// separate index to drift). The `.md` `status:` field is always truth; git is
-// the lagging view.
-//   • stale     — ADVISORY. An OPEN (non-terminal) task whose id appears in
-//                 ANY commit subject. Usually the change shipped but the board
-//                 was never closed — but the same id equally rides on the
-//                 in-progress / partial / follow-up commits made *while* the
-//                 task is being worked, so this can flag a task that is
-//                 legitimately still open. A git subject carries no reliable
-//                 "this commit COMPLETED the task" marker (the repo's `(T-NNN)`
-//                 convention tags in-progress and final commits alike, and a
-//                 merge subject rarely names the id), so the check stays
-//                 deliberately loose: it surfaces the matching subject as the
-//                 hint to verify against, never a claim that the work is done.
-//   • divergent — a task whose working-tree `status:` disagrees with the
-//                 committed (HEAD) copy: the shared board lags the local truth.
+// Two zero-LLM, deterministic checks against git, the only external view an
+// ordna file-storage board has. The `.md` `status:` field is always truth;
+// git is the lagging view. See StaleFlag/DivergentFlag below for what each
+// check means.
 
 /**
  * Advisory flag: an open task whose id appears in a commit subject — likely

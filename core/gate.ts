@@ -205,13 +205,9 @@ function isWithin(child: string, parent: string): boolean {
 }
 
 /**
- * Find the gate root for an edited file: walk upward from `startDir` to
- * `ceiling` (inclusive) and return the nearest directory holding a gate marker
- * (package.json, Makefile, justfile, or pre-commit config) — i.e. the file's
- * enclosing repo. `ceiling` (the session cwd) bounds the walk so it never climbs
- * above it. Returns `undefined` when no marker exists between `startDir` and
- * `ceiling`, letting the caller fall back to `ceiling`. When `startDir` is not
- * under `ceiling`, only `startDir` itself is inspected.
+ * Find the gate root for an edited file: walk upward from `startDir` to `ceiling`
+ * (the session cwd, inclusive) for the nearest gate marker. `undefined` when none
+ * exists in range. When `startDir` is outside `ceiling`, only `startDir` is checked.
  */
 export function findGateRoot(startDir: string, ceiling: string): string | undefined {
   const top = resolve(ceiling);
@@ -231,11 +227,7 @@ export function findGateRoot(startDir: string, ceiling: string): string | undefi
 export type Severity = "error" | "warning" | "info";
 
 export interface Finding {
-  /**
-   * Stable identity for new-vs-existing triage. Derived from the relative file,
-   * severity, rule id, and message — deliberately NOT the line number, so a
-   * finding keeps its identity when unrelated edits shift it up or down.
-   */
+  /** Stable identity for new-vs-existing triage; see {@link findingFingerprint}. */
   fingerprint: string;
   /** Source file, relativized against `cwd` when provided. */
   file?: string;

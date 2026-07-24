@@ -1,17 +1,9 @@
 /**
- * jardopi-sandbox/analyze — the shadow-mode observer.
- *
- * A bounded, deterministic static scan of a bash command for writes that land
- * OUTSIDE the sandbox boundary (cwd + temp + trusted folders). It powers the
- * observe-before-enforce on-ramp: in `shadow` mode this only reports ("this
- * command wanted to write outside cwd"), it never blocks and never modifies the
- * command, so a false positive costs one advisory line and nothing more.
- *
- * This is a HEURISTIC, not a shell parser — it recognises the high-signal write
- * shapes (redirections and the common write verbs) and resolves their targets.
- * It is deliberately not exhaustive: the SOUND boundary is the kernel seatbelt
- * of `enforce` mode; this scan's only job is to make the intent visible cheaply.
- * It is O(tokens) and capped, so it never slows bash.
+ * jardopi-sandbox/analyze — the shadow-mode observer: a bounded, deterministic
+ * static scan of a bash command for writes landing outside the sandbox
+ * boundary (cwd + temp + trusted folders). Report-only, never blocks — a false
+ * positive costs one advisory line. A HEURISTIC, not a shell parser: the SOUND
+ * boundary is the kernel seatbelt of `enforce` mode; this only makes intent visible cheaply.
  */
 import { homedir } from "node:os";
 import { isAbsolute, resolve, sep } from "node:path";

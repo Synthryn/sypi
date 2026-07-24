@@ -1,32 +1,21 @@
 /**
  * jardopi-queue — a type-while-working queue, built the jardopi way.
  *
- * While the agent is streaming you can keep typing; instead of the host's native
- * queue, an armed jardopi-queue captures that input into two FIFO lanes and
- * flushes each at the right boundary:
- *   • steer / interrupt — delivered at the next TOOL boundary (`tool_result`),
- *     between a tool finishing and the next LLM call, mid-run and without killing
- *     the turn; `turn_end` + `agent_settled` are fail-safe flushes for a turn
- *     that ends with no further tools.
- *   • follow-up / queue — delivered once the whole run settles (`agent_settled`).
- * A flush WATCHDOG backstops both lanes: a wedged stream that never emits a
- * boundary event force-flushes captured input after `queue.watchdogMs`
- * (default 2 min), so the queue can never eat input permanently.
- * Two-lane steer: a bare line takes the profile's `queue.defaultLane`
- * (default "steer"); a leading `>>` forces the follow-up (queue) lane and a
- * leading `<<` forces the steer (interrupt) lane, so either lane is one keystroke
- * away regardless of the default.
+ * While the agent is streaming you can keep typing; instead of the host's
+ * native queue, an armed jardopi-queue captures input into two FIFO lanes:
+ *   - steer/interrupt — delivered at the next tool boundary (`tool_result`),
+ *     mid-run without killing the turn; `turn_end`/`agent_settled` are
+ *     fail-safe flushes for a turn that ends with no further tools.
+ *   - follow-up/queue — delivered once the whole run settles.
+ * A watchdog force-flushes both lanes after `queue.watchdogMs` (default 2
+ * min) if no boundary event ever fires. A bare line takes the profile's
+ * `queue.defaultLane` (default "steer"); a leading `>>` forces follow-up
+ * and `<<` forces steer.
  *
- * Delivery is FAIL-CLOSED via the shared `jardopi-core` helper: a message
- * the host never confirms is re-prepended to its lane and surfaced, never
- * silently dropped. Only SANCTIONED Pi APIs are used — the input event seam,
- * `sendUserMessage`, and the status pill — NO editor-instance monkeypatch and NO
- * ANSI frame extraction (host-drift hazard, see the `pi-host-version-drift`
- * lesson). Opt-in and default-off because it intercepts input.
- *
- * L1 (core only) · L2 (one `q` command, no model tool) · L3 (armed flag is the
- * profile's `queue.enabled` — `/q on|off` is a fast toggle over it; the legacy
- * `jardopi/queue/state.json` flag is migration-read only — lanes in memory only).
+ * Delivery is fail-closed via the shared `jardopi-core` helper: an
+ * unconfirmed message is re-prepended to its lane, never silently dropped.
+ * Uses only sanctioned Pi APIs — the input event seam, `sendUserMessage`,
+ * and the status pill. Opt-in and default-off because it intercepts input.
  */
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import {

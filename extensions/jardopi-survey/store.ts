@@ -1,12 +1,10 @@
 /**
- * jardopi-survey/store — where the computed survey lives (L3/L10).
+ * jardopi-survey/store — where the computed survey lives.
  *
  * One plain JSON artifact per project, under
- * `~/.pi/agent/jardopi/survey/<slug>/survey.json` — never the user's repo. It
- * is both the recompute cache (keyed by git HEAD + manifest mtimes) and the
- * readable artifact other code consumes: `readSurvey(cwd)` is the whole
- * reader API, so a consumer takes a plain function rather than importing this
- * extension's internals.
+ * `~/.pi/agent/jardopi/survey/<slug>/survey.json`. It is both the recompute
+ * cache (keyed by git HEAD + manifest mtimes) and the readable artifact
+ * other code consumes via `readSurvey(cwd)`.
  */
 import { join } from "node:path";
 import { projectDir, readJsonState, writeJsonState } from "../../core/index.ts";
@@ -22,10 +20,8 @@ export function surveyPath(cwd: string): string {
   return join(surveyDir(cwd), "survey.json");
 }
 
-/**
- * The last computed survey for `cwd`, or undefined when none was written yet
- * (or the file is unreadable — a regenerable cache treats corruption as a miss).
- */
+/** The last computed survey for `cwd`, or undefined when none was written
+ *  yet (a regenerable cache treats a corrupt file as a miss). */
 export function readSurvey(cwd: string): SurveyData | undefined {
   return readJsonState(surveyPath(cwd), SURVEY_SCHEMA, undefined);
 }

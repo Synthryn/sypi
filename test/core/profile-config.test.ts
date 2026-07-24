@@ -1,10 +1,8 @@
 /**
- * Defensive per-key config read + doc `$schema`.
- *
- * Covers the two config-consolidation foundation pieces: `readExtConfig`
- * (bad value → default + warn-once, good value honored, never throws) and the
- * generated `profile.schema.json` (validates a sample, stays in sync, and seeds
- * a `$schema` pointer into written profiles).
+ * Defensive per-key config read + doc `$schema`: `readExtConfig` (bad value →
+ * default + warn-once, good value honored, never throws) and the generated
+ * `profile.schema.json` (validates a sample, stays in sync, seeds a `$schema`
+ * pointer into written profiles).
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";

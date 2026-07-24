@@ -1,20 +1,13 @@
 /**
- * jardopi-survey — the session-start repo map. Domain: survey.
+ * jardopi-survey — the session-start repo map.
  *
- * The agent opens a session blind and burns dozens of serial recon calls (`ls`,
- * `cat package.json`, `.git` probes) rebuilding facts code can compute for
- * free. This extension computes them once — git roots (including a
- * parent-of-repos layout), each repo's name@version, its formatter/lint/test
- * commands, and a shallow dir skeleton — and injects them as one compact block
- * on the first context event of the session.
- *
- * L1 — imports only `../../core/index.ts`, node builtins, typebox, and the Pi
- * host. L2 — zero tools registered; nothing is added to the model surface.
- * L3 — the artifact lives under `~/.pi/agent/jardopi/survey/<slug>/`, never the
- * user's repo. The injection is hard-capped by `survey.tokenCap` (default 600)
- * and the whole extension is a no-op when `survey.enabled` is false. Every
- * failure is non-fatal: a broken survey degrades to no injection, never a
- * startup error.
+ * The agent opens a session blind and burns dozens of serial recon calls
+ * (`ls`, `cat package.json`, `.git` probes) rebuilding facts code can
+ * compute for free. This computes them once — git roots, each repo's
+ * name@version, its formatter/lint/test commands, and a shallow dir
+ * skeleton — and injects them as one compact block on the first context
+ * event. Hard-capped by `survey.tokenCap`; every failure degrades to no
+ * injection, never a startup error.
  */
 import { Type } from "typebox";
 import { Check } from "typebox/value";
@@ -38,11 +31,8 @@ const CONFIG_SCHEMA = Type.Object({
   tokenCap: Type.Optional(Type.Number()),
 });
 
-/**
- * The active profile's `survey` knobs. Read defensively — a missing, malformed,
- * or nonsense value falls back to the defaults, so a hand-edited profile can
- * never make session start throw.
- */
+/** The active profile's `survey` knobs. Read defensively — a missing,
+ *  malformed, or nonsense value falls back to the defaults. */
 export function readSurveyConfig(cwd: string): SurveyConfig {
   const raw = (readProfile(activeProfile(cwd)) as { survey?: unknown } | undefined)?.survey;
   if (!Check(CONFIG_SCHEMA, raw)) return DEFAULT_CONFIG;
@@ -56,11 +46,8 @@ export function readSurveyConfig(cwd: string): SurveyConfig {
   };
 }
 
-/**
- * The survey for `cwd`, recomputed only when the cache key (git HEADs +
- * manifest mtimes) moved. Undefined when the directory holds neither a git
- * root nor a manifest — there is nothing to survey, so nothing is injected.
- */
+/** The survey for `cwd`, recomputed only when the cache key (git HEADs +
+ *  manifest mtimes) moved. Undefined when there's nothing to survey. */
 export function ensureSurvey(cwd: string): SurveyData | undefined {
   const stamps = stampRepos(cwd);
   if (stamps.length === 0) return undefined;
@@ -103,14 +90,13 @@ export function surveyBlock(cwd: string): string | undefined {
 export default function (pi: ExtensionAPI): void {
   let injected = false;
 
-  // Warm the cache while the model is still starting up, so the first context
-  // event pays a cache hit rather than the walk. Purely an optimisation — the
-  // context hook computes on its own if this never ran.
+  // Warm the cache while the model is still starting up, so the first
+  // context event pays a cache hit rather than the walk.
   pi.on("session_start", (_event, ctx): void => {
     try {
       ensureSurvey(ctx.cwd);
     } catch {
-      // best-effort warm-up: a survey failure never interrupts session start
+      // best-effort warm-up
     }
   });
 
@@ -119,8 +105,6 @@ export default function (pi: ExtensionAPI): void {
     try {
       const text = surveyBlock(ctx.cwd);
       if (text === undefined) return undefined;
-      // Host versions drift; treat a shape we don't recognise as "no messages"
-      // rather than throwing out of a startup hook.
       const messages = Array.isArray(event.messages) ? event.messages : [];
       injected = true;
       // A resumed/forked session already carries the block — leave it alone.

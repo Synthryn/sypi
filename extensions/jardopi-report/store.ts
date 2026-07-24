@@ -1,8 +1,8 @@
 /**
  * jardopi-report/store — JSONL persistence for on-the-fly bug reports.
  *
- * One line per report at `jardopi/reports/reports.jsonl` (L3 global state,
- * a growing per-domain log). Reads skip malformed lines instead of failing;
+ * One line per report at `jardopi/reports/reports.jsonl`, a growing
+ * per-domain log. Reads skip malformed lines instead of failing;
  * rewrites (archive / delete) go write-then-rename so a crash never
  * truncates the log.
  */

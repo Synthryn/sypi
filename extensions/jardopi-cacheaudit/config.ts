@@ -1,14 +1,9 @@
 /**
  * jardopi-cacheaudit/config: read the extension's one tunable off the profile.
  *
- * The knob lives under a `cacheaudit` key in the active profile JSON. Core's
- * `Profile` type does not declare that key, so it is read defensively: the
- * profile is narrowed to `unknown`, the sub-object validated against a local
- * Typebox schema, and anything missing or malformed falls back to the default.
- *
- * `auto` gates the passive once-per-session notice only; the `/cacheaudit`
- * command always works. Default OFF: the audit is on-demand unless the user opts
- * into the periodic check, which keeps the default path free of nags.
+ * Defensive read against a local Typebox schema; missing or malformed input
+ * falls back to the default (OFF). `auto` gates only the passive
+ * once-per-session notice; `/cacheaudit` always works regardless.
  */
 import { Type } from "typebox";
 import { Check } from "typebox/value";

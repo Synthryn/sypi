@@ -1,6 +1,6 @@
 /**
  * jardopi-core/context-fill — the ONE context-fill helper, shared by
- * jardopi-compaction and jardopi-statusline (L1 core-promotion).
+ * jardopi-compaction and jardopi-statusline.
  */
 
 /** The shape of `ctx.getContextUsage()` the fill helper reads (fake-able in tests). */

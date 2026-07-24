@@ -1,13 +1,9 @@
 /**
- * jardopi-slop/board — the `/slop` Convention-A board (L10 clause 6).
- *
- * A `SelectList` mounted as a centered floating card (`mountBoard`,
- * `height: "centered"`), listing the flagged items: row = `file:line`, subtitle
- * = rule name + the first line of its fix. Space toggles a row's `[x]`
- * selection, `a` selects/clears all; Enter with a selection dispatches those
- * items for fixing (the caller wires the ask-each-time flow), while Enter on an
- * unselected list drills into a diff-like detail view of the flagged snippet.
- * Esc dismisses. The board never edits — fixing is dispatched to the agent.
+ * jardopi-slop/board — the `/slop` board: a `SelectList` mounted as a centered
+ * card, listing flagged items (row = `file:line`, subtitle = rule + fix).
+ * Space toggles selection, `a` selects/clears all, Enter with a selection
+ * dispatches those items for fixing (never edits directly); Enter on an
+ * unselected list drills into a diff-like detail view. Esc dismisses.
  */
 import { basename } from "node:path";
 import type {

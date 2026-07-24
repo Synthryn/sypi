@@ -18,9 +18,7 @@ import { Type } from "typebox";
 import { Check } from "typebox/value";
 import { projectOverrideDir, statePath, stateDir } from "./paths.ts";
 
-// mtime-keyed read cache (shared by readProfile here + loadRuleset in
-// perm-client): an unchanged file is served from memory, any on-disk change
-// (hand-edit or atomic rewrite) forces a fresh read on the next call.
+// mtime-keyed read cache, shared by readProfile here and loadRuleset in perm-client.
 
 /** One cache slot: the parsed value and the file identity (mtime + size) it came from. */
 export interface MtimeEntry<V> {
@@ -274,11 +272,7 @@ const THRESHOLD_PAIR_SCHEMA = Type.Object({
   critical: Type.Optional(Type.Number()),
 });
 
-/**
- * Every statusline key, for editor `$schema` autocomplete only — deliberately
- * not in the strict runtime `PROFILE_BODY_SCHEMA`, so a bad value degrades
- * that key alone instead of invalidating the whole profile.
- */
+/** Every statusline key, for editor `$schema` autocomplete only — not in the strict runtime schema. */
 const STATUSLINE_SCHEMA = Type.Object({
   tempo: Type.Optional(Type.Boolean()),
   latency: Type.Optional(Type.Boolean()),
@@ -320,10 +314,6 @@ const PROFILE_BODY_SCHEMA = Type.Object({
   inclean: Type.Optional(INCLEAN_SCHEMA),
   cacheAttribution: Type.Optional(Type.Boolean()),
 });
-
-// Defensive per-key config read with warn-on-bad: a rejected present value
-// falls back to that key's default AND warns once, so a mistyped setting
-// is never silently ignored.
 
 /**
  * A per-key coercer/validator: returns the accepted value, or `undefined` to
@@ -413,10 +403,6 @@ export function readExtConfig<T extends object>(
   }
   return out as T;
 }
-
-// Editor `$schema` — a permissive DOCUMENTATION schema (never rejects a
-// profile), covering every block for autocomplete/type hints. Generated to
-// `profile.schema.json` via `npm run gen:schema`.
 
 /** URL an editor resolves the profile `$schema` from (the committed schema on the default branch). */
 export const PROFILE_SCHEMA_URL =

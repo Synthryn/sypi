@@ -1,45 +1,27 @@
 /**
- * jardopi-verify/baseline: per-gate-root failure-signature memory (T-384).
- *
- * The problem: a repo whose gate is red BEFORE the agent's first edit (a
- * pre-existing crash) had its full ~1.5k-token incident brief re-injected on
- * every edit, because nothing tracked that the failure was unchanged. This
- * module gives the extension a baseline: the first time a given normalized
- * failure is seen (per gate root) it is a NEW signature and earns the full
- * brief; every later run with the SAME signature earns one line
- * (`gate still red - pre-existing (<cause>), unchanged`) and never the brief.
- *
- * The store is persisted per session via `pi.appendEntry`, keyed by gate root,
- * and rehydrated on resume, so a resumed session keeps its baseline. Pure and
- * deterministic: no LLM, no clock.
+ * Per-gate-root failure-signature memory. First time a normalized failure is
+ * seen under a gate root it gets the full incident brief; every later run
+ * with the same signature gets one line instead. Persisted via
+ * `pi.appendEntry` and rehydrated on resume. Pure and deterministic.
  */
 import { createHash } from "node:crypto";
 
 /** The customType under which each seen signature is persisted to the session. */
 export const BASELINE_ENTRY = "jardopi.verify.baseline";
 
-/**
- * ANSI SGR escape matcher, built from the ESC code point so no control
- * character appears literally in source (keeps the `no-control-regex` lint
- * happy without a suppression).
- */
+// Built from the ESC code point so no control char appears literally (no-control-regex).
 const ANSI = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, "g");
 
 /** One persisted baseline record: a signature seen red under a gate root. */
 export interface BaselineRecord {
-  /** Absolute gate-root path the failure was observed under. */
-  root: string;
-  /** Stable hash of the normalized failure output. */
-  signature: string;
-  /** Short human cause, for the one-line pre-existing note. */
-  cause: string;
+  root: string; // absolute gate-root path
+  signature: string; // hash of the normalized failure text
+  cause: string; // short human cause, for the one-line note
 }
 
 /**
- * Normalize gate-failure text so the same underlying failure hashes identically
- * across runs: strip ANSI, drop volatile timing/summary lines, collapse inner
- * whitespace, and lowercase. Deliberately conservative: it removes only noise
- * that varies run-to-run, so a genuinely different failure still changes the hash.
+ * Normalize failure text so the same underlying failure hashes identically
+ * across runs: strip ANSI, drop volatile timing lines, collapse whitespace, lowercase.
  */
 export function normalizeFailure(text: string): string {
   const noAnsi = text.replace(ANSI, "");
@@ -47,7 +29,6 @@ export function normalizeFailure(text: string): string {
   for (const rawLine of noAnsi.split("\n")) {
     const line = rawLine.trim();
     if (line === "") continue;
-    // Volatile summary/timing lines that change between otherwise-identical runs.
     if (/^time:\s/i.test(line)) continue;
     if (/\bran all test suites\b/i.test(line)) continue;
     if (/\(\d+(?:\.\d+)?\s*m?s\)\s*$/.test(line)) continue; // trailing "(123 ms)"
@@ -65,11 +46,7 @@ export function failureSignature(text: string): string {
 /** Cap on the length of the short cause line. */
 const CAUSE_MAX = 100;
 
-/**
- * Extract a short human cause from failure text: the first line that looks like
- * an error/failure, else the first non-empty line, clamped. Used only for the
- * one-line pre-existing note, never for the signature.
- */
+/** First line that looks like an error, else the first non-empty line, clamped. */
 export function shortCause(text: string): string {
   const lines = text.replace(ANSI, "").split("\n");
   const meaningful =
@@ -79,11 +56,7 @@ export function shortCause(text: string): string {
   return cause.length <= CAUSE_MAX ? cause : `${cause.slice(0, CAUSE_MAX)}…`;
 }
 
-/**
- * In-memory set of failure signatures already seen per gate root. `record`
- * remembers a signature and its cause; `has` answers whether it was seen before
- * (so the caller can emit the one-line note instead of the full brief).
- */
+/** In-memory set of failure signatures already seen per gate root. */
 export class BaselineStore {
   private readonly byRoot = new Map<string, Map<string, string>>();
 
@@ -116,11 +89,7 @@ function asBaselineRecord(data: unknown): BaselineRecord | undefined {
   return { root, signature, cause: typeof cause === "string" ? cause : "gate failed" };
 }
 
-/**
- * Rebuild a `BaselineStore` from persisted session entries so a resumed session
- * keeps its pre-existing-failure memory. Entries of any other customType are
- * ignored; a malformed baseline entry is skipped, never fatal.
- */
+/** Rebuild a `BaselineStore` from persisted session entries on resume. */
 export function hydrateBaseline(
   store: BaselineStore,
   entries: ReadonlyArray<{ customType: string; data: unknown }>,

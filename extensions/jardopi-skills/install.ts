@@ -1,19 +1,12 @@
 /**
  * jardopi-skills/install — the skill importer + GitHub search.
  *
- * Skills follow the agent-skills standard (a `SKILL.md` with YAML frontmatter),
- * so importing one is mostly a path-and-copy job: Pi's own `loadSkillsFromDir`
- * does the frontmatter parse and layout discovery (a lone skill dir, or a
- * `.claude/skills/` tree of many), this module copies the discovered skill dirs into
- * `~/.pi/agent/jardopi/skills/`, and the existing `profile.skills` gate then
- * toggles them like any other jardopi skill.
- *
- * Security: imported content is UNTRUSTED. Nothing here executes any of it —
- * `git`/`gh` run against the source URL, never against skill file contents, and
- * the copy is regular-files-only (symlinks skipped), name-sanitized, and bounded
- * (file-count + byte caps), so a hostile skill cannot traverse out of its target
- * dir or exhaust the disk. The caller shows the preview and gates on a confirm
- * before any of this runs.
+ * Discovers `SKILL.md` skills via Pi's own `loadSkillsFromDir`, then copies
+ * them into `~/.pi/agent/jardopi/skills/`. Imported content is UNTRUSTED:
+ * nothing here executes it — `git`/`gh` run only against the source URL, and
+ * the copy is regular-files-only, name-sanitized, and bounded (file-count +
+ * byte caps), so a hostile skill can't traverse out of its target dir or
+ * exhaust the disk. The caller shows a preview and gates on confirm first.
  */
 import {
   copyFileSync,

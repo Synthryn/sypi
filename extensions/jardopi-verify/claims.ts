@@ -1,10 +1,7 @@
 /**
- * jardopi-verify/claims: deterministic detection of a "success / done" claim
- * in the model's own prose. No LLM: a positive-claim regex minus an explicit
- * failure-admission regex, so "tests still fail" or "not done yet" never reads
- * as a claim. The point is to catch the #1 documented failure: asserting
- * success without having run anything, so the positive set is deliberately
- * broad and the negative set vetoes it.
+ * Deterministic detection of a "success / done" claim in the model's own
+ * prose. No LLM: a broad positive-claim regex minus an explicit
+ * failure-admission regex, so "tests still fail" never reads as a claim.
  */
 
 /** Phrases that assert the work is verified/finished. */

@@ -1,24 +1,14 @@
 /**
- * jardopi-scheduler — schedule a prompt on cron / interval / once, injected into
- * the live session when it fires (a PID lock + `sendUserMessage`).
+ * jardopi-scheduler — schedule a prompt on cron / interval / once, injected
+ * into the live session when it fires.
  *
- * ONE op-dispatch tool (`schedule`, L2) with op: add | list | remove | run-now.
- * A schedule is a user-authored prompt plus a schedule string — a 5-field cron
- * expression, an interval (`30m`/`2h`), or a "once" ISO timestamp (grammar in
- * `cron.ts`). Firing only INJECTS the prompt via `pi.sendUserMessage` (a fresh
- * turn from a command context — the memory that `pi`, not `ctx`, is the seam);
- * it never auto-executes anything beyond that, so the agent's own permission
- * gate still governs whatever the prompt asks for.
- *
- * A single-runner PID lock (`store.ts`) means only ONE pi instance fires at a
- * time; a crashed runner's stale lock is taken over by the next live session's
- * tick, so scheduling self-heals. Other sessions still add/list/remove — the
- * holder picks up their edits on its next tick. Schedules live under
- * `~/.pi/agent/jardopi/scheduler/` (L3, global — a schedule fires into whichever
- * session holds the lock, not a project).
- *
- * `/schedule` opens a centered board (Convention A) to review/run/remove
- * schedules; adding is the model's job through the tool.
+ * One op-dispatch tool (`schedule`: add | list | remove | run-now). Firing
+ * only injects the prompt via `pi.sendUserMessage`; it never auto-executes
+ * anything beyond that, so the agent's normal permission gate still governs
+ * whatever the prompt asks for. A single-runner PID lock (`store.ts`) means
+ * only one pi instance fires at a time; a crashed runner's stale lock is
+ * taken over on the next live session's tick. `/schedule` opens a board to
+ * review/run/remove schedules; adding is the model's job through the tool.
  */
 import { randomUUID } from "node:crypto";
 import { type Static, Type } from "typebox";

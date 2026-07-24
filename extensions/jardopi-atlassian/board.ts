@@ -1,19 +1,14 @@
 /**
  * jardopi-atlassian/board: the `/atlassian` Convention-A board.
  *
- * Bare `/atlassian` mounts one `SelectList`-backed overlay (`ctx.ui.custom`,
- * `overlay:false`, anchored above the prompt like native `/model`)
- * with three main-view rows: auth/login state, granted scopes (drill-in to
- * the full list), and the live tool catalogue (drill-in, lazily fetched;
- * `mcpListTools` never fires just to render the board). A fourth row, write
- * step-up, appears only when the stored token cannot write. Login/logout act
- * in place: the same overlay re-renders afterward instead of closing, and
- * `Esc` backs out of a drill-in view before it finally closes the board.
+ * Bare `/atlassian` mounts one `SelectList`-backed overlay with three rows —
+ * auth/login state, granted scopes (drill-in), live tool catalogue (drill-in,
+ * lazily fetched, never on render) — plus a write step-up row when the stored
+ * token can't write. Login/logout re-render the same overlay in place; `Esc`
+ * backs out of a drill-in before closing the board.
  *
- * Every side effect (login, logout, the lazy tool fetch, notify, re-render)
- * is injected via {@link AtlassianBoardDeps}, so `createAtlassianBoard` tests
- * fully offline, no real `ctx.ui.custom`/TUI needed, mirroring
- * `jardopi-subagents/drilldown.ts`.
+ * Every side effect is injected via {@link AtlassianBoardDeps}, so
+ * `createAtlassianBoard` tests fully offline with no real TUI.
  */
 import type {
   Component,

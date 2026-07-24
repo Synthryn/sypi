@@ -6,13 +6,11 @@ import {
 } from "../../core/credentials.ts";
 
 /**
- * The real keyring backend needs the native `@napi-rs/keyring` module and a GUI
- * login session, neither guaranteed in CI — so the round-trip is exercised
- * against a fake that implements the same `CredentialStore` contract. What is
- * asserted here is the contract every backend must honour: get-after-set
- * returns the value, delete removes it, and the caller-supplied `service`
- * namespaces entries (T-098: the service must NOT be hardcoded). The exported
- * `keyringStore`/error surface is checked directly.
+ * The real keyring backend needs native `@napi-rs/keyring` and a GUI login
+ * session, neither guaranteed in CI, so the round-trip runs against a fake
+ * implementing the same `CredentialStore` contract: get-after-set returns the
+ * value, delete removes it, and the caller-supplied `service` namespaces
+ * entries. `keyringStore`/error surface are checked directly.
  */
 function credKey(service: string, account: string): string {
   return `${service} ${account}`;

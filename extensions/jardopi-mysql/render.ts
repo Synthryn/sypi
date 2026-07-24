@@ -1,25 +1,16 @@
 /**
- * jardopi-mysql/render — the mysql tool's `ToolCardSpec`: the domain-specific
- * glyph, header target, and result summary it contributes to the ONE shared
- * card every jardopi tool renders (core/toolcard). The bordered frame, the
- * header-only collapse, the ctrl+o hint, the duration stamp, and the in-flight
- * line all live in core, so mysql now reads identically to read/grep.
+ * jardopi-mysql/render — the mysql tool's `ToolCardSpec`: glyph, header target,
+ * and result summary for the shared tool card (core/toolcard).
  *
  *   ╭─ <glyph> mysql  ok  query · dev-acme · SELECT … → 42 rows ──╮
  *   ╰─ ctrl+o for full output ─────────────────────────────────────╯
  *
- * Collapsed, the card is header-only: the header carries the op/target and a
- * count parsed from the result (rows for query/schema, connections for
- * op:connections), never the rows themselves, so a large result set can no
- * longer flood the chat body. The full JSON/tree payload sits behind ctrl+o (the
- * shared card's default full-text body); a failure keeps its first error line
- * visible in the collapsed frame.
+ * Collapsed, the header carries a count parsed from the result (rows, or
+ * connections for op:connections), never the rows themselves.
  */
 import { genericToolCard, type Fg, type ResultView, type ToolCardSpec } from "../../core/index.ts";
 
-// Nerd Font (nf-fa) database glyph by codepoint. Built via String.fromCodePoint
-// so this file carries no glyph literal — the glyph gate scans characters, and
-// the runtime string is still a valid private-use nf glyph.
+// Built via fromCodePoint so this file carries no raw glyph literal (glyph gate scans characters).
 const GLYPH_TOOL = String.fromCodePoint(0xf1c0); // nf-fa-database
 
 function strField(args: unknown, key: string): string | undefined {
@@ -82,12 +73,8 @@ function count(n: number, noun: string): string {
   return `${n} ${noun}${n === 1 ? "" : "s"}`;
 }
 
-/**
- * Query/schema results are `{fields, rowCount, rows}` JSON → row count;
- * op:connections is the only op returning a top-level JSON array → connection
- * count; a prod schema listing is `{allowlistedTables}`; anything else (an
- * explain tree, a notice) falls back to a line count.
- */
+/** Query/schema JSON -> row count; op:connections array -> connection count;
+ * prod schema listing -> allowlisted-table count; else a line count. */
 export function summarize(text: string): string {
   const parsed = tryParseJson(text);
   if (Array.isArray(parsed)) return count(parsed.length, "connection");
@@ -102,12 +89,7 @@ export function summarize(text: string): string {
   return count(lines, "line");
 }
 
-/**
- * The mysql tool's card spec: the shared chrome (from genericToolCard) with the
- * mysql glyph, an `op · conn · sql` header target, and a row/connection/line
- * summary. The full-payload body (JSON tables, explain trees) is the shared
- * card's default full-text expansion, unchanged.
- */
+/** The mysql tool's card spec: shared chrome plus the mysql glyph, target, and summary. */
 export const mysqlCardSpec: ToolCardSpec = genericToolCard({
   icon: GLYPH_TOOL,
   target: describeTarget,

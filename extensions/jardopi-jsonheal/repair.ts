@@ -1,19 +1,10 @@
 /**
- * jardopi-jsonheal — pure, dependency-free repair of malformed tool-argument JSON.
+ * jardopi-jsonheal/repair — tolerant recursive-descent JSON reader (see
+ * index.ts for why this exists).
  *
- * Pi already repairs the *top-level* tool-call JSON at the streaming layer
- * (`parseStreamingJson` in pi-ai), so by the time the `tool_call` hook fires
- * `event.input` is always a parsed object. The residual failure weak fallback
- * providers still produce is a *double-encoded* argument: a property the tool's
- * schema types as an object/array arrives as a JSON *string* — often truncated
- * or otherwise malformed — e.g. `{ edits: "[{\"oldText\":\"a\"" }`. Pi's parse
- * of the outer object succeeds (the string is valid JSON), so nothing unwraps
- * it; the tool's own schema validation then fails and the whole turn is wasted.
- *
- * `parseLenient` is a small tolerant recursive-descent JSON reader that closes
- * truncated structures, tolerates trailing commas, single quotes, unquoted keys
- * and the Python literals weak models emit (None/True/False). It never invents
- * data — on truncation it returns the best-effort prefix and stops.
+ * Closes truncated structures, tolerates trailing commas/quotes/unquoted
+ * keys and Python literals (None/True/False); never invents data — on
+ * truncation it returns the best-effort prefix and stops.
  */
 
 /** The structural JSON type a schema property expects, when it is one. */

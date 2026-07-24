@@ -1,5 +1,5 @@
 /**
- * jardopi-owned Anthropic OAuth token store (L3).
+ * jardopi-owned Anthropic OAuth token store.
  *
  * Pi persists provider credentials in its own `auth.json`, but jardopi keeps
  * the authoritative copy of the Claude Pro/Max tokens under

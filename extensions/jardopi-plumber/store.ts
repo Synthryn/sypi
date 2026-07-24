@@ -1,5 +1,5 @@
 /**
- * jardopi-plumber/store — the loaded table, cached out of context (L3).
+ * jardopi-plumber/store — the loaded table, cached out of context.
  *
  * op:'load' normalizes a blob once and persists it to
  * `~/.pi/agent/jardopi/plumber/current.json` (never the repo); op:'query' and

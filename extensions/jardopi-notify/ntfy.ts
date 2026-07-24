@@ -1,16 +1,11 @@
 /**
- * jardopi-notify/ntfy: the optional phone-push path, a single plain HTTPS POST.
- *
- * ntfy (https://ntfy.sh) delivers a push by POSTing the message body to
- * `<server>/<topic>`, with the banner title and priority carried as headers.
- * This is OFF by default and only runs when the profile explicitly enables it
- * with a topic. Dependency-free (global `fetch`, injected for tests), bounded by
- * a timeout, and fail-quiet: any refusal or network error returns `false` and
- * never surfaces into the turn. Header values are pre-sanitized to a single line
- * by the caller, closing the CR/LF header-injection vector.
- *
- * The bearer token is a keyring secret, so it is passed in as an argument
- *, never read from the profile-backed `NtfyConfig`.
+ * jardopi-notify/ntfy: the optional phone-push path, a single plain HTTPS POST
+ * to `<server>/<topic>` (https://ntfy.sh), title/priority as headers. Off by
+ * default. Dependency-free (global `fetch`, injected for tests), timeout-bounded,
+ * fail-quiet: any refusal or network error returns `false`, never surfaces into
+ * the turn. Header values are pre-sanitized to a single line by the caller,
+ * closing the CR/LF header-injection vector. The bearer token is a keyring
+ * secret passed in as an argument, never read from `NtfyConfig`.
  */
 import type { NtfyConfig } from "./config.ts";
 

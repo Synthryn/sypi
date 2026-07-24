@@ -1,11 +1,8 @@
 /**
  * jardopi-context/usage — pure per-item context classification.
- *
- * Every total is the exact sum of its parts (chars/4 per item) — NEVER
- * rescaled. The host's `getContextUsage()` total is carried verbatim in
- * `reported`; the two are allowed to disagree (tokenizer, serialisation,
- * caching) and that gap is shown honestly instead of rescaled away. Messages
- * are external input, narrowed structurally from `unknown`. No pi API access.
+ * Every total is the exact sum of its parts (chars/4), never rescaled to
+ * match the host's `getContextUsage()` total carried verbatim in `reported` —
+ * the two are allowed to disagree, and that gap is shown honestly.
  */
 import type { PromptItem } from "./measure.ts";
 

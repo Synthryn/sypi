@@ -1,15 +1,8 @@
 /**
- * jardopi-verify/remedy: file-scoped fix hints for fixable lint noise (T-390).
- *
- * On `prettier/prettier` warnings the agent hand-counted leading spaces across
- * several edits, then reached for the repo-wide `format` script, which timed out
- * at 60s. A single-file `prettier --write <file>` (or `eslint --fix <file>`)
- * fixes it in seconds. When a red gate's output shows prettier or fixable-lint
- * warnings, this builds a remedy hint that names the exact offending file(s) and
- * the file-scoped command, and steers away from any repo-wide package script.
- *
- * Deterministic, no LLM: it reads the parsed findings (preferred) and the raw
- * output, and never invents a path not present in one of them.
+ * File-scoped fix hints for fixable lint noise. When a red gate's output shows
+ * prettier or fixable-lint warnings, builds a remedy hint naming the exact
+ * offending file(s) and a file-scoped fix command, steering away from a
+ * repo-wide format/lint script that can time out. Deterministic, no LLM.
  */
 import type { Finding } from "../../core/index.ts";
 

@@ -1,9 +1,8 @@
 /**
  * jardopi-drift/config — read the extension's tunables off the active profile.
- *
  * The knobs live under a `drift` key core's `Profile` type does not declare, so
- * they are read defensively: validated against a local Typebox schema, anything
- * missing or malformed falling back to the code defaults.
+ * they are read defensively against a local Typebox schema, falling back to
+ * code defaults on anything missing or malformed.
  */
 import { Type } from "typebox";
 import { Check } from "typebox/value";

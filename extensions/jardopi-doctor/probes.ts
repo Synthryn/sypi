@@ -1,9 +1,7 @@
 /**
- * jardopi-doctor/probes — the deterministic, READ-ONLY health probes behind
- * `/doctor` and the pure `buildReport` that aggregates them. Each probe is a
- * pure function over already-gathered inputs (the impure filesystem reads live
- * in `collect.ts`, injected as seams): no subprocess, no network call, no LLM
- * query, so the report is instant, bounded, and costs zero standing tokens.
+ * jardopi-doctor/probes — deterministic, read-only health probes behind
+ * `/doctor`, aggregated by the pure `buildReport`. Impure filesystem reads
+ * live in `collect.ts`, injected as seams, so every probe here is pure.
  */
 import {
   type AuthMap,
@@ -228,7 +226,7 @@ export function probeRtk(binary: string, binaryExists: (binary: string) => boole
 
 export type McpState = "reachable" | "missing" | "remote" | "disabled" | "gated" | "malformed";
 
-/** One MCP server row, mirroring jardopi-mcp's classify order (never imports it — L1). */
+/** One MCP server row, mirroring jardopi-mcp's classify order (never imports it). */
 export interface McpRow {
   readonly name: string;
   readonly state: McpState;
@@ -310,12 +308,6 @@ export function probeMcp(
 
 // ---------------------------------------------------------------------------
 // codegraph index freshness
-//
-// L1 CRITICAL: doctor never imports jardopi-codegraph. This probe reads the
-// SAME persisted snapshot that extension writes (`~/.pi/agent/jardopi/
-// codegraph/<slug>.json`, via core/paths' `stateDir`+`projectSlug`
-// convention) directly, off the raw JSON shape, so the two extensions stay
-// fully independent (removing either breaks nothing else).
 // ---------------------------------------------------------------------------
 
 /** The persisted codegraph index, read structurally (never via the extension). */
@@ -366,7 +358,6 @@ export function probeProfiles(
   readProfileByName: (name: string) => Profile | undefined,
   stateHealth: StateHealth,
 ): ProbeResult {
-  // A listed profile file that fails to read/validate is corrupt or off-schema.
   const bad = profileNames.filter((name) => readProfileByName(name) === undefined);
   const stateCorrupt = stateHealth === "corrupt";
   const health: Health = stateCorrupt || bad.length > 0 ? "fail" : "ok";
@@ -421,32 +412,19 @@ export function probeScratch(scratch: ScratchUsage): ProbeResult {
 }
 
 // ---------------------------------------------------------------------------
-// profile config validation — bad values, unknown keys, dangling refs
-//
-// The aggregated read-only view of the warn contract: rather than wait for
-// each extension to warn-on-bad at its own read time, /doctor statically inspects
-// the ACTIVE profile once and reports every misconfiguration together. Three
-// classes surface:
-//   1. BAD VALUE    — a known per-extension key present with the wrong type/enum;
-//                     it silently fell back to its default (warn).
-//   2. DANGLING REF — the profile names a ruleset / theme / extension that does
-//                     not exist on disk; the reference no-ops (warn).
-//   3. UNKNOWN KEY  — a top-level key not in the known set; a likely typo, but
-//                     unknown keys are forward-compatible by design, so this is
-//                     an advisory only and never raises health above ok.
-//
-// Bad-value rules deliberately cover ONLY the permissive per-extension blocks
-// (approval/sandbox/queue/loopguard/plan/scratch): a wrong value in a strict-
-// schema block already makes readProfile reject the whole file, which the
-// `profiles` probe reports — checking it here too would double-report.
+// profile config validation — statically inspects the ACTIVE profile once and
+// reports every misconfiguration together, across three classes:
+//   1. BAD VALUE    — known key, wrong type/enum, silently fell back (warn).
+//   2. DANGLING REF — names a ruleset/theme/extension that doesn't exist (warn).
+//   3. UNKNOWN KEY  — unrecognized top-level key, advisory only (never warn).
+// Bad-value rules cover only the permissive blocks; a strict-schema block
+// already fails via readProfile, reported by the `profiles` probe instead.
 // ---------------------------------------------------------------------------
 
 /**
- * On-disk resource name sets a profile may reference, gathered by the impure
- * seam. `undefined` OR an empty set means "not enumerable / nothing materialized
- * here" and that category's dangling-reference check is SKIPPED — a fresh box
- * whose resources are not yet seeded must never be reported as dangling (never a
- * false positive).
+ * On-disk resource sets a profile may reference. `undefined` or empty means
+ * "not enumerable here" and that category's dangling-ref check is skipped —
+ * a fresh unseeded box must never be reported as dangling.
  */
 export interface ConfigResources {
   /** Permission ruleset names on disk (jardopi/permissions/<name>.jsonl). */
@@ -486,10 +464,8 @@ function isNonNegativeInteger(value: unknown): boolean {
 }
 
 /**
- * The per-extension keys with a well-known valid set and a documented default.
- * Kept intentionally small and confident — only enums/numbers whose valid set is
- * unambiguous, so a finding is never a guess. (Backends named by string, e.g.
- * web.fetchBackend, are omitted: their valid set is open-ended.)
+ * Per-extension keys with a well-known, unambiguous valid set, so a finding is
+ * never a guess. Open-ended string backends (e.g. web.fetchBackend) are omitted.
  */
 const CONFIG_VALUE_RULES: readonly ConfigValueRule[] = [
   {
@@ -689,7 +665,7 @@ export interface DoctorSeams {
   scratch: ScratchUsage;
   /** On-disk resource sets a profile may reference (config validation). */
   configResources: ConfigResources;
-  /** The persisted codegraph index snapshot, read structurally (L1). */
+  /** The persisted codegraph index snapshot, read structurally. */
   codegraph: CodegraphSnapshot;
 }
 

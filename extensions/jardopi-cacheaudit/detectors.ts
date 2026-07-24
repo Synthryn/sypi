@@ -1,19 +1,10 @@
 /**
  * jardopi-cacheaudit/detectors: pure, deterministic volatile-pattern detectors.
  *
- * Prompt caching keys on a byte-identical STABLE PREFIX (system prompt + tool
- * definitions + the leading, unchanging conversation messages). A single byte
- * that changes between requests voids every cache breakpoint after it, forcing
- * a cache-write where a cache-read would have been billed. The textbook killers
- * are volatile values a harness bakes into the prefix: an interpolated date, a
- * wall-clock time, a session id, a mode/permission flag, an OS username.
- *
- * These heuristics are ZERO-LLM string/structure scans. `scanText` runs a fixed
- * set of regex detectors over one prefix region; the two structural helpers
- * (`isCanonicalOrder`, `isCanonicalJson`) catch a reordered tool list and a
- * non-canonical JSON key order, the cheap guarantee against reorder-induced
- * cache misses. No Pi imports: the module is a pure function of its input so it
- * unit-tests without a host.
+ * Prompt caching keys on a byte-identical stable prefix; one changed byte (a
+ * date, timestamp, session id, mode flag, username) voids every cache
+ * breakpoint after it. `scanText` regex-scans for these; `isCanonicalOrder`/
+ * `isCanonicalJson` catch reorder-induced misses. No Pi imports — pure functions.
  */
 
 /** How likely a match is to actually void the cache (drives sorting + the passive notice). */

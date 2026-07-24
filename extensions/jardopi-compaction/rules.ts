@@ -1,11 +1,8 @@
 /**
- * jardopi-compaction — per-model threshold rule engine.
- *
- * A first-match-by-type list (exact modelId → regex → version-bounds); each
- * matched rule sets an absolute-token AND/OR fractional-window cut point. The
- * whole file is validated once and falls back to a safe empty ruleset on any
- * parse/shape error (validate-whole-file-then-safe-default) — a bad config never
- * disables the code-default threshold. Pure + host-call-free for tests.
+ * jardopi-compaction — per-model threshold rule engine (first-match by type:
+ * exact modelId → regex → version-bounds).
+ * The whole file is validated at once; any parse/shape error falls back to
+ * {@link EMPTY_RULES} so a bad config never disables the default threshold.
  */
 import { Type } from "typebox";
 import { Check } from "typebox/value";

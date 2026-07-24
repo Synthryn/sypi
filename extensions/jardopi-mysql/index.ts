@@ -1,16 +1,9 @@
 /**
- * jardopi-mysql — read-only MySQL access for the agent (L2: one tool).
+ * jardopi-mysql — read-only MySQL access for the agent.
  *
  * dev/test are usable freely; prod is refused unless the human has unlocked one
- * connection, in-session, with a TTL. The tool can never unlock, widen, or
- * configure anything — every mutation lives behind `/mysql`, whose handlers run
- * in `AgentSession.prompt()` (the path for text a human submits) and are
- * therefore unreachable by the model.
- *
- * Read-only rests on five independent layers; see gate.ts and db.ts for the
- * details and for why none of them is redundant. The DB users are read-write and
- * a SELECT-only user is not obtainable, so these layers are the only boundary
- * that exists — permanently.
+ * connection, in-session, with a TTL, via `/mysql` (unreachable by the model).
+ * Read-only rests on five independent layers; see gate.ts and db.ts.
  */
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -63,18 +56,13 @@ import {
 /** Credential-store service name. Also the keyring "service" for every entry. */
 const SERVICE = "jardopi-mysql";
 
-/** Credential-store account for a connection's optional SSH password, kept
- * distinct from its MySQL password (keyed by the bare connection name). Used by
- * the tunnelling path (tunnel.ts) when the connection carries `ssh:` metadata;
- * the SSH secret, like the SSH metadata, never touches disk. */
+/** Credential-store account for a connection's optional SSH password, distinct
+ * from its MySQL password. Never touches disk. */
 function sshAccount(name: string): string {
   return `${name}#ssh`;
 }
 
-/**
- * Menu labels. Exported because the tests select by the exact string the user
- * sees — a test that clicks a label the UI does not render is a test of nothing.
- */
+/** Menu labels. Exported so tests select by the exact string the user sees. */
 export const ADD = "+ Add connection";
 export const IMPORT = "Import connections";
 /** Stable row value for the SSH-key-directory row; its label is dynamic. */
@@ -101,10 +89,8 @@ export const ENV_DEV = "dev — agent reads freely";
 export const ENV_TEST = "test — agent reads freely";
 export const ENV_PROD = "prod — locked; allowlisted tables only";
 
-/** What the `/mysql` handler needs from ctx. Mirrors jardopi-permissions.
- * `custom` mounts a Convention-A board (`{ overlay: false }` → anchored in place
- * of the editor, like native `/model`); the factory's tui/theme/keybindings args
- * are unused here, so they are typed `unknown` rather than pulling in host UI types. */
+/** What the `/mysql` handler needs from ctx. `custom` mounts a Convention-A board;
+ * its tui/theme/keybindings args are unused here, so typed `unknown`. */
 interface CommandCtx {
   cwd: string;
   hasUI: boolean;
@@ -143,10 +129,8 @@ type ParserModule = {
 
 let cachedParse: ParseFn | undefined;
 
-/**
- * Load node-sql-parser lazily (L7) and adapt it to the gate's plain-data shape.
- * The package is CommonJS, so the constructor may arrive under `default`.
- */
+/** Load node-sql-parser lazily and adapt it to the gate's plain-data shape.
+ * The package is CommonJS, so the constructor may arrive under `default`. */
 async function getParse(): Promise<ParseFn> {
   if (cachedParse !== undefined) return cachedParse;
   const mod = (await import("node-sql-parser")) as unknown as ParserModule & {
@@ -193,9 +177,8 @@ const SYSTEM_SCHEMAS: ReadonlySet<string> = new Set([
   "sys",
 ]);
 
-/** Order discovered database names for the picker: user schemas first (in the
- * order the server returned them), the four system schemas last. Matching is
- * case-insensitive, since database-name case sensitivity is filesystem-dependent. */
+/** Orders discovered database names for the picker: user schemas first, system
+ * schemas last. Matching is case-insensitive (db-name case is filesystem-dependent). */
 export function orderSchemas(dbs: readonly string[]): string[] {
   const user: string[] = [];
   const system: string[] = [];
@@ -331,20 +314,12 @@ function notifyStatus(c: CommandCtx): void {
 }
 
 // --- board (Convention A) -------------------------------------------------
-//
-// `/mysql` renders a board on Enter — a jardopi `SelectList` floated over the
-// transcript in a centered frame via `mountBoard(height:"centered")`,
-// which owns the frame title and the key legend. Enter is the primary action on
-// the highlighted row, Esc dismisses. The security surface is untouched: this
-// reshapes rendering/input only. The one exception is the in-flight cancel board
-// (`cancellableFlow`), which stays anchored — it is a transient cancel affordance
-// racing a query, not a standing picker.
+// `/mysql` renders a `SelectList` centered over the transcript via
+// `mountBoard(height:"centered")`. Enter acts on the highlighted row, Esc dismisses.
 
 const BOARD_MAX_VISIBLE = 12;
 const BOARD_LAYOUT: SelectListLayoutOptions = {
   minPrimaryColumnWidth: 12,
-  // Roomy enough that a connection's `name [env] user@host/schema state` row
-  // reads whole in the wider centered frame.
   maxPrimaryColumnWidth: 72,
 };
 
@@ -355,10 +330,8 @@ const CONNECTION_BOARD_LEGEND = "↑↓ move · enter select · q/esc back";
 /** Key legend for the default-schema picker board. */
 const SCHEMA_BOARD_LEGEND = "↑↓ move · enter pick · q/esc cancel";
 
-/**
- * `c` is the real `ExtensionContext` at runtime, narrowed to {@link CommandCtx}
- * for the security surface; `mountBoard` needs the full `ui` type, hence the cast.
- */
+/** `c` is the real `ExtensionContext` narrowed to {@link CommandCtx}; `mountBoard`
+ * needs the full `ui` type, hence the cast. */
 function centeredBoard<T>(
   c: CommandCtx,
   build: (done: (result: T) => void) => Component,
@@ -403,10 +376,8 @@ export function keyDirLabel(keyDir: string | undefined): string {
   return `${KEY_DIR}: ${keyDir ?? "(not set)"}`;
 }
 
-/**
- * `PROD_TABLES` and `LOCK_ALL` rows appear only under the same conditions the
- * native menu applied (a prod connection exists; a grant is active).
- */
+/** `PROD_TABLES` and `LOCK_ALL` rows appear only when a prod connection exists /
+ * a grant is active. */
 export function mainBoardRows(
   connections: readonly { readonly value: string; readonly label: string }[],
   opts: {
@@ -435,10 +406,8 @@ export function mainBoardRows(
   return rows;
 }
 
-/**
- * A connection's drill-in rows: Test/Tables/Set-password, then Unlock-or-Lock
- * (prod only, mirroring its grant state), Remove, and Back.
- */
+/** A connection's drill-in rows: Test/Tables/Set-password, then Unlock-or-Lock
+ * (prod only), Remove, and Back. */
 export function connectionBoardRows(opts: {
   readonly isProd: boolean;
   readonly unlocked: boolean;
@@ -449,9 +418,7 @@ export function connectionBoardRows(opts: {
     { item: { value: TABLES, label: TABLES }, action: { kind: "tables" } },
     { item: { value: SET_PASSWORD, label: SET_PASSWORD }, action: { kind: "setPassword" } },
   ];
-  // The default-schema picker enumerates databases via SHOW DATABASES — never
-  // offered on prod, where that would defeat the allowlist that keeps other
-  // databases out of reach.
+  // Never offered on prod: SHOW DATABASES would defeat the table allowlist.
   if (!opts.isProd) {
     rows.push({
       item: { value: SET_SCHEMA, label: opts.schemaLabel ?? SET_SCHEMA },
@@ -470,11 +437,8 @@ export function connectionBoardRows(opts: {
   return rows;
 }
 
-/**
- * The top-level board component: a `SelectList` whose Enter resolves the
- * highlighted row's typed action and whose Esc resolves `undefined`. `listTheme`
- * is injected so tests drive it without an initialized theme.
- */
+/** The top-level board: a `SelectList` whose Enter resolves the row's typed
+ * action, Esc resolves `undefined`. `listTheme` is injected for tests. */
 export function createMysqlBoard(
   rows: readonly BoardRow<MysqlAction>[],
   listTheme: SelectListTheme,
@@ -496,11 +460,8 @@ export function createMysqlBoard(
   return list;
 }
 
-/**
- * A connection's drill-in board: a `SelectList` whose Enter resolves the row's
- * action and whose Esc resolves `undefined`. The connection title rides the
- * centered frame's top rule (see {@link centeredBoard}), so the list stands bare.
- */
+/** A connection's drill-in board. Title rides the centered frame's top rule
+ * (see {@link centeredBoard}), so the list stands bare. */
 export function createConnectionBoard(
   rows: readonly BoardRow<ConnAction>[],
   listTheme: SelectListTheme,
@@ -522,10 +483,7 @@ export function createConnectionBoard(
   return list;
 }
 
-/**
- * The title rides the centered frame's top rule, so the list stands bare,
- * same shape as {@link createConnectionBoard}.
- */
+/** Same shape as {@link createConnectionBoard}: title rides the frame, list stands bare. */
 export function createSchemaBoard(
   values: readonly string[],
   listTheme: SelectListTheme,
@@ -572,11 +530,8 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
   const now = deps.now ?? ((): number => Date.now());
   const grants = new Grants(now);
 
-  // Latest UI notifier, captured at each tool call / command entry so the
-  // defensive profile read (readMysqlSettings) can warn the user about a mistyped
-  // profile.mysql setting even though `prepare` has no ctx of its own. The
-  // warning is deduped once per session inside readMysqlSettings, so a stale
-  // capture only ever repeats a benign, identical, same-session notice.
+  // Latest UI notifier, captured per call so readMysqlSettings can warn about a
+  // mistyped profile.mysql setting even though `prepare` has no ctx of its own.
   let warnProfile: (message: string) => void = noopNotify;
 
   /** Everything the query path needs, or a refusal. Shared by `query`/`schema`. */
@@ -588,9 +543,8 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
         readonly password: string;
         readonly gate: GateContext;
         readonly costBudgetRows: number | undefined;
-        /** SSH bastion auth when the connection carries `ssh:` metadata —
-         * every runner call must pass this through, or a tunnelled connection
-         * silently degrades to the direct connect that EHOSTUNREACHes. */
+        /** SSH bastion auth when the connection carries `ssh:` metadata; every
+         * runner call must pass this through or the tunnel silently drops. */
         readonly tunnel: TunnelAuth | undefined;
       }
     | {
@@ -606,9 +560,8 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
       throw error;
     }
 
-    // Profile-first settings: cost budget + connection allowlist. A
-    // malformed profile.mysql block fails closed here — DB access disabled — and
-    // never invalidates the whole profile (see readMysqlSettings).
+    // Profile-first: cost budget + connection allowlist. A malformed
+    // profile.mysql block fails closed here (see readMysqlSettings).
     const settings = readMysqlSettings(config, warnProfile);
     if (!settings.ok) return { error: settings.reason };
 
@@ -616,9 +569,7 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
     if ("error" in resolved) return { error: resolved.error };
     const { env, conn } = resolved;
 
-    // Connection allowlist from the profile, when set: a connection not named
-    // there is refused whatever mysql.json holds. An unset allowlist (undefined)
-    // leaves every configured connection usable.
+    // A connection not in the profile allowlist is refused regardless of mysql.json.
     const allowlist = settings.settings.connections;
     if (allowlist !== undefined && !allowlist.includes(name)) {
       return { error: `'${name}' is not in the profile's MySQL connection allowlist.` };
@@ -645,10 +596,7 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
       };
     }
 
-    // Tunnel auth for an ssh-carrying connection: split the Workbench-style
-    // `host[:port]`, resolve the key against keyDir, and fetch the optional
-    // keychain SSH password. A store failure here is NOT fatal — key or agent
-    // auth may still carry the tunnel.
+    // A store failure fetching the SSH password is not fatal: key/agent auth may still carry it.
     let tunnel: TunnelAuth | undefined;
     if (conn.ssh !== undefined) {
       let sshPassword: string | undefined;
@@ -682,11 +630,8 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
     };
   }
 
-  /**
-   * `policyOverride` exists for exactly one caller: `op:'schema'` on prod, which
-   * has already checked its table by hand. It must NEVER be passed for SQL
-   * that originated from the model.
-   */
+  /** `policyOverride` is only for `op:'schema'` on prod (already table-checked
+   * by hand); never pass it for model-originated SQL. */
   async function runGated(
     name: string,
     sql: string,
@@ -710,9 +655,7 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
       return fail(`Refused: ${verdict.reason}`);
     }
 
-    // Cost-budget gate (op:'query' only, opt-in via config). A cheap
-    // EXPLAIN before the real run refuses an over-budget query — a full-table
-    // scan caught pre-run — unless the caller explicitly accepted the cost.
+    // Cost-budget gate (op:'query' only, opt-in via config).
     if (op === "query" && !acceptCost) {
       const over = await costPreflight(prepared, sql);
       if (over !== undefined) {
@@ -737,10 +680,8 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
     }
   }
 
-  /**
-   * A disabled budget or a failed EXPLAIN both return `undefined`, so this
-   * can only ever refuse, never mask a query's own error behind an EXPLAIN failure.
-   */
+  /** A disabled budget or a failed EXPLAIN both return `undefined`: this can
+   * only ever refuse, never mask the real query's own error. */
   async function costPreflight(
     prepared: {
       readonly conn: Connection;
@@ -761,21 +702,15 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
         prepared.tunnel,
       );
       const ceiling = explainRowCeiling(result.rows);
-      // rowProduct (the join total), not the largest single step, is the figure
-      // gated: a 1000x1000 join estimates ~1M examined while every step is small.
       return ceiling.rowProduct > budget ? costBudgetMessage(ceiling, budget) : undefined;
     } catch {
-      // EXPLAIN failed (unsupported syntax, transient error): don't block the
-      // real query on the pre-flight — let it run and report its own outcome.
+      // EXPLAIN failed: don't block the real query, let it run and report its own outcome.
       return undefined;
     }
   }
 
-  /**
-   * The inner SQL passes the full read-only gate first, since EXPLAIN ANALYZE
-   * executes it, so nothing is relaxed here. `op:explainAnalyze` runs the same
-   * cost-budget pre-flight as `op:query`; plain `op:explain` is never budgeted.
-   */
+  /** EXPLAIN ANALYZE executes the SQL, so it passes the full read-only gate first;
+   * `op:explainAnalyze` runs the same cost-budget pre-flight as `op:query`. */
   async function runExplain(
     name: string,
     sql: string,
@@ -800,8 +735,6 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
     if (parsed.types.length !== 1 || parsed.types[0] !== "select") {
       return fail("EXPLAIN is only supported for a single SELECT statement here.");
     }
-    // EXPLAIN ANALYZE runs the SELECT, so it is gated by the cost budget exactly
-    // like op:query — refuse an over-budget plan before it executes.
     if (analyze && !acceptCost) {
       const over = await costPreflight(prepared, sql);
       if (over !== undefined) {
@@ -825,9 +758,8 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
     }
   }
 
-  /** Database names a connection can see, via SHOW DATABASES. Prod is refused:
-   * enumerating databases there would defeat the allowlist that keeps other
-   * databases out of reach. Used only by the default-schema picker. */
+  /** Database names via SHOW DATABASES. Prod is refused (would defeat the
+   * allowlist). Used only by the default-schema picker. */
   async function discoverDatabases(name: string): Promise<{ dbs: string[] } | { error: string }> {
     const prepared = await prepare(name);
     if ("error" in prepared) return { error: prepared.error };
@@ -856,11 +788,8 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
     }
   }
 
-  /**
-   * Persists the choice: a real name becomes the connection's `schema`;
-   * {@link SCHEMA_NONE} records a deliberate schema-less choice so first-use
-   * stops asking; Esc leaves it to be offered again next time.
-   */
+  /** Persists the choice: a real name becomes `schema`; {@link SCHEMA_NONE}
+   * records a deliberate schema-less choice; Esc leaves it to ask again next time. */
   async function schemaPickerFlow(c: CommandCtx, name: string): Promise<void> {
     const found = await discoverDatabases(name);
     if ("error" in found) return c.ui.notify(found.error, "error");
@@ -892,10 +821,7 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
     c.ui.notify(`Default schema for '${name}' set to '${picked}'.`, "info");
   }
 
-  /**
-   * dev/test only: prod never enumerates databases, and only with an
-   * interactive UI.
-   */
+  /** dev/test only, and only with an interactive UI. */
   async function maybePromptDefaultSchema(c: CommandCtx, name: string): Promise<void> {
     if (!c.hasUI) return;
     let config: Config;
@@ -912,9 +838,6 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
   }
 
   pi.registerTool({
-    // Self-frame the result as the shared core card (toolCardRenderers): a large
-    // result set never lands raw in the chat body — the count lives in the
-    // header, the payload behind ctrl+o, identical chrome to read/grep.
     ...toolCardRenderers("mysql", mysqlCardSpec),
     name: "mysql",
     label: "MySQL (read-only)",
@@ -959,10 +882,8 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
     }),
     async execute(_toolCallId, params, signal, _onUpdate, ctx): Promise<ToolResult> {
       const { op, conn: name, table, sql, rowLimit, timeoutMs, acceptCost } = params;
-      // The host's abort signal rides along so Esc kills an in-flight query
-      // (the runner destroys the connection and tunnel on abort).
+      // Esc kills an in-flight query: the runner destroys the connection/tunnel on abort.
       const options: QueryOptions = { rowLimit, timeoutMs, signal };
-      // Capture the notifier so the defensive profile read can warn the user.
       warnProfile = (message): void => ctx.ui.notify(message, "warning");
 
       if (op === "connections") {
@@ -972,8 +893,6 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
         } catch (error) {
           return fail(error instanceof ConfigError ? error.message : String(error));
         }
-        // Honour the profile allowlist / fail-closed disable in the listing too,
-        // so the agent is never shown a connection it cannot actually use.
         const settings = readMysqlSettings(config, warnProfile);
         if (!settings.ok) return fail(settings.reason);
         const allowlist = settings.settings.connections;
@@ -990,28 +909,21 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
 
       if (name === undefined || name === "") return fail("'conn' is required");
 
-      // First use of a schema-less connection: offer the default-schema picker
-      // before the op runs (no-op unless interactive + dev/test + unpinned).
       await maybePromptDefaultSchema(ctx as unknown as CommandCtx, name);
 
       if (op === "schema") {
         if (table === undefined || table === "") {
           const prepared = await prepare(name);
           if ("error" in prepared) return fail(prepared.error);
-          // On prod, listing every table would enumerate exactly the names the
-          // allowlist exists to keep out of reach. Report what may be touched
-          // instead of what exists.
+          // On prod, report what may be touched (the allowlist) instead of what exists.
           if (prepared.policy.kind === "allowlist") {
             return ok(JSON.stringify({ allowlistedTables: prepared.policy.allow }, null, 2));
           }
-          // A schema-less connection has no default database to enumerate tables
-          // from; list the databases the user can then target instead.
           const listing = prepared.conn.schema === undefined ? "SHOW DATABASES" : "SHOW TABLES";
           return runGated(name, listing, "schema", options);
         }
-        // The table is validated directly rather than parsed out of a DESCRIBE:
-        // the parser reports no table for DESCRIBE, so there would be nothing to
-        // check against the prod allowlist.
+        // Validated directly rather than parsed out of DESCRIBE: the parser reports
+        // no table for DESCRIBE, so there would be nothing to check against the allowlist.
         if (!isPlainIdent(table)) return fail(`'${table}' is not a valid table name`);
         const prepared = await prepare(name);
         if ("error" in prepared) return fail(prepared.error);
@@ -1020,8 +932,7 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
           audit({ conn: name, op: "schema", sql: `DESCRIBE ${table}`, verdict: "refuse", reason });
           return fail(`Refused: ${reason}`);
         }
-        // The table is allowlisted and the identifier is validated, so this SQL
-        // is ours rather than the model's — see runGated's policyOverride note.
+        // Allowlisted and validated: this SQL is ours, not the model's (see runGated's policyOverride note).
         const checked: Policy = { kind: "open", deny: [] };
         return runGated(name, `DESCRIBE ${quoteIdent(table)}`, "schema", options, checked);
       }
@@ -1040,11 +951,8 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
     description: "Manage MySQL connections — add, test, inspect, unlock prod",
     async handler(_args: string, ctx): Promise<void> {
       const c = ctx as unknown as CommandCtx;
-      // Capture the notifier so a defensive profile read reached from this
-      // human-facing flow (e.g. test-connection) can also warn.
       warnProfile = (message): void => c.ui.notify(message, "warning");
-      // No interactive UI (ssh, headless, RPC): show state, change nothing.
-      // Every mutation below needs a human at a dialog, which is the whole point.
+      // No interactive UI: show state, change nothing. Every mutation needs a human at a dialog.
       if (!c.hasUI) {
         notifyStatus(c);
         return;
@@ -1054,18 +962,11 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
   });
 
   // --- picker ---------------------------------------------------------------
-  //
-  // One command, a Convention-A board on Enter — the top level and each
-  // connection drill-in are anchored `SelectList`s mounted via
-  // `ctx.ui.custom({ overlay: false })`. The leaf flows that need a real modal —
-  // `addFlow`'s inputs and the unlock/remove `ctx.ui.confirm()` step-ups — stay
-  // native `ctx.ui.input`/`ctx.ui.confirm`; those are security chrome, not board
-  // rendering, and the model cannot answer them.
+  // Board on Enter; leaf flows needing a real modal (addFlow's inputs, the
+  // unlock/remove confirm step-ups) stay native ctx.ui.input/confirm.
 
-  /** Session cache for hasPassword: one OS-keyring round-trip per connection
-   * per session, not per board paint — the serial keychain reads were what made
-   * `/mysql` slow to open. Updated by the set/remove flows; a transient store
-   * failure is never cached. */
+  /** Session cache for hasPassword: one keyring round-trip per connection per
+   * session, not per board paint. A transient store failure is never cached. */
   const pwCache = new Map<string, boolean>();
 
   /** Is a password stored for this connection? Never throws — a broken store
@@ -1102,8 +1003,7 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
       const config = loadConfig(c);
       if (config === undefined) return;
       const entries = Object.entries(config.connections ?? {});
-      // Labels in parallel: each needs a keyring lookup, and running them
-      // serially made the board's first paint crawl on multi-connection setups.
+      // Labels in parallel: each needs a keyring lookup.
       const connections: { readonly value: string; readonly label: string }[] = await Promise.all(
         entries.map(async ([name, conn]) => ({
           value: name,
@@ -1242,11 +1142,8 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
     }
   }
 
-  /**
-   * Add wizard. Asks for the environment FIRST and composes the name as
-   * `<env>-<org>`, so the mandatory prefix is structural rather than something
-   * you can typo into a permanent refusal.
-   */
+  /** Add wizard. Asks for the environment first and composes the name as
+   * `<env>-<org>`, so the mandatory prefix can't be typo'd. */
   async function addFlow(c: CommandCtx, config: Config): Promise<void> {
     const envChoice = await c.ui.select("Add connection — environment?", [
       ENV_DEV,
@@ -1264,9 +1161,8 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
       return c.ui.notify(`'${name}' already exists. Remove it first to re-add.`, "error");
     }
 
-    // SSH tunnel (optional). A blank host means a direct connection. When a host
-    // is given, its auth is a key file OR a password; the password goes to the
-    // credential store (never to disk), like the MySQL password.
+    // SSH tunnel (optional). Blank host = direct connection; a given host needs a
+    // key file OR a password, the password going to the credential store, never disk.
     let ssh: Connection["ssh"];
     let sshPassword: string | undefined;
     const sshHostRaw = await c.ui.input(
@@ -1284,7 +1180,6 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
       if (sshKeyRaw === undefined) return c.ui.notify("Cancelled.", "info");
       const sshKeyFile = sshKeyRaw.trim();
       if (sshKeyFile === "") {
-        // Pi's input has no masked mode, so this is typed in the clear.
         const pw = await c.ui.input(`SSH password for ${name} (typed visibly)`, "");
         if (pw === undefined || pw === "")
           return c.ui.notify("Cancelled — SSH needs a key file or a password.", "info");
@@ -1316,14 +1211,11 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
     const password = await c.ui.input(`Password for ${name} (typed visibly)`, "");
     if (password === undefined || password === "") return c.ui.notify("Cancelled.", "info");
 
-    // Schema is OPTIONAL: blank means no default database — the connection is
-    // made schema-less (server-side discovery via op:'schema').
+    // Blank means no default database: schema-less, discovered via op:'schema'.
     const schemaRaw = await c.ui.input(`Schema/database for ${name} (blank = none)`, "");
     if (schemaRaw === undefined) return c.ui.notify("Cancelled.", "info");
     const schema = schemaRaw.trim();
 
-    // A dev/test connection pointing at a prod host would be refused at query
-    // time; say so now rather than after it is saved.
     if (env !== "prod" && hostLooksProd(host)) {
       const proceed = await c.ui.confirm(
         "Host looks like production",
@@ -1374,10 +1266,8 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
       await testFlow(c, name);
   }
 
-  /**
-   * The merge is previewed (pure) so the confirm shows exactly what will be
-   * added and skipped; only on confirm is the config written.
-   */
+  /** The merge is previewed (pure) so the confirm shows what will be added and
+   * skipped; only on confirm is the config written. */
   async function importFlow(c: CommandCtx, config: Config): Promise<void> {
     const source = await c.ui.select("Import connections from?", [IMPORT_XML, IMPORT_KV, CANCEL]);
     if (source === undefined || source === CANCEL) return;
@@ -1390,9 +1280,8 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
       );
       if (raw === undefined || raw.trim() === "") return c.ui.notify("Cancelled.", "info");
       const body = raw.trim();
-      // Accept the XML body pasted directly, not only a file path: a Workbench
-      // export carries the <?xml declaration or the connection struct marker, so
-      // a filesystem path can never be mistaken for one.
+      // A Workbench export carries the <?xml declaration or the struct marker,
+      // so a pasted body is never mistaken for a filesystem path.
       const looksXml =
         body.startsWith("<?xml") || body.includes('struct-name="db.mgmt.Connection"');
       let xml: string;
@@ -1402,8 +1291,6 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
         try {
           xml = readFileSync(expandTilde(body), "utf8");
         } catch (error) {
-          // A read failure is reported as such — never as "no connections",
-          // which means the file was read but held none.
           return c.ui.notify(
             `Could not read ${body}: ${error instanceof Error ? error.message : String(error)}`,
             "error",
@@ -1426,7 +1313,6 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
 
     if (imported.length === 0) return c.ui.notify("No connections found in that source.", "info");
 
-    // Preview the merge (pure, no write) so the confirm shows what will happen.
     const keyDir = config.keyDir === undefined ? undefined : expandTilde(config.keyDir);
     const exists = (path: string): boolean => {
       try {
@@ -1499,10 +1385,8 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
     c.ui.notify(parts.join(" "), pwFailures.length > 0 ? "warning" : "info");
   }
 
-  /**
-   * The cancel row's signal destroys the mysql2 connection (and SSH tunnel),
-   * so cancel kills the work immediately instead of waiting out a timeout.
-   */
+  /** The cancel row's signal destroys the mysql2 connection (and SSH tunnel),
+   * killing the work immediately instead of waiting out a timeout. */
   async function cancellableFlow<T>(
     c: CommandCtx,
     label: string,
@@ -1602,11 +1486,8 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
     c.ui.notify(`${name} — allowlist status:\n${lines.join("\n")}`, "info");
   }
 
-  /**
-   * Prod unlock. The confirm is the second gate: the model cannot answer a UI
-   * dialog, and it cannot reach this command at all (handlers run in
-   * AgentSession.prompt(), the human-input path).
-   */
+  /** Prod unlock. The confirm is the second gate: the model cannot answer a UI
+   * dialog and cannot reach this command at all. */
   async function unlockFlow(c: CommandCtx, config: Config, name: string): Promise<void> {
     const policy = policyFor(config, name, "prod");
     const count = policy.kind === "allowlist" ? policy.allow.length : 0;

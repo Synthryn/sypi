@@ -1,12 +1,8 @@
 /**
- * jardopi-toolresult: the tool_result rewrite seam. One hook runs a registry of
- * deterministic condensers over every result's text, and registers ZERO tools —
- * a tool schema costs tokens on every request, so recovery is a file path, not a
- * tool call. Anything lossy is hard truncation plus an actionable note: what was
- * dropped, how much survived, and where the rest is (a genuinely oversized
- * original spills to a file under jardopi state, never the user repo — L3).
- *
- * The condense pass is pure/deterministic, so a result always rewrites to the
+ * The tool_result rewrite seam. One hook runs a registry of deterministic
+ * condensers over every result's text, and registers ZERO tools: recovery is
+ * a file path, not a tool call. Anything lossy is hard truncation plus an
+ * actionable note. Pure/deterministic, so a result always rewrites to the
  * same text and never invalidates prompt caching. New condensers plug into
  * `DEFAULT_TRANSFORMS`, not this hook.
  */

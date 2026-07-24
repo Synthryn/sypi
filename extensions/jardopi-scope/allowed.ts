@@ -1,17 +1,11 @@
 /**
- * jardopi-scope/allowed — derive the "declared scope" for the session WITHOUT
- * importing jardopi-goal or jardopi-tasks (L1). Two sources, read by their
- * on-disk / session-entry shapes:
- *
- *   • the active goal  — the last `jardopi.goal` session entry (customType +
- *     `data.goal.{text,criteria}`), the same entry jardopi-goal persists.
- *   • the active tasks — task markdown files (ordna format) whose `status:` is
- *     doing-like, located via `.ordna/config.yaml` or a bare `tasks/` dir.
- *
- * From each, path-shaped tokens (anything with a `/`, incl. `dir/**` globs) are
- * lifted out of the free text and unioned into the allowed set. The set is
- * advisory: an empty set means "nothing declared" and the scope flag stays
- * silent, so a missing goal/board never produces false warnings.
+ * jardopi-scope/allowed — derive the session's "declared scope" from two
+ * sources read directly by their on-disk/session-entry shapes (no import of
+ * jardopi-goal/jardopi-tasks): the active goal (last `jardopi.goal` session
+ * entry) and doing-status task markdown files (ordna format). Path-shaped
+ * tokens (anything with a `/`, incl. `dir/**` globs) are lifted from the free
+ * text and unioned into the allowed set — advisory, so an empty set (nothing
+ * declared) keeps the scope flag silent.
  */
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";

@@ -1,8 +1,7 @@
 /**
  * The pure code-graph core: a dependency-free, heuristic TS/JS symbol +
- * reference index (NOT a full tree-sitter parse — see the README's v1 deviation;
- * needs no runtime deps or external binary, so it fits L1/L7). Everything here
- * is pure — source strings in, never touches the disk.
+ * reference index (not a full tree-sitter parse — see the README's v1
+ * deviation). Everything here is pure — source strings in, never touches disk.
  */
 
 export type SymbolKind =

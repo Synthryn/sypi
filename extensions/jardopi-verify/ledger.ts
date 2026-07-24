@@ -1,13 +1,8 @@
 /**
- * jardopi-verify/ledger: the deterministic session record the whole extension
- * reasons over. It answers three questions with no LLM:
- *
- *   • what was the last verification command, and did it pass?  (green-lie)
- *   • are there tree edits not yet re-verified green?           (done-gate)
- *   • which commands ran and which files changed?               (receipt)
- *
- * Only verification-shaped commands (test/build/typecheck/lint/check) enter the
- * ledger's command history, so the receipt stays proof-not-noise.
+ * The deterministic session record the extension reasons over: was the last
+ * verification command green, are there edits not yet re-verified, and which
+ * commands/files changed. Only verification-shaped commands enter the
+ * history, so the receipt stays proof-not-noise.
  */
 
 export type CommandKind = "test" | "build" | "typecheck" | "lint" | "check";
@@ -74,7 +69,7 @@ export class VerifyLedger {
   private lastGateExit: number | undefined;
   /** Kind of the most recent gate run, for the tripwire's equivalence check. */
   private lastGateKindValue: CommandKind | undefined;
-  /** Ordered record of every verification run (bash + gate), for T-388. */
+  /** Ordered record of every verification run (bash + gate). */
   private readonly runs: RunRecord[] = [];
   /** Monotonic clock over edits and runs. */
   private seq = 0;
@@ -146,9 +141,7 @@ export class VerifyLedger {
 
   /**
    * True when the agent's OWN most recent run of `kind` after the last edit
-   * exited 0 (T-388). The tripwire uses this to avoid a false accusation: if the
-   * agent verifiably re-ran the equivalent command green since editing, a later
-   * red from this extension's own gate run must not fire the tripwire. Only the
+   * exited 0. The tripwire uses this to avoid a false accusation: only the
    * agent's bash runs count; a more-recent agent red of the same kind re-arms it.
    */
   agentReRanGreenSinceEdit(kind: CommandKind): boolean {

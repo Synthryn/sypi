@@ -1,13 +1,9 @@
 /**
- * jardopi-slop/scan — the pure, injectable slop scanner.
- *
- * No fs, no host, no I/O: the caller reads files and passes text in, so tests
- * drive it with literal strings. Only
- * `engine:'regex'` and `engine:'heuristic'` rules run here — `engine:'agent'`
- * rules are model judgment and are returned to the agent as guidance elsewhere.
- *
- * Offset→line is done via a precomputed line-start index + binary search
- * (bisect), built once per file — never by recounting newlines per match.
+ * jardopi-slop/scan — the pure, injectable slop scanner. No fs, no host, no
+ * I/O — the caller passes text in. Only `engine:'regex'`/`'heuristic'` rules
+ * run here; `engine:'agent'` rules are returned as guidance elsewhere.
+ * Offset→line uses a precomputed line-start index + binary search, built once
+ * per file rather than recounting newlines per match.
  */
 import type { Rule } from "./rules.ts";
 

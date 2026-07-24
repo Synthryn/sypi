@@ -1,22 +1,16 @@
 /**
  * jardopi-atlassian: Jira + Confluence as ONE `atlassian` tool.
  *
- * The useful slice of the Atlassian MCP server as a direct Pi tool: ops call
- * the hosted MCP server over streamable-http (api.ts), no MCP
- * subprocess, no SDK, and no classic Cloud REST (the MCP-minted tokens are
- * audience-bound to the MCP resource and 401 against classic REST). Auth is
- * zero-config OAuth 2.1 via that same server (auth.ts): bare
- * `/atlassian` auto-detects: logged out it discovers the auth server,
- * dynamically registers an ephemeral client (RFC 7591, no manual app
- * registration), and runs the browser PKCE flow; logged in it shows status.
- * Read-only scopes by default; `/atlassian --write` is the step-up re-auth
- * that adds write scopes. The deprecated self-registered 3LO app (classic
- * REST transport) remains behind `"legacy3lo": true` in
- * `~/.pi/agent/jardopi/atlassian/config.json` during rollout. The tool is
- * gated: it registers only when OAuth tokens are present in jardopi state (and
- * the active profile doesn't set `atlassian: false`). The identity presented
- * to Atlassian is honest; L6 first-party impersonation applies to model
- * providers only.
+ * Ops call the hosted Atlassian MCP server over streamable-http (api.ts) —
+ * no MCP subprocess, no SDK, no classic Cloud REST (MCP-minted tokens are
+ * audience-bound and 401 against classic REST). Auth is zero-config OAuth 2.1
+ * (auth.ts): bare `/atlassian` auto-detects — logged out it discovers the
+ * auth server, dynamically registers an ephemeral client (RFC 7591), and runs
+ * the browser PKCE flow; logged in it shows status. Read-only by default;
+ * `/atlassian --write` steps up to write scopes. The deprecated
+ * self-registered 3LO app survives behind `"legacy3lo": true` in config
+ * during rollout. The tool registers only when OAuth tokens exist and the
+ * profile doesn't disable it.
  */
 import { Type, type Static } from "typebox";
 import { Check } from "typebox/value";

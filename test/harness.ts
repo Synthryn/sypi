@@ -1,10 +1,7 @@
 /**
  * jardopi test harness — a zero-token deterministic fake `pi` + `ctx` driver.
- *
- * Every extension's `test.ts` imports `createHarness()`, loads the extension
- * factory against the fake `pi`, then scripts events / tool calls and asserts
- * side effects. All filesystem state goes to a temp `PI_CODING_AGENT_DIR`,
- * never the real `~/.pi`.
+ * Extensions script events/tool calls against it and assert side effects; all
+ * filesystem state goes to a temp `PI_CODING_AGENT_DIR`, never real `~/.pi`.
  */
 import { execFile } from "node:child_process";
 import { mkdtempSync } from "node:fs";
@@ -137,13 +134,8 @@ export class Harness {
     return this.guardStale(this.buildCtx()) as unknown as ExtensionContext;
   }
 
-  /**
-   * Mark this harness's `pi` and `ctx` stale, as Pi does when the session is
-   * replaced (reload / switchSession / newSession / fork): any later property
-   * access on either throws the stale-guard message. Lets a test simulate a
-   * replacement landing mid-flight. A custom `message` simulates a NON-stale
-   * failure to assert it is not swallowed.
-   */
+  /** Marks pi/ctx stale (as Pi does post-replacement); later access throws. A custom
+   * message simulates a non-stale failure to assert it isn't swallowed. */
   invalidate(message: string = STALE_CTX_MESSAGE): void {
     this.staleMessage ??= message;
   }
@@ -158,7 +150,6 @@ export class Harness {
     });
   }
 
-  /** Load an extension factory (the module's default export). */
   async load(factory: (pi: ExtensionAPI) => void | Promise<void>): Promise<void> {
     await factory(this.pi);
   }
@@ -220,7 +211,6 @@ export class Harness {
     return current;
   }
 
-  /** Call a registered tool by name. */
   async callTool(name: string, params: unknown): Promise<ToolResultLike> {
     const tool = this.tools.get(name);
     if (tool === undefined) throw new Error(`harness: no tool registered named "${name}"`);
@@ -233,14 +223,12 @@ export class Harness {
     );
   }
 
-  /** Run a registered /command by name. */
   async runCommand(name: string, args = ""): Promise<void> {
     const command = this.commands.get(name);
     if (command === undefined) throw new Error(`harness: no command registered named "${name}"`);
     await command.handler(args, this.ctx);
   }
 
-  /** Fire a registered keyboard shortcut by its key id (e.g. "alt+a"). */
   async runShortcut(key: string): Promise<void> {
     const shortcut = this.shortcuts.get(key);
     if (shortcut === undefined) throw new Error(`harness: no shortcut registered for "${key}"`);
@@ -257,8 +245,7 @@ export class Harness {
   queueInput(value: string): void {
     this.inputQueue.push(value);
   }
-  /** Queue the result of the next `ctx.ui.custom(...)` call (a board's resolved
-   * value). Empty queue resolves `undefined`, matching an Esc/dismiss. */
+  /** Queues ctx.ui.custom's resolved value; empty queue resolves undefined (Esc/dismiss). */
   queueCustom(value: unknown): void {
     this.customQueue.push(value);
   }

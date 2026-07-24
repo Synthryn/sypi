@@ -7,10 +7,7 @@ import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 
 export { truncateToWidth, visibleWidth };
 
-/**
- * Clamp every line to at most `width` columns, appending an ellipsis where
- * cut. A `width` of zero or less is treated as one column.
- */
+/** Clamp every line to at most `width` columns (min 1), appending an ellipsis where cut. */
 export function clampLines(lines: readonly string[], width: number): string[] {
   const max = Math.max(1, width);
   return lines.map((line) => (visibleWidth(line) <= max ? line : truncateToWidth(line, max, "…")));

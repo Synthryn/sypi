@@ -49,12 +49,7 @@ export const MAX_TOOL_RESULT_CHARS = 8000;
  * toolresult is live, and only fires as a safety net when it is not.
  *
  * Live means installed alongside us AND enabled by the active profile's
- * extension gate — a path-and-name contract, never an import (L1 holds: delete
- * that directory or gate it off and the fallback below re-enables itself).
- * It replaces an older check for an `unfold` tool in `pi.getActiveTools()`:
- * toolresult now registers zero tools, and its truncation note only lands after
- * this hook has already run, so neither a tool name nor a per-result marker can
- * see it.
+ * extension gate — a path-and-name check, never an import.
  */
 export const TOOLRESULT_EXTENSION = "jardopi-toolresult";
 const TOOLRESULT_INDEX = fileURLToPath(
@@ -71,7 +66,7 @@ const COMPACT_INSTRUCTIONS =
 
 /** Fill percent at which the model gets ONE self-compact nudge (below the auto cut). */
 export const NUDGE_PERCENT = 85;
-/** The session-entry customType of the one-time self-compact nudge (L1 contract). */
+/** The session-entry customType of the one-time self-compact nudge. */
 export const NUDGE_TYPE = "jardopi.compaction.nudge";
 /**
  * The nudge body injected once into model context (never repeated per-N%).
@@ -85,7 +80,7 @@ const NUDGE_TEXT =
   "summarize-from-here so nothing in-flight is clipped. Ignore this if you're " +
   "mid-task; a hard backstop compacts automatically if it fills further.";
 
-/** Where the per-model rule engine reads its config (L3: `jardopi/compaction.json`). */
+/** Where the per-model rule engine reads its config: `jardopi/compaction.json`. */
 function rulesFilePath(): string {
   return join(stateDir("."), "compaction.json");
 }

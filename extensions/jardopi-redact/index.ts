@@ -149,7 +149,7 @@ function looksHighEntropy(token: string): boolean {
 
 /**
  * Session-scoped secret memory. Stores only a SHA-256 hash of each
- * redacted value — never plaintext, never persisted (L3-clean). A value redacted
+ * redacted value — never plaintext, never persisted. A value redacted
  * once (even by a context-dependent secret-key heuristic) is recognised and
  * re-redacted wherever it recurs later in the session, closing "redacted on line
  * 10, leaked on line 400". Masking is deterministic (`maskValue`), so a
@@ -214,7 +214,7 @@ function stringArray(value: unknown): string[] {
 
 /**
  * Load the optional allowlist from `~/.pi/agent/jardopi/redact-allowlist.json`
- * (global, never the repo — L3; read-only, never created). Absent or malformed
+ * (global, never the repo; read-only, never created). Absent or malformed
  * config yields an empty allowlist so redaction fails safe (nothing suppressed).
  */
 export function loadAllowlist(): Allowlist {

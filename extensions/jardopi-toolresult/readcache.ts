@@ -1,20 +1,9 @@
 /**
- * jardopi-toolresult/readcache: the re-read dedup transform.
- *
- * A model that re-`read`s a file it already read this session pays the full token
- * cost for content already in context. This transform keeps a session-scoped
- * ledger of `path → content-hash`; when a read's content hashes to what the same
- * path last returned, it collapses to a ~13-token "unchanged" stub. A file that
- * CHANGED hashes differently, so it misses the ledger and re-expands in full (the
- * ledger then records the new hash). The stub is NOT flagged lossy: the earlier
- * read is still in context and the file is still on disk at the named path, so
- * nothing here needs a truncation note or a spill file to stay recoverable.
- *
- * This is the ONE deliberately-stateful transform. It stays cache-safe because
- * each tool_result is condensed exactly once, when it arrives, then frozen into
- * history; the hook never re-condenses a past result, so the ledger's order
- * dependence can't retro-rewrite anything already cached. The ledger is in-memory
- * only (dies with the process = the session); it writes nothing to disk or repo.
+ * The re-read dedup transform. Keeps a session-scoped ledger of
+ * `path → content-hash`; a read whose content hashes to what the same path
+ * last returned collapses to a ~13-token "unchanged" stub, never flagged
+ * lossy (the earlier read is still in context, the file still on disk). The
+ * ONE deliberately-stateful transform; the ledger is in-memory only.
  */
 import { createHash } from "node:crypto";
 import type { Transform, TransformResult, TransformState } from "./registry.ts";

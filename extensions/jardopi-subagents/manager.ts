@@ -43,30 +43,25 @@ export interface AgentRecord {
   /** The child's cwd: a dedicated git worktree when `isolated`, else `repoRoot`. */
   worktree: string;
   /** True when `worktree` is a dedicated git worktree to merge/prune later.
-   *  Absent/false ⇒ the agent ran in place (worktree === repoRoot), so there is
-   *  nothing to merge or prune — the safe default for a record that didn't opt in. */
+   *  Absent/false ⇒ the agent ran in place — nothing to merge or prune. */
   isolated?: boolean;
   /** The task-board ticket this agent is bound to. A clean `op:merge`
-   *  auto-closes it; absent ⇒ nothing to close. Prefix-agnostic (T-/MEM-/J-…). */
+   *  auto-closes it; absent ⇒ nothing to close. */
   ticket?: string;
   status: AgentStatus;
   /** Rolling 3-5 word present-tense action ("Reading manager.ts"). */
   summary: string;
   startedAt: number;
-  /** Wall-clock ms of the child's most recent activity, refreshed each time it
-   *  emits a tail line or control message so a hung child stops looking fresh —
-   *  the statusline/widget reads it to distinguish "working" from "stalled".
-   *  Display-only freshness; never enters LLM context. Seeded at
-   *  spawn from `startedAt`. */
+  /** Wall-clock ms of the child's most recent activity, so the
+   *  statusline/widget can distinguish "working" from "stalled". Display-only. */
   lastBeatAt?: number;
-  /** Wall-clock ms when the child settled (done/failed); drives how long a
-   *  finished row lingers in the belowEditor widget before it quiets. */
+  /** Wall-clock ms when the child settled; drives how long a finished row
+   *  lingers in the belowEditor widget before it quiets. */
   finishedAt?: number;
   /** Rolling readable activity (recent tool calls / text) fed by the launcher. */
   tail?: string[];
-  /** Running count of tool calls the child has made (bulleted tail lines) — the
-   *  widget's live throughput signal next to elapsed. Display-only; counted
-   *  before the tail is capped so it stays accurate across the TAIL_MAX window. */
+  /** Running count of tool calls the child has made — the widget's live
+   *  throughput signal, counted before the tail is capped so it stays accurate. */
   toolCalls?: number;
   /** The child's captured final assistant text (bounded), set on finish. */
   result?: string;
@@ -147,10 +142,9 @@ export class AgentManager {
   private readonly records = new Map<string, AgentRecord>();
   private readonly handles = new Map<string, AgentHandle>();
   private readonly cancelled = new Set<string>();
-  /** Every run that settled this session, oldest-first — the recent-history log
-   *  the monitor reads. Entries are the SAME record objects held in `records`, so
-   *  a merge/prune that drops the live record leaves its finished snapshot here
-   *  (result + status intact), keeping finished runs visible after they're cleared. */
+  /** Every run that settled this session, oldest-first. Entries are the same
+   *  record objects held in `records`, so a merge/prune leaves the finished
+   *  snapshot here, visible after it's cleared from `records`. */
   private readonly historyLog: AgentRecord[] = [];
   /** Callbacks awaiting each id's settle (op:wait); fired once by `finish`. */
   private readonly settleWaiters = new Map<string, Array<(record: AgentRecord) => void>>();
@@ -170,13 +164,9 @@ export class AgentManager {
     return this.deps.token?.() ?? `wt${(this.wtCounter += 1)}`;
   }
 
-  /**
-   * Spawn a subagent, track it, launch it. `opts.worktree` selects
-   * isolation: when true, the child runs in a dedicated `agent-N-<token>` git
-   * worktree (parallel edits never collide, edits merge/prune later); the default
-   * runs the child **in place** in `repoRoot` — most agents don't need a worktree,
-   * so it's opt-in and the orchestrator decides.
-   */
+  /** Spawn a subagent, track it, launch it. `opts.worktree` selects isolation:
+   *  a dedicated `agent-N-<token>` git worktree, or the default in-place run
+   *  in `repoRoot`. */
   async spawn(
     def: AgentDef,
     task: string,
@@ -201,7 +191,6 @@ export class AgentManager {
       startedAt,
       lastBeatAt: startedAt,
       tail: [],
-      // Spread (not assign undefined) so exactOptionalPropertyTypes stays happy.
       ...(opts?.ticket !== undefined && opts.ticket !== "" ? { ticket: opts.ticket } : {}),
     };
     this.records.set(id, record);
@@ -227,24 +216,18 @@ export class AgentManager {
     record.status = status;
     record.finishedAt = this.deps.now();
     if (result !== undefined) {
-      // keep the child's final answer — op:status serves it verbatim,
-      // and the summary becomes its first line so list/widget rows show the
-      // outcome instead of a stale "starting".
       record.result = result;
-      // a valid handoff block gives a structured outcome; its summary
-      // becomes the row line, else fall back to the first line of freeform text.
+      // A valid handoff block gives a structured outcome; its summary becomes
+      // the row line, else fall back to the first line of freeform text.
       const handoff = parseHandoff(result);
       if (handoff !== undefined) record.handoff = handoff;
       const first = handoff !== undefined ? summaryLine(handoff.summary) : summaryLine(result);
       if (first !== "") record.summary = first;
     }
-    // Log the settled run for the session's recent-history view — the same
-    // object reference, so it outlives a later merge/prune that drops the live
-    // record. Guard against a double-settle logging it twice.
+    // Guard against a double-settle logging it twice.
     if (!this.historyLog.includes(record)) this.historyLog.push(record);
     this.handles.delete(id);
     this.emit();
-    // settle any op:wait waiters with the finished record (result now set).
     const waiters = this.settleWaiters.get(id);
     if (waiters !== undefined) {
       this.settleWaiters.delete(id);
@@ -272,19 +255,12 @@ export class AgentManager {
     this.handles.get(id)?.reply?.(message);
   }
 
-  /**
-   * Route a typed child→parent control message. A permission-request
-   * flips the pill via `markNeedsApproval`, escalates to the owner, replies the
-   * decision down the child's stdin, then resumes the agent to `running`. A
-   * general message goes to the message seam; `progress` also feeds the tail.
-   * Every unrouted path fails closed (deny / empty answer).
-   */
+  /** Route a typed child→parent control message: a permission-request flips
+   *  the pill, escalates to the owner, replies the decision, then resumes to
+   *  `running`. Every unrouted path fails closed (deny / empty answer). */
   private async handleControl(id: string, message: ChildControl): Promise<void> {
     const record = this.records.get(id);
     if (record === undefined) return;
-    // Any control envelope is the child speaking, so it's demonstrably alive —
-    // refresh its freshness stamp. progress also beats via appendTail
-    // below; a second stamp at the same `now()` is harmless.
     this.beat(record);
     if (message.type === PERM_REQUEST) {
       this.markNeedsApproval(id);
@@ -313,13 +289,9 @@ export class AgentManager {
     this.handles.get(id)?.cancel();
   }
 
-  /**
-   * Post an unsolicited parent→child note (op:send): dropped down the child's
-   * reply-dir channel as a `note-<seq>.json` file its drain consumes at the
-   * next turn boundary (or op:ask). Returns false — never throws — when the
-   * agent is unknown, already settled, or its handle has no reply pipe
-   * (fail closed: the caller reports non-delivery instead of pretending).
-   */
+  /** Post an unsolicited parent→child note (op:send) as a `note-<seq>.json`
+   *  file its drain consumes at the next turn boundary. Returns false when
+   *  the agent is unknown, settled, or has no reply pipe (fail closed). */
   post(id: string, text: string): boolean {
     const record = this.records.get(id);
     if (record === undefined) return false;
@@ -330,12 +302,9 @@ export class AgentManager {
     return true;
   }
 
-  /**
-   * Merge a finished isolated agent's edits into the working tree, then prune its
-   * worktree on success and drop the record. Running or in-place agents
-   * cannot be merged. On a merge conflict the worktree is KEPT so nothing is lost
-   * — the orchestrator resolves it (or `prune`s to discard).
-   */
+  /** Merge a finished isolated agent's edits, then prune its worktree on
+   *  success and drop the record. On conflict the worktree is kept so
+   *  nothing is lost. */
   async merge(id: string): Promise<MergeResult> {
     const record = this.records.get(id);
     if (record === undefined) return { ok: false, reason: "no such agent" };
@@ -349,8 +318,6 @@ export class AgentManager {
     await this.deps.pruneWorktree?.(record);
     this.records.delete(id);
     this.emit();
-    // Propagate the merge outcome as-is so a no-op (empty patch) stays visible
-    // to the orchestrator instead of masquerading as a real merge.
     return result;
   }
 
@@ -367,11 +334,8 @@ export class AgentManager {
     return { ok: true };
   }
 
-  /**
-   * On session end: kill every running child and prune every isolated
-   * worktree, so a session exit never orphans a child process or leaks a
-   * worktree. Best-effort — failures are swallowed.
-   */
+  /** On session end: kill every running child and prune every isolated
+   *  worktree. Best-effort — failures are swallowed. */
   async shutdown(): Promise<void> {
     for (const [id, handle] of this.handles) {
       this.cancelled.add(id);
@@ -388,18 +352,14 @@ export class AgentManager {
     );
   }
 
-  /** Refresh an agent's activity freshness: the child just emitted, so it
-   *  is demonstrably alive right now. Display-only — the stamp never enters LLM
-   *  context; a hung child simply stops advancing it. */
+  /** Refresh an agent's activity freshness stamp. Display-only; a hung
+   *  child simply stops advancing it. */
   private beat(record: AgentRecord): void {
     record.lastBeatAt = this.deps.now();
   }
 
-  /**
-   * Append readable activity lines to an agent's rolling tail (the drill-in's
-   * live view), capped at TAIL_MAX. Does NOT emit — the drill-in overlay polls,
-   * so this never churns the pill/widget on every tool call.
-   */
+  /** Append readable activity lines to an agent's rolling tail, capped at
+   *  TAIL_MAX. Does not emit — the drill-in overlay polls instead. */
   appendTail(id: string, lines: readonly string[]): void {
     if (lines.length === 0) return;
     const record = this.records.get(id);
@@ -415,8 +375,6 @@ export class AgentManager {
     if (record.tail.length > TAIL_MAX) {
       record.tail.splice(0, record.tail.length - TAIL_MAX);
     }
-    // the rolling summary tracks real activity — the newest tail line
-    // replaces the spawn-time "starting" (heuristicSummary stays the fork seam).
     const latest = record.tail[record.tail.length - 1];
     if (latest !== undefined) {
       const next = summaryLine(latest);
@@ -424,11 +382,9 @@ export class AgentManager {
     }
   }
 
-  /** Mark an agent as awaiting approval (flips the pill glyph to ). */
+  /** Mark an agent as awaiting approval. Status-only: the child keeps
+   *  running behind the ask, so its handle (the reply pipe) must survive. */
   markNeedsApproval(id: string): void {
-    // Status-only: the child keeps running behind the ask, so its
-    // handle — the reply pipe used to answer the ask — must survive; `finish`
-    // would delete it and strand the round-trip.
     this.setStatus(id, "needs-approval");
   }
 

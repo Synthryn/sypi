@@ -1,28 +1,14 @@
 /**
  * jardopi-sessions — session-lifecycle commands + auto-naming.
  *
- * `/history` lists this project's prior session files (most-recent first) on a
- * Convention-A board and resumes the chosen one via Pi's native session switch.
- * Named `/history` rather than `/sessions` to avoid a near-miss collision with
- * Pi's own singular `/session` command and session-lifecycle vocabulary.
- *
- * `/exit` is an exact alias for the built-in `/quit`, driving the identical
- * teardown via `ctx.shutdown()` (Pi's supported "graceful shutdown and exit"
- * action, wired to the same quit path).
- *
- * Auto-naming replaces Pi's unhideable native `/name` workflow: after the first
- * completed turn of a new, still-unnamed session, a fire-and-forget completion
- * on the cheapest reachable model (preferring subscription-OAuth providers, then
- * OpenRouter) derives a short title and sets it via `pi.setSessionName`. It runs
- * at most once per session, never renames a session the user already named, and
- * routes through Pi's own auth/headers (L6 — first-party identity, never
- * hand-rolled). If no cheap model is reachable it silently skips.
- *
- * Read-only: past sessions are Pi's JSONL transcript files on disk. The
- * read-only `ctx.sessionManager` has no `list()`, and Pi does not re-export its
- * session-dir/parse helpers, so this extension enumerates and parses the files
- * itself with node:fs — defensively: unreadable/corrupt files are skipped, never
- * thrown. Nothing is written to disk; state stays Pi-native.
+ * `/history` boards this project's prior session files (most-recent first)
+ * and resumes the chosen one via Pi's native session switch. `/exit` aliases
+ * the built-in `/quit`. Auto-naming replaces Pi's unhideable native `/name`:
+ * after the first turn of a new, unnamed session, a fire-and-forget
+ * completion on the cheapest reachable model derives a short title, at most
+ * once per session and never over a user-set name. Past sessions are read
+ * directly off Pi's JSONL transcript files (no native list API); unreadable
+ * or corrupt files are skipped, never thrown. Nothing is written to disk.
  */
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
@@ -431,13 +417,9 @@ export async function autoNameSession(
   const title = sanitizeSessionName(assistantText(response));
   if (title === "") return;
 
-  // Re-check the name now that the completion has resolved: the user may have
-  // named the session (e.g. native `/name`) while the model call was in flight.
-  // Only set our title if it is still unnamed — never clobber a name they set
-  // during that window. The session may also have been REPLACED in that window
-  // (reload/switch): the captured `pi` then throws Pi's stale guard on any
-  // call — bail silently, the title belongs to a session that no longer
-  // exists. Any other failure still propagates.
+  // Re-check: the user may have named the session while the call was in
+  // flight (don't clobber it), or replaced it entirely (pi.getSessionName
+  // then throws Pi's stale guard — bail silently; other failures propagate).
   let current: string | undefined;
   try {
     current = pi.getSessionName();

@@ -1,5 +1,5 @@
 /**
- * jardopi-report/board — the `/report` board (L10 boardOnEnterStandard).
+ * jardopi-report/board — the `/report` board.
  *
  * Mirrors the `jardopi-memory` board split: a pure row-builder plus a thin
  * `SelectList` wrapper that intercepts the action keys and delegates

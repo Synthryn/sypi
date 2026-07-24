@@ -1,14 +1,9 @@
 /**
- * System-prompt shaping for Claude Pro/Max OAuth requests (L6).
- *
- * OAuth requests must present as Claude Code: the identity block leads the
- * system prompt, paragraphs identifying Pi are dropped, and standalone
- * `Pi`/`pi` mentions are rewritten to `Claude Code`. The rewrite pattern is
- * selectable via `profile.anthropic.rewriteMode` (`aggressive` default;
- * `path-safe`/`technical-safe` spare technical tokens; `off` disables the
- * word rewrite; the identity block and paragraph filter always apply). The
- * JARDOPI_ANTHROPIC_REWRITE_MODE env var overrides the profile when set; an
- * invalid value from either source warns the user once and falls back.
+ * System-prompt shaping for Claude Pro/Max OAuth requests (L6): OAuth traffic
+ * must present as Claude Code, so the identity block leads, Pi-identifying
+ * paragraphs are dropped, and standalone `Pi`/`pi` mentions are rewritten per
+ * `profile.anthropic.rewriteMode` (env-overridable via
+ * JARDOPI_ANTHROPIC_REWRITE_MODE; an invalid value warns once and falls back).
  */
 
 import {
@@ -69,11 +64,7 @@ export interface ResolveRewriteModeOptions {
   block: unknown;
   /** Env-override source; defaults to `process.env`. */
   env?: NodeJS.ProcessEnv;
-  /**
-   * Warn sink for a rejected value (bad profile value or bad env override).
-   * Wire to `ctx.ui.notify(message, "warning")`. Omitted → no warning surfaces
-   * (e.g. the request path, which has no UI context).
-   */
+  /** Warn sink for a rejected value. Wire to `ctx.ui.notify(msg, "warning")`; omit where there's no UI (e.g. the request path). */
   onBadKey?: (message: string, key: string) => void;
 }
 

@@ -1,13 +1,9 @@
 /**
- * Task-format parity guard.
- *
- * jardopi-plan and jardopi-tasks both write task files in ordna's frontmatter
- * format, but L1 forbids one extension importing the other, so jardopi-plan
- * carries its own copy of the serializer + body template. They are byte-identical
- * today; this test fails the moment they drift, so a format change in one that
- * isn't mirrored in the other is caught at the gate instead of silently producing
- * files the other half can't parse. (The lighter alternative to lifting the whole
- * task-store write path into core.)
+ * Task-format parity guard: jardopi-plan and jardopi-tasks each write task
+ * files in ordna's frontmatter format but carry independent serializer and
+ * body-template copies. This test fails the moment they drift, catching a
+ * format change in one that isn't mirrored in the other at the gate instead
+ * of silently producing files the other half can't parse.
  */
 import { describe, expect, it } from "vitest";
 import { serializeTask as planSerialize } from "../extensions/jardopi-plan/taskstore.ts";

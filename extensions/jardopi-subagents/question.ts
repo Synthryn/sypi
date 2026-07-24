@@ -1,28 +1,14 @@
 /**
- * jardopi-subagents/question — the CHILD side of ambiguity escalation.
+ * jardopi-subagents/question — the CHILD side of ambiguity escalation
+ * (ask-never-assume): a subagent routes a clarifying question up to its
+ * parent instead of guessing. Up (child→parent) is a question line on the
+ * child's stdout; down (parent→child) is the answer dropped as a
+ * `<id>.json` file into the per-child reply dir — NOT stdin, since
+ * `pi --mode json -p` only builds the child's prompt after stdin EOF, so a
+ * reply pipe would hang the child at startup.
  *
- * The house rule is ask-never-assume: when a subagent hits a genuinely ambiguous
- * fork it must route a clarifying QUESTION up to its parent instead of guessing.
- * This is the child half of that round-trip, and it reuses the shipped child↔parent
- * channel verbatim — the SAME transport `jardopi-permissions` uses to escalate a
- * permission ask:
- *
- *   up  (child→parent): a `jardopi.msg` question line written to the child's
- *                       stdout, which the parent's `consumeChildStream` already
- *                       scans (`parseChildControl` → `onMessage` → `ctx.ui.input`).
- *   down (parent→child): the owner's answer dropped as a `<id>.json` file into
- *                       the per-child REPLY DIR (`JARDOPI_SUBAGENT_REPLY_DIR`) —
- *                       NOT stdin, because `pi --mode json -p` only builds the
- *                       child's prompt after stdin EOF, so a reply pipe would hang
- *                       the child at startup.
- *
- * SECURITY — fail closed: an unanswered question times out to `resolved:false`,
- * and an empty/cancelled answer is likewise treated as unresolved. The caller
- * then surfaces a clearly-marked "unresolved ambiguity" to the model rather than
- * a fabricated assumption. Never a hang, never a silent guess.
- *
- * The fs reader and both timers are injected so the round-trip + timeout test
- * without a real process, a real dir, or a real sleep.
+ * Fails closed: an unanswered or empty/cancelled question resolves
+ * `resolved:false`, never a fabricated answer.
  */
 import { existsSync, readdirSync, readFileSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
@@ -34,12 +20,8 @@ import {
   parseParentNote,
 } from "./channel.ts";
 
-/**
- * How long the child waits on an escalated question before failing closed. A
- * clarifying free-text question needs a human to read and answer it, so this is
- * more generous than a permission tap — but still bounded, so an unanswered ask
- * can never strand the child's tool loop forever.
- */
+/** How long the child waits on an escalated question before failing closed —
+ *  generous (a human must read and answer it), but still bounded. */
 export const ASK_TIMEOUT_MS = 300_000;
 
 /** How often the child re-checks the reply dir for its answer file. */
@@ -56,13 +38,9 @@ export interface QuestionChannel {
   /** Escalate a clarifying question up to the parent; resolves to the owner's
    *  answer, or `resolved:false` on timeout / empty answer (fail closed). */
   ask: (text: string) => Promise<AskResult>;
-  /**
-   * Consume any pending unsolicited parent→child notes (op:send) from the
-   * reply dir, oldest first. Only `note-*.json` files are touched — the ask
-   * flow's `<askId>.json` reply files are never consumed, so the two flows
-   * compose over the shared dir. A malformed note file is dropped, never
-   * delivered (fail closed). Optional so test fakes stay minimal.
-   */
+  /** Consume any pending unsolicited parent→child notes (op:send), oldest
+   *  first. Only `note-*.json` files are touched, so the ask flow's
+   *  `<askId>.json` replies compose over the same dir. Optional for test fakes. */
   drain?: () => string[];
 }
 
@@ -75,10 +53,8 @@ export interface QuestionChannelDeps {
   timeoutMs: number;
   /** Poll cadence; defaults to a small fixed interval. */
   pollMs?: number;
-  /**
-   * Read (and consume) this id's reply file, or `undefined` when it is absent.
-   * Injected for tests; production reads `<replyDir>/<id>.json` off disk.
-   */
+  /** Read (and consume) this id's reply file, or `undefined` when absent.
+   *  Injected for tests; production reads `<replyDir>/<id>.json` off disk. */
   readReply?: (id: string) => string | undefined;
   /** Schedule the one-shot deadline, returning its cancel fn. Injected for tests. */
   scheduleDeadline?: (cb: () => void, ms: number) => () => void;
@@ -113,11 +89,8 @@ function noteSeq(name: string): number {
   return Number.isFinite(seq) ? seq : Number.MAX_SAFE_INTEGER;
 }
 
-/**
- * Consume the pending `note-*.json` files in the reply dir, oldest first,
- * returning the valid notes' texts. Every touched file is removed — a
- * malformed one is dropped rather than delivered or rescanned forever.
- */
+/** Consume the pending `note-*.json` files in the reply dir, oldest first.
+ *  Every touched file is removed — a malformed one is dropped, not rescanned. */
 function makeDrainNotes(replyDir: string): () => string[] {
   return () => {
     let names: string[];
@@ -171,11 +144,9 @@ function makeReadReply(replyDir: string): (id: string) => string | undefined {
   };
 }
 
-/**
- * A per-child question channel over an injected reply dir. Each `ask` writes
- * a question line and polls for its answer; a malformed file is ignored, an
- * empty answer fails closed, and a deadline miss resolves `resolved:false`.
- */
+/** A per-child question channel over an injected reply dir. Each `ask` writes
+ *  a question line and polls for its answer, failing closed on an empty
+ *  answer or a deadline miss. */
 export function createQuestionChannel(deps: QuestionChannelDeps): QuestionChannel {
   const pollMs = deps.pollMs ?? DEFAULT_POLL_MS;
   const readReply = deps.readReply ?? makeReadReply(deps.replyDir);
@@ -223,11 +194,8 @@ export function createQuestionChannel(deps: QuestionChannelDeps): QuestionChanne
   };
 }
 
-/**
- * The live ask channel, present only inside a subagent child whose parent set
- * up a reply dir. Undefined in a normal session or headless run, so `op:ask`
- * fails closed instead of pretending to have a parent.
- */
+/** The live ask channel, present only inside a subagent child whose parent
+ *  set up a reply dir. Undefined otherwise, so `op:ask` fails closed. */
 export function autoQuestionChannel(
   env: NodeJS.ProcessEnv = process.env,
 ): QuestionChannel | undefined {

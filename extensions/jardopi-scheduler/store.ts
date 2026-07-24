@@ -1,18 +1,11 @@
 /**
  * jardopi-scheduler/store — schedule persistence and the single-runner lock.
  *
- * All state is global (a schedule fires into whichever live pi session holds the
- * runner lock, not a project) and lives under `~/.pi/agent/jardopi/scheduler/`
- * (L3): the schedule list in `schedules.json`, the runner lock in `runner.lock`.
- * Reads/writes go through core's crash-safe `readJsonState`/`updateJsonState`
- * (atomic temp+rename under an fs lock), so concurrent sessions editing the same
- * file never lose an update or read a torn file.
- *
- * Single-runner lock: only ONE pi instance fires schedules at a time. The lock
- * record carries the holder's pid and a heartbeat epoch; a candidate takes over
- * when the record is empty, its own, held by a dead pid, or its heartbeat is
- * older than {@link LOCK_TTL_MS} — so a crashed runner self-heals on the next
- * tick of any live session. `isAlive`/`pid`/`now` are injected for tests.
+ * All state is global under `~/.pi/agent/jardopi/scheduler/`: schedules in
+ * `schedules.json`, the runner lock in `runner.lock`, both through core's
+ * crash-safe atomic `readJsonState`/`updateJsonState`. The lock record carries
+ * the holder's pid and a heartbeat; a candidate takes over when it's empty,
+ * its own, held by a dead pid, or stale — so a crashed runner self-heals.
  */
 import { join } from "node:path";
 import { type Static, Type } from "typebox";

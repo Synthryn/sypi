@@ -1,20 +1,10 @@
 /**
- * jardopi-memory/embed — text → vector.
+ * jardopi-memory/embed — text -> vector.
  *
- * Two embedders behind one interface so the store logic never sees the model.
- * The runtime default is fastembed (bge-small-en-v1.5, 384-dim), loaded lazily
- * so extension startup pays nothing and an offline machine degrades to an
- * explicit error instead of a crash. Tests inject `hashEmbedder`, a pure,
- * network-free lexical embedder, deterministic, so paraphrases that share
- * keywords land near each other without downloading a model.
- *
- * An OPTIONAL, feature-detected local-embedder seam (`resolveEmbedder`) is
- * layered ABOVE the two embedders. It is off by default and adds a hard dep to
- * nothing: the local model is a peer the user opts into. When absent, oversized
- * for the RAM budget, or the wrong vector width, the seam falls back to the
- * existing fastembed path: never a crash, never a silent wrong-dimension write.
- * See `README.md` for the researched recommendation (which local model fits an
- * 8GB machine, and the RAM tradeoff).
+ * Default is fastembed (bge-small-en-v1.5, 384-dim), loaded lazily. Tests use
+ * `hashEmbedder`, a deterministic lexical embedder needing no model download.
+ * `resolveEmbedder` optionally layers in a user-opted-in local model, falling
+ * back to fastembed on any miss. See README.md for the local-model tradeoff.
  */
 import { freemem, totalmem } from "node:os";
 
@@ -113,62 +103,35 @@ export function createFastEmbedder(
 }
 
 // --- Optional local embedder --------------------------------------
-//
-// A GATED, feature-detected path that lets a user swap the network-dependent
-// fastembed download for a fully-local model, WITHOUT jardopi taking a new hard
-// dependency. The local model is a peer the user installs and points the seam at
-// via a tiny module that exports `createEmbedder(): Embedder`. Everything here is
-// off by default: with no peer configured, `resolveEmbedder()` returns the
-// existing fastembed embedder and this code runs zero extra work.
-//
-// Two gates protect the 8GB RAM ceiling before the model is ever loaded:
-//   1. RAM footprint: the model's estimated resident size must fit a
-//      conservative budget (see `localEmbedderFits`); if it would blow the
-//      ceiling, we fall back.
-//   2. Vector width: the local model must produce the SAME dimension as the
-//      store on disk (bge-small = 384). A mismatch would corrupt the sqlite-vec
-//      table, so a wrong-width model is rejected in favor of fallback.
-// Availability is feature-detected: the peer is dynamically imported inside a
-// try/catch, and its shape is validated before use. Any failure → fallback.
+// Feature-detected: the peer is dynamically imported, its shape validated, and
+// any failure falls back to fastembed. Two gates before loading: RAM footprint
+// (localEmbedderFits) and vector width matching the store's (bge-small = 384).
 
 /** Hard cap on a local model's estimated resident footprint, in bytes (512 MiB).
  * Small embedders (bge-small ONNX ~150-250 MiB) fit; a large 1B+ embedding model
  * is always rejected, protecting the 8GB target regardless of momentary free RAM. */
 export const LOCAL_EMBEDDER_MAX_FOOTPRINT_BYTES = 512 * 1024 * 1024;
 
-/** Free-RAM headroom multiple: require this many times the model footprint free
- * right now before loading. Conservative on purpose: falling back is always safe,
- * loading into a tight machine is not. */
+/** Free-RAM headroom multiple required before loading, on top of the footprint itself. */
 export const LOCAL_EMBEDDER_FREE_HEADROOM = 2;
 
-/** A live snapshot of system memory (bytes). Injectable so tests need no real RAM. */
+/** A snapshot of system memory (bytes). Injectable so tests need no real RAM. */
 export interface MemorySnapshot {
   total: number;
   free: number;
 }
 
-/** Reads real system memory via `node:os`. Overridden in tests. */
 export function systemMemory(): MemorySnapshot {
   return { total: totalmem(), free: freemem() };
 }
 
-/**
- * True only when `footprintBytes` is within the absolute cap AND enough free
- * memory remains to spare. Unknown footprint rejects rather than guesses.
- */
 export function localEmbedderFits(footprintBytes: number, mem: MemorySnapshot): boolean {
   if (!Number.isFinite(footprintBytes) || footprintBytes <= 0) return false;
   if (footprintBytes > LOCAL_EMBEDDER_MAX_FOOTPRINT_BYTES) return false;
   return mem.free >= footprintBytes * LOCAL_EMBEDDER_FREE_HEADROOM;
 }
 
-/**
- * The minimal shape an opt-in local-embedder peer must export: a `createEmbedder`
- * factory returning an {@link Embedder} (sync or async). This library-agnostic
- * seam keeps the scaffold from coupling to any one runtime (transformers.js,
- * node-llama-cpp, an Ollama HTTP shim, …), the user wraps their choice in a
- * module that satisfies this and points the seam at it.
- */
+/** The minimal shape an opt-in local-embedder peer module must export. */
 export interface LocalEmbedderModule {
   createEmbedder(): Embedder | Promise<Embedder>;
 }
@@ -191,7 +154,7 @@ function isEmbedder(value: unknown): value is Embedder {
   );
 }
 
-/** Configuration for the optional local embedder. Absent → fastembed is used. */
+/** Configuration for the optional local embedder. Absent -> fastembed is used. */
 export interface LocalEmbedderOptions {
   /** Loads the opt-in peer module (typically `() => import("<peer>")`). */
   load: () => Promise<unknown>;
@@ -203,10 +166,8 @@ export interface LocalEmbedderOptions {
   memory?: () => MemorySnapshot;
 }
 
-/**
- * Never throws: every failure mode (RAM gate tripped, peer absent or
- * malformed, wrong vector width) resolves to `undefined`, keeping fastembed.
- */
+/** Never throws: any failure (RAM gate, peer absent/malformed, wrong width)
+ * resolves to `undefined`, keeping fastembed. */
 export async function tryCreateLocalEmbedder(
   opts: LocalEmbedderOptions,
 ): Promise<Embedder | undefined> {
@@ -216,7 +177,6 @@ export async function tryCreateLocalEmbedder(
   try {
     mod = await opts.load();
   } catch {
-    // Peer not installed / failed to load: the expected absent-by-default path.
     return undefined;
   }
   if (!isLocalEmbedderModule(mod)) return undefined;
@@ -224,20 +184,13 @@ export async function tryCreateLocalEmbedder(
   try {
     embedder = await mod.createEmbedder();
   } catch {
-    // A peer that imports but can't build its model → fall back, don't crash.
     return undefined;
   }
   if (!isEmbedder(embedder)) return undefined;
-  // A wrong-width model can't drop into the existing store; reject it.
   if (embedder.dim !== opts.expectedDim) return undefined;
   return embedder;
 }
 
-/**
- * Pick the embedder the store will use. With no `opts` (the default), returns the
- * fastembed embedder unchanged, zero extra work. With `opts`, tries the gated
- * local path and falls back to fastembed on any miss.
- */
 export async function resolveEmbedder(opts?: LocalEmbedderOptions): Promise<Embedder> {
   if (opts !== undefined) {
     const local = await tryCreateLocalEmbedder(opts);
