@@ -280,7 +280,7 @@
     {
       "id": "crush",
       "label": "Crush (Charm)",
-      "verified": false,
+      "verified": true,
       "install": ["npm install -g @charmland/crush"],
       "providerFiles": ["crush.json"],
       "env": {
