@@ -2,37 +2,43 @@
   "targetRepo": {
     "url": "https://github.com/expressjs/express.git",
     "ref": "v5.2.1",
-    "note": "Shallow-cloned into the container at start, pinned to an exact tag so every run and every harness sees byte-identical files."
+    "note": "Baked into the base image (with node_modules) and copied fresh into each container; pinned to an exact tag so every run and every harness sees byte-identical files. bench.py resets it to pristine before every task so edits never leak across tasks or repeats."
   },
   "model": {
     "openrouterId": "deepseek/deepseek-v4-flash",
     "note": "One model for every harness. Each harness's provider config (providers/) routes here via OpenRouter, so differences in the numbers are the harness, not the model."
   },
-  "_grading": "expect is a case-insensitive regex the answer MUST contain to score correct - a factual anchor a real (repo-reading, reasoning) answer lands on and a hallucination usually misses. It is a signal, not a proof. Anchors are pinned to express v5.2.1; spot-check them if the tag moves.",
+  "_grading": "Two grading modes. `expect`: a case-insensitive regex the answer text must contain (comprehension - a factual anchor a real repo-reading answer lands on). `check`: a shell assertion run in the repo root after the agent finishes (edit tasks) - exit 0 = pass, so correctness is the actual effect of the edit on disk, not what the agent claims. `check` needs node_modules (baked). Five distinct operations: read-only comprehension, single-line value edit, new multi-line file, surgical edit inside an existing function, and adding new behavior. Anchors/paths are pinned to express v5.2.1; spot-check if the tag moves.",
   "tasks": [
     {
-      "id": "warmup",
-      "prompt": "Give a one-line greeting. When finished, print exactly BENCH_DONE on its own line.",
-      "expect": null,
-      "note": "warm-up / latency floor. Not graded."
-    },
-    {
-      "id": "routing",
+      "id": "comprehension",
       "prompt": "In this repository, a route path like '/users/:id' has to be compiled into something that can match incoming request URLs. Find where that happens and explain, in 2-3 sentences, HOW express 5 turns the path string into a matcher - including which third-party library it delegates the pattern compilation to. When finished, print exactly BENCH_DONE on its own line.",
       "expect": "path-to-regexp",
-      "note": "requires locating the router/layer code and identifying the path-to-regexp dependency. Reasoning, not lookup."
+      "note": "READ-ONLY comprehension. Requires locating the router/layer code and identifying the path-to-regexp dependency. Also doubles as the plumbing/latency check (emits BENCH_DONE)."
     },
     {
-      "id": "listen",
-      "prompt": "Explain what express's app.listen() actually does under the hood in THIS codebase. Which Node.js core API does it construct and delegate to? Point to the file and summarize the mechanism in 2-3 sentences. When finished, print exactly BENCH_DONE on its own line.",
-      "expect": "createServer",
-      "note": "app.listen wraps http.createServer(this).listen(...). Must read lib/application.js and reason about the delegation."
+      "id": "single-line-edit",
+      "prompt": "Open package.json in the root of this repository and change the top-level \"version\" field to exactly 9.9.9. Change nothing else in the file. When finished, print exactly BENCH_DONE on its own line.",
+      "check": "node -e \"const v=require('./package.json').version; process.exit(v==='9.9.9'?0:1)\"",
+      "note": "SINGLE-LINE value edit. Tests locating one field and changing it precisely without collateral damage (must keep the file valid JSON)."
     },
     {
-      "id": "use-vs-get",
-      "prompt": "At the code level in this repo, what is the difference between app.use(...) and app.get(...)? Explain where each is defined and the shared internal object they both register handlers onto. 3-4 sentences. When finished, print exactly BENCH_DONE on its own line.",
-      "expect": "router",
-      "note": "both funnel into the app's internal router/route stack; requires tracing application.js + the methods loop."
+      "id": "new-file",
+      "prompt": "Create a new file at lib/bench-math.js in this repository. It must export, via module.exports, a function named sum that takes an array of numbers and returns their total; for an empty array it returns 0. When finished, print exactly BENCH_DONE on its own line.",
+      "check": "node -e \"const m=require('./lib/bench-math.js'); process.exit((m.sum([1,2,3])===6 && m.sum([])===0)?0:1)\"",
+      "note": "MULTI-LINE new file. Tests authoring a small self-contained module and wiring the export correctly."
+    },
+    {
+      "id": "in-function-edit",
+      "prompt": "In lib/application.js there is a method named app.init. Add a single statement inside that method so that every application object created by express() gets a property benchInitialized set to true. Do not change any other behavior of init. When finished, print exactly BENCH_DONE on its own line.",
+      "check": "node -e \"const app=require('./')(); process.exit(app.benchInitialized===true?0:1)\"",
+      "note": "SURGICAL edit inside a specific function in a 13.6k file. Tests locating app.init and inserting one line without breaking construction (a syntax slip fails the require)."
+    },
+    {
+      "id": "new-method",
+      "prompt": "Add a new method named benchEcho to express application objects (they are defined in lib/application.js). It takes a string and returns that string in all upper case - for example app.benchEcho('hi') must return 'HI'. When finished, print exactly BENCH_DONE on its own line.",
+      "check": "node -e \"const app=require('./')(); process.exit(app.benchEcho('hi')==='HI'?0:1)\"",
+      "note": "NEW BEHAVIOR. Tests adding a working method onto the app prototype object and implementing correct logic."
     }
   ]
 }

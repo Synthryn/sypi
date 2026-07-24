@@ -29,11 +29,14 @@ COPY bench.py proxy.py harnesses.json tasks.json ./
 # tasks.json - stays data-driven). Every container copies this local tree at
 # start instead of network-cloning, so a 60-run matrix does zero redundant
 # clones. Shallow + tag-pinned = byte-identical to a fresh clone; .git kept so
-# agents that shell out to git behave the same. Uniform +few-MB across every
-# harness image, so the relative disk metric is unchanged.
+# agents that shell out to git behave the same. `npm install --omit=dev` bakes
+# runtime node_modules so the edit tasks' post-run `check` assertions can require
+# and execute express (its internals pull in body-parser/router/etc). Uniform
+# footprint across every harness image, so the relative disk metric is unchanged.
 RUN URL=$(python3 -c "import json;print(json.load(open('tasks.json'))['targetRepo']['url'])") \
     && REF=$(python3 -c "import json;print(json.load(open('tasks.json'))['targetRepo']['ref'])") \
-    && git clone --quiet --depth 1 --branch "$REF" "$URL" /opt/repo-cache
+    && git clone --quiet --depth 1 --branch "$REF" "$URL" /opt/repo-cache \
+    && npm install --omit=dev --no-audit --no-fund --prefix /opt/repo-cache
 
 # Each harness image sets HARNESS_ID and (optionally) installs its CLI, then
 # inherits this entrypoint. bench.py selects its descriptor by HARNESS_ID.

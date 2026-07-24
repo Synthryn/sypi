@@ -47,6 +47,7 @@ IDLE_WINDOW_S = 0.8  # must stay idle this long to count as "booted + waiting"
 TREE_CPU_THRESH = 0.35  # tree CPU rate (cores) above this = the app is doing boot work
 DOCTOR_OPEN_TIMEOUT_S = 25  # shorter cap for the preflight probe
 DOCTOR_TASK_TIMEOUT_S = 90
+GRADE_TIMEOUT_S = 30  # cap for a task's post-edit `check` assertion
 
 
 def on_cpu(wchan: str) -> bool:
@@ -101,6 +102,20 @@ def clone_repo(tasks: dict) -> Path:
         check=True,
     )
     return repo
+
+
+def reset_repo(repo: Path) -> None:
+    """Restore the repo to its pristine baked state. Called before every edit task
+    so one task's edits never leak into the next (or into a later repeat), keeping
+    each graded task independent. Copying the baked /opt/repo-cache (which includes
+    node_modules) is a fast local operation; if the cache is absent (network-clone
+    fallback path) the repo is left as-is."""
+    cache = Path("/opt/repo-cache")
+    if not cache.is_dir():
+        return
+    if repo.exists():
+        shutil.rmtree(repo)
+    shutil.copytree(cache, repo)
 
 
 def start_capture_proxy(env: dict):
@@ -520,6 +535,9 @@ def run_task(entry: dict, env: dict, cwd: Path, task: dict, repeat: int,
              timeout: float = TASK_TIMEOUT_S):
     argv = [expand(a).replace("{prompt}", task["prompt"]) for a in entry["headless"]]
     log(f"task {task['id']}: {entry['bin']} headless")
+    # Fresh repo per task: edit tasks mutate files, so reset to the pristine baked
+    # tree first - one task's edits must not contaminate the next task's grade.
+    reset_repo(cwd)
     usage_mark = usage_log_len()  # proxy usage captured before this task
     raw_lines: list = []
     line_ts: list = []
@@ -582,8 +600,24 @@ def run_task(entry: dict, env: dict, cwd: Path, task: dict, repeat: int,
     if u["outputTokens"] and first_token_ts and last_token_ts and last_token_ts > first_token_ts:
         tok_per_sec = round(u["outputTokens"] / (last_token_ts - first_token_ts), 1)
 
+    # Grade one of two ways. Comprehension tasks carry `expect`: a keyword that must
+    # appear in the answer text. Edit tasks carry `check`: a shell assertion run
+    # against the mutated repo (exit 0 = pass), so correctness is the actual effect
+    # of the edit, not what the agent claims. `check` is authoritative when present.
     correct = None
-    if task.get("expect"):
+    if task.get("check"):
+        try:
+            cr = subprocess.run(
+                task["check"], shell=True, cwd=str(cwd), timeout=GRADE_TIMEOUT_S,
+                capture_output=True, text=True,
+            )
+            correct = cr.returncode == 0
+            if not correct:
+                log(f"  check failed (rc={cr.returncode}): {cr.stderr.strip()[:200]}")
+        except (subprocess.TimeoutExpired, OSError) as e:
+            log(f"  check errored: {e}")
+            correct = False
+    elif task.get("expect"):
         correct = bool(re.search(task["expect"], "".join(raw_lines), re.IGNORECASE))
 
     # Persist raw stdout so token-field / ready-regex calibration is possible
