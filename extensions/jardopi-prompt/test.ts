@@ -103,9 +103,6 @@ describe("jardopi-prompt", () => {
     expect(second[0]).toBeUndefined();
   });
 
-  // Pi inlines the FIRST of AGENTS.md/CLAUDE.md per directory into the system
-  // prompt itself; injecting the same path again here would ship those bytes
-  // twice every session. The host names what it loaded in systemPromptOptions.
   it("skips rules files the host already inlined, keeps the ones it did not", async () => {
     writeFileSync(join(h.cwd, "AGENTS.md"), "agents rule");
     writeFileSync(join(h.cwd, "CLAUDE.md"), "claude rule");

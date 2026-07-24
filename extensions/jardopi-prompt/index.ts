@@ -151,12 +151,9 @@ function containsMarker(content: unknown): boolean {
 }
 
 /**
- * Context files the host already inlined into the system prompt, by absolute
- * path. Pi loads the FIRST of AGENTS.md/CLAUDE.md per directory on its own and
- * wraps it in `<project_context>`, so injecting the same path again as a user
- * message ships those bytes twice. `systemPromptOptions` is inspection-only —
- * mutating it does nothing — but reading it is exactly what it is documented
- * for, and it names what Pi loaded without re-deriving Pi's own walk.
+ * Context files Pi already inlined into the system prompt, by absolute path.
+ * Pi takes the FIRST of AGENTS.md/CLAUDE.md per directory, so re-injecting one
+ * as a user message would ship those bytes twice.
  */
 export function hostContextPaths(options: unknown): Set<string> {
   const files = (options as { contextFiles?: unknown } | undefined)?.contextFiles;
@@ -170,10 +167,8 @@ export function hostContextPaths(options: unknown): Set<string> {
 }
 
 export default function (pi: ExtensionAPI): void {
-  // Captured in before_agent_start, read by the context hook. That order holds:
-  // before_agent_start fires when the turn is submitted, the context hook is the
-  // agent's transformContext, run just before the provider request. Empty until
-  // the first turn, which only means the first injection dedups nothing.
+  // Written in before_agent_start, read in the context hook — that order holds,
+  // and the empty first turn just means the first injection dedups nothing.
   let hostLoaded = new Set<string>();
 
   pi.on("before_agent_start", async (event, ctx) => {
@@ -192,9 +187,8 @@ export default function (pi: ExtensionAPI): void {
   });
 
   pi.on("context", async (event, ctx) => {
-    // Anything Pi already inlined into the system prompt is dropped here — the
-    // host takes only ONE file per directory, so the rest (CLAUDE.md beside an
-    // AGENTS.md, GEMINI.md, .cursor/rules) still ride in through this hook.
+    // Pi took one file per directory; the rest (CLAUDE.md beside an AGENTS.md,
+    // GEMINI.md, .cursor/rules) still ride in through this hook.
     const files = collectRulesFiles(ctx.cwd).filter((file) => !hostLoaded.has(resolve(file)));
     if (files.length === 0) return undefined;
     const blocks: string[] = [];
