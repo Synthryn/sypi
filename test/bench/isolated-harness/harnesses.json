@@ -244,12 +244,13 @@
       },
       "bin": "qwen",
       "interactive": ["qwen"],
-      "headless": ["qwen", "-p", "{prompt}"],
+      "headless": ["qwen", "-p", "{prompt}", "--output-format", "json"],
       "stream": false,
+      "_usageNote": "qwen --output-format json emits a JSON blob; exact token field path TBD from the raw log. Provisional scrape of common token fields until confirmed.",
       "usage": {
         "mode": "regex",
-        "tokensRe": "([\\d,]+)\\s*tokens",
-        "costRe": "\\$([\\d.]+)"
+        "tokensRe": "\"(?:total_tokens|totalTokens|totalTokenCount|total_token_count)\"\\s*:\\s*(\\d+)",
+        "costRe": "\"(?:cost|total_cost|totalCost)\"\\s*:\\s*([\\d.eE-]+)"
       }
     },
     {

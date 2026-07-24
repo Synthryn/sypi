@@ -217,21 +217,22 @@ def time_open(entry: dict, env: dict, cwd: Path):
         dimensions=(40, 120), timeout=OPEN_TIMEOUT_S,
     )
     open_ms = rss = cpu = method = None
-    main_busy = tree_busy = False
-    last_main_on = last_tree_busy = t0
+    main_busy = tree_busy = seen_output = False
+    last_main_on = last_tree_busy = last_output = t0
     prev_tree = cpu_s(child.pid) or 0.0
     prev_t = t0
     try:
         while time.monotonic() - t0 < OPEN_TIMEOUT_S:
-            # Drain the pty so the child never blocks on a full buffer; bytes are
-            # ignored - CPU/wchan decide readiness, the same way for every harness.
+            # Drain the pty so the child never blocks on a full buffer.
             try:
-                child.read_nonblocking(size=4096, timeout=POLL_S)
+                got = child.read_nonblocking(size=4096, timeout=POLL_S)
             except pexpect.TIMEOUT:
-                pass
+                got = ""
             except pexpect.EOF:
                 break
             now = time.monotonic()
+            if got:
+                seen_output, last_output = True, now
             cur = cpu_s(child.pid)
             rate = max(0.0, (cur - prev_tree) / (now - prev_t)) if (cur is not None and now > prev_t) else 0.0
             if cur is not None:
@@ -246,6 +247,10 @@ def time_open(entry: dict, env: dict, cwd: Path):
                 open_ms, method = round((last_main_on - t0) * 1000), "main-idle"
             elif (not main_busy) and tree_busy and (now - last_tree_busy) >= IDLE_WINDOW_S:
                 open_ms, method = round((last_tree_busy - t0) * 1000), "tree-idle"
+            elif (not main_busy) and (not tree_busy) and seen_output and (now - last_output) >= IDLE_WINDOW_S:
+                # Last resort: a native binary too CPU-light to trip either signal
+                # (goose - main parks in futex, process-CPU ~0). Use output-settle.
+                open_ms, method = round((last_output - t0) * 1000), "output-settle"
             if open_ms is not None:
                 rss, cpu = rss_mb(child.pid), cpu_s(child.pid)
                 log(f"  ready ({method}) ~{open_ms}ms, cpu {cpu}s, rss {rss}MB")
@@ -280,8 +285,8 @@ def doctor_open(entry: dict, env: dict, cwd: Path) -> dict:
     prev_total = sum(p["cpu"] for p in tree_snapshot(child.pid)) or 0.0
     prev_t = t0
     open_ms = None
-    main_busy = tree_busy = False
-    last_main_on = last_tree_busy = t0
+    main_busy = tree_busy = seen_output = False
+    last_main_on = last_tree_busy = last_output = t0
     try:
         while time.monotonic() - t0 < DOCTOR_OPEN_TIMEOUT_S:
             try:
@@ -293,6 +298,7 @@ def doctor_open(entry: dict, env: dict, cwd: Path) -> dict:
             now = time.monotonic()
             if got:
                 buf += got
+                seen_output, last_output = True, now
             snap = tree_snapshot(child.pid)
             total = sum(p["cpu"] for p in snap)
             rate = max(0.0, (total - prev_total) / (now - prev_t)) if now > prev_t else 0.0
@@ -318,6 +324,8 @@ def doctor_open(entry: dict, env: dict, cwd: Path) -> dict:
                     open_ms = round((last_main_on - t0) * 1000)
                 elif (not main_busy) and tree_busy and (now - last_tree_busy) >= IDLE_WINDOW_S:
                     open_ms = round((last_tree_busy - t0) * 1000)
+                elif (not main_busy) and (not tree_busy) and seen_output and (now - last_output) >= IDLE_WINDOW_S:
+                    open_ms = round((last_output - t0) * 1000)
             # Stop ~2s after ready; else run the full window for diagnostics.
             if open_ms is not None and (now - t0) * 1000 > open_ms + 2000:
                 break
