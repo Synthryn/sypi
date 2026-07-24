@@ -134,9 +134,16 @@ def read_proxy_usage(since_line: int):
             u = json.loads(ln)
         except json.JSONDecodeError:
             continue
+        li = u.get("inputTokens") or 0
+        lo = u.get("outputTokens") or 0
+        # Skip a pure-zero usage line: a real completion always has >0 tokens, so a
+        # 0/0 capture is noise (e.g. an errored/validation call) that must never mask
+        # a harness's real usage or short-circuit the native fallback.
+        if li == 0 and lo == 0:
+            continue
         seen = True
-        tin += u.get("inputTokens") or 0
-        tout += u.get("outputTokens") or 0
+        tin += li
+        tout += lo
         tcache += u.get("cachedTokens") or 0
         if isinstance(u.get("cost"), (int, float)):
             cost += u["cost"]

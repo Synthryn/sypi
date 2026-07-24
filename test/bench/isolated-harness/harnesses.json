@@ -319,8 +319,8 @@
     {
       "id": "oh-my-pi",
       "label": "Oh-My-Pi (omp, Pi fork)",
-      "verified": false,
-      "_note": "PROVISIONAL: can1357/oh-my-pi, a Pi fork. `omp -p` headless; OpenRouter via ~/.omp/agent/models.yml (openai-completions) + config.yml. Schema + output format unverified.",
+      "verified": true,
+      "_note": "can1357/oh-my-pi, a Pi fork. VERIFIED live (omp 17.1.2, bun >=1.3.14 required): `omp -p --mode json` streams the same ndjson event shape as pi/jardopi - message_start/update/end + turn_end with message.usage {input,output,cacheRead,cacheWrite,cost.total}. Parsed natively like the pi-family (src=cli, exact) instead of via the proxy: omp's model call does not reliably tee through the proxy (doctor caught only a 0-token line), but its native turn_end reconciles exactly with what the proxy did capture. OpenRouter via ~/.omp/agent/models.yml (openai-completions) + config.yml; key rendered into models.yml at runtime.",
       "install": ["npm install -g bun", "bun install -g @oh-my-pi/pi-coding-agent"],
       "providerFiles": ["models.yml", "config.yml"],
       "renderFiles": ["/root/.omp/agent/models.yml"],
@@ -329,12 +329,30 @@
       },
       "bin": "omp",
       "interactive": ["omp"],
-      "headless": ["omp", "-p", "{prompt}"],
-      "stream": false,
+      "headless": ["omp", "-p", "--mode", "json", "{prompt}"],
+      "stream": true,
       "usage": {
-        "mode": "regex",
-        "tokensRe": "([\\d,]+)\\s*tokens",
-        "costRe": "\\$([\\d.]+)"
+        "mode": "ndjson",
+        "firstTokenMatch": "(thinking|text|content)_(start|delta)",
+        "event": "turn_end",
+        "tokenPaths": [
+          "message.usage.input",
+          "message.usage.output",
+          "message.usage.cacheRead",
+          "message.usage.cacheWrite"
+        ],
+        "inputTokenPaths": [
+          "message.usage.input",
+          "message.usage.cacheRead",
+          "message.usage.cacheWrite"
+        ],
+        "outputTokenPaths": [
+          "message.usage.output"
+        ],
+        "cachedTokenPaths": [
+          "message.usage.cacheRead"
+        ],
+        "costPath": "message.usage.cost.total"
       }
     },
     {
