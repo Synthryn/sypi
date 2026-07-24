@@ -529,6 +529,20 @@
       "properties": {},
       "additionalProperties": true,
       "description": "subagent tunables (jardopi-subagents)"
+    },
+    "survey": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "tokenCap": {
+          "type": "number"
+        }
+      }
+    },
+    "promptGuidelines": {
+      "type": "boolean"
     }
   },
   "$schema": "http://json-schema.org/draft-07/schema#",

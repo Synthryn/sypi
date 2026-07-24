@@ -231,6 +231,10 @@ export interface Profile {
   mysql?: { costBudgetRows?: number; connections?: string[] };
   /** Subagent per-role overrides (jardopi-subagents); roster defs stay in agents/*.md. */
   subagents?: Record<string, { model?: string; effort?: string }>;
+  /** Session-start repo survey (jardopi-survey); on by default, injection hard-capped. */
+  survey?: { enabled?: boolean; tokenCap?: number };
+  /** Minimal standing prompt guidelines appended by jardopi-prompt (default on). */
+  promptGuidelines?: boolean;
 }
 
 const GATE_SCHEMA = Type.Object({
@@ -535,6 +539,8 @@ export const PROFILE_DOC_SCHEMA = Type.Object(
     openrouter: docFuture("OpenRouter tunables (jardopi-openrouter)"),
     mysql: docFuture("MySQL tunables (jardopi-mysql)"),
     subagents: docFuture("subagent tunables (jardopi-subagents)"),
+    survey: Type.Optional(Type.Object({ enabled: docBool(), tokenCap: docNum() })),
+    promptGuidelines: docBool(),
   },
   {
     $schema: "http://json-schema.org/draft-07/schema#",
