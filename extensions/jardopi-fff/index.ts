@@ -174,6 +174,16 @@ export const DEFAULT_IGNORE_DIRS: ReadonlySet<string> = new Set([
   "dist",
   "build",
   ".pi",
+  // build output
+  "target",
+  ".build",
+  "DerivedData",
+  // vendored deps
+  "Pods",
+  "vendor",
+  "Carthage",
+  // other build caches (already dotdirs, listed for documentation clarity)
+  ".gradle",
 ]);
 
 const DEFAULT_MAX_FILES = 20000;
@@ -276,7 +286,8 @@ export default function (pi: ExtensionAPI): void {
     description:
       "Fuzzy file finder. Give a loose `query` (e.g. 'usrctl') and get back ranked " +
       "repo-relative paths, best match first. Native filesystem walk — skips .git, " +
-      "node_modules, dist, build, .pi and dotdirs. Optional `limit` and `root`.",
+      "node_modules, build output (dist/build/target), vendored deps " +
+      "(Pods/vendor/Carthage) and dotdirs. Optional `limit` and `root`.",
     parameters,
     async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
       const root =
