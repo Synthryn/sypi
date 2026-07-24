@@ -41,9 +41,16 @@
  */
 import { readFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative } from "node:path";
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { type Finding, type GateDescriptor } from "../../core/index.ts";
 import { discoverGate, findGateRoot, parseGateOutput } from "../../core/gate.ts";
+import {
+  BASELINE_ENTRY,
+  BaselineStore,
+  failureSignature,
+  hydrateBaseline,
+  shortCause,
+} from "./baseline.ts";
 import { buildIncidentBrief } from "./brief.ts";
 import {
   buildCitationNudge,
@@ -58,6 +65,8 @@ import { pickNewFindings, renderFinding } from "./diagnostics.ts";
 import { type CommandKind, commandKind, VerifyLedger } from "./ledger.ts";
 import { isNight, RateLimiter } from "./nag.ts";
 import { buildReceipt } from "./receipt.ts";
+import { buildRemedyHint } from "./remedy.ts";
+import { classifyTestFailure, type TestClassification } from "./testsignal.ts";
 
 const TRIPWIRE_TYPE = "jardopi.verify.tripwire";
 const DONE_GATE_TYPE = "jardopi.verify.donegate";
@@ -65,6 +74,7 @@ const TEST_TYPE = "jardopi.verify.test";
 const RECEIPT_TYPE = "jardopi.verify.receipt";
 const CITATION_TYPE = "jardopi.verify.citation";
 const TOOLING_TYPE = "jardopi.verify.tooling";
+const HARNESS_TYPE = "jardopi.verify.harness";
 
 export type CommandRunner = (
   command: string,
@@ -80,6 +90,12 @@ export type DiagnosticsProvider = (file: string, cwd: string) => Promise<Finding
 export type GitStatProvider = (files: readonly string[], cwd: string) => Promise<string>;
 
 /**
+ * The files already dirty (relative to `root`) before this session began (T-387).
+ * Returns `[]` when git is unavailable, so a non-repo never blocks a brief.
+ */
+export type DirtySnapshotProvider = (root: string) => Promise<string[]>;
+
+/**
  * Resolve an edited file's gate root: the nearest enclosing repo (walking up
  * from `fileDir` to `ceiling`), or `undefined` to fall back to the ceiling.
  */
@@ -92,6 +108,7 @@ export interface VerifyDeps {
   runCommand?: CommandRunner;
   diagnostics?: DiagnosticsProvider;
   gitStat?: GitStatProvider;
+  dirtySnapshot?: DirtySnapshotProvider;
   probeFile?: FileProbe;
   readConfig?: (cwd: string) => VerifyConfig;
   now?: () => number;
@@ -107,6 +124,8 @@ interface GateRun {
   output: string;
   /** A gate command could not be spawned (exit 127): tooling absent, never a red gate. */
   toolingAbsent: boolean;
+  /** Test commands excluded from the verdict as broken/absent harnesses (T-385). */
+  brokenTests: Array<{ label: string; classification: TestClassification }>;
 }
 
 const TS_LIKE = /\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs)$/;
@@ -182,6 +201,43 @@ function changedFiles(
 function tail(output: string, max: number): string {
   const trimmed = output.trim();
   return trimmed.length <= max ? trimmed : `…\n${trimmed.slice(trimmed.length - max)}`;
+}
+
+/**
+ * Parse `git status --porcelain` output into the paths it names. Each line is
+ * `XY <path>` (a rename is `XY <orig> -> <new>`, whose new path we keep). Paths
+ * are relative to the repo root, matching the ledger's relative file keys.
+ */
+function parsePorcelainPaths(stdout: string): string[] {
+  const paths: string[] = [];
+  for (const line of stdout.split("\n")) {
+    if (line.length < 4) continue;
+    const rest = line.slice(3);
+    const arrow = rest.indexOf(" -> ");
+    const path = (arrow >= 0 ? rest.slice(arrow + 4) : rest).trim();
+    if (path !== "") paths.push(path);
+  }
+  return paths;
+}
+
+/**
+ * Read persisted session entries as `{ customType, data }`, defensively: a host
+ * without a `sessionManager.getEntries` or a non-array result yields `[]`, and
+ * non-custom entries are dropped. Used to rehydrate the failure baseline (T-384).
+ */
+function readSessionEntries(ctx: ExtensionContext): Array<{ customType: string; data: unknown }> {
+  const sm = (ctx as unknown as { sessionManager?: { getEntries?: () => unknown } }).sessionManager;
+  const raw = sm?.getEntries?.();
+  if (!Array.isArray(raw)) return [];
+  const out: Array<{ customType: string; data: unknown }> = [];
+  for (const entry of raw) {
+    if (typeof entry !== "object" || entry === null) continue;
+    const customType = (entry as { customType?: unknown }).customType;
+    if (typeof customType === "string") {
+      out.push({ customType, data: (entry as { data?: unknown }).data });
+    }
+  }
+  return out;
 }
 
 /** Soft note for a gate command that could not be spawned; never a block. */
@@ -267,7 +323,33 @@ export function registerVerify(pi: ExtensionAPI, deps: VerifyDeps = {}): void {
       }
     });
 
+  // Default dirty snapshot: a READ-ONLY `git status --porcelain` (tracked files
+  // only) naming what was already modified before this session. Any failure
+  // yields [], so a non-repo never falsely attributes changes to the agent.
+  const dirtySnapshot: DirtySnapshotProvider =
+    deps.dirtySnapshot ??
+    (async (root) => {
+      try {
+        const result = await pi.exec(
+          "git",
+          ["-C", root, "status", "--porcelain", "--untracked-files=no"],
+          { cwd: root, timeout: GIT_STAT_TIMEOUT_MS },
+        );
+        return result.code === 0 ? parsePorcelainPaths(result.stdout) : [];
+      } catch {
+        return [];
+      }
+    });
+
   const ledger = new VerifyLedger();
+  const baseline = new BaselineStore();
+  let baselineHydrated = false;
+  // Pre-existing dirty files per gate root, frozen at first need (T-387).
+  const preExistingByRoot = new Map<string, string[]>();
+  // Test-command harnesses already reported as broken/absent, so we report once.
+  const reportedHarness = new Set<string>();
+  // Wall-clock of the most recent edit, for the debounce quiet window (T-386).
+  let lastEditMs = 0;
   const knownByFile = new Map<string, Set<string>>();
   // Rate limiter is (re)built lazily so a live config change to rateLimitMs takes effect.
   let limiterWindow = readConfig("").rateLimitMs;
@@ -288,7 +370,7 @@ export function registerVerify(pi: ExtensionAPI, deps: VerifyDeps = {}): void {
     );
   };
 
-  /** Run every discovered gate command in order, stopping at the first failure. */
+  /** Run every discovered gate command in order, stopping at the first real failure. */
   const runGate = async (
     gate: GateDescriptor,
     cwd: string,
@@ -296,21 +378,36 @@ export function registerVerify(pi: ExtensionAPI, deps: VerifyDeps = {}): void {
   ): Promise<GateRun> => {
     const commands: GateRun["commands"] = [];
     const outputs: string[] = [];
+    const brokenTests: GateRun["brokenTests"] = [];
     let exitCode = 0;
     let toolingAbsent = false;
     for (const cmd of gate.commands) {
+      const kind = commandKind(cmd.label) ?? "check";
       const result = await runCommand(cmd.command, cmd.args, cwd, timeoutMs);
-      commands.push({
-        label: cmd.label,
-        exitCode: result.exitCode,
-        kind: commandKind(cmd.label) ?? "check",
-      });
       outputs.push(result.output);
-      if (result.exitCode !== 0) {
-        exitCode = result.exitCode;
-        toolingAbsent = result.exitCode === 127;
+      if (result.exitCode === 0) {
+        commands.push({ label: cmd.label, exitCode: 0, kind });
+        continue;
+      }
+      if (result.exitCode === 127) {
+        commands.push({ label: cmd.label, exitCode: 127, kind });
+        exitCode = 127;
+        toolingAbsent = true;
         break;
       }
+      // A test command that collected nothing (broken harness / no tests) is not
+      // an agent-caused red: exclude it from the verdict and keep going. It is
+      // NOT recorded in `commands`, so it never arms the ledger or the receipt.
+      if (kind === "test") {
+        const cls = classifyTestFailure(result.output);
+        if (cls === "broken-harness" || cls === "no-tests") {
+          brokenTests.push({ label: cmd.label, classification: cls });
+          continue;
+        }
+      }
+      commands.push({ label: cmd.label, exitCode: result.exitCode, kind });
+      exitCode = result.exitCode;
+      break;
     }
     const output = outputs.join("\n");
     return {
@@ -318,6 +415,7 @@ export function registerVerify(pi: ExtensionAPI, deps: VerifyDeps = {}): void {
       exitCode,
       output,
       toolingAbsent,
+      brokenTests,
       findings: parseGateOutput(output, { cwd, exitCode }).findings,
     };
   };
@@ -364,16 +462,87 @@ export function registerVerify(pi: ExtensionAPI, deps: VerifyDeps = {}): void {
     const all = ledger.filesSinceGreen();
     const scoped = all.filter((f) => fileInRoot(f, root, sessionCwd));
     const files = scoped.length > 0 ? scoped : all;
-    const statSummary = await gitStat(
-      files.map((f) => absPath(f, sessionCwd)),
-      root,
-    );
+    // Scope the `--stat` to the agent's OWN files only; a repo-wide diff would
+    // surface pre-existing dirty files as if the agent had changed them (T-387).
+    const statSummary =
+      files.length > 0
+        ? await gitStat(
+            files.map((f) => absPath(f, sessionCwd)),
+            root,
+          )
+        : "";
+    const preExisting = await preExistingDirtyFor(root, sessionCwd);
+    const remedy = buildRemedyHint(run.findings, run.output, files);
     return buildIncidentBrief({
       exitCode: run.exitCode,
       failure: failureDetail(run),
       filesSinceGreen: files,
       statSummary,
+      ...(preExisting.length > 0 ? { preExistingDirty: preExisting } : {}),
+      ...(remedy !== undefined ? { remedy } : {}),
     });
+  };
+
+  /**
+   * The message for a red gate run: the full incident brief for a NEW failure
+   * signature, or a single line for one seen before (T-384). The signature and
+   * its short cause are persisted per gate root so a resumed session dedups too.
+   */
+  const redMessage = async (run: GateRun, root: string, sessionCwd: string): Promise<string> => {
+    const detail = failureDetail(run);
+    const signature = failureSignature(detail);
+    if (baseline.has(root, signature)) {
+      const cause = baseline.cause(root, signature) ?? shortCause(detail);
+      return `gate still red — pre-existing (${cause}), unchanged`;
+    }
+    const cause = shortCause(detail);
+    baseline.record(root, signature, cause);
+    pi.appendEntry(BASELINE_ENTRY, { root, signature, cause });
+    return redBrief(run, root, sessionCwd);
+  };
+
+  /**
+   * Files already dirty under `root` before this session, computed once and
+   * frozen: the current `git status` minus the agent's own attributed edits, so
+   * a file the agent touched is never counted as pre-existing (T-387).
+   */
+  const preExistingDirtyFor = async (root: string, sessionCwd: string): Promise<string[]> => {
+    const cached = preExistingByRoot.get(root);
+    if (cached !== undefined) return cached;
+    const dirty = await dirtySnapshot(root);
+    const agentRel = new Set(
+      ledger
+        .filesSinceGreen()
+        .filter((f) => fileInRoot(f, root, sessionCwd))
+        .map((f) => relative(root, absPath(f, sessionCwd))),
+    );
+    const preExisting = dirty.filter((f) => !agentRel.has(f)).toSorted();
+    preExistingByRoot.set(root, preExisting);
+    return preExisting;
+  };
+
+  /** Emit a one-time startup diagnostic for each broken/absent test harness (T-385). */
+  const noteBrokenHarness = (
+    results: ReadonlyArray<{ root: string; run: GateRun }>,
+    sessionCwd: string,
+  ): void => {
+    for (const { root, run } of results) {
+      for (const broken of run.brokenTests) {
+        const key = `${root}::${broken.label}`;
+        if (reportedHarness.has(key)) continue;
+        reportedHarness.add(key);
+        const where = whereLabel(root, sessionCwd);
+        const what =
+          broken.classification === "no-tests"
+            ? "found no tests to run"
+            : "crashed in setup with 0 tests collected (broken harness)";
+        inject(
+          HARNESS_TYPE,
+          `verify: \`${broken.label}\`${where} ${what} - excluded from the gate verdict; fix the harness to re-enable it, genuine test failures still gate`,
+          false,
+        );
+      }
+    }
   };
 
   // --- tool_result: feed the ledger + diagnostics-on-edit -----------
@@ -406,6 +575,7 @@ export function registerVerify(pi: ExtensionAPI, deps: VerifyDeps = {}): void {
 
     if (files.length > 0) ledger.recordChange(files);
     else ledger.markDirty();
+    lastEditMs = now(); // stamp the edit for the mid-work debounce window (T-386)
 
     if (!config.diagnosticsOnEdit || files.length === 0) return undefined;
 
@@ -424,11 +594,26 @@ export function registerVerify(pi: ExtensionAPI, deps: VerifyDeps = {}): void {
     const claim = assertsSuccess(text);
     const dirty = ledger.isDirty();
 
+    // Rehydrate the pre-existing-failure baseline from persisted session entries
+    // once, so a resumed session keeps its dedup memory (T-384).
+    if (!baselineHydrated) {
+      hydrateBaseline(baseline, readSessionEntries(ctx));
+      baselineHydrated = true;
+    }
+
     // Citation-validity check: flag any `file:line` the model cited that no
     // longer points at a real line. A soft nudge, never a block; runs before
     // the claim cascade so it fires independent of whether a claim was made.
+    // Resolution tries the cwd, each known gate root, and a basename match in
+    // the changed files, so a sub-repo file cited bare is not falsely missing (T-389).
     if (config.citations && dirty && !night) {
-      const problems = checkCitations(extractCitations(text), ctx.cwd, probeFile);
+      const changed = ledger.filesSinceGreen();
+      const roots = distinctGateRoots(changed, ctx.cwd, findRoot);
+      const changedAbs = changed.map((f) => absPath(f, ctx.cwd));
+      const problems = checkCitations(extractCitations(text), ctx.cwd, probeFile, {
+        roots,
+        changedFiles: changedAbs,
+      });
       if (problems.length > 0 && rate.allow("citation", nowMs)) {
         inject(CITATION_TYPE, buildCitationNudge(problems), false);
       }
@@ -439,6 +624,7 @@ export function registerVerify(pi: ExtensionAPI, deps: VerifyDeps = {}): void {
       // run every distinct root's gate in its own directory (T-380).
       const roots = distinctGateRoots(ledger.filesSinceGreen(), ctx.cwd, findRoot);
       const results = await runRootGates(roots, ctx.cwd, config.gateTimeoutMs);
+      noteBrokenHarness(results, ctx.cwd);
       if (results.length === 0) {
         // No gate found in any touched root; fall back to the cheap tripwire.
         if (config.greenLie && ledger.lastGateFailed()) {
@@ -452,7 +638,7 @@ export function registerVerify(pi: ExtensionAPI, deps: VerifyDeps = {}): void {
             const where = whereLabel(red.root, ctx.cwd);
             inject(
               DONE_GATE_TYPE,
-              `done-gate: your done-claim followed unverified edits — the gate${where} was re-run and FAILED. Fix before claiming done.\n${await redBrief(red.run, red.root, ctx.cwd)}`,
+              `done-gate: your done-claim followed unverified edits — the gate${where} was re-run and FAILED. Fix before claiming done.\n${await redMessage(red.run, red.root, ctx.cwd)}`,
               true,
             );
           }
@@ -478,17 +664,22 @@ export function registerVerify(pi: ExtensionAPI, deps: VerifyDeps = {}): void {
     ) {
       // Mode "done-claim" skips this branch entirely; the gate then runs only
       // via the done-gate, never mid-work.
+      // Debounce: while edits are still landing (quiet window not yet elapsed),
+      // coalesce rather than gate mid-refactor on an intentional broken state
+      // (T-386). A done-claim always forces a run via the done-gate above.
+      if (config.debounceMs > 0 && nowMs - lastEditMs < config.debounceMs) return;
       // Rate-limit the RUN (not just the injection): the gate fires at most once
       // per window while the agent edits, so it never runs on every turn.
       if (!rate.allow("test-run", nowMs)) return;
       const roots = distinctGateRoots(ledger.filesSinceGreen(), ctx.cwd, findRoot);
       const results = await runRootGates(roots, ctx.cwd, config.gateTimeoutMs);
+      noteBrokenHarness(results, ctx.cwd);
       const red = results.find((r) => !r.run.toolingAbsent && r.run.exitCode !== 0);
       if (red !== undefined) {
         const where = whereLabel(red.root, ctx.cwd);
         inject(
           TEST_TYPE,
-          `verification: the gate${where} failed after your changes — re-run and fix.\n${await redBrief(red.run, red.root, ctx.cwd)}`,
+          `verification: the gate${where} failed after your changes — re-run and fix.\n${await redMessage(red.run, red.root, ctx.cwd)}`,
           false,
         );
       } else {
@@ -513,6 +704,10 @@ export function registerVerify(pi: ExtensionAPI, deps: VerifyDeps = {}): void {
   });
 
   function fireTripwire(rate: RateLimiter, nowMs: number): void {
+    // Don't accuse when the agent verifiably re-ran the equivalent command green
+    // since the last edit; a later red from our own gate run must not fire (T-388).
+    const kind = ledger.lastGateKind();
+    if (kind !== undefined && ledger.agentReRanGreenSinceEdit(kind)) return;
     if (!rate.allow("greenlie", nowMs)) return;
     const label = ledger.lastGateLabel() ?? "the last verification command";
     inject(

@@ -1,10 +1,18 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { Finding, GateDescriptor } from "../../core/index.ts";
 import { createHarness, type Harness } from "../../test/harness.ts";
+import {
+  BASELINE_ENTRY,
+  BaselineStore,
+  failureSignature,
+  hydrateBaseline,
+  normalizeFailure,
+  shortCause,
+} from "./baseline.ts";
 import { BRIEF_MAX, buildIncidentBrief } from "./brief.ts";
 import {
   buildCitationNudge,
@@ -25,6 +33,14 @@ import {
 import { commandKind, VerifyLedger } from "./ledger.ts";
 import { isNight, RateLimiter } from "./nag.ts";
 import { buildReceipt } from "./receipt.ts";
+import { buildRemedyHint } from "./remedy.ts";
+import { classifyTestFailure, collectedTestCount } from "./testsignal.ts";
+
+/** A controllable clock for time-based behaviors (debounce, rate windows). */
+function mutableClock(start = 1000): { now: () => number; set: (value: number) => void } {
+  let t = start;
+  return { now: () => t, set: (value) => (t = value) };
+}
 
 // --- helpers ---------------------------------------------------------------
 
@@ -409,7 +425,7 @@ describe("test-on-nonzero", () => {
   it("injects nothing when the gate passes after a change", async () => {
     const runner = spyRunner(0);
     const h = await load({
-      readConfig: () => cfg(),
+      readConfig: () => cfg({ debounceMs: 0 }), // no debounce: gate this dirty turn
       discover: () => FOUND_GATE,
       runCommand: runner.run,
     });
@@ -423,7 +439,7 @@ describe("test-on-nonzero", () => {
   it("injects the failure once when the gate fails after a change", async () => {
     const runner = spyRunner(1, "FAIL src/a.test.ts");
     const h = await load({
-      readConfig: () => cfg(),
+      readConfig: () => cfg({ debounceMs: 0 }),
       discover: () => FOUND_GATE,
       runCommand: runner.run,
       gitStat: () => Promise.resolve(""),
@@ -485,7 +501,7 @@ describe("tooling-absent (exit 127)", () => {
   it("reports tooling-absent instead of a failed gate mid-work", async () => {
     const runner = spyRunner(127, "spawn npm ENOENT");
     const h = await load({
-      readConfig: () => cfg(),
+      readConfig: () => cfg({ debounceMs: 0 }),
       discover: () => FOUND_GATE,
       runCommand: runner.run,
     });
@@ -503,7 +519,7 @@ describe("tooling-absent (exit 127)", () => {
   it("does not arm the green-lie tripwire from a spawn-failed run", async () => {
     const runner = spyRunner(127, "spawn npm ENOENT");
     const h = await load({
-      readConfig: () => cfg(),
+      readConfig: () => cfg({ debounceMs: 0 }),
       discover: () => FOUND_GATE,
       runCommand: runner.run,
     });
@@ -588,7 +604,7 @@ describe("multi-repo rooting (T-380)", () => {
   it("runs each sub-repo gate mid-work (no claim) and injects the failing repo", async () => {
     const runner = multiRunner((cwd) => cwd.endsWith("repoB"), "FAIL src/b.test.ts");
     const h = await load({
-      readConfig: () => cfg(),
+      readConfig: () => cfg({ debounceMs: 0 }),
       findRoot: twoRepoFinder,
       discover: () => FOUND_GATE,
       runCommand: runner.run,
@@ -1102,5 +1118,398 @@ describe("RateLimiter", () => {
     expect(rl.allow("k", 500)).toBe(false);
     expect(rl.allow("k", 1500)).toBe(true);
     expect(rl.allow("other", 500)).toBe(true);
+  });
+});
+
+// --- T-384: baseline failure signatures ----------------------------
+
+describe("normalizeFailure / failureSignature (T-384)", () => {
+  it("hashes identical failures the same across volatile timing noise", () => {
+    const a = "FAIL src/a.test.ts\nExpected 1\nTime: 1.20 s\nRan all test suites.";
+    const b = "FAIL src/a.test.ts\nExpected 1\nTime: 3.90 s\nRan all test suites.";
+    expect(failureSignature(a)).toBe(failureSignature(b));
+  });
+  it("hashes a genuinely different failure differently", () => {
+    expect(failureSignature("error alpha")).not.toBe(failureSignature("error beta"));
+  });
+  it("strips timing lines from the normalized form", () => {
+    expect(normalizeFailure("boom\nTime: 2.00 s")).toBe("boom");
+  });
+});
+
+describe("shortCause / BaselineStore / hydrateBaseline (T-384)", () => {
+  it("prefers the first error-ish line as the cause", () => {
+    expect(shortCause("setup ok\nError: boom happened\ntrailer")).toContain("boom happened");
+  });
+  it("records and recalls per root; hydrate restores from entries", () => {
+    const store = new BaselineStore();
+    store.record("/repo", "sig1", "cause one");
+    expect(store.has("/repo", "sig1")).toBe(true);
+    expect(store.has("/other", "sig1")).toBe(false);
+    expect(store.cause("/repo", "sig1")).toBe("cause one");
+
+    const resumed = new BaselineStore();
+    hydrateBaseline(resumed, [
+      { customType: BASELINE_ENTRY, data: { root: "/repo", signature: "sig1", cause: "c" } },
+      { customType: "other.type", data: { root: "/x", signature: "y", cause: "z" } },
+    ]);
+    expect(resumed.has("/repo", "sig1")).toBe(true);
+    expect(resumed.has("/x", "y")).toBe(false); // non-baseline entry ignored
+  });
+});
+
+describe("baseline dedup on red gate (T-384)", () => {
+  it("emits the full brief for a NEW signature, then one line for the SAME one", async () => {
+    const clock = mutableClock(1000);
+    const runner = spyRunner(1, "FAIL src/a.test.ts\nexpected 1 got 2");
+    const h = await load({
+      now: clock.now,
+      readConfig: () => cfg(),
+      discover: () => FOUND_GATE,
+      runCommand: runner.run,
+      gitStat: () => Promise.resolve(""),
+      dirtySnapshot: () => Promise.resolve([]),
+    });
+
+    await editResult(h, "src/a.ts");
+    await turnEnd(h, "Fixed it, tests pass."); // first red → full brief
+    expect(h.sentMessages).toHaveLength(1);
+    expect(String(h.sentMessages[0]?.content)).toContain("incident brief");
+
+    clock.set(1000 + 200_000); // past the rate window
+    await editResult(h, "src/a.ts");
+    await turnEnd(h, "Fixed it, tests pass."); // same signature → one line, no brief
+    expect(h.sentMessages).toHaveLength(2);
+    const second = String(h.sentMessages[1]?.content);
+    expect(second).toContain("pre-existing");
+    expect(second).toContain("unchanged");
+    expect(second).not.toContain("incident brief");
+  });
+
+  it("persists each new signature so a resumed session dedups it", async () => {
+    const runner = spyRunner(1, "FAIL src/a.test.ts\nAssertionError: nope");
+    const h = await load({
+      readConfig: () => cfg(),
+      discover: () => FOUND_GATE,
+      runCommand: runner.run,
+      gitStat: () => Promise.resolve(""),
+      dirtySnapshot: () => Promise.resolve([]),
+    });
+    await editResult(h, "src/a.ts");
+    await turnEnd(h, "Done.");
+
+    const persisted = h.entries.filter((e) => e.customType === BASELINE_ENTRY);
+    expect(persisted).toHaveLength(1);
+    const record = persisted[0]?.data as { root: string; signature: string };
+
+    const resumed = new BaselineStore();
+    hydrateBaseline(
+      resumed,
+      h.entries.map((e) => ({ customType: e.customType, data: e.data })),
+    );
+    expect(resumed.has(record.root, record.signature)).toBe(true);
+  });
+});
+
+// --- T-385: broken/absent test harness -----------------------------
+
+describe("classifyTestFailure (T-385)", () => {
+  it("jest: 0 total with a failed suite is broken-harness", () => {
+    const out = "Test Suites: 1 failed, 1 total\nTests:       0 total\nSnapshots:   0 total";
+    expect(classifyTestFailure(out)).toBe("broken-harness");
+  });
+  it("jest: a setup SyntaxError under node_modules is broken-harness", () => {
+    const out = [
+      "FAIL src/App.test.tsx",
+      "  - Test suite failed to run",
+      "    SyntaxError: Unexpected token",
+      "      at Object.<anonymous> (node_modules/@react-native/js-polyfills/error-guard.js:1:1)",
+    ].join("\n");
+    expect(classifyTestFailure(out)).toBe("broken-harness");
+  });
+  it("jest: 1 failed of 3 collected is a genuine red", () => {
+    expect(classifyTestFailure("Tests:       1 failed, 2 passed, 3 total")).toBe("genuine");
+  });
+  it("vitest: no test files is no-tests", () => {
+    expect(classifyTestFailure("No test files found, exiting with code 1")).toBe("no-tests");
+  });
+  it("vitest: a collection failure with 0 tests is broken-harness", () => {
+    const out = "Test Files  1 failed (1)\n     Tests  no tests\n  Failed to load ./x.test.ts";
+    expect(classifyTestFailure(out)).toBe("broken-harness");
+  });
+  it("vitest: a real failing test is genuine", () => {
+    expect(
+      classifyTestFailure("Test Files  1 failed (1)\n     Tests  1 failed | 2 passed (3)"),
+    ).toBe("genuine");
+  });
+  it("plain runner: no tests found is no-tests", () => {
+    expect(classifyTestFailure("Error: no tests found")).toBe("no-tests");
+  });
+  it("counts collected tests from jest and vitest summaries", () => {
+    expect(collectedTestCount("Tests: 1 failed, 2 passed, 3 total")).toBe(3);
+    expect(collectedTestCount("Tests  1 failed | 2 passed (3)")).toBe(3);
+    expect(collectedTestCount("nothing here")).toBeUndefined();
+  });
+});
+
+describe("broken-harness exclusion (T-385)", () => {
+  const brokenOut = [
+    "Test Suites: 1 failed, 1 total",
+    "Tests:       0 total",
+    "  at x (node_modules/@react-native/js-polyfills/error-guard.js:1:1)",
+  ].join("\n");
+
+  it("excludes a broken harness from the verdict and notes it once", async () => {
+    const runner: CommandRunner = () => Promise.resolve({ exitCode: 1, output: brokenOut });
+    const h = await load({
+      readConfig: () => cfg({ debounceMs: 0 }),
+      discover: () => FOUND_GATE,
+      runCommand: runner,
+      dirtySnapshot: () => Promise.resolve([]),
+    });
+    await editResult(h, "src/a.ts");
+    await turnEnd(h, "Done, all green."); // claim → done-gate
+
+    const types = h.sentMessages.map((m) => m.customType);
+    expect(types).not.toContain("jardopi.verify.donegate"); // not treated as red
+    expect(types).toContain("jardopi.verify.harness");
+    const note = h.sentMessages.find((m) => m.customType === "jardopi.verify.harness");
+    expect(String(note?.content)).toContain("npm test");
+    expect(String(note?.content)).toContain("broken harness");
+    expect(types).toContain("jardopi.verify.receipt"); // real change still receipts
+
+    await editResult(h, "src/b.ts");
+    await turnEnd(h, "Done again.");
+    const noteCount = h.sentMessages.filter(
+      (m) => m.customType === "jardopi.verify.harness",
+    ).length;
+    expect(noteCount).toBe(1); // reported once, not re-nagged
+  });
+
+  it("keeps a genuine test failure (>=1 collected) red", async () => {
+    const runner = spyRunner(1, "Tests:       1 failed, 2 passed, 3 total");
+    const h = await load({
+      readConfig: () => cfg(),
+      discover: () => FOUND_GATE,
+      runCommand: runner.run,
+      gitStat: () => Promise.resolve(""),
+      dirtySnapshot: () => Promise.resolve([]),
+    });
+    await editResult(h, "src/a.ts");
+    await turnEnd(h, "Done, all green.");
+    expect(h.sentMessages[0]?.customType).toBe("jardopi.verify.donegate");
+  });
+});
+
+// --- T-386: debounce -----------------------------------------------
+
+describe("debounce (T-386)", () => {
+  it("coalesces a burst of edits and runs once after the quiet window", async () => {
+    const clock = mutableClock(1000);
+    const runner = spyRunner(0);
+    const h = await load({
+      now: clock.now,
+      readConfig: () => cfg({ debounceMs: 5000 }),
+      discover: () => FOUND_GATE,
+      runCommand: runner.run,
+    });
+
+    await editResult(h, "src/a.ts"); // edit at t=1000
+    clock.set(2000);
+    await turnEnd(h, "wip"); // gap 1000 < 5000 → coalesce
+    expect(runner.calls()).toBe(0);
+
+    clock.set(2000);
+    await editResult(h, "src/a.ts"); // another edit at t=2000
+    clock.set(3000);
+    await turnEnd(h, "wip"); // gap 1000 < 5000 → coalesce
+    expect(runner.calls()).toBe(0);
+
+    clock.set(9000);
+    await turnEnd(h, "wip"); // no new edit; gap 7000 >= 5000 → runs once
+    expect(runner.calls()).toBe(1);
+  });
+
+  it("a done-claim forces a gate run even within the quiet window", async () => {
+    const clock = mutableClock(1000);
+    const runner = spyRunner(0);
+    const h = await load({
+      now: clock.now,
+      readConfig: () => cfg({ debounceMs: 5000 }),
+      discover: () => FOUND_GATE,
+      runCommand: runner.run,
+    });
+    await editResult(h, "src/a.ts"); // edit at t=1000
+    clock.set(1500); // gap 500 < 5000
+    await turnEnd(h, "Done, all green."); // claim forces the done-gate run
+    expect(runner.calls()).toBe(1);
+  });
+});
+
+// --- T-387: session dirty snapshot ---------------------------------
+
+describe("dirty snapshot (T-387)", () => {
+  it("lists pre-existing dirty files as a note, never as agent-attributed churn", async () => {
+    const runner = spyRunner(1, "FAIL src/a.test.ts");
+    const h = await load({
+      readConfig: () => cfg(),
+      discover: () => FOUND_GATE,
+      runCommand: runner.run,
+      gitStat: () => Promise.resolve(" src/a.ts | 2 +-\n 1 file changed"),
+      dirtySnapshot: () => Promise.resolve(["config/appConfig.json", "app.config.ts", "src/a.ts"]),
+    });
+    await editResult(h, "src/a.ts"); // agent's only edit
+    await turnEnd(h, "Done.");
+
+    const body = String(h.sentMessages[0]?.content);
+    expect(body).toContain("changed since last green (git diff --stat)");
+    expect(body).toContain("1 file changed"); // scoped churn (src/a.ts) only
+    expect(body).toContain("already modified before this session"); // the pre-existing note
+    expect(body).toContain("appConfig.json");
+    expect(body).toContain("app.config.ts");
+  });
+});
+
+// --- T-388: tripwire vs the agent's own green re-run ---------------
+
+describe("agentReRanGreenSinceEdit (T-388)", () => {
+  it("is true when the agent's latest same-kind run after the edit is green", () => {
+    const ledger = new VerifyLedger();
+    ledger.recordChange(["src/a.ts"]); // edit
+    ledger.recordCommand("yarn lint", 0); // agent re-ran green after the edit
+    ledger.recordGateRun("yarn lint", 1, "lint"); // our own later gate run went red
+    expect(ledger.lastGateFailed()).toBe(true);
+    expect(ledger.agentReRanGreenSinceEdit("lint")).toBe(true);
+  });
+  it("is false when the agent's latest same-kind run after the edit is red", () => {
+    const ledger = new VerifyLedger();
+    ledger.recordChange(["src/a.ts"]);
+    ledger.recordCommand("yarn lint", 0);
+    ledger.recordCommand("yarn lint", 1); // agent's own latest is red
+    expect(ledger.agentReRanGreenSinceEdit("lint")).toBe(false);
+  });
+  it("ignores a green that predates the last edit", () => {
+    const ledger = new VerifyLedger();
+    ledger.recordCommand("yarn lint", 0); // green BEFORE the edit
+    ledger.recordChange(["src/a.ts"]); // edit invalidates it
+    expect(ledger.agentReRanGreenSinceEdit("lint")).toBe(false);
+  });
+});
+
+describe("tripwire suppression (T-388)", () => {
+  it("does not fire when the agent re-ran the equivalent command green after editing", async () => {
+    const h = await load({ readConfig: () => cfg({ receipt: false }), discover: () => NO_GATE });
+    await bashResult(h, "yarn lint", 1); // a red lint
+    await editResult(h, "src/a.ts"); // then an edit
+    await bashResult(h, "yarn lint", 0); // agent re-ran lint green after the edit
+    await turnEnd(h, "All good, done.");
+    expect(h.sentMessages.map((m) => m.customType)).not.toContain("jardopi.verify.tripwire");
+  });
+
+  it("still fires when the agent claims done on a still-red command", async () => {
+    const h = await load({ readConfig: () => cfg({ receipt: false }), discover: () => NO_GATE });
+    await bashResult(h, "yarn lint", 1);
+    await turnEnd(h, "All good, done.");
+    expect(h.sentMessages.map((m) => m.customType)).toContain("jardopi.verify.tripwire");
+  });
+});
+
+// --- T-389: citation resolution across gate roots ------------------
+
+describe("checkCitations sub-repo rooting (T-389)", () => {
+  it("resolves a bare basename against a changed file in a sub-repo", () => {
+    const changed = "/work/Acme-Native-Members/acme/helpers/AuthHelper.tsx";
+    const probe: FileProbe = (abs) =>
+      abs === changed ? { exists: true, lineCount: 100 } : { exists: false, lineCount: 0 };
+    const problems = checkCitations([{ path: "AuthHelper.tsx", line: 47 }], "/work", probe, {
+      roots: ["/work/Acme-Native-Members"],
+      changedFiles: [changed],
+    });
+    expect(problems).toHaveLength(0); // found via basename match, not "file not found"
+  });
+  it("resolves a sub-path against a known gate root", () => {
+    const abs = "/work/Acme-Native-Members/acme/helpers/AuthHelper.tsx";
+    const probe: FileProbe = (a) =>
+      a === abs ? { exists: true, lineCount: 100 } : { exists: false, lineCount: 0 };
+    const problems = checkCitations(
+      [{ path: "acme/helpers/AuthHelper.tsx", line: 10 }],
+      "/work",
+      probe,
+      { roots: ["/work/Acme-Native-Members"] },
+    );
+    expect(problems).toHaveLength(0);
+  });
+  it("still flags a bare basename that exists under no root", () => {
+    const problems = checkCitations([{ path: "Ghost.tsx", line: 1 }], "/work", probeFor({}));
+    expect(problems.map((p) => p.kind)).toEqual(["missing"]);
+  });
+});
+
+describe("citation sub-repo rooting integration (T-389)", () => {
+  it("does not report a sub-repo file cited by bare basename as missing", async () => {
+    const h = createHarness();
+    const subRepo = join(h.cwd, "Acme-Native-Members");
+    mkdirSync(join(subRepo, "acme", "helpers"), { recursive: true });
+    writeFileSync(join(subRepo, "package.json"), "{}");
+    writeFileSync(join(subRepo, "acme", "helpers", "AuthHelper.tsx"), "line\n".repeat(60));
+    await h.load((pi) => {
+      registerVerify(pi, {
+        now: () => 1000,
+        readConfig: () => cfg({ testOnNonzero: false, receipt: false }),
+        discover: () => NO_GATE,
+      });
+    });
+    await editResult(h, "Acme-Native-Members/acme/helpers/AuthHelper.tsx");
+    await turnEnd(h, "updated the handler at AuthHelper.tsx:47");
+    expect(h.sentMessages).toHaveLength(0); // resolved via the changed-file basename
+  });
+});
+
+// --- T-390: file-scoped fix remedy ---------------------------------
+
+describe("buildRemedyHint (T-390)", () => {
+  it("names the offending file with prettier --write for prettier/prettier findings", () => {
+    const findings: Finding[] = [
+      {
+        fingerprint: "p",
+        file: "src/AuthHelper.tsx",
+        line: 12,
+        severity: "warning",
+        ruleId: "prettier/prettier",
+        message: "Insert indentation",
+      },
+    ];
+    const hint = buildRemedyHint(findings, "", ["src/AuthHelper.tsx"]);
+    expect(hint).toContain("prettier --write src/AuthHelper.tsx");
+    expect(hint).not.toContain("run format"); // never a repo-wide package script
+    expect(hint).not.toContain("prettier-format");
+  });
+  it("suggests eslint --fix for a fixable-lint output signal", () => {
+    const out =
+      "2 problems (0 errors, 2 warnings)\n  2 warnings potentially fixable with the `--fix` option.";
+    const hint = buildRemedyHint([], out, ["src/a.ts"]);
+    expect(hint).toContain("eslint --fix src/a.ts");
+  });
+  it("returns undefined when nothing is auto-fixable", () => {
+    expect(buildRemedyHint([], "TypeError: boom", ["src/a.ts"])).toBeUndefined();
+  });
+});
+
+describe("remedy hint in the incident brief (T-390)", () => {
+  it("appends a file-scoped prettier remedy naming the offending file", async () => {
+    const out = "src/AuthHelper.tsx:12:5: warning: Insert `;` [prettier/prettier]";
+    const runner: CommandRunner = () => Promise.resolve({ exitCode: 1, output: out });
+    const h = await load({
+      readConfig: () => cfg({ debounceMs: 0 }),
+      discover: () => FOUND_GATE,
+      runCommand: runner,
+      gitStat: () => Promise.resolve(""),
+      dirtySnapshot: () => Promise.resolve([]),
+    });
+    await editResult(h, "src/AuthHelper.tsx");
+    await turnEnd(h, "Done.");
+    const body = String(h.sentMessages[0]?.content);
+    expect(body).toContain("incident brief");
+    expect(body).toContain("prettier --write src/AuthHelper.tsx");
   });
 });
