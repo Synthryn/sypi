@@ -23,9 +23,7 @@
       "verified": false,
       "_note": "baseline: vanilla Pi with zero jardopi extensions. The contrast with `jardopi` (same host + all extensions) is exactly jardopi's launch/context overhead.",
       "install": ["npm install -g @earendil-works/pi-coding-agent@0.80.10"],
-      "env": {
-        "OPENROUTER_BASE_URL": "http://127.0.0.1:8080/api/v1"
-      },
+      "env": {},
       "bin": "pi",
       "interactive": ["pi"],
       "headless": [
@@ -71,9 +69,7 @@
         "COPY_REPO",
         "pi install /opt/jardopi --no-approve"
       ],
-      "env": {
-        "OPENROUTER_BASE_URL": "http://127.0.0.1:8080/api/v1"
-      },
+      "env": {},
       "bin": "pi",
       "interactive": ["pi"],
       "headless": [
@@ -266,10 +262,10 @@
         "CURL_INSTALL https://github.com/block/goose/releases/download/stable/download_cli.sh"
       ],
       "env": {
-        "GOOSE_PROVIDER": "openrouter",
+        "GOOSE_PROVIDER": "openai",
         "GOOSE_MODEL": "deepseek/deepseek-v4-flash",
-        "OPENROUTER_API_KEY": "${OPENROUTER_API_KEY}",
-        "OPENROUTER_HOST": "http://127.0.0.1:8080"
+        "OPENAI_BASE_URL": "http://127.0.0.1:8080/api/v1",
+        "OPENAI_API_KEY": "${OPENROUTER_API_KEY}"
       },
       "bin": "goose",
       "interactive": ["goose", "session"],
