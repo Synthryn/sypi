@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import type { Finding, GateDescriptor } from "../../core/index.ts";
+import { type Finding, type GateDescriptor, projectDir } from "../../core/index.ts";
 import { createHarness, type Harness } from "../../test/harness.ts";
 import {
   BASELINE_ENTRY,
@@ -23,6 +23,12 @@ import {
 import { assertsSuccess, assistantText } from "./claims.ts";
 import { type VerifyConfig, DEFAULT_CONFIG } from "./config.ts";
 import { pickNewFindings, renderFinding } from "./diagnostics.ts";
+import {
+  readSurveyToolchain,
+  suggestFormatter,
+  type SurveyRepo,
+  type SurveyToolchainProvider,
+} from "./formatter.ts";
 import {
   type CommandRunner,
   type DiagnosticsProvider,
@@ -201,6 +207,217 @@ describe("verification receipt", () => {
     const message = h.sentMessages[0];
     expect(message?.customType).toBe("jardopi.verify.receipt");
     expect(String(message?.content)).toContain("src/a.ts");
+  });
+});
+
+// --- formatter suggestion (T-407) -----------------------------------
+
+/** A survey provider that always yields the same repos (or undefined). */
+function fixedSurvey(repos: SurveyRepo[] | undefined): SurveyToolchainProvider {
+  return () => repos;
+}
+
+const surveyRepo = (root: string, format: string | null): SurveyRepo => ({ root, format });
+
+describe("suggestFormatter (pure)", () => {
+  it("suggests the exact command for a repo with a detected formatter that has not run", () => {
+    const line = suggestFormatter(
+      ["src/a.ts"],
+      "/proj",
+      new Set(),
+      fixedSurvey([surveyRepo("/proj", "npm run format")]),
+    );
+    expect(line).toBe("verify: files changed without running the formatter - run `npm run format`");
+  });
+
+  // L5 rewrites a plain command through rtk, and a real invocation often
+  // carries a `cd … &&` prefix, so the ran-check is containment, not equality.
+  it("says nothing when the formatter ran wrapped by rtk or chained after cd", () => {
+    for (const ran of ["rtk npm run format", "cd /proj && npm run format", "npm  run  format"]) {
+      const line = suggestFormatter(
+        ["src/a.ts"],
+        "/proj",
+        new Set([ran]),
+        fixedSurvey([surveyRepo("/proj", "npm run format")]),
+      );
+      expect(line, ran).toBeUndefined();
+    }
+  });
+
+  it("says nothing when the repo has no detected formatter", () => {
+    const line = suggestFormatter(
+      ["src/a.ts"],
+      "/proj",
+      new Set(),
+      fixedSurvey([surveyRepo("/proj", null)]),
+    );
+    expect(line).toBeUndefined();
+  });
+
+  it("says nothing when survey data is unavailable", () => {
+    const line = suggestFormatter(["src/a.ts"], "/proj", new Set(), fixedSurvey(undefined));
+    expect(line).toBeUndefined();
+  });
+
+  it("says nothing when the formatter already ran this session", () => {
+    const line = suggestFormatter(
+      ["src/a.ts"],
+      "/proj",
+      new Set(["npm run format"]),
+      fixedSurvey([surveyRepo("/proj", "npm run format")]),
+    );
+    expect(line).toBeUndefined();
+  });
+
+  it("says nothing when no surveyed repo's root matches the changed file", () => {
+    const line = suggestFormatter(
+      ["src/a.ts"],
+      "/proj",
+      new Set(),
+      fixedSurvey([surveyRepo("/elsewhere", "npm run format")]),
+    );
+    expect(line).toBeUndefined();
+  });
+
+  it("matches by longest-prefix root in a multi-repo layout", () => {
+    const line = suggestFormatter(
+      ["packages/sub/src/a.ts"],
+      "/proj",
+      new Set(),
+      fixedSurvey([
+        surveyRepo("/proj", "prettier --write ."),
+        surveyRepo("/proj/packages/sub", "oxfmt"),
+      ]),
+    );
+    expect(line).toBe("verify: files changed without running the formatter - run `oxfmt`");
+  });
+});
+
+describe("verification receipt: formatter suggestion", () => {
+  it("appends the suggestion when a formatter is detected and never ran", async () => {
+    const cwd = mkdtempSync(join(tmpdir(), "jardopi-verify-fmt-"));
+    const h = await load(
+      {
+        readConfig: () => cfg(),
+        discover: () => NO_GATE,
+        surveyToolchain: fixedSurvey([{ root: cwd, format: "npm run format" }]),
+      },
+      { cwd },
+    );
+    await editResult(h, "src/a.ts");
+    await turnEnd(h, "Done.");
+
+    const receipt = h.sentMessages.find((m) => m.customType === "jardopi.verify.receipt");
+    expect(receipt).toBeDefined();
+    expect(String(receipt?.content)).toContain(
+      "verify: files changed without running the formatter - run `npm run format`",
+    );
+  });
+
+  it("stays quiet when the repo has no detected formatter", async () => {
+    const cwd = mkdtempSync(join(tmpdir(), "jardopi-verify-fmt-"));
+    const h = await load(
+      {
+        readConfig: () => cfg(),
+        discover: () => NO_GATE,
+        surveyToolchain: fixedSurvey([{ root: cwd, format: null }]),
+      },
+      { cwd },
+    );
+    await editResult(h, "src/a.ts");
+    await turnEnd(h, "Done.");
+
+    const receipt = h.sentMessages.find((m) => m.customType === "jardopi.verify.receipt");
+    expect(receipt).toBeDefined();
+    expect(String(receipt?.content)).not.toContain("running the formatter");
+  });
+
+  it("stays quiet when survey data is unavailable (fail quiet)", async () => {
+    const h = await load({
+      readConfig: () => cfg(),
+      discover: () => NO_GATE,
+      surveyToolchain: fixedSurvey(undefined),
+    });
+    await editResult(h, "src/a.ts");
+    await turnEnd(h, "Done.");
+
+    const receipt = h.sentMessages.find((m) => m.customType === "jardopi.verify.receipt");
+    expect(receipt).toBeDefined();
+    expect(String(receipt?.content)).not.toContain("running the formatter");
+  });
+
+  it("stays quiet when the formatter already ran via bash this session", async () => {
+    const cwd = mkdtempSync(join(tmpdir(), "jardopi-verify-fmt-"));
+    const h = await load(
+      {
+        readConfig: () => cfg(),
+        discover: () => NO_GATE,
+        surveyToolchain: fixedSurvey([{ root: cwd, format: "npm run format" }]),
+      },
+      { cwd },
+    );
+    await editResult(h, "src/a.ts");
+    await bashResult(h, "npm run format", 0);
+    await turnEnd(h, "Done.");
+
+    const receipt = h.sentMessages.find((m) => m.customType === "jardopi.verify.receipt");
+    expect(receipt).toBeDefined();
+    expect(String(receipt?.content)).not.toContain("running the formatter");
+  });
+
+  it("reads the real jardopi-survey artifact through the default provider", async () => {
+    const cwd = mkdtempSync(join(tmpdir(), "jardopi-verify-survey-"));
+    const h = await load(
+      { readConfig: () => cfg(), discover: () => NO_GATE, surveyToolchain: readSurveyToolchain },
+      { cwd },
+    );
+    const surveyDir = projectDir("survey", cwd);
+    writeFileSync(
+      join(surveyDir, "survey.json"),
+      JSON.stringify({
+        version: 1,
+        cwd,
+        key: "abc",
+        generatedAt: 0,
+        repos: [
+          {
+            rel: ".",
+            root: cwd,
+            name: "proj",
+            version: "1.0.0",
+            kind: "node",
+            head: null,
+            branch: null,
+            toolchain: { format: "npm run format", lint: null, test: null },
+          },
+        ],
+        tree: [],
+      }),
+    );
+
+    await editResult(h, "src/a.ts");
+    await turnEnd(h, "Done.");
+
+    const receipt = h.sentMessages.find((m) => m.customType === "jardopi.verify.receipt");
+    expect(receipt).toBeDefined();
+    expect(String(receipt?.content)).toContain(
+      "verify: files changed without running the formatter - run `npm run format`",
+    );
+  });
+
+  it("default provider stays quiet when no survey.json was ever written", async () => {
+    const cwd = mkdtempSync(join(tmpdir(), "jardopi-verify-survey-"));
+    const h = await load(
+      { readConfig: () => cfg(), discover: () => NO_GATE, surveyToolchain: readSurveyToolchain },
+      { cwd },
+    );
+
+    await editResult(h, "src/a.ts");
+    await turnEnd(h, "Done.");
+
+    const receipt = h.sentMessages.find((m) => m.customType === "jardopi.verify.receipt");
+    expect(receipt).toBeDefined();
+    expect(String(receipt?.content)).not.toContain("running the formatter");
   });
 });
 

@@ -62,6 +62,11 @@ import {
 import { assertsSuccess, assistantText } from "./claims.ts";
 import { type VerifyConfig, readVerifyConfig } from "./config.ts";
 import { pickNewFindings, renderFinding } from "./diagnostics.ts";
+import {
+  readSurveyToolchain,
+  suggestFormatter,
+  type SurveyToolchainProvider,
+} from "./formatter.ts";
 import { type CommandKind, commandKind, VerifyLedger } from "./ledger.ts";
 import { isNight, RateLimiter } from "./nag.ts";
 import { buildReceipt } from "./receipt.ts";
@@ -112,6 +117,8 @@ export interface VerifyDeps {
   probeFile?: FileProbe;
   readConfig?: (cwd: string) => VerifyConfig;
   now?: () => number;
+  /** jardopi-survey's detected repo toolchains, for the formatter suggestion (T-407). */
+  surveyToolchain?: SurveyToolchainProvider;
 }
 
 /** Wall-clock ceiling for the read-only `git diff --stat` behind an incident brief. */
@@ -273,6 +280,7 @@ export function registerVerify(pi: ExtensionAPI, deps: VerifyDeps = {}): void {
   const readConfig = deps.readConfig ?? readVerifyConfig;
   const probeFile = deps.probeFile ?? probeFileOnDisk;
   const now = deps.now ?? ((): number => Date.now());
+  const surveyToolchain = deps.surveyToolchain ?? readSurveyToolchain;
   const runCommand: CommandRunner =
     deps.runCommand ??
     (async (command, args, cwd, timeoutMs) => {
@@ -351,6 +359,10 @@ export function registerVerify(pi: ExtensionAPI, deps: VerifyDeps = {}): void {
   // Wall-clock of the most recent edit, for the debounce quiet window (T-386).
   let lastEditMs = 0;
   const knownByFile = new Map<string, Set<string>>();
+  // Every raw bash command run this session, so the formatter suggestion can
+  // tell "already ran" from "never ran" — commandKind() has no "format" kind,
+  // so the ledger's recognized-command list never records one (T-407).
+  const ranBashCommands = new Set<string>();
   // Rate limiter is (re)built lazily so a live config change to rateLimitMs takes effect.
   let limiterWindow = readConfig("").rateLimitMs;
   let limiter = new RateLimiter(limiterWindow);
@@ -551,7 +563,10 @@ export function registerVerify(pi: ExtensionAPI, deps: VerifyDeps = {}): void {
 
     if (event.toolName === "bash") {
       const command = typeof event.input["command"] === "string" ? event.input["command"] : "";
-      if (command !== "") ledger.recordCommand(command, bashExitCode(event.details));
+      if (command !== "") {
+        ledger.recordCommand(command, bashExitCode(event.details));
+        ranBashCommands.add(command.trim());
+      }
       return undefined;
     }
 
@@ -698,7 +713,19 @@ export function registerVerify(pi: ExtensionAPI, deps: VerifyDeps = {}): void {
       // gets no receipt: silence, not a content-free proof line.
       const empty = snapshot.commands.length === 0 && snapshot.filesChanged.length === 0;
       if (!empty && rate.allow("receipt", nowMs)) {
-        inject(RECEIPT_TYPE, buildReceipt(snapshot), false);
+        // Formatter suggestion (T-407): only when jardopi-survey detected one
+        // for the touched repo and it has not already run this session.
+        const suggestion = suggestFormatter(
+          snapshot.filesChanged,
+          ctx.cwd,
+          ranBashCommands,
+          surveyToolchain,
+        );
+        const body =
+          suggestion === undefined
+            ? buildReceipt(snapshot)
+            : `${buildReceipt(snapshot)}\n${suggestion}`;
+        inject(RECEIPT_TYPE, body, false);
       }
     }
   });
