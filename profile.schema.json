@@ -44,9 +44,6 @@
         "^.*$": {}
       }
     },
-    "prompt": {
-      "type": "string"
-    },
     "model": {
       "type": "string"
     },

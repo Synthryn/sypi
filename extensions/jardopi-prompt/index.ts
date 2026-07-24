@@ -7,7 +7,7 @@
  * CLAUDE.md/GEMINI.md/CODEX.md and .cursor rules) as a deduped user message.
  */
 import { readdirSync, readFileSync, statSync } from "node:fs";
-import { dirname, extname, join, parse } from "node:path";
+import { dirname, extname, join, parse, resolve } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { activeProfile, CAVEMAN_ULTRA, dumpPrompt, readProfile } from "../../core/index.ts";
 
@@ -150,7 +150,32 @@ function containsMarker(content: unknown): boolean {
   return false;
 }
 
+/**
+ * Context files the host already inlined into the system prompt, by absolute
+ * path. Pi loads the FIRST of AGENTS.md/CLAUDE.md per directory on its own and
+ * wraps it in `<project_context>`, so injecting the same path again as a user
+ * message ships those bytes twice. `systemPromptOptions` is inspection-only —
+ * mutating it does nothing — but reading it is exactly what it is documented
+ * for, and it names what Pi loaded without re-deriving Pi's own walk.
+ */
+export function hostContextPaths(options: unknown): Set<string> {
+  const files = (options as { contextFiles?: unknown } | undefined)?.contextFiles;
+  if (!Array.isArray(files)) return new Set(); // absent on older hosts — fail open
+  const paths = new Set<string>();
+  for (const file of files) {
+    const path = (file as { path?: unknown } | undefined)?.path;
+    if (typeof path === "string" && path !== "") paths.add(resolve(path));
+  }
+  return paths;
+}
+
 export default function (pi: ExtensionAPI): void {
+  // Captured in before_agent_start, read by the context hook. That order holds:
+  // before_agent_start fires when the turn is submitted, the context hook is the
+  // agent's transformContext, run just before the provider request. Empty until
+  // the first turn, which only means the first injection dedups nothing.
+  let hostLoaded = new Set<string>();
+
   pi.on("before_agent_start", async (event, ctx) => {
     const model = ctx.model;
     const modelId =
@@ -159,6 +184,7 @@ export default function (pi: ExtensionAPI): void {
     // Defensive: readProfile fails safe to undefined (missing file, bad JSON,
     // schema mismatch) — guidelines default on, off only when set to false.
     const guidelinesEnabled = readProfile(activeProfile(ctx.cwd))?.promptGuidelines !== false;
+    hostLoaded = hostContextPaths(event.systemPromptOptions);
     const composed = buildSystemPrompt(current, modelId, guidelinesEnabled);
     // Env-gated debug dump of the composed prompt (no-op when unset).
     dumpPrompt(`before_agent_start model=${modelId || "unknown"}`, composed);
@@ -166,7 +192,10 @@ export default function (pi: ExtensionAPI): void {
   });
 
   pi.on("context", async (event, ctx) => {
-    const files = collectRulesFiles(ctx.cwd);
+    // Anything Pi already inlined into the system prompt is dropped here — the
+    // host takes only ONE file per directory, so the rest (CLAUDE.md beside an
+    // AGENTS.md, GEMINI.md, .cursor/rules) still ride in through this hook.
+    const files = collectRulesFiles(ctx.cwd).filter((file) => !hostLoaded.has(resolve(file)));
     if (files.length === 0) return undefined;
     const blocks: string[] = [];
     const seenContent = new Set<string>();

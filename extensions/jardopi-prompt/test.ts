@@ -103,6 +103,46 @@ describe("jardopi-prompt", () => {
     expect(second[0]).toBeUndefined();
   });
 
+  // Pi inlines the FIRST of AGENTS.md/CLAUDE.md per directory into the system
+  // prompt itself; injecting the same path again here would ship those bytes
+  // twice every session. The host names what it loaded in systemPromptOptions.
+  it("skips rules files the host already inlined, keeps the ones it did not", async () => {
+    writeFileSync(join(h.cwd, "AGENTS.md"), "agents rule");
+    writeFileSync(join(h.cwd, "CLAUDE.md"), "claude rule");
+    await h.emit("before_agent_start", {
+      type: "before_agent_start",
+      prompt: "hi",
+      systemPrompt: "PI BASE",
+      systemPromptOptions: {
+        contextFiles: [{ path: join(h.cwd, "AGENTS.md"), content: "agents rule" }],
+      },
+    });
+
+    const [result] = (await h.emit("context", {
+      type: "context",
+      messages: [{ role: "user", content: "go", timestamp: 1 }],
+    })) as Array<{ messages: Array<{ role: string; content: string }> }>;
+    const injected = result?.messages[0]?.content ?? "";
+    expect(injected).not.toContain("agents rule");
+    expect(injected).not.toContain("AGENTS.md");
+    expect(injected).toContain("claude rule");
+  });
+
+  it("injects everything when the host reports no context files (older host)", async () => {
+    writeFileSync(join(h.cwd, "AGENTS.md"), "agents rule");
+    await h.emit("before_agent_start", {
+      type: "before_agent_start",
+      prompt: "hi",
+      systemPrompt: "PI BASE",
+    });
+
+    const [result] = (await h.emit("context", {
+      type: "context",
+      messages: [{ role: "user", content: "go", timestamp: 1 }],
+    })) as Array<{ messages: Array<{ role: string; content: string }> }>;
+    expect(result?.messages[0]?.content ?? "").toContain("agents rule");
+  });
+
   it("merges AGENTS.md (default) plus CLAUDE/GEMINI/CODEX.md when present", async () => {
     writeFileSync(join(h.cwd, "AGENTS.md"), "agents rule");
     writeFileSync(join(h.cwd, "CLAUDE.md"), "claude rule");

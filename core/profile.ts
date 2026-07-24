@@ -75,8 +75,6 @@ export interface Profile {
   permissions?: string;
   /** MCP server configs active under this profile. */
   mcp?: Record<string, unknown>;
-  /** Prompt preset name. */
-  prompt?: string;
   /** Preferred model, e.g. "anthropic/claude-...". */
   model?: string;
   /** TUI theme name applied at session start (jardopi-statusline; default "maple"). */
@@ -301,7 +299,6 @@ const PROFILE_BODY_SCHEMA = Type.Object({
   extensions: Type.Optional(GATE_SCHEMA),
   permissions: Type.Optional(Type.String()),
   mcp: Type.Optional(Type.Record(Type.String(), Type.Unknown())),
-  prompt: Type.Optional(Type.String()),
   model: Type.Optional(Type.String()),
   theme: Type.Optional(Type.String()),
   skills: Type.Optional(GATE_SCHEMA),
@@ -431,7 +428,6 @@ export const PROFILE_DOC_SCHEMA = Type.Object(
     skills: Type.Optional(GATE_SCHEMA),
     permissions: docStr(),
     mcp: Type.Optional(Type.Record(Type.String(), Type.Unknown())),
-    prompt: docStr(),
     model: docStr(),
     theme: docStr(),
     subagentPreset: docStr(),
