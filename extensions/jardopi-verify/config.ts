@@ -46,6 +46,13 @@ export interface VerifyConfig {
   gateTimeoutMs: number;
   /** Minimum gap between two injections of the same kind. */
   rateLimitMs: number;
+  /**
+   * Quiet window since the last edit before the mid-work gate runs (T-386).
+   * Coalesces a burst of edits into one run: a done-claim always forces a run,
+   * but between edits the gate waits until editing has been quiet this long.
+   * `0` disables debouncing (the gate runs on the next dirty turn, as before).
+   */
+  debounceMs: number;
 }
 
 export const DEFAULT_CONFIG: VerifyConfig = {
@@ -59,6 +66,7 @@ export const DEFAULT_CONFIG: VerifyConfig = {
   night: { start: 22, end: 7 },
   gateTimeoutMs: 120_000,
   rateLimitMs: 60_000,
+  debounceMs: 8_000,
 };
 
 const NIGHT_SCHEMA = Type.Object({
@@ -79,6 +87,7 @@ const VERIFY_SCHEMA = Type.Object({
   night: Type.Optional(Type.Union([NIGHT_SCHEMA, Type.Literal(false)])),
   gateTimeoutMs: Type.Optional(Type.Number()),
   rateLimitMs: Type.Optional(Type.Number()),
+  debounceMs: Type.Optional(Type.Number()),
 });
 
 /** The subset of profile fields this extension reads (core's Profile omits `verify`). */
@@ -93,6 +102,7 @@ type RawVerify = {
   night?: NightWindow | false;
   gateTimeoutMs?: number;
   rateLimitMs?: number;
+  debounceMs?: number;
 };
 
 export function resolveConfig(raw: RawVerify | undefined): VerifyConfig {
@@ -108,6 +118,7 @@ export function resolveConfig(raw: RawVerify | undefined): VerifyConfig {
     night: raw.night ?? DEFAULT_CONFIG.night,
     gateTimeoutMs: raw.gateTimeoutMs ?? DEFAULT_CONFIG.gateTimeoutMs,
     rateLimitMs: raw.rateLimitMs ?? DEFAULT_CONFIG.rateLimitMs,
+    debounceMs: raw.debounceMs ?? DEFAULT_CONFIG.debounceMs,
   };
 }
 
