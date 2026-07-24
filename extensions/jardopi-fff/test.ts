@@ -16,6 +16,8 @@ const FIXTURE_FILES = [
   "build/out.js",
   ".git/HEAD",
   ".cache/tmp.txt",
+  "ios/Pods/ReactNativeDependencies/dep.h",
+  "vendor/bundle/gem.rb",
 ];
 
 function makeTree(files: readonly string[]): string {
@@ -53,6 +55,12 @@ describe("jardopi-fff", () => {
     for (const p of paths) {
       expect(p).not.toMatch(/(^|\/)(node_modules|dist|build|\.git|\.cache)\//);
     }
+  });
+
+  it("prunes vendored/build noise dirs like Pods and vendor", () => {
+    const paths = walk(root);
+    expect(paths.some((p) => p.includes("Pods/"))).toBe(false);
+    expect(paths.some((p) => p.includes("vendor/"))).toBe(false);
   });
 
   it("ranks the best fuzzy match first (usrctl → controller, not utils/other)", () => {

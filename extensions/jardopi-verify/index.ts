@@ -40,10 +40,10 @@
  * state outside `~/.pi`; the ledger is in-memory, per session.
  */
 import { readFileSync } from "node:fs";
-import { isAbsolute, join, relative } from "node:path";
+import { dirname, isAbsolute, join, relative } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { type Finding, type GateDescriptor } from "../../core/index.ts";
-import { discoverGate, parseGateOutput } from "../../core/gate.ts";
+import { discoverGate, findGateRoot, parseGateOutput } from "../../core/gate.ts";
 import { buildIncidentBrief } from "./brief.ts";
 import {
   buildCitationNudge,
@@ -79,9 +79,16 @@ export type DiagnosticsProvider = (file: string, cwd: string) => Promise<Finding
 /** A compact `git diff --stat` churn summary for `files`, or `""` when git is unavailable. */
 export type GitStatProvider = (files: readonly string[], cwd: string) => Promise<string>;
 
+/**
+ * Resolve an edited file's gate root: the nearest enclosing repo (walking up
+ * from `fileDir` to `ceiling`), or `undefined` to fall back to the ceiling.
+ */
+export type GateRootFinder = (fileDir: string, ceiling: string) => string | undefined;
+
 /** Injection seams so the extension is driven deterministically in tests. */
 export interface VerifyDeps {
   discover?: (cwd: string) => GateDescriptor;
+  findRoot?: GateRootFinder;
   runCommand?: CommandRunner;
   diagnostics?: DiagnosticsProvider;
   gitStat?: GitStatProvider;
@@ -106,6 +113,35 @@ const TS_LIKE = /\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs)$/;
 
 function absPath(file: string, cwd: string): string {
   return isAbsolute(file) ? file : join(cwd, file);
+}
+
+/** A ` in <relpath>` qualifier naming a failing sub-repo, or `""` when it is the session cwd. */
+function whereLabel(root: string, cwd: string): string {
+  return root === cwd ? "" : ` in ${relative(cwd, root) || root}`;
+}
+
+/** True when `file` (relative to `cwd`, or absolute) resolves inside `root`. */
+function fileInRoot(file: string, root: string, cwd: string): boolean {
+  const rel = relative(root, absPath(file, cwd));
+  return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
+}
+
+/**
+ * The distinct gate roots touched by `files`: each file's nearest enclosing repo
+ * (via `findRoot`, ceiling `cwd`), falling back to `cwd` when no marker is found.
+ * Always yields at least `[cwd]`, so an untracked/no-file mutation still gates.
+ */
+function distinctGateRoots(
+  files: readonly string[],
+  cwd: string,
+  findRoot: GateRootFinder,
+): string[] {
+  const roots = new Set<string>();
+  for (const file of files) {
+    roots.add(findRoot(dirname(absPath(file, cwd)), cwd) ?? cwd);
+  }
+  if (roots.size === 0) roots.add(cwd);
+  return [...roots];
 }
 
 function bashExitCode(details: unknown): number | null {
@@ -177,6 +213,7 @@ function failureDetail(run: GateRun): string {
  */
 export function registerVerify(pi: ExtensionAPI, deps: VerifyDeps = {}): void {
   const discover = deps.discover ?? discoverGate;
+  const findRoot = deps.findRoot ?? findGateRoot;
   const readConfig = deps.readConfig ?? readVerifyConfig;
   const probeFile = deps.probeFile ?? probeFileOnDisk;
   const now = deps.now ?? ((): number => Date.now());
@@ -199,14 +236,17 @@ export function registerVerify(pi: ExtensionAPI, deps: VerifyDeps = {}): void {
     deps.diagnostics ??
     (async (file, cwd) => {
       if (!TS_LIKE.test(file)) return undefined;
-      const gate = discover(cwd);
+      // Root the typecheck at the file's nearest repo, not the session cwd, so a
+      // file inside a sub-repo is diagnosed by that repo's gate.
+      const abs = absPath(file, cwd);
+      const root = findRoot(dirname(abs), cwd) ?? cwd;
+      const gate = discover(root);
       const typecheck = gate.commands.find((c) => /typecheck|tsc|check/i.test(c.label));
       if (!gate.found || typecheck === undefined) return undefined;
       const timeoutMs = readConfig(cwd).gateTimeoutMs;
-      const { output } = await runCommand(typecheck.command, typecheck.args, cwd, timeoutMs);
-      const abs = absPath(file, cwd);
-      const rel = relative(cwd, abs);
-      return parseGateOutput(output, { cwd }).findings.filter(
+      const { output } = await runCommand(typecheck.command, typecheck.args, root, timeoutMs);
+      const rel = relative(root, abs);
+      return parseGateOutput(output, { cwd: root }).findings.filter(
         (f) => f.file === rel || f.file === abs,
       );
     });
@@ -282,22 +322,52 @@ export function registerVerify(pi: ExtensionAPI, deps: VerifyDeps = {}): void {
     };
   };
 
-  const recordGate = (run: GateRun): void => {
+  const recordGate = (run: GateRun, root: string, sessionCwd: string): void => {
     // A spawn-failed run never enters the ledger: tooling-absent is not a red
     // gate, and recording exit 127 would arm the green-lie tripwire on a
     // missing binary instead of a real failure.
     if (run.toolingAbsent) return;
-    for (const c of run.commands) ledger.recordGateRun(c.label, c.exitCode, c.kind);
+    // Tag the command with its sub-repo when the gate ran outside the session
+    // cwd, so a multi-repo receipt distinguishes which repo each command ran in.
+    const prefix = root === sessionCwd ? "" : `${relative(sessionCwd, root) || root}: `;
+    for (const c of run.commands) ledger.recordGateRun(`${prefix}${c.label}`, c.exitCode, c.kind);
   };
 
   /**
-   * Assemble the compact incident brief for a red gate run: the failing
-   * output, a `git diff --stat` churn summary, and pointers to those files.
-   * The raw diff is never fetched, only the `--stat` summary.
+   * Run the discovered gate for each distinct repo root touched this turn, in
+   * its OWN directory, recording each. Roots with no gate are skipped; the
+   * result preserves discovery order so the first red root is deterministic.
    */
-  const redBrief = async (run: GateRun, cwd: string): Promise<string> => {
-    const files = ledger.filesSinceGreen();
-    const statSummary = await gitStat(files, cwd);
+  const runRootGates = async (
+    roots: readonly string[],
+    sessionCwd: string,
+    timeoutMs: number,
+  ): Promise<Array<{ root: string; run: GateRun }>> => {
+    const results: Array<{ root: string; run: GateRun }> = [];
+    for (const root of roots) {
+      const gate = discover(root);
+      if (!gate.found) continue;
+      const run = await runGate(gate, root, timeoutMs);
+      recordGate(run, root, sessionCwd);
+      results.push({ root, run });
+    }
+    return results;
+  };
+
+  /**
+   * Assemble the compact incident brief for a red gate run, scoped to the
+   * failing repo `root`: the failing output, a `git diff --stat` churn summary
+   * of that repo's changed files, and pointers to them. The raw diff is never
+   * fetched, only the `--stat` summary.
+   */
+  const redBrief = async (run: GateRun, root: string, sessionCwd: string): Promise<string> => {
+    const all = ledger.filesSinceGreen();
+    const scoped = all.filter((f) => fileInRoot(f, root, sessionCwd));
+    const files = scoped.length > 0 ? scoped : all;
+    const statSummary = await gitStat(
+      files.map((f) => absPath(f, sessionCwd)),
+      root,
+    );
     return buildIncidentBrief({
       exitCode: run.exitCode,
       failure: failureDetail(run),
@@ -365,31 +435,36 @@ export function registerVerify(pi: ExtensionAPI, deps: VerifyDeps = {}): void {
     }
 
     if (claim && dirty && config.doneGate) {
-      const gate = discover(ctx.cwd);
-      if (gate.found) {
-        const run = await runGate(gate, ctx.cwd, config.gateTimeoutMs);
-        recordGate(run);
-        if (run.toolingAbsent) {
-          // Spawn failure is tooling-absent, never a red gate: soft note, no
-          // block, and fall through to the receipt like a claim with no gate.
-          if (!night && rate.allow("tooling", nowMs)) {
-            inject(TOOLING_TYPE, toolingNote(run), false);
-          }
-        } else if (run.exitCode !== 0) {
+      // Root the gate at each touched sub-repo, not just the session cwd, and
+      // run every distinct root's gate in its own directory (T-380).
+      const roots = distinctGateRoots(ledger.filesSinceGreen(), ctx.cwd, findRoot);
+      const results = await runRootGates(roots, ctx.cwd, config.gateTimeoutMs);
+      if (results.length === 0) {
+        // No gate found in any touched root; fall back to the cheap tripwire.
+        if (config.greenLie && ledger.lastGateFailed()) {
+          fireTripwire(rate, nowMs);
+          return;
+        }
+      } else {
+        const red = results.find((r) => !r.run.toolingAbsent && r.run.exitCode !== 0);
+        if (red !== undefined) {
           if (rate.allow("donegate", nowMs)) {
+            const where = whereLabel(red.root, ctx.cwd);
             inject(
               DONE_GATE_TYPE,
-              `done-gate: your done-claim followed unverified edits — the gate was re-run and FAILED. Fix before claiming done.\n${await redBrief(run, ctx.cwd)}`,
+              `done-gate: your done-claim followed unverified edits — the gate${where} was re-run and FAILED. Fix before claiming done.\n${await redBrief(red.run, red.root, ctx.cwd)}`,
               true,
             );
           }
           return; // blocked: no clean receipt on a red gate
         }
+        const toolless = results.find((r) => r.run.toolingAbsent);
+        if (toolless !== undefined && !night && rate.allow("tooling", nowMs)) {
+          // Spawn failure is tooling-absent, never a red gate: soft note, no
+          // block, and fall through to the receipt like a claim with no gate.
+          inject(TOOLING_TYPE, toolingNote(toolless.run), false);
+        }
         // passed (or tooling-absent) → fall through to the receipt
-      } else if (config.greenLie && ledger.lastGateFailed()) {
-        // No gate to re-run, but a prior run failed; fall back to the cheap tripwire.
-        fireTripwire(rate, nowMs);
-        return;
       }
     } else if (claim && config.greenLie && ledger.lastGateFailed()) {
       fireTripwire(rate, nowMs);
@@ -406,19 +481,21 @@ export function registerVerify(pi: ExtensionAPI, deps: VerifyDeps = {}): void {
       // Rate-limit the RUN (not just the injection): the gate fires at most once
       // per window while the agent edits, so it never runs on every turn.
       if (!rate.allow("test-run", nowMs)) return;
-      const gate = discover(ctx.cwd);
-      if (gate.found) {
-        const run = await runGate(gate, ctx.cwd, config.gateTimeoutMs);
-        recordGate(run);
-        if (run.toolingAbsent) {
-          // Missing binary, not a failing gate; report tooling-absent softly.
-          if (rate.allow("tooling", nowMs)) inject(TOOLING_TYPE, toolingNote(run), false);
-        } else if (run.exitCode !== 0) {
-          inject(
-            TEST_TYPE,
-            `verification: the gate failed after your changes — re-run and fix.\n${await redBrief(run, ctx.cwd)}`,
-            false,
-          );
+      const roots = distinctGateRoots(ledger.filesSinceGreen(), ctx.cwd, findRoot);
+      const results = await runRootGates(roots, ctx.cwd, config.gateTimeoutMs);
+      const red = results.find((r) => !r.run.toolingAbsent && r.run.exitCode !== 0);
+      if (red !== undefined) {
+        const where = whereLabel(red.root, ctx.cwd);
+        inject(
+          TEST_TYPE,
+          `verification: the gate${where} failed after your changes — re-run and fix.\n${await redBrief(red.run, red.root, ctx.cwd)}`,
+          false,
+        );
+      } else {
+        const toolless = results.find((r) => r.run.toolingAbsent);
+        // Missing binary, not a failing gate; report tooling-absent softly.
+        if (toolless !== undefined && rate.allow("tooling", nowMs)) {
+          inject(TOOLING_TYPE, toolingNote(toolless.run), false);
         }
       }
       return;

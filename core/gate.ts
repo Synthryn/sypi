@@ -5,7 +5,7 @@
  */
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
-import { isAbsolute, join, relative } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 
 // ---------------------------------------------------------------------------
 // Discovery
@@ -33,6 +33,11 @@ export interface GateDescriptor {
   /** One-line explanation of what was (or was not) found. */
   reason: string;
 }
+
+/** Filenames that mark a directory as a repo root with a runnable gate. */
+const MAKEFILE_NAMES = ["Makefile", "makefile", "GNUmakefile"] as const;
+const JUSTFILE_NAMES = ["justfile", "Justfile", ".justfile"] as const;
+const PRECOMMIT_NAMES = [".pre-commit-config.yaml", ".pre-commit-config.yml"] as const;
 
 type PackageManager = "npm" | "pnpm" | "yarn" | "bun";
 
@@ -121,9 +126,7 @@ function readFileSafe(path: string): string {
 }
 
 function discoverFromMakefile(cwd: string): GateDescriptor | undefined {
-  const path = ["Makefile", "makefile", "GNUmakefile"]
-    .map((n) => join(cwd, n))
-    .find((p) => existsSync(p));
+  const path = MAKEFILE_NAMES.map((n) => join(cwd, n)).find((p) => existsSync(p));
   if (path === undefined) return undefined;
   const target = pickTarget(ruleTargets(readFileSafe(path)));
   if (target === undefined) return undefined;
@@ -136,9 +139,7 @@ function discoverFromMakefile(cwd: string): GateDescriptor | undefined {
 }
 
 function discoverFromJustfile(cwd: string): GateDescriptor | undefined {
-  const path = ["justfile", "Justfile", ".justfile"]
-    .map((n) => join(cwd, n))
-    .find((p) => existsSync(p));
+  const path = JUSTFILE_NAMES.map((n) => join(cwd, n)).find((p) => existsSync(p));
   if (path === undefined) return undefined;
   const target = pickTarget(ruleTargets(readFileSafe(path)));
   if (target === undefined) return undefined;
@@ -151,9 +152,7 @@ function discoverFromJustfile(cwd: string): GateDescriptor | undefined {
 }
 
 function discoverFromPreCommit(cwd: string): GateDescriptor | undefined {
-  const path = [".pre-commit-config.yaml", ".pre-commit-config.yml"]
-    .map((n) => join(cwd, n))
-    .find((p) => existsSync(p));
+  const path = PRECOMMIT_NAMES.map((n) => join(cwd, n)).find((p) => existsSync(p));
   if (path === undefined) return undefined;
   return {
     found: true,
@@ -183,6 +182,46 @@ export function discoverGate(cwd: string): GateDescriptor {
       reason: "no package.json scripts, Makefile/justfile targets, or pre-commit config found",
     }
   );
+}
+
+/** Every filename whose presence marks a directory as a gate-bearing repo root. */
+const GATE_MARKERS: readonly string[] = [
+  "package.json",
+  ...MAKEFILE_NAMES,
+  ...JUSTFILE_NAMES,
+  ...PRECOMMIT_NAMES,
+];
+
+/** True when `dir` holds any gate marker file (the same set discovery keys off). */
+function hasGateMarker(dir: string): boolean {
+  return GATE_MARKERS.some((name) => existsSync(join(dir, name)));
+}
+
+/** True when `child` is `parent` itself or nested beneath it. */
+function isWithin(child: string, parent: string): boolean {
+  if (child === parent) return true;
+  const rel = relative(parent, child);
+  return rel !== "" && !rel.startsWith("..") && !isAbsolute(rel);
+}
+
+/**
+ * Find the gate root for an edited file: walk upward from `startDir` to
+ * `ceiling` (inclusive) and return the nearest directory holding a gate marker
+ * (package.json, Makefile, justfile, or pre-commit config) — i.e. the file's
+ * enclosing repo. `ceiling` (the session cwd) bounds the walk so it never climbs
+ * above it. Returns `undefined` when no marker exists between `startDir` and
+ * `ceiling`, letting the caller fall back to `ceiling`. When `startDir` is not
+ * under `ceiling`, only `startDir` itself is inspected.
+ */
+export function findGateRoot(startDir: string, ceiling: string): string | undefined {
+  const top = resolve(ceiling);
+  let dir = resolve(startDir);
+  if (!isWithin(dir, top)) return hasGateMarker(dir) ? dir : undefined;
+  for (;;) {
+    if (hasGateMarker(dir)) return dir;
+    if (dir === top) return undefined; // reached the ceiling with no marker
+    dir = dirname(dir);
+  }
 }
 
 // ---------------------------------------------------------------------------

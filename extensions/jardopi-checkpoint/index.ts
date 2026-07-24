@@ -498,6 +498,61 @@ export function registerReviewCommands(pi: ExtensionAPI): void {
   });
 }
 
+/** Max chars of stdout/stderr kept in a shadow-git failure message. */
+const EXEC_OUTPUT_CLAMP = 500;
+
+/** Substring git prints (usually to stderr, version-dependent) when `add -A`
+ * stages a nested repo's `.git` boundary as a gitlink. */
+const EMBEDDED_REPO_MARKER = "embedded git repositor";
+
+/**
+ * checkpoint cannot snapshot a workspace root: the shadow repo's `git add -A`
+ * trips over nested `.git` directories and stages them as gitlinks, which
+ * then fails to commit cleanly. Rather than commit a misleading partial
+ * snapshot, checkpoint refuses outright.
+ */
+const NESTED_REPO_MESSAGE =
+  "checkpoint: cannot snapshot - this directory contains nested git repositories " +
+  "(a workspace root, not a single repo) - start jardopi inside an individual repo " +
+  "to enable checkpoints";
+
+/** Trim and clamp exec output to a sane length for an error message. */
+function clampOutput(text: string): string {
+  const trimmed = text.trim();
+  return trimmed.length > EXEC_OUTPUT_CLAMP ? `${trimmed.slice(0, EXEC_OUTPUT_CLAMP)}…` : trimmed;
+}
+
+/**
+ * Format a failed shadow-git step into a message that is never empty: the
+ * failing subcommand, its exit code, and both stdout and stderr (trimmed,
+ * clamped) — `git add`/`git commit` warnings such as "adding embedded git
+ * repository" often land on stdout, not stderr, so either stream alone can
+ * be misleading or blank.
+ */
+export function shadowGitError(subcommand: string, result: ExecResult): Error {
+  const stdout = clampOutput(result.stdout);
+  const stderr = clampOutput(result.stderr);
+  return new Error(
+    `shadow ${subcommand} failed (exit ${result.code}, ` +
+      `stdout: ${stdout === "" ? "(empty)" : stdout}, ` +
+      `stderr: ${stderr === "" ? "(empty)" : stderr})`,
+  );
+}
+
+/** True when a shadow `git add -A` warned about staging a nested repo as a gitlink. */
+export function hasEmbeddedRepoWarning(add: ExecResult): boolean {
+  return `${add.stdout}\n${add.stderr}`.toLowerCase().includes(EMBEDDED_REPO_MARKER);
+}
+
+/**
+ * True when `git status --porcelain=v2` output lists a gitlink-mode (160000)
+ * entry — the fallback signal for when `advice.addEmbeddedRepo` is configured
+ * off and `git add -A` prints no warning text at all.
+ */
+export function hasGitlinkEntries(porcelainV2: string): boolean {
+  return porcelainV2.split("\n").some((line) => / 160000 /.test(line));
+}
+
 export default function jardopiCheckpoint(pi: ExtensionAPI): void {
   /** Serializes shadow-repo mutations (parallel tool results share one index). */
   let chain: Promise<unknown> = Promise.resolve();
@@ -518,7 +573,7 @@ export default function jardopiCheckpoint(pi: ExtensionAPI): void {
     const shadow = projectDir("checkpoints", cwd);
     if (!existsSync(join(shadow, "HEAD"))) {
       const init = await git(shadow, cwd, ["init"]);
-      if (init.code !== 0) throw new Error(`shadow git init failed: ${init.stderr.trim()}`);
+      if (init.code !== 0) throw shadowGitError("init", init);
     }
     return shadow;
   };
@@ -531,8 +586,11 @@ export default function jardopiCheckpoint(pi: ExtensionAPI): void {
     serialize(async (): Promise<SnapshotOutcome> => {
       const shadow = await ensureShadow(ctx.cwd);
       const add = await git(shadow, ctx.cwd, ["add", "-A"]);
-      if (add.code !== 0) throw new Error(`shadow add failed: ${add.stderr.trim()}`);
-      const status = await git(shadow, ctx.cwd, ["status", "--porcelain"]);
+      if (add.code !== 0) throw shadowGitError("add -A", add);
+      const status = await git(shadow, ctx.cwd, ["status", "--porcelain=v2"]);
+      if (hasEmbeddedRepoWarning(add) || hasGitlinkEntries(status.stdout)) {
+        throw new Error(NESTED_REPO_MESSAGE);
+      }
       if (status.stdout.trim() === "") return { kind: "unchanged" };
       const files = status.stdout.trim().split("\n").length;
       const commit = await git(shadow, ctx.cwd, [
@@ -544,7 +602,7 @@ export default function jardopiCheckpoint(pi: ExtensionAPI): void {
         "-m",
         `checkpoint (${trigger})`,
       ]);
-      if (commit.code !== 0) throw new Error(`shadow commit failed: ${commit.stderr.trim()}`);
+      if (commit.code !== 0) throw shadowGitError("commit", commit);
       const head = await git(shadow, ctx.cwd, ["rev-parse", "HEAD"]);
       const id = head.stdout.trim();
       const mappedId = entryId ?? lastEntryId(ctx);

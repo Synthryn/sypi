@@ -5,14 +5,17 @@ import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { SelectListTheme } from "@earendil-works/pi-tui";
 import { projectDir } from "../../core/index.ts";
-import { createHarness, type Harness } from "../../test/harness.ts";
+import { createHarness, type ExecResult, type Harness } from "../../test/harness.ts";
 import extension, {
   budgetDiff,
   buildReviewRequest,
   deriveIntentLabel,
   extractTicket,
+  hasEmbeddedRepoWarning,
+  hasGitlinkEntries,
   parseCheckpointRow,
   parseReviewArgs,
+  shadowGitError,
   validateLabel,
   validateTicket,
 } from "./index.ts";
@@ -257,6 +260,101 @@ describe("jardopi-checkpoint", () => {
     const lines = (list.content[0]?.text ?? "").split("\n");
     expect(lines[0]).toContain("checkpoint (edit str_replace)");
     expect(lines[1]).toContain("checkpoint (manual)");
+  });
+
+  it("refuses to snapshot a workspace root containing nested git repositories", async () => {
+    // A committed nested repo, so `git add -A` reaches the embedded-repo
+    // warning path rather than failing outright on an unborn HEAD.
+    const nested = join(project, "nested-repo");
+    execFileSync("git", ["init", "-q", nested]);
+    execFileSync("git", ["-C", nested, "config", "user.email", "test@jardopi"]);
+    execFileSync("git", ["-C", nested, "config", "user.name", "jardopi test"]);
+    writeFileSync(join(nested, "f.txt"), "hi\n");
+    execFileSync("git", ["-C", nested, "add", "-A"]);
+    execFileSync("git", ["-C", nested, "commit", "-q", "-m", "init"]);
+
+    const result = await h.callTool("checkpoint", { op: "snapshot" });
+    expect(result.isError).toBe(true);
+    expect(result.content[0]?.text).toBe(
+      "checkpoint: cannot snapshot - this directory contains nested git repositories " +
+        "(a workspace root, not a single repo) - start jardopi inside an individual repo " +
+        "to enable checkpoints",
+    );
+    // No partial snapshot: the shadow repo never gets a commit out of this
+    // (rev-parse on an unborn HEAD exits nonzero, so a throw itself proves it).
+    expect(() =>
+      shadowGit(shadow, project, ["rev-parse", "--verify", "--quiet", "HEAD"]),
+    ).toThrow();
+  });
+});
+
+function fakeResult(patch: Partial<ExecResult>): ExecResult {
+  return { stdout: "", stderr: "", code: 1, killed: false, ...patch };
+}
+
+describe("shadowGitError", () => {
+  it("is never empty even when both stdout and stderr are blank", () => {
+    const message = shadowGitError("commit", fakeResult({ code: 128 })).message;
+    expect(message).toContain("shadow commit failed");
+    expect(message).toContain("exit 128");
+    expect(message.length).toBeGreaterThan(0);
+  });
+
+  it("surfaces a stdout-only failure (git commit/add warnings often land on stdout)", () => {
+    const message = shadowGitError(
+      "add -A",
+      fakeResult({ code: 128, stdout: "warning: adding embedded git repository: nested" }),
+    ).message;
+    expect(message).toContain("shadow add -A failed");
+    expect(message).toContain("exit 128");
+    expect(message).toContain("adding embedded git repository: nested");
+  });
+
+  it("clamps long output to a sane length", () => {
+    const huge = "x".repeat(2000);
+    const message = shadowGitError("add -A", fakeResult({ code: 1, stderr: huge })).message;
+    expect(message.length).toBeLessThan(700);
+  });
+});
+
+describe("hasEmbeddedRepoWarning", () => {
+  it("detects the warning on stderr or stdout, case-insensitively", () => {
+    expect(
+      hasEmbeddedRepoWarning({
+        stdout: "",
+        stderr: "warning: Adding embedded git repository: nested",
+        code: 0,
+        killed: false,
+      }),
+    ).toBe(true);
+    expect(
+      hasEmbeddedRepoWarning({
+        stdout: "adding embedded git repository: nested",
+        stderr: "",
+        code: 0,
+        killed: false,
+      }),
+    ).toBe(true);
+  });
+
+  it("is false for an ordinary successful add", () => {
+    expect(hasEmbeddedRepoWarning({ stdout: "", stderr: "", code: 0, killed: false })).toBe(false);
+  });
+});
+
+describe("hasGitlinkEntries", () => {
+  it("detects a 160000 (gitlink) mode entry in porcelain=v2 output", () => {
+    const line =
+      "1 A. S... 000000 160000 160000 0000000000000000000000000000000000000000 " +
+      "d306343247b7d1d6b5b81d3209b3468fa95ec138 nested";
+    expect(hasGitlinkEntries(line)).toBe(true);
+  });
+
+  it("is false for ordinary file entries", () => {
+    const line =
+      "1 A. N... 000000 100644 100644 0000000000000000000000000000000000000000 " +
+      "bf1a1fdefa3c7f4b0180a75a951e9574662a8bc8 top.txt";
+    expect(hasGitlinkEntries(line)).toBe(false);
   });
 });
 
