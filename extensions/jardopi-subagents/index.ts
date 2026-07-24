@@ -48,12 +48,15 @@ import {
   CAVEMAN_ULTRA,
   clampLines,
   DEFAULT_PROFILE,
+  genericToolCard,
   type LineBuilder,
   listProfiles,
   mountBoard,
   projectDir,
   rule,
   stateDir,
+  strArg,
+  toolCardRenderers,
 } from "../../core/index.ts";
 import {
   type ChildControl,
@@ -1755,6 +1758,19 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
   } catch {
     // Unreadable defs — register the tool without a catalog rather than fail.
   }
+  // Shared compact card for the `agent` tool's own result. This is the tool-call
+  // result surface only — the pinned lifecycle widget (CARD_ENTRY / footer pill)
+  // is a separate registerEntryRenderer/setStatus surface and is untouched, so
+  // there is no double-render. The op:status/op:wait results are chiefly model-
+  // facing (the human reads the rich done/failed card), so the generic full-text
+  // expand behind ctrl+o keeps them one line while preserving the answer.
+  const agentCard = genericToolCard({
+    target: (args): string => {
+      const op = strArg(args, "op") ?? "";
+      const ref = strArg(args, "id") ?? strArg(args, "name") ?? "";
+      return ref === "" ? op : `${op} ${ref}`;
+    },
+  });
   pi.registerTool({
     name: "agent",
     label: "Subagent",
@@ -1775,6 +1791,7 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
       "are notified on your next turn — no need to poll. A footer pill tracks running agents." +
       catalog,
     parameters,
+    ...toolCardRenderers("agent", agentCard),
     async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
       if (params.op === "ask") {
         // ask-never-assume: route a clarifying question UP the child↔parent

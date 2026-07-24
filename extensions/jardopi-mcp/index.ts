@@ -14,9 +14,11 @@ import type { TSchema } from "typebox";
 import {
   activeProfile,
   boundTheme,
+  genericToolCard,
   mountBoard,
   pickValue,
   readProfile,
+  toolCardRenderers,
   writeProfile,
 } from "../../core/index.ts";
 // Heavy tui component — type-only in the barrel; values deep-imported.
@@ -291,11 +293,16 @@ function registerMcpTool(
   client: McpClient,
   tool: McpToolDefinition,
 ): void {
+  const toolName = `${serverName}__${tool.name}`;
   pi.registerTool({
-    name: `${serverName}__${tool.name}`,
+    name: toolName,
     label: `MCP ${serverName}/${tool.name}`,
     description: tool.description ?? `MCP tool "${tool.name}" from server "${serverName}".`,
     parameters: asSchema(tool.inputSchema),
+    // Shared compact card. MCP params are arbitrary per tool (no universal op/
+    // sub-tool arg), so no header target — `server__tool` already names it; the
+    // generic full-text expand keeps the external result behind ctrl+o.
+    ...toolCardRenderers(toolName, genericToolCard()),
     async execute(_toolCallId, params, _signal, _onUpdate, ctx): Promise<ToolResult> {
       try {
         const callResult = await client.callTool(tool.name, params);

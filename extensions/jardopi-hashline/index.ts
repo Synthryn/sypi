@@ -10,6 +10,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { Type } from "typebox";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { genericToolCard, strArg, toolCardRenderers } from "../../core/index.ts";
 
 export function lineHash(line: string): string {
   return createHash("sha256").update(line.trimEnd()).digest("hex").slice(0, 8);
@@ -216,6 +217,26 @@ function fail(message: string): {
   return { content: [{ type: "text", text: message }], details: undefined, isError: true };
 }
 
+/**
+ * The compact card for the hashline edit tool. Unlike Pi's built-in edit,
+ * hashline returns no `details.diff` (its body is the op summary + fresh anchors
+ * + an optional bracket warning), so a diff card is impossible without touching
+ * execute. Falls back to the generic full-text expand, but keeps the header
+ * edit-like: the file path as the target and the op's first line ("replaced
+ * L4-L6 with 2 line(s)") as the summary rather than a bare line count.
+ */
+const editCard = genericToolCard({
+  target: (args) => strArg(args, "path") ?? "",
+  summarize: (view, fg) => {
+    if (view.isError) return fg("error", view.text.split("\n")[0]?.trim() || "error");
+    const first = view.text
+      .split("\n")
+      .find((line) => line.trim() !== "")
+      ?.trim();
+    return fg("success", first ?? "done");
+  },
+});
+
 export default function (pi: ExtensionAPI): void {
   pi.registerTool({
     name: "edit",
@@ -225,6 +246,7 @@ export default function (pi: ExtensionAPI): void {
       "op:replace/insert/delete apply edits addressed by anchor hash or exact line text. " +
       "Edits return fresh anchors for the touched region — no re-read needed.",
     parameters,
+    ...toolCardRenderers("edit", editCard),
     async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
       const path = isAbsolute(params.path) ? params.path : join(ctx.cwd, params.path);
       let raw: string;
