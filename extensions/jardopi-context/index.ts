@@ -31,8 +31,6 @@ import type {
 } from "@earendil-works/pi-tui";
 import { SelectList } from "@earendil-works/pi-tui";
 import { execFileSync } from "node:child_process";
-import { statSync } from "node:fs";
-import { join } from "node:path";
 import {
   assistantUsageMessage,
   boundTheme,
@@ -42,7 +40,6 @@ import {
   sessionCost,
   sessionTotals,
   type SessionTotals,
-  stateDir,
   strArg,
   toolCardRenderers,
 } from "../../core/index.ts";
@@ -397,8 +394,25 @@ export interface SavingsLedger {
 
 /** jardopi-compaction's tool-result truncation marker core: `[N chars truncated]`. */
 const TRUNCATION_MARKER = /\[(\d+) chars truncated\]/g;
-/** jardopi-toolresult's condensation marker stub id: `unfold(op:"retrieve", id:"<id>")`. */
-const STASH_MARKER = /unfold\(op:"retrieve",\s*id:"([0-9a-f]{12})"\)/g;
+/**
+ * jardopi-toolresult's truncation note. Its stats clause states both sides of
+ * the trade — `kept <N> of <M> lines, <kept size> of <original size>` — so the
+ * saving reads off the note itself; truncation is hard now, and there is no
+ * stash left to size.
+ */
+const TRUNCATION_NOTE =
+  /\[jardopi: [^\n]*? - kept \d+ of \d+ lines, ([\d.]+) (B|kB|MB) of ([\d.]+) (B|kB|MB) - /g;
+
+/** The units jardopi-toolresult's note formats sizes in, in bytes. */
+const BYTE_UNITS: Readonly<Record<string, number>> = { B: 1, kB: 1024, MB: 1024 * 1024 };
+
+/** One `<number> <unit>` size out of a truncation note, in bytes; undefined if unreadable. */
+function parseNoteBytes(value: string | undefined, unit: string | undefined): number | undefined {
+  const scale = unit === undefined ? undefined : BYTE_UNITS[unit];
+  const size = Number(value);
+  if (scale === undefined || !Number.isFinite(size)) return undefined;
+  return size * scale;
+}
 
 /**
  * Every leaf string across the session entries, flattened so the char-based
@@ -441,34 +455,30 @@ export function compactionSavings(strings: readonly string[]): {
 }
 
 /**
- * Chars saved by jardopi-toolresult's condensers: original size minus the
- * condensed block, per marker. `measured` is true once any stash resolves;
- * `measured:false` means every stash was pruned, so the figure understates.
+ * Chars saved by jardopi-toolresult's condensers: per truncation note, the
+ * original size minus what survived. kB/MB figures are rounded to one decimal
+ * in the note, so a large result's saving is approximate — never fabricated.
  */
-export function toolresultSavings(
-  strings: readonly string[],
-  stashChars: (id: string) => number | undefined,
-): { tokensSaved: number; events: number; measured: boolean } {
+export function toolresultSavings(strings: readonly string[]): {
+  tokensSaved: number;
+  events: number;
+} {
   let chars = 0;
   let events = 0;
-  let measured = false;
   for (const s of strings) {
-    for (const m of s.matchAll(STASH_MARKER)) {
-      const id = m[1];
-      if (id === undefined) continue;
+    for (const m of s.matchAll(TRUNCATION_NOTE)) {
+      const kept = parseNoteBytes(m[1], m[2]);
+      const original = parseNoteBytes(m[3], m[4]);
+      if (kept === undefined || original === undefined) continue;
       events += 1;
-      const original = stashChars(id);
-      if (original === undefined) continue;
-      measured = true;
-      chars += Math.max(0, original - s.length);
+      chars += Math.max(0, original - kept);
     }
   }
-  return { tokensSaved: Math.round(chars / CHARS_PER_TOKEN), events, measured };
+  return { tokensSaved: Math.round(chars / CHARS_PER_TOKEN), events };
 }
 
 export interface SavingsInput {
   entries: readonly unknown[];
-  stashChars: (id: string) => number | undefined;
   /** rtk's own lifetime tally (`rtk gain`), or undefined when rtk/gain is unavailable. */
   rtk: { tokensSaved: number; events: number } | undefined;
 }
@@ -481,7 +491,7 @@ export interface SavingsInput {
 export function buildSavings(input: SavingsInput): SavingsLedger {
   const strings = collectStrings(input.entries);
   const compaction = compactionSavings(strings);
-  const toolresult = toolresultSavings(strings, input.stashChars);
+  const toolresult = toolresultSavings(strings);
   const sources: SavingsSource[] = [
     {
       plugin: "rtk",
@@ -503,10 +513,9 @@ export function buildSavings(input: SavingsInput): SavingsLedger {
       plugin: "toolresult",
       tokensSaved: toolresult.tokensSaved,
       events: toolresult.events,
-      measured: toolresult.measured,
+      measured: toolresult.events > 0,
       scope: "session",
-      note:
-        toolresult.events > 0 && !toolresult.measured ? "condensed; originals pruned" : "condenser",
+      note: "condenser",
     },
     {
       plugin: "inclean",
@@ -655,8 +664,6 @@ export interface ContextDeps {
   costOf: (modelId: string, tokens: TokenCounts) => number | undefined;
   /** rtk's lifetime savings (`rtk gain -f json`), or undefined when unavailable. */
   readRtkGain: () => { tokensSaved: number; events: number } | undefined;
-  /** Char count of a toolresult stash by stub id, or undefined when pruned/missing. */
-  readStashChars: (id: string) => number | undefined;
 }
 
 function toolDefChars(tool: ToolInfo): number {
@@ -679,7 +686,7 @@ export function buildReport(deps: ContextDeps): ContextReport {
     sessionTokens: sessionTotals(entries),
     sessionCost: sessionCost(entries, deps.isOAuth),
     audit: mcpServerCosts(tools),
-    savings: buildSavings({ entries, stashChars: deps.readStashChars, rtk: deps.readRtkGain() }),
+    savings: buildSavings({ entries, rtk: deps.readRtkGain() }),
     metered: meteredSpend(entries, deps.isOAuth),
   };
 }
@@ -1040,7 +1047,6 @@ function realDeps(pi: ExtensionAPI, ctx: ExtensionContext, capture: CaptureState
     isOAuth,
     costOf,
     readRtkGain,
-    readStashChars,
   };
 }
 
@@ -1065,19 +1071,6 @@ function readRtkGain(): { tokensSaved: number; events: number } | undefined {
     if (typeof saved !== "number") return undefined;
     const commands = s["total_commands"];
     return { tokensSaved: saved, events: typeof commands === "number" ? commands : 0 };
-  } catch {
-    return undefined;
-  }
-}
-
-/**
- * Char size of a jardopi-toolresult stash by stub id (the original before
- * condensation); undefined when pruned past its TTL or the id is unknown.
- * L3: read-only.
- */
-function readStashChars(id: string): number | undefined {
-  try {
-    return statSync(join(stateDir("toolresult"), `${id}.json`)).size;
   } catch {
     return undefined;
   }

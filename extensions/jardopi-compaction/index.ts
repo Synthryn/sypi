@@ -5,12 +5,14 @@
  */
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import {
   activeProfile,
   contextFillPercent,
   genericToolCard,
+  isEnabled,
   readProfile,
   stateDir,
   toolCardRenderers,
@@ -38,14 +40,26 @@ export const EMERGENCY_THRESHOLD = 0.95;
 /** Max chars a single text tool-result block may occupy (code-default fallback). */
 export const MAX_TOOL_RESULT_CHARS = 8000;
 /**
- * Ordering resolution: jardopi-toolresult registers this tool as
- * its reversible-restore surface. When it's active, toolresult owns oversized
- * single-result handling (it stashes the TRUE original FIRST), so our per-result
- * fallback truncation defers entirely — it must never shorten a block before
- * toolresult can stash it. Detection is by tool name (feature-detect, not an
- * import: L1 independence holds).
+ * Ordering resolution: jardopi-toolresult also hooks `tool_result` and hard-
+ * truncates an oversized result, spilling the TRUE original to a recovery file
+ * first. `tool_result` handlers chain in extension load order and toolresult
+ * loads after this extension, so truncating here would hand it already-shortened
+ * text to spill — the recovery file would preserve our truncation, not the
+ * original. So our per-result fallback truncation defers entirely whenever
+ * toolresult is live, and only fires as a safety net when it is not.
+ *
+ * Live means installed alongside us AND enabled by the active profile's
+ * extension gate — a path-and-name contract, never an import (L1 holds: delete
+ * that directory or gate it off and the fallback below re-enables itself).
+ * It replaces an older check for an `unfold` tool in `pi.getActiveTools()`:
+ * toolresult now registers zero tools, and its truncation note only lands after
+ * this hook has already run, so neither a tool name nor a per-result marker can
+ * see it.
  */
-export const TOOLRESULT_SENTINEL_TOOL = "unfold";
+export const TOOLRESULT_EXTENSION = "jardopi-toolresult";
+const TOOLRESULT_INDEX = fileURLToPath(
+  new URL(`../${TOOLRESULT_EXTENSION}/index.ts`, import.meta.url),
+);
 /** ≥ this many attempts inside the window trips the breaker (code-default fallback). */
 const BREAKER_MAX_ATTEMPTS = 3;
 const BREAKER_WINDOW_MS = 120_000;
@@ -297,14 +311,15 @@ export default function (pi: ExtensionAPI): void {
   });
 
   // Per-result FALLBACK: trim a single huge text block before it lands in
-  // context. This defers ENTIRELY to jardopi-toolresult when it's active —
-  // that extension shortens oversized results reversibly (it stashes the true
-  // original FIRST), so truncating here would irreversibly clobber what it stashes
-  // (an ordering bug). It only fires as a safety net when toolresult is absent;
-  // the primary mechanism is now the aggregate smart-prune in the context hook.
+  // context. This defers ENTIRELY to jardopi-toolresult when it's live — that
+  // extension hard-truncates an oversized result and spills the true original to
+  // a recovery file FIRST, so truncating here would leave it spilling our
+  // truncation instead (an ordering bug). It only fires as a safety net when
+  // toolresult is absent; the primary mechanism is now the aggregate
+  // smart-prune in the context hook.
   pi.on("tool_result", (event) => {
     if (!truncateEnabled) return undefined;
-    if (toolresultActive(pi)) return undefined;
+    if (toolresultActive()) return undefined;
     let changed = false;
     const content = event.content.map((item) => {
       if (item.type !== "text" || item.text.length <= maxToolResultChars) return item;
@@ -316,14 +331,13 @@ export default function (pi: ExtensionAPI): void {
 }
 
 /**
- * Is jardopi-toolresult live? Detected by its `unfold` tool being active — a
- * name check, not an import (L1). A missing/throwing `getActiveTools` reads as
- * "not active", so the fallback truncation still runs.
+ * Is jardopi-toolresult live? Installed next to us on disk and enabled by the
+ * active profile's gate. Any read failure reads as "not live", so the fallback
+ * truncation still runs.
  */
-function toolresultActive(pi: ExtensionAPI): boolean {
-  if (typeof pi.getActiveTools !== "function") return false;
+export function toolresultActive(): boolean {
   try {
-    return pi.getActiveTools().includes(TOOLRESULT_SENTINEL_TOOL);
+    return existsSync(TOOLRESULT_INDEX) && isEnabled(TOOLRESULT_EXTENSION);
   } catch {
     return false;
   }

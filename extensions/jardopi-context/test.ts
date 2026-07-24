@@ -431,7 +431,6 @@ describe("jardopi-context buildReport", () => {
       isOAuth: isAnthropicOAuth,
       costOf: () => 0,
       readRtkGain: () => undefined,
-      readStashChars: () => undefined,
       ...overrides,
     };
   }
@@ -471,7 +470,6 @@ describe("jardopi-context board (Convention A)", () => {
     isOAuth: isAnthropicOAuth,
     costOf: () => 0,
     readRtkGain: () => undefined,
-    readStashChars: () => undefined,
   });
 
   it("mounts the map/legend composition view and cycles to the list views on 'v'", () => {
@@ -544,7 +542,6 @@ describe("jardopi-context extension wiring", () => {
       isOAuth: isAnthropicOAuth,
       costOf: () => 0,
       readRtkGain: () => undefined,
-      readStashChars: () => undefined,
     };
   }
 
@@ -718,20 +715,20 @@ describe("jardopi-context savings leaderboard (view d)", () => {
     const entries = [
       // jardopi-compaction tool-result truncation marker (`…[N chars truncated]…`)
       { type: "message", message: { role: "tool", content: "head…[4000 chars truncated]…tail" } },
-      // jardopi-toolresult condensation marker carrying a stub id
+      // jardopi-toolresult truncation note, whose stats clause states both sizes
       {
         type: "message",
         message: {
           role: "tool",
           content:
-            "grep summary\n[jardopi: output condensed. Full original preserved — call " +
-            'unfold(op:"retrieve", id:"abcdef012345") to restore it, or re-run with a narrower range.]',
+            "grep summary\n[jardopi: 820 lines elided - kept 60 of 880 lines, " +
+            "1.0 kB of 9.0 kB - full output: /tmp/abcdef012345.txt - grep it or " +
+            "read a line range from that file]",
         },
       },
     ];
     const ledger = buildSavings({
       entries,
-      stashChars: (id) => (id === "abcdef012345" ? 8000 : undefined),
       rtk: { tokensSaved: 25_000_000, events: 27_000 },
     });
     const rtk = ledger.sources.find((s) => s.plugin === "rtk");
@@ -742,9 +739,9 @@ describe("jardopi-context savings leaderboard (view d)", () => {
     // compaction: 4000 chars / 4 = 1000 tokens
     expect(compaction?.measured).toBe(true);
     expect(compaction?.tokensSaved).toBe(1000);
-    // toolresult: (8000 original − condensed block length) / 4, positive here
+    // toolresult: (9216 original − 1024 kept) bytes / 4 = 2048 tokens
     expect(toolresult?.measured).toBe(true);
-    expect(toolresult?.tokensSaved).toBeGreaterThan(0);
+    expect(toolresult?.tokensSaved).toBe(2048);
     // inclean + slop keep no post-hoc signal → honest unmeasured rows, no fabricated number
     const inclean = ledger.sources.find((s) => s.plugin === "inclean");
     expect(inclean?.measured).toBe(false);
@@ -756,7 +753,7 @@ describe("jardopi-context savings leaderboard (view d)", () => {
   });
 
   it("shows rtk unmeasured when `rtk gain` is unavailable", () => {
-    const ledger = buildSavings({ entries: [], stashChars: () => undefined, rtk: undefined });
+    const ledger = buildSavings({ entries: [], rtk: undefined });
     const rtk = ledger.sources.find((s) => s.plugin === "rtk");
     expect(rtk?.measured).toBe(false);
     expect(rtk?.tokensSaved).toBe(0);

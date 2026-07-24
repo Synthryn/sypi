@@ -1,16 +1,13 @@
-import { join } from "node:path";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { SelectListTheme } from "@earendil-works/pi-tui";
-import { Type } from "typebox";
 import { beforeEach, describe, expect, it } from "vitest";
-import { readJsonState, readProfile, stateDir, writeProfile } from "../../core/index.ts";
+import { readProfile, writeProfile } from "../../core/index.ts";
 import { createHarness, type Harness } from "../../test/harness.ts";
 import { bearerForResource, canonicalResource } from "./audience.ts";
 import type { McpBoardAction } from "./board.ts";
 import { createMcpBoard, statusColor, statusGlyph } from "./board.ts";
 import { createHttpTransport, McpClient, parseSseData, spawnStdioTransport } from "./client.ts";
 import type { HttpTransportConfig, McpTransport, SpawnConfig } from "./client.ts";
-import { dietMcpText, estimateTokens, OVERSIZED_TOKENS } from "./diet.ts";
 import { activate, buildServerRows, classifyServers } from "./index.ts";
 import { encodeMessage, MessageDecoder } from "./rpc.ts";
 import type { JsonRpcMessage, JsonRpcResponse } from "./rpc.ts";
@@ -763,104 +760,32 @@ describe("jardopi-mcp spawnStdioTransport", () => {
   });
 });
 
-// ── resource_link diet (oversized MCP results parked as unfold handles) ─
+// ── result pass-through (condensing belongs to jardopi-toolresult) ───
 
-/** Register a stub `unfold` tool so the diet's availability gate reads as active. */
-function registerUnfoldStub(h: Harness): void {
-  h.pi.registerTool({
-    name: "unfold",
-    label: "Unfold",
-    description: "restore a condensed result",
-    parameters: Type.Object({}),
-    execute: async () => ({ content: [{ type: "text", text: "" }], details: undefined }),
-  });
-}
-
-/** The stub id embedded in a diet's restore marker, or undefined. */
-function stubIdOf(text: string): string | undefined {
-  return /id:"([0-9a-f]{12})"/.exec(text)?.[1];
-}
-
-describe("jardopi-mcp dietMcpText (unit)", () => {
-  beforeEach(() => {
-    createHarness(); // sets a temp PI_CODING_AGENT_DIR so the stash never hits real ~/.pi
-  });
-
-  it("estimateTokens approximates chars/4", () => {
-    expect(estimateTokens("")).toBe(0);
-    expect(estimateTokens("abcd")).toBe(1);
-    expect(estimateTokens("a".repeat(6001))).toBe(1501);
-  });
-
-  it("declines to diet a below-threshold result", () => {
-    expect(dietMcpText("a short MCP result")).toBeUndefined();
-  });
-
-  it("diets an oversized result to a smaller preview + a restorable unfold stash", () => {
-    const original = "z".repeat((OVERSIZED_TOKENS + 400) * 4);
-    const dieted = dietMcpText(original);
-    if (dieted === undefined) throw new Error("expected an oversized result to be dieted");
-    expect(dieted.length).toBeLessThan(original.length); // net token saver
-    expect(dieted).toContain('unfold(op:"retrieve"');
-    const id = stubIdOf(dieted);
-    if (id === undefined) throw new Error("expected a stub id in the diet marker");
-    // Rehydrate via the exact jardopi-toolresult contract the `unfold` tool reads back from.
-    const restored = readJsonState(
-      join(stateDir("toolresult"), `${id}.json`),
-      Type.String(),
-      undefined,
-    );
-    expect(restored).toBe(original);
-  });
-});
-
-describe("jardopi-mcp resource_link diet", () => {
-  it("diets an oversized MCP result into a compact reference, restorable via unfold", async () => {
+describe("jardopi-mcp result pass-through", () => {
+  it("inlines an oversized MCP result verbatim", async () => {
     const h = createHarness();
-    registerUnfoldStub(h);
     writeProfile({ name: "personal", mcp: { stub: { command: "node", args: [] } } });
     activate(h.pi, { spawn: makeFakeSpawn().spawn, timeoutMs: 1000 });
     await startSession(h);
 
-    const big = "x".repeat((OVERSIZED_TOKENS + 200) * 4);
+    // Nothing is held back here: jardopi-toolresult's `tool_result` hook owns
+    // oversized handling and spills the true original to a recovery file, so
+    // condensing on this surface would only condense a condensation.
+    const big = "x".repeat(8000);
     const result = await h.callTool("stub__echo", { text: big });
-    const text = result.content[0]?.text ?? "";
     expect(result.isError).toBe(false);
-    expect(text.length).toBeLessThan(`echo: ${big}`.length); // net saver
-    expect(text).toContain('unfold(op:"retrieve"');
-
-    const id = stubIdOf(text);
-    if (id === undefined) throw new Error("expected a stub id in the diet marker");
-    const restored = readJsonState(
-      join(stateDir("toolresult"), `${id}.json`),
-      Type.String(),
-      undefined,
-    );
-    expect(restored).toBe(`echo: ${big}`);
+    expect(result.content[0]?.text).toBe(`echo: ${big}`);
   });
 
-  it("leaves a small MCP result inline (declines to diet)", async () => {
+  it("inlines a small MCP result unchanged", async () => {
     const h = createHarness();
-    registerUnfoldStub(h);
     writeProfile({ name: "personal", mcp: { stub: { command: "node", args: [] } } });
     activate(h.pi, { spawn: makeFakeSpawn().spawn, timeoutMs: 1000 });
     await startSession(h);
 
     const result = await h.callTool("stub__echo", { text: "hi" });
     expect(result.content[0]?.text).toBe("echo: hi");
-    expect(result.content[0]?.text ?? "").not.toContain("unfold(");
-  });
-
-  it("does not diet when unfold is unavailable — standalone-safe (no dead-end marker)", async () => {
-    const h = createHarness(); // no unfold tool registered
-    writeProfile({ name: "personal", mcp: { stub: { command: "node", args: [] } } });
-    activate(h.pi, { spawn: makeFakeSpawn().spawn, timeoutMs: 1000 });
-    await startSession(h);
-
-    const big = "x".repeat((OVERSIZED_TOKENS + 200) * 4);
-    const result = await h.callTool("stub__echo", { text: big });
-    expect(result.content[0]?.text).toBe(`echo: ${big}`); // full, inline
-    expect(result.content[0]?.text ?? "").not.toContain("unfold(");
   });
 });
 

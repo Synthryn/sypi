@@ -36,7 +36,6 @@ import type {
   McpTransport,
   SpawnConfig,
 } from "./client.ts";
-import { dietMcpText } from "./diet.ts";
 import { outputSchemaDrift } from "./validate.ts";
 
 /** Injected seams: how to open each transport, and (optionally) the timeout. */
@@ -238,38 +237,6 @@ function describeError(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-/** jardopi-toolresult's reversible-restore tool — the diet's rehydrate path. */
-const UNFOLD_TOOL = "unfold";
-
-/**
- * Is jardopi-toolresult's `unfold` tool live? The diet only fires when it is,
- * so removing jardopi-toolresult simply inlines MCP results again (L1).
- * Feature-detected by name, defensive against a missing/throwing `getActiveTools`.
- */
-function unfoldActive(pi: ExtensionAPI): boolean {
-  if (typeof pi.getActiveTools !== "function") return false;
-  try {
-    return pi.getActiveTools().includes(UNFOLD_TOOL);
-  } catch {
-    return false;
-  }
-}
-
-/**
- * Park an oversized MCP result as a compact reference (preview + restore
- * marker) instead of inlining the blob, gated on `unfold` availability and net
- * token savings (both owned by `dietMcpText`). `details` is left intact.
- */
-function dietResult(pi: ExtensionAPI, result: ToolResult): ToolResult {
-  if (!unfoldActive(pi)) return result;
-  const combined = result.content.map((block) => block.text).join("\n");
-  const dieted = dietMcpText(combined);
-  if (dieted === undefined) return result;
-  const next: ToolResult = { content: [{ type: "text", text: dieted }], details: result.details };
-  if (result.isError !== undefined) next.isError = result.isError;
-  return next;
-}
-
 /**
  * Warn-only outputSchema validation. If the server declared an
  * `outputSchema` and its `structuredContent` drifts from it, surface one warning
@@ -307,7 +274,10 @@ function registerMcpTool(
       try {
         const callResult = await client.callTool(tool.name, params);
         warnOnOutputDrift(tool, callResult, serverName, ctx);
-        return dietResult(pi, toToolResult(callResult));
+        // Inlined verbatim: condensing an oversized result is jardopi-toolresult's
+        // `tool_result` job, which hard-truncates and spills the true original to a
+        // recovery file. Doing it here too would only condense a condensation.
+        return toToolResult(callResult);
       } catch (error) {
         return {
           content: [

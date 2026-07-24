@@ -11,6 +11,8 @@ import extension, {
   MAX_TOOL_RESULT_CHARS,
   NUDGE_TYPE,
   shouldCompact,
+  TOOLRESULT_EXTENSION,
+  toolresultActive,
   truncateToolResult,
 } from "./index.ts";
 import {
@@ -70,6 +72,13 @@ async function emitContext(h: Harness): Promise<void> {
   await h.emit("context", { type: "context", messages: [] });
 }
 
+/**
+ * Profile gate that turns jardopi-toolresult off. jardopi-toolresult ships next
+ * to this extension, so it reads as live by default and the per-result fallback
+ * truncation defers to it; gating it off is how a test exercises the fallback.
+ */
+const TOOLRESULT_OFF = { disabled: [TOOLRESULT_EXTENSION] };
+
 describe("jardopi-compaction", () => {
   let h: Harness;
 
@@ -106,8 +115,11 @@ describe("jardopi-compaction", () => {
   });
 
   it("truncates huge tool results via the tool_result hook", async () => {
+    const custom = createHarness();
+    writeProfile({ name: "personal", extensions: TOOLRESULT_OFF });
+    await custom.load(extension);
     const huge = "x".repeat(MAX_TOOL_RESULT_CHARS * 3);
-    const result = await h.emitToolResult({
+    const result = await custom.emitToolResult({
       toolName: "bash",
       toolCallId: "t1",
       input: {},
@@ -227,7 +239,11 @@ describe("jardopi-compaction", () => {
 
     it("uses a custom maxToolResultChars", async () => {
       const custom = createHarness();
-      writeProfile({ name: "personal", compaction: { maxToolResultChars: 20 } });
+      writeProfile({
+        name: "personal",
+        extensions: TOOLRESULT_OFF,
+        compaction: { maxToolResultChars: 20 },
+      });
       await custom.load(extension);
       const result = await custom.emitToolResult({
         toolName: "bash",
@@ -265,7 +281,11 @@ describe("jardopi-compaction", () => {
 
     it("disables tool-result truncation when compaction.truncateToolResults is false", async () => {
       const custom = createHarness();
-      writeProfile({ name: "personal", compaction: { truncateToolResults: false } });
+      writeProfile({
+        name: "personal",
+        extensions: TOOLRESULT_OFF,
+        compaction: { truncateToolResults: false },
+      });
       await custom.load(extension);
       const huge = "x".repeat(MAX_TOOL_RESULT_CHARS * 3);
       const result = await custom.emitToolResult({
@@ -626,14 +646,11 @@ describe("jardopi-compaction", () => {
   });
 
   describe("toolresult ordering resolution", () => {
-    it("defers per-result truncation to jardopi-toolresult when its unfold tool is active", async () => {
-      // Simulate jardopi-toolresult being loaded: its reversible-restore tool.
-      h.tools.set("unfold", {
-        name: "unfold",
-        description: "stub",
-        parameters: {},
-        execute: () => Promise.resolve({ content: [], details: undefined }),
-      });
+    it("reads toolresult as live when it is installed and ungated", () => {
+      expect(toolresultActive()).toBe(true);
+    });
+
+    it("defers per-result truncation to jardopi-toolresult when it is live", async () => {
       const huge = "x".repeat(MAX_TOOL_RESULT_CHARS * 3);
       const result = await h.emitToolResult({
         toolName: "bash",
@@ -641,14 +658,18 @@ describe("jardopi-compaction", () => {
         input: {},
         content: [{ type: "text", text: huge }],
       });
-      // Untouched: toolresult owns oversized handling and stashes the true
-      // original first, so compaction must not truncate ahead of it.
+      // Untouched: toolresult hard-truncates and spills the true original
+      // itself, so compaction must not shorten the block ahead of it.
       expect(result.content[0]?.text).toBe(huge);
     });
 
-    it("still truncates as a fallback when toolresult is absent", async () => {
+    it("still truncates as a fallback when the profile gates toolresult off", async () => {
+      const custom = createHarness();
+      writeProfile({ name: "personal", extensions: TOOLRESULT_OFF });
+      await custom.load(extension);
+      expect(toolresultActive()).toBe(false);
       const huge = "x".repeat(MAX_TOOL_RESULT_CHARS * 3);
-      const result = await h.emitToolResult({
+      const result = await custom.emitToolResult({
         toolName: "bash",
         toolCallId: "t2",
         input: {},

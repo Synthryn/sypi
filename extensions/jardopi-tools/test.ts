@@ -379,7 +379,8 @@ describe("summarize", () => {
       "src/a.ts — 20 matches",
       "src/b.ts — 13 matches",
       "lib/c.ts — 1 match",
-      '[jardopi: 34 grep matches summarized to per-file counts. Full original preserved — call unfold(op:"retrieve", id:"abc123def456") to restore it, or re-run with a narrower range.]',
+      "[jardopi: 34 grep matches summarized to per-file counts - kept 4 of 34 lines, " +
+        "118 B of 1.1 kB - re-run with a narrower range or filter to see the rest]",
     ].join("\n");
     expect(untag(summarize("grep", condensed, undefined, false, fg))).toBe("34 matches · 3 files");
   });
