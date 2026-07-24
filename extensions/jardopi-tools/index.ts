@@ -2,31 +2,26 @@
  * jardopi-tools: compact, maple-themed rendering for Pi's built-in tools.
  *
  * Overrides read / grep / find / ls / write / edit / bash by re-registering each
- * built-in via `createXToolDefinition(cwd)` with `renderShell:"self"` + a compact
- * `renderResult`. Execute, schema, and prompt metadata are inherited untouched,
- * so the model sees identical tools and this costs ZERO added tokens; only the TUI
- * block changes. This is Pi's officially supported "Overriding Built-in Tools"
- * path; a benign one-time warning per override shows in interactive mode. Remove
- * the extension (or run `pi --no-builtin-tools`) to restore native rendering.
+ * built-in via `createXToolDefinition(cwd)` with the shared card renderers from
+ * `core/toolcard` (`renderShell:"self"` + a compact `renderResult`). Execute,
+ * schema, and prompt metadata are inherited untouched, so the model sees
+ * identical tools and this costs ZERO added tokens; only the TUI block changes.
+ * The card chrome, collapse rule, duration stamp, and ctrl+o hint all live in
+ * core so every jardopi tool renders the exact same card; this extension only
+ * supplies the built-in-specific glyph, hue, header target, summary, and diff
+ * expansion as a `ToolCardSpec`. This is Pi's officially supported "Overriding
+ * Built-in Tools" path; a benign one-time warning per override shows in
+ * interactive mode. Remove the extension (or run `pi --no-builtin-tools`) to
+ * restore native rendering.
  *
  * Layout: a bordered card per settled call:
  *
  *     ╭─ <glyph> bash  npm test → exit 1 · 0.3s ────────╮
  *     │ AssertionError: expected '…' to contain 'tok/s' │
  *     ╰─ ctrl+o for full output ────────────────────────╯
- *
- * Every line is built to the given width and clamped (core `clampLines`) so a
- * card can never overflow and crash the TUI.
  */
 import type { TSchema } from "typebox";
-import type {
-  AgentToolResult,
-  ExtensionAPI,
-  Theme,
-  ThemeColor,
-  ToolDefinition,
-  ToolRenderResultOptions,
-} from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ThemeColor, ToolDefinition } from "@earendil-works/pi-coding-agent";
 import {
   createBashToolDefinition,
   createEditToolDefinition,
@@ -36,9 +31,15 @@ import {
   createReadToolDefinition,
   createWriteToolDefinition,
 } from "@earendil-works/pi-coding-agent";
-import type { Component } from "@earendil-works/pi-tui";
-import { homedir } from "node:os";
-import { boundTheme, card, clampLines, frameCard } from "../../core/index.ts";
+import {
+  type CardInput,
+  renderCallLine as coreRenderCallLine,
+  type Fg,
+  frameCard,
+  renderToolCard,
+  type ToolCardSpec,
+  toolCardRenderers,
+} from "../../core/index.ts";
 // Heavy tui component: type-only in the barrel; values deep-imported.
 import {
   diffBody,
@@ -47,16 +48,24 @@ import {
   SPLIT_MIN_WIDTH,
   tokenize,
 } from "../../core/tui/diff.ts";
+import { homedir } from "node:os";
 
-// The themed split/unified diff view and the card chrome both live in core
-// now: the diff in core/tui/diff.ts, the frame in core/tui/card.ts. Re-export
-// the symbols this extension's tests import from here so the swaps are
-// invisible to them.
+// The themed split/unified diff view and the card chrome both live in core:
+// the diff in core/tui/diff.ts, the frame in core/tui/card.ts. The duration
+// stamp, result extraction, and the card assembler live in core/toolcard.ts.
+// Re-export the symbols this extension's tests import from here so the swaps
+// stay invisible to them.
 export { diffBody, frameCard, langFromPath, parseDiffLine, SPLIT_MIN_WIDTH, tokenize };
+export {
+  type CardInput,
+  type Fg,
+  formatDuration,
+  readDurationMs,
+  resultText,
+  stampStart,
+} from "../../core/index.ts";
 
 // ── palette + glyphs ─────────────────────────────────────────────────────────
-
-const GUTTER = "┊";
 
 type Family = "read" | "edit" | "bash";
 
@@ -92,66 +101,7 @@ const ICON: Record<string, string> = {
 /** Longest built-in name, for target alignment. */
 const NAME_WIDTH = 5;
 
-/** A theme colouring function: `theme.fg`, or a test double. */
-export type Fg = (color: ThemeColor, text: string) => string;
-
-/** The render-context fields the compact renderer reads (structural, since the
- * full ToolRenderContext is not root-exported). `state` is Pi's shared per-row
- * renderer state, used for the duration stamp. */
-type RenderCtx = {
-  args: unknown;
-  isError: boolean;
-  isPartial: boolean;
-  executionStarted: boolean;
-  state: unknown;
-};
-
-// ── duration ─────────────────────────────────────────────────────────
-
-const HINT = "ctrl+o for full output";
-
-/** `0.3s` under a minute; `1m04s` beyond. */
-export function formatDuration(ms: number): string {
-  if (ms < 60_000) return `${(ms / 1000).toFixed(1)}s`;
-  const mins = Math.floor(ms / 60_000);
-  const secs = Math.floor((ms % 60_000) / 1000);
-  return `${mins}m${String(secs).padStart(2, "0")}s`;
-}
-
-/** The duration slots this renderer stamps on Pi's shared per-row `ctx.state`. */
-interface DurationState {
-  startedAt?: number;
-  durationMs?: number;
-}
-
-function asDurationState(state: unknown): DurationState | undefined {
-  return typeof state === "object" && state !== null ? (state as DurationState) : undefined;
-}
-
-/** Stamp the execution start on the shared renderer state; first call wins. */
-export function stampStart(state: unknown, now: number = Date.now()): void {
-  const slot = asDurationState(state);
-  if (slot !== undefined && slot.startedAt === undefined) slot.startedAt = now;
-}
-
-/** Freeze and read the call duration once settled; undefined if never stamped. */
-export function readDurationMs(state: unknown, now: number = Date.now()): number | undefined {
-  const slot = asDurationState(state);
-  if (slot === undefined) return undefined;
-  if (slot.durationMs === undefined && slot.startedAt !== undefined) {
-    slot.durationMs = Math.max(0, now - slot.startedAt);
-  }
-  return slot.durationMs;
-}
-
 // ── pure helpers (exported for tests) ────────────────────────────────────────
-
-export function resultText(result: AgentToolResult<unknown>): string {
-  for (const block of result.content) {
-    if (block.type === "text") return block.text;
-  }
-  return "";
-}
 
 const HOME = homedir();
 
@@ -301,78 +251,33 @@ function expandedLines(
     .map((line) => fg("toolOutput", line));
 }
 
-export interface CardInput {
-  text: string;
-  diff: string | undefined;
-  target: string;
-  isError: boolean;
-  expanded: boolean;
-  durationMs: number | undefined;
-}
-
-/** The bordered card for one settled tool call. */
-export function renderCard(name: string, input: CardInput, width: number, fg: Fg): string[] {
+/** The compact card spec for one built-in: its glyph, hue, and how to label,
+ * summarise, and expand its result. Everything else is the shared core card. */
+function builtinSpec(name: string): ToolCardSpec {
   const family = FAMILY[name] ?? "read";
-  const glyph = ICON[name] ?? "";
-  const mark = input.isError ? fg("error", "") : fg("success", "");
-  const label = fg(FAMILY_COLOR[family], `${glyph} ${name.padEnd(NAME_WIDTH)}`);
-  const target = input.target === "" ? "" : `${fg("dim", input.target)} `;
-  const summary = summarize(name, input.text, input.diff, input.isError, fg);
-  const duration =
-    input.durationMs === undefined ? "" : ` ${fg("dim", `· ${formatDuration(input.durationMs)}`)}`;
-  const header = `${label} ${mark} ${target}${fg("dim", "→")} ${summary}${duration}`;
-  const full = expandedLines(name, input.text, input.diff, input.target, width, fg);
-  const collapsed: string[] = [];
-  if (input.isError) {
-    const detail = input.text.split("\n").find((l) => l.trim() !== "");
-    if (detail !== undefined) collapsed.push(fg("error", detail.trim()));
-  }
-  const more = full.length > (input.isError ? 1 : collapsed.length);
-  return card({
-    title: header,
-    body: input.expanded ? full : collapsed,
-    // exactOptionalPropertyTypes: omit `hint` entirely rather than pass undefined.
-    ...(!input.expanded && more ? { hint: HINT } : {}),
-    fg,
-  })(width);
-}
-
-/** In-flight mark: nf-fa-circle-o, the same glyph the subagents widget uses. */
-const RUNNING = "";
-
-/** The single dim in-flight line shown while a call has no settled result. */
-export function renderCallLine(name: string, target: string, fg: Fg): string {
-  const family = FAMILY[name] ?? "read";
-  const glyph = ICON[name] ?? "";
-  const label = fg(FAMILY_COLOR[family], `${glyph} ${name.padEnd(NAME_WIDTH)}`);
-  const targetPart = target === "" ? "" : `${fg("dim", target)} `;
-  return `${fg("dim", GUTTER)} ${fg("dim", RUNNING)} ${label} ${targetPart}${fg("dim", "→ …")}`;
-}
-
-// ── component + registration ─────────────────────────────────────────────────
-
-/** Wrap a width→lines builder in a width-clamped, cached component. */
-function linesComponent(build: (width: number) => string[]): Component {
-  let cache: { width: number; lines: string[] } | undefined;
   return {
-    render(width: number): string[] {
-      if (cache === undefined || cache.width !== width) {
-        cache = { width, lines: clampLines(build(width), width) };
-      }
-      return cache.lines;
-    },
-    invalidate(): void {
-      cache = undefined;
-    },
+    icon: ICON[name] ?? "",
+    color: FAMILY_COLOR[family],
+    nameWidth: NAME_WIDTH,
+    target: (args: unknown): string => describeTarget(name, args),
+    summarize: (view, fg: Fg): string => summarize(name, view.text, view.diff, view.isError, fg),
+    expand: (view, target: string, width: number, fg: Fg): string[] =>
+      expandedLines(name, view.text, view.diff, target, width, fg),
   };
 }
 
-function resultDiff(result: AgentToolResult<unknown>): string | undefined {
-  const details = result.details;
-  if (typeof details !== "object" || details === null) return undefined;
-  const diff = (details as Record<string, unknown>)["diff"];
-  return typeof diff === "string" ? diff : undefined;
+/** The bordered card for one settled built-in call (delegates to the core
+ * assembler with this tool's spec; kept for the extension's tests). */
+export function renderCard(name: string, input: CardInput, width: number, fg: Fg): string[] {
+  return renderToolCard(name, builtinSpec(name), input, width, fg);
 }
+
+/** The single dim in-flight line shown while a built-in call is unsettled. */
+export function renderCallLine(name: string, target: string, fg: Fg): string {
+  return coreRenderCallLine(name, builtinSpec(name), target, fg);
+}
+
+// ── registration ─────────────────────────────────────────────────────────────
 
 /**
  * Built-ins that another jardopi extension already overrides (Pi refuses two
@@ -383,42 +288,13 @@ function resultDiff(result: AgentToolResult<unknown>): string | undefined {
  */
 export const SKIP: ReadonlySet<string> = new Set(["edit"]);
 
-/** Re-register one built-in with the compact renderer, inheriting everything else. */
+/** Re-register one built-in with the shared card renderers, inheriting everything else. */
 function override<P extends TSchema, D>(pi: ExtensionAPI, def: ToolDefinition<P, D>): void {
   const name = def.name;
   if (SKIP.has(name)) return;
   pi.registerTool<P, D>({
     ...def,
-    renderShell: "self",
-    // In-flight: one dim line. Settled: empty; the result card owns the row.
-    // `args: unknown`: the def's typebox `Static` and pi-ai's nested-typebox
-    // `StaticType` are distinct generic identities, so it's kept structural.
-    renderCall: (args: unknown, theme: Theme, context: RenderCtx): Component => {
-      const fg: Fg = boundTheme(theme).fg;
-      // First execution render stamps the start time on the shared row state.
-      if (context.isPartial && context.executionStarted) stampStart(context.state);
-      if (!context.isPartial) return linesComponent(() => []);
-      return linesComponent(() => [renderCallLine(name, describeTarget(name, args), fg)]);
-    },
-    renderResult: (
-      result: AgentToolResult<D>,
-      options: ToolRenderResultOptions,
-      theme: Theme,
-      context: RenderCtx,
-    ): Component => {
-      // Streaming/partial results stay collapsed behind the in-flight line.
-      if (options.isPartial) return linesComponent(() => []);
-      const fg: Fg = boundTheme(theme).fg;
-      const input: CardInput = {
-        text: resultText(result),
-        diff: resultDiff(result),
-        target: describeTarget(name, context.args),
-        isError: context.isError,
-        expanded: options.expanded,
-        durationMs: readDurationMs(context.state),
-      };
-      return linesComponent((width) => renderCard(name, input, width, fg));
-    },
+    ...toolCardRenderers(name, builtinSpec(name)),
   });
 }
 

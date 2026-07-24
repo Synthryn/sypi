@@ -11,7 +11,13 @@
  */
 import { Type } from "typebox";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { activeProfile, readProfile } from "../../core/index.ts";
+import {
+  activeProfile,
+  genericToolCard,
+  readProfile,
+  strArg,
+  toolCardRenderers,
+} from "../../core/index.ts";
 import { DEFAULT_MAX_CHARS, fetchPage, type PageResult } from "./content.ts";
 import { Crawl4aiManager, crawl4aiFetchPage, crawl4aiSearch } from "./crawl4ai.ts";
 import { fetchLlmsTxt, isRootUrl } from "./llms.ts";
@@ -356,6 +362,17 @@ export function registerWeb(
     crawler.shutdown();
   });
   pi.registerTool({
+    ...toolCardRenderers(
+      "web",
+      genericToolCard({
+        // header target: the op plus its url/query, e.g. `fetch example.com`
+        target: (args: unknown): string => {
+          const op = strArg(args, "op") ?? "";
+          const detail = strArg(args, "url") ?? strArg(args, "query") ?? "";
+          return op !== "" && detail !== "" ? `${op} ${detail}` : op || detail;
+        },
+      }),
+    ),
     name: "web",
     label: "Web",
     description:
