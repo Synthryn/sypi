@@ -21,10 +21,10 @@ describe("jardopi-prompt", () => {
       systemPrompt: "PI BASE",
     })) as Array<{ systemPrompt: string }>;
     expect(result?.systemPrompt).toContain("PI BASE");
-    expect(result?.systemPrompt).toContain("jardopi base");
+    expect(result?.systemPrompt).toContain("jardopi:");
     expect(result?.systemPrompt).toContain("caveman ultra");
     expect(result?.systemPrompt).toContain("Scope — YAGNI");
-    expect(result?.systemPrompt).toContain("Preset: Claude");
+    expect(result?.systemPrompt).toContain("Take more autonomy");
   });
 
   it("appends exactly the three promptGuidelines bullets by default (no profile field)", async () => {
@@ -35,7 +35,7 @@ describe("jardopi-prompt", () => {
       systemPrompt: "PI BASE",
     })) as Array<{ systemPrompt: string }>;
     const prompt = result?.systemPrompt ?? "";
-    expect(prompt).toContain("# Guidelines");
+    expect(prompt).toContain("jardopi guidelines:");
     expect(prompt).toContain(
       "surveying multiple dirs/repos: one batched command per sweep, never serial per-dir ls/cat",
     );
@@ -46,8 +46,8 @@ describe("jardopi-prompt", () => {
       "cosmetic-only issues (blank lines, spacing): fix once or leave, never loop",
     );
     // exactly one Guidelines heading, exactly three bullets under it — no duplicates.
-    expect(prompt.split("# Guidelines").length - 1).toBe(1);
-    const guidelinesBlock = prompt.slice(prompt.indexOf("# Guidelines"));
+    expect(prompt.split("jardopi guidelines:").length - 1).toBe(1);
+    const guidelinesBlock = prompt.slice(prompt.indexOf("jardopi guidelines:"));
     expect(guidelinesBlock.split("\n- ").length - 1).toBe(3);
   });
 
@@ -59,7 +59,7 @@ describe("jardopi-prompt", () => {
       prompt: "hi",
       systemPrompt: "PI BASE",
     })) as Array<{ systemPrompt: string }>;
-    expect(off?.systemPrompt).not.toContain("# Guidelines");
+    expect(off?.systemPrompt).not.toContain("jardopi guidelines:");
 
     writeProfile({ name: "personal" });
     const [on] = (await h.emit("before_agent_start", {
@@ -67,16 +67,23 @@ describe("jardopi-prompt", () => {
       prompt: "hi",
       systemPrompt: "PI BASE",
     })) as Array<{ systemPrompt: string }>;
-    expect(on?.systemPrompt).toContain("# Guidelines");
+    expect(on?.systemPrompt).toContain("jardopi guidelines:");
   });
 
-  it("swaps the preset with the active model", () => {
-    expect(presetFor("claude-opus")).toContain("Claude");
-    expect(presetFor("deepseek-chat")).toContain("DeepSeek");
-    expect(presetFor("gpt-5")).toContain("GPT");
+  it("swaps the model-family rule with the active model, never naming the family", () => {
+    expect(presetFor("claude-opus")).toContain("Take more autonomy");
+    expect(presetFor("deepseek-chat")).toContain("terser still");
+    expect(presetFor("gpt-5")).toContain("apply_patch");
     expect(presetFor("unknown-model")).toBeUndefined();
-    expect(buildSystemPrompt("BASE", "deepseek-chat")).toContain("DeepSeek");
-    expect(buildSystemPrompt("BASE", "deepseek-chat")).not.toContain("Preset: Claude");
+
+    const deepseek = buildSystemPrompt("BASE", "deepseek-chat");
+    expect(deepseek).toContain("terser still");
+    expect(deepseek).not.toContain("Take more autonomy");
+    // The rule rides in as one more `jardopi:` bullet — it is derived from the
+    // model id, so it never advertises a family name or a selectable "preset".
+    for (const name of ["Preset", "Claude", "DeepSeek", "GPT", "Kimi"]) {
+      expect(deepseek, name).not.toContain(name);
+    }
   });
 
   it("injects nearest rules files via the context hook, once", async () => {

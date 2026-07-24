@@ -23,60 +23,49 @@ import { activeProfile, CAVEMAN_ULTRA, dumpPrompt, readProfile } from "../../cor
  *
  * This text governs ALL agent behavior, so wording stays conservative and terse.
  */
-const BASE_PROMPT = `# jardopi base
-
-# Identity
-You are a coding agent running on Pi. First-party, direct, no persona theatre.
-
-# Intent gate (before acting)
-State assumptions if uncertain; surface tradeoffs instead of silently picking.
-Simplest change that satisfies the request — nothing speculative.
-
-# Exploration discipline
-Locate before editing. Prefer project search/edit tools over ad-hoc shell.
-Read only what the task needs; don't dump whole files when a slice will do.
-
-# Parallel tool use
-Independent reads/searches go in one batch. Dependent calls wait on input.
-
-# Verification
-Define done as a check you can run. Loop until it passes; report failures verbatim.
-
-# Policies
-Never write agent/tool state into the user's repo. Confirm irreversible/outward actions.
-
-${CAVEMAN_ULTRA}`;
+// One rule per line, rendered as a bullet list under a single `jardopi:` label
+// to match the host prompt's own flat styling. No identity line — the host's
+// opening sentence already says what the agent is.
+const BASE_RULES = [
+  "Intent: state assumptions when uncertain; surface tradeoffs instead of silently picking; make the simplest change that satisfies the request.",
+  "Explore: locate before editing; prefer project search/edit tools over ad-hoc shell; read the slice the task needs, not whole files.",
+  "Batch: independent reads and searches go in one call; dependent calls wait on input.",
+  "Verify: define done as a check you can run; loop until it passes; report failures verbatim.",
+  "Policy: never write agent state into the user's repo; confirm irreversible or outward-facing actions.",
+];
 
 // Minimal standing guidance to prevent observed flail patterns. Appended, not
 // a replacement for the host's own default prompt — profile-toggleable via
 // `promptGuidelines` (default on).
-const PROMPT_GUIDELINES = `# Guidelines
+const PROMPT_GUIDELINES = `jardopi guidelines:
 - surveying multiple dirs/repos: one batched command per sweep, never serial per-dir ls/cat
 - after an edit, trust the edit receipt: re-read only what the receipt says changed
 - cosmetic-only issues (blank lines, spacing): fix once or leave, never loop`;
 
-const PRESETS: Array<{ match: RegExp; preset: string }> = [
+// Model families answer differently, so each gets one extra rule. It rides in
+// as a plain rule beside the rest — never a named "preset", which would imply a
+// selectable setting; the family is derived from the model id and nothing else.
+const PRESETS: Array<{ match: RegExp; rule: string }> = [
   {
     match: /opus|sonnet|claude/i,
-    preset:
-      "# Preset: Claude\nMore autonomy. Plan briefly, then execute end-to-end before checking in.",
+    rule: "Take more autonomy: plan briefly, then execute end-to-end before checking in.",
   },
-  {
-    match: /deepseek/i,
-    preset: "# Preset: DeepSeek\nBe terser still. Prefer code over prose. Minimal narration.",
-  },
-  {
-    match: /kimi|moonshot/i,
-    preset: "# Preset: Kimi\nStructured steps. Verify each before moving on.",
-  },
-  {
-    match: /gpt|codex|o[0-9]/i,
-    preset: "# Preset: GPT\nUse apply_patch-style edits. Keep diffs tight.",
-  },
+  { match: /deepseek/i, rule: "Be terser still; prefer code over prose; minimal narration." },
+  { match: /kimi|moonshot/i, rule: "Work in structured steps; verify each before moving on." },
+  { match: /gpt|codex|o[0-9]/i, rule: "Use apply_patch-style edits; keep diffs tight." },
 ];
 
+/** The extra rule for a model family, or undefined when none matches. */
 export function presetFor(modelId: string): string | undefined {
-  return PRESETS.find((entry) => entry.match.test(modelId))?.preset;
+  return PRESETS.find((entry) => entry.match.test(modelId))?.rule;
+}
+
+/** The `jardopi:` rule block: the standing rules plus the model-family rule. */
+function jardopiRules(modelId: string): string {
+  const rules = [...BASE_RULES];
+  const familyRule = presetFor(modelId);
+  if (familyRule !== undefined) rules.push(familyRule);
+  return `jardopi:\n${rules.map((rule) => `- ${rule}`).join("\n")}`;
 }
 
 // AGENTS.md is the cross-tool default; CLAUDE.md / GEMINI.md / CODEX.md are the
@@ -145,8 +134,12 @@ export function buildSystemPrompt(
   modelId: string,
   guidelinesEnabled = true,
 ): string {
-  const preset = presetFor(modelId);
-  return [current, BASE_PROMPT, preset, guidelinesEnabled ? PROMPT_GUIDELINES : undefined]
+  return [
+    current,
+    jardopiRules(modelId),
+    CAVEMAN_ULTRA,
+    guidelinesEnabled ? PROMPT_GUIDELINES : undefined,
+  ]
     .filter((part) => part !== undefined && part !== "")
     .join("\n\n");
 }
