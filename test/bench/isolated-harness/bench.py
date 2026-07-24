@@ -26,6 +26,7 @@ import argparse
 import json
 import os
 import re
+import shutil
 import socket
 import subprocess
 import sys
@@ -83,6 +84,15 @@ def dotget(obj, path: str):
 
 def clone_repo(tasks: dict) -> Path:
     repo = Path("/work/repo")
+    # Prefer the repo baked into the base image at build time: copying a local
+    # tree is instant and identical for every container, so the 60 cold runs of a
+    # matrix don't each do a network clone (dead pre-measurement wait + variance).
+    # The tag-pinned baked copy is byte-identical to a fresh clone of the same ref.
+    cache = Path("/opt/repo-cache")
+    if cache.is_dir():
+        log(f"copying baked repo from {cache}")
+        shutil.copytree(cache, repo)
+        return repo
     url = tasks["targetRepo"]["url"]
     ref = tasks["targetRepo"]["ref"]
     log(f"cloning {url} @ {ref}")
