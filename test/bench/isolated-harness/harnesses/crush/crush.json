@@ -6,9 +6,17 @@
   },
   "providers": {
     "openrouter": {
-      "type": "openrouter",
+      "type": "openai-compat",
       "base_url": "http://127.0.0.1:8080/api/v1",
-      "api_key": "$OPENROUTER_API_KEY"
+      "api_key": "$OPENROUTER_API_KEY",
+      "models": [
+        {
+          "id": "deepseek/deepseek-v4-flash",
+          "name": "DeepSeek v4 Flash",
+          "context_window": 200000,
+          "default_max_tokens": 8000
+        }
+      ]
     }
   }
 }
