@@ -6,7 +6,7 @@ Outcome-grounded verification: five deterministic, no-LLM guards that make the a
 
 - **Green-lie tripwire**: when the model's final message asserts success but the last verification command (tracked from `bash` results) exited nonzero and was never re-run green, the turn is blocked with a corrective `triggerTurn` message. Needs only the last exit code.
 - **Verification receipt**: on a done-claim, emits a compact `commands + exit codes + files changed` receipt assembled from the ledger. Proof, not prose; no LLM.
-- **Outcome-grounded done-gate**: a done-claim that _follows unverified edits_ re-runs the discovered gate (core `discoverGate`) synchronously and blocks on failure. It never re-runs on a claim with nothing pending.
+- **Outcome-grounded done-gate**: a done-claim that _follows unverified edits_ re-runs the discovered gate (core `discoverGate`) synchronously and blocks on failure. It never re-runs on a claim with nothing pending. The gate is rooted at each edited file's **nearest enclosing repo** (core `findGateRoot`, ceiling the session cwd), so a turn touching several sub-repos under a workspace root runs _each_ distinct sub-repo's gate in its own directory and blocks on the first that fails, naming which repo it was; a file with no enclosing marker falls back to the session cwd.
 
 **Edit/test feedback**
 
@@ -19,7 +19,7 @@ Outcome-grounded verification: five deterministic, no-LLM guards that make the a
 
 **Incident brief on red**
 
-- **Incident brief**: when either red path above fires (done-gate or test-on-nonzero), the failure carries a compact brief instead of a bare error: the failing output (tail-capped), a churn **summary** of what changed since the last green (`git diff --stat` scoped to the changed files, never the raw diff, which could be hundreds of lines), and pointers to those files so the agent pulls specifics on demand. The "since last green" delta lives in the ledger (reset on any green gate); the whole brief is hard-clamped to a char budget. The `git diff --stat` is READ-ONLY and scoped to `cwd`; it never mutates the project repo, and degrades to bare file pointers when git is unavailable.
+- **Incident brief**: when either red path above fires (done-gate or test-on-nonzero), the failure carries a compact brief instead of a bare error: the failing output (tail-capped), a churn **summary** of what changed since the last green (`git diff --stat` scoped to the changed files, never the raw diff, which could be hundreds of lines), and pointers to those files so the agent pulls specifics on demand. The "since last green" delta lives in the ledger (reset on any green gate); the whole brief is hard-clamped to a char budget. The `git diff --stat` is READ-ONLY and scoped to the failing repo root (its changed files); it never mutates the project repo, and degrades to bare file pointers when git is unavailable.
 
 All ask/nudge/gate injections are rate-limited; soft nudges (receipt, test-on-nonzero) also honor a night "don't-nag" window, while the correctness guards (tripwire, done-gate) still fire. The gate/diagnostics source, command runner, config, and clock are all injectable (`registerVerify(pi, deps)`) so the suite is driven deterministically in `test.ts`.
 

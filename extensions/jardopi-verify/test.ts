@@ -18,6 +18,7 @@ import { pickNewFindings, renderFinding } from "./diagnostics.ts";
 import {
   type CommandRunner,
   type DiagnosticsProvider,
+  type GateRootFinder,
   registerVerify,
   type VerifyDeps,
 } from "./index.ts";
@@ -514,6 +515,112 @@ describe("tooling-absent (exit 127)", () => {
     const types = h.sentMessages.map((m) => m.customType);
     expect(types).not.toContain("jardopi.verify.tripwire");
     expect(types).not.toContain("jardopi.verify.donegate");
+  });
+});
+
+// --- multi-repo rooting (T-380) ------------------------------------
+
+/** A runner that records each call's cwd + label and fails when `fail(cwd)`. */
+function multiRunner(
+  fail: (cwd: string) => boolean,
+  output = "",
+): { run: CommandRunner; calls: Array<{ cwd: string; label: string }> } {
+  const calls: Array<{ cwd: string; label: string }> = [];
+  const run: CommandRunner = (command, args, cwd) => {
+    calls.push({ cwd, label: `${command} ${args.join(" ")}` });
+    return Promise.resolve({ exitCode: fail(cwd) ? 1 : 0, output });
+  };
+  return { run, calls };
+}
+
+/** Route a file's dir to `<ceiling>/repoA` or `<ceiling>/repoB`, else the ceiling. */
+const twoRepoFinder: GateRootFinder = (fileDir, ceiling) => {
+  if (fileDir.includes("repoA")) return join(ceiling, "repoA");
+  if (fileDir.includes("repoB")) return join(ceiling, "repoB");
+  return undefined;
+};
+
+describe("multi-repo rooting (T-380)", () => {
+  it("runs each distinct sub-repo gate in its OWN dir and blocks on the failing repo", async () => {
+    const runner = multiRunner((cwd) => cwd.endsWith("repoB"), "FAIL src/b.test.ts");
+    const h = await load({
+      readConfig: () => cfg(),
+      findRoot: twoRepoFinder,
+      discover: () => FOUND_GATE,
+      runCommand: runner.run,
+      gitStat: () => Promise.resolve(""),
+    });
+    await editResult(h, "repoA/src/a.ts");
+    await editResult(h, "repoB/src/b.ts");
+    await turnEnd(h, "Done, all green.");
+
+    // Each root's gate ran in its own directory.
+    expect(runner.calls).toHaveLength(2);
+    expect(runner.calls.some((c) => c.cwd.endsWith("repoA"))).toBe(true);
+    expect(runner.calls.some((c) => c.cwd.endsWith("repoB"))).toBe(true);
+    // Blocked on repoB, and the brief names which repo failed.
+    const msg = h.sentMessages[0];
+    expect(msg?.customType).toBe("jardopi.verify.donegate");
+    expect((msg?.options as { triggerTurn?: boolean } | undefined)?.triggerTurn).toBe(true);
+    expect(String(msg?.content)).toContain("repoB");
+  });
+
+  it("lists per-repo commands in the receipt when both sub-repo gates pass", async () => {
+    const runner = multiRunner(() => false);
+    const h = await load({
+      readConfig: () => cfg(),
+      findRoot: twoRepoFinder,
+      discover: () => FOUND_GATE,
+      runCommand: runner.run,
+    });
+    await editResult(h, "repoA/src/a.ts");
+    await editResult(h, "repoB/src/b.ts");
+    await turnEnd(h, "Done, all green.");
+
+    expect(runner.calls).toHaveLength(2);
+    const receipt = h.sentMessages.find((m) => m.customType === "jardopi.verify.receipt");
+    expect(receipt).toBeDefined();
+    const body = String(receipt?.content);
+    expect(body).toContain("repoA: npm test");
+    expect(body).toContain("repoB: npm test");
+  });
+
+  it("runs each sub-repo gate mid-work (no claim) and injects the failing repo", async () => {
+    const runner = multiRunner((cwd) => cwd.endsWith("repoB"), "FAIL src/b.test.ts");
+    const h = await load({
+      readConfig: () => cfg(),
+      findRoot: twoRepoFinder,
+      discover: () => FOUND_GATE,
+      runCommand: runner.run,
+      gitStat: () => Promise.resolve(""),
+    });
+    await editResult(h, "repoA/src/a.ts");
+    await editResult(h, "repoB/src/b.ts");
+    await turnEnd(h, "made some changes"); // no claim → test-on-nonzero path
+
+    expect(runner.calls).toHaveLength(2);
+    const msg = h.sentMessages.find((m) => m.customType === "jardopi.verify.test");
+    expect(msg).toBeDefined();
+    expect(String(msg?.content)).toContain("repoB");
+  });
+
+  it("falls back to a single cwd-rooted gate when no sub-repo marker is found", async () => {
+    const runner = multiRunner(() => false);
+    const h = await load({
+      readConfig: () => cfg(),
+      findRoot: () => undefined, // no marker anywhere → ceiling fallback
+      discover: () => FOUND_GATE,
+      runCommand: runner.run,
+    });
+    await editResult(h, "src/a.ts");
+    await editResult(h, "lib/b.ts");
+    await turnEnd(h, "Done, all green.");
+
+    // Both files fall back to the one cwd root → the gate runs exactly once.
+    expect(runner.calls).toHaveLength(1);
+    expect(runner.calls[0]?.cwd).toBe(h.cwd);
+    const receipt = h.sentMessages.find((m) => m.customType === "jardopi.verify.receipt");
+    expect(String(receipt?.content)).toContain("ok npm test"); // unprefixed in single-repo
   });
 });
 

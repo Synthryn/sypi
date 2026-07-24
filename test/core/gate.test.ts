@@ -1,9 +1,14 @@
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { discoverGate, findingFingerprint, parseGateOutput } from "../../core/gate.ts";
+import {
+  discoverGate,
+  findGateRoot,
+  findingFingerprint,
+  parseGateOutput,
+} from "../../core/gate.ts";
 
 /** Repo root: this file is at `<root>/test/core/gate.test.ts`. */
 const repoRoot = fileURLToPath(new URL("../../", import.meta.url));
@@ -93,6 +98,53 @@ describe("core/gate — discoverGate", () => {
     const gate = discoverGate(dir);
     expect(gate.source).toBe("pre-commit");
     expect(gate.commands[0]?.label).toBe("pre-commit run --all-files");
+  });
+});
+
+describe("core/gate — findGateRoot", () => {
+  it("returns the nearest enclosing repo, not the session ceiling (T-380)", () => {
+    const workspace = tempRepo();
+    const repo = join(workspace, "acme");
+    const srcDir = join(repo, "src");
+    mkdirSync(srcDir, { recursive: true });
+    writeFileSync(join(repo, "package.json"), JSON.stringify({ scripts: { check: "..." } }));
+    // Walking up from the file's dir finds acme/, not the workspace ceiling.
+    expect(findGateRoot(srcDir, workspace)).toBe(repo);
+  });
+
+  it("stops at and includes the ceiling when the marker lives there", () => {
+    const workspace = tempRepo();
+    const srcDir = join(workspace, "src");
+    mkdirSync(srcDir, { recursive: true });
+    writeFileSync(join(workspace, "Makefile"), "check:\n\ttrue\n");
+    expect(findGateRoot(srcDir, workspace)).toBe(workspace);
+  });
+
+  it("returns undefined when no marker exists between the file and the ceiling", () => {
+    const workspace = tempRepo();
+    const srcDir = join(workspace, "a", "b");
+    mkdirSync(srcDir, { recursive: true });
+    expect(findGateRoot(srcDir, workspace)).toBeUndefined();
+  });
+
+  it("never climbs above the ceiling even when an ancestor has a marker", () => {
+    const outer = tempRepo();
+    writeFileSync(join(outer, "package.json"), JSON.stringify({ scripts: { check: "..." } }));
+    const ceiling = join(outer, "workspace");
+    const srcDir = join(ceiling, "sub");
+    mkdirSync(srcDir, { recursive: true });
+    // The marker is above the ceiling, so it must not be found.
+    expect(findGateRoot(srcDir, ceiling)).toBeUndefined();
+  });
+
+  it("recognizes each marker kind (justfile, pre-commit)", () => {
+    const just = tempRepo();
+    writeFileSync(join(just, "justfile"), "test:\n    true\n");
+    expect(findGateRoot(just, just)).toBe(just);
+
+    const pc = tempRepo();
+    writeFileSync(join(pc, ".pre-commit-config.yml"), "repos: []\n");
+    expect(findGateRoot(pc, pc)).toBe(pc);
   });
 });
 
