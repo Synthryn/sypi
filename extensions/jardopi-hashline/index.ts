@@ -141,6 +141,9 @@ function relaxedResolve(lines: readonly string[], anchor: string): AnchorMatch |
  * Resolve an anchor as the nearest match at or after `fromIndex`. Used for a
  * region's endAnchor so a common closer (`};`, `);`, `</View>`) binds to the
  * first such line inside the region instead of matching ambiguously file-wide.
+ * Falls back to the same whitespace-relaxed tier the start anchor uses, so a
+ * range whose start relaxed does not half-resolve — both ends come from the
+ * same tier or the range fails closed.
  */
 function findAnchorFrom(
   lines: readonly string[],
@@ -148,9 +151,16 @@ function findAnchorFrom(
   fromIndex: number,
 ): AnchorMatch | AnchorMiss {
   const target = anchor.trimEnd();
-  for (let i = Math.max(0, fromIndex); i < lines.length; i += 1) {
+  const from = Math.max(0, fromIndex);
+  for (let i = from; i < lines.length; i += 1) {
     const line = lines[i] ?? "";
     if (lineHash(line) === anchor || line.trimEnd() === target) return { index: i };
+  }
+  const relaxedTarget = anchor.trim();
+  if (!isHexAnchor(anchor) && relaxedTarget.length > 0) {
+    for (let i = from; i < lines.length; i += 1) {
+      if ((lines[i] ?? "").trim() === relaxedTarget) return { index: i, relaxed: true };
+    }
   }
   return {
     error:
@@ -159,14 +169,100 @@ function findAnchorFrom(
   };
 }
 
-function anchorListing(lines: readonly string[], from: number, to: number): string {
+function anchorRow(lines: readonly string[], index: number): string {
+  const line = lines[index] ?? "";
+  return `${lineHash(line)}  L${index + 1}  ${line.trimEnd()}`;
+}
+
+function anchorRows(lines: readonly string[], from: number, to: number): string[] {
   const start = Math.max(0, from);
   const end = Math.min(lines.length - 1, to);
   const rows: string[] = [];
-  for (let i = start; i <= end; i += 1) {
-    rows.push(`${lineHash(lines[i] ?? "")}  L${i + 1}  ${(lines[i] ?? "").trimEnd()}`);
+  for (let i = start; i <= end; i += 1) rows.push(anchorRow(lines, i));
+  return rows;
+}
+
+function anchorListing(lines: readonly string[], from: number, to: number): string {
+  return anchorRows(lines, from, to).join("\n");
+}
+
+/** Lines either side of the changed range that come back with fresh anchors. */
+const CONTEXT_LINES = 5;
+/** Hard caps on the post-edit context so a large edit cannot flood the receipt. */
+const CONTEXT_MAX_LINES = 40;
+const CONTEXT_MAX_BYTES = 4000;
+
+/**
+ * Post-edit context: the changed range plus `CONTEXT_LINES` either side, each
+ * row carrying a fresh anchor, so a chained edit needs no intervening read.
+ * `changedTo` may sit before `changedFrom` (a delete leaves nothing behind).
+ * Bounded by line and byte caps; anything dropped is named, never silent.
+ */
+function contextWindow(lines: readonly string[], changedFrom: number, changedTo: number): string {
+  if (lines.length === 0) return "(file is now empty)";
+  const anchorAt = Math.min(Math.max(0, changedFrom), lines.length - 1);
+  const rows = anchorRows(
+    lines,
+    anchorAt - CONTEXT_LINES,
+    Math.max(changedFrom, changedTo) + CONTEXT_LINES,
+  );
+  let kept = rows;
+  while (
+    kept.length > 1 &&
+    (kept.length > CONTEXT_MAX_LINES ||
+      Buffer.byteLength(kept.join("\n"), "utf8") > CONTEXT_MAX_BYTES)
+  ) {
+    kept = kept.slice(0, -1);
   }
-  return rows.join("\n");
+  const elided = rows.length - kept.length;
+  if (elided === 0) return kept.join("\n");
+  return [...kept, `… ${elided} more line(s) - run op:anchors for the full listing`].join("\n");
+}
+
+function isMarkdown(path: string): boolean {
+  const lower = path.toLowerCase();
+  return lower.endsWith(".md") || lower.endsWith(".markdown");
+}
+
+/** Triple-backtick fence opener or closer, indentation tolerated. */
+const FENCE = /^\s*```/;
+
+function fenceLines(lines: readonly string[]): number[] {
+  const out: number[] = [];
+  for (let i = 0; i < lines.length; i += 1) if (FENCE.test(lines[i] ?? "")) out.push(i);
+  return out;
+}
+
+/**
+ * A whitespace-relaxed resolution is a guess, so it must not land mid-construct.
+ * The markdown construct that bites is the fenced code block: a resolved range
+ * covering an ODD number of fence lines cuts a block in half, which is how a
+ * relaxed edit ends up duplicating a block and eating the closing fence.
+ * Returns the unmatched fence line inside the range, or undefined when safe.
+ */
+function fenceStraddle(lines: readonly string[], start: number, end: number): number | undefined {
+  const inside = fenceLines(lines).filter((i) => i >= start && i <= end);
+  return inside.length % 2 === 1 ? inside.at(-1) : undefined;
+}
+
+/**
+ * Markdown analogue of `bracketWarning`: if the OLD file's fences paired up but
+ * the NEW one's do not, name the fence left dangling. Same discipline — a nudge
+ * after the write, never a gate, and silent when the file was already odd.
+ */
+function fenceWarning(
+  oldLines: readonly string[],
+  newLines: readonly string[],
+): string | undefined {
+  if (fenceLines(oldLines).length % 2 === 1) return undefined;
+  const after = fenceLines(newLines);
+  if (after.length % 2 === 0) return undefined;
+  const index = after.at(-1) ?? 0;
+  const text = (newLines[index] ?? "").trim();
+  return (
+    `warning: code fence unmatched after edit (L${index + 1}: ${text}) ` +
+    `- close it or restore the fence this edit removed`
+  );
 }
 
 interface BracketTally {
@@ -350,14 +446,37 @@ export default function (pi: ExtensionAPI): void {
       }
 
       let end = start;
+      let endRelaxed = false;
       if (params.endAnchor !== undefined && (params.op === "replace" || params.op === "delete")) {
         // Resolve the end anchor as the nearest match at or after start, so a
         // common closer disambiguates by position rather than failing ambiguous.
         const found = findAnchorFrom(lines, params.endAnchor, start);
         if ("error" in found) return fail(found.error);
         end = found.index;
+        endRelaxed = found.relaxed === true;
         // Dead-safe guard: findAnchorFrom never returns end < start, kept anyway.
         if (end < start) return fail(`endAnchor (L${end + 1}) is before anchor (L${start + 1})`);
+      }
+
+      // A relaxed resolution that would cut a fenced block in half never
+      // mutates: it is the shape that duplicates a block and takes the closing
+      // fence with it. An exact anchor hash still targets the same lines.
+      if (
+        (startRelaxed || endRelaxed) &&
+        isMarkdown(path) &&
+        (params.op === "replace" || params.op === "delete")
+      ) {
+        const fence = fenceStraddle(lines, start, end);
+        if (fence !== undefined) {
+          const rows = [...new Set([start, fence, end])]
+            .toSorted((a, b) => a - b)
+            .map((i) => anchorRow(lines, i))
+            .join("\n");
+          return fail(
+            `relaxed match L${start + 1}-L${end + 1} would split the code fence at L${fence + 1} ` +
+              `- pass an anchor hash to target these lines exactly:\n${rows}`,
+          );
+        }
       }
 
       const next = [...lines];
@@ -385,18 +504,23 @@ export default function (pi: ExtensionAPI): void {
       const nextText = next.join("\n");
       writeFileSync(path, nextText + (hadTrailingNewline ? "\n" : ""));
 
-      const touchedFrom = Math.max(0, start - 2);
-      const touchedTo = Math.min(
-        next.length - 1,
-        (params.op === "delete" ? start : start + newLines.length) + 1,
-      );
-      const freshAnchors =
-        next.length > 0 ? anchorListing(next, touchedFrom, touchedTo) : "(file is now empty)";
-      const warning = bracketWarning(raw, nextText);
+      // The range that now exists in the new file: what a follow-up edit needs
+      // fresh anchors around. A delete leaves nothing, so its `to` sits before
+      // its `from` and only the surrounding context comes back.
+      const changedFrom = params.op === "insert" ? start + 1 : start;
+      const changedTo =
+        params.op === "delete" ? start - 1 : changedFrom + Math.max(0, newLines.length - 1);
+      const freshAnchors = contextWindow(next, changedFrom, changedTo);
+      const warnings = [
+        bracketWarning(raw, nextText),
+        isMarkdown(path) ? fenceWarning(lines, next) : undefined,
+      ].filter((line): line is string => line !== undefined);
       // Disclose a whitespace-relaxed resolution so an auto-picked line is
       // auditable in the receipt, per the never-destroy-code contract.
-      const disclosure = startRelaxed ? `matched L${start + 1} (whitespace relaxed)` : undefined;
-      const body = [summary, disclosure, freshAnchors, warning]
+      const relaxedRange = end > start ? `L${start + 1}-L${end + 1}` : `L${start + 1}`;
+      const disclosure =
+        startRelaxed || endRelaxed ? `matched ${relaxedRange} (whitespace relaxed)` : undefined;
+      const body = [summary, disclosure, freshAnchors, ...warnings]
         .filter((line): line is string => line !== undefined)
         .join("\n");
       return {

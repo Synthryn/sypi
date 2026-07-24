@@ -8,14 +8,43 @@ const FIXTURE = ["const a = 1;", "const b = 2;", "const c = 3;", "const b = 2;",
   "\n",
 );
 
+/** An indented tree-drawing block inside a fenced code block — the T-402 repro. */
+const MD_FIXTURE = [
+  "# doc",
+  "",
+  "layout:",
+  "",
+  "```text",
+  "    src/",
+  "    ├── core/",
+  "    │   └── card.ts",
+  "    └── extensions/",
+  "        └── hashline/",
+  "```",
+  "",
+  "after",
+].join("\n");
+
+/** Pull the fresh anchor a receipt reports for a given line, as an agent would. */
+function hashFromReceipt(receipt: string, lineText: string): string {
+  for (const row of receipt.split("\n")) {
+    const match = /^([0-9a-f]{8})  L\d+  (.*)$/.exec(row);
+    if (match !== null && match[2] === lineText) return match[1] ?? "";
+  }
+  throw new Error(`receipt carries no anchor for "${lineText}":\n${receipt}`);
+}
+
 describe("jardopi-hashline", () => {
   let h: Harness;
   let file: string;
+  let mdFile: string;
 
   beforeEach(async () => {
     h = createHarness();
     file = join(h.cwd, "fixture.ts");
     writeFileSync(file, `${FIXTURE}\n`);
+    mdFile = join(h.cwd, "fixture.md");
+    writeFileSync(mdFile, `${MD_FIXTURE}\n`);
     await h.load(extension);
   });
 
@@ -332,6 +361,171 @@ describe("jardopi-hashline", () => {
     expect(result.isError).toBe(true);
     expect(result.content[0]?.text).toContain("anchors are single-line");
     expect(readFileSync(file, "utf8")).toBe(`${FIXTURE}\n`);
+  });
+
+  // T-402: a relaxed range replace on an indented md tree block replaces the
+  // whole resolved range — the old body must not survive next to the new one.
+  it("replaces the full range on a relaxed md tree block, no duplication (T-402)", async () => {
+    const result = await h.callTool("edit", {
+      op: "replace",
+      path: "fixture.md",
+      anchor: "src/",
+      endAnchor: "└── hashline/",
+      text: ["    src/", "    └── flat.ts"].join("\n"),
+    });
+    expect(result.isError).not.toBe(true);
+    const content = readFileSync(mdFile, "utf8");
+    expect(content).toBe(
+      [
+        "# doc",
+        "",
+        "layout:",
+        "",
+        "```text",
+        "    src/",
+        "    └── flat.ts",
+        "```",
+        "",
+        "after",
+        "",
+      ].join("\n"),
+    );
+    // the resolved lines are gone, not kept alongside the replacement
+    expect(content).not.toContain("core/");
+    expect(content).not.toContain("hashline/");
+    expect(content.split("src/").length - 1).toBe(1);
+    // fences survive the range replace
+    expect(content.split("```").length - 1).toBe(2);
+    const text = result.content[0]?.text ?? "";
+    expect(text).toContain("replaced L6-L10");
+    expect(text).toContain("matched L6-L10 (whitespace relaxed)");
+  });
+
+  // T-402: a relaxed resolution that would cut a fenced block in half never
+  // mutates — it fails closed with the candidate anchors and the exact remedy.
+  it("fails closed when a relaxed range would split a code fence (T-402)", async () => {
+    const result = await h.callTool("edit", {
+      op: "replace",
+      path: "fixture.md",
+      anchor: "└── hashline/",
+      endAnchor: "after",
+      text: "x",
+    });
+    expect(result.isError).toBe(true);
+    const text = result.content[0]?.text ?? "";
+    expect(text).toContain("would split the code fence at L11");
+    expect(text).toContain("pass an anchor hash");
+    expect(text).toContain(lineHash("```"));
+    expect(readFileSync(mdFile, "utf8")).toBe(`${MD_FIXTURE}\n`);
+  });
+
+  // T-402: the transcript shape — relaxed start on the indented tree, exact
+  // endAnchor on the closing fence — would swallow the fence, so it fails first.
+  it("refuses a relaxed range that ends on the closing fence (T-402)", async () => {
+    const result = await h.callTool("edit", {
+      op: "replace",
+      path: "fixture.md",
+      anchor: "src/",
+      endAnchor: "```",
+      text: "    src/",
+    });
+    expect(result.isError).toBe(true);
+    expect(result.content[0]?.text).toContain("would split the code fence at L11");
+    expect(readFileSync(mdFile, "utf8")).toBe(`${MD_FIXTURE}\n`);
+  });
+
+  // T-403: deleting a closing fence leaves an odd fence count — the receipt
+  // names the fence left unmatched instead of letting it pass silently.
+  it("warns when an md edit leaves a fence unmatched (T-403)", async () => {
+    const result = await h.callTool("edit", {
+      op: "delete",
+      path: "fixture.md",
+      anchor: "```",
+    });
+    expect(result.isError).not.toBe(true);
+    const text = result.content[0]?.text ?? "";
+    expect(text).toContain("code fence unmatched after edit");
+    expect(text).toContain("L5: ```text");
+    expect(text).toContain("restore the fence");
+  });
+
+  it("stays silent on an md edit that keeps fences balanced (T-403)", async () => {
+    const result = await h.callTool("edit", {
+      op: "replace",
+      path: "fixture.md",
+      anchor: "after",
+      text: "done",
+    });
+    expect(result.isError).not.toBe(true);
+    expect(result.content[0]?.text).not.toContain("code fence");
+  });
+
+  it("does not warn about fences on a non-md file (T-403)", async () => {
+    const result = await h.callTool("edit", {
+      op: "replace",
+      path: "fixture.ts",
+      anchor: "const a = 1;",
+      text: "const md = '```';",
+    });
+    expect(result.isError).not.toBe(true);
+    expect(result.content[0]?.text).not.toContain("code fence");
+  });
+
+  // T-404: the receipt carries context either side of the change, each row with
+  // a fresh anchor, so the next edit needs no intervening read.
+  it("returns post-edit context either side of the change (T-404)", async () => {
+    const result = await h.callTool("edit", {
+      op: "replace",
+      path: "fixture.ts",
+      anchor: "const c = 3;",
+      text: "const c = 30;",
+    });
+    expect(result.isError).not.toBe(true);
+    const text = result.content[0]?.text ?? "";
+    // whole 5-line file is inside the window: rows above and below the change
+    expect(hashFromReceipt(text, "const a = 1;")).toBe(lineHash("const a = 1;"));
+    expect(hashFromReceipt(text, "const c = 30;")).toBe(lineHash("const c = 30;"));
+    expect(hashFromReceipt(text, "export {};")).toBe(lineHash("export {};"));
+  });
+
+  it("chains two edits using only anchors from the first receipt (T-404)", async () => {
+    const chained = join(h.cwd, "chained.ts");
+    const rows = Array.from({ length: 14 }, (_, i) => `line ${String(i + 1).padStart(2, "0")}`);
+    writeFileSync(chained, `${rows.join("\n")}\n`);
+
+    const first = await h.callTool("edit", {
+      op: "replace",
+      path: "chained.ts",
+      anchor: "line 03",
+      text: "line 03 edited",
+    });
+    expect(first.isError).not.toBe(true);
+    // no read between: the second edit's anchor comes from the first receipt
+    const anchor = hashFromReceipt(first.content[0]?.text ?? "", "line 08");
+    const second = await h.callTool("edit", {
+      op: "replace",
+      path: "chained.ts",
+      anchor,
+      text: "line 08 edited",
+    });
+    expect(second.isError).not.toBe(true);
+    const content = readFileSync(chained, "utf8").split("\n");
+    expect(content[2]).toBe("line 03 edited");
+    expect(content[7]).toBe("line 08 edited");
+  });
+
+  it("caps the post-edit context on a large edit (T-404)", async () => {
+    const result = await h.callTool("edit", {
+      op: "replace",
+      path: "fixture.ts",
+      anchor: "const a = 1;",
+      text: Array.from({ length: 200 }, (_, i) => `const x${i} = ${i};`).join("\n"),
+    });
+    expect(result.isError).not.toBe(true);
+    const text = result.content[0]?.text ?? "";
+    expect(text.split("\n").length).toBeLessThanOrEqual(45);
+    expect(text).toContain("more line(s)");
+    expect(text).toContain("op:anchors");
   });
 
   it("fails cleanly on unreadable paths and missing params", async () => {
