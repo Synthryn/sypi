@@ -205,9 +205,9 @@ describe("core/tui/board rowBudget (T-358)", () => {
 
 describe("core/tui/board centered sizing (T-358)", () => {
   it("goes (near-)full-width on a narrow terminal, guarded to never exceed cols", () => {
-    expect(centeredBoardWidth(40)).toBe(40); // was a fixed-40 modal — now full-width
+    expect(centeredBoardWidth(40)).toBe(40);
     expect(centeredBoardWidth(50)).toBe(50);
-    expect(centeredBoardWidth(32)).toBe(32); // would have overflowed at the old min-40
+    expect(centeredBoardWidth(32)).toBe(32);
   });
 
   it("keeps the historical modal on a wide terminal (byte-identical desktop)", () => {

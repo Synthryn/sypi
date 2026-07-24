@@ -1,5 +1,5 @@
 #!/usr/bin/env sh
-# Enforce Conventional Commits on the subject line (CLAUDE.md §9).
+# Enforce Conventional Commits on the subject line (AGENTS.md §10).
 # Installed as a git commit-msg hook; see CONTRIBUTING.md for one-line setup.
 set -e
 

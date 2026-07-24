@@ -6,7 +6,7 @@ dist/
 site/site/
 test/bench/isolated-harness/results/
 
-# AI tool cruft — NEVER commit (see CLAUDE.md §1). Backstop only; do not create these.
+# AI tool cruft — NEVER commit (see AGENTS.md §1). Backstop only; do not create these.
 tasks/
 .ordna/
 .agent/

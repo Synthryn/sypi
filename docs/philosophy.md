@@ -44,7 +44,7 @@ open too — same spirit as "don't quietly depend on closed work," applied
 in the other direction. Whatever forks or borrows from jardopi owes the
 same openness back.
 
-## why the rules are this strict (L1-L10 in CLAUDE.md)
+## why the rules are this strict (L1-L10 in AGENTS.md)
 
 Because "personal setup I fully own and understand" only stays true if
 enforced mechanically, not just intended. The design laws (independence

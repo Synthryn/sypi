@@ -10,7 +10,7 @@
  *
  * There is no lint plugin for this: oxlint 1.73 registers 615 rules and not one
  * matches emoji/unicode/irregular, and adding ESLint alongside oxlint to police
- * a single rule would contradict CLAUDE.md §3. So it is a test — it runs inside
+ * a single rule would contradict AGENTS.md §4. So it is a test — it runs inside
  * `npm run check` for free.
  *
  * What is NOT banned, deliberately:

@@ -1,6 +1,5 @@
 /**
- * jardopi-subagents/channel — the parent side of the child↔parent line protocol
- *.
+ * jardopi-subagents/channel — the parent side of the child↔parent line protocol.
  *
  * A subagent child runs headless (`--mode json -p`); its stdout is already a
  * stream of JSON-event lines that `usage.ts` (tokens) and `drilldown.ts` (tail)

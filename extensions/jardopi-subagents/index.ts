@@ -535,8 +535,8 @@ export function launchChild(
   const replyDir = mkdtempSync(join(stateDir("subagents"), "chan-"));
   const child = spawn(command, [...JSON_MODE_ARGS, ...childArgs(def, profile)], {
     cwd: record.worktree,
-    // pipe stderr (was ignored) so a child that dies at startup can say
-    // WHY — its stderr tail becomes the failure reason on a resultless failure.
+    // pipe stderr so a child that dies at startup can say WHY — its stderr
+    // tail becomes the failure reason on a resultless failure.
     stdio: ["pipe", "pipe", "pipe"],
     env: childEnv(process.env, def, replyDir),
   });
@@ -1694,9 +1694,9 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
     liveCtx = ctx;
     activeAgent = DEFAULT_AGENT;
     explicitBecome = false;
-    // Resolve the active profile ONCE per session_start (was 4× fs re-reads) and
-    // thread the value through the widget prefs + the deferred diagnostics below
-    // (perf: each read within a session yields the same profile anyway).
+    // Resolve the active profile ONCE per session_start and thread the value
+    // through the widget prefs + the deferred diagnostics below — each read
+    // within a session yields the same profile anyway.
     const profile = activeProfile(ctx.cwd);
     widgetPrefs = readWidgetPrefs(profile, (message) => ctx.ui.notify(message, "warning"));
     if (ctx.mode === "tui") mountWidget(ctx);
@@ -2019,7 +2019,7 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
       if (action.kind === "edit") {
         // `e` opens the HOVERED agent's editor directly, not the full
         // roster list. Every picker row is a roster role, so the guard passes.
-        // the editor can now also toggle the role's tools (buildToolsEditor).
+        // The editor also toggles the role's tools (buildToolsEditor).
         if (isRoleId(action.name)) {
           await editRole(ctx, activeProfile(ctx.cwd), action.name, buildToolsEditor(pi, ctx));
         }

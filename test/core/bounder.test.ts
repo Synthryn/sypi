@@ -29,7 +29,6 @@ describe("middleOut", () => {
   it("honours a custom size marker (compaction's [N chars truncated] contract)", () => {
     const text = "x".repeat(10_000);
     const r = middleOut(text, 1000, { sizeMarker: (removed) => `…[${removed} chars truncated]…` });
-    // Byte-identical to jardopi-compaction's former inline truncation.
     const head = Math.ceil(1000 / 2);
     const tail = 1000 - head;
     const expected = `${text.slice(0, head)}\n…[9000 chars truncated]…\n${text.slice(text.length - tail)}`;

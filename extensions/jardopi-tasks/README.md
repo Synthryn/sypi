@@ -4,7 +4,7 @@ Native markdown task store, in-pi — repo-agnostic, so orchestration features w
 
 **Store detection (`store.ts`), per repo, never forced into the tree (L3):**
 
-1. **interop** — an existing in-repo source: `.ordna/config.yaml` at or above the session cwd (its config drives statuses / `idPrefix` / zero-pad), or a bare `tasks/` dir holding task-shaped files (default config). Read and written in place, byte-compatible with ordna so an existing ordna repo opens unchanged. This is the deliberate ordna exception to CLAUDE.md §1 (the repo's own `tasks/` is gitignored, not agent cruft).
+1. **interop** — an existing in-repo source: `.ordna/config.yaml` at or above the session cwd (its config drives statuses / `idPrefix` / zero-pad), or a bare `tasks/` dir holding task-shaped files (default config). Read and written in place, byte-compatible with ordna so an existing ordna repo opens unchanged. This is the deliberate ordna exception to AGENTS.md §1 (the repo's own `tasks/` is gitignored, not agent cruft).
 2. **native** — no in-repo source → a per-repo store under `~/.pi/agent/jardopi/tasks/<slug>/`. The working tree is never touched.
 
 **Prefix-agnostic ids.** `T-`, `MEM-`, `J-…` all list, parse, and look up (case- and zero-pad-insensitive); new tasks created by the tool take the config's `idPrefix`, but every existing prefix is honored — the system never assumes `T-NNN`.

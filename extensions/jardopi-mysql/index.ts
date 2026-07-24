@@ -392,8 +392,7 @@ export type ConnAction =
   | { readonly kind: "remove" }
   | { readonly kind: "back" };
 
-/** A board row: what the user sees, plus the typed action Enter performs.
- * Carrying a real action per row replaces the old `"${n}. label"` + regex hack. */
+/** A board row: what the user sees, plus the typed action Enter performs. */
 interface BoardRow<A> {
   readonly item: SelectItem;
   readonly action: A;
@@ -438,8 +437,7 @@ export function mainBoardRows(
 
 /**
  * A connection's drill-in rows: Test/Tables/Set-password, then Unlock-or-Lock
- * (prod only, mirroring its grant state), Remove, and Back — the exact rows the
- * native `connectionMenu` offered, now carried as typed actions.
+ * (prod only, mirroring its grant state), Remove, and Back.
  */
 export function connectionBoardRows(opts: {
   readonly isProd: boolean;
@@ -500,7 +498,7 @@ export function createMysqlBoard(
 
 /**
  * A connection's drill-in board: a `SelectList` whose Enter resolves the row's
- * action and whose Esc resolves `undefined`. The connection title now rides the
+ * action and whose Esc resolves `undefined`. The connection title rides the
  * centered frame's top rule (see {@link centeredBoard}), so the list stands bare.
  */
 export function createConnectionBoard(
@@ -1150,7 +1148,7 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
   }
 
   /** One connection's drill-in board: the actions that make sense for its env
-   * and current state. The action bodies are unchanged from the native menu. */
+   * and current state. */
   async function connectionMenu(c: CommandCtx, name: string): Promise<void> {
     for (;;) {
       const config = loadConfig(c);
@@ -1268,8 +1266,7 @@ export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
 
     // SSH tunnel (optional). A blank host means a direct connection. When a host
     // is given, its auth is a key file OR a password; the password goes to the
-    // credential store (never to disk), like the MySQL password. db.ts does not
-    // tunnel yet, so this is captured for the future tunnelling path.
+    // credential store (never to disk), like the MySQL password.
     let ssh: Connection["ssh"];
     let sshPassword: string | undefined;
     const sshHostRaw = await c.ui.input(
