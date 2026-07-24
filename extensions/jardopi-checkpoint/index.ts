@@ -9,8 +9,8 @@
  * v1-minimal — it resolves and reports the session entry the checkpoint was
  * taken at (recorded via `pi.appendEntry`), it does not rewind the session.
  */
-import { existsSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, statSync, writeFileSync } from "node:fs";
+import { basename, dirname, isAbsolute, join, relative } from "node:path";
 import { Type } from "typebox";
 import type { ExecResult, ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { getSelectListTheme } from "@earendil-works/pi-coding-agent";
@@ -29,6 +29,9 @@ interface CheckpointEntryData {
 }
 
 type SnapshotOutcome = { kind: "unchanged" } | { kind: "committed"; commit: string; files: number };
+
+/** Outcome of op:restore_file: which read-only source supplied the reverted content, or none. */
+type RestoreFileOutcome = { kind: "restored"; source: "checkpoint" | "HEAD" } | { kind: "missing" };
 
 interface CheckpointDetails {
   op: string;
@@ -122,11 +125,20 @@ export function parseCheckpointRow(line: string): CheckpointRow {
 }
 
 const parameters = Type.Object({
-  op: Type.Union([Type.Literal("snapshot"), Type.Literal("list"), Type.Literal("restore")], {
-    description:
-      "snapshot: commit the working tree to the shadow repo · list: recent checkpoints · " +
-      "restore: revert to a checkpoint",
-  }),
+  op: Type.Union(
+    [
+      Type.Literal("snapshot"),
+      Type.Literal("list"),
+      Type.Literal("restore"),
+      Type.Literal("restore_file"),
+    ],
+    {
+      description:
+        "snapshot: commit the working tree to the shadow repo · list: recent checkpoints · " +
+        "restore: revert the tree to a checkpoint · restore_file: revert one file to its last " +
+        "checkpoint (or git HEAD) using read-only git — works when stash/checkout are blocked",
+    },
+  ),
   mode: Type.Optional(
     Type.Union([Type.Literal("files"), Type.Literal("conversation"), Type.Literal("both")], {
       description: "op:restore — files reverts the tree, conversation reports the mapped entry",
@@ -140,6 +152,13 @@ const parameters = Type.Object({
       description:
         "op:snapshot — attach a movable named bookmark to the snapshot, " +
         "navigable later as op:restore ref:<label>",
+    }),
+  ),
+  file: Type.Optional(
+    Type.String({
+      description:
+        "op:restore_file — path to the file to revert to its last checkpoint content " +
+        "(falling back to git HEAD when no checkpoint holds it)",
     }),
   ),
 });
@@ -637,7 +656,7 @@ export default function jardopiCheckpoint(pi: ExtensionAPI): void {
     serialize(async (): Promise<void> => {
       const shadow = await ensureShadow(ctx.cwd);
       const tag = await git(shadow, ctx.cwd, ["tag", "-f", label, commit]);
-      if (tag.code !== 0) throw new Error(`label failed: ${tag.stderr.trim()}`);
+      if (tag.code !== 0) throw shadowGitError("tag", tag);
     });
 
   /** Resolves a ref param (list index or commit id) to a full commit hash. */
@@ -658,9 +677,39 @@ export default function jardopiCheckpoint(pi: ExtensionAPI): void {
       const diff = await git(shadow, ctx.cwd, ["diff", "--name-only", commit]);
       const files = diff.stdout.trim() === "" ? 0 : diff.stdout.trim().split("\n").length;
       const checkout = await git(shadow, ctx.cwd, ["checkout", commit, "--", "."]);
-      if (checkout.code !== 0) throw new Error(`shadow checkout failed: ${checkout.stderr.trim()}`);
+      if (checkout.code !== 0) throw shadowGitError("checkout", checkout);
       return files;
     });
+
+  /**
+   * Revert a single file using ONLY read-only git (`git show`) plus a direct
+   * write — never `stash`/`checkout`/`reset` — so it works under deny policies
+   * that block mutating git. Prefers the file's content at the last checkpoint
+   * (shadow HEAD); falls back to the project repo's `git HEAD`. The HEAD lookup
+   * runs from the file's own directory so it resolves inside a nested repo even
+   * when the session cwd is a parent-of-repos workspace root.
+   */
+  const restoreFile = async (ctx: ExtensionContext, file: string): Promise<RestoreFileOutcome> => {
+    const abs = isAbsolute(file) ? file : join(ctx.cwd, file);
+    const rel = relative(ctx.cwd, abs);
+    const shadow = await ensureShadow(ctx.cwd);
+    const head = await git(shadow, ctx.cwd, ["rev-parse", "--verify", "--quiet", "HEAD"]);
+    if (head.code === 0 && head.stdout.trim() !== "" && !rel.startsWith("..")) {
+      const show = await git(shadow, ctx.cwd, ["show", `HEAD:${rel}`]);
+      if (show.code === 0) {
+        writeFileSync(abs, show.stdout);
+        return { kind: "restored", source: "checkpoint" };
+      }
+    }
+    // `HEAD:./<name>` resolves relative to the -C directory, so running git from
+    // the file's own dir finds the enclosing (possibly nested) repo.
+    const showHead = await pi.exec("git", ["-C", dirname(abs), "show", `HEAD:./${basename(abs)}`]);
+    if (showHead.code === 0) {
+      writeFileSync(abs, showHead.stdout);
+      return { kind: "restored", source: "HEAD" };
+    }
+    return { kind: "missing" };
+  };
 
   /**
    * v1 conversation restore: report the session entry the checkpoint maps to.
@@ -691,7 +740,9 @@ export default function jardopiCheckpoint(pi: ExtensionAPI): void {
       "the tree (dedups when unchanged) and takes an optional label to bookmark it, op:list shows " +
       "`index shortid intent-label @bookmarks` newest first, op:restore with mode " +
       "files|conversation|both and ref (commit id, list index, or bookmark name) reverts files " +
-      "and/or reports the mapped conversation entry.",
+      "and/or reports the mapped conversation entry, op:restore_file with file reverts a single " +
+      "file to its last checkpoint (or git HEAD) using read-only git only — the recovery path " +
+      "when stash/checkout/reset are permission-blocked.",
     parameters,
     async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
       try {
@@ -725,6 +776,18 @@ export default function jardopiCheckpoint(pi: ExtensionAPI): void {
             return `${index}  ${row.shortid}  ${row.subject}${bookmarks}`;
           });
           return ok(listing.join("\n"), { op: "list" });
+        }
+        if (params.op === "restore_file") {
+          const file = params.file?.trim();
+          if (file === undefined || file === "") return fail("op:restore_file requires file");
+          const outcome = await restoreFile(ctx, file);
+          if (outcome.kind === "missing") {
+            return fail(
+              `cannot restore ${file} - not in the last checkpoint or git HEAD - ` +
+                "check the path or commit it first",
+            );
+          }
+          return ok(`restored ${file} from ${outcome.source}`, { op: "restore_file" });
         }
         if (params.mode === undefined) return fail("op:restore requires mode");
         if (params.ref === undefined) return fail("op:restore requires ref");
