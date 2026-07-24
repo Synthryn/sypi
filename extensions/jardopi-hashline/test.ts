@@ -128,6 +128,56 @@ describe("jardopi-hashline", () => {
     expect(content.at(-2)).toBe("// bottom");
   });
 
+  it("binds endAnchor to the nearest match at or after start, no occurrence needed", async () => {
+    // "const b = 2;" appears at L2 and L4; starting at L3 the end must resolve
+    // to the L4 occurrence, not the earlier L2 one, with no occurrence param.
+    const result = await h.callTool("edit", {
+      op: "delete",
+      path: "fixture.ts",
+      anchor: "const c = 3;",
+      endAnchor: "const b = 2;",
+    });
+    expect(result.isError).not.toBe(true);
+    const content = readFileSync(file, "utf8");
+    expect(content).toBe(["const a = 1;", "const b = 2;", "export {};", ""].join("\n"));
+  });
+
+  it("misses an endAnchor that has no match at or after start", async () => {
+    const result = await h.callTool("edit", {
+      op: "replace",
+      path: "fixture.ts",
+      anchor: "const c = 3;",
+      endAnchor: "const a = 1;",
+      text: "x",
+    });
+    expect(result.isError).toBe(true);
+    expect(result.content[0]?.text).toContain("end anchor not found at or after");
+  });
+
+  it("warns (heuristically) when an edit unbalances a previously-balanced file", async () => {
+    const result = await h.callTool("edit", {
+      op: "replace",
+      path: "fixture.ts",
+      anchor: "const a = 1;",
+      text: "function f() {",
+    });
+    // still applied — the warning is a nudge, not an error
+    expect(result.isError).not.toBe(true);
+    expect(readFileSync(file, "utf8")).toContain("function f() {");
+    expect(result.content[0]?.text).toContain("brackets look unbalanced");
+  });
+
+  it("does not warn on a balanced edit", async () => {
+    const result = await h.callTool("edit", {
+      op: "replace",
+      path: "fixture.ts",
+      anchor: "const a = 1;",
+      text: "const a = 100;",
+    });
+    expect(result.isError).not.toBe(true);
+    expect(result.content[0]?.text).not.toContain("brackets look unbalanced");
+  });
+
   it("fails cleanly on unreadable paths and missing params", async () => {
     const missing = await h.callTool("edit", { op: "anchors", path: "nope.ts" });
     expect(missing.isError).toBe(true);

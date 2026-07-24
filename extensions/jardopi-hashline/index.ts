@@ -83,6 +83,28 @@ function findAnchor(
   return { index: pick };
 }
 
+/**
+ * Resolve an anchor as the nearest match at or after `fromIndex`. Used for a
+ * region's endAnchor so a common closer (`};`, `);`, `</View>`) binds to the
+ * first such line inside the region instead of matching ambiguously file-wide.
+ */
+function findAnchorFrom(
+  lines: readonly string[],
+  anchor: string,
+  fromIndex: number,
+): AnchorMatch | AnchorMiss {
+  const target = anchor.trimEnd();
+  for (let i = Math.max(0, fromIndex); i < lines.length; i += 1) {
+    const line = lines[i] ?? "";
+    if (lineHash(line) === anchor || line.trimEnd() === target) return { index: i };
+  }
+  return {
+    error:
+      `end anchor not found at or after L${fromIndex + 1}: "${anchor}". ` +
+      nearestAnchors(lines, anchor),
+  };
+}
+
 function anchorListing(lines: readonly string[], from: number, to: number): string {
   const start = Math.max(0, from);
   const end = Math.min(lines.length - 1, to);
@@ -91,6 +113,65 @@ function anchorListing(lines: readonly string[], from: number, to: number): stri
     rows.push(`${lineHash(lines[i] ?? "")}  L${i + 1}  ${(lines[i] ?? "").trimEnd()}`);
   }
   return rows.join("\n");
+}
+
+interface BracketTally {
+  round: { open: number; close: number };
+  square: { open: number; close: number };
+  curly: { open: number; close: number };
+}
+
+/**
+ * Count opening vs closing brackets across whole text. HEURISTIC ONLY: naive
+ * character counting that ignores strings, comments, and regex literals, so it
+ * can false-positive on JSX, TS generics, or `<`/`>` operators. Used only to
+ * nudge after an edit, never to block it.
+ */
+function bracketTally(text: string): BracketTally {
+  const round = { open: 0, close: 0 };
+  const square = { open: 0, close: 0 };
+  const curly = { open: 0, close: 0 };
+  for (const ch of text) {
+    if (ch === "(") round.open += 1;
+    else if (ch === ")") round.close += 1;
+    else if (ch === "[") square.open += 1;
+    else if (ch === "]") square.close += 1;
+    else if (ch === "{") curly.open += 1;
+    else if (ch === "}") curly.close += 1;
+  }
+  return { round, square, curly };
+}
+
+function isBalanced(t: BracketTally): boolean {
+  return (
+    t.round.open === t.round.close &&
+    t.square.open === t.square.close &&
+    t.curly.open === t.curly.close
+  );
+}
+
+/**
+ * Soft post-edit sanity: if the OLD file's brackets were balanced but the NEW
+ * one's are not, return a labeled heuristic warning. Returns undefined when the
+ * old file was already unbalanced (no regression to flag) or the new file stays
+ * balanced. Naive by design (see `bracketTally`); a nudge, never a gate.
+ */
+function bracketWarning(oldText: string, newText: string): string | undefined {
+  const before = bracketTally(oldText);
+  if (!isBalanced(before)) return undefined;
+  const after = bracketTally(newText);
+  if (isBalanced(after)) return undefined;
+  const parts: string[] = [];
+  if (after.round.open !== after.round.close) {
+    parts.push(`${after.round.open} ( vs ${after.round.close} )`);
+  }
+  if (after.square.open !== after.square.close) {
+    parts.push(`${after.square.open} [ vs ${after.square.close} ]`);
+  }
+  if (after.curly.open !== after.curly.close) {
+    parts.push(`${after.curly.open} { vs ${after.curly.close} }`);
+  }
+  return `warning: brackets look unbalanced after this edit (heuristic: ${parts.join(", ")}) — re-check the region`;
 }
 
 const parameters = Type.Object({
@@ -180,9 +261,12 @@ export default function (pi: ExtensionAPI): void {
 
       let end = start;
       if (params.endAnchor !== undefined && (params.op === "replace" || params.op === "delete")) {
-        const found = findAnchor(lines, params.endAnchor, undefined);
+        // Resolve the end anchor as the nearest match at or after start, so a
+        // common closer disambiguates by position rather than failing ambiguous.
+        const found = findAnchorFrom(lines, params.endAnchor, start);
         if ("error" in found) return fail(found.error);
         end = found.index;
+        // Dead-safe guard: findAnchorFrom never returns end < start, kept anyway.
         if (end < start) return fail(`endAnchor (L${end + 1}) is before anchor (L${start + 1})`);
       }
 
@@ -200,7 +284,8 @@ export default function (pi: ExtensionAPI): void {
         summary = `deleted L${start + 1}-L${end + 1}`;
       }
 
-      writeFileSync(path, next.join("\n") + (hadTrailingNewline ? "\n" : ""));
+      const nextText = next.join("\n");
+      writeFileSync(path, nextText + (hadTrailingNewline ? "\n" : ""));
 
       const touchedFrom = Math.max(0, start - 2);
       const touchedTo = Math.min(
@@ -209,8 +294,13 @@ export default function (pi: ExtensionAPI): void {
       );
       const freshAnchors =
         next.length > 0 ? anchorListing(next, touchedFrom, touchedTo) : "(file is now empty)";
+      const warning = bracketWarning(raw, nextText);
+      const body =
+        warning !== undefined
+          ? `${summary}\n${freshAnchors}\n${warning}`
+          : `${summary}\n${freshAnchors}`;
       return {
-        content: [{ type: "text", text: `${summary}\n${freshAnchors}` }],
+        content: [{ type: "text", text: body }],
         details: {
           op: params.op,
           path,
