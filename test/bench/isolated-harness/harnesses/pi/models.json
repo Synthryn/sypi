@@ -1,0 +1,17 @@
+{
+  "_comment": [
+    "Route Pi's built-in openrouter provider through the capture proxy so pi's",
+    "tokens, cost and cache are measured by the SAME instrument as every other",
+    "harness. Pi exposes no base-URL flag or env var (only OPENROUTER_API_KEY),",
+    "so without this file pi reached openrouter.ai directly and its usage came",
+    "from its own turn_end accounting (src=cli) while rivals were proxy-measured.",
+    "This is a plain config file, not an extension: the 'bare pi, no extensions'",
+    "baseline stays honest and its launch weight is unchanged.",
+    "Overriding baseUrl alone keeps every built-in model and existing auth."
+  ],
+  "providers": {
+    "openrouter": {
+      "baseUrl": "http://127.0.0.1:8080/api/v1"
+    }
+  }
+}

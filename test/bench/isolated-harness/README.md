@@ -50,8 +50,9 @@ time - the metric is the app's own launch, not how it got onto the machine.
 ## Run it
 
 ```bash
-export OPENROUTER_API_KEY=sk-or-...
 cd test/bench/isolated-harness
+python3 selftest.py                # runner's own invariants. No docker, no key.
+export OPENROUTER_API_KEY=sk-or-...
 ./run-all.sh -c                    # DOCTOR PREFLIGHT: one open probe + one query
                                    #   per harness, no repeats. Run this FIRST.
 ./run-all.sh                       # all buildable harnesses, 5 cold repeats
@@ -66,7 +67,16 @@ trace) plus ONE cheap query, then prints a pass/fail matrix and the blocking
 syscall every harness settles into - so a broken harness (won't open, won't
 route) is caught in seconds instead of wasting a 5x credit-spending matrix.
 `doctor-summary.py` intersects the settled wchans to surface a universal
-ready signal.
+ready signal. The doctor grades one real EDIT task, not just a read-only
+query: a harness missing its approval flag runs fine and simply never writes,
+which is invisible to a comprehension probe and reads as a model failure in
+the final report. It also warns when a harness's usage did not come from the
+capture proxy, since self-reported token counts are not comparable.
+
+`selftest.py` covers the runner itself rather than any harness - the watchdog
+that bounds a silent hang, the tok/s and cache-rate arithmetic, and the token
+parsing - so a corrupted metric fails in seconds instead of surviving into a
+published table.
 
 Results land in `results/<harness>/run-*.json`; `run-all.sh` finishes by calling
 `aggregate.py`, which writes `results/report.md` and prints the tables. This
@@ -77,14 +87,20 @@ spends real DeepSeek credits (cheap - small prompts x harnesses x repeats).
 row reflects what a real user gets. Bare `pi` installs the same Pi host with no
 extensions.
 
-## Claude Code: env vars only, no proxy
+## Claude Code: env vars only, no translation layer
 
 OpenRouter exposes an Anthropic-compatible `POST /api/v1/messages` endpoint
 (verified - it 401s on a keyless request, i.e. it exists), so Claude Code points
 at it with **environment variables alone**: `ANTHROPIC_BASE_URL`,
 `ANTHROPIC_API_KEY=${OPENROUTER_API_KEY}`, `ANTHROPIC_MODEL`. No LiteLLM, no
-translation proxy. This is still not an Anthropic-endorsed path (routing Claude
+format translation. This is still not an Anthropic-endorsed path (routing Claude
 Code off Claude models), but it is the real, minimal one.
+
+`ANTHROPIC_BASE_URL` points at the capture proxy, as every harness does - that
+is measurement, not translation, and it forwards the request untouched. Because
+this endpoint reports cache reads BESIDE `input_tokens` rather than inside it,
+`proxy.py` sums them; unnormalized it showed a 489% cache hit rate and billed
+every cached token at the uncached price.
 
 ## Adding or fixing a harness (data, not code)
 
