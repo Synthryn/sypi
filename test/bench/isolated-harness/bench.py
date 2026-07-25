@@ -6,7 +6,7 @@ Fully driven by an entry in harnesses.json (selected by $HARNESS_ID). Measures,
 for a single cold container run:
 
   * open.coldMs  - spawn the interactive TUI, time until it is ready for input
-                   ("type `claude`, it opens"). Real pty via pexpect, because
+                   (type the CLI's name, it opens). Real pty via pexpect, because
                    these TUIs render differently (or refuse) without a tty.
   * open.warmMs  - a second spawn in the same (now warm) container, for contrast.
   * open.rssMb   - resident memory of the TUI process tree right after ready
