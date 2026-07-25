@@ -18,4 +18,9 @@ RUN --mount=type=secret,id=gh_token \
       git config --global --remove-section url."https://$T@github.com/" 2>/dev/null || true; \
       exit $rc'
 
+# Same capture-proxy routing as the bare `pi` row, so the two are measured by
+# one instrument and the delta between them is jardopi's own weight, not a
+# difference in who counted the tokens.
+COPY harnesses/jardopi/models.json /root/.pi/agent/models.json
+
 ENV HARNESS_ID=jardopi

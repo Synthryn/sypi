@@ -51,15 +51,46 @@ def find_usage(body: str):
         except json.JSONDecodeError:
             continue
         u = obj.get("usage") if isinstance(obj, dict) else None
+        if u is None and isinstance(obj, dict):
+            # Responses API streams its totals as
+            # {"type":"response.completed","response":{...,"usage":{...}}} -
+            # one level down. Looking only at the top level found nothing, so
+            # codex captured no usage and fell back to its own self-report.
+            resp = obj.get("response")
+            if isinstance(resp, dict):
+                u = resp.get("usage")
         if isinstance(u, dict):
             found = (u, obj)
     if found is None:
         return None
     u, obj = found
-    details = u.get("prompt_tokens_details") or {}
-    inp = u.get("prompt_tokens", u.get("input_tokens"))
+    # chat-completions calls it prompt_tokens_details, the Responses API (codex
+    # runs wire_api = "responses") calls it input_tokens_details.
+    details = u.get("prompt_tokens_details") or u.get("input_tokens_details") or {}
+    cache_read = u.get("cache_read_input_tokens")
+    cache_write = u.get("cache_creation_input_tokens")
+    if cache_read is not None or cache_write is not None:
+        # Anthropic wire format (/v1/messages): input_tokens counts ONLY the
+        # uncached prompt - cache reads and cache writes sit BESIDE it, not
+        # inside it. Sum them so inputTokens means the same thing as it does for
+        # the OpenAI shape, where prompt_tokens is already the whole prompt.
+        # Unnormalized, cachedTokens exceeds inputTokens (Claude Code reported a
+        # 489% cache hit rate) and every cached token is priced as uncached.
+        inp = (u.get("input_tokens") or 0) + (cache_read or 0) + (cache_write or 0)
+        cached = cache_read or 0
+    else:
+        # OpenAI chat-completions says prompt_tokens, the Responses API says
+        # input_tokens; both already count cached tokens inside that total, so
+        # neither gets the Anthropic summing above. Keep the input_tokens
+        # fallback: without it every Responses-API harness records no input at
+        # all and silently drops back to its own self-report.
+        inp = u.get("prompt_tokens")
+        if inp is None:
+            inp = u.get("input_tokens")
+        # Default at the END, not inside .get(): the details dict can exist
+        # without a cached_tokens key, and a default there would swallow that.
+        cached = details.get("cached_tokens") or 0
     out = u.get("completion_tokens", u.get("output_tokens"))
-    cached = details.get("cached_tokens", u.get("cache_read_input_tokens", 0))
     cost = u.get("cost")
     if cost is None:
         cost = obj.get("total_cost_usd")
@@ -83,6 +114,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
         body = self.rfile.read(length) if length else b""
         headers = {k: v for k, v in self.headers.items() if k.lower() not in HOP_BY_HOP}
         headers["Host"] = UPSTREAM_HOST
+        # Ask upstream for an uncompressed body. We tee the raw bytes and decode
+        # them as text to read usage; a gzip body decodes to garbage, yields no
+        # JSON, and the harness silently falls back to its own self-report. This
+        # hits any harness that doesn't stream (aider --no-stream reported
+        # src=cli with ~600 tokens while everyone else showed 20k-150k). SSE
+        # replies were unaffected, which is why it looked like an aider problem.
+        headers["Accept-Encoding"] = "identity"
 
         conn = http.client.HTTPSConnection(UPSTREAM_HOST, timeout=180)
         try:

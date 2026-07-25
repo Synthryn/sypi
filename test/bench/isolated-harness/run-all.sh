@@ -48,6 +48,15 @@ blocked_reason() {
 }
 
 mkdir -p results
+# A full run must not inherit rows from an earlier one. Each harness's results
+# dir is cleared just before IT runs, so a harness that is skipped (blocked, or
+# its image fails to build) keeps stale run-*.json that aggregate.py folds into
+# the new report as though it had just run. Clearing up front makes a full run
+# mean only what this invocation actually measured. A filtered run
+# (./run-all.sh opencode) deliberately leaves the other harnesses alone.
+if [ ${#FILTER[@]} -eq 0 ] && [ -z "$DOCTOR" ]; then
+  find results -mindepth 1 -maxdepth 1 -type d -exec rm -rf {} +
+fi
 if [ -z "$DOCTOR" ]; then
   echo "== fetching live deepseek pricing from OpenRouter =="
   if ! python3 fetch-pricing.py; then

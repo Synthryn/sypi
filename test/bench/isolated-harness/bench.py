@@ -30,6 +30,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -37,17 +38,46 @@ import pexpect
 import psutil
 
 HERE = Path(__file__).resolve().parent
+# Container-fixed by default. Overridable so the runner's own logic (watchdog,
+# usage parsing, grading) can be exercised outside a container - macOS cannot
+# even create /work, so without this nothing here is testable off the image.
+WORK_DIR = Path(os.environ.get("BENCH_WORK_DIR", "/work"))
+OUT_DIR = Path(os.environ.get("BENCH_OUT_DIR", "/out"))
 OPEN_TIMEOUT_S = 60
 TASK_TIMEOUT_S = 180
 PROXY_TIMEOUT_S = 40
 PROXY_PORT = 8080
-PROXY_USAGE_LOG = "/work/proxy-usage.jsonl"
+PROXY_USAGE_LOG = str(WORK_DIR / "proxy-usage.jsonl")
 POLL_S = 0.15  # open-probe poll interval
 IDLE_WINDOW_S = 0.8  # must stay idle this long to count as "booted + waiting"
 TREE_CPU_THRESH = 0.35  # tree CPU rate (cores) above this = the app is doing boot work
-DOCTOR_OPEN_TIMEOUT_S = 25  # shorter cap for the preflight probe
-DOCTOR_TASK_TIMEOUT_S = 90
+# The preflight uses the SAME caps as a real run. Tighter ones (25s/90s) made it
+# fail harnesses that are fine: kilo-code's TUI needs >25s to settle and codex's
+# comprehension task takes ~86s, so both were reported NEEDS ATTENTION for no
+# defect. A preflight whose verdict doesn't predict the real run is worse than a
+# slower one - its whole job is to be believed.
+DOCTOR_OPEN_TIMEOUT_S = OPEN_TIMEOUT_S
+DOCTOR_TASK_TIMEOUT_S = TASK_TIMEOUT_S
 GRADE_TIMEOUT_S = 30  # cap for a task's post-edit `check` assertion
+
+
+def tokval(raw: str) -> float | None:
+    """Parse a token count that may carry a magnitude suffix. aider prints
+    'Tokens: 1.2k sent', and a pattern that matches the k outside its capture
+    group silently records 1.2 - a 1000x undercount that reads as a plausible
+    number, so nothing downstream flags it. None when the text isn't a number:
+    a loose pattern can capture punctuation (kimi's ([\\d,]+) matched a lone
+    comma), and one unparseable group must not abort a whole benchmark run."""
+    s = raw.replace(",", "").strip().lower()
+    mult = 1.0
+    if s.endswith("k"):
+        mult, s = 1_000.0, s[:-1]
+    elif s.endswith("m"):
+        mult, s = 1_000_000.0, s[:-1]
+    try:
+        return float(s) * mult
+    except ValueError:
+        return None
 
 
 def on_cpu(wchan: str) -> bool:
@@ -84,7 +114,7 @@ def dotget(obj, path: str):
 
 
 def clone_repo(tasks: dict) -> Path:
-    repo = Path("/work/repo")
+    repo = WORK_DIR / "repo"
     # Prefer the repo baked into the base image at build time: copying a local
     # tree is instant and identical for every container, so the 60 cold runs of a
     # matrix don't each do a network clone (dead pre-measurement wait + variance).
@@ -122,7 +152,7 @@ def start_capture_proxy(env: dict):
     """Start the local capture proxy (proxy.py). Every harness is pointed at it
     (base_url in its config/env), so token/cost/cache come from OpenRouter's own
     usage - identically for all - instead of each CLI's self-report."""
-    logf = open("/work/proxy.log", "w")
+    logf = open(WORK_DIR / "proxy.log", "w")
     penv = dict(env)
     penv["PROXY_USAGE_LOG"] = PROXY_USAGE_LOG
     penv["PROXY_PORT"] = str(PROXY_PORT)
@@ -441,17 +471,45 @@ def run_doctor(entry: dict, env: dict, cwd: Path) -> dict:
           f"src={res['usageSource']} in={res['inputTokens']} out={res['outputTokens']} "
           f"cached={res['cachedTokens']} cost={res['cost']}")
     try:
-        stderr_tail = Path("/work/stderr.log").read_text()[-300:]
+        stderr_tail = (WORK_DIR / "stderr.log").read_text()[-300:]
     except OSError:
         stderr_tail = ""
     if not res["ok"] and stderr_tail:
         print(f"[doctor:{hid}]   stderr tail: {stderr_tail!r}")
 
-    out = {"harness": hid, "open": diag, "query": res}
-    outdir = Path("/out")
+    # The capture proxy is what makes token/cost numbers mean the same thing for
+    # every harness. One that reaches the provider directly still "works", so
+    # only an explicit check catches it - aider published self-reported counts
+    # (~600 input tokens against everyone else's 20k-150k) for a whole matrix.
+    if res["usageSource"] != "proxy":
+        print(f"[doctor:{hid}] WARNING: usage came from the CLI, not the capture proxy - "
+              f"this harness is not routed through 127.0.0.1:{PROXY_PORT}, so its token, "
+              f"cost and cache numbers are not comparable with the others")
+
+    # A read-only probe cannot catch a harness that runs fine but is not ALLOWED
+    # to write. That is what left Claude Code and Qwen at 0/1 on all four edit
+    # tasks while passing comprehension - a missing approval flag, invisible
+    # until the whole matrix had already been paid for. Grade one real edit.
+    edit = next((t for t in tasks if t.get("check")), None)
+    edit_res = None
+    if edit is not None:
+        edit_res = run_task(entry, env, cwd, edit, 0, timeout=DOCTOR_TASK_TIMEOUT_S)
+        if edit_res["correct"]:
+            note = "PASS"
+        elif edit_res["timedOut"]:
+            note = "FAIL - timed out (wrong headless flag? waiting on a prompt?)"
+        else:
+            note = "FAIL - ran but the edit never landed (missing approval/yolo flag?)"
+        print(f"[doctor:{hid}] EDIT({edit['id']}): {note} "
+              f"{edit_res['totalMs']}ms exit={edit_res['exitCode']}")
+
+    out = {"harness": hid, "open": diag, "query": res, "edit": edit_res}
+    outdir = OUT_DIR
     outdir.mkdir(parents=True, exist_ok=True)
     (outdir / "doctor.json").write_text(json.dumps(out, indent=2))
-    print(f"[doctor:{hid}] wrote /out/doctor.json  ({'READY-OK' if ms is not None and res['ok'] else 'NEEDS ATTENTION'})")
+    ready = (ms is not None and res["ok"] and res["usageSource"] == "proxy"
+             and (edit_res is None or bool(edit_res["correct"])))
+    print(f"[doctor:{hid}] wrote /out/doctor.json  ({'READY-OK' if ready else 'NEEDS ATTENTION'})")
     return out
 
 
@@ -517,7 +575,7 @@ def parse_usage(entry: dict, raw_lines: list, line_ts: list, start: float):
         if tr:
             m = re.search(tr, text, re.IGNORECASE | re.DOTALL)
             if m:
-                nums = [float(g.replace(",", "")) for g in m.groups() if g]
+                nums = [v for v in (tokval(g) for g in m.groups() if g) if v is not None]
                 if nums:
                     out["tokens"] = round(sum(nums))
                     out["outputTokens"] = round(nums[-1])  # last group = received/output
@@ -527,7 +585,14 @@ def parse_usage(entry: dict, raw_lines: list, line_ts: list, start: float):
         if cr:
             m = re.search(cr, text)
             if m:
-                out["cost"] = float(m.group(1))
+                # Same trap as the token groups: a loose money pattern like
+                # \$([\d.]+) matches "$." and float() would raise, killing the
+                # container mid-matrix and losing the whole repeat over a
+                # cosmetic string in some CLI's banner.
+                try:
+                    out["cost"] = float(m.group(1))
+                except ValueError:
+                    out["cost"] = None
     return out
 
 
@@ -543,22 +608,41 @@ def run_task(entry: dict, env: dict, cwd: Path, task: dict, repeat: int,
     line_ts: list = []
     start = time.monotonic()
     first_token_ts = None
-    last_token_ts = None
     peak_rss = None
     last_sample = 0.0
     try:
         proc = subprocess.Popen(
             argv, cwd=str(cwd), env=env, stdout=subprocess.PIPE,
-            stderr=open("/work/stderr.log", "w"), text=True, bufsize=1,
+            stderr=open(WORK_DIR / "stderr.log", "w"), text=True, bufsize=1,
+            # No stdin. A harness whose headless flag is wrong (or that wants to
+            # confirm an edit) otherwise blocks on a prompt no one can answer.
+            # With DEVNULL it reads EOF and exits, turning a silent hang into a
+            # fast, gradeable failure.
+            stdin=subprocess.DEVNULL,
         )
     except (FileNotFoundError, OSError) as e:
         log(f"  spawn failed: {e}")
         return {
-            "id": task["id"], "ttftMs": None, "totalMs": 0, "tokPerSec": None,
+            "id": task["id"], "ttftMs": None, "ttftStreamMs": None,
+            "timedOut": False, "totalMs": 0, "tokPerSec": None,
             "tokens": None, "inputTokens": None, "outputTokens": None,
             "cachedTokens": None, "usageSource": "cli", "peakRssMb": None,
             "cost": None, "correct": None, "exitCode": 127, "ok": False,
         }
+    # The read loop below blocks in `for line in proc.stdout` until a line
+    # arrives, so its own deadline check only fires when the harness is talking.
+    # A harness that prints NOTHING is never checked and waits forever (a wrong
+    # headless flag once parked a run for 2h42m against a 180s cap). This timer
+    # runs off-thread and is the only thing that actually bounds a silent hang.
+    timed_out = threading.Event()
+
+    def kill_stuck() -> None:
+        timed_out.set()
+        proc.kill()
+
+    watchdog = threading.Timer(timeout, kill_stuck)
+    watchdog.daemon = True
+    watchdog.start()
     try:
         assert proc.stdout is not None
         for line in proc.stdout:
@@ -567,7 +651,6 @@ def run_task(entry: dict, env: dict, cwd: Path, task: dict, repeat: int,
             line_ts.append(ts)
             if first_token_ts is None:
                 first_token_ts = ts
-            last_token_ts = ts
             # Peak memory of the query process tree (heaviness under load),
             # throttled so a chatty stream doesn't flood psutil calls.
             if ts - last_sample > 0.2:
@@ -576,13 +659,18 @@ def run_task(entry: dict, env: dict, cwd: Path, task: dict, repeat: int,
                 if r is not None and (peak_rss is None or r > peak_rss):
                     peak_rss = r
             if time.monotonic() - start > timeout:
+                timed_out.set()
                 proc.kill()
                 break
         code = proc.wait(timeout=10)
     except subprocess.TimeoutExpired:
         proc.kill()
         code = -1
+    finally:
+        watchdog.cancel()
     total_ms = round((time.monotonic() - start) * 1000)
+    if timed_out.is_set():
+        log(f"  TIMEOUT after {round(timeout)}s - killed (produced {len(raw_lines)} stdout lines)")
 
     u = parse_usage(entry, raw_lines, line_ts, start)
     # The capture proxy is AUTHORITATIVE for tokens/cost/cache - OpenRouter's own
@@ -595,10 +683,15 @@ def run_task(entry: dict, env: dict, cwd: Path, task: dict, repeat: int,
         u["usageSource"] = "proxy"
     else:
         u["usageSource"] = "cli"
-    # tok/s over the generation window when we have output tokens + a span.
+    # Output speed on ONE ruler for every harness: output tokens over the whole
+    # response. Rating it over the streamed span (first line -> last line)
+    # instead breaks both ways for a harness that doesn't stream: Crush flushed
+    # its stdout in a 19ms burst and scored 151,691 tok/s, while Qwen printed a
+    # single JSON blob, leaving first == last and no rate at all. Wall-clock is
+    # defined for every harness and is what a user actually waits through.
     tok_per_sec = None
-    if u["outputTokens"] and first_token_ts and last_token_ts and last_token_ts > first_token_ts:
-        tok_per_sec = round(u["outputTokens"] / (last_token_ts - first_token_ts), 1)
+    if u["outputTokens"] and total_ms > 0:
+        tok_per_sec = round(u["outputTokens"] / (total_ms / 1000), 1)
 
     # Grade one of two ways. Comprehension tasks carry `expect`: a keyword that must
     # appear in the answer text. Edit tasks carry `check`: a shell assertion run
@@ -623,14 +716,21 @@ def run_task(entry: dict, env: dict, cwd: Path, task: dict, repeat: int,
     # Persist raw stdout so token-field / ready-regex calibration is possible
     # from a real run without re-invoking the model.
     try:
-        Path("/out").mkdir(parents=True, exist_ok=True)
-        (Path("/out") / f"raw-{repeat}-{task['id']}.log").write_text("".join(raw_lines)[:200000])
+        OUT_DIR.mkdir(parents=True, exist_ok=True)
+        (OUT_DIR / f"raw-{repeat}-{task['id']}.log").write_text("".join(raw_lines)[:200000])
     except OSError:
         pass
 
     return {
         "id": task["id"],
-        "ttftMs": u["ttftMs"] if u["ttftMs"] is not None else (total_ms if code == 0 else None),
+        # Time to the harness's FIRST byte of stdout - the same ruler for all of
+        # them. This used to fall back to total_ms when the streamed-token regex
+        # didn't match, which quietly published a response time inside a column
+        # labelled first token (aider's two were identical on every task).
+        # Absent stays null; the parsed streamed value rides along separately.
+        "ttftMs": round((first_token_ts - start) * 1000) if first_token_ts else None,
+        "ttftStreamMs": u["ttftMs"],
+        "timedOut": timed_out.is_set(),
         "totalMs": total_ms,
         "tokPerSec": tok_per_sec,
         "tokens": u["tokens"],
@@ -675,7 +775,7 @@ def main() -> int:
         return 2
     tasks = json.loads((HERE / "tasks.json").read_text())
 
-    Path("/work").mkdir(exist_ok=True)
+    WORK_DIR.mkdir(parents=True, exist_ok=True)
     env = build_env(entry)
 
     # Render any config files that carry ${ENV} placeholders (e.g. a secret that
@@ -721,7 +821,7 @@ def main() -> int:
             },
             "tasks": results,
         }
-        outdir = Path("/out")
+        outdir = OUT_DIR
         outdir.mkdir(parents=True, exist_ok=True)
         (outdir / f"run-{args.repeat}.json").write_text(json.dumps(out, indent=2))
         log(f"wrote /out/run-{args.repeat}.json")

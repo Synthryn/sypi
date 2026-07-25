@@ -99,6 +99,11 @@ def main():
     lines.append("Model: deepseek/deepseek-v4-flash (via OpenRouter), same for every harness. "
                  "Each container: identical --cpus/--memory. Every row is N cold runs; "
                  "cell = median (p95, stddev, sample size). `-` = the CLI didn't surface it.\n")
+    lines.append("`usage src` says where a row's token counts came from. `proxy` = the shared "
+                 "capture proxy, the only source that measures every harness the same way. "
+                 "A `!` means some or all of the numbers are the CLI's own self-report because "
+                 "that harness reached the provider directly - treat its token, cost and cache "
+                 "columns as not comparable with the rest until its routing is fixed.\n")
 
     # ---- launch weight -----------------------------------------------------
     lines.append("\n## App launch (type the CLI, it opens)\n")
@@ -106,8 +111,8 @@ def main():
                  "(the app stops working and waits) - no per-harness banner/regex. `boot CPU (s)` "
                  "is user+sys CPU to reach ready (what `time <cli>` shows), throttle-independent, "
                  "unlike wall-clock `cold open` which inflates under the --cpus cap.\n")
-    lines.append("| harness | verified | cold open (ms) | boot CPU (s) | warm open (ms) | TUI RSS (MB) | disk (MB) | reliability |")
-    lines.append("|---|---|---|---|---|---|---|---|")
+    lines.append("| harness | verified | usage src | cold open (ms) | boot CPU (s) | warm open (ms) | TUI RSS (MB) | disk (MB) | reliability |")
+    lines.append("|---|---|---|---|---|---|---|---|---|")
     harness_dirs = sorted([d for d in RESULTS.iterdir() if d.is_dir()]) if RESULTS.exists() else []
     per_harness = {}
     for d in harness_dirs:
@@ -131,10 +136,25 @@ def main():
                     disk = str(round(b / (1024 * 1024)))
             except json.JSONDecodeError:
                 pass
+        # Where this harness's token numbers came from. The capture proxy is the
+        # only source that is identical across harnesses; a harness that reached
+        # the provider directly falls back to its own self-report, whose numbers
+        # do not mean the same thing (aider once showed ~600 input tokens against
+        # everyone else's 20k-150k). Mark it rather than print it as comparable.
+        srcs = {t.get("usageSource") for r in runs for t in r["tasks"]}
+        if srcs == {"proxy"}:
+            usage_src = "proxy"
+        elif "proxy" in srcs:
+            usage_src = "mixed !"
+        else:
+            usage_src = "cli !"
         # reliability: task-invocations that exited ok, across all runs
         oks = [t["ok"] for r in runs for t in r["tasks"]]
         rel = f"{sum(1 for o in oks if o)}/{len(oks)}" if oks else "-"
-        lines.append(f"| {label} | {verified} | {cell(cold)} | {cell(boot_cpu)} | {cell(warm)} | {cell(rss)} | {disk} | {rel} |")
+        n_to = sum(1 for r in runs for t in r["tasks"] if t.get("timedOut"))
+        if n_to:
+            rel += f" ({n_to} timeout)"
+        lines.append(f"| {label} | {verified} | {usage_src} | {cell(cold)} | {cell(boot_cpu)} | {cell(warm)} | {cell(rss)} | {disk} | {rel} |")
 
     # ---- per-task query metrics -------------------------------------------
     task_ids = []
@@ -144,9 +164,9 @@ def main():
                 task_ids.append(t["id"])
 
     for metric, key, unit in [
-        ("Time to first token", "ttftMs", "ms"),
+        ("Time to first output (first byte the CLI prints)", "ttftMs", "ms"),
         ("Total response time", "totalMs", "ms"),
-        ("Output speed", "tokPerSec", "tok/s"),
+        ("Output speed (output tokens / total response time)", "tokPerSec", "tok/s"),
         ("Context sent (input tokens = how much each harness stuffs the model)", "inputTokens", "tok"),
         ("Total tokens", "tokens", "tok"),
         ("Cache-read tokens (hits)", "cachedTokens", "tok"),

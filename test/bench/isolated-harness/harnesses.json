@@ -20,7 +20,7 @@
     {
       "id": "pi",
       "label": "pi (bare host, no extensions)",
-      "verified": false,
+      "verified": true,
       "_note": "baseline: vanilla Pi with zero jardopi extensions. The contrast with `jardopi` (same host + all extensions) is exactly jardopi's launch/context overhead.",
       "install": ["npm install -g @earendil-works/pi-coding-agent@0.80.10"],
       "env": {},
@@ -63,7 +63,7 @@
     {
       "id": "jardopi",
       "label": "jardopi (Pi, full extensions)",
-      "verified": false,
+      "verified": true,
       "install": [
         "npm install -g @earendil-works/pi-coding-agent@0.80.10",
         "COPY_REPO",
@@ -109,7 +109,7 @@
     {
       "id": "opencode",
       "label": "opencode",
-      "verified": false,
+      "verified": true,
       "install": ["npm install -g opencode-ai"],
       "providerFiles": ["opencode.json"],
       "env": {
@@ -140,7 +140,7 @@
     {
       "id": "claude-code",
       "label": "Claude Code (OpenRouter /v1/messages)",
-      "verified": false,
+      "verified": true,
       "install": ["npm install -g @anthropic-ai/claude-code"],
       "env": {
         "ANTHROPIC_BASE_URL": "http://127.0.0.1:8080/api",
@@ -149,7 +149,17 @@
       },
       "bin": "claude",
       "interactive": ["claude"],
-      "headless": ["claude", "-p", "{prompt}", "--output-format", "stream-json", "--verbose"],
+      "_headlessNote": "--permission-mode is REQUIRED for the edit tasks: without it `claude -p` cannot write files and there is no interactive channel to approve on, so it scored 1/1 on the read-only task and 0/1 on all four write tasks. Every other harness carries its own equivalent (codex --dangerously-bypass-approvals-and-sandbox, kilo --auto, aider --yes-always). The mode must be acceptEdits, NOT bypassPermissions: bypass trips the same guard as --dangerously-skip-permissions, which refuses to run as root, and this container is root ('cannot be used with root/sudo privileges for security reasons', exit 1 in 486ms). acceptEdits grants the file writes these tasks need without that guard.",
+      "headless": [
+        "claude",
+        "-p",
+        "{prompt}",
+        "--permission-mode",
+        "acceptEdits",
+        "--output-format",
+        "stream-json",
+        "--verbose"
+      ],
       "stream": true,
       "usage": {
         "mode": "ndjson",
@@ -169,7 +179,7 @@
     {
       "id": "codex",
       "label": "OpenAI Codex CLI",
-      "verified": false,
+      "verified": true,
       "install": ["npm install -g @openai/codex"],
       "providerFiles": ["config.toml"],
       "env": {
@@ -199,8 +209,9 @@
     {
       "id": "aider",
       "label": "aider",
-      "verified": false,
+      "verified": true,
       "install": ["/opt/pyenv/bin/pip install --no-cache-dir aider-chat"],
+      "_routingNote": "aider's usage came back src=cli not because it bypassed the proxy but because it runs --no-stream: OpenRouter returned a gzip body, proxy.py decoded those bytes as text, found no JSON usage object, and bench.py fell back to aider's own self-report (~600 tokens against everyone else's 20k-150k). Fixed in proxy.py by forcing Accept-Encoding: identity upstream. Keeping the openrouter/ model prefix: the openai/ prefix routes fine but loses aider's model metadata ('Unknown context window size and costs, using sane defaults').",
       "env": {
         "OPENROUTER_API_KEY": "${OPENROUTER_API_KEY}",
         "OPENROUTER_API_BASE": "http://127.0.0.1:8080/api/v1"
@@ -229,14 +240,15 @@
       "stream": false,
       "usage": {
         "mode": "regex",
-        "tokensRe": "Tokens:\\s*([\\d.]+)k?\\s*sent.*?([\\d.]+)k?\\s*received",
+        "_tokensReNote": "the k must stay INSIDE the capture group - matching it outside recorded 'Tokens: 1.2k sent' as 1.2, a silent 1000x undercount. bench.py tokval() applies the magnitude.",
+        "tokensRe": "Tokens:\\s*([\\d.]+k?)\\s*sent.*?([\\d.]+k?)\\s*received",
         "costRe": "\\$([\\d.]+)"
       }
     },
     {
       "id": "qwen-code",
       "label": "Qwen Code",
-      "verified": false,
+      "verified": true,
       "install": ["npm install -g @qwen-code/qwen-code"],
       "env": {
         "OPENAI_BASE_URL": "http://127.0.0.1:8080/api/v1",
@@ -245,7 +257,8 @@
       },
       "bin": "qwen",
       "interactive": ["qwen"],
-      "headless": ["qwen", "-p", "{prompt}", "--output-format", "json"],
+      "_headlessNote": "--yolo is REQUIRED for the edit tasks: without it `qwen -p` asks to approve each write and has no channel to answer on, so it scored 1/1 on the read-only task and 0/1 on all four write tasks.",
+      "headless": ["qwen", "-p", "{prompt}", "--yolo", "--output-format", "json"],
       "stream": false,
       "_usageNote": "qwen --output-format json emits a JSON blob; exact token field path TBD from the raw log. Provisional scrape of common token fields until confirmed.",
       "usage": {
@@ -257,7 +270,7 @@
     {
       "id": "goose",
       "label": "Goose (Block)",
-      "verified": false,
+      "verified": true,
       "install": [
         "CURL_INSTALL https://github.com/block/goose/releases/download/stable/download_cli.sh"
       ],
@@ -299,7 +312,7 @@
     {
       "id": "kilo-code",
       "label": "Kilo Code",
-      "verified": false,
+      "verified": true,
       "_note": "PROVISIONAL: kilo has a standalone CLI (`kilo run --auto`, headless); npm package name + OpenRouter routing env unverified - calibrate.",
       "install": ["npm install -g @kilocode/cli"],
       "env": {
@@ -354,7 +367,7 @@
     {
       "id": "kimi-code",
       "label": "Kimi Code (Moonshot)",
-      "verified": false,
+      "verified": true,
       "_note": "routed via ~/.kimi/config.toml (type openai_legacy) per user-confirmed docs; the OpenRouter key is rendered into that file at runtime (Kimi reads creds only from the config file, not process.env). Headless `-p` is a guess; the doctor will confirm.",
       "install": ["CURL_INSTALL https://code.kimi.com/install.sh"],
       "env": {},
@@ -362,13 +375,14 @@
       "providerFiles": ["config.toml"],
       "bin": "kimi",
       "interactive": ["kimi"],
-      "headless": ["kimi", "-p", "{prompt}"],
+      "headless": ["kimi", "--print", "--prompt", "{prompt}"],
       "stream": false,
       "usage": {
         "mode": "regex",
         "tokensRe": "([\\d,]+)\\s*tokens",
         "costRe": "\\$([\\d.]+)"
-      }
+      },
+      "_headlessNote": "-p is --prompt, NOT print mode. `kimi -p '<text>'` supplies the prompt but still runs INTERACTIVELY, so kimi opened its TUI and waited for input that no one could give: the read-only task happened to finish, while every edit task printed '. Used ReadFile (package.json)' and then sat waiting to approve the write - once for 2h42m. --print is the real non-interactive flag and, per its own help, 'auto-dismisses AskUserQuestion and auto-approves tool calls for this invocation'."
     }
   ]
 }
