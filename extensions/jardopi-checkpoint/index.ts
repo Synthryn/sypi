@@ -175,8 +175,6 @@ const ATLASSIAN_TOOL = "atlassian";
 const DIFF_LINE_BUDGET = 400;
 /** Floor per file: the `diff --git`/index/`---`/`+++` header always survives truncation. */
 const SECTION_MIN_LINES = 4;
-/** Custom-message tag for the model-facing review request (never shown to the user). */
-const REVIEW_MESSAGE_TYPE = "jardopi.review";
 
 interface ReviewRefs {
   base: string | undefined;
@@ -528,16 +526,10 @@ export function registerReviewCommands(pi: ExtensionAPI): void {
       );
       return;
     }
-    // Feed the diff to the MODEL invisibly (display:false) and let it write the
-    // review. The raw diff never enters the transcript — only the review does.
-    pi.sendMessage(
-      {
-        customType: REVIEW_MESSAGE_TYPE,
-        content: buildReviewRequest(base, compare, budgetDiff(body, base, compare), ticket),
-        display: false,
-      },
-      { triggerTurn: true },
-    );
+    // Feed the diff to the model and trigger a turn so it writes the review.
+    // sendUserMessage always triggers a turn; sendMessage's triggerTurn only
+    // works when agent is idling after tool calls, not from a command handler.
+    pi.sendUserMessage(buildReviewRequest(base, compare, budgetDiff(body, base, compare), ticket));
     ctx.ui.notify(
       `${invocation}: reviewing ${base}...${compare} (what ${compare} adds over ${base})`,
       "info",

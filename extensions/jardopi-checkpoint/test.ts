@@ -492,14 +492,10 @@ describe("jardopi-checkpoint /review", () => {
     return note;
   }
 
-  /** The last diff handed to the model: string content, sent invisibly + turn-triggering. */
+  /** The last diff handed to the model: string content, sent via sendUserMessage. */
   function lastReview(): string {
-    const sent = h.sentMessages.at(-1) as
-      | { content: unknown; display?: boolean; options?: { triggerTurn?: boolean } }
-      | undefined;
+    const sent = h.sentMessages.at(-1) as { content: unknown } | undefined;
     if (sent === undefined) throw new Error("expected a review message sent to the model");
-    expect(sent.display).toBe(false);
-    expect(sent.options?.triggerTurn).toBe(true);
     if (typeof sent.content !== "string") throw new Error("expected string review content");
     return sent.content;
   }
