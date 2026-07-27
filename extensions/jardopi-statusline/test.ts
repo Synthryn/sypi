@@ -37,6 +37,7 @@ import {
 } from "./tempo.ts";
 import statusline, {
   bar,
+  autoThemeName,
   barCells,
   clearDiffCache,
   clearGitStatusCache,
@@ -68,6 +69,7 @@ import statusline, {
   renderHud,
   renderLogo,
   seedMapleTheme,
+  supportsTrueColor,
   thresholdColor,
   toolLabel,
   usageColor,
@@ -103,6 +105,10 @@ function texts(lines: Span[][]): string[] {
 
 /** Marker style so painted output shows which theme token colored each span. */
 const markerStyle: HudStyle = { fg: (color, t) => `«${color}:${t}»` };
+
+const vars = (v: unknown): Record<string, unknown> => (v as { vars: Record<string, unknown> }).vars;
+const colors = (v: unknown): Record<string, unknown> =>
+  (v as { colors: Record<string, unknown> }).colors;
 
 describe("jardopi-statusline pure rendering", () => {
   it("draws width-sized utilization bars", () => {
@@ -1438,6 +1444,44 @@ describe("jardopi-statusline extension wiring", () => {
     const installed = join(world.home, "themes", "maple.json");
     expect(readFileSync(seeded, "utf8")).toBe(asset);
     expect(readFileSync(installed, "utf8")).toBe(asset);
+  });
+
+  it("seeds and mirrors the palette-index twin alongside maple", async () => {
+    const world = makeWorld();
+    statusline(world.pi as Parameters<typeof statusline>[0]);
+    await world.emit("session_start", { type: "session_start", reason: "startup" });
+
+    const asset = readFileSync(fileURLToPath(new URL("./maple-256.json", import.meta.url)), "utf8");
+    expect(readFileSync(join(world.home, "jardopi", "themes", "maple-256.json"), "utf8")).toBe(
+      asset,
+    );
+    expect(readFileSync(join(world.home, "themes", "maple-256.json"), "utf8")).toBe(asset);
+  });
+
+  it("picks the theme from COLORTERM, since SSH drops it and 24-bit output would be mangled", () => {
+    expect(supportsTrueColor({ COLORTERM: "truecolor" })).toBe(true);
+    expect(supportsTrueColor({ COLORTERM: "24bit" })).toBe(true);
+    expect(supportsTrueColor({})).toBe(false);
+    expect(autoThemeName({ COLORTERM: "TrueColor" })).toBe("maple");
+    // an SSH session on a kitty-claiming client: TERM alone proves nothing
+    expect(autoThemeName({ TERM: "xterm-kitty" })).toBe("maple-256");
+  });
+
+  it("maple-256 mirrors maple's roles using palette indices, never hex", () => {
+    const hex: unknown = JSON.parse(
+      readFileSync(fileURLToPath(new URL("./maple.json", import.meta.url)), "utf8"),
+    );
+    const palette: unknown = JSON.parse(
+      readFileSync(fileURLToPath(new URL("./maple-256.json", import.meta.url)), "utf8"),
+    );
+    expect(Object.keys(vars(palette))).toEqual(Object.keys(vars(hex)));
+    expect(colors(palette)).toEqual(colors(hex));
+    for (const [name, value] of Object.entries(vars(palette))) {
+      expect(typeof value, name).toBe("number");
+      // 0-15 are redefined by the client's own color scheme; 16+ is the fixed cube
+      expect(value as number, name).toBeGreaterThanOrEqual(16);
+      expect(value as number, name).toBeLessThanOrEqual(255);
+    }
   });
 
   it("a user edit to jardopi/themes/maple.json survives session_start and propagates to the mirror", async () => {

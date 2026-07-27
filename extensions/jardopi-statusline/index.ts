@@ -69,6 +69,9 @@ export interface Span {
 
 const THEME_NAME = "maple";
 
+/** Palette-index twin of maple, for terminals that mangle 24-bit color. */
+const THEME_256_NAME = "maple-256";
+
 /**
  * Nerd Font glyphs (single-unit BMP private-use codepoints — the user runs an
  * NF-patched terminal). Kept as named constants; exported so tests reference
@@ -738,6 +741,8 @@ export function renderLogo(theme: Theme, width: number, opts?: LogoOptions): str
 
 const themeAssetPath = fileURLToPath(new URL("./maple.json", import.meta.url));
 
+const theme256AssetPath = fileURLToPath(new URL("./maple-256.json", import.meta.url));
+
 const jardopiPackagePath = fileURLToPath(new URL("../../package.json", import.meta.url));
 
 /** jardopi's own version from the root `package.json`. Runs at module load,
@@ -794,22 +799,29 @@ function countInstalledSkills(): number {
   }
 }
 
-/** Seed the user-editable maple theme copy, write-if-absent so a hand-edit
- *  is permanent; the authoritative source `installMapleTheme` copies from. */
+/** Seed the user-editable maple theme copies, write-if-absent so a hand-edit
+ *  is permanent; the authoritative source `installMapleTheme` copies from.
+ *  Returns the truecolor copy's path. */
 export function seedMapleTheme(): string {
-  const target = join(stateDir("themes"), `${THEME_NAME}.json`);
-  if (!existsSync(target)) writeFileSync(target, readFileSync(themeAssetPath, "utf8"));
-  return target;
+  const themes = stateDir("themes");
+  for (const [name, asset] of [
+    [THEME_NAME, themeAssetPath],
+    [THEME_256_NAME, theme256AssetPath],
+  ] as const) {
+    const target = join(themes, `${name}.json`);
+    if (!existsSync(target)) writeFileSync(target, readFileSync(asset, "utf8"));
+  }
+  return join(themes, `${THEME_NAME}.json`);
 }
 
 /** In-process cache of the seeded maple source, keyed by path + mtime, so a
  *  repeat `installMapleTheme` skips re-reading it when unchanged. Reset by
  *  {@link clearThemeAssetCache} (tests). */
-let themeAssetCache: { path: string; mtimeMs: number; content: string } | undefined;
+const themeAssetCache = new Map<string, { mtimeMs: number; content: string }>();
 
 /** Drop the cached seeded-theme content (tests). */
 export function clearThemeAssetCache(): void {
-  themeAssetCache = undefined;
+  themeAssetCache.clear();
 }
 
 /** Read the seeded maple source, reusing the cache when its mtime is unchanged. */
@@ -818,12 +830,10 @@ function readSeededTheme(path: string): string {
     // Integer ms (not the sub-ms `.mtimeMs` float) so the comparison is
     // stable across filesystems.
     const mtimeMs = statSync(path).mtime.getTime();
-    const cached = themeAssetCache;
-    if (cached !== undefined && cached.path === path && cached.mtimeMs === mtimeMs) {
-      return cached.content;
-    }
+    const cached = themeAssetCache.get(path);
+    if (cached !== undefined && cached.mtimeMs === mtimeMs) return cached.content;
     const content = readFileSync(path, "utf8");
-    themeAssetCache = { path, mtimeMs, content };
+    themeAssetCache.set(path, { mtimeMs, content });
     return content;
   } catch {
     // stat failed for some reason — fall back to a plain read (no cache)
@@ -835,17 +845,38 @@ function readSeededTheme(path: string): string {
  *  derived mirror: an edit to the jardopi copy propagates here; a direct
  *  edit to the Pi-native copy is overwritten back. */
 export function installMapleTheme(themesDir: string = join(agentDir(), "themes")): string {
-  const source = readSeededTheme(seedMapleTheme());
+  seedMapleTheme();
+  const seededDir = stateDir("themes");
   mkdirSync(themesDir, { recursive: true });
-  const target = join(themesDir, `${THEME_NAME}.json`);
-  if (!existsSync(target) || readFileSync(target, "utf8") !== source) {
-    writeFileSync(target, source);
+  for (const name of [THEME_NAME, THEME_256_NAME]) {
+    const source = readSeededTheme(join(seededDir, `${name}.json`));
+    const target = join(themesDir, `${name}.json`);
+    if (!existsSync(target) || readFileSync(target, "utf8") !== source) {
+      writeFileSync(target, source);
+    }
   }
-  return target;
+  return join(themesDir, `${THEME_NAME}.json`);
+}
+
+/**
+ * Whether the terminal can be trusted with 24-bit color. Pi emits truecolor
+ * unconditionally, and a terminal that can't parse it quantizes the sequence
+ * into its own palette — warm browns come out magenta. `COLORTERM` is the only
+ * portable signal, and SSH does not forward it, so an unset value means the
+ * palette-index theme.
+ */
+export function supportsTrueColor(env: NodeJS.ProcessEnv = process.env): boolean {
+  const colorTerm = env["COLORTERM"]?.toLowerCase() ?? "";
+  return colorTerm === "truecolor" || colorTerm === "24bit";
+}
+
+/** The theme to apply when the profile does not name one. */
+export function autoThemeName(env: NodeJS.ProcessEnv = process.env): string {
+  return supportsTrueColor(env) ? THEME_NAME : THEME_256_NAME;
 }
 
 function applyProfileTheme(ctx: ExtensionContext): void {
-  const desired = readProfile(activeProfile(ctx.cwd))?.theme ?? THEME_NAME;
+  const desired = readProfile(activeProfile(ctx.cwd))?.theme ?? autoThemeName();
   if (ctx.ui.theme.name === desired) return;
   const result = ctx.ui.setTheme(desired);
   if (!result.success) {
