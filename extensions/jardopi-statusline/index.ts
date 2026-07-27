@@ -644,15 +644,29 @@ export interface LogoOptions {
   summary?: LoadedSummary;
 }
 
-/** One-line what's-loaded summary in the wordmark's visual language (dot-separated, accent counts). */
-function renderSummaryLine(theme: Theme, s: LoadedSummary): string {
+/** Join dot-separated segments, shedding right-to-left until the line fits
+ *  `width`; the leading segment always survives (clamped if it must). */
+function fitDotted(theme: Theme, parts: readonly string[], width: number): string {
   const dot = theme.fg("dim", "  ·  ");
-  return [
-    `${theme.fg("accent", String(s.extensions))} ${theme.fg("muted", "extensions")}`,
-    `${theme.fg("accent", String(s.skills))} ${theme.fg("muted", "skills")}`,
-    `${theme.fg("muted", "profile ")}${theme.fg("text", s.profile)}`,
-    `${theme.fg("muted", "model ")}${theme.fg("text", s.model)}`,
-  ].join(dot);
+  for (let count = parts.length; count > 1; count--) {
+    const line = parts.slice(0, count).join(dot);
+    if (visibleWidth(line) <= width) return line;
+  }
+  return clampLines([parts[0] ?? ""], width)[0] ?? "";
+}
+
+/** One-line what's-loaded summary in the wordmark's visual language (dot-separated, accent counts). */
+function renderSummaryLine(theme: Theme, s: LoadedSummary, width: number): string {
+  return fitDotted(
+    theme,
+    [
+      `${theme.fg("accent", String(s.extensions))} ${theme.fg("muted", "extensions")}`,
+      `${theme.fg("accent", String(s.skills))} ${theme.fg("muted", "skills")}`,
+      `${theme.fg("muted", "profile ")}${theme.fg("text", s.profile)}`,
+      `${theme.fg("muted", "model ")}${theme.fg("text", s.model)}`,
+    ],
+    width,
+  );
 }
 
 /** Horizontally center one line within `width` columns; clamped at 0, so a
@@ -679,8 +693,12 @@ function centerBlock(rows: readonly string[], width: number): string[] {
  * (no alt-screen, so an oversized header scrolls the logo off-screen).
  */
 export function renderLogo(theme: Theme, width: number, opts?: LogoOptions): string[] {
+  const versions = `jardopi v${JARDOPI_VERSION} · pi v${VERSION}`;
+  const taggedSubtitle = `${theme.fg("muted", "personal pi coding-agent")}${theme.fg("dim", `  ·  ${versions}`)}`;
+  // The tagline is the first thing to go when narrow: the wordmark above
+  // already says who this is, the versions are what a bug report needs.
   const subtitle = centerLine(
-    `${theme.fg("muted", "personal pi coding-agent")}${theme.fg("dim", `  ·  jardopi v${JARDOPI_VERSION} · pi v${VERSION}`)}`,
+    visibleWidth(taggedSubtitle) <= width ? taggedSubtitle : theme.fg("dim", versions),
     width,
   );
   const compactWordmark = centerBlock(
@@ -697,7 +715,7 @@ export function renderLogo(theme: Theme, width: number, opts?: LogoOptions): str
   const fullBase = ["", ...fullWordmark, "", subtitle];
   const withSummary = (base: readonly string[]): string[] =>
     opts?.summary !== undefined
-      ? [...base, "", centerLine(renderSummaryLine(theme, opts.summary), width)]
+      ? [...base, "", centerLine(renderSummaryLine(theme, opts.summary, width), width)]
       : [...base];
   const fullLines = withSummary(fullBase);
 
@@ -712,7 +730,8 @@ export function renderLogo(theme: Theme, width: number, opts?: LogoOptions): str
       : undefined;
   const tooShort = available !== undefined && available <= fullLines.length;
   const lines = width < LOGO_WIDTH || tooShort ? withSummary(compactBase) : fullLines;
-  return [...lines, ""];
+  // Pi kills the session on any over-wide line; this is the last gate.
+  return clampLines([...lines, ""], width);
 }
 
 // ── maple theme install + apply ─────────────────────────────────────────────

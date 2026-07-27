@@ -838,7 +838,11 @@ describe("maple theme asset", () => {
 });
 
 describe("startup logo", () => {
-  const theme = { fg: (color: string, t: string): string => `«${color}:${t}»` } as unknown as Theme;
+  // Real ANSI, not `«token:text»` markers: the logo makes width decisions on
+  // its own styled output, and marker text would count toward that width.
+  const CODES: Record<string, number> = { text: 31, accent: 32, muted: 33, dim: 34 };
+  const paintToken = (color: string, t: string): string => `[${CODES[color] ?? 39}m${t}`;
+  const theme = { fg: paintToken } as unknown as Theme;
   const jardopiPackage: unknown = JSON.parse(
     readFileSync(fileURLToPath(new URL("../../package.json", import.meta.url)), "utf8"),
   );
@@ -854,10 +858,10 @@ describe("startup logo", () => {
     const art = lines.filter((l) => l.includes("█"));
     expect(art).toHaveLength(5);
     // JARDO painted in the foreground token, PI in the accent token
-    expect(art[0]).toContain("«text:");
-    expect(art[0]).toContain("«accent:");
+    expect(art[0]).toContain(paintToken("text", ""));
+    expect(art[0]).toContain(paintToken("accent", ""));
     // subtitle present
-    expect(lines.join("\n")).toContain("«muted:personal pi coding-agent»");
+    expect(lines.join("\n")).toContain(paintToken("muted", "personal pi coding-agent"));
     // jardopi's own version alongside the host Pi version
     expect(lines.join("\n")).toContain(`jardopi v${jardopiVersion}`);
     expect(lines.join("\n")).toContain("pi v");
@@ -866,9 +870,27 @@ describe("startup logo", () => {
   it("falls back to a compact mark on narrow terminals", () => {
     const lines = renderLogo(theme, 20);
     expect(lines.some((l) => l.includes("█"))).toBe(false);
-    expect(lines.join("")).toContain("«text:Jardo»");
-    expect(lines.join("")).toContain("«accent:Pi»");
+    expect(lines.join("")).toContain(paintToken("text", "Jardo"));
+    expect(lines.join("")).toContain(paintToken("accent", "Pi"));
     expect(lines.join("")).toContain(`jardopi v${jardopiVersion}`);
+  });
+
+  it("keeps every line within the terminal width on a phone-narrow terminal", () => {
+    const summary = { extensions: 69, skills: 0, profile: "work", model: "Claude Opus 4.8" };
+    for (const width of [20, 30, 49, 56, 80]) {
+      const lines = renderLogo(theme, width, { rows: 40, summary });
+      for (const line of lines) expect(visibleWidth(line)).toBeLessThanOrEqual(width);
+    }
+  });
+
+  it("sheds the tagline, then summary segments right-to-left, as width shrinks", () => {
+    const summary = { extensions: 69, skills: 0, profile: "work", model: "Claude Opus 4.8" };
+    const narrow = renderLogo(theme, 49, { rows: 40, summary }).join("\n");
+    expect(narrow).not.toContain("personal pi coding-agent");
+    expect(narrow).toContain(`jardopi v${jardopiVersion}`);
+    expect(narrow).toContain(`${paintToken("accent", "69")} ${paintToken("muted", "extensions")}`);
+    expect(narrow).toContain(`${paintToken("muted", "profile ")}${paintToken("text", "work")}`);
+    expect(narrow).not.toContain(paintToken("muted", "model "));
   });
 
   it("appends a what's-loaded summary from jardopi's own sources", () => {
@@ -876,10 +898,12 @@ describe("startup logo", () => {
       summary: { extensions: 66, skills: 12, profile: "maple", model: "claude-opus-4-8" },
     });
     const joined = lines.join("\n");
-    expect(joined).toContain("«accent:66» «muted:extensions»");
-    expect(joined).toContain("«accent:12» «muted:skills»");
-    expect(joined).toContain("«muted:profile »«text:maple»");
-    expect(joined).toContain("«muted:model »«text:claude-opus-4-8»");
+    expect(joined).toContain(`${paintToken("accent", "66")} ${paintToken("muted", "extensions")}`);
+    expect(joined).toContain(`${paintToken("accent", "12")} ${paintToken("muted", "skills")}`);
+    expect(joined).toContain(`${paintToken("muted", "profile ")}${paintToken("text", "maple")}`);
+    expect(joined).toContain(
+      `${paintToken("muted", "model ")}${paintToken("text", "claude-opus-4-8")}`,
+    );
   });
 
   it("emits the logo at natural height, never padded to fill the viewport", () => {
@@ -930,8 +954,8 @@ describe("startup logo", () => {
       expect(lines.some((l) => l.includes("█"))).toBe(false);
       // the compact single-line mark is present instead, at the very top
       expect(lines[0]).toBe("");
-      expect(lines[1]).toContain("«text:Jardo»");
-      expect(lines[1]).toContain("«accent:Pi»");
+      expect(lines[1]).toContain(paintToken("text", "Jardo"));
+      expect(lines[1]).toContain(paintToken("accent", "Pi"));
       // total printed height (header + reserve) must still fit the terminal
       expect(lines.length + RESERVE).toBeLessThanOrEqual(10);
     });
