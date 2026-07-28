@@ -31,7 +31,7 @@
 		"node": ">=22.19.0"
 	},
 	"dependencies": {
-		"@synthryn/sypi-ai": "^0.1.0",
-		"@synthryn/sypi-agent-core": "^0.1.0"
+		"@synthryn/sypi-ai": "0.1.0",
+		"@synthryn/sypi-agent-core": "0.1.0"
 	}
 }

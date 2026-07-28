@@ -16,6 +16,7 @@ export * from "./profile.ts";
 export * from "./prompt-dump.ts";
 export * from "./rtk.ts";
 export * from "./session-usage.ts";
+export * from "./spec.ts";
 export * from "./stale.ts";
 export * from "./state.ts";
 export * from "./toolcard.ts";

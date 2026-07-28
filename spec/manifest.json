@@ -1,0 +1,34 @@
+{
+  "specSet": "0.1",
+  "extensionApi": "0.1",
+  "files": {
+    "extension-api.md": {
+      "revision": 1,
+      "hash": "sha256:cf7616d1b09e54cf505d2cd0e46bb3a5da2eb5a703977fc1151625031eca342c",
+      "compat": "compatible",
+      "status": "provisional",
+      "editorial": []
+    },
+    "packages.md": {
+      "revision": 1,
+      "hash": "sha256:9ab5bb5cdac52986c201c9d3dd870a00e4bead1a3106106fe93577e545687299",
+      "compat": "compatible",
+      "status": "provisional",
+      "editorial": []
+    },
+    "profile.md": {
+      "revision": 1,
+      "hash": "sha256:29c1b70ab15a3be57f9472932a18a4b78f6f3a1a3a42a2499947f665b7b7db61",
+      "compat": "compatible",
+      "status": "provisional",
+      "editorial": []
+    },
+    "state-layout.md": {
+      "revision": 1,
+      "hash": "sha256:277aca8775ca24c4ddc83edfe47bf68d3e64382a8a696bef53bcf5e10833e5af",
+      "compat": "compatible",
+      "status": "provisional",
+      "editorial": []
+    }
+  }
+}

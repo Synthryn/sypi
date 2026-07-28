@@ -39,7 +39,7 @@
 		"node": ">=22.19.0"
 	},
 	"dependencies": {
-		"@synthryn/sypi-coding-agent": "^0.1.0"
+		"@synthryn/sypi-coding-agent": "0.1.0"
 	},
 	"devDependencies": {
 		"shx": "0.4.0"

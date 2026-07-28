@@ -1,0 +1,60 @@
+# Published packages
+
+Status: provisional.
+
+What a downstream consumer installs from the registry: package names, entry
+points, and the versioning rule that ties them together.
+
+## 1. Versioning
+
+Every publishable package in this repository carries the same version as
+the product. There is no independent per-package version line. A consumer
+reading a version number learns which spec set every package in the set
+implements, without cross-referencing a compatibility table.
+
+Internal dependencies between these packages are pinned exactly — no range
+operator. A range would let a resolver assemble a set spanning two spec
+sets, which is precisely what lockstep versioning exists to prevent.
+
+Private packages are not published and stay at `0.0.0`. A private package
+carrying a real-looking version invites someone to depend on it.
+
+The root workspace package is private and is not published; its version is
+the product version and is the number the spec set is checked against.
+
+## 2. Published set
+
+| Package                              | Entry points                                                     | Binary   |
+| ------------------------------------ | ---------------------------------------------------------------- | -------- |
+| `@synthryn/sypi-agent-core`          | `.`, `./node`, `./package.json`                                  | -        |
+| `@synthryn/sypi-ai`                  | `.`, `./compat`, `./providers/*`, `./api/*`, `./oauth`, and more | `pi-ai`  |
+| `@synthryn/sypi-coding-agent`        | `.`, `./rpc-entry`                                               | `pi`     |
+| `@synthryn/sypi-server`              | `.`                                                              | `server` |
+| `@synthryn/sypi-storage-sqlite-node` | `.`                                                              | -        |
+| `@synthryn/sypi-tui`                 | package root                                                     | -        |
+
+The subpath export map is the contract. A consumer imports a declared
+subpath; anything reachable only by a deep path into the package's internal
+file layout is not a contract and may move in a patch.
+
+Removing a package from this table, removing a subpath from an export map,
+or removing a binary is breaking. Adding any of them is compatible.
+
+## 3. What this file does not cover
+
+The behavior behind these entry points is inherited work under `packages/`,
+a third party's MIT-licensed code, credited in the license file, the
+third-party notice file, and the built binary's attribution surface. This
+project owns the packaging and versioning of that tree; it does not own —
+and does not publish as its own contract — the API shapes inside it.
+
+That distinction is the reason this file stops at names, entry points, and
+versions. It does not enumerate exported symbols.
+
+## 4. What moves
+
+The package boundaries themselves are owned by the core-absorption work.
+Packages may merge, split, or become private as that lands, and section 2's
+table changes with them. The lockstep rule and the exact-pin rule in
+section 1 are not expected to move — they are the reason the version number
+means anything.
