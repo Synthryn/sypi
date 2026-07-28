@@ -8,7 +8,11 @@
 # image layers): run-all.sh forwards $GH_TOKEN when set. Public repo needs none.
 FROM sypi-bench-base:latest
 
-RUN npm install -g @earendil-works/pi-coding-agent@0.82.1
+# Pinned in harnesses.json and passed by run-all.sh. A default here would let
+# a stale version build silently when the arg is not forwarded.
+ARG UPSTREAM_HOST_VERSION
+RUN test -n "$UPSTREAM_HOST_VERSION" \
+    && npm install -g @earendil-works/pi-coding-agent@"$UPSTREAM_HOST_VERSION"
 
 RUN --mount=type=secret,id=gh_token \
     sh -c 'T=$(cat /run/secrets/gh_token 2>/dev/null || true); \

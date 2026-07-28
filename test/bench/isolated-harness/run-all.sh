@@ -38,6 +38,12 @@ done < <(python3 -c "import json
 for h in json.load(open('harnesses.json'))['harnesses']:
     print(h['id'])")
 
+# Pinned host version lives in harnesses.json only. Every Dockerfile takes it
+# as a build arg and fails the install when it is empty, so a missing pin
+# breaks the build instead of silently benchmarking whatever npm ships today.
+UPSTREAM_HOST_VERSION="$(python3 -c "import json;print(json.load(open('harnesses.json'))['versions']['upstreamHost'])")"
+: "${UPSTREAM_HOST_VERSION:?harnesses.json is missing versions.upstreamHost}"
+
 want() {
   [ ${#FILTER[@]} -eq 0 ] && return 0
   for f in "${FILTER[@]}"; do [ "$f" = "$1" ] && return 0; done
@@ -97,7 +103,8 @@ for id in "${ALL[@]}"; do
   fi
   # Non-fatal: a provisional harness with a wrong package name fails to build;
   # skip it and keep the suite going rather than aborting every other harness.
-  if ! docker build $SECRET_ARG -f "harnesses/$id/Dockerfile" -t "bench-$id" .; then
+  if ! docker build $SECRET_ARG --build-arg "UPSTREAM_HOST_VERSION=$UPSTREAM_HOST_VERSION" \
+      -f "harnesses/$id/Dockerfile" -t "bench-$id" .; then
     echo "== SKIP $id: image build failed (provisional config? see the build log above) =="
     continue
   fi

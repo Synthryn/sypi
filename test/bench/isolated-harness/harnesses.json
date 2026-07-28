@@ -16,13 +16,17 @@
       "usage": "how to pull tokens/cost from headless output. mode: json|ndjson|regex."
     }
   },
+  "versions": {
+    "_note": "Single source of truth for pinned versions. Harness Dockerfiles take these as build args and run-all.sh reads them from here, so a version literal never belongs in a Dockerfile or an install line.",
+    "upstreamHost": "0.82.1"
+  },
   "harnesses": [
     {
       "id": "pi",
       "label": "pi (bare host, no extensions)",
       "verified": true,
       "_note": "baseline: vanilla Pi with zero sypi extensions. The contrast with `sypi` (same host + all extensions) is exactly sypi's launch/context overhead.",
-      "install": ["npm install -g @earendil-works/pi-coding-agent@0.82.1"],
+      "install": ["npm install -g @earendil-works/pi-coding-agent@${UPSTREAM_HOST_VERSION}"],
       "env": {},
       "bin": "pi",
       "interactive": ["pi"],
@@ -65,7 +69,7 @@
       "label": "sypi (Pi, full extensions)",
       "verified": true,
       "install": [
-        "npm install -g @earendil-works/pi-coding-agent@0.82.1",
+        "npm install -g @earendil-works/pi-coding-agent@${UPSTREAM_HOST_VERSION}",
         "pi install git:github.com/jardo5/sypi --no-approve"
       ],
       "env": {},

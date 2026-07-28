@@ -183,5 +183,28 @@ check("check assertion fails on unedited repo", r["correct"] is False)
 r = bench.run_task(entry([PY, "-c", "print('done')"]), dict(os.environ), repo, task, 0, timeout=10)
 check("check assertion passes on edited repo", r["correct"] is True)
 
+print("\n[10] the pinned host version has exactly one home")
+# It used to be a literal in four files. Any copy that drifts benchmarks a
+# different host than the report claims, which is worse than not measuring.
+HERE = Path(__file__).parent
+pinned = json.loads((HERE / "harnesses.json").read_text())["versions"]["upstreamHost"]
+check("harnesses.json declares versions.upstreamHost", bool(pinned), pinned)
+strays = [
+    f"{p.relative_to(HERE)}:{i}"
+    for p in sorted(HERE.rglob("*"))
+    if p.is_file() and (p.name == "Dockerfile" or p.suffix in {".json", ".sh"})
+    and p.name != "harnesses.json" and "results" not in p.parts
+    for i, line in enumerate(p.read_text(errors="ignore").splitlines(), 1)
+    if pinned in line
+]
+check("no other file repeats the version literal", not strays, ", ".join(strays))
+for name in ("pi", "sypi"):
+    df = (HERE / "harnesses" / name / "Dockerfile").read_text()
+    check(f"{name} Dockerfile takes the version as a build arg",
+          "ARG UPSTREAM_HOST_VERSION" in df and "$UPSTREAM_HOST_VERSION" in df)
+run_all = (HERE / "run-all.sh").read_text()
+check("run-all.sh forwards the build arg",
+      "--build-arg" in run_all and "UPSTREAM_HOST_VERSION=" in run_all)
+
 print("\n" + ("ALL PASS" if not FAILED else f"{len(FAILED)} FAILED: {FAILED}"))
 sys.exit(1 if FAILED else 0)
