@@ -1,9 +1,9 @@
 # Installation
 
-jardopi is a standard **Pi package** — one repo bundling 69 extensions plus
+sypi is a standard **Pi package** — one repo bundling 69 extensions plus
 the `maple` statusline theme, declared under the `pi` key in `package.json`.
 Pi handles install, `npm install`, updates, and loading. There is no
-standalone jardopi binary; every command runs inside Pi.
+standalone sypi binary; every command runs inside Pi.
 
 ## Prerequisite
 
@@ -21,7 +21,7 @@ pi install git:github.com/jardo5/jardopi
 
 Pi clones the repo to `~/.pi/agent/git/github.com/jardo5/jardopi`, runs
 `npm install --omit=dev` there (so the few extensions with runtime
-dependencies — `jardopi-memory`, `jardopi-web`, `jardopi-anthropic-billing` —
+dependencies — `sypi-memory`, `sypi-web`, `sypi-anthropic-billing` —
 work), records the package in `~/.pi/agent/settings.json`, and loads every
 extension. Host libraries (`@earendil-works/*`, `typebox`) are
 `peerDependencies` aliased to your Pi install, never bundled.
@@ -31,9 +31,9 @@ extension. Host libraries (`@earendil-works/*`, `typebox`) are
 Nothing is seeded at install time. Seeding happens on the first session,
 idempotently, and never overwrites a file you've already edited:
 
-- `jardopi-profile` writes the `personal`/`work` profiles plus `state.json`.
-- `jardopi-permissions` writes the `personal`/`work` permission rulesets.
-- `jardopi-statusline` installs the `maple` theme.
+- `sypi-profile` writes the `personal`/`work` profiles plus `state.json`.
+- `sypi-permissions` writes the `personal`/`work` permission rulesets.
+- `sypi-statusline` installs the `maple` theme.
 
 See [Profiles](../concepts/profiles.md) for what those seeded files control.
 

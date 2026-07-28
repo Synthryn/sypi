@@ -19,7 +19,7 @@ every dirty edit of the active profile) syncs the profile's extension gate
 into the package's `settings.json` entry, then does a clean `ctx.reload()`.
 That reload also re-runs each profile-scoped setup (per-profile MCP connect,
 skill path discovery), while theme, effort, preset, and permissions hot-apply
-by re-reading the active profile. `jardopi-profile` itself is never gated
+by re-reading the active profile. `sypi-profile` itself is never gated
 (self-lockout guard). On session start the gate is re-synced — covering
 profiles hand-edited between sessions — with a `/reload` hint if it drifted.
 

@@ -53,7 +53,7 @@ COPY --from=deps /bench/node_modules ./node_modules
 # Only what the bench actually touches at runtime: its own config and the
 # fully self-contained test/bench/ suite (test/bench/harness/ owns its own
 # pty driver + fixtures + mock model — no other test tier needed) plus
-# core/ + extensions/ (the always-on jardopi-mock harness seeds a real
+# core/ + extensions/ (the always-on sypi-mock harness seeds a real
 # extension into a throwaway agent dir). No docs/, tasks/, scripts/, or
 # lint/format configs — none of that is needed to run it.
 COPY package.json tsconfig.json vitest.bench.config.ts ./

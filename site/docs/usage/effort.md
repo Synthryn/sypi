@@ -1,6 +1,6 @@
 # Effort (Thinking Level)
 
-`jardopi-effort` sets which of Pi's seven thinking levels (`off`, `minimal`,
+`sypi-effort` sets which of Pi's seven thinking levels (`off`, `minimal`,
 `low`, `medium`, `high`, `xhigh`, `max`) is active, persisted per profile.
 
 ```text

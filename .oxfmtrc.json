@@ -1,4 +1,8 @@
 {
   "$schema": "./node_modules/oxfmt/configuration_schema.json",
-  "ignorePatterns": []
+  "ignorePatterns": [
+    // T-019: vendored upstream tree keeps upstream formatting — never reformat;
+    // adopt directories progressively in follow-up tickets
+    "packages"
+  ]
 }

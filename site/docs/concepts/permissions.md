@@ -42,7 +42,7 @@ them:
 On top of the ruleset sits a single non-negotiable floor: on **every** bash
 command a ruleset would allow — any profile, even under a blanket allow — a
 semantic guard runs, and a hit becomes a hard deny
-(`blocked by jardopi safety floor: …`). It covers `rm -rf` on risky paths,
+(`blocked by sypi safety floor: …`). It covers `rm -rf` on risky paths,
 `git push --force`, `git push --delete`/`--mirror`/`:ref`, `git reset --hard`,
 `git clean -f`, history rewrite, recursive chmod/chown, disk wipes, and
 `curl … | sh`. It cannot be disabled per-ruleset. When a command instead

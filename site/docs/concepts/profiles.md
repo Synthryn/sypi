@@ -1,10 +1,10 @@
 # Profiles
 
-A profile is jardopi's home base: **the active profile determines everything
+A profile is sypi's home base: **the active profile determines everything
 else** — which extensions, skills, and MCP servers load, plus the model,
 effort, prompt, permission ruleset, subagent preset, theme, and every
 behavior gate. Each profile is a single JSON file under
-`~/.pi/agent/jardopi/profiles/`, and its filename is its name (`personal.json`
+`~/.pi/agent/sypi/profiles/`, and its filename is its name (`personal.json`
 → profile `personal`). Every extension reads the active profile directly
 through `core/profile.ts` — there's no god-extension pushing state around.
 
@@ -21,8 +21,8 @@ Seeded on first run (see [Installation](../getting-started/installation.md#first
 
 - **One surface.** A profile's JSON file is the only place these settings
   live; there are no scattered flags. The active profile's name is tracked in
-  `~/.pi/agent/jardopi/state.json`; a project may pin its own via
-  `.pi/jardopi/profile`.
+  `~/.pi/agent/sypi/state.json`; a project may pin its own via
+  `.pi/sypi/profile`.
 - **Defensive reads with a warning.** Each block is read one key at a time. An
   unset key silently takes its default. A present-but-mistyped value also
   falls back to the default, but warns you once that session — a typo never

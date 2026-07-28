@@ -18,5 +18,11 @@
       "rules": { "no-console": "off" }
     }
   ],
-  "ignorePatterns": ["node_modules", "dist"]
+  "ignorePatterns": [
+    "node_modules",
+    "dist",
+    // T-019: vendored upstream tree under a different linter/formatter — never
+    // silently re-lint it; adopt directories progressively in follow-up tickets
+    "packages"
+  ]
 }

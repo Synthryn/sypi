@@ -1,13 +1,13 @@
-# jardopi
+# sypi
 
 My personal [Pi](https://pi.dev) coding-agent setup — a collection of
 independent Pi extensions built on Pi's own platform APIs. I rebuild the
 features I want _my way_ rather than installing someone else's extension. See
 [`AGENTS.md`](./AGENTS.md) for the design laws.
 
-jardopi is a standard **Pi package**: one repo bundling 69 extensions,
+sypi is a standard **Pi package**: one repo bundling 69 extensions,
 declared under the `pi.extensions` key in [`package.json`](./package.json). Pi
-handles install, `npm install`, updates, and loading — there is no jardopi CLI.
+handles install, `npm install`, updates, and loading — there is no sypi CLI.
 
 ## Install
 
@@ -16,7 +16,7 @@ npm i -g @earendil-works/pi-coding-agent   # or the install script at https://pi
 pi install git:github.com/jardo5/jardopi
 ```
 
-Full install/update steps, first-run seeding, and the `~/.pi/agent/jardopi/`
+Full install/update steps, first-run seeding, and the `~/.pi/agent/sypi/`
 storage model: see [Installation](https://jardo5.github.io/jardopi/getting-started/installation/)
 on the docs site.
 
@@ -33,7 +33,7 @@ integrations, and the per-extension reference — is published at
 | [`CONTRIBUTING.md`](./CONTRIBUTING.md)         | The gate and how to add an extension.                                          |
 | [`docs/`](./docs/README.md)                    | The two contributor-facing docs that didn't move to the site.                  |
 
-`extensions/jardopi-tasks/` is a task engine exposed as the `tasks` tool and
+`extensions/sypi-tasks/` is a task engine exposed as the `tasks` tool and
 `/tasks`.
 
 ## Contributing

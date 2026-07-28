@@ -1,6 +1,6 @@
 # Subagents & Roster
 
-`jardopi-subagents` provides background subagents and a role roster, all
+`sypi-subagents` provides background subagents and a role roster, all
 through one `agent` tool (`op: spawn|list|status|wait|merge|prune|ask`).
 
 ## Agent definition files

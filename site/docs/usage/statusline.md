@@ -1,6 +1,6 @@
 # Statusline
 
-`jardopi-statusline` is a self-refreshing footer HUD (1s tick) that replaces
+`sypi-statusline` is a self-refreshing footer HUD (1s tick) that replaces
 Pi's built-in footer; always on, no commands.
 
 - **Line 1**: model, effort, context %, session token counts, cache-hit %,

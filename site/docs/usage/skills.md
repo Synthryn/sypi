@@ -1,9 +1,9 @@
 # Skills
 
-`jardopi-skills` uses Pi's native skills machinery, pinned to two jardopi
-roots: the user root `~/.pi/agent/jardopi/skills/<skill>/SKILL.md` and the
-project override `.pi/jardopi/skills/<skill>/SKILL.md` (the one in-repo path
-jardopi reads, and only in a trusted project).
+`sypi-skills` uses Pi's native skills machinery, pinned to two sypi
+roots: the user root `~/.pi/agent/sypi/skills/<skill>/SKILL.md` and the
+project override `.pi/sypi/skills/<skill>/SKILL.md` (the one in-repo path
+sypi reads, and only in a trusted project).
 
 ```text
 /skills                  # interactive toggle picker (enter toggles, esc closes, /reload applies)

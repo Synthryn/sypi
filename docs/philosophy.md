@@ -2,13 +2,13 @@
 
 # philosophy
 
-Notes toward "why does jardopi exist." Rough. Rewrite this properly later.
+Notes toward "why does sypi exist." Rough. Rewrite this properly later.
 
 ## what this is
 
-jardopi is my own set of Pi coding-agent extensions. Personal setup, not a
+sypi is my own set of Pi coding-agent extensions. Personal setup, not a
 product. It runs on top of Pi (`@earendil-works/pi-coding-agent`) — Pi is
-the host/framework, jardopi is what I've built on it.
+the host/framework, sypi is what I've built on it.
 
 ## the actual reason it exists
 
@@ -39,9 +39,9 @@ in someone else's package.
 
 ## why GPLv2 (L8)
 
-Copyleft, on purpose. If jardopi code gets reused, the reuse has to stay
+Copyleft, on purpose. If sypi code gets reused, the reuse has to stay
 open too — same spirit as "don't quietly depend on closed work," applied
-in the other direction. Whatever forks or borrows from jardopi owes the
+in the other direction. Whatever forks or borrows from sypi owes the
 same openness back.
 
 ## why the rules are this strict (L1-L10 in AGENTS.md)
@@ -57,7 +57,7 @@ noticing.
 
 ## in one line
 
-jardopi is what happens when instead of installing the extension, you
+sypi is what happens when instead of installing the extension, you
 build it yourself, on purpose, every time.
 
 ---

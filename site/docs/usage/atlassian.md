@@ -1,6 +1,6 @@
 # Atlassian (Jira + Confluence)
 
-`jardopi-atlassian` exposes Jira and Confluence as one `atlassian` tool
+`sypi-atlassian` exposes Jira and Confluence as one `atlassian` tool
 (`op:` param) over Atlassian's hosted MCP server
 (`https://mcp.atlassian.com/v1/mcp`, streamable-http) — no MCP subprocess, no
 SDK, no npm deps. Every call passes the stored `cloudId` and returns compact
@@ -28,7 +28,7 @@ invalid for this flow). The `cloudId` comes from the MCP server's own
 resource-listing call, so custom domains work without extra config.
 
 Tokens and client identity live in
-`~/.pi/agent/jardopi/atlassian/tokens.json` (mode `0600`), refreshed
+`~/.pi/agent/sypi/atlassian/tokens.json` (mode `0600`), refreshed
 rotation-safely (one refresh + retry on a mid-session 401), never logged.
 `/atlassian logout` clears them.
 

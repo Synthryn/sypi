@@ -21,7 +21,7 @@ esc close`.
   tool's `op:spawn`).
 - **e — edit**: opens the hovered agent's editor. Per-agent model + effort
   persist to the profile's `subagents` block; custom models and the active
-  preset stay in the per-extension `~/.pi/agent/jardopi/subagents.json`
+  preset stay in the per-extension `~/.pi/agent/sypi/subagents.json`
   store.
 
 By default a spawned child runs in place in the repo; pass `worktree:true` on

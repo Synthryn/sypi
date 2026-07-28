@@ -489,19 +489,19 @@
       "type": "object",
       "properties": {},
       "additionalProperties": true,
-      "description": "code-intel tunables (jardopi-code-intel)"
+      "description": "code-intel tunables (sypi-code-intel)"
     },
     "debug": {
       "type": "object",
       "properties": {},
       "additionalProperties": true,
-      "description": "debug tunables (jardopi-debug)"
+      "description": "debug tunables (sypi-debug)"
     },
     "anthropic": {
       "type": "object",
       "properties": {},
       "additionalProperties": true,
-      "description": "Anthropic provider tunables (jardopi-anthropic-billing)"
+      "description": "Anthropic provider tunables (sypi-anthropic-billing)"
     },
     "providers": {
       "type": "object",
@@ -513,19 +513,19 @@
       "type": "object",
       "properties": {},
       "additionalProperties": true,
-      "description": "OpenRouter tunables (jardopi-openrouter)"
+      "description": "OpenRouter tunables (sypi-openrouter)"
     },
     "mysql": {
       "type": "object",
       "properties": {},
       "additionalProperties": true,
-      "description": "MySQL tunables (jardopi-mysql)"
+      "description": "MySQL tunables (sypi-mysql)"
     },
     "subagents": {
       "type": "object",
       "properties": {},
       "additionalProperties": true,
-      "description": "subagent tunables (jardopi-subagents)"
+      "description": "subagent tunables (sypi-subagents)"
     },
     "survey": {
       "type": "object",
@@ -544,7 +544,7 @@
   },
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://raw.githubusercontent.com/jardo5/jardopi/master/profile.schema.json",
-  "title": "jardopi profile",
-  "description": "A jardopi profile (jardopi/profiles/<name>.json). Permissive: unknown keys are allowed; this schema drives editor autocomplete and value-type hints, not enforcement.",
+  "title": "sypi profile",
+  "description": "A sypi profile (sypi/profiles/<name>.json). Permissive: unknown keys are allowed; this schema drives editor autocomplete and value-type hints, not enforcement.",
   "additionalProperties": true
 }

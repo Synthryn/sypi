@@ -1,24 +1,33 @@
 #!/usr/bin/env sh
-# Fast lint gate for staged files. The full gate is `npm run check`; this
-# hook only runs the fast subset (oxlint on staged files) -- never the full
-# test suite. Installed as a git pre-commit hook; see CONTRIBUTING.md.
+# Lint and format gate. Repository-wide rather than staged-only: the ignore
+# rules live in .oxlintrc.json/.oxfmtrc.json, and passing them a path they
+# exclude makes oxlint exit non-zero with nothing to lint. Typecheck,
+# boundaries and tests stay out so this stays under a second; `npm run check`
+# is the full gate. Armed by scripts/install-git-hooks.mjs.
 set -e
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 OXLINT="$ROOT/node_modules/.bin/oxlint"
+OXFMT="$ROOT/node_modules/.bin/oxfmt"
 
-STAGED="$(git diff --cached --name-only --diff-filter=ACMR -- '*.ts' '*.tsx')"
-if [ -z "$STAGED" ]; then
-  exit 0
+fail() {
+  echo "pre-commit: $1" >&2
+  echo "pre-commit: emergency bypass is 'git commit --no-verify'" >&2
+  exit 1
+}
+
+for BIN in "$OXLINT" "$OXFMT"; do
+  if [ ! -x "$BIN" ]; then
+    fail "$(basename "$BIN") not found at $BIN - run npm install"
+  fi
+done
+
+cd "$ROOT"
+
+if ! "$OXLINT" --deny-warnings; then
+  fail "lint failed - fix the findings above"
 fi
 
-if [ ! -x "$OXLINT" ]; then
-  echo "pre-commit: oxlint not found at $OXLINT -- run npm install" >&2
-  exit 1
-fi
-
-# shellcheck disable=SC2086
-if ! (cd "$ROOT" && "$OXLINT" --deny-warnings $STAGED); then
-  echo "pre-commit: oxlint failed on staged files (see above)" >&2
-  exit 1
+if ! "$OXFMT" --check .; then
+  fail "format check failed - run npm run format"
 fi

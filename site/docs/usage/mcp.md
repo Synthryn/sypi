@@ -1,6 +1,6 @@
 # MCP Servers
 
-Pi has no native MCP support; `jardopi-mcp` is jardopi's generic client. It
+Pi has no native MCP support; `sypi-mcp` is sypi's generic client. It
 connects to the servers listed under `profile.mcp` in the active profile and
 surfaces each server's tools as `<server>__<tool>`. Selection is
 profile-gated: a server absent from the active profile, `enabled: false`, or

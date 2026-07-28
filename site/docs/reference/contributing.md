@@ -7,31 +7,46 @@ repo root. Read it before opening a PR. Every change must pass
 `npm run check` (typecheck, lint, format:check, boundaries, test) before it
 lands; CI runs the same command on every PR and on pushes to `master`.
 
-This page covers the two things AGENTS.md doesn't: the optional local git
-hooks, and the concrete steps to add a new extension.
+This page covers the two things AGENTS.md doesn't: the local git hooks, and
+the concrete steps to add a new extension.
 
 ## Local commit hooks
 
-Optional but recommended: install the versioned hooks in
-`scripts/git-hooks/` so bad commits get caught before they leave your
-machine.
+`npm install` arms them for you — the `prepare` script runs
+`scripts/install-git-hooks.mjs`, which points `core.hooksPath` at the
+versioned hooks in `scripts/git-hooks/`. Nothing to opt into, and no husky:
+they are plain POSIX `sh`.
 
-```bash
-git config core.hooksPath scripts/git-hooks
-```
-
-This wires up two hooks (no husky, plain POSIX `sh`):
-
+- `pre-commit` — runs `oxlint --deny-warnings` and `oxfmt --check .` across
+  the repository and refuses the commit if either fails. Around a second.
+  It is a fast subset, not the full gate: no `typecheck`, `boundaries`, or
+  `test`. Run `npm run check` yourself before opening a PR.
 - `commit-msg` — rejects a commit subject that isn't Conventional Commits
   format.
-- `pre-commit` — runs `oxlint` on staged `.ts`/`.tsx` files only. This is a
-  fast subset, not the full gate — it does not run `typecheck`,
-  `format:check`, or `test`. Run `npm run check` yourself before opening a
-  PR.
+
+Both check the whole tree rather than only staged files, so an unrelated
+lint or format failure elsewhere in your worktree will also block the
+commit. That is deliberate: `AGENTS.md` L21 says never commit with a red
+gate.
+
+To re-arm the hooks by hand, or after cloning without installing:
+
+```bash
+npm run prepare
+```
+
+### Emergency bypass
+
+```bash
+git commit --no-verify
+```
+
+For emergencies only — CI runs the same lint and format checks, so a
+bypassed commit fails there instead. Fix it in the same PR.
 
 ## Adding a new extension
 
-1. Create `extensions/jardopi-<name>/` with an `index.ts` that registers the
+1. Create `extensions/sypi-<name>/` with an `index.ts` that registers the
    extension (at most one model-facing tool; import only from
    `../../core`).
 2. Add a `test.ts` using the fake `pi`/`ctx` harness in `test/harness.ts` —
@@ -39,10 +54,10 @@ This wires up two hooks (no husky, plain POSIX `sh`):
    that shells out. Tests run against a temp agent dir, never real `~/.pi`.
 3. Add a one-paragraph `README.md` in the extension folder describing what
    it does and its done criteria.
-4. Add a gate-before-import stub `extensions/jardopi-<name>/entry.ts` (copy
+4. Add a gate-before-import stub `extensions/sypi-<name>/entry.ts` (copy
    an existing one and change the extension name it passes to
    `lazyExtension`), and add that entry path
-   (`extensions/jardopi-<name>/entry.ts`) to the `pi.extensions` array in
+   (`extensions/sypi-<name>/entry.ts`) to the `pi.extensions` array in
    `package.json`. The stub keeps a profile-disabled extension from ever
    being transpiled at startup; `test/entry-stubs.test.ts` enforces the
    pairing.

@@ -13,13 +13,13 @@ midnight. Milliseconds are plain numbers.
 
 Which model, prompt, ruleset, and presets this profile activates.
 
-| Key              | Type / values                                               | Default                     | What it does                                                  |
-| ---------------- | ----------------------------------------------------------- | --------------------------- | ------------------------------------------------------------- |
-| `model`          | string (e.g. `anthropic/claude-...`)                        | unset (host/provider picks) | Preferred model for the session.                              |
-| `prompt`         | string (preset name)                                        | unset (base preset)         | System-prompt preset to assemble.                             |
-| `permissions`    | string (ruleset name -> `jardopi/permissions/<name>.jsonl`) | `personal`                  | Which permission ruleset gates tool calls.                    |
-| `effort`         | `off` `minimal` `low` `medium` `high` `xhigh` `max`         | unset                       | Default thinking level; a live `/effort` choice wins over it. |
-| `subagentPreset` | string (preset name)                                        | unset                       | Subagent roster preset to apply.                              |
+| Key              | Type / values                                            | Default                     | What it does                                                  |
+| ---------------- | -------------------------------------------------------- | --------------------------- | ------------------------------------------------------------- |
+| `model`          | string (e.g. `anthropic/claude-...`)                     | unset (host/provider picks) | Preferred model for the session.                              |
+| `prompt`         | string (preset name)                                     | unset (base preset)         | System-prompt preset to assemble.                             |
+| `permissions`    | string (ruleset name -> `sypi/permissions/<name>.jsonl`) | `personal`                  | Which permission ruleset gates tool calls.                    |
+| `effort`         | `off` `minimal` `low` `medium` `high` `xhigh` `max`      | unset                       | Default thinking level; a live `/effort` choice wins over it. |
+| `subagentPreset` | string (preset name)                                     | unset                       | Subagent roster preset to apply.                              |
 
 ## What's enabled
 
@@ -217,5 +217,5 @@ referenced here is stored in the credential store, never in the profile.
 | `providers.kimi.home`    | string                                                   | `~/.kimi-code`        | Official Kimi CLI home reused read-only for session credentials.           |
 | `openrouter.pins`        | `Record<modelId, providerSlug>`                          | `{}` (no pins)        | Forces a given OpenRouter model onto a specific upstream provider.         |
 | `codeIntel.servers`      | `Record<lang, "cmd --args">`                             | `{}` (built-ins)      | Per-language LSP launch commands; env vars override.                       |
-| `debug.jsAdapter`        | string                                                   | `js-debug-adapter`    | Debug-adapter binary; env `JARDOPI_JS_DEBUG` overrides.                    |
+| `debug.jsAdapter`        | string                                                   | `js-debug-adapter`    | Debug-adapter binary; env `SYPI_JS_DEBUG` overrides.                       |
 | `subagents`              | `Record<role, { model?, effort? }>`                      | `{}` (no overrides)   | Per-role subagent model/effort overrides; roster defs stay in `.md` files. |

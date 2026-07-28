@@ -1,6 +1,6 @@
 #!/usr/bin/env sh
 # Symlink one extension (and core) into ~/.pi/agent/ for live development.
-# Usage: scripts/dev-link.sh jardopi-hashline
+# Usage: scripts/dev-link.sh sypi-hashline
 set -e
 EXT="$1"
 if [ -z "$EXT" ]; then
@@ -13,7 +13,7 @@ if [ ! -d "$ROOT/extensions/$EXT" ]; then
   echo "no such extension: $ROOT/extensions/$EXT" >&2
   exit 1
 fi
-mkdir -p "$AGENT_DIR/extensions" "$AGENT_DIR/jardopi"
-ln -sfn "$ROOT/core" "$AGENT_DIR/jardopi/core"
+mkdir -p "$AGENT_DIR/extensions" "$AGENT_DIR/sypi"
+ln -sfn "$ROOT/core" "$AGENT_DIR/sypi/core"
 ln -sfn "$ROOT/extensions/$EXT" "$AGENT_DIR/extensions/$EXT"
-echo "linked: $EXT -> $AGENT_DIR/extensions/$EXT (core -> $AGENT_DIR/jardopi/core)"
+echo "linked: $EXT -> $AGENT_DIR/extensions/$EXT (core -> $AGENT_DIR/sypi/core)"

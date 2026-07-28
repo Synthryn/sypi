@@ -1,6 +1,6 @@
-# Contributing to jardopi
+# Contributing to sypi
 
-Thanks for helping out. jardopi is a personal Pi coding-agent setup built as
+Thanks for helping out. sypi is a personal Pi coding-agent setup built as
 a collection of independent Pi extensions. The binding rules — design laws,
 storage model, TypeScript strictness, glyph policy, commit conventions —
 live in [`AGENTS.md`](./AGENTS.md). Read it before you open a PR.
@@ -15,6 +15,13 @@ npm run check   # typecheck && lint && format:check && boundaries && test
 
 CI runs the same command on every PR and on pushes to `master`
 (`.github/workflows/ci.yml`). A change is not done until it's green.
+
+## Commit hooks
+
+`npm install` arms them; there is nothing to opt into. `pre-commit` runs
+lint and format check and refuses the commit if either fails; `commit-msg`
+enforces Conventional Commits. Emergency bypass is `git commit --no-verify`
+— CI still runs the same checks.
 
 ## Depth
 
