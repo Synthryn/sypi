@@ -56,7 +56,7 @@
     "oxlint": "^1.73",
     "tsx": "^4",
     "typebox": "^1",
-    "typescript": "^5",
+    "typescript": "^7.0.2",
     "vitest": "^4.1.10"
   },
   "peerDependencies": {
