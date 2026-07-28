@@ -1,0 +1,38 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    // tui uses /v regexes; upstream's checker accepts them under ES2022, tsc 5.9
+    // does not, so the aggregate check targets ES2024 (per-package builds unchanged)
+    "target": "ES2024",
+    "lib": ["ES2024"],
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "paths": {
+      "*": ["./*"],
+      "@synthryn/sypi-ai": ["./packages/ai/src/index.ts"],
+      "@synthryn/sypi-ai/oauth": ["./packages/ai/src/oauth.ts"],
+      "@synthryn/sypi-ai/*": ["./packages/ai/src/*.ts", "./packages/ai/src/providers/*.ts"],
+      "@synthryn/sypi-ai/dist/*": ["./packages/ai/src/*"],
+      "@synthryn/sypi-agent-core": ["./packages/agent/src/index.ts"],
+      "@synthryn/sypi-agent-core/*": ["./packages/agent/src/*"],
+      "@synthryn/sypi-storage-sqlite-node": ["./packages/storage/sqlite-node/src/index.ts"],
+      "@synthryn/sypi-coding-agent": ["./packages/coding-agent/src/index.ts"],
+      "@synthryn/sypi-coding-agent/hooks": ["./packages/coding-agent/src/core/hooks/index.ts"],
+      "@synthryn/sypi-coding-agent/*": ["./packages/coding-agent/src/*"],
+      "@synthryn/sypi-server": ["./packages/server/src/index.ts"],
+      "@synthryn/sypi-server/*": ["./packages/server/src/*"],
+      "typebox": ["./node_modules/typebox"],
+      "@synthryn/sypi-tui": ["./packages/tui/src/index.ts"],
+      "@synthryn/sypi-tui/*": ["./packages/tui/src/*"]
+    }
+  },
+  "include": [
+    "packages/*/src/**/*",
+    "packages/*/test/**/*",
+    "packages/storage/*/src/**/*",
+    "packages/storage/*/test/**/*",
+    "packages/coding-agent/examples/**/*"
+  ],
+  "exclude": ["**/dist/**", "packages/coding-agent/examples/extensions/gondolin/**"]
+}

@@ -6,7 +6,10 @@ export default defineConfig({
     include: ["**/*.test.ts", "extensions/**/test.ts"],
     // Peer-agent worktrees carry stale test copies that read the main tree's
     // files (schema-sync etc.) — never part of this checkout's suite.
-    exclude: ["**/node_modules/**", "**/.claude/**"],
+    // packages/** is the vendored upstream tree (T-019): its suites run under
+    // their own per-package configs via `npm run test:packages`, which the gate
+    // runs after this one. They are excluded here only to avoid running twice.
+    exclude: ["**/node_modules/**", "**/.claude/**", "packages/**"],
     // Native embedding (fastembed/sqlite-vec) and real child-process spawn
     // tests exceed the 5s default under full-suite parallel contention.
     testTimeout: 20000,
