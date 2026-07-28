@@ -1,6 +1,6 @@
 /**
- * test/bench/perf/cold-import — times `import("core/index.ts")` (T-351's
- * target) in a FRESH process per sample. Each sample spawns
+ * test/bench/perf/cold-import — times `import("core/index.ts")` in a FRESH
+ * process per sample. Each sample spawns
  * `cold-import-child.ts` through this repo's own `tsx` (already a
  * devDependency, and how `npm run boundaries`/`gen:schema` already run
  * TS directly) so the transpile-on-import cost real Pi pays under jiti is

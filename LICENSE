@@ -43,5 +43,5 @@ fork. MIT is GPL-compatible, so the combined work may be distributed under
 GPLv2 provided the upstream notice above is retained in full.
 
 Whether to move to different terms later is an open question, deliberately
-deferred - see ticket T-111. Nothing here is a commitment to keep GPLv2
-forever, and nothing here changes the terms today.
+deferred. Nothing here is a commitment to keep GPLv2 forever, and nothing
+here changes the terms today.

@@ -67,9 +67,9 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
       - run: npm ci
-      # The whole gate is one command, identical to local development (T-022).
+      # The whole gate is one command, identical to local development.
       # Scope — including which parts of the vendored packages/ tree are in the
-      # gate yet (T-166) — is decided by the tool configs this command reads, so
+      # gate yet — is decided by the tool configs this command reads, so
       # progressive adoption never touches this workflow.
       - run: npm run check
 

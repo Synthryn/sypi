@@ -209,7 +209,7 @@ describe("sypi-hashline", () => {
 
   // the imbalance warning names a signed per-kind delta so a weak model
   // knows exactly what is off, and it never blocks the edit.
-  it("reports a signed close-delta and still applies (T-394)", async () => {
+  it("reports a signed close-delta and still applies", async () => {
     const result = await h.callTool("edit", {
       op: "replace",
       path: "fixture.ts",
@@ -224,7 +224,7 @@ describe("sypi-hashline", () => {
 
   // an anchor differing only in leading whitespace, when it matches
   // exactly one line, auto-resolves and the receipt discloses the relaxation.
-  it("auto-resolves a unique whitespace-relaxed anchor and discloses it (T-391)", async () => {
+  it("auto-resolves a unique whitespace-relaxed anchor and discloses it", async () => {
     const result = await h.callTool("edit", {
       op: "replace",
       path: "fixture.ts",
@@ -238,7 +238,7 @@ describe("sypi-hashline", () => {
 
   // relaxation that is ambiguous (>1 line) never mutates — hard-fail with
   // a candidate table carrying line + hash + snippet.
-  it("refuses an ambiguous whitespace-relaxed anchor, file untouched (T-391)", async () => {
+  it("refuses an ambiguous whitespace-relaxed anchor, file untouched", async () => {
     const result = await h.callTool("edit", {
       op: "replace",
       path: "fixture.ts",
@@ -255,7 +255,7 @@ describe("sypi-hashline", () => {
   });
 
   // an exact match still wins outright — relaxation is only a fallback.
-  it("keeps exact-match behavior when an exact line exists (T-391)", async () => {
+  it("keeps exact-match behavior when an exact line exists", async () => {
     const result = await h.callTool("edit", {
       op: "replace",
       path: "fixture.ts",
@@ -269,7 +269,7 @@ describe("sypi-hashline", () => {
   // an ambiguous anchor with no occurrence hard-fails with a candidate
   // table (line + hash + snippet) and never edits — reproduces the wrong-
   // occurrence corruption from the Jul 24 transcript.
-  it("hard-fails an ambiguous anchor with a candidate table, no edit (T-392)", async () => {
+  it("hard-fails an ambiguous anchor with a candidate table, no edit", async () => {
     const result = await h.callTool("edit", {
       op: "delete",
       path: "fixture.ts",
@@ -287,7 +287,7 @@ describe("sypi-hashline", () => {
 
   // occurrence:N is deterministic top-to-bottom — :1 hits the first
   // match, never a distant one.
-  it("resolves occurrence deterministically top-to-bottom (T-392)", async () => {
+  it("resolves occurrence deterministically top-to-bottom", async () => {
     const first = await h.callTool("edit", {
       op: "delete",
       path: "fixture.ts",
@@ -303,7 +303,7 @@ describe("sypi-hashline", () => {
 
   // a range replace with both anchors replaces the FULL inclusive range,
   // leaving no old body behind, and the receipt names both anchor resolutions.
-  it("replaces the full startAnchor..endAnchor range and discloses both (T-393)", async () => {
+  it("replaces the full startAnchor..endAnchor range and discloses both", async () => {
     const result = await h.callTool("edit", {
       op: "replace",
       path: "fixture.ts",
@@ -324,7 +324,7 @@ describe("sypi-hashline", () => {
 
   // endAnchor with no match at/after start is a hard error with ZERO
   // mutation — never degrade to a single-line replace.
-  it("aborts with zero mutation when endAnchor is unresolvable (T-393)", async () => {
+  it("aborts with zero mutation when endAnchor is unresolvable", async () => {
     const result = await h.callTool("edit", {
       op: "replace",
       path: "fixture.ts",
@@ -338,7 +338,7 @@ describe("sypi-hashline", () => {
   });
 
   // a newline in an anchor is rejected immediately with the range remedy.
-  it("rejects a multi-line anchor with a clear range remedy (T-395)", async () => {
+  it("rejects a multi-line anchor with a clear range remedy", async () => {
     const result = await h.callTool("edit", {
       op: "replace",
       path: "fixture.ts",
@@ -351,7 +351,7 @@ describe("sypi-hashline", () => {
     expect(readFileSync(file, "utf8")).toBe(`${FIXTURE}\n`);
   });
 
-  it("rejects a multi-line endAnchor too (T-395)", async () => {
+  it("rejects a multi-line endAnchor too", async () => {
     const result = await h.callTool("edit", {
       op: "delete",
       path: "fixture.ts",
@@ -365,7 +365,7 @@ describe("sypi-hashline", () => {
 
   // a relaxed range replace on an indented md tree block replaces the
   // whole resolved range — the old body must not survive next to the new one.
-  it("replaces the full range on a relaxed md tree block, no duplication (T-402)", async () => {
+  it("replaces the full range on a relaxed md tree block, no duplication", async () => {
     const result = await h.callTool("edit", {
       op: "replace",
       path: "fixture.md",
@@ -403,7 +403,7 @@ describe("sypi-hashline", () => {
 
   // a relaxed resolution that would cut a fenced block in half never
   // mutates — it fails closed with the candidate anchors and the exact remedy.
-  it("fails closed when a relaxed range would split a code fence (T-402)", async () => {
+  it("fails closed when a relaxed range would split a code fence", async () => {
     const result = await h.callTool("edit", {
       op: "replace",
       path: "fixture.md",
@@ -421,7 +421,7 @@ describe("sypi-hashline", () => {
 
   // the transcript shape — relaxed start on the indented tree, exact
   // endAnchor on the closing fence — would swallow the fence, so it fails first.
-  it("refuses a relaxed range that ends on the closing fence (T-402)", async () => {
+  it("refuses a relaxed range that ends on the closing fence", async () => {
     const result = await h.callTool("edit", {
       op: "replace",
       path: "fixture.md",
@@ -436,7 +436,7 @@ describe("sypi-hashline", () => {
 
   // deleting a closing fence leaves an odd fence count — the receipt
   // names the fence left unmatched instead of letting it pass silently.
-  it("warns when an md edit leaves a fence unmatched (T-403)", async () => {
+  it("warns when an md edit leaves a fence unmatched", async () => {
     const result = await h.callTool("edit", {
       op: "delete",
       path: "fixture.md",
@@ -449,7 +449,7 @@ describe("sypi-hashline", () => {
     expect(text).toContain("restore the fence");
   });
 
-  it("stays silent on an md edit that keeps fences balanced (T-403)", async () => {
+  it("stays silent on an md edit that keeps fences balanced", async () => {
     const result = await h.callTool("edit", {
       op: "replace",
       path: "fixture.md",
@@ -460,7 +460,7 @@ describe("sypi-hashline", () => {
     expect(result.content[0]?.text).not.toContain("code fence");
   });
 
-  it("does not warn about fences on a non-md file (T-403)", async () => {
+  it("does not warn about fences on a non-md file", async () => {
     const result = await h.callTool("edit", {
       op: "replace",
       path: "fixture.ts",
@@ -473,7 +473,7 @@ describe("sypi-hashline", () => {
 
   // the receipt carries context either side of the change, each row with
   // a fresh anchor, so the next edit needs no intervening read.
-  it("returns post-edit context either side of the change (T-404)", async () => {
+  it("returns post-edit context either side of the change", async () => {
     const result = await h.callTool("edit", {
       op: "replace",
       path: "fixture.ts",
@@ -488,7 +488,7 @@ describe("sypi-hashline", () => {
     expect(hashFromReceipt(text, "export {};")).toBe(lineHash("export {};"));
   });
 
-  it("chains two edits using only anchors from the first receipt (T-404)", async () => {
+  it("chains two edits using only anchors from the first receipt", async () => {
     const chained = join(h.cwd, "chained.ts");
     const rows = Array.from({ length: 14 }, (_, i) => `line ${String(i + 1).padStart(2, "0")}`);
     writeFileSync(chained, `${rows.join("\n")}\n`);
@@ -514,7 +514,7 @@ describe("sypi-hashline", () => {
     expect(content[7]).toBe("line 08 edited");
   });
 
-  it("caps the post-edit context on a large edit (T-404)", async () => {
+  it("caps the post-edit context on a large edit", async () => {
     const result = await h.callTool("edit", {
       op: "replace",
       path: "fixture.ts",

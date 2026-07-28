@@ -288,8 +288,8 @@ describe("sypi-checkpoint", () => {
   });
 
   it("parent-of-repos checkpoint fails loudly with a non-empty cause, never an empty message", async () => {
-    // Incident repro (T-396): session cwd is the PARENT of a git repo and the
-    // edits live INSIDE the nested repo. Pre-T-383 this returned
+    // Incident repro: session cwd is the PARENT of a git repo and the
+    // edits live INSIDE the nested repo. This used to return
     // `shadow commit failed:` with an EMPTY message, leaving no rollback.
     const nested = join(project, "Acme-Native-Members");
     execFileSync("git", ["init", "-q", nested]);
@@ -304,10 +304,10 @@ describe("sypi-checkpoint", () => {
     const result = await h.callTool("checkpoint", { op: "snapshot" });
     expect(result.isError).toBe(true);
     const text = result.content[0]?.text ?? "";
-    // The core of T-396: the failure message is never blank.
+    // The core of the fix: the failure message is never blank.
     expect(text.trim()).not.toBe("");
     expect(text).not.toMatch(/^shadow commit failed:\s*$/);
-    // T-383 makes it fail loudly with the nested-repo diagnostic as the cause.
+    // Fails loudly with the nested-repo diagnostic as the cause.
     expect(text).toContain("nested git repositories");
   });
 

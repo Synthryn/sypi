@@ -31,10 +31,10 @@ function tasksEquivalent(id: string, title: string, status: string, today: strin
 describe("plan <-> tasks task-format parity", () => {
   const today = "2026-07-20";
   const cases: Array<{ label: string; id: string; title: string; status: string }> = [
-    { label: "plain title", id: "T-001", title: "Add the reconciler", status: "todo" },
+    { label: "plain title", id: "OPS-1", title: "Add the reconciler", status: "todo" },
     // A title that forces YAML quoting (leading special / colon) — the quoting
     // rules must match between the two serializers.
-    { label: "colon title", id: "T-002", title: "fix: the parser bug", status: "doing" },
+    { label: "colon title", id: "OPS-2", title: "fix: the parser bug", status: "doing" },
     { label: "hash title", id: "MEM-3", title: "#tag lookup path", status: "todo" },
     // Long title that trips the 80-column fold, if either serializer folds.
     {

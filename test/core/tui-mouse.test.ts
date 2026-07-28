@@ -136,7 +136,7 @@ describe("installBoardMouse lifecycle", () => {
     expect(writes).toEqual([MOUSE_TRACKING_ON, MOUSE_TRACKING_OFF]);
   });
 
-  it("writes click-only tracking (no any-motion) when clickOnly is set (T-358)", () => {
+  it("writes click-only tracking (no any-motion) when clickOnly is set", () => {
     const { terminal, writes } = terminalSpy();
     const handle = installBoardMouse({ terminal, target: noopTarget, clickOnly: true });
     expect(writes).toEqual([MOUSE_TRACKING_ON_CLICK]);

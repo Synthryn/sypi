@@ -1,4 +1,4 @@
-# Dockerfile.bench — isolated container for `npm run bench` (T-370).
+# Dockerfile.bench — isolated container for `npm run bench`.
 #
 # Runs the existing benchmark suite (vitest.bench.config.ts, collecting
 # test/bench/**/*.bench.ts — bench.bench.ts's cross-harness matrix +

@@ -1,0 +1,89 @@
+/**
+ * Tracker-id hygiene, enforced: ticket ids are internal working state and
+ * never belong in tracked file content or a commit subject — the tracker
+ * is not part of the shipped artifact.
+ *
+ * The task-tool extensions (`sypi-plan`, `sypi-tasks`) are the sole
+ * exemption: they implement and test the generic `PREFIX-NUMBER` task-id
+ * format as their own shipped default behavior — a fixture like `T-001`
+ * there is sample data for a feature that works on any prefix, not a
+ * reference to one of our own tickets.
+ */
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
+const TRACKER_ID = /(^|[^A-Za-z0-9])T-[0-9]{3,}([^0-9]|$)/;
+
+/** Directories exempt from the scan: vendored upstream, and the two
+ * extensions that ship the generic id format itself (see file header). */
+const EXEMPT = ["packages/", "extensions/sypi-plan/", "extensions/sypi-tasks/"];
+
+function trackedFiles(): string[] {
+  return execFileSync("git", ["ls-files"], { encoding: "utf8", cwd: ROOT })
+    .trim()
+    .split("\n")
+    .filter((f) => !EXEMPT.some((prefix) => f.startsWith(prefix)));
+}
+
+function offenders(files: readonly string[]): string[] {
+  const out: string[] = [];
+  for (const file of files) {
+    let text: string;
+    try {
+      text = readFileSync(join(ROOT, file), "utf8");
+    } catch {
+      continue;
+    }
+    text.split("\n").forEach((line, i) => {
+      const match = TRACKER_ID.exec(line);
+      if (match) out.push(`${file}:${i + 1} — ${match[0].trim()}`);
+    });
+  }
+  return out;
+}
+
+describe("tracker-id hygiene", () => {
+  it("no ticket ids in tracked files outside the task-tool extensions", () => {
+    const bad = offenders(trackedFiles());
+    expect(
+      bad,
+      `Ticket ids are internal tracker state — reword the comment/description ` +
+        `to explain the change in its own words.\n\n${bad.join("\n")}`,
+    ).toEqual([]);
+  });
+
+  it("the commit-msg hook rejects a subject that references a tracker id", () => {
+    const dir = mkdtempSync(join(tmpdir(), "sypi-commit-msg-"));
+    try {
+      const msgFile = join(dir, "MSG");
+      writeFileSync(msgFile, "fix(hashline): patch the anchor resolver for T-404\n");
+      expect(() =>
+        execFileSync("sh", [join(ROOT, "scripts/git-hooks/commit-msg"), msgFile], {
+          stdio: ["ignore", "ignore", "pipe"],
+        }),
+      ).toThrow();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("the commit-msg hook accepts a clean Conventional Commits subject", () => {
+    const dir = mkdtempSync(join(tmpdir(), "sypi-commit-msg-"));
+    try {
+      const msgFile = join(dir, "MSG");
+      writeFileSync(msgFile, "fix(hashline): patch the anchor resolver\n");
+      expect(() =>
+        execFileSync("sh", [join(ROOT, "scripts/git-hooks/commit-msg"), msgFile], {
+          stdio: "ignore",
+        }),
+      ).not.toThrow();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

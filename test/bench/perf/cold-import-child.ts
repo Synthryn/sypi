@@ -1,7 +1,7 @@
 /**
  * test/bench/perf/cold-import-child — fixture spawned as a FRESH process by
- * `cold-import.ts` to time importing the core barrel (`core/index.ts`, T-351's
- * target) with a cold module cache. A warm re-import inside one process is
+ * `cold-import.ts` to time importing the core barrel (`core/index.ts`) with
+ * a cold module cache. A warm re-import inside one process is
  * nearly free (Node's module cache), so the only honest way to see the cold
  * cost is a new process per sample timing its OWN import. This file's
  * top-level scope imports nothing from sypi itself, so only the timed

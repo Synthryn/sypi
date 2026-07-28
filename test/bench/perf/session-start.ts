@@ -1,13 +1,13 @@
 /**
- * test/bench/perf/session-start — per-heavy-ext session_start wall-time
- * (T-355/T-353's target): `subagents`, `permissions`, `profile`, `statusline`
- * are the four extensions with the heaviest sync `session_start` bodies
+ * test/bench/perf/session-start — per-heavy-ext session_start wall-time:
+ * `subagents`, `permissions`, `profile`, `statusline` are the four
+ * extensions with the heaviest sync `session_start` bodies
  * (seedRoster/seedRulesets/seedProfiles, plus statusline's full refresh).
  *
  * Loads each extension through its REAL `entry.ts` gate-before-import stub
  * (the same path Pi's host loader uses) against a FRESH temp
  * `PI_CODING_AGENT_DIR` per trial — a first-ever session, the worst case
- * T-355 targets (seeders write-if-absent, so a cold dir pays the full cost).
+ * for seeders that write-if-absent, so a cold dir pays the full cost.
  *
  * A hand-rolled fake `pi`/`ctx` is used instead of `test/harness.ts`'s
  * `Harness`: `sypi-statusline`'s session_start needs UI surface (theme,

@@ -2,9 +2,9 @@
  * test/bench/perf/hot-calls — µs/call cost of `loadRuleset` (core/perm-client,
  * re-read+re-parsed on EVERY tool_call) and `readProfile` (core/profile,
  * re-read+re-parsed+Typebox-checked on every one of its 61 call sites).
- * T-352's target: both currently do a synchronous `readFileSync` + JSON.parse
- * (+ schema Check for readProfile) with no cache, so this times the repeated,
- * uncached, on-disk cost the fix is meant to collapse.
+ * Both currently do a synchronous `readFileSync` + JSON.parse (+ schema
+ * Check for readProfile) with no cache, so this times the repeated,
+ * uncached, on-disk cost a future cache is meant to collapse.
  */
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";

@@ -1,11 +1,11 @@
 /**
  * test/bench/perf/render — buildState/statusline render cost over a large
- * synthetic `getEntries()` (T-353's target: R2 in the perf recon — buildState
- * does 7+ full O(n) `getEntries()` scans per refresh).
+ * synthetic `getEntries()` (buildState does 7+ full O(n) `getEntries()`
+ * scans per refresh).
  *
  * `sypi-statusline`'s `buildState` itself is not exported (and this
- * ticket's scope is test/bench files only, so it cannot be exported for the
- * occasion). This instead times the exact exported entry-scanning functions
+ * benchmark's scope is test/bench files only, so it cannot be exported for
+ * the occasion). This instead times the exact exported entry-scanning functions
  * `buildState` calls (`sessionTotals`, `sessionCost`, `cacheHitPercent`,
  * `readActiveAgent`, `readSubagentTps`, `readFuckit`, `readUltracode`,
  * `readThinkingLevel` — every one of buildState's scans except the internal,

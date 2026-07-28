@@ -18,7 +18,7 @@ function manifestEntries(): string[] {
   return pkg.pi?.extensions ?? [];
 }
 
-describe("entry stubs (T-304)", () => {
+describe("entry stubs", () => {
   const entries = manifestEntries();
 
   it("every manifest entry is an entry.ts stub gating its own extension", () => {

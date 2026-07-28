@@ -210,7 +210,7 @@ describe("verification receipt", () => {
   });
 });
 
-// --- formatter suggestion (T-407) -----------------------------------
+// --- formatter suggestion ---------------------------------------------
 
 /** A survey provider that always yields the same repos (or undefined). */
 function fixedSurvey(repos: SurveyRepo[] | undefined): SurveyToolchainProvider {
@@ -751,7 +751,7 @@ describe("tooling-absent (exit 127)", () => {
   });
 });
 
-// --- multi-repo rooting (T-380) ------------------------------------
+// --- multi-repo rooting ----------------------------------------------
 
 /** A runner that records each call's cwd + label and fails when `fail(cwd)`. */
 function multiRunner(
@@ -773,7 +773,7 @@ const twoRepoFinder: GateRootFinder = (fileDir, ceiling) => {
   return undefined;
 };
 
-describe("multi-repo rooting (T-380)", () => {
+describe("multi-repo rooting", () => {
   it("runs each distinct sub-repo gate in its OWN dir and blocks on the failing repo", async () => {
     const runner = multiRunner((cwd) => cwd.endsWith("repoB"), "FAIL src/b.test.ts");
     const h = await load({
@@ -1338,9 +1338,9 @@ describe("RateLimiter", () => {
   });
 });
 
-// --- T-384: baseline failure signatures ----------------------------
+// --- baseline failure signatures ---------------------------------------
 
-describe("normalizeFailure / failureSignature (T-384)", () => {
+describe("normalizeFailure / failureSignature", () => {
   it("hashes identical failures the same across volatile timing noise", () => {
     const a = "FAIL src/a.test.ts\nExpected 1\nTime: 1.20 s\nRan all test suites.";
     const b = "FAIL src/a.test.ts\nExpected 1\nTime: 3.90 s\nRan all test suites.";
@@ -1354,7 +1354,7 @@ describe("normalizeFailure / failureSignature (T-384)", () => {
   });
 });
 
-describe("shortCause / BaselineStore / hydrateBaseline (T-384)", () => {
+describe("shortCause / BaselineStore / hydrateBaseline", () => {
   it("prefers the first error-ish line as the cause", () => {
     expect(shortCause("setup ok\nError: boom happened\ntrailer")).toContain("boom happened");
   });
@@ -1375,7 +1375,7 @@ describe("shortCause / BaselineStore / hydrateBaseline (T-384)", () => {
   });
 });
 
-describe("baseline dedup on red gate (T-384)", () => {
+describe("baseline dedup on red gate", () => {
   it("emits the full brief for a NEW signature, then one line for the SAME one", async () => {
     const clock = mutableClock(1000);
     const runner = spyRunner(1, "FAIL src/a.test.ts\nexpected 1 got 2");
@@ -1428,9 +1428,9 @@ describe("baseline dedup on red gate (T-384)", () => {
   });
 });
 
-// --- T-385: broken/absent test harness -----------------------------
+// --- broken/absent test harness ----------------------------------------
 
-describe("classifyTestFailure (T-385)", () => {
+describe("classifyTestFailure", () => {
   it("jest: 0 total with a failed suite is broken-harness", () => {
     const out = "Test Suites: 1 failed, 1 total\nTests:       0 total\nSnapshots:   0 total";
     expect(classifyTestFailure(out)).toBe("broken-harness");
@@ -1469,7 +1469,7 @@ describe("classifyTestFailure (T-385)", () => {
   });
 });
 
-describe("broken-harness exclusion (T-385)", () => {
+describe("broken-harness exclusion", () => {
   const brokenOut = [
     "Test Suites: 1 failed, 1 total",
     "Tests:       0 total",
@@ -1516,9 +1516,9 @@ describe("broken-harness exclusion (T-385)", () => {
   });
 });
 
-// --- T-386: debounce -----------------------------------------------
+// --- debounce ------------------------------------------------------
 
-describe("debounce (T-386)", () => {
+describe("debounce", () => {
   it("coalesces a burst of edits and runs once after the quiet window", async () => {
     const clock = mutableClock(1000);
     const runner = spyRunner(0);
@@ -1561,9 +1561,9 @@ describe("debounce (T-386)", () => {
   });
 });
 
-// --- T-387: session dirty snapshot ---------------------------------
+// --- session dirty snapshot ------------------------------------------
 
-describe("dirty snapshot (T-387)", () => {
+describe("dirty snapshot", () => {
   it("lists pre-existing dirty files as a note, never as agent-attributed churn", async () => {
     const runner = spyRunner(1, "FAIL src/a.test.ts");
     const h = await load({
@@ -1585,9 +1585,9 @@ describe("dirty snapshot (T-387)", () => {
   });
 });
 
-// --- T-388: tripwire vs the agent's own green re-run ---------------
+// --- tripwire vs the agent's own green re-run -------------------------
 
-describe("agentReRanGreenSinceEdit (T-388)", () => {
+describe("agentReRanGreenSinceEdit", () => {
   it("is true when the agent's latest same-kind run after the edit is green", () => {
     const ledger = new VerifyLedger();
     ledger.recordChange(["src/a.ts"]); // edit
@@ -1611,7 +1611,7 @@ describe("agentReRanGreenSinceEdit (T-388)", () => {
   });
 });
 
-describe("tripwire suppression (T-388)", () => {
+describe("tripwire suppression", () => {
   it("does not fire when the agent re-ran the equivalent command green after editing", async () => {
     const h = await load({ readConfig: () => cfg({ receipt: false }), discover: () => NO_GATE });
     await bashResult(h, "yarn lint", 1); // a red lint
@@ -1629,9 +1629,9 @@ describe("tripwire suppression (T-388)", () => {
   });
 });
 
-// --- T-389: citation resolution across gate roots ------------------
+// --- citation resolution across gate roots ----------------------------
 
-describe("checkCitations sub-repo rooting (T-389)", () => {
+describe("checkCitations sub-repo rooting", () => {
   it("resolves a bare basename against a changed file in a sub-repo", () => {
     const changed = "/work/Acme-Native-Members/acme/helpers/AuthHelper.tsx";
     const probe: FileProbe = (abs) =>
@@ -1660,7 +1660,7 @@ describe("checkCitations sub-repo rooting (T-389)", () => {
   });
 });
 
-describe("citation sub-repo rooting integration (T-389)", () => {
+describe("citation sub-repo rooting integration", () => {
   it("does not report a sub-repo file cited by bare basename as missing", async () => {
     const h = createHarness();
     const subRepo = join(h.cwd, "Acme-Native-Members");
@@ -1680,9 +1680,9 @@ describe("citation sub-repo rooting integration (T-389)", () => {
   });
 });
 
-// --- T-390: file-scoped fix remedy ---------------------------------
+// --- file-scoped fix remedy --------------------------------------------
 
-describe("buildRemedyHint (T-390)", () => {
+describe("buildRemedyHint", () => {
   it("names the offending file with prettier --write for prettier/prettier findings", () => {
     const findings: Finding[] = [
       {
@@ -1710,7 +1710,7 @@ describe("buildRemedyHint (T-390)", () => {
   });
 });
 
-describe("remedy hint in the incident brief (T-390)", () => {
+describe("remedy hint in the incident brief", () => {
   it("appends a file-scoped prettier remedy naming the offending file", async () => {
     const out = "src/AuthHelper.tsx:12:5: warning: Insert `;` [prettier/prettier]";
     const runner: CommandRunner = () => Promise.resolve({ exitCode: 1, output: out });

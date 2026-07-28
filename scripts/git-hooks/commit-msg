@@ -6,6 +6,15 @@ set -e
 MSG_FILE="$1"
 SUBJECT="$(head -n1 "$MSG_FILE")"
 
+# Ticket ids are internal tracker state, never part of the shipped history.
+if printf '%s\n' "$SUBJECT" | grep -Eq '(^|[^A-Za-z0-9])T-[0-9]{3,}([^0-9]|$)'; then
+  echo "commit-msg: subject line references a tracker id:" >&2
+  echo "  $SUBJECT" >&2
+  echo "say what changed and why in your own words instead" >&2
+  echo "commit-msg: emergency bypass is 'git commit --no-verify'" >&2
+  exit 1
+fi
+
 # Merge/revert/fixup/squash commits don't follow the format -- let them through.
 case "$SUBJECT" in
   "Merge "* | "Revert \""* | fixup!* | squash!*)

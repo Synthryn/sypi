@@ -5598,8 +5598,8 @@ describe("subagents batch collision preview", () => {
 
   it("flags a requested-but-missing id as unknown scope, never silently dropped", () => {
     const root = tempBoard({ "T-1.md": taskMd("T-1", ["src/a.ts"]) });
-    const report = collisionReport(root, ["T-1", "T-404"]);
-    expect(report.unknown).toEqual(["T-404"]);
+    const report = collisionReport(root, ["T-1", "K-404"]);
+    expect(report.unknown).toEqual(["K-404"]);
     expect(report.parallel).toEqual(["T-1"]);
     rmSync(root, { recursive: true, force: true });
   });
@@ -5641,7 +5641,7 @@ describe("subagents ticket binding + auto-close", () => {
 
   it("closeTicket reports a missing ticket instead of writing", () => {
     const root = tempBoard({ "T-1.md": taskMd("T-1", ["x.ts"]) });
-    const result = closeTicket(root, "T-404");
+    const result = closeTicket(root, "K-404");
     expect(result.ok).toBe(false);
     expect(result.note).toContain("not found");
     rmSync(root, { recursive: true, force: true });
@@ -5686,31 +5686,31 @@ describe("subagents ticket binding + auto-close", () => {
   }
 
   it("a clean op:merge auto-closes the bound ticket", async () => {
-    const { root, merged } = await spawnBoundAndMerge("T-900", async () => ({ ok: true }));
+    const { root, merged } = await spawnBoundAndMerge("K-900", async () => ({ ok: true }));
     expect(merged.isError).toBeFalsy();
-    expect(merged.content[0]?.text).toContain("closed T-900");
-    expect(readFileSync(join(root, "tasks", "T-900.md"), "utf8")).toContain("status: done");
+    expect(merged.content[0]?.text).toContain("closed K-900");
+    expect(readFileSync(join(root, "tasks", "K-900.md"), "utf8")).toContain("status: done");
     rmSync(root, { recursive: true, force: true });
   });
 
   it("a conflicted op:merge leaves the bound ticket open", async () => {
-    const { root, merged } = await spawnBoundAndMerge("T-901", async () => ({
+    const { root, merged } = await spawnBoundAndMerge("K-901", async () => ({
       ok: false,
       reason: "merge conflict",
     }));
     expect(merged.isError).toBe(true);
-    expect(readFileSync(join(root, "tasks", "T-901.md"), "utf8")).toContain("status: doing");
+    expect(readFileSync(join(root, "tasks", "K-901.md"), "utf8")).toContain("status: doing");
     rmSync(root, { recursive: true, force: true });
   });
 
   it("a no-op merge (agent changed nothing) does not close the ticket", async () => {
-    const { root, merged } = await spawnBoundAndMerge("T-902", async () => ({
+    const { root, merged } = await spawnBoundAndMerge("K-902", async () => ({
       ok: true,
       noop: true,
     }));
     expect(merged.isError).toBeFalsy();
     expect(merged.content[0]?.text).not.toContain("closed");
-    expect(readFileSync(join(root, "tasks", "T-902.md"), "utf8")).toContain("status: doing");
+    expect(readFileSync(join(root, "tasks", "K-902.md"), "utf8")).toContain("status: doing");
     rmSync(root, { recursive: true, force: true });
   });
 });

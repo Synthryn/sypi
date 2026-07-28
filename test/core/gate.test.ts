@@ -102,7 +102,7 @@ describe("core/gate — discoverGate", () => {
 });
 
 describe("core/gate — findGateRoot", () => {
-  it("returns the nearest enclosing repo, not the session ceiling (T-380)", () => {
+  it("returns the nearest enclosing repo, not the session ceiling", () => {
     const workspace = tempRepo();
     const repo = join(workspace, "acme");
     const srcDir = join(repo, "src");

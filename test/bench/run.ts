@@ -1,5 +1,5 @@
 /**
- * test/bench/run — the benchmark driver library (T-318).
+ * test/bench/run — the benchmark driver library.
  *
  * Runs a fixed set of canned tasks (`tasks.ts`) against a set of agent CLIs
  * (`harnesses.ts`) through the binary-agnostic pty rig bench owns

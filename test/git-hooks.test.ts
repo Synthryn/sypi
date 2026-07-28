@@ -1,7 +1,7 @@
 /**
- * Wiring parity for the local commit hooks (T-021): `prepare` arms them on
+ * Wiring parity for the local commit hooks: `prepare` arms them on
  * every install, they stay executable, and the gate they run stays a strict
- * subset of `npm run check` (T-022) so a passing hook never contradicts CI.
+ * subset of `npm run check` so a passing hook never contradicts CI.
  */
 import { execFileSync } from "node:child_process";
 import { accessSync, constants, readFileSync } from "node:fs";
@@ -20,7 +20,7 @@ const scripts =
 
 const hookSource = (name: string): string => readFileSync(join(ROOT, HOOKS_PATH, name), "utf8");
 
-describe("git hooks (T-021)", () => {
+describe("git hooks", () => {
   it("installs itself on dependency install", () => {
     expect(scripts["prepare"]).toBe("node scripts/install-git-hooks.mjs");
     const installer = readFileSync(join(ROOT, "scripts/install-git-hooks.mjs"), "utf8");
@@ -57,7 +57,7 @@ describe("git hooks (T-021)", () => {
   });
 });
 
-describe("green gate (T-022)", () => {
+describe("green gate", () => {
   it("runs typecheck, lint, format check, boundaries and tests in one command", () => {
     const check = scripts["check"] ?? "";
     for (const step of ["typecheck", "lint", "format:check", "boundaries", "test"]) {

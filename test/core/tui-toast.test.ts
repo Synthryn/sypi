@@ -26,7 +26,7 @@ describe("core/tui/toast notifyLine", () => {
   });
 
   it("does not touch identifiers in the text (only the domain is lowercased)", () => {
-    expect(notifyLine("tasks", "T-001 created")).toBe("tasks: T-001 created");
+    expect(notifyLine("tasks", "OPS-1 created")).toBe("tasks: OPS-1 created");
   });
 });
 
@@ -34,11 +34,11 @@ describe("core/tui/toast toasts", () => {
   it("maps info/warn/fail to the doctrine severities", () => {
     const ui = spy();
     const t = toasts(ui);
-    t.info("tasks", "T-001 created");
+    t.info("tasks", "OPS-1 created");
     t.warn("atlassian", "not logged in", "run /atlassian");
     t.fail("mysql", "port must be 1-65535");
     expect(ui.calls).toEqual([
-      ["tasks: T-001 created", "info"],
+      ["tasks: OPS-1 created", "info"],
       ["atlassian: not logged in — run /atlassian", "warning"],
       ["mysql: port must be 1-65535", "error"],
     ]);

@@ -112,7 +112,7 @@ describe("core/tui/board chrome", () => {
     expect(wrapped.render(42)).toEqual(["row 42", "↑↓ move · ⏎ pick", ""]);
   });
 
-  it("omits the trailing separator for a full-height board (T-341 seam)", () => {
+  it("omits the trailing separator for a full-height board (seam case)", () => {
     const wrapped = boardWithSeparator(fakeBoard(), { height: "full" });
     expect(wrapped.render(42)).toEqual(["row 42"]);
   });
@@ -122,13 +122,13 @@ describe("core/tui/board chrome", () => {
     expect(wrapped.render(42)).toEqual(["row 42", ""]);
   });
 
-  it("omits the trailing separator for a centered board (T-346)", () => {
+  it("omits the trailing separator for a centered board", () => {
     const wrapped = boardWithSeparator(fakeBoard(), { height: "centered" });
     expect(wrapped.render(42)).toEqual(["row 42"]);
   });
 });
 
-describe("core/tui/board q-as-close (T-358)", () => {
+describe("core/tui/board q-as-close", () => {
   afterEach(() => {
     resetOpenBoards();
   });
@@ -174,7 +174,7 @@ describe("core/tui/board q-as-close (T-358)", () => {
   });
 });
 
-describe("core/tui/board rowBudget (T-358)", () => {
+describe("core/tui/board rowBudget", () => {
   it("returns the historical 12 when the row count is unknown", () => {
     expect(rowBudget(undefined)).toBe(12);
     expect(rowBudget(0)).toBe(12);
@@ -203,7 +203,7 @@ describe("core/tui/board rowBudget (T-358)", () => {
   });
 });
 
-describe("core/tui/board centered sizing (T-358)", () => {
+describe("core/tui/board centered sizing", () => {
   it("goes (near-)full-width on a narrow terminal, guarded to never exceed cols", () => {
     expect(centeredBoardWidth(40)).toBe(40);
     expect(centeredBoardWidth(50)).toBe(50);
@@ -272,7 +272,7 @@ describe("core/tui/board mountBoard", () => {
     expect(received).toBe("go");
   });
 
-  it("forwards the host tui.requestRender to build's host arg (T-349)", async () => {
+  it("forwards the host tui.requestRender to build's host arg", async () => {
     let rendered = 0;
     const tui = {
       requestRender: (): void => {
@@ -341,7 +341,7 @@ describe("core/tui/board mountBoard", () => {
   });
 });
 
-describe("core/tui/board centered overlay (T-346)", () => {
+describe("core/tui/board centered overlay", () => {
   afterEach(() => {
     resetOpenBoards();
   });

@@ -1,6 +1,6 @@
 import { defineConfig } from "vitest/config";
 
-// The cross-harness benchmark (T-318). Runs through vitest so the pty driver's
+// The cross-harness benchmark. Runs through vitest so the pty driver's
 // `@xterm/headless` import resolves to the package's ESM build (vite's resolver),
 // exactly as the e2e user tier does — see test/bench/run.ts for the rationale.
 // Its own config + `npm run bench`, NEVER part of `npm run check` (whose

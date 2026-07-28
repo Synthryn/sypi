@@ -147,7 +147,7 @@ interface ExternalCliConfig {
   readonly args?: readonly string[];
   /** Env var required for the binary to reach a model (skip if unset). */
   readonly requiresEnv?: string;
-  /** Env var whose value, if set, is passed to the binary as `--model <value>` (T-370). */
+  /** Env var whose value, if set, is passed to the binary as `--model <value>`. */
   readonly modelEnv?: string;
   /** Model ref used when `modelEnv` is set but empty in the environment. */
   readonly defaultModel?: string;
@@ -185,7 +185,7 @@ function externalCliHarness(config: ExternalCliConfig): BenchHarness {
 
       // Model is parameterized via `modelEnv` (falling back to `defaultModel`)
       // so a live run exercises a fixed, known model rather than whatever
-      // profile happens to be active on the machine (T-370).
+      // profile happens to be active on the machine.
       const modelArgs: string[] = [];
       if (config.modelEnv !== undefined) {
         const model = process.env[config.modelEnv] ?? config.defaultModel;

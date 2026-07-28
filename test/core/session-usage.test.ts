@@ -119,7 +119,7 @@ describe("core/session-usage createTpsTracker", () => {
   });
 });
 
-describe("core/session-usage foldSessionUsage (single-pass, T-353/T-354)", () => {
+describe("core/session-usage foldSessionUsage (single-pass)", () => {
   const entries = [
     {
       type: "message",

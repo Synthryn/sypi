@@ -172,7 +172,7 @@ describe("blast-radius gate", () => {
     expect(await edit(h, "small.ts", "b")).toBeUndefined();
   });
 
-  // --- recovery carve-out (T-398) ---
+  // --- recovery carve-out ---
 
   it("allows a whole-file write as recovery once the same file was edited incrementally this session", async () => {
     const h = await load({ readConfig: () => cfg({ maxLines: 5 }) });
@@ -211,7 +211,7 @@ describe("blast-radius gate", () => {
     expect(result?.block).toBe(true);
   });
 
-  // --- fully-read message ordering (T-405) ---
+  // --- fully-read message ordering ---
 
   it("leads with repeat-to-proceed when the target was fully read this session", async () => {
     const h = await load({ readConfig: () => cfg({ maxLines: 5 }) });
@@ -260,7 +260,7 @@ describe("blast-radius gate", () => {
     expect(smallerIdx).toBeLessThan(repeatIdx);
   });
 
-  it("still applies the T-398 dirty-recovery carve-out when the file was fully read first", async () => {
+  it("still applies the dirty-recovery carve-out when the file was fully read first", async () => {
     const h = await load({ readConfig: () => cfg({ maxLines: 5 }) });
     writeFileSync(join(h.cwd, "broken.ts"), "old\n");
     await read(h, "broken.ts");

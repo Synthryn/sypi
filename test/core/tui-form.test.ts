@@ -183,7 +183,7 @@ describe("core/tui/form runForm", () => {
   });
 });
 
-describe("core/tui/form runForm centered (T-348)", () => {
+describe("core/tui/form runForm centered", () => {
   afterEach(() => {
     resetOpenBoards();
   });

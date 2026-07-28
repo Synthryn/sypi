@@ -1,6 +1,6 @@
 /**
  * test/bench/perf/format — stats + table rendering shared by every perf
- * micro-benchmark (T-356). Mirrors `test/bench/report.ts`'s honesty rule (no
+ * micro-benchmark. Mirrors `test/bench/report.ts`'s honesty rule (no
  * fabricated numbers) but reports median/mean/stdev over N real samples
  * instead of a single run, since these benchmarks are in-process wall-clock
  * timings meant to be compared before/after across the perf epic.
