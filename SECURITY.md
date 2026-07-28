@@ -4,4 +4,4 @@ Report vulnerabilities via a private GitHub security advisory on this repo, not 
 
 Known dependency vulnerabilities (tracked via `npm audit`, fixed where a
 non-breaking upgrade exists) are listed on the docs site:
-[Security reference](https://jardo5.github.io/jardopi/reference/security/).
+[Security reference](https://jardo5.github.io/sypi/reference/security/).

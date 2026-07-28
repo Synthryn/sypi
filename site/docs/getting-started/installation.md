@@ -16,10 +16,10 @@ npm i -g @earendil-works/pi-coding-agent   # or Pi's install script from https:/
 ## Install
 
 ```bash
-pi install git:github.com/jardo5/jardopi
+pi install git:github.com/jardo5/sypi
 ```
 
-Pi clones the repo to `~/.pi/agent/git/github.com/jardo5/jardopi`, runs
+Pi clones the repo to `~/.pi/agent/git/github.com/jardo5/sypi`, runs
 `npm install --omit=dev` there (so the few extensions with runtime
 dependencies — `sypi-memory`, `sypi-web`, `sypi-anthropic-billing` —
 work), records the package in `~/.pi/agent/settings.json`, and loads every

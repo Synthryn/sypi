@@ -2,7 +2,7 @@
 
 The user-facing docs — installation, profiles, permissions, subagents,
 extension reference, and everything else — moved to the published docs
-site: **[jardo5.github.io/jardopi](https://jardo5.github.io/jardopi/)**
+site: **[jardo5.github.io/sypi](https://jardo5.github.io/sypi/)**
 (built from `site/`, deployed by `.github/workflows/docs.yml`).
 
 Two files stay here, outside the site, because they're contributor-facing

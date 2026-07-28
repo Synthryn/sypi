@@ -58,7 +58,7 @@ export OPENROUTER_API_KEY=sk-or-...
 ./run-all.sh                       # all buildable harnesses, 5 cold repeats
 ./run-all.sh -n 3 opencode codex   # subset, 3 repeats
 CPUS=4 MEM=8g ./run-all.sh         # change the shared resource envelope
-GH_TOKEN=ghp_... ./run-all.sh      # only if jardo5/jardopi is a private repo
+GH_TOKEN=ghp_... ./run-all.sh      # only if jardo5/sypi is a private repo
 ```
 
 **Always run `./run-all.sh -c` (doctor) before a full run.** It builds each
@@ -83,7 +83,7 @@ Results land in `results/<harness>/run-*.json`; `run-all.sh` finishes by calling
 spends real DeepSeek credits (cheap - small prompts x harnesses x repeats).
 
 `sypi` installs the distributed product from git
-(`pi install git:github.com/jardo5/jardopi`), not the local working tree, so the
+(`pi install git:github.com/jardo5/sypi`), not the local working tree, so the
 row reflects what a real user gets. Bare `pi` installs the same Pi host with no
 extensions.
 

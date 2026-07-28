@@ -26,7 +26,7 @@ enforces Conventional Commits. Emergency bypass is `git commit --no-verify`
 ## Depth
 
 - Local commit hooks, and the concrete steps to add a new extension:
-  [Contributing reference](https://jardo5.github.io/jardopi/reference/contributing/)
+  [Contributing reference](https://jardo5.github.io/sypi/reference/contributing/)
   on the docs site.
 - Design laws, storage model, the gate, TypeScript rules, glyph policy,
   commit conventions: [`AGENTS.md`](./AGENTS.md).

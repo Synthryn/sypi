@@ -3,9 +3,9 @@
 site_name = "sypi"
 site_description = "Docs for sypi: installing, configuring, and using the personal Pi coding-agent extension pack."
 site_author = "Jarod Schupp"
-site_url = "https://jardo5.github.io/jardopi/"
-repo_url = "https://github.com/jardo5/jardopi"
-repo_name = "jardo5/jardopi"
+site_url = "https://jardo5.github.io/sypi/"
+repo_url = "https://github.com/jardo5/sypi"
+repo_name = "jardo5/sypi"
 copyright = "Copyright &copy; 2026 Jarod Schupp. Licensed under GPLv2."
 
 nav = [

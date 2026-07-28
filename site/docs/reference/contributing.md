@@ -2,7 +2,7 @@
 
 The binding rules — design laws, storage model, the gate, TypeScript
 strictness, glyph policy, commit conventions — live in
-[`AGENTS.md`](https://github.com/jardo5/jardopi/blob/master/AGENTS.md) at the
+[`AGENTS.md`](https://github.com/jardo5/sypi/blob/master/AGENTS.md) at the
 repo root. Read it before opening a PR. Every change must pass
 `npm run check` (typecheck, lint, format:check, boundaries, test) before it
 lands; CI runs the same command on every PR and on pushes to `master`.

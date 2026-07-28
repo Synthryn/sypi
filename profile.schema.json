@@ -543,7 +543,7 @@
     }
   },
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "https://raw.githubusercontent.com/jardo5/jardopi/master/profile.schema.json",
+  "$id": "https://raw.githubusercontent.com/jardo5/sypi/master/profile.schema.json",
   "title": "sypi profile",
   "description": "A sypi profile (sypi/profiles/<name>.json). Permissive: unknown keys are allowed; this schema drives editor autocomplete and value-type hints, not enforcement.",
   "additionalProperties": true

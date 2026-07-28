@@ -13,25 +13,25 @@ handles install, `npm install`, updates, and loading — there is no sypi CLI.
 
 ```bash
 npm i -g @earendil-works/pi-coding-agent   # or the install script at https://pi.dev
-pi install git:github.com/jardo5/jardopi
+pi install git:github.com/jardo5/sypi
 ```
 
 Full install/update steps, first-run seeding, and the `~/.pi/agent/sypi/`
-storage model: see [Installation](https://jardo5.github.io/jardopi/getting-started/installation/)
+storage model: see [Installation](https://jardo5.github.io/sypi/getting-started/installation/)
 on the docs site.
 
 ## Docs
 
 Full documentation — installation, profiles, permissions, subagents,
 integrations, and the per-extension reference — is published at
-**[jardo5.github.io/jardopi](https://jardo5.github.io/jardopi/)**.
+**[jardo5.github.io/sypi](https://jardo5.github.io/sypi/)**.
 
-| Path                                           | What                                                                           |
-| ---------------------------------------------- | ------------------------------------------------------------------------------ |
-| [Docs site](https://jardo5.github.io/jardopi/) | Getting started, core concepts, usage, and reference.                          |
-| [`AGENTS.md`](./AGENTS.md)                     | Design laws, storage model, and repo conventions. Start here for contributing. |
-| [`CONTRIBUTING.md`](./CONTRIBUTING.md)         | The gate and how to add an extension.                                          |
-| [`docs/`](./docs/README.md)                    | The two contributor-facing docs that didn't move to the site.                  |
+| Path                                        | What                                                                           |
+| ------------------------------------------- | ------------------------------------------------------------------------------ |
+| [Docs site](https://jardo5.github.io/sypi/) | Getting started, core concepts, usage, and reference.                          |
+| [`AGENTS.md`](./AGENTS.md)                  | Design laws, storage model, and repo conventions. Start here for contributing. |
+| [`CONTRIBUTING.md`](./CONTRIBUTING.md)      | The gate and how to add an extension.                                          |
+| [`docs/`](./docs/README.md)                 | The two contributor-facing docs that didn't move to the site.                  |
 
 `extensions/sypi-tasks/` is a task engine exposed as the `tasks` tool and
 `/tasks`.

@@ -3,7 +3,7 @@
 ```bash
 pi update --extensions                          # reconcile installed packages to their configured git refs
 pi update --all                                  # the above, plus update Pi itself
-pi install git:github.com/jardo5/jardopi@<ref>   # move to a specific tag or commit
+pi install git:github.com/jardo5/sypi@<ref>   # move to a specific tag or commit
 ```
 
 Re-running `pi install` also reconciles the clone.

@@ -1,5 +1,5 @@
 # sypi (Pi + all extensions), installed the way a real user gets it:
-# `pi install git:github.com/jardo5/jardopi`. This tests the DISTRIBUTED
+# `pi install git:github.com/jardo5/sypi`. This tests the DISTRIBUTED
 # product on master, not the local working tree, and needs no repo-root build
 # context. The full extension bundle loads, so the TUI-open number reflects
 # sypi's real launch weight vs the bare `pi` row.
@@ -13,7 +13,7 @@ RUN npm install -g @earendil-works/pi-coding-agent@0.82.1
 RUN --mount=type=secret,id=gh_token \
     sh -c 'T=$(cat /run/secrets/gh_token 2>/dev/null || true); \
       if [ -n "$T" ]; then git config --global url."https://$T@github.com/".insteadOf "https://github.com/"; fi; \
-      pi install git:github.com/jardo5/jardopi --no-approve; \
+      pi install git:github.com/jardo5/sypi --no-approve; \
       rc=$?; \
       git config --global --remove-section url."https://$T@github.com/" 2>/dev/null || true; \
       exit $rc'

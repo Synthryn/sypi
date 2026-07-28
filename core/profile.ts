@@ -403,7 +403,7 @@ export function readExtConfig<T extends object>(
 
 /** URL an editor resolves the profile `$schema` from (the committed schema on the default branch). */
 export const PROFILE_SCHEMA_URL =
-  "https://raw.githubusercontent.com/jardo5/jardopi/master/profile.schema.json";
+  "https://raw.githubusercontent.com/jardo5/sypi/master/profile.schema.json";
 
 // Fresh Typebox nodes per call (never a shared reference across many properties).
 const docBool = () => Type.Optional(Type.Boolean());

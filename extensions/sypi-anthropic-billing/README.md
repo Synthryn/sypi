@@ -6,7 +6,7 @@ sypi-owned Claude Pro/Max OAuth, the full flow end to end (L6). Pi's native Clau
 
 ## Manual E2E test (interactive login cannot run headless)
 
-1. From the repo: `npm run check`, then install the package (`pi install git:github.com/jardo5/jardopi`, or `pi install /path/to/sypi` for a local checkout); Pi runs `npm install` in the clone, so `@anthropic-ai/sdk` (a `dependencies` entry) is present.
+1. From the repo: `npm run check`, then install the package (`pi install git:github.com/jardo5/sypi`, or `pi install /path/to/sypi` for a local checkout); Pi runs `npm install` in the clone, so `@anthropic-ai/sdk` (a `dependencies` entry) is present.
 2. Make sure no API key shadows OAuth: `ANTHROPIC_API_KEY` unset, and `~/.pi/agent/auth.json` has no `anthropic` `type:"api_key"` entry (`/logout` first if needed).
 3. Start `pi`, run `/login`, choose **Claude Pro/Max (sypi)** (the sypi provider, not Pi's native entry) and finish the browser flow. On SSH/headless, open the printed URL elsewhere and paste the final redirect URL (or `code#state`) back into the prompt.
 4. Verify both stores hold the tokens (never paste them anywhere): `~/.pi/agent/auth.json` has an `anthropic` oauth entry, and `~/.pi/agent/sypi/anthropic-oauth/tokens.json` exists with `-rw-------` permissions (`ls -l`).

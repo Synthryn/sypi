@@ -9,7 +9,7 @@
 #   ./run-all.sh                       # all buildable harnesses, 5 repeats
 #   ./run-all.sh -n 3 opencode codex   # only these, 3 repeats
 #   CPUS=4 MEM=8g ./run-all.sh         # change the (shared) resource envelope
-#   GH_TOKEN=ghp_... ./run-all.sh      # only if jardo5/jardopi is a private repo
+#   GH_TOKEN=ghp_... ./run-all.sh      # only if jardo5/sypi is a private repo
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -78,7 +78,7 @@ for id in "${ALL[@]}"; do
 
   echo "== building $id =="
   # Every harness installs from a registry/git, so the build context is always
-  # this dir. sypi installs from git:github.com/jardo5/jardopi; if the repo
+  # this dir. sypi installs from git:github.com/jardo5/sypi; if the repo
   # is private, $GH_TOKEN is forwarded as a BuildKit secret (never a layer).
   SECRET_ARG=""
   if [ "$id" = "sypi" ]; then

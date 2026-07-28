@@ -25,5 +25,5 @@ extension's source for ideas is fine; depending on it is not.
 ## License
 
 GNU General Public License v2. Derivatives stay open under GPLv2 — see the
-[license](https://github.com/jardo5/jardopi/blob/master/LICENSE) for the full
+[license](https://github.com/jardo5/sypi/blob/master/LICENSE) for the full
 terms.
