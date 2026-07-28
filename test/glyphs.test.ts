@@ -34,11 +34,17 @@ const BANNED_IN_DOCS = /[\u{1F000}-\u{1FAFF}]|\u{FE0F}/u;
 /** Nerd Font private use: BMP (E000-F8FF) plus the supplementary planes. */
 const NERD_FONT = /[\u{E000}-\u{F8FF}\u{F0000}-\u{FFFFD}\u{100000}-\u{10FFFD}]/u;
 
+/**
+ * Inherited source is outside our style rules until it is deliberately adopted,
+ * the same boundary the linter and formatter already draw.
+ */
+const INHERITED = "packages/";
+
 function tracked(extension: string): string[] {
   return execSync("git ls-files", { encoding: "utf8", cwd: process.cwd() })
     .trim()
     .split("\n")
-    .filter((f) => f.endsWith(extension));
+    .filter((f) => f.endsWith(extension) && !f.startsWith(INHERITED));
 }
 
 function offenders(files: string[], banned: RegExp): string[] {
