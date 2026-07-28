@@ -65,7 +65,7 @@ describe("glyph policy", () => {
     const bad = offenders(tracked(".ts"), BANNED_IN_SOURCE);
     expect(
       bad,
-      `Use a Nerd Font glyph instead (see extensions/jardopi-statusline ICONS).\n` +
+      `Use a Nerd Font glyph instead (see extensions/sypi-statusline ICONS).\n` +
         `Verified picks: check U+F00C, times U+F00D, circle U+F111, circle_o U+F10C,\n` +
         `caret_right U+F0DA, bullseye U+F140, warning U+F071, chevron_right U+F054,\n` +
         `arrow_left U+F060, trash U+F1F8, users U+F0C0.\n\n` +

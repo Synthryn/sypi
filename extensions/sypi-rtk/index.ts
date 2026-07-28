@@ -1,9 +1,9 @@
 /**
- * jardopi-rtk — forced token-killer proxy.
+ * sypi-rtk — forced token-killer proxy.
  *
  * Every bash command is rewritten through `rtk` via `core/rtk.wrapBash`.
  * The explicit `NORTK ` prefix is the escape hatch: the command runs raw and
- * the bypass is appended to `jardopi/logs/rtk-bypass.log`. Covers both agent
+ * the bypass is appended to `sypi/logs/rtk-bypass.log`. Covers both agent
  * bash tool calls (`tool_call`, mutated in place) and manual `!`/`!!`
  * commands (`user_bash`, wrapped via custom BashOperations).
  *
@@ -21,8 +21,8 @@ import type {
   ExtensionAPI,
   ExtensionContext,
   UserBashEventResult,
-} from "@earendil-works/pi-coding-agent";
-import { createLocalBashOperations } from "@earendil-works/pi-coding-agent";
+} from "@synthryn/sypi-coding-agent";
+import { createLocalBashOperations } from "@synthryn/sypi-coding-agent";
 import {
   activeProfile,
   BYPASS_PREFIX,
@@ -234,8 +234,8 @@ export async function execWithRtkFallback(
   return result;
 }
 
-/** jardopi-rtk extension factory: hooks only, no tool, no commands. */
-export default function jardopiRtk(pi: ExtensionAPI): void {
+/** sypi-rtk extension factory: hooks only, no tool, no commands. */
+export default function sypiRtk(pi: ExtensionAPI): void {
   // Probe rtk once at load and cache it: on a synced-but-unprovisioned machine
   // rtk is absent, so this decides up front whether commands proxy or run raw
   // instead of rewriting every bash call to a missing binary.

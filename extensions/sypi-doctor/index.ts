@@ -1,10 +1,10 @@
 /**
- * jardopi-doctor — `/doctor`, a read-only health aggregator: one command that
+ * sypi-doctor — `/doctor`, a read-only health aggregator: one command that
  * surfaces failure classes which otherwise fail silent (auth/OAuth, background-LLM
  * reachability, rtk, MCP, profile/config, gate, scratch, codegraph).
  * Deterministic and read-only: never mutates, never calls an LLM.
  */
-import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionCommandContext } from "@synthryn/sypi-coding-agent";
 import { realSeams } from "./collect.ts";
 import { buildReport, type DoctorSeams, type Health } from "./probes.ts";
 import { renderReport } from "./render.ts";

@@ -6,7 +6,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent";
 import { Type } from "typebox";
 import {
   activeProfile,
@@ -40,7 +40,7 @@ export const EMERGENCY_THRESHOLD = 0.95;
 /** Max chars a single text tool-result block may occupy (code-default fallback). */
 export const MAX_TOOL_RESULT_CHARS = 8000;
 /**
- * Ordering resolution: jardopi-toolresult also hooks `tool_result` and hard-
+ * Ordering resolution: sypi-toolresult also hooks `tool_result` and hard-
  * truncates an oversized result, spilling the TRUE original to a recovery file
  * first. `tool_result` handlers chain in extension load order and toolresult
  * loads after this extension, so truncating here would hand it already-shortened
@@ -51,7 +51,7 @@ export const MAX_TOOL_RESULT_CHARS = 8000;
  * Live means installed alongside us AND enabled by the active profile's
  * extension gate — a path-and-name check, never an import.
  */
-export const TOOLRESULT_EXTENSION = "jardopi-toolresult";
+export const TOOLRESULT_EXTENSION = "sypi-toolresult";
 const TOOLRESULT_INDEX = fileURLToPath(
   new URL(`../${TOOLRESULT_EXTENSION}/index.ts`, import.meta.url),
 );
@@ -67,7 +67,7 @@ const COMPACT_INSTRUCTIONS =
 /** Fill percent at which the model gets ONE self-compact nudge (below the auto cut). */
 export const NUDGE_PERCENT = 85;
 /** The session-entry customType of the one-time self-compact nudge. */
-export const NUDGE_TYPE = "jardopi.compaction.nudge";
+export const NUDGE_TYPE = "sypi.compaction.nudge";
 /**
  * The nudge body injected once into model context (never repeated per-N%).
  * Advisory framing: compacting is *recommended, not required* at this
@@ -80,7 +80,7 @@ const NUDGE_TEXT =
   "summarize-from-here so nothing in-flight is clipped. Ignore this if you're " +
   "mid-task; a hard backstop compacts automatically if it fills further.";
 
-/** Where the per-model rule engine reads its config: `jardopi/compaction.json`. */
+/** Where the per-model rule engine reads its config: `sypi/compaction.json`. */
 function rulesFilePath(): string {
   return join(stateDir("."), "compaction.json");
 }
@@ -168,7 +168,7 @@ export class CircuitBreaker {
 /**
  * Pure middle-out truncation: keep head + tail around a marker. Delegates
  * to core's `middleOut`; the marker text is pinned here because
- * jardopi-context parses the `[N chars truncated]` shape to tally saved tokens.
+ * sypi-context parses the `[N chars truncated]` shape to tally saved tokens.
  */
 export function truncateToolResult(text: string, max: number): string {
   return middleOut(text, max, {
@@ -201,7 +201,7 @@ export default function (pi: ExtensionAPI): void {
     rules = loaded.file;
     if (loaded.invalid) {
       ctx.ui.notify(
-        "jardopi-compaction: compaction.json is malformed — using no per-model rules",
+        "sypi-compaction: compaction.json is malformed — using no per-model rules",
         "warning",
       );
     }
@@ -306,7 +306,7 @@ export default function (pi: ExtensionAPI): void {
   });
 
   // Per-result FALLBACK: trim a single huge text block before it lands in
-  // context. This defers ENTIRELY to jardopi-toolresult when it's live — that
+  // context. This defers ENTIRELY to sypi-toolresult when it's live — that
   // extension hard-truncates an oversized result and spills the true original to
   // a recovery file FIRST, so truncating here would leave it spilling our
   // truncation instead (an ordering bug). It only fires as a safety net when
@@ -326,7 +326,7 @@ export default function (pi: ExtensionAPI): void {
 }
 
 /**
- * Is jardopi-toolresult live? Installed next to us on disk and enabled by the
+ * Is sypi-toolresult live? Installed next to us on disk and enabled by the
  * active profile's gate. Any read failure reads as "not live", so the fallback
  * truncation still runs.
  */

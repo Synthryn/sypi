@@ -2,7 +2,7 @@
  * Task store — file backend CRUD over ordna's on-disk markdown format. Two
  * homes, auto-detected per repo: `interop` — an existing in-repo task source
  * (`.ordna/config.yaml` or a bare `tasks/` dir), read/written in place; or
- * `native` — per-repo store under `~/.pi/agent/jardopi/tasks/<slug>/`. Ids
+ * `native` — per-repo store under `~/.pi/agent/sypi/tasks/<slug>/`. Ids
  * are prefix-agnostic (`T-`, `MEM-`, `J-`, …); new tasks use the config's
  * `idPrefix`, every existing prefix is still listed and looked up.
  */

@@ -1,21 +1,21 @@
 /**
- * jardopi-versiondrift/probe: feature-detect the live Pi host surface.
+ * sypi-versiondrift/probe: feature-detect the live Pi host surface.
  *
  * Pi versions drift across machines, and extensions are loaded as TS under
  * jiti, where a *named import of an export that a given Pi version does not
- * have resolves to `undefined`*, so a capability the jardopi extensions rely
+ * have resolves to `undefined`*, so a capability the sypi extensions rely
  * on can vanish with no error, only a silent no-op at the call site. This
  * module makes that surface observable: it probes the concrete `pi.*` methods
- * jardopi depends on (a `typeof` check per capability, never assuming an
+ * sypi depends on (a `typeof` check per capability, never assuming an
  * export exists) and pairs them with the running Pi version, yielding a
  * deterministic {@link HostProbe} with a stable fingerprint. No LLM, no
  * per-turn cost.
  */
 import { createHash } from "node:crypto";
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
 
 /**
- * The `pi.*` capabilities the jardopi extensions rely on, in a stable order.
+ * The `pi.*` capabilities the sypi extensions rely on, in a stable order.
  * Every entry is a real member of Pi's `ExtensionAPI` (types.d.ts); on a
  * matching host all are present. On an older/newer Pi, a member added or removed
  * across versions shows up here as a drift, and an *absent* one is exactly the

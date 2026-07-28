@@ -1,5 +1,5 @@
 /**
- * jardopi-osc/config: read the extension's toggles off the active profile.
+ * sypi-osc/config: read the extension's toggles off the active profile.
  *
  * The switches live under an `osc` key core's `Profile` type does not declare,
  * so it's read defensively: validated against a local Typebox schema, falling

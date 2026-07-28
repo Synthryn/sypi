@@ -1,9 +1,9 @@
 /**
- * jardopi-owned Anthropic OAuth token store.
+ * sypi-owned Anthropic OAuth token store.
  *
- * Pi persists provider credentials in its own `auth.json`, but jardopi keeps
+ * Pi persists provider credentials in its own `auth.json`, but sypi keeps
  * the authoritative copy of the Claude Pro/Max tokens under
- * `~/.pi/agent/jardopi/anthropic-oauth/tokens.json` with `0600` permissions.
+ * `~/.pi/agent/sypi/anthropic-oauth/tokens.json` with `0600` permissions.
  * Written atomically on every login and refresh; never logged.
  */
 import { chmodSync, readFileSync, renameSync, writeFileSync } from "node:fs";
@@ -17,7 +17,7 @@ export type AnthropicCredentials = {
   expires: number;
 };
 
-/** Location of the jardopi token store (inside the jardopi state dir). */
+/** Location of the sypi token store (inside the sypi state dir). */
 export function tokensPath(): string {
   return join(stateDir("anthropic-oauth"), "tokens.json");
 }

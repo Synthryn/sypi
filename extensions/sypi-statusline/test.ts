@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ExtensionContext, ExtensionUIContext, Theme } from "@earendil-works/pi-coding-agent";
+import type { ExtensionContext, ExtensionUIContext, Theme } from "@synthryn/sypi-coding-agent";
 import {
   boardWithSeparator,
   cacheHitPercent,
@@ -110,7 +110,7 @@ const vars = (v: unknown): Record<string, unknown> => (v as { vars: Record<strin
 const colors = (v: unknown): Record<string, unknown> =>
   (v as { colors: Record<string, unknown> }).colors;
 
-describe("jardopi-statusline pure rendering", () => {
+describe("sypi-statusline pure rendering", () => {
   it("draws width-sized utilization bars", () => {
     expect(bar(0)).toBe("░░░░░");
     expect(bar(42)).toBe("▓▓░░░");
@@ -614,7 +614,7 @@ describe("jardopi-statusline pure rendering", () => {
   });
 });
 
-describe("jardopi-statusline session-entry contracts", () => {
+describe("sypi-statusline session-entry contracts", () => {
   it("parses git diff --shortstat", () => {
     expect(parseShortstat(" 3 files changed, 42 insertions(+), 10 deletions(-)\n")).toEqual({
       files: 3,
@@ -631,12 +631,12 @@ describe("jardopi-statusline session-entry contracts", () => {
 
   it("reads the latest /fuckit bypass state", () => {
     expect(
-      readFuckit([{ type: "custom", customType: "jardopi.fuckit", data: { bypass: true } }]),
+      readFuckit([{ type: "custom", customType: "sypi.fuckit", data: { bypass: true } }]),
     ).toBe(true);
     expect(
       readFuckit([
-        { type: "custom", customType: "jardopi.fuckit", data: { bypass: true } },
-        { type: "custom", customType: "jardopi.fuckit", data: { bypass: false } },
+        { type: "custom", customType: "sypi.fuckit", data: { bypass: true } },
+        { type: "custom", customType: "sypi.fuckit", data: { bypass: false } },
       ]),
     ).toBe(false);
     expect(readFuckit([])).toBe(false);
@@ -644,7 +644,7 @@ describe("jardopi-statusline session-entry contracts", () => {
 
   it("reads the ultracode on flag", () => {
     expect(
-      readUltracode([{ type: "custom", customType: "jardopi.ultracode", data: { on: true } }]),
+      readUltracode([{ type: "custom", customType: "sypi.ultracode", data: { on: true } }]),
     ).toBe(true);
     expect(readUltracode([])).toBe(false);
   });
@@ -652,14 +652,14 @@ describe("jardopi-statusline session-entry contracts", () => {
   it("reads the active agent name, latest entry wins, absent = undefined", () => {
     expect(
       readActiveAgent([
-        { type: "custom", customType: "jardopi.subagents.active", data: { name: "reviewer" } },
-        { type: "custom", customType: "jardopi.subagents.active", data: { name: "planner" } },
+        { type: "custom", customType: "sypi.subagents.active", data: { name: "reviewer" } },
+        { type: "custom", customType: "sypi.subagents.active", data: { name: "planner" } },
       ]),
     ).toBe("planner");
     expect(readActiveAgent([])).toBeUndefined();
     expect(
       readActiveAgent([
-        { type: "custom", customType: "jardopi.subagents.active", data: { name: "" } },
+        { type: "custom", customType: "sypi.subagents.active", data: { name: "" } },
       ]),
     ).toBeUndefined();
   });
@@ -671,7 +671,7 @@ describe("jardopi-statusline session-entry contracts", () => {
         [
           {
             type: "custom",
-            customType: "jardopi.subagents.usage",
+            customType: "sypi.subagents.usage",
             data: { active: 1, tokensLast10s: 4560, at: 1_000 },
           },
         ],
@@ -683,7 +683,7 @@ describe("jardopi-statusline session-entry contracts", () => {
         [
           {
             type: "custom",
-            customType: "jardopi.subagents.usage",
+            customType: "sypi.subagents.usage",
             data: { active: 0, tokensLast10s: 0, at: 1_000 },
           },
         ],
@@ -696,7 +696,7 @@ describe("jardopi-statusline session-entry contracts", () => {
         [
           {
             type: "custom",
-            customType: "jardopi.subagents.usage",
+            customType: "sypi.subagents.usage",
             data: { active: 1, tokensLast10s: 4560, at: 1_000 },
           },
         ],
@@ -709,7 +709,7 @@ describe("jardopi-statusline session-entry contracts", () => {
         [
           {
             type: "custom",
-            customType: "jardopi.subagents.usage",
+            customType: "sypi.subagents.usage",
             data: { agent: "x", model: "m", input: 1, output: 2 },
           },
         ],
@@ -724,7 +724,7 @@ describe("jardopi-statusline session-entry contracts", () => {
         [
           {
             type: "custom",
-            customType: "jardopi.subagents.usage",
+            customType: "sypi.subagents.usage",
             data: { active: 2, tokensLast10s: 10, at: 1_000 },
           },
         ],
@@ -736,7 +736,7 @@ describe("jardopi-statusline session-entry contracts", () => {
         [
           {
             type: "custom",
-            customType: "jardopi.subagents.usage",
+            customType: "sypi.subagents.usage",
             data: { active: 0, tokensLast10s: 0, at: 1_000 },
           },
         ],
@@ -749,7 +749,7 @@ describe("jardopi-statusline session-entry contracts", () => {
         [
           {
             type: "custom",
-            customType: "jardopi.subagents.usage",
+            customType: "sypi.subagents.usage",
             data: { active: 2, tokensLast10s: 10, at: 1_000 },
           },
         ],
@@ -762,7 +762,7 @@ describe("jardopi-statusline session-entry contracts", () => {
         [
           {
             type: "custom",
-            customType: "jardopi.subagents.usage",
+            customType: "sypi.subagents.usage",
             data: { active: 3, tokensLast10s: 10 },
           },
         ],
@@ -789,7 +789,7 @@ describe("jardopi-statusline session-entry contracts", () => {
 describe("maple theme asset", () => {
   const schemaPath = fileURLToPath(
     new URL(
-      "../../node_modules/@earendil-works/pi-coding-agent/dist/modes/interactive/theme/theme-schema.json",
+      "../../packages/coding-agent/src/modes/interactive/theme/theme-schema.json",
       import.meta.url,
     ),
   );
@@ -849,17 +849,17 @@ describe("startup logo", () => {
   const CODES: Record<string, number> = { text: 31, accent: 32, muted: 33, dim: 34 };
   const paintToken = (color: string, t: string): string => `[${CODES[color] ?? 39}m${t}`;
   const theme = { fg: paintToken } as unknown as Theme;
-  const jardopiPackage: unknown = JSON.parse(
+  const sypiPackage: unknown = JSON.parse(
     readFileSync(fileURLToPath(new URL("../../package.json", import.meta.url)), "utf8"),
   );
-  const jardopiVersion =
-    typeof jardopiPackage === "object" &&
-    jardopiPackage !== null &&
-    typeof (jardopiPackage as { version?: unknown }).version === "string"
-      ? (jardopiPackage as { version: string }).version
+  const sypiVersion =
+    typeof sypiPackage === "object" &&
+    sypiPackage !== null &&
+    typeof (sypiPackage as { version?: unknown }).version === "string"
+      ? (sypiPackage as { version: string }).version
       : "0.0.0";
 
-  it("renders the two-tone JARDOPI wordmark at full width", () => {
+  it("renders the two-tone SYPI wordmark at full width", () => {
     const lines = renderLogo(theme, 80);
     const art = lines.filter((l) => l.includes("█"));
     expect(art).toHaveLength(5);
@@ -868,8 +868,8 @@ describe("startup logo", () => {
     expect(art[0]).toContain(paintToken("accent", ""));
     // subtitle present
     expect(lines.join("\n")).toContain(paintToken("muted", "personal pi coding-agent"));
-    // jardopi's own version alongside the host Pi version
-    expect(lines.join("\n")).toContain(`jardopi v${jardopiVersion}`);
+    // sypi's own version alongside the host Pi version
+    expect(lines.join("\n")).toContain(`sypi v${sypiVersion}`);
     expect(lines.join("\n")).toContain("pi v");
   });
 
@@ -878,7 +878,7 @@ describe("startup logo", () => {
     expect(lines.some((l) => l.includes("█"))).toBe(false);
     expect(lines.join("")).toContain(paintToken("text", "Jardo"));
     expect(lines.join("")).toContain(paintToken("accent", "Pi"));
-    expect(lines.join("")).toContain(`jardopi v${jardopiVersion}`);
+    expect(lines.join("")).toContain(`sypi v${sypiVersion}`);
   });
 
   it("keeps every line within the terminal width on a phone-narrow terminal", () => {
@@ -893,13 +893,13 @@ describe("startup logo", () => {
     const summary = { extensions: 69, skills: 0, profile: "work", model: "Claude Opus 4.8" };
     const narrow = renderLogo(theme, 49, { rows: 40, summary }).join("\n");
     expect(narrow).not.toContain("personal pi coding-agent");
-    expect(narrow).toContain(`jardopi v${jardopiVersion}`);
+    expect(narrow).toContain(`sypi v${sypiVersion}`);
     expect(narrow).toContain(`${paintToken("accent", "69")} ${paintToken("muted", "extensions")}`);
     expect(narrow).toContain(`${paintToken("muted", "profile ")}${paintToken("text", "work")}`);
     expect(narrow).not.toContain(paintToken("muted", "model "));
   });
 
-  it("appends a what's-loaded summary from jardopi's own sources", () => {
+  it("appends a what's-loaded summary from sypi's own sources", () => {
     const lines = renderLogo(theme, 80, {
       summary: { extensions: 66, skills: 12, profile: "maple", model: "claude-opus-4-8" },
     });
@@ -999,7 +999,7 @@ interface World {
 }
 
 function makeWorld(options?: { uiThemeName?: string; setThemeSuccess?: boolean }): World {
-  const home = mkdtempSync(join(tmpdir(), "jardopi-statusline-"));
+  const home = mkdtempSync(join(tmpdir(), "sypi-statusline-"));
   process.env["PI_CODING_AGENT_DIR"] = home;
 
   const handlers = new Map<string, Handler[]>();
@@ -1061,7 +1061,7 @@ function makeWorld(options?: { uiThemeName?: string; setThemeSuccess?: boolean }
       type: "message",
       message: { role: "assistant", usage: { input: 1200, output: 800, cost: { total: 0.42 } } },
     },
-    { type: "custom", customType: "jardopi.goal", data: { goal: { text: "ship v1" } } },
+    { type: "custom", customType: "sypi.goal", data: { goal: { text: "ship v1" } } },
   ];
   world.entries = entries;
 
@@ -1141,7 +1141,7 @@ function activateStatuslineProfile(block: Record<string, unknown>): void {
   writeState({ activeProfile: "nite" });
 }
 
-describe("jardopi-statusline extension wiring", () => {
+describe("sypi-statusline extension wiring", () => {
   beforeEach(() => {
     clearDiffCache();
     clearGitStatusCache();
@@ -1253,7 +1253,7 @@ describe("jardopi-statusline extension wiring", () => {
     // between tools with live subagents → "N agents live" (heartbeat stamped now)
     world.entries.push({
       type: "custom",
-      customType: "jardopi.subagents.usage",
+      customType: "sypi.subagents.usage",
       data: { active: 2, tokensLast10s: 100, at: Date.now() },
     });
     await world.emit("tool_execution_start", {
@@ -1278,7 +1278,7 @@ describe("jardopi-statusline extension wiring", () => {
     expect(world.working.at(-1)).toBeUndefined();
   });
 
-  it("installs the JardoPi wordmark as the startup header", async () => {
+  it("installs the SyPi wordmark as the startup header", async () => {
     const world = makeWorld();
     statusline(world.pi as Parameters<typeof statusline>[0]);
     await world.emit("session_start", { type: "session_start", reason: "startup" });
@@ -1375,7 +1375,7 @@ describe("jardopi-statusline extension wiring", () => {
     // a subagent heartbeat lands between message_update events…
     world.entries.push({
       type: "custom",
-      customType: "jardopi.subagents.usage",
+      customType: "sypi.subagents.usage",
       data: { active: 2, tokensLast10s: 500, at: Date.now() },
     });
     // …and the next tick alone surfaces it (500 tokens / 10s window = +50)
@@ -1434,13 +1434,13 @@ describe("jardopi-statusline extension wiring", () => {
 
   // ── editable maple theme copy ─────────────────────────────────────
 
-  it("session_start seeds a user-editable jardopi/themes/maple.json AND the Pi-native mirror", async () => {
+  it("session_start seeds a user-editable sypi/themes/maple.json AND the Pi-native mirror", async () => {
     const world = makeWorld();
     statusline(world.pi as Parameters<typeof statusline>[0]);
     await world.emit("session_start", { type: "session_start", reason: "startup" });
 
     const asset = readFileSync(fileURLToPath(new URL("./maple.json", import.meta.url)), "utf8");
-    const seeded = join(world.home, "jardopi", "themes", "maple.json");
+    const seeded = join(world.home, "sypi", "themes", "maple.json");
     const installed = join(world.home, "themes", "maple.json");
     expect(readFileSync(seeded, "utf8")).toBe(asset);
     expect(readFileSync(installed, "utf8")).toBe(asset);
@@ -1452,9 +1452,7 @@ describe("jardopi-statusline extension wiring", () => {
     await world.emit("session_start", { type: "session_start", reason: "startup" });
 
     const asset = readFileSync(fileURLToPath(new URL("./maple-256.json", import.meta.url)), "utf8");
-    expect(readFileSync(join(world.home, "jardopi", "themes", "maple-256.json"), "utf8")).toBe(
-      asset,
-    );
+    expect(readFileSync(join(world.home, "sypi", "themes", "maple-256.json"), "utf8")).toBe(asset);
     expect(readFileSync(join(world.home, "themes", "maple-256.json"), "utf8")).toBe(asset);
   });
 
@@ -1484,7 +1482,7 @@ describe("jardopi-statusline extension wiring", () => {
     }
   });
 
-  it("a user edit to jardopi/themes/maple.json survives session_start and propagates to the mirror", async () => {
+  it("a user edit to sypi/themes/maple.json survives session_start and propagates to the mirror", async () => {
     const world = makeWorld();
     const seededPath = seedMapleTheme();
     const edited = `${JSON.stringify({ name: "maple", vars: {}, colors: {} }, null, 2)}\n`;
@@ -1498,7 +1496,7 @@ describe("jardopi-statusline extension wiring", () => {
     expect(readFileSync(installed, "utf8")).toBe(edited); // copy-out tracks the edit
   });
 
-  it("a direct edit to the Pi-native maple.json is overwritten back from jardopi/themes", async () => {
+  it("a direct edit to the Pi-native maple.json is overwritten back from sypi/themes", async () => {
     const world = makeWorld();
     seedMapleTheme();
     statusline(world.pi as Parameters<typeof statusline>[0]);

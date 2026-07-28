@@ -1,5 +1,5 @@
 /**
- * jardopi-plumber/types — the shared vocabulary of the mini query engine.
+ * sypi-plumber/types — the shared vocabulary of the mini query engine.
  *
  * A loaded blob is normalized to a rectangular `Table`: every cell is a scalar
  * (`Cell`), nested objects are flattened to dotted columns, and arrays / deep

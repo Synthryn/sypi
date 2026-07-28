@@ -1,5 +1,5 @@
 /**
- * jardopi-swagger/net — the one place that reaches the network.
+ * sypi-swagger/net — the one place that reaches the network.
  *
  * A deliberately small, SSRF-hardened fetcher for OpenAPI/Swagger documents:
  * http(s) only (no `file:`, `ftp:`, data: …), a hard byte cap on the download,

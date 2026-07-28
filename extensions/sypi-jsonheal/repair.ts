@@ -1,5 +1,5 @@
 /**
- * jardopi-jsonheal/repair — tolerant recursive-descent JSON reader (see
+ * sypi-jsonheal/repair — tolerant recursive-descent JSON reader (see
  * index.ts for why this exists).
  *
  * Closes truncated structures, tolerates trailing commas/quotes/unquoted

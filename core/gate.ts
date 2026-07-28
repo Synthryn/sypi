@@ -1,5 +1,5 @@
 /**
- * jardopi-core/gate — discover a repo's REAL verification gate (package.json
+ * sypi-core/gate — discover a repo's REAL verification gate (package.json
  * scripts, Makefile/justfile target, or pre-commit config; nothing hardcoded)
  * and normalize a gate run's output into fingerprinted findings.
  */

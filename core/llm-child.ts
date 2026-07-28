@@ -1,5 +1,5 @@
 /**
- * jardopi-core/llm-child — a headless one-shot LLM query on the cheapest
+ * sypi-core/llm-child — a headless one-shot LLM query on the cheapest
  * currently-authed provider, spawning a `pi --mode json` child (its own OAuth
  * extensions inject first-party identity headers automatically).
  */
@@ -154,7 +154,7 @@ let structuredOutputSupport: boolean | undefined;
 function hostSupportsStructuredOutput(): boolean {
   if (structuredOutputSupport === undefined) {
     try {
-      const command = process.env["JARDOPI_LLM_CMD"] ?? "pi";
+      const command = process.env["SYPI_LLM_CMD"] ?? "pi";
       const help = execFileSync(command, ["--help"], {
         encoding: "utf8",
         timeout: 5_000,
@@ -201,7 +201,7 @@ function spawnPiChild(
   system: string | undefined,
   schema?: TSchema,
 ): LlmChildHandle {
-  const command = process.env["JARDOPI_LLM_CMD"] ?? "pi";
+  const command = process.env["SYPI_LLM_CMD"] ?? "pi";
   const structured = schema !== undefined ? [STRUCTURED_OUTPUT_FLAG, JSON.stringify(schema)] : [];
   const child = spawn(command, [...JSON_MODE_ARGS, "--model", model, ...structured], {
     stdio: ["pipe", "pipe", "ignore"],

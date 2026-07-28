@@ -1,24 +1,24 @@
 /**
- * jardopi-editor — a boxed prompt input.
+ * sypi-editor — a boxed prompt input.
  *
  * Subclasses Pi's `CustomEditor` via `ctx.ui.setEditorComponent`. Both are
  * feature-detected at `session_start` (a named import of a missing export
  * resolves to `undefined` under jiti, silently); absent either, notify once
  * and no-op.
  */
-import * as PiHost from "@earendil-works/pi-coding-agent";
+import * as PiHost from "@synthryn/sypi-coding-agent";
 import type {
   CustomEditor,
   ExtensionAPI,
   ExtensionContext,
   Theme,
-} from "@earendil-works/pi-coding-agent";
-import type { EditorTheme, TUI } from "@earendil-works/pi-tui";
+} from "@synthryn/sypi-coding-agent";
+import type { EditorTheme, TUI } from "@synthryn/sypi-tui";
 import { isStaleContextError } from "../../core/index.ts";
 import { type BoxedEditorFactory, makeBoxedEditorClass, PROMPT, resolvePalette } from "./editor.ts";
 
 export const DIAGNOSTIC =
-  "jardopi-editor: this Pi build lacks setEditorComponent/CustomEditor — boxed input disabled.";
+  "sypi-editor: this Pi build lacks setEditorComponent/CustomEditor — boxed input disabled.";
 
 export interface EditorUi {
   setEditorComponent?: (factory: BoxedEditorFactory | undefined) => void;

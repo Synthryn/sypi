@@ -1,5 +1,5 @@
 /**
- * jardopi-atlassian/api: config + token store, MCP client, and the
+ * sypi-atlassian/api: config + token store, MCP client, and the
  * Jira/Confluence operations behind the `atlassian` tool.
  *
  * Ops call Atlassian's hosted MCP server over MCP's streamable-http
@@ -9,7 +9,7 @@
  * flow (self-registered 3LO app); routing is by token provenance: a stored
  * DCR `clientId` means MCP, its absence means legacy REST.
  *
- * All state lives under `~/.pi/agent/jardopi/atlassian/`. Every network call
+ * All state lives under `~/.pi/agent/sypi/atlassian/`. Every network call
  * goes through an injected `fetch`, so tests run fully offline.
  */
 import { chmodSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
@@ -19,7 +19,7 @@ import { refreshAuthCodeTokens } from "../../core/oauth-code.ts";
 import { CredentialStoreUnavailableError, type CredentialStore } from "../../core/credentials.ts";
 
 /** Keyring coordinates for the migrated legacy3lo client secret. */
-const CREDENTIAL_SERVICE = "jardopi-atlassian";
+const CREDENTIAL_SERVICE = "sypi-atlassian";
 const LEGACY_SECRET_ACCOUNT = "legacy3lo-client-secret";
 
 export const ATLASSIAN_AUTH_URL = "https://auth.atlassian.com/authorize";
@@ -136,7 +136,7 @@ function stringArray(value: unknown): string[] | undefined {
 }
 
 // ---------------------------------------------------------------------------
-// Config (OAuth app registration) + stored tokens: jardopi state, never a repo
+// Config (OAuth app registration) + stored tokens: sypi state, never a repo
 // ---------------------------------------------------------------------------
 
 export interface AtlassianConfig {
@@ -652,7 +652,7 @@ async function mcpInitialize(deps: HttpDeps, session: McpSession, access: string
     params: {
       protocolVersion: MCP_PROTOCOL_VERSION,
       capabilities: {},
-      clientInfo: { name: "jardopi-atlassian", version: "0.1.0" },
+      clientInfo: { name: "sypi-atlassian", version: "0.1.0" },
     },
   });
   await mcpRpc(deps, session, access, { jsonrpc: "2.0", method: "notifications/initialized" });

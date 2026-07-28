@@ -1,11 +1,11 @@
 /**
- * jardopi-core/tui/form — the Convention-B linear flow: a declarative
+ * sypi-core/tui/form — the Convention-B linear flow: a declarative
  * sequence of `input`/`pick`/`confirm` steps. Escape anywhere aborts the
  * entire flow; `height: "centered"` floats it in a framed card.
  */
-import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import type { Component, SelectItem, SelectListTheme } from "@earendil-works/pi-tui";
-import { Input } from "@earendil-works/pi-tui";
+import type { ExtensionContext } from "@synthryn/sypi-coding-agent";
+import type { Component, SelectItem, SelectListTheme } from "@synthryn/sypi-tui";
+import { Input } from "@synthryn/sypi-tui";
 import { mountBoard, pickValue, type BoardHeight, type BoardHost } from "./board.ts";
 
 /**

@@ -1,5 +1,5 @@
 /**
- * jardopi-playbook/config: read the extension's opt-in toggle off the
+ * sypi-playbook/config: read the extension's opt-in toggle off the
  * active profile, under a `playbook` key.
  *
  * Core's `Profile` type doesn't declare `playbook`, so it's read

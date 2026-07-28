@@ -1,5 +1,5 @@
 /**
- * jardopi-mysql tests.
+ * sypi-mysql tests.
  *
  * The gate suite is the point of this file. Each case below corresponds to a
  * real parser behaviour confirmed empirically against node-sql-parser 5.4.0
@@ -43,8 +43,8 @@ import {
   parseExplainTree,
   renderCostTree,
 } from "./explain.ts";
-import type { SelectListTheme } from "@earendil-works/pi-tui";
-import jardopiMysql, {
+import type { SelectListTheme } from "@synthryn/sypi-tui";
+import sypiMysql, {
   ADD,
   BACK,
   type ConnAction,
@@ -896,7 +896,7 @@ describe("config", () => {
 
   beforeEach(() => {
     prev = process.env["PI_CODING_AGENT_DIR"];
-    home = mkdtempSync(join(tmpdir(), "jardopi-mysql-"));
+    home = mkdtempSync(join(tmpdir(), "sypi-mysql-"));
     process.env["PI_CODING_AGENT_DIR"] = home;
   });
   afterEach(() => {
@@ -910,8 +910,8 @@ describe("config", () => {
   });
 
   it("throws on malformed JSON rather than degrading to permissive", () => {
-    mkdirSync(join(home, "jardopi"), { recursive: true });
-    writeFileSync(join(home, "jardopi", "mysql.json"), "{not json");
+    mkdirSync(join(home, "sypi"), { recursive: true });
+    writeFileSync(join(home, "sypi", "mysql.json"), "{not json");
     expect(() => readConfig()).toThrow(/not valid JSON/);
   });
 
@@ -979,21 +979,21 @@ function dbRunner(databases: readonly string[], ran: string[]): Runner {
 
 /** Write a config into the harness's temp PI_CODING_AGENT_DIR. */
 function seedConfig(config: Config): void {
-  const dir = join(process.env["PI_CODING_AGENT_DIR"] ?? "", "jardopi");
+  const dir = join(process.env["PI_CODING_AGENT_DIR"] ?? "", "sypi");
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, "mysql.json"), JSON.stringify(config));
 }
 
 /** Path of the config the harness is currently pointed at. */
 function seededPath(): string {
-  return join(process.env["PI_CODING_AGENT_DIR"] ?? "", "jardopi", "mysql.json");
+  return join(process.env["PI_CODING_AGENT_DIR"] ?? "", "sypi", "mysql.json");
 }
 
 /** Seed a `personal` profile carrying the given `mysql` block into the harness's
  * temp PI_CODING_AGENT_DIR. The block is written verbatim so a test can
  * feed a malformed value to exercise the fail-closed path. */
 function seedProfile(mysql: unknown): void {
-  const dir = join(process.env["PI_CODING_AGENT_DIR"] ?? "", "jardopi", "profiles");
+  const dir = join(process.env["PI_CODING_AGENT_DIR"] ?? "", "sypi", "profiles");
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, "personal.json"), JSON.stringify({ mysql }));
 }
@@ -1019,9 +1019,7 @@ function setup(
       return Promise.resolve(emptyResult);
     });
   if (options.config !== undefined) seedConfig(options.config);
-  h.load((pi) =>
-    jardopiMysql(pi, { store: options.store ?? fakeStore(), runner, now: options.now }),
-  );
+  h.load((pi) => sypiMysql(pi, { store: options.store ?? fakeStore(), runner, now: options.now }));
   return Object.assign(h, { ran });
 }
 

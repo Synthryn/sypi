@@ -7,7 +7,7 @@
 import { createHash } from "node:crypto";
 
 /** The customType under which each seen signature is persisted to the session. */
-export const BASELINE_ENTRY = "jardopi.verify.baseline";
+export const BASELINE_ENTRY = "sypi.verify.baseline";
 
 // Built from the ESC code point so no control char appears literally (no-control-regex).
 const ANSI = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, "g");

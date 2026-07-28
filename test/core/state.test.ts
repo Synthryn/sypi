@@ -20,7 +20,7 @@ const RECORD_SCHEMA = Type.Record(Type.String(), Type.Number());
 
 let home: string;
 beforeEach(() => {
-  home = mkdtempSync(join(tmpdir(), "jardopi-state-"));
+  home = mkdtempSync(join(tmpdir(), "sypi-state-"));
   resetStateCache();
 });
 afterEach(() => {

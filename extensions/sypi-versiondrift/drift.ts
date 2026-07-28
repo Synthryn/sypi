@@ -7,7 +7,7 @@
  */
 import { join } from "node:path";
 import { Type, type Static } from "typebox";
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent";
 import { readJsonState, stateDir, writeJsonState } from "../../core/index.ts";
 import { type HostProbe, probeHost, readPiVersion } from "./probe.ts";
 
@@ -22,7 +22,7 @@ const DRIFT_STATE_SCHEMA = Type.Object({
 });
 export type DriftState = Static<typeof DRIFT_STATE_SCHEMA>;
 
-/** Per-machine cache path: `~/.pi/agent/jardopi/versiondrift/state.json`. */
+/** Per-machine cache path: `~/.pi/agent/sypi/versiondrift/state.json`. */
 export function driftStatePath(): string {
   return join(stateDir("versiondrift"), "state.json");
 }

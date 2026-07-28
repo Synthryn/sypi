@@ -157,7 +157,7 @@ describe("green-lie tripwire", () => {
 
     expect(h.sentMessages).toHaveLength(1);
     const message = h.sentMessages[0];
-    expect(message?.customType).toBe("jardopi.verify.tripwire");
+    expect(message?.customType).toBe("sypi.verify.tripwire");
     expect((message?.options as { triggerTurn?: boolean } | undefined)?.triggerTurn).toBe(true);
     expect(String(message?.content)).toContain("vitest run");
   });
@@ -186,7 +186,7 @@ describe("verification receipt", () => {
 
     expect(h.sentMessages).toHaveLength(1);
     const message = h.sentMessages[0];
-    expect(message?.customType).toBe("jardopi.verify.receipt");
+    expect(message?.customType).toBe("sypi.verify.receipt");
     const body = String(message?.content);
     expect(body).toContain("npm run check");
     expect(body).toContain("(exit 0)");
@@ -205,7 +205,7 @@ describe("verification receipt", () => {
 
     expect(h.sentMessages).toHaveLength(1);
     const message = h.sentMessages[0];
-    expect(message?.customType).toBe("jardopi.verify.receipt");
+    expect(message?.customType).toBe("sypi.verify.receipt");
     expect(String(message?.content)).toContain("src/a.ts");
   });
 });
@@ -295,7 +295,7 @@ describe("suggestFormatter (pure)", () => {
 
 describe("verification receipt: formatter suggestion", () => {
   it("appends the suggestion when a formatter is detected and never ran", async () => {
-    const cwd = mkdtempSync(join(tmpdir(), "jardopi-verify-fmt-"));
+    const cwd = mkdtempSync(join(tmpdir(), "sypi-verify-fmt-"));
     const h = await load(
       {
         readConfig: () => cfg(),
@@ -307,7 +307,7 @@ describe("verification receipt: formatter suggestion", () => {
     await editResult(h, "src/a.ts");
     await turnEnd(h, "Done.");
 
-    const receipt = h.sentMessages.find((m) => m.customType === "jardopi.verify.receipt");
+    const receipt = h.sentMessages.find((m) => m.customType === "sypi.verify.receipt");
     expect(receipt).toBeDefined();
     expect(String(receipt?.content)).toContain(
       "verify: files changed without running the formatter - run `npm run format`",
@@ -315,7 +315,7 @@ describe("verification receipt: formatter suggestion", () => {
   });
 
   it("stays quiet when the repo has no detected formatter", async () => {
-    const cwd = mkdtempSync(join(tmpdir(), "jardopi-verify-fmt-"));
+    const cwd = mkdtempSync(join(tmpdir(), "sypi-verify-fmt-"));
     const h = await load(
       {
         readConfig: () => cfg(),
@@ -327,7 +327,7 @@ describe("verification receipt: formatter suggestion", () => {
     await editResult(h, "src/a.ts");
     await turnEnd(h, "Done.");
 
-    const receipt = h.sentMessages.find((m) => m.customType === "jardopi.verify.receipt");
+    const receipt = h.sentMessages.find((m) => m.customType === "sypi.verify.receipt");
     expect(receipt).toBeDefined();
     expect(String(receipt?.content)).not.toContain("running the formatter");
   });
@@ -341,13 +341,13 @@ describe("verification receipt: formatter suggestion", () => {
     await editResult(h, "src/a.ts");
     await turnEnd(h, "Done.");
 
-    const receipt = h.sentMessages.find((m) => m.customType === "jardopi.verify.receipt");
+    const receipt = h.sentMessages.find((m) => m.customType === "sypi.verify.receipt");
     expect(receipt).toBeDefined();
     expect(String(receipt?.content)).not.toContain("running the formatter");
   });
 
   it("stays quiet when the formatter already ran via bash this session", async () => {
-    const cwd = mkdtempSync(join(tmpdir(), "jardopi-verify-fmt-"));
+    const cwd = mkdtempSync(join(tmpdir(), "sypi-verify-fmt-"));
     const h = await load(
       {
         readConfig: () => cfg(),
@@ -360,13 +360,13 @@ describe("verification receipt: formatter suggestion", () => {
     await bashResult(h, "npm run format", 0);
     await turnEnd(h, "Done.");
 
-    const receipt = h.sentMessages.find((m) => m.customType === "jardopi.verify.receipt");
+    const receipt = h.sentMessages.find((m) => m.customType === "sypi.verify.receipt");
     expect(receipt).toBeDefined();
     expect(String(receipt?.content)).not.toContain("running the formatter");
   });
 
-  it("reads the real jardopi-survey artifact through the default provider", async () => {
-    const cwd = mkdtempSync(join(tmpdir(), "jardopi-verify-survey-"));
+  it("reads the real sypi-survey artifact through the default provider", async () => {
+    const cwd = mkdtempSync(join(tmpdir(), "sypi-verify-survey-"));
     const h = await load(
       { readConfig: () => cfg(), discover: () => NO_GATE, surveyToolchain: readSurveyToolchain },
       { cwd },
@@ -398,7 +398,7 @@ describe("verification receipt: formatter suggestion", () => {
     await editResult(h, "src/a.ts");
     await turnEnd(h, "Done.");
 
-    const receipt = h.sentMessages.find((m) => m.customType === "jardopi.verify.receipt");
+    const receipt = h.sentMessages.find((m) => m.customType === "sypi.verify.receipt");
     expect(receipt).toBeDefined();
     expect(String(receipt?.content)).toContain(
       "verify: files changed without running the formatter - run `npm run format`",
@@ -406,7 +406,7 @@ describe("verification receipt: formatter suggestion", () => {
   });
 
   it("default provider stays quiet when no survey.json was ever written", async () => {
-    const cwd = mkdtempSync(join(tmpdir(), "jardopi-verify-survey-"));
+    const cwd = mkdtempSync(join(tmpdir(), "sypi-verify-survey-"));
     const h = await load(
       { readConfig: () => cfg(), discover: () => NO_GATE, surveyToolchain: readSurveyToolchain },
       { cwd },
@@ -415,7 +415,7 @@ describe("verification receipt: formatter suggestion", () => {
     await editResult(h, "src/a.ts");
     await turnEnd(h, "Done.");
 
-    const receipt = h.sentMessages.find((m) => m.customType === "jardopi.verify.receipt");
+    const receipt = h.sentMessages.find((m) => m.customType === "sypi.verify.receipt");
     expect(receipt).toBeDefined();
     expect(String(receipt?.content)).not.toContain("running the formatter");
   });
@@ -449,7 +449,7 @@ describe("outcome-grounded done-gate", () => {
     expect(runner.calls()).toBe(1);
     expect(h.sentMessages).toHaveLength(1);
     const message = h.sentMessages[0];
-    expect(message?.customType).toBe("jardopi.verify.donegate");
+    expect(message?.customType).toBe("sypi.verify.donegate");
     expect((message?.options as { triggerTurn?: boolean } | undefined)?.triggerTurn).toBe(true);
   });
 
@@ -465,7 +465,7 @@ describe("outcome-grounded done-gate", () => {
 
     expect(runner.calls()).toBe(1);
     expect(h.sentMessages).toHaveLength(1);
-    expect(h.sentMessages[0]?.customType).toBe("jardopi.verify.receipt");
+    expect(h.sentMessages[0]?.customType).toBe("sypi.verify.receipt");
   });
 });
 
@@ -667,7 +667,7 @@ describe("test-on-nonzero", () => {
 
     expect(runner.calls()).toBe(1);
     expect(h.sentMessages).toHaveLength(1);
-    expect(h.sentMessages[0]?.customType).toBe("jardopi.verify.test");
+    expect(h.sentMessages[0]?.customType).toBe("sypi.verify.test");
   });
 
   it("never fires mid-work when testOnNonzeroMode is done-claim (gate runs only via the done-gate)", async () => {
@@ -686,7 +686,7 @@ describe("test-on-nonzero", () => {
     await turnEnd(h, "Done, all green."); // the done-gate still fires on the claim
     expect(runner.calls()).toBe(1);
     expect(h.sentMessages).toHaveLength(1);
-    expect(h.sentMessages[0]?.customType).toBe("jardopi.verify.donegate");
+    expect(h.sentMessages[0]?.customType).toBe("sypi.verify.donegate");
   });
 });
 
@@ -704,15 +704,15 @@ describe("tooling-absent (exit 127)", () => {
     await turnEnd(h, "Done, all green.");
 
     const types = h.sentMessages.map((m) => m.customType);
-    expect(types).not.toContain("jardopi.verify.donegate");
-    expect(types).toContain("jardopi.verify.tooling");
-    const note = h.sentMessages.find((m) => m.customType === "jardopi.verify.tooling");
+    expect(types).not.toContain("sypi.verify.donegate");
+    expect(types).toContain("sypi.verify.tooling");
+    const note = h.sentMessages.find((m) => m.customType === "sypi.verify.tooling");
     expect(String(note?.content)).toContain("npm test"); // names the missing tool
     expect(String(note?.content)).toContain("127");
     // Soft note; never a forced corrective turn.
     expect((note?.options as { triggerTurn?: boolean } | undefined)?.triggerTurn).toBeUndefined();
     // The claim still gets its receipt (real changes); tooling-absent is not a block.
-    expect(types).toContain("jardopi.verify.receipt");
+    expect(types).toContain("sypi.verify.receipt");
   });
 
   it("reports tooling-absent instead of a failed gate mid-work", async () => {
@@ -727,7 +727,7 @@ describe("tooling-absent (exit 127)", () => {
 
     expect(h.sentMessages).toHaveLength(1);
     const message = h.sentMessages[0];
-    expect(message?.customType).toBe("jardopi.verify.tooling");
+    expect(message?.customType).toBe("sypi.verify.tooling");
     expect(
       (message?.options as { triggerTurn?: boolean } | undefined)?.triggerTurn,
     ).toBeUndefined();
@@ -746,8 +746,8 @@ describe("tooling-absent (exit 127)", () => {
 
     expect(runner.calls()).toBe(2);
     const types = h.sentMessages.map((m) => m.customType);
-    expect(types).not.toContain("jardopi.verify.tripwire");
-    expect(types).not.toContain("jardopi.verify.donegate");
+    expect(types).not.toContain("sypi.verify.tripwire");
+    expect(types).not.toContain("sypi.verify.donegate");
   });
 });
 
@@ -793,7 +793,7 @@ describe("multi-repo rooting (T-380)", () => {
     expect(runner.calls.some((c) => c.cwd.endsWith("repoB"))).toBe(true);
     // Blocked on repoB, and the brief names which repo failed.
     const msg = h.sentMessages[0];
-    expect(msg?.customType).toBe("jardopi.verify.donegate");
+    expect(msg?.customType).toBe("sypi.verify.donegate");
     expect((msg?.options as { triggerTurn?: boolean } | undefined)?.triggerTurn).toBe(true);
     expect(String(msg?.content)).toContain("repoB");
   });
@@ -811,7 +811,7 @@ describe("multi-repo rooting (T-380)", () => {
     await turnEnd(h, "Done, all green.");
 
     expect(runner.calls).toHaveLength(2);
-    const receipt = h.sentMessages.find((m) => m.customType === "jardopi.verify.receipt");
+    const receipt = h.sentMessages.find((m) => m.customType === "sypi.verify.receipt");
     expect(receipt).toBeDefined();
     const body = String(receipt?.content);
     expect(body).toContain("repoA: npm test");
@@ -832,7 +832,7 @@ describe("multi-repo rooting (T-380)", () => {
     await turnEnd(h, "made some changes"); // no claim → test-on-nonzero path
 
     expect(runner.calls).toHaveLength(2);
-    const msg = h.sentMessages.find((m) => m.customType === "jardopi.verify.test");
+    const msg = h.sentMessages.find((m) => m.customType === "sypi.verify.test");
     expect(msg).toBeDefined();
     expect(String(msg?.content)).toContain("repoB");
   });
@@ -852,7 +852,7 @@ describe("multi-repo rooting (T-380)", () => {
     // Both files fall back to the one cwd root → the gate runs exactly once.
     expect(runner.calls).toHaveLength(1);
     expect(runner.calls[0]?.cwd).toBe(h.cwd);
-    const receipt = h.sentMessages.find((m) => m.customType === "jardopi.verify.receipt");
+    const receipt = h.sentMessages.find((m) => m.customType === "sypi.verify.receipt");
     expect(String(receipt?.content)).toContain("ok npm test"); // unprefixed in single-repo
   });
 });
@@ -908,12 +908,12 @@ describe("incident brief on red", () => {
     await turnEnd(h, "Done, all green.");
 
     expect(h.sentMessages).toHaveLength(1);
-    expect(h.sentMessages[0]?.customType).toBe("jardopi.verify.receipt");
+    expect(h.sentMessages[0]?.customType).toBe("sypi.verify.receipt");
     expect(String(h.sentMessages[0]?.content)).not.toContain("incident brief");
   });
 
   it("summarizes with `git diff --stat` and never dumps the raw diff (real git)", async () => {
-    const repo = mkdtempSync(join(tmpdir(), "jardopi-verify-git-"));
+    const repo = mkdtempSync(join(tmpdir(), "sypi-verify-git-"));
     const git = (...args: string[]): void => {
       execFileSync("git", ["-C", repo, ...args], { stdio: "pipe" });
     };
@@ -1028,7 +1028,7 @@ describe("citation-validity", () => {
 
     expect(h.sentMessages).toHaveLength(1);
     const message = h.sentMessages[0];
-    expect(message?.customType).toBe("jardopi.verify.citation");
+    expect(message?.customType).toBe("sypi.verify.citation");
     expect(String(message?.content)).toContain("src/a.ts:99");
     expect(String(message?.content)).toContain("out of range");
     // Soft nudge: display-only, never a forced turn.
@@ -1047,7 +1047,7 @@ describe("citation-validity", () => {
     await turnEnd(h, "The old code was in gone.ts:5.");
 
     expect(h.sentMessages).toHaveLength(1);
-    expect(h.sentMessages[0]?.customType).toBe("jardopi.verify.citation");
+    expect(h.sentMessages[0]?.customType).toBe("sypi.verify.citation");
     expect(String(h.sentMessages[0]?.content)).toContain("file not found");
   });
 
@@ -1488,18 +1488,16 @@ describe("broken-harness exclusion (T-385)", () => {
     await turnEnd(h, "Done, all green."); // claim → done-gate
 
     const types = h.sentMessages.map((m) => m.customType);
-    expect(types).not.toContain("jardopi.verify.donegate"); // not treated as red
-    expect(types).toContain("jardopi.verify.harness");
-    const note = h.sentMessages.find((m) => m.customType === "jardopi.verify.harness");
+    expect(types).not.toContain("sypi.verify.donegate"); // not treated as red
+    expect(types).toContain("sypi.verify.harness");
+    const note = h.sentMessages.find((m) => m.customType === "sypi.verify.harness");
     expect(String(note?.content)).toContain("npm test");
     expect(String(note?.content)).toContain("broken harness");
-    expect(types).toContain("jardopi.verify.receipt"); // real change still receipts
+    expect(types).toContain("sypi.verify.receipt"); // real change still receipts
 
     await editResult(h, "src/b.ts");
     await turnEnd(h, "Done again.");
-    const noteCount = h.sentMessages.filter(
-      (m) => m.customType === "jardopi.verify.harness",
-    ).length;
+    const noteCount = h.sentMessages.filter((m) => m.customType === "sypi.verify.harness").length;
     expect(noteCount).toBe(1); // reported once, not re-nagged
   });
 
@@ -1514,7 +1512,7 @@ describe("broken-harness exclusion (T-385)", () => {
     });
     await editResult(h, "src/a.ts");
     await turnEnd(h, "Done, all green.");
-    expect(h.sentMessages[0]?.customType).toBe("jardopi.verify.donegate");
+    expect(h.sentMessages[0]?.customType).toBe("sypi.verify.donegate");
   });
 });
 
@@ -1620,14 +1618,14 @@ describe("tripwire suppression (T-388)", () => {
     await editResult(h, "src/a.ts"); // then an edit
     await bashResult(h, "yarn lint", 0); // agent re-ran lint green after the edit
     await turnEnd(h, "All good, done.");
-    expect(h.sentMessages.map((m) => m.customType)).not.toContain("jardopi.verify.tripwire");
+    expect(h.sentMessages.map((m) => m.customType)).not.toContain("sypi.verify.tripwire");
   });
 
   it("still fires when the agent claims done on a still-red command", async () => {
     const h = await load({ readConfig: () => cfg({ receipt: false }), discover: () => NO_GATE });
     await bashResult(h, "yarn lint", 1);
     await turnEnd(h, "All good, done.");
-    expect(h.sentMessages.map((m) => m.customType)).toContain("jardopi.verify.tripwire");
+    expect(h.sentMessages.map((m) => m.customType)).toContain("sypi.verify.tripwire");
   });
 });
 

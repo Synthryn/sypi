@@ -1,5 +1,5 @@
 /**
- * jardopi-memory/board — the `/memory` board.
+ * sypi-memory/board — the `/memory` board.
  *
  * `/memory` and `/memory <query>` render a `SelectList`-backed board: rows are
  * the recent (or search-ranked) notes, Enter resolves "view" for the hovered
@@ -11,8 +11,8 @@ import type {
   SelectItem,
   SelectListLayoutOptions,
   SelectListTheme,
-} from "@earendil-works/pi-tui";
-import { SelectList } from "@earendil-works/pi-tui";
+} from "@synthryn/sypi-tui";
+import { SelectList } from "@synthryn/sypi-tui";
 import { clampLines } from "../../core/index.ts";
 import type { MemoryRecord } from "./store.ts";
 

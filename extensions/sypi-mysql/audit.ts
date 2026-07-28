@@ -1,5 +1,5 @@
 /**
- * jardopi-mysql/audit — append-only record of every query the agent attempted,
+ * sypi-mysql/audit — append-only record of every query the agent attempted,
  * including refusals. Never logs passwords or result rows.
  */
 import { appendFileSync } from "node:fs";

@@ -1,4 +1,4 @@
-# jardopi-fff
+# sypi-fff
 
 Native fast file find: one tool `fff` that turns a loose fuzzy filename `query` (e.g. `usrctl`) into ranked repo-relative paths, best match first. It walks the filesystem itself — no external binaries, no MCP — over `ctx.cwd` (or an optional `root`), skipping heavy/irrelevant directories by default: `.git`, `node_modules`, build output
 (`dist`, `build`, `target`, `.build`, `DerivedData`), vendored deps (`Pods`, `vendor`,

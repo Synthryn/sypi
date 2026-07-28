@@ -1,5 +1,5 @@
 /**
- * jardopi-compaction — per-model threshold rule engine (first-match by type:
+ * sypi-compaction — per-model threshold rule engine (first-match by type:
  * exact modelId → regex → version-bounds).
  * The whole file is validated at once; any parse/shape error falls back to
  * {@link EMPTY_RULES} so a bad config never disables the default threshold.

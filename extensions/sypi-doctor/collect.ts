@@ -1,5 +1,5 @@
 /**
- * jardopi-doctor/collect — the impure seams `/doctor` reads the real world
+ * sypi-doctor/collect — the impure seams `/doctor` reads the real world
  * through, kept out of `probes.ts` so the aggregation stays pure and testable.
  * All three filesystem probes are strictly read-only and bounded: an executable
  * lookup across PATH (no subprocess), a single-file parse check, and a scratch
@@ -10,7 +10,7 @@ import { basename, delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   activeProfile,
-  jardopiHome,
+  sypiHome,
   listProfiles,
   listRulesets,
   profilePath,
@@ -159,13 +159,13 @@ export function readProfileRaw(name: string): Record<string, unknown> | undefine
 }
 
 /**
- * Theme names on disk (`jardopi/themes/<name>.json`). Undefined when the dir is
+ * Theme names on disk (`sypi/themes/<name>.json`). Undefined when the dir is
  * absent/unreadable so the config probe skips the theme dangling-ref check
  * rather than false-positive. Never creates the dir (read-only).
  */
 export function listThemes(): readonly string[] | undefined {
   try {
-    return readdirSync(join(jardopiHome(), "themes"))
+    return readdirSync(join(sypiHome(), "themes"))
       .filter((f) => f.endsWith(".json"))
       .map((f) => f.slice(0, -".json".length));
   } catch {
@@ -174,7 +174,7 @@ export function listThemes(): readonly string[] | undefined {
 }
 
 /**
- * Installed jardopi extension folder names — the name space the extensions
+ * Installed sypi extension folder names — the name space the extensions
  * gate validates against. Resolved from this package's own `extensions/` dir.
  * Undefined when unreadable.
  */
@@ -199,7 +199,7 @@ const EMPTY_CODEGRAPH_SNAPSHOT: CodegraphSnapshot = {
 
 /**
  * Read the persisted codegraph index snapshot directly off disk, at the same
- * path jardopi-codegraph itself uses (never imports that extension, only the
+ * path sypi-codegraph itself uses (never imports that extension, only the
  * shared `core/paths` convention). Any read/shape failure yields "not present".
  */
 export function readCodegraphSnapshot(cwd: string): CodegraphSnapshot {

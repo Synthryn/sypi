@@ -1,7 +1,7 @@
 /**
- * jardopi-skills — Pi-NATIVE skills, pinned to the two jardopi roots.
+ * sypi-skills — Pi-NATIVE skills, pinned to the two sypi roots.
  *
- * Points Pi's own skills machinery at the jardopi roots instead of running a
+ * Points Pi's own skills machinery at the sypi roots instead of running a
  * parallel loader: `resources_discover` hands Pi the SKILL.md paths of every
  * enabled skill under the user root and the (trust-gated) project override;
  * Pi's native `loadSkills`/`formatSkillsForPrompt`/`/skill:<name>` do the rest.
@@ -18,13 +18,13 @@
  * `.agents/skills/` and `.pi/skills/` in trusted projects regardless of global
  * settings, so a cloned repo could otherwise inject a SKILL.md into the
  * prompt. Three hooks close that off: (1) `before_agent_start` rebuilds
- * `<available_skills>` from enabled jardopi-root skills only; (2) the `input`
- * hook expands `/skill:<name>` itself from the verified jardopi file (before
+ * `<available_skills>` from enabled sypi-root skills only; (2) the `input`
+ * hook expands `/skill:<name>` itself from the verified sypi file (before
  * Pi's own lookup, which a same-named repo skill would otherwise shadow) and
  * declines every other `/skill:`; (3) since Pi's `steer()`/`followUp()` expand
  * skill commands without emitting `input`, a `context` hook (fires before
  * every LLM call) strips any expanded skill block whose location falls
- * outside the jardopi roots.
+ * outside the sypi roots.
  */
 import { existsSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -35,22 +35,22 @@ import {
   loadSkillsFromDir,
   SettingsManager,
   stripFrontmatter,
-} from "@earendil-works/pi-coding-agent";
-import type { ExtensionAPI, ExtensionCommandContext, Skill } from "@earendil-works/pi-coding-agent";
+} from "@synthryn/sypi-coding-agent";
+import type { ExtensionAPI, ExtensionCommandContext, Skill } from "@synthryn/sypi-coding-agent";
 import type {
   Component,
   SelectItem,
   SelectListLayoutOptions,
   SelectListTheme,
-} from "@earendil-works/pi-tui";
-import { SelectList } from "@earendil-works/pi-tui";
+} from "@synthryn/sypi-tui";
+import { SelectList } from "@synthryn/sypi-tui";
 import type { Profile, ToggleGate } from "../../core/index.ts";
 import {
   activeProfile,
   agentDir,
   clampLines,
   gateAllows,
-  jardopiHome,
+  sypiHome,
   mountBoard,
   pickValue,
   projectOverrideDir,
@@ -74,14 +74,14 @@ import {
   searchGitHub,
 } from "./install.ts";
 
-interface JardopiSkill {
+interface SypiSkill {
   skill: Skill;
   source: "user" | "project";
 }
 
-/** LEGACY per-skill disable list, persisted in jardopi global state (L3). */
+/** LEGACY per-skill disable list, persisted in sypi global state (L3). */
 function togglePath(): string {
-  return join(jardopiHome(), "skills.json");
+  return join(sypiHome(), "skills.json");
 }
 
 function readDisabled(): Set<string> {
@@ -100,7 +100,7 @@ function readDisabled(): Set<string> {
 }
 
 function writeDisabled(disabled: Set<string>): void {
-  stateDir("."); // ensure jardopi home exists
+  stateDir("."); // ensure sypi home exists
   writeFileSync(
     togglePath(),
     `${JSON.stringify({ disabled: [...disabled].toSorted() }, null, 2)}\n`,
@@ -144,13 +144,13 @@ function skillsGloballyOn(cwd: string): boolean {
   return SettingsManager.create(cwd, agentDir()).getGlobalSettings().enableSkillCommands ?? true;
 }
 
-/** The only two skill roots jardopi surfaces, project override first (wins on
+/** The only two skill roots sypi surfaces, project override first (wins on
  * collision); the project root is trust-gated and skipped when untrusted. */
-function jardopiRoots(
+function sypiRoots(
   cwd: string,
   projectTrusted: boolean,
-): Array<{ dir: string; source: JardopiSkill["source"] }> {
-  const roots: Array<{ dir: string; source: JardopiSkill["source"] }> = [];
+): Array<{ dir: string; source: SypiSkill["source"] }> {
+  const roots: Array<{ dir: string; source: SypiSkill["source"] }> = [];
   const override = projectOverrideDir(cwd);
   if (projectTrusted && override !== undefined) {
     roots.push({ dir: join(override, "skills"), source: "project" });
@@ -159,10 +159,10 @@ function jardopiRoots(
   return roots;
 }
 
-/** Enumerate jardopi-root skills with Pi's native loader; first root wins name collisions. */
-function loadJardopiSkills(cwd: string, projectTrusted: boolean): JardopiSkill[] {
-  const byName = new Map<string, JardopiSkill>();
-  for (const root of jardopiRoots(cwd, projectTrusted)) {
+/** Enumerate sypi-root skills with Pi's native loader; first root wins name collisions. */
+function loadSypiSkills(cwd: string, projectTrusted: boolean): SypiSkill[] {
+  const byName = new Map<string, SypiSkill>();
+  for (const root of sypiRoots(cwd, projectTrusted)) {
     for (const skill of loadSkillsFromDir({ dir: root.dir, source: root.source }).skills) {
       if (!byName.has(skill.name)) byName.set(skill.name, { skill, source: root.source });
     }
@@ -170,13 +170,11 @@ function loadJardopiSkills(cwd: string, projectTrusted: boolean): JardopiSkill[]
   return [...byName.values()];
 }
 
-/** Enabled jardopi skills: global switch on, active profile's gate allows. */
-function enabledSkills(cwd: string, projectTrusted: boolean): JardopiSkill[] {
+/** Enabled sypi skills: global switch on, active profile's gate allows. */
+function enabledSkills(cwd: string, projectTrusted: boolean): SypiSkill[] {
   if (!skillsGloballyOn(cwd)) return [];
   const gate = skillGate(cwd);
-  return loadJardopiSkills(cwd, projectTrusted).filter((entry) =>
-    gateAllows(gate, entry.skill.name),
-  );
+  return loadSypiSkills(cwd, projectTrusted).filter((entry) => gateAllows(gate, entry.skill.name));
 }
 
 /**
@@ -218,10 +216,10 @@ function compactEmittedSkills(block: string): string {
 const EXPANDED_SKILL_BLOCK = /<skill name="[^"\n]*" location="([^"\n]*)">[\s\S]*?<\/skill>/g;
 
 const REMOVED_BLOCK_NOTICE =
-  "[jardopi-skills removed a skill block whose source is outside the jardopi skill roots]";
+  "[sypi-skills removed a skill block whose source is outside the sypi skill roots]";
 
 /**
- * Strip expanded skill blocks whose location is outside the allowed jardopi
+ * Strip expanded skill blocks whose location is outside the allowed sypi
  * roots. Returns the rewritten text, or undefined when nothing was stripped.
  */
 function stripForeignSkillBlocks(
@@ -240,14 +238,14 @@ function stripForeignSkillBlocks(
 const USAGE = "/skills [on|off|enable <name>|disable <name>]";
 
 /** `[source, trust, manual?]` flags shared by the text listing and the picker rows. */
-function skillFlags(entry: JardopiSkill, projectTrusted: boolean): string[] {
+function skillFlags(entry: SypiSkill, projectTrusted: boolean): string[] {
   const trust = entry.source === "user" || projectTrusted ? "trusted" : "untrusted";
   const flags = [entry.source, trust];
   if (entry.skill.disableModelInvocation) flags.push("manual");
   return flags;
 }
 
-function formatSkillLine(entry: JardopiSkill, gate: ToggleGate, projectTrusted: boolean): string {
+function formatSkillLine(entry: SypiSkill, gate: ToggleGate, projectTrusted: boolean): string {
   const state = gateAllows(gate, entry.skill.name) ? "on" : "off";
   return `${state.padEnd(3)} ${entry.skill.name} — ${entry.skill.description} [${skillFlags(entry, projectTrusted).join(", ")}]`;
 }
@@ -290,7 +288,7 @@ export type SkillsAction =
 /** Picker rows: value/label = skill name, subtitle = enabled/disabled + flags. */
 export function buildSkillsMenu(cwd: string, projectTrusted: boolean): SelectItem[] {
   const gate = skillGate(cwd);
-  return loadJardopiSkills(cwd, projectTrusted).map((entry) => {
+  return loadSypiSkills(cwd, projectTrusted).map((entry) => {
     const state = gateAllows(gate, entry.skill.name) ? "on" : "off";
     return {
       value: entry.skill.name,
@@ -471,7 +469,7 @@ async function installFromSource(
       );
       return false;
     }
-    const tmp = mkdtempSync(join(tmpdir(), "jardopi-skill-"));
+    const tmp = mkdtempSync(join(tmpdir(), "sypi-skill-"));
     cleanup = (): void => rmSync(tmp, { recursive: true, force: true });
     const cloned = await cloneRepo(spec, tmp, pi.exec);
     if (!cloned.ok) {
@@ -622,7 +620,7 @@ export default function (pi: ExtensionAPI): void {
   });
 
   pi.on("context", async (event, ctx) => {
-    const allowedRoots = jardopiRoots(ctx.cwd, ctx.isProjectTrusted()).map((root) => root.dir);
+    const allowedRoots = sypiRoots(ctx.cwd, ctx.isProjectTrusted()).map((root) => root.dir);
     let changed = false;
     for (const message of event.messages) {
       if (message.role !== "user") continue;
@@ -655,11 +653,11 @@ export default function (pi: ExtensionAPI): void {
       ctx.ui.notify("skills: globally off — run /skills on", "warning");
       return { action: "handled" };
     }
-    const entry = loadJardopiSkills(ctx.cwd, ctx.isProjectTrusted()).find(
+    const entry = loadSypiSkills(ctx.cwd, ctx.isProjectTrusted()).find(
       (candidate) => candidate.skill.name === name,
     );
     if (entry === undefined || !gateAllows(skillGate(ctx.cwd), name)) {
-      ctx.ui.notify(`skills: "${name}" is not an enabled jardopi skill — see /skills`, "warning");
+      ctx.ui.notify(`skills: "${name}" is not an enabled sypi skill — see /skills`, "warning");
       return { action: "handled" };
     }
     let body: string;
@@ -677,13 +675,13 @@ export default function (pi: ExtensionAPI): void {
   });
 
   pi.registerCommand("skills", {
-    description: `List or toggle jardopi skills: ${USAGE}`,
+    description: `List or toggle sypi skills: ${USAGE}`,
     handler: async (args: string, ctx: ExtensionCommandContext): Promise<void> => {
       const trimmed = args.trim();
       if (trimmed === "") {
         const projectTrusted = ctx.isProjectTrusted();
         if (!ctx.hasUI) {
-          const skills = loadJardopiSkills(ctx.cwd, projectTrusted);
+          const skills = loadSypiSkills(ctx.cwd, projectTrusted);
           const gate = skillGate(ctx.cwd);
           const lines = [skillsHeader(ctx.cwd)];
           if (skills.length === 0) lines.push("no skills found");
@@ -693,7 +691,7 @@ export default function (pi: ExtensionAPI): void {
           if (!projectTrusted) {
             const override = projectOverrideDir(ctx.cwd);
             if (override !== undefined && existsSync(join(override, "skills"))) {
-              lines.push("project skills (.pi/jardopi/skills) hidden — project untrusted");
+              lines.push("project skills (.pi/sypi/skills) hidden — project untrusted");
             }
           }
           ctx.ui.notify(lines.join("\n"), "info");
@@ -719,7 +717,7 @@ export default function (pi: ExtensionAPI): void {
           ctx.ui.notify(`skills: ${op} requires a skill name — ${USAGE}`, "warning");
           return;
         }
-        const known = loadJardopiSkills(ctx.cwd, ctx.isProjectTrusted()).some(
+        const known = loadSypiSkills(ctx.cwd, ctx.isProjectTrusted()).some(
           (entry) => entry.skill.name === name,
         );
         if (!known) {

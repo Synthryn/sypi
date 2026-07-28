@@ -12,8 +12,8 @@
  * harnesses own only setup + predicates.
  *
  * Two tiers:
- *   - `jardopi-mock` (mode "mock") — the self-vs-self baseline. Reuses the
- *     bench-owned `harness/fixtures.ts` glue: a throwaway agent dir, jardopi
+ *   - `sypi-mock` (mode "mock") — the self-vs-self baseline. Reuses the
+ *     bench-owned `harness/fixtures.ts` glue: a throwaway agent dir, sypi
  *     seeded, model pointed at the local mock server (`harness/mock-model.ts`).
  *     No network, no key, deterministic. This is what runs in the gate.
  *   - live harnesses (mode "live") — real Pi (via OpenRouter), opencode, Claude
@@ -94,11 +94,11 @@ function scrapeMetrics(screen: string): BenchMetrics {
 }
 
 // ---------------------------------------------------------------------------
-// jardopi-mock — the deterministic self-vs-self baseline (runs in the gate).
+// sypi-mock — the deterministic self-vs-self baseline (runs in the gate).
 // ---------------------------------------------------------------------------
 
-export const jardopiMockHarness: BenchHarness = {
-  name: "jardopi-mock",
+export const sypiMockHarness: BenchHarness = {
+  name: "sypi-mock",
   mode: "mock",
   available() {
     // Uses the repo's bundled pi via node — always available in-repo.
@@ -112,7 +112,7 @@ export const jardopiMockHarness: BenchHarness = {
       stopReason: "end_turn",
     }));
     const env: AgentEnv = seedAgentDir({
-      extensions: ["jardopi-effort"],
+      extensions: ["sypi-effort"],
       models: mockModels(mock.url),
       profile: { name: "personal", model: "mock/mock-model" },
     });
@@ -224,7 +224,7 @@ function externalCliHarness(config: ExternalCliConfig): BenchHarness {
 /**
  * Real Pi through OpenRouter — same rig, real model. Gated on the key. Model is
  * `BENCH_MODEL` (default: OpenRouter DeepSeek v4 Flash, the same
- * `provider/vendor/model` ref jardopi-subagents' work preset routes to).
+ * `provider/vendor/model` ref sypi-subagents' work preset routes to).
  */
 export const piLiveHarness: BenchHarness = externalCliHarness({
   name: "pi",
@@ -246,7 +246,7 @@ export const claudeHarness: BenchHarness = externalCliHarness({
 
 /** The full roster. The runner filters by mode + availability. */
 export const HARNESSES: readonly BenchHarness[] = [
-  jardopiMockHarness,
+  sypiMockHarness,
   piLiveHarness,
   opencodeHarness,
   claudeHarness,

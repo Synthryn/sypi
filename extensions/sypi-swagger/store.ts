@@ -1,7 +1,7 @@
 /**
- * jardopi-swagger/store — the normalized-doc cache.
+ * sypi-swagger/store — the normalized-doc cache.
  *
- * A loaded spec is parsed once and cached at `~/.pi/agent/jardopi/swagger/`,
+ * A loaded spec is parsed once and cached at `~/.pi/agent/sypi/swagger/`,
  * keyed by a hash of its source (url or path), holding the etag for
  * conditional refetches and a fetch timestamp for the TTL. A `current`
  * pointer records the last-loaded key.

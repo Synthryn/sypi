@@ -1,5 +1,5 @@
 /**
- * jardopi-core/identity-witness — lets a provider publish its real outgoing
+ * sypi-core/identity-witness — lets a provider publish its real outgoing
  * header map so an observer can verify first-party identity without importing
  * it directly. globalThis-keyed registry (jiti-safe); credential values redacted.
  */
@@ -26,7 +26,7 @@ interface WitnessStore {
   readonly listeners: Set<IdentityObservationListener>;
 }
 
-const STORE_KEY = Symbol.for("jardopi.core.identity-witness.v1");
+const STORE_KEY = Symbol.for("sypi.core.identity-witness.v1");
 
 function witnessStore(): WitnessStore {
   const holder = globalThis as unknown as Record<symbol, WitnessStore | undefined>;

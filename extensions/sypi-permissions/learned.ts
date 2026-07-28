@@ -1,5 +1,5 @@
 /**
- * jardopi-permissions/learned — denial-learns-rule store.
+ * sypi-permissions/learned — denial-learns-rule store.
  *
  * When a human denies the same action twice, per-prompt confirmation for it
  * is pure friction — the second identical denial compiles into a *learned
@@ -42,7 +42,7 @@ const STORE_SCHEMA = Type.Object({
   counts: Type.Record(Type.String(), Type.Number()),
 });
 
-/** Learned-deny store file for a ruleset: `jardopi/permissions/<ruleset>.learned.json`. */
+/** Learned-deny store file for a ruleset: `sypi/permissions/<ruleset>.learned.json`. */
 export function learnedStorePath(ruleset: string): string {
   return join(stateDir("permissions"), `${ruleset}.learned.json`);
 }

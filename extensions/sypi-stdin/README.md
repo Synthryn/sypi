@@ -1,4 +1,4 @@
-# jardopi-stdin
+# sypi-stdin
 
 Pipe a command's output straight into the session as its first turn, no copy-paste round-trip: `cat error.log | pi`, `git diff | pi`, `pytest 2>&1 | pi`. On `session_start`, when stdin is a pipe (not a TTY) and carries content, this extension reads it once and delivers it as the opening user message. Zero model tokens, no tool on the model surface (L2), no state written anywhere (L3) — just the Unix-native `cmd | agent` gesture.
 

@@ -1,9 +1,9 @@
 /**
- * jardopi-inclean — cleans the user's input on the `input` event (ANSI-strip
+ * sypi-inclean — cleans the user's input on the `input` event (ANSI-strip
  * always, filler-compress unless the profile disables it). Only rewrites the
  * newest `source:"interactive"` message, so prompt caching stays intact.
  */
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
 import { activeProfile, incleanFillerEnabled, readProfile } from "../../core/index.ts";
 import { cleanInput } from "./clean.ts";
 

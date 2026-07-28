@@ -1,6 +1,6 @@
 /**
- * jardopi-drift/nag — night quiet window + per-key rate limiter that every
- * nudge/question routes through. Duplicated from jardopi-verify since extensions can't import each other.
+ * sypi-drift/nag — night quiet window + per-key rate limiter that every
+ * nudge/question routes through. Duplicated from sypi-verify since extensions can't import each other.
  */
 
 /** `end` may wrap past midnight (e.g. 22→7). */

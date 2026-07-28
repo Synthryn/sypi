@@ -6,7 +6,7 @@
  * same text and never invalidates prompt caching. New condensers plug into
  * `DEFAULT_TRANSFORMS`, not this hook.
  */
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
 import { boundToolResult } from "../../core/bounder.ts";
 import { condense } from "./registry.ts";
 import { truncationNote } from "./spill.ts";

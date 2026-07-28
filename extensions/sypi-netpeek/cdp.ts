@@ -1,5 +1,5 @@
 /**
- * jardopi-netpeek/cdp: a minimal Chrome DevTools Protocol client over an
+ * sypi-netpeek/cdp: a minimal Chrome DevTools Protocol client over an
  * injectable transport.
  *
  * CDP is JSON-RPC-shaped (`{id, method, params}` requests, `{id, result|error}`

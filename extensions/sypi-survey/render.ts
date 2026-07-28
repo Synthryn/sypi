@@ -1,5 +1,5 @@
 /**
- * jardopi-survey/render — the survey as injected text, under a hard token cap.
+ * sypi-survey/render — the survey as injected text, under a hard token cap.
  *
  * The cap is the contract: the rendered block never exceeds it. Fitting is
  * done by degrading, in order — drop skeleton depth a level at a time, then

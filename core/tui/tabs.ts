@@ -1,4 +1,4 @@
-import type { ThemeColor } from "@earendil-works/pi-coding-agent";
+import type { ThemeColor } from "@synthryn/sypi-coding-agent";
 import type { Fg } from "../card.ts";
 import { truncateToWidth, visibleWidth } from "../width.ts";
 import type { LineBuilder } from "./layout.ts";

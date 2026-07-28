@@ -1,6 +1,6 @@
-# jardopi-scheduler
+# sypi-scheduler
 
-Schedule a prompt to be injected into the session later — on a recurring cron/interval or a one-off timer — built the jardopi way (a PID lock + `sendUserMessage`), as **one op-dispatch tool** (L2) with no external dependencies (L7).
+Schedule a prompt to be injected into the session later — on a recurring cron/interval or a one-off timer — built the sypi way (a PID lock + `sendUserMessage`), as **one op-dispatch tool** (L2) with no external dependencies (L7).
 
 **The `schedule` tool** takes an `op`:
 
@@ -21,4 +21,4 @@ Schedule a prompt to be injected into the session later — on a recurring cron/
 
 **`/schedule`** opens a centered board (Convention A) to review a schedule and run or remove it; `/schedule list` (and any headless session) prints the text listing. Adding is the model's job through the tool.
 
-All state is **global** (a schedule fires into whichever session holds the lock, not a project) under `~/.pi/agent/jardopi/scheduler/` — `schedules.json` and `runner.lock`, created lazily (L3). (L1 core-only, L2 one tool, L3 zero in-repo state, L7 dependency-free.)
+All state is **global** (a schedule fires into whichever session holds the lock, not a project) under `~/.pi/agent/sypi/scheduler/` — `schedules.json` and `runner.lock`, created lazily (L3). (L1 core-only, L2 one tool, L3 zero in-repo state, L7 dependency-free.)

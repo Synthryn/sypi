@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Theme } from "@earendil-works/pi-coding-agent";
+import type { Theme } from "@synthryn/sypi-coding-agent";
 import type { Fg } from "../../core/card.ts";
 import type { Bg } from "../../core/tui/index.ts";
 import { boundTheme, bgSpan, renderSpans, span, styledWidth } from "../../core/tui/index.ts";

@@ -1,6 +1,6 @@
 /**
- * jardopi-core/context-fill — the ONE context-fill helper, shared by
- * jardopi-compaction and jardopi-statusline.
+ * sypi-core/context-fill — the ONE context-fill helper, shared by
+ * sypi-compaction and sypi-statusline.
  */
 
 /** The shape of `ctx.getContextUsage()` the fill helper reads (fake-able in tests). */

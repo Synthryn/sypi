@@ -1,8 +1,8 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
-import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { jardopiHome, stateDir, writeProfile } from "../../core/index.ts";
+import type { ExtensionContext } from "@synthryn/sypi-coding-agent";
+import { sypiHome, stateDir, writeProfile } from "../../core/index.ts";
 import { createHarness, type Harness } from "../../test/harness.ts";
 import extension, {
   CircuitBreaker,
@@ -73,13 +73,13 @@ async function emitContext(h: Harness): Promise<void> {
 }
 
 /**
- * Profile gate that turns jardopi-toolresult off. jardopi-toolresult ships next
+ * Profile gate that turns sypi-toolresult off. sypi-toolresult ships next
  * to this extension, so it reads as live by default and the per-result fallback
  * truncation defers to it; gating it off is how a test exercises the fallback.
  */
 const TOOLRESULT_OFF = { disabled: [TOOLRESULT_EXTENSION] };
 
-describe("jardopi-compaction", () => {
+describe("sypi-compaction", () => {
   let h: Harness;
 
   beforeEach(async () => {
@@ -431,7 +431,7 @@ describe("jardopi-compaction", () => {
       expect(sessionIdFromFile("")).toBe("session");
     });
 
-    it("writes segment files under GLOBAL jardopi state, not the cwd", () => {
+    it("writes segment files under GLOBAL sypi state, not the cwd", () => {
       const messages = Array.from({ length: 25 }, (_v, i) => ({
         role: i % 2 === 0 ? "user" : "assistant",
         content: `message ${i}`,
@@ -441,7 +441,7 @@ describe("jardopi-compaction", () => {
       expect(paths).toHaveLength(2);
       const dir = segmentsDir("sess-a");
       for (const path of paths) {
-        expect(path.startsWith(jardopiHome())).toBe(true);
+        expect(path.startsWith(sypiHome())).toBe(true);
         expect(path.startsWith(dir)).toBe(true);
         expect(existsSync(path)).toBe(true);
       }
@@ -470,14 +470,14 @@ describe("jardopi-compaction", () => {
       expect(custom.compactCalls.length).toBe(1);
       const options = custom.compactCalls[0] as { customInstructions?: string };
       const instructions = options.customInstructions ?? "";
-      // Pointer block present, referencing a file under GLOBAL jardopi state.
+      // Pointer block present, referencing a file under GLOBAL sypi state.
       expect(instructions).toContain("segment");
-      expect(instructions).toContain(jardopiHome());
+      expect(instructions).toContain(sypiHome());
       // And the referenced segment file exists on disk (not in the repo/cwd).
       const match = /(\S*segment-000\.md)/.exec(instructions);
       expect(match).not.toBeNull();
       const segPath = match?.[1] ?? "";
-      expect(segPath.startsWith(jardopiHome())).toBe(true);
+      expect(segPath.startsWith(sypiHome())).toBe(true);
       expect(segPath.startsWith(custom.cwd)).toBe(false);
       expect(existsSync(segPath)).toBe(true);
       expect(readFileSync(segPath, "utf8")).toContain("make ship");
@@ -650,7 +650,7 @@ describe("jardopi-compaction", () => {
       expect(toolresultActive()).toBe(true);
     });
 
-    it("defers per-result truncation to jardopi-toolresult when it is live", async () => {
+    it("defers per-result truncation to sypi-toolresult when it is live", async () => {
       const huge = "x".repeat(MAX_TOOL_RESULT_CHARS * 3);
       const result = await h.emitToolResult({
         toolName: "bash",

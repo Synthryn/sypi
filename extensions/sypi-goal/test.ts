@@ -1,9 +1,9 @@
-import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { ExtensionContext } from "@synthryn/sypi-coding-agent";
 import { beforeEach, describe, expect, it } from "vitest";
 import { createHarness, type Harness } from "../../test/harness.ts";
 import extension from "./index.ts";
 
-describe("jardopi-goal", () => {
+describe("sypi-goal", () => {
   let h: Harness;
 
   beforeEach(async () => {
@@ -18,8 +18,8 @@ describe("jardopi-goal", () => {
       criteria: "check green",
     });
     expect(result.isError).not.toBe(true);
-    expect(h.statuses.get("jardopi-goal")).toBe(" ship v1");
-    const entry = h.entries.find((e) => e.customType === "jardopi.goal");
+    expect(h.statuses.get("sypi-goal")).toBe(" ship v1");
+    const entry = h.entries.find((e) => e.customType === "sypi.goal");
     expect(entry).toBeDefined();
     const read = await h.callTool("goal", { op: "read" });
     expect(read.content[0]?.text).toContain("ship v1");
@@ -38,7 +38,7 @@ describe("jardopi-goal", () => {
   it("clear removes the footer and stops continuations", async () => {
     await h.callTool("goal", { op: "write", text: "ship v1" });
     await h.callTool("goal", { op: "clear" });
-    expect(h.statuses.has("jardopi-goal")).toBe(false);
+    expect(h.statuses.has("sypi-goal")).toBe(false);
     await h.emit("agent_settled", { type: "agent_settled" });
     expect(h.sentMessages.length).toBe(0);
     const read = await h.callTool("goal", { op: "read" });
@@ -48,11 +48,11 @@ describe("jardopi-goal", () => {
   it("restores the goal from session entries on session_start", async () => {
     h.entries.push({
       type: "custom",
-      customType: "jardopi.goal",
+      customType: "sypi.goal",
       data: { goal: { text: "restored goal", continuations: 3 } },
     });
     await h.emit("session_start", { type: "session_start", reason: "resume" });
-    expect(h.statuses.get("jardopi-goal")).toBe(" restored goal");
+    expect(h.statuses.get("sypi-goal")).toBe(" restored goal");
   });
 
   it("re-injects the active goal on session_compact so it survives a lossy summary", async () => {
@@ -110,8 +110,8 @@ describe("jardopi-goal", () => {
 
   it("/goal <text> sets the goal — footer, entry, and the tool all see it", async () => {
     await h.runCommand("goal", "ship v2");
-    expect(h.statuses.get("jardopi-goal")).toBe(" ship v2");
-    expect(h.entries.some((e) => e.customType === "jardopi.goal")).toBe(true);
+    expect(h.statuses.get("sypi-goal")).toBe(" ship v2");
+    expect(h.entries.some((e) => e.customType === "sypi.goal")).toBe(true);
     expect(h.notifications.at(-1)?.message).toBe("goal set: ship v2");
     // Same state as the tool: op:read reflects the command-set goal.
     const read = await h.callTool("goal", { op: "read" });
@@ -129,7 +129,7 @@ describe("jardopi-goal", () => {
   it("/goal clear removes the footer and the tool sees no goal", async () => {
     await h.callTool("goal", { op: "write", text: "ship v1" });
     await h.runCommand("goal", "clear");
-    expect(h.statuses.has("jardopi-goal")).toBe(false);
+    expect(h.statuses.has("sypi-goal")).toBe(false);
     expect(h.notifications.at(-1)?.message).toBe("goal cleared: ship v1");
     const read = await h.callTool("goal", { op: "read" });
     expect(read.content[0]?.text).toBe("no active goal");
@@ -138,7 +138,7 @@ describe("jardopi-goal", () => {
   it("/goal done also clears the active goal", async () => {
     await h.callTool("goal", { op: "write", text: "ship v1" });
     await h.runCommand("goal", "done");
-    expect(h.statuses.has("jardopi-goal")).toBe(false);
+    expect(h.statuses.has("sypi-goal")).toBe(false);
     const read = await h.callTool("goal", { op: "read" });
     expect(read.content[0]?.text).toBe("no active goal");
   });
@@ -150,7 +150,7 @@ describe("jardopi-goal", () => {
 
   it("/goal <text> persists the goal AND immediately starts the turn (idle)", async () => {
     await h.runCommand("goal", "ship it");
-    expect(h.entries.some((e) => e.customType === "jardopi.goal")).toBe(true);
+    expect(h.entries.some((e) => e.customType === "sypi.goal")).toBe(true);
     expect(h.sentMessages.length).toBe(1);
     const message = h.sentMessages[0] as { content?: unknown; options?: unknown };
     expect(message.content).toBe("ship it");

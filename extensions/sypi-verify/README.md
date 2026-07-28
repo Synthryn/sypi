@@ -1,4 +1,4 @@
-# jardopi-verify
+# sypi-verify
 
 Outcome-grounded verification: five deterministic, no-LLM guards that make the agent's success claims true, wired onto two Pi hook seams (`tool_result` and `turn_end`) plus a shared in-memory session ledger. It registers **no model-facing tool**; everything is a hook, every switch is a `verify` key in the active profile (no new command), and nothing is written outside `~/.pi` (the ledger is per-session memory).
 
@@ -30,4 +30,4 @@ All ask/nudge/gate injections are rate-limited; soft nudges (receipt, test-on-no
 
 **Profile config** (`verify` key, all optional): `greenLie`, `doneGate`, `receipt`, `testOnNonzero`, `citations` (default on) · `testOnNonzeroMode` (`"every-dirty-turn"` default, or `"done-claim"`) · `diagnosticsOnEdit` (default off) · `night` (`{start,end}` local hours, default `22→7`, or `false`) · `gateTimeoutMs` (default 120000) · `rateLimitMs` (default 60000) · `debounceMs` (default 8000, `0` disables the mid-work debounce).
 
-**Design note:** the diagnostics source is an injectable `DiagnosticsProvider`; the default runs the discovered typecheck gate and filters findings to the touched file, since extensions cannot import `jardopi-code-intel`. Wiring the code-intel LSP backend as a faster provider is a host-composition concern the injection seam exists for.
+**Design note:** the diagnostics source is an injectable `DiagnosticsProvider`; the default runs the discovered typecheck gate and filters findings to the touched file, since extensions cannot import `sypi-code-intel`. Wiring the code-intel LSP backend as a faster provider is a host-composition concern the injection seam exists for.

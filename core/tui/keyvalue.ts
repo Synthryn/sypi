@@ -1,5 +1,5 @@
 /**
- * jardopi-core/tui/keyvalue — a label/value pane with wrapping values. A left
+ * sypi-core/tui/keyvalue — a label/value pane with wrapping values. A left
  * label column pads to a shared width; values word-wrap span-aware beneath.
  * Below a legible floor (or `collapseBelow`) the pane stacks label-over-value.
  */

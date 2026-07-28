@@ -4,7 +4,7 @@
  * task (blocked tasks held out until dependencies clear). `renderKanban` is
  * pure (theme injected), so it tests headless with an identity style.
  */
-import type { Component } from "@earendil-works/pi-tui";
+import type { Component } from "@synthryn/sypi-tui";
 import {
   clampLines,
   type MdColor,

@@ -1,0 +1,75 @@
+/**
+ * Wiring parity for the local commit hooks (T-021): `prepare` arms them on
+ * every install, they stay executable, and the gate they run stays a strict
+ * subset of `npm run check` (T-022) so a passing hook never contradicts CI.
+ */
+import { execFileSync } from "node:child_process";
+import { accessSync, constants, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
+const HOOKS_PATH = "scripts/git-hooks";
+const HOOKS = ["pre-commit", "commit-msg"];
+
+type Manifest = { scripts?: Record<string, string> };
+
+const scripts =
+  (JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as Manifest).scripts ?? {};
+
+const hookSource = (name: string): string => readFileSync(join(ROOT, HOOKS_PATH, name), "utf8");
+
+describe("git hooks (T-021)", () => {
+  it("installs itself on dependency install", () => {
+    expect(scripts["prepare"]).toBe("node scripts/install-git-hooks.mjs");
+    const installer = readFileSync(join(ROOT, "scripts/install-git-hooks.mjs"), "utf8");
+    expect(installer).toContain(`const HOOKS_PATH = "${HOOKS_PATH}"`);
+  });
+
+  it("keeps every hook executable", () => {
+    for (const hook of HOOKS) {
+      accessSync(join(ROOT, HOOKS_PATH, hook), constants.X_OK);
+    }
+  });
+
+  it("runs lint and format, and no slower check, in pre-commit", () => {
+    const source = hookSource("pre-commit");
+    expect(source).toContain("oxlint");
+    expect(source).toContain("oxfmt");
+    for (const slow of ["tsc", "vitest", "check-boundaries"]) {
+      expect(source, `pre-commit must stay fast: ${slow}`).not.toContain(slow);
+    }
+  });
+
+  it("documents the emergency bypass on every rejection", () => {
+    for (const hook of HOOKS) {
+      expect(hookSource(hook), `${hook} must document the bypass`).toContain(
+        "git commit --no-verify",
+      );
+    }
+  });
+
+  it("passes shell syntax checking", () => {
+    for (const hook of HOOKS) {
+      execFileSync("sh", ["-n", join(ROOT, HOOKS_PATH, hook)], { stdio: "ignore" });
+    }
+  });
+});
+
+describe("green gate (T-022)", () => {
+  it("runs typecheck, lint, format check, boundaries and tests in one command", () => {
+    const check = scripts["check"] ?? "";
+    for (const step of ["typecheck", "lint", "format:check", "boundaries", "test"]) {
+      expect(check, `check is missing ${step}`).toContain(`npm run ${step}`);
+      expect(scripts[step], `missing script: ${step}`).toBeTypeOf("string");
+    }
+    // `&&` is what makes the first red step exit non-zero instead of the last one.
+    expect(check.includes(";") || check.includes("||")).toBe(false);
+  });
+
+  it("is the command CI runs, so local and CI verdicts cannot diverge", () => {
+    const workflow = readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8");
+    expect(workflow).toContain("npm run check");
+  });
+});

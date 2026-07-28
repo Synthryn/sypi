@@ -1,5 +1,5 @@
 /**
- * jardopi-notify/config: read the extension's tunables off the active profile.
+ * sypi-notify/config: read the extension's tunables off the active profile.
  *
  * The knobs live under a `notify` key core's `Profile` type does not strictly
  * validate, so each field is coerced defensively via `readExtConfig`: absent

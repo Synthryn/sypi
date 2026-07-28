@@ -1,5 +1,5 @@
 /**
- * jardopi-openrouter — per-model OpenRouter provider pinning.
+ * sypi-openrouter — per-model OpenRouter provider pinning.
  *
  * OpenRouter chooses an upstream provider per request by default. This extension
  * lets you PIN a specific upstream for a given model — e.g. route
@@ -20,7 +20,7 @@
  *
  * Storage: pins are one config surface — `profile.openrouter.pins` in
  * the active profile. The read is profile-first via `readExtConfig`; the legacy
- * side file `~/.pi/agent/jardopi/openrouter/routing.json` is a one-time migration
+ * side file `~/.pi/agent/sypi/openrouter/routing.json` is a one-time migration
  * source and the fallback store when the profile can't be written. There is no
  * env override for pins (a model→provider map has no natural single-var form);
  * the only env-sourced value is `OPENROUTER_API_KEY`, a secret read from the
@@ -28,15 +28,15 @@
  */
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
-import { getSelectListTheme } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionCommandContext } from "@synthryn/sypi-coding-agent";
+import { getSelectListTheme } from "@synthryn/sypi-coding-agent";
 import type {
   Component,
   SelectItem,
   SelectListLayoutOptions,
   SelectListTheme,
-} from "@earendil-works/pi-tui";
-import { decodeKittyPrintable, getKeybindings, SelectList } from "@earendil-works/pi-tui";
+} from "@synthryn/sypi-tui";
+import { decodeKittyPrintable, getKeybindings, SelectList } from "@synthryn/sypi-tui";
 import { Type, type Static } from "typebox";
 import { Check } from "typebox/value";
 import {
@@ -145,7 +145,7 @@ const RoutingFileSchema = Type.Object({
 });
 export type RoutingFile = Static<typeof RoutingFileSchema>;
 
-/** Side-file path: `~/.pi/agent/jardopi/openrouter/routing.json` (L3-scoped). */
+/** Side-file path: `~/.pi/agent/sypi/openrouter/routing.json` (L3-scoped). */
 export function routingPath(): string {
   return join(stateDir("openrouter"), "routing.json");
 }
@@ -209,7 +209,7 @@ export function applyRouting(payload: unknown, routing: Record<string, string>):
 
 const PROVIDERS_URL = "https://openrouter.ai/api/v1/providers";
 
-/** Cached providers file: `~/.pi/agent/jardopi/openrouter/providers.json` (L3-scoped). */
+/** Cached providers file: `~/.pi/agent/sypi/openrouter/providers.json` (L3-scoped). */
 function providersCachePath(): string {
   return join(stateDir("openrouter"), "providers.json");
 }
@@ -481,7 +481,7 @@ async function runPicker(ctx: ExtensionCommandContext): Promise<void> {
 }
 
 export default function (pi: ExtensionAPI): void {
-  migrateLegacyState(); // relocate pre-scope state into ~/.pi/agent/jardopi/openrouter/
+  migrateLegacyState(); // relocate pre-scope state into ~/.pi/agent/sypi/openrouter/
   migratePinsToProfile(); // fold the side file into the active profile's openrouter.pins
 
   pi.on("before_provider_request", (event, ctx) => {

@@ -1,5 +1,5 @@
 /**
- * jardopi-editor tests — the pure box renderer (rounded frame, prompt prefix,
+ * sypi-editor tests — the pure box renderer (rounded frame, prompt prefix,
  * interior bg, autocomplete placement, width safety), palette resolution, the
  * feature-detect wiring (both APIs present / each absent), and the end-to-end
  * degrade path through the harness (a host without the surface no-ops with a

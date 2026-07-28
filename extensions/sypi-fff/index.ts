@@ -1,12 +1,12 @@
 /**
- * jardopi-fff — native fast file find. One tool `fff`: a fuzzy filename query →
+ * sypi-fff — native fast file find. One tool `fff`: a fuzzy filename query →
  * ranked repo-relative paths, resolved by a self-contained filesystem walk (no
  * external binaries, no MCP) and a subsequence fuzzy matcher.
  */
 import { existsSync, readdirSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { Type } from "typebox";
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
 import {
   type Fg,
   genericToolCard,

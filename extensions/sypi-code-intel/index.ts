@@ -1,5 +1,5 @@
 /**
- * jardopi-code-intel — LSP as one tool (all behaviors are ops on `code_intel`).
+ * sypi-code-intel — LSP as one tool (all behaviors are ops on `code_intel`).
  * Language servers load dynamically per language (TS/JS built in; Python/Rust/Go
  * and others on demand), resolved from the file extension and configurable via
  * the `codeIntel.servers` profile block. Each op is gated on the server's
@@ -10,7 +10,7 @@ import { spawn } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { Type } from "typebox";
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
 import {
   activeProfile,
   type ConfigCoercers,
@@ -120,7 +120,7 @@ const BUILTIN_SERVERS: Array<{ extensions: string[]; spec: ServerSpec }> = [
       lang: "typescript",
       command: "typescript-language-server",
       args: ["--stdio"],
-      env: "JARDOPI_TS_LSP",
+      env: "SYPI_TS_LSP",
     },
   },
   {
@@ -131,7 +131,7 @@ const BUILTIN_SERVERS: Array<{ extensions: string[]; spec: ServerSpec }> = [
       lang: "typescript",
       command: "typescript-language-server",
       args: ["--stdio"],
-      env: "JARDOPI_TS_LSP",
+      env: "SYPI_TS_LSP",
     },
   },
   {
@@ -142,7 +142,7 @@ const BUILTIN_SERVERS: Array<{ extensions: string[]; spec: ServerSpec }> = [
       lang: "python",
       command: "pyright-langserver",
       args: ["--stdio"],
-      env: "JARDOPI_PY_LSP",
+      env: "SYPI_PY_LSP",
     },
   },
   {
@@ -153,7 +153,7 @@ const BUILTIN_SERVERS: Array<{ extensions: string[]; spec: ServerSpec }> = [
       lang: "rust",
       command: "rust-analyzer",
       args: [],
-      env: "JARDOPI_RUST_LSP",
+      env: "SYPI_RUST_LSP",
     },
   },
   {
@@ -164,7 +164,7 @@ const BUILTIN_SERVERS: Array<{ extensions: string[]; spec: ServerSpec }> = [
       lang: "go",
       command: "gopls",
       args: [],
-      env: "JARDOPI_GO_LSP",
+      env: "SYPI_GO_LSP",
     },
   },
 ];
@@ -177,7 +177,7 @@ interface ServerOverride {
 }
 
 /**
- * Parse JARDOPI_LSP_SERVERS — a JSON map of `{ ".ext": { command, args?,
+ * Parse SYPI_LSP_SERVERS — a JSON map of `{ ".ext": { command, args?,
  * languageId?, key? } }` — so any language server can be wired without a code
  * change. Malformed entries are skipped rather than trusted.
  */
@@ -280,7 +280,7 @@ function parseCommandString(value: string): { command: string; args: string[] } 
 
 /**
  * Resolve the language server for a file. Precedence, high to low: the
- * `JARDOPI_LSP_SERVERS` env registry → per-language env var → the profile
+ * `SYPI_LSP_SERVERS` env registry → per-language env var → the profile
  * `servers` launch command → the built-in default.
  */
 export function serverFor(
@@ -289,7 +289,7 @@ export function serverFor(
 ): LanguageServer | undefined {
   const ext = extensionOf(path);
   if (ext === "") return undefined;
-  const override = parseOverrides(process.env["JARDOPI_LSP_SERVERS"])[ext];
+  const override = parseOverrides(process.env["SYPI_LSP_SERVERS"])[ext];
   if (override !== undefined) {
     return {
       key: override.key ?? override.command,
@@ -312,7 +312,7 @@ export function serverFor(
       }
     }
     // The per-language env var still overrides the binary only (args are kept),
-    // so existing JARDOPI_*_LSP setups behave exactly as before.
+    // so existing SYPI_*_LSP setups behave exactly as before.
     const envCommand = spec.env !== undefined ? process.env[spec.env] : undefined;
     if (envCommand !== undefined) command = envCommand;
     return { key: spec.key, command, args, languageId: spec.languageId };
@@ -362,7 +362,7 @@ function spawnTransport(command: string, args: string[], cwd: string): Transport
       notFound
         ? new Error(
             `code_intel: ${command} not found — install it ` +
-              `(npm i -g typescript-language-server typescript) or set JARDOPI_TS_LSP`,
+              `(npm i -g typescript-language-server typescript) or set SYPI_TS_LSP`,
           )
         : error,
     );

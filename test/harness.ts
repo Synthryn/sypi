@@ -1,5 +1,5 @@
 /**
- * jardopi test harness — a zero-token deterministic fake `pi` + `ctx` driver.
+ * sypi test harness — a zero-token deterministic fake `pi` + `ctx` driver.
  * Extensions script events/tool calls against it and assert side effects; all
  * filesystem state goes to a temp `PI_CODING_AGENT_DIR`, never real `~/.pi`.
  */
@@ -7,7 +7,7 @@ import { execFile } from "node:child_process";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent";
 
 export interface ToolResultLike {
   content: Array<{ type: string; text?: string }>;
@@ -116,14 +116,14 @@ export class Harness {
   private readonly customQueue: unknown[] = [];
 
   constructor(options?: { cwd?: string }) {
-    this.home = mkdtempSync(join(tmpdir(), "jardopi-test-"));
+    this.home = mkdtempSync(join(tmpdir(), "sypi-test-"));
     this.cwd = options?.cwd ?? this.home;
     process.env["PI_CODING_AGENT_DIR"] = this.home;
   }
 
   /** The fake ExtensionAPI handed to extension factories. */
   get pi(): ExtensionAPI {
-    // The harness implements only the surface jardopi extensions touch; the
+    // The harness implements only the surface sypi extensions touch; the
     // cast is the single seam between the fake and Pi's full type.
     return this.guardStale(this.buildPi()) as unknown as ExtensionAPI;
   }

@@ -1,9 +1,9 @@
 /**
- * jardopi-core/tui/diff — the themed split/unified diff view, shared by
- * jardopi-tools and checkpoint `/review`. Every cell truncates to its column
+ * sypi-core/tui/diff — the themed split/unified diff view, shared by
+ * sypi-tools and checkpoint `/review`. Every cell truncates to its column
  * so a diff row can never wrap and crash the renderer.
  */
-import type { ThemeColor } from "@earendil-works/pi-coding-agent";
+import type { ThemeColor } from "@synthryn/sypi-coding-agent";
 import type { Fg } from "../card.ts";
 import { truncateToWidth, visibleWidth } from "../width.ts";
 

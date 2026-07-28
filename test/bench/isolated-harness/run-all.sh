@@ -66,7 +66,7 @@ if [ -z "$DOCTOR" ]; then
 fi
 
 echo "== building shared base =="
-docker build -f Dockerfile.base -t jardopi-bench-base:latest .
+docker build -f Dockerfile.base -t sypi-bench-base:latest .
 
 for id in "${ALL[@]}"; do
   want "$id" || continue
@@ -78,10 +78,10 @@ for id in "${ALL[@]}"; do
 
   echo "== building $id =="
   # Every harness installs from a registry/git, so the build context is always
-  # this dir. jardopi installs from git:github.com/jardo5/jardopi; if the repo
+  # this dir. sypi installs from git:github.com/jardo5/jardopi; if the repo
   # is private, $GH_TOKEN is forwarded as a BuildKit secret (never a layer).
   SECRET_ARG=""
-  if [ "$id" = "jardopi" ]; then
+  if [ "$id" = "sypi" ]; then
     # Reuse an existing `gh` login if GH_TOKEN wasn't passed explicitly, so
     # cloning the (private) repo just works on a machine already logged in.
     if [ -z "${GH_TOKEN:-}" ] && command -v gh >/dev/null 2>&1; then
@@ -92,7 +92,7 @@ for id in "${ALL[@]}"; do
       export DOCKER_BUILDKIT=1
       SECRET_ARG="--secret id=gh_token,env=GH_TOKEN"
     else
-      echo "  (no GH_TOKEN and no gh login; jardopi clone may fail if the repo is private)"
+      echo "  (no GH_TOKEN and no gh login; sypi clone may fail if the repo is private)"
     fi
   fi
   # Non-fatal: a provisional harness with a wrong package name fails to build;

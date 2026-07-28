@@ -1,5 +1,5 @@
 /**
- * jardopi-doctor/probes — deterministic, read-only health probes behind
+ * sypi-doctor/probes — deterministic, read-only health probes behind
  * `/doctor`, aggregated by the pure `buildReport`. Impure filesystem reads
  * live in `collect.ts`, injected as seams, so every probe here is pure.
  */
@@ -226,7 +226,7 @@ export function probeRtk(binary: string, binaryExists: (binary: string) => boole
 
 export type McpState = "reachable" | "missing" | "remote" | "disabled" | "gated" | "malformed";
 
-/** One MCP server row, mirroring jardopi-mcp's classify order (never imports it). */
+/** One MCP server row, mirroring sypi-mcp's classify order (never imports it). */
 export interface McpRow {
   readonly name: string;
   readonly state: McpState;
@@ -427,11 +427,11 @@ export function probeScratch(scratch: ScratchUsage): ProbeResult {
  * a fresh unseeded box must never be reported as dangling.
  */
 export interface ConfigResources {
-  /** Permission ruleset names on disk (jardopi/permissions/<name>.jsonl). */
+  /** Permission ruleset names on disk (sypi/permissions/<name>.jsonl). */
   readonly rulesets: readonly string[] | undefined;
-  /** Theme names on disk (jardopi/themes/<name>.json). */
+  /** Theme names on disk (sypi/themes/<name>.json). */
   readonly themes: readonly string[] | undefined;
-  /** Installed jardopi extension folder names (the extensions-gate name space). */
+  /** Installed sypi extension folder names (the extensions-gate name space). */
   readonly extensions: readonly string[] | undefined;
 }
 
@@ -567,13 +567,13 @@ function collectDanglingRefs(raw: Record<string, unknown>, resources: ConfigReso
     isDanglingRef(permissions, resources.rulesets)
   ) {
     findings.push(
-      `permissions ruleset "${permissions}" not found (jardopi/permissions/${permissions}.jsonl) — commands fall through to ask`,
+      `permissions ruleset "${permissions}" not found (sypi/permissions/${permissions}.jsonl) — commands fall through to ask`,
     );
   }
   const theme = raw["theme"];
   if (typeof theme === "string" && theme !== "" && isDanglingRef(theme, resources.themes)) {
     findings.push(
-      `theme "${theme}" not found (jardopi/themes/${theme}.json) — statusline uses the default theme`,
+      `theme "${theme}" not found (sypi/themes/${theme}.json) — statusline uses the default theme`,
     );
   }
   const gate = raw["extensions"];

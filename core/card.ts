@@ -1,9 +1,9 @@
 /**
- * jardopi-core/card — the shared bordered-card surface every tool result
+ * sypi-core/card — the shared bordered-card surface every tool result
  * renders through: collapsed header + footer, full payload behind ctrl+o.
  */
-import type { ThemeColor } from "@earendil-works/pi-coding-agent";
-import type { Component } from "@earendil-works/pi-tui";
+import type { ThemeColor } from "@synthryn/sypi-coding-agent";
+import type { Component } from "@synthryn/sypi-tui";
 import { clampLines } from "./width.ts";
 
 /** A theme colouring function — `theme.fg`, or a test double. */

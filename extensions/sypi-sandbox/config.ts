@@ -1,5 +1,5 @@
 /**
- * jardopi-sandbox/config — resolves the profile's `sandbox` field: mode
+ * sypi-sandbox/config — resolves the profile's `sandbox` field: mode
  * (off/shadow/enforce, the fs write boundary) x approval (never/on-request/
  * untrusted, when to prompt), plus a `trustedFolders` write allowlist. Read
  * defensively; malformed input fails CLOSED to a shadow config, never to no sandbox.

@@ -1,5 +1,5 @@
 /**
- * jardopi-memory/dream — consolidation, the CURATION pass.
+ * sypi-memory/dream — consolidation, the CURATION pass.
  *
  * Capture makes the store GROW; left alone it accretes near-duplicate,
  * scattered facts and search quality decays. Dream is the counterweight: a
@@ -59,7 +59,7 @@ const SYSTEM_PROMPT =
 
 // ── gate ────────────────────────────────────────────────────────────────────
 
-/** Persisted dream bookkeeping (under `~/.pi/agent/jardopi/memory/`, L3). */
+/** Persisted dream bookkeeping (under `~/.pi/agent/sypi/memory/`, L3). */
 export interface DreamState {
   /** Epoch ms of the last successful dream run (0 = never). */
   lastRunAt: number;

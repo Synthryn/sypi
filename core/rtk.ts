@@ -1,10 +1,10 @@
 /**
- * jardopi-core/rtk — helpers for the forced rtk proxy. `wrapBash`
+ * sypi-core/rtk — helpers for the forced rtk proxy. `wrapBash`
  * rewrites a command through `rtk`; `NORTK ` is the logged escape hatch.
  */
 import { appendFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { jardopiHome } from "./paths.ts";
+import { sypiHome } from "./paths.ts";
 
 /** Default bypass prefix (code-default fallback; a profile may override it). */
 export const BYPASS_PREFIX = /^\s*NORTK\s+/;
@@ -33,7 +33,7 @@ export function wrapBash(command: string, binary: string = "rtk"): string {
 }
 
 export function logBypass(command: string): void {
-  const dir = join(jardopiHome(), "logs");
+  const dir = join(sypiHome(), "logs");
   mkdirSync(dir, { recursive: true });
   appendFileSync(join(dir, "rtk-bypass.log"), `${new Date().toISOString()}\t${command.trim()}\n`);
 }

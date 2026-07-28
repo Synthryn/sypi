@@ -130,14 +130,14 @@ describe("core/session-usage foldSessionUsage (single-pass, T-353/T-354)", () =>
         usage: { input: 1000, output: 500, cacheRead: 100, cacheWrite: 40, cost: { total: 0.3 } },
       },
     },
-    { type: "custom", customType: "jardopi.goal", data: { goal: { text: "ship v1" } } },
-    { type: "custom", customType: "jardopi.goal", data: { goal: { text: "ship v2" } } },
-    { type: "custom", customType: "jardopi.subagents.active", data: { name: "codegraph" } },
-    { type: "custom", customType: "jardopi.fuckit", data: { bypass: true } },
-    { type: "custom", customType: "jardopi.ultracode", data: { on: true } },
+    { type: "custom", customType: "sypi.goal", data: { goal: { text: "ship v1" } } },
+    { type: "custom", customType: "sypi.goal", data: { goal: { text: "ship v2" } } },
+    { type: "custom", customType: "sypi.subagents.active", data: { name: "codegraph" } },
+    { type: "custom", customType: "sypi.fuckit", data: { bypass: true } },
+    { type: "custom", customType: "sypi.ultracode", data: { on: true } },
     {
       type: "custom",
-      customType: "jardopi.subagents.usage",
+      customType: "sypi.subagents.usage",
       data: { active: 2, tokensLast10s: 500, at: 1_000 },
     },
   ];
@@ -187,7 +187,7 @@ describe("core/session-usage foldSessionUsage (single-pass, T-353/T-354)", () =>
     // a grown transcript busts the cache
     const grown = [
       ...entries,
-      { type: "custom", customType: "jardopi.fuckit", data: { bypass: false } },
+      { type: "custom", customType: "sypi.fuckit", data: { bypass: false } },
     ];
     expect(reader.read(grown, 1_000, neverOAuth).fuckit).toBe(false);
   });

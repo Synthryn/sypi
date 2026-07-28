@@ -5,7 +5,7 @@
  * DI seam (`buildAstEdit`) so tests drive canned `sg` output with no binary.
  */
 import { Type } from "typebox";
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
 import { genericToolCard, strArg, toolCardRenderers } from "../../core/index.ts";
 
 /** Per-run `sg` timeout (ms) — a safety cap, not a perf expectation. */
@@ -254,7 +254,7 @@ export function buildAstEdit(deps: { run: SgRunner }): (pi: ExtensionAPI) => voi
   };
 }
 
-export default function jardopiAstEdit(pi: ExtensionAPI): void {
+export default function sypiAstEdit(pi: ExtensionAPI): void {
   const run: SgRunner = async (args, signal) => {
     const options: { signal?: AbortSignal; timeout?: number } = { timeout: SG_TIMEOUT_MS };
     if (signal !== undefined) options.signal = signal;

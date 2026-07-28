@@ -274,9 +274,9 @@ describe("blast-radius gate", () => {
 
 // --- scope flag ------------------------------------------------------------
 
-/** Injected declared-scope: only files under extensions/jardopi-scope/ are in scope. */
+/** Injected declared-scope: only files under extensions/sypi-scope/ are in scope. */
 function declared(): { root: string; allowed: Set<string> } {
-  return { root: "/repo", allowed: new Set(["extensions/jardopi-scope/**"]) };
+  return { root: "/repo", allowed: new Set(["extensions/sypi-scope/**"]) };
 }
 
 describe("scope flag", () => {
@@ -285,14 +285,14 @@ describe("scope flag", () => {
     await write(h, "src/other.ts", "new\n");
     expect(h.sentMessages).toHaveLength(1);
     const message = h.sentMessages[0];
-    expect(message?.customType).toBe("jardopi.scope.flag");
+    expect(message?.customType).toBe("sypi.scope.flag");
     expect(String(message?.content)).toContain("src/other.ts");
     expect(String(message?.content)).toContain("outside the declared task scope");
   });
 
   it("stays silent for an edit inside the declared paths", async () => {
     const h = await load({ allowedPaths: declared }, { cwd: "/repo" });
-    await write(h, "extensions/jardopi-scope/new.ts", "ok\n");
+    await write(h, "extensions/sypi-scope/new.ts", "ok\n");
     expect(h.sentMessages).toHaveLength(0);
   });
 
@@ -411,9 +411,9 @@ describe("overBudget / fingerprint / renderBlast", () => {
 describe("extractPathTokens", () => {
   it("lifts path-shaped tokens incl. globs, ignoring bare words", () => {
     const tokens = extractPathTokens(
-      "Work in `extensions/jardopi-scope/**` and core/gate.ts. Do NOT touch package.",
+      "Work in `extensions/sypi-scope/**` and core/gate.ts. Do NOT touch package.",
     );
-    expect(tokens).toContain("extensions/jardopi-scope/**");
+    expect(tokens).toContain("extensions/sypi-scope/**");
     expect(tokens).toContain("core/gate.ts");
     expect(tokens).not.toContain("package");
   });
@@ -421,11 +421,11 @@ describe("extractPathTokens", () => {
 
 describe("inScope", () => {
   it("matches globs, dir prefixes, and exact files", () => {
-    const allowed = new Set(["extensions/jardopi-scope/**", "core/gate.ts", "docs/"]);
-    expect(inScope("extensions/jardopi-scope/index.ts", allowed)).toBe(true);
+    const allowed = new Set(["extensions/sypi-scope/**", "core/gate.ts", "docs/"]);
+    expect(inScope("extensions/sypi-scope/index.ts", allowed)).toBe(true);
     expect(inScope("core/gate.ts", allowed)).toBe(true);
     expect(inScope("docs/plan.md", allowed)).toBe(true);
-    expect(inScope("extensions/jardopi-goal/index.ts", allowed)).toBe(false);
+    expect(inScope("extensions/sypi-goal/index.ts", allowed)).toBe(false);
     expect(inScope("core/state.ts", allowed)).toBe(false);
   });
   it("treats an empty declared set as no restriction", () => {

@@ -1,11 +1,11 @@
 /**
- * jardopi-cc-seed: optionally seed Pi's anthropic auth from local Claude Code
+ * sypi-cc-seed: optionally seed Pi's anthropic auth from local Claude Code
  * credentials. Pure convenience; every failure is a silent no-op.
  */
 import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent";
 import { authPath } from "../../core/index.ts";
 
 interface CcCredentials {
@@ -38,9 +38,9 @@ function parseCcCredentials(raw: string): CcCredentials | undefined {
   return { access, refresh, expires };
 }
 
-/** CC credentials file path; JARDOPI_CC_CREDENTIALS overrides for tests. */
+/** CC credentials file path; SYPI_CC_CREDENTIALS overrides for tests. */
 function ccCredentialsFile(): { path: string; overridden: boolean } {
-  const override = process.env["JARDOPI_CC_CREDENTIALS"];
+  const override = process.env["SYPI_CC_CREDENTIALS"];
   if (override !== undefined && override !== "") return { path: override, overridden: true };
   return { path: join(homedir(), ".claude", ".credentials.json"), overridden: false };
 }
@@ -116,7 +116,7 @@ async function seedIfPossible(pi: ExtensionAPI, ctx: ExtensionContext): Promise<
   ctx.ui.notify("anthropic auth seeded from Claude Code", "info");
 }
 
-export default function jardopiCcSeed(pi: ExtensionAPI): void {
+export default function sypiCcSeed(pi: ExtensionAPI): void {
   pi.on("session_start", async (_event, ctx): Promise<void> => {
     await seedIfPossible(pi, ctx);
   });

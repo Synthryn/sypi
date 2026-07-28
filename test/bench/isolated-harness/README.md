@@ -6,11 +6,11 @@ OpenRouter) against the **same** cloned repo (`expressjs/express` pinned to
 `v5.2.1`), doing the **same** repo-comprehension tasks. The only variable is the
 harness, so the numbers are the harness.
 
-Roster (12): `pi` (bare host, no extensions), `jardopi` (Pi + all extensions),
+Roster (12): `pi` (bare host, no extensions), `sypi` (Pi + all extensions),
 `oh-my-pi` (a Pi fork), `opencode`, `claude-code`, `codex`, `aider`,
 `qwen-code`, `goose`, `crush`, `kilo-code`, `kimi-code`. The first three are a
-deliberate triad: **bare pi -> jardopi -> oh-my-pi** isolates exactly what
-jardopi's extension bundle costs at launch and in context.
+deliberate triad: **bare pi -> sypi -> oh-my-pi** isolates exactly what
+sypi's extension bundle costs at launch and in context.
 
 ## What it measures
 
@@ -29,7 +29,7 @@ median with p95 + stddev + sample size; an absent field is `-`, never a faked 0:
   CLI streams; equal to total time where it only emits one blob, flagged).
 - **Total response time**, **output speed** (tok/s over the generation window).
 - **Context sent (input tokens)** - how much each harness stuffs into the model
-  per turn. This is where bare `pi` and `jardopi` diverge hardest: the delta is
+  per turn. This is where bare `pi` and `sypi` diverge hardest: the delta is
   the extension system-prompt/tooling overhead.
 - **Total tokens**, **cache-read tokens** + **cache hit rate**, **peak query
   RAM** (heaviness under load).
@@ -82,7 +82,7 @@ Results land in `results/<harness>/run-*.json`; `run-all.sh` finishes by calling
 `aggregate.py`, which writes `results/report.md` and prints the tables. This
 spends real DeepSeek credits (cheap - small prompts x harnesses x repeats).
 
-`jardopi` installs the distributed product from git
+`sypi` installs the distributed product from git
 (`pi install git:github.com/jardo5/jardopi`), not the local working tree, so the
 row reflects what a real user gets. Bare `pi` installs the same Pi host with no
 extensions.
@@ -109,7 +109,7 @@ every cached token at the uncached price.
 `headless` (one-shot query argv), `env`, and a `usage` spec (how to pull
 tokens/cost from its output). `bench.py` is one generic engine over that file -
 adding a harness is a new entry plus a `harnesses/<id>/Dockerfile` that does
-`FROM jardopi-bench-base` and installs the one CLI.
+`FROM sypi-bench-base` and installs the one CLI.
 
 ### Provisional vs verified
 

@@ -1,5 +1,5 @@
 /**
- * jardopi-applypatch: model-gated edit adapter.
+ * sypi-applypatch: model-gated edit adapter.
  *
  * OpenAI/Codex models edit more reliably with the freeform `apply_patch`
  * envelope than with line-anchored edits, so this extension offers ONE
@@ -8,14 +8,14 @@
  *
  * It is NOT a third general edit tool: the tool only *applies* when the active
  * model is OpenAI/Codex. For any other model it returns a short, non-error
- * note pointing the agent at the default edit tool (jardopi-hashline `edit`).
+ * note pointing the agent at the default edit tool (sypi-hashline `edit`).
  * Gating lives entirely inside this tool; it never touches hashline or Pi's
  * active-tool set. A `model_select` hook just notifies which format is live.
  */
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
 import { Type } from "typebox";
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent";
 import { genericToolCard, strArg, toolCardRenderers } from "../../core/index.ts";
 
 const BEGIN = "*** Begin Patch";
@@ -342,7 +342,7 @@ function readModel(ctx: ExtensionContext): ModelLike | undefined {
 
 const DEFER_MESSAGE =
   "apply_patch is inactive for this model — the default edit tool " +
-  "(jardopi-hashline `edit`) is active. Use that to edit files.";
+  "(sypi-hashline `edit`) is active. Use that to edit files.";
 
 const parameters = Type.Object({
   patch: Type.String({
@@ -379,7 +379,7 @@ export default function (pi: ExtensionAPI): void {
     description:
       "Edit files with an OpenAI/Codex apply_patch envelope (add/update/delete). " +
       "Active only when the model is OpenAI/Codex; for other models it defers to the " +
-      "default edit tool (jardopi-hashline).",
+      "default edit tool (sypi-hashline).",
     parameters,
     async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
       if (!isApplyPatchModel(readModel(ctx))) {
@@ -404,7 +404,7 @@ export default function (pi: ExtensionAPI): void {
     if (!ctx.hasUI) return;
     const message = isApplyPatchModel(readModel(ctx))
       ? "apply_patch edit format active (OpenAI/Codex model)"
-      : "default edit tool active (jardopi-hashline)";
+      : "default edit tool active (sypi-hashline)";
     ctx.ui.notify(message, "info");
   });
 }

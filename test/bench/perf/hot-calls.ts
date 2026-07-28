@@ -49,7 +49,7 @@ export function hotCallSamples(
   trials: number,
   warmup: number = 1,
 ): HotCallSampleSet {
-  const home = mkdtempSync(join(tmpdir(), "jardopi-perf-hotcall-"));
+  const home = mkdtempSync(join(tmpdir(), "sypi-perf-hotcall-"));
   process.env["PI_CODING_AGENT_DIR"] = home;
   try {
     seedRuleset();

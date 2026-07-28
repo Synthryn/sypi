@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import type { SelectItem, SelectListTheme } from "@earendil-works/pi-tui";
+import type { ExtensionContext } from "@synthryn/sypi-coding-agent";
+import type { SelectItem, SelectListTheme } from "@synthryn/sypi-tui";
 import { beforeEach, describe, expect, it } from "vitest";
 import {
   parseInline,
@@ -311,7 +311,7 @@ describe("core/markdown renderer", () => {
   });
 });
 
-describe("jardopi-view buildViewLines & component", () => {
+describe("sypi-view buildViewLines & component", () => {
   const bigDoc = Array.from({ length: 40 }, (_, i) => `line ${i}`).join("\n\n");
 
   it("collapsed view previews PREVIEW_LINES plus a hint naming the expand key", () => {
@@ -361,7 +361,7 @@ describe("jardopi-view buildViewLines & component", () => {
   });
 });
 
-describe("jardopi-view /md picker helpers", () => {
+describe("sypi-view /md picker helpers", () => {
   it("findMarkdownFiles recurses, skips ignored/dotdirs, and sorts the result", () => {
     const h = createHarness();
     writeFileSync(join(h.cwd, "b.md"), "# B");
@@ -426,7 +426,7 @@ function getRenderResult(h: Harness): RenderResultFn {
   return withRender.renderResult;
 }
 
-describe("jardopi-view extension", () => {
+describe("sypi-view extension", () => {
   let h: Harness;
 
   beforeEach(async () => {

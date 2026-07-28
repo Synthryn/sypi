@@ -1,5 +1,5 @@
 /**
- * jardopi-scheduler tests — cron/interval/once parsing, the single-runner lock,
+ * sypi-scheduler tests — cron/interval/once parsing, the single-runner lock,
  * fire logic (fake timers), the op-dispatch tool, and the command surfaces.
  * All state lands in the harness's temp PI_CODING_AGENT_DIR, never real ~/.pi.
  */

@@ -1,21 +1,21 @@
 /**
- * jardopi-mcp/board — the `/mcp` Convention-A board.
+ * sypi-mcp/board — the `/mcp` Convention-A board.
  *
  * One row per configured server (active / inactive / failed), a status glyph
  * per row, and a hovered-row detail panel showing the full tool count / error
  * / inactive reason (never truncated). Enter drills in by requesting a
  * reconnect of the hovered server; Esc closes. Mirrors
- * `jardopi-subagents/drilldown.ts`'s shape (SelectList + detail panel below),
+ * `sypi-subagents/drilldown.ts`'s shape (SelectList + detail panel below),
  * but scoped locally — no cross-extension import (L1).
  */
-import type { ThemeColor } from "@earendil-works/pi-coding-agent";
+import type { ThemeColor } from "@synthryn/sypi-coding-agent";
 import type {
   Component,
   SelectItem,
   SelectListLayoutOptions,
   SelectListTheme,
-} from "@earendil-works/pi-tui";
-import { SelectList } from "@earendil-works/pi-tui";
+} from "@synthryn/sypi-tui";
+import { SelectList } from "@synthryn/sypi-tui";
 import type { KeyValueRow } from "../../core/index.ts";
 import { clampLines, keyValue, renderSpans, rule, span } from "../../core/index.ts";
 

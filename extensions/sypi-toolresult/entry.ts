@@ -3,9 +3,9 @@
  * transpiled by jiti. Keep dependency-free (only `core/lazy.ts`); the
  * real module loads via dynamic import.
  */
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
 import { lazyExtension } from "../../core/lazy.ts";
 
 export default function (pi: ExtensionAPI): Promise<void> {
-  return lazyExtension(pi, "jardopi-toolresult", () => import("./index.ts"));
+  return lazyExtension(pi, "sypi-toolresult", () => import("./index.ts"));
 }

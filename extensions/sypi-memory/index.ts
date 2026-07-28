@@ -1,11 +1,11 @@
 /**
- * jardopi-memory — local vector memory.
+ * sypi-memory — local vector memory.
  *
  * One `memory` tool (op: add | search | forget) plus a `context` hook that
  * auto-retrieves the top-k relevant notes each turn and prepends them, bounded
  * to top-k, never the whole store. Facts are namespaced by project slug (with a
  * shared `global` namespace), embedded with bge-small-en-v1.5, and stored in a
- * single sqlite-vec file under `~/.pi/agent/jardopi/memory/`. Nothing is ever
+ * single sqlite-vec file under `~/.pi/agent/sypi/memory/`. Nothing is ever
  * written into the user's repo (L3). The store/embedder are injected so the
  * whole surface is testable without a model download. A human-facing `/memory`
  * command (bare = list recent · `<query>` = search · `forget <id>` = delete)
@@ -14,8 +14,8 @@
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { Type } from "typebox";
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { getSelectListTheme } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
+import { getSelectListTheme } from "@synthryn/sypi-coding-agent";
 import {
   activeProfile,
   genericToolCard,
@@ -90,11 +90,11 @@ export const INJECT_FLOOR = HYBRID_FLOOR;
  */
 export const CANDIDATE_POOL = 24;
 /** Marks injected notes so they're recognizable in the transcript. */
-export const MEMORY_MARKER = "⟦jardopi-memory⟧";
+export const MEMORY_MARKER = "⟦sypi-memory⟧";
 /** Session-entry customType for the post-compaction re-search injection. */
-export const RESEARCH_TYPE = "jardopi.memory.research";
+export const RESEARCH_TYPE = "sypi.memory.research";
 /** Message customType for an injected failure-recurrence hint. */
-export const FAILURE_HINT_TYPE = "jardopi.memory.failure";
+export const FAILURE_HINT_TYPE = "sypi.memory.failure";
 /** How many recent notes bare `/memory` lists. */
 export const LIST_LIMIT = 10;
 /** Result cap for `/memory <query>` (matches the tool's search default). */
@@ -734,10 +734,10 @@ export function registerMemory(
 
 /**
  * Default peer specifier the local-embedder opt-in dynamic-imports. Not a
- * jardopi dependency: the user installs a module of this name, or overrides
+ * sypi dependency: the user installs a module of this name, or overrides
  * it via `memory.localEmbedder.module`.
  */
-export const DEFAULT_LOCAL_EMBEDDER_MODULE = "jardopi-local-embedder";
+export const DEFAULT_LOCAL_EMBEDDER_MODULE = "sypi-local-embedder";
 /** Conservative resident-footprint estimate for a small local embedder (256 MiB). */
 export const DEFAULT_LOCAL_EMBEDDER_FOOTPRINT_BYTES = 256 * 1024 * 1024;
 

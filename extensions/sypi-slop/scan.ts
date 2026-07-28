@@ -1,5 +1,5 @@
 /**
- * jardopi-slop/scan — the pure, injectable slop scanner. No fs, no host, no
+ * sypi-slop/scan — the pure, injectable slop scanner. No fs, no host, no
  * I/O — the caller passes text in. Only `engine:'regex'`/`'heuristic'` rules
  * run here; `engine:'agent'` rules are returned as guidance elsewhere.
  * Offset→line uses a precomputed line-start index + binary search, built once

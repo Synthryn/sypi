@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { SelectListTheme } from "@earendil-works/pi-tui";
+import type { SelectListTheme } from "@synthryn/sypi-tui";
 import type { AgentDef } from "./agentdefs.ts";
 import {
   agentOutputText,

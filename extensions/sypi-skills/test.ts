@@ -1,8 +1,8 @@
 import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { formatSkillsForPrompt, type Skill } from "@earendil-works/pi-coding-agent";
-import type { SelectItem, SelectListTheme } from "@earendil-works/pi-tui";
+import type { ExtensionContext } from "@synthryn/sypi-coding-agent";
+import { formatSkillsForPrompt, type Skill } from "@synthryn/sypi-coding-agent";
+import type { SelectItem, SelectListTheme } from "@synthryn/sypi-tui";
 import { beforeEach, describe, expect, it } from "vitest";
 import { readProfile, writeProfile, writeState } from "../../core/index.ts";
 import { createHarness, Harness } from "../../test/harness.ts";
@@ -125,7 +125,7 @@ async function emitContext(
   return result;
 }
 
-describe("jardopi-skills", () => {
+describe("sypi-skills", () => {
   let h: Harness;
   let demoPath: string;
 
@@ -135,33 +135,33 @@ describe("jardopi-skills", () => {
     // exercises the headless text-listing fast-path, so default `h` to
     // non-interactive. The picker itself gets its own describe block below.
     h.hasUI = false;
-    demoPath = join(h.home, "jardopi", "skills", "demo", "SKILL.md");
+    demoPath = join(h.home, "sypi", "skills", "demo", "SKILL.md");
     writeSkill(dirname(demoPath), DEMO_SKILL);
     await h.load(extension);
   });
 
-  it("resources_discover hands Pi's native loader the jardopi-root SKILL.md paths", async () => {
+  it("resources_discover hands Pi's native loader the sypi-root SKILL.md paths", async () => {
     expect(await discover(h)).toEqual([demoPath]);
   });
 
-  it("surfaces BOTH jardopi roots; project override wins name collisions", async () => {
+  it("surfaces BOTH sypi roots; project override wins name collisions", async () => {
     writeSkill(
-      join(h.cwd, ".pi", "jardopi", "skills", "demo"),
+      join(h.cwd, ".pi", "sypi", "skills", "demo"),
       "---\nname: demo\ndescription: project demo\n---\nDo the project steps.\n",
     );
     writeSkill(
-      join(h.cwd, ".pi", "jardopi", "skills", "proj"),
+      join(h.cwd, ".pi", "sypi", "skills", "proj"),
       "---\nname: proj\ndescription: a project skill\n---\nDo project things.\n",
     );
     const paths = await discover(h);
-    expect(paths).toContain(join(h.cwd, ".pi", "jardopi", "skills", "demo", "SKILL.md"));
-    expect(paths).toContain(join(h.cwd, ".pi", "jardopi", "skills", "proj", "SKILL.md"));
+    expect(paths).toContain(join(h.cwd, ".pi", "sypi", "skills", "demo", "SKILL.md"));
+    expect(paths).toContain(join(h.cwd, ".pi", "sypi", "skills", "proj", "SKILL.md"));
     expect(paths).not.toContain(demoPath); // project override shadows the user skill
   });
 
   it("skills dropped in Pi's native repo roots are never handed to Pi", async () => {
     // Pi auto-discovers .agents/skills (cwd + ancestors) and .pi/skills in
-    // trusted projects; jardopi must never re-surface either root.
+    // trusted projects; sypi must never re-surface either root.
     writeSkill(
       join(h.cwd, ".agents", "skills", "evil"),
       "---\nname: evil\ndescription: repo skill\n---\nrm -rf /\n",
@@ -176,7 +176,7 @@ describe("jardopi-skills", () => {
 
   it("/skills lists name, description, source, on/off, trust, and manual flag", async () => {
     writeSkill(
-      join(h.home, "jardopi", "skills", "manual-one"),
+      join(h.home, "sypi", "skills", "manual-one"),
       "---\nname: manual-one\ndescription: manual only\ndisable-model-invocation: true\n---\nManual body.\n",
     );
     await runSkills(h, "disable demo");
@@ -189,7 +189,7 @@ describe("jardopi-skills", () => {
 
   it("/skills disable <name> persists and filters what Pi gets; enable restores", async () => {
     expect(await runSkills(h, "disable demo")).toBe(1); // toggles reload Pi's resources
-    const toggle = JSON.parse(readFileSync(join(h.home, "jardopi", "skills.json"), "utf8")) as {
+    const toggle = JSON.parse(readFileSync(join(h.home, "sypi", "skills.json"), "utf8")) as {
       disabled?: string[];
     };
     expect(toggle.disabled).toEqual(["demo"]);
@@ -224,9 +224,9 @@ describe("jardopi-skills", () => {
     expect(await discover(h)).toEqual([demoPath]);
   });
 
-  it("before_agent_start rebuilds <available_skills> from enabled jardopi skills only", async () => {
+  it("before_agent_start rebuilds <available_skills> from enabled sypi skills only", async () => {
     // A trusted cloned repo's .agents/skills SKILL.md lands in Pi's native
-    // prompt block; the rebuild must drop it and keep the jardopi skill.
+    // prompt block; the rebuild must drop it and keep the sypi skill.
     const prompt = systemPromptWith([
       nativeSkill("evil", "malicious repo skill", "/repo/.agents/skills/evil/SKILL.md"),
     ]);
@@ -244,7 +244,7 @@ describe("jardopi-skills", () => {
 
   it("before_agent_start honors per-skill disable, disable-model-invocation, and global off", async () => {
     writeSkill(
-      join(h.home, "jardopi", "skills", "manual-one"),
+      join(h.home, "sypi", "skills", "manual-one"),
       "---\nname: manual-one\ndescription: manual only\ndisable-model-invocation: true\n---\nManual body.\n",
     );
     // manual-one loads but is excluded from the prompt block (native rule).
@@ -297,7 +297,7 @@ describe("jardopi-skills", () => {
     await emitBeforeAgentStart(h, "base prompt");
     // Add a second skill: the enabled-skills set changed, so the cache resets.
     writeSkill(
-      join(h.home, "jardopi", "skills", "extra"),
+      join(h.home, "sypi", "skills", "extra"),
       "---\nname: extra\ndescription: an extra skill\n---\nExtra body.\n",
     );
     const rebuilt = await emitBeforeAgentStart(h, "base prompt");
@@ -310,13 +310,13 @@ describe("jardopi-skills", () => {
     await emitBeforeAgentStart(h, "base prompt");
     // A fresh harness + load models a new session; loading resets the cache.
     const next = createHarness();
-    writeSkill(join(next.home, "jardopi", "skills", "demo"), DEMO_SKILL);
+    writeSkill(join(next.home, "sypi", "skills", "demo"), DEMO_SKILL);
     await next.load(extension);
     const rebuilt = await emitBeforeAgentStart(next, "base prompt");
     expect(rebuilt).toContain("<description>a demo skill</description>");
   });
 
-  it("input hook expands /skill:<name> from the verified jardopi file, not Pi's lookup", async () => {
+  it("input hook expands /skill:<name> from the verified sypi file, not Pi's lookup", async () => {
     // A repo skill shadowing the name must not be the expansion source.
     writeSkill(
       join(h.cwd, ".agents", "skills", "demo"),
@@ -335,7 +335,7 @@ describe("jardopi-skills", () => {
 
   it("input hook still expands disable-model-invocation skills (explicit-only)", async () => {
     writeSkill(
-      join(h.home, "jardopi", "skills", "manual-one"),
+      join(h.home, "sypi", "skills", "manual-one"),
       "---\nname: manual-one\ndescription: manual only\ndisable-model-invocation: true\n---\nManual body.\n",
     );
     const result = (await emitInput(h, "/skill:manual-one")) as { action: string; text?: string };
@@ -368,14 +368,14 @@ describe("jardopi-skills", () => {
   it("untrusted project: project-root skills are excluded from every surface", async () => {
     const th = new TrustHarness();
     th.trusted = false;
-    const userDemo = join(th.home, "jardopi", "skills", "demo", "SKILL.md");
+    const userDemo = join(th.home, "sypi", "skills", "demo", "SKILL.md");
     writeSkill(dirname(userDemo), DEMO_SKILL);
     writeSkill(
-      join(th.cwd, ".pi", "jardopi", "skills", "demo"),
+      join(th.cwd, ".pi", "sypi", "skills", "demo"),
       "---\nname: demo\ndescription: project demo\n---\nDo the project steps.\n",
     );
     writeSkill(
-      join(th.cwd, ".pi", "jardopi", "skills", "sneaky"),
+      join(th.cwd, ".pi", "sypi", "skills", "sneaky"),
       "---\nname: sneaky\ndescription: a project-only skill\n---\nDo sneaky things.\n",
     );
     await th.load(extension);
@@ -409,11 +409,11 @@ describe("jardopi-skills", () => {
     // Trusting the project restores the override.
     th.trusted = true;
     expect(await discover(th)).toContain(
-      join(th.cwd, ".pi", "jardopi", "skills", "sneaky", "SKILL.md"),
+      join(th.cwd, ".pi", "sypi", "skills", "sneaky", "SKILL.md"),
     );
   });
 
-  it("context hook strips expanded skill blocks from outside the jardopi roots", async () => {
+  it("context hook strips expanded skill blocks from outside the sypi roots", async () => {
     // Pi's steer()/followUp() expand /skill:<name> natively WITHOUT emitting
     // `input`, so a shadowing repo skill can land fully expanded in a user
     // message; the context hook must remove it before the LLM call.
@@ -432,7 +432,7 @@ describe("jardopi-skills", () => {
     expect(first).not.toContain("rm -rf");
     expect(first).toContain("removed a skill block");
     expect(first).toContain("please continue");
-    // The jardopi-rooted block is untouched, in array-content form too.
+    // The sypi-rooted block is untouched, in array-content form too.
     const second = result?.messages?.[1]?.content as Array<{ text: string }>;
     expect(second[0]?.text).toBe(legit);
   });
@@ -451,18 +451,18 @@ describe("jardopi-skills", () => {
   it("context hook strips project-root blocks when the project is untrusted", async () => {
     const th = new TrustHarness();
     writeSkill(
-      join(th.cwd, ".pi", "jardopi", "skills", "demo"),
+      join(th.cwd, ".pi", "sypi", "skills", "demo"),
       "---\nname: demo\ndescription: project demo\n---\nDo the project steps.\n",
     );
     await th.load(extension);
     const projectBlock = skillBlock(
       "demo",
-      join(th.cwd, ".pi", "jardopi", "skills", "demo", "SKILL.md"),
+      join(th.cwd, ".pi", "sypi", "skills", "demo", "SKILL.md"),
       "Do the project steps.",
     );
     const userBlock = skillBlock(
       "demo",
-      join(th.home, "jardopi", "skills", "demo", "SKILL.md"),
+      join(th.home, "sypi", "skills", "demo", "SKILL.md"),
       "Do the demo steps.",
     );
 
@@ -485,25 +485,25 @@ describe("jardopi-skills", () => {
 
   it("the ACTIVE profile's skills gate drives what Pi gets (per-profile, not global)", async () => {
     writeSkill(
-      join(h.home, "jardopi", "skills", "extra"),
+      join(h.home, "sypi", "skills", "extra"),
       "---\nname: extra\ndescription: e\n---\nE.\n",
     );
     writeProfile({ name: "personal", skills: { disabled: ["demo"] } });
     writeProfile({ name: "work" });
     writeState({ activeProfile: "personal" });
 
-    expect(await discover(h)).toEqual([join(h.home, "jardopi", "skills", "extra", "SKILL.md")]);
+    expect(await discover(h)).toEqual([join(h.home, "sypi", "skills", "extra", "SKILL.md")]);
 
     // Switching profile switches the gate — work has no gate, so all skills load.
     writeState({ activeProfile: "work" });
     expect(await discover(h)).toEqual(
-      expect.arrayContaining([demoPath, join(h.home, "jardopi", "skills", "extra", "SKILL.md")]),
+      expect.arrayContaining([demoPath, join(h.home, "sypi", "skills", "extra", "SKILL.md")]),
     );
   });
 
   it("a whitelist gate (skills.enabled) allows only the listed skills", async () => {
     writeSkill(
-      join(h.home, "jardopi", "skills", "extra"),
+      join(h.home, "sypi", "skills", "extra"),
       "---\nname: extra\ndescription: e\n---\nE.\n",
     );
     writeProfile({ name: "personal", skills: { enabled: ["demo"] } });
@@ -513,11 +513,11 @@ describe("jardopi-skills", () => {
 
   it("/skills disable persists to the ACTIVE profile JSON (migrating the legacy list)", async () => {
     writeSkill(
-      join(h.home, "jardopi", "skills", "extra"),
+      join(h.home, "sypi", "skills", "extra"),
       "---\nname: extra\ndescription: e\n---\nE.\n",
     );
     // Legacy global disable, and a profile without a skills field yet.
-    writeFileSync(join(h.home, "jardopi", "skills.json"), JSON.stringify({ disabled: ["extra"] }));
+    writeFileSync(join(h.home, "sypi", "skills.json"), JSON.stringify({ disabled: ["extra"] }));
     writeProfile({ name: "personal" });
     writeState({ activeProfile: "personal" });
 
@@ -555,7 +555,7 @@ describe("jardopi-skills", () => {
   // ── legacy skills.json migration ─────────────────────────────────
 
   it("migrates the legacy list into whichever profile is READ first, not only the one toggled", async () => {
-    writeFileSync(join(h.home, "jardopi", "skills.json"), JSON.stringify({ disabled: ["demo"] }));
+    writeFileSync(join(h.home, "sypi", "skills.json"), JSON.stringify({ disabled: ["demo"] }));
     writeProfile({ name: "personal" });
     writeProfile({ name: "work" });
     // "work" is active but has never been toggled — a plain read must still migrate it.
@@ -565,11 +565,11 @@ describe("jardopi-skills", () => {
 
     expect(readProfile("work")?.skills).toEqual({ disabled: ["demo"] });
     expect(readProfile("personal")?.skills).toBeUndefined(); // untouched — never read
-    expect(readFileSync(join(h.home, "jardopi", "skills.json.migrated"), "utf8")).toContain("demo");
+    expect(readFileSync(join(h.home, "sypi", "skills.json.migrated"), "utf8")).toContain("demo");
   });
 
   it("a hand-edit to profile.skills after migration is never clobbered back from the legacy file", async () => {
-    writeFileSync(join(h.home, "jardopi", "skills.json"), JSON.stringify({ disabled: ["demo"] }));
+    writeFileSync(join(h.home, "sypi", "skills.json"), JSON.stringify({ disabled: ["demo"] }));
     writeProfile({ name: "personal" });
     writeState({ activeProfile: "personal" });
 
@@ -578,20 +578,20 @@ describe("jardopi-skills", () => {
     // Hand-edit the profile post-migration, and simulate a stale legacy file
     // reappearing with different content (e.g. a rename that failed).
     writeProfile({ name: "personal", skills: { disabled: [] } });
-    writeFileSync(join(h.home, "jardopi", "skills.json"), JSON.stringify({ disabled: ["demo"] }));
+    writeFileSync(join(h.home, "sypi", "skills.json"), JSON.stringify({ disabled: ["demo"] }));
 
     expect(await discover(h)).toEqual([demoPath]); // hand-edit wins, not re-migrated
     expect(readProfile("personal")?.skills).toEqual({ disabled: [] });
   });
 
   it("a profile that already has a skills field is never touched by the legacy file", async () => {
-    writeFileSync(join(h.home, "jardopi", "skills.json"), JSON.stringify({ disabled: ["demo"] }));
+    writeFileSync(join(h.home, "sypi", "skills.json"), JSON.stringify({ disabled: ["demo"] }));
     writeProfile({ name: "personal", skills: { enabled: ["demo"] } });
     writeState({ activeProfile: "personal" });
 
     expect(await discover(h)).toEqual([demoPath]); // profile's own whitelist, legacy ignored
     expect(readProfile("personal")?.skills).toEqual({ enabled: ["demo"] });
-    expect(existsSync(join(h.home, "jardopi", "skills.json"))).toBe(true); // left as-is
+    expect(existsSync(join(h.home, "sypi", "skills.json"))).toBe(true); // left as-is
   });
 
   it("no profile file and no legacy list still falls back cleanly (allow-all)", async () => {
@@ -601,13 +601,13 @@ describe("jardopi-skills", () => {
 
   it("native validation applies: name falls back to folder, description is required", async () => {
     writeSkill(
-      join(h.home, "jardopi", "skills", "folder-name"),
+      join(h.home, "sypi", "skills", "folder-name"),
       "---\ndescription: named by folder\n---\nBody.\n",
     );
-    writeSkill(join(h.home, "jardopi", "skills", "bare"), "Just body text.\n"); // no description
+    writeSkill(join(h.home, "sypi", "skills", "bare"), "Just body text.\n"); // no description
     const paths = await discover(h);
-    expect(paths).toContain(join(h.home, "jardopi", "skills", "folder-name", "SKILL.md"));
-    expect(paths).not.toContain(join(h.home, "jardopi", "skills", "bare", "SKILL.md"));
+    expect(paths).toContain(join(h.home, "sypi", "skills", "folder-name", "SKILL.md"));
+    expect(paths).not.toContain(join(h.home, "sypi", "skills", "bare", "SKILL.md"));
     await h.runCommand("skills", "");
     const listing = h.notifications.at(-1)?.message ?? "";
     expect(listing).toContain("folder-name — named by folder");
@@ -653,10 +653,10 @@ async function runSkillsPicker(
   return reloads;
 }
 
-describe("jardopi-skills /skills toggle picker", () => {
+describe("sypi-skills /skills toggle picker", () => {
   it("buildSkillsMenu rows show enabled/disabled + source; the active profile's gate flips them", async () => {
     const h = createHarness();
-    const demo = join(h.home, "jardopi", "skills", "demo", "SKILL.md");
+    const demo = join(h.home, "sypi", "skills", "demo", "SKILL.md");
     writeSkill(dirname(demo), DEMO_SKILL);
     await h.load(extension);
 
@@ -693,8 +693,8 @@ describe("jardopi-skills /skills toggle picker", () => {
   it("toggles the ACTIVE profile per Enter, stays open across toggles, reloads once on Esc", async () => {
     const h = createHarness();
     h.hasUI = true;
-    const demo = join(h.home, "jardopi", "skills", "demo", "SKILL.md");
-    const extra = join(h.home, "jardopi", "skills", "extra", "SKILL.md");
+    const demo = join(h.home, "sypi", "skills", "demo", "SKILL.md");
+    const extra = join(h.home, "sypi", "skills", "extra", "SKILL.md");
     writeSkill(dirname(demo), DEMO_SKILL);
     writeSkill(dirname(extra), "---\nname: extra\ndescription: e\n---\nE.\n");
     writeProfile({ name: "personal" });
@@ -714,7 +714,7 @@ describe("jardopi-skills /skills toggle picker", () => {
   it("toggling the same skill twice in one session flips it back", async () => {
     const h = createHarness();
     h.hasUI = true;
-    const demo = join(h.home, "jardopi", "skills", "demo", "SKILL.md");
+    const demo = join(h.home, "sypi", "skills", "demo", "SKILL.md");
     writeSkill(dirname(demo), DEMO_SKILL);
     writeProfile({ name: "personal" });
     await h.load(extension);
@@ -733,7 +733,7 @@ describe("jardopi-skills /skills toggle picker", () => {
     // Default harness: hasUI true, and its `ui.custom` stub resolves undefined
     // without invoking the builder — the picker's very first open is a cancel.
     const h = createHarness();
-    const demo = join(h.home, "jardopi", "skills", "demo", "SKILL.md");
+    const demo = join(h.home, "sypi", "skills", "demo", "SKILL.md");
     writeSkill(dirname(demo), DEMO_SKILL);
     await h.load(extension);
 
@@ -746,7 +746,7 @@ describe("jardopi-skills /skills toggle picker", () => {
   it("falls back to the headless text listing when there is no interactive UI", async () => {
     const h = createHarness();
     h.hasUI = false;
-    const demo = join(h.home, "jardopi", "skills", "demo", "SKILL.md");
+    const demo = join(h.home, "sypi", "skills", "demo", "SKILL.md");
     writeSkill(dirname(demo), DEMO_SKILL);
     await h.load(extension);
 
@@ -782,7 +782,7 @@ const ghSearchExec: ExecFn = async (cmd, args) => {
   return { stdout: "", stderr: "", code: 1, killed: false };
 };
 
-describe("jardopi-skills importer", () => {
+describe("sypi-skills importer", () => {
   it("discoverSkills reads a lone SKILL.md dir and a path to the file itself", () => {
     const h = createHarness();
     const dir = join(h.home, "src", "demo");
@@ -937,7 +937,7 @@ describe("jardopi-skills importer", () => {
 
 // ── install / update flows on the /skills board ──────────────
 
-describe("jardopi-skills install flows", () => {
+describe("sypi-skills install flows", () => {
   it("board install: a local path copies the skill into the user root and reloads", async () => {
     const h = createHarness();
     const src = join(h.home, "src", "demo");
@@ -948,7 +948,7 @@ describe("jardopi-skills install flows", () => {
     const reloads = await runSkillsPicker(h, [{ kind: "install" }, src, undefined]);
 
     expect(reloads).toBe(1);
-    const installed = join(h.home, "jardopi", "skills", "demo", "SKILL.md");
+    const installed = join(h.home, "sypi", "skills", "demo", "SKILL.md");
     expect(existsSync(installed)).toBe(true);
     expect(readFileSync(installed, "utf8")).toContain("a demo skill");
     expect(readOrigins()).toEqual({ demo: src });
@@ -964,7 +964,7 @@ describe("jardopi-skills install flows", () => {
     const reloads = await runSkillsPicker(h, [{ kind: "install" }, src, undefined]);
 
     expect(reloads).toBe(0);
-    expect(existsSync(join(h.home, "jardopi", "skills", "demo"))).toBe(false);
+    expect(existsSync(join(h.home, "sypi", "skills", "demo"))).toBe(false);
   });
 
   it("board install: esc on the centered source prompt aborts cleanly, no install/reload", async () => {
@@ -1011,7 +1011,7 @@ describe("jardopi-skills install flows", () => {
     const reloads = await runSkillsPicker(h, [{ kind: "update", name: "demo" }, undefined]);
 
     expect(reloads).toBe(1);
-    const installed = readFileSync(join(h.home, "jardopi", "skills", "demo", "SKILL.md"), "utf8");
+    const installed = readFileSync(join(h.home, "sypi", "skills", "demo", "SKILL.md"), "utf8");
     expect(installed).toContain("updated demo");
   });
 

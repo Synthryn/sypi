@@ -1,16 +1,16 @@
 /**
- * Task-format parity guard: jardopi-plan and jardopi-tasks each write task
+ * Task-format parity guard: sypi-plan and sypi-tasks each write task
  * files in ordna's frontmatter format but carry independent serializer and
  * body-template copies. This test fails the moment they drift, catching a
  * format change in one that isn't mirrored in the other at the gate instead
  * of silently producing files the other half can't parse.
  */
 import { describe, expect, it } from "vitest";
-import { serializeTask as planSerialize } from "../extensions/jardopi-plan/taskstore.ts";
-import { serializeTask as tasksSerialize } from "../extensions/jardopi-tasks/frontmatter.ts";
-import { TEMPLATE_BODY } from "../extensions/jardopi-tasks/store.ts";
+import { serializeTask as planSerialize } from "../extensions/sypi-plan/taskstore.ts";
+import { serializeTask as tasksSerialize } from "../extensions/sypi-tasks/frontmatter.ts";
+import { TEMPLATE_BODY } from "../extensions/sypi-tasks/store.ts";
 
-/** The jardopi-tasks equivalent of a freshly-created task (plan's default meta). */
+/** The sypi-tasks equivalent of a freshly-created task (plan's default meta). */
 function tasksEquivalent(id: string, title: string, status: string, today: string): string {
   return tasksSerialize({
     meta: {

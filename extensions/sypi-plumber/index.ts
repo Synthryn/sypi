@@ -1,5 +1,5 @@
 /**
- * jardopi-plumber — query a huge JSON/CSV/tool-response as SQL, get back only
+ * sypi-plumber — query a huge JSON/CSV/tool-response as SQL, get back only
  * the rows you asked for.
  *
  * Ingests a blob once into an in-memory relational view cached under
@@ -12,7 +12,7 @@
 import { readFileSync, statSync } from "node:fs";
 import { basename } from "node:path";
 import { Type } from "typebox";
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
 import { genericToolCard, strArg, toolCardRenderers } from "../../core/index.ts";
 import { ingest } from "./ingest.ts";
 import type { Format } from "./ingest.ts";

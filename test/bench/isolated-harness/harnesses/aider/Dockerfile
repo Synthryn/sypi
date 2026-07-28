@@ -2,7 +2,7 @@
 # flag + env (no config file needed): --model openrouter/deepseek/... and
 # OPENROUTER_API_KEY. aider prints a "Tokens: N sent, M received. Cost: $X"
 # line that bench.py scrapes (regex usage mode). PROVISIONAL on exact wording.
-FROM jardopi-bench-base:latest
+FROM sypi-bench-base:latest
 
 # Install via uv on Python 3.12 - modern aider's deps don't build on the base's
 # Python 3.13, so plain pip backtracks to an ancient (0.16.0) release that fails.

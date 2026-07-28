@@ -2,13 +2,13 @@
  * Grok subscription OAuth. Pi's `xai` provider is API-key only; this adds an
  * RFC-8628 device-code login so Grok runs on the subscription instead. Security:
  * endpoints are host-pinned to `*.x.ai`, and identity is always `grok-cli/*`
- * if a UA is needed, never `jardopi` — this presents to x.ai as their own
+ * if a UA is needed, never `sypi` — this presents to x.ai as their own
  * first-party client, per design law L6. Client id comes from
  * `profile.providers.xai.clientId` (default `grok-cli`), with the legacy
  * `XAI_OAUTH_CLIENT_ID` env as an override. OAuth tokens live in Pi's auth
  * store, never the profile.
  */
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
 import { activeProfile, readExtConfig, readProfile, type OAuthTokens } from "../../core/index.ts";
 import { deviceLogin, refreshTokens } from "../../core/oauth-device.ts";
 

@@ -1,8 +1,8 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import type { SelectItem, SelectListTheme } from "@earendil-works/pi-tui";
+import type { ExtensionContext } from "@synthryn/sypi-coding-agent";
+import type { SelectItem, SelectListTheme } from "@synthryn/sypi-tui";
 import { describe, expect, it } from "vitest";
 import {
   activeProfile,
@@ -45,7 +45,7 @@ const FAKE_THEME: SelectListTheme = {
   noMatch: (text) => text,
 };
 
-/** Repo root — the jardopi package root the extension gates against. */
+/** Repo root — the sypi package root the extension gates against. */
 const PACKAGE_ROOT = resolve(fileURLToPath(new URL("../..", import.meta.url)));
 
 async function setup(): Promise<Harness> {
@@ -94,7 +94,7 @@ function completionsOf(
   ).getArgumentCompletions;
 }
 
-describe("jardopi-profile", () => {
+describe("sypi-profile", () => {
   it("summarizes theme and provider hints from the profile JSON", () => {
     expect(profileSummary({ name: "work", theme: "maple", model: "anthropic/claude-x" })).toBe(
       "theme:maple · anthropic",
@@ -149,7 +149,7 @@ describe("jardopi-profile", () => {
     const reloads = await runProfile(h, "work");
 
     expect(activeProfile()).toBe("work");
-    const state = readFileSync(join(h.home, "jardopi", "state.json"), "utf8");
+    const state = readFileSync(join(h.home, "sypi", "state.json"), "utf8");
     expect(state).toContain("work");
     expect(h.notifications.at(-1)).toEqual({ message: "profile: work", level: "info" });
     // Extension set + MCP servers cannot hot-apply — a switch always reloads.
@@ -200,15 +200,15 @@ describe("jardopi-profile", () => {
   });
 });
 
-describe("jardopi-profile seeding (session_start)", () => {
+describe("sypi-profile seeding (session_start)", () => {
   it("seeds personal/work profiles + state.json on first session", async () => {
     const h = createHarness();
     await h.load(profileExtension);
     await h.emit("session_start", {});
     await flushDeferred();
 
-    const personal = join(h.home, "jardopi", "profiles", "personal.json");
-    const work = join(h.home, "jardopi", "profiles", "work.json");
+    const personal = join(h.home, "sypi", "profiles", "personal.json");
+    const work = join(h.home, "sypi", "profiles", "work.json");
     expect(existsSync(personal)).toBe(true);
     expect(existsSync(work)).toBe(true);
     const seededPersonal = JSON.parse(readFileSync(personal, "utf8")) as Record<string, unknown>;
@@ -229,7 +229,7 @@ describe("jardopi-profile seeding (session_start)", () => {
     await h.emit("session_start", {});
     await flushDeferred();
 
-    const personal = join(h.home, "jardopi", "profiles", "personal.json");
+    const personal = join(h.home, "sypi", "profiles", "personal.json");
     const kept = JSON.parse(readFileSync(personal, "utf8")) as Record<string, unknown>;
     delete kept["$schema"]; // editor annotation, not profile content
     expect(kept).toEqual({ theme: "custom", permissions: "readonly" });
@@ -239,13 +239,13 @@ describe("jardopi-profile seeding (session_start)", () => {
     const h = createHarness();
     // A torn/corrupt state.json must NOT be silently replaced with the default
     // profile — that was the silent work→default switch.
-    mkdirSync(join(h.home, "jardopi"), { recursive: true });
-    writeFileSync(join(h.home, "jardopi", "state.json"), "{ not json");
+    mkdirSync(join(h.home, "sypi"), { recursive: true });
+    writeFileSync(join(h.home, "sypi", "state.json"), "{ not json");
     await h.load(profileExtension);
     await h.emit("session_start", {});
     await flushDeferred();
 
-    expect(readFileSync(join(h.home, "jardopi", "state.json"), "utf8")).toBe("{ not json");
+    expect(readFileSync(join(h.home, "sypi", "state.json"), "utf8")).toBe("{ not json");
     expect(h.notifications.some((n) => n.message.includes("state.json unreadable"))).toBe(true);
   });
 });
@@ -258,13 +258,13 @@ describe("profile schema", () => {
       skills: { disabled: ["deep-research"] },
       subagentPreset: "work",
       effort: "high",
-      extensions: { enabled: ["jardopi-web"] },
+      extensions: { enabled: ["sypi-web"] },
     });
     const read = readProfile("full");
     expect(read?.skills).toEqual({ disabled: ["deep-research"] });
     expect(read?.subagentPreset).toBe("work");
     expect(read?.effort).toBe("high");
-    expect(read?.extensions).toEqual({ enabled: ["jardopi-web"] });
+    expect(read?.extensions).toEqual({ enabled: ["sypi-web"] });
   });
 
   it("rejects a profile whose known field has the wrong shape", async () => {
@@ -283,39 +283,39 @@ describe("profile schema", () => {
 describe("extension gate", () => {
   it("enumerates the package's extensions and computes the disabled set", () => {
     const known = knownExtensions();
-    expect(known).toContain("jardopi-profile");
-    expect(known).toContain("jardopi-web");
+    expect(known).toContain("sypi-profile");
+    expect(known).toContain("sypi-web");
 
     expect(disabledExtensionsFor(undefined, known)).toEqual([]);
     expect(disabledExtensionsFor({ name: "p" }, known)).toEqual([]);
     expect(
-      disabledExtensionsFor({ name: "p", extensions: { disabled: ["jardopi-web"] } }, known),
-    ).toEqual(["jardopi-web"]);
-    // Whitelist mode: everything else is off — but never jardopi-profile itself.
+      disabledExtensionsFor({ name: "p", extensions: { disabled: ["sypi-web"] } }, known),
+    ).toEqual(["sypi-web"]);
+    // Whitelist mode: everything else is off — but never sypi-profile itself.
     const whitelisted = disabledExtensionsFor(
-      { name: "p", extensions: { enabled: ["jardopi-web"] } },
+      { name: "p", extensions: { enabled: ["sypi-web"] } },
       known,
     );
-    expect(whitelisted).not.toContain("jardopi-web");
-    expect(whitelisted).not.toContain("jardopi-profile");
-    expect(whitelisted).toContain("jardopi-mcp");
+    expect(whitelisted).not.toContain("sypi-web");
+    expect(whitelisted).not.toContain("sypi-profile");
+    expect(whitelisted).toContain("sypi-mcp");
   });
 
   it("builds Pi force-exclude patterns and merges them preserving foreign entries", () => {
-    expect(gatePatterns(["jardopi-web"])).toEqual(["-extensions/jardopi-web/entry.ts"]);
+    expect(gatePatterns(["sypi-web"])).toEqual(["-extensions/sypi-web/entry.ts"]);
     // Stale legacy index.ts patterns are managed too (swept on merge).
     const merged = mergeGatePatterns(
-      ["-extensions/jardopi-web/entry.ts", "-extensions/jardopi-osc/index.ts", "!custom/**"],
-      ["jardopi-web", "jardopi-mcp", "jardopi-osc"],
-      ["-extensions/jardopi-mcp/entry.ts"],
+      ["-extensions/sypi-web/entry.ts", "-extensions/sypi-osc/index.ts", "!custom/**"],
+      ["sypi-web", "sypi-mcp", "sypi-osc"],
+      ["-extensions/sypi-mcp/entry.ts"],
     );
-    expect(merged).toEqual(["!custom/**", "-extensions/jardopi-mcp/entry.ts"]);
+    expect(merged).toEqual(["!custom/**", "-extensions/sypi-mcp/entry.ts"]);
   });
 
-  it("syncExtensionGate writes the active profile's gate into the jardopi package entry", async () => {
+  it("syncExtensionGate writes the active profile's gate into the sypi package entry", async () => {
     const h = await setup();
     writeFileSync(join(h.home, "settings.json"), JSON.stringify({ packages: [PACKAGE_ROOT] }));
-    updateProfile("personal", (p) => ({ ...p, extensions: { disabled: ["jardopi-web"] } }));
+    updateProfile("personal", (p) => ({ ...p, extensions: { disabled: ["sypi-web"] } }));
 
     expect(await syncExtensionGate(h.cwd)).toBe(true);
     const settings = JSON.parse(readFileSync(join(h.home, "settings.json"), "utf8")) as {
@@ -323,7 +323,7 @@ describe("extension gate", () => {
     };
     expect(settings.packages[0]).toEqual({
       source: PACKAGE_ROOT,
-      extensions: ["-extensions/jardopi-web/entry.ts"],
+      extensions: ["-extensions/sypi-web/entry.ts"],
     });
 
     // Idempotent: a second sync changes nothing.
@@ -342,7 +342,7 @@ describe("extension gate", () => {
     expect(cleared.packages[0]).toBe(PACKAGE_ROOT);
   });
 
-  it("no-ops when jardopi is not configured as a Pi package (dev mode)", async () => {
+  it("no-ops when sypi is not configured as a Pi package (dev mode)", async () => {
     const h = await setup();
     expect(await syncExtensionGate(h.cwd)).toBe(false);
   });
@@ -350,7 +350,7 @@ describe("extension gate", () => {
   it("a switch syncs the new profile's gate before reloading", async () => {
     const h = await setup();
     writeFileSync(join(h.home, "settings.json"), JSON.stringify({ packages: [PACKAGE_ROOT] }));
-    updateProfile("work", (p) => ({ ...p, extensions: { disabled: ["jardopi-rtk"] } }));
+    updateProfile("work", (p) => ({ ...p, extensions: { disabled: ["sypi-rtk"] } }));
 
     const reloads = await runProfile(h, "work");
 
@@ -358,7 +358,7 @@ describe("extension gate", () => {
     const settings = JSON.parse(readFileSync(join(h.home, "settings.json"), "utf8")) as {
       packages: Array<{ extensions?: string[] }>;
     };
-    expect(settings.packages[0]?.extensions).toEqual(["-extensions/jardopi-rtk/entry.ts"]);
+    expect(settings.packages[0]?.extensions).toEqual(["-extensions/sypi-rtk/entry.ts"]);
   });
 
   it("a switch never touches the old ctx after reload tears the session down", async () => {
@@ -400,9 +400,9 @@ describe("/profile editor", () => {
         model: "anthropic/claude-x",
         effort: "high",
         mcp: { linear: { command: "npx" }, jira: { command: "npx", enabled: false } },
-        extensions: { disabled: ["jardopi-web"] },
+        extensions: { disabled: ["sypi-web"] },
       },
-      { extensions: ["jardopi-profile", "jardopi-web", "jardopi-mcp"], skills: ["demo"] },
+      { extensions: ["sypi-profile", "sypi-web", "sypi-mcp"], skills: ["demo"] },
     );
     const byKey = new Map(rows.map((row) => [row.value, row]));
     expect(byKey.get("use")?.description).toContain('"work"');
@@ -417,7 +417,7 @@ describe("/profile editor", () => {
   });
 
   it("shows the input-clean row as filler-on by default and filler-off when set false", () => {
-    const known = { extensions: ["jardopi-profile"], skills: [] };
+    const known = { extensions: ["sypi-profile"], skills: [] };
     // No inclean field → default on.
     const on = buildEditorRows({ name: "p" }, known).find((row) => row.value === "inclean");
     expect(on?.description).toBe("filler on");
@@ -441,10 +441,10 @@ describe("/profile editor", () => {
   it("selecting a profile opens the editor; toggling an extension persists to the JSON", async () => {
     const h = await setup();
 
-    // picker → "work"; editor → "extensions"; toggle "jardopi-web"; Esc; Esc.
-    await runProfile(h, "", ["work", "extensions", "jardopi-web", undefined, undefined]);
+    // picker → "work"; editor → "extensions"; toggle "sypi-web"; Esc; Esc.
+    await runProfile(h, "", ["work", "extensions", "sypi-web", undefined, undefined]);
 
-    expect(readProfile("work")?.extensions).toEqual({ disabled: ["jardopi-web"] });
+    expect(readProfile("work")?.extensions).toEqual({ disabled: ["sypi-web"] });
     // Editing a NON-active profile must not switch.
     expect(activeProfile()).toBe("personal");
   });
@@ -508,13 +508,13 @@ function backups(dir: string, prefix: string): string[] {
 
 describe("reset to defaults", () => {
   it("offers a reset row in the editor", () => {
-    const rows = buildEditorRows({ name: "work" }, { extensions: ["jardopi-profile"], skills: [] });
+    const rows = buildEditorRows({ name: "work" }, { extensions: ["sypi-profile"], skills: [] });
     expect(rows.find((row) => row.value === "reset")?.label).toBe("reset to defaults ");
   });
 
   it("backs up the subagent roster and points at /reload (no reload of its own)", async () => {
     const h = await setup();
-    const rosterDir = join(h.home, "jardopi", "subagents", "roster");
+    const rosterDir = join(h.home, "sypi", "subagents", "roster");
     mkdirSync(rosterDir, { recursive: true });
     writeFileSync(join(rosterDir, "atlas.md"), "seed");
 
@@ -522,7 +522,7 @@ describe("reset to defaults", () => {
     const reloads = await runProfile(h, "", ["work", "reset", "roster", undefined]);
 
     expect(existsSync(rosterDir)).toBe(false);
-    const parent = join(h.home, "jardopi", "subagents");
+    const parent = join(h.home, "sypi", "subagents");
     const [backup] = backups(parent, "roster");
     expect(backup).toBeDefined();
     if (backup !== undefined) {
@@ -535,14 +535,14 @@ describe("reset to defaults", () => {
 
   it("backs up the permission rulesets dir", async () => {
     const h = await setup();
-    const rulesetsDir = join(h.home, "jardopi", "permissions");
+    const rulesetsDir = join(h.home, "sypi", "permissions");
     mkdirSync(rulesetsDir, { recursive: true });
     writeFileSync(join(rulesetsDir, "work.jsonl"), "rule");
 
     await runProfile(h, "", ["work", "reset", "rulesets", undefined]);
 
     expect(existsSync(rulesetsDir)).toBe(false);
-    expect(backups(join(h.home, "jardopi"), "permissions")).toHaveLength(1);
+    expect(backups(join(h.home, "sypi"), "permissions")).toHaveLength(1);
   });
 
   it("resets this profile and re-seeds the bundled default immediately", async () => {
@@ -553,7 +553,7 @@ describe("reset to defaults", () => {
 
     await runProfile(h, "", ["work", "reset", "profile", undefined]);
 
-    const profilesDir = join(h.home, "jardopi", "profiles");
+    const profilesDir = join(h.home, "sypi", "profiles");
     expect(backups(profilesDir, "work.json")).toHaveLength(1);
     expect(readProfile("work")).toEqual({ name: "work", permissions: "work" });
   });
@@ -567,14 +567,14 @@ describe("reset to defaults", () => {
 
     expect(readProfile("work")).toEqual(before);
     expect(
-      readdirSync(join(h.home, "jardopi", "profiles")).filter((e) => e.includes(".bak-")),
+      readdirSync(join(h.home, "sypi", "profiles")).filter((e) => e.includes(".bak-")),
     ).toHaveLength(0);
   });
 
   it("'everything above' backs up roster, rulesets, and the profile; reloads for the active one", async () => {
     const h = await setup();
-    const rosterDir = join(h.home, "jardopi", "subagents", "roster");
-    const rulesetsDir = join(h.home, "jardopi", "permissions");
+    const rosterDir = join(h.home, "sypi", "subagents", "roster");
+    const rulesetsDir = join(h.home, "sypi", "permissions");
     mkdirSync(rosterDir, { recursive: true });
     mkdirSync(rulesetsDir, { recursive: true });
     writeFileSync(join(rosterDir, "atlas.md"), "seed");
@@ -602,7 +602,7 @@ describe("profile editor board layout", () => {
   it("groups editor rows into logical sections in display/nav order", () => {
     const rows = buildEditorRows(
       { name: "work" },
-      { extensions: ["jardopi-profile"], skills: ["demo"] },
+      { extensions: ["sypi-profile"], skills: ["demo"] },
     );
     const { ordered, sections } = groupEditorRows(rows);
 

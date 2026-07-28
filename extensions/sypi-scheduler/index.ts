@@ -1,5 +1,5 @@
 /**
- * jardopi-scheduler — schedule a prompt on cron / interval / once, injected
+ * sypi-scheduler — schedule a prompt on cron / interval / once, injected
  * into the live session when it fires.
  *
  * One op-dispatch tool (`schedule`: add | list | remove | run-now). Firing
@@ -12,9 +12,9 @@
  */
 import { randomUUID } from "node:crypto";
 import { type Static, Type } from "typebox";
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { getSelectListTheme } from "@earendil-works/pi-coding-agent";
-import type { SelectItem } from "@earendil-works/pi-tui";
+import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent";
+import { getSelectListTheme } from "@synthryn/sypi-coding-agent";
+import type { SelectItem } from "@synthryn/sypi-tui";
 import { genericToolCard, pickValue, strArg, toolCardRenderers } from "../../core/index.ts";
 import { nextFire, ScheduleParseError, validateSchedule } from "./cron.ts";
 import {

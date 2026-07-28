@@ -27,7 +27,7 @@ import extension, {
 
 /** Write a `providers` block into the harness home's active ("personal") profile. */
 function writeProvidersProfile(home: string, providers: Record<string, unknown>): void {
-  const dir = join(home, "jardopi", "profiles");
+  const dir = join(home, "sypi", "profiles");
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, "personal.json"), JSON.stringify({ providers }), "utf8");
 }
@@ -75,7 +75,7 @@ function deps(fetchImpl: typeof fetch, kimiCodeHome: string): Parameters<typeof 
 }
 
 function emptyKimiHome(): string {
-  return mkdtempSync(join(tmpdir(), "jardopi-kimi-test-"));
+  return mkdtempSync(join(tmpdir(), "sypi-kimi-test-"));
 }
 
 const rejectNetwork: typeof fetch = async () => {
@@ -90,12 +90,12 @@ function writeCliSession(home: string, session: Record<string, unknown>): string
   return path;
 }
 
-describe("jardopi-kimi-oauth", () => {
+describe("sypi-kimi-oauth", () => {
   afterEach(() => {
     delete process.env["KIMI_CODE_HOME"];
   });
 
-  it("pins endpoints to official Kimi hosts and never presents jardopi", () => {
+  it("pins endpoints to official Kimi hosts and never presents sypi", () => {
     expect(KIMI_DEVICE_AUTH_URL.startsWith("https://auth.kimi.com/")).toBe(true);
     expect(KIMI_TOKEN_URL.startsWith("https://auth.kimi.com/")).toBe(true);
     expect(KIMI_BASE_URL.startsWith("https://api.kimi.com/")).toBe(true);
@@ -106,7 +106,7 @@ describe("jardopi-kimi-oauth", () => {
     expect(headers["User-Agent"]).toContain("kimi-code-cli");
     expect(headers["X-Msh-Platform"]).toBe("kimi_code_cli");
     expect(headers["X-Msh-Device-Id"]).toBe("aabbccdd");
-    expect(JSON.stringify(headers)).not.toContain("jardopi");
+    expect(JSON.stringify(headers)).not.toContain("sypi");
   });
 
   it("formats the device model like the official CLI", () => {

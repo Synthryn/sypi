@@ -1,7 +1,7 @@
 /**
- * jardopi-report/board — the `/report` board.
+ * sypi-report/board — the `/report` board.
  *
- * Mirrors the `jardopi-memory` board split: a pure row-builder plus a thin
+ * Mirrors the `sypi-memory` board split: a pure row-builder plus a thin
  * `SelectList` wrapper that intercepts the action keys and delegates
  * everything else to the list. Two views share the component: the open view
  * (Enter view · y/c copy all + archive · n new · d delete · a archived) and
@@ -12,8 +12,8 @@ import type {
   SelectItem,
   SelectListLayoutOptions,
   SelectListTheme,
-} from "@earendil-works/pi-tui";
-import { SelectList } from "@earendil-works/pi-tui";
+} from "@synthryn/sypi-tui";
+import { SelectList } from "@synthryn/sypi-tui";
 import { basename } from "node:path";
 import { clampLines } from "../../core/index.ts";
 import type { ReportRecord } from "./store.ts";

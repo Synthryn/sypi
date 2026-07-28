@@ -21,7 +21,7 @@ function seedCost(entries: unknown[], total: number, provider = "deepseek"): voi
   });
 }
 
-describe("jardopi-loopguard hashing", () => {
+describe("sypi-loopguard hashing", () => {
   it("hashes deterministically and distinguishes inputs", () => {
     expect(hashString("abc")).toBe(hashString("abc"));
     expect(hashString("abc")).not.toBe(hashString("abd"));
@@ -48,7 +48,7 @@ describe("jardopi-loopguard hashing", () => {
   });
 });
 
-describe("jardopi-loopguard detector", () => {
+describe("sypi-loopguard detector", () => {
   it("passes the first repeats then blocks at the limit", () => {
     const detector = createLoopDetector(LOOP_WINDOW, LOOP_REPEAT_LIMIT);
     const sig = "x";
@@ -78,7 +78,7 @@ describe("jardopi-loopguard detector", () => {
   });
 });
 
-describe("jardopi-loopguard budget cap parsing", () => {
+describe("sypi-loopguard budget cap parsing", () => {
   it("reads a positive numeric cap and rejects everything else", () => {
     expect(readBudgetCap({ name: "p", loopguard: { budgetUsd: 2.5 } } as never)).toBe(2.5);
     expect(readBudgetCap({ name: "p", loopguard: { budgetUsd: 0 } } as never)).toBeUndefined();
@@ -95,7 +95,7 @@ function countAll(): boolean {
   return false;
 }
 
-describe("jardopi-loopguard spend meter (incremental budget accounting)", () => {
+describe("sypi-loopguard spend meter (incremental budget accounting)", () => {
   it("matches a full re-scan as entries are appended, without under-counting", () => {
     const meter = createSpendMeter();
     const entries: unknown[] = [];
@@ -153,7 +153,7 @@ describe("jardopi-loopguard spend meter (incremental budget accounting)", () => 
   });
 });
 
-describe("jardopi-loopguard reasons", () => {
+describe("sypi-loopguard reasons", () => {
   it("names the tool in the loop reason and cites the transcript", () => {
     const reason = loopBlockReason("bash");
     expect(reason).toContain("`bash`");
@@ -166,7 +166,7 @@ describe("jardopi-loopguard reasons", () => {
   });
 });
 
-describe("jardopi-loopguard tool_call wiring", () => {
+describe("sypi-loopguard tool_call wiring", () => {
   it("blocks a near-duplicate cycle with a reason and lets the first tries through", async () => {
     const h = createHarness();
     await h.load(extension);

@@ -1,5 +1,5 @@
 /**
- * jardopi-web/content: the default (zero-config) fetch pipeline: SSRF-guarded
+ * sypi-web/content: the default (zero-config) fetch pipeline: SSRF-guarded
  * GET → HTML through readability → compact markdown, or PDF → text. Everything
  * is boilerplate-stripped and length-capped for token efficiency.
  */
@@ -12,7 +12,7 @@ import { guardedFetch, type WebIO } from "./ssrf.ts";
  * Honest identity: this string truthfully names the tool. It never
  * impersonates a browser or any first-party client.
  */
-export const USER_AGENT = "jardopi-web/0.1 (personal Pi coding-agent extension; automated fetch)";
+export const USER_AGENT = "sypi-web/0.1 (personal Pi coding-agent extension; automated fetch)";
 
 /** Default output cap in characters (~4k tokens). */
 export const DEFAULT_MAX_CHARS = 15_000;

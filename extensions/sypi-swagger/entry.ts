@@ -2,9 +2,9 @@
  * Gate-before-import entry stub: Pi's manifest points here instead of
  * `index.ts`, so a profile-disabled extension is never transpiled by jiti.
  */
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
 import { lazyExtension } from "../../core/lazy.ts";
 
 export default function (pi: ExtensionAPI): Promise<void> {
-  return lazyExtension(pi, "jardopi-swagger", () => import("./index.ts"));
+  return lazyExtension(pi, "sypi-swagger", () => import("./index.ts"));
 }

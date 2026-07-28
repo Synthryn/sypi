@@ -1,5 +1,5 @@
 /**
- * jardopi-core/oauth-code — RFC-6749 authorization-code flow with PKCE, for
+ * sypi-core/oauth-code — RFC-6749 authorization-code flow with PKCE, for
  * providers that only offer the browser grant. Redirect is captured by a
  * local loopback HTTP server (injectable, so tests run fully offline).
  */

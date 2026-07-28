@@ -1,5 +1,5 @@
 /**
- * jardopi-slop tests.
+ * sypi-slop tests.
  *
  * Covers the ticket's matrix: the pure scanner (table-driven over the seeded
  * rules + bisect + artifact skipping), frontend gating, seeding + layered load
@@ -10,7 +10,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, sep } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import type { SelectListTheme } from "@earendil-works/pi-tui";
+import type { SelectListTheme } from "@synthryn/sypi-tui";
 import { createHarness } from "../../test/harness.ts";
 import type { ToolResultLike } from "../../test/harness.ts";
 import type { BoardItem, SlopBoardResult } from "./board.ts";
@@ -27,7 +27,7 @@ import {
   shouldSkipPath,
 } from "./scan.ts";
 import type { Fg, ScanReport, SlopDeps } from "./index.ts";
-import jardopiSlop, {
+import sypiSlop, {
   buildFixTask,
   buildSlop,
   renderReportText,
@@ -301,7 +301,7 @@ describe("rule validation (discriminated union)", () => {
 describe("seeding + layered load", () => {
   it("seeds bundled files into the user dir on first session_start, idempotently", async () => {
     const h = createHarness();
-    await h.load(jardopiSlop);
+    await h.load(sypiSlop);
     await h.emit("session_start", {});
     const userDir = userRulesDir();
     expect(existsSync(join(userDir, "tropes.json"))).toBe(true);
@@ -315,7 +315,7 @@ describe("seeding + layered load", () => {
 
   it("a user file overrides a bundled id; enabled:false disables a rule", async () => {
     const h = createHarness();
-    await h.load(jardopiSlop);
+    await h.load(sypiSlop);
     await h.emit("session_start", {});
     const userDir = userRulesDir();
 
@@ -329,13 +329,13 @@ describe("seeding + layered load", () => {
     expect(report.flagged.some((i) => i.ruleId === "lorem-ipsum")).toBe(false);
   });
 
-  it("a project .pi/jardopi/slop file wins over the user scope", async () => {
+  it("a project .pi/sypi/slop file wins over the user scope", async () => {
     const h = createHarness();
-    await h.load(jardopiSlop);
+    await h.load(sypiSlop);
     await h.emit("session_start", {});
 
     const cwd = tempDir("proj");
-    const projectDir = join(cwd, ".pi", "jardopi", "slop");
+    const projectDir = join(cwd, ".pi", "sypi", "slop");
     mkdirSync(projectDir, { recursive: true });
     const renamed: Rule = { ...ruleById("lorem-ipsum"), name: "PROJECT-WINS" };
     writeFileSync(join(projectDir, "over.json"), JSON.stringify([renamed]));
@@ -373,7 +373,7 @@ function validRuleLiteral(): Rule {
 describe("tool surface", () => {
   it("registers exactly one tool (slop) and one command (/slop)", async () => {
     const h = createHarness();
-    await h.load(jardopiSlop);
+    await h.load(sypiSlop);
     expect([...h.tools.keys()]).toEqual(["slop"]);
     expect([...h.commands.keys()]).toEqual(["slop"]);
   });
@@ -498,7 +498,7 @@ describe("paths: directory expansion", () => {
     execFileSync("git", ["commit", "-q", "-m", "x"], { cwd: repo, env });
 
     const h = createHarness({ cwd: repo });
-    await h.load(jardopiSlop);
+    await h.load(sypiSlop);
     const result: ToolResultLike = await h.callTool("slop", { op: "scan", paths: ["src"] });
     const details = result.details as ScanReport;
     expect(details.scanned).toBe(1);
@@ -695,7 +695,7 @@ describe("bordered tool card", () => {
 
   it("renderCall: one dim line while running, none once settled", async () => {
     const h = createHarness();
-    await h.load(jardopiSlop);
+    await h.load(sypiSlop);
     const rc = (h.tools.get("slop") as unknown as RenderSurface).renderCall;
     const running = rc({ op: "scan" }, { fg }, ctxLike({ isPartial: true }));
     expect(running.render(400)).toHaveLength(1);
@@ -756,7 +756,7 @@ describe("CLI smoke — git enumeration", () => {
     execFileSync("git", ["commit", "-q", "-m", "x"], { cwd: repo, env });
 
     const h = createHarness({ cwd: repo });
-    await h.load(jardopiSlop);
+    await h.load(sypiSlop);
     const result: ToolResultLike = await h.callTool("slop", { op: "scan" });
     const details = result.details as ScanReport;
     expect(details.scanned).toBeGreaterThan(0);

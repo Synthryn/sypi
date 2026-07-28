@@ -1,5 +1,5 @@
 /**
- * jardopi-mysql/render — the mysql tool's `ToolCardSpec`: glyph, header target,
+ * sypi-mysql/render — the mysql tool's `ToolCardSpec`: glyph, header target,
  * and result summary for the shared tool card (core/toolcard).
  *
  *   ╭─ <glyph> mysql  ok  query · dev-acme · SELECT … → 42 rows ──╮

@@ -1,5 +1,5 @@
 /**
- * jardopi-netpeek: read the browser's Network tab directly, killing the
+ * sypi-netpeek: read the browser's Network tab directly, killing the
  * copy-paste-cURL-and-response-into-the-agent loop.
  *
  * ONE model tool, `netpeek`, with five ops (L2: one tool per domain, behaviour
@@ -20,14 +20,14 @@
  *
  * SECURITY: every captured request/response is scrubbed by `./redact.ts` before
  * it enters model context: cookies, auth headers, and embedded tokens never
- * reach the model raw (see that module). netpeek imports only jardopi-core (L1);
- * it shares the redaction primitives with the jardopi-redact extension rather
+ * reach the model raw (see that module). netpeek imports only sypi-core (L1);
+ * it shares the redaction primitives with the sypi-redact extension rather
  * than importing it.
  */
 import { readFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { Type } from "typebox";
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent";
 import { genericToolCard, strArg, toolCardRenderers } from "../../core/index.ts";
 import type { ListFilter } from "./capture.ts";
 import { formatCurl, formatEntry, formatList, NetworkBuffer } from "./capture.ts";

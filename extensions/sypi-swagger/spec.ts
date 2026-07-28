@@ -1,5 +1,5 @@
 /**
- * jardopi-swagger/spec — parse once to OpenAPI 3.1, then query version-agnostically.
+ * sypi-swagger/spec — parse once to OpenAPI 3.1, then query version-agnostically.
  *
  * Ingest collapses the version matrix: `normalize` (YAML/JSON → object),
  * `upgrade` (2.0 / 3.0 / 3.1 → 3.1), `validate` (surface, don't fail on, spec

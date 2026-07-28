@@ -1,5 +1,5 @@
 /**
- * jardopi-subagents/ui — the roster view/edit surface, folded into the
+ * sypi-subagents/ui — the roster view/edit surface, folded into the
  * `/agents` picker's `e` action (the standalone `/roster` command is
  * gone).
  *
@@ -22,8 +22,8 @@
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import type { SelectItem } from "@earendil-works/pi-tui";
+import type { ExtensionContext } from "@synthryn/sypi-coding-agent";
+import type { SelectItem } from "@synthryn/sypi-tui";
 import { activeProfile, DEFAULT_PROFILE, pickValue } from "../../core/index.ts";
 // Heavy tui component: type-only in the barrel; the value is deep-imported.
 import { runForm } from "../../core/tui/form.ts";

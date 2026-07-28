@@ -1,5 +1,5 @@
 /**
- * jardopi-plan: editable plan preview -> task list (sanctioned command).
+ * sypi-plan: editable plan preview -> task list (sanctioned command).
  *
  * Pi has no /plan feature. For a multi-step task the agent drafts a numbered
  * plan (`plan op:draft`) that the human reviews and edits inline before any
@@ -8,10 +8,10 @@
  * extra LLM call, no standing per-turn hook.
  */
 import { type Static, Type } from "typebox";
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { getSelectListTheme } from "@earendil-works/pi-coding-agent";
-import type { Component, SelectItem, SelectListTheme } from "@earendil-works/pi-tui";
-import { SelectList } from "@earendil-works/pi-tui";
+import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent";
+import { getSelectListTheme } from "@synthryn/sypi-coding-agent";
+import type { Component, SelectItem, SelectListTheme } from "@synthryn/sypi-tui";
+import { SelectList } from "@synthryn/sypi-tui";
 import {
   BOARD_LAYOUT,
   BOARD_MAX_VISIBLE,
@@ -25,8 +25,8 @@ import { type FormStep, runForm } from "../../core/tui/form.ts";
 import { type PlanState, normalizeSteps, planMinSteps, renderPlan } from "./plan.ts";
 import { materializePlan } from "./taskstore.ts";
 
-const ENTRY_TYPE = "jardopi.plan";
-const STATUS_KEY = "jardopi-plan";
+const ENTRY_TYPE = "sypi.plan";
+const STATUS_KEY = "sypi-plan";
 
 interface PlanEntryData {
   plan: PlanState | null;

@@ -1,12 +1,12 @@
 /**
- * jardopi-editor/editor — the boxed prompt editor and its pure renderer.
+ * sypi-editor/editor — the boxed prompt editor and its pure renderer.
  *
  * {@link makeBoxedEditorClass} takes the host's `CustomEditor` as a *parameter*,
  * never a top-level `extends`, so a Pi build lacking the class can no-op
  * instead of throwing at module load.
  */
-import type { CustomEditor, KeybindingsManager, Theme } from "@earendil-works/pi-coding-agent";
-import type { EditorTheme, TUI } from "@earendil-works/pi-tui";
+import type { CustomEditor, KeybindingsManager, Theme } from "@synthryn/sypi-coding-agent";
+import type { EditorTheme, TUI } from "@synthryn/sypi-tui";
 import {
   clampLines,
   FRAME_GLYPHS,

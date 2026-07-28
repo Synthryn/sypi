@@ -1,4 +1,4 @@
-# jardopi-cacheaudit
+# sypi-cacheaudit
 
 Prompt-cache stable-prefix audit: a deterministic, **zero-LLM** lint that flags volatile content sitting in the cached prefix, where a single changed byte voids every cache breakpoint after it and turns cache-reads into (pricier) cache-writes. Higher cache-hit rate directly cuts the metered-fallback bill; the payoff is observable via the existing `cache N%` statusline metric (core `cacheHitPercent`, `session-usage.ts`).
 
@@ -29,4 +29,4 @@ Each finding names its region (system prompt is worst: deepest cache reuse) and 
 
 **Profile config** (`cacheaudit` key): `auto` (default `false`) enables the passive once-per-session notice. Default off keeps the on-demand command the primary surface and the default path free of nags; read defensively off the active profile (core's `Profile` type does not declare the key).
 
-**Laws.** L1: imports only `jardopi-core` (via `config`) plus host types; the pure `audit`/`detectors` modules import nothing. L2: one command, zero tools. L3: no state outside the session; the prefix snapshot and once-per-session latch are in-memory. The audit is bounded and deterministic; the config reader and passive gate are injectable (`registerCacheAudit(pi, deps)`) so the wiring is driven without a host in `test.ts`.
+**Laws.** L1: imports only `sypi-core` (via `config`) plus host types; the pure `audit`/`detectors` modules import nothing. L2: one command, zero tools. L3: no state outside the session; the prefix snapshot and once-per-session latch are in-memory. The audit is bounded and deterministic; the config reader and passive gate are injectable (`registerCacheAudit(pi, deps)`) so the wiring is driven without a host in `test.ts`.

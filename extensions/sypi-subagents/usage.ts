@@ -1,5 +1,5 @@
 /**
- * jardopi-subagents/usage — child token-usage accounting → parent session.
+ * sypi-subagents/usage — child token-usage accounting → parent session.
  *
  * Subagent children run under `pi --mode json`, so their stdout is a stream of
  * session events (one JSON object per line). Each assistant `message_end`
@@ -23,9 +23,9 @@ export interface ChildUsage {
 }
 
 /** Session-entry type: the live rolling heartbeat (rate-limited to <=1 / 2s). */
-export const USAGE_ENTRY = "jardopi.subagents.usage";
+export const USAGE_ENTRY = "sypi.subagents.usage";
 /** Session-entry type: one per child completion, carrying full token totals. */
-export const COMPLETION_ENTRY = "jardopi.subagents.complete";
+export const COMPLETION_ENTRY = "sypi.subagents.complete";
 
 /** Live heartbeat shape appended under {@link USAGE_ENTRY}. */
 export interface UsageHeartbeat {

@@ -1,5 +1,5 @@
 /**
- * jardopi-sessions — session-lifecycle commands + auto-naming.
+ * sypi-sessions — session-lifecycle commands + auto-naming.
  *
  * `/history` boards this project's prior session files (most-recent first)
  * and resumes the chosen one via Pi's native session switch. `/exit` aliases
@@ -20,15 +20,15 @@ import {
   type Message,
   type Model,
   type ProviderStreamOptions,
-} from "@earendil-works/pi-ai/compat";
+} from "@synthryn/sypi-ai/compat";
 import type {
   ExtensionAPI,
   ExtensionCommandContext,
   ExtensionContext,
-} from "@earendil-works/pi-coding-agent";
-import { getSelectListTheme } from "@earendil-works/pi-coding-agent";
-import type { Component, SelectItem, SelectListTheme } from "@earendil-works/pi-tui";
-import { SelectList } from "@earendil-works/pi-tui";
+} from "@synthryn/sypi-coding-agent";
+import { getSelectListTheme } from "@synthryn/sypi-coding-agent";
+import type { Component, SelectItem, SelectListTheme } from "@synthryn/sypi-tui";
+import { SelectList } from "@synthryn/sypi-tui";
 import { clampLines, isStaleContextError, mountBoard } from "../../core/index.ts";
 
 /** A one-line summary of a past session — enough to browse and resume it. */

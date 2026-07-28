@@ -3,7 +3,7 @@
  * must present as Claude Code, so the identity block leads, Pi-identifying
  * paragraphs are dropped, and standalone `Pi`/`pi` mentions are rewritten per
  * `profile.anthropic.rewriteMode` (env-overridable via
- * JARDOPI_ANTHROPIC_REWRITE_MODE; an invalid value warns once and falls back).
+ * SYPI_ANTHROPIC_REWRITE_MODE; an invalid value warns once and falls back).
  */
 
 import {
@@ -20,12 +20,12 @@ export const CLAUDE_CODE_IDENTITY = "You are Claude Code, Anthropic's official C
 /** Paragraphs containing these can identify Pi and are always removed. */
 const PI_REMOVAL_ANCHORS = [
   "pi-coding-agent",
-  "@earendil-works/pi-coding-agent",
+  "@synthryn/sypi-coding-agent",
   "badlogic/pi-mono",
 ] as const;
 
 /** Legacy env override, folded into `profile.anthropic.rewriteMode`. */
-export const REWRITE_MODE_ENV = "JARDOPI_ANTHROPIC_REWRITE_MODE";
+export const REWRITE_MODE_ENV = "SYPI_ANTHROPIC_REWRITE_MODE";
 
 export type RewriteMode = "aggressive" | "path-safe" | "technical-safe" | "off";
 
@@ -70,7 +70,7 @@ export interface ResolveRewriteModeOptions {
 
 /**
  * Resolve the URL-rewrite mode: `profile.anthropic.rewriteMode`, overridable
- * by the JARDOPI_ANTHROPIC_REWRITE_MODE env var. A mistyped value from either
+ * by the SYPI_ANTHROPIC_REWRITE_MODE env var. A mistyped value from either
  * source warns once and falls back to {@link DEFAULT_REWRITE_MODE}.
  */
 export function resolveRewriteMode(options: ResolveRewriteModeOptions): RewriteMode {

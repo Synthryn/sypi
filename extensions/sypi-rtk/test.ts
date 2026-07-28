@@ -3,13 +3,13 @@ import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { writeProfile } from "../../core/index.ts";
 import { createHarness } from "../../test/harness.ts";
-import jardopiRtk, { execWithRtkFallback, resetRtkProbe, transformCommand } from "./index.ts";
+import sypiRtk, { execWithRtkFallback, resetRtkProbe, transformCommand } from "./index.ts";
 
 function bypassLogPath(home: string): string {
-  return join(home, "jardopi", "logs", "rtk-bypass.log");
+  return join(home, "sypi", "logs", "rtk-bypass.log");
 }
 
-describe("jardopi-rtk", () => {
+describe("sypi-rtk", () => {
   // Default to rtk installed so the proxy path is deterministic regardless of
   // whether the test machine actually has rtk; missing-binary tests override.
   beforeEach(() => {
@@ -18,7 +18,7 @@ describe("jardopi-rtk", () => {
 
   it("rewrites bash tool calls through rtk without blocking", async () => {
     const h = createHarness();
-    await h.load(jardopiRtk);
+    await h.load(sypiRtk);
 
     const input = { command: "git status" };
     const blocked = await h.emitToolCall({ toolName: "bash", toolCallId: "t1", input });
@@ -29,7 +29,7 @@ describe("jardopi-rtk", () => {
 
   it("strips a NORTK bypass, runs raw, and logs it", async () => {
     const h = createHarness();
-    await h.load(jardopiRtk);
+    await h.load(sypiRtk);
 
     const input = { command: "NORTK git push" };
     const blocked = await h.emitToolCall({ toolName: "bash", toolCallId: "t2", input });
@@ -43,7 +43,7 @@ describe("jardopi-rtk", () => {
 
   it("leaves compound shell commands unchanged", async () => {
     const h = createHarness();
-    await h.load(jardopiRtk);
+    await h.load(sypiRtk);
 
     const input = { command: "git status | head" };
     await h.emitToolCall({ toolName: "bash", toolCallId: "t3", input });
@@ -53,7 +53,7 @@ describe("jardopi-rtk", () => {
 
   it("ignores non-bash tools", async () => {
     const h = createHarness();
-    await h.load(jardopiRtk);
+    await h.load(sypiRtk);
 
     const input = { command: "git status" };
     await h.emitToolCall({ toolName: "read", toolCallId: "t4", input });
@@ -63,7 +63,7 @@ describe("jardopi-rtk", () => {
 
   it("returns rtk-wrapping operations for user_bash", async () => {
     const h = createHarness();
-    await h.load(jardopiRtk);
+    await h.load(sypiRtk);
 
     const results = await h.emit("user_bash", {
       command: "git status",
@@ -79,7 +79,7 @@ describe("jardopi-rtk", () => {
   it("runs commands raw and notifies once when rtk is missing", async () => {
     const h = createHarness();
     resetRtkProbe(() => false); // synced-but-unprovisioned box: no rtk on PATH
-    await h.load(jardopiRtk);
+    await h.load(sypiRtk);
 
     const first = { command: "git status" };
     await h.emitToolCall({ toolName: "bash", toolCallId: "m1", input: first });
@@ -98,7 +98,7 @@ describe("jardopi-rtk", () => {
 
   it("proxies and does not notify when rtk is present", async () => {
     const h = createHarness();
-    await h.load(jardopiRtk);
+    await h.load(sypiRtk);
 
     const input = { command: "git status" };
     await h.emitToolCall({ toolName: "bash", toolCallId: "p1", input });

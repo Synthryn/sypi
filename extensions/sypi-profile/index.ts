@@ -1,5 +1,5 @@
 /**
- * jardopi-profile — active-context switcher + profile editor (the "home base").
+ * sypi-profile — active-context switcher + profile editor (the "home base").
  *
  * Bare `/profile` opens a navigable picker anchored like native `/model`:
  * every profile with a one-line theme/provider hint, the active one
@@ -7,7 +7,7 @@
  * drill into sub-pickers — extensions/skills/mcp on/off, subagent preset,
  * model, effort, permissions ruleset, theme — persisted to the profile JSON.
  * Switching profiles re-syncs the extension gate and reloads (see
- * `applyActiveProfile`); jardopi-profile itself is never gated.
+ * `applyActiveProfile`); sypi-profile itself is never gated.
  */
 import {
   existsSync,
@@ -23,21 +23,21 @@ import type {
   ExtensionAPI,
   ExtensionCommandContext,
   PackageSource,
-} from "@earendil-works/pi-coding-agent";
+} from "@synthryn/sypi-coding-agent";
 import {
   DefaultPackageManager,
   getSelectListTheme,
   loadSkillsFromDir,
   SettingsManager,
-} from "@earendil-works/pi-coding-agent";
+} from "@synthryn/sypi-coding-agent";
 import type {
   AutocompleteItem,
   Component,
   SelectItem,
   SelectListLayoutOptions,
   SelectListTheme,
-} from "@earendil-works/pi-tui";
-import { SelectList } from "@earendil-works/pi-tui";
+} from "@synthryn/sypi-tui";
+import { SelectList } from "@synthryn/sypi-tui";
 import type { Fg, Profile, ToggleGate } from "../../core/index.ts";
 import {
   activeProfile,
@@ -47,7 +47,7 @@ import {
   DEFAULT_PROFILE,
   gateAllows,
   incleanFillerEnabled,
-  jardopiHome,
+  sypiHome,
   listProfiles,
   mountBoard,
   padTo,
@@ -296,14 +296,12 @@ export function knownExtensions(root: string = PACKAGE_ROOT): string[] {
   }
 }
 
-/** Extensions a profile turns off. `jardopi-profile` itself is never gated. */
+/** Extensions a profile turns off. `sypi-profile` itself is never gated. */
 export function disabledExtensionsFor(
   profile: Profile | undefined,
   known: readonly string[],
 ): string[] {
-  return known.filter(
-    (name) => name !== "jardopi-profile" && !gateAllows(profile?.extensions, name),
-  );
+  return known.filter((name) => name !== "sypi-profile" && !gateAllows(profile?.extensions, name));
 }
 
 export function gatePatterns(disabled: readonly string[]): string[] {
@@ -313,8 +311,8 @@ export function gatePatterns(disabled: readonly string[]): string[] {
 }
 
 /**
- * Replace the jardopi-managed patterns of a package `extensions` filter with
- * `patterns`, preserving any pattern that does not target a jardopi extension
+ * Replace the sypi-managed patterns of a package `extensions` filter with
+ * `patterns`, preserving any pattern that does not target a sypi extension
  * (e.g. entries the user wrote via `pi config`).
  */
 export function mergeGatePatterns(
@@ -480,7 +478,7 @@ export function buildEditorRows(
   profile: Profile,
   known: { extensions: readonly string[]; skills: readonly string[] },
 ): SelectItem[] {
-  const gateable = known.extensions.filter((name) => name !== "jardopi-profile");
+  const gateable = known.extensions.filter((name) => name !== "sypi-profile");
   const mcpNames = Object.keys(profile.mcp ?? {});
   const mcpOff = mcpNames.filter((name) => !mcpServerOn(profile.mcp, name)).length;
   return [
@@ -521,7 +519,7 @@ export function buildEditorRows(
   ];
 }
 
-/** Skill names under the jardopi skill roots (project root only when trusted). */
+/** Skill names under the sypi skill roots (project root only when trusted). */
 function knownSkillNames(cwd: string, projectTrusted: boolean): string[] {
   const names = new Set<string>();
   const roots: Array<{ dir: string; source: "user" | "project" }> = [
@@ -539,11 +537,11 @@ function knownSkillNames(cwd: string, projectTrusted: boolean): string[] {
   return [...names].toSorted();
 }
 
-/** Preset names from jardopi-subagents' store (read generically, no import). */
+/** Preset names from sypi-subagents' store (read generically, no import). */
 function knownPresets(): string[] {
   const names = new Set<string>(["personal", "work"]);
   try {
-    const parsed: unknown = JSON.parse(readFileSync(join(jardopiHome(), "subagents.json"), "utf8"));
+    const parsed: unknown = JSON.parse(readFileSync(join(sypiHome(), "subagents.json"), "utf8"));
     if (typeof parsed === "object" && parsed !== null) {
       for (const prefs of Object.values(parsed)) {
         if (typeof prefs !== "object" || prefs === null) continue;
@@ -562,7 +560,7 @@ function knownPresets(): string[] {
 function knownRulesets(): string[] {
   const names = new Set<string>(["default"]);
   try {
-    for (const file of readdirSync(join(jardopiHome(), "permissions"))) {
+    for (const file of readdirSync(join(sypiHome(), "permissions"))) {
       if (file.endsWith(".jsonl")) names.add(file.slice(0, -6));
     }
   } catch {
@@ -652,7 +650,7 @@ async function inputField(
   return true;
 }
 
-/** On/off picker for input filler-compress (jardopi-inclean; default on); persists inclean.filler. */
+/** On/off picker for input filler-compress (sypi-inclean; default on); persists inclean.filler. */
 async function pickIncleanFiller(
   ctx: ExtensionCommandContext,
   name: string,
@@ -682,14 +680,14 @@ function isResetDomain(value: string): value is ResetDomain {
 /**
  * On-disk target for a reset domain, mirroring where the roster/ruleset
  * extensions seed their own state (they can't be imported directly).
- * Uses `jardopiHome()`, not `stateDir`, so probing never creates the dir.
+ * Uses `sypiHome()`, not `stateDir`, so probing never creates the dir.
  */
 function resetTarget(domain: ResetDomain, name: string): string {
   switch (domain) {
     case "roster":
-      return join(jardopiHome(), "subagents", "roster");
+      return join(sypiHome(), "subagents", "roster");
     case "rulesets":
-      return join(jardopiHome(), "permissions");
+      return join(sypiHome(), "permissions");
     case "profile":
       return profilePath(name);
   }
@@ -797,7 +795,7 @@ async function editDomain(
         ctx,
         () =>
           gateItems(
-            knownExtensions().filter((ext) => ext !== "jardopi-profile"),
+            knownExtensions().filter((ext) => ext !== "sypi-profile"),
             readProfile(name)?.extensions,
           ),
         (value) => {
@@ -822,7 +820,7 @@ async function editDomain(
     case "mcp": {
       if (Object.keys(profile.mcp ?? {}).length === 0) {
         ctx.ui.notify(
-          `no MCP servers configured — add "mcp" entries to jardopi/profiles/${name}.json (see /mcp)`,
+          `no MCP servers configured — add "mcp" entries to sypi/profiles/${name}.json (see /mcp)`,
           "info",
         );
         return false;
@@ -917,7 +915,7 @@ export function seedProfiles(): void {
   // work→default profile switch. Core's readState keeps a last-known-good
   // cache for transient failures; here we just refuse to write the default
   // when a state file exists that we couldn't read.
-  if (readState().activeProfile === undefined && !existsSync(join(jardopiHome(), "state.json"))) {
+  if (readState().activeProfile === undefined && !existsSync(join(sypiHome(), "state.json"))) {
     writeState({ activeProfile: DEFAULT_PROFILE });
   }
 }
@@ -926,7 +924,7 @@ export function seedProfiles(): void {
  *  corrupt-state case seedProfiles refuses to clobber; the caller
  *  surfaces it once per session. */
 export function stateUnreadable(): boolean {
-  return readState().activeProfile === undefined && existsSync(join(jardopiHome(), "state.json"));
+  return readState().activeProfile === undefined && existsSync(join(sypiHome(), "state.json"));
 }
 
 // ── legacy preset retirement ─────────────────────────────────────────

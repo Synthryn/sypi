@@ -4,9 +4,9 @@
  * Keep this file dependency-free: `core/lazy.ts` only, real module via the
  * dynamic-import thunk.
  */
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
 import { lazyExtension } from "../../core/lazy.ts";
 
 export default function (pi: ExtensionAPI): Promise<void> {
-  return lazyExtension(pi, "jardopi-effort", () => import("./index.ts"));
+  return lazyExtension(pi, "sypi-effort", () => import("./index.ts"));
 }

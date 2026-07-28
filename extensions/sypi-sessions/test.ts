@@ -2,13 +2,13 @@ import { mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { Api, AssistantMessage, Model } from "@earendil-works/pi-ai/compat";
-import type { SelectItem, SelectListTheme } from "@earendil-works/pi-tui";
+import type { Api, AssistantMessage, Model } from "@synthryn/sypi-ai/compat";
+import type { SelectItem, SelectListTheme } from "@synthryn/sypi-tui";
 import type {
   ExtensionAPI,
   ExtensionCommandContext,
   ExtensionContext,
-} from "@earendil-works/pi-coding-agent";
+} from "@synthryn/sypi-coding-agent";
 import type { Harness } from "../../test/harness.ts";
 import { createHarness } from "../../test/harness.ts";
 import extension, {
@@ -39,7 +39,7 @@ const FAKE_LIST_THEME: SelectListTheme = {
 /**
  * A ctx whose `ui.custom` resolves a fixed board choice (the harness stub
  * always resolves `undefined`), so `/history`'s board dispatch is drivable
- * end-to-end. Mirrors `jardopi-subagents/test.ts`'s `pickerCtx`.
+ * end-to-end. Mirrors `sypi-subagents/test.ts`'s `pickerCtx`.
  */
 function boardCtx(h: Harness, path: string | undefined): ExtensionContext {
   const base = h.ctx as unknown as Record<string, unknown>;
@@ -83,11 +83,11 @@ function writeSession(dir: string, name: string, fx: Fixture): string {
   return path;
 }
 
-describe("jardopi-sessions", () => {
+describe("sypi-sessions", () => {
   let dir: string;
 
   beforeEach(() => {
-    dir = mkdtempSync(join(tmpdir(), "jardopi-sessions-"));
+    dir = mkdtempSync(join(tmpdir(), "sypi-sessions-"));
   });
 
   afterEach(() => {
@@ -266,7 +266,7 @@ describe("jardopi-sessions", () => {
   });
 });
 
-describe("jardopi-sessions /exit", () => {
+describe("sypi-sessions /exit", () => {
   it("registers exit + history via the default export; /help is gone", async () => {
     const h = createHarness();
     await h.load(extension);
@@ -438,7 +438,7 @@ function flush(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 0));
 }
 
-describe("jardopi-sessions auto-name", () => {
+describe("sypi-sessions auto-name", () => {
   it("sanitizeSessionName strips quotes/newlines and caps length", () => {
     expect(sanitizeSessionName('  "Fix Login Bug"\n')).toBe("Fix Login Bug");
     expect(sanitizeSessionName("Refactor\nthe   parser")).toBe("Refactor the parser");

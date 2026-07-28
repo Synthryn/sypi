@@ -1,8 +1,8 @@
 /**
- * jardopi-survey/store — where the computed survey lives.
+ * sypi-survey/store — where the computed survey lives.
  *
  * One plain JSON artifact per project, under
- * `~/.pi/agent/jardopi/survey/<slug>/survey.json`. It is both the recompute
+ * `~/.pi/agent/sypi/survey/<slug>/survey.json`. It is both the recompute
  * cache (keyed by git HEAD + manifest mtimes) and the readable artifact
  * other code consumes via `readSurvey(cwd)`.
  */
@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { projectDir, readJsonState, writeJsonState } from "../../core/index.ts";
 import { SURVEY_SCHEMA, type SurveyData } from "./survey.ts";
 
-/** Per-project state dir: `~/.pi/agent/jardopi/survey/<slug>/`. */
+/** Per-project state dir: `~/.pi/agent/sypi/survey/<slug>/`. */
 export function surveyDir(cwd: string): string {
   return projectDir("survey", cwd);
 }

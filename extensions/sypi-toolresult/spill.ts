@@ -1,6 +1,6 @@
 /**
  * The truncation spill store. A genuinely oversized truncated original is
- * written verbatim to jardopi's global toolresult state dir (never the user
+ * written verbatim to sypi's global toolresult state dir (never the user
  * repo), and the truncation note names that path so the model greps it or
  * reads a line range instead of losing it. Filename is a content hash
  * (idempotent, self-deduping, cache-safe). Best-effort: a failed write yields
@@ -103,14 +103,14 @@ export function truncationNote(
     path === undefined
       ? "re-run with a narrower range or filter to see the rest"
       : `full output: ${path} - grep it or read a line range from that file`;
-  return `[jardopi: ${what} - ${kept} - ${how}]`;
+  return `[sypi: ${what} - ${kept} - ${how}]`;
 }
 
 /** The distinctive stats clause every {@link truncationNote} carries. */
-const TRUNCATION_NOTE = /\[jardopi: [^\n]* - kept \d+ of \d+ lines, /;
+const TRUNCATION_NOTE = /\[sypi: [^\n]* - kept \d+ of \d+ lines, /;
 
 /**
- * Whether `text` already carries a jardopi truncation note from a prior pass.
+ * Whether `text` already carries a sypi truncation note from a prior pass.
  * The condense pass consults this to refuse re-truncating an already-truncated
  * result, so the pass stays idempotent and its output stable.
  */

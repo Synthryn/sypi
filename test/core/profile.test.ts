@@ -46,22 +46,22 @@ describe("core/profile", () => {
 
   it("gates extensions via enabled whitelist or disabled blacklist", () => {
     createHarness();
-    writeProfile({ name: "only", extensions: { enabled: ["jardopi-goal"] } });
+    writeProfile({ name: "only", extensions: { enabled: ["sypi-goal"] } });
     setActiveProfile("only");
-    expect(isEnabled("jardopi-goal")).toBe(true);
-    expect(isEnabled("jardopi-mcp")).toBe(false);
+    expect(isEnabled("sypi-goal")).toBe(true);
+    expect(isEnabled("sypi-mcp")).toBe(false);
 
-    writeProfile({ name: "minus", extensions: { disabled: ["jardopi-mcp"] } });
+    writeProfile({ name: "minus", extensions: { disabled: ["sypi-mcp"] } });
     setActiveProfile("minus");
-    expect(isEnabled("jardopi-mcp")).toBe(false);
-    expect(isEnabled("jardopi-goal")).toBe(true);
+    expect(isEnabled("sypi-mcp")).toBe(false);
+    expect(isEnabled("sypi-goal")).toBe(true);
   });
 
-  it("honors a project .pi/jardopi/profile pin over global state", () => {
+  it("honors a project .pi/sypi/profile pin over global state", () => {
     const h = createHarness();
     writeProfile({ name: "work" });
     setActiveProfile("work");
-    const overrideDir = join(h.cwd, ".pi", "jardopi");
+    const overrideDir = join(h.cwd, ".pi", "sypi");
     mkdirSync(overrideDir, { recursive: true });
     writeFileSync(join(overrideDir, "profile"), "pinned\n");
     expect(activeProfile(h.cwd)).toBe("pinned");
@@ -120,7 +120,7 @@ describe("core/profile silent-reset resilience", () => {
     writeProfile({ name: "work" });
     setActiveProfile("work");
 
-    // Reproduce the jardopi-profile seed guard against a corrupt state.json:
+    // Reproduce the sypi-profile seed guard against a corrupt state.json:
     // `if (readState().activeProfile === undefined) writeState({ activeProfile })`.
     writeFileSync(statePath(), "not json");
     if (readState().activeProfile === undefined) {

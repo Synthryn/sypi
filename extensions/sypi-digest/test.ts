@@ -1,5 +1,5 @@
 /**
- * jardopi-digest tests — real git repos in temp dirs, driven through the fake
+ * sypi-digest tests — real git repos in temp dirs, driven through the fake
  * `pi`/`ctx` harness. The harness `exec` shells the real `git`, so these assert
  * the actual since-last-session mechanism, not a mock of it. All state lands in
  * the harness's temp `PI_CODING_AGENT_DIR`, never the real `~/.pi`.
@@ -25,10 +25,10 @@ function gitIn(repo: string, args: string[]): string {
 
 /** A one-commit repo on `main` with deterministic identity + no GPG signing. */
 function makeRepo(): string {
-  const repo = mkdtempSync(join(tmpdir(), "jardopi-digest-repo-"));
+  const repo = mkdtempSync(join(tmpdir(), "sypi-digest-repo-"));
   gitIn(repo, ["init", "-q", "-b", "main"]);
-  gitIn(repo, ["config", "user.email", "test@jardopi"]);
-  gitIn(repo, ["config", "user.name", "jardopi test"]);
+  gitIn(repo, ["config", "user.email", "test@sypi"]);
+  gitIn(repo, ["config", "user.name", "sypi test"]);
   gitIn(repo, ["config", "commit.gpgsign", "false"]);
   gitIn(repo, ["commit", "--allow-empty", "-q", "-m", "root"]);
   return repo;
@@ -40,7 +40,7 @@ function readState(repo: string): DigestState | undefined {
   return JSON.parse(readFileSync(path, "utf8")) as DigestState;
 }
 
-describe("jardopi-digest — session-start digest", () => {
+describe("sypi-digest — session-start digest", () => {
   let h: Harness;
   let repo: string;
 
@@ -103,7 +103,7 @@ describe("jardopi-digest — session-start digest", () => {
   });
 
   it("no-ops in a non-git directory", async () => {
-    const plain = mkdtempSync(join(tmpdir(), "jardopi-digest-plain-"));
+    const plain = mkdtempSync(join(tmpdir(), "sypi-digest-plain-"));
     h.cwd = plain;
     await runDigest(h.pi, h.ctx);
     expect(h.notifications).toHaveLength(0);

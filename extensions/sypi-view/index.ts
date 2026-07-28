@@ -9,10 +9,10 @@
 import { type Dirent, readdirSync, readFileSync } from "node:fs";
 import { join, relative, resolve, sep } from "node:path";
 import { Type } from "typebox";
-import type { ExtensionAPI, ExtensionCommandContext, Theme } from "@earendil-works/pi-coding-agent";
-import { getSelectListTheme, keyText } from "@earendil-works/pi-coding-agent";
-import type { SelectItem, SelectListLayoutOptions, SelectListTheme } from "@earendil-works/pi-tui";
-import { SelectList } from "@earendil-works/pi-tui";
+import type { ExtensionAPI, ExtensionCommandContext, Theme } from "@synthryn/sypi-coding-agent";
+import { getSelectListTheme, keyText } from "@synthryn/sypi-coding-agent";
+import type { SelectItem, SelectListLayoutOptions, SelectListTheme } from "@synthryn/sypi-tui";
+import { SelectList } from "@synthryn/sypi-tui";
 import {
   type Fg,
   genericToolCard,
@@ -24,7 +24,7 @@ import {
 } from "../../core/index.ts";
 import { renderMarkdown } from "../../core/markdown.ts";
 
-export const ENTRY_TYPE = "jardopi.view.md";
+export const ENTRY_TYPE = "sypi.view.md";
 /** Keybinding that toggles collapsed tool/message output (default ctrl+o). */
 export const EXPAND_KEYBINDING = "app.tools.expand";
 export const PREVIEW_LINES = 20;
@@ -178,7 +178,7 @@ export function buildViewLines(
 /**
  * Local result shape: `AgentToolResult<ViewDetails | undefined>` plus the
  * `isError` flag Pi's runner honors on extension tool results (same idiom as
- * the other jardopi tools).
+ * the other sypi tools).
  */
 interface ViewToolResult {
   content: { type: "text"; text: string }[];

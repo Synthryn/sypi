@@ -1,5 +1,5 @@
 /**
- * jardopi-plumber/ingest — turn a raw JSON/CSV blob into a rectangular `Table`.
+ * sypi-plumber/ingest — turn a raw JSON/CSV blob into a rectangular `Table`.
  *
  * JSON: locate the array to tabularize (an explicit dotted `rootPath`, else the
  * top-level array, else the largest array-of-objects found by a bounded search,

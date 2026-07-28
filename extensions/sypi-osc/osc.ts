@@ -1,5 +1,5 @@
 /**
- * jardopi-osc/osc: pure builders for the terminal control sequences.
+ * sypi-osc/osc: pure builders for the terminal control sequences.
  *
  * Every function returns a raw OSC escape string and nothing else: no I/O, no
  * clock, no env. None of these bytes occupy a cell on the screen grid, so

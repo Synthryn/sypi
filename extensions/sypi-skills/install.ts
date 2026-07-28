@@ -1,8 +1,8 @@
 /**
- * jardopi-skills/install — the skill importer + GitHub search.
+ * sypi-skills/install — the skill importer + GitHub search.
  *
  * Discovers `SKILL.md` skills via Pi's own `loadSkillsFromDir`, then copies
- * them into `~/.pi/agent/jardopi/skills/`. Imported content is UNTRUSTED:
+ * them into `~/.pi/agent/sypi/skills/`. Imported content is UNTRUSTED:
  * nothing here executes it — `git`/`gh` run only against the source URL, and
  * the copy is regular-files-only, name-sanitized, and bounded (file-count +
  * byte caps), so a hostile skill can't traverse out of its target dir or
@@ -21,9 +21,9 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
-import { loadSkillsFromDir } from "@earendil-works/pi-coding-agent";
-import type { ExecOptions, ExecResult } from "@earendil-works/pi-coding-agent";
-import { jardopiHome } from "../../core/index.ts";
+import { loadSkillsFromDir } from "@synthryn/sypi-coding-agent";
+import type { ExecOptions, ExecResult } from "@synthryn/sypi-coding-agent";
+import { sypiHome } from "../../core/index.ts";
 
 /** The command-runner seam (`pi.exec` in prod, a fake in tests). */
 export type ExecFn = (
@@ -333,7 +333,7 @@ export async function searchGitHub(
   try {
     const url = `https://api.github.com/search/repositories?q=${encodeURIComponent(term)}&per_page=20`;
     const resp = await doFetch(url, {
-      headers: { Accept: "application/vnd.github+json", "User-Agent": "jardopi" },
+      headers: { Accept: "application/vnd.github+json", "User-Agent": "sypi" },
     });
     if (!resp.ok) return { hits: [], error: `github search http ${resp.status}` };
     return { hits: parseApiHits(await resp.json()) };
@@ -346,7 +346,7 @@ export async function searchGitHub(
 
 /** Where each installed skill came from, so `update` can re-fetch it. */
 function originsPath(): string {
-  return join(jardopiHome(), "skill-origins.json");
+  return join(sypiHome(), "skill-origins.json");
 }
 
 /** The `name -> source` origin map (empty when missing or corrupt). */
@@ -370,7 +370,7 @@ export function recordOrigin(name: string, source: string): void {
   const origins = readOrigins();
   origins[name] = source;
   try {
-    mkdirSync(jardopiHome(), { recursive: true });
+    mkdirSync(sypiHome(), { recursive: true });
     writeFileSync(originsPath(), `${JSON.stringify(origins, null, 2)}\n`);
   } catch {
     // origin memory is a convenience; update still works by re-entering the source

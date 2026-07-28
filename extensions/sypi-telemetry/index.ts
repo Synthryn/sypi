@@ -1,12 +1,12 @@
 /**
- * jardopi-telemetry: durable SQLite metrics over runs, turns, tool calls, and
+ * sypi-telemetry: durable SQLite metrics over runs, turns, tool calls, and
  * provider requests. Passive lifecycle hooks only — no model-facing tool or
  * command. Every insert fails open: if `node:sqlite` is unavailable, hooks
  * still fire and write nothing, so telemetry never breaks a turn.
  */
 import { randomUUID } from "node:crypto";
 import { basename } from "node:path";
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
 import { assistantUsageMessage, boundTheme, card } from "../../core/index.ts";
 import {
   buildSummarySpec,

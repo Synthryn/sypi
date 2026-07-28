@@ -1,12 +1,12 @@
 /**
- * jardopi-subagents/tasks — batch orchestration helpers over the task board
+ * sypi-subagents/tasks — batch orchestration helpers over the task board
  * (collision preview, ticket↔worktree binding + auto-close).
  *
- * L1: this extension may NOT import jardopi-tasks. The on-disk task board is a
+ * L1: this extension may NOT import sypi-tasks. The on-disk task board is a
  * documented markdown-with-frontmatter contract (ordna-compatible), so this
  * reads and writes it DIRECTLY through core paths — never a cross-extension
- * import. Source detection mirrors jardopi-tasks/store.ts (`.ordna/config.yaml`
- * → bare `tasks/` → native `~/.pi/agent/jardopi/tasks/<slug>/`) so both see the
+ * import. Source detection mirrors sypi-tasks/store.ts (`.ordna/config.yaml`
+ * → bare `tasks/` → native `~/.pi/agent/sypi/tasks/<slug>/`) so both see the
  * same board, but the two share no code. Everything here is deterministic and
  * zero-LLM.
  */
@@ -41,7 +41,7 @@ export interface RawTask {
   body: string;
 }
 
-// ── source detection (mirrors jardopi-tasks/store.ts, no shared code, L1) ────
+// ── source detection (mirrors sypi-tasks/store.ts, no shared code, L1) ────
 
 function escapeRe(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -164,7 +164,7 @@ function findBareTasksRoot(startDir: string): string | undefined {
 }
 
 /**
- * Resolve the task board for `cwd`, in the same order jardopi-tasks does:
+ * Resolve the task board for `cwd`, in the same order sypi-tasks does:
  * `.ordna/config.yaml`, else a bare `tasks/`, else the native per-repo store
  * under `~/.pi`. Never throws — an empty native store is a valid first run.
  */

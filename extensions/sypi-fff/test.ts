@@ -21,7 +21,7 @@ const FIXTURE_FILES = [
 ];
 
 function makeTree(files: readonly string[]): string {
-  const root = mkdtempSync(join(tmpdir(), "jardopi-fff-"));
+  const root = mkdtempSync(join(tmpdir(), "sypi-fff-"));
   for (const rel of files) {
     const abs = join(root, rel);
     mkdirSync(dirname(abs), { recursive: true });
@@ -30,7 +30,7 @@ function makeTree(files: readonly string[]): string {
   return root;
 }
 
-describe("jardopi-fff", () => {
+describe("sypi-fff", () => {
   let h: Harness;
   let root: string;
 

@@ -6,7 +6,7 @@
 #
 # PATH is pre-set so the installer's bundled `uv` is found in the same RUN (the
 # legacy install otherwise fails with "uv not found after installation").
-FROM jardopi-bench-base:latest
+FROM sypi-bench-base:latest
 
 ENV PATH="/root/.local/bin:${PATH}"
 ENV KIMI_CLI_FORCE_OLD=1

@@ -1,5 +1,5 @@
 /**
- * jardopi-context/measure — pure system-prompt carving.
+ * sypi-context/measure — pure system-prompt carving.
  * Splits the prompt into semantic items by keying off structural markers
  * Pi's `buildSystemPrompt()` emits (verified against host 0.80.x) — this
  * breaks if Pi changes its prompt format. Tokens are chars/4, never rescaled.

@@ -63,7 +63,7 @@ function hasCall(parts: readonly unknown[], id: string): boolean {
   );
 }
 
-describe("jardopi-tool-pair-guard", () => {
+describe("sypi-tool-pair-guard", () => {
   it("collects assistant tool-call ids", () => {
     expect([...collectToolCallIds(paired)]).toEqual(["call-1"]);
   });

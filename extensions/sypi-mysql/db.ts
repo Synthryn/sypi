@@ -1,5 +1,5 @@
 /**
- * jardopi-mysql/db — the mysql2 execution path.
+ * sypi-mysql/db — the mysql2 execution path.
  *
  * Two of the five read-only layers live here, and both are easy to erase by
  * accident:

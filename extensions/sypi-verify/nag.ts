@@ -1,5 +1,5 @@
 /**
- * jardopi-verify/nag: the shared politeness layer: a night "don't-nag" window
+ * sypi-verify/nag: the shared politeness layer: a night "don't-nag" window
  * and a per-key rate limiter. Every ask/nudge/gate injection routes through
  * these so verification never spams the model or nags at 3am.
  */

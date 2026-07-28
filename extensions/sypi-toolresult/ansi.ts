@@ -1,5 +1,5 @@
 /**
- * jardopi-toolresult/ansi: deterministic ANSI / progress-noise scrub.
+ * sypi-toolresult/ansi: deterministic ANSI / progress-noise scrub.
  *
  * rtk's SHELL_CONTROL only cleans output that flows through the rtk path; a
  * plain `bash` tool result (piped output, a NORTK command) still arrives carrying
@@ -10,7 +10,7 @@
  *
  * The control bytes (ESC, CR, BEL) are assembled from char codes at runtime so no
  * literal control character ever sits in this source, keeping the file clean
- * under the glyph gate and the no-control-char lint (same trick as jardopi-inclean).
+ * under the glyph gate and the no-control-char lint (same trick as sypi-inclean).
  */
 import type { Transform } from "./registry.ts";
 

@@ -1,5 +1,5 @@
-import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import type { SelectListTheme } from "@earendil-works/pi-tui";
+import type { ExtensionContext } from "@synthryn/sypi-coding-agent";
+import type { SelectListTheme } from "@synthryn/sypi-tui";
 import { beforeEach, describe, expect, it } from "vitest";
 import { readProfile, writeProfile } from "../../core/index.ts";
 import { createHarness, type Harness } from "../../test/harness.ts";
@@ -118,7 +118,7 @@ function failingSpawn(): never {
   throw new Error("spawn nope ENOENT");
 }
 
-describe("jardopi-mcp rpc codec", () => {
+describe("sypi-mcp rpc codec", () => {
   it("encodes a message as a single newline-terminated frame", () => {
     const frame = encodeMessage({
       jsonrpc: "2.0",
@@ -154,7 +154,7 @@ describe("jardopi-mcp rpc codec", () => {
   });
 });
 
-describe("jardopi-mcp McpClient", () => {
+describe("sypi-mcp McpClient", () => {
   it("handshakes, lists tools, and routes a call through the fake transport", async () => {
     const client = new McpClient(makeFakeServer(), { timeoutMs: 1000 });
     await client.initialize();
@@ -207,7 +207,7 @@ function makeHttpFetch(options?: { sse?: boolean; sessionId?: string; failWith?:
 
 const HTTP_URL = "https://mcp.example.com/v1/mcp";
 
-describe("jardopi-mcp streamable-http transport", () => {
+describe("sypi-mcp streamable-http transport", () => {
   it("handshakes, lists, and calls over HTTP POST with JSON replies", async () => {
     const { fetchImpl, requests } = makeHttpFetch();
     const client = new McpClient(
@@ -278,7 +278,7 @@ describe("jardopi-mcp streamable-http transport", () => {
   });
 });
 
-describe("jardopi-mcp extension", () => {
+describe("sypi-mcp extension", () => {
   let h: Harness;
 
   beforeEach(() => {
@@ -315,7 +315,7 @@ describe("jardopi-mcp extension", () => {
     const message = h.notifications.at(-1)?.message ?? "";
     expect(message).toContain("inactive (1):");
     expect(message).toContain('stub: disabled ("enabled": false)');
-    expect(message).toContain("jardopi/profiles/personal.json");
+    expect(message).toContain("sypi/profiles/personal.json");
   });
 
   it("surfaces nothing when the active profile has no mcp servers", async () => {
@@ -370,7 +370,7 @@ describe("jardopi-mcp extension", () => {
     const message = h.notifications.at(-1)?.message ?? "";
     expect(message).toContain('no servers configured in profile "personal"');
     expect(message).toContain("add a server from the /mcp board (press a)");
-    expect(message).toContain("jardopi/profiles/personal.json");
+    expect(message).toContain("sypi/profiles/personal.json");
   });
 
   it("surfaces a profile-gated server as inactive with its allowlist", async () => {
@@ -451,7 +451,7 @@ describe("jardopi-mcp extension", () => {
   });
 });
 
-describe("jardopi-mcp classifyServers", () => {
+describe("sypi-mcp classifyServers", () => {
   it("splits active from inactive and tags each skip reason", () => {
     const { active, inactive } = classifyServers(
       {
@@ -517,7 +517,7 @@ function boardCtx(h: Harness, actions: Array<McpBoardAction | undefined>): Exten
   } as unknown as ExtensionContext;
 }
 
-describe("jardopi-mcp buildServerRows", () => {
+describe("sypi-mcp buildServerRows", () => {
   it("builds one row per server (active/inactive/failed), sorted by name, with full detail text", () => {
     const client = new McpClient(makeFakeServer());
     const state = {
@@ -543,7 +543,7 @@ describe("jardopi-mcp buildServerRows", () => {
   });
 });
 
-describe("jardopi-mcp board component", () => {
+describe("sypi-mcp board component", () => {
   it("renders rows with status glyphs and resolves reconnect (enter) / close (esc)", () => {
     const rows = [
       { name: "alpha", status: "active" as const, subtitle: "1 tool(s)", detail: "1 tool(s)" },
@@ -589,7 +589,7 @@ describe("jardopi-mcp board component", () => {
   });
 });
 
-describe("jardopi-mcp /mcp board reconnect", () => {
+describe("sypi-mcp /mcp board reconnect", () => {
   it("enter reconnects a failed server; a now-succeeding transport moves it to connections", async () => {
     const h = createHarness();
     writeProfile({ name: "personal", mcp: { flaky: { command: "flaky-cmd", args: [] } } });
@@ -636,7 +636,7 @@ describe("jardopi-mcp /mcp board reconnect", () => {
 
 // ── /mcp add + remove flows (no hand-edited JSON) ──────────────
 
-describe("jardopi-mcp add/remove flows", () => {
+describe("sypi-mcp add/remove flows", () => {
   it("empty profile: /mcp goes straight to the add form and connects a stdio server", async () => {
     const h = createHarness();
     writeProfile({ name: "personal" });
@@ -730,7 +730,7 @@ describe("jardopi-mcp add/remove flows", () => {
 
 // ── a dead stdio server must never crash the host on write ────────────
 
-describe("jardopi-mcp spawnStdioTransport", () => {
+describe("sypi-mcp spawnStdioTransport", () => {
   it("a server that dies with writes in flight degrades to a clean disconnect, not an uncaught crash", async () => {
     // The child never reads its stdin and exits shortly, so queued writes
     // complete with EPIPE on child.stdin. Without an 'error' listener that
@@ -760,16 +760,16 @@ describe("jardopi-mcp spawnStdioTransport", () => {
   });
 });
 
-// ── result pass-through (condensing belongs to jardopi-toolresult) ───
+// ── result pass-through (condensing belongs to sypi-toolresult) ───
 
-describe("jardopi-mcp result pass-through", () => {
+describe("sypi-mcp result pass-through", () => {
   it("inlines an oversized MCP result verbatim", async () => {
     const h = createHarness();
     writeProfile({ name: "personal", mcp: { stub: { command: "node", args: [] } } });
     activate(h.pi, { spawn: makeFakeSpawn().spawn, timeoutMs: 1000 });
     await startSession(h);
 
-    // Nothing is held back here: jardopi-toolresult's `tool_result` hook owns
+    // Nothing is held back here: sypi-toolresult's `tool_result` hook owns
     // oversized handling and spills the true original to a recovery file, so
     // condensing on this surface would only condense a condensation.
     const big = "x".repeat(8000);
@@ -855,7 +855,7 @@ const SHAPE_SCHEMA = {
   required: ["count"],
 };
 
-describe("jardopi-mcp outputSchemaDrift (unit)", () => {
+describe("sypi-mcp outputSchemaDrift (unit)", () => {
   it("returns undefined when conforming, schema-less, or structured-content-less", () => {
     expect(outputSchemaDrift(SHAPE_SCHEMA, { count: 3 })).toBeUndefined();
     expect(outputSchemaDrift(undefined, { count: "nope" })).toBeUndefined();
@@ -868,7 +868,7 @@ describe("jardopi-mcp outputSchemaDrift (unit)", () => {
   });
 });
 
-describe("jardopi-mcp outputSchema validation", () => {
+describe("sypi-mcp outputSchema validation", () => {
   it("warns on drift but passes the result through unchanged", async () => {
     const h = createHarness();
     writeProfile({ name: "personal", mcp: { svc: { command: "node", args: [] } } });
@@ -926,7 +926,7 @@ function makeAuthedHttpFetch(acceptToken: string): {
   return { fetchImpl, requests };
 }
 
-describe("jardopi-mcp audience binding", () => {
+describe("sypi-mcp audience binding", () => {
   it("canonicalResource normalizes scheme/host case, default port, trailing slash, query, fragment", () => {
     expect(canonicalResource("HTTPS://Example.COM:443/MCP/")).toBe("https://example.com/MCP");
     expect(canonicalResource("http://a.com:80/x")).toBe("http://a.com/x");

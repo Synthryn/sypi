@@ -1,5 +1,5 @@
 /**
- * jardopi-permissions/config — approval ergonomics off the active profile.
+ * sypi-permissions/config — approval ergonomics off the active profile.
  *
  * Reads an approval posture and autoApprove path globs from the profile's
  * `approval` key, validated defensively so a broken profile falls back to

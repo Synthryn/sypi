@@ -1,5 +1,5 @@
 /**
- * jardopi-memory/scan — prompt-injection scan at injection time.
+ * sypi-memory/scan — prompt-injection scan at injection time.
  *
  * Recalled memory text is placed into model context, so a poisoned memory is
  * a prompt-injection vector. Every recalled entry is scanned just before it is

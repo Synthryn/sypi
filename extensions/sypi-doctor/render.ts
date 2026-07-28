@@ -1,5 +1,5 @@
 /**
- * jardopi-doctor/render — turns a {@link DoctorReport} into the plain-text block
+ * sypi-doctor/render — turns a {@link DoctorReport} into the plain-text block
  * `/doctor` shows via `ctx.ui.notify`.
  * Status icons are Nerd Font glyphs written as `\u` escapes so the glyph-policy
  * gate (which bans literal pictographs) stays green.
@@ -19,7 +19,7 @@ export const GLYPH: Record<Health, string> = {
  */
 export function renderReport(report: DoctorReport): string {
   const lines: string[] = [
-    `${GLYPH[report.overall]} jardopi doctor — ${report.overall.toUpperCase()}`,
+    `${GLYPH[report.overall]} sypi doctor — ${report.overall.toUpperCase()}`,
   ];
   let okCount = 0;
   for (const probe of report.probes) {

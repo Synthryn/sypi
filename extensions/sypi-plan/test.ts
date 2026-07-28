@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import type { SelectListTheme } from "@earendil-works/pi-tui";
+import type { ExtensionContext } from "@synthryn/sypi-coding-agent";
+import type { SelectListTheme } from "@synthryn/sypi-tui";
 import { beforeEach, describe, expect, it } from "vitest";
 import { profilePath, resetProfileWatch, setActiveProfile } from "../../core/index.ts";
 import { createHarness, type Harness } from "../../test/harness.ts";
@@ -26,7 +26,7 @@ function readTaskFile(cwd: string, name: string): string {
   return readFileSync(join(resolveTaskTarget(cwd).dir, name), "utf8");
 }
 
-describe("jardopi-plan", () => {
+describe("sypi-plan", () => {
   let h: Harness;
 
   beforeEach(async () => {
@@ -68,8 +68,8 @@ describe("jardopi-plan", () => {
     // Nothing is materialized before approval.
     expect(taskFiles(h.cwd)).toEqual([]);
     // A draft persists a session entry and shows a footer.
-    expect(h.entries.some((e) => e.customType === "jardopi.plan")).toBe(true);
-    expect(h.statuses.get("jardopi-plan")).toBe("plan: 3 steps (draft)");
+    expect(h.entries.some((e) => e.customType === "sypi.plan")).toBe(true);
+    expect(h.statuses.get("sypi-plan")).toBe("plan: 3 steps (draft)");
   });
 
   it("op:draft rejects an empty step list", async () => {
@@ -110,7 +110,7 @@ describe("jardopi-plan", () => {
     expect(readTaskFile(h.cwd, "T-002.md")).toContain("title: wire the CLI");
 
     // Footer clears once approved; a second approve is idempotent.
-    expect(h.statuses.has("jardopi-plan")).toBe(false);
+    expect(h.statuses.has("sypi-plan")).toBe(false);
     const again = await h.callTool("plan", { op: "approve" });
     expect(again.content[0]?.text).toContain("already approved");
     expect(taskFiles(h.cwd)).toEqual(["T-001.md", "T-002.md"]);
@@ -223,7 +223,7 @@ describe("jardopi-plan", () => {
   it("/plan clear discards the draft with nothing written", async () => {
     await h.callTool("plan", { op: "draft", steps: ["a"] });
     await h.runCommand("plan", "clear");
-    expect(h.statuses.has("jardopi-plan")).toBe(false);
+    expect(h.statuses.has("sypi-plan")).toBe(false);
     expect((await h.callTool("plan", { op: "show" })).content[0]?.text).toBe("no active plan");
     expect(taskFiles(h.cwd)).toEqual([]);
   });
@@ -286,11 +286,11 @@ describe("jardopi-plan", () => {
   it("restores the active draft from session entries on session_start", async () => {
     h.entries.push({
       type: "custom",
-      customType: "jardopi.plan",
+      customType: "sypi.plan",
       data: { plan: { steps: ["restored 1", "restored 2"], approved: false } },
     });
     await h.emit("session_start", { type: "session_start", reason: "resume" });
-    expect(h.statuses.get("jardopi-plan")).toBe("plan: 2 steps (draft)");
+    expect(h.statuses.get("sypi-plan")).toBe("plan: 2 steps (draft)");
     expect((await h.callTool("plan", { op: "show" })).content[0]?.text).toBe(
       "1. restored 1\n2. restored 2",
     );

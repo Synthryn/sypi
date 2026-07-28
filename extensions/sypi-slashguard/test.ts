@@ -89,7 +89,7 @@ describe("suggestCommand", () => {
   });
 });
 
-describe("jardopi-slashguard input guard", () => {
+describe("sypi-slashguard input guard", () => {
   it("blocks an unknown slash command and notifies with a suggestion", async () => {
     const h = createHarness();
     h.commands.set("atlassian", { handler: () => {} });

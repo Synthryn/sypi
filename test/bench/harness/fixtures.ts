@@ -2,14 +2,14 @@
  * test/bench/harness/fixtures — the project glue that stands a real pi session
  * up against the {@link TerminalSession} driver.
  *
- * This is the only file in the harness that knows jardopi's on-disk layout, and
+ * This is the only file in the harness that knows sypi's on-disk layout, and
  * it knows it as plain paths and JSON — it imports NO project code, so the
  * driver/mock kit stays extraction-clean while the seeding stays here.
  *
  * A session runs entirely inside a throwaway `PI_CODING_AGENT_DIR`: the repo's
  * `core/`, `node_modules/` and the requested extensions are symlinked in (so
  * `../../core/index.ts` and npm deps resolve from the linked extension path),
- * jardopi state + profile are pre-seeded (so first-run reconcile is silent), a
+ * sypi state + profile are pre-seeded (so first-run reconcile is silent), a
  * `models.json` points the model at the mock server, and the project cwd is a
  * separate temp dir. Teardown kills every spawned session (SIGKILL fallback)
  * and removes both temp trees.
@@ -27,14 +27,7 @@ import { TerminalSession } from "./driver.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = join(HERE, "..", "..", "..");
-const PI_CLI = join(
-  REPO_ROOT,
-  "node_modules",
-  "@earendil-works",
-  "pi-coding-agent",
-  "dist",
-  "cli.js",
-);
+const PI_CLI = join(REPO_ROOT, "packages", "coding-agent", "dist", "cli.js");
 
 export interface ProfileSeed {
   readonly name: string;
@@ -106,14 +99,14 @@ export function seedAgentDir(options: SeedOptions): AgentEnv {
 
   writeFileSync(join(agentDir, "models.json"), `${JSON.stringify(options.models, null, 2)}\n`);
 
-  const jardopiDir = join(agentDir, "jardopi");
-  mkdirSync(join(jardopiDir, "profiles"), { recursive: true });
+  const sypiDir = join(agentDir, "sypi");
+  mkdirSync(join(sypiDir, "profiles"), { recursive: true });
   writeFileSync(
-    join(jardopiDir, "state.json"),
+    join(sypiDir, "state.json"),
     `${JSON.stringify({ activeProfile: options.profile.name }, null, 2)}\n`,
   );
   writeFileSync(
-    join(jardopiDir, "profiles", `${options.profile.name}.json`),
+    join(sypiDir, "profiles", `${options.profile.name}.json`),
     `${JSON.stringify({ name: options.profile.name, model: options.profile.model }, null, 2)}\n`,
   );
 

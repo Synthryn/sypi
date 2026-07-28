@@ -54,7 +54,7 @@ def fetch_json(url: str):
         ctx = ssl.create_default_context(cafile=certifi.where())
     except ImportError:
         ctx = None
-    req = urllib.request.Request(url, headers={"User-Agent": "jardopi-bench"})
+    req = urllib.request.Request(url, headers={"User-Agent": "sypi-bench"})
     with urllib.request.urlopen(req, timeout=30, context=ctx) as resp:
         return json.load(resp)
 

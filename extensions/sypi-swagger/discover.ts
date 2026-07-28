@@ -1,5 +1,5 @@
 /**
- * jardopi-swagger/discover — resolve a base URL to its OpenAPI spec URL.
+ * sypi-swagger/discover — resolve a base URL to its OpenAPI spec URL.
  *
  * Given a base URL, find the document via RFC 8631 (`service-desc` /
  * `describedby` `Link` headers) and, as a fallback, common convention paths

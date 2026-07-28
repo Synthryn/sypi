@@ -40,7 +40,7 @@ async function typeInput(h: Harness, text: string, streaming: boolean): Promise<
   return results[0] as InputResult;
 }
 
-describe("jardopi-queue routeInput / pillText / cancelAt", () => {
+describe("sypi-queue routeInput / pillText / cancelAt", () => {
   it("routes bare text to steer and >> to follow-up", () => {
     expect(routeInput("do the thing")).toEqual({ lane: "steer", text: "do the thing" });
     expect(routeInput(">> later thought")).toEqual({ lane: "followUp", text: "later thought" });
@@ -69,7 +69,7 @@ describe("jardopi-queue routeInput / pillText / cancelAt", () => {
   });
 });
 
-describe("jardopi-queue input capture", () => {
+describe("sypi-queue input capture", () => {
   let h: Harness;
   beforeEach(async () => {
     h = createHarness();
@@ -96,7 +96,7 @@ describe("jardopi-queue input capture", () => {
   });
 });
 
-describe("jardopi-queue boundary delivery", () => {
+describe("sypi-queue boundary delivery", () => {
   let h: Harness;
   beforeEach(async () => {
     h = createHarness();
@@ -134,7 +134,7 @@ describe("jardopi-queue boundary delivery", () => {
   });
 });
 
-describe("jardopi-queue two-lane steer at the tool boundary", () => {
+describe("sypi-queue two-lane steer at the tool boundary", () => {
   let h: Harness;
   beforeEach(async () => {
     h = createHarness();
@@ -190,7 +190,7 @@ describe("jardopi-queue two-lane steer at the tool boundary", () => {
   });
 });
 
-describe("jardopi-queue profile default lane", () => {
+describe("sypi-queue profile default lane", () => {
   let h: Harness;
   beforeEach(async () => {
     h = createHarness();
@@ -230,7 +230,7 @@ describe("jardopi-queue profile default lane", () => {
   });
 });
 
-describe("jardopi-queue /q command", () => {
+describe("sypi-queue /q command", () => {
   let h: Harness;
   beforeEach(async () => {
     h = createHarness();
@@ -255,7 +255,7 @@ describe("jardopi-queue /q command", () => {
   });
 });
 
-describe("jardopi-queue flush watchdog", () => {
+describe("sypi-queue flush watchdog", () => {
   let h: Harness;
   beforeEach(async () => {
     vi.useFakeTimers();
@@ -313,7 +313,7 @@ describe("jardopi-queue flush watchdog", () => {
   });
 });
 
-describe("jardopi-queue armed-state migration (legacy state.json -> profile)", () => {
+describe("sypi-queue armed-state migration (legacy state.json -> profile)", () => {
   let h: Harness;
   beforeEach(async () => {
     h = createHarness();
@@ -353,7 +353,7 @@ describe("jardopi-queue armed-state migration (legacy state.json -> profile)", (
   });
 });
 
-describe("jardopi-queue /q as a fast toggle over the profile", () => {
+describe("sypi-queue /q as a fast toggle over the profile", () => {
   let h: Harness;
   beforeEach(async () => {
     h = createHarness();

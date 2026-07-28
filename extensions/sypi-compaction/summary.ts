@@ -1,5 +1,5 @@
 /**
- * jardopi-compaction — templated compaction summary schema.
+ * sypi-compaction — templated compaction summary schema.
  * Orthogonal to segments.ts, which persists raw transcript pointers, not a structured summary.
  */
 

@@ -1,5 +1,5 @@
 /**
- * jardopi-osc/terminal: capability-detect the host terminal from the environment.
+ * sypi-osc/terminal: capability-detect the host terminal from the environment.
  *
  * Support for OSC 8 (hyperlinks), OSC 133 (shell-integration marks) and OSC 9;4
  * (taskbar progress) is uneven across emulators, so each is gated on its own
@@ -7,7 +7,7 @@
  * env markers. The detection is a pure function of an env snapshot plus whether
  * stdout is a TTY: no globals, no I/O: so every branch is unit-testable.
  *
- * Fail-safe posture: a non-TTY stream, `TERM=dumb`, or the `JARDOPI_OSC=off`
+ * Fail-safe posture: a non-TTY stream, `TERM=dumb`, or the `SYPI_OSC=off`
  * kill switch turns everything off. An unrecognized terminal also gets nothing:
  * we would rather miss a capable terminal than corrupt an incapable one with
  * bytes it renders as visible garbage.
@@ -40,7 +40,7 @@ function has(env: Env, key: string): boolean {
  */
 export function detectTerminal(env: Env, isTTY: boolean): TerminalCaps {
   if (!isTTY) return NONE;
-  if ((env["JARDOPI_OSC"] ?? "").toLowerCase() === "off") return NONE;
+  if ((env["SYPI_OSC"] ?? "").toLowerCase() === "off") return NONE;
   const term = (env["TERM"] ?? "").toLowerCase();
   if (term === "" || term === "dumb") return NONE;
   const program = env["TERM_PROGRAM"] ?? "";

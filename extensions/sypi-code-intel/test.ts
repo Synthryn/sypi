@@ -603,27 +603,27 @@ describe("code-intel LSP verbs (real SpawnBackend, scripted server)", () => {
   });
 });
 
-/** Run `body` with JARDOPI_TS_LSP pointing at `command`, restoring the env after. */
+/** Run `body` with SYPI_TS_LSP pointing at `command`, restoring the env after. */
 async function withLspCommand(command: string, body: () => Promise<void>): Promise<void> {
-  const saved = process.env["JARDOPI_TS_LSP"];
-  process.env["JARDOPI_TS_LSP"] = command;
+  const saved = process.env["SYPI_TS_LSP"];
+  process.env["SYPI_TS_LSP"] = command;
   try {
     await body();
   } finally {
-    if (saved === undefined) delete process.env["JARDOPI_TS_LSP"];
-    else process.env["JARDOPI_TS_LSP"] = saved;
+    if (saved === undefined) delete process.env["SYPI_TS_LSP"];
+    else process.env["SYPI_TS_LSP"] = saved;
   }
 }
 
 describe("code-intel spawn failure (real SpawnBackend)", () => {
   it("returns a tool error, not a crash, when the server binary is missing", async () => {
-    await withLspCommand("/nonexistent/jardopi-missing-lsp", async () => {
+    await withLspCommand("/nonexistent/sypi-missing-lsp", async () => {
       const h = createHarness();
       registerCodeIntel(h.pi, (root) => new SpawnBackend(root));
       const result = await h.callTool("code_intel", { op: "diagnostics", path: "a.ts" });
       expect(result.isError).toBe(true);
       expect(result.content[0]?.text).toContain("not found");
-      expect(result.content[0]?.text).toContain("JARDOPI_TS_LSP");
+      expect(result.content[0]?.text).toContain("SYPI_TS_LSP");
       // Failure is cached: no respawn attempt, same error again.
       const again = await h.callTool("code_intel", {
         op: "defs",
@@ -724,15 +724,15 @@ describe("code-intel crash eviction (real SpawnBackend)", () => {
   });
 });
 
-/** Set JARDOPI_LSP_SERVERS for the duration of `body`, restoring it after. */
+/** Set SYPI_LSP_SERVERS for the duration of `body`, restoring it after. */
 async function withServerRegistry(value: string, body: () => Promise<void>): Promise<void> {
-  const saved = process.env["JARDOPI_LSP_SERVERS"];
-  process.env["JARDOPI_LSP_SERVERS"] = value;
+  const saved = process.env["SYPI_LSP_SERVERS"];
+  process.env["SYPI_LSP_SERVERS"] = value;
   try {
     await body();
   } finally {
-    if (saved === undefined) delete process.env["JARDOPI_LSP_SERVERS"];
-    else process.env["JARDOPI_LSP_SERVERS"] = saved;
+    if (saved === undefined) delete process.env["SYPI_LSP_SERVERS"];
+    else process.env["SYPI_LSP_SERVERS"] = saved;
   }
 }
 
@@ -774,7 +774,7 @@ describe("code-intel server config (profile-first, env override)", () => {
     expect(serverFor("/proj/app.vue", {})).toBeUndefined();
   });
 
-  it("keeps the JARDOPI_LSP_SERVERS registry winning over the profile", async () => {
+  it("keeps the SYPI_LSP_SERVERS registry winning over the profile", async () => {
     await withServerRegistry(
       JSON.stringify({ ".ts": { command: "registry-ts", args: ["--x"] } }),
       async () => {

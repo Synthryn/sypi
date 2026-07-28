@@ -2,7 +2,7 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { jardopiHome, projectSlug, writeProfile } from "../../core/index.ts";
+import { sypiHome, projectSlug, writeProfile } from "../../core/index.ts";
 import { createHarness } from "../../test/harness.ts";
 import {
   buildIndex,
@@ -41,7 +41,7 @@ function fixtureIndex(): ReturnType<typeof buildIndex> {
   return buildIndex(files, 1000);
 }
 
-describe("jardopi-codegraph indexer", () => {
+describe("sypi-codegraph indexer", () => {
   it("extracts functions, classes, and methods", () => {
     const index = fixtureIndex();
     const names = index.defs.map((d) => d.name).toSorted();
@@ -120,7 +120,7 @@ describe("jardopi-codegraph indexer", () => {
   });
 });
 
-describe("jardopi-codegraph tool", () => {
+describe("sypi-codegraph tool", () => {
   let dir: string;
 
   afterEach(() => {
@@ -129,7 +129,7 @@ describe("jardopi-codegraph tool", () => {
   });
 
   it("walks a repo and answers structural queries", async () => {
-    dir = mkdtempSync(join(tmpdir(), "jardopi-cg-"));
+    dir = mkdtempSync(join(tmpdir(), "sypi-cg-"));
     mkdirSync(join(dir, "src"));
     writeFileSync(join(dir, "src", "user.ts"), USER_TS);
     writeFileSync(join(dir, "src", "app.ts"), APP_TS);
@@ -161,7 +161,7 @@ describe("jardopi-codegraph tool", () => {
   });
 
   it("flags dead exports and builds a repo map on demand", async () => {
-    dir = mkdtempSync(join(tmpdir(), "jardopi-cg-"));
+    dir = mkdtempSync(join(tmpdir(), "sypi-cg-"));
     mkdirSync(join(dir, "src"));
     writeFileSync(join(dir, "src", "user.ts"), USER_TS);
     writeFileSync(join(dir, "src", "app.ts"), APP_TS);
@@ -180,7 +180,7 @@ describe("jardopi-codegraph tool", () => {
   });
 
   it("errors when a symbol op is missing its symbol", async () => {
-    dir = mkdtempSync(join(tmpdir(), "jardopi-cg-"));
+    dir = mkdtempSync(join(tmpdir(), "sypi-cg-"));
     const h = createHarness({ cwd: dir });
     await h.load(extension);
     const bad = await h.callTool("codegraph", { op: "callers" });
@@ -197,13 +197,13 @@ describe("codegraph.autoIndex (profile-gated session_start build)", () => {
   });
 
   it("autoIndexEnabled is false by default, or with no profile at all", () => {
-    dir = mkdtempSync(join(tmpdir(), "jardopi-cg-"));
+    dir = mkdtempSync(join(tmpdir(), "sypi-cg-"));
     createHarness({ cwd: dir });
     expect(autoIndexEnabled(dir)).toBe(false);
   });
 
   it("autoIndexEnabled reads codegraph.autoIndex off the active profile, defensively", () => {
-    dir = mkdtempSync(join(tmpdir(), "jardopi-cg-"));
+    dir = mkdtempSync(join(tmpdir(), "sypi-cg-"));
     createHarness({ cwd: dir });
     writeProfile({ name: "personal", codegraph: { autoIndex: true } });
     expect(autoIndexEnabled(dir)).toBe(true);
@@ -213,14 +213,14 @@ describe("codegraph.autoIndex (profile-gated session_start build)", () => {
   });
 
   it("session_start builds the index in the background when autoIndex is on, never blocking the hook", async () => {
-    dir = mkdtempSync(join(tmpdir(), "jardopi-cg-"));
+    dir = mkdtempSync(join(tmpdir(), "sypi-cg-"));
     mkdirSync(join(dir, "src"));
     writeFileSync(join(dir, "src", "user.ts"), USER_TS);
     const h = createHarness({ cwd: dir });
     writeProfile({ name: "personal", codegraph: { autoIndex: true } });
     await h.load(extension);
 
-    const snapshotPath = join(jardopiHome(), "codegraph", `${projectSlug(dir)}.json`);
+    const snapshotPath = join(sypiHome(), "codegraph", `${projectSlug(dir)}.json`);
     expect(() => readFileSync(snapshotPath, "utf8")).toThrow(); // not yet — deferred
 
     await h.emit("session_start", { type: "session_start", reason: "startup" });
@@ -233,7 +233,7 @@ describe("codegraph.autoIndex (profile-gated session_start build)", () => {
   });
 
   it("session_start never writes an index when autoIndex is off", async () => {
-    dir = mkdtempSync(join(tmpdir(), "jardopi-cg-"));
+    dir = mkdtempSync(join(tmpdir(), "sypi-cg-"));
     mkdirSync(join(dir, "src"));
     writeFileSync(join(dir, "src", "user.ts"), USER_TS);
     const h = createHarness({ cwd: dir });
@@ -242,7 +242,7 @@ describe("codegraph.autoIndex (profile-gated session_start build)", () => {
     await h.emit("session_start", { type: "session_start", reason: "startup" });
     await new Promise((resolve) => setTimeout(resolve, 20));
 
-    const snapshotPath = join(jardopiHome(), "codegraph", `${projectSlug(dir)}.json`);
+    const snapshotPath = join(sypiHome(), "codegraph", `${projectSlug(dir)}.json`);
     expect(() => readFileSync(snapshotPath, "utf8")).toThrow();
   });
 });

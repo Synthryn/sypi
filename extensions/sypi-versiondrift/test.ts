@@ -1,5 +1,5 @@
 /**
- * jardopi-versiondrift tests: deterministic, no network, no LLM.
+ * sypi-versiondrift tests: deterministic, no network, no LLM.
  *
  * Capabilities are probed off hand-rolled fake `pi` objects so present/missing
  * are controlled exactly; the version reader is injected. The end-to-end drift
@@ -8,7 +8,7 @@
  */
 import { existsSync } from "node:fs";
 import { beforeEach, describe, expect, it } from "vitest";
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
 import { resetStateCache } from "../../core/index.ts";
 import { createHarness, type ExecResult, type Harness } from "../../test/harness.ts";
 import versiondriftExtension from "./index.ts";

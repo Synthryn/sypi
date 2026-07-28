@@ -1,5 +1,5 @@
 /**
- * jardopi-debug/rpc — Debug Adapter Protocol base-protocol framing.
+ * sypi-debug/rpc — Debug Adapter Protocol base-protocol framing.
  * DAP shares LSP's `Content-Length: N\r\n\r\n<json>` framing, but the message
  * shape is DAP's own (`seq`, `type`, command/event fields, not JSON-RPC's
  * method/id). Pure codec, duplicated from code-intel since extensions can't import each other.

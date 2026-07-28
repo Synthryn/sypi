@@ -1,5 +1,5 @@
 /**
- * jardopi-report tests — mock-loop against the fake pi/ctx harness.
+ * sypi-report tests — mock-loop against the fake pi/ctx harness.
  *
  * Covers the capture fast path (`/report <text>` with git/model context),
  * the non-TUI dump, the board loop (view / delete / new / toggle / copy),
@@ -7,7 +7,7 @@
  * malformed-line tolerance. Clipboard + git are injected fakes.
  */
 import { writeFileSync } from "node:fs";
-import type { SelectItem, SelectListTheme } from "@earendil-works/pi-tui";
+import type { SelectItem, SelectListTheme } from "@synthryn/sypi-tui";
 import { describe, expect, it } from "vitest";
 import { createHarness, type Harness } from "../../test/harness.ts";
 import {
@@ -60,7 +60,7 @@ function seed(h: Harness, text: string, extra?: Partial<ReportRecord>): ReportRe
   return record;
 }
 
-describe("jardopi-report capture", () => {
+describe("sypi-report capture", () => {
   it("/report <text> files a report with git + model context and notifies", async () => {
     const h = createHarness();
     registerReport(h.pi, fakeDeps().deps);
@@ -87,7 +87,7 @@ describe("jardopi-report capture", () => {
   });
 });
 
-describe("jardopi-report bare command", () => {
+describe("sypi-report bare command", () => {
   it("non-TUI dumps the open reports as text", async () => {
     const h = createHarness();
     h.hasUI = false;
@@ -108,7 +108,7 @@ describe("jardopi-report bare command", () => {
   });
 });
 
-describe("jardopi-report board actions", () => {
+describe("sypi-report board actions", () => {
   it("copy puts all open reports on the clipboard and archives them", async () => {
     const h = createHarness();
     const { deps, copied } = fakeDeps();
@@ -118,7 +118,7 @@ describe("jardopi-report board actions", () => {
     h.queueCustom({ kind: "copy" } satisfies ReportBoardAction);
     await h.runCommand("report");
     expect(copied).toHaveLength(1);
-    expect(copied[0]).toContain("# jardopi bug reports (2)");
+    expect(copied[0]).toContain("# sypi bug reports (2)");
     expect(copied[0]).toContain("bug one");
     expect(copied[0]).toContain("bug two");
     const records = readReports();
@@ -189,12 +189,12 @@ describe("jardopi-report board actions", () => {
   it("view notifies the full text with its context line", async () => {
     const h = createHarness();
     registerReport(h.pi, fakeDeps().deps);
-    const record = seed(h, "long detailed bug text", { repo: "jardopi", branch: "master" });
+    const record = seed(h, "long detailed bug text", { repo: "sypi", branch: "master" });
     h.queueCustom({ kind: "view", id: record.id } satisfies ReportBoardAction);
     h.queueCustom(undefined);
     await h.runCommand("report");
     const viewed = h.notifications.find((n) => n.message.includes("long detailed bug text"));
-    expect(viewed?.message).toContain("jardopi@master");
+    expect(viewed?.message).toContain("sypi@master");
   });
 
   it("toggle flips to the archived view (empty archive notifies)", async () => {
@@ -207,7 +207,7 @@ describe("jardopi-report board actions", () => {
   });
 });
 
-describe("jardopi-report store", () => {
+describe("sypi-report store", () => {
   it("skips malformed lines instead of failing", () => {
     createHarness();
     writeFileSync(
@@ -221,7 +221,7 @@ describe("jardopi-report store", () => {
   });
 });
 
-describe("jardopi-report formatting", () => {
+describe("sypi-report formatting", () => {
   it("formatReports renders a paste-ready markdown batch", () => {
     const text = formatReports([
       {
@@ -229,14 +229,14 @@ describe("jardopi-report formatting", () => {
         createdAt: 0,
         text: "first",
         cwd: "/p",
-        repo: "jardopi",
+        repo: "sypi",
         branch: "master",
         model: "claude-test",
       },
       { id: "b", createdAt: 1000, text: "second", cwd: "/somewhere/else" },
     ]);
-    expect(text).toContain("# jardopi bug reports (2)");
-    expect(text).toContain("## 1970-01-01T00:00:00.000Z · jardopi@master · claude-test");
+    expect(text).toContain("# sypi bug reports (2)");
+    expect(text).toContain("## 1970-01-01T00:00:00.000Z · sypi@master · claude-test");
     expect(text).toContain("first");
     expect(text).toContain("## 1970-01-01T00:00:01.000Z · /somewhere/else");
     expect(text).toContain("second");
@@ -259,7 +259,7 @@ const FAKE_BOARD_THEME: SelectListTheme = {
   noMatch: (t) => t,
 };
 
-describe("jardopi-report board component", () => {
+describe("sypi-report board component", () => {
   const items: SelectItem[] = [
     { value: "id-1", label: "first", description: "d" },
     { value: "id-2", label: "second", description: "d" },
@@ -308,14 +308,14 @@ describe("jardopi-report board component", () => {
           createdAt: now - 120_000,
           text: "short bug",
           cwd: "/p",
-          repo: "jardopi",
+          repo: "sypi",
           branch: "master",
         },
         { id: "b", createdAt: now, text: "y".repeat(100), cwd: "/deep/path/proj" },
       ],
       now,
     );
-    expect(rows[0]?.description).toBe("2m · jardopi@master");
+    expect(rows[0]?.description).toBe("2m · sypi@master");
     expect(rows[1]?.description).toBe("now · proj");
     expect(rows[1]?.label.length).toBeLessThanOrEqual(60);
     expect(rows[1]?.label.endsWith("…")).toBe(true);

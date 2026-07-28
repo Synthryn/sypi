@@ -1,14 +1,14 @@
 /**
- * jardopi-goal — one persistent goal (no todos) with success criteria. When the
+ * sypi-goal — one persistent goal (no todos) with success criteria. When the
  * agent settles while a goal is active, a continuation message re-engages it
  * until the goal is cleared or a backstop trips.
  */
 import { Type } from "typebox";
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
 import { genericToolCard, sessionTotals, strArg, toolCardRenderers } from "../../core/index.ts";
 
-const ENTRY_TYPE = "jardopi.goal";
-const STATUS_KEY = "jardopi-goal";
+const ENTRY_TYPE = "sypi.goal";
+const STATUS_KEY = "sypi-goal";
 /**
  * Dual backstop so a never-cleared goal cannot loop forever: stops at whichever
  * trips first, a continuation count or output tokens spent since goal-write.
@@ -173,7 +173,7 @@ export default function (pi: ExtensionAPI): void {
     persist();
     pi.sendMessage(
       {
-        customType: "jardopi-goal",
+        customType: "sypi-goal",
         content:
           `Goal still active: ${goal.text}` +
           `${goal.criteria !== undefined ? `\nSuccess criteria: ${goal.criteria}` : ""}` +
@@ -190,7 +190,7 @@ export default function (pi: ExtensionAPI): void {
   pi.on("session_compact", async (_event, _ctx) => {
     if (goal === null) return;
     pi.sendMessage({
-      customType: "jardopi-goal",
+      customType: "sypi-goal",
       content:
         `Goal still active: ${goal.text}` +
         `${goal.criteria !== undefined ? `\nSuccess criteria: ${goal.criteria}` : ""}`,

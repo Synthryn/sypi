@@ -1,5 +1,5 @@
 /**
- * jardopi-scheduler/cron — a minimal, dependency-free schedule parser.
+ * sypi-scheduler/cron — a minimal, dependency-free schedule parser.
  *
  * Three kinds: "cron" (5-field `min hour dom month dow`, supporting `*`,
  * lists, ranges, and steps; when both dom and dow are restricted, a tick

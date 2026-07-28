@@ -1,12 +1,12 @@
 /**
- * jardopi-anthropic-billing: jardopi-owned Claude Pro/Max OAuth (L6).
+ * sypi-anthropic-billing: sypi-owned Claude Pro/Max OAuth (L6).
  *
  * This extension owns the full Anthropic OAuth flow (browser/paste login, a
- * 0600 token store in jardopi state, refresh) and registers an anthropic
+ * 0600 token store in sypi state, refresh) and registers an anthropic
  * provider whose streamSimple handler drives the official @anthropic-ai/sdk
  * client. Every wire detail presents as Anthropic's first-party client
  * (client id, UA, betas, x-app, identity system block, tool-name shims);
- * `jardopi` never appears in a request (L6). Tokens are never logged.
+ * `sypi` never appears in a request (L6). Tokens are never logged.
  */
 // Namespace import: the registry-construction surface differs across Pi hosts
 // (≤0.80.6 exports AuthStorage + ModelRegistry.create; ≥0.80.10 dropped the
@@ -14,8 +14,8 @@
 // import of a symbol a host doesn't export arrives as `undefined` under jiti,
 // producing a "Cannot read properties of undefined (reading 'inMemory')" load
 // crash, so everything version-dependent is feature-detected off the namespace.
-import * as piHost from "@earendil-works/pi-coding-agent";
-import type { ExtensionAPI, ProviderConfig } from "@earendil-works/pi-coding-agent";
+import * as piHost from "@synthryn/sypi-coding-agent";
+import type { ExtensionAPI, ProviderConfig } from "@synthryn/sypi-coding-agent";
 import { activeProfile, cacheAttributionEnabled, readProfile } from "../../core/index.ts";
 import { loginAnthropic, refreshAnthropicToken } from "./auth.ts";
 import {
@@ -30,7 +30,7 @@ import type { AnthropicCredentials } from "./store.ts";
 import { buildAnthropicOAuthStream, defaultStreamDeps, type StreamDeps } from "./stream.ts";
 
 /** Session-entry type carrying one turn's cache-break attribution. */
-export const CACHE_ATTRIBUTION_ENTRY = "jardopi.billing.cache-attribution";
+export const CACHE_ATTRIBUTION_ENTRY = "sypi.billing.cache-attribution";
 
 /** Narrow an entry's data to the attribution shape (renderer is fed `unknown`). */
 function isCacheAttributionEntry(value: unknown): value is CacheAttributionEntry {
@@ -162,7 +162,7 @@ export function buildProviderConfig(
   models: ProviderModels = DEFAULT_MODELS,
 ): ProviderConfig {
   const oauth = {
-    name: "Claude Pro/Max (jardopi)",
+    name: "Claude Pro/Max (sypi)",
     usesCallbackServer: true,
     login: (callbacks: Parameters<NonNullable<ProviderConfig["oauth"]>["login"]>[0]) =>
       loginAnthropic(callbacks),

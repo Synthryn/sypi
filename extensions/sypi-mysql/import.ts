@@ -1,5 +1,5 @@
 /**
- * jardopi-mysql/import — parse external connection sources into the registry.
+ * sypi-mysql/import — parse external connection sources into the registry.
  *
  * Pure: no fs, no network, no keyring. Filesystem existence is injected as an
  * `exists` predicate so `resolveKeyFile`/`mergeImport` stay testable, exactly as

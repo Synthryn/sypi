@@ -7,7 +7,7 @@
  * `pi --no-builtin-tools`) to restore native rendering.
  */
 import type { TSchema } from "typebox";
-import type { ExtensionAPI, ThemeColor, ToolDefinition } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ThemeColor, ToolDefinition } from "@synthryn/sypi-coding-agent";
 import {
   createBashToolDefinition,
   createEditToolDefinition,
@@ -16,7 +16,7 @@ import {
   createLsToolDefinition,
   createReadToolDefinition,
   createWriteToolDefinition,
-} from "@earendil-works/pi-coding-agent";
+} from "@synthryn/sypi-coding-agent";
 import {
   type CardInput,
   renderCallLine as coreRenderCallLine,
@@ -122,7 +122,7 @@ function diffCounts(diff: string): { added: number; removed: number } {
 }
 
 /** Leading summary line of a condensed grep result: a content contract with
- * jardopi-toolresult's `searchCondense`, which rewrites an oversized grep result
+ * sypi-toolresult's `searchCondense`, which rewrites an oversized grep result
  * to "N matches across M files:" before render. Keep in lockstep with its format. */
 const CONDENSED_GREP = /^(\d+) matches across (\d+) files?:/;
 
@@ -263,9 +263,9 @@ export function renderCallLine(name: string, target: string, fg: Fg): string {
 // ── registration ─────────────────────────────────────────────────────────────
 
 /**
- * Built-ins that another jardopi extension already overrides (Pi refuses two
- * registrations of the same name, so jardopi-tools must not touch these;
- * jardopi-hashline owns `edit`). Static on purpose: `getAllTools()` would
+ * Built-ins that another sypi extension already overrides (Pi refuses two
+ * registrations of the same name, so sypi-tools must not touch these;
+ * sypi-hashline owns `edit`). Static on purpose: `getAllTools()` would
  * detect this dynamically, but it throws if called during extension loading,
  * which is exactly when registration runs.
  */
@@ -281,7 +281,7 @@ function override<P extends TSchema, D>(pi: ExtensionAPI, def: ToolDefinition<P,
   });
 }
 
-export default function jardopiTools(pi: ExtensionAPI): void {
+export default function sypiTools(pi: ExtensionAPI): void {
   const cwd = process.cwd();
   override(pi, createReadToolDefinition(cwd));
   override(pi, createGrepToolDefinition(cwd));

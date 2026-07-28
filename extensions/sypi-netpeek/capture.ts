@@ -1,5 +1,5 @@
 /**
- * jardopi-netpeek/capture: the in-memory network buffer and the pure
+ * sypi-netpeek/capture: the in-memory network buffer and the pure
  * formatters behind the `list` / `get` / `curl` ops.
  *
  * A `NetworkBuffer` folds CDP Network events (or HAR-imported entries) into one

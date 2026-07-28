@@ -1,5 +1,5 @@
 /**
- * jardopi-core/tui/frame — frame glyphs, horizontal rule, and untitled frame:
+ * sypi-core/tui/frame — frame glyphs, horizontal rule, and untitled frame:
  * the box-drawing chrome every bordered surface shares, owned in one place
  * so an extension never embeds a raw box-drawing glyph.
  */

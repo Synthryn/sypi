@@ -7,10 +7,10 @@
  * edges hide blocked tasks until their dependencies clear.
  */
 import { type Static, Type } from "typebox";
-import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
-import { getSelectListTheme } from "@earendil-works/pi-coding-agent";
-import type { Component, SelectItem, SelectListTheme } from "@earendil-works/pi-tui";
-import { SelectList } from "@earendil-works/pi-tui";
+import type { ExtensionAPI, ExtensionCommandContext } from "@synthryn/sypi-coding-agent";
+import { getSelectListTheme } from "@synthryn/sypi-coding-agent";
+import type { Component, SelectItem, SelectListTheme } from "@synthryn/sypi-tui";
+import { SelectList } from "@synthryn/sypi-tui";
 import {
   BOARD_LAYOUT,
   BOARD_MAX_VISIBLE,

@@ -1,5 +1,5 @@
 /**
- * jardopi-telemetry/store: the SQLite sink (four tables: runs, turns,
+ * sypi-telemetry/store: the SQLite sink (four tables: runs, turns,
  * tool_calls, provider_requests). Fails open on an unavailable DB — every
  * insert becomes a silent no-op rather than crashing a hook, because telemetry
  * must never be the reason a turn fails.
@@ -11,7 +11,7 @@ import { stateDir } from "../../core/index.ts";
 /**
  * Bounded growth (row-cap prune, not age-based): a fixed cap is O(1) to
  * enforce via a rowid comparison and bounds worst-case DB size regardless of
- * how long jardopi has been running. Raise these if you want a longer
+ * how long sypi has been running. Raise these if you want a longer
  * queryable history.
  */
 export const MAX_RUNS = 2_000;

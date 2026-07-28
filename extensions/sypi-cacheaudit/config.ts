@@ -1,5 +1,5 @@
 /**
- * jardopi-cacheaudit/config: read the extension's one tunable off the profile.
+ * sypi-cacheaudit/config: read the extension's one tunable off the profile.
  *
  * Defensive read against a local Typebox schema; missing or malformed input
  * falls back to the default (OFF). `auto` gates only the passive

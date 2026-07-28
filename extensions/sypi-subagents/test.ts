@@ -14,10 +14,10 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import type { SelectItem, SelectListTheme } from "@earendil-works/pi-tui";
+import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent";
+import type { SelectItem, SelectListTheme } from "@synthryn/sypi-tui";
 import {
-  jardopiHome,
+  sypiHome,
   readProfile,
   resetExtConfigWarnings,
   setActiveProfile,
@@ -239,7 +239,7 @@ describe("subagents agentdefs", () => {
   });
 
   it("lets project defs override user defs by name", () => {
-    const root = mkdtempSync(join(tmpdir(), "jardopi-agents-"));
+    const root = mkdtempSync(join(tmpdir(), "sypi-agents-"));
     const userDir = join(root, "user");
     const projectDir = join(root, "project");
     mkdirSync(userDir);
@@ -832,7 +832,7 @@ describe("subagents roster", () => {
     expect(after.presets["personal"]?.roles.quick.customModels).toEqual(["xai/grok-4.5"]);
     // other profiles untouched, models.json never written
     expect(readPrefs("other").preset).toBe("personal");
-    expect(existsSync(join(jardopiHome(), "models.json"))).toBe(false);
+    expect(existsSync(join(sypiHome(), "models.json"))).toBe(false);
   });
 
   it("the profile JSON's subagentPreset overrides the stored preset when known", () => {
@@ -847,7 +847,7 @@ describe("subagents roster", () => {
 
   it("recovers seeded defaults from a corrupt store", () => {
     const h = createHarness();
-    mkdirSync(join(h.home, "jardopi"), { recursive: true });
+    mkdirSync(join(h.home, "sypi"), { recursive: true });
     writeFileSync(subagentsStatePath(), "not json");
     expect(readPrefs("personal").presets["work"]?.routing).toBe("openrouter-direct");
   });
@@ -1620,7 +1620,7 @@ describe("subagents built-in agents dir", () => {
     // The 14 built-in roles ship bundled under the extension's own subtree, so
     // the source of truth travels with the package whether run from the repo or
     // installed. It must never resolve to Pi's user override dir.
-    expect(repoAgentsDir().endsWith(join("jardopi-subagents", "agents"))).toBe(true);
+    expect(repoAgentsDir().endsWith(join("sypi-subagents", "agents"))).toBe(true);
     expect(existsSync(join(repoAgentsDir(), "reviewer.md"))).toBe(true);
     expect(repoAgentsDir()).not.toBe(userAgentsDir());
     expect(repoAgentsDir()).not.toBe(rosterDir());
@@ -1866,7 +1866,7 @@ describe("subagents seed reconcile", () => {
 
 describe("subagents malformed defs", () => {
   it("skips a malformed .md, records a diagnostic, and loads the rest", () => {
-    const dir = mkdtempSync(join(tmpdir(), "jardopi-agents-bad-"));
+    const dir = mkdtempSync(join(tmpdir(), "sypi-agents-bad-"));
     writeFileSync(join(dir, "good.md"), "---\nname: good\ndescription: ok\n---\nprompt");
     writeFileSync(join(dir, "bad.md"), "---\nname: [unterminated\n---\nprompt");
     const { defs, diagnostics } = loadAgentDefsFromDirs([dir]);
@@ -2322,20 +2322,16 @@ describe("subagents spawn resolution wiring", () => {
 
 // ── child invocation: resolved model/effort reach the real child ───────────
 
-/** Launch a real child via a capture script; return the child's $JARDOPI_SUBAGENT value. */
+/** Launch a real child via a capture script; return the child's $SYPI_SUBAGENT value. */
 async function captureChildEnv(def: AgentDef): Promise<string> {
-  const dir = mkdtempSync(join(tmpdir(), "jardopi-subagent-env-"));
+  const dir = mkdtempSync(join(tmpdir(), "sypi-subagent-env-"));
   const out = join(dir, "env.txt");
   const script = join(dir, "capture.sh");
-  writeFileSync(
-    script,
-    `#!/bin/sh\nprintf '%s' "$JARDOPI_SUBAGENT" > "${out}"\ncat > /dev/null\n`,
-    {
-      mode: 0o755,
-    },
-  );
-  const previous = process.env["JARDOPI_SUBAGENT_CMD"];
-  process.env["JARDOPI_SUBAGENT_CMD"] = script;
+  writeFileSync(script, `#!/bin/sh\nprintf '%s' "$SYPI_SUBAGENT" > "${out}"\ncat > /dev/null\n`, {
+    mode: 0o755,
+  });
+  const previous = process.env["SYPI_SUBAGENT_CMD"];
+  process.env["SYPI_SUBAGENT_CMD"] = script;
   try {
     const handle = launchChild(
       {
@@ -2352,8 +2348,8 @@ async function captureChildEnv(def: AgentDef): Promise<string> {
     await handle.wait;
     return readFileSync(out, "utf8");
   } finally {
-    if (previous === undefined) delete process.env["JARDOPI_SUBAGENT_CMD"];
-    else process.env["JARDOPI_SUBAGENT_CMD"] = previous;
+    if (previous === undefined) delete process.env["SYPI_SUBAGENT_CMD"];
+    else process.env["SYPI_SUBAGENT_CMD"] = previous;
     rmSync(dir, { recursive: true, force: true });
   }
 }
@@ -2482,14 +2478,14 @@ describe("subagents child invocation", () => {
   // Spawns a real OS child; generous ceiling absorbs worst-case scheduler
   // starvation under the full parallel suite (the work itself is sub-second).
   it("launches the child carrying the resolved model argv", { timeout: 60000 }, async () => {
-    const dir = mkdtempSync(join(tmpdir(), "jardopi-subagent-child-"));
+    const dir = mkdtempSync(join(tmpdir(), "sypi-subagent-child-"));
     const out = join(dir, "argv.txt");
     const script = join(dir, "capture.sh");
     writeFileSync(script, `#!/bin/sh\nprintf '%s\\n' "$@" > "${out}"\ncat > /dev/null\n`, {
       mode: 0o755,
     });
-    const previous = process.env["JARDOPI_SUBAGENT_CMD"];
-    process.env["JARDOPI_SUBAGENT_CMD"] = script;
+    const previous = process.env["SYPI_SUBAGENT_CMD"];
+    process.env["SYPI_SUBAGENT_CMD"] = script;
     try {
       const handle = launchChild(
         {
@@ -2525,8 +2521,8 @@ describe("subagents child invocation", () => {
         "read,grep,find,ls",
       ]);
     } finally {
-      if (previous === undefined) delete process.env["JARDOPI_SUBAGENT_CMD"];
-      else process.env["JARDOPI_SUBAGENT_CMD"] = previous;
+      if (previous === undefined) delete process.env["SYPI_SUBAGENT_CMD"];
+      else process.env["SYPI_SUBAGENT_CMD"] = previous;
       rmSync(dir, { recursive: true, force: true });
     }
   });
@@ -2534,14 +2530,14 @@ describe("subagents child invocation", () => {
   // The env-stamping contract is asserted purely via `childEnv` (no real OS
   // child): the marker is unconditional, model/effort conditional. This replaces
   // a real-spawn test that timed out under full-suite parallel load.
-  it("stamps JARDOPI_SUBAGENT=1 in the child env unconditionally", () => {
+  it("stamps SYPI_SUBAGENT=1 in the child env unconditionally", () => {
     const bare = childEnv({}, { name: "bare", description: "", prompt: "p" }, "/reply");
-    expect(bare["JARDOPI_SUBAGENT"]).toBe("1");
-    expect(bare["JARDOPI_SUBAGENT_CHANNEL"]).toBe("1");
-    expect(bare["JARDOPI_SUBAGENT_REPLY_DIR"]).toBe("/reply");
+    expect(bare["SYPI_SUBAGENT"]).toBe("1");
+    expect(bare["SYPI_SUBAGENT_CHANNEL"]).toBe("1");
+    expect(bare["SYPI_SUBAGENT_REPLY_DIR"]).toBe("/reply");
     // Bare def carries no model/effort markers.
-    expect(bare["JARDOPI_AGENT_MODEL"]).toBeUndefined();
-    expect(bare["JARDOPI_AGENT_EFFORT"]).toBeUndefined();
+    expect(bare["SYPI_AGENT_MODEL"]).toBeUndefined();
+    expect(bare["SYPI_AGENT_EFFORT"]).toBeUndefined();
 
     const full = childEnv(
       { PATH: "/usr/bin" },
@@ -2554,9 +2550,9 @@ describe("subagents child invocation", () => {
       },
       "/reply",
     );
-    expect(full["JARDOPI_SUBAGENT"]).toBe("1");
-    expect(full["JARDOPI_AGENT_MODEL"]).toBe("openai-codex/gpt-5.6-sol");
-    expect(full["JARDOPI_AGENT_EFFORT"]).toBe("high");
+    expect(full["SYPI_SUBAGENT"]).toBe("1");
+    expect(full["SYPI_AGENT_MODEL"]).toBe("openai-codex/gpt-5.6-sol");
+    expect(full["SYPI_AGENT_EFFORT"]).toBe("high");
     // Parent env is preserved.
     expect(full["PATH"]).toBe("/usr/bin");
   });
@@ -2719,7 +2715,7 @@ describe("subagents child usage stream", () => {
     "parses real usage from a fake child emitting JSON-mode events",
     { timeout: 60000 },
     async () => {
-      const dir = mkdtempSync(join(tmpdir(), "jardopi-subagent-usage-"));
+      const dir = mkdtempSync(join(tmpdir(), "sypi-subagent-usage-"));
       const emitted = [
         '{"type":"session","version":3,"id":"x","cwd":"/"}',
         '{"type":"message_end","message":{"role":"user","content":"hi"}}',
@@ -2741,8 +2737,8 @@ describe("subagents child usage stream", () => {
           },
         }),
       };
-      const previous = process.env["JARDOPI_SUBAGENT_CMD"];
-      process.env["JARDOPI_SUBAGENT_CMD"] = script;
+      const previous = process.env["SYPI_SUBAGENT_CMD"];
+      process.env["SYPI_SUBAGENT_CMD"] = script;
       try {
         const handle = launchChild(
           {
@@ -2765,8 +2761,8 @@ describe("subagents child usage stream", () => {
         ]);
         expect(ended).toBe(1);
       } finally {
-        if (previous === undefined) delete process.env["JARDOPI_SUBAGENT_CMD"];
-        else process.env["JARDOPI_SUBAGENT_CMD"] = previous;
+        if (previous === undefined) delete process.env["SYPI_SUBAGENT_CMD"];
+        else process.env["SYPI_SUBAGENT_CMD"] = previous;
         rmSync(dir, { recursive: true, force: true });
       }
     },
@@ -2881,7 +2877,7 @@ describe("subagents ultracode", () => {
     expect(await beforeAgentStart(h)).toBeUndefined();
   });
 
-  it("writes jardopi.ultracode entries on every toggle and on session reset", async () => {
+  it("writes sypi.ultracode entries on every toggle and on session reset", async () => {
     const h = createHarness();
     ultracodeHarness(h);
 
@@ -3611,7 +3607,7 @@ describe("subagents /agents picker", () => {
       | { systemPrompt: string }
       | undefined;
     expect(injected?.systemPrompt).toContain("BASE");
-    expect(injected?.systemPrompt).toContain('jardopi-active-agent name="reviewer"');
+    expect(injected?.systemPrompt).toContain('sypi-active-agent name="reviewer"');
     // session_start resets the active agent to the neutral default.
     await h.emit("session_start", { type: "session_start", reason: "new" });
     expect((await h.emit("before_agent_start", AGENT_START))[0]).toBeUndefined();
@@ -3703,7 +3699,7 @@ describe("subagents child control protocol", () => {
     ).toBeUndefined();
     expect(parseChildControl("")).toBeUndefined();
     expect(parseChildControl("not json")).toBeUndefined();
-    // A jardopi type with the wrong shape is rejected, not half-trusted.
+    // A sypi type with the wrong shape is rejected, not half-trusted.
     expect(parseChildControl(JSON.stringify({ type: PERM_REQUEST, id: 5 }))).toBeUndefined();
   });
 });
@@ -3907,10 +3903,10 @@ function fakeAskChannel(): {
 }
 
 describe("subagents createQuestionChannel", () => {
-  it("writes a jardopi.msg question up and resolves the parent's answer", async () => {
+  it("writes a sypi.msg question up and resolves the parent's answer", async () => {
     const c = fakeAskChannel();
     const pending = c.channel.ask("which database?");
-    // The child→parent hop is a `jardopi.msg` question line, not a guess.
+    // The child→parent hop is a `sypi.msg` question line, not a guess.
     expect(JSON.parse(c.written[0] ?? "")).toEqual({
       type: CHILD_MESSAGE,
       id: "ask-1",
@@ -3955,13 +3951,13 @@ describe("subagents autoQuestionChannel", () => {
   it("is absent without the channel markers (op:ask then fails closed)", () => {
     expect(autoQuestionChannel({})).toBeUndefined();
     // Marker set but no reply dir ⇒ still no channel.
-    expect(autoQuestionChannel({ JARDOPI_SUBAGENT_CHANNEL: "1" })).toBeUndefined();
+    expect(autoQuestionChannel({ SYPI_SUBAGENT_CHANNEL: "1" })).toBeUndefined();
   });
 
   it("is present inside a subagent whose parent set up a reply dir", () => {
     const channel = autoQuestionChannel({
-      JARDOPI_SUBAGENT_CHANNEL: "1",
-      JARDOPI_SUBAGENT_REPLY_DIR: "/tmp/chan-x",
+      SYPI_SUBAGENT_CHANNEL: "1",
+      SYPI_SUBAGENT_REPLY_DIR: "/tmp/chan-x",
     });
     expect(channel).toBeDefined();
   });
@@ -4137,19 +4133,19 @@ describe("subagents launchChild reply dir", () => {
     "delivers a reply file the child polls for, with stdin closed",
     { timeout: 60000 },
     async () => {
-      const dir = mkdtempSync(join(tmpdir(), "jardopi-subagent-reply-"));
+      const dir = mkdtempSync(join(tmpdir(), "sypi-subagent-reply-"));
       const out = join(dir, "reply.txt");
       const script = join(dir, "reply.sh");
-      // Poll JARDOPI_SUBAGENT_REPLY_DIR for the owner's reply file, copy it out,
+      // Poll SYPI_SUBAGENT_REPLY_DIR for the owner's reply file, copy it out,
       // and exit. If the side channel were broken the file never lands → exit 1
       // → `out` is never written → the readFileSync below throws and fails loud.
       writeFileSync(
         script,
-        `#!/bin/sh\ni=0\nwhile [ $i -lt 600 ]; do\n  if [ -f "$JARDOPI_SUBAGENT_REPLY_DIR/x.json" ]; then\n    cat "$JARDOPI_SUBAGENT_REPLY_DIR/x.json" > "${out}"\n    exit 0\n  fi\n  i=$((i + 1))\n  sleep 0.01\ndone\nexit 1\n`,
+        `#!/bin/sh\ni=0\nwhile [ $i -lt 600 ]; do\n  if [ -f "$SYPI_SUBAGENT_REPLY_DIR/x.json" ]; then\n    cat "$SYPI_SUBAGENT_REPLY_DIR/x.json" > "${out}"\n    exit 0\n  fi\n  i=$((i + 1))\n  sleep 0.01\ndone\nexit 1\n`,
         { mode: 0o755 },
       );
-      const previous = process.env["JARDOPI_SUBAGENT_CMD"];
-      process.env["JARDOPI_SUBAGENT_CMD"] = script;
+      const previous = process.env["SYPI_SUBAGENT_CMD"];
+      process.env["SYPI_SUBAGENT_CMD"] = script;
       try {
         const handle = launchChild(
           {
@@ -4165,10 +4161,10 @@ describe("subagents launchChild reply dir", () => {
         );
         handle.reply?.({ type: PERM_REPLY, id: "x", decision: "allow" });
         await handle.wait;
-        expect(readFileSync(out, "utf8")).toContain("jardopi.perm.reply");
+        expect(readFileSync(out, "utf8")).toContain("sypi.perm.reply");
       } finally {
-        if (previous === undefined) delete process.env["JARDOPI_SUBAGENT_CMD"];
-        else process.env["JARDOPI_SUBAGENT_CMD"] = previous;
+        if (previous === undefined) delete process.env["SYPI_SUBAGENT_CMD"];
+        else process.env["SYPI_SUBAGENT_CMD"] = previous;
         rmSync(dir, { recursive: true, force: true });
       }
     },
@@ -4186,13 +4182,13 @@ describe("subagents launchChild crash guard", () => {
     "swallows the stdin pipe error when the child dies mid-write (no host crash)",
     { timeout: 60000 },
     async () => {
-      const dir = mkdtempSync(join(tmpdir(), "jardopi-subagent-epipe-"));
+      const dir = mkdtempSync(join(tmpdir(), "sypi-subagent-epipe-"));
       const script = join(dir, "die.sh");
       // Exit immediately without reading stdin — the read end closes under the
       // parent's in-flight write.
       writeFileSync(script, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
-      const previous = process.env["JARDOPI_SUBAGENT_CMD"];
-      process.env["JARDOPI_SUBAGENT_CMD"] = script;
+      const previous = process.env["SYPI_SUBAGENT_CMD"];
+      process.env["SYPI_SUBAGENT_CMD"] = script;
       try {
         const handle = launchChild(
           {
@@ -4212,8 +4208,8 @@ describe("subagents launchChild crash guard", () => {
         const outcome = await handle.wait;
         expect(outcome.ok).toBe(true); // the child's own `exit 0`
       } finally {
-        if (previous === undefined) delete process.env["JARDOPI_SUBAGENT_CMD"];
-        else process.env["JARDOPI_SUBAGENT_CMD"] = previous;
+        if (previous === undefined) delete process.env["SYPI_SUBAGENT_CMD"];
+        else process.env["SYPI_SUBAGENT_CMD"] = previous;
         rmSync(dir, { recursive: true, force: true });
       }
     },
@@ -4223,10 +4219,10 @@ describe("subagents launchChild crash guard", () => {
   // stdin write is skipped entirely (there is no live pipe). launchChild must
   // still return a handle whose wait settles via the process 'error' path.
   it("skips the stdin write and fails closed when the child never spawns", async () => {
-    const previous = process.env["JARDOPI_SUBAGENT_CMD"];
+    const previous = process.env["SYPI_SUBAGENT_CMD"];
     // A path that does not exist → spawn ENOENT → no pid, 'error' fires.
-    process.env["JARDOPI_SUBAGENT_CMD"] = join(
-      mkdtempSync(join(tmpdir(), "jardopi-subagent-nospawn-")),
+    process.env["SYPI_SUBAGENT_CMD"] = join(
+      mkdtempSync(join(tmpdir(), "sypi-subagent-nospawn-")),
       "does-not-exist",
     );
     try {
@@ -4245,8 +4241,8 @@ describe("subagents launchChild crash guard", () => {
       const outcome = await handle.wait;
       expect(outcome.ok).toBe(false);
     } finally {
-      if (previous === undefined) delete process.env["JARDOPI_SUBAGENT_CMD"];
-      else process.env["JARDOPI_SUBAGENT_CMD"] = previous;
+      if (previous === undefined) delete process.env["SYPI_SUBAGENT_CMD"];
+      else process.env["SYPI_SUBAGENT_CMD"] = previous;
     }
   });
 });
@@ -4383,7 +4379,7 @@ function initRepo(prefix: string): { repo: string; git: (args: string[], cwd: st
   const repo = mkdtempSync(join(tmpdir(), prefix));
   runGit(["init", "-q"], repo);
   runGit(["config", "user.email", "t@example.com"], repo);
-  runGit(["config", "user.name", "jardopi test"], repo);
+  runGit(["config", "user.name", "sypi test"], repo);
   runGit(["config", "commit.gpgsign", "false"], repo);
   return { repo, git: runGit };
 }
@@ -4406,7 +4402,7 @@ describe("subagents worktree merge/prune — real git", () => {
     "merges a worktree's edits (modified + new file) into the working tree, then prunes",
     { timeout: 60000 },
     async () => {
-      const { repo, git } = initRepo("jardopi-wt-merge-");
+      const { repo, git } = initRepo("sypi-wt-merge-");
       try {
         writeFileSync(join(repo, "a.txt"), "base\n");
         git(["add", "-A"], repo);
@@ -4439,7 +4435,7 @@ describe("subagents worktree merge/prune — real git", () => {
     "reports a conflict and leaves the working tree untouched (no half-merge)",
     { timeout: 60000 },
     async () => {
-      const { repo, git } = initRepo("jardopi-wt-conflict-");
+      const { repo, git } = initRepo("sypi-wt-conflict-");
       try {
         writeFileSync(join(repo, "a.txt"), "line1\nline2\nline3\n");
         git(["add", "-A"], repo);
@@ -4467,7 +4463,7 @@ describe("subagents worktree merge/prune — real git", () => {
   );
 
   it("a no-change agent merges as a clean no-op", { timeout: 60000 }, async () => {
-    const { repo, git } = initRepo("jardopi-wt-noop-");
+    const { repo, git } = initRepo("sypi-wt-noop-");
     try {
       writeFileSync(join(repo, "a.txt"), "base\n");
       git(["add", "-A"], repo);
@@ -4489,7 +4485,7 @@ describe("subagents worktree merge/prune — real git", () => {
     "strips a committed node_modules symlink so the merge keeps the real deps",
     { timeout: 60000 },
     async () => {
-      const { repo, git } = initRepo("jardopi-wt-nm-");
+      const { repo, git } = initRepo("sypi-wt-nm-");
       try {
         // The main tree's REAL deps, plus the trailing-slash gitignore form that
         // (per the clobber) matches the DIRECTORY but not a symlink of the name.
@@ -4683,7 +4679,7 @@ describe("subagents final-answer capture", () => {
     "captures the LAST assistant text from the child's JSON stream",
     { timeout: 60000 },
     async () => {
-      const dir = mkdtempSync(join(tmpdir(), "jardopi-subagent-result-"));
+      const dir = mkdtempSync(join(tmpdir(), "sypi-subagent-result-"));
       const emitted = [
         '{"type":"session","version":3,"id":"x","cwd":"/"}',
         '{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"working on it"}]}}',
@@ -4694,8 +4690,8 @@ describe("subagents final-answer capture", () => {
       const script = join(dir, "emit.sh");
       const body = emitted.map((line) => `printf '%s\\n' '${line}'`).join("\n");
       writeFileSync(script, `#!/bin/sh\ncat > /dev/null\n${body}\n`, { mode: 0o755 });
-      const previous = process.env["JARDOPI_SUBAGENT_CMD"];
-      process.env["JARDOPI_SUBAGENT_CMD"] = script;
+      const previous = process.env["SYPI_SUBAGENT_CMD"];
+      process.env["SYPI_SUBAGENT_CMD"] = script;
       try {
         const handle = launchChild(
           {
@@ -4713,8 +4709,8 @@ describe("subagents final-answer capture", () => {
         expect(outcome.ok).toBe(true);
         expect(outcome.result).toBe("FINAL: the answer is 42");
       } finally {
-        if (previous === undefined) delete process.env["JARDOPI_SUBAGENT_CMD"];
-        else process.env["JARDOPI_SUBAGENT_CMD"] = previous;
+        if (previous === undefined) delete process.env["SYPI_SUBAGENT_CMD"];
+        else process.env["SYPI_SUBAGENT_CMD"] = previous;
         rmSync(dir, { recursive: true, force: true });
       }
     },
@@ -5240,7 +5236,7 @@ describe("subagents child failure reason", () => {
     "a child that dies non-zero carries its exit code + stderr tail as the result",
     { timeout: 60000 },
     async () => {
-      const dir = mkdtempSync(join(tmpdir(), "jardopi-subagent-stderr-"));
+      const dir = mkdtempSync(join(tmpdir(), "sypi-subagent-stderr-"));
       const script = join(dir, "die.sh");
       // Drain stdin, write a diagnostic to stderr, exit non-zero — the startup
       // death the live orchestrator saw, now with a captured reason.
@@ -5249,8 +5245,8 @@ describe("subagents child failure reason", () => {
         "#!/bin/sh\ncat > /dev/null\nprintf 'no available provider: not-authed\\n' 1>&2\nexit 7\n",
         { mode: 0o755 },
       );
-      const previous = process.env["JARDOPI_SUBAGENT_CMD"];
-      process.env["JARDOPI_SUBAGENT_CMD"] = script;
+      const previous = process.env["SYPI_SUBAGENT_CMD"];
+      process.env["SYPI_SUBAGENT_CMD"] = script;
       try {
         const handle = launchChild(
           {
@@ -5268,8 +5264,8 @@ describe("subagents child failure reason", () => {
         expect(outcome.ok).toBe(false);
         expect(outcome.result).toBe("exit 7 — no available provider: not-authed");
       } finally {
-        if (previous === undefined) delete process.env["JARDOPI_SUBAGENT_CMD"];
-        else process.env["JARDOPI_SUBAGENT_CMD"] = previous;
+        if (previous === undefined) delete process.env["SYPI_SUBAGENT_CMD"];
+        else process.env["SYPI_SUBAGENT_CMD"] = previous;
         rmSync(dir, { recursive: true, force: true });
       }
     },
@@ -5523,7 +5519,7 @@ function taskMd(id: string, files: readonly string[], body = ""): string {
 
 /** A throwaway bare-`tasks/` board dir seeded with the given files. */
 function tempBoard(files: Record<string, string>): string {
-  const root = mkdtempSync(join(tmpdir(), "jardopi-board-"));
+  const root = mkdtempSync(join(tmpdir(), "sypi-board-"));
   mkdirSync(join(root, "tasks"), { recursive: true });
   for (const [name, content] of Object.entries(files)) {
     writeFileSync(join(root, "tasks", name), content);
@@ -5731,7 +5727,7 @@ describe("subagents parent-note channel (op:send wire)", () => {
   it("parseParentNote fails closed on blank / garbage / wrong-shaped bodies", () => {
     expect(parseParentNote("")).toBeUndefined();
     expect(parseParentNote("not json")).toBeUndefined();
-    expect(parseParentNote(JSON.stringify({ type: "jardopi.note", id: "n" }))).toBeUndefined();
+    expect(parseParentNote(JSON.stringify({ type: "sypi.note", id: "n" }))).toBeUndefined();
     expect(
       parseParentNote(JSON.stringify({ type: CHILD_MESSAGE_REPLY, id: "a", answer: "x" })),
     ).toBeUndefined();
@@ -5740,7 +5736,7 @@ describe("subagents parent-note channel (op:send wire)", () => {
 
 describe("subagents question-channel drain (child-side pickup)", () => {
   it("consumes note-*.json oldest-first, drops garbage, and never touches ask replies", () => {
-    const dir = mkdtempSync(join(tmpdir(), "jardopi-chan-"));
+    const dir = mkdtempSync(join(tmpdir(), "sypi-chan-"));
     const noteFile = (id: string, text: string): void => {
       writeFileSync(join(dir, `${id}.json`), JSON.stringify(parentNote(id, text)));
     };
@@ -5764,7 +5760,7 @@ describe("subagents question-channel drain (child-side pickup)", () => {
 
   it("drain fails closed (empty) when the reply dir is gone", () => {
     const channel = createQuestionChannel({
-      replyDir: join(tmpdir(), "jardopi-chan-missing"),
+      replyDir: join(tmpdir(), "sypi-chan-missing"),
       write: () => {},
       timeoutMs: 1000,
     });
@@ -5934,7 +5930,7 @@ describe("subagents completion push (model-visible settle notice)", () => {
       | { systemPrompt: string }
       | undefined;
     expect(injected?.systemPrompt).toContain("BASE"); // appended, never replaced
-    expect(injected?.systemPrompt).toContain("<jardopi-subagents-settled>");
+    expect(injected?.systemPrompt).toContain("<sypi-subagents-settled>");
     expect(injected?.systemPrompt).toContain("agent-1 (reviewer) done — Renamed the token mint.");
     expect(injected?.systemPrompt).toContain("op:status");
     // Drained — the next turn boundary is quiet again.

@@ -1,4 +1,4 @@
-# jardopi-scope
+# sypi-scope
 
 Scope & blast-radius guard — enforces the surgical-changes law
 mechanically, with three deterministic, zero-LLM checks on a single `tool_call`
@@ -14,8 +14,8 @@ incrementally (dirty, unverified since) passes without the repeat ritual — the
 correct fix for a botched incremental-edit sequence is a fresh whole-file
 write, not another patch. **Scope flag** derives
 the declared scope from the active goal entry and any doing-tasks (reading their
-session-entry / ordna-markdown shapes directly — it never imports jardopi-goal
-or jardopi-tasks, per L1) and softly flags an edit that lands outside it. The two
+session-entry / ordna-markdown shapes directly — it never imports sypi-goal
+or sypi-tasks, per L1) and softly flags an edit that lands outside it. The two
 blocks always fire; only the soft flag is rate-limited and honors the night
 "don't-nag" window. All tunables (`readBeforeEdit`, `scopeGuard`, `blastRadius`,
 `maxFiles`, `maxLines`, `night`, `rateLimitMs`) live under a `scope` key in the

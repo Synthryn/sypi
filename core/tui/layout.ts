@@ -1,9 +1,9 @@
 /**
- * jardopi-core/tui/layout — stack/box composition. A layout node is a plain
+ * sypi-core/tui/layout — stack/box composition. A layout node is a plain
  * `LineBuilder` — `(width) => lines`. Scope is capped by design: vstack,
  * one hstack row of fixed/grow columns, padding, alignment; no flexbox.
  */
-import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
+import { truncateToWidth, visibleWidth } from "@synthryn/sypi-tui";
 
 /** The universal render shape: lines for a viewport width. */
 export type LineBuilder = (width: number) => string[];

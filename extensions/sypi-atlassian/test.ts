@@ -2,8 +2,8 @@ import { createHash } from "node:crypto";
 import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import type { SelectListTheme } from "@earendil-works/pi-tui";
-import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { SelectListTheme } from "@synthryn/sypi-tui";
+import type { ExtensionContext } from "@synthryn/sypi-coding-agent";
 import { createHarness, type Harness } from "../../test/harness.ts";
 import {
   renderCallLine,
@@ -323,7 +323,7 @@ function fakeToolSchema(name: string): McpToolSchema {
   return { name, description: `${name} description`, required: [], properties: [] };
 }
 
-describe("jardopi-atlassian token storage", () => {
+describe("sypi-atlassian token storage", () => {
   it("round-trips tokens through the 0600 store", () => {
     createHarness();
     const auth = baseAuth();
@@ -351,7 +351,7 @@ describe("jardopi-atlassian token storage", () => {
   });
 });
 
-describe("jardopi-atlassian", () => {
+describe("sypi-atlassian", () => {
   it("pins endpoints to Atlassian hosts and asks for offline_access", () => {
     expect(ATLASSIAN_AUTH_URL.startsWith("https://auth.atlassian.com/")).toBe(true);
     expect(ATLASSIAN_TOKEN_URL.startsWith("https://auth.atlassian.com/")).toBe(true);
@@ -386,7 +386,7 @@ describe("jardopi-atlassian", () => {
       expect(h.commands.has("atlassian")).toBe(true);
     });
 
-    it("registers the tool when tokens are present in jardopi state", () => {
+    it("registers the tool when tokens are present in sypi state", () => {
       const h = createHarness();
       writeAuth(baseAuth());
       setup(h.pi, { fetchImpl: scriptedFetch([], []), now: () => 0 });
@@ -588,7 +588,7 @@ describe("jardopi-atlassian", () => {
       // audience (api.atlassian.com) is gone, it was the post-login-401 bug.
       expect(authorize.searchParams.get("resource")).toBe(MCP_ENDPOINT);
       expect(authorize.searchParams.get("audience")).toBeNull();
-      expect(authorize.toString()).not.toContain("jardopi");
+      expect(authorize.toString()).not.toContain("sypi");
 
       // 5-6. token exchange against the DISCOVERED endpoint, no client_secret
       expect(seen[2]?.url).toBe(TOKEN_ENDPOINT);

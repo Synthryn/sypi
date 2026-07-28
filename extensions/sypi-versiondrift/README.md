@@ -1,10 +1,10 @@
-# jardopi-versiondrift
+# sypi-versiondrift
 
 Makes Pi host-version drift visible. Pi versions differ across machines, and
 because extensions load as TypeScript under jiti, a named import of an export a
-given Pi lacks silently resolves to `undefined`, so the calling jardopi extension
+given Pi lacks silently resolves to `undefined`, so the calling sypi extension
 then no-ops with no error. On each `session_start` this extension probes the
-live `pi.*` surface the jardopi extensions rely on (a `typeof` check per
+live `pi.*` surface the sypi extensions rely on (a `typeof` check per
 capability, never assuming an export exists), reads the running version from
 `pi --version`, and compares against the probe this machine last saw (cached
 under `~/.pi`, never the repo). When the version or capability set has

@@ -1,5 +1,5 @@
 /**
- * jardopi-slashguard — stop unknown slash-command typos from reaching the LLM.
+ * sypi-slashguard — stop unknown slash-command typos from reaching the LLM.
  *
  * Pi silently forwards an unmatched `/cmd` as a normal user message once
  * extension/template/skill expansion all no-op. Pi emits an `input` event
@@ -8,7 +8,7 @@
  * single-token-leading `/name` that isn't a known command blocks the turn with
  * a nearest-match suggestion instead of reaching the model.
  */
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
 
 /**
  * Slash commands Pi handles itself (from `dist/core/slash-commands.js`

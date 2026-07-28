@@ -1,5 +1,5 @@
 /**
- * jardopi-atlassian/render: the `atlassian` tool's ToolCardSpec, handed to
+ * sypi-atlassian/render: the `atlassian` tool's ToolCardSpec, handed to
  * core's shared tool card (core/toolcard) so results render in the same
  * chrome as read/grep/edit. Frame, collapse, and ctrl+o live in core; only
  * the domain content (op + target, summary line, expanded body) is here.

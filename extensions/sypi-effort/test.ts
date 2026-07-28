@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { SelectItem, SelectListTheme } from "@earendil-works/pi-tui";
+import type { SelectItem, SelectListTheme } from "@synthryn/sypi-tui";
 import { describe, expect, it } from "vitest";
 import { writeProfile } from "../../core/index.ts";
 import { createHarness, type Harness } from "../../test/harness.ts";
@@ -58,9 +58,9 @@ async function loadEffort(h: Harness, current = "off"): Promise<Probe> {
   };
 }
 
-/** Write a legacy jardopi-models `models.json` into the harness's temp home. */
+/** Write a legacy sypi-models `models.json` into the harness's temp home. */
 function writeModelsJson(h: Harness, value: unknown): void {
-  const dir = join(h.home, "jardopi");
+  const dir = join(h.home, "sypi");
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, "models.json"), `${JSON.stringify(value, null, 2)}\n`);
 }
@@ -75,7 +75,7 @@ function completionsOf(
   ).getArgumentCompletions;
 }
 
-describe("jardopi-effort", () => {
+describe("sypi-effort", () => {
   it("clamps supported levels: all when unknown, off-only for non-reasoning, drops null-mapped", () => {
     expect(supportedLevels(undefined)).toEqual([...THINKING_LEVELS]);
     expect(supportedLevels({ reasoning: false })).toEqual(["off"]);

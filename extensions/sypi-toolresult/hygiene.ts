@@ -1,5 +1,5 @@
 /**
- * jardopi-toolresult/hygiene: the output-hygiene transforms (emptySentinel,
+ * sypi-toolresult/hygiene: the output-hygiene transforms (emptySentinel,
  * searchCondense, oversizedDump). All pure — the registry owns stashing, so
  * these stay string-in/string-out and unit-testable.
  */
@@ -33,7 +33,7 @@ const SEARCH_LINE = /^([^:\n]+):/;
 /**
  * grep/search → filenames + per-file counts (oversized `grep` only). The
  * leading "N matches across M files:" line is a content contract with
- * jardopi-tools' grep card, which re-parses it: change format in lockstep.
+ * sypi-tools' grep card, which re-parses it: change format in lockstep.
  */
 export const searchCondense: Transform = {
   name: "search-condense",

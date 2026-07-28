@@ -1,4 +1,4 @@
-/** jardopi-drift/detour — the deterministic, zero-LLM detour counter. */
+/** sypi-drift/detour — the deterministic, zero-LLM detour counter. */
 
 const READ_SEARCH_TOOLS: ReadonlySet<string> = new Set([
   "read",

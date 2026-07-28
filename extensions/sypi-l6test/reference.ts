@@ -1,9 +1,9 @@
 /**
- * jardopi-l6test/reference — the L6 first-party identity reference table and
+ * sypi-l6test/reference — the L6 first-party identity reference table and
  * the pure verdict over an observed outgoing header map.
  *
- * Each provider extension shapes its own headers (jardopi-anthropic-billing,
- * jardopi-kimi-oauth, jardopi-minimax-oauth, jardopi-xai-oauth); this module
+ * Each provider extension shapes its own headers (sypi-anthropic-billing,
+ * sypi-kimi-oauth, sypi-minimax-oauth, sypi-xai-oauth); this module
  * cannot import them, so it holds an INDEPENDENT record of the known-good
  * first-party User-Agent per provider plus a pure verdict over the headers
  * actually sent. Observed headers come from one of two seams (see
@@ -14,19 +14,19 @@
  *
  * Values are transcribed (never imported) from the provider extensions' own
  * constants:
- *   anthropic   -> jardopi-anthropic-billing `getUserAgent()`  = `claude-code/<ver>`
- *   kimi-coding -> jardopi-kimi-oauth `KIMI_USER_AGENT`         = `kimi-code-cli/<ver>`
- *   xai         -> jardopi-xai-oauth `GROK_USER_AGENT`          = `grok-cli/1.0 (external, cli)`
- *   minimax     -> jardopi-minimax-oauth: no bespoke UA (first-party OAuth client id only)
+ *   anthropic   -> sypi-anthropic-billing `getUserAgent()`  = `claude-code/<ver>`
+ *   kimi-coding -> sypi-kimi-oauth `KIMI_USER_AGENT`         = `kimi-code-cli/<ver>`
+ *   xai         -> sypi-xai-oauth `GROK_USER_AGENT`          = `grok-cli/1.0 (external, cli)`
+ *   minimax     -> sypi-minimax-oauth: no bespoke UA (first-party OAuth client id only)
  */
 
 /**
  * Header-name/value substrings that must NEVER appear on a shaped request (L6).
- * Mirrors jardopi-anthropic-billing's own `IDENTITY_LEAKS`. pi-ai's own default
+ * Mirrors sypi-anthropic-billing's own `IDENTITY_LEAKS`. pi-ai's own default
  * user-agents are `pi (...)` / `claude-cli/...`, so neither token can appear
- * unless a jardopi extension leaked it — the scan is precise (no false positive).
+ * unless a sypi extension leaked it — the scan is precise (no false positive).
  */
-export const BANNED_IDENTITY_TOKENS = ["jardopi", "pi-coding-agent"] as const;
+export const BANNED_IDENTITY_TOKENS = ["sypi", "pi-coding-agent"] as const;
 
 /** An observed outgoing header map (Pi's `ProviderHeaders`; `null` = deletion). */
 export type ObservedHeaders = Readonly<Record<string, string | null>>;
@@ -49,7 +49,7 @@ export interface ProviderIdentity {
    * prefix-anchored pattern — the version is resolved per machine, so the exact
    * string is deliberately not pinned. `undefined` when the provider shapes no
    * bespoke UA (MiniMax ships only its first-party OAuth client id and lets
-   * pi-ai default the UA); only the universal never-`jardopi` invariant applies.
+   * pi-ai default the UA); only the universal never-`sypi` invariant applies.
    */
   readonly uaPattern: RegExp | undefined;
   /** The known-good UA shape, shown in messages when the pattern fails. */
@@ -61,13 +61,13 @@ export interface ProviderIdentity {
    * "witness": the extension builds headers inside its own SDK client BELOW
    * that event and publishes the real map via core's identity witness —
    * judging the pi-headers map for UA shape there would be a false FAIL
-   * (the injector runs later). The universal never-`jardopi` scan applies at
+   * (the injector runs later). The universal never-`sypi` scan applies at
    * every seam regardless.
    */
   readonly seam: ObservationSeam;
   /**
    * When present and it returns true for the observed headers, the per-provider
-   * UA-shape check is skipped (the universal never-`jardopi` scan still runs).
+   * UA-shape check is skipped (the universal never-`sypi` scan still runs).
    * anthropic shapes the Claude Code identity ONLY on OAuth tokens; an API-key
    * request (identified by an `x-api-key` header) legitimately carries pi-ai's
    * default `claude-cli/<ver>` UA, so asserting `claude-code/` there would be a
@@ -86,7 +86,7 @@ export function hasHeader(headers: ObservedHeaders, name: string): boolean {
 }
 
 /**
- * The four subscription-OAuth providers jardopi re-registers, each with the
+ * The four subscription-OAuth providers sypi re-registers, each with the
  * exact first-party client it must present.
  */
 export const IDENTITY_REFERENCE: readonly ProviderIdentity[] = [
@@ -95,7 +95,7 @@ export const IDENTITY_REFERENCE: readonly ProviderIdentity[] = [
     label: "Anthropic (Claude Code)",
     uaPattern: /^claude-code\/\d+\.\d+\.\d+/,
     expected: "claude-code/<version>",
-    // jardopi-anthropic-billing drives its own @anthropic-ai/sdk client and
+    // sypi-anthropic-billing drives its own @anthropic-ai/sdk client and
     // injects the UA into that client's defaultHeaders, below Pi's
     // `before_provider_headers` event, so the wire truth arrives via core's identity witness.
     seam: "witness",
@@ -128,7 +128,7 @@ export const IDENTITY_REFERENCE: readonly ProviderIdentity[] = [
   },
 ];
 
-/** The reference entry for a provider id, if jardopi shapes that provider. */
+/** The reference entry for a provider id, if sypi shapes that provider. */
 export function referenceFor(provider: string | undefined): ProviderIdentity | undefined {
   if (provider === undefined) return undefined;
   return IDENTITY_REFERENCE.find((entry) => entry.provider === provider);

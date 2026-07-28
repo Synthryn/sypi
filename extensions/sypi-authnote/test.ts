@@ -101,7 +101,7 @@ describe("formatExpiryBanner", () => {
   });
 });
 
-describe("jardopi-authnote (session_start)", () => {
+describe("sypi-authnote (session_start)", () => {
   it("injects an auth-reality note and omits unauthed providers", async () => {
     const h = createHarness();
     writeAuth(h, {
@@ -112,7 +112,7 @@ describe("jardopi-authnote (session_start)", () => {
 
     expect(h.sentMessages).toHaveLength(1);
     const msg = h.sentMessages[0];
-    expect(msg?.customType).toBe("jardopi-authnote");
+    expect(msg?.customType).toBe("sypi-authnote");
     expect(String(msg?.content)).toContain("anthropic");
     expect(String(msg?.content)).not.toContain("kimi");
     expect(h.notifications).toHaveLength(0); // nothing expiring → no banner

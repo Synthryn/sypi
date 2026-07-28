@@ -1,5 +1,5 @@
 /**
- * jardopi-code-intel/edits — LSP position/edit math, pure.
+ * sypi-code-intel/edits — LSP position/edit math, pure.
  *
  * Edits are sorted so earlier ones don't shift later offsets. Never touches the
  * disk — callers supply read/write — so it's testable without a language server.

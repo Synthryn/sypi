@@ -25,10 +25,10 @@ describe("core/rtk", () => {
     expect(stripBypass("NORTK git push")).toBe("git push");
   });
 
-  it("logs bypasses under jardopi/logs", () => {
+  it("logs bypasses under sypi/logs", () => {
     const h = createHarness();
     logBypass("NORTK git push");
-    const log = join(h.home, "jardopi", "logs", "rtk-bypass.log");
+    const log = join(h.home, "sypi", "logs", "rtk-bypass.log");
     expect(existsSync(log)).toBe(true);
     expect(readFileSync(log, "utf8")).toContain("NORTK git push");
   });

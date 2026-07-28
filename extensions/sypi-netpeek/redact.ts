@@ -1,5 +1,5 @@
 /**
- * jardopi-netpeek/redact: scrub captured traffic BEFORE it reaches model
+ * sypi-netpeek/redact: scrub captured traffic BEFORE it reaches model
  * context. Network traffic carries the highest-value secrets on the machine
  * (session cookies, bearer tokens, API keys), so this is a security boundary.
  *
@@ -10,10 +10,10 @@
  *      cookie is often low-entropy and not a `key=value` assignment, so a
  *      generic secret scanner misses it.
  *   2. Value-based masking: every remaining body / header value / URL runs
- *      through jardopi-core's `maskContent`, which catches provider-prefixed
+ *      through sypi-core's `maskContent`, which catches provider-prefixed
  *      tokens and JWTs embedded anywhere.
  *
- * A third, host-level layer exists when `jardopi-redact` is also installed
+ * A third, host-level layer exists when `sypi-redact` is also installed
  * (its `tool_result` hook re-scans this tool's output session-wide).
  */
 import { maskContent } from "../../core/secrets.ts";

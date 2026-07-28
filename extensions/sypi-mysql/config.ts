@@ -1,6 +1,6 @@
 /**
- * jardopi-mysql/config — connection registry and prod table allowlist,
- * at `~/.pi/agent/jardopi/mysql.json`. Passwords never live here, only in the
+ * sypi-mysql/config — connection registry and prod table allowlist,
+ * at `~/.pi/agent/sypi/mysql.json`. Passwords never live here, only in the
  * credential store. An invalid config refuses everything, never a permissive default.
  */
 import { readFileSync, writeFileSync } from "node:fs";
@@ -8,13 +8,7 @@ import { join } from "node:path";
 import { Type } from "typebox";
 import type { Static } from "typebox";
 import { Value } from "typebox/value";
-import {
-  activeProfile,
-  jardopiHome,
-  readExtConfig,
-  readProfile,
-  stateDir,
-} from "../../core/index.ts";
+import { activeProfile, sypiHome, readExtConfig, readProfile, stateDir } from "../../core/index.ts";
 import type { ConfigCoercers } from "../../core/index.ts";
 import type { Env, Policy } from "./gate.ts";
 
@@ -83,7 +77,7 @@ export type Config = Static<typeof ConfigSchema>;
 
 /** Absolute path of the config file. */
 export function configPath(): string {
-  return join(jardopiHome(), "mysql.json");
+  return join(sypiHome(), "mysql.json");
 }
 
 /** Raised when the config exists but is unusable. Callers refuse on this. */

@@ -1,5 +1,5 @@
 /**
- * jardopi-core/tui — the primitives tier beneath every kit surface. Heavy
+ * sypi-core/tui — the primitives tier beneath every kit surface. Heavy
  * rare components are `export type *` only, erased at runtime, so jiti's
  * eager barrel transpile stays light; values need a deep import.
  */
@@ -14,7 +14,7 @@ export * from "./mouse.ts";
 export * from "./span.ts";
 export * from "./toast.ts";
 export * from "./wrap.ts";
-export { sliceByColumn } from "@earendil-works/pi-tui";
+export { sliceByColumn } from "@synthryn/sypi-tui";
 
 // Heavy components — types only (free); values via allowlisted deep import.
 export type * from "./collapsible.ts";

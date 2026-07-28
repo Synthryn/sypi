@@ -1,5 +1,5 @@
 /**
- * jardopi-kimi-oauth — Kimi (kimi-coding) subscription OAuth.
+ * sypi-kimi-oauth — Kimi (kimi-coding) subscription OAuth.
  *
  * Pi's `kimi-coding` provider is API-key only and speaks the Anthropic
  * `/coding/v1/messages` protocol. This re-registers the provider with the
@@ -10,9 +10,9 @@
  * session at `~/.kimi-code/credentials/kimi-code.json` is reused read-only.
  * Endpoints are host-pinned to `auth.kimi.com` / `api.kimi.com`; outbound
  * identity is the official Kimi Code CLI (client id, `kimi-code-cli/*` UA and
- * `X-Msh-*` headers) — never `jardopi` (L6).
+ * `X-Msh-*` headers) — never `sypi` (L6).
  */
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
 import type {
   Api,
   AssistantMessageEventStream,
@@ -21,8 +21,8 @@ import type {
   SimpleStreamOptions,
   ThinkingLevel,
   ThinkingLevelMap,
-} from "@earendil-works/pi-ai/compat";
-import { openAICompletionsApi } from "@earendil-works/pi-ai/compat";
+} from "@synthryn/sypi-ai/compat";
+import { openAICompletionsApi } from "@synthryn/sypi-ai/compat";
 import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { chmodSync, readFileSync, writeFileSync } from "node:fs";
@@ -41,7 +41,7 @@ import { deviceLogin, refreshTokens } from "../../core/oauth-device.ts";
 export const KIMI_DEVICE_AUTH_URL = "https://auth.kimi.com/api/oauth/device_authorization";
 export const KIMI_TOKEN_URL = "https://auth.kimi.com/api/oauth/token";
 export const KIMI_BASE_URL = "https://api.kimi.com/coding/v1";
-/** Official Kimi Code CLI OAuth client id (L6 — fixed, never `jardopi`). */
+/** Official Kimi Code CLI OAuth client id (L6 — fixed, never `sypi`). */
 export const KIMI_CLIENT_ID = "17e5f671-d194-4dfb-9706-5516cb48c098";
 /** Upstream kimi-code CLI version mirrored into the identity headers. */
 export const KIMI_UPSTREAM_VERSION = "0.26.0";
@@ -164,7 +164,7 @@ function readTrimmedFile(path: string): string | undefined {
 
 /**
  * Stable device id: reuse the official CLI's `device_id` when present (keeps
- * our identity consistent with it), otherwise persist one under jardopi's own
+ * our identity consistent with it), otherwise persist one under sypi's own
  * global state — never the official CLI's dir, never a repo.
  */
 export function resolveDeviceId(home: string = kimiCodeHome()): string {
@@ -222,7 +222,7 @@ function defaultIdentity(): KimiIdentity {
   return cachedIdentity;
 }
 
-/** The official Kimi Code CLI request identity — never mentions jardopi. */
+/** The official Kimi Code CLI request identity — never mentions sypi. */
 export function kimiIdentityHeaders(
   identity: KimiIdentity = defaultIdentity(),
 ): Record<string, string> {

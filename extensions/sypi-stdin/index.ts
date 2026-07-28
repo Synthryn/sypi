@@ -1,5 +1,5 @@
 /**
- * jardopi-stdin — pipe a command's output straight into the first turn.
+ * sypi-stdin — pipe a command's output straight into the first turn.
  *
  * `cat error.log | agent`: Pi's interactive TUI reads keystrokes from the
  * terminal, so piped stdin (not a TTY) is otherwise orphaned. On
@@ -8,7 +8,7 @@
  * message. Only active in `tui` mode — in `rpc`/`json`/`print` Pi itself
  * owns stdin as its protocol channel.
  */
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent";
 import { deliverUserMessage } from "../../core/index.ts";
 
 /** Hard ceiling on ingested stdin — generous for a log tail, bounded enough

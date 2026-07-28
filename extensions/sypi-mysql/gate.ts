@@ -1,5 +1,5 @@
 /**
- * jardopi-mysql/gate — the read-only boundary. Pure: no I/O, no network, no fs.
+ * sypi-mysql/gate — the read-only boundary. Pure: no I/O, no network, no fs.
  *
  * The DB users are read-WRITE and a SELECT-only user is NOT obtainable — the
  * owner does not have that access and will not get it. So there is no

@@ -1,5 +1,5 @@
 /**
- * jardopi-osc/linkify: wrap `file:line` citations in OSC 8 hyperlinks.
+ * sypi-osc/linkify: wrap `file:line` citations in OSC 8 hyperlinks.
  *
  * Pure, deterministic: scans for `path:line` refs with a known source/doc
  * extension and rewrites each as a `file://` link, leaving the visible text

@@ -117,7 +117,7 @@ describe("parseSgMatches", () => {
   });
 });
 
-describe("jardopi-ast-edit tool", () => {
+describe("sypi-ast-edit tool", () => {
   it("loads as an extension without throwing and registers exactly one tool", async () => {
     const { h } = await loadWith({ stdout: "", stderr: "", code: 0 });
     expect([...h.tools.keys()]).toEqual(["ast_edit"]);

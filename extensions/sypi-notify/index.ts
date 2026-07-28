@@ -1,5 +1,5 @@
 /**
- * jardopi-notify: a native desktop banner when a long turn finishes.
+ * sypi-notify: a native desktop banner when a long turn finishes.
  *
  * `turn_start` records when the turn began; `turn_end` measures elapsed time
  * and, only past the profile's `notify.minSeconds` threshold, fires a banner.
@@ -12,7 +12,7 @@
  * along only when the profile turns it on.
  */
 import { basename } from "node:path";
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
 import {
   type NotifyConfig,
   type OnBadKey,

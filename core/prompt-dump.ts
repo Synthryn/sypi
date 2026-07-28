@@ -1,13 +1,13 @@
 /**
- * jardopi-core/prompt-dump — env-gated debug dump of the exact composed
- * system prompt. Off by default (a single env read) when JARDOPI_DUMP_PROMPT
+ * sypi-core/prompt-dump — env-gated debug dump of the exact composed
+ * system prompt. Off by default (a single env read) when SYPI_DUMP_PROMPT
  * is unset. Shared in core since two extensions tap it.
  */
 import { appendFileSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { scratchRoot } from "./paths.ts";
 
-export const DUMP_PROMPT_ENV = "JARDOPI_DUMP_PROMPT";
+export const DUMP_PROMPT_ENV = "SYPI_DUMP_PROMPT";
 
 /** Truthy flags that mean "on, use the default path" rather than a target path. */
 const ON_FLAGS = new Set(["1", "true", "yes", "on"]);

@@ -1,5 +1,5 @@
 /**
- * jardopi-mcp/validate — warn-only outputSchema validation for MCP results.
+ * sypi-mcp/validate — warn-only outputSchema validation for MCP results.
  *
  * When a server declares an `outputSchema` and returns `structuredContent`, it
  * is checked against the schema, but deliberately WARN-ONLY: a mismatch surfaces

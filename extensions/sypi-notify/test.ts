@@ -110,7 +110,7 @@ describe("localNotifyCandidates", () => {
       "-message",
       "proj - 3m05s",
       "-group",
-      "jardopi",
+      "sypi",
     ]);
   });
 

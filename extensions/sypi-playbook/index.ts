@@ -1,5 +1,5 @@
 /**
- * jardopi-playbook: playbook injection.
+ * sypi-playbook: playbook injection.
  *
  * Small static task-specific snippets injected into context only when a
  * deterministic trigger fires (e.g. a tool touches a Dockerfile) — pure
@@ -7,7 +7,7 @@
  * match (or the opt-in toggle off) injects nothing, and each playbook is
  * injected at most once per session, appended to the tool_result content.
  */
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
 import { type PlaybookConfig, readPlaybookConfig } from "./config.ts";
 import { loadAllPlaybooks, type Playbook } from "./playbooks.ts";
 import { type CompiledPlaybook, compilePlaybook, matchInput, renderPlaybook } from "./triggers.ts";

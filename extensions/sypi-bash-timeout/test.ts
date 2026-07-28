@@ -10,7 +10,7 @@ import extension, {
   timeoutHint,
 } from "./index.ts";
 
-describe("jardopi-bash-timeout", () => {
+describe("sypi-bash-timeout", () => {
   it("defaults a missing/invalid timeout and caps an over-long one", () => {
     expect(applyTimeout(undefined, DEFAULT_TIMEOUT_MS, MAX_TIMEOUT_MS)).toEqual({
       timeout: DEFAULT_TIMEOUT_MS,

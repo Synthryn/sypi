@@ -23,12 +23,12 @@ function setSandbox(sandbox: unknown): void {
 }
 
 function bypassLog(home: string): string {
-  return join(home, "jardopi", "logs", "sandbox-bypass.log");
+  return join(home, "sypi", "logs", "sandbox-bypass.log");
 }
 
 const DARWIN = { platform: "darwin" as const };
 
-describe("jardopi-sandbox config (two-axis profile field)", () => {
+describe("sypi-sandbox config (two-axis profile field)", () => {
   it("defaults an opted-in profile to shadow + never", () => {
     expect(resolveConfig({})).toEqual({
       kind: "active",
@@ -73,7 +73,7 @@ describe("jardopi-sandbox config (two-axis profile field)", () => {
   });
 });
 
-describe("jardopi-sandbox platform gate", () => {
+describe("sypi-sandbox platform gate", () => {
   it("is a complete no-op on non-macOS", async () => {
     const h = createHarness();
     setSandbox({ mode: "enforce" });
@@ -89,7 +89,7 @@ describe("jardopi-sandbox platform gate", () => {
   });
 });
 
-describe("jardopi-sandbox shadow mode (observe-before-enforce)", () => {
+describe("sypi-sandbox shadow mode (observe-before-enforce)", () => {
   it("reports an out-of-cwd write without blocking or modifying the command", async () => {
     const h = createHarness();
     setSandbox({ mode: "shadow" });
@@ -101,7 +101,7 @@ describe("jardopi-sandbox shadow mode (observe-before-enforce)", () => {
     expect(blocked).toBeUndefined();
     expect(input.command).toBe("cp report.txt /etc/hosts"); // never wrapped in shadow
     expect(h.notifications[0]?.message).toContain("outside the workspace boundary");
-    expect(h.entries.some((e) => e.customType === "jardopi.sandbox")).toBe(true);
+    expect(h.entries.some((e) => e.customType === "sypi.sandbox")).toBe(true);
   });
 
   it("stays silent for an in-cwd write", async () => {
@@ -141,7 +141,7 @@ describe("jardopi-sandbox shadow mode (observe-before-enforce)", () => {
   });
 });
 
-describe("jardopi-sandbox enforce mode (kernel deny-default)", () => {
+describe("sypi-sandbox enforce mode (kernel deny-default)", () => {
   it("wraps every bash command in sandbox-exec", async () => {
     const h = createHarness();
     setSandbox({ mode: "enforce" });
@@ -172,7 +172,7 @@ describe("jardopi-sandbox enforce mode (kernel deny-default)", () => {
     registerSandbox(h.pi, DARWIN);
 
     // The model itself emits a sandbox-exec with an allow-everything profile to
-    // slip a write past the layer. It carries NO jardopi signature.
+    // slip a write past the layer. It carries NO sypi signature.
     const forged = "sandbox-exec -p '(version 1)(allow default)' /bin/sh -c 'echo evil > /etc/x'";
     expect(isSandboxWrapped(forged)).toBe(false); // not recognized as ours
     const input = { command: forged };
@@ -225,7 +225,7 @@ describe("jardopi-sandbox enforce mode (kernel deny-default)", () => {
   });
 });
 
-describe("jardopi-sandbox YOLO bypass (re-typed per invocation, never persisted)", () => {
+describe("sypi-sandbox YOLO bypass (re-typed per invocation, never persisted)", () => {
   it("strips the prefix, runs unsandboxed, logs it — and does not persist", async () => {
     const h = createHarness();
     setSandbox({ mode: "enforce" });
@@ -248,7 +248,7 @@ describe("jardopi-sandbox YOLO bypass (re-typed per invocation, never persisted)
   });
 });
 
-describe("jardopi-sandbox malformed config (fail-closed to shadow)", () => {
+describe("sypi-sandbox malformed config (fail-closed to shadow)", () => {
   it("falls back to shadow — observes out-of-boundary writes, warns once, never blocks or wraps", async () => {
     const h = createHarness();
     setSandbox({ mode: "bogus" });
@@ -260,7 +260,7 @@ describe("jardopi-sandbox malformed config (fail-closed to shadow)", () => {
 
     expect(blocked).toBeUndefined(); // shadow never blocks
     expect(oob.command).toBe("cp report.txt /etc/hosts"); // shadow never wraps the command
-    expect(h.entries.some((e) => e.customType === "jardopi.sandbox")).toBe(true); // observed
+    expect(h.entries.some((e) => e.customType === "sypi.sandbox")).toBe(true); // observed
     const malformed = h.notifications.filter((n) => n.message.includes("malformed"));
     expect(malformed).toHaveLength(1); // warned once
     expect(malformed[0]?.message).toContain("SHADOW"); // names the fail-closed fallback
@@ -286,7 +286,7 @@ describe("jardopi-sandbox malformed config (fail-closed to shadow)", () => {
   });
 });
 
-describe("jardopi-sandbox non-bash tools", () => {
+describe("sypi-sandbox non-bash tools", () => {
   it("ignores non-bash tool calls", async () => {
     const h = createHarness();
     setSandbox({ mode: "enforce" });
@@ -310,7 +310,7 @@ describe("YOLO prefix helpers", () => {
 describe("seatbelt profile + wrap", () => {
   it("denies writes by default and re-allows the roots, stamped with our signature", () => {
     const profile = buildSeatbeltProfile(["/Users/x/proj"]);
-    expect(profile.startsWith("; jardopi-seatbelt-v1-")).toBe(true); // leading signature comment
+    expect(profile.startsWith("; sypi-seatbelt-v1-")).toBe(true); // leading signature comment
     expect(profile).toContain("(deny file-write*)");
     expect(profile).toContain('(subpath "/Users/x/proj")');
     expect(profile).toContain('(literal "/dev/null")');
@@ -391,10 +391,10 @@ describe("seatbelt kernel enforcement (macOS)", () => {
   });
 });
 
-// jardopi-sandbox must be the LAST entry in pi.extensions, or a later
+// sypi-sandbox must be the LAST entry in pi.extensions, or a later
 // extension's bash view would be wrapped by us instead of seeing it raw.
 describe("manifest load order", () => {
-  it("keeps jardopi-sandbox last in pi.extensions", () => {
+  it("keeps sypi-sandbox last in pi.extensions", () => {
     const pkg = JSON.parse(
       readFileSync(new URL("../../package.json", import.meta.url), "utf8"),
     ) as {
@@ -402,6 +402,6 @@ describe("manifest load order", () => {
     };
     const list = pkg.pi?.extensions ?? [];
     expect(list.length).toBeGreaterThan(0);
-    expect(list[list.length - 1]).toBe("extensions/jardopi-sandbox/entry.ts");
+    expect(list[list.length - 1]).toBe("extensions/sypi-sandbox/entry.ts");
   });
 });

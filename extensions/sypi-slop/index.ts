@@ -1,20 +1,20 @@
 /**
- * jardopi-slop — scan a repo/diff for AI-"slop" tells and report them.
+ * sypi-slop — scan a repo/diff for AI-"slop" tells and report them.
  *
  * Tool `slop` (op:scan) returns flagged items (file:line + ruleId) plus fix
  * guidance, including `engine:'agent'` model-judgment rules; report-only, the
  * agent fixes via its normal tools. Command `/slop` boards the flagged items,
  * or prints a text readout without a UI. The ruleset is seeded, hand-editable
- * JSON under `~/.pi/agent/jardopi/slop/` — tuning a trope is a file edit,
+ * JSON under `~/.pi/agent/sypi/slop/` — tuning a trope is a file edit,
  * never a code change. ~30 CSS/frontend tropes fire only on frontend files/repos.
  */
 import { copyFileSync, existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { Type } from "typebox";
 import type { Static } from "typebox";
-import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
-import { getSelectListTheme } from "@earendil-works/pi-coding-agent";
-import type { SelectItem } from "@earendil-works/pi-tui";
+import type { ExtensionAPI, ExtensionCommandContext } from "@synthryn/sypi-coding-agent";
+import { getSelectListTheme } from "@synthryn/sypi-coding-agent";
+import type { SelectItem } from "@synthryn/sypi-tui";
 import {
   genericToolCard,
   mountBoard,
@@ -500,7 +500,7 @@ async function gitListDir(pi: ExtensionAPI, cwd: string, dir: string): Promise<s
 }
 
 /** Default export: the real extension, wiring git + fs through the host. */
-export default function jardopiSlop(pi: ExtensionAPI): void {
+export default function sypiSlop(pi: ExtensionAPI): void {
   const deps: SlopDeps = {
     listFiles: (cwd, diff) => gitListFiles(pi, cwd, diff),
     listDir: (cwd, dir) => gitListDir(pi, cwd, dir),

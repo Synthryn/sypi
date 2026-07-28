@@ -1,5 +1,5 @@
 /**
- * jardopi-subagents/drilldown — the `alt+a` live monitor overlay.
+ * sypi-subagents/drilldown — the `alt+a` live monitor overlay.
  *
  * "Go into" the running agents: the `alt+a` keybind opens an anchored overlay
  * (like the `/agents` picker) listing every agent this session — running AND
@@ -27,8 +27,8 @@ import type {
   SelectItem,
   SelectListLayoutOptions,
   SelectListTheme,
-} from "@earendil-works/pi-tui";
-import { SelectList } from "@earendil-works/pi-tui";
+} from "@synthryn/sypi-tui";
+import { SelectList } from "@synthryn/sypi-tui";
 import { clampLines, rule } from "../../core/index.ts";
 // Heavy tui component: type-only in the barrel; values deep-imported.
 import { clampScrollOffset, scrollRegion } from "../../core/tui/scroll.ts";

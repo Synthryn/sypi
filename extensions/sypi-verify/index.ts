@@ -1,5 +1,5 @@
 /**
- * jardopi-verify: outcome-grounded verification. Two hook seams (`tool_result`,
+ * sypi-verify: outcome-grounded verification. Two hook seams (`tool_result`,
  * `turn_end`) plus a shared session ledger drive deterministic, no-LLM checks:
  * green-lie tripwire, verification receipt, gate re-run on done-claims,
  * diagnostics-on-edit, test-on-nonzero, and citation-validity. Red gates carry
@@ -8,7 +8,7 @@
  */
 import { readFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative } from "node:path";
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent";
 import { type Finding, type GateDescriptor } from "../../core/index.ts";
 import { discoverGate, findGateRoot, parseGateOutput } from "../../core/gate.ts";
 import {
@@ -40,13 +40,13 @@ import { buildReceipt } from "./receipt.ts";
 import { buildRemedyHint } from "./remedy.ts";
 import { classifyTestFailure, type TestClassification } from "./testsignal.ts";
 
-const TRIPWIRE_TYPE = "jardopi.verify.tripwire";
-const DONE_GATE_TYPE = "jardopi.verify.donegate";
-const TEST_TYPE = "jardopi.verify.test";
-const RECEIPT_TYPE = "jardopi.verify.receipt";
-const CITATION_TYPE = "jardopi.verify.citation";
-const TOOLING_TYPE = "jardopi.verify.tooling";
-const HARNESS_TYPE = "jardopi.verify.harness";
+const TRIPWIRE_TYPE = "sypi.verify.tripwire";
+const DONE_GATE_TYPE = "sypi.verify.donegate";
+const TEST_TYPE = "sypi.verify.test";
+const RECEIPT_TYPE = "sypi.verify.receipt";
+const CITATION_TYPE = "sypi.verify.citation";
+const TOOLING_TYPE = "sypi.verify.tooling";
+const HARNESS_TYPE = "sypi.verify.harness";
 
 export type CommandRunner = (
   command: string,
@@ -81,7 +81,7 @@ export interface VerifyDeps {
   probeFile?: FileProbe;
   readConfig?: (cwd: string) => VerifyConfig;
   now?: () => number;
-  /** jardopi-survey's detected repo toolchains, for the formatter suggestion. */
+  /** sypi-survey's detected repo toolchains, for the formatter suggestion. */
   surveyToolchain?: SurveyToolchainProvider;
 }
 
@@ -675,7 +675,7 @@ export function registerVerify(pi: ExtensionAPI, deps: VerifyDeps = {}): void {
       // gets no receipt: silence, not a content-free proof line.
       const empty = snapshot.commands.length === 0 && snapshot.filesChanged.length === 0;
       if (!empty && rate.allow("receipt", nowMs)) {
-        // Formatter suggestion: only when jardopi-survey detected one for the
+        // Formatter suggestion: only when sypi-survey detected one for the
         // touched repo and it has not already run this session.
         const suggestion = suggestFormatter(
           snapshot.filesChanged,

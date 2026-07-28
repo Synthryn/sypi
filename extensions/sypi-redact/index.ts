@@ -1,5 +1,5 @@
 /**
- * jardopi-redact — read secrets, mask their VALUES before the model sees them.
+ * sypi-redact — read secrets, mask their VALUES before the model sees them.
  *
  * Flow:
  *  1. tool_result — mask secret-shaped values in Read/cat output with core's
@@ -18,8 +18,8 @@
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { jardopiHome } from "../../core/index.ts";
+import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
+import { sypiHome } from "../../core/index.ts";
 import { entropy, isSecretFile, maskContent, maskValue, parseDotenv } from "../../core/secrets.ts";
 
 /** The session-only fake→real map. Never persisted, never shown to the model. */
@@ -213,12 +213,12 @@ function stringArray(value: unknown): string[] {
 }
 
 /**
- * Load the optional allowlist from `~/.pi/agent/jardopi/redact-allowlist.json`
+ * Load the optional allowlist from `~/.pi/agent/sypi/redact-allowlist.json`
  * (global, never the repo; read-only, never created). Absent or malformed
  * config yields an empty allowlist so redaction fails safe (nothing suppressed).
  */
 export function loadAllowlist(): Allowlist {
-  const path = join(jardopiHome(), "redact-allowlist.json");
+  const path = join(sypiHome(), "redact-allowlist.json");
   if (!existsSync(path)) return new Allowlist();
   try {
     const parsed: unknown = JSON.parse(readFileSync(path, "utf8"));

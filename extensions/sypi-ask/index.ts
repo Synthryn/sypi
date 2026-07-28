@@ -5,7 +5,7 @@ import type {
   ExtensionContext,
   ExtensionUIContext,
   Theme,
-} from "@earendil-works/pi-coding-agent";
+} from "@synthryn/sypi-coding-agent";
 import {
   boundTheme,
   clampLines,
@@ -925,7 +925,7 @@ function summarize(
 
 // ── extension wiring ─────────────────────────────────────────────────────────
 
-export default function jardopiAsk(pi: ExtensionAPI): void {
+export default function sypiAsk(pi: ExtensionAPI): void {
   pi.registerTool({
     ...toolCardRenderers("ask_user", genericToolCard()),
     name: "ask_user",

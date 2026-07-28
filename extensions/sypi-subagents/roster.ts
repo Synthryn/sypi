@@ -1,17 +1,17 @@
 /**
- * jardopi-subagents/roster — default roster, presets, routing policy, alias
+ * sypi-subagents/roster — default roster, presets, routing policy, alias
  * resolution, reviewer rule, and the shared per-profile store.
  *
  * Two presets ship: `personal` (default; roster table, OpenRouter-last) and
  * `work` (OpenRouter DeepSeek v4 Flash, v4 Pro for hard-tier roles). All of it
- * is editable config persisted in `~/.pi/agent/jardopi/subagents.json`.
+ * is editable config persisted in `~/.pi/agent/sypi/subagents.json`.
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Type } from "typebox";
 import {
   activeProfile,
-  jardopiHome,
+  sypiHome,
   readExtConfig,
   readJsonState,
   readProfile,
@@ -204,9 +204,9 @@ export function seedPrefs(): SubagentsPrefs {
   };
 }
 
-/** Path of the subagents config file (global jardopi state). */
+/** Path of the subagents config file (global sypi state). */
 export function subagentsStatePath(): string {
-  return join(jardopiHome(), "subagents.json");
+  return join(sypiHome(), "subagents.json");
 }
 
 function parseRoleConfig(value: unknown, seed: RoleConfig): RoleConfig {

@@ -1,5 +1,5 @@
 /**
- * jardopi-tasks — native markdown store: ordna byte-compatible
+ * sypi-tasks — native markdown store: ordna byte-compatible
  * round-trip, repo-agnostic store detection (interop vs native ~/.pi),
  * mixed-prefix ids, dependency-edge hiding, the `/tasks board` Kanban, and the
  * `tasks` tool + `/tasks` command (board-on-enter with inline editing). Temp
@@ -9,8 +9,8 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import type { SelectListTheme } from "@earendil-works/pi-tui";
+import type { ExtensionContext } from "@synthryn/sypi-coding-agent";
+import type { SelectListTheme } from "@synthryn/sypi-tui";
 import { describe, expect, it } from "vitest";
 import { createHarness, type Harness } from "../../test/harness.ts";
 import { cardLabel, createTaskKanban, KANBAN_HINT, PLAIN_STYLE, renderKanban } from "./board.ts";
@@ -57,7 +57,7 @@ webPort: 7420
 
 const FIXTURE_PLAIN = `---
 id: T-032
-title: Add jpi CLI alias (rename/alias jardopi)
+title: Add jpi CLI alias (rename/alias sypi)
 status: doing
 assignee: null
 priority: low
@@ -70,7 +70,7 @@ updated_at: 2026-07-14
 
 ## Goal
 
-Invoke the CLI as \`jpi\` (short), not only \`jardopi\`.
+Invoke the CLI as \`jpi\` (short), not only \`sypi\`.
 
 ## Progress
 `;
@@ -154,7 +154,7 @@ const LONG_PLAIN_TITLE =
 
 /** A minimal interop project (`.ordna/config.yaml` + `tasks/`) in a temp dir. */
 function makeProject(): string {
-  const root = mkdtempSync(join(tmpdir(), "jardopi-tasks-"));
+  const root = mkdtempSync(join(tmpdir(), "sypi-tasks-"));
   mkdirSync(join(root, ".ordna"));
   writeFileSync(join(root, ".ordna", "config.yaml"), CONFIG_YAML);
   mkdirSync(join(root, "tasks"));
@@ -232,8 +232,8 @@ describe("frontmatter round-trip", () => {
     );
     expect(parseTask(FIXTURE_FOLDED_PLAIN).meta.title).toBe(LONG_PLAIN_TITLE);
     const overQuoted = FIXTURE_PLAIN.replace(
-      "title: Add jpi CLI alias (rename/alias jardopi)",
-      'title: "Add jpi CLI alias (rename/alias jardopi)"',
+      "title: Add jpi CLI alias (rename/alias sypi)",
+      'title: "Add jpi CLI alias (rename/alias sypi)"',
     );
     expect(serializeTask(parseTask(overQuoted))).toBe(FIXTURE_PLAIN);
   });
@@ -282,7 +282,7 @@ describe("store detection", () => {
   });
 
   it("detects a bare in-repo tasks/ dir with no .ordna", () => {
-    const root = mkdtempSync(join(tmpdir(), "jardopi-bare-tasks-"));
+    const root = mkdtempSync(join(tmpdir(), "sypi-bare-tasks-"));
     mkdirSync(join(root, "tasks"));
     seed(join(root, "tasks"), { id: "T-001", title: "loose task" });
     const store = openStore(root);
@@ -292,7 +292,7 @@ describe("store detection", () => {
   });
 
   it("falls back to a native ~/.pi store when no in-repo source exists", () => {
-    const h = createHarness({ cwd: mkdtempSync(join(tmpdir(), "jardopi-nosrc-")) });
+    const h = createHarness({ cwd: mkdtempSync(join(tmpdir(), "sypi-nosrc-")) });
     const store = openStore(h.cwd);
     expect(store.mode).toBe("native");
     // Per-repo state lives under the (temp) PI home, never the working tree.
@@ -462,7 +462,7 @@ updated_at: ${today}
     expect(commitTasks(store)).toBe("committed 1 file(s)");
     expect(commitTasks(store, "custom")).toBe("nothing to commit");
 
-    const h = createHarness({ cwd: mkdtempSync(join(tmpdir(), "jardopi-native-commit-")) });
+    const h = createHarness({ cwd: mkdtempSync(join(tmpdir(), "sypi-native-commit-")) });
     const native = openStore(h.cwd);
     expect(native.mode).toBe("native");
     expect(commitTasks(native)).toMatch(/native store/);
@@ -569,7 +569,7 @@ describe("reconcile", () => {
   });
 
   it("is empty (never throws) for a native store with no git history", () => {
-    const h = createHarness({ cwd: mkdtempSync(join(tmpdir(), "jardopi-recon-native-")) });
+    const h = createHarness({ cwd: mkdtempSync(join(tmpdir(), "sypi-recon-native-")) });
     const store = openStore(h.cwd);
     expect(store.mode).toBe("native");
     createTask(store, { title: "native one" });
@@ -713,7 +713,7 @@ describe("tasks tool + /tasks command", () => {
   });
 
   it("works against a native store when the repo has no in-repo source", async () => {
-    const h = createHarness({ cwd: mkdtempSync(join(tmpdir(), "jardopi-native-tool-")) });
+    const h = createHarness({ cwd: mkdtempSync(join(tmpdir(), "sypi-native-tool-")) });
     await h.load(extension);
     const created = await h.callTool("tasks", { op: "create", title: "native task" });
     expect(created.isError).toBeFalsy();

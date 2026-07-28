@@ -1,11 +1,11 @@
 /**
- * jardopi-toolresult tests: the pure pieces (tokenizer preflight, ANSI scrub,
+ * sypi-toolresult tests: the pure pieces (tokenizer preflight, ANSI scrub,
  * spill store + truncation note, hygiene transforms, the condense pass) and the
  * `tool_result` hook wired through the harness. The extension registers no
  * tools, so there is no tool surface to exercise.
  *
  * Control bytes are built from char codes so no literal control character sits
- * in this source (glyph gate + no-control-char lint), matching jardopi-inclean.
+ * in this source (glyph gate + no-control-char lint), matching sypi-inclean.
  */
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
@@ -125,7 +125,7 @@ describe("ANSI / progress-noise scrub", () => {
 });
 
 describe("spill store", () => {
-  it("writes the original verbatim to jardopi state, outside any repo", () => {
+  it("writes the original verbatim to sypi state, outside any repo", () => {
     const h = createHarness();
     resetSpillThrottle();
     const original = hugeDump();
@@ -200,7 +200,7 @@ describe("hygiene transforms", () => {
     const result = searchCondense.run(state);
     expect(result?.lossy).toBe(true);
     expect(result?.text).toContain("matches across 3 files");
-    // Format pin: jardopi-tools' grep card re-parses this leading
+    // Format pin: sypi-tools' grep card re-parses this leading
     // summary line for its counts (content contract).
     expect(result?.text).toMatch(/^\d+ matches across \d+ files?:/);
     expect(result?.text).toContain("src/a.ts");
@@ -317,7 +317,7 @@ describe("tool_result hook", () => {
     await h.load(toolresult);
     const text = await runResult(h, { toolName: "bash", text: "   " });
     expect(text).toBe(EMPTY_SENTINEL);
-    expect(text).not.toContain("[jardopi:");
+    expect(text).not.toContain("[sypi:");
   });
 
   it("passes a small clean result through untouched", async () => {
@@ -332,7 +332,7 @@ describe("tool_result hook", () => {
     await h.load(toolresult);
     const text = await runResult(h, { toolName: "bash", text: `${ESC}[32mbuilt${ESC}[0m ok` });
     expect(text).toBe("built ok");
-    expect(text).not.toContain("[jardopi:");
+    expect(text).not.toContain("[sypi:");
   });
 
   it("truncates an oversized result and says what survived and how to re-run", async () => {
@@ -392,7 +392,7 @@ describe("tool_result hook", () => {
       input: { path: "big.ts" },
     });
     expect(text).toBe(original);
-    expect(text).not.toContain("[jardopi:");
+    expect(text).not.toContain("[sypi:");
   });
 });
 
@@ -439,7 +439,7 @@ describe("read-cache transform", () => {
       input: { path: "notes.txt" },
     });
     expect(second).toContain("unchanged since an earlier read");
-    expect(second).not.toContain("[jardopi:");
+    expect(second).not.toContain("[sypi:");
     const changed = `${content}note four\n`;
     const third = await runResult(h, {
       toolName: "read",

@@ -1,6 +1,6 @@
 /**
- * jardopi-core/bounder — byte + line budgeting for tool results, shared by
- * jardopi-toolresult and jardopi-compaction.
+ * sypi-core/bounder — byte + line budgeting for tool results, shared by
+ * sypi-toolresult and sypi-compaction.
  */
 
 export type BoundUnit = "chars" | "bytes";
@@ -137,14 +137,14 @@ export interface BoundResult<B> {
 }
 
 const DEFAULT_DETAILS_REPLACEMENT = (droppedBytes: number): unknown =>
-  `[jardopi: structured details dropped — ${droppedBytes} bytes over budget]`;
+  `[sypi: structured details dropped — ${droppedBytes} bytes over budget]`;
 
 function buildNotice(textBounded: boolean, detailsDropped: boolean): string | undefined {
   if (!textBounded && !detailsDropped) return undefined;
   const parts: string[] = [];
   if (textBounded) parts.push("output");
   if (detailsDropped) parts.push("structured details");
-  return `[jardopi: ${parts.join(" + ")} bounded to fit the context budget]`;
+  return `[sypi: ${parts.join(" + ")} bounded to fit the context budget]`;
 }
 
 /**

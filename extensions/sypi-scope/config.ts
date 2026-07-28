@@ -1,5 +1,5 @@
 /**
- * jardopi-scope/config — reads the extension's tunables off the active
+ * sypi-scope/config — reads the extension's tunables off the active
  * profile's `scope` key. Core's `Profile` type doesn't declare that key, so
  * it's read defensively: narrowed to `unknown`, validated against a local
  * Typebox schema, anything missing or malformed falls back to the defaults.

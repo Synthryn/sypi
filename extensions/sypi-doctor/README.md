@@ -1,4 +1,4 @@
-# jardopi-doctor
+# sypi-doctor
 
 `/doctor` is a read-only health aggregator. One command surfaces the failure classes that otherwise fail silent on a given box: provider auth reality and OAuth expiry, whether a cheap background-LLM provider is reachable and the recent failure ring when it was not, the forced rtk proxy's missing-binary degradation, MCP server reachability, profile/state parse health (the silent self-heal fragility), active-profile config validation, the discovered verification gate, and scratch-directory growth. Every probe is deterministic, bounded, and strictly read-only -- `/doctor` never mutates and never issues an LLM call, so it costs zero standing tokens and only runs when invoked. The report is rendered as a glyph-prefixed text block via `ctx.ui.notify`, and its severity (info/warning/error) follows the worst probe.
 
@@ -16,7 +16,7 @@
 
 ## Design
 
-- L1: imports only `jardopi-core`. L2: registers no model-facing tool -- a human command adds nothing to the model's surface. L3: reads `~/.pi` and the cwd's config; writes nowhere.
+- L1: imports only `sypi-core`. L2: registers no model-facing tool -- a human command adds nothing to the model's surface. L3: reads `~/.pi` and the cwd's config; writes nowhere.
 - Pure aggregation (`probes.ts`, `buildReport`) is driven through injected `DoctorSeams`; the impure filesystem readers live in `collect.ts` (`realSeams`). This is the seam tests use to drive the report deterministically.
 
-Manifest entry: `extensions/jardopi-doctor/index.ts`.
+Manifest entry: `extensions/sypi-doctor/index.ts`.

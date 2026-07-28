@@ -1,5 +1,5 @@
 /**
- * jardopi-memory/capture — the growth engine.
+ * sypi-memory/capture — the growth engine.
  *
  * The store only grows when the model chooses to call `memory op:add`, which it
  * rarely does. This module grows it AUTOMATICALLY: at a session boundary

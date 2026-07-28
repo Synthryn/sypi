@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   agentDir,
-  jardopiHome,
+  sypiHome,
   projectDir,
   projectOverrideDir,
   projectSlug,
@@ -12,10 +12,10 @@ import {
 import { createHarness } from "../harness.ts";
 
 describe("core/paths", () => {
-  it("respects PI_CODING_AGENT_DIR and roots jardopi home under it", () => {
+  it("respects PI_CODING_AGENT_DIR and roots sypi home under it", () => {
     const h = createHarness();
     expect(agentDir()).toBe(h.home);
-    expect(jardopiHome()).toBe(join(h.home, "jardopi"));
+    expect(sypiHome()).toBe(join(h.home, "sypi"));
   });
 
   it("makes stable, distinct project slugs", () => {
@@ -32,13 +32,13 @@ describe("core/paths", () => {
     expect(existsSync(logs)).toBe(true);
     const proj = projectDir("checkpoints", "/tmp/some-repo");
     expect(existsSync(proj)).toBe(true);
-    expect(proj.startsWith(join(h.home, "jardopi", "checkpoints"))).toBe(true);
+    expect(proj.startsWith(join(h.home, "sypi", "checkpoints"))).toBe(true);
   });
 
-  it("resolves the .pi/jardopi override only when present", () => {
+  it("resolves the .pi/sypi override only when present", () => {
     const h = createHarness();
     expect(projectOverrideDir(h.cwd)).toBeUndefined();
-    mkdirSync(join(h.cwd, ".pi", "jardopi"), { recursive: true });
-    expect(projectOverrideDir(h.cwd)).toBe(join(h.cwd, ".pi", "jardopi"));
+    mkdirSync(join(h.cwd, ".pi", "sypi"), { recursive: true });
+    expect(projectOverrideDir(h.cwd)).toBe(join(h.cwd, ".pi", "sypi"));
   });
 });

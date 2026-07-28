@@ -1,5 +1,5 @@
 /**
- * jardopi-sandbox/seatbelt — builds a macOS seatbelt profile and wraps a bash
+ * sypi-sandbox/seatbelt — builds a macOS seatbelt profile and wraps a bash
  * command so the kernel enforces it: allow-by-default, deny file writes, then
  * re-allow under cwd + temp + trusted roots. Wrapped as `sandbox-exec -p
  * '<profile>' /bin/sh -c '<command>'` so the command's own redirections run
@@ -17,7 +17,7 @@ import { resolve } from "node:path";
  * wrapped, and gets nested inside our deny-default outer, which can only
  * further restrict, never widen.
  */
-const SEATBELT_SIGNATURE = `jardopi-seatbelt-v1-${randomBytes(8).toString("hex")}`;
+const SEATBELT_SIGNATURE = `sypi-seatbelt-v1-${randomBytes(8).toString("hex")}`;
 
 export function isSandboxWrapped(command: string): boolean {
   return command.includes(SEATBELT_SIGNATURE);

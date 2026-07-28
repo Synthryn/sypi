@@ -1,5 +1,5 @@
 /**
- * jardopi-subagents /ultracode — session-scoped orchestration toggle.
+ * sypi-subagents /ultracode — session-scoped orchestration toggle.
  *
  * `/ultracode` flips a per-session flag (default off, reset each
  * session_start). While on, a `before_agent_start` handler appends an
@@ -7,24 +7,24 @@
  * fan substantive work out through the `agent` tool. Also bumps the
  * thinking level to `xhigh`, restored when toggled off.
  */
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
 import type { EffortLevel } from "./agentdefs.ts";
 
 /** Session-entry type the statusline reads to render the indicator. */
-export const ULTRACODE_ENTRY = "jardopi.ultracode";
+export const ULTRACODE_ENTRY = "sypi.ultracode";
 
 /** Thinking level ultracode bumps to while ON (Pi clamps to model capability). */
 const ULTRACODE_LEVEL: EffortLevel = "xhigh";
 
 /** The orchestration directive appended to the system prompt while on. Kept
  *  short and imperative — changes how the main model works a turn, adds no tools. */
-export const ORCHESTRATION_DIRECTIVE = `<jardopi-ultracode>
+export const ORCHESTRATION_DIRECTIVE = `<sypi-ultracode>
 Orchestration mode is ON for this session. For any substantive request:
 - Decompose it into independent chunks and fan them out through the \`agent\` tool (op:spawn) — spawn chunks that do not depend on each other in parallel.
 - For hard or risky work, run an implement-then-review chain: spawn a builder, then spawn a roster reviewer over its output before accepting it.
 - Consolidate the subagents' results into a single answer for the user.
 - Stay inline only for trivial turns a single step handles.
-</jardopi-ultracode>`;
+</sypi-ultracode>`;
 
 const USAGE = "/ultracode [on|off|status]";
 

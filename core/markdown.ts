@@ -1,5 +1,5 @@
 /**
- * jardopi-core/markdown — compact markdown → terminal-lines renderer.
+ * sypi-core/markdown — compact markdown → terminal-lines renderer.
  * Hand-rolled, zero deps, scoped to common blocks. Paints only through
  * theme tokens, never hardcoded colors; never throws (falls back to plain text).
  */

@@ -1,5 +1,5 @@
 /**
- * jardopi-core/usage — subscription usage windows per provider, cached ~60s.
+ * sypi-core/usage — subscription usage windows per provider, cached ~60s.
  * Anthropic's endpoint is confirmed; other providers return undefined and
  * consumers (statusline) simply omit the row.
  */

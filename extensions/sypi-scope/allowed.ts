@@ -1,7 +1,7 @@
 /**
- * jardopi-scope/allowed — derive the session's "declared scope" from two
+ * sypi-scope/allowed — derive the session's "declared scope" from two
  * sources read directly by their on-disk/session-entry shapes (no import of
- * jardopi-goal/jardopi-tasks): the active goal (last `jardopi.goal` session
+ * sypi-goal/sypi-tasks): the active goal (last `sypi.goal` session
  * entry) and doing-status task markdown files (ordna format). Path-shaped
  * tokens (anything with a `/`, incl. `dir/**` globs) are lifted from the free
  * text and unioned into the allowed set — advisory, so an empty set (nothing
@@ -10,7 +10,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
-const GOAL_ENTRY_TYPE = "jardopi.goal";
+const GOAL_ENTRY_TYPE = "sypi.goal";
 /** Statuses that mean "being worked on now" (ordna default is `doing`). */
 const DOING_STATUSES = new Set([
   "doing",

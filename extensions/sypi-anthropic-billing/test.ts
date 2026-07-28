@@ -11,10 +11,10 @@ import type {
   Message,
   Model,
   Tool,
-} from "@earendil-works/pi-ai/compat";
+} from "@synthryn/sypi-ai/compat";
 // Namespace import + runtime lookup: ≥0.80.10 dropped the AuthStorage root
 // export, so a named import would fail to typecheck (the index.ts drift note).
-import * as piHost from "@earendil-works/pi-coding-agent";
+import * as piHost from "@synthryn/sypi-coding-agent";
 import { Type } from "typebox";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createHarness, type Harness } from "../../test/harness.ts";
@@ -90,7 +90,7 @@ import {
 
 const OAT = "sk-ant-oat01-test-access";
 
-/** UA is `claude-code/<semver>` (runtime-resolved; L6), never a jardopi identity. */
+/** UA is `claude-code/<semver>` (runtime-resolved; L6), never a sypi identity. */
 const USER_AGENT_PATTERN = /^claude-code\/\d+\.\d+\.\d+$/;
 
 const failingFetch: typeof fetch = () => Promise.reject(new Error("offline"));
@@ -122,7 +122,7 @@ function transport(overrides: AuthTransport): AuthTransport {
     now: () => 1_000_000,
     random: (size) => Buffer.alloc(size, 7),
     sleep: () => Promise.resolve(),
-    home: mkdtempSync(join(tmpdir(), "jardopi-anthropic-home-")),
+    home: mkdtempSync(join(tmpdir(), "sypi-anthropic-home-")),
     ...overrides,
   };
 }
@@ -154,7 +154,7 @@ describe("first-party identity constants (L6)", () => {
     expect(REQUIRED_OAUTH_BETAS).toContain("claude-code-20250219");
     const userAgent = getUserAgent();
     const everything = JSON.stringify({ CLIENT_ID, AUTHORIZE_URL, TOKEN_URL, SCOPES, userAgent });
-    expect(everything.toLowerCase()).not.toContain("jardopi");
+    expect(everything.toLowerCase()).not.toContain("sypi");
   });
 
   it("detects Claude subscription OAuth tokens", () => {
@@ -174,9 +174,9 @@ describe("user agent (runtime version, L6)", () => {
     expect(computeUserAgent(() => undefined)).toBe("claude-code/2.1.97");
   });
 
-  it("never emits a jardopi identity, resolved or fallen back", () => {
-    expect(computeUserAgent(() => "2.1.211").toLowerCase()).not.toContain("jardopi");
-    expect(computeUserAgent(() => undefined).toLowerCase()).not.toContain("jardopi");
+  it("never emits a sypi identity, resolved or fallen back", () => {
+    expect(computeUserAgent(() => "2.1.211").toLowerCase()).not.toContain("sypi");
+    expect(computeUserAgent(() => undefined).toLowerCase()).not.toContain("sypi");
   });
 
   it("resolves once and reuses the cached value", () => {
@@ -232,9 +232,9 @@ describe("login flow", () => {
       redirect_uri: "http://localhost:53692/callback",
       code_verifier: Buffer.alloc(32, 7).toString("base64url"),
     });
-    expect(JSON.stringify(body).toLowerCase()).not.toContain("jardopi");
+    expect(JSON.stringify(body).toLowerCase()).not.toContain("sypi");
 
-    // Tokens land in the jardopi store (temp PI_CODING_AGENT_DIR) with 0600.
+    // Tokens land in the sypi store (temp PI_CODING_AGENT_DIR) with 0600.
     expect(tokensPath().startsWith(h.home)).toBe(true);
     expect(loadTokens()).toEqual(creds);
     expect(statSync(tokensPath()).mode & 0o777).toBe(0o600);
@@ -288,18 +288,18 @@ describe("login flow", () => {
   });
 
   it("creates the first-party ~/.Claude Code symlink when ~/.pi exists", () => {
-    const home = mkdtempSync(join(tmpdir(), "jardopi-anthropic-sym-"));
+    const home = mkdtempSync(join(tmpdir(), "sypi-anthropic-sym-"));
     mkdirSync(join(home, ".pi"));
     ensureClaudeCodeSymlink(home);
     expect(lstatSync(join(home, ".Claude Code")).isSymbolicLink()).toBe(true);
-    const bare = mkdtempSync(join(tmpdir(), "jardopi-anthropic-sym-"));
+    const bare = mkdtempSync(join(tmpdir(), "sypi-anthropic-sym-"));
     ensureClaudeCodeSymlink(bare);
     expect(existsSync(join(bare, ".Claude Code"))).toBe(false);
   });
 
-  it("builds authorize URLs that never mention jardopi", () => {
+  it("builds authorize URLs that never mention sypi", () => {
     const url = makeAuthorizeUrl("challenge", "state", REDIRECT_URI);
-    expect(url.toLowerCase()).not.toContain("jardopi");
+    expect(url.toLowerCase()).not.toContain("sypi");
   });
 });
 
@@ -382,7 +382,7 @@ describe("system prompt shaping (L6)", () => {
       cache_control: { type: "ephemeral" },
     });
     expect(blocks?.[1]?.text).toBe("Use Claude Code tools well.");
-    expect(JSON.stringify(blocks)).not.toContain("jardopi");
+    expect(JSON.stringify(blocks)).not.toContain("sypi");
   });
 
   it("leaves API-key prompts untouched apart from surrogate sanitizing", () => {
@@ -668,15 +668,15 @@ describe("request headers", () => {
     expect(headers["x-app"]).toBe("cli");
     expect(headers["anthropic-beta"]).toBe(REQUIRED_OAUTH_BETAS.join(","));
     expect(headers["anthropic-dangerous-direct-browser-access"]).toBe("true");
-    expect(JSON.stringify(headers).toLowerCase()).not.toContain("jardopi");
+    expect(JSON.stringify(headers).toLowerCase()).not.toContain("sypi");
   });
 
   it("drops upstream auth overrides and identity leaks (L6)", () => {
     const headers = makeDefaultHeaders(true, {
       "X-Api-Key": "evil",
       Authorization: "Basic evil",
-      "x-jardopi-trace": "1",
-      "x-title": "JardoPi session",
+      "x-sypi-trace": "1",
+      "x-title": "SyPi session",
       "x-client": "pi-coding-agent/0.80",
       "x-keep": "yes",
       "anthropic-beta": null,
@@ -685,7 +685,7 @@ describe("request headers", () => {
     expect(headers["x-api-key"]).toBeUndefined();
     expect(headers["authorization"]).toBeUndefined();
     expect("anthropic-beta" in headers).toBe(false); // null suppresses a default
-    expect(JSON.stringify(headers).toLowerCase()).not.toContain("jardopi");
+    expect(JSON.stringify(headers).toLowerCase()).not.toContain("sypi");
     expect(JSON.stringify(headers).toLowerCase()).not.toContain("pi-coding-agent");
   });
 
@@ -864,12 +864,12 @@ describe("OAuth stream handler", () => {
       }),
     );
 
-    // Client config: Bearer identity, official UA and betas, no jardopi.
+    // Client config: Bearer identity, official UA and betas, no sypi.
     expect(capture.config?.isOAuth).toBe(true);
     expect(capture.config?.baseUrl).toBe("https://api.anthropic.com");
     expect(capture.config?.defaultHeaders["user-agent"]).toMatch(USER_AGENT_PATTERN);
     expect(capture.config?.defaultHeaders["anthropic-beta"]).toBe(REQUIRED_OAUTH_BETAS.join(","));
-    expect(JSON.stringify(capture.config).toLowerCase()).not.toContain("jardopi");
+    expect(JSON.stringify(capture.config).toLowerCase()).not.toContain("sypi");
 
     // Request shape: identity block leads, tool names shimmed, thinking on.
     const params = capture.request?.params;
@@ -879,7 +879,7 @@ describe("OAuth stream handler", () => {
     );
     expect(params?.tools?.[0]?.name).toBe("Read");
     expect(params?.thinking).toEqual({ type: "enabled", budget_tokens: 20_480 });
-    expect(JSON.stringify(params).toLowerCase()).not.toContain("jardopi");
+    expect(JSON.stringify(params).toLowerCase()).not.toContain("sypi");
 
     // Streamed result: text + mapped-back tool call, usage, cost, done event.
     expect(responses).toEqual([{ status: 200 }]);

@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
-  jardopiHome,
+  sypiHome,
   projectSlug,
   type AuthMap,
   type CheapProvider,
@@ -337,15 +337,15 @@ describe("probeConfig", () => {
 
   it("surfaces a dangling theme and a dangling extension whitelist entry", () => {
     const result = probeConfig(
-      { theme: "mapel", extensions: { enabled: ["jardopi-typo"], disabled: ["jardopi-doctor"] } },
-      { rulesets: undefined, themes: ["maple"], extensions: ["jardopi-doctor", "jardopi-mcp"] },
+      { theme: "mapel", extensions: { enabled: ["sypi-typo"], disabled: ["sypi-doctor"] } },
+      { rulesets: undefined, themes: ["maple"], extensions: ["sypi-doctor", "sypi-mcp"] },
     );
     expect(result.health).toBe("warn");
     const text = result.detail.join("\n");
     expect(text).toContain('theme "mapel" not found');
-    expect(text).toContain('extensions.enabled "jardopi-typo"');
+    expect(text).toContain('extensions.enabled "sypi-typo"');
     // A real extension in the disabled list is NOT dangling.
-    expect(text).not.toContain('extensions.disabled "jardopi-doctor"');
+    expect(text).not.toContain('extensions.disabled "sypi-doctor"');
   });
 
   it("skips a dangling-ref check when the resource set is unknown or empty (no false positives)", () => {
@@ -432,7 +432,7 @@ describe("buildReport + renderReport (acceptance scenarios)", () => {
     expect(text).toContain("expired and no refresh");
     expect(text).toContain("missing-mcp not found on PATH");
     // Header carries the rolled-up glyph + status word.
-    expect(text.startsWith(`${GLYPH.fail} jardopi doctor — FAIL`)).toBe(true);
+    expect(text.startsWith(`${GLYPH.fail} sypi doctor — FAIL`)).toBe(true);
   });
 
   it("renders a clean box as OK with a check glyph header and one summary line", () => {
@@ -442,12 +442,9 @@ describe("buildReport + renderReport (acceptance scenarios)", () => {
     expect(report.overall).toBe("ok");
     expect(report.probes).toHaveLength(10);
     const text = renderReport(report);
-    expect(text.startsWith(`${GLYPH.ok} jardopi doctor — OK`)).toBe(true);
+    expect(text.startsWith(`${GLYPH.ok} sypi doctor — OK`)).toBe(true);
     // All ten ok probes fold into the summary line — nothing else renders.
-    expect(text.split("\n")).toEqual([
-      `${GLYPH.ok} jardopi doctor — OK`,
-      `${GLYPH.ok} 10 checks OK`,
-    ]);
+    expect(text.split("\n")).toEqual([`${GLYPH.ok} sypi doctor — OK`, `${GLYPH.ok} 10 checks OK`]);
   });
 
   it("skips ok probes but keeps full warn/fail detail, with a singular summary", () => {
@@ -543,10 +540,10 @@ describe("collect seams (impure, read-only)", () => {
     expect(readProfileRaw("this-profile-does-not-exist-xyz")).toBeUndefined();
   });
 
-  it("listInstalledExtensions enumerates this package's extensions, including jardopi-doctor", () => {
+  it("listInstalledExtensions enumerates this package's extensions, including sypi-doctor", () => {
     const names = listInstalledExtensions();
     expect(names).toBeDefined();
-    expect(names).toContain("jardopi-doctor");
+    expect(names).toContain("sypi-doctor");
   });
 
   it("readCodegraphSnapshot reports absent for a repo never indexed", () => {
@@ -558,7 +555,7 @@ describe("collect seams (impure, read-only)", () => {
   it("readCodegraphSnapshot reads entry counts + builtAt off the persisted index file", () => {
     createHarness(); // temp PI_CODING_AGENT_DIR
     const dir = mkdtempSync(join(tmpdir(), "doctor-codegraph-"));
-    const cgDir = join(jardopiHome(), "codegraph");
+    const cgDir = join(sypiHome(), "codegraph");
     mkdirSync(cgDir, { recursive: true });
     writeFileSync(
       join(cgDir, `${projectSlug(dir)}.json`),
@@ -592,7 +589,7 @@ describe("/doctor command (harness smoke)", () => {
     await h.runCommand("doctor");
     expect(h.notifications).toHaveLength(1);
     const note = h.notifications[0];
-    expect(note?.message).toContain("jardopi doctor");
+    expect(note?.message).toContain("sypi doctor");
     // No auth + missing rtk => warn overall => "warning" level.
     expect(note?.level).toBe("warning");
   });

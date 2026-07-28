@@ -1,5 +1,5 @@
 /**
- * jardopi-mcp/rpc — JSON-RPC 2.0 codec for MCP's stdio transport.
+ * sypi-mcp/rpc — JSON-RPC 2.0 codec for MCP's stdio transport.
  *
  * MCP's stdio transport frames each JSON-RPC message as ONE line of JSON
  * terminated by a newline (newline-delimited JSON / NDJSON), and forbids

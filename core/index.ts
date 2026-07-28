@@ -1,5 +1,5 @@
 /**
- * jardopi-core — the ONE shared library; extensions import only this.
+ * sypi-core — the ONE shared library; extensions import only this.
  * Heavy leaf modules re-export `export type *` (erased at runtime) so jiti's
  * eager barrel transpile stays light; values need a direct deep import.
  */

@@ -1,5 +1,5 @@
 /**
- * jardopi-plumber tests — the tool's point is token savings: a huge nested
+ * sypi-plumber tests — the tool's point is token savings: a huge nested
  * source is ingested once (never into context) and only the queried rows come
  * back. The suite proves that reduction plus the query surface, the CSV path,
  * the bounds, and clean tool errors on malformed input.

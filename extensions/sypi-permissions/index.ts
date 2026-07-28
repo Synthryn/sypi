@@ -1,5 +1,5 @@
 /**
- * jardopi-permissions — conditional command blocking.
+ * sypi-permissions — conditional command blocking.
  *
  * A `tool_call` gate that consults the active profile's ruleset via
  * core/perm-client: allow → pass, deny → block, ask → interactive prompt
@@ -9,10 +9,10 @@
  * `cd x && rm -rf /` cannot slip past a glob. Explicit rules are hard
  * (deny never prompts, allow allows); guard hits escalate the ask prompt.
  * Headless/subagent contexts deny-by-default. Secret files are NOT blocked
- * here — jardopi-redact masks them; permissions passes them through.
+ * here — sypi-redact masks them; permissions passes them through.
  * A `/permissions` command views and edits the active ruleset interactively;
  * `/fuckit on|off` is a session-scoped TOTAL bypass of the whole gate, its state
- * mirrored to a `jardopi.fuckit` session entry so the statusline can surface it.
+ * mirrored to a `sypi.fuckit` session entry so the statusline can surface it.
  * Every project is auto-trusted (owner decision) via a `project_trust` handler.
  */
 import { createHash } from "node:crypto";
@@ -22,15 +22,15 @@ import type {
   ExtensionAPI,
   ExtensionCommandContext,
   ProjectTrustEventResult,
-} from "@earendil-works/pi-coding-agent";
-import { getSelectListTheme } from "@earendil-works/pi-coding-agent";
+} from "@synthryn/sypi-coding-agent";
+import { getSelectListTheme } from "@synthryn/sypi-coding-agent";
 import type {
   Component,
   SelectItem,
   SelectListLayoutOptions,
   SelectListTheme,
-} from "@earendil-works/pi-tui";
-import { SelectList } from "@earendil-works/pi-tui";
+} from "@synthryn/sypi-tui";
+import { SelectList } from "@synthryn/sypi-tui";
 import {
   activeProfile,
   boardWithSeparator,
@@ -92,8 +92,8 @@ function isReadOnlyTool(tool: string): boolean {
  * no reply dir: with no channel and no UI, an ask fails closed (deny).
  */
 function autoChannel(): ReplyChannel | undefined {
-  if (process.env["JARDOPI_SUBAGENT_CHANNEL"] !== "1") return undefined;
-  const replyDir = process.env["JARDOPI_SUBAGENT_REPLY_DIR"];
+  if (process.env["SYPI_SUBAGENT_CHANNEL"] !== "1") return undefined;
+  const replyDir = process.env["SYPI_SUBAGENT_REPLY_DIR"];
   if (replyDir === undefined || replyDir === "") return undefined;
   return createReplyChannel({
     replyDir,
@@ -290,7 +290,7 @@ export function highRiskEgress(
 export function quarantineReason(egress: string, source: string | undefined): string {
   const via = source === undefined ? "" : ` (via ${source})`;
   return (
-    `Blocked by jardopi untrusted-content quarantine: this session ingested untrusted web/MCP content${via},` +
+    `Blocked by sypi untrusted-content quarantine: this session ingested untrusted web/MCP content${via},` +
     ` so high-risk external actions are gated — attempted ${egress}.` +
     " This is a prompt-injection / data-exfiltration defense, not an error. Do NOT retry, rephrase, or" +
     " route around it (chained/scripted forms are gated too). If this action is genuinely intended, tell" +
@@ -312,7 +312,7 @@ export function quarantineReason(egress: string, source: string | undefined): st
 function catastrophicFloorReason(commands: readonly SimpleCommand[]): string | undefined {
   const hits = runGuard(commands, {});
   if (hits.length === 0) return undefined;
-  return `blocked by jardopi safety floor: ${hits.map((h) => h.reason).join("; ")}`;
+  return `blocked by sypi safety floor: ${hits.map((h) => h.reason).join("; ")}`;
 }
 
 /** Tools whose in-cwd writes the approval fast-path may collapse. NEVER bash,
@@ -436,7 +436,7 @@ function autoApproveAsk(
  *  decision, phrased so the model routes to the human instead of retrying. */
 function learnedDenyReason(query: PermissionQuery): string {
   return (
-    `Denied by a learned jardopi rule: you have repeatedly denied ${describeQuery(query)}, so it is now` +
+    `Denied by a learned sypi rule: you have repeatedly denied ${describeQuery(query)}, so it is now` +
     " a standing deny. This is a remembered user decision, not an error — do NOT retry, rephrase, or work" +
     " around it. If the task now genuinely needs it, tell the user (they can clear it with `/permissions forget`)."
   );
@@ -487,7 +487,7 @@ export function canPrompt(ctx: unknown): boolean {
 
 /** Session-entry channel other extensions (e.g. the statusline) read to
  * learn the /fuckit bypass state. */
-const FUCKIT_ENTRY = "jardopi.fuckit";
+const FUCKIT_ENTRY = "sypi.fuckit";
 
 interface FuckitEntry {
   bypass: boolean;
@@ -495,7 +495,7 @@ interface FuckitEntry {
 
 /** Session-entry channel exposing the quarantine state to observers (the
  * statusline can surface "TAINTED"). */
-const TAINT_ENTRY = "jardopi.taint";
+const TAINT_ENTRY = "sypi.taint";
 
 interface TaintEntry {
   tainted: boolean;
@@ -513,14 +513,14 @@ const SEED_RULESETS: Record<string, string[]> = {
   // Personal machine (DEFAULT): loose — a blanket allow. There are no
   // footgun-deny lines; the global catastrophic floor is what stops disasters.
   personal: [
-    "# jardopi seed: personal profile — loose blanket allow (the global catastrophic floor still blocks disasters).",
+    "# sypi seed: personal profile — loose blanket allow (the global catastrophic floor still blocks disasters).",
     '{"action":"allow"}',
   ],
   // Work machine (STRICTEST): deny the job-danger commands as first-match-wins
   // deny globs — every history/tree-mutating git verb and every database CLI —
   // then allow everything else (reads, edits, other shell) with no prompt.
   work: [
-    "# jardopi seed: work profile — deny job-danger git + database commands; allow everything else.",
+    "# sypi seed: work profile — deny job-danger git + database commands; allow everything else.",
     '{"action":"deny","tool":"bash","command":"git commit**"}',
     '{"action":"deny","tool":"bash","command":"git push**"}',
     '{"action":"deny","tool":"bash","command":"git pull**"}',
@@ -564,12 +564,12 @@ const SEED_RULESETS: Record<string, string[]> = {
 /**
  * Legacy seed layout, kept verbatim so the one-time migration only ever
  * rewrites or removes a file whose content is byte-identical to what an
- * older jardopi wrote. A user-edited file never matches, so it is always
+ * older sypi wrote. A user-edited file never matches, so it is always
  * left untouched.
  */
 const OLD_SEED_RULESETS: Record<string, string[]> = {
   readonly: [
-    "# jardopi seed: read-only roles (search / analyst / planner). First match wins.",
+    "# sypi seed: read-only roles (search / analyst / planner). First match wins.",
     '{"action":"deny","tool":"write"}',
     '{"action":"deny","tool":"edit"}',
     '{"action":"allow","tool":"read"}',
@@ -587,13 +587,13 @@ const OLD_SEED_RULESETS: Record<string, string[]> = {
     '{"action":"deny"}',
   ],
   default: [
-    "# jardopi seed: default ruleset — deny catastrophic, ask for the rest",
-    "# (the jardopi-permissions semantic guard layers on top).",
+    "# sypi seed: default ruleset — deny catastrophic, ask for the rest",
+    "# (the sypi-permissions semantic guard layers on top).",
     '{"action":"deny","tool":"bash","command":"git push**--force**"}',
     '{"action":"deny","tool":"bash","command":"rm -rf /**"}',
   ],
   git: [
-    "# jardopi seed: git-glue role — read + commit + plain push only. First match wins.",
+    "# sypi seed: git-glue role — read + commit + plain push only. First match wins.",
     '{"action":"deny","tool":"bash","command":"git push**--force**"}',
     '{"action":"deny","tool":"bash","command":"git push**--delete**"}',
     '{"action":"allow","tool":"read"}',
@@ -609,7 +609,7 @@ const OLD_SEED_RULESETS: Record<string, string[]> = {
     '{"action":"deny"}',
   ],
   personal: [
-    "# jardopi seed: personal profile — deny destructive footguns; ask for the rest.",
+    "# sypi seed: personal profile — deny destructive footguns; ask for the rest.",
     '{"action":"deny","tool":"bash","command":"git push**--force**"}',
     '{"action":"deny","tool":"bash","command":"git push**--delete**"}',
     '{"action":"deny","tool":"bash","command":"git reset --hard**"}',
@@ -618,7 +618,7 @@ const OLD_SEED_RULESETS: Record<string, string[]> = {
     '{"action":"deny","tool":"bash","command":"rm -rf ~**"}',
   ],
   work: [
-    "# jardopi seed: work profile — trusted, no prompts; guard blocks destructive-to-remote git.",
+    "# sypi seed: work profile — trusted, no prompts; guard blocks destructive-to-remote git.",
     '{"action":"allow"}',
   ],
 };
@@ -655,7 +655,7 @@ function reconcileOldSeeds(): string[] {
     if (readFileSync(path, "utf8") === old) unlinkSync(path);
     else
       notices.push(
-        `jardopi-permissions: kept your edited ${name}.jsonl (the ${name} role was retired).`,
+        `sypi-permissions: kept your edited ${name}.jsonl (the ${name} role was retired).`,
       );
   }
   const guard = guardConfigPath("work");
@@ -879,7 +879,7 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
     }
 
     if (!canPrompt(ctx)) {
-      const isSubagent = process.env["JARDOPI_SUBAGENT"] === "1";
+      const isSubagent = process.env["SYPI_SUBAGENT"] === "1";
       if (isSubagent && channel !== undefined) {
         // A live reply channel to the owner exists — ESCALATE the ask
         // rather than self-deciding. Pure reads with no guard hit stay cheap (no
@@ -927,7 +927,7 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
       const { learned: justLearned } = recordDenial(ruleset, query);
       if (justLearned) {
         prompt.ui.notify(
-          `jardopi remembered your repeated denial of ${describeQuery(query)} — it won't ask again under` +
+          `sypi remembered your repeated denial of ${describeQuery(query)} — it won't ask again under` +
             ` the "${ruleset}" policy (clear with /permissions forget).`,
           "info",
         );
@@ -954,7 +954,7 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
     const c = ctx as unknown as { hasUI?: boolean; ui?: { notify: PromptUi["ui"]["notify"] } };
     if (c.hasUI === true && c.ui !== undefined) {
       c.ui.notify(
-        `jardopi quarantine armed: untrusted content ingested via ${typed.toolName}. High-risk` +
+        `sypi quarantine armed: untrusted content ingested via ${typed.toolName}. High-risk` +
           " actions (git push, network egress, external MCP sends) are gated until `/permissions rearm`.",
         "info",
       );

@@ -1,4 +1,4 @@
-# jardopi-notify
+# sypi-notify
 
 Fires a native desktop banner when a long turn finishes, so you get a ping after
 tabbing away during a build, a test sweep, or a night batch. It hooks Pi's
@@ -15,7 +15,7 @@ banner and nothing else. No LLM, no model-facing tool, no new command. Only the
 top-level interactive session notifies -- a headless subagent never does.
 
 Configure it under a `notify` key in your active profile
-(`~/.pi/agent/jardopi/profiles/<name>.json`), all fields optional:
+(`~/.pi/agent/sypi/profiles/<name>.json`), all fields optional:
 
 ```json
 {
@@ -48,7 +48,7 @@ token is stored, the push is skipped and you are warned once -- the turn is neve
 broken. A mistyped non-secret setting likewise falls back to its default and warns
 you once, rather than being silently ignored.
 
-Laws: L1 (imports only `jardopi-core`), L2 (no model-facing tool, no new
+Laws: L1 (imports only `sypi-core`), L2 (no model-facing tool, no new
 command), L3 (config lives in the profile under `~/.pi`; turn timings are
 in-memory per session), L7 (dependency-free -- native tools via `pi.exec`, ntfy
 via plain `fetch`).

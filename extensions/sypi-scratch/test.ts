@@ -3,7 +3,7 @@ import { basename, dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { profilePath, scratchDir, scratchRoot, sweepScratch } from "../../core/index.ts";
 import { createHarness } from "../../test/harness.ts";
-import jardopiScratch, {
+import sypiScratch, {
   keepOnExit,
   resolveInDir,
   scratchContextMessage,
@@ -25,10 +25,10 @@ function firstContextResult(results: unknown[]): ContextResult | undefined {
   return hit;
 }
 
-describe("jardopi-scratch", () => {
+describe("sypi-scratch", () => {
   afterEach(() => {
-    delete process.env["JARDOPI_SCRATCH_TTL_DAYS"];
-    delete process.env["JARDOPI_SCRATCH_KEEP"];
+    delete process.env["SYPI_SCRATCH_TTL_DAYS"];
+    delete process.env["SYPI_SCRATCH_KEEP"];
   });
 
   describe("config", () => {
@@ -43,23 +43,23 @@ describe("jardopi-scratch", () => {
       expect(ttlDays(h.home)).toBe(3);
 
       // Env overrides the profile as a one-off.
-      process.env["JARDOPI_SCRATCH_TTL_DAYS"] = "5";
+      process.env["SYPI_SCRATCH_TTL_DAYS"] = "5";
       expect(ttlDays(h.home)).toBe(5);
 
       // Bad env values are ignored (fall back to the profile).
-      process.env["JARDOPI_SCRATCH_TTL_DAYS"] = "-1";
+      process.env["SYPI_SCRATCH_TTL_DAYS"] = "-1";
       expect(ttlDays(h.home)).toBe(3);
-      process.env["JARDOPI_SCRATCH_TTL_DAYS"] = "nonsense";
+      process.env["SYPI_SCRATCH_TTL_DAYS"] = "nonsense";
       expect(ttlDays(h.home)).toBe(3);
     });
 
     it("keep-on-exit is off unless explicitly enabled", () => {
       expect(keepOnExit()).toBe(false);
-      process.env["JARDOPI_SCRATCH_KEEP"] = "true";
+      process.env["SYPI_SCRATCH_KEEP"] = "true";
       expect(keepOnExit()).toBe(true);
-      process.env["JARDOPI_SCRATCH_KEEP"] = "1";
+      process.env["SYPI_SCRATCH_KEEP"] = "1";
       expect(keepOnExit()).toBe(true);
-      process.env["JARDOPI_SCRATCH_KEEP"] = "0";
+      process.env["SYPI_SCRATCH_KEEP"] = "0";
       expect(keepOnExit()).toBe(false);
     });
   });
@@ -83,7 +83,7 @@ describe("jardopi-scratch", () => {
   describe("scratch tool", () => {
     it("op:path returns/creates the session dir under scratchRoot (outside any repo)", async () => {
       const h = createHarness();
-      await h.load(jardopiScratch);
+      await h.load(sypiScratch);
 
       const result = await h.callTool("scratch", { op: "path" });
       const dir = result.content[0]?.text ?? "";
@@ -95,7 +95,7 @@ describe("jardopi-scratch", () => {
 
     it("round-trips write → read, supporting subdirs", async () => {
       const h = createHarness();
-      await h.load(jardopiScratch);
+      await h.load(sypiScratch);
 
       const wrote = await h.callTool("scratch", {
         op: "write",
@@ -113,7 +113,7 @@ describe("jardopi-scratch", () => {
 
     it("op:list shows entries and op:clear wipes them", async () => {
       const h = createHarness();
-      await h.load(jardopiScratch);
+      await h.load(sypiScratch);
 
       await h.callTool("scratch", { op: "write", name: "a.txt", content: "1" });
       await h.callTool("scratch", { op: "write", name: "b.txt", content: "2" });
@@ -131,7 +131,7 @@ describe("jardopi-scratch", () => {
 
     it("rejects reads/writes that escape the session dir", async () => {
       const h = createHarness();
-      await h.load(jardopiScratch);
+      await h.load(sypiScratch);
 
       const badWrite = await h.callTool("scratch", {
         op: "write",
@@ -149,7 +149,7 @@ describe("jardopi-scratch", () => {
 
     it("write requires name and content; read reports missing files", async () => {
       const h = createHarness();
-      await h.load(jardopiScratch);
+      await h.load(sypiScratch);
 
       expect((await h.callTool("scratch", { op: "write", content: "x" })).isError).toBe(true);
       expect((await h.callTool("scratch", { op: "write", name: "a.txt" })).isError).toBe(true);
@@ -160,7 +160,7 @@ describe("jardopi-scratch", () => {
   describe("context hook", () => {
     it("injects the scratch path once, then dedups", async () => {
       const h = createHarness();
-      await h.load(jardopiScratch);
+      await h.load(sypiScratch);
 
       const dir = scratchDir(sessionKey(h.ctx));
       const first = firstContextResult(await h.emit("context", { type: "context", messages: [] }));
@@ -182,7 +182,7 @@ describe("jardopi-scratch", () => {
   describe("lifecycle", () => {
     it("session_shutdown wipes this session's dir by default", async () => {
       const h = createHarness();
-      await h.load(jardopiScratch);
+      await h.load(sypiScratch);
 
       const dir = scratchDir(sessionKey(h.ctx));
       writeFileSync(join(dir, "keep.txt"), "data");
@@ -192,10 +192,10 @@ describe("jardopi-scratch", () => {
       expect(existsSync(dir)).toBe(false);
     });
 
-    it("session_shutdown keeps the dir when JARDOPI_SCRATCH_KEEP=1", async () => {
-      process.env["JARDOPI_SCRATCH_KEEP"] = "1";
+    it("session_shutdown keeps the dir when SYPI_SCRATCH_KEEP=1", async () => {
+      process.env["SYPI_SCRATCH_KEEP"] = "1";
       const h = createHarness();
-      await h.load(jardopiScratch);
+      await h.load(sypiScratch);
 
       const dir = scratchDir(sessionKey(h.ctx));
       writeFileSync(join(dir, "keep.txt"), "data");
@@ -206,7 +206,7 @@ describe("jardopi-scratch", () => {
 
     it("session_start sweeps dirs older than the TTL, keeping fresh + current", async () => {
       const h = createHarness();
-      await h.load(jardopiScratch);
+      await h.load(sypiScratch);
       const root = scratchRoot();
 
       const stale = join(root, "old-session");

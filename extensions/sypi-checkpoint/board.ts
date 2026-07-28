@@ -1,5 +1,5 @@
 /**
- * jardopi-checkpoint/board — the `/review` branch picker.
+ * sypi-checkpoint/board — the `/review` branch picker.
  * `SelectList` exposes `setFilter` but never captures keystrokes, so this wrapper
  * collects printable input into a query and drives the filter itself.
  */
@@ -8,8 +8,8 @@ import type {
   SelectItem,
   SelectListLayoutOptions,
   SelectListTheme,
-} from "@earendil-works/pi-tui";
-import { SelectList } from "@earendil-works/pi-tui";
+} from "@synthryn/sypi-tui";
+import { SelectList } from "@synthryn/sypi-tui";
 import { clampLines } from "../../core/index.ts";
 
 const MAX_VISIBLE = 14;

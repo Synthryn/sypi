@@ -1,17 +1,17 @@
 /**
- * jardopi-prompt — system prompt assembly, per-model presets, rules injection.
+ * sypi-prompt — system prompt assembly, per-model presets, rules injection.
  *
- * before_agent_start: appends the jardopi base block (discipline rules plus
+ * before_agent_start: appends the sypi base block (discipline rules plus
  * the forced caveman-ultra style) and the active model-family preset.
  * context: injects nearest-first project rules files (AGENTS.md default, plus
  * CLAUDE.md/GEMINI.md/CODEX.md and .cursor rules) as a deduped user message.
  */
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, extname, join, parse, resolve } from "node:path";
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
 import { activeProfile, CAVEMAN_ULTRA, dumpPrompt, readProfile } from "../../core/index.ts";
 
-// One rule per line, rendered as a bullet list under a single `jardopi:` label
+// One rule per line, rendered as a bullet list under a single `sypi:` label
 // to match the host prompt's own flat styling. No identity line — the host's
 // opening sentence already says what the agent is. This text governs ALL
 // agent behavior, so wording stays conservative and terse.
@@ -26,7 +26,7 @@ const BASE_RULES = [
 // Minimal standing guidance to prevent observed flail patterns. Appended, not
 // a replacement for the host's own default prompt — profile-toggleable via
 // `promptGuidelines` (default on).
-const PROMPT_GUIDELINES = `jardopi guidelines:
+const PROMPT_GUIDELINES = `sypi guidelines:
 - surveying multiple dirs/repos: one batched command per sweep, never serial per-dir ls/cat
 - after an edit, trust the edit receipt: re-read only what the receipt says changed
 - cosmetic-only issues (blank lines, spacing): fix once or leave, never loop`;
@@ -48,12 +48,12 @@ export function presetFor(modelId: string): string | undefined {
   return PRESETS.find((entry) => entry.match.test(modelId))?.rule;
 }
 
-/** The `jardopi:` rule block: the standing rules plus the model-family rule. */
-function jardopiRules(modelId: string): string {
+/** The `sypi:` rule block: the standing rules plus the model-family rule. */
+function sypiRules(modelId: string): string {
   const rules = [...BASE_RULES];
   const familyRule = presetFor(modelId);
   if (familyRule !== undefined) rules.push(familyRule);
-  return `jardopi:\n${rules.map((rule) => `- ${rule}`).join("\n")}`;
+  return `sypi:\n${rules.map((rule) => `- ${rule}`).join("\n")}`;
 }
 
 // AGENTS.md is the cross-tool default; CLAUDE.md / GEMINI.md / CODEX.md are the
@@ -124,7 +124,7 @@ export function buildSystemPrompt(
 ): string {
   return [
     current,
-    jardopiRules(modelId),
+    sypiRules(modelId),
     CAVEMAN_ULTRA,
     guidelinesEnabled ? PROMPT_GUIDELINES : undefined,
   ]

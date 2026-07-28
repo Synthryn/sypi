@@ -1,5 +1,5 @@
 /**
- * jardopi-statusline — themed HUD footer + maple theme.
+ * sypi-statusline — themed HUD footer + maple theme.
  *
  * Replaces Pi's built-in footer with a two-line HUD; segments drop
  * right-to-left as the terminal narrows. Rendering is pure and unit-tested;
@@ -17,8 +17,8 @@ import type {
   ExtensionUIContext,
   Theme,
   ThemeColor,
-} from "@earendil-works/pi-coding-agent";
-import { VERSION } from "@earendil-works/pi-coding-agent";
+} from "@synthryn/sypi-coding-agent";
+import { VERSION } from "@synthryn/sypi-coding-agent";
 import {
   activeProfile,
   agentDir,
@@ -31,7 +31,7 @@ import {
   createTpsTracker,
   fillMeter,
   getUsage,
-  jardopiHome,
+  sypiHome,
   openBoardCount,
   readExtConfig,
   readJsonState,
@@ -165,7 +165,7 @@ export interface HudState {
   /** Session start epoch ms (for the elapsed clock). */
   sessionStartMs?: number;
   goal?: string;
-  /** The agent the session is acting as (jardopi.subagents.active); omitted for the neutral default. */
+  /** The agent the session is acting as (sypi.subagents.active); omitted for the neutral default. */
   activeAgent?: string;
   /** The subagents footer pill set via ctx.ui.setStatus (read off FooterDataProvider). */
   agentsPill?: string;
@@ -602,7 +602,7 @@ export function paint(lines: Span[][], style: HudStyle): string[] {
   );
 }
 
-// ── startup header (JardoPi wordmark) ───────────────────────────────────────
+// ── startup header (SyPi wordmark) ───────────────────────────────────────
 
 /** "JARDO" block-pixel rows, rendered in the theme's foreground colour. */
 const JARDO_ROWS: readonly string[] = [
@@ -627,13 +627,13 @@ const LOGO_WIDTH = 40;
 /** Rows held below a full-height start page for the footer HUD + prompt. */
 const START_PAGE_RESERVE_ROWS = 3;
 
-/** What's-loaded snapshot for the start page, built from jardopi's own manifest/registry. */
+/** What's-loaded snapshot for the start page, built from sypi's own manifest/registry. */
 export interface LoadedSummary {
-  /** Extensions in jardopi's `pi.extensions` manifest. */
+  /** Extensions in sypi's `pi.extensions` manifest. */
   extensions: number;
-  /** Installed skills under jardopi's own skills root. */
+  /** Installed skills under sypi's own skills root. */
   skills: number;
-  /** Active jardopi profile name. */
+  /** Active sypi profile name. */
   profile: string;
   /** Active model name. */
   model: string;
@@ -643,7 +643,7 @@ export interface LoadedSummary {
 export interface LogoOptions {
   /** Terminal height in rows; when the full wordmark wouldn't fit, the compact mark is used so the logo stays visible. Never pads the viewport. */
   rows?: number;
-  /** What's-loaded summary line, built from jardopi's own manifest/registry. */
+  /** What's-loaded summary line, built from sypi's own manifest/registry. */
   summary?: LoadedSummary;
 }
 
@@ -691,12 +691,12 @@ function centerBlock(rows: readonly string[], width: number): string[] {
 }
 
 /**
- * Build the JardoPi startup wordmark. Falls back to a compact mark when the
+ * Build the SyPi startup wordmark. Falls back to a compact mark when the
  * terminal is narrower than the wordmark, or too short to fit above the fold
  * (no alt-screen, so an oversized header scrolls the logo off-screen).
  */
 export function renderLogo(theme: Theme, width: number, opts?: LogoOptions): string[] {
-  const versions = `jardopi v${JARDOPI_VERSION} · pi v${VERSION}`;
+  const versions = `sypi v${SYPI_VERSION} · pi v${VERSION}`;
   const taggedSubtitle = `${theme.fg("muted", "personal pi coding-agent")}${theme.fg("dim", `  ·  ${versions}`)}`;
   // The tagline is the first thing to go when narrow: the wordmark above
   // already says who this is, the versions are what a bug report needs.
@@ -743,13 +743,13 @@ const themeAssetPath = fileURLToPath(new URL("./maple.json", import.meta.url));
 
 const theme256AssetPath = fileURLToPath(new URL("./maple-256.json", import.meta.url));
 
-const jardopiPackagePath = fileURLToPath(new URL("../../package.json", import.meta.url));
+const sypiPackagePath = fileURLToPath(new URL("../../package.json", import.meta.url));
 
-/** jardopi's own version from the root `package.json`. Runs at module load,
+/** sypi's own version from the root `package.json`. Runs at module load,
  *  so any failure falls back to "0.0.0" rather than throwing at import time. */
-function readJardopiVersion(): string {
+function readSypiVersion(): string {
   try {
-    const parsed: unknown = JSON.parse(readFileSync(jardopiPackagePath, "utf8"));
+    const parsed: unknown = JSON.parse(readFileSync(sypiPackagePath, "utf8"));
     if (
       typeof parsed === "object" &&
       parsed !== null &&
@@ -763,13 +763,13 @@ function readJardopiVersion(): string {
   return "0.0.0";
 }
 
-const JARDOPI_VERSION = readJardopiVersion();
+const SYPI_VERSION = readSypiVersion();
 
-/** Count jardopi's own extensions from `pi.extensions` in the root
+/** Count sypi's own extensions from `pi.extensions` in the root
  *  `package.json`. Guarded: a missing/malformed file yields 0, never throws. */
 function readManifestExtensionCount(): number {
   try {
-    const parsed: unknown = JSON.parse(readFileSync(jardopiPackagePath, "utf8"));
+    const parsed: unknown = JSON.parse(readFileSync(sypiPackagePath, "utf8"));
     if (typeof parsed === "object" && parsed !== null) {
       const pi = (parsed as { pi?: unknown }).pi;
       if (typeof pi === "object" && pi !== null) {
@@ -783,11 +783,11 @@ function readManifestExtensionCount(): number {
   return 0;
 }
 
-/** Count installed jardopi skills — subdirs holding a `SKILL.md` under the
+/** Count installed sypi skills — subdirs holding a `SKILL.md` under the
  *  user skills root. Guarded: a missing dir or read error yields 0. */
 function countInstalledSkills(): number {
   try {
-    const dir = join(jardopiHome(), "skills");
+    const dir = join(sypiHome(), "skills");
     if (!existsSync(dir)) return 0;
     let count = 0;
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -841,8 +841,8 @@ function readSeededTheme(path: string): string {
   }
 }
 
-/** Copy the jardopi-owned maple theme into Pi's native custom-themes dir — a
- *  derived mirror: an edit to the jardopi copy propagates here; a direct
+/** Copy the sypi-owned maple theme into Pi's native custom-themes dir — a
+ *  derived mirror: an edit to the sypi copy propagates here; a direct
  *  edit to the Pi-native copy is overwritten back. */
 export function installMapleTheme(themesDir: string = join(agentDir(), "themes")): string {
   seedMapleTheme();
@@ -881,7 +881,7 @@ function applyProfileTheme(ctx: ExtensionContext): void {
   const result = ctx.ui.setTheme(desired);
   if (!result.success) {
     ctx.ui.notify(
-      `jardopi-statusline: theme "${desired}" not applied (${result.error ?? "unknown error"})`,
+      `sypi-statusline: theme "${desired}" not applied (${result.error ?? "unknown error"})`,
       "warning",
     );
   }
@@ -913,20 +913,20 @@ function latestCustomData(
   return undefined;
 }
 
-/** /fuckit bypass state (`jardopi.fuckit` contract: `{ bypass }`). */
+/** /fuckit bypass state (`sypi.fuckit` contract: `{ bypass }`). */
 export function readFuckit(entries: readonly unknown[]): boolean {
-  return latestCustomData(entries, "jardopi.fuckit")?.["bypass"] === true;
+  return latestCustomData(entries, "sypi.fuckit")?.["bypass"] === true;
 }
 
-/** Ultracode mode (`jardopi.ultracode` contract: `{ on }`). */
+/** Ultracode mode (`sypi.ultracode` contract: `{ on }`). */
 export function readUltracode(entries: readonly unknown[]): boolean {
-  return latestCustomData(entries, "jardopi.ultracode")?.["on"] === true;
+  return latestCustomData(entries, "sypi.ultracode")?.["on"] === true;
 }
 
-/** The agent the session is acting as (`jardopi.subagents.active`);
+/** The agent the session is acting as (`sypi.subagents.active`);
  *  undefined when unset — the HUD then shows no active-agent span. */
 export function readActiveAgent(entries: readonly unknown[]): string | undefined {
-  const name = latestCustomData(entries, "jardopi.subagents.active")?.["name"];
+  const name = latestCustomData(entries, "sypi.subagents.active")?.["name"];
   return typeof name === "string" && name !== "" ? name : undefined;
 }
 
@@ -934,7 +934,7 @@ export function readActiveAgent(entries: readonly unknown[]): string | undefined
  *  stopped beating, so its agents are no longer live. */
 export const SUBAGENT_STALE_MS = 30_000;
 /** Seconds the heartbeat's `tokensLast10s` counts over, mirroring the
- *  producer's contract (jardopi-subagents/usage.ts). */
+ *  producer's contract (sypi-subagents/usage.ts). */
 const SUBAGENT_TPS_WINDOW_SECONDS = 10;
 
 /** An absent/non-numeric `at` is unknown, not stale — never dropped. */
@@ -946,7 +946,7 @@ function heartbeatStale(data: Record<string, unknown>, now: number): boolean {
 /** Subagent tokens/sec from the latest usage heartbeat. Undefined when
  *  zero, missing, stale, or the latest entry is a completion record. */
 export function readSubagentTps(entries: readonly unknown[], now: number): number | undefined {
-  const data = latestCustomData(entries, "jardopi.subagents.usage");
+  const data = latestCustomData(entries, "sypi.subagents.usage");
   if (data === undefined || heartbeatStale(data, now)) return undefined;
   const tokens = data["tokensLast10s"];
   if (typeof tokens !== "number" || tokens <= 0) return undefined;
@@ -957,7 +957,7 @@ export function readSubagentTps(entries: readonly unknown[], now: number): numbe
 
 /** Live subagent count from the latest (non-stale) usage heartbeat, or undefined when none. */
 export function readSubagentActive(entries: readonly unknown[], now: number): number | undefined {
-  const data = latestCustomData(entries, "jardopi.subagents.usage");
+  const data = latestCustomData(entries, "sypi.subagents.usage");
   if (data === undefined || heartbeatStale(data, now)) return undefined;
   const active = data["active"];
   return typeof active === "number" && active > 0 ? active : undefined;
@@ -969,7 +969,7 @@ export function readSubagentUsage(
   entries: readonly unknown[],
   now: number,
 ): { tps?: number; active?: number } {
-  const data = latestCustomData(entries, "jardopi.subagents.usage");
+  const data = latestCustomData(entries, "sypi.subagents.usage");
   if (data === undefined || heartbeatStale(data, now)) return {};
   const activeRaw = data["active"];
   const active = typeof activeRaw === "number" && activeRaw > 0 ? activeRaw : undefined;
@@ -1430,7 +1430,7 @@ function tempoCachePath(): string {
 
 const TEMPO_CACHE_SCHEMA = Type.Record(Type.String(), Type.Unknown());
 
-/** Load learned per-model tok/s caps from jardopi/tempo-cache.json (best-effort). */
+/** Load learned per-model tok/s caps from sypi/tempo-cache.json (best-effort). */
 export function loadTempoCache(): Map<string, number> {
   const caps = new Map<string, number>();
   const parsed = readJsonState(tempoCachePath(), TEMPO_CACHE_SCHEMA, {});
@@ -1471,7 +1471,7 @@ export default function (pi: ExtensionAPI): void {
   const tpsHold = createTpsHold();
   // the tempo ledger (TTFT + gated gen-speed), off unless the active
   // profile enables it. `learnedCaps` supplements the static per-model cap map
-  // from stall-free non-tool turns, persisted to jardopi/tempo-cache.json (L3).
+  // from stall-free non-tool turns, persisted to sypi/tempo-cache.json (L3).
   const tempo = new TempoLedger();
   let tempoEnabled = false;
   const learnedCaps = new Map<string, number>();
@@ -1675,7 +1675,7 @@ export default function (pi: ExtensionAPI): void {
       installMapleTheme();
     } catch (error) {
       ctx.ui.notify(
-        `jardopi-statusline: maple theme install failed (${error instanceof Error ? error.message : String(error)})`,
+        `sypi-statusline: maple theme install failed (${error instanceof Error ? error.message : String(error)})`,
         "warning",
       );
     }
@@ -1685,7 +1685,7 @@ export default function (pi: ExtensionAPI): void {
     // key falls to its default and warns once, per-key (never zeroing the block).
     const profileStatusline = readProfile(activeProfile(ctx.cwd))?.statusline;
     settings = readStatuslineSettings(profileStatusline, {
-      onBadKey: (message) => ctx.ui.notify(`jardopi-statusline: ${message}`, "warning"),
+      onBadKey: (message) => ctx.ui.notify(`sypi-statusline: ${message}`, "warning"),
     });
     tempoEnabled = settings.tempo;
     if (tempoEnabled && learnedCaps.size === 0) {
@@ -1699,7 +1699,7 @@ export default function (pi: ExtensionAPI): void {
       intervalMs: WORKING_INTERVAL_MS,
     });
     effort = readThinkingLevel(ctx.sessionManager.getEntries()) ?? effort;
-    // Startup snapshot of what's loaded, from jardopi's OWN sources (manifest,
+    // Startup snapshot of what's loaded, from sypi's OWN sources (manifest,
     // skills root, active profile, model) — never scraping Pi internals. The
     // start page is a one-shot banner that scrolls away, so a snapshot is right.
     const loadedSummary: LoadedSummary = {
@@ -1741,7 +1741,7 @@ export default function (pi: ExtensionAPI): void {
     // Deferred fill: git + provider usage, off the first-paint critical path.
     void deferredFill(ctx).catch((error) => {
       ctx.ui.notify(
-        `jardopi-statusline: initial refresh failed (${error instanceof Error ? error.message : String(error)})`,
+        `sypi-statusline: initial refresh failed (${error instanceof Error ? error.message : String(error)})`,
         "warning",
       );
     });

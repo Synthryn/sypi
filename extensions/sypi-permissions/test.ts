@@ -10,8 +10,8 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import type { SelectItem, SelectListTheme } from "@earendil-works/pi-tui";
+import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent";
+import type { SelectItem, SelectListTheme } from "@synthryn/sypi-tui";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createHarness, type Harness } from "../../test/harness.ts";
 import {
@@ -89,9 +89,9 @@ function ids(command: string, config: GuardConfig = {}): string[] {
 /** A usable `ui.select` stub for the canPrompt probe tests. */
 const select = (): Promise<string | undefined> => Promise.resolve(undefined);
 
-/** The `data` payloads of every `jardopi.fuckit` session entry, in write order. */
+/** The `data` payloads of every `sypi.fuckit` session entry, in write order. */
 function fuckitEntries(h: Harness): unknown[] {
-  return h.entries.filter((e) => e.customType === "jardopi.fuckit").map((e) => e.data);
+  return h.entries.filter((e) => e.customType === "sypi.fuckit").map((e) => e.data);
 }
 
 /** Seed the profile rulesets, point a profile at its same-named ruleset, and activate it. */
@@ -102,7 +102,7 @@ async function activate(profile: "personal" | "work"): Promise<void> {
   setActiveProfile(profile);
 }
 
-describe("jardopi-permissions", () => {
+describe("sypi-permissions", () => {
   let h: Harness;
 
   beforeEach(async () => {
@@ -761,7 +761,7 @@ describe("jardopi-permissions", () => {
     // The marker is process-global; each test sets it explicitly and this clears
     // it so a leaked value can never bleed into the plain-headless regression.
     afterEach(() => {
-      delete process.env["JARDOPI_SUBAGENT"];
+      delete process.env["SYPI_SUBAGENT"];
     });
 
     it("denies an unmatched subagent ask with a reason naming the missing channel", async () => {
@@ -769,7 +769,7 @@ describe("jardopi-permissions", () => {
       // owner reply channel there is no human to answer, so it must fail closed.
       writeRules([]);
       h.hasUI = false;
-      process.env["JARDOPI_SUBAGENT"] = "1";
+      process.env["SYPI_SUBAGENT"] = "1";
       const blocked = await h.emitToolCall({
         toolName: "bash",
         toolCallId: "t1",
@@ -830,7 +830,7 @@ describe("jardopi-permissions", () => {
     it("still hard-blocks a guard-flagged command for a subagent (no free pass)", async () => {
       writeRules([]);
       h.hasUI = false;
-      process.env["JARDOPI_SUBAGENT"] = "1";
+      process.env["SYPI_SUBAGENT"] = "1";
       const blocked = await h.emitToolCall({
         toolName: "bash",
         toolCallId: "t1",
@@ -844,7 +844,7 @@ describe("jardopi-permissions", () => {
     it("still hard-blocks an explicit deny rule for a subagent", async () => {
       writeRules([{ action: "deny", tool: "bash", command: "git checkout*" }]);
       h.hasUI = false;
-      process.env["JARDOPI_SUBAGENT"] = "1";
+      process.env["SYPI_SUBAGENT"] = "1";
       const blocked = await h.emitToolCall({
         toolName: "bash",
         toolCallId: "t1",
@@ -857,7 +857,7 @@ describe("jardopi-permissions", () => {
     it("still enforces the catastrophic floor on the allow path for a subagent", async () => {
       writeRules([{ action: "allow" }]);
       h.hasUI = false;
-      process.env["JARDOPI_SUBAGENT"] = "1";
+      process.env["SYPI_SUBAGENT"] = "1";
       const blocked = await h.emitToolCall({
         toolName: "bash",
         toolCallId: "t1",
@@ -879,10 +879,10 @@ describe("jardopi-permissions", () => {
       expect(blocked?.reason).toContain("no interactive UI");
     });
 
-    it("a JARDOPI_SUBAGENT=0 marker is treated as no marker (unmatched ask blocks)", async () => {
+    it("a SYPI_SUBAGENT=0 marker is treated as no marker (unmatched ask blocks)", async () => {
       writeRules([]);
       h.hasUI = false;
-      process.env["JARDOPI_SUBAGENT"] = "0";
+      process.env["SYPI_SUBAGENT"] = "0";
       const blocked = await h.emitToolCall({
         toolName: "bash",
         toolCallId: "t1",
@@ -921,7 +921,7 @@ describe("jardopi-permissions", () => {
       expect(fuckitEntries(h).at(-1)).toEqual({ bypass: true });
       expect(h.notifications.at(-1)?.level).toBe("warning");
       // The widget is retired — the statusline reads the entry instead.
-      expect(h.widgets.has("jardopi-fuckit")).toBe(false);
+      expect(h.widgets.has("sypi-fuckit")).toBe(false);
       await h.runCommand("fuckit", "off");
       expect(fuckitEntries(h).at(-1)).toEqual({ bypass: false });
     });
@@ -969,7 +969,7 @@ describe("jardopi-permissions", () => {
   });
 });
 
-describe("jardopi-permissions ruleset seeding (session_start)", () => {
+describe("sypi-permissions ruleset seeding (session_start)", () => {
   it("seeds exactly personal + work on first session (roles are retired)", async () => {
     const h = createHarness();
     await h.load(extension);
@@ -1009,7 +1009,7 @@ describe("jardopi-permissions ruleset seeding (session_start)", () => {
     // Reproduce the exact legacy on-disk seeds byte-for-byte.
     writeFileSync(
       rulesetPath("work"),
-      "# jardopi seed: work profile — trusted, no prompts; guard blocks destructive-to-remote git.\n" +
+      "# sypi seed: work profile — trusted, no prompts; guard blocks destructive-to-remote git.\n" +
         '{"action":"allow"}\n',
     );
     writeFileSync(
@@ -1018,8 +1018,8 @@ describe("jardopi-permissions ruleset seeding (session_start)", () => {
     );
     writeFileSync(
       rulesetPath("default"),
-      "# jardopi seed: default ruleset — deny catastrophic, ask for the rest\n" +
-        "# (the jardopi-permissions semantic guard layers on top).\n" +
+      "# sypi seed: default ruleset — deny catastrophic, ask for the rest\n" +
+        "# (the sypi-permissions semantic guard layers on top).\n" +
         '{"action":"deny","tool":"bash","command":"git push**--force**"}\n' +
         '{"action":"deny","tool":"bash","command":"rm -rf /**"}\n',
     );
@@ -1046,6 +1046,11 @@ describe("jardopi-permissions ruleset seeding (session_start)", () => {
  * restore/branch/revert/worktree and the NoSQL/keystore denies were added. Its
  * sha256 is registered in PRIOR_SEED_HASHES so a pre-existing install carrying
  * it adopts the current, stricter seed on the first run.
+ *
+ * The old product name inside this literal is deliberate and must NOT be renamed:
+ * these are the exact historical bytes that shipped, and the registered hash is
+ * only valid against them. Renaming it silently orphans every install carrying
+ * the old seed.
  */
 const OLD_WORK_SEED_T093 = `${[
   "# jardopi seed: work profile — deny job-danger git + database commands; allow everything else.",
@@ -1088,7 +1093,7 @@ const seedHash = (text: string): string => createHash("sha256").update(text).dig
 /** After a fresh seed, the on-disk file IS the current bundled body. */
 const currentBody = (name: string): string => readFileSync(rulesetPath(name), "utf8");
 
-describe("jardopi-permissions seed reconcile", () => {
+describe("sypi-permissions seed reconcile", () => {
   it("records the bundled seed hash for personal + work on first seed", () => {
     createHarness();
     seedRulesets();
@@ -1264,19 +1269,16 @@ function fakeChannel(): {
   };
 }
 
-describe("jardopi-permissions reply channel", () => {
-  it("emits a jardopi.perm.request line and resolves the owner's allow reply", async () => {
+describe("sypi-permissions reply channel", () => {
+  it("emits a sypi.perm.request line and resolves the owner's allow reply", async () => {
     const { channel, written, replies, poll } = fakeChannel();
     const pending = channel.request({ tool: "bash", command: "git push --force" });
     expect(written).toHaveLength(1);
     const req = JSON.parse(written[0] ?? "") as Record<string, unknown>;
-    expect(req["type"]).toBe("jardopi.perm.request");
+    expect(req["type"]).toBe("sypi.perm.request");
     expect(req["id"]).toBe("id-1");
     expect(req["query"]).toEqual({ tool: "bash", command: "git push --force" });
-    replies.set(
-      "id-1",
-      JSON.stringify({ type: "jardopi.perm.reply", id: "id-1", decision: "allow" }),
-    );
+    replies.set("id-1", JSON.stringify({ type: "sypi.perm.reply", id: "id-1", decision: "allow" }));
     poll();
     expect(await pending).toBe("allow");
   });
@@ -1284,10 +1286,7 @@ describe("jardopi-permissions reply channel", () => {
   it("resolves a deny reply to deny", async () => {
     const { channel, replies, poll } = fakeChannel();
     const pending = channel.request({ tool: "write", path: "x.ts" });
-    replies.set(
-      "id-1",
-      JSON.stringify({ type: "jardopi.perm.reply", id: "id-1", decision: "deny" }),
-    );
+    replies.set("id-1", JSON.stringify({ type: "sypi.perm.reply", id: "id-1", decision: "deny" }));
     poll();
     expect(await pending).toBe("deny");
   });
@@ -1304,14 +1303,14 @@ describe("jardopi-permissions reply channel", () => {
     const pending = channel.request({ tool: "bash", command: "rm x" });
     replies.set("id-1", "not json at all");
     poll(); // read, JSON.parse throws → ignored, keeps waiting
-    replies.set("id-1", JSON.stringify({ type: "jardopi.perm.reply", id: "id-1", decision: 5 }));
+    replies.set("id-1", JSON.stringify({ type: "sypi.perm.reply", id: "id-1", decision: 5 }));
     poll(); // wrong shape → rejected, keeps waiting
     deadline(); // no valid reply arrived → deny
     expect(await pending).toBe("deny");
   });
 
   it("resolves over a real reply dir and consumes the file (fs round-trip)", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "jardopi-perm-chan-"));
+    const dir = mkdtempSync(join(tmpdir(), "sypi-perm-chan-"));
     try {
       const written: string[] = [];
       const channel = createReplyChannel({
@@ -1325,7 +1324,7 @@ describe("jardopi-permissions reply channel", () => {
       // The owner drops the reply file the child's gate is polling for.
       writeFileSync(
         join(dir, "req-1.json"),
-        JSON.stringify({ type: "jardopi.perm.reply", id: "req-1", decision: "allow" }),
+        JSON.stringify({ type: "sypi.perm.reply", id: "req-1", decision: "allow" }),
       );
       expect(await pending).toBe("allow");
       expect(existsSync(join(dir, "req-1.json"))).toBe(false); // consumed by the poll
@@ -1337,7 +1336,7 @@ describe("jardopi-permissions reply channel", () => {
 
 // ── the gate escalates a subagent ask to the owner via the channel ────
 
-describe("jardopi-permissions subagent escalation", () => {
+describe("sypi-permissions subagent escalation", () => {
   let h: Harness;
 
   beforeEach(() => {
@@ -1346,9 +1345,9 @@ describe("jardopi-permissions subagent escalation", () => {
   });
 
   afterEach(() => {
-    delete process.env["JARDOPI_SUBAGENT"];
-    delete process.env["JARDOPI_SUBAGENT_CHANNEL"];
-    delete process.env["JARDOPI_SUBAGENT_REPLY_DIR"];
+    delete process.env["SYPI_SUBAGENT"];
+    delete process.env["SYPI_SUBAGENT_CHANNEL"];
+    delete process.env["SYPI_SUBAGENT_REPLY_DIR"];
   });
 
   function load(decision: PermDecision): { requests: PermissionQuery[] } {
@@ -1367,7 +1366,7 @@ describe("jardopi-permissions subagent escalation", () => {
     const { requests } = load("allow");
     writeFileSync(rulesetPath("default"), "");
     h.hasUI = false;
-    process.env["JARDOPI_SUBAGENT"] = "1";
+    process.env["SYPI_SUBAGENT"] = "1";
     const result = await h.emitToolCall({
       toolName: "bash",
       toolCallId: "t1",
@@ -1381,7 +1380,7 @@ describe("jardopi-permissions subagent escalation", () => {
     load("deny");
     writeFileSync(rulesetPath("default"), "");
     h.hasUI = false;
-    process.env["JARDOPI_SUBAGENT"] = "1";
+    process.env["SYPI_SUBAGENT"] = "1";
     const result = await h.emitToolCall({
       toolName: "write",
       toolCallId: "t1",
@@ -1395,7 +1394,7 @@ describe("jardopi-permissions subagent escalation", () => {
     const { requests } = load("deny"); // would deny if it escalated
     writeFileSync(rulesetPath("default"), "");
     h.hasUI = false;
-    process.env["JARDOPI_SUBAGENT"] = "1";
+    process.env["SYPI_SUBAGENT"] = "1";
     const result = await h.emitToolCall({
       toolName: "read",
       toolCallId: "t1",
@@ -1410,7 +1409,7 @@ describe("jardopi-permissions subagent escalation", () => {
     registerPermissions(h.pi);
     writeFileSync(rulesetPath("default"), "");
     h.hasUI = false;
-    process.env["JARDOPI_SUBAGENT"] = "1";
+    process.env["SYPI_SUBAGENT"] = "1";
     const result = await h.emitToolCall({
       toolName: "bash",
       toolCallId: "t1",
@@ -1424,11 +1423,11 @@ describe("jardopi-permissions subagent escalation", () => {
 // ── live-session regressions (read-only auto-allow, work git denies,
 //    single decision point) ───────────────────────────────────────────────────
 
-describe("jardopi-permissions live-session regressions", () => {
+describe("sypi-permissions live-session regressions", () => {
   let h: Harness;
 
   afterEach(() => {
-    delete process.env["JARDOPI_SUBAGENT"];
+    delete process.env["SYPI_SUBAGENT"];
   });
 
   describe("read-only tools auto-allow interactively (symptom 1)", () => {
@@ -1576,7 +1575,7 @@ describe("jardopi-permissions live-session regressions", () => {
   });
 });
 
-describe("jardopi-permissions untrusted-content quarantine", () => {
+describe("sypi-permissions untrusted-content quarantine", () => {
   let h: Harness;
 
   beforeEach(async () => {
@@ -1672,7 +1671,7 @@ describe("jardopi-permissions untrusted-content quarantine", () => {
 
   it("mirrors taint to a session entry and resets it on session_start", async () => {
     const taints = (): unknown[] =>
-      h.entries.filter((e) => e.customType === "jardopi.taint").map((e) => e.data);
+      h.entries.filter((e) => e.customType === "sypi.taint").map((e) => e.data);
     await ingest("web");
     expect(taints().at(-1)).toEqual({ tainted: true, source: "web" });
     expect((await push())?.block).toBe(true);
@@ -1732,7 +1731,7 @@ function writeApprovalProfile(approval: Record<string, unknown>): void {
   );
 }
 
-describe("jardopi-permissions approval ergonomics", () => {
+describe("sypi-permissions approval ergonomics", () => {
   let h: Harness;
 
   beforeEach(() => {
@@ -1740,7 +1739,7 @@ describe("jardopi-permissions approval ergonomics", () => {
   });
 
   afterEach(() => {
-    delete process.env["JARDOPI_SUBAGENT"];
+    delete process.env["SYPI_SUBAGENT"];
   });
 
   /** Seed the profile + ruleset, then load the extension against them. */
@@ -1894,7 +1893,7 @@ describe("jardopi-permissions approval ergonomics", () => {
     it("does not auto-approve an in-cwd symlink that escapes the tree under copilot", async () => {
       await loadWith({ posture: "copilot" }, []); // copilot fast-paths any in-cwd edit
       // A symlink inside cwd pointing to a real directory OUTSIDE cwd.
-      const outside = mkdtempSync(join(tmpdir(), "jardopi-outside-"));
+      const outside = mkdtempSync(join(tmpdir(), "sypi-outside-"));
       const link = join(h.cwd, "escape");
       symlinkSync(outside, link);
       try {

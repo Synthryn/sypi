@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { ExtensionContext } from "@synthryn/sypi-coding-agent";
 import { createHarness, type Harness, type ToolResultLike } from "../../test/harness.ts";
 import extension, {
   answersFrom,
@@ -166,7 +166,7 @@ function details(result: ToolResultLike): AskDetails {
 
 // ── tests ────────────────────────────────────────────────────────────────────
 
-describe("jardopi-ask", () => {
+describe("sypi-ask", () => {
   let h: Harness;
 
   beforeEach(async () => {

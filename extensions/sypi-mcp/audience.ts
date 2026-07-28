@@ -1,12 +1,12 @@
 /**
- * jardopi-mcp/audience — RFC 8707 audience binding for MCP bearer tokens.
+ * sypi-mcp/audience — RFC 8707 audience binding for MCP bearer tokens.
  *
  * Confused-deputy hardening for a setup that juggles several OAuth'd MCP servers:
  * a bearer minted for server A must never be replayed at server B. RFC 8707
  * binds a token to the resource it was issued for; this module enforces that
- * binding at the point of PRESENTATION — the only half of RFC 8707 jardopi-mcp owns.
+ * binding at the point of PRESENTATION — the only half of RFC 8707 sypi-mcp owns.
  *
- * Pi owns the OAuth store and the token grant, so jardopi-mcp does not mint,
+ * Pi owns the OAuth store and the token grant, so sypi-mcp does not mint,
  * re-issue, or re-audience tokens. What it can do, purely client-side, is refuse
  * to attach a token to a request whose target resource isn't the token's bound
  * audience — deterministic, zero-LLM, and it never touches the identity presented.

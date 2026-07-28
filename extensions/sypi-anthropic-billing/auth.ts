@@ -3,7 +3,7 @@
  *
  * L6: the client id, endpoints, scopes and token-request shape are copied
  * verbatim from Anthropic's first-party Claude Code flow, and every request
- * presents as that official client, never as jardopi. Transport is injectable
+ * presents as that official client, never as sypi. Transport is injectable
  * so tests run offline; tokens are persisted 0600 and never logged.
  */
 import { execFileSync } from "node:child_process";
@@ -14,7 +14,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { saveTokens, type AnthropicCredentials } from "./store.ts";
 
-/** Anthropic's official Claude Code OAuth client id (L6 — never jardopi's). */
+/** Anthropic's official Claude Code OAuth client id (L6 — never sypi's). */
 export const CLIENT_ID = "9d1c250a-e61b-44d9-88ed-5944d1962f5e";
 export const AUTHORIZE_URL = "https://claude.ai/oauth/authorize";
 export const TOKEN_URL = "https://platform.claude.com/v1/oauth/token";

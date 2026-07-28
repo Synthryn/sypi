@@ -47,14 +47,14 @@ export interface PruneResult<T> {
 
 export function pruneMarker(toolName: string, removedChars: number): string {
   return (
-    `[jardopi: ${removedChars} chars of earlier \`${toolName}\` output ${PRUNE_TAG} — ` +
+    `[sypi: ${removedChars} chars of earlier \`${toolName}\` output ${PRUNE_TAG} — ` +
     `re-run the tool if you need that detail again.]`
   );
 }
 
 /** True when text is already one of our prune markers (so we never re-prune it). */
 export function isPrunedMarker(text: string): boolean {
-  return text.startsWith("[jardopi:") && text.includes(PRUNE_TAG);
+  return text.startsWith("[sypi:") && text.includes(PRUNE_TAG);
 }
 
 /** Normalize a message's content into a list of blocks (string → one text block). */

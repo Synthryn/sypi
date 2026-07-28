@@ -1,5 +1,5 @@
 /**
- * jardopi-scope/blast — deterministic, zero-LLM blast-radius accounting for a
+ * sypi-scope/blast — deterministic, zero-LLM blast-radius accounting for a
  * pending tool call: which files it touches, roughly how many lines it
  * changes, and whether any sit in a sensitive area (auth/db/config/secrets).
  * `overBudget` turns that into the file-count + diff-size gate.

@@ -1,5 +1,5 @@
 /**
- * jardopi-osc tests: the pure pieces (escape builders, capability detection,
+ * sypi-osc tests: the pure pieces (escape builders, capability detection,
  * profile config, citation linkify) and the event wiring (per-capability
  * registration, the interactive gate, per-event profile toggles, exit status).
  */
@@ -86,8 +86,8 @@ describe("detectTerminal", () => {
     expect(detectTerminal({}, true)).toEqual(ALL_OFF);
   });
 
-  it("honors the JARDOPI_OSC=off kill switch", () => {
-    const env = { TERM: "xterm-256color", TERM_PROGRAM: "WezTerm", JARDOPI_OSC: "off" };
+  it("honors the SYPI_OSC=off kill switch", () => {
+    const env = { TERM: "xterm-256color", TERM_PROGRAM: "WezTerm", SYPI_OSC: "off" };
     expect(detectTerminal(env, true)).toEqual(ALL_OFF);
   });
 

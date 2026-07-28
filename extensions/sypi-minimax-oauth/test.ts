@@ -19,7 +19,7 @@ import extension, {
 
 /** Write a `providers` block into the harness home's active ("personal") profile. */
 function writeProvidersProfile(home: string, providers: Record<string, unknown>): void {
-  const dir = join(home, "jardopi", "profiles");
+  const dir = join(home, "sypi", "profiles");
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, "personal.json"), JSON.stringify({ providers }), "utf8");
 }
@@ -70,17 +70,17 @@ function authorizationResponse(form: URLSearchParams): {
   };
 }
 
-describe("jardopi-minimax-oauth", () => {
+describe("sypi-minimax-oauth", () => {
   afterEach(() => {
     delete process.env["MINIMAX_API_HOST"];
   });
 
-  it("pins endpoints to official MiniMax hosts and never presents jardopi", () => {
+  it("pins endpoints to official MiniMax hosts and never presents sypi", () => {
     expect(deviceAuthUrl("global")).toBe("https://account.minimax.io/oauth2/device/code");
     expect(tokenUrl("global")).toBe("https://account.minimax.io/oauth2/token");
     expect(deviceAuthUrl("cn")).toBe("https://account.minimaxi.com/oauth2/device/code");
     expect(tokenUrl("cn")).toBe("https://account.minimaxi.com/oauth2/token");
-    expect(MINIMAX_CLIENT_ID).not.toContain("jardopi");
+    expect(MINIMAX_CLIENT_ID).not.toContain("sypi");
     expect(MINIMAX_OAUTH_SCOPE).toBe("group_id profile model.completion");
   });
 

@@ -1,5 +1,5 @@
 /**
- * jardopi-web/markdown: tiny HTML→markdown serializer for token-efficient
+ * sypi-web/markdown: tiny HTML→markdown serializer for token-efficient
  * output. It runs on readability-cleaned article HTML (a small, sanitized tag
  * set), so a staged regex pipeline is sufficient; no DOM dependency.
  */

@@ -1,5 +1,5 @@
 /**
- * jardopi-core/state — honest, crash-safe JSON state I/O. `readJsonState`
+ * sypi-core/state — honest, crash-safe JSON state I/O. `readJsonState`
  * reuses the last-known-good on a corrupt read instead of silently resetting;
  * `updateJsonState` locks (`mkdir`, dependency-free) around read-modify-write.
  */

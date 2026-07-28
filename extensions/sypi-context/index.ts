@@ -1,5 +1,5 @@
 /**
- * jardopi-context — the /tokens deep-dive: `context_report` tool plus the
+ * sypi-context — the /tokens deep-dive: `context_report` tool plus the
  * `/tokens` (`/context`) command. Per-item tokens are honest chars/4 sums,
  * never rescaled; the header shows `ctx.getContextUsage()`'s total verbatim.
  */
@@ -12,15 +12,15 @@ import type {
   ExtensionCommandContext,
   ExtensionContext,
   ToolInfo,
-} from "@earendil-works/pi-coding-agent";
-import { getSelectListTheme } from "@earendil-works/pi-coding-agent";
+} from "@synthryn/sypi-coding-agent";
+import { getSelectListTheme } from "@synthryn/sypi-coding-agent";
 import type {
   Component,
   SelectItem,
   SelectListLayoutOptions,
   SelectListTheme,
-} from "@earendil-works/pi-tui";
-import { SelectList } from "@earendil-works/pi-tui";
+} from "@synthryn/sypi-tui";
+import { SelectList } from "@synthryn/sypi-tui";
 import { execFileSync } from "node:child_process";
 import {
   assistantUsageMessage,
@@ -48,11 +48,11 @@ export { fmtPercent, fmtTokens, mcpServerOf } from "./usage.ts";
 // ── cross-extension coupling (re-declared, never imported) ───────────────────
 
 /**
- * Session-entry customType owned by jardopi-subagents (`usage.ts`
+ * Session-entry customType owned by sypi-subagents (`usage.ts`
  * COMPLETION_ENTRY), re-declared and narrowed structurally since extensions
- * can't import each other. Keep byte-identical with jardopi-subagents/usage.ts.
+ * can't import each other. Keep byte-identical with sypi-subagents/usage.ts.
  */
-const SUBAGENT_COMPLETION_ENTRY = "jardopi.subagents.complete";
+const SUBAGENT_COMPLETION_ENTRY = "sypi.subagents.complete";
 
 const CHARS_PER_TOKEN = 4;
 
@@ -266,7 +266,7 @@ export function turnSpends(
 
 type SubagentRun = Omit<SubagentSpend, "cost">;
 
-/** Structural narrow of a `jardopi.subagents.complete` custom entry. */
+/** Structural narrow of a `sypi.subagents.complete` custom entry. */
 function readSubagentRun(entry: unknown): SubagentRun | undefined {
   if (typeof entry !== "object" || entry === null) return undefined;
   const record = entry as Record<string, unknown>;
@@ -290,7 +290,7 @@ function readSubagentRun(entry: unknown): SubagentRun | undefined {
 }
 
 /**
- * Per-subagent spend from the unread `jardopi.subagents.complete` entries. Cost
+ * Per-subagent spend from the unread `sypi.subagents.complete` entries. Cost
  * is derived from the injected `costOf` (model billing rates); undefined when
  * the model can't be resolved. Sorted descending by cost, then total tokens.
  */
@@ -381,17 +381,17 @@ export interface SavingsLedger {
   totalTokens: number;
 }
 
-/** jardopi-compaction's tool-result truncation marker core: `[N chars truncated]`. */
+/** sypi-compaction's tool-result truncation marker core: `[N chars truncated]`. */
 const TRUNCATION_MARKER = /\[(\d+) chars truncated\]/g;
 /**
- * jardopi-toolresult's truncation note. Its stats clause states both sides of
+ * sypi-toolresult's truncation note. Its stats clause states both sides of
  * the trade — `kept <N> of <M> lines, <kept size> of <original size>` — so the
  * saving reads off the note itself.
  */
 const TRUNCATION_NOTE =
-  /\[jardopi: [^\n]*? - kept \d+ of \d+ lines, ([\d.]+) (B|kB|MB) of ([\d.]+) (B|kB|MB) - /g;
+  /\[sypi: [^\n]*? - kept \d+ of \d+ lines, ([\d.]+) (B|kB|MB) of ([\d.]+) (B|kB|MB) - /g;
 
-/** The units jardopi-toolresult's note formats sizes in, in bytes. */
+/** The units sypi-toolresult's note formats sizes in, in bytes. */
 const BYTE_UNITS: Readonly<Record<string, number>> = { B: 1, kB: 1024, MB: 1024 * 1024 };
 
 /** One `<number> <unit>` size out of a truncation note, in bytes; undefined if unreadable. */
@@ -423,7 +423,7 @@ export function collectStrings(entries: readonly unknown[]): string[] {
   return out;
 }
 
-/** Chars trimmed by jardopi-compaction's tool-result truncation, summed → tokens. */
+/** Chars trimmed by sypi-compaction's tool-result truncation, summed → tokens. */
 export function compactionSavings(strings: readonly string[]): {
   tokensSaved: number;
   events: number;
@@ -443,7 +443,7 @@ export function compactionSavings(strings: readonly string[]): {
 }
 
 /**
- * Chars saved by jardopi-toolresult's condensers: per truncation note, the
+ * Chars saved by sypi-toolresult's condensers: per truncation note, the
  * original size minus what survived. kB/MB figures are rounded to one decimal
  * in the note, so a large result's saving is approximate — never fabricated.
  */

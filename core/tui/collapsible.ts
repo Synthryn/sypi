@@ -1,9 +1,9 @@
 /**
- * jardopi-core/tui/collapsible — per-item expandable sections. Each owns its
+ * sypi-core/tui/collapsible — per-item expandable sections. Each owns its
  * own `expanded` bool, so expanding one no longer unfurls every card; a
  * `FocusRing` cycles/toggles focus, with a global expand-all fallback.
  */
-import type { ThemeColor } from "@earendil-works/pi-coding-agent";
+import type { ThemeColor } from "@synthryn/sypi-coding-agent";
 import type { Fg } from "../card.ts";
 import { truncateToWidth, visibleWidth } from "../width.ts";
 import { tuiComponent, type TuiComponent } from "./component.ts";

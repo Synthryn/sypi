@@ -1,11 +1,11 @@
 /**
- * jardopi-telemetry/summary-card: the display-only run-summary receipt.
+ * sypi-telemetry/summary-card: the display-only run-summary receipt.
  * Appended as a custom entry, which never participates in `buildSessionContext`,
  * so it never re-enters the model's context on later turns.
  */
 import type { CardSpec, Fg, StyledText } from "../../core/index.ts";
 
-export const SUMMARY_ENTRY_TYPE = "jardopi.telemetry.run-summary";
+export const SUMMARY_ENTRY_TYPE = "sypi.telemetry.run-summary";
 
 export interface RunSummary {
   readonly turnCount: number;

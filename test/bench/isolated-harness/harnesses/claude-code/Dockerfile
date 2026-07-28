@@ -6,7 +6,7 @@
 # ANTHROPIC_API_KEY=${OPENROUTER_API_KEY} / ANTHROPIC_MODEL. Still not an
 # Anthropic-endorsed path (routing Claude Code off Claude models), but it is
 # the real, minimal one - no LiteLLM.
-FROM jardopi-bench-base:latest
+FROM sypi-bench-base:latest
 
 RUN npm install -g @anthropic-ai/claude-code
 

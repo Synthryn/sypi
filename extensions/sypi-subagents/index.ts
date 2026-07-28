@@ -1,5 +1,5 @@
 /**
- * jardopi-subagents — background subagents.
+ * sypi-subagents — background subagents.
  *
  * ONE `agent` tool (op: spawn|list|status|...) + a `/agents` picker: Enter
  * "becomes" the hovered agent, `b` spawns it as a worktree child, `e` edits
@@ -20,15 +20,15 @@ import {
 import { join } from "node:path";
 import type { Readable } from "node:stream";
 import { Type } from "typebox";
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { getSelectListTheme } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent";
+import { getSelectListTheme } from "@synthryn/sypi-coding-agent";
 import type {
   Component,
   SelectItem,
   SelectListLayoutOptions,
   SelectListTheme,
-} from "@earendil-works/pi-tui";
-import { SelectList } from "@earendil-works/pi-tui";
+} from "@synthryn/sypi-tui";
+import { SelectList } from "@synthryn/sypi-tui";
 import {
   activeProfile,
   boardWithSeparator,
@@ -315,7 +315,7 @@ export function childArgs(def: AgentDef, profile?: string): string[] {
 
 /**
  * The child process environment: parent env plus subagent markers.
- * `JARDOPI_SUBAGENT` lets jardopi-permissions fail an unanswerable ask
+ * `SYPI_SUBAGENT` lets sypi-permissions fail an unanswerable ask
  * closed; the channel markers wire the ask-escalation reply dir.
  */
 export function childEnv(
@@ -325,11 +325,11 @@ export function childEnv(
 ): NodeJS.ProcessEnv {
   return {
     ...baseEnv,
-    JARDOPI_SUBAGENT: "1",
-    JARDOPI_SUBAGENT_CHANNEL: "1",
-    JARDOPI_SUBAGENT_REPLY_DIR: replyDir,
-    ...(def.model !== undefined ? { JARDOPI_AGENT_MODEL: def.model } : {}),
-    ...(def.effort !== undefined ? { JARDOPI_AGENT_EFFORT: def.effort } : {}),
+    SYPI_SUBAGENT: "1",
+    SYPI_SUBAGENT_CHANNEL: "1",
+    SYPI_SUBAGENT_REPLY_DIR: replyDir,
+    ...(def.model !== undefined ? { SYPI_AGENT_MODEL: def.model } : {}),
+    ...(def.effort !== undefined ? { SYPI_AGENT_EFFORT: def.effort } : {}),
   };
 }
 
@@ -391,7 +391,7 @@ const RESULT_MAX = 8_000;
 
 /**
  * Split the child's JSON-mode stdout into lines and dispatch each by shape —
- * a jardopi control envelope routes to `onControl`; every other line feeds
+ * a sypi control envelope routes to `onControl`; every other line feeds
  * usage, tail, and final-answer capture off the same stream, no extra tokens.
  */
 function consumeChildStream(
@@ -479,7 +479,7 @@ export function launchChild(
   profile?: string,
   defs?: ReadonlyMap<string, AgentDef>,
 ): ChildHandle {
-  const command = process.env["JARDOPI_SUBAGENT_CMD"] ?? "pi";
+  const command = process.env["SYPI_SUBAGENT_CMD"] ?? "pi";
   const prompt = buildChildPrompt(def, profile, defs);
   // Replies flow down via this per-child reply dir (not stdin — stdin must
   // end for `pi --mode json` to build the initial prompt from it, so the
@@ -619,8 +619,7 @@ function reconcileOldRosterSeeds(): string[] {
     const oldPath = join(rosterDir(), `${oldId}.md`);
     if (!existsSync(oldPath)) continue;
     if (readFileSync(oldPath, "utf8") === body) unlinkSync(oldPath);
-    else
-      notices.push(`jardopi-subagents: kept your edited ${oldId}.md (role renamed to ${to}.md).`);
+    else notices.push(`sypi-subagents: kept your edited ${oldId}.md (role renamed to ${to}.md).`);
   }
   return notices;
 }
@@ -719,11 +718,11 @@ export function markRosterFileEdited(fileName: string): void {
 // ── /agents picker + active-agent "become" ───────────────────────────
 
 /**
- * Session-entry contract for the active agent — READ by jardopi-statusline
- * (`latestCustomData(entries, "jardopi.subagents.active").name`). Keep the type
+ * Session-entry contract for the active agent — READ by sypi-statusline
+ * (`latestCustomData(entries, "sypi.subagents.active").name`). Keep the type
  * string + `name` field byte-identical on both sides (grep both extensions).
  */
-export const ACTIVE_ENTRY = "jardopi.subagents.active";
+export const ACTIVE_ENTRY = "sypi.subagents.active";
 /** Default/neutral persona: a plain main session (no prompt injection). */
 export const DEFAULT_AGENT = "general";
 
@@ -757,7 +756,7 @@ export function agentSource(cwd: string, name: string): AgentSource {
 /**
  * What a def will ACTUALLY run as, resolved through the same seam a real
  * spawn uses (alias + auth walk + cooldowns + backstop) — not a bare
- * registry lookup, which misses jardopi's short alias refs.
+ * registry lookup, which misses sypi's short alias refs.
  */
 function effectiveModelFor(ctx: ExtensionContext, def: AgentDef): string {
   if (def.model === undefined || def.model === "") return "";
@@ -965,9 +964,9 @@ export function buildToolsEditor(pi: ExtensionAPI, ctx: ExtensionContext): Tools
  */
 export function personaBlock(def: AgentDef): string {
   return (
-    `<jardopi-active-agent name="${def.name}">\n` +
+    `<sypi-active-agent name="${def.name}">\n` +
     `You are now acting as the "${def.name}" agent for this session.\n${def.prompt}\n` +
-    `</jardopi-active-agent>`
+    `</sypi-active-agent>`
   );
 }
 
@@ -1214,10 +1213,10 @@ export function settledNoticeText(record: AgentRecord, outcome: ChildOutcome): s
 /** The completion-push block appended to the orchestrator's next-turn prompt. */
 export function settledNoticesBlock(notices: readonly string[]): string {
   return (
-    "<jardopi-subagents-settled>\nBackground subagents settled since your last turn:\n" +
+    "<sypi-subagents-settled>\nBackground subagents settled since your last turn:\n" +
     `${notices.join("\n")}\n` +
     "Fetch a full result with the agent tool (op:status <id>); op:merge <id> lands an " +
-    "isolated worktree.\n</jardopi-subagents-settled>"
+    "isolated worktree.\n</sypi-subagents-settled>"
   );
 }
 
@@ -1345,7 +1344,7 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
       const ctx = liveCtx;
       if (ctx === undefined) return "deny";
       try {
-        // Reuse jardopi-permissions' 4-choice prompt; "always" collapses to a
+        // Reuse sypi-permissions' 4-choice prompt; "always" collapses to a
         // one-shot decision.
         const choice = await ctx.ui.select(
           `Subagent ${record.name} — allow ${describeQuery(query)}?`,
@@ -1401,7 +1400,7 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
   // `pokeWidget()` call is all a refresh needs.
   const mountWidget = (ctx: ExtensionContext): void => {
     ctx.ui.setWidget(
-      "jardopi.subagents",
+      "sypi.subagents",
       (tui, theme) => {
         pokeWidget = (): void => {
           tui.requestRender();

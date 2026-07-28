@@ -1,4 +1,4 @@
-/** jardopi-inclean tests — the pure transforms and the `input`-event wiring. */
+/** sypi-inclean tests — the pure transforms and the `input`-event wiring. */
 import { describe, expect, it } from "vitest";
 import { createHarness } from "../../test/harness.ts";
 import { writeProfile } from "../../core/index.ts";

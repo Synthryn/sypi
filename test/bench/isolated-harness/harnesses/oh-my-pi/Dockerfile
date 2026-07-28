@@ -2,7 +2,7 @@
 # `omp -p`. Routes to OpenRouter through ~/.omp/agent/models.yml (openai-
 # completions) + config.yml. PROVISIONAL: models.yml/config.yml schema and the
 # headless output shape are unverified (usage scraped by regex as a fallback).
-FROM jardopi-bench-base:latest
+FROM sypi-bench-base:latest
 
 RUN npm install -g bun \
     && bun install -g @oh-my-pi/pi-coding-agent

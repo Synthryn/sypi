@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
-import type { SelectListTheme } from "@earendil-works/pi-tui";
+import type { SelectListTheme } from "@synthryn/sypi-tui";
 import { projectDir } from "../../core/index.ts";
 import { createHarness, type ExecResult, type Harness } from "../../test/harness.ts";
 import extension, {
@@ -37,13 +37,13 @@ function commitOf(result: { details?: unknown }): string {
   return commit;
 }
 
-describe("jardopi-checkpoint", () => {
+describe("sypi-checkpoint", () => {
   let h: Harness;
   let project: string;
   let shadow: string;
 
   beforeEach(async () => {
-    project = mkdtempSync(join(tmpdir(), "jardopi-checkpoint-proj-"));
+    project = mkdtempSync(join(tmpdir(), "sypi-checkpoint-proj-"));
     writeFileSync(join(project, "a.txt"), "one\n");
     h = createHarness({ cwd: project });
     shadow = projectDir("checkpoints", project);
@@ -57,7 +57,7 @@ describe("jardopi-checkpoint", () => {
     expect(shadowGit(shadow, project, ["rev-parse", "HEAD"])).toBe(commit);
     expect(existsSync(join(project, ".git"))).toBe(false);
     expect(existsSync(join(shadow, "HEAD"))).toBe(true);
-    expect(shadow.startsWith(join(h.home, "jardopi", "checkpoints"))).toBe(true);
+    expect(shadow.startsWith(join(h.home, "sypi", "checkpoints"))).toBe(true);
   });
 
   it("snapshots changes, dedups when the tree is unchanged", async () => {
@@ -102,7 +102,7 @@ describe("jardopi-checkpoint", () => {
     const first = commitOf(await h.callTool("checkpoint", { op: "snapshot" }));
     h.entries.push({
       type: "custom",
-      customType: "jardopi.checkpoint",
+      customType: "sypi.checkpoint",
       data: { commit: first, trigger: "manual", entryId: "entry-42" },
     });
     const result = await h.callTool("checkpoint", {
@@ -179,7 +179,7 @@ describe("jardopi-checkpoint", () => {
     });
     expect(shadowGit(shadow, project, ["rev-list", "--count", "HEAD"])).toBe("2");
     expect(shadowGit(shadow, project, ["log", "-1", "--format=%s"])).toBe("checkpoint (fork)");
-    const mapping = h.entries.filter((e) => e.customType === "jardopi.checkpoint").at(-1);
+    const mapping = h.entries.filter((e) => e.customType === "sypi.checkpoint").at(-1);
     expect((mapping?.data as { entryId?: string } | undefined)?.entryId).toBe("entry-7");
   });
 
@@ -267,8 +267,8 @@ describe("jardopi-checkpoint", () => {
     // warning path rather than failing outright on an unborn HEAD.
     const nested = join(project, "nested-repo");
     execFileSync("git", ["init", "-q", nested]);
-    execFileSync("git", ["-C", nested, "config", "user.email", "test@jardopi"]);
-    execFileSync("git", ["-C", nested, "config", "user.name", "jardopi test"]);
+    execFileSync("git", ["-C", nested, "config", "user.email", "test@sypi"]);
+    execFileSync("git", ["-C", nested, "config", "user.name", "sypi test"]);
     writeFileSync(join(nested, "f.txt"), "hi\n");
     execFileSync("git", ["-C", nested, "add", "-A"]);
     execFileSync("git", ["-C", nested, "commit", "-q", "-m", "init"]);
@@ -277,7 +277,7 @@ describe("jardopi-checkpoint", () => {
     expect(result.isError).toBe(true);
     expect(result.content[0]?.text).toBe(
       "checkpoint: cannot snapshot - this directory contains nested git repositories " +
-        "(a workspace root, not a single repo) - start jardopi inside an individual repo " +
+        "(a workspace root, not a single repo) - start sypi inside an individual repo " +
         "to enable checkpoints",
     );
     // No partial snapshot: the shadow repo never gets a commit out of this
@@ -293,8 +293,8 @@ describe("jardopi-checkpoint", () => {
     // `shadow commit failed:` with an EMPTY message, leaving no rollback.
     const nested = join(project, "Acme-Native-Members");
     execFileSync("git", ["init", "-q", nested]);
-    execFileSync("git", ["-C", nested, "config", "user.email", "test@jardopi"]);
-    execFileSync("git", ["-C", nested, "config", "user.name", "jardopi test"]);
+    execFileSync("git", ["-C", nested, "config", "user.email", "test@sypi"]);
+    execFileSync("git", ["-C", nested, "config", "user.name", "sypi test"]);
     writeFileSync(join(nested, "app.ts"), "export const x = 1\n");
     execFileSync("git", ["-C", nested, "add", "-A"]);
     execFileSync("git", ["-C", nested, "commit", "-q", "-m", "init"]);
@@ -324,10 +324,10 @@ describe("jardopi-checkpoint", () => {
   });
 
   it("restore_file falls back to git HEAD when no checkpoint holds the file, mutating nothing", async () => {
-    const repo = mkdtempSync(join(tmpdir(), "jardopi-checkpoint-headrepo-"));
+    const repo = mkdtempSync(join(tmpdir(), "sypi-checkpoint-headrepo-"));
     execFileSync("git", ["init", "-q", repo]);
-    execFileSync("git", ["-C", repo, "config", "user.email", "test@jardopi"]);
-    execFileSync("git", ["-C", repo, "config", "user.name", "jardopi test"]);
+    execFileSync("git", ["-C", repo, "config", "user.email", "test@sypi"]);
+    execFileSync("git", ["-C", repo, "config", "user.name", "sypi test"]);
     writeFileSync(join(repo, "c.txt"), "committed\n");
     execFileSync("git", ["-C", repo, "add", "-A"]);
     execFileSync("git", ["-C", repo, "commit", "-q", "-m", "init"]);
@@ -356,8 +356,8 @@ describe("jardopi-checkpoint", () => {
     // file lives in a nested repo, and only read-only git is used.
     const nested = join(project, "Acme-Native-Members");
     execFileSync("git", ["init", "-q", nested]);
-    execFileSync("git", ["-C", nested, "config", "user.email", "test@jardopi"]);
-    execFileSync("git", ["-C", nested, "config", "user.name", "jardopi test"]);
+    execFileSync("git", ["-C", nested, "config", "user.email", "test@sypi"]);
+    execFileSync("git", ["-C", nested, "config", "user.name", "sypi test"]);
     writeFileSync(join(nested, "app.ts"), "export const x = 1 // TODO keep me\n");
     execFileSync("git", ["-C", nested, "add", "-A"]);
     execFileSync("git", ["-C", nested, "commit", "-q", "-m", "init"]);
@@ -462,10 +462,10 @@ function gitIn(repo: string, args: string[]): string {
  * feature.txt. Leaves the repo checked out on `feature`.
  */
 function makeReviewRepo(): string {
-  const repo = mkdtempSync(join(tmpdir(), "jardopi-review-repo-"));
+  const repo = mkdtempSync(join(tmpdir(), "sypi-review-repo-"));
   gitIn(repo, ["init", "-q", "-b", "main"]);
-  gitIn(repo, ["config", "user.email", "test@jardopi"]);
-  gitIn(repo, ["config", "user.name", "jardopi test"]);
+  gitIn(repo, ["config", "user.email", "test@sypi"]);
+  gitIn(repo, ["config", "user.name", "sypi test"]);
   gitIn(repo, ["config", "commit.gpgsign", "false"]);
   writeFileSync(join(repo, "base.txt"), "base\n");
   gitIn(repo, ["add", "-A"]);
@@ -482,7 +482,7 @@ function makeReviewRepo(): string {
   return repo;
 }
 
-describe("jardopi-checkpoint /review", () => {
+describe("sypi-checkpoint /review", () => {
   let repo: string;
   let h: Harness;
 
@@ -599,7 +599,7 @@ describe("jardopi-checkpoint /review", () => {
   });
 
   it("errors clearly outside a git repository", async () => {
-    const nonRepo = mkdtempSync(join(tmpdir(), "jardopi-review-nonrepo-"));
+    const nonRepo = mkdtempSync(join(tmpdir(), "sypi-review-nonrepo-"));
     const h2 = createHarness({ cwd: nonRepo });
     await h2.load(extension);
     await h2.runCommand("review", "main against feature");

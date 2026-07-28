@@ -1,4 +1,4 @@
-# jardopi-netpeek
+# sypi-netpeek
 
 Read the browser's **Network tab** directly, so the agent no longer needs you to copy-paste cURL commands and response bodies into the chat. It exposes **one** model tool, `netpeek`, with five ops (L2: one tool per domain, behaviour selected by `op`):
 
@@ -15,6 +15,6 @@ The CDP client is built over an **injectable transport seam** (`cdp.ts`) carried
 Network traffic carries the highest-value secrets on the machine: session cookies, bearer tokens, API keys. **Every captured request and response is scrubbed before it enters model context** (`redact.ts`), in two layers:
 
 1. **Name-based stripping**: headers and URL query params whose _name_ is credential-shaped (`Cookie`, `Set-Cookie`, `Authorization`, `X-Api-Key`, `?access_token=…`, …) have their value replaced with `[redacted]`. This is essential because a session cookie is often low-entropy and its header name is not a `key=value` assignment, so a generic secret scanner would miss it.
-2. **Value-based masking**: every remaining body, header value, and URL runs through jardopi-core's `maskContent` (shape-preserving, deterministic masking), catching provider-prefixed tokens and JWTs embedded anywhere.
+2. **Value-based masking**: every remaining body, header value, and URL runs through sypi-core's `maskContent` (shape-preserving, deterministic masking), catching provider-prefixed tokens and JWTs embedded anywhere.
 
-netpeek imports only `jardopi-core` (L1); it shares the redaction primitives with `jardopi-redact` rather than importing it. When `jardopi-redact` is also installed, its `tool_result` hook re-scans netpeek's output session-wide (its entropy + recurrence passes) as a third, host-level layer. The `curl` output is deliberately credential-redacted: the command stays structurally complete and reproducible, but the model never receives a live cookie or bearer, even inside a runnable command; fill the real credential in yourself when replaying.
+netpeek imports only `sypi-core` (L1); it shares the redaction primitives with `sypi-redact` rather than importing it. When `sypi-redact` is also installed, its `tool_result` hook re-scans netpeek's output session-wide (its entropy + recurrence passes) as a third, host-level layer. The `curl` output is deliberately credential-redacted: the command stays structurally complete and reproducible, but the model never receives a live cookie or bearer, even inside a runnable command; fill the real credential in yourself when replaying.

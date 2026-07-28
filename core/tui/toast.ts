@@ -1,5 +1,5 @@
 /**
- * jardopi-core/tui/toast — notify helpers encoding the UX-doctrine wording:
+ * sypi-core/tui/toast — notify helpers encoding the UX-doctrine wording:
  * a lowercase domain prefix, no terminal period, an em-dash remedy when one
  * exists. `toasts(ui)` binds the set so a call reads `t.info("roster", "logged in")`.
  */

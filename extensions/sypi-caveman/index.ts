@@ -1,5 +1,5 @@
 /**
- * jardopi-caveman: caveman-compress the model's own prose output.
+ * sypi-caveman: caveman-compress the model's own prose output.
  *
  * On `message_end`, when `caveman.output: true` in the profile, the finalized
  * assistant message's text parts are rewritten in terse caveman before
@@ -7,7 +7,7 @@
  * deterministic: only `type:"text"` parts are touched — code spans, toolCall
  * arguments, and thinking blocks pass through byte for byte. Off by default.
  */
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
 import { activeProfile, readProfile } from "../../core/index.ts";
 import { cavemanOutputEnabled, compressAssistantContent } from "./compress.ts";
 

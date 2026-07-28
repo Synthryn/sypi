@@ -1,5 +1,5 @@
 /**
- * jardopi-core/oauth-device — RFC-8628 device-authorization flow. Prints the
+ * sypi-core/oauth-device — RFC-8628 device-authorization flow. Prints the
  * user code + verification URL via callback so it works headless/SSH.
  */
 

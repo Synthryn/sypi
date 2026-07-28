@@ -1,6 +1,6 @@
 /**
  * Task materializer: writes approved plan steps as task files in the same
- * on-disk shape jardopi-tasks reads (`.ordna/config.yaml`, `tasks/*.md`),
+ * on-disk shape sypi-tasks reads (`.ordna/config.yaml`, `tasks/*.md`),
  * without importing that extension. Frontmatter key order, scalar quoting,
  * and the body template reproduce that format exactly, so a plan-created
  * task round-trips through the ordna reader unchanged.

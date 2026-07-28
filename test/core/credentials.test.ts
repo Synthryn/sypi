@@ -35,20 +35,20 @@ function fakeStore(): CredentialStore {
 describe("core/credentials", () => {
   it("round-trips a secret through the store contract", async () => {
     const store = fakeStore();
-    expect(await store.get("jardopi-atlassian", "oauth")).toBeUndefined();
-    await store.set("jardopi-atlassian", "oauth", "s3cret-token");
-    expect(await store.get("jardopi-atlassian", "oauth")).toBe("s3cret-token");
-    expect(await store.delete("jardopi-atlassian", "oauth")).toBe(true);
-    expect(await store.get("jardopi-atlassian", "oauth")).toBeUndefined();
-    expect(await store.delete("jardopi-atlassian", "oauth")).toBe(false);
+    expect(await store.get("sypi-atlassian", "oauth")).toBeUndefined();
+    await store.set("sypi-atlassian", "oauth", "s3cret-token");
+    expect(await store.get("sypi-atlassian", "oauth")).toBe("s3cret-token");
+    expect(await store.delete("sypi-atlassian", "oauth")).toBe(true);
+    expect(await store.get("sypi-atlassian", "oauth")).toBeUndefined();
+    expect(await store.delete("sypi-atlassian", "oauth")).toBe(false);
   });
 
   it("namespaces by the caller-supplied service (not hardcoded)", async () => {
     const store = fakeStore();
-    await store.set("jardopi-atlassian", "acct", "atlassian-secret");
-    await store.set("jardopi-mysql", "acct", "mysql-secret");
-    expect(await store.get("jardopi-atlassian", "acct")).toBe("atlassian-secret");
-    expect(await store.get("jardopi-mysql", "acct")).toBe("mysql-secret");
+    await store.set("sypi-atlassian", "acct", "atlassian-secret");
+    await store.set("sypi-mysql", "acct", "mysql-secret");
+    expect(await store.get("sypi-atlassian", "acct")).toBe("atlassian-secret");
+    expect(await store.get("sypi-mysql", "acct")).toBe("mysql-secret");
   });
 
   it("keyringStore exposes the get/set/delete contract", () => {

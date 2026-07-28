@@ -1,5 +1,5 @@
 /**
- * jardopi-notify/platform: pure builders for native desktop-banner commands.
+ * sypi-notify/platform: pure builders for native desktop-banner commands.
  *
  * Every function is a pure transform from a {@link Notification} to the argv
  * `pi.exec` will spawn (argv array, never a shell string). Dynamic text is
@@ -64,7 +64,7 @@ function osascriptCommand(n: Notification): NotifyCommand {
 
 /** The preferred macOS path: `terminal-notifier` (argv, click-to-focus via -execute). */
 function terminalNotifierCommand(n: Notification): NotifyCommand {
-  const args = ["-title", n.title, "-message", n.body, "-group", "jardopi"];
+  const args = ["-title", n.title, "-message", n.body, "-group", "sypi"];
   if (n.tmuxPane !== undefined && SAFE_PANE.test(n.tmuxPane)) {
     // Pane id already validated above, so this fragment carries no injectable input.
     args.push("-execute", `tmux select-window -t ${n.tmuxPane}`);

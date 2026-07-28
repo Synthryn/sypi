@@ -1,10 +1,10 @@
 /**
- * jardopi-core/tui/span — reset-safe styled text. `theme.fg` closes every
+ * sypi-core/tui/span — reset-safe styled text. `theme.fg` closes every
  * painted run with an SGR reset, so naive nesting loses the outer colour; the
  * span tree nests structurally and `renderSpans` flattens it into safe runs.
  */
-import type { Theme, ThemeColor } from "@earendil-works/pi-coding-agent";
-import { visibleWidth } from "@earendil-works/pi-tui";
+import type { Theme, ThemeColor } from "@synthryn/sypi-coding-agent";
+import { visibleWidth } from "@synthryn/sypi-tui";
 import type { Fg } from "../card.ts";
 
 /** A background token name (`ThemeBg` is not re-exported, so derive it from Theme.bg). */

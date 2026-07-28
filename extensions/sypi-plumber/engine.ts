@@ -1,5 +1,5 @@
 /**
- * jardopi-plumber/engine — run a parsed `SelectQuery` over normalized rows.
+ * sypi-plumber/engine — run a parsed `SelectQuery` over normalized rows.
  *
  * Deterministic and pure, with a hard result cap so a bare `SELECT *` can never
  * dump the whole table into context. Comparisons follow a small SQL-ish rule

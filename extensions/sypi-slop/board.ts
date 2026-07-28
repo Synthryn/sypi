@@ -1,5 +1,5 @@
 /**
- * jardopi-slop/board — the `/slop` board: a `SelectList` mounted as a centered
+ * sypi-slop/board — the `/slop` board: a `SelectList` mounted as a centered
  * card, listing flagged items (row = `file:line`, subtitle = rule + fix).
  * Space toggles selection, `a` selects/clears all, Enter with a selection
  * dispatches those items for fixing (never edits directly); Enter on an
@@ -11,8 +11,8 @@ import type {
   SelectItem,
   SelectListLayoutOptions,
   SelectListTheme,
-} from "@earendil-works/pi-tui";
-import { SelectList } from "@earendil-works/pi-tui";
+} from "@synthryn/sypi-tui";
+import { SelectList } from "@synthryn/sypi-tui";
 import { clampLines } from "../../core/index.ts";
 
 const MAX_VISIBLE = 14;

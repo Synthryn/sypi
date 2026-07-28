@@ -1,5 +1,5 @@
 /**
- * jardopi-verify/diagnostics: render a diagnostic with the context an agent
+ * sypi-verify/diagnostics: render a diagnostic with the context an agent
  * actually needs to act on it: the enclosing function (found heuristically) with
  * the offending line marked, not a bare `file:23:36`. Plus new-vs-known triage
  * so an edit only ever appends errors it just introduced.

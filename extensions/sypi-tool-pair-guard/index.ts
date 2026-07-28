@@ -1,5 +1,5 @@
 /**
- * jardopi-tool-pair-guard: strip unpaired tool messages.
+ * sypi-tool-pair-guard: strip unpaired tool messages.
  *
  * Providers 400 on a broken tool pair in either direction:
  *   - a `toolResult` whose `toolCallId` has no originating assistant `toolCall`
@@ -9,7 +9,7 @@
  * This hook drops both non-destructively. Pure logic in `stripOrphans` (results)
  * and `stripDanglingCalls` (calls).
  */
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
 
 interface MessageLike {
   role: string;

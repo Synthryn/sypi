@@ -1,11 +1,11 @@
 /**
- * jardopi-subagents/widget — the belowEditor live-agent widget.
+ * sypi-subagents/widget — the belowEditor live-agent widget.
  *
  * One compact row per active background agent (running / needs-approval);
  * the footer pill rolls the count up, this widget expands it. Pure + an
  * injected `fg`, so it tests without a real Theme.
  */
-import type { ThemeColor } from "@earendil-works/pi-coding-agent";
+import type { ThemeColor } from "@synthryn/sypi-coding-agent";
 import { keyValue, type KeyValueRow, span, type StyledText } from "../../core/index.ts";
 // Heavy tui component: type-only in the barrel; values deep-imported.
 import { progressList, type ProgressRowInput, spinnerFrame } from "../../core/tui/progress.ts";

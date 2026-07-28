@@ -1,11 +1,11 @@
-# jardopi-sandbox
+# sypi-sandbox
 
 Opt-in macOS filesystem sandbox (seatbelt) for the agent's bash tool, built
 observe-before-enforce. A `tool_call` hook reads the active profile's two-axis
 `sandbox` field and either **observes** commands that write outside the
 workspace boundary (`shadow`, report-only) or **enforces** the boundary with the
 kernel by wrapping the command in `sandbox-exec` (`enforce`). It rewrites the
-bash command in place through the same seam jardopi-rtk uses to proxy commands
+bash command in place through the same seam sypi-rtk uses to proxy commands
 (mutate `event.input.command`), which is the only mechanism Pi exposes that can
 change what bash runs. On Windows/Linux the extension registers nothing and is a
 complete no-op; with no `sandbox` field in the profile it is inert (opt-in).
@@ -42,12 +42,12 @@ warning rather than failing silently.
 
 Prefix a single command with `YOLO ` (e.g. `YOLO rm -rf /tmp/x`) to run that ONE
 command unsandboxed. The prefix is re-typed per invocation, never persisted as a
-setting, and every use is appended to `~/.pi/agent/jardopi/logs/sandbox-bypass.log`
+setting, and every use is appended to `~/.pi/agent/sypi/logs/sandbox-bypass.log`
 (extending `/fuckit` accountability). The next command is sandboxed again.
 
 ## Notes
 
-- Manifest entry: `extensions/jardopi-sandbox/index.ts`. It MUST be the LAST
+- Manifest entry: `extensions/sypi-sandbox/index.ts`. It MUST be the LAST
   entry in `pi.extensions` (load-order security requirement, guarded by a test):
   enforce mode wraps the bash command after every other `tool_call` hook runs, so
   it sees the fully-decided command and never blinds the permission guard, and no
@@ -55,5 +55,5 @@ setting, and every use is appended to `~/.pi/agent/jardopi/logs/sandbox-bypass.l
   `sandbox-exec` is not trusted — our profiles carry a per-process signature, and
   an unsigned wrapper is nested inside our deny-default outer (macOS can only
   further-restrict a nested sandbox, never widen it).
-- L1: imports only `jardopi-core`. L2: no model-facing tool, no new command.
+- L1: imports only `sypi-core`. L2: no model-facing tool, no new command.
   L3: state (the bypass log) lives under `~/.pi`, never the repo.

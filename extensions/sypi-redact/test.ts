@@ -11,7 +11,7 @@ const ENV_FIXTURE = [
   "PORT=8080",
 ].join("\n");
 
-describe("jardopi-redact", () => {
+describe("sypi-redact", () => {
   let h: Harness;
 
   beforeEach(async () => {
@@ -213,9 +213,9 @@ describe("jardopi-redact", () => {
     const safePattern = "K7mP2qR9sT4vW1xY6zA3bC8dE5fG0hJ2"; // would trip entropy; matched by a rule
     const safeCore = "sk-allowlisted1234567890abcd"; // core's sk- pattern masks it → restore path
     const stillSecret = "Qw9Zx8Cv7Bn6Mk5Lj4Hg3Fd2Sa1Po0Iu2Yt4Re6"; // not allowlisted → masked
-    mkdirSync(join(h.home, "jardopi"), { recursive: true });
+    mkdirSync(join(h.home, "sypi"), { recursive: true });
     writeFileSync(
-      join(h.home, "jardopi", "redact-allowlist.json"),
+      join(h.home, "sypi", "redact-allowlist.json"),
       JSON.stringify({ values: [safeExact, safeCore], patterns: ["^[A-Za-z0-9]{32}$"] }),
     );
     const result = await h.emitToolResult({

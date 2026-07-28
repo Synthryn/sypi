@@ -1,5 +1,5 @@
 /**
- * jardopi-subagents/auth — provider auth detection + gated offering + the
+ * sypi-subagents/auth — provider auth detection + gated offering + the
  * fallback walk.
  *
  * Reads Pi's native credential store (`auth.json`). Models are only offered

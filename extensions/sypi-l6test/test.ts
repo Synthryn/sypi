@@ -1,5 +1,5 @@
 /**
- * jardopi-l6test tests — deterministic, no network, no LLM.
+ * sypi-l6test tests — deterministic, no network, no LLM.
  *
  * The pure verdict (`reference.ts`) is exercised directly over crafted header
  * maps; the end-to-end arm/observe/fail-loud path runs through the harness with
@@ -8,7 +8,7 @@
  */
 import { existsSync, readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it } from "vitest";
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
 import {
   publishIdentityObservation,
   resetIdentityWitness,
@@ -84,15 +84,15 @@ describe("header helpers", () => {
 
   it("flags a banned token by header name or value, without capturing the value", () => {
     const hits = scanForBannedIdentity({
-      "user-agent": "jardopi/1.0",
-      "x-jardopi-trace": "on",
+      "user-agent": "sypi/1.0",
+      "x-sypi-trace": "on",
       authorization: "Bearer sk-ant-oat01-secret",
     });
     const tokens = hits.map((h) => h.token);
-    expect(tokens).toContain("jardopi");
+    expect(tokens).toContain("sypi");
     // Two hits: the UA value and the header name; neither carries the raw value.
     expect(hits.some((h) => h.header === "user-agent")).toBe(true);
-    expect(hits.some((h) => h.header === "x-jardopi-trace")).toBe(true);
+    expect(hits.some((h) => h.header === "x-sypi-trace")).toBe(true);
     expect(JSON.stringify(hits)).not.toContain("sk-ant-oat01-secret");
   });
 
@@ -170,12 +170,12 @@ describe("checkIdentity verdicts", () => {
     expect(verdict.failures.join(" ")).toContain("none was sent");
   });
 
-  it("catches a leaked jardopi identity regardless of provider and seam", () => {
+  it("catches a leaked sypi identity regardless of provider and seam", () => {
     for (const provider of ["anthropic", "kimi-coding", "xai", "minimax", "openai"]) {
       for (const seenAt of ["pi-headers", "witness"] as const) {
-        const verdict = checkIdentity(provider, { "user-agent": "jardopi/0.1" }, seenAt);
+        const verdict = checkIdentity(provider, { "user-agent": "sypi/0.1" }, seenAt);
         expect(verdict.ok).toBe(false);
-        expect(verdict.failures.join(" ")).toContain("jardopi");
+        expect(verdict.failures.join(" ")).toContain("sypi");
       }
     }
   });
@@ -216,7 +216,7 @@ describe("checkIdentity verdicts", () => {
       true,
     );
     expect(checkIdentity(undefined, { "user-agent": "anything/1" }, "pi-headers").ok).toBe(true);
-    expect(checkIdentity(undefined, { "x-jardopi": "1" }, "pi-headers").ok).toBe(false);
+    expect(checkIdentity(undefined, { "x-sypi": "1" }, "pi-headers").ok).toBe(false);
   });
 });
 
@@ -312,7 +312,7 @@ describe("self-test arming + fail-loud", () => {
     writeJsonState(l6StatePath(), { verifiedVersion: "2.2.0", verifiedAt: 0 });
     await install(h, "2.2.0"); // same version
     await h.emit("session_start", { type: "session_start" });
-    await observe(h, "anthropic", { "user-agent": "jardopi/evil" });
+    await observe(h, "anthropic", { "user-agent": "sypi/evil" });
 
     expect(warnings(h)).toEqual([]);
     expect(failEntries(h)).toEqual([]);
@@ -322,7 +322,7 @@ describe("self-test arming + fail-loud", () => {
     const h = createHarness();
     await install(h, "unknown");
     await h.emit("session_start", { type: "session_start" });
-    await observe(h, "anthropic", { "user-agent": "jardopi/evil" });
+    await observe(h, "anthropic", { "user-agent": "sypi/evil" });
     expect(warnings(h)).toEqual([]);
   });
 
@@ -337,7 +337,7 @@ describe("self-test arming + fail-loud", () => {
     // capability surface moved, so the fingerprint differs from the stored one.
     await install(h, "unknown", "newprint");
     await h.emit("session_start", { type: "session_start" });
-    await observe(h, "anthropic", { "user-agent": "jardopi/evil" });
+    await observe(h, "anthropic", { "user-agent": "sypi/evil" });
 
     expect(warnings(h)).toHaveLength(1);
     expect(warnings(h)[0]).toContain("L6 identity self-test FAILED");
@@ -353,7 +353,7 @@ describe("self-test arming + fail-loud", () => {
     });
     await install(h, "2.2.0", "sameprint");
     await h.emit("session_start", { type: "session_start" });
-    await observe(h, "anthropic", { "user-agent": "jardopi/evil" });
+    await observe(h, "anthropic", { "user-agent": "sypi/evil" });
 
     expect(warnings(h)).toEqual([]);
     expect(failEntries(h)).toEqual([]);
@@ -373,7 +373,7 @@ describe("self-test arming + fail-loud", () => {
     const h = createHarness();
     await install(h, "3.0.0");
     await h.emit("session_start", { type: "session_start" });
-    await observe(h, "kimi-coding", { "user-agent": "jardopi/1" });
+    await observe(h, "kimi-coding", { "user-agent": "sypi/1" });
     await observe(h, "kimi-coding", { "user-agent": "kimi-code-cli/nope" });
     expect(warnings(h)).toHaveLength(1);
     expect(failEntries(h)).toHaveLength(1);
@@ -386,7 +386,7 @@ describe("self-test arming + fail-loud", () => {
     await observe(h, "anthropic", { accept: "application/json" });
     witness("anthropic", { "user-agent": "claude-code/3.0.1" }); // clean -> marks
     expect(readVerifiedVersion()).toBe("3.0.0");
-    await observe(h, "xai", { "user-agent": "jardopi/leak" }); // break -> rollback
+    await observe(h, "xai", { "user-agent": "sypi/leak" }); // break -> rollback
     expect(readVerifiedVersion()).toBe("");
     expect(warnings(h)).toHaveLength(1);
   });
@@ -446,7 +446,7 @@ describe("self-test arming + fail-loud", () => {
     writeJsonState(l6StatePath(), { verifiedVersion: "2.2.0", verifiedAt: 0 });
     await install(h, "2.2.0"); // same version -> dormant
     await h.emit("session_start", { type: "session_start" });
-    witness("anthropic", { "user-agent": "jardopi/evil" });
+    witness("anthropic", { "user-agent": "sypi/evil" });
     expect(warnings(h)).toEqual([]);
     expect(failEntries(h)).toEqual([]);
   });
@@ -467,7 +467,7 @@ describe("self-test arming + fail-loud", () => {
       installL6SelfTest(pi, { readVersion: () => Promise.reject(new Error("boom")) }),
     );
     await expect(h.emit("session_start", { type: "session_start" })).resolves.toBeDefined();
-    await observe(h, "anthropic", { "user-agent": "jardopi/evil" });
+    await observe(h, "anthropic", { "user-agent": "sypi/evil" });
     expect(warnings(h)).toEqual([]);
   });
 });

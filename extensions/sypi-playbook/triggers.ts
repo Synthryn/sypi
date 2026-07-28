@@ -1,5 +1,5 @@
 /**
- * jardopi-playbook/triggers: the one reusable trigger to inject mechanism.
+ * sypi-playbook/triggers: the one reusable trigger to inject mechanism.
  *
  * Pure, deterministic, zero-embedding, zero-LLM: a playbook's trigger is
  * compiled once (globs to anchored RegExps, keywords lowercased) and then

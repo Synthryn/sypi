@@ -1,11 +1,11 @@
 /**
  * One `codegraph` tool over a dependency-free heuristic TS/JS index (see
- * indexer.ts), persisted per-cwd under jardopi state, never the user's repo.
+ * indexer.ts), persisted per-cwd under sypi state, never the user's repo.
  */
 import { type Dirent, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { Type } from "typebox";
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
 import {
   activeProfile,
   genericToolCard,

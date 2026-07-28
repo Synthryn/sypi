@@ -1,5 +1,5 @@
 /**
- * jardopi-plumber/sql — a tiny, strict SQL-SELECT parser (no dependency).
+ * sypi-plumber/sql — a tiny, strict SQL-SELECT parser (no dependency).
  *
  * The model already speaks SQL, so the query surface is real SQL text — but a
  * deliberately small, single-table subset that a hand-rolled recursive-descent

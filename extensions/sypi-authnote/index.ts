@@ -1,11 +1,11 @@
 /**
- * jardopi-authnote: multi-machine auth surfacing.
+ * sypi-authnote: multi-machine auth surfacing.
  *
  * OAuth tokens live per-box and don't sync, so reachable providers differ
  * machine to machine. At session_start this reads the auth store, injects a
  * routing note, and warns when a token is expired or expiring soon.
  */
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
 import { type AuthMap, credentialValid, readAuthMap } from "../../core/llm-child.ts";
 
 export interface ProviderSpec {
@@ -118,7 +118,7 @@ export function formatExpiryBanner(report: AuthReport): string | undefined {
   return `Auth expiring on this machine: ${items} — re-auth to avoid a mid-session failure.`;
 }
 
-const NOTE_TYPE = "jardopi-authnote";
+const NOTE_TYPE = "sypi-authnote";
 
 export default function (pi: ExtensionAPI): void {
   pi.on("session_start", (_event, ctx) => {

@@ -3,7 +3,7 @@
  * synthetic `getEntries()` (T-353's target: R2 in the perf recon — buildState
  * does 7+ full O(n) `getEntries()` scans per refresh).
  *
- * `jardopi-statusline`'s `buildState` itself is not exported (and this
+ * `sypi-statusline`'s `buildState` itself is not exported (and this
  * ticket's scope is test/bench files only, so it cannot be exported for the
  * occasion). This instead times the exact exported entry-scanning functions
  * `buildState` calls (`sessionTotals`, `sessionCost`, `cacheHitPercent`,
@@ -23,7 +23,7 @@ import {
   readThinkingLevel,
   readUltracode,
   renderHud,
-} from "../../../extensions/jardopi-statusline/index.ts";
+} from "../../../extensions/sypi-statusline/index.ts";
 
 /**
  * A synthetic session of `n` entries: activity markers (fuckit/ultracode/
@@ -35,13 +35,13 @@ import {
  */
 function syntheticEntries(n: number): unknown[] {
   const entries: unknown[] = [
-    { type: "custom", customType: "jardopi.fuckit", data: { bypass: true } },
-    { type: "custom", customType: "jardopi.ultracode", data: { on: true } },
-    { type: "custom", customType: "jardopi.subagents.active", data: { name: "reviewer" } },
+    { type: "custom", customType: "sypi.fuckit", data: { bypass: true } },
+    { type: "custom", customType: "sypi.ultracode", data: { on: true } },
+    { type: "custom", customType: "sypi.subagents.active", data: { name: "reviewer" } },
     { type: "thinking_level_change", thinkingLevel: "high" },
     {
       type: "custom",
-      customType: "jardopi.subagents.usage",
+      customType: "sypi.subagents.usage",
       data: { at: Date.now(), tokensLast10s: 120, active: 2 },
     },
   ];

@@ -1,5 +1,5 @@
 /**
- * jardopi-scope/nag — the politeness layer for the scope flag: a night
+ * sypi-scope/nag — the politeness layer for the scope flag: a night
  * "don't-nag" window and a per-key rate limiter.
  */
 import type { NightWindow } from "./config.ts";

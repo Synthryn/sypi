@@ -1,5 +1,5 @@
 /**
- * jardopi-core/credentials — secret storage via the OS credential store.
+ * sypi-core/credentials — secret storage via the OS credential store.
  * Backed by @napi-rs/keyring: one code path across macOS Keychain, Windows
  * Credential Manager, and Linux Secret Service. Service name is caller-supplied.
  */

@@ -1,12 +1,12 @@
 /**
- * jardopi-context/view — the composition view: proportional context-window map,
+ * sypi-context/view — the composition view: proportional context-window map,
  * a dotted-leader legend, and an Enter-opened content preview per category.
  * Mounted anchored (never fullscreen); map cells use Block Elements only
  * (glyph-gate legal). Theme access is the injected `Fg` seam for headless tests.
  */
-import type { ThemeColor } from "@earendil-works/pi-coding-agent";
-import type { Component } from "@earendil-works/pi-tui";
-import { Key, matchesKey, wrapTextWithAnsi } from "@earendil-works/pi-tui";
+import type { ThemeColor } from "@synthryn/sypi-coding-agent";
+import type { Component } from "@synthryn/sypi-tui";
+import { Key, matchesKey, wrapTextWithAnsi } from "@synthryn/sypi-tui";
 import { clampLines, hstack, rowBudget } from "../../core/index.ts";
 import {
   buildUsageMap,

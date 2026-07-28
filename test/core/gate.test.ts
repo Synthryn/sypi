@@ -14,7 +14,7 @@ import {
 const repoRoot = fileURLToPath(new URL("../../", import.meta.url));
 
 function tempRepo(): string {
-  return mkdtempSync(join(tmpdir(), "jardopi-gate-"));
+  return mkdtempSync(join(tmpdir(), "sypi-gate-"));
 }
 
 describe("core/gate — discoverGate", () => {

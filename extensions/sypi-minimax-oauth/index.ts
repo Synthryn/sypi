@@ -1,5 +1,5 @@
 /**
- * jardopi-minimax-oauth — MiniMax Coding Plan subscription OAuth.
+ * sypi-minimax-oauth — MiniMax Coding Plan subscription OAuth.
  *
  * Pi's native `minimax` provider is API-key only AND points at the
  * Anthropic-compat endpoint (`/anthropic`), whose M2.x streaming leaks
@@ -8,7 +8,7 @@
  * `openai-completions`) and attaches the Coding Plan OAuth flow so `/login`
  * puts MiniMax on the subscription. The flow is a PKCE + user_code grant, not
  * plain RFC-8628, so it is implemented here rather than on core/oauth-device.
- * Identity is the official Coding Plan client id, never `jardopi` (L6);
+ * Identity is the official Coding Plan client id, never `sypi` (L6);
  * endpoints are host-pinned to MiniMax's own domains. The API host comes from
  * `profile.providers.minimax.host` (region-selecting; empty = region default),
  * with the legacy `MINIMAX_API_HOST` env as an override. `MINIMAX_API_KEY` stays
@@ -16,13 +16,13 @@
  * the OAuth tokens, is never read from the profile.
  */
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
 import { activeProfile, readExtConfig, readProfile, type OAuthTokens } from "../../core/index.ts";
 import { OAuthError } from "../../core/oauth-device.ts";
 
 export type MinimaxRegion = "global" | "cn";
 
-/** Official MiniMax Coding Plan OAuth client id. L6: never `jardopi`. */
+/** Official MiniMax Coding Plan OAuth client id. L6: never `sypi`. */
 export const MINIMAX_CLIENT_ID = "78257093-7e40-4613-99e0-527b14b39113";
 export const MINIMAX_OAUTH_SCOPE = "group_id profile model.completion";
 export const MINIMAX_USER_CODE_GRANT = "urn:ietf:params:oauth:grant-type:user_code";
@@ -390,7 +390,7 @@ export default function (pi: ExtensionAPI): void {
   // Anthropic-endpoint catalog with the OpenAI-compatible one, and `oauth`
   // attaches /login. Double-cast: our OAuth credential shape is structurally
   // compatible with the provider's generic OAuthConfig but not nominally
-  // assignable through it (same seam as jardopi-xai-oauth).
+  // assignable through it (same seam as sypi-xai-oauth).
   const config = {
     name: "MiniMax",
     baseUrl,

@@ -1,12 +1,12 @@
 /**
- * jardopi-drift — drift nudges: ask-vs-assume classifier + detour counter.
+ * sypi-drift — drift nudges: ask-vs-assume classifier + detour counter.
  * Two hook-only mechanisms encoding the ask-never-assume rule without becoming a
  * token-burning nag: a gated, blocking cheapQuery classifier (opt-in, off by
  * default) and a zero-LLM detour counter (on by default). Both are rate-limited
  * and night-suppressed; the classifier additionally requires an interactive UI
  * (an overnight/subagent run has no one to answer).
  */
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
 import { type AskClassifier, candidateOp, defaultClassifier } from "./classify.ts";
 import { type DriftConfig, readDriftConfig } from "./config.ts";
 import { classifyTool, DetourCounter, detourNudge } from "./detour.ts";

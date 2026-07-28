@@ -1,6 +1,6 @@
 /**
  * Segments recovery mode. On compaction (when enabled) the pre-compaction
- * transcript is chunked into per-segment markdown files under global jardopi
+ * transcript is chunked into per-segment markdown files under global sypi
  * state; the summary then carries their paths as pointers, so the model
  * re-reads a segment on demand with its ordinary file-read tool.
  */
@@ -21,7 +21,7 @@ export interface SegmentWriteResult {
   pointerText: string;
 }
 
-/** Global segments dir for a session, under jardopi state, never the user's repo. */
+/** Global segments dir for a session, under sypi state, never the user's repo. */
 export function segmentsDir(sessionId: string): string {
   const safe = sessionId.replace(/[^a-zA-Z0-9._-]/g, "_");
   const segment = safe === "" ? "session" : safe;

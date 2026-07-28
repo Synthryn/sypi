@@ -1,5 +1,5 @@
 /**
- * jardopi-netpeek tests — the whole flow against an in-memory fake CDP
+ * sypi-netpeek tests — the whole flow against an in-memory fake CDP
  * transport and a sample HAR, with no live browser. Covers: CDP request/event
  * correlation, attach→list→get→curl through the extension, HAR import, browser
  * detection, and (the security boundary) that cookies/auth headers/tokens are
@@ -137,7 +137,7 @@ function firstText(result: ToolResultLike): string {
 
 // ── CDP client ───────────────────────────────────────────────────────────────
 
-describe("jardopi-netpeek CdpClient", () => {
+describe("sypi-netpeek CdpClient", () => {
   it("enables the Network domain, dispatches events, and fetches a body", async () => {
     const fake = makeFakeCdp();
     const client = new CdpClient(fake.transport, { timeoutMs: 1000 });
@@ -179,7 +179,7 @@ describe("jardopi-netpeek CdpClient", () => {
 
 // ── capture buffer + formatters ──────────────────────────────────────────────
 
-describe("jardopi-netpeek NetworkBuffer", () => {
+describe("sypi-netpeek NetworkBuffer", () => {
   it("folds request/response/finished events into one entry and lists it compactly", () => {
     const buffer = new NetworkBuffer();
     buffer.handle("c1", {
@@ -248,7 +248,7 @@ describe("jardopi-netpeek NetworkBuffer", () => {
 
 // ── redaction (the security boundary) ────────────────────────────────────────
 
-describe("jardopi-netpeek redaction", () => {
+describe("sypi-netpeek redaction", () => {
   it("strips cookies, auth headers, and token query params by name", () => {
     const entry: NetworkEntry = {
       id: "n1",
@@ -319,7 +319,7 @@ describe("jardopi-netpeek redaction", () => {
 
 // ── HAR parsing ──────────────────────────────────────────────────────────────
 
-describe("jardopi-netpeek HAR import", () => {
+describe("sypi-netpeek HAR import", () => {
   it("parses a DevTools HAR export into entries", () => {
     const buffer = new NetworkBuffer();
     const { entries, error } = parseHar(SAMPLE_HAR, () => buffer.nextId());
@@ -342,7 +342,7 @@ describe("jardopi-netpeek HAR import", () => {
 
 // ── browser detection ────────────────────────────────────────────────────────
 
-describe("jardopi-netpeek browser detection", () => {
+describe("sypi-netpeek browser detection", () => {
   it("detects a macOS .app bundle and builds an `open -a` launch hint", () => {
     const deps: DetectDeps = {
       platform: "darwin",
@@ -394,7 +394,7 @@ function baseDeps(fake: FakeCdp, overrides?: Partial<NetpeekDeps>): NetpeekDeps 
   };
 }
 
-describe("jardopi-netpeek extension", () => {
+describe("sypi-netpeek extension", () => {
   it("attach → list → get → curl, with every credential redacted", async () => {
     const h: Harness = createHarness();
     const fake = makeFakeCdp();

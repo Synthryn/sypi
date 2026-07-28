@@ -1,5 +1,5 @@
 /**
- * jardopi-netpeek/har: parse a Chrome DevTools "Export HAR" file into the same
+ * sypi-netpeek/har: parse a Chrome DevTools "Export HAR" file into the same
  * `NetworkEntry` shape live capture produces, so `list` / `get` / `curl` work
  * identically on imported traffic. This is the fallback for locked-down work
  * browsers where the `--remote-debugging-port` flag is blocked: the user

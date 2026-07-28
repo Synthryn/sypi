@@ -1,15 +1,15 @@
 /**
- * jardopi-subagents/channel — the parent side of the child↔parent line protocol.
+ * sypi-subagents/channel — the parent side of the child↔parent line protocol.
  *
  * A subagent child runs headless (`--mode json -p`); its stdout is already a
  * stream of JSON-event lines that `usage.ts` and `drilldown.ts` scan. This
  * layers a small typed control protocol on the same stream: a line whose
- * `type` names a jardopi control envelope is a request from the child; any
+ * `type` names a sypi control envelope is a request from the child; any
  * other line falls through untouched. Replies go back via a per-child reply-file
  * dir, NOT stdin: stdin must close for `pi --mode json` to build the prompt.
  *
  * Extensions can't import each other, so the wire format is JSON-by-
- * convention — `jardopi-permissions` defines its own matching perm shapes;
+ * convention — `sypi-permissions` defines its own matching perm shapes;
  * keep the `type` constants below byte-identical to that extension's.
  * Everything parsed off the wire is Typebox-gated, never trusted raw.
  */
@@ -31,12 +31,12 @@ export interface PermQuery {
 export type ChildMessageKind = "progress" | "question" | "confirm";
 
 // Wire `type` discriminants (child→parent up, parent→child down). Shared by
-// convention with jardopi-permissions — do not rename without updating both.
-export const PERM_REQUEST = "jardopi.perm.request";
-export const PERM_REPLY = "jardopi.perm.reply";
-export const CHILD_MESSAGE = "jardopi.msg";
-export const CHILD_MESSAGE_REPLY = "jardopi.msg.reply";
-export const PARENT_NOTE = "jardopi.note";
+// convention with sypi-permissions — do not rename without updating both.
+export const PERM_REQUEST = "sypi.perm.request";
+export const PERM_REPLY = "sypi.perm.reply";
+export const CHILD_MESSAGE = "sypi.msg";
+export const CHILD_MESSAGE_REPLY = "sypi.msg.reply";
+export const PARENT_NOTE = "sypi.note";
 
 /** Filename prefix for an unsolicited parent→child note in the reply dir —
  *  namespaced apart from ask-reply files (`ask-N.json`) so the two flows share
@@ -118,7 +118,7 @@ const ParentNoteSchema = Type.Object({
 });
 
 /** Parse one child stdout line into a control envelope, or `undefined` when
- *  not a jardopi control line. Never throws. */
+ *  not a sypi control line. Never throws. */
 export function parseChildControl(line: string): ChildControl | undefined {
   const trimmed = line.trim();
   if (trimmed === "") return undefined;

@@ -27,7 +27,7 @@ import {
   type SimpleStreamOptions,
   type StopReason,
   type ToolCall,
-} from "@earendil-works/pi-ai/compat";
+} from "@synthryn/sypi-ai/compat";
 import { dumpPrompt, publishIdentityObservation } from "../../core/index.ts";
 import { getUserAgent, isClaudeOAuthAccessToken } from "./auth.ts";
 import type { AttributionSample } from "./cache-attribution.ts";
@@ -55,7 +55,7 @@ const API_KEY_BETAS = ["interleaved-thinking-2025-05-14"] as const;
 /** Headers OAuth callers must never override with their own auth. */
 const OAUTH_BLOCKED_HEADERS = new Set(["x-api-key", "authorization"]);
 /** Identity strings that must never reach Anthropic (L6). */
-const IDENTITY_LEAKS = ["jardopi", "pi-coding-agent"] as const;
+const IDENTITY_LEAKS = ["sypi", "pi-coding-agent"] as const;
 
 function leaksIdentity(name: string, value: string | null): boolean {
   const lowerName = name.toLowerCase();
@@ -65,7 +65,7 @@ function leaksIdentity(name: string, value: string | null): boolean {
 
 /**
  * Build the outgoing default headers. OAuth requests present the exact Claude
- * Code identity; upstream auth overrides and jardopi/Pi identity leaks are
+ * Code identity; upstream auth overrides and sypi/Pi identity leaks are
  * dropped, and a null upstream value suppresses the matching default.
  */
 export function makeDefaultHeaders(

@@ -1,5 +1,5 @@
 /**
- * jardopi-verify/receipt: assemble a compact verification receipt from the
+ * sypi-verify/receipt: assemble a compact verification receipt from the
  * ledger. Proof, not prose: the exact commands that ran with their exit codes,
  * and the files that changed. No LLM, no narration; the receipt is the same
  * whether the model told the truth or not.

@@ -1,5 +1,5 @@
 /**
- * jardopi-debug/client — a minimal DAP client over an injectable transport.
+ * sypi-debug/client — a minimal DAP client over an injectable transport.
  *
  * Answers the adapter's reverse requests (`runInTerminal`, `startDebugging`)
  * minimally so it never stalls. The transport is injected (real = a spawned

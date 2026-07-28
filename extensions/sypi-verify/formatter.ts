@@ -1,7 +1,7 @@
 /**
- * Suggest a formatter pass in the receipt, but only when jardopi-survey
+ * Suggest a formatter pass in the receipt, but only when sypi-survey
  * detected one for the touched repo and it has not already run this session.
- * jardopi-survey's artifact is read as a documented `~/.pi` file contract
+ * sypi-survey's artifact is read as a documented `~/.pi` file contract
  * through an injectable provider. Every failure mode (not installed, no
  * survey yet, malformed JSON, no match) reads as "say nothing".
  */
@@ -16,7 +16,7 @@ export interface SurveyRepo {
 }
 
 /**
- * Reads jardopi-survey's artifact for `cwd` and returns the repos it named,
+ * Reads sypi-survey's artifact for `cwd` and returns the repos it named,
  * or `undefined` when no survey data is usable (missing, unreadable, or
  * malformed) — the sole "no data" signal a caller needs.
  */
@@ -36,12 +36,12 @@ const SURVEY_TOOLCHAIN_SCHEMA = Type.Object({
   ),
 });
 
-/** jardopi-survey's artifact path: `~/.pi/agent/jardopi/survey/<slug>/survey.json`. */
+/** sypi-survey's artifact path: `~/.pi/agent/sypi/survey/<slug>/survey.json`. */
 function surveyPath(cwd: string): string {
   return join(projectDir("survey", cwd), "survey.json");
 }
 
-/** Default provider: read jardopi-survey's artifact, fail quiet on any problem. */
+/** Default provider: read sypi-survey's artifact, fail quiet on any problem. */
 export const readSurveyToolchain: SurveyToolchainProvider = (cwd) => {
   const data = readJsonState(surveyPath(cwd), SURVEY_TOOLCHAIN_SCHEMA, undefined);
   if (data === undefined) return undefined;

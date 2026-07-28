@@ -1,5 +1,5 @@
 /**
- * jardopi-core/secrets — secret detection (file-based + value-based) and
+ * sypi-core/secrets — secret detection (file-based + value-based) and
  * deterministic shape-preserving masking. `maskValue` hash-seeds a fake so
  * the same secret always masks the same; the fake→real map stays with the caller.
  */

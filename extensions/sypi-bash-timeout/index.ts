@@ -1,12 +1,12 @@
 /**
- * jardopi-bash-timeout: default + max bash timeout policy on `tool_call`.
+ * sypi-bash-timeout: default + max bash timeout policy on `tool_call`.
  *
  * When the cap fires Pi's bash tool SIGKILLs and returns a bare "Command timed
  * out", which reads like a dead end. `timeoutHint` (on `tool_result`) appends a
  * nudge so the model re-runs with a longer timeout instead of retrying the same
  * doomed command.
  */
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
 import { activeProfile, readProfile } from "../../core/index.ts";
 
 /** Applied when a bash call specifies no timeout (code-default fallback). */

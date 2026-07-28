@@ -1,5 +1,5 @@
 /**
- * jardopi-sandbox/analyze — the shadow-mode observer: a bounded, deterministic
+ * sypi-sandbox/analyze — the shadow-mode observer: a bounded, deterministic
  * static scan of a bash command for writes landing outside the sandbox
  * boundary (cwd + temp + trusted folders). Report-only, never blocks — a false
  * positive costs one advisory line. A HEURISTIC, not a shell parser: the SOUND

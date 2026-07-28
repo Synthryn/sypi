@@ -1,5 +1,5 @@
 /**
- * jardopi-notify/ntfy: the optional phone-push path, a single plain HTTPS POST
+ * sypi-notify/ntfy: the optional phone-push path, a single plain HTTPS POST
  * to `<server>/<topic>` (https://ntfy.sh), title/priority as headers. Off by
  * default. Dependency-free (global `fetch`, injected for tests), timeout-bounded,
  * fail-quiet: any refusal or network error returns `false`, never surfaces into

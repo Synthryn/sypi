@@ -1,5 +1,5 @@
 /**
- * jardopi-mysql/tunnel — the SSH tunnelling path db.ts was designed for.
+ * sypi-mysql/tunnel — the SSH tunnelling path db.ts was designed for.
  *
  * A connection whose config carries `ssh:` metadata (imported from MySQL
  * Workbench "TCP/IP over SSH" entries) cannot be reached directly; its DB host

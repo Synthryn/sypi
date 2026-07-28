@@ -1,10 +1,10 @@
 /**
- * jardopi-core/tui/board — the first-class Convention-A board. Mounts a
+ * sypi-core/tui/board — the first-class Convention-A board. Mounts a
  * component and owns the chrome plus the open/close event registry a
- * consumer (jardopi-statusline) reads without importing any board.
+ * consumer (sypi-statusline) reads without importing any board.
  */
-import type { ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
-import { getSelectListTheme } from "@earendil-works/pi-coding-agent";
+import type { ExtensionContext, Theme } from "@synthryn/sypi-coding-agent";
+import { getSelectListTheme } from "@synthryn/sypi-coding-agent";
 import type {
   Component,
   OverlayOptions,
@@ -12,8 +12,8 @@ import type {
   SelectListLayoutOptions,
   SelectListTheme,
   SizeValue,
-} from "@earendil-works/pi-tui";
-import { SelectList } from "@earendil-works/pi-tui";
+} from "@synthryn/sypi-tui";
+import { SelectList } from "@synthryn/sypi-tui";
 import type { Fg } from "../card.ts";
 import { card } from "./card.ts";
 import type { LineBuilder } from "./layout.ts";
@@ -100,7 +100,7 @@ export interface BoardOptions {
  * open-board signal — open on wrap, closed on the host's dispose.
  */
 export function boardWithSeparator(inner: Component, options: BoardOptions = {}): Board {
-  const token = Symbol("jardopi-board");
+  const token = Symbol("sypi-board");
   markOpen(token);
   const anchored = (options.height ?? "anchored") === "anchored";
   const legend = options.legend;

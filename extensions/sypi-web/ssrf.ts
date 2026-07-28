@@ -1,5 +1,5 @@
 /**
- * jardopi-web/ssrf: mandatory SSRF guards for every outbound request.
+ * sypi-web/ssrf: mandatory SSRF guards for every outbound request.
  *
  * Deny non-http(s) schemes; block loopback, RFC-1918 private, link-local
  * (incl. the 169.254.169.254 cloud-metadata endpoint), unique-local and

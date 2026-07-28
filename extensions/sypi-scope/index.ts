@@ -1,5 +1,5 @@
 /**
- * jardopi-scope — scope & blast-radius guard: three deterministic, zero-LLM
+ * sypi-scope — scope & blast-radius guard: three deterministic, zero-LLM
  * checks on ONE `tool_call` seam.
  *
  *   1. Read-before-edit (hard block): an Edit/Write/patch to an existing file
@@ -17,13 +17,13 @@
  */
 import { existsSync } from "node:fs";
 import { isAbsolute, join, relative } from "node:path";
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
 import { type AllowedScope, inScope, readAllowedPaths } from "./allowed.ts";
 import { blastFingerprint, computeBlast, overBudget, renderBlast, touchedPaths } from "./blast.ts";
 import { type ScopeConfig, readScopeConfig } from "./config.ts";
 import { isNight, RateLimiter } from "./nag.ts";
 
-const SCOPE_FLAG_TYPE = "jardopi.scope.flag";
+const SCOPE_FLAG_TYPE = "sypi.scope.flag";
 
 /** Injection seams so the guard is driven deterministically in tests. */
 export interface ScopeDeps {

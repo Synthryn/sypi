@@ -1,5 +1,5 @@
 /**
- * jardopi-subagents/question — the CHILD side of ambiguity escalation
+ * sypi-subagents/question — the CHILD side of ambiguity escalation
  * (ask-never-assume): a subagent routes a clarifying question up to its
  * parent instead of guessing. Up (child→parent) is a question line on the
  * child's stdout; down (parent→child) is the answer dropped as a
@@ -199,8 +199,8 @@ export function createQuestionChannel(deps: QuestionChannelDeps): QuestionChanne
 export function autoQuestionChannel(
   env: NodeJS.ProcessEnv = process.env,
 ): QuestionChannel | undefined {
-  if (env["JARDOPI_SUBAGENT_CHANNEL"] !== "1") return undefined;
-  const replyDir = env["JARDOPI_SUBAGENT_REPLY_DIR"];
+  if (env["SYPI_SUBAGENT_CHANNEL"] !== "1") return undefined;
+  const replyDir = env["SYPI_SUBAGENT_REPLY_DIR"];
   if (replyDir === undefined || replyDir === "") return undefined;
   return createQuestionChannel({
     replyDir,

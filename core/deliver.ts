@@ -1,5 +1,5 @@
 /**
- * jardopi-core/deliver — fail-closed wrapper over `pi.sendUserMessage`.
+ * sypi-core/deliver — fail-closed wrapper over `pi.sendUserMessage`.
  * While streaming, the host queues silently on drop; this confirm-polls
  * `ctx.hasPendingMessages()` so a non-accept is observed instead of lost.
  */

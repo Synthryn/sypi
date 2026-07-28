@@ -1,5 +1,5 @@
 /**
- * jardopi-core/session-usage — session token + cost accounting (L1 shared).
+ * sypi-core/session-usage — session token + cost accounting (L1 shared).
  * Pure folds over `ctx.sessionManager.getEntries()`; `sessionCost` takes an
  * injected `isOAuth` predicate so core stays free of any `ctx.modelRegistry` call.
  */
@@ -112,11 +112,11 @@ interface SessionWalk {
   activeAgent: string | undefined;
   fuckit: boolean;
   ultracode: boolean;
-  /** Latest `jardopi.subagents.usage` heartbeat data (tok/s derived per-read from `now`). */
+  /** Latest `sypi.subagents.usage` heartbeat data (tok/s derived per-read from `now`). */
   subagentUsage: Record<string, unknown> | undefined;
 }
 
-/** Active goal text from the latest `jardopi.goal` record. */
+/** Active goal text from the latest `sypi.goal` record. */
 function deriveGoal(data: Record<string, unknown> | undefined): string | undefined {
   if (data === undefined) return undefined;
   const goal = data["goal"];
@@ -126,7 +126,7 @@ function deriveGoal(data: Record<string, unknown> | undefined): string | undefin
   return undefined;
 }
 
-/** Acting agent name from the latest `jardopi.subagents.active` record. */
+/** Acting agent name from the latest `sypi.subagents.active` record. */
 function deriveAgent(data: Record<string, unknown> | undefined): string | undefined {
   const name = data?.["name"];
   return typeof name === "string" && name !== "" ? name : undefined;
@@ -197,19 +197,19 @@ function walkSession(
         ? (rawData as Record<string, unknown>)
         : undefined;
     switch (rec["customType"]) {
-      case "jardopi.goal":
+      case "sypi.goal":
         goalData = data;
         break;
-      case "jardopi.subagents.active":
+      case "sypi.subagents.active":
         activeData = data;
         break;
-      case "jardopi.subagents.usage":
+      case "sypi.subagents.usage":
         usageData = data;
         break;
-      case "jardopi.fuckit":
+      case "sypi.fuckit":
         fuckitData = data;
         break;
-      case "jardopi.ultracode":
+      case "sypi.ultracode":
         ultraData = data;
         break;
       default:

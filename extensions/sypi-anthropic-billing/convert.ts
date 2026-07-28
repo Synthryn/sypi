@@ -20,7 +20,7 @@ import type {
   TextContent,
   Tool,
   ToolResultMessage,
-} from "@earendil-works/pi-ai/compat";
+} from "@synthryn/sypi-ai/compat";
 import { sanitizeSurrogates } from "./prompt.ts";
 
 /** Claude Code's canonical tool names — presented verbatim on OAuth (L6). */

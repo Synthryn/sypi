@@ -1,5 +1,5 @@
 /**
- * jardopi-queue/store — profile-backed queue settings.
+ * sypi-queue/store — profile-backed queue settings.
  *
  * The queue intercepts interactive input, so it is opt-in and default-off.
  * Profile keys are read per-key, so one mistyped value does not invalidate

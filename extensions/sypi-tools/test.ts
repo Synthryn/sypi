@@ -373,13 +373,13 @@ describe("summarize", () => {
       "0 matches · 0 files",
     ));
   it("grep → counts recovered from the condenser summary line (content contract)", () => {
-    // The shape jardopi-toolresult's searchCondense emits.
+    // The shape sypi-toolresult's searchCondense emits.
     const condensed = [
       "34 matches across 3 files:",
       "src/a.ts — 20 matches",
       "src/b.ts — 13 matches",
       "lib/c.ts — 1 match",
-      "[jardopi: 34 grep matches summarized to per-file counts - kept 4 of 34 lines, " +
+      "[sypi: 34 grep matches summarized to per-file counts - kept 4 of 34 lines, " +
         "118 B of 1.1 kB - re-run with a narrower range or filter to see the rest]",
     ].join("\n");
     expect(untag(summarize("grep", condensed, undefined, false, fg))).toBe("34 matches · 3 files");

@@ -1,5 +1,5 @@
 /**
- * jardopi-inclean/clean — pure input-cleaning transforms. `stripAnsi` and
+ * sypi-inclean/clean — pure input-cleaning transforms. `stripAnsi` and
  * `compressFiller` are pure string rules (no clock, randomness, or model call),
  * so the same input always maps to the same output — which is what keeps the
  * `input`-event rewrite cache-safe (a stable prefix on every replay).

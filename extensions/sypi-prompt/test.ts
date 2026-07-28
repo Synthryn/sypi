@@ -5,7 +5,7 @@ import { writeProfile } from "../../core/index.ts";
 import { createHarness, type Harness } from "../../test/harness.ts";
 import extension, { buildSystemPrompt, collectRulesFiles, presetFor } from "./index.ts";
 
-describe("jardopi-prompt", () => {
+describe("sypi-prompt", () => {
   let h: Harness;
 
   beforeEach(async () => {
@@ -21,7 +21,7 @@ describe("jardopi-prompt", () => {
       systemPrompt: "PI BASE",
     })) as Array<{ systemPrompt: string }>;
     expect(result?.systemPrompt).toContain("PI BASE");
-    expect(result?.systemPrompt).toContain("jardopi:");
+    expect(result?.systemPrompt).toContain("sypi:");
     expect(result?.systemPrompt).toContain("caveman ultra");
     expect(result?.systemPrompt).toContain("Scope — YAGNI");
     expect(result?.systemPrompt).toContain("Take more autonomy");
@@ -35,7 +35,7 @@ describe("jardopi-prompt", () => {
       systemPrompt: "PI BASE",
     })) as Array<{ systemPrompt: string }>;
     const prompt = result?.systemPrompt ?? "";
-    expect(prompt).toContain("jardopi guidelines:");
+    expect(prompt).toContain("sypi guidelines:");
     expect(prompt).toContain(
       "surveying multiple dirs/repos: one batched command per sweep, never serial per-dir ls/cat",
     );
@@ -46,8 +46,8 @@ describe("jardopi-prompt", () => {
       "cosmetic-only issues (blank lines, spacing): fix once or leave, never loop",
     );
     // exactly one Guidelines heading, exactly three bullets under it — no duplicates.
-    expect(prompt.split("jardopi guidelines:").length - 1).toBe(1);
-    const guidelinesBlock = prompt.slice(prompt.indexOf("jardopi guidelines:"));
+    expect(prompt.split("sypi guidelines:").length - 1).toBe(1);
+    const guidelinesBlock = prompt.slice(prompt.indexOf("sypi guidelines:"));
     expect(guidelinesBlock.split("\n- ").length - 1).toBe(3);
   });
 
@@ -59,7 +59,7 @@ describe("jardopi-prompt", () => {
       prompt: "hi",
       systemPrompt: "PI BASE",
     })) as Array<{ systemPrompt: string }>;
-    expect(off?.systemPrompt).not.toContain("jardopi guidelines:");
+    expect(off?.systemPrompt).not.toContain("sypi guidelines:");
 
     writeProfile({ name: "personal" });
     const [on] = (await h.emit("before_agent_start", {
@@ -67,7 +67,7 @@ describe("jardopi-prompt", () => {
       prompt: "hi",
       systemPrompt: "PI BASE",
     })) as Array<{ systemPrompt: string }>;
-    expect(on?.systemPrompt).toContain("jardopi guidelines:");
+    expect(on?.systemPrompt).toContain("sypi guidelines:");
   });
 
   it("swaps the model-family rule with the active model, never naming the family", () => {
@@ -79,7 +79,7 @@ describe("jardopi-prompt", () => {
     const deepseek = buildSystemPrompt("BASE", "deepseek-chat");
     expect(deepseek).toContain("terser still");
     expect(deepseek).not.toContain("Take more autonomy");
-    // The rule rides in as one more `jardopi:` bullet — it is derived from the
+    // The rule rides in as one more `sypi:` bullet — it is derived from the
     // model id, so it never advertises a family name or a selectable "preset".
     for (const name of ["Preset", "Claude", "DeepSeek", "GPT", "Kimi"]) {
       expect(deepseek, name).not.toContain(name);

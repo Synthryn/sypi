@@ -1,5 +1,5 @@
 /**
- * jardopi-core/tui/card — the titled/bordered card surface every tool result
+ * sypi-core/tui/card — the titled/bordered card surface every tool result
  * renders inside. `frameCard` is the pure pre-coloured builder; `card` is the
  * structured `StyledText` component. Both floor so a border can never wrap.
  */

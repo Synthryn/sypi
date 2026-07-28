@@ -1,9 +1,9 @@
 /**
- * jardopi-core/tui/component — the width-safe component boundary.
+ * sypi-core/tui/component — the width-safe component boundary.
  * `tuiComponent` is the one mount point for custom TUI surfaces: it clamps
  * every emitted line and memoizes the render per (width, state-hash) pair.
  */
-import type { Component } from "@earendil-works/pi-tui";
+import type { Component } from "@synthryn/sypi-tui";
 import { clampLines } from "../width.ts";
 import type { LineBuilder } from "./layout.ts";
 

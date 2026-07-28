@@ -1,5 +1,5 @@
 /**
- * jardopi-slop/rules — the Typebox `Rule` schema and the layered rule loader.
+ * sypi-slop/rules — the Typebox `Rule` schema and the layered rule loader.
  *
  * A rule is seeded, hand-editable JSON (`rules/*.json`), not a frozen `const`,
  * discriminated on `engine`: `regex` (byte-faithful, regex required),
@@ -70,19 +70,19 @@ export interface LoadedRules {
 }
 
 /** Bundled seed dir — `<ext>/rules/`, resolved relative to this file so it
- * points at the shipped rules whether jardopi runs from the repo or is
+ * points at the shipped rules whether sypi runs from the repo or is
  * installed as a Pi package. */
 export function bundledRulesDir(): string {
   return join(dirname(fileURLToPath(import.meta.url)), "rules");
 }
 
-/** User-global rule dir — `~/.pi/agent/jardopi/slop/` (seeded on first run). */
+/** User-global rule dir — `~/.pi/agent/sypi/slop/` (seeded on first run). */
 export function userRulesDir(): string {
   return stateDir("slop");
 }
 
-/** Project override rule dir — `<cwd>/.pi/jardopi/slop/`, or undefined when the
- * user has not created the `.pi/jardopi` override (the one honored in-repo path). */
+/** Project override rule dir — `<cwd>/.pi/sypi/slop/`, or undefined when the
+ * user has not created the `.pi/sypi` override (the one honored in-repo path). */
 export function projectRulesDir(cwd: string): string | undefined {
   const override = projectOverrideDir(cwd);
   return override === undefined ? undefined : join(override, "slop");

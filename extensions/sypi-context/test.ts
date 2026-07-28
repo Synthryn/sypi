@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { initTheme } from "@earendil-works/pi-coding-agent";
-import type { SelectListTheme } from "@earendil-works/pi-tui";
+import type { ExtensionContext } from "@synthryn/sypi-coding-agent";
+import { initTheme } from "@synthryn/sypi-coding-agent";
+import type { SelectListTheme } from "@synthryn/sypi-tui";
 import { createHarness } from "../../test/harness.ts";
 import contextExtension, {
   BOARD_HINT,
@@ -55,7 +55,7 @@ function completion(data: Record<string, unknown>): {
   customType: string;
   data: Record<string, unknown>;
 } {
-  return { type: "custom", customType: "jardopi.subagents.complete", data };
+  return { type: "custom", customType: "sypi.subagents.complete", data };
 }
 
 // ── a fake system prompt built with Pi's exact structural markers ────────────
@@ -118,14 +118,14 @@ const TOOL_SLICES: ToolSlice[] = [
     parametersJson: "{}",
     snippet: SNIPPET,
     guidelines: [GUIDELINE],
-    source: "npm:jardopi",
+    source: "npm:sypi",
   },
   {
     name: "filesystem__read_file",
     description: "MCP read",
     parametersJson: "{}",
     guidelines: [],
-    source: "npm:jardopi-mcp",
+    source: "npm:sypi-mcp",
   },
 ];
 
@@ -153,11 +153,11 @@ const FAKE_MESSAGES: unknown[] = [
     content: [{ type: "text", text: "ls output" }],
     timestamp: 4,
   },
-  { role: "custom", customType: "jardopi.note", content: "note text", timestamp: 5 },
+  { role: "custom", customType: "sypi.note", content: "note text", timestamp: 5 },
   { role: "compactionSummary", summary: "old stuff summarised", timestamp: 6 },
 ];
 
-describe("jardopi-context measure (system-prompt carving)", () => {
+describe("sypi-context measure (system-prompt carving)", () => {
   const items = carvePrompt(fakePrompt(), PROMPT_SLICE, TOOL_SLICES);
   const byId = new Map(items.map((item) => [item.id, item]));
 
@@ -184,11 +184,11 @@ describe("jardopi-context measure (system-prompt carving)", () => {
   it("attributes per-tool items with builtin aggregation and honest chars/4 sizes", () => {
     const builtin = byId.get("tool:builtin");
     expect(builtin?.children?.map((c) => c.label)).toEqual(["read"]);
-    const custom = byId.get("tool:npm:jardopi:context_report");
+    const custom = byId.get("tool:npm:sypi:context_report");
     expect(custom?.text).toContain(SNIPPET);
     expect(custom?.text).toContain(GUIDELINE);
     expect(custom?.text).toContain("Inspect tokens");
-    expect(byId.get("tool:npm:jardopi-mcp:filesystem__read_file")).toBeDefined();
+    expect(byId.get("tool:npm:sypi-mcp:filesystem__read_file")).toBeDefined();
     // honesty: every item's tokens are exactly ceil(chars/4) of its own text
     const append = byId.get("append-prompt");
     expect(append?.tokens).toBe(Math.ceil(APPEND.length / 4));
@@ -198,7 +198,7 @@ describe("jardopi-context measure (system-prompt carving)", () => {
   });
 });
 
-describe("jardopi-context usage classification (no rescale)", () => {
+describe("sypi-context usage classification (no rescale)", () => {
   const items = carvePrompt(fakePrompt(), PROMPT_SLICE, TOOL_SLICES);
   const snapshot = classifyUsage({
     items,
@@ -248,7 +248,7 @@ describe("jardopi-context usage classification (no rescale)", () => {
   });
 });
 
-describe("jardopi-context map + header", () => {
+describe("sypi-context map + header", () => {
   const halfFull: UsageSnapshot = {
     categories: [{ id: "user-messages", label: "user messages", tokens: 50_000 }],
     estimatedTokens: 50_000,
@@ -277,7 +277,7 @@ describe("jardopi-context map + header", () => {
   });
 });
 
-describe("jardopi-context composition view (map/legend/preview)", () => {
+describe("sypi-context composition view (map/legend/preview)", () => {
   function freshView(done: () => void): ReturnType<typeof createUsageView> {
     const items = carvePrompt(fakePrompt(), PROMPT_SLICE, TOOL_SLICES);
     const snapshot = classifyUsage({
@@ -321,7 +321,7 @@ describe("jardopi-context composition view (map/legend/preview)", () => {
   });
 });
 
-describe("jardopi-context spend (view b)", () => {
+describe("sypi-context spend (view b)", () => {
   it("folds per-turn at user boundaries, ranks by cost, OAuth turns are $0", () => {
     const entries = [
       user("first"),
@@ -375,7 +375,7 @@ describe("jardopi-context spend (view b)", () => {
         cacheWrite: 0,
         durationMs: 1000,
       }),
-      { type: "custom", customType: "jardopi.other", data: {} },
+      { type: "custom", customType: "sypi.other", data: {} },
     ];
     // cost = $1 for gpt vs $0.10 for claude, so gpt ranks first
     const rows = subagentSpends(entries, (model) => (model === "openai/gpt" ? 1 : 0.1));
@@ -395,7 +395,7 @@ describe("jardopi-context spend (view b)", () => {
   });
 });
 
-describe("jardopi-context buildReport", () => {
+describe("sypi-context buildReport", () => {
   function deps(overrides: Partial<ContextDeps>): ContextDeps {
     return {
       cwd: CWD,
@@ -453,7 +453,7 @@ describe("jardopi-context buildReport", () => {
   });
 });
 
-describe("jardopi-context board (Convention A)", () => {
+describe("sypi-context board (Convention A)", () => {
   const report = buildReport({
     cwd: CWD,
     getContextUsage: () => ({ tokens: 5000, contextWindow: 50_000, percent: 10 }),
@@ -519,7 +519,7 @@ describe("jardopi-context board (Convention A)", () => {
   });
 });
 
-describe("jardopi-context extension wiring", () => {
+describe("sypi-context extension wiring", () => {
   function fixtureDeps(): ContextDeps {
     return {
       cwd: CWD,
@@ -686,7 +686,7 @@ describe("jardopi-context extension wiring", () => {
   });
 });
 
-describe("jardopi-context MCP standing-surface audit (view c)", () => {
+describe("sypi-context MCP standing-surface audit (view c)", () => {
   it("groups tools by server and ranks per-server token cost", () => {
     const tools = [
       { name: "read", description: "read a file", parameters: {} },
@@ -710,18 +710,18 @@ describe("jardopi-context MCP standing-surface audit (view c)", () => {
   });
 });
 
-describe("jardopi-context savings leaderboard (view d)", () => {
+describe("sypi-context savings leaderboard (view d)", () => {
   it("folds rtk + compaction + toolresult into one tally, honest about unmeasured", () => {
     const entries = [
-      // jardopi-compaction tool-result truncation marker (`…[N chars truncated]…`)
+      // sypi-compaction tool-result truncation marker (`…[N chars truncated]…`)
       { type: "message", message: { role: "tool", content: "head…[4000 chars truncated]…tail" } },
-      // jardopi-toolresult truncation note, whose stats clause states both sizes
+      // sypi-toolresult truncation note, whose stats clause states both sizes
       {
         type: "message",
         message: {
           role: "tool",
           content:
-            "grep summary\n[jardopi: 820 lines elided - kept 60 of 880 lines, " +
+            "grep summary\n[sypi: 820 lines elided - kept 60 of 880 lines, " +
             "1.0 kB of 9.0 kB - full output: /tmp/abcdef012345.txt - grep it or " +
             "read a line range from that file]",
         },
@@ -760,7 +760,7 @@ describe("jardopi-context savings leaderboard (view d)", () => {
   });
 });
 
-describe("jardopi-context metered-spend sub-ledger (view e)", () => {
+describe("sypi-context metered-spend sub-ledger (view e)", () => {
   it("surfaces non-zero $ on paid turns and drops subscription turns", () => {
     const entries = [
       user("a"),

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
-import type { ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
-import type { Component, SelectListTheme } from "@earendil-works/pi-tui";
+import type { ExtensionContext, Theme } from "@synthryn/sypi-coding-agent";
+import type { Component, SelectListTheme } from "@synthryn/sypi-tui";
 import { resetOpenBoards } from "../../core/tui/board.ts";
 import { type FormStep, runForm } from "../../core/tui/form.ts";
 

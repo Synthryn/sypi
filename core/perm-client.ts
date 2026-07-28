@@ -1,6 +1,6 @@
 /**
- * jardopi-core/perm-client — pure permission-ruleset client. Rules are JSONL
- * per `jardopi/permissions/<ruleset>.jsonl`; first match wins, no match →
+ * sypi-core/perm-client — pure permission-ruleset client. Rules are JSONL
+ * per `sypi/permissions/<ruleset>.jsonl`; first match wins, no match →
  * "ask", headless downgrades "ask" to "deny" (safe default).
  */
 import { readdirSync, writeFileSync } from "node:fs";
@@ -82,7 +82,7 @@ function commandMatches(glob: string, command: string): boolean {
 
 /**
  * Public command-glob matcher (prefix-tolerant, `*` crosses spaces and `/`).
- * Used by jardopi-permissions' semantic guard for custom per-profile patterns.
+ * Used by sypi-permissions' semantic guard for custom per-profile patterns.
  */
 export function commandGlobMatches(glob: string, command: string): boolean {
   return commandMatches(glob, command);

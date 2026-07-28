@@ -1,4 +1,4 @@
-import { visibleWidth } from "@earendil-works/pi-tui";
+import { visibleWidth } from "@synthryn/sypi-tui";
 import { rowBudget } from "./board.ts";
 import type { LineBuilder } from "./layout.ts";
 

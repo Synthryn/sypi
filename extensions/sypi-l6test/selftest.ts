@@ -1,5 +1,5 @@
 /**
- * jardopi-l6test/selftest — arm on a Pi version change, then observe the live
+ * sypi-l6test/selftest — arm on a Pi version change, then observe the live
  * outgoing identity and fail loud if L6 shaping broke.
  *
  * On `session_start` we read the running Pi version (`pi --version`) AND
@@ -9,7 +9,7 @@
  * session — the fingerprint arms INDEPENDENTLY of version, so an upgrade
  * that leaves `pi` off PATH (`pi --version` reads "unknown") still fires the
  * check, since a Pi upgrade moves the capability surface too. We re-probe
- * rather than read jardopi-versiondrift's cache: that cache re-baselines
+ * rather than read sypi-versiondrift's cache: that cache re-baselines
  * every `session_start`, so an unlucky load order would race our read; our
  * own probe is order-independent. The fingerprint is capability-only (no
  * version), so a bare `unknown`<->real flip never churns it.
@@ -18,7 +18,7 @@
  * `reference.ts` entry: a passive `before_provider_headers` listener sees
  * headers Pi's own pipeline assembled, and a core identity-witness
  * subscription sees the default-header map a provider's own SDK client was
- * handed — the injector layer below Pi's event (jardopi-anthropic-billing).
+ * handed — the injector layer below Pi's event (sypi-anthropic-billing).
  * We never mutate either; this is a detector, not an enforcer. A clean
  * observation records the verified version and the next session goes quiet;
  * a failed one notifies + audits and does NOT advance the marker, so the
@@ -27,7 +27,7 @@
 import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { Type, type Static } from "typebox";
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent";
 import {
   type IdentityObservation,
   onIdentityObservation,
@@ -57,13 +57,13 @@ const L6_STATE_SCHEMA = Type.Object({
 });
 export type L6State = Static<typeof L6_STATE_SCHEMA>;
 
-/** Per-machine cache path: `~/.pi/agent/jardopi/l6test/state.json`. */
+/** Per-machine cache path: `~/.pi/agent/sypi/l6test/state.json`. */
 export function l6StatePath(): string {
   return join(stateDir("l6test"), "state.json");
 }
 
 /** The custom-entry type this extension appends on a failure (audit trail). */
-export const L6_ENTRY_TYPE = "jardopi-l6test";
+export const L6_ENTRY_TYPE = "sypi-l6test";
 
 const VERSION_TIMEOUT_MS = 2_000;
 /** First semver-shaped token in the `pi --version` output. */
@@ -87,8 +87,8 @@ export async function readPiVersion(pi: ExtensionAPI): Promise<string> {
 }
 
 /**
- * The `pi.*` members whose presence shapes jardopi's behaviour, in a stable
- * order — an independent copy of jardopi-versiondrift's probe idea (this
+ * The `pi.*` members whose presence shapes sypi's behaviour, in a stable
+ * order — an independent copy of sypi-versiondrift's probe idea (this
  * extension can't import that one); every entry is a real `ExtensionAPI`
  * member. A member that appears or vanishes across a Pi upgrade moves the
  * fingerprint below, arming the self-test even when `pi --version` reads
@@ -203,7 +203,7 @@ export function installL6SelfTest(pi: ExtensionAPI, options?: L6SelfTestOptions)
 
   // For a "pi-headers"-seam provider this map is the wire truth. For a
   // "witness"-seam provider the injector runs below this event, so only the
-  // universal never-`jardopi` scan applies here; UA shape is judged via the witness subscription instead.
+  // universal never-`sypi` scan applies here; UA shape is judged via the witness subscription instead.
   pi.on("before_provider_headers", (event, ctx): void => {
     if (!armed) return;
     try {

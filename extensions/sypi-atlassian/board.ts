@@ -1,5 +1,5 @@
 /**
- * jardopi-atlassian/board: the `/atlassian` Convention-A board.
+ * sypi-atlassian/board: the `/atlassian` Convention-A board.
  *
  * Bare `/atlassian` mounts one `SelectList`-backed overlay with three rows —
  * auth/login state, granted scopes (drill-in), live tool catalogue (drill-in,
@@ -15,8 +15,8 @@ import type {
   SelectItem,
   SelectListLayoutOptions,
   SelectListTheme,
-} from "@earendil-works/pi-tui";
-import { SelectList } from "@earendil-works/pi-tui";
+} from "@synthryn/sypi-tui";
+import { SelectList } from "@synthryn/sypi-tui";
 import { clampLines } from "../../core/index.ts";
 import { tokenAllowsWrite, type McpToolSchema, type StoredAuth } from "./api.ts";
 

@@ -1,19 +1,19 @@
 /**
- * jardopi-report — on-the-fly bug reports.
+ * sypi-report — on-the-fly bug reports.
  *
  * `/report <text>` files a complaint instantly with session context attached
  * (repo, branch, cwd, model, time). Bare `/report` opens a board over the
  * open reports: Enter views one, `y`/`c` copies ALL open reports to the
  * clipboard as paste-ready markdown and archives them, `n` files a new one,
  * `d` deletes, `a` flips to the archived view. State lives at
- * `jardopi/reports/reports.jsonl`, never in a repo. No tool: the model is
+ * `sypi/reports/reports.jsonl`, never in a repo. No tool: the model is
  * not in this loop; reports flush by pasting them wherever they get triaged.
  */
 import { execFile, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { basename } from "node:path";
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { getSelectListTheme } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent";
+import { getSelectListTheme } from "@synthryn/sypi-coding-agent";
 import { mountBoard } from "../../core/index.ts";
 import { type FormStep, runForm } from "../../core/tui/form.ts";
 import {
@@ -98,7 +98,7 @@ export function formatReports(records: readonly ReportRecord[]): string {
     if (record.model !== undefined) parts.push(record.model);
     return `## ${parts.join(" · ")}\n${record.text}`;
   });
-  return `# jardopi bug reports (${records.length})\n\n${blocks.join("\n\n")}\n`;
+  return `# sypi bug reports (${records.length})\n\n${blocks.join("\n\n")}\n`;
 }
 
 function byNewest(a: ReportRecord, b: ReportRecord): number {

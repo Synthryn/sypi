@@ -1,5 +1,5 @@
 /**
- * jardopi-survey tests — real git repos in temp dirs, driven through the fake
+ * sypi-survey tests — real git repos in temp dirs, driven through the fake
  * `pi`/`ctx` harness. The walk reads `.git` directly, so these assert the
  * actual HEAD/mtime cache mechanism rather than a mock of it. All state lands
  * in the harness's temp `PI_CODING_AGENT_DIR`, never the real `~/.pi`.
@@ -23,8 +23,8 @@ function gitIn(repo: string, args: string[]): string {
 function initRepo(dir: string): void {
   mkdirSync(dir, { recursive: true });
   gitIn(dir, ["init", "-q", "-b", "main"]);
-  gitIn(dir, ["config", "user.email", "test@jardopi"]);
-  gitIn(dir, ["config", "user.name", "jardopi test"]);
+  gitIn(dir, ["config", "user.email", "test@sypi"]);
+  gitIn(dir, ["config", "user.name", "sypi test"]);
   gitIn(dir, ["config", "commit.gpgsign", "false"]);
   gitIn(dir, ["commit", "--allow-empty", "-q", "-m", "root"]);
 }
@@ -39,7 +39,7 @@ function packageJson(name: string, version: string, scripts: Record<string, stri
 
 /** A parent dir holding two sibling checkouts plus a non-repo dir. */
 function makeMultiRepo(): { parent: string; node: string; rust: string } {
-  const parent = mkdtempSync(join(tmpdir(), "jardopi-survey-multi-"));
+  const parent = mkdtempSync(join(tmpdir(), "sypi-survey-multi-"));
   const node = join(parent, "web-app");
   const rust = join(parent, "engine");
   initRepo(node);
@@ -61,7 +61,7 @@ function survey(cwd: string): ReturnType<typeof computeSurvey> {
   return computeSurvey(cwd, stamps, surveyKey(stamps));
 }
 
-describe("jardopi-survey — repo discovery", () => {
+describe("sypi-survey — repo discovery", () => {
   beforeEach(() => {
     resetStateCache();
   });
@@ -99,14 +99,14 @@ describe("jardopi-survey — repo discovery", () => {
   });
 
   it("returns no repos for a directory with neither git nor a manifest", () => {
-    const plain = mkdtempSync(join(tmpdir(), "jardopi-survey-plain-"));
+    const plain = mkdtempSync(join(tmpdir(), "sypi-survey-plain-"));
     mkdirSync(join(plain, "stuff"));
     expect(stampRepos(plain)).toEqual([]);
     expect(ensureSurvey(plain)).toBeUndefined();
   });
 
   it("survives a repo whose package.json is unparseable", () => {
-    const repo = mkdtempSync(join(tmpdir(), "jardopi-survey-broken-"));
+    const repo = mkdtempSync(join(tmpdir(), "sypi-survey-broken-"));
     initRepo(repo);
     write(join(repo, "package.json"), "{ not json");
     const data = survey(repo);
@@ -115,7 +115,7 @@ describe("jardopi-survey — repo discovery", () => {
   });
 });
 
-describe("jardopi-survey — toolchain detection", () => {
+describe("sypi-survey — toolchain detection", () => {
   it("prefers npm scripts and reports them as commands", () => {
     const { parent } = makeMultiRepo();
     const node = survey(parent).repos.find((repo) => repo.rel === "web-app");
@@ -127,7 +127,7 @@ describe("jardopi-survey — toolchain detection", () => {
   });
 
   it("falls back to config files when there are no scripts", () => {
-    const repo = mkdtempSync(join(tmpdir(), "jardopi-survey-config-"));
+    const repo = mkdtempSync(join(tmpdir(), "sypi-survey-config-"));
     initRepo(repo);
     write(join(repo, "package.json"), packageJson("cfg", "1.0.0", {}));
     write(join(repo, "oxfmt.toml"), "");
@@ -151,7 +151,7 @@ describe("jardopi-survey — toolchain detection", () => {
   });
 
   it("states 'none' explicitly when a repo has no toolchain at all", () => {
-    const repo = mkdtempSync(join(tmpdir(), "jardopi-survey-bare-"));
+    const repo = mkdtempSync(join(tmpdir(), "sypi-survey-bare-"));
     initRepo(repo);
     write(join(repo, "package.json"), packageJson("bare", "0.0.1", {}));
     const data = survey(repo);
@@ -161,7 +161,7 @@ describe("jardopi-survey — toolchain detection", () => {
   });
 });
 
-describe("jardopi-survey — skeleton and token cap", () => {
+describe("sypi-survey — skeleton and token cap", () => {
   it("skips node_modules and dot-dirs in the skeleton", () => {
     const { node } = makeMultiRepo();
     const text = renderSurvey(survey(node), 600);
@@ -213,7 +213,7 @@ describe("jardopi-survey — skeleton and token cap", () => {
   });
 });
 
-describe("jardopi-survey — cache", () => {
+describe("sypi-survey — cache", () => {
   let h: Harness;
   let parent: string;
   let node: string;
@@ -236,7 +236,7 @@ describe("jardopi-survey — cache", () => {
 
   it("writes the artifact to the per-project state dir, never the repo", () => {
     ensureSurvey(parent);
-    expect(surveyPath(parent).startsWith(join(h.home, "jardopi", "survey"))).toBe(true);
+    expect(surveyPath(parent).startsWith(join(h.home, "sypi", "survey"))).toBe(true);
     expect(readSurvey(parent)?.repos).toHaveLength(2);
   });
 
@@ -276,7 +276,7 @@ describe("jardopi-survey — cache", () => {
   });
 });
 
-describe("jardopi-survey — config", () => {
+describe("sypi-survey — config", () => {
   let parent: string;
 
   beforeEach(() => {
@@ -305,7 +305,7 @@ describe("jardopi-survey — config", () => {
   });
 });
 
-describe("jardopi-survey — session wiring", () => {
+describe("sypi-survey — session wiring", () => {
   let h: Harness;
   let parent: string;
 
@@ -349,7 +349,7 @@ describe("jardopi-survey — session wiring", () => {
   });
 
   it("stays silent in a directory with nothing to survey", async () => {
-    h.cwd = mkdtempSync(join(tmpdir(), "jardopi-survey-empty-"));
+    h.cwd = mkdtempSync(join(tmpdir(), "sypi-survey-empty-"));
     expect(await emitContext([])).toBeUndefined();
     expect(h.notifications).toHaveLength(0);
   });

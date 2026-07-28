@@ -1,5 +1,5 @@
 /**
- * jardopi-web/search: key-free web search. Default backend scrapes the
+ * sypi-web/search: key-free web search. Default backend scrapes the
  * DuckDuckGo HTML endpoint (no API key, no signup); an optional local SearXNG
  * instance is a config-selected alternative. No keyed providers exist here.
  */

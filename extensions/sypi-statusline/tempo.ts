@@ -1,5 +1,5 @@
 /**
- * jardopi-statusline — TPS + TTFT tempo ledger.
+ * sypi-statusline — TPS + TTFT tempo ledger.
  *
  * A timing state machine over turn_start / message_start / message_update /
  * message_end, driven entirely by injected `performance.now()` timestamps

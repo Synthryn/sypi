@@ -1,12 +1,12 @@
 /**
- * jardopi-digest — on `session_start`, recap the commits that landed since the
+ * sypi-digest — on `session_start`, recap the commits that landed since the
  * last session on THIS box. The marker is per-machine because `~/.pi` isn't
  * synced. The digest is plain `git log` output — zero model tokens, no tool
  * on the model surface.
  */
 import { join } from "node:path";
 import { Type, type Static } from "typebox";
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent";
 import { projectDir, readJsonState, writeJsonState } from "../../core/index.ts";
 
 const GIT_TIMEOUT_MS = 2_000;
@@ -27,7 +27,7 @@ export interface DigestCommit {
   subject: string;
 }
 
-/** Per-project marker path: `~/.pi/agent/jardopi/digest/<slug>/state.json`. */
+/** Per-project marker path: `~/.pi/agent/sypi/digest/<slug>/state.json`. */
 export function digestStatePath(cwd: string): string {
   return join(projectDir("digest", cwd), "state.json");
 }

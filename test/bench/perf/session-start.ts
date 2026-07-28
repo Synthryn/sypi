@@ -10,7 +10,7 @@
  * T-355 targets (seeders write-if-absent, so a cold dir pays the full cost).
  *
  * A hand-rolled fake `pi`/`ctx` is used instead of `test/harness.ts`'s
- * `Harness`: `jardopi-statusline`'s session_start needs UI surface (theme,
+ * `Harness`: `sypi-statusline`'s session_start needs UI surface (theme,
  * setHeader/setFooter/setWorkingIndicator) the shared test harness does not
  * implement (it only covers what extension unit tests exercise), so this
  * module's fake is the superset all four extensions' session_start bodies
@@ -22,11 +22,11 @@ import { execFile } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import permissionsEntry from "../../../extensions/jardopi-permissions/entry.ts";
-import profileEntry from "../../../extensions/jardopi-profile/entry.ts";
-import statuslineEntry from "../../../extensions/jardopi-statusline/entry.ts";
-import subagentsEntry from "../../../extensions/jardopi-subagents/entry.ts";
+import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent";
+import permissionsEntry from "../../../extensions/sypi-permissions/entry.ts";
+import profileEntry from "../../../extensions/sypi-profile/entry.ts";
+import statuslineEntry from "../../../extensions/sypi-statusline/entry.ts";
+import subagentsEntry from "../../../extensions/sypi-subagents/entry.ts";
 
 type Handler = (event: unknown, ctx: unknown) => unknown;
 
@@ -169,10 +169,10 @@ interface ExtCase {
 }
 
 const EXT_CASES: readonly ExtCase[] = [
-  { name: "jardopi-subagents", factory: subagentsEntry },
-  { name: "jardopi-permissions", factory: permissionsEntry },
-  { name: "jardopi-profile", factory: profileEntry },
-  { name: "jardopi-statusline", factory: statuslineEntry },
+  { name: "sypi-subagents", factory: subagentsEntry },
+  { name: "sypi-permissions", factory: permissionsEntry },
+  { name: "sypi-profile", factory: profileEntry },
+  { name: "sypi-statusline", factory: statuslineEntry },
 ];
 
 interface ExtTiming {
@@ -182,7 +182,7 @@ interface ExtTiming {
 
 /** One cold-state trial: fresh temp PI_CODING_AGENT_DIR, load the entry stub, fire+drain session_start. */
 async function trial(ext: ExtCase): Promise<ExtTiming> {
-  const home = mkdtempSync(join(tmpdir(), "jardopi-perf-"));
+  const home = mkdtempSync(join(tmpdir(), "sypi-perf-"));
   process.env["PI_CODING_AGENT_DIR"] = home;
   try {
     const world = buildFakeWorld(home);

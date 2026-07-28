@@ -1,5 +1,5 @@
 /**
- * jardopi-telemetry tests: the run/turn/tool-call/provider-request hook wiring
+ * sypi-telemetry tests: the run/turn/tool-call/provider-request hook wiring
  * through the harness, the SQLite sink (row shape + row-cap prune), and the
  * pure summary-card formatting.
  */
@@ -14,7 +14,7 @@ import { insertRun, MAX_RUNS, pruneAll, resetTelemetryDb } from "./store.ts";
 
 /** Open the same telemetry.db the extension just wrote, for row assertions. */
 function openTelemetryDb(home: string): DatabaseSync {
-  return new DatabaseSync(join(home, "jardopi", "telemetry", "telemetry.db"));
+  return new DatabaseSync(join(home, "sypi", "telemetry", "telemetry.db"));
 }
 
 describe("run/turn/tool-call/provider-request lifecycle through the hooks", () => {
@@ -88,7 +88,7 @@ describe("run/turn/tool-call/provider-request lifecycle through the hooks", () =
 
     // Display-only summary card entry; never re-enters LLM context.
     expect(h.entries.length).toBe(1);
-    expect(h.entries[0]?.customType).toBe("jardopi.telemetry.run-summary");
+    expect(h.entries[0]?.customType).toBe("sypi.telemetry.run-summary");
     const summary = h.entries[0]?.data as RunSummary;
     expect(summary.turnCount).toBe(1);
     expect(summary.toolCallCount).toBe(1);

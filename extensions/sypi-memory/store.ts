@@ -1,5 +1,5 @@
 /**
- * jardopi-memory/store — where vectors live.
+ * sypi-memory/store — where vectors live.
  *
  * One interface, two backings. `SqliteVecStore` is the runtime default: a
  * single sqlite file (via the built-in `node:sqlite`) with sqlite-vec's `vec0`

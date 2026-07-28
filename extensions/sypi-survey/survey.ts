@@ -1,5 +1,5 @@
 /**
- * jardopi-survey/survey — the deterministic repo walk.
+ * sypi-survey/survey — the deterministic repo walk.
  *
  * Everything here is computed by code from the filesystem: git roots (including
  * a parent-of-repos layout where cwd holds several sibling checkouts), each

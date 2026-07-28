@@ -1,5 +1,5 @@
 /**
- * jardopi-context/usage — pure per-item context classification.
+ * sypi-context/usage — pure per-item context classification.
  * Every total is the exact sum of its parts (chars/4), never rescaled to
  * match the host's `getContextUsage()` total carried verbatim in `reported` —
  * the two are allowed to disagree, and that gap is shown honestly.

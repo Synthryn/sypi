@@ -1,9 +1,9 @@
 /**
- * jardopi-core/tui/wrap — column-aware, span-aware word wrap, shared by
+ * sypi-core/tui/wrap — column-aware, span-aware word wrap, shared by
  * every surface that wraps styled text. Each run's fragments repaint with
  * the run's role so a colour is never carried across a wrap.
  */
-import type { ThemeColor } from "@earendil-works/pi-coding-agent";
+import type { ThemeColor } from "@synthryn/sypi-coding-agent";
 import type { Fg } from "../card.ts";
 import { visibleWidth } from "../width.ts";
 import type { StyledText } from "./span.ts";

@@ -1,15 +1,15 @@
 /**
- * jardopi-checkpoint — shadow-repo snapshots + restore.
+ * sypi-checkpoint — shadow-repo snapshots + restore.
  * Snapshots the working tree into a SEPARATE shadow git repo under
- * `jardopi/checkpoints/<slug>/` (git-dir = shadow dir, work-tree = project cwd);
+ * `sypi/checkpoints/<slug>/` (git-dir = shadow dir, work-tree = project cwd);
  * the project repo is never touched. Conversation restore is v1-minimal: it
  * reports the session entry the checkpoint was taken at, it does not rewind.
  */
 import { existsSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative } from "node:path";
 import { Type } from "typebox";
-import type { ExecResult, ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { getSelectListTheme } from "@earendil-works/pi-coding-agent";
+import type { ExecResult, ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent";
+import { getSelectListTheme } from "@synthryn/sypi-coding-agent";
 import {
   genericToolCard,
   mountBoard,
@@ -19,7 +19,7 @@ import {
 } from "../../core/index.ts";
 import { BRANCH_BOARD_HINT, type BranchBoardResult, createBranchBoard } from "./board.ts";
 
-const ENTRY_TYPE = "jardopi.checkpoint";
+const ENTRY_TYPE = "sypi.checkpoint";
 /** Tools whose successful results auto-snapshot the tree. */
 const MUTATING_TOOLS = new Set(["write", "edit", "bash"]);
 const LIST_LIMIT = 20;
@@ -175,7 +175,7 @@ const DIFF_LINE_BUDGET = 400;
 /** Floor per file: the `diff --git`/index/`---`/`+++` header always survives truncation. */
 const SECTION_MIN_LINES = 4;
 /** Custom-message tag for the model-facing review request (never shown to the user). */
-const REVIEW_MESSAGE_TYPE = "jardopi.review";
+const REVIEW_MESSAGE_TYPE = "sypi.review";
 
 interface ReviewRefs {
   base: string | undefined;
@@ -213,7 +213,7 @@ export function validateTicket(ticket: string): string | undefined {
   return undefined;
 }
 
-/** Is jardopi-atlassian's `atlassian` tool live? A name check, not an import. */
+/** Is sypi-atlassian's `atlassian` tool live? A name check, not an import. */
 export function atlassianActive(pi: ExtensionAPI): boolean {
   if (typeof pi.getActiveTools !== "function") return false;
   try {
@@ -534,7 +534,7 @@ const EMBEDDED_REPO_MARKER = "embedded git repositor";
  */
 const NESTED_REPO_MESSAGE =
   "checkpoint: cannot snapshot - this directory contains nested git repositories " +
-  "(a workspace root, not a single repo) - start jardopi inside an individual repo " +
+  "(a workspace root, not a single repo) - start sypi inside an individual repo " +
   "to enable checkpoints";
 
 /** Trim and clamp exec output to a sane length for an error message. */
@@ -574,7 +574,7 @@ export function hasGitlinkEntries(porcelainV2: string): boolean {
   return porcelainV2.split("\n").some((line) => / 160000 /.test(line));
 }
 
-export default function jardopiCheckpoint(pi: ExtensionAPI): void {
+export default function sypiCheckpoint(pi: ExtensionAPI): void {
   /** Serializes shadow-repo mutations (parallel tool results share one index). */
   let chain: Promise<unknown> = Promise.resolve();
   /** Shadow commit the current turn began at — the files-only target of `/undo`. */
@@ -616,9 +616,9 @@ export default function jardopiCheckpoint(pi: ExtensionAPI): void {
       const files = status.stdout.trim().split("\n").length;
       const commit = await git(shadow, ctx.cwd, [
         "-c",
-        "user.name=jardopi",
+        "user.name=sypi",
         "-c",
-        "user.email=jardopi@checkpoint",
+        "user.email=sypi@checkpoint",
         "commit",
         "-m",
         `checkpoint (${trigger})`,

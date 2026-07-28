@@ -1,12 +1,12 @@
 /**
- * jardopi-atlassian/auth: zero-config OAuth 2.1 login via Atlassian's hosted
+ * sypi-atlassian/auth: zero-config OAuth 2.1 login via Atlassian's hosted
  * MCP server.
  *
  * Replicates the `mcp-remote` client flow natively (no npm dep, no shell out):
  * RFC 8414 metadata discovery → RFC 7591 Dynamic Client Registration (mints an
  * ephemeral `client_id` per login, no pre-registered app or secret) →
  * authorization-code + PKCE via core's oauth-code helper. The DCR
- * client_name is the honest "jardopi" — first-party impersonation only
+ * client_name is the honest "sypi" — first-party impersonation only
  * applies to model providers, never here.
  *
  * Scopes are the real read/write boundary: login defaults to read-only (a
@@ -115,7 +115,7 @@ export async function registerClient(
     method: "POST",
     headers: { "Content-Type": "application/json", Accept: "application/json" },
     body: JSON.stringify({
-      client_name: "jardopi",
+      client_name: "sypi",
       redirect_uris: [redirectUri],
       grant_types: ["authorization_code", "refresh_token"],
       response_types: ["code"],

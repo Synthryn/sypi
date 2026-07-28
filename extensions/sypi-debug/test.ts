@@ -12,7 +12,7 @@ import extension, {
   type StopInfo,
 } from "./index.ts";
 
-const ADAPTER_ENV = "JARDOPI_JS_DEBUG";
+const ADAPTER_ENV = "SYPI_JS_DEBUG";
 
 describe("debug dap framing", () => {
   it("roundtrips a request", () => {
@@ -431,7 +431,7 @@ describe("debug tool", () => {
   });
 });
 
-/** Run `body` with JARDOPI_JS_DEBUG pointing at `command`, restoring env after. */
+/** Run `body` with SYPI_JS_DEBUG pointing at `command`, restoring env after. */
 async function withAdapter(command: string, body: () => Promise<void>): Promise<void> {
   const saved = process.env[ADAPTER_ENV];
   process.env[ADAPTER_ENV] = command;
@@ -445,7 +445,7 @@ async function withAdapter(command: string, body: () => Promise<void>): Promise<
 
 describe("debug spawn failure (real DebugSession)", () => {
   it("fails closed with an install hint when the adapter binary is missing", async () => {
-    await withAdapter("/nonexistent/jardopi-missing-dap", async () => {
+    await withAdapter("/nonexistent/sypi-missing-dap", async () => {
       const h = createHarness();
       registerDebug(h.pi, (root) => new DebugSession(root));
       const result = await h.callTool("debug", { op: "launch", program: "x.js" });
@@ -462,7 +462,7 @@ function writeDebugAdapterProfile(jsAdapter: unknown): void {
   writeFileSync(profilePath("personal"), JSON.stringify({ debug: { jsAdapter } }));
 }
 
-/** Run `body` with JARDOPI_JS_DEBUG unset, restoring it after. */
+/** Run `body` with SYPI_JS_DEBUG unset, restoring it after. */
 function withoutAdapterEnv(body: () => void): void {
   const saved = process.env[ADAPTER_ENV];
   delete process.env[ADAPTER_ENV];
@@ -484,7 +484,7 @@ describe("debug adapter resolution (profile + env)", () => {
     });
   });
 
-  it("lets JARDOPI_JS_DEBUG override the profile value (env wins)", async () => {
+  it("lets SYPI_JS_DEBUG override the profile value (env wins)", async () => {
     createHarness();
     writeDebugAdapterProfile("profile-adapter");
     await withAdapter("node /path/dapServer.js", async () => {

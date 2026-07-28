@@ -1,7 +1,7 @@
 /**
- * jardopi-core/paths — every filesystem location jardopi touches. Global
- * state lives under `<agent>/jardopi/`; the only in-repo path ever read
- * is the explicit `.pi/jardopi/` override.
+ * sypi-core/paths — every filesystem location sypi touches. Global
+ * state lives under `<agent>/sypi/`; the only in-repo path ever read
+ * is the explicit `.pi/sypi/` override.
  */
 import { createHash } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readdirSync, rmSync } from "node:fs";
@@ -22,9 +22,9 @@ export function extensionsDir(): string {
   return join(agentDir(), "extensions");
 }
 
-/** Root of all jardopi global state. */
-export function jardopiHome(): string {
-  return join(agentDir(), "jardopi");
+/** Root of all sypi global state. */
+export function sypiHome(): string {
+  return join(agentDir(), "sypi");
 }
 
 export function projectSlug(cwd: string): string {
@@ -34,16 +34,16 @@ export function projectSlug(cwd: string): string {
   return `${name}-${hash}`;
 }
 
-/** Global state subdir, created on demand: `<home>/jardopi/<sub>`. */
+/** Global state subdir, created on demand: `<home>/sypi/<sub>`. */
 export function stateDir(sub: string): string {
-  const dir = join(jardopiHome(), sub);
+  const dir = join(sypiHome(), sub);
   mkdirSync(dir, { recursive: true });
   return dir;
 }
 
-/** Per-project state subdir, created on demand: `<home>/jardopi/<sub>/<slug>`. */
+/** Per-project state subdir, created on demand: `<home>/sypi/<sub>/<slug>`. */
 export function projectDir(sub: string, cwd: string): string {
-  const dir = join(jardopiHome(), sub, projectSlug(cwd));
+  const dir = join(sypiHome(), sub, projectSlug(cwd));
   mkdirSync(dir, { recursive: true });
   return dir;
 }
@@ -54,7 +54,7 @@ export function scratchRoot(): string {
 
 /**
  * Per-session throwaway scratch dir, created on demand:
- * `<home>/jardopi/scratch/<session>`. The session component is reduced to a
+ * `<home>/sypi/scratch/<session>`. The session component is reduced to a
  * single safe path segment so a caller can never escape the scratch root.
  */
 export function scratchDir(session: string): string {
@@ -107,11 +107,11 @@ export function sweepScratch(maxAgeDays: number, opts?: SweepScratchOptions): st
 }
 
 /**
- * Explicit user-created project override dir (`<cwd>/.pi/jardopi`) — the ONE
- * in-repo path jardopi honors. Returns undefined when absent; never creates it.
+ * Explicit user-created project override dir (`<cwd>/.pi/sypi`) — the ONE
+ * in-repo path sypi honors. Returns undefined when absent; never creates it.
  */
 export function projectOverrideDir(cwd: string): string | undefined {
-  const dir = join(cwd, ".pi", "jardopi");
+  const dir = join(cwd, ".pi", "sypi");
   return existsSync(dir) ? dir : undefined;
 }
 
@@ -125,7 +125,7 @@ export function authPath(): string {
   return join(agentDir(), "auth.json");
 }
 
-/** jardopi's global state file (active profile, caches, misc switches). */
+/** sypi's global state file (active profile, caches, misc switches). */
 export function statePath(): string {
-  return join(jardopiHome(), "state.json");
+  return join(sypiHome(), "state.json");
 }

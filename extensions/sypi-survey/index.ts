@@ -1,5 +1,5 @@
 /**
- * jardopi-survey — the session-start repo map.
+ * sypi-survey — the session-start repo map.
  *
  * The agent opens a session blind and burns dozens of serial recon calls
  * (`ls`, `cat package.json`, `.git` probes) rebuilding facts code can
@@ -11,7 +11,7 @@
  */
 import { Type } from "typebox";
 import { Check } from "typebox/value";
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
 import { activeProfile, readProfile } from "../../core/index.ts";
 import { renderSurvey, SURVEY_MARKER } from "./render.ts";
 import { readSurvey, writeSurvey } from "./store.ts";

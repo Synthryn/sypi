@@ -1,5 +1,5 @@
 /**
- * jardopi-atlassian: Jira + Confluence as ONE `atlassian` tool.
+ * sypi-atlassian: Jira + Confluence as ONE `atlassian` tool.
  *
  * Ops call the hosted Atlassian MCP server over streamable-http (api.ts) —
  * no MCP subprocess, no SDK, no classic Cloud REST (MCP-minted tokens are
@@ -18,8 +18,8 @@ import type {
   ExtensionAPI,
   ExtensionCommandContext,
   ExtensionUIContext,
-} from "@earendil-works/pi-coding-agent";
-import { getSelectListTheme } from "@earendil-works/pi-coding-agent";
+} from "@synthryn/sypi-coding-agent";
+import { getSelectListTheme } from "@synthryn/sypi-coding-agent";
 import {
   activeProfile,
   mountBoard,
@@ -439,7 +439,7 @@ export function setup(pi: ExtensionAPI, deps?: AtlassianDeps): void {
       parameters: readOnly ? readOnlyParameters : parameters,
       // Self-frame the result through core's shared tool card so the (already-
       // bounded) text never lands raw in the chat body, and the atlassian tool
-      // renders in the exact same chrome as every other jardopi tool.
+      // renders in the exact same chrome as every other sypi tool.
       ...toolCardRenderers("atlassian", atlassianSpec),
       async execute(_toolCallId, params, _signal, _onUpdate, _ctx) {
         try {

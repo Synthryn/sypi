@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
-import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import type { Component, SelectListTheme } from "@earendil-works/pi-tui";
+import type { ExtensionContext } from "@synthryn/sypi-coding-agent";
+import type { Component, SelectListTheme } from "@synthryn/sypi-tui";
 import { openBoardCount, resetOpenBoards } from "../../core/board.ts";
 import { BOARD_LAYOUT, BOARD_MAX_VISIBLE, pickValue } from "../../core/picker.ts";
 

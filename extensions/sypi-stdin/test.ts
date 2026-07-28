@@ -1,5 +1,5 @@
 /**
- * jardopi-stdin tests — a controllable fake pipe driven through the fake
+ * sypi-stdin tests — a controllable fake pipe driven through the fake
  * `pi`/`ctx` harness. The fake stdin replays buffered chunks (and EOF) to the
  * reader's `data` listener, mimicking how a real pipe hands over its content, so
  * these assert the actual TTY guard / byte cap / timeout, not a mock of them.

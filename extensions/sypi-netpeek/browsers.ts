@@ -1,5 +1,5 @@
 /**
- * jardopi-netpeek/browsers: detect any Chromium-based browser present on the
+ * sypi-netpeek/browsers: detect any Chromium-based browser present on the
  * machine and produce the right per-OS launch hint for the remote-debugging
  * flag.
  *

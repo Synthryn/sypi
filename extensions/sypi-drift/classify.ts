@@ -1,4 +1,4 @@
-/** jardopi-drift/classify — the ask-vs-assume classifier. */
+/** sypi-drift/classify — the ask-vs-assume classifier. */
 import { Type } from "typebox";
 import { Check } from "typebox/value";
 import { cheapQuery } from "../../core/llm-child.ts";

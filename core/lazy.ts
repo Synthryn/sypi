@@ -1,19 +1,19 @@
 /**
- * jardopi-core/lazy — gate-before-import startup fast path: each extension's
+ * sypi-core/lazy — gate-before-import startup fast path: each extension's
  * `entry.ts` stub checks the profile gate before importing its real `index.ts`.
  * Dependency-free (a fail-open replica of `core/profile.ts` gate reading).
  */
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
 
 export interface LazyExtensionModule {
   default: (pi: ExtensionAPI) => void | Promise<void>;
 }
 
 /** The one extension the gate never disables (it edits the gate). */
-const UNGATEABLE = "jardopi-profile";
+const UNGATEABLE = "sypi-profile";
 
 /** Replica of `core/paths.agentDir` (env override, else `~/.pi/agent`). */
 function lazyAgentDir(): string {
@@ -38,7 +38,7 @@ function readJsonObject(path: string): Record<string, unknown> | undefined {
 /** Replica of `core/profile.activeProfile`: project pin -> state.json -> "personal". */
 function lazyActiveProfile(cwd: string, home: string): string {
   try {
-    const pin = join(cwd, ".pi", "jardopi", "profile");
+    const pin = join(cwd, ".pi", "sypi", "profile");
     if (existsSync(pin)) {
       const name = readFileSync(pin, "utf8").trim();
       if (name !== "") return name;
@@ -65,7 +65,7 @@ function stringArray(value: unknown): string[] | undefined {
  */
 export function extensionEnabled(name: string, cwd: string = process.cwd()): boolean {
   if (name === UNGATEABLE) return true;
-  const home = join(lazyAgentDir(), "jardopi");
+  const home = join(lazyAgentDir(), "sypi");
   const profile = readJsonObject(join(home, "profiles", `${lazyActiveProfile(cwd, home)}.json`));
   const gate = profile?.["extensions"];
   if (typeof gate !== "object" || gate === null) return true;

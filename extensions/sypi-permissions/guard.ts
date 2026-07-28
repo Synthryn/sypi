@@ -1,5 +1,5 @@
 /**
- * jardopi-permissions/guard — semantic Bash command inspection.
+ * sypi-permissions/guard — semantic Bash command inspection.
  *
  * Tokenizes and normalizes a bash command line — splits `&&`/`||`/`;`/`|`/`&`
  * chains, removes quoting tricks, unwraps `sudo`/`env`/`xargs`/`timeout`/
@@ -715,7 +715,7 @@ const GuardConfigSchema = Type.Object({
 
 export type GuardConfig = Static<typeof GuardConfigSchema>;
 
-/** Guard config file for a ruleset: `jardopi/permissions/<ruleset>.guard.json`. */
+/** Guard config file for a ruleset: `sypi/permissions/<ruleset>.guard.json`. */
 export function guardConfigPath(ruleset: string): string {
   return join(stateDir("permissions"), `${ruleset}.guard.json`);
 }

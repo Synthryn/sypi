@@ -1,19 +1,19 @@
-/** jardopi-effort — the thinking-level ("effort") domain: no tool, one command. */
+/** sypi-effort — the thinking-level ("effort") domain: no tool, one command. */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Type } from "typebox";
-import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
-import { getSelectListTheme } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionCommandContext } from "@synthryn/sypi-coding-agent";
+import { getSelectListTheme } from "@synthryn/sypi-coding-agent";
 import type {
   AutocompleteItem,
   SelectItem,
   SelectListLayoutOptions,
   SelectListTheme,
-} from "@earendil-works/pi-tui";
-import { SelectList } from "@earendil-works/pi-tui";
+} from "@synthryn/sypi-tui";
+import { SelectList } from "@synthryn/sypi-tui";
 import {
   activeProfile,
-  jardopiHome,
+  sypiHome,
   mountBoard,
   onProfileChange,
   readJsonState,
@@ -58,14 +58,14 @@ const PICKER_LAYOUT: SelectListLayoutOptions = {
   maxPrimaryColumnWidth: 24,
 };
 
-/** Path of the effort preference file (global jardopi state). */
+/** Path of the effort preference file (global sypi state). */
 export function effortStatePath(): string {
-  return join(jardopiHome(), "effort.json");
+  return join(sypiHome(), "effort.json");
 }
 
-/** Path of the legacy jardopi-models preference file (migration source only). */
+/** Path of the legacy sypi-models preference file (migration source only). */
 function modelsStatePath(): string {
-  return join(jardopiHome(), "models.json");
+  return join(sypiHome(), "models.json");
 }
 
 /** A non-array object; per-entry level validation happens in `toEffortMap`. */
@@ -83,7 +83,7 @@ function readEffortFile(): Record<string, ThinkingLevel> {
   return toEffortMap(readJsonState(effortStatePath(), EFFORT_FILE_SCHEMA, {}));
 }
 
-/** Persist the whole effort map atomically (creates the jardopi home if needed). */
+/** Persist the whole effort map atomically (creates the sypi home if needed). */
 function writeEffortFile(map: Record<string, ThinkingLevel>): void {
   writeJsonState(effortStatePath(), map);
 }
@@ -226,7 +226,7 @@ function applyStoredEffort(pi: ExtensionAPI, cwd: string | undefined): void {
 }
 
 export default function (pi: ExtensionAPI): void {
-  // One-time carry-over from the retired jardopi-models /effort.
+  // One-time carry-over from the retired sypi-models /effort.
   migrateFromModelsJson();
 
   // The cwd last seen from a real context, so the profile-change listener can

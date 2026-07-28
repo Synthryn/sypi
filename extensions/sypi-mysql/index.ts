@@ -1,5 +1,5 @@
 /**
- * jardopi-mysql — read-only MySQL access for the agent.
+ * sypi-mysql — read-only MySQL access for the agent.
  *
  * dev/test are usable freely; prod is refused unless the human has unlocked one
  * connection, in-session, with a TTL, via `/mysql` (unreachable by the model).
@@ -9,15 +9,15 @@ import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { Type } from "typebox";
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { getSelectListTheme } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent";
+import { getSelectListTheme } from "@synthryn/sypi-coding-agent";
 import type {
   Component,
   SelectItem,
   SelectListLayoutOptions,
   SelectListTheme,
-} from "@earendil-works/pi-tui";
-import { SelectList } from "@earendil-works/pi-tui";
+} from "@synthryn/sypi-tui";
+import { SelectList } from "@synthryn/sypi-tui";
 import {
   boardWithSeparator,
   type CredentialStore,
@@ -54,7 +54,7 @@ import {
 } from "./explain.ts";
 
 /** Credential-store service name. Also the keyring "service" for every entry. */
-const SERVICE = "jardopi-mysql";
+const SERVICE = "sypi-mysql";
 
 /** Credential-store account for a connection's optional SSH password, distinct
  * from its MySQL password. Never touches disk. */
@@ -524,7 +524,7 @@ async function keyDirFlow(c: CommandCtx, config: Config): Promise<void> {
   c.ui.notify(`SSH key directory set to ${trimmed}.`, "info");
 }
 
-export default function jardopiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
+export default function sypiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
   const store = deps.store ?? keyringStore();
   const runner = deps.runner ?? liveRunner;
   const now = deps.now ?? ((): number => Date.now());

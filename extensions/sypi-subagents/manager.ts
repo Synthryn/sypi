@@ -1,5 +1,5 @@
 /**
- * jardopi-subagents/manager — the agent registry + lifecycle.
+ * sypi-subagents/manager — the agent registry + lifecycle.
  *
  * Tracks background subagents, each isolated in its own git worktree so parallel
  * edits never collide, and renders the footer pill (` N` running, `` when one

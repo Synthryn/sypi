@@ -1,5 +1,5 @@
 /**
- * jardopi-core/toolcard — the ONE compact tool-result renderer every jardopi
+ * sypi-core/toolcard — the ONE compact tool-result renderer every sypi
  * tool renders through. Pi exposes no global tool-render hook, so each
  * extension spreads `toolCardRenderers(name, spec)` into its own `registerTool`.
  * A tool contributes only a `ToolCardSpec`; chrome, collapse rule, duration,
@@ -10,8 +10,8 @@ import type {
   Theme,
   ThemeColor,
   ToolRenderResultOptions,
-} from "@earendil-works/pi-coding-agent";
-import type { Component } from "@earendil-works/pi-tui";
+} from "@synthryn/sypi-coding-agent";
+import type { Component } from "@synthryn/sypi-tui";
 import { EXPAND_HINT, type Fg, linesComponent } from "./card.ts";
 import { card } from "./tui/card.ts";
 import { boundTheme } from "./tui/span.ts";

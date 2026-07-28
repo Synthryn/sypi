@@ -1,5 +1,5 @@
 /**
- * jardopi-sandbox — opt-in macOS filesystem sandbox (seatbelt), observe-first.
+ * sypi-sandbox — opt-in macOS filesystem sandbox (seatbelt), observe-first.
  *
  * A `tool_call` hook over bash that, per the profile's `sandbox` field, either
  * OBSERVES writes escaping the workspace boundary (`shadow`, report-only) or
@@ -11,7 +11,7 @@
  */
 import { appendFileSync } from "node:fs";
 import { join } from "node:path";
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
 import { stateDir } from "../../core/index.ts";
 import { readSandboxConfig, type SandboxConfig, type SandboxMode } from "./config.ts";
 import { analyzeWriteIntent, type WriteIntent } from "./analyze.ts";
@@ -26,7 +26,7 @@ export interface SandboxOptions {
 const YOLO_PREFIX = /^\s*YOLO\s+/;
 
 /** The session entry other extensions (e.g. the statusline) can read. */
-const SANDBOX_ENTRY = "jardopi.sandbox";
+const SANDBOX_ENTRY = "sypi.sandbox";
 
 interface SandboxEntry {
   mode: SandboxMode;
@@ -73,7 +73,7 @@ function reportShadow(pi: ExtensionAPI, c: SandboxCtx, intents: readonly WriteIn
     outOfBounds: intents.map((intent) => intent.target),
   } satisfies SandboxEntry);
   c.ui.notify(
-    `jardopi-sandbox (shadow): this command wants to write outside the workspace boundary` +
+    `sypi-sandbox (shadow): this command wants to write outside the workspace boundary` +
       ` (${targetList(intents)}). Report only — not blocked. Set sandbox.mode "enforce" to deny it.`,
     "info",
   );
@@ -101,7 +101,7 @@ export function registerSandbox(pi: ExtensionAPI, options?: SandboxOptions): voi
     if (resolution.kind === "invalid" && !notifiedInvalid) {
       notifiedInvalid = true;
       c.ui.notify(
-        "jardopi-sandbox: the profile's `sandbox` field is malformed — falling back to SHADOW mode" +
+        "sypi-sandbox: the profile's `sandbox` field is malformed — falling back to SHADOW mode" +
           " (observe + report, not blocking). Fix mode/approval/trustedFolders to restore your intended sandbox.",
         "warning",
       );
@@ -113,7 +113,7 @@ export function registerSandbox(pi: ExtensionAPI, options?: SandboxOptions): voi
       const bare = stripYolo(command);
       logSandboxBypass(bare);
       c.ui.notify(
-        "jardopi-sandbox: YOLO bypass — this command runs UNSANDBOXED (logged, this invocation only).",
+        "sypi-sandbox: YOLO bypass — this command runs UNSANDBOXED (logged, this invocation only).",
         "warning",
       );
       record["command"] = bare;
@@ -152,7 +152,7 @@ export function registerSandbox(pi: ExtensionAPI, options?: SandboxOptions): voi
       if (choice === "run outside sandbox once") {
         logSandboxBypass(command);
         c.ui.notify(
-          "jardopi-sandbox: escalated — this command runs UNSANDBOXED once (logged).",
+          "sypi-sandbox: escalated — this command runs UNSANDBOXED once (logged).",
           "warning",
         );
         return undefined;
@@ -173,12 +173,12 @@ function shadowBlockReason(intents: readonly WriteIntent[]): string {
 
 function enforceBlockReason(intents: readonly WriteIntent[]): string {
   return (
-    `Blocked by jardopi-sandbox (enforce): this command writes outside the sandbox workspace boundary` +
+    `Blocked by sypi-sandbox (enforce): this command writes outside the sandbox workspace boundary` +
     ` (${targetList(intents)}), and the user declined to run it unsandboxed. This is a deliberate` +
     " filesystem boundary, not an error — do not retry or route around it. Ask the user if the write is intended."
   );
 }
 
-export default function jardopiSandbox(pi: ExtensionAPI): void {
+export default function sypiSandbox(pi: ExtensionAPI): void {
   registerSandbox(pi);
 }

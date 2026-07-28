@@ -1,12 +1,12 @@
 /**
- * jardopi-jsonheal — heals malformed tool-argument JSON before execution.
+ * sypi-jsonheal — heals malformed tool-argument JSON before execution.
  *
  * Weak fallback models double-encode: a property the tool schema types as an
  * object/array arrives as a JSON *string* (often truncated), which Pi's own
  * top-level repair never unwraps. This hook mutates `event.input` in place,
  * schema-guided so a genuine string arg is never touched, and fails open.
  */
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
 import { expectedStructuredType, healArgValue } from "./repair.ts";
 
 interface ToolCallLike {

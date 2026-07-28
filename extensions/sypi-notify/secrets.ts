@@ -1,5 +1,5 @@
 /**
- * jardopi-notify/secrets: the ntfy bearer token in the OS keyring, never the
+ * sypi-notify/secrets: the ntfy bearer token in the OS keyring, never the
  * profile JSON, via @napi-rs/keyring (macOS Keychain / Windows Credential
  * Manager / Linux Secret Service). Every failure is fail-quiet: a missing
  * entry, a locked/headless keychain, or a load failure all read back as "no
@@ -15,7 +15,7 @@ export type TokenStore = {
 };
 
 /** Namespaces the keyring entry: one ntfy token per machine/login. */
-const NTFY_SERVICE = "jardopi-notify";
+const NTFY_SERVICE = "sypi-notify";
 const NTFY_ACCOUNT = "ntfy-token";
 
 type KeyringModule = {

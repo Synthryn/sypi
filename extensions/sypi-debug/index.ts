@@ -1,5 +1,5 @@
 /**
- * jardopi-debug — agent-driven debugging as ONE `debug` tool over the Debug
+ * sypi-debug — agent-driven debugging as ONE `debug` tool over the Debug
  * Adapter Protocol (op: launch|attach|break|trace|step|inspect|eval|terminate).
  * Spawns a JS debug adapter (vscode-js-debug) lazily and kills it when the
  * session ends. trace sets a non-stopping logpoint (emits output without
@@ -9,7 +9,7 @@
 import { spawn } from "node:child_process";
 import { isAbsolute, join } from "node:path";
 import { Type } from "typebox";
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
 import {
   activeProfile,
   type ConfigCoercers,
@@ -118,7 +118,7 @@ interface AdapterCommand {
   args: string[];
 }
 
-const ADAPTER_ENV = "JARDOPI_JS_DEBUG";
+const ADAPTER_ENV = "SYPI_JS_DEBUG";
 /** Bound on the DAP handshake steps (initialize / initialized / launch response). */
 const HANDSHAKE_MS = 15_000;
 /** Bound on the wait for the first stop/termination after launch. */
@@ -128,7 +128,7 @@ const DEFAULT_ADAPTER: AdapterCommand = { command: DEFAULT_ADAPTER_BIN, args: []
 
 /** The `debug` profile block, folded into `profile.json`. */
 interface DebugConfig {
-  /** DAP adapter command; env `JARDOPI_JS_DEBUG` overrides it when set. */
+  /** DAP adapter command; env `SYPI_JS_DEBUG` overrides it when set. */
   jsAdapter: string;
 }
 
@@ -153,7 +153,7 @@ function parseAdapterCommand(spec: string): AdapterCommand | undefined {
 
 /**
  * Resolve the adapter command: the profile's `debug.jsAdapter` is the base,
- * `JARDOPI_JS_DEBUG` overrides it when set — both split on spaces so
+ * `SYPI_JS_DEBUG` overrides it when set — both split on spaces so
  * `node /path/dapDebugServer.js` works.
  */
 export function resolveAdapter(cwd?: string, warn?: (message: string) => void): AdapterCommand {
@@ -308,7 +308,7 @@ export class DebugSession implements DebugBackend {
     return {
       type: "pwa-node",
       request: "launch",
-      name: "jardopi-debug",
+      name: "sypi-debug",
       program: config.program,
       cwd: config.cwd ?? this.root,
       console: "internalConsole",
@@ -322,7 +322,7 @@ export class DebugSession implements DebugBackend {
     return {
       type: "pwa-node",
       request: "attach",
-      name: "jardopi-debug",
+      name: "sypi-debug",
       port: config.port,
       cwd: config.cwd ?? this.root,
     };
@@ -360,8 +360,8 @@ export class DebugSession implements DebugBackend {
     try {
       const caps = await this.withDeadline(
         this.client.request<Record<string, unknown> | null>("initialize", {
-          clientID: "jardopi",
-          clientName: "jardopi-debug",
+          clientID: "sypi",
+          clientName: "sypi-debug",
           adapterID: "pwa-node",
           pathFormat: "path",
           linesStartAt1: true,

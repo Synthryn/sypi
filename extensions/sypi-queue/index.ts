@@ -1,8 +1,8 @@
 /**
- * jardopi-queue — a type-while-working queue, built the jardopi way.
+ * sypi-queue — a type-while-working queue, built the sypi way.
  *
  * While the agent is streaming you can keep typing; instead of the host's
- * native queue, an armed jardopi-queue captures input into two FIFO lanes:
+ * native queue, an armed sypi-queue captures input into two FIFO lanes:
  *   - steer/interrupt — delivered at the next tool boundary (`tool_result`),
  *     mid-run without killing the turn; `turn_end`/`agent_settled` are
  *     fail-safe flushes for a turn that ends with no further tools.
@@ -12,12 +12,12 @@
  * `queue.defaultLane` (default "steer"); a leading `>>` forces follow-up
  * and `<<` forces steer.
  *
- * Delivery is fail-closed via the shared `jardopi-core` helper: an
+ * Delivery is fail-closed via the shared `sypi-core` helper: an
  * unconfirmed message is re-prepended to its lane, never silently dropped.
  * Uses only sanctioned Pi APIs — the input event seam, `sendUserMessage`,
  * and the status pill. Opt-in and default-off because it intercepts input.
  */
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent";
 import {
   type DeliverAs,
   deliverBatch,

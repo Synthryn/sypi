@@ -1,5 +1,5 @@
 /**
- * jardopi-osc: free terminal-native polish behind profile toggles.
+ * sypi-osc: free terminal-native polish behind profile toggles.
  *
  * Three OSC escape families, each capability-detected and profile-gated:
  *   - OSC 8   clickable `file:line` citations in tool results. The one family
@@ -14,7 +14,7 @@
  * requires a real TTY. On an unsupported terminal the handlers are never even
  * registered.
  */
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent";
 import { isStaleContextError } from "../../core/index.ts";
 import { type OscConfig, readOscConfig } from "./config.ts";
 import { linkifyCitations } from "./linkify.ts";

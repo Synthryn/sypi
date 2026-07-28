@@ -14,7 +14,7 @@ import extension, {
 
 /** Write a `providers` block into the harness home's active ("personal") profile. */
 function writeProvidersProfile(home: string, providers: Record<string, unknown>): void {
-  const dir = join(home, "jardopi", "profiles");
+  const dir = join(home, "sypi", "profiles");
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, "personal.json"), JSON.stringify({ providers }), "utf8");
 }
@@ -46,16 +46,16 @@ function deps(fetchImpl: typeof fetch): Parameters<typeof buildXaiOAuth>[0] {
   };
 }
 
-describe("jardopi-xai-oauth", () => {
+describe("sypi-xai-oauth", () => {
   afterEach(() => {
     delete process.env["XAI_OAUTH_CLIENT_ID"];
   });
 
-  it("pins endpoints to *.x.ai and never presents jardopi", () => {
+  it("pins endpoints to *.x.ai and never presents sypi", () => {
     expect(XAI_DEVICE_AUTH_URL.startsWith("https://accounts.x.ai/")).toBe(true);
     expect(XAI_TOKEN_URL.startsWith("https://accounts.x.ai/")).toBe(true);
     expect(GROK_USER_AGENT).toContain("grok-cli");
-    expect(GROK_USER_AGENT).not.toContain("jardopi");
+    expect(GROK_USER_AGENT).not.toContain("sypi");
   });
 
   it("resolves the client id from the profile, with the env as an override", () => {

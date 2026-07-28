@@ -1,7 +1,7 @@
 /**
- * jardopi-mcp/client — a minimal MCP client over an injectable transport.
+ * sypi-mcp/client — a minimal MCP client over an injectable transport.
  *
- * Speaks the small slice of MCP jardopi needs: `initialize` (+ the
+ * Speaks the small slice of MCP sypi needs: `initialize` (+ the
  * `notifications/initialized` handshake), `tools/list`, and `tools/call`.
  * All I/O goes through the `McpTransport` seam, so tests drive it with an
  * in-memory fake server and no real subprocess. Two production transports:
@@ -139,7 +139,7 @@ export class McpClient {
 
   constructor(transport: McpTransport, options?: McpClientOptions) {
     this.transport = transport;
-    this.clientName = options?.clientName ?? "jardopi-mcp";
+    this.clientName = options?.clientName ?? "sypi-mcp";
     this.clientVersion = options?.clientVersion ?? "0.1.0";
     this.timeoutMs = options?.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     transport.onData((chunk) => {

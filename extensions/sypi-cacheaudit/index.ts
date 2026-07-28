@@ -1,5 +1,5 @@
 /**
- * jardopi-cacheaudit: prompt-cache stable-prefix audit.
+ * sypi-cacheaudit: prompt-cache stable-prefix audit.
  *
  * A `context` hook captures each turn's prefix in memory and, once per
  * session when `cacheaudit.auto` is on, warns of high-severity volatile
@@ -9,7 +9,7 @@ import type {
   ExtensionAPI,
   ExtensionCommandContext,
   ExtensionContext,
-} from "@earendil-works/pi-coding-agent";
+} from "@synthryn/sypi-coding-agent";
 import {
   auditPrefix,
   hasHighPrefixVolatility,

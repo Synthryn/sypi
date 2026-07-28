@@ -1,5 +1,5 @@
 /**
- * jardopi-subagents/agentdefs — markdown agent definitions.
+ * sypi-subagents/agentdefs — markdown agent definitions.
  *
  * An agent def is a `.md` file: YAML frontmatter (name, description, tools,
  * spawns, model, effort, fallback) then a body that is the system prompt.
@@ -12,8 +12,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Type } from "typebox";
 import { Check } from "typebox/value";
-import { parseFrontmatter } from "@earendil-works/pi-coding-agent";
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { parseFrontmatter } from "@synthryn/sypi-coding-agent";
+import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
 import { agentDir, DEFAULT_PROFILE, stateDir } from "../../core/index.ts";
 
 /** Pi's thinking-level union — derived from `getThinkingLevel`'s return type

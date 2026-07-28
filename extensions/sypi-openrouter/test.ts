@@ -2,8 +2,8 @@ import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
-import type { SelectItem, SelectListTheme } from "@earendil-works/pi-tui";
-import { SelectList } from "@earendil-works/pi-tui";
+import type { SelectItem, SelectListTheme } from "@synthryn/sypi-tui";
+import { SelectList } from "@synthryn/sypi-tui";
 import {
   profilePath,
   readProfile,
@@ -29,7 +29,7 @@ let home = "";
 
 beforeEach(() => {
   // Every test gets an isolated temp PI dir (never the real ~/.pi).
-  home = mkdtempSync(join(tmpdir(), "jardopi-openrouter-"));
+  home = mkdtempSync(join(tmpdir(), "sypi-openrouter-"));
   process.env["PI_CODING_AGENT_DIR"] = home;
   resetExtConfigWarnings();
   resetProfileWatch();
@@ -191,11 +191,11 @@ describe("secret handling", () => {
 });
 
 describe("legacy state scope + migration", () => {
-  it("keeps routing state under the jardopi/ scope (not loose in ~/.pi/agent)", () => {
-    expect(routingPath()).toBe(join(home, "jardopi", "openrouter", "routing.json"));
+  it("keeps routing state under the sypi/ scope (not loose in ~/.pi/agent)", () => {
+    expect(routingPath()).toBe(join(home, "sypi", "openrouter", "routing.json"));
   });
 
-  it("migrates a pre-scope routing file into the jardopi/ scope on load", () => {
+  it("migrates a pre-scope routing file into the sypi/ scope on load", () => {
     // A legacy install wrote directly under ~/.pi/agent/.
     const legacy = join(home, "openrouter.json");
     writeFileSync(legacy, `${JSON.stringify({ routing: { "deepseek/v3": "deepinfra" } })}\n`);

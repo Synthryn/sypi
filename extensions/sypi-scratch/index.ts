@@ -1,17 +1,17 @@
 /**
- * jardopi-scratch — a per-session throwaway workspace outside any repo:
- * `~/.pi/agent/jardopi/scratch/<session>/`. A `scratch` tool
+ * sypi-scratch — a per-session throwaway workspace outside any repo:
+ * `~/.pi/agent/sypi/scratch/<session>/`. A `scratch` tool
  * (op: path|write|read|list|clear) resolves strictly under that dir (escapes
  * rejected); a `context` hook surfaces the path once per session so plain
  * Read/Write/Bash work there too. `session_shutdown` wipes the dir (unless
- * kept via JARDOPI_SCRATCH_KEEP); `session_start` sweeps dirs older than the
- * TTL (profile `scratch.ttlDays`, or env JARDOPI_SCRATCH_TTL_DAYS, default 7).
+ * kept via SYPI_SCRATCH_KEEP); `session_start` sweeps dirs older than the
+ * TTL (profile `scratch.ttlDays`, or env SYPI_SCRATCH_TTL_DAYS, default 7).
  */
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import { Type } from "typebox";
 import { Check } from "typebox/value";
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent";
 import {
   activeProfile,
   genericToolCard,
@@ -24,9 +24,9 @@ import {
 
 const DEFAULT_TTL_DAYS = 7;
 
-/** Positive, finite TTL override from env JARDOPI_SCRATCH_TTL_DAYS, else undefined. */
+/** Positive, finite TTL override from env SYPI_SCRATCH_TTL_DAYS, else undefined. */
 function envTtlDays(): number | undefined {
-  const raw = process.env["JARDOPI_SCRATCH_TTL_DAYS"];
+  const raw = process.env["SYPI_SCRATCH_TTL_DAYS"];
   if (raw === undefined || raw === "") return undefined;
   const days = Number(raw);
   return Number.isFinite(days) && days > 0 ? days : undefined;
@@ -52,16 +52,16 @@ function profileTtlDays(cwd: string): number | undefined {
 }
 
 /**
- * Resolve the stale-dir TTL in days. Precedence: env JARDOPI_SCRATCH_TTL_DAYS (a
+ * Resolve the stale-dir TTL in days. Precedence: env SYPI_SCRATCH_TTL_DAYS (a
  * one-off override) → active profile `scratch.ttlDays` → 7.
  */
 export function ttlDays(cwd: string = process.cwd()): number {
   return envTtlDays() ?? profileTtlDays(cwd) ?? DEFAULT_TTL_DAYS;
 }
 
-/** True when the session dir should survive shutdown (env JARDOPI_SCRATCH_KEEP). */
+/** True when the session dir should survive shutdown (env SYPI_SCRATCH_KEEP). */
 export function keepOnExit(): boolean {
-  const raw = process.env["JARDOPI_SCRATCH_KEEP"];
+  const raw = process.env["SYPI_SCRATCH_KEEP"];
   return raw === "1" || raw === "true";
 }
 

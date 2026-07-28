@@ -135,7 +135,7 @@ describe("isApplyPatchModel", () => {
   });
 });
 
-describe("jardopi-applypatch extension", () => {
+describe("sypi-applypatch extension", () => {
   let h: Harness;
 
   beforeEach(async () => {
@@ -161,7 +161,7 @@ describe("jardopi-applypatch extension", () => {
     writeFileSync(join(h.cwd, "greet.ts"), GREET);
     const result = await h.callTool("apply_patch", { patch: UPDATE_PATCH });
     expect(result.isError).not.toBe(true);
-    expect(result.content[0]?.text).toContain("jardopi-hashline");
+    expect(result.content[0]?.text).toContain("sypi-hashline");
     // the target file must be untouched; apply_patch did not run
     expect(readFileSync(join(h.cwd, "greet.ts"), "utf8")).toBe(GREET);
   });
@@ -180,6 +180,6 @@ describe("jardopi-applypatch extension", () => {
 
     h.model = { provider: "anthropic", id: "claude-opus-4-8", name: "Opus" };
     await h.emit("model_select", { type: "model_select" });
-    expect(h.notifications.at(-1)?.message).toContain("jardopi-hashline");
+    expect(h.notifications.at(-1)?.message).toContain("sypi-hashline");
   });
 });

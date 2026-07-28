@@ -1,5 +1,5 @@
 /**
- * jardopi-caveman/compress: the pure caveman-prose compressor for the model's
+ * sypi-caveman/compress: the pure caveman-prose compressor for the model's
  * own output.
  *
  * A single deterministic pass drops caveman-droppable words (articles + hedge

@@ -5,7 +5,7 @@
  * `@xterm/headless` import resolves to the package's ESM build — see `run.ts`
  * for the full rationale. This file is the single collected test: it runs the
  * matrix, prints the table to stdout, and asserts every completed run's own
- * done-predicate was met (in default mock mode that is the jardopi-vs-jardopi
+ * done-predicate was met (in default mock mode that is the sypi-vs-sypi
  * baseline). Its own config (`vitest.bench.config.ts`) + `npm run bench`; the
  * `.bench.ts` suffix keeps it out of every other tier's globs, so it is NEVER
  * part of `npm run check`.
@@ -25,7 +25,7 @@ test("benchmark matrix", { timeout: 10 * 60_000 }, async () => {
   process.stdout.write(`\n${render(results, args.json)}\n`);
 
   // Every run that actually executed must have met its done-predicate. In the
-  // default (mock) mode this asserts the jardopi baseline booted, took a turn,
+  // default (mock) mode this asserts the sypi baseline booted, took a turn,
   // and rendered the done sentinel — a real pass/fail signal, not just a print.
   expect(results.length).toBeGreaterThan(0);
   for (const r of results) {

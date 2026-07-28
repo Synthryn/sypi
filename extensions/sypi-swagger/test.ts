@@ -1,5 +1,5 @@
 /**
- * jardopi-swagger tests — mock-loop against the fake pi/ctx harness.
+ * sypi-swagger tests — mock-loop against the fake pi/ctx harness.
  *
  * The core guarantee is version-agnostic querying: the same API expressed as
  * Swagger 2.0, OpenAPI 3.0, and OpenAPI 3.1 must yield identical list/schema
@@ -151,7 +151,7 @@ function payload(result: { content: Array<{ text?: string }> }): unknown {
   return JSON.parse(result.content[0]?.text ?? "null");
 }
 
-describe("jardopi-swagger", () => {
+describe("sypi-swagger", () => {
   it("2.0 / 3.0 / 3.1 produce identical list-endpoints and get-schema", async () => {
     const results: Record<string, { endpoints: unknown; pet: unknown }> = {};
     for (const [name, spec] of [

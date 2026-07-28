@@ -1,5 +1,5 @@
 /**
- * jardopi-subagents/cards — lifecycle note cards in the chat transcript.
+ * sypi-subagents/cards — lifecycle note cards in the chat transcript.
  *
  * When a subagent settles — finishes, blocks on an approval, or is merged —
  * a small bordered card is appended to the transcript. Spawns are
@@ -14,7 +14,7 @@ import type { AgentStatus } from "./manager.ts";
 import { type Fg, formatElapsed, statusColor, statusGlyph } from "./widget.ts";
 
 /** Session-entry type carrying one lifecycle card (display-only). */
-export const CARD_ENTRY = "jardopi.subagents.card";
+export const CARD_ENTRY = "sypi.subagents.card";
 
 export type AgentCard =
   | {

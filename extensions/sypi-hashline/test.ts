@@ -34,7 +34,7 @@ function hashFromReceipt(receipt: string, lineText: string): string {
   throw new Error(`receipt carries no anchor for "${lineText}":\n${receipt}`);
 }
 
-describe("jardopi-hashline", () => {
+describe("sypi-hashline", () => {
   let h: Harness;
   let file: string;
   let mdFile: string;

@@ -1,7 +1,7 @@
-# jardopi-l6test
+# sypi-l6test
 
 L6 first-party identity self-test after Pi upgrades. L6 -- present as the
-provider's OFFICIAL client on subscription-OAuth requests, never as `jardopi` --
+provider's OFFICIAL client on subscription-OAuth requests, never as `sypi` --
 is the most security-sensitive law, and a Pi upgrade can silently break header
 shaping (a hardcoded `claude-code/2.1.97` drifted stale after a Pi bump).
 On `session_start` this extension reads the running Pi version (`pi --version`)
@@ -15,7 +15,7 @@ provider's reference entry names which one carries its wire truth: Pi's
 `before_provider_headers` event (headers assembled by Pi's pipeline, fired
 before the HTTP call) for providers shaped through that pipeline, and core's
 identity witness for providers whose extension injects headers inside its own
-SDK client BELOW Pi's event -- jardopi-anthropic-billing publishes the exact
+SDK client BELOW Pi's event -- sypi-anthropic-billing publishes the exact
 default-header map it hands `@anthropic-ai/sdk` (credential values redacted in
 core), because judging the pi-headers map there produced a false FAIL: the
 claude-code UA is set by an injector that event never sees. Either way the check
@@ -24,9 +24,9 @@ code -- this extension can't import the provider extensions' own. It never mutat
 an enforcer).
 
 Two invariants are checked per observed request: (1) universal -- no header name
-or value may contain `jardopi` or `pi-coding-agent` at either seam (raw values
+or value may contain `sypi` or `pi-coding-agent` at either seam (raw values
 are never captured, so an auth token can't leak into the record); (2)
-per-provider -- when jardopi shapes a first-party user-agent (anthropic
+per-provider -- when sypi shapes a first-party user-agent (anthropic
 `claude-code/<ver>`, kimi `kimi-code-cli/<ver>`, xai `grok-cli/<ver>`), the UA
 observed at that provider's authoritative seam must be present and match that
 shape. MiniMax ships no bespoke UA (first-party OAuth client id only), and
@@ -38,7 +38,7 @@ and a pending witness blocks the verified marker from advancing.
 
 A clean observation records the verified version silently (the state file is the
 audit trail) and the next session goes quiet; a broken one -- an absent,
-off-shape, or `jardopi`-leaking UA -- fires a `warning` notify plus an audit
+off-shape, or `sypi`-leaking UA -- fires a `warning` notify plus an audit
 entry and does NOT advance the marker, so the check keeps nagging until a clean
 session passes. Deterministic, zero LLM, no tool on the model surface; the
 standing cost is one `pi --version` per session only until the current version

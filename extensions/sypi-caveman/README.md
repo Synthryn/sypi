@@ -1,4 +1,4 @@
-# jardopi-caveman
+# sypi-caveman
 
 Caveman-compresses the model's own prose output to save input tokens on every
 following turn. On `message_end`, when the active profile sets

@@ -1,5 +1,5 @@
 /**
- * jardopi-memory/failures — Reflexion-style failure memory.
+ * sypi-memory/failures — Reflexion-style failure memory.
  *
  * The capture engine remembers durable FACTS. This remembers durable
  * MISTAKES: it pairs a failed tool call (`tool_result.isError`) with the fix that
@@ -11,7 +11,7 @@
  * string normalize + a sha256 + a Map push at `tool_result`, and a Map lookup at
  * `tool_call`. Pairing + persistence happen once, at a session boundary, alongside
  * the capture pass that already runs there. Lessons live in a single JSON file
- * under `~/.pi/agent/jardopi/memory/` (L3), a distinct record type, so existing
+ * under `~/.pi/agent/sypi/memory/` (L3), a distinct record type, so existing
  * vector facts are untouched.
  *
  * The store file is treated as untrusted: malformed/off-shape entries are dropped
@@ -29,7 +29,7 @@ export const MAX_EVENTS = 2000;
 /** Error text is trimmed to this many chars: a lesson is a hint, not a log. */
 export const ERROR_SNIPPET_MAX = 160;
 /** Marks an injected failure hint so it's recognizable in the transcript. */
-export const FAILURE_MARKER = "⟦jardopi-memory:failure⟧";
+export const FAILURE_MARKER = "⟦sypi-memory:failure⟧";
 
 /** One observed tool call, logged as the session runs (the pairing raw material). */
 export interface FailureEvent {

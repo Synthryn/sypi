@@ -1,5 +1,5 @@
 /**
- * jardopi-hashline — the ONE edit tool. Content-hash-anchored edits: every line
+ * sypi-hashline — the ONE edit tool. Content-hash-anchored edits: every line
  * has a stable 8-hex anchor (sha256 of the line, trailing whitespace ignored),
  * so edits address by anchor hash or exact line text with no line-number drift.
  * On a miss the tool returns nearest candidate anchors; every edit returns fresh
@@ -9,7 +9,7 @@ import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { Type } from "typebox";
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
 import { genericToolCard, strArg, toolCardRenderers } from "../../core/index.ts";
 
 export function lineHash(line: string): string {

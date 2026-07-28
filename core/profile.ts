@@ -1,7 +1,7 @@
 /**
- * jardopi-core/profile — active-profile resolution. Profiles are one JSON
- * file each under `jardopi/profiles/`; active name lives in `state.json`
- * (a project can pin its own via `.pi/jardopi/profile`). No god-extension.
+ * sypi-core/profile — active-profile resolution. Profiles are one JSON
+ * file each under `sypi/profiles/`; active name lives in `state.json`
+ * (a project can pin its own via `.pi/sypi/profile`). No god-extension.
  */
 import {
   existsSync,
@@ -71,23 +71,23 @@ export interface Profile {
   name: string;
   /** Extension gating: `enabled` acts as a whitelist when present, else `disabled` subtracts. */
   extensions?: ToggleGate;
-  /** Permission ruleset name (jardopi/permissions/<name>.jsonl). */
+  /** Permission ruleset name (sypi/permissions/<name>.jsonl). */
   permissions?: string;
   /** MCP server configs active under this profile. */
   mcp?: Record<string, unknown>;
   /** Preferred model, e.g. "anthropic/claude-...". */
   model?: string;
-  /** TUI theme name applied at session start (jardopi-statusline; default "maple"). */
+  /** TUI theme name applied at session start (sypi-statusline; default "maple"). */
   theme?: string;
-  /** Skill gating (jardopi-skills), same semantics as `extensions`. */
+  /** Skill gating (sypi-skills), same semantics as `extensions`. */
   skills?: ToggleGate;
-  /** Subagent preset name (jardopi-subagents; overrides the stored preset when set). */
+  /** Subagent preset name (sypi-subagents; overrides the stored preset when set). */
   subagentPreset?: string;
-  /** Default thinking level (jardopi-effort; a live /effort choice wins over it). */
+  /** Default thinking level (sypi-effort; a live /effort choice wins over it). */
   effort?: string;
-  /** Bash timeout tunables (jardopi-bash-timeout; unset fields fall back to its code defaults). */
+  /** Bash timeout tunables (sypi-bash-timeout; unset fields fall back to its code defaults). */
   bashTimeout?: { defaultMs?: number; maxMs?: number };
-  /** Compaction tunables (jardopi-compaction; unset fields fall back to its code defaults). */
+  /** Compaction tunables (sypi-compaction; unset fields fall back to its code defaults). */
   compaction?: {
     autoCompact?: boolean;
     truncateToolResults?: boolean;
@@ -100,19 +100,19 @@ export interface Profile {
     segments?: boolean;
   };
   /**
-   * Memory tunables (jardopi-memory): `reSearch` (post-compaction re-search),
+   * Memory tunables (sypi-memory): `reSearch` (post-compaction re-search),
    * `autoCapture` (transcript fact extraction), `dream` (consolidation pass).
    */
   memory?: {
     reSearch?: boolean;
     autoCapture?: boolean;
     dream?: boolean;
-    /** Optional local embedder (jardopi-memory); off by default -> fastembed. */
+    /** Optional local embedder (sypi-memory); off by default -> fastembed. */
     localEmbedder?: { module?: string; footprintBytes?: number };
   };
-  /** rtk proxy tunables (jardopi-rtk; unset fields fall back to its code defaults). */
+  /** rtk proxy tunables (sypi-rtk; unset fields fall back to its code defaults). */
   rtk?: { bypassPrefix?: string; binary?: string };
-  /** Statusline display toggles (jardopi-statusline); all off by default. */
+  /** Statusline display toggles (sypi-statusline); all off by default. */
   statusline?: {
     tempo?: boolean;
     latency?: boolean;
@@ -125,9 +125,9 @@ export interface Profile {
       context?: { warn?: number; critical?: number };
     };
   };
-  /** Input-cleaning tunables (jardopi-inclean; ANSI-strip is always on, this gates filler-compress, default on). */
+  /** Input-cleaning tunables (sypi-inclean; ANSI-strip is always on, this gates filler-compress, default on). */
   inclean?: { filler?: boolean };
-  /** Prompt-cache break attribution (jardopi-anthropic-billing; off unless explicitly true). */
+  /** Prompt-cache break attribution (sypi-anthropic-billing; off unless explicitly true). */
   cacheAttribution?: boolean;
   /**
    * Extension config blocks declared here as the typed source of truth.
@@ -144,13 +144,13 @@ export interface Profile {
     gateTimeoutMs?: number;
     rateLimitMs?: number;
   };
-  /** Scratch workspace TTL in days (jardopi-scratch; default 7). */
+  /** Scratch workspace TTL in days (sypi-scratch; default 7). */
   scratch?: { ttlDays?: number };
-  /** Caveman output compression (jardopi-caveman; off by default). */
+  /** Caveman output compression (sypi-caveman; off by default). */
   caveman?: { output?: boolean };
-  /** Session API-spend cap in USD (jardopi-loopguard; off unless set). */
+  /** Session API-spend cap in USD (sypi-loopguard; off unless set). */
   loopguard?: { budgetUsd?: number };
-  /** Drift/thrash detector (jardopi-drift; classifier opt-in, detour on). */
+  /** Drift/thrash detector (sypi-drift; classifier opt-in, detour on). */
   drift?: {
     classifier?: boolean;
     detour?: boolean;
@@ -159,7 +159,7 @@ export interface Profile {
     rateLimitMs?: number;
     classifierTimeoutMs?: number;
   };
-  /** Scope/blast-radius guard (jardopi-scope). */
+  /** Scope/blast-radius guard (sypi-scope). */
   scope?: {
     readBeforeEdit?: boolean;
     scopeGuard?: boolean;
@@ -169,9 +169,9 @@ export interface Profile {
     night?: { start?: number; end?: number };
     rateLimitMs?: number;
   };
-  /** Playbook injection (jardopi-playbook; opt-in). */
+  /** Playbook injection (sypi-playbook; opt-in). */
   playbook?: { enabled?: boolean };
-  /** Turn-end notification (jardopi-notify; on by default, ntfy push off). */
+  /** Turn-end notification (sypi-notify; on by default, ntfy push off). */
   notify?: {
     enabled?: boolean;
     minSeconds?: number;
@@ -183,53 +183,53 @@ export interface Profile {
       priority?: number;
     };
   };
-  /** Plan drafting (jardopi-plan; minimum recommended steps, default 3). */
+  /** Plan drafting (sypi-plan; minimum recommended steps, default 3). */
   plan?: { minSteps?: number };
-  /** Prompt-cache audit (jardopi-cacheaudit; passive scan off by default). */
+  /** Prompt-cache audit (sypi-cacheaudit; passive scan off by default). */
   cacheaudit?: { auto?: boolean };
-  /** Approval ergonomics (jardopi-permissions; posture default suggest). */
+  /** Approval ergonomics (sypi-permissions; posture default suggest). */
   approval?: { posture?: string; autoApprove?: string[] };
-  /** macOS seatbelt sandbox (jardopi-sandbox; opt-in, no-op off-macOS). */
+  /** macOS seatbelt sandbox (sypi-sandbox; opt-in, no-op off-macOS). */
   sandbox?: { mode?: string; approval?: string; trustedFolders?: string[] };
-  /** Type-while-working queue (jardopi-queue): armed flag (default off), two-lane
+  /** Type-while-working queue (sypi-queue): armed flag (default off), two-lane
    *  steer default (steer|followUp, default steer), watchdog force-flush delay. */
   queue?: { enabled?: boolean; defaultLane?: string; watchdogMs?: number };
-  /** Terminal OSC escapes (jardopi-osc; all off by default). */
+  /** Terminal OSC escapes (sypi-osc; all off by default). */
   osc?: { hyperlinks?: boolean; marks?: boolean; progress?: boolean };
-  /** Native code graph (jardopi-codegraph); autoIndex builds/refreshes the index
+  /** Native code graph (sypi-codegraph); autoIndex builds/refreshes the index
    *  in the background on session_start instead of only lazily on first tool
    *  call (default off). */
   codegraph?: { autoIndex?: boolean };
-  /** Web access backends (jardopi-web; by name, never credentials). */
+  /** Web access backends (sypi-web; by name, never credentials). */
   web?: {
     fetchBackend?: string;
     searchBackend?: string;
     searxngUrl?: string;
     cookieReuse?: boolean;
   };
-  /** Atlassian access (jardopi-atlassian; read-only by default). */
+  /** Atlassian access (sypi-atlassian; read-only by default). */
   atlassian?: { readOnly?: boolean; legacy3lo?: boolean };
-  /** LSP launch commands per language (jardopi-code-intel; env vars override). */
+  /** LSP launch commands per language (sypi-code-intel; env vars override). */
   codeIntel?: { servers?: Record<string, string> };
-  /** JS debug adapter binary (jardopi-debug; env JARDOPI_JS_DEBUG overrides). */
+  /** JS debug adapter binary (sypi-debug; env SYPI_JS_DEBUG overrides). */
   debug?: { jsAdapter?: string };
-  /** Anthropic URL-rewrite mode (jardopi-anthropic-billing). */
+  /** Anthropic URL-rewrite mode (sypi-anthropic-billing). */
   anthropic?: { rewriteMode?: string };
-  /** Non-secret provider config (jardopi-*-oauth); keys/tokens stay in the credential store. */
+  /** Non-secret provider config (sypi-*-oauth); keys/tokens stay in the credential store. */
   providers?: {
     xai?: { clientId?: string };
     minimax?: { host?: string };
     kimi?: { home?: string };
   };
-  /** OpenRouter upstream pins, model -> provider slug (jardopi-openrouter). */
+  /** OpenRouter upstream pins, model -> provider slug (sypi-openrouter). */
   openrouter?: { pins?: Record<string, string> };
-  /** MySQL budget + connection allowlist (jardopi-mysql); passwords stay in the keyring. */
+  /** MySQL budget + connection allowlist (sypi-mysql); passwords stay in the keyring. */
   mysql?: { costBudgetRows?: number; connections?: string[] };
-  /** Subagent per-role overrides (jardopi-subagents); roster defs stay in agents/*.md. */
+  /** Subagent per-role overrides (sypi-subagents); roster defs stay in agents/*.md. */
   subagents?: Record<string, { model?: string; effort?: string }>;
-  /** Session-start repo survey (jardopi-survey); on by default, injection hard-capped. */
+  /** Session-start repo survey (sypi-survey); on by default, injection hard-capped. */
   survey?: { enabled?: boolean; tokenCap?: number };
-  /** Minimal standing prompt guidelines appended by jardopi-prompt (default on). */
+  /** Minimal standing prompt guidelines appended by sypi-prompt (default on). */
   promptGuidelines?: boolean;
 }
 
@@ -514,27 +514,27 @@ export const PROFILE_DOC_SCHEMA = Type.Object(
       }),
     ),
     atlassian: Type.Optional(Type.Object({ readOnly: docBool(), legacy3lo: docBool() })),
-    codeIntel: docFuture("code-intel tunables (jardopi-code-intel)"),
-    debug: docFuture("debug tunables (jardopi-debug)"),
-    anthropic: docFuture("Anthropic provider tunables (jardopi-anthropic-billing)"),
+    codeIntel: docFuture("code-intel tunables (sypi-code-intel)"),
+    debug: docFuture("debug tunables (sypi-debug)"),
+    anthropic: docFuture("Anthropic provider tunables (sypi-anthropic-billing)"),
     providers: docFuture("provider defaults (config consolidation)"),
-    openrouter: docFuture("OpenRouter tunables (jardopi-openrouter)"),
-    mysql: docFuture("MySQL tunables (jardopi-mysql)"),
-    subagents: docFuture("subagent tunables (jardopi-subagents)"),
+    openrouter: docFuture("OpenRouter tunables (sypi-openrouter)"),
+    mysql: docFuture("MySQL tunables (sypi-mysql)"),
+    subagents: docFuture("subagent tunables (sypi-subagents)"),
     survey: Type.Optional(Type.Object({ enabled: docBool(), tokenCap: docNum() })),
     promptGuidelines: docBool(),
   },
   {
     $schema: "http://json-schema.org/draft-07/schema#",
     $id: PROFILE_SCHEMA_URL,
-    title: "jardopi profile",
+    title: "sypi profile",
     description:
-      "A jardopi profile (jardopi/profiles/<name>.json). Permissive: unknown keys are allowed; this schema drives editor autocomplete and value-type hints, not enforcement.",
+      "A sypi profile (sypi/profiles/<name>.json). Permissive: unknown keys are allowed; this schema drives editor autocomplete and value-type hints, not enforcement.",
     additionalProperties: true,
   },
 );
 
-export interface JardopiState {
+export interface SypiState {
   activeProfile?: string;
   /** Misc cross-session switches (cached versions, flags). */
   cache?: Record<string, unknown>;
@@ -547,16 +547,16 @@ export const DEFAULT_PROFILE = "personal";
  * returns this instead of `{}`, so a blank state never masquerades as
  * "no active profile" and drives a silent reset to default.
  */
-let lastGoodState: JardopiState | undefined;
+let lastGoodState: SypiState | undefined;
 let cachedStatePath: string | undefined;
 
 /** mtime-keyed cache of the last valid state.json parse (single slot; path-guarded). */
-let stateCache: MtimeEntry<JardopiState> | undefined;
+let stateCache: MtimeEntry<SypiState> | undefined;
 
 /** mtime-keyed cache of validated profiles, keyed by profile file path. */
 const profileCache = new Map<string, MtimeEntry<Profile | undefined>>();
 
-/** mtime-keyed cache of project `.pi/jardopi/profile` pins, keyed by pin file path. */
+/** mtime-keyed cache of project `.pi/sypi/profile` pins, keyed by pin file path. */
 const pinCache = new Map<string, MtimeEntry<string>>();
 
 function syncStateCache(path: string): void {
@@ -568,10 +568,10 @@ function syncStateCache(path: string): void {
 }
 
 /**
- * Read `jardopi/state.json`. A genuine first run yields empty state; a
+ * Read `sypi/state.json`. A genuine first run yields empty state; a
  * transient or corrupt read reuses the last-known-good instead.
  */
-export function readState(): JardopiState {
+export function readState(): SypiState {
   const path = statePath();
   syncStateCache(path);
   let mtimeMs: number;
@@ -598,7 +598,7 @@ export function readState(): JardopiState {
   try {
     const parsed: unknown = JSON.parse(raw);
     if (typeof parsed === "object" && parsed !== null) {
-      lastGoodState = parsed as JardopiState;
+      lastGoodState = parsed as SypiState;
       stateCache = { mtimeMs, size, value: lastGoodState };
       return lastGoodState;
     }
@@ -610,11 +610,11 @@ export function readState(): JardopiState {
 }
 
 /**
- * Shallow-merge a patch into `jardopi/state.json`, written atomically (temp
+ * Shallow-merge a patch into `sypi/state.json`, written atomically (temp
  * file + rename) so a concurrent reader never observes a truncated file.
  */
-export function writeState(patch: Partial<JardopiState>): JardopiState {
-  stateDir("."); // ensure jardopi home exists
+export function writeState(patch: Partial<SypiState>): SypiState {
+  stateDir("."); // ensure sypi home exists
   const path = statePath();
   const next = { ...readState(), ...patch };
   const tmp = `${path}.${process.pid}.tmp`;
@@ -743,22 +743,22 @@ export function rulesetFor(profile: Profile | undefined): string {
   return profile?.permissions ?? "personal";
 }
 
-/** Whether input filler-compress is on for a profile (jardopi-inclean; default ON — off only when explicitly false). */
+/** Whether input filler-compress is on for a profile (sypi-inclean; default ON — off only when explicitly false). */
 export function incleanFillerEnabled(profile: Profile | undefined): boolean {
   return profile?.inclean?.filler !== false;
 }
 
-/** Whether cache-break attribution is on for a profile (jardopi-anthropic-billing; default OFF). */
+/** Whether cache-break attribution is on for a profile (sypi-anthropic-billing; default OFF). */
 export function cacheAttributionEnabled(profile: Profile | undefined): boolean {
   return profile?.cacheAttribution === true;
 }
 
-/** Whether memory auto-capture is on for a profile (jardopi-memory; default OFF). */
+/** Whether memory auto-capture is on for a profile (sypi-memory; default OFF). */
 export function memoryAutoCaptureEnabled(profile: Profile | undefined): boolean {
   return profile?.memory?.autoCapture === true;
 }
 
-/** Whether memory dream consolidation is on for a profile (jardopi-memory; default OFF). */
+/** Whether memory dream consolidation is on for a profile (sypi-memory; default OFF). */
 export function memoryDreamEnabled(profile: Profile | undefined): boolean {
   return profile?.memory?.dream === true;
 }

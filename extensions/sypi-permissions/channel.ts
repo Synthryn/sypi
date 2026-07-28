@@ -1,8 +1,8 @@
 /**
- * jardopi-permissions/channel — the child side of the line protocol.
+ * sypi-permissions/channel — the child side of the line protocol.
  *
  * Inside a subagent child there's no interactive UI, but there is a side
- * channel to the spawning session: the child writes a `jardopi.perm.request`
+ * channel to the spawning session: the child writes a `sypi.perm.request`
  * line to stdout, and the owner's decision comes back as a `<id>.json` file
  * dropped into a per-child REPLY DIR. The gate polls that dir and resolves.
  *
@@ -13,7 +13,7 @@
  * SECURITY — fail closed: an unanswered request times out to `deny`, and a
  * malformed reply file is ignored (so it too ends in the timeout deny).
  *
- * This extension can't import jardopi-subagents, so the wire `type` strings
+ * This extension can't import sypi-subagents, so the wire `type` strings
  * are duplicated by convention — keep them byte-identical to that side. The
  * fs reader and both timers are injected so tests avoid a real process/dir/sleep.
  */
@@ -26,9 +26,9 @@ import type { PermissionQuery } from "../../core/index.ts";
 /** Owner's decision on an escalated ask. */
 export type PermDecision = "allow" | "deny";
 
-// Wire `type` discriminants — shared by convention with jardopi-subagents.
-export const PERM_REQUEST = "jardopi.perm.request";
-export const PERM_REPLY = "jardopi.perm.reply";
+// Wire `type` discriminants — shared by convention with sypi-subagents.
+export const PERM_REQUEST = "sypi.perm.request";
+export const PERM_REPLY = "sypi.perm.reply";
 
 interface PermRequestLine {
   type: typeof PERM_REQUEST;

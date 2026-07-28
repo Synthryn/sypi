@@ -1,5 +1,5 @@
 /**
- * jardopi-cacheaudit/detectors: pure, deterministic volatile-pattern detectors.
+ * sypi-cacheaudit/detectors: pure, deterministic volatile-pattern detectors.
  *
  * Prompt caching keys on a byte-identical stable prefix; one changed byte (a
  * date, timestamp, session id, mode flag, username) voids every cache

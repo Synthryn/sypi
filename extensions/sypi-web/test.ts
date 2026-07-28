@@ -131,7 +131,7 @@ const allow = (raw: string): void => {
   expect(() => assertUrlAllowed(new URL(raw)), raw).not.toThrow();
 };
 
-describe("jardopi-web ssrf", () => {
+describe("sypi-web ssrf", () => {
   it("denies non-http(s) schemes", () => {
     deny("ftp://example.com/file");
     deny("file:///etc/passwd");
@@ -221,7 +221,7 @@ describe("jardopi-web ssrf", () => {
 // Markdown rendering
 // ---------------------------------------------------------------------------
 
-describe("jardopi-web markdown", () => {
+describe("sypi-web markdown", () => {
   it("converts cleaned HTML to compact markdown", () => {
     const md = htmlToMarkdown(
       '<h2>Head</h2><p>Text with <a href="https://x.example/">link</a> and <strong>bold</strong>.</p>' +
@@ -250,7 +250,7 @@ describe("jardopi-web markdown", () => {
 // Fetch pipeline (HTML, PDF, text, caps, honest UA)
 // ---------------------------------------------------------------------------
 
-describe("jardopi-web fetch pipeline", () => {
+describe("sypi-web fetch pipeline", () => {
   it("turns an HTML page into boilerplate-free markdown", async () => {
     const { io, requests } = fakeIO({
       "https://site.example/post": {
@@ -266,9 +266,9 @@ describe("jardopi-web fetch pipeline", () => {
     expect(page.markdown).toContain("**bold**");
     expect(page.markdown).not.toContain("nav-boilerplate");
     expect(page.markdown).not.toContain("footer-boilerplate");
-    // honest identity: truthfully jardopi-web, impersonating nobody
+    // honest identity: truthfully sypi-web, impersonating nobody
     expect(requests[0]?.headers["user-agent"]).toBe(USER_AGENT);
-    expect(USER_AGENT.startsWith("jardopi-web/")).toBe(true);
+    expect(USER_AGENT.startsWith("sypi-web/")).toBe(true);
     expect(USER_AGENT).not.toContain("Mozilla");
     expect(baseHeaders()["user-agent"]).toBe(USER_AGENT);
   });
@@ -319,7 +319,7 @@ describe("jardopi-web fetch pipeline", () => {
 // Search backends
 // ---------------------------------------------------------------------------
 
-describe("jardopi-web search", () => {
+describe("sypi-web search", () => {
   it("parses DDG results, decodes uddg redirects, and drops ads", () => {
     const items = parseDdgHtml(DDG_HTML, 5);
     expect(items).toHaveLength(2);
@@ -365,7 +365,7 @@ describe("jardopi-web search", () => {
 // Config + tool wiring (temp PI_CODING_AGENT_DIR via the harness)
 // ---------------------------------------------------------------------------
 
-describe("jardopi-web config", () => {
+describe("sypi-web config", () => {
   it("defaults to plain fetch + ddg search with no profile", () => {
     const h = createHarness();
     expect(webConfig(h.cwd)).toEqual({
@@ -390,7 +390,7 @@ describe("jardopi-web config", () => {
   });
 });
 
-describe("jardopi-web tool", () => {
+describe("sypi-web tool", () => {
   it("registers exactly one tool and loads as an extension", async () => {
     const h = createHarness();
     await h.load(extension);
@@ -532,7 +532,7 @@ function crawlProfile(web: Record<string, unknown>): void {
   writeProfile({ name: "personal", web } as Profile);
 }
 
-describe("jardopi-web crawl4ai", () => {
+describe("sypi-web crawl4ai", () => {
   it("registers no slash command; provisioning is automatic, not a command", async () => {
     const h = createHarness();
     await h.load(extension);
@@ -832,7 +832,7 @@ function mkPage(
   };
 }
 
-describe("jardopi-web spa detection", () => {
+describe("sypi-web spa detection", () => {
   it("flags challenge markers, empty shells, and passes real HTML/PDF", () => {
     expect(looksLikeSpaOrChallenge(mkPage("# X\nurl\n\nJust a moment...", 400, "html"))).toBe(true);
     expect(
@@ -849,7 +849,7 @@ describe("jardopi-web spa detection", () => {
   });
 });
 
-describe("jardopi-web tiered fetch", () => {
+describe("sypi-web tiered fetch", () => {
   it("a plain-HTML site skips the browser even when the crawler is installed", async () => {
     createHarness();
     const { io } = fakeIO({
@@ -919,7 +919,7 @@ describe("jardopi-web tiered fetch", () => {
 // llms.txt preference
 // ---------------------------------------------------------------------------
 
-describe("jardopi-web llms.txt", () => {
+describe("sypi-web llms.txt", () => {
   it("recognizes root URLs", () => {
     expect(isRootUrl("https://x.example/")).toBe(true);
     expect(isRootUrl("https://x.example")).toBe(true);
@@ -958,7 +958,7 @@ describe("jardopi-web llms.txt", () => {
 // op:map: sitemap URL inventory
 // ---------------------------------------------------------------------------
 
-describe("jardopi-web sitemap", () => {
+describe("sypi-web sitemap", () => {
   it("parses <loc> URLs, flags an index, decodes entities, drops non-http", () => {
     const flat = parseSitemapLocs(
       "<urlset><url><loc>https://a.example/1</loc></url><url><loc>https://a.example/x?a=1&amp;b=2</loc></url><url><loc>ftp://a.example/no</loc></url></urlset>",
@@ -1005,7 +1005,7 @@ describe("jardopi-web sitemap", () => {
 // New tool ops: research combo, llms.txt-preferring fetch, map
 // ---------------------------------------------------------------------------
 
-describe("jardopi-web research/map ops", () => {
+describe("sypi-web research/map ops", () => {
   it("op:research fetches full content for the top-k hits in one call", async () => {
     const h = createHarness();
     const { io } = fakeIO({

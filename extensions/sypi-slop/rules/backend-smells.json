@@ -9,7 +9,7 @@
     "regex": "(?://|#)\\s*(?:increment|decrement|set (?:the )?\\w+|get (?:the )?\\w+|return (?:the )?\\w+|loop (?:over|through)|iterate over|create (?:a )?new|instantiate|initialize (?:the )?\\w+|assign (?:the )?\\w+|declare (?:the )?\\w+|call (?:the )?(?:function|method)|add \\d+ to)\\b",
     "example": "i++; // increment i by one",
     "fix": "Delete comments that restate the code. Keep only comments that explain a non-obvious why (a workaround, an invariant, a subtle edge case).",
-    "source": "Authored for jardopi-slop (backend gap #1); adjacent to tropes over-commenting-the-obvious"
+    "source": "Authored for sypi-slop (backend gap #1); adjacent to tropes over-commenting-the-obvious"
   },
   {
     "id": "empty-catch-rethrow",
@@ -21,7 +21,7 @@
     "regex": "catch\\s*\\([^)]*\\)\\s*\\{\\s*throw\\s+\\w+;?\\s*\\}",
     "example": "try { doWork(); } catch (err) { throw err; }",
     "fix": "Remove the try/catch entirely — an unmodified rethrow is a no-op. Keep a catch only when it adds context (wrap the error), performs cleanup, or converts to a domain error.",
-    "source": "Authored for jardopi-slop (backend gap #1: defensive noise)"
+    "source": "Authored for sypi-slop (backend gap #1: defensive noise)"
   },
   {
     "id": "redundant-boolean-literal-compare",
@@ -33,7 +33,7 @@
     "regex": "(?:===|==|!==|!=)\\s*(?:true|false)\\b",
     "example": "if (isReady === true) { start(); }",
     "fix": "Use the value directly: 'if (isReady)' / 'if (!isReady)'. Reserve explicit boolean comparison for values that are genuinely tri-state (true | false | undefined) and even then narrow deliberately.",
-    "source": "Authored for jardopi-slop (backend gap #1: defensive noise)"
+    "source": "Authored for sypi-slop (backend gap #1: defensive noise)"
   },
   {
     "id": "redundant-null-guard",
@@ -44,7 +44,7 @@
     "scope": "any",
     "example": "function greet(name: string) { if (name == null) return; return `hi ${name}`; }",
     "fix": "Delete guards whose false branch is unreachable given the types. Let the type system carry the guarantee; guard only genuinely nullable inputs (external/tool data), and validate those once at the boundary.",
-    "source": "Authored for jardopi-slop (backend gap #1: defensive noise — model judgment)"
+    "source": "Authored for sypi-slop (backend gap #1: defensive noise — model judgment)"
   },
   {
     "id": "needless-abstraction",
@@ -55,6 +55,6 @@
     "scope": "any",
     "example": "function createUser(name: string): User { return new User(name); }  // only ever calls new User",
     "fix": "Inline the single-use wrapper/factory and call the concrete thing directly. Introduce the abstraction when (and only when) a real second caller or variation appears — not speculatively.",
-    "source": "Authored for jardopi-slop (backend gap #1: needless abstraction — model judgment)"
+    "source": "Authored for sypi-slop (backend gap #1: needless abstraction — model judgment)"
   }
 ]

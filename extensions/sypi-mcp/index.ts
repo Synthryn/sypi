@@ -1,5 +1,5 @@
 /**
- * jardopi-mcp — one generic MCP client (Pi has no native MCP). Connects to the
+ * sypi-mcp — one generic MCP client (Pi has no native MCP). Connects to the
  * MCP servers configured in the ACTIVE profile (`profile.mcp`) and surfaces each
  * server's tools namespaced `<server>__<tool>`; a server absent, `enabled:false`,
  * or gated to other profiles surfaces nothing. Native rebuilds (codegraph, fff)
@@ -8,8 +8,8 @@
  * siblings; the transport is injected (`./client.ts`) so the flow tests headless.
  */
 import { Type } from "typebox";
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { getSelectListTheme } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent";
+import { getSelectListTheme } from "@synthryn/sypi-coding-agent";
 import type { TSchema } from "typebox";
 import {
   activeProfile,
@@ -23,7 +23,7 @@ import {
 } from "../../core/index.ts";
 // Heavy tui component — type-only in the barrel; values deep-imported.
 import { type FormStep, runForm } from "../../core/tui/form.ts";
-import type { SelectItem } from "@earendil-works/pi-tui";
+import type { SelectItem } from "@synthryn/sypi-tui";
 import type { Profile } from "../../core/index.ts";
 import type { McpBoardAction, McpRow } from "./board.ts";
 import { BOARD_HINT, createMcpBoard } from "./board.ts";
@@ -274,7 +274,7 @@ function registerMcpTool(
       try {
         const callResult = await client.callTool(tool.name, params);
         warnOnOutputDrift(tool, callResult, serverName, ctx);
-        // Inlined verbatim: condensing an oversized result is jardopi-toolresult's
+        // Inlined verbatim: condensing an oversized result is sypi-toolresult's
         // `tool_result` job, which hard-truncates and spills the true original to a
         // recovery file. Doing it here too would only condense a condensation.
         return toToolResult(callResult);
@@ -432,7 +432,7 @@ export function buildServerRows(state: McpState): McpRow[] {
 function howToAddHint(profileName: string): string {
   return [
     "add a server from the /mcp board (press a) — no JSON to hand-edit",
-    `servers are stored under "mcp" in jardopi/profiles/${profileName}.json`,
+    `servers are stored under "mcp" in sypi/profiles/${profileName}.json`,
   ].join("\n");
 }
 
