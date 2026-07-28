@@ -23,5 +23,5 @@
     "isolatedModules": true,
     "verbatimModuleSyntax": true
   },
-  "include": ["core", "extensions", "src", "test"]
+  "include": ["core", "extensions", "src", "test", "tooling"]
 }

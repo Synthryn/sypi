@@ -14,15 +14,17 @@
   },
   "overrides": [
     {
-      "files": ["scripts/**"],
+      // Build and gate tooling reports to a terminal it owns; there is no
+      // ctx.ui to route through and no session logger to attach to.
+      "files": ["scripts/**", "tooling/**"],
       "rules": { "no-console": "off" }
     }
   ],
   "ignorePatterns": [
     "node_modules",
     "dist",
-    // T-019: vendored upstream tree under a different linter/formatter — never
-    // silently re-lint it; adopt directories progressively in follow-up tickets
+    // Vendored upstream tree under a different linter/formatter — never
+    // silently re-lint it; adopt directories progressively as they are deliberately absorbed
     "packages"
   ]
 }
