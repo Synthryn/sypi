@@ -10,7 +10,6 @@ import { basename, dirname, isAbsolute, join, relative } from "node:path";
 import { Type } from "typebox";
 import type { ExecResult, ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { getSelectListTheme } from "@earendil-works/pi-coding-agent";
-import { Input } from "@earendil-works/pi-tui";
 import {
   genericToolCard,
   mountBoard,
@@ -175,6 +174,8 @@ const ATLASSIAN_TOOL = "atlassian";
 const DIFF_LINE_BUDGET = 400;
 /** Floor per file: the `diff --git`/index/`---`/`+++` header always survives truncation. */
 const SECTION_MIN_LINES = 4;
+/** Custom-message tag for the model-facing review request (never shown to the user). */
+const REVIEW_MESSAGE_TYPE = "jardopi.review";
 
 interface ReviewRefs {
   base: string | undefined;
@@ -436,73 +437,36 @@ export function registerReviewCommands(pi: ExtensionAPI): void {
       return;
     }
     let compare = parsed.compare;
-    let base = parsed.base;
-    // Interactive flow: no explicit args → pick base, then source (TUI only)
-    if (rest.trim() === "" && ctx.mode === "tui" && ctx.hasUI) {
+    // No explicit target → open the branch picker (TUI only). Esc cancels.
+    if (compare === undefined && rest.trim() === "" && ctx.mode === "tui" && ctx.hasUI) {
       const { branches, current } = await listBranches(cwd);
-      if (branches.length === 0) {
-        ctx.ui.notify(`${invocation}: no branches found`, "error");
-        return;
-      }
-      // 1. Pick base branch (the branch to review against)
-      const pickedBase = await mountBoard<BranchBoardResult>(
-        ctx,
-        (done) => createBranchBoard(branches, undefined, getSelectListTheme(), done),
-        { height: "centered", title: "Review: base branch", legend: () => [BRANCH_BOARD_HINT] },
-      );
-      if (pickedBase === undefined) return;
-      base = pickedBase;
-      // 2. Pick source branch (the branch being reviewed)
-      const pickedCompare = await mountBoard<BranchBoardResult>(
-        ctx,
-        (done) => createBranchBoard(branches, current, getSelectListTheme(), done),
-        { height: "centered", title: "Review: source branch", legend: () => [BRANCH_BOARD_HINT] },
-      );
-      if (pickedCompare === undefined) return;
-      compare = pickedCompare;
-      // 3. Ticket input (if atlassian active)
-      if (atlassianActive(pi)) {
-        const pickedTicket = await centeredTicketInput(ctx);
-        if (pickedTicket === undefined) return;
-        const invalid = validateTicket(pickedTicket);
-        if (invalid !== undefined) {
-          ctx.ui.notify(`${invocation}: ${invalid}`, "error");
-          return;
-        }
-        ticket = pickedTicket.trim().toUpperCase();
-      }
-    } else {
-      // Original fallback: single picker for compare, then resolve defaults
-      if (compare === undefined && rest.trim() === "" && ctx.mode === "tui" && ctx.hasUI) {
-        const { branches, current } = await listBranches(cwd);
-        if (branches.length > 0) {
-          const picked = await mountBoard<BranchBoardResult>(
-            ctx,
-            (done) => createBranchBoard(branches, current, getSelectListTheme(), done),
-            { height: "centered", title: "Review a branch", legend: () => [BRANCH_BOARD_HINT] },
-          );
-          if (picked === undefined) return;
-          compare = picked;
-        }
-      }
-      compare ??= await resolveCurrentBranch(cwd);
-      if (compare === undefined) {
-        ctx.ui.notify(
-          `${invocation}: could not determine the current branch — pass one: ` +
-            `/${invocation} <base> against <compare>`,
-          "error",
+      if (branches.length > 0) {
+        const picked = await mountBoard<BranchBoardResult>(
+          ctx,
+          (done) => createBranchBoard(branches, current, getSelectListTheme(), done),
+          { height: "centered", title: "Review a branch", legend: () => [BRANCH_BOARD_HINT] },
         );
-        return;
+        if (picked === undefined) return;
+        compare = picked;
       }
-      base ??= await resolveDefaultBase(cwd);
-      if (base === undefined) {
-        ctx.ui.notify(
-          `${invocation}: no default branch found (looked for origin/HEAD, main, master) — ` +
-            `pass one: /${invocation} <base> against <compare>`,
-          "error",
-        );
-        return;
-      }
+    }
+    compare ??= await resolveCurrentBranch(cwd);
+    if (compare === undefined) {
+      ctx.ui.notify(
+        `${invocation}: could not determine the current branch — pass one: ` +
+          `/${invocation} <base> against <compare>`,
+        "error",
+      );
+      return;
+    }
+    const base = parsed.base ?? (await resolveDefaultBase(cwd));
+    if (base === undefined) {
+      ctx.ui.notify(
+        `${invocation}: no default branch found (looked for origin/HEAD, main, master) — ` +
+          `pass one: /${invocation} <base> against <compare>`,
+        "error",
+      );
+      return;
     }
     if (!(await refExists(cwd, base))) {
       ctx.ui.notify(`${invocation}: base branch not found: ${base}`, "error");
@@ -526,10 +490,16 @@ export function registerReviewCommands(pi: ExtensionAPI): void {
       );
       return;
     }
-    // Feed the diff to the model and trigger a turn so it writes the review.
-    // sendUserMessage always triggers a turn; sendMessage's triggerTurn only
-    // works when agent is idling after tool calls, not from a command handler.
-    pi.sendUserMessage(buildReviewRequest(base, compare, budgetDiff(body, base, compare), ticket));
+    // Feed the diff to the MODEL invisibly (display:false) and let it write the
+    // review. The raw diff never enters the transcript — only the review does.
+    pi.sendMessage(
+      {
+        customType: REVIEW_MESSAGE_TYPE,
+        content: buildReviewRequest(base, compare, budgetDiff(body, base, compare), ticket),
+        display: false,
+      },
+      { triggerTurn: true },
+    );
     ctx.ui.notify(
       `${invocation}: reviewing ${base}...${compare} (what ${compare} adds over ${base})`,
       "info",
@@ -550,32 +520,6 @@ export function registerReviewCommands(pi: ExtensionAPI): void {
 }
 
 /** Max chars of stdout/stderr kept in a shadow-git failure message. */
-/**
- * A centered input board for entering a Jira ticket key.
- * Enter submits, Esc/q cancels (returns undefined).
- */
-function centeredTicketInput(ctx: ExtensionContext): Promise<string | undefined> {
-  return mountBoard<string | undefined>(
-    ctx,
-    (done) => {
-      const input = new Input();
-      input.focused = true;
-      input.onSubmit = (value): void => done(value);
-      input.onEscape = (): void => done(undefined);
-      return {
-        render: (width): string[] => input.render(width),
-        invalidate: (): void => input.invalidate(),
-        handleInput: (data): void => input.handleInput(data === "q" ? "\x1b" : data),
-      };
-    },
-    {
-      height: "centered",
-      title: "Review: ticket",
-      legend: () => ["enter submit · q/esc cancel"],
-    },
-  );
-}
-
 const EXEC_OUTPUT_CLAMP = 500;
 
 /** Substring git prints (usually to stderr, version-dependent) when `add -A`

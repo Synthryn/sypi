@@ -1,133 +1,89 @@
-# AGENTS.md — jardopi project rules
+# AGENTS.md — jardopi repository laws
 
-Rules for any AI or human working in this repo. Hard constraints, not suggestions. When these conflict with default agent behavior, these win.
+These laws bind every human and agent working in this repository. When another instruction conflicts, these win. jardopi is a personal Pi setup built as independent extensions on `@earendil-works/pi-coding-agent`; Pi APIs are framework dependencies, but third-party Pi extensions are never installed or imported. See the [extension catalog](https://jardo5.github.io/jardopi/reference/extensions/) and @docs/extensions-map.md.
 
-A personal Pi coding-agent setup, built as independent extensions on the Pi host (`@earendil-works/pi-coding-agent`). Core principle: rebuild features my way. Never install or import someone else's Pi extension; reading their source for behavior is fine. Pi's own platform APIs (`pi.registerTool`, `ctx.ui.*`, `ctx.compact()`, native OAuth helpers) are the framework, like importing React — use them freely.
+## L1. Keep the repository pure
 
-Extension catalog: the [extensions reference](https://jardo5.github.io/jardopi/reference/extensions/) and [`docs/extensions-map.md`](./docs/extensions-map.md).
+Never create agent configuration, state, sessions, memory, scratch files, or tool dotdirs here—not tracked, untracked, or temporary. This includes `.claude/`, `.claude.json`, `CLAUDE.local.md`, `.cursor/`, `.cursorrules`, `.aider*`, `.continue/`, `.windsurf/`, `.codeium/`, `.github/copilot*`, `.agent/`, `.agents/`, `.serena/`, `.crush/`, `.opencode/`, `.goose/`, `*.session.json`, `scratchpad/`, `.ai/`, and equivalents. Only this hand-directed `AGENTS.md` and its `CLAUDE.md` pointer are allowed. Ordna's gitignored `tasks/` and `.ordna/` are the sole local project-management exception. Put working files outside the repository; `.gitignore` is a backstop, not permission.
 
----
+In prose, comments, JSDoc, READMEs, and docs, name only **jardopi**, or **Pi** when referring to the host. Other harness names are allowed only where load-bearing: first-party identity strings and their rationale; `jardopi-cc-seed` credential paths; `jardopi-prompt` rule filenames and paths; the isolated-harness benchmark roster; the banned-path list above and `.gitignore`; `jardopi-slop` data; and product/model names. Ordinary homographs such as a parser cursor and the permissions `copilot` posture are fine. If uncertain, stop and flag it.
 
-## 1. Zero AI files, and only jardopi/Pi gets named
+## L2. Use maximally strict TypeScript
 
-Never create agent/tool config, state, session, memory, or scratch files inside this repo. Not tracked, not untracked, not "temporarily." Non-exhaustive:
+Honor every `tsconfig.json` strictness flag, including unchecked indexes, exact optionals, explicit overrides and returns, switch fallthrough, index-signature access, unused symbols, unreachable code, isolated modules, and verbatim module syntax. `any`, unjustified `@ts-ignore` or `@ts-expect-error`, and non-null assertions are banned. Narrow `unknown`, handle `undefined`, prefer type aliases and discriminated unions, and validate external/tool input with Typebox. Every exported function has an explicit return type. Throw informative `Error` subclasses; never swallow errors or leave an empty `catch`.
 
-```
-.claude/  .claude.json  CLAUDE.local.md   .cursor/  .cursorrules   .aider*   .continue/
-.windsurf/  .codeium/  .github/copilot*   .agent/  .agents/  .serena/  .crush/
-.opencode/  .goose/   *.session.json   scratchpad/   .ai/   any AI tool's dotdir
-```
+## L3. Comments must earn their space
 
-- The only AI-authored files allowed are hand-directed instruction docs: this `AGENTS.md` and the `CLAUDE.md` pointer to it.
-- Exception, Ordna: `tasks/` and `.ordna/` are a deliberate local project-management tool. Gitignored, local-only, never committed, managed via the `ordna` CLI.
-- Temp and working files go to a scratchpad outside the repo, never the working tree.
-- `.gitignore` backstops accidents; it is not permission to write one.
-- Mirrors L3: jardopi writes nothing into a user's repo, and nothing writes AI cruft into this one.
+Never comment out code, narrate an edit, restate the next line, or cite these laws at the call site. Comments explain only a non-obvious algorithm, workaround, protocol/security constraint, or gotcha, and must be shorter than the code they document. Keep file headers within six lines. State each fact once. Values deserve comments only when their choice is non-obvious. Use JSDoc for purpose, parameters, and returns where an exported API genuinely benefits, not reflexively and never on an individual test. Preserve licenses, justified suppressions, functional directives, shebangs, and section dividers used for navigation in files over 250 lines. Keep comment density near or below 15% except in genuinely security- or protocol-heavy modules.
 
-**Naming other harnesses.** In prose — comments, JSDoc, READMEs, docs — the only coding agent this repo names is **jardopi**, or **Pi** where the host itself is meant. Never Claude Code, Codex, Kilo, Kiro, OpenCode, oh-my-pi, Aider, Cursor, Windsurf, Copilot, Crush, Goose, or any other harness.
+## L4. Let the repository tools decide style
 
-The exception is **load-bearing** references, which stay verbatim and are not lint:
+Lint with `oxlint --deny-warnings`; do not weaken rules inline to pass. Fix violations of explicit `any`, non-null assertions, unused values, floating promises, equality, console use, and type-import consistency. Use the project logger or `ctx.ui`, never `console`. Format with `oxfmt`; run it after Markdown edits too. Terminal UI may use Nerd Font glyphs, but never emoji, dingbats, or geometric symbols. GitHub-facing Markdown uses ASCII rather than private-use glyphs; typographic punctuation and box drawing remain legal.
 
-- L6 first-party identity strings (`claude-code/<ver>`, `grok-cli/<ver>`, `kimi-code-cli/<ver>`, client ids, beta flags, tool-name shims) — and the comments explaining why each is required.
-- `jardopi-cc-seed` credential paths, `jardopi-prompt`'s rules filenames and `.cursor`/`.claude` rules subpaths.
-- The cross-harness benchmark roster under `test/bench/isolated-harness/`.
-- The banned-dotdir list above and its `.gitignore` mirror.
-- `jardopi-slop` detection data.
-- Model and product names (Claude, Opus, Sonnet, Haiku, Grok, Kimi, Claude Pro/Max) — not harnesses.
-- Homographs: `cursor` meaning a terminal/parser/DB cursor, `copilot` as the `jardopi-permissions` approval posture.
+## L5. Extensions are independent domains
 
-If a task seems to need a banned path, or you cannot tell whether a reference is load-bearing, stop and flag it. Never guess.
+An extension imports only Pi and `jardopi-core`, never another extension. Move logic into core only when a second extension needs it; otherwise keep it local. Use the fixed `../../jardopi/core/index.ts` import. Register at most one model-facing tool per extension, selecting behavior with an `op` parameter. Re-registering Pi built-ins under their existing names solely to restyle them is the only exception.
 
-## 2. TypeScript, maximum strictness
+Extensions are TypeScript loaded by jiti, require no build, and use Typebox tool schemas. They have no runtime dependencies beyond core except `jardopi-memory`. All code is GPLv2; derivatives remain GPLv2 and implementations remain original.
 
-- `strict: true` plus every extra flag (`tsconfig.json`): `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `noImplicitOverride`, `noImplicitReturns`, `noFallthroughCasesInSwitch`, `noPropertyAccessFromIndexSignature`, `noUnusedLocals`, `noUnusedParameters`, `allowUnreachableCode: false`, `isolatedModules`, `verbatimModuleSyntax`.
-- `any` is banned. Use `unknown` plus narrowing, or a real type. No `as any`; no `@ts-ignore`/`@ts-expect-error` without a one-line justification comment on the same construct.
-- No non-null assertions (`!`) to silence the compiler. Handle `undefined` — `noUncheckedIndexedAccess` exists for this.
-- Prefer `type` aliases and discriminated unions. Validate external and tool input with Typebox schemas. Never trust `unknown` blindly.
-- Every exported function gets an explicit return type. No implicit `any` params.
-- Throw `Error` subclasses with messages. Never swallow errors. No empty `catch`.
+## L6. Write no state into a user's repository
 
-## 3. Comments
+Session state belongs in `pi.appendEntry()`; global and cross-session state belongs under Pi's `PI_CODING_AGENT_DIR` at `jardopi/`. Never create `~/.jardopi/`. Pi-native files required by Pi's loaders—`auth.json`, `settings.json`, `themes/`, and `agents/`—are documented exceptions. The only project-local state honored is a user-created, trust-gated `.pi/jardopi/` override. jardopi must leave both user repositories and this repository free of generated state.
 
-Use comments sparingly. The enforced standard:
+## L7. Give every resource one canonical home
 
-- **Never comment out code.** Delete it. Git remembers.
-- **Never narrate the act of changing code.** No past tense about edits — "added", "removed", "changed", "now handles", "updated to". Bad: `this.timeout(10_000); // Increase timeout for API calls`. Bad: `// This function now validates the input before processing`.
-- **Never restate what the next line obviously does.**
-- **A comment must be shorter than the code it documents.** A 4-line function gets at most a 1-line doc. Over that, cut it to one line or delete it. A comment longer than its code is the single most reliable bloat signal in this repo.
-- **File headers: 6 lines max**, `/**` and `*/` included. One sentence on what the module is, plus at most one genuinely non-obvious constraint. Not an architecture essay, not a migration history, not a restatement of what the exports already say.
-- **No doctrine citations in code.** `(L10: nothing hardcoded shut)`, `(L3)`, `per AGENTS.md §7`, `(T-358)`. The rule lives here; repeating it at the call site is noise. The one exception is L6 identity rationale, where the constraint is security-critical and non-obvious.
-- **State the fact once.** The same explanation in the file header and on the symbol means deleting it from the header.
-- **Consts earn a comment only when the VALUE is non-obvious.** Keep "2 minutes, long enough that a real boundary lands first"; drop "tunable per profile via `x.y`" — the schema already says that.
-- **Comment only what is genuinely non-obvious**: a tricky algorithm, a non-obvious workaround, a gotcha that would bite the next reader, or the "why" behind a security or protocol constraint (L6 identity, fail-closed permission checks, transport quirks). These earn their place — keep them tight.
-- **JSDoc is the documentation form** for exported functions: purpose, params, return. Not inline prose walking through the logic step by step. Add it where an export genuinely benefits; do not paper every symbol reflexively, and never JSDoc an individual `it(...)` block — the test name is the doc. If the name and signature already say it, there is no doc to write.
-- **Preserved by default**: license headers, `@ts-expect-error` and lint-suppression justifications (§2 requires them), functional directives that only look like comments (`# syntax=`, shebangs), and `// ── name ─────` section dividers in files over 250 lines, where they are navigation. Below that length a divider is decoration — cut it.
-- **Rule of thumb**: comment lines should sit near or below 15% of a file. Security and protocol modules (L6 identity, the permission guard, the SQL gate, SSRF, ANSI/transport handling) legitimately run higher — nothing else does.
+Use `core/paths`. Store singleton configuration at `jardopi/<domain>.json`, resource collections at `jardopi/<domain>/`, and project data at `jardopi/<domain>/<basename>-<8hex sha256(abspath)>/`. Two extensions never invent competing homes for one resource kind. Store secrets in the OS keyring or atomically in a `0600` file.
 
-## 4. Lint, format, glyphs
+Match configuration to its scope: work/personal differences are fields in `jardopi/profiles/<name>.json`; global tunables, registries, live selections, and protected data use `jardopi/<domain>.json`; only invariant behavior stays as code constants. Promote plausibly tunable constants instead of hardcoding them shut. Current shared core domains are paths, profiles, permissions, secrets, usage, OAuth, caveman style, rtk, Markdown/width rendering, and the shared UI kit.
 
-- Lint: `oxlint` (`.oxlintrc.json`), warnings are errors (`--deny-warnings`). Enforced: `no-explicit-any`, `no-non-null-assertion`, `no-unused-vars`, `no-floating-promises`, `eqeqeq`, `no-console` (use the project logger or `ctx.ui`), consistent-type-imports. Never disable a rule inline just to pass — fix the code; a genuinely needed suppression gets a reason.
-- Format: `oxfmt` (`oxfmt.toml`). Don't hand-format or fight it. `npm run format` writes, `npm run format:check` verifies. It formats Markdown too — run `npm run format` after editing docs or `format:check` fails.
-- Terminal icons: Nerd Font glyphs only. No emoji, no dingbats, no geometric shapes. Enforced by a test in `npm run check`.
-- Markdown renders on GitHub, where Nerd Font private-use codepoints show as tofu — docs use ASCII (`[x]`, `-`) and contain no emoji. Typographic punctuation (em dash, ellipsis, arrows, box drawing) is legal everywhere.
+## L8. Seed safely and load resources by precedence
 
-## 5. The gate, and definition of done
+Each extension self-seeds bundled, plain-text defaults on `session_start`, independently and idempotently. Write only when absent and set active selections only when unset. Retire or migrate an old seed only when its bytes still exactly match a known old version; preserve user edits. Resolve bundles relative to the extension file. Create tokens, databases, virtual environments, and other runtime artifacts lazily, never by seeding.
 
-```
-npm run check   # typecheck (tsc --noEmit) && lint (oxlint) && format:check (oxfmt) && test (vitest)
-```
+Load editable resources in later-wins order: bundled defaults, global `jardopi/<domain>/`, then trust-gated project `.pi/jardopi/<domain>/` (or Pi-native `.pi/agents/`). Skip malformed files and report startup diagnostics rather than failing, except safety registries such as `mysql.json`, which fail closed.
 
-A change is not done until `check` is green. CI runs the same command on every PR and on pushes to `master`.
+## L9. Keep global agent behavior non-optional
 
-An extension is **done** (L9) when: `check` is green, it ships a `test.ts` using `test/harness.ts` (a mock-loop asserting tool/hook behavior, plus a CLI smoke test for anything that shells out — `sg`, `rtk`, LSP), it has a one-paragraph `README.md` in its folder, and it is listed in the `pi.extensions` manifest of `package.json`. Never add an extension to the manifest on red.
+The system prompt always enforces terse caveman-ultra style, including for subagents. A `tool_call` hook always rewrites bash through rtk. Only an explicit `NORTK ` prefix bypasses rewriting, and every bypass is logged.
 
-Tests run against a temp `PI_CODING_AGENT_DIR`, never real `~/.pi`. Distribution is Pi-native: `pi install git:github.com/jardo5/jardopi`, `pi update --extensions` to refresh. User config syncs via chezmoi, not this repo.
+## L10. Preserve first-party subscription identity exactly
 
-## 6. Design laws (L1-L10)
+Subscription-OAuth requests must present as the provider's official first-party client, including required client IDs, versions, beta flags, and tool-name shims (`claude-code/...`, `grok-cli/...`, `kimi-code-cli/...`). Never identify those requests as jardopi. Plain API requests may use an honest user agent. These security-sensitive strings and comments explaining them are load-bearing; do not clean them up.
 
-Every extension obeys these.
+## L11. Persistent state opens as a board
 
-- **L1 Independence.** An extension imports only `jardopi-core`, plus the Pi host. Never import another extension. Removing or breaking one must break nothing else.
-- **L2 One tool per domain.** At most one `pi.registerTool` per extension; behaviors selected by an `op:` param. No tool floods — LSP is one `code_intel` tool with `op: rename|diagnostics|defs|refs`, not four tools. Carve-out: an extension may re-register Pi's built-in tools under the same names purely to restyle rendering, which adds zero tools to the model surface (`jardopi-tools`).
-- **L3 Zero in-repo state.** jardopi writes nothing into the user's project. Session state goes to `pi.appendEntry()`; global or cross-session state to `~/.pi/agent/jardopi/`, per-project keyed by a path slug. Only exception: a user-created `.pi/jardopi/` override. Per §1, never this repo either.
-- **L4 Caveman-ultra baked in.** The system prompt forces terse "caveman ultra" style globally, inherited by every subagent. Not a toggle. Token and context efficiency is first-class.
-- **L5 rtk forced.** A `tool_call` hook auto-rewrites bash through `rtk`. Bypass only via an explicit `NORTK ` prefix; every bypass is logged so it stays rare and visible.
-- **L6 First-party identity.** On any subscription-OAuth provider request, present as that provider's official first-party client (Anthropic `claude-code/...`, xAI `grok-cli/...`). Never emit `jardopi` on those requests. An honest user agent is fine on plain API calls. Security-sensitive — get this exactly right, and see §1 on why these strings are never cleaned up.
-- **L7 TypeScript plus jiti.** Extensions are TypeScript loaded by Pi's jiti loader. No build step. Tool params use Typebox schemas. Dependency-free except through core (only `jardopi-memory` has runtime deps).
-- **L8 License.** GNU GPL v2, copyleft. Derivatives stay open under GPLv2. Rebuilds are original implementations.
-- **L9 Definition of done.** See §5.
-- **L10 Uniform structure.** Every extension stores state and surfaces UI the same way; §7 is the concrete contract. Each self-seeds its defaults on `session_start`, idempotent and write-if-absent, never clobbering a hand-edit, migrating retired defaults rather than deleting them. Every seeded resource is a plain user-editable file; tunable consts get promoted to seeded or per-profile config, nothing hardcoded shut. Every standing-state command opens a board-on-enter picker (Convention A, §7).
+A bare command for standing state opens a titled, centered, wide-frame board over a dimmed transcript using `mountBoard(..., { height: "centered" })`; an argument may take a direct fast path. Use `ctx.ui.select` or `ctx.ui.input` only for linear one-shot flows. Keep live streaming surfaces anchored rather than overlaid. A notification dump never substitutes for a board. Cards, boards, and pickers come only from `core/card.ts`, `core/board.ts`, and `core/picker.ts`; local replicas are banned. Follow the command classification and mechanics in @docs/extensions-map.md.
 
-## 7. Storage and conventions (the L10 contract)
+## L12. Every UI must be clear, responsive, and operable
 
-- **Home.** All jardopi global state lives under `~/.pi/agent/jardopi/` (inside Pi's `PI_CODING_AGENT_DIR`). There is no `~/.jardopi/`. Pi-native paths jardopi may legitimately touch outside `jardopi/` (`auth.json`, `settings.json`, `themes/`, `agents/`) are documented exceptions dictated by Pi's own loaders.
-- **Paths (via `core/paths`).** One root, per-domain shape: a global singleton/config is `jardopi/<domain>.json`; a resource dir is `jardopi/<domain>/`; per-project data is `jardopi/<domain>/<slug>/`, where `<slug>` is `basename-<8hex sha256(abspath)>`. One canonical dir per resource kind; two extensions never invent competing paths for the same thing. Secrets go to the OS keyring or a `0600` file written atomically (write-then-rename). The one in-repo path ever honored is a user-created `.pi/jardopi/` override.
-- **Config tiers.** Match the tier to how the tunable varies: a per-profile field in `jardopi/profiles/<name>.json` when it differs work-vs-personal (a field on the Profile schema, not a new file); a standalone global `jardopi/<domain>.json` when user-tunable but not profile-scoped, registry-shaped, holding live selection, or needing `0600`/keyring; a `const` in code only when the behavior is invariant. Where a const plausibly wants tuning, promote it rather than hardcode it shut.
-- **Core promotion.** Logic moves to `jardopi-core` only when a second extension needs it (L1); single-use logic stays local. Core today: `paths`, `profile`, `perm-client`, `secrets`, `usage`, `oauth-device`/`oauth-code`, `caveman`, `rtk`, plus render helpers `markdown`/`width`. Extensions import via the fixed relative path (`../../jardopi/core/index.ts`).
-- **Seeding.** Guarded, idempotent, migrate-don't-clobber. On `session_start` each extension writes each bundled default only if absent, ordering-independent. Active/selection state is set only when unset. Retiring a seed rewrites or deletes it only when its bytes still exactly equal a known old seed — a mismatch means a user edit, which is left alone. Bundled defaults resolve relative to the extension file. Runtime/token files (`tokens.json`, `memory.db`, venvs) are created lazily, never seeded.
-- **User-editable resources.** A hand-editable resource is a plain file in its domain dir, loaded with three-scope precedence, later wins: bundled defaults seeded on first run; user global `jardopi/<domain>/`; project override `.pi/jardopi/<domain>/` (Pi-native `.pi/agents/` for agents), trust-gated. A malformed file is skipped and reported as a startup diagnostic, never fatal — except registries that must fail closed for safety (`mysql.json` denies all on a parse error). Adding, removing, or editing a resource is always a file edit, never a code change.
-- **Board-on-enter.** Every command surfacing persistent standing state renders a board on Enter (Convention A): a titled card mounted as a centered overlay over the dimmed transcript via `mountBoard(..., { height: "centered" })`. This is the default for boards, pickers, and editors, laid out to use the wider frame rather than mechanically wrapped. Pinned/live surfaces that must stay visible while work streams (the subagent widget, the statusline, the `/subagents` monitor, chat-pinned progress bars) stay anchored instead. Convention B (`ctx.ui.select`/`ctx.ui.input`) is reserved for linear one-shot flows with no standing state. Fast-path args coexist: bare command opens a board, command plus arg does a direct action. A notify-dump is never a substitute for a board. Overlay mechanics and command classification: [`docs/extensions-map.md`](./docs/extensions-map.md).
+Use lowercase, domain-prefixed wording without terminal periods. Use active voice and present-tense receipts. State what happened and the remedy as `"<what> - <action>"`; avoid jargon, codes, and blame. Success is one short past-tense `info`; caught `Error` messages surface verbatim as `warning`; usage and validation failures are `error` or `warning`.
 
-## 8. UX contract
+Every surface has a useful first-run/empty state and advertises every key it accepts through the shared component. Legends use `key action · key action · q/esc close`; movement is `↑↓`, confirmation is `enter <verb> · q/esc <verb>`, and cancel never has side effects. Keyboard support is mandatory and per-item expansion follows focus. Mouse support is additive: full-height overlays may handle motion, wheel, hover, and selection; centered boards may opt into click-only selection; never route mouse events over the inline transcript.
 
-What a reviewer checks a UI-carrying diff against.
+Each component defines narrow behavior and remains legible and non-throwing at 20 columns. Use `hstack` collapse breakpoints, drop/stack/truncate deliberately, and measure only through `core/tui` helpers—not character counts or fixed-width arithmetic. Mount every custom surface through `tuiComponent`. Review every UI change for wording, legend, empty state, consistency, responsiveness, boundary, and input; explicitly mark an inapplicable item with a reason.
 
-- **Wording.** Lowercase, no terminal period. Domain-prefixed, lowercase (`atlassian:` not `Atlassian:`). Name the thing and the remedy: `"<what happened> - <what to do>"`. No jargon, codes, or blame. Active voice, present-tense receipts.
-- **Notify severity.** A success receipt is one short lowercase past-tense line as `"info"`. A caught `Error`'s message surfaces verbatim as `"warning"`. A usage/validation reply is `"error"` or `"warning"`.
-- **Discoverability.** Every surface renders a key legend for every key it honors. First-run and empty states explain what the surface is and what to do — never render blank. The legend belongs to the shared component, not the caller.
-- **Consistency.** One legend format: `key action · key action · q/esc close` — lowercase, `·` between items, no `:`/`=` between key and verb, movement as `↑↓`, always ending in the escape hatch, which leads with the mobile-reachable `q`. One confirm/cancel idiom: `enter <verb> · q/esc <verb>`; `q`/`esc` always aborts without side effect, never a positive action. Cards, boards, and pickers come only from the shared UI kit (`core/card.ts`, `core/board.ts`, `core/picker.ts`); a local reimplementation of a kit surface is banned (L1).
-- **Responsiveness.** Every component defines its own narrow behavior: which columns drop, what truncates, what stacks. Side-by-side layouts use `hstack`'s `collapseBelow` breakpoint and never assume the wide case. No fixed-width assumptions or hand-measured column math — measure through `core/tui` (`visibleWidth`/`truncateToWidth`/`sliceByColumn`), never by counting characters. Legible and non-throwing down to 20 columns. Every custom surface mounts through `tuiComponent`.
-- **Input.** Keyboard operates everything; every action has a key, advertised in the legend. Per-item expansion is keyboard-focus-driven, not only a global toggle. Mouse is additive-only and never routes over the inline transcript: a full-height overlay takes the any-motion path (wheel, hover, click-select); a centered board may opt into click-only tap-select.
-- **PR checklist.** Wording, legend, empty state, consistency, responsive, boundary (`tuiComponent`), input. Each box true, or marked `-` with a one-line reason.
+## L13. The green gate defines done
 
-## 9. Surgical changes
+Run `npm run check`: typecheck, lint, format check, and tests must all pass. CI applies the same gate to pull requests and pushes to `master`.
 
-- Touch only what the task needs. No refactor, rename, or reformat of adjacent code that isn't yours to change.
-- Match the surrounding style, even where you'd do it differently.
-- Remove only imports and symbols your own change orphaned. Leave other dead code — mention it, don't delete it. (Commented-out code is not dead code under this rule; §3 says delete it.)
-- One extension, one domain. Keep changes inside the extension you're working on unless the task is explicitly about `core`.
+A new extension is complete only when the gate is green, it has a one-paragraph local `README.md`, and `test.ts` uses `test/harness.ts` for a mock-loop assertion of tool/hook behavior. Anything that shells out also needs a CLI smoke test. Tests use a temporary `PI_CODING_AGENT_DIR`, never real user state. Add an extension to `package.json`'s `pi.extensions` manifest only after the gate passes. Distribution stays Pi-native with `pi install git:github.com/jardo5/jardopi` and `pi update --extensions`; chezmoi, not this repository, synchronizes user configuration.
 
-## 10. Commits
+## L14. Make surgical changes
 
-- Conventional Commits, present tense, scoped to one extension where possible: `feat(hashline): ...`, `fix(core): ...`, `docs: ...`.
-- Commit only when asked. Never commit with `check` red. Never commit a banned §1 path.
+Touch only what the task requires. Do not refactor, rename, or reformat adjacent code. Match local style. Remove only imports and symbols orphaned by your own work; mention unrelated dead code instead of deleting it. Delete commented-out code. Keep work inside one extension/domain unless the task explicitly concerns core.
+
+## L15. Commit only deliberately
+
+Use present-tense Conventional Commits, scoped to one extension where possible, such as `feat(hashline): ...`, `fix(core): ...`, or `docs: ...`. Commit only when asked, never with a red gate, and never include a path banned by L1.
+
+## L16. Keep tests hermetic and deterministic
+
+Tests never depend on real user state, credentials, the network, wall clock, randomness, locale, execution order, or residue from another test. Inject or mock those boundaries, use temporary directories, and restore every environment variable, timer, process hook, and other global changed by a test.
+
+## L17. Justify every dependency
+
+Add, replace, or upgrade a dependency only when the task requires it and existing platform or core APIs cannot do the job. Keep lockfile changes limited to the intended operation. Never add an install script without explicit approval.
+
+## L18. Let repeated failures improve these laws
+
+This list is open-ended. When a class of mistake recurs or reveals a repository-wide risk, flag it and propose a concise, testable law or a refinement to an existing one. Do not turn one-off preferences into laws, duplicate an existing constraint, or amend this file unless asked.
