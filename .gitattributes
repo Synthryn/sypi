@@ -1,0 +1,11 @@
+# Normalize line endings on checkout regardless of platform. Without this,
+# Windows runners (core.autocrlf=true) rewrite every file to CRLF and
+# `oxfmt --check` fails on bytes alone, for reasons unrelated to formatting.
+* text=auto eol=lf
+
+# Binary assets must never be touched.
+*.png binary
+*.jpg binary
+*.svg text eol=lf
+*.node binary
+*.wasm binary

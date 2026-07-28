@@ -28,3 +28,9 @@ CLAUDE.local.md
 scratchpad/
 *.session.json
 __pycache__/
+
+# reference material and docs about it are never committed (see tasks T-122)
+docs/reference-material.md
+
+# private laws - local only, never committed (see AGENTS.md L3)
+CLAUDE.md
