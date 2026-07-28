@@ -1148,6 +1148,9 @@ describe("sypi-statusline extension wiring", () => {
     clearThemeAssetCache();
     resetOpenBoards();
     resetExtConfigWarnings();
+    // Theme choice reads COLORTERM. Inheriting it makes the suite pass on a
+    // truecolor desktop and fail anywhere it is unset, CI included.
+    vi.stubEnv("COLORTERM", "truecolor");
     // "Date" is faked so advanceTimersByTime is the injected-clock seam for the
     // windowed tok/s tracker — tests drive time, never sleep.
     vi.useFakeTimers({
@@ -1156,6 +1159,7 @@ describe("sypi-statusline extension wiring", () => {
   });
   afterEach(() => {
     vi.useRealTimers();
+    vi.unstubAllEnvs();
   });
 
   it("installs maple into Pi's custom-themes dir and applies it on session_start", async () => {
