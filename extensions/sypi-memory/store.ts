@@ -273,7 +273,7 @@ export class SqliteVecStore implements MemoryStore {
     const rows = this.db
       .prepare(
         `select id, namespace, text, created_at as createdAt, importance, source
-         from memories where namespace = ? order by created_at desc`,
+         from memories where namespace = ? order by created_at desc, rowid desc`,
       )
       .all(namespace);
     return rows.map((row) => rowToRecord(row as Record<string, unknown>));

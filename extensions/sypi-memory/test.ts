@@ -1376,9 +1376,14 @@ describe("sypi-memory dream — dreamConsolidate", () => {
     await opAdd(deps, "/repo/app", DUP_A, undefined);
     await opAdd(deps, "/repo/app", DUP_B, undefined);
     await opAdd(deps, "/repo/app", OTHER, undefined);
+    // Consolidation addresses facts by position, and the listing is ordered
+    // newest-first — so hardcoding [0, 1] only holds when all three writes land
+    // in the same millisecond. Derive the positions instead of assuming them.
+    const ordered = opList(deps, "/repo/app", 10).map((n) => n.text);
+    const members = [ordered.indexOf(DUP_A), ordered.indexOf(DUP_B)];
     const { fn, calls } = fakeCheap(
       JSON.stringify({
-        clusters: [{ members: [0, 1], topic: "Deploy", text: "production ships via make ship" }],
+        clusters: [{ members, topic: "Deploy", text: "production ships via make ship" }],
       }),
     );
     const result = await dreamConsolidate(deps, fn, namespacesFor("/repo/app"), { minFacts: 2 });
