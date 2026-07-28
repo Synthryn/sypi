@@ -3,16 +3,85 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [master]
+    branches: [dev, master]
+  workflow_dispatch:
+    inputs:
+      full_matrix:
+        description: "Run macOS and Windows legs as well as Linux"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+# Supersede in-flight PR runs; never cancel a branch run, whose result is the
+# recorded state of dev/master.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# Windows would otherwise run `run:` bodies under PowerShell, so one step would
+# mean two things. Pinning bash gives every leg the same shell and the same
+# `-eo pipefail` failure semantics.
+defaults:
+  run:
+    shell: bash
+
+env:
+  NODE_VERSION: "26"
 
 jobs:
   check:
-    runs-on: ubuntu-latest
+    name: check (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      # A platform failure must be attributable, so one red leg never hides the
+      # others by cancelling them.
+      fail-fast: false
+      # Cost control. macOS bills at 10x and Windows at 2x, so the full matrix
+      # is ~53 billed minutes against ~5 for Linux alone. Every PR and every dev
+      # push runs Linux only; the full matrix runs where it actually pays --
+      # on master, and on demand. Widen this expression to spend more.
+      matrix:
+        os: >-
+          ${{ fromJSON(
+            (
+              (github.event_name == 'push' && github.ref == 'refs/heads/master')
+              || (github.event_name == 'workflow_dispatch' && inputs.full_matrix)
+            )
+            && '["ubuntu-latest","macos-latest","windows-latest"]'
+            || '["ubuntu-latest"]'
+          ) }}
     steps:
+      # Windows runners ship core.autocrlf=true, which rewrites every checked-out
+      # line ending and fails `oxfmt --check` on bytes alone. Global config beats
+      # the image's system config, and this must precede the checkout it governs.
+      - if: runner.os == 'Windows'
+        run: |
+          git config --global core.autocrlf false
+          git config --global core.eol lf
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 26
+          node-version: ${{ env.NODE_VERSION }}
           cache: npm
       - run: npm ci
+      # The whole gate is one command, identical to local development (T-022).
+      # Scope — including which parts of the vendored packages/ tree are in the
+      # gate yet (T-166) — is decided by the tool configs this command reads, so
+      # progressive adoption never touches this workflow.
       - run: npm run check
+
+  gate:
+    name: green gate
+    needs: check
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # Single stable name for branch protection: it survives the matrix growing,
+      # and `needs` alone would let a skipped or cancelled leg report success.
+      # `result` is the matrix aggregate, 'success' only when every leg was.
+      - if: needs.check.result != 'success'
+        run: exit 1

@@ -1,5 +1,5 @@
 name: Bug report
-description: Something in jardopi is broken
+description: Something in sypi is broken
 labels: ["bug"]
 body:
   - type: dropdown
@@ -100,7 +100,7 @@ body:
   - type: input
     id: version
     attributes:
-      label: Pi / jardopi version
-      description: Output of `pi --version` and the jardopi ref you're on.
+      label: Pi / sypi version
+      description: Output of `pi --version` and the sypi ref you're on.
     validations:
       required: false
