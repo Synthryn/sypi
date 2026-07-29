@@ -17,6 +17,7 @@ import { readCache, resetReadLedger } from "./readcache.ts";
 import { condense } from "./registry.ts";
 import type { TransformState } from "./registry.ts";
 import {
+  existingSpillPath,
   hasTruncationNote,
   resetSpillThrottle,
   SPILL_MIN_CHARS,
@@ -174,6 +175,16 @@ describe("truncation note", () => {
     expect(note).toContain("output truncated");
     expect(note).toContain("re-run with a narrower range");
     expect(note).not.toContain("full output: ");
+  });
+
+  it("reuses the host's spill file rather than writing a second copy", () => {
+    createHarness();
+    resetSpillThrottle();
+    const original = `${hugeDump()}\n\n[Showing lines 1-40 of 400. Full output: /tmp/pi-bash-abc123.log]`;
+    const note = truncationNote(original, "head", ["360 of 400 lines elided"]);
+    expect(note).toContain("full output: /tmp/pi-bash-abc123.log");
+    expect(existingSpillPath(original)).toBe("/tmp/pi-bash-abc123.log");
+    expect(existingSpillPath(hugeDump())).toBeUndefined();
   });
 
   it("recognizes its own note so the pass stays idempotent", () => {

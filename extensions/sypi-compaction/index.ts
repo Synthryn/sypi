@@ -1,15 +1,27 @@
 /**
- * Adaptive context management: threshold/emergency compaction behind a circuit
- * breaker, smart tool-output pruning (`prune.ts`), and templated summaries
- * (`summary.ts`).
+ * The context-management pieces the host does not carry: a model-facing
+ * self-compaction tool, one advisory nudge as the window fills, recency-aware
+ * pruning of stale tool output (`prune.ts`), and segment recovery files that
+ * keep the raw transcript re-readable after a summary replaces it
+ * (`segments.ts`).
+ *
+ * Deciding *when* to compact is the host's; this extension only seeds and
+ * diagnoses the per-model rule file the host reads.
  */
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent";
+import {
+  EMPTY_RULES,
+  type ExtensionAPI,
+  type ExtensionContext,
+  readCompactionCut,
+  readCompactionRules,
+} from "@synthryn/sypi-coding-agent";
 import { Type } from "typebox";
 import {
   activeProfile,
+  agentDir,
   contextFillPercent,
   genericToolCard,
   isEnabled,
@@ -20,23 +32,15 @@ import {
 import { middleOut } from "../../core/bounder.ts";
 import { DEFAULT_PRUNE_OPTIONS, pruneToolOutput } from "./prune.ts";
 import {
-  type CompactionRulesFile,
-  EMPTY_RULES,
-  resolveCompactionRule,
-  ruleTriggers,
-  validateRulesFile,
-} from "./rules.ts";
-import { type SegmentMessage, withSegmentPointers } from "./segments.ts";
-import { buildTemplatedInstructions } from "./summary.ts";
+  formatPointers,
+  type SegmentMessage,
+  sessionIdFromFile,
+  writeSegments,
+} from "./segments.ts";
 
-/** Component flags — the pieces share the compaction path, so they live here. Code-default fallbacks. */
-const AUTO_COMPACT_ENABLED: boolean = true;
+/** Whether stale and oversized tool output is pruned (code-default fallback). */
 const TRUNCATE_TOOL_RESULTS_ENABLED: boolean = true;
 
-/** Compact when used/contextWindow reaches this ratio (code-default fallback). */
-export const COMPACT_THRESHOLD = 0.8;
-/** Hard ceiling — force compaction even if one is already pending (code-default fallback). */
-export const EMERGENCY_THRESHOLD = 0.95;
 /** Max chars a single text tool-result block may occupy (code-default fallback). */
 export const MAX_TOOL_RESULT_CHARS = 8000;
 /**
@@ -55,14 +59,6 @@ export const TOOLRESULT_EXTENSION = "sypi-toolresult";
 const TOOLRESULT_INDEX = fileURLToPath(
   new URL(`../${TOOLRESULT_EXTENSION}/index.ts`, import.meta.url),
 );
-/** ≥ this many attempts inside the window trips the breaker (code-default fallback). */
-const BREAKER_MAX_ATTEMPTS = 3;
-const BREAKER_WINDOW_MS = 120_000;
-
-/** Default summarize-from-here instructions for auto compactions. */
-const COMPACT_INSTRUCTIONS =
-  "Preserve the current goal, recent decisions, file paths, and unfinished work; " +
-  "summarize older exchanges tersely.";
 
 /** Fill percent at which the model gets ONE self-compact nudge (below the auto cut). */
 export const NUDGE_PERCENT = 85;
@@ -80,6 +76,9 @@ const NUDGE_TEXT =
   "summarize-from-here so nothing in-flight is clipped. Ignore this if you're " +
   "mid-task; a hard backstop compacts automatically if it fills further.";
 
+/** The session-entry customType of the post-compaction segment pointer block. */
+export const SEGMENTS_TYPE = "sypi.compaction.segments";
+
 /** Where the per-model rule engine reads its config: `sypi/compaction.json`. */
 function rulesFilePath(): string {
   return join(stateDir("."), "compaction.json");
@@ -89,28 +88,6 @@ function rulesFilePath(): string {
 function seedRulesFile(): void {
   const path = rulesFilePath();
   if (!existsSync(path)) writeFileSync(path, `${JSON.stringify(EMPTY_RULES, null, 2)}\n`);
-}
-
-/**
- * Load + validate the whole rule file. A missing file is the safe default (no
- * rules); a present-but-malformed file also falls back to no rules and flags
- * `invalid` so the caller can surface a startup diagnostic.
- */
-export function loadCompactionRules(): { file: CompactionRulesFile; invalid: boolean } {
-  const path = rulesFilePath();
-  let raw: string;
-  try {
-    raw = readFileSync(path, "utf8");
-  } catch {
-    return { file: EMPTY_RULES, invalid: false };
-  }
-  try {
-    const validated = validateRulesFile(JSON.parse(raw));
-    if (validated !== undefined) return { file: validated, invalid: false };
-  } catch {
-    // present but unparseable — fall through to the safe default + diagnostic
-  }
-  return { file: EMPTY_RULES, invalid: true };
 }
 
 const COMPACT_TOOL_PARAMS = Type.Object({
@@ -124,45 +101,11 @@ const COMPACT_TOOL_PARAMS = Type.Object({
   ),
 });
 
-export function shouldCompact(tokens: number, contextWindow: number, threshold: number): boolean {
-  if (contextWindow <= 0) return false;
-  return tokens / contextWindow >= threshold;
-}
-
 export function summarizeFromHere(
   ctx: Pick<ExtensionContext, "compact">,
   customInstructions?: string,
 ): void {
   ctx.compact(customInstructions === undefined ? {} : { customInstructions });
-}
-
-/**
- * Deterministic sliding-window circuit breaker. Callers pass timestamps
- * explicitly; the breaker trips when `maxAttempts` compactions land inside
- * `windowMs` (a compaction that shrank usage resets it via `reset()`).
- */
-export class CircuitBreaker {
-  private readonly maxAttempts: number;
-  private readonly windowMs: number;
-  private attempts: number[] = [];
-
-  constructor(maxAttempts: number = BREAKER_MAX_ATTEMPTS, windowMs: number = BREAKER_WINDOW_MS) {
-    this.maxAttempts = maxAttempts;
-    this.windowMs = windowMs;
-  }
-
-  record(now: number): void {
-    this.attempts.push(now);
-  }
-
-  tripped(now: number): boolean {
-    this.attempts = this.attempts.filter((t) => now - t <= this.windowMs);
-    return this.attempts.length >= this.maxAttempts;
-  }
-
-  reset(): void {
-    this.attempts = [];
-  }
 }
 
 /**
@@ -176,30 +119,32 @@ export function truncateToolResult(text: string, max: number): string {
   }).text;
 }
 
+/**
+ * Fill percent at which the host compacts, so the nudge can stay below it. 100
+ * when the cut cannot be sized, which suppresses nothing the host would not
+ * have compacted first anyway.
+ */
+export function cutPercent(contextWindow: number, modelId: string, cwd: string): number {
+  const cut = readCompactionCut(cwd, agentDir()).cutTokens(contextWindow, modelId);
+  if (cut === undefined || contextWindow <= 0) return 100;
+  return (cut / contextWindow) * 100;
+}
+
 export default function (pi: ExtensionAPI): void {
   const compaction = readProfile(activeProfile())?.compaction;
-  const autoCompactEnabled = compaction?.autoCompact ?? AUTO_COMPACT_ENABLED;
   const truncateEnabled = compaction?.truncateToolResults ?? TRUNCATE_TOOL_RESULTS_ENABLED;
-  const compactThreshold = compaction?.threshold ?? COMPACT_THRESHOLD;
-  const emergencyThreshold = compaction?.emergencyThreshold ?? EMERGENCY_THRESHOLD;
   const maxToolResultChars = compaction?.maxToolResultChars ?? MAX_TOOL_RESULT_CHARS;
   const segmentsEnabled = compaction?.segments ?? false;
-  const breaker = new CircuitBreaker(
-    compaction?.breakerMaxAttempts ?? BREAKER_MAX_ATTEMPTS,
-    compaction?.breakerWindowMs ?? BREAKER_WINDOW_MS,
-  );
-  /** True between our compact() call and the next session_compact event. */
+  /** True between a compaction starting and the entry landing, so the nudge holds. */
   let compactionPending = false;
-  /** Whether the one-time ~85% nudge has already fired this fill cycle. */
+  /** Whether the one-time nudge has already fired this fill cycle. */
   let nudged = false;
-  /** Per-model rule engine, loaded on session_start; empty until then. */
-  let rules: CompactionRulesFile = loadCompactionRules().file;
+  /** Segment paths written for the compaction currently in flight. */
+  let pendingSegments: string[] = [];
 
   pi.on("session_start", (_event, ctx) => {
     seedRulesFile();
-    const loaded = loadCompactionRules();
-    rules = loaded.file;
-    if (loaded.invalid) {
+    if (readCompactionRules(agentDir()).invalid) {
       ctx.ui.notify(
         "sypi-compaction: compaction.json is malformed — using no per-model rules",
         "warning",
@@ -217,92 +162,73 @@ export default function (pi: ExtensionAPI): void {
       "the boundary, so nothing in-flight is clipped mid-task.",
     parameters: COMPACT_TOOL_PARAMS,
     async execute(_id, params, _signal, _onUpdate, ctx) {
-      // Model-supplied guidance wins as-is; otherwise fold in the fixed schema
-      // so a self-compaction still carries the load-bearing fields.
-      const custom =
-        params.instructions !== undefined && params.instructions.trim() !== ""
-          ? params.instructions.trim()
-          : buildTemplatedInstructions(COMPACT_INSTRUCTIONS);
       compactionPending = true;
       nudged = false;
-      summarizeFromHere(ctx, custom);
+      const instructions = params.instructions?.trim();
+      summarizeFromHere(ctx, instructions === "" ? undefined : instructions);
       const text =
         params.op === "request_condensation" ? "condensation requested" : "compaction started";
       return { content: [{ type: "text", text }], details: undefined };
     },
   });
 
-  // Before each LLM call: run the auto-compaction decision (side effects only),
-  // then smart-prune stale tool output and hand the pruned message list back.
+  // Before each LLM call: nudge once in the zone below the host's cut, then
+  // smart-prune stale tool output and hand the pruned message list back.
   pi.on("context", (event, ctx) => {
-    // The auto cut point is the per-model rule (first-match:
-    // exact > regex > version), falling back to the profile/code threshold; the
-    // ~85% nudge fires once BELOW that cut. Nested so its early returns
-    // don't short-circuit the pruning pass below.
-    const maybeAutoCompact = (): void => {
-      if (!autoCompactEnabled) return;
-      const usage = ctx.getContextUsage();
-      if (usage === undefined || usage.tokens === null) return;
-      const rule = resolveCompactionRule(rules.rules, ctx.model?.id ?? "");
-      const triggers = ruleTriggers(usage.tokens, usage.contextWindow, rule, compactThreshold);
-      if (!triggers) {
-        // Below the auto cut. Fire ONE late-zone nudge (~85%), reset once fill
-        // drops back under the zone so a later re-fill can nudge again.
-        const percent = contextFillPercent(usage) ?? 0;
-        if (percent < NUDGE_PERCENT) {
-          nudged = false;
-        } else if (!nudged && !compactionPending) {
-          nudged = true;
-          pi.sendMessage({
-            customType: NUDGE_TYPE,
-            content: NUDGE_TEXT,
-            display: false,
-            details: undefined,
-          });
-        }
-        breaker.reset();
-        compactionPending = false;
-        return;
+    const usage = ctx.getContextUsage();
+    if (usage !== undefined && usage.tokens !== null) {
+      const percent = contextFillPercent(usage) ?? 0;
+      const cut = cutPercent(usage.contextWindow, ctx.model?.id ?? "", ctx.cwd);
+      if (percent < NUDGE_PERCENT) {
+        nudged = false;
+      } else if (percent < cut && !nudged && !compactionPending) {
+        nudged = true;
+        pi.sendMessage({
+          customType: NUDGE_TYPE,
+          content: NUDGE_TEXT,
+          display: false,
+          details: undefined,
+        });
       }
-      // At/over the auto cut — the hard backstop path. Allow a fresh nudge after.
-      nudged = false;
-      const now = Date.now();
-      if (breaker.tripped(now)) return;
-      const emergency = shouldCompact(usage.tokens, usage.contextWindow, emergencyThreshold);
-      if (compactionPending && !emergency) return;
-      compactionPending = true;
-      breaker.record(now);
-      // In segments mode, persist the pre-compaction transcript to global
-      // state and carry the segment file pointers into the summary instructions.
-      // The base is the templated schema so load-bearing fields survive.
-      const segMessages: SegmentMessage[] = event.messages.map((message) => {
-        const role = (message as { role?: unknown }).role;
-        return {
-          role: typeof role === "string" ? role : "message",
-          content: (message as { content?: unknown }).content,
-        };
-      });
-      const instructions = withSegmentPointers(
-        buildTemplatedInstructions(COMPACT_INSTRUCTIONS),
-        segmentsEnabled,
-        ctx.sessionManager.getSessionFile() ?? "",
-        segMessages,
-      );
-      summarizeFromHere(ctx, instructions);
-    };
-
-    maybeAutoCompact();
+    }
 
     // Smart-pruning: drop STALE tool-output spew (aggregate-gated, last two
-    // turns + skill/goal/memory protected) and hand the pruned list back to Pi.
+    // turns + skill/goal/memory protected) and hand the pruned list back.
     // Gated by the shared tool-output switch (`truncateToolResults`).
     if (!truncateEnabled || event.messages.length === 0) return undefined;
     const pruned = pruneToolOutput(event.messages, DEFAULT_PRUNE_OPTIONS);
     return pruned.changed ? { messages: pruned.messages } : undefined;
   });
 
+  // Segments mode persists the transcript the summary is about to replace, for
+  // every compaction the host runs — manual, threshold, and overflow alike.
+  pi.on("session_before_compact", (event, ctx) => {
+    compactionPending = true;
+    if (!segmentsEnabled) return undefined;
+    const messages: SegmentMessage[] = event.preparation.messagesToSummarize.map((message) => ({
+      role: typeof message.role === "string" ? message.role : "message",
+      content: (message as { content?: unknown }).content,
+    }));
+    const session = sessionIdFromFile(ctx.sessionManager.getSessionFile() ?? "");
+    pendingSegments = writeSegments(session, messages).paths;
+    return undefined;
+  });
+
+  // The pointer block is sent AFTER the summary lands rather than folded into
+  // the summarize instructions: a message on the far side of the compaction
+  // boundary survives verbatim, where instructions only ask the summarizer to
+  // copy paths it has no reason to keep exact.
   pi.on("session_compact", () => {
     compactionPending = false;
+    nudged = false;
+    if (pendingSegments.length === 0) return;
+    pi.sendMessage({
+      customType: SEGMENTS_TYPE,
+      content: formatPointers(pendingSegments),
+      display: false,
+      details: undefined,
+    });
+    pendingSegments = [];
   });
 
   // Per-result FALLBACK: trim a single huge text block before it lands in
@@ -310,8 +236,8 @@ export default function (pi: ExtensionAPI): void {
   // extension hard-truncates an oversized result and spills the true original to
   // a recovery file FIRST, so truncating here would leave it spilling our
   // truncation instead (an ordering bug). It only fires as a safety net when
-  // toolresult is absent; the primary mechanism is now the aggregate
-  // smart-prune in the context hook.
+  // toolresult is absent; the primary mechanism is the aggregate smart-prune
+  // in the context hook.
   pi.on("tool_result", (event) => {
     if (!truncateEnabled) return undefined;
     if (toolresultActive()) return undefined;

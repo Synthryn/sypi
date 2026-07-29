@@ -149,8 +149,8 @@ tree-sitter/ctags binary or runtime parser dependency.
 
 ## sypi-compaction
 
-**Does:** Manages the context window automatically — auto-compacts near
-each model's cut point, smart-prunes stale tool output, and lets the model
+**Does:** States each model's compaction cut point for the built-in
+trigger to read, smart-prunes stale tool output, and lets the model
 self-compact at a clean boundary.
 **Settings/modes:** `compact` tool (`op: now | request_condensation`);
 profile keys `compaction.truncateToolResults`, `compaction.segments`;

@@ -1,16 +1,13 @@
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { ExtensionContext } from "@synthryn/sypi-coding-agent";
-import { sypiHome, stateDir, writeProfile } from "../../core/index.ts";
+import { stateDir, sypiHome, writeProfile } from "../../core/index.ts";
 import { createHarness, type Harness } from "../../test/harness.ts";
 import extension, {
-  CircuitBreaker,
-  COMPACT_THRESHOLD,
-  EMERGENCY_THRESHOLD,
   MAX_TOOL_RESULT_CHARS,
   NUDGE_TYPE,
-  shouldCompact,
+  SEGMENTS_TYPE,
   TOOLRESULT_EXTENSION,
   toolresultActive,
   truncateToolResult,
@@ -20,20 +17,9 @@ import {
   renderSegment,
   segmentsDir,
   sessionIdFromFile,
-  withSegmentPointers,
   writeSegments,
 } from "./segments.ts";
-import {
-  compareVersions,
-  parseModelVersion,
-  resolveCompactionRule,
-  ruleTriggers,
-  validateRulesFile,
-  versionInBounds,
-  type CompactionRule,
-} from "./rules.ts";
 import { isPrunedMarker, isProtectedTool, pruneToolOutput } from "./prune.ts";
-import { buildTemplatedInstructions, SUMMARY_SECTIONS } from "./summary.ts";
 
 /** A minimal message shape for the pruning unit tests (role + content + tool). */
 interface TestMsg {
@@ -72,6 +58,9 @@ async function emitContext(h: Harness): Promise<void> {
   await h.emit("context", { type: "context", messages: [] });
 }
 
+const countOf = (h: Harness, customType: string): number =>
+  h.sentMessages.filter((m) => (m as { customType?: string }).customType === customType).length;
+
 /**
  * Profile gate that turns sypi-toolresult off. sypi-toolresult ships next
  * to this extension, so it reads as live by default and the per-result fallback
@@ -87,16 +76,18 @@ describe("sypi-compaction", () => {
     await h.load(extension);
   });
 
-  describe("shouldCompact", () => {
-    it("is false below, true at, true above the threshold", () => {
-      expect(shouldCompact(79_999, 100_000, COMPACT_THRESHOLD)).toBe(false);
-      expect(shouldCompact(80_000, 100_000, COMPACT_THRESHOLD)).toBe(true);
-      expect(shouldCompact(90_000, 100_000, COMPACT_THRESHOLD)).toBe(true);
-    });
+  it("seeds an empty rules file on session start", async () => {
+    await h.emit("session_start", { type: "session_start", reason: "startup" });
+    const path = join(stateDir("."), "compaction.json");
+    expect(existsSync(path)).toBe(true);
+    expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({ rules: [] });
+  });
 
-    it("is false for a non-positive context window", () => {
-      expect(shouldCompact(100, 0, COMPACT_THRESHOLD)).toBe(false);
-    });
+  it("never triggers a compaction of its own from the context hook", async () => {
+    stubUsage(h, 99_000, 100_000);
+    await emitContext(h);
+    await emitContext(h);
+    expect(h.compactCalls.length).toBe(0);
   });
 
   describe("truncateToolResult", () => {
@@ -140,103 +131,7 @@ describe("sypi-compaction", () => {
     expect(result.content[0]?.text).toBe("small output");
   });
 
-  describe("threshold trigger", () => {
-    it("compacts with custom instructions when over threshold", async () => {
-      stubUsage(h, 85_000, 100_000);
-      await emitContext(h);
-      expect(h.compactCalls.length).toBe(1);
-      const options = h.compactCalls[0] as { customInstructions?: string };
-      expect(typeof options.customInstructions).toBe("string");
-    });
-
-    it("does nothing under threshold or when usage is unknown", async () => {
-      stubUsage(h, 50_000, 100_000);
-      await emitContext(h);
-      expect(h.compactCalls.length).toBe(0);
-    });
-
-    it("does not re-compact while one is pending, until session_compact", async () => {
-      stubUsage(h, 85_000, 100_000);
-      await emitContext(h);
-      await emitContext(h);
-      expect(h.compactCalls.length).toBe(1);
-      await h.emit("session_compact", { type: "session_compact" });
-      await emitContext(h);
-      expect(h.compactCalls.length).toBe(2);
-    });
-  });
-
-  it("emergency ceiling forces compaction even while pending", async () => {
-    stubUsage(h, EMERGENCY_THRESHOLD * 100_000, 100_000);
-    await emitContext(h);
-    await emitContext(h);
-    expect(h.compactCalls.length).toBe(2);
-  });
-
-  describe("circuit breaker", () => {
-    it("stops auto-compaction after repeated attempts", async () => {
-      stubUsage(h, 90_000, 100_000);
-      for (let i = 0; i < 6; i += 1) {
-        await emitContext(h);
-        await h.emit("session_compact", { type: "session_compact" });
-      }
-      expect(h.compactCalls.length).toBe(3);
-    });
-
-    it("resets once usage drops below the threshold", async () => {
-      stubUsage(h, 90_000, 100_000);
-      for (let i = 0; i < 4; i += 1) {
-        await emitContext(h);
-        await h.emit("session_compact", { type: "session_compact" });
-      }
-      expect(h.compactCalls.length).toBe(3);
-      stubUsage(h, 10_000, 100_000);
-      await emitContext(h);
-      stubUsage(h, 90_000, 100_000);
-      await emitContext(h);
-      expect(h.compactCalls.length).toBe(4);
-    });
-
-    it("is deterministic as a pure unit", () => {
-      const breaker = new CircuitBreaker(3, 1000);
-      breaker.record(0);
-      breaker.record(100);
-      expect(breaker.tripped(200)).toBe(false);
-      breaker.record(200);
-      expect(breaker.tripped(300)).toBe(true);
-      // Attempts age out of the window.
-      expect(breaker.tripped(5000)).toBe(false);
-      breaker.record(5000);
-      breaker.record(5001);
-      breaker.record(5002);
-      expect(breaker.tripped(5003)).toBe(true);
-      breaker.reset();
-      expect(breaker.tripped(5004)).toBe(false);
-    });
-  });
-
   describe("per-profile config overrides", () => {
-    it("uses a custom threshold instead of COMPACT_THRESHOLD", async () => {
-      const custom = createHarness();
-      writeProfile({ name: "personal", compaction: { threshold: 0.5 } });
-      await custom.load(extension);
-      stubUsage(custom, 60_000, 100_000);
-      await emitContext(custom);
-      expect(custom.compactCalls.length).toBe(1);
-    });
-
-    it("uses a custom emergency threshold", async () => {
-      const custom = createHarness();
-      writeProfile({ name: "personal", compaction: { emergencyThreshold: 0.5 } });
-      await custom.load(extension);
-      // Above the default COMPACT_THRESHOLD (0.8) so the first call compacts;
-      // the custom 0.5 emergency threshold forces a second while pending.
-      stubUsage(custom, 85_000, 100_000);
-      await emitContext(custom);
-      await emitContext(custom);
-      expect(custom.compactCalls.length).toBe(2);
-    });
-
     it("uses a custom maxToolResultChars", async () => {
       const custom = createHarness();
       writeProfile({
@@ -256,29 +151,6 @@ describe("sypi-compaction", () => {
       expect(text).toContain("chars truncated");
     });
 
-    it("uses custom breaker attempts/window", async () => {
-      const custom = createHarness();
-      writeProfile({
-        name: "personal",
-        compaction: { breakerMaxAttempts: 1, breakerWindowMs: 1000 },
-      });
-      await custom.load(extension);
-      stubUsage(custom, 90_000, 100_000);
-      await emitContext(custom);
-      await custom.emit("session_compact", { type: "session_compact" });
-      await emitContext(custom);
-      expect(custom.compactCalls.length).toBe(1);
-    });
-
-    it("disables auto-compact when compaction.autoCompact is false", async () => {
-      const custom = createHarness();
-      writeProfile({ name: "personal", compaction: { autoCompact: false } });
-      await custom.load(extension);
-      stubUsage(custom, 90_000, 100_000);
-      await emitContext(custom);
-      expect(custom.compactCalls.length).toBe(0);
-    });
-
     it("disables tool-result truncation when compaction.truncateToolResults is false", async () => {
       const custom = createHarness();
       writeProfile({
@@ -296,119 +168,55 @@ describe("sypi-compaction", () => {
       });
       expect(result.content[0]?.text).toBe(huge);
     });
-
-    it("reproduces today's fixed values when compaction is omitted", async () => {
-      const custom = createHarness();
-      writeProfile({ name: "personal" });
-      await custom.load(extension);
-      stubUsage(custom, 85_000, 100_000);
-      await emitContext(custom);
-      expect(custom.compactCalls.length).toBe(1);
-    });
-  });
-
-  describe("per-model rule engine", () => {
-    it("parses + compares model versions", () => {
-      expect(parseModelVersion("claude-3.5-sonnet")).toEqual([3, 5]);
-      expect(parseModelVersion("no-digits")).toBeUndefined();
-      expect(compareVersions([3, 5], [3, 5])).toBe(0);
-      expect(compareVersions([3, 5], [3, 6])).toBe(-1);
-      expect(compareVersions([4], [3, 9])).toBe(1);
-      expect(versionInBounds("claude-3.5-x", "3.0", "4.0")).toBe(true);
-      expect(versionInBounds("claude-2.1-x", "3.0")).toBe(false);
-    });
-
-    it("resolves by precedence: exact > regex > version-bounds", () => {
-      const rules: CompactionRule[] = [
-        { versionMin: "3.0", fraction: 0.7 },
-        { regex: "claude-.*", fraction: 0.8 },
-        { model: "claude-3.5-sonnet", fraction: 0.9 },
-      ];
-      expect(resolveCompactionRule(rules, "claude-3.5-sonnet")?.fraction).toBe(0.9); // exact
-      expect(resolveCompactionRule(rules, "claude-4-opus")?.fraction).toBe(0.8); // regex
-      expect(resolveCompactionRule(rules, "gpt-4.1")?.fraction).toBe(0.7); // version
-      expect(resolveCompactionRule(rules, "llama")).toBeUndefined();
-    });
-
-    it("combines token + fraction cut points (or default, and)", () => {
-      const orRule: CompactionRule = { maxTokens: 150_000, fraction: 0.9 };
-      expect(ruleTriggers(150_000, 1_000_000, orRule, 0.8)).toBe(true); // token hit
-      expect(ruleTriggers(900_000, 1_000_000, orRule, 0.8)).toBe(true); // fraction hit
-      expect(ruleTriggers(10_000, 1_000_000, orRule, 0.8)).toBe(false);
-      const andRule: CompactionRule = { maxTokens: 150_000, fraction: 0.9, combine: "and" };
-      expect(ruleTriggers(150_000, 1_000_000, andRule, 0.8)).toBe(false); // only token
-      expect(ruleTriggers(950_000, 1_000_000, andRule, 0.8)).toBe(true); // both
-      // No cut points → fall back to the profile/code fraction.
-      expect(ruleTriggers(850_000, 1_000_000, {}, 0.8)).toBe(true);
-    });
-
-    it("rejects a malformed rules file, accepts a good one", () => {
-      expect(validateRulesFile({ rules: [{ model: "x", fraction: 0.9 }] })).toBeDefined();
-      expect(validateRulesFile({ rules: "nope" })).toBeUndefined();
-      expect(validateRulesFile({ rules: [{ fraction: "high" }] })).toBeUndefined();
-      expect(validateRulesFile({ rules: [{ regex: "(" }] })).toBeUndefined(); // bad regex
-    });
-
-    it("applies an exact-model rule's cut point to the auto trigger", async () => {
-      const custom = createHarness();
-      writeFileSync(
-        join(stateDir("."), "compaction.json"),
-        JSON.stringify({ rules: [{ model: "claude-test", fraction: 0.5 }] }),
-      );
-      await custom.load(extension);
-      await custom.emit("session_start", { type: "session_start", reason: "startup" });
-      stubUsage(custom, 60_000, 100_000); // 60% ≥ the rule's 0.5, below the 0.8 default
-      await emitContext(custom);
-      expect(custom.compactCalls.length).toBe(1);
-    });
-
-    it("falls back to a safe default when compaction.json is malformed", async () => {
-      const custom = createHarness();
-      writeFileSync(join(stateDir("."), "compaction.json"), "{ not json");
-      await custom.load(extension);
-      await custom.emit("session_start", { type: "session_start", reason: "startup" });
-      expect(custom.notifications.some((n) => n.message.includes("malformed"))).toBe(true);
-      // No rules → the code-default 0.8 threshold still governs.
-      stubUsage(custom, 85_000, 100_000);
-      await emitContext(custom);
-      expect(custom.compactCalls.length).toBe(1);
-    });
   });
 
   describe("self-compact tool", () => {
-    it("compacts on demand with default and custom instructions", async () => {
+    it("compacts on demand, with and without instructions", async () => {
       await h.callTool("compact", { op: "now" });
       expect(h.compactCalls.length).toBe(1);
+      expect(
+        (h.compactCalls[0] as { customInstructions?: string }).customInstructions,
+      ).toBeUndefined();
       await h.callTool("compact", { op: "now", instructions: "keep the API surface" });
-      expect(h.compactCalls.length).toBe(2);
       const last = h.compactCalls[1] as { customInstructions?: string };
       expect(last.customInstructions).toBe("keep the API surface");
+    });
+
+    it("treats request_condensation as the same summarize-from-here", async () => {
+      await h.callTool("compact", { op: "request_condensation" });
+      expect(h.compactCalls.length).toBe(1);
     });
   });
 
   describe("late-zone nudge", () => {
     it("fires exactly once in the nudge zone, and re-arms after fill drops", async () => {
       const custom = createHarness();
-      // A high auto cut (0.95) leaves an 85–95% window where the nudge lives.
+      // A high cut (0.95) leaves an 85-95% window where the nudge lives.
       writeProfile({ name: "personal", compaction: { threshold: 0.95 } });
       await custom.load(extension);
-      const nudges = (): number =>
-        custom.sentMessages.filter((m) => (m as { customType?: string }).customType === NUDGE_TYPE)
-          .length;
 
       stubUsage(custom, 87_000, 100_000);
       await emitContext(custom);
-      expect(nudges()).toBe(1);
+      expect(countOf(custom, NUDGE_TYPE)).toBe(1);
       stubUsage(custom, 88_000, 100_000);
       await emitContext(custom);
-      expect(nudges()).toBe(1); // not repeated per-N%
-      expect(custom.compactCalls.length).toBe(0); // nudged, not auto-compacted
+      expect(countOf(custom, NUDGE_TYPE)).toBe(1); // not repeated per-N%
+      expect(custom.compactCalls.length).toBe(0); // nudged, never auto-compacted
 
       stubUsage(custom, 50_000, 100_000);
       await emitContext(custom); // drop below the zone re-arms
       stubUsage(custom, 87_000, 100_000);
       await emitContext(custom);
-      expect(nudges()).toBe(2);
+      expect(countOf(custom, NUDGE_TYPE)).toBe(2);
+    });
+
+    it("stays quiet at or above the cut, where the host compacts anyway", async () => {
+      const custom = createHarness();
+      writeProfile({ name: "personal", compaction: { threshold: 0.85 } });
+      await custom.load(extension);
+      stubUsage(custom, 90_000, 100_000);
+      await emitContext(custom);
+      expect(countOf(custom, NUDGE_TYPE)).toBe(0);
     });
   });
 
@@ -448,38 +256,51 @@ describe("sypi-compaction", () => {
       expect(pointerText).toContain(paths[0] ?? "");
     });
 
-    it("off by default: withSegmentPointers returns the base instructions", () => {
-      const base = "keep the goal";
-      expect(withSegmentPointers(base, false, "/tmp/session.jsonl", [{ role: "user" }])).toBe(base);
+    it("writes nothing and sends no pointers when the mode is off", async () => {
+      await h.emit("session_before_compact", {
+        type: "session_before_compact",
+        preparation: { messagesToSummarize: [{ role: "user", content: "hello" }] },
+        branchEntries: [],
+        reason: "threshold",
+        willRetry: false,
+        signal: new AbortController().signal,
+      });
+      await h.emit("session_compact", { type: "session_compact" });
+      expect(countOf(h, SEGMENTS_TYPE)).toBe(0);
     });
 
-    it("auto-compaction carries segment pointers into the summary instructions", async () => {
+    it("persists the discarded transcript and points at it after the summary lands", async () => {
       // A cwd distinct from the agent home so "under global state, not the repo"
       // is a real assertion (harness home == default cwd otherwise).
       const custom = createHarness({ cwd: "/repo/app" });
       writeProfile({ name: "personal", compaction: { segments: true } });
       await custom.load(extension);
-      stubUsage(custom, 85_000, 100_000);
-      await custom.emit("context", {
-        type: "context",
-        messages: [
-          { role: "user", content: "set up the deploy pipeline" },
-          { role: "assistant", content: [{ type: "text", text: "using make ship" }] },
-        ],
+      await custom.emit("session_before_compact", {
+        type: "session_before_compact",
+        preparation: {
+          messagesToSummarize: [
+            { role: "user", content: "set up the deploy pipeline" },
+            { role: "assistant", content: [{ type: "text", text: "using make ship" }] },
+          ],
+        },
+        branchEntries: [],
+        reason: "threshold",
+        willRetry: false,
+        signal: new AbortController().signal,
       });
-      expect(custom.compactCalls.length).toBe(1);
-      const options = custom.compactCalls[0] as { customInstructions?: string };
-      const instructions = options.customInstructions ?? "";
-      // Pointer block present, referencing a file under GLOBAL sypi state.
-      expect(instructions).toContain("segment");
-      expect(instructions).toContain(sypiHome());
-      // And the referenced segment file exists on disk (not in the repo/cwd).
-      const match = /(\S*segment-000\.md)/.exec(instructions);
+      expect(countOf(custom, SEGMENTS_TYPE)).toBe(0); // nothing before the boundary
+      await custom.emit("session_compact", { type: "session_compact" });
+
+      const pointer = custom.sentMessages.find(
+        (m) => (m as { customType?: string }).customType === SEGMENTS_TYPE,
+      ) as { content?: string } | undefined;
+      const text = pointer?.content ?? "";
+      expect(text).toContain("segment");
+      const match = /(\S*segment-000\.md)/.exec(text);
       expect(match).not.toBeNull();
       const segPath = match?.[1] ?? "";
       expect(segPath.startsWith(sypiHome())).toBe(true);
       expect(segPath.startsWith(custom.cwd)).toBe(false);
-      expect(existsSync(segPath)).toBe(true);
       expect(readFileSync(segPath, "utf8")).toContain("make ship");
     });
   });
@@ -579,7 +400,7 @@ describe("sypi-compaction", () => {
       expect(blockAt(second.messages, 1)).toContain("pruned to save context");
     });
 
-    it("the context hook hands Pi a pruned message list", async () => {
+    it("the context hook hands the host a pruned message list", async () => {
       const messages = [
         { role: "user", content: [{ type: "text", text: "turn 1" }] },
         {
@@ -600,48 +421,7 @@ describe("sypi-compaction", () => {
       expect(out?.messages).toBeDefined();
       expect(blockAt(out?.messages ?? [], 1)).toContain("pruned to save context");
       expect(blockAt(out?.messages ?? [], 4)).toBe("F".repeat(8_000));
-      // Pruning must not trip a compaction on its own.
       expect(h.compactCalls.length).toBe(0);
-    });
-  });
-
-  describe("templated compaction summary", () => {
-    it("folds every schema field into the summarize instructions", () => {
-      const out = buildTemplatedInstructions("BASE INSTRUCTIONS");
-      expect(out).toContain("BASE INSTRUCTIONS");
-      for (const section of SUMMARY_SECTIONS) expect(out).toContain(section.heading);
-      // The exact five load-bearing headings.
-      expect(out).toContain("Goal");
-      expect(out).toContain("Progress");
-      expect(out).toContain("What's left");
-      expect(out).toContain("Critical files");
-      expect(out).toContain("Failing tests");
-    });
-
-    it("auto-compaction carries the templated schema into the summary", async () => {
-      stubUsage(h, 85_000, 100_000);
-      await emitContext(h);
-      expect(h.compactCalls.length).toBe(1);
-      const options = h.compactCalls[0] as { customInstructions?: string };
-      const instructions = options.customInstructions ?? "";
-      expect(instructions).toContain("Goal");
-      expect(instructions).toContain("Critical files");
-      expect(instructions).toContain("Failing tests");
-    });
-  });
-
-  describe("request_condensation op", () => {
-    it("triggers an advisory compaction carrying the schema", async () => {
-      await h.callTool("compact", { op: "request_condensation" });
-      expect(h.compactCalls.length).toBe(1);
-      const options = h.compactCalls[0] as { customInstructions?: string };
-      expect(options.customInstructions ?? "").toContain("Goal");
-    });
-
-    it("still supports op:now and honours model-supplied instructions", async () => {
-      await h.callTool("compact", { op: "now", instructions: "keep the wire format" });
-      const options = h.compactCalls[0] as { customInstructions?: string };
-      expect(options.customInstructions).toBe("keep the wire format");
     });
   });
 

@@ -85,6 +85,22 @@ function countLines(text: string): number {
 }
 
 /**
+ * The path a tool that streams through the host's output accumulator already
+ * wrote its full output to, and named in the text we are about to condense.
+ * Bash is the one that does this today.
+ */
+const HOST_SPILL_PATH = /\bFull output: (\S+?)\]/;
+
+/**
+ * Reuse the host's own spill file when the result already names one. Writing a
+ * second copy of bytes the host has already persisted doubles the disk cost and
+ * gives the model two paths to the same output.
+ */
+export function existingSpillPath(original: string): string | undefined {
+  return HOST_SPILL_PATH.exec(original)?.[1];
+}
+
+/**
  * The one-line note appended to a truncated result: what was dropped, how much
  * survived, and where the rest is. A genuinely oversized original spills first so
  * the note can name a real path; anything smaller points back at the command.
@@ -98,7 +114,9 @@ export function truncationNote(
   const kept =
     `kept ${countLines(condensed)} of ${countLines(original)} lines, ` +
     `${formatBytes(Buffer.byteLength(condensed))} of ${formatBytes(Buffer.byteLength(original))}`;
-  const path = original.length >= SPILL_MIN_CHARS ? spillOriginal(original) : undefined;
+  const path =
+    existingSpillPath(original) ??
+    (original.length >= SPILL_MIN_CHARS ? spillOriginal(original) : undefined);
   const how =
     path === undefined
       ? "re-run with a narrower range or filter to see the rest"

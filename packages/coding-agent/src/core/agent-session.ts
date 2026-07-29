@@ -45,6 +45,7 @@ import {
 	resetApiProviders,
 	streamSimple,
 } from "@synthryn/sypi-ai/compat";
+import { getAgentDir } from "../config.ts";
 import { getThemeByName, theme } from "../modes/interactive/theme/theme.ts";
 import { stripFrontmatter } from "../utils/frontmatter.ts";
 import { resolvePath } from "../utils/paths.ts";
@@ -60,6 +61,7 @@ import {
 	estimateTokens,
 	generateBranchSummary,
 	prepareCompaction,
+	readCompactionCut,
 	shouldCompact,
 } from "./compaction/index.ts";
 import { DEFAULT_THINKING_LEVEL } from "./defaults.ts";
@@ -2055,7 +2057,16 @@ export class AgentSession {
 		} else {
 			contextTokens = directContextTokens;
 		}
-		if (shouldCompact(contextTokens, contextWindow, settings)) {
+		// The cut point comes from the active profile and its per-model rules; the
+		// reserve rule below is the fallback for a window we cannot size.
+		const cut = readCompactionCut(this._cwd, getAgentDir());
+		if (!cut.enabled) return false;
+		const cutTokens = cut.cutTokens(contextWindow, this.model?.id ?? "");
+		const reached =
+			cutTokens === undefined
+				? shouldCompact(contextTokens, contextWindow, settings)
+				: contextTokens >= cutTokens;
+		if (reached) {
 			return await this._runAutoCompaction("threshold", false);
 		}
 		return false;

@@ -90,23 +90,3 @@ export function sessionIdFromFile(sessionFile: string): string {
   const base = basename(sessionFile).replace(/\.[^.]*$/, "");
   return base === "" ? "session" : base;
 }
-
-/**
- * When segments mode is on, persist the pre-compaction transcript and fold the
- * segment pointers into the summarize instructions. Off (or no messages) →
- * returns `base` unchanged.
- */
-export function withSegmentPointers(
-  base: string,
-  enabled: boolean,
-  sessionFile: string,
-  messages: readonly SegmentMessage[],
-): string {
-  if (!enabled) return base;
-  const { pointerText } = writeSegments(sessionIdFromFile(sessionFile), messages);
-  if (pointerText === "") return base;
-  return (
-    `${base}\n\nAfter the summary, append the following segment pointers VERBATIM ` +
-    `so the detail stays re-readable on demand:\n${pointerText}`
-  );
-}
