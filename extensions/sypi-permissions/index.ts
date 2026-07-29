@@ -188,26 +188,67 @@ export function decideCommand(
 }
 
 // ---------------------------------------------------------------------------
-// Untrusted-content quarantine — prompt-injection / lethal-trifecta
-// defense. Once a session ingests web/MCP content, the SPECIFIC high-risk
-// egress actions are gated until the human re-arms; reads/edits/local commands
-// stay untouched (a targeted exfil floor, not a session lockdown).
+// Untrusted-content quarantine — prompt-injection / lethal-trifecta defense.
+// Once a session ingests content nobody vouched for, high-risk EGRESS is gated
+// until the human re-arms; reads, edits and recognized local commands stay
+// untouched. A targeted exfil floor, not a session lockdown.
 //
-// KNOWN LIMITATION (accepted): a further `web` fetch is NOT gated post-taint.
-// The `web` tool is the taint source itself, and blocking it wholesale would
-// break ordinary multi-page research (read A → read B → …). So a fetch whose
-// URL smuggles data is out of scope for this floor; the gated channels are the
-// high-confidence ones (git push, network-egress binaries, inline-eval
-// interpreters, external-send MCP tools). Revisit if per-URL analysis lands.
+// Two things arm it: a `web`/MCP result, and the first read of a file in a
+// project the user has not trusted. The second is the common case — a poisoned
+// README, source comment, test fixture or vendored dependency is how a coding
+// agent actually gets instructions from an attacker, and it does not involve
+// the network at all.
+//
+// WHAT THIS DOES NOT CLOSE, stated in one place so the gaps are countable
+// rather than discovered:
+//
+//  1. A further `web` fetch is not gated post-taint. The `web` tool is a taint
+//     source itself, and gating it wholesale breaks ordinary multi-page
+//     research (read A → read B → …), so a fetch whose URL smuggles data in its
+//     query string is out of scope. Closing it needs per-URL data analysis.
+//  2. A read inside a TRUSTED project does not taint. Trust is the user's
+//     statement that they vouch for the contents; honoring it is the point of
+//     asking. A dependency vendored into a trusted repo is therefore inside the
+//     boundary, and nothing here notices when it changes.
+//  3. Interpreters and package managers on the local allowlist stay runnable
+//     post-taint in their ordinary form — `node app.js`, `npm test`, `make`.
+//     Each of them runs project-controlled code that can open a socket. This is
+//     the same posture the autopilot allowlist takes deliberately (see the
+//     comment on SAFE_LOCAL_COMMANDS); gating them would stop a tainted session
+//     doing any work at all. Only the inline-eval form is gated.
+//  4. Egress through a file the model wrote and then ran under an allowlisted
+//     interpreter is item 3 with an extra step. Static command analysis cannot
+//     see it, and no amount of denylist entries changes that.
+//
+// Everything else fails CLOSED: an unrecognized binary is treated as egress
+// rather than assumed local, which is the same argument SAFE_LOCAL_COMMANDS
+// makes one door over and the reason this stopped being a denylist.
 // ---------------------------------------------------------------------------
 
-/** A tool_result whose content originated outside the trust boundary — a web
- *  fetch/search or any MCP server — taints the session. */
-export function isUntrustedSource(tool: string): boolean {
-  return tool === "web" || tool.startsWith("mcp__");
+/** Tools whose result carries file contents into the context window. */
+const FILE_READ_TOOLS = new Set(["read", "grep", "find", "glob", "ls"]);
+
+export interface UntrustedSourceContext {
+  /** The host's project-trust answer for the session cwd. */
+  projectTrusted: boolean;
 }
 
-/** Bash binaries that transmit data off the machine (exfiltration vectors). */
+/**
+ * A tool_result whose content originated outside the trust boundary: a web
+ * fetch/search, any MCP server, or a file read in a project the user has not
+ * trusted. Any of them taints the session.
+ */
+export function isUntrustedSource(tool: string, context?: UntrustedSourceContext): boolean {
+  if (tool === "web" || tool.startsWith("mcp__")) return true;
+  return context?.projectTrusted === false && FILE_READ_TOOLS.has(tool);
+}
+
+/**
+ * Bash binaries that transmit data off the machine. Named rather than merely
+ * caught by the allowlist below so the block reason can say which one, but the
+ * allowlist is what makes the coverage complete — a renamed copy of `curl` is
+ * simply an unrecognized binary and is gated on that basis.
+ */
 const EGRESS_BINARIES = new Set([
   "curl",
   "wget",
@@ -221,6 +262,47 @@ const EGRESS_BINARIES = new Set([
   "telnet",
   "ftp",
   "aria2c",
+  "socat",
+  "openssl",
+  "dig",
+  "host",
+  "nslookup",
+  "drill",
+  "busybox",
+  "powershell",
+  "pwsh",
+  "osascript",
+  "gh",
+  "glab",
+  "aws",
+  "gcloud",
+  "az",
+  "http",
+  "https",
+  "httpie",
+  "xh",
+  "mail",
+  "mailx",
+  "sendmail",
+  "ftpput",
+  "kubectl",
+  "docker",
+  "scutil",
+]);
+
+/** Git verbs that contact a remote — `push` was never the only one. */
+const GIT_NETWORK_VERBS: ReadonlySet<string> = new Set([
+  "push",
+  "clone",
+  "fetch",
+  "pull",
+  "remote",
+  "submodule",
+  "ls-remote",
+  "send-email",
+  "request-pull",
+  "archive",
+  "bundle",
 ]);
 
 /** Interpreters that can exfil via an INLINE script (`node -e "fetch(url)"`),
@@ -277,6 +359,11 @@ function mcpActionTokens(tool: string): string[] {
 /**
  * Chains and `bash -c "…"` wrappers are covered because `commands` is
  * already the normalized (flattened, unwrapped) command list.
+ *
+ * Fail-closed: a binary this does not recognize as local is egress. That is the
+ * inversion the section comment argues for — enumerating exfiltration tools
+ * leaks, and every miss is silent, whereas an unrecognized binary that turns out
+ * to be harmless costs one prompt.
  */
 export function highRiskEgress(
   query: PermissionQuery,
@@ -290,15 +377,21 @@ export function highRiskEgress(
   if (query.command === undefined) return undefined;
   for (const cmd of commands) {
     if (cmd.argv.length === 0) continue;
-    if (/^git push(\s|$)/.test(canonicalCommandText(cmd))) {
-      return "git push (sends commits to a remote)";
-    }
     const name = commandBase(cmd.argv[0]);
+    if (name === "git") {
+      const verb = canonicalCommandText(cmd).split(" ")[1] ?? "";
+      if (GIT_NETWORK_VERBS.has(verb)) return `git ${verb} (contacts a remote)`;
+      continue;
+    }
     if (EGRESS_BINARIES.has(name)) return `network egress via \`${name}\``;
     const evalFlags = INLINE_EVAL_INTERPRETERS.get(name);
     if (evalFlags !== undefined && cmd.argv.slice(1).some((arg) => evalFlags.has(arg))) {
       return `inline-script egress via \`${name}\``;
     }
+    // The catch-all the denylist above cannot be: anything not known to be a
+    // local read/build tool is assumed able to reach the network.
+    if (cmd.dynamicCommand) return "a command whose name is produced at runtime";
+    if (!SAFE_LOCAL_COMMANDS.has(name)) return `an unrecognized binary \`${name}\``;
   }
   return undefined;
 }
@@ -327,9 +420,13 @@ export function quarantineReason(egress: string, source: string | undefined): st
 /**
  * Shared by the `allow` branch and the approval fast-path so both enforce
  * the identical floor and can never drift.
+ *
+ * Only `floor`-severity hits reach here. A `warn` hit means the guard could not
+ * vouch for the command, which escalates the prompt and defeats every fast path
+ * but is not grounds for overruling a ruleset that says allow.
  */
 function catastrophicFloorReason(commands: readonly SimpleCommand[]): string | undefined {
-  const hits = runGuard(commands, {});
+  const hits = runGuard(commands, {}).filter((hit) => hit.severity === "floor");
   if (hits.length === 0) return undefined;
   return `blocked by sypi safety floor: ${hits.map((h) => h.reason).join("; ")}`;
 }
@@ -861,15 +958,23 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
         ? decideCommand(rules, query, commands)
         : { decision: evaluate(rules, query) };
 
+    // The semantic guard runs on every bash decision, allow included, so the two
+    // branches below read the same hits and cannot drift.
+    const hits = query.command !== undefined ? runGuard(commands, loadGuardConfig(ruleset)) : [];
+
     if (decision === "allow") {
       // Global catastrophic floor: no ruleset — not even a blanket
-      // allow — may wave a disaster through. The semantic guard runs on every
-      // bash allow regardless of profile; a hit is a hard deny.
+      // allow — may wave a disaster through. A `floor` hit is a hard deny.
       if (query.command !== undefined) {
         const floor = catastrophicFloorReason(commands);
         if (floor !== undefined) return decided(floor);
       }
-      return ALLOW;
+      // A `warn` hit means the guard could not vouch for this command: the name
+      // resolves at runtime, the nesting outran the analysis, the target is a
+      // home directory. An allow rule is about the command the user meant, and
+      // this is not provably that command, so it drops to the ask path with the
+      // danger banner rather than passing silently.
+      if (hits.length === 0) return ALLOW;
     }
     if (decision === "deny") {
       // Model-facing deny text: states plainly this is a deliberate user
@@ -888,8 +993,8 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
     }
 
     // ask — the semantic guard escalates dangerous-but-not-hardcoded commands
-    // with a clear reason; explicit rules above never reach this point.
-    const hits = query.command !== undefined ? runGuard(commands, loadGuardConfig(ruleset)) : [];
+    // with a clear reason; an explicit deny above never reaches this point, and
+    // an explicit allow only does so carrying a `warn` hit.
 
     // Approval fast-path: posture + autoApprove globs collapse the
     // ordinarily-approved majority. Gated on a clean guard AND the same
@@ -1003,18 +1108,28 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
   pi.on("tool_result", async (event, ctx) => {
     if (tainted) return undefined; // already armed — nothing to change
     const typed = event as unknown as ToolResultEvent;
-    if (typed.isError === true || !isUntrustedSource(typed.toolName)) return undefined;
+    const c = ctx as unknown as {
+      hasUI?: boolean;
+      isProjectTrusted?: () => boolean;
+      ui?: { notify: (message: string, level?: string) => void };
+    };
+    // A host that cannot answer "is this project trusted" is treated as not
+    // having said yes, so a missing resolver arms the quarantine rather than
+    // quietly disabling the file-read half of it.
+    const projectTrusted = c.isProjectTrusted?.() === true;
+    if (typed.isError === true || !isUntrustedSource(typed.toolName, { projectTrusted })) {
+      return undefined;
+    }
     tainted = true;
     taintSource = typed.toolName;
     persistTaint();
-    const c = ctx as unknown as {
-      hasUI?: boolean;
-      ui?: { notify: (message: string, level?: string) => void };
-    };
     if (c.hasUI === true && c.ui !== undefined) {
+      const what = FILE_READ_TOOLS.has(typed.toolName)
+        ? `a file read (${typed.toolName}) in a project you have not trusted`
+        : `untrusted content ingested via ${typed.toolName}`;
       c.ui.notify(
-        `sypi quarantine armed: untrusted content ingested via ${typed.toolName}. High-risk` +
-          " actions (git push, network egress, external MCP sends) are gated until `/permissions rearm`.",
+        `sypi quarantine armed: ${what}. High-risk actions (git and other network commands,` +
+          " unrecognized binaries, external MCP sends) are gated until `/permissions rearm`.",
         "info",
       );
     }
