@@ -664,7 +664,10 @@ export default function (pi: ExtensionAPI): void {
     try {
       body = stripFrontmatter(readFileSync(entry.skill.filePath, "utf8")).trim();
     } catch {
-      ctx.ui.notify(`skills: cannot read ${entry.skill.filePath}`, "error");
+      ctx.ui.notify(
+        `skills: cannot read ${entry.skill.filePath} - check the file exists and is readable, then run /skills`,
+        "error",
+      );
       return { action: "handled" };
     }
     // Same block shape Pi's native _expandSkillCommand produces.

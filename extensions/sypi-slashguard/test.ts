@@ -110,7 +110,18 @@ describe("sypi-slashguard input guard", () => {
 
     const result = await emitInput(h, "/zzzzzzzz");
     expect(result.action).toBe("handled");
-    expect(h.notifications[0]?.message).toBe("unknown command /zzzzzzzz");
+    expect(h.notifications[0]?.message).toContain("unknown command /zzzzzzzz");
+    expect(h.notifications[0]?.message).not.toContain("did you mean");
+  });
+
+  it("still names an action when it has no command to suggest", async () => {
+    const h = createHarness();
+    await h.load(extension);
+
+    await emitInput(h, "/zzzzzzzz");
+    // The turn is cancelled either way, so the no-match branch owes the typist a
+    // next step just as much as the branch that has a name to offer.
+    expect(h.notifications[0]?.message).toContain("drop the leading / to send it as a message");
   });
 
   it("passes known commands, builtins, skills, and non-command text untouched", async () => {

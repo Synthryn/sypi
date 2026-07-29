@@ -118,6 +118,48 @@ describe("every enforcement gate declares a class", () => {
   });
 });
 
+describe("a correctness or policy refusal names what to do instead", () => {
+  const owing = ENFORCEMENT_GATES.filter(
+    (gate) => GATE_CLASS_CONTRACT[gate.gateClass].requiresRemedy,
+  );
+
+  it("covers the classes whose contract demands one, and finds some", () => {
+    expect(owing.length).toBeGreaterThan(5);
+    for (const gate of owing) expect(gate.gateClass, gate.id).not.toBe("security");
+  });
+
+  it.each(owing.map((gate) => [gate.id] as const))(
+    "%s declares a remedy rather than refusing bare",
+    (id) => {
+      const gate = ENFORCEMENT_GATES.find((entry) => entry.id === id);
+      expect(
+        gate?.remedy,
+        `${id} is a ${gate?.gateClass} gate and must name a remedy`,
+      ).toBeDefined();
+      expect(gate?.remedy?.length, id).toBeGreaterThan(0);
+    },
+  );
+
+  it.each(
+    owing.flatMap((gate) =>
+      (gate.remedy ?? []).map((text) => [gate.id, gate.source, text] as const),
+    ),
+  )("%s hands the caller text its source really contains", (id, source, text) => {
+    expect(
+      readFileSync(join(ROOT, source), "utf8"),
+      `${id} declares a remedy its source no longer says. Update the roster, or restore the text.`,
+    ).toContain(text);
+  });
+
+  it("keeps every remedy an instruction, not a restatement of the refusal", () => {
+    for (const gate of owing) {
+      for (const text of gate.remedy ?? []) {
+        expect(text.trim().length, `${gate.id}: "${text}"`).toBeGreaterThan(10);
+      }
+    }
+  });
+});
+
 describe("the roster describes code that exists", () => {
   it.each(ENFORCEMENT_GATES.map((gate) => [gate.id, gate.source, gate.shape] as const))(
     "%s points at a source that really refuses",

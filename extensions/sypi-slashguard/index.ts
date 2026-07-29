@@ -115,7 +115,12 @@ export default function (pi: ExtensionAPI): void {
     const commandNames = pi.getCommands().map((command) => command.name);
     if (isKnownCommand(name, commandNames)) return { action: "continue" };
     const suggestion = suggestCommand(name, [...BUILTIN_COMMANDS, ...commandNames]);
-    const hint = suggestion === undefined ? "" : ` - did you mean /${suggestion}?`;
+    // No near match still names an action. The turn is cancelled either way, so a
+    // bare "unknown command" would leave the typist nothing to do next.
+    const hint =
+      suggestion === undefined
+        ? " - check the name, or drop the leading / to send it as a message"
+        : ` - did you mean /${suggestion}?`;
     ctx.ui.notify(`unknown command /${name}${hint}`, "warning");
     return { action: "handled" };
   });

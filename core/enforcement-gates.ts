@@ -33,7 +33,7 @@ export type GateSeam = "authority" | "tool_call" | "input" | "turn_end";
 /** The source shapes that constitute a refusal. Scanned for, not described. */
 export type EnforcementShape = "block" | "handled" | "reject" | "triggerTurn";
 
-export interface EnforcementGate {
+interface GateFacts {
   /** `<domain>.<what it refuses>`. Stable; the audit log and tests name it. */
   readonly id: string;
   /** Directory under `extensions/`, or `core` for the authority itself. */
@@ -42,10 +42,31 @@ export interface EnforcementGate {
   readonly source: string;
   readonly seam: GateSeam;
   readonly shape: EnforcementShape;
-  readonly gateClass: GateClass;
   /** Why this class and not another. One sentence, load-bearing under review. */
   readonly rationale: string;
 }
+
+/**
+ * Verbatim fragments of the remedy each refusal path hands the caller, one per
+ * path, checked against the source so a declaration cannot outlive the text it
+ * describes. A gate with three refusal branches declares three.
+ */
+export type RemedyEvidence = readonly [string, ...string[]];
+
+/**
+ * A gate whose class contract sets `requiresRemedy` cannot be declared without
+ * naming the remedy it gives. `AuthorityVerdict` already makes this a compile
+ * error for refusals decided at the authority; the seams the authority never
+ * sees — a `tool_call` block, an `input` cancellation, a forced turn — return
+ * plain strings it cannot type-check, so the obligation is carried here instead.
+ * Same contract, enforced at the only point that sees every gate.
+ */
+export type EnforcementGate =
+  | (GateFacts & { readonly gateClass: "security"; readonly remedy?: RemedyEvidence })
+  | (GateFacts & {
+      readonly gateClass: "correctness" | "policy";
+      readonly remedy: RemedyEvidence;
+    });
 
 /**
  * Every classified gate.
@@ -83,6 +104,7 @@ export const ENFORCEMENT_GATES: readonly EnforcementGate[] = [
     gateClass: "correctness",
     rationale:
       "a policy source that threw has not said yes, and the remedy is to fix the source rather than to re-ask it",
+    remedy: ["Tell the user; the call was not run."],
   },
 
   // --- sypi-permissions: the approval policy source ------------------------
@@ -155,6 +177,7 @@ export const ENFORCEMENT_GATES: readonly EnforcementGate[] = [
     gateClass: "correctness",
     rationale:
       "nobody refused this - there was nobody to ask, so the remedy is to move the run somewhere a human can answer",
+    remedy: ["re-run interactively, or have the user add an explicit allow rule"],
   },
 
   // --- sypi-sandbox: the filesystem boundary -------------------------------
@@ -188,6 +211,7 @@ export const ENFORCEMENT_GATES: readonly EnforcementGate[] = [
     gateClass: "correctness",
     rationale:
       "the edit is not forbidden, it is unfounded, and reading the file is a remedy that must not be answered by a memo of the old refusal",
+    remedy: ["with the read tool first, then edit."],
   },
   {
     id: "scope.blast-radius",
@@ -198,6 +222,11 @@ export const ENFORCEMENT_GATES: readonly EnforcementGate[] = [
     gateClass: "policy",
     rationale:
       "already advisory-after-rejection in its own code - it blocks a large batch once and honors an identical repeat as deliberate",
+    remedy: [
+      "re-send the identical write to proceed ",
+      "repeat this exact change to ",
+      "Recovery carve-out: a whole-file write to a path you ",
+    ],
   },
 
   // --- sypi-loopguard: repetition and spend --------------------------------
@@ -210,6 +239,7 @@ export const ENFORCEMENT_GATES: readonly EnforcementGate[] = [
     gateClass: "correctness",
     rationale:
       "the call is not dangerous, it is pointless, and the remedy is to change approach rather than to be told the same thing from a memo",
+    remedy: ["Do NOT retry the same call: reuse the earlier result, or "],
   },
   {
     id: "loopguard.budget-cap",
@@ -220,6 +250,7 @@ export const ENFORCEMENT_GATES: readonly EnforcementGate[] = [
     gateClass: "correctness",
     rationale:
       "policy would let an insistent caller spend past the cap, which is the one thing a cap must not permit; the remedy is the user raising it",
+    remedy: ["they can raise or clear it in the profile."],
   },
 
   // --- sypi-slashguard / sypi-skills: refusals at the input seam -----------
@@ -232,6 +263,7 @@ export const ENFORCEMENT_GATES: readonly EnforcementGate[] = [
     gateClass: "correctness",
     rationale:
       "a typo has a specific remedy - the nearest real command - and nothing to re-litigate",
+    remedy: ["did you mean /", "check the name, or drop the leading / to send it as a message"],
   },
   {
     id: "skills.unavailable-invocation",
@@ -242,6 +274,11 @@ export const ENFORCEMENT_GATES: readonly EnforcementGate[] = [
     gateClass: "correctness",
     rationale:
       "the skill is off, absent or unreadable; each refusal names the command that changes that, and none is a policy the user is arguing with",
+    remedy: [
+      "globally off — run /skills on",
+      "is not an enabled sypi skill — see /skills",
+      "check the file exists and is readable, then run /skills",
+    ],
   },
 
   // --- sypi-verify: refusing a done-claim ----------------------------------
@@ -254,6 +291,7 @@ export const ENFORCEMENT_GATES: readonly EnforcementGate[] = [
     gateClass: "correctness",
     rationale:
       "the claim is wrong rather than forbidden, and its remedy is the gate output that comes with it",
+    remedy: ["Fix before claiming done."],
   },
   {
     id: "verify.green-lie-tripwire",
@@ -264,6 +302,7 @@ export const ENFORCEMENT_GATES: readonly EnforcementGate[] = [
     gateClass: "correctness",
     rationale:
       "re-running the named command green is the remedy, and it is only reachable because this is not replayed",
+    remedy: ["Re-run it and fix the failure before claiming done"],
   },
 ];
 
