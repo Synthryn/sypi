@@ -5,6 +5,7 @@
  */
 import { readFileSync } from "node:fs";
 import { authPath } from "./paths.ts";
+import { recordRateLimits, recordWindows, type WindowObservation } from "./usage-ledger.ts";
 
 export interface UsageWindow {
   /** 0-100. */
@@ -78,6 +79,9 @@ async function fetchAnthropicUsage(
     },
     signal: AbortSignal.timeout(timeoutMs),
   });
+  // Headers carry the rate-limit signal even on a rejection — a 429's is the
+  // most useful of all, so the ledger is fed before the status check.
+  persistRateLimits("anthropic", response.headers, now());
   if (!response.ok) return undefined;
   const body: unknown = await response.json();
   if (typeof body !== "object" || body === null) return undefined;
@@ -88,6 +92,37 @@ async function fetchAnthropicUsage(
   if (fiveHour !== undefined) usage.fiveHour = fiveHour;
   if (sevenDay !== undefined) usage.sevenDay = sevenDay;
   return usage;
+}
+
+/**
+ * Ledger writes are observability, never the point of the call — a failed write
+ * (read-only home, contended lock) must not turn a good usage fetch into a miss.
+ */
+function persistRateLimits(provider: string, headers: Headers, at: number): void {
+  try {
+    recordRateLimits(provider, headers, at);
+  } catch {
+    // unwritable ledger — the live value still stands
+  }
+}
+
+function persistWindows(provider: string, usage: ProviderUsage, at: number): void {
+  const observations: Record<string, WindowObservation> = {};
+  const add = (name: string, window: UsageWindow | undefined): void => {
+    if (window === undefined) return;
+    const parsed = window.resetsAt === undefined ? Number.NaN : Date.parse(window.resetsAt);
+    observations[name] = Number.isFinite(parsed)
+      ? { utilization: window.utilization, resetsAt: parsed }
+      : { utilization: window.utilization };
+  };
+  add("fiveHour", usage.fiveHour);
+  add("sevenDay", usage.sevenDay);
+  if (Object.keys(observations).length === 0) return;
+  try {
+    recordWindows(provider, observations, at);
+  } catch {
+    // unwritable ledger — the live value still stands
+  }
 }
 
 /**
@@ -127,6 +162,7 @@ export async function getUsage(
   if (usage !== undefined) {
     cache.set(provider, usage);
     failures.delete(provider);
+    persistWindows(provider, usage, usage.fetchedAt);
     return usage;
   }
   // Timeout / network error / non-ok / unknown provider: record the failure for

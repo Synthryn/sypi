@@ -1,7 +1,10 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { clearUsageCache, getUsage, readAccessToken } from "../../core/usage.ts";
+import { resetStateCache } from "../../core/state.ts";
+import { readLedger } from "../../core/usage-ledger.ts";
 import { createHarness } from "../harness.ts";
-import { writeFileSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 function fakeUsageFetch(counter: { calls: number }): typeof fetch {
@@ -18,6 +21,13 @@ function fakeUsageFetch(counter: { calls: number }): typeof fetch {
   };
 }
 
+/** A throttled response: no usage body, but the rate-limit headers that matter. */
+const rateLimitedUsageFetch: typeof fetch = async () =>
+  new Response("{}", {
+    status: 429,
+    headers: { "anthropic-ratelimit-unified-remaining": "0", "retry-after": "45" },
+  });
+
 /** A fetch that never resolves on its own — it only rejects once its signal aborts. */
 function hangingUsageFetch(counter: { calls: number }): typeof fetch {
   return (_input, init) =>
@@ -28,8 +38,19 @@ function hangingUsageFetch(counter: { calls: number }): typeof fetch {
 }
 
 describe("core/usage", () => {
+  // A successful fetch folds into the usage ledger, so every test needs a temp
+  // agent home — otherwise the suite would write to the developer's real state.
+  let previousHome: string | undefined;
   beforeEach(() => {
+    previousHome = process.env["PI_CODING_AGENT_DIR"];
+    process.env["PI_CODING_AGENT_DIR"] = mkdtempSync(join(tmpdir(), "sypi-usage-"));
     clearUsageCache();
+    resetStateCache();
+  });
+  afterEach(() => {
+    if (previousHome === undefined) delete process.env["PI_CODING_AGENT_DIR"];
+    else process.env["PI_CODING_AGENT_DIR"] = previousHome;
+    resetStateCache();
   });
 
   it("parses anthropic usage windows", async () => {
@@ -83,6 +104,38 @@ describe("core/usage", () => {
     clock += 60_000;
     await getUsage("anthropic", options);
     expect(counter.calls).toBe(2);
+  });
+
+  it("folds a successful fetch into the usage ledger", async () => {
+    const clock = 1_800_000_000_000;
+    await getUsage("anthropic", {
+      accessToken: "tok",
+      fetchImpl: fakeUsageFetch({ calls: 0 }),
+      now: () => clock,
+    });
+    const record = readLedger().providers["anthropic"];
+    expect(record?.windows["fiveHour"]).toMatchObject({
+      utilization: 42,
+      resetsAt: Date.parse("2026-07-13T20:00:00Z"),
+      observedAt: clock,
+    });
+    expect(record?.windows["sevenDay"]?.utilization).toBe(18);
+    // seven_day reported no resets_at, so none is invented
+    expect(record?.windows["sevenDay"]?.resetsAt).toBeUndefined();
+  });
+
+  it("records rate-limit headers from the usage response", async () => {
+    const clock = 1_800_000_000_000;
+    expect(
+      await getUsage("anthropic", {
+        accessToken: "tok",
+        fetchImpl: rateLimitedUsageFetch,
+        now: () => clock,
+      }),
+    ).toBeUndefined();
+    const record = readLedger().providers["anthropic"];
+    expect(record?.limits["unified"]?.remaining).toBe(0);
+    expect(record?.blockedUntil).toBe(clock + 45_000);
   });
 
   it("returns undefined without a token or for unknown providers", async () => {
