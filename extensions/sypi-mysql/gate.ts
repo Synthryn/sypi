@@ -242,6 +242,42 @@ export function parseTableRef(entry: string): TableRef {
   return { kind: "ref", db: db === "null" ? null : db, table };
 }
 
+/** The statement kind node-sql-parser prefixes onto a tableList entry. */
+export function entryStatement(entry: string): string | undefined {
+  const first = entry.indexOf("::");
+  if (first === -1) return undefined;
+  return entry.slice(0, first).toLowerCase();
+}
+
+/**
+ * Every table reference carries the statement that touches it, and the
+ * top-level type is not always that statement. A Postgres data-modifying CTE
+ * (`WITH d AS (UPDATE t SET x=1 RETURNING *) SELECT * FROM d`) reports its type
+ * as `select`; the write appears only as an `update` prefix on one table-list
+ * entry. Checking the prefixes is what makes the type check cover the whole
+ * statement rather than just its outermost layer.
+ */
+export function checkEntryStatements(tableList: readonly string[], dialect: SqlDialect): Verdict {
+  for (const entry of tableList) {
+    const statement = entryStatement(entry);
+    if (statement === undefined) {
+      return {
+        ok: false,
+        reason: `could not determine the statement of table reference '${entry}'`,
+      };
+    }
+    if (!dialect.readOnlyTypes.has(statement)) {
+      return {
+        ok: false,
+        reason:
+          `table reference '${entry}' is touched by a '${statement}', which is not permitted ` +
+          `(read-only: ${dialect.readOnlySummary})`,
+      };
+    }
+  }
+  return { ok: true };
+}
+
 /** The subset of a parsed statement this gate reasons about. */
 export type ParsedStatement = {
   /** Statement types, one per parsed statement. */
@@ -332,6 +368,12 @@ export function checkParsed(parsed: ParsedStatement, ctx: GateContext, policy: P
       reason: `statement type '${type}' is not permitted (read-only: ${ctx.dialect.readOnlySummary})`,
     };
   }
+
+  // The top-level type only describes the outermost statement; a write nested
+  // in a CTE shows up solely as a table-list prefix. Checked on every
+  // environment, since an open policy would otherwise let it through.
+  const entryVerdict = checkEntryStatements(tableList, ctx.dialect);
+  if (!entryVerdict.ok) return entryVerdict;
 
   // Schema qualifiers are checked on EVERY environment, before any policy.
   // An unqualified reference resolves to the connection's own schema and is

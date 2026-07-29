@@ -2729,7 +2729,7 @@ describe("engine selection", () => {
   });
 
   it("has no dialect for an engine it cannot gate", () => {
-    expect(dialectFor("postgres")).toBeUndefined();
+    expect(dialectFor("sqlite")).toBeUndefined();
     expect(dialectFor("")).toBeUndefined();
   });
 
@@ -2773,7 +2773,7 @@ describe("engine selection", () => {
       config: {
         connections: {
           "dev-a": {
-            engine: "postgres",
+            engine: "sqlite",
             host: "a-dev.example.com",
             port: 5432,
             user: "u",
