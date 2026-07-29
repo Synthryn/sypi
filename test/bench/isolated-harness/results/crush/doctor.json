@@ -1,0 +1,324 @@
+{
+  "harness": "crush",
+  "open": {
+    "openMs": 658,
+    "trace": [
+      {
+        "t": 0.15,
+        "cpuRate": 0.977,
+        "mainWchan": "ep_poll",
+        "bytes": 0,
+        "nproc": 2,
+        "states": [
+          "sleeping",
+          "sleeping"
+        ],
+        "wchans": [
+          "ep_poll",
+          "futex_wait_queue"
+        ]
+      },
+      {
+        "t": 0.3,
+        "cpuRate": 0.132,
+        "mainWchan": "ep_poll",
+        "bytes": 0,
+        "nproc": 2,
+        "states": [
+          "sleeping",
+          "sleeping"
+        ],
+        "wchans": [
+          "ep_poll",
+          "futex_wait_queue"
+        ]
+      },
+      {
+        "t": 0.46,
+        "cpuRate": 0.066,
+        "mainWchan": "ep_poll",
+        "bytes": 0,
+        "nproc": 2,
+        "states": [
+          "sleeping",
+          "sleeping"
+        ],
+        "wchans": [
+          "ep_poll",
+          "futex_wait_queue"
+        ]
+      },
+      {
+        "t": 0.61,
+        "cpuRate": 0.198,
+        "mainWchan": "ep_poll",
+        "bytes": 0,
+        "nproc": 2,
+        "states": [
+          "sleeping",
+          "sleeping"
+        ],
+        "wchans": [
+          "ep_poll",
+          "futex_wait_queue"
+        ]
+      },
+      {
+        "t": 0.66,
+        "cpuRate": 1.004,
+        "mainWchan": "ep_poll",
+        "bytes": 109,
+        "nproc": 5,
+        "states": [
+          "sleeping",
+          "sleeping",
+          "sleeping",
+          "sleeping",
+          "running"
+        ],
+        "wchans": [
+          "ep_poll",
+          "futex_wait_queue",
+          "pipe_read",
+          "pipe_read",
+          "0"
+        ]
+      },
+      {
+        "t": 0.66,
+        "cpuRate": 0.0,
+        "mainWchan": "ep_poll",
+        "bytes": 1521,
+        "nproc": 6,
+        "states": [
+          "sleeping",
+          "sleeping",
+          "sleeping",
+          "sleeping",
+          "running",
+          "running"
+        ],
+        "wchans": [
+          "ep_poll",
+          "futex_wait_queue",
+          "pipe_read",
+          "pipe_read",
+          "0",
+          "0"
+        ]
+      },
+      {
+        "t": 0.81,
+        "cpuRate": 0.066,
+        "mainWchan": "ep_poll",
+        "bytes": 0,
+        "nproc": 2,
+        "states": [
+          "sleeping",
+          "sleeping"
+        ],
+        "wchans": [
+          "ep_poll",
+          "futex_wait_queue"
+        ]
+      },
+      {
+        "t": 0.97,
+        "cpuRate": 0.0,
+        "mainWchan": "ep_poll",
+        "bytes": 0,
+        "nproc": 2,
+        "states": [
+          "sleeping",
+          "sleeping"
+        ],
+        "wchans": [
+          "ep_poll",
+          "futex_wait_queue"
+        ]
+      },
+      {
+        "t": 1.12,
+        "cpuRate": 0.0,
+        "mainWchan": "ep_poll",
+        "bytes": 0,
+        "nproc": 2,
+        "states": [
+          "sleeping",
+          "sleeping"
+        ],
+        "wchans": [
+          "ep_poll",
+          "futex_wait_queue"
+        ]
+      },
+      {
+        "t": 1.28,
+        "cpuRate": 0.0,
+        "mainWchan": "ep_poll",
+        "bytes": 0,
+        "nproc": 2,
+        "states": [
+          "sleeping",
+          "sleeping"
+        ],
+        "wchans": [
+          "ep_poll",
+          "futex_wait_queue"
+        ]
+      },
+      {
+        "t": 1.43,
+        "cpuRate": 0.0,
+        "mainWchan": "ep_poll",
+        "bytes": 0,
+        "nproc": 2,
+        "states": [
+          "sleeping",
+          "sleeping"
+        ],
+        "wchans": [
+          "ep_poll",
+          "futex_wait_queue"
+        ]
+      },
+      {
+        "t": 1.59,
+        "cpuRate": 0.0,
+        "mainWchan": "ep_poll",
+        "bytes": 0,
+        "nproc": 2,
+        "states": [
+          "sleeping",
+          "sleeping"
+        ],
+        "wchans": [
+          "ep_poll",
+          "futex_wait_queue"
+        ]
+      },
+      {
+        "t": 1.75,
+        "cpuRate": 0.061,
+        "mainWchan": "ep_poll",
+        "bytes": 0,
+        "nproc": 2,
+        "states": [
+          "sleeping",
+          "sleeping"
+        ],
+        "wchans": [
+          "ep_poll",
+          "futex_wait_queue"
+        ]
+      },
+      {
+        "t": 1.91,
+        "cpuRate": 0.064,
+        "mainWchan": "ep_poll",
+        "bytes": 0,
+        "nproc": 2,
+        "states": [
+          "sleeping",
+          "sleeping"
+        ],
+        "wchans": [
+          "ep_poll",
+          "futex_wait_queue"
+        ]
+      },
+      {
+        "t": 2.07,
+        "cpuRate": 0.0,
+        "mainWchan": "ep_poll",
+        "bytes": 0,
+        "nproc": 2,
+        "states": [
+          "sleeping",
+          "sleeping"
+        ],
+        "wchans": [
+          "ep_poll",
+          "futex_wait_queue"
+        ]
+      },
+      {
+        "t": 2.22,
+        "cpuRate": 0.0,
+        "mainWchan": "ep_poll",
+        "bytes": 0,
+        "nproc": 2,
+        "states": [
+          "sleeping",
+          "sleeping"
+        ],
+        "wchans": [
+          "ep_poll",
+          "futex_wait_queue"
+        ]
+      },
+      {
+        "t": 2.38,
+        "cpuRate": 0.0,
+        "mainWchan": "ep_poll",
+        "bytes": 0,
+        "nproc": 2,
+        "states": [
+          "sleeping",
+          "sleeping"
+        ],
+        "wchans": [
+          "ep_poll",
+          "futex_wait_queue"
+        ]
+      },
+      {
+        "t": 2.53,
+        "cpuRate": 0.0,
+        "mainWchan": "ep_poll",
+        "bytes": 0,
+        "nproc": 2,
+        "states": [
+          "sleeping",
+          "sleeping"
+        ],
+        "wchans": [
+          "ep_poll",
+          "futex_wait_queue"
+        ]
+      },
+      {
+        "t": 2.69,
+        "cpuRate": 0.0,
+        "mainWchan": "ep_poll",
+        "bytes": 0,
+        "nproc": 2,
+        "states": [
+          "sleeping",
+          "sleeping"
+        ],
+        "wchans": [
+          "ep_poll",
+          "futex_wait_queue"
+        ]
+      }
+    ],
+    "tailBytes": 1630,
+    "tail": "ze this project?\u001b[m\n\n\u001b[5G\u001b[38;5;42m/work/repo\u001b[m\r\n\n  \u001b[38;5;102mWhen I initialize your codebase I examine the project and\u001b[m\r\n  \u001b[38;5;102mput the result into an AGENTS.md file which serves as\u001b[m\r\n  \u001b[38;5;102mgeneral context.\u001b[m\r\n\n  \u001b[38;5;102mYou can also initialize anytime via \u001b[38;5;42mctrl+p\u001b[38;5;102m.\u001b[m\r\n\n  \u001b[38;5;102mWould you like to initialize now?\u001b[m\r\n\n  \u001b[48;5;207m  \u001b[38;5;231;4mY\u001b[24mep!\u001b[39m  \u001b[m \u001b[48;5;237m  \u001b[38;5;255;4mN\u001b[24mope\u001b[39m  \u001b[m\r\n\n \u001b[38;5;102mctrl+c\u001b[m \u001b[38;5;59mquit\u001b[38;5;237m \u2022 \u001b[38;5;102mctrl+c\u001b[m \u001b[38;5;59mquit\u001b[38;5;237m \u2022 \u001b[38;5;102mctrl+g\u001b[m \u001b[38;5;59mmore\u001b[m"
+  },
+  "query": {
+    "id": "warmup",
+    "ttftMs": 3993,
+    "totalMs": 3993,
+    "tokPerSec": null,
+    "tokens": null,
+    "inputTokens": null,
+    "outputTokens": null,
+    "cachedTokens": null,
+    "peakRssMb": 129.1,
+    "cost": null,
+    "correct": null,
+    "exitCode": 0,
+    "ok": true
+  }
+}

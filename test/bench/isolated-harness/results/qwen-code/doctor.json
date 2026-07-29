@@ -1,0 +1,727 @@
+{
+  "harness": "qwen-code",
+  "open": {
+    "openMs": 2144,
+    "trace": [
+      {
+        "t": 0.15,
+        "cpuRate": 0.906,
+        "mainWchan": "ep_poll",
+        "bytes": 0,
+        "nproc": 2,
+        "states": [
+          "sleeping",
+          "running"
+        ],
+        "wchans": [
+          "ep_poll",
+          "0"
+        ]
+      },
+      {
+        "t": 0.31,
+        "cpuRate": 1.125,
+        "mainWchan": "ep_poll",
+        "bytes": 0,
+        "nproc": 2,
+        "states": [
+          "sleeping",
+          "running"
+        ],
+        "wchans": [
+          "ep_poll",
+          "0"
+        ]
+      },
+      {
+        "t": 0.46,
+        "cpuRate": 1.457,
+        "mainWchan": "ep_poll",
+        "bytes": 0,
+        "nproc": 2,
+        "states": [
+          "sleeping",
+          "running"
+        ],
+        "wchans": [
+          "ep_poll",
+          "0"
+        ]
+      },
+      {
+        "t": 0.61,
+        "cpuRate": 1.579,
+        "mainWchan": "ep_poll",
+        "bytes": 0,
+        "nproc": 3,
+        "states": [
+          "sleeping",
+          "sleeping",
+          "running"
+        ],
+        "wchans": [
+          "ep_poll",
+          "ep_poll",
+          "0"
+        ]
+      },
+      {
+        "t": 0.76,
+        "cpuRate": 1.06,
+        "mainWchan": "ep_poll",
+        "bytes": 0,
+        "nproc": 3,
+        "states": [
+          "sleeping",
+          "sleeping",
+          "running"
+        ],
+        "wchans": [
+          "ep_poll",
+          "ep_poll",
+          "0"
+        ]
+      },
+      {
+        "t": 0.91,
+        "cpuRate": 1.387,
+        "mainWchan": "ep_poll",
+        "bytes": 0,
+        "nproc": 3,
+        "states": [
+          "sleeping",
+          "sleeping",
+          "running"
+        ],
+        "wchans": [
+          "ep_poll",
+          "ep_poll",
+          "0"
+        ]
+      },
+      {
+        "t": 1.07,
+        "cpuRate": 1.297,
+        "mainWchan": "ep_poll",
+        "bytes": 0,
+        "nproc": 3,
+        "states": [
+          "sleeping",
+          "sleeping",
+          "running"
+        ],
+        "wchans": [
+          "ep_poll",
+          "ep_poll",
+          "0"
+        ]
+      },
+      {
+        "t": 1.09,
+        "cpuRate": 0.873,
+        "mainWchan": "ep_poll",
+        "bytes": 4,
+        "nproc": 3,
+        "states": [
+          "sleeping",
+          "sleeping",
+          "running"
+        ],
+        "wchans": [
+          "ep_poll",
+          "ep_poll",
+          "0"
+        ]
+      },
+      {
+        "t": 1.09,
+        "cpuRate": 0.0,
+        "mainWchan": "ep_poll",
+        "bytes": 10,
+        "nproc": 3,
+        "states": [
+          "sleeping",
+          "sleeping",
+          "running"
+        ],
+        "wchans": [
+          "ep_poll",
+          "ep_poll",
+          "0"
+        ]
+      },
+      {
+        "t": 1.25,
+        "cpuRate": 0.435,
+        "mainWchan": "ep_poll",
+        "bytes": 0,
+        "nproc": 3,
+        "states": [
+          "sleeping",
+          "sleeping",
+          "sleeping"
+        ],
+        "wchans": [
+          "ep_poll",
+          "ep_poll",
+          "ep_poll"
+        ]
+      },
+      {
+        "t": 1.4,
+        "cpuRate": 0.0,
+        "mainWchan": "ep_poll",
+        "bytes": 0,
+        "nproc": 3,
+        "states": [
+          "sleeping",
+          "sleeping",
+          "running"
+        ],
+        "wchans": [
+          "ep_poll",
+          "ep_poll",
+          "0"
+        ]
+      },
+      {
+        "t": 1.55,
+        "cpuRate": 1.047,
+        "mainWchan": "ep_poll",
+        "bytes": 0,
+        "nproc": 3,
+        "states": [
+          "sleeping",
+          "sleeping",
+          "sleeping"
+        ],
+        "wchans": [
+          "ep_poll",
+          "ep_poll",
+          "pipe_read"
+        ]
+      },
+      {
+        "t": 1.57,
+        "cpuRate": 0.671,
+        "mainWchan": "ep_poll",
+        "bytes": 170,
+        "nproc": 3,
+        "states": [
+          "sleeping",
+          "sleeping",
+          "running"
+        ],
+        "wchans": [
+          "ep_poll",
+          "ep_poll",
+          "0"
+        ]
+      },
+      {
+        "t": 1.65,
+        "cpuRate": 1.246,
+        "mainWchan": "ep_poll",
+        "bytes": 8,
+        "nproc": 3,
+        "states": [
+          "sleeping",
+          "sleeping",
+          "running"
+        ],
+        "wchans": [
+          "ep_poll",
+          "ep_poll",
+          "0"
+        ]
+      },
+      {
+        "t": 1.65,
+        "cpuRate": 0.0,
+        "mainWchan": "ep_poll",
+        "bytes": 1864,
+        "nproc": 3,
+        "states": [
+          "sleeping",
+          "sleeping",
+          "running"
+        ],
+        "wchans": [
+          "ep_poll",
+          "ep_poll",
+          "0"
+        ]
+      },
+      {
+        "t": 1.69,
+        "cpuRate": 0.823,
+        "mainWchan": "ep_poll",
+        "bytes": 8,
+        "nproc": 4,
+        "states": [
+          "sleeping",
+          "sleeping",
+          "running",
+          "zombie"
+        ],
+        "wchans": [
+          "ep_poll",
+          "ep_poll",
+          "0",
+          "0"
+        ]
+      },
+      {
+        "t": 1.69,
+        "cpuRate": 0.0,
+        "mainWchan": "ep_poll",
+        "bytes": 8,
+        "nproc": 4,
+        "states": [
+          "sleeping",
+          "sleeping",
+          "running",
+          "zombie"
+        ],
+        "wchans": [
+          "ep_poll",
+          "ep_poll",
+          "0",
+          "0"
+        ]
+      },
+      {
+        "t": 1.69,
+        "cpuRate": 0.0,
+        "mainWchan": "ep_poll",
+        "bytes": 170,
+        "nproc": 4,
+        "states": [
+          "sleeping",
+          "sleeping",
+          "running",
+          "zombie"
+        ],
+        "wchans": [
+          "ep_poll",
+          "ep_poll",
+          "0",
+          "0"
+        ]
+      },
+      {
+        "t": 1.7,
+        "cpuRate": 2.723,
+        "mainWchan": "ep_poll",
+        "bytes": 8,
+        "nproc": 4,
+        "states": [
+          "sleeping",
+          "sleeping",
+          "running",
+          "zombie"
+        ],
+        "wchans": [
+          "ep_poll",
+          "ep_poll",
+          "0",
+          "0"
+        ]
+      },
+      {
+        "t": 1.7,
+        "cpuRate": 0.0,
+        "mainWchan": "ep_poll",
+        "bytes": 700,
+        "nproc": 4,
+        "states": [
+          "sleeping",
+          "sleeping",
+          "running",
+          "zombie"
+        ],
+        "wchans": [
+          "ep_poll",
+          "ep_poll",
+          "0",
+          "0"
+        ]
+      },
+      {
+        "t": 1.76,
+        "cpuRate": 2.366,
+        "mainWchan": "ep_poll",
+        "bytes": 71,
+        "nproc": 4,
+        "states": [
+          "sleeping",
+          "sleeping",
+          "running",
+          "running"
+        ],
+        "wchans": [
+          "ep_poll",
+          "ep_poll",
+          "0",
+          "0"
+        ]
+      },
+      {
+        "t": 1.76,
+        "cpuRate": 0.0,
+        "mainWchan": "ep_poll",
+        "bytes": 466,
+        "nproc": 4,
+        "states": [
+          "sleeping",
+          "sleeping",
+          "running",
+          "sleeping"
+        ],
+        "wchans": [
+          "ep_poll",
+          "ep_poll",
+          "0",
+          "0"
+        ]
+      },
+      {
+        "t": 1.79,
+        "cpuRate": 2.978,
+        "mainWchan": "ep_poll",
+        "bytes": 608,
+        "nproc": 4,
+        "states": [
+          "sleeping",
+          "sleeping",
+          "running",
+          "running"
+        ],
+        "wchans": [
+          "ep_poll",
+          "ep_poll",
+          "0",
+          "0"
+        ]
+      },
+      {
+        "t": 1.86,
+        "cpuRate": 1.059,
+        "mainWchan": "ep_poll",
+        "bytes": 537,
+        "nproc": 4,
+        "states": [
+          "sleeping",
+          "sleeping",
+          "running",
+          "running"
+        ],
+        "wchans": [
+          "ep_poll",
+          "ep_poll",
+          "0",
+          "0"
+        ]
+      },
+      {
+        "t": 1.99,
+        "cpuRate": 1.31,
+        "mainWchan": "ep_poll",
+        "bytes": 537,
+        "nproc": 4,
+        "states": [
+          "sleeping",
+          "sleeping",
+          "running",
+          "running"
+        ],
+        "wchans": [
+          "ep_poll",
+          "ep_poll",
+          "0",
+          "0"
+        ]
+      },
+      {
+        "t": 2.06,
+        "cpuRate": 1.539,
+        "mainWchan": "ep_poll",
+        "bytes": 563,
+        "nproc": 5,
+        "states": [
+          "sleeping",
+          "sleeping",
+          "running",
+          "running",
+          "zombie"
+        ],
+        "wchans": [
+          "ep_poll",
+          "ep_poll",
+          "0",
+          "0",
+          "0"
+        ]
+      },
+      {
+        "t": 2.14,
+        "cpuRate": 1.694,
+        "mainWchan": "ep_poll",
+        "bytes": 579,
+        "nproc": 4,
+        "states": [
+          "sleeping",
+          "sleeping",
+          "sleeping",
+          "sleeping"
+        ],
+        "wchans": [
+          "ep_poll",
+          "ep_poll",
+          "ep_poll",
+          "ep_poll"
+        ]
+      },
+      {
+        "t": 2.31,
+        "cpuRate": 0.0,
+        "mainWchan": "ep_poll",
+        "bytes": 0,
+        "nproc": 4,
+        "states": [
+          "sleeping",
+          "sleeping",
+          "sleeping",
+          "running"
+        ],
+        "wchans": [
+          "ep_poll",
+          "ep_poll",
+          "ep_poll",
+          "0"
+        ]
+      },
+      {
+        "t": 2.46,
+        "cpuRate": 0.0,
+        "mainWchan": "ep_poll",
+        "bytes": 0,
+        "nproc": 3,
+        "states": [
+          "sleeping",
+          "sleeping",
+          "sleeping"
+        ],
+        "wchans": [
+          "ep_poll",
+          "ep_poll",
+          "ep_poll"
+        ]
+      },
+      {
+        "t": 2.63,
+        "cpuRate": 0.0,
+        "mainWchan": "ep_poll",
+        "bytes": 0,
+        "nproc": 3,
+        "states": [
+          "sleeping",
+          "sleeping",
+          "sleeping"
+        ],
+        "wchans": [
+          "ep_poll",
+          "ep_poll",
+          "ep_poll"
+        ]
+      },
+      {
+        "t": 2.79,
+        "cpuRate": 0.0,
+        "mainWchan": "ep_poll",
+        "bytes": 0,
+        "nproc": 3,
+        "states": [
+          "sleeping",
+          "sleeping",
+          "sleeping"
+        ],
+        "wchans": [
+          "ep_poll",
+          "ep_poll",
+          "ep_poll"
+        ]
+      },
+      {
+        "t": 2.95,
+        "cpuRate": 0.0,
+        "mainWchan": "ep_poll",
+        "bytes": 0,
+        "nproc": 3,
+        "states": [
+          "sleeping",
+          "sleeping",
+          "sleeping"
+        ],
+        "wchans": [
+          "ep_poll",
+          "ep_poll",
+          "ep_poll"
+        ]
+      },
+      {
+        "t": 3.11,
+        "cpuRate": 0.062,
+        "mainWchan": "ep_poll",
+        "bytes": 0,
+        "nproc": 3,
+        "states": [
+          "sleeping",
+          "sleeping",
+          "sleeping"
+        ],
+        "wchans": [
+          "ep_poll",
+          "ep_poll",
+          "ep_poll"
+        ]
+      },
+      {
+        "t": 3.26,
+        "cpuRate": 0.065,
+        "mainWchan": "ep_poll",
+        "bytes": 0,
+        "nproc": 3,
+        "states": [
+          "sleeping",
+          "sleeping",
+          "sleeping"
+        ],
+        "wchans": [
+          "ep_poll",
+          "ep_poll",
+          "ep_poll"
+        ]
+      },
+      {
+        "t": 3.42,
+        "cpuRate": 0.0,
+        "mainWchan": "ep_poll",
+        "bytes": 0,
+        "nproc": 3,
+        "states": [
+          "sleeping",
+          "sleeping",
+          "sleeping"
+        ],
+        "wchans": [
+          "ep_poll",
+          "ep_poll",
+          "ep_poll"
+        ]
+      },
+      {
+        "t": 3.58,
+        "cpuRate": 0.0,
+        "mainWchan": "ep_poll",
+        "bytes": 0,
+        "nproc": 3,
+        "states": [
+          "sleeping",
+          "sleeping",
+          "sleeping"
+        ],
+        "wchans": [
+          "ep_poll",
+          "ep_poll",
+          "ep_poll"
+        ]
+      },
+      {
+        "t": 3.73,
+        "cpuRate": 0.0,
+        "mainWchan": "ep_poll",
+        "bytes": 0,
+        "nproc": 3,
+        "states": [
+          "sleeping",
+          "sleeping",
+          "sleeping"
+        ],
+        "wchans": [
+          "ep_poll",
+          "ep_poll",
+          "ep_poll"
+        ]
+      },
+      {
+        "t": 3.89,
+        "cpuRate": 0.0,
+        "mainWchan": "ep_poll",
+        "bytes": 0,
+        "nproc": 3,
+        "states": [
+          "sleeping",
+          "sleeping",
+          "sleeping"
+        ],
+        "wchans": [
+          "ep_poll",
+          "ep_poll",
+          "ep_poll"
+        ]
+      },
+      {
+        "t": 4.05,
+        "cpuRate": 0.0,
+        "mainWchan": "ep_poll",
+        "bytes": 0,
+        "nproc": 3,
+        "states": [
+          "sleeping",
+          "sleeping",
+          "sleeping"
+        ],
+        "wchans": [
+          "ep_poll",
+          "ep_poll",
+          "ep_poll"
+        ]
+      },
+      {
+        "t": 4.21,
+        "cpuRate": 0.0,
+        "mainWchan": "ep_poll",
+        "bytes": 0,
+        "nproc": 3,
+        "states": [
+          "sleeping",
+          "sleeping",
+          "sleeping"
+        ],
+        "wchans": [
+          "ep_poll",
+          "ep_poll",
+          "ep_poll"
+        ]
+      }
+    ],
+    "tailBytes": 6311,
+    "tail": "cycle)\u001b[39m\r\n\u001b[?2026l\u001b[?2026h\u001b[6A\u001b[2K\u001b[1B\u001b[2K\u001b[1B\u001b[2K\u001b[1B\u001b[2K\u001b[1B\u001b[2K\u001b[1B\u001b[2K\u001b[1B\u001b[2K\u001b[6A\u001b[G\r\n\u001b[38;5;153m\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u001b[39m\r\n\u001b[38;5;153m> \u001b[39m\u001b[48;5;252m \u001b[49m\u001b[38;5;103m Type your message or @path/to/file\u001b[39m\r\n\u001b[38;5;153m\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u001b[39m\r\n  \u001b[38;5;183m\u279c repo \u00b7 git:(dbac741) \u00b7 deepseek/deepseek-v4-flash\u001b[39m\r\n  \u001b[38;5;153mAuto mode\u001b[38;5;103m (shift + tab to cycle)\u001b[39m\r\n\u001b[?2026l"
+  },
+  "query": {
+    "id": "warmup",
+    "ttftMs": 8655,
+    "totalMs": 8655,
+    "tokPerSec": null,
+    "tokens": null,
+    "inputTokens": null,
+    "outputTokens": null,
+    "cachedTokens": null,
+    "peakRssMb": 421.9,
+    "cost": null,
+    "correct": null,
+    "exitCode": 0,
+    "ok": true
+  }
+}

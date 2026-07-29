@@ -11,8 +11,9 @@
 #   CPUS=4 MEM=8g ./run-all.sh         # change the (shared) resource envelope
 set -euo pipefail
 cd "$(dirname "$0")"
-# sypi builds from the repo root (see its Dockerfile); BuildKit is required so
-# its Dockerfile.dockerignore is honored and local state stays out of the image.
+# sypi and jardopi build from the repo root (see their Dockerfiles); BuildKit is
+# required so each Dockerfile.dockerignore is honored and local state stays out
+# of the images.
 REPO_ROOT="$(cd ../../.. && pwd)"
 export DOCKER_BUILDKIT=1
 
@@ -46,6 +47,11 @@ for h in json.load(open('harnesses.json'))['harnesses']:
 # breaks the build instead of silently benchmarking whatever npm ships today.
 UPSTREAM_HOST_VERSION="$(python3 -c "import json;print(json.load(open('harnesses.json'))['versions']['upstreamHost'])")"
 : "${UPSTREAM_HOST_VERSION:?harnesses.json is missing versions.upstreamHost}"
+
+# The pre-fork commit the jardopi row is rebuilt from - pinned in
+# harnesses.json for the same reason the host version is.
+JARDOPI_REF="$(python3 -c "import json;print(json.load(open('harnesses.json'))['versions'].get('jardopiRef',''))")"
+: "${JARDOPI_REF:?harnesses.json is missing versions.jardopiRef}"
 
 want() {
   [ ${#FILTER[@]} -eq 0 ] && return 0
@@ -88,15 +94,21 @@ for id in "${ALL[@]}"; do
   echo "== building $id =="
   # sypi is the product under test and builds FROM THIS REPOSITORY - the fork
   # vendors the host under packages/, so its image gets the repo root as build
-  # context. Every other harness installs from a registry, so its context
-  # stays this dir.
+  # context. jardopi rebuilds the pre-fork product from this repository's git
+  # history, so it needs the repo root (for .git) plus the pinned ref. Every
+  # other harness installs from a registry, so its context stays this dir.
   CONTEXT="."
-  if [ "$id" = "sypi" ]; then
-    CONTEXT="$REPO_ROOT"
-  fi
+  BUILD_ARGS=(--build-arg "UPSTREAM_HOST_VERSION=$UPSTREAM_HOST_VERSION")
+  case "$id" in
+    sypi) CONTEXT="$REPO_ROOT" ;;
+    jardopi)
+      CONTEXT="$REPO_ROOT"
+      BUILD_ARGS+=(--build-arg "JARDOPI_REF=$JARDOPI_REF")
+      ;;
+  esac
   # Non-fatal: a provisional harness with a wrong package name fails to build;
   # skip it and keep the suite going rather than aborting every other harness.
-  if ! docker build --build-arg "UPSTREAM_HOST_VERSION=$UPSTREAM_HOST_VERSION" \
+  if ! docker build "${BUILD_ARGS[@]}" \
       -f "harnesses/$id/Dockerfile" -t "bench-$id" "$CONTEXT"; then
     echo "== SKIP $id: image build failed (provisional config? see the build log above) =="
     continue
@@ -127,8 +139,8 @@ for id in "${ALL[@]}"; do
     done
   fi
 
-  # Reclaim disk immediately: drop this harness's image + build cache so the 12
-  # images never pile up (~20GB peak -> ~2GB). The shared base is kept.
+  # Reclaim disk immediately: drop this harness's image + build cache so the
+  # roster's images never pile up (~20GB peak -> ~2GB). The shared base is kept.
   docker rmi -f "bench-$id" >/dev/null 2>&1 || true
   docker builder prune -f >/dev/null 2>&1 || true
 done

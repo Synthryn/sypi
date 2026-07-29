@@ -6,14 +6,20 @@ OpenRouter) against the **same** cloned repo (`expressjs/express` pinned to
 `v5.2.1`), doing the **same** repo-comprehension tasks. The only variable is the
 harness, so the numbers are the harness.
 
-Roster (12): `pi` (the published upstream host, no extensions), `sypi` (this
-repo, built from source), `oh-my-pi` (another Pi fork), `opencode`,
-`claude-code`, `codex`, `aider`, `qwen-code`, `goose`, `crush`, `kilo-code`,
-`kimi-code`. The first three are a deliberate triad - published host, this
-fork, another fork. The **pi -> sypi delta is the fork's full weight**:
-vendored-core drift plus the extension bundle, running on its own host. It is
-NOT extension overhead on a shared host - sypi stopped being a bundle of
-extensions on the published host when the fork vendored the core.
+Roster (13): `pi` (the published upstream host, no extensions), `sypi` (this
+repo, built from source), `jardopi` (the pre-fork product: published host +
+this repo's extension bundle, rebuilt from pinned git history), `oh-my-pi`
+(another Pi fork), `opencode`, `claude-code`, `codex`, `aider`, `qwen-code`,
+`goose`, `crush`, `kilo-code`, `kimi-code`. The first four are deliberate -
+published host, this fork, the pre-fork product, another fork. The
+**pi -> sypi delta is the fork's full weight**: vendored-core drift plus the
+extension bundle, running on its own host. It is NOT extension overhead on a
+shared host - sypi stopped being a bundle of extensions on the published host
+when the fork vendored the core. The `jardopi` row is that earlier product,
+kept runnable: reconstructed at `versions.jardopiRef` (the last pre-vendoring
+commit) and installed onto the same pinned published host as the `pi` row, so
+pi -> jardopi is what the bundle cost on the shared host and jardopi -> sypi
+is what forking bought.
 
 ## What it measures
 
@@ -54,9 +60,16 @@ time - the metric is the app's own launch, not how it got onto the machine.
 ## Run it
 
 ```bash
-cd test/bench/isolated-harness
-python3 selftest.py                # runner's own invariants. No docker, no key.
 export OPENROUTER_API_KEY=sk-or-...
+npm run bench:isolated             # the one command: full matrix from a clean
+                                   #   checkout (wraps run-all.sh; flags pass
+                                   #   through after --, e.g. `-- -c`)
+```
+
+or, from this directory:
+
+```bash
+python3 selftest.py                # runner's own invariants. No docker, no key.
 ./run-all.sh -c                    # DOCTOR PREFLIGHT: one open probe + one query
                                    #   per harness, no repeats. Run this FIRST.
 ./run-all.sh                       # all buildable harnesses, 5 cold repeats
@@ -84,6 +97,9 @@ published table.
 Results land in `results/<harness>/run-*.json`; `run-all.sh` finishes by calling
 `aggregate.py`, which writes `results/report.md` and prints the tables. This
 spends real DeepSeek credits (cheap - small prompts x harnesses x repeats).
+`results/` is tracked, not gitignored: raw runs and the report are durable
+artifacts, and committing them is how a measurement survives the next full run
+(which clears each harness's results dir before re-recording it).
 
 `sypi` **builds from this repository**: run-all.sh hands docker the repo root
 as build context, the image runs `npm ci` + `npm run build:packages`, links the
@@ -99,7 +115,10 @@ under, and `aggregate.py` folds a run only while that fingerprint still matches
 silently carried forward. Results recorded before the from-source change (which
 lack the fingerprint entirely) are therefore invalid on their face: they
 measured the published host with git-installed extensions, a product this
-repository no longer ships.
+repository no longer ships. The `jardopi` row is different in kind: it measures
+that pre-fork product **deliberately**, rebuilt from a pinned commit
+(`versions.jardopiRef`) so the comparison target cannot drift with the working
+tree - a fingerprinted definition, not a leftover.
 
 ## Claude Code: env vars only, no translation layer
 

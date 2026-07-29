@@ -17,8 +17,9 @@
     }
   },
   "versions": {
-    "_note": "Single source of truth for pinned versions. The bare-host baseline Dockerfile takes this as a build arg and run-all.sh reads it from here, so a version literal never belongs in a Dockerfile or an install line. The sypi row takes no pin: it builds from this repository's working tree.",
-    "upstreamHost": "0.82.1"
+    "_note": "Single source of truth for pinned versions. The bare-host baseline Dockerfile takes this as a build arg and run-all.sh reads it from here, so a version literal never belongs in a Dockerfile or an install line. The sypi row takes no pin: it builds from this repository's working tree. jardopiRef pins the last commit before the fork vendored the core - the jardopi row reconstructs the pre-fork product from git history at exactly that tree.",
+    "upstreamHost": "0.82.1",
+    "jardopiRef": "6fd7df3f42e001c4fb99f2150bbfc2da6a5f7024"
   },
   "harnesses": [
     {
@@ -80,6 +81,54 @@
       "interactive": ["sypi"],
       "headless": [
         "sypi",
+        "--print",
+        "--mode",
+        "json",
+        "--provider",
+        "openrouter",
+        "--model",
+        "deepseek/deepseek-v4-flash",
+        "--api-key",
+        "${OPENROUTER_API_KEY}",
+        "{prompt}"
+      ],
+      "stream": true,
+      "usage": {
+        "mode": "ndjson",
+        "firstTokenMatch": "(thinking|text|content)_(start|delta)",
+        "event": "turn_end",
+        "tokenPaths": [
+          "message.usage.input",
+          "message.usage.output",
+          "message.usage.cacheRead",
+          "message.usage.cacheWrite"
+        ],
+        "inputTokenPaths": [
+          "message.usage.input",
+          "message.usage.cacheRead",
+          "message.usage.cacheWrite"
+        ],
+        "outputTokenPaths": ["message.usage.output"],
+        "cachedTokenPaths": ["message.usage.cacheRead"],
+        "costPath": "message.usage.cost.total"
+      }
+    },
+    {
+      "id": "jardopi",
+      "label": "jardopi (pre-fork: published host + extension bundle)",
+      "verified": false,
+      "_note": "The pre-fork product: the published upstream host with this repository's extension bundle installed onto it, reconstructed from git history at versions.jardopiRef (the last commit before the core was vendored). pi -> jardopi is what the bundle cost on the shared host; jardopi -> sypi is what forking bought. Provisional until a doctor run confirms the historical bundle still loads on the pinned host.",
+      "install": [
+        "npm install -g @earendil-works/pi-coding-agent@${UPSTREAM_HOST_VERSION}",
+        "git archive ${JARDOPI_REF} | tar -x -C /jardopi",
+        "npm ci --no-audit --no-fund",
+        "pi install /jardopi"
+      ],
+      "env": {},
+      "bin": "pi",
+      "interactive": ["pi"],
+      "headless": [
+        "pi",
         "--print",
         "--mode",
         "json",

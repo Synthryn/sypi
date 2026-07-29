@@ -252,5 +252,22 @@ check("stale run is excluded from the tables", "sypi label" not in report)
 check("stale run is named, not silent", "results/sypi" in report and "excluded" in report)
 check("unknown results dir is named, not silent", "results/someharness" in report)
 
+print("\n[13] the jardopi row rebuilds the pre-fork product from pinned history")
+# The pre-fork product = the published host plus this repo's extension bundle.
+# It must come from a pinned commit (never the working tree, which is the
+# fork), on the same pinned host as the bare baseline, driven as the host CLI.
+jardopi_ref = json.loads((HERE / "harnesses.json").read_text())["versions"].get("jardopiRef", "")
+check("harnesses.json pins versions.jardopiRef", bool(jardopi_ref), jardopi_ref)
+jdf = (HERE / "harnesses" / "jardopi" / "Dockerfile").read_text()
+check("jardopi Dockerfile takes the ref as a build arg",
+      "ARG JARDOPI_REF" in jdf and "$JARDOPI_REF" in jdf and jardopi_ref not in jdf)
+check("jardopi Dockerfile installs the published host as a build arg",
+      "pi-coding-agent@" in jdf and "ARG UPSTREAM_HOST_VERSION" in jdf)
+check("jardopi Dockerfile does not build the fork", "build:packages" not in jdf)
+check("jardopi Dockerfile reconstructs the tree from git history", "git" in jdf and "archive" in jdf)
+jardopi_entry = next(h for h in roster if h["id"] == "jardopi")
+check("jardopi harness drives the published host binary", jardopi_entry["bin"] == "pi")
+check("run-all.sh forwards the jardopi ref", "JARDOPI_REF=" in run_all)
+
 print("\n" + ("ALL PASS" if not FAILED else f"{len(FAILED)} FAILED: {FAILED}"))
 sys.exit(1 if FAILED else 0)

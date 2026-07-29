@@ -1,0 +1,298 @@
+{
+  "harness": "claude-code",
+  "open": {
+    "openMs": 656,
+    "trace": [
+      {
+        "t": 0.16,
+        "cpuRate": 0.957,
+        "mainWchan": "0",
+        "bytes": 0,
+        "nproc": 1,
+        "states": [
+          "running"
+        ],
+        "wchans": [
+          "0"
+        ]
+      },
+      {
+        "t": 0.31,
+        "cpuRate": 1.119,
+        "mainWchan": "0",
+        "bytes": 0,
+        "nproc": 1,
+        "states": [
+          "running"
+        ],
+        "wchans": [
+          "0"
+        ]
+      },
+      {
+        "t": 0.4,
+        "cpuRate": 1.395,
+        "mainWchan": "0",
+        "bytes": 13,
+        "nproc": 1,
+        "states": [
+          "running"
+        ],
+        "wchans": [
+          "0"
+        ]
+      },
+      {
+        "t": 0.41,
+        "cpuRate": 1.326,
+        "mainWchan": "0",
+        "bytes": 30,
+        "nproc": 1,
+        "states": [
+          "running"
+        ],
+        "wchans": [
+          "0"
+        ]
+      },
+      {
+        "t": 0.42,
+        "cpuRate": 2.015,
+        "mainWchan": "0",
+        "bytes": 652,
+        "nproc": 1,
+        "states": [
+          "running"
+        ],
+        "wchans": [
+          "0"
+        ]
+      },
+      {
+        "t": 0.42,
+        "cpuRate": 0.0,
+        "mainWchan": "0",
+        "bytes": 8,
+        "nproc": 1,
+        "states": [
+          "running"
+        ],
+        "wchans": [
+          "0"
+        ]
+      },
+      {
+        "t": 0.57,
+        "cpuRate": 0.332,
+        "mainWchan": "ep_poll",
+        "bytes": 0,
+        "nproc": 1,
+        "states": [
+          "sleeping"
+        ],
+        "wchans": [
+          "ep_poll"
+        ]
+      },
+      {
+        "t": 0.66,
+        "cpuRate": 0.837,
+        "mainWchan": "0",
+        "bytes": 1604,
+        "nproc": 1,
+        "states": [
+          "running"
+        ],
+        "wchans": [
+          "0"
+        ]
+      },
+      {
+        "t": 0.81,
+        "cpuRate": 0.065,
+        "mainWchan": "ep_poll",
+        "bytes": 0,
+        "nproc": 1,
+        "states": [
+          "sleeping"
+        ],
+        "wchans": [
+          "ep_poll"
+        ]
+      },
+      {
+        "t": 0.96,
+        "cpuRate": 0.065,
+        "mainWchan": "ep_poll",
+        "bytes": 0,
+        "nproc": 1,
+        "states": [
+          "sleeping"
+        ],
+        "wchans": [
+          "ep_poll"
+        ]
+      },
+      {
+        "t": 1.13,
+        "cpuRate": 0.0,
+        "mainWchan": "ep_poll",
+        "bytes": 0,
+        "nproc": 1,
+        "states": [
+          "sleeping"
+        ],
+        "wchans": [
+          "ep_poll"
+        ]
+      },
+      {
+        "t": 1.28,
+        "cpuRate": 0.0,
+        "mainWchan": "ep_poll",
+        "bytes": 0,
+        "nproc": 1,
+        "states": [
+          "sleeping"
+        ],
+        "wchans": [
+          "ep_poll"
+        ]
+      },
+      {
+        "t": 1.43,
+        "cpuRate": 0.0,
+        "mainWchan": "ep_poll",
+        "bytes": 0,
+        "nproc": 1,
+        "states": [
+          "sleeping"
+        ],
+        "wchans": [
+          "ep_poll"
+        ]
+      },
+      {
+        "t": 1.58,
+        "cpuRate": 0.0,
+        "mainWchan": "ep_poll",
+        "bytes": 0,
+        "nproc": 1,
+        "states": [
+          "sleeping"
+        ],
+        "wchans": [
+          "ep_poll"
+        ]
+      },
+      {
+        "t": 1.74,
+        "cpuRate": 0.0,
+        "mainWchan": "ep_poll",
+        "bytes": 0,
+        "nproc": 1,
+        "states": [
+          "sleeping"
+        ],
+        "wchans": [
+          "ep_poll"
+        ]
+      },
+      {
+        "t": 1.9,
+        "cpuRate": 0.0,
+        "mainWchan": "ep_poll",
+        "bytes": 0,
+        "nproc": 1,
+        "states": [
+          "sleeping"
+        ],
+        "wchans": [
+          "ep_poll"
+        ]
+      },
+      {
+        "t": 2.06,
+        "cpuRate": 0.063,
+        "mainWchan": "ep_poll",
+        "bytes": 0,
+        "nproc": 1,
+        "states": [
+          "sleeping"
+        ],
+        "wchans": [
+          "ep_poll"
+        ]
+      },
+      {
+        "t": 2.22,
+        "cpuRate": 0.0,
+        "mainWchan": "ep_poll",
+        "bytes": 0,
+        "nproc": 1,
+        "states": [
+          "sleeping"
+        ],
+        "wchans": [
+          "ep_poll"
+        ]
+      },
+      {
+        "t": 2.37,
+        "cpuRate": 0.0,
+        "mainWchan": "ep_poll",
+        "bytes": 0,
+        "nproc": 1,
+        "states": [
+          "sleeping"
+        ],
+        "wchans": [
+          "ep_poll"
+        ]
+      },
+      {
+        "t": 2.53,
+        "cpuRate": 0.0,
+        "mainWchan": "ep_poll",
+        "bytes": 0,
+        "nproc": 1,
+        "states": [
+          "sleeping"
+        ],
+        "wchans": [
+          "ep_poll"
+        ]
+      },
+      {
+        "t": 2.68,
+        "cpuRate": 0.0,
+        "mainWchan": "ep_poll",
+        "bytes": 0,
+        "nproc": 1,
+        "states": [
+          "sleeping"
+        ],
+        "wchans": [
+          "ep_poll"
+        ]
+      }
+    ],
+    "tailBytes": 2307,
+    "tail": "                                                                         \u001b[49m\u001b[39m\r\r\n\u001b[2G\u001b[38;5;77m\u001b[48;5;22m 2 +\u001b[38;5;231m  console.\u001b[38;5;148mlog\u001b[38;5;231m(\u001b[38;5;186m\"Hello, \u001b[48;5;28mClaude\u001b[48;5;22m!\"\u001b[38;5;231m);                                                                              \u001b[49m\u001b[39m\r\r\n\u001b[2G\u001b[38;5;231m\u001b[2m 3\u001b[5G\u001b[22m }\u001b[39m\r\r\n\u001b[2G\u001b[38;5;239m\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u254c\u001b[39m\r\r\n\u001b[2G\u001b[38;5;246m Syntax\u001b[10Gtheme:\u001b[17GMonokai\u001b[25GExtended\u001b[34G(ctrl+t\u001b[42Gto\u001b[45Gdisable)\u001b[39m\r\r\n\u001b[1C\u001b[14A"
+  },
+  "query": {
+    "id": "warmup",
+    "ttftMs": 2868,
+    "totalMs": 3763,
+    "tokPerSec": 14.3,
+    "tokens": 23433,
+    "inputTokens": 23393,
+    "outputTokens": 40,
+    "cachedTokens": 0,
+    "peakRssMb": 243.3,
+    "cost": 0.117965,
+    "correct": null,
+    "exitCode": 0,
+    "ok": true
+  }
+}

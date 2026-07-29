@@ -1,0 +1,11 @@
+{
+  "model": "deepseek/deepseek-v4-flash",
+  "name": "DeepSeek: DeepSeek V4 Flash",
+  "prompt": 9.8e-08,
+  "completion": 1.96e-07,
+  "cacheRead": 1.96e-08,
+  "cacheWrite": null,
+  "request": null,
+  "contextLength": 1048576,
+  "source": "https://openrouter.ai/api/v1/model/deepseek/deepseek-v4-flash"
+}

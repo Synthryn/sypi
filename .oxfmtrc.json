@@ -5,6 +5,9 @@
     // adopt directories progressively as they are deliberately absorbed
     "packages",
     // Benchmark fixtures are scored input trees, not project source
-    "test/bench/edit/corpus"
+    "test/bench/edit/corpus",
+    // Recorded benchmark results are artifacts of a run, not source; their
+    // bytes are the record and the formatter must not rewrite a record
+    "test/bench/isolated-harness/results"
   ]
 }

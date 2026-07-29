@@ -8,7 +8,6 @@ packages/coding-agent/vendor/bin/
 packages/coding-agent/vendor/lib/
 .pi-test-home/
 site/site/
-test/bench/isolated-harness/results/
 
 # AI tool cruft — NEVER commit (see AGENTS.md §1). Backstop only; do not create these.
 tasks/
