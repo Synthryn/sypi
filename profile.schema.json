@@ -621,7 +621,14 @@
         },
         "searchBackend": {
           "type": "string",
-          "description": "search backend name"
+          "description": "pin search to one backend name"
+        },
+        "searchChain": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "ordered search backends; first with results wins"
         },
         "searxngUrl": {
           "type": "string",

@@ -378,7 +378,8 @@ const PROFILE_FIELDS = {
     Type.Object(
       {
         fetchBackend: optStr("fetch backend name"),
-        searchBackend: optStr("search backend name"),
+        searchBackend: optStr("pin search to one backend name"),
+        searchChain: optStrArr("ordered search backends; first with results wins"),
         searxngUrl: optStr("SearXNG instance URL"),
         cookieReuse: optBool("reuse browser cookies for fetches"),
       },

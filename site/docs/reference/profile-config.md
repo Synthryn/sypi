@@ -206,12 +206,22 @@ credentials. Keys/passwords stay in the keyring.
 
 ### web
 
-| Key             | Type / values                    | Default | What it does                                |
-| --------------- | -------------------------------- | ------- | ------------------------------------------- |
-| `fetchBackend`  | `plain` \| `crawl4ai`            | `plain` | Backend used to fetch a URL as markdown.    |
-| `searchBackend` | `ddg` \| `searxng` \| `crawl4ai` | `ddg`   | Backend used for web search.                |
-| `searxngUrl`    | string (URL)                     | unset   | Base URL of a self-hosted SearXNG instance. |
-| `cookieReuse`   | boolean                          | `false` | Inactive placeholder (not yet implemented). |
+| Key             | Type / values          | Default                               | What it does                                         |
+| --------------- | ---------------------- | ------------------------------------- | ---------------------------------------------------- |
+| `fetchBackend`  | `plain` \| `crawl4ai`  | `plain`                               | Backend used to fetch a URL as markdown.             |
+| `searchChain`   | array of backend names | `native`, `ddg`, `ddg-lite`, `mojeek` | Search order; the first leg with results wins.       |
+| `searchBackend` | one backend name       | unset                                 | Pins search to that backend alone (no fall-through). |
+| `searxngUrl`    | string (URL)           | unset                                 | Base URL of a self-hosted SearXNG instance.          |
+| `cookieReuse`   | boolean                | `false`                               | Inactive placeholder (not yet implemented).          |
+
+Backend names: `native` (the active model provider's own server-side search,
+using the model credential you already configured — never a new key, and never
+a subscription token), `ddg`, `ddg-lite`, `mojeek` (key-free scraped
+endpoints), `searxng` and `crawl4ai` (self-hosted, opt-in). A leg that is
+blocked, errors, or returns nothing hands over to the next; when every leg
+misses, the tool reports each backend and its reason rather than an empty
+result. Most providers have no native search, so the keyless legs are the real
+default rather than a fallback.
 
 ### atlassian
 
