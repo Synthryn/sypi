@@ -402,6 +402,6 @@ describe("manifest load order", () => {
     };
     const list = pkg.pi?.extensions ?? [];
     expect(list.length).toBeGreaterThan(0);
-    expect(list[list.length - 1]).toBe("extensions/sypi-sandbox/entry.ts");
+    expect(list[list.length - 1]).toBe("extensions/sypi-sandbox/index.ts");
   });
 });

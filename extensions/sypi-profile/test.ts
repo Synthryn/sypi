@@ -1,6 +1,5 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 import type { ExtensionContext } from "@synthryn/sypi-coding-agent";
 import type { SelectItem, SelectListTheme } from "@synthryn/sypi-tui";
 import { describe, expect, it } from "vitest";
@@ -18,20 +17,16 @@ import profileExtension, {
   bundledProfileBody,
   createProfilePicker,
   groupEditorRows,
-  disabledExtensionsFor,
-  gatePatterns,
   knownExtensions,
   mcpServerOn,
-  mergeGatePatterns,
   profileSummary,
   retireLegacyPresets,
-  syncExtensionGate,
   toggleMcpServer,
   updateProfile,
 } from "./index.ts";
 
-/** Flush the profile seeding + gate sync deferred a macrotask past first paint
- * so the seeded files + diagnostics are observable. */
+/** Flush the profile seeding deferred a macrotask past first paint so the
+ * seeded files + diagnostics are observable. */
 async function flushDeferred(): Promise<void> {
   await new Promise((done) => setTimeout(done, 0));
 }
@@ -44,9 +39,6 @@ const FAKE_THEME: SelectListTheme = {
   scrollInfo: (text) => text,
   noMatch: (text) => text,
 };
-
-/** Repo root — the sypi package root the extension gates against. */
-const PACKAGE_ROOT = resolve(fileURLToPath(new URL("../..", import.meta.url)));
 
 async function setup(): Promise<Harness> {
   const h = createHarness();
@@ -281,84 +273,20 @@ describe("profile schema", () => {
 });
 
 describe("extension gate", () => {
-  it("enumerates the package's extensions and computes the disabled set", () => {
+  it("enumerates the package's extensions for the toggle list", () => {
     const known = knownExtensions();
     expect(known).toContain("sypi-profile");
     expect(known).toContain("sypi-web");
-
-    expect(disabledExtensionsFor(undefined, known)).toEqual([]);
-    expect(disabledExtensionsFor({ name: "p" }, known)).toEqual([]);
-    expect(
-      disabledExtensionsFor({ name: "p", extensions: { disabled: ["sypi-web"] } }, known),
-    ).toEqual(["sypi-web"]);
-    // Whitelist mode: everything else is off — but never sypi-profile itself.
-    const whitelisted = disabledExtensionsFor(
-      { name: "p", extensions: { enabled: ["sypi-web"] } },
-      known,
-    );
-    expect(whitelisted).not.toContain("sypi-web");
-    expect(whitelisted).not.toContain("sypi-profile");
-    expect(whitelisted).toContain("sypi-mcp");
+    expect(known).toContain("sypi-mcp");
+    expect([...known].toSorted()).toEqual(known);
   });
 
-  it("builds Pi force-exclude patterns and merges them preserving foreign entries", () => {
-    expect(gatePatterns(["sypi-web"])).toEqual(["-extensions/sypi-web/entry.ts"]);
-    // Stale legacy index.ts patterns are managed too (swept on merge).
-    const merged = mergeGatePatterns(
-      ["-extensions/sypi-web/entry.ts", "-extensions/sypi-osc/index.ts", "!custom/**"],
-      ["sypi-web", "sypi-mcp", "sypi-osc"],
-      ["-extensions/sypi-mcp/entry.ts"],
-    );
-    expect(merged).toEqual(["!custom/**", "-extensions/sypi-mcp/entry.ts"]);
-  });
-
-  it("syncExtensionGate writes the active profile's gate into the sypi package entry", async () => {
+  it("a switch reloads so the host re-reads the gate", async () => {
     const h = await setup();
-    writeFileSync(join(h.home, "settings.json"), JSON.stringify({ packages: [PACKAGE_ROOT] }));
-    updateProfile("personal", (p) => ({ ...p, extensions: { disabled: ["sypi-web"] } }));
-
-    expect(await syncExtensionGate(h.cwd)).toBe(true);
-    const settings = JSON.parse(readFileSync(join(h.home, "settings.json"), "utf8")) as {
-      packages: Array<string | { source: string; extensions?: string[] }>;
-    };
-    expect(settings.packages[0]).toEqual({
-      source: PACKAGE_ROOT,
-      extensions: ["-extensions/sypi-web/entry.ts"],
-    });
-
-    // Idempotent: a second sync changes nothing.
-    expect(await syncExtensionGate(h.cwd)).toBe(false);
-
-    // Clearing the gate collapses the entry back to its string form.
-    updateProfile("personal", (p) => {
-      const next = { ...p };
-      delete next.extensions;
-      return next;
-    });
-    expect(await syncExtensionGate(h.cwd)).toBe(true);
-    const cleared = JSON.parse(readFileSync(join(h.home, "settings.json"), "utf8")) as {
-      packages: unknown[];
-    };
-    expect(cleared.packages[0]).toBe(PACKAGE_ROOT);
-  });
-
-  it("no-ops when sypi is not configured as a Pi package (dev mode)", async () => {
-    const h = await setup();
-    expect(await syncExtensionGate(h.cwd)).toBe(false);
-  });
-
-  it("a switch syncs the new profile's gate before reloading", async () => {
-    const h = await setup();
-    writeFileSync(join(h.home, "settings.json"), JSON.stringify({ packages: [PACKAGE_ROOT] }));
     updateProfile("work", (p) => ({ ...p, extensions: { disabled: ["sypi-rtk"] } }));
 
-    const reloads = await runProfile(h, "work");
-
-    expect(reloads).toBe(1);
-    const settings = JSON.parse(readFileSync(join(h.home, "settings.json"), "utf8")) as {
-      packages: Array<{ extensions?: string[] }>;
-    };
-    expect(settings.packages[0]?.extensions).toEqual(["-extensions/sypi-rtk/entry.ts"]);
+    expect(await runProfile(h, "work")).toBe(1);
+    expect(readProfile("work")?.extensions?.disabled).toEqual(["sypi-rtk"]);
   });
 
   it("a switch never touches the old ctx after reload tears the session down", async () => {

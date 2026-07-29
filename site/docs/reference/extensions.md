@@ -454,16 +454,18 @@ permissions, and theme.
 
 ## sypi-prompt
 
-**Does:** Assembles the system prompt on `before_agent_start` (sypi base
-block, intent gate, the profile's standing style rules, per-model-family
-preset) and injects project rules files on `context`.
+**Does:** Appends the composed system prompt on `before_agent_start` — one
+bullet block (intent gate, exploration and verification discipline,
+policies, guidelines, and one rule derived from the active model id)
+followed by the profile's standing style rules.
 **Settings/modes:** Profile `style.terseOutput` and `style.minimalSolution`
 (both on; set either to `false` to drop that rule's text from the prompt),
-`promptGuidelines` (on). No tool, no command; hooks only. Injects
-`AGENTS.md`, `CLAUDE.md`, `.cursor/rules`, `.claude/rules` (nearest-last,
-deduped).
+`promptGuidelines` (on). No tool, no command; one hook.
 **Why:** Guarantees every session and subagent starts with the same style
-rules and intent gate, and picks up project rules automatically.
+rules and intent gate. Project rules files - `AGENTS.md`, the per-vendor
+instruction files beside it, and `.cursor/rules` / `.claude/rules`
+directories - are discovered nearest-last and inlined by the harness
+itself, so nothing is re-injected as a message.
 
 ## sypi-queue
 

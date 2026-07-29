@@ -31,7 +31,6 @@ const IMPORT_DYNAMIC = /\bimport\s*\(\s*["']([^"']+)["']/u;
 // deep-imports the module directly rather than paying its transpile cost everywhere.
 const ALLOWED_CLIMB = new Set([
   "../../core/index.ts",
-  "../../core/lazy.ts",
   "../../core/bounder.ts",
   "../../core/cc-seed.ts",
   "../../core/credentials.ts",
@@ -40,6 +39,7 @@ const ALLOWED_CLIMB = new Set([
   "../../core/markdown.ts",
   "../../core/oauth-code.ts",
   "../../core/oauth-device.ts",
+  "../../core/provider-auth.ts",
   "../../core/secrets.ts",
   "../../core/tui/collapsible.ts",
   "../../core/tui/diff.ts",

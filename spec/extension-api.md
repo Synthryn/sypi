@@ -21,30 +21,34 @@ exists on disk.
 
 An extension directory is named for the extension and contains at minimum:
 
-- `entry.ts` — the entry module, described below.
-- `index.ts` — the real module, imported only when the extension activates.
+- `index.ts` — the entry module, described below.
 - `README.md` — a one-paragraph description of the domain.
 - `test.ts` — a mock-loop assertion of the extension's tool and hook
   behavior, built on the shared test harness.
 
 ## 2. Entry module
 
-`entry.ts` default-exports a single function taking the host extension API
+`index.ts` default-exports a single function taking the host extension API
 object and returning `void` or a promise of it:
 
 ```ts
 export default function (pi: ExtensionAPI): Promise<void>;
 ```
 
-The entry module is loaded eagerly at session start for every listed
-extension, so it must stay dependency-free beyond the lazy-activation
-helper. The real module is reached through a dynamic-import thunk so a
-disabled extension is never transpiled.
+Loading is gated before import. The loader resolves the active profile's
+`extensions` toggle once per session and drops every extension it disables
+from the resolved set, so a disabled extension's module is never imported
+and never transpiled. The name a profile gates by is the extension
+directory's name, or the file's stem for a single-file extension.
 
-Activation is gated: an extension whose active profile disables it returns
-without importing its real module. A gate that is absent, empty, or
-unreadable means enabled — the gate fails open, because a malformed profile
-must not silently strip a user's tooling.
+A gate that is absent, empty, or unreadable means enabled — the gate fails
+open, because a malformed profile must not silently strip a user's tooling.
+The extension owning the profile editor is never gated; disabling it would
+leave no way to re-enable anything.
+
+The gate covers turning off an installed extension. It is not how the
+shipped set is chosen: an extension that is not installed never reaches the
+loader at all.
 
 ## 3. Imports
 

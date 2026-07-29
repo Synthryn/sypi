@@ -42,7 +42,7 @@ the extension is dependency-free.
 | sypi-hashline          | -                                                                | -                                               | The one edit tool: content-hash-anchored edits, each line carrying a stable 8-hex anchor.                 |
 | sypi-inclean           | profile                                                          | -                                               | Cleans the outgoing user message on Pi's `input` event: ANSI-strip plus optional filler removal.          |
 | sypi-jsonheal          | -                                                                | -                                               | Heals malformed tool-argument JSON at the `tool_call` seam so bad arguments skip a retry turn.            |
-| sypi-kimi-oauth        | oauth-device, paths, profile                                     | -                                               | Adds Kimi subscription OAuth by re-registering the provider for subscription login.                       |
+| sypi-kimi-oauth        | paths, profile, provider-auth                                    | -                                               | Adds Kimi subscription OAuth by declaring a provider-auth spec and re-registering the provider.           |
 | sypi-loopguard         | profile, session-usage                                           | -                                               | Catches runaway repetition before it burns budget: two deterministic `tool_call` guards.                  |
 | sypi-mcp               | board, paths, profile, state, width                              | -                                               | One generic MCP client, connecting to the servers listed in the active profile.                           |
 | sypi-memory            | board, llm-child, paths, profile, width                          | fastembed, sqlite-vec                           | Local vector memory: one `memory` tool (add/search, project or global scope), on-device embeds.           |
@@ -58,7 +58,7 @@ the extension is dependency-free.
 | sypi-playbook          | paths, profile                                                   | -                                               | Playbook injection: small static task-specific snippets injected only on a deterministic trigger.         |
 | sypi-plumber           | paths, state                                                     | -                                               | Query a large JSON/CSV blob or a captured tool response as SQL, returning only the rows you need.         |
 | sypi-profile           | board, paths, profile                                            | -                                               | Active-context switcher: which profile is active and what it turns on (extensions, skills, MCP).          |
-| sypi-prompt            | style                                                            | -                                               | System-prompt assembly, per-model presets, and rules injection appended on agent start.                   |
+| sypi-prompt            | profile, prompt, prompt-dump                                     | -                                               | Carries the composed system prompt - standing rules, model-family rule, style rules - into each turn.     |
 | sypi-queue             | deliver, paths, profile, state                                   | -                                               | A type-while-working queue: capture input while the agent streams and feed it on the next turn.           |
 | sypi-redact            | paths, secrets                                                   | -                                               | Lets the agent read `.env`/secret files (sees which keys exist) but masks values before the model.        |
 | sypi-report            | board, paths, width                                              | -                                               | On-the-fly bug reports: `/report <text>` files a report; board with copy-all and archive.                 |
@@ -161,6 +161,30 @@ geometry). The remaining local copies (`frameCard`/`Fg`/`linesComponent` in
 sypi-tools, sypi-atlassian, sypi-slop; ad-hoc pickers elsewhere) migrate
 mechanically: delete the local copy, import the same names from
 `../../core/index.ts`.
+
+## Declaring a provider login
+
+Subscription logins are **described, not written**. `core/provider-auth` holds one
+`ProviderAuthSpec` per provider - client id, token endpoint, grant, scopes, and the
+identity headers the provider's official client presents - and compiles it into the
+login, the refresh, and the `registerProvider` call. `installProviderAuth(pi, spec,
+{ config })` performs the registration and records the spec in a central inventory
+that `providerAuthSpecs()` enumerates.
+
+Three grants are declarable: `device-code` (RFC 8628), `auth-code` (RFC 6749 with
+PKCE and a loopback redirect), and `custom` for a provider whose grant is neither -
+a custom grant supplies only the exchange and still inherits identity, refresh, and
+credential handling. Three further hooks cover the rest of the variation seen in
+practice: `adopt` reuses a session another first-party client already holds on the
+machine, `refresh` overrides a non-standard token envelope, and `apiKey` derives the
+wire key when it is not the raw access token.
+
+**Identity headers a spec declares are a wire contract.** They are sent verbatim on
+every auth request and merged into the provider's request headers; the subsystem adds
+none of its own and normalizes nothing. Every transport - fetch, clock, randomness,
+sleep, the flow implementations, the redirect capture, and the identity itself - is
+injectable, so a provider suite runs with no network, no port, and no real machine
+identity. sypi-kimi-oauth is the reference registration.
 
 ## Self-seeding of user-editable defaults
 

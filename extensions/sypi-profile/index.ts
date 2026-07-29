@@ -6,30 +6,14 @@
  * preselected and marked `*`. Selecting a profile opens an editor whose rows
  * drill into sub-pickers — extensions/skills/mcp on/off, subagent preset,
  * model, effort, permissions ruleset, theme — persisted to the profile JSON.
- * Switching profiles re-syncs the extension gate and reloads (see
+ * Switching profiles reloads so the host re-reads the gate (see
  * `applyActiveProfile`); sypi-profile itself is never gated.
  */
-import {
-  existsSync,
-  readdirSync,
-  readFileSync,
-  realpathSync,
-  renameSync,
-  unlinkSync,
-} from "node:fs";
+import { existsSync, readdirSync, readFileSync, renameSync, unlinkSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import type {
-  ExtensionAPI,
-  ExtensionCommandContext,
-  PackageSource,
-} from "@synthryn/sypi-coding-agent";
-import {
-  DefaultPackageManager,
-  getSelectListTheme,
-  loadSkillsFromDir,
-  SettingsManager,
-} from "@synthryn/sypi-coding-agent";
+import type { ExtensionAPI, ExtensionCommandContext } from "@synthryn/sypi-coding-agent";
+import { getSelectListTheme, loadSkillsFromDir } from "@synthryn/sypi-coding-agent";
 import type {
   AutocompleteItem,
   Component,
@@ -41,7 +25,6 @@ import { SelectList } from "@synthryn/sypi-tui";
 import type { Fg, Profile, ToggleGate } from "../../core/index.ts";
 import {
   activeProfile,
-  agentDir,
   boardWithSeparator,
   boundTheme,
   DEFAULT_PROFILE,
@@ -296,117 +279,12 @@ export function knownExtensions(root: string = PACKAGE_ROOT): string[] {
   }
 }
 
-/** Extensions a profile turns off. `sypi-profile` itself is never gated. */
-export function disabledExtensionsFor(
-  profile: Profile | undefined,
-  known: readonly string[],
-): string[] {
-  return known.filter((name) => name !== "sypi-profile" && !gateAllows(profile?.extensions, name));
-}
-
-export function gatePatterns(disabled: readonly string[]): string[] {
-  // The manifest points at the entry stubs, so that is the path Pi's
-  // package filter matches against.
-  return disabled.map((name) => `-extensions/${name}/entry.ts`);
-}
-
-/**
- * Replace the sypi-managed patterns of a package `extensions` filter with
- * `patterns`, preserving any pattern that does not target a sypi extension
- * (e.g. entries the user wrote via `pi config`).
- */
-export function mergeGatePatterns(
-  existing: readonly string[],
-  known: readonly string[],
-  patterns: readonly string[],
-): string[] {
-  // Both entry paths are managed: `entry.ts` is what gatePatterns writes today,
-  // `index.ts` sweeps up stale legacy patterns left in user settings.
-  const managed = new Set(
-    known.flatMap((name) => [`extensions/${name}/index.ts`, `extensions/${name}/entry.ts`]),
-  );
-  const kept = existing.filter((entry) => {
-    const stripped =
-      entry.startsWith("!") || entry.startsWith("+") || entry.startsWith("-")
-        ? entry.slice(1)
-        : entry;
-    return !managed.has(stripped);
-  });
-  return [...kept, ...patterns];
-}
-
-function samePath(a: string, b: string): boolean {
-  try {
-    return realpathSync(a) === realpathSync(b);
-  } catch {
-    // one of the paths does not exist
-    return false;
-  }
-}
-
-function arraysEqual(a: readonly string[], b: readonly string[]): boolean {
-  return a.length === b.length && a.every((value, index) => value === b[index]);
-}
-
-/**
- * Sync the active profile's extension gate into Pi's global settings,
- * force-excluding every disabled extension. Returns true when settings
- * changed (a `ctx.reload()` is then needed). No-ops in dev `pi -e` mode.
- */
-export async function syncExtensionGate(cwd: string): Promise<boolean> {
-  const known = knownExtensions();
-  if (known.length === 0) return false;
-  const patterns = gatePatterns(disabledExtensionsFor(readProfile(activeProfile(cwd)), known));
-  const settingsManager = SettingsManager.create(cwd, agentDir());
-  const packageManager = new DefaultPackageManager({
-    cwd,
-    agentDir: agentDir(),
-    settingsManager,
-  });
-  const entry = packageManager
-    .listConfiguredPackages()
-    .find(
-      (pkg) =>
-        pkg.scope === "user" &&
-        pkg.installedPath !== undefined &&
-        samePath(pkg.installedPath, PACKAGE_ROOT),
-    );
-  if (entry === undefined) return false;
-  const packages: PackageSource[] = [...(settingsManager.getGlobalSettings().packages ?? [])];
-  const index = packages.findIndex(
-    (pkg) => (typeof pkg === "string" ? pkg : pkg.source) === entry.source,
-  );
-  const raw = packages[index];
-  if (raw === undefined) return false;
-  const pkg = typeof raw === "string" ? { source: raw } : { ...raw };
-  const merged = mergeGatePatterns(pkg.extensions ?? [], known, patterns);
-  if (arraysEqual(merged, pkg.extensions ?? [])) return false;
-  if (merged.length > 0) pkg.extensions = merged;
-  else delete pkg.extensions;
-  const filtered =
-    pkg.autoload !== undefined ||
-    pkg.extensions !== undefined ||
-    pkg.skills !== undefined ||
-    pkg.prompts !== undefined ||
-    pkg.themes !== undefined;
-  packages[index] = filtered ? pkg : pkg.source;
-  settingsManager.setPackages(packages);
-  await settingsManager.flush();
-  return true;
-}
-
 /**
  * Re-apply the active profile. Extensions and MCP servers cannot hot-apply
- * (Pi resolves them only at load), so this syncs the gate and does a clean
- * `ctx.reload()`; hot domains (theme, effort) follow `onProfileChange` instead.
+ * (Pi resolves them only at load), so this does a clean `ctx.reload()` and the
+ * host re-reads the gate; hot domains (theme, effort) follow `onProfileChange`.
  */
 async function applyActiveProfile(ctx: ExtensionCommandContext): Promise<void> {
-  try {
-    await syncExtensionGate(ctx.cwd);
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    ctx.ui.notify(`profile: extension gate not synced — ${message}`, "warning");
-  }
   // reload() tears the session down (session_shutdown fires) and invalidates
   // this ctx — Pi's guard throws on ANY later use. So this await is the last
   // statement here, and every caller treats applyActiveProfile as its final
@@ -993,9 +871,8 @@ export function retireLegacyPresets(): void {
 export default function (pi: ExtensionAPI): void {
   let warnedUnreadableState = false;
   pi.on("session_start", async (_event, ctx) => {
-    // Defer seeding + gate sync a tick past first paint; neither is needed
-    // for the first turn, and the tick preserves the original ordering
-    // (seedProfiles -> stateUnreadable -> syncExtensionGate).
+    // Defer seeding a tick past first paint; it is not needed for the first
+    // turn, and the tick preserves the original ordering.
     setTimeout(() => {
       seedProfiles();
       if (!warnedUnreadableState && stateUnreadable()) {
@@ -1005,16 +882,6 @@ export default function (pi: ExtensionAPI): void {
           "warning",
         );
       }
-      // Keep Pi's settings-level extension gate in step with the active profile
-      // (covers a profile hand-edited between sessions). The loaded extension
-      // set only changes on reload, so just point at /reload when it drifted.
-      void syncExtensionGate(ctx.cwd)
-        .then((changed) => {
-          if (changed) ctx.ui.notify("profile: extension gate updated — /reload to apply", "info");
-        })
-        .catch(() => {
-          // Pi settings unavailable — the gate re-syncs on the next switch
-        });
     }, 0);
   });
 

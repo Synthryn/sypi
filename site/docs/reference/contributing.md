@@ -54,13 +54,10 @@ bypassed commit fails there instead. Fix it in the same PR.
    that shells out. Tests run against a temp agent dir, never real `~/.pi`.
 3. Add a one-paragraph `README.md` in the extension folder describing what
    it does and its done criteria.
-4. Add a gate-before-import stub `extensions/sypi-<name>/entry.ts` (copy
-   an existing one and change the extension name it passes to
-   `lazyExtension`), and add that entry path
-   (`extensions/sypi-<name>/entry.ts`) to the `pi.extensions` array in
-   `package.json`. The stub keeps a profile-disabled extension from ever
-   being transpiled at startup; `test/entry-stubs.test.ts` enforces the
-   pairing.
+4. Add `extensions/sypi-<name>/index.ts` to the `pi.extensions` array in
+   `package.json`. The loader gates that path against the active profile
+   before importing it, so a profile-disabled extension is never
+   transpiled; nothing extra is needed to opt in.
 5. Run `npm run check` and confirm it's green.
 
 An extension is "shipped" once it's listed in the `pi.extensions` manifest,
