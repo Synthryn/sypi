@@ -48,9 +48,6 @@
 - name: cacheaudit
   color: "c5def5"
   description: extensions/sypi-cacheaudit
-- name: cc-seed
-  color: "c5def5"
-  description: extensions/sypi-cc-seed
 - name: checkpoint
   color: "c5def5"
   description: extensions/sypi-checkpoint

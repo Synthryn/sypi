@@ -15,10 +15,15 @@ extensions always present as the provider's official client, never as
 
 **Does:** Replaces Pi's native Claude login with sypi's own Claude
 Pro/Max OAuth flow (browser/paste PKCE), presenting the exact first-party
-Claude Code identity so subscription billing works.
+Claude Code identity so subscription billing works. At session start it
+also offers to seed Pi's `auth.json` anthropic entry from local Claude
+Code credentials (`~/.claude/.credentials.json` or macOS Keychain) so
+even that one native `/login` can be skipped — asks for UI confirmation,
+never seeds silently or overwrites an existing entry.
 **Settings/modes:** `/login` -> "Claude Pro/Max (sypi)"; profile
 `cacheAttribution: true` (off by default, names why the prompt cache broke);
-env `SYPI_ANTHROPIC_REWRITE_MODE=aggressive|path-safe|technical-safe|off`.
+env `SYPI_ANTHROPIC_REWRITE_MODE=aggressive|path-safe|technical-safe|off`,
+`SYPI_CC_CREDENTIALS` (credential-seeding test override).
 Registers a provider, no tool.
 **Why:** Pi's stock Claude login was janky and mis-identified requests; this
 drives subscription auth end-to-end and keeps usage on the Claude plan, not
@@ -98,17 +103,6 @@ HIGH-severity notice. Registers no model-facing tool.
 **Why:** A single changed byte in the cached prefix voids every downstream
 breakpoint, turning cheap cache-reads into pricier cache-writes and
 inflating the bill.
-
-## sypi-cc-seed
-
-**Does:** At session start, offers to seed Pi's `auth.json` anthropic entry
-from local Claude Code credentials (`~/.claude/.credentials.json` or macOS
-Keychain) so even Pi's one native `/login` can be skipped.
-**Settings/modes:** None beyond env `SYPI_CC_CREDENTIALS` (test
-override); always-on `session_start` hook but asks for UI confirmation,
-never seeds silently or overwrites an existing entry.
-**Why:** Reuses credentials the user already has locally to remove the
-last manual login step.
 
 ## sypi-checkpoint
 

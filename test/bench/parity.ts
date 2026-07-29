@@ -409,7 +409,7 @@ export const PARITY_LIST: readonly ParityFeature[] = [
   {
     id: "cc-seed",
     capability: "seed Claude auth from local Claude Code credentials",
-    carrier: "sypi-cc-seed",
+    carrier: "sypi-anthropic-billing",
     tool: null,
     prefix: "none",
   },

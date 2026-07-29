@@ -1,4 +1,4 @@
-import { existsSync, lstatSync, mkdirSync, statSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mkdtempSync } from "node:fs";
@@ -40,6 +40,7 @@ import {
   REDACTED_HEADER_VALUE,
   resetIdentityWitness,
 } from "../../core/identity-witness.ts";
+import { authPath } from "../../core/paths.ts";
 import { resetExtConfigWarnings, setActiveProfile, writeProfile } from "../../core/profile.ts";
 import {
   AUTHORIZE_URL,
@@ -1556,5 +1557,124 @@ describe("cache-attribution: profile gate + stream wiring", () => {
     seedPersonalProfile(false);
     createAttributionSink(off.pi, new CacheAttributionTracker())(sample);
     expect(off.entries.filter((e) => e.customType === CACHE_ATTRIBUTION_ENTRY)).toHaveLength(0);
+  });
+});
+
+const CC_FIXTURE = {
+  claudeAiOauth: {
+    accessToken: "cc-access-token",
+    refreshToken: "cc-refresh-token",
+    expiresAt: 1_752_000_000_000,
+  },
+};
+
+/** Point SYPI_CC_CREDENTIALS at a temp CC creds fixture (never the keychain). */
+function writeCcFixture(): string {
+  const dir = mkdtempSync(join(tmpdir(), "sypi-cc-seed-"));
+  const file = join(dir, "credentials.json");
+  writeFileSync(file, JSON.stringify(CC_FIXTURE));
+  process.env["SYPI_CC_CREDENTIALS"] = file;
+  return file;
+}
+
+/** Point the override at a path that does not exist (blocks the keychain fallback). */
+function setMissingCcFixture(): void {
+  const dir = mkdtempSync(join(tmpdir(), "sypi-cc-seed-"));
+  process.env["SYPI_CC_CREDENTIALS"] = join(dir, "missing.json");
+}
+
+/**
+ * Loading this extension constructs the host's ModelRuntime, whose auth
+ * storage creates an empty `auth.json` as a side effect — so "did not seed"
+ * is asserted as "no anthropic entry", never as file absence.
+ */
+function readSeededAuth(): Record<string, unknown> {
+  if (!existsSync(authPath())) return {};
+  return JSON.parse(readFileSync(authPath(), "utf8")) as Record<string, unknown>;
+}
+
+describe("Claude Code credential seeding (session_start)", () => {
+  const startEvent = { type: "session_start", reason: "startup" };
+
+  afterEach(() => {
+    delete process.env["SYPI_CC_CREDENTIALS"];
+  });
+
+  it("seeds Pi auth.json from CC creds after confirmation", async () => {
+    writeCcFixture();
+    const h = createHarness();
+    await h.load(extension);
+
+    await h.emit("session_start", startEvent);
+
+    const raw: unknown = JSON.parse(readFileSync(authPath(), "utf8"));
+    expect(raw).toEqual({
+      anthropic: {
+        type: "oauth",
+        access: "cc-access-token",
+        refresh: "cc-refresh-token",
+        expires: 1_752_000_000_000,
+      },
+    });
+    expect(h.notifications[0]?.message).toBe("anthropic auth seeded from Claude Code");
+  });
+
+  it("writes auth.json with owner-only 0600 perms", async () => {
+    writeCcFixture();
+    const h = createHarness();
+    await h.load(extension);
+
+    await h.emit("session_start", startEvent);
+
+    const mode = statSync(authPath()).mode & 0o777;
+    expect(mode).toBe(0o600);
+  });
+
+  it("does not write when the confirmation is declined", async () => {
+    writeCcFixture();
+    const h = createHarness();
+    h.queueConfirm(false);
+    await h.load(extension);
+
+    await h.emit("session_start", startEvent);
+
+    expect(readSeededAuth()).not.toHaveProperty("anthropic");
+    expect(h.notifications).toHaveLength(0);
+  });
+
+  it("no-ops when Pi already has anthropic auth", async () => {
+    writeCcFixture();
+    const h = createHarness();
+    const existing = JSON.stringify({ anthropic: { type: "oauth", access: "keep-me" } });
+    writeFileSync(authPath(), existing);
+    await h.load(extension);
+
+    await h.emit("session_start", startEvent);
+
+    expect(readFileSync(authPath(), "utf8")).toBe(existing);
+    expect(h.notifications).toHaveLength(0);
+  });
+
+  it("no-ops when no CC creds file exists", async () => {
+    setMissingCcFixture();
+    const h = createHarness();
+    await h.load(extension);
+
+    await h.emit("session_start", startEvent);
+
+    expect(readSeededAuth()).not.toHaveProperty("anthropic");
+    expect(h.notifications).toHaveLength(0);
+  });
+
+  it("never seeds without a UI", async () => {
+    writeCcFixture();
+    const h = createHarness();
+    h.hasUI = false;
+    await h.load(extension);
+
+    await h.emit("session_start", startEvent);
+
+    expect(readSeededAuth()).not.toHaveProperty("anthropic");
+    expect(h.notifications).toHaveLength(0);
   });
 });

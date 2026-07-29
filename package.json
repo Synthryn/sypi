@@ -92,7 +92,6 @@
       "extensions/sypi-bash-timeout/index.ts",
       "extensions/sypi-budget/index.ts",
       "extensions/sypi-cacheaudit/index.ts",
-      "extensions/sypi-cc-seed/index.ts",
       "extensions/sypi-checkpoint/index.ts",
       "extensions/sypi-codegraph/index.ts",
       "extensions/sypi-compaction/index.ts",
