@@ -1,9 +1,10 @@
 # sypi
 
-My personal coding-agent setup: a hard fork of an upstream coding-agent
-monorepo, vendored in, with 69 of my own extensions built on top. I rebuild
-the features I want _my way_ rather than installing someone else's
-extension. See [`AGENTS.md`](./AGENTS.md) for the design laws.
+My personal coding-agent setup, published by Synthryn: a hard fork of an
+upstream coding-agent monorepo, vendored in, with dozens of my own
+extensions built on top. I rebuild the features I want _my way_ rather than
+installing someone else's extension. See [`AGENTS.md`](./AGENTS.md) for the
+design laws.
 
 sypi is one repo: the vendored core plus every extension. The shipped
 default set is the `pi.extensions` key in [`package.json`](./package.json);
@@ -25,7 +26,7 @@ One binary into `~/.local/bin/sypi`, checksum-verified, no compiler and no
 From source:
 
 ```bash
-git clone git:github.com/jardo5/sypi
+git clone https://github.com/jardo5/sypi.git
 cd sypi && npm install && npm run build:packages
 ```
 
