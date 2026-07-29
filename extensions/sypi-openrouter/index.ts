@@ -399,7 +399,7 @@ function createPicker(
   return new FilterableList(list, requestRender, styleFilter);
 }
 
-const CLEAR_PIN = " clear"; // sentinel value for the "(auto)" row
+const CLEAR_PIN = "\u0000clear"; // sentinel value for the "(auto)" row
 
 /** Key legend for both picker steps — the frame draws it on its bottom rule. */
 const PICKER_HINT = "type filter · ↑↓ move · enter pick · q/esc close";
