@@ -769,6 +769,20 @@
       },
       "description": "session-start repo survey (sypi-survey)"
     },
+    "ui": {
+      "type": "object",
+      "properties": {
+        "motion": {
+          "type": "string",
+          "description": "animation level: \"full\" (default), \"reduced\", or \"none\""
+        },
+        "abortReach": {
+          "type": "string",
+          "description": "how far esc stops work: \"session\" (default, includes detached background work) or \"foreground\""
+        }
+      },
+      "description": "interface behaviour shared by every surface"
+    },
     "promptGuidelines": {
       "type": "boolean",
       "description": "append the standing prompt guidelines (default on)"

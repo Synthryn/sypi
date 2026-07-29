@@ -3,6 +3,7 @@
  * Heavy leaf modules re-export `export type *` (erased at runtime) so jiti's
  * eager barrel transpile stays light; values need a direct deep import.
  */
+export * from "./abort.ts";
 export * from "./audit.ts";
 export * from "./authority.ts";
 export * from "./board.ts";

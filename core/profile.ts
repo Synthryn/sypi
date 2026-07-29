@@ -439,6 +439,17 @@ const PROFILE_FIELDS = {
       { description: "session-start repo survey (sypi-survey)" },
     ),
   ),
+  ui: Type.Optional(
+    Type.Object(
+      {
+        motion: optStr('animation level: "full" (default), "reduced", or "none"'),
+        abortReach: optStr(
+          'how far esc stops work: "session" (default, includes detached background work) or "foreground"',
+        ),
+      },
+      { description: "interface behaviour shared by every surface" },
+    ),
+  ),
   promptGuidelines: optBool("append the standing prompt guidelines (default on)"),
   promptDocs: optBool("point the model at the bundled documentation (default off)"),
 } as const;
@@ -891,6 +902,16 @@ export function terseOutputEnabled(profile: Profile | undefined): boolean {
 /** Whether the smallest-change style rule is in the prompt (default ON — off only when explicitly false). */
 export function minimalSolutionEnabled(profile: Profile | undefined): boolean {
   return profile?.style?.minimalSolution !== false;
+}
+
+/** The profile's raw animation level, for `motionLevel` to coerce (env still wins). */
+export function motionSetting(profile: Profile | undefined): string | undefined {
+  return profile?.ui?.motion;
+}
+
+/** How far esc's abort reaches; anything but an explicit "foreground" is session-wide. */
+export function abortReachSetting(profile: Profile | undefined): "session" | "foreground" {
+  return profile?.ui?.abortReach === "foreground" ? "foreground" : "session";
 }
 
 /** Switch the active profile (validates the profile file exists). */
