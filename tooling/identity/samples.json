@@ -36,14 +36,14 @@
     "verified": false
   },
   "antigravity/user-agent": {
-    "value": "antigravity/0.0.0 darwin/arm64",
-    "observedFrom": "prior art only - the client ships closed source and nothing has ever confirmed this shape",
+    "value": "antigravity/hub/0.0.0 darwin/arm64",
+    "observedFrom": "prior art only, where the hub segment and the platform/arch mapping are annotated as read out of the client's own shipped main.js and pinned as a conformance assertion - a capture of real traffic shows the same shape without hub, and no installed client exists to settle it",
     "observedAt": "2026-07-29",
     "verified": false
   },
   "antigravity/version-fallback": {
-    "value": "1.15.8",
-    "observedFrom": "prior art only - no installed client exists to resolve a real version from",
+    "value": "2.1.4",
+    "observedFrom": "prior art only, re-derived from the revision whose changelog records moving to this version - the client ships closed source, no installed client exists to resolve a real version from, and no capture confirms it",
     "observedAt": "2026-07-29",
     "verified": false
   },
