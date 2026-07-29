@@ -11,7 +11,7 @@ import { existsSync, realpathSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { Type } from "typebox";
 import { Check } from "typebox/value";
-import { activeProfile, globToRegExp, readProfile } from "../../core/index.ts";
+import { activeProfile, clampPosture, globToRegExp, readProfile } from "../../core/index.ts";
 
 /**
  * Autonomy dial: higher posture fast-paths more of the safe majority. The
@@ -59,9 +59,18 @@ const APPROVAL_SCHEMA = Type.Object({
 });
 
 /**
- * Read the active profile's `approval` config, validated. Any read/parse/shape
- * failure yields the SAFE default — a broken or absent profile never widens
- * auto-approval, it only ever falls back to `suggest` with no globs.
+ * The profile is per-machine, so a subagent reading it would otherwise resolve
+ * whatever posture the machine is set to regardless of what its owning session
+ * holds. Clamping to the granted ceiling keeps a child at or below its parent.
+ */
+function clamped(posture: PermissionPosture): PermissionPosture {
+  return clampPosture(posture) as PermissionPosture;
+}
+
+/**
+ * Read the active profile's `approval` config, validated and clamped. Any
+ * read/parse/shape failure yields the SAFE default — a broken or absent profile
+ * never widens auto-approval, it only ever falls back to `suggest` with no globs.
  */
 export function readApprovalConfig(cwd: string): ApprovalConfig {
   const profile = readProfile(activeProfile(cwd));
@@ -71,7 +80,7 @@ export function readApprovalConfig(cwd: string): ApprovalConfig {
   if (raw === undefined) return DEFAULT_APPROVAL;
   if (!Check(APPROVAL_SCHEMA, raw)) return DEFAULT_APPROVAL;
   return {
-    posture: raw.posture ?? DEFAULT_APPROVAL.posture,
+    posture: clamped(raw.posture ?? DEFAULT_APPROVAL.posture),
     autoApprove: raw.autoApprove ?? DEFAULT_APPROVAL.autoApprove,
     autoTrustProjects: raw.autoTrustProjects ?? DEFAULT_APPROVAL.autoTrustProjects,
   };

@@ -8,6 +8,12 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent";
+import {
+  authorizeToolCall,
+  type AuthorityRequest,
+  resetAuthoritySession,
+  resetToolAuthority,
+} from "@synthryn/sypi-coding-agent";
 
 export interface ToolResultLike {
   content: Array<{ type: string; text?: string }>;
@@ -119,6 +125,9 @@ export class Harness {
     this.home = mkdtempSync(join(tmpdir(), "sypi-test-"));
     this.cwd = options?.cwd ?? this.home;
     process.env["PI_CODING_AGENT_DIR"] = this.home;
+    // The authority is process-global. Drop the previous harness's deciders,
+    // ledger, and ceiling so no test inherits another's authorization state.
+    resetToolAuthority();
   }
 
   /** The fake ExtensionAPI handed to extension factories. */
@@ -156,6 +165,8 @@ export class Harness {
 
   /** Emit an event to all subscribed handlers; returns each handler's result. */
   async emit(event: string, payload: unknown): Promise<unknown[]> {
+    // The host clears session-scoped authority state before the handlers run.
+    if (event === "session_start") resetAuthoritySession();
     const list = this.handlers.get(event) ?? [];
     const results: unknown[] = [];
     for (const handler of list) {
@@ -182,6 +193,49 @@ export class Harness {
       }
     }
     return undefined;
+  }
+
+  /**
+   * Drive the real tool-call authority the way the agent loop does: after the
+   * `tool_call` chain, on the arguments that would execute. A rejection is
+   * returned in the shape the loop turns into an error tool result.
+   *
+   * `hasUI` decides whether a prompt is offered, mirroring the host: without one
+   * a decider must fail closed rather than assume consent.
+   */
+  async authorize(
+    toolName: string,
+    input: Record<string, unknown>,
+    toolCallId = `call-${this.entries.length}`,
+  ): Promise<BlockResult | undefined> {
+    const prompt = async (
+      _title: string,
+      options: readonly string[],
+    ): Promise<string | undefined> => this.selectQueue.shift() ?? options[0];
+    const request: AuthorityRequest = {
+      tool: toolName,
+      toolCallId,
+      args: input,
+      cwd: this.cwd,
+      ...(this.hasUI ? { prompt } : {}),
+      notify: (message, level) => {
+        this.notifications.push({ message, level });
+      },
+    };
+    const decision = await authorizeToolCall(request);
+    if (decision.authorized) return undefined;
+    return { block: true, reason: decision.reason ?? "" };
+  }
+
+  /** Emit `tool_call` and then authorize, exactly as the loop orders the two. */
+  async runToolCall(payload: {
+    toolName: string;
+    toolCallId: string;
+    input: Record<string, unknown>;
+  }): Promise<BlockResult | undefined> {
+    const blocked = await this.emitToolCall(payload);
+    if (blocked !== undefined) return blocked;
+    return this.authorize(payload.toolName, payload.input, payload.toolCallId);
   }
 
   /** Emit `tool_result` with Pi's middleware-chaining patch semantics. */

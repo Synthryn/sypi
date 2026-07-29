@@ -100,18 +100,6 @@ HIGH-severity notice. Registers no model-facing tool.
 breakpoint, turning cheap cache-reads into pricier cache-writes and
 inflating the bill.
 
-## sypi-caveman
-
-**Does:** On `message_end`, rewrites the finalized assistant message's
-prose into terse "caveman" (drops articles/hedge fillers, tidies
-whitespace) before it's persisted, so the shorter text rides in context
-next turn.
-**Settings/modes:** Profile `caveman.output: true` (off by default); no
-command. Removal-only and deterministic — code spans, tool args, thinking,
-and identifiers pass through byte-for-byte.
-**Why:** Cuts input-token cost on every following turn by shrinking the
-model's own output without altering technical content.
-
 ## sypi-cc-seed
 
 **Does:** At session start, offers to seed Pi's `auth.json` anthropic entry
@@ -398,6 +386,18 @@ per terminal; no command, no tool.
 **Why:** Free terminal-native affordances at near-zero model-token cost,
 gated to TUI so headless/subagents are never written to.
 
+## sypi-outclean
+
+**Does:** On `message_end`, rewrites the finalized assistant message's
+prose terser (drops articles/hedge fillers, tidies whitespace) before it's
+persisted, so the shorter text rides in context next turn — the mirror of
+sypi-inclean, which cleans what you type.
+**Settings/modes:** Profile `outclean.prose: true` (off by default); no
+command. Removal-only and deterministic — code spans, tool args, thinking,
+and identifiers pass through byte-for-byte.
+**Why:** Cuts input-token cost on every following turn by shrinking the
+model's own output without altering technical content.
+
 ## sypi-permissions
 
 **Does:** Conditional allow/deny/ask gate on every tool call, with
@@ -455,13 +455,15 @@ permissions, and theme.
 ## sypi-prompt
 
 **Does:** Assembles the system prompt on `before_agent_start` (sypi base
-block, intent gate, forced caveman-ultra, per-model-family preset) and
-injects project rules files on `context`.
-**Settings/modes:** None (always-on) — no tool, no command; hooks only.
-Injects `AGENTS.md`, `CLAUDE.md`, `.cursor/rules`, `.claude/rules`
-(nearest-last, deduped).
-**Why:** Guarantees every session/subagent starts caveman-ultra with the
-intent gate and picks up project rules automatically.
+block, intent gate, the profile's standing style rules, per-model-family
+preset) and injects project rules files on `context`.
+**Settings/modes:** Profile `style.terseOutput` and `style.minimalSolution`
+(both on; set either to `false` to drop that rule's text from the prompt),
+`promptGuidelines` (on). No tool, no command; hooks only. Injects
+`AGENTS.md`, `CLAUDE.md`, `.cursor/rules`, `.claude/rules` (nearest-last,
+deduped).
+**Why:** Guarantees every session and subagent starts with the same style
+rules and intent gate, and picks up project rules automatically.
 
 ## sypi-queue
 

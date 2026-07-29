@@ -28,11 +28,35 @@ export {
 	AUDIT_LOG_FILE,
 	type AuditRecord,
 	auditLogPath,
+	type GateVerdict,
 	PROVIDER_TRAFFIC_EVENTS,
 	readAuditLog,
 	redactArg,
 	redactUrl,
 } from "./core/audit-log.ts";
+export {
+	type AuthorityCeiling,
+	type AuthorityDecider,
+	type AuthorityRequest,
+	type AuthorityVerdict,
+	AUTHORITY_CEILING_ENV,
+	authorityBypassed,
+	authorityCeiling,
+	authorizeToolCall,
+	childCeiling,
+	clampPosture,
+	clearAuthorityLedger,
+	currentSessionPosture,
+	type GateClass,
+	GATE_CLASS_CONTRACT,
+	POSTURE_ORDER,
+	recordPostureChange,
+	registerAuthorityDecider,
+	resetAuthoritySession,
+	resetToolAuthority,
+	setAuthorityBypass,
+	setSessionPosture,
+} from "./core/tool-authority.ts";
 export { readStoredCredential } from "./core/auth-storage.ts";
 // Compaction
 export {

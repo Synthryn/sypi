@@ -19,11 +19,13 @@ import type {
 	AgentMessage,
 	AgentState,
 	AgentTool,
+	AuthorizeToolCallContext,
 	BeforeToolCallContext,
 	BeforeToolCallResult,
 	PrepareNextTurnContext,
 	QueueMode,
 	StreamFn,
+	ToolAuthorizationResult,
 	ToolExecutionMode,
 } from "./types.ts";
 
@@ -104,6 +106,10 @@ export interface AgentOptions {
 	onResponse?: SimpleStreamOptions["onResponse"];
 	beforeToolCall?: (context: BeforeToolCallContext, signal?: AbortSignal) => Promise<BeforeToolCallResult | undefined>;
 	afterToolCall?: (context: AfterToolCallContext, signal?: AbortSignal) => Promise<AfterToolCallResult | undefined>;
+	authorizeToolCall?: (
+		context: AuthorizeToolCallContext,
+		signal?: AbortSignal,
+	) => Promise<ToolAuthorizationResult | undefined>;
 	prepareNextTurn?: (
 		signal?: AbortSignal,
 	) => Promise<AgentLoopTurnUpdate | undefined> | AgentLoopTurnUpdate | undefined;
@@ -188,6 +194,11 @@ export class Agent {
 		context: AfterToolCallContext,
 		signal?: AbortSignal,
 	) => Promise<AfterToolCallResult | undefined>;
+	/** Final tool-call authorization, applied after the `beforeToolCall` chain. Fails closed. */
+	public authorizeToolCall?: (
+		context: AuthorizeToolCallContext,
+		signal?: AbortSignal,
+	) => Promise<ToolAuthorizationResult | undefined>;
 	public prepareNextTurn?: (
 		signal?: AbortSignal,
 	) => Promise<AgentLoopTurnUpdate | undefined> | AgentLoopTurnUpdate | undefined;
@@ -219,6 +230,7 @@ export class Agent {
 		this.onResponse = runtimeOptions.onResponse;
 		this.beforeToolCall = runtimeOptions.beforeToolCall;
 		this.afterToolCall = runtimeOptions.afterToolCall;
+		this.authorizeToolCall = runtimeOptions.authorizeToolCall;
 		this.prepareNextTurn = runtimeOptions.prepareNextTurn;
 		this.prepareNextTurnWithContext = runtimeOptions.prepareNextTurnWithContext;
 		this.steeringQueue = new PendingMessageQueue(runtimeOptions.steeringMode ?? "one-at-a-time");
@@ -445,6 +457,7 @@ export class Agent {
 			toolExecution: this.toolExecution,
 			beforeToolCall: this.beforeToolCall,
 			afterToolCall: this.afterToolCall,
+			authorizeToolCall: this.authorizeToolCall,
 			prepareNextTurn:
 				this.prepareNextTurnWithContext || this.prepareNextTurn
 					? async (context) => {

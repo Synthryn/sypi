@@ -117,6 +117,31 @@ export interface AfterToolCallContext {
 	context: AgentContext;
 }
 
+/** Context passed to `authorizeToolCall`. */
+export interface AuthorizeToolCallContext {
+	/** The raw tool call block from `assistantMessage.content`. */
+	toolCall: AgentToolCall;
+	/**
+	 * The exact argument object `execute` receives. Every `beforeToolCall` mutation is already
+	 * applied, so the arguments authorized here are the arguments that run.
+	 */
+	args: unknown;
+	/** Current agent context at the time the tool call is prepared. */
+	context: AgentContext;
+}
+
+/**
+ * Result returned from `authorizeToolCall`.
+ *
+ * Only `authorized: true` lets the call run. A missing result, `authorized: false`, and a throw all
+ * block it, so a hook that fails for any reason denies rather than passes.
+ */
+export interface ToolAuthorizationResult {
+	authorized: boolean;
+	/** Text the model receives as the error tool result when the call is blocked. */
+	reason?: string;
+}
+
 /** Context passed to `shouldStopAfterTurn`. */
 export interface ShouldStopAfterTurnContext {
 	/** The assistant message that completed the turn. */
@@ -284,6 +309,19 @@ export interface AgentLoopConfig extends SimpleStreamOptions {
 	 * The hook receives the agent abort signal and is responsible for honoring it.
 	 */
 	afterToolCall?: (context: AfterToolCallContext, signal?: AbortSignal) => Promise<AfterToolCallResult | undefined>;
+
+	/**
+	 * Final authorization for a tool call, invoked after every `beforeToolCall` handler has run and
+	 * immediately before execution.
+	 *
+	 * Unlike `beforeToolCall` this is one host-installed decision point rather than a handler chain:
+	 * nothing runs between it and `execute`, so the arguments it reads are the arguments that run.
+	 * It fails closed - see {@link ToolAuthorizationResult}.
+	 */
+	authorizeToolCall?: (
+		context: AuthorizeToolCallContext,
+		signal?: AbortSignal,
+	) => Promise<ToolAuthorizationResult | undefined>;
 }
 
 /**

@@ -59,12 +59,12 @@ Runtime guards, budgets, and turn-time behavior.
 
 ### memory
 
-| Key             | Type    | Default                | What it does                                                                                                   |
-| --------------- | ------- | ---------------------- | -------------------------------------------------------------------------------------------------------------- |
-| `reSearch`      | boolean | `false`                | Re-run memory search after a compaction.                                                                       |
-| `autoCapture`   | boolean | `false`                | Boundary fact extractor grows the store from the transcript.                                                   |
-| `dream`         | boolean | `false`                | Gated consolidation pass that dedupes/reorganizes the store.                                                   |
-| `localEmbedder` | object  | unset (uses fastembed) | Opt into an offline local embedder: `{ module, footprintBytes }`. Absent/oversized -> falls back to fastembed. |
+| Key             | Type             | Default                | What it does                                                                                                                                                |
+| --------------- | ---------------- | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `reSearch`      | boolean          | `false`                | Re-run memory search after a compaction.                                                                                                                    |
+| `autoCapture`   | boolean          | `false`                | Boundary fact extractor grows the store from the transcript.                                                                                                |
+| `dream`         | boolean          | `false`                | Gated consolidation pass that dedupes/reorganizes the store.                                                                                                |
+| `localEmbedder` | `true` \| object | unset (uses fastembed) | Opt into an offline local embedder: `true` for the defaults, or `{ module, footprintMb }`. Absent, or too large for free memory -> falls back to fastembed. |
 
 ### verify
 
@@ -110,21 +110,32 @@ Scope and blast-radius guard — three zero-LLM checks on the tool-call seam.
 | `night`          | `{ start?: number, end?: number }` \| `false` | `{ start: 22, end: 7 }` | Quiet window; `false` disables it.                 |
 | `rateLimitMs`    | number                                        | `60000`                 | Minimum gap between guard fires.                   |
 
+### style
+
+Standing style rules appended to every system prompt, subagents included.
+Each is independent: setting one to `false` removes that rule's text from the
+prompt entirely rather than negating it in prose.
+
+| Key               | Type    | Default | What it does                                                                          |
+| ----------------- | ------- | ------- | ------------------------------------------------------------------------------------- |
+| `terseOutput`     | boolean | `true`  | Answer in terse prose — filler dropped, every technical detail kept.                  |
+| `minimalSolution` | boolean | `true`  | Climb a smallest-change ladder and stop at the first rung that satisfies the request. |
+
 ### Other behavior keys
 
-| Key                    | Type / values                         | Default     | What it does                                                          |
-| ---------------------- | ------------------------------------- | ----------- | --------------------------------------------------------------------- |
-| `inclean.filler`       | boolean                               | `true`      | Compress filler words in interactive input (ANSI-strip is always on). |
-| `caveman.output`       | boolean                               | `false`     | Rewrite the finalized assistant message into terse "caveman" prose.   |
-| `cacheAttribution`     | boolean                               | `false`     | Name why the prompt cache broke on each break.                        |
-| `cacheaudit.auto`      | boolean                               | `false`     | Passive once-per-session cache-audit notice.                          |
-| `playbook.enabled`     | boolean                               | `false`     | Inject task-specific gotcha snippets on a trigger.                    |
-| `plan.minSteps`        | number                                | `3`         | Minimum recommended steps when drafting a plan.                       |
-| `loopguard.budgetUsd`  | number                                | unset (off) | Hard-stop the session when API spend hits this USD cap.               |
-| `scratch.ttlDays`      | number                                | `7`         | Days before the throwaway scratch workspace is cleaned up.            |
-| `queue.defaultLane`    | `steer` \| `followUp`                 | `steer`     | Default lane for type-ahead input.                                    |
-| `approval.posture`     | `suggest` \| `copilot` \| `autopilot` | `suggest`   | How aggressively in-cwd edits are auto-approved.                      |
-| `approval.autoApprove` | string[] (globs)                      | `[]`        | Path globs whose edits/writes are auto-approved.                      |
+| Key                    | Type / values                         | Default     | What it does                                                           |
+| ---------------------- | ------------------------------------- | ----------- | ---------------------------------------------------------------------- |
+| `inclean.filler`       | boolean                               | `true`      | Compress filler words in interactive input (ANSI-strip is always on).  |
+| `outclean.prose`       | boolean                               | `false`     | Rewrite the finalized assistant message's prose terser after the fact. |
+| `cacheAttribution`     | boolean                               | `false`     | Name why the prompt cache broke on each break.                         |
+| `cacheaudit.auto`      | boolean                               | `false`     | Passive once-per-session cache-audit notice.                           |
+| `playbook.enabled`     | boolean                               | `false`     | Inject task-specific gotcha snippets on a trigger.                     |
+| `plan.minSteps`        | number                                | `3`         | Minimum recommended steps when drafting a plan.                        |
+| `loopguard.budgetUsd`  | number                                | unset (off) | Hard-stop the session when API spend hits this USD cap.                |
+| `scratch.ttlDays`      | number                                | `7`         | Days before the throwaway scratch workspace is cleaned up.             |
+| `queue.defaultLane`    | `steer` \| `followUp`                 | `steer`     | Default lane for type-ahead input.                                     |
+| `approval.posture`     | `suggest` \| `copilot` \| `autopilot` | `suggest`   | How aggressively in-cwd edits are auto-approved.                       |
+| `approval.autoApprove` | string[] (globs)                      | `[]`        | Path globs whose edits/writes are auto-approved.                       |
 
 ### sandbox
 

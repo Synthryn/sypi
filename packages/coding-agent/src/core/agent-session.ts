@@ -106,6 +106,7 @@ import { type BuildSystemPromptOptions, buildSystemPrompt } from "./system-promp
 import { type BashOperations, createLocalBashOperations } from "./tools/bash.ts";
 import { createAllToolDefinitions } from "./tools/index.ts";
 import { createToolDefinitionFromAgentTool } from "./tools/tool-definition-wrapper.ts";
+import { authorizeToolCall as authorizeAgainstPolicy, resetAuthoritySession } from "./tool-authority.ts";
 import { addUsageToTotals, createUsageTotals } from "./usage-totals.ts";
 
 // ============================================================================
@@ -485,6 +486,25 @@ export class AgentSession {
 				}
 				throw new Error(`Extension failed, blocking execution: ${String(err)}`);
 			}
+		};
+
+		// Installed unconditionally, unlike the hooks above: an authority that is only present when
+		// some extension asked for it is one an extension can also take away. Deciders are registered
+		// into it; with none registered it authorizes everything and still writes the record.
+		this.agent.authorizeToolCall = async ({ toolCall, args }) => {
+			const runner = this._extensionRunner;
+			const ctx = runner.createContext();
+			const interactive = ctx.hasUI;
+			return await authorizeAgainstPolicy({
+				tool: toolCall.name,
+				toolCallId: toolCall.id,
+				args: (args ?? {}) as Record<string, unknown>,
+				cwd: ctx.cwd,
+				...(interactive ? { prompt: async (title, options) => await ctx.ui.select(title, [...options]) } : {}),
+				notify: (message, level) => {
+					if (interactive) ctx.ui.notify(message, level);
+				},
+			});
 		};
 
 		this.agent.afterToolCall = async ({ toolCall, args, result, isError }) => {
@@ -2247,6 +2267,9 @@ export class AgentSession {
 		}
 
 		this._applyExtensionBindings(this._extensionRunner);
+		// Before the handlers run, so a session never inherits the previous one's recorded
+		// rejections or a bypass someone left on.
+		resetAuthoritySession();
 		await this._extensionRunner.emit(this._sessionStartEvent);
 		await this.extendResourcesFromExtensions(this._sessionStartEvent.reason === "reload" ? "reload" : "startup");
 	}

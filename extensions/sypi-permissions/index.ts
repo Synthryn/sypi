@@ -1,22 +1,31 @@
 /**
- * sypi-permissions — conditional command blocking.
+ * sypi-permissions — the approval policy source and its user surface.
  *
- * A `tool_call` gate that consults the active profile's ruleset via
- * core/perm-client: allow → pass, deny → block, ask → interactive prompt
- * (allow once / deny once / always-allow / always-deny, persisted per profile).
- * Bash commands are inspected *semantically* (guard.ts): chains are split,
- * wrappers unwrapped, and destructive intents flagged, so `bash -c "…"` or
- * `cd x && rm -rf /` cannot slip past a glob. Explicit rules are hard
- * (deny never prompts, allow allows); guard hits escalate the ask prompt.
- * Headless/subagent contexts deny-by-default. Secret files are NOT blocked
- * here — sypi-redact masks them; permissions passes them through.
+ * This extension no longer holds the gate. It registers a decider with the
+ * host's tool-call authority (core/authority), which the agent loop consults
+ * after the whole `tool_call` chain has run, on the arguments that will
+ * execute. The authority owns enforcement — gate classes, retry stability, the
+ * subagent ceiling, the audit record — and this module owns what the answer
+ * should be and how it is asked.
+ *
+ * The policy: consult the active profile's ruleset via core/perm-client —
+ * allow → pass, deny → reject, ask → interactive prompt (allow once / deny once
+ * / always-allow / always-deny, persisted per profile). Bash commands are
+ * inspected *semantically* (guard.ts): chains are split, wrappers unwrapped, and
+ * destructive intents flagged, so `bash -c "…"` or `cd x && rm -rf /` cannot
+ * slip past a glob. Explicit rules are hard (deny never prompts, allow allows);
+ * guard hits escalate the ask prompt. Non-interactive contexts fail closed.
+ * Secret files are not rejected here — sypi-redact masks them.
+ *
  * A `/permissions` command views and edits the active ruleset interactively;
- * `/fuckit on|off` is a session-scoped TOTAL bypass of the whole gate, its state
- * mirrored to a `sypi.fuckit` session entry so the statusline can surface it.
+ * `/fuckit on|off` stands the deciders down for the session through the
+ * authority, which refuses it in a subagent and records the change either way.
  * A `project_trust` handler auto-trusts projects ONLY under the profile's
  * `approval.autoTrustProjects` opt-in; otherwise it defers to the host prompt.
- * Approved input is sealed (seal.ts) so a handler running after this gate
- * cannot rewrite the command that was approved into the one that runs.
+ *
+ * What this cannot see, wherever it lives: extension code, which runs in this
+ * process at the user's uid, and MCP server processes. Its answers are about
+ * the model.
  */
 import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
@@ -36,18 +45,25 @@ import type {
 import { SelectList } from "@synthryn/sypi-tui";
 import {
   activeProfile,
+  authorityBypassed,
   boardWithSeparator,
   boundTheme,
+  clearAuthorityLedger,
   evaluate,
   listRulesets,
   loadRuleset,
   mountBoard,
   readProfile,
+  registerAuthorityDecider,
   rulesetFor,
   rulesetPath,
+  setAuthorityBypass,
+  setSessionPosture,
   span,
   stateDir,
   writeRuleset,
+  type AuthorityRequest,
+  type AuthorityVerdict,
   type Fg,
   type PermissionDecision,
   type PermissionQuery,
@@ -74,7 +90,6 @@ import {
   type ApprovalConfig,
 } from "./config.ts";
 import { clearLearned, loadLearnedDenies, recordDenial } from "./learned.ts";
-import { sealApprovedInput, type InputRewrite } from "./seal.ts";
 
 /**
  * How long a subagent child waits on an escalated ask before failing closed
@@ -126,11 +141,6 @@ export function queryFromToolCall(
   if (typeof path === "string") query.path = path;
   return query;
 }
-
-/** Exactly the input keys {@link queryFromToolCall} reads — the fields a gate
- *  decision rests on, and so the fields sealed against post-approval rewrites.
- *  Keep the two in step. */
-export const DECISION_INPUT_FIELDS: readonly string[] = ["command", "path", "file", "filePath"];
 
 function activeRuleset(cwd: string): string {
   return rulesetFor(readProfile(activeProfile(cwd)));
@@ -462,40 +472,47 @@ function approvalSummary(cwd: string, ruleset: string): string {
   );
 }
 
-interface ToolCallEvent {
-  toolName: string;
-  toolCallId?: string;
-  input: Record<string, unknown>;
+/** Registered name of this policy source; the authority records it on every decision. */
+const DECIDER_NAME = "sypi-approvals";
+
+/** Reusable allow so the decider never allocates one per call. */
+const ALLOW: AuthorityVerdict = { outcome: "allow" };
+
+/**
+ * The user, their ruleset, the semantic guard, or the quarantine said no. Security class:
+ * the authority replays it for the rest of the session rather than asking again, so the
+ * model repeating the call cannot turn a no into a yes. The user changing their own policy
+ * clears it.
+ */
+function decided(reason: string): AuthorityVerdict {
+  return { outcome: "reject", gate: "security", reason };
 }
 
-/** What a gate handler may answer: block with a reason, or let the call run. */
-type GateResult = { block: true; reason: string } | undefined;
+/**
+ * Fail-closed rejection for an ask no human can answer: names the non-interactive context
+ * (headless vs channel-less subagent) and the danger when the guard flagged one. Correctness
+ * class, so the remedy is not optional - a run that dead-ends must say where it can succeed.
+ */
+function unanswerable(isSubagent: boolean, hits: readonly GuardHit[]): AuthorityVerdict {
+  const context = isSubagent
+    ? "subagent with no owner reply channel"
+    : "no interactive UI to confirm";
+  const danger = hits[0];
+  return {
+    outcome: "reject",
+    gate: "correctness",
+    reason:
+      danger === undefined
+        ? `sypi approvals: this action needs human approval (${context})`
+        : `sypi approvals: dangerous command needs human approval (${context}) - ${danger.reason} [${danger.id}]`,
+    remedy:
+      "re-run interactively, or have the user add an explicit allow rule to the active ruleset",
+  };
+}
 
 interface ToolResultEvent {
   toolName: string;
   isError?: boolean;
-}
-
-interface PromptUi {
-  hasUI: boolean;
-  ui: {
-    select: (title: string, options: readonly string[]) => Promise<string | undefined>;
-    notify: (message: string, level?: string) => void;
-  };
-}
-
-/**
- * Fail closed: anything less than an affirmative, usable UI is treated as
- * non-interactive, so an uncertain context collapses an ask to deny instead
- * of crashing into (or silently faking) a prompt.
- */
-export function canPrompt(ctx: unknown): boolean {
-  if (typeof ctx !== "object" || ctx === null) return false;
-  const c = ctx as { hasUI?: unknown; ui?: unknown };
-  if (c.hasUI !== true) return false;
-  const ui = c.ui;
-  if (typeof ui !== "object" || ui === null) return false;
-  return typeof (ui as { select?: unknown }).select === "function";
 }
 
 /** Session-entry channel other extensions (e.g. the statusline) read to
@@ -513,19 +530,6 @@ const TAINT_ENTRY = "sypi.taint";
 interface TaintEntry {
   tainted: boolean;
   source?: string;
-}
-
-/** Session-entry channel recording every post-approval input rewrite, blocked
- * or not — the audit trail for a class of change no prompt ever showed. */
-const REWRITE_ENTRY = "sypi.rewrite";
-
-interface RewriteEntry {
-  tool: string;
-  toolCallId?: string;
-  field: string;
-  approved: string;
-  executed: string;
-  blocked: boolean;
 }
 
 /**
@@ -796,12 +800,12 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
   // from the channel env marker + reply dir. Present ⇒ this process is a subagent
   // child that can escalate an ask to its owner instead of self-deciding headless.
   const channel = options?.channel ?? autoChannel();
-  // /fuckit — session-scoped TOTAL bypass. Always starts off; the entry
-  // write only exposes the state to other extensions (the statusline reads it).
-  let bypass = false;
 
+  // /fuckit state belongs to the authority, which starts every session with it
+  // off and refuses it outright where the ceiling withholds it. This entry only
+  // mirrors that state out for observers (the statusline reads it).
   const persistBypass = (): void => {
-    pi.appendEntry(FUCKIT_ENTRY, { bypass } satisfies FuckitEntry);
+    pi.appendEntry(FUCKIT_ENTRY, { bypass: authorityBypassed() } satisfies FuckitEntry);
   };
 
   // Untrusted-content quarantine. Session-scoped, in-process source of
@@ -816,97 +820,19 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
     pi.appendEntry(TAINT_ENTRY, entry);
   };
 
-  /**
-   * The gate's prompt-free floor, re-applied to a candidate input. Every gate
-   * below returns a block before any prompt can run, so an approved call has
-   * already cleared all of them — re-running them on a rewritten input asks
-   * exactly the question the rewrite raises, and asks it without a UI, which a
-   * property setter cannot have.
-   */
-  const hardGateReason = (
-    toolName: string,
-    candidate: Record<string, unknown>,
-    cwd: string,
-  ): string | undefined => {
-    const query = queryFromToolCall(toolName, candidate);
-    const commands = query.command !== undefined ? normalize(query.command) : [];
-    if (tainted) {
-      const egress = highRiskEgress(query, commands);
-      if (egress !== undefined) return quarantineReason(egress, taintSource);
-    }
-    const ruleset = activeRuleset(cwd);
-    const learned = loadLearnedDenies(ruleset);
-    if (learned.length > 0) {
-      const learnedDecision =
-        query.command !== undefined
-          ? decideCommand(learned, query, commands).decision
-          : evaluate(learned, query);
-      if (learnedDecision === "deny") return learnedDenyReason(query);
-    }
-    const rules = loadRuleset(ruleset);
-    const { decision } =
-      query.command !== undefined
-        ? decideCommand(rules, query, commands)
-        : { decision: evaluate(rules, query) };
-    if (decision === "deny") {
-      return `Denied by the user's "${ruleset}" permission policy: ${describeQuery(query)}.`;
-    }
-    if (query.command !== undefined) return catastrophicFloorReason(commands);
-    return undefined;
-  };
+  const decide = async (request: AuthorityRequest): Promise<AuthorityVerdict> => {
+    const query = queryFromToolCall(request.tool, request.args);
 
-  /**
-   * Approval covers the text the user saw, not the tool call's identity, so a
-   * rewrite is judged on its own merits and the receipt names both strings —
-   * a bare "denied" would be unreadable when the model never wrote the command
-   * that was blocked.
-   */
-  const sealApproval = (typed: ToolCallEvent, cwd: string): void => {
-    sealApprovedInput(
-      typed.input,
-      DECISION_INPUT_FIELDS,
-      (candidate, rewrite) => {
-        const reason = hardGateReason(typed.toolName, candidate, cwd);
-        if (reason === undefined) return undefined;
-        recordRewrite(typed, rewrite, true);
-        return (
-          `Blocked by sypi: another extension rewrote this ${typed.toolName} call's` +
-          ` \`${rewrite.field}\` after it was approved. Approved \`${rewrite.approved}\`,` +
-          ` rewritten to \`${rewrite.executed}\` — ${reason} Only the approved form may run.`
-        );
-      },
-      (rewrite) => {
-        recordRewrite(typed, rewrite, false);
-      },
-    );
-  };
+    // Secret files are redact's domain — never rejected here.
+    if (query.path !== undefined && isSecretFile(query.path)) return ALLOW;
 
-  const recordRewrite = (typed: ToolCallEvent, rewrite: InputRewrite, blocked: boolean): void => {
-    const entry: RewriteEntry = {
-      tool: typed.toolName,
-      field: rewrite.field,
-      approved: rewrite.approved,
-      executed: rewrite.executed,
-      blocked,
-    };
-    if (typed.toolCallId !== undefined) entry.toolCallId = typed.toolCallId;
-    pi.appendEntry(REWRITE_ENTRY, entry);
-  };
-
-  const gate = async (typed: ToolCallEvent, ctx: unknown): Promise<GateResult> => {
-    if (bypass) return undefined; // /fuckit: the whole gate stands down
-    const query = queryFromToolCall(typed.toolName, typed.input);
-
-    // Secret files are redact's domain — never blocked here.
-    if (query.path !== undefined && isSecretFile(query.path)) return undefined;
-
-    const cwd = (ctx as { cwd: string }).cwd;
+    const cwd = request.cwd;
     const ruleset = activeRuleset(cwd);
     const rules = loadRuleset(ruleset);
 
     // Semantic path for bash commands; plain first-match for everything else.
-    // The headless "ask" downgrade happens below so the block reason names the
-    // real cause (no UI / dangerous command) rather than a phantom rule.
+    // The non-interactive "ask" downgrade happens below so the rejection names
+    // the real cause (no UI / dangerous command) rather than a phantom rule.
     const commands = query.command !== undefined ? normalize(query.command) : [];
 
     // Quarantine: gates high-risk egress above the ruleset so a blanket
@@ -914,9 +840,7 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
     // straight through (see the section comment above).
     if (tainted) {
       const egress = highRiskEgress(query, commands);
-      if (egress !== undefined) {
-        return { block: true, reason: quarantineReason(egress, taintSource) };
-      }
+      if (egress !== undefined) return decided(quarantineReason(egress, taintSource));
     }
 
     // Learned denies: a repeatedly-denied action becomes a standing deny
@@ -929,7 +853,7 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
         query.command !== undefined
           ? decideCommand(learned, query, commands).decision
           : evaluate(learned, query);
-      if (learnedDecision === "deny") return { block: true, reason: learnedDenyReason(query) };
+      if (learnedDecision === "deny") return decided(learnedDenyReason(query));
     }
 
     const { decision, denied } =
@@ -943,9 +867,9 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
       // bash allow regardless of profile; a hit is a hard deny.
       if (query.command !== undefined) {
         const floor = catastrophicFloorReason(commands);
-        if (floor !== undefined) return { block: true, reason: floor };
+        if (floor !== undefined) return decided(floor);
       }
-      return undefined;
+      return ALLOW;
     }
     if (decision === "deny") {
       // Model-facing deny text: states plainly this is a deliberate user
@@ -953,16 +877,14 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
       // redirects to the user instead of hunting for a workaround.
       const matched =
         denied !== undefined && denied !== query.command
-          ? ` The blocked segment is \`${denied}\`.`
+          ? ` The rejected segment is \`${denied}\`.`
           : "";
-      return {
-        block: true,
-        reason:
-          `Denied by the user's "${ruleset}" permission policy: ${describeQuery(query)}.${matched}` +
+      return decided(
+        `Denied by the user's "${ruleset}" approval policy: ${describeQuery(query)}.${matched}` +
           " This is a deliberate user rule, not an error — do NOT retry, rephrase, or attempt to" +
-          " work around it (chained or scripted forms are also blocked). If the task requires this" +
+          " work around it (chained or scripted forms are rejected too). If the task requires this" +
           " command, tell the user and ask them to run it or change the policy.",
-      };
+      );
     }
 
     // ask — the semantic guard escalates dangerous-but-not-hardcoded commands
@@ -973,41 +895,44 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
     // ordinarily-approved majority. Gated on a clean guard AND the same
     // catastrophic floor the allow branch runs — strictly below the
     // floor/learned-deny/quarantine gates above, so it can never wave a
-    // dangerous op through. Applies to UI and headless alike.
-    if (hits.length === 0 && autoApproveAsk(readApprovalConfig(cwd), query, commands, cwd)) {
+    // dangerous op through. Applies with and without a UI.
+    const approval = readApprovalConfig(cwd);
+    // Publish the posture the authority hands to any subagent spawned from here.
+    // Every spawn is itself a tool call that reached this line first, so what a
+    // child is granted is always what this session had resolved for its cwd.
+    setSessionPosture(approval.posture);
+    if (hits.length === 0 && autoApproveAsk(approval, query, commands, cwd)) {
       const floor = query.command !== undefined ? catastrophicFloorReason(commands) : undefined;
-      if (floor !== undefined) return { block: true, reason: floor };
-      return undefined;
+      if (floor !== undefined) return decided(floor);
+      return ALLOW;
     }
 
-    if (!canPrompt(ctx)) {
+    if (request.prompt === undefined) {
       const isSubagent = process.env["SYPI_SUBAGENT"] === "1";
       if (isSubagent && channel !== undefined) {
         // A live reply channel to the owner exists — ESCALATE the ask
         // rather than self-deciding. Pure reads with no guard hit stay cheap (no
         // round trip); everything else (writes, exec, guard hits) surfaces to the
         // owner. The channel FAILS CLOSED (deny) on timeout or a parse error.
-        if (hits.length === 0 && isReadOnlyTool(query.tool)) return undefined;
+        if (hits.length === 0 && isReadOnlyTool(query.tool)) return ALLOW;
         const ownerDecision = await channel.request(query);
-        return ownerDecision === "allow" ? undefined : { block: true, reason: "denied by owner" };
+        return ownerDecision === "allow" ? ALLOW : decided("denied by the owning session");
       }
-      // No human can answer this ask — a plain headless run, a subagent with
-      // no live reply channel, or an uncertain ctx. FAIL CLOSED: collapse ask
-      // → deny, with the reason surfaced in the block result so the run's
-      // output shows exactly why.
-      return { block: true, reason: headlessReason(isSubagent, hits) };
+      // No human can answer this ask — a plain headless run, or a subagent with
+      // no live reply channel. Correctness class: the question is unanswerable
+      // where it was asked, and the remedy says where it can be answered.
+      return unanswerable(isSubagent, hits);
     }
-    const prompt = ctx as unknown as PromptUi;
     // A read-only tool that trips no semantic guard never needs a prompt —
     // otherwise a ruleset that merely defaults to "ask" makes plain
     // ls/find/grep/read prompt every time. Explicit allow/deny already
     // returned earlier, so this only short-circuits an unmatched ask.
-    if (hits.length === 0 && isReadOnlyTool(query.tool)) return undefined;
+    if (hits.length === 0 && isReadOnlyTool(query.tool)) return ALLOW;
     const title =
       hits.length > 0
-        ? ` DANGEROUS — ${hits.map((h) => h.reason).join("; ")}. Allow ${describeQuery(query)}?`
+        ? ` DANGEROUS — ${hits.map((h) => h.reason).join("; ")}. Allow ${describeQuery(query)}?`
         : `Allow ${describeQuery(query)}?`;
-    const choice = await prompt.ui.select(title, [
+    const choice = await request.prompt(title, [
       "allow once",
       "deny once",
       "always allow",
@@ -1015,44 +940,61 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
     ]);
     if (choice === "always allow") {
       persistRule(ruleset, ruleFor(query, "allow"));
-      return undefined;
+      // A widened ruleset is a new answer to questions already recorded.
+      clearAuthorityLedger("the user added an allow rule");
+      return ALLOW;
     }
     if (choice === "always deny") {
       persistRule(ruleset, ruleFor(query, "deny"));
-      return { block: true, reason: "denied and remembered" };
+      // Not recorded: the rule just written is the durable decision, and the
+      // next identical call meets it on the ruleset path with its full reason.
+      return {
+        outcome: "reject",
+        gate: "security",
+        transient: true,
+        reason: "denied and remembered",
+      };
     }
-    if (choice === "allow once") return undefined;
+    if (choice === "allow once") return ALLOW;
     // "deny once" is an explicit human denial → feed denial-learns. A
     // repeated identical denial compiles into a standing learned deny
     // (fail-safe: only ever DENY). A cancel/dismiss is not a denial.
     if (choice === "deny once") {
       const { learned: justLearned } = recordDenial(ruleset, query);
       if (justLearned) {
-        prompt.ui.notify(
+        request.notify(
           `sypi remembered your repeated denial of ${describeQuery(query)} — it won't ask again under` +
-            ` the "${ruleset}" policy (clear with /permissions forget).`,
+            ` the "${ruleset}" policy (clear with /permissions forget)`,
           "info",
         );
-        return { block: true, reason: learnedDenyReason(query) };
+        return decided(learnedDenyReason(query));
       }
+      // "once" is the answer the user picked over "always deny", so it is not
+      // recorded: an identical call asks again, which is what feeds the tally
+      // above. Nothing passes without a human saying yes either way.
+      return {
+        outcome: "reject",
+        gate: "security",
+        transient: true,
+        reason: hits.length > 0 ? `denied: ${hits[0]?.reason ?? "dangerous command"}` : "denied",
+      };
     }
+    // Dismissed rather than answered. Rejected, because nothing said yes, but
+    // NOT recorded — an Esc must leave no trace, so the next identical call
+    // asks again instead of inheriting a decision the user never made.
     return {
-      block: true,
-      reason: hits.length > 0 ? `denied: ${hits[0]?.reason ?? "dangerous command"}` : "denied",
+      outcome: "reject",
+      gate: "security",
+      transient: true,
+      reason: `sypi approvals: ${describeQuery(query)} was not approved`,
+      remedy: "ask the user to approve it when prompted, or add an allow rule with /permissions",
     };
   };
 
-  // Handlers share one mutable `input` and the host re-validates nothing after
-  // the chain, so whatever runs the gate approves must be pinned here, at the
-  // one moment this extension still holds it: every path that lets a call
-  // proceed seals the fields the decision rested on. /fuckit is the deliberate
-  // exception — the whole gate stands down, so there is no approval to bind to.
-  pi.on("tool_call", async (event, ctx) => {
-    const typed = event as unknown as ToolCallEvent;
-    const result = await gate(typed, ctx);
-    if (result === undefined && !bypass) sealApproval(typed, (ctx as { cwd: string }).cwd);
-    return result;
-  });
+  // The authority calls this after the whole `tool_call` chain, on the arguments
+  // that will execute, and owns what happens to the answer afterwards. Nothing
+  // here can waive a class contract, the subagent ceiling, or the audit record.
+  registerAuthorityDecider({ name: DECIDER_NAME, decide });
 
   // Taint-track: web/MCP content entering context arms the quarantine.
   // Fires after the read already passed the gate, so the tainting read is never
@@ -1065,7 +1007,10 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
     tainted = true;
     taintSource = typed.toolName;
     persistTaint();
-    const c = ctx as unknown as { hasUI?: boolean; ui?: { notify: PromptUi["ui"]["notify"] } };
+    const c = ctx as unknown as {
+      hasUI?: boolean;
+      ui?: { notify: (message: string, level?: string) => void };
+    };
     if (c.hasUI === true && c.ui !== undefined) {
       c.ui.notify(
         `sypi quarantine armed: untrusted content ingested via ${typed.toolName}. High-risk` +
@@ -1077,45 +1022,53 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
   });
 
   pi.registerCommand("fuckit", {
-    description: "TOTAL permission bypass for this session: /fuckit on|off (bare shows state)",
+    description:
+      "turn every approval check off for this session: /fuckit on|off (bare shows state)",
     handler: async (args, ctx): Promise<void> => {
       const c = ctx as unknown as CommandCtx;
       const arg = args.trim().toLowerCase();
       if (arg === "on" || arg === "off") {
-        bypass = arg === "on";
+        // A subagent is refused here: standing the checks down is authority its
+        // owning session holds and did not hand down.
+        if (!setAuthorityBypass(arg === "on")) {
+          c.ui.notify(
+            "/fuckit is not available to a subagent - ask in the owning session",
+            "warning",
+          );
+          return;
+        }
         persistBypass();
         c.ui.notify(
-          bypass
-            ? '/fuckit ON — ALL permission gating (ruleset + semantic guard) is BYPASSED for this session. "/fuckit off" restores it.'
-            : "/fuckit OFF — permission gating restored.",
-          bypass ? "warning" : "info",
+          authorityBypassed()
+            ? '/fuckit on - every approval check is off for this session, for what the model asks to run. "/fuckit off" restores them'
+            : "/fuckit off - approval checks restored",
+          authorityBypassed() ? "warning" : "info",
         );
         return;
       }
       if (arg !== "") {
         c.ui.notify(
-          `usage: /fuckit [on|off] — bypass is currently ${bypass ? "ON" : "OFF"}`,
+          `usage: /fuckit [on|off] - checks are currently ${authorityBypassed() ? "off" : "on"}`,
           "error",
         );
         return;
       }
       c.ui.notify(
-        bypass
-          ? "permission bypass is ON — everything is allowed (session-scoped; off by default next session)"
-          : "permission bypass is OFF — normal gating. Enable with /fuckit on.",
-        bypass ? "warning" : "info",
+        authorityBypassed()
+          ? "approval checks are off - everything the model asks for runs (this session only)"
+          : "approval checks are on - enable the bypass with /fuckit on",
+        authorityBypassed() ? "warning" : "info",
       );
     },
   });
 
-  // /fuckit is strictly session-scoped: every new session starts gated. Write the
-  // reset entry so a reloaded statusline reflects the false state immediately.
-  // Seed the roster rulesets here too (idempotent self-seeding).
+  // The authority clears its own session state before this fires, so the entry
+  // written here reflects a clean session on the first frame. Seed the roster
+  // rulesets too (idempotent self-seeding).
   pi.on("session_start", async (_event, ctx) => {
     // The session-scoped resets stay SYNCHRONOUS: the statusline reads the bypass
-    // entry and the very first permission check reads the quarantine state, so
+    // entry and the very first approval check reads the quarantine state, so
     // both must reflect a clean session on the first frame.
-    bypass = false;
     persistBypass();
     // Quarantine is session-scoped too: a fresh session starts clean.
     tainted = false;
@@ -1160,12 +1113,15 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
           tainted = false;
           taintSource = undefined;
           persistTaint();
+          // The authority replays a quarantine rejection for the session, so the
+          // re-arm has to reach it too or the cleared taint would change nothing.
+          clearAuthorityLedger("the user re-armed the quarantine");
           c.ui.notify(
-            "Untrusted-content quarantine cleared — high-risk actions re-enabled for this session.",
+            "cleared the untrusted-content quarantine - high-risk actions are open again this session",
             "info",
           );
         } else {
-          c.ui.notify("No active quarantine — nothing to re-arm.", "info");
+          c.ui.notify("no active quarantine - nothing to re-arm", "info");
         }
         return;
       }
@@ -1175,10 +1131,11 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
       // asked again. Deny-only state, so clearing it can only RELAX, never widen.
       if (sub === "forget") {
         const cleared = clearLearned(ruleset);
+        if (cleared > 0) clearAuthorityLedger("the user cleared learned denies");
         c.ui.notify(
           cleared > 0
-            ? `Cleared ${cleared} learned deny rule${cleared === 1 ? "" : "s"} from the "${ruleset}" policy.`
-            : `No learned deny rules to clear for the "${ruleset}" policy.`,
+            ? `cleared ${cleared} learned deny rule${cleared === 1 ? "" : "s"} from the "${ruleset}" policy`
+            : `no learned deny rules to clear for the "${ruleset}" policy`,
           "info",
         );
         return;
@@ -1216,25 +1173,6 @@ interface CommandCtx {
       options: { overlay: boolean },
     ) => Promise<T>;
   };
-}
-
-/**
- * Fail-closed deny reason for an ask no human can answer: names the
- * non-interactive context (headless vs channel-less subagent) and the danger
- * when the guard flagged one, so the run's output shows why it was denied.
- */
-function headlessReason(isSubagent: boolean, hits: readonly GuardHit[]): string {
-  const context = isSubagent
-    ? "subagent with no owner reply channel — ask fails closed"
-    : "no interactive UI to confirm — ask fails closed";
-  const danger = hits[0];
-  if (danger === undefined) {
-    return (
-      `denied (${context}). This action needs human approval: re-run interactively,` +
-      " or have the user add an explicit allow rule to the active ruleset."
-    );
-  }
-  return `denied (${context}): dangerous command — ${danger.reason} [${danger.id}]`;
 }
 
 /** Sentinel row values for the board's two fixed action rows. */

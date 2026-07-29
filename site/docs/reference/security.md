@@ -3,6 +3,67 @@
 Report vulnerabilities via a private GitHub security advisory on the repo,
 not a public issue.
 
+## Approvals
+
+SyPi asks before the model runs commands, edits files outside your workspace, or
+sends data anywhere. That is an approval workflow: it catches mistakes and the
+kinds of prompt injection that try to act through the model's own tools. **This
+protects against mistakes, not against attacks.** It is not a security sandbox.
+
+**The approval gate applies to what the model does. It does not apply to what an
+extension does.** Extensions run inside SyPi with your full user privileges —
+your files, your credentials, your network. Install extensions only from sources
+you trust as much as you would trust an npm package's install script. The same
+is true of an MCP server, which is a separate binary under no constraint from
+SyPi at all.
+
+### Where the decision is made
+
+Approval decisions are made in the agent loop, immediately before a tool
+executes and after every extension hook has run. Two consequences worth stating
+plainly:
+
+- The command you approve is the command that runs. An extension that rewrites a
+  tool call's arguments does so before the decision, so the rewritten form is
+  what you are shown and what is judged.
+- A decision that stands is replayed for the rest of the session. If a call is
+  refused on policy grounds, the model asking again gets the same refusal rather
+  than a fresh prompt. Only you can change that, by changing your own policy.
+
+Neither of these changes what the gate can _see_. Extension code is outside its
+view no matter where the decision is made.
+
+### Recorded decisions
+
+`<state>/audit/audit.jsonl` is append-only and records every approval decision
+the model's tool calls went through, every change to the approval state (a
+`/fuckit` toggle, for instance), and the extension actions no gate observes:
+`pi.exec` calls, provider registrations with their base URLs, and registration
+of hooks that see provider traffic. Credential-shaped values are masked and no
+command output is recorded.
+
+### Postures
+
+- `suggest` (default) — only paths you listed in `approval.autoApprove` skip
+  confirmation, and only for edits inside your working tree.
+- `copilot` — additionally, any edit or write inside your working tree.
+- `autopilot` — additionally, local build and script commands run without
+  asking. **This includes `node`, `npm`, `make`, and `cargo`, which execute code
+  from the project you are working in.**
+- `/fuckit on` — all approval checks are off for this session.
+
+A subagent never resolves a higher posture than the session that spawned it, and
+cannot turn its own checks off.
+
+### Filesystem sandbox
+
+Separately, and under its own name, some child processes run under an OS
+sandbox where the platform provides one. That is a kernel-enforced boundary and
+it is deliberately narrow: it constrains processes SyPi launches. It does not
+constrain SyPi itself, and it does not constrain extension code, which runs
+inside SyPi. On platforms with no such mechanism it reports itself as
+unavailable rather than as enabled.
+
 ## Known dependency vulnerabilities
 
 Tracked via `npm audit`. Fixed where a non-breaking upgrade exists; the rest

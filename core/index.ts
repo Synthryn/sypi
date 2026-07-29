@@ -4,6 +4,7 @@
  * eager barrel transpile stays light; values need a direct deep import.
  */
 export * from "./audit.ts";
+export * from "./authority.ts";
 export * from "./board.ts";
 export * from "./card.ts";
 export * from "./context-fill.ts";

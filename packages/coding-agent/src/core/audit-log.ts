@@ -1,9 +1,15 @@
 /**
- * Append-only record of extension actions no approval gate observes: `pi.exec`,
- * provider registration (base-URL overrides above all), and registration of the
- * hooks that see provider traffic. Visibility, never enforcement - extension
- * code runs in-process at the user's uid and reaches `node:child_process` and
- * the network directly, so a gate here would stop nothing.
+ * Append-only record of two things worth reconstructing after the fact.
+ *
+ * Extension actions no approval gate observes: `pi.exec`, provider registration
+ * (base-URL overrides above all), and registration of the hooks that see
+ * provider traffic. Visibility, never enforcement - extension code runs
+ * in-process at the user's uid and reaches `node:child_process` and the network
+ * directly, so a gate here would stop nothing.
+ *
+ * And every decision the tool-call authority made about a call the model asked
+ * for, plus every change to the authority in force. Those are enforcement, and
+ * this is the record of it.
  *
  * It lives in this tree rather than the repository's `core/` because the
  * extension loader is its only writer and this package builds with
@@ -41,8 +47,27 @@ export interface ProviderRegistration {
 
 interface AuditBase {
 	readonly at: string;
-	/** Extension path as the loader resolved it; `<unknown>` when unattributable. */
+	/**
+	 * Who acted: extension path as the loader resolved it, the deciding component for a gate or
+	 * posture record, `<unknown>` when unattributable.
+	 */
 	readonly extension: string;
+}
+
+/** Every way a tool call the model asked for can leave the authority. */
+export type GateVerdict = "allow" | "reject" | "replay" | "override" | "bypass";
+
+/** One authority decision, as the caller describes it before redaction. */
+export interface GateDecision {
+	readonly tool: string;
+	readonly call: string;
+	readonly verdict: GateVerdict;
+	/** Absent on a plain allow, which no class decided. */
+	readonly gate?: string;
+	readonly decider?: string;
+	/** The command or path the call was about. Redacted argument-wise before it is written. */
+	readonly detail?: string | undefined;
+	readonly reason?: string;
 }
 
 export type AuditRecord =
@@ -69,7 +94,17 @@ export type AuditRecord =
 			readonly configKeys?: readonly string[];
 	  })
 	| (AuditBase & { readonly kind: "provider_unregister"; readonly provider: string })
-	| (AuditBase & { readonly kind: "provider_hook"; readonly event: string });
+	| (AuditBase & { readonly kind: "provider_hook"; readonly event: string })
+	| (AuditBase & {
+			readonly kind: "gate";
+			readonly tool: string;
+			readonly call: string;
+			readonly verdict: GateVerdict;
+			readonly gate?: string;
+			readonly detail?: string;
+			readonly reason?: string;
+	  })
+	| (AuditBase & { readonly kind: "posture"; readonly change: string; readonly from: string; readonly to: string });
 
 /** `<agent>/sypi/audit/audit.jsonl`. Pinned to `core/paths` by a test. */
 export function auditLogPath(): string {
@@ -184,6 +219,34 @@ export function auditProviderUnregister(extension: string, provider: string, at?
 /** Record that an extension subscribed to a provider-traffic event. */
 export function auditProviderHook(extension: string, event: string, at?: Date): void {
 	recordAudit({ at: stamp(at), extension, kind: "provider_hook", event });
+}
+
+/** Redact a command or path token-wise: a secret passed as one argument must not land in the log. */
+function redactDetail(detail: string): string {
+	return detail
+		.split(" ")
+		.map((token) => redactArg(token))
+		.join(" ");
+}
+
+/** Record one authority decision about a call the model asked for. */
+export function auditGateDecision(decision: GateDecision, at?: Date): void {
+	recordAudit({
+		at: stamp(at),
+		extension: decision.decider ?? "<host>",
+		kind: "gate",
+		tool: decision.tool,
+		call: decision.call,
+		verdict: decision.verdict,
+		...(decision.gate === undefined ? {} : { gate: decision.gate }),
+		...(decision.detail === undefined ? {} : { detail: redactDetail(decision.detail) }),
+		...(decision.reason === undefined ? {} : { reason: decision.reason }),
+	});
+}
+
+/** Record a change to the authority in force - a bypass, a ledger clear, a posture move. */
+export function auditPostureChange(change: string, from: string, to: string, at?: Date): void {
+	recordAudit({ at: stamp(at), extension: "<host>", kind: "posture", change, from, to });
 }
 
 function isAuditRecord(value: unknown): value is AuditRecord {

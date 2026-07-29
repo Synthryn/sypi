@@ -648,6 +648,20 @@ async function prepareToolCall(
 				isError: true,
 			};
 		}
+		// Last statement before the prepared call is handed to `executePreparedToolCall`, which passes
+		// `args` straight to `execute`. Reading the arguments here rather than from inside the
+		// `beforeToolCall` chain is what makes the authorized string the executed string: a handler that
+		// rewrites `args` has already run, and nothing after this point can rewrite them again.
+		if (config.authorizeToolCall) {
+			const authorization = await config.authorizeToolCall({ toolCall, args: validatedArgs, context: currentContext }, signal);
+			if (authorization?.authorized !== true) {
+				return {
+					kind: "immediate",
+					result: createErrorToolResult(authorization?.reason || "Tool call was not authorized"),
+					isError: true,
+				};
+			}
+		}
 		return {
 			kind: "prepared",
 			toolCall,

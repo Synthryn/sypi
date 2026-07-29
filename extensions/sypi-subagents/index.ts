@@ -31,8 +31,10 @@ import type {
 import { SelectList } from "@synthryn/sypi-tui";
 import {
   activeProfile,
+  AUTHORITY_CEILING_ENV,
   boardWithSeparator,
   boundTheme,
+  childCeiling,
   clampLines,
   DEFAULT_PROFILE,
   genericToolCard,
@@ -316,19 +318,27 @@ export function childArgs(def: AgentDef, profile?: string): string[] {
 
 /**
  * The child process environment: parent env plus subagent markers.
- * `SYPI_SUBAGENT` lets sypi-permissions fail an unanswerable ask
+ * `SYPI_SUBAGENT` lets the approval policy fail an unanswerable ask
  * closed; the channel markers wire the ask-escalation reply dir.
+ *
+ * The ceiling is the authority half of `--tools`: argv tells the child's model
+ * what it may call, and this tells the child's own authority what it was
+ * granted, so the child cannot resolve a higher posture from the machine's
+ * profile or stand its own checks down. `childCeiling` intersects rather than
+ * replaces, so a child of a child only ever narrows.
  */
 export function childEnv(
   baseEnv: NodeJS.ProcessEnv,
   def: AgentDef,
   replyDir: string,
+  profile?: string,
 ): NodeJS.ProcessEnv {
   return {
     ...baseEnv,
     SYPI_SUBAGENT: "1",
     SYPI_SUBAGENT_CHANNEL: "1",
     SYPI_SUBAGENT_REPLY_DIR: replyDir,
+    [AUTHORITY_CEILING_ENV]: childCeiling(allowedToolsFor(def, profile)),
     ...(def.model !== undefined ? { SYPI_AGENT_MODEL: def.model } : {}),
     ...(def.effort !== undefined ? { SYPI_AGENT_EFFORT: def.effort } : {}),
   };
@@ -491,7 +501,7 @@ export function launchChild(
   const child = spawn(command, [...JSON_MODE_ARGS, ...childArgs(def, profile)], {
     cwd: record.worktree,
     stdio: ["pipe", "pipe", "pipe"],
-    env: childEnv(process.env, def, replyDir),
+    env: childEnv(process.env, def, replyDir, profile),
   });
   // A child that dies while we write its stdin EPIPEs the pipe; an unhandled
   // 'error' on a writable stream would take the host down with it.
