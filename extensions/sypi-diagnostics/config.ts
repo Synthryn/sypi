@@ -4,11 +4,11 @@
  * endpoint is the normal state, not an error: it resolves to `undefined` and
  * the extension then registers nothing.
  */
-import { readFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { type Static, Type } from "typebox";
 import { readJsonState, updateJsonState } from "../../core/state.ts";
-import { settingsPath, sypiHome } from "../../core/paths.ts";
+import { sypiHome } from "../../core/paths.ts";
 
 export type Consent = "granted" | "denied";
 
@@ -17,7 +17,14 @@ const STATE_SCHEMA = Type.Object({
   consent: Type.Optional(Type.Union([Type.Literal("granted"), Type.Literal("denied")])),
   /** Set by the one and only ask; its presence is what makes a second ask impossible. */
   askedAt: Type.Optional(Type.Integer({ minimum: 0 })),
-  consentSource: Type.Optional(Type.Union([Type.Literal("prompt"), Type.Literal("host")])),
+  /**
+   * Only ever `prompt`. The literal is kept so a state file written by a build
+   * that imported another vendor's analytics answer fails validation and reads
+   * back as unanswered, rather than migrating into a consent nobody gave us.
+   */
+  consentSource: Type.Optional(Type.Literal("prompt")),
+  /** Random, never derived. Minted on first grant; see {@link ensureInstallId}. */
+  installId: Type.Optional(Type.String()),
   endpoint: Type.Optional(Type.String()),
   key: Type.Optional(Type.String()),
   /** Token-bucket and breaker state, persisted so a crash loop cannot reset its own budget. */
@@ -106,19 +113,21 @@ export function resolveIngest(state: DiagnosticsState): Ingest | undefined {
 }
 
 /**
- * The host's own first-run analytics answer, when it made one. Read so this
- * domain never asks a second time about the same thing — a user who already
- * answered has answered.
+ * The id that groups one install's reports, minted on first use and never
+ * again. Random and only random: nothing about the machine, the account, or
+ * anything else on disk contributes to it, so it identifies an install to
+ * itself over time and to nothing else ever.
  */
-export function hostAnalyticsChoice(): Consent | undefined {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(readFileSync(settingsPath(), "utf8"));
-  } catch {
-    return undefined;
-  }
-  if (typeof parsed !== "object" || parsed === null) return undefined;
-  const value = (parsed as Record<string, unknown>)["enableAnalytics"];
-  if (typeof value !== "boolean") return undefined;
-  return value ? "granted" : "denied";
+export function ensureInstallId(): string {
+  const existing = readDiagnosticsState().installId;
+  if (existing !== undefined) return existing;
+  const minted = randomUUID();
+  // The lock inside the update decides; a racing process that got there first
+  // keeps its id and this one's freshly minted value is discarded.
+  return (
+    updateDiagnosticsState((current) => ({
+      ...current,
+      installId: current.installId ?? minted,
+    })).installId ?? minted
+  );
 }

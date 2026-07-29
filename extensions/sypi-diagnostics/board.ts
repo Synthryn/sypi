@@ -60,6 +60,11 @@ export function buildDiagnosticsRows(view: BoardView): SelectItem[] {
       description: "code, paths, prompts, credentials, repository or file names",
     },
     {
+      value: "linkable",
+      label: "linkable",
+      description: "reports from this install group together under its random id",
+    },
+    {
       value: "pending",
       label: "pending",
       description:

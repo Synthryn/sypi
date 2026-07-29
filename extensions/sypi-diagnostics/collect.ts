@@ -9,6 +9,7 @@ import { MAX_QUEUED_ERRORS } from "./limiter.ts";
 import {
   admitCode,
   admitFrames,
+  admitMessage,
   errorName,
   type DiagnosticsError,
   type PayloadCounts,
@@ -16,6 +17,7 @@ import {
 
 const EMPTY_COUNTS: PayloadCounts = {
   commands: new Map(),
+  toolCalls: new Map(),
   toolErrors: new Map(),
   providerStatus: new Map(),
   errors: [],
@@ -28,6 +30,7 @@ function bump(counter: Map<string, number>, key: string): void {
 /** One session's counters, drained into a report and cleared by the same call. */
 export class SessionCounts {
   private commands = new Map<string, number>();
+  private toolCalls = new Map<string, number>();
   private toolErrors = new Map<string, number>();
   private providerStatus = new Map<string, number>();
   /** Keyed by class + site + frames so a repeated fault costs one entry, not many. */
@@ -35,6 +38,10 @@ export class SessionCounts {
 
   command(name: string): void {
     bump(this.commands, name);
+  }
+
+  toolCall(name: string): void {
+    bump(this.toolCalls, name);
   }
 
   toolError(name: string): void {
@@ -55,6 +62,8 @@ export class SessionCounts {
     if (site === undefined) return;
     const name = errorName(error);
     const frames = admitFrames(error instanceof Error ? error.stack : undefined);
+    // The message stays out of the key: one throw site is one entry whether or
+    // not its interpolated text varies, which is what keeps the bound tight.
     const key = `${name}|${site}|${frames.join(",")}`;
     const seen = this.errors.get(key);
     if (seen !== undefined) {
@@ -62,11 +71,24 @@ export class SessionCounts {
       return;
     }
     if (this.errors.size >= MAX_QUEUED_ERRORS) return;
-    this.errors.set(key, { name, code: site, frames, count: 1 });
+    const message = admitMessage(error, frames);
+    this.errors.set(key, {
+      name,
+      code: site,
+      ...(message === undefined ? {} : { message }),
+      frames,
+      count: 1,
+    });
   }
 
   get pending(): number {
-    return this.commands.size + this.toolErrors.size + this.providerStatus.size + this.errors.size;
+    return (
+      this.commands.size +
+      this.toolCalls.size +
+      this.toolErrors.size +
+      this.providerStatus.size +
+      this.errors.size
+    );
   }
 
   /** Hand over everything collected so far and start again from nothing. */
@@ -74,6 +96,7 @@ export class SessionCounts {
     if (this.pending === 0) return EMPTY_COUNTS;
     const counts: PayloadCounts = {
       commands: this.commands,
+      toolCalls: this.toolCalls,
       toolErrors: this.toolErrors,
       providerStatus: this.providerStatus,
       errors: [...this.errors.values()],
@@ -84,6 +107,7 @@ export class SessionCounts {
 
   clear(): void {
     this.commands = new Map();
+    this.toolCalls = new Map();
     this.toolErrors = new Map();
     this.providerStatus = new Map();
     this.errors = new Map();

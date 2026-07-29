@@ -30,6 +30,9 @@ import {
   admitCode,
   admitCommandName,
   admitFrames,
+  admitInstallId,
+  admitMessage,
+  admitProvider,
   admitStatus,
   admitToolName,
   buildPayload,
@@ -99,11 +102,27 @@ function oneReport(): PayloadCounts {
 function countsWith(over: Partial<PayloadCounts>): PayloadCounts {
   return {
     commands: new Map(),
+    toolCalls: new Map(),
     toolErrors: new Map(),
     providerStatus: new Map(),
     errors: [],
     ...over,
   };
+}
+
+/** A shipped path for each origin the admission gates distinguish. */
+const SHIPPED_TOOL = "/opt/sypi/extensions/sypi-edit/index.ts";
+const BUILTIN_TOOL = "<builtin:bash>";
+const THIRD_PARTY_TOOL = `/home/jane/.pi/agent/extensions/${HOSTILE.repo}/index.ts`;
+
+/** An error constructed by shipped code, so only its message shape is in question. */
+function shippedError(message: string): Error {
+  const error = new Error(message);
+  error.stack = [
+    `Error: ${message}`,
+    `    at build (/opt/sypi/extensions/sypi-edit/transaction.ts:12:5)`,
+  ].join("\n");
+  return error;
 }
 
 /** An error carrying hostile text in every field an error can carry it in. */
@@ -132,18 +151,30 @@ function writeHostSettings(value: unknown): void {
   writeFileSync(path, JSON.stringify(value), "utf8");
 }
 
+const CRASH_EVENT = "uncaughtExceptionMonitor";
+
 let harness: Harness;
+let crashListeners: readonly unknown[];
+
+function addedCrashListeners(): readonly unknown[] {
+  return process.listeners(CRASH_EVENT).filter((listener) => !crashListeners.includes(listener));
+}
 
 beforeEach(() => {
   delete process.env["SYPI_DIAGNOSTICS_ENDPOINT"];
   delete process.env["SYPI_DIAGNOSTICS_KEY"];
   resetStateCache();
+  crashListeners = process.listeners(CRASH_EVENT);
   harness = createHarness();
 });
 
 afterEach(() => {
   delete process.env["SYPI_DIAGNOSTICS_ENDPOINT"];
   delete process.env["SYPI_DIAGNOSTICS_KEY"];
+  // L20: a test that registers the domain must leave the process as it found it.
+  for (const listener of addedCrashListeners()) {
+    process.off(CRASH_EVENT, listener as (...args: unknown[]) => void);
+  }
 });
 
 describe("the allowlist admits", () => {
@@ -154,15 +185,33 @@ describe("the allowlist admits", () => {
     expect(shippedPath("/opt/build/sypi-tasks/board.ts")).toBe("sypi-tasks/board.ts");
   });
 
-  it("an error class name, a capture-site code, a known tool and a real status", () => {
+  it("an error class name, a capture-site code and a real status", () => {
     expect(errorName(new TypeError("boom"))).toBe("TypeError");
     expect(admitCode("hook.input")).toBe("hook.input");
-    expect(admitToolName("bash", new Set(["bash", "read"]))).toBe("bash");
+    expect(admitCode("process.uncaught")).toBe("process.uncaught");
     expect(admitStatus(429)).toBe("429");
   });
 
   it("a command name whose registering file is shipped code", () => {
     expect(admitCommandName("tasks", "/opt/sypi/extensions/sypi-tasks/index.ts")).toBe("tasks");
+  });
+
+  it("a tool registered by shipped code, and one the host built in itself", () => {
+    expect(admitToolName("edit", SHIPPED_TOOL)).toBe("edit");
+    expect(admitToolName("bash", BUILTIN_TOOL)).toBe("bash");
+  });
+
+  it("a provider the shipped registry knows, keyed with its status", () => {
+    expect(admitProvider("anthropic", new Set(["anthropic", "openai"]))).toBe("anthropic");
+  });
+
+  it("an install id only in the shape a random UUID has", () => {
+    expect(admitInstallId("f81d4fae-7dec-41d0-a765-00a0c91e6bf6")).toBe(
+      "f81d4fae-7dec-41d0-a765-00a0c91e6bf6",
+    );
+    expect(admitInstallId(HOSTILE.home)).toBeUndefined();
+    expect(admitInstallId("jane-macbook-pro")).toBeUndefined();
+    expect(admitInstallId(undefined)).toBeUndefined();
   });
 });
 
@@ -181,8 +230,19 @@ describe("the allowlist refuses", () => {
     expect(admitCommandName("secret", undefined)).toBe(OTHER);
   });
 
-  it("a tool this build did not register", () => {
-    expect(admitToolName("customer-db-dump", new Set(["bash"]))).toBe(OTHER);
+  it("a third-party extension's tool name, however ordinary it looks", () => {
+    // The defect this replaces: being registered right now was the whole test,
+    // so any loaded extension's tool name shipped on the next tool error.
+    expect(admitToolName("customer-db-dump", THIRD_PARTY_TOOL)).toBe(OTHER);
+    expect(admitToolName("edit", THIRD_PARTY_TOOL)).toBe(OTHER);
+    expect(admitToolName("bash", undefined)).toBe(OTHER);
+  });
+
+  it("a provider the shipped registry does not know", () => {
+    expect(admitProvider("acme-internal-gateway", new Set(["anthropic"]))).toBe(OTHER);
+    // A failed registry load admits nothing rather than everything.
+    expect(admitProvider("anthropic", new Set())).toBe(OTHER);
+    expect(admitProvider(undefined, new Set(["anthropic"]))).toBe(OTHER);
   });
 
   it("a capture-site code that is prose rather than an identifier", () => {
@@ -222,7 +282,7 @@ describe("redaction — what cannot leave", () => {
     expect(body).not.toContain("home");
   });
 
-  it("keeps the error message out entirely, admitting only class, site and frames", () => {
+  it("keeps a hostile error's message out, admitting only class, site and frames", () => {
     const counts = new SessionCounts();
     counts.error(hostileError(), "hook.tool");
     const [error] = counts.drain().errors;
@@ -230,7 +290,63 @@ describe("redaction — what cannot leave", () => {
     expect(error).toBeDefined();
     expect(error?.name).toBe("PayrollImportError");
     expect(error?.code).toBe("hook.tool");
+    expect(error?.message).toBeUndefined();
     expect(error?.frames).toEqual([EXTERNAL, "sypi-diagnostics/index.ts:10", EXTERNAL]);
+  });
+
+  it("never lets a foreign error's message survive, whatever it says", () => {
+    // Provenance is the gate: the stack was captured outside shipped code, so
+    // the message is not ours to read however innocent its wording looks.
+    const foreign = new Error("connection reset by peer");
+    foreign.stack = ["Error: connection reset by peer", "    at read (/lib/net.js:9:1)"].join("\n");
+
+    const counts = new SessionCounts();
+    counts.error(foreign, "hook.provider");
+    expect(counts.drain().errors[0]?.message).toBeUndefined();
+
+    expect(admitMessage(foreign, admitFrames(foreign.stack))).toBeUndefined();
+    // A thrown non-Error and an error with no stack fail the same gate.
+    expect(admitMessage("just a string", ["sypi-edit/index.ts:1"])).toBeUndefined();
+    expect(admitMessage(new Error("two words"), [])).toBeUndefined();
+    expect(admitMessage(new Error("two words"), [EXTERNAL])).toBeUndefined();
+  });
+
+  it("admits our own message only when the whole of it reads as prose", () => {
+    const admitted = (message: string): string | undefined => {
+      const error = shippedError(message);
+      return admitMessage(error, admitFrames(error.stack));
+    };
+
+    expect(admitted("apply_patch contains no file sections")).toBe(
+      "apply_patch contains no file sections",
+    );
+    expect(admitted("token response missing access_token")).toBe(
+      "token response missing access_token",
+    );
+
+    // Every one of these is a real shape our own errors interpolate.
+    expect(admitted(`cannot read theme ${HOSTILE.home}/${HOSTILE.file}`)).toBeUndefined();
+    expect(admitted(`Update File ${HOSTILE.home}: invalid patch line`)).toBeUndefined();
+    expect(admitted(`could not store credential ${HOSTILE.credential}`)).toBeUndefined();
+    expect(admitted(HOSTILE.prompt.replace(/ /gu, "/"))).toBeUndefined();
+    // A lone token is the shape a secret has, so two words are required.
+    expect(admitted(HOSTILE.credential)).toBeUndefined();
+    // A word mixing letters and digits is a key, a hash or an id, never a word.
+    expect(admitted("session f81d4fae7dec41d0a76500a0c91e6bf6 failed")).toBeUndefined();
+    expect(admitted(`opening ${HOSTILE.file} failed`)).toBeUndefined();
+    // A message long enough to be a body rather than a sentence.
+    expect(admitted(`failed ${"word ".repeat(40)}`)).toBeUndefined();
+    // A newline means embedded content, not a sentence.
+    expect(admitted("failed reading\nline one\nline two")).toBeUndefined();
+  });
+
+  it("keeps an admitted message out of a report built from a hostile error", () => {
+    const counts = new SessionCounts();
+    counts.error(shippedError(`writing ${HOSTILE.home}/${HOSTILE.file} failed`), "hook.tool");
+    const body = JSON.stringify(buildPayload(counts.drain(), MACHINE));
+    for (const secret of Object.values(HOSTILE)) {
+      expect(body, `report leaked ${secret}`).not.toContain(secret);
+    }
   });
 
   it("collapses every frame of a stack that touches no shipped code", () => {
@@ -298,6 +414,7 @@ describe("with no endpoint configured", () => {
     expect(rec.requests).toEqual([]);
     expect(harness.notifications).toEqual([]);
     expect(existsSync(diagnosticsStatePath())).toBe(false);
+    expect(addedCrashListeners()).toEqual([]);
   });
 
   it("activates once, and only once, an endpoint exists", () => {
@@ -366,7 +483,32 @@ describe("consent is asked once", () => {
     expect(readDiagnosticsState().askedAt).toBe(500);
   });
 
-  it("never asks a second time about what the host already asked", async () => {
+  it("sends nothing on another vendor's yes, and asks its own question instead", async () => {
+    // The composite this replaces: a pre-selected yes to the host's own
+    // analytics dialog became standing consent to transmit to us, unasked.
+    writeHostSettings({
+      enableAnalytics: true,
+      trackingId: "9f2b7c1d-4e6a-4b0c-8d1e-2f3a4b5c6d7e",
+    });
+    const rec = recorder();
+    await harness.load((pi) => {
+      registerDiagnostics(pi, { fetcher: rec.fetcher, now: () => 1_000 });
+    });
+    harness.hasUI = false; // no way to answer, so the ask stays owed
+    await harness.emit("session_start", { type: "session_start" });
+    await harness.emit("after_provider_response", {
+      type: "after_provider_response",
+      status: 500,
+      headers: {},
+    });
+    await harness.emit("agent_settled", { type: "agent_settled" });
+
+    expect(rec.requests).toEqual([]);
+    expect(readDiagnosticsState().consent).toBeUndefined();
+    expect(readDiagnosticsState().askedAt).toBeUndefined();
+  });
+
+  it("asks its own question even when the host's answer is already on disk", async () => {
     writeHostSettings({ enableAnalytics: true });
     await harness.load((pi) => {
       registerDiagnostics(pi, { fetcher: recorder().fetcher, now: () => 1_000 });
@@ -374,19 +516,33 @@ describe("consent is asked once", () => {
     harness.queueSelect("no - send nothing");
     await harness.emit("session_start", { type: "session_start" });
 
-    expect(readDiagnosticsState().consent).toBe("granted");
-    expect(readDiagnosticsState().consentSource).toBe("host");
-    expect(harness.notifications).toEqual([]);
+    expect(readDiagnosticsState().consent).toBe("denied");
+    expect(readDiagnosticsState().consentSource).toBe("prompt");
+    expect(harness.notifications.length).toBeGreaterThan(0);
   });
 
-  it("imports the host's refusal the same way", async () => {
-    writeHostSettings({ enableAnalytics: false });
+  it("treats a consent an older build imported from the host as unanswered", async () => {
+    mkdirSync(dirname(diagnosticsStatePath()), { recursive: true });
+    writeFileSync(
+      diagnosticsStatePath(),
+      JSON.stringify({ version: 1, consent: "granted", askedAt: 5, consentSource: "host" }),
+      "utf8",
+    );
+    resetStateCache();
+    const rec = recorder();
     await harness.load((pi) => {
-      registerDiagnostics(pi, { fetcher: recorder().fetcher, now: () => 1_000 });
+      registerDiagnostics(pi, { fetcher: rec.fetcher, now: () => 1_000 });
     });
+    harness.hasUI = false;
     await harness.emit("session_start", { type: "session_start" });
-    expect(readDiagnosticsState().consent).toBe("denied");
-    expect(readDiagnosticsState().consentSource).toBe("host");
+    await harness.emit("after_provider_response", {
+      type: "after_provider_response",
+      status: 500,
+      headers: {},
+    });
+    await harness.emit("agent_settled", { type: "agent_settled" });
+
+    expect(rec.requests).toEqual([]);
   });
 
   it("leaves the ask owed when there is no UI to ask through", async () => {
@@ -677,6 +833,111 @@ describe("collection through the hooks", () => {
     });
     await harness.emit("agent_settled", { type: "agent_settled" });
     expect(harness.notifications.filter((n) => n.level === "error")).toEqual([]);
+  });
+
+  it("counts every tool invocation, and the failures as their own counter", async () => {
+    const call = (isError: boolean): Promise<unknown[]> =>
+      harness.emit("tool_execution_end", {
+        type: "tool_execution_end",
+        toolCallId: "1",
+        toolName: "bash",
+        result: {},
+        isError,
+      });
+    await call(false);
+    await call(false);
+    await call(true);
+
+    const rec = recorder();
+    await harness.emit("agent_settled", { type: "agent_settled" });
+    await sendReport(
+      buildPayload(
+        countsWith({
+          toolCalls: new Map([[OTHER, 3]]),
+          toolErrors: new Map([[OTHER, 1]]),
+        }),
+        MACHINE,
+      ),
+      {
+        consent: "granted",
+        ingest: resolveIngest(readDiagnosticsState()),
+        now: 1_000,
+        fetcher: rec.fetcher,
+      },
+    );
+    const body = JSON.parse(rec.requests[0]?.body ?? "{}") as Record<string, unknown>;
+    expect(body["toolCalls"]).toEqual({ [OTHER]: 3 });
+    expect(body["toolErrors"]).toEqual({ [OTHER]: 1 });
+  });
+
+  it("keys a provider failure by who failed, not by a bare status", async () => {
+    await harness.emit("after_provider_response", {
+      type: "after_provider_response",
+      status: 429,
+      headers: {},
+    });
+    const rec = recorder();
+    await sendReport(
+      buildPayload(countsWith({ providerStatus: new Map([["anthropic:429", 1]]) }), MACHINE),
+      {
+        consent: "granted",
+        ingest: resolveIngest(readDiagnosticsState()),
+        now: 1_000,
+        fetcher: rec.fetcher,
+      },
+    );
+    expect(rec.requests[0]?.body).toContain("anthropic:429");
+  });
+
+  it("carries one random install id, stable across sends and absent before consent", async () => {
+    const first = readDiagnosticsState().installId;
+    expect(first).toBeUndefined(); // minted on use, not on registration
+
+    await harness.emit("after_provider_response", {
+      type: "after_provider_response",
+      status: 503,
+      headers: {},
+    });
+    await harness.emit("agent_settled", { type: "agent_settled" });
+
+    const minted = readDiagnosticsState().installId;
+    expect(admitInstallId(minted)).toBe(minted);
+    await harness.emit("agent_settled", { type: "agent_settled" });
+    expect(readDiagnosticsState().installId).toBe(minted);
+  });
+
+  it("watches a crash go past without taking it, and lets go on shutdown", async () => {
+    const added = addedCrashListeners();
+    expect(added.length).toBe(1);
+
+    const crash = shippedError("apply_patch contains no file sections");
+    for (const listener of added) (listener as (error: unknown) => void)(crash);
+
+    const rec = recorder();
+    await sendReport(buildPayload(oneReport(), MACHINE), {
+      consent: "granted",
+      ingest: resolveIngest(readDiagnosticsState()),
+      now: 1_000,
+      fetcher: rec.fetcher,
+    });
+    expect(rec.requests.length).toBe(1);
+
+    await harness.emit("session_shutdown", { type: "session_shutdown" });
+    expect(addedCrashListeners()).toEqual([]);
+  });
+
+  it("records a crash through the same allowlist, under its own site code", async () => {
+    const added = addedCrashListeners();
+    for (const listener of added) (listener as (error: unknown) => void)(hostileError());
+    await harness.emit("agent_settled", { type: "agent_settled" });
+
+    const counts = new SessionCounts();
+    counts.error(hostileError(), "process.uncaught");
+    const errors = counts.drain().errors;
+    expect(errors[0]?.code).toBe("process.uncaught");
+    expect(errors[0]?.message).toBeUndefined();
+    const body = JSON.stringify(buildPayload(countsWith({ errors }), MACHINE));
+    for (const secret of Object.values(HOSTILE)) expect(body).not.toContain(secret);
   });
 
   it("never lets its own fault reach the turn", async () => {

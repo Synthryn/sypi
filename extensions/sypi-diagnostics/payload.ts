@@ -12,7 +12,7 @@
  */
 import { SPEC_SET } from "../../core/spec.ts";
 
-export const PAYLOAD_SCHEMA = 1;
+export const PAYLOAD_SCHEMA = 2;
 
 /** Stand-in for anything the allowlist did not admit. Carries no information. */
 export const OTHER = "<other>";
@@ -26,6 +26,7 @@ const MAX_FRAMES = 8;
 const MAX_ERRORS = 16;
 const MAX_PATH_SEGMENTS = 3;
 const MAX_COUNTER_KEYS = 64;
+const MAX_MESSAGE_CHARS = 120;
 
 /**
  * The only directory segment shipped code is recognised by. Deliberately
@@ -40,12 +41,30 @@ const CLASS_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/u;
 const SITE_CODE = /^[a-z][a-z0-9]*(?:[._-][a-z0-9]+){0,4}$/u;
 /** A slash-command name as typed. */
 const COMMAND_INPUT = /^\/([A-Za-z0-9][A-Za-z0-9:._-]{0,63})(?:\s|$)/u;
+/** A tool name as a model calls it. */
+const TOOL_NAME = /^[A-Za-z_][A-Za-z0-9_.-]{0,63}$/u;
+/** A provider id as the model registry spells it. */
+const PROVIDER_NAME = /^[a-z][a-z0-9-]{0,31}$/u;
+/** The install id, which is a random UUID and may never be any other shape. */
+const INSTALL_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u;
+/**
+ * The host's synthetic origin for a tool it built in itself. A loaded
+ * extension never gets one — it carries the real path it was loaded from.
+ */
+const BUILTIN_ORIGIN = /^<builtin:/u;
+/** Punctuation a sentence may carry; stripped before a word is classified. */
+const LIGHT_PUNCTUATION = /['"(),.:;!?-]/gu;
+const LETTER_WORD = /^[A-Za-z_]+$/u;
+const DIGIT_WORD = /^\d+$/u;
+const MAX_WORD_CHARS = 24;
 
 export interface DiagnosticsError {
   /** Error class name, or `Error` when the class name is not identifier-shaped. */
   readonly name: string;
   /** The capture site, a constant authored here — never derived from anything at runtime. */
   readonly code: string;
+  /** Present only for a prose message our own code constructed; see {@link admitMessage}. */
+  readonly message?: string;
   readonly frames: readonly string[];
   readonly count: number;
 }
@@ -57,7 +76,10 @@ export interface DiagnosticsPayload {
   readonly platform: string;
   readonly arch: string;
   readonly node: number;
+  /** Random per-install UUID, absent when the state file holds no admissible one. */
+  readonly install?: string;
   readonly commands: Readonly<Record<string, number>>;
+  readonly toolCalls: Readonly<Record<string, number>>;
   readonly toolErrors: Readonly<Record<string, number>>;
   readonly providerStatus: Readonly<Record<string, number>>;
   readonly errors: readonly DiagnosticsError[];
@@ -65,6 +87,7 @@ export interface DiagnosticsPayload {
 
 export interface PayloadCounts {
   readonly commands: ReadonlyMap<string, number>;
+  readonly toolCalls: ReadonlyMap<string, number>;
   readonly toolErrors: ReadonlyMap<string, number>;
   readonly providerStatus: ReadonlyMap<string, number>;
   readonly errors: readonly DiagnosticsError[];
@@ -114,6 +137,49 @@ export function errorName(error: unknown): string {
   return CLASS_NAME.test(name) ? name : "Error";
 }
 
+/**
+ * One word of a sentence: letters, or digits, or punctuation alone — never
+ * letters and digits mixed. That mix is what a key, a hash, an id, a version
+ * and a filename all are, and what no word of English is.
+ */
+function isProseWord(word: string): boolean {
+  if (word.length > MAX_WORD_CHARS) return false;
+  const core = word.replace(LIGHT_PUNCTUATION, "");
+  return core.length === 0 || LETTER_WORD.test(core) || DIGIT_WORD.test(core);
+}
+
+/**
+ * The message of an error, admitted only when both gates pass. Everything else
+ * contributes its class name and nothing more.
+ *
+ * 1. **Provenance.** `frames[0]` is where the stack was captured, which for an
+ *    `Error` is the `new` that built it. A shipped-code frame there means our
+ *    own code constructed this error; {@link EXTERNAL}, or no frame at all,
+ *    means a dependency, the inherited tree, or the runtime did.
+ * 2. **Shape.** Every word must satisfy {@link isProseWord}, there must be at
+ *    least two of them, and the whole must be bounded. A space is the only
+ *    separator, so a message carrying a newline is embedded content, not a
+ *    sentence, and does not leave.
+ *
+ * The second gate is not belt-and-braces. Our own messages interpolate
+ * absolute paths, credentials and lines out of the user's files (`Update File
+ * <path>: invalid patch line: "<line>"` is a real one), so provenance alone
+ * would ship exactly what this domain promises never to ship. Both gates fail
+ * closed: an error with no stack, a thrown non-`Error`, and a build whose
+ * frames carry no shipped segment all yield no message rather than an
+ * unchecked one.
+ */
+export function admitMessage(error: unknown, frames: readonly string[]): string | undefined {
+  const origin = frames[0];
+  if (origin === undefined || origin === EXTERNAL) return undefined;
+  if (!(error instanceof Error) || typeof error.message !== "string") return undefined;
+  const message = error.message;
+  if (message.length === 0 || message.length > MAX_MESSAGE_CHARS) return undefined;
+  const words = message.split(" ");
+  if (words.length < 2) return undefined;
+  return words.every(isProseWord) ? message : undefined;
+}
+
 /** A capture-site code, or `undefined` when it is not the static shape a call site may pass. */
 export function admitCode(code: string): string | undefined {
   return SITE_CODE.test(code) ? code : undefined;
@@ -139,15 +205,46 @@ export function admitCommandName(name: string, sourcePath: string | undefined): 
   return COMMAND_INPUT.test(`/${name} `) ? name : OTHER;
 }
 
-/** A tool name is admitted only when it is one this build registered. */
-export function admitToolName(name: string, registered: ReadonlySet<string>): string {
-  return registered.has(name) && CLASS_NAME.test(name.replace(/[.-]/gu, "_")) ? name : OTHER;
+/**
+ * A tool name is admitted on the same terms as a command name: the file that
+ * registered it must be shipped code, or the host's own built-in marker.
+ * Being registered right now is not the question — a third-party extension's
+ * tool is registered too, and its name is one the third party chose.
+ */
+export function admitToolName(name: string, sourcePath: string | undefined): string {
+  if (sourcePath === undefined) return OTHER;
+  if (!BUILTIN_ORIGIN.test(sourcePath) && shippedPath(sourcePath) === undefined) return OTHER;
+  return TOOL_NAME.test(name) ? name : OTHER;
+}
+
+/**
+ * A provider id, admitted only from the set the shipped model registry knows,
+ * so a user's own custom provider — which they named, and which can say
+ * anything — counts as {@link OTHER}.
+ */
+export function admitProvider(provider: unknown, known: ReadonlySet<string>): string {
+  if (typeof provider !== "string" || !known.has(provider)) return OTHER;
+  return PROVIDER_NAME.test(provider) ? provider : OTHER;
 }
 
 /** An HTTP status, as its own string, or `undefined` when it is not one. */
 export function admitStatus(status: unknown): string | undefined {
   if (typeof status !== "number" || !Number.isInteger(status)) return undefined;
   return status >= 100 && status <= 599 ? String(status) : undefined;
+}
+
+/** A provider failure keyed by who failed, since a bare status is unactionable. */
+export function providerKey(provider: string, status: string): string {
+  return `${provider}:${status}`;
+}
+
+/**
+ * The install id, admitted only in the exact shape a random UUID has. A value
+ * on disk that is anything else — hand-edited, migrated, derived from
+ * something — is dropped rather than sent.
+ */
+export function admitInstallId(id: unknown): string | undefined {
+  return typeof id === "string" && INSTALL_ID.test(id) ? id : undefined;
 }
 
 function enumOr(value: string, allowed: ReadonlySet<string>): string {
@@ -179,12 +276,14 @@ export interface Machine {
   readonly arch: string;
   readonly nodeVersion: string;
   readonly release: string;
+  readonly installId?: string | undefined;
 }
 
 const RELEASE = /^\d+\.\d+\.\d+(?:-[A-Za-z0-9.]+)?$/u;
 
 /** The whole report, built field by field from admitted values only. */
 export function buildPayload(counts: PayloadCounts, machine: Machine): DiagnosticsPayload {
+  const install = admitInstallId(machine.installId);
   return {
     schema: PAYLOAD_SCHEMA,
     spec: SPEC_SET,
@@ -192,17 +291,23 @@ export function buildPayload(counts: PayloadCounts, machine: Machine): Diagnosti
     platform: enumOr(machine.platform, PLATFORMS),
     arch: enumOr(machine.arch, ARCHS),
     node: nodeMajor(machine.nodeVersion),
+    ...(install === undefined ? {} : { install }),
     commands: countsOf(counts.commands),
+    toolCalls: countsOf(counts.toolCalls),
     toolErrors: countsOf(counts.toolErrors),
     providerStatus: countsOf(counts.providerStatus),
     errors: counts.errors.slice(0, MAX_ERRORS),
   };
 }
 
-/** Is there anything worth a request? An empty report is never sent. */
+/**
+ * Is there anything worth a request? An empty report is never sent — and the
+ * install id is not content, so a report carrying only an id stays empty.
+ */
 export function isEmptyPayload(payload: DiagnosticsPayload): boolean {
   return (
     Object.keys(payload.commands).length === 0 &&
+    Object.keys(payload.toolCalls).length === 0 &&
     Object.keys(payload.toolErrors).length === 0 &&
     Object.keys(payload.providerStatus).length === 0 &&
     payload.errors.length === 0

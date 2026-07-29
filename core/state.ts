@@ -158,9 +158,14 @@ function withLock<T>(path: string, body: () => T): T {
   }
 }
 
+/** Owner-only: state files hold ids, selections and tokens, and are single-user by design. */
+const STATE_MODE = 0o600;
+
 function writeAtomic(path: string, value: unknown): void {
   const tmp = `${path}.${process.pid}.tmp`;
-  writeFileSync(tmp, `${JSON.stringify(value, null, 2)}\n`);
+  // The mode rides on the temp file, and `rename` carries that inode over the
+  // destination — so an existing file created at default umask is tightened too.
+  writeFileSync(tmp, `${JSON.stringify(value, null, 2)}\n`, { mode: STATE_MODE });
   renameSync(tmp, path);
   lastGood.set(path, value);
   notifiedCorrupt.delete(path);

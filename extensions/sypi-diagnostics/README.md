@@ -28,36 +28,61 @@ that has not been taken; adding the line is the whole of shipping it.
 
 Errors, counts, and the machine's shape:
 
-| field               | value                                                                 |
-| ------------------- | --------------------------------------------------------------------- |
-| `spec` / `release`  | the spec set and release this build implements                        |
-| `platform` / `arch` | one of a fixed enum, or `<other>`                                     |
-| `node`              | major version, an integer                                             |
-| `commands`          | slash-command name → count, for commands registered by shipped code   |
-| `toolErrors`        | tool name → count, for tools this build registered                    |
-| `providerStatus`    | HTTP status → count, for provider responses at 400 and above          |
-| `errors`            | error class name, capture-site code, shipped-code stack frames, count |
+| field               | value                                                                    |
+| ------------------- | ------------------------------------------------------------------------ |
+| `spec` / `release`  | the spec set and release this build implements                           |
+| `platform` / `arch` | one of a fixed enum, or `<other>`                                        |
+| `node`              | major version, an integer                                                |
+| `install`           | a random UUID, minted on first grant                                     |
+| `commands`          | slash-command name → count, for commands registered by shipped code      |
+| `toolCalls`         | tool name → count, every completed invocation                            |
+| `toolErrors`        | tool name → count, the subset that failed                                |
+| `providerStatus`    | `provider:status` → count, for provider responses at 400 and above       |
+| `errors`            | class name, capture-site code, shipped-code frames, count, and sometimes |
+|                     | the message — see below for exactly when                                 |
 
 ## What cannot leave
 
-There is no free text in a report. Not a redacted message — no message.
+- **An error message leaves only through two gates, and only ours.** The first
+  is provenance: the error's own first stack frame — which is where the runtime
+  records the `new` that built it — must resolve to shipped code. A dependency's
+  error, a thrown non-`Error`, and an error whose stack touches nothing shipped
+  all fail it. The second is shape: the message must read as plain prose. Every
+  word is letters, or digits, or punctuation alone — **never letters and digits
+  mixed**, which is what a key, a hash, an id, a version and a filename all are
+  and what no word of English is. There must be at least two words, no word may
+  run past 24 characters, and the whole must fit in 120. A space is the only
+  separator, so a message carrying a newline is embedded content rather than a
+  sentence and does not leave.
 
-- **Error messages are never sent.** An error contributes its class name, the
-  constant naming its capture site, and its frames. The message is not read, not
-  hashed, not truncated: it never reaches a builder.
+  The shape gate is not belt-and-braces. Our own messages interpolate absolute
+  paths, credentials, and whole lines out of the user's files — one real
+  message reports an invalid patch line by quoting that line back. Provenance
+  alone would therefore ship exactly what the line above promises never to
+  ship. What survives both gates is the fully authored message, such as
+  `apply_patch contains no file sections`. Everything else contributes its
+  class name and nothing more.
+
 - **Paths collapse to shipped code or to `<external>`.** A frame is emitted only
   from a `sypi-*` directory segment onward, so no directory above it — a home
   directory, a repository name, a customer's project — can be part of it. The
   marker is narrower than the tree it matches on purpose: `core/` and
   `extensions/` are names a user's own repository is likely to have too.
-- **Command arguments are never parsed.** Only the name after the leading `/`,
-  and only when the file that registered it is shipped code — a user's own
-  prompt template or skill counts as `<other>`, name included.
-- **No identifier of any kind.** No install id, no machine id, no session id, no
-  user id, no client timestamp. Two reports from one machine are not linkable by
-  anything this client sends.
+- **Command and tool names are origin-checked, never taken as given.** A command
+  contributes only the name after the leading `/`, arguments unparsed. A tool
+  contributes its name only when the file that registered it is shipped code or
+  the host's own built-in marker. A user's prompt template, and a third-party
+  extension's tool, count as `<other>` — name included. Being registered right
+  now is not the question, because a third party's tool is registered too.
+- **One identifier, random and only random.** `install` is a UUID minted on
+  first grant from the platform's random source: nothing about the machine, the
+  account, or anything else on disk contributes to it. It makes this install's
+  reports group together over time, and links to nothing else, ever. It is
+  admitted in UUID shape only, so a hand-edited state file sends no id rather
+  than sending whatever was written there.
 - **Nothing is retained locally.** Counters live in memory for the session. The
-  state file holds consent and the rate-limit budget, never report content.
+  state file holds consent, the install id and the rate-limit budget, never
+  report content, and is written owner-only.
 
 The allowlist is admission, not removal: every field is constructed from a
 permitted shape — an enum member, an integer, an identifier matching a fixed
@@ -70,14 +95,16 @@ repository name.
 
 ## Consent
 
-Asked **once**, ever. `askedAt` in `diagnostics.json` is the only gate — not a
-profile, not a version, not a session — so an update, a new profile, or a
-reinstall over the same state never re-asks.
+Asked **once**, ever, and only by us. `askedAt` in `diagnostics.json` is the
+only gate — not a profile, not a version, not a session — so an update, a new
+profile, or a reinstall over the same state never re-asks.
 
-The host's own first-run analytics answer counts as an answer: if
-`enableAnalytics` is already set in `settings.json`, it is imported as the
-decision and nothing is asked. (That setting is inert in this build — it is
-stored and read by nothing else — but a user who answered it has answered.)
+**No other setting is read as an answer.** Answering some other vendor's
+question about that vendor's analytics tells us nothing, so it grants us
+nothing: with no answer to our own prompt, nothing is transmitted. A state file
+written by an older build that did import such an answer fails schema
+validation and reads back as unanswered, which asks again rather than migrating
+a consent nobody gave us.
 
 A dismissal is a decline, and the line shown before the prompt says so, so `esc`
 is an answer rather than a cancel with a hidden side effect. Without a UI the
@@ -111,3 +138,25 @@ qualifies, and nothing at all on the user's machine.
 
 Every hook body runs inside a wrapper that turns a fault here into a counted
 error rather than a thrown one, so this domain can never break a turn.
+
+## Observing a crash without catching it
+
+Crashes are captured through `uncaughtExceptionMonitor`, the one process event
+that cannot alter what happens next: it runs before any `uncaughtException`
+listener and before the runtime's default action, and installing it suppresses
+neither. Unhandled rejections arrive the same way — with no `unhandledRejection`
+listener anywhere in the product, the runtime raises them as uncaught
+exceptions. **A crash still crashes**; this domain only watches it go past, and
+the capture runs through the same allowlist as everything else, under its own
+site code.
+
+The listener is installed only when the domain activates and removed on
+`session_shutdown`.
+
+**Known gap: a captured crash is usually never sent.** Counters live in memory
+and the design refuses a disk spool, so a fault that ends the process takes the
+report with it — the host's own handler calls `process.exit(1)` immediately
+after ours records. What survives is a crash the process outlives long enough
+to reach a flush. Closing this means persisting the bounded error queue across
+restarts, which trades away the "nothing retained locally" guarantee above and
+is a decision to take deliberately, not a detail to slip in.

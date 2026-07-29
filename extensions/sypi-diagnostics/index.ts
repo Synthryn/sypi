@@ -22,15 +22,17 @@ import {
   type DiagnosticsBoardAction,
 } from "./board.ts";
 import { SessionCounts } from "./collect.ts";
-import { readDiagnosticsState, resolveIngest, type Consent } from "./config.ts";
+import { ensureInstallId, readDiagnosticsState, resolveIngest, type Consent } from "./config.ts";
 import { resolveConsent, setConsent } from "./consent.ts";
 import { budgetOf, refill } from "./limiter.ts";
 import {
   admitCommandName,
+  admitProvider,
   admitStatus,
   admitToolName,
   buildPayload,
   commandFromInput,
+  providerKey,
 } from "./payload.ts";
 import { platformFetcher, sendReport, type Fetcher, type SendOutcome } from "./sender.ts";
 
@@ -42,15 +44,31 @@ export interface DiagnosticsOptions {
 
 const HTTP_ERROR_FLOOR = 400;
 
-function sourcePathOf(pi: ExtensionAPI, name: string): string | undefined {
+function commandSourcePath(pi: ExtensionAPI, name: string): string | undefined {
   const found = pi.getCommands().find((command) => command.name === name);
   // The host may not populate origin metadata; an unknown origin is not admitted.
   const info: { path?: string } | undefined = found?.sourceInfo;
   return info?.path;
 }
 
-function toolNames(pi: ExtensionAPI): ReadonlySet<string> {
-  return new Set(pi.getAllTools().map((tool) => tool.name));
+function toolSourcePath(pi: ExtensionAPI, name: string): string | undefined {
+  const found = pi.getAllTools().find((tool) => tool.name === name);
+  const info: { path?: string } | undefined = found?.sourceInfo;
+  return info?.path;
+}
+
+/**
+ * Provider ids the shipped model registry knows. Loaded rather than written
+ * down because one built-in id collides with a name this project may not put
+ * on a shipped surface; a failed load admits no provider at all.
+ */
+async function knownProviders(): Promise<ReadonlySet<string>> {
+  try {
+    const { getBuiltinProviders } = await import("@synthryn/sypi-ai/providers/all");
+    return new Set<string>(getBuiltinProviders());
+  } catch {
+    return new Set<string>();
+  }
 }
 
 /**
@@ -65,6 +83,7 @@ export function registerDiagnostics(pi: ExtensionAPI, options: DiagnosticsOption
   const fetcher = options.fetcher ?? platformFetcher();
   const counts = new SessionCounts();
   let consent: Consent | undefined;
+  let providers: ReadonlySet<string> = new Set<string>();
 
   const run = (code: string, body: () => void): void => {
     try {
@@ -82,14 +101,32 @@ export function registerDiagnostics(pi: ExtensionAPI, options: DiagnosticsOption
         arch: process.arch,
         nodeVersion: process.version,
         release: VERSION,
+        installId: ensureInstallId(),
       }),
       { consent, ingest, now: now(), fetcher },
     );
   };
 
+  /**
+   * Crashes, observed without being caught. `uncaughtExceptionMonitor` is the
+   * one process event that cannot alter what happens next: it runs before any
+   * `uncaughtException` listener and before the runtime's default action, and
+   * installing it suppresses neither. An unhandled rejection arrives here too,
+   * because with no `unhandledRejection` listener anywhere the runtime raises
+   * it as an uncaught exception. A crash still crashes.
+   */
+  const onUncaught = (error: unknown): void => {
+    run("process.uncaught", () => {
+      if (consent !== "granted") return;
+      counts.error(error, "process.uncaught");
+    });
+  };
+  process.on("uncaughtExceptionMonitor", onUncaught);
+
   pi.on("session_start", async (_event, ctx) => {
     counts.clear();
     try {
+      providers = await knownProviders();
       consent = await resolveConsent(ctx, now());
     } catch {
       consent = undefined; // an unanswerable ask sends nothing and stays owed
@@ -101,22 +138,25 @@ export function registerDiagnostics(pi: ExtensionAPI, options: DiagnosticsOption
       if (consent !== "granted") return;
       const name = commandFromInput(event.text);
       if (name === undefined) return;
-      counts.command(admitCommandName(name, sourcePathOf(pi, name)));
+      counts.command(admitCommandName(name, commandSourcePath(pi, name)));
     });
   });
 
   pi.on("tool_execution_end", (event) => {
     run("hook.tool", () => {
-      if (consent !== "granted" || !event.isError) return;
-      counts.toolError(admitToolName(event.toolName, toolNames(pi)));
+      if (consent !== "granted") return;
+      const name = admitToolName(event.toolName, toolSourcePath(pi, event.toolName));
+      counts.toolCall(name);
+      if (event.isError) counts.toolError(name);
     });
   });
 
-  pi.on("after_provider_response", (event) => {
+  pi.on("after_provider_response", (event, ctx) => {
     run("hook.provider", () => {
       if (consent !== "granted" || event.status < HTTP_ERROR_FLOOR) return;
       const status = admitStatus(event.status);
-      if (status !== undefined) counts.providerFailure(status);
+      if (status === undefined) return;
+      counts.providerFailure(providerKey(admitProvider(ctx.model?.provider, providers), status));
     });
   });
 
@@ -126,6 +166,7 @@ export function registerDiagnostics(pi: ExtensionAPI, options: DiagnosticsOption
 
   pi.on("session_shutdown", () => {
     void flush();
+    process.off("uncaughtExceptionMonitor", onUncaught);
   });
 
   const apply = (next: Consent, ctx: ExtensionContext): void => {
