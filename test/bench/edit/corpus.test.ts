@@ -10,7 +10,7 @@ import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { EDIT_KINDS } from "../../../extensions/sypi-edit/schema.ts";
 import type { BenchSession, EditCandidate, OpenSession, SessionOpener } from "./candidates.ts";
-import { kindsFromArgs, modelCandidate, recordedCandidate } from "./candidates.ts";
+import { kindsFromArgs, modelCandidate, recordedCandidate, sessionRecorder } from "./candidates.ts";
 import { type CapClock, type CaseCaps, guardCase } from "./caps.ts";
 import {
   assertCorpusUnchanged,
@@ -24,6 +24,7 @@ import {
   treeChanges,
   validateCase,
 } from "./corpus.ts";
+import { MAX_RECORDED_FAILURES, precedingText, serializeArgs } from "./failures.ts";
 import { argsFromEnv, candidatesFor, render, runBench, runCase } from "./run.ts";
 import {
   aggregate,
@@ -207,6 +208,7 @@ function syntheticScore(fields: {
     kindsUsed: [],
     wrongKind: fields.wrongKind,
     failedCalls: 0,
+    failures: [],
     durationMs: 0,
     exhausted: undefined,
     notes: [],
@@ -444,6 +446,187 @@ describe("edit bench per-case caps", () => {
       // The exhausted count is a column, so the row has to stay as wide as the header.
       const [header, , row] = table.split("\n");
       expect(row?.split("|")).toHaveLength(header?.split("|").length ?? 0);
+    } finally {
+      rmSync(workdir, { recursive: true, force: true });
+    }
+  });
+});
+
+/**
+ * The events one rejected tool call really produces, in the order the agent loop
+ * emits them: the assistant message ends first, then the call starts carrying
+ * the arguments as the model sent them, then it ends carrying the rejection.
+ * The shapes are read off `packages/agent/src/agent-loop.ts`; nothing here is a
+ * model, and the recorder under them is the same one the live opener subscribes
+ * to.
+ *
+ * The arguments are the failure the first live run could not see: `edits` sent
+ * as a JSON string rather than an array, which is rejected before the tool runs
+ * and leaves no kind to read - the run's empty `kindsUsed` beside a zero
+ * `wrongKind`.
+ */
+const MALFORMED_ARGS = { edits: '[{"kind":"anchor","path":"src/timeout.ts"}]' };
+const REJECTION = "Expected array, received string (/edits)";
+
+function rejectingSession(record: (call: CandidateCall) => void): OpenSession {
+  const emit = sessionRecorder(record);
+  return {
+    session: {
+      async prompt() {
+        emit({
+          type: "message_end",
+          message: {
+            role: "assistant",
+            content: [
+              {
+                type: "thinking",
+                thinking: "The timeout constant is wrong.\nI will anchor on it.",
+              },
+              { type: "text", text: "Updating the timeout constant." },
+              { type: "toolCall", id: "call-1", name: "edit", arguments: MALFORMED_ARGS },
+              // After the call, so not context for it: a capture that ignores
+              // the call id and takes the whole message picks this up.
+              { type: "text", text: "AFTER THE CALL" },
+            ],
+          },
+        });
+        emit({
+          type: "tool_execution_start",
+          toolCallId: "call-1",
+          toolName: "edit",
+          args: MALFORMED_ARGS,
+        });
+        emit({
+          type: "tool_execution_end",
+          toolCallId: "call-1",
+          toolName: "edit",
+          result: { content: [{ type: "text", text: REJECTION }] },
+          isError: true,
+        });
+      },
+      async waitForIdle() {},
+      async abort() {},
+    },
+    dispose: async () => {},
+  };
+}
+
+describe("edit bench failure capture", () => {
+  it("records a rejected call's arguments, its error, and the stream before it", async () => {
+    const open: SessionOpener = async (_options, _workdir, record) => rejectingSession(record);
+    const candidate = modelCandidate(
+      { name: "rejecting", model: "fake/model", shape: "unified", caps: TEST_CAPS },
+      open,
+      idleClock,
+    );
+
+    const run = await candidate.run(CAP_CASE, "/nonexistent-workdir");
+    const call = run.calls[0];
+    expect(call?.ok).toBe(false);
+
+    // Everything the first live run recorded about this call, and everything it
+    // could not: the shape below is exactly why `kinds` is empty.
+    expect(call?.kinds).toEqual([]);
+    const failure = call?.failure;
+    expect(failure?.args).toContain('"edits":"[{');
+    expect(failure?.error).toBe(REJECTION);
+    expect(failure?.context).toContain("Updating the timeout constant.");
+    expect(failure?.context).toContain("I will anchor on it.");
+    expect(failure?.context).not.toContain("AFTER THE CALL");
+  });
+
+  it("leaves a call that succeeded with no failure record", () => {
+    const calls: CandidateCall[] = [];
+    const emit = sessionRecorder((call) => calls.push(call));
+    emit({
+      type: "tool_execution_start",
+      toolCallId: "ok-1",
+      toolName: "read",
+      args: { path: "a" },
+    });
+    emit({
+      type: "tool_execution_end",
+      toolCallId: "ok-1",
+      toolName: "read",
+      result: {},
+      isError: false,
+    });
+    expect(calls[0]).toEqual({ tool: "read", kinds: [], ok: true });
+  });
+
+  it("gives each call in one message only the text before it", () => {
+    const message = {
+      role: "assistant",
+      content: [
+        { type: "text", text: "first, the header" },
+        { type: "toolCall", id: "call-1", name: "edit" },
+        { type: "text", text: "then, the body" },
+        { type: "toolCall", id: "call-2", name: "edit" },
+      ],
+    };
+    expect(precedingText(message, "call-1")).toBe("first, the header");
+    const second = precedingText(message, "call-2");
+    expect(second).toContain("then, the body");
+    expect(second).toContain("first, the header");
+  });
+
+  it("bounds the context to a few lines and says how much it cut", () => {
+    const message = {
+      role: "assistant",
+      content: [
+        {
+          type: "thinking",
+          thinking: Array.from({ length: 60 }, (_, i) => `line ${i}`).join("\n"),
+        },
+      ],
+    };
+    const context = precedingText(message, "absent");
+    expect(context.split("\n")).toHaveLength(12);
+    expect(context).toContain("line 59");
+    expect(context).not.toContain("line 47");
+  });
+
+  it("bounds oversized arguments and says how many characters it dropped", () => {
+    const clipped = serializeArgs({ edits: "x".repeat(4000) });
+    expect(clipped.length).toBeLessThan(2000);
+    expect(clipped).toMatch(/\.\.\. \+\d+ chars$/);
+  });
+
+  it("keeps the first failures in the score and the total count beside them", () => {
+    const failing = Array.from({ length: MAX_RECORDED_FAILURES + 5 }, (_, index) => ({
+      tool: "edit",
+      kinds: [],
+      ok: false,
+      failure: { args: `{"n":${index}}`, error: `rejected ${index}`, context: "" },
+    })) satisfies CandidateCall[];
+
+    const workdir = mkdtempSync(join(tmpdir(), "sypi-edit-failures-"));
+    try {
+      materialize(CAP_CASE, workdir);
+      const score = scoreCase(CAP_CASE, { calls: failing, notes: [], durationMs: 1 }, workdir);
+      expect(score.failedCalls).toBe(MAX_RECORDED_FAILURES + 5);
+      expect(score.failures).toHaveLength(MAX_RECORDED_FAILURES);
+      expect(score.failures[0]?.error).toBe("rejected 0");
+
+      const report = {
+        results: [
+          { candidate: "rejecting", describes: "", scores: [score], metrics: aggregate([score]) },
+        ],
+        skipped: [],
+        live: true,
+        caps: TEST_CAPS,
+      };
+      expect(render(report, false)).toContain("rejected calls");
+      expect(render(report, false)).toContain(
+        `${MAX_RECORDED_FAILURES + 5}/15 rejected - rejected 0`,
+      );
+
+      // The recorded artifact is this dump; detail that never reaches it is not
+      // recorded at all, whatever the table says.
+      const written = JSON.parse(render(report, true)) as {
+        results: { scores: { failures: { error: string }[] }[] }[];
+      };
+      expect(written.results[0]?.scores[0]?.failures[0]?.error).toBe("rejected 0");
     } finally {
       rmSync(workdir, { recursive: true, force: true });
     }

@@ -97,10 +97,48 @@ than starving the cases behind it. The defaults leave a working session well
 over twice the calls the worst candidate of the first live run needed; a run
 prints the caps it was made under, since calls per case only reads against them.
 
+## Why a call failed
+
+A failed-call count cannot be read. The first live run recorded sixty of them
+across nine cases and could not say whether the model sent malformed arguments,
+tripped schema validation, or simply could not do the task — its worst case
+spent twenty calls, seventeen failed, and left `notes` empty and `kindsUsed`
+empty. That empty `kindsUsed` is the symptom, not a clean bill: no call ever
+parsed far enough for a kind to be read off it, so the `wrongKind: 0` beside it
+measured nothing.
+
+So every failed call now carries three things, bounded:
+
+| field     | what it is                                                   | bound                      |
+| --------- | ------------------------------------------------------------ | -------------------------- |
+| `args`    | the arguments **as the model sent them**, before validation  | 1500 characters, head      |
+| `error`   | the rejection verbatim, as the model was shown it            | 800 characters, head       |
+| `context` | the assistant text and reasoning immediately before the call | 12 lines / 800 chars, tail |
+
+A bound that cuts says in the text how much it took. `args` and `error` keep
+their front — an envelope's shape and a message's point are both at the front —
+and `context` keeps its end, since the lines nearest the call are the ones that
+explain it. The context comes from the assistant message the call came from, cut
+at the call itself: blocks after it belong to a sibling call in the same message.
+
+A case keeps its first ten failures in full; `failedCalls` still counts every
+one, so nothing about _how many_ is lost. A looping model repeats one failure,
+which is why the tail is the part dropped rather than the head.
+
+The table prints one line per case. The full record is in the JSON report only
+(`EDIT_BENCH_JSON=1`), which is what an owner-authorized run saves under
+`results/`. **`results/` is tracked, not gitignored** — anything saved there is
+committed deliberately, and a raw dump contains corpus file contents and
+model-authored text. Curate it before committing it.
+
+An unbounded transcript would be a different feature with different storage and
+disclosure questions attached, and is not what this is.
+
 ## What it measures
 
 Per case: match tier, indent distance, lines and characters changed, tool calls
-spent (round-trips), edits sent, kinds used, failed calls, and wall time.
+spent (round-trips), edits sent, kinds used, failed calls with their detail, and
+wall time.
 
 Aggregated per candidate: success rate, exact rate, **wrong-kind rate**, mean
 calls per case, mean edits per case, mean indent distance, failed-call rate.

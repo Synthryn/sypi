@@ -23,6 +23,7 @@ import { AST_PARSER_BINARY } from "../../../extensions/sypi-edit/ast-scope.ts";
 import { EDIT_PARAMETERS, type Edit, type EditKind } from "../../../extensions/sypi-edit/schema.ts";
 import { type CapClock, type CaseCaps, guardCase, realClock } from "./caps.ts";
 import type { EditCase } from "./corpus.ts";
+import { errorText, isRecord, precedingText, serializeArgs } from "./failures.ts";
 import type { CandidateCall, CandidateRun } from "./score.ts";
 
 const exec = promisify(execFile);
@@ -107,7 +108,17 @@ export function recordedCandidate(): EditCandidate {
         tool: "edit",
         kinds: kindsOf(editCase.solution),
         ok: result.ok,
-        ...(result.ok ? {} : { error: result.message }),
+        // No model, so no stream preceded the call; the recorded solution is
+        // what a failure here needs explaining, and that is the arguments.
+        ...(result.ok
+          ? {}
+          : {
+              failure: {
+                args: serializeArgs({ edits: editCase.solution }),
+                error: result.message,
+                context: "",
+              },
+            }),
       };
       return {
         calls: [call],
@@ -252,6 +263,74 @@ export function modelCandidate(
   };
 }
 
+interface PendingCall {
+  kinds: EditKind[];
+  args: string;
+  context: string;
+}
+
+/**
+ * Session events in, recorded calls out.
+ *
+ * Split out of `openSession` so the capture can be driven by hand-built events
+ * with no model and no runtime import. The shapes it reads are the agent loop's
+ * own: `tool_execution_start` carries the arguments as the model sent them -
+ * emitted before validation, so a call that never reached a tool is still
+ * visible as it was formed - and `tool_execution_end` carries the rejection as
+ * its result. The assistant message the call came from has always ended by then,
+ * which is what makes the preceding text readable off it.
+ *
+ * `unknown` rather than the session's event union: this is a supertype, so it
+ * still satisfies `subscribe`, and it keeps the seam driveable without pulling
+ * the runtime's types into the gate.
+ */
+export function sessionRecorder(record: (call: CandidateCall) => void): (event: unknown) => void {
+  const pending = new Map<string, PendingCall>();
+  let assistant: unknown;
+
+  return (event: unknown): void => {
+    if (!isRecord(event)) return;
+    const type = event["type"];
+    if (type === "message_end") {
+      const message = event["message"];
+      if (isRecord(message) && message["role"] === "assistant") assistant = message;
+      return;
+    }
+
+    const id = event["toolCallId"];
+    if (typeof id !== "string") return;
+    if (type === "tool_execution_start") {
+      const args = event["args"];
+      pending.set(id, {
+        kinds: kindsFromArgs(args),
+        args: serializeArgs(args),
+        context: precedingText(assistant, id),
+      });
+      return;
+    }
+    if (type !== "tool_execution_end") return;
+
+    const started = pending.get(id);
+    pending.delete(id);
+    const failed = event["isError"] === true;
+    const tool = event["toolName"];
+    record({
+      tool: typeof tool === "string" ? tool : "unknown",
+      kinds: started?.kinds ?? [],
+      ok: !failed,
+      ...(failed
+        ? {
+            failure: {
+              args: started?.args ?? "",
+              error: errorText(event["result"]),
+              context: started?.context ?? "",
+            },
+          }
+        : {}),
+    });
+  };
+}
+
 /**
  * The host session, imported lazily so the deterministic candidate - and the
  * gate test that drives it - never load the model runtime at all.
@@ -284,20 +363,7 @@ const openSession: SessionOpener = async (options, workdir, record) => {
   // The session's own tool events are the record: they fire for a built-in tool
   // and a custom one alike, so the two shapes are counted the same way. Each one
   // also counts against the call cap, which is why they go through `record`.
-  const pending = new Map<string, EditKind[]>();
-  const unsubscribe = result.session.subscribe((event) => {
-    if (event.type === "tool_execution_start") {
-      pending.set(event.toolCallId, kindsFromArgs(event.args));
-      return;
-    }
-    if (event.type !== "tool_execution_end") return;
-    record({
-      tool: event.toolName,
-      kinds: pending.get(event.toolCallId) ?? [],
-      ok: !event.isError,
-    });
-    pending.delete(event.toolCallId);
-  });
+  const unsubscribe = result.session.subscribe(sessionRecorder(record));
 
   return {
     session: result.session,

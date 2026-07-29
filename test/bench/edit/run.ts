@@ -194,6 +194,21 @@ export function render(report: BenchReport, json: boolean): string {
   );
   if (failures.length > 0) lines.push("", "failed:", ...failures);
 
+  // One line per case here and the whole record in the JSON: a rejected call
+  // carries its arguments and the stream before it, which no table can hold.
+  const rejected = report.results.flatMap((result) =>
+    result.scores.flatMap((score) =>
+      score.failures.length === 0
+        ? []
+        : [
+            `  ${result.candidate}/${score.id}: ${score.failedCalls}/${score.calls} rejected - ${firstLine(score.failures[0]?.error ?? "")}`,
+          ],
+    ),
+  );
+  if (rejected.length > 0) {
+    lines.push("", "rejected calls (full detail with EDIT_BENCH_JSON=1):", ...rejected);
+  }
+
   // A capped case is a result, not a gap - it says the candidate could not
   // finish inside a budget a working one has twice over, and names which budget.
   const exhausted = report.results.flatMap((result) =>
@@ -228,6 +243,10 @@ export function render(report: BenchReport, json: boolean): string {
     );
   }
   return lines.join("\n");
+}
+
+function firstLine(text: string): string {
+  return text.split("\n")[0] ?? "";
 }
 
 function failureLine(score: CaseScore): string {

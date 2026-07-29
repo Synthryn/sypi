@@ -17,6 +17,7 @@ import { join } from "node:path";
 import type { EditKind } from "../../../extensions/sypi-edit/schema.ts";
 import type { Exhaustion } from "./caps.ts";
 import { type EditCase, listFiles } from "./corpus.ts";
+import { type CallFailure, MAX_RECORDED_FAILURES } from "./failures.ts";
 
 export type MatchTier = "exact" | "whitespace" | "mismatch";
 
@@ -38,7 +39,8 @@ export interface CandidateCall {
   /** The `kind` of every edit in the call; empty for a call that is not an edit. */
   kinds: EditKind[];
   ok: boolean;
-  error?: string;
+  /** Present exactly when `ok` is false: what was sent, what rejected it, and why. */
+  failure?: CallFailure;
 }
 
 export interface CandidateRun {
@@ -68,6 +70,8 @@ export interface CaseScore {
   /** A kind outside the case's `expectedKinds` was used at least once. */
   wrongKind: boolean;
   failedCalls: number;
+  /** The first `MAX_RECORDED_FAILURES` of them in full; `failedCalls` is the total. */
+  failures: CallFailure[];
   durationMs: number;
   /** Which cap stopped this case, if one did. A capped case is scored, not lost. */
   exhausted: Exhaustion | undefined;
@@ -342,6 +346,9 @@ export function scoreCase(editCase: EditCase, run: CandidateRun, workdir: string
     kindsUsed,
     wrongKind: kindsUsed.some((kind) => !allowed.has(kind)),
     failedCalls: run.calls.filter((call) => !call.ok).length,
+    failures: run.calls
+      .flatMap((call) => (call.failure === undefined ? [] : [call.failure]))
+      .slice(0, MAX_RECORDED_FAILURES),
     durationMs: run.durationMs,
     exhausted: run.exhausted,
     notes: run.notes,
