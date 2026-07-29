@@ -21,6 +21,7 @@ import { type ApplyDeps, applyEdits } from "../../../extensions/sypi-edit/apply.
 import type { AstRunner } from "../../../extensions/sypi-edit/ast-resolve.ts";
 import { AST_PARSER_BINARY } from "../../../extensions/sypi-edit/ast-scope.ts";
 import { EDIT_PARAMETERS, type Edit, type EditKind } from "../../../extensions/sypi-edit/schema.ts";
+import { type CapClock, type CaseCaps, guardCase, realClock } from "./caps.ts";
 import type { EditCase } from "./corpus.ts";
 import type { CandidateCall, CandidateRun } from "./score.ts";
 
@@ -135,6 +136,8 @@ export interface ModelCandidateOptions {
   model: string;
   /** `unified` drives the one edit tool; `builtin` drives the host's own edit and write. */
   shape: "unified" | "builtin";
+  /** What one case may spend before it is stopped and reported as exhausted. */
+  caps: CaseCaps;
 }
 
 export function kindsFromArgs(args: unknown): EditKind[] {
@@ -149,11 +152,55 @@ export function kindsFromArgs(args: unknown): EditKind[] {
 }
 
 /**
+ * The session a model candidate drives, reduced to what the bench asks of it.
+ * `abort` is what a cap reaches for: it ends the turn in progress so a looping
+ * model stops without the whole matrix being killed from outside.
+ */
+export interface BenchSession {
+  prompt: (text: string) => Promise<void>;
+  waitForIdle: () => Promise<void>;
+  abort: () => Promise<void>;
+}
+
+export interface OpenSession {
+  session: BenchSession;
+  dispose: () => Promise<void>;
+}
+
+/**
+ * How a candidate gets a session. The default opens a real one; a test passes a
+ * fake, which is what lets the caps be asserted with no model and no credits.
+ * `record` is called for each tool call the session makes.
+ */
+export type SessionOpener = (
+  options: ModelCandidateOptions,
+  workdir: string,
+  record: (call: CandidateCall) => void,
+) => Promise<OpenSession>;
+
+async function drive(session: BenchSession, prompt: string): Promise<void> {
+  await session.prompt(prompt);
+  await session.waitForIdle();
+}
+
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+/**
  * A live model driving the tools. Kept in one place and deliberately small: it
  * spends real credits, so it is never the default, and its numbers are the only
  * ones that say anything about kind selection.
+ *
+ * Every case runs under both caps. The call cap stops the session and waits for
+ * it to unwind; the wall-time cap resolves the case regardless, so a session
+ * that will not unwind costs its own budget and nothing beyond it.
  */
-export function modelCandidate(options: ModelCandidateOptions): EditCandidate {
+export function modelCandidate(
+  options: ModelCandidateOptions,
+  open: SessionOpener = openSession,
+  clock: CapClock = realClock,
+): EditCandidate {
   return {
     name: options.name,
     describes: `${options.model} driving the ${options.shape} tools`,
@@ -165,30 +212,51 @@ export function modelCandidate(options: ModelCandidateOptions): EditCandidate {
     },
     async run(editCase, workdir) {
       const started = performance.now();
-      const { session, calls, dispose } = await openSession(options, workdir);
+      const calls: CandidateCall[] = [];
+      const notes: string[] = [];
+      // The guard exists only once the session does, because stopping is a
+      // method on it; no tool call can land before `prompt`, which is later still.
+      let guard: ReturnType<typeof guardCase> | undefined;
+      const opened = await open(options, workdir, (call) => {
+        calls.push(call);
+        guard?.recordCall();
+      });
+      guard = guardCase(
+        options.caps,
+        () => {
+          void opened.session.abort();
+        },
+        clock,
+      );
+
       try {
-        await session.prompt(editCase.prompt);
-        await session.waitForIdle();
+        await Promise.race([
+          drive(opened.session, editCase.prompt).catch((error: unknown) => {
+            notes.push(`session ended: ${messageOf(error)}`);
+          }),
+          guard.deadline,
+        ]);
       } finally {
-        await dispose();
+        guard.release();
+        await opened.dispose();
       }
-      return { calls, notes: [], durationMs: Math.round(performance.now() - started) };
+
+      const exhausted = guard.reason();
+      return {
+        calls,
+        notes,
+        durationMs: Math.round(performance.now() - started),
+        ...(exhausted === undefined ? {} : { exhausted }),
+      };
     },
   };
-}
-
-interface OpenSession {
-  session: { prompt: (text: string) => Promise<void>; waitForIdle: () => Promise<void> };
-  /** Filled by the session's own tool events, so both tool shapes record alike. */
-  calls: CandidateCall[];
-  dispose: () => Promise<void>;
 }
 
 /**
  * The host session, imported lazily so the deterministic candidate - and the
  * gate test that drives it - never load the model runtime at all.
  */
-async function openSession(options: ModelCandidateOptions, workdir: string): Promise<OpenSession> {
+const openSession: SessionOpener = async (options, workdir, record) => {
   const { createAgentSession, ModelRegistry, ModelRuntime, SessionManager } =
     await import("@synthryn/sypi-coding-agent");
   const separator = options.model.indexOf("/");
@@ -214,8 +282,8 @@ async function openSession(options: ModelCandidateOptions, workdir: string): Pro
   });
 
   // The session's own tool events are the record: they fire for a built-in tool
-  // and a custom one alike, so the two shapes are counted the same way.
-  const calls: CandidateCall[] = [];
+  // and a custom one alike, so the two shapes are counted the same way. Each one
+  // also counts against the call cap, which is why they go through `record`.
   const pending = new Map<string, EditKind[]>();
   const unsubscribe = result.session.subscribe((event) => {
     if (event.type === "tool_execution_start") {
@@ -223,7 +291,7 @@ async function openSession(options: ModelCandidateOptions, workdir: string): Pro
       return;
     }
     if (event.type !== "tool_execution_end") return;
-    calls.push({
+    record({
       tool: event.toolName,
       kinds: pending.get(event.toolCallId) ?? [],
       ok: !event.isError,
@@ -233,13 +301,12 @@ async function openSession(options: ModelCandidateOptions, workdir: string): Pro
 
   return {
     session: result.session,
-    calls,
     dispose: async () => {
       unsubscribe();
       await result.session.dispose();
     },
   };
-}
+};
 
 function benchEditTool(workdir: string) {
   return {

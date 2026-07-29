@@ -13,6 +13,7 @@ EDIT_BENCH_LIVE=1 npm run bench:edit  # adds the model candidates — REAL API C
 EDIT_BENCH_MODEL=<provider/model-id> npm run bench:edit
 EDIT_BENCH_JSON=1 npm run bench:edit   # machine-readable instead of the table
 EDIT_BENCH_ONLY=<case-id> npm run bench:edit
+EDIT_BENCH_MAX_CALLS=40 EDIT_BENCH_CASE_MS=120000 npm run bench:edit  # the per-case caps
 ```
 
 Options are env vars, not flags: the bench runs through vitest, which owns argv.
@@ -70,6 +71,31 @@ text instead and the tier is reported rather than folded away:
 Indentation is not forgiven silently: a `whitespace` pass still carries the mean
 indent distance of the lines that moved, so a candidate that gets the text right
 and the layout wrong is visible in the table.
+
+## What a case is allowed to spend, and to touch
+
+A candidate gets a throwaway copy of `input/` and nothing else. The corpus is
+read-only to a run, and that is asserted rather than assumed: the tree is
+fingerprinted by content hash before the matrix starts and re-checked after
+every case, so a candidate that writes into the fixtures fails the run by name
+instead of silently rewriting the ground truth the remaining cases are scored
+against. The first live run had no such check and left scratch files inside a
+case's `input/`, which then rode into a commit.
+
+Both model candidates run each case under two caps, because a looping model has
+no natural end and a case killed from outside reports nothing at all:
+
+| cap                    | default | what it bounds                      |
+| ---------------------- | ------- | ----------------------------------- |
+| `EDIT_BENCH_MAX_CALLS` | 40      | tool calls one case may spend       |
+| `EDIT_BENCH_CASE_MS`   | 120000  | wall time one case may spend, in ms |
+
+A case that reaches either is stopped and still scored on the tree it left,
+carrying the cap it hit, and the report lists it under `exhausted`. So a
+candidate that cannot finish costs its own budget and produces a result, rather
+than starving the cases behind it. The defaults leave a working session well
+over twice the calls the worst candidate of the first live run needed; a run
+prints the caps it was made under, since calls per case only reads against them.
 
 ## What it measures
 

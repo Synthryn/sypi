@@ -8,6 +8,7 @@
  * solution is validated against the shipped edit schema, so a case that drifts
  * out of the tool's own contract fails the gate rather than the benchmark.
  */
+import { createHash } from "node:crypto";
 import { cpSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -169,6 +170,19 @@ export function validateCase(editCase: EditCase): string[] {
     }
   }
 
+  // An input file with no counterpart in expected/ has to be one the solution
+  // deletes; anything else is a stray the scorer would count against every
+  // candidate. This is the check the live run's residue slipped past: it landed
+  // in the one case whose external parser is absent, so the solution replay that
+  // would have caught it skipped instead.
+  const deleted = new Set(
+    editCase.solution.filter((edit) => edit.kind === "deleteFile").map((edit) => edit.path),
+  );
+  for (const file of editCase.inputFiles) {
+    if (editCase.expectedFiles.includes(file) || deleted.has(file)) continue;
+    issues.push(`input/${file} is in neither expected/ nor the solution's deletions`);
+  }
+
   const sameFiles =
     editCase.inputFiles.length === editCase.expectedFiles.length &&
     editCase.inputFiles.every((file, index) => editCase.expectedFiles[index] === file);
@@ -185,8 +199,71 @@ export function validateCase(editCase: EditCase): string[] {
   return issues;
 }
 
-/** Copy a case's `input/` into a working directory the candidate may write to. */
+/**
+ * Copy a case's `input/` into a working directory the candidate may write to.
+ * The copy is the only tree a run is entitled to change; `fingerprintTree`
+ * below is what proves the corpus itself came through untouched.
+ */
 export function materialize(editCase: EditCase, workdir: string): void {
   mkdirSync(workdir, { recursive: true });
   cpSync(join(editCase.dir, "input"), workdir, { recursive: true });
+}
+
+/**
+ * Every file under `root` as path-to-content-hash. Hashed over bytes rather
+ * than decoded text, so the comparison it feeds means byte-identical and not
+ * merely equal-once-decoded.
+ */
+export function fingerprintTree(root: string): ReadonlyMap<string, string> {
+  const digests = new Map<string, string>();
+  for (const file of listFiles(root)) {
+    digests.set(
+      file,
+      createHash("sha256")
+        .update(readFileSync(join(root, file)))
+        .digest("hex"),
+    );
+  }
+  return digests;
+}
+
+/** What changed between two fingerprints of the same tree, in path order. */
+export function treeChanges(
+  before: ReadonlyMap<string, string>,
+  after: ReadonlyMap<string, string>,
+): string[] {
+  const changes: string[] = [];
+  for (const [file, digest] of before) {
+    if (!after.has(file)) changes.push(`removed ${file}`);
+    else if (after.get(file) !== digest) changes.push(`changed ${file}`);
+  }
+  for (const file of after.keys()) {
+    if (!before.has(file)) changes.push(`added ${file}`);
+  }
+  return changes.toSorted();
+}
+
+/**
+ * A run wrote into the committed corpus. Fatal rather than reported: the
+ * corpus is the ground truth every remaining case is scored against, so a run
+ * that continues past this point is measuring a tree nobody authored.
+ */
+export class CorpusMutatedError extends Error {
+  readonly changes: readonly string[];
+
+  constructor(culprit: string, changes: readonly string[]) {
+    super(`${culprit} wrote into the corpus, which a run may only read: ${changes.join(", ")}`);
+    this.name = "CorpusMutatedError";
+    this.changes = changes;
+  }
+}
+
+/** Throw unless the corpus is byte-identical to the fingerprint taken before a run. */
+export function assertCorpusUnchanged(
+  before: ReadonlyMap<string, string>,
+  culprit: string,
+  root: string = CORPUS_DIR,
+): void {
+  const changes = treeChanges(before, fingerprintTree(root));
+  if (changes.length > 0) throw new CorpusMutatedError(culprit, changes);
 }

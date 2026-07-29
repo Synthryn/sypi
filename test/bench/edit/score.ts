@@ -15,6 +15,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { EditKind } from "../../../extensions/sypi-edit/schema.ts";
+import type { Exhaustion } from "./caps.ts";
 import { type EditCase, listFiles } from "./corpus.ts";
 
 export type MatchTier = "exact" | "whitespace" | "mismatch";
@@ -45,6 +46,8 @@ export interface CandidateRun {
   /** Anything the candidate wants on the record, e.g. a reroute it was told about. */
   notes: string[];
   durationMs: number;
+  /** Set when a per-case cap stopped the candidate before it finished on its own. */
+  exhausted?: Exhaustion;
 }
 
 export interface CaseScore {
@@ -66,6 +69,8 @@ export interface CaseScore {
   wrongKind: boolean;
   failedCalls: number;
   durationMs: number;
+  /** Which cap stopped this case, if one did. A capped case is scored, not lost. */
+  exhausted: Exhaustion | undefined;
   notes: string[];
   diff: string | undefined;
 }
@@ -338,6 +343,7 @@ export function scoreCase(editCase: EditCase, run: CandidateRun, workdir: string
     wrongKind: kindsUsed.some((kind) => !allowed.has(kind)),
     failedCalls: run.calls.filter((call) => !call.ok).length,
     durationMs: run.durationMs,
+    exhausted: run.exhausted,
     notes: run.notes,
     diff: tree.diff,
   };
@@ -355,6 +361,8 @@ export interface Metrics {
   meanEdits: number;
   meanIndentDistance: number;
   failedCallRate: number;
+  /** Cases a per-case cap stopped. A run with none is a run every case finished. */
+  exhausted: number;
   totalMs: number;
 }
 
@@ -382,6 +390,7 @@ export function aggregate(scores: readonly CaseScore[]): Metrics {
       scores.reduce((sum, score) => sum + score.failedCalls, 0),
       scores.reduce((sum, score) => sum + score.calls, 0),
     ),
+    exhausted: scores.filter((score) => score.exhausted !== undefined).length,
     totalMs: Math.round(scores.reduce((sum, score) => sum + score.durationMs, 0)),
   };
 }

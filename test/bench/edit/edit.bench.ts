@@ -8,10 +8,20 @@
  * candidates and real API calls.
  */
 import { expect, test } from "vitest";
-import { argsFromEnv, render, runBench } from "./run.ts";
+import { loadCorpus } from "./corpus.ts";
+import { argsFromEnv, candidatesFor, render, runBench } from "./run.ts";
 
-test("edit benchmark", { timeout: 30 * 60_000 }, async () => {
-  const args = argsFromEnv(process.env);
+const args = argsFromEnv(process.env);
+
+// Every case is bounded, so the matrix has a ceiling and the timeout is derived
+// from it rather than guessed. A guess below the ceiling turns a run the caps
+// would have carried to the end back into an outer kill, which is the failure
+// the caps exist to remove. `EDIT_BENCH_ONLY` only ever narrows the selection,
+// so the whole corpus is the safe estimate.
+const CEILING_MS = loadCorpus().length * candidatesFor(args).length * args.caps.maxMs;
+const TIMEOUT_MS = Math.max(30 * 60_000, CEILING_MS + 60_000);
+
+test("edit benchmark", { timeout: TIMEOUT_MS }, async () => {
   const report = await runBench(args);
   process.stdout.write(`\n${render(report, args.json)}\n`);
 
