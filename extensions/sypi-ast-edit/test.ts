@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { writeProfile } from "../../core/profile.ts";
 import { createHarness, type Harness } from "../../test/harness.ts";
+import { DEFAULT_AST_EDIT_CONFIG, readAstEditConfig } from "./config.ts";
 import {
   buildAstEdit,
   buildSgArgs,
@@ -188,5 +190,17 @@ describe("sypi-ast-edit tool", () => {
     expect(result.isError).toBe(true);
     expect(result.content[0]?.text).toContain("sg exited 2");
     expect(result.content[0]?.text).toContain("invalid pattern");
+  });
+});
+
+describe("sypi-ast-edit config", () => {
+  it("reads astEdit.sgTimeoutMs off the profile and rejects a bad value", () => {
+    createHarness();
+    writeProfile({ name: "personal", astEdit: { sgTimeoutMs: 5_000 } });
+    expect(readAstEditConfig().sgTimeoutMs).toBe(5_000);
+    writeProfile({ name: "personal", astEdit: { sgTimeoutMs: -1 } });
+    expect(readAstEditConfig().sgTimeoutMs).toBe(DEFAULT_AST_EDIT_CONFIG.sgTimeoutMs);
+    writeProfile({ name: "personal" });
+    expect(readAstEditConfig().sgTimeoutMs).toBe(DEFAULT_AST_EDIT_CONFIG.sgTimeoutMs);
   });
 });

@@ -948,6 +948,16 @@
       },
       "description": "per-command visibility and naming"
     },
+    "astEdit": {
+      "type": "object",
+      "properties": {
+        "sgTimeoutMs": {
+          "type": "number",
+          "description": "ceiling in ms on one ast-grep run (default 120000)"
+        }
+      },
+      "description": "structural search and rewrite (sypi-ast-edit)"
+    },
     "view": {
       "type": "object",
       "properties": {

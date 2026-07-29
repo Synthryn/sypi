@@ -7,9 +7,7 @@
 import { Type } from "typebox";
 import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
 import { genericToolCard, strArg, toolCardRenderers } from "../../core/toolcard.ts";
-
-/** Per-run `sg` timeout (ms) — a safety cap, not a perf expectation. */
-const SG_TIMEOUT_MS = 120_000;
+import { readAstEditConfig } from "./config.ts";
 
 export type AstEditOp = "search" | "preview" | "apply";
 
@@ -256,7 +254,9 @@ export function buildAstEdit(deps: { run: SgRunner }): (pi: ExtensionAPI) => voi
 
 export default function sypiAstEdit(pi: ExtensionAPI): void {
   const run: SgRunner = async (args, signal) => {
-    const options: { signal?: AbortSignal; timeout?: number } = { timeout: SG_TIMEOUT_MS };
+    const options: { signal?: AbortSignal; timeout?: number } = {
+      timeout: readAstEditConfig().sgTimeoutMs,
+    };
     if (signal !== undefined) options.signal = signal;
     try {
       const result = await pi.exec("sg", [...args], options);

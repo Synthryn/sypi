@@ -556,6 +556,12 @@ const PROFILE_FIELDS = {
       { description: "per-command visibility and naming" },
     ),
   ),
+  astEdit: Type.Optional(
+    Type.Object(
+      { sgTimeoutMs: optNum("ceiling in ms on one ast-grep run (default 120000)") },
+      { description: "structural search and rewrite (sypi-ast-edit)" },
+    ),
+  ),
   view: Type.Optional(
     Type.Object(
       { maxMdFiles: optNum("markdown files the /md picker lists at most (default 500)") },
