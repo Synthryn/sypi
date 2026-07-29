@@ -25,11 +25,10 @@ import { detectRepoFrontend, frontendGateOpen } from "./frontend.ts";
 import type { RuleDiagnostic } from "./rules.ts";
 import { bundledRulesDir, loadRules, userRulesDir } from "./rules.ts";
 import { scan, shouldSkipPath } from "./scan.ts";
+import { readSlopConfig } from "./config.ts";
 
 // Re-exported so importers (and the extension's tests) resolve `Fg` from here.
 export type { Fg };
-
-const GIT_TIMEOUT_MS = 5000;
 
 /** Injected seams so the extension is testable without the host. */
 export interface SlopDeps {
@@ -117,20 +116,15 @@ const DESCRIPTION =
   "fix guidance, including model-judgment rules to apply by inspection. Report-only — " +
   "you apply the fixes with your normal edit tools.";
 
-/** Absurd-expansion guard: a single directory entry expands to at most this
- * many files (repo-wide scan already has no such cap — only explicit `paths`
- * directory expansion does, since a huge tree handed in by mistake shouldn't
- * silently balloon the scan). */
-const MAX_DIR_EXPANSION_FILES = 2000;
-
 /**
  * Expand a directory `paths` entry to the tracked files under it (`listDir`),
- * capped against an absurd tree. A path outside the git tree (or no git repo)
- * expands to nothing, matching the existing whole-repo-scan convention.
+ * capped against an absurd tree (`slop.maxDirExpansionFiles`). A path outside
+ * the git tree (or no git repo) expands to nothing, matching the existing
+ * whole-repo-scan convention.
  */
 async function expandDirectory(deps: SlopDeps, cwd: string, dir: string): Promise<string[]> {
   const files = await deps.listDir(cwd, dir);
-  return files.slice(0, MAX_DIR_EXPANSION_FILES);
+  return files.slice(0, readSlopConfig(cwd).maxDirExpansionFiles);
 }
 
 /** Resolve the target file list: explicit paths (cwd-relative → absolute,
@@ -443,7 +437,7 @@ export function buildFixTask(items: readonly BoardItem[], viaSubagent: boolean):
 async function gitTopLevel(pi: ExtensionAPI, cwd: string): Promise<string | undefined> {
   try {
     const result = await pi.exec("git", ["-C", cwd, "rev-parse", "--show-toplevel"], {
-      timeout: GIT_TIMEOUT_MS,
+      timeout: readSlopConfig(cwd).gitTimeoutMs,
     });
     if (result.code !== 0) return undefined;
     const top = result.stdout.trim();
@@ -461,7 +455,7 @@ async function gitListFiles(pi: ExtensionAPI, cwd: string, diff: boolean): Promi
     ? ["-C", cwd, "diff", "--name-only", "--diff-filter=ACMR", "HEAD"]
     : ["-C", cwd, "ls-files", "--full-name"];
   try {
-    const result = await pi.exec("git", args, { timeout: GIT_TIMEOUT_MS });
+    const result = await pi.exec("git", args, { timeout: readSlopConfig(cwd).gitTimeoutMs });
     if (result.code !== 0) return [];
     return result.stdout
       .split("\n")
@@ -482,7 +476,7 @@ async function gitListDir(pi: ExtensionAPI, cwd: string, dir: string): Promise<s
   if (root === undefined) return [];
   try {
     const result = await pi.exec("git", ["-C", cwd, "ls-files", "--full-name", "--", dir], {
-      timeout: GIT_TIMEOUT_MS,
+      timeout: readSlopConfig(cwd).gitTimeoutMs,
     });
     if (result.code !== 0) return [];
     return result.stdout

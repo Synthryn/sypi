@@ -11,6 +11,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { join, sep } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { SelectListTheme } from "@synthryn/sypi-tui";
+import { writeProfile } from "../../core/profile.ts";
 import { createHarness } from "../../test/harness.ts";
 import type { ToolResultLike } from "../../test/harness.ts";
 import type { BoardItem, SlopBoardResult } from "./board.ts";
@@ -447,6 +448,26 @@ describe("paths: directory expansion", () => {
     expect(report.scanned).toBe(2);
     expect(report.flagged.some((i) => i.file === join(dir, "a.ts"))).toBe(true);
     expect(report.flagged.some((i) => i.file === join(cwd, "other.ts"))).toBe(false);
+  });
+
+  it("honors slop.maxDirExpansionFiles from the profile", async () => {
+    createHarness();
+    writeProfile({ name: "personal", slop: { maxDirExpansionFiles: 1 } });
+    const cwd = "/repo";
+    const dir = join(cwd, "src");
+    const deps = memDeps(
+      {
+        [join(dir, "a.ts")]: "clean file",
+        [join(dir, "b.ts")]: "clean file",
+        [join(dir, "c.ts")]: "clean file",
+      },
+      [dir],
+    );
+    const report = await runScan(deps, cwd, { op: "scan", paths: ["src"] });
+    expect(report.scanned).toBe(1);
+    // An invalid cap falls back to the default, not to zero.
+    writeProfile({ name: "personal", slop: { maxDirExpansionFiles: 0 } });
+    expect((await runScan(deps, cwd, { op: "scan", paths: ["src"] })).scanned).toBe(3);
   });
 
   it("a file path still works unchanged", async () => {

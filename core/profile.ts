@@ -556,6 +556,17 @@ const PROFILE_FIELDS = {
       { description: "per-command visibility and naming" },
     ),
   ),
+  slop: Type.Optional(
+    Type.Object(
+      {
+        gitTimeoutMs: optNum("ceiling on one git enumeration in ms (default 5000)"),
+        maxDirExpansionFiles: optNum(
+          "files one directory paths entry may expand to (default 2000)",
+        ),
+      },
+      { description: "slop scan tunables (sypi-slop)" },
+    ),
+  ),
   digest: Type.Optional(
     Type.Object(
       {

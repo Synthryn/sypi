@@ -948,6 +948,20 @@
       },
       "description": "per-command visibility and naming"
     },
+    "slop": {
+      "type": "object",
+      "properties": {
+        "gitTimeoutMs": {
+          "type": "number",
+          "description": "ceiling on one git enumeration in ms (default 5000)"
+        },
+        "maxDirExpansionFiles": {
+          "type": "number",
+          "description": "files one directory paths entry may expand to (default 2000)"
+        }
+      },
+      "description": "slop scan tunables (sypi-slop)"
+    },
     "digest": {
       "type": "object",
       "properties": {
