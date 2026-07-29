@@ -40,16 +40,27 @@
     {
       // Build and gate tooling reports to a terminal it owns; there is no
       // ctx.ui to route through and no session logger to attach to.
-      "files": ["scripts/**", "tooling/**"],
+      "files": ["scripts/**", "tooling/**", "packages/storage/sqlite-node/scripts/**"],
       "rules": { "no-console": "off" }
     }
   ],
   "ignorePatterns": [
     "node_modules",
     "dist",
-    // Vendored upstream tree under a different linter/formatter — never
-    // silently re-lint it; adopt directories progressively as they are deliberately absorbed
-    "packages",
+    // Vendored upstream tree under a different linter/formatter, adopted one
+    // package at a time as each is deliberately absorbed. An entry leaves this
+    // list only in the pass that makes its package clean, never silently.
+    // Adoption order, cheapest first by measured findings (2026-07-29 audit,
+    // oxlint errors / oxfmt-different files): server 29/14, agent 173/65,
+    // tui 248/64, ai 590/338, coding-agent 1667/538. tui is unmodified since
+    // vendoring and ai carries generated model-data shards, so both may defer
+    // behind already-forked packages when their turn comes. storage (3/14,
+    // already forked) is adopted.
+    "packages/agent",
+    "packages/ai",
+    "packages/coding-agent",
+    "packages/server",
+    "packages/tui",
     // Benchmark fixtures are scored input trees, not project source
     "test/bench/edit/corpus"
   ]

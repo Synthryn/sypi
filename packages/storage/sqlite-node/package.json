@@ -1,37 +1,37 @@
 {
-	"name": "@synthryn/sypi-storage-sqlite-node",
-	"version": "0.1.0",
-	"description": "Node sqlite storage backend for @synthryn/sypi-agent-core sessions",
-	"type": "module",
-	"main": "./dist/index.js",
-	"types": "./dist/index.d.ts",
-	"exports": {
-		".": {
-			"types": "./dist/index.d.ts",
-			"import": "./dist/index.js"
-		}
-	},
-	"files": [
-		"dist",
-		"README.md"
-	],
-	"scripts": {
-		"clean": "node -e \"import('node:fs/promises').then(fs=>fs.rm('dist',{recursive:true,force:true}))\"",
-		"build": "tsgo -p tsconfig.build.json && node ./scripts/prepare-dist.mjs copy-sqlite-migrations",
-		"prepublishOnly": "npm run clean && npm run build"
-	},
-	"author": "Earendil Works",
-	"license": "MIT",
-	"repository": {
-		"type": "git",
-		"url": "git+https://github.com/earendil-works/pi.git",
-		"directory": "packages/storage/sqlite-node"
-	},
-	"engines": {
-		"node": ">=22.19.0"
-	},
-	"dependencies": {
-		"@synthryn/sypi-ai": "0.1.0",
-		"@synthryn/sypi-agent-core": "0.1.0"
-	}
+  "name": "@synthryn/sypi-storage-sqlite-node",
+  "version": "0.1.0",
+  "description": "Node sqlite storage backend for @synthryn/sypi-agent-core sessions",
+  "license": "MIT",
+  "author": "Earendil Works",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/earendil-works/pi.git",
+    "directory": "packages/storage/sqlite-node"
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "clean": "node -e \"import('node:fs/promises').then(fs=>fs.rm('dist',{recursive:true,force:true}))\"",
+    "build": "tsgo -p tsconfig.build.json && node ./scripts/prepare-dist.mjs copy-sqlite-migrations",
+    "prepublishOnly": "npm run clean && npm run build"
+  },
+  "dependencies": {
+    "@synthryn/sypi-agent-core": "0.1.0",
+    "@synthryn/sypi-ai": "0.1.0"
+  },
+  "engines": {
+    "node": ">=22.19.0"
+  }
 }

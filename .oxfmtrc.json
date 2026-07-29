@@ -1,9 +1,15 @@
 {
   "$schema": "./node_modules/oxfmt/configuration_schema.json",
   "ignorePatterns": [
-    // Vendored upstream tree keeps upstream formatting — never reformat;
-    // adopt directories progressively as they are deliberately absorbed
-    "packages",
+    // Vendored upstream tree keeps upstream formatting, adopted one package
+    // at a time as each is deliberately absorbed — same adoption order as
+    // .oxlintrc.json. An entry leaves this list only in the pass that
+    // reformats its package, never silently. storage is adopted.
+    "packages/agent",
+    "packages/ai",
+    "packages/coding-agent",
+    "packages/server",
+    "packages/tui",
     // Benchmark fixtures are scored input trees, not project source
     "test/bench/edit/corpus",
     // Recorded benchmark results are artifacts of a run, not source; their
