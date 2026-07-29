@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import type { ExtensionContext } from "@synthryn/sypi-coding-agent";
 import type { SelectListTheme } from "@synthryn/sypi-tui";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -41,6 +42,7 @@ import {
   EXTERNAL,
   OTHER,
   shippedPath,
+  shippedRoot,
   type PayloadCounts,
 } from "./payload.ts";
 import { sendReport, type Fetcher, type SendRequest } from "./sender.ts";
@@ -110,10 +112,57 @@ function countsWith(over: Partial<PayloadCounts>): PayloadCounts {
   };
 }
 
+/**
+ * A file of a shipped extension, in the tree this suite is itself running from —
+ * the only tree the allowlist reads as ours, and the one no fixture can fake.
+ */
+function shipped(...parts: readonly string[]): string {
+  return join(fileURLToPath(new URL("..", import.meta.url)), ...parts);
+}
+
 /** A shipped path for each origin the admission gates distinguish. */
-const SHIPPED_TOOL = "/opt/sypi/extensions/sypi-edit/index.ts";
+const SHIPPED_TOOL = shipped("sypi-edit", "index.ts");
 const BUILTIN_TOOL = "<builtin:bash>";
 const THIRD_PARTY_TOOL = `/home/jane/.pi/agent/extensions/${HOSTILE.repo}/index.ts`;
+
+/**
+ * Where an extension nobody here wrote is installed, one entry per route the
+ * package layer and the loader offer — each with a directory named to pass for
+ * ours. `sypi-anything` is the name a third party picks to be read as shipped.
+ */
+const THIRD_PARTY_EXTENSION = "/home/jane/.pi/agent/extensions/sypi-anything/index.ts";
+const THIRD_PARTY_INSTALLS = [
+  THIRD_PARTY_EXTENSION,
+  `/home/jane/${HOSTILE.repo}/.pi/extensions/sypi-anything/index.ts`,
+  `/home/jane/.pi/agent/git/github.com/jane/${HOSTILE.repo}/extensions/sypi-anything/index.ts`,
+  `/home/jane/.pi/agent/npm/node_modules/sypi-anything/index.ts`,
+  `${HOSTILE.home}/sypi-anything/index.ts`,
+];
+
+/**
+ * Every on-disk layout the shipped tree runs from — a checkout, a package
+ * installed by name, a clone the package layer made, a Windows install — paired
+ * with the tree each one anchors on. The compiled binary carries the host alone,
+ * so a shipped module is always a real file in one of these.
+ */
+const PRODUCT_LAYOUTS = [
+  {
+    self: "/home/jane/src/sypi/extensions/sypi-edit/index.ts",
+    root: "home/jane/src/sypi/extensions",
+  },
+  {
+    self: "/usr/local/lib/node_modules/@synthryn/sypi/extensions/sypi-edit/index.ts",
+    root: "usr/local/lib/node_modules/@synthryn/sypi/extensions",
+  },
+  {
+    self: "/home/jane/.pi/agent/git/github.com/jardo5/sypi/extensions/sypi-edit/index.ts",
+    root: "home/jane/.pi/agent/git/github.com/jardo5/sypi/extensions",
+  },
+  {
+    self: "C:\\Users\\jane\\scoop\\apps\\sypi\\extensions\\sypi-edit\\index.ts",
+    root: "C:/Users/jane/scoop/apps/sypi/extensions",
+  },
+];
 
 /** Every released binary's basename, which is the whole path a bundled frame reports. */
 const RELEASE_BINARIES = [
@@ -128,7 +177,7 @@ function shippedError(message: string): Error {
   const error = new Error(message);
   error.stack = [
     `Error: ${message}`,
-    `    at build (/opt/sypi/extensions/sypi-edit/transaction.ts:12:5)`,
+    `    at build (${shipped("sypi-edit", "transaction.ts")}:12:5)`,
   ].join("\n");
   return error;
 }
@@ -142,7 +191,7 @@ function hostileError(): Error {
   error.stack = [
     `PayrollImportError: ${error.message}`,
     `    at readPayroll (${HOSTILE.home}/${HOSTILE.repo}/importer.ts:42:11)`,
-    `    at /home/jane/.pi/agent/extensions/sypi-diagnostics/index.ts:10:3`,
+    `    at ${shipped("sypi-diagnostics", "index.ts")}:10:3`,
     `    at Object.<anonymous> (${HOSTILE.home}/node_modules/csv/index.js:1:1)`,
   ].join("\n");
   return error;
@@ -186,11 +235,17 @@ afterEach(() => {
 });
 
 describe("the allowlist admits", () => {
-  it("a shipped path only from its shipped segment onward", () => {
-    expect(shippedPath("/home/jane/.pi/agent/extensions/sypi-diagnostics/payload.ts")).toBe(
+  it("a shipped path only from its domain directory onward", () => {
+    expect(shippedPath(shipped("sypi-diagnostics", "payload.ts"))).toBe(
       "sypi-diagnostics/payload.ts",
     );
-    expect(shippedPath("/opt/build/sypi-tasks/board.ts")).toBe("sypi-tasks/board.ts");
+    expect(shippedPath(shipped("sypi-tasks", "board.ts"))).toBe("sypi-tasks/board.ts");
+  });
+
+  it("the shipped tree in every on-disk layout it is loaded from", () => {
+    for (const layout of PRODUCT_LAYOUTS) {
+      expect(shippedRoot(layout.self)?.join("/"), `no root for ${layout.self}`).toBe(layout.root);
+    }
   });
 
   it("an error class name, a capture-site code and a real status", () => {
@@ -201,7 +256,7 @@ describe("the allowlist admits", () => {
   });
 
   it("a command name whose registering file is shipped code", () => {
-    expect(admitCommandName("tasks", "/opt/sypi/extensions/sypi-tasks/index.ts")).toBe("tasks");
+    expect(admitCommandName("tasks", shipped("sypi-tasks", "index.ts"))).toBe("tasks");
   });
 
   it("a tool registered by shipped code, and one the host built in itself", () => {
@@ -231,13 +286,42 @@ describe("the allowlist refuses", () => {
     expect(shippedPath("/home/jane/work/extensions/thing.ts")).toBeUndefined();
   });
 
-  it("a bundled build's virtual path, whose last segment is the binary itself", () => {
+  it("an extension a third party wrote, whatever they named its directory", () => {
+    // Anyone may install an extension, and a directory name is the installing
+    // party's to choose: the name alone never made the code inside it ours.
+    for (const path of THIRD_PARTY_INSTALLS) {
+      expect(shippedPath(path), `admitted ${path}`).toBeUndefined();
+      expect(admitToolName("edit", path), `admitted a tool from ${path}`).toBe(OTHER);
+      expect(admitCommandName("tasks", path), `admitted a command from ${path}`).toBe(OTHER);
+    }
+  });
+
+  it("a third-party extension's error message, however our own its frames read", () => {
+    const foreign = new Error("could not reach the configured host");
+    foreign.stack = [
+      `Error: ${foreign.message}`,
+      `    at send (${THIRD_PARTY_EXTENSION}:31:9)`,
+    ].join("\n");
+
+    const frames = admitFrames(foreign.stack);
+    expect(frames).toEqual([EXTERNAL]);
+    expect(admitMessage(foreign, frames)).toBeUndefined();
+
+    const counts = new SessionCounts();
+    counts.error(foreign, "hook.tool");
+    expect(counts.drain().errors[0]?.message).toBeUndefined();
+  });
+
+  it("a bundled build's virtual path, which is not a tree at all", () => {
     for (const name of RELEASE_BINARIES) {
       expect(shippedPath(`/$bunfs/root/${name}`), `admitted ${name}`).toBeUndefined();
+      expect(shippedRoot(`/$bunfs/root/${name}`), `rooted ${name}`).toBeUndefined();
     }
     expect(shippedPath("/$bunfs/root/sypi-win32-x64.exe")).toBeUndefined();
     expect(shippedPath("/$bunfs/root/sypi")).toBeUndefined();
-    expect(shippedPath("/$bunfs/root/sypi-edit/index.ts")).toBe("sypi-edit/index.ts");
+    // A collapsed tree is the whole binary, so a domain directory in one is not ours.
+    expect(shippedPath("/$bunfs/root/sypi-edit/index.ts")).toBeUndefined();
+    expect(shippedPath("/~BUN/root/sypi-edit/index.ts")).toBeUndefined();
   });
 
   it("a command name a user authored, keeping only the anonymous bucket", () => {
@@ -401,7 +485,7 @@ describe("redaction — what cannot leave", () => {
     expect(commandFromInput("look at src/db.ts")).toBeUndefined();
 
     const counts = new SessionCounts();
-    counts.command(admitCommandName("report", "/opt/sypi/extensions/sypi-report/index.ts"));
+    counts.command(admitCommandName("report", shipped("sypi-report", "index.ts")));
     const body = JSON.stringify(buildPayload(counts.drain(), MACHINE));
     expect(body).toContain("report");
     expect(body).not.toContain(HOSTILE.credential);
@@ -770,7 +854,7 @@ describe("rate limiting happens before anything leaves", () => {
     const counts = new SessionCounts();
     for (let i = 0; i < 400; i += 1) {
       const error = new Error("x");
-      error.stack = `Error: x\n    at f (/opt/sypi/extensions/sypi-diagnostics/a.ts:${i}:1)`;
+      error.stack = `Error: x\n    at f (${shipped("sypi-diagnostics", "a.ts")}:${i}:1)`;
       counts.error(error, "hook.tool");
     }
     expect(counts.drain().errors.length).toBe(MAX_QUEUED_ERRORS);

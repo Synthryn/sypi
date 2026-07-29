@@ -10,6 +10,7 @@
  * free text, absolute paths, prompts, arguments and tool output never reach a
  * builder in the first place.
  */
+import { fileURLToPath } from "node:url";
 import { SPEC_SET } from "../../core/spec.ts";
 
 export const PAYLOAD_SCHEMA = 2;
@@ -29,10 +30,11 @@ const MAX_COUNTER_KEYS = 64;
 const MAX_MESSAGE_CHARS = 120;
 
 /**
- * The only directory segment shipped code is recognised by. Deliberately
- * narrower than the tree it matches: `core/` and `extensions/` are ordinary
- * directory names a user's own project is likely to have too, and matching
- * those would admit a path out of somebody's own repository.
+ * The directory-name shape a shipped extension has. Deliberately narrower than
+ * the tree it matches: `core/` and `extensions/` are ordinary directory names a
+ * user's own project is likely to have too. It is a filter and not the gate —
+ * a directory name is the installing party's to choose, so admission also
+ * requires the position {@link SHIPPED_ROOT} fixes.
  */
 const SHIPPED_SEGMENT = /^sypi-[a-z0-9-]+$/u;
 /** An error class name: an identifier, never a sentence. */
@@ -93,22 +95,51 @@ export interface PayloadCounts {
   readonly errors: readonly DiagnosticsError[];
 }
 
+function pathSegments(file: string): readonly string[] {
+  return file.split(/[\\/]/u).filter((segment) => segment !== "");
+}
+
 /**
- * A file path reduced to its shipped-code tail, or `undefined` when no shipped
- * segment appears in it as a directory. Emission starts at the first shipped
- * segment, so no directory above it — a home directory, a repository name, a
- * customer's project — can be part of the result whatever the install layout
- * is. The segment has to be a directory because shipped code is always
- * `sypi-<domain>/<file>`, while a single-file build collapses every module
- * into one virtual path ending at the executable's own name — which is
- * `sypi-<platform>-<arch>`, and would otherwise admit the whole tree.
+ * The directory holding the shipped extension a module at `self` belongs to, as
+ * segments, or `undefined` when `self` does not sit one level under one.
+ */
+export function shippedRoot(self: string): readonly string[] | undefined {
+  const segments = pathSegments(self);
+  const domain = segments.at(-2);
+  if (domain === undefined || !SHIPPED_SEGMENT.test(domain)) return undefined;
+  return segments.slice(0, -2);
+}
+
+/**
+ * The directory every shipped extension sits directly inside, read off this
+ * module's own location rather than configured — a configured root is a value
+ * something else can aim, while this one is wherever the running tree actually
+ * is, which is what makes it right in a checkout, in a package installed by
+ * name, and in a clone the package layer made. `undefined` when this module was
+ * not loaded from that shape at all: a single-file build collapses the module
+ * tree into one virtual path, and then there is no tree for a frame to be in.
+ */
+const SHIPPED_ROOT = shippedRoot(fileURLToPath(import.meta.url));
+
+/**
+ * A file path reduced to its shipped-code tail, or `undefined` when it is not a
+ * file of a shipped extension. Position decides, not the name: the directory has
+ * to match {@link SHIPPED_SEGMENT} *and* sit directly inside
+ * {@link SHIPPED_ROOT}, with a file below it. Extensions are installed by
+ * anyone, into a directory whoever wrote them named, so a `sypi-<anything>/`
+ * elsewhere on disk is theirs and its errors are not ours to read. Emission
+ * starts at the domain directory, so no directory above it — a home directory, a
+ * repository name, a customer's project — can be part of the result.
  */
 export function shippedPath(file: string): string | undefined {
-  const segments = file.split(/[\\/]/u).filter((segment) => segment !== "");
-  const start = segments.findIndex((segment) => SHIPPED_SEGMENT.test(segment));
-  if (start < 0 || start === segments.length - 1) return undefined;
-  const tail = segments.slice(start, start + MAX_PATH_SEGMENTS);
-  return tail.length === 0 ? undefined : tail.join("/");
+  if (SHIPPED_ROOT === undefined) return undefined;
+  const segments = pathSegments(file);
+  const start = SHIPPED_ROOT.length;
+  if (segments.length <= start + 1) return undefined;
+  const domain = segments[start];
+  if (domain === undefined || !SHIPPED_SEGMENT.test(domain)) return undefined;
+  if (SHIPPED_ROOT.some((segment, index) => segments[index] !== segment)) return undefined;
+  return segments.slice(start, start + MAX_PATH_SEGMENTS).join("/");
 }
 
 const FRAME_PAREN = /\(([^()]+):(\d+):\d+\)\s*$/u;
@@ -159,7 +190,8 @@ function isProseWord(word: string): boolean {
  * 1. **Provenance.** `frames[0]` is where the stack was captured, which for an
  *    `Error` is the `new` that built it. A shipped-code frame there means our
  *    own code constructed this error; {@link EXTERNAL}, or no frame at all,
- *    means a dependency, the inherited tree, or the runtime did.
+ *    means a dependency, a third-party extension, the inherited tree, or the
+ *    runtime did.
  * 2. **Shape.** Every word must satisfy {@link isProseWord}, there must be at
  *    least two of them, and the whole must be bounded. A space is the only
  *    separator, so a message carrying a newline is embedded content, not a
@@ -169,8 +201,8 @@ function isProseWord(word: string): boolean {
  * absolute paths, credentials and lines out of the user's files (`Update File
  * <path>: invalid patch line: "<line>"` is a real one), so provenance alone
  * would ship exactly what this domain promises never to ship. Both gates fail
- * closed: an error with no stack, a thrown non-`Error`, and a build whose
- * frames carry no shipped segment all yield no message rather than an
+ * closed: an error with no stack, a thrown non-`Error`, and a build whose frames
+ * are not paths inside the shipped tree all yield no message rather than an
  * unchecked one.
  */
 export function admitMessage(error: unknown, frames: readonly string[]): string | undefined {
