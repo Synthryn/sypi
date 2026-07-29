@@ -33,6 +33,10 @@ function isCloudflareModel(model: Model<Api>): boolean {
 	);
 }
 
+// Attribution names the product that generated the traffic, and that product is
+// this one. No provider requires these headers, so none of them is a wire
+// contract - do not confuse them with the first-party client identity a
+// subscription OAuth request has to present, which lives in the auth layer.
 function getDefaultAttributionHeaders(
 	model: Model<Api>,
 	settingsManager: SettingsManager,
@@ -43,21 +47,21 @@ function getDefaultAttributionHeaders(
 
 	if (isOpenRouterModel(model)) {
 		return {
-			"HTTP-Referer": "https://pi.dev",
-			"X-OpenRouter-Title": "pi",
+			"HTTP-Referer": "https://synthryn.com/sypi",
+			"X-OpenRouter-Title": "SyPi",
 			"X-OpenRouter-Categories": "cli-agent",
 		};
 	}
 
 	if (isNvidiaNimModel(model)) {
 		return {
-			"X-BILLING-INVOKE-ORIGIN": "Pi",
+			"X-BILLING-INVOKE-ORIGIN": "SyPi",
 		};
 	}
 
 	if (isCloudflareModel(model)) {
 		return {
-			"User-Agent": "pi-coding-agent",
+			"User-Agent": "sypi-coding-agent",
 		};
 	}
 
@@ -73,7 +77,7 @@ function getSessionHeaders(model: Model<Api>, sessionId: string | undefined): Re
 	) {
 		return undefined;
 	}
-	return { "x-opencode-session": sessionId, "x-opencode-client": "pi" };
+	return { "x-opencode-session": sessionId, "x-opencode-client": "sypi" };
 }
 
 export function mergeProviderAttributionHeaders(
