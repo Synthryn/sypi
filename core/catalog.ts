@@ -3,14 +3,16 @@
  * catalog, in a declared order, so a miss can say where it looked.
  *
  * No source here reaches the network. The shipped snapshot is the offline
- * floor and is always consulted; the published index is a second source a user
- * turns on, read from whatever an explicit refresh last wrote to disk; the
- * user's own definitions always win. Later sources answer over earlier ones.
+ * floor and is always consulted; the two published indexes are remote sources
+ * a profile switches between, each read from whatever an explicit refresh last
+ * wrote to disk; the user's own definitions always win. Later sources answer
+ * over earlier ones.
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Type, type Static, type TSchema } from "typebox";
 import { Value } from "typebox/value";
+import { MODELS_DEV_LABEL, readModelsDevIndex } from "./models-dev.ts";
 import { agentDir } from "./paths.ts";
 import {
   readExtConfig,
@@ -19,7 +21,7 @@ import {
   type ReadExtConfigOptions,
 } from "./profile.ts";
 
-export type CatalogSourceId = "bundled" | "index" | "custom";
+export type CatalogSourceId = "bundled" | "index" | "models-dev" | "custom";
 
 export interface CatalogSourceInfo {
   readonly id: CatalogSourceId;
@@ -31,11 +33,15 @@ export interface CatalogSourceInfo {
 export const CATALOG_SOURCES: readonly CatalogSourceInfo[] = [
   { id: "bundled", label: "the shipped snapshot" },
   { id: "index", label: "the published model index" },
+  { id: "models-dev", label: MODELS_DEV_LABEL },
   { id: "custom", label: "your own model definitions" },
 ];
 
-/** Which sources a profile turns on. The snapshot and the user's own file are never off. */
-export type CatalogMode = "bundled" | "index";
+/**
+ * Which remote index, if any, joins the resolution. The snapshot and the
+ * user's own file are never off, and the two indexes are alternatives.
+ */
+export type CatalogMode = "bundled" | "index" | "models-dev";
 
 /**
  * Offline by default: a session resolves models without a request leaving the
@@ -43,7 +49,7 @@ export type CatalogMode = "bundled" | "index";
  */
 export const DEFAULT_CATALOG_MODE: CatalogMode = "bundled";
 
-const CATALOG_MODES: readonly CatalogMode[] = ["bundled", "index"];
+const CATALOG_MODES: readonly CatalogMode[] = ["bundled", "index", "models-dev"];
 
 /** Profile block name; also the warn scope, so a mistyped key names `catalog.…`. */
 export const CATALOG_SCOPE = "catalog";
@@ -83,9 +89,9 @@ export function catalogConfigBlock(cwd?: string): unknown {
 
 /** The sources a mode consults, in the declared order. */
 export function activeCatalogSources(mode: CatalogMode): readonly CatalogSourceId[] {
-  return CATALOG_SOURCES.filter((source) => source.id !== "index" || mode === "index").map(
-    (source) => source.id,
-  );
+  return CATALOG_SOURCES.filter(
+    (source) => source.id === "bundled" || source.id === "custom" || source.id === mode,
+  ).map((source) => source.id);
 }
 
 export interface CatalogEntry {
@@ -169,8 +175,8 @@ export async function resolveModelReference(
 
 /** One line naming every source consulted and what it held. */
 export function describeCatalogMiss(miss: CatalogMiss): string {
-  const off = CATALOG_SOURCES.filter(
-    (source) => !miss.consulted.some((entry) => entry.id === source.id),
+  const remote = CATALOG_SOURCES.filter(
+    (source) => source.id === "index" || source.id === "models-dev",
   );
   const looked = miss.consulted
     .map((entry) =>
@@ -179,10 +185,9 @@ export function describeCatalogMiss(miss: CatalogMiss): string {
         : `${entry.label} (unreadable: ${entry.error})`,
     )
     .join(", ");
-  const remedy =
-    off.length > 0
-      ? `set catalog.source to "index" in your profile to also consult ${off.map((s) => s.label).join(" and ")}`
-      : "check the id, or refresh the model index";
+  const remedy = remote.some((source) => miss.consulted.some((entry) => entry.id === source.id))
+    ? "check the id, or refresh the model index"
+    : `set catalog.source to ${remote.map((s) => `"${s.id}"`).join(" or ")} in your profile to also consult ${remote.map((s) => s.label).join(" or ")}`;
   return `catalog: "${miss.reference}" not found - looked in ${looked} - ${remedy}`;
 }
 
@@ -243,7 +248,8 @@ function readCustom(): readonly CatalogEntry[] {
 /** The on-disk reader every source resolves through outside tests. */
 export const diskCatalogReader: CatalogReader = async (source) => {
   if (source === "bundled") return readBundled();
-  return source === "index" ? readIndex() : readCustom();
+  if (source === "index") return readIndex();
+  return source === "models-dev" ? readModelsDevIndex() : readCustom();
 };
 
 /** Resolve a reference under the active profile's catalog setting. */

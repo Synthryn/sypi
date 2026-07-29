@@ -1,5 +1,5 @@
 import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import {
   activeCatalogSources,
@@ -15,6 +15,14 @@ import {
   type CatalogReader,
   type CatalogSourceId,
 } from "../../core/catalog.ts";
+import {
+  mapModelsDevIndex,
+  MODELS_DEV_ENDPOINT,
+  ModelsDevIndexError,
+  modelsDevIndexPath,
+  readModelsDevIndex,
+  refreshModelsDevIndex,
+} from "../../core/models-dev.ts";
 import { agentDir } from "../../core/paths.ts";
 import { resetExtConfigWarnings } from "../../core/profile.ts";
 import { createHarness } from "../harness.ts";
@@ -27,16 +35,23 @@ function reader(
 
 const bundled: CatalogEntry[] = [{ provider: "anthropic", id: "claude-shipped" }];
 const indexed: CatalogEntry[] = [{ provider: "anthropic", id: "claude-fresh" }];
+const publicIndexed: CatalogEntry[] = [{ provider: "anthropic", id: "claude-newest" }];
 const custom: CatalogEntry[] = [{ provider: "local", id: "mine" }];
 
 describe("catalog order", () => {
   it("declares the shipped snapshot first and the user's own file last", () => {
-    expect(CATALOG_SOURCES.map((source) => source.id)).toEqual(["bundled", "index", "custom"]);
+    expect(CATALOG_SOURCES.map((source) => source.id)).toEqual([
+      "bundled",
+      "index",
+      "models-dev",
+      "custom",
+    ]);
   });
 
-  it("leaves the index out unless the profile turns it on", () => {
+  it("consults only the remote index the profile selects", () => {
     expect(activeCatalogSources("bundled")).toEqual(["bundled", "custom"]);
     expect(activeCatalogSources("index")).toEqual(["bundled", "index", "custom"]);
+    expect(activeCatalogSources("models-dev")).toEqual(["bundled", "models-dev", "custom"]);
   });
 });
 
@@ -52,6 +67,7 @@ describe("catalog mode", () => {
 
   it("accepts a declared source, case and padding lenient", () => {
     expect(catalogMode({ block: { source: " Index " } })).toBe("index");
+    expect(catalogMode({ block: { source: "models-dev" } })).toBe("models-dev");
   });
 
   it("falls back and warns once on an undeclared source", () => {
@@ -89,6 +105,24 @@ describe("resolution across sources", () => {
       source,
     );
     expect(on).toMatchObject({ found: true, source: "index" });
+  });
+
+  it("resolves from the models.dev index only when the profile selects it", async () => {
+    const source = reader({ bundled, "models-dev": publicIndexed });
+    const off = await resolveModelReference(
+      "anthropic/claude-newest",
+      activeCatalogSources("index"),
+      source,
+    );
+    expect(off.found).toBe(false);
+
+    const on = await resolveModelReference(
+      "anthropic/claude-newest",
+      activeCatalogSources("models-dev"),
+      source,
+    );
+    expect(on.found).toBe(true);
+    if (on.found) expect(on.source).toBe("models-dev");
   });
 
   it("resolves from the user's own definitions", async () => {
@@ -155,16 +189,24 @@ describe("miss report", () => {
     expect(line).toContain("the shipped snapshot (1)");
     expect(line).toContain("your own model definitions (1)");
     expect(line).toContain('set catalog.source to "index"');
+    expect(line).toContain('"models-dev"');
     expect(line.endsWith(".")).toBe(false);
   });
 
-  it("drops the switch advice once every source is already on", async () => {
+  it("drops the switch advice once a remote index is already on", async () => {
     const miss = (await resolveModelReference(
       "anthropic/absent",
       activeCatalogSources("index"),
       reader({ bundled, index: indexed, custom }),
     )) as CatalogMiss;
     expect(describeCatalogMiss(miss)).toContain("check the id");
+
+    const publicMiss = (await resolveModelReference(
+      "anthropic/absent",
+      activeCatalogSources("models-dev"),
+      reader({ bundled, "models-dev": publicIndexed, custom }),
+    )) as CatalogMiss;
+    expect(describeCatalogMiss(publicMiss)).toContain("check the id");
   });
 });
 
@@ -232,5 +274,82 @@ describe("on-disk sources", () => {
     );
     const result = await resolveModel("anthropic/claude-fresh");
     expect(result).toMatchObject({ found: true, source: "index" });
+  });
+});
+
+describe("models.dev index", () => {
+  beforeEach(() => {
+    createHarness();
+  });
+
+  it("fetches the declared endpoint unless the caller redirects it", async () => {
+    const asked: string[] = [];
+    const fetchIndex = async (endpoint: string): Promise<unknown> => {
+      asked.push(endpoint);
+      return {};
+    };
+    await refreshModelsDevIndex({ fetchIndex });
+    await refreshModelsDevIndex({ fetchIndex, endpoint: "https://example.test/api.json" });
+    expect(asked).toEqual([MODELS_DEV_ENDPOINT, "https://example.test/api.json"]);
+  });
+
+  it("maps providers to entries and skips one without a models record", () => {
+    const entries = mapModelsDevIndex({
+      anthropic: { models: { "claude-newest": {}, "claude-shipped": {} } },
+      broken: 7,
+      empty: { models: {} },
+    });
+    expect(entries).toEqual([
+      { provider: "anthropic", id: "claude-newest" },
+      { provider: "anthropic", id: "claude-shipped" },
+    ]);
+  });
+
+  it("refuses a payload that is not a record of providers", async () => {
+    await expect(refreshModelsDevIndex({ fetchIndex: async () => "not an index" })).rejects.toThrow(
+      ModelsDevIndexError,
+    );
+    expect(readModelsDevIndex()).toEqual([]);
+  });
+
+  it("persists a refresh and reads it back without the network", async () => {
+    const written = await refreshModelsDevIndex({
+      fetchIndex: async () => ({ anthropic: { models: { "claude-newest": {} } } }),
+    });
+    expect(written).toBe(1);
+    expect(readModelsDevIndex()).toEqual([{ provider: "anthropic", id: "claude-newest" }]);
+    await expect(diskCatalogReader("models-dev")).resolves.toEqual([
+      { provider: "anthropic", id: "claude-newest" },
+    ]);
+  });
+
+  it("reads nothing before the first refresh and treats a malformed file as empty", async () => {
+    expect(readModelsDevIndex()).toEqual([]);
+    mkdirSync(dirname(modelsDevIndexPath()), { recursive: true });
+    writeFileSync(modelsDevIndexPath(), "{ not json");
+    expect(readModelsDevIndex()).toEqual([]);
+    writeFileSync(modelsDevIndexPath(), JSON.stringify({ provider: "anthropic" }));
+    await expect(diskCatalogReader("models-dev")).resolves.toEqual([]);
+  });
+
+  it("honours a profile that selects it, leaving the other index unconsulted", async () => {
+    mkdirSync(join(agentDir(), "sypi", "profiles"), { recursive: true });
+    writeFileSync(
+      join(agentDir(), "sypi", "profiles", "personal.json"),
+      JSON.stringify({ catalog: { source: "models-dev" } }),
+    );
+    await refreshModelsDevIndex({
+      fetchIndex: async () => ({ anthropic: { models: { "claude-newest": {} } } }),
+    });
+    writeFileSync(
+      join(agentDir(), "models-store.json"),
+      JSON.stringify({ anthropic: { models: [{ id: "claude-fresh" }] } }),
+    );
+    const hit = await resolveModel("anthropic/claude-newest");
+    expect(hit.found).toBe(true);
+    if (hit.found) expect(hit.source).toBe("models-dev");
+
+    const overlayOnly = await resolveModel("anthropic/claude-fresh");
+    expect(overlayOnly.found).toBe(false);
   });
 });

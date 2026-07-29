@@ -116,7 +116,7 @@ const PROFILE_FIELDS = {
     Type.Object(
       {
         source: optStr(
-          'which model catalogs are consulted: "bundled" (the shipped snapshot and your own definitions, offline) or "index" (also the published model index, as last refreshed)',
+          'which model catalogs are consulted: "bundled" (the shipped snapshot and your own definitions, offline), "index" (also the published model index, as last refreshed), or "models-dev" (also the models.dev index, as last refreshed)',
         ),
       },
       { description: "where model ids are resolved from" },

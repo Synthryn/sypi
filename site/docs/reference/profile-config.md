@@ -17,7 +17,7 @@ Which model, prompt, ruleset, and presets this profile activates.
 | ---------------- | -------------------------------------------------------- | --------------------------- | ------------------------------------------------------------- |
 | `description`    | string                                                   | unset                       | One line saying who this profile is for; shown in the picker. |
 | `model`          | string (e.g. `anthropic/claude-...`)                     | unset (host/provider picks) | Preferred model for the session.                              |
-| `catalog`        | `{ source?: "bundled" \| "index" }`                      | `bundled`                   | Which model catalogs a model id resolves against.             |
+| `catalog`        | `{ source?: "bundled" \| "index" \| "models-dev" }`      | `bundled`                   | Which model catalogs a model id resolves against.             |
 | `permissions`    | string (ruleset name -> `sypi/permissions/<name>.jsonl`) | `personal`                  | Which permission ruleset gates tool calls.                    |
 | `effort`         | `off` `minimal` `low` `medium` `high` `xhigh` `max`      | unset                       | Default thinking level; a live `/effort` choice wins over it. |
 | `subagentPreset` | string (preset name)                                     | unset                       | Subagent roster preset to apply.                              |
@@ -33,8 +33,16 @@ later source answers over an earlier one:
 2. **the published model index** - whatever the last explicit refresh wrote to
    disk. Consulted only when `catalog.source` is `index`; it is never fetched
    in the background.
-3. **your own model definitions** - `models.json` in the agent home, always
+3. **the models.dev index** - the public index at
+   `https://models.dev/api.json`, as an explicit refresh last wrote it to
+   disk. Consulted only when `catalog.source` is `models-dev`, and never
+   fetched in the background either. The index is public, so no account or
+   key is involved.
+4. **your own model definitions** - `models.json` in the agent home, always
    consulted, always wins.
+
+The two indexes are alternatives: `catalog.source` selects which of them joins
+the snapshot and your own definitions, and `bundled` selects neither.
 
 A model id that resolves in none of them is reported with the sources that were
 consulted and how many models each held, so a miss says where it looked.

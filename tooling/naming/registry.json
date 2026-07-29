@@ -201,6 +201,18 @@
       "surfaces": ["core/multiplexer.ts", "site/docs/reference/multiplexers.md"]
     },
     {
+      "name": "public-model-index",
+      "category": "integration-target",
+      "reason": "the catalog's second remote source resolves model ids from this public index, and neither the reader that fetches it, the profile value that selects it, nor the reference page documenting the switch is readable without naming it",
+      "match": ["models.dev"],
+      "surfaces": [
+        "core/models-dev.ts",
+        "core/profile.ts",
+        "profile.schema.json",
+        "site/docs/reference/profile-config.md"
+      ]
+    },
+    {
       "name": "declared-dependencies",
       "category": "dependency",
       "reason": "every package this repository declares - software that cannot say what it runs cannot be documented (L2); regenerated from the manifests, never hand-edited (L21)",
