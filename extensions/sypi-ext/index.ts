@@ -8,7 +8,8 @@
  *
  * Installing writes one source into the host's install list. It never edits
  * the product's own manifest, so the shipped default set and a user's chosen
- * extras stay separate things.
+ * extras stay separate things. `session_start` also trims the loader's
+ * transpile cache, whose entries outlive the extensions that produced them.
  */
 import type {
   ExtensionAPI,
@@ -18,7 +19,14 @@ import type {
 import { getSelectListTheme } from "@synthryn/sypi-coding-agent";
 import type { SelectItem } from "@synthryn/sypi-tui";
 import { SelectList } from "@synthryn/sypi-tui";
-import { BOARD_LAYOUT, BOARD_MAX_VISIBLE, mountBoard } from "../../core/index.ts";
+import {
+  activeProfile,
+  BOARD_LAYOUT,
+  BOARD_MAX_VISIBLE,
+  mountBoard,
+  readProfile,
+  sweepTranspileCache,
+} from "../../core/index.ts";
 import {
   declarationRefusal,
   editInstallList,
@@ -175,9 +183,32 @@ export function gateWarning(cwd: string): string | undefined {
   return `ext installed but not running: ${names.join(", ")} - ${why}, edit it with /profile`;
 }
 
+const DEFAULT_TRANSPILE_CACHE_MB = 32;
+
+/** Cache bound in MB from the active profile's `ext.transpileCacheMb`, else 32. */
+export function transpileCacheMb(cwd: string): number {
+  const declared = readProfile(activeProfile(cwd))?.ext?.transpileCacheMb;
+  if (declared === undefined || !Number.isFinite(declared) || declared < 0) {
+    return DEFAULT_TRANSPILE_CACHE_MB;
+  }
+  return declared;
+}
+
+/**
+ * Trim the loader's transpile cache after the session is up. Deferred off the
+ * hook: every entry this session needs is already written by the time a start
+ * finishes, so the sweep has nothing to gain from delaying one.
+ */
+function scheduleTranspileSweep(cwd: string): void {
+  setTimeout((): void => {
+    sweepTranspileCache(transpileCacheMb(cwd));
+  }, 0).unref();
+}
+
 export function registerExt(pi: ExtensionAPI): void {
   seedIndex();
   pi.on("session_start", (_payload: unknown, ctx: ExtensionContext): void => {
+    scheduleTranspileSweep(ctx.cwd);
     const warning = gateWarning(ctx.cwd);
     if (warning !== undefined) ctx.ui.notify(warning, "warning");
   });

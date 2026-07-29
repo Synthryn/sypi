@@ -248,6 +248,16 @@ const PROFILE_FIELDS = {
       { description: "scratch workspace (sypi-scratch)" },
     ),
   ),
+  ext: Type.Optional(
+    Type.Object(
+      {
+        transpileCacheMb: optNum(
+          "megabytes of transpiled extension modules kept on disk (default 32); 0 keeps everything",
+        ),
+      },
+      { description: "optional extensions (sypi-ext)" },
+    ),
+  ),
   outclean: Type.Optional(
     Type.Object(
       { prose: optBool("rewrite the finished assistant message terser (default off)") },

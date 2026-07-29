@@ -150,6 +150,7 @@ prompt entirely rather than negating it in prose.
 | `plan.minSteps`        | number                                | `3`         | Minimum recommended steps when drafting a plan.                        |
 | `loopguard.budgetUsd`  | number                                | unset (off) | Hard-stop the session when API spend hits this USD cap.                |
 | `scratch.ttlDays`      | number                                | `7`         | Days before the throwaway scratch workspace is cleaned up.             |
+| `ext.transpileCacheMb` | number                                | `32`        | Megabytes of transpiled extension modules kept on disk; `0` keeps all. |
 | `queue.defaultLane`    | `steer` \| `followUp`                 | `steer`     | Default lane for type-ahead input.                                     |
 | `approval.posture`     | `suggest` \| `copilot` \| `autopilot` | `suggest`   | How aggressively in-cwd edits are auto-approved.                       |
 | `approval.autoApprove` | string[] (globs)                      | `[]`        | Path globs whose edits/writes are auto-approved.                       |

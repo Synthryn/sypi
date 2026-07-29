@@ -62,6 +62,7 @@ answer the modal prompt reading the store may raise.
 | per-session scratch | `<root>/scratch/<session>/`       |
 | unpacked libraries  | `<root>/lib/`                     |
 | transpile cache     | `<root>/cache/transpile/`         |
+| session summaries   | `<root>/cache/sessions.json`      |
 
 Two domains never invent competing homes for one kind of resource.
 
@@ -114,6 +115,24 @@ re-compiles everything and costs seconds for no reason a user can see.
 Exempt from migration obligations, like scratch. Every entry is derived from
 source the loader can read again, so deleting the directory costs one slow
 start and never any state.
+
+An entry is keyed by the module's absolute path, so recompiling a file replaces
+its entry; the directory grows only through paths that never recur. It is
+trimmed back under a configured size, oldest write first, after a session has
+started rather than during one.
+
+### Session summaries
+
+`<root>/cache/sessions.json` holds one summary per session file — the header
+fields, the message count, the first message, and the last activity time —
+keyed by the file's path, size, and modification time. Listing sessions
+otherwise reads every byte of every session file to count messages; a file
+whose size and mtime are unchanged is not read again.
+
+Exempt from migration obligations, like scratch: the file is derived from
+session files the lister can read again, so deleting it costs one slow listing
+and never any state. A key that does not match is a full re-read, which is what
+makes a rewritten or truncated session file correct rather than stale.
 
 ## 3. Project-local override
 

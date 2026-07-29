@@ -340,6 +340,16 @@
       },
       "description": "scratch workspace (sypi-scratch)"
     },
+    "ext": {
+      "type": "object",
+      "properties": {
+        "transpileCacheMb": {
+          "type": "number",
+          "description": "megabytes of transpiled extension modules kept on disk (default 32); 0 keeps everything"
+        }
+      },
+      "description": "optional extensions (sypi-ext)"
+    },
     "outclean": {
       "type": "object",
       "properties": {

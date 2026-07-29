@@ -39,6 +39,16 @@ miss that bookkeeping, so `session_start` names anything installed but not
 running and says why. That check sees index entries and local-path packages;
 a fetched package's names are not known until it is on disk.
 
+**Bounding the transpile cache.** The loader keeps every extension module's
+compiled form under `sypi/cache/transpile/`, keyed by the module's absolute
+path, so recompiling a file overwrites its entry and the directory only grows
+through paths that never come back — a checkout under a temp directory, an
+extension that was removed, an install that moved. `session_start` schedules a
+trim back under `ext.transpileCacheMb` (default 32), oldest write first, after
+the hook returns so no start waits on it. Evicting a live entry costs one
+recompile and makes it the newest entry rather than the oldest, and deleting
+the directory by hand costs one slow start and nothing else.
+
 **Refusals.** Installing a directory that declares no `pi.extensionApi` range is
 refused with the remedy stated, because install time is the last moment the
 author can still be told what to add. A declared range that excludes the running

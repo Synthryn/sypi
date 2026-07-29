@@ -26,6 +26,12 @@ import {
 	createCompactionSummaryMessage,
 	createCustomMessage,
 } from "./messages.ts";
+import {
+	flushSessionSummaries,
+	lookupSessionSummary,
+	recordSessionSummary,
+	type SessionSummary,
+} from "./session-summary-cache.ts";
 
 export const CURRENT_SESSION_VERSION = 3;
 
@@ -689,9 +695,26 @@ function getMessageActivityTime(entry: SessionMessageEntry): number | undefined 
 	return Number.isNaN(t) ? undefined : t;
 }
 
+function sessionInfoFromSummary(filePath: string, summary: SessionSummary): SessionInfo {
+	return {
+		path: filePath,
+		id: summary.id,
+		cwd: summary.cwd,
+		name: summary.name,
+		parentSessionPath: summary.parentSessionPath,
+		created: new Date(summary.createdMs),
+		modified: new Date(summary.modifiedMs),
+		messageCount: summary.messageCount,
+		firstMessage: summary.firstMessage,
+	};
+}
+
 async function buildSessionInfo(filePath: string): Promise<SessionInfo | null> {
 	try {
 		const stats = await stat(filePath);
+		const cached = lookupSessionSummary(filePath, stats.mtimeMs, stats.size);
+		if (cached) return sessionInfoFromSummary(filePath, cached);
+
 		let header: SessionHeader | null = null;
 		let messageCount = 0;
 		let firstMessage = "";
@@ -749,17 +772,18 @@ async function buildSessionInfo(filePath: string): Promise<SessionInfo | null> {
 					? new Date(headerTime)
 					: stats.mtime;
 
-		return {
-			path: filePath,
+		const summary: SessionSummary = {
 			id: header.id,
 			cwd,
 			name,
 			parentSessionPath,
-			created: new Date(header.timestamp),
-			modified,
+			createdMs: new Date(header.timestamp).getTime(),
+			modifiedMs: modified.getTime(),
 			messageCount,
 			firstMessage: firstMessage || "(no messages)",
 		};
+		recordSessionSummary(filePath, stats.mtimeMs, stats.size, summary);
+		return sessionInfoFromSummary(filePath, summary);
 	} catch {
 		return null;
 	}
@@ -858,6 +882,8 @@ async function buildSessionInfosWithConcurrency(
 		}
 	}
 
+	// One write per pass, after every summary this pass produced is in hand.
+	flushSessionSummaries();
 	return results;
 }
 

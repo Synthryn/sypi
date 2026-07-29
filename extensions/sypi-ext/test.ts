@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ExtensionContext } from "@synthryn/sypi-coding-agent";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -6,7 +6,9 @@ import {
   readProfile,
   resetStateCache,
   settingsPath,
+  sweepTranspileCache,
   type ToggleGate,
+  transpileCacheDir,
   writeProfile,
 } from "../../core/index.ts";
 import { createHarness, type Harness } from "../../test/harness.ts";
@@ -25,7 +27,7 @@ import {
   recordChoice,
   seedIndex,
 } from "./catalog.ts";
-import { gateWarning, registerExt } from "./index.ts";
+import { gateWarning, registerExt, transpileCacheMb } from "./index.ts";
 
 /** Run `/ext` with a scripted command ctx: `reload` stubbed and counted. */
 async function runExt(h: Harness, args: string, overlay?: string): Promise<{ reloads: number }> {
@@ -399,5 +401,68 @@ describe("sypi-ext startup warning", () => {
     await h.emit("session_start", {});
     expect(h.notifications.at(-1)?.level).toBe("warning");
     expect(h.notifications.at(-1)?.message).toContain("sypi-swagger");
+  });
+});
+
+/** Write `mb` megabytes into the transpile cache under `name`, aged `ageDays`. */
+function cacheEntry(name: string, mb: number, ageDays: number): string {
+  const dir = transpileCacheDir();
+  mkdirSync(dir, { recursive: true });
+  const file = join(dir, name);
+  writeFileSync(file, "x".repeat(mb * 1024 * 1024));
+  const when = new Date(Date.now() - ageDays * 86_400_000);
+  utimesSync(file, when, when);
+  return file;
+}
+
+describe("sypi-ext transpile cache", () => {
+  beforeEach(() => {
+    resetStateCache();
+  });
+
+  it("leaves a cache under the bound alone", () => {
+    createHarness();
+    cacheEntry("a.mjs", 1, 30);
+    cacheEntry("b.mjs", 1, 1);
+    expect(sweepTranspileCache(8)).toEqual([]);
+    expect(readdirSync(transpileCacheDir()).toSorted()).toEqual(["a.mjs", "b.mjs"]);
+  });
+
+  it("trims back under the bound, oldest write first", () => {
+    createHarness();
+    cacheEntry("oldest.mjs", 2, 90);
+    cacheEntry("older.mjs", 2, 30);
+    cacheEntry("newest.mjs", 2, 0);
+    expect(sweepTranspileCache(5)).toEqual(["oldest.mjs"]);
+    expect(readdirSync(transpileCacheDir()).toSorted()).toEqual(["newest.mjs", "older.mjs"]);
+  });
+
+  it("keeps everything at 0, and never throws on a cache that is not there", () => {
+    createHarness();
+    cacheEntry("a.mjs", 2, 90);
+    expect(sweepTranspileCache(0)).toEqual([]);
+    expect(sweepTranspileCache(-1)).toEqual([]);
+    rmSync(transpileCacheDir(), { recursive: true, force: true });
+    expect(sweepTranspileCache(1)).toEqual([]);
+  });
+
+  it("takes the bound from the profile, defaulting to 32", () => {
+    const h = createHarness();
+    expect(transpileCacheMb(h.cwd)).toBe(32);
+    writeProfile({ name: "personal", ext: { transpileCacheMb: 4 } });
+    expect(transpileCacheMb(h.cwd)).toBe(4);
+    writeProfile({ name: "personal", ext: { transpileCacheMb: -1 } });
+    expect(transpileCacheMb(h.cwd)).toBe(32);
+  });
+
+  it("sweeps after session start rather than during it", async () => {
+    const h = createHarness();
+    writeProfile({ name: "personal", ext: { transpileCacheMb: 1 } });
+    cacheEntry("stale.mjs", 2, 90);
+    await h.load(registerExt);
+    await h.emit("session_start", {});
+    expect(readdirSync(transpileCacheDir())).toEqual(["stale.mjs"]);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(readdirSync(transpileCacheDir())).toEqual([]);
   });
 });
