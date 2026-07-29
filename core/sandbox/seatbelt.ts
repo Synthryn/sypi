@@ -1,5 +1,5 @@
 /**
- * sypi-sandbox/seatbelt — builds a macOS seatbelt profile and wraps a bash
+ * sypi-core/sandbox/seatbelt — builds a macOS seatbelt profile and wraps a bash
  * command so the kernel enforces it: allow-by-default, deny file writes, then
  * re-allow under cwd + temp + trusted roots. Wrapped as `sandbox-exec -p
  * '<profile>' /bin/sh -c '<command>'` so the command's own redirections run

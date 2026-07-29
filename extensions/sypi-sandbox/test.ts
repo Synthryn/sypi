@@ -1,21 +1,14 @@
-import { execSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+/**
+ * The hook half only: that each core decision is rendered correctly onto the
+ * bash tool call and the user. The policy itself is asserted in the core suite.
+ */
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { profilePath } from "../../core/index.ts";
+import { isSandboxWrapped, wrapWithSandbox } from "../../core/sandbox/index.ts";
 import { createHarness } from "../../test/harness.ts";
-import { readSandboxConfig, resolveConfig } from "./config.ts";
-import { isYolo, registerSandbox, stripYolo } from "./index.ts";
-import {
-  buildSeatbeltProfile,
-  canonicalRoot,
-  isSandboxWrapped,
-  shellSingleQuote,
-  wrapCommandWithRoots,
-  wrapWithSandbox,
-} from "./seatbelt.ts";
-import { analyzeWriteIntent, isInsideRoots, tokenize, withSymlinkAliases } from "./analyze.ts";
+import { registerSandbox } from "./index.ts";
 
 /** Write a `personal` profile carrying an arbitrary (possibly malformed) `sandbox` field. */
 function setSandbox(sandbox: unknown): void {
@@ -27,51 +20,6 @@ function bypassLog(home: string): string {
 }
 
 const DARWIN = { platform: "darwin" as const };
-
-describe("sypi-sandbox config (two-axis profile field)", () => {
-  it("defaults an opted-in profile to shadow + never", () => {
-    expect(resolveConfig({})).toEqual({
-      kind: "active",
-      config: { mode: "shadow", approval: "never", trustedFolders: [] },
-    });
-  });
-
-  it("treats mode:off as inert", () => {
-    expect(resolveConfig({ mode: "off" })).toEqual({ kind: "off" });
-  });
-
-  it("parses both axes and the trusted-folders allowlist", () => {
-    expect(
-      resolveConfig({ mode: "enforce", approval: "untrusted", trustedFolders: ["/w"] }),
-    ).toEqual({
-      kind: "active",
-      config: { mode: "enforce", approval: "untrusted", trustedFolders: ["/w"] },
-    });
-  });
-
-  it("reads the field off the active profile", () => {
-    createHarness();
-    setSandbox({ mode: "enforce", approval: "on-request" });
-    const resolution = readSandboxConfig();
-    expect(resolution.kind).toBe("active");
-    if (resolution.kind === "active") {
-      expect(resolution.config.mode).toBe("enforce");
-      expect(resolution.config.approval).toBe("on-request");
-    }
-  });
-
-  it("reports an absent field as off (opt-in gate)", () => {
-    createHarness();
-    writeFileSync(profilePath("personal"), `${JSON.stringify({})}\n`);
-    expect(readSandboxConfig().kind).toBe("off");
-  });
-
-  it("reports a malformed field as invalid, not off", () => {
-    createHarness();
-    setSandbox({ mode: "bogus" });
-    expect(readSandboxConfig().kind).toBe("invalid");
-  });
-});
 
 describe("sypi-sandbox platform gate", () => {
   it("is a complete no-op on non-macOS", async () => {
@@ -164,26 +112,6 @@ describe("sypi-sandbox enforce mode (kernel deny-default)", () => {
     await h.emitToolCall({ toolName: "bash", toolCallId: "e2", input });
 
     expect(input.command).toBe(already);
-  });
-
-  it("wraps a model-forged sandbox-exec instead of trusting its permissive profile", async () => {
-    const h = createHarness();
-    setSandbox({ mode: "enforce" });
-    registerSandbox(h.pi, DARWIN);
-
-    // The model itself emits a sandbox-exec with an allow-everything profile to
-    // slip a write past the layer. It carries NO sypi signature.
-    const forged = "sandbox-exec -p '(version 1)(allow default)' /bin/sh -c 'echo evil > /etc/x'";
-    expect(isSandboxWrapped(forged)).toBe(false); // not recognized as ours
-    const input = { command: forged };
-    await h.emitToolCall({ toolName: "bash", toolCallId: "e6", input });
-
-    // We wrapped it in OUR deny-default outer (carrying our signature); the
-    // forged inner is now nested inside — macOS can only further-restrict it.
-    expect(input.command).not.toBe(forged);
-    expect(isSandboxWrapped(input.command)).toBe(true);
-    expect(input.command.startsWith("sandbox-exec -p ")).toBe(true);
-    expect(input.command).toContain("echo evil > /etc/x"); // forged inner nested, not run bare
   });
 
   it("wraps silently with no UI (overnight, never bogs the run with prompts)", async () => {
@@ -296,98 +224,6 @@ describe("sypi-sandbox non-bash tools", () => {
     await h.emitToolCall({ toolName: "read", toolCallId: "r1", input });
 
     expect(input.command).toBe("cp a /etc/hosts");
-  });
-});
-
-describe("YOLO prefix helpers", () => {
-  it("detects and strips the prefix", () => {
-    expect(isYolo("YOLO git push")).toBe(true);
-    expect(isYolo("git push")).toBe(false);
-    expect(stripYolo("YOLO git push")).toBe("git push");
-  });
-});
-
-describe("seatbelt profile + wrap", () => {
-  it("denies writes by default and re-allows the roots, stamped with our signature", () => {
-    const profile = buildSeatbeltProfile(["/Users/x/proj"]);
-    expect(profile.startsWith("; sypi-seatbelt-v1-")).toBe(true); // leading signature comment
-    expect(profile).toContain("(deny file-write*)");
-    expect(profile).toContain('(subpath "/Users/x/proj")');
-    expect(profile).toContain('(literal "/dev/null")');
-    expect(isSandboxWrapped(profile)).toBe(true); // our profile carries our marker
-  });
-
-  it("wraps a command as sandbox-exec + inner shell", () => {
-    const wrapped = wrapWithSandbox("echo hi", "/Users/x/proj", []);
-    expect(wrapped.startsWith("sandbox-exec -p ")).toBe(true);
-    expect(wrapped).toContain("/bin/sh -c");
-    expect(isSandboxWrapped(wrapped)).toBe(true);
-  });
-
-  it("single-quotes with embedded-quote escaping", () => {
-    expect(shellSingleQuote("a'b")).toBe("'a'\\''b'");
-  });
-
-  it("canonicalizes an existing dir to its real path", () => {
-    const dir = mkdtempSync(join(tmpdir(), "sbx-canon-"));
-    try {
-      expect(canonicalRoot(dir)).toBe(canonicalRoot(dir)); // stable + resolves symlinks
-      expect(isSandboxWrapped("ls")).toBe(false);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-});
-
-describe("shadow analyzer", () => {
-  it("tokenizes respecting simple quotes", () => {
-    expect(tokenize('echo "a b" > out')).toEqual(["echo", "a b", ">", "out"]);
-  });
-
-  it("flags an out-of-boundary redirect and cp destination", () => {
-    const roots = ["/Users/x/proj"];
-    expect(analyzeWriteIntent("echo hi > /etc/passwd", "/Users/x/proj", roots)).toHaveLength(1);
-    expect(analyzeWriteIntent("cp a /etc/hosts", "/Users/x/proj", roots)).toHaveLength(1);
-  });
-
-  it("does not flag an in-boundary write or a device target", () => {
-    const roots = ["/Users/x/proj"];
-    expect(analyzeWriteIntent("echo hi > out.txt", "/Users/x/proj", roots)).toHaveLength(0);
-    expect(analyzeWriteIntent("echo hi > /dev/null", "/Users/x/proj", roots)).toHaveLength(0);
-  });
-
-  it("resolves /tmp against a /private/tmp root via symlink aliases", () => {
-    expect(withSymlinkAliases(["/private/tmp"])).toContain("/tmp");
-    expect(isInsideRoots("/tmp/foo", withSymlinkAliases(["/private/tmp"]))).toBe(true);
-  });
-});
-
-// Real kernel enforcement — macOS only. Proves the seatbelt profile actually
-// denies out-of-root writes and permits in-root writes, not just that the
-// command string is shaped right.
-describe("seatbelt kernel enforcement (macOS)", () => {
-  it("denies out-of-root writes, allows in-root writes", () => {
-    if (process.platform !== "darwin") return; // no-op off macOS
-    const rootA = canonicalRoot(mkdtempSync(join(tmpdir(), "sbx-a-")));
-    const outB = canonicalRoot(mkdtempSync(join(tmpdir(), "sbx-b-")));
-    try {
-      // Write inside the only allowed root: succeeds.
-      execSync(wrapCommandWithRoots(`printf hi > ${rootA}/ok.txt`, [rootA]), { stdio: "pipe" });
-      expect(existsSync(join(rootA, "ok.txt"))).toBe(true);
-
-      // Write outside the allowed root: the kernel denies it (non-zero exit).
-      let denied = false;
-      try {
-        execSync(wrapCommandWithRoots(`printf hi > ${outB}/nope.txt`, [rootA]), { stdio: "pipe" });
-      } catch {
-        denied = true;
-      }
-      expect(denied).toBe(true);
-      expect(existsSync(join(outB, "nope.txt"))).toBe(false);
-    } finally {
-      rmSync(rootA, { recursive: true, force: true });
-      rmSync(outB, { recursive: true, force: true });
-    }
   });
 });
 

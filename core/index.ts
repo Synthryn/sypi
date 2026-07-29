@@ -33,11 +33,17 @@ export * from "./width.ts";
 // Heavy modules — types only (free); values via allowlisted deep import.
 export type * from "./bounder.ts";
 export type * from "./cc-seed.ts";
+export type * from "./checkpoint.ts";
 export type * from "./credentials.ts";
 export type * from "./gate.ts";
+export type * from "./git.ts";
 export type * from "./llm-child.ts";
 export type * from "./markdown.ts";
 export type * from "./oauth-code.ts";
 export type * from "./oauth-device.ts";
+export type * from "./plan.ts";
 export type * from "./provider-auth.ts";
+export type * from "./review.ts";
+export type * from "./sandbox/index.ts";
 export type * from "./secrets.ts";
+export type * from "./taskstore.ts";

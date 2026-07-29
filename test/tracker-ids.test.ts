@@ -3,11 +3,10 @@
  * never belong in tracked file content or a commit subject — the tracker
  * is not part of the shipped artifact.
  *
- * The task-tool extensions (`sypi-plan`, `sypi-tasks`) are the sole
- * exemption: they implement and test the generic `PREFIX-NUMBER` task-id
- * format as their own shipped default behavior — a fixture like `T-001`
- * there is sample data for a feature that works on any prefix, not a
- * reference to one of our own tickets.
+ * The task-store code and its callers are the sole exemption: they implement
+ * and test the generic `PREFIX-NUMBER` task-id format as their own shipped
+ * default behavior — a fixture like `T-001` there is sample data for a feature
+ * that works on any prefix, not a reference to one of our own tickets.
  */
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -19,9 +18,15 @@ import { describe, expect, it } from "vitest";
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const TRACKER_ID = /(^|[^A-Za-z0-9])T-[0-9]{3,}([^0-9]|$)/;
 
-/** Directories exempt from the scan: vendored upstream, and the two
- * extensions that ship the generic id format itself (see file header). */
-const EXEMPT = ["packages/", "extensions/sypi-plan/", "extensions/sypi-tasks/"];
+/** Paths exempt from the scan: vendored upstream, and the code and tests that
+ * ship the generic id format itself (see file header). */
+const EXEMPT = [
+  "packages/",
+  "core/taskstore.ts",
+  "extensions/sypi-plan/",
+  "extensions/sypi-tasks/",
+  "test/core/plan.test.ts",
+];
 
 /**
  * Files we authored that happen to live inside the vendored tree. The blanket

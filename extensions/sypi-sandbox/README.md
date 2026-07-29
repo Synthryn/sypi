@@ -1,14 +1,35 @@
 # sypi-sandbox
 
-Opt-in macOS filesystem sandbox (seatbelt) for the agent's bash tool, built
-observe-before-enforce. A `tool_call` hook reads the active profile's two-axis
-`sandbox` field and either **observes** commands that write outside the
-workspace boundary (`shadow`, report-only) or **enforces** the boundary with the
-kernel by wrapping the command in `sandbox-exec` (`enforce`). It rewrites the
-bash command in place through the same seam sypi-rtk uses to proxy commands
-(mutate `event.input.command`), which is the only mechanism Pi exposes that can
-change what bash runs. On Windows/Linux the extension registers nothing and is a
-complete no-op; with no `sandbox` field in the profile it is inert (opt-in).
+The hook half of the filesystem-sandbox subsystem. The subsystem itself —
+profile resolution, the shadow-mode write scan, the seatbelt wrapper, and the
+per-command policy — lives in `core/sandbox/` and needs no extension API. This
+extension owns only what an extension can do: a `tool_call` hook that hands each
+bash command to `decideCommand` and renders the answer, mutating
+`event.input.command` in place (the same seam sypi-rtk uses, and the only
+mechanism Pi exposes that can change what bash runs).
+
+Opt-in and observe-before-enforce: the active profile's two-axis `sandbox` field
+selects between **observing** commands that write outside the workspace boundary
+(`shadow`, report-only) and **enforcing** the boundary with the kernel by
+wrapping the command in `sandbox-exec` (`enforce`). With no `sandbox` field in
+the profile it is inert.
+
+## Platform coverage, stated once
+
+`core/sandbox`'s `sandboxSupport(platform)` is the single place coverage is
+claimed, and a core test asserts no platform but macOS claims any:
+
+- **macOS** — a real, kernel-enforced boundary via `sandbox-exec` (seatbelt).
+  Apple has deprecated `sandbox-exec` since 10.10; it works today and could be
+  removed in a future release.
+- **Linux, Windows, everything else** — **no filesystem sandbox at all**. The
+  extension registers no hook rather than shipping a no-op that could read as
+  coverage.
+
+Even where it works, the boundary covers **processes sypi launches**. It does
+not constrain sypi itself, and it does not constrain extension code, which runs
+inside sypi. It is `bash`-only and write-only: reads and network are not
+restricted.
 
 ## Profile field (two axes)
 
@@ -35,8 +56,9 @@ One field, `sandbox`, composes two orthogonal axes plus a write allowlist:
 
 The `shadow` scan is a bounded, deterministic static analysis (no LLM, no added
 bash latency); it is a heuristic, so the SOUND boundary is the kernel seatbelt of
-`enforce` mode. A malformed `sandbox` field disables the layer with a one-time
-warning rather than failing silently.
+`enforce` mode. A malformed `sandbox` field fails CLOSED to a shadow config —
+observe and report, never block — with a one-time warning rather than silently
+leaving the layer off.
 
 ## YOLO bypass
 

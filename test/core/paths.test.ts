@@ -1,8 +1,10 @@
-import { existsSync, mkdirSync } from "node:fs";
-import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { delimiter, join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
 import {
   agentDir,
+  hostCommand,
   sypiHome,
   projectDir,
   projectOverrideDir,
@@ -40,5 +42,38 @@ describe("core/paths", () => {
     expect(projectOverrideDir(h.cwd)).toBeUndefined();
     mkdirSync(join(h.cwd, ".pi", "sypi"), { recursive: true });
     expect(projectOverrideDir(h.cwd)).toBe(join(h.cwd, ".pi", "sypi"));
+  });
+});
+
+/** A PATH entry holding exactly the given executables, and nothing else. */
+function pathWith(...names: readonly string[]): string {
+  const dir = mkdtempSync(join(tmpdir(), "sypi-path-"));
+  for (const name of names) writeFileSync(join(dir, name), "", { mode: 0o755 });
+  return dir;
+}
+
+describe("core/paths host command", () => {
+  const originalPath = process.env["PATH"];
+
+  afterEach(() => {
+    process.env["PATH"] = originalPath;
+  });
+
+  it("prefers this project's own binary", () => {
+    // The coexistence case: both installed, ours wins for our own children.
+    process.env["PATH"] = pathWith("sypi", "pi");
+    expect(hostCommand()).toBe("sypi");
+  });
+
+  it("falls back to the host it is installed into", () => {
+    process.env["PATH"] = pathWith("pi");
+    expect(hostCommand()).toBe("pi");
+  });
+
+  it("names the shipped binary when neither is installed", () => {
+    // Nothing to probe: a spawn should fail naming the command we ship, not
+    // the one we fall back to.
+    process.env["PATH"] = [pathWith(), pathWith()].join(delimiter);
+    expect(hostCommand()).toBe("sypi");
   });
 });

@@ -1,13 +1,17 @@
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+/**
+ * The surface half only: the tool, the `/plan` command, the review board, and
+ * restoring a draft on resume. The plan model and the approval write are
+ * asserted in the core suite.
+ */
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ExtensionContext } from "@synthryn/sypi-coding-agent";
 import type { SelectListTheme } from "@synthryn/sypi-tui";
 import { beforeEach, describe, expect, it } from "vitest";
-import { profilePath, resetProfileWatch, setActiveProfile } from "../../core/index.ts";
+import { resetProfileWatch } from "../../core/index.ts";
+import { resolveTaskTarget } from "../../core/taskstore.ts";
 import { createHarness, type Harness } from "../../test/harness.ts";
 import extension, { buildReviewBoard } from "./index.ts";
-import { DEFAULT_MIN_STEPS, normalizeSteps, planMinSteps, renderPlan } from "./plan.ts";
-import { resolveTaskTarget } from "./taskstore.ts";
 
 /** Task files (`<prefix>-<n>.md`) currently in the store for `cwd`, sorted. */
 function taskFiles(cwd: string): string[] {
@@ -33,27 +37,6 @@ describe("sypi-plan", () => {
     resetProfileWatch();
     h = createHarness();
     await h.load(extension);
-  });
-
-  // ── pure model ─────────────────────────────────────────────────────────────
-
-  it("renders a plan as a numbered ASCII list", () => {
-    expect(renderPlan({ steps: ["first", "second"], approved: false })).toBe("1. first\n2. second");
-    expect(renderPlan({ title: "ship v1", steps: ["a"], approved: false })).toBe(
-      "Plan: ship v1\n1. a",
-    );
-  });
-
-  it("normalizeSteps trims and drops blank steps", () => {
-    expect(normalizeSteps([" a ", "", "  ", "b"])).toEqual(["a", "b"]);
-  });
-
-  it("normalizeSteps collapses embedded newlines/whitespace to one line", () => {
-    // A model-drafted multi-line step must not survive as a bare frontmatter line.
-    expect(normalizeSteps(["Refactor parser\nand add tests"])).toEqual([
-      "Refactor parser and add tests",
-    ]);
-    expect(normalizeSteps(["a\t \n b"])).toEqual(["a b"]);
   });
 
   // ── draft (writes nothing) ──────────────────────────────────────────────────
@@ -85,29 +68,12 @@ describe("sypi-plan", () => {
 
   // ── approve (materializes into the task-file shape) ──────────────────────────
 
-  it("op:approve materializes each step as a task in the on-disk task-file shape", async () => {
+  it("op:approve materializes the draft and clears the footer", async () => {
     await h.callTool("plan", { op: "draft", steps: ["build the parser", "wire the CLI"] });
     const result = await h.callTool("plan", { op: "approve" });
     expect(result.isError).not.toBe(true);
     expect(result.content[0]?.text).toContain("2 tasks created");
-
-    const files = taskFiles(h.cwd);
-    expect(files).toEqual(["T-001.md", "T-002.md"]);
-
-    const first = readTaskFile(h.cwd, "T-001.md");
-    expect(first.startsWith("---\n")).toBe(true);
-    expect(first).toContain("id: T-001");
-    expect(first).toContain("title: build the parser");
-    expect(first).toContain("status: todo");
-    expect(first).toContain("assignee: null");
-    expect(first).toContain("priority: null");
-    expect(first).toContain("tags: []");
-    expect(first).toContain("depends_on: []");
-    expect(first).toContain("## Goal");
-    expect(first).toContain("## Acceptance Criteria");
-    expect(first).toContain("- [ ]");
-    expect(first).toContain("## Progress");
-    expect(readTaskFile(h.cwd, "T-002.md")).toContain("title: wire the CLI");
+    expect(taskFiles(h.cwd)).toEqual(["T-001.md", "T-002.md"]);
 
     // Footer clears once approved; a second approve is idempotent.
     expect(h.statuses.has("sypi-plan")).toBe(false);
@@ -119,13 +85,6 @@ describe("sypi-plan", () => {
   it("op:approve with no plan is an error", async () => {
     const result = await h.callTool("plan", { op: "approve" });
     expect(result.isError).toBe(true);
-  });
-
-  it("a step title that needs YAML quoting round-trips (parse-safe)", async () => {
-    await h.callTool("plan", { op: "draft", steps: ["fix: the thing"] });
-    await h.callTool("plan", { op: "approve" });
-    // "fix: the thing" contains ": " so it must be quoted in frontmatter.
-    expect(readTaskFile(h.cwd, "T-001.md")).toContain('title: "fix: the thing"');
   });
 
   // ── review board (centered) ──────────────────────────────────────────────────
@@ -294,19 +253,5 @@ describe("sypi-plan", () => {
     expect((await h.callTool("plan", { op: "show" })).content[0]?.text).toBe(
       "1. restored 1\n2. restored 2",
     );
-  });
-
-  // ── profile toggle (plan.minSteps, read defensively) ─────────────────────────
-
-  it("planMinSteps defaults when the profile carries no plan.minSteps", () => {
-    expect(planMinSteps(h.cwd)).toBe(DEFAULT_MIN_STEPS);
-  });
-
-  it("planMinSteps honors a profile's plan.minSteps override", () => {
-    // The `plan` key is not in core's profile schema yet (tolerated, read
-    // defensively) — write the profile file directly and activate it.
-    writeFileSync(profilePath("planner"), `${JSON.stringify({ plan: { minSteps: 5 } })}\n`);
-    setActiveProfile("planner");
-    expect(planMinSteps(h.cwd)).toBe(5);
   });
 });

@@ -38,6 +38,7 @@ import {
   clampLines,
   DEFAULT_PROFILE,
   genericToolCard,
+  hostCommand,
   type LineBuilder,
   listProfiles,
   mountBoard,
@@ -481,7 +482,7 @@ export function childFailureReason(
 /**
  * Launch a real subagent child in its worktree, prompt fed on stdin, running
  * in JSON mode. Replies flow down via a per-child reply dir the child's gate
- * polls, since stdin must end for `pi --mode json` to build the prompt.
+ * polls, since stdin must end for `--mode json` to build the prompt.
  */
 export function launchChild(
   record: AgentRecord,
@@ -492,10 +493,10 @@ export function launchChild(
   profile?: string,
   defs?: ReadonlyMap<string, AgentDef>,
 ): ChildHandle {
-  const command = process.env["SYPI_SUBAGENT_CMD"] ?? "pi";
+  const command = process.env["SYPI_SUBAGENT_CMD"] ?? hostCommand();
   const prompt = buildChildPrompt(def, profile, defs);
   // Replies flow down via this per-child reply dir (not stdin — stdin must
-  // end for `pi --mode json` to build the initial prompt from it, so the
+  // end for `--mode json` to build the initial prompt from it, so the
   // parent can't use it as an ongoing channel; the child's gate polls here).
   const replyDir = mkdtempSync(join(stateDir("subagents"), "chan-"));
   const child = spawn(command, [...JSON_MODE_ARGS, ...childArgs(def, profile)], {

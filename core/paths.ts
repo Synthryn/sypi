@@ -6,9 +6,41 @@
 import { createHash } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, join, resolve } from "node:path";
+import { basename, delimiter, join, resolve } from "node:path";
 
 const DAY_MS = 86_400_000;
+
+/** The shipped binary — what a child session is launched with. */
+const HOST_BINARY = "sypi";
+
+/**
+ * The host binary to fall back on. sypi also ships as a package installed into
+ * the upstream host, and in that layout only the host's own binary is on PATH.
+ */
+const HOST_BINARY_FALLBACK = "pi";
+
+function onPath(name: string): boolean {
+  const suffixes =
+    process.platform === "win32" ? (process.env["PATHEXT"] ?? ".EXE;.CMD;.BAT").split(";") : [""];
+  for (const dir of (process.env["PATH"] ?? "").split(delimiter)) {
+    if (dir === "") continue;
+    for (const suffix of suffixes) {
+      if (existsSync(join(dir, `${name}${suffix}`))) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * The command that re-launches this harness for a headless child session. The
+ * fallback applies only when it is actually installed and ours is not — with
+ * neither present the spawn should fail naming the command we ship. Resolved
+ * per call rather than memoized, so a test that rewrites PATH sees its answer.
+ */
+export function hostCommand(): string {
+  if (onPath(HOST_BINARY)) return HOST_BINARY;
+  return onPath(HOST_BINARY_FALLBACK) ? HOST_BINARY_FALLBACK : HOST_BINARY;
+}
 
 /** Pi's agent home (`~/.pi/agent` or PI_CODING_AGENT_DIR). */
 export function agentDir(): string {

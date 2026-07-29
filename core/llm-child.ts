@@ -1,13 +1,13 @@
 /**
  * sypi-core/llm-child — a headless one-shot LLM query on the cheapest
- * currently-authed provider, spawning a `pi --mode json` child (its own OAuth
- * extensions inject first-party identity headers automatically).
+ * currently-authed provider, spawning a `--mode json` child of the host CLI
+ * (its own OAuth extensions inject first-party identity headers automatically).
  */
 import { execFileSync, spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { type TSchema, Type } from "typebox";
 import { Check } from "typebox/value";
-import { authPath } from "./paths.ts";
+import { authPath, hostCommand } from "./paths.ts";
 
 /** Raw auth.json contents keyed by provider ({} when missing/corrupt). */
 export type AuthMap = Record<string, unknown>;
@@ -146,7 +146,7 @@ const STRUCTURED_OUTPUT_FLAG = "--output-schema";
 /** Total attempts in the no-constraint fallback: one shot plus one retry. */
 const JSON_RETRY_ATTEMPTS = 2;
 
-/** Whether the host `pi` accepts a schema for constrained decoding, feature-detected off `pi --help`. */
+/** Whether the host CLI accepts a schema for constrained decoding, feature-detected off `--help`. */
 export type StructuredOutputProbe = () => boolean;
 
 /** Memoized `--help` probe. Fail-closed to `false` on any error, so callers fall back to validate-and-retry. */
@@ -154,7 +154,7 @@ let structuredOutputSupport: boolean | undefined;
 function hostSupportsStructuredOutput(): boolean {
   if (structuredOutputSupport === undefined) {
     try {
-      const command = process.env["SYPI_LLM_CMD"] ?? "pi";
+      const command = process.env["SYPI_LLM_CMD"] ?? hostCommand();
       const help = execFileSync(command, ["--help"], {
         encoding: "utf8",
         timeout: 5_000,
@@ -191,7 +191,7 @@ function validateJson(schema: TSchema, text: string | undefined): string | undef
 }
 
 /**
- * The real spawn: `pi --mode json -p --no-session --model <ref>`, prompt fed
+ * The real spawn: `--mode json -p --no-session --model <ref>`, prompt fed
  * on stdin, stdout accumulated (bounded). The child's own OAuth extensions
  * carry provider identity — nothing here sets any. Never throws.
  */
@@ -201,7 +201,7 @@ function spawnPiChild(
   system: string | undefined,
   schema?: TSchema,
 ): LlmChildHandle {
-  const command = process.env["SYPI_LLM_CMD"] ?? "pi";
+  const command = process.env["SYPI_LLM_CMD"] ?? hostCommand();
   const structured = schema !== undefined ? [STRUCTURED_OUTPUT_FLAG, JSON.stringify(schema)] : [];
   const child = spawn(command, [...JSON_MODE_ARGS, "--model", model, ...structured], {
     stdio: ["pipe", "pipe", "ignore"],

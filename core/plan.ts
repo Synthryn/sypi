@@ -1,10 +1,11 @@
 /**
- * Plan model: the pure, deterministic core of sypi-plan. A plan is a
- * numbered, ordered list of steps that a human reviews and edits BEFORE any file
- * is touched; on approval the steps are materialized into the task store. No LLM
- * call, no I/O here, just shape, rendering, and edits.
+ * sypi-core/plan — the plan subsystem. A plan is a numbered, ordered list of
+ * steps a human reviews and edits BEFORE any file is touched; on approval the
+ * steps are materialized into the task store. Deterministic: no LLM call, and
+ * the only I/O is the profile read and the approval write.
  */
-import { readProfile, activeProfile } from "../../core/index.ts";
+import { readProfile, activeProfile } from "./profile.ts";
+import { materializeTasks } from "./taskstore.ts";
 
 export interface PlanState {
   /** Optional plan title (the task the plan is for). */
@@ -43,6 +44,20 @@ export function renderPlan(plan: PlanState): string {
     lines.push(`approved -> ${plan.taskIds.join(", ")}`);
   }
   return lines.join("\n");
+}
+
+/**
+ * Materialize an unapproved plan's steps as tasks and mark it approved, in the
+ * one order that keeps the two consistent: a failed write leaves the plan
+ * unapproved. Re-approving an already-approved plan is a no-op returning the
+ * ids it produced the first time. Throws `Error` when the write fails.
+ */
+export function approvePlan(plan: PlanState, cwd: string): string[] {
+  if (plan.approved && plan.taskIds !== undefined) return plan.taskIds;
+  const ids = materializeTasks(cwd, plan.steps);
+  plan.approved = true;
+  plan.taskIds = ids;
+  return ids;
 }
 
 /** Read defensively: the `plan` key is not (yet) in core's profile schema. */

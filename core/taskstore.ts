@@ -1,13 +1,13 @@
 /**
- * Task materializer: writes approved plan steps as task files in the same
- * on-disk shape sypi-tasks reads (`.ordna/config.yaml`, `tasks/*.md`),
- * without importing that extension. Frontmatter key order, scalar quoting,
- * and the body template reproduce that format exactly, so a plan-created
- * task round-trips through the ordna reader unchanged.
+ * sypi-core/taskstore — writes task files in the same on-disk shape sypi-tasks
+ * reads (`.ordna/config.yaml`, `tasks/*.md`), without importing that extension.
+ * Frontmatter key order, scalar quoting, and the body template reproduce that
+ * format exactly, so a task written here round-trips through the ordna reader
+ * unchanged.
  */
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { projectDir } from "../../core/index.ts";
+import { projectDir } from "./paths.ts";
 
 /** The subset of ordna config a plan needs to write a task. */
 export interface TaskConfig {
@@ -255,19 +255,22 @@ function nextId(target: TaskTarget): string {
   return `${idPrefix}-${String(max + 1).padStart(zeroPad, "0")}`;
 }
 
-/** Each write re-scans for the next id so consecutive creates never collide. */
-export function materializePlan(cwd: string, steps: readonly string[]): string[] {
+/**
+ * Write one task per title, returning the ids created. Each write re-scans for
+ * the next id so consecutive creates never collide.
+ */
+export function materializeTasks(cwd: string, titles: readonly string[]): string[] {
   const target = resolveTaskTarget(cwd);
   const status = target.config.statuses[0] ?? "todo";
   const today = utcToday();
   mkdirSync(target.dir, { recursive: true });
   const ids: string[] = [];
-  for (const step of steps) {
+  for (const title of titles) {
     const id = nextId(target);
     if (!VALID_ID.test(id)) {
       throw new Error(`invalid task id "${id}" — must be PREFIX-NUMBER (e.g. T-001)`);
     }
-    writeFileSync(join(target.dir, `${id}.md`), serializeTask(id, step, status, today));
+    writeFileSync(join(target.dir, `${id}.md`), serializeTask(id, title, status, today));
     ids.push(id);
   }
   return ids;

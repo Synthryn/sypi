@@ -1,37 +1,30 @@
 /**
- * sypi-sandbox — opt-in macOS filesystem sandbox (seatbelt), observe-first.
+ * sypi-sandbox — the hook half of the core sandbox subsystem.
  *
- * A `tool_call` hook over bash that, per the profile's `sandbox` field, either
- * OBSERVES writes escaping the workspace boundary (`shadow`, report-only) or
- * ENFORCES it with the kernel via `sandbox-exec` (`enforce`), by mutating
- * `event.input.command` in place. macOS only — Windows/Linux get a no-op.
- *
- * `YOLO ` prefix runs that one command unsandboxed: re-typed per invocation,
- * never persisted, always appended to a bypass log.
+ * A `tool_call` hook over bash that hands each command to `core/sandbox` and
+ * renders the decision it gets back: report it (shadow), wrap it so the kernel
+ * enforces the boundary (enforce), ask the human, or let it through. All the
+ * policy lives in core; this file owns only what an extension can do — reading
+ * the event, mutating `event.input.command`, and talking to the user.
  */
-import { appendFileSync } from "node:fs";
-import { join } from "node:path";
 import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
-import { stateDir } from "../../core/index.ts";
-import { readSandboxConfig, type SandboxConfig, type SandboxMode } from "./config.ts";
-import { analyzeWriteIntent, type WriteIntent } from "./analyze.ts";
-import { defaultWriteRoots, isSandboxWrapped, wrapWithSandbox } from "./seatbelt.ts";
+import {
+  decideCommand,
+  logSandboxBypass,
+  readSandboxConfig,
+  sandboxSupport,
+  type SandboxMode,
+  targetList,
+  type WriteIntent,
+} from "../../core/sandbox/index.ts";
 
 /** Options for {@link registerSandbox}; `platform` is the test seam for the OS gate. */
 export interface SandboxOptions {
   platform?: NodeJS.Platform;
 }
 
-/** The `YOLO ` per-invocation bypass prefix — mirrors rtk's `NORTK ` escape hatch. */
-const YOLO_PREFIX = /^\s*YOLO\s+/;
-
 /** The session entry other extensions (e.g. the statusline) can read. */
 const SANDBOX_ENTRY = "sypi.sandbox";
-
-interface SandboxEntry {
-  mode: SandboxMode;
-  outOfBounds: string[];
-}
 
 /** Just the ctx surface this extension touches. */
 interface SandboxCtx {
@@ -43,28 +36,9 @@ interface SandboxCtx {
   };
 }
 
-export function isYolo(command: string): boolean {
-  return YOLO_PREFIX.test(command);
-}
-
-export function stripYolo(command: string): string {
-  return command.replace(YOLO_PREFIX, "");
-}
-
-export function logSandboxBypass(command: string): void {
-  const path = join(stateDir("logs"), "sandbox-bypass.log");
-  appendFileSync(path, `${new Date().toISOString()}\t${command.trim()}\n`);
-}
-
-function targetList(intents: readonly WriteIntent[]): string {
-  return intents
-    .slice(0, 3)
-    .map((intent) => intent.target)
-    .join(", ");
-}
-
-function wantsPrompt(config: SandboxConfig, flagged: boolean, hasUI: boolean): boolean {
-  return flagged && hasUI && (config.approval === "on-request" || config.approval === "untrusted");
+interface SandboxEntry {
+  mode: SandboxMode;
+  outOfBounds: string[];
 }
 
 function reportShadow(pi: ExtensionAPI, c: SandboxCtx, intents: readonly WriteIntent[]): void {
@@ -80,8 +54,9 @@ function reportShadow(pi: ExtensionAPI, c: SandboxCtx, intents: readonly WriteIn
 }
 
 export function registerSandbox(pi: ExtensionAPI, options?: SandboxOptions): void {
-  const platform = options?.platform ?? process.platform;
-  if (platform !== "darwin") return;
+  // No kernel boundary on this platform means no hook at all — never a no-op
+  // that reports itself as coverage.
+  if (!sandboxSupport(options?.platform ?? process.platform).enforced) return;
 
   // One-time notice for a malformed `sandbox` field falling back to shadow.
   let notifiedInvalid = false;
@@ -106,47 +81,43 @@ export function registerSandbox(pi: ExtensionAPI, options?: SandboxOptions): voi
         "warning",
       );
     }
-    const config = resolution.config;
 
-    // YOLO applies in any mode.
-    if (isYolo(command)) {
-      const bare = stripYolo(command);
-      logSandboxBypass(bare);
+    const decision = decideCommand({
+      command,
+      cwd: c.cwd,
+      config: resolution.config,
+      hasUI: c.hasUI,
+    });
+
+    if (decision.kind === "pass") return undefined;
+
+    if (decision.kind === "bypass") {
+      logSandboxBypass(decision.command);
       c.ui.notify(
         "sypi-sandbox: YOLO bypass — this command runs UNSANDBOXED (logged, this invocation only).",
         "warning",
       );
-      record["command"] = bare;
+      record["command"] = decision.command;
       return undefined;
     }
 
-    // Never double-wrap a command another pass already sandboxed (idempotent).
-    if (isSandboxWrapped(command)) return undefined;
-
-    const roots = defaultWriteRoots(c.cwd, config.trustedFolders);
-    const intents = analyzeWriteIntent(command, c.cwd, roots);
-    const flagged = intents.length > 0;
-    const prompt = wantsPrompt(config, flagged, c.hasUI);
-
-    if (config.mode === "shadow") {
-      // Observe-before-enforce: report, never block, never modify the command.
-      if (flagged) reportShadow(pi, c, intents);
-      if (prompt) {
+    if (decision.kind === "observe") {
+      if (decision.intents.length > 0) reportShadow(pi, c, decision.intents);
+      if (decision.prompt) {
         const choice = await c.ui.select(
-          `Sandbox (shadow): allow write outside boundary (${targetList(intents)})?`,
+          `Sandbox (shadow): allow write outside boundary (${targetList(decision.intents)})?`,
           ["allow once", "block once"],
         );
         if (choice === "block once") {
-          return { block: true, reason: shadowBlockReason(intents) };
+          return { block: true, reason: shadowBlockReason(decision.intents) };
         }
       }
       return undefined;
     }
 
-    // enforce: escalate to run-outside-once or block; otherwise wrap silently.
-    if (prompt) {
+    if (decision.kind === "escalate") {
       const choice = await c.ui.select(
-        `Sandbox (enforce): command writes outside boundary (${targetList(intents)}).`,
+        `Sandbox (enforce): command writes outside boundary (${targetList(decision.intents)}).`,
         ["run outside sandbox once", "block"],
       );
       if (choice === "run outside sandbox once") {
@@ -157,9 +128,10 @@ export function registerSandbox(pi: ExtensionAPI, options?: SandboxOptions): voi
         );
         return undefined;
       }
-      return { block: true, reason: enforceBlockReason(intents) };
+      return { block: true, reason: enforceBlockReason(decision.intents) };
     }
-    record["command"] = wrapWithSandbox(command, c.cwd, config.trustedFolders);
+
+    record["command"] = decision.command;
     return undefined;
   });
 }

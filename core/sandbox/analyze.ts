@@ -1,5 +1,5 @@
 /**
- * sypi-sandbox/analyze — the shadow-mode observer: a bounded, deterministic
+ * sypi-core/sandbox/analyze — the shadow-mode observer: a bounded, deterministic
  * static scan of a bash command for writes landing outside the sandbox
  * boundary (cwd + temp + trusted folders). Report-only, never blocks — a false
  * positive costs one advisory line. A HEURISTIC, not a shell parser: the SOUND
@@ -56,7 +56,7 @@ function isDeviceOrStream(target: string): boolean {
  * so `> "my dir/x"` yields one target token. Not a full shell lexer, just
  * enough to locate redirect and verb targets. Bounded by {@link MAX_TOKENS}.
  */
-export function tokenize(command: string): string[] {
+export function tokenizeCommand(command: string): string[] {
   const tokens: string[] = [];
   let current = "";
   let quote: '"' | "'" | undefined;
@@ -142,7 +142,7 @@ export function analyzeWriteIntent(
   cwd: string,
   roots: readonly string[],
 ): WriteIntent[] {
-  const tokens = tokenize(command);
+  const tokens = tokenizeCommand(command);
   const checkRoots = withSymlinkAliases(roots);
   const intents: WriteIntent[] = [];
   const seen = new Set<string>();

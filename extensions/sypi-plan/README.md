@@ -12,6 +12,10 @@ the drafting itself is the model's own turn (no extra LLM call, no standing
 per-turn hook). Plan state lives in session entries (L11) and survives resume;
 tasks land in the repo's task dir when one exists, else a per-repo store under
 `~/.pi`. The recommended threshold for when to plan is read from the active
-profile's `plan.minSteps` (default 3). Because L10 forbids importing another
-extension, the task-file writer here reimplements the same task-file format
-locally.
+profile's `plan.minSteps` (default 3).
+
+The subsystem itself is core: `core/plan.ts` holds the step model, the render,
+the threshold, and `approvePlan`; `core/taskstore.ts` holds the task-file writer,
+which reproduces the task format rather than importing sypi-tasks (L10). This
+extension is the surface half — the tool, the `/plan` command, the review board,
+and persisting the draft across a resume.

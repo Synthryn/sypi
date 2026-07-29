@@ -1,39 +1,51 @@
 /**
- * sypi-checkpoint — shadow-repo snapshots + restore.
- * Snapshots the working tree into a SEPARATE shadow git repo under
- * `sypi/checkpoints/<slug>/` (git-dir = shadow dir, work-tree = project cwd);
- * the project repo is never touched. Conversation restore is v1-minimal: it
- * reports the session entry the checkpoint was taken at, it does not rewind.
+ * sypi-checkpoint — the surface half of the core checkpoint and review
+ * subsystems. `core/checkpoint.ts` owns the shadow repo (the project repo is
+ * never touched) and `core/review.ts` owns the branch diff; this file owns the
+ * tool, the hooks that auto-snapshot, `/undo`, `/review`, and the session
+ * entries that map a snapshot back to a point in the conversation.
+ *
+ * Conversation restore is v1-minimal: it reports the session entry the
+ * checkpoint was taken at, it does not rewind.
  */
-import { existsSync, statSync, writeFileSync } from "node:fs";
-import { basename, dirname, isAbsolute, join, relative } from "node:path";
 import { Type } from "typebox";
-import type { ExecResult, ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent";
+import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent";
 import { getSelectListTheme } from "@synthryn/sypi-coding-agent";
+import { genericToolCard, mountBoard, strArg, toolCardRenderers } from "../../core/index.ts";
 import {
-  genericToolCard,
-  mountBoard,
-  projectDir,
-  strArg,
-  toolCardRenderers,
-} from "../../core/index.ts";
+  canSnapshot,
+  CheckpointStore,
+  deriveIntentLabel,
+  type SnapshotOutcome,
+  validateLabel,
+} from "../../core/checkpoint.ts";
+import { type CommandRunner, isGitRepo, listBranches } from "../../core/git.ts";
+import {
+  AGAINST,
+  extractTicket,
+  parseReviewArgs,
+  prepareReview,
+  resolveReviewRefs,
+  type ReviewRefusal,
+  validateTicket,
+} from "../../core/review.ts";
 import { BRANCH_BOARD_HINT, type BranchBoardResult, createBranchBoard } from "./board.ts";
 
 const ENTRY_TYPE = "sypi.checkpoint";
 /** Tools whose successful results auto-snapshot the tree. */
 const MUTATING_TOOLS = new Set(["write", "edit", "bash"]);
-const LIST_LIMIT = 20;
+
+/** Sentinel tool name gating the ticket cross-check — a name check, not an import. */
+const ATLASSIAN_TOOL = "atlassian";
+
+/** Custom-message tag for the model-facing review request (never shown to the user). */
+const REVIEW_MESSAGE_TYPE = "sypi.review";
 
 interface CheckpointEntryData {
   commit: string;
   trigger: string;
   entryId?: string;
 }
-
-type SnapshotOutcome = { kind: "unchanged" } | { kind: "committed"; commit: string; files: number };
-
-/** Outcome of op:restore_file: which read-only source supplied the reverted content, or none. */
-type RestoreFileOutcome = { kind: "restored"; source: "checkpoint" | "HEAD" } | { kind: "missing" };
 
 interface CheckpointDetails {
   op: string;
@@ -66,15 +78,6 @@ function isCheckpointEntry(entry: unknown): entry is { data: CheckpointEntryData
   );
 }
 
-/** True when cwd is a real directory a shadow repo can shadow. */
-function canSnapshot(cwd: string): boolean {
-  try {
-    return existsSync(cwd) && statSync(cwd).isDirectory();
-  } catch {
-    return false;
-  }
-}
-
 /** Last session entry id, if the runtime provides one (test fakes may not). */
 function lastEntryId(ctx: ExtensionContext): string | undefined {
   const entries = ctx.sessionManager.getEntries();
@@ -84,46 +87,14 @@ function lastEntryId(ctx: ExtensionContext): string | undefined {
   return typeof id === "string" ? id : undefined;
 }
 
-/**
- * A human-readable action label for the op that triggered an auto-snapshot, so
- * the list reads as an action timeline: `<tool> <op>` when the tool carries an
- * `op` param ("ast_edit apply"), else just the tool name ("write", "bash").
- */
-export function deriveIntentLabel(toolName: string, input: Record<string, unknown>): string {
-  const op = input["op"];
-  return typeof op === "string" && op.trim() !== "" ? `${toolName} ${op.trim()}` : toolName;
-}
-
-/** Reject bookmark names git can't use as a ref; returns an error message or undefined when valid. */
-export function validateLabel(label: string): string | undefined {
-  const trimmed = label.trim();
-  if (trimmed === "") return "label cannot be empty";
-  if (/\s/.test(trimmed))
-    return "label cannot contain whitespace — use dashes (e.g. before-refactor)";
-  // Must start with a letter, then [A-Za-z0-9._/-]. Rejects a purely-numeric
-  // label (resolveRef would read it as a list-index and restore the WRONG
-  // commit) and any git-invalid ref char / leading dash (tag creation would
-  // fail only after the snapshot was already committed).
-  if (!/^[A-Za-z][A-Za-z0-9._/-]*$/.test(trimmed))
-    return "label must start with a letter and use only letters, digits, . _ / -";
-  return undefined;
-}
-
-interface CheckpointRow {
-  shortid: string;
-  subject: string;
-  labels: string[];
-}
-
-/** Parse one `%h\t%s\t%D` log line, pulling bookmark (tag) names out of the ref decorations. */
-export function parseCheckpointRow(line: string): CheckpointRow {
-  const [shortid = "", subject = "", refs = ""] = line.split("\t");
-  const labels = refs
-    .split(",")
-    .map((ref) => ref.trim())
-    .filter((ref) => ref.startsWith("tag: "))
-    .map((ref) => ref.slice("tag: ".length));
-  return { shortid, subject, labels };
+/** Is sypi-atlassian's `atlassian` tool live? A name check, not an import. */
+export function atlassianActive(pi: ExtensionAPI): boolean {
+  if (typeof pi.getActiveTools !== "function") return false;
+  try {
+    return pi.getActiveTools().includes(ATLASSIAN_TOOL);
+  } catch {
+    return false;
+  }
 }
 
 const parameters = Type.Object({
@@ -165,166 +136,19 @@ const parameters = Type.Object({
   ),
 });
 
-const AGAINST = "against";
-/** `/review` token gating a Jira ticket cross-check, e.g. `ticket:PROJ-123`. */
-const TICKET_PREFIX = "ticket:";
-/** Sentinel tool name gating the ticket cross-check — a name check, not an import. */
-const ATLASSIAN_TOOL = "atlassian";
-/** Total line budget for the model-facing `/review` diff, allocated across files. */
-const DIFF_LINE_BUDGET = 400;
-/** Floor per file: the `diff --git`/index/`---`/`+++` header always survives truncation. */
-const SECTION_MIN_LINES = 4;
-/** Custom-message tag for the model-facing review request (never shown to the user). */
-const REVIEW_MESSAGE_TYPE = "sypi.review";
-
-interface ReviewRefs {
-  base: string | undefined;
-  compare: string | undefined;
-}
-
-interface TicketExtraction {
-  ticket: string | undefined;
-  rest: string;
-}
-
-/**
- * Pull an optional `ticket:<KEY>` token out of the raw `/review` args
- * (matched case-insensitively, anywhere in the string) so the remaining
- * text can still be parsed as `<base> against <compare>`.
- */
-export function extractTicket(raw: string): TicketExtraction {
-  const tokens = raw
-    .trim()
-    .split(/\s+/)
-    .filter((token) => token !== "");
-  const index = tokens.findIndex((token) => token.toLowerCase().startsWith(TICKET_PREFIX));
-  if (index === -1) return { ticket: undefined, rest: raw };
-  const ticket = tokens[index]?.slice(TICKET_PREFIX.length);
-  tokens.splice(index, 1);
-  return { ticket, rest: tokens.join(" ") };
-}
-
-/** Reject a `ticket:` value that isn't shaped like a Jira issue key (`PROJ-123`). */
-export function validateTicket(ticket: string): string | undefined {
-  const trimmed = ticket.trim();
-  if (trimmed === "") return "ticket cannot be empty — use ticket:<KEY>, e.g. ticket:PROJ-123";
-  if (!/^[A-Za-z][A-Za-z0-9]*-\d+$/.test(trimmed))
-    return `ticket must look like a Jira key (e.g. PROJ-123) — got "${trimmed}"`;
-  return undefined;
-}
-
-/** Is sypi-atlassian's `atlassian` tool live? A name check, not an import. */
-export function atlassianActive(pi: ExtensionAPI): boolean {
-  if (typeof pi.getActiveTools !== "function") return false;
-  try {
-    return pi.getActiveTools().includes(ATLASSIAN_TOOL);
-  } catch {
-    return false;
+/** Word a core ref refusal for this command, naming how to pass refs by hand. */
+function refusalMessage(invocation: string, refusal: ReviewRefusal): string {
+  const passOne = `pass one: /${invocation} <base> ${AGAINST} <compare>`;
+  switch (refusal.code) {
+    case "no-current-branch":
+      return `could not determine the current branch — ${passOne}`;
+    case "no-default-branch":
+      return `no default branch found (looked for origin/HEAD, main, master) — ${passOne}`;
+    case "missing-base":
+      return `base branch not found: ${refusal.ref}`;
+    case "missing-compare":
+      return `compare branch not found: ${refusal.ref}`;
   }
-}
-
-/**
- * Parse `<base> against <compare>` into ref names. Either side may be omitted
- * (`"main"` → base only, `"against feat"` → compare only); `against` is
- * matched case-insensitively as a standalone token.
- */
-export function parseReviewArgs(raw: string): ReviewRefs {
-  const trimmed = raw.trim();
-  if (trimmed === "") return { base: undefined, compare: undefined };
-  const tokens = trimmed.split(/\s+/);
-  const idx = tokens.findIndex((token) => token.toLowerCase() === AGAINST);
-  if (idx === -1) return { base: trimmed, compare: undefined };
-  const base = tokens.slice(0, idx).join(" ").trim();
-  const compare = tokens
-    .slice(idx + 1)
-    .join(" ")
-    .trim();
-  return {
-    base: base === "" ? undefined : base,
-    compare: compare === "" ? undefined : compare,
-  };
-}
-
-interface DiffSection {
-  /** Post-image path from the `diff --git a/<old> b/<new>` line, when parseable. */
-  path: string | undefined;
-  lines: string[];
-}
-
-function splitDiffSections(diff: string): DiffSection[] {
-  const sections: DiffSection[] = [];
-  let current: DiffSection | undefined;
-  for (const line of diff.split("\n")) {
-    const match = /^diff --git a\/.* b\/(.*)$/.exec(line);
-    if (match !== null || current === undefined) {
-      current = { path: match?.[1], lines: [] };
-      sections.push(current);
-    }
-    current.lines.push(line);
-  }
-  return sections;
-}
-
-/**
- * Fit a diff into DIFF_LINE_BUDGET lines, water-filling smallest-file-first:
- * small files stay whole, large ones truncate with a per-file fetch hint.
- * Every file's header always survives, even if that overruns the budget.
- */
-export function budgetDiff(diff: string, base: string, compare: string): string {
-  if (diff.split("\n").length <= DIFF_LINE_BUDGET) return diff;
-  const sections = splitDiffSections(diff);
-  const shownBySection = new Map<DiffSection, string[]>();
-  const order = sections.toSorted((a, b) => a.lines.length - b.lines.length);
-  let remaining = DIFF_LINE_BUDGET;
-  let left = order.length;
-  for (const section of order) {
-    const share = Math.max(Math.floor(remaining / left), SECTION_MIN_LINES);
-    left -= 1;
-    if (section.lines.length <= share) {
-      shownBySection.set(section, section.lines);
-      remaining = Math.max(remaining - section.lines.length, 0);
-      continue;
-    }
-    const shown = section.lines.slice(0, share);
-    const hidden = section.lines.length - share;
-    const scope = section.path === undefined ? "" : ` -- ${section.path}`;
-    shown.push(
-      `… (${hidden} line(s) hidden — run \`git diff ${base}...${compare}${scope}\` for this file's full diff)`,
-    );
-    shownBySection.set(section, shown);
-    remaining = Math.max(remaining - shown.length, 0);
-  }
-  return sections
-    .map((section) => (shownBySection.get(section) ?? section.lines).join("\n"))
-    .join("\n");
-}
-
-/**
- * The model-facing review instruction wrapping the diff. Sent with `display:false`
- * so the diff feeds the model but never lands in the visible transcript — only
- * the review the model writes back does.
- */
-export function buildReviewRequest(
-  base: string,
-  compare: string,
-  diff: string,
-  ticket?: string,
-): string {
-  const ticketInstruction =
-    ticket === undefined
-      ? ""
-      : ` The author says this addresses Jira ticket ${ticket} — call the \`atlassian\` tool ` +
-        `(op:get_issue, key:${ticket}) to fetch its summary, description, and acceptance ` +
-        `criteria, then check whether the diff actually satisfies what the ticket asks for and ` +
-        `call out any gaps or scope mismatch.`;
-  return (
-    `Perform a focused code review of the diff below — it is what \`${compare}\` adds over ` +
-    `\`${base}\` (three-dot / merge-base view).${ticketInstruction} Report correctness bugs, ` +
-    `risky or incomplete changes, and concrete improvements; skip praise and do not restate the ` +
-    `diff back to me. Every changed file appears below, but a large file may be cut short with a ` +
-    `"hidden" note — before reviewing such a file, run \`git diff ${base}...${compare} -- <path>\` ` +
-    `to read it in full.\n\n${diff}`
-  );
 }
 
 /**
@@ -333,64 +157,7 @@ export function buildReviewRequest(
  * branch, base = the repo default branch (origin/HEAD, else main/master).
  */
 export function registerReviewCommands(pi: ExtensionAPI): void {
-  const projectGit = (cwd: string, args: string[]): Promise<ExecResult> =>
-    pi.exec("git", ["-C", cwd, ...args]);
-
-  const resolveDefaultBase = async (cwd: string): Promise<string | undefined> => {
-    const originHead = await projectGit(cwd, [
-      "symbolic-ref",
-      "--quiet",
-      "refs/remotes/origin/HEAD",
-    ]);
-    if (originHead.code === 0) {
-      const short = originHead.stdout.trim().replace(/^refs\/remotes\//, "");
-      if (short !== "") return short;
-    }
-    for (const name of ["main", "master"]) {
-      const verify = await projectGit(cwd, [
-        "rev-parse",
-        "--verify",
-        "--quiet",
-        `refs/heads/${name}`,
-      ]);
-      if (verify.code === 0) return name;
-    }
-    return undefined;
-  };
-
-  const resolveCurrentBranch = async (cwd: string): Promise<string | undefined> => {
-    const head = await projectGit(cwd, ["rev-parse", "--abbrev-ref", "HEAD"]);
-    if (head.code !== 0) return undefined;
-    const name = head.stdout.trim();
-    return name === "" ? undefined : name;
-  };
-
-  const refExists = async (cwd: string, ref: string): Promise<boolean> => {
-    const parsed = await projectGit(cwd, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]);
-    return parsed.code === 0;
-  };
-
-  /** Local branches, most-recently-committed first, with the current branch hoisted to the front. */
-  const listBranches = async (
-    cwd: string,
-  ): Promise<{ branches: string[]; current: string | undefined }> => {
-    const current = await resolveCurrentBranch(cwd);
-    const listed = await projectGit(cwd, [
-      "branch",
-      "--sort=-committerdate",
-      "--format=%(refname:short)",
-    ]);
-    if (listed.code !== 0) return { branches: [], current };
-    const names = listed.stdout
-      .split("\n")
-      .map((line) => line.trim())
-      .filter((line) => line !== "" && !line.startsWith("("));
-    const branches =
-      current !== undefined && names.includes(current)
-        ? [current, ...names.filter((name) => name !== current)]
-        : names;
-    return { branches, current };
-  };
+  const run: CommandRunner = (command, args) => pi.exec(command, args);
 
   const runReview = async (
     invocation: string,
@@ -398,8 +165,7 @@ export function registerReviewCommands(pi: ExtensionAPI): void {
     ctx: ExtensionContext,
   ): Promise<void> => {
     const { cwd } = ctx;
-    const inside = await projectGit(cwd, ["rev-parse", "--is-inside-work-tree"]);
-    if (inside.code !== 0 || inside.stdout.trim() !== "true") {
+    if (!(await isGitRepo(run, cwd))) {
       ctx.ui.notify(`${invocation}: not a git repository (${cwd})`, "error");
       return;
     }
@@ -436,10 +202,9 @@ export function registerReviewCommands(pi: ExtensionAPI): void {
       );
       return;
     }
-    let compare = parsed.compare;
     // No explicit target → open the branch picker (TUI only). Esc cancels.
-    if (compare === undefined && rest.trim() === "" && ctx.mode === "tui" && ctx.hasUI) {
-      const { branches, current } = await listBranches(cwd);
+    if (parsed.compare === undefined && rest.trim() === "" && ctx.mode === "tui" && ctx.hasUI) {
+      const { branches, current } = await listBranches(run, cwd);
       if (branches.length > 0) {
         const picked = await mountBoard<BranchBoardResult>(
           ctx,
@@ -447,45 +212,29 @@ export function registerReviewCommands(pi: ExtensionAPI): void {
           { height: "centered", title: "Review a branch", legend: () => [BRANCH_BOARD_HINT] },
         );
         if (picked === undefined) return;
-        compare = picked;
+        parsed.compare = picked;
       }
     }
-    compare ??= await resolveCurrentBranch(cwd);
-    if (compare === undefined) {
+    const resolved = await resolveReviewRefs(run, cwd, parsed);
+    if (resolved.kind === "unresolved") {
+      ctx.ui.notify(`${invocation}: ${refusalMessage(invocation, resolved.refusal)}`, "error");
+      return;
+    }
+    const prepared = await prepareReview({
+      run,
+      cwd,
+      base: resolved.base,
+      compare: resolved.compare,
+      ...(ticket !== undefined ? { ticket } : {}),
+    });
+    if (prepared.kind === "refused") {
+      ctx.ui.notify(`${invocation}: ${prepared.reason}`, "error");
+      return;
+    }
+    if (prepared.kind === "empty") {
       ctx.ui.notify(
-        `${invocation}: could not determine the current branch — pass one: ` +
-          `/${invocation} <base> against <compare>`,
-        "error",
-      );
-      return;
-    }
-    const base = parsed.base ?? (await resolveDefaultBase(cwd));
-    if (base === undefined) {
-      ctx.ui.notify(
-        `${invocation}: no default branch found (looked for origin/HEAD, main, master) — ` +
-          `pass one: /${invocation} <base> against <compare>`,
-        "error",
-      );
-      return;
-    }
-    if (!(await refExists(cwd, base))) {
-      ctx.ui.notify(`${invocation}: base branch not found: ${base}`, "error");
-      return;
-    }
-    if (!(await refExists(cwd, compare))) {
-      ctx.ui.notify(`${invocation}: compare branch not found: ${compare}`, "error");
-      return;
-    }
-    const diff = await projectGit(cwd, ["diff", `${base}...${compare}`]);
-    if (diff.code !== 0) {
-      const detail = diff.stderr.trim() === "" ? `git exited ${diff.code}` : diff.stderr.trim();
-      ctx.ui.notify(`${invocation}: diff failed — ${detail}`, "error");
-      return;
-    }
-    const body = diff.stdout.replace(/\n+$/, "");
-    if (body === "") {
-      ctx.ui.notify(
-        `${invocation}: ${base}...${compare} — no differences, ${compare} adds nothing over ${base}`,
+        `${invocation}: ${prepared.base}...${prepared.compare} — no differences, ` +
+          `${prepared.compare} adds nothing over ${prepared.base}`,
         "info",
       );
       return;
@@ -493,224 +242,55 @@ export function registerReviewCommands(pi: ExtensionAPI): void {
     // Feed the diff to the MODEL invisibly (display:false) and let it write the
     // review. The raw diff never enters the transcript — only the review does.
     pi.sendMessage(
-      {
-        customType: REVIEW_MESSAGE_TYPE,
-        content: buildReviewRequest(base, compare, budgetDiff(body, base, compare), ticket),
-        display: false,
-      },
+      { customType: REVIEW_MESSAGE_TYPE, content: prepared.request, display: false },
       { triggerTurn: true },
     );
     ctx.ui.notify(
-      `${invocation}: reviewing ${base}...${compare} (what ${compare} adds over ${base})`,
+      `${invocation}: reviewing ${prepared.base}...${prepared.compare} ` +
+        `(what ${prepared.compare} adds over ${prepared.base})`,
       "info",
     );
   };
-
-  const makeHandler =
-    (invocation: string) =>
-    (args: string, ctx: ExtensionContext): Promise<void> =>
-      runReview(invocation, args, ctx);
 
   pi.registerCommand("review", {
     description:
       "Read-only diff of what a branch adds over another: /review <base> against <compare> " +
       "[ticket:<KEY>] — with Jira connected, ticket:<KEY> also checks the diff against that issue",
-    handler: makeHandler("review"),
+    handler: (args: string, ctx: ExtensionContext): Promise<void> => runReview("review", args, ctx),
   });
 }
 
-/** Max chars of stdout/stderr kept in a shadow-git failure message. */
-const EXEC_OUTPUT_CLAMP = 500;
-
-/** Substring git prints (usually to stderr, version-dependent) when `add -A`
- * stages a nested repo's `.git` boundary as a gitlink. */
-const EMBEDDED_REPO_MARKER = "embedded git repositor";
-
-/**
- * checkpoint cannot snapshot a workspace root: the shadow repo's `git add -A`
- * trips over nested `.git` directories and stages them as gitlinks, which
- * then fails to commit cleanly. Rather than commit a misleading partial
- * snapshot, checkpoint refuses outright.
- */
-const NESTED_REPO_MESSAGE =
-  "checkpoint: cannot snapshot - this directory contains nested git repositories " +
-  "(a workspace root, not a single repo) - start sypi inside an individual repo " +
-  "to enable checkpoints";
-
-/** Trim and clamp exec output to a sane length for an error message. */
-function clampOutput(text: string): string {
-  const trimmed = text.trim();
-  return trimmed.length > EXEC_OUTPUT_CLAMP ? `${trimmed.slice(0, EXEC_OUTPUT_CLAMP)}…` : trimmed;
-}
-
-/**
- * Format a failed shadow-git step into a message that is never empty: the
- * failing subcommand, its exit code, and both stdout and stderr (trimmed,
- * clamped) — `git add`/`git commit` warnings such as "adding embedded git
- * repository" often land on stdout, not stderr, so either stream alone can
- * be misleading or blank.
- */
-export function shadowGitError(subcommand: string, result: ExecResult): Error {
-  const stdout = clampOutput(result.stdout);
-  const stderr = clampOutput(result.stderr);
-  return new Error(
-    `shadow ${subcommand} failed (exit ${result.code}, ` +
-      `stdout: ${stdout === "" ? "(empty)" : stdout}, ` +
-      `stderr: ${stderr === "" ? "(empty)" : stderr})`,
-  );
-}
-
-/** True when a shadow `git add -A` warned about staging a nested repo as a gitlink. */
-export function hasEmbeddedRepoWarning(add: ExecResult): boolean {
-  return `${add.stdout}\n${add.stderr}`.toLowerCase().includes(EMBEDDED_REPO_MARKER);
-}
-
-/**
- * True when `git status --porcelain=v2` output lists a gitlink-mode (160000)
- * entry — the fallback signal for when `advice.addEmbeddedRepo` is configured
- * off and `git add -A` prints no warning text at all.
- */
-export function hasGitlinkEntries(porcelainV2: string): boolean {
-  return porcelainV2.split("\n").some((line) => / 160000 /.test(line));
-}
-
 export default function sypiCheckpoint(pi: ExtensionAPI): void {
-  /** Serializes shadow-repo mutations (parallel tool results share one index). */
-  let chain: Promise<unknown> = Promise.resolve();
+  const run: CommandRunner = (command, args) => pi.exec(command, args);
+  /** One store per cwd: each shadow repo needs its own serialization chain. */
+  const stores = new Map<string, CheckpointStore>();
+  const storeFor = (cwd: string): CheckpointStore => {
+    const existing = stores.get(cwd);
+    if (existing !== undefined) return existing;
+    const created = new CheckpointStore(run, cwd);
+    stores.set(cwd, created);
+    return created;
+  };
+
   /** Shadow commit the current turn began at — the files-only target of `/undo`. */
   let preTurnCommit: string | undefined;
-  const serialize = <T>(work: () => Promise<T>): Promise<T> => {
-    const next = chain.then(work, work);
-    chain = next.catch(() => undefined);
-    return next;
-  };
 
-  /** All shadow-repo git runs: git-dir = shadow dir, work-tree (and -C) = project cwd. */
-  const git = (shadow: string, cwd: string, args: string[]): Promise<ExecResult> =>
-    pi.exec("git", ["-C", cwd, "--git-dir", shadow, "--work-tree", cwd, ...args]);
-
-  /** Shadow repo path for cwd, `git init`ed on first use. Never creates files in cwd. */
-  const ensureShadow = async (cwd: string): Promise<string> => {
-    const shadow = projectDir("checkpoints", cwd);
-    if (!existsSync(join(shadow, "HEAD"))) {
-      const init = await git(shadow, cwd, ["init"]);
-      if (init.code !== 0) throw shadowGitError("init", init);
-    }
-    return shadow;
-  };
-
-  const snapshot = (
+  /** Snapshot, and record the session entry that maps it back to the conversation. */
+  const snapshot = async (
     ctx: ExtensionContext,
     trigger: string,
     entryId?: string,
-  ): Promise<SnapshotOutcome> =>
-    serialize(async (): Promise<SnapshotOutcome> => {
-      const shadow = await ensureShadow(ctx.cwd);
-      const add = await git(shadow, ctx.cwd, ["add", "-A"]);
-      if (add.code !== 0) throw shadowGitError("add -A", add);
-      const status = await git(shadow, ctx.cwd, ["status", "--porcelain=v2"]);
-      if (hasEmbeddedRepoWarning(add) || hasGitlinkEntries(status.stdout)) {
-        throw new Error(NESTED_REPO_MESSAGE);
-      }
-      if (status.stdout.trim() === "") return { kind: "unchanged" };
-      const files = status.stdout.trim().split("\n").length;
-      const commit = await git(shadow, ctx.cwd, [
-        "-c",
-        "user.name=sypi",
-        "-c",
-        "user.email=sypi@checkpoint",
-        "commit",
-        "-m",
-        `checkpoint (${trigger})`,
-      ]);
-      if (commit.code !== 0) throw shadowGitError("commit", commit);
-      const head = await git(shadow, ctx.cwd, ["rev-parse", "HEAD"]);
-      const id = head.stdout.trim();
+  ): Promise<SnapshotOutcome> => {
+    const outcome = await storeFor(ctx.cwd).snapshot(trigger);
+    if (outcome.kind === "committed") {
       const mappedId = entryId ?? lastEntryId(ctx);
       pi.appendEntry(ENTRY_TYPE, {
-        commit: id,
+        commit: outcome.commit,
         trigger,
         ...(mappedId !== undefined ? { entryId: mappedId } : {}),
       } satisfies CheckpointEntryData);
-      return { kind: "committed", commit: id, files };
-    });
-
-  const listCheckpoints = async (ctx: ExtensionContext): Promise<CheckpointRow[]> => {
-    const shadow = await ensureShadow(ctx.cwd);
-    // %D carries the ref decorations (bookmark tags) so the list can show them.
-    const log = await git(shadow, ctx.cwd, ["log", "--format=%h%x09%s%x09%D", `-${LIST_LIMIT}`]);
-    if (log.code !== 0 || log.stdout.trim() === "") return [];
-    return log.stdout
-      .trim()
-      .split("\n")
-      .map((line) => parseCheckpointRow(line));
-  };
-
-  /** Shadow HEAD commit hash, or undefined when the repo has no commits yet. */
-  const headCommit = async (ctx: ExtensionContext): Promise<string | undefined> => {
-    const shadow = await ensureShadow(ctx.cwd);
-    const head = await git(shadow, ctx.cwd, ["rev-parse", "--verify", "--quiet", "HEAD"]);
-    return head.code === 0 && head.stdout.trim() !== "" ? head.stdout.trim() : undefined;
-  };
-
-  /** Point a movable named bookmark (git tag) at a commit; `-f` moves an existing one. */
-  const applyLabel = (ctx: ExtensionContext, label: string, commit: string): Promise<void> =>
-    serialize(async (): Promise<void> => {
-      const shadow = await ensureShadow(ctx.cwd);
-      const tag = await git(shadow, ctx.cwd, ["tag", "-f", label, commit]);
-      if (tag.code !== 0) throw shadowGitError("tag", tag);
-    });
-
-  /** Resolves a ref param (list index or commit id) to a full commit hash. */
-  const resolveRef = async (ctx: ExtensionContext, ref: string): Promise<string | undefined> => {
-    const shadow = await ensureShadow(ctx.cwd);
-    if (/^\d+$/.test(ref)) {
-      const log = await git(shadow, ctx.cwd, ["log", "--format=%H", `-${LIST_LIMIT}`]);
-      if (log.code !== 0) return undefined;
-      return log.stdout.trim().split("\n")[Number(ref)];
     }
-    const parsed = await git(shadow, ctx.cwd, ["rev-parse", "--verify", `${ref}^{commit}`]);
-    return parsed.code === 0 ? parsed.stdout.trim() : undefined;
-  };
-
-  const restoreFiles = (ctx: ExtensionContext, commit: string): Promise<number> =>
-    serialize(async (): Promise<number> => {
-      const shadow = await ensureShadow(ctx.cwd);
-      const diff = await git(shadow, ctx.cwd, ["diff", "--name-only", commit]);
-      const files = diff.stdout.trim() === "" ? 0 : diff.stdout.trim().split("\n").length;
-      const checkout = await git(shadow, ctx.cwd, ["checkout", commit, "--", "."]);
-      if (checkout.code !== 0) throw shadowGitError("checkout", checkout);
-      return files;
-    });
-
-  /**
-   * Revert a single file using ONLY read-only git (`git show`) plus a direct
-   * write — never `stash`/`checkout`/`reset` — so it works under deny policies
-   * that block mutating git. Prefers the file's content at the last checkpoint
-   * (shadow HEAD); falls back to the project repo's `git HEAD`. The HEAD lookup
-   * runs from the file's own directory so it resolves inside a nested repo even
-   * when the session cwd is a parent-of-repos workspace root.
-   */
-  const restoreFile = async (ctx: ExtensionContext, file: string): Promise<RestoreFileOutcome> => {
-    const abs = isAbsolute(file) ? file : join(ctx.cwd, file);
-    const rel = relative(ctx.cwd, abs);
-    const shadow = await ensureShadow(ctx.cwd);
-    const head = await git(shadow, ctx.cwd, ["rev-parse", "--verify", "--quiet", "HEAD"]);
-    if (head.code === 0 && head.stdout.trim() !== "" && !rel.startsWith("..")) {
-      const show = await git(shadow, ctx.cwd, ["show", `HEAD:${rel}`]);
-      if (show.code === 0) {
-        writeFileSync(abs, show.stdout);
-        return { kind: "restored", source: "checkpoint" };
-      }
-    }
-    // `HEAD:./<name>` resolves relative to the -C directory, so running git from
-    // the file's own dir finds the enclosing (possibly nested) repo.
-    const showHead = await pi.exec("git", ["-C", dirname(abs), "show", `HEAD:./${basename(abs)}`]);
-    if (showHead.code === 0) {
-      writeFileSync(abs, showHead.stdout);
-      return { kind: "restored", source: "HEAD" };
-    }
-    return { kind: "missing" };
+    return outcome;
   };
 
   /**
@@ -748,6 +328,7 @@ export default function sypiCheckpoint(pi: ExtensionAPI): void {
       "when stash/checkout/reset are permission-blocked.",
     parameters,
     async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
+      const store = storeFor(ctx.cwd);
       try {
         if (params.op === "snapshot") {
           if (params.label !== undefined) {
@@ -758,9 +339,9 @@ export default function sypiCheckpoint(pi: ExtensionAPI): void {
           let bookmark = "";
           if (params.label !== undefined) {
             const name = params.label.trim();
-            const target = outcome.kind === "committed" ? outcome.commit : await headCommit(ctx);
+            const target = outcome.kind === "committed" ? outcome.commit : await store.head();
             if (target === undefined) return fail("nothing to bookmark — no checkpoints yet");
-            await applyLabel(ctx, name, target);
+            await store.label(name, target);
             bookmark = ` @${name}`;
           }
           if (outcome.kind === "unchanged") {
@@ -772,7 +353,7 @@ export default function sypiCheckpoint(pi: ExtensionAPI): void {
           );
         }
         if (params.op === "list") {
-          const rows = await listCheckpoints(ctx);
+          const rows = await store.list();
           if (rows.length === 0) return ok("no checkpoints yet", { op: "list" });
           const listing = rows.map((row, index) => {
             const bookmarks = row.labels.length > 0 ? `  @${row.labels.join(" @")}` : "";
@@ -783,7 +364,7 @@ export default function sypiCheckpoint(pi: ExtensionAPI): void {
         if (params.op === "restore_file") {
           const file = params.file?.trim();
           if (file === undefined || file === "") return fail("op:restore_file requires file");
-          const outcome = await restoreFile(ctx, file);
+          const outcome = await store.restoreFile(file);
           if (outcome.kind === "missing") {
             return fail(
               `cannot restore ${file} - not in the last checkpoint or git HEAD - ` +
@@ -794,11 +375,11 @@ export default function sypiCheckpoint(pi: ExtensionAPI): void {
         }
         if (params.mode === undefined) return fail("op:restore requires mode");
         if (params.ref === undefined) return fail("op:restore requires ref");
-        const commit = await resolveRef(ctx, params.ref);
+        const commit = await store.resolveRef(params.ref);
         if (commit === undefined) return fail(`unknown checkpoint ref: ${params.ref}`);
         const report: string[] = [];
         if (params.mode === "files" || params.mode === "both") {
-          const files = await restoreFiles(ctx, commit);
+          const files = await store.restoreFiles(commit);
           report.push(`files: restored ${commit.slice(0, 7)} (${files} file(s) changed)`);
         }
         if (params.mode === "conversation" || params.mode === "both") {
@@ -831,7 +412,8 @@ export default function sypiCheckpoint(pi: ExtensionAPI): void {
     if (!canSnapshot(ctx.cwd)) return undefined;
     try {
       const outcome = await snapshot(ctx, "turn start");
-      preTurnCommit = outcome.kind === "committed" ? outcome.commit : await headCommit(ctx);
+      preTurnCommit =
+        outcome.kind === "committed" ? outcome.commit : await storeFor(ctx.cwd).head();
     } catch {
       // A snapshot is a safety net, never a gate on the turn.
     }
@@ -865,7 +447,7 @@ export default function sypiCheckpoint(pi: ExtensionAPI): void {
         return;
       }
       try {
-        const files = await restoreFiles(ctx, preTurnCommit);
+        const files = await storeFor(ctx.cwd).restoreFiles(preTurnCommit);
         ctx.ui.notify(
           `undo: reverted files to pre-turn ${preTurnCommit.slice(0, 7)} ` +
             `(${files} file(s) changed) — conversation not rewound`,

@@ -1,11 +1,15 @@
 /**
- * sypi-plan: editable plan preview -> task list (sanctioned command).
+ * sypi-plan: the surface half of the core plan subsystem.
  *
  * Pi has no /plan feature. For a multi-step task the agent drafts a numbered
  * plan (`plan op:draft`) that the human reviews and edits inline before any
  * file is touched; on approval the steps are materialized into the task
  * store, so an approved plan becomes the todo list. Deterministic — no
  * extra LLM call, no standing per-turn hook.
+ *
+ * The plan model, the approval pipeline and the task-file writer live in
+ * `core/plan.ts` and `core/taskstore.ts`. This file owns the tool, the command,
+ * the review board, and persisting the draft across a resume.
  */
 import { type Static, Type } from "typebox";
 import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent";
@@ -22,8 +26,13 @@ import {
   truncateToWidth,
 } from "../../core/index.ts";
 import { type FormStep, runForm } from "../../core/tui/form.ts";
-import { type PlanState, normalizeSteps, planMinSteps, renderPlan } from "./plan.ts";
-import { materializePlan } from "./taskstore.ts";
+import {
+  approvePlan,
+  type PlanState,
+  normalizeSteps,
+  planMinSteps,
+  renderPlan,
+} from "../../core/plan.ts";
 
 const ENTRY_TYPE = "sypi.plan";
 const STATUS_KEY = "sypi-plan";
@@ -151,11 +160,9 @@ export default function (pi: ExtensionAPI): void {
     ctx.ui.setStatus(STATUS_KEY, `plan: ${n} step${n === 1 ? "" : "s"} (draft)`);
   };
 
-  /** Materialize the active plan's steps as tasks; mark it approved. Throws Error. */
+  /** Approve through core, then persist the now-approved plan. Throws Error. */
   const approve = (current: PlanState, cwd: string): string[] => {
-    const ids = materializePlan(cwd, current.steps);
-    current.approved = true;
-    current.taskIds = ids;
+    const ids = approvePlan(current, cwd);
     persist();
     return ids;
   };
