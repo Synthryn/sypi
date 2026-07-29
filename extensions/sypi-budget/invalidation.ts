@@ -287,14 +287,18 @@ function compactTokens(tokens: number): string {
 }
 
 /** One-line user-facing receipt: what happened, what it cost, what to do. */
-export function formatInvalidationReceipt(receipt: InvalidationReceipt): string {
+export function formatInvalidationReceipt(
+  receipt: InvalidationReceipt,
+  qualifier?: string,
+): string {
   const { event, tokens, usd } = receipt;
+  const label = qualifier === undefined ? event.label : `${event.label} (${qualifier})`;
   if (event.timing === "deferred-to-reload") {
-    return `cache: ${event.label} - prefix unchanged until the next reload`;
+    return `cache: ${label} - prefix unchanged until the next reload`;
   }
   if (event.timing === "never-cached") {
-    return `cache: ${event.label} - nothing cached, every turn pays full input`;
+    return `cache: ${label} - nothing cached, every turn pays full input`;
   }
   const price = usd === undefined ? "" : `, about $${usd.toFixed(4)}`;
-  return `cache: ${event.label} - rewrote ${compactTokens(tokens)} tokens${price}`;
+  return `cache: ${label} - rewrote ${compactTokens(tokens)} tokens${price}`;
 }

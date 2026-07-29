@@ -24,6 +24,7 @@ import {
   countTokens,
   estimateTokens,
   type TokenCount,
+  type TokenizerFamily,
   worstCaseTokens,
 } from "../../core/tokens.ts";
 import { type BudgetState, buildBudgetBoard, reportText } from "./board.ts";
@@ -146,6 +147,35 @@ function allToolsOf(pi: ExtensionAPI): readonly unknown[] {
   return Array.isArray(value) ? (value as unknown[]) : [];
 }
 
+/**
+ * Estimate of the live post-compaction conversation: the summary entry plus
+ * every kept message. That is what the next request re-pays after the reset —
+ * the replaced history is gone and costs nothing, so pricing the rewrite at
+ * the pre-compaction window would overstate it.
+ */
+function contextEstimate(ctx: ExtensionContext, family: TokenizerFamily): number | undefined {
+  const manager = (ctx as { sessionManager?: unknown }).sessionManager;
+  if (typeof manager !== "object" || manager === null) return undefined;
+  const fn = (manager as { buildContextEntries?: unknown }).buildContextEntries;
+  if (typeof fn !== "function") return undefined;
+  const entries: unknown = fn.call(manager);
+  if (!Array.isArray(entries)) return undefined;
+  let total = 0;
+  for (const entry of entries as unknown[]) {
+    if (typeof entry !== "object" || entry === null) continue;
+    const record = entry as Record<string, unknown>;
+    const summary = record["summary"];
+    if (record["type"] === "compaction" && typeof summary === "string") {
+      total += estimateTokens(summary, family);
+      continue;
+    }
+    const message = record["message"];
+    if (typeof message !== "object" || message === null) continue;
+    total += estimateTokens(messageText((message as Record<string, unknown>)["content"]), family);
+  }
+  return total;
+}
+
 interface ModelInfo {
   readonly id: string;
   readonly inputUsd: number | undefined;
@@ -259,9 +289,10 @@ export function registerBudget(pi: ExtensionAPI, deps: BudgetDeps = {}): void {
     ctx: ExtensionContext,
     id: InvalidationId,
     inputUsd: number | undefined,
+    qualifier?: string,
   ): void => {
     const receipt = priceInvalidation(id, state.sizes, inputUsd);
-    const line = formatInvalidationReceipt(receipt);
+    const line = formatInvalidationReceipt(receipt, qualifier);
     state.rewrites.unshift(line);
     if (state.rewrites.length > MAX_INVALIDATION_LOG) state.rewrites.pop();
     if (config.announce) ctx.ui.notify(line, "warning");
@@ -455,9 +486,22 @@ export function registerBudget(pi: ExtensionAPI, deps: BudgetDeps = {}): void {
     }
   });
 
-  pi.on("session_compact", (_event, ctx) => {
+  pi.on("session_compact", (event, ctx) => {
     compactionAsked = false;
-    announce(ctx, "compaction", modelOf(ctx).inputUsd);
+    // Reprice the conversation segment to the post-compaction context, so the
+    // receipt states what the next request actually re-pays.
+    const after = contextEstimate(ctx, state.count.family);
+    if (after !== undefined) state.sizes = { ...state.sizes, messages: after };
+    // The fingerprint diff cannot see a message rewrite, so name the cause
+    // here — otherwise the next turn's cache write reads as an aged-out entry.
+    pendingCause = "compaction";
+    const reason: unknown = (event as { reason?: unknown }).reason;
+    announce(
+      ctx,
+      "compaction",
+      modelOf(ctx).inputUsd,
+      typeof reason === "string" ? reason : undefined,
+    );
   });
 
   pi.registerCommand("budget", {

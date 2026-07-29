@@ -7,7 +7,7 @@
 
 import type { AgentMessage, ThinkingLevel } from "@synthryn/sypi-agent-core";
 import type { ImageContent, Model } from "@synthryn/sypi-ai";
-import type { SessionStats } from "../../core/agent-session.ts";
+import type { AgentSessionEvent, SessionStats } from "../../core/agent-session.ts";
 import type { BashResult } from "../../core/bash-executor.ts";
 import type { CompactionResult } from "../../core/compaction/index.ts";
 import type { SessionEntry, SessionTreeNode } from "../../core/session-manager.ts";
@@ -281,6 +281,22 @@ export type RpcExtensionUIResponse =
 	| { type: "extension_ui_response"; id: string; value: string }
 	| { type: "extension_ui_response"; id: string; confirmed: boolean }
 	| { type: "extension_ui_response"; id: string; cancelled: true };
+
+// ============================================================================
+// Session Events (stdout)
+// ============================================================================
+
+/**
+ * Compaction lifecycle notifications, streamed on stdout with the other
+ * session events. Distinct from the compact/set_auto_compaction responses:
+ * they also fire for auto-compaction (threshold/overflow), always carry the
+ * reason, and compaction_end carries the result whose tokensBefore and
+ * estimatedTokensAfter let a client price the cache reset the rewrite causes.
+ */
+export type RpcCompactionEvent = Extract<
+	AgentSessionEvent,
+	{ type: "compaction_start" | "compaction_end" }
+>;
 
 // ============================================================================
 // Helper type for extracting command types

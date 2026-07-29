@@ -7,7 +7,9 @@
  * Protocol:
  * - Commands: JSON objects with `type` field, optional `id` for correlation
  * - Responses: JSON objects with `type: "response"`, `command`, `success`, and optional `data`/`error`
- * - Events: AgentSessionEvent objects streamed as they occur
+ * - Events: AgentSessionEvent objects streamed as they occur, including
+ *   compaction_start/compaction_end notifications (with reason and result)
+ *   for both manual and automatic compaction
  * - Extension UI: Extension UI requests are emitted, client responds with extension_ui_response
  */
 
@@ -40,6 +42,7 @@ import type {
 // Re-export types for consumers
 export type {
 	RpcCommand,
+	RpcCompactionEvent,
 	RpcExtensionUIRequest,
 	RpcExtensionUIResponse,
 	RpcResponse,

@@ -864,6 +864,64 @@ describe("cumulative budget release valve", () => {
   });
 });
 
+describe("compaction reset receipt", () => {
+  const bigTurn = "a fairly long conversational turn about the codebase ".repeat(60);
+  const summary = "compaction summary of the earlier conversation";
+  const kept = "the one kept recent message";
+
+  async function seeded() {
+    const h = createHarness();
+    h.hasUI = false;
+    registerBudget(h.pi, { readConfig: () => DEFAULT_BUDGET_CONFIG });
+    await h.emit("session_start", { type: "session_start" });
+    await h.emit("context", { type: "context", messages: [{ role: "user", content: bigTurn }] });
+    return h;
+  }
+
+  it("prices the reset at the post-compaction window, not the replaced history", async () => {
+    const h = await seeded();
+    (h.entries as unknown[]).push(
+      { type: "compaction", summary },
+      { type: "message", message: { role: "user", content: kept } },
+    );
+    await h.emit("session_compact", { type: "session_compact", reason: "threshold" });
+    const line = h.notifications.at(-1)?.message ?? "";
+    const after = estimateTokens(summary) + estimateTokens(kept);
+    expect(after).toBeLessThan(estimateTokens(bigTurn));
+    expect(line).toContain("cache: compaction (threshold) - rewrote");
+    expect(line).toContain(`rewrote ${after} tokens`);
+  });
+
+  it("names compaction as the cause of the next turn's cache write", async () => {
+    const h = await seeded();
+    (h.entries as unknown[]).push({
+      type: "message",
+      message: { role: "assistant", usage: { input: 50, cacheRead: 0, cacheWrite: 900 } },
+    });
+    await h.emit("turn_end", { type: "turn_end" });
+    await h.emit("session_compact", { type: "session_compact", reason: "overflow" });
+    await h.emit("context", { type: "context", messages: [{ role: "user", content: "next" }] });
+    (h.entries as unknown[]).push({
+      type: "message",
+      message: { role: "assistant", usage: { input: 0, cacheRead: 0, cacheWrite: 4200 } },
+    });
+    await h.emit("turn_end", { type: "turn_end" });
+    const line = h.notifications.at(-1)?.message ?? "";
+    expect(line).toContain("cache: compaction");
+    expect(line).toContain("rewriting 4.2k tokens");
+  });
+
+  it("omits the reason qualifier when the host states none", () => {
+    const bare = formatInvalidationReceipt(priceInvalidation("compaction", SIZES, undefined));
+    expect(bare).toBe("cache: compaction - rewrote 9.0k tokens");
+    const qualified = formatInvalidationReceipt(
+      priceInvalidation("compaction", SIZES, undefined),
+      "manual",
+    );
+    expect(qualified).toBe("cache: compaction (manual) - rewrote 9.0k tokens");
+  });
+});
+
 describe("the report surface", () => {
   it("has a useful first-run state before anything is measured", async () => {
     const h = createHarness();
