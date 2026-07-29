@@ -6,6 +6,7 @@ import { sypiHome, projectSlug } from "../../core/paths.ts";
 import type { AuthMap, CheapProvider } from "../../core/llm-child.ts";
 import type { GateDescriptor } from "../../core/gate.ts";
 import type { Profile } from "../../core/profile.ts";
+import { type SandboxResolution, sandboxSupport } from "../../core/sandbox/index.ts";
 import { createHarness } from "../../test/harness.ts";
 import {
   defaultBinaryExists,
@@ -36,6 +37,7 @@ import {
   probeMcp,
   probeProfiles,
   probeRtk,
+  probeSandbox,
   probeScratch,
   rollup,
 } from "./probes.ts";
@@ -89,6 +91,8 @@ function makeSeams(overrides: Partial<DoctorSeams> = {}): DoctorSeams {
     scratch: { bytes: 1024, sessions: 1, truncated: false },
     configResources: { rulesets: undefined, themes: undefined, extensions: undefined },
     codegraph: FRESH_CODEGRAPH,
+    sandboxSupport: sandboxSupport("darwin"),
+    sandboxConfig: { kind: "off" },
     ...overrides,
   };
 }
@@ -365,6 +369,68 @@ describe("probeConfig", () => {
   });
 });
 
+describe("probeSandbox", () => {
+  const macos = sandboxSupport("darwin");
+  const shadow: SandboxResolution = {
+    kind: "active",
+    config: { mode: "shadow", approval: "never", trustedFolders: [] },
+  };
+  const enforce: SandboxResolution = {
+    kind: "active",
+    config: { mode: "enforce", approval: "never", trustedFolders: [] },
+  };
+
+  it("reports a platform with no boundary as unavailable, never as on", () => {
+    for (const platform of ["linux", "win32"] as const) {
+      const result = probeSandbox(sandboxSupport(platform), { kind: "off" });
+      expect(result.health).toBe("ok");
+      expect(result.summary).toContain("unavailable");
+      expect(result.summary).toContain("nothing is enforced");
+      expect(result.detail.join("\n")).toContain("does not constrain extension code");
+    }
+  });
+
+  it("warns when the profile asks for a sandbox the platform does not provide", () => {
+    const result = probeSandbox(sandboxSupport("linux"), enforce);
+    expect(result.health).toBe("warn");
+    expect(result.summary).toContain("nothing is enforced");
+  });
+
+  it("states coverage along its real dimensions on macOS, not a bare boolean", () => {
+    const result = probeSandbox(macos, shadow);
+    expect(result.health).toBe("ok");
+    expect(result.summary).toContain("report-only");
+    const text = result.detail.join("\n");
+    expect(text).toContain("bash tool only"); // tool scope
+    expect(text).toContain("file writes only"); // operation scope
+    expect(text).toContain("deprecated"); // sandbox-exec deprecation disclosed
+    expect(text).toContain("does not constrain extension code"); // universal limit
+  });
+
+  it("distinguishes enforce from shadow", () => {
+    const result = probeSandbox(macos, enforce);
+    expect(result.health).toBe("ok");
+    expect(result.summary).toContain("enforce");
+    expect(result.summary).not.toContain("report-only");
+  });
+
+  it("reports mode off with the coverage it would have, not silence", () => {
+    const result = probeSandbox(macos, { kind: "off" });
+    expect(result.health).toBe("ok");
+    expect(result.summary).toContain("no kernel boundary");
+    expect(result.detail.join("\n")).toContain("does not constrain extension code");
+  });
+
+  it("warns on a malformed sandbox field that fell back to shadow", () => {
+    const result = probeSandbox(macos, {
+      kind: "invalid",
+      config: { mode: "shadow", approval: "never", trustedFolders: [] },
+    });
+    expect(result.health).toBe("warn");
+    expect(result.summary).toContain("report-only");
+  });
+});
+
 describe("probeGate + probeScratch", () => {
   it("reports a discovered gate as ok", () => {
     const result = probeGate(FOUND_GATE);
@@ -436,11 +502,11 @@ describe("buildReport + renderReport (acceptance scenarios)", () => {
     // both the auth probe and the cheap-provider catalog, so every probe is ok.
     const report = buildReport(makeSeams());
     expect(report.overall).toBe("ok");
-    expect(report.probes).toHaveLength(10);
+    expect(report.probes).toHaveLength(11);
     const text = renderReport(report);
     expect(text.startsWith(`${GLYPH.ok} sypi doctor — OK`)).toBe(true);
-    // All ten ok probes fold into the summary line — nothing else renders.
-    expect(text.split("\n")).toEqual([`${GLYPH.ok} sypi doctor — OK`, `${GLYPH.ok} 10 checks OK`]);
+    // All eleven ok probes fold into the summary line — nothing else renders.
+    expect(text.split("\n")).toEqual([`${GLYPH.ok} sypi doctor — OK`, `${GLYPH.ok} 11 checks OK`]);
   });
 
   it("skips ok probes but keeps full warn/fail detail, with a singular summary", () => {

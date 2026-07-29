@@ -11,6 +11,7 @@
 - `mcp` -- each active-profile MCP server classified reachable/missing/remote/disabled/gated/malformed (stdio servers probed by binary presence).
 - `profiles` -- state.json and every on-disk profile file parse cleanly (a corrupt file that the runtime masks with last-known-good is named here).
 - `config` -- validates the active profile: per-extension **bad values** (e.g. `approval.posture`, `sandbox.mode`, `loopguard.budgetUsd` -- key, problem, and the default it fell to), **dangling references** (a `permissions` ruleset / `theme` / `extensions` gate entry with no on-disk match), and **unknown top-level keys** (an advisory typo hint that never fails the report, since unknown keys are forward-compatible). Reference checks skip a category whose resource set is not enumerable/seeded, so a fresh box is never a false positive. `subagentPreset`/`skills` references are intentionally not checked -- their valid-name universe spans code built-ins and multiple filesystem roots, so a disk-only check would false-positive.
+- `sandbox` -- filesystem-sandbox coverage along its real dimensions (platform, tool scope, operation scope, enforce-vs-report-only), never an on/off boolean: a platform with no boundary reports "unavailable", never "on", and a profile asking for a sandbox the platform does not provide warns.
 - `gate` -- the verification gate `core/discoverGate` finds for the current directory.
 - `scratch` -- total size and session-dir count of the per-session scratch tree (bounded walk).
 

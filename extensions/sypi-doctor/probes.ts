@@ -7,6 +7,11 @@ import type { AuthMap, CheapProvider, CheapQueryFailure } from "../../core/llm-c
 import type { GateDescriptor } from "../../core/gate.ts";
 import { type Profile, PROFILE_DOC_SCHEMA } from "../../core/profile.ts";
 import { credentialValid, resolveCheapProvider } from "../../core/llm-child.ts";
+import {
+  SANDBOX_SCOPE_NOTE,
+  type SandboxResolution,
+  type SandboxSupport,
+} from "../../core/sandbox/index.ts";
 
 export type Health = "ok" | "warn" | "fail";
 
@@ -637,6 +642,67 @@ export function probeConfig(
 }
 
 // ---------------------------------------------------------------------------
+// filesystem sandbox — coverage along its real dimensions (platform, tool
+// scope, operation scope, enforce-vs-report-only), never an on/off boolean.
+// A platform with no boundary reports "unavailable", never "on".
+// ---------------------------------------------------------------------------
+
+/** The coverage dimensions, stated with every report where the mechanism exists. */
+function sandboxCoverage(support: SandboxSupport): string[] {
+  return [
+    support.detail,
+    "tool scope: the bash tool only — write/edit tools and extension tools are not wrapped",
+    "operation scope: file writes only — reads are unrestricted (credential files stay readable) and network is open",
+    SANDBOX_SCOPE_NOTE,
+  ];
+}
+
+export function probeSandbox(support: SandboxSupport, config: SandboxResolution): ProbeResult {
+  const title = "filesystem sandbox";
+  if (!support.enforced) {
+    const requested = config.kind !== "off";
+    return {
+      id: "sandbox",
+      title,
+      health: requested ? "warn" : "ok",
+      summary: requested
+        ? "profile asks for a sandbox this platform does not provide — nothing is enforced"
+        : "unavailable on this platform — nothing is enforced",
+      detail: [support.detail, SANDBOX_SCOPE_NOTE],
+    };
+  }
+  if (config.kind === "off") {
+    return {
+      id: "sandbox",
+      title,
+      health: "ok",
+      summary: "off — bash writes run with no kernel boundary (no `sandbox` block, or mode off)",
+      detail: sandboxCoverage(support),
+    };
+  }
+  if (config.kind === "invalid") {
+    return {
+      id: "sandbox",
+      title,
+      health: "warn",
+      summary:
+        "profile `sandbox` field malformed — fell back to shadow (report-only, nothing denied)",
+      detail: sandboxCoverage(support),
+    };
+  }
+  return {
+    id: "sandbox",
+    title,
+    health: "ok",
+    summary:
+      config.config.mode === "enforce"
+        ? "enforce — the kernel denies bash writes outside the workspace boundary"
+        : "shadow (report-only) — out-of-boundary bash writes are reported, never denied",
+    detail: sandboxCoverage(support),
+  };
+}
+
+// ---------------------------------------------------------------------------
 // aggregation
 // ---------------------------------------------------------------------------
 
@@ -662,6 +728,10 @@ export interface DoctorSeams {
   configResources: ConfigResources;
   /** The persisted codegraph index snapshot, read structurally. */
   codegraph: CodegraphSnapshot;
+  /** Per-platform sandbox coverage claim (core/sandbox is the single source). */
+  sandboxSupport: SandboxSupport;
+  /** The active profile's resolved `sandbox` field. */
+  sandboxConfig: SandboxResolution;
 }
 
 /**
@@ -678,6 +748,7 @@ export function buildReport(seams: DoctorSeams): DoctorReport {
     probeMcp(seams.activeProfile, seams.activeProfileName, seams.binaryExists),
     probeProfiles(seams.profileNames, seams.readProfileByName, seams.stateHealth),
     probeConfig(seams.activeProfileRaw, seams.configResources),
+    probeSandbox(seams.sandboxSupport, seams.sandboxConfig),
     probeGate(seams.gate),
     probeScratch(seams.scratch),
     probeCodegraph(seams.codegraph, now),

@@ -26,7 +26,7 @@ export function registerDoctor(
 ): void {
   pi.registerCommand("doctor", {
     description:
-      "Read-only health check: auth, background-LLM reachability, rtk, MCP, profiles, config, gate, scratch",
+      "Read-only health check: auth, background-LLM reachability, rtk, MCP, profiles, config, sandbox coverage, gate, scratch",
     handler: (_args: string, ctx: ExtensionCommandContext): Promise<void> => {
       const report = buildReport(seamsFor(ctx.cwd));
       ctx.ui.notify(renderReport(report), notifyLevel(report.overall));

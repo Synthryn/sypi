@@ -17,6 +17,7 @@ import {
   readAuthMap,
   recentCheapQueryFailures,
 } from "../../core/llm-child.ts";
+import { readSandboxConfig, sandboxSupport } from "../../core/sandbox/index.ts";
 import type {
   CodegraphSnapshot,
   ConfigResources,
@@ -260,5 +261,7 @@ export function realSeams(cwd: string): DoctorSeams {
     scratch: measureScratch(),
     configResources: collectConfigResources(),
     codegraph: readCodegraphSnapshot(cwd),
+    sandboxSupport: sandboxSupport(process.platform),
+    sandboxConfig: readSandboxConfig(cwd),
   };
 }

@@ -58,11 +58,30 @@ cannot turn its own checks off.
 ### Filesystem sandbox
 
 Separately, and under its own name, some child processes run under an OS
-sandbox where the platform provides one. That is a kernel-enforced boundary and
-it is deliberately narrow: it constrains processes SyPi launches. It does not
-constrain SyPi itself, and it does not constrain extension code, which runs
-inside SyPi. On platforms with no such mechanism it reports itself as
-unavailable rather than as enabled.
+sandbox where the platform provides one. That is a kernel-enforced boundary,
+and it is deliberately narrow. One limit holds everywhere the mechanism
+exists:
+
+> The sandbox constrains processes SyPi **launches**. It does not constrain
+> SyPi itself, and it does not constrain extension code, which runs inside
+> SyPi and cannot be sandboxed by this mechanism at all.
+
+Its coverage, stated exactly:
+
+| Dimension  | Coverage today                                                                                                                                                   |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Platform   | macOS only, via `sandbox-exec` (Seatbelt). Linux and Windows have no filesystem sandbox in this build; the runtime reports it there as unavailable, never as on. |
+| Tools      | The `bash` tool only. File write/edit tools and tools registered by extensions are not wrapped.                                                                  |
+| Operations | File writes only. Reads are unrestricted — a shell command the boundary allows can still read `~/.ssh`, `~/.aws`, or `auth.json` — and outbound network is open. |
+| Default    | `shadow`, report-only: an out-of-boundary write is reported, not denied. `enforce` is the opt-in that makes the kernel deny it.                                  |
+
+One dependency worth disclosing rather than depending on silently: Apple has
+formally deprecated `sandbox-exec` since OS X 10.10. It works today and
+comparable tooling relies on it, but it could be removed in a future macOS
+release.
+
+`/doctor` reports which of these states is active on your machine — platform,
+mode, and what is and is not covered — rather than a bare on/off.
 
 ## Known dependency vulnerabilities
 
