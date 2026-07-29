@@ -197,7 +197,7 @@ export function createDrilldown(deps: DrilldownDeps): Component & { dispose(): v
           ? `${settled} — no changes`
           : settled
         : `${kind} failed: ${result.reason ?? "unknown"}`;
-      deps.requestRender();
+      return deps.requestRender();
     });
     deps.requestRender();
   };

@@ -140,7 +140,10 @@ export function mountSurface(surface: ListSurface, options: ShellMountOptions = 
     if (outcome.kind === "handled") options.requestRender?.();
   };
   const pump = (data: string): void => {
-    router.feed(data).then(settle, (error: unknown) => options.onError?.(asError(error)));
+    router
+      .feed(data)
+      .then(settle)
+      .catch((error: unknown) => options.onError?.(asError(error)));
   };
   // Only mouse reports are claimed from the raw stream; keys still reach the
   // editor, and arrive here through the component's own `handleInput`.

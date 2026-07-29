@@ -4,13 +4,19 @@
     "correctness": "error",
     "suspicious": "error"
   },
+  "plugins": ["unicorn", "typescript", "oxc", "promise"],
   "rules": {
     "typescript/no-explicit-any": "error",
     "typescript/no-non-null-assertion": "error",
     "no-unused-vars": "error",
     "eqeqeq": "error",
     "no-console": "error",
-    "typescript/consistent-type-imports": "error"
+    "typescript/consistent-type-imports": "error",
+    // typescript/no-floating-promises is silently inert here: it needs the
+    // type-aware backend (`--type-aware` + oxlint-tsgolint), which this
+    // config file cannot enable. catch-or-return is the syntactic slice of
+    // that check — every .then chain must be returned or end in a catch.
+    "promise/catch-or-return": "error"
   },
   "overrides": [
     {

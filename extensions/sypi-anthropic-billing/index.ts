@@ -225,7 +225,7 @@ export default function (pi: ExtensionAPI): void {
   pi.registerProvider("anthropic", buildProviderConfig(deps));
   void collectAnthropicModels()
     .then((models) => {
-      pi.registerProvider("anthropic", buildProviderConfig(deps, models));
+      return pi.registerProvider("anthropic", buildProviderConfig(deps, models));
     })
     .catch(() => {
       // Catalog unreadable; the phase-1 registration stays in effect.

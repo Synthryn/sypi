@@ -175,11 +175,18 @@ export class LspClient {
     const current = this.diagnostics.get(uri);
     if (current !== undefined) return Promise.resolve(current);
     return new Promise<Diagnostic[]>((resolve) => {
-      const timer = setTimeout(() => resolve(this.diagnostics.get(uri) ?? []), timeoutMs);
+      // The waiter stays registered after the timeout fires — settle exactly once.
+      let settled = false;
+      const settle = (d: Diagnostic[]): void => {
+        if (settled) return;
+        settled = true;
+        resolve(d);
+      };
+      const timer = setTimeout(() => settle(this.diagnostics.get(uri) ?? []), timeoutMs);
       const waiters = this.diagnosticWaiters.get(uri) ?? [];
       waiters.push((d) => {
         clearTimeout(timer);
-        resolve(d);
+        settle(d);
       });
       this.diagnosticWaiters.set(uri, waiters);
     });

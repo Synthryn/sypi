@@ -176,7 +176,12 @@ export function startMockModel(responder?: Responder): Promise<MockModel> {
         port: address.port,
         requests,
         close: () =>
-          new Promise<void>((res, rej) => server.close((err) => (err ? rej(err) : res()))),
+          new Promise<void>((res, rej) =>
+            server.close((err) => {
+              if (err) rej(err);
+              else res();
+            }),
+          ),
       });
     });
   });

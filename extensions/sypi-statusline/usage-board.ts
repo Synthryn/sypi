@@ -296,20 +296,19 @@ export function createUsageBoard(deps: UsageBoardDeps): UsageBoard {
     busy = true;
     failure = undefined;
     requestRender();
-    deps
-      .refresh()
-      .then((next) => {
+    void (async () => {
+      try {
+        const next = await deps.refresh();
         surface = next;
         thresholds = { warn: next.config.warn, critical: next.config.critical };
-      })
-      .catch((error: unknown) => {
+      } catch (error) {
         failure = error instanceof Error ? error.message : String(error);
-      })
-      .finally(() => {
+      } finally {
         busy = false;
         selected = Math.min(selected, Math.max(0, flatItems().length - 1));
         requestRender();
-      });
+      }
+    })();
   };
 
   const headerLines = (width: number): string[] => {

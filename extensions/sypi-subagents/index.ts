@@ -472,14 +472,10 @@ const realWiring: SubagentWiring = {
           activeProfile(cwd),
           loadAllDefs(cwd),
         );
-        void handle.wait.then((outcome) => {
-          noteExhaustion(cooldowns, def, outcome);
-        });
+        void handle.wait.then((outcome) => noteExhaustion(cooldowns, def, outcome));
         const finished = hooks?.onFinish;
         if (finished !== undefined) {
-          void handle.wait.then((outcome) => {
-            finished(record, outcome);
-          });
+          void handle.wait.then((outcome) => finished(record, outcome));
         }
         return handle;
       },

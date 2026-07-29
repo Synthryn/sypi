@@ -316,7 +316,7 @@ async function awaitAuthInput(
     .onManualCodeInput()
     .then((input) => {
       manualInput = input;
-      server.cancel();
+      return server.cancel();
     })
     .catch((error: unknown) => {
       manualError = error instanceof Error ? error : new Error(String(error));

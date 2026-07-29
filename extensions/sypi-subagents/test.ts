@@ -4957,9 +4957,7 @@ function cardWiring(outcome: { ok: boolean; result?: string; tokens?: number }):
           const wait = Promise.resolve(outcome);
           const finished = hooks?.onFinish;
           if (finished !== undefined) {
-            void wait.then((o) => {
-              finished(record, o);
-            });
+            void wait.then((o) => finished(record, o));
           }
           return { wait, cancel: () => {} };
         },
@@ -5355,9 +5353,7 @@ function waitWiring(): {
           });
           const finished = hooks?.onFinish;
           if (finished !== undefined) {
-            void wait.then((outcome) => {
-              finished(record, outcome);
-            });
+            void wait.then((outcome) => finished(record, outcome));
           }
           return { wait, cancel: () => {} };
         },

@@ -17,16 +17,20 @@ import type { AgentRecord, MergeResult } from "./manager.ts";
 /** Run git in `cwd`, rejecting on a non-zero exit. */
 export function gitRunner(args: readonly string[], cwd: string): Promise<void> {
   return new Promise((resolve, reject) => {
-    execFile("git", [...args], { cwd }, (error) => (error ? reject(error) : resolve()));
+    execFile("git", [...args], { cwd }, (error) => {
+      if (error) reject(error);
+      else resolve();
+    });
   });
 }
 
 /** `gitRunner` that captures stdout — used for the merge diff. */
 function gitOut(args: readonly string[], cwd: string): Promise<string> {
   return new Promise((resolve, reject) => {
-    execFile("git", [...args], { cwd, maxBuffer: 64 * 1024 * 1024 }, (error, stdout) =>
-      error ? reject(error) : resolve(stdout),
-    );
+    execFile("git", [...args], { cwd, maxBuffer: 64 * 1024 * 1024 }, (error, stdout) => {
+      if (error) reject(error);
+      else resolve(stdout);
+    });
   });
 }
 

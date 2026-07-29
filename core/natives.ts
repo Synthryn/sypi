@@ -479,14 +479,21 @@ async function probeNodePty(): Promise<NativeProbe> {
     });
     const output = await new Promise<string>((resolve) => {
       let seen = "";
+      // Killing the child on timeout still fires onExit — settle exactly once.
+      let settled = false;
+      const settle = (): void => {
+        if (settled) return;
+        settled = true;
+        resolve(seen);
+      };
       const timer = setTimeout(() => {
         child.kill();
-        resolve(seen);
+        settle();
       }, 10_000);
       child.onData((data) => (seen += data));
       child.onExit(() => {
         clearTimeout(timer);
-        resolve(seen);
+        settle();
       });
     });
     return output.includes("pty-probe")
