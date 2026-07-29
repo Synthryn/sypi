@@ -1,0 +1,161 @@
+/**
+ * Naming gate (L2). The scan itself runs as its own step in `npm run check`;
+ * these assertions cover the parts a clean tree cannot prove — that a planted
+ * violation actually fails, that a permit is surface-scoped rather than global,
+ * and that the boundary rule does not fire inside a longer name.
+ */
+import { describe, expect, it } from "vitest";
+import {
+  deadPermits,
+  inScope,
+  loadRegistry,
+  parseRegistry,
+  RegistryError,
+  scanText,
+  surfacePattern,
+  tokenPattern,
+} from "../tooling/naming/scan.ts";
+
+const ROOT = process.cwd();
+
+const FIXTURE = parseRegistry(
+  JSON.stringify({
+    withheld: [
+      { name: "example", reason: "stands in for a real entry", match: ["nowhere-tool"] },
+      { name: "two-word", reason: "matched across whitespace", match: ["some other tool"] },
+    ],
+    permitted: [
+      {
+        name: "example-carveout",
+        category: "integration-target",
+        reason: "the extension that integrates with it names it",
+        match: ["nowhere-tool"],
+        surfaces: ["extensions/sypi-example/**"],
+      },
+    ],
+  }),
+);
+
+describe("naming registry", () => {
+  it("parses the shipped registry and holds both rosters", () => {
+    const registry = loadRegistry(ROOT);
+    expect(registry.withheld.length).toBeGreaterThan(0);
+    expect(registry.permitted.length).toBeGreaterThan(0);
+    for (const entry of registry.permitted) {
+      expect(entry.category, `${entry.name} needs a category`).not.toBe("");
+      expect(entry.reason, `${entry.name} needs a stated reason`).not.toBe("");
+    }
+  });
+
+  it("only lets a non-dependency permit span every surface while it is marked temporary", () => {
+    // A blanket glob is correct for a declared dependency and nowhere else. Any
+    // other category claiming one is a name the codebase has not finished
+    // renaming, so the entry has to say when it lapses.
+    for (const entry of loadRegistry(ROOT).permitted) {
+      if (entry.category === "dependency" || !entry.surfaces.includes("**")) continue;
+      expect(entry.reason, `${entry.name} spans every surface without an expiry`).toContain(
+        "EXPIRES:",
+      );
+    }
+  });
+
+  it("rejects a malformed roster instead of scanning against nothing", () => {
+    expect(() => parseRegistry("{}")).toThrow(RegistryError);
+    expect(() => parseRegistry(`{"withheld":[{"name":"x"}],"permitted":[]}`)).toThrow(
+      RegistryError,
+    );
+  });
+});
+
+describe("naming scan", () => {
+  it("fails on a planted violation", () => {
+    const { findings } = scanText(FIXTURE, "core/example.ts", `// built like nowhere-tool does\n`);
+    expect(findings).toHaveLength(1);
+    expect(findings[0]?.token).toBe("nowhere-tool");
+    expect(findings[0]?.line).toBe(1);
+  });
+
+  it("suppresses the same name only on its permitted surface", () => {
+    const text = "const source = 'nowhere-tool';\n";
+    expect(scanText(FIXTURE, "extensions/sypi-example/index.ts", text).findings).toEqual([]);
+    expect(scanText(FIXTURE, "extensions/sypi-other/index.ts", text).findings).toHaveLength(1);
+  });
+
+  it("matches on identifier boundaries, not substrings", () => {
+    // The trap this gate exists to avoid: the host package name is a suffix of
+    // this project's own package name, and a substring scan flags every import.
+    expect(tokenPattern("pi-coding-agent").test("@synthryn/sypi-coding-agent")).toBe(false);
+    expect(tokenPattern("pi-coding-agent").test("@example/pi-coding-agent")).toBe(true);
+    expect(tokenPattern("nowhere-tool").test("a nowhere-toolkit")).toBe(false);
+  });
+
+  it("does not read a short token out of this project's own name", () => {
+    // The host API identifier is short enough that a careless rule would fire
+    // on every mention of this project. A dot is not an identifier character,
+    // so the state path still matches.
+    const host = tokenPattern("pi");
+    expect(host.test("sypi")).toBe(false);
+    expect(host.test("@synthryn/sypi-tui")).toBe(false);
+    expect(host.test("copies")).toBe(false);
+    expect(host.test("~/.pi/agent/sypi")).toBe(true);
+    expect(host.test("registerMemory(h.pi, ctx)")).toBe(true);
+  });
+
+  it("matches a two-word name across any run of whitespace", () => {
+    const { findings } = scanText(FIXTURE, "core/x.ts", "reuses some   other tool credentials");
+    expect(findings.map((f) => f.token)).toEqual(["some other tool"]);
+  });
+
+  it("reports a permit that covers nothing", () => {
+    const { used } = scanText(FIXTURE, "core/example.ts", "nowhere-tool");
+    expect(deadPermits(FIXTURE, used)).toEqual([
+      `example-carveout: "nowhere-tool" on "extensions/sypi-example/**" covers nothing`,
+    ]);
+  });
+
+  it("finds nothing to suppress when no withheld token appears", () => {
+    const { findings, used } = scanText(FIXTURE, "core/example.ts", "a line with no names in it");
+    expect(findings).toEqual([]);
+    expect(used.size).toBe(0);
+  });
+});
+
+describe("naming scope", () => {
+  it("covers shipped source, published docs, and config", () => {
+    for (const file of [
+      "core/paths.ts",
+      "extensions/sypi-ask/index.ts",
+      "extensions/sypi-ask/README.md",
+      "site/docs/index.md",
+      "docs/naming-carveouts.md",
+      "package.json",
+      "profile.schema.json",
+      "LICENSE",
+    ]) {
+      expect(inScope(file), `${file} must be scanned`).toBe(true);
+    }
+  });
+
+  it("skips the inherited tree, tests, benchmarks, and the rosters themselves", () => {
+    for (const file of [
+      "packages/coding-agent/src/index.ts",
+      "test/bench/isolated-harness/harnesses.json",
+      "test/glyphs.test.ts",
+      "extensions/sypi-ask/test.ts",
+      "tooling/naming/registry.json",
+      ".gitignore",
+      "package-lock.json",
+    ]) {
+      expect(inScope(file), `${file} must not be scanned`).toBe(false);
+    }
+  });
+
+  it("globs segments and separators the way the registry assumes", () => {
+    expect(surfacePattern("extensions/sypi-x/**").test("extensions/sypi-x/a/b.ts")).toBe(true);
+    expect(surfacePattern("extensions/sypi-x/**").test("extensions/sypi-x/index.ts")).toBe(true);
+    expect(surfacePattern("extensions/sypi-x/**").test("extensions/sypi-xy/index.ts")).toBe(false);
+    expect(surfacePattern("extensions/sypi-x/*.json").test("extensions/sypi-x/a/b.json")).toBe(
+      false,
+    );
+  });
+});
