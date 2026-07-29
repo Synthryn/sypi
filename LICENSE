@@ -36,12 +36,11 @@ sypi distributes.
 sypi's own additions (everything beyond the inherited Pi code above)
 ================================================================================
 
-License: GNU General Public License, version 2 only (GPL-2.0-only).
+License: GNU General Public License, version 3 only (GPL-3.0-only).
 
-This project's own additions remain GPLv2, unchanged, as they were before the
-fork. MIT is GPL-compatible, so the combined work may be distributed under
-GPLv2 provided the upstream notice above is retained in full.
+This project's own additions are licensed under GPLv3. MIT is GPL-compatible,
+so the combined work may be distributed under GPLv3 provided the upstream
+notice above is retained in full.
 
-Whether to move to different terms later is an open question, deliberately
-deferred. Nothing here is a commitment to keep GPLv2 forever, and nothing
-here changes the terms today.
+The full text of the GNU General Public License, version 3, is available at
+https://www.gnu.org/licenses/gpl-3.0.txt

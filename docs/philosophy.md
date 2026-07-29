@@ -46,7 +46,7 @@ and that's deliberate too: once the extensions needed things the
 upstream host didn't expose cleanly, staying a pure extension layer on
 somebody else's release cadence stopped making sense.
 
-## why the core stays MIT and the rest is GPLv2
+## why the core stays MIT and the rest is GPLv3
 
 Two licenses, on purpose, and they don't blur together. The vendored
 core keeps the permissive license it arrived under — that's a condition

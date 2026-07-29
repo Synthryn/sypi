@@ -5,7 +5,7 @@
   "keywords": [
     "pi-package"
   ],
-  "license": "GPL-2.0-only",
+  "license": "GPL-3.0-only",
   "type": "module",
   "dependencies": {
     "@scalar/openapi-parser": "^0.28.10"

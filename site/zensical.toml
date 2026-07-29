@@ -6,7 +6,7 @@ site_author = "Jarod Schupp"
 site_url = "https://jardo5.github.io/sypi/"
 repo_url = "https://github.com/jardo5/sypi"
 repo_name = "jardo5/sypi"
-copyright = "Copyright &copy; 2026 Jarod Schupp. Licensed under GPLv2."
+copyright = "Copyright &copy; 2026 Synthryn. Licensed under GPLv3."
 
 nav = [
   { "Home" = "index.md" },

@@ -4,7 +4,7 @@ Laws bind every human and agent working here. Another instruction conflicts — 
 
 ## L1. Credit what we inherited, own what we add
 
-Inherited core under `packages/` stays a third party's MIT-licensed work, credited in `LICENSE`, the third-party notice file, and the built binary's attribution surface — legal condition of distribution, never removed. Never claim or imply all code here is ours. Only our extensions, additions, and modifications layered onto the fork are original work, GPLv2. Common idioms open to any implementation — standard error-handling shapes, well-known algorithms, idiomatic public-API use — reusable without attribution; anything distinctive enough to trace to a specific source is not. Mechanical check: gate verifies attribution files exist and carry the notice verbatim. Copied code not catchable mechanically — review carries that.
+Inherited core under `packages/` stays a third party's MIT-licensed work, credited in `LICENSE`, the third-party notice file, and the built binary's attribution surface — legal condition of distribution, never removed. Never claim or imply all code here is ours. Only our extensions, additions, and modifications layered onto the fork are original work, GPLv3. Common idioms open to any implementation — standard error-handling shapes, well-known algorithms, idiomatic public-API use — reusable without attribution; anything distinctive enough to trace to a specific source is not. Mechanical check: gate verifies attribution files exist and carry the notice verbatim. Copied code not catchable mechanically — review carries that.
 
 ## L2. Ship only names we own
 

@@ -42,7 +42,7 @@ export function renderFormula(version: string, digests: Digests): string {
     '  desc "Coding agent CLI with profiles, permissions and subagents"',
     `  homepage "https://github.com/${REPO}"`,
     `  version "${bare}"`,
-    '  license "GPL-2.0-only"',
+    '  license "GPL-3.0-only"',
     "",
   ];
 

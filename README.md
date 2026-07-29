@@ -59,4 +59,4 @@ writes zero state into the repo. Full rules in
 
 ## License
 
-Licensed under the GNU General Public License v2 — see [`LICENSE`](./LICENSE).
+Licensed under the GNU General Public License v3 — see [`LICENSE`](./LICENSE).

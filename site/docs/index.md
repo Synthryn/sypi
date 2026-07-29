@@ -28,4 +28,4 @@ under its own license rather than reimplemented.
 Two licenses, not blurred together: the vendored core keeps the permissive
 license it arrived under, credited in [`LICENSE`](https://github.com/jardo5/sypi/blob/master/LICENSE);
 everything built on top of it in this repo is GNU General Public License
-v2, and derivatives of that part stay open under GPLv2.
+v3, and derivatives of that part stay open under GPLv3.
