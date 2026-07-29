@@ -2,8 +2,7 @@
  * Mechanical backstop for P2: the scheduler's single-runner lock self-heals,
  * but a stopped cron can still go unnoticed for a while. Compare `now` against
  * the singleton's `lastReviewedAt`; overdue past the threshold surfaces one
- * `warning` banner. Unchanged is silent — same cheap-standing-check shape as
- * `sypi-versiondrift`'s host-drift probe.
+ * `warning` banner. Unchanged is silent.
  */
 import { readUpstreamState, type UpstreamWatchState } from "./state.ts";
 

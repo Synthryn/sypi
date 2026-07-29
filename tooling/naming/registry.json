@@ -127,7 +127,7 @@
       "category": "wire-literal",
       "reason": "subscription OAuth is refused unless the request carries the provider's official first-party client identity byte for byte (L14)",
       "match": ["claude-code", "claude code"],
-      "surfaces": ["extensions/sypi-anthropic-billing/**", "extensions/sypi-l6test/**"]
+      "surfaces": ["extensions/sypi-anthropic-billing/**"]
     },
     {
       "name": "kimi-first-party-identity",
@@ -136,7 +136,6 @@
       "match": ["kimi-code"],
       "surfaces": [
         "extensions/sypi-kimi-oauth/**",
-        "extensions/sypi-l6test/**",
         "site/docs/reference/extensions.md",
         "site/docs/reference/profile-config.md"
       ]
@@ -153,7 +152,7 @@
       "category": "wire-literal",
       "reason": "the conformance module asserts that no outbound header or user agent carries the host's package name, so it has to hold that name to test for it",
       "match": ["pi-coding-agent"],
-      "surfaces": ["extensions/sypi-anthropic-billing/**", "extensions/sypi-l6test/**"]
+      "surfaces": ["extensions/sypi-anthropic-billing/**"]
     },
     {
       "name": "credential-reuse-source",

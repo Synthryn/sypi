@@ -1,6 +1,6 @@
 # Installation
 
-sypi is one repo — the vendored coding-agent core plus 69 extensions and
+sypi is one repo — the vendored coding-agent core plus 68 extensions and
 the `maple` statusline theme, declared under the `pi` key in
 `package.json`. There is no separate host to install first; building the
 repo builds the CLI.

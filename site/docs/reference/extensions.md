@@ -306,16 +306,6 @@ catalog.
 **Why:** Lets you use a Kimi subscription (not just an API key) while
 presenting as the official Kimi Code CLI, never `sypi`.
 
-## sypi-l6test
-
-**Does:** After a Pi upgrade, silently self-tests that outgoing requests
-still present the provider's official first-party client identity and
-never leak `sypi`.
-**Settings/modes:** None (always-on) — fires only on a detected
-`pi --version` change; no command, no tool.
-**Why:** First-party identity is the most security-sensitive design law
-and a Pi bump can silently drift the user-agent shaping stale.
-
 ## sypi-loopguard
 
 **Does:** Blocks runaway repeated tool calls and hard-stops the session
@@ -727,17 +717,6 @@ brief on red.
 (default `22->7`), `gateTimeoutMs` (120000), `rateLimitMs` (60000).
 **Why:** Grounds "done" claims in real outcomes (exit codes, re-run gates,
 diagnostics, live file:line) instead of the model's prose.
-
-## sypi-versiondrift
-
-**Does:** On session start, probes the live `pi.*` surface and version and
-surfaces a one-line banner when the host version or capability set has
-drifted from what this machine last saw.
-**Settings/modes:** None (always-on); no tool, cached probe under
-`~/.pi`, silent when unchanged.
-**Why:** Under jiti a named import of a missing Pi export silently
-resolves to `undefined`, so this makes host-version drift (and the
-resulting silent no-ops) visible.
 
 ## sypi-view
 
