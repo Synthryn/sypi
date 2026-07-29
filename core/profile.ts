@@ -1,7 +1,9 @@
 /**
- * sypi-core/profile — active-profile resolution. Profiles are one JSON
- * file each under `sypi/profiles/`; active name lives in `state.json`
- * (a project can pin its own via `.pi/sypi/profile`). No god-extension.
+ * sypi-core/profile — the profile kernel: one field registry, both schemas
+ * derived from it, and the resolution order every subsystem reads through.
+ * Profiles are one JSON file each under `sypi/profiles/`; the active name
+ * lives in `state.json`, and a project may pin or layer its own from
+ * `.pi/sypi/`. See {@link resolveProfile} for the precedence. No god-extension.
  */
 import {
   existsSync,
@@ -14,7 +16,7 @@ import {
   type FSWatcher,
 } from "node:fs";
 import { join } from "node:path";
-import { Type } from "typebox";
+import { type Static, Type } from "typebox";
 import { Check } from "typebox/value";
 import { projectOverrideDir, statePath, stateDir } from "./paths.ts";
 
@@ -61,258 +63,407 @@ export function readFileMtimeCached<V>(
   return value;
 }
 
+// Fresh Typebox nodes per call (never a shared reference across many properties).
+const optBool = (description: string) => Type.Optional(Type.Boolean({ description }));
+const optNum = (description: string) => Type.Optional(Type.Number({ description }));
+const optStr = (description: string) => Type.Optional(Type.String({ description }));
+const optStrArr = (description: string) =>
+  Type.Optional(Type.Array(Type.String(), { description }));
+/** A quiet window in local hours (`end` may wrap past midnight), or `false` to disable it. */
+const optNight = () =>
+  Type.Optional(
+    Type.Union([
+      Type.Object({ start: Type.Optional(Type.Number()), end: Type.Optional(Type.Number()) }),
+      Type.Literal(false),
+    ]),
+  );
+
 /** On/off gate over a set of names: `enabled` is a whitelist when present, else `disabled` subtracts. */
-export interface ToggleGate {
-  enabled?: string[];
-  disabled?: string[];
-}
+const gateSchema = (description: string) =>
+  Type.Object(
+    {
+      enabled: optStrArr("whitelist — only these names are on"),
+      disabled: optStrArr("blacklist — these names are off, everything else on"),
+    },
+    { description },
+  );
 
-export interface Profile {
-  name: string;
-  /** Extension gating: `enabled` acts as a whitelist when present, else `disabled` subtracts. */
-  extensions?: ToggleGate;
-  /** Permission ruleset name (sypi/permissions/<name>.jsonl). */
-  permissions?: string;
-  /** MCP server configs active under this profile. */
-  mcp?: Record<string, unknown>;
-  /** Preferred model, e.g. "anthropic/claude-...". */
-  model?: string;
-  /** TUI theme name applied at session start (sypi-statusline; default "maple"). */
-  theme?: string;
-  /** Skill gating (sypi-skills), same semantics as `extensions`. */
-  skills?: ToggleGate;
-  /** Subagent preset name (sypi-subagents; overrides the stored preset when set). */
-  subagentPreset?: string;
-  /** Default thinking level (sypi-effort; a live /effort choice wins over it). */
-  effort?: string;
-  /** Bash timeout tunables (sypi-bash-timeout; unset fields fall back to its code defaults). */
-  bashTimeout?: { defaultMs?: number; maxMs?: number };
-  /** Compaction tunables (sypi-compaction; unset fields fall back to its code defaults). */
-  compaction?: {
-    autoCompact?: boolean;
-    truncateToolResults?: boolean;
-    threshold?: number;
-    emergencyThreshold?: number;
-    maxToolResultChars?: number;
-    breakerMaxAttempts?: number;
-    breakerWindowMs?: number;
-    /** Segments recovery mode: write per-segment markdown + summary pointers, off by default. */
-    segments?: boolean;
-  };
-  /**
-   * Memory tunables (sypi-memory): `reSearch` (post-compaction re-search),
-   * `autoCapture` (transcript fact extraction), `dream` (consolidation pass).
-   */
-  memory?: {
-    reSearch?: boolean;
-    autoCapture?: boolean;
-    dream?: boolean;
-    /** Optional local embedder (sypi-memory); off by default -> fastembed. */
-    localEmbedder?: { module?: string; footprintBytes?: number };
-  };
-  /** rtk proxy tunables (sypi-rtk; unset fields fall back to its code defaults). */
-  rtk?: { bypassPrefix?: string; binary?: string };
-  /** Statusline display toggles (sypi-statusline); all off by default. */
-  statusline?: {
-    tempo?: boolean;
-    latency?: boolean;
-    usageLimit?: boolean;
-    contextMeter?: boolean;
-    follow?: boolean;
-    egress?: boolean;
-    thresholds?: {
-      usage?: { warn?: number; critical?: number };
-      context?: { warn?: number; critical?: number };
-    };
-  };
-  /** Input-cleaning tunables (sypi-inclean; ANSI-strip is always on, this gates filler-compress, default on). */
-  inclean?: { filler?: boolean };
-  /** Prompt-cache break attribution (sypi-anthropic-billing; off unless explicitly true). */
-  cacheAttribution?: boolean;
-  /**
-   * Extension config blocks declared here as the typed source of truth.
-   * Every field is optional; an extension may still read its block defensively.
-   */
-  verify?: {
-    greenLie?: boolean;
-    doneGate?: boolean;
-    receipt?: boolean;
-    testOnNonzero?: boolean;
-    citations?: boolean;
-    diagnosticsOnEdit?: boolean;
-    night?: { start?: number; end?: number };
-    gateTimeoutMs?: number;
-    rateLimitMs?: number;
-  };
-  /** Scratch workspace TTL in days (sypi-scratch; default 7). */
-  scratch?: { ttlDays?: number };
-  /** Caveman output compression (sypi-caveman; off by default). */
-  caveman?: { output?: boolean };
-  /** Session API-spend cap in USD (sypi-loopguard; off unless set). */
-  loopguard?: { budgetUsd?: number };
-  /** Drift/thrash detector (sypi-drift; classifier opt-in, detour on). */
-  drift?: {
-    classifier?: boolean;
-    detour?: boolean;
-    detourThreshold?: number;
-    night?: { start?: number; end?: number };
-    rateLimitMs?: number;
-    classifierTimeoutMs?: number;
-  };
-  /** Scope/blast-radius guard (sypi-scope). */
-  scope?: {
-    readBeforeEdit?: boolean;
-    scopeGuard?: boolean;
-    blastRadius?: boolean;
-    maxFiles?: number;
-    maxLines?: number;
-    night?: { start?: number; end?: number };
-    rateLimitMs?: number;
-  };
-  /** Playbook injection (sypi-playbook; opt-in). */
-  playbook?: { enabled?: boolean };
-  /** Turn-end notification (sypi-notify; on by default, ntfy push off). */
-  notify?: {
-    enabled?: boolean;
-    minSeconds?: number;
-    ntfy?: {
-      enabled?: boolean;
-      server?: string;
-      topic?: string;
-      token?: string;
-      priority?: number;
-    };
-  };
-  /** Plan drafting (sypi-plan; minimum recommended steps, default 3). */
-  plan?: { minSteps?: number };
-  /** Prompt-cache audit (sypi-cacheaudit; passive scan off by default). */
-  cacheaudit?: { auto?: boolean };
-  /** Approval ergonomics (sypi-permissions; posture default suggest).
-   *  `autoTrustProjects` skips the host's project-trust prompt, which loads and
-   *  executes project-local extensions — opt-in only, default off. */
-  approval?: { posture?: string; autoApprove?: string[]; autoTrustProjects?: boolean };
-  /** macOS seatbelt sandbox (sypi-sandbox; opt-in, no-op off-macOS). */
-  sandbox?: { mode?: string; approval?: string; trustedFolders?: string[] };
-  /** Type-while-working queue (sypi-queue): armed flag (default off), two-lane
-   *  steer default (steer|followUp, default steer), watchdog force-flush delay. */
-  queue?: { enabled?: boolean; defaultLane?: string; watchdogMs?: number };
-  /** Terminal OSC escapes (sypi-osc; all off by default). */
-  osc?: { hyperlinks?: boolean; marks?: boolean; progress?: boolean };
-  /** Native code graph (sypi-codegraph); autoIndex builds/refreshes the index
-   *  in the background on session_start instead of only lazily on first tool
-   *  call (default off). */
-  codegraph?: { autoIndex?: boolean };
-  /** Web access backends (sypi-web; by name, never credentials). */
-  web?: {
-    fetchBackend?: string;
-    searchBackend?: string;
-    searxngUrl?: string;
-    cookieReuse?: boolean;
-  };
-  /** Atlassian access (sypi-atlassian; read-only by default). */
-  atlassian?: { readOnly?: boolean; legacy3lo?: boolean };
-  /** LSP launch commands per language (sypi-code-intel; env vars override). */
-  codeIntel?: { servers?: Record<string, string> };
-  /** JS debug adapter binary (sypi-debug; env SYPI_JS_DEBUG overrides). */
-  debug?: { jsAdapter?: string };
-  /** Anthropic URL-rewrite mode (sypi-anthropic-billing). */
-  anthropic?: { rewriteMode?: string };
-  /** Non-secret provider config (sypi-*-oauth); keys/tokens stay in the credential store. */
-  providers?: {
-    xai?: { clientId?: string };
-    minimax?: { host?: string };
-    kimi?: { home?: string };
-  };
-  /** OpenRouter upstream pins, model -> provider slug (sypi-openrouter). */
-  openrouter?: { pins?: Record<string, string> };
-  /** MySQL budget + connection allowlist (sypi-mysql); passwords stay in the keyring. */
-  mysql?: { costBudgetRows?: number; connections?: string[] };
-  /** Subagent per-role overrides (sypi-subagents); roster defs stay in agents/*.md. */
-  subagents?: Record<string, { model?: string; effort?: string }>;
-  /** Session-start repo survey (sypi-survey); on by default, injection hard-capped. */
-  survey?: { enabled?: boolean; tokenCap?: number };
-  /** Minimal standing prompt guidelines appended by sypi-prompt (default on). */
-  promptGuidelines?: boolean;
-}
-
-const GATE_SCHEMA = Type.Object({
-  enabled: Type.Optional(Type.Array(Type.String())),
-  disabled: Type.Optional(Type.Array(Type.String())),
-});
-
-const BASH_TIMEOUT_SCHEMA = Type.Object({
-  defaultMs: Type.Optional(Type.Number()),
-  maxMs: Type.Optional(Type.Number()),
-});
-
-const COMPACTION_SCHEMA = Type.Object({
-  autoCompact: Type.Optional(Type.Boolean()),
-  truncateToolResults: Type.Optional(Type.Boolean()),
-  threshold: Type.Optional(Type.Number()),
-  emergencyThreshold: Type.Optional(Type.Number()),
-  maxToolResultChars: Type.Optional(Type.Number()),
-  breakerMaxAttempts: Type.Optional(Type.Number()),
-  breakerWindowMs: Type.Optional(Type.Number()),
-  segments: Type.Optional(Type.Boolean()),
-});
-
-const MEMORY_SCHEMA = Type.Object({
-  reSearch: Type.Optional(Type.Boolean()),
-  autoCapture: Type.Optional(Type.Boolean()),
-  dream: Type.Optional(Type.Boolean()),
-});
-
-const RTK_SCHEMA = Type.Object({
-  bypassPrefix: Type.Optional(Type.String()),
-  binary: Type.Optional(Type.String()),
-});
+export type ToggleGate = Static<ReturnType<typeof gateSchema>>;
 
 const THRESHOLD_PAIR_SCHEMA = Type.Object({
-  warn: Type.Optional(Type.Number()),
-  critical: Type.Optional(Type.Number()),
-});
-
-/** Every statusline key, for editor `$schema` autocomplete only — not in the strict runtime schema. */
-const STATUSLINE_SCHEMA = Type.Object({
-  tempo: Type.Optional(Type.Boolean()),
-  latency: Type.Optional(Type.Boolean()),
-  usageLimit: Type.Optional(Type.Boolean()),
-  contextMeter: Type.Optional(Type.Boolean()),
-  follow: Type.Optional(Type.Boolean()),
-  egress: Type.Optional(Type.Boolean()),
-  thresholds: Type.Optional(
-    Type.Object({
-      usage: Type.Optional(THRESHOLD_PAIR_SCHEMA),
-      context: Type.Optional(THRESHOLD_PAIR_SCHEMA),
-    }),
-  ),
-});
-
-const INCLEAN_SCHEMA = Type.Object({
-  filler: Type.Optional(Type.Boolean()),
+  warn: optNum("fraction that turns the meter amber"),
+  critical: optNum("fraction that turns the meter red"),
 });
 
 /**
- * Everything in a profile file except `name`. A known key with the wrong
- * shape invalidates the whole profile, so the newer per-extension blocks
- * (each read defensively) are omitted here.
+ * Every field a profile file may set, keyed by name — the one source of truth
+ * both profile schemas and the {@link Profile} type derive from. A field
+ * declared here is documented, editor-completed, and typed by that single act.
  */
-const PROFILE_BODY_SCHEMA = Type.Object({
-  extensions: Type.Optional(GATE_SCHEMA),
-  permissions: Type.Optional(Type.String()),
-  mcp: Type.Optional(Type.Record(Type.String(), Type.Unknown())),
-  model: Type.Optional(Type.String()),
-  theme: Type.Optional(Type.String()),
-  skills: Type.Optional(GATE_SCHEMA),
-  subagentPreset: Type.Optional(Type.String()),
-  effort: Type.Optional(Type.String()),
-  bashTimeout: Type.Optional(BASH_TIMEOUT_SCHEMA),
-  compaction: Type.Optional(COMPACTION_SCHEMA),
-  memory: Type.Optional(MEMORY_SCHEMA),
-  rtk: Type.Optional(RTK_SCHEMA),
-  inclean: Type.Optional(INCLEAN_SCHEMA),
-  cacheAttribution: Type.Optional(Type.Boolean()),
-});
+const PROFILE_FIELDS = {
+  extensions: Type.Optional(gateSchema("which extensions load")),
+  permissions: optStr("permission ruleset name (sypi/permissions/<name>.jsonl)"),
+  mcp: Type.Optional(
+    Type.Record(Type.String(), Type.Unknown(), {
+      description: "MCP server configs active under this profile",
+    }),
+  ),
+  model: optStr('preferred model, e.g. "anthropic/claude-..."'),
+  theme: optStr('TUI theme applied at session start (sypi-statusline; default "maple")'),
+  skills: Type.Optional(gateSchema("which skills are discoverable")),
+  subagentPreset: optStr("subagent preset name; overrides the stored preset when set"),
+  effort: optStr("default thinking level; a live /effort choice wins over it"),
+  bashTimeout: Type.Optional(
+    Type.Object(
+      {
+        defaultMs: optNum("timeout applied to a bash call that sets none"),
+        maxMs: optNum("hard ceiling; a larger requested timeout is capped to this"),
+      },
+      { description: "bash timeout tunables (sypi-bash-timeout)" },
+    ),
+  ),
+  compaction: Type.Optional(
+    Type.Object(
+      {
+        autoCompact: optBool("auto-compact as context nears the model's cut point"),
+        truncateToolResults: optBool("smart-prune stale or oversized tool output"),
+        threshold: optNum("context fraction that triggers compaction"),
+        emergencyThreshold: optNum("context fraction that forces an emergency compaction"),
+        maxToolResultChars: optNum("per-tool-result character cap before truncation"),
+        breakerMaxAttempts: optNum("compaction attempts allowed inside the breaker window"),
+        breakerWindowMs: optNum("breaker window guarding against a compaction loop"),
+        segments: optBool("segments recovery mode: per-segment markdown + summary pointers"),
+      },
+      { description: "compaction tunables (sypi-compaction)" },
+    ),
+  ),
+  memory: Type.Optional(
+    Type.Object(
+      {
+        reSearch: optBool("re-run memory search after a compaction"),
+        autoCapture: optBool("grow the store from transcript facts"),
+        dream: optBool("gated consolidation pass over the store"),
+        localEmbedder: Type.Optional(
+          Type.Union(
+            [
+              Type.Boolean(),
+              Type.Object({
+                module: optStr("module id of the embedder to import"),
+                footprintMb: optNum("resident footprint to budget for, in MiB"),
+              }),
+            ],
+            {
+              description:
+                "offline local embedder: true for the defaults, or the module and footprint to use; absent or too large for free memory falls back to fastembed",
+            },
+          ),
+        ),
+      },
+      { description: "memory tunables (sypi-memory)" },
+    ),
+  ),
+  rtk: Type.Optional(
+    Type.Object(
+      {
+        bypassPrefix: optStr("prefix that skips the rewrite"),
+        binary: optStr("proxy binary to invoke"),
+      },
+      { description: "shell-proxy tunables (sypi-rtk)" },
+    ),
+  ),
+  statusline: Type.Optional(
+    Type.Object(
+      {
+        tempo: optBool("tokens-per-second readout"),
+        latency: optBool("time-to-first-token readout"),
+        usageLimit: optBool("subscription usage meter"),
+        contextMeter: optBool("context-window meter"),
+        follow: optBool("follow the active file"),
+        egress: optBool("outbound-request counter"),
+        thresholds: Type.Optional(
+          Type.Object(
+            {
+              usage: Type.Optional(THRESHOLD_PAIR_SCHEMA),
+              context: Type.Optional(THRESHOLD_PAIR_SCHEMA),
+            },
+            { description: "warn/critical fractions per meter" },
+          ),
+        ),
+      },
+      { description: "statusline display toggles (sypi-statusline); all off by default" },
+    ),
+  ),
+  inclean: Type.Optional(
+    Type.Object(
+      { filler: optBool("compress filler words out of your input (default on)") },
+      { description: "input cleaning (sypi-inclean); ANSI-strip is always on" },
+    ),
+  ),
+  cacheAttribution: optBool("prompt-cache break attribution (sypi-anthropic-billing)"),
+  style: Type.Optional(
+    Type.Object(
+      {
+        terseOutput: optBool("terse-prose rule in the system prompt (default on)"),
+        minimalSolution: optBool("smallest-change rule in the system prompt (default on)"),
+      },
+      {
+        description:
+          "standing style rules appended to every system prompt, subagents included; each is independent and on unless set to false",
+      },
+    ),
+  ),
+  verify: Type.Optional(
+    Type.Object(
+      {
+        greenLie: optBool("trip when a success claim contradicts a non-zero exit"),
+        doneGate: optBool("re-run the gate before accepting a done-claim"),
+        receipt: optBool("emit a proof-not-prose verification receipt"),
+        testOnNonzero: optBool("run tests when a command exits non-zero"),
+        citations: optBool("flag file:line citations that no longer point at a real line"),
+        diagnosticsOnEdit: optBool("surface language diagnostics after an edit"),
+        night: optNight(),
+        gateTimeoutMs: optNum("ceiling on one gate run"),
+        rateLimitMs: optNum("minimum gap between two nags"),
+      },
+      { description: "deterministic done-claim guards (sypi-verify)" },
+    ),
+  ),
+  scratch: Type.Optional(
+    Type.Object(
+      { ttlDays: optNum("days a session's scratch dir survives (default 7)") },
+      { description: "scratch workspace (sypi-scratch)" },
+    ),
+  ),
+  outclean: Type.Optional(
+    Type.Object(
+      { prose: optBool("rewrite the finished assistant message terser (default off)") },
+      { description: "output cleaning (sypi-outclean); code and tool arguments never touched" },
+    ),
+  ),
+  loopguard: Type.Optional(
+    Type.Object(
+      { budgetUsd: optNum("session API-spend cap in USD; off unless set") },
+      { description: "spend guard (sypi-loopguard)" },
+    ),
+  ),
+  drift: Type.Optional(
+    Type.Object(
+      {
+        classifier: optBool("LLM drift classifier (opt-in)"),
+        detour: optBool("detour detector (default on)"),
+        detourThreshold: optNum("edits away from the goal before a detour trips"),
+        night: optNight(),
+        rateLimitMs: optNum("minimum gap between two nags"),
+        classifierTimeoutMs: optNum("ceiling on one classifier call"),
+      },
+      { description: "drift and thrash detection (sypi-drift)" },
+    ),
+  ),
+  scope: Type.Optional(
+    Type.Object(
+      {
+        readBeforeEdit: optBool("require a read before an edit"),
+        scopeGuard: optBool("flag edits outside the stated task scope"),
+        blastRadius: optBool("flag an unusually wide change"),
+        maxFiles: optNum("files one change may touch before it trips"),
+        maxLines: optNum("lines one change may touch before it trips"),
+        night: optNight(),
+        rateLimitMs: optNum("minimum gap between two nags"),
+      },
+      { description: "scope and blast-radius guard (sypi-scope)" },
+    ),
+  ),
+  playbook: Type.Optional(
+    Type.Object(
+      { enabled: optBool("inject matching playbooks (opt-in)") },
+      { description: "playbook injection (sypi-playbook)" },
+    ),
+  ),
+  notify: Type.Optional(
+    Type.Object(
+      {
+        enabled: optBool("notify at turn end (default on)"),
+        minSeconds: optNum("turn length below which nothing is sent"),
+        ntfy: Type.Optional(
+          Type.Object(
+            {
+              enabled: optBool("also push through ntfy (default off)"),
+              server: optStr("ntfy server URL"),
+              topic: optStr("ntfy topic"),
+              token: optStr("ntfy access token"),
+              priority: optNum("ntfy priority"),
+            },
+            { description: "ntfy push target" },
+          ),
+        ),
+      },
+      { description: "turn-end notification (sypi-notify)" },
+    ),
+  ),
+  plan: Type.Optional(
+    Type.Object(
+      { minSteps: optNum("minimum recommended steps in a draft plan (default 3)") },
+      { description: "plan drafting (sypi-plan)" },
+    ),
+  ),
+  cacheaudit: Type.Optional(
+    Type.Object(
+      { auto: optBool("passive cache-efficiency scan (default off)") },
+      { description: "prompt-cache audit (sypi-cacheaudit)" },
+    ),
+  ),
+  approval: Type.Optional(
+    Type.Object(
+      {
+        posture: optStr("approval posture (default suggest)"),
+        autoApprove: optStrArr("tool names approved without a prompt"),
+        autoTrustProjects: optBool(
+          "skip the host's project-trust prompt, which loads and executes project-local extensions (default off)",
+        ),
+      },
+      { description: "approval ergonomics (sypi-permissions)" },
+    ),
+  ),
+  sandbox: Type.Optional(
+    Type.Object(
+      {
+        mode: optStr("sandbox mode"),
+        approval: optStr("what an escape attempt does"),
+        trustedFolders: optStrArr("paths writable from inside the sandbox"),
+      },
+      { description: "macOS seatbelt sandbox (sypi-sandbox); no-op off-macOS" },
+    ),
+  ),
+  queue: Type.Optional(
+    Type.Object(
+      {
+        enabled: optBool("arm the type-while-working queue (default off)"),
+        defaultLane: optStr("steer | followUp (default steer)"),
+        watchdogMs: optNum("delay before a queued line force-flushes"),
+      },
+      { description: "type-while-working queue (sypi-queue)" },
+    ),
+  ),
+  osc: Type.Optional(
+    Type.Object(
+      {
+        hyperlinks: optBool("emit OSC 8 hyperlinks"),
+        marks: optBool("emit OSC 133 prompt marks"),
+        progress: optBool("emit OSC 9;4 progress"),
+      },
+      { description: "terminal OSC escapes (sypi-osc); all off by default" },
+    ),
+  ),
+  codegraph: Type.Optional(
+    Type.Object(
+      { autoIndex: optBool("build the index at session start rather than lazily (default off)") },
+      { description: "native code graph (sypi-codegraph)" },
+    ),
+  ),
+  web: Type.Optional(
+    Type.Object(
+      {
+        fetchBackend: optStr("fetch backend name"),
+        searchBackend: optStr("search backend name"),
+        searxngUrl: optStr("SearXNG instance URL"),
+        cookieReuse: optBool("reuse browser cookies for fetches"),
+      },
+      { description: "web access backends (sypi-web); by name, never credentials" },
+    ),
+  ),
+  atlassian: Type.Optional(
+    Type.Object(
+      {
+        readOnly: optBool("refuse writes (default on)"),
+        legacy3lo: optBool("use the legacy 3LO auth flow"),
+      },
+      { description: "Atlassian access (sypi-atlassian)" },
+    ),
+  ),
+  codeIntel: Type.Optional(
+    Type.Object(
+      { servers: Type.Optional(Type.Record(Type.String(), Type.String())) },
+      { description: "LSP launch command per language (sypi-code-intel); env vars override" },
+    ),
+  ),
+  debug: Type.Optional(
+    Type.Object(
+      { jsAdapter: optStr("JS debug adapter binary") },
+      { description: "debug adapters (sypi-debug)" },
+    ),
+  ),
+  anthropic: Type.Optional(
+    Type.Object(
+      { rewriteMode: optStr("URL-rewrite mode") },
+      { description: "Anthropic provider tunables (sypi-anthropic-billing)" },
+    ),
+  ),
+  providers: Type.Optional(
+    Type.Object(
+      {
+        xai: Type.Optional(Type.Object({ clientId: optStr("OAuth client id") })),
+        minimax: Type.Optional(Type.Object({ host: optStr("API host") })),
+        kimi: Type.Optional(Type.Object({ home: optStr("API home") })),
+      },
+      { description: "non-secret provider config; keys and tokens stay in the credential store" },
+    ),
+  ),
+  openrouter: Type.Optional(
+    Type.Object(
+      { pins: Type.Optional(Type.Record(Type.String(), Type.String())) },
+      { description: "upstream pins, model -> provider slug (sypi-openrouter)" },
+    ),
+  ),
+  mysql: Type.Optional(
+    Type.Object(
+      {
+        costBudgetRows: optNum("row budget one query may scan"),
+        connections: optStrArr("connection names this profile may open"),
+      },
+      { description: "MySQL budget and allowlist (sypi-mysql); passwords stay in the keyring" },
+    ),
+  ),
+  subagents: Type.Optional(
+    Type.Record(
+      Type.String(),
+      Type.Object({ model: optStr("model override"), effort: optStr("effort override") }),
+      { description: "per-role subagent overrides; roster defs stay in agents/*.md" },
+    ),
+  ),
+  survey: Type.Optional(
+    Type.Object(
+      {
+        enabled: optBool("run the session-start repo survey (default on)"),
+        tokenCap: optNum("hard cap on injected survey tokens"),
+      },
+      { description: "session-start repo survey (sypi-survey)" },
+    ),
+  ),
+  promptGuidelines: optBool("append the standing prompt guidelines (default on)"),
+} as const;
+
+/**
+ * Fields the loader validates strictly: a wrong shape here rejects the whole
+ * profile, so only long-settled blocks belong. Every other field is read
+ * per-key by its owner (see {@link readExtConfig}) and passes through
+ * untouched, so one mistyped subkey can never zero out a profile.
+ */
+const STRICT_FIELDS = [
+  "extensions",
+  "permissions",
+  "mcp",
+  "model",
+  "theme",
+  "skills",
+  "subagentPreset",
+  "effort",
+  "bashTimeout",
+  "compaction",
+  "memory",
+  "rtk",
+  "inclean",
+  "cacheAttribution",
+] as const;
 
 /**
  * A per-key coercer/validator: returns the accepted value, or `undefined` to
@@ -407,136 +558,28 @@ export function readExtConfig<T extends object>(
 export const PROFILE_SCHEMA_URL =
   "https://raw.githubusercontent.com/jardo5/sypi/master/profile.schema.json";
 
-// Fresh Typebox nodes per call (never a shared reference across many properties).
-const docBool = () => Type.Optional(Type.Boolean());
-const docNum = () => Type.Optional(Type.Number());
-const docStr = () => Type.Optional(Type.String());
-const docStrArr = () => Type.Optional(Type.Array(Type.String()));
-const docNight = () =>
-  Type.Optional(
-    Type.Union([
-      Type.Object({ start: Type.Optional(Type.Number()), end: Type.Optional(Type.Number()) }),
-      Type.Literal(false),
-    ]),
-  );
-/** A permissive placeholder block for a config not yet strictly typed here. */
-const docFuture = (description: string) =>
-  Type.Optional(Type.Object({}, { additionalProperties: true, description }));
+/**
+ * The whole profile file, permissive: unknown keys pass so a profile written
+ * for a newer build still loads. Serialized verbatim to `profile.schema.json`
+ * for editor autocomplete and value-type hints.
+ */
+export const PROFILE_DOC_SCHEMA = Type.Object(PROFILE_FIELDS, {
+  $schema: "http://json-schema.org/draft-07/schema#",
+  $id: PROFILE_SCHEMA_URL,
+  title: "sypi profile",
+  description:
+    "A sypi profile (sypi/profiles/<name>.json). Permissive: unknown keys are allowed; this schema drives editor autocomplete and value-type hints, not enforcement.",
+  additionalProperties: true,
+});
 
-/** The documentation schema for a whole profile file; serialized verbatim to `profile.schema.json`. */
-export const PROFILE_DOC_SCHEMA = Type.Object(
-  {
-    extensions: Type.Optional(GATE_SCHEMA),
-    skills: Type.Optional(GATE_SCHEMA),
-    permissions: docStr(),
-    mcp: Type.Optional(Type.Record(Type.String(), Type.Unknown())),
-    model: docStr(),
-    theme: docStr(),
-    subagentPreset: docStr(),
-    effort: docStr(),
-    cacheAttribution: docBool(),
-    bashTimeout: Type.Optional(BASH_TIMEOUT_SCHEMA),
-    compaction: Type.Optional(COMPACTION_SCHEMA),
-    memory: Type.Optional(MEMORY_SCHEMA),
-    rtk: Type.Optional(RTK_SCHEMA),
-    statusline: Type.Optional(STATUSLINE_SCHEMA),
-    inclean: Type.Optional(INCLEAN_SCHEMA),
-    verify: Type.Optional(
-      Type.Object({
-        greenLie: docBool(),
-        doneGate: docBool(),
-        receipt: docBool(),
-        testOnNonzero: docBool(),
-        citations: docBool(),
-        diagnosticsOnEdit: docBool(),
-        night: docNight(),
-        gateTimeoutMs: docNum(),
-        rateLimitMs: docNum(),
-      }),
-    ),
-    scratch: Type.Optional(Type.Object({ ttlDays: docNum() })),
-    caveman: Type.Optional(Type.Object({ output: docBool() })),
-    loopguard: Type.Optional(Type.Object({ budgetUsd: docNum() })),
-    drift: Type.Optional(
-      Type.Object({
-        classifier: docBool(),
-        detour: docBool(),
-        detourThreshold: docNum(),
-        night: docNight(),
-        rateLimitMs: docNum(),
-        classifierTimeoutMs: docNum(),
-      }),
-    ),
-    scope: Type.Optional(
-      Type.Object({
-        readBeforeEdit: docBool(),
-        scopeGuard: docBool(),
-        blastRadius: docBool(),
-        maxFiles: docNum(),
-        maxLines: docNum(),
-        night: docNight(),
-        rateLimitMs: docNum(),
-      }),
-    ),
-    playbook: Type.Optional(Type.Object({ enabled: docBool() })),
-    notify: Type.Optional(
-      Type.Object({
-        enabled: docBool(),
-        minSeconds: docNum(),
-        ntfy: Type.Optional(
-          Type.Object({
-            enabled: docBool(),
-            server: docStr(),
-            topic: docStr(),
-            token: docStr(),
-            priority: docNum(),
-          }),
-        ),
-      }),
-    ),
-    plan: Type.Optional(Type.Object({ minSteps: docNum() })),
-    cacheaudit: Type.Optional(Type.Object({ auto: docBool() })),
-    approval: Type.Optional(
-      Type.Object({ posture: docStr(), autoApprove: docStrArr(), autoTrustProjects: docBool() }),
-    ),
-    sandbox: Type.Optional(
-      Type.Object({ mode: docStr(), approval: docStr(), trustedFolders: docStrArr() }),
-    ),
-    queue: Type.Optional(
-      Type.Object({ enabled: docBool(), defaultLane: docStr(), watchdogMs: docNum() }),
-    ),
-    osc: Type.Optional(
-      Type.Object({ hyperlinks: docBool(), marks: docBool(), progress: docBool() }),
-    ),
-    codegraph: Type.Optional(Type.Object({ autoIndex: docBool() })),
-    web: Type.Optional(
-      Type.Object({
-        fetchBackend: docStr(),
-        searchBackend: docStr(),
-        searxngUrl: docStr(),
-        cookieReuse: docBool(),
-      }),
-    ),
-    atlassian: Type.Optional(Type.Object({ readOnly: docBool(), legacy3lo: docBool() })),
-    codeIntel: docFuture("code-intel tunables (sypi-code-intel)"),
-    debug: docFuture("debug tunables (sypi-debug)"),
-    anthropic: docFuture("Anthropic provider tunables (sypi-anthropic-billing)"),
-    providers: docFuture("provider defaults (config consolidation)"),
-    openrouter: docFuture("OpenRouter tunables (sypi-openrouter)"),
-    mysql: docFuture("MySQL tunables (sypi-mysql)"),
-    subagents: docFuture("subagent tunables (sypi-subagents)"),
-    survey: Type.Optional(Type.Object({ enabled: docBool(), tokenCap: docNum() })),
-    promptGuidelines: docBool(),
-  },
-  {
-    $schema: "http://json-schema.org/draft-07/schema#",
-    $id: PROFILE_SCHEMA_URL,
-    title: "sypi profile",
-    description:
-      "A sypi profile (sypi/profiles/<name>.json). Permissive: unknown keys are allowed; this schema drives editor autocomplete and value-type hints, not enforcement.",
-    additionalProperties: true,
-  },
-);
+/** The subset {@link readProfile} enforces at load, picked from the one schema above. */
+const PROFILE_BODY_SCHEMA = Type.Pick(PROFILE_DOC_SCHEMA, STRICT_FIELDS);
+
+/**
+ * A profile: its file name plus every field the schema declares. Derived, so a
+ * field cannot exist in one of the two and be missing from the other.
+ */
+export type Profile = { name: string } & Static<typeof PROFILE_DOC_SCHEMA>;
 
 export interface SypiState {
   activeProfile?: string;
@@ -708,6 +751,78 @@ export function writeProfile(profile: Profile): void {
   profileCache.delete(path);
 }
 
+/** File a project may drop in its override dir to layer fields over the active profile. */
+const PROJECT_OVERRIDE_FILE = "profile.json";
+
+/** mtime-keyed cache of project profile overrides, keyed by override file path. */
+const overrideCache = new Map<string, MtimeEntry<Record<string, unknown> | undefined>>();
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * Merge one layer over another: a block present on both merges key by key, any
+ * other value (scalar, array, gate list) is replaced outright. One level deep
+ * is the whole shape — profile blocks nest at most one object below the top,
+ * and a partially-merged array would be a worse answer than a replaced one.
+ */
+function mergeLayer(
+  base: Record<string, unknown>,
+  over: Record<string, unknown>,
+): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...base };
+  for (const [key, value] of Object.entries(over)) {
+    const current = out[key];
+    out[key] = isPlainObject(current) && isPlainObject(value) ? { ...current, ...value } : value;
+  }
+  return out;
+}
+
+/**
+ * Read a project's `.pi/sypi/profile.json`. Absent, unparseable, or failing the
+ * same strict gate a profile file faces → undefined, and the global profile
+ * stands alone rather than the session dying on a repo's typo.
+ */
+function readProjectOverride(cwd: string): Record<string, unknown> | undefined {
+  const dir = projectOverrideDir(cwd);
+  if (dir === undefined) return undefined;
+  return readFileMtimeCached(
+    overrideCache,
+    join(dir, PROJECT_OVERRIDE_FILE),
+    (raw) => {
+      const parsed: unknown = JSON.parse(raw);
+      if (!isPlainObject(parsed) || !Check(PROFILE_BODY_SCHEMA, parsed)) return undefined;
+      return parsed;
+    },
+    () => undefined,
+  );
+}
+
+/**
+ * The active profile resolved through its layers, later wins:
+ *
+ * 1. bundled defaults — seeded into the global file on first run, never
+ *    clobbering a user edit; anything still unset falls to a code default
+ * 2. global state — `<state>/profiles/<name>.json`, the profile the user edits
+ * 3. project override — `<cwd>/.pi/sypi/profile.json`, honored only when the
+ *    user created that directory, merged block by block over layer 2
+ *
+ * Which profile is active resolves the same way: a project's `.pi/sypi/profile`
+ * pin beats `state.json`, which beats `personal`. A caller with no cwd resolves
+ * layers 1-2 only, which is what `readProfile` alone has always done.
+ */
+export function resolveProfile(cwd?: string): Profile | undefined {
+  const name = activeProfile(cwd);
+  const global = readProfile(name);
+  const override = cwd === undefined ? undefined : readProjectOverride(cwd);
+  if (override === undefined) return global;
+  const merged = mergeLayer({ ...global }, override);
+  delete merged["$schema"];
+  delete merged["name"]; // the file names the profile; a layer never renames it
+  return { name, ...(merged as Omit<Profile, "name">) };
+}
+
 /** Does a gate allow a name? Default (no gate / empty gate): yes. */
 export function gateAllows(gate: ToggleGate | undefined, name: string): boolean {
   if (gate === undefined) return true;
@@ -767,6 +882,16 @@ export function memoryDreamEnabled(profile: Profile | undefined): boolean {
   return profile?.memory?.dream === true;
 }
 
+/** Whether the terse-prose style rule is in the prompt (default ON — off only when explicitly false). */
+export function terseOutputEnabled(profile: Profile | undefined): boolean {
+  return profile?.style?.terseOutput !== false;
+}
+
+/** Whether the smallest-change style rule is in the prompt (default ON — off only when explicitly false). */
+export function minimalSolutionEnabled(profile: Profile | undefined): boolean {
+  return profile?.style?.minimalSolution !== false;
+}
+
 /** Switch the active profile (validates the profile file exists). */
 export function setActiveProfile(name: string): void {
   if (!existsSync(profilePath(name))) {
@@ -807,6 +932,7 @@ export function resetProfileWatch(): void {
   stateCache = undefined;
   profileCache.clear();
   pinCache.clear();
+  overrideCache.clear();
 }
 
 /** The live state.json watcher, if armed (tests). */

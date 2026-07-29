@@ -138,7 +138,7 @@ describe("core/profile PROFILE_DOC_SCHEMA", () => {
     const blocks = [
       "verify",
       "scratch",
-      "caveman",
+      "outclean",
       "loopguard",
       "drift",
       "scope",
