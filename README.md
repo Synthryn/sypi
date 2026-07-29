@@ -50,6 +50,18 @@ integrations, and the per-extension reference — is published at
 `extensions/sypi-tasks/` is a task engine exposed as the `tasks` tool and
 `/tasks`.
 
+## Security
+
+sypi asks you to approve tool calls before they run. That is an approval
+workflow for the model: it protects against mistakes, not against attacks.
+Extensions are outside it — they run inside sypi with your full user
+privileges, and the approval gate does not apply to what an extension does,
+so install extensions only from sources you trust as much as you would trust
+an npm package's install script. Separate from approvals, an opt-in
+filesystem sandbox can kernel-enforce a write boundary on shell commands —
+macOS only, bash tool only, a no-op everywhere else. Details on the
+[security page](https://jardo5.github.io/sypi/reference/security/).
+
 ## Contributing
 
 Changes land through the gate: `npm run check` (typecheck, lint, format,
