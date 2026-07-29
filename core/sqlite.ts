@@ -22,7 +22,10 @@ import { stateDir } from "./paths.ts";
 export type SqliteValue = string | number | bigint | Uint8Array | null;
 
 export interface SqliteStatement {
-  run(...params: readonly SqliteValue[]): { readonly lastInsertRowid: number | bigint };
+  run(...params: readonly SqliteValue[]): {
+    readonly changes: number | bigint;
+    readonly lastInsertRowid: number | bigint;
+  };
   get(...params: readonly SqliteValue[]): Record<string, unknown> | undefined;
   all(...params: readonly SqliteValue[]): Record<string, unknown>[];
 }
@@ -157,7 +160,7 @@ interface NodeSqliteModule {
 }
 
 interface BunStatement {
-  run(...params: readonly SqliteValue[]): { lastInsertRowid: number | bigint };
+  run(...params: readonly SqliteValue[]): { changes: number; lastInsertRowid: number | bigint };
   get(...params: readonly SqliteValue[]): unknown;
   all(...params: readonly SqliteValue[]): unknown[];
 }
@@ -267,4 +270,170 @@ export async function openSqlite(path: string): Promise<SqliteHandle> {
   }
 
   throw new SqliteUnavailableError(failures.join("; "));
+}
+
+// --- session storage backend ---------------------------------------
+
+/** Raised when a statement is bound to a value SQLite cannot store. */
+export class SqliteBindError extends Error {
+  override name = "SqliteBindError";
+  constructor(index: number, value: unknown) {
+    super(
+      `statement parameter ${index + 1} is ${value === undefined ? "undefined" : typeof value} - bind a string, number, bigint, Uint8Array or null`,
+    );
+  }
+}
+
+function bindable(params: readonly unknown[]): SqliteValue[] {
+  return params.map((value, index) => {
+    if (
+      value === null ||
+      typeof value === "string" ||
+      typeof value === "number" ||
+      typeof value === "bigint" ||
+      value instanceof Uint8Array
+    ) {
+      return value;
+    }
+    throw new SqliteBindError(index, value);
+  });
+}
+
+/**
+ * Split a script into single statements, because `exec` on the handle runs one
+ * statement per call. Quotes (with doubled-quote escapes) and both comment
+ * forms are honoured; semicolons inside trigger bodies are not, and no storage
+ * schema uses them.
+ */
+function splitStatements(script: string): string[] {
+  const statements: string[] = [];
+  let start = 0;
+  let content = false;
+  let i = 0;
+  while (i < script.length) {
+    const ch = script.charAt(i);
+    if (ch === "'" || ch === '"' || ch === "`") {
+      content = true;
+      i += 1;
+      while (i < script.length) {
+        if (script.charAt(i) !== ch) {
+          i += 1;
+        } else if (script.charAt(i + 1) === ch) {
+          i += 2;
+        } else {
+          break;
+        }
+      }
+      i += 1;
+    } else if (ch === "-" && script.charAt(i + 1) === "-") {
+      const end = script.indexOf("\n", i);
+      i = end === -1 ? script.length : end + 1;
+    } else if (ch === "/" && script.charAt(i + 1) === "*") {
+      const end = script.indexOf("*/", i + 2);
+      i = end === -1 ? script.length : end + 2;
+    } else if (ch === ";") {
+      if (content) statements.push(script.slice(start, i));
+      start = i + 1;
+      content = false;
+      i += 1;
+    } else {
+      if (!/\s/u.test(ch)) content = true;
+      i += 1;
+    }
+  }
+  if (content) statements.push(script.slice(start));
+  return statements;
+}
+
+/**
+ * The async statement, database and factory shapes the session storage backend
+ * consumes. Declared structurally rather than imported, so the backend package
+ * stays a consumer of this seam and never a dependency of core; the storage
+ * test asserts the shapes still line up.
+ */
+export interface StorageRunResult {
+  readonly changes: number;
+  readonly lastInsertRowid?: number;
+}
+
+export interface StorageStatement {
+  run(...params: unknown[]): Promise<StorageRunResult>;
+  get<TRow extends object>(...params: unknown[]): Promise<TRow | undefined>;
+  all<TRow extends object>(...params: unknown[]): Promise<TRow[]>;
+}
+
+export interface StorageDatabase {
+  exec(sql: string): Promise<void>;
+  prepare(sql: string): StorageStatement;
+  transaction<T>(fn: () => Promise<T>): Promise<T>;
+  close(): Promise<void>;
+}
+
+export interface StorageFactory {
+  open(path: string): Promise<StorageDatabase>;
+}
+
+class StorageStatementImpl implements StorageStatement {
+  constructor(private readonly statement: SqliteStatement) {}
+
+  async run(...params: unknown[]): Promise<StorageRunResult> {
+    const result = this.statement.run(...bindable(params));
+    return { changes: Number(result.changes), lastInsertRowid: Number(result.lastInsertRowid) };
+  }
+
+  async get<TRow extends object>(...params: unknown[]): Promise<TRow | undefined> {
+    return this.statement.get(...bindable(params)) as TRow | undefined;
+  }
+
+  async all<TRow extends object>(...params: unknown[]): Promise<TRow[]> {
+    return this.statement.all(...bindable(params)) as TRow[];
+  }
+}
+
+class StorageDatabaseImpl implements StorageDatabase {
+  constructor(private readonly db: SqliteDatabase) {}
+
+  async exec(sql: string): Promise<void> {
+    for (const statement of splitStatements(sql)) this.db.exec(statement);
+  }
+
+  prepare(sql: string): StorageStatement {
+    return new StorageStatementImpl(this.db.prepare(sql));
+  }
+
+  async transaction<T>(fn: () => Promise<T>): Promise<T> {
+    this.db.exec("begin");
+    try {
+      const result = await fn();
+      this.db.exec("commit");
+      return result;
+    } catch (error) {
+      try {
+        this.db.exec("rollback");
+      } catch {
+        // surfacing the rollback's failure would mask the transaction's own
+      }
+      throw error;
+    }
+  }
+
+  async close(): Promise<void> {
+    this.db.close();
+  }
+}
+
+/**
+ * The session storage backend's database seam, served by whichever runtime
+ * builtin this process has. This is what carries the session store in the
+ * Bun-compiled binary: the backend itself never chooses a driver, and the
+ * widely used N-API binding that could have served both runtimes aborts the
+ * process under Bun on its first query.
+ */
+export function storageSqliteFactory(): StorageFactory {
+  return {
+    async open(path: string): Promise<StorageDatabase> {
+      const handle = await openSqlite(path);
+      return new StorageDatabaseImpl(handle.db);
+    },
+  };
 }

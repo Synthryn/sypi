@@ -8,8 +8,33 @@ export interface SqliteMigration {
 	sql: string;
 }
 
+async function readEmbeddedFile(fileName: string): Promise<string | undefined> {
+	const bun = (globalThis as { Bun?: { embeddedFiles?: unknown } }).Bun;
+	const files = bun?.embeddedFiles;
+	if (!Array.isArray(files)) return undefined;
+	const dot = fileName.lastIndexOf(".");
+	const stem = dot === -1 ? fileName : fileName.slice(0, dot);
+	const suffix = dot === -1 ? "" : fileName.slice(dot);
+	const blobs = files as { name?: unknown; text?: () => Promise<string> }[];
+	const match = blobs.find(
+		(file) =>
+			typeof file.name === "string" &&
+			(file.name === fileName || (file.name.startsWith(`${stem}-`) && file.name.endsWith(suffix))),
+	);
+	return match && typeof match.text === "function" ? await match.text() : undefined;
+}
+
 async function loadMigrationSql(relativePath: string): Promise<string> {
-	return readFile(fileURLToPath(new URL(relativePath, import.meta.url)), "utf8");
+	try {
+		return await readFile(fileURLToPath(new URL(relativePath, import.meta.url)), "utf8");
+	} catch (error) {
+		// A compiled Bun binary carries no migrations directory on disk; the build
+		// passes each .sql file as a compile input instead, and Bun lists it on
+		// `Bun.embeddedFiles` under its basename plus a content hash.
+		const embedded = await readEmbeddedFile(relativePath.split("/").pop() ?? relativePath);
+		if (embedded !== undefined) return embedded;
+		throw error;
+	}
 }
 
 export async function loadMigrations(): Promise<SqliteMigration[]> {

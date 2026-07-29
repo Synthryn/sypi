@@ -1,5 +1,7 @@
-import type { SQLInputValue } from "node:sqlite";
-import { DatabaseSync } from "node:sqlite";
+// node:sqlite is imported lazily where a database is opened: Bun has no such
+// builtin, and a top-level import would keep every other export in this
+// package from loading there.
+import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import type { SqliteDatabase, SqliteDatabaseFactory, SqliteRunResult, SqliteStatement } from "./sqlite/types.ts";
 
 function isNamedParameters(value: unknown): value is Record<string, SQLInputValue> {
@@ -88,6 +90,7 @@ export function wrapNodeSqliteDatabase(db: DatabaseSync): SqliteDatabase {
 export function createNodeSqliteFactory(): SqliteDatabaseFactory {
 	return {
 		async open(path: string): Promise<SqliteDatabase> {
+			const { DatabaseSync } = await import("node:sqlite");
 			return new NodeSqliteDatabase(new DatabaseSync(path));
 		},
 	};
