@@ -12,7 +12,6 @@
  * link object — which is what makes circular schemas safe: a cycle can only
  * form through a `$ref`, and a link is never followed.
  */
-import { normalize, upgrade, validate } from "@scalar/openapi-parser";
 import { SwaggerError } from "./net.ts";
 
 /** A parsed, normalized OpenAPI 3.1 document plus ingest metadata. */
@@ -106,6 +105,9 @@ export async function ingest(
   text: string,
   options: { allowExternalRefs: boolean },
 ): Promise<NormalizedSpec> {
+  // The parser is ~28ms to evaluate and only op:load reaches it, so it loads on
+  // first use rather than on every session start.
+  const { normalize, upgrade, validate } = await import("@scalar/openapi-parser");
   const normalized = normalize(text);
   const raw = asRecord(normalized);
   if (raw === undefined) {

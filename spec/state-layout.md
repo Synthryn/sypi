@@ -60,6 +60,8 @@ answer the modal prompt reading the store may raise.
 | per-project data    | `<root>/<domain>/<project-slug>/` |
 | global switches     | `<root>/state.json`               |
 | per-session scratch | `<root>/scratch/<session>/`       |
+| unpacked libraries  | `<root>/lib/`                     |
+| transpile cache     | `<root>/cache/transpile/`         |
 
 Two domains never invent competing homes for one kind of resource.
 
@@ -89,6 +91,29 @@ the scratch root.
 
 Scratch is exempt from migration obligations. It is defined as disposable,
 and callers may not assume it survives a session boundary.
+
+### Unpacked libraries
+
+`<root>/lib/` holds loadable libraries the compiled binary carries inside
+itself and writes out on first use, because a library has to exist as a file
+before the operating system will load it. Each is written once, atomically,
+under its plain name.
+
+Like scratch, it is exempt from migration obligations: every file in it is a
+copy of something the binary already contains, so deleting the directory costs
+one extraction and never any state. Nothing else may write here — a library a
+user supplied would be loaded in place of the one that shipped.
+
+### Transpile cache
+
+`<root>/cache/transpile/` holds the compiled form of every extension module
+loaded at session start. It is deliberately not the operating system's temp
+directory: that gets reaped on its own schedule, and the start after a reap
+re-compiles everything and costs seconds for no reason a user can see.
+
+Exempt from migration obligations, like scratch. Every entry is derived from
+source the loader can read again, so deleting the directory costs one slow
+start and never any state.
 
 ## 3. Project-local override
 

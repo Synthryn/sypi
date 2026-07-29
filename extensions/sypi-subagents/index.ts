@@ -101,14 +101,7 @@ import {
   worktreeToken,
 } from "../../core/subagents/index.ts";
 import { CARD_ENTRY, type CardEmitter, renderCard, validateCard } from "./cards.ts";
-import { createDrilldown } from "./drilldown.ts";
-import {
-  editRole,
-  rosterTableText,
-  type ToolsEditor,
-  type ToolsPickResult,
-  type ToolsPickScope,
-} from "./ui.ts";
+import type { ToolsEditor, ToolsPickResult, ToolsPickScope } from "./ui.ts";
 import { registerUltracode } from "./ultracode.ts";
 import {
   type AgentSettingsInput,
@@ -1106,6 +1099,9 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
     description: "Agent roster picker: enter=use · b=bg task · e=edit · esc",
     handler: async (_args, ctx) => {
       if (ctx.mode !== "tui" || !ctx.hasUI) {
+        // The roster editor and the drilldown below are reachable only from a
+        // command, so both load on first use rather than on every session start.
+        const { rosterTableText } = await import("./ui.ts");
         ctx.ui.notify(
           `active agent: ${activeAgent}\n${rosterTableText(activeProfile(ctx.cwd))}`,
           "info",
@@ -1147,6 +1143,7 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
         // roster list. Every picker row is a roster role, so the guard passes.
         // The editor also toggles the role's tools (buildToolsEditor).
         if (isRoleId(action.name)) {
+          const { editRole } = await import("./ui.ts");
           await editRole(ctx, activeProfile(ctx.cwd), action.name, buildToolsEditor(pi, ctx));
         }
         return;
@@ -1190,6 +1187,7 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
     for (const [name, def] of defs) {
       summaries.set(name, agentSettingsSummary(def, settingsInputFor(pi, ctx, def)));
     }
+    const { createDrilldown } = await import("./drilldown.ts");
     await ctx.ui.custom<undefined>(
       (tui, theme, _keybindings, done) =>
         boardWithSeparator(

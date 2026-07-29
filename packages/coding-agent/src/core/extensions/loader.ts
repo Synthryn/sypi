@@ -459,6 +459,13 @@ function isCurrentCacheToken(cacheToken: ExtensionCacheToken | undefined): cache
 }
 
 /**
+ * This product's own subtree of the agent home. The agent home is shared with
+ * whatever else writes there, so generated state goes inside this one directory
+ * rather than beside the host's files. Mirrors `core/paths`.
+ */
+const STATE_DIR_NAME = "sypi";
+
+/**
  * One jiti instance per load pass, NOT per extension. Extensions share a heavy
  * dependency graph (the core barrel and the aliased packages below); a fresh
  * instance per extension re-evaluates that whole graph once per extension.
@@ -468,6 +475,11 @@ function isCurrentCacheToken(cacheToken: ExtensionCacheToken | undefined): cache
 function createExtensionJiti(): ReturnType<typeof createJiti> {
 	return createJiti(import.meta.url, {
 		moduleCache: false,
+		// jiti's default transpile cache is the OS temp directory, which macOS
+		// reaps: the next start after a reap re-transpiles every extension and
+		// costs seconds. Keeping it in this product's own state subtree makes a
+		// cold start something the user causes, not something the OS schedules.
+		fsCache: path.join(getAgentDir(), STATE_DIR_NAME, "cache", "transpile"),
 		// In Bun binary: use virtualModules for bundled packages (no filesystem resolution)
 		// Also disable tryNative so jiti handles ALL imports (not just the entry point)
 		// In Node.js/dev: use aliases to resolve to node_modules paths

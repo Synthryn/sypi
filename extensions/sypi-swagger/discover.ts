@@ -7,7 +7,6 @@
  * and confirmed to parse as OpenAPI — before it's accepted. Uses the same
  * injected `SpecFetcher` as `load`, so it inherits the SSRF hardening.
  */
-import { normalize } from "@scalar/openapi-parser";
 import { Type } from "typebox";
 import { Check } from "typebox/value";
 import { assertHttp, type FetchedSpec, type SpecFetcher, SwaggerError } from "./net.ts";
@@ -32,9 +31,12 @@ const OpenApiDiscriminator = Type.Union([
 ]);
 
 /** True if `text` parses (JSON or YAML) to something with an openapi/swagger key. */
-function looksLikeOpenApi(text: string): boolean {
+async function looksLikeOpenApi(text: string): Promise<boolean> {
   let parsed: unknown;
   try {
+    // The parser is ~28ms to evaluate and only a spec fetch needs it, so it
+    // loads on first use rather than on every session start.
+    const { normalize } = await import("@scalar/openapi-parser");
     parsed = normalize(text);
   } catch {
     // Unparseable (e.g. an HTML error page) — definitively not a spec.
@@ -117,7 +119,7 @@ export async function discoverSpecUrl(
   }
 
   // The base URL itself already being a spec is the most direct answer.
-  if (baseResp !== undefined && looksLikeOpenApi(baseResp.text)) return base;
+  if (baseResp !== undefined && (await looksLikeOpenApi(baseResp.text))) return base;
 
   for (const path of CONVENTION_PATHS) {
     try {
@@ -132,7 +134,7 @@ export async function discoverSpecUrl(
     tried.push(candidate);
     try {
       const result = await fetcher(candidate, options);
-      if (result !== "not-modified" && looksLikeOpenApi(result.text)) return candidate;
+      if (result !== "not-modified" && (await looksLikeOpenApi(result.text))) return candidate;
     } catch {
       // 404, wrong host, parse failure — move to the next candidate.
     }

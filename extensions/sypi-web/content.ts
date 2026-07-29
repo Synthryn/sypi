@@ -3,7 +3,6 @@
  * GET → HTML through readability → compact markdown, or PDF → text. Everything
  * is boilerplate-stripped and length-capped for token efficiency.
  */
-import { extractFromHtml } from "@extractus/article-extractor";
 import { extractText } from "unpdf";
 import { capChars, decodeEntities, htmlToMarkdown, squeezeText } from "./markdown.ts";
 import { guardedFetch, type WebIO } from "./ssrf.ts";
@@ -57,6 +56,9 @@ function stripNonContent(html: string): string {
 
 async function htmlToBody(html: string, url: string): Promise<{ title?: string; body: string }> {
   try {
+    // Readability is ~65ms to evaluate and only an HTML fetch ever needs it, so
+    // it loads on the first such fetch instead of on every session start.
+    const { extractFromHtml } = await import("@extractus/article-extractor");
     const article = await extractFromHtml(html, url);
     if (article?.content !== undefined && article.content.trim() !== "") {
       const body = htmlToMarkdown(article.content);

@@ -10,7 +10,7 @@
  * block, tool-name shims) while API-key requests stay first-party too.
  * The HTTP client is injectable so streaming is tested offline.
  */
-import Anthropic from "@anthropic-ai/sdk";
+import type Anthropic from "@anthropic-ai/sdk";
 import type {
   MessageCreateParamsStreaming,
   RawMessageStreamEvent,
@@ -193,14 +193,20 @@ export function defaultStreamDeps(): StreamDeps {
           : { ...defaultHeaders, "x-api-key": config.apiKey },
         at: Date.now(),
       });
-      const client = new Anthropic({
-        baseURL: config.baseUrl,
-        apiKey: config.isOAuth ? null : config.apiKey,
-        authToken: config.isOAuth ? config.apiKey : null,
-        defaultHeaders,
-        dangerouslyAllowBrowser: true,
-      });
+      // The SDK is ~19ms to evaluate and no session start needs it, so the
+      // client is built on the first request instead of at registration.
+      let client: Anthropic | undefined;
       return async (request) => {
+        if (client === undefined) {
+          const { default: AnthropicClient } = await import("@anthropic-ai/sdk");
+          client = new AnthropicClient({
+            baseURL: config.baseUrl,
+            apiKey: config.isOAuth ? null : config.apiKey,
+            authToken: config.isOAuth ? config.apiKey : null,
+            defaultHeaders,
+            dangerouslyAllowBrowser: true,
+          });
+        }
         const requestOptions = request.signal !== undefined ? { signal: request.signal } : {};
         const { data, response } = await client.messages
           .create(request.params, requestOptions)
