@@ -14,13 +14,14 @@ import type {
 } from "@synthryn/sypi-ai/compat";
 import { ModelRuntime } from "@synthryn/sypi-coding-agent";
 import { Type } from "typebox";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createHarness, type Harness } from "../../test/harness.ts";
 import extension, {
   buildProviderConfig,
   CACHE_ATTRIBUTION_ENTRY,
   collectAnthropicModels,
   createAttributionSink,
+  readIdentityRunState,
 } from "./index.ts";
 import {
   cacheDollars,
@@ -68,10 +69,15 @@ import {
 import {
   anthropicConfigBlock,
   buildAnthropicSystemPrompt,
+  CLAUDE_AGENT_IDENTITY,
   CLAUDE_CODE_IDENTITY,
+  CLAUDE_CODE_IDENTITY_SDK_APPENDED,
   DEFAULT_REWRITE_MODE,
+  resetIdentityRunState,
   resetRewriteModeEnvWarning,
   resolveRewriteMode,
+  selectIdentityBlock,
+  setIdentityRunState,
   REWRITE_MODE_ENV,
   sanitizeSystemText,
 } from "./prompt.ts";
@@ -427,6 +433,128 @@ describe("token refresh", () => {
     await expect(
       refreshAnthropicToken(expired, transport({ fetchImpl: failingFetch, persist: () => {} })),
     ).rejects.toThrow("offline");
+  });
+});
+
+describe("identity block selection", () => {
+  // Recorded verbatim from the installed official client (2.1.220), whose own
+  // selector returns one of exactly these three. Byte-exact, not paraphrased.
+  const INTERACTIVE = "You are Claude Code, Anthropic's official CLI for Claude.";
+  const SDK_APPENDED =
+    "You are Claude Code, Anthropic's official CLI for Claude, running within the Claude Agent SDK.";
+  const SDK_BARE = "You are a Claude agent, built on Anthropic's Claude Agent SDK.";
+
+  afterEach(() => {
+    resetIdentityRunState();
+  });
+
+  it("pins all three first-party variants byte for byte", () => {
+    expect(CLAUDE_CODE_IDENTITY).toBe(INTERACTIVE);
+    expect(CLAUDE_CODE_IDENTITY_SDK_APPENDED).toBe(SDK_APPENDED);
+    expect(CLAUDE_AGENT_IDENTITY).toBe(SDK_BARE);
+    // The appended variant replaces the interactive one's final period.
+    expect(SDK_APPENDED).toBe(`${INTERACTIVE.slice(0, -1)}, running within the Claude Agent SDK.`);
+    expect(new Set([INTERACTIVE, SDK_APPENDED, SDK_BARE]).size).toBe(3);
+  });
+
+  it("selects each variant from the run state, matching the official branching", () => {
+    const cases: Array<[boolean, boolean, string]> = [
+      [false, false, INTERACTIVE],
+      [false, true, INTERACTIVE],
+      [true, false, SDK_BARE],
+      [true, true, SDK_APPENDED],
+    ];
+    for (const [nonInteractive, hasAppendSystemPrompt, expected] of cases) {
+      expect(selectIdentityBlock({ nonInteractive, hasAppendSystemPrompt })).toBe(expected);
+    }
+  });
+
+  it("defaults to the interactive variant before any turn is observed", () => {
+    expect(selectIdentityBlock()).toBe(INTERACTIVE);
+    expect(buildAnthropicSystemPrompt(undefined, true)?.[0]?.text).toBe(INTERACTIVE);
+  });
+
+  it("carries the selected variant into the outgoing system blocks", () => {
+    setIdentityRunState({ nonInteractive: true, hasAppendSystemPrompt: false });
+    expect(buildAnthropicSystemPrompt("Be brief.", true)?.[0]?.text).toBe(SDK_BARE);
+    setIdentityRunState({ nonInteractive: true, hasAppendSystemPrompt: true });
+    expect(buildAnthropicSystemPrompt("Be brief.", true)?.[0]?.text).toBe(SDK_APPENDED);
+  });
+
+  it("never adds an identity block to an API-key request", () => {
+    setIdentityRunState({ nonInteractive: true, hasAppendSystemPrompt: true });
+    const blocks = buildAnthropicSystemPrompt("Be brief.", false);
+    expect(blocks).toHaveLength(1);
+    expect(blocks?.[0]?.text).toBe("Be brief.");
+  });
+
+  it("resets to the interactive default", () => {
+    setIdentityRunState({ nonInteractive: true, hasAppendSystemPrompt: false });
+    resetIdentityRunState();
+    expect(selectIdentityBlock()).toBe(INTERACTIVE);
+  });
+});
+
+describe("identity run state read from the host", () => {
+  const cwd = "/tmp/project";
+
+  it("treats a UI-less run as non-interactive and a UI-bearing one as interactive", () => {
+    expect(readIdentityRunState({ cwd }, { hasUI: false }).nonInteractive).toBe(true);
+    expect(readIdentityRunState({ cwd }, { hasUI: true }).nonInteractive).toBe(false);
+  });
+
+  it("reports an appended system prompt only when it carries text", () => {
+    expect(readIdentityRunState({ cwd }, { hasUI: false }).hasAppendSystemPrompt).toBe(false);
+    expect(
+      readIdentityRunState({ cwd, appendSystemPrompt: "   " }, { hasUI: false })
+        .hasAppendSystemPrompt,
+    ).toBe(false);
+    expect(
+      readIdentityRunState({ cwd, appendSystemPrompt: "extra" }, { hasUI: false })
+        .hasAppendSystemPrompt,
+    ).toBe(true);
+  });
+
+  it("does not treat a replacing custom prompt as an appended one", () => {
+    expect(
+      readIdentityRunState({ cwd, customPrompt: "replaced" }, { hasUI: false })
+        .hasAppendSystemPrompt,
+    ).toBe(false);
+  });
+
+  it("selects the headless variant end to end from a UI-less turn", () => {
+    setIdentityRunState(readIdentityRunState({ cwd }, { hasUI: false }));
+    expect(buildAnthropicSystemPrompt(undefined, true)?.[0]?.text).toBe(
+      "You are a Claude agent, built on Anthropic's Claude Agent SDK.",
+    );
+    resetIdentityRunState();
+  });
+
+  it("picks the variant up from a real turn event on the loaded extension", async () => {
+    const h = createHarness();
+    h.hasUI = false;
+    h.mode = "print";
+    await h.load(extension);
+    await h.emit("before_agent_start", {
+      type: "before_agent_start",
+      prompt: "go",
+      systemPrompt: "assembled",
+      systemPromptOptions: { cwd },
+    });
+    expect(buildAnthropicSystemPrompt(undefined, true)?.[0]?.text).toBe(
+      "You are a Claude agent, built on Anthropic's Claude Agent SDK.",
+    );
+
+    await h.emit("before_agent_start", {
+      type: "before_agent_start",
+      prompt: "go",
+      systemPrompt: "assembled",
+      systemPromptOptions: { cwd, appendSystemPrompt: "house rules" },
+    });
+    expect(buildAnthropicSystemPrompt(undefined, true)?.[0]?.text).toBe(
+      "You are Claude Code, Anthropic's official CLI for Claude, running within the Claude Agent SDK.",
+    );
+    resetIdentityRunState();
   });
 });
 

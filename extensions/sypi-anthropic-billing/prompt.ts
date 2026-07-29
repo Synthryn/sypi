@@ -15,10 +15,68 @@ import {
 } from "../../core/index.ts";
 
 /**
- * The exact identity Anthropic's first-party CLI presents.
- * LOAD-BEARING WIRE LITERAL, sent verbatim as the leading system block.
+ * The three identity blocks Anthropic's first-party CLI holds, and the run
+ * state it selects between them with. Transcribed from the installed client's
+ * own selector, which short-circuits to the interactive block on a vertex
+ * backend, otherwise returns the SDK block when non-interactive (the appended
+ * variant when a system prompt was appended), and the interactive block
+ * otherwise.
+ *
+ * LOAD-BEARING WIRE LITERALS, sent verbatim as the leading system block. The
+ * appended variant differs from the interactive one only in replacing the
+ * final period; never edit, re-punctuate, or collapse them into one.
  */
 export const CLAUDE_CODE_IDENTITY = "You are Claude Code, Anthropic's official CLI for Claude.";
+export const CLAUDE_CODE_IDENTITY_SDK_APPENDED =
+  "You are Claude Code, Anthropic's official CLI for Claude, running within the Claude Agent SDK.";
+export const CLAUDE_AGENT_IDENTITY =
+  "You are a Claude agent, built on Anthropic's Claude Agent SDK.";
+
+/** What the identity selector needs to know about the current run. */
+export interface IdentityRunState {
+  /** No human is reachable this turn (the host's `print` and `json` modes). */
+  nonInteractive: boolean;
+  /** Text was appended to the system prompt rather than replacing it. */
+  hasAppendSystemPrompt: boolean;
+}
+
+/**
+ * Interactive with nothing appended: the variant every request carried before
+ * the selector existed, and the one the first-party client itself passes for
+ * queries raised outside its agent loop. Also the resting state when no turn
+ * has been observed yet.
+ */
+const DEFAULT_RUN_STATE: IdentityRunState = { nonInteractive: false, hasAppendSystemPrompt: false };
+
+let runState: IdentityRunState = DEFAULT_RUN_STATE;
+
+/**
+ * Record the run state for subsequent requests. Session-scoped and in memory
+ * only; the request path has no host context of its own, so `index.ts` reads
+ * it off the turn event and hands it over here.
+ */
+export function setIdentityRunState(state: IdentityRunState): void {
+  runState = state;
+}
+
+/** Reset to the interactive default (session teardown, and tests). */
+export function resetIdentityRunState(): void {
+  runState = DEFAULT_RUN_STATE;
+}
+
+/**
+ * The identity block for a given run state.
+ *
+ * The first-party selector's vertex short-circuit is deliberately absent: it
+ * fires only when the user points the official client at Google Vertex, which
+ * cannot coexist with a Claude subscription token against api.anthropic.com.
+ * That branch is unreachable on this path, so reproducing it would add a
+ * condition that can never be true rather than matching behaviour.
+ */
+export function selectIdentityBlock(state: IdentityRunState = runState): string {
+  if (!state.nonInteractive) return CLAUDE_CODE_IDENTITY;
+  return state.hasAppendSystemPrompt ? CLAUDE_CODE_IDENTITY_SDK_APPENDED : CLAUDE_AGENT_IDENTITY;
+}
 
 /**
  * Paragraphs containing these can identify Pi and are always removed.
@@ -150,7 +208,11 @@ export function buildAnthropicSystemPrompt(
 ): SystemBlock[] | undefined {
   const blocks: SystemBlock[] = [];
   if (isOAuth) {
-    blocks.push({ type: "text", text: CLAUDE_CODE_IDENTITY, cache_control: { type: "ephemeral" } });
+    blocks.push({
+      type: "text",
+      text: selectIdentityBlock(),
+      cache_control: { type: "ephemeral" },
+    });
   }
   const sanitized =
     systemPrompt === undefined

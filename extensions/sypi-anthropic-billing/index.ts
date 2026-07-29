@@ -9,7 +9,12 @@
  * `sypi` never appears in a request. Tokens are never logged.
  */
 import { ModelRegistry, ModelRuntime } from "@synthryn/sypi-coding-agent";
-import type { ExtensionAPI, ProviderConfig } from "@synthryn/sypi-coding-agent";
+import type {
+  BuildSystemPromptOptions,
+  ExtensionAPI,
+  ExtensionContext,
+  ProviderConfig,
+} from "@synthryn/sypi-coding-agent";
 import { activeProfile, cacheAttributionEnabled, readProfile } from "../../core/index.ts";
 import { loginAnthropic, refreshAnthropicToken } from "./auth.ts";
 import {
@@ -19,9 +24,39 @@ import {
   type AttributionSample,
   type CacheAttributionEntry,
 } from "./cache-attribution.ts";
-import { anthropicConfigBlock, resolveRewriteMode } from "./prompt.ts";
+import {
+  anthropicConfigBlock,
+  resolveRewriteMode,
+  setIdentityRunState,
+  type IdentityRunState,
+} from "./prompt.ts";
 import type { AnthropicCredentials } from "./store.ts";
 import { buildAnthropicOAuthStream, defaultStreamDeps, type StreamDeps } from "./stream.ts";
+
+/**
+ * Map this host's run onto the state the first-party identity selector reads.
+ *
+ * `hasUI` is the host's own answer to "can this turn reach a human", which is
+ * what the first-party notion of a non-interactive session encodes, so it is
+ * the discriminator rather than `mode === "tui"`. That is exact for `tui`
+ * (interactive) and for `print`/`json` (neither can prompt anyone). It is a
+ * judgement call for `rpc`, which is driven programmatically like an SDK run
+ * yet keeps a human reachable through dialogs; `hasUI` puts it on the
+ * interactive side, and a reachable human is the stronger signal.
+ *
+ * The appended-prompt half is exact: the host's `appendSystemPrompt` appends
+ * to the assembled prompt where `customPrompt` replaces it, the same split the
+ * first-party flag reports.
+ */
+export function readIdentityRunState(
+  options: BuildSystemPromptOptions,
+  ctx: Pick<ExtensionContext, "hasUI">,
+): IdentityRunState {
+  return {
+    nonInteractive: ctx.hasUI !== true,
+    hasAppendSystemPrompt: (options.appendSystemPrompt ?? "").trim() !== "",
+  };
+}
 
 /** Session-entry type carrying one turn's cache-break attribution. */
 export const CACHE_ATTRIBUTION_ENTRY = "sypi.billing.cache-attribution";
@@ -176,6 +211,13 @@ export default function (pi: ExtensionAPI): void {
       env: process.env,
       onBadKey: (message) => ctx.ui.notify(message, "warning"),
     });
+  });
+
+  // The identity block varies with the run, but the request path holds no host
+  // context, so the state is read here once per turn and handed to prompt.ts.
+  pi.on("before_agent_start", (event, ctx) => {
+    setIdentityRunState(readIdentityRunState(event.systemPromptOptions, ctx));
+    return undefined;
   });
 
   // Two-phase: register instantly with DEFAULT_MODELS so the provider is
