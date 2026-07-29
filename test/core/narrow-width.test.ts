@@ -256,31 +256,29 @@ function overWide(lines: readonly string[], width: number): string[] {
 }
 
 describe("every surface at 20 columns", () => {
-  for (const [name, build] of SURFACES) {
-    it(name, () => {
-      for (const width of WIDTHS) {
-        let lines: readonly string[] = [];
-        expect(() => {
-          lines = build(width);
-        }, `${name} threw at ${width}`).not.toThrow();
-        expect(overWide(lines, width), `${name} over-ran ${width} columns`).toEqual([]);
-      }
-      // Below the contract the builder only has to survive; its mount is what
-      // guarantees the renderer never sees an over-wide line.
-      const mounted = tuiComponent({ build: (width) => [...build(width)] });
-      // A zero-column viewport is not a size anything renders into; the mount
-      // floors it at one column, so only survival is checked.
-      expect(() => build(0), `${name} threw at 0`).not.toThrow();
-      for (const width of HOSTILE_WIDTHS) {
-        expect(() => build(width), `${name} threw at ${width}`).not.toThrow();
-        mounted.invalidate();
-        expect(overWide(mounted.render(width), width), `${name} mounted at ${width}`).toEqual([]);
-      }
-      // Legible, not merely safe: something readable survives at the floor.
-      const atFloor = build(FLOOR).join("").trim();
-      expect(atFloor.length, `${name} rendered nothing at ${FLOOR} columns`).toBeGreaterThan(0);
-    });
-  }
+  it.each(SURFACES)("%s", (name, build) => {
+    for (const width of WIDTHS) {
+      let lines: readonly string[] = [];
+      expect(() => {
+        lines = build(width);
+      }, `${name} threw at ${width}`).not.toThrow();
+      expect(overWide(lines, width), `${name} over-ran ${width} columns`).toEqual([]);
+    }
+    // Below the contract the builder only has to survive; its mount is what
+    // guarantees the renderer never sees an over-wide line.
+    const mounted = tuiComponent({ build: (width) => [...build(width)] });
+    // A zero-column viewport is not a size anything renders into; the mount
+    // floors it at one column, so only survival is checked.
+    expect(() => build(0), `${name} threw at 0`).not.toThrow();
+    for (const width of HOSTILE_WIDTHS) {
+      expect(() => build(width), `${name} threw at ${width}`).not.toThrow();
+      mounted.invalidate();
+      expect(overWide(mounted.render(width), width), `${name} mounted at ${width}`).toEqual([]);
+    }
+    // Legible, not merely safe: something readable survives at the floor.
+    const atFloor = build(FLOOR).join("").trim();
+    expect(atFloor.length, `${name} rendered nothing at ${FLOOR} columns`).toBeGreaterThan(0);
+  });
 
   it("catches a surface that over-runs its width", () => {
     // Guards the guard. Without this, a checker that silently measured nothing

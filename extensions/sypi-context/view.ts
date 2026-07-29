@@ -262,8 +262,9 @@ export function createUsageView(deps: UsageViewDeps): Component {
     return fg(categoryColor(cell.categoryId), glyph);
   };
 
-  // The dotted-leader legend column, rendered to whatever width the layout hands
-  // it (the map's leftover under hstack, or the full frame when the map is gone).
+  // The dotted-leader legend column, rendered to whatever width the layout
+  // hands it - the map's leftover under hstack, or the full frame when the map
+  // is gone.
   const legendColumn = (legendWidth: number): string[] => {
     const visible = rows.slice(offset, offset + LEGEND_VISIBLE);
     const lines = visible.map((row, i) => renderLegendRow(row, offset + i, legendWidth));

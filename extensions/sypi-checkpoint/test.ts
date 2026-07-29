@@ -270,9 +270,9 @@ describe("sypi-checkpoint", () => {
     );
     // No partial snapshot: the shadow repo never gets a commit out of this
     // (rev-parse on an unborn HEAD exits nonzero, so a throw itself proves it).
-    expect(() =>
-      shadowGit(shadow, project, ["rev-parse", "--verify", "--quiet", "HEAD"]),
-    ).toThrow();
+    expect(() => shadowGit(shadow, project, ["rev-parse", "--verify", "--quiet", "HEAD"])).toThrow(
+      /Command failed/,
+    );
   });
 
   it("parent-of-repos checkpoint fails loudly with a non-empty cause, never an empty message", async () => {

@@ -222,11 +222,11 @@ describe("codegraph.autoIndex (profile-gated session_start build)", () => {
     await h.load(extension);
 
     const snapshotPath = join(sypiHome(), "codegraph", `${projectSlug(dir)}.json`);
-    expect(() => readFileSync(snapshotPath, "utf8")).toThrow(); // not yet — deferred
+    expect(() => readFileSync(snapshotPath, "utf8")).toThrow(/ENOENT/); // not yet — deferred
 
     await h.emit("session_start", { type: "session_start", reason: "startup" });
     // Still deferred immediately after the hook resolves.
-    expect(() => readFileSync(snapshotPath, "utf8")).toThrow();
+    expect(() => readFileSync(snapshotPath, "utf8")).toThrow(/ENOENT/);
 
     await new Promise((resolve) => setTimeout(resolve, 20));
     const snapshot = JSON.parse(readFileSync(snapshotPath, "utf8")) as { defs: unknown[] };
@@ -244,6 +244,6 @@ describe("codegraph.autoIndex (profile-gated session_start build)", () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
 
     const snapshotPath = join(sypiHome(), "codegraph", `${projectSlug(dir)}.json`);
-    expect(() => readFileSync(snapshotPath, "utf8")).toThrow();
+    expect(() => readFileSync(snapshotPath, "utf8")).toThrow(/ENOENT/);
   });
 });

@@ -848,7 +848,9 @@ describe("subagents roster", () => {
     });
     expect(pickReviewer("openai-codex").provider).toBe("anthropic");
     expect(pickReviewer("xai").provider).toBe("anthropic");
-    expect(() => enforceReviewerRule({ provider: "anthropic", model: "x" }, "anthropic")).toThrow();
+    expect(() => enforceReviewerRule({ provider: "anthropic", model: "x" }, "anthropic")).toThrow(
+      /reviewer must be cross-vendor/,
+    );
     expect(
       enforceReviewerRule({ provider: "xai", model: "grok-4.5", effort: "max" }, "anthropic")
         .effort,

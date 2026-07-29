@@ -90,7 +90,7 @@ describe("tracker-id hygiene", () => {
         execFileSync("sh", [join(ROOT, "scripts/git-hooks/commit-msg"), msgFile], {
           stdio: ["ignore", "ignore", "pipe"],
         }),
-      ).toThrow();
+      ).toThrow(/Command failed/);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
