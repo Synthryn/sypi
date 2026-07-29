@@ -7,11 +7,7 @@
 import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent";
 import { activeProfile, readProfile, type Profile } from "../../core/profile.ts";
 import { sessionCost } from "../../core/session-usage.ts";
-
-/** Recent-call ring size the loop detector remembers. */
-export const LOOP_WINDOW = 12;
-/** Occurrences of one canonical call within the window that trip a block. */
-export const LOOP_REPEAT_LIMIT = 3;
+import { DEFAULT_LOOPGUARD_CONFIG, readLoopguardConfig } from "./config.ts";
 
 /** FNV-1a 32-bit hash → 8-char hex. Deterministic, dependency-free. */
 export function hashString(input: string): string {
@@ -82,10 +78,13 @@ export function readBudgetCap(profile: Profile | undefined): number | undefined 
 }
 
 /** Model-facing reason for a blocked repeat cycle (rides the prior-output hint). */
-export function loopBlockReason(toolName: string): string {
+export function loopBlockReason(
+  toolName: string,
+  repeatLimit: number = DEFAULT_LOOPGUARD_CONFIG.repeatLimit,
+): string {
   return (
     `Loop guard: this \`${toolName}\` call repeats one you already made ` +
-    `${LOOP_REPEAT_LIMIT - 1}+ times this session — its result is already in your transcript, so ` +
+    `${repeatLimit - 1}+ times this session — its result is already in your transcript, so ` +
     `running it again yields nothing new. Do NOT retry the same call: reuse the earlier result, or ` +
     `change approach (different arguments, a different tool, or ask the user).`
   );
@@ -188,7 +187,10 @@ interface ToolCallLike {
 const READ_FAMILY = new Set(["read", "grep", "glob", "list"]);
 
 export default function (pi: ExtensionAPI): void {
-  const detector = createLoopDetector(LOOP_WINDOW, LOOP_REPEAT_LIMIT);
+  // The detector's ring must persist across calls, so its size is read once,
+  // lazily on the first call (the profile needs the session's cwd).
+  let detector: LoopDetector | undefined;
+  let repeatLimit = DEFAULT_LOOPGUARD_CONFIG.repeatLimit;
   const spendMeter = createSpendMeter();
 
   pi.on("tool_call", async (event, ctx) => {
@@ -201,6 +203,12 @@ export default function (pi: ExtensionAPI): void {
       if (spent >= cap) return { block: true, reason: budgetBlockReason(spent, cap) };
     }
 
+    if (detector === undefined) {
+      const config = readLoopguardConfig(ctx.cwd);
+      repeatLimit = config.repeatLimit;
+      detector = createLoopDetector(config.window, config.repeatLimit);
+    }
+
     // Loop detector — block a near-duplicate once it has repeated enough. Read/
     // search calls are exempt: identical input yields different value after an
     // edit, so re-reading is not a loop.
@@ -208,7 +216,7 @@ export default function (pi: ExtensionAPI): void {
       !READ_FAMILY.has(typed.toolName) &&
       detector.check(toolCallSignature(typed.toolName, typed.input))
     ) {
-      return { block: true, reason: loopBlockReason(typed.toolName) };
+      return { block: true, reason: loopBlockReason(typed.toolName, repeatLimit) };
     }
     return undefined;
   });

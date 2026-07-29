@@ -391,9 +391,17 @@
         "budgetUsd": {
           "type": "number",
           "description": "session API-spend cap in USD; off unless set"
+        },
+        "window": {
+          "type": "number",
+          "description": "recent tool calls the loop detector remembers (default 12)"
+        },
+        "repeatLimit": {
+          "type": "number",
+          "description": "repeats of one call within the window that block it (default 3)"
         }
       },
-      "description": "spend guard (sypi-loopguard)"
+      "description": "loop and spend guards (sypi-loopguard)"
     },
     "drift": {
       "type": "object",

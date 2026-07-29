@@ -2,17 +2,19 @@ import { describe, expect, it } from "vitest";
 import { sessionCost } from "../../core/session-usage.ts";
 import { writeProfile } from "../../core/profile.ts";
 import { createHarness } from "../../test/harness.ts";
+import { DEFAULT_LOOPGUARD_CONFIG, readLoopguardConfig } from "./config.ts";
 import extension, {
   budgetBlockReason,
   createLoopDetector,
   createSpendMeter,
   hashString,
-  LOOP_REPEAT_LIMIT,
-  LOOP_WINDOW,
   loopBlockReason,
   readBudgetCap,
   toolCallSignature,
 } from "./index.ts";
+
+const LOOP_WINDOW = DEFAULT_LOOPGUARD_CONFIG.window;
+const LOOP_REPEAT_LIMIT = DEFAULT_LOOPGUARD_CONFIG.repeatLimit;
 
 /** Push a message-shaped assistant entry with a billed cost onto a harness. */
 function seedCost(entries: unknown[], total: number, provider = "deepseek"): void {
@@ -215,6 +217,24 @@ describe("sypi-loopguard tool_call wiring", () => {
     expect(
       await h.emitToolCall({ toolName: "read", toolCallId: "c", input: { path: "x.ts" } }),
     ).toBeUndefined();
+  });
+
+  it("honors loopguard.window and loopguard.repeatLimit from the profile", async () => {
+    const h = createHarness();
+    writeProfile({ name: "personal", loopguard: { repeatLimit: 2 } });
+    await h.load(extension);
+    const call = { toolName: "bash", toolCallId: "t", input: { command: "npm test" } };
+    // Limit 2: the first pass is free, the second identical call blocks.
+    expect(await h.emitToolCall(call)).toBeUndefined();
+    const blocked = await h.emitToolCall(call);
+    expect(blocked?.block).toBe(true);
+    expect(blocked?.reason).toContain("1+ times");
+  });
+
+  it("falls back to the default detector shape on an invalid value", () => {
+    createHarness();
+    writeProfile({ name: "personal", loopguard: { window: 0, repeatLimit: 1.5 } });
+    expect(readLoopguardConfig()).toEqual(DEFAULT_LOOPGUARD_CONFIG);
   });
 
   it("trips the budget breaker at the cap and passes under it", async () => {

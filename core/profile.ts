@@ -277,8 +277,12 @@ const PROFILE_FIELDS = {
   ),
   loopguard: Type.Optional(
     Type.Object(
-      { budgetUsd: optNum("session API-spend cap in USD; off unless set") },
-      { description: "spend guard (sypi-loopguard)" },
+      {
+        budgetUsd: optNum("session API-spend cap in USD; off unless set"),
+        window: optNum("recent tool calls the loop detector remembers (default 12)"),
+        repeatLimit: optNum("repeats of one call within the window that block it (default 3)"),
+      },
+      { description: "loop and spend guards (sypi-loopguard)" },
     ),
   ),
   drift: Type.Optional(
