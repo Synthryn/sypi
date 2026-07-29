@@ -37,3 +37,10 @@ docs/reference-material.md
 
 # private laws - local only, never committed (see AGENTS.md L3)
 CLAUDE.md
+
+# Benchmarks and performance measurement are internal-only: they name competing
+# harnesses in order to run them, and their results are not a shipped artifact.
+test/bench/
+vitest.bench.config.ts
+Dockerfile.bench
+test/no-benchmarks-in-ci.test.ts
