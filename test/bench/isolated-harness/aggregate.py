@@ -5,12 +5,34 @@ one report: per (harness x metric) median, p95, and stddev, plus accuracy rate.
 Absent numbers stay "-" (never invented). Writes results/report.md and prints it.
 """
 
+import hashlib
 import json
+import os
 import statistics as stats
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-RESULTS = HERE / "results"
+# Overridable for the same reason as bench.py's BENCH_WORK_DIR: the staleness
+# gate below is logic worth failing in seconds, and selftest.py can only
+# exercise it against a throwaway results dir.
+RESULTS = Path(os.environ.get("BENCH_RESULTS_DIR", str(HERE / "results")))
+
+
+def harness_rev(entry):
+    """Fingerprint of one roster entry; bench.py stamps it into every run it
+    writes (see the mirrored copy there - it cannot be imported off-image).
+    A run folds into the report only while its recorded fingerprint matches
+    the current entry, so redefining a harness invalidates its old numbers
+    instead of silently carrying them forward."""
+    return hashlib.sha256(json.dumps(entry, sort_keys=True).encode()).hexdigest()[:12]
+
+
+def load_roster():
+    try:
+        data = json.loads((HERE / "harnesses.json").read_text())
+    except (OSError, json.JSONDecodeError):
+        return {}
+    return {h["id"]: harness_rev(h) for h in data.get("harnesses", [])}
 
 
 def pct(values, p):
@@ -94,6 +116,27 @@ def main():
     if not RESULTS.exists():
         print("no results/ dir - run ./run-all.sh first")
         return
+    # Fold only runs recorded under the CURRENT definition of their harness.
+    # Anything else is reported as stale, never averaged in: a redefined row
+    # (e.g. sypi moving from a published-host install to a from-source build)
+    # measures a different product, and mixing the two would publish a number
+    # about nothing.
+    roster = load_roster()
+    per_harness = {}
+    stale = []
+    for d in sorted(d for d in RESULTS.iterdir() if d.is_dir()):
+        runs = load(d)
+        rev = roster.get(d.name)
+        if rev is None:
+            stale.append(f"`results/{d.name}`: no harness with this id in the current roster - ignored")
+            continue
+        kept = [r for r in runs if r.get("harnessRev") == rev]
+        if len(kept) < len(runs):
+            stale.append(
+                f"`results/{d.name}`: {len(runs) - len(kept)} of {len(runs)} runs were recorded "
+                f"under a different definition of this harness - excluded; re-run `./run-all.sh {d.name}`")
+        if kept:
+            per_harness[d.name] = kept
     lines = []
     lines.append("# isolated-harness benchmark report\n")
     lines.append("Model: deepseek/deepseek-v4-flash (via OpenRouter), same for every harness. "
@@ -105,6 +148,14 @@ def main():
                  "that harness reached the provider directly - treat its token, cost and cache "
                  "columns as not comparable with the rest until its routing is fixed.\n")
 
+    if stale:
+        lines.append("\n## Stale results (excluded)\n")
+        lines.append("These result files no longer match the harness definitions in "
+                     "harnesses.json and are NOT folded into any table below.\n")
+        for note in stale:
+            lines.append(f"- {note}")
+        lines.append("")
+
     # ---- launch weight -----------------------------------------------------
     lines.append("\n## App launch (type the CLI, it opens)\n")
     lines.append("Readiness uses ONE signal for every harness (fair, same ruler): CPU going idle "
@@ -113,13 +164,7 @@ def main():
                  "unlike wall-clock `cold open` which inflates under the --cpus cap.\n")
     lines.append("| harness | verified | usage src | cold open (ms) | boot CPU (s) | warm open (ms) | TUI RSS (MB) | disk (MB) | reliability |")
     lines.append("|---|---|---|---|---|---|---|---|---|")
-    harness_dirs = sorted([d for d in RESULTS.iterdir() if d.is_dir()]) if RESULTS.exists() else []
-    per_harness = {}
-    for d in harness_dirs:
-        runs = load(d)
-        if not runs:
-            continue
-        per_harness[d.name] = runs
+    for name, runs in per_harness.items():
         label = runs[0]["label"]
         verified = "yes" if runs[0].get("verified") else "prov"
         cold = summ([r["open"]["coldMs"] for r in runs])
@@ -128,7 +173,7 @@ def main():
         rss = summ([r["open"]["rssMb"] for r in runs])
         # disk footprint (image size, MB), written by run-all.sh
         disk = "-"
-        img = d / "image.json"
+        img = RESULTS / name / "image.json"
         if img.exists():
             try:
                 b = json.loads(img.read_text()).get("imageBytes")

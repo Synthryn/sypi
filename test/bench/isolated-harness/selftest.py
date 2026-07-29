@@ -198,13 +198,59 @@ strays = [
     if pinned in line
 ]
 check("no other file repeats the version literal", not strays, ", ".join(strays))
-for name in ("pi", "sypi"):
-    df = (HERE / "harnesses" / name / "Dockerfile").read_text()
-    check(f"{name} Dockerfile takes the version as a build arg",
-          "ARG UPSTREAM_HOST_VERSION" in df and "$UPSTREAM_HOST_VERSION" in df)
+df = (HERE / "harnesses" / "pi" / "Dockerfile").read_text()
+check("pi Dockerfile takes the version as a build arg",
+      "ARG UPSTREAM_HOST_VERSION" in df and "$UPSTREAM_HOST_VERSION" in df)
 run_all = (HERE / "run-all.sh").read_text()
 check("run-all.sh forwards the build arg",
       "--build-arg" in run_all and "UPSTREAM_HOST_VERSION=" in run_all)
+
+print("\n[11] the sypi row measures the fork, not the pre-fork product")
+# The fork vendors the host under packages/; a published host + git install
+# benchmarks something no longer shipped. The sypi image must build from this
+# repository, and the bare-host baseline must keep the published upstream.
+sdf = (HERE / "harnesses" / "sypi" / "Dockerfile").read_text()
+check("sypi Dockerfile does not install the published host",
+      "pi-coding-agent@" not in sdf and "UPSTREAM_HOST_VERSION" not in sdf)
+check("sypi Dockerfile builds this repository", "build:packages" in sdf and "npm ci" in sdf)
+check("pi Dockerfile keeps the published upstream baseline", "pi-coding-agent@" in df)
+check("run-all.sh hands sypi the repo root as build context", "REPO_ROOT" in run_all)
+roster = json.loads((HERE / "harnesses.json").read_text())["harnesses"]
+sypi_entry = next(h for h in roster if h["id"] == "sypi")
+check("sypi harness drives the fork's own binary", sypi_entry["bin"] == "sypi")
+
+print("\n[12] stale results are excluded, never silently folded")
+# bench.py stamps each run with a fingerprint of its harness definition;
+# aggregate.py folds a run only while the roster entry still hashes the same.
+# The two fingerprint copies live in different files (bench.py cannot be
+# imported off-image by aggregate.py), so first prove they agree.
+import subprocess  # noqa: E402
+import aggregate  # noqa: E402
+check("bench.py and aggregate.py fingerprints agree",
+      bench.harness_rev(sypi_entry) == aggregate.harness_rev(sypi_entry))
+res = Path(tempfile.mkdtemp(prefix="benchres-"))
+def fake_run(name, rev):
+    d = res / name
+    d.mkdir()
+    (d / "run-1.json").write_text(json.dumps({
+        "harness": name, "harnessRev": rev, "label": f"{name} label",
+        "verified": True,
+        "open": {"coldMs": 100, "warmMs": 50, "cpuS": 0.5, "rssMb": 10.0},
+        "tasks": [],
+    }))
+pi_entry = next(h for h in roster if h["id"] == "pi")
+fake_run("pi", aggregate.harness_rev(pi_entry))          # current definition
+fake_run("sypi", "000000000000")                         # recorded pre-fork
+fake_run("someharness", "000000000000")                  # id not in the roster
+agg = subprocess.run([PY, str(HERE / "aggregate.py")],
+                     env={**os.environ, "BENCH_RESULTS_DIR": str(res)},
+                     capture_output=True, text=True)
+report = (res / "report.md").read_text()
+check("aggregate exits clean", agg.returncode == 0, agg.stderr[-200:])
+check("current run is folded", "pi label" in report)
+check("stale run is excluded from the tables", "sypi label" not in report)
+check("stale run is named, not silent", "results/sypi" in report and "excluded" in report)
+check("unknown results dir is named, not silent", "results/someharness" in report)
 
 print("\n" + ("ALL PASS" if not FAILED else f"{len(FAILED)} FAILED: {FAILED}"))
 sys.exit(1 if FAILED else 0)

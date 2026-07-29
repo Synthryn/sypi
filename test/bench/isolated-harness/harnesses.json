@@ -17,15 +17,15 @@
     }
   },
   "versions": {
-    "_note": "Single source of truth for pinned versions. Harness Dockerfiles take these as build args and run-all.sh reads them from here, so a version literal never belongs in a Dockerfile or an install line.",
+    "_note": "Single source of truth for pinned versions. The bare-host baseline Dockerfile takes this as a build arg and run-all.sh reads it from here, so a version literal never belongs in a Dockerfile or an install line. The sypi row takes no pin: it builds from this repository's working tree.",
     "upstreamHost": "0.82.1"
   },
   "harnesses": [
     {
       "id": "pi",
-      "label": "pi (bare host, no extensions)",
+      "label": "pi (published upstream host, no extensions)",
       "verified": true,
-      "_note": "baseline: vanilla Pi with zero sypi extensions. The contrast with `sypi` (same host + all extensions) is exactly sypi's launch/context overhead.",
+      "_note": "baseline: the published upstream host at the vendored version, zero extensions - the honest thing to compare the fork against. The contrast with `sypi` (built from this repo) is the fork's full weight - vendored-core drift plus the extension bundle - NOT extension overhead on a shared host.",
       "install": ["npm install -g @earendil-works/pi-coding-agent@${UPSTREAM_HOST_VERSION}"],
       "env": {},
       "bin": "pi",
@@ -66,17 +66,20 @@
     },
     {
       "id": "sypi",
-      "label": "sypi (Pi, full extensions)",
-      "verified": true,
+      "label": "sypi (this repo, built from source)",
+      "verified": false,
+      "_note": "Built FROM THIS REPOSITORY (run-all.sh hands docker the repo root as build context): npm ci + build:packages, the built CLI linked onto PATH, the checkout registered as the extension package. Measures the product that exists now - the fork's vendored host plus all extensions; the old published-host-plus-git-install rows measured the pre-fork product and are invalid. verified goes back to true when a doctor run confirms this build path.",
       "install": [
-        "npm install -g @earendil-works/pi-coding-agent@${UPSTREAM_HOST_VERSION}",
-        "pi install git:github.com/jardo5/sypi --no-approve"
+        "npm ci --no-audit --no-fund",
+        "npm run build:packages",
+        "ln -s /src/packages/coding-agent/dist/cli.js /usr/local/bin/sypi",
+        "sypi install /src"
       ],
       "env": {},
-      "bin": "pi",
-      "interactive": ["pi"],
+      "bin": "sypi",
+      "interactive": ["sypi"],
       "headless": [
-        "pi",
+        "sypi",
         "--print",
         "--mode",
         "json",

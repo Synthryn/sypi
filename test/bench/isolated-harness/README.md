@@ -6,11 +6,14 @@ OpenRouter) against the **same** cloned repo (`expressjs/express` pinned to
 `v5.2.1`), doing the **same** repo-comprehension tasks. The only variable is the
 harness, so the numbers are the harness.
 
-Roster (12): `pi` (bare host, no extensions), `sypi` (Pi + all extensions),
-`oh-my-pi` (a Pi fork), `opencode`, `claude-code`, `codex`, `aider`,
-`qwen-code`, `goose`, `crush`, `kilo-code`, `kimi-code`. The first three are a
-deliberate triad: **bare pi -> sypi -> oh-my-pi** isolates exactly what
-sypi's extension bundle costs at launch and in context.
+Roster (12): `pi` (the published upstream host, no extensions), `sypi` (this
+repo, built from source), `oh-my-pi` (another Pi fork), `opencode`,
+`claude-code`, `codex`, `aider`, `qwen-code`, `goose`, `crush`, `kilo-code`,
+`kimi-code`. The first three are a deliberate triad - published host, this
+fork, another fork. The **pi -> sypi delta is the fork's full weight**:
+vendored-core drift plus the extension bundle, running on its own host. It is
+NOT extension overhead on a shared host - sypi stopped being a bundle of
+extensions on the published host when the fork vendored the core.
 
 ## What it measures
 
@@ -29,8 +32,9 @@ median with p95 + stddev + sample size; an absent field is `-`, never a faked 0:
   CLI streams; equal to total time where it only emits one blob, flagged).
 - **Total response time**, **output speed** (tok/s over the generation window).
 - **Context sent (input tokens)** - how much each harness stuffs into the model
-  per turn. This is where bare `pi` and `sypi` diverge hardest: the delta is
-  the extension system-prompt/tooling overhead.
+  per turn. This is where `pi` and `sypi` diverge hardest: the delta is the
+  fork's added context weight (system prompt plus tooling) over the published
+  host it forked from.
 - **Total tokens**, **cache-read tokens** + **cache hit rate**, **peak query
   RAM** (heaviness under load).
 - **Cost** - NOT trusted from each CLI (many don't report it). `fetch-pricing.py`
@@ -58,7 +62,6 @@ export OPENROUTER_API_KEY=sk-or-...
 ./run-all.sh                       # all buildable harnesses, 5 cold repeats
 ./run-all.sh -n 3 opencode codex   # subset, 3 repeats
 CPUS=4 MEM=8g ./run-all.sh         # change the shared resource envelope
-GH_TOKEN=ghp_... ./run-all.sh      # only if jardo5/sypi is a private repo
 ```
 
 **Always run `./run-all.sh -c` (doctor) before a full run.** It builds each
@@ -82,10 +85,21 @@ Results land in `results/<harness>/run-*.json`; `run-all.sh` finishes by calling
 `aggregate.py`, which writes `results/report.md` and prints the tables. This
 spends real DeepSeek credits (cheap - small prompts x harnesses x repeats).
 
-`sypi` installs the distributed product from git
-(`pi install git:github.com/jardo5/sypi`), not the local working tree, so the
-row reflects what a real user gets. Bare `pi` installs the same Pi host with no
-extensions.
+`sypi` **builds from this repository**: run-all.sh hands docker the repo root
+as build context, the image runs `npm ci` + `npm run build:packages`, links the
+built CLI onto PATH, and registers the checkout as the extension package. The
+fork vendors the host under `packages/` and every import resolves there - a
+published host plus a git install would measure the pre-fork product. Bare `pi`
+still installs the published upstream host at the vendored version: that is the
+honest baseline the fork is compared against.
+
+Every run file carries a fingerprint of the harness definition it was recorded
+under, and `aggregate.py` folds a run only while that fingerprint still matches
+`harnesses.json` - anything else is listed in the report as stale instead of
+silently carried forward. Results recorded before the from-source change (which
+lack the fingerprint entirely) are therefore invalid on their face: they
+measured the published host with git-installed extensions, a product this
+repository no longer ships.
 
 ## Claude Code: env vars only, no translation layer
 

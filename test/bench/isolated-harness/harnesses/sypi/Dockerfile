@@ -1,30 +1,32 @@
-# sypi (Pi + all extensions), installed the way a real user gets it:
-# `pi install git:github.com/jardo5/sypi`. This tests the DISTRIBUTED
-# product on master, not the local working tree, and needs no repo-root build
-# context. The full extension bundle loads, so the TUI-open number reflects
-# sypi's real launch weight vs the bare `pi` row.
+# sypi built FROM THIS REPOSITORY. The fork vendors the host under packages/
+# and every import resolves there, so installing a published host plus a git
+# install of the extensions would measure the pre-fork product - a thing we no
+# longer ship. run-all.sh hands docker the REPO ROOT as build context for this
+# one harness; the sibling Dockerfile.dockerignore keeps local state, caches,
+# and build output out of that context.
 #
-# If the repo is private, pass a GitHub token as a BuildKit secret (kept OUT of
-# image layers): run-all.sh forwards $GH_TOKEN when set. Public repo needs none.
+# Builder stage carries the compilers the native modules need (node-pty et al
+# have no prebuild for every linux/arch/Node combo); the run stage copies the
+# built tree only, so the disk metric weighs the product, not the toolchain.
+FROM sypi-bench-base:latest AS build
+RUN apt-get update && apt-get install -y --no-install-recommends make g++ \
+    && rm -rf /var/lib/apt/lists/*
+COPY . /src
+WORKDIR /src
+RUN npm ci --no-audit --no-fund && npm run build:packages
+
 FROM sypi-bench-base:latest
+COPY --from=build /src /src
 
-# Pinned in harnesses.json and passed by run-all.sh. A default here would let
-# a stale version build silently when the arg is not forwarded.
-ARG UPSTREAM_HOST_VERSION
-RUN test -n "$UPSTREAM_HOST_VERSION" \
-    && npm install -g @earendil-works/pi-coding-agent@"$UPSTREAM_HOST_VERSION"
-
-RUN --mount=type=secret,id=gh_token \
-    sh -c 'T=$(cat /run/secrets/gh_token 2>/dev/null || true); \
-      if [ -n "$T" ]; then git config --global url."https://$T@github.com/".insteadOf "https://github.com/"; fi; \
-      pi install git:github.com/jardo5/sypi --no-approve; \
-      rc=$?; \
-      git config --global --remove-section url."https://$T@github.com/" 2>/dev/null || true; \
-      exit $rc'
+# The documented from-source layout: the built CLI on PATH, then the checkout
+# registered as the extension package - the host records the path and resolves
+# the extension list from it at load time, so the full bundle loads.
+RUN ln -s /src/packages/coding-agent/dist/cli.js /usr/local/bin/sypi \
+    && sypi install /src
 
 # Same capture-proxy routing as the bare `pi` row, so the two are measured by
-# one instrument and the delta between them is sypi's own weight, not a
+# one instrument and the delta between them is the fork's own weight, not a
 # difference in who counted the tokens.
-COPY harnesses/sypi/models.json /root/.pi/agent/models.json
+COPY test/bench/isolated-harness/harnesses/sypi/models.json /root/.pi/agent/models.json
 
 ENV HARNESS_ID=sypi

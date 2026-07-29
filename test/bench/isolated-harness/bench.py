@@ -23,6 +23,7 @@ Deps (baked into the shared base image): pexpect, psutil.
 """
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -78,6 +79,16 @@ def tokval(raw: str) -> float | None:
         return float(s) * mult
     except ValueError:
         return None
+
+
+def harness_rev(entry: dict) -> str:
+    """Fingerprint of the harness definition this run was recorded under,
+    stamped into run-<n>.json. aggregate.py folds a run only while the roster
+    entry still hashes the same, so redefining a harness (a different install,
+    binary, or argv) invalidates its old numbers instead of silently carrying
+    them forward. Mirrored in aggregate.py, which cannot import this module
+    off-image (pexpect/psutil); selftest.py asserts the two copies agree."""
+    return hashlib.sha256(json.dumps(entry, sort_keys=True).encode()).hexdigest()[:12]
 
 
 def on_cpu(wchan: str) -> bool:
@@ -807,6 +818,7 @@ def main() -> int:
         results = [run_task(entry, env, repo, t, args.repeat) for t in tasks["tasks"]]
         out = {
             "harness": entry["id"],
+            "harnessRev": harness_rev(entry),
             "label": entry["label"],
             "verified": entry.get("verified", False),
             "repeat": args.repeat,

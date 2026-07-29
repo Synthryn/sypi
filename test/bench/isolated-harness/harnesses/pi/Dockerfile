@@ -1,6 +1,7 @@
-# Bare Pi host, zero sypi extensions - the baseline the `sypi` image is
-# measured against. Same install as sypi minus the `pi install` of the
-# extension bundle, so the delta between the two rows is sypi's own weight.
+# The published upstream host, zero extensions - the honest baseline the
+# `sypi` image (built from this repository) is measured against. The delta
+# between the two rows is everything the fork changes - vendored-core drift
+# plus the extension bundle - not extension overhead on a shared host.
 FROM sypi-bench-base:latest
 
 # Pinned in harnesses.json and passed by run-all.sh. A default here would let

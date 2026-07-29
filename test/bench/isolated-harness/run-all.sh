@@ -9,9 +9,12 @@
 #   ./run-all.sh                       # all buildable harnesses, 5 repeats
 #   ./run-all.sh -n 3 opencode codex   # only these, 3 repeats
 #   CPUS=4 MEM=8g ./run-all.sh         # change the (shared) resource envelope
-#   GH_TOKEN=ghp_... ./run-all.sh      # only if jardo5/sypi is a private repo
 set -euo pipefail
 cd "$(dirname "$0")"
+# sypi builds from the repo root (see its Dockerfile); BuildKit is required so
+# its Dockerfile.dockerignore is honored and local state stays out of the image.
+REPO_ROOT="$(cd ../../.. && pwd)"
+export DOCKER_BUILDKIT=1
 
 : "${OPENROUTER_API_KEY:?set OPENROUTER_API_KEY (this run spends real DeepSeek credits)}"
 REPEATS=5
@@ -83,28 +86,18 @@ for id in "${ALL[@]}"; do
   fi
 
   echo "== building $id =="
-  # Every harness installs from a registry/git, so the build context is always
-  # this dir. sypi installs from git:github.com/jardo5/sypi; if the repo
-  # is private, $GH_TOKEN is forwarded as a BuildKit secret (never a layer).
-  SECRET_ARG=""
+  # sypi is the product under test and builds FROM THIS REPOSITORY - the fork
+  # vendors the host under packages/, so its image gets the repo root as build
+  # context. Every other harness installs from a registry, so its context
+  # stays this dir.
+  CONTEXT="."
   if [ "$id" = "sypi" ]; then
-    # Reuse an existing `gh` login if GH_TOKEN wasn't passed explicitly, so
-    # cloning the (private) repo just works on a machine already logged in.
-    if [ -z "${GH_TOKEN:-}" ] && command -v gh >/dev/null 2>&1; then
-      GH_TOKEN="$(gh auth token 2>/dev/null || true)"
-      export GH_TOKEN
-    fi
-    if [ -n "${GH_TOKEN:-}" ]; then
-      export DOCKER_BUILDKIT=1
-      SECRET_ARG="--secret id=gh_token,env=GH_TOKEN"
-    else
-      echo "  (no GH_TOKEN and no gh login; sypi clone may fail if the repo is private)"
-    fi
+    CONTEXT="$REPO_ROOT"
   fi
   # Non-fatal: a provisional harness with a wrong package name fails to build;
   # skip it and keep the suite going rather than aborting every other harness.
-  if ! docker build $SECRET_ARG --build-arg "UPSTREAM_HOST_VERSION=$UPSTREAM_HOST_VERSION" \
-      -f "harnesses/$id/Dockerfile" -t "bench-$id" .; then
+  if ! docker build --build-arg "UPSTREAM_HOST_VERSION=$UPSTREAM_HOST_VERSION" \
+      -f "harnesses/$id/Dockerfile" -t "bench-$id" "$CONTEXT"; then
     echo "== SKIP $id: image build failed (provisional config? see the build log above) =="
     continue
   fi
