@@ -252,6 +252,20 @@ met); 50-continuation cap.
 **Why:** Keeps the agent driving toward one stated objective across
 reload/resume without in-repo state.
 
+## sypi-google-oauth
+
+**Does:** Declares the Gemini CLI and Antigravity subscription logins,
+signing in with Google's installed-app authorization-code grant and
+provisioning the Cloud Code Assist project the account bills against.
+**Settings/modes:** `/login google-gemini-cli`, `/login google-antigravity`;
+profile `providers.google` (`geminiCliVersion`, `antigravityVersion`,
+`project`); env `GEMINI_CLI_VERSION`, `ANTIGRAVITY_VERSION`,
+`GEMINI_CLI_SURFACE`, `GOOGLE_CLOUD_PROJECT`, `GOOGLE_CLOUD_PROJECT_ID`.
+Logins only — neither provider registers models yet.
+**Why:** Lets you spend a Google subscription you already pay for while
+presenting as the official Google client, never `sypi`. Provisional: no
+live account was available, so neither flow has been run end to end.
+
 ## sypi-hashline
 
 **Does:** The one edit tool — content-hash line anchors so edits address

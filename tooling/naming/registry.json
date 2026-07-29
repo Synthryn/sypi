@@ -146,6 +146,13 @@
       ]
     },
     {
+      "name": "google-first-party-identity",
+      "category": "wire-literal",
+      "reason": "the same first-party requirement at a third provider - the host provider id is both the key the credential is stored under and the argument the user types to log in, and the client id, user agent and Client-Metadata block are the wire contract Google refuses the request without (L14)",
+      "match": ["gemini-cli"],
+      "surfaces": ["extensions/sypi-google-oauth/**", "site/docs/reference/extensions.md"]
+    },
+    {
       "name": "identity-leak-anchors",
       "category": "wire-literal",
       "reason": "the scrubber and its conformance check hold the exact strings they strip from outbound prompts and headers; the literals are the filter, not a reference",

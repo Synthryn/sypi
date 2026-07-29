@@ -7,6 +7,36 @@ import { createHash, randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import { OAuthError, type OAuthTokens } from "./oauth-device.ts";
 
+/**
+ * Loopback redirect on an ephemeral port, for clients that bind a fresh port
+ * per login rather than a registered fixed one. The port is discovered by
+ * binding zero and releasing, so the value can be put in the authorize URL
+ * before the waiter binds it for real — a fixed port would instead fail login
+ * outright whenever something else already holds it.
+ */
+export function loopbackRedirectUri(path: string, hostname = "127.0.0.1"): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const probe = createServer();
+    probe.on("error", (error) => {
+      reject(
+        new OAuthError("callback_server", `could not reserve a loopback port: ${error.message}`),
+      );
+    });
+    probe.listen(0, hostname, () => {
+      const address = probe.address();
+      if (address === null || typeof address === "string") {
+        probe.close();
+        reject(new OAuthError("callback_server", "loopback port reservation reported no address"));
+        return;
+      }
+      const { port } = address;
+      probe.close(() => {
+        resolve(`http://${hostname}:${port}${path}`);
+      });
+    });
+  });
+}
+
 export interface AuthCodeCallbackResult {
   code?: string;
   state?: string;

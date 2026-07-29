@@ -21,6 +21,13 @@ export interface ProviderCredentials {
   refresh?: string;
   /** Epoch ms when `access` expires. */
   expires?: number;
+  /**
+   * Provider-scoped fields a login establishes that are not tokens — a project
+   * or account id the wire calls need. Persisted with the credential (the
+   * host's stored shape is open) and carried across refresh, since a token
+   * rotation does not re-establish them.
+   */
+  extra?: Readonly<Record<string, unknown>>;
 }
 
 /** The login callbacks a declared flow may use, narrowed from the host's set. */
@@ -72,6 +79,15 @@ export interface GrantContext {
   readonly refreshTokens: typeof refreshTokens;
 }
 
+/**
+ * Transport handed to a spec's provisioning step, which runs once the grant has
+ * produced tokens and may call the provider's own API to establish the extra
+ * fields the wire needs.
+ */
+export interface ProvisionContext extends GrantContext {
+  readonly credentials: ProviderCredentials;
+}
+
 /** Resolved transport handed to a spec's refresh override. */
 export interface RefreshContext {
   readonly spec: ProviderAuthSpec;
@@ -94,8 +110,12 @@ export interface AuthCodeGrant {
   readonly kind: "auth-code";
   /** authorization_endpoint (browser consent page). */
   readonly authorizeUrl: string;
-  /** Must be registered on the provider's OAuth app. */
-  readonly redirectUri: string;
+  /**
+   * Must be registered on the provider's OAuth app. A factory covers clients
+   * that bind an ephemeral loopback port per login instead of a fixed one, so
+   * the value is resolved at login rather than frozen at load.
+   */
+  readonly redirectUri: string | (() => string | Promise<string>);
   readonly extraAuthParams?: Readonly<Record<string, string>>;
   /** Restated on refresh too, which is also a token request. */
   readonly extraTokenParams?: Readonly<Record<string, string>>;
@@ -133,6 +153,12 @@ export interface ProviderAuthSpec {
    * Returning undefined falls through to the grant.
    */
   adopt?(input: GrantContext): Promise<ProviderCredentials | undefined>;
+  /**
+   * Establish the non-token fields the wire needs, once tokens exist. Runs
+   * after the grant and after `adopt`, and its result lands in
+   * `ProviderCredentials.extra`.
+   */
+  provision?(input: ProvisionContext): Promise<Readonly<Record<string, unknown>>>;
   /** Refresh override for a provider whose token endpoint is not RFC 6749. */
   refresh?(input: RefreshContext): Promise<ProviderCredentials>;
   /** Wire api key derived from stored credentials; defaults to `access`. */
@@ -215,6 +241,8 @@ async function runAuthCode(
   waitForCallback?: AuthCodeCallbackWaiter,
 ): Promise<ProviderCredentials> {
   const scopes = scopeList(ctx.spec);
+  const redirectUri =
+    typeof grant.redirectUri === "function" ? await grant.redirectUri() : grant.redirectUri;
   const tokens = await run({
     ...(waitForCallback !== undefined ? { waitForCallback } : {}),
     authUrl: grant.authorizeUrl,
@@ -222,7 +250,7 @@ async function runAuthCode(
     clientId: ctx.spec.clientId,
     ...(ctx.spec.clientSecret !== undefined ? { clientSecret: ctx.spec.clientSecret } : {}),
     ...(scopes !== undefined ? { scopes } : {}),
-    redirectUri: grant.redirectUri,
+    redirectUri,
     ...(grant.extraAuthParams !== undefined
       ? { extraAuthParams: { ...grant.extraAuthParams } }
       : {}),
@@ -258,56 +286,80 @@ export function buildProviderOAuth(
     return { spec, callbacks, fetchImpl, sleep, now, random, refreshTokens: runRefresh };
   }
 
+  async function grantCredentials(ctx: GrantContext): Promise<ProviderCredentials> {
+    const adopted = await spec.adopt?.(ctx);
+    if (adopted !== undefined) return adopted;
+    const { grant } = spec;
+    if (grant.kind === "device-code") {
+      return runDeviceCode(grant, ctx, transport.deviceLogin ?? deviceLogin);
+    }
+    if (grant.kind === "auth-code") {
+      return runAuthCode(
+        grant,
+        ctx,
+        transport.authCodeLogin ?? authCodeLogin,
+        transport.waitForAuthCode,
+      );
+    }
+    return grant.login(ctx);
+  }
+
+  /** Run the provisioning step, if declared, and fold its result into `extra`. */
+  async function provision(
+    ctx: GrantContext,
+    credentials: ProviderCredentials,
+  ): Promise<ProviderCredentials> {
+    if (spec.provision === undefined) return credentials;
+    const extra = await spec.provision({ ...ctx, credentials });
+    return { ...credentials, extra: { ...credentials.extra, ...extra } };
+  }
+
   return {
     name: spec.name,
     async login(callbacks) {
       const ctx = context(callbacks);
-      const adopted = await spec.adopt?.(ctx);
-      if (adopted !== undefined) return adopted;
-      const { grant } = spec;
-      if (grant.kind === "device-code") {
-        return runDeviceCode(grant, ctx, transport.deviceLogin ?? deviceLogin);
-      }
-      if (grant.kind === "auth-code") {
-        return runAuthCode(
-          grant,
-          ctx,
-          transport.authCodeLogin ?? authCodeLogin,
-          transport.waitForAuthCode,
-        );
-      }
-      return grant.login(ctx);
+      return provision(ctx, await grantCredentials(ctx));
     },
     async refreshToken(credentials) {
+      // `extra` survives a token rotation: the provider established those
+      // fields at login and does not restate them on a refresh response.
+      const keep = (next: ProviderCredentials): ProviderCredentials =>
+        next.extra === undefined && credentials.extra !== undefined
+          ? { ...next, extra: credentials.extra }
+          : next;
       if (spec.refresh !== undefined) {
-        return spec.refresh({ spec, credentials, fetchImpl, now });
+        return keep(await spec.refresh({ spec, credentials, fetchImpl, now }));
       }
       if (credentials.refresh === undefined) return credentials;
       const { grant } = spec;
       if (grant.kind === "auth-code") {
         const run = transport.refreshAuthCodeTokens ?? refreshAuthCodeTokens;
-        return toProviderCredentials(
-          await run({
+        return keep(
+          toProviderCredentials(
+            await run({
+              tokenUrl: spec.tokenUrl,
+              clientId: spec.clientId,
+              ...(spec.clientSecret !== undefined ? { clientSecret: spec.clientSecret } : {}),
+              refreshToken: credentials.refresh,
+              ...(grant.extraTokenParams !== undefined
+                ? { extraTokenParams: { ...grant.extraTokenParams } }
+                : {}),
+              fetchImpl,
+              now,
+            }),
+          ),
+        );
+      }
+      return keep(
+        toProviderCredentials(
+          await runRefresh({
             tokenUrl: spec.tokenUrl,
             clientId: spec.clientId,
-            ...(spec.clientSecret !== undefined ? { clientSecret: spec.clientSecret } : {}),
             refreshToken: credentials.refresh,
-            ...(grant.extraTokenParams !== undefined
-              ? { extraTokenParams: { ...grant.extraTokenParams } }
-              : {}),
             fetchImpl,
             now,
           }),
-        );
-      }
-      return toProviderCredentials(
-        await runRefresh({
-          tokenUrl: spec.tokenUrl,
-          clientId: spec.clientId,
-          refreshToken: credentials.refresh,
-          fetchImpl,
-          now,
-        }),
+        ),
       );
     },
     getApiKey(credentials) {
