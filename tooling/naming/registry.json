@@ -185,6 +185,7 @@
       "match": ["codex"],
       "surfaces": [
         "core/prompt.ts",
+        "core/subagents/**",
         "extensions/sypi-applypatch/**",
         "extensions/sypi-statusline/tempo.ts",
         "extensions/sypi-subagents/**",

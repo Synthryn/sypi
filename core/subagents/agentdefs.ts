@@ -1,5 +1,5 @@
 /**
- * sypi-subagents/agentdefs — markdown agent definitions.
+ * sypi-core/subagents/agentdefs — markdown agent definitions.
  *
  * An agent def is a `.md` file: YAML frontmatter (name, description, tools,
  * spawns, model, effort, fallback) then a body that is the system prompt.
@@ -14,7 +14,8 @@ import { Type } from "typebox";
 import { Check } from "typebox/value";
 import { parseFrontmatter } from "@synthryn/sypi-coding-agent";
 import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
-import { agentDir, DEFAULT_PROFILE, stateDir } from "../../core/index.ts";
+import { agentDir, stateDir } from "../paths.ts";
+import { DEFAULT_PROFILE } from "../profile.ts";
 
 /** Pi's thinking-level union — derived from `getThinkingLevel`'s return type
  *  so it stays compile-checked against the host, no parallel enum. */

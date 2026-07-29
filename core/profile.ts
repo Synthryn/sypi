@@ -375,7 +375,6 @@ const PROFILE_FIELDS = {
     Type.Object(
       {
         readOnly: optBool("refuse writes (default on)"),
-        legacy3lo: optBool("use the legacy 3LO auth flow"),
       },
       { description: "Atlassian access (sypi-atlassian)" },
     ),

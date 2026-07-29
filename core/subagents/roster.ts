@@ -1,5 +1,5 @@
 /**
- * sypi-subagents/roster — default roster, presets, routing policy, alias
+ * sypi-core/subagents/roster — default roster, presets, routing policy, alias
  * resolution, reviewer rule, and the shared per-profile store.
  *
  * Two presets ship: `personal` (default; roster table, OpenRouter-last) and
@@ -9,16 +9,16 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Type } from "typebox";
+import { sypiHome } from "../paths.ts";
+import { readJsonState, updateJsonState } from "../state.ts";
 import {
   activeProfile,
-  sypiHome,
+  type ConfigCoercer,
+  type Profile,
   readExtConfig,
-  readJsonState,
   readProfile,
-  updateJsonState,
   writeProfile,
-} from "../../core/index.ts";
-import type { ConfigCoercer, Profile } from "../../core/index.ts";
+} from "../profile.ts";
 import {
   type AgentDef,
   type EffortLevel,
@@ -40,7 +40,6 @@ import {
   stepKey,
   walkFallback,
 } from "./auth.ts";
-import { WIDGET_FINISHED_TTL_MS } from "./widget.ts";
 
 /** Alias → concrete provider model. Terra/Sol/Luna = OpenAI GPT-5.6 tiers via
  *  the ChatGPT/Codex subscription; Fable 5 = Anthropic claude-fable-5 (API-only). */
@@ -449,7 +448,10 @@ export interface WidgetPrefs {
   holdFinished: boolean;
 }
 
-/** Defaults when the profile sets nothing (mirrors `WIDGET_FINISHED_TTL_MS`). */
+/** Default finished-row linger, tunable per profile via `subagents.widget.finishedTtlS`. */
+export const WIDGET_FINISHED_TTL_MS = 60_000;
+
+/** Defaults when the profile sets nothing. */
 export const DEFAULT_WIDGET_PREFS: WidgetPrefs = {
   finishedTtlMs: WIDGET_FINISHED_TTL_MS,
   holdFinished: false,

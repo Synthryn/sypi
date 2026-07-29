@@ -50,7 +50,7 @@ export { fmtPercent, fmtTokens, mcpServerOf } from "./usage.ts";
 /**
  * Session-entry customType owned by sypi-subagents (`usage.ts`
  * COMPLETION_ENTRY), re-declared and narrowed structurally since extensions
- * can't import each other. Keep byte-identical with sypi-subagents/usage.ts.
+ * can't import each other. Keep byte-identical with core/subagents/usage.ts.
  */
 const SUBAGENT_COMPLETION_ENTRY = "sypi.subagents.complete";
 

@@ -1,0 +1,113 @@
+/**
+ * The subagent side of the authority ceiling: a child's argv allowlist and the
+ * ceiling it is handed must be the same list, derived once. These assert the
+ * seam between `core/subagents/child` and the enforcement in the agent loop —
+ * the loop's own contract is covered beside it, in the package that owns it.
+ */
+import { afterEach, describe, expect, it } from "vitest";
+import {
+  AUTHORITY_CEILING_ENV,
+  authorityCeiling,
+  resetToolAuthority,
+  setSessionPosture,
+} from "../../core/authority.ts";
+import {
+  type AgentDef,
+  allowedToolsFor,
+  childArgs,
+  childEnv,
+  DEFAULT_CHILD_TOOLS,
+} from "../../core/subagents/index.ts";
+
+const SUBAGENT_ENV = "SYPI_SUBAGENT";
+
+/** The `--tools` value `childArgs` put on the child's command line. */
+function argvTools(agent: AgentDef, profile?: string): string[] {
+  const args = childArgs(agent, profile);
+  const at = args.indexOf("--tools");
+  return (args[at + 1] ?? "").split(",");
+}
+
+/** The ceiling `childEnv` published, parsed back off the wire. */
+function publishedCeiling(agent: AgentDef, profile?: string): Record<string, unknown> {
+  const env = childEnv({}, agent, "/reply", profile);
+  return JSON.parse(env[AUTHORITY_CEILING_ENV] ?? "") as Record<string, unknown>;
+}
+
+function def(over: Partial<AgentDef>): AgentDef {
+  return { name: "child", description: "", prompt: "p", ...over };
+}
+
+afterEach(() => {
+  delete process.env[AUTHORITY_CEILING_ENV];
+  delete process.env[SUBAGENT_ENV];
+  setSessionPosture("suggest");
+  resetToolAuthority();
+});
+
+describe("subagent authority ceiling", () => {
+  it("publishes the same allowlist the child's argv carries", () => {
+    resetToolAuthority();
+    const d = def({ tools: ["read", "grep", "bash"] });
+    expect(argvTools(d)).toEqual(["read", "grep", "bash"]);
+    expect(publishedCeiling(d)["tools"]).toEqual(argvTools(d));
+    expect(publishedCeiling(d)["tools"]).toEqual(allowedToolsFor(d));
+  });
+
+  it("publishes the read-only default when a def declares no tools", () => {
+    resetToolAuthority();
+    const ceiling = publishedCeiling(def({}));
+    expect(ceiling["tools"]).toEqual([...DEFAULT_CHILD_TOOLS]);
+    expect(argvTools(def({}))).toEqual([...DEFAULT_CHILD_TOOLS]);
+  });
+
+  it("strips the agent tool from both halves unless the def may delegate", () => {
+    resetToolAuthority();
+    const leaf = def({ tools: ["read", "agent"] });
+    expect(argvTools(leaf)).toEqual(["read"]);
+    expect(publishedCeiling(leaf)["tools"]).toEqual(["read"]);
+
+    const delegator = def({ tools: ["read", "agent"], delegate: true });
+    expect(argvTools(delegator)).toEqual(["read", "agent"]);
+    expect(publishedCeiling(delegator)["tools"]).toEqual(["read", "agent"]);
+  });
+
+  it("never passes the bypass down, whatever the parent holds", () => {
+    resetToolAuthority();
+    expect(authorityCeiling().bypassAllowed).toBe(true); // an unconstrained owner session
+    expect(publishedCeiling(def({ tools: ["read"] }))["bypassAllowed"]).toBe(false);
+  });
+
+  it("intersects with the parent's ceiling, so a child of a child only narrows", () => {
+    process.env[SUBAGENT_ENV] = "1";
+    process.env[AUTHORITY_CEILING_ENV] = JSON.stringify({
+      bypassAllowed: false,
+      posture: "suggest",
+      tools: ["read", "grep"],
+    });
+    resetToolAuthority();
+    // The def asks for more than this process was granted; only the overlap survives.
+    const ceiling = publishedCeiling(def({ tools: ["read", "bash", "write"] }));
+    expect(ceiling["tools"]).toEqual(["read"]);
+  });
+
+  it("hands a child the least when the parent's own grant is malformed", () => {
+    process.env[SUBAGENT_ENV] = "1";
+    process.env[AUTHORITY_CEILING_ENV] = "{not json";
+    resetToolAuthority();
+    expect(authorityCeiling().bypassAllowed).toBe(false);
+    expect(authorityCeiling().posture).toBe("suggest");
+    expect(publishedCeiling(def({ tools: ["bash"] }))["posture"]).toBe("suggest");
+  });
+
+  it("clamps the published posture to the parent's, never above it", () => {
+    process.env[SUBAGENT_ENV] = "1";
+    process.env[AUTHORITY_CEILING_ENV] = JSON.stringify({
+      bypassAllowed: false,
+      posture: "copilot",
+    });
+    resetToolAuthority();
+    setSessionPosture("autopilot");
+    expect(publishedCeiling(def({ tools: ["read"] }))["posture"]).toBe("copilot");
+  });
+});

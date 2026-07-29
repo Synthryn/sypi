@@ -9,8 +9,13 @@ import type { ThemeColor } from "@synthryn/sypi-coding-agent";
 import { keyValue, type KeyValueRow, span, type StyledText } from "../../core/index.ts";
 // Heavy tui component: type-only in the barrel; values deep-imported.
 import { progressList, type ProgressRowInput, spinnerFrame } from "../../core/tui/progress.ts";
-import type { AgentDef } from "./agentdefs.ts";
-import type { AgentRecord, AgentStatus } from "./manager.ts";
+import type {
+  AgentDef,
+  AgentRecord,
+  AgentSource,
+  AgentStatus,
+} from "../../core/subagents/index.ts";
+import { WIDGET_FINISHED_TTL_MS } from "../../core/subagents/index.ts";
 
 /** `progressList` is width-parametric, but widget rows are single-line
  *  surfaces the caller width-clamps; a wide nominal width keeps a value
@@ -19,10 +24,6 @@ const NOMINAL_WIDTH = 4_096;
 
 /** Paint one theme token onto text (real: `theme.fg`; test: a marker fn). */
 export type Fg = (color: ThemeColor, text: string) => string;
-
-/** Where a roster agent's def is loaded from — the "prompt source" of the
- *  settings view: a repo built-in role, a user-added def, or a project override. */
-export type AgentSource = "built-in" | "user" | "project";
 
 /** A def's settings pre-resolved against the live registries by the caller,
  *  so the renderers below stay pure. `renderAgentSettings` paints the board
@@ -133,8 +134,6 @@ const TOOL_GLYPH = "";
 
 /** Rows past this collapse into a `+N more` line so the widget stays short. */
 const MAX_ROWS = 5;
-/** Default finished-row linger, tunable per profile via `subagents.widget.finishedTtlS`. */
-export const WIDGET_FINISHED_TTL_MS = 60_000;
 
 /** Display tuning for finished rows: the linger TTL, and hold-until-cleared
  *  mode (stays visible until op:merge / op:prune instead of expiring). */

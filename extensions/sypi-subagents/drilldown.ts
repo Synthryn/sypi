@@ -7,21 +7,16 @@
  * below it. Enter opens a scrollable read-mode pane of a settled agent's full
  * output (`agentOutputText`); `x` aborts a running one; `m`/`p` merge or prune a
  * finished isolated agent from the board (the outcome shows as a transient
- * notice, the run then living on in the session history log). The tail is parsed from the child's own `--mode json` stdout — the
- * same stream usage.ts drains — so it costs no extra tokens: each `message_end`
- * assistant event carries `content: (TextContent | ThinkingContent | ToolCall)[]`
- * (pi-ai types.d.ts:276), and we surface its tool calls (`chevron name target`)
- * and text as readable lines. Everything external is Typebox-gated, never trusted
- * raw. Glyphs are Nerd Font (nf-fa), colours are maple tokens via `fg`, and every
+ * notice, the run then living on in the session history log). The activity
+ * tail itself is parsed in `core/subagents/stream`; this file only paints it.
+ * Glyphs are Nerd Font (nf-fa), colours are maple tokens via `fg`, and every
  * line is width-clamped (core `clampLines`) so the overlay can never overflow.
  *
- * Pure helpers (`extractTailLines`, `renderAgentDetail`, `agentOutputText`) test
- * without a terminal; the interactive `createDrilldown` wraps a pi-tui
- * `SelectList` for robust arrow/esc handling (plus a read-mode scroll) and a poll
- * tick that keeps the tail + elapsed live.
+ * Pure helpers (`renderAgentDetail`, `agentOutputText`) test without a
+ * terminal; the interactive `createDrilldown` wraps a pi-tui `SelectList` for
+ * robust arrow/esc handling (plus a read-mode scroll) and a poll tick that
+ * keeps the tail + elapsed live.
  */
-import { Type } from "typebox";
-import { Check } from "typebox/value";
 import type {
   Component,
   SelectItem,
@@ -32,13 +27,10 @@ import { SelectList } from "@synthryn/sypi-tui";
 import { clampLines, rule } from "../../core/index.ts";
 // Heavy tui component: type-only in the barrel; values deep-imported.
 import { clampScrollOffset, scrollRegion } from "../../core/tui/scroll.ts";
-import type { AgentRecord, MergeResult } from "./manager.ts";
+import type { AgentRecord, MergeResult } from "../../core/subagents/index.ts";
+import { collapse } from "../../core/subagents/index.ts";
 import { type Fg, formatElapsed, statusColor, statusGlyph, statusLabel } from "./widget.ts";
 
-/** nf-fa chevron-right (U+F054) — the tail's tool-action bullet. */
-export const TAIL_BULLET = "";
-/** Longest single tail/task line kept; the render clamp trims further. */
-const MAX_LINE = 100;
 /** Tail rows shown in the detail panel (newest last). */
 const DETAIL_TAIL_ROWS = 8;
 const DRILL_MAX_VISIBLE = 8;
@@ -62,95 +54,6 @@ const KEY_DOWN = "\u001b[B";
 const KEY_PGUP = "\u001b[5~";
 const KEY_PGDN = "\u001b[6~";
 const KEY_ENTER = "\r";
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-/** Flatten whitespace, trim, and cap so a tail line stays one readable row. */
-function collapse(text: string): string {
-  const flat = text.replace(/\s+/g, " ").trim();
-  return flat.length > MAX_LINE ? `${flat.slice(0, MAX_LINE - 1)}…` : flat;
-}
-
-/** First non-empty string argument that names what a tool acted on. */
-function toolTarget(args: unknown): string {
-  if (!isRecord(args)) return "";
-  for (const key of ["path", "file", "command", "pattern", "query", "url"]) {
-    const value = args[key];
-    if (typeof value === "string" && value.trim() !== "") return collapse(value);
-  }
-  return "";
-}
-
-/** A child `message_end` assistant envelope — content validated loosely so an
- *  unknown block type (thinking, images) is skipped, never rejecting the line. */
-const TailEnvelope = Type.Object({
-  type: Type.Literal("message_end"),
-  message: Type.Object({
-    role: Type.Literal("assistant"),
-    content: Type.Array(Type.Unknown()),
-  }),
-});
-
-/**
- * Parse one child JSON-mode stdout line into readable activity lines: a bullet +
- * name + target per tool call, and the assistant's text. `[]` for the session
- * header, non-assistant events, and malformed lines (external input → gated).
- */
-export function extractTailLines(line: string): string[] {
-  const trimmed = line.trim();
-  if (trimmed === "") return [];
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(trimmed);
-  } catch {
-    return [];
-  }
-  if (!Check(TailEnvelope, parsed)) return [];
-  const out: string[] = [];
-  for (const block of parsed.message.content) {
-    if (!isRecord(block)) continue;
-    const kind = block["type"];
-    if (kind === "toolCall") {
-      const name = block["name"];
-      if (typeof name !== "string" || name === "") continue;
-      const target = toolTarget(block["arguments"]);
-      out.push(target === "" ? `${TAIL_BULLET} ${name}` : `${TAIL_BULLET} ${name} ${target}`);
-    } else if (kind === "text") {
-      const text = block["text"];
-      if (typeof text !== "string") continue;
-      const oneLine = collapse(text);
-      if (oneLine !== "") out.push(oneLine);
-    }
-  }
-  return out;
-}
-
-/**
- * The full (uncollapsed) text of a `message_end` assistant event — the last
- * one seen on the stream. Undefined for non-assistant events, tool-call-only
- * messages, and malformed lines.
- */
-export function extractAssistantText(line: string): string | undefined {
-  const trimmed = line.trim();
-  if (trimmed === "") return undefined;
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(trimmed);
-  } catch {
-    return undefined;
-  }
-  if (!Check(TailEnvelope, parsed)) return undefined;
-  const parts: string[] = [];
-  for (const block of parsed.message.content) {
-    if (!isRecord(block) || block["type"] !== "text") continue;
-    const text = block["text"];
-    if (typeof text === "string" && text.trim() !== "") parts.push(text);
-  }
-  const joined = parts.join("\n").trim();
-  return joined === "" ? undefined : joined;
-}
 
 /**
  * The detail panel for one agent: a coloured status head (glyph · name ·

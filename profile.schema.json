@@ -630,10 +630,6 @@
         "readOnly": {
           "type": "boolean",
           "description": "refuse writes (default on)"
-        },
-        "legacy3lo": {
-          "type": "boolean",
-          "description": "use the legacy 3LO auth flow"
         }
       },
       "description": "Atlassian access (sypi-atlassian)"

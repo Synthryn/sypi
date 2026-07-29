@@ -8,8 +8,8 @@ through one `agent` tool (`op: spawn|list|status|wait|merge|prune|ask`).
 An agent is a markdown file with YAML frontmatter and a prompt body. Three
 scopes merge, **later winning on name collision** (`project > user > repo`):
 
-1. **bundled `<ext>/agents/<role>.md`** — the built-in roster inside the
-   extension's subtree. Edit here to change a built-in.
+1. **bundled `core/subagents/agents/<role>.md`** — the built-in roster,
+   bundled beside the module that loads it. Edit here to change a built-in.
 2. **`~/.pi/agent/agents/*.md`** — user overrides/additions (Pi's user agents
    dir).
 3. **`<cwd>/.pi/agents/*.md`** — project overrides (Pi's project agents dir,

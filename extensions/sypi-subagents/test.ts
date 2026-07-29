@@ -26,87 +26,110 @@ import {
   visibleWidth,
   writeProfile,
 } from "../../core/index.ts";
-import { createHarness, type Harness } from "../../test/harness.ts";
-import { type AgentCard, CARD_ENTRY, formatTokens, renderCard, validateCard } from "./cards.ts";
-import type { Fg } from "./widget.ts";
 import {
   type AgentDef,
-  BUILTIN_TOOL_NAMES,
-  EFFORT_LEVELS,
-  type EffortLevel,
-  lintAgentDef,
-  loadAgentDefsFromDirs,
-  parseAgentDef,
-  parseFallbackRef,
-  PRIOR_ROSTER_FILE_HASHES,
-  projectAgentsDir,
-  repoAgentsDir,
-  resolveTools,
-  rewriteToolsFrontmatter,
-  rosterDir,
-  type ToolsSpec,
-  userAgentsDir,
-  validateFallbackStep,
-} from "./agentdefs.ts";
-import {
+  type AgentHandle,
+  AgentManager,
+  type AgentRecord,
+  agentSource,
+  ALIAS_MODELS,
+  allowedToolsFor,
+  analyzeCollisions,
+  type AskResult,
   type AuthMap,
+  autoQuestionChannel,
+  buildChildPrompt,
+  BUILTIN_TOOL_NAMES,
+  catalogLine,
+  CHILD_MESSAGE,
+  CHILD_MESSAGE_REPLY,
+  childArgs,
+  type ChildControl,
+  childEnv,
+  childFailureReason,
+  type ChildUsage,
+  closeTicket,
+  collisionReport,
+  COMPLETION_ENTRY,
+  type CompletionEntry,
   createCooldownRegistry,
+  createQuestionChannel,
   createQuirkRegistry,
   credentialValid,
   decayEffort,
+  type EffortLevel,
+  EFFORT_LEVELS,
+  enforceReviewerRule,
+  extractAssistantText,
   gateOfferedModels,
   isExhaustionSignal,
-  providerAuthed,
-  stepAvailability,
-  walkFallback,
-} from "./auth.ts";
-import {
-  AgentManager,
-  type AgentHandle,
-  type AgentRecord,
+  launchChild,
+  lintAgentDef,
+  loadAgentDefsFromDirs,
+  loadAllDefs,
   type ManagerDeps,
+  markRosterFileEdited,
   type MergeResult,
-  renderPill,
-} from "./manager.ts";
-import {
-  CHILD_MESSAGE,
-  CHILD_MESSAGE_REPLY,
-  type ChildControl,
+  mergeWorktreeReal,
   NOTE_FILE_PREFIX,
+  noteExhaustion,
+  openrouterBackstop,
   PARENT_NOTE,
   parentNote,
+  parseAgentDef,
   parseChildControl,
+  parseFallbackRef,
   parseMessageReply,
   parseParentNote,
+  parseUsageLine,
   PERM_REPLY,
   PERM_REQUEST,
-} from "./channel.ts";
-import { extractAssistantText, TAIL_BULLET } from "./drilldown.ts";
-import {
-  type AskResult,
-  autoQuestionChannel,
-  createQuestionChannel,
-  type QuestionChannel,
-} from "./question.ts";
-import {
-  ALIAS_MODELS,
-  enforceReviewerRule,
-  openrouterBackstop,
+  personaBlock,
   pickReviewer,
+  PRIOR_ROSTER_FILE_HASHES,
+  projectAgentsDir,
+  providerAuthed,
+  pruneWorktreeReal,
+  type QuestionChannel,
   readPrefs,
   readWidgetPrefs,
+  renderCollisionReport,
+  renderPill,
+  repoAgentsDir,
   requiresCostConfirmation,
   resolveAlias,
   resolveRoleOverrides,
   resolveSpawnDef,
+  resolveTaskSource,
+  resolveTools,
+  rewriteToolsFrontmatter,
   ROLE_IDS,
   rosterAgentDefs,
+  rosterDir,
+  SEED_EDITED,
   seedPersonalPreset,
+  seedRoster,
   seedWorkPreset,
   setRoleOverride,
+  settledNoticeText,
+  stepAvailability,
   subagentsStatePath,
+  TAIL_BULLET,
+  ticketScope,
+  type ToolsSpec,
+  UsageAccountant,
+  USAGE_ENTRY,
+  type UsageHeartbeat,
+  type UsageReporter,
   updatePrefs,
-} from "./roster.ts";
+  userAgentsDir,
+  validateFallbackStep,
+  waitForSettle,
+  walkFallback,
+} from "../../core/subagents/index.ts";
+import { createHarness, type Harness } from "../../test/harness.ts";
+import { type AgentCard, CARD_ENTRY, formatTokens, renderCard, validateCard } from "./cards.ts";
+import type { Fg } from "./widget.ts";
 import {
   editRole,
   editRoster,
@@ -118,56 +141,20 @@ import {
   type ToolsPickScope,
 } from "./ui.ts";
 import { ORCHESTRATION_DIRECTIVE, registerUltracode, ULTRACODE_ENTRY } from "./ultracode.ts";
-import {
-  analyzeCollisions,
-  closeTicket,
-  collisionReport,
-  renderCollisionReport,
-  resolveTaskSource,
-  ticketScope,
-} from "./tasks.ts";
-import {
-  type ChildUsage,
-  COMPLETION_ENTRY,
-  type CompletionEntry,
-  parseUsageLine,
-  UsageAccountant,
-  USAGE_ENTRY,
-  type UsageHeartbeat,
-  type UsageReporter,
-} from "./usage.ts";
 import extension, {
   ACTIVE_ENTRY,
   type AgentAction,
-  agentSource,
-  allowedToolsFor,
   applyPersonaReal,
   buildAgentRows,
-  buildChildPrompt,
   buildToolsEditor,
-  catalogLine,
-  childArgs,
-  childEnv,
-  childFailureReason,
   createAgentPicker,
   createToolsToggle,
   DEFAULT_AGENT,
-  launchChild,
-  loadAllDefs,
-  markRosterFileEdited,
-  mergeWorktreeReal,
-  noteExhaustion,
-  personaBlock,
   PICKER_HINT,
-  pruneWorktreeReal,
   registerSubagents,
-  SEED_EDITED,
-  seedRoster,
-  settledNoticeText,
   type SubagentControlHooks,
   type SubagentWiring,
   toolsToggleChrome,
-  waitForSettle,
 } from "./index.ts";
 
 /** Flush the session_start seeding/diagnostics deferred a macrotask past first
@@ -1617,12 +1604,12 @@ describe("subagents override chain (rewired to rosterDir())", () => {
 });
 
 describe("subagents built-in agents dir", () => {
-  it("resolves the built-in roster inside the extension, never the user agents dir", () => {
+  it("resolves the built-in roster beside its own module, never the user agents dir", () => {
     createHarness(); // temp PI_CODING_AGENT_DIR so userAgentsDir/rosterDir are deterministic
-    // The 14 built-in roles ship bundled under the extension's own subtree, so
+    // The 14 built-in roles ship bundled beside the module that loads them, so
     // the source of truth travels with the package whether run from the repo or
     // installed. It must never resolve to Pi's user override dir.
-    expect(repoAgentsDir().endsWith(join("sypi-subagents", "agents"))).toBe(true);
+    expect(repoAgentsDir().endsWith(join("subagents", "agents"))).toBe(true);
     expect(existsSync(join(repoAgentsDir(), "reviewer.md"))).toBe(true);
     expect(repoAgentsDir()).not.toBe(userAgentsDir());
     expect(repoAgentsDir()).not.toBe(rosterDir());

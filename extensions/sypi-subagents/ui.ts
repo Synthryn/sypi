@@ -28,24 +28,25 @@ import { activeProfile, DEFAULT_PROFILE, pickValue } from "../../core/index.ts";
 // Heavy tui component: type-only in the barrel; the value is deep-imported.
 import { runForm } from "../../core/tui/form.ts";
 import {
+  type AuthMap,
   EFFORT_LEVELS,
   type FallbackStep,
+  gateOfferedModels,
+  isRoleId,
   parseAgentDef,
+  providerAuthed,
+  readAuthMap,
+  readPrefs,
   resolveTools,
   rewriteToolsFrontmatter,
-  rosterDir,
-  type ToolsSpec,
-} from "./agentdefs.ts";
-import { type AuthMap, gateOfferedModels, providerAuthed, readAuthMap } from "./auth.ts";
-import {
-  isRoleId,
-  readPrefs,
   ROLE_IDS,
   type RoleConfig,
   type RoleId,
+  rosterDir,
   setRoleOverride,
+  type ToolsSpec,
   updatePrefs,
-} from "./roster.ts";
+} from "../../core/subagents/index.ts";
 
 /** Map plain option strings to centered-picker items (value === label). */
 function asItems(values: readonly string[]): SelectItem[] {

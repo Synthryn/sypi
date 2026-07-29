@@ -27,6 +27,13 @@ ops go over MCP rather than the classic REST API (a classic REST token is
 invalid for this flow). The `cloudId` comes from the MCP server's own
 resource-listing call, so custom domains work without extra config.
 
+Dynamic registration is the only login there is: SyPi never asks you for a
+client id or a client secret. An earlier build accepted a self-registered app
+from `~/.pi/agent/sypi/atlassian/config.json`; that path is gone, and
+`/atlassian` now deletes anything it left behind — the config file, the client
+secret it had migrated into the OS keyring, and the tokens it minted. If it
+removes those tokens, log in again.
+
 Tokens and client identity live in
 `~/.pi/agent/sypi/atlassian/tokens.json` (mode `0600`), refreshed
 rotation-safely (one refresh + retry on a mid-session 401), never logged.

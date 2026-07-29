@@ -1,5 +1,5 @@
 /**
- * sypi-subagents/auth — provider auth detection + gated offering + the
+ * sypi-core/subagents/auth — provider auth detection + gated offering + the
  * fallback walk.
  *
  * Reads Pi's native credential store (`auth.json`). Models are only offered
@@ -8,49 +8,18 @@
  * engine unavailable" (a known GPT-5.6 Luna / ChatGPT-OAuth quirk) is a
  * distinct state from "not-authed", skipped by the walk with its own reason.
  */
-import { readFileSync } from "node:fs";
-import { authPath } from "../../core/index.ts";
+import { type AuthMap, credentialValid, readAuthMap } from "../llm-child.ts";
 import type { EffortLevel, FallbackStep } from "./agentdefs.ts";
+
+// The credential store is read the same way wherever it is read from, so the
+// reader lives in one module and both callers share it.
+export { type AuthMap, credentialValid, readAuthMap };
 
 /** Availability states. `engine-unavailable` ≠ `not-authed` (see header);
  * `cooling-down` = authed but runtime-exhausted (quota/429). */
 export type AuthState = "authed" | "not-authed" | "engine-unavailable" | "cooling-down";
 
 export type RoutingPolicy = "openrouter-last" | "openrouter-direct";
-
-/** Raw auth.json contents keyed by provider ({} when missing/corrupt). */
-export type AuthMap = Record<string, unknown>;
-
-/** Read Pi's auth.json (never throws; {} on missing/corrupt). */
-export function readAuthMap(path: string = authPath()): AuthMap {
-  try {
-    const parsed: unknown = JSON.parse(readFileSync(path, "utf8"));
-    if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
-      return parsed as AuthMap;
-    }
-  } catch {
-    // missing or corrupt auth store — treat as no credentials
-  }
-  return {};
-}
-
-/** Is one stored credential currently usable? */
-export function credentialValid(value: unknown, now: number): boolean {
-  if (typeof value !== "object" || value === null) return false;
-  const record = value as Record<string, unknown>;
-  if (record["type"] === "api_key") {
-    return typeof record["key"] === "string" && record["key"] !== "";
-  }
-  if (record["type"] === "oauth") {
-    if (typeof record["access"] !== "string" || record["access"] === "") return false;
-    const expires = record["expires"];
-    if (typeof expires === "number" && expires > now) return true;
-    // Expired access token still counts when a refresh token exists — Pi's
-    // AuthStorage refreshes on use.
-    return typeof record["refresh"] === "string" && record["refresh"] !== "";
-  }
-  return false;
-}
 
 /**
  * auth.json keys that can satisfy a provider. `openai` (API-key provider) is

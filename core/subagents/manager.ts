@@ -1,5 +1,5 @@
 /**
- * sypi-subagents/manager — the agent registry + lifecycle.
+ * sypi-core/subagents/manager — the agent registry + lifecycle.
  *
  * Tracks background subagents, each isolated in its own git worktree so parallel
  * edits never collide, and renders the footer pill (` N` running, `` when one
@@ -19,8 +19,8 @@ import {
   permReply,
   type PermQuery,
 } from "./channel.ts";
-import { TAIL_BULLET } from "./drilldown.ts";
 import { type HandoffV1, parseHandoff } from "./handoff.ts";
+import { TAIL_BULLET } from "./stream.ts";
 
 export type AgentStatus = "running" | "needs-approval" | "done" | "failed";
 

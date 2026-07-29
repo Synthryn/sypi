@@ -10,7 +10,7 @@
 import { Type } from "typebox";
 import { Check } from "typebox/value";
 import { card as cardBox, span, type StyledText, visibleWidth } from "../../core/index.ts";
-import type { AgentStatus } from "./manager.ts";
+import type { AgentStatus } from "../../core/subagents/index.ts";
 import { type Fg, formatElapsed, statusColor, statusGlyph } from "./widget.ts";
 
 /** Session-entry type carrying one lifecycle card (display-only). */

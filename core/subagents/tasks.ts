@@ -1,5 +1,5 @@
 /**
- * sypi-subagents/tasks — batch orchestration helpers over the task board
+ * sypi-core/subagents/tasks — batch orchestration helpers over the task board
  * (collision preview, ticket↔worktree binding + auto-close).
  *
  * This extension may NOT import sypi-tasks. The on-disk task board is a
@@ -12,7 +12,7 @@
  */
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { projectDir } from "../../core/index.ts";
+import { projectDir } from "../paths.ts";
 
 /** Any task-shaped filename: `<prefix>-<n>.md`, prefix-agnostic (T-/MEM-/J-…). */
 const TASK_FILE = /^[A-Za-z][A-Za-z0-9]*-\d+\.md$/;

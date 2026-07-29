@@ -199,10 +199,9 @@ credentials. Keys/passwords stay in the keyring.
 
 ### atlassian
 
-| Key         | Type    | Default | What it does                                            |
-| ----------- | ------- | ------- | ------------------------------------------------------- |
-| `readOnly`  | boolean | `true`  | Restrict to read-only Jira/Confluence scopes.           |
-| `legacy3lo` | boolean | `false` | Deprecated escape hatch onto the classic REST/3LO path. |
+| Key        | Type    | Default | What it does                                  |
+| ---------- | ------- | ------- | --------------------------------------------- |
+| `readOnly` | boolean | `true`  | Restrict to read-only Jira/Confluence scopes. |
 
 ### mysql
 

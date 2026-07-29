@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { HANDOFF_INSTRUCTION, type HandoffV1, parseHandoff, renderHandoff } from "./handoff.ts";
+import {
+  HANDOFF_INSTRUCTION,
+  type HandoffV1,
+  parseHandoff,
+  renderHandoff,
+} from "../../core/subagents/handoff.ts";
 
 const VALID: HandoffV1 = {
   version: 1,

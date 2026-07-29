@@ -17,7 +17,7 @@ inside it — there is no `~/.sypi/`.
     effort.json                   # per-profile thinking-level defaults
     subagents.json                # per-agent model/effort overrides (roster edits)
     memory/                       # sqlite-vec store, per-project namespace + global bucket
-    atlassian/                    # tokens.json, config.json
+    atlassian/                    # tokens.json
     openrouter.json               # per-model provider pins
     skills/                       # user-root SKILL.md files
     scratch/<session>/            # per-session throwaway dir

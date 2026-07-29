@@ -892,7 +892,7 @@ export function readActiveAgent(entries: readonly unknown[]): string | undefined
  *  stopped beating, so its agents are no longer live. */
 export const SUBAGENT_STALE_MS = 30_000;
 /** Seconds the heartbeat's `tokensLast10s` counts over, mirroring the
- *  producer's contract (sypi-subagents/usage.ts). */
+ *  producer's contract (core/subagents/usage.ts). */
 const SUBAGENT_TPS_WINDOW_SECONDS = 10;
 
 /** An absent/non-numeric `at` is unknown, not stale — never dropped. */

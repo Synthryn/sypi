@@ -64,8 +64,7 @@ hosted MCP server, with zero-config OAuth login.
 `create_issue`, `update_issue`, `transition`, `comment`,
 `confluence_search`, `get_page`, `create_page`, `update_page`); commands
 `/atlassian`, `/atlassian --write` (step-up to write scopes), `/atlassian
-logout`; profile `atlassian: { readOnly: true }`; escape-hatch config
-`legacy3lo: true`. Read-only by default.
+logout`; profile `atlassian: { readOnly: true }`. Read-only by default.
 **Why:** Puts Jira/Confluence in the agent's reach without an MCP
 subprocess or SDK, minting audience-bound tokens the hosted endpoint
 accepts.

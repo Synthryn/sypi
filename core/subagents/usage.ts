@@ -1,5 +1,5 @@
 /**
- * sypi-subagents/usage — child token-usage accounting → parent session.
+ * sypi-core/subagents/usage — child token-usage accounting → parent session.
  *
  * Subagent children run under `pi --mode json`, so their stdout is a stream of
  * session events (one JSON object per line). Each assistant `message_end`

@@ -8,7 +8,7 @@
  * thinking level to `xhigh`, restored when toggled off.
  */
 import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
-import type { EffortLevel } from "./agentdefs.ts";
+import type { EffortLevel } from "../../core/subagents/index.ts";
 
 /** Session-entry type the statusline reads to render the indicator. */
 export const ULTRACODE_ENTRY = "sypi.ultracode";

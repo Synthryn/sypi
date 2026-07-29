@@ -1,5 +1,5 @@
 /**
- * sypi-subagents/question — the CHILD side of ambiguity escalation
+ * sypi-core/subagents/question — the CHILD side of ambiguity escalation
  * (ask-never-assume): a subagent routes a clarifying question up to its
  * parent instead of guessing. Up (child→parent) is a question line on the
  * child's stdout; down (parent→child) is the answer dropped as a

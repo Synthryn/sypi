@@ -1,5 +1,5 @@
 /**
- * sypi-subagents/channel — the parent side of the child↔parent line protocol.
+ * sypi-core/subagents/channel — the parent side of the child↔parent line protocol.
  *
  * A subagent child runs headless (`--mode json -p`); its stdout is already a
  * stream of JSON-event lines that `usage.ts` and `drilldown.ts` scan. This

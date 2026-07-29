@@ -46,6 +46,7 @@ const ALLOWED_CLIMB = new Set([
   "../../core/review.ts",
   "../../core/sandbox/index.ts",
   "../../core/secrets.ts",
+  "../../core/subagents/index.ts",
   "../../core/taskstore.ts",
   "../../core/tui/collapsible.ts",
   "../../core/tui/diff.ts",

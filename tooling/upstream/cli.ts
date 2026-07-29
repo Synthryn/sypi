@@ -13,6 +13,7 @@
  *   tsx tooling/upstream/cli.ts mark-reviewed --version 0.82.2
  *   tsx tooling/upstream/cli.ts staleness
  */
+import { modelDataAge } from "../../scripts/model-data.ts";
 import { parseChangelog, versionsSince } from "./changelog.ts";
 import { loadChangelog } from "./fetch.ts";
 import { outOfScopeRollupLine, triageVersion, unrecordedCandidates } from "./review.ts";
@@ -167,13 +168,29 @@ async function cmdMarkReviewed(map: Map<string, string>): Promise<void> {
 }
 
 async function cmdStaleness(): Promise<void> {
-  const decision = decideStaleness(readUpstreamState(), Date.now());
-  if (!decision.overdue) {
-    console.log("upstream review up to date");
-    return;
+  const now = Date.now();
+  const decision = decideStaleness(readUpstreamState(), now);
+  console.log(
+    decision.overdue
+      ? (decision.banner ?? "upstream review overdue")
+      : "upstream review up to date",
+  );
+
+  // The model-data refresh rides this job rather than carrying its own scheduler.
+  // Age comes from the committed manifest's own stamp, so the probe stays offline
+  // and the calendar never reaches the exit status, which belongs to the review.
+  const age = modelDataAge(now);
+  if (age === undefined) {
+    console.log("model data age unreadable - run `npm run model-data -- --refresh`");
+  } else if (age.level === "fresh") {
+    console.log(`model data ${age.ageDays}d old - no refresh due`);
+  } else {
+    console.log(
+      `model data ${age.ageDays}d old - raise a refresh with \`npm run model-data -- --refresh\``,
+    );
   }
-  console.log(decision.banner ?? "upstream review overdue");
-  process.exitCode = 1;
+
+  if (decision.overdue) process.exitCode = 1;
 }
 
 async function main(): Promise<void> {

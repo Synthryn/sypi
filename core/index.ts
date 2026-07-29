@@ -46,4 +46,5 @@ export type * from "./provider-auth.ts";
 export type * from "./review.ts";
 export type * from "./sandbox/index.ts";
 export type * from "./secrets.ts";
+export type * from "./subagents/index.ts";
 export type * from "./taskstore.ts";
