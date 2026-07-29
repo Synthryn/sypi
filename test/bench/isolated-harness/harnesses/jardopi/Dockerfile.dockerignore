@@ -1,8 +1,0 @@
-# Context filter for the jardopi harness build (BuildKit reads the ignore
-# file sitting beside the Dockerfile; run-all.sh exports DOCKER_BUILDKIT=1).
-# The build context is the REPO ROOT, but this row reconstructs the pre-fork
-# tree from git history, so the context admits only the repository's history
-# plus this harness dir - never the working tree, local state, or notes.
-*
-!.git
-!test/bench/isolated-harness/harnesses/jardopi

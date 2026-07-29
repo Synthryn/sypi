@@ -1,4 +1,0 @@
-# omp config.yml - preconfigure the default model so the first-run picker/wizard
-# is skipped (per omp docs: modelRoles.default sets it without the picker).
-modelRoles:
-  default: openrouter/deepseek/deepseek-v4-flash

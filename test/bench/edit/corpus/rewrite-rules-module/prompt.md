@@ -1,1 +1,0 @@
-Rewrite `src/rules.ts` so it declares an exported `Rules` interface with `maxDepth`, `allowEmpty`, `separator` and a new `trim` field, and exports a `rules` constant typed as `Rules` with maxDepth 8, allowEmpty true, a tab separator and trim true.

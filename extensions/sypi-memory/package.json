@@ -5,7 +5,7 @@
   "keywords": [
     "pi-package"
   ],
-  "license": "GPL-3.0-only",
+  "license": "MIT",
   "type": "module",
   "dependencies": {
     "fastembed": "^2.1.0",

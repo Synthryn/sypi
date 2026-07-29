@@ -25,7 +25,10 @@ under its own license rather than reimplemented.
 
 ## License
 
-Two licenses, not blurred together: the vendored core keeps the permissive
-license it arrived under, credited in [`LICENSE`](https://github.com/jardo5/sypi/blob/master/LICENSE);
-everything built on top of it in this repo is GNU General Public License
-v3, and derivatives of that part stay open under GPLv3.
+MIT throughout — the vendored core keeps the permissive license it arrived
+under, and everything built on top of it in this repo is MIT as well.
+
+That is one license but two grants, under different copyright holders, and
+[`LICENSE`](https://github.com/jardo5/sypi/blob/master/LICENSE) carries both
+notices separately. Reuse anything here on the usual MIT terms; keep both
+notices with it.

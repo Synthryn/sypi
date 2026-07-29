@@ -1,1 +1,0 @@
-The tree in `docs/layout.md` is missing the `src/tui/` directory, which sits between `core/` and `extensions/` and contains `frame.ts`. Add it to the diagram, matching the existing indentation and box-drawing characters exactly.

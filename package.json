@@ -5,7 +5,7 @@
   "keywords": [
     "pi-package"
   ],
-  "license": "GPL-3.0-only",
+  "license": "MIT",
   "workspaces": [
     "packages/*",
     "packages/storage/*",
@@ -31,9 +31,6 @@
     "test": "vitest run",
     "test:packages": "npm --prefix packages/tui run test && npm --prefix packages/agent run test && npm --prefix packages/ai run test && npm --prefix packages/coding-agent run test",
     "test:packages:live": "npm --prefix packages/ai run test -- --mode live",
-    "bench": "vitest run --config vitest.bench.config.ts",
-    "bench:edit": "vitest run --config vitest.bench.config.ts test/bench/edit/edit.bench.ts",
-    "bench:isolated": "bash test/bench/isolated-harness/run-all.sh",
     "dev:install": "tsx scripts/dev-install.ts",
     "gen:schema": "tsx scripts/gen-profile-schema.ts",
     "gen:themes": "tsx scripts/gen-themes.ts",

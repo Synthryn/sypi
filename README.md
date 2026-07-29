@@ -72,4 +72,6 @@ writes zero state into the repo. Full rules in
 
 ## License
 
-Licensed under the GNU General Public License v3 — see [`LICENSE`](./LICENSE).
+Licensed under MIT — see [`LICENSE`](./LICENSE). The inherited core under
+`packages/` is MIT as well, under a different copyright holder; `LICENSE`
+carries both notices separately and both travel with any copy.

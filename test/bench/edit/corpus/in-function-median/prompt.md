@@ -1,1 +1,0 @@
-`median` in `src/stats.ts` returns the mean, not the median. Fix its body so it sorts the values and returns the middle one, averaging the two middle values for an even count. Leave `mean` and `spread` alone.

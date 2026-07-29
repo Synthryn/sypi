@@ -46,16 +46,20 @@ and that's deliberate too: once the extensions needed things the
 upstream host didn't expose cleanly, staying a pure extension layer on
 somebody else's release cadence stopped making sense.
 
-## why the core stays MIT and the rest is GPLv3
+## why it's all MIT, and why that's still two licenses
 
-Two licenses, on purpose, and they don't blur together. The vendored
-core keeps the permissive license it arrived under — that's a condition
-of using it at all, not a preference, and it's credited in `LICENSE` and
-the third-party notice file for exactly that reason. Everything I've
-actually written — the extensions, the shared core modules built for
-them — is copyleft. If that code gets reused, the reuse has to stay open
-too, same spirit as "don't quietly depend on closed work," applied in
-the other direction.
+The vendored core keeps the permissive license it arrived under — that's
+a condition of using it at all, not a preference, and it's credited in
+`LICENSE` and the third-party notice file for exactly that reason.
+Everything I've actually written — the extensions, the shared core
+modules built for them — is MIT too. Take it, fork it, sell it, close
+your fork; the only thing asked is that the notices come along.
+
+Same license, still two grants, and that part does not blur together.
+The upstream notice belongs to a different copyright holder than mine.
+Matching license text is not a shared notice, so neither one covers the
+other and they never get folded into a single block — `LICENSE` carries
+both, in full, and a copy of this software carries both.
 
 ## why the rules are this strict (the design laws in AGENTS.md)
 

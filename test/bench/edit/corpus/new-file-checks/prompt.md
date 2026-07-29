@@ -1,1 +1,0 @@
-Add a new module `pipeline/checks.py`, headed by the docstring "Guards that fail loudly before bad rows reach a writer.", with one function `require_columns(rows, columns)` that raises `ValueError` naming the first missing column and does nothing when every column is present. Do not change any other file.

@@ -1,6 +1,0 @@
-# Goose -> deepseek via the capture proxy. Uses Goose's generic `openai` provider
-# (honors OPENAI_BASE_URL) pointed at the local proxy, so token/cost come from the
-# proxy uniformly. Provider/model/base are also set via env in the descriptor.
-GOOSE_PROVIDER: openai
-GOOSE_MODEL: deepseek/deepseek-v4-flash
-OPENAI_BASE_URL: http://127.0.0.1:8080/api/v1
