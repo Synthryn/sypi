@@ -29,7 +29,7 @@ import type {
 import { getSelectListTheme } from "@synthryn/sypi-coding-agent";
 import type { Component, SelectItem, SelectListTheme } from "@synthryn/sypi-tui";
 import { SelectList } from "@synthryn/sypi-tui";
-import { clampLines, isStaleContextError, mountBoard } from "../../core/index.ts";
+import { clampLines, hostCommand, isStaleContextError, mountBoard } from "../../core/index.ts";
 
 /** A one-line summary of a past session — enough to browse and resume it. */
 export interface SessionSummary {
@@ -173,7 +173,7 @@ function defaultResolveSessionsDir(ctx: ExtensionContext): string | undefined {
  */
 async function defaultResume(ctx: ExtensionCommandContext, path: string): Promise<boolean> {
   if (typeof ctx.switchSession !== "function") {
-    ctx.ui.notify(`history: resume manually with  pi --resume ${path}`, "info");
+    ctx.ui.notify(`history: resume manually with  ${hostCommand()} --resume ${path}`, "info");
     return false;
   }
   // switchSession replaces the session and invalidates this ctx, so this await

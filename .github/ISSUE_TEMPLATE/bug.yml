@@ -99,6 +99,6 @@ body:
     id: version
     attributes:
       label: Pi / sypi version
-      description: Output of `pi --version` and the sypi ref you're on.
+      description: Output of `sypi --version` and the sypi ref you're on.
     validations:
       required: false

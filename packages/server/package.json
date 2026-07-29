@@ -1,7 +1,7 @@
 {
 	"name": "@synthryn/sypi-server",
 	"version": "0.1.0",
-	"description": "experimental server package for pi",
+	"description": "experimental server package for sypi",
 	"type": "module",
 	"main": "./dist/index.js",
 	"types": "./dist/index.d.ts",
@@ -12,7 +12,7 @@
 		}
 	},
 	"bin": {
-		"server": "./dist/cli.js"
+		"sypi-server": "./dist/cli.js"
 	},
 	"files": [
 		"dist",
@@ -25,7 +25,7 @@
 		"prepublishOnly": "npm run clean && npm run build"
 	},
 	"keywords": [
-		"pi",
+		"sypi",
 		"server"
 	],
 	"author": "Earendil Works",

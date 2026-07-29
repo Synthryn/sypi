@@ -174,12 +174,13 @@ must carry an expiry, or the naming test fails. When the rename lands, delete
 the entry: the gate then reports every remaining site, which makes the expired
 permit the migration checklist rather than a promise nobody tracked.
 
-One kind of surface refuses a blanket permit outright: the shipped system
-prompt. Both expiring entries are permitted because prose using them describes
-live code accurately, and prompt text is not describing code - it is telling
-the model what this product is. So `**` does not reach the files the scan
-lists as inherited-but-shipped, and a carve-out that genuinely belongs on a
-prompt surface has to name that surface.
+Two kinds of surface refuse a blanket permit outright: the shipped system
+prompt and a package manifest's identity fields. Both expiring entries are
+permitted because prose using them describes live code accurately, and neither
+of these describes code - prompt text tells the model what this product is, and
+a `bin` key is the command a user types. So `**` does not reach the files the
+scan lists as inherited-but-shipped, and a carve-out that genuinely belongs on
+one of those surfaces has to name that surface.
 
 **The limit, which the gate cannot enforce.** These names may appear as _what
 the code calls things_. They may not be used to describe the runtime as design
@@ -209,10 +210,14 @@ benchmark and withheld in the extension it benchmarks. That is intended.
 
 **Inherited source - as source, not as a surface.** The vendored tree is
 exempt because we do not hold a third party's code to our style. A file in it
-that composes text we ship is a different thing: the system prompt goes out on
-every request and is as user-facing as a surface gets, whoever wrote the file
-that builds it. The scan lists those files one by one and scans them like our
-own; everything else under `packages/` stays exempt.
+that composes or declares something we ship is a different thing: the system
+prompt goes out on every request, and a package manifest names the package a
+user installs and the command they type - both as user-facing as a surface
+gets, whoever wrote the file. The scan lists those files and scans them like
+our own, reading a manifest's identity fields (`name`, `bin`, `scripts`,
+`description`, `keywords`) and not its attribution fields, which credit the
+inherited work rather than claim it. Everything else under `packages/` stays
+exempt.
 
 ## Adding an entry
 

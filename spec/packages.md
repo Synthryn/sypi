@@ -24,14 +24,19 @@ the product version and is the number the spec set is checked against.
 
 ## 2. Published set
 
-| Package                              | Entry points                                                     | Binary   |
-| ------------------------------------ | ---------------------------------------------------------------- | -------- |
-| `@synthryn/sypi-agent-core`          | `.`, `./node`, `./package.json`                                  | -        |
-| `@synthryn/sypi-ai`                  | `.`, `./compat`, `./providers/*`, `./api/*`, `./oauth`, and more | `pi-ai`  |
-| `@synthryn/sypi-coding-agent`        | `.`, `./rpc-entry`                                               | `pi`     |
-| `@synthryn/sypi-server`              | `.`                                                              | `server` |
-| `@synthryn/sypi-storage-sqlite-node` | `.`                                                              | -        |
-| `@synthryn/sypi-tui`                 | package root                                                     | -        |
+| Package                              | Entry points                                                     | Binary        |
+| ------------------------------------ | ---------------------------------------------------------------- | ------------- |
+| `@synthryn/sypi-agent-core`          | `.`, `./node`, `./package.json`                                  | -             |
+| `@synthryn/sypi-ai`                  | `.`, `./compat`, `./providers/*`, `./api/*`, `./oauth`, and more | `sypi-ai`     |
+| `@synthryn/sypi-coding-agent`        | `.`, `./rpc-entry`                                               | `sypi`        |
+| `@synthryn/sypi-server`              | `.`                                                              | `sypi-server` |
+| `@synthryn/sypi-storage-sqlite-node` | `.`                                                              | -             |
+| `@synthryn/sypi-tui`                 | package root                                                     | -             |
+
+Every binary carries this project's name. None is the name of the tree it
+was forked from, and none is a bare word like `server` that any other
+project could claim, so installing this set alongside that tree's own
+binaries collides with nothing.
 
 The subpath export map is the contract. A consumer imports a declared
 subpath; anything reachable only by a deep path into the package's internal

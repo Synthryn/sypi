@@ -738,7 +738,7 @@ eyeballed.
 edit bash`) as compact role-themed bordered cards with a `ctrl+o` expand.
 **Settings/modes:** None (always-on); overrides built-ins by re-registering
 them (adds zero tools), skips `edit` (owned by sypi-hashline). Remove
-the ext or `pi --no-builtin-tools` to restore native rendering.
+the ext or `sypi --no-builtin-tools` to restore native rendering.
 **Why:** A collapsed tool call never exceeds three lines, so large
 payloads don't flood or crash the transcript, while the model's tool
 surface is unchanged.

@@ -20,7 +20,7 @@ Frontmatter fields:
 - `name` (required)
 - `description` (required — a when-to-use one-liner)
 - `tools` (comma-separated or YAML list; **enforced** on the child via
-  `pi --tools`; omit to inherit Pi's full toolset)
+  `sypi --tools`; omit to inherit the full toolset)
 - `spawns` (agents this one may delegate to; omit = no delegation)
 - `model` (`provider/model`, alias-aware)
 - `effort` (`off`..`max`)

@@ -10,9 +10,9 @@
       "editorial": []
     },
     "packages.md": {
-      "revision": 1,
-      "hash": "sha256:9ab5bb5cdac52986c201c9d3dd870a00e4bead1a3106106fe93577e545687299",
-      "compat": "compatible",
+      "revision": 2,
+      "hash": "sha256:2cb4671984dfc7fe21e302bd5d8915785aedf44897c60c46c0b9cead40a0af72",
+      "compat": "breaking",
       "status": "provisional",
       "editorial": []
     },

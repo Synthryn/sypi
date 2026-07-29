@@ -9,6 +9,7 @@ import {
   deadPermits,
   inScope,
   loadRegistry,
+  manifestIdentity,
   parseRegistry,
   RegistryError,
   scanText,
@@ -140,6 +141,11 @@ describe("naming scope", () => {
     expect(inScope("packages/coding-agent/src/core/system-prompt.ts")).toBe(true);
   });
 
+  it("covers a published manifest even inside the inherited tree", () => {
+    expect(inScope("packages/coding-agent/package.json")).toBe(true);
+    expect(inScope("packages/storage/sqlite-node/package.json")).toBe(true);
+  });
+
   it("skips the inherited tree, tests, benchmarks, and the rosters themselves", () => {
     for (const file of [
       "packages/coding-agent/src/index.ts",
@@ -166,6 +172,63 @@ describe("naming scope", () => {
     // what the API object is called at every call site.
     const source = scanText(registry, "packages/coding-agent/src/core/skills.ts", shipped);
     expect(source.findings).toEqual([]);
+  });
+
+  it("refuses a blanket permit on a shipped binary name, against the live rosters", () => {
+    // The `bin` key the coding-agent manifest declared before it was renamed:
+    // literally the command a user types. The identifier carve-out spans every
+    // surface, so this finding exists only because a blanket permit does not
+    // reach a manifest.
+    const registry = loadRegistry(ROOT);
+    const shipped = `{\n\t"bin": {\n\t\t"pi": "dist/cli.js"\n\t}\n}\n`;
+    const found = scanText(
+      registry,
+      "packages/coding-agent/package.json",
+      manifestIdentity(shipped),
+    );
+    expect(found.findings.map((f) => f.entry)).toContain("fork-source");
+    expect(found.findings.map((f) => f.line)).toEqual([3]);
+  });
+
+  it("reads a manifest's identity fields and leaves its attribution alone", () => {
+    const manifest = [
+      `{`,
+      `\t"name": "@synthryn/sypi-coding-agent",`,
+      `\t"bin": {`,
+      `\t\t"sypi": "dist/cli.js"`,
+      `\t},`,
+      `\t"scripts": {`,
+      `\t\t"build": "bun build --compile --outfile dist/sypi"`,
+      `\t},`,
+      `\t"author": "Some Upstream Author",`,
+      `\t"repository": "git+https://github.com/nowhere-tool/nowhere-tool.git"`,
+      `}`,
+    ].join("\n");
+    const identity = manifestIdentity(manifest);
+    expect(identity.split("\n")).toHaveLength(manifest.split("\n").length);
+    expect(identity).toContain("dist/sypi");
+    expect(identity).not.toContain("Some Upstream Author");
+    expect(scanText(FIXTURE, "packages/x/package.json", identity).findings).toEqual([]);
+  });
+
+  it("returns a manifest whole when it has no top-level fields to project", () => {
+    // Minified or not an object: over-reporting is the safe direction here.
+    expect(manifestIdentity(`{"bin":{"nowhere-tool":"x"}}`)).toBe(`{"bin":{"nowhere-tool":"x"}}`);
+    expect(manifestIdentity("[]")).toBe("[]");
+  });
+
+  it("counts braces outside string literals only", () => {
+    // A build command containing a brace must not shift the field boundary and
+    // leak the next field into the projection.
+    const manifest = [
+      `{`,
+      `\t"scripts": {`,
+      `\t\t"build": "sh -c '{ echo hi; }'"`,
+      `\t},`,
+      `\t"author": "nowhere-tool"`,
+      `}`,
+    ].join("\n");
+    expect(manifestIdentity(manifest)).not.toContain("nowhere-tool");
   });
 
   it("globs segments and separators the way the registry assumes", () => {

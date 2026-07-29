@@ -163,12 +163,14 @@ describe("the two range implementations", () => {
 });
 
 describe("an optional extension installed by path", () => {
-  it("loads from where it lives, with no entry in the product manifest", async () => {
-    const entry = index.extensions.find((candidate) => candidate.name === "swagger");
-    expect(entry).toBeDefined();
-    const dir = join(ROOT, entry?.source.path ?? "");
-    const result = await discoverAndLoadExtensions([dir], ROOT, tempDir());
-    expect(result.errors).toEqual([]);
-    expect(result.extensions).toHaveLength(1);
-  });
+  it.each(index.extensions.map((entry) => entry.name))(
+    "loads %s from where it lives, with no entry in the product manifest",
+    async (name) => {
+      const entry = index.extensions.find((candidate) => candidate.name === name);
+      const dir = join(ROOT, entry?.source.path ?? "");
+      const result = await discoverAndLoadExtensions([dir], ROOT, tempDir());
+      expect(result.errors).toEqual([]);
+      expect(result.extensions).toHaveLength(1);
+    },
+  );
 });

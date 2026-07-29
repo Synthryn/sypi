@@ -22,21 +22,87 @@ const REGISTRY = "tooling/naming/registry.json";
  */
 const INHERITED = "packages/";
 
+/** A package manifest anywhere under the inherited tree. */
+const MANIFEST = /^packages\/(?:[^/]+\/)*package\.json$/u;
+
 /**
- * Files inside the inherited tree whose output we ship: the system prompt is
+ * Top-level manifest fields that ship this project's identity: `name` is what
+ * a user installs, `bin` is the command they type, `scripts` is what the build
+ * emits under those names, and `description`/`keywords` are the prose the
+ * registry shows beside them.
+ *
+ * Attribution fields are deliberately absent. `author` and `repository` name
+ * whose work the inherited tree is and where it came from (L1), which is the
+ * opposite job from declaring whose product this is — holding them to this
+ * gate would read a credit as a claim.
+ */
+const MANIFEST_IDENTITY_FIELDS: ReadonlySet<string> = new Set([
+  "name",
+  "bin",
+  "scripts",
+  "description",
+  "keywords",
+]);
+
+/**
+ * Blank every manifest line outside {@link MANIFEST_IDENTITY_FIELDS}, keeping
+ * line numbering intact so a finding still points at the real line. Depth is
+ * counted outside string literals, so a brace inside a build command does not
+ * shift it. A manifest with no top-level keys to find — minified, or not an
+ * object — is returned whole: over-reporting is the safe direction for a gate.
+ */
+export function manifestIdentity(raw: string): string {
+  const lines = raw.split("\n");
+  const kept: string[] = [];
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  let field: string | undefined;
+  let sawField = false;
+  for (const line of lines) {
+    if (depth === 1 && !inString) {
+      const key = /^\s*"([^"]*)"\s*:/u.exec(line)?.[1];
+      if (key !== undefined) {
+        field = key;
+        sawField = true;
+      }
+    }
+    kept.push(depth >= 1 && field !== undefined && MANIFEST_IDENTITY_FIELDS.has(field) ? line : "");
+    for (const ch of line) {
+      if (escaped) escaped = false;
+      else if (ch === "\\") escaped = inString;
+      else if (ch === '"') inString = !inString;
+      else if (!inString && (ch === "{" || ch === "[")) depth += 1;
+      else if (!inString && (ch === "}" || ch === "]")) depth -= 1;
+    }
+    escaped = false;
+  }
+  return sawField ? kept.join("\n") : raw;
+}
+
+/**
+ * Files inside the inherited tree whose output we ship. The system prompt is
  * what the model is told this product is, so it is a user-facing surface no
- * matter who authored the file that composes it. The exemption above is for
- * inherited source held to upstream's style; it is not a licence to name a
- * withheld project in text that leaves the machine on every request.
+ * matter who authored the file that composes it. A package manifest declares
+ * the package a user installs and the command they type, which is the same
+ * surface with no prose around it to soften it — only its identity fields are
+ * read (see {@link manifestIdentity}). The exemption above is for inherited
+ * source held to upstream's style; it is not a licence to ship a withheld
+ * project's identity.
  *
  * A blanket `**` permit does not reach these files. Such a permit marks an
  * unfinished rename of a code identifier (see the registry's host-platform
- * entries); prompt prose is not a call site, so a carve-out here has to name
- * this surface deliberately.
+ * entries); neither a prompt sentence nor a `bin` key is a call site, so a
+ * carve-out here has to name the surface deliberately.
  */
-const INHERITED_BUT_SHIPPED: readonly string[] = [
-  "packages/coding-agent/src/core/system-prompt.ts",
+const INHERITED_BUT_SHIPPED: readonly RegExp[] = [
+  /^packages\/coding-agent\/src\/core\/system-prompt\.ts$/u,
+  MANIFEST,
 ];
+
+export function inheritedButShipped(file: string): boolean {
+  return INHERITED_BUT_SHIPPED.some((pattern) => pattern.test(file));
+}
 
 /**
  * Paths excluded with the reason each one is not a user-facing surface. Kept
@@ -204,7 +270,7 @@ export function surfacePattern(glob: string): RegExp {
 }
 
 export function inScope(file: string): boolean {
-  if (INHERITED_BUT_SHIPPED.includes(file)) return true;
+  if (inheritedButShipped(file)) return true;
   if (OUT_OF_SCOPE.some(([prefix]) => file === prefix || file.startsWith(prefix))) return false;
   if (TEST_FILE.test(file)) return false;
   return IN_SCOPE_SUFFIX.some((suffix) => file.endsWith(suffix));
@@ -219,7 +285,7 @@ interface Permit {
 /** Whether a permit covers this file at all (see {@link INHERITED_BUT_SHIPPED}). */
 function permitReaches(permit: Permit, file: string): boolean {
   if (!permit.pattern.test(file)) return false;
-  return permit.surface !== "**" || !INHERITED_BUT_SHIPPED.includes(file);
+  return permit.surface !== "**" || !inheritedButShipped(file);
 }
 
 /** `entry|token|surface`, the key a used permit is recorded under. */
@@ -323,7 +389,7 @@ export function scanTree(root: string, registry: Registry = loadRegistry(root)):
     } catch {
       continue;
     }
-    scanText(registry, file, text, result);
+    scanText(registry, file, MANIFEST.test(file) ? manifestIdentity(text) : text, result);
   }
   const findings = result.findings.toSorted(
     (a, b) => a.file.localeCompare(b.file) || a.line - b.line,

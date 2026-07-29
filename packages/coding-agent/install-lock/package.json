@@ -2,7 +2,7 @@
 	"name": "@synthryn/sypi-coding-agent-install",
 	"version": "0.1.0",
 	"private": true,
-	"description": "Lockfile root used by the Pi installer and updater.",
+	"description": "Lockfile root used by the sypi installer and updater.",
 	"dependencies": {
 		"@synthryn/sypi-coding-agent": "0.1.0"
 	},

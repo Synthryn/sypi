@@ -4,7 +4,7 @@
  * `core/toolcard`. Execute, schema, and prompt metadata are inherited
  * untouched (zero added tokens; only the TUI block changes). Pi's officially
  * supported "Overriding Built-in Tools" path; remove the extension (or run
- * `pi --no-builtin-tools`) to restore native rendering.
+ * `sypi --no-builtin-tools`) to restore native rendering.
  */
 import type { TSchema } from "typebox";
 import type { ExtensionAPI, ThemeColor, ToolDefinition } from "@synthryn/sypi-coding-agent";
