@@ -142,7 +142,8 @@ Two paths are supported, and both ship:
   extension directory it installs, a summary, its declared range, and its
   source. The index is bundled, seeded into the state directory on first
   run, and loaded later-wins: bundled defaults, global state directory,
-  trust-gated project override.
+  trust-gated project override. Its document format and resolution rules
+  are specified in `extension-index.md`.
 - **A source spec, taken verbatim.** A git URL, an npm spec, an http(s)
   URL, or a local path, with no index lookup and no approval step.
 

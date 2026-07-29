@@ -4,8 +4,22 @@
   "files": {
     "extension-api.md": {
       "revision": 5,
-      "hash": "sha256:36ff6af9261d222b4f5682a02edc5fcfdbf89db0f4acff6e94d0836fedb4309b",
+      "hash": "sha256:56f42948e9588205e8a28956499818459dfe9a9ae7cfdd7837db796d7ff4901c",
       "compat": "breaking",
+      "status": "provisional",
+      "editorial": [
+        {
+          "revision": 5,
+          "from": "sha256:36ff6af9261d222b4f5682a02edc5fcfdbf89db0f4acff6e94d0836fedb4309b",
+          "to": "sha256:56f42948e9588205e8a28956499818459dfe9a9ae7cfdd7837db796d7ff4901c",
+          "reason": "added a cross-reference to the new extension-index spec; no normative change"
+        }
+      ]
+    },
+    "extension-index.md": {
+      "revision": 1,
+      "hash": "sha256:05b0e73e97ad32796b1a80547c512abc229dacb4bb054076f0f06a4a41034cff",
+      "compat": "compatible",
       "status": "provisional",
       "editorial": []
     },
