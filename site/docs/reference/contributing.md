@@ -44,6 +44,30 @@ git commit --no-verify
 For emergencies only — CI runs the same lint and format checks, so a
 bypassed commit fails there instead. Fix it in the same PR.
 
+## Running the harness against your working tree
+
+By default an installed harness loads sypi from wherever it was installed
+from — for a `git:` source, that is the default branch on the remote, so an
+extension edit only shows up after you push. Point it at your checkout
+instead:
+
+```bash
+npm run dev:install            # harness loads extensions from this checkout
+npm run dev:install -- --remove
+```
+
+That runs the host's own package manager against the repository root. A local
+source is recorded as a path, not copied: the extension list is resolved from
+the working tree every time the harness loads. So the loop is **edit, start a
+new session, see the edit** — there is no build, no sync, and nothing to
+re-install after a change. Extensions are resolved once at load time, which is
+why an already-running session does not pick up the edit; `/ext` reloads after
+it changes the install list, and a restart always does.
+
+Two things the loop does not cover: an edit to the vendored tree under
+`packages/` needs `npm run build:packages`, and an edit to `package.json`'s
+`pi.extensions` array changes which files are resolved at all.
+
 ## Adding a new extension
 
 1. Create `extensions/sypi-<name>/` with an `index.ts` that registers the

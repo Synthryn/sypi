@@ -17,6 +17,20 @@ npm run check   # typecheck && lint && format:check && boundaries && test
 CI runs the same command on every PR and on pushes to `master`
 (`.github/workflows/ci.yml`). A change is not done until it's green.
 
+## Seeing your edits
+
+An installed harness loads sypi from wherever it was installed from, so a
+`git:` install only ever runs what is on the remote's default branch. Point
+it at your checkout instead:
+
+```bash
+npm run dev:install            # then start a new session
+npm run dev:install -- --remove
+```
+
+Nothing is copied — the extension list is resolved from this working tree at
+load time, so the loop is edit, restart a session, see the edit.
+
 ## Commit hooks
 
 `npm install` arms them; there is nothing to opt into. `pre-commit` runs
