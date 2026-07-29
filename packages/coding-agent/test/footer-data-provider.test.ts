@@ -37,6 +37,68 @@ vi.mock("child_process", () => ({
 	}),
 }));
 
+// fs.watch delivery is scheduler-dependent: a notification for one logical
+// update that lands after the debounce window has already expired produces a
+// second refresh, which is how these cases failed on a loaded machine. Drive
+// the watch callbacks directly so the tests observe the debounce, not the
+// scheduler.
+const fsWatchMock = vi.hoisted(() => {
+	type Listener = (eventType: string, filename: string | null) => void;
+	type Handler = (...args: unknown[]) => void;
+	type FakeWatcher = {
+		on: (event: string, handler: Handler) => FakeWatcher;
+		listenerCount: (event: string) => number;
+		emit: (event: string, ...args: unknown[]) => boolean;
+		close: () => void;
+	};
+	type Entry = { path: string; listener: Listener; closed: boolean };
+
+	const entries: Entry[] = [];
+
+	return {
+		reset(): void {
+			entries.length = 0;
+		},
+		/** Deliver a change notification to every open watcher on a path. */
+		trigger(path: string): void {
+			for (const entry of [...entries]) {
+				if (!entry.closed && entry.path === path) {
+					entry.listener("change", null);
+				}
+			}
+		},
+		watchWithErrorHandler(path: string, listener: Listener, onError: () => void): FakeWatcher {
+			const handlers = new Map<string, Handler[]>();
+			const entry: Entry = { path, listener, closed: false };
+			const watcher: FakeWatcher = {
+				on(event, handler) {
+					handlers.set(event, [...(handlers.get(event) ?? []), handler]);
+					return watcher;
+				},
+				listenerCount(event) {
+					return handlers.get(event)?.length ?? 0;
+				},
+				emit(event, ...args) {
+					const registered = handlers.get(event) ?? [];
+					for (const handler of registered) handler(...args);
+					return registered.length > 0;
+				},
+				close() {
+					entry.closed = true;
+				},
+			};
+			watcher.on("error", onError);
+			entries.push(entry);
+			return watcher;
+		},
+	};
+});
+
+vi.mock("../src/utils/fs-watch.ts", async (importOriginal) => {
+	const actual = await importOriginal<typeof import("../src/utils/fs-watch.ts")>();
+	return { ...actual, watchWithErrorHandler: fsWatchMock.watchWithErrorHandler };
+});
+
 import { FooterDataProvider } from "../src/core/footer-data-provider.ts";
 
 type WorktreeFixture = {
@@ -77,21 +139,16 @@ function createReftableWorktree(tempDir: string): WorktreeFixture {
 	return { worktreeDir, reftableDir };
 }
 
-async function waitFor(condition: () => boolean, timeoutMs = 3000): Promise<void> {
-	const startedAt = Date.now();
-	while (!condition()) {
-		if (Date.now() - startedAt > timeoutMs) {
-			throw new Error("Timed out waiting for condition");
-		}
-		await new Promise((resolve) => setTimeout(resolve, 10));
-	}
-}
+/** Longer than any timer the provider schedules, so a settle is never partial. */
+const SETTLE_MS = 5000;
 
 describe("FooterDataProvider reftable branch detection", () => {
 	let originalCwd: string;
 	let tempDir: string;
 
 	beforeEach(() => {
+		vi.useFakeTimers();
+		fsWatchMock.reset();
 		originalCwd = process.cwd();
 		tempDir = mkdtempSync(join(tmpdir(), "footer-data-provider-"));
 		resolvedBranch = "main";
@@ -100,6 +157,7 @@ describe("FooterDataProvider reftable branch detection", () => {
 	});
 
 	afterEach(() => {
+		vi.useRealTimers();
 		process.chdir(originalCwd);
 		if (tempDir && existsSync(tempDir)) {
 			rmSync(tempDir, { recursive: true, force: true });
@@ -178,8 +236,8 @@ describe("FooterDataProvider reftable branch detection", () => {
 			const onBranchChange = vi.fn();
 			provider.onBranchChange(onBranchChange);
 
-			writeFileSync(join(reftableDir, "tables.list"), "1\n");
-			await waitFor(() => vi.mocked(execFile).mock.calls.length === 1);
+			fsWatchMock.trigger(reftableDir);
+			await vi.advanceTimersByTimeAsync(SETTLE_MS);
 
 			expect(vi.mocked(execFile)).toHaveBeenCalledTimes(1);
 			expect(vi.mocked(spawnSync)).not.toHaveBeenCalled();
@@ -199,11 +257,10 @@ describe("FooterDataProvider reftable branch detection", () => {
 			expect(provider.getGitBranch()).toBe("main");
 			vi.mocked(execFile).mockClear();
 
-			writeFileSync(join(reftableDir, "tables.list"), "1\n");
-			writeFileSync(join(reftableDir, "tables.list"), "2\n");
-			writeFileSync(join(reftableDir, "tables.list"), "3\n");
-			await waitFor(() => vi.mocked(execFile).mock.calls.length === 1);
-			await new Promise((resolve) => setTimeout(resolve, 650));
+			fsWatchMock.trigger(reftableDir);
+			fsWatchMock.trigger(reftableDir);
+			fsWatchMock.trigger(reftableDir);
+			await vi.advanceTimersByTimeAsync(SETTLE_MS);
 
 			expect(vi.mocked(execFile)).toHaveBeenCalledTimes(1);
 		} finally {
@@ -222,9 +279,8 @@ describe("FooterDataProvider reftable branch detection", () => {
 			const onBranchChange = vi.fn();
 			provider.onBranchChange(onBranchChange);
 
-			writeFileSync(join(reftableDir, "tables.list"), "1\n");
-			await waitFor(() => vi.mocked(execFile).mock.calls.length === 1);
-			await waitFor(() => provider.getGitBranch() === "foo");
+			fsWatchMock.trigger(reftableDir);
+			await vi.advanceTimersByTimeAsync(SETTLE_MS);
 
 			expect(vi.mocked(execFile)).toHaveBeenCalledTimes(1);
 			expect(provider.getGitBranch()).toBe("foo");
@@ -235,7 +291,6 @@ describe("FooterDataProvider reftable branch detection", () => {
 	});
 
 	it("retries git watchers 5 seconds after an async fs.watch error", async () => {
-		vi.useFakeTimers();
 		const repoDir = createPlainRepo(tempDir);
 		process.chdir(repoDir);
 
@@ -259,7 +314,6 @@ describe("FooterDataProvider reftable branch detection", () => {
 			expect(providerWithInternals.headWatcher).not.toBe(originalWatcher);
 		} finally {
 			provider.dispose();
-			vi.useRealTimers();
 		}
 	});
 });

@@ -1,7 +1,18 @@
-import type { ChildProcessByStdio } from "node:child_process";
-import type { Readable } from "node:stream";
-import { afterEach, describe, expect, it } from "vitest";
+import type { ChildProcess, ChildProcessByStdio } from "node:child_process";
+import { EventEmitter } from "node:events";
+import { PassThrough, type Readable } from "node:stream";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { spawnProcess, waitForChildProcess } from "../../../src/utils/child-process.ts";
+
+type FakeChild = EventEmitter & { stdout: PassThrough; stderr: PassThrough };
+
+/** A child whose exit and stdio the test drives itself, with no process behind it. */
+function fakeChild(): FakeChild {
+	const child = new EventEmitter() as FakeChild;
+	child.stdout = new PassThrough();
+	child.stderr = new PassThrough();
+	return child;
+}
 
 /**
  * Regression test for https://github.com/earendil-works/pi/issues/5303
@@ -21,6 +32,7 @@ describe.skipIf(process.platform === "win32")("issue #5303 bash output truncatio
 	let child: ChildProcessByStdio<null, Readable, Readable> | undefined;
 
 	afterEach(() => {
+		vi.useRealTimers();
 		if (child?.pid) {
 			try {
 				process.kill(-child.pid, "SIGKILL");
@@ -31,28 +43,31 @@ describe.skipIf(process.platform === "win32")("issue #5303 bash output truncatio
 		child = undefined;
 	});
 
-	it("captures output emitted after exit while a detached child holds stdout open", async () => {
-		// The shell exits immediately, but a backgrounded writer keeps the stdout
-		// pipe open and emits ticks every 30ms, the last well past the 100ms grace.
-		// The ticker is node rather than `sleep 0.05` in a shell loop because macOS
-		// coalesces sub-second sleeps to a ~150ms floor, which is slower than the
-		// grace and so never exercises the re-arm this test exists to cover.
-		const ticker =
-			'let i=0;const t=setInterval(()=>{process.stdout.write("TICK"+(++i)+"\\n");if(i===6)clearInterval(t)},30)';
-		const command = `printf "HEAD\\n"; ( '${process.execPath}' -e '${ticker}' ) &`;
-		child = spawnProcess("/bin/sh", ["-c", command], {
-			stdio: ["ignore", "pipe", "pipe"],
-			detached: true,
-		}) as ChildProcessByStdio<null, Readable, Readable>;
-
+	it("captures output emitted after exit while a writer holds stdout open", async () => {
+		// Ticks are driven on fake time rather than by a real detached writer: a
+		// real one has to boot before its first byte, and on a loaded machine that
+		// boot outlasts the grace, so the test would measure process startup rather
+		// than the re-arm it exists to cover.
+		vi.useFakeTimers();
+		const fake = fakeChild();
 		let output = "";
-		child.stdout.on("data", (chunk: Buffer) => {
+		fake.stdout.on("data", (chunk: Buffer) => {
 			output += chunk.toString();
 		});
 
-		const exitCode = await waitForChildProcess(child);
+		const waiting = waitForChildProcess(fake as unknown as ChildProcess);
+		fake.stdout.write("HEAD\n");
+		fake.emit("exit", 0, null);
 
-		expect(exitCode).toBe(0);
+		// Every tick lands inside the grace and must push the deadline out, so the
+		// last one arrives long after a deadline fixed at exit would have fired.
+		for (let i = 1; i <= 6; i++) {
+			await vi.advanceTimersByTimeAsync(30);
+			fake.stdout.write(`TICK${i}\n`);
+		}
+		await vi.advanceTimersByTimeAsync(1000);
+
+		await expect(waiting).resolves.toBe(0);
 		expect(output).toContain("HEAD");
 		expect(output).toContain("TICK6");
 	});

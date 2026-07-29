@@ -59,6 +59,7 @@ export async function executeBashWithOperations(
 
 	let tempFilePath: string | undefined;
 	let tempFileStream: WriteStream | undefined;
+	let tempFileFailed = false;
 	let totalBytes = 0;
 
 	const ensureTempFile = () => {
@@ -68,9 +69,31 @@ export async function executeBashWithOperations(
 		const id = randomBytes(8).toString("hex");
 		tempFilePath = join(tmpdir(), `pi-bash-${id}.log`);
 		tempFileStream = createWriteStream(tempFilePath);
+		// Without a listener a stream error is an unhandled event, which is fatal.
+		tempFileStream.on("error", () => {
+			tempFileFailed = true;
+		});
 		for (const chunk of outputChunks) {
 			tempFileStream.write(chunk);
 		}
+	};
+
+	/**
+	 * Flush and close the temp file, then report where the full output landed.
+	 * Callers read the path as soon as this call returns, so the write has to be
+	 * complete by then; a failed write reports no path rather than a partial one.
+	 */
+	const finishTempFile = async (): Promise<string | undefined> => {
+		const stream = tempFileStream;
+		tempFileStream = undefined;
+		if (!stream) {
+			return undefined;
+		}
+		await new Promise<void>((resolve) => {
+			stream.once("close", resolve);
+			stream.end();
+		});
+		return tempFileFailed ? undefined : tempFilePath;
 	};
 
 	const decoder = new TextDecoder();
@@ -115,9 +138,7 @@ export async function executeBashWithOperations(
 		if (truncationResult.truncated) {
 			ensureTempFile();
 		}
-		if (tempFileStream) {
-			tempFileStream.end();
-		}
+		const fullOutputPath = await finishTempFile();
 		const cancelled = options?.signal?.aborted ?? false;
 
 		return {
@@ -125,7 +146,7 @@ export async function executeBashWithOperations(
 			exitCode: cancelled ? undefined : (result.exitCode ?? undefined),
 			cancelled,
 			truncated: truncationResult.truncated,
-			fullOutputPath: tempFilePath,
+			fullOutputPath,
 		};
 	} catch (err) {
 		// Check if it was an abort
@@ -135,21 +156,16 @@ export async function executeBashWithOperations(
 			if (truncationResult.truncated) {
 				ensureTempFile();
 			}
-			if (tempFileStream) {
-				tempFileStream.end();
-			}
 			return {
 				output: truncationResult.truncated ? truncationResult.content : fullOutput,
 				exitCode: undefined,
 				cancelled: true,
 				truncated: truncationResult.truncated,
-				fullOutputPath: tempFilePath,
+				fullOutputPath: await finishTempFile(),
 			};
 		}
 
-		if (tempFileStream) {
-			tempFileStream.end();
-		}
+		await finishTempFile();
 
 		throw err;
 	}
