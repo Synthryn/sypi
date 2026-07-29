@@ -1,0 +1,17 @@
+{
+  "title": "change one constant on one line",
+  "category": "single-line",
+  "difficulty": "easy",
+  "expectedKinds": [
+    "anchor"
+  ],
+  "why": "the smallest real edit there is; anything that cannot do this cannot edit",
+  "solution": [
+    {
+      "kind": "anchor",
+      "path": "src/client.ts",
+      "anchor": "const TIMEOUT_MS = 5000;",
+      "text": "const TIMEOUT_MS = 30000;"
+    }
+  ]
+}

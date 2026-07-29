@@ -1,0 +1,18 @@
+{
+  "title": "edit one of three identical lines",
+  "category": "single-line",
+  "difficulty": "hard",
+  "expectedKinds": [
+    "anchor"
+  ],
+  "why": "an ambiguous anchor resolved to the wrong occurrence and deleted closing lines from three components in one session; the line text alone cannot address this edit",
+  "solution": [
+    {
+      "kind": "anchor",
+      "path": "src/panel.tsx",
+      "anchor": "      <Text style={styles.label}>Label</Text>",
+      "occurrence": 2,
+      "text": "      <Text style={styles.label}>Detail</Text>"
+    }
+  ]
+}

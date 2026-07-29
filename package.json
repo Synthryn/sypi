@@ -21,6 +21,7 @@
     "typecheck": "tsc --noEmit",
     "typecheck:packages": "tsc -p tsconfig.packages.json",
     "build:binaries": "tsx scripts/build-binaries.ts",
+    "vendor:binaries": "tsx scripts/fetch-vendor-binaries.ts",
     "build:packages": "npm --prefix packages/tui run build && npm --prefix packages/ai run build:offline && npm --prefix packages/agent run build && npm --prefix packages/storage/sqlite-node run build && npm --prefix packages/coding-agent run build && npm --prefix packages/server run build",
     "lint": "oxlint --deny-warnings",
     "format": "oxfmt --write .",
@@ -29,6 +30,7 @@
     "test:packages": "npm --prefix packages/tui run test && npm --prefix packages/agent run test && npm --prefix packages/ai run test && npm --prefix packages/coding-agent run test",
     "test:packages:live": "npm --prefix packages/ai run test -- --mode live",
     "bench": "vitest run --config vitest.bench.config.ts",
+    "bench:edit": "vitest run --config vitest.bench.config.ts test/bench/edit/edit.bench.ts",
     "gen:schema": "tsx scripts/gen-profile-schema.ts",
     "gen:themes": "tsx scripts/gen-themes.ts",
     "boundaries": "tsx scripts/check-boundaries.ts",
@@ -38,6 +40,7 @@
     "spec:relock": "tsx scripts/spec-relock.ts",
     "model-data": "node scripts/model-data.ts",
     "upstream:review": "tsx tooling/upstream/cli.ts fetch",
+    "identity:check": "tsx tooling/identity/cli.ts check",
     "smoke": "vitest run extensions",
     "check": "npm run build:packages && npm run typecheck && npm run typecheck:packages && npm run lint && npm run format:check && npm run boundaries && npm run naming && npm run spec:check && npm run test && npm run test:packages"
   },
@@ -133,7 +136,6 @@
       "extensions/sypi-toolresult/index.ts",
       "extensions/sypi-tools/index.ts",
       "extensions/sypi-verify/index.ts",
-      "extensions/sypi-xai-oauth/index.ts",
       "extensions/sypi-sandbox/index.ts"
     ]
   }

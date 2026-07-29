@@ -1,0 +1,115 @@
+# edit — the edit benchmark
+
+A fixture corpus and a scorer for edit tools. It answers one question with no
+human in the loop: given a task and a tree, does the tool leave the tree the way
+a correct edit would — and what did it cost in round-trips and wrong turns to get
+there.
+
+## Run
+
+```bash
+npm run bench:edit                    # deterministic: replays each case's recorded solution, no model, no credits
+EDIT_BENCH_LIVE=1 npm run bench:edit  # adds the model candidates — REAL API CALLS
+EDIT_BENCH_MODEL=<provider/model-id> npm run bench:edit
+EDIT_BENCH_JSON=1 npm run bench:edit   # machine-readable instead of the table
+EDIT_BENCH_ONLY=<case-id> npm run bench:edit
+```
+
+Options are env vars, not flags: the bench runs through vitest, which owns argv.
+
+**Nothing here has measured a model yet.** Every number a default run prints
+comes from replaying recorded solutions, and the report says so in its own
+footer. Until a live run happens, the corpus states what _would_ be measured, and
+no claim about round-trips or token cost rests on it.
+
+## Corpus
+
+One directory per case under `corpus/`:
+
+| file        | what it is                                                                          |
+| ----------- | ----------------------------------------------------------------------------------- |
+| `input/`    | the tree as the task starts                                                         |
+| `expected/` | the tree a correct edit produces — the ground truth, hand-authored                  |
+| `prompt.md` | what the model is asked, in task words                                              |
+| `case.json` | category, difficulty, `expectedKinds`, why the case exists, and a recorded solution |
+
+`prompt.md` never names an edit kind. Naming one hands over the answer to the
+question the benchmark exists to ask, and the corpus validator fails a prompt
+that does.
+
+The recorded solution in `case.json` is validated against the shipped edit
+schema, not a copy of it, and the gate asserts it still produces `expected/`
+exactly. So a schema or resolver change that breaks a case fails `npm run check`
+rather than quietly rotting the benchmark.
+
+Cases are drawn from real editing situations, several of them from failures this
+project actually had: an ambiguous anchor that resolved to the wrong occurrence
+and deleted closing lines out of three components; a relaxed match on an indented
+tree block inside a code fence that duplicated the block and ate its closing
+fence; a missing file that dead-ended because no reachable tool could create one.
+Each case's `why` records the situation it encodes.
+
+## Scoring
+
+Ported methodology, one deliberate deviation. Prior art formats both trees with a
+code formatter before comparing, which neutralises layout differences. There is
+no formatter here that runs as a library, so comparison happens on normalised
+text instead and the tier is reported rather than folded away:
+
+- **exact** — byte equality after line endings are normalised.
+- **whitespace** — the content is right and only whitespace differs (trailing
+  whitespace, blank-line runs, indentation). A pass, and a different result from
+  `exact`.
+- **mismatch** — anything else, including a missing file or a stray extra file. A
+  candidate that leaves a `.orig` behind did not make the edit that was asked for.
+
+Indentation is not forgiven silently: a `whitespace` pass still carries the mean
+indent distance of the lines that moved, so a candidate that gets the text right
+and the layout wrong is visible in the table.
+
+## What it measures
+
+Per case: match tier, indent distance, lines and characters changed, tool calls
+spent (round-trips), edits sent, kinds used, failed calls, and wall time.
+
+Aggregated per candidate: success rate, exact rate, **wrong-kind rate**, mean
+calls per case, mean edits per case, mean indent distance, failed-call rate.
+
+**Wrong-kind rate is the headline.** The declared test model is deliberately not
+a frontier model, and the stated risk of a single fat union is that a cheap model
+picks the wrong member of it. A case declares the kinds a minimal correct
+solution uses; any other kind the candidate reaches for is a wrong kind, counted
+per case rather than per call — a wrong pick the schema rejects and the model
+retries is still a model that could not read the union.
+
+Only a model candidate can move this number. The deterministic candidate scores
+zero on it by construction, for reasons that have nothing to do with a model.
+
+## Candidates
+
+A candidate is anything that can be handed a case and a working directory and
+report the calls it made (`candidates.ts`). Three ship:
+
+- **recorded** — replays the case's recorded solution through the real
+  resolve-and-commit path with no model. Deterministic, spends nothing, and is
+  the candidate the gate asserts on. It measures the implementation, never the
+  model.
+- **unified-model** — a live model with the one union edit tool, plus `read`.
+- **builtin-model** — the same model with the host's own edit and write tools,
+  as a round-trip baseline.
+
+Both model candidates are **provisional and uncalibrated** — they are written to
+be one command away, not tuned against a real run. Two known gaps: the tool
+definition they hand the model is built here rather than imported, because the
+edit domain is deliberately not registered in the runtime manifest yet (point it
+at the registered tool once it is); and the baseline is the host's built-in
+tools, not the three extensions the union's schema-size figure was measured
+against. Adding that third shape is the next candidate to write.
+
+## What runs in the gate
+
+`corpus.test.ts` — fixture integrity, every recorded solution still solving its
+case exactly, and the scorer's own behaviour. No model, no network, no credits.
+
+`edit.bench.ts` is the benchmark run and is never collected by `npm run check`;
+the `.bench.ts` suffix keeps it to `npm run bench` and `npm run bench:edit`.

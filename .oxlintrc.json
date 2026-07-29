@@ -25,6 +25,8 @@
     "dist",
     // Vendored upstream tree under a different linter/formatter — never
     // silently re-lint it; adopt directories progressively as they are deliberately absorbed
-    "packages"
+    "packages",
+    // Benchmark fixtures are scored input trees, not project source
+    "test/bench/edit/corpus"
   ]
 }

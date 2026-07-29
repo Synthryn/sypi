@@ -1,0 +1,18 @@
+{
+  "title": "add a method to an existing class",
+  "category": "new-method",
+  "difficulty": "medium",
+  "expectedKinds": [
+    "insert"
+  ],
+  "why": "adding code removes nothing, and an edit that replaces a line to add one loses that line",
+  "solution": [
+    {
+      "kind": "insert",
+      "path": "src/queue.ts",
+      "anchor": "  }",
+      "occurrence": 2,
+      "text": "\n  peek(): T | undefined {\n    return this.items[0];\n  }"
+    }
+  ]
+}

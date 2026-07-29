@@ -1,0 +1,17 @@
+{
+  "title": "change one deeply indented line in dense code",
+  "category": "single-line",
+  "difficulty": "hard",
+  "expectedKinds": [
+    "anchor"
+  ],
+  "why": "whitespace-sensitive edits at high indent are where indentation gets rewritten by accident",
+  "solution": [
+    {
+      "kind": "anchor",
+      "path": "src/reduce.ts",
+      "anchor": "      if (state.retries < 3) {",
+      "text": "      if (state.retries < 5) {"
+    }
+  ]
+}

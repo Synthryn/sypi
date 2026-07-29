@@ -245,7 +245,12 @@ invalid to its real compiler and still pass this probe. The probe is a floor.
 
 ## 4. Not in this pass
 
-Per-kind resolvers, tool registration, the card renderer, and the benchmark
-fixtures. The domain stays out of the runtime manifest until the resolvers land
-and the gate is green on them, and `test.ts` grows its harness mock-loop
-assertion when there is a registered tool to drive.
+Tool registration and the card renderer. The domain stays out of the runtime
+manifest until they land, and `test.ts` grows its harness mock-loop assertion
+when there is a registered tool to drive.
+
+Landed since: the per-kind resolvers (`resolvers.ts`, `ast-resolve.ts`), the
+batch that runs §2's phases one to four over a whole call (`apply.ts`), and the
+benchmark corpus and scorer (`test/bench/edit`). The corpus has not been run
+against a model, so nothing measured here says anything yet about the round-trip
+argument §1 rests on.

@@ -1,0 +1,15 @@
+{
+  "title": "remove a file from the tree",
+  "category": "removal",
+  "difficulty": "easy",
+  "expectedKinds": [
+    "deleteFile"
+  ],
+  "why": "the other half of the gap: a kind that cannot be reached sends the model to the shell",
+  "solution": [
+    {
+      "kind": "deleteFile",
+      "path": "src/legacy-shim.ts"
+    }
+  ]
+}

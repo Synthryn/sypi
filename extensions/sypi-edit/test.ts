@@ -16,9 +16,10 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { Value } from "typebox/value";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { type ApplyDeps, applyEdits, planEdits } from "./apply.ts";
 import {
   AST_LANGUAGES,
   AST_PARSER_BINARY,
@@ -33,6 +34,7 @@ import {
 import { lineHash } from "./anchors.ts";
 import {
   type AstDeps,
+  type AstRunner,
   type AstRunResult,
   buildProbeArgs,
   buildRewriteArgs,
@@ -1186,3 +1188,259 @@ describe("ast kind", () => {
     expectRemedy(message);
   });
 });
+
+describe("edit batch", () => {
+  let root: string;
+  let deps: ApplyDeps;
+
+  const write = (name: string, text: string): string => {
+    const path = join(root, name);
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, text);
+    return path;
+  };
+
+  const read = (name: string): string => readFileSync(join(root, name), "utf8");
+
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), "sypi-batch-"));
+    deps = { cwd: root, recoveryDir: join(root, "recovery") };
+  });
+
+  afterEach(() => {
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  it("edits three files in one call", async () => {
+    for (const name of ["a.ts", "b.ts", "c.ts"]) write(name, `const port = 8080;\n`);
+    const result = await applyEdits(
+      ["a.ts", "b.ts", "c.ts"].map((path) => ({
+        kind: "anchor" as const,
+        path,
+        anchor: "const port = 8080;",
+        text: "const port = 9090;",
+      })),
+      deps,
+    );
+    expect(result.ok).toBe(true);
+    for (const name of ["a.ts", "b.ts", "c.ts"]) expect(read(name)).toBe("const port = 9090;\n");
+  });
+
+  it("chains two edits to one file against the text the first produced", async () => {
+    write("chain.ts", "const a = 1;\nconst b = 2;\n");
+    const result = await applyEdits(
+      [
+        { kind: "anchor", path: "chain.ts", anchor: "const a = 1;", text: "const a = 10;" },
+        { kind: "insert", path: "chain.ts", anchor: "const a = 10;", text: "const mid = 5;" },
+      ],
+      deps,
+    );
+    expect(result.ok).toBe(true);
+    expect(read("chain.ts")).toBe("const a = 10;\nconst mid = 5;\nconst b = 2;\n");
+  });
+
+  it("creates one file and edits another in the same call", async () => {
+    write("index.ts", 'export { one } from "./one.ts";\n');
+    const result = await applyEdits(
+      [
+        { kind: "create", path: "two.ts", content: "export const two = 2;" },
+        {
+          kind: "insert",
+          path: "index.ts",
+          anchor: "@end",
+          text: 'export { two } from "./two.ts";',
+        },
+      ],
+      deps,
+    );
+    expect(result.ok).toBe(true);
+    expect(read("two.ts")).toBe("export const two = 2;\n");
+    expect(read("index.ts")).toContain('export { two } from "./two.ts";');
+  });
+
+  it("writes nothing when one anchor in the last file fails", async () => {
+    write("first.ts", "const a = 1;\n");
+    write("second.ts", "const b = 2;\n");
+    const result = await applyEdits(
+      [
+        { kind: "anchor", path: "first.ts", anchor: "const a = 1;", text: "const a = 11;" },
+        { kind: "anchor", path: "second.ts", anchor: "const nope = 0;", text: "x" },
+      ],
+      deps,
+    );
+    expect(result.ok).toBe(false);
+    expect(read("first.ts")).toBe("const a = 1;\n");
+    expect(read("second.ts")).toBe("const b = 2;\n");
+    expect(readdirSync(root).filter(isStagedLeftover)).toEqual([]);
+  });
+
+  it("names every file and anchor that failed, not just the first", async () => {
+    write("one.ts", "const a = 1;\n");
+    write("two.ts", "const b = 2;\n");
+    const result = await applyEdits(
+      [
+        { kind: "anchor", path: "one.ts", anchor: "missing one", text: "x" },
+        { kind: "anchor", path: "two.ts", anchor: "missing two", text: "y" },
+      ],
+      deps,
+    );
+    if (result.ok) throw new Error("expected a refusal");
+    expect(result.failures).toHaveLength(2);
+    expect(result.message).toContain("one.ts");
+    expect(result.message).toContain("missing one");
+    expect(result.message).toContain("two.ts");
+    expect(result.message).toContain("missing two");
+    expectRemedy(result.message);
+  });
+
+  it("reports a file it cannot snapshot alongside an unresolved anchor", async () => {
+    write("real.ts", "const a = 1;\n");
+    symlinkSync(join(root, "nowhere.ts"), join(root, "dangling.ts"));
+    const result = await applyEdits(
+      [
+        { kind: "anchor", path: "dangling.ts", anchor: "const a = 1;", text: "x" },
+        { kind: "anchor", path: "real.ts", anchor: "not here", text: "y" },
+      ],
+      deps,
+    );
+    if (result.ok) throw new Error("expected a refusal");
+    expect(result.failures.map((failure) => failure.path)).toEqual(["dangling.ts", "real.ts"]);
+    expect(result.message).toContain("symlink");
+  });
+
+  it("refuses a whole-file kind mixed with a line kind on one path", async () => {
+    write("mixed.ts", "const a = 1;\nconst b = 2;\n");
+    const result = await applyEdits(
+      [
+        { kind: "rewrite", path: "mixed.ts", content: "const a = 1;\nconst b = 3;\n" },
+        { kind: "anchor", path: "mixed.ts", anchor: "const a = 1;", text: "const a = 9;" },
+      ],
+      deps,
+    );
+    if (result.ok) throw new Error("expected a refusal");
+    expect(result.message).toContain("kind:rewrite");
+    expect(result.message).toContain("kind:anchor");
+    expect(read("mixed.ts")).toBe("const a = 1;\nconst b = 2;\n");
+  });
+
+  it("refuses two whole-file edits addressing one path", async () => {
+    write("twice.ts", "const a = 1;\n");
+    const result = await applyEdits(
+      [
+        { kind: "rewrite", path: "twice.ts", content: "one\n" },
+        { kind: "rewrite", path: "twice.ts", content: "two\n" },
+      ],
+      deps,
+    );
+    if (result.ok) throw new Error("expected a refusal");
+    expect(result.message).toContain("two whole-file edits");
+    expect(read("twice.ts")).toBe("const a = 1;\n");
+  });
+
+  it("groups a symlink and its target as one file", async () => {
+    write("target.ts", "const a = 1;\nconst b = 2;\n");
+    symlinkSync(join(root, "target.ts"), join(root, "alias.ts"));
+    const result = await applyEdits(
+      [
+        { kind: "anchor", path: "target.ts", anchor: "const a = 1;", text: "const a = 10;" },
+        { kind: "anchor", path: "alias.ts", anchor: "const b = 2;", text: "const b = 20;" },
+      ],
+      deps,
+    );
+    expect(result.ok).toBe(true);
+    expect(read("target.ts")).toBe("const a = 10;\nconst b = 20;\n");
+  });
+
+  it("plans without touching the tree", async () => {
+    write("dry.ts", "const a = 1;\n");
+    const planned = await planEdits(
+      [{ kind: "anchor", path: "dry.ts", anchor: "const a = 1;", text: "const a = 2;" }],
+      deps,
+    );
+    if (!planned.ok) throw new Error("expected a plan");
+    expect(planned.plan.changes[0]?.next).toBe("const a = 2;\n");
+    expect(read("dry.ts")).toBe("const a = 1;\n");
+  });
+
+  it("puts every file back when a rename fails partway through the batch", async () => {
+    for (const name of ["r1.ts", "r2.ts", "r3.ts"]) write(name, `const v = "${name}";\n`);
+    const failing = failRenameOnce(realpathSync(join(root, "r3.ts")));
+    const result = await applyEdits(
+      ["r1.ts", "r2.ts", "r3.ts"].map((path) => ({
+        kind: "anchor" as const,
+        path,
+        anchor: `const v = "${path}";`,
+        text: "const v = 0;",
+      })),
+      { ...deps, fs: failing.fs },
+    );
+    expect(result.ok).toBe(false);
+    for (const name of ["r1.ts", "r2.ts", "r3.ts"])
+      expect(read(name)).toBe(`const v = "${name}";\n`);
+  });
+
+  it("routes an absent file to create instead of dead-ending mid-batch", async () => {
+    write("kept.ts", "const a = 1;\n");
+    const result = await applyEdits(
+      [
+        { kind: "anchor", path: "kept.ts", anchor: "const a = 1;", text: "const a = 2;" },
+        { kind: "rewrite", path: "born.ts", content: "export const born = true;" },
+      ],
+      deps,
+    );
+    if (!result.ok) throw new Error(result.message);
+    expect(result.report.created).toEqual(["born.ts"]);
+    expect(result.receipts.join("\n")).toContain("did not exist");
+  });
+
+  it("refuses a structural edit with no parser rather than guessing", async () => {
+    write("src/a.ts", "console.log(1);\n");
+    const result = await applyEdits(
+      [{ kind: "ast", path: "src", lang: "ts", pattern: "console.log($A)", rewrite: "log($A)" }],
+      deps,
+    );
+    if (result.ok) throw new Error("expected a refusal");
+    expect(result.message).toContain("kind:range");
+  });
+
+  it("commits a structural rewrite through the transaction", async () => {
+    const source = "console.log(1);\n";
+    write("src/a.ts", source);
+    const match = matchJson(join(root, "src/a.ts"), source, "console.log(1)", "log(1)");
+    const result = await applyEdits(
+      [{ kind: "ast", path: "src", lang: "ts", pattern: "console.log($A)", rewrite: "log($A)" }],
+      { ...deps, run: batchAstRunner({ rewrite: { stdout: match, stderr: "", code: 0 } }) },
+    );
+    if (!result.ok) throw new Error(result.message);
+    expect(read("src/a.ts")).toBe("log(1);\n");
+  });
+
+  it("refuses a structural edit over a file another edit already changed", async () => {
+    const source = "console.log(1);\nconst a = 1;\n";
+    write("src/a.ts", source);
+    const match = matchJson(join(root, "src/a.ts"), source, "console.log(1)", "log(1)");
+    const result = await applyEdits(
+      [
+        { kind: "anchor", path: "src/a.ts", anchor: "const a = 1;", text: "const a = 2;" },
+        { kind: "ast", path: "src", lang: "ts", pattern: "console.log($A)", rewrite: "log($A)" },
+      ],
+      { ...deps, run: batchAstRunner({ rewrite: { stdout: match, stderr: "", code: 0 } }) },
+    );
+    if (result.ok) throw new Error("expected a refusal");
+    expect(result.message).toContain("its own call");
+    expect(read("src/a.ts")).toBe(source);
+  });
+});
+
+/** The parser seam for batch tests: a version probe, a clean parse probe, then the rewrite. */
+function batchAstRunner(script: { rewrite: AstRunResult }): AstRunner {
+  return (binary, args) => {
+    if (args[0] === "--version") {
+      return Promise.resolve(
+        binary === AST_PARSER_BINARY ? AST_OK_VERSION : { stdout: "", stderr: "", code: 127 },
+      );
+    }
+    if (args[0] === "scan") return Promise.resolve({ stdout: "", stderr: "", code: 0 });
+    return Promise.resolve(script.rewrite);
+  };
+}

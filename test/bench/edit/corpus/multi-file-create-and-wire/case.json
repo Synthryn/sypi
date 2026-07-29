@@ -1,0 +1,29 @@
+{
+  "title": "create a module and register it in one call",
+  "category": "multi-file",
+  "difficulty": "medium",
+  "expectedKinds": [
+    "create",
+    "insert"
+  ],
+  "why": "two kinds in one call; the shape the round-trip argument stands or falls on",
+  "solution": [
+    {
+      "kind": "create",
+      "path": "src/csv.ts",
+      "content": "export function csvFormat(rows: string[][]): string {\n  return rows.map((row) => row.join(\",\")).join(\"\\n\");\n}\n"
+    },
+    {
+      "kind": "insert",
+      "path": "src/registry.ts",
+      "anchor": "@start",
+      "text": "import { csvFormat } from \"./csv.ts\";"
+    },
+    {
+      "kind": "insert",
+      "path": "src/registry.ts",
+      "anchor": "  text: textFormat,",
+      "text": "  csv: csvFormat,"
+    }
+  ]
+}

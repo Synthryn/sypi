@@ -3,6 +3,8 @@
   "ignorePatterns": [
     // Vendored upstream tree keeps upstream formatting — never reformat;
     // adopt directories progressively as they are deliberately absorbed
-    "packages"
+    "packages",
+    // Benchmark fixtures are scored input trees, not project source
+    "test/bench/edit/corpus"
   ]
 }

@@ -135,13 +135,29 @@ function errno(error: unknown): string {
 }
 
 /**
+ * The real directory plus the name, so two spellings of one file resolve to one
+ * `resolved` and a batch groups them as one target instead of committing twice
+ * over the same bytes. The file itself is deliberately not resolved here - a
+ * symlink is handled below, and a file that does not exist yet has no real path.
+ */
+function canonical(abs: string): string {
+  try {
+    return join(realpathSync(dirname(abs)), basename(abs));
+  } catch {
+    // The parent does not exist either: only a create reaches this, and nothing
+    // can alias a path whose directory this call is about to make.
+    return abs;
+  }
+}
+
+/**
  * Read one target and everything the commit needs to know about it. A symlink
  * is written *through* rather than over: rename onto the link would replace the
  * link with a regular file, so the link is resolved first and the real file is
  * the one staged and renamed.
  */
 export function snapshot(requested: string, cwd: string): Snapshot {
-  const abs = isAbsolute(requested) ? requested : join(cwd, requested);
+  const abs = canonical(isAbsolute(requested) ? requested : join(cwd, requested));
   let link;
   try {
     link = lstatSync(abs);

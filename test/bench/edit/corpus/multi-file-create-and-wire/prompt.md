@@ -1,0 +1,1 @@
+Add a CSV formatter at `src/csv.ts` exporting `csvFormat(rows)`, which joins each row with commas and the rows with newlines, then register it in `src/registry.ts` under the key `csv`, importing it at the top with the other formats in alphabetical order.
