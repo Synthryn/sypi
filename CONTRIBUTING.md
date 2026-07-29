@@ -56,6 +56,10 @@ The fastest path to a merge is a small PR that does one thing.
 - Local commit hooks, and the concrete steps to add a new extension:
   [Contributing reference](https://jardo5.github.io/sypi/reference/contributing/)
   on the docs site.
+- Writing an extension — a worked example from an empty directory, the
+  full API surface, and testing guidance:
+  [Authoring Extensions](https://jardo5.github.io/sypi/reference/authoring-extensions/)
+  on the docs site.
 - Design laws, storage model, the gate, TypeScript rules, glyph policy,
   commit conventions: [`AGENTS.md`](./AGENTS.md).
 

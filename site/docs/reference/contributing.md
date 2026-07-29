@@ -70,9 +70,14 @@ Two things the loop does not cover: an edit to the vendored tree under
 
 ## Adding a new extension
 
+The full guide — a worked example from an empty directory to a working
+extension, the complete API surface, and testing guidance — is
+[Authoring Extensions](authoring-extensions.md). The short version:
+
 1. Create `extensions/sypi-<name>/` with an `index.ts` that registers the
-   extension (at most one model-facing tool; import only from
-   `../../core`).
+   extension (at most one model-facing tool; import shared core modules
+   directly — `../../core/<module>.ts`, there is no core barrel — and
+   never another extension).
 2. Add a `test.ts` using the fake `pi`/`ctx` harness in `test/harness.ts` —
    assert your tool and hook behavior, plus a CLI smoke test for anything
    that shells out. Tests run against a temp agent dir, never real `~/.pi`.
@@ -81,7 +86,9 @@ Two things the loop does not cover: an edit to the vendored tree under
 4. Add `extensions/sypi-<name>/index.ts` to the `pi.extensions` array in
    `package.json`. The loader gates that path against the active profile
    before importing it, so a profile-disabled extension is never
-   transpiled; nothing extra is needed to opt in.
+   transpiled; nothing extra is needed to opt in. An extension meant to be
+   optional (installed via `/ext`) instead gets its own `package.json`
+   declaring a `pi.extensionApi` range — see the authoring guide.
 5. Run `npm run check` and confirm it's green.
 
 An extension is "shipped" once it's listed in the `pi.extensions` manifest,

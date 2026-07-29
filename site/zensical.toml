@@ -37,6 +37,7 @@ nav = [
     { "Extensions" = "reference/extensions.md" },
     { "Themes" = "reference/themes.md" },
     { "Subagent Routing" = "reference/subagent-routing.md" },
+    { "Authoring Extensions" = "reference/authoring-extensions.md" },
     { "Contributing" = "reference/contributing.md" },
     { "Security" = "reference/security.md" },
   ] },
