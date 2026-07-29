@@ -6,11 +6,11 @@ displays. Four passive hooks (`agent_start`/`agent_settled` for runs, `turn_star
 `assistantUsageMessage`, `tool_execution_start`/`tool_execution_end` for tool
 calls, and `before_provider_request`/`after_provider_response` for provider
 requests) write cost and latency into a SQLite database at
-`~/.pi/agent/sypi/telemetry/telemetry.db` via the built-in `node:sqlite`
-(the same zero-dependency approach `sypi-memory`/`sypi-toolresult` use, so
-no runtime dependency is added). Every insert fails open: if `node:sqlite`
-is unavailable the hooks still fire and simply write nothing, so telemetry can
-never break a turn. Growth is bounded by a row-cap prune (`store.ts`'s
+`~/.pi/agent/sypi/telemetry/telemetry.db` via `core/sqlite`'s runtime-neutral
+handle (the same zero-dependency approach `sypi-memory` uses, so no runtime
+dependency is added and compiled binaries work too). Every insert fails open:
+if no SQLite driver is available the hooks still fire and simply write
+nothing, so telemetry can never break a turn. Growth is bounded by a row-cap prune (`store.ts`'s
 `MAX_RUNS`/`MAX_TURNS`/`MAX_TOOL_CALLS`/`MAX_PROVIDER_REQUESTS`) swept once per
 `session_start`. There is **no** model-facing tool or new command, so zero tokens
 are added to the model surface. The one optional UI surface is display-only: when a

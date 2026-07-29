@@ -4,9 +4,9 @@
  * insert becomes a silent no-op rather than crashing a hook, because telemetry
  * must never be the reason a turn fails.
  */
-import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 import { stateDir } from "../../core/paths.ts";
+import { openSqlite, type SqliteDatabase } from "../../core/sqlite.ts";
 
 /**
  * Bounded growth (row-cap prune, not age-based): a fixed cap is O(1) to
@@ -19,83 +19,89 @@ export const MAX_TURNS = 20_000;
 export const MAX_TOOL_CALLS = 50_000;
 export const MAX_PROVIDER_REQUESTS = 50_000;
 
-let db: DatabaseSync | undefined;
-let dbUnavailable = false;
+// One statement per entry: `exec` on the shared handle runs only the first
+// statement of a script on one of the runtimes it serves.
+const SCHEMA = [
+  `create table if not exists runs(
+    id integer primary key autoincrement,
+    run_id text unique not null,
+    session_id text not null,
+    cwd text not null,
+    started_at integer not null,
+    ended_at integer,
+    provider text,
+    model text,
+    turn_count integer not null default 0,
+    tool_call_count integer not null default 0,
+    cost_usd real not null default 0,
+    input_tokens integer not null default 0,
+    output_tokens integer not null default 0,
+    cache_read_tokens integer not null default 0,
+    cache_write_tokens integer not null default 0
+  )`,
+  `create index if not exists runs_started on runs(started_at)`,
+  `create table if not exists turns(
+    id integer primary key autoincrement,
+    run_id text not null,
+    turn_index integer not null,
+    started_at integer not null,
+    ended_at integer not null,
+    latency_ms integer not null,
+    provider text,
+    model text,
+    cost_usd real not null default 0,
+    input_tokens integer not null default 0,
+    output_tokens integer not null default 0,
+    cache_read_tokens integer not null default 0,
+    cache_write_tokens integer not null default 0
+  )`,
+  `create index if not exists turns_run on turns(run_id)`,
+  `create table if not exists tool_calls(
+    id integer primary key autoincrement,
+    run_id text not null,
+    turn_index integer,
+    tool_call_id text not null,
+    tool_name text not null,
+    started_at integer not null,
+    ended_at integer not null,
+    latency_ms integer not null,
+    is_error integer not null default 0
+  )`,
+  `create index if not exists tool_calls_run on tool_calls(run_id)`,
+  `create table if not exists provider_requests(
+    id integer primary key autoincrement,
+    run_id text,
+    started_at integer not null,
+    ended_at integer not null,
+    latency_ms integer not null,
+    status integer,
+    provider text,
+    model text
+  )`,
+  `create index if not exists provider_requests_run on provider_requests(run_id)`,
+] as const;
 
-function openDb(): DatabaseSync | undefined {
-  if (dbUnavailable) return undefined;
-  if (db !== undefined) return db;
-  try {
-    const path = join(stateDir("telemetry"), "telemetry.db");
-    const opened = new DatabaseSync(path);
-    opened.exec(`
-      create table if not exists runs(
-        id integer primary key autoincrement,
-        run_id text unique not null,
-        session_id text not null,
-        cwd text not null,
-        started_at integer not null,
-        ended_at integer,
-        provider text,
-        model text,
-        turn_count integer not null default 0,
-        tool_call_count integer not null default 0,
-        cost_usd real not null default 0,
-        input_tokens integer not null default 0,
-        output_tokens integer not null default 0,
-        cache_read_tokens integer not null default 0,
-        cache_write_tokens integer not null default 0
-      );
-      create index if not exists runs_started on runs(started_at);
+let db: SqliteDatabase | undefined;
+let opening: Promise<SqliteDatabase | undefined> | undefined;
 
-      create table if not exists turns(
-        id integer primary key autoincrement,
-        run_id text not null,
-        turn_index integer not null,
-        started_at integer not null,
-        ended_at integer not null,
-        latency_ms integer not null,
-        provider text,
-        model text,
-        cost_usd real not null default 0,
-        input_tokens integer not null default 0,
-        output_tokens integer not null default 0,
-        cache_read_tokens integer not null default 0,
-        cache_write_tokens integer not null default 0
-      );
-      create index if not exists turns_run on turns(run_id);
-
-      create table if not exists tool_calls(
-        id integer primary key autoincrement,
-        run_id text not null,
-        turn_index integer,
-        tool_call_id text not null,
-        tool_name text not null,
-        started_at integer not null,
-        ended_at integer not null,
-        latency_ms integer not null,
-        is_error integer not null default 0
-      );
-      create index if not exists tool_calls_run on tool_calls(run_id);
-
-      create table if not exists provider_requests(
-        id integer primary key autoincrement,
-        run_id text,
-        started_at integer not null,
-        ended_at integer not null,
-        latency_ms integer not null,
-        status integer,
-        provider text,
-        model text
-      );
-      create index if not exists provider_requests_run on provider_requests(run_id);
-    `);
-    db = opened;
-    return opened;
-  } catch {
-    dbUnavailable = true; // no node:sqlite on this host: recording stays a no-op
-    return undefined;
-  }
+/**
+ * Settle-once open through the runtime-neutral core seam. A settled
+ * `undefined` promise is the unavailability latch: no driver (or an unopenable
+ * DB) is decided once, and every later insert resolves as a no-op.
+ */
+function openDb(): Promise<SqliteDatabase | undefined> {
+  opening ??= (async (): Promise<SqliteDatabase | undefined> => {
+    try {
+      const path = join(stateDir("telemetry"), "telemetry.db");
+      const handle = await openSqlite(path);
+      for (const statement of SCHEMA) handle.db.exec(statement);
+      db = handle.db;
+      return db;
+    } catch {
+      return undefined; // no SQLite driver on this host: recording stays a no-op
+    }
+  })();
+  return opening;
 }
 
 /** Drop the cached handle (tests, so a fresh temp home opens a fresh DB). */
@@ -108,7 +114,7 @@ export function resetTelemetryDb(): void {
     }
   }
   db = undefined;
-  dbUnavailable = false;
+  opening = undefined;
 }
 
 export interface RunStart {
@@ -120,8 +126,8 @@ export interface RunStart {
   readonly model: string | undefined;
 }
 
-export function insertRun(run: RunStart): void {
-  const conn = openDb();
+export async function insertRun(run: RunStart): Promise<void> {
+  const conn = await openDb();
   if (conn === undefined) return;
   conn
     .prepare(
@@ -143,8 +149,8 @@ export interface RunFinish {
   readonly cacheWriteTokens: number;
 }
 
-export function finishRun(run: RunFinish): void {
-  const conn = openDb();
+export async function finishRun(run: RunFinish): Promise<void> {
+  const conn = await openDb();
   if (conn === undefined) return;
   conn
     .prepare(
@@ -180,8 +186,8 @@ export interface TurnRecord {
   readonly cacheWriteTokens: number;
 }
 
-export function insertTurn(turn: TurnRecord): void {
-  const conn = openDb();
+export async function insertTurn(turn: TurnRecord): Promise<void> {
+  const conn = await openDb();
   if (conn === undefined) return;
   conn
     .prepare(
@@ -216,8 +222,8 @@ export interface ToolCallRecord {
   readonly isError: boolean;
 }
 
-export function insertToolCall(call: ToolCallRecord): void {
-  const conn = openDb();
+export async function insertToolCall(call: ToolCallRecord): Promise<void> {
+  const conn = await openDb();
   if (conn === undefined) return;
   conn
     .prepare(
@@ -247,8 +253,8 @@ export interface ProviderRequestRecord {
   readonly model: string | undefined;
 }
 
-export function insertProviderRequest(req: ProviderRequestRecord): void {
-  const conn = openDb();
+export async function insertProviderRequest(req: ProviderRequestRecord): Promise<void> {
+  const conn = await openDb();
   if (conn === undefined) return;
   conn
     .prepare(
@@ -267,14 +273,14 @@ export function insertProviderRequest(req: ProviderRequestRecord): void {
 }
 
 /** Row-cap sweep: keep only the most recent `cap` rows in `table` (by `id`). */
-function pruneTable(conn: DatabaseSync, table: string, cap: number): void {
+function pruneTable(conn: SqliteDatabase, table: string, cap: number): void {
   conn.exec(
     `delete from ${table} where id <= (select coalesce(max(id), 0) from ${table}) - ${cap}`,
   );
 }
 
-export function pruneAll(): void {
-  const conn = openDb();
+export async function pruneAll(): Promise<void> {
+  const conn = await openDb();
   if (conn === undefined) return;
   pruneTable(conn, "runs", MAX_RUNS);
   pruneTable(conn, "turns", MAX_TURNS);

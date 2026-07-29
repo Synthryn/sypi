@@ -4,6 +4,7 @@
  * pure summary-card formatting.
  */
 import { DatabaseSync } from "node:sqlite";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { card } from "../../core/tui/card.ts";
@@ -156,12 +157,12 @@ describe("run/turn/tool-call/provider-request lifecycle through the hooks", () =
 });
 
 describe("row-cap prune (store.ts)", () => {
-  it("keeps only the most recent MAX_RUNS rows", () => {
+  it("keeps only the most recent MAX_RUNS rows", async () => {
     const h = createHarness();
     resetTelemetryDb();
     const overflow = 50;
     for (let i = 0; i < MAX_RUNS + overflow; i += 1) {
-      insertRun({
+      await insertRun({
         runId: `run-${i}`,
         sessionId: "s",
         cwd: h.cwd,
@@ -170,7 +171,7 @@ describe("row-cap prune (store.ts)", () => {
         model: "claude-test",
       });
     }
-    pruneAll();
+    await pruneAll();
     const db = openTelemetryDb(h.home);
     const row = db.prepare("select count(*) as n from runs").get() as { n: number };
     expect(row.n).toBe(MAX_RUNS);
@@ -178,6 +179,40 @@ describe("row-cap prune (store.ts)", () => {
     const oldest = db.prepare("select min(started_at) as m from runs").get() as { m: number };
     expect(oldest.m).toBe(overflow);
     db.close();
+  });
+});
+
+describe("loading without a node:sqlite builtin (store.ts)", () => {
+  it("no shipped module of this extension imports a sqlite builtin statically", () => {
+    for (const name of ["store.ts", "index.ts", "summary-card.ts"]) {
+      const source = readFileSync(new URL(name, import.meta.url), "utf8");
+      expect(source, name).not.toMatch(/^import\s+(?!type\b)[^;]*"(?:node|bun):sqlite"/m);
+    }
+  });
+
+  it("inserts are silent no-ops when the database cannot open", async () => {
+    const h = createHarness();
+    resetTelemetryDb();
+    const previous = process.env["PI_CODING_AGENT_DIR"];
+    const blocker = join(h.home, "blocker");
+    writeFileSync(blocker, "");
+    process.env["PI_CODING_AGENT_DIR"] = join(blocker, "nested");
+    try {
+      await insertRun({
+        runId: "r0",
+        sessionId: "s",
+        cwd: h.cwd,
+        startedAt: 0,
+        provider: undefined,
+        model: undefined,
+      });
+      await pruneAll();
+    } finally {
+      if (previous === undefined) delete process.env["PI_CODING_AGENT_DIR"];
+      else process.env["PI_CODING_AGENT_DIR"] = previous;
+      resetTelemetryDb();
+    }
+    expect(existsSync(join(h.home, "sypi", "telemetry", "telemetry.db"))).toBe(false);
   });
 });
 

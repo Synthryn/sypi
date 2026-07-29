@@ -1,7 +1,7 @@
 /**
  * sypi-telemetry: durable SQLite metrics over runs, turns, tool calls, and
  * provider requests. Passive lifecycle hooks only — no model-facing tool or
- * command. Every insert fails open: if `node:sqlite` is unavailable, hooks
+ * command. Every insert fails open: if no SQLite driver is available, hooks
  * still fire and write nothing, so telemetry never breaks a turn.
  */
 import { randomUUID } from "node:crypto";
@@ -58,11 +58,11 @@ export default function (pi: ExtensionAPI): void {
   const toolStarts = new Map<string, number>();
   const providerStarts: number[] = []; // LIFO: requests are not expected to overlap
 
-  pi.on("session_start", () => {
-    pruneAll();
+  pi.on("session_start", async () => {
+    await pruneAll();
   });
 
-  pi.on("agent_start", (_event, ctx) => {
+  pi.on("agent_start", async (_event, ctx) => {
     const runId = randomUUID();
     const startedAt = Date.now();
     run = {
@@ -77,7 +77,7 @@ export default function (pi: ExtensionAPI): void {
       cacheWriteTokens: 0,
     };
     const sessionFile = ctx.sessionManager.getSessionFile();
-    insertRun({
+    await insertRun({
       runId,
       sessionId: sessionFile === undefined ? "unknown" : basename(sessionFile),
       cwd: ctx.cwd,
@@ -92,7 +92,7 @@ export default function (pi: ExtensionAPI): void {
     currentTurnIndex = event.turnIndex;
   });
 
-  pi.on("turn_end", (event, ctx) => {
+  pi.on("turn_end", async (event, ctx) => {
     if (run === undefined) return;
     const startedAt = turnStarts.get(event.turnIndex) ?? Date.now();
     turnStarts.delete(event.turnIndex);
@@ -113,7 +113,7 @@ export default function (pi: ExtensionAPI): void {
     run.cacheReadTokens += cacheReadTokens;
     run.cacheWriteTokens += cacheWriteTokens;
 
-    insertTurn({
+    await insertTurn({
       runId: run.runId,
       turnIndex: event.turnIndex,
       startedAt,
@@ -133,13 +133,13 @@ export default function (pi: ExtensionAPI): void {
     toolStarts.set(event.toolCallId, Date.now());
   });
 
-  pi.on("tool_execution_end", (event) => {
+  pi.on("tool_execution_end", async (event) => {
     if (run === undefined) return;
     const startedAt = toolStarts.get(event.toolCallId) ?? Date.now();
     toolStarts.delete(event.toolCallId);
     const endedAt = Date.now();
     run.toolCallCount += 1;
-    insertToolCall({
+    await insertToolCall({
       runId: run.runId,
       turnIndex: currentTurnIndex,
       toolCallId: event.toolCallId,
@@ -155,11 +155,11 @@ export default function (pi: ExtensionAPI): void {
     providerStarts.push(Date.now());
   });
 
-  pi.on("after_provider_response", (event, ctx) => {
+  pi.on("after_provider_response", async (event, ctx) => {
     const startedAt = providerStarts.pop();
     if (startedAt === undefined) return; // unmatched response: drop rather than mis-attribute
     const endedAt = Date.now();
-    insertProviderRequest({
+    await insertProviderRequest({
       runId: run?.runId,
       startedAt,
       endedAt,
@@ -170,10 +170,10 @@ export default function (pi: ExtensionAPI): void {
     });
   });
 
-  pi.on("agent_settled", () => {
+  pi.on("agent_settled", async () => {
     if (run === undefined) return;
     const endedAt = Date.now();
-    finishRun({
+    await finishRun({
       runId: run.runId,
       endedAt,
       turnCount: run.turnCount,
