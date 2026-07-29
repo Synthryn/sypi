@@ -38,6 +38,19 @@ lint and format check and refuses the commit if either fails; `commit-msg`
 enforces Conventional Commits. Emergency bypass is `git commit --no-verify`
 — CI still runs the same checks.
 
+## Review and merge
+
+Open PRs against `master`. The PR template walks through what a review
+looks for; two things gate a merge:
+
+- **The green gate.** The `green gate` CI job must pass — it aggregates
+  every matrix leg of `npm run check`.
+- **Maintainer review.** The mechanical checks are a floor; a maintainer
+  reviews for the rest of `AGENTS.md` — surgical scope, naming, UI wording
+  — before merging.
+
+The fastest path to a merge is a small PR that does one thing.
+
 ## Depth
 
 - Local commit hooks, and the concrete steps to add a new extension:
