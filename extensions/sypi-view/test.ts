@@ -13,7 +13,9 @@ import {
   type MdBlock,
   type MdStyle,
 } from "../../core/markdown.ts";
+import { writeProfile } from "../../core/profile.ts";
 import { createHarness, type Harness, type ToolResultLike } from "../../test/harness.ts";
+import { DEFAULT_VIEW_CONFIG, readViewConfig } from "./config.ts";
 import extension, {
   buildMdMenu,
   buildViewLines,
@@ -374,6 +376,23 @@ describe("sypi-view /md picker helpers", () => {
 
   it("findMarkdownFiles never throws on an unreadable directory", () => {
     expect(findMarkdownFiles(join("/", "does", "not", "exist"))).toEqual([]);
+  });
+
+  it("findMarkdownFiles honors the maxFiles cap", () => {
+    const h = createHarness();
+    for (const name of ["a.md", "b.md", "c.md"]) writeFileSync(join(h.cwd, name), "# x");
+    expect(findMarkdownFiles(h.cwd, 2)).toHaveLength(2);
+    expect(findMarkdownFiles(h.cwd)).toHaveLength(3);
+  });
+
+  it("readViewConfig reads view.maxMdFiles and rejects a bad value", () => {
+    const h = createHarness();
+    writeProfile({ name: "personal", view: { maxMdFiles: 1 } });
+    expect(readViewConfig(h.cwd).maxMdFiles).toBe(1);
+    writeProfile({ name: "personal", view: { maxMdFiles: -3 } });
+    expect(readViewConfig(h.cwd).maxMdFiles).toBe(DEFAULT_VIEW_CONFIG.maxMdFiles);
+    writeProfile({ name: "personal" });
+    expect(readViewConfig(h.cwd).maxMdFiles).toBe(DEFAULT_VIEW_CONFIG.maxMdFiles);
   });
 
   it("buildMdMenu maps each path to a SelectItem with matching value/label", () => {

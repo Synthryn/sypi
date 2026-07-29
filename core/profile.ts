@@ -556,6 +556,12 @@ const PROFILE_FIELDS = {
       { description: "per-command visibility and naming" },
     ),
   ),
+  view: Type.Optional(
+    Type.Object(
+      { maxMdFiles: optNum("markdown files the /md picker lists at most (default 500)") },
+      { description: "inline markdown rendering (sypi-view)" },
+    ),
+  ),
   promptGuidelines: optBool("append the standing prompt guidelines (default on)"),
   promptDocs: optBool("point the model at the bundled documentation (default off)"),
 } as const;

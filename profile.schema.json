@@ -948,6 +948,16 @@
       },
       "description": "per-command visibility and naming"
     },
+    "view": {
+      "type": "object",
+      "properties": {
+        "maxMdFiles": {
+          "type": "number",
+          "description": "markdown files the /md picker lists at most (default 500)"
+        }
+      },
+      "description": "inline markdown rendering (sypi-view)"
+    },
     "promptGuidelines": {
       "type": "boolean",
       "description": "append the standing prompt guidelines (default on)"

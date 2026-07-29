@@ -18,6 +18,7 @@ import { genericToolCard, strArg, toolCardRenderers } from "../../core/toolcard.
 import type { MdStyle } from "../../core/markdown.ts";
 import { mountBoard } from "../../core/tui/board.ts";
 import { renderMarkdown } from "../../core/markdown.ts";
+import { DEFAULT_VIEW_CONFIG, readViewConfig } from "./config.ts";
 
 export const ENTRY_TYPE = "sypi.view.md";
 /** Keybinding that toggles collapsed tool/message output (default ctrl+o). */
@@ -39,8 +40,6 @@ const IGNORED_DIRS = new Set([
   ".next",
   "vendor",
 ]);
-/** Picker list cap: this is a menu, not an index, so a modest number suffices. */
-const MAX_MD_FILES = 500;
 const PICKER_MAX_VISIBLE = 10;
 const PICKER_LAYOUT: SelectListLayoutOptions = {
   minPrimaryColumnWidth: 10,
@@ -55,13 +54,16 @@ function extensionOf(name: string): string {
 /**
  * Stack-based recursive walk from `root`, returning repo-relative `.md`/
  * `.markdown` paths (posix-joined), sorted for a stable picker order. Skips
- * `IGNORED_DIRS` and dotdirs; capped at `MAX_MD_FILES`; never throws (an
- * unreadable directory is skipped, not fatal).
+ * `IGNORED_DIRS` and dotdirs; capped at `maxFiles` (profile `view.maxMdFiles`);
+ * never throws (an unreadable directory is skipped, not fatal).
  */
-export function findMarkdownFiles(root: string): string[] {
+export function findMarkdownFiles(
+  root: string,
+  maxFiles: number = DEFAULT_VIEW_CONFIG.maxMdFiles,
+): string[] {
   const files: string[] = [];
   const stack: string[] = [root];
-  while (stack.length > 0 && files.length < MAX_MD_FILES) {
+  while (stack.length > 0 && files.length < maxFiles) {
     const dir = stack.pop();
     if (dir === undefined) break;
     let entries: Dirent[];
@@ -78,7 +80,7 @@ export function findMarkdownFiles(root: string): string[] {
       }
       if (!entry.isFile() || !MD_EXTENSIONS.has(extensionOf(entry.name))) continue;
       files.push(relative(root, full).split(sep).join("/"));
-      if (files.length >= MAX_MD_FILES) break;
+      if (files.length >= maxFiles) break;
     }
   }
   return files.toSorted();
@@ -310,7 +312,7 @@ export default function (pi: ExtensionAPI): void {
         return;
       }
 
-      const paths = findMarkdownFiles(ctx.cwd);
+      const paths = findMarkdownFiles(ctx.cwd, readViewConfig(ctx.cwd).maxMdFiles);
       if (paths.length === 0) {
         ctx.ui.notify("md: no markdown files found in project", "info");
         return;
