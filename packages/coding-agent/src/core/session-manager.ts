@@ -184,7 +184,12 @@ export interface SessionInfo {
 	modified: Date;
 	messageCount: number;
 	firstMessage: string;
-	allMessagesText: string;
+	/**
+	 * Full message text, for content search only. Listing never populates this —
+	 * holding every message of every session would grow with total history — so
+	 * it is absent until `loadSessionSearchText` hydrates the sessions on show.
+	 */
+	allMessagesText?: string;
 }
 
 export type ReadonlySessionManager = Pick<
@@ -690,7 +695,6 @@ async function buildSessionInfo(filePath: string): Promise<SessionInfo | null> {
 		let header: SessionHeader | null = null;
 		let messageCount = 0;
 		let firstMessage = "";
-		const allMessages: string[] = [];
 		let name: string | undefined;
 		let lastActivityTime: number | undefined;
 
@@ -726,11 +730,9 @@ async function buildSessionInfo(filePath: string): Promise<SessionInfo | null> {
 			if (!isMessageWithContent(message)) continue;
 			if (message.role !== "user" && message.role !== "assistant") continue;
 
+			if (firstMessage) continue;
 			const textContent = extractTextContent(message);
-			if (!textContent) continue;
-
-			allMessages.push(textContent);
-			if (!firstMessage && message.role === "user") {
+			if (textContent && message.role === "user") {
 				firstMessage = textContent;
 			}
 		}
@@ -757,11 +759,62 @@ async function buildSessionInfo(filePath: string): Promise<SessionInfo | null> {
 			modified,
 			messageCount,
 			firstMessage: firstMessage || "(no messages)",
-			allMessagesText: allMessages.join(" "),
 		};
 	} catch {
 		return null;
 	}
+}
+
+/**
+ * Concatenated user and assistant text of one session, for content search.
+ * Separate from `buildSessionInfo` because listing needs the summary and not
+ * the body; only a session the user actually searches pays this read.
+ */
+async function readSessionText(filePath: string): Promise<string> {
+	const parts: string[] = [];
+	try {
+		const rl = createInterface({
+			input: createReadStream(filePath, { encoding: "utf8" }),
+			crlfDelay: Infinity,
+		});
+		for await (const line of rl) {
+			const entry = parseSessionEntryLine(line);
+			if (!entry || entry.type !== "message") continue;
+			const message = entry.message;
+			if (!isMessageWithContent(message)) continue;
+			if (message.role !== "user" && message.role !== "assistant") continue;
+			const textContent = extractTextContent(message);
+			if (textContent) parts.push(textContent);
+		}
+	} catch {
+		return parts.join(" ");
+	}
+	return parts.join(" ");
+}
+
+/**
+ * Hydrate `allMessagesText` on the given sessions so content search can match
+ * against message bodies. Safe to call repeatedly: an already-hydrated session
+ * is skipped, so re-running after a partial pass only reads what is missing.
+ */
+export async function loadSessionSearchText(
+	sessions: readonly SessionInfo[],
+	signal?: AbortSignal,
+): Promise<void> {
+	const pending = sessions.filter((session) => session.allMessagesText === undefined);
+	let nextIndex = 0;
+
+	const worker = async (): Promise<void> => {
+		while (nextIndex < pending.length) {
+			if (signal?.aborted) return;
+			const session = pending[nextIndex++];
+			if (!session) return;
+			session.allMessagesText = await readSessionText(session.path);
+		}
+	};
+
+	const workers = Math.min(MAX_CONCURRENT_SESSION_INFO_LOADS, pending.length);
+	await Promise.all(Array.from({ length: workers }, worker));
 }
 
 export type SessionListProgress = (loaded: number, total: number) => void;

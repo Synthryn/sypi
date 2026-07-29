@@ -5,7 +5,9 @@
  * createAgentSession() options. The SDK does the heavy lifting.
  */
 
+import { openSync } from "node:fs";
 import { createInterface } from "node:readline";
+import { ReadStream as TtyReadStream } from "node:tty";
 import { type ImageContent, modelsAreEqual } from "@synthryn/sypi-ai";
 import chalk from "chalk";
 import { type Args, type Mode, parseArgs, printHelp } from "./cli/args.ts";
@@ -81,6 +83,45 @@ async function readPipedStdin(): Promise<string | undefined> {
 		});
 		process.stdin.resume();
 	});
+}
+
+/**
+ * Point `process.stdin` at the controlling terminal after piped content has
+ * been consumed, so a piped-in message can hand off to a real interactive
+ * session instead of forcing print mode. The TUI reads `process.stdin`
+ * directly, so replacing the property is what makes the handoff reach it.
+ *
+ * Returns false when there is no controlling terminal to reopen — a cron job,
+ * a CI step, a daemon — which is exactly when staying in print mode is right.
+ *
+ * Windows is deliberately excluded: it has no `/dev/tty`, and while `CONIN$`
+ * is the analog, Node cannot open it as a `tty.ReadStream`. Piped stdin there
+ * keeps the existing print-mode behaviour rather than pretending to hand off.
+ */
+/**
+ * Whether a non-TTY stdin should be treated as "seed an interactive session"
+ * rather than "this invocation is not interactive". Only the implicit
+ * downgrade is in scope: an explicit --print, an explicit --mode, and the
+ * metadata-only commands all answer false, as does a stdout that is not a
+ * terminal, since interactive is impossible without one.
+ */
+export function shouldHandOffPipedStdin(parsed: Args, stdinIsTTY: boolean, stdoutIsTTY: boolean): boolean {
+	if (parsed.print || parsed.mode !== undefined) return false;
+	if (isPlainRuntimeMetadataCommand(parsed)) return false;
+	return stdoutIsTTY && !stdinIsTTY;
+}
+
+function reopenControllingTerminalAsStdin(): boolean {
+	if (process.platform === "win32") {
+		return false;
+	}
+	try {
+		const stdin = new TtyReadStream(openSync("/dev/tty", "r"));
+		Object.defineProperty(process, "stdin", { configurable: true, get: () => stdin });
+		return true;
+	} catch {
+		return false;
+	}
 }
 
 function collectSettingsDiagnostics(
@@ -589,6 +630,21 @@ export async function main(args: string[], options?: MainOptions) {
 		process.exit(0);
 	}
 
+	// Piped stdin used to force print mode outright, so there was no way to seed
+	// a session from a pipe and then keep working in it. Consume the pipe here
+	// and hand stdin back to the terminal, which lets resolveAppMode below see a
+	// TTY and choose interactive on its own. Explicit --print and the rpc/json
+	// modes never reach this, so only the implicit downgrade changes.
+	let pipedStdin: string | undefined;
+	let pipedStdinConsumed = false;
+	if (shouldHandOffPipedStdin(parsed, Boolean(process.stdin.isTTY), Boolean(process.stdout.isTTY))) {
+		pipedStdin = await readPipedStdin();
+		pipedStdinConsumed = true;
+		if (pipedStdin !== undefined) {
+			reopenControllingTerminalAsStdin();
+		}
+	}
+
 	let appMode = resolveAppMode(parsed, process.stdin.isTTY, process.stdout.isTTY);
 	const shouldTakeOverStdout = appMode !== "interactive" && !isPlainRuntimeMetadataCommand(parsed);
 	if (shouldTakeOverStdout) {
@@ -817,11 +873,10 @@ export async function main(args: string[], options?: MainOptions) {
 
 	// Read piped stdin content (if any) - skip for RPC mode which uses stdin for JSON-RPC
 	let stdinContent: string | undefined;
-	if (appMode !== "rpc") {
+	if (pipedStdinConsumed) {
+		stdinContent = pipedStdin;
+	} else if (appMode !== "rpc") {
 		stdinContent = await readPipedStdin();
-		if (stdinContent !== undefined && appMode === "interactive") {
-			appMode = "print";
-		}
 	}
 	time("readPipedStdin");
 

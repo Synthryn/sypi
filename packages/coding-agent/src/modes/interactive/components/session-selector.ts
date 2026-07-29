@@ -14,7 +14,7 @@ import {
 	visibleWidth,
 } from "@synthryn/sypi-tui";
 import { KeybindingsManager } from "../../../core/keybindings.ts";
-import type { SessionInfo, SessionListProgress } from "../../../core/session-manager.ts";
+import { loadSessionSearchText, type SessionInfo, type SessionListProgress } from "../../../core/session-manager.ts";
 import { canonicalizePath as _canonicalizePath } from "../../../utils/paths.ts";
 import { theme } from "../theme/theme.ts";
 import { DynamicBorder } from "./dynamic-border.ts";
@@ -307,7 +307,10 @@ class SessionList implements Component, Focusable {
 	public onDeleteSession?: (sessionPath: string) => Promise<void>;
 	public onRenameSession?: (sessionPath: string) => void;
 	public onError?: (message: string) => void;
+	/** Fired when background search-text hydration changes what a query matches. */
+	public onSearchTextLoaded?: () => void;
 	private maxVisible: number = 10; // Max sessions visible (one line each)
+	private searchTextAbort?: AbortController;
 
 	// Focusable implementation - propagate to searchInput for IME cursor positioning
 	private _focused = false;
@@ -336,6 +339,7 @@ class SessionList implements Component, Focusable {
 		this.keybindings = keybindings;
 		this.currentSessionCanonicalPath = canonicalizePath(currentSessionFilePath);
 		this.filterSessions("");
+		this.startSearchTextLoad();
 
 		// Handle Enter in search input - select current item
 		this.searchInput.onSubmit = () => {
@@ -362,6 +366,25 @@ class SessionList implements Component, Focusable {
 		this.allSessions = sessions;
 		this.showCwd = showCwd;
 		this.filterSessions(this.searchInput.getValue());
+		this.startSearchTextLoad();
+	}
+
+	/**
+	 * Content search matches message bodies, which listing deliberately does not
+	 * load. Read them in the background so the list appears immediately and a
+	 * query typed before the read finishes re-runs against the fuller text.
+	 */
+	private startSearchTextLoad(): void {
+		this.searchTextAbort?.abort();
+		const abort = new AbortController();
+		this.searchTextAbort = abort;
+		const sessions = this.allSessions;
+		void loadSessionSearchText(sessions, abort.signal).then(() => {
+			if (abort.signal.aborted || this.allSessions !== sessions) return;
+			if (!this.searchInput.getValue().trim()) return;
+			this.filterSessions(this.searchInput.getValue());
+			this.onSearchTextLoaded?.();
+		});
 	}
 
 	private filterSessions(query: string): void {
@@ -825,6 +848,9 @@ export class SessionSelectorComponent extends Container implements Focusable {
 		};
 		this.sessionList.onError = (msg) => {
 			this.header.setStatusMessage({ type: "error", message: msg }, 3000);
+			this.requestRender();
+		};
+		this.sessionList.onSearchTextLoaded = () => {
 			this.requestRender();
 		};
 
