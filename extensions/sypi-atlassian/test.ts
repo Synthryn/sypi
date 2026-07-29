@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import type { SelectListTheme } from "@synthryn/sypi-tui";
@@ -24,20 +24,18 @@ import extension, {
   type AtlassianDeps,
 } from "./index.ts";
 import {
-  ATLASSIAN_API_BASE,
-  ATLASSIAN_AUTH_URL,
-  ATLASSIAN_TOKEN_URL,
   AUTH_TIMEOUT_MS,
   boundResult,
   configPath,
   DEFAULT_REDIRECT_URI,
-  DEFAULT_SCOPES,
   MAX_RESULT_CHARS,
   MCP_ENDPOINT,
   MCP_TIMEOUT_MS,
   authStorePath,
+  purgeSelfRegisteredCredentials,
   readAuth,
   storageToText,
+  storedAuthKind,
   textToAdf,
   tokenAllowsWrite,
   truncate,
@@ -134,7 +132,8 @@ function dig(value: unknown, ...keys: string[]): unknown {
   return current;
 }
 
-function seedConfig(extra?: Record<string, unknown>): void {
+/** Write the config file the withdrawn client-id path used to read. */
+function seedWithdrawnConfig(extra?: Record<string, unknown>): void {
   writeFileSync(configPath(), JSON.stringify({ clientId: "test-client", ...extra }));
 }
 
@@ -159,8 +158,25 @@ function fakeCredentialStore(opts?: { unavailable?: boolean }): CredentialStore 
   };
 }
 
+/**
+ * `setup` with a fake credential store unless the test supplies one, so no
+ * test ever reaches the real OS keyring (L20).
+ */
+function setupExt(pi: Parameters<typeof setup>[0], deps: AtlassianDeps): void {
+  setup(pi, { store: fakeCredentialStore(), ...deps });
+}
+
 function baseAuth(): StoredAuth {
-  return { access: "acc-1", refresh: "ref-1", cloudId: "cloud-1", siteUrl: SITE, siteName: "Acme" };
+  return {
+    access: "acc-1",
+    refresh: "ref-1",
+    cloudId: "cloud-1",
+    siteUrl: SITE,
+    siteName: "Acme",
+    clientId: "dcr-client-1",
+    tokenUrl: TOKEN_ENDPOINT,
+    scopes: [...READ_SCOPES, ...WRITE_SCOPES],
+  };
 }
 
 const okWaiter: AuthCodeCallbackWaiter = (_uri, state) =>
@@ -244,11 +260,6 @@ function mcpLoginScript(): Scripted[] {
   ];
 }
 
-/** Stored auth minted by the MCP DCR flow: routes ops over MCP, not REST. */
-function mcpAuth(): StoredAuth {
-  return { ...baseAuth(), clientId: "dcr-client-1", tokenUrl: TOKEN_ENDPOINT };
-}
-
 /** Parse the authorize URL out of the "Atlassian: open <url>" notification. */
 function authorizeUrl(h: Harness): URL {
   const note = h.notifications.findLast((n) => n.message.startsWith("Atlassian: open "));
@@ -277,11 +288,10 @@ function authedSetup(
   options?: { auth?: StoredAuth; deps?: Partial<AtlassianDeps>; profileAtlassian?: unknown },
 ): { h: Harness; seen: Recorded[] } {
   const h = createHarness();
-  seedConfig();
   writeAuth(options?.auth ?? baseAuth());
   if (options?.profileAtlassian !== undefined) seedProfile(options.profileAtlassian);
   const seen: Recorded[] = [];
-  setup(h.pi, { fetchImpl: scriptedFetch(script, seen), now: () => 0, ...options?.deps });
+  setupExt(h.pi, { fetchImpl: scriptedFetch(script, seen), now: () => 0, ...options?.deps });
   return { h, seen };
 }
 
@@ -353,12 +363,9 @@ describe("sypi-atlassian token storage", () => {
 
 describe("sypi-atlassian", () => {
   it("pins endpoints to Atlassian hosts and asks for offline_access", () => {
-    expect(ATLASSIAN_AUTH_URL.startsWith("https://auth.atlassian.com/")).toBe(true);
-    expect(ATLASSIAN_TOKEN_URL.startsWith("https://auth.atlassian.com/")).toBe(true);
-    expect(ATLASSIAN_API_BASE).toBe("https://api.atlassian.com");
     expect(MCP_METADATA_URL.startsWith("https://mcp.atlassian.com/")).toBe(true);
     expect(MCP_ENDPOINT).toBe("https://mcp.atlassian.com/v1/mcp");
-    expect(DEFAULT_SCOPES).toContain("offline_access");
+    expect(READ_SCOPES).toContain("offline_access");
   });
 
   it("keeps the scope sets least-privilege: reads never write, writes only write", () => {
@@ -381,7 +388,7 @@ describe("sypi-atlassian", () => {
   describe("gating", () => {
     it("hides the tool when no tokens are stored, but registers the command", () => {
       const h = createHarness();
-      setup(h.pi, { fetchImpl: scriptedFetch([], []), now: () => 0 });
+      setupExt(h.pi, { fetchImpl: scriptedFetch([], []), now: () => 0 });
       expect(h.tools.has("atlassian")).toBe(false);
       expect(h.commands.has("atlassian")).toBe(true);
     });
@@ -389,7 +396,7 @@ describe("sypi-atlassian", () => {
     it("registers the tool when tokens are present in sypi state", () => {
       const h = createHarness();
       writeAuth(baseAuth());
-      setup(h.pi, { fetchImpl: scriptedFetch([], []), now: () => 0 });
+      setupExt(h.pi, { fetchImpl: scriptedFetch([], []), now: () => 0 });
       expect(h.tools.has("atlassian")).toBe(true);
     });
 
@@ -400,7 +407,7 @@ describe("sypi-atlassian", () => {
       (profile as unknown as Record<string, unknown>)["atlassian"] = false;
       writeProfile(profile);
       writeState({ activeProfile: "no-atlassian" });
-      setup(h.pi, { fetchImpl: scriptedFetch([], []), now: () => 0 });
+      setupExt(h.pi, { fetchImpl: scriptedFetch([], []), now: () => 0 });
       expect(h.tools.has("atlassian")).toBe(false);
     });
 
@@ -490,19 +497,21 @@ describe("sypi-atlassian", () => {
     });
 
     it("still runs read ops in read-only mode", async () => {
-      const { h, seen } = authedSetup([{ status: 200, body: { issues: [] } }], {
-        profileAtlassian: { readOnly: true },
-      });
+      const { h, seen } = authedSetup(
+        [mcpInit(), mcpAck(), mcpToolText(2, JSON.stringify({ issues: [] }))],
+        { profileAtlassian: { readOnly: true } },
+      );
       const result = await h.callTool("atlassian", { op: "jira_search", jql: "x" });
       expect(result.isError).toBeFalsy();
       expect(result.content[0]?.text).toBe("no issues match");
-      expect(seen[0]?.url).toContain("/search/jql?");
+      expect(dig(jsonBody(seen[2]), "params", "name")).toBe("searchJiraIssuesUsingJql");
     });
 
     it("read-write mode dispatches write ops normally", async () => {
-      const { h } = authedSetup([{ status: 201, body: { key: "X-9" } }], {
-        profileAtlassian: { enabled: true },
-      });
+      const { h } = authedSetup(
+        [mcpInit(), mcpAck(), mcpToolText(2, JSON.stringify({ key: "X-9" }))],
+        { profileAtlassian: { enabled: true } },
+      );
       const result = await h.callTool("atlassian", {
         op: "create_issue",
         project: "X",
@@ -528,9 +537,11 @@ describe("sypi-atlassian", () => {
       expect(seen.length).toBe(0);
     });
 
-    it("legacy tokens without recorded scopes stay write-capable", () => {
-      expect(tokenAllowsWrite(baseAuth())).toBe(true);
+    it("tokens with no recorded scopes are treated as read-only", () => {
+      const { scopes: _drop, ...noScopes } = baseAuth();
+      expect(tokenAllowsWrite(noScopes)).toBe(false);
       expect(tokenAllowsWrite(undefined)).toBe(false);
+      expect(tokenAllowsWrite(baseAuth())).toBe(true);
       expect(tokenAllowsWrite({ ...baseAuth(), scopes: ["read:jira-work"] })).toBe(false);
       expect(tokenAllowsWrite({ ...baseAuth(), scopes: ["write:jira-work"] })).toBe(true);
     });
@@ -562,7 +573,7 @@ describe("sypi-atlassian", () => {
       const h = createHarness();
       const seen: Recorded[] = [];
       const fetchImpl = scriptedFetch(mcpLoginScript(), seen);
-      setup(h.pi, { fetchImpl, now: () => 0, waitForCallback: okWaiter });
+      setupExt(h.pi, { fetchImpl, now: () => 0, waitForCallback: okWaiter });
       expect(h.tools.has("atlassian")).toBe(false);
       await h.runCommand("atlassian", "login");
 
@@ -627,7 +638,7 @@ describe("sypi-atlassian", () => {
     it("derives the PKCE challenge as S256(code_verifier)", async () => {
       const h = createHarness();
       const seen: Recorded[] = [];
-      setup(h.pi, {
+      setupExt(h.pi, {
         fetchImpl: scriptedFetch(mcpLoginScript(), seen),
         now: () => 0,
         waitForCallback: okWaiter,
@@ -645,7 +656,7 @@ describe("sypi-atlassian", () => {
 
     it("requests ONLY read scopes by default, so the tool registers read-only", async () => {
       const h = createHarness();
-      setup(h.pi, {
+      setupExt(h.pi, {
         fetchImpl: scriptedFetch(mcpLoginScript(), []),
         now: () => 0,
         waitForCallback: okWaiter,
@@ -662,7 +673,7 @@ describe("sypi-atlassian", () => {
 
     it("login --write steps up: read + write scopes, tool registers read-write", async () => {
       const h = createHarness();
-      setup(h.pi, {
+      setupExt(h.pi, {
         fetchImpl: scriptedFetch(mcpLoginScript(), []),
         now: () => 0,
         waitForCallback: okWaiter,
@@ -678,7 +689,7 @@ describe("sypi-atlassian", () => {
 
     it("step-up after a read-only registration warns that the schema updates next session", async () => {
       const h = createHarness();
-      setup(h.pi, {
+      setupExt(h.pi, {
         fetchImpl: scriptedFetch([...mcpLoginScript(), ...mcpLoginScript()], []),
         now: () => 0,
         waitForCallback: okWaiter,
@@ -709,7 +720,7 @@ describe("sypi-atlassian", () => {
         ],
         seen,
       );
-      setup(h.pi, { fetchImpl, now: () => 0, waitForCallback: okWaiter });
+      setupExt(h.pi, { fetchImpl, now: () => 0, waitForCallback: okWaiter });
       h.queueSelect("Beta");
       await h.runCommand("atlassian", "login");
       expect(readAuth()?.cloudId).toBe("cloud-b");
@@ -718,7 +729,7 @@ describe("sypi-atlassian", () => {
     it("resolves the cloudId of a custom-domain site (/atlassian login)", async () => {
       const h = createHarness();
       const seen: Recorded[] = [];
-      setup(h.pi, {
+      setupExt(h.pi, {
         fetchImpl: scriptedFetch(
           [
             mcpDiscovery(),
@@ -767,8 +778,8 @@ describe("sypi-atlassian", () => {
 
     it("/atlassian --write steps up without typing 'login'", async () => {
       const h = createHarness();
-      writeAuth({ ...mcpAuth(), scopes: [...READ_SCOPES] });
-      setup(h.pi, {
+      writeAuth({ ...baseAuth(), scopes: [...READ_SCOPES] });
+      setupExt(h.pi, {
         fetchImpl: scriptedFetch(mcpLoginScript(), []),
         now: () => 0,
         waitForCallback: okWaiter,
@@ -782,7 +793,7 @@ describe("sypi-atlassian", () => {
     it("aborts on OAuth state mismatch without exchanging the code", async () => {
       const h = createHarness();
       const seen: Recorded[] = [];
-      setup(h.pi, {
+      setupExt(h.pi, {
         fetchImpl: scriptedFetch([mcpDiscovery(), mcpRegistration()], seen),
         now: () => 0,
         waitForCallback: badWaiter,
@@ -796,7 +807,7 @@ describe("sypi-atlassian", () => {
 
     it("fails clearly when discovery metadata is malformed", async () => {
       const h = createHarness();
-      setup(h.pi, {
+      setupExt(h.pi, {
         fetchImpl: scriptedFetch([{ status: 200, body: { issuer: "x" } }], []),
         now: () => 0,
         waitForCallback: okWaiter,
@@ -809,7 +820,7 @@ describe("sypi-atlassian", () => {
 
     it("fails clearly when dynamic client registration is rejected", async () => {
       const h = createHarness();
-      setup(h.pi, {
+      setupExt(h.pi, {
         fetchImpl: scriptedFetch([mcpDiscovery(), { status: 400, body: {} }], []),
         now: () => 0,
         waitForCallback: okWaiter,
@@ -825,7 +836,7 @@ describe("sypi-atlassian", () => {
         // The discovery fetch never resolves and ignores the abort signal; the
         // login-path timeout race must still break the turn out of the hang.
         const h = createHarness();
-        setup(h.pi, { fetchImpl: neverFetch, now: () => 0, waitForCallback: okWaiter });
+        setupExt(h.pi, { fetchImpl: neverFetch, now: () => 0, waitForCallback: okWaiter });
         const pending = h.runCommand("atlassian", "login");
         await vi.advanceTimersByTimeAsync(AUTH_TIMEOUT_MS);
         await pending;
@@ -845,7 +856,7 @@ describe("sypi-atlassian", () => {
         // completed" report. The token-exchange fetch is timeout-bounded now.
         const h = createHarness();
         const seen: Recorded[] = [];
-        setup(h.pi, {
+        setupExt(h.pi, {
           fetchImpl: hangAfter([mcpDiscovery(), mcpRegistration()], seen),
           now: () => 0,
           waitForCallback: okWaiter,
@@ -869,7 +880,7 @@ describe("sypi-atlassian", () => {
       // returns, nothing is stored, and an error surfaces (no dangling await).
       const h = createHarness();
       const seen: Recorded[] = [];
-      setup(h.pi, {
+      setupExt(h.pi, {
         fetchImpl: scriptedFetch(
           [
             mcpDiscovery(),
@@ -890,7 +901,7 @@ describe("sypi-atlassian", () => {
 
     it("never leaks a token into a notification or session entry", async () => {
       const h = createHarness();
-      setup(h.pi, {
+      setupExt(h.pi, {
         fetchImpl: scriptedFetch(mcpLoginScript(), []),
         now: () => 0,
         waitForCallback: okWaiter,
@@ -1087,117 +1098,96 @@ describe("sypi-atlassian", () => {
     });
   });
 
-  describe("legacy3lo escape hatch (deprecated)", () => {
-    it("uses the self-registered 3LO app when config.json sets legacy3lo:true", async () => {
+  describe("withdrawn client-id login path", () => {
+    it("cannot be configured with a user-supplied client id: config.json is deleted, never read", async () => {
       const h = createHarness();
-      seedConfig({ legacy3lo: true, clientSecret: "shh" });
+      seedWithdrawnConfig({ clientSecret: "shh" });
       const seen: Recorded[] = [];
-      const fetchImpl = scriptedFetch(
-        [
-          {
-            status: 200,
-            body: { access_token: "acc-1", refresh_token: "ref-1", expires_in: 3600 },
-          },
-          { status: 200, body: [{ id: "cloud-1", url: SITE, name: "Acme" }] },
-        ],
-        seen,
-      );
-      setup(h.pi, { fetchImpl, now: () => 0, waitForCallback: okWaiter });
-      await h.runCommand("atlassian", "login");
-
-      const deprecation = h.notifications.find((n) => n.level === "warning");
-      expect(deprecation?.message).toContain("DEPRECATED");
-      const authorize = authorizeUrl(h);
-      expect(authorize.toString().startsWith(ATLASSIAN_AUTH_URL)).toBe(true);
-      expect(authorize.searchParams.get("client_id")).toBe("test-client");
-      expect(seen[0]?.url).toBe(ATLASSIAN_TOKEN_URL);
-      expect(seen[0]?.body).toContain("client_secret=shh");
-
-      const auth = readAuth();
-      expect(auth?.scopes).toEqual(DEFAULT_SCOPES);
-      expect(auth?.clientId).toBeUndefined();
-      expect(h.tools.has("atlassian")).toBe(true);
-      // legacy default scopes include writes → read-write
-      expect(opUnion(h.tools.get("atlassian")?.parameters)).toEqual([...READ_OPS, ...WRITE_OPS]);
-    });
-
-    it("a plain config.json WITHOUT the flag no longer forces the legacy flow", async () => {
-      const h = createHarness();
-      seedConfig(); // clientId present, legacy3lo absent
-      const seen: Recorded[] = [];
-      setup(h.pi, {
+      setupExt(h.pi, {
         fetchImpl: scriptedFetch(mcpLoginScript(), seen),
         now: () => 0,
         waitForCallback: okWaiter,
       });
       await h.runCommand("atlassian", "login");
+
+      // Discovery first, then DCR: the seeded clientId never reaches the wire.
       expect(seen[0]?.url).toBe(MCP_METADATA_URL);
+      expect(seen[1]?.url).toBe(REGISTER_ENDPOINT);
+      expect(seen.some((r) => (r.body ?? "").includes("test-client"))).toBe(false);
+      expect(authorizeUrl(h).searchParams.get("client_id")).toBe("dcr-client-1");
       expect(readAuth()?.clientId).toBe("dcr-client-1");
+      expect(existsSync(configPath())).toBe(false);
     });
 
-    it("falls back to zero-config login when legacy3lo lacks a clientId", async () => {
+    it("deletes the client secret an older build migrated into the keyring", async () => {
       const h = createHarness();
-      // readConfig() returns undefined without a clientId, so the flag can only
-      // be honored via a config that HAS one; a clientId-less config falls back
-      // to the MCP flow.
-      writeFileSync(configPath(), JSON.stringify({ legacy3lo: true }));
-      const seen: Recorded[] = [];
-      setup(h.pi, {
-        fetchImpl: scriptedFetch(mcpLoginScript(), seen),
-        now: () => 0,
-        waitForCallback: okWaiter,
-      });
-      await h.runCommand("atlassian", "login");
-      expect(seen[0]?.url).toBe(MCP_METADATA_URL);
-      expect(readAuth()?.access).toBe("acc-1");
-    });
-
-    it("migrates a plaintext clientSecret into the credential store and strips it from config.json", async () => {
-      const h = createHarness();
-      seedConfig({ legacy3lo: true, clientSecret: "shh" });
+      seedWithdrawnConfig();
       const store = fakeCredentialStore();
-      const seen: Recorded[] = [];
-      const fetchImpl = scriptedFetch(
-        [
-          {
-            status: 200,
-            body: { access_token: "acc-1", refresh_token: "ref-1", expires_in: 3600 },
-          },
-          { status: 200, body: [{ id: "cloud-1", url: SITE, name: "Acme" }] },
-        ],
-        seen,
-      );
-      setup(h.pi, { fetchImpl, now: () => 0, waitForCallback: okWaiter, store });
-      await h.runCommand("atlassian", "login");
+      await store.set("sypi-atlassian", "legacy3lo-client-secret", "shh");
+      setupExt(h.pi, { fetchImpl: scriptedFetch([], []), now: () => 0, store });
+      await h.runCommand("atlassian", "status");
 
-      expect(seen[0]?.body).toContain("client_secret=shh");
-      expect(store.data.get("legacy3lo-client-secret")).toBe("shh");
-      const onDisk = JSON.parse(readFileSync(configPath(), "utf8")) as Record<string, unknown>;
-      expect(onDisk["clientSecret"]).toBeUndefined();
-      expect(onDisk["clientId"]).toBe("test-client");
+      expect(store.data.has("legacy3lo-client-secret")).toBe(false);
+      expect(h.notifications.some((n) => n.message.includes("stored client secret"))).toBe(true);
     });
 
-    it("falls back to the plaintext secret and leaves the file untouched when the store is unavailable", async () => {
+    it("discards tokens the withdrawn path minted rather than orphaning them", async () => {
       const h = createHarness();
-      seedConfig({ legacy3lo: true, clientSecret: "shh" });
-      const store = fakeCredentialStore({ unavailable: true });
-      const seen: Recorded[] = [];
-      const fetchImpl = scriptedFetch(
-        [
-          {
-            status: 200,
-            body: { access_token: "acc-1", refresh_token: "ref-1", expires_in: 3600 },
-          },
-          { status: 200, body: [{ id: "cloud-1", url: SITE, name: "Acme" }] },
-        ],
-        seen,
+      // Pre-DCR shape: no clientId, no tokenUrl, so it cannot be refreshed and
+      // is bound to a transport this extension no longer speaks.
+      writeFileSync(
+        authStorePath(),
+        JSON.stringify({ access: "acc-old", cloudId: "cloud-1", siteUrl: SITE, siteName: "Acme" }),
       );
-      setup(h.pi, { fetchImpl, now: () => 0, waitForCallback: okWaiter, store });
-      await h.runCommand("atlassian", "login");
+      expect(storedAuthKind()).toBe("self-registered");
+      expect(readAuth()).toBeUndefined();
 
-      expect(seen[0]?.body).toContain("client_secret=shh");
-      const onDisk = JSON.parse(readFileSync(configPath(), "utf8")) as Record<string, unknown>;
-      expect(onDisk["clientSecret"]).toBe("shh");
+      setupExt(h.pi, { fetchImpl: scriptedFetch([], []), now: () => 0 });
+      // The token gate saw no usable login, so the tool never registered.
+      expect(h.tools.has("atlassian")).toBe(false);
+      await h.runCommand("atlassian", "status");
+
+      expect(existsSync(authStorePath())).toBe(false);
+      expect(h.notifications.some((n) => n.message.includes("log in again"))).toBe(true);
+      expect(h.notifications.at(-1)?.message).toContain("not logged in");
+    });
+
+    it("says nothing when there is no withdrawn state to remove", async () => {
+      const { h } = authedSetup([]);
+      await h.runCommand("atlassian", "status");
+      expect(h.notifications.some((n) => n.message.includes("withdrawn"))).toBe(false);
+    });
+
+    it("keeps working when the keyring is unreachable", async () => {
+      const h = createHarness();
+      seedWithdrawnConfig();
+      setupExt(h.pi, {
+        fetchImpl: scriptedFetch([], []),
+        now: () => 0,
+        store: fakeCredentialStore({ unavailable: true }),
+      });
+      await h.runCommand("atlassian", "status");
+
+      // The file half still goes; the keyring half retries next run.
+      expect(existsSync(configPath())).toBe(false);
+      expect(h.notifications.at(-1)?.message).toContain("not logged in");
+    });
+
+    it("purges directly, reporting only what it found", async () => {
+      createHarness();
+      const store = fakeCredentialStore();
+      expect(await purgeSelfRegisteredCredentials(store)).toEqual({
+        configFile: false,
+        keyringSecret: false,
+        tokens: false,
+      });
+      seedWithdrawnConfig();
+      await store.set("sypi-atlassian", "legacy3lo-client-secret", "shh");
+      expect(await purgeSelfRegisteredCredentials(store)).toEqual({
+        configFile: true,
+        keyringSecret: true,
+        tokens: false,
+      });
     });
   });
 
@@ -1224,7 +1214,7 @@ describe("sypi-atlassian", () => {
             }),
           ),
         ],
-        { auth: mcpAuth() },
+        { auth: baseAuth() },
       );
       const result = await h.callTool("atlassian", { op: "jira_search", jql: "project = X" });
       expect(result.isError).toBeFalsy();
@@ -1270,7 +1260,7 @@ describe("sypi-atlassian", () => {
             ],
           }),
         ],
-        { auth: mcpAuth() },
+        { auth: baseAuth() },
       );
       await h.runCommand("atlassian", "tools");
       const note = h.notifications.findLast((n) => n.message.includes("Atlassian MCP tools"));
@@ -1299,7 +1289,7 @@ describe("sypi-atlassian", () => {
             sse: `: keep-alive\nevent: message\ndata: ${JSON.stringify(message)}\n\n`,
           },
         ],
-        { auth: mcpAuth() },
+        { auth: baseAuth() },
       );
       const result = await h.callTool("atlassian", { op: "jira_search", jql: "x" });
       expect(result.isError).toBeFalsy();
@@ -1318,7 +1308,7 @@ describe("sypi-atlassian", () => {
           mcpAck(),
           mcpToolText(2, JSON.stringify({ issues: [] })),
         ],
-        { auth: { ...mcpAuth(), scopes: [...READ_SCOPES, ...WRITE_SCOPES] } },
+        { auth: { ...baseAuth(), scopes: [...READ_SCOPES, ...WRITE_SCOPES] } },
       );
       const result = await h.callTool("atlassian", { op: "jira_search", jql: "x" });
       expect(result.isError).toBeFalsy();
@@ -1338,7 +1328,7 @@ describe("sypi-atlassian", () => {
 
     it("write ops route over MCP too (addCommentToJiraIssue)", async () => {
       const { h, seen } = authedSetup([mcpInit(), mcpAck(), mcpToolText(2, "{}")], {
-        auth: mcpAuth(),
+        auth: baseAuth(),
       });
       const result = await h.callTool("atlassian", { op: "comment", key: "X-1", body: "hello" });
       expect(result.isError).toBeFalsy();
@@ -1360,7 +1350,7 @@ describe("sypi-atlassian", () => {
             isError: true,
           }),
         ],
-        { auth: mcpAuth() },
+        { auth: baseAuth() },
       );
       const result = await h.callTool("atlassian", { op: "get_issue", key: "X-404" });
       expect(result.isError).toBe(true);
@@ -1368,7 +1358,7 @@ describe("sypi-atlassian", () => {
     });
 
     it("HTTP failures never leak the bearer into the tool result", async () => {
-      const { h } = authedSetup([{ status: 500 }], { auth: mcpAuth() });
+      const { h } = authedSetup([{ status: 500 }], { auth: baseAuth() });
       const result = await h.callTool("atlassian", { op: "jira_search", jql: "x" });
       expect(result.isError).toBe(true);
       expect(result.content[0]?.text).toContain("HTTP 500");
@@ -1381,7 +1371,7 @@ describe("sypi-atlassian", () => {
       try {
         // Worst case: a transport that never resolves AND ignores the abort
         // signal; the timeout race must still break the turn out of the hang.
-        const { h } = authedSetup([], { auth: mcpAuth(), deps: { fetchImpl: neverFetch } });
+        const { h } = authedSetup([], { auth: baseAuth(), deps: { fetchImpl: neverFetch } });
         const pending = h.callTool("atlassian", { op: "jira_search", jql: "x" });
         await vi.advanceTimersByTimeAsync(MCP_TIMEOUT_MS);
         const result = await pending;
@@ -1393,54 +1383,14 @@ describe("sypi-atlassian", () => {
     });
   });
 
-  describe("Jira ops (legacy 3LO REST path — tokens without a DCR clientId)", () => {
-    it("jira_search hits /search/jql and renders compact lines", async () => {
-      const { h, seen } = authedSetup([
-        {
-          status: 200,
-          body: {
-            issues: [
-              {
-                key: "X-1",
-                fields: {
-                  summary: "Fix login bug",
-                  status: { name: "In Progress" },
-                  issuetype: { name: "Bug" },
-                  assignee: { displayName: "Jarod" },
-                },
-              },
-              {
-                key: "X-2",
-                fields: { summary: "Write docs", status: { name: "To Do" } },
-              },
-            ],
-          },
-        },
-      ]);
-      const result = await h.callTool("atlassian", { op: "jira_search", jql: "project = X" });
-      expect(result.isError).toBeFalsy();
-      expect(seen[0]?.url).toContain("/ex/jira/cloud-1/rest/api/3/search/jql?");
-      expect(seen[0]?.url).toContain("jql=project+%3D+X");
-      expect(seen[0]?.headers["Authorization"]).toBe("Bearer acc-1");
-      const text = result.content[0]?.text ?? "";
-      expect(text).toContain("2 issue(s)");
-      expect(text).toContain("X-1  [In Progress] Bug  Fix login bug  @Jarod");
-      expect(text).toContain("X-2  [To Do]  Write docs");
-      expect(text).not.toContain("{");
-    });
-
-    it("jira_search surfaces compact API errors", async () => {
-      const { h } = authedSetup([{ status: 400, body: { errorMessages: ["bad jql"] } }]);
-      const result = await h.callTool("atlassian", { op: "jira_search", jql: "nope" });
-      expect(result.isError).toBe(true);
-      expect(result.content[0]?.text).toContain("bad jql");
-    });
-
-    it("get_issue flattens the ADF description", async () => {
-      const { h, seen } = authedSetup([
-        {
-          status: 200,
-          body: {
+  describe("Jira ops (rendering + validation over MCP)", () => {
+    it("get_issue flattens an ADF description", async () => {
+      const { h } = authedSetup([
+        mcpInit(),
+        mcpAck(),
+        mcpToolText(
+          2,
+          JSON.stringify({
             key: "X-1",
             fields: {
               summary: "Fix login bug",
@@ -1459,73 +1409,69 @@ describe("sypi-atlassian", () => {
                 ],
               },
             },
-          },
-        },
+          }),
+        ),
       ]);
       const result = await h.callTool("atlassian", { op: "get_issue", key: "X-1" });
-      expect(seen[0]?.url).toContain("/rest/api/3/issue/X-1?fields=");
       const text = result.content[0]?.text ?? "";
       expect(text).toContain("X-1  Bug  [In Progress]  prio: High");
       expect(text).toContain("labels: auth, urgent");
       expect(text).toContain("line one\nline two");
-      expect(text).not.toContain('"type"');
+      expect(text).not.toContain(String.fromCharCode(34) + "type" + String.fromCharCode(34));
     });
 
-    it("get_issue over MCP renders comments + status history and a plain-string description", async () => {
-      const { h, seen } = authedSetup(
-        [
-          mcpInit({ "mcp-session-id": "sess-1" }),
-          mcpAck(),
-          mcpToolText(
-            2,
-            JSON.stringify({
-              key: "MEM-1",
-              fields: {
-                summary: "Family Sharing",
-                status: { name: "In Solutions QA" },
-                issuetype: { name: "Story" },
-                assignee: { displayName: "Eric" },
-                // MCP may return description as already-rendered text, not ADF.
-                description: "Enable/disable the delegation feature.",
-                comment: {
-                  comments: [
-                    {
-                      author: { displayName: "Aidan" },
-                      created: "2026-07-10T09:00:00.000Z",
-                      body: "Looks good to me.",
-                    },
-                    {
-                      author: { displayName: "Eric" },
-                      created: "2026-07-12T11:00:00.000Z",
-                      body: {
-                        type: "doc",
-                        content: [
-                          {
-                            type: "paragraph",
-                            content: [{ type: "text", text: "Approved for QA." }],
-                          },
-                        ],
-                      },
-                    },
-                  ],
-                },
-              },
-              changelog: {
-                histories: [
+    it("get_issue renders comments + status history and a plain-string description", async () => {
+      const { h, seen } = authedSetup([
+        mcpInit({ "mcp-session-id": "sess-1" }),
+        mcpAck(),
+        mcpToolText(
+          2,
+          JSON.stringify({
+            key: "MEM-1",
+            fields: {
+              summary: "Family Sharing",
+              status: { name: "In Solutions QA" },
+              issuetype: { name: "Story" },
+              assignee: { displayName: "Eric" },
+              // MCP may return description as already-rendered text, not ADF.
+              description: "Enable/disable the delegation feature.",
+              comment: {
+                comments: [
                   {
-                    author: { displayName: "Manager Jane" },
-                    created: "2026-07-11T08:00:00.000Z",
-                    items: [
-                      { field: "status", fromString: "In Review", toString: "In Solutions QA" },
-                    ],
+                    author: { displayName: "Aidan" },
+                    created: "2026-07-10T09:00:00.000Z",
+                    body: "Looks good to me.",
+                  },
+                  {
+                    author: { displayName: "Eric" },
+                    created: "2026-07-12T11:00:00.000Z",
+                    body: {
+                      type: "doc",
+                      content: [
+                        {
+                          type: "paragraph",
+                          content: [{ type: "text", text: "Approved for QA." }],
+                        },
+                      ],
+                    },
                   },
                 ],
               },
-            }),
-          ),
-        ],
-        { auth: mcpAuth() },
-      );
+            },
+            changelog: {
+              histories: [
+                {
+                  author: { displayName: "Manager Jane" },
+                  created: "2026-07-11T08:00:00.000Z",
+                  items: [
+                    { field: "status", fromString: "In Review", toString: "In Solutions QA" },
+                  ],
+                },
+              ],
+            },
+          }),
+        ),
+      ]);
       const result = await h.callTool("atlassian", { op: "get_issue", key: "MEM-1" });
       const call = jsonBody(seen[2]);
       expect(dig(call, "params", "name")).toBe("getJiraIssue");
@@ -1539,19 +1485,23 @@ describe("sypi-atlassian", () => {
       expect(text).toContain("— Manager Jane (2026-07-11): In Review → In Solutions QA");
     });
 
-    it("create_issue posts fields and returns the browse link", async () => {
-      const { h, seen } = authedSetup([{ status: 201, body: { key: "X-9" } }]);
+    it("create_issue sends the issue fields and returns the browse link", async () => {
+      const { h, seen } = authedSetup([
+        mcpInit(),
+        mcpAck(),
+        mcpToolText(2, JSON.stringify({ key: "X-9" })),
+      ]);
       const result = await h.callTool("atlassian", {
         op: "create_issue",
         project: "X",
         summary: "New thing",
         description: "does stuff",
       });
-      const payload = jsonBody(seen[0]);
-      expect(dig(payload, "fields", "project", "key")).toBe("X");
-      expect(dig(payload, "fields", "issuetype", "name")).toBe("Task");
-      expect(dig(payload, "fields", "description", "type")).toBe("doc");
-      expect(result.content[0]?.text).toBe(`created X-9  ${SITE}/browse/X-9`);
+      const args = dig(jsonBody(seen[2]), "params", "arguments");
+      expect(dig(args, "projectKey")).toBe("X");
+      expect(dig(args, "issueTypeName")).toBe("Task");
+      expect(dig(args, "description")).toBe("does stuff");
+      expect(result.content[0]?.text).toBe("created X-9  " + SITE + "/browse/X-9");
     });
 
     it("update_issue requires something to update", async () => {
@@ -1562,41 +1512,48 @@ describe("sypi-atlassian", () => {
       expect(seen.length).toBe(0);
     });
 
-    it("update_issue puts merged fields", async () => {
-      const { h, seen } = authedSetup([{ status: 204 }]);
+    it("update_issue merges summary and raw fields, ADF-wrapping the description", async () => {
+      const { h, seen } = authedSetup([mcpInit(), mcpAck(), mcpToolText(2, "{}")]);
       const result = await h.callTool("atlassian", {
         op: "update_issue",
         key: "X-1",
         summary: "Renamed",
+        description: "why",
         fields: { labels: ["a"] },
       });
-      expect(seen[0]?.method).toBe("PUT");
-      const payload = jsonBody(seen[0]);
-      expect(dig(payload, "fields", "summary")).toBe("Renamed");
-      expect(dig(payload, "fields", "labels")).toEqual(["a"]);
+      const fields = dig(jsonBody(seen[2]), "params", "arguments", "fields");
+      expect(dig(fields, "summary")).toBe("Renamed");
+      expect(dig(fields, "labels")).toEqual(["a"]);
+      expect(dig(fields, "description", "type")).toBe("doc");
       expect(result.content[0]?.text).toBe("updated X-1");
     });
 
-    it("transition resolves a name to an id and posts it", async () => {
+    it("transition resolves a name to an id and sends it", async () => {
       const { h, seen } = authedSetup([
-        {
-          status: 200,
-          body: { transitions: [{ id: "31", name: "Done", to: { name: "Done" } }] },
-        },
-        { status: 204 },
+        mcpInit(),
+        mcpAck(),
+        mcpToolText(
+          2,
+          JSON.stringify({ transitions: [{ id: "31", name: "Done", to: { name: "Done" } }] }),
+        ),
+        mcpToolText(3, "{}"),
       ]);
       const result = await h.callTool("atlassian", {
         op: "transition",
         key: "X-1",
         transition: "done",
       });
-      expect(dig(jsonBody(seen[1]), "transition", "id")).toBe("31");
+      expect(dig(jsonBody(seen[2]), "params", "name")).toBe("getTransitionsForJiraIssue");
+      const args = dig(jsonBody(seen[3]), "params", "arguments");
+      expect(dig(args, "transition", "id")).toBe("31");
       expect(result.content[0]?.text).toBe("X-1 transitioned to Done");
     });
 
     it("transition lists available names when no match", async () => {
       const { h } = authedSetup([
-        { status: 200, body: { transitions: [{ id: "1", name: "To Do" }] } },
+        mcpInit(),
+        mcpAck(),
+        mcpToolText(2, JSON.stringify({ transitions: [{ id: "1", name: "To Do" }] })),
       ]);
       const result = await h.callTool("atlassian", {
         op: "transition",
@@ -1606,27 +1563,16 @@ describe("sypi-atlassian", () => {
       expect(result.isError).toBe(true);
       expect(result.content[0]?.text).toContain("available: To Do");
     });
-
-    it("comment wraps text in ADF", async () => {
-      const { h, seen } = authedSetup([{ status: 201, body: { id: "5" } }]);
-      const result = await h.callTool("atlassian", {
-        op: "comment",
-        key: "X-1",
-        body: "first\n\nsecond",
-      });
-      const payload = jsonBody(seen[0]);
-      expect(dig(payload, "body", "type")).toBe("doc");
-      expect(dig(payload, "body", "content", "1", "content", "0", "text")).toBe("second");
-      expect(result.content[0]?.text).toBe("commented on X-1");
-    });
   });
 
-  describe("Confluence ops (legacy 3LO REST path — tokens without a DCR clientId)", () => {
-    it("confluence_search hits CQL search and renders compact lines", async () => {
+  describe("Confluence ops (rendering + validation over MCP)", () => {
+    it("confluence_search renders compact lines", async () => {
       const { h, seen } = authedSetup([
-        {
-          status: 200,
-          body: {
+        mcpInit(),
+        mcpAck(),
+        mcpToolText(
+          2,
+          JSON.stringify({
             results: [
               {
                 id: "123",
@@ -1635,45 +1581,47 @@ describe("sypi-atlassian", () => {
                 version: { when: "2026-07-01T00:00:00Z" },
               },
             ],
-          },
-        },
+          }),
+        ),
       ]);
       const result = await h.callTool("atlassian", {
         op: "confluence_search",
-        cql: 'text ~ "runbook"',
+        cql: "text ~ " + String.fromCharCode(34) + "runbook" + String.fromCharCode(34),
         limit: 5,
       });
-      expect(seen[0]?.url).toContain("/ex/confluence/cloud-1/wiki/rest/api/content/search?");
-      expect(seen[0]?.url).toContain("limit=5");
+      expect(dig(jsonBody(seen[2]), "params", "arguments", "limit")).toBe(5);
       const text = result.content[0]?.text ?? "";
       expect(text).toContain("1 page(s)");
       expect(text).toContain("123  Runbook  (ENG)  2026-07-01");
     });
 
     it("get_page strips storage-format markup", async () => {
-      const { h, seen } = authedSetup([
-        {
-          status: 200,
-          body: {
+      const { h } = authedSetup([
+        mcpInit(),
+        mcpAck(),
+        mcpToolText(
+          2,
+          JSON.stringify({
             id: "123",
             title: "Runbook",
             space: { key: "ENG" },
             version: { number: 4, when: "2026-07-01T00:00:00Z" },
             body: { storage: { value: "<p>Hello <b>world</b></p><p>Second &amp; more</p>" } },
-          },
-        },
+          }),
+        ),
       ]);
       const result = await h.callTool("atlassian", { op: "get_page", id: "123" });
-      expect(seen[0]?.url).toContain("/wiki/rest/api/content/123?expand=body.storage");
       const text = result.content[0]?.text ?? "";
       expect(text).toContain("123  Runbook  (ENG)  v4");
       expect(text).toContain("Hello world\nSecond & more");
       expect(text).not.toContain("<p>");
     });
 
-    it("create_page posts storage body and ancestors", async () => {
+    it("create_page sends the space, body, and parent", async () => {
       const { h, seen } = authedSetup([
-        { status: 200, body: { id: "77", _links: { webui: "/spaces/ENG/pages/77" } } },
+        mcpInit(),
+        mcpAck(),
+        mcpToolText(2, JSON.stringify({ id: "77" })),
       ]);
       const result = await h.callTool("atlassian", {
         op: "create_page",
@@ -1682,30 +1630,34 @@ describe("sypi-atlassian", () => {
         body: "<p>hi</p>",
         parent: "70",
       });
-      const payload = jsonBody(seen[0]);
-      expect(dig(payload, "space", "key")).toBe("ENG");
-      expect(dig(payload, "ancestors", "0", "id")).toBe("70");
-      expect(dig(payload, "body", "storage", "representation")).toBe("storage");
+      const args = dig(jsonBody(seen[2]), "params", "arguments");
+      expect(dig(args, "spaceId")).toBe("ENG");
+      expect(dig(args, "parentId")).toBe("70");
+      expect(dig(args, "body")).toBe("<p>hi</p>");
       expect(result.content[0]?.text).toBe(
-        `created page 77 "New page"  ${SITE}/wiki/spaces/ENG/pages/77`,
+        "created page 77 " + String.fromCharCode(34) + "New page" + String.fromCharCode(34),
       );
     });
 
-    it("update_page bumps the current version", async () => {
-      const { h, seen } = authedSetup([
-        { status: 200, body: { id: "77", title: "Old", type: "page", version: { number: 3 } } },
-        { status: 200, body: { id: "77" } },
-      ]);
+    it("update_page refuses a title-only edit the server would reject", async () => {
+      const { h, seen } = authedSetup([]);
+      const result = await h.callTool("atlassian", { op: "update_page", id: "77", title: "Old" });
+      expect(result.isError).toBe(true);
+      expect(result.content[0]?.text).toContain("requires body");
+      expect(seen.length).toBe(0);
+    });
+
+    it("update_page sends the full new body", async () => {
+      const { h, seen } = authedSetup([mcpInit(), mcpAck(), mcpToolText(2, "{}")]);
       const result = await h.callTool("atlassian", {
         op: "update_page",
         id: "77",
         body: "<p>new</p>",
       });
-      expect(seen[1]?.method).toBe("PUT");
-      const payload = jsonBody(seen[1]);
-      expect(dig(payload, "version", "number")).toBe(4);
-      expect(dig(payload, "title")).toBe("Old");
-      expect(result.content[0]?.text).toBe("updated page 77 to v4");
+      const args = dig(jsonBody(seen[2]), "params", "arguments");
+      expect(dig(args, "pageId")).toBe("77");
+      expect(dig(args, "body")).toBe("<p>new</p>");
+      expect(result.content[0]?.text).toBe("updated page 77");
     });
   });
 
@@ -1717,40 +1669,44 @@ describe("sypi-atlassian", () => {
             status: 200,
             body: { access_token: "acc-2", refresh_token: "ref-2", expires_in: 3600 },
           },
-          { status: 200, body: { issues: [] } },
+          mcpInit(),
+          mcpAck(),
+          mcpToolText(2, JSON.stringify({ issues: [] })),
         ],
         { auth: { ...baseAuth(), expires: 1_000 }, deps: { now: () => 500_000 } },
       );
       const result = await h.callTool("atlassian", { op: "jira_search", jql: "x" });
       expect(result.isError).toBeFalsy();
-      expect(seen[0]?.url).toBe(ATLASSIAN_TOKEN_URL);
+      expect(seen[0]?.url).toBe(TOKEN_ENDPOINT);
       expect(seen[0]?.body).toContain("grant_type=refresh_token");
       expect(seen[0]?.body).toContain("refresh_token=ref-1");
-      // Legacy 3LO tokens carry the classic-REST audience, no MCP resource.
-      expect(seen[0]?.body).not.toContain("resource=");
-      expect(seen[1]?.headers["Authorization"]).toBe("Bearer acc-2");
+      expect(seen[0]?.body).toContain("client_id=dcr-client-1");
+      expect(seen[0]?.body).not.toContain("client_secret");
+      expect(seen[3]?.headers["Authorization"]).toBe("Bearer acc-2");
       expect(readAuth()?.access).toBe("acc-2");
       expect(readAuth()?.refresh).toBe("ref-2");
     });
 
-    it("retries once with a fresh token after a 401", async () => {
-      const { h, seen } = authedSetup([
-        { status: 401, body: {} },
-        { status: 200, body: { access_token: "acc-3", expires_in: 3600 } },
-        { status: 200, body: { issues: [] } },
-      ]);
+    it("keeps the old refresh token when a rotation returns none", async () => {
+      const { h } = authedSetup(
+        [
+          { status: 200, body: { access_token: "acc-3", expires_in: 3600 } },
+          mcpInit(),
+          mcpAck(),
+          mcpToolText(2, JSON.stringify({ issues: [] })),
+        ],
+        { auth: { ...baseAuth(), expires: 1_000 }, deps: { now: () => 500_000 } },
+      );
       const result = await h.callTool("atlassian", { op: "jira_search", jql: "x" });
       expect(result.isError).toBeFalsy();
       expect(result.content[0]?.text).toBe("no issues match");
-      expect(seen.length).toBe(3);
-      expect(seen[2]?.headers["Authorization"]).toBe("Bearer acc-3");
-      // rotating refresh: old refresh token is kept when none is returned
+      expect(readAuth()?.access).toBe("acc-3");
       expect(readAuth()?.refresh).toBe("ref-1");
     });
 
-    it("refreshes MCP-flow tokens with the stored DCR client — no config.json needed", async () => {
+    it("retries once after a mid-session 401, refreshing with the stored DCR client", async () => {
       const h = createHarness();
-      writeAuth({ ...mcpAuth(), scopes: [...READ_SCOPES] });
+      writeAuth({ ...baseAuth(), scopes: [...READ_SCOPES] });
       const seen: Recorded[] = [];
       const fetchImpl = scriptedFetch(
         [
@@ -1765,7 +1721,7 @@ describe("sypi-atlassian", () => {
         ],
         seen,
       );
-      setup(h.pi, { fetchImpl, now: () => 0 });
+      setupExt(h.pi, { fetchImpl, now: () => 0 });
       const result = await h.callTool("atlassian", { op: "jira_search", jql: "x" });
       expect(result.isError).toBeFalsy();
       expect(seen[1]?.url).toBe(TOKEN_ENDPOINT);
@@ -1821,7 +1777,7 @@ describe("sypi-atlassian", () => {
         fields: { summary: "s".repeat(500), status: { name: "Open" } },
       }));
       const { h } = authedSetup([mcpInit(), mcpAck(), mcpToolText(2, JSON.stringify({ issues }))], {
-        auth: mcpAuth(),
+        auth: baseAuth(),
       });
       const result = await h.callTool("atlassian", { op: "jira_search", jql: "x" });
       const text = result.content[0]?.text ?? "";
@@ -1841,7 +1797,7 @@ describe("sypi-atlassian", () => {
       const { h } = authedSetup(
         [mcpInit(), mcpAck(), mcpToolText(2, JSON.stringify({ results }))],
         {
-          auth: mcpAuth(),
+          auth: baseAuth(),
         },
       );
       const result = await h.callTool("atlassian", { op: "confluence_search", cql: "x" });
@@ -1853,7 +1809,7 @@ describe("sypi-atlassian", () => {
 
     it("a non-JSON tool payload is truncated, never dumped raw", async () => {
       const blob = "X".repeat(50_000);
-      const { h } = authedSetup([mcpInit(), mcpAck(), mcpToolText(2, blob)], { auth: mcpAuth() });
+      const { h } = authedSetup([mcpInit(), mcpAck(), mcpToolText(2, blob)], { auth: baseAuth() });
       const result = await h.callTool("atlassian", { op: "jira_search", jql: "x" });
       const text = result.content[0]?.text ?? "";
       expect(text.length).toBeLessThan(2_000);
@@ -1868,7 +1824,7 @@ describe("sypi-atlassian", () => {
     });
 
     it("the tool self-frames its result (renderShell + renderCall + renderResult wired)", () => {
-      const { h } = authedSetup([], { auth: mcpAuth() });
+      const { h } = authedSetup([], { auth: baseAuth() });
       const tool = h.tools.get("atlassian") as unknown as Record<string, unknown>;
       expect(tool["renderShell"]).toBe("self");
       expect(typeof tool["renderCall"]).toBe("function");

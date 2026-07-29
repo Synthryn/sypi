@@ -45,6 +45,7 @@ import type { QueryOptions, Runner } from "./db.ts";
 import { liveRunner } from "./db.ts";
 import type { Env, GateContext, ParseFn, ParsedStatement, Policy } from "./gate.ts";
 import { checkSql, envOf, hostLooksProd, isAllowed } from "./gate.ts";
+import { dialectFor, supportedEngines, type SqlDialect } from "./dialect.ts";
 import {
   costBudgetMessage,
   explainRowCeiling,
@@ -127,20 +128,22 @@ type ParserModule = {
   };
 };
 
-let cachedParse: ParseFn | undefined;
+const parseByDialect = new Map<string, ParseFn>();
 
-/** Load node-sql-parser lazily and adapt it to the gate's plain-data shape.
- * The package is CommonJS, so the constructor may arrive under `default`. */
-async function getParse(): Promise<ParseFn> {
-  if (cachedParse !== undefined) return cachedParse;
+/** Load node-sql-parser lazily and adapt it to the gate's plain-data shape,
+ * pinned to `dialect`'s grammar. The package is CommonJS, so the constructor
+ * may arrive under `default`. */
+async function getParse(dialect: SqlDialect): Promise<ParseFn> {
+  const cached = parseByDialect.get(dialect.parserDialect);
+  if (cached !== undefined) return cached;
   const mod = (await import("node-sql-parser")) as unknown as ParserModule & {
     default?: ParserModule;
   };
   const ParserCtor = mod.Parser ?? mod.default?.Parser;
   if (ParserCtor === undefined) throw new Error("node-sql-parser: Parser constructor not found");
   const parser = new ParserCtor();
-  cachedParse = (sql: string): Omit<ParsedStatement, "blanked"> => {
-    const result = parser.parse(sql, { database: "mysql" });
+  const parse: ParseFn = (sql: string): Omit<ParsedStatement, "blanked"> => {
+    const result = parser.parse(sql, { database: dialect.parserDialect });
     const ast: unknown = result.ast;
     const statements: unknown[] = Array.isArray(ast) ? ast : [ast];
     const types = statements.map((s): string | null => {
@@ -155,7 +158,8 @@ async function getParse(): Promise<ParseFn> {
     }
     return { types, tableList: result.tableList ?? [], cteCount };
   };
-  return cachedParse;
+  parseByDialect.set(dialect.parserDialect, parse);
+  return parse;
 }
 
 /** Escape a MySQL identifier for safe interpolation into SHOW/DESCRIBE. */
@@ -255,11 +259,13 @@ class Grants {
   }
 }
 
-/** Resolve a connection to (env, config entry), refusing anything unrecognised. */
+/** Resolve a connection to (env, config entry, dialect), refusing anything unrecognised. */
 function resolve(
   config: Config,
   name: string,
-): { readonly env: Env; readonly conn: Connection } | { readonly error: string } {
+):
+  | { readonly env: Env; readonly conn: Connection; readonly dialect: SqlDialect }
+  | { readonly error: string } {
   const env = envOf(name);
   if (env === undefined) {
     return {
@@ -274,7 +280,15 @@ function resolve(
       error: `'${name}' is named ${env} but its host '${conn.host}' looks like production; refusing. Fix the config.`,
     };
   }
-  return { env, conn };
+  // No dialect means no rules to gate the engine with, so the connection is
+  // refused rather than checked against some other engine's rules.
+  const dialect = dialectFor(conn.engine);
+  if (dialect === undefined) {
+    return {
+      error: `'${name}' declares engine '${conn.engine ?? ""}', which this tool cannot gate; supported: ${supportedEngines().join(", ")}`,
+    };
+  }
+  return { env, conn, dialect };
 }
 
 /** Read config, or notify and return undefined. Invalid config disables everything. */
@@ -567,7 +581,7 @@ export default function sypiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
 
     const resolved = resolve(config, name);
     if ("error" in resolved) return { error: resolved.error };
-    const { env, conn } = resolved;
+    const { env, conn, dialect } = resolved;
 
     // A connection not in the profile allowlist is refused regardless of mysql.json.
     const allowlist = settings.settings.connections;
@@ -624,7 +638,7 @@ export default function sypiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
       conn,
       policy: policyFor(config, name, env),
       password,
-      gate: { env, schemas: schemasFor(conn) },
+      gate: { env, schemas: schemasFor(conn), dialect },
       costBudgetRows: settings.settings.costBudgetRows,
       tunnel,
     };
@@ -648,7 +662,7 @@ export default function sypiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
     const { conn, password, gate } = prepared;
     const policy = policyOverride ?? prepared.policy;
 
-    const parse = await getParse();
+    const parse = await getParse(gate.dialect);
     const verdict = checkSql(sql, gate, policy, parse);
     if (!verdict.ok) {
       audit({ conn: name, op, sql, verdict: "refuse", reason: verdict.reason });
@@ -725,7 +739,7 @@ export default function sypiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
       return fail(prepared.error);
     }
     const { conn, password, gate, policy } = prepared;
-    const parse = await getParse();
+    const parse = await getParse(gate.dialect);
     const verdict = checkSql(sql, gate, policy, parse);
     if (!verdict.ok) {
       audit({ conn: name, op, sql, verdict: "refuse", reason: verdict.reason });

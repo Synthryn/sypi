@@ -305,6 +305,91 @@ describe("sypi-swagger", () => {
     expect(allowed.isError).toBeUndefined();
   });
 
+  describe("malformed specs", () => {
+    /** Load `body` verbatim (no JSON.stringify) so the text can be junk. */
+    async function loadText(body: string): Promise<{ h: Harness; error: string }> {
+      const h = await setupFetcher(routedFetcher({ "http://x/spec": { text: body } }));
+      const result = await h.callTool("swagger", { op: "load", url: "http://x/spec" });
+      expect(result.isError).toBe(true);
+      return { h, error: result.content[0]?.text ?? "" };
+    }
+
+    it("rejects a body that is not a document at all", async () => {
+      const { error } = await loadText("<html><body>404 Not Found</body></html>");
+      expect(error).toContain("did not parse to an object");
+    });
+
+    it("rejects a JSON scalar", async () => {
+      const { error } = await loadText("42");
+      expect(error).toContain("did not parse to an object");
+    });
+
+    it("rejects unparseable JSON", async () => {
+      const { error } = await loadText('{"openapi": "3.1.0", ');
+      expect(error).not.toBe("");
+    });
+
+    it("rejects a document with no swagger/openapi discriminator", async () => {
+      const { error } = await loadText(JSON.stringify({ info: { title: "Nope" }, paths: {} }));
+      expect(error).toContain("discriminator");
+    });
+
+    it("leaves no spec loaded after a failed load", async () => {
+      const { h } = await loadText("not a spec");
+      const query = await h.callTool("swagger", { op: "list-endpoints" });
+      expect(query.isError).toBe(true);
+      expect(query.content[0]?.text ?? "").toContain("load");
+    });
+
+    it("a failed load does not evict the spec already loaded", async () => {
+      const h = await setupFetcher(
+        routedFetcher({
+          "http://x/good": { text: JSON.stringify(V3_1) },
+          "http://x/bad": { text: "not a spec" },
+        }),
+      );
+      await h.callTool("swagger", { op: "load", url: "http://x/good" });
+      expect((await h.callTool("swagger", { op: "load", url: "http://x/bad" })).isError).toBe(true);
+      const eps = payload(await h.callTool("swagger", { op: "list-endpoints" })) as {
+        endpoints: unknown[];
+      };
+      expect(eps.endpoints).toHaveLength(3);
+    });
+
+    it("loads a spec that violates the schema, surfacing warnings instead of failing", async () => {
+      // Right discriminator, wrong shapes: `validate` must report, not throw,
+      // so a mildly broken vendor spec stays queryable.
+      const h = await setupFetcher(
+        routedFetcher({
+          "http://x/loose": {
+            text: JSON.stringify({
+              openapi: "3.1.0",
+              info: { title: "Loose" },
+              paths: { "/x": { get: { responses: { "200": {} } } } },
+            }),
+          },
+        }),
+      );
+      const result = await h.callTool("swagger", { op: "load", url: "http://x/loose" });
+      expect(result.isError).toBeUndefined();
+      const summary = payload(result) as { validationWarnings?: string[] };
+      expect(summary.validationWarnings ?? []).toContain(
+        "/paths/~1x/get/responses/200: must have required property 'description'",
+      );
+      const eps = payload(await h.callTool("swagger", { op: "list-endpoints" })) as {
+        endpoints: unknown[];
+      };
+      expect(eps.endpoints).toHaveLength(1);
+    });
+
+    it("reports a missing local file as a read error, not a parse error", async () => {
+      const h = await setupFetcher(routedFetcher({}));
+      const result = await h.callTool("swagger", { op: "load", path: "/no/such/spec.json" });
+      expect(result.isError).toBe(true);
+      expect(result.content[0]?.text ?? "").toContain("could not read");
+    });
+  });
+
   it("query before load errors", async () => {
     const { h } = await setup({});
     const result = await h.callTool("swagger", { op: "list-endpoints" });

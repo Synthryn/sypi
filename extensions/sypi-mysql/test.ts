@@ -26,8 +26,10 @@ import type { Config, Connection } from "./config.ts";
 import { policyFor, readConfig, readMysqlSettings, resetMysqlProfileWarnings } from "./config.ts";
 import type { QueryResult, Runner } from "./db.ts";
 import { clampRowLimit, clampTimeout, isSecureTransportError, sslConfigFor } from "./db.ts";
+import { dialectFor, MYSQL, supportedEngines, type SqlDialect } from "./dialect.ts";
 import type { GateContext, ParseFn, ParsedStatement, Policy } from "./gate.ts";
 import {
+  checkParsed,
   checkRaw,
   checkSql,
   destructiveGuard,
@@ -131,8 +133,8 @@ async function realParse(): Promise<ParseFn> {
 const OPEN: Policy = { kind: "open", deny: [] };
 
 /** Gate contexts for the suites below. `acme` is the connection's own schema. */
-const DEV: GateContext = { env: "dev", schemas: ["acme"] };
-const PRODCTX: GateContext = { env: "prod", schemas: ["acme"] };
+const DEV: GateContext = { env: "dev", schemas: ["acme"], dialect: MYSQL };
+const PRODCTX: GateContext = { env: "prod", schemas: ["acme"], dialect: MYSQL };
 const PROD: Policy = { kind: "allowlist", allow: ["orders", "order_items", "ref_*"] };
 
 describe("gate: statement allowlist", () => {
@@ -183,13 +185,13 @@ describe("gate: destructive-write guard", () => {
   });
 
   it("flags an UPDATE with no WHERE as affecting every row", () => {
-    const v = destructiveGuard("update", "UPDATE orders SET x = 1");
+    const v = destructiveGuard("update", "UPDATE orders SET x = 1", MYSQL);
     expect(v?.ok).toBe(false);
     if (v && !v.ok) expect(v.reason).toMatch(/every row/i);
   });
 
   it("flags a DELETE with no WHERE as affecting every row", () => {
-    const v = destructiveGuard("delete", "DELETE FROM orders");
+    const v = destructiveGuard("delete", "DELETE FROM orders", MYSQL);
     expect(v?.ok).toBe(false);
     if (v && !v.ok) expect(v.reason).toMatch(/every row/i);
   });
@@ -199,7 +201,7 @@ describe("gate: destructive-write guard", () => {
       ["update", "UPDATE orders SET x = 1 WHERE id = 1"],
       ["delete", "DELETE FROM orders WHERE id = 1"],
     ] as const) {
-      const v = destructiveGuard(type, sql);
+      const v = destructiveGuard(type, sql, MYSQL);
       expect(v?.ok).toBe(false);
       if (v && !v.ok) {
         expect(v.reason).toMatch(/write/i);
@@ -209,8 +211,8 @@ describe("gate: destructive-write guard", () => {
   });
 
   it("returns undefined for a non-destructive type (leaves the normal checks to run)", () => {
-    expect(destructiveGuard("select", "SELECT * FROM orders")).toBeUndefined();
-    expect(destructiveGuard("show", "SHOW TABLES")).toBeUndefined();
+    expect(destructiveGuard("select", "SELECT * FROM orders", MYSQL)).toBeUndefined();
+    expect(destructiveGuard("show", "SHOW TABLES", MYSQL)).toBeUndefined();
   });
 
   it("catches an unguarded UPDATE/DELETE end-to-end through checkSql", () => {
@@ -392,7 +394,11 @@ describe("gate: prod table allowlist", () => {
     expect(v.ok).toBe(false);
     if (!v.ok) expect(v.reason).toMatch(/schema 'information_schema' is not permitted/);
 
-    const bothWidened: GateContext = { env: "prod", schemas: ["acme", "information_schema"] };
+    const bothWidened: GateContext = {
+      env: "prod",
+      schemas: ["acme", "information_schema"],
+      dialect: MYSQL,
+    };
     expect(
       checkSql("SELECT * FROM information_schema.tables", bothWidened, tableAllowed, parse).ok,
     ).toBe(true);
@@ -460,7 +466,7 @@ describe("gate: schema qualifier", () => {
   });
 
   it("permits a schema explicitly configured as an extra", () => {
-    const widened: GateContext = { env: "dev", schemas: ["acme", "shared_ref"] };
+    const widened: GateContext = { env: "dev", schemas: ["acme", "shared_ref"], dialect: MYSQL };
     expect(checkSql("SELECT * FROM shared_ref.codes", widened, OPEN, parse).ok).toBe(true);
   });
 
@@ -729,7 +735,7 @@ describe("gate: helpers", () => {
   });
 
   it("checkRaw refuses oversized input", () => {
-    expect(checkRaw(`SELECT ${"a".repeat(200_000)}`).ok).toBe(false);
+    expect(checkRaw(`SELECT ${"a".repeat(200_000)}`, MYSQL).ok).toBe(false);
   });
 });
 
@@ -2720,6 +2726,168 @@ describe("/mysql key directory", () => {
 // closed — DB access disabled + warn — without invalidating the whole profile.
 // Passwords are never in the profile (they stay in the fake keyring store here).
 // ---------------------------------------------------------------------------
+describe("engine selection", () => {
+  it("registers every engine it can gate, and resolves the default", () => {
+    expect(supportedEngines()).toContain(MYSQL.id);
+    expect(dialectFor(undefined)).toBe(MYSQL);
+    expect(dialectFor(MYSQL.id)).toBe(MYSQL);
+  });
+
+  it("has no dialect for an engine it cannot gate", () => {
+    expect(dialectFor("postgres")).toBeUndefined();
+    expect(dialectFor("")).toBeUndefined();
+  });
+
+  it("runs a connection that names the default engine explicitly", async () => {
+    const h = setup({
+      config: {
+        connections: {
+          "dev-a": {
+            engine: "mysql",
+            host: "a-dev.example.com",
+            port: 3306,
+            user: "u",
+            schema: "a",
+          },
+        },
+      },
+      store: fakeStore({ "dev-a": "pw" }),
+    });
+    const r = await h.callTool("mysql", { op: "query", conn: "dev-a", sql: "SELECT 1" });
+    expect(r.isError).toBeUndefined();
+    expect(h.ran).toEqual(["SELECT 1"]);
+  });
+
+  it("refuses a connection whose engine has no dialect, rather than gating it with another engine's rules", async () => {
+    const h = setup({
+      config: {
+        connections: {
+          "dev-a": {
+            engine: "postgres",
+            host: "a-dev.example.com",
+            port: 5432,
+            user: "u",
+            schema: "a",
+          },
+        },
+      },
+      store: fakeStore({ "dev-a": "pw" }),
+    });
+    const r = await h.callTool("mysql", { op: "query", conn: "dev-a", sql: "SELECT 1" });
+    expect(r.isError).toBe(true);
+    expect(r.content?.[0]?.text).toMatch(/cannot gate/);
+    expect(r.content?.[0]?.text).toMatch(/supported: mysql/);
+    expect(h.ran).toEqual([]);
+  });
+
+  it("the gate reads its rules off the connection's dialect, not module constants", () => {
+    // A dialect that permits nothing and denies nothing must refuse a SELECT
+    // the MySQL dialect allows — proof the rules travel with the context.
+    const inert: SqlDialect = {
+      ...MYSQL,
+      id: "inert",
+      readOnlyTypes: new Set<string>(),
+      readOnlySummary: "nothing",
+    };
+    const parsed: ParsedStatement = {
+      types: ["select"],
+      tableList: ["select::null::orders"],
+      cteCount: 0,
+      blanked: "SELECT * FROM orders",
+    };
+    expect(checkParsed(parsed, { env: "dev", schemas: ["acme"], dialect: MYSQL }, OPEN).ok).toBe(
+      true,
+    );
+    const refused = checkParsed(parsed, { env: "dev", schemas: ["acme"], dialect: inert }, OPEN);
+    expect(refused.ok).toBe(false);
+    if (!refused.ok) expect(refused.reason).toMatch(/read-only: nothing/);
+  });
+
+  it("raw refusals travel with the dialect too", () => {
+    expect(checkRaw("SELECT sleep(1)", MYSQL).ok).toBe(false);
+    const permissive: SqlDialect = { ...MYSQL, preScanDeny: [], tokenDeny: [] };
+    expect(checkRaw("SELECT sleep(1)", permissive).ok).toBe(true);
+  });
+});
+
+describe("safety registry fails closed", () => {
+  const base: Config = {
+    connections: { "dev-a": { host: "a-dev.example.com", port: 3306, user: "u", schema: "a" } },
+  };
+
+  /** Overwrite the seeded registry with raw bytes the schema will reject. */
+  function corruptRegistry(text: string): void {
+    writeFileSync(seededPath(), text);
+  }
+
+  it("refuses every op when the registry is not valid JSON", async () => {
+    const h = setup({ config: base, store: fakeStore({ "dev-a": "pw" }) });
+    corruptRegistry("{not json");
+    for (const params of [
+      { op: "connections" },
+      { op: "query", conn: "dev-a", sql: "SELECT 1" },
+      { op: "schema", conn: "dev-a" },
+      { op: "explain", conn: "dev-a", sql: "SELECT 1" },
+    ]) {
+      const r = await h.callTool("mysql", params);
+      expect(r.isError).toBe(true);
+      expect(r.content?.[0]?.text).toMatch(/not valid JSON/);
+    }
+    expect(h.ran).toEqual([]);
+  });
+
+  it("refuses when the registry parses but violates the schema", async () => {
+    const h = setup({ config: base, store: fakeStore({ "dev-a": "pw" }) });
+    // Right keys, wrong types: a port out of range and a non-array allowlist.
+    corruptRegistry(
+      JSON.stringify({
+        connections: { "dev-a": { host: "a-dev.example.com", port: 0, user: "u" } },
+        prod: { tables: "orders" },
+      }),
+    );
+    const r = await h.callTool("mysql", { op: "query", conn: "dev-a", sql: "SELECT 1" });
+    expect(r.isError).toBe(true);
+    expect(r.content?.[0]?.text).toMatch(/is invalid/);
+    expect(h.ran).toEqual([]);
+  });
+
+  it("a corrupt registry never degrades prod to an open policy", async () => {
+    const h = setup({
+      config: {
+        connections: {
+          "prod-a": { host: "a-prod.example.com", port: 3306, user: "u", schema: "a" },
+        },
+        prod: { tables: ["orders"] },
+      },
+      store: fakeStore({ "prod-a": "pw" }),
+    });
+    corruptRegistry('{"prod": {"tables": 5}}');
+    const r = await h.callTool("mysql", {
+      op: "query",
+      conn: "prod-a",
+      sql: "SELECT * FROM secrets",
+    });
+    expect(r.isError).toBe(true);
+    expect(h.ran).toEqual([]);
+  });
+
+  it("the /mysql command reports the corruption instead of opening a board", async () => {
+    const h = setup({ config: base, store: fakeStore({ "dev-a": "pw" }) });
+    corruptRegistry("{not json");
+    await h.runCommand("mysql", "");
+    expect(
+      h.notifications.some((n) => n.level === "error" && /not valid JSON/.test(n.message)),
+    ).toBe(true);
+  });
+
+  it("a missing registry is empty, not corrupt: the tool still loads and lists nothing", async () => {
+    const h = setup({ store: fakeStore() });
+    const r = await h.callTool("mysql", { op: "connections" });
+    expect(r.isError).toBeUndefined();
+    expect(h.ran).toEqual([]);
+  });
+});
+
 describe("profile.mysql settings", () => {
   const base: Config = {
     connections: {

@@ -1,44 +1,31 @@
 /**
- * sypi-atlassian/api: config + token store, MCP client, and the
- * Jira/Confluence operations behind the `atlassian` tool.
+ * sypi-atlassian/api: token store, MCP client, and the Jira/Confluence
+ * operations behind the `atlassian` tool.
  *
  * Ops call Atlassian's hosted MCP server over MCP's streamable-http
- * transport, not the classic Cloud REST API — MCP login mints tokens
+ * transport, never the classic Cloud REST API — login mints tokens
  * audience-bound to the MCP resource (RFC 8707), invalid for classic REST.
- * The classic REST layer below survives only for the deprecated `legacy3lo`
- * flow (self-registered 3LO app); routing is by token provenance: a stored
- * DCR `clientId` means MCP, its absence means legacy REST.
+ * Dynamic client registration is the only way this extension authenticates:
+ * nothing here reads a client id or secret the user had to obtain.
  *
  * All state lives under `~/.pi/agent/sypi/atlassian/`. Every network call
  * goes through an injected `fetch`, so tests run fully offline.
  */
-import { chmodSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { stateDir, type OAuthTokens } from "../../core/index.ts";
 import { refreshAuthCodeTokens } from "../../core/oauth-code.ts";
 import { CredentialStoreUnavailableError, type CredentialStore } from "../../core/credentials.ts";
 
-/** Keyring coordinates for the migrated legacy3lo client secret. */
+/** Keyring coordinates a withdrawn self-registered-app path used to write to;
+ * kept solely so {@link purgeSelfRegisteredCredentials} can delete the entry. */
 const CREDENTIAL_SERVICE = "sypi-atlassian";
-const LEGACY_SECRET_ACCOUNT = "legacy3lo-client-secret";
+const RETIRED_SECRET_ACCOUNT = "legacy3lo-client-secret";
 
-export const ATLASSIAN_AUTH_URL = "https://auth.atlassian.com/authorize";
-export const ATLASSIAN_TOKEN_URL = "https://auth.atlassian.com/oauth/token";
-export const ATLASSIAN_API_BASE = "https://api.atlassian.com";
 /** Atlassian's hosted MCP endpoint: the streamable-http POST target AND the
  * RFC 8707 resource the login mints tokens for. */
 export const MCP_ENDPOINT = "https://mcp.atlassian.com/v1/mcp";
 export const DEFAULT_REDIRECT_URI = "http://localhost:8976/atlassian/callback";
-/** Classic 3LO scopes for the ops this tool exposes (+ offline_access for refresh). */
-export const DEFAULT_SCOPES = [
-  "read:jira-work",
-  "write:jira-work",
-  "read:confluence-content.all",
-  "read:confluence-space.summary",
-  "write:confluence-content",
-  "search:confluence",
-  "offline_access",
-];
 
 export class AtlassianError extends Error {
   constructor(message: string) {
@@ -136,87 +123,52 @@ function stringArray(value: unknown): string[] | undefined {
 }
 
 // ---------------------------------------------------------------------------
-// Config (OAuth app registration) + stored tokens: sypi state, never a repo
+// Withdrawn self-registered-app state: purged, never read
 // ---------------------------------------------------------------------------
 
-export interface AtlassianConfig {
-  /** OAuth 2.0 (3LO) app client id from developer.atlassian.com (config value, not an API key). */
-  clientId: string;
-  /**
-   * Only if the app was registered as a confidential client. A plaintext
-   * value here is a legacy shape: `readConfig` migrates it into the OS
-   * credential store and strips the field on next read.
-   */
-  clientSecret?: string;
-  redirectUri: string;
-  scopes: string[];
-  /**
-   * DEPRECATED escape hatch: set `"legacy3lo": true` to make
-   * `/atlassian login` use this self-registered 3LO app instead of the
-   * zero-config MCP DCR flow. Will be removed once the MCP path is proven.
-   */
-  legacy3lo: boolean;
-}
-
+/** Where the withdrawn path kept its user-supplied client id and settings. */
 export function configPath(): string {
   return join(stateDir("atlassian"), "config.json");
 }
 
+/** What {@link purgeSelfRegisteredCredentials} actually deleted. */
+export interface PurgeReport {
+  configFile: boolean;
+  keyringSecret: boolean;
+  tokens: boolean;
+}
+
+export function purgeReportIsEmpty(report: PurgeReport): boolean {
+  return !report.configFile && !report.keyringSecret && !report.tokens;
+}
+
 /**
- * Read `atlassian/config.json`; undefined when missing or lacking a clientId.
- * A plaintext `clientSecret` field is migrated into `store` on first read and
- * stripped from the file; the keyring holds it from then on. Migration is
- * best-effort: if `store` is unavailable this call still returns the secret
- * (read from the file), it just doesn't migrate yet.
+ * Delete every trace of the withdrawn self-registered-app path: its config
+ * file, the client secret an earlier build migrated into the OS keyring, and
+ * any tokens it minted (recognisable by the absent DCR `clientId`, and
+ * unusable now that the classic-REST transport is gone).
+ *
+ * Called on every `/atlassian` invocation so the removal reaches machines that
+ * ran the old build, rather than leaving a stranded secret in the keyring.
+ * Keyring deletion is best-effort: a headless run has no store to reach, and
+ * the next interactive run purges it.
  */
-export async function readConfig(store: CredentialStore): Promise<AtlassianConfig | undefined> {
-  let raw: string;
-  try {
-    raw = readFileSync(configPath(), "utf8");
-  } catch {
-    return undefined;
-  }
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(raw);
-  } catch {
-    return undefined;
-  }
-  const record = asRecord(parsed);
-  if (record === undefined) return undefined;
-  const clientId = asString(record["clientId"]);
-  if (clientId === undefined || clientId === "") return undefined;
-  const config: AtlassianConfig = {
-    clientId,
-    redirectUri: asString(record["redirectUri"]) ?? DEFAULT_REDIRECT_URI,
-    scopes: stringArray(record["scopes"]) ?? DEFAULT_SCOPES,
-    legacy3lo: record["legacy3lo"] === true,
-  };
-  const plaintextSecret = asString(record["clientSecret"]);
-  if (plaintextSecret !== undefined && plaintextSecret !== "") {
-    config.clientSecret = plaintextSecret;
-    try {
-      await store.set(CREDENTIAL_SERVICE, LEGACY_SECRET_ACCOUNT, plaintextSecret);
-      const { clientSecret: _drop, ...rest } = record;
-      const target = configPath();
-      const tmp = `${target}.${process.pid}.tmp`;
-      writeFileSync(tmp, `${JSON.stringify(rest, null, 2)}\n`);
-      renameSync(tmp, target);
-    } catch (error) {
-      if (!(error instanceof CredentialStoreUnavailableError)) throw error;
-      // Keyring unreachable this run — keep using the plaintext value, migrate
-      // next time the store is reachable.
-    }
-    return config;
+export async function purgeSelfRegisteredCredentials(store: CredentialStore): Promise<PurgeReport> {
+  const report: PurgeReport = { configFile: false, keyringSecret: false, tokens: false };
+  if (existsSync(configPath())) {
+    rmSync(configPath(), { force: true });
+    report.configFile = true;
   }
   try {
-    const stored = await store.get(CREDENTIAL_SERVICE, LEGACY_SECRET_ACCOUNT);
-    if (stored !== undefined) config.clientSecret = stored;
+    report.keyringSecret = await store.delete(CREDENTIAL_SERVICE, RETIRED_SECRET_ACCOUNT);
   } catch (error) {
     if (!(error instanceof CredentialStoreUnavailableError)) throw error;
-    // No keyring access this run — proceed as if no confidential-client secret exists.
   }
-  return config;
+  if (storedAuthKind() === "self-registered") {
+    rmSync(authStorePath(), { force: true });
+    report.tokens = true;
+  }
+  return report;
 }
 
 export interface StoredAuth {
@@ -224,19 +176,15 @@ export interface StoredAuth {
   refresh?: string;
   /** Epoch ms when the access token expires. */
   expires?: number;
-  /** Atlassian Cloud site id (from accessible-resources). */
+  /** Atlassian Cloud site id (from the MCP resource listing). */
   cloudId: string;
   /** e.g. https://acme.atlassian.net */
   siteUrl: string;
   siteName: string;
-  /**
-   * OAuth client id the tokens were minted for (the ephemeral DCR client in
-   * the MCP flow). Absent on legacy 3LO tokens, whose client lives in
-   * config.json.
-   */
-  clientId?: string;
-  /** token_endpoint to refresh against (MCP flow; legacy falls back to 3LO). */
-  tokenUrl?: string;
+  /** The ephemeral DCR client the tokens were minted for; needed to refresh. */
+  clientId: string;
+  /** token_endpoint to refresh against, recorded at login (rotation-safe). */
+  tokenUrl: string;
   /** Scopes granted at login: the real read-only vs read-write boundary. */
   scopes?: string[];
 }
@@ -247,35 +195,52 @@ export function authStorePath(): string {
 
 /** Read stored tokens; undefined when absent/invalid, this is the tool gate. */
 export function readAuth(): StoredAuth | undefined {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(readFileSync(authStorePath(), "utf8"));
-  } catch {
-    return undefined;
-  }
-  const record = asRecord(parsed);
+  const record = asRecord(readAuthRecord());
   if (record === undefined) return undefined;
   const access = asString(record["access"]);
   const cloudId = asString(record["cloudId"]);
   const siteUrl = asString(record["siteUrl"]);
+  const clientId = asString(record["clientId"]);
+  const tokenUrl = asString(record["tokenUrl"]);
   if (access === undefined || cloudId === undefined || siteUrl === undefined) return undefined;
+  // No clientId/tokenUrl means the tokens predate dynamic registration: minted
+  // by the withdrawn self-registered-app path, unrefreshable and bound to a
+  // transport this extension no longer speaks. Not a login.
+  if (clientId === undefined || tokenUrl === undefined) return undefined;
   const auth: StoredAuth = {
     access,
     cloudId,
     siteUrl,
     siteName: asString(record["siteName"]) ?? siteUrl,
+    clientId,
+    tokenUrl,
   };
   const refresh = asString(record["refresh"]);
   if (refresh !== undefined) auth.refresh = refresh;
   const expires = asNumber(record["expires"]);
   if (expires !== undefined) auth.expires = expires;
-  const clientId = asString(record["clientId"]);
-  if (clientId !== undefined) auth.clientId = clientId;
-  const tokenUrl = asString(record["tokenUrl"]);
-  if (tokenUrl !== undefined) auth.tokenUrl = tokenUrl;
   const scopes = stringArray(record["scopes"]);
   if (scopes !== undefined) auth.scopes = scopes;
   return auth;
+}
+
+function readAuthRecord(): unknown {
+  try {
+    return JSON.parse(readFileSync(authStorePath(), "utf8"));
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Provenance of whatever sits in the token file: `"dcr"` for a dynamic-
+ * registration login, `"self-registered"` for tokens the withdrawn path left
+ * behind, `"none"` when there is nothing readable to classify.
+ */
+export function storedAuthKind(): "dcr" | "self-registered" | "none" {
+  const record = asRecord(readAuthRecord());
+  if (record === undefined || asString(record["access"]) === undefined) return "none";
+  return asString(record["clientId"]) === undefined ? "self-registered" : "dcr";
 }
 
 /**
@@ -301,8 +266,8 @@ export function clearAuth(): void {
  * never drops it, rotation-safe.
  */
 export function mergeTokens(
-  site: Pick<StoredAuth, "cloudId" | "siteUrl" | "siteName"> &
-    Partial<Pick<StoredAuth, "clientId" | "tokenUrl" | "scopes">>,
+  site: Pick<StoredAuth, "cloudId" | "siteUrl" | "siteName" | "clientId" | "tokenUrl"> &
+    Partial<Pick<StoredAuth, "scopes">>,
   tokens: OAuthTokens,
 ): StoredAuth {
   const auth: StoredAuth = {
@@ -310,28 +275,27 @@ export function mergeTokens(
     cloudId: site.cloudId,
     siteUrl: site.siteUrl,
     siteName: site.siteName,
+    clientId: site.clientId,
+    tokenUrl: site.tokenUrl,
   };
   if (tokens.refresh !== undefined) auth.refresh = tokens.refresh;
   if (tokens.expires !== undefined) auth.expires = tokens.expires;
-  if (site.clientId !== undefined) auth.clientId = site.clientId;
-  if (site.tokenUrl !== undefined) auth.tokenUrl = site.tokenUrl;
   if (site.scopes !== undefined) auth.scopes = site.scopes;
   return auth;
 }
 
 /**
- * Whether the stored tokens can write at all (scope-level truth). Tokens
- * without recorded scopes predate scope tracking (legacy 3LO logins, which
- * were always minted with the write scopes) and stay write-capable.
+ * Whether the stored tokens can write at all (scope-level truth). Every login
+ * records its scopes, so an absent list is an unknown grant: treat it as
+ * read-only rather than assume write.
  */
 export function tokenAllowsWrite(auth: StoredAuth | undefined): boolean {
-  if (auth === undefined) return false;
-  if (auth.scopes === undefined) return true;
+  if (auth === undefined || auth.scopes === undefined) return false;
   return auth.scopes.some((scope) => scope.startsWith("write:"));
 }
 
 // ---------------------------------------------------------------------------
-// LEGACY classic-REST client (deprecated, `legacy3lo` only; see header note)
+// Token refresh (the only non-MCP HTTP this extension makes)
 // ---------------------------------------------------------------------------
 
 export interface HttpDeps {
@@ -340,41 +304,17 @@ export interface HttpDeps {
   store: CredentialStore;
 }
 
-export interface ApiResult {
-  status: number;
-  body: unknown;
-  auth: StoredAuth;
-}
-
 async function refreshStored(deps: HttpDeps, auth: StoredAuth): Promise<StoredAuth> {
   if (auth.refresh === undefined) {
     throw new AtlassianError("Atlassian token expired and no refresh token — run /atlassian login");
   }
-  // MCP-flow tokens carry their own client identity; legacy 3LO tokens fall
-  // back to the self-registered app in config.json (deprecated).
-  // A refresh is a token request, so the MCP flow re-states the RFC 8707
-  // resource; otherwise a rotated token could come back with a different
-  // (or broader) audience than the one minted at login.
-  const mcpFlow = auth.clientId !== undefined;
-  let clientId = auth.clientId;
-  let clientSecret: string | undefined;
-  let tokenUrl = auth.tokenUrl ?? ATLASSIAN_TOKEN_URL;
-  if (clientId === undefined) {
-    const config = await readConfig(deps.store);
-    if (config === undefined) {
-      throw new AtlassianError(
-        `Atlassian OAuth config missing at ${configPath()} — run /atlassian login`,
-      );
-    }
-    clientId = config.clientId;
-    clientSecret = config.clientSecret;
-    tokenUrl = ATLASSIAN_TOKEN_URL;
-  }
+  // A refresh is a token request, so it re-states the RFC 8707 resource;
+  // otherwise a rotated token could come back with a different (or broader)
+  // audience than the one minted at login.
   const tokens = await refreshAuthCodeTokens({
-    tokenUrl,
-    clientId,
-    ...(clientSecret !== undefined ? { clientSecret } : {}),
-    ...(mcpFlow ? { extraTokenParams: { resource: MCP_ENDPOINT } } : {}),
+    tokenUrl: auth.tokenUrl,
+    clientId: auth.clientId,
+    extraTokenParams: { resource: MCP_ENDPOINT },
     refreshToken: auth.refresh,
     fetchImpl: deps.fetchImpl,
     now: deps.now,
@@ -384,75 +324,10 @@ async function refreshStored(deps: HttpDeps, auth: StoredAuth): Promise<StoredAu
   return next;
 }
 
-async function send(
-  deps: HttpDeps,
-  method: string,
-  path: string,
-  access: string,
-  jsonBody?: unknown,
-): Promise<{ status: number; body: unknown }> {
-  const headers: Record<string, string> = {
-    Authorization: `Bearer ${access}`,
-    Accept: "application/json",
-  };
-  const init: RequestInit = { method, headers };
-  if (jsonBody !== undefined) {
-    headers["Content-Type"] = "application/json";
-    init.body = JSON.stringify(jsonBody);
-  }
-  const response = await deps.fetchImpl(`${ATLASSIAN_API_BASE}${path}`, init);
-  const body: unknown = await response.json().catch(() => undefined);
-  return { status: response.status, body };
-}
-
-/** Authenticated request against api.atlassian.com; `pathFor` gets the site. */
-export async function apiRequest(
-  deps: HttpDeps,
-  method: string,
-  pathFor: (auth: StoredAuth) => string,
-  jsonBody?: unknown,
-): Promise<ApiResult> {
-  let auth = readAuth();
-  if (auth === undefined) {
-    throw new AtlassianError("Atlassian: not logged in — run /atlassian login");
-  }
-  const expiringSoon = auth.expires !== undefined && auth.expires - deps.now() < 60_000;
-  if (expiringSoon) auth = await refreshStored(deps, auth);
-  let response = await send(deps, method, pathFor(auth), auth.access, jsonBody);
-  if (response.status === 401 && auth.refresh !== undefined) {
-    auth = await refreshStored(deps, auth);
-    response = await send(deps, method, pathFor(auth), auth.access, jsonBody);
-  }
-  return { status: response.status, body: response.body, auth };
-}
-
 export interface AccessibleSite {
   id: string;
   url: string;
   name: string;
-}
-
-/** LEGACY post-login site listing; needs a classic-REST-audience 3LO token. */
-export async function fetchAccessibleSites(
-  deps: HttpDeps,
-  access: string,
-): Promise<AccessibleSite[]> {
-  const response = await deps.fetchImpl(`${ATLASSIAN_API_BASE}/oauth/token/accessible-resources`, {
-    method: "GET",
-    headers: { Authorization: `Bearer ${access}`, Accept: "application/json" },
-  });
-  const body: unknown = await response.json().catch(() => undefined);
-  if (response.status !== 200 || !Array.isArray(body)) {
-    throw new AtlassianError(`could not list accessible Atlassian sites (HTTP ${response.status})`);
-  }
-  const sites: AccessibleSite[] = [];
-  for (const item of body as unknown[]) {
-    const id = asString(get(item, "id"));
-    const url = asString(get(item, "url"));
-    if (id === undefined || url === undefined) continue;
-    sites.push({ id, url, name: asString(get(item, "name")) ?? url });
-  }
-  return sites;
 }
 
 // ---------------------------------------------------------------------------
@@ -847,39 +722,6 @@ export async function fetchAccessibleSitesViaMcp(
   return sites;
 }
 
-/**
- * Token-provenance router: MCP-minted tokens carry the DCR `clientId`; legacy
- * self-registered-3LO tokens do not (their client lives in config.json). Each
- * kind is only valid against its own transport (RFC 8707 audience binding).
- */
-function useClassicRest(): boolean {
-  const auth = readAuth();
-  return auth !== undefined && auth.clientId === undefined;
-}
-
-/** Compact error out of a Jira/Confluence error body. */
-function errorDetail(body: unknown): string {
-  const messages = asArray(get(body, "errorMessages"))
-    ?.map((m) => asString(m))
-    .filter((m): m is string => m !== undefined);
-  if (messages !== undefined && messages.length > 0) return messages.join("; ");
-  const errors = asRecord(get(body, "errors"));
-  if (errors !== undefined) {
-    const pairs = Object.entries(errors)
-      .map(([key, value]) => `${key}: ${asString(value) ?? "invalid"}`)
-      .join("; ");
-    if (pairs !== "") return pairs;
-  }
-  return asString(get(body, "message")) ?? "";
-}
-
-function apiError(context: string, result: ApiResult): AtlassianError {
-  const detail = errorDetail(result.body);
-  return new AtlassianError(
-    `${context} failed (HTTP ${result.status})${detail !== "" ? `: ${detail}` : ""}`,
-  );
-}
-
 // ---------------------------------------------------------------------------
 // Text codecs: ADF (Jira rich text) and Confluence storage format
 // ---------------------------------------------------------------------------
@@ -965,9 +807,9 @@ export function boundResult(text: string): string {
 }
 
 // ---------------------------------------------------------------------------
-// Jira ops: MCP tools by default; classic REST only on the legacy3lo path.
-// MCP tool names/arg shapes follow github.com/atlassian/atlassian-mcp-server;
-// a live pilot against mcp.atlassian.com must confirm them (see README).
+// Jira ops. MCP tool names/arg shapes follow
+// github.com/atlassian/atlassian-mcp-server; a live pilot against
+// mcp.atlassian.com must confirm them (see README).
 // ---------------------------------------------------------------------------
 
 /** Max rows any search op renders, defending the model-facing output against
@@ -979,14 +821,6 @@ const LINE_FIELD_MAX = 120;
 const JIRA_SEARCH_FIELDS = "summary,status,assignee,issuetype,priority,updated";
 const JIRA_ISSUE_FIELDS =
   "summary,description,status,assignee,reporter,priority,issuetype,labels,created,updated,comment";
-
-function jiraPath(auth: StoredAuth, rest: string): string {
-  return `/ex/jira/${auth.cloudId}/rest/api/3${rest}`;
-}
-
-function wikiPath(auth: StoredAuth, rest: string): string {
-  return `/ex/confluence/${auth.cloudId}/wiki/rest/api${rest}`;
-}
 
 /** Compact one-line-per-issue rendering of a Jira search result body. */
 function renderIssueSearch(body: unknown): string {
@@ -1012,16 +846,6 @@ function renderIssueSearch(body: unknown): string {
 }
 
 export async function jiraSearch(deps: HttpDeps, jql: string, limit: number): Promise<string> {
-  if (useClassicRest()) {
-    const query = new URLSearchParams({
-      jql,
-      maxResults: String(limit),
-      fields: JIRA_SEARCH_FIELDS,
-    });
-    const result = await apiRequest(deps, "GET", (auth) => jiraPath(auth, `/search/jql?${query}`));
-    if (result.status !== 200) throw apiError("Jira search", result);
-    return renderIssueSearch(result.body);
-  }
   const text = await mcpCallTool(deps, "searchJiraIssuesUsingJql", {
     jql,
     maxResults: limit,
@@ -1100,17 +924,6 @@ function renderIssue(key: string, body: unknown): string {
 }
 
 export async function jiraGetIssue(deps: HttpDeps, key: string): Promise<string> {
-  if (useClassicRest()) {
-    const result = await apiRequest(deps, "GET", (auth) =>
-      jiraPath(
-        auth,
-        `/issue/${encodeURIComponent(key)}?fields=${JIRA_ISSUE_FIELDS}&expand=changelog`,
-      ),
-    );
-    if (result.status === 404) throw new AtlassianError(`Jira issue ${key} not found`);
-    if (result.status !== 200) throw apiError(`Jira get_issue ${key}`, result);
-    return renderIssue(key, result.body);
-  }
   const text = await mcpCallTool(deps, "getJiraIssue", {
     issueIdOrKey: key,
     fields: JIRA_ISSUE_FIELDS.split(","),
@@ -1130,18 +943,6 @@ export interface CreateIssueArgs {
 }
 
 export async function jiraCreateIssue(deps: HttpDeps, args: CreateIssueArgs): Promise<string> {
-  if (useClassicRest()) {
-    const fields: Record<string, unknown> = {
-      project: { key: args.project },
-      summary: args.summary,
-      issuetype: { name: args.issueType },
-    };
-    if (args.description !== undefined) fields["description"] = textToAdf(args.description);
-    const result = await apiRequest(deps, "POST", (auth) => jiraPath(auth, "/issue"), { fields });
-    if (result.status !== 201 && result.status !== 200) throw apiError("Jira create_issue", result);
-    const key = asString(get(result.body, "key")) ?? "?";
-    return `created ${key}  ${result.auth.siteUrl}/browse/${key}`;
-  }
   const text = await mcpCallTool(deps, "createJiraIssue", {
     projectKey: args.project,
     issueTypeName: args.issueType,
@@ -1173,18 +974,6 @@ export async function jiraUpdateIssue(
     throw new AtlassianError(
       "update_issue: nothing to update — pass summary, description, or fields",
     );
-  }
-  if (useClassicRest()) {
-    const result = await apiRequest(
-      deps,
-      "PUT",
-      (auth) => jiraPath(auth, `/issue/${encodeURIComponent(key)}`),
-      { fields },
-    );
-    if (result.status !== 204 && result.status !== 200) {
-      throw apiError(`Jira update_issue ${key}`, result);
-    }
-    return `updated ${key}`;
   }
   await mcpCallTool(deps, "editJiraIssue", { issueIdOrKey: key, fields });
   return `updated ${key}`;
@@ -1221,24 +1010,6 @@ export async function jiraTransition(
   key: string,
   transition: string,
 ): Promise<string> {
-  if (useClassicRest()) {
-    const listing = await apiRequest(deps, "GET", (auth) =>
-      jiraPath(auth, `/issue/${encodeURIComponent(key)}/transitions`),
-    );
-    if (listing.status !== 200) throw apiError(`Jira transitions for ${key}`, listing);
-    const transitions = asArray(get(listing.body, "transitions")) ?? [];
-    const picked = pickTransition(transitions, key, transition);
-    const result = await apiRequest(
-      deps,
-      "POST",
-      (auth) => jiraPath(auth, `/issue/${encodeURIComponent(key)}/transitions`),
-      { transition: { id: picked.id } },
-    );
-    if (result.status !== 204 && result.status !== 200) {
-      throw apiError(`Jira transition ${key}`, result);
-    }
-    return `${key} transitioned to ${picked.target}`;
-  }
   const listing = await mcpCallTool(deps, "getTransitionsForJiraIssue", { issueIdOrKey: key });
   const transitions = asArray(get(parseJsonLoose(listing), "transitions")) ?? [];
   const picked = pickTransition(transitions, key, transition);
@@ -1250,18 +1021,6 @@ export async function jiraTransition(
 }
 
 export async function jiraComment(deps: HttpDeps, key: string, body: string): Promise<string> {
-  if (useClassicRest()) {
-    const result = await apiRequest(
-      deps,
-      "POST",
-      (auth) => jiraPath(auth, `/issue/${encodeURIComponent(key)}/comment`),
-      { body: textToAdf(body) },
-    );
-    if (result.status !== 201 && result.status !== 200) {
-      throw apiError(`Jira comment on ${key}`, result);
-    }
-    return `commented on ${key}`;
-  }
   await mcpCallTool(deps, "addCommentToJiraIssue", { issueIdOrKey: key, commentBody: body });
   return `commented on ${key}`;
 }
@@ -1296,14 +1055,6 @@ export async function confluenceSearch(
   cql: string,
   limit: number,
 ): Promise<string> {
-  if (useClassicRest()) {
-    const query = new URLSearchParams({ cql, limit: String(limit), expand: "space,version" });
-    const result = await apiRequest(deps, "GET", (auth) =>
-      wikiPath(auth, `/content/search?${query}`),
-    );
-    if (result.status !== 200) throw apiError("Confluence search", result);
-    return renderPageSearch(result.body);
-  }
   const text = await mcpCallTool(deps, "searchConfluenceUsingCql", { cql, limit });
   const body = parseJsonLoose(text);
   return body === undefined ? truncate(text) : renderPageSearch(body);
@@ -1335,14 +1086,6 @@ function renderPage(id: string, body: unknown): string {
 }
 
 export async function confluenceGetPage(deps: HttpDeps, id: string): Promise<string> {
-  if (useClassicRest()) {
-    const result = await apiRequest(deps, "GET", (auth) =>
-      wikiPath(auth, `/content/${encodeURIComponent(id)}?expand=body.storage,version,space`),
-    );
-    if (result.status === 404) throw new AtlassianError(`Confluence page ${id} not found`);
-    if (result.status !== 200) throw apiError(`Confluence get_page ${id}`, result);
-    return renderPage(id, result.body);
-  }
   const text = await mcpCallTool(deps, "getConfluencePage", { pageId: id });
   const body = parseJsonLoose(text);
   return body === undefined ? truncate(text) : renderPage(id, body);
@@ -1357,22 +1100,6 @@ export interface CreatePageArgs {
 }
 
 export async function confluenceCreatePage(deps: HttpDeps, args: CreatePageArgs): Promise<string> {
-  if (useClassicRest()) {
-    const payload: Record<string, unknown> = {
-      type: "page",
-      title: args.title,
-      space: { key: args.space },
-      body: { storage: { value: args.body, representation: "storage" } },
-    };
-    if (args.parent !== undefined) payload["ancestors"] = [{ id: args.parent }];
-    const result = await apiRequest(deps, "POST", (auth) => wikiPath(auth, "/content"), payload);
-    if (result.status !== 200 && result.status !== 201)
-      throw apiError("Confluence create_page", result);
-    const id = asString(get(result.body, "id")) ?? "?";
-    const webui = asString(get(result.body, "_links", "webui"));
-    const link = webui !== undefined ? `  ${result.auth.siteUrl}/wiki${webui}` : "";
-    return `created page ${id} "${args.title}"${link}`;
-  }
   const text = await mcpCallTool(deps, "createConfluencePage", {
     spaceId: args.space,
     title: args.title,
@@ -1399,42 +1126,17 @@ export async function confluenceUpdatePage(
   if (args.title === undefined && args.body === undefined) {
     throw new AtlassianError("update_page: nothing to update — pass title or body");
   }
-  if (!useClassicRest()) {
-    // The MCP updateConfluencePage tool marks `body` required; a title-only
-    // update would 400 (-32602). Fail with a clear message instead.
-    if (args.body === undefined) {
-      throw new AtlassianError(
-        "update_page over MCP requires body (the updateConfluencePage tool marks it required) — pass the full new page body",
-      );
-    }
-    await mcpCallTool(deps, "updateConfluencePage", {
-      pageId: id,
-      body: args.body,
-      ...(args.title !== undefined ? { title: args.title } : {}),
-    });
-    return `updated page ${id}`;
+  // The MCP updateConfluencePage tool marks `body` required; a title-only
+  // update would 400 (-32602). Fail with a clear message instead.
+  if (args.body === undefined) {
+    throw new AtlassianError(
+      "update_page over MCP requires body (the updateConfluencePage tool marks it required) — pass the full new page body",
+    );
   }
-  const current = await apiRequest(deps, "GET", (auth) =>
-    wikiPath(auth, `/content/${encodeURIComponent(id)}?expand=version`),
-  );
-  if (current.status === 404) throw new AtlassianError(`Confluence page ${id} not found`);
-  if (current.status !== 200) throw apiError(`Confluence get_page ${id}`, current);
-  const currentTitle = asString(get(current.body, "title"));
-  const nextVersion = (asNumber(get(current.body, "version", "number")) ?? 0) + 1;
-  const payload: Record<string, unknown> = {
-    type: asString(get(current.body, "type")) ?? "page",
-    title: args.title ?? currentTitle ?? "",
-    version: { number: nextVersion },
-  };
-  if (args.body !== undefined) {
-    payload["body"] = { storage: { value: args.body, representation: "storage" } };
-  }
-  const result = await apiRequest(
-    deps,
-    "PUT",
-    (auth) => wikiPath(auth, `/content/${encodeURIComponent(id)}`),
-    payload,
-  );
-  if (result.status !== 200) throw apiError(`Confluence update_page ${id}`, result);
-  return `updated page ${id} to v${nextVersion}`;
+  await mcpCallTool(deps, "updateConfluencePage", {
+    pageId: id,
+    body: args.body,
+    ...(args.title !== undefined ? { title: args.title } : {}),
+  });
+  return `updated page ${id}`;
 }

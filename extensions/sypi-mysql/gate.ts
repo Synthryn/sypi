@@ -43,7 +43,13 @@
  * disagreement always favours the attacker. Where the AST cannot be trusted to
  * reveal something, check the text — but only text that `scanSql` has already
  * made comment-free and literal-free, or the text check is evadable too.
+ *
+ * Those MySQL facts, and every rule derived from them, live in `dialect.ts`;
+ * the checks here read them off the connection's dialect. The structure is
+ * engine-independent, the rules are not, and an engine with no dialect entry
+ * never reaches this file.
  */
+import type { SqlDialect } from "./dialect.ts";
 
 /** Which environment a connection belongs to. Derived from its name prefix. */
 export type Env = "dev" | "test" | "prod";
@@ -70,30 +76,29 @@ export type Verdict = { readonly ok: true } | { readonly ok: false; readonly rea
 export type GateContext = {
   readonly env: Env;
   readonly schemas: readonly string[];
+  /** Engine rules for the connection. Resolved by the caller; never defaulted. */
+  readonly dialect: SqlDialect;
 };
 
 /**
- * Statement types this gate permits, as reported by node-sql-parser's AST.
- * `WITH ... SELECT` reports as `select` (the CTEs hang off `ast.with`), so
- * there is deliberately no `with` entry here.
- */
-const ALLOWED_TYPES: ReadonlySet<string> = new Set(["select", "show", "desc", "explain"]);
-
-/**
- * Statement types that write rows. They are already refused by ALLOWED_TYPES
- * below — this tool is read-only, permanently — but they are the SQL analogue of
- * the destructive shell commands the bash guard warns on, so {@link
- * destructiveGuard} catches them one step earlier to turn the generic
+ * Statement types that write rows. They are already refused by the dialect's
+ * read-only type set — this tool is read-only, permanently — but they are the
+ * SQL analogue of the destructive shell commands the bash guard warns on, so
+ * {@link destructiveGuard} catches them one step earlier to turn the generic
  * "type not permitted" into a specific, legible refusal.
  */
 const DESTRUCTIVE_TYPES: ReadonlySet<string> = new Set(["update", "delete"]);
 
 /**
- * A message/UX layer, NOT a permission: ALLOWED_TYPES already refuses every
+ * A message/UX layer, NOT a permission: the type check already refuses every
  * write regardless, this only makes the refusal say why, loudest for the
  * classic footgun of a missing WHERE clause.
  */
-export function destructiveGuard(type: string, blanked: string): Verdict | undefined {
+export function destructiveGuard(
+  type: string,
+  blanked: string,
+  dialect: SqlDialect,
+): Verdict | undefined {
   if (!DESTRUCTIVE_TYPES.has(type)) return undefined;
   const verb = type.toUpperCase();
   if (!/\bwhere\b/i.test(blanked)) {
@@ -106,62 +111,9 @@ export function destructiveGuard(type: string, blanked: string): Verdict | undef
   }
   return {
     ok: false,
-    reason: `${verb} is a write and is refused on this read-only tool (only SELECT/SHOW/DESCRIBE/EXPLAIN run here).`,
+    reason: `${verb} is a write and is refused on this read-only tool (only ${dialect.readOnlySummary} run here).`,
   };
 }
-
-/**
- * Raw-text refusals, applied BEFORE parsing. Each entry exists because the AST
- * cannot be trusted to reveal it (see the file header).
- */
-const RAW_DENY: readonly { readonly pattern: RegExp; readonly reason: string }[] = [
-  {
-    // MySQL executes the body of a version comment; the parser treats it as a
-    // comment and hides it. This is the single most important line in the file.
-    pattern: /\/\*!/,
-    reason:
-      "MySQL version comments (/*!...*/) are executed by the server but hidden from the parser",
-  },
-  {
-    pattern: /\binto\s+outfile\b/i,
-    reason: "INTO OUTFILE writes a file on the server",
-  },
-  {
-    pattern: /\binto\s+dumpfile\b/i,
-    reason: "INTO DUMPFILE writes a file on the server",
-  },
-  {
-    pattern: /\bfor\s+update\b/i,
-    reason: "FOR UPDATE takes write locks",
-  },
-  {
-    pattern: /\block\s+in\s+share\s+mode\b/i,
-    reason: "LOCK IN SHARE MODE takes locks",
-  },
-  {
-    // Reads any file the server can read and returns it as a column value.
-    // `SELECT LOAD_FILE('/etc/passwd') FROM orders` parses as an ordinary
-    // SELECT against an allowlisted table, so nothing else here catches it.
-    pattern: /\bload_file\s*\(/i,
-    reason: "LOAD_FILE() reads arbitrary files from the database server",
-  },
-  {
-    pattern: /\bbenchmark\s*\(/i,
-    reason: "BENCHMARK() is a CPU denial-of-service primitive",
-  },
-  {
-    pattern: /\bsleep\s*\(/i,
-    reason: "SLEEP() stalls the connection",
-  },
-  {
-    pattern: /\b(get_lock|release_lock|release_all_locks)\s*\(/i,
-    reason: "advisory lock functions affect other sessions",
-  },
-  {
-    pattern: /\bmaster_pos_wait\s*\(|\bsource_pos_wait\s*\(/i,
-    reason: "replication wait functions block the connection",
-  },
-];
 
 /** Upper bound on submitted SQL. Nothing legitimate here is near this. */
 const MAX_SQL_LENGTH = 100_000;
@@ -372,12 +324,12 @@ export function checkParsed(parsed: ParsedStatement, ctx: GateContext, policy: P
   }
   // Destructive-write semantic guard: a specific refusal for UPDATE/DELETE
   // before the generic type check below. Never permits a write (see the guard).
-  const destructive = destructiveGuard(type, parsed.blanked);
+  const destructive = destructiveGuard(type, parsed.blanked, ctx.dialect);
   if (destructive !== undefined) return destructive;
-  if (!ALLOWED_TYPES.has(type)) {
+  if (!ctx.dialect.readOnlyTypes.has(type)) {
     return {
       ok: false,
-      reason: `statement type '${type}' is not permitted (read-only: SELECT/SHOW/DESCRIBE/EXPLAIN)`,
+      reason: `statement type '${type}' is not permitted (read-only: ${ctx.dialect.readOnlySummary})`,
     };
   }
 
@@ -393,7 +345,7 @@ export function checkParsed(parsed: ParsedStatement, ctx: GateContext, policy: P
   // SHOW/DESCRIBE carry their qualifier only in the text (tableList is empty),
   // so the check above cannot see it. prod refuses these outright further down;
   // this is what stops `SHOW CREATE TABLE mysql.user` on an open dev connection.
-  if (type === "show" || type === "desc") {
+  if (ctx.dialect.textQualifierTypes.has(type)) {
     const qualifier = showQualifier(parsed.blanked);
     if (
       qualifier !== undefined &&
@@ -433,7 +385,7 @@ export function checkParsed(parsed: ParsedStatement, ctx: GateContext, policy: P
         "CTEs (WITH) are not permitted on prod: the parser cannot distinguish a CTE name from a real table of the same name, so the table allowlist cannot be enforced safely",
     };
   }
-  if (type === "show" || type === "desc") {
+  if (ctx.dialect.textQualifierTypes.has(type)) {
     return {
       ok: false,
       reason: `'${type}' cannot be table-checked on prod; use op:'schema' with an explicit table instead`,
@@ -463,7 +415,7 @@ export function isAllowed(table: string, allow: readonly string[]): boolean {
 }
 
 /** Raw-text refusals. Exported for direct testing. */
-export function checkRaw(sql: string): Verdict {
+export function checkRaw(sql: string, dialect: SqlDialect): Verdict {
   if (sql.trim() === "") {
     return { ok: false, reason: "empty query" };
   }
@@ -471,13 +423,10 @@ export function checkRaw(sql: string): Verdict {
     return { ok: false, reason: `query exceeds ${MAX_SQL_LENGTH} characters` };
   }
 
-  // `/*!` first, purely for a more specific error than the blanket comment ban.
-  if (/\/\*!/.test(sql)) {
-    return {
-      ok: false,
-      reason:
-        "MySQL version comments (/*!...*/) are executed by the server but hidden from the parser",
-    };
+  // Before the comment scan, purely so these get their specific reason rather
+  // than the blanket comment ban.
+  for (const { pattern, reason } of dialect.preScanDeny) {
+    if (pattern.test(sql)) return { ok: false, reason };
   }
 
   const { hasComment, blanked } = scanSql(sql);
@@ -485,14 +434,14 @@ export function checkRaw(sql: string): Verdict {
     return {
       ok: false,
       reason:
-        "comments are not permitted in submitted SQL: MySQL treats them as token separators " +
+        "comments are not permitted in submitted SQL: the server treats them as token separators " +
         "(INTO/**/OUTFILE reaches the server as INTO OUTFILE) while the parser drops the clause",
     };
   }
 
   // Run the token rules against the literal-blanked copy: they describe syntax,
   // and matching inside string data would refuse `WHERE note = 'sleep(1)'`.
-  for (const { pattern, reason } of RAW_DENY) {
+  for (const { pattern, reason } of dialect.tokenDeny) {
     if (pattern.test(blanked)) return { ok: false, reason };
   }
   return { ok: true };
@@ -508,7 +457,7 @@ export type ParseFn = (sql: string) => Omit<ParsedStatement, "blanked">;
  * A parse failure is a refusal — never a pass-through.
  */
 export function checkSql(sql: string, ctx: GateContext, policy: Policy, parse: ParseFn): Verdict {
-  const raw = checkRaw(sql);
+  const raw = checkRaw(sql, ctx.dialect);
   if (!raw.ok) return raw;
 
   let parsed: Omit<ParsedStatement, "blanked">;

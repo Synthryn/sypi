@@ -21,6 +21,10 @@ const SshSchema = Type.Object({
 });
 
 export const ConnectionSchema = Type.Object({
+  /** SQL engine this connection speaks; omitted means the default engine.
+   * Validated against the dialect registry at use time, not here, so an
+   * unknown value refuses that one connection rather than the whole file. */
+  engine: Type.Optional(Type.String({ minLength: 1 })),
   host: Type.String({ minLength: 1 }),
   port: Type.Integer({ minimum: 1, maximum: 65535 }),
   user: Type.String({ minLength: 1 }),

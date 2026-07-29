@@ -126,10 +126,21 @@ export async function ingest(
   const result = await validate(structuredClone(doc));
   if (!result.valid) {
     for (const err of result.errors ?? []) {
-      warnings.push(err.path !== undefined ? `${err.path.join("/")}: ${err.message}` : err.message);
+      const where = errorLocation(err.path);
+      warnings.push(where !== undefined ? `${where}: ${err.message}` : err.message);
     }
   }
   return { doc, sourceVersion, warnings };
+}
+
+/**
+ * Where a validation error sits. The parser reports a JSON-pointer string; its
+ * declared type says segment array. Accept either — guessing wrong turns every
+ * invalid spec into a TypeError instead of the warning it should be.
+ */
+function errorLocation(path: unknown): string | undefined {
+  const text = typeof path === "string" ? path : Array.isArray(path) ? path.join("/") : "";
+  return text === "" ? undefined : text;
 }
 
 // --- one-level ref resolution (circular-safe) -----------------------------

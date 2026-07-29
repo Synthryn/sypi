@@ -7,10 +7,10 @@
  * (auth.ts): bare `/atlassian` auto-detects — logged out it discovers the
  * auth server, dynamically registers an ephemeral client (RFC 7591), and runs
  * the browser PKCE flow; logged in it shows status. Read-only by default;
- * `/atlassian --write` steps up to write scopes. The deprecated
- * self-registered 3LO app survives behind `"legacy3lo": true` in config
- * during rollout. The tool registers only when OAuth tokens exist and the
- * profile doesn't disable it.
+ * `/atlassian --write` steps up to write scopes. Dynamic registration is the
+ * only login there is: nothing asks the user for a client id or secret. The
+ * tool registers only when OAuth tokens exist and the profile doesn't disable
+ * it.
  */
 import { Type, type Static } from "typebox";
 import { Check } from "typebox/value";
@@ -28,22 +28,16 @@ import {
   type AuthCodeCallbackWaiter,
   type OAuthTokens,
 } from "../../core/index.ts";
-import { authCodeLogin } from "../../core/oauth-code.ts";
 import { keyringStore, type CredentialStore } from "../../core/credentials.ts";
 import {
-  ATLASSIAN_AUTH_URL,
-  ATLASSIAN_TOKEN_URL,
   AtlassianError,
-  AUTH_TIMEOUT_MS,
   boundResult,
   clearAuth,
   confluenceCreatePage,
   confluenceGetPage,
   confluenceSearch,
   confluenceUpdatePage,
-  fetchAccessibleSites,
   fetchAccessibleSitesViaMcp,
-  fetchWithTimeout,
   jiraComment,
   jiraCreateIssue,
   jiraGetIssue,
@@ -52,12 +46,12 @@ import {
   jiraUpdateIssue,
   mcpListTools,
   mergeTokens,
+  purgeReportIsEmpty,
+  purgeSelfRegisteredCredentials,
   readAuth,
   renderToolSchemas,
-  readConfig,
   tokenAllowsWrite,
   writeAuth,
-  type AtlassianConfig,
   type HttpDeps,
 } from "./api.ts";
 import { mcpLogin } from "./auth.ts";
@@ -308,43 +302,8 @@ type NotifyCtx = Pick<ExtensionCommandContext, "ui" | "hasUI">;
 interface MintedLogin {
   tokens: OAuthTokens;
   scopes: string[];
-  clientId?: string;
-  tokenUrl?: string;
-}
-
-/**
- * DEPRECATED: the pre-MCP flow against a self-registered 3LO app from
- * config.json. Kept as a rollout escape hatch behind `"legacy3lo": true`.
- */
-async function legacy3loLogin(
-  ui: NotifyUI,
-  deps: HttpDeps,
-  waitForCallback: AuthCodeCallbackWaiter | undefined,
-  config: AtlassianConfig,
-): Promise<MintedLogin> {
-  ui.notify(
-    "Atlassian: using the DEPRECATED self-registered 3LO app (legacy3lo in " +
-      "config.json) — delete that flag for zero-config login",
-    "warning",
-  );
-  const tokens = await authCodeLogin({
-    authUrl: ATLASSIAN_AUTH_URL,
-    tokenUrl: ATLASSIAN_TOKEN_URL,
-    clientId: config.clientId,
-    ...(config.clientSecret !== undefined ? { clientSecret: config.clientSecret } : {}),
-    scopes: config.scopes,
-    redirectUri: config.redirectUri,
-    extraAuthParams: { audience: "api.atlassian.com", prompt: "consent" },
-    onAuthUrl: (url) => {
-      ui.notify(`Atlassian: open ${url}`, "info");
-    },
-    // Timeout-bounded so the (deprecated) legacy token exchange can't hang the
-    // turn after the browser callback resolves, same as the MCP path.
-    fetchImpl: fetchWithTimeout(deps.fetchImpl, AUTH_TIMEOUT_MS),
-    now: deps.now,
-    ...(waitForCallback !== undefined ? { waitForCallback } : {}),
-  });
-  return { tokens, scopes: config.scopes };
+  clientId: string;
+  tokenUrl: string;
 }
 
 async function login(
@@ -354,32 +313,19 @@ async function login(
   waitForCallback: AuthCodeCallbackWaiter | undefined,
   write: boolean,
 ): Promise<void> {
-  // readConfig() only returns a config when a clientId exists, so the legacy
-  // flag can never route to a clientId-less flow; it falls back to MCP.
-  const config = await readConfig(deps.store);
-  const legacyConfig = config !== undefined && config.legacy3lo ? config : undefined;
-  const minted: MintedLogin =
-    legacyConfig !== undefined
-      ? await legacy3loLogin(ui, deps, waitForCallback, legacyConfig)
-      : await mcpLogin({
-          fetchImpl: deps.fetchImpl,
-          now: deps.now,
-          write,
-          onAuthUrl: (url) => {
-            ui.notify(`Atlassian: open ${url}`, "info");
-          },
-          ...(waitForCallback !== undefined ? { waitForCallback } : {}),
-        });
-  // Site (cloudId) lookup must match the token's audience: MCP-minted tokens
-  // can only reach the MCP server (this is what fixes custom domains, no
-  // classic-REST accessible-resources call); legacy 3LO tokens the reverse.
-  const sites =
-    legacyConfig !== undefined
-      ? await fetchAccessibleSites(
-          { ...deps, fetchImpl: fetchWithTimeout(deps.fetchImpl, AUTH_TIMEOUT_MS) },
-          minted.tokens.access,
-        )
-      : await fetchAccessibleSitesViaMcp(deps, minted.tokens.access);
+  const minted: MintedLogin = await mcpLogin({
+    fetchImpl: deps.fetchImpl,
+    now: deps.now,
+    write,
+    onAuthUrl: (url) => {
+      ui.notify(`Atlassian: open ${url}`, "info");
+    },
+    ...(waitForCallback !== undefined ? { waitForCallback } : {}),
+  });
+  // Site (cloudId) lookup must match the token's audience: the minted token can
+  // only reach the MCP server, which is also what makes custom-domain sites
+  // resolve (no classic-REST accessible-resources call).
+  const sites = await fetchAccessibleSitesViaMcp(deps, minted.tokens.access);
   const first = sites[0];
   if (first === undefined) {
     throw new AtlassianError("no accessible Atlassian sites for this account");
@@ -399,8 +345,8 @@ async function login(
         siteUrl: site.url,
         siteName: site.name,
         scopes: minted.scopes,
-        ...(minted.clientId !== undefined ? { clientId: minted.clientId } : {}),
-        ...(minted.tokenUrl !== undefined ? { tokenUrl: minted.tokenUrl } : {}),
+        clientId: minted.clientId,
+        tokenUrl: minted.tokenUrl,
       },
       minted.tokens,
     ),
@@ -471,6 +417,31 @@ export function setup(pi: ExtensionAPI, deps?: AtlassianDeps): void {
   // Gate: only visible once Atlassian is authed.
   if (readAuth() !== undefined) registerIfEnabled();
 
+  // A withdrawn login path used to read a user-supplied client id from
+  // `config.json` and stash its secret in the keyring. Every `/atlassian` run
+  // deletes whatever that path left behind and says so once, so the removal
+  // reaches machines that ran the old build instead of stranding a secret.
+  const purgeWithdrawnState = async (ui: NotifyUI): Promise<void> => {
+    let report;
+    try {
+      report = await purgeSelfRegisteredCredentials(http.store);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      ui.notify(`Atlassian: could not clear the withdrawn login state - ${message}`, "warning");
+      return;
+    }
+    if (purgeReportIsEmpty(report)) return;
+    const removed = [
+      report.configFile ? "config.json" : undefined,
+      report.keyringSecret ? "the stored client secret" : undefined,
+      report.tokens ? "tokens it minted (log in again)" : undefined,
+    ].filter((part): part is string => part !== undefined);
+    ui.notify(
+      `Atlassian: removed the withdrawn client-id login - deleted ${removed.join(", ")}`,
+      "warning",
+    );
+  };
+
   // Shared by the fast-path `login` action and the board's auth/step-up rows,
   // so both paths mint tokens and report the schema-mismatch warning the same
   // way.
@@ -530,6 +501,7 @@ export function setup(pi: ExtensionAPI, deps?: AtlassianDeps): void {
       "Atlassian: bare opens a board (auth state, scopes, tools, write step-up); " +
       "/atlassian [--write step-up] | logout | status | tools stay as fast-path args",
     handler: async (args, ctx): Promise<void> => {
+      await purgeWithdrawnState(ctx.ui);
       const parts = args
         .trim()
         .split(/\s+/)
