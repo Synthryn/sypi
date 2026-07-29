@@ -21,6 +21,7 @@ import { Value } from "typebox/value";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   AST_LANGUAGES,
+  AST_PARSER_BINARY,
   AST_PARSER_MIN_VERSION,
   isAstLanguage,
   meetsMinVersion,
@@ -29,6 +30,22 @@ import {
   unsupportedLanguageMessage,
   versionMessage,
 } from "./ast-scope.ts";
+import { lineHash } from "./anchors.ts";
+import {
+  type AstDeps,
+  type AstRunResult,
+  buildProbeArgs,
+  buildRewriteArgs,
+  parseAstMatches,
+  resolveAstEdit,
+} from "./ast-resolve.ts";
+import {
+  type FileEditContext,
+  type ResolvedChange,
+  type Resolution,
+  resolveTextEdit,
+  type TextEdit,
+} from "./resolvers.ts";
 import { routeExistingFile, routeMissingFile } from "./routing.ts";
 import { EDIT_KINDS, EDIT_PARAMETERS, EDIT_SCHEMA_BUDGET_BYTES, schemaBytes } from "./schema.ts";
 import {
@@ -336,6 +353,585 @@ describe("edit transaction", () => {
   });
 });
 
+const FIXTURE = `${["const a = 1;", "const b = 2;", "const c = 3;", "const b = 2;", "export {};"].join("\n")}\n`;
+
+/** An indented tree-drawing block inside a fenced code block. */
+const MD_FIXTURE = `${[
+  "# doc",
+  "",
+  "layout:",
+  "",
+  "```text",
+  "    src/",
+  "    ├── core/",
+  "    │   └── card.ts",
+  "    └── extensions/",
+  "        └── hashline/",
+  "```",
+  "",
+  "after",
+].join("\n")}\n`;
+
+function fileAt(path: string, text: string): FileEditContext {
+  return { path, text, existed: true };
+}
+
+function absent(path: string): FileEditContext {
+  return { path, text: "", existed: false };
+}
+
+function applied(result: Resolution): ResolvedChange {
+  if (!result.ok) throw new Error(`expected a resolution, got a refusal: ${result.message}`);
+  const change = result.changes[0];
+  if (change === undefined) throw new Error("resolution carried no change");
+  return change;
+}
+
+function nextText(result: Resolution): string {
+  return applied(result).next ?? "";
+}
+
+function receipt(result: Resolution): string {
+  const change = applied(result);
+  return [change.summary, ...change.notes, ...change.warnings].join("\n");
+}
+
+function refusal(result: Resolution): string {
+  if (result.ok) throw new Error("expected a refusal, got a resolution");
+  return result.message;
+}
+
+/** Every refusal states what happened AND what to do about it, on its first line. */
+function expectRemedy(message: string): void {
+  expect(message.split("\n")[0]).toContain(" - ");
+}
+
+/** Pull the fresh anchor a receipt reports for a line, as a chained edit would. */
+function hashFromReceipt(text: string, lineText: string): string {
+  for (const row of text.split("\n")) {
+    const match = /^([0-9a-f]{8})  L\d+  (.*)$/.exec(row);
+    if (match !== null && match[2] === lineText) return match[1] ?? "";
+  }
+  throw new Error(`receipt carries no anchor for "${lineText}":\n${text}`);
+}
+
+describe("anchor kind", () => {
+  const file = (): FileEditContext => fileAt("fixture.ts", FIXTURE);
+
+  it("replaces one line addressed by its anchor hash", () => {
+    const result = resolveTextEdit(
+      {
+        kind: "anchor",
+        path: "fixture.ts",
+        anchor: lineHash("const a = 1;"),
+        text: "const a = 42;",
+      },
+      file(),
+    );
+    expect(nextText(result)).toBe(FIXTURE.replace("const a = 1;", "const a = 42;"));
+    expect(receipt(result)).toContain(lineHash("const a = 42;"));
+  });
+
+  it("keeps exact-match behaviour when an exact line exists", () => {
+    const result = resolveTextEdit(
+      { kind: "anchor", path: "fixture.ts", anchor: "const a = 1;", text: "const a = 8;" },
+      file(),
+    );
+    expect(receipt(result)).not.toContain("whitespace relaxed");
+  });
+
+  it("auto-resolves a unique whitespace-relaxed anchor and discloses it", () => {
+    const result = resolveTextEdit(
+      { kind: "anchor", path: "fixture.ts", anchor: "      const a = 1;", text: "const a = 7;" },
+      file(),
+    );
+    expect(nextText(result)).toContain("const a = 7;");
+    expect(receipt(result)).toContain("matched L1 (whitespace relaxed)");
+  });
+
+  it("refuses an ambiguous whitespace-relaxed anchor and resolves nothing", () => {
+    const message = refusal(
+      resolveTextEdit(
+        { kind: "anchor", path: "fixture.ts", anchor: "   const b = 2;", text: "x" },
+        file(),
+      ),
+    );
+    expect(message).toContain("match ignoring whitespace");
+    expect(message).toContain("L2");
+    expect(message).toContain("L4");
+    expect(message).toContain(lineHash("const b = 2;"));
+    expectRemedy(message);
+  });
+
+  it("hard-fails an ambiguous anchor with a candidate table carrying hashes", () => {
+    const message = refusal(
+      resolveTextEdit(
+        { kind: "anchor", path: "fixture.ts", anchor: "const b = 2;", text: "x" },
+        file(),
+      ),
+    );
+    expect(message).toContain("anchor matches 2 lines");
+    expect(message).toContain("pass occurrence 1-2");
+    expect(message).toContain("L2");
+    expect(message).toContain("L4");
+    expect(message).toContain(lineHash("const b = 2;"));
+  });
+
+  it("resolves occurrence deterministically top to bottom", () => {
+    const result = resolveTextEdit(
+      {
+        kind: "anchor",
+        path: "fixture.ts",
+        anchor: "const b = 2;",
+        text: "const b = 20;",
+        occurrence: 1,
+      },
+      file(),
+    );
+    expect(nextText(result).split("\n")[1]).toBe("const b = 20;");
+    expect(nextText(result).split("\n")[3]).toBe("const b = 2;");
+  });
+
+  it("names the range that exists when occurrence is out of range", () => {
+    const message = refusal(
+      resolveTextEdit(
+        { kind: "anchor", path: "fixture.ts", anchor: "const b = 2;", text: "x", occurrence: 9 },
+        file(),
+      ),
+    );
+    expect(message).toContain("occurrence 9 is out of range");
+    expectRemedy(message);
+  });
+
+  it("returns nearest candidates on a stale text anchor", () => {
+    const message = refusal(
+      resolveTextEdit(
+        { kind: "anchor", path: "fixture.ts", anchor: "const a = 999;", text: "x" },
+        file(),
+      ),
+    );
+    expect(message).toContain("nearest candidates");
+    expect(message).toContain("const a = 1;");
+  });
+
+  it("tells the caller to re-read on a stale hash anchor", () => {
+    const message = refusal(
+      resolveTextEdit(
+        { kind: "anchor", path: "fixture.ts", anchor: "deadbeef", text: "x" },
+        file(),
+      ),
+    );
+    expect(message).toContain("re-read the file");
+    expectRemedy(message);
+  });
+
+  it("rejects a multi-line anchor with the range remedy", () => {
+    const message = refusal(
+      resolveTextEdit(
+        {
+          kind: "anchor",
+          path: "fixture.ts",
+          anchor: "const a = 1;\nconst b = 2;",
+          text: "x",
+        },
+        file(),
+      ),
+    );
+    expect(message).toContain("anchors address one line");
+    expect(message).toContain("endAnchor");
+  });
+
+  it("returns fresh anchors either side of the change", () => {
+    const text = receipt(
+      resolveTextEdit(
+        { kind: "anchor", path: "fixture.ts", anchor: "const c = 3;", text: "const c = 30;" },
+        file(),
+      ),
+    );
+    expect(hashFromReceipt(text, "const a = 1;")).toBe(lineHash("const a = 1;"));
+    expect(hashFromReceipt(text, "const c = 30;")).toBe(lineHash("const c = 30;"));
+    expect(hashFromReceipt(text, "export {};")).toBe(lineHash("export {};"));
+  });
+
+  it("chains a second edit using only anchors from the first receipt", () => {
+    const rows = Array.from({ length: 14 }, (_, i) => `line ${String(i + 1).padStart(2, "0")}`);
+    const first = resolveTextEdit(
+      { kind: "anchor", path: "chained.ts", anchor: "line 03", text: "line 03 edited" },
+      fileAt("chained.ts", `${rows.join("\n")}\n`),
+    );
+    const anchor = hashFromReceipt(receipt(first), "line 08");
+    const second = resolveTextEdit(
+      { kind: "anchor", path: "chained.ts", anchor, text: "line 08 edited" },
+      fileAt("chained.ts", nextText(first)),
+    );
+    const lines = nextText(second).split("\n");
+    expect(lines[2]).toBe("line 03 edited");
+    expect(lines[7]).toBe("line 08 edited");
+  });
+
+  it("caps the post-edit context on a large edit", () => {
+    const text = receipt(
+      resolveTextEdit(
+        {
+          kind: "anchor",
+          path: "fixture.ts",
+          anchor: "const a = 1;",
+          text: Array.from({ length: 200 }, (_, i) => `const x${i} = ${i};`).join("\n"),
+        },
+        file(),
+      ),
+    );
+    expect(text.split("\n").length).toBeLessThanOrEqual(45);
+    expect(text).toContain("more line(s)");
+    expect(text).toContain("re-read the file");
+  });
+
+  it("warns with a signed delta when an edit unbalances a balanced file, and still resolves", () => {
+    const result = resolveTextEdit(
+      { kind: "anchor", path: "fixture.ts", anchor: "const a = 1;", text: "}}" },
+      file(),
+    );
+    expect(nextText(result).split("\n")[0]).toBe("}}");
+    expect(applied(result).warnings.join("\n")).toContain("+2 close }");
+    expect(applied(result).warnings.join("\n")).toContain("verify structure");
+  });
+
+  it("stays silent on a balanced edit", () => {
+    const result = resolveTextEdit(
+      { kind: "anchor", path: "fixture.ts", anchor: "const a = 1;", text: "const a = 100;" },
+      file(),
+    );
+    expect(applied(result).warnings).toEqual([]);
+  });
+});
+
+describe("range kind", () => {
+  const file = (): FileEditContext => fileAt("fixture.ts", FIXTURE);
+  const md = (): FileEditContext => fileAt("fixture.md", MD_FIXTURE);
+
+  it("replaces the full inclusive span and names both resolved anchors", () => {
+    const result = resolveTextEdit(
+      {
+        kind: "range",
+        path: "fixture.ts",
+        anchor: "const a = 1;",
+        endAnchor: "const c = 3;",
+        text: "A\nB",
+      },
+      file(),
+    );
+    expect(nextText(result)).toBe(["A", "B", "const b = 2;", "export {};", ""].join("\n"));
+    expect(receipt(result)).toContain("replaced L1-L3");
+    expect(receipt(result)).toContain(`anchor ${lineHash("const a = 1;")}`);
+    expect(receipt(result)).toContain(`endAnchor ${lineHash("const c = 3;")}`);
+  });
+
+  it("binds endAnchor to the nearest match at or after the start anchor", () => {
+    const result = resolveTextEdit(
+      {
+        kind: "range",
+        path: "fixture.ts",
+        anchor: "const c = 3;",
+        endAnchor: "const b = 2;",
+        text: "merged",
+      },
+      file(),
+    );
+    expect(nextText(result)).toBe(
+      ["const a = 1;", "const b = 2;", "merged", "export {};", ""].join("\n"),
+    );
+  });
+
+  it("resolves nothing when the end anchor has no match at or after the start", () => {
+    const message = refusal(
+      resolveTextEdit(
+        {
+          kind: "range",
+          path: "fixture.ts",
+          anchor: "const c = 3;",
+          endAnchor: "const a = 1;",
+          text: "x",
+        },
+        file(),
+      ),
+    );
+    expect(message).toContain("end anchor not found at or after");
+    expectRemedy(message);
+  });
+
+  it("rejects a multi-line endAnchor", () => {
+    const message = refusal(
+      resolveTextEdit(
+        {
+          kind: "range",
+          path: "fixture.ts",
+          anchor: "const a = 1;",
+          endAnchor: "const b = 2;\nconst c = 3;",
+          text: "x",
+        },
+        file(),
+      ),
+    );
+    expect(message).toContain("anchors address one line");
+  });
+
+  it("replaces the full range on a relaxed md tree block without duplicating it", () => {
+    const result = resolveTextEdit(
+      {
+        kind: "range",
+        path: "fixture.md",
+        anchor: "src/",
+        endAnchor: "└── hashline/",
+        text: ["    src/", "    └── flat.ts"].join("\n"),
+      },
+      md(),
+    );
+    const content = nextText(result);
+    expect(content).toBe(
+      [
+        "# doc",
+        "",
+        "layout:",
+        "",
+        "```text",
+        "    src/",
+        "    └── flat.ts",
+        "```",
+        "",
+        "after",
+        "",
+      ].join("\n"),
+    );
+    expect(content).not.toContain("core/");
+    expect(content.split("src/").length - 1).toBe(1);
+    expect(content.split("```").length - 1).toBe(2);
+    expect(receipt(result)).toContain("replaced L6-L10");
+    expect(receipt(result)).toContain("matched L6-L10 (whitespace relaxed)");
+  });
+
+  it("fails closed when a relaxed range would split a code fence", () => {
+    const message = refusal(
+      resolveTextEdit(
+        {
+          kind: "range",
+          path: "fixture.md",
+          anchor: "└── hashline/",
+          endAnchor: "after",
+          text: "x",
+        },
+        md(),
+      ),
+    );
+    expect(message).toContain("would split the code fence at L11");
+    expect(message).toContain("pass an anchor hash");
+    expect(message).toContain(lineHash("```"));
+  });
+
+  it("refuses a relaxed range that ends on the closing fence", () => {
+    const message = refusal(
+      resolveTextEdit(
+        { kind: "range", path: "fixture.md", anchor: "src/", endAnchor: "```", text: "    src/" },
+        md(),
+      ),
+    );
+    expect(message).toContain("would split the code fence at L11");
+  });
+});
+
+describe("insert kind", () => {
+  it("inserts after an anchor, at @start and at @end", () => {
+    const afterAnchor = resolveTextEdit(
+      { kind: "insert", path: "fixture.ts", anchor: "const a = 1;", text: "const a2 = 1.5;" },
+      fileAt("fixture.ts", FIXTURE),
+    );
+    const atStart = resolveTextEdit(
+      { kind: "insert", path: "fixture.ts", anchor: "@start", text: "// top" },
+      fileAt("fixture.ts", nextText(afterAnchor)),
+    );
+    const atEnd = resolveTextEdit(
+      { kind: "insert", path: "fixture.ts", anchor: "@end", text: "// bottom" },
+      fileAt("fixture.ts", nextText(atStart)),
+    );
+    const lines = nextText(atEnd).split("\n");
+    expect(lines[0]).toBe("// top");
+    expect(lines[2]).toBe("const a2 = 1.5;");
+    expect(lines.at(-2)).toBe("// bottom");
+    expect(receipt(atStart)).toContain("at the start of the file");
+    expect(receipt(atEnd)).toContain("at the end of the file");
+  });
+
+  it("inserts into an empty file without leaving a phantom blank line", () => {
+    const result = resolveTextEdit(
+      { kind: "insert", path: "empty.ts", anchor: "@end", text: "first" },
+      fileAt("empty.ts", ""),
+    );
+    expect(nextText(result)).toBe("first");
+  });
+});
+
+describe("delete kind", () => {
+  it("deletes the anchor line alone when no endAnchor is given", () => {
+    const result = resolveTextEdit(
+      { kind: "delete", path: "fixture.ts", anchor: "const b = 2;", occurrence: 2 },
+      fileAt("fixture.ts", FIXTURE),
+    );
+    expect(nextText(result)).toBe(
+      ["const a = 1;", "const b = 2;", "const c = 3;", "export {};", ""].join("\n"),
+    );
+  });
+
+  it("deletes an inclusive span", () => {
+    const result = resolveTextEdit(
+      { kind: "delete", path: "fixture.ts", anchor: "const a = 1;", endAnchor: "const c = 3;" },
+      fileAt("fixture.ts", FIXTURE),
+    );
+    expect(nextText(result)).toBe(["const b = 2;", "export {};", ""].join("\n"));
+  });
+
+  it("warns when a markdown delete leaves a fence unmatched", () => {
+    const result = resolveTextEdit(
+      { kind: "delete", path: "fixture.md", anchor: "```" },
+      fileAt("fixture.md", MD_FIXTURE),
+    );
+    const warnings = applied(result).warnings.join("\n");
+    expect(warnings).toContain("code fence unmatched after edit");
+    expect(warnings).toContain("L5: ```text");
+    expect(warnings).toContain("restore the fence");
+  });
+
+  it("says nothing about fences on a file that is not markdown", () => {
+    const result = resolveTextEdit(
+      { kind: "anchor", path: "fixture.ts", anchor: "const a = 1;", text: "const md = '```';" },
+      fileAt("fixture.ts", FIXTURE),
+    );
+    expect(applied(result).warnings.join("\n")).not.toContain("code fence");
+  });
+});
+
+describe("whole-file kinds", () => {
+  it("creates an absent file and ends it with a newline", () => {
+    const result = resolveTextEdit(
+      { kind: "create", path: "new.ts", content: "export const x = 1;" },
+      absent("new.ts"),
+    );
+    expect(nextText(result)).toBe("export const x = 1;\n");
+    expect(receipt(result)).toContain("created new.ts");
+  });
+
+  it("auto-selects create for a rewrite of an absent file and discloses the reroute", () => {
+    const result = resolveTextEdit(
+      { kind: "rewrite", path: "new.ts", content: "export const x = 1;\n" },
+      absent("new.ts"),
+    );
+    expect(nextText(result)).toBe("export const x = 1;\n");
+    expect(applied(result).notes.join("\n")).toContain("did not exist - written as a new file");
+  });
+
+  it("refuses create over an existing file and names both alternatives", () => {
+    const message = refusal(
+      resolveTextEdit(
+        { kind: "create", path: "fixture.ts", content: "x" },
+        fileAt("fixture.ts", FIXTURE),
+      ),
+    );
+    expect(message).toContain("kind:rewrite");
+    expect(message).toContain("kind:anchor/range");
+  });
+
+  it("replaces a whole file that is genuinely being replaced", () => {
+    const result = resolveTextEdit(
+      { kind: "rewrite", path: "fixture.ts", content: "export const only = 1;" },
+      fileAt("fixture.ts", FIXTURE),
+    );
+    expect(nextText(result)).toBe("export const only = 1;\n");
+    expect(receipt(result)).toContain("rewrote fixture.ts");
+  });
+
+  it("refuses a rewrite that resends a large file to change a few lines", () => {
+    const rows = Array.from({ length: 60 }, (_, i) => `const v${i} = ${i};`);
+    const changed = [...rows];
+    changed[10] = "const v10 = 999;";
+    const message = refusal(
+      resolveTextEdit(
+        { kind: "rewrite", path: "big.ts", content: changed.join("\n") },
+        fileAt("big.ts", `${rows.join("\n")}\n`),
+      ),
+    );
+    expect(message).toContain("resends 60 lines to change 1 of them");
+    expect(message).toContain("kind:anchor");
+    expect(message).toContain("kind:range");
+  });
+
+  it("refuses a rewrite that changes nothing", () => {
+    const message = refusal(
+      resolveTextEdit(
+        { kind: "rewrite", path: "fixture.ts", content: FIXTURE },
+        fileAt("fixture.ts", FIXTURE),
+      ),
+    );
+    expect(message).toContain("already has this content");
+    expectRemedy(message);
+  });
+
+  it("refuses a whole-file kind whose expectSha no longer matches", () => {
+    const stale = contentSha("something else");
+    for (const edit of [
+      { kind: "rewrite", path: "fixture.ts", content: "x", expectSha: stale },
+      { kind: "deleteFile", path: "fixture.ts", expectSha: stale },
+    ] as const satisfies readonly TextEdit[]) {
+      const message = refusal(resolveTextEdit(edit, fileAt("fixture.ts", FIXTURE)));
+      expect(message).toContain("no longer matches sha");
+      expectRemedy(message);
+    }
+  });
+
+  it("accepts a whole-file kind whose expectSha still matches", () => {
+    const result = resolveTextEdit(
+      { kind: "deleteFile", path: "fixture.ts", expectSha: contentSha(FIXTURE) },
+      fileAt("fixture.ts", FIXTURE),
+    );
+    expect(applied(result).next).toBeUndefined();
+    expect(receipt(result)).toContain("removed fixture.ts");
+  });
+});
+
+describe("the routing dead end", () => {
+  const fragments = [
+    { kind: "anchor", path: "gone.ts", anchor: "a", text: "x" },
+    { kind: "range", path: "gone.ts", anchor: "a", endAnchor: "b", text: "x" },
+    { kind: "insert", path: "gone.ts", anchor: "@end", text: "x" },
+    { kind: "delete", path: "gone.ts", anchor: "a" },
+  ] as const satisfies readonly TextEdit[];
+
+  // The two former dead ends: an edit tool that could not create a file, and a
+  // patch tool that deferred to it. Neither error named a path that worked.
+  it("never dead-ends a missing file: it is created, or the refusal names create", () => {
+    for (const edit of fragments) {
+      const message = refusal(resolveTextEdit(edit, absent("gone.ts")));
+      expect(message).toContain("kind:create");
+      expectRemedy(message);
+    }
+    expect(
+      nextText(
+        resolveTextEdit({ kind: "rewrite", path: "gone.ts", content: "made" }, absent("gone.ts")),
+      ),
+    ).toBe("made\n");
+    expect(
+      applied(
+        resolveTextEdit({ kind: "create", path: "gone.ts", content: "made" }, absent("gone.ts")),
+      ).next,
+    ).toBe("made\n");
+  });
+
+  it("never says a file cannot be read without naming the kind that can write it", () => {
+    for (const edit of fragments) {
+      const message = refusal(resolveTextEdit(edit, absent("gone.ts")));
+      expect(message).not.toMatch(/cannot read/);
+      expect(message).toContain("gone.ts");
+    }
+  });
+});
+
 /** A TxFs that fails the rename onto `target` once, then behaves normally. */
 function failRenameOnce(target: string): { fs: TxFs } {
   let fired = false;
@@ -352,3 +948,241 @@ function failRenameOnce(target: string): { fs: TxFs } {
     },
   };
 }
+
+const AST_OK_VERSION: AstRunResult = { stdout: "ast-grep 0.45.0\n", stderr: "", code: 0 };
+const AST_MISSING: AstRunResult = { stdout: "", stderr: "command not found", code: 127 };
+const AST_SILENT: AstRunResult = { stdout: "", stderr: "", code: 0 };
+
+interface AstScript {
+  version?: AstRunResult;
+  legacy?: AstRunResult;
+  probe?: AstRunResult;
+  rewrite?: AstRunResult;
+  files?: Record<string, string>;
+  exists?: boolean;
+}
+
+interface AstCall {
+  binary: string;
+  args: string[];
+}
+
+/** Canned parser output: the resolver is driven with no binary installed. */
+function astDeps(script: AstScript): { deps: AstDeps; calls: AstCall[] } {
+  const calls: AstCall[] = [];
+  const files = script.files ?? {};
+  const deps: AstDeps = {
+    run: (binary, args) => {
+      calls.push({ binary, args: [...args] });
+      if (args[0] === "--version") {
+        return Promise.resolve(
+          binary === AST_PARSER_BINARY
+            ? (script.version ?? AST_OK_VERSION)
+            : (script.legacy ?? AST_MISSING),
+        );
+      }
+      if (args[0] === "scan") return Promise.resolve(script.probe ?? AST_SILENT);
+      return Promise.resolve(script.rewrite ?? AST_SILENT);
+    },
+    readFile: (path) => {
+      const text = files[path];
+      if (text === undefined) throw new Error(`ENOENT: ${path}`);
+      return text;
+    },
+    exists: () => script.exists ?? true,
+  };
+  return { deps, calls };
+}
+
+/** One `--json=stream` match line, with byte offsets measured off the fixture. */
+function matchJson(
+  file: string,
+  source: string,
+  needle: string,
+  replacement: string | undefined,
+  occurrence = 1,
+): string {
+  let index = -1;
+  for (let n = 0; n < occurrence; n += 1) index = source.indexOf(needle, index + 1);
+  if (index < 0) throw new Error(`fixture has no "${needle}"`);
+  const before = source.slice(0, index);
+  const byteStart = Buffer.byteLength(before, "utf8");
+  return JSON.stringify({
+    text: needle,
+    file,
+    ...(replacement !== undefined ? { replacement } : {}),
+    range: {
+      byteOffset: { start: byteStart, end: byteStart + Buffer.byteLength(needle, "utf8") },
+      start: { line: before.split("\n").length - 1, column: 0 },
+      end: { line: before.split("\n").length - 1, column: needle.length },
+    },
+  });
+}
+
+const AST_EDIT = {
+  kind: "ast",
+  path: "src",
+  lang: "ts",
+  pattern: "console.log($A)",
+  rewrite: "log($A)",
+} as const;
+
+describe("ast kind", () => {
+  const SRC_A = "console.log(x);\nconst k = 1;\nconsole.log(z);\n";
+  const SRC_B = "const y = 1;\nconsole.log(y);\n";
+
+  it("previews the rewrite and never passes the flag that writes to disk", () => {
+    const args = buildRewriteArgs({ ...AST_EDIT, globs: ["!**/*.test.ts"] });
+    expect(args).not.toContain("--update-all");
+    expect(args).toContain("--json=stream");
+    expect(args[args.indexOf("--rewrite") + 1]).toBe("log($A)");
+    expect(args[args.indexOf("--lang") + 1]).toBe("ts");
+    expect(args[args.indexOf("--globs") + 1]).toBe("!**/*.test.ts");
+    expect(args.at(-1)).toBe("src");
+  });
+
+  it("probes for parse errors with the inline ERROR rule", () => {
+    const args = buildProbeArgs(AST_EDIT);
+    expect(args[0]).toBe("scan");
+    expect(args[args.indexOf("--inline-rules") + 1]).toBe(parseProbeRule("ts"));
+  });
+
+  it("parses stream and array output, keeping byte offsets", () => {
+    const line = matchJson("src/a.ts", SRC_A, "console.log(x)", "log(x)");
+    const stream = parseAstMatches(`progress noise\n${line}\n`);
+    expect(stream).toHaveLength(1);
+    expect(stream[0]).toMatchObject({ file: "src/a.ts", line: 1, byteStart: 0, byteEnd: 14 });
+    expect(parseAstMatches(JSON.stringify([JSON.parse(line)]))).toHaveLength(1);
+    expect(parseAstMatches("")).toEqual([]);
+  });
+
+  it("applies replacements in memory across every matched file", async () => {
+    const { deps, calls } = astDeps({
+      files: { "src/a.ts": SRC_A, "src/b.ts": SRC_B },
+      rewrite: {
+        stdout: [
+          matchJson("src/a.ts", SRC_A, "console.log(x)", "log(x)"),
+          matchJson("src/a.ts", SRC_A, "console.log(z)", "log(z)"),
+          matchJson("src/b.ts", SRC_B, "console.log(y)", "log(y)"),
+        ].join("\n"),
+        stderr: "",
+        code: 0,
+      },
+    });
+    const result = await resolveAstEdit(AST_EDIT, deps);
+    if (!result.ok) throw new Error(result.message);
+    expect(result.changes).toHaveLength(2);
+    expect(result.changes[0]?.next).toBe("log(x);\nconst k = 1;\nlog(z);\n");
+    expect(result.changes[1]?.next).toBe("const y = 1;\nlog(y);\n");
+    expect(result.changes[0]?.summary).toContain("2 match(es)");
+    expect(calls.every((call) => !call.args.includes("--update-all"))).toBe(true);
+  });
+
+  it("splices on byte offsets, not character indexes", async () => {
+    const source = "const é = 1;\nconsole.log(é);\n";
+    const { deps } = astDeps({
+      files: { "src/u.ts": source },
+      rewrite: {
+        stdout: matchJson("src/u.ts", source, "console.log(é)", "log(é)"),
+        stderr: "",
+        code: 0,
+      },
+    });
+    const result = await resolveAstEdit(AST_EDIT, deps);
+    if (!result.ok) throw new Error(result.message);
+    expect(result.changes[0]?.next).toBe("const é = 1;\nlog(é);\n");
+  });
+
+  it("refuses when the parser is not installed, naming the install and the text kind", async () => {
+    const { deps } = astDeps({ version: AST_MISSING, legacy: AST_MISSING });
+    const result = await resolveAstEdit(AST_EDIT, deps);
+    expect(refusal(result)).toContain("not installed");
+    expect(refusal(result)).toContain("kind:range");
+  });
+
+  it("falls back to the deprecated alias and says so on the receipt", async () => {
+    const { deps } = astDeps({
+      version: AST_MISSING,
+      legacy: AST_OK_VERSION,
+      files: { "src/b.ts": SRC_B },
+      rewrite: {
+        stdout: matchJson("src/b.ts", SRC_B, "console.log(y)", "log(y)"),
+        stderr: "",
+        code: 0,
+      },
+    });
+    const result = await resolveAstEdit(AST_EDIT, deps);
+    if (!result.ok) throw new Error(result.message);
+    expect(result.changes[0]?.notes.join("\n")).toContain("deprecated");
+  });
+
+  it("refuses a parser older than the pin", async () => {
+    const { deps } = astDeps({ version: { stdout: "ast-grep 0.30.0", stderr: "", code: 0 } });
+    const message = refusal(await resolveAstEdit(AST_EDIT, deps));
+    expect(message).toContain("older than the supported");
+    expect(message).toContain("kind:range");
+  });
+
+  it("refuses a target holding syntax errors rather than editing it as text", async () => {
+    const broken = "function f( {\n";
+    const { deps, calls } = astDeps({
+      files: { "src/broken.ts": broken },
+      probe: {
+        stdout: matchJson("src/broken.ts", broken, "function f( {", undefined),
+        stderr: "",
+        code: 0,
+      },
+    });
+    const message = refusal(await resolveAstEdit(AST_EDIT, deps));
+    expect(message).toContain("src/broken.ts");
+    expect(message).toContain("refuses");
+    expect(message).toContain("kind:range");
+    // the rewrite never ran: the probe aborted the call before it
+    expect(calls.some((call) => call.args.includes("--rewrite"))).toBe(false);
+  });
+
+  it("refuses a pattern that does not parse, and never retries it as a text search", async () => {
+    const { deps, calls } = astDeps({
+      rewrite: { stdout: "", stderr: "invalid pattern: unexpected token", code: 2 },
+    });
+    const message = refusal(await resolveAstEdit(AST_EDIT, deps));
+    expect(message).toContain("does not parse");
+    expect(message).toContain("console.log($A)");
+    expect(calls.filter((call) => call.args.includes("--rewrite"))).toHaveLength(1);
+  });
+
+  it("surfaces a parser failure that is not about the pattern", async () => {
+    const { deps } = astDeps({ rewrite: { stdout: "", stderr: "permission denied", code: 3 } });
+    const message = refusal(await resolveAstEdit(AST_EDIT, deps));
+    expect(message).toContain("exited 3");
+    expect(message).toContain("permission denied");
+    expectRemedy(message);
+  });
+
+  it("refuses when the pattern matched nothing", async () => {
+    const { deps } = astDeps({});
+    const message = refusal(await resolveAstEdit(AST_EDIT, deps));
+    expect(message).toContain("matched nothing");
+    expectRemedy(message);
+  });
+
+  it("refuses overlapping rewrites rather than corrupting the file", async () => {
+    const source = "console.log(console.log(x));\n";
+    const outer = matchJson("src/o.ts", source, "console.log(console.log(x))", "log(inner)");
+    const inner = matchJson("src/o.ts", source, "console.log(x)", "log(x)");
+    const { deps } = astDeps({
+      files: { "src/o.ts": source },
+      rewrite: { stdout: [outer, inner].join("\n"), stderr: "", code: 0 },
+    });
+    const message = refusal(await resolveAstEdit(AST_EDIT, deps));
+    expect(message).toContain("overlapping rewrites");
+    expectRemedy(message);
+  });
+
+  it("names create when the path does not exist", async () => {
+    const { deps } = astDeps({ exists: false });
+    const message = refusal(await resolveAstEdit(AST_EDIT, deps));
+    expect(message).toContain("kind:create");
+    expectRemedy(message);
+  });
+});
