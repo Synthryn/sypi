@@ -113,6 +113,8 @@ export class Harness {
   readonly bypassLog: string[] = [];
 
   hasUI = true;
+  /** What `ctx.isProjectTrusted()` answers. The host's own default is trusted. */
+  projectTrusted = true;
   mode = "tui";
   /** The theme the fake host reports as active; `setTheme` moves it. */
   themeName = "dark";
@@ -364,7 +366,7 @@ export class Harness {
       mode: this.mode,
       signal: undefined,
       model: this.model,
-      isProjectTrusted: (): boolean => true,
+      isProjectTrusted: (): boolean => this.projectTrusted,
       isIdle: (): boolean => true,
       hasPendingMessages: (): boolean => false,
       abort: (): void => {},

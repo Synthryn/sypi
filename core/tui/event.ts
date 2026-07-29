@@ -279,6 +279,14 @@ export class BindingTable {
     return parityGaps(this.rows);
   }
 
+  /**
+   * Whether any binding accepts `form`. A hit-tester asks before reporting a
+   * zone, so it never names one this table would silently discard.
+   */
+  claims(form: PointerForm): boolean {
+    return this.withPointer(form) !== undefined;
+  }
+
   private withPointer(form: PointerForm): Binding | undefined {
     return this.rows.find((binding) => binding.pointers.includes(form));
   }

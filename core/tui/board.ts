@@ -4,7 +4,6 @@
  * consumer (sypi-statusline) reads without importing any board.
  */
 import type { ExtensionContext, Theme } from "@synthryn/sypi-coding-agent";
-import { getSelectListTheme } from "@synthryn/sypi-coding-agent";
 import type {
   Component,
   OverlayOptions,
@@ -13,7 +12,6 @@ import type {
   SelectListTheme,
   SizeValue,
 } from "@synthryn/sypi-tui";
-import { SelectList } from "@synthryn/sypi-tui";
 import type { Fg } from "../card.ts";
 import { card } from "./card.ts";
 import type { LineBuilder } from "./layout.ts";
@@ -23,7 +21,9 @@ import {
   type MouseTerminal,
   type TerminalInputRegistrar,
 } from "./mouse.ts";
-import { boundTheme, span, type ThemeBg } from "./span.ts";
+import { mountSurface, surfaceComponent, surfaceOf } from "./shell/mount.ts";
+import { ListSurface, type SurfaceItem } from "./shell/surface.ts";
+import { boundTheme, span, type StyledText, type ThemeBg } from "./span.ts";
 
 /** A mounted Convention-A board — a component with Pi's optional dispose hook. */
 export type Board = Component & { dispose?: () => void };
@@ -136,19 +136,36 @@ export function boardWithSeparator(inner: Component, options: BoardOptions = {})
  */
 export interface BoardHost {
   readonly requestRender: () => void;
+  /** The board's colouring function, already bound — pass it into any core/tui builder. */
+  readonly fg: Fg;
 }
 
 export type BoardBuild<T> = (done: (result: T) => void, host: BoardHost) => Component;
 
+/** Identity colouring, for a host that hands the factory no usable theme. */
+const PLAIN_FG: Fg = (_role, text) => text;
+
+/**
+ * The factory's `theme` as a bound {@link Fg}. Feature-detected: a host or a
+ * test that passes no theme gets identity colouring rather than a crash.
+ */
+function boardFg(theme: unknown): Fg {
+  if (typeof theme !== "object" || theme === null) return PLAIN_FG;
+  const paint = (theme as { fg?: unknown }).fg;
+  return typeof paint === "function" ? boundTheme(theme as Theme).fg : PLAIN_FG;
+}
+
 /** Derive a drift-safe {@link BoardHost} from the factory's `tui` (no-op if absent). */
-function boardHost(tui: unknown): BoardHost {
+function boardHost(tui: unknown, theme?: unknown): BoardHost {
+  const fg = boardFg(theme);
   const raw =
     typeof tui === "object" && tui !== null
       ? (tui as { requestRender?: unknown }).requestRender
       : undefined;
-  if (typeof raw !== "function") return { requestRender: (): void => {} };
+  if (typeof raw !== "function") return { requestRender: (): void => {}, fg };
   const request = raw as () => void;
   return {
+    fg,
     requestRender: (): void => {
       request.call(tui);
     },
@@ -169,10 +186,10 @@ export function mountBoard<T>(
   if (height === "centered") return mountCentered(ctx, build, options);
   const full = height === "full";
   return ctx.ui.custom<T>(
-    (tui, _theme, _keybindings, done) => {
-      const inner = build(done, boardHost(tui));
+    (tui, theme, _keybindings, done) => {
+      const inner = build(done, boardHost(tui, theme));
       const board = boardWithSeparator(inner, options);
-      if (full) attachBoardMouse(board, inner, tui, ctx);
+      if (!attachShell(board, inner, tui, ctx) && full) attachBoardMouse(board, inner, tui, ctx);
       return board;
     },
     { overlay: false },
@@ -275,7 +292,7 @@ async function mountCentered<T>(
   try {
     return await ctx.ui.custom<T>(
       (tui, theme, _keybindings, done) => {
-        const inner = build(done, boardHost(tui));
+        const inner = build(done, boardHost(tui, theme));
         const framed = framedBoard(inner, {
           title: options.title ?? "",
           legend: options.legend,
@@ -283,7 +300,8 @@ async function mountCentered<T>(
           panelBg: centeredPanelBg(theme),
         });
         const board = boardWithSeparator(framed, { height: "centered" });
-        if (options.tapSelect === true) {
+        const shell = attachShell(board, inner, tui, ctx, { rowOffset: CENTERED_FRAME_TOP_ROWS });
+        if (!shell && options.tapSelect === true) {
           attachBoardMouse(board, inner, tui, ctx, {
             clickOnly: true,
             rowOffset: CENTERED_FRAME_TOP_ROWS,
@@ -297,8 +315,8 @@ async function mountCentered<T>(
     // Host without centered-overlay support: degrade to anchored, never crash.
     ctx.ui.notify("board: centered overlay unsupported — using anchored layout", "warning");
     return ctx.ui.custom<T>(
-      (tui, _theme, _keybindings, done) =>
-        boardWithSeparator(build(done, boardHost(tui)), { ...options, height: "anchored" }),
+      (tui, theme, _keybindings, done) =>
+        boardWithSeparator(build(done, boardHost(tui, theme)), { ...options, height: "anchored" }),
       { overlay: false },
     );
   }
@@ -393,6 +411,47 @@ function frameOffsetTarget(target: MouseRegionTarget, topRows: number): MouseReg
 }
 
 /**
+ * Wire a shell-native inner component: one router over both devices, tracking
+ * armed from the surface's own pointer policy. Returns false when the inner is
+ * a legacy component, so the caller falls back to {@link attachBoardMouse} —
+ * a mount picks exactly one authority, never both.
+ */
+function attachShell(
+  board: Board,
+  inner: Component,
+  tui: unknown,
+  ctx: Pick<ExtensionContext, "ui">,
+  mouseOptions: AttachMouseOptions = {},
+): boolean {
+  const surface = surfaceOf(inner);
+  if (surface === undefined) return false;
+  const host = boardHost(tui);
+  const mount = mountSurface(surface, {
+    rowOffset: mouseOptions.rowOffset ?? 0,
+    requestRender: host.requestRender,
+    terminal: extractTerminal(tui),
+    onTerminalInput: extractOnTerminalInput(ctx),
+    onError: (error): void => ctx.ui.notify(`board: ${error.message}`, "warning"),
+  });
+
+  const forwardInput = board.handleInput;
+  board.handleInput = (data: string): void => {
+    if (mount.handle(data)) return;
+    forwardInput?.(data);
+  };
+
+  const priorDispose = board.dispose;
+  board.dispose = (): void => {
+    try {
+      mount.dispose();
+    } finally {
+      priorDispose?.();
+    }
+  };
+  return true;
+}
+
+/**
  * Wire mouse into a board when its inner component exposes a `mouseTarget`,
  * routing through the host's `onTerminalInput` and the board's `handleInput`.
  * `dispose` is wrapped so tracking always tears down.
@@ -459,9 +518,13 @@ export const BOARD_LAYOUT: SelectListLayoutOptions = {
 };
 
 /**
- * A Convention-A submenu: a bare `SelectList` mounted via `mountBoard`,
- * resolving the chosen value (Esc → undefined). `height: "full"` mounts
- * full-height and wires mouse (wheel/hover/click).
+ * A Convention-A submenu, resolving the chosen value (Esc → undefined).
+ *
+ * Built on the shared surface, so one binding table serves both devices: a
+ * pointer's wheel, hover and click reach the same cursor the arrow keys do,
+ * and the legend is generated from that table rather than written beside it.
+ * `listTheme` is accepted for callers that still pass one; the surface paints
+ * through the board's own theme.
  */
 export async function pickValue(
   ctx: Pick<ExtensionContext, "ui">,
@@ -469,11 +532,42 @@ export async function pickValue(
   listTheme?: SelectListTheme,
   height: BoardHeight = "anchored",
 ): Promise<string | undefined> {
-  return mountBoard<string | undefined>(
-    ctx,
-    (done) => buildPicker(items, listTheme ?? getSelectListTheme(), done, height === "full"),
-    { height },
-  );
+  void listTheme;
+  return mountBoard<string | undefined>(ctx, (done, host) => buildPicker(items, host.fg, done), {
+    height,
+  });
+}
+
+/** The label, with a `SelectItem`'s description trailing it dim when it has one. */
+function pickerHeader(item: SelectItem): StyledText {
+  const label = item.label ?? item.value;
+  return item.description === undefined || item.description === ""
+    ? label
+    : [label, span("dim", ` · ${item.description}`)];
+}
+
+/**
+ * The picker's inner component: a dense list surface over the items. Dense
+ * rather than carded because a menu of choices reads as a list — density is a
+ * per-surface decision, and framing every choice would bury them.
+ */
+function buildPicker(
+  items: readonly SelectItem[],
+  fg: Fg,
+  done: (result: string | undefined) => void,
+): Component {
+  const surface = new ListSurface({
+    id: "picker",
+    pointer: "full",
+    fg,
+    density: "dense",
+    budget: BOARD_MAX_VISIBLE,
+    emptyState: span("dim", "picker: nothing to choose - q/esc close"),
+    onActivate: (index): void => done(items[index]?.value),
+    onCancel: (): void => done(undefined),
+  });
+  surface.setItems(items.map((item): SurfaceItem => ({ header: pickerHeader(item) })));
+  return surfaceComponent(surface);
 }
 
 /**
@@ -495,49 +589,4 @@ export function selectListHitTest(
   if (row >= visibleCount) return undefined;
   const index = startIndex + row;
   return index < count ? index : undefined;
-}
-
-/**
- * Build the picker's inner component. Anchored → the bare `SelectList`.
- * Full → wrapped as a {@link MouseAwareComponent} mirroring keyboard selection.
- */
-function buildPicker(
-  items: SelectItem[],
-  listTheme: SelectListTheme,
-  done: (result: string | undefined) => void,
-  full: boolean,
-): MouseAwareComponent {
-  const list = new SelectList(items, BOARD_MAX_VISIBLE, listTheme, BOARD_LAYOUT);
-  list.onSelect = (item): void => done(item.value);
-  list.onCancel = (): void => done(undefined);
-  if (!full) return list;
-
-  // Track the selected index out-of-band (SelectList keeps it private).
-  let index = 0;
-  list.onSelectionChange = (item): void => {
-    const found = items.indexOf(item);
-    if (found >= 0) index = found;
-  };
-  const target: MouseRegionTarget = {
-    hitTest: (row): number | undefined =>
-      selectListHitTest(row, index, items.length, BOARD_MAX_VISIBLE),
-    scrollBy: (delta): void => {
-      index = Math.max(0, Math.min(index + delta, items.length - 1));
-      list.setSelectedIndex(index);
-    },
-    hover: (i): void => {
-      index = i;
-      list.setSelectedIndex(i);
-    },
-    activate: (i): void => {
-      const item = items[i];
-      if (item !== undefined) done(item.value);
-    },
-  };
-  return {
-    render: (width): string[] => list.render(width),
-    invalidate: (): void => list.invalidate(),
-    handleInput: (data): void => list.handleInput(data),
-    mouseTarget: target,
-  };
 }

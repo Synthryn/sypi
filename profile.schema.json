@@ -772,6 +772,10 @@
           "type": "string",
           "description": "animation level: \"full\" (default), \"reduced\", or \"none\""
         },
+        "density": {
+          "type": "string",
+          "description": "rows a turn spends: \"carded\" (default, framed), \"compact\", or \"dense\""
+        },
         "abortReach": {
           "type": "string",
           "description": "how far esc stops work: \"session\" (default, includes detached background work) or \"foreground\""

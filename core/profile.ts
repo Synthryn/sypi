@@ -442,6 +442,7 @@ const PROFILE_FIELDS = {
     Type.Object(
       {
         motion: optStr('animation level: "full" (default), "reduced", or "none"'),
+        density: optStr('rows a turn spends: "carded" (default, framed), "compact", or "dense"'),
         abortReach: optStr(
           'how far esc stops work: "session" (default, includes detached background work) or "foreground"',
         ),
@@ -1066,6 +1067,11 @@ export function minimalSolutionEnabled(profile: Profile | undefined): boolean {
 /** The profile's raw animation level, for `motionLevel` to coerce (env still wins). */
 export function motionSetting(profile: Profile | undefined): string | undefined {
   return profile?.ui?.motion;
+}
+
+/** The profile's raw transcript density, for `densityLevel` to coerce (env still wins). */
+export function densitySetting(profile: Profile | undefined): string | undefined {
+  return profile?.ui?.density;
 }
 
 /** How far esc's abort reaches; anything but an explicit "foreground" is session-wide. */
