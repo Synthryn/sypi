@@ -71,7 +71,6 @@ body:
         - verify
         - view
         - web
-        - xai-oauth
         - sandbox
         - other / not sure
     validations:

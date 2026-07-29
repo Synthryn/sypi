@@ -207,9 +207,6 @@
 - name: web
   color: "c5def5"
   description: extensions/sypi-web
-- name: xai-oauth
-  color: "c5def5"
-  description: extensions/sypi-xai-oauth
 - name: sandbox
   color: "c5def5"
   description: extensions/sypi-sandbox

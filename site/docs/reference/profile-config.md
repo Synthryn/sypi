@@ -266,7 +266,6 @@ referenced here is stored in the credential store, never in the profile.
 | `rtk.bypassPrefix`                    | string                                                   | `NORTK `              | Command prefix that bypasses the rtk proxy.                                |
 | `rtk.binary`                          | string                                                   | `rtk`                 | rtk executable name/path.                                                  |
 | `anthropic.rewriteMode`               | `aggressive` \| `path-safe` \| `technical-safe` \| `off` | `aggressive`          | URL/identity rewrite aggressiveness for the Claude provider.               |
-| `providers.xai.clientId`              | string                                                   | `grok-cli`            | OAuth client id presented for the xAI/Grok provider.                       |
 | `providers.minimax.host`              | string                                                   | `""` (region default) | API host base for MiniMax; empty selects the region default.               |
 | `providers.kimi.home`                 | string                                                   | `~/.kimi-code`        | Official Kimi CLI home reused read-only for session credentials.           |
 | `providers.google.geminiCliVersion`   | string                                                   | unset (resolved)      | Pins the CLI version reported in the identity headers.                     |
@@ -276,3 +275,12 @@ referenced here is stored in the credential store, never in the profile.
 | `codeIntel.servers`                   | `Record<lang, "cmd --args">`                             | `{}` (built-ins)      | Per-language LSP launch commands; env vars override.                       |
 | `debug.jsAdapter`                     | string                                                   | `js-debug-adapter`    | Debug-adapter binary; env `SYPI_JS_DEBUG` overrides.                       |
 | `subagents`                           | `Record<role, { model?, effort? }>`                      | `{}` (no overrides)   | Per-role subagent model/effort overrides; roster defs stay in `.md` files. |
+
+There is deliberately no key for the xAI/Grok OAuth client id. That identity is
+a fixed registered value held privately by the provider's own auth module: the
+authorization host accepts only that client, so an override could do nothing
+but break the login.
+
+Releases before this one listed a `providers.xai.clientId` key here. It had no
+reader and never took effect. Because profiles accept unknown keys, a profile
+that still sets it is not an error — it is simply ignored, and can be deleted.

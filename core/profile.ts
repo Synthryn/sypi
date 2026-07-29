@@ -449,7 +449,6 @@ const PROFILE_FIELDS = {
   providers: Type.Optional(
     Type.Object(
       {
-        xai: Type.Optional(Type.Object({ clientId: optStr("OAuth client id") })),
         minimax: Type.Optional(Type.Object({ host: optStr("API host") })),
         kimi: Type.Optional(Type.Object({ home: optStr("API home") })),
         google: Type.Optional(

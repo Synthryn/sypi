@@ -741,15 +741,6 @@
     "providers": {
       "type": "object",
       "properties": {
-        "xai": {
-          "type": "object",
-          "properties": {
-            "clientId": {
-              "type": "string",
-              "description": "OAuth client id"
-            }
-          }
-        },
         "minimax": {
           "type": "object",
           "properties": {
