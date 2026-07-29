@@ -15,6 +15,9 @@
     "packages/coding-agent/examples/extensions/sandbox",
     "packages/coding-agent/examples/extensions/gondolin"
   ],
+  "files": [
+    "THIRD-PARTY-NOTICES"
+  ],
   "type": "module",
   "scripts": {
     "prepare": "node scripts/install-git-hooks.mjs",
