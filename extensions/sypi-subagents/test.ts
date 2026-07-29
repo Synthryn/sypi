@@ -2817,7 +2817,7 @@ describe("subagents child usage stream", () => {
   });
 });
 
-// ── /ultracode session orchestration toggle ─────────────────────────
+// ── /agents ultra session orchestration toggle ──────────────────────
 
 interface ThinkingSpy {
   pi: ExtensionAPI;
@@ -2826,9 +2826,10 @@ interface ThinkingSpy {
 }
 
 /**
- * Wire /ultracode against the harness, spying on the thinking-level surface
- * (the harness's own getter is a fixed "off"). `on`/`registerCommand`/
- * `appendEntry` stay bound to the harness.
+ * Wire the orchestration toggle against the harness, spying on the
+ * thinking-level surface (the harness's own getter is a fixed "off"). `on` and
+ * `appendEntry` stay bound to the harness, and the returned toggle is mounted
+ * under `agents` the way the extension mounts it.
  */
 function ultracodeHarness(h: Harness, startLevel: EffortLevel = "off"): ThinkingSpy {
   let level: EffortLevel = startLevel;
@@ -2841,7 +2842,14 @@ function ultracodeHarness(h: Harness, startLevel: EffortLevel = "off"): Thinking
       setCalls.push(next);
     },
   };
-  registerUltracode(pi);
+  const toggle = registerUltracode(pi);
+  pi.registerCommand("agents", {
+    description: "test double for the roster command's ultra subcommand",
+    handler: (args, ctx) => {
+      toggle(args.trim().replace(/^ultra\s*/u, ""), ctx);
+      return Promise.resolve();
+    },
+  });
   return { pi, level: () => level, setCalls: () => setCalls };
 }
 
@@ -2862,15 +2870,15 @@ describe("subagents ultracode", () => {
     const h = createHarness();
     ultracodeHarness(h);
 
-    await h.runCommand("ultracode", "status");
+    await h.runCommand("agents", "ultra status");
     expect(h.notifications.at(-1)?.message).toBe("ultracode: off");
 
-    await h.runCommand("ultracode"); // bare toggle -> on
-    await h.runCommand("ultracode", "status");
+    await h.runCommand("agents", "ultra"); // bare toggle -> on
+    await h.runCommand("agents", "ultra status");
     expect(h.notifications.at(-1)?.message).toBe("ultracode: on");
 
-    await h.runCommand("ultracode"); // bare toggle -> off
-    await h.runCommand("ultracode", "status");
+    await h.runCommand("agents", "ultra"); // bare toggle -> off
+    await h.runCommand("agents", "ultra status");
     expect(h.notifications.at(-1)?.message).toBe("ultracode: off");
   });
 
@@ -2880,12 +2888,12 @@ describe("subagents ultracode", () => {
 
     expect(await beforeAgentStart(h)).toBeUndefined();
 
-    await h.runCommand("ultracode", "on");
+    await h.runCommand("agents", "ultra on");
     const injected = await beforeAgentStart(h);
     expect(injected?.systemPrompt).toContain("BASE PROMPT");
     expect(injected?.systemPrompt).toContain(ORCHESTRATION_DIRECTIVE);
 
-    await h.runCommand("ultracode", "off");
+    await h.runCommand("agents", "ultra off");
     expect(await beforeAgentStart(h)).toBeUndefined();
   });
 
@@ -2893,8 +2901,8 @@ describe("subagents ultracode", () => {
     const h = createHarness();
     ultracodeHarness(h);
 
-    await h.runCommand("ultracode", "on");
-    await h.runCommand("ultracode", "off");
+    await h.runCommand("agents", "ultra on");
+    await h.runCommand("agents", "ultra off");
     expect(h.entries.filter((e) => e.customType === ULTRACODE_ENTRY).map((e) => e.data)).toEqual([
       { on: true },
       { on: false },
@@ -2910,7 +2918,7 @@ describe("subagents ultracode", () => {
     const h = createHarness();
     ultracodeHarness(h);
 
-    await h.runCommand("ultracode", "on");
+    await h.runCommand("agents", "ultra on");
     expect(await beforeAgentStart(h)).toBeDefined();
 
     await h.emit("session_start", { type: "session_start", reason: "new" });
@@ -2921,11 +2929,11 @@ describe("subagents ultracode", () => {
     const h = createHarness();
     const spy = ultracodeHarness(h, "high");
 
-    await h.runCommand("ultracode", "on");
+    await h.runCommand("agents", "ultra on");
     expect(spy.level()).toBe("xhigh");
     expect(spy.setCalls()).toEqual(["xhigh"]);
 
-    await h.runCommand("ultracode", "off");
+    await h.runCommand("agents", "ultra off");
     expect(spy.level()).toBe("high");
     expect(spy.setCalls()).toEqual(["xhigh", "high"]);
   });
@@ -2934,8 +2942,8 @@ describe("subagents ultracode", () => {
     const h = createHarness();
     const spy = ultracodeHarness(h, "high");
 
-    await h.runCommand("ultracode", "on");
-    await h.runCommand("ultracode", "on"); // already on
+    await h.runCommand("agents", "ultra on");
+    await h.runCommand("agents", "ultra on"); // already on
     expect(h.notifications.at(-1)?.message).toBe("ultracode: already on");
     expect(h.entries.filter((e) => e.customType === ULTRACODE_ENTRY)).toHaveLength(1);
     expect(spy.setCalls()).toEqual(["xhigh"]);
@@ -2944,7 +2952,7 @@ describe("subagents ultracode", () => {
   it("warns on an unknown subcommand", async () => {
     const h = createHarness();
     ultracodeHarness(h);
-    await h.runCommand("ultracode", "bogus");
+    await h.runCommand("agents", "ultra bogus");
     expect(h.notifications.at(-1)?.level).toBe("warning");
     expect(h.notifications.at(-1)?.message).toContain("unknown subcommand");
   });

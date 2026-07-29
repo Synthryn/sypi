@@ -275,8 +275,8 @@ export const PICKER_HINT = "enter select · u update · q/esc close";
  * never collide with a real skill name (Pi's `validateName` rejects it), so
  * `Enter` can tell an action row from a skill row by value alone.
  */
-const INSTALL_VALUE = " install";
-const SEARCH_VALUE = " search";
+const INSTALL_VALUE = "\u0000install";
+const SEARCH_VALUE = "\u0000search";
 
 /** What the `/skills` board resolves on Enter (or `u`); Esc resolves undefined. */
 export type SkillsAction =
@@ -607,7 +607,7 @@ export default function (pi: ExtensionAPI): void {
     const signature = skills
       .map((skill) => skill.name)
       .toSorted()
-      .join(" ");
+      .join("\u0000");
     if (signature !== lastSkillsSignature) {
       emittedDescriptions.clear();
       lastSkillsSignature = signature;

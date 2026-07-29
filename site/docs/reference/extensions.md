@@ -771,8 +771,11 @@ via a dependency-free core parser reusable by other extensions.
 combined research, and sitemap mapping.
 **Settings/modes:** One `web` tool (`op: fetch|search|research|map`);
 params `topK`, `limit`, `llmsTxt`; profile `web` section `fetchBackend`,
-`searchBackend`, `searxngUrl` (SearXNG/Crawl4AI by name, never
-credentials); `web.cookieReuse` is an inactive placeholder. Crawl4AI tier
-self-provisions under `~/.pi/agent/sypi/web/`.
+`searchChain`, `searchBackend`, `searxngUrl` (backends by name, never
+credentials); `web.cookieReuse` is an inactive placeholder. Search runs an
+ordered chain — the provider's own server-side search first where one
+exists, then key-free scraped endpoints — and reports every failed backend
+instead of an empty result. Crawl4AI tier self-provisions under
+`~/.pi/agent/sypi/web/`.
 **Why:** Gives Pi zero-config web reach behind mandatory SSRF guards and
 an honest User-Agent, with no API keys anywhere.

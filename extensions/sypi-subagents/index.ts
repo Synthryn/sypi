@@ -505,68 +505,57 @@ const realWiring: SubagentWiring = {
   applyPersona: applyPersonaReal,
 };
 
+/** Longest catalog row that still routes; the rest is prose the model re-reads every turn. */
+const CATALOG_ROW_MAX = 64;
+
+/** Clamp one `name — description` catalog row on a word boundary where it can. */
+export function clampCatalogRow(row: string): string {
+  if (row.length <= CATALOG_ROW_MAX) return row;
+  const cut = row.slice(0, CATALOG_ROW_MAX);
+  const space = cut.lastIndexOf(" ");
+  return `${(space > CATALOG_ROW_MAX / 2 ? cut.slice(0, space) : cut).trimEnd()}…`;
+}
+
+/**
+ * The model-facing schema. Every parameter description here is prefix cost paid
+ * on every request forever, so each says only what the tool description does
+ * not: which op consumes the field, and the one fact that changes its value.
+ *
+ * `op` carries no description of its own — the tool description already names
+ * every op and what it does, and repeating that here paid for it twice.
+ *
+ * `prune` is deliberately absent. Discarding a finished agent's worktree is
+ * cleanup a person does from the monitor, a clean merge already prunes, and
+ * carrying it here charged every request for an op the model should not reach
+ * for.
+ */
 const parameters = Type.Object({
-  op: Type.Union(
-    [
-      Type.Literal("spawn"),
-      Type.Literal("list"),
-      Type.Literal("status"),
-      Type.Literal("wait"),
-      Type.Literal("cancel"),
-      Type.Literal("send"),
-      Type.Literal("merge"),
-      Type.Literal("prune"),
-      Type.Literal("collisions"),
-      Type.Literal("ask"),
-    ],
-    {
-      description:
-        "spawn a subagent · list active agents · status of one · wait for one to finish and return its result (prefer over polling status) · cancel aborts a running agent (settles as failed; an isolated worktree is discarded) · send drops a message a running agent reads at its next turn · merge a finished isolated agent's worktree into the working tree then prune it · prune (discard) a finished agent's worktree · collisions previews which tickets touch overlapping files so you serialize instead of colliding · ask (subagents only) routes a clarifying question up to your parent on an ambiguous fork instead of guessing",
-    },
-  ),
-  name: Type.Optional(Type.String({ description: "agent def name (op:spawn)" })),
-  task: Type.Optional(Type.String({ description: "what the subagent should do (op:spawn)" })),
-  id: Type.Optional(
-    Type.String({ description: "agent id (op:status|wait|cancel|send|merge|prune)" }),
-  ),
-  message: Type.Optional(
-    Type.String({
-      description:
-        "op:send — the message to deliver to the running subagent (new/changed instructions, " +
-        "extra context); it reads the note at its next turn",
-    }),
-  ),
+  op: Type.Union([
+    Type.Literal("spawn"),
+    Type.Literal("list"),
+    Type.Literal("status"),
+    Type.Literal("wait"),
+    Type.Literal("cancel"),
+    Type.Literal("send"),
+    Type.Literal("merge"),
+    Type.Literal("collisions"),
+    Type.Literal("ask"),
+  ]),
+  name: Type.Optional(Type.String({ description: "spawn: agent def name" })),
+  task: Type.Optional(Type.String({ description: "spawn: what the subagent should do" })),
+  id: Type.Optional(Type.String({ description: "status|wait|cancel|send|merge: agent id" })),
+  message: Type.Optional(Type.String({ description: "send: the note it reads next turn" })),
   timeoutS: Type.Optional(
-    Type.Number({
-      description:
-        "op:wait — bounded recheck: return the agent's LIVE status after this many seconds " +
-        "instead of blocking the full default (600s). Use short values to interleave other work",
-    }),
+    Type.Number({ description: "wait: seconds before returning live status (default 600)" }),
   ),
   worktree: Type.Optional(
-    Type.Boolean({
-      description:
-        "op:spawn — run the subagent in an isolated git worktree (for parallel/risky edits you'll merge back); default false runs it in place in the repo",
-    }),
+    Type.Boolean({ description: "spawn: isolate in a git worktree; default runs in place" }),
   ),
-  ticket: Type.Optional(
-    Type.String({
-      description:
-        "op:spawn — bind this worktree agent to a task-board ticket id (any prefix); a clean op:merge then auto-closes that ticket",
-    }),
-  ),
+  ticket: Type.Optional(Type.String({ description: "spawn: ticket id a clean merge auto-closes" })),
   tickets: Type.Optional(
-    Type.Array(Type.String(), {
-      description:
-        "op:collisions — task ids about to fire as a batch; omit to preview the whole board for file overlaps",
-    }),
+    Type.Array(Type.String(), { description: "collisions: batch ids; omit for the whole board" }),
   ),
-  question: Type.Optional(
-    Type.String({
-      description:
-        "op:ask — the ONE clarifying question to route up to your parent when a fork is genuinely ambiguous; you get their answer back. Never guess in place of asking",
-    }),
-  ),
+  question: Type.Optional(Type.String({ description: "ask: the one question for your parent" })),
 });
 
 interface SubagentDetails {
@@ -910,10 +899,14 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
   // Model-facing routing catalog: every loaded def as a compact
   // `name — description` row appended to the tool description. Static at
   // registration, so a roster edit refreshes it only on session restart.
+  //
+  // Each row is clamped: a row only has to be enough to route to, and the
+  // catalog is prefix cost paid on every request, so an unbounded roster of
+  // paragraph-long descriptions would be the largest tool in the prefix.
   let catalog = "";
   try {
     const rows = [...wiring.loadDefs(process.cwd()).values()].map((def) =>
-      catalogLine(def.name, def),
+      clampCatalogRow(catalogLine(def.name, def)),
     );
     if (rows.length > 0) catalog = ` Agents: ${rows.join("; ")}.`;
   } catch {
@@ -930,20 +923,16 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
     name: "agent",
     label: "Subagent",
     description:
-      "Background subagents. op:spawn name+task starts one (name is an agent def) — it " +
-      "runs in place by default, or pass worktree:true to isolate it in a git worktree " +
-      "for parallel/risky edits, and ticket:<id> to bind it to a task so a clean merge " +
-      "auto-closes that ticket; op:list shows active agents; op:status id shows one " +
-      "agent's state + recent activity while it runs, and returns its full final answer " +
-      "once it is done; op:wait id blocks until the agent finishes and returns its result " +
-      "(prefer this over polling op:status in a loop — pass timeoutS for a bounded recheck " +
-      "that returns live status instead); op:cancel id aborts a running agent (it settles " +
-      "as failed, an isolated worktree is discarded); op:send id message:… delivers a note " +
-      "a running agent reads at its next turn; op:merge id folds a finished " +
-      "isolated agent's worktree into the working tree and prunes it; op:prune id discards " +
-      "a worktree; op:collisions tickets:[…] previews which of a batch's tickets touch " +
-      "overlapping files and recommends a serialization order. When an agent settles you " +
-      "are notified on your next turn — no need to poll. A footer pill tracks running agents." +
+      "Background subagents. spawn name+task starts one, in place unless worktree:true " +
+      "isolates it for parallel or risky edits; ticket:<id> binds it so a clean merge " +
+      "closes that ticket. list shows active agents. status id reports a running agent, " +
+      "and returns its full answer once done. wait id blocks for the result — prefer it " +
+      "over polling status. cancel id aborts one (settles failed, worktree discarded). " +
+      "send id message delivers a note it reads next turn. merge id folds a finished " +
+      "worktree back and prunes it. collisions tickets previews which of a batch touch " +
+      "the same files, so you serialize instead of colliding. ask (subagents only) routes " +
+      "one clarifying question to your parent rather than guessing. You are notified when " +
+      "an agent settles, so never poll." +
       catalog,
     parameters,
     ...toolCardRenderers("agent", agentCard),
@@ -1044,35 +1033,29 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
           { op: "send", id: params.id },
         );
       }
-      if (params.op === "merge" || params.op === "prune") {
-        if (params.id === undefined || params.id === "") {
-          return fail(`op:${params.op} requires an id`);
-        }
+      if (params.op === "merge") {
+        if (params.id === undefined || params.id === "") return fail("op:merge requires an id");
         // Snapshot before the merge deletes the record (card name).
-        const target = params.op === "merge" ? manager.status(params.id) : undefined;
-        const result: MergeResult =
-          params.op === "merge" ? await manager.merge(params.id) : await manager.prune(params.id);
-        if (!result.ok) return fail(result.reason ?? `op:${params.op} failed`);
-        let closeNote = "";
-        if (params.op === "merge") {
-          emitCard({
-            kind: "merged",
-            id: params.id,
-            name: target?.name ?? params.id,
-            noop: result.noop === true,
-          });
-          // A no-op merge (agent changed nothing) never auto-closes the ticket.
-          if (result.noop !== true && target?.ticket !== undefined) {
-            closeNote = ` · ${closeTicket(ctx.cwd, target.ticket).note}`;
-          }
-        }
-        const message =
-          params.op === "prune"
-            ? `pruned ${params.id}'s worktree`
-            : result.noop === true
-              ? `${params.id} made no changes — nothing to merge (worktree pruned)`
-              : `merged ${params.id} into the working tree and pruned its worktree${closeNote}`;
-        return ok(message, { op: params.op, id: params.id });
+        const target = manager.status(params.id);
+        const result: MergeResult = await manager.merge(params.id);
+        if (!result.ok) return fail(result.reason ?? "op:merge failed");
+        emitCard({
+          kind: "merged",
+          id: params.id,
+          name: target?.name ?? params.id,
+          noop: result.noop === true,
+        });
+        // A no-op merge (agent changed nothing) never auto-closes the ticket.
+        const closeNote =
+          result.noop !== true && target?.ticket !== undefined
+            ? ` · ${closeTicket(ctx.cwd, target.ticket).note}`
+            : "";
+        return ok(
+          result.noop === true
+            ? `${params.id} made no changes — nothing to merge (worktree pruned)`
+            : `merged ${params.id} into the working tree and pruned its worktree${closeNote}`,
+          { op: "merge", id: params.id },
+        );
       }
       // Defense-in-depth: an explicitly become'd persona without
       // delegate:true must not spawn even if the tool is still reachable.
@@ -1106,11 +1089,21 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
     },
   });
 
+  // Orchestration mode: the directive injection and session reset wire here,
+  // and the toggle it returns is the command's `ultra` subcommand.
+  const ultracode = registerUltracode(pi);
+
   // Non-interactive contexts get a text roster + active-agent readout instead
   // of the picker.
   pi.registerCommand("agents", {
-    description: "Agent roster picker: enter=use · b=bg task · e=edit · esc",
-    handler: async (_args, ctx) => {
+    description:
+      "Agent roster picker (enter=use · b=bg task · e=edit · esc); /agents ultra [on|off] toggles orchestration mode",
+    handler: async (args, ctx) => {
+      const sub = args.trim().toLowerCase();
+      if (sub === "ultra" || sub.startsWith("ultra ")) {
+        ultracode(sub.slice("ultra".length).trim(), ctx);
+        return;
+      }
       if (ctx.mode !== "tui" || !ctx.hasUI) {
         // The roster editor and the drilldown below are reachable only from a
         // command, so both load on first use rather than on every session start.
@@ -1236,9 +1229,6 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
       await openAgentMonitor(ctx);
     },
   });
-
-  // /ultracode session orchestration toggle (directive injection + reset).
-  registerUltracode(pi);
 }
 
 export default function (pi: ExtensionAPI): void {

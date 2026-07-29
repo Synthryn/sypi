@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { visibleWidth } from "../../core/index.ts";
+import { activityPhrase, declaredActivities, visibleWidth } from "../../core/index.ts";
 import { createHarness } from "../../test/harness.ts";
 import extension, {
   describeTarget,
@@ -431,6 +431,25 @@ describe("extension registration (mock-loop)", () => {
       expect(h.tools.has(name)).toBe(true);
     }
     expect(h.tools.has("edit")).toBe(false);
+  });
+
+  it("declares its own activity phrasing for the live indicator", async () => {
+    const h = createHarness();
+    await h.load(extension);
+    expect(activityPhrase(declaredActivities, "read", { path: "/repo/manager.ts" })).toEqual({
+      verb: "reading",
+      subject: "manager.ts",
+    });
+    expect(activityPhrase(declaredActivities, "bash", { command: "npm run check" })).toEqual({
+      verb: "running",
+      subject: "npm",
+    });
+    // every phrase is lowercase and present-tense, per the interface wording rule
+    for (const name of ["read", "grep", "find", "ls", "write", "bash"]) {
+      const verb = declaredActivities.get(name)?.verb ?? "";
+      expect(verb, name).toMatch(/^[a-z]+ing$/u);
+    }
+    declaredActivities.clear();
   });
 
   it("wires a bordered, width-clamped card through renderResult", async () => {

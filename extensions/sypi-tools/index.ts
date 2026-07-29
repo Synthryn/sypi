@@ -84,6 +84,21 @@ const ICON: Record<string, string> = {
 /** Longest built-in name, for target alignment. */
 const NAME_WIDTH = 5;
 
+/**
+ * How each built-in names itself on the live indicator. Declared here, beside
+ * the registration, because the tool knows what it does — the indicator reads
+ * these rather than deriving a verb from a tool name.
+ */
+const VERB: Record<string, string> = {
+  read: "reading",
+  grep: "searching",
+  find: "finding",
+  ls: "listing",
+  write: "writing",
+  edit: "editing",
+  bash: "running",
+};
+
 // ── pure helpers (exported for tests) ────────────────────────────────────────
 
 const HOME = homedir();
@@ -238,6 +253,7 @@ function expandedLines(
  * summarise, and expand its result. Everything else is the shared core card. */
 function builtinSpec(name: string): ToolCardSpec {
   const family = FAMILY[name] ?? "read";
+  const verb = VERB[name];
   return {
     icon: ICON[name] ?? "",
     color: FAMILY_COLOR[family],
@@ -246,6 +262,9 @@ function builtinSpec(name: string): ToolCardSpec {
     summarize: (view, fg: Fg): string => summarize(name, view.text, view.diff, view.isError, fg),
     expand: (view, target: string, width: number, fg: Fg): string[] =>
       expandedLines(name, view.text, view.diff, target, width, fg),
+    ...(verb !== undefined
+      ? { activity: { verb, subject: (args: unknown): string => describeTarget(name, args) } }
+      : {}),
   };
 }
 

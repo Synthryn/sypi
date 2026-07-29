@@ -892,6 +892,36 @@ describe("sypi-permissions", () => {
     });
   });
 
+  describe("/permissions off|on", () => {
+    it("stands the checks down and restores them", async () => {
+      writeRules([{ action: "deny", tool: "bash", command: "*" }]);
+      await h.runCommand("permissions", "off");
+      expect(fuckitEntries(h).at(-1)).toEqual({ bypass: true });
+      expect(
+        await h.runToolCall({ toolName: "bash", toolCallId: "t1", input: { command: "echo hi" } }),
+      ).toBeUndefined();
+      await h.runCommand("permissions", "on");
+      expect(fuckitEntries(h).at(-1)).toEqual({ bypass: false });
+      expect(
+        (await h.runToolCall({ toolName: "bash", toolCallId: "t2", input: { command: "echo hi" } }))
+          ?.block,
+      ).toBe(true);
+    });
+
+    it("the /fuckit alias means the same thing with the words the other way up", async () => {
+      await h.runCommand("fuckit", "on");
+      expect(fuckitEntries(h).at(-1)).toEqual({ bypass: true });
+      await h.runCommand("permissions", "on");
+      expect(fuckitEntries(h).at(-1)).toEqual({ bypass: false });
+    });
+
+    it("rejects an unknown alias argument without touching the bypass", async () => {
+      await h.runCommand("fuckit", "maybe");
+      expect(h.notifications.at(-1)?.level).toBe("error");
+      expect(fuckitEntries(h)).toEqual([]);
+    });
+  });
+
   describe("/fuckit", () => {
     it("defaults off; bare /fuckit shows the current state", async () => {
       await h.runCommand("fuckit");

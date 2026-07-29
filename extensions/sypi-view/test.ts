@@ -298,7 +298,7 @@ describe("core/markdown renderer", () => {
   });
 
   it("handles malformed markdown without throwing", () => {
-    const nasty = ["```", "> >> >", "|||", "***a", "[x](", "* ", "1.", " [31m"];
+    const nasty = ["```", "> >> >", "|||", "***a", "[x](", "* ", "1.", "\u0000[31m"];
     for (const source of nasty) {
       expect(Array.isArray(renderMarkdown(source, style, { width: 40 }).lines)).toBe(true);
     }

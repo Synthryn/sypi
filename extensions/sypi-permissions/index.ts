@@ -1136,44 +1136,51 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
     return undefined;
   });
 
-  pi.registerCommand("fuckit", {
-    description:
-      "turn every approval check off for this session: /fuckit on|off (bare shows state)",
-    handler: async (args, ctx): Promise<void> => {
-      const c = ctx as unknown as CommandCtx;
-      const arg = args.trim().toLowerCase();
-      if (arg === "on" || arg === "off") {
-        // A subagent is refused here: standing the checks down is authority its
-        // owning session holds and did not hand down.
-        if (!setAuthorityBypass(arg === "on")) {
-          c.ui.notify(
-            "/fuckit is not available to a subagent - ask in the owning session",
-            "warning",
-          );
-          return;
-        }
-        persistBypass();
+  /**
+   * The session-wide bypass, reached as `/permissions off|on` and by the
+   * `/fuckit` alias. `arg` is "" for a state readout.
+   */
+  const bypassCommand = (arg: string, c: CommandCtx): void => {
+    if (arg === "on" || arg === "off") {
+      // A subagent is refused here: standing the checks down is authority its
+      // owning session holds and did not hand down. Note the inversion — the
+      // bypass is ON when the checks are OFF.
+      if (!setAuthorityBypass(arg === "off")) {
         c.ui.notify(
-          authorityBypassed()
-            ? '/fuckit on - every approval check is off for this session, for what the model asks to run. "/fuckit off" restores them'
-            : "/fuckit off - approval checks restored",
-          authorityBypassed() ? "warning" : "info",
+          "permissions: standing the checks down is not available to a subagent - ask in the owning session",
+          "warning",
         );
         return;
       }
-      if (arg !== "") {
-        c.ui.notify(
-          `usage: /fuckit [on|off] - checks are currently ${authorityBypassed() ? "off" : "on"}`,
-          "error",
-        );
-        return;
-      }
+      persistBypass();
       c.ui.notify(
         authorityBypassed()
-          ? "approval checks are off - everything the model asks for runs (this session only)"
-          : "approval checks are on - enable the bypass with /fuckit on",
+          ? 'permissions off - every approval check is off for this session, for what the model asks to run. "/permissions on" restores them'
+          : "permissions on - approval checks restored",
         authorityBypassed() ? "warning" : "info",
       );
+      return;
+    }
+    c.ui.notify(
+      authorityBypassed()
+        ? "approval checks are off - everything the model asks for runs (this session only)"
+        : "approval checks are on - stand them down with /permissions off",
+      authorityBypassed() ? "warning" : "info",
+    );
+  };
+
+  pi.registerCommand("fuckit", {
+    description: "Alias of /permissions on|off — the session-wide approval bypass",
+    handler: async (args, ctx): Promise<void> => {
+      const arg = args.trim().toLowerCase();
+      // The alias inverts: `/fuckit on` means "checks off", which is what the
+      // word means to anyone who types it.
+      const mapped = arg === "on" ? "off" : arg === "off" ? "on" : arg;
+      if (mapped !== "" && mapped !== "on" && mapped !== "off") {
+        (ctx as unknown as CommandCtx).ui.notify("usage: /fuckit [on|off]", "error");
+        return;
+      }
+      bypassCommand(mapped, ctx as unknown as CommandCtx);
     },
   });
 
@@ -1217,10 +1224,14 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
 
   pi.registerCommand("permissions", {
     description:
-      "View/edit the active permission ruleset; `/permissions rearm` clears the untrusted-content quarantine, `/permissions forget` clears learned denies",
+      "View/edit the active permission ruleset; `/permissions off|on` stands every approval check down for this session, `/permissions rearm` clears the untrusted-content quarantine, `/permissions forget` clears learned denies",
     handler: async (args, ctx) => {
       const c = ctx as unknown as CommandCtx;
       const sub = args.trim().toLowerCase();
+      if (sub === "off" || sub === "on") {
+        bypassCommand(sub, c);
+        return;
+      }
       // `/permissions rearm` — the human re-arm for the quarantine: clear
       // the taint so high-risk egress is allowed again this session.
       if (sub === "rearm") {

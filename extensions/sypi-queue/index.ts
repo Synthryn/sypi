@@ -17,7 +17,11 @@
  * Uses only sanctioned Pi APIs — the input event seam, `sendUserMessage`,
  * and the status pill. Opt-in and default-off because it intercepts input.
  */
-import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent";
+import type {
+  ExtensionAPI,
+  ExtensionCommandContext,
+  ExtensionContext,
+} from "@synthryn/sypi-coding-agent";
 import {
   type DeliverAs,
   deliverBatch,
@@ -206,50 +210,54 @@ export function registerQueue(pi: ExtensionAPI): void {
     await flush("followUp", ctx, "followUp");
   });
 
-  pi.registerCommand("q", {
-    description: "Type-while-working queue: /q [on|off|clear|cancel <n>] — bare lists queued input",
-    handler: async (args, ctx): Promise<void> => {
-      const trimmed = args.trim();
-      const [verb, ...rest] = trimmed.split(/\s+/);
-      switch (verb) {
-        case "":
-          ctx.ui.notify(listText(lanes), "info");
-          return;
-        case "on":
-          setQueueEnabled(true, ctx.cwd);
-          ctx.ui.notify("queue armed — input while working is captured", "info");
-          return;
-        case "off":
-          setQueueEnabled(false, ctx.cwd);
-          ctx.ui.notify("queue disarmed", "info");
-          return;
-        case "clear":
-          lanes.steer.length = 0;
-          lanes.followUp.length = 0;
-          clearWatchdog();
-          updatePill(ctx);
-          ctx.ui.notify("queue cleared", "info");
-          return;
-        case "cancel": {
-          const position = Number.parseInt(rest[0] ?? "", 10);
-          if (Number.isNaN(position)) {
-            ctx.ui.notify("usage: /q cancel <n>", "warning");
-            return;
-          }
-          const removed = cancelAt(lanes, position);
-          clearWatchdogIfDrained();
-          updatePill(ctx);
-          ctx.ui.notify(
-            removed === undefined ? `no queued item ${position}` : `cancelled: ${removed}`,
-            removed === undefined ? "warning" : "info",
-          );
+  const handler = async (args: string, ctx: ExtensionCommandContext): Promise<void> => {
+    const trimmed = args.trim();
+    const [verb, ...rest] = trimmed.split(/\s+/);
+    switch (verb) {
+      case "":
+        ctx.ui.notify(listText(lanes), "info");
+        return;
+      case "on":
+        setQueueEnabled(true, ctx.cwd);
+        ctx.ui.notify("queue armed — input while working is captured", "info");
+        return;
+      case "off":
+        setQueueEnabled(false, ctx.cwd);
+        ctx.ui.notify("queue disarmed", "info");
+        return;
+      case "clear":
+        lanes.steer.length = 0;
+        lanes.followUp.length = 0;
+        clearWatchdog();
+        updatePill(ctx);
+        ctx.ui.notify("queue cleared", "info");
+        return;
+      case "cancel": {
+        const position = Number.parseInt(rest[0] ?? "", 10);
+        if (Number.isNaN(position)) {
+          ctx.ui.notify("usage: /queue cancel <n>", "warning");
           return;
         }
-        default:
-          ctx.ui.notify(`unknown: /q ${verb} — try on|off|clear|cancel <n>`, "warning");
+        const removed = cancelAt(lanes, position);
+        clearWatchdogIfDrained();
+        updatePill(ctx);
+        ctx.ui.notify(
+          removed === undefined ? `no queued item ${position}` : `cancelled: ${removed}`,
+          removed === undefined ? "warning" : "info",
+        );
+        return;
       }
-    },
+      default:
+        ctx.ui.notify(`unknown: /queue ${verb} — try on|off|clear|cancel <n>`, "warning");
+    }
+  };
+
+  pi.registerCommand("queue", {
+    description:
+      "Type-while-working queue: /queue [on|off|clear|cancel <n>] — bare lists queued input",
+    handler,
   });
+  pi.registerCommand("q", { description: "Alias of /queue", handler });
 }
 
 export default function (pi: ExtensionAPI): void {

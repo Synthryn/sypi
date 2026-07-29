@@ -81,14 +81,20 @@ describe("sypi-queue input capture", () => {
     expect(result.action).toBe("continue");
   });
 
-  it("passes idle input through even when armed", async () => {
+  it("answers to /q as well, so the short word keeps working", async () => {
     await h.runCommand("q", "on");
+    const result = await typeInput(h, "steer this", true);
+    expect(result.action).toBe("handled");
+  });
+
+  it("passes idle input through even when armed", async () => {
+    await h.runCommand("queue", "on");
     const result = await typeInput(h, "hello", false);
     expect(result.action).toBe("continue");
   });
 
   it("captures streaming input into the steer lane when armed", async () => {
-    await h.runCommand("q", "on");
+    await h.runCommand("queue", "on");
     const result = await typeInput(h, "steer this", true);
     expect(result.action).toBe("handled");
     // The captured text is not delivered yet.
@@ -101,7 +107,7 @@ describe("sypi-queue boundary delivery", () => {
   beforeEach(async () => {
     h = createHarness();
     await h.load(extension);
-    await h.runCommand("q", "on");
+    await h.runCommand("queue", "on");
   });
 
   it("flushes the steer lane at turn_end, holds follow-up", async () => {
@@ -139,7 +145,7 @@ describe("sypi-queue two-lane steer at the tool boundary", () => {
   beforeEach(async () => {
     h = createHarness();
     await h.load(extension);
-    await h.runCommand("q", "on");
+    await h.runCommand("queue", "on");
   });
 
   it("flushes the steer lane at the next tool boundary (between tool exec and next LLM call)", async () => {
@@ -195,7 +201,7 @@ describe("sypi-queue profile default lane", () => {
   beforeEach(async () => {
     h = createHarness();
     await h.load(extension);
-    await h.runCommand("q", "on");
+    await h.runCommand("queue", "on");
   });
 
   it("routes a bare line to the profile default (followUp) — held until settle", async () => {
@@ -235,13 +241,13 @@ describe("sypi-queue /q command", () => {
   beforeEach(async () => {
     h = createHarness();
     await h.load(extension);
-    await h.runCommand("q", "on");
+    await h.runCommand("queue", "on");
   });
 
   it("cancel removes a queued item so it is not delivered", async () => {
     await typeInput(h, "keep", true);
     await typeInput(h, "drop", true);
-    await h.runCommand("q", "cancel 2");
+    await h.runCommand("queue", "cancel 2");
     await h.emit("agent_settled", { type: "agent_settled" });
     expect(h.sentMessages.map((m) => (m as { content?: unknown }).content)).toEqual(["keep"]);
   });
@@ -249,7 +255,7 @@ describe("sypi-queue /q command", () => {
   it("clear empties every lane", async () => {
     await typeInput(h, "one", true);
     await typeInput(h, ">> two", true);
-    await h.runCommand("q", "clear");
+    await h.runCommand("queue", "clear");
     await h.emit("agent_settled", { type: "agent_settled" });
     expect(h.sentMessages.length).toBe(0);
   });
@@ -261,7 +267,7 @@ describe("sypi-queue flush watchdog", () => {
     vi.useFakeTimers();
     h = createHarness();
     await h.load(extension);
-    await h.runCommand("q", "on");
+    await h.runCommand("queue", "on");
   });
   afterEach(() => {
     vi.useRealTimers();
@@ -294,7 +300,7 @@ describe("sypi-queue flush watchdog", () => {
 
   it("does not fire after /q clear emptied the lanes", async () => {
     await typeInput(h, "abandoned", true);
-    await h.runCommand("q", "clear");
+    await h.runCommand("queue", "clear");
     await vi.advanceTimersByTimeAsync(DEFAULT_WATCHDOG_MS * 3);
     expect(delivered(h)).toEqual([]);
   });
@@ -361,10 +367,10 @@ describe("sypi-queue /q as a fast toggle over the profile", () => {
   });
 
   it("/q on and /q off persist queue.enabled on the active profile", async () => {
-    await h.runCommand("q", "on");
+    await h.runCommand("queue", "on");
     expect(readProfile("personal")?.queue?.enabled).toBe(true);
     expect((await typeInput(h, "captured", true)).action).toBe("handled");
-    await h.runCommand("q", "off");
+    await h.runCommand("queue", "off");
     expect(readProfile("personal")?.queue?.enabled).toBe(false);
     expect((await typeInput(h, "passed through", true)).action).toBe("continue");
   });
@@ -372,7 +378,7 @@ describe("sypi-queue /q as a fast toggle over the profile", () => {
   it("preserves the profile's other queue fields on toggle", async () => {
     writeFileSync(profilePath("t303"), JSON.stringify({ queue: { defaultLane: "followUp" } }));
     writeState({ activeProfile: "t303" });
-    await h.runCommand("q", "on");
+    await h.runCommand("queue", "on");
     expect(readProfile("t303")?.queue).toEqual({ defaultLane: "followUp", enabled: true });
   });
 });

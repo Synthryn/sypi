@@ -10,7 +10,9 @@ import {
   clampLines,
   contextFillLevel,
   contextFillPercent,
+  declaredActivities,
   DEFAULT_LEDGER_CONFIG,
+  liveActivities,
   profilePath,
   recordWindows,
   resetExtConfigWarnings,
@@ -92,6 +94,20 @@ import {
 } from "./usage-board.ts";
 
 const NOW = Date.parse("2026-07-13T12:00:00Z");
+
+/**
+ * Stand in for the tool extensions declaring themselves at registration. The
+ * statusline holds no verb table of its own, so with nothing declared the
+ * indicator is deliberately plain.
+ */
+const pathArg = (args: unknown): string => String((args as { path?: string }).path ?? "");
+const commandArg = (args: unknown): string => String((args as { command?: string }).command ?? "");
+
+function declareToolActivities(): void {
+  declaredActivities.declare("read", { verb: "reading", subject: pathArg });
+  declaredActivities.declare("edit", { verb: "editing", subject: pathArg });
+  declaredActivities.declare("bash", { verb: "running", subject: commandArg });
+}
 
 /** A fresh ledger reading with a 5h window and an optional 7d one. */
 function reading(
@@ -485,17 +501,20 @@ describe("sypi-statusline pure rendering", () => {
     expect(paint(renderHud(base, NOW, 240), markerStyle)[0]).not.toContain(ICONS.agent);
   });
 
-  it("labels the working indicator with a live tool verb", () => {
-    expect(toolLabel("read", { path: "/x/manager.ts" })).toBe("Reading manager.ts");
-    expect(toolLabel("edit", { path: "a/b.ts" })).toBe("Editing b.ts");
-    expect(toolLabel("mystery", {})).toBe("mystery");
-    // command values are never echoed — they can carry secrets into the footer
-    expect(toolLabel("bash", { cmd: "npm test" })).toBe("Running");
+  it("labels the working indicator with the verb the tool declared", () => {
+    declareToolActivities();
+    expect(toolLabel("read", { path: "/x/manager.ts" })).toBe("reading manager.ts");
+    expect(toolLabel("edit", { path: "a/b.ts" })).toBe("editing b.ts");
+    // a tool that declared nothing gets no invented verb — the caller goes plain
+    expect(toolLabel("mystery", {})).toBeUndefined();
+    expect(toolLabel("bash", { cmd: "npm test" })).toBe("running");
+    // command values are reduced to the program — they can carry secrets
     const secret = toolLabel("bash", { command: "mysql -uroot -phunter2 app_db" });
-    expect(secret).toBe("Running");
+    expect(secret).toBe("running mysql");
     expect(secret).not.toContain("hunter2");
     // the amber pulse steps through theme tokens only — colors stay theme-driven
     expect(WORKING_FRAME_TOKENS.length).toBeGreaterThan(1);
+    declaredActivities.clear();
   });
 
   // ── enhancement pack ────────────────────────────────────────────────
@@ -1231,6 +1250,8 @@ describe("sypi-statusline extension wiring", () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.unstubAllEnvs();
+    declaredActivities.clear();
+    liveActivities.clear();
   });
 
   it("replaces Pi's footer with a themed HUD that renders below the chat", async () => {
@@ -1341,6 +1362,7 @@ describe("sypi-statusline extension wiring", () => {
   });
 
   it("streams a live working message per tool, ticks elapsed, resets on turn end", async () => {
+    declareToolActivities();
     const world = makeWorld();
     statusline(world.pi as Parameters<typeof statusline>[0]);
     await world.emit("session_start", { type: "session_start", reason: "startup" });
@@ -1351,11 +1373,11 @@ describe("sypi-statusline extension wiring", () => {
       toolName: "read",
       args: { path: "/repo/manager.ts" },
     });
-    expect(world.working.at(-1)).toBe("Reading manager.ts · 0s");
+    expect(world.working.at(-1)).toBe("reading manager.ts · 0s");
 
     // the 1s tick advances the elapsed suffix without new events
     vi.advanceTimersByTime(2_000);
-    expect(world.working.at(-1)).toBe("Reading manager.ts · 2s");
+    expect(world.working.at(-1)).toBe("reading manager.ts · 2s");
 
     // tool done, no live subagents → restore Pi's default message
     await world.emit("tool_execution_end", {
@@ -1379,8 +1401,8 @@ describe("sypi-statusline extension wiring", () => {
       toolName: "bash",
       args: { cmd: "npm test" },
     });
-    // command value is redacted from the footer — verb only, never the raw command
-    expect(world.working.at(-1)).toMatch(/^Running · \d+s$/u);
+    // command value is reduced to the program — never the raw command
+    expect(world.working.at(-1)).toMatch(/^running · \d+s$/u);
     await world.emit("tool_execution_end", {
       type: "tool_execution_end",
       toolCallId: "t2",

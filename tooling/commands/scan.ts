@@ -1,0 +1,402 @@
+/**
+ * commands scan - the mechanical floor under the command bar
+ * (docs/command-bar.md). Discovers every command and model-facing tool the
+ * tree actually registers, reconciles it against `registry.json`, and holds the
+ * counted command total to the recorded budget.
+ *
+ * Discovery reads source text rather than loading extensions: an extension
+ * registers inside a factory that wants a live host, and a gate that has to
+ * boot the product to count its commands is a gate nobody runs.
+ */
+import { readdirSync, readFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+const REGISTRY = "tooling/commands/registry.json";
+const EXTENSIONS = "extensions";
+const BUILTINS = "packages/coding-agent/src/core/slash-commands.ts";
+
+/** A per-extension `test.ts`, or any `*.test.ts` beside the module it covers. */
+const TEST_FILE = /(?:^|\/|\.)test\.ts$/u;
+
+const REGISTER_COMMAND = /registerCommand\(\s*(["'`])([^"'`]+)\1/gu;
+const REGISTER_TOOL = /registerTool\s*\(/gu;
+/** `name:` inside a tool literal, or the name `toolCardRenderers` is keyed on. */
+const TOOL_NAME = /name\s*:\s*(["'`])([^"'`]+)\1/u;
+const TOOL_CARD_NAME = /toolCardRenderers\(\s*(["'`])([^"'`]+)\1/u;
+/** How far past `registerTool(` a name may sit before the match is unresolved. */
+const TOOL_NAME_WINDOW = 400;
+
+/** `{ name: "x", ... }` rows in the host's built-in slash-command table. */
+const BUILTIN_NAME = /\{\s*name:\s*"([a-z][\w-]*)"/gu;
+
+export type CommandKind = "command" | "alias" | "scheduled" | "rejected";
+
+export interface BarVerdicts {
+  readonly b1: boolean;
+  readonly b2: boolean;
+  readonly b3: boolean;
+  readonly b4: boolean;
+}
+
+export interface CommandEntry {
+  readonly name: string;
+  readonly kind: CommandKind;
+  readonly surface: string;
+  readonly why: string;
+  readonly bar?: BarVerdicts | undefined;
+  readonly aliasOf?: string | undefined;
+  readonly instead?: string | undefined;
+  readonly expires?: string | undefined;
+  readonly optional?: boolean | undefined;
+}
+
+export interface ToolEntry {
+  readonly name: string;
+  readonly domain: string;
+  readonly surface: string;
+  readonly why: string;
+  readonly optional?: boolean;
+  readonly dynamic?: boolean;
+}
+
+export interface Budget {
+  readonly max: number;
+  readonly raises: ReadonlyArray<{
+    readonly date: string;
+    readonly max: number;
+    readonly reason: string;
+  }>;
+}
+
+export interface Registry {
+  readonly budget: Budget;
+  readonly commands: readonly CommandEntry[];
+  readonly tools: readonly ToolEntry[];
+}
+
+export class RegistryError extends Error {
+  public override readonly name = "RegistryError";
+}
+
+function requireString(value: unknown, where: string): string {
+  if (typeof value !== "string" || value.length === 0) {
+    throw new RegistryError(`${REGISTRY}: ${where} must be a non-empty string`);
+  }
+  return value;
+}
+
+function asRecord(value: unknown, where: string): Record<string, unknown> {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    throw new RegistryError(`${REGISTRY}: ${where} must be an object`);
+  }
+  return value as Record<string, unknown>;
+}
+
+function optionalString(value: unknown, where: string): string | undefined {
+  if (value === undefined) return undefined;
+  return requireString(value, where);
+}
+
+function parseBar(value: unknown, where: string): BarVerdicts | undefined {
+  if (value === undefined) return undefined;
+  const raw = asRecord(value, where);
+  const read = (key: keyof BarVerdicts): boolean => {
+    const v = raw[key];
+    if (typeof v !== "boolean")
+      throw new RegistryError(`${REGISTRY}: ${where}.${key} must be a boolean`);
+    return v;
+  };
+  return { b1: read("b1"), b2: read("b2"), b3: read("b3"), b4: read("b4") };
+}
+
+const KINDS: ReadonlySet<string> = new Set(["command", "alias", "scheduled", "rejected"]);
+
+export function parseRegistry(raw: string): Registry {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (error) {
+    throw new RegistryError(`${REGISTRY}: not valid JSON - ${(error as Error).message}`);
+  }
+  const root = asRecord(parsed, "root");
+  const budgetRaw = asRecord(root["budget"], "budget");
+  const max = budgetRaw["max"];
+  if (typeof max !== "number" || !Number.isInteger(max) || max < 0) {
+    throw new RegistryError(`${REGISTRY}: budget.max must be a non-negative integer`);
+  }
+  const raisesRaw = budgetRaw["raises"];
+  if (!Array.isArray(raisesRaw) || raisesRaw.length === 0) {
+    throw new RegistryError(`${REGISTRY}: budget.raises must record at least the opening balance`);
+  }
+  const raises = raisesRaw.map((entry, i) => {
+    const row = asRecord(entry, `budget.raises[${i}]`);
+    const rowMax = row["max"];
+    if (typeof rowMax !== "number" || !Number.isInteger(rowMax)) {
+      throw new RegistryError(`${REGISTRY}: budget.raises[${i}].max must be an integer`);
+    }
+    return {
+      date: requireString(row["date"], `budget.raises[${i}].date`),
+      max: rowMax,
+      reason: requireString(row["reason"], `budget.raises[${i}].reason`),
+    };
+  });
+
+  const commandsRaw = root["commands"];
+  if (!Array.isArray(commandsRaw))
+    throw new RegistryError(`${REGISTRY}: commands must be an array`);
+  const commands = commandsRaw.map((entry, i): CommandEntry => {
+    const row = asRecord(entry, `commands[${i}]`);
+    const kind = requireString(row["kind"], `commands[${i}].kind`);
+    if (!KINDS.has(kind)) {
+      throw new RegistryError(`${REGISTRY}: commands[${i}].kind "${kind}" is not a known kind`);
+    }
+    return {
+      name: requireString(row["name"], `commands[${i}].name`),
+      kind: kind as CommandKind,
+      surface: requireString(row["surface"], `commands[${i}].surface`),
+      why: requireString(row["why"], `commands[${i}].why`),
+      bar: parseBar(row["bar"], `commands[${i}].bar`),
+      aliasOf: optionalString(row["aliasOf"], `commands[${i}].aliasOf`),
+      instead: optionalString(row["instead"], `commands[${i}].instead`),
+      expires: optionalString(row["expires"], `commands[${i}].expires`),
+      optional: row["optional"] === true,
+    };
+  });
+
+  const toolsRaw = root["tools"];
+  if (!Array.isArray(toolsRaw)) throw new RegistryError(`${REGISTRY}: tools must be an array`);
+  const tools = toolsRaw.map((entry, i): ToolEntry => {
+    const row = asRecord(entry, `tools[${i}]`);
+    return {
+      name: requireString(row["name"], `tools[${i}].name`),
+      domain: requireString(row["domain"], `tools[${i}].domain`),
+      surface: requireString(row["surface"], `tools[${i}].surface`),
+      why: requireString(row["why"], `tools[${i}].why`),
+      optional: row["optional"] === true,
+      dynamic: row["dynamic"] === true,
+    };
+  });
+
+  return { budget: { max, raises }, commands, tools };
+}
+
+function sourceFiles(dir: string, out: string[] = []): string[] {
+  let entries;
+  try {
+    entries = readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return out;
+  }
+  for (const entry of entries) {
+    if (entry.name === "node_modules" || entry.name === "dist" || entry.name.startsWith(".")) {
+      continue;
+    }
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) sourceFiles(path, out);
+    else if (entry.name.endsWith(".ts") && !TEST_FILE.test(entry.name)) out.push(path);
+  }
+  return out;
+}
+
+export interface Discovered {
+  /** Command name to the extension directory (or `builtin`) registering it. */
+  readonly commands: ReadonlyMap<string, string>;
+  /** Tool name to the extension directory registering it. */
+  readonly tools: ReadonlyMap<string, string>;
+  /** `registerTool` sites whose name is computed rather than literal. */
+  readonly dynamicTools: readonly string[];
+}
+
+export function discover(root: string): Discovered {
+  const commands = new Map<string, string>();
+  const tools = new Map<string, string>();
+  const dynamicTools: string[] = [];
+
+  let builtins = "";
+  try {
+    builtins = readFileSync(join(root, BUILTINS), "utf8");
+  } catch {
+    throw new RegistryError(`commands: cannot read the built-in table at ${BUILTINS}`);
+  }
+  // Only the table itself, so an unrelated `{ name: "..." }` elsewhere in the
+  // file cannot smuggle a command past the registry.
+  const table = builtins.slice(builtins.indexOf("BUILTIN_SLASH_COMMANDS"));
+  for (const match of table.matchAll(BUILTIN_NAME)) commands.set(match[1] ?? "", "builtin");
+
+  const extensionsRoot = join(root, EXTENSIONS);
+  for (const file of sourceFiles(extensionsRoot)) {
+    const owner = `${EXTENSIONS}/${file.slice(extensionsRoot.length + 1).split("/")[0] ?? ""}`;
+    const text = readFileSync(file, "utf8");
+    for (const match of text.matchAll(REGISTER_COMMAND)) commands.set(match[2] ?? "", owner);
+    for (const match of text.matchAll(REGISTER_TOOL)) {
+      const window = text.slice(match.index, match.index + TOOL_NAME_WINDOW);
+      const name = TOOL_NAME.exec(window) ?? TOOL_CARD_NAME.exec(window);
+      if (name?.[2] === undefined) dynamicTools.push(owner);
+      else tools.set(name[2], owner);
+    }
+  }
+  return { commands, tools, dynamicTools };
+}
+
+export interface ScanResult {
+  readonly failures: readonly string[];
+  readonly warnings: readonly string[];
+  /** Commands counted against the budget: the default install, aliases excluded. */
+  readonly counted: number;
+  readonly optionalCounted: number;
+}
+
+const BAR_KEYS: ReadonlyArray<keyof BarVerdicts> = ["b1", "b2", "b3", "b4"];
+
+export function reconcile(registry: Registry, found: Discovered): ScanResult {
+  const failures: string[] = [];
+  const warnings: string[] = [];
+  const byName = new Map<string, CommandEntry>();
+
+  for (const entry of registry.commands) {
+    if (byName.has(entry.name)) failures.push(`/${entry.name}: listed twice in the registry`);
+    byName.set(entry.name, entry);
+  }
+
+  for (const entry of registry.commands) {
+    const registered = found.commands.has(entry.name);
+    if (entry.kind === "rejected") {
+      if (registered) {
+        failures.push(
+          `/${entry.name}: recorded as rejected but still registered in ${found.commands.get(entry.name) ?? "?"}` +
+            ` - make the cut or change the verdict`,
+        );
+      }
+      continue;
+    }
+    if (!registered) {
+      failures.push(`/${entry.name}: in the registry but nothing registers it - delete the entry`);
+      continue;
+    }
+    if (entry.kind === "alias") {
+      const target = entry.aliasOf === undefined ? undefined : byName.get(entry.aliasOf);
+      if (entry.aliasOf === undefined)
+        failures.push(`/${entry.name}: an alias must name its aliasOf`);
+      else if (target === undefined || target.kind === "rejected" || target.kind === "alias") {
+        failures.push(`/${entry.name}: aliasOf "${entry.aliasOf}" is not a live command`);
+      }
+      continue;
+    }
+    if (entry.bar === undefined) {
+      failures.push(`/${entry.name}: a ${entry.kind} entry must record all four bar verdicts`);
+      continue;
+    }
+    const failed = BAR_KEYS.filter((key) => entry.bar?.[key] === false);
+    if (entry.kind === "command" && failed.length > 0) {
+      failures.push(
+        `/${entry.name}: kind "command" but ${failed.join(", ")} recorded false` +
+          ` - route it per docs/command-bar.md, or record it as scheduled with an expiry`,
+      );
+    }
+    if (entry.kind === "scheduled") {
+      if (failed.length === 0) {
+        failures.push(`/${entry.name}: scheduled but clears the bar - it is a command`);
+      }
+      if (entry.expires === undefined || entry.instead === undefined) {
+        failures.push(`/${entry.name}: a scheduled entry needs both "instead" and "expires"`);
+      }
+    }
+  }
+
+  for (const [name, owner] of found.commands) {
+    if (!byName.has(name)) {
+      failures.push(
+        `/${name}: registered in ${owner} with no entry in ${REGISTRY}` +
+          ` - answer the bar in docs/command-bar.md and record the verdict`,
+      );
+    }
+  }
+
+  const toolByName = new Map(registry.tools.map((tool) => [tool.name, tool]));
+  const domains = new Map<string, string[]>();
+  for (const tool of registry.tools) {
+    const owners = domains.get(tool.domain) ?? [];
+    owners.push(tool.name);
+    domains.set(tool.domain, owners);
+    if (tool.dynamic) continue;
+    if (!found.tools.has(tool.name)) {
+      failures.push(`tool ${tool.name}: in the registry but nothing registers it`);
+    }
+  }
+  for (const [domain, names] of domains) {
+    if (names.length > 1) {
+      failures.push(
+        `domain "${domain}" registers ${names.length} model-facing tools (${names.join(", ")}) - L9 allows one`,
+      );
+    }
+  }
+  for (const [name, owner] of found.tools) {
+    if (!toolByName.has(name)) {
+      failures.push(`tool ${name}: registered in ${owner} with no entry in ${REGISTRY}`);
+    }
+  }
+  const declaredDynamic = registry.tools.filter((tool) => tool.dynamic).length;
+  if (found.dynamicTools.length > 0 && declaredDynamic === 0) {
+    warnings.push(
+      `${found.dynamicTools.length} registerTool site(s) name a computed tool and none is declared dynamic`,
+    );
+  }
+
+  const counted = registry.commands.filter(
+    (entry) => (entry.kind === "command" || entry.kind === "scheduled") && entry.optional !== true,
+  ).length;
+  const optionalCounted = registry.commands.filter(
+    (entry) => (entry.kind === "command" || entry.kind === "scheduled") && entry.optional === true,
+  ).length;
+
+  if (counted > registry.budget.max) {
+    failures.push(
+      `command count ${counted} exceeds the budget of ${registry.budget.max}` +
+        ` - append a budget.raises entry saying why the palette should grow, or do not grow it`,
+    );
+  }
+  const last = registry.budget.raises.at(-1);
+  if (last !== undefined && last.max !== registry.budget.max) {
+    failures.push(
+      `budget.max is ${registry.budget.max} but the last raise recorded ${last.max}` +
+        ` - the log is how growth stays visible, so it has to match`,
+    );
+  }
+  if (counted < registry.budget.max) {
+    warnings.push(
+      `budget has ${registry.budget.max - counted} unused slot(s) - a ceiling above the real count is a ceiling nobody feels`,
+    );
+  }
+
+  return { failures, warnings, counted, optionalCounted };
+}
+
+export function loadRegistry(root: string): Registry {
+  return parseRegistry(readFileSync(join(root, REGISTRY), "utf8"));
+}
+
+function main(): void {
+  const registry = loadRegistry(ROOT);
+  const found = discover(ROOT);
+  const { failures, warnings, counted, optionalCounted } = reconcile(registry, found);
+
+  for (const warning of warnings) console.error(`    WARN ${warning}`);
+  if (failures.length > 0) {
+    console.error(`\ncommands: ${failures.length} problem(s)\n`);
+    for (const failure of failures) console.error(`    ${failure}`);
+    console.error(`\n  The bar is docs/command-bar.md; the roster is ${REGISTRY}.\n`);
+    process.exit(1);
+  }
+  console.log(
+    `commands: ok - ${counted}/${registry.budget.max} counted, ` +
+      `${registry.commands.filter((entry) => entry.kind === "alias").length} aliases, ` +
+      `${optionalCounted} behind optional extensions, ${registry.tools.length} tools`,
+  );
+}
+
+const invoked = process.argv[1];
+if (invoked !== undefined && resolve(invoked) === fileURLToPath(import.meta.url)) {
+  main();
+}

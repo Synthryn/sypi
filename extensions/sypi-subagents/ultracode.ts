@@ -1,13 +1,13 @@
 /**
- * sypi-subagents /ultracode — session-scoped orchestration toggle.
+ * sypi-subagents orchestration mode — `/agents ultra [on|off|status]`.
  *
- * `/ultracode` flips a per-session flag (default off, reset each
- * session_start). While on, a `before_agent_start` handler appends an
- * orchestration directive to the system prompt, steering the main model to
- * fan substantive work out through the `agent` tool. Also bumps the
- * thinking level to `xhigh`, restored when toggled off.
+ * Flips a per-session flag (default off, reset each session_start). While on, a
+ * `before_agent_start` handler appends an orchestration directive to the system
+ * prompt, steering the main model to fan substantive work out through the
+ * `agent` tool. Also bumps the thinking level to `xhigh`, restored when toggled
+ * off.
  */
-import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
+import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent";
 import type { EffortLevel } from "../../core/subagents/index.ts";
 
 /** Session-entry type the statusline reads to render the indicator. */
@@ -26,10 +26,13 @@ Orchestration mode is ON for this session. For any substantive request:
 - Stay inline only for trivial turns a single step handles.
 </sypi-ultracode>`;
 
-const USAGE = "/ultracode [on|off|status]";
+const USAGE = "/agents ultra [on|off|status]";
 
-/** Wire the `/ultracode` command, the directive injection, and the session reset. */
-export function registerUltracode(pi: ExtensionAPI): void {
+/**
+ * Wire the directive injection and the session reset, returning the subcommand
+ * handler `/agents` dispatches `ultra` to.
+ */
+export function registerUltracode(pi: ExtensionAPI): (arg: string, ctx: ExtensionContext) => void {
   let on = false;
   // The thinking level captured when we bumped to xhigh, restored on OFF.
   let restoreLevel: EffortLevel | undefined;
@@ -58,35 +61,31 @@ export function registerUltracode(pi: ExtensionAPI): void {
     pi.appendEntry(ULTRACODE_ENTRY, { on: false });
   });
 
-  pi.registerCommand("ultracode", {
-    description: `Toggle session orchestration mode: ${USAGE}`,
-    handler: async (args, ctx) => {
-      const arg = args.trim().toLowerCase();
-      let next: boolean;
-      if (arg === "") next = !on;
-      else if (arg === "on") next = true;
-      else if (arg === "off") next = false;
-      else if (arg === "status") {
-        ctx.ui.notify(`ultracode: ${on ? "on" : "off"}`, "info");
-        return;
-      } else {
-        ctx.ui.notify(`ultracode: unknown subcommand "${arg}" — ${USAGE}`, "warning");
-        return;
-      }
-      if (next === on) {
-        ctx.ui.notify(`ultracode: already ${on ? "on" : "off"}`, "info");
-        return;
-      }
-      on = next;
-      if (on) enterBump();
-      else exitBump();
-      pi.appendEntry(ULTRACODE_ENTRY, { on });
-      ctx.ui.notify(
-        on
-          ? "ultracode: on — orchestration directive active; substantive work fans out to subagents"
-          : "ultracode: off — back to inline execution",
-        "info",
-      );
-    },
-  });
+  return (arg, ctx): void => {
+    let next: boolean;
+    if (arg === "") next = !on;
+    else if (arg === "on") next = true;
+    else if (arg === "off") next = false;
+    else if (arg === "status") {
+      ctx.ui.notify(`ultracode: ${on ? "on" : "off"}`, "info");
+      return;
+    } else {
+      ctx.ui.notify(`ultracode: unknown subcommand "${arg}" — ${USAGE}`, "warning");
+      return;
+    }
+    if (next === on) {
+      ctx.ui.notify(`ultracode: already ${on ? "on" : "off"}`, "info");
+      return;
+    }
+    on = next;
+    if (on) enterBump();
+    else exitBump();
+    pi.appendEntry(ULTRACODE_ENTRY, { on });
+    ctx.ui.notify(
+      on
+        ? "ultracode: on — orchestration directive active; substantive work fans out to subagents"
+        : "ultracode: off — back to inline execution",
+      "info",
+    );
+  };
 }

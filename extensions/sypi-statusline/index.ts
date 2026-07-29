@@ -23,6 +23,8 @@ import { VERSION } from "@synthryn/sypi-coding-agent";
 import type { AutocompleteItem } from "@synthryn/sypi-tui";
 import {
   activeProfile,
+  activityMessage,
+  activityPhrase,
   boundTheme,
   cacheHitPercent,
   clampLines,
@@ -31,7 +33,9 @@ import {
   contextFillLevel,
   createSessionFold,
   createTpsTracker,
+  declaredActivities,
   fillMeter,
+  liveActivities,
   mountBoard,
   sypiHome,
   openBoardCount,
@@ -1170,24 +1174,19 @@ export const WORKING_FRAME_TOKENS: readonly ThemeColor[] = [
 ];
 const WORKING_INTERVAL_MS = 140;
 
-const TOOL_VERBS: Record<string, string> = {
-  read: "Reading",
-  write: "Writing",
-  edit: "Editing",
-  bash: "Running",
-  grep: "Searching",
-  find: "Finding",
-  fetch: "Fetching",
-};
+/** Columns the working message may spend before it starts dropping cells. */
+const WORKING_MAX_COLUMNS = 48;
 
-/** Working-indicator label for a running tool: `Reading manager.ts`. Only
- *  ever surfaces a filename basename — never a raw arg value (may carry secrets). */
-export function toolLabel(toolName: string, args: unknown): string {
-  const record = typeof args === "object" && args !== null ? (args as Record<string, unknown>) : {};
-  const verb = TOOL_VERBS[toolName.toLowerCase()] ?? toolName;
-  const path = record["path"] ?? record["file_path"];
-  if (typeof path === "string" && path !== "") return `${verb} ${basename(path)}`;
-  return verb;
+/**
+ * Working-indicator label for a running tool: `reading manager.ts`. The verb is
+ * the one the tool declared for itself, so a tool that declared nothing gets no
+ * invented phrasing — it falls through to the plain indicator instead. The
+ * subject is reduced to a basename or a program name, which is also what keeps
+ * an inline secret out of a footer that stays on screen.
+ */
+export function toolLabel(toolName: string, args: unknown): string | undefined {
+  const phrase = activityPhrase(declaredActivities, toolName, args);
+  return phrase === undefined ? undefined : activityMessage(phrase, WORKING_MAX_COLUMNS);
 }
 
 // ── enhancement segments (config + data collection) ────────────────────
@@ -1476,7 +1475,11 @@ export default function (pi: ExtensionAPI): void {
   const updateWorking = (now: number, known?: { active: number | undefined }): void => {
     const ctx = liveCtx;
     if (ctx === undefined) return;
-    let label = currentTool;
+    // The card seam reports a call from its first streamed argument, which is
+    // earlier than tool_execution_start; the event-driven label is the fallback
+    // for a tool that renders through something other than the shared card.
+    const live = liveActivities.current();
+    let label = live !== undefined ? activityMessage(live, WORKING_MAX_COLUMNS) : currentTool;
     if (label === undefined) {
       const active =
         known !== undefined
@@ -1736,9 +1739,10 @@ export default function (pi: ExtensionAPI): void {
     requestRender?.();
   });
 
-  pi.on("tool_execution_end", (_event, ctx) => {
+  pi.on("tool_execution_end", (event, ctx) => {
     if (ctx.mode !== "tui") return;
     currentTool = undefined;
+    liveActivities.end(event.toolName);
     updateWorking(Date.now());
   });
 
@@ -1762,6 +1766,9 @@ export default function (pi: ExtensionAPI): void {
     // next tick — the reset is what "turn end" means for the indicator).
     currentTool = undefined;
     workStartedAt = undefined;
+    // An aborted call never renders a settled card, so the turn boundary is
+    // what guarantees the live set empties.
+    liveActivities.clear();
     if (lastWorking !== undefined) {
       lastWorking = undefined;
       ctx.ui.setWorkingMessage();
