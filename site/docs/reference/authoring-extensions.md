@@ -7,7 +7,7 @@ mechanics (git hooks, the gate, the dev loop); this page covers the code.
 
 The normative contract — declaration, loading, imports, version ranges,
 installation — is
-[`spec/extension-api.md`](https://github.com/jardo5/sypi/blob/master/spec/extension-api.md).
+[`spec/extension-api.md`](https://github.com/jardo5/sypi/blob/dev/spec/extension-api.md).
 This page is the tutorial and reference built on top of it; where the two
 disagree, the spec wins.
 
@@ -361,7 +361,7 @@ request prefix on every turn. A description is not free prose.
 
 Command UX rules — when a bare command opens a board, when a fast path is
 allowed, wording, legends — are repository law; see the board convention
-in [`docs/extensions-map.md`](https://github.com/jardo5/sypi/blob/master/docs/extensions-map.md).
+in [`docs/extensions-map.md`](https://github.com/jardo5/sypi/blob/dev/docs/extensions-map.md).
 
 ### Messages and entries
 
@@ -467,12 +467,12 @@ reach for:
 | `core/gate.ts`                                                        | deterministic verification guards                                           |
 
 The full per-extension map of core imports is
-[`docs/extensions-map.md`](https://github.com/jardo5/sypi/blob/master/docs/extensions-map.md).
+[`docs/extensions-map.md`](https://github.com/jardo5/sypi/blob/dev/docs/extensions-map.md).
 
 ### Conventions that bind extensions
 
 The repository laws in
-[`AGENTS.md`](https://github.com/jardo5/sypi/blob/master/AGENTS.md) apply
+[`AGENTS.md`](https://github.com/jardo5/sypi/blob/dev/AGENTS.md) apply
 in full; the ones extension authors trip over:
 
 - **One model-facing tool per domain**, behavior on an `op` union (L9).

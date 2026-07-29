@@ -29,6 +29,6 @@ MIT throughout — the vendored core keeps the permissive license it arrived
 under, and everything built on top of it in this repo is MIT as well.
 
 That is one license but two grants, under different copyright holders, and
-[`LICENSE`](https://github.com/jardo5/sypi/blob/master/LICENSE) carries both
+[`LICENSE`](https://github.com/jardo5/sypi/blob/dev/LICENSE) carries both
 notices separately. Reuse anything here on the usual MIT terms; keep both
 notices with it.
