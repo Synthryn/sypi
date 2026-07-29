@@ -324,12 +324,10 @@ describe("sypi-memory InMemoryStore", () => {
     expect(hits[0]?.text).toContain("Deploy to production");
 
     const first = ids[0];
-    expect(first).toBeDefined();
-    if (first !== undefined) {
-      expect(opForget(deps, first)).toBe(true);
-      const after = await opSearch(deps, "/repo/app", "how do I deploy to production", 3);
-      expect(after.some((h) => h.text.includes("Deploy to production"))).toBe(false);
-    }
+    if (first === undefined) throw new Error("seed stored no notes to forget");
+    expect(opForget(deps, first)).toBe(true);
+    const after = await opSearch(deps, "/repo/app", "how do I deploy to production", 3);
+    expect(after.some((h) => h.text.includes("Deploy to production"))).toBe(false);
 
     // A different project sees none of app's project-scoped notes.
     const other = await opSearch(deps, "/repo/other", "database backup", 3);

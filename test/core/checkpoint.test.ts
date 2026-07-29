@@ -58,8 +58,7 @@ describe("the shadow store", () => {
     const store = new CheckpointStore(run, cwd);
 
     const first = await store.snapshot("manual");
-    expect(first.kind).toBe("committed");
-    if (first.kind === "committed") expect(first.files).toBe(1);
+    expect(first).toMatchObject({ kind: "committed", files: 1 });
     // The project directory gains no git metadata of its own.
     expect(readFileSync(join(cwd, "a.txt"), "utf8")).toBe("one\n");
     expect(await store.head()).toBeDefined();

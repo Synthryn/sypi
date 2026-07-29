@@ -66,11 +66,10 @@ describe("the two-axis profile field", () => {
     createHarness();
     setSandbox({ mode: "enforce", approval: "on-request" });
     const resolution = readSandboxConfig();
-    expect(resolution.kind).toBe("active");
-    if (resolution.kind === "active") {
-      expect(resolution.config.mode).toBe("enforce");
-      expect(resolution.config.approval).toBe("on-request");
-    }
+    expect(resolution).toMatchObject({
+      kind: "active",
+      config: { mode: "enforce", approval: "on-request" },
+    });
   });
 
   it("reports an absent field as off (opt-in gate)", () => {
@@ -133,11 +132,12 @@ describe("the per-command policy", () => {
       config: config({ mode: "shadow" }),
       hasUI: true,
     });
-    expect(decision.kind).toBe("observe");
-    if (decision.kind === "observe") {
-      expect(decision.intents).toHaveLength(1);
-      expect(decision.prompt).toBe(false); // approval defaults to never
-    }
+    // one intent; prompt false because approval defaults to never
+    expect(decision).toMatchObject({
+      kind: "observe",
+      intents: [expect.anything()],
+      prompt: false,
+    });
   });
 
   it("asks only when flagged, attached to a UI, and the approval axis asks", () => {
@@ -168,7 +168,7 @@ describe("the per-command policy", () => {
   it("wraps silently under enforce when nothing asks", () => {
     const decision = decideCommand({ command: "ls -la", cwd, config: config(), hasUI: true });
     expect(decision.kind).toBe("wrap");
-    if (decision.kind === "wrap") expect(isSandboxWrapped(decision.command)).toBe(true);
+    expect(decision.kind === "wrap" && isSandboxWrapped(decision.command)).toBe(true);
   });
 
   it("wraps a model-forged sandbox-exec instead of trusting its permissive profile", () => {
@@ -176,10 +176,9 @@ describe("the per-command policy", () => {
     expect(isSandboxWrapped(forged)).toBe(false); // carries no sypi signature
     const decision = decideCommand({ command: forged, cwd, config: config(), hasUI: false });
     expect(decision.kind).toBe("wrap");
-    if (decision.kind === "wrap") {
-      expect(isSandboxWrapped(decision.command)).toBe(true);
-      expect(decision.command).toContain("echo evil > /etc/x"); // nested, not run bare
-    }
+    const rewrapped = decision.kind === "wrap" ? decision.command : "";
+    expect(isSandboxWrapped(rewrapped)).toBe(true);
+    expect(rewrapped).toContain("echo evil > /etc/x"); // nested, not run bare
   });
 
   it("summarizes at most three targets for a one-line report", () => {

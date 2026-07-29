@@ -116,10 +116,7 @@ describe("sypi-kimi-oauth", () => {
     expect(spec.provider).toBe("kimi-coding");
     expect(spec.clientId).toBe(KIMI_CLIENT_ID);
     expect(spec.tokenUrl).toBe(KIMI_TOKEN_URL);
-    expect(spec.grant.kind).toBe("device-code");
-    if (spec.grant.kind === "device-code") {
-      expect(spec.grant.deviceAuthUrl).toBe(KIMI_DEVICE_AUTH_URL);
-    }
+    expect(spec.grant).toMatchObject({ kind: "device-code", deviceAuthUrl: KIMI_DEVICE_AUTH_URL });
     expect(spec.identity).toBeDefined();
   });
 

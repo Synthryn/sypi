@@ -54,8 +54,8 @@ describe("commands registry", () => {
   it("every entry carries a reason, and every command a full set of verdicts", () => {
     for (const entry of registry.commands) {
       expect(entry.why.length, entry.name).toBeGreaterThan(20);
-      if (entry.kind === "alias") expect(entry.aliasOf, entry.name).toBeDefined();
-      else expect(entry.bar, entry.name).toBeDefined();
+      const verdictField = entry.kind === "alias" ? entry.aliasOf : entry.bar;
+      expect(verdictField, entry.name).toBeDefined();
     }
     for (const tool of registry.tools) expect(tool.why.length, tool.name).toBeGreaterThan(20);
   });

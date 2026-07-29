@@ -160,43 +160,44 @@ const MOJEEK_HTML = `<html><body>
 // SSRF policy
 // ---------------------------------------------------------------------------
 
-const deny = (raw: string): void => {
-  expect(() => assertUrlAllowed(new URL(raw)), raw).toThrow(SsrfError);
-};
-const allow = (raw: string): void => {
-  expect(() => assertUrlAllowed(new URL(raw)), raw).not.toThrow();
-};
-
 describe("sypi-web ssrf", () => {
   it("denies non-http(s) schemes", () => {
-    deny("ftp://example.com/file");
-    deny("file:///etc/passwd");
-    deny("gopher://example.com/");
+    for (const raw of ["ftp://example.com/file", "file:///etc/passwd", "gopher://example.com/"]) {
+      expect(() => assertUrlAllowed(new URL(raw)), raw).toThrow(SsrfError);
+    }
   });
 
   it("blocks loopback, private, link-local and metadata literals", () => {
-    deny("http://127.0.0.1/");
-    deny("http://127.8.9.1/");
-    deny("http://localhost:8080/");
-    deny("http://api.localhost/");
-    deny("http://10.1.2.3/");
-    deny("http://172.16.0.1/");
-    deny("http://172.31.255.255/");
-    deny("http://192.168.1.1/");
-    deny("http://169.254.169.254/latest/meta-data/");
-    deny("http://0.0.0.0/");
-    deny("http://[::1]/");
-    deny("http://[fe80::1]/");
-    deny("http://[fc00::1]/");
-    deny("http://[fd12:3456::1]/");
-    deny("http://[::ffff:10.0.0.1]/");
+    for (const raw of [
+      "http://127.0.0.1/",
+      "http://127.8.9.1/",
+      "http://localhost:8080/",
+      "http://api.localhost/",
+      "http://10.1.2.3/",
+      "http://172.16.0.1/",
+      "http://172.31.255.255/",
+      "http://192.168.1.1/",
+      "http://169.254.169.254/latest/meta-data/",
+      "http://0.0.0.0/",
+      "http://[::1]/",
+      "http://[fe80::1]/",
+      "http://[fc00::1]/",
+      "http://[fd12:3456::1]/",
+      "http://[::ffff:10.0.0.1]/",
+    ]) {
+      expect(() => assertUrlAllowed(new URL(raw)), raw).toThrow(SsrfError);
+    }
   });
 
   it("allows public addresses and hostnames statically", () => {
-    allow("https://example.com/page");
-    allow("http://172.32.0.1/");
-    allow("http://8.8.8.8/");
-    allow("http://[2606:4700::1111]/");
+    for (const raw of [
+      "https://example.com/page",
+      "http://172.32.0.1/",
+      "http://8.8.8.8/",
+      "http://[2606:4700::1111]/",
+    ]) {
+      expect(() => assertUrlAllowed(new URL(raw)), raw).not.toThrow();
+    }
   });
 
   it("re-validates after DNS resolution (rebinding defense)", async () => {

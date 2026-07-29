@@ -883,7 +883,7 @@ describe("sypi-mcp spawnStdioTransport", () => {
       transport.send(frame);
     }, 15);
     // The swallowed EPIPE surfaces as onClose; if this resolves, the host survived.
-    await disconnected;
+    await expect(disconnected).resolves.toBeUndefined();
     clearInterval(pump);
     transport.close();
   });

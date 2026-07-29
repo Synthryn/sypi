@@ -75,11 +75,8 @@ describe("core/markdown parser — blocks", () => {
   it("parses fenced code with a language", () => {
     const blocks = parseMarkdown("```ts\nconst a = 1;\n```\ntail");
     const code = block(blocks, 0);
-    expect(code.kind).toBe("code");
-    if (code.kind === "code") {
-      expect(code.lang).toBe("ts");
-      expect(code.lines).toEqual(["const a = 1;"]);
-    }
+    expect(code.kind === "code" && code.lang).toBe("ts");
+    expect(code.kind === "code" && code.lines).toEqual(["const a = 1;"]);
     expect(block(blocks, 1).kind).toBe("paragraph");
   });
 
@@ -101,11 +98,10 @@ describe("core/markdown parser — blocks", () => {
     const blocks = parseMarkdown("> # Quoted title\n> body **bold**");
     const quote = block(blocks, 0);
     expect(quote.kind).toBe("quote");
-    if (quote.kind === "quote") {
-      expect(block(quote.children, 0).kind).toBe("heading");
-      const body = block(quote.children, 1);
-      expect(body.kind === "paragraph" ? plainText(body.spans) : "").toBe("body bold");
-    }
+    if (quote.kind !== "quote") return;
+    expect(block(quote.children, 0).kind).toBe("heading");
+    const body = block(quote.children, 1);
+    expect(body.kind === "paragraph" ? plainText(body.spans) : "").toBe("body bold");
   });
 
   it("parses nested lists two levels deep with continuation lines", () => {
@@ -119,11 +115,10 @@ describe("core/markdown parser — blocks", () => {
     expect(plainText(list.items[1]?.spans ?? [])).toBe("b has a continued line");
     const nested = list.items[1]?.children[0];
     expect(nested?.kind).toBe("list");
-    if (nested?.kind === "list") {
-      expect(nested.items).toHaveLength(2);
-      const deep = nested.items[1]?.children[0];
-      expect(deep?.kind === "list" && plainText(deep.items[0]?.spans ?? [])).toBe("deep");
-    }
+    if (nested?.kind !== "list") return;
+    expect(nested.items).toHaveLength(2);
+    const deep = nested.items[1]?.children[0];
+    expect(deep?.kind === "list" && plainText(deep.items[0]?.spans ?? [])).toBe("deep");
   });
 
   it("keeps ordered lists ordered and honors the start number", () => {

@@ -148,14 +148,13 @@ describe("renderWidget", () => {
     // Every non-ASCII, non-middot glyph must sit in the Private Use Area — save
     // the running spinner, whose shared frames are Braille cells (U+2800-28FF,
     // a Nerd-Font-independent block the glyph policy permits, not a dingbat).
-    for (const ch of body.replace(/«[^:]*:|»/g, "")) {
+    const offenders = [...body.replace(/«[^:]*:|»/g, "")].filter((ch) => {
       const cp = ch.codePointAt(0) ?? 0;
-      if (cp > 0x7f && ch !== "·") {
-        const braille = cp >= 0x2800 && cp <= 0x28ff;
-        const pua = cp >= 0xe000 && cp <= 0xf8ff;
-        expect(braille || pua).toBe(true);
-      }
-    }
+      const braille = cp >= 0x2800 && cp <= 0x28ff;
+      const pua = cp >= 0xe000 && cp <= 0xf8ff;
+      return cp > 0x7f && ch !== "·" && !braille && !pua;
+    });
+    expect(offenders).toEqual([]);
   });
 });
 

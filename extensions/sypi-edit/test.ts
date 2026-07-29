@@ -125,8 +125,10 @@ describe("kind routing", () => {
   it("names create in every refusal an absent file produces", () => {
     for (const kind of ["anchor", "range", "insert", "delete"] as const) {
       const decision = routeMissingFile(kind, "a.ts");
-      expect(decision.action).toBe("reject");
-      if (decision.action === "reject") expect(decision.message).toContain("kind:create");
+      expect(decision, kind).toMatchObject({
+        action: "reject",
+        message: expect.stringContaining("kind:create"),
+      });
     }
   });
 
@@ -140,11 +142,11 @@ describe("kind routing", () => {
 
   it("never overwrites an existing file through create", () => {
     const decision = routeExistingFile("create", "a.ts");
-    expect(decision.action).toBe("reject");
-    if (decision.action === "reject") {
-      expect(decision.message).toContain("kind:rewrite");
-      expect(decision.message).toContain("kind:anchor/range");
-    }
+    expect(decision).toMatchObject({
+      action: "reject",
+      message: expect.stringContaining("kind:rewrite"),
+    });
+    expect(decision).toMatchObject({ message: expect.stringContaining("kind:anchor/range") });
   });
 
   it("lets every other kind through on an existing file", () => {
@@ -248,11 +250,9 @@ describe("edit transaction", () => {
     const link = join(root, "dangling.ts");
     symlinkSync(join(root, "nowhere.ts"), link);
     expect(() => snapshot(link, root)).toThrowError(/does not exist - create the target first/);
-    try {
-      snapshot(link, root);
-    } catch (error) {
-      expect((error as EditTransactionError).code).toBe("dangling-symlink");
-    }
+    expect(() => snapshot(link, root)).toThrowError(
+      expect.objectContaining({ code: "dangling-symlink" }),
+    );
   });
 
   it("refuses a path that is not a regular file", () => {

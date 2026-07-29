@@ -29,7 +29,7 @@ describe("git hooks", () => {
 
   it("keeps every hook executable", () => {
     for (const hook of HOOKS) {
-      accessSync(join(ROOT, HOOKS_PATH, hook), constants.X_OK);
+      expect(() => accessSync(join(ROOT, HOOKS_PATH, hook), constants.X_OK), hook).not.toThrow();
     }
   });
 
@@ -52,7 +52,10 @@ describe("git hooks", () => {
 
   it("passes shell syntax checking", () => {
     for (const hook of HOOKS) {
-      execFileSync("sh", ["-n", join(ROOT, HOOKS_PATH, hook)], { stdio: "ignore" });
+      expect(
+        () => execFileSync("sh", ["-n", join(ROOT, HOOKS_PATH, hook)], { stdio: "ignore" }),
+        hook,
+      ).not.toThrow();
     }
   });
 });

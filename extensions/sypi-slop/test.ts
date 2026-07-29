@@ -102,9 +102,11 @@ describe("seeded ruleset", () => {
   });
 
   it("agent rules carry no regex; regex/heuristic engines are consistent", () => {
-    for (const rule of BUNDLED) {
-      if (rule.engine === "agent") expect("regex" in rule).toBe(false);
-      if (rule.engine === "regex") expect(typeof rule.regex).toBe("string");
+    for (const rule of BUNDLED.filter((entry) => entry.engine === "agent")) {
+      expect("regex" in rule, rule.id).toBe(false);
+    }
+    for (const rule of BUNDLED.filter((entry) => entry.engine === "regex")) {
+      expect(typeof rule.regex, rule.id).toBe("string");
     }
   });
 });

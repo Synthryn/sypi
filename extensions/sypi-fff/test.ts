@@ -74,9 +74,7 @@ describe("sypi-fff", () => {
     const inDirs = fuzzyScore("controller", "controller/user/src.ts");
     expect(inBasename).toBeDefined();
     expect(inDirs).toBeDefined();
-    if (inBasename !== undefined && inDirs !== undefined) {
-      expect(inBasename).toBeGreaterThan(inDirs);
-    }
+    expect(inBasename ?? 0).toBeGreaterThan(inDirs ?? Number.POSITIVE_INFINITY);
   });
 
   it("returns undefined when the query is not a subsequence", () => {

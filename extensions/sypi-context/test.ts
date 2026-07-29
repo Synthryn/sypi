@@ -192,8 +192,8 @@ describe("sypi-context measure (system-prompt carving)", () => {
     // honesty: every item's tokens are exactly ceil(chars/4) of its own text
     const append = byId.get("append-prompt");
     expect(append?.tokens).toBe(Math.ceil(APPEND.length / 4));
-    for (const item of items) {
-      if (item.children === undefined) expect(item.tokens).toBe(Math.ceil(item.chars / 4));
+    for (const item of items.filter((entry) => entry.children === undefined)) {
+      expect(item.tokens, item.id).toBe(Math.ceil(item.chars / 4));
     }
   });
 });

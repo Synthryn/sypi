@@ -189,14 +189,12 @@ describe("gate: destructive-write guard", () => {
 
   it("flags an UPDATE with no WHERE as affecting every row", () => {
     const v = destructiveGuard("update", "UPDATE orders SET x = 1", MYSQL);
-    expect(v?.ok).toBe(false);
-    if (v && !v.ok) expect(v.reason).toMatch(/every row/i);
+    expect(v).toMatchObject({ ok: false, reason: expect.stringMatching(/every row/i) });
   });
 
   it("flags a DELETE with no WHERE as affecting every row", () => {
     const v = destructiveGuard("delete", "DELETE FROM orders", MYSQL);
-    expect(v?.ok).toBe(false);
-    if (v && !v.ok) expect(v.reason).toMatch(/every row/i);
+    expect(v).toMatchObject({ ok: false, reason: expect.stringMatching(/every row/i) });
   });
 
   it("still refuses a keyed UPDATE/DELETE, but as a plain write refusal", () => {
@@ -205,11 +203,8 @@ describe("gate: destructive-write guard", () => {
       ["delete", "DELETE FROM orders WHERE id = 1"],
     ] as const) {
       const v = destructiveGuard(type, sql, MYSQL);
-      expect(v?.ok).toBe(false);
-      if (v && !v.ok) {
-        expect(v.reason).toMatch(/write/i);
-        expect(v.reason).not.toMatch(/every row/i);
-      }
+      expect(v).toMatchObject({ ok: false, reason: expect.stringMatching(/write/i) });
+      expect(v).toMatchObject({ reason: expect.not.stringMatching(/every row/i) });
     }
   });
 
@@ -221,15 +216,13 @@ describe("gate: destructive-write guard", () => {
   it("catches an unguarded UPDATE/DELETE end-to-end through checkSql", () => {
     for (const sql of ["UPDATE orders SET x = 1", "DELETE FROM orders"]) {
       const v = checkSql(sql, DEV, OPEN, parse);
-      expect(v.ok).toBe(false);
-      if (!v.ok) expect(v.reason).toMatch(/every row/i);
+      expect(v).toMatchObject({ ok: false, reason: expect.stringMatching(/every row/i) });
     }
   });
 
   it("the destructive message wins over the generic 'type not permitted' one", () => {
     const v = checkSql("DELETE FROM orders", DEV, OPEN, parse);
-    expect(v.ok).toBe(false);
-    if (!v.ok) expect(v.reason).not.toMatch(/statement type/i);
+    expect(v).toMatchObject({ ok: false, reason: expect.not.stringMatching(/statement type/i) });
   });
 });
 
@@ -245,8 +238,7 @@ describe("gate: confirmed parser bypasses", () => {
     const sql = "SELECT 1 /*!32302 ; DROP TABLE x */";
     expect(parse(sql).types).toEqual(["select"]);
     const v = checkSql(sql, DEV, OPEN, parse);
-    expect(v.ok).toBe(false);
-    if (!v.ok) expect(v.reason).toMatch(/version comment/i);
+    expect(v).toMatchObject({ ok: false, reason: expect.stringMatching(/version comment/i) });
   });
 
   it("refuses a bare version comment (parser yields ZERO statements, so every() would pass vacuously)", () => {
@@ -261,8 +253,7 @@ describe("gate: confirmed parser bypasses", () => {
 
   it("refuses stacked statements by AST statement count", () => {
     const v = checkSql("SELECT 1; DROP TABLE x", DEV, OPEN, parse);
-    expect(v.ok).toBe(false);
-    if (!v.ok) expect(v.reason).toMatch(/one statement/i);
+    expect(v).toMatchObject({ ok: false, reason: expect.stringMatching(/one statement/i) });
   });
 
   // These are also stacked, but the comment ban fires first. Both refusals are
@@ -284,14 +275,12 @@ describe("gate: confirmed parser bypasses", () => {
   ])("refuses %s (AST alone would allow it)", (sql, reason) => {
     expect(parse(sql).types).toEqual(["select"]);
     const v = checkSql(sql, DEV, OPEN, parse);
-    expect(v.ok).toBe(false);
-    if (!v.ok) expect(v.reason).toMatch(reason);
+    expect(v).toMatchObject({ ok: false, reason: expect.stringMatching(reason) });
   });
 
   it("refuses unparseable input rather than passing it through", () => {
     const v = checkSql("not sql at all !!!", DEV, OPEN, parse);
-    expect(v.ok).toBe(false);
-    if (!v.ok) expect(v.reason).toMatch(/could not parse/i);
+    expect(v).toMatchObject({ ok: false, reason: expect.stringMatching(/could not parse/i) });
   });
 
   it.each([[""], ["   "], ["-- just a comment"], [";"]])("refuses empty-ish input: %j", (sql) => {
@@ -315,8 +304,10 @@ describe("gate: prod table allowlist", () => {
 
   it("refuses a non-allowlisted table", () => {
     const v = checkSql("SELECT * FROM patients", PRODCTX, PROD, parse);
-    expect(v.ok).toBe(false);
-    if (!v.ok) expect(v.reason).toMatch(/not in the prod allowlist/);
+    expect(v).toMatchObject({
+      ok: false,
+      reason: expect.stringMatching(/not in the prod allowlist/),
+    });
   });
 
   it("refuses a non-allowlisted table reached via JOIN", () => {
@@ -326,8 +317,7 @@ describe("gate: prod table allowlist", () => {
       PROD,
       parse,
     );
-    expect(v.ok).toBe(false);
-    if (!v.ok) expect(v.reason).toMatch(/patients/);
+    expect(v).toMatchObject({ ok: false, reason: expect.stringMatching(/patients/) });
   });
 
   // The case a regex table-extractor would miss. This is why the parser is a dep.
@@ -338,14 +328,12 @@ describe("gate: prod table allowlist", () => {
       PROD,
       parse,
     );
-    expect(v.ok).toBe(false);
-    if (!v.ok) expect(v.reason).toMatch(/patients/);
+    expect(v).toMatchObject({ ok: false, reason: expect.stringMatching(/patients/) });
   });
 
   it("refuses a non-allowlisted table hidden in a derived table", () => {
     const v = checkSql("SELECT * FROM (SELECT id FROM patients) t", PRODCTX, PROD, parse);
-    expect(v.ok).toBe(false);
-    if (!v.ok) expect(v.reason).toMatch(/patients/);
+    expect(v).toMatchObject({ ok: false, reason: expect.stringMatching(/patients/) });
   });
 
   it("refuses a non-allowlisted table reached via UNION", () => {
@@ -368,16 +356,14 @@ describe("gate: prod table allowlist", () => {
     expect(parse(shadowing).tableList).toEqual(parse(harmless).tableList);
     for (const sql of [shadowing, harmless]) {
       const v = checkSql(sql, PRODCTX, PROD, parse);
-      expect(v.ok).toBe(false);
-      if (!v.ok) expect(v.reason).toMatch(/CTE/i);
+      expect(v).toMatchObject({ ok: false, reason: expect.stringMatching(/CTE/i) });
     }
   });
 
   it("refuses SHOW/DESCRIBE on prod (no table info to check)", () => {
     for (const sql of ["SHOW TABLES", "DESCRIBE orders"]) {
       const v = checkSql(sql, PRODCTX, PROD, parse);
-      expect(v.ok).toBe(false);
-      if (!v.ok) expect(v.reason).toMatch(/op:'schema'/);
+      expect(v).toMatchObject({ ok: false, reason: expect.stringMatching(/op:'schema'/) });
     }
   });
 
@@ -394,8 +380,10 @@ describe("gate: prod table allowlist", () => {
     // the connection's schemas — deliberate friction, in both places.
     const tableAllowed: Policy = { kind: "allowlist", allow: ["tables"] };
     const v = checkSql("SELECT * FROM information_schema.tables", PRODCTX, tableAllowed, parse);
-    expect(v.ok).toBe(false);
-    if (!v.ok) expect(v.reason).toMatch(/schema 'information_schema' is not permitted/);
+    expect(v).toMatchObject({
+      ok: false,
+      reason: expect.stringMatching(/schema 'information_schema' is not permitted/),
+    });
 
     const bothWidened: GateContext = {
       env: "prod",
@@ -442,14 +430,18 @@ describe("gate: schema qualifier", () => {
 
   it("refuses another org's schema even when the table name is allowlisted", () => {
     const v = checkSql("SELECT * FROM otherorg.orders", PRODCTX, PROD, parse);
-    expect(v.ok).toBe(false);
-    if (!v.ok) expect(v.reason).toMatch(/schema 'otherorg' is not permitted/);
+    expect(v).toMatchObject({
+      ok: false,
+      reason: expect.stringMatching(/schema 'otherorg' is not permitted/),
+    });
   });
 
   it("refuses mysql.user on an otherwise-open dev connection", () => {
     const v = checkSql("SELECT * FROM mysql.user", DEV, OPEN, parse);
-    expect(v.ok).toBe(false);
-    if (!v.ok) expect(v.reason).toMatch(/schema 'mysql' is not permitted/);
+    expect(v).toMatchObject({
+      ok: false,
+      reason: expect.stringMatching(/schema 'mysql' is not permitted/),
+    });
   });
 
   it("refuses a cross-schema JOIN", () => {
@@ -528,8 +520,7 @@ describe("gate: comment-separator evasion (regression)", () => {
     "refuses ordinary comments too: %s",
     (sql) => {
       const v = checkSql(sql, DEV, OPEN, parse);
-      expect(v.ok).toBe(false);
-      if (!v.ok) expect(v.reason).toMatch(/comment/i);
+      expect(v).toMatchObject({ ok: false, reason: expect.stringMatching(/comment/i) });
     },
   );
 
@@ -594,8 +585,7 @@ describe("gate: SHOW schema qualifier (regression)", () => {
     ["SHOW CREATE TABLE otherorg.patients"],
   ])("refuses %s on an open dev connection", (sql) => {
     const v = checkSql(sql, DEV, OPEN, parse);
-    expect(v.ok).toBe(false);
-    if (!v.ok) expect(v.reason).toMatch(/is not permitted/);
+    expect(v).toMatchObject({ ok: false, reason: expect.stringMatching(/is not permitted/) });
   });
 
   it("still allows unqualified and own-schema SHOW", () => {
@@ -613,8 +603,7 @@ describe("gate: dangerous functions", () => {
   it("refuses LOAD_FILE even against an allowlisted table on prod", () => {
     expect(parse("SELECT LOAD_FILE('/etc/passwd') FROM orders").types).toEqual(["select"]);
     const v = checkSql("SELECT LOAD_FILE('/etc/passwd') FROM orders", PRODCTX, PROD, parse);
-    expect(v.ok).toBe(false);
-    if (!v.ok) expect(v.reason).toMatch(/LOAD_FILE/);
+    expect(v).toMatchObject({ ok: false, reason: expect.stringMatching(/LOAD_FILE/) });
   });
 
   it.each([
@@ -623,8 +612,7 @@ describe("gate: dangerous functions", () => {
     ["SELECT GET_LOCK('x',10) FROM orders", /lock/i],
   ])("refuses %s", (sql, reason) => {
     const v = checkSql(sql, DEV, OPEN, parse);
-    expect(v.ok).toBe(false);
-    if (!v.ok) expect(v.reason).toMatch(reason);
+    expect(v).toMatchObject({ ok: false, reason: expect.stringMatching(reason) });
   });
 
   it("does not false-positive on a column merely named like a function", () => {
@@ -2821,8 +2809,10 @@ describe("engine selection", () => {
       true,
     );
     const refused = checkParsed(parsed, { env: "dev", schemas: ["acme"], dialect: inert }, OPEN);
-    expect(refused.ok).toBe(false);
-    if (!refused.ok) expect(refused.reason).toMatch(/read-only: nothing/);
+    expect(refused).toMatchObject({
+      ok: false,
+      reason: expect.stringMatching(/read-only: nothing/),
+    });
   });
 
   it("raw refusals travel with the dialect too", () => {

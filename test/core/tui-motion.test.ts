@@ -100,7 +100,8 @@ describe("the motion registry", () => {
     for (const spec of MOTION_SPECS) {
       expect(spec.periodMs, spec.id).toBeGreaterThan(0);
       expect(spec.reason.trim(), spec.id).not.toBe("");
-      if (spec.durationMs !== "sustained") expect(spec.durationMs, spec.id).toBeGreaterThan(0);
+      const runTime = spec.durationMs === "sustained" ? Number.POSITIVE_INFINITY : spec.durationMs;
+      expect(runTime, spec.id).toBeGreaterThan(0);
       expect(motionSpec(spec.id)).toBe(spec);
     }
   });

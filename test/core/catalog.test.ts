@@ -71,8 +71,7 @@ describe("resolution across sources", () => {
       activeCatalogSources("bundled"),
       reader({ bundled }),
     );
-    expect(result.found).toBe(true);
-    if (result.found) expect(result.source).toBe("bundled");
+    expect(result).toMatchObject({ found: true, source: "bundled" });
   });
 
   it("resolves from the index only when the index is on", async () => {
@@ -89,8 +88,7 @@ describe("resolution across sources", () => {
       activeCatalogSources("index"),
       source,
     );
-    expect(on.found).toBe(true);
-    if (on.found) expect(on.source).toBe("index");
+    expect(on).toMatchObject({ found: true, source: "index" });
   });
 
   it("resolves from the user's own definitions", async () => {
@@ -99,8 +97,7 @@ describe("resolution across sources", () => {
       activeCatalogSources("bundled"),
       reader({ bundled, custom }),
     );
-    expect(result.found).toBe(true);
-    if (result.found) expect(result.source).toBe("custom");
+    expect(result).toMatchObject({ found: true, source: "custom" });
   });
 
   it("lets a later source answer over an earlier one", async () => {
@@ -110,8 +107,7 @@ describe("resolution across sources", () => {
       activeCatalogSources("index"),
       reader({ bundled, index: shared, custom: shared }),
     );
-    expect(result.found).toBe(true);
-    if (result.found) expect(result.source).toBe("custom");
+    expect(result).toMatchObject({ found: true, source: "custom" });
   });
 
   it("rejects a reference with no provider without consulting nothing", async () => {
@@ -221,8 +217,7 @@ describe("on-disk sources", () => {
     expect(first).toBeDefined();
     if (first === undefined) return;
     const result = await resolveModel(`${first.provider}/${first.id}`);
-    expect(result.found).toBe(true);
-    if (result.found) expect(result.source).toBe("bundled");
+    expect(result).toMatchObject({ found: true, source: "bundled" });
   });
 
   it("honours a profile that switches the index on", async () => {
@@ -236,7 +231,6 @@ describe("on-disk sources", () => {
       JSON.stringify({ anthropic: { models: [{ id: "claude-fresh" }] } }),
     );
     const result = await resolveModel("anthropic/claude-fresh");
-    expect(result.found).toBe(true);
-    if (result.found) expect(result.source).toBe("index");
+    expect(result).toMatchObject({ found: true, source: "index" });
   });
 });

@@ -195,9 +195,8 @@ describe("degradation", () => {
       for (const role of ROLES) {
         const resolved = doc.colors[role];
         expect(resolved.kind, `${spec.name}.${role}`).toBe("palette");
-        if (resolved.kind === "palette") {
-          expect(resolved.index, `${spec.name}.${role}`).toBeLessThanOrEqual(15);
-        }
+        const index = resolved.kind === "palette" ? resolved.index : Number.NaN;
+        expect(index, `${spec.name}.${role}`).toBeLessThanOrEqual(15);
       }
     }
   });
@@ -205,7 +204,7 @@ describe("degradation", () => {
   it("gives every palette index a colour, and refuses one outside the palette", () => {
     expect(ansiIndexToRgb(0)).toEqual({ r: 0, g: 0, b: 0 });
     expect(ansiIndexToRgb(255)).toEqual({ r: 238, g: 238, b: 238 });
-    expect(() => ansiIndexToRgb(256)).toThrow();
+    expect(() => ansiIndexToRgb(256)).toThrow(/not a palette index/u);
   });
 });
 
@@ -248,13 +247,10 @@ describe("a theme that cannot express a role does not load", () => {
     const colors = complete();
     delete colors["error"];
     delete colors["toolDiffRemoved"];
-    expect(() => parseTheme("broken", { name: "broken", colors })).toThrow(ThemeError);
-    try {
-      parseTheme("broken", { name: "broken", colors });
-    } catch (cause) {
-      expect(String(cause)).toContain("error");
-      expect(String(cause)).toContain("toolDiffRemoved");
-    }
+    const broken = (): unknown => parseTheme("broken", { name: "broken", colors });
+    expect(broken).toThrow(ThemeError);
+    expect(broken).toThrow(/error/u);
+    expect(broken).toThrow(/toolDiffRemoved/u);
   });
 
   it("refuses an unknown role, a dangling variable, a cycle and a bad value", () => {
@@ -271,7 +267,9 @@ describe("a theme that cannot express a role does not load", () => {
         colors: { ...complete(), accent: "a" },
       }),
     ).toThrow(/circular/u);
-    expect(() => parseTheme("x", { name: "x", colors: { ...complete(), accent: 999 } })).toThrow();
+    expect(() => parseTheme("x", { name: "x", colors: { ...complete(), accent: 999 } })).toThrow(
+      /palette index 0-255/u,
+    );
     expect(() => parseTheme("x", { name: "a/b", colors: complete() })).toThrow(/"\/"/u);
   });
 

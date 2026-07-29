@@ -82,16 +82,15 @@ function runReport(command: string, args: readonly string[], cwd: string): Repor
 function expectReport(report: Report, gaps: Readonly<Record<string, RegExp>>): void {
   const seen = new Set<string>();
   for (const probe of report.probes) {
-    const gap = gaps[probe.id];
-    if (probe.status === "failed" && gap !== undefined) {
-      expect(probe.detail ?? "").toMatch(gap);
-      seen.add(probe.id);
-      continue;
-    }
-    expect(
-      { id: probe.id, status: probe.status, detail: probe.detail },
-      `${probe.id} must not fail`,
-    ).toMatchObject({ status: expect.stringMatching(/^(ok|degraded)$/u) });
+    const gap = probe.status === "failed" ? gaps[probe.id] : undefined;
+    if (gap !== undefined) seen.add(probe.id);
+    // A probe with a recorded gap must state it; every other probe must not fail.
+    const subject = gap === undefined ? probe.status : (probe.detail ?? "");
+    const message =
+      gap === undefined
+        ? `${probe.id} must not fail: ${probe.detail ?? ""}`
+        : `${probe.id} must state its recorded gap`;
+    expect(subject, message).toMatch(gap ?? /^(ok|degraded)$/u);
   }
   // A gap that no longer reproduces has been fixed; delete its entry so the
   // list never outlives the problem it records.
@@ -105,8 +104,7 @@ describe("native dependencies, this process", () => {
     for (const dependency of NATIVE_DEPENDENCIES) {
       expect(dependency.powers.length, dependency.id).toBeGreaterThan(0);
       expect(dependency.fallbackEffect.length, dependency.id).toBeGreaterThan(0);
-      if (dependency.kind === "pure-js") expect(dependency.fallback).toBe("none");
-      else expect(dependency.fallback).not.toBe("none");
+      expect(dependency.fallback === "none", dependency.id).toBe(dependency.kind === "pure-js");
     }
   });
 
@@ -116,10 +114,9 @@ describe("native dependencies, this process", () => {
       const probe = await probeNative(id);
       expect(probe.exercised.length).toBeGreaterThan(0);
       if (probe.status === "failed") throw new Error(`${id} failed: ${probe.detail ?? ""}`);
-      if (probe.status === "degraded") {
-        expect(probe.detail ?? "", `${id} must say why it degraded`).not.toBe("");
-        expect(degradationNotice(probe)).toMatch(/^natives: .+ - .+[^.]$/u);
-      }
+      if (probe.status !== "degraded") return;
+      expect(probe.detail ?? "", `${id} must say why it degraded`).not.toBe("");
+      expect(degradationNotice(probe)).toMatch(/^natives: .+ - .+[^.]$/u);
     },
     120_000,
   );

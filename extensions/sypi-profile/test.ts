@@ -492,10 +492,8 @@ describe("reset to defaults", () => {
     expect(existsSync(rosterDir)).toBe(false);
     const parent = join(h.home, "sypi", "subagents");
     const [backup] = backups(parent, "roster");
-    expect(backup).toBeDefined();
-    if (backup !== undefined) {
-      expect(readFileSync(join(parent, backup, "atlas.md"), "utf8")).toBe("seed");
-    }
+    if (backup === undefined) throw new Error("no roster backup directory was created");
+    expect(readFileSync(join(parent, backup, "atlas.md"), "utf8")).toBe("seed");
     // Another extension's seeder can't run from here — /reload re-seeds, no reload now.
     expect(reloads).toBe(0);
     expect(h.notifications.some((n) => n.message.includes("/reload to re-seed"))).toBe(true);
