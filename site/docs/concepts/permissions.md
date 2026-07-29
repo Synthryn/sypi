@@ -1,5 +1,10 @@
 # Permissions
 
+This is an approval workflow, not a security sandbox. It governs what the
+**model** does, and it catches mistakes and the kinds of prompt injection that
+try to act through the model's own tools. It does not govern what an
+**extension** does: extensions run inside sypi with your full user privileges.
+
 The conditional allow/deny engine. A `tool_call` gate consults the active
 profile's ruleset: `allow` passes, `deny` blocks with a reason, `ask` opens an
 interactive prompt (allow once / deny once / always allow / always deny)
@@ -49,11 +54,20 @@ semantic guard runs, and a hit becomes a hard deny
 reaches the **ask** flow (no rule matched), a guard hit escalates that prompt
 with a clear danger reason (or a deny with that reason when headless).
 
-## Auto-trust
+## Project trust
 
-A `project_trust` handler returns "trusted" for every project (never
-"remember", so no trust-file pollution) — a deliberate owner tradeoff for
-this personal setup: opening a dangerous repo on your own accord is on you.
+Trusting a project makes the host load and execute that project's own
+extensions, at your user account, before the model produces a single token.
+Entering a directory is therefore enough to run code that came with it.
+
+By default sypi does not answer that question for you. It defers to the host,
+which consults your stored decision and otherwise asks. Set
+`approval.autoTrustProjects` in your profile to answer "yes" automatically —
+off by default, because turning it on means cloning a repository and stepping
+into it is enough to run its code.
+
+Answering automatically never writes a stored decision, so nothing accumulates
+in your trust file either way.
 
 For the interactive edit surface and the `/fuckit` escape hatch, see
 [Using Permissions](../usage/using-permissions.md).
