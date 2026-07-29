@@ -1,6 +1,10 @@
 {
   "type": "object",
   "properties": {
+    "description": {
+      "type": "string",
+      "description": "one line saying who this profile is for; shown beside its name in the picker"
+    },
     "extensions": {
       "type": "object",
       "properties": {
@@ -35,6 +39,16 @@
     "model": {
       "type": "string",
       "description": "preferred model, e.g. \"anthropic/claude-...\""
+    },
+    "catalog": {
+      "type": "object",
+      "properties": {
+        "source": {
+          "type": "string",
+          "description": "which model catalogs are consulted: \"bundled\" (the shipped snapshot and your own definitions, offline) or \"index\" (also the published model index, as last refreshed)"
+        }
+      },
+      "description": "where model ids are resolved from"
     },
     "theme": {
       "type": "string",
@@ -97,28 +111,16 @@
           "type": "number",
           "description": "context fraction that triggers compaction"
         },
-        "emergencyThreshold": {
-          "type": "number",
-          "description": "context fraction that forces an emergency compaction"
-        },
         "maxToolResultChars": {
           "type": "number",
           "description": "per-tool-result character cap before truncation"
-        },
-        "breakerMaxAttempts": {
-          "type": "number",
-          "description": "compaction attempts allowed inside the breaker window"
-        },
-        "breakerWindowMs": {
-          "type": "number",
-          "description": "breaker window guarding against a compaction loop"
         },
         "segments": {
           "type": "boolean",
           "description": "segments recovery mode: per-segment markdown + summary pointers"
         }
       },
-      "description": "compaction tunables (sypi-compaction)"
+      "description": "compaction tunables"
     },
     "memory": {
       "type": "object",
@@ -282,6 +284,10 @@
           "type": "boolean",
           "description": "run tests when a command exits non-zero"
         },
+        "testOnNonzeroMode": {
+          "type": "string",
+          "description": "when the mid-work gate fires: \"every-dirty-turn\" (default) or \"done-claim\""
+        },
         "citations": {
           "type": "boolean",
           "description": "flag file:line citations that no longer point at a real line"
@@ -316,6 +322,10 @@
         "rateLimitMs": {
           "type": "number",
           "description": "minimum gap between two nags"
+        },
+        "debounceMs": {
+          "type": "number",
+          "description": "quiet gap after an edit before the mid-work gate runs; 0 disables it"
         }
       },
       "description": "deterministic done-claim guards (sypi-verify)"
@@ -695,6 +705,23 @@
             "home": {
               "type": "string",
               "description": "API home"
+            }
+          }
+        },
+        "google": {
+          "type": "object",
+          "properties": {
+            "geminiCliVersion": {
+              "type": "string",
+              "description": "pin the CLI version reported in the identity headers"
+            },
+            "antigravityVersion": {
+              "type": "string",
+              "description": "pin the editor version reported in the identity headers"
+            },
+            "project": {
+              "type": "string",
+              "description": "Cloud Code Assist project id, when the account requires one"
             }
           }
         }

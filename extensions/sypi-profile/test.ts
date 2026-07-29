@@ -37,6 +37,7 @@ import profileExtension, {
   profileSummary,
   retireLegacyPresets,
   settingsSummary,
+  SHIPPED_PROFILES,
   toggleMcpServer,
   updateProfile,
 } from "./index.ts";
@@ -213,23 +214,42 @@ describe("sypi-profile", () => {
 });
 
 describe("sypi-profile seeding (session_start)", () => {
-  it("seeds personal/work profiles + state.json on first session", async () => {
+  it("seeds the four shipped profiles + state.json on first session", async () => {
     const h = createHarness();
     await h.load(profileExtension);
     await h.emit("session_start", {});
     await flushDeferred();
 
-    const personal = join(h.home, "sypi", "profiles", "personal.json");
-    const work = join(h.home, "sypi", "profiles", "work.json");
-    expect(existsSync(personal)).toBe(true);
-    expect(existsSync(work)).toBe(true);
-    const seededPersonal = JSON.parse(readFileSync(personal, "utf8")) as Record<string, unknown>;
-    const seededWork = JSON.parse(readFileSync(work, "utf8")) as Record<string, unknown>;
-    delete seededPersonal["$schema"]; // editor annotation, not profile content
-    delete seededWork["$schema"];
-    expect(seededPersonal).toEqual({ permissions: "personal" });
-    expect(seededWork).toEqual({ permissions: "work" });
+    for (const name of SHIPPED_PROFILES) {
+      expect(existsSync(join(h.home, "sypi", "profiles", `${name}.json`))).toBe(true);
+    }
+    const personal = JSON.parse(
+      readFileSync(join(h.home, "sypi", "profiles", "personal.json"), "utf8"),
+    ) as Record<string, unknown>;
+    expect(personal["$schema"]).toBeDefined(); // editor annotation, not profile content
+    expect(personal["permissions"]).toBe("personal");
     expect(activeProfile()).toBe("personal");
+  });
+
+  it("ships profiles that state a purpose and differ from each other", async () => {
+    const h = createHarness();
+    await h.load(profileExtension);
+    await h.emit("session_start", {});
+    await flushDeferred();
+
+    const bodies = SHIPPED_PROFILES.map((name) => readProfile(name));
+    for (const body of bodies) {
+      expect(body?.description).toMatch(/\S/);
+      // A profile that is the default with one field changed is not a profile.
+      expect(Object.keys(body ?? {}).length).toBeGreaterThan(4);
+    }
+    // The two model-class profiles pull the same knobs in opposite directions.
+    expect(readProfile("frontier")?.effort).toBe("high");
+    expect(readProfile("economy")?.effort).toBe("low");
+    expect(readProfile("frontier")?.scope?.maxFiles).toBeGreaterThan(
+      readProfile("economy")?.scope?.maxFiles ?? 0,
+    );
+    expect(new Set(bodies.map((body) => body?.description)).size).toBe(SHIPPED_PROFILES.length);
   });
 
   it("never overwrites an existing profile or state on a later session", async () => {
@@ -496,14 +516,14 @@ describe("reset to defaults", () => {
   it("resets this profile and re-seeds the bundled default immediately", async () => {
     const h = await setup();
     // setup() gives "work" a theme + model; reset must back those up and restore
-    // the bundled seed (SEED_PROFILES.work = { permissions: "work" }).
+    // the bundled seed.
     expect(readProfile("work")?.theme).toBe("maple");
 
     await runProfile(h, "", ["work", "reset", "profile", undefined]);
 
     const profilesDir = join(h.home, "sypi", "profiles");
     expect(backups(profilesDir, "work.json")).toHaveLength(1);
-    expect(readProfile("work")).toEqual({ name: "work", permissions: "work" });
+    expect(readProfile("work")).toEqual({ name: "work", ...bundledProfileBody("work") });
   });
 
   it("a cancelled confirm leaves the target untouched", async () => {
@@ -533,7 +553,10 @@ describe("reset to defaults", () => {
 
     expect(existsSync(rosterDir)).toBe(false);
     expect(existsSync(rulesetsDir)).toBe(false);
-    expect(readProfile("personal")).toEqual({ name: "personal", permissions: "personal" });
+    expect(readProfile("personal")).toEqual({
+      name: "personal",
+      ...bundledProfileBody("personal"),
+    });
     expect(reloads).toBe(1);
   });
 
@@ -597,13 +620,13 @@ describe("profile editor board layout", () => {
 });
 
 describe("legacy preset retirement", () => {
-  it("seeds only personal + work on a fresh install — no lean/full/paranoid", async () => {
+  it("seeds only the shipped profiles on a fresh install — no lean/full/paranoid", async () => {
     const h = createHarness();
     await h.load(profileExtension);
     await h.emit("session_start", {});
     await flushDeferred();
 
-    expect(listProfiles()).toEqual(["personal", "work"]);
+    expect(listProfiles()).toEqual([...SHIPPED_PROFILES].toSorted());
     for (const name of ["lean", "full", "paranoid"]) {
       expect(existsSync(profilePath(name))).toBe(false);
     }
@@ -611,7 +634,7 @@ describe("legacy preset retirement", () => {
 
   it("bundledProfileBody falls back: retired preset > seed > empty", () => {
     expect(bundledProfileBody("full").effort).toBe("high");
-    expect(bundledProfileBody("work")).toEqual({ permissions: "work" });
+    expect(bundledProfileBody("work").permissions).toBe("work");
     expect(bundledProfileBody("nope")).toEqual({});
   });
 
@@ -787,6 +810,9 @@ describe("field catalog", () => {
     expect(byPath.get("compaction.autoCompact")?.description).toContain("auto-compact");
     expect(byPath.get("compaction.autoCompact")?.block).toBe("compaction");
     expect(byPath.get("compaction.autoCompact")?.leaf).toBe("autoCompact");
+    // Each standing style rule is its own editable switch, not file-only.
+    expect(byPath.get("style.terseOutput")?.kind).toBe("boolean");
+    expect(byPath.get("style.minimalSolution")?.kind).toBe("boolean");
   });
 
   it("reads and writes a field by path, dropping a block that empties out", () => {

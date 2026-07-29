@@ -15,11 +15,29 @@ Which model, prompt, ruleset, and presets this profile activates.
 
 | Key              | Type / values                                            | Default                     | What it does                                                  |
 | ---------------- | -------------------------------------------------------- | --------------------------- | ------------------------------------------------------------- |
+| `description`    | string                                                   | unset                       | One line saying who this profile is for; shown in the picker. |
 | `model`          | string (e.g. `anthropic/claude-...`)                     | unset (host/provider picks) | Preferred model for the session.                              |
-| `prompt`         | string (preset name)                                     | unset (base preset)         | System-prompt preset to assemble.                             |
+| `catalog`        | `{ source?: "bundled" \| "index" }`                      | `bundled`                   | Which model catalogs a model id resolves against.             |
 | `permissions`    | string (ruleset name -> `sypi/permissions/<name>.jsonl`) | `personal`                  | Which permission ruleset gates tool calls.                    |
 | `effort`         | `off` `minimal` `low` `medium` `high` `xhigh` `max`      | unset                       | Default thinking level; a live `/effort` choice wins over it. |
 | `subagentPreset` | string (preset name)                                     | unset                       | Subagent roster preset to apply.                              |
+
+### catalog
+
+A model id resolves against catalogs in a declared order, floor first, and a
+later source answers over an earlier one:
+
+1. **the shipped snapshot** - committed with the release, always consulted,
+   never reaches the network. Everything in it resolves on a machine with no
+   connectivity.
+2. **the published model index** - whatever the last explicit refresh wrote to
+   disk. Consulted only when `catalog.source` is `index`; it is never fetched
+   in the background.
+3. **your own model definitions** - `models.json` in the agent home, always
+   consulted, always wins.
+
+A model id that resolves in none of them is reported with the sources that were
+consulted and how many models each held, so a miss says where it looked.
 
 ## What's enabled
 
@@ -46,16 +64,13 @@ Runtime guards, budgets, and turn-time behavior.
 
 ### compaction
 
-| Key                   | Type    | Default  | What it does                                                      |
-| --------------------- | ------- | -------- | ----------------------------------------------------------------- |
-| `autoCompact`         | boolean | `true`   | Auto-compact as context nears the model's cut point.              |
-| `truncateToolResults` | boolean | `true`   | Smart-prune stale/oversized tool output.                          |
-| `threshold`           | number  | `0.8`    | Context-fraction that triggers compaction.                        |
-| `emergencyThreshold`  | number  | `0.95`   | Context-fraction that forces an emergency compaction.             |
-| `maxToolResultChars`  | number  | `8000`   | Per-tool-result character cap before truncation.                  |
-| `breakerMaxAttempts`  | number  | `3`      | Compaction attempts allowed inside the breaker window.            |
-| `breakerWindowMs`     | number  | `120000` | Breaker window guarding against a compaction loop.                |
-| `segments`            | boolean | `false`  | Segments recovery mode (per-segment markdown + summary pointers). |
+| Key                   | Type    | Default | What it does                                                               |
+| --------------------- | ------- | ------- | -------------------------------------------------------------------------- |
+| `autoCompact`         | boolean | `true`  | Auto-compact as context nears the model's cut point.                       |
+| `truncateToolResults` | boolean | `true`  | Smart-prune stale/oversized tool output.                                   |
+| `threshold`           | number  | `0.8`   | Context-fraction that triggers compaction, when no per-model rule applies. |
+| `maxToolResultChars`  | number  | `8000`  | Per-tool-result character cap before truncation.                           |
+| `segments`            | boolean | `false` | Segments recovery mode (per-segment markdown + summary pointers).          |
 
 ### memory
 
@@ -82,6 +97,7 @@ Deterministic, no-LLM guards that ground "done" claims in real outcomes.
 | `night`             | `{ start?: number, end?: number }` \| `false` | `{ start: 22, end: 7 }` | Quiet window that suppresses nags; `false` disables it.            |
 | `gateTimeoutMs`     | number                                        | `120000`                | Wall-clock ceiling on one gate run.                                |
 | `rateLimitMs`       | number                                        | `60000`                 | Minimum gap between guard fires.                                   |
+| `debounceMs`        | number                                        | `8000`                  | Quiet gap after an edit before the mid-work gate runs; `0` off.    |
 
 ### drift
 
@@ -218,15 +234,18 @@ here.
 Non-secret provider and language-tooling settings. Every credential
 referenced here is stored in the credential store, never in the profile.
 
-| Key                      | Type / values                                            | Default               | What it does                                                               |
-| ------------------------ | -------------------------------------------------------- | --------------------- | -------------------------------------------------------------------------- |
-| `rtk.bypassPrefix`       | string                                                   | `NORTK `              | Command prefix that bypasses the rtk proxy.                                |
-| `rtk.binary`             | string                                                   | `rtk`                 | rtk executable name/path.                                                  |
-| `anthropic.rewriteMode`  | `aggressive` \| `path-safe` \| `technical-safe` \| `off` | `aggressive`          | URL/identity rewrite aggressiveness for the Claude provider.               |
-| `providers.xai.clientId` | string                                                   | `grok-cli`            | OAuth client id presented for the xAI/Grok provider.                       |
-| `providers.minimax.host` | string                                                   | `""` (region default) | API host base for MiniMax; empty selects the region default.               |
-| `providers.kimi.home`    | string                                                   | `~/.kimi-code`        | Official Kimi CLI home reused read-only for session credentials.           |
-| `openrouter.pins`        | `Record<modelId, providerSlug>`                          | `{}` (no pins)        | Forces a given OpenRouter model onto a specific upstream provider.         |
-| `codeIntel.servers`      | `Record<lang, "cmd --args">`                             | `{}` (built-ins)      | Per-language LSP launch commands; env vars override.                       |
-| `debug.jsAdapter`        | string                                                   | `js-debug-adapter`    | Debug-adapter binary; env `SYPI_JS_DEBUG` overrides.                       |
-| `subagents`              | `Record<role, { model?, effort? }>`                      | `{}` (no overrides)   | Per-role subagent model/effort overrides; roster defs stay in `.md` files. |
+| Key                                   | Type / values                                            | Default               | What it does                                                               |
+| ------------------------------------- | -------------------------------------------------------- | --------------------- | -------------------------------------------------------------------------- |
+| `rtk.bypassPrefix`                    | string                                                   | `NORTK `              | Command prefix that bypasses the rtk proxy.                                |
+| `rtk.binary`                          | string                                                   | `rtk`                 | rtk executable name/path.                                                  |
+| `anthropic.rewriteMode`               | `aggressive` \| `path-safe` \| `technical-safe` \| `off` | `aggressive`          | URL/identity rewrite aggressiveness for the Claude provider.               |
+| `providers.xai.clientId`              | string                                                   | `grok-cli`            | OAuth client id presented for the xAI/Grok provider.                       |
+| `providers.minimax.host`              | string                                                   | `""` (region default) | API host base for MiniMax; empty selects the region default.               |
+| `providers.kimi.home`                 | string                                                   | `~/.kimi-code`        | Official Kimi CLI home reused read-only for session credentials.           |
+| `providers.google.geminiCliVersion`   | string                                                   | unset (resolved)      | Pins the CLI version reported in the identity headers.                     |
+| `providers.google.antigravityVersion` | string                                                   | unset (resolved)      | Pins the editor version reported in the identity headers.                  |
+| `providers.google.project`            | string                                                   | unset                 | Cloud Code Assist project id, when the account requires an explicit one.   |
+| `openrouter.pins`                     | `Record<modelId, providerSlug>`                          | `{}` (no pins)        | Forces a given OpenRouter model onto a specific upstream provider.         |
+| `codeIntel.servers`                   | `Record<lang, "cmd --args">`                             | `{}` (built-ins)      | Per-language LSP launch commands; env vars override.                       |
+| `debug.jsAdapter`                     | string                                                   | `js-debug-adapter`    | Debug-adapter binary; env `SYPI_JS_DEBUG` overrides.                       |
+| `subagents`                           | `Record<role, { model?, effort? }>`                      | `{}` (no overrides)   | Per-role subagent model/effort overrides; roster defs stay in `.md` files. |

@@ -72,14 +72,24 @@ function stringArray(value: unknown): string[] | undefined {
 	return Array.isArray(value) && value.every((entry) => typeof entry === "string") ? value : undefined;
 }
 
-function readToggleGate(cwd: string, agentDir: string): ToggleGate | undefined {
+/**
+ * One named block of the active profile, or undefined when the profile, the
+ * block, or the file itself is absent or the wrong shape. Every reader inside
+ * this package goes through here, so "which profile is active" is decided once.
+ */
+export function readProfileBlock(cwd: string, agentDir: string, key: string): Record<string, unknown> | undefined {
 	const stateDir = join(agentDir, STATE_DIR);
 	const name = activeProfileName(cwd, stateDir);
-	const profile = readJsonObject(join(stateDir, PROFILES_DIR, `${name}.json`));
-	const gate = profile?.["extensions"];
-	if (typeof gate !== "object" || gate === null || Array.isArray(gate)) return undefined;
-	const enabled = stringArray((gate as Record<string, unknown>)["enabled"]);
-	const disabled = stringArray((gate as Record<string, unknown>)["disabled"]);
+	const block = readJsonObject(join(stateDir, PROFILES_DIR, `${name}.json`))?.[key];
+	if (typeof block !== "object" || block === null || Array.isArray(block)) return undefined;
+	return block as Record<string, unknown>;
+}
+
+function readToggleGate(cwd: string, agentDir: string): ToggleGate | undefined {
+	const gate = readProfileBlock(cwd, agentDir, "extensions");
+	if (gate === undefined) return undefined;
+	const enabled = stringArray(gate["enabled"]);
+	const disabled = stringArray(gate["disabled"]);
 	if (enabled === undefined && disabled === undefined) return undefined;
 	return { ...(enabled !== undefined ? { enabled } : {}), ...(disabled !== undefined ? { disabled } : {}) };
 }
@@ -126,12 +136,8 @@ export interface NamedCommand {
  * extension gate: a malformed block hides nothing.
  */
 export function readCommandRules(cwd: string, agentDir: string): CommandRules | undefined {
-	const stateDir = join(agentDir, STATE_DIR);
-	const name = activeProfileName(cwd, stateDir);
-	const profile = readJsonObject(join(stateDir, PROFILES_DIR, `${name}.json`));
-	const block = profile?.["commands"];
-	if (typeof block !== "object" || block === null || Array.isArray(block)) return undefined;
-	const raw = block as Record<string, unknown>;
+	const raw = readProfileBlock(cwd, agentDir, "commands");
+	if (raw === undefined) return undefined;
 	const hidden = stringArray(raw["hidden"]);
 	const rename = stringRecord(raw["rename"]);
 	const alias = stringRecord(raw["alias"]);

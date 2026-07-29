@@ -17,7 +17,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { type Static, Type } from "typebox";
-import { Check } from "typebox/value";
+import { Check, Errors } from "typebox/value";
 import { projectOverrideDir, statePath, stateDir } from "./paths.ts";
 
 // mtime-keyed read cache, shared by readProfile here and loadRuleset in perm-client.
@@ -101,6 +101,9 @@ const THRESHOLD_PAIR_SCHEMA = Type.Object({
  * declared here is documented, editor-completed, and typed by that single act.
  */
 const PROFILE_FIELDS = {
+  description: optStr(
+    "one line saying who this profile is for; shown beside its name in the picker",
+  ),
   extensions: Type.Optional(gateSchema("which extensions load")),
   permissions: optStr("permission ruleset name (sypi/permissions/<name>.jsonl)"),
   mcp: Type.Optional(
@@ -109,6 +112,16 @@ const PROFILE_FIELDS = {
     }),
   ),
   model: optStr('preferred model, e.g. "anthropic/claude-..."'),
+  catalog: Type.Optional(
+    Type.Object(
+      {
+        source: optStr(
+          'which model catalogs are consulted: "bundled" (the shipped snapshot and your own definitions, offline) or "index" (also the published model index, as last refreshed)',
+        ),
+      },
+      { description: "where model ids are resolved from" },
+    ),
+  ),
   theme: optStr('TUI theme applied at session start (sypi-statusline; default "maple")'),
   skills: Type.Optional(gateSchema("which skills are discoverable")),
   subagentPreset: optStr("subagent preset name; overrides the stored preset when set"),
@@ -128,13 +141,10 @@ const PROFILE_FIELDS = {
         autoCompact: optBool("auto-compact as context nears the model's cut point"),
         truncateToolResults: optBool("smart-prune stale or oversized tool output"),
         threshold: optNum("context fraction that triggers compaction"),
-        emergencyThreshold: optNum("context fraction that forces an emergency compaction"),
         maxToolResultChars: optNum("per-tool-result character cap before truncation"),
-        breakerMaxAttempts: optNum("compaction attempts allowed inside the breaker window"),
-        breakerWindowMs: optNum("breaker window guarding against a compaction loop"),
         segments: optBool("segments recovery mode: per-segment markdown + summary pointers"),
       },
-      { description: "compaction tunables (sypi-compaction)" },
+      { description: "compaction tunables" },
     ),
   ),
   memory: Type.Optional(
@@ -219,11 +229,15 @@ const PROFILE_FIELDS = {
         doneGate: optBool("re-run the gate before accepting a done-claim"),
         receipt: optBool("emit a proof-not-prose verification receipt"),
         testOnNonzero: optBool("run tests when a command exits non-zero"),
+        testOnNonzeroMode: optStr(
+          'when the mid-work gate fires: "every-dirty-turn" (default) or "done-claim"',
+        ),
         citations: optBool("flag file:line citations that no longer point at a real line"),
         diagnosticsOnEdit: optBool("surface language diagnostics after an edit"),
         night: optNight(),
         gateTimeoutMs: optNum("ceiling on one gate run"),
         rateLimitMs: optNum("minimum gap between two nags"),
+        debounceMs: optNum("quiet gap after an edit before the mid-work gate runs; 0 disables it"),
       },
       { description: "deterministic done-claim guards (sypi-verify)" },
     ),
@@ -403,6 +417,13 @@ const PROFILE_FIELDS = {
         xai: Type.Optional(Type.Object({ clientId: optStr("OAuth client id") })),
         minimax: Type.Optional(Type.Object({ host: optStr("API host") })),
         kimi: Type.Optional(Type.Object({ home: optStr("API home") })),
+        google: Type.Optional(
+          Type.Object({
+            geminiCliVersion: optStr("pin the CLI version reported in the identity headers"),
+            antigravityVersion: optStr("pin the editor version reported in the identity headers"),
+            project: optStr("Cloud Code Assist project id, when the account requires one"),
+          }),
+        ),
       },
       { description: "non-secret provider config; keys and tokens stay in the credential store" },
     ),
@@ -644,6 +665,111 @@ const PROFILE_BODY_SCHEMA = Type.Pick(PROFILE_DOC_SCHEMA, STRICT_FIELDS);
  */
 export type Profile = { name: string } & Static<typeof PROFILE_DOC_SCHEMA>;
 
+// ── diagnostics ──────────────────────────────────────────────────────────────
+
+/**
+ * What a diagnostic is about. `invalid` and `unreadable` mean the profile did
+ * not load; `unknown` is advisory — the key is carried through untouched so a
+ * profile written for a newer build still works.
+ */
+export type ProfileIssue = "invalid" | "unknown" | "unreadable";
+
+/** Which layer of {@link resolveProfile} the file belongs to. */
+export type ProfileLayer = "profile" | "project";
+
+/** One thing wrong with a profile file, named down to the field. */
+export interface ProfileDiagnostic {
+  /** Dotted path to the offending key; empty when the whole file is the problem. */
+  readonly path: string;
+  readonly issue: ProfileIssue;
+  /** Why it was rejected, in the words the reader gets. */
+  readonly reason: string;
+  readonly layer: ProfileLayer;
+}
+
+/** A profile read: the loaded profile when it validated, plus everything wrong with the file. */
+export interface ProfileReport {
+  readonly profile: Profile | undefined;
+  readonly diagnostics: readonly ProfileDiagnostic[];
+}
+
+/** Keys a profile file may carry that are not settings: the editor pointer and its own name. */
+const NON_FIELD_KEYS = new Set(["$schema", "name"]);
+
+/** JSON-pointer instance path (`/a/b`) to the dotted path a user typed (`a.b`). */
+function pointerToPath(pointer: string): string {
+  return pointer.split("/").filter(Boolean).join(".");
+}
+
+/**
+ * Strict-schema violations, one per offending key. A union reports one error
+ * per branch plus an `anyOf` summary; the summary is the only one describing
+ * the field rather than a branch it was never meant to match, so it wins.
+ */
+function invalidFieldDiagnostics(body: unknown, layer: ProfileLayer): ProfileDiagnostic[] {
+  const byPath = new Map<string, string>();
+  for (const error of Errors(PROFILE_BODY_SCHEMA, body)) {
+    const path = pointerToPath(error.instancePath);
+    if (error.keyword === "anyOf" || !byPath.has(path)) byPath.set(path, error.message);
+  }
+  return [...byPath].map(([path, reason]) => ({ path, issue: "invalid", reason, layer }) as const);
+}
+
+/**
+ * Keys the registry does not declare, at the top level and one level into each
+ * declared block — the depth the registry itself describes. A block that is a
+ * free-form record has no declared keys, so it is not descended into.
+ */
+function unknownKeyDiagnostics(
+  body: Record<string, unknown>,
+  layer: ProfileLayer,
+): ProfileDiagnostic[] {
+  const reason = "not a known setting";
+  const found: ProfileDiagnostic[] = [];
+  for (const [key, value] of Object.entries(body)) {
+    if (NON_FIELD_KEYS.has(key)) continue;
+    const declared = asNode(PROFILE_FIELDS[key as keyof typeof PROFILE_FIELDS]);
+    if (declared === undefined) {
+      found.push({ path: key, issue: "unknown", reason, layer });
+      continue;
+    }
+    const properties = blockProperties(declared);
+    if (properties === undefined || !isPlainObject(value)) continue;
+    for (const leaf of Object.keys(value)) {
+      if (!(leaf in properties)) {
+        found.push({ path: `${key}.${leaf}`, issue: "unknown", reason, layer });
+      }
+    }
+  }
+  return found;
+}
+
+/**
+ * Everything wrong with an already-parsed profile body: rejected values first,
+ * then unrecognized keys. Both are reported even when the profile fails to
+ * load, so one pass over a hand-edited file lists every fix it needs.
+ */
+export function profileDiagnostics(body: unknown, layer: ProfileLayer): ProfileDiagnostic[] {
+  if (!isPlainObject(body)) {
+    return [{ path: "", issue: "unreadable", reason: "expected a JSON object", layer }];
+  }
+  const invalid = Check(PROFILE_BODY_SCHEMA, body) ? [] : invalidFieldDiagnostics(body, layer);
+  return [...invalid, ...unknownKeyDiagnostics(body, layer)];
+}
+
+/** One diagnostic as a line a user can act on: where, what is wrong, then what to do. */
+export function describeProfileDiagnostic(diagnostic: ProfileDiagnostic): string {
+  const where = diagnostic.layer === "project" ? "project override " : "";
+  switch (diagnostic.issue) {
+    case "unreadable":
+      return `${where}${diagnostic.reason} - repair the file, or delete it to re-seed`;
+    case "unknown":
+      return `${where}"${diagnostic.path}" ${diagnostic.reason} - check the spelling or remove it`;
+    default:
+      return `${where}"${diagnostic.path}" ${diagnostic.reason} - correct the value`;
+  }
+}
+
 // ── field catalog ────────────────────────────────────────────────────────────
 
 /** How a field is edited. `opaque` = a record/union/nested shape only the JSON can express. */
@@ -788,8 +914,8 @@ let cachedStatePath: string | undefined;
 /** mtime-keyed cache of the last valid state.json parse (single slot; path-guarded). */
 let stateCache: MtimeEntry<SypiState> | undefined;
 
-/** mtime-keyed cache of validated profiles, keyed by profile file path. */
-const profileCache = new Map<string, MtimeEntry<Profile | undefined>>();
+/** mtime-keyed cache of profile reads, keyed by profile file path. */
+const profileCache = new Map<string, MtimeEntry<ProfileReport>>();
 
 /** mtime-keyed cache of project `.pi/sypi/profile` pins, keyed by pin file path. */
 const pinCache = new Map<string, MtimeEntry<string>>();
@@ -898,30 +1024,44 @@ export function listProfiles(): string[] {
   }
 }
 
-/** Parse + validate one profile's raw JSON; undefined when it fails schema validation. */
-function parseProfile(name: string, raw: string): Profile | undefined {
-  const parsed: unknown = JSON.parse(raw);
-  if (Check(PROFILE_BODY_SCHEMA, parsed)) {
-    // `$schema` is an editor annotation, not profile data — drop it on read so
-    // it never leaks into the Profile object (writeProfile re-seeds it).
-    const body: Record<string, unknown> = { ...(parsed as Record<string, unknown>) };
-    delete body["$schema"];
-    return { name, ...(body as Omit<Profile, "name">) };
+/** Parse + validate one profile's raw JSON into the profile and its diagnostics. */
+function parseProfile(name: string, raw: string): ProfileReport {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : "unparseable";
+    const diagnostic = { path: "", issue: "unreadable", reason, layer: "profile" } as const;
+    return { profile: undefined, diagnostics: [diagnostic] };
   }
-  return undefined;
+  const diagnostics = profileDiagnostics(parsed, "profile");
+  if (!isPlainObject(parsed) || diagnostics.some((entry) => entry.issue !== "unknown")) {
+    return { profile: undefined, diagnostics };
+  }
+  // `$schema` is an editor annotation, not profile data — drop it on read so
+  // it never leaks into the Profile object (writeProfile re-seeds it).
+  const body: Record<string, unknown> = { ...parsed };
+  delete body["$schema"];
+  return { profile: { name, ...(body as Omit<Profile, "name">) }, diagnostics };
 }
 
-/** Read one profile; undefined when the file is missing or fails schema validation. */
-export function readProfile(name: string): Profile | undefined {
-  // mtime-cached: a valid parse is reused until the file changes on disk; a
-  // schema-invalid file caches `undefined`; a missing/corrupt-JSON file returns
-  // undefined without caching (statSync throws / parse throws → fallback).
+/** The report for one profile: an absent file is empty rather than diagnosed. */
+export function readProfileReport(name: string): ProfileReport {
+  // mtime-cached, so a hand-edited file is re-diagnosed exactly once per edit.
   return readFileMtimeCached(
     profileCache,
     profilePath(name),
     (raw) => parseProfile(name, raw),
-    () => undefined,
+    () => ({ profile: undefined, diagnostics: [] }),
   );
+}
+
+/**
+ * Read one profile; undefined when the file is missing or fails validation.
+ * {@link readProfileReport} says which field failed and why.
+ */
+export function readProfile(name: string): Profile | undefined {
+  return readProfileReport(name).profile;
 }
 
 /** Write a profile file, seeding the editor `$schema` pointer at the top. */
@@ -942,8 +1082,14 @@ export function writeProfile(profile: Profile): void {
 /** File a project may drop in its override dir to layer fields over the active profile. */
 const PROJECT_OVERRIDE_FILE = "profile.json";
 
+/** One project override read: the body when it validated, plus what was wrong with it. */
+interface OverrideRead {
+  readonly body: Record<string, unknown> | undefined;
+  readonly diagnostics: readonly ProfileDiagnostic[];
+}
+
 /** mtime-keyed cache of project profile overrides, keyed by override file path. */
-const overrideCache = new Map<string, MtimeEntry<Record<string, unknown> | undefined>>();
+const overrideCache = new Map<string, MtimeEntry<OverrideRead>>();
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -972,19 +1118,41 @@ function mergeLayer(
  * same strict gate a profile file faces → undefined, and the global profile
  * stands alone rather than the session dying on a repo's typo.
  */
-function readProjectOverride(cwd: string): Record<string, unknown> | undefined {
+function readProjectOverride(cwd: string): OverrideRead {
+  const empty: OverrideRead = { body: undefined, diagnostics: [] };
   const dir = projectOverrideDir(cwd);
-  if (dir === undefined) return undefined;
+  if (dir === undefined) return empty;
   return readFileMtimeCached(
     overrideCache,
     join(dir, PROJECT_OVERRIDE_FILE),
     (raw) => {
-      const parsed: unknown = JSON.parse(raw);
-      if (!isPlainObject(parsed) || !Check(PROFILE_BODY_SCHEMA, parsed)) return undefined;
-      return parsed;
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(raw);
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : "unparseable";
+        const diagnostic = { path: "", issue: "unreadable", reason, layer: "project" } as const;
+        return { body: undefined, diagnostics: [diagnostic] };
+      }
+      const diagnostics = profileDiagnostics(parsed, "project");
+      const usable =
+        isPlainObject(parsed) && !diagnostics.some((one) => one.issue !== "unknown")
+          ? parsed
+          : undefined;
+      return { body: usable, diagnostics };
     },
-    () => undefined,
+    () => empty,
   );
+}
+
+/**
+ * Everything wrong with the layers {@link resolveProfile} just read, profile
+ * file first. Empty means both layers are clean or absent.
+ */
+export function resolvedProfileDiagnostics(cwd?: string): ProfileDiagnostic[] {
+  const own = readProfileReport(activeProfile(cwd)).diagnostics;
+  const project = cwd === undefined ? [] : readProjectOverride(cwd).diagnostics;
+  return [...own, ...project];
 }
 
 /**
@@ -1003,7 +1171,7 @@ function readProjectOverride(cwd: string): Record<string, unknown> | undefined {
 export function resolveProfile(cwd?: string): Profile | undefined {
   const name = activeProfile(cwd);
   const global = readProfile(name);
-  const override = cwd === undefined ? undefined : readProjectOverride(cwd);
+  const override = cwd === undefined ? undefined : readProjectOverride(cwd).body;
   if (override === undefined) return global;
   const merged = mergeLayer({ ...global }, override);
   delete merged["$schema"];

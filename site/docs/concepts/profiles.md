@@ -8,14 +8,29 @@ behavior gate. Each profile is a single JSON file under
 → profile `personal`). Every extension reads the active profile directly
 through `core/profile.ts` — there's no god-extension pushing state around.
 
-## Two profiles ship
+## Four profiles ship
 
-Seeded on first run (see [Installation](../getting-started/installation.md#first-run)):
+Seeded on first run (see
+[Installation](../getting-started/installation.md#first-run)). Two say where
+you are working; two say what class of model you are working with. Each states
+its purpose in its own `description`, which is the line the picker shows.
 
-- **`personal`** — the default. Loose permissions, subscriptions before paid
-  OpenRouter.
-- **`work`** — strict permissions (see [Permissions](permissions.md)), a
-  different subagent routing preset, and `atlassian.readOnly` gating.
+- **`personal`** — the default, for your own machine and your own repos. Loose
+  permissions, memory captures as you go, context and usage meters on.
+- **`work`** — for someone else's codebase. Strict permissions (see
+  [Permissions](permissions.md)), memory capture off entirely, project trust
+  never automatic, the sandbox observing, a tighter blast radius (3 files / 80
+  lines), diagnostics after every edit, and `atlassian.readOnly` gating.
+- **`frontier`** — for a top-tier model. High effort, a long leash (12 files /
+  600 lines), late compaction with big tool results, memory consolidation on,
+  and the drift nudge off — it plans well enough not to be interrupted.
+- **`economy`** — for a small or cheap model. Low effort, early compaction with
+  small tool results, a 2-file scope, longer plans, the post-hoc prose
+  compressor on, and no feature that costs an extra model call.
+
+None of them is a copy of another with one field changed, and none is a
+ceiling: every field any of them sets is editable in `/profile`, and a profile
+you make yourself starts from pure defaults.
 
 ## How a setting resolves
 
@@ -49,6 +64,12 @@ nothing is ever written into it.
   falls back to the default, but warns you once that session — a typo never
   silently reverts and leaves you wondering why nothing changed. One bad
   subkey can never invalidate the rest of the profile.
+- **A bad profile names the field.** At session start sypi reports what is
+  wrong with the profile it just read, one line per problem: the exact dotted
+  path, the reason it was rejected, and what to do about it — `"bashTimeout.defaultMs"
+must be number - correct the value`. A key it does not recognize is a
+  warning, not a failure: the profile still loads and the key is carried
+  through, so a profile written for a newer build still works here.
 - **Editor autocomplete.** The seeded `$schema` pointer at the top of each
   profile drives autocomplete and value-type hints in your editor. It's
   permissive: unknown keys are allowed and never rejected.

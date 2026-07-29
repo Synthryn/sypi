@@ -1,16 +1,20 @@
 import { mkdirSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import type { ProfileDiagnostic } from "../../core/profile.ts";
 import {
   activeProfile,
   currentProfileWatcher,
+  describeProfileDiagnostic,
   isEnabled,
   listProfiles,
   onProfileChange,
   profilePath,
   readProfile,
+  readProfileReport,
   readState,
   resetProfileWatch,
+  resolvedProfileDiagnostics,
   resolveProfile,
   rulesetFor,
   setActiveProfile,
@@ -87,6 +91,19 @@ function writeOverride(cwd: string, body: unknown): void {
   const dir = join(cwd, ".pi", "sypi");
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, "profile.json"), `${JSON.stringify(body, null, 2)}\n`);
+}
+
+/** Write a profile file byte for byte, bypassing writeProfile's validation. */
+function writeRaw(name: string, raw: string): void {
+  const path = profilePath(name);
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, raw);
+}
+
+/** The rendered line for one diagnostic, or a marker when there is none to render. */
+function firstLine(diagnostics: readonly ProfileDiagnostic[]): string {
+  const [first] = diagnostics;
+  return first === undefined ? "(none)" : describeProfileDiagnostic(first);
 }
 
 describe("core/profile resolution order", () => {
@@ -167,6 +184,97 @@ describe("core/profile resolution order", () => {
     const h = createHarness();
     writeOverride(h.cwd, { permissions: "strict" });
     expect(resolveProfile(h.cwd)).toEqual({ name: "personal", permissions: "strict" });
+  });
+});
+
+describe("core/profile diagnostics", () => {
+  afterEach(() => {
+    resetProfileWatch();
+  });
+
+  it("names the exact field and the reason a value was rejected", () => {
+    createHarness();
+    writeRaw("broken", JSON.stringify({ bashTimeout: { defaultMs: "soon" } }));
+
+    const report = readProfileReport("broken");
+    expect(report.profile).toBeUndefined();
+    expect(report.diagnostics).toEqual([
+      {
+        path: "bashTimeout.defaultMs",
+        issue: "invalid",
+        reason: "must be number",
+        layer: "profile",
+      },
+    ]);
+    expect(firstLine(report.diagnostics)).toBe(
+      '"bashTimeout.defaultMs" must be number - correct the value',
+    );
+  });
+
+  it("reports every rejected field in one pass, one line per field", () => {
+    createHarness();
+    writeRaw("broken", JSON.stringify({ effort: 3, theme: [], memory: { dream: "yes" } }));
+
+    const paths = readProfileReport("broken").diagnostics.map((one) => one.path);
+    expect(paths.toSorted()).toEqual(["effort", "memory.dream", "theme"]);
+  });
+
+  it("warns about an unknown field rather than rejecting the profile", () => {
+    createHarness();
+    writeRaw("typo", JSON.stringify({ permissions: "work", compaction: { autoComapct: true } }));
+
+    const report = readProfileReport("typo");
+    expect(report.profile?.permissions).toBe("work"); // still loaded
+    expect(report.diagnostics).toEqual([
+      {
+        path: "compaction.autoComapct",
+        issue: "unknown",
+        reason: "not a known setting",
+        layer: "profile",
+      },
+    ]);
+    expect(firstLine(report.diagnostics)).toBe(
+      '"compaction.autoComapct" not a known setting - check the spelling or remove it',
+    );
+  });
+
+  it("leaves the editor pointer and a free-form record block alone", () => {
+    createHarness();
+    writeProfile({ name: "clean", mcp: { anything: { url: "x" } }, subagents: { atlas: {} } });
+    expect(readProfileReport("clean").diagnostics).toEqual([]);
+  });
+
+  it("diagnoses unparseable and non-object files without throwing", () => {
+    createHarness();
+    writeRaw("torn", '{"permissions": ');
+    expect(readProfileReport("torn").diagnostics[0]?.issue).toBe("unreadable");
+
+    writeRaw("list", "[1, 2]");
+    expect(readProfileReport("list").diagnostics).toEqual([
+      { path: "", issue: "unreadable", reason: "expected a JSON object", layer: "profile" },
+    ]);
+  });
+
+  it("says nothing about a profile that does not exist", () => {
+    createHarness();
+    expect(readProfileReport("ghost")).toEqual({ profile: undefined, diagnostics: [] });
+  });
+
+  it("attributes a project override's faults to the project layer", () => {
+    const h = createHarness();
+    writeProfile({ name: "personal", permissions: "loose" });
+    writeOverride(h.cwd, { effort: 7, nonsense: true });
+
+    const diagnostics = resolvedProfileDiagnostics(h.cwd);
+    expect(diagnostics.map((one) => [one.layer, one.path, one.issue])).toEqual([
+      ["project", "effort", "invalid"],
+      ["project", "nonsense", "unknown"],
+    ]);
+    expect(firstLine(diagnostics)).toBe(
+      'project override "effort" must be string - correct the value',
+    );
+    // The rejected layer is skipped, not fatal: the global profile still stands.
+    expect(resolveProfile(h.cwd)?.permissions).toBe("loose");
   });
 });
 

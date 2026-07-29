@@ -3673,7 +3673,8 @@ describe("subagents /agents picker", () => {
       { name: "x", description: "", prompt: "p", model: "xai/grok-9" },
       ctx,
     );
-    expect(missing).toBe("model xai/grok-9 unresolved");
+    expect(missing).toContain('"xai/grok-9" not found');
+    expect(missing).toContain("the shipped snapshot"); // the report says where it looked
     expect(setModelCalls).toHaveLength(1); // no second setModel
   });
 });

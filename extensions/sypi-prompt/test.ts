@@ -37,9 +37,15 @@ describe("sypi-prompt", () => {
     expect(off).not.toContain("trust the edit receipt");
     expect(off).toContain(MINIMAL_SOLUTION_RULE);
 
+    writeProfile({ name: "personal", style: { minimalSolution: false } });
+    const other = await compose();
+    expect(other).toContain(TERSE_OUTPUT_RULE);
+    expect(other).not.toContain(MINIMAL_SOLUTION_RULE);
+
     writeProfile({ name: "personal" });
     const on = await compose();
     expect(on).toContain(TERSE_OUTPUT_RULE);
+    expect(on).toContain(MINIMAL_SOLUTION_RULE);
     expect(on).toContain("trust the edit receipt");
   });
 

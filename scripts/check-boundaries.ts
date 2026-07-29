@@ -32,6 +32,7 @@ const IMPORT_DYNAMIC = /\bimport\s*\(\s*["']([^"']+)["']/u;
 const ALLOWED_CLIMB = new Set([
   "../../core/index.ts",
   "../../core/bounder.ts",
+  "../../core/catalog.ts",
   "../../core/cc-seed.ts",
   "../../core/checkpoint.ts",
   "../../core/credentials.ts",

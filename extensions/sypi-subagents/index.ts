@@ -404,6 +404,19 @@ export function buildToolsEditor(pi: ExtensionAPI, ctx: ExtensionContext): Tools
 }
 
 /**
+ * A miss names every catalog consulted, so "unresolved" is a diagnosis rather
+ * than a verdict. Reading the catalogs is deferred to this path because it
+ * pulls in the shipped snapshot.
+ */
+async function describeUnresolvedModel(reference: string): Promise<string> {
+  const { describeCatalogMiss, resolveModel } = await import("../../core/catalog.ts");
+  const result = await resolveModel(reference);
+  return result.found
+    ? `model ${reference} known to ${result.source} but not registered`
+    : describeCatalogMiss(result);
+}
+
+/**
  * Real "become" application: resolve the def's `provider/model` in the live
  * registry and apply it + its effort. Missing API keys make `setModel`
  * return false — reported, not thrown; the persona prompt still applies.
@@ -420,7 +433,7 @@ export async function applyPersonaReal(
       slash > 0
         ? ctx.modelRegistry.find(def.model.slice(0, slash), def.model.slice(slash + 1))
         : undefined;
-    if (model === undefined) notes.push(`model ${def.model} unresolved`);
+    if (model === undefined) notes.push(await describeUnresolvedModel(def.model));
     else
       notes.push(
         (await pi.setModel(model)) ? `model ${def.model}` : `model ${def.model} unavailable`,
