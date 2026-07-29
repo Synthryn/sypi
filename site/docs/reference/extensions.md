@@ -744,6 +744,20 @@ the ext or `sypi --no-builtin-tools` to restore native rendering.
 payloads don't flood or crash the transcript, while the model's tool
 surface is unchanged.
 
+## sypi-tracker
+
+**Does:** Exposes a vendor-neutral issue tracker as one `tracker` tool; the
+backend is a profile choice, and the first backend drives the user's own
+authenticated GitHub CLI (`gh`) with plain argv spawns.
+**Settings/modes:** Tool `tracker` (ops: `search`, `get_issue`,
+`create_issue`, `update_issue`, `transition`, `comment`); no command;
+profile `tracker: { backend, repo, readOnly }`. Read-only by default. The
+`github` backend needs `gh` installed and `gh auth login` — no credential
+ever passes through sypi.
+**Why:** Issue tracking without tying the tool schema to one vendor and
+without a user-supplied API key: the CLI route reuses auth the user
+already holds, and a new tracker is a backend row, not a new tool.
+
 ## sypi-verify
 
 **Does:** Deterministic no-LLM guards that make the agent's success claims

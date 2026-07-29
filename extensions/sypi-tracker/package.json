@@ -1,0 +1,20 @@
+{
+  "name": "sypi-tracker",
+  "version": "0.0.0",
+  "private": true,
+  "keywords": [
+    "pi-package"
+  ],
+  "license": "GPL-3.0-only",
+  "type": "module",
+  "peerDependencies": {
+    "@synthryn/sypi-coding-agent": "*",
+    "typebox": "*"
+  },
+  "pi": {
+    "extensionApi": ">=0.1",
+    "extensions": [
+      "index.ts"
+    ]
+  }
+}

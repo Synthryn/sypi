@@ -686,6 +686,24 @@
       },
       "description": "Atlassian access (sypi-atlassian)"
     },
+    "tracker": {
+      "type": "object",
+      "properties": {
+        "backend": {
+          "type": "string",
+          "description": "issue-tracker backend name (default \"github\")"
+        },
+        "repo": {
+          "type": "string",
+          "description": "repository the backend targets, e.g. owner/name; default: the cwd's repo"
+        },
+        "readOnly": {
+          "type": "boolean",
+          "description": "refuse write ops (default on)"
+        }
+      },
+      "description": "issue-tracker backend selection (sypi-tracker); names only, never credentials"
+    },
     "codeIntel": {
       "type": "object",
       "properties": {

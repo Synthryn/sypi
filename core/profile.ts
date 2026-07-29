@@ -415,6 +415,19 @@ const PROFILE_FIELDS = {
       { description: "Atlassian access (sypi-atlassian)" },
     ),
   ),
+  tracker: Type.Optional(
+    Type.Object(
+      {
+        backend: optStr('issue-tracker backend name (default "github")'),
+        repo: optStr("repository the backend targets, e.g. owner/name; default: the cwd's repo"),
+        readOnly: optBool("refuse write ops (default on)"),
+      },
+      {
+        description:
+          "issue-tracker backend selection (sypi-tracker); names only, never credentials",
+      },
+    ),
+  ),
   codeIntel: Type.Optional(
     Type.Object(
       { servers: Type.Optional(Type.Record(Type.String(), Type.String())) },

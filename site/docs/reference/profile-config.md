@@ -235,6 +235,17 @@ default rather than a fallback.
 | ---------- | ------- | ------- | --------------------------------------------- |
 | `readOnly` | boolean | `true`  | Restrict to read-only Jira/Confluence scopes. |
 
+### tracker
+
+Selection and targeting only — the `github` backend authenticates through
+`gh auth login`, and no credential is ever read from or written to a profile.
+
+| Key        | Type    | Default            | What it does                                                  |
+| ---------- | ------- | ------------------ | ------------------------------------------------------------- |
+| `backend`  | string  | `github`           | Which issue-tracker backend answers (`github`: the `gh` CLI). |
+| `repo`     | string  | unset (cwd's repo) | Repository the backend targets, `owner/name`.                 |
+| `readOnly` | boolean | `true`             | Restrict to the read ops (`search`, `get_issue`).             |
+
 ### mysql
 
 Passwords stay in the keyring; only non-secret budget and allowlist live

@@ -79,6 +79,13 @@
       "source": { "kind": "bundled", "path": "extensions/sypi-telemetry" }
     },
     {
+      "name": "tracker",
+      "extension": "sypi-tracker",
+      "summary": "issue tracker behind one tool, backend picked by profile",
+      "extensionApi": ">=0.1",
+      "source": { "kind": "bundled", "path": "extensions/sypi-tracker" }
+    },
+    {
       "name": "view",
       "extension": "sypi-view",
       "summary": "render markdown inline in the chat",
