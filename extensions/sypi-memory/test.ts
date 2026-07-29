@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { ExtensionContext } from "@synthryn/sypi-coding-agent";
 import { initTheme } from "@synthryn/sypi-coding-agent";
 import type { SelectItem, SelectListTheme } from "@synthryn/sypi-tui";
+import { resetNativeSelections } from "../../core/natives.ts";
 import { profilePath, writeProfile } from "../../core/profile.ts";
 import { projectSlug, stateDir } from "../../core/paths.ts";
 import { createHarness, type Harness } from "../../test/harness.ts";
@@ -44,12 +45,15 @@ import {
 import {
   BGE_SMALL_DIM,
   type Embedder,
+  EmbedderUnavailableError,
   hashEmbedder,
   LOCAL_EMBEDDER_MAX_FOOTPRINT_BYTES,
   localEmbedderFits,
   type MemorySnapshot,
   resolveEmbedder,
+  resolveEmbedderChecked,
   tryCreateLocalEmbedder,
+  unavailableEmbedder,
 } from "./embed.ts";
 import { BLOCKED_LOG_FILE, sanitizeForInjection, scanMemoryText, THREAT_PATTERNS } from "./scan.ts";
 import { rankHybrid } from "./score.ts";
@@ -244,6 +248,71 @@ describe("sypi-memory local embedder opt-in", () => {
     const opts = localEmbedderOptions();
     expect(opts?.footprintBytes).toBe(400 * 1024 * 1024);
     expect(typeof opts?.load).toBe("function");
+  });
+});
+
+const NOTICE =
+  "natives: on-device embeddings unavailable - note capture and recall are off (probe detail)";
+
+describe("sypi-memory embedder degradation", () => {
+  afterEach(() => {
+    resetNativeSelections();
+  });
+
+  it("unavailableEmbedder raises the declared notice on both operations", async () => {
+    const e = unavailableEmbedder(NOTICE);
+    expect(e.dim).toBe(BGE_SMALL_DIM);
+    await expect(e.embedDocuments(["x"])).rejects.toThrow(EmbedderUnavailableError);
+    await expect(e.embedQuery("x")).rejects.toThrow(NOTICE);
+  });
+
+  it("resolveEmbedderChecked prefers a working local peer, with no notice", async () => {
+    const local = hashEmbedder();
+    const resolved = await resolveEmbedderChecked({
+      load: async () => okModule(local),
+      footprintBytes: MB256,
+      expectedDim: BGE_SMALL_DIM,
+      memory: roomy,
+    });
+    expect(resolved.embedder).toBe(local);
+    expect(resolved.notice).toBeUndefined();
+  });
+
+  it("resolveEmbedderChecked resolves the default engine on this runtime, with no notice", async () => {
+    const resolved = await resolveEmbedderChecked();
+    expect(resolved.notice).toBeUndefined();
+    expect(resolved.embedder.dim).toBe(BGE_SMALL_DIM);
+  });
+
+  it("memory tool answers add and search with the declared notice, not a raw throw", async () => {
+    const h = createHarness();
+    const deps: MemoryDeps = {
+      store: new InMemoryStore(),
+      embedder: unavailableEmbedder(NOTICE),
+      notice: NOTICE,
+    };
+    registerMemory(h.pi, async () => deps);
+    const add = await h.callTool("memory", { op: "add", text: "a fact" });
+    expect(add.isError).toBe(true);
+    expect(add.content[0]?.text).toBe(NOTICE);
+    const search = await h.callTool("memory", { op: "search", query: "fact" });
+    expect(search.isError).toBe(true);
+    expect(search.content[0]?.text).toBe(NOTICE);
+  });
+
+  it("/memory <query> warns the notice exactly once and does not crash", async () => {
+    const h = createHarness();
+    h.hasUI = false;
+    const deps: MemoryDeps = {
+      store: new InMemoryStore(),
+      embedder: unavailableEmbedder(NOTICE),
+      notice: NOTICE,
+    };
+    registerMemory(h.pi, async () => deps);
+    await h.runCommand("memory", "anything at all");
+    const warned = h.notifications.filter((n) => n.message === NOTICE);
+    expect(warned).toHaveLength(1);
+    expect(warned[0]?.level).toBe("warning");
   });
 });
 

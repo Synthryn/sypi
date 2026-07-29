@@ -62,8 +62,9 @@ import {
 import {
   BGE_SMALL_DIM,
   type Embedder,
+  EmbedderUnavailableError,
   type LocalEmbedderOptions,
-  resolveEmbedder,
+  resolveEmbedderChecked,
 } from "./embed.ts";
 import { sanitizeForInjection } from "./scan.ts";
 import { HYBRID_FLOOR, MMR_LAMBDA, rankHybrid } from "./score.ts";
@@ -100,7 +101,8 @@ export const SEARCH_K = 5;
 export interface MemoryDeps {
   store: MemoryStore;
   embedder: Embedder;
-  /** Set when the store is not the durable one, so `/memory` can say so. */
+  /** Set when a declared fallback is in effect (non-durable store, embedding
+   * off), so `/memory` can say so. One line per degradation. */
   notice?: string;
 }
 
@@ -560,48 +562,55 @@ export function registerMemory(
     parameters,
     async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
       const deps = await getDeps();
-      if (params.op === "add") {
-        if (params.text === undefined || params.text.trim() === "") {
-          return fail("op:add requires non-empty text");
+      try {
+        if (params.op === "add") {
+          if (params.text === undefined || params.text.trim() === "") {
+            return fail("op:add requires non-empty text");
+          }
+          const sessionId = sessionIdOf(ctx);
+          const source: MemorySource = {
+            trigger: "manual",
+            ...(sessionId !== undefined ? { sessionId } : {}),
+          };
+          const { id, namespace } = await opAdd(deps, ctx.cwd, params.text, params.scope, source);
+          return ok(`saved to ${namespace} (id ${id})`, { op: "add", id, namespace });
         }
-        const sessionId = sessionIdOf(ctx);
-        const source: MemorySource = {
-          trigger: "manual",
-          ...(sessionId !== undefined ? { sessionId } : {}),
-        };
-        const { id, namespace } = await opAdd(deps, ctx.cwd, params.text, params.scope, source);
-        return ok(`saved to ${namespace} (id ${id})`, { op: "add", id, namespace });
-      }
-      if (params.op === "why") {
+        if (params.op === "why") {
+          if (params.id === undefined || params.id.trim() === "") {
+            return fail("op:why requires an id");
+          }
+          const why = opWhy(deps, ctx.cwd, params.id);
+          if (why === undefined) return fail(`no note with id ${params.id}`);
+          return ok(formatWhy(why), { op: "why", id: why.id });
+        }
+        if (params.op === "search") {
+          if (params.query === undefined || params.query.trim() === "") {
+            return fail("op:search requires a query");
+          }
+          // Search results enter model context too, so scan them like an injection.
+          const hits = sanitizeForInjection(
+            await opSearch(deps, ctx.cwd, params.query, params.k ?? 5),
+          );
+          const body =
+            hits.length === 0
+              ? "no matching notes"
+              : hits.map((hit) => `${hit.score.toFixed(2)}  ${hit.id}  ${hit.text}`).join("\n");
+          return ok(body, { op: "search", count: hits.length });
+        }
         if (params.id === undefined || params.id.trim() === "") {
-          return fail("op:why requires an id");
+          return fail("op:forget requires an id");
         }
-        const why = opWhy(deps, ctx.cwd, params.id);
-        if (why === undefined) return fail(`no note with id ${params.id}`);
-        return ok(formatWhy(why), { op: "why", id: why.id });
+        const removed = opForget(deps, params.id);
+        return ok(removed ? `forgot ${params.id}` : `no note with id ${params.id}`, {
+          op: "forget",
+          count: removed ? 1 : 0,
+        });
+      } catch (error) {
+        // The declared "feature disabled" answer, in the same words /memory
+        // warns with, instead of a raw embedder stack.
+        if (error instanceof EmbedderUnavailableError) return fail(error.message);
+        throw error;
       }
-      if (params.op === "search") {
-        if (params.query === undefined || params.query.trim() === "") {
-          return fail("op:search requires a query");
-        }
-        // Search results enter model context too, so scan them like an injection.
-        const hits = sanitizeForInjection(
-          await opSearch(deps, ctx.cwd, params.query, params.k ?? 5),
-        );
-        const body =
-          hits.length === 0
-            ? "no matching notes"
-            : hits.map((hit) => `${hit.score.toFixed(2)}  ${hit.id}  ${hit.text}`).join("\n");
-        return ok(body, { op: "search", count: hits.length });
-      }
-      if (params.id === undefined || params.id.trim() === "") {
-        return fail("op:forget requires an id");
-      }
-      const removed = opForget(deps, params.id);
-      return ok(removed ? `forgot ${params.id}` : `no note with id ${params.id}`, {
-        op: "forget",
-        count: removed ? 1 : 0,
-      });
     },
   });
 
@@ -617,6 +626,15 @@ export function registerMemory(
       // Degradation is announced where a user is already looking at memory,
       // rather than left to be inferred from notes quietly not coming back.
       if (deps.notice !== undefined) ctx.ui.notify(deps.notice, "warning");
+      // A query with no embedder ends here; the warning above already said why.
+      const searchOrNothing = async (query: string): Promise<SearchHit[] | undefined> => {
+        try {
+          return await opSearch(deps, ctx.cwd, query, SEARCH_K);
+        } catch (error) {
+          if (error instanceof EmbedderUnavailableError) return undefined;
+          throw error;
+        }
+      };
       const [keyword, ...rest] = trimmed.split(/\s+/);
       if (keyword?.toLowerCase() === "forget") {
         const id = rest.join(" ").trim();
@@ -637,17 +655,17 @@ export function registerMemory(
           );
           return;
         }
-        const hits = await opSearch(deps, ctx.cwd, trimmed, SEARCH_K);
+        const hits = await searchOrNothing(trimmed);
+        if (hits === undefined) return;
         ctx.ui.notify(
           hits.length === 0 ? "no matching notes" : hits.map(formatMemoryLine).join("\n"),
           "info",
         );
         return;
       }
-      const rows: MemoryRecord[] | SearchHit[] =
-        trimmed === ""
-          ? opList(deps, ctx.cwd, LIST_LIMIT)
-          : await opSearch(deps, ctx.cwd, trimmed, SEARCH_K);
+      const rows: MemoryRecord[] | SearchHit[] | undefined =
+        trimmed === "" ? opList(deps, ctx.cwd, LIST_LIMIT) : await searchOrNothing(trimmed);
+      if (rows === undefined) return;
       if (rows.length === 0) {
         ctx.ui.notify(trimmed === "" ? "no memories" : "no matching notes", "info");
         return;
@@ -775,13 +793,17 @@ let cached: Promise<MemoryDeps> | undefined;
 
 function realDeps(): Promise<MemoryDeps> {
   cached ??= (async () => {
+    // Both open paths select their fallback themselves and never throw: a
+    // runtime that cannot persist or embed still loads, carrying one notice
+    // line per degradation for `/memory` and the tool to surface.
     const opened = await openStore(join(stateDir("memory"), "memory.db"), BGE_SMALL_DIM);
-    // Off by default: `localEmbedderOptions()` is `undefined` unless opted in, so
-    // `resolveEmbedder` returns the fastembed embedder with zero extra work.
-    const embedder = await resolveEmbedder(localEmbedderOptions());
-    return opened.notice === undefined
-      ? { store: opened.store, embedder }
-      : { store: opened.store, embedder, notice: opened.notice };
+    const resolved = await resolveEmbedderChecked(localEmbedderOptions());
+    const notices = [opened.notice, resolved.notice].filter(
+      (line): line is string => line !== undefined,
+    );
+    return notices.length === 0
+      ? { store: opened.store, embedder: resolved.embedder }
+      : { store: opened.store, embedder: resolved.embedder, notice: notices.join("\n") };
   })();
   return cached;
 }

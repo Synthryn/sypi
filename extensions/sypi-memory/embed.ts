@@ -4,9 +4,12 @@
  * Default is fastembed (bge-small-en-v1.5, 384-dim), loaded lazily. Tests use
  * `hashEmbedder`, a deterministic lexical embedder needing no model download.
  * `resolveEmbedder` optionally layers in a user-opted-in local model, falling
- * back to fastembed on any miss. See README.md for the local-model tradeoff.
+ * back to fastembed on any miss; `resolveEmbedderChecked` additionally asks
+ * core/natives first and degrades to a declared notice instead of a first-use
+ * throw. See README.md for the local-model tradeoff.
  */
 import { freemem, totalmem } from "node:os";
+import { selectNative } from "../../core/natives.ts";
 
 /** Anything that turns text into fixed-width vectors. */
 export interface Embedder {
@@ -197,4 +200,57 @@ export async function resolveEmbedder(opts?: LocalEmbedderOptions): Promise<Embe
     if (local !== undefined) return local;
   }
   return createFastEmbedder();
+}
+
+/** Raised in place of a vector when this runtime has no working embedder. */
+export class EmbedderUnavailableError extends Error {
+  constructor(notice: string) {
+    super(notice);
+    this.name = "EmbedderUnavailableError";
+  }
+}
+
+/** An embedder-shaped stand-in that raises the declared degradation on use. */
+export function unavailableEmbedder(notice: string): Embedder {
+  const refuse = (): never => {
+    throw new EmbedderUnavailableError(notice);
+  };
+  return {
+    dim: BGE_SMALL_DIM,
+    async embedDocuments() {
+      return refuse();
+    },
+    async embedQuery() {
+      return refuse();
+    },
+  };
+}
+
+/** An embedder, plus the one line to show when it is not the intended one. */
+export interface ResolvedEmbedder {
+  readonly embedder: Embedder;
+  /** Absent when a working embedder resolved; otherwise why embedding is off. */
+  readonly notice?: string;
+}
+
+/**
+ * Resolve like {@link resolveEmbedder}, but ask the native layer first whether
+ * the default engine can run here at all. That probe rejects a malformed model
+ * without downloading a real one, so a runtime that cannot embed finds out at
+ * open time and every consumer gets the declared notice, not a raw first-use
+ * error.
+ */
+export async function resolveEmbedderChecked(
+  opts?: LocalEmbedderOptions,
+): Promise<ResolvedEmbedder> {
+  if (opts !== undefined) {
+    const local = await tryCreateLocalEmbedder(opts);
+    if (local !== undefined) return { embedder: local };
+  }
+  const { available, notice, probe } = await selectNative("onnxruntime");
+  if (available) return { embedder: createFastEmbedder() };
+  const line =
+    notice ?? "natives: on-device embeddings unavailable - note capture and recall are off";
+  const detailed = `${line} (${probe.detail ?? "no detail"})`;
+  return { embedder: unavailableEmbedder(detailed), notice: detailed };
 }

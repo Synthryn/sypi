@@ -528,3 +528,51 @@ export async function probeNatives(): Promise<NativeProbe[]> {
   for (const dependency of NATIVE_DEPENDENCIES) results.push(await probeNative(dependency.id));
   return results;
 }
+
+// --- selection -----------------------------------------------------
+
+/** The answer a caller acts on: use the real path, or the declared fallback. */
+export interface NativeSelection {
+  readonly probe: NativeProbe;
+  /** True when the dependency did its job here; false selects the fallback. */
+  readonly available: boolean;
+  /** The user-facing line to show when the fallback is selected. */
+  readonly notice?: string;
+}
+
+const selections = new Map<string, Promise<NativeSelection>>();
+
+/**
+ * Probe once per process and remember the answer, so every caller choosing
+ * between the real path and the declared fallback chooses the same way. Never
+ * rejects: a probe that itself blows up reads as `failed`, which selects the
+ * fallback — the crash this seam exists to prevent.
+ */
+export function selectNative(id: string): Promise<NativeSelection> {
+  if (nativeDependency(id) === undefined) {
+    throw new Error(`no native dependency is registered as '${id}'`);
+  }
+  let selection = selections.get(id);
+  if (selection === undefined) {
+    selection = (async (): Promise<NativeSelection> => {
+      let probe: NativeProbe;
+      try {
+        probe = await probeNative(id);
+      } catch (error) {
+        probe = { id, status: "failed", exercised: "the probe itself", detail: message(error) };
+      }
+      if (probe.status === "ok") return { probe, available: true };
+      const notice = degradationNotice(probe);
+      return notice === undefined
+        ? { probe, available: false }
+        : { probe, available: false, notice };
+    })();
+    selections.set(id, selection);
+  }
+  return selection;
+}
+
+/** Forget remembered selections, so tests can re-probe under changed conditions. */
+export function resetNativeSelections(): void {
+  selections.clear();
+}

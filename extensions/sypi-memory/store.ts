@@ -13,7 +13,7 @@
  * is the only entry a caller should use: it takes that answer and chooses the
  * backing, returning the degradation as text rather than throwing.
  */
-import { degradationNotice, probeNative } from "../../core/natives.ts";
+import { selectNative } from "../../core/natives.ts";
 import { openSqlite, sqliteVecLibrary, type SqliteDatabase } from "../../core/sqlite.ts";
 
 /** Where a record came from, stamped once at write time. */
@@ -319,10 +319,9 @@ export async function openStore(path: string, dim: number): Promise<OpenedStore>
   try {
     return { store: await SqliteVecStore.open(path, dim) };
   } catch {
-    const probe = await probeNative("sqlite-vec");
-    const notice =
-      degradationNotice(probe) ??
-      "natives: vector search unavailable - notes are kept for this session only";
-    return { store: new InMemoryStore(), notice: `${notice} (${probe.detail ?? "no detail"})` };
+    const { probe, notice } = await selectNative("sqlite-vec");
+    const line =
+      notice ?? "natives: vector search unavailable - notes are kept for this session only";
+    return { store: new InMemoryStore(), notice: `${line} (${probe.detail ?? "no detail"})` };
   }
 }
