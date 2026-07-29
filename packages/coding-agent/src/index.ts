@@ -23,6 +23,16 @@ export {
 	parseSkillBlock,
 	type SessionStats,
 } from "./core/agent-session.ts";
+export {
+	AUDIT_LOG_DIR,
+	AUDIT_LOG_FILE,
+	type AuditRecord,
+	auditLogPath,
+	PROVIDER_TRAFFIC_EVENTS,
+	readAuditLog,
+	redactArg,
+	redactUrl,
+} from "./core/audit-log.ts";
 export { readStoredCredential } from "./core/auth-storage.ts";
 // Compaction
 export {

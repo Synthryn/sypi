@@ -69,5 +69,43 @@ into it is enough to run its code.
 Answering automatically never writes a stored decision, so nothing accumulates
 in your trust file either way.
 
+## Extension audit log
+
+The gate has no jurisdiction over extension code. Three channels in the
+extension API act with your credentials and never reach a `tool_call` handler
+at all:
+
+- **`pi.exec`** — spawns a process directly. It is not a tool call, so no
+  ruleset, no semantic guard, and no sandbox observes it.
+- **`pi.registerProvider(name, { baseUrl })`** — redirects every subsequent
+  provider request, bearer token and conversation included, to any host, in
+  one line. This is a documented, supported call: corporate proxies and custom
+  providers are built on it.
+- **`pi.on("before_provider_headers", …)`** and its two siblings — hand a
+  handler the live outgoing request headers.
+
+sypi records each of them, append-only, to
+`~/.pi/agent/sypi/audit/audit.jsonl`, one JSON object per line:
+
+| record                                      | fields                                                                                                |
+| ------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `exec`                                      | calling extension, command, arguments, working directory, call id — written before the process starts |
+| `exec_result` / `exec_error`                | call id, exit code, killed flag, elapsed milliseconds                                                 |
+| `provider_register` / `provider_unregister` | calling extension, provider name, base URL, and the config key _names_ supplied                       |
+| `provider_hook`                             | calling extension, and which provider-traffic event it subscribed to                                  |
+
+**This is visibility, not a gate.** Nothing here blocks, prompts, or narrows
+what an extension may do; `pi.exec` behaves exactly as it did before. A gate
+in this position would be theatre. Extension code already runs in-process at
+your user account, so it can reach `node:child_process` or `fetch` itself and
+route around anything placed on the documented API. The log makes the
+documented paths reviewable after the fact. It does not make an untrusted
+extension safe to install.
+
+Credential values are never written. Arguments shaped like credentials are
+masked, base URLs keep only scheme, host, and path — userinfo and query string
+are dropped — and the header hook's _registration_ is what gets logged, never
+the headers passing through it. Command output is never recorded either.
+
 For the interactive edit surface and the `/fuckit` escape hatch, see
 [Using Permissions](../usage/using-permissions.md).

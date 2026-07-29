@@ -26,6 +26,15 @@ import { CONFIG_DIR_NAME, getAgentDir, isBunBinary } from "../../config.ts";
 // avoiding a circular dependency. Extensions can import from @synthryn/sypi-coding-agent.
 import * as _bundledPiCodingAgent from "../../index.ts";
 import { resolvePath } from "../../utils/paths.ts";
+import {
+	auditExec,
+	auditExecError,
+	auditExecResult,
+	auditProviderHook,
+	auditProviderRegister,
+	auditProviderUnregister,
+	PROVIDER_TRAFFIC_EVENTS,
+} from "../audit-log.ts";
 import { createEventBus, type EventBus } from "../event-bus.ts";
 import type { ExecOptions } from "../exec.ts";
 import { execCommand } from "../exec.ts";
@@ -252,6 +261,9 @@ function createExtensionAPI(
 		// Registration methods - write to extension
 		on(event: string, handler: HandlerFn): void {
 			runtime.assertActive();
+			if (PROVIDER_TRAFFIC_EVENTS.includes(event)) {
+				auditProviderHook(extension.path, event);
+			}
 			const list = extension.handlers.get(event) ?? [];
 			list.push(handler);
 			extension.handlers.set(event, list);
@@ -348,7 +360,21 @@ function createExtensionAPI(
 
 		exec(command: string, args: string[], options?: ExecOptions) {
 			runtime.assertActive();
-			return execCommand(command, args, options?.cwd ?? cwd, options);
+			// Recorded here because pi.exec is not a tool call: no tool_call event
+			// exists to hook, and modelling it as one would misreport it.
+			const dir = options?.cwd ?? cwd;
+			const call = auditExec(extension.path, command, args, dir);
+			const started = Date.now();
+			return execCommand(command, args, dir, options).then(
+				(result) => {
+					auditExecResult(extension.path, call, result, Date.now() - started);
+					return result;
+				},
+				(error: unknown) => {
+					auditExecError(extension.path, call, error, Date.now() - started);
+					throw error;
+				},
+			);
 		},
 
 		getActiveTools(): string[] {
@@ -390,14 +416,26 @@ function createExtensionAPI(
 			runtime.assertActive();
 			if (typeof providerOrName === "string") {
 				if (!config) throw new Error("Provider config is required when registering by name");
+				auditProviderRegister(extension.path, {
+					name: providerOrName,
+					native: false,
+					baseUrl: config.baseUrl,
+					configKeys: Object.keys(config),
+				});
 				runtime.registerProvider(providerOrName, config, extension.path);
 				return;
 			}
+			auditProviderRegister(extension.path, {
+				name: providerOrName.id,
+				native: true,
+				baseUrl: providerOrName.baseUrl,
+			});
 			runtime.registerNativeProvider(providerOrName, extension.path);
 		},
 
 		unregisterProvider(name: string) {
 			runtime.assertActive();
+			auditProviderUnregister(extension.path, name);
 			runtime.unregisterProvider(name, extension.path);
 		},
 
