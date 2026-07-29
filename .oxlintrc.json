@@ -4,7 +4,7 @@
     "correctness": "error",
     "suspicious": "error"
   },
-  "plugins": ["unicorn", "typescript", "oxc", "promise"],
+  "plugins": ["unicorn", "typescript", "oxc", "promise", "import", "node"],
   "rules": {
     "typescript/no-explicit-any": "error",
     "typescript/no-non-null-assertion": "error",
