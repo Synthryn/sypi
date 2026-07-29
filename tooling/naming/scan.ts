@@ -139,6 +139,7 @@ const IN_SCOPE_SUFFIX = [
   ".sh",
   ".py",
   "LICENSE",
+  "THIRD-PARTY-NOTICES",
   "Dockerfile",
 ];
 

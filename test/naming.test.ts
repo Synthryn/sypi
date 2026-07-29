@@ -132,6 +132,7 @@ describe("naming scope", () => {
       "package.json",
       "profile.schema.json",
       "LICENSE",
+      "THIRD-PARTY-NOTICES",
     ]) {
       expect(inScope(file), `${file} must be scanned`).toBe(true);
     }

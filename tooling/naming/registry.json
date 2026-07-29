@@ -97,7 +97,7 @@
       "category": "legal-notice",
       "reason": "MIT requires the upstream copyright notice verbatim, and L1 makes carrying it a condition of distribution",
       "match": ["Mario Zechner", "pi-coding-agent"],
-      "surfaces": ["LICENSE"]
+      "surfaces": ["LICENSE", "THIRD-PARTY-NOTICES"]
     },
     {
       "name": "host-api-identifier",
