@@ -177,8 +177,8 @@
       "reason": "an edit-format adapter and the subagent roster select on the model family that requires the freeform patch envelope; the family name is the routing key, not a harness reference",
       "match": ["codex"],
       "surfaces": [
+        "core/prompt.ts",
         "extensions/sypi-applypatch/**",
-        "extensions/sypi-prompt/index.ts",
         "extensions/sypi-statusline/tempo.ts",
         "extensions/sypi-subagents/**",
         "site/docs/reference/extensions.md",
