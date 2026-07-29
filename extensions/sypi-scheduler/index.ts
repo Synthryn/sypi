@@ -17,6 +17,12 @@ import { getSelectListTheme } from "@synthryn/sypi-coding-agent";
 import type { SelectItem } from "@synthryn/sypi-tui";
 import { genericToolCard, strArg, toolCardRenderers } from "../../core/toolcard.ts";
 import { pickValue } from "../../core/tui/board.ts";
+import {
+  hasReviewSchedule,
+  runStalenessProbe,
+  upstreamWatchRoot,
+  weeklyReviewSeed,
+} from "../../tooling/upstream/schedule.ts";
 import { nextFire, ScheduleParseError, validateSchedule } from "./cron.ts";
 import {
   acquireRunnerLock,
@@ -113,6 +119,45 @@ export function runTick(deps: RunnerDeps): void {
 
 function liveLockDeps(): LockDeps {
   return { now: () => Date.now(), pid: process.pid, isAlive: processAlive };
+}
+
+/**
+ * In this fork's own checkout, seed the standing weekly upstream-review
+ * schedule — written only when absent, so an existing (or user-edited) one is
+ * preserved — and surface the review-staleness banner. Any other cwd is a
+ * no-op: the shipped product never schedules maintainer work for a user.
+ */
+export function seedUpstreamReview(ctx: ExtensionContext): void {
+  const root = upstreamWatchRoot(ctx.cwd);
+  if (root === undefined) return;
+  const warn = (message: string): void => ctx.ui.notify(message, "warning");
+  if (!hasReviewSchedule(listSchedules(warn).map((s) => s.prompt))) {
+    const seed = weeklyReviewSeed(root);
+    const now = Date.now();
+    let nextRunAt: number | null = null;
+    try {
+      nextRunAt = nextFire(seed.kind, seed.expr, now);
+    } catch (error) {
+      if (!(error instanceof ScheduleParseError)) throw error;
+      warn(
+        `scheduler: review cadence "${seed.expr}" unparseable - fix cadenceCron in upstream-watch.json`,
+      );
+    }
+    if (nextRunAt !== null) {
+      addSchedule({
+        id: randomUUID().slice(0, 8),
+        prompt: seed.prompt,
+        kind: seed.kind,
+        expr: seed.expr,
+        enabled: true,
+        createdAt: new Date(now).toISOString(),
+        nextRunAt,
+        lastRunAt: null,
+        runCount: 0,
+      });
+    }
+  }
+  runStalenessProbe(warn);
 }
 
 const ToolParamsSchema = Type.Object({
@@ -241,6 +286,7 @@ export function registerScheduler(pi: ExtensionAPI, lockDeps: LockDeps = liveLoc
 
   pi.on("session_start", (_event, ctx) => {
     startRunner(ctx);
+    seedUpstreamReview(ctx);
   });
 
   pi.on("session_shutdown", () => {

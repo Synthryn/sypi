@@ -29,9 +29,10 @@ const IMPORT_DYNAMIC = /\bimport\s*\(\s*["']([^"']+)["']/u;
 // Climbing specifiers legitimately allowed from an extension file: any module
 // inside the shared core (extensions deep-import the owning module directly —
 // there is no core barrel, so no shared re-export surface pays a per-extension
-// transpile cost), plus the test harness.
+// transpile cost), plus the test harness and the upstream-watch wiring seam
+// the scheduler's session_start seeds from (active only in this checkout).
 const CORE_CLIMB_PREFIX = "../../core/";
-const ALLOWED_CLIMB = new Set(["../../test/harness.ts"]);
+const ALLOWED_CLIMB = new Set(["../../test/harness.ts", "../../tooling/upstream/schedule.ts"]);
 
 type Allowlist = {
   boxDrawing: Record<string, string>;

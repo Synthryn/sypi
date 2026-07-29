@@ -18,6 +18,7 @@ import { parseChangelog, versionsSince } from "./changelog.ts";
 import { loadChangelog } from "./fetch.ts";
 import { outOfScopeRollupLine, triageVersion, unrecordedCandidates } from "./review.ts";
 import { deriveSourceRepo } from "./repo.ts";
+import { DEFAULT_CADENCE_CRON } from "./schedule.ts";
 import {
   type DecisionRow,
   readDecisions,
@@ -28,8 +29,6 @@ import {
 } from "./state.ts";
 import { decideStaleness } from "./staleness.ts";
 import { priorityFor } from "./triage.ts";
-
-const DEFAULT_CADENCE_CRON = "0 9 * * 1";
 
 function flags(argv: readonly string[]): Map<string, string> {
   const out = new Map<string, string>();

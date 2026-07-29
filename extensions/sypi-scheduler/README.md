@@ -19,6 +19,8 @@ Schedule a prompt to be injected into the session later — on a recurring cron/
 
 **Single-runner lock.** Only one pi instance fires schedules at a time: the runner lock (`runner.lock`) carries the holder's pid and a heartbeat, and a candidate takes over when the record is empty, its own, held by a dead pid, or stale past a TTL (90s). So a crashed runner **self-heals** — the next live session's tick reclaims the lock. Other sessions can still add/list/remove; the holder picks up their edits on its next tick (30s).
 
+**Upstream-review seeding.** On `session_start` with the cwd inside this fork's own checkout (detected by `tooling/upstream/cli.ts` being present), the extension seeds the standing weekly upstream-review schedule — written only when absent, cadence owned by the upstream-watch state — and surfaces that domain's staleness banner. Any other working directory is untouched, so the shipped product never schedules maintainer work for a user.
+
 **`/schedule`** opens a centered board (Convention A) to review a schedule and run or remove it; `/schedule list` (and any headless session) prints the text listing. Adding is the model's job through the tool.
 
 All state is **global** (a schedule fires into whichever session holds the lock, not a project) under `~/.pi/agent/sypi/scheduler/` — `schedules.json` and `runner.lock`, created lazily (L11). (L10 core-only, L9 one tool, L11 zero in-repo state, L21 dependency-free.)

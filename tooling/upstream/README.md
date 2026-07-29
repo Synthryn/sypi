@@ -28,6 +28,12 @@ triaged bullet with no matching row stays on that list until someone decides.
 - `staleness.ts` is the mechanical backstop: a pure decision plus a thin
   runner a `session_start` hook can call, warning once past 10 days since the
   last recorded review.
+- `schedule.ts` is the wiring seam the scheduler extension reads on
+  `session_start`, in this checkout only: checkout detection, the
+  weekly-review cron seed (written only when absent; cadence from the
+  singleton's `cadenceCron`, Monday 09:00 until a review records one), and
+  the staleness probe. The seeded prompt drives `cli.ts` end to end and
+  embeds the checkout root, never the upstream slug.
 - `cli.ts` is the operational front door (`tsx tooling/upstream/cli.ts
 <derive-repo|fetch|pending|record|mark-reviewed|staleness>`) for the weekly
   review turn to drive, since this domain does not register a model-facing

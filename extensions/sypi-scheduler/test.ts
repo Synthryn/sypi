@@ -3,10 +3,12 @@
  * fire logic (fake timers), the op-dispatch tool, and the command surfaces.
  * All state lands in the harness's temp PI_CODING_AGENT_DIR, never real ~/.pi.
  */
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetStateCache } from "../../core/state.ts";
 import { createHarness, type Harness } from "../../test/harness.ts";
+import { DEFAULT_CADENCE_CRON, UPSTREAM_REVIEW_MARKER } from "../../tooling/upstream/schedule.ts";
 import {
   matchesCron,
   nextCronFire,
@@ -295,6 +297,55 @@ describe("schedule tool", () => {
 
     const missing = await h.callTool("schedule", { op: "remove", id: "nope" });
     expect(missing.isError).toBe(true);
+  });
+});
+
+describe("upstream review seeding", () => {
+  let h: Harness;
+  beforeEach(async () => {
+    h = createHarness();
+    resetStateCache();
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 6, 22, 9, 0, 0));
+    await h.load(extension);
+  });
+  afterEach(async () => {
+    await h.emit("session_shutdown", { type: "session_shutdown" });
+    vi.useRealTimers();
+  });
+
+  /** Make the harness cwd look like this fork's checkout. */
+  function fakeCheckout(): void {
+    mkdirSync(join(h.cwd, "tooling", "upstream"), { recursive: true });
+    writeFileSync(join(h.cwd, "tooling", "upstream", "cli.ts"), "");
+  }
+
+  it("seeds the weekly review in the checkout, only when absent", async () => {
+    fakeCheckout();
+    await h.emit("session_start", { type: "session_start" });
+    const seeded = listSchedules();
+    expect(seeded.length).toBe(1);
+    expect(seeded[0]?.kind).toBe("cron");
+    expect(seeded[0]?.expr).toBe(DEFAULT_CADENCE_CRON);
+    expect(seeded[0]?.prompt.startsWith(UPSTREAM_REVIEW_MARKER)).toBe(true);
+    expect(seeded[0]?.nextRunAt).not.toBeNull();
+
+    await h.emit("session_start", { type: "session_start" });
+    expect(listSchedules().length).toBe(1); // idempotent — the seed writes once
+  });
+
+  it("warns that the review is overdue when it has never run", async () => {
+    fakeCheckout();
+    await h.emit("session_start", { type: "session_start" });
+    const overdue = h.notifications.filter((n) => n.message.includes("upstream review overdue"));
+    expect(overdue.length).toBe(1);
+    expect(overdue[0]?.level).toBe("warning");
+  });
+
+  it("does nothing outside the checkout", async () => {
+    await h.emit("session_start", { type: "session_start" });
+    expect(listSchedules().length).toBe(0);
+    expect(h.notifications.some((n) => n.message.includes("upstream review"))).toBe(false);
   });
 });
 
