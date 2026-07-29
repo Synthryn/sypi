@@ -25,7 +25,15 @@ import {
 import type { Config, Connection } from "./config.ts";
 import { policyFor, readConfig, readMysqlSettings, resetMysqlProfileWarnings } from "./config.ts";
 import type { QueryResult, Runner } from "./db.ts";
-import { clampRowLimit, clampTimeout, isSecureTransportError, sslConfigFor } from "./db.ts";
+import {
+  clampRowLimit,
+  clampTimeout,
+  dispatchingRunner,
+  drivenEngines,
+  isSecureTransportError,
+  runnerFor,
+  sslConfigFor,
+} from "./db.ts";
 import { dialectFor, MYSQL, supportedEngines, type SqlDialect } from "./dialect.ts";
 import type { GateContext, ParseFn, ParsedStatement, Policy } from "./gate.ts";
 import {
@@ -2736,6 +2744,21 @@ describe("engine selection", () => {
   it("has no dialect for an engine it cannot gate", () => {
     expect(dialectFor("postgres")).toBeUndefined();
     expect(dialectFor("")).toBeUndefined();
+  });
+
+  it("registers one driver per engine and refuses to default an unknown one", () => {
+    expect(drivenEngines()).toContain(MYSQL.id);
+    expect(runnerFor(undefined)).toBe(runnerFor(MYSQL.id));
+    expect(runnerFor("postgres")).toBeUndefined();
+  });
+
+  it("dispatches to the connection's own driver, never a fallback", async () => {
+    const conn = { engine: "postgres", host: "h", port: 5432, user: "u" };
+    // Gating and connecting are separate capabilities; an engine with neither
+    // must fail by name rather than be run by MySQL's driver.
+    await expect(dispatchingRunner(conn, "pw", "SELECT 1", {})).rejects.toThrow(
+      "no driver for engine 'postgres'",
+    );
   });
 
   it("runs a connection that names the default engine explicitly", async () => {

@@ -42,7 +42,7 @@ import { mergeImport, parseJdbcText, parseWorkbenchXml, resolveKeyFile } from ".
 import type { TunnelAuth } from "./tunnel.ts";
 import { splitSshHost } from "./tunnel.ts";
 import type { QueryOptions, Runner } from "./db.ts";
-import { liveRunner } from "./db.ts";
+import { dispatchingRunner, drivenEngines, runnerFor } from "./db.ts";
 import type { Env, GateContext, ParseFn, ParsedStatement, Policy } from "./gate.ts";
 import { checkSql, envOf, hostLooksProd, isAllowed } from "./gate.ts";
 import { dialectFor, supportedEngines, type SqlDialect } from "./dialect.ts";
@@ -286,6 +286,13 @@ function resolve(
   if (dialect === undefined) {
     return {
       error: `'${name}' declares engine '${conn.engine ?? ""}', which this tool cannot gate; supported: ${supportedEngines().join(", ")}`,
+    };
+  }
+  // Gating an engine and connecting to it are separate capabilities: a dialect
+  // row without a driver would pass the gate and then fail mid-query.
+  if (runnerFor(conn.engine) === undefined) {
+    return {
+      error: `'${name}' declares engine '${conn.engine ?? ""}', which this tool can gate but cannot connect to; connectable: ${drivenEngines().join(", ")}`,
     };
   }
   return { env, conn, dialect };
@@ -540,7 +547,7 @@ async function keyDirFlow(c: CommandCtx, config: Config): Promise<void> {
 
 export default function sypiMysql(pi: ExtensionAPI, deps: Deps = {}): void {
   const store = deps.store ?? keyringStore();
-  const runner = deps.runner ?? liveRunner;
+  const runner = deps.runner ?? dispatchingRunner;
   const now = deps.now ?? ((): number => Date.now());
   const grants = new Grants(now);
 

@@ -1,9 +1,11 @@
 /**
  * Key-free web access for Pi (fetch + search), SSRF-safe. ONE `web` tool:
  * op:fetch turns a URL into readability-cleaned, length-capped markdown
- * (HTML + PDF); op:search returns ranked results from the key-free
- * DuckDuckGo HTML endpoint. No API keys anywhere; alternatives are local,
- * self-hosted backends selected via the active profile's `web` section.
+ * (HTML + PDF); op:search runs an ordered chain of backends, provider-native
+ * first where the provider has one and keyless scraped endpoints behind it.
+ * No API keys anywhere; the native leg reuses the model credential the user
+ * already configured, and the alternatives are local, self-hosted backends
+ * selected via the active profile's `web` section.
  */
 import { Type } from "typebox";
 import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
@@ -14,16 +16,58 @@ import {
   strArg,
   toolCardRenderers,
 } from "../../core/index.ts";
+import { runSearchChain, type ChainEntry } from "./chain.ts";
 import { DEFAULT_MAX_CHARS, fetchPage, type PageResult } from "./content.ts";
 import { Crawl4aiManager, crawl4aiFetchPage, crawl4aiSearch } from "./crawl4ai.ts";
 import { fetchLlmsTxt, isRootUrl } from "./llms.ts";
-import { ddgSearch, searxngSearch, type SearchItem } from "./search.ts";
+import {
+  nativeAccess,
+  nativeSearch,
+  nativeSearchRefusal,
+  type NativeSearchAccess,
+} from "./native.ts";
+import {
+  ddgLiteSearch,
+  ddgSearch,
+  mojeekSearch,
+  searxngSearch,
+  type SearchItem,
+} from "./search.ts";
 import { mapSite, type SiteMap } from "./sitemap.ts";
 import { defaultIO, type WebIO } from "./ssrf.ts";
 import { tieredFetch } from "./tiered.ts";
 
 export type FetchBackendName = "plain" | "crawl4ai";
-export type SearchBackendName = "ddg" | "searxng" | "crawl4ai";
+export type SearchBackendName = "native" | "ddg" | "ddg-lite" | "mojeek" | "searxng" | "crawl4ai";
+
+/**
+ * The chain used when the profile names none. Native first because a provider
+ * that answers search itself beats scraping it; the two DuckDuckGo endpoints
+ * and Mojeek behind it because most providers answer nothing, which makes the
+ * keyless legs the real default rather than a fallback.
+ *
+ * The self-hosted backends are deliberately absent: they need a service the
+ * user runs, so they are opted into, never assumed.
+ */
+export const DEFAULT_SEARCH_CHAIN: readonly SearchBackendName[] = [
+  "native",
+  "ddg",
+  "ddg-lite",
+  "mojeek",
+];
+
+const SEARCH_BACKEND_NAMES: readonly SearchBackendName[] = [
+  "native",
+  "ddg",
+  "ddg-lite",
+  "mojeek",
+  "searxng",
+  "crawl4ai",
+];
+
+function asSearchBackendName(value: unknown): SearchBackendName | undefined {
+  return SEARCH_BACKEND_NAMES.find((name) => name === value);
+}
 
 /**
  * Backend SELECTION lives in the active profile's `web` section: names and
@@ -31,23 +75,41 @@ export type SearchBackendName = "ddg" | "searxng" | "crawl4ai";
  */
 export interface WebConfig {
   fetchBackend: FetchBackendName;
-  searchBackend: SearchBackendName;
-  /** Base URL of a self-hosted SearXNG instance (searchBackend: "searxng"). */
+  /** Ordered chain; the first leg that returns results wins. */
+  searchChain: readonly SearchBackendName[];
+  /** Base URL of a self-hosted SearXNG instance (chain leg "searxng"). */
   searxngUrl?: string;
   /** Opt-in placeholder: browser-cookie reuse is NOT implemented yet. */
   cookieReuse: boolean;
 }
 
+/**
+ * `searchChain` states the whole order. `searchBackend` names ONE backend and
+ * pins the chain to it alone — a user who selected a specific engine chose it,
+ * so silently falling through to a public endpoint they declined would be the
+ * wrong reading of that setting.
+ */
 export function webConfig(cwd: string): WebConfig {
-  const config: WebConfig = { fetchBackend: "plain", searchBackend: "ddg", cookieReuse: false };
+  const config: WebConfig = {
+    fetchBackend: "plain",
+    searchChain: DEFAULT_SEARCH_CHAIN,
+    cookieReuse: false,
+  };
   const profile: unknown = readProfile(activeProfile(cwd));
   if (typeof profile !== "object" || profile === null) return config;
   const section = (profile as Record<string, unknown>)["web"];
   if (typeof section !== "object" || section === null) return config;
   const web = section as Record<string, unknown>;
   if (web["fetchBackend"] === "crawl4ai") config.fetchBackend = "crawl4ai";
-  if (web["searchBackend"] === "searxng" || web["searchBackend"] === "crawl4ai") {
-    config.searchBackend = web["searchBackend"];
+  const chain = web["searchChain"];
+  const pinned = asSearchBackendName(web["searchBackend"]);
+  if (Array.isArray(chain)) {
+    const names = chain
+      .map(asSearchBackendName)
+      .filter((name): name is SearchBackendName => name !== undefined);
+    if (names.length > 0) config.searchChain = names;
+  } else if (pinned !== undefined) {
+    config.searchChain = [pinned];
   }
   if (typeof web["searxngUrl"] === "string" && web["searxngUrl"] !== "") {
     config.searxngUrl = web["searxngUrl"];
@@ -67,16 +129,21 @@ export interface FetchBackend {
   ): Promise<PageResult>;
 }
 
+/** Everything one chain leg may need; legs ignore what does not apply to them. */
+export interface SearchRequest {
+  readonly query: string;
+  readonly limit: number;
+  readonly config: WebConfig;
+  readonly io: WebIO;
+  readonly crawler: Crawl4aiManager;
+  /** Active model credential facts for the native leg; absent when unavailable. */
+  readonly access: NativeSearchAccess | undefined;
+  readonly signal: AbortSignal | undefined;
+}
+
 export interface SearchBackend {
   readonly name: SearchBackendName;
-  search(
-    query: string,
-    limit: number,
-    config: WebConfig,
-    io: WebIO,
-    crawler: Crawl4aiManager,
-    signal?: AbortSignal,
-  ): Promise<SearchItem[]>;
+  search(request: SearchRequest): Promise<SearchItem[]>;
 }
 
 export const FETCH_BACKENDS: Record<FetchBackendName, FetchBackend> = {
@@ -92,16 +159,34 @@ export const FETCH_BACKENDS: Record<FetchBackendName, FetchBackend> = {
 };
 
 export const SEARCH_BACKENDS: Record<SearchBackendName, SearchBackend> = {
+  native: {
+    name: "native",
+    search: ({ query, limit, access, io, signal }) => {
+      const refusal = nativeSearchRefusal(access);
+      if (refusal !== undefined || access === undefined) {
+        return Promise.reject(new Error(refusal ?? "no active model"));
+      }
+      return nativeSearch(query, limit, access, io, signal);
+    },
+  },
   ddg: {
     name: "ddg",
-    search: (query, limit, _config, io, _crawler, signal) => ddgSearch(query, limit, io, signal),
+    search: ({ query, limit, io, signal }) => ddgSearch(query, limit, io, signal),
+  },
+  "ddg-lite": {
+    name: "ddg-lite",
+    search: ({ query, limit, io, signal }) => ddgLiteSearch(query, limit, io, signal),
+  },
+  mojeek: {
+    name: "mojeek",
+    search: ({ query, limit, io, signal }) => mojeekSearch(query, limit, io, signal),
   },
   searxng: {
     name: "searxng",
-    search: (query, limit, config, io, _crawler, signal) => {
+    search: ({ query, limit, config, io, signal }) => {
       if (config.searxngUrl === undefined) {
         return Promise.reject(
-          new Error('searchBackend "searxng" needs web.searxngUrl in the active profile'),
+          new Error('backend "searxng" needs web.searxngUrl in the active profile'),
         );
       }
       return searxngSearch(query, limit, config.searxngUrl, io, signal);
@@ -109,7 +194,7 @@ export const SEARCH_BACKENDS: Record<SearchBackendName, SearchBackend> = {
   },
   crawl4ai: {
     name: "crawl4ai",
-    search: (query, limit, _config, io, crawler, signal) =>
+    search: ({ query, limit, io, crawler, signal }) =>
       crawl4aiSearch(query, limit, io, crawler, signal),
   },
 };
@@ -302,21 +387,27 @@ function formatResearch(items: readonly SearchItem[], hits: readonly ResearchHit
   return text;
 }
 
+/** Turn the configured chain into legs, provisioning a leg only if it runs. */
+function searchChain(request: SearchRequest, provision: ProvisionFn): ChainEntry[] {
+  return request.config.searchChain.map((name) => ({
+    backend: name,
+    run: async (): Promise<SearchItem[]> => {
+      await provision(name);
+      return await SEARCH_BACKENDS[name].search(request);
+    },
+  }));
+}
+
 /** search-then-extract: rank hits, then fetch full content for the top-k in one op. */
 async function runResearch(
-  query: string,
-  limit: number,
+  request: SearchRequest,
   topK: number,
   maxChars: number,
-  io: WebIO,
-  crawler: Crawl4aiManager,
-  config: WebConfig,
   provision: ProvisionFn,
-  signal?: AbortSignal,
 ): Promise<{ text: string; count: number; backend: string }> {
-  const backend = SEARCH_BACKENDS[config.searchBackend];
-  await provision(backend.name);
-  const items = await backend.search(query, limit, config, io, crawler, signal);
+  const { io, crawler, config, signal } = request;
+  const chain = await runSearchChain(searchChain(request, provision), signal);
+  const items = chain.items;
   const hits = await Promise.all(
     items.slice(0, topK).map(async (item): Promise<ResearchHit> => {
       try {
@@ -335,7 +426,7 @@ async function runResearch(
       }
     }),
   );
-  return { text: formatResearch(items, hits), count: hits.length, backend: backend.name };
+  return { text: formatResearch(items, hits), count: hits.length, backend: chain.backend };
 }
 
 function formatSiteMap(map: SiteMap): string {
@@ -375,15 +466,16 @@ export function registerWeb(
       "Key-free web access. op:fetch — URL → readability-cleaned markdown " +
       "(HTML + PDF), boilerplate-stripped and length-capped; prefers a site's " +
       "/llms.txt on root fetches and escalates JS-heavy pages to a headless " +
-      "browser when available. op:search — DuckDuckGo (no API key) ranked " +
-      "results. op:research — search plus full content for the top hits in one " +
+      "browser when available. op:search — ranked results from a chain of " +
+      "key-free backends, trying the next one when a backend is blocked or " +
+      "empty. op:research — search plus full content for the top hits in one " +
       "call. op:map — a site's URL inventory from its sitemap. Private/internal " +
       "addresses are always refused (SSRF guard).",
     parameters,
     async execute(_toolCallId, params, signal, _onUpdate, ctx) {
       // Crawl4AI-tier calls self-provision (venv + browser) inline on first use;
       // single-flight lives in the crawler, so concurrent calls wait on one
-      // install. The default (plain/ddg/searxng) tier never triggers this.
+      // install. No leg of the default chain ever triggers this.
       const provisionIfCrawl4ai = async (backendName: string): Promise<void> => {
         if (backendName !== "crawl4ai") return;
         await crawler.ensureProvisioned(
@@ -456,15 +548,18 @@ export function registerWeb(
             return fail("op:research requires a query");
           }
           const research = await runResearch(
-            params.query.trim(),
-            clampLimit(params.limit),
+            {
+              query: params.query.trim(),
+              limit: clampLimit(params.limit),
+              config,
+              io,
+              crawler,
+              access: await nativeAccess(ctx),
+              signal,
+            },
             clampTopK(params.topK),
             params.maxChars === undefined ? DEFAULT_RESEARCH_CHARS : clampChars(params.maxChars),
-            io,
-            crawler,
-            config,
             provisionIfCrawl4ai,
-            signal,
           );
           return ok(research.text, {
             op: "research",
@@ -475,20 +570,20 @@ export function registerWeb(
         if (params.query === undefined || params.query.trim() === "") {
           return fail("op:search requires a query");
         }
-        const backend = SEARCH_BACKENDS[config.searchBackend];
-        await provisionIfCrawl4ai(backend.name);
-        const items = await backend.search(
-          params.query.trim(),
-          clampLimit(params.limit),
+        const request: SearchRequest = {
+          query: params.query.trim(),
+          limit: clampLimit(params.limit),
           config,
           io,
           crawler,
+          access: await nativeAccess(ctx),
           signal,
-        );
-        return ok(formatResults(items), {
+        };
+        const chain = await runSearchChain(searchChain(request, provisionIfCrawl4ai), signal);
+        return ok(formatResults(chain.items), {
           op: "search",
-          backend: backend.name,
-          count: items.length,
+          backend: chain.backend,
+          count: chain.items.length,
         });
       } catch (error) {
         return fail(error instanceof Error ? error.message : String(error));

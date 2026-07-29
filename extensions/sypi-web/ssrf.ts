@@ -17,6 +17,8 @@ export type Transport = (
     method: string;
     headers: Record<string, string>;
     redirect: "manual";
+    /** Present only on the POST callers (provider-native search). */
+    body?: string;
     signal?: AbortSignal;
   },
 ) => Promise<Response>;

@@ -22,6 +22,7 @@
  * from one call into the next.
  */
 import type { Connection } from "./config.ts";
+import { DEFAULT_ENGINE, MYSQL } from "./dialect.ts";
 import type { Tunnel, TunnelAuth } from "./tunnel.ts";
 import { liveTunnel } from "./tunnel.ts";
 
@@ -144,6 +145,40 @@ export const liveRunner: Runner = async (conn, password, sql, options, tunnel) =
     }
     throw error;
   }
+};
+
+/**
+ * One driver per engine, mirroring the dialect registry.
+ *
+ * Two of the five read-only layers are transport-level — refusing a stacked
+ * second statement, and running inside a read-only transaction — and every
+ * engine states both differently. So a connection is run by its own driver or
+ * not at all, for the same reason `dialect.ts` refuses to default an unknown
+ * engine: the parts that matter are the parts that differ.
+ */
+const RUNNERS: Readonly<Record<string, Runner>> = { [MYSQL.id]: liveRunner };
+
+/** The driver for `engine`, or undefined when none is registered (refuse). */
+export function runnerFor(engine: string | undefined): Runner | undefined {
+  return RUNNERS[engine ?? DEFAULT_ENGINE];
+}
+
+/** Ids of every engine a driver can actually connect to, for refusal messages. */
+export function drivenEngines(): string[] {
+  return Object.keys(RUNNERS);
+}
+
+/** Dispatch one query to its connection's own driver. */
+export const dispatchingRunner: Runner = (conn, password, sql, options, tunnel) => {
+  const drive = runnerFor(conn.engine);
+  if (drive === undefined) {
+    return Promise.reject(
+      new Error(
+        `no driver for engine '${conn.engine ?? DEFAULT_ENGINE}'; connectable: ${drivenEngines().join(", ")}`,
+      ),
+    );
+  }
+  return drive(conn, password, sql, options, tunnel);
 };
 
 async function runOnce(

@@ -19,7 +19,22 @@ import {
   type PageResult,
   USER_AGENT,
 } from "./content.ts";
-import { parseDdgHtml, searxngSearch } from "./search.ts";
+import {
+  ddgSearch,
+  parseDdgHtml,
+  parseDdgLiteHtml,
+  parseMojeekHtml,
+  SearchBlockedError,
+  searxngSearch,
+} from "./search.ts";
+import { runSearchChain, SearchChainError, type ChainEntry } from "./chain.ts";
+import {
+  NATIVE_SEARCH_SPECS,
+  nativeAccess,
+  nativeSearch,
+  nativeSearchRefusal,
+  type NativeSearchAccess,
+} from "./native.ts";
 import { fetchLlmsTxt, isRootUrl } from "./llms.ts";
 import { mapSite, parseSitemapLocs } from "./sitemap.ts";
 import {
@@ -28,7 +43,7 @@ import {
   SPA_EMPTY_SHELL_CHARS,
   tieredFetch,
 } from "./tiered.ts";
-import extension, { formatResults, registerWeb, webConfig } from "./index.ts";
+import extension, { DEFAULT_SEARCH_CHAIN, formatResults, registerWeb, webConfig } from "./index.ts";
 
 // ---------------------------------------------------------------------------
 // Test doubles: an injected transport + resolver. No real network, ever.
@@ -43,6 +58,8 @@ interface FakeRoute {
 interface RecordedRequest {
   url: string;
   headers: Record<string, string>;
+  method?: string;
+  body?: string;
 }
 
 function fakeIO(
@@ -52,7 +69,9 @@ function fakeIO(
   const requests: RecordedRequest[] = [];
   const io: WebIO = {
     transport: (url, init) => {
-      requests.push({ url, headers: init.headers });
+      const record: RecordedRequest = { url, headers: init.headers, method: init.method };
+      if (init.body !== undefined) record.body = init.body;
+      requests.push(record);
       const route = routes[url];
       if (route === undefined) {
         return Promise.reject(new Error(`fake transport: no route for ${url}`));
@@ -119,6 +138,23 @@ const DDG_HTML = `<div class="results">
   <a class="result__snippet" href="#">Second snippet.</a>
 </div>
 </div>`;
+
+/** The lite endpoint quotes attributes with apostrophes and lays results out as a table. */
+const DDG_LITE_HTML = `<html><body><table>
+<tr><td><a rel="nofollow" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fone.example%2Fa&amp;rut=z" class='result-link'>Lite One</a></td></tr>
+<tr><td class='result-snippet'>First lite snippet.</td></tr>
+<tr><td><a rel="nofollow" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Ftwo.example%2Fb" class='result-link'>Lite Two</a></td></tr>
+<tr><td class='result-snippet'>Second lite snippet.</td></tr>
+</table></body></html>`;
+
+/** Mojeek wraps each result title in a heading; bare anchors are navigation. */
+const MOJEEK_HTML = `<html><body>
+<a href="https://www.mojeek.com/preferences">Preferences</a>
+<ul class="results-standard">
+<li><h2><a href="https://one.example/m" title="one">Mojeek One</a></h2><p class="s">A snippet.</p></li>
+<li><h2><a href="https://two.example/m">Mojeek Two</a></h2></li>
+<li><h2><a href="/internal/path">Relative Thing</a></h2></li>
+</ul></body></html>`;
 
 // ---------------------------------------------------------------------------
 // SSRF policy
@@ -359,6 +395,315 @@ describe("sypi-web search", () => {
     expect(text).toBe("1. T — https://u.example/\n   s");
     expect(formatResults([])).toContain("no results");
   });
+
+  it("parses the lite endpoint's apostrophe-quoted result table", () => {
+    const items = parseDdgLiteHtml(DDG_LITE_HTML, 5);
+    expect(items).toEqual([
+      { title: "Lite One", url: "https://one.example/a", snippet: "First lite snippet." },
+      { title: "Lite Two", url: "https://two.example/b", snippet: "Second lite snippet." },
+    ]);
+    expect(parseDdgLiteHtml(DDG_LITE_HTML, 1)).toHaveLength(1);
+  });
+
+  it("parses Mojeek's heading-wrapped results and skips its navigation links", () => {
+    const items = parseMojeekHtml(MOJEEK_HTML, 5);
+    expect(items).toEqual([
+      { title: "Mojeek One", url: "https://one.example/m", snippet: "A snippet." },
+      { title: "Mojeek Two", url: "https://two.example/m", snippet: "" },
+    ]);
+  });
+
+  it("reports an anti-bot page as a refusal, not as an empty result", async () => {
+    const { io } = fakeIO({
+      "https://html.duckduckgo.com/html/?q=x": {
+        headers: { "content-type": "text/html" },
+        body: "<html><body><h1>Just a moment...</h1>Verify you are human</body></html>",
+      },
+    });
+    await expect(ddgSearch("x", 5, io)).rejects.toBeInstanceOf(SearchBlockedError);
+    await expect(ddgSearch("x", 5, io)).rejects.toThrow("anti-bot");
+  });
+
+  it("does not read a block marker inside real results as a block", async () => {
+    // A search FOR the marker word returns pages containing it; only a
+    // zero-result page is a candidate block.
+    const { io } = fakeIO({
+      "https://html.duckduckgo.com/html/?q=captcha": {
+        headers: { "content-type": "text/html" },
+        body: DDG_HTML,
+      },
+    });
+    await expect(ddgSearch("captcha", 5, io)).resolves.toHaveLength(2);
+  });
+
+  it("reports a genuinely empty result page as empty, not as a block", async () => {
+    const { io } = fakeIO({
+      "https://html.duckduckgo.com/html/?q=x": {
+        headers: { "content-type": "text/html" },
+        body: "<html><body>No results found for that query.</body></html>",
+      },
+    });
+    await expect(ddgSearch("x", 5, io)).resolves.toEqual([]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The search chain
+// ---------------------------------------------------------------------------
+
+const HIT = { title: "T", url: "https://u.example/", snippet: "" };
+
+function leg(backend: string, run: ChainEntry["run"]): ChainEntry {
+  return { backend, run };
+}
+
+describe("sypi-web search chain", () => {
+  it("returns the first leg that produces results", async () => {
+    const tried: string[] = [];
+    const result = await runSearchChain([
+      leg("a", () => {
+        tried.push("a");
+        return Promise.reject(new Error("blocked"));
+      }),
+      leg("b", () => {
+        tried.push("b");
+        return Promise.resolve([HIT]);
+      }),
+      leg("c", () => {
+        tried.push("c");
+        return Promise.resolve([HIT]);
+      }),
+    ]);
+    expect(result.backend).toBe("b");
+    expect(result.misses).toEqual([{ backend: "a", reason: "blocked" }]);
+    expect(tried).toEqual(["a", "b"]); // the winning leg stops the chain
+  });
+
+  it("treats an empty answer as a miss, because a soft block looks exactly like one", async () => {
+    const result = await runSearchChain([
+      leg("a", () => Promise.resolve([])),
+      leg("b", () => Promise.resolve([HIT])),
+    ]);
+    expect(result.backend).toBe("b");
+    expect(result.misses).toEqual([{ backend: "a", reason: "no results" }]);
+  });
+
+  it("fails with every reason rather than an empty result", async () => {
+    const error = await runSearchChain([
+      leg("a", () => Promise.reject(new Error("HTTP 429"))),
+      leg("b", () => Promise.resolve([])),
+    ]).catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(SearchChainError);
+    expect((error as SearchChainError).message).toContain("a: HTTP 429");
+    expect((error as SearchChainError).message).toContain("b: no results");
+  });
+
+  it("says so when the configured chain is empty", async () => {
+    await expect(runSearchChain([])).rejects.toThrow("configured chain is empty");
+  });
+
+  it("stops on abort instead of working through the remaining legs", async () => {
+    const controller = new AbortController();
+    const tried: string[] = [];
+    const error = await runSearchChain(
+      [
+        leg("a", () => {
+          tried.push("a");
+          controller.abort();
+          return Promise.reject(new Error("cancelled"));
+        }),
+        leg("b", () => {
+          tried.push("b");
+          return Promise.resolve([HIT]);
+        }),
+      ],
+      controller.signal,
+    ).catch((caught: unknown) => caught);
+    expect((error as Error).message).toBe("cancelled");
+    expect(tried).toEqual(["a"]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The provider-native leg
+// ---------------------------------------------------------------------------
+
+const ANTHROPIC_ACCESS: NativeSearchAccess = {
+  provider: "anthropic",
+  api: "anthropic-messages",
+  modelId: "claude-test",
+  baseUrl: "https://api.example",
+  apiKey: "k",
+  oauth: false,
+};
+
+describe("sypi-web provider-native search", () => {
+  it("refuses without a model, provider row, or matching API", () => {
+    expect(nativeSearchRefusal(undefined)).toContain("no active model");
+    expect(nativeSearchRefusal({ ...ANTHROPIC_ACCESS, provider: "deepseek" })).toContain(
+      "no native search",
+    );
+    expect(nativeSearchRefusal({ ...ANTHROPIC_ACCESS, api: "openai-completions" })).toContain(
+      "no native search",
+    );
+    expect(nativeSearchRefusal({ ...ANTHROPIC_ACCESS, api: "" })).toContain("no API shape");
+  });
+
+  it("never reuses a subscription credential for a side request", () => {
+    expect(nativeSearchRefusal({ ...ANTHROPIC_ACCESS, oauth: true })).toContain("subscription");
+    expect(nativeSearchRefusal({ ...ANTHROPIC_ACCESS, apiKey: undefined })).toContain(
+      "no anthropic API credential",
+    );
+  });
+
+  it("asks each provider on its own wire shape and reads its result list", async () => {
+    const { io, requests } = fakeIO({
+      "https://api.example/v1/messages": {
+        body: JSON.stringify({
+          content: [
+            { type: "text", text: "summary" },
+            {
+              type: "web_search_tool_result",
+              content: [
+                { type: "web_search_result", title: "A", url: "https://a.example/" },
+                { type: "web_search_result", url: "https://b.example/" },
+                { type: "other" },
+              ],
+            },
+          ],
+        }),
+      },
+      "https://oai.example/responses": {
+        body: JSON.stringify({
+          output: [
+            { type: "web_search_call" },
+            {
+              type: "message",
+              content: [
+                {
+                  annotations: [
+                    { type: "url_citation", title: "C", url: "https://c.example/" },
+                    { type: "file_citation", url: "https://skip.example/" },
+                  ],
+                },
+              ],
+            },
+          ],
+        }),
+      },
+      "https://g.example/v1beta/models/gemini-test:generateContent": {
+        body: JSON.stringify({
+          candidates: [
+            {
+              groundingMetadata: {
+                groundingChunks: [
+                  { web: { uri: "https://d.example/", title: "D" } },
+                  { retrievedContext: {} },
+                ],
+              },
+            },
+          ],
+        }),
+      },
+    });
+
+    expect(await nativeSearch("q", 5, ANTHROPIC_ACCESS, io)).toEqual([
+      { title: "A", url: "https://a.example/", snippet: "" },
+      { title: "https://b.example/", url: "https://b.example/", snippet: "" },
+    ]);
+    expect(requests[0]?.method).toBe("POST");
+    expect(requests[0]?.headers["x-api-key"]).toBe("k");
+    expect(requests[0]?.body).toContain("web_search_20250305");
+
+    expect(
+      await nativeSearch(
+        "q",
+        5,
+        {
+          provider: "openai",
+          api: "openai-responses",
+          modelId: "gpt-test",
+          baseUrl: "https://oai.example/",
+          apiKey: "k2",
+          oauth: false,
+        },
+        io,
+      ),
+    ).toEqual([{ title: "C", url: "https://c.example/", snippet: "" }]);
+    expect(requests[1]?.headers["authorization"]).toBe("Bearer k2");
+
+    expect(
+      await nativeSearch(
+        "q",
+        5,
+        {
+          provider: "google",
+          api: "google-generative-ai",
+          modelId: "gemini-test",
+          baseUrl: "https://g.example",
+          apiKey: "k3",
+          oauth: false,
+        },
+        io,
+      ),
+    ).toEqual([{ title: "D", url: "https://d.example/", snippet: "" }]);
+    expect(requests[2]?.headers["x-goog-api-key"]).toBe("k3");
+  });
+
+  it("fails the leg on an HTTP error rather than returning nothing", async () => {
+    const { io } = fakeIO({ "https://api.example/v1/messages": { status: 401, body: "nope" } });
+    await expect(nativeSearch("q", 5, ANTHROPIC_ACCESS, io)).rejects.toThrow("HTTP 401");
+  });
+
+  it("carries no key slot of its own — every spec is fed the model credential", () => {
+    for (const spec of NATIVE_SEARCH_SPECS) {
+      expect(JSON.stringify(spec.headers("SENTINEL"))).toContain("SENTINEL");
+    }
+  });
+
+  it("does not touch the credential store for a provider with no native search", async () => {
+    let asked = 0;
+    const registry = {
+      isUsingOAuth: (): boolean => {
+        asked += 1;
+        return false;
+      },
+      getApiKeyAndHeaders: (): Promise<{ ok: true }> => {
+        asked += 1;
+        return Promise.resolve({ ok: true });
+      },
+    };
+    const access = await nativeAccess({
+      model: { provider: "deepseek", api: "openai-completions", id: "m", baseUrl: "https://x" },
+      modelRegistry: registry,
+    } as unknown as Parameters<typeof nativeAccess>[0]);
+    expect(asked).toBe(0);
+    expect(access?.apiKey).toBeUndefined();
+    expect(nativeSearchRefusal(access)).toContain("no native search");
+  });
+
+  it("reports a subscription credential as such instead of resolving a key", async () => {
+    const access = await nativeAccess({
+      model: {
+        provider: "anthropic",
+        api: "anthropic-messages",
+        id: "m",
+        baseUrl: "https://api.example",
+      },
+      modelRegistry: {
+        isUsingOAuth: (): boolean => true,
+        getApiKeyAndHeaders: (): never => {
+          throw new Error("must not be called");
+        },
+      },
+    } as unknown as Parameters<typeof nativeAccess>[0]);
+    expect(access?.oauth).toBe(true);
+    expect(nativeSearchRefusal(access)).toContain("subscription");
+  });
+
+  it("has no access at all when the host exposes no model", async () => {
+    expect(await nativeAccess({})).toBeUndefined();
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -366,13 +711,16 @@ describe("sypi-web search", () => {
 // ---------------------------------------------------------------------------
 
 describe("sypi-web config", () => {
-  it("defaults to plain fetch + ddg search with no profile", () => {
+  it("defaults to plain fetch + the keyless search chain with no profile", () => {
     const h = createHarness();
     expect(webConfig(h.cwd)).toEqual({
       fetchBackend: "plain",
-      searchBackend: "ddg",
+      searchChain: DEFAULT_SEARCH_CHAIN,
       cookieReuse: false,
     });
+    // Nothing self-hosted is assumed, and nothing in the default chain has a key slot.
+    expect(DEFAULT_SEARCH_CHAIN).not.toContain("searxng");
+    expect(DEFAULT_SEARCH_CHAIN).not.toContain("crawl4ai");
   });
 
   it("reads backend selection (never keys) from the active profile", () => {
@@ -383,10 +731,31 @@ describe("sypi-web config", () => {
     };
     writeProfile(profile as Profile);
     const config = webConfig(h.cwd);
-    expect(config.searchBackend).toBe("searxng");
     expect(config.searxngUrl).toBe("http://127.0.0.1:8888");
     expect(config.cookieReuse).toBe(true);
     expect(config.fetchBackend).toBe("plain");
+  });
+
+  it("pins the chain to one backend when the profile names one", () => {
+    const h = createHarness();
+    writeProfile({ name: "personal", web: { searchBackend: "searxng" } } as Profile);
+    // A chosen engine is not silently topped up with public endpoints the user declined.
+    expect(webConfig(h.cwd).searchChain).toEqual(["searxng"]);
+  });
+
+  it("takes an explicit chain in order and drops unknown names", () => {
+    const h = createHarness();
+    writeProfile({
+      name: "personal",
+      web: { searchChain: ["mojeek", "nonsense", "ddg"] },
+    } as unknown as Profile);
+    expect(webConfig(h.cwd).searchChain).toEqual(["mojeek", "ddg"]);
+  });
+
+  it("falls back to the default chain when every configured name is unknown", () => {
+    const h = createHarness();
+    writeProfile({ name: "personal", web: { searchChain: ["nope"] } } as unknown as Profile);
+    expect(webConfig(h.cwd).searchChain).toEqual(DEFAULT_SEARCH_CHAIN);
   });
 });
 
@@ -463,6 +832,65 @@ describe("sypi-web tool", () => {
     const result = await h.callTool("web", { op: "search", query: "x" });
     expect(result.isError).toBe(true);
     expect(result.content[0]?.text).toContain("searxngUrl");
+  });
+
+  it("falls through to the next keyless backend when the first is blocked", async () => {
+    const h = createHarness();
+    const { io, requests } = fakeIO({
+      "https://html.duckduckgo.com/html/?q=x": {
+        headers: { "content-type": "text/html" },
+        body: "<html>Just a moment...</html>",
+      },
+      "https://lite.duckduckgo.com/lite/?q=x": {
+        headers: { "content-type": "text/html" },
+        body: DDG_LITE_HTML,
+      },
+    });
+    registerWeb(h.pi, io);
+    const result = await h.callTool("web", { op: "search", query: "x" });
+    expect(result.isError).toBeFalsy();
+    expect(result.details).toMatchObject({ backend: "ddg-lite", count: 2 });
+    // The native leg is refused offline, so no request went to a provider.
+    expect(requests.map((r) => r.url)).toEqual([
+      "https://html.duckduckgo.com/html/?q=x",
+      "https://lite.duckduckgo.com/lite/?q=x",
+    ]);
+  });
+
+  it("names every failed backend rather than reporting no results", async () => {
+    const h = createHarness();
+    const blocked = { headers: { "content-type": "text/html" }, body: "<html>captcha</html>" };
+    const { io } = fakeIO({
+      "https://html.duckduckgo.com/html/?q=x": blocked,
+      "https://lite.duckduckgo.com/lite/?q=x": blocked,
+      "https://www.mojeek.com/search?q=x": { status: 429, body: "" },
+    });
+    registerWeb(h.pi, io);
+    const result = await h.callTool("web", { op: "search", query: "x" });
+    expect(result.isError).toBe(true);
+    const text = result.content[0]?.text ?? "";
+    expect(text).toContain("native:");
+    expect(text).toContain("ddg:");
+    expect(text).toContain("ddg-lite:");
+    expect(text).toContain("mojeek:");
+    expect(text).not.toBe("no results");
+  });
+
+  it("runs op:research through the same chain", async () => {
+    const h = createHarness();
+    const { io } = fakeIO({
+      "https://html.duckduckgo.com/html/?q=x": { status: 500, body: "" },
+      "https://lite.duckduckgo.com/lite/?q=x": {
+        headers: { "content-type": "text/html" },
+        body: DDG_LITE_HTML,
+      },
+      "https://one.example/a": { headers: { "content-type": "text/html" }, body: ARTICLE_HTML },
+      "https://two.example/b": { headers: { "content-type": "text/html" }, body: ARTICLE_HTML },
+    });
+    registerWeb(h.pi, io);
+    const result = await h.callTool("web", { op: "research", query: "x", topK: 2 });
+    expect(result.isError).toBeFalsy();
+    expect(result.details).toMatchObject({ backend: "ddg-lite", count: 2 });
   });
 });
 

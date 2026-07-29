@@ -1,11 +1,20 @@
 /**
- * sypi-web/search: key-free web search. Default backend scrapes the
- * DuckDuckGo HTML endpoint (no API key, no signup); an optional local SearXNG
- * instance is a config-selected alternative. No keyed providers exist here.
+ * sypi-web/search: key-free web search. Every backend here is reachable with
+ * no signup and no API key; the scraped endpoints are the ones that have to
+ * stand alone, because most model providers offer no native search at all.
+ *
+ * Two independent indexes are scraped rather than one: the DuckDuckGo HTML and
+ * lite endpoints share an index but not a rate-limit surface, and Mojeek runs
+ * its own crawler, so a block on one is not a block on all three.
+ *
+ * The parsers are structural (anchor class, heading shape). A markup change
+ * therefore degrades to "this leg found nothing" — a chain miss the caller
+ * reports — and never to a wrong result.
  */
 import { baseHeaders } from "./content.ts";
 import { decodeEntities } from "./markdown.ts";
 import { guardedFetch, type WebIO } from "./ssrf.ts";
+import { CHALLENGE_MARKERS } from "./tiered.ts";
 
 export interface SearchItem {
   title: string;
@@ -14,6 +23,43 @@ export interface SearchItem {
 }
 
 export const DDG_ENDPOINT = "https://html.duckduckgo.com/html/";
+export const DDG_LITE_ENDPOINT = "https://lite.duckduckgo.com/lite/";
+export const MOJEEK_ENDPOINT = "https://www.mojeek.com/search";
+
+/**
+ * Markers that mean the endpoint served a block/challenge page instead of a
+ * result list. Only consulted when the parse found ZERO results: a search for
+ * the word "captcha" legitimately returns pages containing it, so a marker
+ * alongside real results is never treated as a block.
+ */
+export const SEARCH_BLOCK_MARKERS: readonly string[] = [
+  ...CHALLENGE_MARKERS,
+  "bots use duckduckgo too",
+  "unusual traffic",
+  "rate limit",
+  "too many requests",
+];
+
+/** The block marker a zero-result page carries, or undefined when it carries none. */
+export function searchBlockReason(html: string): string | undefined {
+  const lowered = html.toLowerCase();
+  return SEARCH_BLOCK_MARKERS.find((marker) => lowered.includes(marker));
+}
+
+/** A scrape leg that was refused rather than genuinely empty. */
+export class SearchBlockedError extends Error {
+  constructor(engine: string, marker: string) {
+    super(`${engine} served an anti-bot page instead of results (matched "${marker}")`);
+  }
+}
+
+/** Zero results plus a block marker is a refusal; zero results alone is empty. */
+function assertNotBlocked(items: SearchItem[], html: string, engine: string): SearchItem[] {
+  if (items.length > 0) return items;
+  const marker = searchBlockReason(html);
+  if (marker !== undefined) throw new SearchBlockedError(engine, marker);
+  return items;
+}
 
 function stripTags(html: string): string {
   return html.replace(/<[^>]*>/g, "");
@@ -41,9 +87,25 @@ function resolveDdgHref(href: string): string | undefined {
   return absolute;
 }
 
-export function parseDdgHtml(html: string, limit: number): SearchItem[] {
-  const anchorPattern = /<a\s[^>]*class="[^"]*result__a[^"]*"[^>]*>([\s\S]*?)<\/a>/g;
-  const snippetPattern = /class="[^"]*result__snippet[^"]*"[^>]*>([\s\S]*?)<\/(?:a|div|span|td)>/g;
+/**
+ * Both DuckDuckGo endpoints rank results as class-marked anchors with a
+ * class-marked snippet per rank; only the class names differ. The lite
+ * endpoint quotes attributes with apostrophes, so quoting is not assumed.
+ */
+function parseClassMarkedSerp(
+  html: string,
+  limit: number,
+  resultClass: string,
+  snippetClass: string,
+): SearchItem[] {
+  const anchorPattern = new RegExp(
+    `<a\\s[^>]*class=["'][^"']*${resultClass}[^"']*["'][^>]*>([\\s\\S]*?)</a>`,
+    "g",
+  );
+  const snippetPattern = new RegExp(
+    `class=["'][^"']*${snippetClass}[^"']*["'][^>]*>([\\s\\S]*?)</(?:a|div|span|td)>`,
+    "g",
+  );
   const snippets: string[] = [];
   for (const match of html.matchAll(snippetPattern)) {
     snippets.push(cleanText(match[1] ?? ""));
@@ -51,7 +113,7 @@ export function parseDdgHtml(html: string, limit: number): SearchItem[] {
   const items: SearchItem[] = [];
   let rank = 0;
   for (const match of html.matchAll(anchorPattern)) {
-    const href = /href="([^"]+)"/.exec(match[0])?.[1];
+    const href = /href=["']([^"']+)["']/.exec(match[0])?.[1];
     const snippet = snippets[rank] ?? "";
     rank += 1;
     if (href === undefined) continue;
@@ -65,6 +127,57 @@ export function parseDdgHtml(html: string, limit: number): SearchItem[] {
   return items;
 }
 
+export function parseDdgHtml(html: string, limit: number): SearchItem[] {
+  return parseClassMarkedSerp(html, limit, "result__a", "result__snippet");
+}
+
+export function parseDdgLiteHtml(html: string, limit: number): SearchItem[] {
+  return parseClassMarkedSerp(html, limit, "result-link", "result-snippet");
+}
+
+/**
+ * Mojeek ranks each result as a heading-wrapped anchor followed by a snippet
+ * paragraph. Anchors outside a heading are navigation, so the heading is the
+ * discriminator rather than a class name.
+ */
+export function parseMojeekHtml(html: string, limit: number): SearchItem[] {
+  const resultPattern = /<h2[^>]*>\s*<a\s[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/g;
+  const snippetPattern = /<p[^>]*class=["'][^"']*\bs\b[^"']*["'][^>]*>([\s\S]*?)<\/p>/g;
+  const snippets: string[] = [];
+  for (const match of html.matchAll(snippetPattern)) {
+    snippets.push(cleanText(match[1] ?? ""));
+  }
+  const items: SearchItem[] = [];
+  let rank = 0;
+  for (const match of html.matchAll(resultPattern)) {
+    const snippet = snippets[rank] ?? "";
+    rank += 1;
+    const href = decodeEntities(match[1] ?? "");
+    if (!href.startsWith("http://") && !href.startsWith("https://")) continue;
+    const title = cleanText(match[2] ?? "");
+    if (title === "") continue;
+    items.push({ title, url: href, snippet });
+    if (items.length >= limit) break;
+  }
+  return items;
+}
+
+/** GET one keyless SERP through the SSRF guards and hand back its body. */
+async function fetchSerp(
+  target: string,
+  engine: string,
+  io: WebIO,
+  signal?: AbortSignal,
+): Promise<string> {
+  const { response } = await guardedFetch(target, io, baseHeaders(), signal);
+  if (response.status >= 400) {
+    throw new Error(
+      `${engine} returned HTTP ${response.status} — likely rate-limited; retry later`,
+    );
+  }
+  return await response.text();
+}
+
 /** Key-free default search: DuckDuckGo HTML endpoint, SSRF-guarded like any fetch. */
 export async function ddgSearch(
   query: string,
@@ -73,13 +186,32 @@ export async function ddgSearch(
   signal?: AbortSignal,
 ): Promise<SearchItem[]> {
   const target = `${DDG_ENDPOINT}?q=${encodeURIComponent(query)}`;
-  const { response } = await guardedFetch(target, io, baseHeaders(), signal);
-  if (response.status >= 400) {
-    throw new Error(
-      `DuckDuckGo returned HTTP ${response.status} — likely rate-limited; retry later`,
-    );
-  }
-  return parseDdgHtml(await response.text(), limit);
+  const html = await fetchSerp(target, "DuckDuckGo", io, signal);
+  return assertNotBlocked(parseDdgHtml(html, limit), html, "DuckDuckGo");
+}
+
+/** Same index as `ddgSearch`, different endpoint — and a different block surface. */
+export async function ddgLiteSearch(
+  query: string,
+  limit: number,
+  io: WebIO,
+  signal?: AbortSignal,
+): Promise<SearchItem[]> {
+  const target = `${DDG_LITE_ENDPOINT}?q=${encodeURIComponent(query)}`;
+  const html = await fetchSerp(target, "DuckDuckGo lite", io, signal);
+  return assertNotBlocked(parseDdgLiteHtml(html, limit), html, "DuckDuckGo lite");
+}
+
+/** An independent crawler, so it survives a DuckDuckGo-wide block. */
+export async function mojeekSearch(
+  query: string,
+  limit: number,
+  io: WebIO,
+  signal?: AbortSignal,
+): Promise<SearchItem[]> {
+  const target = `${MOJEEK_ENDPOINT}?q=${encodeURIComponent(query)}`;
+  const html = await fetchSerp(target, "Mojeek", io, signal);
+  return assertNotBlocked(parseMojeekHtml(html, limit), html, "Mojeek");
 }
 
 function asSearchItem(value: unknown): SearchItem | undefined {
