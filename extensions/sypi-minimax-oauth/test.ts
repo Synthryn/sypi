@@ -2,6 +2,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { resetExtConfigWarnings } from "../../core/profile.ts";
+import { providerAuthSpec } from "../../core/provider-auth.ts";
 import { createHarness } from "../../test/harness.ts";
 import extension, {
   buildMinimaxModels,
@@ -9,6 +10,7 @@ import extension, {
   deviceAuthUrl,
   MINIMAX_CLIENT_ID,
   MINIMAX_OAUTH_SCOPE,
+  minimaxAuthSpec,
   normalizeExpires,
   resolveApiBaseUrl,
   resolveMinimaxHost,
@@ -47,7 +49,6 @@ const NOW = 1_800_000_000_000;
 function deps(fetchImpl: typeof fetch): Parameters<typeof buildMinimaxOAuth>[0] {
   return {
     region: "global",
-    clientId: MINIMAX_CLIENT_ID,
     fetchImpl,
     sleep: async () => {},
     now: () => NOW,
@@ -82,6 +83,19 @@ describe("sypi-minimax-oauth", () => {
     expect(tokenUrl("cn")).toBe("https://account.minimaxi.com/oauth2/token");
     expect(MINIMAX_CLIENT_ID).not.toContain("sypi");
     expect(MINIMAX_OAUTH_SCOPE).toBe("group_id profile model.completion");
+  });
+
+  it("describes the login as data rather than a flow of its own", () => {
+    const spec = minimaxAuthSpec("global");
+    expect(spec.provider).toBe("minimax");
+    expect(spec.clientId).toBe(MINIMAX_CLIENT_ID);
+    expect(spec.tokenUrl).toBe(tokenUrl("global"));
+    // Neither RFC-8628 nor plain RFC-6749: the exchange is the spec's own.
+    expect(spec.grant.kind).toBe("custom");
+    // The non-RFC token envelope and the prefixed wire key each need a hook.
+    expect(spec.refresh).toBeDefined();
+    expect(spec.apiKey).toBeDefined();
+    expect(minimaxAuthSpec("cn").tokenUrl).toBe(tokenUrl("cn"));
   });
 
   it("derives region and OpenAI-compatible base URL from the resolved host", () => {
@@ -245,8 +259,11 @@ describe("sypi-minimax-oauth", () => {
     }
   });
 
-  it("loads as an extension without throwing", async () => {
+  it("loads as an extension and records its spec in the central inventory", async () => {
     const h = createHarness();
     await expect(h.load(extension)).resolves.toBeUndefined();
+    const spec = providerAuthSpec("minimax");
+    expect(spec?.clientId).toBe(MINIMAX_CLIENT_ID);
+    expect(spec?.grant.kind).toBe("custom");
   });
 });

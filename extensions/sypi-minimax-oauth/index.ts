@@ -7,7 +7,7 @@
  * re-registers `minimax` on the OpenAI-compatible endpoint (`/v1`, api
  * `openai-completions`) and attaches the Coding Plan OAuth flow so `/login`
  * puts MiniMax on the subscription. The flow is a PKCE + user_code grant, not
- * plain RFC-8628, so it is implemented here rather than on core/oauth-device.
+ * plain RFC-8628, so it is declared to core/provider-auth as a `custom` grant.
  * Identity is the official Coding Plan client id, never `sypi`;
  * endpoints are host-pinned to MiniMax's own domains. The API host comes from
  * `profile.providers.minimax.host` (region-selecting; empty = region default),
@@ -15,11 +15,22 @@
  * as the secret fallback (with an accidental `oauth:` prefix stripped) and, like
  * the OAuth tokens, is never read from the profile.
  */
-import { createHash, randomBytes, randomUUID } from "node:crypto";
-import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
+import { createHash, randomUUID } from "node:crypto";
+import type { ExtensionAPI, ProviderConfig } from "@synthryn/sypi-coding-agent";
 import { activeProfile, readExtConfig, readProfile } from "../../core/profile.ts";
 import type { OAuthTokens } from "../../core/oauth-device.ts";
 import { OAuthError } from "../../core/oauth-device.ts";
+import {
+  buildProviderOAuth,
+  installProviderAuth,
+  toProviderCredentials,
+  type GrantContext,
+  type ProviderAuthSpec,
+  type ProviderAuthTransport,
+  type ProviderCredentials,
+  type ProviderOAuth,
+  type RefreshContext,
+} from "../../core/provider-auth.ts";
 
 export type MinimaxRegion = "global" | "cn";
 
@@ -96,24 +107,8 @@ export function stripOauthPrefix(key: string): string {
   return key.startsWith("oauth:") ? key.slice("oauth:".length) : key;
 }
 
-export interface OAuthCredentialsLike {
-  access: string;
-  refresh?: string;
-  expires?: number;
-}
-
-interface LoginCallbacks {
-  onAuth: (info: { url: string }) => void;
-  onPrompt?: (info: { message: string }) => Promise<string> | void;
-}
-
-export interface MinimaxOAuthDeps {
+export interface MinimaxOAuthDeps extends ProviderAuthTransport {
   region: MinimaxRegion;
-  clientId: string;
-  fetchImpl?: typeof fetch;
-  sleep?: (ms: number) => Promise<void>;
-  now?: () => number;
-  random?: (size: number) => Buffer;
 }
 
 function str(record: Record<string, unknown>, key: string): string | undefined {
@@ -204,124 +199,127 @@ function parseTokenResponse(
   return { kind: "success", tokens };
 }
 
-function toCredentials(tokens: OAuthTokens): OAuthCredentialsLike {
-  const creds: OAuthCredentialsLike = { access: tokens.access };
-  if (tokens.refresh !== undefined) creds.refresh = tokens.refresh;
-  if (tokens.expires !== undefined) creds.expires = tokens.expires;
-  return creds;
+/**
+ * PKCE (S256) against `oauth2/device/code`, then polling `oauth2/token` with a
+ * `user_code` grant — neither RFC-8628 nor plain RFC-6749, so it is supplied as
+ * the exchange of a `custom` grant and inherits everything else from the spec.
+ */
+function minimaxLogin(region: MinimaxRegion): (ctx: GrantContext) => Promise<ProviderCredentials> {
+  return async (ctx) => {
+    const verifier = ctx.random(32).toString("base64url");
+    const challenge = createHash("sha256").update(verifier).digest("base64url");
+    const state = ctx.random(16).toString("base64url");
+
+    const start = await postForm(
+      ctx.fetchImpl,
+      deviceAuthUrl(region),
+      {
+        response_type: "code",
+        client_id: ctx.spec.clientId,
+        scope: MINIMAX_OAUTH_SCOPE,
+        code_challenge: challenge,
+        code_challenge_method: "S256",
+        state,
+      },
+      { "x-request-id": randomUUID() },
+    );
+    if (start.status !== 200) {
+      throw new OAuthError(
+        str(start.body, "error") ?? "device_auth_failed",
+        `MiniMax authorization request failed (HTTP ${start.status})`,
+      );
+    }
+    const userCode = str(start.body, "user_code");
+    const verificationUri = str(start.body, "verification_uri");
+    if (userCode === undefined || verificationUri === undefined) {
+      throw new OAuthError(
+        "invalid_response",
+        "MiniMax authorization response missing user_code or verification_uri",
+      );
+    }
+    if (str(start.body, "state") !== state) {
+      throw new OAuthError("state_mismatch", "MiniMax OAuth state mismatch — aborting login");
+    }
+
+    ctx.callbacks.onAuth({ url: verificationUri });
+    void ctx.callbacks.onPrompt?.({
+      message: `MiniMax: open ${verificationUri} and approve; if prompted, enter code ${userCode}`,
+    });
+
+    // The authorization endpoint returns an absolute epoch-ms deadline in
+    // `expired_in`; guard against a stale/relative value.
+    const rawDeadline = num(start.body, "expired_in");
+    const deadline =
+      rawDeadline !== undefined && rawDeadline > ctx.now()
+        ? rawDeadline
+        : ctx.now() + FALLBACK_LOGIN_WINDOW_MS;
+    const rawInterval = num(start.body, "interval");
+    const intervalMs =
+      rawInterval !== undefined && rawInterval > 0 ? rawInterval : DEFAULT_POLL_INTERVAL_MS;
+
+    while (ctx.now() < deadline) {
+      const poll = await postForm(ctx.fetchImpl, tokenUrl(region), {
+        grant_type: MINIMAX_USER_CODE_GRANT,
+        client_id: ctx.spec.clientId,
+        user_code: userCode,
+        code_verifier: verifier,
+      });
+      const result = parseTokenResponse(poll, ctx.now());
+      if (result.kind === "success") return toProviderCredentials(result.tokens);
+      if (result.kind === "error") throw new OAuthError(result.code, result.message);
+      if (ctx.now() >= deadline) break;
+      await ctx.sleep(intervalMs);
+    }
+    throw new OAuthError("expired_token", "MiniMax login window expired before authorization");
+  };
 }
 
-export function buildMinimaxOAuth(deps: MinimaxOAuthDeps): {
-  name: string;
-  login: (callbacks: LoginCallbacks) => Promise<OAuthCredentialsLike>;
-  refreshToken: (credentials: OAuthCredentialsLike) => Promise<OAuthCredentialsLike>;
-  getApiKey: (credentials: OAuthCredentialsLike) => string;
-} {
-  const fetchImpl = deps.fetchImpl ?? fetch;
-  const sleep =
-    deps.sleep ??
-    ((ms: number): Promise<void> =>
-      new Promise((resolveSleep) => {
-        setTimeout(resolveSleep, ms);
-      }));
-  const now = deps.now ?? Date.now;
-  const random = deps.random ?? randomBytes;
+/**
+ * Standard refresh_token grant against the same token endpoint, but read
+ * through MiniMax's non-standard `status`/`expired_in` envelope rather than the
+ * RFC-6749 one the compiler assumes. Unverified against the live service, so on
+ * failure Pi falls back to asking for a fresh /login.
+ */
+async function minimaxRefresh(input: RefreshContext): Promise<ProviderCredentials> {
+  const { credentials } = input;
+  if (credentials.refresh === undefined) return credentials;
+  const response = await postForm(input.fetchImpl, input.spec.tokenUrl, {
+    grant_type: "refresh_token",
+    refresh_token: credentials.refresh,
+    client_id: input.spec.clientId,
+  });
+  const result = parseTokenResponse(response, input.now());
+  if (result.kind !== "success") {
+    const message =
+      result.kind === "error" ? result.message : "MiniMax token refresh returned no tokens";
+    throw new OAuthError("refresh_failed", message);
+  }
+  const tokens =
+    result.tokens.refresh === undefined
+      ? { ...result.tokens, refresh: credentials.refresh }
+      : result.tokens;
+  return toProviderCredentials(tokens);
+}
 
+/**
+ * MiniMax's subscription login, described rather than implemented. A factory
+ * because both endpoints are region-dependent.
+ */
+export function minimaxAuthSpec(region: MinimaxRegion): ProviderAuthSpec {
   return {
+    provider: "minimax",
     name: "MiniMax (Coding Plan)",
-    async login(callbacks) {
-      const verifier = random(32).toString("base64url");
-      const challenge = createHash("sha256").update(verifier).digest("base64url");
-      const state = random(16).toString("base64url");
-
-      const start = await postForm(
-        fetchImpl,
-        deviceAuthUrl(deps.region),
-        {
-          response_type: "code",
-          client_id: deps.clientId,
-          scope: MINIMAX_OAUTH_SCOPE,
-          code_challenge: challenge,
-          code_challenge_method: "S256",
-          state,
-        },
-        { "x-request-id": randomUUID() },
-      );
-      if (start.status !== 200) {
-        throw new OAuthError(
-          str(start.body, "error") ?? "device_auth_failed",
-          `MiniMax authorization request failed (HTTP ${start.status})`,
-        );
-      }
-      const userCode = str(start.body, "user_code");
-      const verificationUri = str(start.body, "verification_uri");
-      if (userCode === undefined || verificationUri === undefined) {
-        throw new OAuthError(
-          "invalid_response",
-          "MiniMax authorization response missing user_code or verification_uri",
-        );
-      }
-      if (str(start.body, "state") !== state) {
-        throw new OAuthError("state_mismatch", "MiniMax OAuth state mismatch — aborting login");
-      }
-
-      callbacks.onAuth({ url: verificationUri });
-      void callbacks.onPrompt?.({
-        message: `MiniMax: open ${verificationUri} and approve; if prompted, enter code ${userCode}`,
-      });
-
-      // The authorization endpoint returns an absolute epoch-ms deadline in
-      // `expired_in`; guard against a stale/relative value.
-      const rawDeadline = num(start.body, "expired_in");
-      const deadline =
-        rawDeadline !== undefined && rawDeadline > now()
-          ? rawDeadline
-          : now() + FALLBACK_LOGIN_WINDOW_MS;
-      const rawInterval = num(start.body, "interval");
-      const intervalMs =
-        rawInterval !== undefined && rawInterval > 0 ? rawInterval : DEFAULT_POLL_INTERVAL_MS;
-
-      while (now() < deadline) {
-        const poll = await postForm(fetchImpl, tokenUrl(deps.region), {
-          grant_type: MINIMAX_USER_CODE_GRANT,
-          client_id: deps.clientId,
-          user_code: userCode,
-          code_verifier: verifier,
-        });
-        const result = parseTokenResponse(poll, now());
-        if (result.kind === "success") return toCredentials(result.tokens);
-        if (result.kind === "error") throw new OAuthError(result.code, result.message);
-        if (now() >= deadline) break;
-        await sleep(intervalMs);
-      }
-      throw new OAuthError("expired_token", "MiniMax login window expired before authorization");
-    },
-    async refreshToken(credentials) {
-      if (credentials.refresh === undefined) return credentials;
-      // Standard refresh_token grant against the same token endpoint, parsed
-      // with MiniMax's non-standard `status` envelope. Unverified against the
-      // live service, so on failure Pi falls back to asking for a fresh /login.
-      const response = await postForm(fetchImpl, tokenUrl(deps.region), {
-        grant_type: "refresh_token",
-        refresh_token: credentials.refresh,
-        client_id: deps.clientId,
-      });
-      const result = parseTokenResponse(response, now());
-      if (result.kind !== "success") {
-        const message =
-          result.kind === "error" ? result.message : "MiniMax token refresh returned no tokens";
-        throw new OAuthError("refresh_failed", message);
-      }
-      const tokens =
-        result.tokens.refresh === undefined
-          ? { ...result.tokens, refresh: credentials.refresh }
-          : result.tokens;
-      return toCredentials(tokens);
-    },
-    getApiKey(credentials) {
-      return stripOauthPrefix(credentials.access);
-    },
+    clientId: MINIMAX_CLIENT_ID,
+    tokenUrl: tokenUrl(region),
+    grant: { kind: "custom", login: minimaxLogin(region) },
+    refresh: minimaxRefresh,
+    apiKey: (credentials) => stripOauthPrefix(credentials.access),
   };
+}
+
+/** Build the provider OAuth config (login/refresh/getApiKey). Deps injectable. */
+export function buildMinimaxOAuth(deps: MinimaxOAuthDeps): ProviderOAuth {
+  return buildProviderOAuth(minimaxAuthSpec(deps.region), deps);
 }
 
 interface MinimaxModel {
@@ -385,22 +383,19 @@ export default function (pi: ExtensionAPI): void {
   });
   const region = resolveRegion(host);
   const baseUrl = resolveApiBaseUrl(host);
-  const oauth = buildMinimaxOAuth({ region, clientId: MINIMAX_CLIENT_ID });
   const envKey = process.env["MINIMAX_API_KEY"];
   // Re-register Pi's `minimax` provider: `models` replaces the native
-  // Anthropic-endpoint catalog with the OpenAI-compatible one, and `oauth`
-  // attaches /login. Double-cast: our OAuth credential shape is structurally
-  // compatible with the provider's generic OAuthConfig but not nominally
-  // assignable through it.
-  const config = {
-    name: "MiniMax",
-    baseUrl,
-    api: "openai-completions",
-    models: buildMinimaxModels(baseUrl),
-    ...(envKey !== undefined && envKey !== "" ? { apiKey: stripOauthPrefix(envKey) } : {}),
-    oauth,
-  } as unknown as Parameters<ExtensionAPI["registerProvider"]>[1];
-  pi.registerProvider("minimax", config);
+  // Anthropic-endpoint catalog with the OpenAI-compatible one, and the declared
+  // login attaches /login.
+  installProviderAuth(pi, minimaxAuthSpec(region), {
+    config: {
+      name: "MiniMax",
+      baseUrl,
+      api: "openai-completions",
+      models: buildMinimaxModels(baseUrl),
+      ...(envKey !== undefined && envKey !== "" ? { apiKey: stripOauthPrefix(envKey) } : {}),
+    } as Omit<ProviderConfig, "oauth">,
+  });
   if (warnings.length > 0) {
     pi.on("session_start", (_event, ctx) => {
       for (const message of warnings) ctx.ui.notify(message, "warning");
