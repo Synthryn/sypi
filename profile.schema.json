@@ -772,6 +772,10 @@
     "promptGuidelines": {
       "type": "boolean",
       "description": "append the standing prompt guidelines (default on)"
+    },
+    "promptDocs": {
+      "type": "boolean",
+      "description": "point the model at the bundled documentation (default off)"
     }
   },
   "$schema": "http://json-schema.org/draft-07/schema#",
