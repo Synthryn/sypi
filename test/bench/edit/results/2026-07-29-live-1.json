@@ -1,0 +1,40 @@
+{
+  "run": "2026-07-29-live-1",
+  "model": "openrouter/deepseek/deepseek-v4-flash",
+  "method": "per-case driver, 300s kill per case; 9/14 cases completed the full 3-candidate matrix, 5 killed mid-run (unified candidate looping)",
+  "completedCases": 9,
+  "timedOutCases": [
+    "delete-legacy-branch",
+    "markdown-fence-tree",
+    "new-file-module",
+    "single-line-timeout",
+    "structural-logger"
+  ],
+  "aggregate": {
+    "recorded": {
+      "success": 9,
+      "of": 9,
+      "exact": 9,
+      "avgCalls": 1.0,
+      "wrongKind": 0,
+      "failedCalls": 0
+    },
+    "unified-model": {
+      "success": 0,
+      "of": 9,
+      "exact": 0,
+      "avgCalls": 17.4,
+      "wrongKind": 0,
+      "failedCalls": 60
+    },
+    "builtin-model": {
+      "success": 5,
+      "of": 9,
+      "exact": 5,
+      "avgCalls": 6.3,
+      "wrongKind": 0,
+      "failedCalls": 9
+    }
+  },
+  "reading": "On the declared cheap test model the unified fat-union edit tool produced zero successes and sixty failed calls across nine cases while the split builtin tools succeeded on five with a ninth of the failures; the union's cost on this model is not wrong-kind selection but call formation itself."
+}
