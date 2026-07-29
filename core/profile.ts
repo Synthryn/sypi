@@ -556,6 +556,19 @@ const PROFILE_FIELDS = {
       { description: "per-command visibility and naming" },
     ),
   ),
+  goal: Type.Optional(
+    Type.Object(
+      {
+        maxContinuations: optNum(
+          "continuations before a never-cleared goal stops re-engaging (default 50)",
+        ),
+        maxOutputTokens: optNum(
+          "output tokens since goal-write before re-engagement stops (default 400000)",
+        ),
+      },
+      { description: "goal continuation backstops (sypi-goal)" },
+    ),
+  ),
   astEdit: Type.Optional(
     Type.Object(
       { sgTimeoutMs: optNum("ceiling in ms on one ast-grep run (default 120000)") },

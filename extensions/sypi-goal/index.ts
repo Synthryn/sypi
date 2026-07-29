@@ -7,15 +7,10 @@ import { Type } from "typebox";
 import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
 import { genericToolCard, strArg, toolCardRenderers } from "../../core/toolcard.ts";
 import { sessionTotals } from "../../core/session-usage.ts";
+import { readGoalConfig } from "./config.ts";
 
 const ENTRY_TYPE = "sypi.goal";
 const STATUS_KEY = "sypi-goal";
-/**
- * Dual backstop so a never-cleared goal cannot loop forever: stops at whichever
- * trips first, a continuation count or output tokens spent since goal-write.
- */
-const MAX_CONTINUATIONS = 50;
-const MAX_OUTPUT_TOKENS = 400_000;
 
 export interface GoalState {
   text: string;
@@ -167,9 +162,10 @@ export default function (pi: ExtensionAPI): void {
   // backstop trips (continuation count OR output tokens since goal-write).
   pi.on("agent_settled", async (_event, ctx) => {
     if (goal === null) return;
-    if (goal.continuations >= MAX_CONTINUATIONS) return;
+    const backstop = readGoalConfig(ctx.cwd);
+    if (goal.continuations >= backstop.maxContinuations) return;
     const output = sessionTotals(ctx.sessionManager.getEntries())?.output ?? 0;
-    if (output - (goal.tokenBaseline ?? 0) >= MAX_OUTPUT_TOKENS) return;
+    if (output - (goal.tokenBaseline ?? 0) >= backstop.maxOutputTokens) return;
     goal.continuations += 1;
     persist();
     pi.sendMessage(

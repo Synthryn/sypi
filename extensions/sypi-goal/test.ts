@@ -1,5 +1,6 @@
 import type { ExtensionContext } from "@synthryn/sypi-coding-agent";
 import { beforeEach, describe, expect, it } from "vitest";
+import { writeProfile } from "../../core/profile.ts";
 import { createHarness, type Harness } from "../../test/harness.ts";
 import extension from "./index.ts";
 
@@ -81,6 +82,30 @@ describe("sypi-goal", () => {
       await h.emit("agent_settled", { type: "agent_settled" });
     }
     expect(h.sentMessages.length).toBe(50);
+  });
+
+  it("honors goal.maxContinuations from the profile and rejects a bad value", async () => {
+    writeProfile({ name: "personal", goal: { maxContinuations: 2 } });
+    await h.callTool("goal", { op: "write", text: "endless" });
+    for (let i = 0; i < 6; i += 1) {
+      await h.emit("agent_settled", { type: "agent_settled" });
+    }
+    expect(h.sentMessages.length).toBe(2);
+    // An invalid cap falls back to the default, not to zero.
+    writeProfile({ name: "personal", goal: { maxContinuations: -5 } });
+    await h.emit("agent_settled", { type: "agent_settled" });
+    expect(h.sentMessages.length).toBe(3);
+  });
+
+  it("honors goal.maxOutputTokens from the profile", async () => {
+    writeProfile({ name: "personal", goal: { maxOutputTokens: 1_000 } });
+    await h.callTool("goal", { op: "write", text: "token hog" });
+    h.entries.push({
+      type: "message",
+      message: { role: "assistant", usage: { output: 2_000 } },
+    } as unknown as (typeof h.entries)[number]);
+    await h.emit("agent_settled", { type: "agent_settled" });
+    expect(h.sentMessages.length).toBe(0);
   });
 
   it("stops re-engaging once output tokens since goal-write exceed the budget", async () => {

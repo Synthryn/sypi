@@ -948,6 +948,20 @@
       },
       "description": "per-command visibility and naming"
     },
+    "goal": {
+      "type": "object",
+      "properties": {
+        "maxContinuations": {
+          "type": "number",
+          "description": "continuations before a never-cleared goal stops re-engaging (default 50)"
+        },
+        "maxOutputTokens": {
+          "type": "number",
+          "description": "output tokens since goal-write before re-engagement stops (default 400000)"
+        }
+      },
+      "description": "goal continuation backstops (sypi-goal)"
+    },
     "astEdit": {
       "type": "object",
       "properties": {
