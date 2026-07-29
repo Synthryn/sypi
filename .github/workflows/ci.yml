@@ -62,10 +62,10 @@ jobs:
           git config --global core.autocrlf false
           git config --global core.eol lf
       - uses: actions/checkout@v4
-      # The find and grep tools resolve their binary from PATH first and fall
-      # back to downloading it. Runners have neither, so without this the suite
-      # reaches for the network and fails closed. Installing them keeps the
-      # tests exercising the real binaries instead of a skip.
+      # Coverage, not a prerequisite: the find and grep tools fall back to an
+      # in-process search and the suite is green on a runner with neither
+      # binary. Installing them is what makes CI exercise the real fd and rg
+      # code paths rather than only the fallback.
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y fd-find ripgrep
       - if: runner.os == 'macOS'

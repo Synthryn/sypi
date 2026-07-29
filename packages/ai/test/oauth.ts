@@ -11,7 +11,18 @@ import { dirname, join } from "path";
 import type { OAuthCredentials } from "../src/auth/types.ts";
 import { builtinProviders } from "../src/providers/all.ts";
 
-const AUTH_PATH = join(homedir(), ".pi", "agent", "auth.json");
+/**
+ * Live suites refresh and rewrite whatever credential file this resolves to, so
+ * it honours the same agent-home override the product does. Without it a
+ * developer running the opt-in live command has their real credentials read and
+ * rewritten with no way to point the run at a throwaway home.
+ */
+function agentDir(): string {
+	const override = process.env.PI_CODING_AGENT_DIR;
+	return override !== undefined && override !== "" ? override : join(homedir(), ".pi", "agent");
+}
+
+const AUTH_PATH = join(agentDir(), "auth.json");
 
 type ApiKeyCredential = {
 	type: "api_key";

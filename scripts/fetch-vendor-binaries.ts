@@ -1,0 +1,180 @@
+/**
+ * Fetch the pinned search binaries into the vendor tree, once, at build time.
+ *
+ * The shipped product never downloads a binary: the compiled release carries
+ * them, a checkout carries whatever this script placed, and anything else
+ * falls back to the in-process search. That property only holds if acquisition
+ * happens here, against the versions and digests recorded in the manifest — a
+ * mismatch is a hard failure, not a warning.
+ *
+ * `--all` fetches every target a release needs; the default is this host.
+ */
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { arch, platform, tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
+const VENDOR = join(ROOT, "packages", "coding-agent", "vendor");
+const MANIFEST = join(VENDOR, "manifest.json");
+const DOWNLOAD_TIMEOUT_MS = 180_000;
+
+interface ToolSource {
+  readonly repo: string;
+  readonly binary: string;
+  readonly tagPrefix: string;
+}
+
+interface PinnedAsset {
+  readonly version: string;
+  readonly asset: string;
+  readonly sha256: string;
+}
+
+interface Manifest {
+  readonly tools: Record<string, ToolSource>;
+  readonly targets: Record<string, Record<string, PinnedAsset>>;
+}
+
+function readManifest(): Manifest {
+  const parsed = JSON.parse(readFileSync(MANIFEST, "utf-8")) as Manifest;
+  if (!parsed.tools || !parsed.targets) throw new Error(`${MANIFEST} is missing tools or targets`);
+  return parsed;
+}
+
+function hostTarget(): string {
+  return `${platform()}-${arch()}`;
+}
+
+function binaryFileName(binary: string, target: string): string {
+  return target.startsWith("win32-") ? `${binary}.exe` : binary;
+}
+
+async function download(url: string, destination: string): Promise<void> {
+  const response = await fetch(url, { signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS) });
+  if (!response.ok) throw new Error(`${url} responded ${response.status}`);
+  writeFileSync(destination, Buffer.from(await response.arrayBuffer()));
+}
+
+function digestOf(path: string): string {
+  return createHash("sha256").update(readFileSync(path)).digest("hex");
+}
+
+/**
+ * Unpack into `into`. bsdtar reads both formats and ships on macOS and Windows;
+ * GNU tar does not read zip, so unzip covers the Linux case.
+ */
+function unpack(archive: string, into: string): void {
+  if (archive.endsWith(".tar.gz")) {
+    execFileSync("tar", ["xzf", archive, "-C", into], { stdio: "pipe" });
+    return;
+  }
+  try {
+    execFileSync("tar", ["xf", archive, "-C", into], { stdio: "pipe" });
+  } catch {
+    execFileSync("unzip", ["-q", archive, "-d", into], { stdio: "pipe" });
+  }
+}
+
+/** Depth-first search for the extracted binary; layouts differ between releases. */
+function locate(directory: string, fileName: string): string | undefined {
+  for (const entry of readdirSync(directory, { withFileTypes: true })) {
+    const candidate = join(directory, entry.name);
+    if (entry.isDirectory()) {
+      const found = locate(candidate, fileName);
+      if (found !== undefined) return found;
+    } else if (entry.name === fileName) {
+      return candidate;
+    }
+  }
+  return undefined;
+}
+
+async function fetchOne(
+  target: string,
+  toolName: string,
+  source: ToolSource,
+  pinned: PinnedAsset,
+  force: boolean,
+): Promise<void> {
+  const outputDir = join(VENDOR, "bin", target);
+  const fileName = binaryFileName(source.binary, target);
+  const output = join(outputDir, fileName);
+  if (existsSync(output) && !force) {
+    console.log(`vendor: ${target}/${fileName} present`);
+    return;
+  }
+
+  const url = `https://github.com/${source.repo}/releases/download/${source.tagPrefix}${pinned.version}/${pinned.asset}`;
+  const work = mkdtempSync(join(tmpdir(), `vendor-${toolName}-`));
+  try {
+    const archive = join(work, pinned.asset);
+    console.log(`vendor: downloading ${target}/${fileName} ${pinned.version}`);
+    await download(url, archive);
+
+    const digest = digestOf(archive);
+    if (digest !== pinned.sha256) {
+      throw new Error(
+        `${pinned.asset} digest ${digest} does not match the pinned ${pinned.sha256}`,
+      );
+    }
+
+    unpack(archive, work);
+    const extracted = locate(work, fileName);
+    if (extracted === undefined) throw new Error(`${pinned.asset} contains no ${fileName}`);
+
+    mkdirSync(outputDir, { recursive: true });
+    // Rename within the work directory first, so a partially written file is
+    // never visible under the vendor path a build reads.
+    const staged = join(work, `staged-${fileName}`);
+    renameSync(extracted, staged);
+    if (!target.startsWith("win32-")) chmodSync(staged, 0o755);
+    renameSync(staged, output);
+    console.log(`vendor: wrote ${target}/${fileName}`);
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+}
+
+async function main(): Promise<void> {
+  const argv = process.argv.slice(2);
+  const force = argv.includes("--force");
+  const all = argv.includes("--all");
+  const named = argv.filter((value) => !value.startsWith("--"));
+
+  const manifest = readManifest();
+  const known = Object.keys(manifest.targets);
+  const targets = all ? known : named.length > 0 ? named : [hostTarget()];
+
+  const unknown = targets.filter((target) => !known.includes(target));
+  if (unknown.length > 0) {
+    throw new Error(
+      `unknown target(s) ${unknown.join(", ")} - known targets are ${known.join(", ")}`,
+    );
+  }
+
+  for (const target of targets) {
+    const pinnedTools = manifest.targets[target];
+    if (pinnedTools === undefined) continue;
+    for (const [toolName, pinned] of Object.entries(pinnedTools)) {
+      const source = manifest.tools[toolName];
+      if (source === undefined)
+        throw new Error(`${MANIFEST}: target ${target} names unknown tool ${toolName}`);
+      await fetchOne(target, toolName, source, pinned, force);
+    }
+  }
+}
+
+await main();

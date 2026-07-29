@@ -1,0 +1,69 @@
+{
+  "$comment": "Pinned release assets for the two search binaries the find and grep tools drive. Version and digest are pinned per target, never resolved at build time: a floating 'latest' makes two builds of the same commit differ, and an unverified download is an unreviewed dependency. Refresh with scripts/fetch-vendor-binaries.ts --all after updating a version and its sha256, which the GitHub releases API reports per asset. Linux uses musl builds because they are statically linked and load on any distribution; fd 10.4.2 ships no x86_64-apple-darwin asset, so that one target stays on 10.3.0.",
+  "tools": {
+    "fd": { "repo": "sharkdp/fd", "binary": "fd", "tagPrefix": "v" },
+    "rg": { "repo": "BurntSushi/ripgrep", "binary": "rg", "tagPrefix": "" }
+  },
+  "targets": {
+    "darwin-arm64": {
+      "fd": {
+        "version": "10.4.2",
+        "asset": "fd-v10.4.2-aarch64-apple-darwin.tar.gz",
+        "sha256": "623dc0afc81b92e4d4606b380d7bc91916ba7b97814263e554d50923a39e480a"
+      },
+      "rg": {
+        "version": "15.2.0",
+        "asset": "ripgrep-15.2.0-aarch64-apple-darwin.tar.gz",
+        "sha256": "3750b2e93f37e0c692657da574d7019a101c0084da05a790c83fd335bad973e4"
+      }
+    },
+    "darwin-x64": {
+      "fd": {
+        "version": "10.3.0",
+        "asset": "fd-v10.3.0-x86_64-apple-darwin.tar.gz",
+        "sha256": "50d30f13fe3d5914b14c4fff5abcbd4d0cdab4b855970a6956f4f006c17117a3"
+      },
+      "rg": {
+        "version": "15.2.0",
+        "asset": "ripgrep-15.2.0-x86_64-apple-darwin.tar.gz",
+        "sha256": "af7825fcc69a2afc7a7aea55fc9af90e26421d8f20fe59df32e233c0b8a231c1"
+      }
+    },
+    "linux-x64": {
+      "fd": {
+        "version": "10.4.2",
+        "asset": "fd-v10.4.2-x86_64-unknown-linux-musl.tar.gz",
+        "sha256": "e3257d48e29a6be965187dbd24ce9af564e0fe67b3e73c9bdcd180f4ec11bdde"
+      },
+      "rg": {
+        "version": "15.2.0",
+        "asset": "ripgrep-15.2.0-x86_64-unknown-linux-musl.tar.gz",
+        "sha256": "33e15bcf1624b25cdd2a55813a47a2f95dbe126268203e76aa6a585d1e7b149c"
+      }
+    },
+    "linux-arm64": {
+      "fd": {
+        "version": "10.4.2",
+        "asset": "fd-v10.4.2-aarch64-unknown-linux-musl.tar.gz",
+        "sha256": "f32d3657473fba74e2600babc8db0b93420d51169223b7e8143b2ed55d8fd9e8"
+      },
+      "rg": {
+        "version": "15.2.0",
+        "asset": "ripgrep-15.2.0-aarch64-unknown-linux-musl.tar.gz",
+        "sha256": "800b1e7206afe799dfb5a6901f23147cfaabe0e52210538100f61e86e1740915"
+      }
+    },
+    "win32-x64": {
+      "fd": {
+        "version": "10.4.2",
+        "asset": "fd-v10.4.2-x86_64-pc-windows-msvc.zip",
+        "sha256": "b2816e506390a89941c63c9187d58a3cc10e9a55f2ef0685f9ea0eccaf7c98c8"
+      },
+      "rg": {
+        "version": "15.2.0",
+        "asset": "ripgrep-15.2.0-x86_64-pc-windows-msvc.zip",
+        "sha256": "71b2fef860abe467217a538ff31de02f5258807c0129f771846f87bd029aafc5"
+      }
+    }
+  }
+}

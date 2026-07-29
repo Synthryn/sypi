@@ -23,5 +23,8 @@
     "isolatedModules": true,
     "verbatimModuleSyntax": true
   },
-  "include": ["core", "extensions", "src", "test", "tooling"]
+  "include": ["core", "extensions", "src", "test", "tooling"],
+  // Benchmark fixtures are input data, not project source: they are the tree an
+  // edit is scored against and several are deliberately incomplete or invalid.
+  "exclude": ["test/bench/edit/corpus"]
 }

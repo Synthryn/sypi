@@ -8,15 +8,21 @@
  * already speaks. Pass target names to build a subset.
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, statSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, rmSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const PACKAGE = join(ROOT, "packages", "coding-agent");
+const VENDOR_BIN = join(PACKAGE, "vendor", "bin");
+/** Staging for the search binaries, named as the runtime looks them up. */
+const EMBED_DIR = join(PACKAGE, "dist", "embedded");
 
 /** Bundled entrypoints the host build leaves in `dist/`, compiled into each binary. */
 const ENTRYPOINTS = ["./dist/bun/cli.js", "./src/utils/image-resize-worker.ts"] as const;
+
+/** Search binaries embedded per target, matched at runtime by this name prefix. */
+const EMBEDDED_TOOLS = ["fd", "rg"] as const;
 
 interface Target {
   /** `<platform>-<arch>` in Node's vocabulary; the released binary's suffix. */
@@ -42,6 +48,33 @@ function outfile(target: Target): string {
   return `dist/sypi-${target.name}${target.extension ?? ""}`;
 }
 
+/**
+ * Copy this target's search binaries into the staging directory under the name
+ * the runtime asks Bun for, and return them as extra compile inputs. Bun embeds
+ * every non-JS input and exposes it on `Bun.embeddedFiles` under
+ * `<basename>-<hash>`, which is why the basename carries the target.
+ *
+ * Missing binaries are not fatal: the build still produces a working product,
+ * one that searches in-process until a system binary appears. Fetch them with
+ * `npm run vendor:binaries -- --all`.
+ */
+function embeddedInputs(target: Target): string[] {
+  const source = join(VENDOR_BIN, target.name);
+  const inputs: string[] = [];
+  for (const tool of EMBEDDED_TOOLS) {
+    const fileName = tool + (target.extension ?? "");
+    const from = join(source, fileName);
+    if (!existsSync(from)) {
+      console.log(`binaries: ${target.name} has no vendored ${tool} - compiling without it`);
+      continue;
+    }
+    const staged = join(EMBED_DIR, `${tool}-${target.name}${target.extension ?? ""}`);
+    copyFileSync(from, staged);
+    inputs.push(`./${join("dist", "embedded", `${tool}-${target.name}${target.extension ?? ""}`)}`);
+  }
+  return inputs;
+}
+
 function main(): void {
   const requested = process.argv.slice(2);
   const unknown = requested.filter((name) => !TARGETS.some((t) => t.name === name));
@@ -58,17 +91,30 @@ function main(): void {
   console.log("binaries: building the host bundle and assets");
   run("npm", ["--prefix", PACKAGE, "run", "build:binary"], ROOT);
 
-  for (const target of targets) {
-    const out = outfile(target);
-    console.log(`binaries: compiling ${target.name}`);
-    run(
-      "bun",
-      ["build", "--compile", `--target=${target.triple}`, ...ENTRYPOINTS, "--outfile", out],
-      PACKAGE,
-    );
-    const abs = join(PACKAGE, out);
-    if (!existsSync(abs)) throw new Error(`${out} was not written`);
-    console.log(`binaries: wrote ${out} (${(statSync(abs).size / 1e6).toFixed(1)} MB)`);
+  mkdirSync(EMBED_DIR, { recursive: true });
+  try {
+    for (const target of targets) {
+      const out = outfile(target);
+      console.log(`binaries: compiling ${target.name}`);
+      run(
+        "bun",
+        [
+          "build",
+          "--compile",
+          `--target=${target.triple}`,
+          ...ENTRYPOINTS,
+          ...embeddedInputs(target),
+          "--outfile",
+          out,
+        ],
+        PACKAGE,
+      );
+      const abs = join(PACKAGE, out);
+      if (!existsSync(abs)) throw new Error(`${out} was not written`);
+      console.log(`binaries: wrote ${out} (${(statSync(abs).size / 1e6).toFixed(1)} MB)`);
+    }
+  } finally {
+    rmSync(EMBED_DIR, { recursive: true, force: true });
   }
 
   // The asset copy puts a package.json beside the binaries, which is where each

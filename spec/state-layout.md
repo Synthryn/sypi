@@ -28,6 +28,29 @@ host and exist whether this project is installed or not:
 | `auth.json`     | host OAuth store                        |
 | `extensions/`   | where the host loads extensions from    |
 
+### Credential store
+
+`auth.json` is the fallback home for credentials, not the only one. Where the
+platform credential store is reachable, the whole auth document lives in it
+under service `sypi`, account `auth`, and `auth.json` is left holding `{}`.
+
+An existing `auth.json` is moved into the store on first use rather than
+copied into it. The file is blanked only after the store has been read back
+and confirmed to hold the document, so a store that accepts a write and drops
+it cannot lose a login. A machine with no reachable store — ssh, cron, a
+headless box with no secret service — keeps using the 0600 file it always
+used, and so does any run pointed at an auth path other than the agent home's
+own: one entry holds one document, so a caller naming some other file gets
+that file.
+
+Global `settings.json` selects with `credentialStore`: `auto` (default, store
+where reachable), `keyring` (refuse the plaintext fallback), `file` (never
+consult the store). Project settings are deliberately not consulted — a
+checked-out repository must not be able to talk the credential store down to a
+plaintext file. `SYPI_CREDENTIAL_STORE` takes the same three values and
+overrides the setting for one run, for a non-interactive context that cannot
+answer the modal prompt reading the store may raise.
+
 ## 2. Layout under the owned root
 
 | Kind                | Path                              |

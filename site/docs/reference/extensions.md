@@ -776,13 +776,3 @@ credentials); `web.cookieReuse` is an inactive placeholder. Crawl4AI tier
 self-provisions under `~/.pi/agent/sypi/web/`.
 **Why:** Gives Pi zero-config web reach behind mandatory SSRF guards and
 an honest User-Agent, with no API keys anywhere.
-
-## sypi-xai-oauth
-
-**Does:** Adds Grok subscription OAuth (RFC-8628 device code) to Pi's
-API-key-only `xai` provider so `/login` can put Grok on the subscription.
-**Settings/modes:** Works through `/login` (no new tool/command); env
-`XAI_OAUTH_CLIENT_ID` (default `grok-cli`); endpoints host-pinned to
-`*.x.ai`.
-**Why:** Lets a Grok subscription (not a paid API key) back the `xai`
-provider, presenting as `grok-cli/*` and never as `sypi`.

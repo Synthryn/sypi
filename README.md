@@ -15,6 +15,16 @@ is no separate host to install first.
 ## Install
 
 ```bash
+curl -fsSL https://raw.githubusercontent.com/jardo5/sypi/master/install.sh | sh
+```
+
+One binary into `~/.local/bin/sypi`, checksum-verified, no compiler and no
+`sudo`. Windows uses `install.ps1`; `brew install jardo5/sypi/sypi` and
+`npm install -g @synthryn/sypi-coding-agent` install the same command.
+
+From source:
+
+```bash
 git clone git:github.com/jardo5/sypi
 cd sypi && npm install && npm run build:packages
 ```

@@ -32,6 +32,7 @@ import {
 import * as builtinProviderCatalog from "@synthryn/sypi-ai/providers/all";
 import { getAgentDir } from "../config.ts";
 import { AuthStorage as DefaultAuthStorage } from "./auth-storage.ts";
+import { createAuthStorageBackend } from "./keyring-auth-storage.ts";
 import { ModelConfig } from "./model-config.ts";
 import { FileModelsStore, InMemoryCodingAgentModelsStore } from "./models-store.ts";
 import {
@@ -133,7 +134,10 @@ export class ModelRuntime implements Models {
 	}
 
 	static async create(options: CreateModelRuntimeOptions = {}): Promise<ModelRuntime> {
-		const credentials = new RuntimeCredentials(options.credentials ?? DefaultAuthStorage.create(options.authPath));
+		const authPath = options.authPath ?? join(getAgentDir(), "auth.json");
+		const credentials = new RuntimeCredentials(
+			options.credentials ?? DefaultAuthStorage.fromStorage(createAuthStorageBackend(authPath)),
+		);
 		const modelsPath =
 			options.modelsPath === null ? undefined : (options.modelsPath ?? join(getAgentDir(), "models.json"));
 		const config = await ModelConfig.load(modelsPath);

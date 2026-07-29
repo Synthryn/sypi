@@ -1,0 +1,163 @@
+name: Release
+
+# Owner-triggered only. A tag push is a deliberate act; the two steps that put
+# bytes somewhere a stranger can install from -- npm and the Homebrew tap --
+# are additionally opt-in, so a tag alone never publishes to either.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      publish_npm:
+        description: "Publish the packages to npm"
+        type: boolean
+        default: false
+      update_tap:
+        description: "Push the rendered formula to the Homebrew tap"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  NODE_VERSION: "26"
+
+jobs:
+  build:
+    name: build release artifacts
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - uses: oven-sh/setup-bun@v2
+      - run: npm ci
+
+      # The version a release is named after and the version its binaries
+      # report have to be one thing, so the tag is checked against the manifest
+      # before anything is built under it.
+      - id: version
+        run: |
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            tag="${GITHUB_REF_NAME}"
+          else
+            tag="v$(node -p "require('./packages/coding-agent/package.json').version")"
+          fi
+          declared="v$(node -p "require('./packages/coding-agent/package.json').version")"
+          if [ "$tag" != "$declared" ]; then
+            echo "release: tag $tag does not match the declared $declared - align them and tag again" >&2
+            exit 1
+          fi
+          echo "version=$tag" >> "$GITHUB_OUTPUT"
+
+      # Pinned and checksummed by packages/coding-agent/vendor/manifest.json.
+      # A release that skipped this would still work and would search slower,
+      # so the fetch failing must fail the release rather than be tolerated.
+      - run: npm run vendor:binaries -- --all
+      - run: npm run build:binaries
+
+      - name: checksum the artifacts
+        working-directory: packages/coding-agent/dist
+        run: |
+          shopt -s nullglob
+          sha256sum sypi-*-* > checksums.txt
+          cat checksums.txt
+
+      - name: render the Homebrew formula
+        run: |
+          npx tsx tooling/release/render-formula.ts "${{ steps.version.outputs.version }}" \
+            packages/coding-agent/dist/sypi.rb \
+            < packages/coding-agent/dist/checksums.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-artifacts
+          if-no-files-found: error
+          path: |
+            packages/coding-agent/dist/sypi-*-*
+            packages/coding-agent/dist/checksums.txt
+            packages/coding-agent/dist/sypi.rb
+
+  publish:
+    name: publish the release
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-artifacts
+          path: artifacts
+      # Draft on purpose: the owner reads the notes and the asset list, then
+      # presses publish. A workflow that goes live on its own cannot be stopped.
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${{ needs.build.outputs.version }}" \
+            --draft \
+            --title "${{ needs.build.outputs.version }}" \
+            --generate-notes \
+            artifacts/*
+
+  npm:
+    name: publish to npm
+    needs: [build, publish]
+    if: github.event_name == 'workflow_dispatch' && inputs.publish_npm
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          registry-url: "https://registry.npmjs.org"
+          cache: npm
+      - run: npm ci
+      - run: npm run build:packages
+      # Lockstep, in dependency order, so a published package never resolves an
+      # internal pin that is not on the registry yet.
+      - env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          for package in tui ai agent storage/sqlite-node coding-agent server; do
+            npm publish --workspace "packages/$package" --access public
+          done
+
+  tap:
+    name: update the Homebrew tap
+    needs: [build, publish]
+    if: github.event_name == 'workflow_dispatch' && inputs.update_tap
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-artifacts
+          path: artifacts
+      # The tap repository has to exist and hold a Formula/ directory before
+      # this can run; TAP_TOKEN needs write access to it and nothing else.
+      - env:
+          GH_TOKEN: ${{ secrets.TAP_TOKEN }}
+        run: |
+          git clone "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository_owner }}/homebrew-sypi.git" tap
+          mkdir -p tap/Formula
+          cp artifacts/sypi.rb tap/Formula/sypi.rb
+          cd tap
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add Formula/sypi.rb
+          git commit -m "sypi ${{ needs.build.outputs.version }}"
+          git push

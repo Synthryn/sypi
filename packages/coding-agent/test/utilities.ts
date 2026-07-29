@@ -35,7 +35,13 @@ export const API_KEY = process.env.ANTHROPIC_OAUTH_TOKEN || process.env.ANTHROPI
 // OAuth API key resolution from ~/.pi/agent/auth.json
 // ============================================================================
 
-const AUTH_PATH = join(homedir(), ".pi", "agent", "auth.json");
+/** Honours the product's agent-home override so a run can be pointed at a throwaway home. */
+function agentDir(): string {
+	const override = process.env.PI_CODING_AGENT_DIR;
+	return override !== undefined && override !== "" ? override : join(homedir(), ".pi", "agent");
+}
+
+const AUTH_PATH = join(agentDir(), "auth.json");
 
 type ApiKeyCredential = {
 	type: "api_key";
@@ -112,7 +118,7 @@ export function hasAuthForProvider(provider: string): boolean {
 }
 
 /** Path to the real pi agent config directory */
-export const PI_AGENT_DIR = join(homedir(), ".pi", "agent");
+export const PI_AGENT_DIR = agentDir();
 
 /**
  * Get an AuthStorage instance backed by ~/.pi/agent/auth.json

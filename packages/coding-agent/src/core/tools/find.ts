@@ -10,11 +10,41 @@ import { ensureTool } from "../../utils/tools-manager.ts";
 import type { ToolDefinition, ToolRenderResultOptions } from "../extensions/types.ts";
 import { pathExists, resolveToCwd } from "./path-utils.ts";
 import { getTextOutput, invalidArgText, shortenPath, str } from "./render-utils.ts";
+import { fallbackGlob } from "./search-fallback.ts";
 import { wrapToolDefinition } from "./tool-definition-wrapper.ts";
 import { DEFAULT_MAX_BYTES, formatSize, type TruncationResult, truncateHead } from "./truncate.ts";
 
 function toPosixPath(value: string): string {
 	return value.split(path.sep).join("/");
+}
+
+interface FindResult {
+	content: Array<{ type: "text"; text: string }>;
+	details: FindToolDetails | undefined;
+}
+
+/** Apply the result-limit and byte-limit notices shared by every code path. */
+function summarizeMatches(relativized: string[], effectiveLimit: number): FindResult {
+	if (relativized.length === 0) {
+		return { content: [{ type: "text", text: "No files found matching pattern" }], details: undefined };
+	}
+	const truncation = truncateHead(relativized.join("\n"), { maxLines: Number.MAX_SAFE_INTEGER });
+	let resultOutput = truncation.content;
+	const details: FindToolDetails = {};
+	const notices: string[] = [];
+	if (relativized.length >= effectiveLimit) {
+		notices.push(`${effectiveLimit} results limit reached. Use limit=${effectiveLimit * 2} for more, or refine pattern`);
+		details.resultLimitReached = effectiveLimit;
+	}
+	if (truncation.truncated) {
+		notices.push(`${formatSize(DEFAULT_MAX_BYTES)} limit reached`);
+		details.truncation = truncation;
+	}
+	if (notices.length > 0) resultOutput += `\n\n[${notices.join(". ")}]`;
+	return {
+		content: [{ type: "text", text: resultOutput }],
+		details: Object.keys(details).length > 0 ? details : undefined,
+	};
 }
 
 const findSchema = Type.Object({
@@ -210,14 +240,24 @@ export function createFindToolDefinition(
 							return;
 						}
 
-						// Default implementation uses fd.
+						// Default implementation uses fd, or the JS walk when it is absent.
 						const fdPath = await ensureTool("fd", true);
 						if (signal?.aborted) {
 							settle(() => reject(new Error("Operation aborted")));
 							return;
 						}
 						if (!fdPath) {
-							settle(() => reject(new Error("fd is not available and could not be downloaded")));
+							if (!(await pathExists(searchPath))) {
+								settle(() => reject(new Error(`Path not found: ${searchPath}`)));
+								return;
+							}
+							const found = await fallbackGlob(pattern, searchPath, effectiveLimit, signal);
+							if (signal?.aborted) {
+								settle(() => reject(new Error("Operation aborted")));
+								return;
+							}
+							const relative = found.map((p) => toPosixPath(path.relative(searchPath, p)));
+							settle(() => resolve(summarizeMatches(relative, effectiveLimit)));
 							return;
 						}
 
@@ -319,31 +359,7 @@ export function createFindToolDefinition(
 								relativized.push(toPosixPath(relativePath));
 							}
 
-							const resultLimitReached = relativized.length >= effectiveLimit;
-							const rawOutput = relativized.join("\n");
-							const truncation = truncateHead(rawOutput, { maxLines: Number.MAX_SAFE_INTEGER });
-							let resultOutput = truncation.content;
-							const details: FindToolDetails = {};
-							const notices: string[] = [];
-							if (resultLimitReached) {
-								notices.push(
-									`${effectiveLimit} results limit reached. Use limit=${effectiveLimit * 2} for more, or refine pattern`,
-								);
-								details.resultLimitReached = effectiveLimit;
-							}
-							if (truncation.truncated) {
-								notices.push(`${formatSize(DEFAULT_MAX_BYTES)} limit reached`);
-								details.truncation = truncation;
-							}
-							if (notices.length > 0) {
-								resultOutput += `\n\n[${notices.join(". ")}]`;
-							}
-							settle(() =>
-								resolve({
-									content: [{ type: "text", text: resultOutput }],
-									details: Object.keys(details).length > 0 ? details : undefined,
-								}),
-							);
+							settle(() => resolve(summarizeMatches(relativized, effectiveLimit)));
 						});
 					} catch (e) {
 						if (signal?.aborted) {

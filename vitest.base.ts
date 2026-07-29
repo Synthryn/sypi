@@ -23,6 +23,10 @@ export default defineConfig({
     environment: "node",
     // Several suites drive real child processes and provider clients.
     testTimeout: 30000,
+    // Auth storage prefers the OS credential store, which can raise a modal
+    // prompt no test runner can answer, against the developer's real
+    // credentials. Every run stays on the file backend.
+    env: { SYPI_CREDENTIAL_STORE: "file" },
     reporters: process.env.GITHUB_ACTIONS ? ["dot", "github-actions"] : ["dot"],
     silent: "passed-only",
   },
