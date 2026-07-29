@@ -453,21 +453,34 @@ function isCurrentCacheToken(cacheToken: ExtensionCacheToken | undefined): cache
 	);
 }
 
-async function loadExtensionModule(extensionPath: string, cacheToken?: ExtensionCacheToken) {
-	if (isCurrentCacheToken(cacheToken)) {
-		const cachedFactory = extensionCache.get(extensionPath);
-		if (cachedFactory) {
-			return cachedFactory;
-		}
-	}
-
-	const jiti = createJiti(import.meta.url, {
+/**
+ * One jiti instance per load pass, NOT per extension. Extensions share a heavy
+ * dependency graph (the core barrel and the aliased packages below); a fresh
+ * instance per extension re-evaluates that whole graph once per extension.
+ * A pass-scoped instance evaluates it once and keeps reload semantics intact,
+ * since every load pass builds its own.
+ */
+function createExtensionJiti(): ReturnType<typeof createJiti> {
+	return createJiti(import.meta.url, {
 		moduleCache: false,
 		// In Bun binary: use virtualModules for bundled packages (no filesystem resolution)
 		// Also disable tryNative so jiti handles ALL imports (not just the entry point)
 		// In Node.js/dev: use aliases to resolve to node_modules paths
 		...(isBunBinary ? { virtualModules: VIRTUAL_MODULES, tryNative: false } : { alias: getAliases() }),
 	});
+}
+
+async function loadExtensionModule(
+	extensionPath: string,
+	jiti: ReturnType<typeof createJiti>,
+	cacheToken?: ExtensionCacheToken,
+) {
+	if (isCurrentCacheToken(cacheToken)) {
+		const cachedFactory = extensionCache.get(extensionPath);
+		if (cachedFactory) {
+			return cachedFactory;
+		}
+	}
 
 	const module = await jiti.import(extensionPath, { default: true });
 	const factory = module as ExtensionFactory;
@@ -509,12 +522,13 @@ async function loadExtension(
 	cwd: string,
 	eventBus: EventBus,
 	runtime: ExtensionRuntime,
+	jiti: ReturnType<typeof createJiti>,
 	cacheToken?: ExtensionCacheToken,
 ): Promise<{ extension: Extension | null; error: string | null }> {
 	const resolvedPath = resolvePath(extensionPath, cwd, { normalizeUnicodeSpaces: true });
 
 	try {
-		const factory = await loadExtensionModule(resolvedPath, cacheToken);
+		const factory = await loadExtensionModule(resolvedPath, jiti, cacheToken);
 		time(`${extensionPath} module import`, "extensions");
 		if (!factory) {
 			return { extension: null, error: `Extension does not export a valid factory function: ${extensionPath}` };
@@ -566,6 +580,7 @@ async function loadExtensionsInternal(
 	const resolvedCwd = cacheToken?.cwd ?? resolvePath(cwd);
 	const resolvedEventBus = eventBus ?? createEventBus();
 	const resolvedRuntime = runtime ?? createExtensionRuntime();
+	const jiti = createExtensionJiti();
 
 	for (const extPath of paths) {
 		const { extension, error } = await loadExtension(
@@ -573,6 +588,7 @@ async function loadExtensionsInternal(
 			resolvedCwd,
 			resolvedEventBus,
 			resolvedRuntime,
+			jiti,
 			cacheToken,
 		);
 

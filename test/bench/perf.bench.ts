@@ -47,7 +47,7 @@ test("perf epic micro-benchmarks (baseline)", { timeout: 5 * 60_000 }, async () 
       label: `${name} load()`,
       unit: "ms",
       stats: summarize(timing.load),
-      note: "entry.ts gate-before-import stub, cold temp agent dir",
+      note: "index.ts entry module, cold temp agent dir",
     });
     rows.push({
       label: `${name} session_start`,

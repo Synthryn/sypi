@@ -4,8 +4,8 @@
  * extensions with the heaviest sync `session_start` bodies
  * (seedRoster/seedRulesets/seedProfiles, plus statusline's full refresh).
  *
- * Loads each extension through its REAL `entry.ts` gate-before-import stub
- * (the same path Pi's host loader uses) against a FRESH temp
+ * Loads each extension through its REAL `index.ts` entry module (the same
+ * path Pi's host loader uses) against a FRESH temp
  * `PI_CODING_AGENT_DIR` per trial — a first-ever session, the worst case
  * for seeders that write-if-absent, so a cold dir pays the full cost.
  *
@@ -23,10 +23,10 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent";
-import permissionsEntry from "../../../extensions/sypi-permissions/entry.ts";
-import profileEntry from "../../../extensions/sypi-profile/entry.ts";
-import statuslineEntry from "../../../extensions/sypi-statusline/entry.ts";
-import subagentsEntry from "../../../extensions/sypi-subagents/entry.ts";
+import permissionsEntry from "../../../extensions/sypi-permissions/index.ts";
+import profileEntry from "../../../extensions/sypi-profile/index.ts";
+import statuslineEntry from "../../../extensions/sypi-statusline/index.ts";
+import subagentsEntry from "../../../extensions/sypi-subagents/index.ts";
 
 type Handler = (event: unknown, ctx: unknown) => unknown;
 
@@ -180,7 +180,7 @@ interface ExtTiming {
   readonly sessionStartMs: number;
 }
 
-/** One cold-state trial: fresh temp PI_CODING_AGENT_DIR, load the entry stub, fire+drain session_start. */
+/** One cold-state trial: fresh temp PI_CODING_AGENT_DIR, load the module, fire+drain session_start. */
 async function trial(ext: ExtCase): Promise<ExtTiming> {
   const home = mkdtempSync(join(tmpdir(), "sypi-perf-"));
   process.env["PI_CODING_AGENT_DIR"] = home;
