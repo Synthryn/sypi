@@ -174,7 +174,7 @@ describe("sypi-ask", () => {
     await h.load(extension);
   });
 
-  it("registers exactly one tool: ask_user (L2)", () => {
+  it("registers exactly one tool: ask_user", () => {
     expect([...h.tools.keys()]).toEqual(["ask_user"]);
   });
 

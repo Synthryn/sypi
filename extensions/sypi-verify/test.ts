@@ -230,7 +230,7 @@ describe("suggestFormatter (pure)", () => {
     expect(line).toBe("verify: files changed without running the formatter - run `npm run format`");
   });
 
-  // L5 rewrites a plain command through rtk, and a real invocation often
+  // bash is rewritten through rtk, and a real invocation often
   // carries a `cd … &&` prefix, so the ran-check is containment, not equality.
   it("says nothing when the formatter ran wrapped by rtk or chained after cd", () => {
     for (const ran of ["rtk npm run format", "cd /proj && npm run format", "npm  run  format"]) {

@@ -2,7 +2,7 @@
  * sypi-subagents/tasks — batch orchestration helpers over the task board
  * (collision preview, ticket↔worktree binding + auto-close).
  *
- * L1: this extension may NOT import sypi-tasks. The on-disk task board is a
+ * This extension may NOT import sypi-tasks. The on-disk task board is a
  * documented markdown-with-frontmatter contract (ordna-compatible), so this
  * reads and writes it DIRECTLY through core paths — never a cross-extension
  * import. Source detection mirrors sypi-tasks/store.ts (`.ordna/config.yaml`
@@ -41,7 +41,7 @@ export interface RawTask {
   body: string;
 }
 
-// ── source detection (mirrors sypi-tasks/store.ts, no shared code, L1) ────
+// ── source detection (mirrors sypi-tasks/store.ts, no shared code) ───────
 
 function escapeRe(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");

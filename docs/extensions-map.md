@@ -8,9 +8,9 @@ dependencies, and what it does.
 All 66 extensions ship. Every extension imports only `sypi-core` - the single
 shared library - and never another extension, so the only build dependency any of
 them has is on core; there is no inter-extension order to track. Runtime npm deps
-are installed automatically when Pi installs the package; the host libraries
-(`@earendil-works/*`, `typebox`) come from `peerDependencies` and are aliased to the
-host install, never bundled.
+install with the rest of the monorepo. The vendored core packages (`@synthryn/sypi-*`,
+plus `typebox`) come from `peerDependencies` resolved against this repo's own
+workspace, never bundled per extension.
 
 `Core modules` lists which files under [`core/`](../core) an extension imports (via
 the `core/index.ts` barrel). `Runtime deps` lists real npm dependencies; `-` means
@@ -120,7 +120,7 @@ inline confirmations).
 ## UI kit - one way to display information and selections
 
 Every extension displays information and selections the **exact same way**, through
-the shared core UI kit; a local reimplementation of any kit surface is banned (L1:
+the shared core UI kit; a local reimplementation of any kit surface is banned (L10:
 the kit lives in core, an extension imports only core). The kit has three surfaces:
 
 - **Card - `core/card.ts`.** `frameCard(header, body, hint, width, fg)` is the one
@@ -147,7 +147,7 @@ the kit lives in core, an extension imports only core). The kit has three surfac
   signal (`openBoardCount`).
 
 Notify wording rides the same uniformity: `ctx.ui.notify` messages are one short
-lowercase line - a past-tense receipt on success ("T-001 created", "T-001 → doing")
+lowercase line - a past-tense receipt on success ("task created", "task → doing")
 as `"info"`, and the caught `Error`'s message verbatim as `"warning"`.
 
 These surfaces exist to serve people migrating from GUI apps, so they carry a UX

@@ -1640,7 +1640,7 @@ describe("subagents roster seeding (flagship user-editable roster)", () => {
     }
   });
 
-  it("never overwrites a pre-edited roster file on a second run (L3)", () => {
+  it("never overwrites a pre-edited roster file on a second run", () => {
     createHarness();
     seedRoster();
     const path = join(rosterDir(), "reviewer.md");
@@ -1713,7 +1713,7 @@ describe("subagents roster seeding (flagship user-editable roster)", () => {
     expect(existsSync(join(rosterDir(), "reviewer.md"))).toBe(true);
   });
 
-  it("leaves subagents.json / preset config untouched (zero new tools registered, L2)", async () => {
+  it("leaves subagents.json / preset config untouched (zero new tools registered)", async () => {
     const h = createHarness();
     registerSubagents(h.pi, testWiring());
     await h.emit("session_start", { type: "session_start", reason: "startup" });

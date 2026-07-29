@@ -1,30 +1,25 @@
 # Installation
 
-sypi is a standard **Pi package** — one repo bundling 69 extensions plus
-the `maple` statusline theme, declared under the `pi` key in `package.json`.
-Pi handles install, `npm install`, updates, and loading. There is no
-standalone sypi binary; every command runs inside Pi.
-
-## Prerequisite
-
-Install Pi first:
-
-```bash
-npm i -g @earendil-works/pi-coding-agent   # or Pi's install script from https://pi.dev
-```
+sypi is one repo — the vendored coding-agent core plus 69 extensions and
+the `maple` statusline theme, declared under the `pi` key in
+`package.json`. There is no separate host to install first; building the
+repo builds the CLI.
 
 ## Install
 
 ```bash
-pi install git:github.com/jardo5/sypi
+git clone git:github.com/jardo5/sypi
+cd sypi
+npm install
+npm run build:packages
 ```
 
-Pi clones the repo to `~/.pi/agent/git/github.com/jardo5/sypi`, runs
-`npm install --omit=dev` there (so the few extensions with runtime
-dependencies — `sypi-memory`, `sypi-web`, `sypi-anthropic-billing` —
-work), records the package in `~/.pi/agent/settings.json`, and loads every
-extension. Host libraries (`@earendil-works/*`, `typebox`) are
-`peerDependencies` aliased to your Pi install, never bundled.
+`npm install` pulls every workspace package's dependencies (so the few
+extensions with runtime dependencies — `sypi-memory`, `sypi-web`,
+`sypi-anthropic-billing` — work) and arms the commit hooks. `npm run
+build:packages` builds the vendored core packages (`@synthryn/sypi-*`,
+resolved against this repo's own workspace, never a separate install) and
+produces the CLI.
 
 ## First run
 
@@ -39,8 +34,8 @@ See [Profiles](../concepts/profiles.md) for what those seeded files control.
 
 ## Config sync
 
-`pi install` ships only code, not your user config. `~/.pi/agent/settings.json`
+Cloning and building ships only code, not your user config. `~/.pi/agent/settings.json`
 (model/provider prefs, keybindings, the `packages` entry) and any hand-tuned
 profile edits are [chezmoi](https://chezmoi.io)'s job, managed in your own
 dotfiles repo. That keeps machine-specific config out of this repo while
-`pi install` keeps the extensions identical everywhere.
+every machine's build stays identical.

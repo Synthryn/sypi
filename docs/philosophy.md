@@ -6,13 +6,16 @@ Notes toward "why does sypi exist." Rough. Rewrite this properly later.
 
 ## what this is
 
-sypi is my own set of Pi coding-agent extensions. Personal setup, not a
-product. It runs on top of Pi (`@earendil-works/pi-coding-agent`) — Pi is
-the host/framework, sypi is what I've built on it.
+sypi is a hard fork of an upstream MIT-licensed coding-agent monorepo,
+vendored straight into the repo, with no upstream remote to track anymore.
+The inherited core stays a third party's work, credited under its own
+license; everything layered on top of it — the extensions, the shared
+core modules, the conventions in `AGENTS.md` — is my own, original,
+built my way.
 
 ## the actual reason it exists
 
-Lots of Pi extensions already exist for the things I want (memory, LSP,
+Lots of extensions already exist for the things I want (memory, LSP,
 skills, profiles, whatever). I don't install them. I rebuild the feature
 myself, in my own extension, my own way.
 
@@ -29,39 +32,50 @@ Why bother, if the feature already exists elsewhere?
   flow myself means I understand how those things work, not just how to
   configure them.
 - Looking at someone else's source for ideas is fine and normal — that's
-  just reading. Installing/importing their code as a dependency is the
-  thing I don't do here. The line is "learn from it" vs "depend on it."
+  just reading. Installing/importing someone else's ready-made extension
+  as a dependency is the thing I don't do here. The line is "learn from
+  it" vs "depend on it."
 
 So: reference other extensions' behavior/approach freely. Never `npm
 install` or import one. Every extension in this repo is a from-scratch
-implementation of a feature, even a feature that's one `pi install` away
-in someone else's package.
+implementation of a feature.
 
-## why GPLv2 (L8)
+The fork itself is a different call. Forking means owning the core
+directly — editing it, not just building against it from arm's length —
+and that's deliberate too: once the extensions needed things the
+upstream host didn't expose cleanly, staying a pure extension layer on
+somebody else's release cadence stopped making sense.
 
-Copyleft, on purpose. If sypi code gets reused, the reuse has to stay
-open too — same spirit as "don't quietly depend on closed work," applied
-in the other direction. Whatever forks or borrows from sypi owes the
-same openness back.
+## why the core stays MIT and the rest is GPLv2
 
-## why the rules are this strict (L1-L10 in AGENTS.md)
+Two licenses, on purpose, and they don't blur together. The vendored
+core keeps the permissive license it arrived under — that's a condition
+of using it at all, not a preference, and it's credited in `LICENSE` and
+the third-party notice file for exactly that reason. Everything I've
+actually written — the extensions, the shared core modules built for
+them — is copyleft. If that code gets reused, the reuse has to stay open
+too, same spirit as "don't quietly depend on closed work," applied in
+the other direction.
 
-Because "personal setup I fully own and understand" only stays true if
-enforced mechanically, not just intended. The design laws (independence
-between extensions, no repo state, terse caveman UX baked in, rtk-forced
-shell, first-party identity on OAuth, TypeScript+jiti no-build, GPLv2,
-uniform storage/seeding conventions) are what keep a growing pile of
-extensions from turning into an unaccountable mess — each one stays
-small, standalone, inspectable, and replaceable without the others
-noticing.
+## why the rules are this strict (the design laws in AGENTS.md)
+
+Because "a setup I fully own and understand" only stays true if enforced
+mechanically, not just intended. The design laws — crediting what's
+inherited without claiming it, domain independence, no repo state, terse
+caveman UX baked in, rtk-forced shell, first-party identity on OAuth,
+strict TypeScript, uniform storage/seeding conventions, the green gate —
+are what keep a growing pile of extensions from turning into an
+unaccountable mess — each one stays small, standalone, inspectable, and
+replaceable without the others noticing.
 
 ## in one line
 
 sypi is what happens when instead of installing the extension, you
-build it yourself, on purpose, every time.
+build it yourself, on purpose, every time — now with the ground it
+stands on owned outright instead of rented.
 
 ---
 
 TODO for rewrite: probably want a short "who is this for" (answer: just
 me, but written so it'd make sense to someone else reading the repo)
-and maybe cut the L8 section down, feels like it's padding.
+and maybe cut the license section down, feels like it's padding.

@@ -3,7 +3,7 @@
  * RFC-8628 device-code login so Grok runs on the subscription instead. Security:
  * endpoints are host-pinned to `*.x.ai`, and identity is always `grok-cli/*`
  * if a UA is needed, never `sypi` — this presents to x.ai as their own
- * first-party client, per design law L6. Client id comes from
+ * first-party client. Client id comes from
  * `profile.providers.xai.clientId` (default `grok-cli`), with the legacy
  * `XAI_OAUTH_CLIENT_ID` env as an override. OAuth tokens live in Pi's auth
  * store, never the profile.

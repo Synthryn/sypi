@@ -1,10 +1,10 @@
 /**
  * sypi-swagger — query an OpenAPI/Swagger spec without drowning in it.
  *
- * ONE tool (L2), every behavior behind `op:`. `load` fetches a spec (SSRF-safe:
+ * ONE tool, every behavior behind `op:`. `load` fetches a spec (SSRF-safe:
  * http(s) only, size-capped, host-pinned, external `$ref`s refused by default),
  * normalizes 2.0/3.0/3.1 → 3.1 so the query ops are version-agnostic, and caches
- * the result at `~/.pi/agent/sypi/swagger/` (L3). The list ops return names +
+ * the result at `~/.pi/agent/sypi/swagger/`. The list ops return names +
  * summaries only; the detail ops resolve `$ref` exactly one level and leave
  * deeper refs as links, which keeps output compact and circular schemas safe.
  */

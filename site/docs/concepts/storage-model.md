@@ -1,13 +1,13 @@
 # Storage Model
 
-Pi owns `~/.pi/agent/` (`PI_CODING_AGENT_DIR`). sypi lives inside it —
-there is no `~/.sypi/`.
+The vendored core owns `~/.pi/agent/` (`PI_CODING_AGENT_DIR`). sypi lives
+inside it — there is no `~/.sypi/`.
 
 ```text
 ~/.pi/agent/
-  extensions/                     # Pi loads every extension from here
-  settings.json                   # Pi's own config; pi install patches the packages entry
-  auth.json                       # Pi's own OAuth store (native /login writes here)
+  extensions/                     # every extension loads from here
+  settings.json                   # core config; records the loaded extension set
+  auth.json                       # core OAuth store (native /login writes here)
   themes/                         # sypi-statusline installs maple.json here
   agents/                         # user-level agent-def overrides
   sypi/                        # ALL sypi global state

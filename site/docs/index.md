@@ -1,21 +1,22 @@
 # sypi
 
-sypi is a personal [Pi](https://pi.dev) coding-agent setup: one repo bundling
-69 independent extensions, declared under the `pi.extensions` key in the
-package's `package.json`. Pi (`@earendil-works/pi-coding-agent`) is the host
-and framework; sypi is what's built on top of it.
+sypi is a personal coding-agent setup: a hard fork of an upstream
+coding-agent monorepo, vendored straight into this repo with no upstream
+remote, plus 69 independent extensions of my own built on top and declared
+under the `pi.extensions` key in the package's `package.json`.
 
-The core rule behind the whole repo: never install or import someone else's
-Pi extension. Every feature here — memory, LSP, permissions, subagents,
-OAuth logins, the statusline — is rebuilt from scratch, on Pi's own platform
-APIs (`pi.registerTool`, `ctx.ui.*`, native OAuth helpers), the same way you'd
-import React rather than reimplement a rendering engine. Reading another
-extension's source for ideas is fine; depending on it is not.
+The core rule behind the extensions: never install or import someone
+else's ready-made extension. Every feature here — memory, LSP,
+permissions, subagents, OAuth logins, the statusline — is rebuilt from
+scratch, on the platform's own APIs (`pi.registerTool`, `ctx.ui.*`, native
+OAuth helpers). Reading another extension's source for ideas is fine;
+depending on it is not — the vendored core is the one exception, credited
+under its own license rather than reimplemented.
 
 ## Where to start
 
-- **[Installation](getting-started/installation.md)** — install Pi, then
-  install sypi as a Pi package.
+- **[Installation](getting-started/installation.md)** — clone the repo and
+  build it; there is nothing separate to install first.
 - **[Profiles](concepts/profiles.md)** — the one concept that determines
   everything else: which extensions load, which model runs, which
   permissions apply.
@@ -24,6 +25,7 @@ extension's source for ideas is fine; depending on it is not.
 
 ## License
 
-GNU General Public License v2. Derivatives stay open under GPLv2 — see the
-[license](https://github.com/jardo5/sypi/blob/master/LICENSE) for the full
-terms.
+Two licenses, not blurred together: the vendored core keeps the permissive
+license it arrived under, credited in [`LICENSE`](https://github.com/jardo5/sypi/blob/master/LICENSE);
+everything built on top of it in this repo is GNU General Public License
+v2, and derivatives of that part stay open under GPLv2.

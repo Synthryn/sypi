@@ -6,7 +6,7 @@
  * to top-k, never the whole store. Facts are namespaced by project slug (with a
  * shared `global` namespace), embedded with bge-small-en-v1.5, and stored in a
  * single sqlite-vec file under `~/.pi/agent/sypi/memory/`. Nothing is ever
- * written into the user's repo (L3). The store/embedder are injected so the
+ * written into the user's repo. The store/embedder are injected so the
  * whole surface is testable without a model download. A human-facing `/memory`
  * command (bare = list recent · `<query>` = search · `forget <id>` = delete)
  * shares the same store closure, so tool and command never diverge.
@@ -725,7 +725,7 @@ export function registerMemory(
   // Dream consolidation is opt-in; only wire the boundary hook when configured.
   if (dream !== undefined) wireDream(pi, getDeps, dream);
   // Failure memory is always on: ~0 standing cost, no LLM. Tests inject a
-  // temp-path store + clock; production defaults to the shared memory dir (L3).
+  // temp-path store + clock; production defaults to the shared memory dir.
   wireFailures(
     pi,
     failures ?? { store: new FailureStore(join(stateDir("memory"), "failures.json")) },

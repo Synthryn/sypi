@@ -55,5 +55,5 @@ setting, and every use is appended to `~/.pi/agent/sypi/logs/sandbox-bypass.log`
   `sandbox-exec` is not trusted — our profiles carry a per-process signature, and
   an unsigned wrapper is nested inside our deny-default outer (macOS can only
   further-restrict a nested sandbox, never widen it).
-- L1: imports only `sypi-core`. L2: no model-facing tool, no new command.
-  L3: state (the bypass log) lives under `~/.pi`, never the repo.
+- L10: imports only `sypi-core`. L9: no model-facing tool, no new command.
+  L11: state (the bypass log) lives under `~/.pi`, never the repo.

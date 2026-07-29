@@ -79,7 +79,7 @@ interface SypiSkill {
   source: "user" | "project";
 }
 
-/** LEGACY per-skill disable list, persisted in sypi global state (L3). */
+/** LEGACY per-skill disable list, persisted in sypi global state. */
 function togglePath(): string {
   return join(sypiHome(), "skills.json");
 }

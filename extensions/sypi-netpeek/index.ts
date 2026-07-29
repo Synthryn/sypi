@@ -2,11 +2,11 @@
  * sypi-netpeek: read the browser's Network tab directly, killing the
  * copy-paste-cURL-and-response-into-the-agent loop.
  *
- * ONE model tool, `netpeek`, with five ops (L2: one tool per domain, behaviour
+ * ONE model tool, `netpeek`, with five ops (one tool per domain, behaviour
  * via `op`):
  *   attach: connect to a Chromium browser's CDP over ws://localhost:9222,
  *           subscribe to the Network domain, and buffer request/response
- *           events into in-memory ext state (L3, nothing on disk or in the repo).
+ *           events into in-memory ext state (nothing on disk or in the repo).
  *   list: compact filterable table (method/host/path/status/size), ~10 tok/row.
  *   get: full request + response for one id, body fetched via
  *        Network.getResponseBody.
@@ -16,11 +16,11 @@
  *
  * The CDP client is built over an injectable transport seam (`./cdp.ts`), so
  * the whole flow is tested against an in-memory fake with no live browser. Zero
- * runtime deps (raw WebSocket + JSON, L7).
+ * runtime deps (raw WebSocket + JSON).
  *
  * SECURITY: every captured request/response is scrubbed by `./redact.ts` before
  * it enters model context: cookies, auth headers, and embedded tokens never
- * reach the model raw (see that module). netpeek imports only sypi-core (L1);
+ * reach the model raw (see that module). netpeek imports only sypi-core;
  * it shares the redaction primitives with the sypi-redact extension rather
  * than importing it.
  */

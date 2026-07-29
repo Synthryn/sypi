@@ -26,7 +26,7 @@ they are plain POSIX `sh`.
 
 Both check the whole tree rather than only staged files, so an unrelated
 lint or format failure elsewhere in your worktree will also block the
-commit. That is deliberate: `AGENTS.md` L21 says never commit with a red
+commit. That is deliberate: `AGENTS.md` L19 says never commit with a red
 gate.
 
 To re-arm the hooks by hand, or after cloning without installing:

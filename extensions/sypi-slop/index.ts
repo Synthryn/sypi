@@ -291,7 +291,7 @@ function fixFor(report: ScanReport, ruleId: string): string {
 
 /**
  * Copy each bundled `rules/*.json` into the user dir only when absent —
- * idempotent, never overwriting a hand-edited file (L3 / L10 clause 4). Returns
+ * idempotent, never overwriting a hand-edited file. Returns
  * any per-file seed failure as a warning notice.
  */
 function seedRules(): string[] {

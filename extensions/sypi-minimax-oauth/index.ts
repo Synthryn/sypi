@@ -8,7 +8,7 @@
  * `openai-completions`) and attaches the Coding Plan OAuth flow so `/login`
  * puts MiniMax on the subscription. The flow is a PKCE + user_code grant, not
  * plain RFC-8628, so it is implemented here rather than on core/oauth-device.
- * Identity is the official Coding Plan client id, never `sypi` (L6);
+ * Identity is the official Coding Plan client id, never `sypi`;
  * endpoints are host-pinned to MiniMax's own domains. The API host comes from
  * `profile.providers.minimax.host` (region-selecting; empty = region default),
  * with the legacy `MINIMAX_API_HOST` env as an override. `MINIMAX_API_KEY` stays
@@ -22,7 +22,7 @@ import { OAuthError } from "../../core/oauth-device.ts";
 
 export type MinimaxRegion = "global" | "cn";
 
-/** Official MiniMax Coding Plan OAuth client id. L6: never `sypi`. */
+/** Official MiniMax Coding Plan OAuth client id. Never `sypi`. */
 export const MINIMAX_CLIENT_ID = "78257093-7e40-4613-99e0-527b14b39113";
 export const MINIMAX_OAUTH_SCOPE = "group_id profile model.completion";
 export const MINIMAX_USER_CODE_GRANT = "urn:ietf:params:oauth:grant-type:user_code";

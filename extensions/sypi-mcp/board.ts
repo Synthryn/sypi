@@ -6,7 +6,7 @@
  * / inactive reason (never truncated). Enter drills in by requesting a
  * reconnect of the hovered server; Esc closes. Mirrors
  * `sypi-subagents/drilldown.ts`'s shape (SelectList + detail panel below),
- * but scoped locally — no cross-extension import (L1).
+ * but scoped locally — no cross-extension import.
  */
 import type { ThemeColor } from "@synthryn/sypi-coding-agent";
 import type {

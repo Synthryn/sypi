@@ -7,7 +7,7 @@
  * rolling ~10s window of output-token deltas aggregated across ALL live
  * children, and surface two session-entry shapes so the statusline can
  * render combined tok/s + per-agent totals. Session entries are the ONLY channel
- * back to the parent (L1) — nothing is imported from another extension. Both the
+ * back to the parent — nothing is imported from another extension. Both the
  * clock and the append sink are injected, so the window + heartbeat rate-limit
  * are deterministic under test.
  */

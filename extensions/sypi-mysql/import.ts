@@ -4,7 +4,7 @@
  * Pure: no fs, no network, no keyring. Filesystem existence is injected as an
  * `exists` predicate so `resolveKeyFile`/`mergeImport` stay testable, exactly as
  * `gate.ts` keeps the parser at its edge. Two sources are supported, both owned
- * as ONE known format each (L7: no runtime XML/JDBC dependency):
+ * as ONE known format each (no runtime XML/JDBC dependency):
  *
  *  - MySQL Workbench `connections.xml` (GRT format): `db.mgmt.Connection`
  *    entries, each with a `name` and a `parameterValues` dict.

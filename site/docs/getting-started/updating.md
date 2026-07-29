@@ -1,12 +1,13 @@
 # Updating
 
 ```bash
-pi update --extensions                          # reconcile installed packages to their configured git refs
-pi update --all                                  # the above, plus update Pi itself
-pi install git:github.com/jardo5/sypi@<ref>   # move to a specific tag or commit
+git pull                          # or: git checkout <tag-or-commit>
+npm install
+npm run build:packages
 ```
 
-Re-running `pi install` also reconciles the clone.
+There is no separate package to reconcile — the vendored core and every
+extension update together, in one clone.
 
 Updating never touches your user config or profile edits (see
-[Config sync](installation.md#config-sync)) — only the extension code itself.
+[Config sync](installation.md#config-sync)) — only the repo's own code.

@@ -1200,7 +1200,7 @@ const NOTICE_BRIEF_MAX = 120;
 /**
  * One settled-notice line (model-facing): id, name, outcome, and the first
  * line of the result as a brief — enough to route, never the whole answer
- * (op:status serves that on demand; L4 keeps the push cheap).
+ * (op:status serves that on demand; keeping the push itself cheap).
  */
 export function settledNoticeText(record: AgentRecord, outcome: ChildOutcome): string {
   const first = (outcome.result ?? "").split("\n", 1)[0]?.trim() ?? "";

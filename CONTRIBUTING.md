@@ -1,9 +1,10 @@
 # Contributing to sypi
 
-Thanks for helping out. sypi is a personal Pi coding-agent setup built as
-a collection of independent Pi extensions. The binding rules — design laws,
-storage model, TypeScript strictness, glyph policy, commit conventions —
-live in [`AGENTS.md`](./AGENTS.md). Read it before you open a PR.
+Thanks for helping out. sypi is a personal coding-agent setup: a hard fork
+with an upstream core vendored in, plus a collection of independent
+extensions built on top. The binding rules — design laws, storage model,
+TypeScript strictness, glyph policy, commit conventions — live in
+[`AGENTS.md`](./AGENTS.md). Read it before you open a PR.
 
 ## The gate
 
@@ -35,4 +36,4 @@ enforces Conventional Commits. Emergency bypass is `git commit --no-verify`
 
 Conventional Commits, present tense, scoped to one extension where possible:
 `feat(hashline): ...`, `fix(core): ...`, `docs: ...`. Commit only when asked;
-never commit with `check` red or a banned path (see `AGENTS.md` §1).
+never commit with `check` red or a banned path (see `AGENTS.md` L3).

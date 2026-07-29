@@ -74,7 +74,7 @@ function matchRepo(
 
 /**
  * Did any bash command this session run `format`? Containment, not equality:
- * L5 rewrites a plain command through rtk (`npm run format` is recorded as
+ * bash is rewritten through rtk (`npm run format` is recorded as
  * `rtk npm run format`), and a real invocation often carries a `cd …  &&`
  * prefix or trailing flags. Whitespace is collapsed so spacing never decides.
  */

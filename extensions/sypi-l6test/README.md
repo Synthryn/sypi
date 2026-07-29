@@ -1,6 +1,6 @@
 # sypi-l6test
 
-L6 first-party identity self-test after Pi upgrades. L6 -- present as the
+L14 first-party identity self-test after Pi upgrades. L14 -- present as the
 provider's OFFICIAL client on subscription-OAuth requests, never as `sypi` --
 is the most security-sensitive law, and a Pi upgrade can silently break header
 shaping (a hardcoded `claude-code/2.1.97` drifted stale after a Pi bump).

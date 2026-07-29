@@ -15,7 +15,7 @@
  * request is never touched (injecting `provider` there could break it).
  *
  * `/provider` manages the pins: pick a model, then a provider (the live list is
- * fetched from OpenRouter's public providers endpoint, cached locally). L2 — no
+ * fetched from OpenRouter's public providers endpoint, cached locally). No
  * tool, one command.
  *
  * Storage: pins are one config surface — `profile.openrouter.pins` in
@@ -145,7 +145,7 @@ const RoutingFileSchema = Type.Object({
 });
 export type RoutingFile = Static<typeof RoutingFileSchema>;
 
-/** Side-file path: `~/.pi/agent/sypi/openrouter/routing.json` (L3-scoped). */
+/** Side-file path: `~/.pi/agent/sypi/openrouter/routing.json`. */
 export function routingPath(): string {
   return join(stateDir("openrouter"), "routing.json");
 }
@@ -209,7 +209,7 @@ export function applyRouting(payload: unknown, routing: Record<string, string>):
 
 const PROVIDERS_URL = "https://openrouter.ai/api/v1/providers";
 
-/** Cached providers file: `~/.pi/agent/sypi/openrouter/providers.json` (L3-scoped). */
+/** Cached providers file: `~/.pi/agent/sypi/openrouter/providers.json`. */
 function providersCachePath(): string {
   return join(stateDir("openrouter"), "providers.json");
 }

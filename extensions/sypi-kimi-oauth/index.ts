@@ -10,7 +10,7 @@
  * session at `~/.kimi-code/credentials/kimi-code.json` is reused read-only.
  * Endpoints are host-pinned to `auth.kimi.com` / `api.kimi.com`; outbound
  * identity is the official Kimi Code CLI (client id, `kimi-code-cli/*` UA and
- * `X-Msh-*` headers) — never `sypi` (L6).
+ * `X-Msh-*` headers) — never `sypi`.
  */
 import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
 import type {
@@ -41,7 +41,7 @@ import { deviceLogin, refreshTokens } from "../../core/oauth-device.ts";
 export const KIMI_DEVICE_AUTH_URL = "https://auth.kimi.com/api/oauth/device_authorization";
 export const KIMI_TOKEN_URL = "https://auth.kimi.com/api/oauth/token";
 export const KIMI_BASE_URL = "https://api.kimi.com/coding/v1";
-/** Official Kimi Code CLI OAuth client id (L6 — fixed, never `sypi`). */
+/** Official Kimi Code CLI OAuth client id — fixed, never `sypi`. */
 export const KIMI_CLIENT_ID = "17e5f671-d194-4dfb-9706-5516cb48c098";
 /** Upstream kimi-code CLI version mirrored into the identity headers. */
 export const KIMI_UPSTREAM_VERSION = "0.26.0";
@@ -55,7 +55,7 @@ export const KIMI_API = "kimi-openai-completions";
 export const PROVIDER_ID = "kimi-coding";
 
 // ---------------------------------------------------------------------------
-// First-party identity (L6): device model / id + X-Msh-* headers
+// First-party identity: device model / id + X-Msh-* headers
 // ---------------------------------------------------------------------------
 
 /** Canonical OS names used by Kimi Code identity headers. */

@@ -2,7 +2,7 @@
  * Pi ⇄ Anthropic Messages conversion for the OAuth stream.
  *
  * Converts Pi's message/tool shapes to Anthropic params and back. On OAuth
- * requests, tool names are shimmed to Claude Code's canonical names (L6) and
+ * requests, tool names are shimmed to Claude Code's canonical names and
  * mapped back on the way in. Also repairs histories that would 400: orphan
  * `tool_use` blocks get synthetic error `tool_result`s, aborted/errored
  * assistant turns are dropped, and lone surrogates are sanitized.
@@ -23,7 +23,7 @@ import type {
 } from "@synthryn/sypi-ai/compat";
 import { sanitizeSurrogates } from "./prompt.ts";
 
-/** Claude Code's canonical tool names — presented verbatim on OAuth (L6). */
+/** Claude Code's canonical tool names — presented verbatim on OAuth. */
 export const CLAUDE_CODE_TOOL_NAMES = [
   "Read",
   "Write",

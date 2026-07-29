@@ -2,7 +2,7 @@ import { defineConfig } from "vitest/config";
 
 export default defineConfig({
   test: {
-    // default pattern + each extension's `test.ts` (PLAN L9 naming)
+    // default pattern + each extension's own `test.ts`
     include: ["**/*.test.ts", "extensions/**/test.ts"],
     // Peer-agent worktrees carry stale test copies that read the main tree's
     // files (schema-sync etc.) — never part of this checkout's suite.

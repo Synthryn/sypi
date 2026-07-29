@@ -1,4 +1,4 @@
-# bench (T-318) — cross-harness benchmark sandbox
+# bench — cross-harness benchmark sandbox
 
 A controlled benchmark comparing sypi against other agent CLIs (Pi, opencode,
 Claude Code) on identical work. Every harness is driven through the SAME
@@ -25,7 +25,7 @@ the pty driver's `@xterm/headless` import resolves to the package's ESM build
 via vite's resolver, which keeps the bench dependency-free. vitest owns the CLI
 argv, hence `BENCH_*` env.
 
-### Isolated Docker run (T-370)
+### Isolated Docker run
 
 `Dockerfile.bench` (repo root) builds a standalone image that runs only this
 suite — no dev shell, no other extensions' deps. It reads `OPENROUTER_API_KEY`

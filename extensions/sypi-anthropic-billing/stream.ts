@@ -7,7 +7,7 @@
  * stock implementation. For the anthropic provider it drives the official
  * @anthropic-ai/sdk client directly, presenting the exact Claude Code identity
  * on OAuth tokens (Bearer auth, pinned UA, x-app, beta flags, identity system
- * block, tool-name shims, L6) while API-key requests stay first-party too.
+ * block, tool-name shims) while API-key requests stay first-party too.
  * The HTTP client is injectable so streaming is tested offline.
  */
 import Anthropic from "@anthropic-ai/sdk";
@@ -39,7 +39,7 @@ import {
 import { anthropicConfigBlock, buildAnthropicSystemPrompt, resolveRewriteMode } from "./prompt.ts";
 
 /**
- * Beta flags Claude Code sends on OAuth requests (L6).
+ * Beta flags Claude Code sends on OAuth requests.
  * fine-grained-tool-streaming is deliberately absent: it ships raw unvalidated
  * tool-input JSON that can break mid-stream on large edits; default streaming
  * has the server validate/buffer tool JSON.
@@ -54,7 +54,7 @@ const API_KEY_BETAS = ["interleaved-thinking-2025-05-14"] as const;
 
 /** Headers OAuth callers must never override with their own auth. */
 const OAUTH_BLOCKED_HEADERS = new Set(["x-api-key", "authorization"]);
-/** Identity strings that must never reach Anthropic (L6). */
+/** Identity strings that must never reach Anthropic. */
 const IDENTITY_LEAKS = ["sypi", "pi-coding-agent"] as const;
 
 function leaksIdentity(name: string, value: string | null): boolean {
@@ -153,13 +153,13 @@ function headersToRecord(headers: Headers): Record<string, string> {
   return record;
 }
 
-/** Production deps: the official Anthropic SDK client (L6 wire identity). */
+/** Production deps: the official Anthropic SDK client, wire identity intact. */
 export function defaultStreamDeps(): StreamDeps {
   return {
     createClient: (config) => {
       const defaultHeaders: Record<string, string> = { ...config.defaultHeaders };
       if (config.isOAuth) defaultHeaders["authorization"] = `Bearer ${config.apiKey}`;
-      // L6 witness: this client sits BELOW Pi's `before_provider_headers`
+      // Identity witness: this client sits BELOW Pi's `before_provider_headers`
       // event, so publish the exact default-header map handed to the SDK
       // through core's identity witness for external verification.
       // Credential values are redacted inside core before fan-out, and

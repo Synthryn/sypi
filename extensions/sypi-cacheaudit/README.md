@@ -24,9 +24,9 @@ Each finding names its region (system prompt is worst: deepest cache reuse) and 
 
 **Surfaces (one registration).**
 
-- **`/cacheaudit`** (on demand): full audit of the last-assembled prefix, rendered to the UI. The only command; registers **no model-facing tool** (L2). A diagnostic the user runs, not the model, so a command, not a tool `op`.
+- **`/cacheaudit`** (on demand): full audit of the last-assembled prefix, rendered to the UI. The only command; registers **no model-facing tool** (L9). A diagnostic the user runs, not the model, so a command, not a tool `op`.
 - **`context` hook** (periodic): captures the prefix each turn for the command and, **once per session** and only when opted in, notifies if a HIGH-severity item is voiding the cache. Read-only: it never mutates the context.
 
 **Profile config** (`cacheaudit` key): `auto` (default `false`) enables the passive once-per-session notice. Default off keeps the on-demand command the primary surface and the default path free of nags; read defensively off the active profile (core's `Profile` type does not declare the key).
 
-**Laws.** L1: imports only `sypi-core` (via `config`) plus host types; the pure `audit`/`detectors` modules import nothing. L2: one command, zero tools. L3: no state outside the session; the prefix snapshot and once-per-session latch are in-memory. The audit is bounded and deterministic; the config reader and passive gate are injectable (`registerCacheAudit(pi, deps)`) so the wiring is driven without a host in `test.ts`.
+**Laws.** L10: imports only `sypi-core` (via `config`) plus host types; the pure `audit`/`detectors` modules import nothing. L9: one command, zero tools. L11: no state outside the session; the prefix snapshot and once-per-session latch are in-memory. The audit is bounded and deterministic; the config reader and passive gate are injectable (`registerCacheAudit(pi, deps)`) so the wiring is driven without a host in `test.ts`.

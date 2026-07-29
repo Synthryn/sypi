@@ -1,5 +1,5 @@
 /**
- * check-boundaries — static boundary linter for the gate. Enforces L1 imports,
+ * check-boundaries — static boundary linter for the gate. Enforces L10 imports,
  * the UI layer ban on raw box-drawing/width-math, and the theme-binding
  * crash class, plus an oversize advisory. Pure line/regex scan, no TS compile.
  */
@@ -70,7 +70,7 @@ function loadAllowlist(): Allowlist {
 
 function ruleGroup(v: Violation): string {
   return v.message.startsWith("deep core") || v.message.startsWith("cross-extension")
-    ? "L1 imports"
+    ? "L10 imports"
     : v.message.startsWith("crash-class")
       ? "theme-binding"
       : v.message.startsWith("raw box-drawing")
@@ -116,7 +116,7 @@ function checkL1(file: string, lines: string[], out: Violation[]): void {
     }
     const kind = spec.startsWith("../../core/")
       ? `deep core import (skips the barrel) — import from "../../core/index.ts" instead`
-      : `cross-extension import — an extension may import only "../../core/index.ts" (L1)`;
+      : `cross-extension import — an extension may import only "../../core/index.ts" (L10)`;
     out.push({ file: relPath, line: i + 1, message: `${kind}: "${spec}"` });
   });
 }

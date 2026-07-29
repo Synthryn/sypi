@@ -59,7 +59,7 @@ const SYSTEM_PROMPT =
 
 // ── gate ────────────────────────────────────────────────────────────────────
 
-/** Persisted dream bookkeeping (under `~/.pi/agent/sypi/memory/`, L3). */
+/** Persisted dream bookkeeping (under `~/.pi/agent/sypi/memory/`). */
 export interface DreamState {
   /** Epoch ms of the last successful dream run (0 = never). */
   lastRunAt: number;

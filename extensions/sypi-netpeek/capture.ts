@@ -4,7 +4,7 @@
  *
  * A `NetworkBuffer` folds CDP Network events (or HAR-imported entries) into one
  * `NetworkEntry` per request, keyed by a stable netpeek id (`n1`, `n2`, …). It
- * is L3-clean: purely in-memory, capped so a long session cannot grow without
+ * stays purely in-memory, capped so a long session cannot grow without
  * bound, never written to disk or the repo. Every
  * formatter routes its output through `./redact.ts` first, so no captured
  * cookie/auth header/token reaches model context unmasked.

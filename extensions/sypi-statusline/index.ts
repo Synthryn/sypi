@@ -1422,7 +1422,7 @@ export function createTpsHold(holdMs: number = TPS_HOLD_MS): TpsHold {
   };
 }
 
-// ── tempo cap cache (L3) ──────────────────────────────────────────────
+// ── tempo cap cache ──────────────────────────────────────────────────
 
 function tempoCachePath(): string {
   return join(stateDir("."), "tempo-cache.json");
@@ -1471,7 +1471,7 @@ export default function (pi: ExtensionAPI): void {
   const tpsHold = createTpsHold();
   // the tempo ledger (TTFT + gated gen-speed), off unless the active
   // profile enables it. `learnedCaps` supplements the static per-model cap map
-  // from stall-free non-tool turns, persisted to sypi/tempo-cache.json (L3).
+  // from stall-free non-tool turns, persisted to sypi/tempo-cache.json.
   const tempo = new TempoLedger();
   let tempoEnabled = false;
   const learnedCaps = new Map<string, number>();

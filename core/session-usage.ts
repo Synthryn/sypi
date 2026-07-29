@@ -1,5 +1,5 @@
 /**
- * sypi-core/session-usage — session token + cost accounting (L1 shared).
+ * sypi-core/session-usage — session token + cost accounting, shared core.
  * Pure folds over `ctx.sessionManager.getEntries()`; `sessionCost` takes an
  * injected `isOAuth` predicate so core stays free of any `ctx.modelRegistry` call.
  */

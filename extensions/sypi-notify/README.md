@@ -48,7 +48,7 @@ token is stored, the push is skipped and you are warned once -- the turn is neve
 broken. A mistyped non-secret setting likewise falls back to its default and warns
 you once, rather than being silently ignored.
 
-Laws: L1 (imports only `sypi-core`), L2 (no model-facing tool, no new
-command), L3 (config lives in the profile under `~/.pi`; turn timings are
-in-memory per session), L7 (dependency-free -- native tools via `pi.exec`, ntfy
+Laws: L10 (imports only `sypi-core`), L9 (no model-facing tool, no new
+command), L11 (config lives in the profile under `~/.pi`; turn timings are
+in-memory per session), L21 (dependency-free -- native tools via `pi.exec`, ntfy
 via plain `fetch`).

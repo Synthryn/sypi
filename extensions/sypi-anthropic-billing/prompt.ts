@@ -1,5 +1,5 @@
 /**
- * System-prompt shaping for Claude Pro/Max OAuth requests (L6): OAuth traffic
+ * System-prompt shaping for Claude Pro/Max OAuth requests: OAuth traffic
  * must present as Claude Code, so the identity block leads, Pi-identifying
  * paragraphs are dropped, and standalone `Pi`/`pi` mentions are rewritten per
  * `profile.anthropic.rewriteMode` (env-overridable via
@@ -14,7 +14,7 @@ import {
   type ReadExtConfigOptions,
 } from "../../core/index.ts";
 
-/** The exact identity Anthropic's first-party CLI presents (L6). */
+/** The exact identity Anthropic's first-party CLI presents. */
 export const CLAUDE_CODE_IDENTITY = "You are Claude Code, Anthropic's official CLI for Claude.";
 
 /** Paragraphs containing these can identify Pi and are always removed. */

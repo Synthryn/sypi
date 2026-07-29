@@ -90,7 +90,7 @@ import {
 
 const OAT = "sk-ant-oat01-test-access";
 
-/** UA is `claude-code/<semver>` (runtime-resolved; L6), never a sypi identity. */
+/** UA is `claude-code/<semver>` (runtime-resolved), never a sypi identity. */
 const USER_AGENT_PATTERN = /^claude-code\/\d+\.\d+\.\d+$/;
 
 const failingFetch: typeof fetch = () => Promise.reject(new Error("offline"));
@@ -142,7 +142,7 @@ function fakeCallbackServer(code: string): (state: string) => Promise<CallbackSe
     });
 }
 
-describe("first-party identity constants (L6)", () => {
+describe("first-party identity constants", () => {
   it("pins Anthropic's official client id, endpoints, and UA", () => {
     expect(CLIENT_ID).toBe("9d1c250a-e61b-44d9-88ed-5944d1962f5e");
     expect(AUTHORIZE_URL).toBe("https://claude.ai/oauth/authorize");
@@ -163,7 +163,7 @@ describe("first-party identity constants (L6)", () => {
   });
 });
 
-describe("user agent (runtime version, L6)", () => {
+describe("user agent (runtime version)", () => {
   it("formats as claude-code/<version> from the runtime resolver", () => {
     expect(computeUserAgent(() => "2.1.211")).toBe("claude-code/2.1.211");
     expect(computeUserAgent(() => "9.9.9")).toMatch(USER_AGENT_PATTERN);
@@ -371,7 +371,7 @@ describe("token refresh", () => {
   });
 });
 
-describe("system prompt shaping (L6)", () => {
+describe("system prompt shaping", () => {
   const piPrompt = "You are Pi, a coding agent.\n\nSee pi-coding-agent docs.\n\nUse pi tools well.";
 
   it("leads with the Claude Code identity and scrubs Pi on OAuth", () => {
@@ -671,7 +671,7 @@ describe("request headers", () => {
     expect(JSON.stringify(headers).toLowerCase()).not.toContain("sypi");
   });
 
-  it("drops upstream auth overrides and identity leaks (L6)", () => {
+  it("drops upstream auth overrides and identity leaks", () => {
     const headers = makeDefaultHeaders(true, {
       "X-Api-Key": "evil",
       Authorization: "Basic evil",
@@ -698,7 +698,7 @@ describe("request headers", () => {
   });
 });
 
-describe("identity witness (L6 observability)", () => {
+describe("identity witness (observability)", () => {
   // The production injector (defaultStreamDeps) sits below Pi's
   // `before_provider_headers` event, so this verifies the identity from the
   // observation published here. Client construction is local; no request

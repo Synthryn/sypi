@@ -923,7 +923,7 @@ describe("sypi-memory provenance — op:why", () => {
   });
 });
 
-// ── /memory board (L10 boardOnEnterStandard) ─────────────────────────
+// ── /memory board (boardOnEnterStandard) ──────────────────────────────
 
 /** Identity SelectListTheme so the board renders without an initialized theme. */
 const FAKE_BOARD_THEME: SelectListTheme = {

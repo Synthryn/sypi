@@ -131,7 +131,7 @@ describe("spill store", () => {
     const original = hugeDump();
     const path = spillOriginal(original);
     expect(path).toBeDefined();
-    expect(path?.startsWith(h.home)).toBe(true); // L3: never the user's project
+    expect(path?.startsWith(h.home)).toBe(true); // never the user's project
     expect(path).toContain("toolresult");
     expect(readFileSync(path ?? "", "utf8")).toBe(original);
   });
@@ -356,7 +356,7 @@ describe("tool_result hook", () => {
     expect(hasTruncationNote(text)).toBe(true);
     const path = /full output: (\S+) -/.exec(text)?.[1];
     expect(path).toBeDefined();
-    expect(path?.startsWith(h.home)).toBe(true); // L3: outside the user's repo
+    expect(path?.startsWith(h.home)).toBe(true); // outside the user's repo
     expect(readFileSync(path ?? "", "utf8")).toBe(original);
     expect(text).toContain("grep it or read a line range from that file");
   });

@@ -1,22 +1,22 @@
 # sypi
 
-My personal [Pi](https://pi.dev) coding-agent setup — a collection of
-independent Pi extensions built on Pi's own platform APIs. I rebuild the
-features I want _my way_ rather than installing someone else's extension. See
-[`AGENTS.md`](./AGENTS.md) for the design laws.
+My personal coding-agent setup: a hard fork of an upstream coding-agent
+monorepo, vendored in, with 69 of my own extensions built on top. I rebuild
+the features I want _my way_ rather than installing someone else's
+extension. See [`AGENTS.md`](./AGENTS.md) for the design laws.
 
-sypi is a standard **Pi package**: one repo bundling 69 extensions,
-declared under the `pi.extensions` key in [`package.json`](./package.json). Pi
-handles install, `npm install`, updates, and loading — there is no sypi CLI.
+sypi is one repo: the vendored core plus every extension, declared under
+the `pi.extensions` key in [`package.json`](./package.json). There is no
+separate host to install first.
 
 ## Install
 
 ```bash
-npm i -g @earendil-works/pi-coding-agent   # or the install script at https://pi.dev
-pi install git:github.com/jardo5/sypi
+git clone git:github.com/jardo5/sypi
+cd sypi && npm install && npm run build:packages
 ```
 
-Full install/update steps, first-run seeding, and the `~/.pi/agent/sypi/`
+Full build/update steps, first-run seeding, and the `~/.pi/agent/sypi/`
 storage model: see [Installation](https://jardo5.github.io/sypi/getting-started/installation/)
 on the docs site.
 

@@ -16,4 +16,4 @@ Free terminal-native polish behind profile toggles: three OSC escape families, e
 { "osc": { "hyperlinks": true, "marks": true, "progress": true } }
 ```
 
-**Laws.** L1: imports only `sypi-core`. L2: registers **no** model-facing tool. L3: no in-repo state; toggles live in the profile.
+**Laws.** L10: imports only `sypi-core`. L9: registers **no** model-facing tool. L11: no in-repo state; toggles live in the profile.

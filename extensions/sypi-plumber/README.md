@@ -54,10 +54,10 @@ never dump the whole table back into context.
 
 ## Design notes
 
-- L1: imports only `sypi-core` (`stateDir`, `readJsonState`,
+- L10: imports only `sypi-core` (`stateDir`, `readJsonState`,
   `writeJsonState`).
-- L2: exactly one registered tool; all behavior via `op:`.
-- L3: the loaded table is cached at `~/.pi/agent/sypi/plumber/current.json`,
+- L9: exactly one registered tool; all behavior via `op:`.
+- L11: the loaded table is cached at `~/.pi/agent/sypi/plumber/current.json`,
   never the user's repo.
-- L7: dependency-free. The JSON/CSV parsers, the SQL parser, and the query
+- L21: dependency-free. The JSON/CSV parsers, the SQL parser, and the query
   engine are all hand-rolled.
