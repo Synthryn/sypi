@@ -21,9 +21,11 @@ const THEME_OPTIONS: Array<{ value: TerminalTheme; label: string }> = [
 	{ value: "light", label: "Light" },
 ];
 
+// Declining must stay first: analyticsIndex starts at 0 and moveSelection clamps to it, so
+// index 0 is the resting position and sharing must never be reachable without a keypress.
 const ANALYTICS_OPTIONS: Array<{ value: boolean; label: string }> = [
-	{ value: true, label: "Share anonymous usage data" },
 	{ value: false, label: "Don't share" },
+	{ value: true, label: "Share anonymous usage data" },
 ];
 
 const SETUP_LOGO_LINES = ["██████", "██  ██", "████  ██", "██    ██"];

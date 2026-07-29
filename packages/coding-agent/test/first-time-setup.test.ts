@@ -1,10 +1,17 @@
+import { setKeybindings } from "@synthryn/sypi-tui";
 import { mkdtempSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { shouldRunFirstTimeSetup } from "../src/cli/startup-ui.ts";
 import { ENV_AGENT_DIR } from "../src/config.ts";
+import { KeybindingsManager } from "../src/core/keybindings.ts";
 import { SettingsManager } from "../src/core/settings-manager.ts";
+import {
+	FirstTimeSetupComponent,
+	type FirstTimeSetupResult,
+} from "../src/modes/interactive/components/first-time-setup.ts";
+import { initTheme } from "../src/modes/interactive/theme/theme.ts";
 
 describe("shouldRunFirstTimeSetup", () => {
 	const originalPiExperimental = process.env.PI_EXPERIMENTAL;
@@ -91,5 +98,46 @@ describe("analytics settings", () => {
 		manager.setEnableAnalytics(true);
 
 		expect(manager.getTrackingId()).toBe(trackingId);
+	});
+});
+
+describe("first-time setup analytics default", () => {
+	const CONFIRM = "\n";
+	const DOWN = "j";
+
+	beforeAll(() => {
+		initTheme("dark");
+	});
+
+	beforeEach(() => {
+		setKeybindings(new KeybindingsManager());
+	});
+
+	function runSetup(keys: string[]): FirstTimeSetupResult | undefined {
+		let submitted: FirstTimeSetupResult | undefined;
+		const component = new FirstTimeSetupComponent({
+			detectedTheme: "dark",
+			onThemePreview: () => undefined,
+			onSubmit: (result) => {
+				submitted = result;
+			},
+			onCancel: () => undefined,
+		});
+		for (const key of keys) {
+			component.handleInput(key);
+		}
+		return submitted;
+	}
+
+	it("does not enable analytics when the user confirms through every step", () => {
+		const result = runSetup([CONFIRM, CONFIRM]);
+
+		expect(result?.shareAnalytics).toBe(false);
+	});
+
+	it("enables analytics only after the user moves off the default option", () => {
+		const result = runSetup([CONFIRM, DOWN, CONFIRM]);
+
+		expect(result?.shareAnalytics).toBe(true);
 	});
 });
