@@ -44,11 +44,16 @@ function readGeneratorOptions(args: string[]): {
 	let jsonOnly = false;
 	let jsonOutputDir: string | undefined;
 	let pretty = false;
+	let allowRefresh = false;
 
 	for (let index = 0; index < args.length; index++) {
 		const arg = args[index];
 		if (arg === "--strict") {
 			strict = true;
+			continue;
+		}
+		if (arg === "--allow-refresh") {
+			allowRefresh = true;
 			continue;
 		}
 		if (arg === "--data-only") {
@@ -74,6 +79,15 @@ function readGeneratorOptions(args: string[]): {
 
 	if (jsonOnly && !jsonOutputDir) throw new Error("--json-only requires --json-output");
 	if (dataOnly && (jsonOnly || jsonOutputDir)) throw new Error("--data-only cannot be combined with JSON catalog output");
+	// This fork commits src/providers/data/ instead of gitignoring it, so a run that writes into
+	// the tree is only ever a deliberate refresh. Builds reach the providers as readily as a
+	// refresh does, and twice rewrote the committed snapshot during unrelated work. Refusing here,
+	// before the first fetch, is what keeps a networked build from doing it a third time.
+	if (!jsonOnly && !allowRefresh) {
+		throw new Error(
+			"Refusing to regenerate the committed model data without --allow-refresh. Run `npm run model-data -- --refresh` from the repository root.",
+		);
+	}
 	return { strict, dataOnly, jsonOnly, jsonOutputDir, pretty };
 }
 

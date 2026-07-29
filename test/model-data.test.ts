@@ -3,21 +3,83 @@
  * must hold: the gate never reaches a network path, and a refresh reports which
  * model ids disappeared — the change class that breaks a pinned profile.
  */
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
-import { compareCatalogs, staleness } from "../scripts/model-data.ts";
+import { compareCatalogs, modelDataAge, staleness } from "../scripts/model-data.ts";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const DAY = 86_400_000;
 const EPOCH = "2026-01-01T00:00:00.000Z";
+const DATA_DIR = join(ROOT, "packages", "ai", "src", "providers", "data");
+const GENERATOR = join(ROOT, "packages", "ai", "scripts", "generate-models.ts");
 
 type Manifest = { scripts?: Record<string, string> };
 
-const scripts =
-  (JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as Manifest).scripts ?? {};
+function manifestAt(dir: string): Manifest {
+  const path = join(dir, "package.json");
+  return existsSync(path) ? (JSON.parse(readFileSync(path, "utf8")) as Manifest) : {};
+}
+
+const scripts = manifestAt(ROOT).scripts ?? {};
+
+/** Every workspace whose scripts could reach the generator, root included. */
+function workspaceDirs(): string[] {
+  const dirs = [ROOT];
+  for (const group of [join(ROOT, "packages"), join(ROOT, "packages", "storage")]) {
+    if (!existsSync(group)) continue;
+    for (const entry of readdirSync(group, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue;
+      const dir = join(group, entry.name);
+      if (existsSync(join(dir, "package.json"))) dirs.push(dir);
+    }
+  }
+  return dirs.toSorted();
+}
+
+const NPM_RUN = /^npm\s+(?:--prefix\s+(\S+)\s+)?run\s+([\w:-]+)/u;
+
+/**
+ * Expands an npm script into the leaf commands it actually executes, following
+ * `npm run` and `npm --prefix … run` hops across workspaces. A guard that only
+ * inspects one script's text misses the generator sitting two hops down, which
+ * is exactly how a binary build reached it.
+ */
+function reachableCommands(dir: string, script: string, seen = new Set<string>()): string[] {
+  const key = `${dir}#${script}`;
+  if (seen.has(key)) return [];
+  seen.add(key);
+  const body = manifestAt(dir).scripts?.[script];
+  if (body === undefined) return [];
+  const leaves: string[] = [];
+  for (const segment of body.split("&&").map((part) => part.trim())) {
+    const hop = NPM_RUN.exec(segment);
+    if (hop === null) {
+      leaves.push(segment);
+      continue;
+    }
+    leaves.push(
+      ...reachableCommands(hop[1] === undefined ? dir : join(dir, hop[1]), hop[2] ?? "", seen),
+    );
+  }
+  return leaves;
+}
+
+function label(dir: string): string {
+  return `${relative(ROOT, dir) || "."}`;
+}
+
+function hashDataDir(): string {
+  const digest = createHash("sha256");
+  for (const name of readdirSync(DATA_DIR).toSorted()) {
+    digest.update(name).update(readFileSync(join(DATA_DIR, name)));
+  }
+  return digest.digest("hex");
+}
 
 const temps: string[] = [];
 
@@ -47,16 +109,56 @@ describe("model data refresh", () => {
     const check = scripts["check"] ?? "";
     expect(check).not.toContain("scripts/model-data");
     expect(check).toContain("build:packages");
-    // The ai package's own `build` regenerates from live provider APIs. Other
-    // packages have no such step, so only this one is pinned to `build:offline`.
     expect(scripts["build:packages"]).toContain("packages/ai run build:offline");
-    expect(scripts["build:packages"]).not.toMatch(/packages\/ai run build(?![:\w])/u);
+  });
+
+  it("keeps the generator out of every build, gate, and publish path", () => {
+    // The binary build reached the generator two hops down — through the
+    // coding-agent package's build:binary — while build:packages was clean.
+    const offenders: string[] = [];
+    for (const dir of workspaceDirs()) {
+      for (const name of Object.keys(manifestAt(dir).scripts ?? {})) {
+        if (!/^(?:build|check|test|prepublishOnly)/u.test(name)) continue;
+        const reached = reachableCommands(dir, name);
+        if (reached.some((command) => command.includes("generate-models"))) {
+          offenders.push(`${label(dir)}#${name}`);
+        }
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  it("gives the deliberate refresh door the only key to the generator", () => {
+    const carriers: string[] = [];
+    for (const dir of workspaceDirs()) {
+      for (const [name, body] of Object.entries(manifestAt(dir).scripts ?? {})) {
+        if (body.includes("--allow-refresh")) carriers.push(`${label(dir)}#${name}`);
+      }
+    }
+    expect(carriers).toEqual(["packages/ai#hydrate-model-data"]);
   });
 
   it("hydrates data without rewriting the vendored provider shards", () => {
-    const ai = JSON.parse(readFileSync(join(ROOT, "packages/ai/package.json"), "utf8")) as Manifest;
-    expect(ai.scripts?.["hydrate-model-data"]).toContain("--data-only");
+    expect(manifestAt(join(ROOT, "packages/ai")).scripts?.["hydrate-model-data"]).toContain(
+      "--data-only",
+    );
   });
+
+  it.each([["--strict"], ["--strict", "--data-only"]])(
+    "refuses to touch committed data when run as %s without the flag",
+    (...args: string[]) => {
+      // Refusal happens at argument parsing, before the first fetch, so this
+      // asserts the guard without the test itself ever needing a provider.
+      const before = hashDataDir();
+      const result = spawnSync(process.execPath, [GENERATOR, ...args], {
+        cwd: ROOT,
+        encoding: "utf8",
+      });
+      expect(result.status).not.toBe(0);
+      expect(`${result.stdout}${result.stderr}`).toContain("--allow-refresh");
+      expect(hashDataDir()).toBe(before);
+    },
+  );
 
   it("names the model ids a refresh dropped", () => {
     const before = fixture({ acme: { keep: model(1000, 1), gone: model(1000, 1) } });
@@ -94,5 +196,24 @@ describe("model data refresh", () => {
       ageDays: 1,
       level: "fresh",
     });
+  });
+
+  it("reads the committed age offline for the scheduled job to act on", () => {
+    const dir = mkdtempSync(join(tmpdir(), "model-data-age-"));
+    temps.push(dir);
+    const manifest = join(dir, ".manifest.json");
+    writeFileSync(manifest, JSON.stringify({ generatedAt: EPOCH }));
+    const now = Date.parse(EPOCH) + 45 * DAY;
+    expect(modelDataAge(now, { maxAgeDays: undefined, warnDays: 30 }, manifest)).toEqual({
+      generatedAt: EPOCH,
+      ageDays: 45,
+      level: "warn",
+    });
+
+    writeFileSync(manifest, JSON.stringify({ generatedAt: "not-a-date" }));
+    expect(modelDataAge(now, { maxAgeDays: undefined, warnDays: 30 }, manifest)).toBeUndefined();
+    expect(
+      modelDataAge(now, { maxAgeDays: undefined, warnDays: 30 }, join(dir, "absent.json")),
+    ).toBeUndefined();
   });
 });

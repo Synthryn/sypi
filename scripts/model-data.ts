@@ -168,18 +168,41 @@ export function staleness(
   return { ageDays, level: ageDays > options.warnDays ? "warn" : "fresh" };
 }
 
+export type ModelDataAge = {
+  generatedAt: string;
+  ageDays: number;
+  level: "fresh" | "warn" | "over";
+};
+
+/**
+ * Offline age of the committed data, read from the manifest's own stamp. The
+ * scheduled upstream review consumes this to decide whether to raise a refresh;
+ * nothing in the gate calls it, and it never reaches a provider.
+ */
+export function modelDataAge(
+  now: number,
+  options: Pick<Options, "maxAgeDays" | "warnDays"> = {
+    maxAgeDays: undefined,
+    warnDays: DEFAULT_WARN_DAYS,
+  },
+  manifestPath: string = MANIFEST,
+): ModelDataAge | undefined {
+  if (!existsSync(manifestPath)) return undefined;
+  const stamp = readJsonObject(manifestPath)["generatedAt"];
+  if (typeof stamp !== "string" || Number.isNaN(Date.parse(stamp))) return undefined;
+  return { generatedAt: stamp, ...staleness(stamp, now, options) };
+}
+
 function report(options: Options): number {
-  const manifest = readJsonObject(MANIFEST);
-  const stamp = manifest["generatedAt"];
-  const generatedAt = typeof stamp === "string" ? stamp : undefined;
-  if (generatedAt === undefined || Number.isNaN(Date.parse(generatedAt))) {
+  const age = modelDataAge(Date.now(), options);
+  if (age === undefined) {
     fail("manifest has no readable generation timestamp - re-run with --refresh");
   }
+  const { generatedAt, ageDays, level } = age;
 
   const files = providerFiles(DATA_DIR);
   let models = 0;
   for (const name of files) models += readCatalog(join(DATA_DIR, name)).size;
-  const { ageDays, level } = staleness(generatedAt, Date.now(), options);
 
   console.log(`model-data: generated ${generatedAt} (${ageDays}d ago)`);
   console.log(`model-data: ${files.length} providers, ${models} models`);
