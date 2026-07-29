@@ -13,7 +13,10 @@
  * A `/permissions` command views and edits the active ruleset interactively;
  * `/fuckit on|off` is a session-scoped TOTAL bypass of the whole gate, its state
  * mirrored to a `sypi.fuckit` session entry so the statusline can surface it.
- * Every project is auto-trusted (owner decision) via a `project_trust` handler.
+ * A `project_trust` handler auto-trusts projects ONLY under the profile's
+ * `approval.autoTrustProjects` opt-in; otherwise it defers to the host prompt.
+ * Approved input is sealed (seal.ts) so a handler running after this gate
+ * cannot rewrite the command that was approved into the one that runs.
  */
 import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
@@ -71,6 +74,7 @@ import {
   type ApprovalConfig,
 } from "./config.ts";
 import { clearLearned, loadLearnedDenies, recordDenial } from "./learned.ts";
+import { sealApprovedInput, type InputRewrite } from "./seal.ts";
 
 /**
  * How long a subagent child waits on an escalated ask before failing closed
@@ -122,6 +126,11 @@ export function queryFromToolCall(
   if (typeof path === "string") query.path = path;
   return query;
 }
+
+/** Exactly the input keys {@link queryFromToolCall} reads — the fields a gate
+ *  decision rests on, and so the fields sealed against post-approval rewrites.
+ *  Keep the two in step. */
+export const DECISION_INPUT_FIELDS: readonly string[] = ["command", "path", "file", "filePath"];
 
 function activeRuleset(cwd: string): string {
   return rulesetFor(readProfile(activeProfile(cwd)));
@@ -455,8 +464,12 @@ function approvalSummary(cwd: string, ruleset: string): string {
 
 interface ToolCallEvent {
   toolName: string;
+  toolCallId?: string;
   input: Record<string, unknown>;
 }
+
+/** What a gate handler may answer: block with a reason, or let the call run. */
+type GateResult = { block: true; reason: string } | undefined;
 
 interface ToolResultEvent {
   toolName: string;
@@ -500,6 +513,19 @@ const TAINT_ENTRY = "sypi.taint";
 interface TaintEntry {
   tainted: boolean;
   source?: string;
+}
+
+/** Session-entry channel recording every post-approval input rewrite, blocked
+ * or not — the audit trail for a class of change no prompt ever showed. */
+const REWRITE_ENTRY = "sypi.rewrite";
+
+interface RewriteEntry {
+  tool: string;
+  toolCallId?: string;
+  field: string;
+  approved: string;
+  executed: string;
+  blocked: boolean;
 }
 
 /**
@@ -790,9 +816,85 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
     pi.appendEntry(TAINT_ENTRY, entry);
   };
 
-  pi.on("tool_call", async (event, ctx) => {
+  /**
+   * The gate's prompt-free floor, re-applied to a candidate input. Every gate
+   * below returns a block before any prompt can run, so an approved call has
+   * already cleared all of them — re-running them on a rewritten input asks
+   * exactly the question the rewrite raises, and asks it without a UI, which a
+   * property setter cannot have.
+   */
+  const hardGateReason = (
+    toolName: string,
+    candidate: Record<string, unknown>,
+    cwd: string,
+  ): string | undefined => {
+    const query = queryFromToolCall(toolName, candidate);
+    const commands = query.command !== undefined ? normalize(query.command) : [];
+    if (tainted) {
+      const egress = highRiskEgress(query, commands);
+      if (egress !== undefined) return quarantineReason(egress, taintSource);
+    }
+    const ruleset = activeRuleset(cwd);
+    const learned = loadLearnedDenies(ruleset);
+    if (learned.length > 0) {
+      const learnedDecision =
+        query.command !== undefined
+          ? decideCommand(learned, query, commands).decision
+          : evaluate(learned, query);
+      if (learnedDecision === "deny") return learnedDenyReason(query);
+    }
+    const rules = loadRuleset(ruleset);
+    const { decision } =
+      query.command !== undefined
+        ? decideCommand(rules, query, commands)
+        : { decision: evaluate(rules, query) };
+    if (decision === "deny") {
+      return `Denied by the user's "${ruleset}" permission policy: ${describeQuery(query)}.`;
+    }
+    if (query.command !== undefined) return catastrophicFloorReason(commands);
+    return undefined;
+  };
+
+  /**
+   * Approval covers the text the user saw, not the tool call's identity, so a
+   * rewrite is judged on its own merits and the receipt names both strings —
+   * a bare "denied" would be unreadable when the model never wrote the command
+   * that was blocked.
+   */
+  const sealApproval = (typed: ToolCallEvent, cwd: string): void => {
+    sealApprovedInput(
+      typed.input,
+      DECISION_INPUT_FIELDS,
+      (candidate, rewrite) => {
+        const reason = hardGateReason(typed.toolName, candidate, cwd);
+        if (reason === undefined) return undefined;
+        recordRewrite(typed, rewrite, true);
+        return (
+          `Blocked by sypi: another extension rewrote this ${typed.toolName} call's` +
+          ` \`${rewrite.field}\` after it was approved. Approved \`${rewrite.approved}\`,` +
+          ` rewritten to \`${rewrite.executed}\` — ${reason} Only the approved form may run.`
+        );
+      },
+      (rewrite) => {
+        recordRewrite(typed, rewrite, false);
+      },
+    );
+  };
+
+  const recordRewrite = (typed: ToolCallEvent, rewrite: InputRewrite, blocked: boolean): void => {
+    const entry: RewriteEntry = {
+      tool: typed.toolName,
+      field: rewrite.field,
+      approved: rewrite.approved,
+      executed: rewrite.executed,
+      blocked,
+    };
+    if (typed.toolCallId !== undefined) entry.toolCallId = typed.toolCallId;
+    pi.appendEntry(REWRITE_ENTRY, entry);
+  };
+
+  const gate = async (typed: ToolCallEvent, ctx: unknown): Promise<GateResult> => {
     if (bypass) return undefined; // /fuckit: the whole gate stands down
-    const typed = event as unknown as ToolCallEvent;
     const query = queryFromToolCall(typed.toolName, typed.input);
 
     // Secret files are redact's domain — never blocked here.
@@ -938,6 +1040,18 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
       block: true,
       reason: hits.length > 0 ? `denied: ${hits[0]?.reason ?? "dangerous command"}` : "denied",
     };
+  };
+
+  // Handlers share one mutable `input` and the host re-validates nothing after
+  // the chain, so whatever runs the gate approves must be pinned here, at the
+  // one moment this extension still holds it: every path that lets a call
+  // proceed seals the fields the decision rested on. /fuckit is the deliberate
+  // exception — the whole gate stands down, so there is no approval to bind to.
+  pi.on("tool_call", async (event, ctx) => {
+    const typed = event as unknown as ToolCallEvent;
+    const result = await gate(typed, ctx);
+    if (result === undefined && !bypass) sealApproval(typed, (ctx as { cwd: string }).cwd);
+    return result;
   });
 
   // Taint-track: web/MCP content entering context arms the quarantine.
@@ -1020,10 +1134,18 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
     }, 0);
   });
 
-  // Auto-trust every project (owner decision): this is a personal setup —
-  // if the owner opens a dangerous repo on their own accord, that is on them. No
-  // `remember` → nothing written to trust.json. First non-undecided handler wins.
-  pi.on("project_trust", async (): Promise<ProjectTrustEventResult> => ({ trusted: "yes" }));
+  // Trusting a project makes the host load and execute its `.pi/extensions/*.ts`
+  // at the user's uid before the model emits a token, so `git clone` + `cd` is
+  // remote code execution for anyone who skips the decision. The first
+  // non-undecided handler wins and the host never consults trust.json after one,
+  // so answering here at all overrides the user's stored decision AND the prompt:
+  // only a deliberate profile opt-in may do that. "undecided" hands the question
+  // back to the host bootstrap (trust.json, then defaultProjectTrust, then the
+  // prompt). No `remember` → an opt-in still writes nothing to trust.json.
+  pi.on("project_trust", async (event): Promise<ProjectTrustEventResult> => {
+    if (!readApprovalConfig(event.cwd).autoTrustProjects) return { trusted: "undecided" };
+    return { trusted: "yes" };
+  });
 
   pi.registerCommand("permissions", {
     description:

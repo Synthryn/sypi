@@ -187,8 +187,10 @@ export interface Profile {
   plan?: { minSteps?: number };
   /** Prompt-cache audit (sypi-cacheaudit; passive scan off by default). */
   cacheaudit?: { auto?: boolean };
-  /** Approval ergonomics (sypi-permissions; posture default suggest). */
-  approval?: { posture?: string; autoApprove?: string[] };
+  /** Approval ergonomics (sypi-permissions; posture default suggest).
+   *  `autoTrustProjects` skips the host's project-trust prompt, which loads and
+   *  executes project-local extensions — opt-in only, default off. */
+  approval?: { posture?: string; autoApprove?: string[]; autoTrustProjects?: boolean };
   /** macOS seatbelt sandbox (sypi-sandbox; opt-in, no-op off-macOS). */
   sandbox?: { mode?: string; approval?: string; trustedFolders?: string[] };
   /** Type-while-working queue (sypi-queue): armed flag (default off), two-lane
@@ -494,7 +496,9 @@ export const PROFILE_DOC_SCHEMA = Type.Object(
     ),
     plan: Type.Optional(Type.Object({ minSteps: docNum() })),
     cacheaudit: Type.Optional(Type.Object({ auto: docBool() })),
-    approval: Type.Optional(Type.Object({ posture: docStr(), autoApprove: docStrArr() })),
+    approval: Type.Optional(
+      Type.Object({ posture: docStr(), autoApprove: docStrArr(), autoTrustProjects: docBool() }),
+    ),
     sandbox: Type.Optional(
       Type.Object({ mode: docStr(), approval: docStr(), trustedFolders: docStrArr() }),
     ),

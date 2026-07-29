@@ -1,10 +1,11 @@
 /**
  * sypi-permissions/config — approval ergonomics off the active profile.
  *
- * Reads an approval posture and autoApprove path globs from the profile's
- * `approval` key, validated defensively so a broken profile falls back to
- * the safe default (`suggest`, no globs). Never auto-approves alone — the
- * caller still runs the catastrophic floor, learned-deny, and quarantine.
+ * Reads an approval posture, autoApprove path globs, and the project auto-trust
+ * opt-in from the profile's `approval` key, validated defensively so a broken
+ * profile falls back to the safe default (`suggest`, no globs, no auto-trust).
+ * Never auto-approves alone — the caller still runs the catastrophic floor,
+ * learned-deny, and quarantine.
  */
 import { existsSync, realpathSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
@@ -29,10 +30,21 @@ export interface ApprovalConfig {
   posture: PermissionPosture;
   /** Path globs (cwd-relative) whose edits/writes skip confirmation under any posture. */
   autoApprove: string[];
+  /**
+   * Answer the host's `project_trust` event "yes" without asking. Trust makes
+   * the host load and execute `.pi/extensions/*.ts` from the project at the
+   * user's uid, so a directory entered is code run: opt-in only, never a
+   * default, and no posture implies it.
+   */
+  autoTrustProjects: boolean;
 }
 
-/** The safe default: conservative posture, no auto-approved paths. */
-export const DEFAULT_APPROVAL: ApprovalConfig = { posture: "suggest", autoApprove: [] };
+/** The safe default: conservative posture, no auto-approved paths, no auto-trust. */
+export const DEFAULT_APPROVAL: ApprovalConfig = {
+  posture: "suggest",
+  autoApprove: [],
+  autoTrustProjects: false,
+};
 
 const POSTURE_SCHEMA = Type.Union([
   Type.Literal("suggest"),
@@ -43,6 +55,7 @@ const POSTURE_SCHEMA = Type.Union([
 const APPROVAL_SCHEMA = Type.Object({
   posture: Type.Optional(POSTURE_SCHEMA),
   autoApprove: Type.Optional(Type.Array(Type.String())),
+  autoTrustProjects: Type.Optional(Type.Boolean()),
 });
 
 /**
@@ -60,6 +73,7 @@ export function readApprovalConfig(cwd: string): ApprovalConfig {
   return {
     posture: raw.posture ?? DEFAULT_APPROVAL.posture,
     autoApprove: raw.autoApprove ?? DEFAULT_APPROVAL.autoApprove,
+    autoTrustProjects: raw.autoTrustProjects ?? DEFAULT_APPROVAL.autoTrustProjects,
   };
 }
 
