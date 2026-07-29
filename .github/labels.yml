@@ -48,9 +48,6 @@
 - name: cacheaudit
   color: "c5def5"
   description: extensions/sypi-cacheaudit
-- name: caveman
-  color: "c5def5"
-  description: extensions/sypi-caveman
 - name: cc-seed
   color: "c5def5"
   description: extensions/sypi-cc-seed
@@ -129,6 +126,9 @@
 - name: osc
   color: "c5def5"
   description: extensions/sypi-osc
+- name: outclean
+  color: "c5def5"
+  description: extensions/sypi-outclean
 - name: permissions
   color: "c5def5"
   description: extensions/sypi-permissions

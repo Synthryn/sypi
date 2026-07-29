@@ -33,6 +33,7 @@ const ALLOWED_CLIMB = new Set([
   "../../core/index.ts",
   "../../core/lazy.ts",
   "../../core/bounder.ts",
+  "../../core/cc-seed.ts",
   "../../core/credentials.ts",
   "../../core/gate.ts",
   "../../core/llm-child.ts",

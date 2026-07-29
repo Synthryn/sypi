@@ -62,11 +62,11 @@ function completion(data: Record<string, unknown>): {
 
 const CWD = "/tmp/proj";
 const CLAUDE_MD = "# rules\nalways test things";
-const APPEND = "APPEND-BLOCK caveman ultra";
+const APPEND = "APPEND-BLOCK terse style";
 const SKILL = {
-  name: "caveman",
-  description: "talk like caveman",
-  filePath: "/skills/caveman/SKILL.md",
+  name: "brevity",
+  description: "answer briefly",
+  filePath: "/skills/brevity/SKILL.md",
 };
 const SNIPPET = "Inspect the context window";
 const GUIDELINE = "prefer rtk over raw git";
@@ -89,7 +89,7 @@ function fakePrompt(): string {
     "</project_context>\n" +
     "\n\nThe following skills provide specialized instructions for specific tasks.\n" +
     "Use the read tool to load a skill's file when the task matches its description.\n" +
-    "\n<available_skills>\n  <skill>\n    <name>caveman</name>\n" +
+    "\n<available_skills>\n  <skill>\n    <name>brevity</name>\n" +
     `    <description>${SKILL.description}</description>\n` +
     `    <location>${SKILL.filePath}</location>\n  </skill>\n</available_skills>` +
     `\nCurrent working directory: ${CWD}` +
@@ -166,7 +166,7 @@ describe("sypi-context measure (system-prompt carving)", () => {
     expect(byId.get(`context-file:${CWD}/CLAUDE.md`)?.text).toBe(CLAUDE_MD);
     const skills = byId.get("skills");
     expect(skills?.children).toHaveLength(1);
-    expect(skills?.children?.[0]?.label).toBe("caveman");
+    expect(skills?.children?.[0]?.label).toBe("brevity");
     expect(byId.get("addition")?.text).toContain("EXTENSION ADDITION");
 
     const base = byId.get("base-prompt");

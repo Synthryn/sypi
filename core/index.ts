@@ -3,9 +3,9 @@
  * Heavy leaf modules re-export `export type *` (erased at runtime) so jiti's
  * eager barrel transpile stays light; values need a direct deep import.
  */
+export * from "./audit.ts";
 export * from "./board.ts";
 export * from "./card.ts";
-export * from "./caveman.ts";
 export * from "./context-fill.ts";
 export * from "./deliver.ts";
 export * from "./identity-witness.ts";
@@ -19,13 +19,16 @@ export * from "./session-usage.ts";
 export * from "./spec.ts";
 export * from "./stale.ts";
 export * from "./state.ts";
+export * from "./style.ts";
 export * from "./toolcard.ts";
 export * from "./tui/index.ts";
 export * from "./usage.ts";
+export * from "./usage-ledger.ts";
 export * from "./width.ts";
 
 // Heavy modules — types only (free); values via allowlisted deep import.
 export type * from "./bounder.ts";
+export type * from "./cc-seed.ts";
 export type * from "./credentials.ts";
 export type * from "./gate.ts";
 export type * from "./llm-child.ts";

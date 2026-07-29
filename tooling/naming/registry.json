@@ -50,6 +50,11 @@
       "match": ["dirac", "herdr", "ponytail"]
     },
     {
+      "name": "prior-art-style-plugin",
+      "reason": "an output-style plugin for a competing harness, read as prior art for this project's terse prompt rule - registered as a bare word because a bare word is exactly the form the rule must never be named after",
+      "match": ["caveman"]
+    },
+    {
       "name": "competing-harness",
       "reason": "a coding-agent harness this project competes with",
       "match": [
@@ -160,6 +165,7 @@
       "reason": "an optional convenience path reads another installed tool's credential file and keychain item, and cannot be implemented or documented without naming whose file it reads",
       "match": ["claude code"],
       "surfaces": [
+        "core/cc-seed.ts",
         "extensions/sypi-cc-seed/**",
         "docs/extensions-map.md",
         "site/docs/reference/extensions.md"

@@ -62,7 +62,7 @@ the other direction.
 Because "a setup I fully own and understand" only stays true if enforced
 mechanically, not just intended. The design laws — crediting what's
 inherited without claiming it, domain independence, no repo state, terse
-caveman UX baked in, rtk-forced shell, first-party identity on OAuth,
+prompt style on by default, rtk-forced shell, first-party identity on OAuth,
 strict TypeScript, uniform storage/seeding conventions, the green gate —
 are what keep a growing pile of extensions from turning into an
 unaccountable mess — each one stays small, standalone, inspectable, and

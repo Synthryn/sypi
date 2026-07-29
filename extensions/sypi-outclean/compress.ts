@@ -1,21 +1,20 @@
 /**
- * sypi-caveman/compress: the pure caveman-prose compressor for the model's
- * own output.
+ * sypi-outclean/compress: the pure prose compressor for the model's own output.
  *
- * A single deterministic pass drops caveman-droppable words (articles + hedge
- * fillers) and tidies the whitespace left behind. Removal-only: code spans are
- * masked first, so identifiers, paths, and error strings are never touched —
- * the same input always maps to the same output.
+ * A single deterministic pass drops droppable words (articles + hedge fillers)
+ * and tidies the whitespace left behind. Removal-only: code spans are masked
+ * first, so identifiers, paths, and error strings are never touched — the same
+ * input always maps to the same output.
  */
 import type { Profile } from "../../core/index.ts";
 
 /**
- * Whole-word caveman-droppable words (case-insensitive): articles + hedge
+ * Whole-word droppable words (case-insensitive): articles + hedge
  * fillers whose removal leaves technical meaning intact. Deliberately excludes
  * the single-letter article "a": a bare "a" is a plausible identifier/option
  * name in prose, and removing it could change meaning.
  */
-export const CAVEMAN_WORDS: readonly string[] = [
+export const DROPPABLE_WORDS: readonly string[] = [
   "the",
   "an",
   "just",
@@ -33,7 +32,7 @@ export const CAVEMAN_WORDS: readonly string[] = [
 // Matches a droppable word plus one trailing space (so no orphan space
 // survives). Hyphen-adjacent matches are excluded — `the-thing` is a
 // hyphen-joined identifier, not bare filler.
-const DROPPABLE = new RegExp(`(?<!-)\\b(?:${CAVEMAN_WORDS.join("|")})\\b(?!-)[^\\S\\n]?`, "gi");
+const DROPPABLE = new RegExp(`(?<!-)\\b(?:${DROPPABLE_WORDS.join("|")})\\b(?!-)[^\\S\\n]?`, "gi");
 
 // Opaque placeholder wrapping a masked code span (a NUL never appears in model
 // prose); built at runtime so no control char sits in a regex literal.
@@ -130,10 +129,7 @@ export function compressAssistantContent(content: readonly unknown[]): unknown[]
   return changed ? next : undefined;
 }
 
-/** `caveman.output` isn't in core's {@link Profile} schema; read defensively via this view. */
-export type CavemanProfileView = { caveman?: { output?: boolean } };
-
-/** Whether caveman output-compression is on for a profile (default OFF, on only when explicitly true). */
-export function cavemanOutputEnabled(profile: (Profile & CavemanProfileView) | undefined): boolean {
-  return profile?.caveman?.output === true;
+/** Whether output prose-compression is on for a profile (default OFF, on only when explicitly true). */
+export function outcleanProseEnabled(profile: Profile | undefined): boolean {
+  return profile?.outclean?.prose === true;
 }

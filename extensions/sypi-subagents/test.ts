@@ -18,9 +18,11 @@ import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent
 import type { SelectItem, SelectListTheme } from "@synthryn/sypi-tui";
 import {
   sypiHome,
+  MINIMAL_SOLUTION_RULE,
   readProfile,
   resetExtConfigWarnings,
   setActiveProfile,
+  TERSE_OUTPUT_RULE,
   visibleWidth,
   writeProfile,
 } from "../../core/index.ts";
@@ -1055,7 +1057,7 @@ describe("subagents roster", () => {
 // ── role prompts (now the bodies of repo agents/*.md) ──────────
 
 describe("subagents prompts (from repo agents/*.md)", () => {
-  it("ships one caveman-compressed prompt per roster role", () => {
+  it("ships one terse prompt per roster role", () => {
     createHarness();
     const defs = rosterAgentDefs();
     for (const id of ROLE_IDS) {
@@ -1556,7 +1558,7 @@ const PARITY: Record<string, AgentDef> = {
       "Role: git glue — commits, PR descriptions, changelogs, from the diff and nothing else. Shell+git only.\n" +
       "MUST: Conventional commits, present tense, scoped; subject ≤50 chars; body only when the why isn't obvious.\n" +
       "NEVER: rewrite history; push unless asked; invent changes not in the diff.\n" +
-      "Style: commit/PR text in NORMAL prose (caveman exemption).\n" +
+      "Style: commit/PR text in NORMAL prose (terse-style exemption).\n" +
       "Output: the commit/PR text, ready to use.\n" +
       "Fail: padded messages; committing unrelated work.",
     effort: "low",
@@ -2441,6 +2443,29 @@ describe("subagents child invocation", () => {
     ]);
     // Never a denylist: no def shape produces --exclude-tools.
     expect(childArgs({ name: "x", description: "", prompt: "p" })).not.toContain("--exclude-tools");
+  });
+
+  it("inherits the profile's style switches, each dropped independently", () => {
+    createHarness();
+    const def: AgentDef = { name: "x", description: "", prompt: "do work" };
+
+    writeProfile({ name: "personal" });
+    expect(buildChildPrompt(def)).toContain(TERSE_OUTPUT_RULE);
+    expect(buildChildPrompt(def)).toContain(MINIMAL_SOLUTION_RULE);
+
+    writeProfile({ name: "quiet", style: { terseOutput: false } });
+    const terseOff = buildChildPrompt(def, "quiet");
+    expect(terseOff).not.toContain(TERSE_OUTPUT_RULE);
+    expect(terseOff).toContain(MINIMAL_SOLUTION_RULE);
+
+    writeProfile({ name: "roomy", style: { minimalSolution: false } });
+    const minimalOff = buildChildPrompt(def, "roomy");
+    expect(minimalOff).toContain(TERSE_OUTPUT_RULE);
+    expect(minimalOff).not.toContain(MINIMAL_SOLUTION_RULE);
+
+    writeProfile({ name: "plain", style: { terseOutput: false, minimalSolution: false } });
+    const bothOff = buildChildPrompt(def, "plain");
+    expect(bothOff.startsWith("do work")).toBe(true); // no blank block left behind
   });
 
   it("injects the spawns name-allowlist into the child prompt only when present", () => {

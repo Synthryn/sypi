@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
-import { writeProfile } from "../../core/index.ts";
+import { MINIMAL_SOLUTION_RULE, TERSE_OUTPUT_RULE, writeProfile } from "../../core/index.ts";
 import { createHarness, type Harness } from "../../test/harness.ts";
 import extension, { buildSystemPrompt, collectRulesFiles, presetFor } from "./index.ts";
 
@@ -13,7 +13,7 @@ describe("sypi-prompt", () => {
     await h.load(extension);
   });
 
-  it("appends the base block incl. caveman, plus a per-model preset", async () => {
+  it("appends the base block incl. both style rules, plus a per-model preset", async () => {
     h.model = { provider: "anthropic", id: "claude-opus", name: "Opus" };
     const [result] = (await h.emit("before_agent_start", {
       type: "before_agent_start",
@@ -22,8 +22,8 @@ describe("sypi-prompt", () => {
     })) as Array<{ systemPrompt: string }>;
     expect(result?.systemPrompt).toContain("PI BASE");
     expect(result?.systemPrompt).toContain("sypi:");
-    expect(result?.systemPrompt).toContain("caveman ultra");
-    expect(result?.systemPrompt).toContain("Scope — YAGNI");
+    expect(result?.systemPrompt).toContain("Output style — terse:");
+    expect(result?.systemPrompt).toContain("Solution scope — smallest change that works:");
     expect(result?.systemPrompt).toContain("Take more autonomy");
   });
 
@@ -68,6 +68,41 @@ describe("sypi-prompt", () => {
       systemPrompt: "PI BASE",
     })) as Array<{ systemPrompt: string }>;
     expect(on?.systemPrompt).toContain("sypi guidelines:");
+  });
+
+  it("carries both style rules by default and switches each off independently", async () => {
+    h.model = { provider: "anthropic", id: "claude-opus", name: "Opus" };
+    const compose = async (): Promise<string> => {
+      const [result] = (await h.emit("before_agent_start", {
+        type: "before_agent_start",
+        prompt: "hi",
+        systemPrompt: "PI BASE",
+      })) as Array<{ systemPrompt: string }>;
+      return result?.systemPrompt ?? "";
+    };
+
+    writeProfile({ name: "personal" });
+    expect(await compose()).toContain(TERSE_OUTPUT_RULE);
+    expect(await compose()).toContain(MINIMAL_SOLUTION_RULE);
+
+    writeProfile({ name: "personal", style: { terseOutput: false } });
+    const terseOff = await compose();
+    expect(terseOff).not.toContain(TERSE_OUTPUT_RULE);
+    expect(terseOff).toContain(MINIMAL_SOLUTION_RULE);
+
+    writeProfile({ name: "personal", style: { minimalSolution: false } });
+    const minimalOff = await compose();
+    expect(minimalOff).toContain(TERSE_OUTPUT_RULE);
+    expect(minimalOff).not.toContain(MINIMAL_SOLUTION_RULE);
+
+    writeProfile({ name: "personal", style: { terseOutput: false, minimalSolution: false } });
+    const bothOff = await compose();
+    expect(bothOff).not.toContain(TERSE_OUTPUT_RULE);
+    expect(bothOff).not.toContain(MINIMAL_SOLUTION_RULE);
+    // A switched-off rule leaves nothing behind: no negation, no empty heading.
+    expect(bothOff).not.toContain("Output style");
+    expect(bothOff).not.toContain("Solution scope");
+    expect(bothOff).toContain("sypi:"); // the rest of the prompt is untouched
   });
 
   it("swaps the model-family rule with the active model, never naming the family", () => {

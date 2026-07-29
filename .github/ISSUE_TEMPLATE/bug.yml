@@ -17,7 +17,6 @@ body:
         - authnote
         - bash-timeout
         - cacheaudit
-        - caveman
         - cc-seed
         - checkpoint
         - code-intel
@@ -44,6 +43,7 @@ body:
         - notify
         - openrouter
         - osc
+        - outclean
         - permissions
         - plan
         - playbook

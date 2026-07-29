@@ -17,12 +17,33 @@ Seeded on first run (see [Installation](../getting-started/installation.md#first
 - **`work`** — strict permissions (see [Permissions](permissions.md)), a
   different subagent routing preset, and `atlassian.readOnly` gating.
 
+## How a setting resolves
+
+Three layers, later wins:
+
+1. **Bundled defaults.** Seeded into your profile file on first run, never
+   clobbering an edit you made. Anything still unset falls to the built-in
+   default listed in the [config reference](../reference/profile-config.md).
+2. **Global state.** `~/.pi/agent/sypi/profiles/<name>.json` — the file
+   `/profile` edits, and the one that normally decides everything.
+3. **Project override.** A repo you work in may layer fields on top by
+   creating `.pi/sypi/profile.json`. Only keys it names change; the rest of
+   your profile stands. A block merges key by key, a list replaces outright,
+   and a layer that fails validation is skipped rather than breaking the
+   session. Settings read through this layer today: the prompt's
+   [style rules](../reference/profile-config.md#style) and guidelines. Every
+   other setting still resolves at layer 2 and joins the layer as its
+   subsystem moves onto it.
+
+Which profile is active resolves the same way: a project's `.pi/sypi/profile`
+pin beats the last-used name in `~/.pi/agent/sypi/state.json`, which beats
+`personal`. Nothing outside `.pi/sypi/` is ever read from your repo, and
+nothing is ever written into it.
+
 ## How config works
 
 - **One surface.** A profile's JSON file is the only place these settings
-  live; there are no scattered flags. The active profile's name is tracked in
-  `~/.pi/agent/sypi/state.json`; a project may pin its own via
-  `.pi/sypi/profile`.
+  live; there are no scattered flags.
 - **Defensive reads with a warning.** Each block is read one key at a time. An
   unset key silently takes its default. A present-but-mistyped value also
   falls back to the default, but warns you once that session — a typo never

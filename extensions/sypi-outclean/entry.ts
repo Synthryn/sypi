@@ -8,5 +8,5 @@ import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
 import { lazyExtension } from "../../core/lazy.ts";
 
 export default function (pi: ExtensionAPI): Promise<void> {
-  return lazyExtension(pi, "sypi-caveman", () => import("./index.ts"));
+  return lazyExtension(pi, "sypi-outclean", () => import("./index.ts"));
 }

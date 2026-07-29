@@ -1,16 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { createHarness } from "../../test/harness.ts";
 import { type Profile, writeProfile } from "../../core/index.ts";
-import caveman from "./index.ts";
-import {
-  CAVEMAN_WORDS,
-  type CavemanProfileView,
-  compressAssistantContent,
-  compressText,
-} from "./compress.ts";
+import outclean from "./index.ts";
+import { compressAssistantContent, compressText, DROPPABLE_WORDS } from "./compress.ts";
 
 function enableOutput(): void {
-  const profile: Profile & CavemanProfileView = { name: "personal", caveman: { output: true } };
+  const profile: Profile = { name: "personal", outclean: { prose: true } };
   writeProfile(profile);
 }
 
@@ -105,8 +100,8 @@ describe("compressText", () => {
     expect(compressText(input)).toBe("fix getX bug");
   });
 
-  it("every CAVEMAN_WORD drops on its own", () => {
-    for (const word of CAVEMAN_WORDS) {
+  it("every droppable word drops on its own", () => {
+    for (const word of DROPPABLE_WORDS) {
       expect(compressText(`x ${word} y`)).toBe("x y");
     }
   });
@@ -144,7 +139,7 @@ describe("compressAssistantContent", () => {
 describe("message_end wiring", () => {
   it("does nothing by default (no profile) — toggle is off", async () => {
     const h = createHarness();
-    await h.load(caveman);
+    await h.load(outclean);
     const result = await emitMessageEnd(h, {
       role: "assistant",
       content: [{ type: "text", text: "just fix the bug" }],
@@ -152,9 +147,9 @@ describe("message_end wiring", () => {
     expect(result).toBeUndefined();
   });
 
-  it("compresses assistant prose when the profile sets caveman.output: true", async () => {
+  it("compresses assistant prose when the profile sets outclean.prose: true", async () => {
     const h = createHarness();
-    await h.load(caveman);
+    await h.load(outclean);
     enableOutput();
     const result = await emitMessageEnd(h, {
       role: "assistant",
@@ -171,7 +166,7 @@ describe("message_end wiring", () => {
 
   it("leaves non-assistant messages alone even when enabled", async () => {
     const h = createHarness();
-    await h.load(caveman);
+    await h.load(outclean);
     enableOutput();
     const user = await emitMessageEnd(h, {
       role: "user",
@@ -182,7 +177,7 @@ describe("message_end wiring", () => {
 
   it("does not replace an assistant message with nothing droppable", async () => {
     const h = createHarness();
-    await h.load(caveman);
+    await h.load(outclean);
     enableOutput();
     const result = await emitMessageEnd(h, {
       role: "assistant",
@@ -193,7 +188,7 @@ describe("message_end wiring", () => {
 
   it("stops compressing when the toggle is cleared", async () => {
     const h = createHarness();
-    await h.load(caveman);
+    await h.load(outclean);
     enableOutput();
     writeProfile({ name: "personal" }); // clear the flag → back to default off
     const result = await emitMessageEnd(h, {

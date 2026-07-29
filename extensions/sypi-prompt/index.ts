@@ -1,15 +1,21 @@
 /**
  * sypi-prompt — system prompt assembly, per-model presets, rules injection.
  *
- * before_agent_start: appends the sypi base block (discipline rules plus
- * the forced caveman-ultra style) and the active model-family preset.
+ * before_agent_start: appends the sypi base block (discipline rules plus the
+ * profile's standing style rules) and the active model-family preset.
  * context: injects nearest-first project rules files (AGENTS.md default, plus
  * CLAUDE.md/GEMINI.md/CODEX.md and .cursor rules) as a deduped user message.
  */
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, extname, join, parse, resolve } from "node:path";
 import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
-import { activeProfile, CAVEMAN_ULTRA, dumpPrompt, readProfile } from "../../core/index.ts";
+import {
+  dumpPrompt,
+  resolveProfile,
+  styleBlocks,
+  styleRulesFor,
+  type StyleRules,
+} from "../../core/index.ts";
 
 // One rule per line, rendered as a bullet list under a single `sypi:` label
 // to match the host prompt's own flat styling. No identity line — the host's
@@ -117,16 +123,27 @@ export function collectRulesFiles(cwd: string): string[] {
   return found;
 }
 
+/** Prompt blocks a profile can switch off; each defaults on. */
+export interface PromptSwitches extends StyleRules {
+  guidelines: boolean;
+}
+
+export const DEFAULT_SWITCHES: PromptSwitches = {
+  guidelines: true,
+  terseOutput: true,
+  minimalSolution: true,
+};
+
 export function buildSystemPrompt(
   current: string,
   modelId: string,
-  guidelinesEnabled = true,
+  switches: PromptSwitches = DEFAULT_SWITCHES,
 ): string {
   return [
     current,
     sypiRules(modelId),
-    CAVEMAN_ULTRA,
-    guidelinesEnabled ? PROMPT_GUIDELINES : undefined,
+    ...styleBlocks(switches),
+    switches.guidelines ? PROMPT_GUIDELINES : undefined,
   ]
     .filter((part) => part !== undefined && part !== "")
     .join("\n\n");
@@ -176,11 +193,15 @@ export default function (pi: ExtensionAPI): void {
     const modelId =
       typeof model === "object" && model !== null && "id" in model ? String(model.id) : "";
     const current = typeof event.systemPrompt === "string" ? event.systemPrompt : "";
-    // Defensive: readProfile fails safe to undefined (missing file, bad JSON,
-    // schema mismatch) — guidelines default on, off only when set to false.
-    const guidelinesEnabled = readProfile(activeProfile(ctx.cwd))?.promptGuidelines !== false;
+    // Defensive: profile resolution fails safe to undefined (missing file, bad
+    // JSON, schema mismatch) — every block defaults on, off only when set false.
+    const profile = resolveProfile(ctx.cwd);
+    const switches: PromptSwitches = {
+      ...styleRulesFor(profile),
+      guidelines: profile?.promptGuidelines !== false,
+    };
     hostLoaded = hostContextPaths(event.systemPromptOptions);
-    const composed = buildSystemPrompt(current, modelId, guidelinesEnabled);
+    const composed = buildSystemPrompt(current, modelId, switches);
     // Env-gated debug dump of the composed prompt (no-op when unset).
     dumpPrompt(`before_agent_start model=${modelId || "unknown"}`, composed);
     return { systemPrompt: composed };
