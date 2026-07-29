@@ -46,17 +46,17 @@ describe("buildSystemPrompt", () => {
 			expect(prompt).toContain("- write:");
 		});
 
-		test("instructs models to resolve pi docs and examples under absolute base paths", () => {
+		test("carries no documentation pointers of its own", () => {
 			const prompt = buildSystemPrompt({
 				contextFiles: [],
 				skills: [],
 				cwd: process.cwd(),
 			});
 
-			expect(prompt).toContain(
-				"- When reading pi docs or examples, resolve docs/... under Additional docs and examples/... under Examples, not the current working directory",
-			);
-			expect(prompt).toContain("environment variables (docs/environment-variables.md)");
+			// Documentation pointers are assembled and profile-gated outside this
+			// package; the base prompt must not reintroduce a copy of them.
+			expect(prompt).not.toMatch(/documentation \(read only when/i);
+			expect(prompt).not.toContain("docs/environment-variables.md");
 		});
 	});
 

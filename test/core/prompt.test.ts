@@ -22,7 +22,30 @@ describe("core/prompt", () => {
       guidelines: true,
       terseOutput: false,
       minimalSolution: true,
+      docs: false,
     });
+  });
+
+  it("keeps the documentation pointer out of the prompt until a profile asks for it", () => {
+    expect(promptSwitchesFor({ name: "p" }).docs).toBe(false);
+    expect(promptSwitchesFor({ name: "p", promptDocs: true }).docs).toBe(true);
+    expect(promptSwitchesFor({ name: "p", promptDocs: false }).docs).toBe(false);
+
+    const paths = { readme: "/pkg/README.md", docs: "/pkg/docs", examples: "/pkg/examples" };
+    const off = composeSystemPrompt("HOST BASE", "claude-opus", DEFAULT_SWITCHES, paths);
+    expect(off).not.toContain("/pkg/docs");
+    expect(off).not.toContain("documentation");
+
+    const on = composeSystemPrompt(
+      "HOST BASE",
+      "claude-opus",
+      { ...DEFAULT_SWITCHES, docs: true },
+      paths,
+    );
+    expect(on).toContain("sypi documentation");
+    expect(on).toContain("- Docs: /pkg/docs");
+    expect(on).toContain("- Examples: /pkg/examples");
+    expect(on).toContain("- Overview: /pkg/README.md");
   });
 
   it("appends the base block, both style rules, and a model-family rule", () => {
@@ -54,6 +77,7 @@ describe("core/prompt", () => {
       guidelines: true,
       terseOutput: false,
       minimalSolution: false,
+      docs: false,
     });
     expect(bothOff).not.toContain("Output style");
     expect(bothOff).not.toContain("Solution scope");

@@ -43,6 +43,13 @@ describe("sypi-prompt", () => {
     expect(on).toContain("trust the edit receipt");
   });
 
+  it("adds the documentation pointer only for a profile that asks for it", async () => {
+    expect(await compose()).not.toContain("sypi documentation");
+
+    writeProfile({ name: "personal", promptDocs: true });
+    expect(await compose()).toContain("sypi documentation");
+  });
+
   it("composes without a model id rather than failing", async () => {
     h.model = undefined as unknown as Harness["model"];
     const prompt = await compose();

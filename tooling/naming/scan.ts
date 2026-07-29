@@ -23,6 +23,22 @@ const REGISTRY = "tooling/naming/registry.json";
 const INHERITED = "packages/";
 
 /**
+ * Files inside the inherited tree whose output we ship: the system prompt is
+ * what the model is told this product is, so it is a user-facing surface no
+ * matter who authored the file that composes it. The exemption above is for
+ * inherited source held to upstream's style; it is not a licence to name a
+ * withheld project in text that leaves the machine on every request.
+ *
+ * A blanket `**` permit does not reach these files. Such a permit marks an
+ * unfinished rename of a code identifier (see the registry's host-platform
+ * entries); prompt prose is not a call site, so a carve-out here has to name
+ * this surface deliberately.
+ */
+const INHERITED_BUT_SHIPPED: readonly string[] = [
+  "packages/coding-agent/src/core/system-prompt.ts",
+];
+
+/**
  * Paths excluded with the reason each one is not a user-facing surface. Kept
  * here rather than in the registry: widening scope has to show up as a code
  * diff, not as an edit to the one file the scan cannot see.
@@ -188,6 +204,7 @@ export function surfacePattern(glob: string): RegExp {
 }
 
 export function inScope(file: string): boolean {
+  if (INHERITED_BUT_SHIPPED.includes(file)) return true;
   if (OUT_OF_SCOPE.some(([prefix]) => file === prefix || file.startsWith(prefix))) return false;
   if (TEST_FILE.test(file)) return false;
   return IN_SCOPE_SUFFIX.some((suffix) => file.endsWith(suffix));
@@ -197,6 +214,12 @@ interface Permit {
   readonly entry: string;
   readonly surface: string;
   readonly pattern: RegExp;
+}
+
+/** Whether a permit covers this file at all (see {@link INHERITED_BUT_SHIPPED}). */
+function permitReaches(permit: Permit, file: string): boolean {
+  if (!permit.pattern.test(file)) return false;
+  return permit.surface !== "**" || !INHERITED_BUT_SHIPPED.includes(file);
 }
 
 /** `entry|token|surface`, the key a used permit is recorded under. */
@@ -241,7 +264,7 @@ export function scanText(
   for (const entry of registry.withheld) {
     for (const token of entry.match) {
       const pattern = tokenPattern(token);
-      const permits = (index.get(token.toLowerCase()) ?? []).filter((p) => p.pattern.test(file));
+      const permits = (index.get(token.toLowerCase()) ?? []).filter((p) => permitReaches(p, file));
       lines.forEach((line, i) => {
         pattern.lastIndex = 0;
         if (!pattern.test(line)) return;

@@ -1,9 +1,11 @@
 /**
  * sypi-core/prompt — what this project appends to the host's system prompt: one
- * standing rule block, the model-family rule, and the profile's style rules.
+ * standing rule block, the model-family rule, the profile's style rules, and
+ * the opt-in pointer to the documentation this project bundles.
  * The host compiles under a root that cannot reach this tree, so a hook carries
  * the result across; the content and its order live here.
  */
+import { getDocsPath, getExamplesPath, getReadmePath } from "@synthryn/sypi-coding-agent";
 import type { Profile } from "./profile.ts";
 import { styleBlocks, styleRulesFor, type StyleRules } from "./style.ts";
 
@@ -43,20 +45,55 @@ export function presetFor(modelId: string): string | undefined {
   return PRESETS.find((entry) => entry.match.test(modelId))?.rule;
 }
 
-/** Prompt blocks a profile can switch off; each defaults on. */
+/** Prompt blocks a profile switches; each defaults on except `docs`. */
 export interface PromptSwitches extends StyleRules {
   guidelines: boolean;
+  docs: boolean;
 }
 
 export const DEFAULT_SWITCHES: PromptSwitches = {
   guidelines: true,
   terseOutput: true,
   minimalSolution: true,
+  docs: false,
 };
 
 /** Which prompt blocks a profile leaves on; every block is on unless set false. */
 export function promptSwitchesFor(profile: Profile | undefined): PromptSwitches {
-  return { ...styleRulesFor(profile), guidelines: profile?.promptGuidelines !== false };
+  return {
+    ...styleRulesFor(profile),
+    guidelines: profile?.promptGuidelines !== false,
+    docs: profile?.promptDocs === true,
+  };
+}
+
+/** Absolute paths to the documentation this project bundles. */
+export interface DocsPaths {
+  readme: string;
+  docs: string;
+  examples: string;
+}
+
+/** Where the bundled docs sit for the running install — a checkout and an installed package differ. */
+export function bundledDocsPaths(): DocsPaths {
+  return { readme: getReadmePath(), docs: getDocsPath(), examples: getExamplesPath() };
+}
+
+/**
+ * The documentation pointer, off unless a profile asks for it: it earns its
+ * place only in a session about extensions, themes, skills or the TUI, and it
+ * would otherwise ride along on every request of every other session. The
+ * topic-by-topic file index the block used to carry is not restated — the
+ * directory listing is authoritative and never goes stale.
+ */
+export function docsBlock(paths: DocsPaths): string {
+  return [
+    "sypi documentation (read only when the user asks about sypi itself, its SDK, extensions, themes, skills, or TUI):",
+    `- Docs: ${paths.docs} — one file per topic; list the directory rather than guessing a filename`,
+    `- Examples: ${paths.examples} (extensions, custom tools, SDK)`,
+    `- Overview: ${paths.readme}`,
+    "- Resolve docs/... and examples/... under those paths, never the working directory; read a doc whole and follow its cross-references",
+  ].join("\n");
 }
 
 function sypiRules(modelId: string, switches: PromptSwitches): string {
@@ -72,8 +109,12 @@ export function composeSystemPrompt(
   current: string,
   modelId: string,
   switches: PromptSwitches = DEFAULT_SWITCHES,
+  docsPaths?: DocsPaths,
 ): string {
-  return [current, sypiRules(modelId, switches), ...styleBlocks(switches)]
+  // Resolved only when the switch is on, so a session that never asks about
+  // this project's own docs neither pays for the block nor touches the disk.
+  const docs = switches.docs ? docsBlock(docsPaths ?? bundledDocsPaths()) : "";
+  return [current, sypiRules(modelId, switches), ...styleBlocks(switches), docs]
     .filter((part) => part !== "")
     .join("\n\n");
 }

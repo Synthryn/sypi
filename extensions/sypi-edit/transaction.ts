@@ -1,0 +1,437 @@
+/**
+ * Edit transaction: snapshot, verify, stage, commit, roll back.
+ *
+ * The guarantee, stated exactly. Per-file atomicity: every write lands by
+ * same-directory rename over a fully written, fsynced staging file, so no
+ * reader ever sees a partial file and a crash cannot corrupt one. NOT
+ * cross-file atomicity: renames happen one after another, so a failure at file
+ * three of five is undone by rolling the first two back - and if that rollback
+ * itself fails, every stranded file is named with the path its original bytes
+ * were dumped to. A crash between renames leaves a subset applied, uncorrupted.
+ */
+import { createHash, randomBytes } from "node:crypto";
+import {
+  chmodSync,
+  closeSync,
+  existsSync,
+  fsyncSync,
+  lstatSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  statSync,
+  unlinkSync,
+  writeFileSync,
+  writeSync,
+} from "node:fs";
+import { basename, dirname, isAbsolute, join } from "node:path";
+
+export type FailureCode =
+  | "dangling-symlink"
+  | "symlink-loop"
+  | "not-a-regular-file"
+  | "unreadable"
+  | "concurrent-modification"
+  | "stage-failed"
+  | "commit-failed"
+  | "rollback-failed";
+
+export interface StrandedFile {
+  path: string;
+  /** Where the pre-edit bytes were written when the file could not be restored. */
+  recovery: string;
+}
+
+/** Every abort path. `remedy` is the model-facing action, already in the message. */
+export class EditTransactionError extends Error {
+  readonly code: FailureCode;
+  readonly remedy: string;
+  readonly stranded: readonly StrandedFile[];
+
+  constructor(
+    code: FailureCode,
+    what: string,
+    remedy: string,
+    stranded: readonly StrandedFile[] = [],
+  ) {
+    super(`${what} - ${remedy}`);
+    this.name = "EditTransactionError";
+    this.code = code;
+    this.remedy = remedy;
+    this.stranded = stranded;
+  }
+}
+
+export interface Snapshot {
+  /** The path as asked for, before symlink resolution. */
+  requested: string;
+  /** The regular file actually read and written. */
+  resolved: string;
+  text: string;
+  /** sha256 of `text`; empty when the file did not exist. */
+  sha: string;
+  /** Permission bits to restore onto the staging file; undefined for a new file. */
+  mode: number | undefined;
+  existed: boolean;
+  viaSymlink: boolean;
+  /** >1 means rename will break the other names for this inode. */
+  links: number;
+  /** Rename replaces the inode, so a file owned by someone else changes owner. */
+  foreignOwner: boolean;
+}
+
+/** One resolved outcome. `next: undefined` removes the file. */
+export interface Change {
+  resolved: string;
+  next: string | undefined;
+}
+
+export interface CommitReport {
+  created: string[];
+  written: string[];
+  removed: string[];
+  /** Post-commit sha per path, for a later `expectSha`. */
+  hashes: Record<string, string>;
+  warnings: string[];
+}
+
+/**
+ * The two operations that decide the commit's outcome, injectable so the
+ * rollback and stranded-file paths are reachable in a test. Staging is not
+ * injected - it must write real bytes for the guarantee to mean anything.
+ */
+export interface TxFs {
+  rename(from: string, to: string): void;
+  unlink(path: string): void;
+}
+
+const nodeTxFs: TxFs = {
+  rename: (from, to) => {
+    renameSync(from, to);
+  },
+  unlink: (path) => {
+    unlinkSync(path);
+  },
+};
+
+export interface CommitOptions {
+  /** Where pre-edit bytes are dumped if a rollback fails. Resolved only then. */
+  recoveryDir: string;
+  fs?: TxFs;
+}
+
+const STAGE_MARKER = "sypi-edit";
+
+export function contentSha(text: string): string {
+  return createHash("sha256").update(text).digest("hex");
+}
+
+function errno(error: unknown): string {
+  return typeof error === "object" && error !== null && "code" in error
+    ? String((error as { code: unknown }).code)
+    : "";
+}
+
+/**
+ * Read one target and everything the commit needs to know about it. A symlink
+ * is written *through* rather than over: rename onto the link would replace the
+ * link with a regular file, so the link is resolved first and the real file is
+ * the one staged and renamed.
+ */
+export function snapshot(requested: string, cwd: string): Snapshot {
+  const abs = isAbsolute(requested) ? requested : join(cwd, requested);
+  let link;
+  try {
+    link = lstatSync(abs);
+  } catch {
+    return {
+      requested,
+      resolved: abs,
+      text: "",
+      sha: "",
+      mode: undefined,
+      existed: false,
+      viaSymlink: false,
+      links: 1,
+      foreignOwner: false,
+    };
+  }
+
+  const viaSymlink = link.isSymbolicLink();
+  let resolved = abs;
+  if (viaSymlink) {
+    try {
+      resolved = realpathSync(abs);
+    } catch (error) {
+      const code = errno(error);
+      if (code === "ELOOP") {
+        throw new EditTransactionError(
+          "symlink-loop",
+          `edit ${requested}: symlink points at itself`,
+          "edit the real file by its own path",
+        );
+      }
+      throw new EditTransactionError(
+        "dangling-symlink",
+        `edit ${requested}: symlink points at a file that does not exist`,
+        "create the target first, or edit the real file by its own path",
+      );
+    }
+  }
+
+  const stats = statSync(resolved);
+  if (!stats.isFile()) {
+    throw new EditTransactionError(
+      "not-a-regular-file",
+      `edit ${requested}: not a regular file`,
+      "pass the path of a file",
+    );
+  }
+
+  let text: string;
+  try {
+    text = readFileSync(resolved, "utf8");
+  } catch (error) {
+    throw new EditTransactionError(
+      "unreadable",
+      `edit ${requested}: cannot read the file (${errno(error) || "unknown"})`,
+      "check permissions and the path",
+    );
+  }
+
+  return {
+    requested,
+    resolved,
+    text,
+    sha: contentSha(text),
+    mode: stats.mode & 0o7777,
+    existed: true,
+    viaSymlink,
+    links: stats.nlink,
+    foreignOwner: stats.uid !== (process.getuid?.() ?? stats.uid),
+  };
+}
+
+function stagePath(target: string): string {
+  const token = randomBytes(4).toString("hex");
+  return join(dirname(target), `.${basename(target)}.${STAGE_MARKER}-${token}.tmp`);
+}
+
+/** Write the full contents to a sibling staging file and fsync it. */
+function stage(target: string, text: string, mode: number | undefined): string {
+  const temp = stagePath(target);
+  mkdirSync(dirname(target), { recursive: true });
+  const fd = openSync(temp, "wx");
+  try {
+    writeSync(fd, text);
+    fsyncSync(fd);
+  } finally {
+    closeSync(fd);
+  }
+  // Mode is restored explicitly rather than passed to openSync, which the
+  // umask would mask off. A new file keeps the umask default on purpose.
+  if (mode !== undefined) chmodSync(temp, mode);
+  return temp;
+}
+
+function syncDir(dir: string): void {
+  let fd: number | undefined;
+  try {
+    fd = openSync(dir, "r");
+    fsyncSync(fd);
+  } catch {
+    // Directory fsync is not supported everywhere; durability falls back to the
+    // OS default there rather than failing a commit that already succeeded.
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
+}
+
+function discard(temp: string): void {
+  try {
+    unlinkSync(temp);
+  } catch {
+    // A staging file already renamed into place, or removed by the sweep.
+  }
+}
+
+/**
+ * Re-read every source immediately before staging. A file that moved between
+ * the snapshot and here was changed by something outside this call, and its
+ * resolved anchors no longer describe it.
+ */
+function verifyUnchanged(snapshots: readonly Snapshot[]): void {
+  for (const snap of snapshots) {
+    if (!snap.existed) {
+      if (existsSync(snap.resolved)) {
+        throw new EditTransactionError(
+          "concurrent-modification",
+          `edit ${snap.requested}: the file appeared while this edit was being prepared`,
+          "read it and retry",
+        );
+      }
+      continue;
+    }
+    let current: string;
+    try {
+      current = readFileSync(snap.resolved, "utf8");
+    } catch {
+      throw new EditTransactionError(
+        "concurrent-modification",
+        `edit ${snap.requested}: the file was removed while this edit was being prepared`,
+        "re-read it and retry",
+      );
+    }
+    if (contentSha(current) !== snap.sha) {
+      throw new EditTransactionError(
+        "concurrent-modification",
+        `edit ${snap.requested}: the file changed on disk while this edit was being prepared`,
+        "re-read it and retry",
+      );
+    }
+  }
+}
+
+interface Applied {
+  snap: Snapshot;
+}
+
+/**
+ * Put the committed files back the way they were. Returns the files it could
+ * not restore, each with the path its original bytes were dumped to; a created
+ * file rolls back by removal, so it strands nothing.
+ */
+function rollback(applied: readonly Applied[], recoveryDir: string, fs: TxFs): StrandedFile[] {
+  const stranded: StrandedFile[] = [];
+  for (const entry of applied.toReversed()) {
+    const { snap } = entry;
+    try {
+      if (!snap.existed) {
+        fs.unlink(snap.resolved);
+        continue;
+      }
+      const temp = stage(snap.resolved, snap.text, snap.mode);
+      fs.rename(temp, snap.resolved);
+    } catch {
+      stranded.push({ path: snap.resolved, recovery: dump(snap, recoveryDir) });
+    }
+  }
+  return stranded;
+}
+
+function dump(snap: Snapshot, recoveryDir: string): string {
+  const target = join(recoveryDir, `${basename(snap.resolved)}.${snap.sha.slice(0, 8)}`);
+  try {
+    mkdirSync(recoveryDir, { recursive: true });
+    writeFileSync(target, snap.text);
+    return target;
+  } catch {
+    return "(bytes could not be written anywhere)";
+  }
+}
+
+function warningsFor(snapshots: readonly Snapshot[]): string[] {
+  const warnings: string[] = [];
+  for (const snap of snapshots) {
+    if (snap.viaSymlink) warnings.push(`${snap.requested} is a symlink - wrote ${snap.resolved}`);
+    if (snap.links > 1) {
+      warnings.push(
+        `${snap.requested} had ${snap.links} hard links - the others keep the old file`,
+      );
+    }
+    if (snap.foreignOwner) warnings.push(`${snap.requested} changed owner to this user`);
+  }
+  return warnings;
+}
+
+/**
+ * Stage every change, then rename them into place in order. Nothing is written
+ * until every staging file exists, so a staging failure costs no disk state at
+ * all; a rename failure rolls the earlier renames back.
+ */
+export function commit(
+  snapshots: readonly Snapshot[],
+  changes: readonly Change[],
+  options: CommitOptions,
+): CommitReport {
+  const fs = options.fs ?? nodeTxFs;
+  const byPath = new Map(snapshots.map((snap) => [snap.resolved, snap]));
+  verifyUnchanged(snapshots);
+
+  const staged: Array<{ snap: Snapshot; temp: string | undefined; next: string | undefined }> = [];
+  try {
+    for (const change of changes) {
+      const snap = byPath.get(change.resolved);
+      if (snap === undefined) {
+        throw new EditTransactionError(
+          "stage-failed",
+          `edit ${change.resolved}: no snapshot for this path`,
+          "report this - the edit was not prepared correctly",
+        );
+      }
+      const temp =
+        change.next === undefined ? undefined : stage(snap.resolved, change.next, snap.mode);
+      staged.push({ snap, temp, next: change.next });
+    }
+  } catch (error) {
+    for (const entry of staged) if (entry.temp !== undefined) discard(entry.temp);
+    if (error instanceof EditTransactionError) throw error;
+    throw new EditTransactionError(
+      "stage-failed",
+      `edit: could not prepare the write (${errno(error) || "unknown"})`,
+      "check permissions on the target directory and retry",
+    );
+  }
+
+  const applied: Applied[] = [];
+  const report: CommitReport = {
+    created: [],
+    written: [],
+    removed: [],
+    hashes: {},
+    warnings: warningsFor(snapshots),
+  };
+
+  try {
+    for (const entry of staged) {
+      if (entry.temp === undefined) {
+        fs.unlink(entry.snap.resolved);
+        applied.push({ snap: entry.snap });
+        report.removed.push(entry.snap.requested);
+        continue;
+      }
+      fs.rename(entry.temp, entry.snap.resolved);
+      applied.push({ snap: entry.snap });
+      if (entry.snap.existed) report.written.push(entry.snap.requested);
+      else report.created.push(entry.snap.requested);
+      report.hashes[entry.snap.requested] = contentSha(entry.next ?? "");
+    }
+  } catch (error) {
+    for (const entry of staged) if (entry.temp !== undefined) discard(entry.temp);
+    const stranded = rollback(applied, options.recoveryDir, fs);
+    if (stranded.length > 0) {
+      const listing = stranded.map((f) => `${f.path} (originals: ${f.recovery})`).join(", ");
+      throw new EditTransactionError(
+        "rollback-failed",
+        `edit: writing failed partway and ${stranded.length} file(s) could not be put back: ${listing}`,
+        "restore them from the recovery copies before continuing",
+        stranded,
+      );
+    }
+    throw new EditTransactionError(
+      "commit-failed",
+      `edit: writing failed partway (${errno(error) || "unknown"}) and every file was put back`,
+      "check permissions and disk space, then retry",
+    );
+  }
+
+  for (const dir of new Set(applied.map((entry) => dirname(entry.snap.resolved)))) syncDir(dir);
+  return report;
+}
+
+/** True for a staging file this module left behind - what a crash sweep removes. */
+export function isStagedLeftover(name: string): boolean {
+  return name.startsWith(".") && name.includes(`.${STAGE_MARKER}-`) && name.endsWith(".tmp");
+}

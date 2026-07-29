@@ -440,6 +440,7 @@ const PROFILE_FIELDS = {
     ),
   ),
   promptGuidelines: optBool("append the standing prompt guidelines (default on)"),
+  promptDocs: optBool("point the model at the bundled documentation (default off)"),
 } as const;
 
 /**
