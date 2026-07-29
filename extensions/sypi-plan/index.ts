@@ -5,11 +5,13 @@
  * plan (`plan op:draft`) that the human reviews and edits inline before any
  * file is touched; on approval the steps are materialized into the task
  * store, so an approved plan becomes the todo list. Deterministic — no
- * extra LLM call, no standing per-turn hook.
+ * extra LLM call; the only standing hook is the draft tool gate.
  *
  * The plan model, the approval pipeline and the task-file writer live in
  * `core/plan.ts` and `core/taskstore.ts`. This file owns the tool, the command,
- * the review board, and persisting the draft across a resume.
+ * the review board, persisting the draft across a resume, the draft tool gate
+ * (`gate.ts` — file mutation is blocked in code while a draft awaits approval),
+ * and the mode's token meter.
  */
 import { type Static, Type } from "typebox";
 import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent";
@@ -27,12 +29,16 @@ import {
   planMinSteps,
   renderPlan,
 } from "../../core/plan.ts";
+import { estimateTokens } from "../../core/tokens.ts";
+import { type DraftBlock, gateDraftToolCall } from "./gate.ts";
 
 const ENTRY_TYPE = "sypi.plan";
 const STATUS_KEY = "sypi-plan";
 
 interface PlanEntryData {
   plan: PlanState | null;
+  /** Mode-injected token estimate at write time (absent in older entries). */
+  modeTokens?: number;
 }
 
 function isPlanEntry(entry: unknown): entry is { customType: string; data: PlanEntryData } {
@@ -134,15 +140,37 @@ export function buildReviewBoard(
 }
 
 const DRAFT_HINT =
-  "Awaiting the user's review — nothing has been written. The user edits/approves this plan " +
-  "inline (/plan); do NOT modify any files until it is approved. Once the user approves, the " +
-  "steps become the task list.";
+  "Awaiting the user's review — nothing has been written, and file-mutating tool calls are " +
+  "blocked until the plan is approved. The user edits/approves this plan inline (/plan). Once " +
+  "the user approves, the steps become the task list.";
+
+const TOOL_DESCRIPTION =
+  "Editable plan preview that becomes the task list. Prefer a plan for multi-step work " +
+  "(default: 3+ steps, tunable via profile plan.minSteps). plan op:draft proposes numbered " +
+  "steps and writes NOTHING — the user reviews/edits inline and approves, and only then " +
+  "(op:approve, or the user via /plan) are the steps materialized as tasks. op:show shows " +
+  "the plan, op:clear discards it. While a draft awaits approval, file-mutating tool calls " +
+  "are blocked.";
+
+/** Standing per-session cost of having the mode: the tool description in the roster. */
+const DESCRIPTION_TOKENS = estimateTokens(TOOL_DESCRIPTION);
 
 export default function (pi: ExtensionAPI): void {
   let plan: PlanState | null = null;
+  // Tokens the mode itself has injected into model context this session: draft
+  // results, op outputs, gate block reasons, and drafting guidance. The roster
+  // description (DESCRIPTION_TOKENS) is the fixed cost on top.
+  let modeTokens = 0;
+
+  const charge = (text: string): void => {
+    modeTokens += estimateTokens(text);
+  };
+
+  const costLine = (): string =>
+    `plan mode cost: ~${modeTokens} tokens injected + ~${DESCRIPTION_TOKENS} standing (tool description)`;
 
   const persist = (): void => {
-    pi.appendEntry(ENTRY_TYPE, { plan } satisfies PlanEntryData);
+    pi.appendEntry(ENTRY_TYPE, { plan, modeTokens } satisfies PlanEntryData);
   };
 
   const render = (ctx: ExtensionContext): void => {
@@ -165,12 +193,7 @@ export default function (pi: ExtensionAPI): void {
     ...toolCardRenderers("plan", genericToolCard({ target: (a) => strArg(a, "op") ?? "" })),
     name: "plan",
     label: "Plan",
-    description:
-      "Editable plan preview that becomes the task list. Prefer a plan for multi-step work " +
-      "(default: 3+ steps, tunable via profile plan.minSteps). plan op:draft proposes numbered " +
-      "steps and writes NOTHING — the user reviews/edits inline and approves, and only then " +
-      "(op:approve, or the user via /plan) are the steps materialized as tasks. op:show shows " +
-      "the plan, op:clear discards it. Do not edit files until the plan is approved.",
+    description: TOOL_DESCRIPTION,
     parameters,
     async execute(_id, params: Params, _signal, _onUpdate, ctx) {
       try {
@@ -184,17 +207,21 @@ export default function (pi: ExtensionAPI): void {
               ? { title: params.title.trim() }
               : {}),
           };
+          const text = `${renderPlan(plan)}\n\n${DRAFT_HINT}`;
+          charge(text);
           persist();
           render(ctx);
           return {
-            content: [{ type: "text", text: `${renderPlan(plan)}\n\n${DRAFT_HINT}` }],
-            details: { steps: plan.steps, approved: false },
+            content: [{ type: "text", text }],
+            details: { steps: plan.steps, approved: false, modeTokens },
           };
         }
         if (params.op === "show") {
+          const text = plan === null ? "no active plan" : renderPlan(plan);
+          charge(text);
           return {
-            content: [{ type: "text", text: plan === null ? "no active plan" : renderPlan(plan) }],
-            details: { plan },
+            content: [{ type: "text", text }],
+            details: { plan, modeTokens, descriptionTokens: DESCRIPTION_TOKENS },
           };
         }
         if (params.op === "approve") {
@@ -207,28 +234,31 @@ export default function (pi: ExtensionAPI): void {
           }
           const ids = approve(plan, ctx.cwd);
           render(ctx);
+          const text =
+            `plan approved — ${ids.length} task${ids.length === 1 ? "" : "s"} created: ` +
+            `${ids.join(", ")}. Proceed with the implementation.\n${costLine()}`;
+          charge(text);
           return {
-            content: [
-              {
-                type: "text",
-                text: `plan approved — ${ids.length} task${ids.length === 1 ? "" : "s"} created: ${ids.join(", ")}. Proceed with the implementation.`,
-              },
-            ],
-            details: { taskIds: ids },
+            content: [{ type: "text", text }],
+            details: { taskIds: ids, modeTokens },
           };
         }
         // op:clear
         const had = plan !== null;
         plan = null;
+        const text = had ? `plan cleared\n${costLine()}` : "no plan was active";
+        charge(text);
         persist();
         render(ctx);
         return {
-          content: [{ type: "text", text: had ? "plan cleared" : "no plan was active" }],
-          details: { plan: null },
+          content: [{ type: "text", text }],
+          details: { plan: null, modeTokens },
         };
       } catch (error) {
+        const message = (error as Error).message;
+        charge(message);
         return {
-          content: [{ type: "text", text: (error as Error).message }],
+          content: [{ type: "text", text: message }],
           details: undefined,
           isError: true,
         };
@@ -305,6 +335,7 @@ export default function (pi: ExtensionAPI): void {
       `Draft a step-by-step plan for: ${goal}\n` +
       `Call plan op:draft with the numbered steps. Do not edit any files until I approve ` +
       `the plan (tasks of ${planMinSteps(ctx.cwd)}+ steps should always be planned first).`;
+    charge(guidance);
     if (ctx.isIdle()) pi.sendUserMessage(guidance);
     else pi.sendUserMessage(guidance, { deliverAs: "steer" });
   };
@@ -391,10 +422,23 @@ export default function (pi: ExtensionAPI): void {
     },
   });
 
+  // The enforcement half of the draft contract: while a plan awaits approval,
+  // file mutation is blocked in code, not by the hint text alone.
+  pi.on("tool_call", (event, ctx): DraftBlock | undefined => {
+    if (plan === null || plan.approved) return undefined;
+    const typed = event as unknown as { toolName: string; input: Record<string, unknown> };
+    const blocked = gateDraftToolCall(typed.toolName, typed.input, ctx.cwd);
+    if (blocked !== undefined) charge(blocked.reason);
+    return blocked;
+  });
+
   // Restore the active plan across reload/resume from session entries (last wins).
   pi.on("session_start", async (_event, ctx) => {
     for (const entry of ctx.sessionManager.getEntries()) {
-      if (isPlanEntry(entry)) plan = entry.data.plan;
+      if (isPlanEntry(entry)) {
+        plan = entry.data.plan;
+        modeTokens = entry.data.modeTokens ?? modeTokens;
+      }
     }
     render(ctx);
   });

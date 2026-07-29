@@ -240,6 +240,87 @@ describe("sypi-plan", () => {
     expect(message.options).toEqual({ deliverAs: "steer" });
   });
 
+  // ── draft tool gate (tool_call hook) ─────────────────────────────────────────
+
+  const emitCall = (
+    toolName: string,
+    input: Record<string, unknown>,
+  ): ReturnType<Harness["emitToolCall"]> =>
+    h.emitToolCall({ toolName, toolCallId: `call-${toolName}`, input });
+
+  it("blocks file-mutating tools while a draft awaits approval", async () => {
+    await h.callTool("plan", { op: "draft", steps: ["a", "b"] });
+    for (const toolName of ["edit", "write", "ast_edit", "apply_patch"]) {
+      const blocked = await emitCall(toolName, { path: "x.ts" });
+      expect(blocked?.block).toBe(true);
+      expect(blocked?.reason).toContain("plan gate");
+      expect(blocked?.reason).toContain("op:approve");
+    }
+  });
+
+  it("leaves read tools and read-only bash unblocked during a draft", async () => {
+    await h.callTool("plan", { op: "draft", steps: ["a", "b"] });
+    expect(await emitCall("read", { path: "x.ts" })).toBeUndefined();
+    expect(await emitCall("grep", { pattern: "foo" })).toBeUndefined();
+    expect(await emitCall("bash", { command: "grep -rn foo ." })).toBeUndefined();
+  });
+
+  it("blocks a bash command with write intent during a draft", async () => {
+    await h.callTool("plan", { op: "draft", steps: ["a"] });
+    const blocked = await emitCall("bash", { command: "echo hi > out.txt" });
+    expect(blocked?.block).toBe(true);
+    expect(blocked?.reason).toContain("read-only commands are fine");
+  });
+
+  it("does not gate with no plan, after approval, or after clear", async () => {
+    expect(await emitCall("edit", { path: "x.ts" })).toBeUndefined();
+    await h.callTool("plan", { op: "draft", steps: ["a"] });
+    await h.callTool("plan", { op: "approve" });
+    expect(await emitCall("edit", { path: "x.ts" })).toBeUndefined();
+    await h.callTool("plan", { op: "draft", steps: ["b"] });
+    await h.callTool("plan", { op: "clear" });
+    expect(await emitCall("write", { path: "y.ts" })).toBeUndefined();
+  });
+
+  it("the gate survives a resume with an unapproved draft", async () => {
+    h.entries.push({
+      type: "custom",
+      customType: "sypi.plan",
+      data: { plan: { steps: ["restored"], approved: false } },
+    });
+    await h.emit("session_start", { type: "session_start", reason: "resume" });
+    const blocked = await emitCall("edit", { path: "x.ts" });
+    expect(blocked?.block).toBe(true);
+  });
+
+  // ── token cost of the mode ───────────────────────────────────────────────────
+
+  it("meters the mode's injected tokens and reports the cost on approve", async () => {
+    const draft = await h.callTool("plan", { op: "draft", steps: ["a", "b"] });
+    const afterDraft = (draft.details as { modeTokens: number }).modeTokens;
+    expect(afterDraft).toBeGreaterThan(0);
+
+    await emitCall("edit", { path: "x.ts" }); // blocked — the reason is charged too
+    const show = await h.callTool("plan", { op: "show" });
+    const details = show.details as { modeTokens: number; descriptionTokens: number };
+    expect(details.modeTokens).toBeGreaterThan(afterDraft);
+    expect(details.descriptionTokens).toBeGreaterThan(0);
+
+    const approved = await h.callTool("plan", { op: "approve" });
+    expect(approved.content[0]?.text).toContain("plan mode cost");
+  });
+
+  it("restores the meter across a resume", async () => {
+    h.entries.push({
+      type: "custom",
+      customType: "sypi.plan",
+      data: { plan: { steps: ["restored"], approved: false }, modeTokens: 42 },
+    });
+    await h.emit("session_start", { type: "session_start", reason: "resume" });
+    const show = await h.callTool("plan", { op: "show" });
+    expect((show.details as { modeTokens: number }).modeTokens).toBeGreaterThanOrEqual(42);
+  });
+
   // ── session restore ──────────────────────────────────────────────────────────
 
   it("restores the active draft from session entries on session_start", async () => {
