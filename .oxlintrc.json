@@ -12,11 +12,29 @@
     "eqeqeq": "error",
     "no-console": "error",
     "typescript/consistent-type-imports": "error",
-    // typescript/no-floating-promises is silently inert here: it needs the
-    // type-aware backend (`--type-aware` + oxlint-tsgolint), which this
-    // config file cannot enable. catch-or-return is the syntactic slice of
-    // that check — every .then chain must be returned or end in a catch.
-    "promise/catch-or-return": "error"
+    // catch-or-return is the syntactic slice of no-floating-promises — every
+    // .then chain must be returned or end in a catch. It stays on because it
+    // covers files the type-aware backend does not resolve.
+    "promise/catch-or-return": "error",
+    // Needs the type-aware backend, which `--type-aware` in the lint script
+    // supplies; without that flag this line is silently inert.
+    "typescript/no-floating-promises": "error",
+    // The rest of the type-aware set arrived with the backend rather than by
+    // a decision, and each has pre-existing findings across the tree. Off
+    // until a pass adopts it: turning one on is that pass's unit of work.
+    "typescript/await-thenable": "off",
+    "typescript/consistent-return": "off",
+    "typescript/no-base-to-string": "off",
+    "typescript/no-duplicate-type-constituents": "off",
+    "typescript/no-misused-spread": "off",
+    "typescript/no-redundant-type-constituents": "off",
+    "typescript/no-unnecessary-boolean-literal-compare": "off",
+    "typescript/no-unnecessary-template-expression": "off",
+    "typescript/no-unnecessary-type-arguments": "off",
+    "typescript/no-unnecessary-type-assertion": "off",
+    "typescript/no-unnecessary-type-conversion": "off",
+    "typescript/no-unsafe-type-assertion": "off",
+    "typescript/unbound-method": "off"
   },
   "overrides": [
     {

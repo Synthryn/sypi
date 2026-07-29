@@ -193,11 +193,11 @@ describe("adopt", () => {
       cancel: () => calls.push("cancel"),
       kill: () => calls.push("kill"),
     };
-    teardownFor(handle)?.();
+    void teardownFor(handle)?.();
     expect(calls).toEqual(["cancel"]);
 
     const process = { kill: () => calls.push("kill"), close: () => calls.push("close") };
-    teardownFor(process)?.();
+    void teardownFor(process)?.();
     expect(calls).toEqual(["cancel", "kill"]);
   });
 

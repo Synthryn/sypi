@@ -1028,7 +1028,11 @@ function setup(
       return Promise.resolve(emptyResult);
     });
   if (options.config !== undefined) seedConfig(options.config);
-  h.load((pi) => sypiMysql(pi, { store: options.store ?? fakeStore(), runner, now: options.now }));
+  // Registration runs synchronously inside load(); the promise only carries a
+  // rejection, which awaiting would require making all 86 setup() calls async.
+  void h.load((pi) =>
+    sypiMysql(pi, { store: options.store ?? fakeStore(), runner, now: options.now }),
+  );
   return Object.assign(h, { ran });
 }
 

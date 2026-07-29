@@ -221,6 +221,7 @@
         "openapi-parser",
         "oxfmt",
         "oxlint",
+        "oxlint-tsgolint",
         "scalar",
         "sdk",
         "sqlite-vec",
