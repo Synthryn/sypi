@@ -2,10 +2,14 @@
 
 The binding rules — design laws, storage model, the gate, TypeScript
 strictness, glyph policy, commit conventions — live in
-[`AGENTS.md`](https://github.com/jardo5/sypi/blob/master/AGENTS.md) at the
-repo root. Read it before opening a PR. Every change must pass
-`npm run check` (typecheck, lint, format:check, boundaries, test) before it
-lands; CI runs the same command on every PR and on pushes to `master`.
+[`AGENTS.md`](https://github.com/jardo5/sypi/blob/dev/AGENTS.md) at the
+repo root. Read it before opening a PR.
+
+Base your branch on `dev` and open the PR against `dev`, not `master`.
+`master` is the default branch, so GitHub will preselect it as the base —
+change it. Every change must pass `npm run check` (typecheck, lint,
+format:check, boundaries, test) before it lands; CI runs the same command
+on every PR and on pushes to `dev` and `master`.
 
 This page covers the two things AGENTS.md doesn't: the local git hooks, and
 the concrete steps to add a new extension.
