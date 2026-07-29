@@ -1,0 +1,19 @@
+{
+  "name": "sypi-telemetry",
+  "version": "0.0.0",
+  "private": true,
+  "keywords": [
+    "pi-package"
+  ],
+  "license": "GPL-2.0-only",
+  "type": "module",
+  "peerDependencies": {
+    "@synthryn/sypi-coding-agent": "*"
+  },
+  "pi": {
+    "extensionApi": ">=0.1",
+    "extensions": [
+      "index.ts"
+    ]
+  }
+}

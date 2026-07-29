@@ -9,6 +9,27 @@
       "source": { "kind": "bundled", "path": "extensions/sypi-atlassian" }
     },
     {
+      "name": "code-intel",
+      "extension": "sypi-code-intel",
+      "summary": "lsp intelligence as one tool - rename, diagnostics, defs, refs, hover",
+      "extensionApi": ">=0.1",
+      "source": { "kind": "bundled", "path": "extensions/sypi-code-intel" }
+    },
+    {
+      "name": "mcp",
+      "extension": "sypi-mcp",
+      "summary": "connect to the mcp servers the active profile lists",
+      "extensionApi": ">=0.1",
+      "source": { "kind": "bundled", "path": "extensions/sypi-mcp" }
+    },
+    {
+      "name": "memory",
+      "extension": "sypi-memory",
+      "summary": "local vector memory with on-device embedding",
+      "extensionApi": ">=0.1",
+      "source": { "kind": "bundled", "path": "extensions/sypi-memory" }
+    },
+    {
       "name": "mysql",
       "extension": "sypi-mysql",
       "summary": "read-only mysql, production behind a human unlock",
@@ -16,11 +37,60 @@
       "source": { "kind": "bundled", "path": "extensions/sypi-mysql" }
     },
     {
+      "name": "notify",
+      "extension": "sypi-notify",
+      "summary": "desktop banner and phone push when a long turn ends",
+      "extensionApi": ">=0.1",
+      "source": { "kind": "bundled", "path": "extensions/sypi-notify" }
+    },
+    {
+      "name": "scratch",
+      "extension": "sypi-scratch",
+      "summary": "a per-session throwaway workspace outside any repo",
+      "extensionApi": ">=0.1",
+      "source": { "kind": "bundled", "path": "extensions/sypi-scratch" }
+    },
+    {
+      "name": "skills",
+      "extension": "sypi-skills",
+      "summary": "point the native skills machinery at the sypi roots",
+      "extensionApi": ">=0.1",
+      "source": { "kind": "bundled", "path": "extensions/sypi-skills" }
+    },
+    {
+      "name": "slop",
+      "extension": "sypi-slop",
+      "summary": "scan a repo or diff for ai-slop tells against editable rules",
+      "extensionApi": ">=0.1",
+      "source": { "kind": "bundled", "path": "extensions/sypi-slop" }
+    },
+    {
       "name": "swagger",
       "extension": "sypi-swagger",
       "summary": "query an openapi spec without reading the whole document",
       "extensionApi": ">=0.1",
       "source": { "kind": "bundled", "path": "extensions/sypi-swagger" }
+    },
+    {
+      "name": "telemetry",
+      "extension": "sypi-telemetry",
+      "summary": "durable local metrics about sessions, tools and spend",
+      "extensionApi": ">=0.1",
+      "source": { "kind": "bundled", "path": "extensions/sypi-telemetry" }
+    },
+    {
+      "name": "view",
+      "extension": "sypi-view",
+      "summary": "render markdown inline in the chat",
+      "extensionApi": ">=0.1",
+      "source": { "kind": "bundled", "path": "extensions/sypi-view" }
+    },
+    {
+      "name": "web",
+      "extension": "sypi-web",
+      "summary": "key-free web fetch and search, ssrf-safe",
+      "extensionApi": ">=0.1",
+      "source": { "kind": "bundled", "path": "extensions/sypi-web" }
     }
   ]
 }
