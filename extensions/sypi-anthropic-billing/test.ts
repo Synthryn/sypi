@@ -12,9 +12,7 @@ import type {
   Model,
   Tool,
 } from "@synthryn/sypi-ai/compat";
-// Namespace import + runtime lookup: ≥0.80.10 dropped the AuthStorage root
-// export, so a named import would fail to typecheck (the index.ts drift note).
-import * as piHost from "@synthryn/sypi-coding-agent";
+import { ModelRuntime } from "@synthryn/sypi-coding-agent";
 import { Type } from "typebox";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createHarness, type Harness } from "../../test/harness.ts";
@@ -90,8 +88,25 @@ import {
 
 const OAT = "sk-ant-oat01-test-access";
 
-/** UA is `claude-code/<semver>` (runtime-resolved), never a sypi identity. */
-const USER_AGENT_PATTERN = /^claude-code\/\d+\.\d+\.\d+$/;
+/**
+ * Shape check for the call sites that read a runtime-resolved UA. The trailing
+ * segments come from the ambient environment, so they stay open here to keep
+ * these assertions hermetic; the exact bytes are pinned against the recorded
+ * first-party sample below, with the environment injected.
+ */
+const USER_AGENT_PATTERN = /^claude-cli\/\d+\.\d+\.\d+ \(external, [^)]+\)$/;
+
+/**
+ * Recorded verbatim from the officially installed client (2.1.220), which
+ * composes `claude-cli/${VERSION} (external, ${CLAUDE_CODE_ENTRYPOINT ?? "cli"}
+ * ${agentSdk}${clientApp}${workload})`. This is the sample the composition is
+ * pinned against so it cannot silently drift.
+ */
+const RECORDED_FIRST_PARTY_USER_AGENT = "claude-cli/2.1.220 (external, cli)";
+const RECORDED_FIRST_PARTY_VERSION = "2.1.220";
+
+/** Environment with every User-Agent segment unset (a plain CLI invocation). */
+const BARE_ENV: NodeJS.ProcessEnv = {};
 
 const failingFetch: typeof fetch = () => Promise.reject(new Error("offline"));
 
@@ -164,19 +179,63 @@ describe("first-party identity constants", () => {
 });
 
 describe("user agent (runtime version)", () => {
-  it("formats as claude-code/<version> from the runtime resolver", () => {
-    expect(computeUserAgent(() => "2.1.211")).toBe("claude-code/2.1.211");
-    expect(computeUserAgent(() => "9.9.9")).toMatch(USER_AGENT_PATTERN);
+  it("reproduces the recorded first-party value byte for byte", () => {
+    expect(computeUserAgent(() => RECORDED_FIRST_PARTY_VERSION, BARE_ENV)).toBe(
+      RECORDED_FIRST_PARTY_USER_AGENT,
+    );
+  });
+
+  it("carries the resolved version into the recorded shape", () => {
+    expect(computeUserAgent(() => "2.1.211", BARE_ENV)).toBe("claude-cli/2.1.211 (external, cli)");
+    expect(computeUserAgent(() => "9.9.9", BARE_ENV)).toMatch(USER_AGENT_PATTERN);
   });
 
   it("falls back to the pinned literal when the resolver yields nothing", () => {
-    expect(computeUserAgent(() => undefined)).toBe(`claude-code/${CLAUDE_CODE_VERSION_FALLBACK}`);
-    expect(computeUserAgent(() => undefined)).toBe("claude-code/2.1.97");
+    expect(computeUserAgent(() => undefined, BARE_ENV)).toBe(
+      `claude-cli/${CLAUDE_CODE_VERSION_FALLBACK} (external, cli)`,
+    );
+    expect(computeUserAgent(() => undefined, BARE_ENV)).toBe("claude-cli/2.1.97 (external, cli)");
+  });
+
+  it("takes the entrypoint from the environment, as the official client does", () => {
+    expect(computeUserAgent(() => "2.1.220", { CLAUDE_CODE_ENTRYPOINT: "sdk-ts" })).toBe(
+      "claude-cli/2.1.220 (external, sdk-ts)",
+    );
+  });
+
+  it("appends the agent-sdk and client-app segments in the official order", () => {
+    expect(
+      computeUserAgent(() => "2.1.220", {
+        CLAUDE_AGENT_SDK_CLIENT_APP: "acme",
+        CLAUDE_AGENT_SDK_VERSION: "0.5.1",
+      }),
+    ).toBe("claude-cli/2.1.220 (external, cli, agent-sdk/0.5.1, client-app/acme)");
+  });
+
+  it("treats blank environment values as unset", () => {
+    expect(
+      computeUserAgent(() => "2.1.220", {
+        CLAUDE_AGENT_SDK_VERSION: "",
+        CLAUDE_CODE_ENTRYPOINT: "   ",
+      }),
+    ).toBe(RECORDED_FIRST_PARTY_USER_AGENT);
+  });
+
+  it("drops an environment value that would inject a header or leak identity", () => {
+    expect(computeUserAgent(() => "2.1.220", { CLAUDE_CODE_ENTRYPOINT: "cli\r\nx-evil: 1" })).toBe(
+      RECORDED_FIRST_PARTY_USER_AGENT,
+    );
+    expect(computeUserAgent(() => "2.1.220", { CLAUDE_CODE_ENTRYPOINT: "sypi" })).toBe(
+      RECORDED_FIRST_PARTY_USER_AGENT,
+    );
+    expect(
+      computeUserAgent(() => "2.1.220", { CLAUDE_AGENT_SDK_CLIENT_APP: "pi-coding-agent" }),
+    ).toBe(RECORDED_FIRST_PARTY_USER_AGENT);
   });
 
   it("never emits a sypi identity, resolved or fallen back", () => {
-    expect(computeUserAgent(() => "2.1.211").toLowerCase()).not.toContain("sypi");
-    expect(computeUserAgent(() => undefined).toLowerCase()).not.toContain("sypi");
+    expect(computeUserAgent(() => "2.1.211", BARE_ENV).toLowerCase()).not.toContain("sypi");
+    expect(computeUserAgent(() => undefined, BARE_ENV).toLowerCase()).not.toContain("sypi");
   });
 
   it("resolves once and reuses the cached value", () => {
@@ -1027,34 +1086,24 @@ describe("provider registration", () => {
     const models = await collectAnthropicModels();
     const fable = models.filter((entry) => entry.id === "claude-fable-5");
     expect(fable).toHaveLength(1);
-    // On this dev host (0.80.6 API) the catalog itself is readable, so the
-    // list is the real catalog + additions, more than the additions alone.
+    // The vendored catalog is readable, so the list is the real catalog plus
+    // the additions, more than the additions alone.
     expect(models.length).toBeGreaterThan(2);
     expect(
       models.every((entry) => entry.api === "anthropic-messages" || entry.api !== undefined),
     ).toBe(true);
   });
 
-  it("still registers the additions when no host registry API is constructible", async () => {
-    // Simulates a host generation whose registry surface we can't feature-detect
-    // (the WSL 0.80.10 "reading 'inMemory'" load crash class).
-    const authStorage = (piHost as Record<string, unknown>)["AuthStorage"] as
-      | { inMemory: () => unknown }
-      | undefined;
-    // On a host that still exports AuthStorage, poison it to force the fallback;
-    // on ≥0.80.10 the export is gone and the fallback path runs natively.
-    const spy =
-      authStorage === undefined
-        ? undefined
-        : vi.spyOn(authStorage, "inMemory").mockImplementation(() => {
-            throw new TypeError("Cannot read properties of undefined (reading 'inMemory')");
-          });
+  it("still registers the additions when the host catalog cannot be read", async () => {
+    const spy = vi.spyOn(ModelRuntime, "create").mockRejectedValue(new Error("catalog unreadable"));
     try {
       const models = await collectAnthropicModels();
-      expect(models.length).toBeGreaterThan(0);
-      expect(models.some((entry) => entry.id === "claude-fable-5")).toBe(true);
+      expect(models.map((entry) => entry.id).toSorted()).toEqual([
+        "claude-fable-5",
+        "claude-opus-4-8",
+      ]);
     } finally {
-      spy?.mockRestore();
+      spy.mockRestore();
     }
   });
 

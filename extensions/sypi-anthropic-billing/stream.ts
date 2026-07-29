@@ -29,7 +29,7 @@ import {
   type ToolCall,
 } from "@synthryn/sypi-ai/compat";
 import { dumpPrompt, publishIdentityObservation } from "../../core/index.ts";
-import { getUserAgent, isClaudeOAuthAccessToken } from "./auth.ts";
+import { getUserAgent, IDENTITY_LEAKS, isClaudeOAuthAccessToken } from "./auth.ts";
 import type { AttributionSample } from "./cache-attribution.ts";
 import {
   convertPiMessagesToAnthropic,
@@ -43,6 +43,8 @@ import { anthropicConfigBlock, buildAnthropicSystemPrompt, resolveRewriteMode } 
  * fine-grained-tool-streaming is deliberately absent: it ships raw unvalidated
  * tool-input JSON that can break mid-stream on large edits; default streaming
  * has the server validate/buffer tool JSON.
+ * LOAD-BEARING WIRE LITERALS. The API refuses subscription traffic that omits
+ * these exact flags. Never edit, reorder, or dedupe them.
  */
 export const REQUIRED_OAUTH_BETAS = [
   "claude-code-20250219",
@@ -54,9 +56,6 @@ const API_KEY_BETAS = ["interleaved-thinking-2025-05-14"] as const;
 
 /** Headers OAuth callers must never override with their own auth. */
 const OAUTH_BLOCKED_HEADERS = new Set(["x-api-key", "authorization"]);
-/** Identity strings that must never reach Anthropic. */
-const IDENTITY_LEAKS = ["sypi", "pi-coding-agent"] as const;
-
 function leaksIdentity(name: string, value: string | null): boolean {
   const lowerName = name.toLowerCase();
   const lowerValue = (value ?? "").toLowerCase();

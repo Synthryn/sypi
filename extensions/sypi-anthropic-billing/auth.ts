@@ -14,6 +14,10 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { saveTokens, type AnthropicCredentials } from "./store.ts";
 
+// LOAD-BEARING WIRE LITERALS. The client id, endpoints, redirect and scopes
+// below are the bytes Anthropic's authorization server matches on. Never edit,
+// normalize, reorder, or dedupe them — one changed byte and subscription login
+// stops working.
 /** Anthropic's official Claude Code OAuth client id — never sypi's. */
 export const CLIENT_ID = "9d1c250a-e61b-44d9-88ed-5944d1962f5e";
 export const AUTHORIZE_URL = "https://claude.ai/oauth/authorize";
@@ -55,9 +59,59 @@ export function resolveClaudeCodeVersion(): string | undefined {
   }
 }
 
-/** Compose the `claude-code/<version>` UA from a resolver (pure; no caching). */
-export function computeUserAgent(resolve: VersionResolver): string {
-  return `claude-code/${resolve() ?? CLAUDE_CODE_VERSION_FALLBACK}`;
+/**
+ * Identity strings that must never reach Anthropic on any request.
+ * LOAD-BEARING WIRE LITERALS: the filter holds the names it strips.
+ */
+export const IDENTITY_LEAKS = ["sypi", "pi-coding-agent"] as const;
+
+/** Environment the first-party client folds into its own User-Agent. */
+const UA_ENTRYPOINT_ENV = "CLAUDE_CODE_ENTRYPOINT";
+const UA_AGENT_SDK_ENV = "CLAUDE_AGENT_SDK_VERSION";
+const UA_CLIENT_APP_ENV = "CLAUDE_AGENT_SDK_CLIENT_APP";
+/** Entrypoint reported when the environment names none. */
+const UA_ENTRYPOINT_DEFAULT = "cli";
+/**
+ * Segment values are interpolated straight into a header, and the environment
+ * belongs to the user, so only a conservative token charset is accepted. A
+ * value carrying CR/LF, spaces, or control characters is dropped rather than
+ * escaped, which also closes header injection through the environment.
+ */
+const UA_SEGMENT_PATTERN = /^[A-Za-z0-9._@/+-]+$/;
+
+/** Read one User-Agent segment: trimmed, empty treated as unset, validated. */
+function userAgentSegment(env: NodeJS.ProcessEnv, key: string): string | undefined {
+  const raw = env[key]?.trim();
+  if (raw === undefined || raw === "" || !UA_SEGMENT_PATTERN.test(raw)) return undefined;
+  const lower = raw.toLowerCase();
+  return IDENTITY_LEAKS.some((leak) => lower.includes(leak)) ? undefined : raw;
+}
+
+/**
+ * Compose the User-Agent from a version resolver and the environment (pure; no
+ * caching), byte for byte as the first-party client composes its own.
+ * LOAD-BEARING WIRE LITERALS. The product token, the parenthesised `external`
+ * marker, the `, ` between segments and the `agent-sdk/` and `client-app/`
+ * prefixes are presented identity, not labels. Never rename any of them to
+ * this project and never reformat the separators.
+ *
+ * The client appends one further segment, `workload/<name>`, which it reads
+ * from an async-context store it sets around its own scheduled runs rather than
+ * from the environment. There is no equivalent concept here to read, and
+ * inventing a value would fabricate identity rather than match it, so the
+ * segment is deliberately absent.
+ */
+export function computeUserAgent(
+  resolve: VersionResolver,
+  env: NodeJS.ProcessEnv = process.env,
+): string {
+  const segments = [userAgentSegment(env, UA_ENTRYPOINT_ENV) ?? UA_ENTRYPOINT_DEFAULT];
+  const agentSdk = userAgentSegment(env, UA_AGENT_SDK_ENV);
+  if (agentSdk !== undefined) segments.push(`agent-sdk/${agentSdk}`);
+  const clientApp = userAgentSegment(env, UA_CLIENT_APP_ENV);
+  if (clientApp !== undefined) segments.push(`client-app/${clientApp}`);
+  const version = resolve() ?? CLAUDE_CODE_VERSION_FALLBACK;
+  return `claude-cli/${version} (external, ${segments.join(", ")})`;
 }
 
 let cachedUserAgent: string | undefined;

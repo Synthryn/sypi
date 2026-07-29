@@ -23,7 +23,11 @@ import type {
 } from "@synthryn/sypi-ai/compat";
 import { sanitizeSurrogates } from "./prompt.ts";
 
-/** Claude Code's canonical tool names — presented verbatim on OAuth. */
+/**
+ * Claude Code's canonical tool names — presented verbatim on OAuth.
+ * LOAD-BEARING WIRE LITERALS: the casing is the contract. Never normalize or
+ * reformat; extending the list is a deliberate change.
+ */
 export const CLAUDE_CODE_TOOL_NAMES = [
   "Read",
   "Write",

@@ -8,13 +8,7 @@
  * (client id, UA, betas, x-app, identity system block, tool-name shims);
  * `sypi` never appears in a request. Tokens are never logged.
  */
-// Namespace import: the registry-construction surface differs across Pi hosts
-// (≤0.80.6 exports AuthStorage + ModelRegistry.create; ≥0.80.10 dropped the
-// AuthStorage root export and made ModelRegistry wrap a ModelRuntime). A named
-// import of a symbol a host doesn't export arrives as `undefined` under jiti,
-// producing a "Cannot read properties of undefined (reading 'inMemory')" load
-// crash, so everything version-dependent is feature-detected off the namespace.
-import * as piHost from "@synthryn/sypi-coding-agent";
+import { ModelRegistry, ModelRuntime } from "@synthryn/sypi-coding-agent";
 import type { ExtensionAPI, ProviderConfig } from "@synthryn/sypi-coding-agent";
 import { activeProfile, cacheAttributionEnabled, readProfile } from "../../core/index.ts";
 import { loginAnthropic, refreshAnthropicToken } from "./auth.ts";
@@ -97,41 +91,16 @@ const DEFAULT_MODELS: ProviderModels = [
 /** A registry catalog entry: a provider model plus the registry's `provider` tag. */
 type RegistryModel = ProviderModels[number] & { provider?: string };
 
-/** The registry surface both host generations satisfy (structural, cross-version). */
-type RegistryLike = {
-  getAll(): RegistryModel[];
-  refresh?: () => Promise<void>;
-};
-
 /**
  * Fresh registry so it reads the host's stock models, not the provider this
  * extension itself registers (reading `ctx.modelRegistry` post-registration
- * would be circular). `undefined` when neither host generation's API exists.
+ * would be circular).
  */
-async function builtinRegistry(): Promise<RegistryLike | undefined> {
-  // Cross-version host access: symbols exist on one generation or the other,
-  // so each is looked up and narrowed rather than imported (see header note).
-  const host = piHost as unknown as Record<string, unknown>;
-  const registryCtor = host["ModelRegistry"];
-  // ≥0.80.10: ModelRegistry wraps an async-constructed ModelRuntime.
-  const runtimeCtor = host["ModelRuntime"] as
-    | { create?: (options?: object) => Promise<unknown> }
-    | undefined;
-  if (typeof runtimeCtor?.create === "function" && typeof registryCtor === "function") {
-    const runtime = await runtimeCtor.create();
-    const registry = new (registryCtor as new (runtime: unknown) => RegistryLike)(runtime);
-    // The facade may lazy-load models.json; refresh before synchronous reads.
-    await registry.refresh?.();
-    return registry;
-  }
-  // ≤0.80.6: static ModelRegistry.create(AuthStorage.inMemory()).
-  const authCtor = host["AuthStorage"] as { inMemory?: () => unknown } | undefined;
-  const staticCreate = (registryCtor as { create?: (auth: unknown) => RegistryLike } | undefined)
-    ?.create;
-  if (typeof authCtor?.inMemory === "function" && typeof staticCreate === "function") {
-    return staticCreate(authCtor.inMemory());
-  }
-  return undefined;
+async function builtinRegistry(): Promise<{ getAll(): RegistryModel[] }> {
+  const registry = new ModelRegistry(await ModelRuntime.create());
+  // The facade lazy-loads models.json; refresh before synchronous reads.
+  await registry.refresh();
+  return registry;
 }
 
 /**
@@ -142,7 +111,8 @@ export async function collectAnthropicModels(): Promise<ProviderModels> {
   let models: ProviderModels = [];
   try {
     const registry = await builtinRegistry();
-    models = (registry?.getAll() ?? [])
+    models = registry
+      .getAll()
       .filter((model) => model.provider === "anthropic")
       // Spread the full registry model so every field (thinkingLevelMap,
       // headers, compat, …) propagates instead of being hand-picked.

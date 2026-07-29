@@ -14,10 +14,17 @@ import {
   type ReadExtConfigOptions,
 } from "../../core/index.ts";
 
-/** The exact identity Anthropic's first-party CLI presents. */
+/**
+ * The exact identity Anthropic's first-party CLI presents.
+ * LOAD-BEARING WIRE LITERAL, sent verbatim as the leading system block.
+ */
 export const CLAUDE_CODE_IDENTITY = "You are Claude Code, Anthropic's official CLI for Claude.";
 
-/** Paragraphs containing these can identify Pi and are always removed. */
+/**
+ * Paragraphs containing these can identify Pi and are always removed.
+ * LOAD-BEARING WIRE LITERALS: they are the filter itself, not a reference to
+ * one — editing any of them reopens the leak it closes.
+ */
 const PI_REMOVAL_ANCHORS = [
   "pi-coding-agent",
   "@synthryn/sypi-coding-agent",
