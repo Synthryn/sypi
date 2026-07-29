@@ -194,6 +194,13 @@
       ]
     },
     {
+      "name": "agent-multiplexer-integration",
+      "category": "integration-target",
+      "reason": "the multiplexer detection module reads this multiplexer's pane environment and socket path, and the reference page recommending multiplexers cannot compare them without the name",
+      "match": ["herdr"],
+      "surfaces": ["core/multiplexer.ts", "site/docs/reference/multiplexers.md"]
+    },
+    {
       "name": "declared-dependencies",
       "category": "dependency",
       "reason": "every package this repository declares - software that cannot say what it runs cannot be documented (L2); regenerated from the manifests, never hand-edited (L21)",
