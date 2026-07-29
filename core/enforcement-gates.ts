@@ -253,6 +253,19 @@ export const ENFORCEMENT_GATES: readonly EnforcementGate[] = [
     remedy: ["they can raise or clear it in the profile."],
   },
 
+  // --- sypi-plan: mutation while a plan awaits review ----------------------
+  {
+    id: "plan.draft-mutation",
+    domain: "sypi-plan",
+    source: "extensions/sypi-plan/gate.ts",
+    seam: "tool_call",
+    shape: "block",
+    gateClass: "correctness",
+    rationale:
+      "the edit is not forbidden, it is premature: approving the plan makes it legal, and a replayed memo would still refuse after the approval that lifted the reason",
+    remedy: ["is blocked while the plan is a draft.", "read-only commands are fine."],
+  },
+
   // --- sypi-slashguard / sypi-skills: refusals at the input seam -----------
   {
     id: "slashguard.unknown-command",
