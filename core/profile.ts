@@ -203,6 +203,17 @@ const PROFILE_FIELDS = {
       { description: "statusline display toggles (sypi-statusline); all off by default" },
     ),
   ),
+  usageLedger: Type.Optional(
+    Type.Object(
+      {
+        windows: optStrArr("window names to surface; empty or absent surfaces every window seen"),
+        warn: optNum("utilization percent that turns a window amber (default 75)"),
+        critical: optNum("utilization percent that turns a window red (default 90)"),
+        freshnessMs: optNum("age in ms past which a reading counts as stale (default 600000)"),
+      },
+      { description: "subscription usage-window ledger tunables (core/usage-ledger)" },
+    ),
+  ),
   inclean: Type.Optional(
     Type.Object(
       { filler: optBool("compress filler words out of your input (default on)") },

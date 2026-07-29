@@ -2,7 +2,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { setActiveProfile, writeProfile, type Profile } from "../../core/profile.ts";
+import { setActiveProfile, writeProfile } from "../../core/profile.ts";
 import { resetStateCache } from "../../core/state.ts";
 import {
   DEFAULT_LEDGER_CONFIG,
@@ -379,12 +379,10 @@ describe("core/usage-ledger config", () => {
 
   it("reads its tunables from the active profile", () => {
     expect(readLedgerConfig()).toEqual(DEFAULT_LEDGER_CONFIG);
-    // `Profile` deliberately does not declare `usageLedger` — newer blocks are
-    // read defensively, so writing one needs the same widening the reader uses.
     writeProfile({
       name: "work",
       usageLedger: { warn: 50, critical: 80, windows: ["fiveHour"] },
-    } as unknown as Profile);
+    });
     setActiveProfile("work");
     const config = readLedgerConfig();
     expect(config.warn).toBe(50);

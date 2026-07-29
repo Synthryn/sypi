@@ -237,6 +237,31 @@
       },
       "description": "statusline display toggles (sypi-statusline); all off by default"
     },
+    "usageLedger": {
+      "type": "object",
+      "properties": {
+        "windows": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "window names to surface; empty or absent surfaces every window seen"
+        },
+        "warn": {
+          "type": "number",
+          "description": "utilization percent that turns a window amber (default 75)"
+        },
+        "critical": {
+          "type": "number",
+          "description": "utilization percent that turns a window red (default 90)"
+        },
+        "freshnessMs": {
+          "type": "number",
+          "description": "age in ms past which a reading counts as stale (default 600000)"
+        }
+      },
+      "description": "subscription usage-window ledger tunables (core/usage-ledger)"
+    },
     "inclean": {
       "type": "object",
       "properties": {

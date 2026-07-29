@@ -410,9 +410,7 @@ export function resolveLedgerConfig(raw: unknown): LedgerConfig {
  */
 export function readLedgerConfig(cwd?: string): LedgerConfig {
   const profile = readProfile(activeProfile(cwd));
-  return resolveLedgerConfig(
-    (profile as unknown as { usageLedger?: unknown } | undefined)?.usageLedger,
-  );
+  return resolveLedgerConfig(profile?.usageLedger);
 }
 
 // ── persistence ─────────────────────────────────────────────────────────────
