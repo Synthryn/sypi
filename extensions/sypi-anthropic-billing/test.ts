@@ -83,6 +83,7 @@ import {
 } from "./prompt.ts";
 import { loadTokens, tokensPath, type AnthropicCredentials } from "./store.ts";
 import {
+  ADAPTIVE_THINKING_OAUTH_BETAS,
   buildAnthropicOAuthStream,
   defaultStreamDeps,
   makeDefaultHeaders,
@@ -858,6 +859,21 @@ describe("request headers", () => {
     expect(JSON.stringify(headers).toLowerCase()).not.toContain("sypi");
   });
 
+  it("sends the exact beta set the first-party client sends, per model kind", () => {
+    // Byte-exact, both ways: an adaptive-thinking model has interleaved
+    // thinking built in and the real client suppresses that beta for it.
+    expect(makeDefaultHeaders(true, undefined, false)["anthropic-beta"]).toBe(
+      "claude-code-20250219,oauth-2025-04-20,interleaved-thinking-2025-05-14",
+    );
+    expect(makeDefaultHeaders(true, undefined, true)["anthropic-beta"]).toBe(
+      "claude-code-20250219,oauth-2025-04-20",
+    );
+    expect(REQUIRED_OAUTH_BETAS.join(",")).toBe(
+      "claude-code-20250219,oauth-2025-04-20,interleaved-thinking-2025-05-14",
+    );
+    expect(ADAPTIVE_THINKING_OAUTH_BETAS.join(",")).toBe("claude-code-20250219,oauth-2025-04-20");
+  });
+
   it("drops upstream auth overrides and identity leaks", () => {
     const headers = makeDefaultHeaders(true, {
       "X-Api-Key": "evil",
@@ -1035,6 +1051,17 @@ describe("OAuth stream handler", () => {
       },
     ],
   };
+
+  it("suppresses the interleaved-thinking beta on an adaptive-thinking model", async () => {
+    const capture: StreamCapture = {};
+    const handler = buildAnthropicOAuthStream(fakeStreamDeps(WIRE_EVENTS, capture));
+    const adaptive: Model<Api> = { ...model, compat: { forceAdaptiveThinking: true } };
+    await collect(handler(adaptive, context, { apiKey: OAT, reasoning: "high" }));
+
+    expect(capture.config?.defaultHeaders["anthropic-beta"]).toBe(
+      ADAPTIVE_THINKING_OAUTH_BETAS.join(","),
+    );
+  });
 
   it("streams through the official client with the Claude Code identity", async () => {
     const capture: StreamCapture = {};

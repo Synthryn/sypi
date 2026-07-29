@@ -1,0 +1,80 @@
+{
+  "anthropic/beta-flags": {
+    "value": "claude-code-20250219,oauth-2025-04-20,interleaved-thinking-2025-05-14",
+    "observedFrom": "the inherited core's OAuth request branch, diffed byte for byte against this project's composed headers - a reference implementation, not the client itself",
+    "observedAt": "2026-07-28",
+    "verified": false
+  },
+  "anthropic/beta-flags-adaptive": {
+    "value": "claude-code-20250219,oauth-2025-04-20",
+    "observedFrom": "the inherited core suppresses the interleaved-thinking beta for adaptive-thinking models - a reference implementation, not the client itself",
+    "observedAt": "2026-07-29",
+    "verified": false
+  },
+  "anthropic/client-id": {
+    "value": "9d1c250a-e61b-44d9-88ed-5944d1962f5e",
+    "observedFrom": "carried from the first-party subscription flow; no dated re-derivation from the installed client is on record",
+    "observedAt": "2026-07-29",
+    "verified": false
+  },
+  "anthropic/user-agent": {
+    "value": "claude-cli/0.0.0 (external, cli)",
+    "observedFrom": "the user-agent the installed first-party client composes, read out of its own sources at version 2.1.220",
+    "observedAt": "2026-07-28",
+    "verified": true
+  },
+  "antigravity/client-id": {
+    "value": "1071006060591-tmhssin2h21lcre235vtolojh4g403ep.apps.googleusercontent.com",
+    "observedFrom": "prior art only - the client ships closed source and nothing has ever confirmed this pair",
+    "observedAt": "2026-07-29",
+    "verified": false
+  },
+  "antigravity/user-agent": {
+    "value": "antigravity/0.0.0 darwin/arm64",
+    "observedFrom": "prior art only - the client ships closed source and nothing has ever confirmed this shape",
+    "observedAt": "2026-07-29",
+    "verified": false
+  },
+  "antigravity/version-fallback": {
+    "value": "1.15.8",
+    "observedFrom": "prior art only - no installed client exists to resolve a real version from",
+    "observedAt": "2026-07-29",
+    "verified": false
+  },
+  "gemini-cli/client-id": {
+    "value": "681255809395-oo8ft2oprdrnp9e3aqf6av3hmdib135j.apps.googleusercontent.com",
+    "observedFrom": "the published client's own source, packages/core/src/code_assist/oauth2.ts (OAUTH_CLIENT_ID)",
+    "observedAt": "2026-07-29",
+    "verified": true
+  },
+  "gemini-cli/user-agent": {
+    "value": "GeminiCLI/0.0.0/gemini-3-pro-preview (darwin; arm64; terminal)",
+    "observedFrom": "the format is confirmed against the published client, but the default surface segment is not - the whole value stays unconfirmed until it is",
+    "observedAt": "2026-07-29",
+    "verified": false
+  },
+  "kimi-code/client-id": {
+    "value": "17e5f671-d194-4dfb-9706-5516cb48c098",
+    "observedFrom": "carried from the official client's login flow; no dated observation of the client itself is on record",
+    "observedAt": "2026-07-29",
+    "verified": false
+  },
+  "kimi-code/user-agent": {
+    "value": "kimi-code-cli/0.0.0",
+    "observedFrom": "carried from the official client; no dated observation of the client itself is on record",
+    "observedAt": "2026-07-29",
+    "verified": false
+  },
+  "minimax/client-id": {
+    "value": "78257093-7e40-4613-99e0-527b14b39113",
+    "observedFrom": "carried from the official login flow; no first-party client is distributed to confirm it against",
+    "observedAt": "2026-07-29",
+    "verified": false
+  },
+  "xai/client-id": {
+    "value": "b1a00492-073a-47ea-816f-4c329264a828",
+    "observedFrom": "the inherited core at the pinned vendored baseline - a reference implementation, not the client itself",
+    "observedAt": "2026-07-29",
+    "verified": false
+  }
+}

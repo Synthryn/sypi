@@ -52,7 +52,25 @@ export const REQUIRED_OAUTH_BETAS = [
   "interleaved-thinking-2025-05-14",
 ] as const;
 
+/**
+ * The subset sent to a model that does adaptive thinking. Those models have
+ * interleaved thinking built in and the first-party client suppresses the beta
+ * for them, so sending it anyway is a byte the real client never sends.
+ * LOAD-BEARING WIRE LITERALS, same rule as above.
+ */
+export const ADAPTIVE_THINKING_OAUTH_BETAS = ["claude-code-20250219", "oauth-2025-04-20"] as const;
+
 const API_KEY_BETAS = ["interleaved-thinking-2025-05-14"] as const;
+
+/**
+ * `Model.compat` is a union across every api, and only the anthropic member
+ * carries this flag, so the property is probed rather than reached for.
+ */
+export function usesAdaptiveThinking(model: Model<Api>): boolean {
+  const compat: unknown = model.compat;
+  if (typeof compat !== "object" || compat === null) return false;
+  return (compat as { forceAdaptiveThinking?: unknown }).forceAdaptiveThinking === true;
+}
 
 /** Headers OAuth callers must never override with their own auth. */
 const OAUTH_BLOCKED_HEADERS = new Set(["x-api-key", "authorization"]);
@@ -66,17 +84,21 @@ function leaksIdentity(name: string, value: string | null): boolean {
  * Build the outgoing default headers. OAuth requests present the exact Claude
  * Code identity; upstream auth overrides and sypi/Pi identity leaks are
  * dropped, and a null upstream value suppresses the matching default.
+ * `adaptiveThinking` mirrors the model's own compat flag, because the beta set
+ * the first-party client sends depends on it.
  */
 export function makeDefaultHeaders(
   isOAuth: boolean,
   optionHeaders?: Record<string, string | null>,
+  adaptiveThinking = false,
 ): Record<string, string> {
   const headers: Record<string, string> = {
     accept: "application/json",
     "anthropic-dangerous-direct-browser-access": "true",
   };
   if (isOAuth) {
-    headers["anthropic-beta"] = REQUIRED_OAUTH_BETAS.join(",");
+    const betas = adaptiveThinking ? ADAPTIVE_THINKING_OAUTH_BETAS : REQUIRED_OAUTH_BETAS;
+    headers["anthropic-beta"] = betas.join(",");
     headers["user-agent"] = getUserAgent();
     headers["x-app"] = "cli";
   } else {
@@ -245,7 +267,11 @@ export function buildAnthropicOAuthStream(
           baseUrl: model.baseUrl,
           apiKey,
           isOAuth,
-          defaultHeaders: makeDefaultHeaders(isOAuth, options?.headers),
+          defaultHeaders: makeDefaultHeaders(
+            isOAuth,
+            options?.headers,
+            usesAdaptiveThinking(model),
+          ),
         });
 
         const maxTokens =

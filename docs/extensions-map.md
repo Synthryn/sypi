@@ -83,7 +83,6 @@ the extension is dependency-free.
 | sypi-verify            | gate, profile                                                                         | -                                               | Outcome-grounded verification: five deterministic, no-LLM guards on two Pi hook seams.                    |
 | sypi-view              | board, markdown, width                                                                | -                                               | Renders markdown inline in the chat via one `md` tool (a file path or raw content).                       |
 | sypi-web               | paths, profile                                                                        | @extractus/article-extractor, unpdf             | Key-free web access as one `web` tool: `fetch` turns a URL into readability-cleaned markdown.             |
-| sypi-xai-oauth         | oauth-device, profile                                                                 | -                                               | Adds Grok (xAI) subscription OAuth via a device-code login (the provider is API-key only).                |
 
 ## Board UI convention
 

@@ -390,7 +390,7 @@ export default function (pi: ExtensionAPI): void {
   // Anthropic-endpoint catalog with the OpenAI-compatible one, and `oauth`
   // attaches /login. Double-cast: our OAuth credential shape is structurally
   // compatible with the provider's generic OAuthConfig but not nominally
-  // assignable through it (same seam as sypi-xai-oauth).
+  // assignable through it.
   const config = {
     name: "MiniMax",
     baseUrl,
