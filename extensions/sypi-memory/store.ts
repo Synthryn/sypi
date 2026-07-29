@@ -2,14 +2,19 @@
  * sypi-memory/store — where vectors live.
  *
  * One interface, two backings. `SqliteVecStore` is the runtime default: a
- * single sqlite file (via the built-in `node:sqlite`) with sqlite-vec's `vec0`
- * virtual table doing cosine KNN natively. `InMemoryStore` is a pure, dependency
- * -free mirror used by tests and as a safety net. Every record carries a
- * `namespace` (a project slug, or `"global"`) so one file serves every project
+ * single sqlite file with sqlite-vec's `vec0` virtual table doing cosine KNN
+ * natively. `InMemoryStore` is a pure, dependency-free mirror used by tests and
+ * as the fallback when a runtime cannot load `vec0` at all. Every record carries
+ * a `namespace` (a project slug, or `"global"`) so one file serves every project
  * without leaking facts between them.
+ *
+ * The database itself comes from core, which picks whichever driver the running
+ * runtime has and reports whether extensions can be loaded on it. `openStore`
+ * is the only entry a caller should use: it takes that answer and chooses the
+ * backing, returning the degradation as text rather than throwing.
  */
-import { DatabaseSync } from "node:sqlite";
-import { load as loadSqliteVec } from "sqlite-vec";
+import { degradationNotice, probeNative } from "../../core/natives.ts";
+import { openSqlite, sqliteVecLibrary, type SqliteDatabase } from "../../core/sqlite.ts";
 
 /** Where a record came from, stamped once at write time. */
 export interface MemorySource {
@@ -166,7 +171,7 @@ function rowToRecord(row: Record<string, unknown>): MemoryRecord {
 }
 
 /** Add `column` to `table` if an older DB predates it (back-compat migration). */
-function ensureColumn(db: DatabaseSync, table: string, column: string, type: string): void {
+function ensureColumn(db: SqliteDatabase, table: string, column: string, type: string): void {
   const cols = db.prepare(`pragma table_info(${table})`).all();
   const has = cols.some((col) => asString((col as Record<string, unknown>)["name"]) === column);
   if (!has) db.exec(`alter table ${table} add column ${column} ${type}`);
@@ -175,16 +180,22 @@ function ensureColumn(db: DatabaseSync, table: string, column: string, type: str
 /** sqlite-vec backed store: native cosine KNN over a single file. */
 export class SqliteVecStore implements MemoryStore {
   private constructor(
-    private readonly db: DatabaseSync,
+    private readonly db: SqliteDatabase,
     private readonly dim: number,
   ) {}
 
   /** Open (or create) the store at `path`. Throws if sqlite-vec can't load. */
-  static open(path: string, dim: number): SqliteVecStore {
-    const db = new DatabaseSync(path, { allowExtension: true });
-    loadSqliteVec(db);
-    db.exec(`
-      create table if not exists memories(
+  static async open(path: string, dim: number): Promise<SqliteVecStore> {
+    const handle = await openSqlite(path);
+    const library = handle.extensions ? await sqliteVecLibrary() : undefined;
+    if (library === undefined) {
+      handle.db.close();
+      throw new Error("vec0 cannot be loaded on this runtime");
+    }
+    const db = handle.db;
+    db.loadExtension(library);
+    // One statement per call: the driver behind `exec` runs only the first.
+    db.exec(`create table if not exists memories(
         rowid integer primary key autoincrement,
         id text unique not null,
         namespace text not null,
@@ -192,12 +203,11 @@ export class SqliteVecStore implements MemoryStore {
         created_at integer not null,
         importance real,
         source text
-      );
-      create index if not exists memories_ns on memories(namespace);
-      create virtual table if not exists vec_memories using vec0(
+      )`);
+    db.exec("create index if not exists memories_ns on memories(namespace)");
+    db.exec(`create virtual table if not exists vec_memories using vec0(
         embedding float[${dim}] distance_metric=cosine
-      );
-    `);
+      )`);
     // Back-compat: an older DB created before these columns has the memories table already, so
     // `create table if not exists` above is a no-op: add the new columns here.
     ensureColumn(db, "memories", "importance", "real");
@@ -290,5 +300,29 @@ export class SqliteVecStore implements MemoryStore {
 
   close(): void {
     this.db.close();
+  }
+}
+
+/** A store, plus the one line to show a user when it is not the one intended. */
+export interface OpenedStore {
+  readonly store: MemoryStore;
+  /** Absent when the durable store opened; otherwise what was lost, and why. */
+  readonly notice?: string;
+}
+
+/**
+ * Open the durable store, or the in-memory one with the reason attached. Never
+ * throws: a runtime that cannot load `vec0` still gets working recall for the
+ * session, which is a smaller loss than a memory feature that refuses to start.
+ */
+export async function openStore(path: string, dim: number): Promise<OpenedStore> {
+  try {
+    return { store: await SqliteVecStore.open(path, dim) };
+  } catch {
+    const probe = await probeNative("sqlite-vec");
+    const notice =
+      degradationNotice(probe) ??
+      "natives: vector search unavailable - notes are kept for this session only";
+    return { store: new InMemoryStore(), notice: `${notice} (${probe.detail ?? "no detail"})` };
   }
 }

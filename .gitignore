@@ -4,6 +4,8 @@ node_modules/
 dist/
 # fetched release binaries, pinned and checksummed by vendor/manifest.json
 packages/coding-agent/vendor/bin/
+# built and copied native libraries, produced by scripts/vendor-sqlite-library.ts
+packages/coding-agent/vendor/lib/
 .pi-test-home/
 site/site/
 test/bench/isolated-harness/results/

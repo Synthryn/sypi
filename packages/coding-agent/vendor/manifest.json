@@ -4,6 +4,18 @@
     "fd": { "repo": "sharkdp/fd", "binary": "fd", "tagPrefix": "v" },
     "rg": { "repo": "BurntSushi/ripgrep", "binary": "rg", "tagPrefix": "" }
   },
+  "libraries": {
+    "sqlite": {
+      "$comment": "Source for the vanilla libsqlite3 that macOS binaries load extensions through: Apple's system library is built without extension support, and nothing else on a user's machine may be assumed. Built from the published amalgamation by scripts/vendor-sqlite-library.ts, for darwin targets only - every other platform links a build that already loads extensions. sha256 is empty because the download has never been performed here; the script refuses to run until it is recorded, so an unverified archive can never be compiled into a release.",
+      "version": "3.51.0",
+      "url": "https://sqlite.org/2025/sqlite-amalgamation-3510000.zip",
+      "sha256": "",
+      "targets": {
+        "darwin-arm64": "arm64",
+        "darwin-x64": "x86_64"
+      }
+    }
+  },
   "targets": {
     "darwin-arm64": {
       "fd": {

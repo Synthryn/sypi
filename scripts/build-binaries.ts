@@ -8,13 +8,15 @@
  * already speaks. Pass target names to build a subset.
  */
 import { execFileSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, rmSync, statSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const PACKAGE = join(ROOT, "packages", "coding-agent");
 const VENDOR_BIN = join(PACKAGE, "vendor", "bin");
+const VENDOR_LIB = join(PACKAGE, "vendor", "lib");
 /** Staging for the search binaries, named as the runtime looks them up. */
 const EMBED_DIR = join(PACKAGE, "dist", "embedded");
 
@@ -23,6 +25,14 @@ const ENTRYPOINTS = ["./dist/bun/cli.js", "./src/utils/image-resize-worker.ts"] 
 
 /** Search binaries embedded per target, matched at runtime by this name prefix. */
 const EMBEDDED_TOOLS = ["fd", "rg"] as const;
+
+/**
+ * Loadable libraries embedded per target. `libsqlite3` is only consulted on
+ * macOS, whose stock library refuses extensions; `vec0` is embedded everywhere
+ * because the package that ships it resolves through a `node_modules` path that
+ * a downloaded binary does not have.
+ */
+const EMBEDDED_LIBRARIES = ["libsqlite3", "vec0"] as const;
 
 interface Target {
   /** `<platform>-<arch>` in Node's vocabulary; the released binary's suffix. */
@@ -75,6 +85,35 @@ function embeddedInputs(target: Target): string[] {
   return inputs;
 }
 
+function librarySuffix(target: Target): string {
+  if (target.name.startsWith("darwin-")) return ".dylib";
+  return target.name.startsWith("win32-") ? ".dll" : ".so";
+}
+
+/**
+ * Stage this target's loadable libraries. Same contract as the search binaries:
+ * a missing one costs a capability, never the build. Without `libsqlite3` a
+ * macOS binary cannot load any extension; without `vec0` vector search falls
+ * back to an in-memory scan.
+ */
+function libraryInputs(target: Target): string[] {
+  const source = join(VENDOR_LIB, target.name);
+  const suffix = librarySuffix(target);
+  const inputs: string[] = [];
+  for (const library of EMBEDDED_LIBRARIES) {
+    if (library === "libsqlite3" && !target.name.startsWith("darwin-")) continue;
+    const from = join(source, library + suffix);
+    if (!existsSync(from)) {
+      console.log(`binaries: ${target.name} has no vendored ${library} - compiling without it`);
+      continue;
+    }
+    const name = `${library}-${target.name}${suffix}`;
+    copyFileSync(from, join(EMBED_DIR, name));
+    inputs.push(`./${join("dist", "embedded", name)}`);
+  }
+  return inputs;
+}
+
 function main(): void {
   const requested = process.argv.slice(2);
   const unknown = requested.filter((name) => !TARGETS.some((t) => t.name === name));
@@ -92,28 +131,34 @@ function main(): void {
   run("npm", ["--prefix", PACKAGE, "run", "build:binary"], ROOT);
 
   mkdirSync(EMBED_DIR, { recursive: true });
+  // The compiler leaves a scratch file the size of the binary in its working
+  // directory on every successful run, so it is given one outside the tree and
+  // every path it is handed is absolute. Basenames are unchanged, which is what
+  // `Bun.embeddedFiles` keys on.
+  const scratch = mkdtempSync(join(tmpdir(), "sypi-compile-"));
   try {
     for (const target of targets) {
       const out = outfile(target);
       console.log(`binaries: compiling ${target.name}`);
+      const inputs = [...ENTRYPOINTS, ...embeddedInputs(target), ...libraryInputs(target)];
       run(
         "bun",
         [
           "build",
           "--compile",
           `--target=${target.triple}`,
-          ...ENTRYPOINTS,
-          ...embeddedInputs(target),
+          ...inputs.map((input) => resolve(PACKAGE, input)),
           "--outfile",
-          out,
+          join(PACKAGE, out),
         ],
-        PACKAGE,
+        scratch,
       );
       const abs = join(PACKAGE, out);
       if (!existsSync(abs)) throw new Error(`${out} was not written`);
       console.log(`binaries: wrote ${out} (${(statSync(abs).size / 1e6).toFixed(1)} MB)`);
     }
   } finally {
+    rmSync(scratch, { recursive: true, force: true });
     rmSync(EMBED_DIR, { recursive: true, force: true });
   }
 

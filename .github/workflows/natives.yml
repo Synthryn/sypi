@@ -1,0 +1,109 @@
+name: natives
+
+# Separate from the main gate on purpose. The gate answers "does this change
+# build and pass"; this answers "do the native dependencies still work on this
+# platform", which is a property of the platform and the runtime rather than of
+# the diff, and which no amount of Linux-only CI can establish.
+on:
+  pull_request:
+    paths:
+      - "core/natives.ts"
+      - "core/sqlite.ts"
+      - "test/natives-smoke.test.ts"
+      - "tooling/natives/**"
+      - "scripts/build-binaries.ts"
+      - "scripts/vendor-sqlite-library.ts"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/natives.yml"
+  push:
+    branches: [dev, master]
+  # A recorded result on every platform, on a schedule, is the only thing that
+  # keeps this honest: a dependency can start failing without anyone touching a
+  # file, when a runner image or a prebuilt addon changes underneath us.
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+    inputs:
+      full_matrix:
+        description: "Run macOS and Windows legs as well as Linux"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: natives-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  NODE_VERSION: "26"
+
+jobs:
+  probe:
+    name: probe (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      # macOS bills at 10x and Windows at 2x, so a pull request that touches the
+      # probe gets Linux only. The full matrix runs where the answer is actually
+      # wanted: on master, weekly, and on demand.
+      matrix:
+        os: >-
+          ${{ fromJSON(
+            (
+              github.event_name == 'schedule'
+              || (github.event_name == 'push' && github.ref == 'refs/heads/master')
+              || (github.event_name == 'workflow_dispatch' && inputs.full_matrix)
+            )
+            && '["ubuntu-latest","macos-latest","windows-latest"]'
+            || '["ubuntu-latest"]'
+          ) }}
+    steps:
+      - if: runner.os == 'Windows'
+        run: |
+          git config --global core.autocrlf false
+          git config --global core.eol lf
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      # The compiled-binary leg is the one that answers what a downloaded
+      # release can do, and it cannot run without Bun.
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - run: npm ci
+      # Linux runners have no Secret Service, so the credential probe degrades
+      # there by design; leaving the switch unset is what lets macOS and Windows
+      # exercise the platform store for real.
+      - name: report per runtime
+        continue-on-error: true
+        run: |
+          if [ "$RUNNER_OS" = "Windows" ]; then EXT=".exe"; else EXT=""; fi
+          npx tsx tooling/natives/probe.ts > natives-node.json
+          bun tooling/natives/probe.ts > natives-bun.json
+          # Compiled from outside the checkout: each successful compile drops a
+          # large scratch file in its working directory, and the tree is not a
+          # place this project writes to (L3).
+          (cd "$RUNNER_TEMP" \
+            && bun build --compile "$GITHUB_WORKSPACE/tooling/natives/probe.ts" \
+                 --outfile "$RUNNER_TEMP/natives-probe$EXT" \
+            && "./natives-probe$EXT") > "$GITHUB_WORKSPACE/natives-compiled.json"
+      # The reports above are recorded whether or not they passed; this step is
+      # the verdict, and it fails on any probe that is neither ok nor a
+      # deliberately recorded gap.
+      - run: npx vitest run test/natives-smoke.test.ts
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: natives-${{ matrix.os }}
+          path: natives-*.json
+          if-no-files-found: warn

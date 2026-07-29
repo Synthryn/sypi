@@ -22,6 +22,8 @@
     "typecheck:packages": "tsc -p tsconfig.packages.json",
     "build:binaries": "tsx scripts/build-binaries.ts",
     "vendor:binaries": "tsx scripts/fetch-vendor-binaries.ts",
+    "vendor:libraries": "tsx scripts/vendor-sqlite-library.ts",
+    "natives": "tsx tooling/natives/probe.ts",
     "build:packages": "npm --prefix packages/tui run build && npm --prefix packages/ai run build:offline && npm --prefix packages/agent run build && npm --prefix packages/storage/sqlite-node run build && npm --prefix packages/coding-agent run build && npm --prefix packages/server run build",
     "lint": "oxlint --deny-warnings",
     "format": "oxfmt --write .",

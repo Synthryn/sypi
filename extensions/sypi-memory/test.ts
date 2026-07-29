@@ -288,7 +288,7 @@ describe("sypi-memory SqliteVecStore", () => {
 
   it("does native cosine KNN with namespace isolation", async () => {
     dir = mkdtempSync(join(tmpdir(), "sypi-mem-"));
-    store = SqliteVecStore.open(join(dir, "memory.db"), BGE_SMALL_DIM);
+    store = await SqliteVecStore.open(join(dir, "memory.db"), BGE_SMALL_DIM);
     const embedder = hashEmbedder();
     const deps: MemoryDeps = { store, embedder };
 
@@ -312,7 +312,7 @@ describe("sypi-memory SqliteVecStore — importance + provenance", () => {
   it("round-trips importance + source across a reopen, NULL for unstamped rows", async () => {
     const dir = mkdtempSync(join(tmpdir(), "sypi-mem-"));
     try {
-      let store = SqliteVecStore.open(join(dir, "memory.db"), BGE_SMALL_DIM);
+      let store = await SqliteVecStore.open(join(dir, "memory.db"), BGE_SMALL_DIM);
       const [vec] = await hashEmbedder().embedDocuments(["hello world"]);
       expect(vec).toBeDefined();
       if (vec === undefined) return;
@@ -331,7 +331,7 @@ describe("sypi-memory SqliteVecStore — importance + provenance", () => {
       store.add({ id: "y", namespace: "proj", text: "goodbye world", createdAt: 124 }, vec);
       store.close();
 
-      store = SqliteVecStore.open(join(dir, "memory.db"), BGE_SMALL_DIM);
+      store = await SqliteVecStore.open(join(dir, "memory.db"), BGE_SMALL_DIM);
       const stamped = store.get("x");
       expect(stamped?.importance).toBe(0.8);
       expect(stamped?.source).toEqual({ trigger: "capture:shutdown", sessionId: "s1" });
@@ -364,7 +364,7 @@ describe("sypi-memory SqliteVecStore — importance + provenance", () => {
       raw.close();
 
       // Opening through the store runs the ALTER migration; the old row survives.
-      const store = SqliteVecStore.open(join(dir, "memory.db"), BGE_SMALL_DIM);
+      const store = await SqliteVecStore.open(join(dir, "memory.db"), BGE_SMALL_DIM);
       const legacy = store.get("old");
       expect(legacy?.text).toBe("legacy fact");
       expect(legacy?.importance).toBeUndefined();

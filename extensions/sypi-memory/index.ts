@@ -76,7 +76,7 @@ import {
   type MemorySource,
   type MemoryStore,
   type SearchHit,
-  SqliteVecStore,
+  openStore,
 } from "./store.ts";
 
 /** How many notes the context hook injects per turn. */
@@ -103,6 +103,8 @@ export const SEARCH_K = 5;
 export interface MemoryDeps {
   store: MemoryStore;
   embedder: Embedder;
+  /** Set when the store is not the durable one, so `/memory` can say so. */
+  notice?: string;
 }
 
 /** The namespaces a project reads from: its own slug plus the global bucket. */
@@ -615,6 +617,9 @@ export function registerMemory(
     handler: async (args, ctx): Promise<void> => {
       const trimmed = args.trim();
       const deps = await getDeps();
+      // Degradation is announced where a user is already looking at memory,
+      // rather than left to be inferred from notes quietly not coming back.
+      if (deps.notice !== undefined) ctx.ui.notify(deps.notice, "warning");
       const [keyword, ...rest] = trimmed.split(/\s+/);
       if (keyword?.toLowerCase() === "forget") {
         const id = rest.join(" ").trim();
@@ -773,11 +778,13 @@ let cached: Promise<MemoryDeps> | undefined;
 
 function realDeps(): Promise<MemoryDeps> {
   cached ??= (async () => {
-    const store = SqliteVecStore.open(join(stateDir("memory"), "memory.db"), BGE_SMALL_DIM);
+    const opened = await openStore(join(stateDir("memory"), "memory.db"), BGE_SMALL_DIM);
     // Off by default: `localEmbedderOptions()` is `undefined` unless opted in, so
     // `resolveEmbedder` returns the fastembed embedder with zero extra work.
     const embedder = await resolveEmbedder(localEmbedderOptions());
-    return { store, embedder };
+    return opened.notice === undefined
+      ? { store: opened.store, embedder }
+      : { store: opened.store, embedder, notice: opened.notice };
   })();
   return cached;
 }
