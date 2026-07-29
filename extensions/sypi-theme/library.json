@@ -1,0 +1,115 @@
+{
+  "$comment": [
+    "The shipped theme library. Each entry declares what the theme is for and,",
+    "crucially, the darkest and lightest terminal background it promises to be",
+    "readable on - the background belongs to the user, so a theme states its",
+    "range rather than assuming one. The suite holds every theme to its own",
+    "declaration, so widening a range here is a claim the checks have to honour.",
+    "default names the theme applied when a profile does not pin one and the",
+    "terminal reports 24-bit colour on a dark background; the rest of that",
+    "decision is depth and family, resolved in library.ts."
+  ],
+  "default": "synthryn",
+  "themes": [
+    {
+      "name": "synthryn",
+      "file": "themes/synthryn.json",
+      "family": "dark",
+      "depth": "truecolor",
+      "backgrounds": ["#000000", "#303030"],
+      "summary": "brand indigo and terracotta, derived for a dark terminal"
+    },
+    {
+      "name": "synthryn-light",
+      "file": "themes/synthryn-light.json",
+      "family": "light",
+      "depth": "truecolor",
+      "backgrounds": ["#ececec", "#ffffff"],
+      "summary": "the same palette re-solved for a light terminal"
+    },
+    {
+      "name": "synthryn-contrast",
+      "file": "themes/synthryn-contrast.json",
+      "family": "dark",
+      "depth": "truecolor",
+      "backgrounds": ["#000000", "#3a3a3a"],
+      "summary": "dark brand palette pushed to a wider contrast margin"
+    },
+    {
+      "name": "synthryn-light-contrast",
+      "file": "themes/synthryn-light-contrast.json",
+      "family": "light",
+      "depth": "truecolor",
+      "backgrounds": ["#e0e0e0", "#ffffff"],
+      "summary": "light brand palette pushed to a wider contrast margin"
+    },
+    {
+      "name": "synthryn-256",
+      "file": "themes/synthryn-256.json",
+      "family": "dark",
+      "depth": "palette",
+      "backgrounds": ["#000000", "#303030"],
+      "summary": "dark brand palette as 256 indices, for terminals that mangle 24-bit"
+    },
+    {
+      "name": "synthryn-light-256",
+      "file": "themes/synthryn-light-256.json",
+      "family": "light",
+      "depth": "palette",
+      "backgrounds": ["#ececec", "#ffffff"],
+      "summary": "light brand palette as 256 indices"
+    },
+    {
+      "name": "synthryn-16",
+      "file": "themes/synthryn-16.json",
+      "family": "dark",
+      "depth": "ansi16",
+      "backgrounds": ["#000000", "#303030"],
+      "summary": "roles mapped onto the sixteen colours a basic terminal owns"
+    },
+    {
+      "name": "synthryn-light-16",
+      "file": "themes/synthryn-light-16.json",
+      "family": "light",
+      "depth": "ansi16",
+      "backgrounds": ["#ececec", "#ffffff"],
+      "summary": "the same slot map for a light basic terminal"
+    },
+    {
+      "name": "slate",
+      "file": "themes/slate.json",
+      "family": "dark",
+      "depth": "truecolor",
+      "backgrounds": ["#000000", "#303030"],
+      "summary": "cool and low-chroma, for long sessions"
+    },
+    {
+      "name": "parchment",
+      "file": "themes/parchment.json",
+      "family": "light",
+      "depth": "truecolor",
+      "backgrounds": ["#ececec", "#ffffff"],
+      "summary": "warm light, softer than the brand light theme"
+    },
+    {
+      "name": "maple",
+      "file": "themes/maple.json",
+      "family": "dark",
+      "depth": "truecolor",
+      "backgrounds": ["#000000", "#1f1a16"],
+      "summary": "deep warm ambers on near-black, authored for its own ground",
+      "waives": ["separation"],
+      "waiver": "authored before the separation rule and shipped unchanged by decision - its added/removed and attention/danger pairs sit 10 to 20 apart under deuteranopia, so a reader who cannot see red against green reads its diffs by the +/- glyph alone"
+    },
+    {
+      "name": "maple-256",
+      "file": "themes/maple-256.json",
+      "family": "dark",
+      "depth": "palette",
+      "backgrounds": ["#000000", "#1f1a16"],
+      "summary": "the warm palette as 256 indices",
+      "waives": ["separation"],
+      "waiver": "the palette-index twin of maple, carrying the same pair weakness"
+    }
+  ]
+}

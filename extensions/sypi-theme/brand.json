@@ -1,0 +1,20 @@
+{
+  "$comment": [
+    "Brand tokens as published on the organisation's own site. Data, not a",
+    "palette: a terminal theme is derived from these in derive.ts, never pasted",
+    "from them. They are web values chosen against a white page, and a terminal",
+    "background belongs to the user."
+  ],
+  "tokens": {
+    "ground": "#1b1840",
+    "groundLift": "#2e2a6b",
+    "violet": "#4a4499",
+    "violetLift": "#8783c9",
+    "terracotta": "#e8623d",
+    "terracottaDeep": "#c24f2e",
+    "terracottaDeeper": "#b54428",
+    "terracottaDeepest": "#a03a1d",
+    "paper": "#f7f5f0",
+    "linen": "#e6e1d6"
+  }
+}

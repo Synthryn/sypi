@@ -1,11 +1,12 @@
 /**
- * sypi-statusline — themed HUD footer + maple theme.
+ * sypi-statusline — the themed HUD footer.
  *
  * Replaces Pi's built-in footer with a two-line HUD; segments drop
  * right-to-left as the terminal narrows. Rendering is pure and unit-tested;
- * all colors come from theme tokens, so the HUD follows the active theme.
+ * all colors come from theme roles, so the HUD follows whatever theme
+ * sypi-theme has applied.
  */
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join, sep } from "node:path";
 import { performance } from "node:perf_hooks";
@@ -22,7 +23,6 @@ import { VERSION } from "@synthryn/sypi-coding-agent";
 import type { AutocompleteItem } from "@synthryn/sypi-tui";
 import {
   activeProfile,
-  agentDir,
   boundTheme,
   cacheHitPercent,
   clampLines,
@@ -94,11 +94,6 @@ export interface Span {
   text: string;
   bg?: ThemeBgToken;
 }
-
-const THEME_NAME = "maple";
-
-/** Palette-index twin of maple, for terminals that mangle 24-bit color. */
-const THEME_256_NAME = "maple-256";
 
 /**
  * Nerd Font glyphs (single-unit BMP private-use codepoints — the user runs an
@@ -794,12 +789,6 @@ export function renderLogo(theme: Theme, width: number, opts?: LogoOptions): str
   return clampLines([...lines, ""], width);
 }
 
-// ── maple theme install + apply ─────────────────────────────────────────────
-
-const themeAssetPath = fileURLToPath(new URL("./maple.json", import.meta.url));
-
-const theme256AssetPath = fileURLToPath(new URL("./maple-256.json", import.meta.url));
-
 const sypiPackagePath = fileURLToPath(new URL("../../package.json", import.meta.url));
 
 /** sypi's own version from the root `package.json`. Runs at module load,
@@ -853,94 +842,6 @@ function countInstalledSkills(): number {
     return count;
   } catch {
     return 0;
-  }
-}
-
-/** Seed the user-editable maple theme copies, write-if-absent so a hand-edit
- *  is permanent; the authoritative source `installMapleTheme` copies from.
- *  Returns the truecolor copy's path. */
-export function seedMapleTheme(): string {
-  const themes = stateDir("themes");
-  for (const [name, asset] of [
-    [THEME_NAME, themeAssetPath],
-    [THEME_256_NAME, theme256AssetPath],
-  ] as const) {
-    const target = join(themes, `${name}.json`);
-    if (!existsSync(target)) writeFileSync(target, readFileSync(asset, "utf8"));
-  }
-  return join(themes, `${THEME_NAME}.json`);
-}
-
-/** In-process cache of the seeded maple source, keyed by path + mtime, so a
- *  repeat `installMapleTheme` skips re-reading it when unchanged. Reset by
- *  {@link clearThemeAssetCache} (tests). */
-const themeAssetCache = new Map<string, { mtimeMs: number; content: string }>();
-
-/** Drop the cached seeded-theme content (tests). */
-export function clearThemeAssetCache(): void {
-  themeAssetCache.clear();
-}
-
-/** Read the seeded maple source, reusing the cache when its mtime is unchanged. */
-function readSeededTheme(path: string): string {
-  try {
-    // Integer ms (not the sub-ms `.mtimeMs` float) so the comparison is
-    // stable across filesystems.
-    const mtimeMs = statSync(path).mtime.getTime();
-    const cached = themeAssetCache.get(path);
-    if (cached !== undefined && cached.mtimeMs === mtimeMs) return cached.content;
-    const content = readFileSync(path, "utf8");
-    themeAssetCache.set(path, { mtimeMs, content });
-    return content;
-  } catch {
-    // stat failed for some reason — fall back to a plain read (no cache)
-    return readFileSync(path, "utf8");
-  }
-}
-
-/** Copy the sypi-owned maple theme into Pi's native custom-themes dir — a
- *  derived mirror: an edit to the sypi copy propagates here; a direct
- *  edit to the Pi-native copy is overwritten back. */
-export function installMapleTheme(themesDir: string = join(agentDir(), "themes")): string {
-  seedMapleTheme();
-  const seededDir = stateDir("themes");
-  mkdirSync(themesDir, { recursive: true });
-  for (const name of [THEME_NAME, THEME_256_NAME]) {
-    const source = readSeededTheme(join(seededDir, `${name}.json`));
-    const target = join(themesDir, `${name}.json`);
-    if (!existsSync(target) || readFileSync(target, "utf8") !== source) {
-      writeFileSync(target, source);
-    }
-  }
-  return join(themesDir, `${THEME_NAME}.json`);
-}
-
-/**
- * Whether the terminal can be trusted with 24-bit color. Pi emits truecolor
- * unconditionally, and a terminal that can't parse it quantizes the sequence
- * into its own palette — warm browns come out magenta. `COLORTERM` is the only
- * portable signal, and SSH does not forward it, so an unset value means the
- * palette-index theme.
- */
-export function supportsTrueColor(env: NodeJS.ProcessEnv = process.env): boolean {
-  const colorTerm = env["COLORTERM"]?.toLowerCase() ?? "";
-  return colorTerm === "truecolor" || colorTerm === "24bit";
-}
-
-/** The theme to apply when the profile does not name one. */
-export function autoThemeName(env: NodeJS.ProcessEnv = process.env): string {
-  return supportsTrueColor(env) ? THEME_NAME : THEME_256_NAME;
-}
-
-function applyProfileTheme(ctx: ExtensionContext): void {
-  const desired = readProfile(activeProfile(ctx.cwd))?.theme ?? autoThemeName();
-  if (ctx.ui.theme.name === desired) return;
-  const result = ctx.ui.setTheme(desired);
-  if (!result.success) {
-    ctx.ui.notify(
-      `sypi-statusline: theme "${desired}" not applied (${result.error ?? "unknown error"})`,
-      "warning",
-    );
   }
 }
 
@@ -1715,16 +1616,6 @@ export default function (pi: ExtensionAPI): void {
 
   pi.on("session_start", async (_event, ctx) => {
     if (ctx.mode !== "tui") return;
-    try {
-      // installMapleTheme seeds the user copy itself, so no separate seed call.
-      installMapleTheme();
-    } catch (error) {
-      ctx.ui.notify(
-        `sypi-statusline: maple theme install failed (${error instanceof Error ? error.message : String(error)})`,
-        "warning",
-      );
-    }
-    applyProfileTheme(ctx);
     // the tempo ledger and the enhancement-pack segments are opt-in
     // via the profile's `statusline` block (no new slash command). A mistyped
     // key falls to its default and warns once, per-key (never zeroing the block).

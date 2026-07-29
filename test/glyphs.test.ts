@@ -40,11 +40,20 @@ const NERD_FONT = /[\u{E000}-\u{F8FF}\u{F0000}-\u{FFFFD}\u{100000}-\u{10FFFD}]/u
  */
 const INHERITED = "packages/";
 
+/**
+ * The tokenizer's calibration corpus. The estimator charges non-Latin
+ * non-ASCII per UTF-8 byte, and the only way to measure whether that rule holds
+ * is to tokenize text that actually contains emoji, arrows and accented Latin.
+ * The policy this file enforces is about glyphs a terminal renders; these are
+ * measurement inputs that no surface draws.
+ */
+const MEASUREMENT_CORPUS = "extensions/sypi-budget/fixtures.ts";
+
 function tracked(extension: string): string[] {
   return execSync("git ls-files", { encoding: "utf8", cwd: process.cwd() })
     .trim()
     .split("\n")
-    .filter((f) => f.endsWith(extension) && !f.startsWith(INHERITED));
+    .filter((f) => f.endsWith(extension) && !f.startsWith(INHERITED) && f !== MEASUREMENT_CORPUS);
 }
 
 function offenders(files: string[], banned: RegExp): string[] {

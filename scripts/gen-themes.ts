@@ -1,0 +1,21 @@
+/**
+ * Regenerate the derived theme files and the published theme schema. The suite
+ * asserts both match their sources, so this script is how a recipe or the role
+ * vocabulary reaches disk - hand-editing a derived theme is a test failure.
+ */
+import { mkdirSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { buildLibrary } from "../extensions/sypi-theme/recipes.ts";
+import { themeSchema } from "../extensions/sypi-theme/schema.ts";
+
+const DOMAIN = join(dirname(fileURLToPath(import.meta.url)), "..", "extensions", "sypi-theme");
+const THEMES_DIR = join(DOMAIN, "themes");
+
+mkdirSync(THEMES_DIR, { recursive: true });
+for (const theme of buildLibrary()) {
+  writeFileSync(join(THEMES_DIR, `${theme.name}.json`), `${JSON.stringify(theme, null, 2)}\n`);
+  console.log(`themes: wrote ${theme.name}`);
+}
+writeFileSync(join(DOMAIN, "theme.schema.json"), `${JSON.stringify(themeSchema(), null, 2)}\n`);
+console.log("themes: wrote theme.schema.json");

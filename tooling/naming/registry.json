@@ -123,9 +123,9 @@
     {
       "name": "host-platform-schema",
       "category": "host-platform",
-      "reason": "bundled themes validate against the host's published theme schema, and the URL is that schema's only address",
+      "reason": "one inherited theme still points at the host's published schema, and that URL is the schema's only address",
       "match": ["earendil-works"],
-      "surfaces": ["extensions/sypi-statusline/*.json"]
+      "surfaces": ["extensions/sypi-theme/themes/*.json"]
     },
     {
       "name": "anthropic-first-party-identity",

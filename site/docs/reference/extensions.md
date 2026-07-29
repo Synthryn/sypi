@@ -624,8 +624,9 @@ shipping.
 
 **Does:** Replaces Pi's footer/header with a live, self-refreshing
 two-line themed HUD (model, context %, tokens/sec, cost, cache %, provider
-usage bars, git, active agent + subagent pill) and ships the maple theme.
-**Settings/modes:** Profile `theme` (default `"maple"`); `statusline.tempo`
+usage bars, git, active agent + subagent pill). Every colour is a theme role;
+the themes themselves belong to sypi-theme.
+**Settings/modes:** `statusline.tempo`
 (TTFT/gen line, off); enhancement toggles
 `statusline.{latency,usageLimit,contextMeter,follow,egress}` (all off);
 `statusline.thresholds.{usage,context}.{warn,critical}`. No new commands.
@@ -714,10 +715,27 @@ lossy condensation; originals stashed under
 **Why:** Keeps noisy/oversized output from eating context while staying
 fully reversible and prompt-cache-safe.
 
+## sypi-theme
+
+**Does:** Ships the theme library and `/theme`. Twelve themes - the
+Synthryn-branded default plus light, high-contrast, 256-colour and 16-colour
+siblings, two non-brand palettes, and the warm `maple` pair - each answering
+every semantic role the interface names. `/theme` opens a picker that previews
+live; `/theme <name>` applies one directly. See [Themes](themes.md) to author
+your own.
+**Settings/modes:** Profile `theme` pins a choice and skips detection; with
+none set, the theme is chosen from the terminal's colour depth (`COLORTERM`,
+`TERM`) and background (`COLORFGBG`). Themes load from
+`~/.pi/agent/sypi/themes/`, later-wins over the bundled set.
+**Why:** A component names a role and a theme answers, so adding a theme is
+authoring a data file rather than programming - and contrast, colour-blind
+separation, and 256/16-colour degradation are measured in the gate rather than
+eyeballed.
+
 ## sypi-tools
 
 **Does:** Re-renders Pi's seven built-in tools (`read grep find ls write
-edit bash`) as compact maple-themed bordered cards with a `ctrl+o` expand.
+edit bash`) as compact role-themed bordered cards with a `ctrl+o` expand.
 **Settings/modes:** None (always-on); overrides built-ins by re-registering
 them (adds zero tools), skips `edit` (owned by sypi-hashline). Remove
 the ext or `pi --no-builtin-tools` to restore native rendering.

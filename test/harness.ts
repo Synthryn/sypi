@@ -108,10 +108,16 @@ export class Harness {
   readonly notifications: RecordedNotification[] = [];
   readonly sentMessages: RecordedMessage[] = [];
   readonly compactCalls: unknown[] = [];
+  /** Theme names passed to `ctx.ui.setTheme`, in order. */
+  readonly themesSet: string[] = [];
   readonly bypassLog: string[] = [];
 
   hasUI = true;
   mode = "tui";
+  /** The theme the fake host reports as active; `setTheme` moves it. */
+  themeName = "dark";
+  /** Whether `ctx.ui.setTheme` reports success, so a caller's failure path runs. */
+  setThemeSuccess = true;
   model: ModelInfo = { provider: "anthropic", id: "claude-test", name: "Claude Test" };
 
   private readonly handlers = new Map<string, Handler[]>();
@@ -389,6 +395,20 @@ export class Harness {
           else this.widgets.set(key, lines);
         },
         setTitle: (): void => {},
+        // The identity theme keeps headless renders free of escape codes; only
+        // the role NAME is asserted, never a colour.
+        theme: {
+          name: this.themeName,
+          fg: (_role: string, text: string): string => text,
+          bg: (_role: string, text: string): string => text,
+          bold: (text: string): string => text,
+        },
+        setTheme: (name: string): { success: boolean; error?: string } => {
+          this.themesSet.push(name);
+          if (!this.setThemeSuccess) return { success: false, error: "theme not found" };
+          this.themeName = name;
+          return { success: true };
+        },
         setEditorText: (): void => {},
         confirm: (_title: string, _message: string): Promise<boolean> =>
           Promise.resolve(this.confirmQueue.shift() ?? true),

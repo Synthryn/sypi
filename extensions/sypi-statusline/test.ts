@@ -1,11 +1,4 @@
-import {
-  existsSync,
-  mkdtempSync,
-  readFileSync,
-  statSync,
-  utimesSync,
-  writeFileSync,
-} from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -23,7 +16,6 @@ import {
   resetExtConfigWarnings,
   resetOpenBoards,
   visibleWidth,
-  writeProfile,
   writeState,
   type LedgerSnapshot,
   type SessionTotals,
@@ -39,11 +31,9 @@ import {
 } from "./tempo.ts";
 import statusline, {
   bar,
-  autoThemeName,
   barCells,
   clearDiffCache,
   clearGitStatusCache,
-  clearThemeAssetCache,
   contextColor,
   createTpsHold,
   DEFAULT_CONTEXT_THRESHOLDS,
@@ -57,7 +47,6 @@ import statusline, {
   formatTokens,
   ICONS,
   inlineBarCells,
-  installMapleTheme,
   paint,
   parseShortstat,
   providerRow,
@@ -70,8 +59,6 @@ import statusline, {
   readUltracode,
   renderHud,
   renderLogo,
-  seedMapleTheme,
-  supportsTrueColor,
   thresholdColor,
   toolLabel,
   usageColor,
@@ -159,10 +146,6 @@ const markerFg: Fg = (color, t) => `«${color}:${t}»`;
 function surfaceOf(rows: UsageSurfaceRow[]): UsageSurface {
   return { rows, config: DEFAULT_LEDGER_CONFIG };
 }
-
-const vars = (v: unknown): Record<string, unknown> => (v as { vars: Record<string, unknown> }).vars;
-const colors = (v: unknown): Record<string, unknown> =>
-  (v as { colors: Record<string, unknown> }).colors;
 
 describe("sypi-statusline pure rendering", () => {
   it("draws width-sized utilization bars", () => {
@@ -902,63 +885,6 @@ describe("sypi-statusline session-entry contracts", () => {
   });
 });
 
-describe("maple theme asset", () => {
-  const schemaPath = fileURLToPath(
-    new URL(
-      "../../packages/coding-agent/src/modes/interactive/theme/theme-schema.json",
-      import.meta.url,
-    ),
-  );
-  const schema = JSON.parse(readFileSync(schemaPath, "utf8")) as {
-    properties: { colors: { required: string[]; properties: Record<string, unknown> } };
-  };
-  const maple = JSON.parse(
-    readFileSync(fileURLToPath(new URL("./maple.json", import.meta.url)), "utf8"),
-  ) as {
-    name: string;
-    vars: Record<string, string | number>;
-    colors: Record<string, string | number>;
-    export?: Record<string, string | number>;
-  };
-
-  function isColorValue(value: unknown): boolean {
-    if (typeof value === "number") return Number.isInteger(value) && value >= 0 && value <= 255;
-    if (typeof value !== "string") return false;
-    if (value === "" || /^#[0-9a-fA-F]{6}$/.test(value)) return true;
-    return Object.hasOwn(maple.vars, value); // variable reference
-  }
-
-  it("is named maple and defines every color the schema requires", () => {
-    expect(maple.name).toBe("maple");
-    expect(maple.name).not.toContain("/");
-    for (const key of schema.properties.colors.required) {
-      expect(maple.colors, `missing required color "${key}"`).toHaveProperty(key);
-    }
-  });
-
-  it("only uses color keys the schema knows (additionalProperties: false)", () => {
-    const known = new Set(Object.keys(schema.properties.colors.properties));
-    for (const key of Object.keys(maple.colors)) {
-      expect(known.has(key), `unknown color key "${key}"`).toBe(true);
-    }
-  });
-
-  it("uses valid color values throughout (hex, palette index, or resolvable var)", () => {
-    for (const [key, value] of Object.entries(maple.vars)) {
-      expect(
-        typeof value === "number" || value === "" || /^#[0-9a-fA-F]{6}$/.test(String(value)),
-        `var "${key}" must be hex or palette index`,
-      ).toBe(true);
-    }
-    for (const [key, value] of Object.entries(maple.colors)) {
-      expect(isColorValue(value), `color "${key}" = ${String(value)} invalid`).toBe(true);
-    }
-    for (const [key, value] of Object.entries(maple.export ?? {})) {
-      expect(isColorValue(value), `export "${key}" = ${String(value)} invalid`).toBe(true);
-    }
-  });
-});
-
 describe("startup logo", () => {
   // Real ANSI, not `«token:text»` markers: the logo makes width decisions on
   // its own styled output, and marker text would count toward that width.
@@ -1294,12 +1220,8 @@ describe("sypi-statusline extension wiring", () => {
   beforeEach(() => {
     clearDiffCache();
     clearGitStatusCache();
-    clearThemeAssetCache();
     resetOpenBoards();
     resetExtConfigWarnings();
-    // Theme choice reads COLORTERM. Inheriting it makes the suite pass on a
-    // truecolor desktop and fail anywhere it is unset, CI included.
-    vi.stubEnv("COLORTERM", "truecolor");
     // "Date" is faked so advanceTimersByTime is the injected-clock seam for the
     // windowed tok/s tracker — tests drive time, never sleep.
     vi.useFakeTimers({
@@ -1309,20 +1231,6 @@ describe("sypi-statusline extension wiring", () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.unstubAllEnvs();
-  });
-
-  it("installs maple into Pi's custom-themes dir and applies it on session_start", async () => {
-    const world = makeWorld();
-    await world.emit("noop", {}); // no handlers yet — sanity that emit is safe
-    statusline(world.pi as Parameters<typeof statusline>[0]);
-    await world.emit("session_start", { type: "session_start", reason: "startup" });
-
-    const installed = join(world.home, "themes", "maple.json");
-    expect(existsSync(installed)).toBe(true);
-    const asset = readFileSync(fileURLToPath(new URL("./maple.json", import.meta.url)), "utf8");
-    expect(readFileSync(installed, "utf8")).toBe(asset);
-    expect(world.themesSet).toEqual(["maple"]);
-    expect(world.notifications).toEqual([]);
   });
 
   it("replaces Pi's footer with a themed HUD that renders below the chat", async () => {
@@ -1596,166 +1504,13 @@ describe("sypi-statusline extension wiring", () => {
     expect((world.footer()?.render(400) ?? [])[0]).not.toContain("(+");
   });
 
-  it("applies the active profile's theme instead of maple when set", async () => {
-    const world = makeWorld();
-    writeProfile({ name: "work", theme: "solarized" });
-    writeState({ activeProfile: "work" });
-    statusline(world.pi as Parameters<typeof statusline>[0]);
-    await world.emit("session_start", { type: "session_start", reason: "startup" });
-    expect(world.themesSet).toEqual(["solarized"]);
-  });
-
-  it("skips setTheme when the desired theme is already active", async () => {
-    const world = makeWorld({ uiThemeName: "maple" });
-    statusline(world.pi as Parameters<typeof statusline>[0]);
-    await world.emit("session_start", { type: "session_start", reason: "startup" });
-    expect(world.themesSet).toEqual([]);
-  });
-
-  it("warns when the desired theme cannot be applied", async () => {
-    const world = makeWorld({ setThemeSuccess: false });
-    statusline(world.pi as Parameters<typeof statusline>[0]);
-    await world.emit("session_start", { type: "session_start", reason: "startup" });
-    expect(world.notifications).toHaveLength(1);
-    expect(world.notifications[0]?.level).toBe("warning");
-    expect(world.notifications[0]?.message).toContain('"maple"');
-  });
-
   it("does nothing outside the TUI (print/rpc modes)", async () => {
     const world = makeWorld();
     (world.ctx as { mode: string }).mode = "print";
     statusline(world.pi as Parameters<typeof statusline>[0]);
     await world.emit("session_start", { type: "session_start", reason: "startup" });
-    expect(existsSync(join(world.home, "themes", "maple.json"))).toBe(false);
     expect(world.footer()).toBeUndefined();
     expect(vi.getTimerCount()).toBe(0);
-  });
-
-  it("installMapleTheme is idempotent", () => {
-    const world = makeWorld();
-    const dir = join(world.home, "themes");
-    const first = installMapleTheme(dir);
-    const stampBefore = readFileSync(first, "utf8");
-    const second = installMapleTheme(dir);
-    expect(second).toBe(first);
-    expect(readFileSync(second, "utf8")).toBe(stampBefore);
-  });
-
-  // ── editable maple theme copy ─────────────────────────────────────
-
-  it("session_start seeds a user-editable sypi/themes/maple.json AND the Pi-native mirror", async () => {
-    const world = makeWorld();
-    statusline(world.pi as Parameters<typeof statusline>[0]);
-    await world.emit("session_start", { type: "session_start", reason: "startup" });
-
-    const asset = readFileSync(fileURLToPath(new URL("./maple.json", import.meta.url)), "utf8");
-    const seeded = join(world.home, "sypi", "themes", "maple.json");
-    const installed = join(world.home, "themes", "maple.json");
-    expect(readFileSync(seeded, "utf8")).toBe(asset);
-    expect(readFileSync(installed, "utf8")).toBe(asset);
-  });
-
-  it("seeds and mirrors the palette-index twin alongside maple", async () => {
-    const world = makeWorld();
-    statusline(world.pi as Parameters<typeof statusline>[0]);
-    await world.emit("session_start", { type: "session_start", reason: "startup" });
-
-    const asset = readFileSync(fileURLToPath(new URL("./maple-256.json", import.meta.url)), "utf8");
-    expect(readFileSync(join(world.home, "sypi", "themes", "maple-256.json"), "utf8")).toBe(asset);
-    expect(readFileSync(join(world.home, "themes", "maple-256.json"), "utf8")).toBe(asset);
-  });
-
-  it("picks the theme from COLORTERM, since SSH drops it and 24-bit output would be mangled", () => {
-    expect(supportsTrueColor({ COLORTERM: "truecolor" })).toBe(true);
-    expect(supportsTrueColor({ COLORTERM: "24bit" })).toBe(true);
-    expect(supportsTrueColor({})).toBe(false);
-    expect(autoThemeName({ COLORTERM: "TrueColor" })).toBe("maple");
-    // an SSH session on a kitty-claiming client: TERM alone proves nothing
-    expect(autoThemeName({ TERM: "xterm-kitty" })).toBe("maple-256");
-  });
-
-  it("maple-256 mirrors maple's roles using palette indices, never hex", () => {
-    const hex: unknown = JSON.parse(
-      readFileSync(fileURLToPath(new URL("./maple.json", import.meta.url)), "utf8"),
-    );
-    const palette: unknown = JSON.parse(
-      readFileSync(fileURLToPath(new URL("./maple-256.json", import.meta.url)), "utf8"),
-    );
-    expect(Object.keys(vars(palette))).toEqual(Object.keys(vars(hex)));
-    expect(colors(palette)).toEqual(colors(hex));
-    for (const [name, value] of Object.entries(vars(palette))) {
-      expect(typeof value, name).toBe("number");
-      // 0-15 are redefined by the client's own color scheme; 16+ is the fixed cube
-      expect(value as number, name).toBeGreaterThanOrEqual(16);
-      expect(value as number, name).toBeLessThanOrEqual(255);
-    }
-  });
-
-  it("a user edit to sypi/themes/maple.json survives session_start and propagates to the mirror", async () => {
-    const world = makeWorld();
-    const seededPath = seedMapleTheme();
-    const edited = `${JSON.stringify({ name: "maple", vars: {}, colors: {} }, null, 2)}\n`;
-    writeFileSync(seededPath, edited);
-
-    statusline(world.pi as Parameters<typeof statusline>[0]);
-    await world.emit("session_start", { type: "session_start", reason: "startup" });
-
-    expect(readFileSync(seededPath, "utf8")).toBe(edited); // write-if-absent: untouched
-    const installed = join(world.home, "themes", "maple.json");
-    expect(readFileSync(installed, "utf8")).toBe(edited); // copy-out tracks the edit
-  });
-
-  it("a direct edit to the Pi-native maple.json is overwritten back from sypi/themes", async () => {
-    const world = makeWorld();
-    seedMapleTheme();
-    statusline(world.pi as Parameters<typeof statusline>[0]);
-    await world.emit("session_start", { type: "session_start", reason: "startup" });
-
-    const installed = join(world.home, "themes", "maple.json");
-    const asset = readFileSync(installed, "utf8");
-    writeFileSync(installed, "not the real theme");
-
-    await world.emit("session_start", { type: "session_start", reason: "startup" });
-    expect(readFileSync(installed, "utf8")).toBe(asset); // derived mirror, not authoritative
-  });
-
-  it("seedMapleTheme is write-if-absent and returns the same path on repeat calls", () => {
-    makeWorld();
-    const first = seedMapleTheme();
-    const asset = readFileSync(first, "utf8");
-    writeFileSync(first, "hand-edited");
-    const second = seedMapleTheme();
-    expect(second).toBe(first);
-    expect(readFileSync(second, "utf8")).toBe("hand-edited"); // never clobbered
-    expect(asset).not.toBe("hand-edited");
-  });
-
-  it("caches the seeded theme by mtime and skips the re-read when fresh", () => {
-    const world = makeWorld();
-    const dir = join(world.home, "themes");
-    const src = seedMapleTheme();
-    const original = readFileSync(src, "utf8");
-    installMapleTheme(dir); // caches source by mtime, writes the mirror
-    const target = join(dir, "maple.json");
-    expect(readFileSync(target, "utf8")).toBe(original);
-
-    // corrupt the source content but RESTORE its exact mtime → looks unchanged
-    const mtime = statSync(src).mtime;
-    writeFileSync(src, "STALE-EDIT");
-    utimesSync(src, mtime, mtime);
-    installMapleTheme(dir);
-    // the source read was skipped (mtime fresh) → the stale bytes never reach
-    // the mirror, which still holds the ORIGINAL — proof the copy short-circuited
-    expect(readFileSync(target, "utf8")).toBe(original);
-
-    // a genuine edit with a clearly-later mtime busts the cache and propagates
-    // (set the mtime explicitly — the whole test runs sub-millisecond, so a bare
-    // write could collide on the same integer-ms stamp)
-    const later = new Date(mtime.getTime() + 10_000);
-    writeFileSync(src, "FRESH-EDIT");
-    utimesSync(src, later, later);
-    installMapleTheme(dir);
-    expect(readFileSync(target, "utf8")).toBe("FRESH-EDIT");
   });
 
   // ── git-status cache + deferred first paint ────────────────
@@ -1940,19 +1695,17 @@ describe("sypi-statusline extension wiring", () => {
     expect(lines[0]).toContain(`ctx ${bar(37)} 37%`);
   });
 
-  it("a mistyped statusline key never zeroes the block or the profile (theme survives)", async () => {
+  it("a mistyped statusline key never zeroes the rest of the block", async () => {
     const world = makeWorld();
-    // `latency: "yes"` is a typo; `follow: true` is valid; theme rides the same profile
+    // `latency: "yes"` is a typo; `follow: true` is valid — the block survives it
     writeFileSync(
       profilePath("nite"),
-      `${JSON.stringify({ theme: "solarized", statusline: { latency: "yes", follow: true } }, null, 2)}\n`,
+      `${JSON.stringify({ statusline: { latency: "yes", follow: true } }, null, 2)}\n`,
     );
     writeState({ activeProfile: "nite" });
     statusline(world.pi as Parameters<typeof statusline>[0]);
     await world.emit("session_start", { type: "session_start", reason: "startup" });
 
-    // the profile itself survives the typo — its theme is still applied
-    expect(world.themesSet).toEqual(["solarized"]);
     // the mistyped key is surfaced once, by name, as a warning
     const warning = world.notifications.find((n) => n.message.includes("statusline.latency"));
     expect(warning?.level).toBe("warning");
