@@ -19,9 +19,11 @@ import type {
   ThemeColor,
 } from "@synthryn/sypi-coding-agent";
 import { VERSION } from "@synthryn/sypi-coding-agent";
+import type { AutocompleteItem } from "@synthryn/sypi-tui";
 import {
   activeProfile,
   agentDir,
+  boundTheme,
   cacheHitPercent,
   clampLines,
   CONTEXT_RED_PCT,
@@ -30,7 +32,7 @@ import {
   createSessionFold,
   createTpsTracker,
   fillMeter,
-  getUsage,
+  mountBoard,
   sypiHome,
   openBoardCount,
   readExtConfig,
@@ -41,13 +43,39 @@ import {
   visibleWidth,
   writeJsonState,
   type ConfigCoercer,
-  type ProviderUsage,
   type ReadExtConfigOptions,
-  type UsageWindow,
 } from "../../core/index.ts";
 // Heavy tui component: type-only in the barrel; values deep-imported.
 import { createSegmentBar, type SegmentSpec } from "../../core/tui/segment.ts";
 import { modelTpsCap, TempoLedger, TPS_NONE } from "./tempo.ts";
+import {
+  blockedFor,
+  DEFAULT_USAGE_FRESHNESS_MS,
+  DEFAULT_USAGE_THRESHOLDS,
+  footerReadings,
+  nextReset,
+  readingStale,
+  readUsageSurface,
+  resolveThresholds,
+  thresholdColor,
+  usagePeak,
+  windowExpired,
+  type Thresholds,
+  type UsageProvider,
+  type UsageReading,
+  type UsageSurface,
+  type UsageWindowCell,
+} from "./usage.ts";
+import { createUsageBoard, USAGE_LEGEND, usageSummaryLine } from "./usage-board.ts";
+
+export {
+  DEFAULT_USAGE_THRESHOLDS,
+  thresholdColor,
+  usagePeak,
+  type Thresholds,
+  type UsageReading,
+  type UsageWindowCell,
+} from "./usage.ts";
 
 /** The factory Pi's `ctx.ui.setFooter` expects (tui, theme, footerData) => Component. */
 type FooterFactory = NonNullable<Parameters<ExtensionUIContext["setFooter"]>[0]>;
@@ -98,7 +126,7 @@ export const ICONS = {
   egress: "\u{f0ac}", // fa globe - egress-ledger host count
 } as const;
 
-const PROVIDERS: Array<{ id: string; label: string; icon: string }> = [
+const PROVIDERS: UsageProvider[] = [
   { id: "anthropic", label: "Claude", icon: ICONS.claude },
   { id: "openai", label: "OpenAI", icon: ICONS.openai },
   { id: "xai", label: "Grok", icon: ICONS.grok },
@@ -113,16 +141,6 @@ export interface DiffStat {
   files: number;
   insertions: number;
   deletions: number;
-}
-
-/**
- * Per-segment warn/critical thresholds (percent). A value ≥ `critical` colors a
- * segment red, ≥ `warn` amber, else green — see {@link thresholdColor}. Sourced
- * from the active profile so a night profile can run quieter.
- */
-export interface Thresholds {
-  warn: number;
-  critical: number;
 }
 
 /** egress-ledger reading: distinct-host count + the freshly-seen host to flag. */
@@ -169,17 +187,20 @@ export interface HudState {
   activeAgent?: string;
   /** The subagents footer pill set via ctx.ui.setStatus (read off FooterDataProvider). */
   agentsPill?: string;
-  usage: Array<{ label: string; icon?: string; usage: ProviderUsage }>;
+  /** One ledger reading per provider that has something to say. */
+  usage: UsageReading[];
   /** /fuckit permission bypass is active. */
   bypass?: boolean;
   /** Ultracode mode is active. */
   ultracode?: boolean;
   /** last-turn latency (wall-clock turn_start→turn_end), in ms. */
   lastTurnMs?: number;
-  /** usage-limit peak: the max utilization across all authed provider windows. */
-  usagePeak?: number;
-  /** warn/critical thresholds for the usage-limit pill (profile-driven). */
+  /** show the usage-limit peak pill; the peak itself derives from `usage`. */
+  usageLimit?: boolean;
+  /** warn/critical thresholds for the usage segments (profile-driven). */
   usageThresholds?: Thresholds;
+  /** Age past which a reading renders as stale rather than as current. */
+  usageFreshnessMs?: number;
   /** render the context cell as a fill meter (bar) rather than bare `ctx N%`. */
   contextMeter?: boolean;
   /** warn/critical thresholds for the context meter (profile-driven). */
@@ -228,8 +249,6 @@ export function contextColor(percent: number): ThemeColor {
   }
 }
 
-/** Matches {@link usageColor}'s 70/90 split until a profile overrides them. */
-export const DEFAULT_USAGE_THRESHOLDS: Thresholds = { warn: 70, critical: 90 };
 /** Matches the shared core zones so the meter's color matches the bare
  *  `ctx N%` cell until a profile overrides them. */
 export const DEFAULT_CONTEXT_THRESHOLDS: Thresholds = {
@@ -237,17 +256,10 @@ export const DEFAULT_CONTEXT_THRESHOLDS: Thresholds = {
   critical: CONTEXT_RED_PCT,
 };
 
-/** Theme token for a percentage against tunable warn/critical thresholds. */
-export function thresholdColor(percent: number, thresholds: Thresholds): ThemeColor {
-  if (percent >= thresholds.critical) return "error";
-  if (percent >= thresholds.warn) return "warning";
-  return "success";
-}
-
 /** Reset countdown with a spaced reset icon: `<icon> 2h04` / `<icon> 40m` / `<icon> now`. */
-export function formatReset(resetsAt: string | undefined, now: number): string {
+export function formatReset(resetsAt: number | undefined, now: number): string {
   if (resetsAt === undefined) return "";
-  const ms = Date.parse(resetsAt) - now;
+  const ms = resetsAt - now;
   if (Number.isNaN(ms) || ms <= 0) return `${ICONS.reset} now`;
   const minutes = Math.floor(ms / 60_000);
   const h = Math.floor(minutes / 60);
@@ -313,43 +325,60 @@ export function tempoSpans(tempo: HudTempo): Span[] {
   return spans;
 }
 
+/**
+ * One window cell. A passed reset says `refilled` rather than drawing a bar for
+ * a quota that has already come back, and a stale reading drops its level
+ * colour and marks the percent `?` — the same "not current" idiom the peak pill
+ * uses, one column wide so it survives to the narrowest terminal.
+ */
 function windowSpans(
-  label: string,
-  window: UsageWindow | undefined,
+  cell: UsageWindowCell,
+  now: number,
   cells: number,
-): Span[] | undefined {
-  if (window === undefined) return undefined;
+  stale: boolean,
+  thresholds: Thresholds,
+): Span[] {
+  const label: Span = { color: "muted", text: `${cell.label} ` };
+  if (windowExpired(cell, now)) return [label, { color: "muted", text: "refilled" }];
   return [
-    { color: "muted", text: `${label} ` },
-    { color: usageColor(window.utilization), text: bar(window.utilization, cells) },
-    { color: "muted", text: ` ${Math.round(window.utilization)}%` },
+    label,
+    {
+      color: stale ? "dim" : thresholdColor(cell.utilization, thresholds),
+      text: bar(cell.utilization, cells),
+    },
+    { color: "muted", text: ` ${stale ? "?" : ""}${Math.round(cell.utilization)}%` },
   ];
 }
 
+export interface UsageRowOptions {
+  now: number;
+  /** Bar width in cells. */
+  cells: number;
+  thresholds: Thresholds;
+  freshnessMs: number;
+  /** Narrow form: no icon, no inner `·`, no reset countdown, no spelled-out age. */
+  compact?: boolean;
+}
+
 /** One provider's usage as a line-2 segment: `<icon> Claude 5h <bar> 42% · 7d
- *  <bar> 18%  <reset>`. Compact form drops the icon, `·`, and reset countdown. */
-export function providerRow(
-  label: string,
-  icon: string,
-  usage: ProviderUsage,
-  now: number,
-  cells: number,
-  compact: boolean = false,
-): Span[] {
-  const name = icon === "" || compact ? label : `${icon} ${label}`;
-  const segments = [
-    windowSpans("5h", usage.fiveHour, cells),
-    windowSpans("7d", usage.sevenDay, cells),
-  ].filter((segment): segment is Span[] => segment !== undefined);
+ *  <bar> 18%  <reset>  stale 18m`. The `?` marker survives the compact form —
+ *  an aged number must never read as a current one at any width. */
+export function providerRow(reading: UsageReading, options: UsageRowOptions): Span[] {
+  const { now, cells, thresholds, freshnessMs } = options;
+  const compact = options.compact === true;
+  const stale = readingStale(reading, now, freshnessMs);
+  const icon = reading.icon;
+  const name = icon === undefined || compact ? reading.label : `${icon} ${reading.label}`;
   const spans: Span[] = [{ color: "text", text: name }];
-  if (segments.length === 0) return spans;
-  segments.forEach((segment, i) => {
+  reading.windows.forEach((cell, i) => {
     spans.push({ color: "dim", text: i === 0 ? " " : compact ? " " : " · " });
-    spans.push(...segment);
+    spans.push(...windowSpans(cell, now, cells, stale, thresholds));
   });
-  if (!compact) {
-    const reset = formatReset(usage.fiveHour?.resetsAt ?? usage.sevenDay?.resetsAt, now);
-    if (reset !== "") spans.push({ color: "dim", text: `  ${reset}` });
+  if (compact) return spans;
+  const reset = formatReset(nextReset(reading.windows, now), now);
+  if (reset !== "") spans.push({ color: "dim", text: `  ${reset}` });
+  if (stale) {
+    spans.push({ color: "warning", text: `  stale ${formatElapsed(now - reading.observedAt)}` });
   }
   return spans;
 }
@@ -432,9 +461,27 @@ function joinCells(segments: readonly Segment[]): Span[] {
   return line;
 }
 
+function usageThresholdsOf(state: HudState): Thresholds {
+  return state.usageThresholds ?? DEFAULT_USAGE_THRESHOLDS;
+}
+
+function usageFreshnessOf(state: HudState): number {
+  return state.usageFreshnessMs ?? DEFAULT_USAGE_FRESHNESS_MS;
+}
+
 /** Line-1 hard cells, left → right in survival order (agents pill drops first). */
-function buildCells(state: HudState): Segment[] {
+function buildCells(state: HudState, now: number): Segment[] {
   const cells: Segment[] = [];
+
+  // A live back-off leads the line: it is the one reading that changes what the
+  // user does next, so it must survive every width the others are cut at.
+  const blocked = blockedFor(state.usage, now);
+  if (blocked !== undefined) {
+    cells.push({
+      spans: [{ color: "error", text: `${ICONS.warning} blocked ${formatElapsed(blocked)}` }],
+      sticky: true,
+    });
+  }
 
   const model: Span[] = [];
   if (state.modelIcon !== undefined) model.push({ color: "accent", text: `${state.modelIcon} ` });
@@ -461,17 +508,23 @@ function buildCells(state: HudState): Segment[] {
     }
   }
 
-  if (state.usagePeak !== undefined) {
-    const thresholds = state.usageThresholds ?? DEFAULT_USAGE_THRESHOLDS;
-    cells.push({
-      spans: [
-        {
-          color: thresholdColor(state.usagePeak, thresholds),
-          text: `${ICONS.gauge} ${Math.round(state.usagePeak)}%`,
-        },
-      ],
-      sticky: true,
-    });
+  if (state.usageLimit === true) {
+    // Derived here rather than folded into state so the pill and the line-2
+    // rows can never disagree about which window is the live constraint.
+    const peak = usagePeak(state.usage, now, usageFreshnessOf(state));
+    if (peak !== undefined) {
+      cells.push({
+        spans: [
+          {
+            color: peak.stale
+              ? "muted"
+              : thresholdColor(peak.utilization, usageThresholdsOf(state)),
+            text: `${ICONS.gauge} ${peak.stale ? "?" : ""}${Math.round(peak.utilization)}%`,
+          },
+        ],
+        sticky: true,
+      });
+    }
   }
 
   const tps = tpsText(state.tps, state.subagentTps);
@@ -539,11 +592,15 @@ function buildSoft(state: HudState, now: number, cells: number, compact: boolean
     }
     soft.push({ spans });
   }
-  state.usage.forEach((u, i) => {
-    soft.push({
-      spans: providerRow(u.label, u.icon ?? "", u.usage, now, cells, compact),
-      sticky: i === 0,
-    });
+  const usageOptions: UsageRowOptions = {
+    now,
+    cells,
+    thresholds: usageThresholdsOf(state),
+    freshnessMs: usageFreshnessOf(state),
+    ...(compact ? { compact } : {}),
+  };
+  state.usage.forEach((reading, i) => {
+    soft.push({ spans: providerRow(reading, usageOptions), sticky: i === 0 });
   });
   if (state.sessionStartMs !== undefined) {
     soft.push({
@@ -566,7 +623,7 @@ function buildSoft(state: HudState, now: number, cells: number, compact: boolean
 export function renderHud(state: HudState, now: number, columns: number): Span[][] {
   const cells = inlineBarCells(columns);
 
-  const l1 = joinCells(fitLine(buildCells(state), columns, CELL_SEP.text, 2));
+  const l1 = joinCells(fitLine(buildCells(state, now), columns, CELL_SEP.text, 2));
 
   // separator rule between an open Convention-A board and the footer, so the
   // board's last row doesn't visually run into the statusline (core `rule`).
@@ -1099,6 +1156,24 @@ interface LiveInputs {
 /** Memoized single-pass transcript fold — reused across back-to-back refreshes. */
 const sessionFold = createSessionFold();
 
+/**
+ * The HUD slice the ledger drives, shared by the first build and the deferred
+ * fill so both paths carry identical thresholds and freshness. An explicit
+ * `statusline.thresholds.usage` wins; otherwise the ledger's own config owns
+ * the levels, so the footer and the board never grade the same number twice.
+ */
+function usageFields(surface: UsageSurface, settings: StatuslineSettings): Partial<HudState> {
+  return {
+    usage: footerReadings(surface),
+    usageThresholds: resolveThresholds(
+      surface.config,
+      settings.usageThresholdsSet ? settings.usageThresholds : undefined,
+    ),
+    usageFreshnessMs: surface.config.freshnessMs,
+    ...(settings.usageLimit ? { usageLimit: true } : {}),
+  };
+}
+
 async function buildState(
   pi: ExtensionAPI,
   ctx: ExtensionContext,
@@ -1107,15 +1182,7 @@ async function buildState(
   const modelName = typeof ctx.model?.name === "string" ? ctx.model.name : "model";
   const defer = live.deferExpensive === true;
 
-  const usage: Array<{ label: string; icon: string; usage: ProviderUsage }> = [];
-  if (!defer) {
-    for (const provider of PROVIDERS) {
-      const providerUsage = await getUsage(provider.id);
-      if (providerUsage !== undefined) {
-        usage.push({ label: provider.label, icon: provider.icon, usage: providerUsage });
-      }
-    }
-  }
+  const surface = defer ? undefined : await readUsageSurface(PROVIDERS, ctx.cwd, live.now);
 
   const git = defer ? {} : await gitStatus(pi, ctx.cwd, live.now);
   const diff = defer ? undefined : await gitDiffStat(pi, ctx.cwd, live.now);
@@ -1146,15 +1213,12 @@ async function buildState(
   const headerTimestamp = ctx.sessionManager.getHeader()?.timestamp;
   const sessionStartMs = headerTimestamp !== undefined ? Date.parse(headerTimestamp) : Number.NaN;
 
-  // peak utilization for the always-visible usage-limit pill (from the
-  // already-fetched `usage` array — no extra network).
-  const peak = live.settings.usageLimit ? usagePeak(usage) : undefined;
-
   return {
     modelName,
     profile: activeProfile(ctx.cwd),
     dir: tildify(ctx.cwd),
-    usage,
+    usage: [],
+    ...(surface !== undefined ? usageFields(surface, live.settings) : {}),
     ...(live.effort !== undefined ? { effort: live.effort } : {}),
     ...(live.liveTps !== undefined ? { tps: live.liveTps } : {}),
     ...(subagentTps !== undefined ? { subagentTps } : {}),
@@ -1184,9 +1248,6 @@ async function buildState(
     // that only change on a refresh boundary.
     ...(live.settings.latency && live.lastTurnMs !== undefined
       ? { lastTurnMs: live.lastTurnMs }
-      : {}),
-    ...(peak !== undefined
-      ? { usagePeak: peak, usageThresholds: live.settings.usageThresholds }
       : {}),
     ...(live.settings.contextMeter
       ? { contextMeter: true, contextThresholds: live.settings.contextThresholds }
@@ -1244,8 +1305,11 @@ export interface StatuslineSettings {
   follow: boolean;
   /** Show the egress ledger (distinct hosts touched this session). */
   egress: boolean;
-  /** Warn/critical thresholds for the usage-limit pill. */
+  /** Warn/critical thresholds for the usage segments. */
   usageThresholds: Thresholds;
+  /** The profile stated `thresholds.usage`; otherwise the ledger's config owns
+   *  the levels and this default is never applied. */
+  usageThresholdsSet: boolean;
   /** Warn/critical thresholds for the context meter. */
   contextThresholds: Thresholds;
 }
@@ -1260,6 +1324,7 @@ export function defaultStatuslineSettings(): StatuslineSettings {
     follow: false,
     egress: false,
     usageThresholds: DEFAULT_USAGE_THRESHOLDS,
+    usageThresholdsSet: false,
     contextThresholds: DEFAULT_CONTEXT_THRESHOLDS,
   };
 }
@@ -1313,21 +1378,9 @@ export function readStatuslineSettings(
   return {
     ...toggles,
     usageThresholds: readThresholds(thresholds["usage"], DEFAULT_USAGE_THRESHOLDS),
+    usageThresholdsSet: thresholds["usage"] !== undefined,
     contextThresholds: readThresholds(thresholds["context"], DEFAULT_CONTEXT_THRESHOLDS),
   };
-}
-
-/** Max utilization across every authed provider's windows, or undefined when none. */
-export function usagePeak(usage: ReadonlyArray<{ usage: ProviderUsage }>): number | undefined {
-  let peak: number | undefined;
-  for (const entry of usage) {
-    for (const window of [entry.usage.fiveHour, entry.usage.sevenDay]) {
-      if (window !== undefined && (peak === undefined || window.utilization > peak)) {
-        peak = window.utilization;
-      }
-    }
-  }
-  return peak;
 }
 
 /** URLs anywhere in a text arg — capture the authority (scheme-stripped) only. */
@@ -1613,22 +1666,14 @@ export default function (pi: ExtensionAPI): void {
     const now = Date.now();
     const git = await gitStatus(pi, ctx.cwd, now);
     const diff = await gitDiffStat(pi, ctx.cwd, now);
-    const usage: Array<{ label: string; icon: string; usage: ProviderUsage }> = [];
-    for (const provider of PROVIDERS) {
-      const providerUsage = await getUsage(provider.id);
-      if (providerUsage !== undefined) {
-        usage.push({ label: provider.label, icon: provider.icon, usage: providerUsage });
-      }
-    }
+    const surface = await readUsageSurface(PROVIDERS, ctx.cwd, now);
     if (state === undefined) return;
-    const peak = settings.usageLimit ? usagePeak(usage) : undefined;
     state = {
       ...state,
-      usage,
+      ...usageFields(surface, settings),
       ...(git.branch !== undefined ? { branch: git.branch } : {}),
       ...(git.unpushed !== undefined ? { unpushed: git.unpushed } : {}),
       ...(diff !== undefined ? { diff } : {}),
-      ...(peak !== undefined ? { usagePeak: peak, usageThresholds: settings.usageThresholds } : {}),
     };
     requestRender?.();
   };
@@ -1866,5 +1911,78 @@ export default function (pi: ExtensionAPI): void {
     applyTps(next, now);
     state = next;
     requestRender?.();
+  });
+
+  registerUsageCommand(pi, () => settings);
+}
+
+// ── /usage ──────────────────────────────────────────────────────────────────
+
+/**
+ * `/usage` is the footer's detail view: the same ledger, spelled out. Standing
+ * state, so it opens a board (L15); an argument names one provider and takes
+ * the one-line fast path, which is also what a host with no UI gets.
+ */
+function registerUsageCommand(pi: ExtensionAPI, current: () => StatuslineSettings): void {
+  pi.registerCommand("usage", {
+    description:
+      "Where the subscription windows stand: /usage opens the board, /usage <provider> is a fast-path",
+    getArgumentCompletions: (prefix): AutocompleteItem[] | null => {
+      const matches = PROVIDERS.filter((provider) => provider.id.startsWith(prefix));
+      return matches.length === 0
+        ? null
+        : matches.map((provider) => ({
+            value: provider.id,
+            label: provider.id,
+            description: provider.label,
+          }));
+    },
+    handler: async (args, ctx): Promise<void> => {
+      const arg = args.trim().toLowerCase();
+      if (arg !== "" && !PROVIDERS.some((provider) => provider.id === arg)) {
+        const known = PROVIDERS.map((provider) => provider.id).join(", ");
+        ctx.ui.notify(`usage: unknown provider "${arg}" - try one of ${known}`, "error");
+        return;
+      }
+      // One read serves both shapes; naming a provider narrows what it reports,
+      // never which providers the ledger got folded for.
+      const read = async (): Promise<UsageSurface> => {
+        const full = await readUsageSurface(PROVIDERS, ctx.cwd, Date.now());
+        if (arg === "") return full;
+        return { ...full, rows: full.rows.filter((row) => row.id === arg) };
+      };
+      let surface: UsageSurface;
+      try {
+        surface = await read();
+      } catch (error) {
+        ctx.ui.notify(
+          `usage: could not read the ledger - ${error instanceof Error ? error.message : String(error)}`,
+          "warning",
+        );
+        return;
+      }
+      if (arg !== "" || !ctx.hasUI) {
+        ctx.ui.notify(usageSummaryLine(surface, Date.now()), "info");
+        return;
+      }
+      const settings = current();
+      await mountBoard<void>(
+        ctx,
+        (done, host) =>
+          createUsageBoard({
+            surface,
+            thresholds: resolveThresholds(
+              surface.config,
+              settings.usageThresholdsSet ? settings.usageThresholds : undefined,
+            ),
+            fg: boundTheme(ctx.ui.theme).fg,
+            now: Date.now,
+            refresh: read,
+            requestRender: host.requestRender,
+            done: () => done(),
+          }),
+        { height: "centered", title: "usage", legend: () => [USAGE_LEGEND], tapSelect: true },
+      );
+    },
   });
 }

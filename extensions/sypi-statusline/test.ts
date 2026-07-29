@@ -17,13 +17,15 @@ import {
   clampLines,
   contextFillLevel,
   contextFillPercent,
+  DEFAULT_LEDGER_CONFIG,
   profilePath,
+  recordWindows,
   resetExtConfigWarnings,
   resetOpenBoards,
   visibleWidth,
   writeProfile,
   writeState,
-  type ProviderUsage,
+  type LedgerSnapshot,
   type SessionTotals,
 } from "../../core/index.ts";
 import {
@@ -82,15 +84,59 @@ import statusline, {
   type HudStyle,
   type HudTempo,
   type Span,
+  type UsageRowOptions,
 } from "./index.ts";
+import {
+  DEFAULT_USAGE_FRESHNESS_MS,
+  readingStale,
+  usageReading,
+  type UsageReading,
+  type UsageSurface,
+  type UsageSurfaceRow,
+} from "./usage.ts";
+import {
+  buildUsageGroups,
+  createUsageBoard,
+  formatSpan,
+  USAGE_EMPTY,
+  usageSummaryLine,
+  type Fg,
+  type UsageBoardDeps,
+} from "./usage-board.ts";
 
 const NOW = Date.parse("2026-07-13T12:00:00Z");
 
-function usage(five: number, seven: number | undefined, resetsAt?: string): ProviderUsage {
+/** A fresh ledger reading with a 5h window and an optional 7d one. */
+function reading(
+  five: number,
+  seven?: number,
+  resetsAt?: string,
+  extra: Partial<UsageReading> = {},
+): UsageReading {
   return {
-    fetchedAt: NOW,
-    fiveHour: { utilization: five, ...(resetsAt !== undefined ? { resetsAt } : {}) },
-    ...(seven !== undefined ? { sevenDay: { utilization: seven } } : {}),
+    label: "Claude",
+    icon: ICONS.claude,
+    observedAt: NOW,
+    wasStale: false,
+    windows: [
+      {
+        label: "5h",
+        utilization: five,
+        ...(resetsAt !== undefined ? { resetsAt: Date.parse(resetsAt) } : {}),
+      },
+      ...(seven !== undefined ? [{ label: "7d", utilization: seven }] : []),
+    ],
+    ...extra,
+  };
+}
+
+function rowOpts(cells: number, compact = false): UsageRowOptions {
+  return {
+    now: NOW,
+    cells,
+    thresholds: DEFAULT_USAGE_THRESHOLDS,
+    freshnessMs: DEFAULT_USAGE_FRESHNESS_MS,
+    ...(compact ? { compact } : {}),
   };
 }
 
@@ -105,6 +151,14 @@ function texts(lines: Span[][]): string[] {
 
 /** Marker style so painted output shows which theme token colored each span. */
 const markerStyle: HudStyle = { fg: (color, t) => `«${color}:${t}»` };
+
+/** Board paint doubles: uncoloured, and the same «token:text» marker as above. */
+const plainFg: Fg = (_color, t) => t;
+const markerFg: Fg = (color, t) => `«${color}:${t}»`;
+
+function surfaceOf(rows: UsageSurfaceRow[]): UsageSurface {
+  return { rows, config: DEFAULT_LEDGER_CONFIG };
+}
 
 const vars = (v: unknown): Record<string, unknown> => (v as { vars: Record<string, unknown> }).vars;
 const colors = (v: unknown): Record<string, unknown> =>
@@ -134,9 +188,9 @@ describe("sypi-statusline pure rendering", () => {
   });
 
   it("formats reset time with a spaced reset icon", () => {
-    expect(formatReset("2026-07-13T14:04:00Z", NOW)).toBe(`${ICONS.reset} 2h04`);
-    expect(formatReset("2026-07-13T12:40:00Z", NOW)).toBe(`${ICONS.reset} 40m`);
-    expect(formatReset("2026-07-13T11:00:00Z", NOW)).toBe(`${ICONS.reset} now`);
+    expect(formatReset(Date.parse("2026-07-13T14:04:00Z"), NOW)).toBe(`${ICONS.reset} 2h04`);
+    expect(formatReset(Date.parse("2026-07-13T12:40:00Z"), NOW)).toBe(`${ICONS.reset} 40m`);
+    expect(formatReset(Date.parse("2026-07-13T11:00:00Z"), NOW)).toBe(`${ICONS.reset} now`);
     expect(formatReset(undefined, NOW)).toBe("");
   });
 
@@ -185,7 +239,7 @@ describe("sypi-statusline pure rendering", () => {
   });
 
   it("renders a full provider row (icon, wide bars) and omits 7d when absent", () => {
-    const row = providerRow("Claude", ICONS.claude, usage(42, 18, "2026-07-13T14:04:00Z"), NOW, 5);
+    const row = providerRow(reading(42, 18, "2026-07-13T14:04:00Z"), rowOpts(5));
     const flat = text(row);
     expect(flat).toContain(`${ICONS.claude} Claude`);
     expect(flat).toContain("5h ▓▓░░░ 42%");
@@ -195,25 +249,56 @@ describe("sypi-statusline pure rendering", () => {
     expect(bars.every((span) => span.color === "success")).toBe(true);
 
     const noSeven = text(
-      providerRow("Grok", ICONS.grok, usage(61, undefined, "2026-07-13T12:40:00Z"), NOW, 5),
+      providerRow(
+        reading(61, undefined, "2026-07-13T12:40:00Z", { label: "Grok", icon: ICONS.grok }),
+        rowOpts(5),
+      ),
     );
     expect(noSeven).not.toContain("7d");
     expect(noSeven).toContain("5h ▓▓▓░░ 61%");
   });
 
   it("colors bars by utilization level", () => {
-    const hot = providerRow("Claude", ICONS.claude, usage(92, undefined), NOW, 5);
+    const hot = providerRow(reading(92), rowOpts(5));
     const barSpan = hot.find((span) => span.text.includes("▓"));
     expect(barSpan?.color).toBe("error");
   });
 
   it("renders the compact provider form: no icon, no inner ·, no reset — bars survive", () => {
-    const compact = text(
-      providerRow("Claude", ICONS.claude, usage(42, 18, "2026-07-13T14:00:00Z"), NOW, 4, true),
-    );
+    const compact = text(providerRow(reading(42, 18, "2026-07-13T14:00:00Z"), rowOpts(4, true)));
     expect(compact).toBe("Claude 5h ▓▓░░ 42% 7d ▓░░░ 18%");
     expect(compact).not.toContain(ICONS.claude);
     expect(compact).not.toContain(ICONS.reset);
+  });
+
+  it("a passed reset reads as refilled, not as the utilization it recorded", () => {
+    const flat = text(providerRow(reading(96, undefined, "2026-07-13T11:00:00Z"), rowOpts(5)));
+    expect(flat).toContain("5h refilled");
+    expect(flat).not.toContain("96%");
+    expect(flat).not.toContain("▓");
+  });
+
+  it("a stale reading marks every percent ? and drops its level colour", () => {
+    const old = reading(92, 18, "2026-07-13T14:04:00Z", { observedAt: NOW - 40 * 60_000 });
+    const row = providerRow(old, rowOpts(5));
+    const flat = text(row);
+    expect(flat).toContain("?92%");
+    expect(flat).toContain("?18%");
+    expect(flat).toContain("stale 40m");
+    // 92% would normally paint `error`; a reading this old must not assert a level
+    const bars = row.filter((span) => span.text.includes("▓"));
+    expect(bars.every((span) => span.color === "dim")).toBe(true);
+
+    // the `?` marker survives the compact form — the spelled-out age does not
+    const narrow = text(providerRow(old, rowOpts(4, true)));
+    expect(narrow).toContain("?92%");
+    expect(narrow).not.toContain("stale");
+  });
+
+  it("the ledger's own stale verdict is never overridden by a fresher timestamp", () => {
+    const fromLastSession = reading(42, undefined, undefined, { wasStale: true });
+    expect(readingStale(fromLastSession, NOW, DEFAULT_USAGE_FRESHNESS_MS)).toBe(true);
+    expect(text(providerRow(fromLastSession, rowOpts(5)))).toContain("?42%");
   });
 
   const base: HudState = {
@@ -228,9 +313,9 @@ describe("sypi-statusline pure rendering", () => {
     unpushed: 2,
     goal: "ship v1",
     usage: [
-      { label: "Claude", icon: ICONS.claude, usage: usage(42, 18, "2026-07-13T14:04:00Z") },
-      { label: "OpenAI", icon: ICONS.openai, usage: usage(8, undefined, "2026-07-13T16:00:00Z") },
-      { label: "Grok", icon: ICONS.grok, usage: usage(61, undefined, "2026-07-13T12:40:00Z") },
+      reading(42, 18, "2026-07-13T14:04:00Z"),
+      reading(8, undefined, "2026-07-13T16:00:00Z", { label: "OpenAI", icon: ICONS.openai }),
+      reading(61, undefined, "2026-07-13T12:40:00Z", { label: "Grok", icon: ICONS.grok }),
     ],
   };
 
@@ -264,9 +349,7 @@ describe("sypi-statusline pure rendering", () => {
       subagentTps: 1200,
       cacheHitPercent: 75,
       agentsPill: `${ICONS.agent} 2 agents`,
-      usage: [
-        { label: "Claude", icon: ICONS.claude, usage: usage(42, 18, "2026-07-13T14:04:00Z") },
-      ],
+      usage: [reading(42, 18, "2026-07-13T14:04:00Z")],
     };
     const wide = texts(renderHud(state, NOW, 240));
     expect(wide[0]).toContain("2 agents");
@@ -454,17 +537,25 @@ describe("sypi-statusline pure rendering", () => {
     expect(formatLatency(-5)).toBe("0ms");
   });
 
-  it("usagePeak is the max utilization across all provider windows", () => {
-    expect(
-      usagePeak([
-        { usage: usage(42, 18) },
-        { usage: usage(8, undefined) },
-        { usage: usage(61, undefined) },
-      ]),
-    ).toBe(61);
+  it("usagePeak is the worst LIVE window across all providers", () => {
+    const peak = (readings: UsageReading[]): number | undefined =>
+      usagePeak(readings, NOW, DEFAULT_USAGE_FRESHNESS_MS)?.utilization;
+    expect(peak([reading(42, 18), reading(8), reading(61)])).toBe(61);
     // a 7d window can be the peak
-    expect(usagePeak([{ usage: usage(10, 88) }])).toBe(88);
-    expect(usagePeak([])).toBeUndefined();
+    expect(peak([reading(10, 88)])).toBe(88);
+    expect(peak([])).toBeUndefined();
+    // a window whose reset has passed refilled, so it is not the constraint
+    expect(peak([reading(96, undefined, "2026-07-13T11:00:00Z"), reading(30)])).toBe(30);
+    // …and when every window has refilled there is no peak to show at all
+    expect(peak([reading(96, undefined, "2026-07-13T11:00:00Z")])).toBeUndefined();
+    // the peak carries its reading's staleness so the pill can say so
+    expect(
+      usagePeak(
+        [reading(61, undefined, undefined, { wasStale: true })],
+        NOW,
+        DEFAULT_USAGE_FRESHNESS_MS,
+      ),
+    ).toEqual({ utilization: 61, stale: true });
   });
 
   it("extractHosts pulls hostnames only — never path/query/userinfo (secret-safe)", () => {
@@ -504,6 +595,7 @@ describe("sypi-statusline pure rendering", () => {
       follow: false,
       egress: false,
       usageThresholds: DEFAULT_USAGE_THRESHOLDS,
+      usageThresholdsSet: false,
       contextThresholds: DEFAULT_CONTEXT_THRESHOLDS,
     });
     const s = readStatuslineSettings({
@@ -517,6 +609,9 @@ describe("sypi-statusline pure rendering", () => {
     expect(s.egress).toBe(true);
     expect(s.usageLimit).toBe(false);
     expect(s.usageThresholds).toEqual({ warn: 80, critical: 95 });
+    // an unstated `thresholds.usage` leaves the levels to the ledger's own config
+    expect(s.usageThresholdsSet).toBe(true);
+    expect(readStatuslineSettings({}).usageThresholdsSet).toBe(false);
     expect(s.contextThresholds).toEqual(DEFAULT_CONTEXT_THRESHOLDS); // unspecified → default
     // malformed input → all defaults, nothing throws
     expect(readStatuslineSettings(undefined)).toEqual(defaultStatuslineSettings());
@@ -552,7 +647,7 @@ describe("sypi-statusline pure rendering", () => {
   it("renders each segment, and drops each cleanly when its field is absent", () => {
     const full: HudState = {
       ...base,
-      usagePeak: 61,
+      usageLimit: true,
       usageThresholds: DEFAULT_USAGE_THRESHOLDS,
       contextMeter: true,
       contextThresholds: DEFAULT_CONTEXT_THRESHOLDS,
@@ -579,6 +674,26 @@ describe("sypi-statusline pure rendering", () => {
     expect(off[0]).not.toContain(`ctx ${bar(37)}`);
   });
 
+  it("a live back-off leads line 1 and survives down to 20 columns", () => {
+    const blocked: HudState = {
+      ...base,
+      usage: [reading(99, undefined, undefined, { blockedUntil: NOW + 180_000 })],
+    };
+    const wide = texts(renderHud(blocked, NOW, 400));
+    expect(wide[0]).toContain(`${ICONS.warning} blocked 3m`);
+    // it leads the line, ahead of the model cell, so truncation never eats it
+    expect(wide[0]?.indexOf("blocked")).toBeLessThan(wide[0]?.indexOf("Opus") ?? 0);
+    // Real ANSI is zero-width, so the clamp measures the span text — model that
+    // rather than markerStyle, whose visible «…» markers eat the 20 columns.
+    const narrow = clampLines(texts(renderHud(blocked, NOW, 20)), 20);
+    expect(narrow[0]).toContain("blocked");
+    for (const line of narrow) expect(visibleWidth(line)).toBeLessThanOrEqual(20);
+
+    // a back-off that has already lapsed says nothing at all
+    const past = { ...blocked, usage: [reading(99, undefined, undefined, { blockedUntil: NOW })] };
+    expect(texts(renderHud(past, NOW, 400))[0]).not.toContain("blocked");
+  });
+
   it("the egress ledger omits the flag when the latest host is already seen", () => {
     const flagged = texts(
       renderHud({ ...base, egress: { count: 2, newHost: "new.host" } }, NOW, 400),
@@ -593,7 +708,8 @@ describe("sypi-statusline pure rendering", () => {
     const loud: HudState = {
       ...base,
       contextPercent: 82,
-      usagePeak: 82,
+      usage: [reading(82)],
+      usageLimit: true,
       usageThresholds: { warn: 70, critical: 90 },
       contextMeter: true,
       contextThresholds: { warn: 70, critical: 90 },
@@ -996,6 +1112,18 @@ interface World {
   entries: unknown[];
   /** How many times getEntries() has been called (scan-coalescing guard). */
   entriesReads: () => number;
+  /** Slash commands the extension registered, by name. */
+  commands: Map<string, RegisteredCommand>;
+  /** Queued `ctx.ui.custom` results; a board mount shifts one (empty → Esc). */
+  customQueue: unknown[];
+  /** Every board component `ctx.ui.custom` was handed. */
+  boards: Array<{ render: (width: number) => string[]; handleInput?: (data: string) => void }>;
+}
+
+interface RegisteredCommand {
+  description?: string;
+  getArgumentCompletions?: (prefix: string) => unknown;
+  handler: (args: string, ctx: ExtensionContext) => Promise<void> | void;
 }
 
 function makeWorld(options?: { uiThemeName?: string; setThemeSuccess?: boolean }): World {
@@ -1008,6 +1136,9 @@ function makeWorld(options?: { uiThemeName?: string; setThemeSuccess?: boolean }
   const statuses = new Map<string, string>();
   const working: Array<string | undefined> = [];
   const indicators: Array<{ frames?: string[]; intervalMs?: number } | undefined> = [];
+  const commands = new Map<string, RegisteredCommand>();
+  const customQueue: unknown[] = [];
+  const boards: World["boards"] = [];
   let footerComponent: ReturnType<FooterFactory> | undefined;
   let headerComponent: { render: (width: number) => string[] } | undefined;
   let renderCount = 0;
@@ -1020,6 +1151,9 @@ function makeWorld(options?: { uiThemeName?: string; setThemeSuccess?: boolean }
     statuses,
     working,
     indicators,
+    commands,
+    customQueue,
+    boards,
     entries: [],
     footer: () => footerComponent,
     header: () => headerComponent,
@@ -1054,6 +1188,9 @@ function makeWorld(options?: { uiThemeName?: string; setThemeSuccess?: boolean }
     },
     exec: (): Promise<{ stdout: string; stderr: string; code: number; killed: boolean }> =>
       Promise.resolve({ stdout: "", stderr: "", code: 1, killed: false }),
+    registerCommand: (name: string, command: RegisteredCommand): void => {
+      commands.set(name, command);
+    },
   };
 
   const entries: unknown[] = [
@@ -1129,6 +1266,18 @@ function makeWorld(options?: { uiThemeName?: string; setThemeSuccess?: boolean }
       notify: (message: string, level?: string): void => {
         notifications.push({ message, level });
       },
+      custom: (
+        factory: (
+          tui: unknown,
+          theme: unknown,
+          keybindings: unknown,
+          done: (value: unknown) => void,
+        ) => { render: (width: number) => string[]; handleInput?: (data: string) => void },
+      ): Promise<unknown> => {
+        const resolved = customQueue.shift();
+        boards.push(factory(fakeTui, fakeTheme, undefined, () => {}));
+        return Promise.resolve(resolved);
+      },
     },
   } as unknown as ExtensionContext;
 
@@ -1198,6 +1347,62 @@ describe("sypi-statusline extension wiring", () => {
     const before = world.renders();
     await world.emit("turn_end", { type: "turn_end" });
     expect(world.renders()).toBeGreaterThan(before);
+  });
+
+  it("registers /usage: bare opens a board, an argument takes the one-line fast path", async () => {
+    const world = makeWorld();
+    statusline(world.pi as Parameters<typeof statusline>[0]);
+    recordWindows(
+      "anthropic",
+      { fiveHour: { utilization: 42, resetsAt: Date.now() + 7_200_000 } },
+      Date.now(),
+    );
+
+    const usage = world.commands.get("usage");
+    expect(usage).toBeDefined();
+    expect(usage?.description).toContain("/usage");
+
+    await usage?.handler("", world.ctx);
+    expect(world.boards).toHaveLength(1);
+    expect(world.boards[0]?.render(70).join("\n")).toContain("42%");
+
+    await usage?.handler("anthropic", world.ctx);
+    const fast = world.notifications.at(-1);
+    expect(fast?.level).toBe("info");
+    expect(fast?.message).toContain("Claude 5h 42%");
+    // the fast path does not mount a second board
+    expect(world.boards).toHaveLength(1);
+  });
+
+  it("/usage names the providers it knows when handed one it does not", async () => {
+    const world = makeWorld();
+    statusline(world.pi as Parameters<typeof statusline>[0]);
+    await world.commands.get("usage")?.handler("nope", world.ctx);
+    const notice = world.notifications.at(-1);
+    expect(notice?.level).toBe("error");
+    expect(notice?.message).toBe(
+      'usage: unknown provider "nope" - try one of anthropic, openai, xai',
+    );
+    expect(world.boards).toHaveLength(0);
+  });
+
+  it("the footer carries the ledger's reading, and reads a blocked provider loudly", async () => {
+    const world = makeWorld();
+    statusline(world.pi as Parameters<typeof statusline>[0]);
+    activateStatuslineProfile({ usageLimit: true });
+    recordWindows(
+      "anthropic",
+      { fiveHour: { utilization: 88, resetsAt: Date.now() + 3_600_000 } },
+      Date.now(),
+    );
+    await world.emit("session_start", { type: "session_start", reason: "startup" });
+    await world.emit("turn_end", { type: "turn_end" });
+
+    const lines = world.footer()?.render(400) ?? [];
+    expect(lines[1]).toContain("5h");
+    expect(lines[1]).toContain("88%");
+    // the peak pill grades against the ledger's own thresholds (75/90 by default)
+    expect(lines[0]).toContain(`«warning:${ICONS.gauge} 88%»`);
   });
 
   it("surfaces the subagents pill from footer data as a line-1 segment", async () => {
@@ -1925,5 +2130,267 @@ describe("session counter + cache-hit", () => {
     expect(contextColor(95)).toBe("error");
     expect(contextFillPercent({ tokens: 850, contextWindow: 1000, percent: null })).toBeCloseTo(85);
     expect(contextFillPercent(undefined)).toBeUndefined();
+  });
+});
+
+// ── /usage board ─────────────────────────────────────────────────────
+
+describe("usage board", () => {
+  const HOUR = 3_600_000;
+
+  function snapshot(
+    provider: string,
+    windows: Array<{
+      window: string;
+      utilization: number;
+      peakUtilization?: number;
+      resetsAt?: number;
+      rollovers?: number;
+      stale?: boolean;
+      expired?: boolean;
+    }>,
+    extra: Partial<LedgerSnapshot> = {},
+  ): LedgerSnapshot {
+    return {
+      provider,
+      limits: [],
+      blocked: false,
+      windows: windows.map((w) => ({
+        provider,
+        window: w.window,
+        utilization: w.utilization,
+        peakUtilization: w.peakUtilization ?? w.utilization,
+        rollovers: w.rollovers ?? 0,
+        stale: w.stale ?? false,
+        expired: w.expired ?? false,
+        level: "ok" as const,
+        ...(w.resetsAt !== undefined ? { resetsAt: w.resetsAt, resetsInMs: w.resetsAt - NOW } : {}),
+      })),
+      ...extra,
+    };
+  }
+
+  function row(
+    overrides: Partial<UsageSurfaceRow> & { snapshot: LedgerSnapshot },
+  ): UsageSurfaceRow {
+    return {
+      id: "anthropic",
+      label: "Claude",
+      icon: ICONS.claude,
+      observedAt: NOW,
+      ...overrides,
+    };
+  }
+
+  function board(surface: UsageSurface, fg: Fg = plainFg, extra: Partial<UsageBoardDeps> = {}) {
+    return createUsageBoard({
+      surface,
+      thresholds: DEFAULT_USAGE_THRESHOLDS,
+      fg,
+      now: () => NOW,
+      refresh: () => Promise.resolve(surface),
+      requestRender: () => {},
+      done: () => {},
+      ...extra,
+    });
+  }
+
+  const live = surfaceOf([
+    row({
+      snapshot: snapshot("anthropic", [
+        {
+          window: "fiveHour",
+          utilization: 42,
+          peakUtilization: 58,
+          rollovers: 3,
+          resetsAt: NOW + 2 * HOUR,
+        },
+        { window: "sevenDay", utilization: 18 },
+      ]),
+    }),
+  ]);
+
+  it("formats a span at every scale it has to read at a glance", () => {
+    expect(formatSpan(45_000)).toBe("45s");
+    expect(formatSpan(12 * 60_000)).toBe("12m");
+    expect(formatSpan(2 * HOUR + 4 * 60_000)).toBe("2h04");
+    expect(formatSpan(3 * 24 * HOUR + 4 * HOUR)).toBe("3d04");
+    expect(formatSpan(0)).toBe("now");
+    expect(formatSpan(Number.NaN)).toBe("now");
+  });
+
+  it("groups every window and bucket a provider has, and drops a silent provider", () => {
+    const groups = buildUsageGroups(
+      surfaceOf([
+        row({ snapshot: snapshot("anthropic", [{ window: "fiveHour", utilization: 42 }]) }),
+        row({ id: "openai", label: "OpenAI", snapshot: snapshot("openai", []) }),
+      ]),
+      NOW,
+    );
+    expect(groups).toHaveLength(1);
+    expect(groups[0]?.label).toBe("Claude");
+    expect(groups[0]?.items.map((item) => item.label)).toEqual(["5h"]);
+  });
+
+  it("keeps a blocked provider even with nothing else recorded", () => {
+    const groups = buildUsageGroups(
+      surfaceOf([
+        row({
+          snapshot: snapshot("anthropic", [], { blocked: true, blockedUntil: NOW + 180_000 }),
+        }),
+      ]),
+      NOW,
+    );
+    expect(groups[0]?.blockedMs).toBe(180_000);
+    expect(groups[0]?.items).toEqual([]);
+    // a block notice IS the section header, so it still reaches the screen
+    const blocked = surfaceOf([
+      row({ snapshot: snapshot("anthropic", [], { blocked: true, blockedUntil: NOW + 180_000 }) }),
+    ]);
+    expect(board(blocked).render(70).join("\n")).toContain("blocked - retry in 3m");
+  });
+
+  it("turns a snapshot row into a footer reading, ordering 5h before 7d", () => {
+    const built = usageReading(
+      row({
+        snapshot: snapshot("anthropic", [
+          { window: "sevenDay", utilization: 18 },
+          { window: "fiveHour", utilization: 42, resetsAt: NOW + 2 * HOUR, stale: true },
+        ]),
+      }),
+    );
+    expect(built?.windows.map((cell) => cell.label)).toEqual(["5h", "7d"]);
+    expect(built?.wasStale).toBe(true);
+    expect(built?.observedAt).toBe(NOW);
+    // a provider with nothing recorded and no live block has nothing to say
+    expect(usageReading(row({ snapshot: snapshot("anthropic", []) }))).toBeUndefined();
+  });
+
+  it("draws a row per window and expands the focused one with what a sample cannot say", () => {
+    const lines = board(live).render(70);
+    expect(lines.join("\n")).toContain("Claude");
+    expect(lines.some((line) => line.includes("5h") && line.includes("42%"))).toBe(true);
+    expect(lines.some((line) => line.includes("resets 2h00"))).toBe(true);
+    // the focused row (the first) expands in place
+    expect(lines.join("\n")).toContain("peak 58% this window");
+    expect(lines.join("\n")).toContain("3 rollovers seen");
+    // …and the unfocused one does not
+    expect(lines.filter((line) => line.includes("peak "))).toHaveLength(1);
+  });
+
+  it("moves focus with the arrow keys, and expansion follows it", () => {
+    const view = board(live);
+    view.render(70);
+    view.handleInput?.("\x1b[B"); // down
+    const lines = view.render(70).join("\n");
+    expect(lines).toContain("→ 7d");
+    expect(lines).not.toContain("→ 5h");
+  });
+
+  it("is operable by mouse: a rendered row hit-tests to its item and a click focuses it", () => {
+    const view = board(live);
+    const lines = view.render(70);
+    const target = view.mouseTarget;
+    const sevenDayRow = lines.findIndex((line) => line.includes("7d"));
+    expect(target.hitTest(sevenDayRow)).toBe(1);
+    // a header/detail line is not an item
+    expect(target.hitTest(0)).toBeUndefined();
+    target.activate(1);
+    expect(view.render(70).join("\n")).toContain("→ 7d");
+    // the wheel moves the same cursor the arrows do
+    target.scrollBy(-1);
+    expect(view.render(70).join("\n")).toContain("→ 5h");
+  });
+
+  it("says stale and refilled instead of showing an aged number as current", () => {
+    const aged = surfaceOf([
+      row({
+        snapshot: snapshot("anthropic", [
+          { window: "fiveHour", utilization: 92, stale: true },
+          { window: "sevenDay", utilization: 71, expired: true, resetsAt: NOW - HOUR },
+        ]),
+      }),
+    ]);
+    // markerFg renders colours as visible «…» text, so render wide enough that
+    // the width clamp (real ANSI is zero-width) never truncates the assertion.
+    const painted = board(aged, markerFg).render(240).join("\n");
+    expect(painted).toContain("stale");
+    expect(painted).toContain("refilled");
+    // a stale 92% must not assert a level colour
+    expect(painted).not.toContain("«error:");
+    expect(painted).not.toContain("71%");
+  });
+
+  it("says what happened and what to do when there is nothing, and when a refresh fails", async () => {
+    expect(board(surfaceOf([])).render(100).join("\n")).toContain(USAGE_EMPTY);
+
+    const failing = board(live, plainFg, {
+      refresh: () => Promise.reject(new Error("auth.json is unreadable")),
+    });
+    failing.render(70);
+    failing.handleInput?.("r");
+    expect(failing.render(70)[0]).toContain("refreshing");
+    // drain the refresh's microtask chain — no wall clock involved
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(failing.render(70)[0]).toBe("refresh failed - auth.json is unreadable");
+  });
+
+  it("stays inside 20 columns and still carries the label and the number", () => {
+    const view = board(live);
+    for (const width of [20, 28, 46, 70, 120]) {
+      for (const line of view.render(width)) expect(visibleWidth(line)).toBeLessThanOrEqual(width);
+    }
+    const narrow = view.render(20).join("\n");
+    expect(narrow).toContain("5h");
+    expect(narrow).toContain("42%");
+  });
+
+  it("draws rate-limit buckets beside the windows, metering what is gone", () => {
+    const withLimit = surfaceOf([
+      row({
+        snapshot: snapshot("anthropic", [{ window: "fiveHour", utilization: 42 }], {
+          limits: [
+            {
+              provider: "anthropic",
+              scope: "input-tokens",
+              limit: 1000,
+              remaining: 940,
+              remainingFraction: 0.94,
+              expired: false,
+              stale: false,
+            },
+          ],
+        }),
+      }),
+    ]);
+    const view = board(withLimit);
+    expect(view.render(70).join("\n")).toContain("input-tokens");
+    expect(view.render(70).join("\n")).toContain("940/1000 left");
+    // the label column grows for the longer scope, and the denominator drops
+    // once the frame can no longer hold it
+    const narrow = view.render(20).join("\n");
+    expect(narrow).toContain("940 left");
+    expect(narrow).not.toContain("1000");
+    // a bucket is focusable like any other row
+    expect(view.mouseTarget.hitTest(view.render(70).findIndex((l) => l.includes("input-")))).toBe(
+      1,
+    );
+  });
+
+  it("renders a blocked provider with the remedy, not just the fact", () => {
+    const blocked = surfaceOf([
+      row({
+        snapshot: snapshot("anthropic", [{ window: "fiveHour", utilization: 99 }], {
+          blocked: true,
+          blockedUntil: NOW + 180_000,
+        }),
+      }),
+    ]);
+    expect(board(blocked).render(70).join("\n")).toContain("blocked - retry in 3m");
+  });
+
+  it("summarises to one line for a host with no UI", () => {
+    expect(usageSummaryLine(live, NOW)).toBe("usage: Claude 5h 42% · 7d 18% · resets 2h00");
+    expect(usageSummaryLine(surfaceOf([]), NOW)).toBe(`usage: ${USAGE_EMPTY}`);
   });
 });

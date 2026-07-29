@@ -128,6 +128,7 @@ prompt entirely rather than negating it in prose.
 | `inclean.filler`       | boolean                               | `true`      | Compress filler words in interactive input (ANSI-strip is always on).  |
 | `outclean.prose`       | boolean                               | `false`     | Rewrite the finalized assistant message's prose terser after the fact. |
 | `cacheAttribution`     | boolean                               | `false`     | Name why the prompt cache broke on each break.                         |
+| `promptDocs`           | boolean                               | `false`     | Tell the model where sypi's own documentation and examples live.       |
 | `cacheaudit.auto`      | boolean                               | `false`     | Passive once-per-session cache-audit notice.                           |
 | `playbook.enabled`     | boolean                               | `false`     | Inject task-specific gotcha snippets on a trigger.                     |
 | `plan.minSteps`        | number                                | `3`         | Minimum recommended steps when drafting a plan.                        |
