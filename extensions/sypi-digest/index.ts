@@ -9,10 +9,7 @@ import { Type, type Static } from "typebox";
 import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent";
 import { projectDir } from "../../core/paths.ts";
 import { readJsonState, writeJsonState } from "../../core/state.ts";
-
-const GIT_TIMEOUT_MS = 2_000;
-const MAX_SHOWN = 10;
-const SUBJECT_MAX = 72;
+import { DEFAULT_DIGEST_CONFIG, type DigestConfig, readDigestConfig } from "./config.ts";
 
 /** The last-seen marker for one project on this box, under `~/.pi`. */
 const DIGEST_STATE_SCHEMA = Type.Object({
@@ -38,10 +35,14 @@ export function digestStatePath(cwd: string): string {
  * yet (nothing to ground against). Never throws — a git failure is simply "no
  * digest".
  */
-async function gitHead(pi: ExtensionAPI, cwd: string): Promise<string | undefined> {
+async function gitHead(
+  pi: ExtensionAPI,
+  cwd: string,
+  timeoutMs: number,
+): Promise<string | undefined> {
   try {
     const result = await pi.exec("git", ["-C", cwd, "rev-parse", "HEAD"], {
-      timeout: GIT_TIMEOUT_MS,
+      timeout: timeoutMs,
     });
     if (result.code !== 0) return undefined;
     const head = result.stdout.trim();
@@ -60,12 +61,13 @@ async function gitLogSince(
   pi: ExtensionAPI,
   cwd: string,
   since: string,
+  timeoutMs: number,
 ): Promise<DigestCommit[] | undefined> {
   try {
     const result = await pi.exec(
       "git",
       ["-C", cwd, "log", "--pretty=format:%h%x1f%s", `${since}..HEAD`],
-      { timeout: GIT_TIMEOUT_MS },
+      { timeout: timeoutMs },
     );
     if (result.code !== 0) return undefined;
     return parseGitLog(result.stdout);
@@ -88,22 +90,26 @@ export function parseGitLog(out: string): DigestCommit[] {
   return commits;
 }
 
-export function formatDigest(commits: readonly DigestCommit[]): string {
+export function formatDigest(
+  commits: readonly DigestCommit[],
+  { maxShown, subjectMax }: DigestConfig = DEFAULT_DIGEST_CONFIG,
+): string {
   const count = commits.length;
   const header = `${count} commit${count === 1 ? "" : "s"} since last session:`;
-  const shown = commits.slice(0, MAX_SHOWN).map((commit) => {
+  const shown = commits.slice(0, maxShown).map((commit) => {
     const subject =
-      commit.subject.length > SUBJECT_MAX
-        ? `${commit.subject.slice(0, SUBJECT_MAX - 1)}…`
+      commit.subject.length > subjectMax
+        ? `${commit.subject.slice(0, subjectMax - 1)}…`
         : commit.subject;
     return `  • ${subject} (${commit.hash})`;
   });
-  const overflow = count > MAX_SHOWN ? [`  …and ${count - MAX_SHOWN} more`] : [];
+  const overflow = count > maxShown ? [`  …and ${count - maxShown} more`] : [];
   return [header, ...shown, ...overflow].join("\n");
 }
 
 export async function runDigest(pi: ExtensionAPI, ctx: ExtensionContext): Promise<void> {
-  const head = await gitHead(pi, ctx.cwd);
+  const config = readDigestConfig(ctx.cwd);
+  const head = await gitHead(pi, ctx.cwd, config.gitTimeoutMs);
   if (head === undefined) return; // not a git repo / no commits — nothing to ground
 
   const path = digestStatePath(ctx.cwd);
@@ -122,7 +128,7 @@ export async function runDigest(pi: ExtensionAPI, ctx: ExtensionContext): Promis
     return;
   }
 
-  const commits = await gitLogSince(pi, ctx.cwd, previous.lastCommit);
+  const commits = await gitLogSince(pi, ctx.cwd, previous.lastCommit, config.gitTimeoutMs);
   // Re-baseline regardless, so a rewritten/rebased history recovers next session.
   writeJsonState(path, { lastCommit: head, lastSeenAt: Date.now() } satisfies DigestState);
 
@@ -130,7 +136,7 @@ export async function runDigest(pi: ExtensionAPI, ctx: ExtensionContext): Promis
   // (e.g. reset). Either way there is nothing to recap — already re-baselined.
   if (commits === undefined || commits.length === 0) return;
 
-  ctx.ui.notify(formatDigest(commits), "info");
+  ctx.ui.notify(formatDigest(commits, config), "info");
 }
 
 export function registerDigest(pi: ExtensionAPI): void {

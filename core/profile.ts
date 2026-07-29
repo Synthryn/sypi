@@ -556,6 +556,16 @@ const PROFILE_FIELDS = {
       { description: "per-command visibility and naming" },
     ),
   ),
+  digest: Type.Optional(
+    Type.Object(
+      {
+        gitTimeoutMs: optNum("ceiling on one git query in ms (default 2000)"),
+        maxShown: optNum("commits the recap lists before folding the rest (default 10)"),
+        subjectMax: optNum("characters of a commit subject shown before truncation (default 72)"),
+      },
+      { description: "since-last-session commit recap (sypi-digest)" },
+    ),
+  ),
   goal: Type.Optional(
     Type.Object(
       {

@@ -9,8 +9,10 @@ import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
+import { writeProfile } from "../../core/profile.ts";
 import { resetStateCache, writeJsonState } from "../../core/state.ts";
 import { createHarness, type Harness } from "../../test/harness.ts";
+import { DEFAULT_DIGEST_CONFIG, readDigestConfig } from "./config.ts";
 import digestExtension, {
   digestStatePath,
   formatDigest,
@@ -139,5 +141,27 @@ describe("formatDigest", () => {
 
   it("uses the singular for a single commit", () => {
     expect(formatDigest([{ hash: "h", subject: "only" }])).toContain("1 commit since last session");
+  });
+
+  it("honors a configured maxShown and subjectMax", () => {
+    const commits = Array.from({ length: 5 }, (_, i) => ({
+      hash: `h${i}`,
+      subject: `subject number ${i}`,
+    }));
+    const message = formatDigest(commits, { gitTimeoutMs: 2_000, maxShown: 2, subjectMax: 10 });
+    expect(message).toContain("…and 3 more");
+    expect(message).toContain("subject n…");
+    expect(message).not.toContain("subject number 0");
+  });
+});
+
+describe("readDigestConfig", () => {
+  it("reads the digest block off the profile and rejects bad values", () => {
+    createHarness();
+    writeProfile({ name: "personal", digest: { maxShown: 3, subjectMax: 0 } });
+    const config = readDigestConfig(process.cwd());
+    expect(config.maxShown).toBe(3);
+    expect(config.subjectMax).toBe(DEFAULT_DIGEST_CONFIG.subjectMax);
+    expect(config.gitTimeoutMs).toBe(DEFAULT_DIGEST_CONFIG.gitTimeoutMs);
   });
 });

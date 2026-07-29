@@ -948,6 +948,24 @@
       },
       "description": "per-command visibility and naming"
     },
+    "digest": {
+      "type": "object",
+      "properties": {
+        "gitTimeoutMs": {
+          "type": "number",
+          "description": "ceiling on one git query in ms (default 2000)"
+        },
+        "maxShown": {
+          "type": "number",
+          "description": "commits the recap lists before folding the rest (default 10)"
+        },
+        "subjectMax": {
+          "type": "number",
+          "description": "characters of a commit subject shown before truncation (default 72)"
+        }
+      },
+      "description": "since-last-session commit recap (sypi-digest)"
+    },
     "goal": {
       "type": "object",
       "properties": {
