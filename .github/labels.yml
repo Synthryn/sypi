@@ -102,9 +102,6 @@
 - name: kimi-oauth
   color: "c5def5"
   description: extensions/sypi-kimi-oauth
-- name: l6test
-  color: "c5def5"
-  description: extensions/sypi-l6test
 - name: loopguard
   color: "c5def5"
   description: extensions/sypi-loopguard
@@ -207,9 +204,6 @@
 - name: verify
   color: "c5def5"
   description: extensions/sypi-verify
-- name: versiondrift
-  color: "c5def5"
-  description: extensions/sypi-versiondrift
 - name: view
   color: "c5def5"
   description: extensions/sypi-view

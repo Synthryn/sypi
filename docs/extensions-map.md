@@ -5,7 +5,7 @@ list is the `pi.extensions` array in [`package.json`](../package.json); this fil
 maps each shipped extension to the shared-core modules it imports, its runtime npm
 dependencies, and what it does.
 
-All 66 extensions ship. Every extension imports only `sypi-core` - the single
+All 68 extensions ship. Every extension imports only `sypi-core` - the single
 shared library - and never another extension, so the only build dependency any of
 them has is on core; there is no inter-extension order to track. Runtime npm deps
 install with the rest of the monorepo. The vendored core packages (`@synthryn/sypi-*`,
@@ -44,7 +44,6 @@ the extension is dependency-free.
 | sypi-inclean           | profile                                                          | -                                               | Cleans the outgoing user message on Pi's `input` event: ANSI-strip plus optional filler removal.          |
 | sypi-jsonheal          | -                                                                | -                                               | Heals malformed tool-argument JSON at the `tool_call` seam so bad arguments skip a retry turn.            |
 | sypi-kimi-oauth        | oauth-device, paths, profile                                     | -                                               | Adds Kimi subscription OAuth by re-registering the provider for subscription login.                       |
-| sypi-l6test            | identity-witness, paths, state                                   | -                                               | Self-test after Pi upgrades that the first-party-identity requirement still holds.                        |
 | sypi-loopguard         | profile, session-usage                                           | -                                               | Catches runaway repetition before it burns budget: two deterministic `tool_call` guards.                  |
 | sypi-mcp               | board, paths, profile, state, width                              | -                                               | One generic MCP client, connecting to the servers listed in the active profile.                           |
 | sypi-memory            | board, llm-child, paths, profile, width                          | fastembed, sqlite-vec                           | Local vector memory: one `memory` tool (add/search, project or global scope), on-device embeds.           |
@@ -80,7 +79,6 @@ the extension is dependency-free.
 | sypi-toolresult        | paths, state                                                     | -                                               | Owns the `tool_result` seam: deterministic condensers shrink oversized, noisy, or empty output.           |
 | sypi-tools             | width                                                            | -                                               | Compact, maple-themed rendering for Pi's seven built-in tools, re-registering them (adds none).           |
 | sypi-verify            | gate, profile                                                    | -                                               | Outcome-grounded verification: five deterministic, no-LLM guards on two Pi hook seams.                    |
-| sypi-versiondrift      | paths, state                                                     | -                                               | Makes Pi host-version drift across machines visible.                                                      |
 | sypi-view              | board, markdown, width                                           | -                                               | Renders markdown inline in the chat via one `md` tool (a file path or raw content).                       |
 | sypi-web               | paths, profile                                                   | @extractus/article-extractor, unpdf             | Key-free web access as one `web` tool: `fetch` turns a URL into readability-cleaned markdown.             |
 | sypi-xai-oauth         | oauth-device, profile                                            | -                                               | Adds Grok (xAI) subscription OAuth via a device-code login (the provider is API-key only).                |

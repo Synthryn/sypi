@@ -35,7 +35,6 @@ body:
         - inclean
         - jsonheal
         - kimi-oauth
-        - l6test
         - loopguard
         - mcp
         - memory
@@ -70,7 +69,6 @@ body:
         - toolresult
         - tools
         - verify
-        - versiondrift
         - view
         - web
         - xai-oauth
