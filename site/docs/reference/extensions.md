@@ -460,7 +460,9 @@ policies, guidelines, and one rule derived from the active model id)
 followed by the profile's standing style rules.
 **Settings/modes:** Profile `style.terseOutput` and `style.minimalSolution`
 (both on; set either to `false` to drop that rule's text from the prompt),
-`promptGuidelines` (on). No tool, no command; one hook.
+`promptGuidelines` (on), `promptDocs` (off; on adds a four-line pointer to
+sypi's bundled docs and examples for sessions about sypi itself). No tool, no
+command; one hook.
 **Why:** Guarantees every session and subagent starts with the same style
 rules and intent gate. Project rules files - `AGENTS.md`, the per-vendor
 instruction files beside it, and `.cursor/rules` / `.claude/rules`

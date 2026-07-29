@@ -38,6 +38,8 @@ import {
 import { createEventBus, type EventBus } from "../event-bus.ts";
 import type { ExecOptions } from "../exec.ts";
 import { execCommand } from "../exec.ts";
+import { clearExtensionApiCache, extensionApiRefusal } from "../extension-api-gate.ts";
+import { extensionGateName } from "../profile-gate.ts";
 import { createSyntheticSourceInfo } from "../source-info.ts";
 import { time } from "../timings.ts";
 import type {
@@ -174,6 +176,9 @@ interface ExtensionCacheToken {
 
 export function clearExtensionCache(): void {
 	extensionCache.clear();
+	// A reload must re-read declared ranges too: an edited manifest that still
+	// answered from cache would load an extension the gate has since refused.
+	clearExtensionApiCache();
 	extensionCacheCwd = undefined;
 	extensionCacheGeneration++;
 }
@@ -526,6 +531,13 @@ async function loadExtension(
 	cacheToken?: ExtensionCacheToken,
 ): Promise<{ extension: Extension | null; error: string | null }> {
 	const resolvedPath = resolvePath(extensionPath, cwd, { normalizeUnicodeSpaces: true });
+
+	// Gated before import: an extension built against an API it was never
+	// checked against fails later, deeper, and less legibly than it fails here.
+	const refusal = extensionApiRefusal(resolvedPath, extensionGateName(resolvedPath));
+	if (refusal !== undefined) {
+		return { extension: null, error: refusal };
+	}
 
 	try {
 		const factory = await loadExtensionModule(resolvedPath, jiti, cacheToken);

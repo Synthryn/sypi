@@ -40,6 +40,18 @@ const VENDORED_MEMBERS = "packages/coding-agent/examples/";
 
 const RELEASE_TAG = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/u;
 
+/** The load path's copy of the extension-API version, checked against the manifest. */
+const LOADER_GATE_PATH = "packages/coding-agent/src/core/extension-api-gate.ts";
+const LOADER_VERSION = /LOADER_EXTENSION_API_VERSION\s*=\s*"([^"]*)"/u;
+
+function loaderExtensionApiVersion(): string | undefined {
+  try {
+    return LOADER_VERSION.exec(readFileSync(join(ROOT, LOADER_GATE_PATH), "utf8"))?.[1];
+  } catch {
+    return undefined;
+  }
+}
+
 interface PackageJson {
   readonly name?: unknown;
   readonly version?: unknown;
@@ -213,6 +225,13 @@ function checkAgreement(manifest: SpecManifest, productVersion: string): Problem
     problems.push({
       scope: "agreement",
       message: `core/spec.ts EXTENSION_API_VERSION is ${EXTENSION_API_VERSION} but the manifest says ${manifest.extensionApi} — the runtime constant mirrors the manifest`,
+    });
+  }
+  const loaderMirror = loaderExtensionApiVersion();
+  if (loaderMirror !== manifest.extensionApi) {
+    problems.push({
+      scope: "agreement",
+      message: `${LOADER_GATE_PATH} declares ${loaderMirror ?? "no version"} but the manifest says ${manifest.extensionApi} — the load path cannot import the shared core, so it mirrors the manifest and this check is the mirror`,
     });
   }
   return problems;

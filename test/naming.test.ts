@@ -136,6 +136,10 @@ describe("naming scope", () => {
     }
   });
 
+  it("covers shipped prompt text even inside the inherited tree", () => {
+    expect(inScope("packages/coding-agent/src/core/system-prompt.ts")).toBe(true);
+  });
+
   it("skips the inherited tree, tests, benchmarks, and the rosters themselves", () => {
     for (const file of [
       "packages/coding-agent/src/index.ts",
@@ -148,6 +152,20 @@ describe("naming scope", () => {
     ]) {
       expect(inScope(file), `${file} must not be scanned`).toBe(false);
     }
+  });
+
+  it("refuses a blanket permit on shipped prompt text, against the live rosters", () => {
+    // The sentence the system prompt shipped on every request before it was
+    // rewritten. The identifier carve-out spans every surface, so this finding
+    // exists only because a blanket permit does not reach a prompt surface.
+    const shipped = "an expert coding assistant operating inside pi, a coding agent harness";
+    const registry = loadRegistry(ROOT);
+    const prompt = scanText(registry, "packages/coding-agent/src/core/system-prompt.ts", shipped);
+    expect(prompt.findings.map((f) => f.entry)).toContain("fork-source");
+    // Ordinary inherited source keeps the carve-out: the identifier is still
+    // what the API object is called at every call site.
+    const source = scanText(registry, "packages/coding-agent/src/core/skills.ts", shipped);
+    expect(source.findings).toEqual([]);
   });
 
   it("globs segments and separators the way the registry assumes", () => {
