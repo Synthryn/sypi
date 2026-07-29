@@ -12,7 +12,7 @@
  * identity is the official Kimi Code CLI (client id, `kimi-code-cli/*` UA and
  * `X-Msh-*` headers) — never `sypi`.
  */
-import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
+import type { ExtensionAPI, ProviderConfig } from "@synthryn/sypi-coding-agent";
 import type {
   Api,
   AssistantMessageEventStream,
@@ -28,14 +28,17 @@ import { randomBytes } from "node:crypto";
 import { chmodSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir, hostname, machine, release } from "node:os";
 import { join } from "node:path";
+import { activeProfile, readExtConfig, readProfile, stateDir } from "../../core/index.ts";
 import {
-  activeProfile,
-  readExtConfig,
-  readProfile,
-  stateDir,
-  type OAuthTokens,
-} from "../../core/index.ts";
-import { deviceLogin, refreshTokens } from "../../core/oauth-device.ts";
+  buildProviderOAuth,
+  installProviderAuth,
+  toProviderCredentials,
+  type GrantContext,
+  type ProviderAuthSpec,
+  type ProviderAuthTransport,
+  type ProviderCredentials,
+  type ProviderOAuth,
+} from "../../core/provider-auth.ts";
 
 /** Host-pinned to the official Kimi domains. Not overridable. */
 export const KIMI_DEVICE_AUTH_URL = "https://auth.kimi.com/api/oauth/device_authorization";
@@ -237,48 +240,13 @@ export function kimiIdentityHeaders(
   };
 }
 
-/** Wrap a fetch so every request carries the first-party identity headers. */
-export function withKimiIdentity(fetchImpl: typeof fetch, identity?: KimiIdentity): typeof fetch {
-  return async (input, init) => {
-    const headers = new Headers(init?.headers);
-    for (const [name, value] of Object.entries(kimiIdentityHeaders(identity))) {
-      if (!headers.has(name)) headers.set(name, value);
-    }
-    return fetchImpl(input, { ...init, headers });
-  };
-}
-
 // ---------------------------------------------------------------------------
 // OAuth: device flow + read-only reuse of the official CLI session
 // ---------------------------------------------------------------------------
 
-export interface OAuthCredentialsLike {
-  access: string;
-  refresh?: string;
-  expires?: number;
-}
-
-interface LoginCallbacks {
-  onAuth: (info: { url: string }) => void;
-  onPrompt?: (info: { message: string }) => Promise<string> | void;
-  onProgress?: (message: string) => void;
-}
-
-export interface KimiOAuthDeps {
-  deviceLogin: typeof deviceLogin;
-  refreshTokens: typeof refreshTokens;
-  fetchImpl?: typeof fetch;
-  sleep?: (ms: number) => Promise<void>;
-  now?: () => number;
+export interface KimiOAuthDeps extends ProviderAuthTransport {
   /** Official CLI home for session reuse; defaults to `$KIMI_CODE_HOME`/`~/.kimi-code`. */
   kimiCodeHome?: string;
-}
-
-function toCredentials(tokens: OAuthTokens): OAuthCredentialsLike {
-  const creds: OAuthCredentialsLike = { access: tokens.access };
-  if (tokens.refresh !== undefined) creds.refresh = tokens.refresh;
-  if (tokens.expires !== undefined) creds.expires = tokens.expires;
-  return creds;
 }
 
 interface KimiCliSession {
@@ -309,82 +277,59 @@ export function readKimiCliSession(home: string = kimiCodeHome()): KimiCliSessio
   return { access, refresh, expires };
 }
 
-/** Build the provider OAuth config (login/refresh/getApiKey). Deps injectable. */
-export function buildKimiOAuth(deps: KimiOAuthDeps): {
-  name: string;
-  login: (callbacks: LoginCallbacks) => Promise<OAuthCredentialsLike>;
-  refreshToken: (credentials: OAuthCredentialsLike) => Promise<OAuthCredentialsLike>;
-  getApiKey: (credentials: OAuthCredentialsLike) => string;
-} {
-  const fetchImpl = deps.fetchImpl ?? withKimiIdentity(fetch);
-  const now = deps.now ?? Date.now;
-
-  async function reuseCliSession(
-    callbacks: LoginCallbacks,
-  ): Promise<OAuthCredentialsLike | undefined> {
-    const session = readKimiCliSession(deps.kimiCodeHome);
+/**
+ * Adopt the official CLI's session when one is already signed in on this
+ * machine, so `/login` costs nothing. The credentials file is never written
+ * back — a stale access token is renewed from its refresh token and the new
+ * tokens live only in Pi's auth store.
+ */
+function adoptCliSession(
+  home: string | undefined,
+): (ctx: GrantContext) => Promise<ProviderCredentials | undefined> {
+  return async (ctx) => {
+    const session = readKimiCliSession(home);
     if (session === undefined) return undefined;
-    callbacks.onProgress?.("Found an existing Kimi Code CLI session, reusing it.");
+    ctx.callbacks.onProgress?.("Found an existing Kimi Code CLI session, reusing it.");
     // 60s buffer so we never hand Pi a token that expires before first use.
-    if (session.expires > now() + 60_000) {
+    if (session.expires > ctx.now() + 60_000) {
       return { access: session.access, refresh: session.refresh, expires: session.expires };
     }
-    // Stale access token: mint fresh tokens from its refresh token. The CLI's
-    // credentials file is never written back (read-only reuse) — the new
-    // tokens live only in Pi's auth.json.
     try {
-      const tokens = await deps.refreshTokens({
+      const tokens = await ctx.refreshTokens({
         tokenUrl: KIMI_TOKEN_URL,
         clientId: KIMI_CLIENT_ID,
         refreshToken: session.refresh,
-        fetchImpl,
-        now,
+        fetchImpl: ctx.fetchImpl,
+        now: ctx.now,
       });
-      return toCredentials(tokens);
+      return toProviderCredentials(tokens);
     } catch {
-      callbacks.onProgress?.("Kimi Code CLI session could not be refreshed; starting sign-in.");
+      ctx.callbacks.onProgress?.("Kimi Code CLI session could not be refreshed; starting sign-in.");
       return undefined;
     }
-  }
-
-  return {
-    name: "Kimi Code (subscription)",
-    async login(callbacks) {
-      const reused = await reuseCliSession(callbacks);
-      if (reused !== undefined) return reused;
-      const tokens = await deps.deviceLogin({
-        deviceAuthUrl: KIMI_DEVICE_AUTH_URL,
-        tokenUrl: KIMI_TOKEN_URL,
-        clientId: KIMI_CLIENT_ID,
-        fetchImpl,
-        ...(deps.sleep !== undefined ? { sleep: deps.sleep } : {}),
-        now,
-        onCode: (info) => {
-          const url = info.verificationUriComplete ?? info.verificationUri;
-          callbacks.onAuth({ url });
-          // Surface the user code for the manual-entry path (headless/SSH).
-          void callbacks.onPrompt?.({
-            message: `Kimi: open ${info.verificationUri} and enter code ${info.userCode}`,
-          });
-        },
-      });
-      return toCredentials(tokens);
-    },
-    async refreshToken(credentials) {
-      if (credentials.refresh === undefined) return credentials;
-      const tokens = await deps.refreshTokens({
-        tokenUrl: KIMI_TOKEN_URL,
-        clientId: KIMI_CLIENT_ID,
-        refreshToken: credentials.refresh,
-        fetchImpl,
-        now,
-      });
-      return toCredentials(tokens);
-    },
-    getApiKey(credentials) {
-      return credentials.access;
-    },
   };
+}
+
+/** Kimi's subscription login, described rather than implemented. */
+export function kimiAuthSpec(home?: string): ProviderAuthSpec {
+  return {
+    provider: PROVIDER_ID,
+    name: "Kimi Code (subscription)",
+    clientId: KIMI_CLIENT_ID,
+    tokenUrl: KIMI_TOKEN_URL,
+    identity: () => kimiIdentityHeaders(),
+    grant: {
+      kind: "device-code",
+      deviceAuthUrl: KIMI_DEVICE_AUTH_URL,
+      codePrompt: (info) => `Kimi: open ${info.verificationUri} and enter code ${info.userCode}`,
+    },
+    adopt: adoptCliSession(home),
+  };
+}
+
+/** Build the provider OAuth config (login/refresh/getApiKey). Deps injectable. */
+export function buildKimiOAuth(deps: KimiOAuthDeps): ProviderOAuth {
+  return buildProviderOAuth(kimiAuthSpec(deps.kimiCodeHome), deps);
 }
 
 // ---------------------------------------------------------------------------
@@ -524,23 +469,20 @@ export default function (pi: ExtensionAPI): void {
   const home = resolveKimiHome(undefined, (message) => {
     warnings.push(message);
   });
-  const oauth = buildKimiOAuth({ deviceLogin, refreshTokens, kimiCodeHome: home });
   const streamSimple = buildStreamSimpleKimi({ delegate: openAICompletionsApi().streamSimple });
   // Re-register Pi's kimi-coding provider on the OpenAI-compatible endpoint
-  // with OAuth attached; `$KIMI_API_KEY` remains the non-subscription fallback.
-  // Double-cast: our OAuth credential shape is structurally compatible with
-  // the provider's generic OAuthConfig but not nominally assignable through it.
-  const config = {
-    name: "Kimi For Coding",
-    baseUrl: KIMI_BASE_URL,
-    apiKey: "$KIMI_API_KEY",
-    api: KIMI_API,
-    streamSimple,
-    headers: kimiIdentityHeaders(),
-    models: KIMI_MODELS,
-    oauth,
-  } as unknown as Parameters<ExtensionAPI["registerProvider"]>[1];
-  pi.registerProvider(PROVIDER_ID, config);
+  // with the declared login attached; `$KIMI_API_KEY` remains the
+  // non-subscription fallback. The identity headers come from the spec.
+  installProviderAuth(pi, kimiAuthSpec(home), {
+    config: {
+      name: "Kimi For Coding",
+      baseUrl: KIMI_BASE_URL,
+      apiKey: "$KIMI_API_KEY",
+      api: KIMI_API,
+      streamSimple,
+      models: KIMI_MODELS,
+    } as Omit<ProviderConfig, "oauth">,
+  });
   if (warnings.length > 0) {
     pi.on("session_start", (_event, ctx) => {
       for (const message of warnings) ctx.ui.notify(message, "warning");

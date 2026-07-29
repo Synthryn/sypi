@@ -17,11 +17,11 @@ import extension, {
   KIMI_THINKING_LEVEL_MAP,
   KIMI_TOKEN_URL,
   KIMI_USER_AGENT,
+  kimiAuthSpec,
   kimiIdentityHeaders,
   kimiThinking,
   readKimiCliSession,
   resolveKimiHome,
-  withKimiIdentity,
   type KimiIdentity,
 } from "./index.ts";
 
@@ -67,7 +67,9 @@ function deps(fetchImpl: typeof fetch, kimiCodeHome: string): Parameters<typeof 
   return {
     deviceLogin,
     refreshTokens,
-    fetchImpl: withKimiIdentity(fetchImpl, TEST_IDENTITY),
+    fetchImpl,
+    // Pinned so the assertions read the declared identity, never this machine's.
+    identity: () => kimiIdentityHeaders(TEST_IDENTITY),
     sleep: async () => {},
     now: () => 1_000_000,
     kimiCodeHome,
@@ -107,6 +109,18 @@ describe("sypi-kimi-oauth", () => {
     expect(headers["X-Msh-Platform"]).toBe("kimi_code_cli");
     expect(headers["X-Msh-Device-Id"]).toBe("aabbccdd");
     expect(JSON.stringify(headers)).not.toContain("sypi");
+  });
+
+  it("describes the login as data rather than a flow of its own", () => {
+    const spec = kimiAuthSpec("/tmp/nowhere");
+    expect(spec.provider).toBe("kimi-coding");
+    expect(spec.clientId).toBe(KIMI_CLIENT_ID);
+    expect(spec.tokenUrl).toBe(KIMI_TOKEN_URL);
+    expect(spec.grant.kind).toBe("device-code");
+    if (spec.grant.kind === "device-code") {
+      expect(spec.grant.deviceAuthUrl).toBe(KIMI_DEVICE_AUTH_URL);
+    }
+    expect(spec.identity).toBeDefined();
   });
 
   it("formats the device model like the official CLI", () => {

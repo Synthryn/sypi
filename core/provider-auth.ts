@@ -1,0 +1,383 @@
+/**
+ * sypi-core/provider-auth — one declarative spec per provider describing how
+ * its subscription login runs and what first-party identity it presents,
+ * compiled into the host's OAuth provider contract. Declared identity headers
+ * are a wire contract: they are sent verbatim and this module adds none of its
+ * own. Every transport is injectable so provider suites run offline.
+ */
+import type { ExtensionAPI, ProviderConfig } from "@synthryn/sypi-coding-agent";
+import { randomBytes } from "node:crypto";
+import { authCodeLogin, refreshAuthCodeTokens, type AuthCodeCallbackWaiter } from "./oauth-code.ts";
+import {
+  deviceLogin,
+  refreshTokens,
+  type DeviceCodeInfo,
+  type OAuthTokens,
+} from "./oauth-device.ts";
+
+/** Credentials this subsystem carries; the host persists the same fields. */
+export interface ProviderCredentials {
+  access: string;
+  refresh?: string;
+  /** Epoch ms when `access` expires. */
+  expires?: number;
+}
+
+/** The login callbacks a declared flow may use, narrowed from the host's set. */
+export interface ProviderLoginCallbacks {
+  onAuth: (info: { url: string; instructions?: string }) => void;
+  onPrompt?: (prompt: { message: string }) => Promise<string> | void;
+  onProgress?: (message: string) => void;
+}
+
+/**
+ * The headers a provider's official client presents. A factory form lets a
+ * spec compute per-machine values at call time rather than at load.
+ */
+export type ProviderIdentity = Readonly<Record<string, string>> | (() => Record<string, string>);
+
+/** Snapshot a declared identity into a plain header map. */
+export function resolveIdentity(identity: ProviderIdentity): Record<string, string> {
+  return typeof identity === "function" ? identity() : { ...identity };
+}
+
+/**
+ * Wrap a fetch so every request carries the declared identity. A header the
+ * caller already set wins, so a flow can still override one deliberately.
+ */
+export function withIdentityHeaders(
+  fetchImpl: typeof fetch,
+  identity?: ProviderIdentity,
+): typeof fetch {
+  if (identity === undefined) return fetchImpl;
+  return async (input, init) => {
+    const headers = new Headers(init?.headers);
+    for (const [name, value] of Object.entries(resolveIdentity(identity))) {
+      if (!headers.has(name)) headers.set(name, value);
+    }
+    return fetchImpl(input, { ...init, headers });
+  };
+}
+
+/** Resolved transport handed to every bespoke hook a spec supplies. */
+export interface GrantContext {
+  readonly spec: ProviderAuthSpec;
+  readonly callbacks: ProviderLoginCallbacks;
+  /** Identity-carrying fetch; a hook must send every request through it. */
+  readonly fetchImpl: typeof fetch;
+  readonly sleep: (ms: number) => Promise<void>;
+  readonly now: () => number;
+  readonly random: (size: number) => Buffer;
+  /** The RFC-6749 refresh helper, so an adopted session can be renewed. */
+  readonly refreshTokens: typeof refreshTokens;
+}
+
+/** Resolved transport handed to a spec's refresh override. */
+export interface RefreshContext {
+  readonly spec: ProviderAuthSpec;
+  readonly credentials: ProviderCredentials;
+  readonly fetchImpl: typeof fetch;
+  readonly now: () => number;
+}
+
+/** RFC-8628 device authorization: the user approves a code on another screen. */
+export interface DeviceCodeGrant {
+  readonly kind: "device-code";
+  /** RFC-8628 device_authorization_endpoint. */
+  readonly deviceAuthUrl: string;
+  /** Manual-entry line for the headless path; defaults to a generic wording. */
+  readonly codePrompt?: (info: DeviceCodeInfo) => string;
+}
+
+/** RFC-6749 authorization code with PKCE, captured on a loopback redirect. */
+export interface AuthCodeGrant {
+  readonly kind: "auth-code";
+  /** authorization_endpoint (browser consent page). */
+  readonly authorizeUrl: string;
+  /** Must be registered on the provider's OAuth app. */
+  readonly redirectUri: string;
+  readonly extraAuthParams?: Readonly<Record<string, string>>;
+  /** Restated on refresh too, which is also a token request. */
+  readonly extraTokenParams?: Readonly<Record<string, string>>;
+  readonly instructions?: string;
+}
+
+/**
+ * A provider whose grant is none of the standards supplies the exchange only
+ * and still inherits identity, refresh, and credential handling.
+ */
+export interface CustomGrant {
+  readonly kind: "custom";
+  login(input: GrantContext): Promise<ProviderCredentials>;
+}
+
+export type ProviderGrant = DeviceCodeGrant | AuthCodeGrant | CustomGrant;
+
+/** Everything one provider's subscription login is, as data. */
+export interface ProviderAuthSpec {
+  /** Host provider id the credentials belong to. */
+  readonly provider: string;
+  /** Shown in the login picker. */
+  readonly name: string;
+  /** The provider's own first-party client id, never this project's. */
+  readonly clientId: string;
+  /** Only for providers that refuse public PKCE clients. */
+  readonly clientSecret?: string;
+  readonly scopes?: readonly string[];
+  /** token_endpoint, used by the grant and by refresh. */
+  readonly tokenUrl: string;
+  readonly grant: ProviderGrant;
+  readonly identity?: ProviderIdentity;
+  /**
+   * Adopt a session another first-party client already holds on this machine.
+   * Returning undefined falls through to the grant.
+   */
+  adopt?(input: GrantContext): Promise<ProviderCredentials | undefined>;
+  /** Refresh override for a provider whose token endpoint is not RFC 6749. */
+  refresh?(input: RefreshContext): Promise<ProviderCredentials>;
+  /** Wire api key derived from stored credentials; defaults to `access`. */
+  apiKey?(credentials: ProviderCredentials): string;
+}
+
+/** Injectable transport and flow implementations. */
+export interface ProviderAuthTransport {
+  fetchImpl?: typeof fetch;
+  sleep?: (ms: number) => Promise<void>;
+  now?: () => number;
+  random?: (size: number) => Buffer;
+  /** Overrides `spec.identity`, so a suite pins headers instead of reading the machine. */
+  identity?: ProviderIdentity;
+  deviceLogin?: typeof deviceLogin;
+  refreshTokens?: typeof refreshTokens;
+  authCodeLogin?: typeof authCodeLogin;
+  refreshAuthCodeTokens?: typeof refreshAuthCodeTokens;
+  /** Replaces the loopback redirect capture, so an auth-code suite binds no port. */
+  waitForAuthCode?: AuthCodeCallbackWaiter;
+}
+
+/** The provider OAuth contract the host consumes. */
+export interface ProviderOAuth {
+  readonly name: string;
+  login(callbacks: ProviderLoginCallbacks): Promise<ProviderCredentials>;
+  refreshToken(credentials: ProviderCredentials): Promise<ProviderCredentials>;
+  getApiKey(credentials: ProviderCredentials): string;
+}
+
+function defaultSleep(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+}
+
+/** Narrow flow tokens to stored credentials; a bespoke hook needs the same map. */
+export function toProviderCredentials(tokens: OAuthTokens): ProviderCredentials {
+  const credentials: ProviderCredentials = { access: tokens.access };
+  if (tokens.refresh !== undefined) credentials.refresh = tokens.refresh;
+  if (tokens.expires !== undefined) credentials.expires = tokens.expires;
+  return credentials;
+}
+
+function scopeList(spec: ProviderAuthSpec): string[] | undefined {
+  return spec.scopes !== undefined && spec.scopes.length > 0 ? [...spec.scopes] : undefined;
+}
+
+function defaultCodePrompt(info: DeviceCodeInfo): string {
+  return `open ${info.verificationUri} and enter code ${info.userCode}`;
+}
+
+async function runDeviceCode(
+  grant: DeviceCodeGrant,
+  ctx: GrantContext,
+  run: typeof deviceLogin,
+): Promise<ProviderCredentials> {
+  const scopes = scopeList(ctx.spec);
+  const prompt = grant.codePrompt ?? defaultCodePrompt;
+  const tokens = await run({
+    deviceAuthUrl: grant.deviceAuthUrl,
+    tokenUrl: ctx.spec.tokenUrl,
+    clientId: ctx.spec.clientId,
+    ...(scopes !== undefined ? { scopes } : {}),
+    fetchImpl: ctx.fetchImpl,
+    sleep: ctx.sleep,
+    now: ctx.now,
+    onCode: (info) => {
+      ctx.callbacks.onAuth({ url: info.verificationUriComplete ?? info.verificationUri });
+      void ctx.callbacks.onPrompt?.({ message: prompt(info) });
+    },
+  });
+  return toProviderCredentials(tokens);
+}
+
+async function runAuthCode(
+  grant: AuthCodeGrant,
+  ctx: GrantContext,
+  run: typeof authCodeLogin,
+  waitForCallback?: AuthCodeCallbackWaiter,
+): Promise<ProviderCredentials> {
+  const scopes = scopeList(ctx.spec);
+  const tokens = await run({
+    ...(waitForCallback !== undefined ? { waitForCallback } : {}),
+    authUrl: grant.authorizeUrl,
+    tokenUrl: ctx.spec.tokenUrl,
+    clientId: ctx.spec.clientId,
+    ...(ctx.spec.clientSecret !== undefined ? { clientSecret: ctx.spec.clientSecret } : {}),
+    ...(scopes !== undefined ? { scopes } : {}),
+    redirectUri: grant.redirectUri,
+    ...(grant.extraAuthParams !== undefined
+      ? { extraAuthParams: { ...grant.extraAuthParams } }
+      : {}),
+    ...(grant.extraTokenParams !== undefined
+      ? { extraTokenParams: { ...grant.extraTokenParams } }
+      : {}),
+    fetchImpl: ctx.fetchImpl,
+    now: ctx.now,
+    random: ctx.random,
+    onAuthUrl: (url) => {
+      ctx.callbacks.onAuth({
+        url,
+        ...(grant.instructions !== undefined ? { instructions: grant.instructions } : {}),
+      });
+    },
+  });
+  return toProviderCredentials(tokens);
+}
+
+/** Compile a spec into the login/refresh/getApiKey trio the host calls. */
+export function buildProviderOAuth(
+  spec: ProviderAuthSpec,
+  transport: ProviderAuthTransport = {},
+): ProviderOAuth {
+  const identity = transport.identity ?? spec.identity;
+  const fetchImpl = withIdentityHeaders(transport.fetchImpl ?? fetch, identity);
+  const sleep = transport.sleep ?? defaultSleep;
+  const now = transport.now ?? Date.now;
+  const random = transport.random ?? randomBytes;
+  const runRefresh = transport.refreshTokens ?? refreshTokens;
+
+  function context(callbacks: ProviderLoginCallbacks): GrantContext {
+    return { spec, callbacks, fetchImpl, sleep, now, random, refreshTokens: runRefresh };
+  }
+
+  return {
+    name: spec.name,
+    async login(callbacks) {
+      const ctx = context(callbacks);
+      const adopted = await spec.adopt?.(ctx);
+      if (adopted !== undefined) return adopted;
+      const { grant } = spec;
+      if (grant.kind === "device-code") {
+        return runDeviceCode(grant, ctx, transport.deviceLogin ?? deviceLogin);
+      }
+      if (grant.kind === "auth-code") {
+        return runAuthCode(
+          grant,
+          ctx,
+          transport.authCodeLogin ?? authCodeLogin,
+          transport.waitForAuthCode,
+        );
+      }
+      return grant.login(ctx);
+    },
+    async refreshToken(credentials) {
+      if (spec.refresh !== undefined) {
+        return spec.refresh({ spec, credentials, fetchImpl, now });
+      }
+      if (credentials.refresh === undefined) return credentials;
+      const { grant } = spec;
+      if (grant.kind === "auth-code") {
+        const run = transport.refreshAuthCodeTokens ?? refreshAuthCodeTokens;
+        return toProviderCredentials(
+          await run({
+            tokenUrl: spec.tokenUrl,
+            clientId: spec.clientId,
+            ...(spec.clientSecret !== undefined ? { clientSecret: spec.clientSecret } : {}),
+            refreshToken: credentials.refresh,
+            ...(grant.extraTokenParams !== undefined
+              ? { extraTokenParams: { ...grant.extraTokenParams } }
+              : {}),
+            fetchImpl,
+            now,
+          }),
+        );
+      }
+      return toProviderCredentials(
+        await runRefresh({
+          tokenUrl: spec.tokenUrl,
+          clientId: spec.clientId,
+          refreshToken: credentials.refresh,
+          fetchImpl,
+          now,
+        }),
+      );
+    },
+    getApiKey(credentials) {
+      return spec.apiKey?.(credentials) ?? credentials.access;
+    },
+  };
+}
+
+interface AuthRegistry {
+  readonly specs: Map<string, ProviderAuthSpec>;
+}
+
+const REGISTRY_KEY = Symbol.for("sypi.core.provider-auth.v1");
+
+function registry(): AuthRegistry {
+  const holder = globalThis as unknown as Record<symbol, AuthRegistry | undefined>;
+  const existing = holder[REGISTRY_KEY];
+  if (existing !== undefined) return existing;
+  const created: AuthRegistry = { specs: new Map() };
+  holder[REGISTRY_KEY] = created;
+  return created;
+}
+
+/** Record a spec in the central inventory, replacing any earlier registration. */
+export function registerProviderAuth(spec: ProviderAuthSpec): void {
+  registry().specs.set(spec.provider, spec);
+}
+
+/** Every registered spec, ordered by provider id. */
+export function providerAuthSpecs(): readonly ProviderAuthSpec[] {
+  return [...registry().specs.values()].toSorted((a, b) => a.provider.localeCompare(b.provider));
+}
+
+export function providerAuthSpec(provider: string): ProviderAuthSpec | undefined {
+  return registry().specs.get(provider);
+}
+
+/** Drop every registered spec (test isolation only). */
+export function resetProviderAuthRegistry(): void {
+  registry().specs.clear();
+}
+
+export interface ProviderInstall {
+  /** Provider fields merged with the generated `oauth` block and identity headers. */
+  readonly config?: Omit<ProviderConfig, "oauth">;
+  readonly transport?: ProviderAuthTransport;
+}
+
+/**
+ * Register a declared provider with the host and record it in the inventory.
+ * The one cast in this subsystem lives here: `refresh` and `expires` are
+ * optional on a credential the host types as required, and the shapes are
+ * otherwise identical, so every provider inherits the seam instead of
+ * repeating it.
+ */
+export function installProviderAuth(
+  pi: Pick<ExtensionAPI, "registerProvider">,
+  spec: ProviderAuthSpec,
+  install: ProviderInstall = {},
+): void {
+  registerProviderAuth(spec);
+  const identity = install.transport?.identity ?? spec.identity;
+  const headers = {
+    ...(identity !== undefined ? resolveIdentity(identity) : {}),
+    ...install.config?.headers,
+  };
+  const config = {
+    ...install.config,
+    ...(Object.keys(headers).length > 0 ? { headers } : {}),
+    oauth: buildProviderOAuth(spec, install.transport),
+  } as unknown as Parameters<ExtensionAPI["registerProvider"]>[1];
+  pi.registerProvider(spec.provider, config);
+}
