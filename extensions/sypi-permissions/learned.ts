@@ -17,7 +17,8 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Type } from "typebox";
 import { Check } from "typebox/value";
-import { stateDir, type PermissionQuery, type PermissionRule } from "../../core/index.ts";
+import { stateDir } from "../../core/paths.ts";
+import type { PermissionQuery, PermissionRule } from "../../core/perm-client.ts";
 
 /** Identical denials needed before a learned deny is compiled. */
 export const DENIAL_LEARN_THRESHOLD = 2;

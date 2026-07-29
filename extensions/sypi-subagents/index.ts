@@ -22,21 +22,14 @@ import type {
   SelectListTheme,
 } from "@synthryn/sypi-tui";
 import { SelectList } from "@synthryn/sypi-tui";
-import {
-  activeProfile,
-  boardWithSeparator,
-  boundTheme,
-  clampLines,
-  DEFAULT_PROFILE,
-  genericToolCard,
-  type LineBuilder,
-  listProfiles,
-  mountBoard,
-  projectDir,
-  rule,
-  strArg,
-  toolCardRenderers,
-} from "../../core/index.ts";
+import { activeProfile, DEFAULT_PROFILE, listProfiles } from "../../core/profile.ts";
+import { boardWithSeparator, mountBoard } from "../../core/tui/board.ts";
+import { boundTheme } from "../../core/tui/span.ts";
+import { clampLines } from "../../core/width.ts";
+import { genericToolCard, strArg, toolCardRenderers } from "../../core/toolcard.ts";
+import type { LineBuilder } from "../../core/tui/layout.ts";
+import { projectDir } from "../../core/paths.ts";
+import { rule } from "../../core/tui/frame.ts";
 import { runForm } from "../../core/tui/form.ts";
 import {
   type AgentDef,

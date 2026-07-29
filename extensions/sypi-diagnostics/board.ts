@@ -8,7 +8,7 @@
  */
 import type { Component, SelectItem, SelectListTheme } from "@synthryn/sypi-tui";
 import { SelectList } from "@synthryn/sypi-tui";
-import { clampLines } from "../../core/index.ts";
+import { clampLines } from "../../core/width.ts";
 import type { Consent } from "./config.ts";
 import { BUCKET_CAPACITY } from "./limiter.ts";
 

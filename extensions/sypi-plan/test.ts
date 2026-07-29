@@ -8,7 +8,7 @@ import { join } from "node:path";
 import type { ExtensionContext } from "@synthryn/sypi-coding-agent";
 import type { SelectListTheme } from "@synthryn/sypi-tui";
 import { beforeEach, describe, expect, it } from "vitest";
-import { resetProfileWatch } from "../../core/index.ts";
+import { resetProfileWatch } from "../../core/profile.ts";
 import { resolveTaskTarget } from "../../core/taskstore.ts";
 import { createHarness, type Harness } from "../../test/harness.ts";
 import extension, { buildReviewBoard } from "./index.ts";

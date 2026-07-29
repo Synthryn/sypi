@@ -4,7 +4,7 @@ import type { ExtensionContext } from "@synthryn/sypi-coding-agent";
 import { formatSkillsForPrompt, type Skill } from "@synthryn/sypi-coding-agent";
 import type { SelectItem, SelectListTheme } from "@synthryn/sypi-tui";
 import { beforeEach, describe, expect, it } from "vitest";
-import { readProfile, writeProfile, writeState } from "../../core/index.ts";
+import { readProfile, writeProfile, writeState } from "../../core/profile.ts";
 import { createHarness, Harness } from "../../test/harness.ts";
 import extension, {
   buildSkillsMenu,

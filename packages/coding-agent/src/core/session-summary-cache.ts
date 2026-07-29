@@ -78,11 +78,16 @@ function load(path: string): Map<string, CacheRecord> {
 	return loaded;
 }
 
+/** A `seen` this stale is persisted on the next flush; fresher refreshes stay in memory. */
+const SEEN_WRITE_SLACK_MS = 24 * 60 * 60 * 1000;
+
 /** The stored summary for these exact bytes, or undefined when the file changed. */
 export function lookupSessionSummary(filePath: string, mtimeMs: number, size: number): SessionSummary | undefined {
 	const record = load(sessionSummaryCachePath()).get(filePath);
 	if (!record || record.mtimeMs !== mtimeMs || record.size !== size) return undefined;
-	record.seen = Date.now();
+	const now = Date.now();
+	if (now - record.seen > SEEN_WRITE_SLACK_MS) dirty = true;
+	record.seen = now;
 	return record;
 }
 

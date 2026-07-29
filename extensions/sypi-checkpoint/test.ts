@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { SelectListTheme } from "@synthryn/sypi-tui";
-import { projectDir } from "../../core/index.ts";
+import { projectDir } from "../../core/paths.ts";
 import { createHarness, type Harness } from "../../test/harness.ts";
 import extension from "./index.ts";
 import type { BranchBoardResult } from "./board.ts";

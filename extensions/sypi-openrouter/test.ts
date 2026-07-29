@@ -9,7 +9,7 @@ import {
   readProfile,
   resetExtConfigWarnings,
   resetProfileWatch,
-} from "../../core/index.ts";
+} from "../../core/profile.ts";
 import { createHarness } from "../../test/harness.ts";
 import extension, {
   applyRouting,

@@ -8,14 +8,14 @@
 import type { ThemeColor } from "@synthryn/sypi-coding-agent";
 import {
   DEFAULT_LEDGER_CONFIG,
-  getUsage,
   ledgerProviders,
   ledgerSnapshot,
   readLedger,
   readLedgerConfig,
   type LedgerConfig,
   type LedgerSnapshot,
-} from "../../core/index.ts";
+} from "../../core/usage-ledger.ts";
+import { getUsage } from "../../core/usage.ts";
 
 /**
  * Per-segment warn/critical thresholds (percent). A value ≥ `critical` colors a

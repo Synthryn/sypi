@@ -11,7 +11,8 @@
  * The bounded payload (see api.ts) sits behind ctrl+o; the header's first
  * line is the summary, so the raw result never lands in chat.
  */
-import { genericToolCard, type Fg, type ResultView, type ToolCardSpec } from "../../core/index.ts";
+import { genericToolCard, type ResultView, type ToolCardSpec } from "../../core/toolcard.ts";
+import type { Fg } from "../../core/card.ts";
 
 // Bullseye glyph (nf-fa-dot-circle-o) built via String.fromCodePoint so this
 // file carries no glyph literal; the glyph gate scans characters, and the

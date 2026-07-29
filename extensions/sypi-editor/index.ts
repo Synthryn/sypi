@@ -14,7 +14,7 @@ import type {
   Theme,
 } from "@synthryn/sypi-coding-agent";
 import type { EditorTheme, TUI } from "@synthryn/sypi-tui";
-import { isStaleContextError } from "../../core/index.ts";
+import { isStaleContextError } from "../../core/stale.ts";
 import { type BoxedEditorFactory, makeBoxedEditorClass, PROMPT, resolvePalette } from "./editor.ts";
 
 export const DIAGNOSTIC =

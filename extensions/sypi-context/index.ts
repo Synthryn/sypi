@@ -24,16 +24,14 @@ import { SelectList } from "@synthryn/sypi-tui";
 import { execFileSync } from "node:child_process";
 import {
   assistantUsageMessage,
-  boundTheme,
-  clampLines,
-  genericToolCard,
-  mountBoard,
   sessionCost,
   sessionTotals,
   type SessionTotals,
-  strArg,
-  toolCardRenderers,
-} from "../../core/index.ts";
+} from "../../core/session-usage.ts";
+import { boundTheme } from "../../core/tui/span.ts";
+import { clampLines } from "../../core/width.ts";
+import { genericToolCard, strArg, toolCardRenderers } from "../../core/toolcard.ts";
+import { mountBoard } from "../../core/tui/board.ts";
 import {
   carvePrompt,
   type PromptItem,

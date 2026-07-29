@@ -5,7 +5,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { profilePath } from "../../core/index.ts";
+import { profilePath } from "../../core/profile.ts";
 import { isSandboxWrapped, wrapWithSandbox } from "../../core/sandbox/index.ts";
 import { createHarness } from "../../test/harness.ts";
 import { registerSandbox } from "./index.ts";

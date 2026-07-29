@@ -13,7 +13,7 @@ import { readFileSync, statSync } from "node:fs";
 import { basename } from "node:path";
 import { Type } from "typebox";
 import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
-import { genericToolCard, strArg, toolCardRenderers } from "../../core/index.ts";
+import { genericToolCard, strArg, toolCardRenderers } from "../../core/toolcard.ts";
 import { ingest } from "./ingest.ts";
 import type { Format } from "./ingest.ts";
 import { runQuery } from "./engine.ts";

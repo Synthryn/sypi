@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { createHarness } from "../../test/harness.ts";
-import { resetExtConfigWarnings, setActiveProfile, writeProfile } from "../../core/index.ts";
+import { resetExtConfigWarnings, setActiveProfile, writeProfile } from "../../core/profile.ts";
 import { encodeMessage, type JsonRpcMessage, MessageBuffer } from "./rpc.ts";
 import {
   applyTextEdits,

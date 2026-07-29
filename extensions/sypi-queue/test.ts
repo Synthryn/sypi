@@ -1,12 +1,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  profilePath,
-  readProfile,
-  writeJsonState,
-  writeProfile,
-  writeState,
-} from "../../core/index.ts";
+import { profilePath, readProfile, writeProfile, writeState } from "../../core/profile.ts";
+import { writeJsonState } from "../../core/state.ts";
 import { createHarness, type Harness } from "../../test/harness.ts";
 import extension, { cancelAt, listText, pillText, routeInput } from "./index.ts";
 import { DEFAULT_WATCHDOG_MS, queueStatePath } from "./store.ts";

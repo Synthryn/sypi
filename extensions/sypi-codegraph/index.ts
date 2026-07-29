@@ -6,15 +6,9 @@ import { type Dirent, readdirSync, readFileSync, statSync, writeFileSync } from 
 import { join, relative, sep } from "node:path";
 import { Type } from "typebox";
 import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
-import {
-  activeProfile,
-  genericToolCard,
-  projectSlug,
-  readProfile,
-  stateDir,
-  strArg,
-  toolCardRenderers,
-} from "../../core/index.ts";
+import { activeProfile, readProfile } from "../../core/profile.ts";
+import { genericToolCard, strArg, toolCardRenderers } from "../../core/toolcard.ts";
+import { projectSlug, stateDir } from "../../core/paths.ts";
 import {
   buildIndex,
   buildRepoMap,

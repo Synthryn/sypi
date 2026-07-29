@@ -6,7 +6,7 @@
  */
 import { writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
-import { stateDir } from "../../core/index.ts";
+import { stateDir } from "../../core/paths.ts";
 
 /** Messages per segment file — a chunk small enough to re-read cheaply on demand. */
 export const DEFAULT_SEGMENT_SIZE = 20;

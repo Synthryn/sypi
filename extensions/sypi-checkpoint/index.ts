@@ -11,7 +11,8 @@
 import { Type } from "typebox";
 import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent";
 import { getSelectListTheme } from "@synthryn/sypi-coding-agent";
-import { genericToolCard, mountBoard, strArg, toolCardRenderers } from "../../core/index.ts";
+import { genericToolCard, strArg, toolCardRenderers } from "../../core/toolcard.ts";
+import { mountBoard } from "../../core/tui/board.ts";
 import {
   canSnapshot,
   CheckpointStore,

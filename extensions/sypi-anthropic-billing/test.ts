@@ -38,11 +38,9 @@ import {
   type IdentityObservation,
   onIdentityObservation,
   REDACTED_HEADER_VALUE,
-  resetExtConfigWarnings,
   resetIdentityWitness,
-  setActiveProfile,
-  writeProfile,
-} from "../../core/index.ts";
+} from "../../core/identity-witness.ts";
+import { resetExtConfigWarnings, setActiveProfile, writeProfile } from "../../core/profile.ts";
 import {
   AUTHORIZE_URL,
   CLAUDE_CODE_VERSION_FALLBACK,

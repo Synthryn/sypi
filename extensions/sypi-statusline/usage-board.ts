@@ -8,14 +8,11 @@
 import type { ThemeColor } from "@synthryn/sypi-coding-agent";
 import type { Component } from "@synthryn/sypi-tui";
 import { Key, matchesKey } from "@synthryn/sypi-tui";
-import {
-  clampLines,
-  fillMeter,
-  padTo,
-  rowBudget,
-  truncateToWidth,
-  type MouseRegionTarget,
-} from "../../core/index.ts";
+import { clampLines, truncateToWidth } from "../../core/width.ts";
+import { fillMeter } from "../../core/tui/meter.ts";
+import { padTo } from "../../core/tui/layout.ts";
+import { rowBudget } from "../../core/tui/board.ts";
+import type { MouseRegionTarget } from "../../core/tui/mouse.ts";
 import {
   remainingMs,
   thresholdColor,

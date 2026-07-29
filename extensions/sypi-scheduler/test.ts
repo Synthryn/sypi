@@ -5,7 +5,7 @@
  */
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { resetStateCache } from "../../core/index.ts";
+import { resetStateCache } from "../../core/state.ts";
 import { createHarness, type Harness } from "../../test/harness.ts";
 import {
   matchesCron,

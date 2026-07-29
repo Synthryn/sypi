@@ -15,7 +15,7 @@
  * registered.
  */
 import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent";
-import { isStaleContextError } from "../../core/index.ts";
+import { isStaleContextError } from "../../core/stale.ts";
 import { type OscConfig, readOscConfig } from "./config.ts";
 import { linkifyCitations } from "./linkify.ts";
 import {

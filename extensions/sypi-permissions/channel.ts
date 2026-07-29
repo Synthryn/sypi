@@ -21,7 +21,7 @@ import { existsSync, readFileSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { Type } from "typebox";
 import { Check } from "typebox/value";
-import type { PermissionQuery } from "../../core/index.ts";
+import type { PermissionQuery } from "../../core/perm-client.ts";
 
 /** Owner's decision on an escalated ask. */
 export type PermDecision = "allow" | "deny";

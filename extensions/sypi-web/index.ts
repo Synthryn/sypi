@@ -9,13 +9,8 @@
  */
 import { Type } from "typebox";
 import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
-import {
-  activeProfile,
-  genericToolCard,
-  readProfile,
-  strArg,
-  toolCardRenderers,
-} from "../../core/index.ts";
+import { activeProfile, readProfile } from "../../core/profile.ts";
+import { genericToolCard, strArg, toolCardRenderers } from "../../core/toolcard.ts";
 import { runSearchChain, type ChainEntry } from "./chain.ts";
 import { DEFAULT_MAX_CHARS, fetchPage, type PageResult } from "./content.ts";
 import { Crawl4aiManager, crawl4aiFetchPage, crawl4aiSearch } from "./crawl4ai.ts";

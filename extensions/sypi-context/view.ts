@@ -7,7 +7,9 @@
 import type { ThemeColor } from "@synthryn/sypi-coding-agent";
 import type { Component } from "@synthryn/sypi-tui";
 import { Key, matchesKey, wrapTextWithAnsi } from "@synthryn/sypi-tui";
-import { clampLines, hstack, rowBudget } from "../../core/index.ts";
+import { clampLines } from "../../core/width.ts";
+import { hstack } from "../../core/tui/layout.ts";
+import { rowBudget } from "../../core/tui/board.ts";
 import {
   buildUsageMap,
   collectPreviewEntries,

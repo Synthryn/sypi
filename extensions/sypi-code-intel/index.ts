@@ -14,12 +14,10 @@ import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
 import {
   activeProfile,
   type ConfigCoercers,
-  genericToolCard,
   readExtConfig,
   readProfile,
-  strArg,
-  toolCardRenderers,
-} from "../../core/index.ts";
+} from "../../core/profile.ts";
+import { genericToolCard, strArg, toolCardRenderers } from "../../core/toolcard.ts";
 import {
   applyWorkspaceEdit,
   editsByUri,

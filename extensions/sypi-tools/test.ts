@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { activityPhrase, declaredActivities, visibleWidth } from "../../core/index.ts";
+import { activityPhrase, declaredActivities } from "../../core/tui/activity.ts";
+import { visibleWidth } from "../../core/width.ts";
 import { createHarness } from "../../test/harness.ts";
 import extension, {
   describeTarget,

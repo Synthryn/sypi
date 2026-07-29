@@ -19,16 +19,10 @@ import {
   readCompactionRules,
 } from "@synthryn/sypi-coding-agent";
 import { Type } from "typebox";
-import {
-  activeProfile,
-  agentDir,
-  contextFillPercent,
-  genericToolCard,
-  isEnabled,
-  readProfile,
-  stateDir,
-  toolCardRenderers,
-} from "../../core/index.ts";
+import { activeProfile, isEnabled, readProfile } from "../../core/profile.ts";
+import { agentDir, stateDir } from "../../core/paths.ts";
+import { contextFillPercent } from "../../core/context-fill.ts";
+import { genericToolCard, toolCardRenderers } from "../../core/toolcard.ts";
 import { middleOut } from "../../core/bounder.ts";
 import { DEFAULT_PRUNE_OPTIONS, pruneToolOutput } from "./prune.ts";
 import {

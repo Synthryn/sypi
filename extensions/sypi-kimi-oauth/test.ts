@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { resetExtConfigWarnings } from "../../core/index.ts";
+import { resetExtConfigWarnings } from "../../core/profile.ts";
 import { deviceLogin, refreshTokens } from "../../core/oauth-device.ts";
 import { createHarness } from "../../test/harness.ts";
 import extension, {

@@ -26,42 +26,12 @@ const IMPORT_FROM = /(?:^|\s)from\s*["']([^"']+)["']/u;
 const IMPORT_SIDE_EFFECT = /^\s*import\s*["']([^"']+)["']/u;
 const IMPORT_DYNAMIC = /\bimport\s*\(\s*["']([^"']+)["']/u;
 
-// Climbing specifiers legitimately allowed from an extension file: heavy leaf
-// modules the barrel re-exports `export type *` only, so a value consumer
-// deep-imports the module directly rather than paying its transpile cost everywhere.
-const ALLOWED_CLIMB = new Set([
-  "../../core/index.ts",
-  "../../core/bounder.ts",
-  "../../core/catalog.ts",
-  "../../core/cc-seed.ts",
-  "../../core/checkpoint.ts",
-  "../../core/credentials.ts",
-  "../../core/gate.ts",
-  "../../core/git.ts",
-  "../../core/llm-child.ts",
-  "../../core/markdown.ts",
-  "../../core/natives.ts",
-  "../../core/oauth-code.ts",
-  "../../core/oauth-device.ts",
-  "../../core/plan.ts",
-  "../../core/provider-auth.ts",
-  "../../core/review.ts",
-  "../../core/sandbox/index.ts",
-  "../../core/secrets.ts",
-  "../../core/sqlite.ts",
-  "../../core/subagents/index.ts",
-  "../../core/taskstore.ts",
-  "../../core/tokens.ts",
-  "../../core/tui/collapsible.ts",
-  "../../core/tui/diff.ts",
-  "../../core/tui/form.ts",
-  "../../core/tui/progress.ts",
-  "../../core/tui/scroll.ts",
-  "../../core/tui/segment.ts",
-  "../../core/tui/table.ts",
-  "../../core/tui/tabs.ts",
-  "../../test/harness.ts",
-]);
+// Climbing specifiers legitimately allowed from an extension file: any module
+// inside the shared core (extensions deep-import the owning module directly —
+// there is no core barrel, so no shared re-export surface pays a per-extension
+// transpile cost), plus the test harness.
+const CORE_CLIMB_PREFIX = "../../core/";
+const ALLOWED_CLIMB = new Set(["../../test/harness.ts"]);
 
 type Allowlist = {
   boxDrawing: Record<string, string>;
@@ -81,7 +51,7 @@ function loadAllowlist(): Allowlist {
 }
 
 function ruleGroup(v: Violation): string {
-  return v.message.startsWith("deep core") || v.message.startsWith("cross-extension")
+  return v.message.startsWith("cross-extension")
     ? "L10 imports"
     : v.message.startsWith("crash-class")
       ? "theme-binding"
@@ -123,12 +93,15 @@ function checkL1(file: string, lines: string[], out: Violation[]): void {
   const relPath = rel(file);
   lines.forEach((line, i) => {
     const spec = extractSpecifier(line);
-    if (spec === undefined || !spec.startsWith("..") || ALLOWED_CLIMB.has(spec)) {
+    if (
+      spec === undefined ||
+      !spec.startsWith("..") ||
+      spec.startsWith(CORE_CLIMB_PREFIX) ||
+      ALLOWED_CLIMB.has(spec)
+    ) {
       return;
     }
-    const kind = spec.startsWith("../../core/")
-      ? `deep core import (skips the barrel) — import from "../../core/index.ts" instead`
-      : `cross-extension import — an extension may import only "../../core/index.ts" (L10)`;
+    const kind = `cross-extension import — an extension may import only shared core modules (L10)`;
     out.push({ file: relPath, line: i + 1, message: `${kind}: "${spec}"` });
   });
 }

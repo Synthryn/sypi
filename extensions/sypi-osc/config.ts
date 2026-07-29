@@ -7,7 +7,7 @@
  */
 import { Type } from "typebox";
 import { Check } from "typebox/value";
-import { activeProfile, readProfile } from "../../core/index.ts";
+import { activeProfile, readProfile } from "../../core/profile.ts";
 
 /** Resolved OSC toggles (every field defaulted). */
 export interface OscConfig {

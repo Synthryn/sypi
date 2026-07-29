@@ -11,7 +11,9 @@ import { existsSync, realpathSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { Type } from "typebox";
 import { Check } from "typebox/value";
-import { activeProfile, clampPosture, globToRegExp, readProfile } from "../../core/index.ts";
+import { activeProfile, readProfile } from "../../core/profile.ts";
+import { clampPosture } from "../../core/authority.ts";
+import { globToRegExp } from "../../core/perm-client.ts";
 
 /**
  * Autonomy dial: higher posture fast-paths more of the safe majority. The

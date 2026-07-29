@@ -19,14 +19,9 @@ import type {
 import { getSelectListTheme } from "@synthryn/sypi-coding-agent";
 import type { SelectItem } from "@synthryn/sypi-tui";
 import { SelectList } from "@synthryn/sypi-tui";
-import {
-  activeProfile,
-  BOARD_LAYOUT,
-  BOARD_MAX_VISIBLE,
-  mountBoard,
-  readProfile,
-  sweepTranspileCache,
-} from "../../core/index.ts";
+import { activeProfile, readProfile } from "../../core/profile.ts";
+import { BOARD_LAYOUT, BOARD_MAX_VISIBLE, mountBoard } from "../../core/tui/board.ts";
+import { sweepTranspileCache } from "../../core/paths.ts";
 import {
   declarationRefusal,
   editInstallList,

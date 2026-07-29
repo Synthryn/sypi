@@ -29,7 +29,10 @@ import type {
 import { getSelectListTheme } from "@synthryn/sypi-coding-agent";
 import type { Component, SelectItem, SelectListTheme } from "@synthryn/sypi-tui";
 import { SelectList } from "@synthryn/sypi-tui";
-import { clampLines, hostCommand, isStaleContextError, mountBoard } from "../../core/index.ts";
+import { clampLines } from "../../core/width.ts";
+import { hostCommand } from "../../core/paths.ts";
+import { isStaleContextError } from "../../core/stale.ts";
+import { mountBoard } from "../../core/tui/board.ts";
 
 /** A one-line summary of a past session — enough to browse and resume it. */
 export interface SessionSummary {

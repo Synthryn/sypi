@@ -28,7 +28,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Type, type Static } from "typebox";
 import { Check } from "typebox/value";
-import { commandGlobMatches, stateDir } from "../../core/index.ts";
+import { commandGlobMatches } from "../../core/perm-client.ts";
+import { stateDir } from "../../core/paths.ts";
 
 /** How a simple command chains onto the previous one ("sub" = substitution). */
 export type Connector = "start" | "&&" | "||" | ";" | "|" | "&" | "sub";

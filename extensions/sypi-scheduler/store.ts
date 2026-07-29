@@ -9,7 +9,8 @@
  */
 import { join } from "node:path";
 import { type Static, Type } from "typebox";
-import { readJsonState, stateDir, updateJsonState } from "../../core/index.ts";
+import { readJsonState, updateJsonState } from "../../core/state.ts";
+import { stateDir } from "../../core/paths.ts";
 
 export const ScheduleSchema = Type.Object({
   id: Type.String(),

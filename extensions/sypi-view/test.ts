@@ -25,7 +25,7 @@ import extension, {
   PREVIEW_LINES,
   type ViewDetails,
 } from "./index.ts";
-import { linesComponent } from "../../core/index.ts";
+import { linesComponent } from "../../core/card.ts";
 
 /** Identity SelectListTheme so the picker builds without an initialized theme. */
 const FAKE_LIST_THEME: SelectListTheme = {

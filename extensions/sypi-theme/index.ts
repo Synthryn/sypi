@@ -11,19 +11,12 @@ import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent
 import { getSelectListTheme } from "@synthryn/sypi-coding-agent";
 import type { Component, SelectItem } from "@synthryn/sypi-tui";
 import { SelectList } from "@synthryn/sypi-tui";
-import {
-  activeProfile,
-  agentDir,
-  BOARD_LAYOUT,
-  BOARD_MAX_VISIBLE,
-  boundTheme,
-  CURSOR_BINDING,
-  COMMIT_BINDING,
-  DISMISS_BINDING,
-  legendLine,
-  mountBoard,
-  readProfile,
-} from "../../core/index.ts";
+import { activeProfile, readProfile } from "../../core/profile.ts";
+import { agentDir } from "../../core/paths.ts";
+import { BOARD_LAYOUT, BOARD_MAX_VISIBLE, mountBoard } from "../../core/tui/board.ts";
+import { boundTheme } from "../../core/tui/span.ts";
+import { CURSOR_BINDING, COMMIT_BINDING, DISMISS_BINDING } from "../../core/tui/event.ts";
+import { legendLine } from "../../core/tui/legend.ts";
 import {
   DEFAULT_THEME,
   detectDepth,

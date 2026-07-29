@@ -17,7 +17,7 @@
  * rather than by declaration fails that test. That is the whole point: the
  * classification is only real if its absence is detectable.
  *
- * Deliberately absent from `core/index.ts`: nothing should read this roster at
+ * Deliberately imported by no runtime code: nothing should read this roster at
  * runtime. A gate that consulted it to decide how to behave would have inverted
  * the dependency the first paragraph describes.
  */

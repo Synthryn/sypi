@@ -16,15 +16,9 @@ import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent
 import { getSelectListTheme } from "@synthryn/sypi-coding-agent";
 import type { Component, SelectItem, SelectListTheme } from "@synthryn/sypi-tui";
 import { SelectList } from "@synthryn/sypi-tui";
-import {
-  BOARD_LAYOUT,
-  BOARD_MAX_VISIBLE,
-  genericToolCard,
-  mountBoard,
-  strArg,
-  toolCardRenderers,
-  truncateToWidth,
-} from "../../core/index.ts";
+import { BOARD_LAYOUT, BOARD_MAX_VISIBLE, mountBoard } from "../../core/tui/board.ts";
+import { genericToolCard, strArg, toolCardRenderers } from "../../core/toolcard.ts";
+import { truncateToWidth } from "../../core/width.ts";
 import { type FormStep, runForm } from "../../core/tui/form.ts";
 import {
   approvePlan,

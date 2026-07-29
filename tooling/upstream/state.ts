@@ -9,13 +9,8 @@
  */
 import { join } from "node:path";
 import { Type, type Static } from "typebox";
-import {
-  readJsonState,
-  stateDir,
-  sypiHome,
-  updateJsonState,
-  writeJsonState,
-} from "../../core/index.ts";
+import { readJsonState, updateJsonState, writeJsonState } from "../../core/state.ts";
+import { stateDir, sypiHome } from "../../core/paths.ts";
 
 const UPSTREAM_STATE_SCHEMA = Type.Object({
   lastReviewedVersion: Type.String(),

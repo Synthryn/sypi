@@ -13,15 +13,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createHarness } from "../../test/harness.ts";
-import {
-  type CardInput,
-  type CredentialStore,
-  type Fg,
-  readProfile,
-  renderCallLine,
-  renderToolCard,
-  resetExtConfigWarnings,
-} from "../../core/index.ts";
+import { type CardInput, renderCallLine, renderToolCard } from "../../core/toolcard.ts";
+import type { CredentialStore } from "../../core/credentials.ts";
+import type { Fg } from "../../core/card.ts";
+import { readProfile, resetExtConfigWarnings } from "../../core/profile.ts";
 import type { Config, Connection } from "./config.ts";
 import { policyFor, readConfig, readMysqlSettings, resetMysqlProfileWarnings } from "./config.ts";
 import type { QueryResult, Runner } from "./db.ts";

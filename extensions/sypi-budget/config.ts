@@ -7,7 +7,7 @@
  */
 import { Type } from "typebox";
 import { Check } from "typebox/value";
-import { activeProfile, readProfile } from "../../core/index.ts";
+import { activeProfile, readProfile } from "../../core/profile.ts";
 import { TOKENIZER_FAMILIES, type TokenizerFamily } from "../../core/tokens.ts";
 import { DEFAULT_BREAKPOINT_LIMIT } from "./breakpoints.ts";
 

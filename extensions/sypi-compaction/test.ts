@@ -2,7 +2,8 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { ExtensionContext } from "@synthryn/sypi-coding-agent";
-import { stateDir, sypiHome, writeProfile } from "../../core/index.ts";
+import { stateDir, sypiHome } from "../../core/paths.ts";
+import { writeProfile } from "../../core/profile.ts";
 import { createHarness, type Harness } from "../../test/harness.ts";
 import extension, {
   MAX_TOOL_RESULT_CHARS,

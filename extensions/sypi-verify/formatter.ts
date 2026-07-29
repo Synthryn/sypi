@@ -7,7 +7,8 @@
  */
 import { isAbsolute, join, relative } from "node:path";
 import { Type } from "typebox";
-import { projectDir, readJsonState } from "../../core/index.ts";
+import { projectDir } from "../../core/paths.ts";
+import { readJsonState } from "../../core/state.ts";
 
 /** The one field this extension needs from a surveyed repo. */
 export interface SurveyRepo {

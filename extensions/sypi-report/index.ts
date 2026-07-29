@@ -14,7 +14,7 @@ import { randomUUID } from "node:crypto";
 import { basename } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent";
 import { getSelectListTheme } from "@synthryn/sypi-coding-agent";
-import { mountBoard } from "../../core/index.ts";
+import { mountBoard } from "../../core/tui/board.ts";
 import { type FormStep, runForm } from "../../core/tui/form.ts";
 import {
   ARCHIVED_HINT,

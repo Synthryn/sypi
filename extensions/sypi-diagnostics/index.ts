@@ -12,7 +12,7 @@
  */
 import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent";
 import { getSelectListTheme, VERSION } from "@synthryn/sypi-coding-agent";
-import { mountBoard } from "../../core/index.ts";
+import { mountBoard } from "../../core/tui/board.ts";
 import {
   BOARD_LEGEND,
   BOARD_TITLE,

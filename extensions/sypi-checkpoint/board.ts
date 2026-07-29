@@ -10,7 +10,7 @@ import type {
   SelectListTheme,
 } from "@synthryn/sypi-tui";
 import { SelectList } from "@synthryn/sypi-tui";
-import { clampLines } from "../../core/index.ts";
+import { clampLines } from "../../core/width.ts";
 
 const MAX_VISIBLE = 14;
 const LAYOUT: SelectListLayoutOptions = {

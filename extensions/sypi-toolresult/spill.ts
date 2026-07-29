@@ -9,7 +9,7 @@
 import { createHash } from "node:crypto";
 import { readdirSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { stateDir } from "../../core/index.ts";
+import { stateDir } from "../../core/paths.ts";
 
 /**
  * Only an original at least this large spills to disk. Below it the head+tail a

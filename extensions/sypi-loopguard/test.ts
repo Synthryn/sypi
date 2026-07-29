@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { sessionCost, writeProfile } from "../../core/index.ts";
+import { sessionCost } from "../../core/session-usage.ts";
+import { writeProfile } from "../../core/profile.ts";
 import { createHarness } from "../../test/harness.ts";
 import extension, {
   budgetBlockReason,

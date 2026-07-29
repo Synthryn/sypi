@@ -3,7 +3,9 @@
  * Appended as a custom entry, which never participates in `buildSessionContext`,
  * so it never re-enters the model's context on later turns.
  */
-import type { CardSpec, Fg, StyledText } from "../../core/index.ts";
+import type { CardSpec } from "../../core/tui/card.ts";
+import type { Fg } from "../../core/card.ts";
+import type { StyledText } from "../../core/tui/span.ts";
 
 export const SUMMARY_ENTRY_TYPE = "sypi.telemetry.run-summary";
 

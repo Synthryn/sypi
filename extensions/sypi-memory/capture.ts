@@ -17,7 +17,8 @@
 import { randomUUID } from "node:crypto";
 import { Type } from "typebox";
 import { Check } from "typebox/value";
-import { type CheapQueryOptions, projectSlug } from "../../core/index.ts";
+import type { CheapQueryOptions } from "../../core/llm-child.ts";
+import { projectSlug } from "../../core/paths.ts";
 import type { Embedder } from "./embed.ts";
 import { NEUTRAL_IMPORTANCE } from "./score.ts";
 import { GLOBAL_NAMESPACE, type MemorySource, type MemoryStore } from "./store.ts";

@@ -12,7 +12,7 @@ import {
   readProfile,
   type ConfigCoercer,
   type ReadExtConfigOptions,
-} from "../../core/index.ts";
+} from "../../core/profile.ts";
 
 /**
  * The three identity blocks Anthropic's first-party CLI holds, and the run

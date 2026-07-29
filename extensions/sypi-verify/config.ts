@@ -6,7 +6,7 @@
  */
 import { Type } from "typebox";
 import { Check } from "typebox/value";
-import { activeProfile, readProfile } from "../../core/index.ts";
+import { activeProfile, readProfile } from "../../core/profile.ts";
 
 /** A local-time "don't-nag" window; `end` may wrap past midnight. */
 export interface NightWindow {

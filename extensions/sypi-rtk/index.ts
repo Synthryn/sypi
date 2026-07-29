@@ -23,15 +23,8 @@ import type {
   UserBashEventResult,
 } from "@synthryn/sypi-coding-agent";
 import { createLocalBashOperations } from "@synthryn/sypi-coding-agent";
-import {
-  activeProfile,
-  BYPASS_PREFIX,
-  isBypass,
-  logBypass,
-  readProfile,
-  stripBypass,
-  wrapBash,
-} from "../../core/index.ts";
+import { activeProfile, readProfile } from "../../core/profile.ts";
+import { BYPASS_PREFIX, isBypass, logBypass, stripBypass, wrapBash } from "../../core/rtk.ts";
 
 /** Just the notify surface the fallback notice needs (a full ctx satisfies it). */
 type Notifier = Pick<ExtensionContext, "ui">;

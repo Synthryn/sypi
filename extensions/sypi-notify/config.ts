@@ -18,7 +18,7 @@ import {
   type ReadExtConfigOptions,
   readProfile,
   writeProfile,
-} from "../../core/index.ts";
+} from "../../core/profile.ts";
 
 /** Optional ntfy phone-push target (off unless explicitly enabled). The bearer
  *  token is a secret and is NOT here; it lives in the OS keyring. */

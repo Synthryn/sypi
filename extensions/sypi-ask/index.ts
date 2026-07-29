@@ -6,21 +6,14 @@ import type {
   ExtensionUIContext,
   Theme,
 } from "@synthryn/sypi-coding-agent";
-import {
-  boundTheme,
-  clampLines,
-  FRAME_GLYPHS,
-  frameCard,
-  genericToolCard,
-  mountBoard,
-  padTo,
-  rule,
-  sliceByColumn,
-  toolCardRenderers,
-  truncateToWidth,
-  visibleWidth,
-} from "../../core/index.ts";
-// Heavy tui component: type-only in the barrel, values deep-imported.
+import { sliceByColumn } from "@synthryn/sypi-tui";
+import { boundTheme } from "../../core/tui/span.ts";
+import { clampLines, truncateToWidth, visibleWidth } from "../../core/width.ts";
+import { FRAME_GLYPHS, rule } from "../../core/tui/frame.ts";
+import { frameCard } from "../../core/tui/card.ts";
+import { genericToolCard, toolCardRenderers } from "../../core/toolcard.ts";
+import { mountBoard } from "../../core/tui/board.ts";
+import { padTo } from "../../core/tui/layout.ts";
 import { type ReviewRow, reviewPane, type TabPane, Tabs } from "../../core/tui/tabs.ts";
 
 const SQ = FRAME_GLYPHS.square;

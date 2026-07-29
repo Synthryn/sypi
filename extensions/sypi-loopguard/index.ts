@@ -5,7 +5,8 @@
  * a budget circuit-breaker (hard stop once session spend hits a profile cap).
  */
 import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent";
-import { activeProfile, readProfile, sessionCost, type Profile } from "../../core/index.ts";
+import { activeProfile, readProfile, type Profile } from "../../core/profile.ts";
+import { sessionCost } from "../../core/session-usage.ts";
 
 /** Recent-call ring size the loop detector remembers. */
 export const LOOP_WINDOW = 12;

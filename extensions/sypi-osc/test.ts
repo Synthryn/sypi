@@ -6,7 +6,8 @@
 import { writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { isStaleContextError, profilePath } from "../../core/index.ts";
+import { isStaleContextError } from "../../core/stale.ts";
+import { profilePath } from "../../core/profile.ts";
 import { createHarness } from "../../test/harness.ts";
 import {
   allDisabled,

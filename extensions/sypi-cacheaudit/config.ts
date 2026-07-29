@@ -7,7 +7,7 @@
  */
 import { Type } from "typebox";
 import { Check } from "typebox/value";
-import { activeProfile, readProfile } from "../../core/index.ts";
+import { activeProfile, readProfile } from "../../core/profile.ts";
 
 export interface CacheAuditConfig {
   /** Run the passive once-per-session prefix scan and notify on high-severity hits. */

@@ -6,7 +6,7 @@
  */
 import { Type } from "typebox";
 import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
-import { genericToolCard, strArg, toolCardRenderers } from "../../core/index.ts";
+import { genericToolCard, strArg, toolCardRenderers } from "../../core/toolcard.ts";
 
 /** Per-run `sg` timeout (ms) — a safety cap, not a perf expectation. */
 const SG_TIMEOUT_MS = 120_000;

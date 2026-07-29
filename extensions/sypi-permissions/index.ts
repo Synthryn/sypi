@@ -43,34 +43,30 @@ import type {
   SelectListTheme,
 } from "@synthryn/sypi-tui";
 import { SelectList } from "@synthryn/sypi-tui";
+import { activeProfile, readProfile, rulesetFor } from "../../core/profile.ts";
 import {
-  activeProfile,
   authorityBypassed,
-  boardWithSeparator,
-  boundTheme,
   clearAuthorityLedger,
+  registerAuthorityDecider,
+  setAuthorityBypass,
+  setSessionPosture,
+  type AuthorityRequest,
+  type AuthorityVerdict,
+} from "../../core/authority.ts";
+import { boardWithSeparator, mountBoard } from "../../core/tui/board.ts";
+import { boundTheme, span, type StyledText } from "../../core/tui/span.ts";
+import {
   evaluate,
   listRulesets,
   loadRuleset,
-  mountBoard,
-  readProfile,
-  registerAuthorityDecider,
-  rulesetFor,
   rulesetPath,
-  setAuthorityBypass,
-  setSessionPosture,
-  span,
-  stateDir,
   writeRuleset,
-  type AuthorityRequest,
-  type AuthorityVerdict,
-  type Fg,
   type PermissionDecision,
   type PermissionQuery,
   type PermissionRule,
-  type StyledText,
-} from "../../core/index.ts";
-// Heavy tui component: type-only in the barrel; values deep-imported.
+} from "../../core/perm-client.ts";
+import { stateDir } from "../../core/paths.ts";
+import type { Fg } from "../../core/card.ts";
 import { table, type TableColumn } from "../../core/tui/table.ts";
 import { isSecretFile } from "../../core/secrets.ts";
 import {

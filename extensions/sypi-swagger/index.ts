@@ -11,7 +11,7 @@
 import { readFileSync } from "node:fs";
 import { Type } from "typebox";
 import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
-import { genericToolCard, strArg, toolCardRenderers } from "../../core/index.ts";
+import { genericToolCard, strArg, toolCardRenderers } from "../../core/toolcard.ts";
 import { discoverSpecUrl } from "./discover.ts";
 import { defaultFetcher, type SpecFetcher, SwaggerError } from "./net.ts";
 import {

@@ -13,15 +13,10 @@ import type { ExtensionAPI, ExtensionCommandContext, Theme } from "@synthryn/syp
 import { getSelectListTheme, keyText } from "@synthryn/sypi-coding-agent";
 import type { SelectItem, SelectListLayoutOptions, SelectListTheme } from "@synthryn/sypi-tui";
 import { SelectList } from "@synthryn/sypi-tui";
-import {
-  type Fg,
-  genericToolCard,
-  linesComponent,
-  type MdStyle,
-  mountBoard,
-  strArg,
-  toolCardRenderers,
-} from "../../core/index.ts";
+import { type Fg, linesComponent } from "../../core/card.ts";
+import { genericToolCard, strArg, toolCardRenderers } from "../../core/toolcard.ts";
+import type { MdStyle } from "../../core/markdown.ts";
+import { mountBoard } from "../../core/tui/board.ts";
 import { renderMarkdown } from "../../core/markdown.ts";
 
 export const ENTRY_TYPE = "sypi.view.md";

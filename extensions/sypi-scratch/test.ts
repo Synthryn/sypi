@@ -1,7 +1,8 @@
 import { existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { profilePath, scratchDir, scratchRoot, sweepScratch } from "../../core/index.ts";
+import { profilePath } from "../../core/profile.ts";
+import { scratchDir, scratchRoot, sweepScratch } from "../../core/paths.ts";
 import { createHarness } from "../../test/harness.ts";
 import sypiScratch, {
   keepOnExit,

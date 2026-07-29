@@ -3,14 +3,9 @@
  * `/doctor`, aggregated by the pure `buildReport`. Impure filesystem reads
  * live in `collect.ts`, injected as seams, so every probe here is pure.
  */
-import {
-  type AuthMap,
-  type CheapProvider,
-  type CheapQueryFailure,
-  type GateDescriptor,
-  type Profile,
-  PROFILE_DOC_SCHEMA,
-} from "../../core/index.ts";
+import type { AuthMap, CheapProvider, CheapQueryFailure } from "../../core/llm-child.ts";
+import type { GateDescriptor } from "../../core/gate.ts";
+import { type Profile, PROFILE_DOC_SCHEMA } from "../../core/profile.ts";
 import { credentialValid, resolveCheapProvider } from "../../core/llm-child.ts";
 
 export type Health = "ok" | "warn" | "fail";

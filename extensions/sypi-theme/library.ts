@@ -10,7 +10,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { stateDir } from "../../core/index.ts";
+import { stateDir } from "../../core/paths.ts";
 import type { ThemeDepth, ThemeFamily, ThemeSpec } from "./audit.ts";
 import libraryData from "./library.json" with { type: "json" };
 import { type ThemeDocument, ThemeError, readTheme } from "./theme-file.ts";

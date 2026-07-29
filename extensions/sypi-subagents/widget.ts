@@ -6,8 +6,8 @@
  * injected `fg`, so it tests without a real Theme.
  */
 import type { ThemeColor } from "@synthryn/sypi-coding-agent";
-import { keyValue, type KeyValueRow, span, type StyledText } from "../../core/index.ts";
-// Heavy tui component: type-only in the barrel; values deep-imported.
+import { keyValue, type KeyValueRow } from "../../core/tui/keyvalue.ts";
+import { span, type StyledText } from "../../core/tui/span.ts";
 import { progressList, type ProgressRowInput, spinnerFrame } from "../../core/tui/progress.ts";
 import type {
   AgentDef,

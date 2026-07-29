@@ -16,16 +16,15 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent";
 import type { SelectItem, SelectListTheme } from "@synthryn/sypi-tui";
+import { sypiHome } from "../../core/paths.ts";
+import { MINIMAL_SOLUTION_RULE, TERSE_OUTPUT_RULE } from "../../core/style.ts";
 import {
-  sypiHome,
-  MINIMAL_SOLUTION_RULE,
   readProfile,
   resetExtConfigWarnings,
   setActiveProfile,
-  TERSE_OUTPUT_RULE,
-  visibleWidth,
   writeProfile,
-} from "../../core/index.ts";
+} from "../../core/profile.ts";
+import { visibleWidth } from "../../core/width.ts";
 import {
   type AgentDef,
   type AgentHandle,

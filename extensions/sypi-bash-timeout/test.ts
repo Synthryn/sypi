@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { writeProfile } from "../../core/index.ts";
+import { writeProfile } from "../../core/profile.ts";
 import { createHarness } from "../../test/harness.ts";
 import extension, {
   applyTimeout,

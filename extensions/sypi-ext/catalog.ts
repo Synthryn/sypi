@@ -14,14 +14,12 @@ import { Check } from "typebox/value";
 import {
   activeProfile,
   gateAllows,
-  projectOverrideDir,
   readProfile,
   setGateEntry,
-  settingsPath,
-  stateDir,
   type ToggleGate,
   writeProfile,
-} from "../../core/index.ts";
+} from "../../core/profile.ts";
+import { projectOverrideDir, settingsPath, stateDir } from "../../core/paths.ts";
 
 const SourceSchema = Type.Union([
   Type.Object({ kind: Type.Literal("bundled"), path: Type.String() }),

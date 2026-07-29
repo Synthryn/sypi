@@ -15,7 +15,7 @@ import type {
   ExtensionContext,
   ProviderConfig,
 } from "@synthryn/sypi-coding-agent";
-import { activeProfile, cacheAttributionEnabled, readProfile } from "../../core/index.ts";
+import { activeProfile, cacheAttributionEnabled, readProfile } from "../../core/profile.ts";
 import { loginAnthropic, refreshAnthropicToken } from "./auth.ts";
 import {
   CacheAttributionTracker,

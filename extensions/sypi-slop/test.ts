@@ -34,7 +34,7 @@ import sypiSlop, {
   renderSlopCard,
   runScan,
 } from "./index.ts";
-import { visibleWidth } from "../../core/index.ts";
+import { visibleWidth } from "../../core/width.ts";
 
 /** The canonical seeded ruleset (bundled scope only). */
 const BUNDLED = loadRulesFromDirs([bundledRulesDir()]).rules;

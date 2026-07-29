@@ -8,7 +8,7 @@
  */
 import { Type } from "typebox";
 import { Check } from "typebox/value";
-import { activeProfile, readProfile } from "../../core/index.ts";
+import { activeProfile, readProfile } from "../../core/profile.ts";
 
 /** Fully-resolved playbook tunables. */
 export interface PlaybookConfig {

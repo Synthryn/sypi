@@ -13,16 +13,14 @@ import type {
 import { SelectList } from "@synthryn/sypi-tui";
 import {
   activeProfile,
-  sypiHome,
-  mountBoard,
   onProfileChange,
-  readJsonState,
   readProfile,
   readState,
-  updateJsonState,
-  writeJsonState,
   writeState,
-} from "../../core/index.ts";
+} from "../../core/profile.ts";
+import { sypiHome } from "../../core/paths.ts";
+import { mountBoard } from "../../core/tui/board.ts";
+import { readJsonState, updateJsonState, writeJsonState } from "../../core/state.ts";
 
 /** Pi's thinking level union, derived from the extension API (no re-export exists). */
 export type ThinkingLevel = ReturnType<ExtensionAPI["getThinkingLevel"]>;

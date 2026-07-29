@@ -5,7 +5,8 @@
  */
 import { Type } from "typebox";
 import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
-import { genericToolCard, sessionTotals, strArg, toolCardRenderers } from "../../core/index.ts";
+import { genericToolCard, strArg, toolCardRenderers } from "../../core/toolcard.ts";
+import { sessionTotals } from "../../core/session-usage.ts";
 
 const ENTRY_TYPE = "sypi.goal";
 const STATUS_KEY = "sypi-goal";

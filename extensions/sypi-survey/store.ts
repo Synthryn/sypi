@@ -7,7 +7,8 @@
  * other code consumes via `readSurvey(cwd)`.
  */
 import { join } from "node:path";
-import { projectDir, readJsonState, writeJsonState } from "../../core/index.ts";
+import { projectDir } from "../../core/paths.ts";
+import { readJsonState, writeJsonState } from "../../core/state.ts";
 import { SURVEY_SCHEMA, type SurveyData } from "./survey.ts";
 
 /** Per-project state dir: `~/.pi/agent/sypi/survey/<slug>/`. */

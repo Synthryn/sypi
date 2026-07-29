@@ -8,7 +8,7 @@
  */
 import { appendFileSync, existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { stateDir } from "../../core/index.ts";
+import { stateDir } from "../../core/paths.ts";
 
 export interface ReportRecord {
   id: string;

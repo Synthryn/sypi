@@ -9,7 +9,8 @@
  */
 import { join } from "node:path";
 import { Type, type Static } from "typebox";
-import { readJsonState, sypiHome, writeJsonState } from "../../core/index.ts";
+import { readJsonState, writeJsonState } from "../../core/state.ts";
+import { sypiHome } from "../../core/paths.ts";
 
 const IDENTITY_STATE_SCHEMA = Type.Object({
   lastCheckedAt: Type.String(),

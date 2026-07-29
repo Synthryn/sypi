@@ -1,6 +1,6 @@
 import { writeFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { profilePath, resetExtConfigWarnings } from "../../core/index.ts";
+import { profilePath, resetExtConfigWarnings } from "../../core/profile.ts";
 import { createHarness } from "../../test/harness.ts";
 import { type DapMessage, encodeMessage, MessageBuffer } from "./rpc.ts";
 import { DapClient, interpolateLogMessage, type Transport } from "./client.ts";

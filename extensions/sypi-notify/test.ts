@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { beforeEach, describe, expect, it } from "vitest";
-import { profilePath, resetExtConfigWarnings } from "../../core/index.ts";
+import { profilePath, resetExtConfigWarnings } from "../../core/profile.ts";
 import { createHarness, type Harness } from "../../test/harness.ts";
 import { DEFAULT_CONFIG, readNotifyConfig } from "./config.ts";
 import extension, { buildNotification, type ExecLike, registerNotify } from "./index.ts";

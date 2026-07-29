@@ -6,7 +6,7 @@
  */
 import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
-import { stateDir } from "../../core/index.ts";
+import { stateDir } from "../../core/paths.ts";
 
 /**
  * Bounded growth (row-cap prune, not age-based): a fixed cap is O(1) to

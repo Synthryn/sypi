@@ -15,14 +15,10 @@ import type { Static } from "typebox";
 import type { ExtensionAPI, ExtensionCommandContext } from "@synthryn/sypi-coding-agent";
 import { getSelectListTheme } from "@synthryn/sypi-coding-agent";
 import type { SelectItem } from "@synthryn/sypi-tui";
-import {
-  genericToolCard,
-  mountBoard,
-  pickValue,
-  renderToolCard,
-  toolCardRenderers,
-} from "../../core/index.ts";
-import type { CardInput, Fg, ResultView, ToolCardSpec } from "../../core/index.ts";
+import { genericToolCard, renderToolCard, toolCardRenderers } from "../../core/toolcard.ts";
+import { mountBoard, pickValue } from "../../core/tui/board.ts";
+import type { CardInput, ResultView, ToolCardSpec } from "../../core/toolcard.ts";
+import type { Fg } from "../../core/card.ts";
 import type { BoardItem, SlopBoard, SlopBoardResult } from "./board.ts";
 import { createSlopBoard, renderSlopText } from "./board.ts";
 import { detectRepoFrontend, frontendGateOpen } from "./frontend.ts";

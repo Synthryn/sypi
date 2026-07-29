@@ -20,13 +20,12 @@ import {
 import {
   type CardInput,
   renderCallLine as coreRenderCallLine,
-  type Fg,
-  frameCard,
   renderToolCard,
   type ToolCardSpec,
   toolCardRenderers,
-} from "../../core/index.ts";
-// Heavy tui component: type-only in the barrel; values deep-imported.
+} from "../../core/toolcard.ts";
+import type { Fg } from "../../core/card.ts";
+import { frameCard } from "../../core/tui/card.ts";
 import {
   diffBody,
   langFromPath,
@@ -41,12 +40,12 @@ import { homedir } from "node:os";
 export { diffBody, frameCard, langFromPath, parseDiffLine, SPLIT_MIN_WIDTH, tokenize };
 export {
   type CardInput,
-  type Fg,
   formatDuration,
   readDurationMs,
   resultText,
   stampStart,
-} from "../../core/index.ts";
+} from "../../core/toolcard.ts";
+export { type Fg } from "../../core/card.ts";
 
 // ── palette + glyphs ─────────────────────────────────────────────────────────
 

@@ -18,16 +18,13 @@ import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
 import { getSelectListTheme } from "@synthryn/sypi-coding-agent";
 import {
   activeProfile,
-  genericToolCard,
   memoryAutoCaptureEnabled,
   memoryDreamEnabled,
-  mountBoard,
-  projectSlug,
   readProfile,
-  stateDir,
-  strArg,
-  toolCardRenderers,
-} from "../../core/index.ts";
+} from "../../core/profile.ts";
+import { genericToolCard, strArg, toolCardRenderers } from "../../core/toolcard.ts";
+import { mountBoard } from "../../core/tui/board.ts";
+import { projectSlug, stateDir } from "../../core/paths.ts";
 import { cheapQuery } from "../../core/llm-child.ts";
 import {
   BOARD_HINT,

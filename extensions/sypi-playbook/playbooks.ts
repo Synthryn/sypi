@@ -14,7 +14,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Type } from "typebox";
 import { Check } from "typebox/value";
-import { stateDir } from "../../core/index.ts";
+import { stateDir } from "../../core/paths.ts";
 
 /** A deterministic, zero-embedding trigger. A playbook fires when ANY glob
  *  matches a path in the tool input OR ANY keyword is a substring of the input's

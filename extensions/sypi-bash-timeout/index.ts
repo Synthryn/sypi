@@ -7,7 +7,7 @@
  * doomed command.
  */
 import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
-import { activeProfile, readProfile } from "../../core/index.ts";
+import { activeProfile, readProfile } from "../../core/profile.ts";
 
 /** Applied when a bash call specifies no timeout (code-default fallback). */
 export const DEFAULT_TIMEOUT_MS = 120_000;

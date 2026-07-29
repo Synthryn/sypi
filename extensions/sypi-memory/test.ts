@@ -6,7 +6,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { ExtensionContext } from "@synthryn/sypi-coding-agent";
 import { initTheme } from "@synthryn/sypi-coding-agent";
 import type { SelectItem, SelectListTheme } from "@synthryn/sypi-tui";
-import { profilePath, projectSlug, stateDir, writeProfile } from "../../core/index.ts";
+import { profilePath, writeProfile } from "../../core/profile.ts";
+import { projectSlug, stateDir } from "../../core/paths.ts";
 import { createHarness, type Harness } from "../../test/harness.ts";
 import {
   BOARD_HINT,

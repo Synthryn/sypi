@@ -2,7 +2,8 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { sypiHome, projectSlug, writeProfile } from "../../core/index.ts";
+import { sypiHome, projectSlug } from "../../core/paths.ts";
+import { writeProfile } from "../../core/profile.ts";
 import { createHarness } from "../../test/harness.ts";
 import {
   buildIndex,

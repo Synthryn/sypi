@@ -41,14 +41,13 @@ import { Type, type Static } from "typebox";
 import { Check } from "typebox/value";
 import {
   activeProfile,
-  agentDir,
   type ConfigCoercers,
-  mountBoard,
   readExtConfig,
   readProfile,
-  stateDir,
   writeProfile,
-} from "../../core/index.ts";
+} from "../../core/profile.ts";
+import { agentDir, stateDir } from "../../core/paths.ts";
+import { mountBoard } from "../../core/tui/board.ts";
 
 // ── pins store (model id → OpenRouter provider slug) ────────────────────────
 //

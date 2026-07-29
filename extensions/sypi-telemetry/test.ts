@@ -6,7 +6,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { card } from "../../core/index.ts";
+import { card } from "../../core/tui/card.ts";
 import { createHarness } from "../../test/harness.ts";
 import telemetry from "./index.ts";
 import { buildSummarySpec, formatDuration, isRunSummary, type RunSummary } from "./summary-card.ts";

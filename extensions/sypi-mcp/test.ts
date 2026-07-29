@@ -1,7 +1,7 @@
 import type { ExtensionContext } from "@synthryn/sypi-coding-agent";
 import type { SelectListTheme } from "@synthryn/sypi-tui";
 import { beforeEach, describe, expect, it } from "vitest";
-import { readProfile, writeProfile } from "../../core/index.ts";
+import { readProfile, writeProfile } from "../../core/profile.ts";
 import { createHarness, type Harness } from "../../test/harness.ts";
 import { bearerForResource, canonicalResource } from "./audience.ts";
 import type { McpBoardAction } from "./board.ts";

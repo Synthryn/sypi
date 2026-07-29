@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { resetStateCache } from "../../core/index.ts";
+import { resetStateCache } from "../../core/state.ts";
 import { createHarness } from "../../test/harness.ts";
 import {
   type DecisionRow,

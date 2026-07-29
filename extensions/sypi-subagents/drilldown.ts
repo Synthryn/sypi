@@ -24,8 +24,8 @@ import type {
   SelectListTheme,
 } from "@synthryn/sypi-tui";
 import { SelectList } from "@synthryn/sypi-tui";
-import { clampLines, rule } from "../../core/index.ts";
-// Heavy tui component: type-only in the barrel; values deep-imported.
+import { clampLines } from "../../core/width.ts";
+import { rule } from "../../core/tui/frame.ts";
 import { clampScrollOffset, scrollRegion } from "../../core/tui/scroll.ts";
 import type { AgentRecord, MergeResult } from "../../core/subagents/index.ts";
 import { collapse } from "../../core/subagents/index.ts";

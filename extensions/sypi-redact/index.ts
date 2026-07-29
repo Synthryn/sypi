@@ -19,7 +19,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
-import { sypiHome } from "../../core/index.ts";
+import { sypiHome } from "../../core/paths.ts";
 import { entropy, isSecretFile, maskContent, maskValue, parseDotenv } from "../../core/secrets.ts";
 
 /** The session-only fake→real map. Never persisted, never shown to the model. */

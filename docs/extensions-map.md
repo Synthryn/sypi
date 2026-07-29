@@ -12,8 +12,9 @@ install with the rest of the monorepo. The vendored core packages (`@synthryn/sy
 plus `typebox`) come from `peerDependencies` resolved against this repo's own
 workspace, never bundled per extension.
 
-`Core modules` lists which files under [`core/`](../core) an extension imports (via
-the `core/index.ts` barrel). `Runtime deps` lists real npm dependencies; `-` means
+`Core modules` lists which files under [`core/`](../core) an extension imports
+directly (there is no core barrel — each module is imported from its own file).
+`Runtime deps` lists real npm dependencies; `-` means
 the extension is dependency-free.
 
 | Extension              | Core modules                                                                          | Runtime deps                                    | What it does                                                                                              |
@@ -161,8 +162,8 @@ implement it, this section is where they plug in.
 Migrated exemplars: sypi-mysql (card) and sypi-tasks (picker + board
 geometry). The remaining local copies (`frameCard`/`Fg`/`linesComponent` in
 sypi-tools, sypi-atlassian, sypi-slop; ad-hoc pickers elsewhere) migrate
-mechanically: delete the local copy, import the same names from
-`../../core/index.ts`.
+mechanically: delete the local copy, import the same names from their owning
+core modules (`../../core/card.ts`, `../../core/tui/board.ts`).
 
 ## Declaring a provider login
 

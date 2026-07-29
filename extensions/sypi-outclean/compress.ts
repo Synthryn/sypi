@@ -6,7 +6,7 @@
  * first, so identifiers, paths, and error strings are never touched — the same
  * input always maps to the same output.
  */
-import type { Profile } from "../../core/index.ts";
+import type { Profile } from "../../core/profile.ts";
 
 /**
  * Whole-word droppable words (case-insensitive): articles + hedge

@@ -28,7 +28,8 @@ import { randomBytes } from "node:crypto";
 import { chmodSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir, hostname, machine, release } from "node:os";
 import { join } from "node:path";
-import { activeProfile, readExtConfig, readProfile, stateDir } from "../../core/index.ts";
+import { activeProfile, readExtConfig, readProfile } from "../../core/profile.ts";
+import { stateDir } from "../../core/paths.ts";
 import {
   buildProviderOAuth,
   installProviderAuth,

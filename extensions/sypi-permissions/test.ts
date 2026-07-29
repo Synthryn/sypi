@@ -32,14 +32,13 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type BlockResult, createHarness, type Harness } from "../../test/harness.ts";
 import {
   loadRuleset,
-  profilePath,
   rulesetPath,
-  stateDir,
-  writeProfile,
   writeRuleset,
   type PermissionQuery,
   type PermissionRule,
-} from "../../core/index.ts";
+} from "../../core/perm-client.ts";
+import { profilePath, writeProfile } from "../../core/profile.ts";
+import { stateDir } from "../../core/paths.ts";
 import { DEFAULT_APPROVAL, readApprovalConfig } from "./config.ts";
 import { loadLearnedDenies } from "./learned.ts";
 import extension, {
@@ -120,7 +119,7 @@ function fuckitEntries(h: Harness): unknown[] {
 async function activate(profile: "personal" | "work"): Promise<void> {
   seedRulesets();
   writeProfile({ name: profile, permissions: profile });
-  const { setActiveProfile } = await import("../../core/index.ts");
+  const { setActiveProfile } = await import("../../core/profile.ts");
   setActiveProfile(profile);
 }
 
@@ -219,7 +218,7 @@ describe("sypi-permissions", () => {
       JSON.stringify({ action: "deny", tool: "bash", command: "*" }),
     );
     // switch active profile to work
-    const { setActiveProfile } = await import("../../core/index.ts");
+    const { setActiveProfile } = await import("../../core/profile.ts");
     setActiveProfile("work");
     const result = await h.runToolCall({
       toolName: "bash",

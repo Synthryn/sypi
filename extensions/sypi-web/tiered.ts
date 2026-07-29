@@ -8,7 +8,7 @@
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { stateDir } from "../../core/index.ts";
+import { stateDir } from "../../core/paths.ts";
 import { fetchPage, type PageResult } from "./content.ts";
 import { crawl4aiFetchPage, type Crawl4aiManager } from "./crawl4ai.ts";
 import type { WebIO } from "./ssrf.ts";

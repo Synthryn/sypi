@@ -7,13 +7,13 @@ import { existsSync, readdirSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { Type } from "typebox";
 import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
+import type { Fg } from "../../core/card.ts";
 import {
-  type Fg,
   genericToolCard,
   type ResultView,
   strArg,
   toolCardRenderers,
-} from "../../core/index.ts";
+} from "../../core/toolcard.ts";
 
 // --- fuzzy scoring -------------------------------------------------------
 

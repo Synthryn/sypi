@@ -4,7 +4,7 @@
  * offending file(s) and a file-scoped fix command, steering away from a
  * repo-wide format/lint script that can time out. Deterministic, no LLM.
  */
-import type { Finding } from "../../core/index.ts";
+import type { Finding } from "../../core/gate.ts";
 
 /** Offending files listed in the hint before the tail collapses into a count. */
 const MAX_FILES = 6;

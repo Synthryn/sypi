@@ -23,33 +23,26 @@ import { VERSION } from "@synthryn/sypi-coding-agent";
 import type { AutocompleteItem } from "@synthryn/sypi-tui";
 import {
   activeProfile,
-  activityMessage,
-  activityPhrase,
-  boundTheme,
-  cacheHitPercent,
-  clampLines,
-  CONTEXT_RED_PCT,
-  CONTEXT_WARN_PCT,
-  contextFillLevel,
-  createSessionFold,
-  createTpsTracker,
-  declaredActivities,
-  fillMeter,
-  liveActivities,
-  mountBoard,
-  sypiHome,
-  openBoardCount,
   readExtConfig,
-  readJsonState,
   readProfile,
-  rule,
-  stateDir,
-  visibleWidth,
-  writeJsonState,
   type ConfigCoercer,
   type ReadExtConfigOptions,
-} from "../../core/index.ts";
-// Heavy tui component: type-only in the barrel; values deep-imported.
+} from "../../core/profile.ts";
+import {
+  activityMessage,
+  activityPhrase,
+  declaredActivities,
+  liveActivities,
+} from "../../core/tui/activity.ts";
+import { boundTheme } from "../../core/tui/span.ts";
+import { cacheHitPercent, createSessionFold, createTpsTracker } from "../../core/session-usage.ts";
+import { clampLines, visibleWidth } from "../../core/width.ts";
+import { CONTEXT_RED_PCT, CONTEXT_WARN_PCT, contextFillLevel } from "../../core/context-fill.ts";
+import { fillMeter } from "../../core/tui/meter.ts";
+import { mountBoard, openBoardCount } from "../../core/tui/board.ts";
+import { sypiHome, stateDir } from "../../core/paths.ts";
+import { readJsonState, writeJsonState } from "../../core/state.ts";
+import { rule } from "../../core/tui/frame.ts";
 import { createSegmentBar, type SegmentSpec } from "../../core/tui/segment.ts";
 import { modelTpsCap, TempoLedger, TPS_NONE } from "./tempo.ts";
 import {

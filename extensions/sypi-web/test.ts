@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createHarness } from "../../test/harness.ts";
-import { writeProfile, type Profile } from "../../core/index.ts";
+import { writeProfile, type Profile } from "../../core/profile.ts";
 import {
   Crawl4aiManager,
   crawl4aiPaths,

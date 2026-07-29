@@ -12,7 +12,7 @@
 import { Type } from "typebox";
 import { Check } from "typebox/value";
 import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
-import { activeProfile, readProfile } from "../../core/index.ts";
+import { activeProfile, readProfile } from "../../core/profile.ts";
 import { renderSurvey, SURVEY_MARKER } from "./render.ts";
 import { readSurvey, writeSurvey } from "./store.ts";
 import { computeSurvey, stampRepos, SURVEY_VERSION, type SurveyData, surveyKey } from "./survey.ts";

@@ -5,18 +5,18 @@ import type { SelectItem, SelectListTheme } from "@synthryn/sypi-tui";
 import { describe, expect, it } from "vitest";
 import {
   activeProfile,
-  applyCommandRules,
-  card,
   getProfileField,
   listProfiles,
   profileFieldCatalog,
   profilePath,
   readProfile,
   setProfileField,
-  span,
-  visibleWidth,
   writeProfile,
-} from "../../core/index.ts";
+} from "../../core/profile.ts";
+import { applyCommandRules } from "../../core/command-rules.ts";
+import { card } from "../../core/tui/card.ts";
+import { span } from "../../core/tui/span.ts";
+import { visibleWidth } from "../../core/width.ts";
 import { createHarness, type Harness } from "../../test/harness.ts";
 import profileExtension, {
   buildEditorRows,

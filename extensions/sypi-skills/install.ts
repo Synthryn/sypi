@@ -23,7 +23,7 @@ import { homedir } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { loadSkillsFromDir } from "@synthryn/sypi-coding-agent";
 import type { ExecOptions, ExecResult } from "@synthryn/sypi-coding-agent";
-import { sypiHome } from "../../core/index.ts";
+import { sypiHome } from "../../core/paths.ts";
 
 /** The command-runner seam (`pi.exec` in prod, a fake in tests). */
 export type ExecFn = (

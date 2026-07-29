@@ -4,7 +4,7 @@
  * the offending line marked, not a bare `file:23:36`. Plus new-vs-known triage
  * so an edit only ever appends errors it just introduced.
  */
-import type { Finding } from "../../core/index.ts";
+import type { Finding } from "../../core/gate.ts";
 
 /** A line that plausibly opens an enclosing scope (function/class/block/test). */
 const DECL =

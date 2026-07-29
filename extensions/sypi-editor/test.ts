@@ -6,7 +6,7 @@
  * diagnostic, and only in an interactive TUI).
  */
 import { describe, expect, it } from "vitest";
-import { visibleWidth } from "../../core/index.ts";
+import { visibleWidth } from "../../core/width.ts";
 import { createHarness } from "../../test/harness.ts";
 import { type BoxPalette, PROMPT, renderBox, resolvePalette, textWidthFor } from "./editor.ts";
 import { DIAGNOSTIC, type EditorUi, installBoxedEditor } from "./index.ts";

@@ -8,7 +8,8 @@
  * Collapsed, the header carries a count parsed from the result (rows, or
  * connections for op:connections), never the rows themselves.
  */
-import { genericToolCard, type Fg, type ResultView, type ToolCardSpec } from "../../core/index.ts";
+import { genericToolCard, type ResultView, type ToolCardSpec } from "../../core/toolcard.ts";
+import type { Fg } from "../../core/card.ts";
 
 // Built via fromCodePoint so this file carries no raw glyph literal (glyph gate scans characters).
 const GLYPH_TOOL = String.fromCodePoint(0xf1c0); // nf-fa-database

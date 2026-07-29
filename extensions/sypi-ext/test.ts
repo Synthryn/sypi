@@ -2,15 +2,9 @@ import { mkdirSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync
 import { join } from "node:path";
 import type { ExtensionContext } from "@synthryn/sypi-coding-agent";
 import { beforeEach, describe, expect, it } from "vitest";
-import {
-  readProfile,
-  resetStateCache,
-  settingsPath,
-  sweepTranspileCache,
-  type ToggleGate,
-  transpileCacheDir,
-  writeProfile,
-} from "../../core/index.ts";
+import { readProfile, type ToggleGate, writeProfile } from "../../core/profile.ts";
+import { resetStateCache } from "../../core/state.ts";
+import { settingsPath, sweepTranspileCache, transpileCacheDir } from "../../core/paths.ts";
 import { createHarness, type Harness } from "../../test/harness.ts";
 import {
   declarationRefusal,

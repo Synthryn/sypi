@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 import { Type } from "typebox";
 import type { Static } from "typebox";
 import { Check } from "typebox/value";
-import { projectOverrideDir, stateDir } from "../../core/index.ts";
+import { projectOverrideDir, stateDir } from "../../core/paths.ts";
 
 const ScopeSchema = Type.Union([Type.Literal("any"), Type.Literal("frontend")]);
 

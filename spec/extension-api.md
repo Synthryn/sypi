@@ -58,9 +58,9 @@ loader at all.
 ## 3. Imports
 
 An extension imports the shared core and nothing else. It never imports
-another extension. Deep imports into core bypass the barrel and are
-permitted only for modules on the published climb allowlist, which exists
-so heavy leaf modules are not transpiled into every session.
+another extension. There is no core barrel: an extension imports each
+owning core module directly, so a session transpiles only the modules its
+extensions actually use.
 
 Host libraries are resolved from peer dependencies and aliased to the host
 install. An extension never bundles them.

@@ -1,7 +1,7 @@
 /** sypi-inclean tests — the pure transforms and the `input`-event wiring. */
 import { describe, expect, it } from "vitest";
 import { createHarness } from "../../test/harness.ts";
-import { writeProfile } from "../../core/index.ts";
+import { writeProfile } from "../../core/profile.ts";
 import { cleanInput, compressFiller, FILLER_WORDS, stripAnsi } from "./clean.ts";
 import inclean from "./index.ts";
 

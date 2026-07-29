@@ -8,18 +8,9 @@
 import { accessSync, constants, existsSync, lstatSync, readFileSync, readdirSync } from "node:fs";
 import { basename, delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import {
-  activeProfile,
-  sypiHome,
-  listProfiles,
-  listRulesets,
-  profilePath,
-  projectSlug,
-  readProfile,
-  scratchRoot,
-  stateDir,
-  statePath,
-} from "../../core/index.ts";
+import { activeProfile, listProfiles, profilePath, readProfile } from "../../core/profile.ts";
+import { sypiHome, projectSlug, scratchRoot, stateDir, statePath } from "../../core/paths.ts";
+import { listRulesets } from "../../core/perm-client.ts";
 import { discoverGate } from "../../core/gate.ts";
 import {
   DEFAULT_CHEAP_CATALOG,

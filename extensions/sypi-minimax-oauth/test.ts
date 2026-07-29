@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { resetExtConfigWarnings } from "../../core/index.ts";
+import { resetExtConfigWarnings } from "../../core/profile.ts";
 import { createHarness } from "../../test/harness.ts";
 import extension, {
   buildMinimaxModels,

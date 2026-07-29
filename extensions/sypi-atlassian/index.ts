@@ -20,14 +20,11 @@ import type {
   ExtensionUIContext,
 } from "@synthryn/sypi-coding-agent";
 import { getSelectListTheme } from "@synthryn/sypi-coding-agent";
-import {
-  activeProfile,
-  mountBoard,
-  readProfile,
-  toolCardRenderers,
-  type AuthCodeCallbackWaiter,
-  type OAuthTokens,
-} from "../../core/index.ts";
+import { activeProfile, readProfile } from "../../core/profile.ts";
+import { mountBoard } from "../../core/tui/board.ts";
+import { toolCardRenderers } from "../../core/toolcard.ts";
+import type { AuthCodeCallbackWaiter } from "../../core/oauth-code.ts";
+import type { OAuthTokens } from "../../core/oauth-device.ts";
 import { keyringStore, type CredentialStore } from "../../core/credentials.ts";
 import {
   AtlassianError,

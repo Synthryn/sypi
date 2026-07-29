@@ -12,15 +12,9 @@ import { basename, dirname, isAbsolute, relative, resolve, sep } from "node:path
 import { Type } from "typebox";
 import { Check } from "typebox/value";
 import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent";
-import {
-  activeProfile,
-  genericToolCard,
-  profilePath,
-  scratchDir,
-  strArg,
-  sweepScratch,
-  toolCardRenderers,
-} from "../../core/index.ts";
+import { activeProfile, profilePath } from "../../core/profile.ts";
+import { genericToolCard, strArg, toolCardRenderers } from "../../core/toolcard.ts";
+import { scratchDir, sweepScratch } from "../../core/paths.ts";
 
 const DEFAULT_TTL_DAYS = 7;
 

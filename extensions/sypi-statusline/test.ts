@@ -4,24 +4,17 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ExtensionContext, ExtensionUIContext, Theme } from "@synthryn/sypi-coding-agent";
+import { boardWithSeparator, resetOpenBoards } from "../../core/tui/board.ts";
+import { cacheHitPercent, type SessionTotals } from "../../core/session-usage.ts";
+import { clampLines, visibleWidth } from "../../core/width.ts";
+import { contextFillLevel, contextFillPercent } from "../../core/context-fill.ts";
+import { declaredActivities, liveActivities } from "../../core/tui/activity.ts";
 import {
-  boardWithSeparator,
-  cacheHitPercent,
-  clampLines,
-  contextFillLevel,
-  contextFillPercent,
-  declaredActivities,
   DEFAULT_LEDGER_CONFIG,
-  liveActivities,
-  profilePath,
   recordWindows,
-  resetExtConfigWarnings,
-  resetOpenBoards,
-  visibleWidth,
-  writeState,
   type LedgerSnapshot,
-  type SessionTotals,
-} from "../../core/index.ts";
+} from "../../core/usage-ledger.ts";
+import { profilePath, resetExtConfigWarnings, writeState } from "../../core/profile.ts";
 import {
   gateTps,
   MAX_PLAUSIBLE_TPS,

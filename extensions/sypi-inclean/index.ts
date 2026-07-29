@@ -4,7 +4,7 @@
  * newest `source:"interactive"` message, so prompt caching stays intact.
  */
 import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
-import { activeProfile, incleanFillerEnabled, readProfile } from "../../core/index.ts";
+import { activeProfile, incleanFillerEnabled, readProfile } from "../../core/profile.ts";
 import { cleanInput } from "./clean.ts";
 
 export default function (pi: ExtensionAPI): void {

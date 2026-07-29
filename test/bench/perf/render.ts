@@ -14,7 +14,7 @@
  * session of the requested size. Honest proxy for "render cost over a large
  * getEntries()", built only from already-exported symbols.
  */
-import { cacheHitPercent, sessionCost, sessionTotals } from "../../../core/index.ts";
+import { cacheHitPercent, sessionCost, sessionTotals } from "../../../core/session-usage.ts";
 import {
   type HudState,
   readActiveAgent,

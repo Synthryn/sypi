@@ -11,27 +11,15 @@ import type { ExtensionAPI, ExtensionCommandContext } from "@synthryn/sypi-codin
 import { getSelectListTheme } from "@synthryn/sypi-coding-agent";
 import type { Component, SelectItem, SelectListTheme } from "@synthryn/sypi-tui";
 import { SelectList } from "@synthryn/sypi-tui";
-import {
-  BOARD_LAYOUT,
-  BOARD_MAX_VISIBLE,
-  boundTheme,
-  clampLines,
-  type Fg,
-  genericToolCard,
-  hstack,
-  keyValue,
-  type KeyValueRow,
-  type LineBuilder,
-  mountBoard,
-  pickValue,
-  renderSpans,
-  rule,
-  span,
-  strArg,
-  toolCardRenderers,
-  wrapStyled,
-} from "../../core/index.ts";
-// Heavy tui component: type-only in the barrel; the value is deep-imported.
+import { BOARD_LAYOUT, BOARD_MAX_VISIBLE, mountBoard, pickValue } from "../../core/tui/board.ts";
+import { boundTheme, renderSpans, span } from "../../core/tui/span.ts";
+import { clampLines } from "../../core/width.ts";
+import type { Fg } from "../../core/card.ts";
+import { genericToolCard, strArg, toolCardRenderers } from "../../core/toolcard.ts";
+import { hstack, type LineBuilder } from "../../core/tui/layout.ts";
+import { keyValue, type KeyValueRow } from "../../core/tui/keyvalue.ts";
+import { rule } from "../../core/tui/frame.ts";
+import { wrapStyled } from "../../core/tui/wrap.ts";
 import { type FormStep, runForm } from "../../core/tui/form.ts";
 import {
   type BoardStyle,

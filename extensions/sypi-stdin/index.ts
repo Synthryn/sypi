@@ -9,7 +9,7 @@
  * owns stdin as its protocol channel.
  */
 import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent";
-import { deliverUserMessage } from "../../core/index.ts";
+import { deliverUserMessage } from "../../core/deliver.ts";
 
 /** Hard ceiling on ingested stdin — generous for a log tail, bounded enough
  *  that a stray multi-MB pipe never floods the context. */

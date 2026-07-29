@@ -9,7 +9,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent";
-import { type Finding, type GateDescriptor } from "../../core/index.ts";
+import type { Finding, GateDescriptor } from "../../core/gate.ts";
 import { discoverGate, findGateRoot, parseGateOutput } from "../../core/gate.ts";
 import {
   BASELINE_ENTRY,

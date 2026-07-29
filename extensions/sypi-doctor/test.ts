@@ -2,14 +2,10 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import {
-  sypiHome,
-  projectSlug,
-  type AuthMap,
-  type CheapProvider,
-  type GateDescriptor,
-  type Profile,
-} from "../../core/index.ts";
+import { sypiHome, projectSlug } from "../../core/paths.ts";
+import type { AuthMap, CheapProvider } from "../../core/llm-child.ts";
+import type { GateDescriptor } from "../../core/gate.ts";
+import type { Profile } from "../../core/profile.ts";
 import { createHarness } from "../../test/harness.ts";
 import {
   defaultBinaryExists,

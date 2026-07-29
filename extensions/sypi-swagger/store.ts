@@ -10,7 +10,8 @@ import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { Type } from "typebox";
 import type { Static } from "typebox";
-import { readJsonState, stateDir, writeJsonState } from "../../core/index.ts";
+import { readJsonState, writeJsonState } from "../../core/state.ts";
+import { stateDir } from "../../core/paths.ts";
 
 /** A cached, normalized 3.1 spec plus the metadata needed to refresh it. */
 export const CACHE_ENTRY_SCHEMA = Type.Object({

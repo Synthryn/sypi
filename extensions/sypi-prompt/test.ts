@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { MINIMAL_SOLUTION_RULE, TERSE_OUTPUT_RULE, writeProfile } from "../../core/index.ts";
+import { MINIMAL_SOLUTION_RULE, TERSE_OUTPUT_RULE } from "../../core/style.ts";
+import { writeProfile } from "../../core/profile.ts";
 import { createHarness, type Harness } from "../../test/harness.ts";
 import extension from "./index.ts";
 

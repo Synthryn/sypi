@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { ActivityRegistry, ActivityTracker, type Fg, visibleWidth } from "../../core/index.ts";
+import { ActivityRegistry, ActivityTracker } from "../../core/tui/activity.ts";
+import type { Fg } from "../../core/card.ts";
+import { visibleWidth } from "../../core/width.ts";
 import {
   type CardInput,
   formatDuration,

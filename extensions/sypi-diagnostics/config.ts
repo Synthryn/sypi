@@ -7,7 +7,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type Static, Type } from "typebox";
-import { readJsonState, settingsPath, sypiHome, updateJsonState } from "../../core/index.ts";
+import { readJsonState, updateJsonState } from "../../core/state.ts";
+import { settingsPath, sypiHome } from "../../core/paths.ts";
 
 export type Consent = "granted" | "denied";
 

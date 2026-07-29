@@ -5,14 +5,10 @@
  * pure (theme injected), so it tests headless with an identity style.
  */
 import type { Component } from "@synthryn/sypi-tui";
-import {
-  clampLines,
-  type MdColor,
-  rowBudget,
-  rule as ruleLine,
-  truncateToWidth,
-  visibleWidth,
-} from "../../core/index.ts";
+import { clampLines, truncateToWidth, visibleWidth } from "../../core/width.ts";
+import type { MdColor } from "../../core/markdown.ts";
+import { rowBudget } from "../../core/tui/board.ts";
+import { rule as ruleLine } from "../../core/tui/frame.ts";
 import type { TaskDoc } from "./frontmatter.ts";
 import type { BoardData } from "./store.ts";
 

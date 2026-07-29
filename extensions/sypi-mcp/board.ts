@@ -16,8 +16,11 @@ import type {
   SelectListTheme,
 } from "@synthryn/sypi-tui";
 import { SelectList } from "@synthryn/sypi-tui";
-import type { KeyValueRow } from "../../core/index.ts";
-import { clampLines, keyValue, renderSpans, rule, span } from "../../core/index.ts";
+import type { KeyValueRow } from "../../core/tui/keyvalue.ts";
+import { clampLines } from "../../core/width.ts";
+import { keyValue } from "../../core/tui/keyvalue.ts";
+import { renderSpans, span } from "../../core/tui/span.ts";
+import { rule } from "../../core/tui/frame.ts";
 
 /** Paint one theme token onto text (real: `theme.fg`; test: a marker fn). */
 export type Fg = (color: ThemeColor, text: string) => string;

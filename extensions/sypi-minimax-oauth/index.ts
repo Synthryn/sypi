@@ -17,7 +17,8 @@
  */
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
-import { activeProfile, readExtConfig, readProfile, type OAuthTokens } from "../../core/index.ts";
+import { activeProfile, readExtConfig, readProfile } from "../../core/profile.ts";
+import type { OAuthTokens } from "../../core/oauth-device.ts";
 import { OAuthError } from "../../core/oauth-device.ts";
 
 export type MinimaxRegion = "global" | "cn";

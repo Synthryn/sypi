@@ -28,7 +28,7 @@ import {
   type DeliverCtx,
   type DeliverPi,
   MessageDeliveryError,
-} from "../../core/index.ts";
+} from "../../core/deliver.ts";
 import {
   defaultLane,
   isQueueEnabled,

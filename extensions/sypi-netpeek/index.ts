@@ -28,7 +28,7 @@ import { readFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { Type } from "typebox";
 import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent";
-import { genericToolCard, strArg, toolCardRenderers } from "../../core/index.ts";
+import { genericToolCard, strArg, toolCardRenderers } from "../../core/toolcard.ts";
 import type { ListFilter } from "./capture.ts";
 import { formatCurl, formatEntry, formatList, NetworkBuffer } from "./capture.ts";
 import type { CdpTransport } from "./cdp.ts";

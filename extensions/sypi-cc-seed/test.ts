@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { authPath } from "../../core/index.ts";
+import { authPath } from "../../core/paths.ts";
 import { createHarness } from "../../test/harness.ts";
 import sypiCcSeed from "./index.ts";
 

@@ -24,8 +24,8 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ExtensionContext } from "@synthryn/sypi-coding-agent";
 import type { SelectItem } from "@synthryn/sypi-tui";
-import { activeProfile, DEFAULT_PROFILE, pickValue } from "../../core/index.ts";
-// Heavy tui component: type-only in the barrel; the value is deep-imported.
+import { activeProfile, DEFAULT_PROFILE } from "../../core/profile.ts";
+import { pickValue } from "../../core/tui/board.ts";
 import { runForm } from "../../core/tui/form.ts";
 import {
   type AuthMap,

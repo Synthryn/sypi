@@ -28,7 +28,8 @@ import {
   type StopReason,
   type ToolCall,
 } from "@synthryn/sypi-ai/compat";
-import { dumpPrompt, publishIdentityObservation } from "../../core/index.ts";
+import { dumpPrompt } from "../../core/prompt-dump.ts";
+import { publishIdentityObservation } from "../../core/identity-witness.ts";
 import { getUserAgent, IDENTITY_LEAKS, isClaudeOAuthAccessToken } from "./auth.ts";
 import type { AttributionSample } from "./cache-attribution.ts";
 import {

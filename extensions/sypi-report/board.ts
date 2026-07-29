@@ -15,7 +15,7 @@ import type {
 } from "@synthryn/sypi-tui";
 import { SelectList } from "@synthryn/sypi-tui";
 import { basename } from "node:path";
-import { clampLines } from "../../core/index.ts";
+import { clampLines } from "../../core/width.ts";
 import type { ReportRecord } from "./store.ts";
 
 /** One board action the board resolves to (`undefined` = esc/cancel). */

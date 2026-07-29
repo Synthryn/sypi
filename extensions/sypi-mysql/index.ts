@@ -18,12 +18,9 @@ import type {
   SelectListTheme,
 } from "@synthryn/sypi-tui";
 import { SelectList } from "@synthryn/sypi-tui";
-import {
-  boardWithSeparator,
-  type CredentialStore,
-  mountBoard,
-  toolCardRenderers,
-} from "../../core/index.ts";
+import { boardWithSeparator, mountBoard } from "../../core/tui/board.ts";
+import type { CredentialStore } from "../../core/credentials.ts";
+import { toolCardRenderers } from "../../core/toolcard.ts";
 import { CredentialStoreUnavailableError, keyringStore } from "../../core/credentials.ts";
 import { mysqlCardSpec } from "./render.ts";
 import { audit } from "./audit.ts";

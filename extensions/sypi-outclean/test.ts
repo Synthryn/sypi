@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createHarness } from "../../test/harness.ts";
-import { type Profile, writeProfile } from "../../core/index.ts";
+import { type Profile, writeProfile } from "../../core/profile.ts";
 import outclean from "./index.ts";
 import { compressAssistantContent, compressText, DROPPABLE_WORDS } from "./compress.ts";
 

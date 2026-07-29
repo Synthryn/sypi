@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
-import { writeProfile } from "../../core/index.ts";
+import { writeProfile } from "../../core/profile.ts";
 import { createHarness } from "../../test/harness.ts";
 import sypiRtk, { execWithRtkFallback, resetRtkProbe, transformCommand } from "./index.ts";
 

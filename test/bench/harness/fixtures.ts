@@ -8,7 +8,7 @@
  *
  * A session runs entirely inside a throwaway `PI_CODING_AGENT_DIR`: the repo's
  * `core/`, `node_modules/` and the requested extensions are symlinked in (so
- * `../../core/index.ts` and npm deps resolve from the linked extension path),
+ * `../../core/*.ts` and npm deps resolve from the linked extension path),
  * sypi state + profile are pre-seeded (so first-run reconcile is silent), a
  * `models.json` points the model at the mock server, and the project cwd is a
  * separate temp dir. Teardown kills every spawned session (SIGKILL fallback)
@@ -87,7 +87,7 @@ export function seedAgentDir(options: SeedOptions): AgentEnv {
   const agentDir = mkdtempSync(join(tmpdir(), "pi-bench-agent-"));
   const projectDir = mkdtempSync(join(tmpdir(), "pi-bench-proj-"));
 
-  // Resolve `../../core/index.ts` and npm deps from each linked extension path.
+  // Resolve `../../core/*.ts` and npm deps from each linked extension path.
   symlinkSync(join(REPO_ROOT, "core"), join(agentDir, "core"));
   symlinkSync(join(REPO_ROOT, "node_modules"), join(agentDir, "node_modules"));
 

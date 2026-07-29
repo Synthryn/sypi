@@ -9,7 +9,8 @@
  */
 import { join } from "node:path";
 import { Type } from "typebox";
-import { readJsonState, stateDir, writeJsonState } from "../../core/index.ts";
+import { readJsonState, writeJsonState } from "../../core/state.ts";
+import { stateDir } from "../../core/paths.ts";
 import type { Table } from "./types.ts";
 
 const CELL_SCHEMA = Type.Union([Type.String(), Type.Number(), Type.Boolean(), Type.Null()]);

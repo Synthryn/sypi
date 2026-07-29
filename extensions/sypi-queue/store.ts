@@ -7,14 +7,9 @@
  */
 import { join } from "node:path";
 import { Type } from "typebox";
-import {
-  activeProfile,
-  readJsonState,
-  readProfile,
-  stateDir,
-  writeJsonState,
-  writeProfile,
-} from "../../core/index.ts";
+import { activeProfile, readProfile, writeProfile } from "../../core/profile.ts";
+import { readJsonState, writeJsonState } from "../../core/state.ts";
+import { stateDir } from "../../core/paths.ts";
 
 /** The legacy persisted armed flag (migration-read only). */
 const LEGACY_STATE_SCHEMA = Type.Object({

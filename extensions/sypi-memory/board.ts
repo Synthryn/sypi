@@ -13,7 +13,7 @@ import type {
   SelectListTheme,
 } from "@synthryn/sypi-tui";
 import { SelectList } from "@synthryn/sypi-tui";
-import { clampLines } from "../../core/index.ts";
+import { clampLines } from "../../core/width.ts";
 import type { MemoryRecord } from "./store.ts";
 
 /** A board row: a stored note, plus its search score when the board is filtered. */

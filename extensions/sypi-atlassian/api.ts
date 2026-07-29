@@ -13,7 +13,8 @@
  */
 import { chmodSync, existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { stateDir, type OAuthTokens } from "../../core/index.ts";
+import { stateDir } from "../../core/paths.ts";
+import type { OAuthTokens } from "../../core/oauth-device.ts";
 import { refreshAuthCodeTokens } from "../../core/oauth-code.ts";
 import { CredentialStoreUnavailableError, type CredentialStore } from "../../core/credentials.ts";
 

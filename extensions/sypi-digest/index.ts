@@ -7,7 +7,8 @@
 import { join } from "node:path";
 import { Type, type Static } from "typebox";
 import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent";
-import { projectDir, readJsonState, writeJsonState } from "../../core/index.ts";
+import { projectDir } from "../../core/paths.ts";
+import { readJsonState, writeJsonState } from "../../core/state.ts";
 
 const GIT_TIMEOUT_MS = 2_000;
 const MAX_SHOWN = 10;

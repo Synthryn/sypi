@@ -9,7 +9,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
-import { projectDir } from "../../core/index.ts";
+import { projectDir } from "../../core/paths.ts";
 import { DEFAULT_CONFIG, findOrdnaRoot, readConfig, type OrdnaConfig } from "./config.ts";
 import { parseTask, serializeTask, type TaskDoc, type TaskMeta } from "./frontmatter.ts";
 

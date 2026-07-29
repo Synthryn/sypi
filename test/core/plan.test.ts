@@ -5,7 +5,7 @@
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
-import { profilePath, resetProfileWatch, setActiveProfile } from "../../core/index.ts";
+import { profilePath, resetProfileWatch, setActiveProfile } from "../../core/profile.ts";
 import {
   approvePlan,
   DEFAULT_MIN_STEPS,

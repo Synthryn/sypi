@@ -23,43 +23,35 @@ import type {
   SelectListTheme,
 } from "@synthryn/sypi-tui";
 import { SelectList } from "@synthryn/sypi-tui";
-import type {
-  Fg,
-  MouseAwareComponent,
-  Profile,
-  ProfileField,
-  ToggleGate,
-} from "../../core/index.ts";
+import type { Fg } from "../../core/card.ts";
+import type { MouseAwareComponent } from "../../core/tui/board.ts";
+import type { Profile, ProfileField, ToggleGate } from "../../core/profile.ts";
 import {
   activeProfile,
   blockDescription,
-  boardWithSeparator,
-  boundTheme,
   DEFAULT_PROFILE,
   describeProfileDiagnostic,
   gateAllows,
   getProfileField,
   incleanFillerEnabled,
-  sypiHome,
   listProfiles,
-  mountBoard,
-  padTo,
   profileFieldCatalog,
   profilePath,
-  projectOverrideDir,
   readProfile,
   readProfileReport,
   readState,
   resolvedProfileDiagnostics,
   setActiveProfile,
-  selectListHitTest,
   setGateEntry,
   setProfileField,
-  stateDir,
-  visibleWidth,
   writeProfile,
   writeState,
-} from "../../core/index.ts";
+} from "../../core/profile.ts";
+import { boardWithSeparator, mountBoard, selectListHitTest } from "../../core/tui/board.ts";
+import { boundTheme } from "../../core/tui/span.ts";
+import { sypiHome, projectOverrideDir, stateDir } from "../../core/paths.ts";
+import { padTo } from "../../core/tui/layout.ts";
+import { visibleWidth } from "../../core/width.ts";
 import { type FormStep, runForm } from "../../core/tui/form.ts";
 
 const PICKER_MAX_VISIBLE = 10;

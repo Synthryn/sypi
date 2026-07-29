@@ -2,7 +2,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Check } from "typebox/value";
 import { describe, expect, it } from "vitest";
-import { stateDir } from "../../core/index.ts";
+import { stateDir } from "../../core/paths.ts";
 import { createHarness, type Harness, type ToolResultLike } from "../../test/harness.ts";
 import { type PlaybookConfig, DEFAULT_CONFIG } from "./config.ts";
 import { type PlaybookDeps, registerPlaybook } from "./index.ts";

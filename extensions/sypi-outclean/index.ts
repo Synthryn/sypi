@@ -8,7 +8,7 @@
  * arguments, and thinking blocks pass through byte for byte. Off by default.
  */
 import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
-import { activeProfile, readProfile } from "../../core/index.ts";
+import { activeProfile, readProfile } from "../../core/profile.ts";
 import { compressAssistantContent, outcleanProseEnabled } from "./compress.ts";
 
 function assistantContent(message: unknown): unknown[] | undefined {

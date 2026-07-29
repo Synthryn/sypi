@@ -6,12 +6,9 @@
  * extension no longer touches the message list.
  */
 import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
-import {
-  composeSystemPrompt,
-  dumpPrompt,
-  promptSwitchesFor,
-  resolveProfile,
-} from "../../core/index.ts";
+import { composeSystemPrompt, promptSwitchesFor } from "../../core/prompt.ts";
+import { dumpPrompt } from "../../core/prompt-dump.ts";
+import { resolveProfile } from "../../core/profile.ts";
 
 export default function (pi: ExtensionAPI): void {
   pi.on("before_agent_start", async (event, ctx) => {

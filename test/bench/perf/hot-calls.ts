@@ -9,7 +9,8 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { loadRuleset, readProfile, writeProfile, writeRuleset } from "../../../core/index.ts";
+import { loadRuleset, writeRuleset } from "../../../core/perm-client.ts";
+import { readProfile, writeProfile } from "../../../core/profile.ts";
 
 const RULESET_NAME = "bench";
 const PROFILE_NAME = "bench";

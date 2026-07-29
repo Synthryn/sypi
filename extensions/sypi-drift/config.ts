@@ -6,7 +6,7 @@
  */
 import { Type } from "typebox";
 import { Check } from "typebox/value";
-import { activeProfile, readProfile } from "../../core/index.ts";
+import { activeProfile, readProfile } from "../../core/profile.ts";
 import type { NightWindow } from "./nag.ts";
 
 export interface DriftConfig {

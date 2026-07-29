@@ -9,7 +9,7 @@ import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
-import { resetStateCache, writeJsonState } from "../../core/index.ts";
+import { resetStateCache, writeJsonState } from "../../core/state.ts";
 import { createHarness, type Harness } from "../../test/harness.ts";
 import digestExtension, {
   digestStatePath,

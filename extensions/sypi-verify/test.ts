@@ -3,7 +3,8 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { type Finding, type GateDescriptor, projectDir } from "../../core/index.ts";
+import type { Finding, GateDescriptor } from "../../core/gate.ts";
+import { projectDir } from "../../core/paths.ts";
 import { createHarness, type Harness } from "../../test/harness.ts";
 import {
   BASELINE_ENTRY,

@@ -44,21 +44,17 @@ import type {
   SelectListTheme,
 } from "@synthryn/sypi-tui";
 import { SelectList } from "@synthryn/sypi-tui";
-import type { Profile, ToggleGate } from "../../core/index.ts";
+import type { Profile, ToggleGate } from "../../core/profile.ts";
 import {
   activeProfile,
-  agentDir,
-  clampLines,
   gateAllows,
-  sypiHome,
-  mountBoard,
-  pickValue,
-  projectOverrideDir,
   readProfile,
   setGateEntry,
-  stateDir,
   writeProfile,
-} from "../../core/index.ts";
+} from "../../core/profile.ts";
+import { agentDir, sypiHome, projectOverrideDir, stateDir } from "../../core/paths.ts";
+import { clampLines } from "../../core/width.ts";
+import { mountBoard, pickValue } from "../../core/tui/board.ts";
 import { type FormStep, runForm } from "../../core/tui/form.ts";
 import type { DiscoveredSkill } from "./install.ts";
 import {

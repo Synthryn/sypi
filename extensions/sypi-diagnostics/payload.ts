@@ -10,7 +10,7 @@
  * free text, absolute paths, prompts, arguments and tool output never reach a
  * builder in the first place.
  */
-import { SPEC_SET } from "../../core/index.ts";
+import { SPEC_SET } from "../../core/spec.ts";
 
 export const PAYLOAD_SCHEMA = 1;
 

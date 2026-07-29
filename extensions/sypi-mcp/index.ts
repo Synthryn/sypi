@@ -11,20 +11,13 @@ import { Type } from "typebox";
 import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent";
 import { getSelectListTheme } from "@synthryn/sypi-coding-agent";
 import type { TSchema } from "typebox";
-import {
-  activeProfile,
-  boundTheme,
-  genericToolCard,
-  mountBoard,
-  pickValue,
-  readProfile,
-  toolCardRenderers,
-  writeProfile,
-} from "../../core/index.ts";
-// Heavy tui component — type-only in the barrel; values deep-imported.
+import { activeProfile, readProfile, writeProfile } from "../../core/profile.ts";
+import { boundTheme } from "../../core/tui/span.ts";
+import { genericToolCard, toolCardRenderers } from "../../core/toolcard.ts";
+import { mountBoard, pickValue } from "../../core/tui/board.ts";
 import { type FormStep, runForm } from "../../core/tui/form.ts";
 import type { SelectItem } from "@synthryn/sypi-tui";
-import type { Profile } from "../../core/index.ts";
+import type { Profile } from "../../core/profile.ts";
 import type { McpBoardAction, McpRow } from "./board.ts";
 import { BOARD_HINT, createMcpBoard } from "./board.ts";
 import { createHttpTransport, McpClient, spawnStdioTransport } from "./client.ts";

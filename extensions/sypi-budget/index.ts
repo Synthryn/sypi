@@ -18,7 +18,8 @@ import type {
   ExtensionContext,
 } from "@synthryn/sypi-coding-agent";
 import type { Component } from "@synthryn/sypi-tui";
-import { assistantUsageMessage, mountBoard, rowBudget } from "../../core/index.ts";
+import { assistantUsageMessage } from "../../core/session-usage.ts";
+import { mountBoard, rowBudget } from "../../core/tui/board.ts";
 import {
   countTokens,
   estimateTokens,

@@ -5,16 +5,10 @@ import { describe, expect, it, vi } from "vitest";
 import type { SelectListTheme } from "@synthryn/sypi-tui";
 import type { ExtensionContext } from "@synthryn/sypi-coding-agent";
 import { createHarness, type Harness } from "../../test/harness.ts";
-import {
-  renderCallLine,
-  renderToolCard,
-  writeProfile,
-  writeState,
-  type AuthCodeCallbackWaiter,
-  type CardInput,
-  type Fg,
-  type Profile,
-} from "../../core/index.ts";
+import { renderCallLine, renderToolCard, type CardInput } from "../../core/toolcard.ts";
+import { writeProfile, writeState, type Profile } from "../../core/profile.ts";
+import type { AuthCodeCallbackWaiter } from "../../core/oauth-code.ts";
+import type { Fg } from "../../core/card.ts";
 import { CredentialStoreUnavailableError, type CredentialStore } from "../../core/credentials.ts";
 import extension, {
   READ_OPS,
