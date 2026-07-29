@@ -14,21 +14,36 @@
       "name": "settings",
       "kind": "command",
       "surface": "builtin",
-      "bar": { "b1": true, "b2": true, "b3": true, "b4": true },
+      "bar": {
+        "b1": true,
+        "b2": true,
+        "b3": true,
+        "b4": true
+      },
       "why": "The host's settings menu; a person opens it, it mounts a surface, and 'settings' is the word."
     },
     {
       "name": "model",
       "kind": "command",
       "surface": "builtin",
-      "bar": { "b1": true, "b2": true, "b3": true, "b4": true },
+      "bar": {
+        "b1": true,
+        "b2": true,
+        "b3": true,
+        "b4": true
+      },
       "why": "Which model answers is the single most consequential choice a user makes, and it opens a picker."
     },
     {
       "name": "scoped-models",
       "kind": "scheduled",
       "surface": "builtin",
-      "bar": { "b1": true, "b2": false, "b3": true, "b4": false },
+      "bar": {
+        "b1": true,
+        "b2": false,
+        "b3": true,
+        "b4": false
+      },
       "why": "Choosing which models the cycle key visits is a key on the /model picker, not a second command, and 'scoped-models' is a coinage nobody types unprompted.",
       "instead": "a key on /model",
       "expires": "core absorption of the model surface - the inherited tree is not edited for taxonomy alone"
@@ -37,70 +52,120 @@
       "name": "export",
       "kind": "command",
       "surface": "builtin",
-      "bar": { "b1": true, "b2": true, "b3": true, "b4": true },
+      "bar": {
+        "b1": true,
+        "b2": true,
+        "b3": true,
+        "b4": true
+      },
       "why": "Writing the session out is a human act with a file at the end of it."
     },
     {
       "name": "import",
       "kind": "command",
       "surface": "builtin",
-      "bar": { "b1": true, "b2": true, "b3": true, "b4": true },
+      "bar": {
+        "b1": true,
+        "b2": true,
+        "b3": true,
+        "b4": true
+      },
       "why": "The other half of export; a user looking for one looks for the other under the same word."
     },
     {
       "name": "share",
       "kind": "command",
       "surface": "builtin",
-      "bar": { "b1": true, "b2": true, "b3": true, "b4": true },
+      "bar": {
+        "b1": true,
+        "b2": true,
+        "b3": true,
+        "b4": true
+      },
       "why": "Publishes the session and returns a link - an outward-facing action a person must initiate."
     },
     {
       "name": "copy",
       "kind": "command",
       "surface": "builtin",
-      "bar": { "b1": true, "b2": true, "b3": true, "b4": true },
+      "bar": {
+        "b1": true,
+        "b2": true,
+        "b3": true,
+        "b4": true
+      },
       "why": "Clipboard is a human destination by definition, and the receipt is the paste."
     },
     {
       "name": "name",
       "kind": "command",
       "surface": "builtin",
-      "bar": { "b1": true, "b2": true, "b3": true, "b4": true },
+      "bar": {
+        "b1": true,
+        "b2": true,
+        "b3": true,
+        "b4": true
+      },
       "why": "Naming a session is how a person finds it again later; the value is theirs and nothing else sets it."
     },
     {
       "name": "session",
       "kind": "command",
       "surface": "builtin",
-      "bar": { "b1": true, "b2": true, "b3": true, "b4": true },
+      "bar": {
+        "b1": true,
+        "b2": true,
+        "b3": true,
+        "b4": true
+      },
       "why": "Reads out where this session stands - a surface, asked for by a person."
     },
     {
       "name": "changelog",
       "kind": "command",
       "surface": "builtin",
-      "bar": { "b1": true, "b2": true, "b3": true, "b4": true },
+      "bar": {
+        "b1": true,
+        "b2": true,
+        "b3": true,
+        "b4": true
+      },
       "why": "What changed under them between versions; no other surface carries it."
     },
     {
       "name": "hotkeys",
       "kind": "command",
       "surface": "builtin",
-      "bar": { "b1": true, "b2": true, "b3": true, "b4": true },
+      "bar": {
+        "b1": true,
+        "b2": true,
+        "b3": true,
+        "b4": true
+      },
       "why": "The discoverability surface for every key; a user who cannot find it has no other route."
     },
     {
       "name": "fork",
       "kind": "command",
       "surface": "builtin",
-      "bar": { "b1": true, "b2": true, "b3": true, "b4": true },
+      "bar": {
+        "b1": true,
+        "b2": true,
+        "b3": true,
+        "b4": true
+      },
       "why": "Branching the conversation from an earlier point is a deliberate act with a new session as its receipt."
     },
     {
       "name": "clone",
       "kind": "scheduled",
       "surface": "builtin",
-      "bar": { "b1": true, "b2": false, "b3": true, "b4": true },
+      "bar": {
+        "b1": true,
+        "b2": false,
+        "b3": true,
+        "b4": true
+      },
       "why": "Duplicating at the current position is forking from the last message; two words for one operation on the session tree.",
       "instead": "/fork with no argument",
       "expires": "core absorption of session lifecycle - the inherited tree is not edited for taxonomy alone"
@@ -109,113 +174,192 @@
       "name": "tree",
       "kind": "command",
       "surface": "builtin",
-      "bar": { "b1": true, "b2": true, "b3": true, "b4": true },
+      "bar": {
+        "b1": true,
+        "b2": true,
+        "b3": true,
+        "b4": true
+      },
       "why": "Navigating between branches is standing state with its own surface; fork and clone create, tree moves."
     },
     {
       "name": "trust",
       "kind": "command",
       "surface": "builtin",
-      "bar": { "b1": true, "b2": true, "b3": true, "b4": true },
+      "bar": {
+        "b1": true,
+        "b2": true,
+        "b3": true,
+        "b4": true
+      },
       "why": "A trust decision is a security boundary only a person may set, and it must be revisitable by name."
     },
     {
       "name": "login",
       "kind": "command",
       "surface": "builtin",
-      "bar": { "b1": true, "b2": true, "b3": true, "b4": true },
+      "bar": {
+        "b1": true,
+        "b2": true,
+        "b3": true,
+        "b4": true
+      },
       "why": "Credentials come from a person and nowhere else; this is the first command a new user needs."
     },
     {
       "name": "logout",
       "kind": "command",
       "surface": "builtin",
-      "bar": { "b1": true, "b2": true, "b3": true, "b4": true },
+      "bar": {
+        "b1": true,
+        "b2": true,
+        "b3": true,
+        "b4": true
+      },
       "why": "Universally paired with login across every tool a user has ever used; migration beats economy here."
     },
     {
       "name": "new",
       "kind": "command",
       "surface": "builtin",
-      "bar": { "b1": true, "b2": true, "b3": true, "b4": true },
+      "bar": {
+        "b1": true,
+        "b2": true,
+        "b3": true,
+        "b4": true
+      },
       "why": "Starting over is the most-reached-for action in any session-based tool."
     },
     {
       "name": "compact",
       "kind": "command",
       "surface": "builtin",
-      "bar": { "b1": true, "b2": true, "b3": true, "b4": true },
+      "bar": {
+        "b1": true,
+        "b2": true,
+        "b3": true,
+        "b4": true
+      },
       "why": "Compaction is an announced cache reset with a real cost, so a user must be able to choose its moment."
     },
     {
       "name": "resume",
       "kind": "command",
       "surface": "builtin",
-      "bar": { "b1": true, "b2": true, "b3": true, "b4": true },
+      "bar": {
+        "b1": true,
+        "b2": true,
+        "b3": true,
+        "b4": true
+      },
       "why": "Picking up an earlier session is human-initiated and opens a picker."
     },
     {
       "name": "reload",
       "kind": "command",
       "surface": "builtin",
-      "bar": { "b1": true, "b2": true, "b3": true, "b4": true },
+      "bar": {
+        "b1": true,
+        "b2": true,
+        "b3": true,
+        "b4": true
+      },
       "why": "The decided alternative to a file watcher; without it every extension edit costs a restart."
     },
     {
       "name": "quit",
       "kind": "command",
       "surface": "builtin",
-      "bar": { "b1": true, "b2": true, "b3": true, "b4": true },
+      "bar": {
+        "b1": true,
+        "b2": true,
+        "b3": true,
+        "b4": true
+      },
       "why": "Leaving is a person's decision and must always have a name."
     },
-
     {
       "name": "agents",
       "kind": "command",
       "surface": "extensions/sypi-subagents",
-      "bar": { "b1": true, "b2": true, "b3": true, "b4": true },
+      "bar": {
+        "b1": true,
+        "b2": true,
+        "b3": true,
+        "b4": true
+      },
       "why": "The roster board is standing state a person picks from; orchestration mode folded in as `/agents ultra` rather than earning its own name."
     },
     {
       "name": "subagents",
       "kind": "command",
       "surface": "extensions/sypi-subagents",
-      "bar": { "b1": true, "b2": true, "b3": true, "b4": true },
+      "bar": {
+        "b1": true,
+        "b2": true,
+        "b3": true,
+        "b4": true
+      },
       "why": "The live monitor must stay anchored beside streaming work while /agents is a centered board, and L15 forbids one mount doing both."
     },
     {
       "name": "budget",
       "kind": "command",
       "surface": "extensions/sypi-budget",
-      "bar": { "b1": true, "b2": true, "b3": true, "b4": true },
+      "bar": {
+        "b1": true,
+        "b2": true,
+        "b3": true,
+        "b4": true
+      },
       "why": "Where the prefix and conversation budgets stand is standing state with its own board, and no tool exposes it to the model."
     },
     {
       "name": "cacheaudit",
       "kind": "command",
       "surface": "extensions/sypi-cacheaudit",
-      "bar": { "b1": true, "b2": true, "b3": true, "b4": true },
+      "bar": {
+        "b1": true,
+        "b2": true,
+        "b3": true,
+        "b4": true
+      },
       "why": "Reads as a /budget subcommand and would be one, but L10 forbids an extension importing a sibling; it stays a command until the budget domain absorbs both."
     },
     {
       "name": "review",
       "kind": "command",
       "surface": "extensions/sypi-checkpoint",
-      "bar": { "b1": true, "b2": true, "b3": true, "b4": true },
+      "bar": {
+        "b1": true,
+        "b2": true,
+        "b3": true,
+        "b4": true
+      },
       "why": "Reading a diff before trusting it is the human half of the checkpoint domain; the tool half never shows a diff to a person."
     },
     {
       "name": "undo",
       "kind": "command",
       "surface": "extensions/sypi-checkpoint",
-      "bar": { "b1": true, "b2": true, "b3": true, "b4": true },
+      "bar": {
+        "b1": true,
+        "b2": true,
+        "b3": true,
+        "b4": true
+      },
       "why": "Reverting the model's writes is the one action that must never require the model's cooperation, and 'undo' is the only word for it."
     },
     {
       "name": "tokens",
       "kind": "command",
       "surface": "extensions/sypi-context",
-      "bar": { "b1": true, "b2": true, "b3": true, "b4": true },
+      "bar": {
+        "b1": true,
+        "b2": true,
+        "b3": true,
+        "b4": true
+      },
       "why": "What is eating context is the number this whole project optimizes for; it opens a board and the model never asks."
     },
     {
@@ -229,35 +373,60 @@
       "name": "doctor",
       "kind": "command",
       "surface": "extensions/sypi-doctor",
-      "bar": { "b1": true, "b2": true, "b3": true, "b4": true },
+      "bar": {
+        "b1": true,
+        "b2": true,
+        "b3": true,
+        "b4": true
+      },
       "why": "The read-only health aggregator a user runs when something is wrong, and the word is standard across developer tooling."
     },
     {
       "name": "effort",
       "kind": "command",
       "surface": "extensions/sypi-effort",
-      "bar": { "b1": true, "b2": true, "b3": true, "b4": true },
+      "bar": {
+        "b1": true,
+        "b2": true,
+        "b3": true,
+        "b4": true
+      },
       "why": "Opens a picker over the thinking levels; a bare fast-path argument covers the user who already knows which one."
     },
     {
       "name": "ext",
       "kind": "command",
       "surface": "extensions/sypi-ext",
-      "bar": { "b1": true, "b2": true, "b3": true, "b4": true },
+      "bar": {
+        "b1": true,
+        "b2": true,
+        "b3": true,
+        "b4": true
+      },
       "why": "The core is deliberately tight, so the command that installs the rest is how a user assembles the product they want."
     },
     {
       "name": "goal",
       "kind": "command",
       "surface": "extensions/sypi-goal",
-      "bar": { "b1": true, "b2": true, "b3": true, "b4": true },
+      "bar": {
+        "b1": true,
+        "b2": true,
+        "b3": true,
+        "b4": true
+      },
       "why": "The user sets the goal the model then reads; the same word is a tool on the model's side and a command on theirs, deliberately."
     },
     {
       "name": "permissions",
       "kind": "command",
       "surface": "extensions/sypi-permissions",
-      "bar": { "b1": true, "b2": true, "b3": true, "b4": true },
+      "bar": {
+        "b1": true,
+        "b2": true,
+        "b3": true,
+        "b4": true
+      },
       "why": "The word users arriving from other harnesses already type, and the session-wide bypass folded in as `/permissions off` rather than keeping a second name."
     },
     {
@@ -271,28 +440,48 @@
       "name": "plan",
       "kind": "command",
       "surface": "extensions/sypi-plan",
-      "bar": { "b1": true, "b2": true, "b3": true, "b4": true },
+      "bar": {
+        "b1": true,
+        "b2": true,
+        "b3": true,
+        "b4": true
+      },
       "why": "A plan is approved by a person before it becomes the task list; approval is the whole point and cannot be a tool call."
     },
     {
       "name": "profile",
       "kind": "command",
       "surface": "extensions/sypi-profile",
-      "bar": { "b1": true, "b2": true, "b3": true, "b4": true },
+      "bar": {
+        "b1": true,
+        "b2": true,
+        "b3": true,
+        "b4": true
+      },
       "why": "Profiles are the centerpiece: the one surface that decides everything else about the harness."
     },
     {
       "name": "provider",
       "kind": "command",
       "surface": "extensions/sypi-openrouter",
-      "bar": { "b1": true, "b2": true, "b3": true, "b4": true },
+      "bar": {
+        "b1": true,
+        "b2": true,
+        "b3": true,
+        "b4": true
+      },
       "why": "Pinning which upstream serves a model is a routing choice with cost and latency consequences; no other surface exposes it."
     },
     {
       "name": "queue",
       "kind": "command",
       "surface": "extensions/sypi-queue",
-      "bar": { "b1": true, "b2": true, "b3": true, "b4": true },
+      "bar": {
+        "b1": true,
+        "b2": true,
+        "b3": true,
+        "b4": true
+      },
       "why": "Typing while the agent works is a human-only behavior, and 'queue' is the word - the previous name was one letter nobody would guess."
     },
     {
@@ -306,21 +495,36 @@
       "name": "report",
       "kind": "command",
       "surface": "extensions/sypi-report",
-      "bar": { "b1": true, "b2": true, "b3": true, "b4": true },
+      "bar": {
+        "b1": true,
+        "b2": true,
+        "b3": true,
+        "b4": true
+      },
       "why": "Filing a report is a one-line human act at the moment of annoyance; making it two steps means it never happens."
     },
     {
       "name": "schedule",
       "kind": "command",
       "surface": "extensions/sypi-scheduler",
-      "bar": { "b1": true, "b2": true, "b3": true, "b4": true },
+      "bar": {
+        "b1": true,
+        "b2": true,
+        "b3": true,
+        "b4": true
+      },
       "why": "Standing scheduled prompts are state a person owns and must be able to review; the board is that review."
     },
     {
       "name": "history",
       "kind": "scheduled",
       "surface": "extensions/sypi-sessions",
-      "bar": { "b1": true, "b2": false, "b3": true, "b4": true },
+      "bar": {
+        "b1": true,
+        "b2": false,
+        "b3": true,
+        "b4": true
+      },
       "why": "Two names for resuming an earlier session: the host's flat picker and this richer board. Ours should replace the built-in rather than sit beside it.",
       "instead": "/resume, once this board replaces the built-in picker",
       "expires": "core absorption of session lifecycle - an extension cannot replace a built-in command today"
@@ -336,39 +540,62 @@
       "name": "usage",
       "kind": "command",
       "surface": "extensions/sypi-statusline",
-      "bar": { "b1": true, "b2": true, "b3": true, "b4": true },
+      "bar": {
+        "b1": true,
+        "b2": true,
+        "b3": true,
+        "b4": true
+      },
       "why": "Where the subscription windows stand decides whether a person keeps working; the statusline shows a pill, this shows the ledger."
     },
     {
       "name": "tasks",
       "kind": "command",
       "surface": "extensions/sypi-tasks",
-      "bar": { "b1": true, "b2": true, "b3": true, "b4": true },
+      "bar": {
+        "b1": true,
+        "b2": true,
+        "b3": true,
+        "b4": true
+      },
       "why": "A board a person reads and moves rows on; the model reaches the same store through the tasks tool, which is the split this bar exists to make."
     },
     {
       "name": "theme",
       "kind": "command",
       "surface": "extensions/sypi-theme",
-      "bar": { "b1": true, "b2": true, "b3": true, "b4": true },
+      "bar": {
+        "b1": true,
+        "b2": true,
+        "b3": true,
+        "b4": true
+      },
       "why": "Colour is a preference only a person holds, and it has to be tried to be judged, so a picker beats a config field."
     },
-
     {
       "name": "ultracode",
       "kind": "rejected",
       "surface": "extensions/sypi-subagents",
-      "bar": { "b1": true, "b2": false, "b3": true, "b4": false },
+      "bar": {
+        "b1": true,
+        "b2": false,
+        "b3": true,
+        "b4": false
+      },
       "why": "A session mode inside the subagent domain, under a coined word nobody would type looking for 'make it fan work out'.",
       "instead": "/agents ultra [on|off|status]"
     },
-
     {
       "name": "atlassian",
       "kind": "command",
       "optional": true,
       "surface": "extensions/sypi-atlassian",
-      "bar": { "b1": true, "b2": true, "b3": true, "b4": true },
+      "bar": {
+        "b1": true,
+        "b2": true,
+        "b3": true,
+        "b4": true
+      },
       "why": "The auth board for an optional integration; naming the backend is what makes it findable, and L2 permits an integration target here."
     },
     {
@@ -376,7 +603,12 @@
       "kind": "scheduled",
       "optional": true,
       "surface": "extensions/sypi-diagnostics",
-      "bar": { "b1": true, "b2": false, "b3": true, "b4": true },
+      "bar": {
+        "b1": true,
+        "b2": false,
+        "b3": true,
+        "b4": true
+      },
       "why": "A second read-only health surface beside /doctor; a user with something broken should not have to know which of two words to try.",
       "instead": "/doctor",
       "expires": "extension triage - the two surfaces merge or one is cut"
@@ -386,7 +618,12 @@
       "kind": "command",
       "optional": true,
       "surface": "extensions/sypi-mcp",
-      "bar": { "b1": true, "b2": true, "b3": true, "b4": true },
+      "bar": {
+        "b1": true,
+        "b2": true,
+        "b3": true,
+        "b4": true
+      },
       "why": "Which servers are connected is standing state; the protocol name is the only word for it and L2 permits a protocol."
     },
     {
@@ -394,7 +631,12 @@
       "kind": "command",
       "optional": true,
       "surface": "extensions/sypi-view",
-      "bar": { "b1": true, "b2": true, "b3": true, "b4": true },
+      "bar": {
+        "b1": true,
+        "b2": true,
+        "b3": true,
+        "b4": true
+      },
       "why": "Renders a file inline on demand; the extension is optional so this costs nothing by default."
     },
     {
@@ -402,7 +644,12 @@
       "kind": "command",
       "optional": true,
       "surface": "extensions/sypi-memory",
-      "bar": { "b1": true, "b2": true, "b3": true, "b4": true },
+      "bar": {
+        "b1": true,
+        "b2": true,
+        "b3": true,
+        "b4": true
+      },
       "why": "A person needs to see and prune what was remembered about them; the model's half is the memory tool."
     },
     {
@@ -410,7 +657,12 @@
       "kind": "command",
       "optional": true,
       "surface": "extensions/sypi-mysql",
-      "bar": { "b1": true, "b2": true, "b3": true, "b4": true },
+      "bar": {
+        "b1": true,
+        "b2": true,
+        "b3": true,
+        "b4": true
+      },
       "why": "The connection registry, credentials and prod-unlock are decisions only a person may make; the model never opens this board."
     },
     {
@@ -418,7 +670,12 @@
       "kind": "command",
       "optional": true,
       "surface": "extensions/sypi-skills",
-      "bar": { "b1": true, "b2": true, "b3": true, "b4": true },
+      "bar": {
+        "b1": true,
+        "b2": true,
+        "b3": true,
+        "b4": true
+      },
       "why": "Which skills are live is profile-gated standing state a person edits."
     },
     {
@@ -426,7 +683,12 @@
       "kind": "command",
       "optional": true,
       "surface": "extensions/sypi-slop",
-      "bar": { "b1": true, "b2": true, "b3": true, "b4": true },
+      "bar": {
+        "b1": true,
+        "b2": true,
+        "b3": true,
+        "b4": true
+      },
       "why": "The rules are user-editable and the report is for a person to read; the model gets the same scan through the slop tool."
     }
   ],
@@ -577,6 +839,13 @@
       "why": "Queries a spec without pouring the document into context."
     },
     {
+      "name": "tracker",
+      "domain": "tracker",
+      "optional": true,
+      "surface": "extensions/sypi-tracker",
+      "why": "One tool over the profile-selected issue-tracker backend; the vendor is a roster row, never a second schema."
+    },
+    {
       "name": "web",
       "domain": "web",
       "optional": true,
@@ -584,12 +853,11 @@
       "why": "Key-free fetch that returns readable markdown; L4 forbids the alternative."
     },
     {
-      "name": "mcp:*",
+      "name": "mcp",
       "domain": "mcp",
       "optional": true,
-      "dynamic": true,
       "surface": "extensions/sypi-mcp",
-      "why": "Names are computed per connected server, so there is nothing to enumerate here. Schemas load lazily and MCP is off by default, so an unused server costs no prefix."
+      "why": "One dispatcher tool for the whole protocol: list for discovery, schema fetched on demand as a tool result, call to invoke. The prefix cost is one constant definition regardless of server count, and nothing registers with no spawnable server."
     }
   ]
 }
