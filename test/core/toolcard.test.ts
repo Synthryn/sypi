@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type Fg, visibleWidth } from "../../core/index.ts";
+import { ActivityRegistry, ActivityTracker, type Fg, visibleWidth } from "../../core/index.ts";
 import {
   type CardInput,
   formatDuration,
@@ -163,6 +163,61 @@ describe("toolCardRenderers: registration surface", () => {
     expect(header).toContain("web");
     expect(header).toContain("2 lines");
     expect(comp.render(200)[0]).toContain("╭");
+  });
+});
+
+function wired(): { registry: ActivityRegistry; tracker: ActivityTracker } {
+  const registry = new ActivityRegistry();
+  return { registry, tracker: new ActivityTracker(registry, () => 0) };
+}
+
+describe("toolCardRenderers: the live activity feed", () => {
+  const theme = { fg } as unknown as Parameters<
+    ReturnType<typeof toolCardRenderers>["renderCall"]
+  >[1];
+
+  it("declares the tool's own phrasing at registration", () => {
+    const { registry, tracker } = wired();
+    const spec = genericToolCard({
+      activity: { verb: "fetching", subject: (a) => strArg(a, "url") ?? "" },
+    });
+    toolCardRenderers("web", spec, { registry, tracker });
+    expect(registry.get("web")?.verb).toBe("fetching");
+  });
+
+  it("declares nothing for a tool that stated nothing", () => {
+    const { registry, tracker } = wired();
+    toolCardRenderers("web", genericToolCard(), { registry, tracker });
+    expect(registry.size).toBe(0);
+  });
+
+  it("begins on the first streamed fragment and refines as arguments arrive", () => {
+    const { registry, tracker } = wired();
+    const spec = genericToolCard({
+      activity: { verb: "fetching", subject: (a) => strArg(a, "url") ?? "" },
+    });
+    const r = toolCardRenderers("web", spec, { registry, tracker });
+    const state: Record<string, unknown> = {};
+    r.renderCall({}, theme, ctx({ isPartial: true, state }));
+    expect(tracker.current()).toMatchObject({ verb: "fetching", subject: "" });
+    r.renderCall({ url: "https://example.com/page" }, theme, ctx({ isPartial: true, state }));
+    expect(tracker.current()?.subject).toBe("page");
+  });
+
+  it("drops the call from the live set once its card settles", () => {
+    const { registry, tracker } = wired();
+    const spec = genericToolCard({ activity: { verb: "fetching" } });
+    const r = toolCardRenderers("web", spec, { registry, tracker });
+    const state: Record<string, unknown> = {};
+    r.renderCall({}, theme, ctx({ isPartial: true, state }));
+    expect(tracker.size).toBe(1);
+    r.renderResult(
+      { content: [{ type: "text", text: "ok" }] } as never,
+      { expanded: false, isPartial: false } as never,
+      theme,
+      ctx({ state }),
+    );
+    expect(tracker.size).toBe(0);
   });
 });
 

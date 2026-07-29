@@ -48,7 +48,7 @@ export function padTo(text: string, width: number): string {
 }
 
 /** Fit one line to at most `width` columns (ANSI/wide-glyph aware, ellipsis on cut). */
-function fit(line: string, width: number): string {
+export function fitLine(line: string, width: number): string {
   if (width <= 0) return "";
   return visibleWidth(line) <= width ? line : truncateToWidth(line, width, "…");
 }
@@ -78,7 +78,7 @@ export function box(child: LineBuilder, options: BoxOptions = {}): LineBuilder {
   return (width) => {
     const inner = Math.max(1, width - left - right);
     const body = child(inner).map((line) => {
-      const fitted = fit(line, inner);
+      const fitted = fitLine(line, inner);
       const offset = alignOffset(align, inner - visibleWidth(fitted));
       return " ".repeat(left + offset) + fitted;
     });
@@ -95,7 +95,11 @@ export function hstack(columns: readonly Column[], options: HstackOptions = {}):
   const collapseBelow = options.collapseBelow ?? 0;
   const sep = " ".repeat(gap);
   return (width) => {
-    if (width < collapseBelow) return columns.flatMap((column) => column.child(width));
+    // Collapsing must still fit: a stacked column has the whole width to
+    // itself, but a child that over-runs it would crash the renderer.
+    if (width < collapseBelow) {
+      return columns.flatMap((column) => column.child(width).map((line) => fitLine(line, width)));
+    }
     const widths = columnWidths(columns, gap, width);
     const rendered = columns.map((column, i) => {
       const w = widths[i] ?? 0;
@@ -140,7 +144,7 @@ function columnWidths(columns: readonly Column[], gap: number, width: number): n
 
 /** Fit + pad one cell to exactly `width` (trailing pad skipped on the last cell). */
 function cell(line: string, width: number, align: Align, last: boolean): string {
-  const fitted = fit(line, width);
+  const fitted = fitLine(line, width);
   const slack = width - visibleWidth(fitted);
   const lead = alignOffset(align, slack);
   const trail = last ? 0 : slack - lead;

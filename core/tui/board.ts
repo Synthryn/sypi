@@ -263,7 +263,7 @@ const FULL_RESET = "\x1b[0m";
 function centeredPanelBg(theme: Theme): ((line: string) => string) | undefined {
   const { bg } = boundTheme(theme);
   try {
-    const marker = " ";
+    const marker = "\u0000";
     const probe = bg(CENTERED_PANEL_BG, marker);
     const at = probe.indexOf(marker);
     // at <= 0 ⇒ a no-op bg with no opening SGR (identity/test theme) — no panel.

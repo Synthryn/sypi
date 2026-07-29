@@ -1,7 +1,7 @@
 import type { Fg } from "../card.ts";
 import { truncateToWidth, visibleWidth } from "../width.ts";
 import type { Align, Column, LineBuilder } from "./layout.ts";
-import { hstack } from "./layout.ts";
+import { fitLine, hstack } from "./layout.ts";
 import type { StyledText } from "./span.ts";
 import { renderSpans, styledWidth } from "./span.ts";
 
@@ -48,12 +48,14 @@ export function table(spec: TableSpec, fg: Fg): LineBuilder {
     return hstack(columns, { gap });
   };
   return (width) => {
-    if (spec.rows.length === 0) return [renderSpans(spec.empty ?? "no rows", fg)];
+    if (spec.rows.length === 0) return [fitLine(renderSpans(spec.empty ?? "no rows", fg), width)];
     if (collapseBelow > 0 && width < collapseBelow) {
       const out: string[] = [];
       spec.rows.forEach((row, ri) => {
         if (ri > 0) out.push("");
-        cols.forEach((column, i) => out.push(renderSpans([column.header, " ", row[i] ?? ""], fg)));
+        cols.forEach((column, i) =>
+          out.push(fitLine(renderSpans([column.header, " ", row[i] ?? ""], fg), width)),
+        );
       });
       return out;
     }
@@ -91,7 +93,7 @@ export function dottedLeaders(
   const leader = options.leader ?? ".";
   const indent = Math.max(0, options.indent ?? 2);
   return (width) => {
-    if (rows.length === 0) return [renderSpans(options.empty ?? "no rows", fg)];
+    if (rows.length === 0) return [fitLine(renderSpans(options.empty ?? "no rows", fg), width)];
     return rows.map((row) => {
       let value = renderSpans(row.value, fg);
       if (visibleWidth(value) > width) value = truncateToWidth(value, width, "…");

@@ -4,7 +4,18 @@
  */
 import { describe, expect, it } from "vitest";
 import { abortReachSetting, motionSetting } from "../../core/profile.ts";
-import { motionAllowed, motionLevel, parseMotionLevel } from "../../core/tui/motion.ts";
+import {
+  ACTIVITY_MOTION,
+  INTRO_MOTION,
+  MOTION_SPECS,
+  motionAllowed,
+  motionFrame,
+  motionLevel,
+  motionPeriodMs,
+  motionSpec,
+  parseMotionLevel,
+  signatureMotion,
+} from "../../core/tui/motion.ts";
 
 describe("motionLevel", () => {
   it("defaults to full and coerces a known level", () => {
@@ -47,22 +58,82 @@ describe("profile fields", () => {
 
 describe("motionAllowed", () => {
   it("never animates a surface being read", () => {
-    expect(motionAllowed("full", "essential", false)).toBe(false);
-    expect(motionAllowed("full", "decorative", false)).toBe(false);
+    for (const intensity of ["essential", "decorative", "signature"] as const) {
+      expect(motionAllowed("full", intensity, "settled")).toBe(false);
+    }
+  });
+
+  it("lets a live surface say work is happening and nothing more", () => {
+    expect(motionAllowed("full", "essential", "live")).toBe(true);
+    expect(motionAllowed("full", "decorative", "live")).toBe(false);
+    expect(motionAllowed("full", "signature", "live")).toBe(false);
   });
 
   it("animates everything on an operated surface at full", () => {
-    expect(motionAllowed("full", "essential", true)).toBe(true);
-    expect(motionAllowed("full", "decorative", true)).toBe(true);
+    expect(motionAllowed("full", "essential", "operated")).toBe(true);
+    expect(motionAllowed("full", "decorative", "operated")).toBe(true);
+    expect(motionAllowed("full", "signature", "operated")).toBe(true);
   });
 
   it("keeps only meaning-carrying motion when reduced", () => {
-    expect(motionAllowed("reduced", "essential", true)).toBe(true);
-    expect(motionAllowed("reduced", "decorative", true)).toBe(false);
+    expect(motionAllowed("reduced", "essential", "operated")).toBe(true);
+    expect(motionAllowed("reduced", "essential", "live")).toBe(true);
+    expect(motionAllowed("reduced", "decorative", "operated")).toBe(false);
+    expect(motionAllowed("reduced", "signature", "operated")).toBe(false);
   });
 
   it("animates nothing at none", () => {
-    expect(motionAllowed("none", "essential", true)).toBe(false);
-    expect(motionAllowed("none", "decorative", true)).toBe(false);
+    for (const intensity of ["essential", "decorative", "signature"] as const) {
+      expect(motionAllowed("none", intensity, "operated")).toBe(false);
+    }
+  });
+});
+
+describe("the motion registry", () => {
+  it("admits exactly one signature moment", () => {
+    const signatures = MOTION_SPECS.filter((spec) => spec.intensity === "signature");
+    expect(signatures).toEqual([INTRO_MOTION]);
+    expect(signatureMotion()).toBe(INTRO_MOTION);
+  });
+
+  it("gives every animation a frame budget, a run time and a stated reason", () => {
+    for (const spec of MOTION_SPECS) {
+      expect(spec.periodMs, spec.id).toBeGreaterThan(0);
+      expect(spec.reason.trim(), spec.id).not.toBe("");
+      if (spec.durationMs !== "sustained") expect(spec.durationMs, spec.id).toBeGreaterThan(0);
+      expect(motionSpec(spec.id)).toBe(spec);
+    }
+  });
+
+  it("names no motion the registry does not carry", () => {
+    expect(motionSpec("confetti")).toBeUndefined();
+  });
+});
+
+describe("motionPeriodMs", () => {
+  it("schedules nothing when the animation is not allowed", () => {
+    expect(motionPeriodMs(ACTIVITY_MOTION, "none", "live")).toBe(0);
+    expect(motionPeriodMs(ACTIVITY_MOTION, "full", "settled")).toBe(0);
+    expect(motionPeriodMs(INTRO_MOTION, "reduced", "operated")).toBe(0);
+  });
+
+  it("stretches the repaint interval rather than only dropping rows", () => {
+    const full = motionPeriodMs(ACTIVITY_MOTION, "full", "live");
+    const reduced = motionPeriodMs(ACTIVITY_MOTION, "reduced", "live");
+    expect(full).toBe(ACTIVITY_MOTION.periodMs);
+    expect(reduced).toBeGreaterThan(full);
+  });
+});
+
+describe("motionFrame", () => {
+  it("wraps a sustained animation and holds a finite one on its last frame", () => {
+    expect(motionFrame(ACTIVITY_MOTION, 0, 4)).toBe(0);
+    expect(motionFrame(ACTIVITY_MOTION, ACTIVITY_MOTION.periodMs * 5, 4)).toBe(1);
+    expect(motionFrame(INTRO_MOTION, 10 * 60 * 60 * 1000, 20)).toBe(19);
+  });
+
+  it("treats a nonsense clock as the first frame", () => {
+    expect(motionFrame(ACTIVITY_MOTION, Number.NaN, 8)).toBe(0);
+    expect(motionFrame(ACTIVITY_MOTION, -500, 8)).toBe(0);
   });
 });

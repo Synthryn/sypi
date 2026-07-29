@@ -110,4 +110,19 @@ describe("glyph policy", () => {
       expect(BANNED_IN_SOURCE.test(ch), "NF glyphs must not trip the ban").toBe(false);
     }
   });
+
+  /**
+   * One NUL anywhere in a file makes git report `Bin <n> -> <n>` instead of a
+   * diff, and makes grep return nothing for strings that are present — a search
+   * finding nothing reads as code that is not there. Read as bytes: a NUL
+   * survives a UTF-8 read intact but is invisible to every other check here.
+   */
+  it("no NUL byte in TypeScript — one makes the whole file binary to git and grep", () => {
+    const bad = tracked(".ts").filter((file) => readFileSync(file).includes(0));
+    expect(
+      bad,
+      `Write the escape ("\\u0000") rather than the byte, and prefer a sentinel ` +
+        `that validation already rejects.\n\n${bad.join("\n")}`,
+    ).toEqual([]);
+  });
 });

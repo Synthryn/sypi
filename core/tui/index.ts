@@ -3,6 +3,7 @@
  * rare components are `export type *` only, erased at runtime, so jiti's
  * eager barrel transpile stays light; values need a deep import.
  */
+export * from "./activity.ts";
 export * from "./board.ts";
 export * from "./card.ts";
 export * from "./component.ts";
@@ -11,6 +12,7 @@ export * from "./escape.ts";
 export * from "./event.ts";
 export * from "./focus.ts";
 export * from "./frame.ts";
+export * from "./intro.ts";
 export * from "./legend.ts";
 export * from "./keyvalue.ts";
 export * from "./layout.ts";

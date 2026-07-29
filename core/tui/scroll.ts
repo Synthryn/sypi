@@ -1,6 +1,6 @@
 import { visibleWidth } from "@synthryn/sypi-tui";
 import { rowBudget } from "./board.ts";
-import type { LineBuilder } from "./layout.ts";
+import { fitLine, type LineBuilder } from "./layout.ts";
 
 /**
  * Standard visible-row budget for anchored boards and scroll regions, derived
@@ -70,7 +70,9 @@ export function scrollRegion(child: LineBuilder, options: ScrollOptions = {}): L
       options.cursor !== undefined
         ? followCursor(options.offset ?? 0, options.cursor, total, budget)
         : clampScrollOffset(options.offset ?? 0, total, budget);
-    const windowed = all.slice(offset, offset + budget);
+    // Fit here as well as in the child: the scrollbar is a column, and a row
+    // that over-runs the content width would push it off the right edge.
+    const windowed = all.slice(offset, offset + budget).map((line) => fitLine(line, contentWidth));
     if (!scrollbar) return windowed;
     return decorateScrollbar(windowed, offset, total, budget, contentWidth);
   };

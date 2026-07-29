@@ -13,6 +13,13 @@ import type {
 } from "@synthryn/sypi-coding-agent";
 import type { Component } from "@synthryn/sypi-tui";
 import { EXPAND_HINT, type Fg, linesComponent } from "./card.ts";
+import {
+  type ActivityDeclaration,
+  type ActivityRegistry,
+  type ActivityTracker,
+  declaredActivities,
+  liveActivities,
+} from "./tui/activity.ts";
 import { card } from "./tui/card.ts";
 import { boundTheme } from "./tui/span.ts";
 
@@ -39,10 +46,11 @@ export function formatDuration(ms: number): string {
   return `${mins}m${String(secs).padStart(2, "0")}s`;
 }
 
-/** The duration slots this renderer stamps on Pi's shared per-row `ctx.state`. */
+/** The slots this renderer stamps on Pi's shared per-row `ctx.state`. */
 interface DurationState {
   startedAt?: number;
   durationMs?: number;
+  activityId?: string;
 }
 
 function asDurationState(state: unknown): DurationState | undefined {
@@ -117,6 +125,12 @@ export interface ToolCardSpec {
   readonly summarize: (view: ResultView, fg: Fg) => string;
   /** Full body lines shown when expanded (ctrl+o). */
   readonly expand: (view: ResultView, target: string, width: number, fg: Fg) => string[];
+  /**
+   * How the live indicator names this call while it runs. Declared here because
+   * the tool knows what it does and the indicator must not guess; omit it and
+   * the indicator stays plain rather than inventing a verb from the name.
+   */
+  readonly activity?: ActivityDeclaration;
 }
 
 // ── generic defaults (any non-built-in tool) ─────────────────────────────────
@@ -162,6 +176,7 @@ export function genericToolCard(over: Partial<ToolCardSpec> = {}): ToolCardSpec 
     target: over.target ?? defaultTarget,
     summarize: over.summarize ?? defaultSummarize,
     expand: over.expand ?? defaultExpand,
+    ...(over.activity !== undefined ? { activity: over.activity } : {}),
   };
 }
 
@@ -245,13 +260,62 @@ export interface ToolCardRenderers {
   ) => Component;
 }
 
+/** Where a card seam sends its declaration and its in-flight calls. */
+export interface ToolCardWiring {
+  readonly registry?: ActivityRegistry;
+  readonly tracker?: ActivityTracker;
+}
+
+/**
+ * Report a streaming call to the live tracker. Tool arguments arrive in
+ * fragments, so the first partial render begins the activity and every later
+ * one refines its subject — which is what puts the file on screen before the
+ * call has produced anything.
+ *
+ * The tool's own name is the key, deliberately: the tracker feeds an indicator
+ * that shows one thing at a time, and the event-driven feed keys on the same
+ * name, so the two agree instead of double-counting one call.
+ */
+function reportActivity(
+  name: string,
+  args: unknown,
+  state: unknown,
+  tracker: ActivityTracker,
+): void {
+  const slot = asDurationState(state);
+  if (slot === undefined) return;
+  if (slot.activityId !== undefined) {
+    tracker.update(slot.activityId, args);
+    return;
+  }
+  if (tracker.begin(name, name, args)) slot.activityId = name;
+}
+
+/** Drop a settled call from the live set, once. */
+function endActivity(state: unknown, tracker: ActivityTracker): void {
+  const slot = asDurationState(state);
+  if (slot?.activityId === undefined) return;
+  tracker.end(slot.activityId);
+  delete slot.activityId;
+}
+
 /**
  * Build the `renderShell`/`renderCall`/`renderResult` triple for one tool.
  * Spread it into `pi.registerTool({ ...def, ...toolCardRenderers(name, spec) })`;
  * execute/schema/prompt are inherited untouched, so the model surface and its
  * token cost are unchanged — only the TUI block becomes the shared card.
+ *
+ * A spec that declares an `activity` also registers it here, so the live
+ * indicator reads a phrase the tool wrote rather than one a renderer guessed.
  */
-export function toolCardRenderers(name: string, spec: ToolCardSpec): ToolCardRenderers {
+export function toolCardRenderers(
+  name: string,
+  spec: ToolCardSpec,
+  wiring: ToolCardWiring = {},
+): ToolCardRenderers {
+  const registry = wiring.registry ?? declaredActivities;
+  const tracker = wiring.tracker ?? liveActivities;
+  if (spec.activity !== undefined) registry.declare(name, spec.activity);
   return {
     renderShell: "self",
     renderCall: (args: unknown, theme: Theme, ctx: ToolRenderCtx): Component => {
@@ -259,6 +323,7 @@ export function toolCardRenderers(name: string, spec: ToolCardSpec): ToolCardRen
       // First execution render stamps the start on the shared row state.
       if (ctx.isPartial && ctx.executionStarted) stampStart(ctx.state);
       if (!ctx.isPartial) return linesComponent(() => []);
+      reportActivity(name, args, ctx.state, tracker);
       return linesComponent(() => [renderCallLine(name, spec, spec.target(args), fg)]);
     },
     renderResult: (
@@ -269,6 +334,7 @@ export function toolCardRenderers(name: string, spec: ToolCardSpec): ToolCardRen
     ): Component => {
       // Streaming/partial results stay collapsed behind the in-flight line.
       if (options.isPartial) return linesComponent(() => []);
+      endActivity(ctx.state, tracker);
       const fg: Fg = boundTheme(theme).fg;
       const input: CardInput = {
         text: resultText(result),

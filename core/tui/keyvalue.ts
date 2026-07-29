@@ -5,6 +5,7 @@
  */
 import type { Fg } from "../card.ts";
 import type { Align, LineBuilder } from "./layout.ts";
+import { fitLine } from "./layout.ts";
 import type { StyledText } from "./span.ts";
 import { renderSpans, styledWidth } from "./span.ts";
 import { wrapStyled } from "./wrap.ts";
@@ -50,13 +51,13 @@ export function keyValue(
   const align = options.labelAlign ?? "left";
   const collapseBelow = options.collapseBelow ?? 0;
   return (width) => {
-    if (rows.length === 0) return [renderSpans(options.empty ?? "no fields", fg)];
+    if (rows.length === 0) return [fitLine(renderSpans(options.empty ?? "no fields", fg), width)];
     const labelCol = Math.max(1, ...rows.map((row) => styledWidth(row.label)));
     const valueCol = width - labelCol - gap;
     if (width < collapseBelow || valueCol < MIN_VALUE_COL) {
       const out: string[] = [];
       for (const row of rows) {
-        out.push(renderSpans(row.label, fg));
+        out.push(fitLine(renderSpans(row.label, fg), width));
         for (const vl of wrapStyled(row.value, Math.max(1, width - 2), fg)) out.push(`  ${vl}`);
       }
       return out;
