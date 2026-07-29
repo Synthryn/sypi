@@ -320,10 +320,12 @@ budget on an unattended run.
 ## sypi-mcp
 
 **Does:** Generic MCP client that connects to the active profile's MCP
-servers and surfaces their tools into Pi as `<server>__<tool>`.
+servers and surfaces them through one `mcp` tool (`op:` list/schema/call);
+tool schemas load lazily via `op:schema`, never sitting in the request
+prefix, and with no server configured nothing registers (zero prefix cost).
 **Settings/modes:** `/mcp` command (status view); `profile.mcp` in the
 profile JSON (per-server `enabled`, `profiles:` allowlist); servers connect
-on `session_start`. Oversized results diet to an `unfold` handle; outputs
+on `session_start`. Results inline verbatim; outputs
 Typebox-validated (warn-only); tokens audience-bound.
 **Why:** Pi has no native MCP support, so this is the one client for
 genuinely external MCP servers.

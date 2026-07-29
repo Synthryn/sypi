@@ -1,19 +1,20 @@
 /**
- * sypi-mcp — one generic MCP client (Pi has no native MCP). Connects to the
- * MCP servers configured in the ACTIVE profile (`profile.mcp`) and surfaces each
- * server's tools namespaced `<server>__<tool>`; a server absent, `enabled:false`,
- * or gated to other profiles surfaces nothing. Native rebuilds (codegraph, fff)
- * do NOT go through MCP — this is only for genuinely external servers. A server
+ * sypi-mcp — one generic MCP client (Pi has no native MCP), surfaced to the
+ * model as a single `mcp` tool (op: list|schema|call). Per-tool schemas load
+ * lazily through op:schema — they ride in tool results, never the request
+ * prefix — and a profile with no spawnable server registers nothing at all, so
+ * MCP off costs zero prefix tokens. Servers come from the ACTIVE profile
+ * (`profile.mcp`); absent, `enabled:false`, or profile-gated entries surface
+ * nothing. Native rebuilds (codegraph, fff) do NOT go through MCP. A server
  * that fails to start or handshake is notified and skipped, never crashing its
  * siblings; the transport is injected (`./client.ts`) so the flow tests headless.
  */
 import { Type } from "typebox";
 import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent";
 import { getSelectListTheme } from "@synthryn/sypi-coding-agent";
-import type { TSchema } from "typebox";
 import { activeProfile, readProfile, writeProfile } from "../../core/profile.ts";
 import { boundTheme } from "../../core/tui/span.ts";
-import { genericToolCard, toolCardRenderers } from "../../core/toolcard.ts";
+import { genericToolCard, strArg, toolCardRenderers } from "../../core/toolcard.ts";
 import { mountBoard, pickValue } from "../../core/tui/board.ts";
 import { type FormStep, runForm } from "../../core/tui/form.ts";
 import type { SelectItem } from "@synthryn/sypi-tui";
@@ -60,7 +61,8 @@ type ServerConfig = StdioServerConfig | HttpServerConfig;
 
 interface Connection {
   server: string;
-  toolCount: number;
+  /** The server's `tools/list` result, held here for op:list/op:schema/op:call. */
+  tools: McpToolDefinition[];
   client: McpClient;
   /** Transport kind of the connected server (surfaced as a `/mcp` column). */
   transport?: ServerConfig["transport"];
@@ -202,17 +204,6 @@ export function activeServers(profile: Profile | undefined, activeName: string):
   return classifyServers(profile, activeName).active;
 }
 
-/** MCP `inputSchema` is JSON Schema; Pi forwards `parameters` to the model verbatim. */
-function asSchema(inputSchema: unknown): TSchema {
-  if (isRecord(inputSchema)) {
-    // A tool's inputSchema is already valid JSON Schema; reuse it as the
-    // TypeBox parameters. Pi does not re-validate custom-tool arguments at
-    // runtime, so a plain JSON Schema object is sufficient here.
-    return inputSchema as unknown as TSchema;
-  }
-  return Type.Object({});
-}
-
 function toToolResult(result: McpToolCallResult): ToolResult {
   const content = result.content.map((block) =>
     typeof block.text === "string"
@@ -247,42 +238,159 @@ function warnOnOutputDrift(
   }
 }
 
-function registerMcpTool(
-  pi: ExtensionAPI,
-  serverName: string,
-  client: McpClient,
-  tool: McpToolDefinition,
-): void {
-  const toolName = `${serverName}__${tool.name}`;
+// ── the one model-facing tool: a lazy op-dispatched MCP surface ──────
+
+/** `op:call` arguments ride as a free-form object; the server validates them. */
+const MCP_PARAMETERS = Type.Object({
+  op: Type.Union([Type.Literal("list"), Type.Literal("schema"), Type.Literal("call")], {
+    description:
+      "list: every connected server's tools · schema: one tool's description + input schema · " +
+      "call: invoke one tool",
+  }),
+  server: Type.Optional(Type.String({ description: "server name (op:schema, op:call)" })),
+  tool: Type.Optional(
+    Type.String({ description: "tool name on that server (op:schema, op:call)" }),
+  ),
+  params: Type.Optional(
+    Type.Object(
+      {},
+      {
+        additionalProperties: true,
+        description: "arguments for op:call, shaped by the tool's input schema (see op:schema)",
+      },
+    ),
+  ),
+});
+
+interface McpOpParams {
+  op: "list" | "schema" | "call";
+  server?: string;
+  tool?: string;
+  params?: object;
+}
+
+function ok(text: string): ToolResult {
+  return { content: [{ type: "text", text }], details: undefined };
+}
+
+function fail(text: string): ToolResult {
+  return { content: [{ type: "text", text }], details: undefined, isError: true };
+}
+
+function firstLine(text: string | undefined): string {
+  return (text ?? "").split("\n")[0] ?? "";
+}
+
+function runList(state: McpState): ToolResult {
+  const lines: string[] = [];
+  for (const conn of state.connections.toSorted((a, b) => a.server.localeCompare(b.server))) {
+    lines.push(`${conn.server} (${conn.tools.length} tool(s)):`);
+    for (const tool of conn.tools) {
+      const summary = firstLine(tool.description);
+      lines.push(summary === "" ? `  ${tool.name}` : `  ${tool.name} — ${summary}`);
+    }
+  }
+  for (const server of state.failed.toSorted((a, b) => a.server.localeCompare(b.server))) {
+    lines.push(`${server.server}: unavailable — ${server.error}`);
+  }
+  if (lines.length === 0) return ok("no mcp servers connected");
+  lines.push("", "fetch op:schema (server + tool) before a tool's first op:call");
+  return ok(lines.join("\n"));
+}
+
+type FoundTool =
+  | { ok: true; client: McpClient; tool: McpToolDefinition }
+  | { ok: false; result: ToolResult };
+
+function findTool(state: McpState, serverName: string, toolName: string): FoundTool {
+  const conn = state.connections.find((c) => c.server === serverName);
+  if (conn === undefined) {
+    return {
+      ok: false,
+      result: fail(`mcp: unknown server "${serverName}" - op:list shows connected servers`),
+    };
+  }
+  const tool = conn.tools.find((t) => t.name === toolName);
+  if (tool === undefined) {
+    return {
+      ok: false,
+      result: fail(`mcp: unknown tool "${toolName}" on "${serverName}" - op:list shows its tools`),
+    };
+  }
+  return { ok: true, client: conn.client, tool };
+}
+
+async function runOp(
+  state: McpState,
+  params: McpOpParams,
+  ctx: ExtensionContext,
+): Promise<ToolResult> {
+  if (params.op === "list") return runList(state);
+  const serverName = params.server ?? "";
+  const toolName = params.tool ?? "";
+  if (serverName === "" || toolName === "") {
+    return fail(`mcp: op:${params.op} requires server and tool - op:list shows them`);
+  }
+  const found = findTool(state, serverName, toolName);
+  if (!found.ok) return found.result;
+  if (params.op === "schema") {
+    const { tool } = found;
+    return ok(
+      JSON.stringify(
+        {
+          server: serverName,
+          tool: tool.name,
+          description: tool.description ?? "",
+          inputSchema: tool.inputSchema ?? { type: "object" },
+          ...(tool.outputSchema !== undefined ? { outputSchema: tool.outputSchema } : {}),
+        },
+        null,
+        2,
+      ),
+    );
+  }
+  try {
+    const callResult = await found.client.callTool(toolName, params.params ?? {});
+    warnOnOutputDrift(found.tool, callResult, serverName, ctx);
+    // Inlined verbatim: condensing an oversized result is sypi-toolresult's
+    // `tool_result` job, which hard-truncates and spills the true original to a
+    // recovery file. Doing it here too would only condense a condensation.
+    return toToolResult(callResult);
+  } catch (error) {
+    return fail(`mcp ${serverName}/${toolName} failed: ${describeError(error)}`);
+  }
+}
+
+/**
+ * Register the single model-facing `mcp` tool. Its definition is constant size
+ * no matter how many servers or tools are connected — per-tool schemas ride in
+ * op:schema results rather than the request prefix — and with no spawnable
+ * server configured it is never registered at all, so MCP off contributes
+ * nothing to the prefix.
+ */
+function registerMcpTool(pi: ExtensionAPI, state: McpState): void {
   pi.registerTool({
-    name: toolName,
-    label: `MCP ${serverName}/${tool.name}`,
-    description: tool.description ?? `MCP tool "${tool.name}" from server "${serverName}".`,
-    parameters: asSchema(tool.inputSchema),
-    // Shared compact card. MCP params are arbitrary per tool (no universal op/
-    // sub-tool arg), so no header target — `server__tool` already names it; the
-    // generic full-text expand keeps the external result behind ctrl+o.
-    ...toolCardRenderers(toolName, genericToolCard()),
+    name: "mcp",
+    label: "MCP",
+    description:
+      "Tools from external MCP servers, loaded on demand. op:list surveys every connected " +
+      "server's tools; op:schema (server+tool) returns one tool's description and input JSON " +
+      "schema; op:call (server+tool+params) invokes it. Fetch a tool's schema before its " +
+      "first call.",
+    parameters: MCP_PARAMETERS,
+    ...toolCardRenderers(
+      "mcp",
+      genericToolCard({
+        target: (a): string => {
+          const op = strArg(a, "op") ?? "";
+          const server = strArg(a, "server");
+          const tool = strArg(a, "tool");
+          return server !== undefined && tool !== undefined ? `${op} ${server}/${tool}` : op;
+        },
+      }),
+    ),
     async execute(_toolCallId, params, _signal, _onUpdate, ctx): Promise<ToolResult> {
-      try {
-        const callResult = await client.callTool(tool.name, params);
-        warnOnOutputDrift(tool, callResult, serverName, ctx);
-        // Inlined verbatim: condensing an oversized result is sypi-toolresult's
-        // `tool_result` job, which hard-truncates and spills the true original to a
-        // recovery file. Doing it here too would only condense a condensation.
-        return toToolResult(callResult);
-      } catch (error) {
-        return {
-          content: [
-            {
-              type: "text",
-              text: `mcp ${serverName}/${tool.name} failed: ${describeError(error)}`,
-            },
-          ],
-          details: undefined,
-          isError: true,
-        };
-      }
+      return runOp(state, params, ctx);
     },
   });
 }
@@ -306,7 +414,6 @@ function openTransport(deps: McpDeps, server: ServerConfig): McpTransport {
  * connect path shared by the bulk `connectServers` pass and `reconnectOne`.
  */
 async function connectOneServer(
-  pi: ExtensionAPI,
   ctx: ExtensionContext,
   deps: McpDeps,
   state: McpState,
@@ -318,10 +425,9 @@ async function connectOneServer(
     const client = new McpClient(openTransport(deps, server), clientOptions);
     await client.initialize();
     const tools = await client.listTools();
-    for (const tool of tools) registerMcpTool(pi, server.name, client, tool);
     state.connections.push({
       server: server.name,
-      toolCount: tools.length,
+      tools,
       client,
       transport: server.transport,
     });
@@ -333,17 +439,18 @@ async function connectOneServer(
 }
 
 async function connectServers(
-  pi: ExtensionAPI,
   ctx: ExtensionContext,
   deps: McpDeps,
   state: McpState,
+  ensureTool: () => void,
 ): Promise<void> {
   const activeName = activeProfile(ctx.cwd);
   const { active, inactive } = classifyServers(readProfile(activeName), activeName);
   state.profileName = activeName;
   state.inactive = inactive;
+  if (active.length > 0) ensureTool();
   for (const server of active) {
-    await connectOneServer(pi, ctx, deps, state, server);
+    await connectOneServer(ctx, deps, state, server);
   }
 }
 
@@ -353,10 +460,10 @@ async function connectServers(
  * against the current profile, and re-spawn via `connectOneServer`.
  */
 async function reconnectOne(
-  pi: ExtensionAPI,
   ctx: ExtensionContext,
   deps: McpDeps,
   state: McpState,
+  ensureTool: () => void,
   name: string,
 ): Promise<void> {
   const existing = state.connections.find((conn) => conn.server === name);
@@ -373,7 +480,8 @@ async function reconnectOne(
     state.inactive.push(classified.inactive);
     return;
   }
-  await connectOneServer(pi, ctx, deps, state, classified.config);
+  ensureTool();
+  await connectOneServer(ctx, deps, state, classified.config);
 }
 
 /** One-line explanation of why a configured server is inactive. */
@@ -396,7 +504,7 @@ function formatInactiveReason(reason: InactiveReason, activeName: string): strin
 export function buildServerRows(state: McpState): McpRow[] {
   const rows: McpRow[] = [];
   for (const conn of state.connections) {
-    const detail = `${conn.toolCount} tool(s)`;
+    const detail = `${conn.tools.length} tool(s)`;
     rows.push({
       name: conn.server,
       status: "active",
@@ -447,7 +555,7 @@ export function renderMcpStatus(state: McpState): string {
   if (connections.length > 0) {
     const lines = connections
       .toSorted((a, b) => a.server.localeCompare(b.server))
-      .map((conn) => `  ${conn.server}: ${conn.toolCount} tool(s)`);
+      .map((conn) => `  ${conn.server}: ${conn.tools.length} tool(s)`);
     sections.push("", `active (${connections.length}):`, ...lines);
   }
 
@@ -513,10 +621,10 @@ function removeServerFromProfile(cwd: string, name: string): void {
  * a server was added; an escape at any step aborts, writing nothing.
  */
 async function runAddFlow(
-  pi: ExtensionAPI,
   ctx: ExtensionContext,
   deps: McpDeps,
   state: McpState,
+  ensureTool: () => void,
 ): Promise<boolean> {
   const existing = new Set(Object.keys(readProfile(activeProfile(ctx.cwd))?.mcp ?? {}));
   const nameStep: FormStep = {
@@ -579,22 +687,23 @@ async function runAddFlow(
       ? { url: (second.values["url"] ?? "").trim() }
       : stdioConfig(second.values["command"] ?? "");
   addServerToProfile(ctx.cwd, name, config);
-  await reconnectOne(pi, ctx, deps, state, name);
+  await reconnectOne(ctx, deps, state, ensureTool, name);
   ctx.ui.notify(`mcp: added ${name}`, "info");
   return true;
 }
 
 /**
  * The `/mcp` board's `d` action: confirm, then drop the hovered server from
- * `profile.mcp` and from the live state (closing its client). Its already-
- * registered tools linger until a reload — Pi exposes no unregister seam.
+ * `profile.mcp` and from the live state (closing its client). Its tools vanish
+ * from op:list/op:call immediately; only the one `mcp` tool itself lingers
+ * until a reload — Pi exposes no unregister seam.
  */
 async function runRemoveFlow(ctx: ExtensionContext, state: McpState, name: string): Promise<void> {
-  const ok = await ctx.ui.confirm(
+  const confirmed = await ctx.ui.confirm(
     "remove mcp server",
     `remove "${name}" from profile "${activeProfile(ctx.cwd)}"?`,
   );
-  if (!ok) {
+  if (!confirmed) {
     ctx.ui.notify("mcp: remove cancelled", "info");
     return;
   }
@@ -603,7 +712,7 @@ async function runRemoveFlow(ctx: ExtensionContext, state: McpState, name: strin
   state.connections = state.connections.filter((conn) => conn.server !== name);
   state.failed = state.failed.filter((server) => server.server !== name);
   state.inactive = state.inactive.filter((server) => server.name !== name);
-  ctx.ui.notify(`mcp: removed ${name} — run /reload to drop its tools`, "info");
+  ctx.ui.notify(`mcp: removed ${name}`, "info");
 }
 
 /**
@@ -614,11 +723,20 @@ async function runRemoveFlow(ctx: ExtensionContext, state: McpState, name: strin
 export function activate(pi: ExtensionAPI, deps: McpDeps): void {
   const state: McpState = { profileName: "", connections: [], inactive: [], failed: [] };
   let started = false;
+  // Registered on demand (first spawnable server), at most once — Pi exposes
+  // no unregister seam, and the tool reads `state` live, so it stays correct
+  // across reconnects, adds, and removals.
+  let toolRegistered = false;
+  const ensureTool = (): void => {
+    if (toolRegistered) return;
+    toolRegistered = true;
+    registerMcpTool(pi, state);
+  };
 
   pi.on("session_start", async (_event, ctx): Promise<void> => {
     if (started) return;
     started = true;
-    await connectServers(pi, ctx, deps, state);
+    await connectServers(ctx, deps, state, ensureTool);
   });
 
   // `/mcp` is a board: one row per configured server (active/inactive/failed).
@@ -637,7 +755,7 @@ export function activate(pi: ExtensionAPI, deps: McpDeps): void {
           // Empty state is never a dead-end board — go straight to the add flow.
           const profileName = state.profileName || activeProfile(ctx.cwd);
           ctx.ui.notify(`mcp: no servers in profile "${profileName}" — adding one`, "info");
-          if (!(await runAddFlow(pi, ctx, deps, state))) return;
+          if (!(await runAddFlow(ctx, deps, state, ensureTool))) return;
           continue;
         }
         // A centered floating overlay wide enough for the `name · transport ·
@@ -661,14 +779,14 @@ export function activate(pi: ExtensionAPI, deps: McpDeps): void {
         );
         if (action === undefined) return;
         if (action.kind === "add") {
-          await runAddFlow(pi, ctx, deps, state);
+          await runAddFlow(ctx, deps, state, ensureTool);
           continue;
         }
         if (action.kind === "remove") {
           await runRemoveFlow(ctx, state, action.name);
           continue;
         }
-        await reconnectOne(pi, ctx, deps, state, action.name);
+        await reconnectOne(ctx, deps, state, ensureTool, action.name);
       }
     },
   });

@@ -2,6 +2,7 @@ import type { ExtensionContext } from "@synthryn/sypi-coding-agent";
 import type { SelectListTheme } from "@synthryn/sypi-tui";
 import { beforeEach, describe, expect, it } from "vitest";
 import { readProfile, writeProfile } from "../../core/profile.ts";
+import { estimateTokens } from "../../core/tokens.ts";
 import { createHarness, type Harness } from "../../test/harness.ts";
 import { bearerForResource, canonicalResource } from "./audience.ts";
 import type { McpBoardAction } from "./board.ts";
@@ -285,18 +286,35 @@ describe("sypi-mcp extension", () => {
     h = createHarness();
   });
 
-  it("surfaces an enabled server's tools namespaced and callable", async () => {
+  it("registers one mcp tool; a connected server's tools route through op:call", async () => {
     writeProfile({ name: "personal", mcp: { stub: { command: "node", args: ["server.js"] } } });
     const fake = makeFakeSpawn();
     activate(h.pi, { spawn: fake.spawn, timeoutMs: 1000 });
     await startSession(h);
 
-    expect([...h.tools.keys()]).toEqual(["stub__echo"]);
+    expect([...h.tools.keys()]).toEqual(["mcp"]);
     expect(fake.spawns[0]).toEqual({ command: "node", args: ["server.js"], env: undefined });
 
-    const result = await h.callTool("stub__echo", { text: "world" });
+    const result = await h.callTool("mcp", {
+      op: "call",
+      server: "stub",
+      tool: "echo",
+      params: { text: "world" },
+    });
     expect(result.isError).toBe(false);
     expect(result.content[0]?.text).toBe("echo: world");
+  });
+
+  it("op:list surveys connected servers' tools with one-line summaries", async () => {
+    writeProfile({ name: "personal", mcp: { stub: { command: "node", args: [] } } });
+    activate(h.pi, { spawn: makeFakeSpawn().spawn, timeoutMs: 1000 });
+    await startSession(h);
+
+    const result = await h.callTool("mcp", { op: "list" });
+    expect(result.isError).toBeUndefined();
+    const text = result.content[0]?.text ?? "";
+    expect(text).toContain("stub (1 tool(s)):");
+    expect(text).toContain("echo — echoes text back");
   });
 
   it("surfaces nothing when the server is disabled in the profile", async () => {
@@ -355,10 +373,14 @@ describe("sypi-mcp extension", () => {
     activate(h.pi, { spawn: failingSpawn, timeoutMs: 1000 });
     await startSession(h);
 
-    expect([...h.tools.keys()]).toEqual([]);
+    // The one mcp tool still registers (the profile asked for MCP); the
+    // failure is visible to the model through op:list instead of a dead tool.
+    expect([...h.tools.keys()]).toEqual(["mcp"]);
     const warning = h.notifications.at(-1);
     expect(warning?.level).toBe("warning");
     expect(warning?.message).toContain("broken");
+    const list = await h.callTool("mcp", { op: "list" });
+    expect(list.content[0]?.text).toContain("broken: unavailable — spawn nope ENOENT");
   });
 
   it("shows a how-to-add hint when no servers are configured", async () => {
@@ -451,6 +473,103 @@ describe("sypi-mcp extension", () => {
   });
 });
 
+// ── lazy schemas + measured prefix cost ──────────────────────────────
+
+/** The prefix text a registered tool stands for: name, description, parameter schema. */
+function toolPrefixText(h: Harness): string {
+  return [...h.tools.values()]
+    .map((tool) => `${tool.name}\n${tool.description}\n${JSON.stringify(tool.parameters)}`)
+    .join("\n");
+}
+
+describe("sypi-mcp prefix cost", () => {
+  it("MCP off (no mcp map) registers nothing — prefix cost is measurably zero", async () => {
+    const h = createHarness();
+    writeProfile({ name: "personal" });
+    activate(h.pi, { spawn: makeFakeSpawn().spawn, timeoutMs: 1000 });
+    await startSession(h);
+    expect(h.tools.size).toBe(0);
+    expect(estimateTokens(toolPrefixText(h))).toBe(0);
+  });
+
+  it("disabled and profile-gated servers also cost zero", async () => {
+    const h = createHarness();
+    writeProfile({
+      name: "personal",
+      mcp: {
+        off: { command: "node", args: [], enabled: false },
+        jira: { command: "jira-mcp", args: [], profiles: ["work"] },
+      },
+    });
+    activate(h.pi, { spawn: makeFakeSpawn().spawn, timeoutMs: 1000 });
+    await startSession(h);
+    expect(h.tools.size).toBe(0);
+    expect(estimateTokens(toolPrefixText(h))).toBe(0);
+  });
+
+  it("MCP on costs one constant-size tool; per-tool schemas stay out of the prefix", async () => {
+    const one = createHarness();
+    writeProfile({ name: "personal", mcp: { stub: { command: "node", args: [] } } });
+    activate(one.pi, { spawn: makeFakeSpawn().spawn, timeoutMs: 1000 });
+    await startSession(one);
+    const onePrefix = toolPrefixText(one);
+
+    const two = createHarness();
+    writeProfile({
+      name: "personal",
+      mcp: { stub: { command: "node", args: [] }, more: { command: "node", args: [] } },
+    });
+    activate(two.pi, { spawn: makeFakeSpawn().spawn, timeoutMs: 1000 });
+    await startSession(two);
+
+    expect([...two.tools.keys()]).toEqual(["mcp"]);
+    // Doubling the servers changes the prefix by zero bytes, and no server
+    // tool's name or schema appears in it — schemas load via op:schema.
+    expect(toolPrefixText(two)).toBe(onePrefix);
+    expect(onePrefix).not.toContain("echo");
+    const tokens = estimateTokens(onePrefix);
+    expect(tokens).toBeGreaterThan(0);
+    expect(tokens).toBeLessThan(250);
+  });
+
+  it("op:schema returns a tool's full input schema on demand", async () => {
+    const h = createHarness();
+    writeProfile({ name: "personal", mcp: { stub: { command: "node", args: [] } } });
+    activate(h.pi, { spawn: makeFakeSpawn().spawn, timeoutMs: 1000 });
+    await startSession(h);
+
+    const result = await h.callTool("mcp", { op: "schema", server: "stub", tool: "echo" });
+    expect(result.isError).toBeUndefined();
+    const parsed = JSON.parse(result.content[0]?.text ?? "{}") as {
+      description: string;
+      inputSchema: { properties?: { text?: { type?: string } }; required?: string[] };
+    };
+    expect(parsed.description).toBe("echoes text back");
+    expect(parsed.inputSchema.properties?.text?.type).toBe("string");
+    expect(parsed.inputSchema.required).toEqual(["text"]);
+  });
+
+  it("op:schema and op:call name the remedy on missing or unknown targets", async () => {
+    const h = createHarness();
+    writeProfile({ name: "personal", mcp: { stub: { command: "node", args: [] } } });
+    activate(h.pi, { spawn: makeFakeSpawn().spawn, timeoutMs: 1000 });
+    await startSession(h);
+
+    const missing = await h.callTool("mcp", { op: "schema" });
+    expect(missing.isError).toBe(true);
+    expect(missing.content[0]?.text).toContain("requires server and tool");
+
+    const badServer = await h.callTool("mcp", { op: "call", server: "nope", tool: "echo" });
+    expect(badServer.isError).toBe(true);
+    expect(badServer.content[0]?.text).toContain('unknown server "nope"');
+    expect(badServer.content[0]?.text).toContain("op:list");
+
+    const badTool = await h.callTool("mcp", { op: "schema", server: "stub", tool: "nada" });
+    expect(badTool.isError).toBe(true);
+    expect(badTool.content[0]?.text).toContain('unknown tool "nada"');
+  });
+});
+
 describe("sypi-mcp classifyServers", () => {
   it("splits active from inactive and tags each skip reason", () => {
     const { active, inactive } = classifyServers(
@@ -522,7 +641,9 @@ describe("sypi-mcp buildServerRows", () => {
     const client = new McpClient(makeFakeServer());
     const state = {
       profileName: "personal",
-      connections: [{ server: "zeta", toolCount: 3, client }],
+      connections: [
+        { server: "zeta", tools: [{ name: "a" }, { name: "b" }, { name: "c" }], client },
+      ],
       inactive: [{ name: "alpha", reason: { kind: "disabled" as const } }],
       failed: [{ server: "middle", error: "boom: connection refused" }],
     };
@@ -601,12 +722,19 @@ describe("sypi-mcp /mcp board reconnect", () => {
     };
     activate(h.pi, { spawn, timeoutMs: 1000 });
     await startSession(h);
-    expect([...h.tools.keys()]).toEqual([]);
+    expect([...h.tools.keys()]).toEqual(["mcp"]);
 
     await h.commands
       .get("mcp")
       ?.handler("", boardCtx(h, [{ kind: "reconnect", name: "flaky" }, undefined]));
-    expect([...h.tools.keys()]).toEqual(["flaky__echo"]);
+    const result = await h.callTool("mcp", {
+      op: "call",
+      server: "flaky",
+      tool: "echo",
+      params: { text: "back" },
+    });
+    expect(result.isError).toBe(false);
+    expect(result.content[0]?.text).toBe("echo: back");
   });
 
   it("enter reconnects a connected server; a now-failing transport moves it to failed", async () => {
@@ -620,7 +748,7 @@ describe("sypi-mcp /mcp board reconnect", () => {
     };
     activate(h.pi, { spawn, timeoutMs: 1000 });
     await startSession(h);
-    expect([...h.tools.keys()]).toEqual(["stub__echo"]);
+    expect([...h.tools.keys()]).toEqual(["mcp"]);
 
     await h.commands
       .get("mcp")
@@ -652,7 +780,14 @@ describe("sypi-mcp add/remove flows", () => {
 
     expect(readProfile("personal")?.mcp).toEqual({ gh: { command: "node", args: ["server.js"] } });
     expect(spawns).toEqual([{ command: "node", args: ["server.js"] }]);
-    expect([...h.tools.keys()]).toEqual(["gh__echo"]);
+    expect([...h.tools.keys()]).toEqual(["mcp"]);
+    const result = await h.callTool("mcp", {
+      op: "call",
+      server: "gh",
+      tool: "echo",
+      params: { text: "added" },
+    });
+    expect(result.content[0]?.text).toBe("echo: added");
   });
 
   it("board 'a' adds a second stdio server via the form, preserving the first", async () => {
@@ -693,7 +828,8 @@ describe("sypi-mcp add/remove flows", () => {
 
     expect(readProfile("personal")?.mcp).toEqual({ remote: { url: "https://host/mcp" } });
     expect(httpConfigs).toEqual([{ url: "https://host/mcp" }]);
-    expect([...h.tools.keys()]).toEqual(["remote__echo"]);
+    const list = await h.callTool("mcp", { op: "list" });
+    expect(list.content[0]?.text).toContain("remote (1 tool(s)):");
   });
 
   it("board 'd' removes the hovered server after confirm, preserving the rest", async () => {
@@ -773,7 +909,12 @@ describe("sypi-mcp result pass-through", () => {
     // oversized handling and spills the true original to a recovery file, so
     // condensing on this surface would only condense a condensation.
     const big = "x".repeat(8000);
-    const result = await h.callTool("stub__echo", { text: big });
+    const result = await h.callTool("mcp", {
+      op: "call",
+      server: "stub",
+      tool: "echo",
+      params: { text: big },
+    });
     expect(result.isError).toBe(false);
     expect(result.content[0]?.text).toBe(`echo: ${big}`);
   });
@@ -784,7 +925,12 @@ describe("sypi-mcp result pass-through", () => {
     activate(h.pi, { spawn: makeFakeSpawn().spawn, timeoutMs: 1000 });
     await startSession(h);
 
-    const result = await h.callTool("stub__echo", { text: "hi" });
+    const result = await h.callTool("mcp", {
+      op: "call",
+      server: "stub",
+      tool: "echo",
+      params: { text: "hi" },
+    });
     expect(result.content[0]?.text).toBe("echo: hi");
   });
 });
@@ -877,7 +1023,7 @@ describe("sypi-mcp outputSchema validation", () => {
     activate(h.pi, { spawn, timeoutMs: 1000 });
     await startSession(h);
 
-    const result = await h.callTool("svc__shape", {});
+    const result = await h.callTool("mcp", { op: "call", server: "svc", tool: "shape" });
     expect(result.isError).toBe(false);
     expect(result.content[0]?.text).toBe("ok"); // never rejected or dropped
 
@@ -895,7 +1041,7 @@ describe("sypi-mcp outputSchema validation", () => {
     activate(h.pi, { spawn, timeoutMs: 1000 });
     await startSession(h);
 
-    const result = await h.callTool("svc__shape", {});
+    const result = await h.callTool("mcp", { op: "call", server: "svc", tool: "shape" });
     expect(result.content[0]?.text).toBe("ok");
     expect(h.notifications.some((n) => n.message.includes("outputSchema"))).toBe(false);
   });
