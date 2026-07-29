@@ -5,9 +5,11 @@
  * prefix tokens on every request forever to expose accounting the model never
  * asks for — exactly the spend this domain exists to bound.
  *
- * The `context` hook is the only live seam: it sees the assembled request
- * before it is sent, which is where a preflight estimate is worth anything.
- * Everything it computes is in-memory and per session.
+ * Two live seams. The `context` hook sees the assembled request before it is
+ * sent, which is where a preflight estimate is worth anything; `turn_end` sees
+ * the provider's own numbers afterwards, which is the only place an estimate can
+ * be checked and a cache state can be told apart from a guess. Everything they
+ * compute is in-memory and per session.
  */
 import { createHash } from "node:crypto";
 import type {
@@ -15,13 +17,25 @@ import type {
   ExtensionCommandContext,
   ExtensionContext,
 } from "@synthryn/sypi-coding-agent";
-import { getSelectListTheme } from "@synthryn/sypi-coding-agent";
-import type { Component, SelectItem, SelectListLayoutOptions } from "@synthryn/sypi-tui";
-import { SelectList } from "@synthryn/sypi-tui";
-import { assistantUsageMessage, mountBoard } from "../../core/index.ts";
-import { ConversationLedger, planPrefix, type PrefixPlan } from "./budget.ts";
-import { type BudgetConfig, DEFAULT_BUDGET_CONFIG, readBudgetConfig } from "./config.ts";
-import { EstimatorDrift, formatDrift } from "./drift.ts";
+import type { Component } from "@synthryn/sypi-tui";
+import { assistantUsageMessage, mountBoard, rowBudget } from "../../core/index.ts";
+import {
+  countTokens,
+  estimateTokens,
+  type TokenCount,
+  worstCaseTokens,
+} from "../../core/tokens.ts";
+import { type BudgetState, buildBudgetBoard, reportText } from "./board.ts";
+import { type BreakpointPlan, planBreakpoints, type RequestShape } from "./breakpoints.ts";
+import { ConversationLedger, planPrefix, type PrefixPlan, type ResidentItem } from "./budget.ts";
+import { CacheHistory, classifyCache, formatCacheVerdict, isNotable } from "./cachestate.ts";
+import {
+  type BudgetConfig,
+  type CacheAnnounce,
+  DEFAULT_BUDGET_CONFIG,
+  readBudgetConfig,
+} from "./config.ts";
+import { EstimatorDrift } from "./drift.ts";
 import {
   formatInvalidationReceipt,
   type InvalidationId,
@@ -29,21 +43,10 @@ import {
   type SegmentSizes,
 } from "./invalidation.ts";
 import { carveSources, type ToolSlice } from "./sources.ts";
-import {
-  estimateTokens,
-  PREFIX_AGGREGATE_BOUND,
-  type TokenizerFamily,
-  tokenizerFamily,
-  worstCaseTokens,
-} from "./tokenizer.ts";
 
-const BOARD_MAX_VISIBLE = 14;
-const BOARD_LAYOUT: SelectListLayoutOptions = {
-  minPrimaryColumnWidth: 18,
-  maxPrimaryColumnWidth: 34,
-};
-const BOARD_HINT = "enter/q/esc close";
 const MAX_INVALIDATION_LOG = 20;
+/** Placeholder until the mounted surface hands back the legend it generates. */
+const NO_LEGEND = (): string[] => [];
 
 export interface BudgetDeps {
   readConfig?: (cwd: string) => BudgetConfig;
@@ -56,34 +59,54 @@ interface PrefixFingerprint {
   readonly system: string;
 }
 
-interface LoggedInvalidation {
-  readonly line: string;
-  readonly tokens: number;
-}
-
-/** Everything the board renders, rebuilt from live state on each open. */
-interface BudgetState {
-  family: TokenizerFamily;
+/** Live per-session accounting, rebuilt on every assembled request. */
+interface LiveState {
+  count: TokenCount;
   sizes: SegmentSizes;
+  measuredPrefix: number;
   plan: PrefixPlan | undefined;
   ledger: ConversationLedger | undefined;
-  invalidations: LoggedInvalidation[];
+  breakpoints: BreakpointPlan | undefined;
+  rewrites: string[];
 }
 
 function hash(value: string): string {
   return createHash("sha256").update(value).digest("hex").slice(0, 16);
 }
 
+/**
+ * Every byte of a message that costs tokens, not just its prose. Thinking
+ * blocks, tool arguments and tool results are re-sent in full on every later
+ * request, so counting only `text` understates a tool-heavy window badly.
+ */
 function messageText(content: unknown): string {
   if (typeof content === "string") return content;
   if (!Array.isArray(content)) return "";
   return (content as unknown[])
     .map((part) => {
+      if (typeof part === "string") return part;
       if (typeof part !== "object" || part === null) return "";
-      const text = (part as Record<string, unknown>)["text"];
-      return typeof text === "string" ? text : "";
+      const record = part as Record<string, unknown>;
+      const pieces: string[] = [];
+      for (const key of ["text", "thinking", "content", "output"]) {
+        const value = record[key];
+        if (typeof value === "string") pieces.push(value);
+        else if (Array.isArray(value)) pieces.push(messageText(value));
+      }
+      const args = record["arguments"] ?? record["input"];
+      if (typeof args === "string") pieces.push(args);
+      else if (args !== undefined) pieces.push(JSON.stringify(args));
+      return pieces.join("\n");
     })
     .join("\n");
+}
+
+/** What a resident item is, for the ranked release plan compaction reads. */
+function messageKind(entry: Record<string, unknown>): ResidentItem["kind"] {
+  const role = entry["role"];
+  if (role === "toolResult") return "tool-result";
+  if (role === "user" || role === "assistant") return "message";
+  return "other";
 }
 
 function adaptTools(raw: readonly unknown[]): ToolSlice[] {
@@ -122,9 +145,33 @@ function allToolsOf(pi: ExtensionAPI): readonly unknown[] {
   return Array.isArray(value) ? (value as unknown[]) : [];
 }
 
-function modelOf(ctx: ExtensionContext): { id: string; inputUsd: number | undefined } {
+interface ModelInfo {
+  readonly id: string;
+  readonly inputUsd: number | undefined;
+  /** Subscription auth, which spends an extra breakpoint on the identity block. */
+  readonly oauth: boolean;
+  /** The provider accepts cache markers on tool definitions. */
+  readonly toolsCacheable: boolean;
+}
+
+/** Subscription auth, asked of the host's registry when it exposes the answer. */
+function usesOAuth(ctx: ExtensionContext, model: unknown): boolean {
+  const registry = (ctx as { modelRegistry?: unknown }).modelRegistry;
+  if (typeof registry !== "object" || registry === null) return false;
+  const fn = (registry as { isUsingOAuth?: unknown }).isUsingOAuth;
+  if (typeof fn !== "function") return false;
+  try {
+    return fn.call(registry, model) === true;
+  } catch {
+    return false;
+  }
+}
+
+function modelOf(ctx: ExtensionContext): ModelInfo {
   const model = (ctx as { model?: unknown }).model;
-  if (typeof model !== "object" || model === null) return { id: "", inputUsd: undefined };
+  if (typeof model !== "object" || model === null) {
+    return { id: "", inputUsd: undefined, oauth: false, toolsCacheable: true };
+  }
   const record = model as Record<string, unknown>;
   const id = typeof record["id"] === "string" ? record["id"] : "";
   const cost = record["cost"];
@@ -132,7 +179,17 @@ function modelOf(ctx: ExtensionContext): { id: string; inputUsd: number | undefi
     typeof cost === "object" && cost !== null
       ? (cost as Record<string, unknown>)["input"]
       : undefined;
-  return { id, inputUsd: typeof input === "number" ? input : undefined };
+  const compat = record["compat"];
+  const toolsFlag =
+    typeof compat === "object" && compat !== null
+      ? (compat as Record<string, unknown>)["supportsCacheControlOnTools"]
+      : undefined;
+  return {
+    id,
+    inputUsd: typeof input === "number" ? input : undefined,
+    oauth: usesOAuth(ctx, model),
+    toolsCacheable: typeof toolsFlag === "boolean" ? toolsFlag : true,
+  };
 }
 
 /**
@@ -157,74 +214,45 @@ export function classifyChange(
   return undefined;
 }
 
-function planRows(state: BudgetState): SelectItem[] {
-  const plan = state.plan;
-  if (plan === undefined) return [{ value: "none", label: "(prefix not sealed yet)" }];
-  const rows: SelectItem[] = plan.decisions.map((decision) => ({
-    value: `src:${decision.sourceId}`,
-    label: decision.label,
-    description: `${decision.outcome} · ${decision.cost} worst-case · ${decision.reason}`,
-  }));
-  rows.unshift({
-    value: "plan:total",
-    label: "prefix",
-    description: `${plan.estimate} estimated, ${plan.spent} worst-case of ${plan.budget} budget${plan.overflow > 0 ? ` · over by ${plan.overflow}` : ""}`,
-  });
-  return rows;
-}
-
-function windowRows(state: BudgetState): SelectItem[] {
-  const ledger = state.ledger;
-  if (ledger === undefined) return [];
-  return [
-    {
-      value: "win:resident",
-      label: "conversation window",
-      description: `${ledger.resident()} resident worst-case tokens, ${Math.max(ledger.headroom(), 0)} headroom, ${(ledger.pressure() * 100).toFixed(0)}% full`,
-    },
-    {
-      value: "win:request",
-      label: "next request",
-      description: `${ledger.requestTokens()} worst-case tokens including the sealed prefix`,
-    },
-  ];
-}
-
-function boardRows(state: BudgetState, drift: EstimatorDrift): SelectItem[] {
-  const rows = [...planRows(state), ...windowRows(state)];
-  const report = drift.report(state.family);
-  rows.push({
-    value: "drift",
-    label: "estimator",
-    description:
-      formatDrift(report) ??
-      `${state.family} preflight estimate, prefix bound ${(PREFIX_AGGREGATE_BOUND * 100).toFixed(0)}% - no provider counts yet`,
-  });
-  for (const [index, entry] of state.invalidations.entries()) {
-    rows.push({
-      value: `inv:${index}`,
-      label: "cache rewrite",
-      description: entry.line,
-    });
-  }
-  return rows;
+/** Whether a cache verdict is loud enough to interrupt under this setting. */
+export function announcesCache(setting: CacheAnnounce, notable: boolean): boolean {
+  return setting === "always" || (setting === "changes" && notable);
 }
 
 export function registerBudget(pi: ExtensionAPI, deps: BudgetDeps = {}): void {
   const readConfig = deps.readConfig ?? readBudgetConfig;
   const drift = new EstimatorDrift();
+  const cache = new CacheHistory();
 
   let config: BudgetConfig = DEFAULT_BUDGET_CONFIG;
   let fingerprint: PrefixFingerprint | undefined;
   let pendingEstimate: number | undefined;
+  let pendingCause: InvalidationId | undefined;
   let seenUsage = 0;
-  const state: BudgetState = {
-    family: "claude",
+  let caching = true;
+  let compactionAsked = false;
+
+  const state: LiveState = {
+    count: countTokens("", {}),
     sizes: { tools: 0, system: 0, messages: 0 },
+    measuredPrefix: 0,
     plan: undefined,
     ledger: undefined,
-    invalidations: [],
+    breakpoints: undefined,
+    rewrites: [],
   };
+
+  const snapshot = (): BudgetState => ({
+    count: state.count,
+    plan: state.plan,
+    measuredPrefix: state.measuredPrefix,
+    ledger: state.ledger,
+    breakpoints: state.breakpoints,
+    cache,
+    drift,
+    rewrites: state.rewrites,
+    compactAtPressure: config.compactAtPressure,
+  });
 
   const announce = (
     ctx: ExtensionContext,
@@ -233,9 +261,38 @@ export function registerBudget(pi: ExtensionAPI, deps: BudgetDeps = {}): void {
   ): void => {
     const receipt = priceInvalidation(id, state.sizes, inputUsd);
     const line = formatInvalidationReceipt(receipt);
-    state.invalidations.unshift({ line, tokens: receipt.tokens });
-    if (state.invalidations.length > MAX_INVALIDATION_LOG) state.invalidations.pop();
+    state.rewrites.unshift(line);
+    if (state.rewrites.length > MAX_INVALIDATION_LOG) state.rewrites.pop();
     if (config.announce) ctx.ui.notify(line, "warning");
+  };
+
+  /**
+   * The cumulative budget's release valve. Compaction belongs to the host, so
+   * this asks for it rather than rewriting history itself, and asks once per
+   * fill so a window that stays full does not ask again on every turn.
+   */
+  const releaseValve = (ctx: ExtensionContext): void => {
+    const ledger = state.ledger;
+    if (ledger === undefined) return;
+    if (ledger.pressure() < config.compactAtPressure) {
+      compactionAsked = false;
+      return;
+    }
+    if (compactionAsked) return;
+    compactionAsked = true;
+    const freed = ledger
+      .releasePlan(config.compactAtPressure)
+      .reduce((sum, item) => sum + item.worstCase, 0);
+    const fill = `${(ledger.pressure() * 100).toFixed(0)}% full`;
+    const compact = (ctx as { compact?: unknown }).compact;
+    const canCompact = config.autoCompact && typeof compact === "function";
+    ctx.ui.notify(
+      canCompact
+        ? `budget: conversation window ${fill} - compacting to release ${freed} tokens`
+        : `budget: conversation window ${fill} - run /compact to release ${freed} tokens`,
+      "warning",
+    );
+    if (canCompact) (compact as (options?: unknown) => void).call(ctx);
   };
 
   pi.on("session_start", (_event, ctx) => {
@@ -243,31 +300,56 @@ export function registerBudget(pi: ExtensionAPI, deps: BudgetDeps = {}): void {
     fingerprint = undefined;
     state.plan = undefined;
     state.ledger = undefined;
-    state.invalidations = [];
+    state.breakpoints = undefined;
+    state.rewrites = [];
     drift.reset();
+    cache.reset();
     seenUsage = 0;
+    caching = true;
+    compactionAsked = false;
+    pendingCause = undefined;
   });
 
   pi.on("context", (event, ctx) => {
     const model = modelOf(ctx);
-    const family = tokenizerFamily(model.id);
     const systemPrompt = systemPromptOf(ctx);
     const tools = adaptTools(allToolsOf(pi));
 
     const toolText = tools
       .map((tool) => `${tool.name}\n${tool.description}\n${tool.parametersJson}`)
       .join("\n");
-    const messages = (event.messages as readonly unknown[]).map((entry) => {
-      if (typeof entry !== "object" || entry === null) return "";
-      return messageText((entry as Record<string, unknown>)["content"]);
-    });
+    const rawMessages = (event.messages as readonly unknown[]).map((entry) =>
+      typeof entry === "object" && entry !== null ? (entry as Record<string, unknown>) : {},
+    );
+    const messages = rawMessages.map((entry) => messageText(entry["content"]));
 
-    state.family = family;
+    // The chain, once per request. A provider count never exists preflight, so
+    // this resolves to the model's tokenizer, or to the conservative walk when
+    // the model matches no calibrated family — and the board says which.
+    state.count = countTokens(systemPrompt, {
+      model: model.id,
+      families: config.families,
+      correction: drift.correction(state.count.family),
+    });
+    const family = state.count.family;
+
     state.sizes = {
       tools: estimateTokens(toolText, family),
       system: estimateTokens(systemPrompt, family),
       messages: messages.reduce((sum, text) => sum + estimateTokens(text, family), 0),
     };
+    // Counted over the joined prefix rather than summed per source: the two
+    // paths only agree if attribution missed nothing.
+    state.measuredPrefix = estimateTokens(`${toolText}\n${systemPrompt}`, family);
+
+    const shape: RequestShape = {
+      oauthIdentity: model.oauth,
+      hasTools: tools.length > 0,
+      toolsCacheable: model.toolsCacheable,
+      hasMessages: messages.length > 0,
+      caching,
+    };
+    state.breakpoints = planBreakpoints(shape, config.cacheBreakpoints);
 
     const current: PrefixFingerprint = {
       model: model.id,
@@ -297,7 +379,10 @@ export function registerBudget(pi: ExtensionAPI, deps: BudgetDeps = {}): void {
       }
     } else {
       const cause = classifyChange(fingerprint, current);
-      if (cause !== undefined) announce(ctx, cause, model.inputUsd);
+      if (cause !== undefined) {
+        pendingCause = cause;
+        announce(ctx, cause, model.inputUsd);
+      }
     }
     fingerprint = current;
 
@@ -310,10 +395,11 @@ export function registerBudget(pi: ExtensionAPI, deps: BudgetDeps = {}): void {
         const estimate = estimateTokens(text, family);
         ledger.append({
           id: `msg:${index}`,
-          kind: "message",
+          kind: messageKind(rawMessages[index] ?? {}),
           worstCase: worstCaseTokens(estimate, family),
         });
       });
+      releaseValve(ctx);
     }
 
     pendingEstimate = state.sizes.tools + state.sizes.system + state.sizes.messages;
@@ -322,11 +408,16 @@ export function registerBudget(pi: ExtensionAPI, deps: BudgetDeps = {}): void {
 
   pi.on("turn_end", (_event, ctx) => {
     const estimated = pendingEstimate;
+    const cause = pendingCause;
     pendingEstimate = undefined;
+    pendingCause = undefined;
     if (estimated === undefined) return;
 
     const entries = ctx.sessionManager.getEntries();
     let reported: number | undefined;
+    let read = 0;
+    let write = 0;
+    let uncachedInput = 0;
     let count = 0;
     for (const entry of entries) {
       const usage = assistantUsageMessage(entry);
@@ -338,40 +429,55 @@ export function registerBudget(pi: ExtensionAPI, deps: BudgetDeps = {}): void {
       const cacheWrite = usage.usage["cacheWrite"];
       // Provider input accounting splits across cached and uncached tokens; the
       // estimate covers all of them, so reconcile against the sum.
-      const total =
-        (typeof input === "number" ? input : 0) +
-        (typeof cacheRead === "number" ? cacheRead : 0) +
-        (typeof cacheWrite === "number" ? cacheWrite : 0);
-      if (total > 0) reported = total;
+      const plain = typeof input === "number" ? input : 0;
+      const hit = typeof cacheRead === "number" ? cacheRead : 0;
+      const written = typeof cacheWrite === "number" ? cacheWrite : 0;
+      if (plain + hit + written > 0) {
+        reported = plain + hit + written;
+        read = hit;
+        write = written;
+        uncachedInput = plain;
+      }
     }
+    const hadEntry = seenUsage > 0;
     seenUsage = count;
-    if (reported !== undefined) drift.record({ family: state.family, estimated, reported });
+    if (reported === undefined) return;
+
+    drift.record({ family: state.count.family, estimated, reported });
+    const verdict = classifyCache({ read, write, uncachedInput, cause, hadEntry });
+    cache.record(verdict);
+    // A turn that cached nothing is the observation that this model does not
+    // cache; the breakpoint plan then stops claiming markers it never places.
+    if (verdict.state === "uncached") caching = false;
+    if (announcesCache(config.announceCache, isNotable(verdict.state))) {
+      ctx.ui.notify(formatCacheVerdict(verdict), isNotable(verdict.state) ? "warning" : "info");
+    }
   });
 
   pi.on("session_compact", (_event, ctx) => {
+    compactionAsked = false;
     announce(ctx, "compaction", modelOf(ctx).inputUsd);
   });
 
   pi.registerCommand("budget", {
-    description: "Prefix budget, cumulative conversation window, and prompt-cache rewrites",
+    description: "Prefix budget, cumulative conversation window, and prompt-cache state",
     handler: async (_args: string, ctx: ExtensionCommandContext): Promise<void> => {
-      const rows = boardRows(state, drift);
+      const live = snapshot();
       if (ctx.mode !== "tui" || !ctx.hasUI) {
-        ctx.ui.notify(
-          rows.map((row) => `${row.label}: ${row.description ?? ""}`).join("\n"),
-          "info",
-        );
+        ctx.ui.notify(reportText(live), "info");
         return;
       }
+      // The legend comes from the surface's own binding table, which only
+      // exists once the host hands the factory a theme.
+      let legend: (width: number) => string[] = NO_LEGEND;
       await mountBoard<void>(
         ctx,
-        (done): Component => {
-          const list = new SelectList(rows, BOARD_MAX_VISIBLE, getSelectListTheme(), BOARD_LAYOUT);
-          list.onSelect = (): void => done();
-          list.onCancel = (): void => done();
-          return list;
+        (done, host): Component => {
+          const board = buildBudgetBoard(live, host.fg, () => done(), rowBudget());
+          legend = board.legend;
+          return board.component;
         },
-        { height: "centered", title: "budget", legend: () => [BOARD_HINT] },
+        { height: "centered", title: "budget", legend: (width) => legend(width) },
       );
     },
   });

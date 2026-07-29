@@ -20,6 +20,17 @@
  * the estimator's stated error bound rather than at its average accuracy.
  */
 
+/**
+ * A source's constituent parts, priced individually. A group is the unit a user
+ * can admit or drop; a part is the unit that answers where the tokens went.
+ */
+export interface SourcePart {
+  readonly id: string;
+  readonly label: string;
+  readonly estimate: number;
+  readonly worstCase: number;
+}
+
 /** One candidate for the sealed prefix. */
 export interface BudgetSource {
   readonly id: string;
@@ -33,6 +44,8 @@ export interface BudgetSource {
   readonly estimate: number;
   /** Estimate inflated by the tokenizer's error bound; this is what is spent. */
   readonly worstCase: number;
+  /** Priced parts, largest first. Empty when the source is indivisible. */
+  readonly parts?: readonly SourcePart[];
 }
 
 export type AdmissionOutcome =
@@ -264,5 +277,34 @@ export class ConversationLedger {
   /** Resident items, most expensive first — what compaction should release. */
   ranked(): readonly ResidentItem[] {
     return [...this.items.values()].toSorted((a, b) => b.worstCase - a.worstCase);
+  }
+
+  /**
+   * Has the cumulative budget been reached? This is the question a per-turn cap
+   * cannot ask: the window can be full while every individual append is tiny.
+   */
+  overBudget(): boolean {
+    return this.residentTokens > this.limits.limit - this.limits.reserveOutput;
+  }
+
+  /**
+   * The smallest set of resident items whose release brings pressure back under
+   * `target`, most expensive first. This is what compaction has to free — it is
+   * a plan for the release valve, not the release itself, because the valve
+   * belongs to the host's own compaction and this domain does not rewrite
+   * history behind it.
+   */
+  releasePlan(target: number): readonly ResidentItem[] {
+    const usable = Math.max(this.limits.limit - this.limits.reserveOutput, 0);
+    const ceiling = Math.max(0, Math.min(Math.max(target, 0), 1) * usable);
+    if (this.residentTokens <= ceiling) return [];
+    const plan: ResidentItem[] = [];
+    let remaining = this.residentTokens;
+    for (const item of this.ranked()) {
+      if (remaining <= ceiling) break;
+      plan.push(item);
+      remaining -= item.worstCase;
+    }
+    return plan;
   }
 }

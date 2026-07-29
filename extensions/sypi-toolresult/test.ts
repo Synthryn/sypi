@@ -91,15 +91,15 @@ function tsFile(defs: number, body: number): string {
 }
 
 describe("tokenizer preflight", () => {
-  it("estimates ~chars/4 and is zero for empty", () => {
+  it("is zero only for empty and grows with the text", () => {
     expect(estimateTokens("")).toBe(0);
-    expect(estimateTokens("abcd")).toBe(1);
-    expect(estimateTokens("a".repeat(400))).toBe(100);
+    expect(estimateTokens("abcd")).toBeGreaterThan(0);
+    expect(estimateTokens(tsFile(20, 4))).toBeGreaterThan(estimateTokens(tsFile(4, 4)));
   });
 
   it("flags an over-budget result and clears a small one", () => {
     expect(sizeText("small").overBudget).toBe(false);
-    const big = sizeText("x".repeat((OVERSIZED_TOKENS + 100) * 4));
+    const big = sizeText(tsFile(200, 6));
     expect(big.overBudget).toBe(true);
     expect(big.tokens).toBeGreaterThan(OVERSIZED_TOKENS);
   });

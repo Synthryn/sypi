@@ -1,10 +1,30 @@
 import { describe, expect, it } from "vitest";
+import {
+  countTokens,
+  describeCount,
+  estimateTokens,
+  PREFIX_AGGREGATE_BOUND,
+  resolveTokenizer,
+  TOKEN_ERROR_BOUND,
+  TOKENIZER_FAMILIES,
+  tokenizerFamily,
+  UNKNOWN_MODEL_BOUND,
+  worstCaseTokens,
+} from "../../core/tokens.ts";
 import { createHarness } from "../../test/harness.ts";
+import { contributions, formatReconciliation, largestReducible, reconcile } from "./attribution.ts";
+import {
+  DEFAULT_BREAKPOINT_LIMIT,
+  formatBreakpointPlan,
+  planBreakpoints,
+  type RequestShape,
+} from "./breakpoints.ts";
 import { type BudgetSource, ConversationLedger, planPrefix, valueDensity } from "./budget.ts";
+import { CacheHistory, classifyCache, formatCacheVerdict, isNotable } from "./cachestate.ts";
 import { DEFAULT_BUDGET_CONFIG } from "./config.ts";
 import { EstimatorDrift, formatDrift } from "./drift.ts";
 import { REFERENCE_SAMPLES } from "./fixtures.ts";
-import { classifyChange, registerBudget } from "./index.ts";
+import { announcesCache, classifyChange, registerBudget } from "./index.ts";
 import {
   DEFAULT_CACHE_MULTIPLIERS,
   formatInvalidationReceipt,
@@ -17,16 +37,17 @@ import {
   SEGMENT_ORDER,
 } from "./invalidation.ts";
 import { carveSources, mcpServerOf } from "./sources.ts";
-import {
-  estimateTokens,
-  PREFIX_AGGREGATE_BOUND,
-  TOKEN_ERROR_BOUND,
-  TOKENIZER_FAMILIES,
-  tokenizerFamily,
-  worstCaseTokens,
-} from "./tokenizer.ts";
 
 const SIZES: SegmentSizes = { tools: 18_000, system: 3_000, messages: 9_000 };
+
+/** The subscription-OAuth shape, which is the one that saturates the breakpoints. */
+const OAUTH_SHAPE: RequestShape = {
+  oauthIdentity: true,
+  hasTools: true,
+  toolsCacheable: true,
+  hasMessages: true,
+  caching: true,
+};
 
 function source(over: Partial<BudgetSource> & { id: string }): BudgetSource {
   return {
@@ -461,7 +482,7 @@ describe("registration", () => {
     registerBudget(h.pi, { readConfig: () => DEFAULT_BUDGET_CONFIG });
     expect(h.pi.getAllTools()).toHaveLength(0);
     await h.runCommand("budget", "");
-    expect(h.notifications.at(-1)?.message).toContain("prefix not sealed yet");
+    expect(h.notifications.at(-1)?.message).toContain("prefix: not sealed yet");
   });
 
   it("seals the prefix on the first assembly and reports it", async () => {
@@ -516,5 +537,381 @@ describe("registration", () => {
     await h.emit("turn_end", { type: "turn_end" });
     await h.runCommand("budget", "");
     expect(h.notifications.at(-1)?.message).toContain("estimator");
+  });
+});
+
+describe("counting chain", () => {
+  it("prefers a provider count over any local estimate", () => {
+    const count = countTokens("a much longer piece of text than 7 tokens", {
+      model: "claude-opus-5",
+      reported: 7,
+    });
+    expect(count.source).toBe("provider");
+    expect(count.tokens).toBe(7);
+    expect(count.bound).toBe(0);
+    expect(count.worstCase).toBe(7);
+    expect(describeCount(count)).toContain("exact");
+  });
+
+  it("uses the model's own tokenizer when the model maps to one", () => {
+    const count = countTokens("export function planPrefix() {}", { model: "gpt-4o" });
+    expect(count.source).toBe("tokenizer");
+    expect(count.family).toBe("o200k");
+    expect(count.bound).toBe(TOKEN_ERROR_BOUND.o200k);
+  });
+
+  it("falls back conservatively for an unknown model and says so", () => {
+    const count = countTokens("some prompt text", { model: "some-vendor/brand-new-9" });
+    expect(count.source).toBe("estimate");
+    expect(count.bound).toBe(UNKNOWN_MODEL_BOUND);
+    expect(count.bound).toBeGreaterThan(TOKEN_ERROR_BOUND.cl100k);
+    expect(describeCount(count)).toContain("not calibrated");
+    expect(resolveTokenizer("some-vendor/brand-new-9").calibrated).toBe(false);
+  });
+
+  it("honours a profile override for a model the table has never seen", () => {
+    const overrides = { "brand-new-9": "o200k" } as const;
+    const count = countTokens("some prompt text", {
+      model: "some-vendor/brand-new-9",
+      families: overrides,
+    });
+    expect(count.source).toBe("tokenizer");
+    expect(count.family).toBe("o200k");
+    expect(tokenizerFamily("some-vendor/brand-new-9", overrides)).toBe("o200k");
+  });
+
+  it("applies a reconciliation correction to the estimate", () => {
+    const plain = countTokens("a sentence of ordinary prose here", { model: "claude-opus-5" });
+    const corrected = countTokens("a sentence of ordinary prose here", {
+      model: "claude-opus-5",
+      correction: 2,
+    });
+    expect(corrected.tokens).toBe(plain.tokens * 2);
+  });
+
+  it("spends the worst case, never the point estimate", () => {
+    const count = countTokens("prompt text of some length", { model: "claude-opus-5" });
+    expect(count.worstCase).toBe(Math.ceil(count.tokens * (1 + count.bound)));
+    expect(count.worstCase).toBeGreaterThan(count.tokens);
+  });
+});
+
+describe("cache breakpoints", () => {
+  it("spends every allowed breakpoint on the subscription path", () => {
+    const plan = planBreakpoints(OAUTH_SHAPE, DEFAULT_BREAKPOINT_LIMIT);
+    expect(plan.placed).toHaveLength(4);
+    expect(plan.free).toBe(0);
+    expect(formatBreakpointPlan(plan)).toContain("displace one");
+  });
+
+  it("leaves one free on the plain-key path", () => {
+    const plan = planBreakpoints({ ...OAUTH_SHAPE, oauthIdentity: false });
+    expect(plan.placed).toHaveLength(3);
+    expect(plan.free).toBe(1);
+  });
+
+  it("does not count the identity marker as sealing the system segment", () => {
+    const plan = planBreakpoints(OAUTH_SHAPE);
+    const identity = plan.placed.find((point) => point.id === "system-identity");
+    expect(identity?.sealsSegment).toBe(false);
+    const system = plan.alignment.find((row) => row.segment === "system");
+    expect(system?.breakpoint).toBe("system-end");
+  });
+
+  it("leaves tools unsealed when the provider rejects markers on them", () => {
+    const plan = planBreakpoints({ ...OAUTH_SHAPE, toolsCacheable: false });
+    const tools = plan.alignment.find((row) => row.segment === "tools");
+    expect(tools?.breakpoint).toBeUndefined();
+    expect(formatBreakpointPlan(plan)).toContain("tools unsealed");
+  });
+
+  it("names the uncached path explicitly rather than reporting a degraded cache", () => {
+    const plan = planBreakpoints({ ...OAUTH_SHAPE, caching: false });
+    expect(plan.uncached).toBe(true);
+    expect(plan.placed).toHaveLength(0);
+    expect(formatBreakpointPlan(plan)).toContain("full input price");
+  });
+
+  it("aligns every budget segment with the marker that seals it", () => {
+    const plan = planBreakpoints(OAUTH_SHAPE);
+    expect(plan.alignment.map((row) => row.breakpoint)).toEqual([
+      "tools-end",
+      "system-end",
+      "conversation-end",
+    ]);
+  });
+});
+
+describe("cache state", () => {
+  const turn = { read: 0, write: 0, uncachedInput: 0, cause: undefined, hadEntry: true };
+
+  it("names a first write rather than blaming the user for a miss", () => {
+    const verdict = classifyCache({ ...turn, write: 9_000, hadEntry: false });
+    expect(verdict.state).toBe("miss");
+    expect(verdict.remedy).toBeUndefined();
+  });
+
+  it("tells an expiry apart from a rewrite by whether the prefix changed", () => {
+    const stale = classifyCache({ ...turn, write: 9_000 });
+    expect(stale.state).toBe("stale");
+    expect(stale.detail).toContain("nothing changed");
+    const reset = classifyCache({ ...turn, write: 9_000, cause: "mcp-server-added" });
+    expect(reset.state).toBe("reset");
+    expect(reset.remedy).toBe(invalidationEvent("mcp-server-added").mitigation);
+  });
+
+  it("states a remedy for every state a user can act on", () => {
+    for (const sample of [
+      classifyCache({ ...turn, write: 9_000 }),
+      classifyCache({ ...turn, write: 9_000, cause: "reload" }),
+      classifyCache({ ...turn, uncachedInput: 4_000 }),
+    ]) {
+      expect(isNotable(sample.state)).toBe(true);
+      expect(sample.remedy).not.toBe("");
+      expect(sample.remedy).toBeDefined();
+    }
+  });
+
+  it("reads a steady turn as a partial hit, not a miss", () => {
+    expect(classifyCache({ ...turn, read: 30_000, write: 900 }).state).toBe("partial");
+    expect(classifyCache({ ...turn, read: 30_000 }).state).toBe("hit");
+  });
+
+  it("calls a turn with no cache activity at all uncached", () => {
+    const verdict = classifyCache({ ...turn, uncachedInput: 4_000 });
+    expect(verdict.state).toBe("uncached");
+    expect(formatCacheVerdict(verdict)).toContain("full input price");
+  });
+
+  it("rolls the session up without inventing a rate it has not measured", () => {
+    const history = new CacheHistory();
+    expect(history.hitRate()).toBeUndefined();
+    expect(history.summary()).toBe("no turns measured yet");
+    history.record(classifyCache({ ...turn, read: 9_000, write: 1_000 }));
+    history.record(classifyCache({ ...turn, write: 9_000 }));
+    expect(history.hitRate()).toBeCloseTo(9_000 / 19_000, 6);
+    expect(history.summary()).toContain("1 stale");
+    expect(history.count("partial")).toBe(1);
+  });
+
+  it("stays quiet on a hit and speaks on a change under the default setting", () => {
+    expect(announcesCache("changes", false)).toBe(false);
+    expect(announcesCache("changes", true)).toBe(true);
+    expect(announcesCache("always", false)).toBe(true);
+    expect(announcesCache("never", true)).toBe(false);
+    expect(DEFAULT_BUDGET_CONFIG.announceCache).toBe("changes");
+  });
+});
+
+describe("per-source attribution", () => {
+  const tools = [
+    {
+      name: "read",
+      description: "read a file",
+      parametersJson: '{"path":"string"}',
+      guidelines: [],
+    },
+    {
+      name: "write",
+      description: "write a file",
+      parametersJson: '{"path":"string"}',
+      guidelines: [],
+    },
+    {
+      name: "atlassian__jira_search",
+      description: "search jira issues by jql",
+      parametersJson: '{"jql":"string","limit":"number"}',
+      guidelines: [],
+    },
+  ];
+
+  function plan(budget = 100_000) {
+    return planPrefix(
+      carveSources({ systemPrompt: "you are an assistant", tools, family: "claude", values: {} }),
+      budget,
+    );
+  }
+
+  it("prices every tool inside its group, not just the group", () => {
+    const sources = carveSources({
+      systemPrompt: "prompt",
+      tools,
+      family: "claude",
+      values: {},
+    });
+    const builtin = sources.find((entry) => entry.id === "builtin-tools");
+    expect(builtin?.parts?.map((part) => part.id)).toEqual(
+      expect.arrayContaining(["tool:read", "tool:write"]),
+    );
+    for (const part of builtin?.parts ?? []) expect(part.estimate).toBeGreaterThan(0);
+  });
+
+  it("emits parts largest first so the expensive one reads first", () => {
+    const sources = carveSources({ systemPrompt: "p", tools, family: "claude", values: {} });
+    const parts = sources.find((s) => s.id === "builtin-tools")?.parts ?? [];
+    for (let i = 1; i < parts.length; i += 1) {
+      expect(parts[i - 1]?.worstCase).toBeGreaterThanOrEqual(parts[i]?.worstCase ?? 0);
+    }
+  });
+
+  it("attributes every admitted source, with group shares summing to one", () => {
+    const rows = contributions(plan());
+    const groups = rows.filter((row) => row.parent === undefined);
+    expect(groups.length).toBeGreaterThan(1);
+    const total = groups.reduce((sum, row) => sum + row.share, 0);
+    expect(total).toBeCloseTo(1, 6);
+  });
+
+  it("reconciles the breakdown against the prefix counted as one string", () => {
+    const built = plan();
+    const measured = built.estimate;
+    const report = reconcile(built, measured);
+    expect(report.complete).toBe(true);
+    expect(report.residue).toBe(0);
+    expect(formatReconciliation(report)).toContain("attributed");
+  });
+
+  it("reports an unaccounted prefix instead of absorbing it", () => {
+    const built = plan();
+    const report = reconcile(built, built.estimate * 2);
+    expect(report.complete).toBe(false);
+    expect(report.residue).toBeGreaterThan(0);
+    expect(formatReconciliation(report)).toContain("past the");
+  });
+
+  it("names the largest contributor a user can actually drop", () => {
+    const rows = contributions(plan());
+    const biggest = largestReducible(rows);
+    expect(biggest?.id).toBe("mcp:atlassian");
+    expect(biggest?.reducible).toBe(true);
+  });
+
+  it("never names a required source as the reducible one", () => {
+    const rows = contributions(
+      planPrefix(
+        carveSources({
+          systemPrompt: "a very long system prompt ".repeat(200),
+          tools: tools.slice(0, 2),
+          family: "claude",
+          values: {},
+        }),
+        100_000,
+      ),
+    );
+    expect(largestReducible(rows)).toBeUndefined();
+  });
+});
+
+describe("cumulative budget release valve", () => {
+  const limits = { limit: 10_000, reserveOutput: 1_000 };
+
+  it("plans the smallest release that clears the threshold, largest first", () => {
+    const ledger = new ConversationLedger(limits, 0);
+    ledger.append({ id: "big", kind: "tool-result", worstCase: 5_000 });
+    ledger.append({ id: "mid", kind: "tool-result", worstCase: 3_000 });
+    ledger.append({ id: "small", kind: "message", worstCase: 800 });
+    expect(ledger.overBudget()).toBe(false);
+    // Releasing `big` alone drops resident to 3,800, under the 4,500 ceiling —
+    // the plan stops there rather than freeing everything it could.
+    expect(ledger.releasePlan(0.5).map((item) => item.id)).toEqual(["big"]);
+    expect(ledger.releasePlan(0.1).map((item) => item.id)).toEqual(["big", "mid"]);
+  });
+
+  it("plans nothing when the window is under the threshold", () => {
+    const ledger = new ConversationLedger(limits, 0);
+    ledger.append({ id: "a", kind: "message", worstCase: 500 });
+    expect(ledger.releasePlan(0.9)).toEqual([]);
+  });
+
+  it("asks the host to compact once when the window fills, not every turn", async () => {
+    const h = createHarness();
+    h.hasUI = false;
+    registerBudget(h.pi, {
+      readConfig: () => ({
+        ...DEFAULT_BUDGET_CONFIG,
+        conversationTokens: 200,
+        reserveOutputTokens: 0,
+        compactAtPressure: 0.5,
+      }),
+    });
+    await h.emit("session_start", { type: "session_start" });
+    const messages = [{ role: "user", content: "a fairly long user turn ".repeat(40) }];
+    await h.emit("context", { type: "context", messages });
+    await h.emit("context", { type: "context", messages });
+    expect(h.compactCalls).toHaveLength(1);
+    expect(h.notifications.some((n) => n.message.includes("compacting to release"))).toBe(true);
+  });
+
+  it("names the remedy instead of compacting when auto-compaction is off", async () => {
+    const h = createHarness();
+    h.hasUI = false;
+    registerBudget(h.pi, {
+      readConfig: () => ({
+        ...DEFAULT_BUDGET_CONFIG,
+        conversationTokens: 200,
+        reserveOutputTokens: 0,
+        compactAtPressure: 0.5,
+        autoCompact: false,
+      }),
+    });
+    await h.emit("session_start", { type: "session_start" });
+    await h.emit("context", {
+      type: "context",
+      messages: [{ role: "user", content: "a fairly long user turn ".repeat(40) }],
+    });
+    expect(h.compactCalls).toHaveLength(0);
+    expect(h.notifications.some((n) => n.message.includes("run /compact"))).toBe(true);
+  });
+});
+
+describe("the report surface", () => {
+  it("has a useful first-run state before anything is measured", async () => {
+    const h = createHarness();
+    h.hasUI = false;
+    registerBudget(h.pi, { readConfig: () => DEFAULT_BUDGET_CONFIG });
+    await h.runCommand("budget", "");
+    const message = h.notifications.at(-1)?.message ?? "";
+    expect(message).toContain("prefix: not sealed yet");
+    expect(message).toContain("estimator");
+  });
+
+  it("reports attribution, the window, cache state and the estimator once sealed", async () => {
+    const h = createHarness();
+    h.hasUI = false;
+    registerBudget(h.pi, { readConfig: () => DEFAULT_BUDGET_CONFIG });
+    await h.emit("session_start", { type: "session_start" });
+    h.pi.registerTool({
+      name: "atlassian__jira_search",
+      label: "jira search",
+      description: "search jira issues",
+      parameters: { q: "string" },
+      execute: () => Promise.resolve({ content: [], details: undefined }),
+    });
+    await h.emit("context", {
+      type: "context",
+      messages: [{ role: "user", content: "hello there" }],
+    });
+    await h.runCommand("budget", "");
+    const message = h.notifications.at(-1)?.message ?? "";
+    expect(message).toContain("prefix:");
+    expect(message).toContain("conversation window:");
+    expect(message).toContain("cache:");
+    expect(message).toContain("estimator:");
+    expect(message).toContain("mcp atlassian");
+  });
+
+  it("uses lowercase rows with no terminal period", async () => {
+    const h = createHarness();
+    h.hasUI = false;
+    registerBudget(h.pi, { readConfig: () => DEFAULT_BUDGET_CONFIG });
+    await h.emit("session_start", { type: "session_start" });
+    await h.emit("context", { type: "context", messages: [{ role: "user", content: "hi" }] });
+    await h.runCommand("budget", "");
+    for (const line of (h.notifications.at(-1)?.message ?? "").split("\n")) {
+      const trimmed = line.trim();
+      if (trimmed === "") continue;
+      expect(trimmed.endsWith(".")).toBe(false);
+      expect(trimmed[0]).toBe(trimmed[0]?.toLowerCase());
+    }
   });
 });

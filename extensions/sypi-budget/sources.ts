@@ -5,9 +5,13 @@
  * the host's own tools. Everything else is a candidate, and MCP tool schemas
  * are the interesting case — they are grouped per server, because a server is
  * the unit a user can actually add or remove.
+ *
+ * A group is also priced per tool, because "the host tools cost 9k" is not an
+ * answer to where the tokens went and "this one tool's parameter schema costs
+ * 2.1k of it" is.
  */
-import type { BudgetSource } from "./budget.ts";
-import { estimateTokens, type TokenizerFamily, worstCaseTokens } from "./tokenizer.ts";
+import { estimateTokens, type TokenizerFamily, worstCaseTokens } from "../../core/tokens.ts";
+import type { BudgetSource, SourcePart } from "./budget.ts";
 
 /** The slice of a registered tool that costs prefix tokens on every request. */
 export interface ToolSlice {
@@ -48,9 +52,29 @@ function makeSource(
   value: number,
   text: string,
   family: TokenizerFamily,
+  parts: readonly SourcePart[] = [],
 ): BudgetSource {
   const estimate = estimateTokens(text, family);
-  return { id, label, required, value, estimate, worstCase: worstCaseTokens(estimate, family) };
+  return {
+    id,
+    label,
+    required,
+    value,
+    estimate,
+    worstCase: worstCaseTokens(estimate, family),
+    parts,
+  };
+}
+
+/** Price one tool on its own, so a group can say which member is expensive. */
+function toolPart(tool: ToolSlice, family: TokenizerFamily): SourcePart {
+  const estimate = estimateTokens(toolText(tool), family);
+  return {
+    id: `tool:${tool.name}`,
+    label: tool.name,
+    estimate,
+    worstCase: worstCaseTokens(estimate, family),
+  };
 }
 
 export interface CarveOptions {
@@ -81,7 +105,7 @@ export function carveSources(options: CarveOptions): readonly BudgetSource[] {
 
   const groups = new Map<
     string,
-    { label: string; required: boolean; value: number; text: string[] }
+    { label: string; required: boolean; value: number; text: string[]; parts: SourcePart[] }
   >();
   for (const tool of tools) {
     const server = mcpServerOf(tool.name);
@@ -93,15 +117,25 @@ export function carveSources(options: CarveOptions): readonly BudgetSource[] {
         required: server === undefined,
         value: valueOf(id, server === undefined ? DEFAULT_VALUES.builtin : DEFAULT_VALUES.mcp),
         text: [toolText(tool)],
+        parts: [toolPart(tool, family)],
       });
       continue;
     }
     existing.text.push(toolText(tool));
+    existing.parts.push(toolPart(tool, family));
   }
 
   for (const [id, group] of groups) {
     sources.push(
-      makeSource(id, group.label, group.required, group.value, group.text.join("\n"), family),
+      makeSource(
+        id,
+        group.label,
+        group.required,
+        group.value,
+        group.text.join("\n"),
+        family,
+        group.parts.toSorted((a, b) => b.worstCase - a.worstCase || a.id.localeCompare(b.id)),
+      ),
     );
   }
 

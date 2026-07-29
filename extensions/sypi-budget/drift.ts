@@ -14,7 +14,7 @@
  * if it climbs past the family's published bound, the bound is wrong for this
  * workload and the surface says so rather than quietly under-budgeting.
  */
-import { type TokenizerFamily, TOKEN_ERROR_BOUND } from "./tokenizer.ts";
+import { type TokenizerFamily, TOKEN_ERROR_BOUND } from "../../core/tokens.ts";
 
 export interface DriftSample {
   readonly family: TokenizerFamily;

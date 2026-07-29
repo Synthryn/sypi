@@ -457,10 +457,26 @@ const PROFILE_FIELDS = {
         conversationTokens: optNum("worst-case tokens the live conversation window may hold"),
         reserveOutputTokens: optNum("tokens held back from the window for the model's reply"),
         announce: optBool("surface a receipt when a prefix-invalidation event fires"),
+        announceCache: optStr(
+          'which cache states are surfaced as they happen: "changes" (default), "always", or "never"',
+        ),
         values: Type.Optional(
           Type.Record(Type.String(), Type.Number(), {
             description: "per-source value overrides for prefix ranking, keyed by source id",
           }),
+        ),
+        families: Type.Optional(
+          Type.Record(Type.String(), Type.String(), {
+            description:
+              'tokenizer family per model, keyed by a model-id substring: "claude", "o200k", or "cl100k"',
+          }),
+        ),
+        cacheBreakpoints: optNum("cache breakpoints the provider allows per request"),
+        compactAtPressure: optNum(
+          "window fill, 0-1, at which the cumulative budget asks for compaction",
+        ),
+        autoCompact: optBool(
+          "open the compaction release valve automatically when the window fills",
         ),
       },
       { description: "preflight token budgeting (sypi-budget)" },

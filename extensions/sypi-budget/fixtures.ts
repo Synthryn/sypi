@@ -20,7 +20,7 @@
  * recorded counts: rerun the calibration script so the numbers still describe
  * the text beside them, and never hand-edit a count to make a test pass.
  */
-import type { TokenizerFamily } from "./tokenizer.ts";
+import type { TokenizerFamily } from "../../core/tokens.ts";
 
 export type SampleRole = "fit" | "holdout";
 

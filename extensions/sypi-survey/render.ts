@@ -7,18 +7,14 @@
  * tail. If even one repo line will not fit, nothing is injected at all rather
  * than a mangled half-block.
  */
+import { estimateTokens } from "../../core/tokens.ts";
 import type { RepoSurvey, SurveyData, Toolchain, TreeEntry } from "./survey.ts";
-
-/** The cheap tokenizer the rest of the repo uses — chars/4, never rescaled. */
-const CHARS_PER_TOKEN = 4;
 
 /** Opening tag; also the dedup marker the context hook looks for. */
 export const SURVEY_MARKER = "<repo-survey";
 const CLOSE_TAG = "</repo-survey>";
 
-export function estimateTokens(text: string): number {
-  return Math.ceil(text.length / CHARS_PER_TOKEN);
-}
+export { estimateTokens };
 
 /** Every slot stated, so "no formatter" reads as a fact rather than an omission. */
 function toolchainText(toolchain: Toolchain): string {

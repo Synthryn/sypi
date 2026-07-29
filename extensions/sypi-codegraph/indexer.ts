@@ -3,6 +3,7 @@
  * reference index (not a full tree-sitter parse — see the README's v1
  * deviation). Everything here is pure — source strings in, never touches disk.
  */
+import { estimateTokens } from "../../core/tokens.ts";
 
 export type SymbolKind =
   | "function"
@@ -531,11 +532,6 @@ function pageRankSymbols(index: CodeIndex, focus: readonly string[]): RankedDef[
     if (def !== undefined) ranked.push({ def, rank: rank.get(name) ?? 0 });
   }
   return ranked.toSorted((a, b) => b.rank - a.rank || a.def.name.localeCompare(b.def.name));
-}
-
-/** ~1 token ≈ 4 chars — enough to size a map against a token budget. */
-function estimateTokens(text: string): number {
-  return Math.ceil(text.length / 4);
 }
 
 /** Group ranked defs by file (files ordered by their top-ranked symbol). */

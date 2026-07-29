@@ -802,6 +802,10 @@
           "type": "boolean",
           "description": "surface a receipt when a prefix-invalidation event fires"
         },
+        "announceCache": {
+          "type": "string",
+          "description": "which cache states are surfaced as they happen: \"changes\" (default), \"always\", or \"never\""
+        },
         "values": {
           "type": "object",
           "patternProperties": {
@@ -810,6 +814,27 @@
             }
           },
           "description": "per-source value overrides for prefix ranking, keyed by source id"
+        },
+        "families": {
+          "type": "object",
+          "patternProperties": {
+            "^.*$": {
+              "type": "string"
+            }
+          },
+          "description": "tokenizer family per model, keyed by a model-id substring: \"claude\", \"o200k\", or \"cl100k\""
+        },
+        "cacheBreakpoints": {
+          "type": "number",
+          "description": "cache breakpoints the provider allows per request"
+        },
+        "compactAtPressure": {
+          "type": "number",
+          "description": "window fill, 0-1, at which the cumulative budget asks for compaction"
+        },
+        "autoCompact": {
+          "type": "boolean",
+          "description": "open the compaction release valve automatically when the window fills"
         }
       },
       "description": "preflight token budgeting (sypi-budget)"

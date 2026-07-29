@@ -1,5 +1,13 @@
 /**
- * Preflight token estimation.
+ * sypi-core/tokens — the one token count in the repository.
+ *
+ * Three tiers, best first. A provider-reported count is exact but arrives with
+ * the response, so it can reconcile and report and never gate an injection. A
+ * per-model tokenizer is the enforcement tier: calibrated per family, with a
+ * measured error bound admission inflates by. A model matching no family falls
+ * through to the third tier, which is the same walk under the most conservative
+ * family and a deliberately wide bound — and which says so, because a count
+ * nobody can tell apart from a calibrated one is worse than no count.
  *
  * A budget has to be enforced BEFORE a request is sent, and provider-reported
  * usage only arrives afterwards, so counting has to be local. No provider
@@ -115,21 +123,66 @@ export const PREFIX_AGGREGATE_BOUND = 0.05;
 
 export const DEFAULT_FAMILY: TokenizerFamily = "claude";
 
-/** Map a model id to the tokenizer family whose rates it is counted with. */
-export function tokenizerFamily(modelId: string | undefined): TokenizerFamily {
-  if (modelId === undefined) return DEFAULT_FAMILY;
+/**
+ * Bound for a model that matches no calibrated family. Wider than any measured
+ * family bound on purpose: nothing was measured, so the number states ignorance
+ * rather than accuracy, and admission spends accordingly.
+ */
+export const UNKNOWN_MODEL_BOUND = 0.5;
+
+/**
+ * Family fallback for a model nothing matched. Open-weight and third-party
+ * vocabularies are overwhelmingly cl100k-shaped, and it is the most
+ * conservative of the three; it is a proxy, never a claim of calibration.
+ */
+const UNCALIBRATED_PROXY: TokenizerFamily = "cl100k";
+
+/** Model-id substrings that pin a family, in precedence order. */
+const FAMILY_RULES: readonly {
+  readonly family: TokenizerFamily;
+  readonly match: readonly string[];
+}[] = [
+  { family: "claude", match: ["claude", "opus", "sonnet", "haiku", "fable"] },
+  { family: "cl100k", match: ["gpt-3.5", "gpt-4-", "text-embedding"] },
+  { family: "o200k", match: ["gpt", "o1", "o3", "o4"] },
+];
+
+/** Which family a model is counted with, and whether that family was measured for it. */
+export interface TokenizerChoice {
+  readonly family: TokenizerFamily;
+  /** False when nothing matched and `family` is only the conservative proxy. */
+  readonly calibrated: boolean;
+}
+
+/**
+ * Resolve a model to a tokenizer family. `overrides` maps a lowercase model-id
+ * substring to a family, so a user can pin a model this table has never seen
+ * without waiting for a release; an override counts as calibrated because the
+ * user asserted it.
+ */
+export function resolveTokenizer(
+  modelId: string | undefined,
+  overrides: Readonly<Record<string, TokenizerFamily>> = {},
+): TokenizerChoice {
+  if (modelId === undefined) return { family: DEFAULT_FAMILY, calibrated: true };
   const id = modelId.toLowerCase();
-  if (id.includes("claude") || id.includes("opus") || id.includes("sonnet")) return "claude";
-  if (id.includes("haiku") || id.includes("fable")) return "claude";
-  if (id.includes("gpt-3.5") || id.includes("gpt-4-") || id.includes("text-embedding")) {
-    return "cl100k";
+  for (const [needle, family] of Object.entries(overrides)) {
+    if (needle !== "" && id.includes(needle.toLowerCase())) return { family, calibrated: true };
   }
-  if (id.includes("gpt") || id.includes("o1") || id.includes("o3") || id.includes("o4")) {
-    return "o200k";
+  for (const rule of FAMILY_RULES) {
+    if (rule.match.some((needle) => id.includes(needle))) {
+      return { family: rule.family, calibrated: true };
+    }
   }
-  // Open-weight and third-party models overwhelmingly ship a cl100k-shaped
-  // vocabulary; it is also the most conservative of the three here.
-  return "cl100k";
+  return { family: UNCALIBRATED_PROXY, calibrated: false };
+}
+
+/** Map a model id to the tokenizer family whose rates it is counted with. */
+export function tokenizerFamily(
+  modelId: string | undefined,
+  overrides?: Readonly<Record<string, TokenizerFamily>>,
+): TokenizerFamily {
+  return resolveTokenizer(modelId, overrides).family;
 }
 
 const ZERO = 48;
@@ -357,4 +410,67 @@ export function measureText(
 ): { estimate: number; worstCase: number } {
   const estimate = estimateTokens(text, family);
   return { estimate, worstCase: worstCaseTokens(estimate, family) };
+}
+
+/** Which tier of the chain produced a count. */
+export type CountSource = "provider" | "tokenizer" | "estimate";
+
+export interface TokenCount {
+  readonly tokens: number;
+  readonly source: CountSource;
+  /** Family the count was produced under; the proxy family for `estimate`. */
+  readonly family: TokenizerFamily;
+  /** Relative error the count may carry. Zero only for a provider count. */
+  readonly bound: number;
+  /** `tokens` inflated by `bound` — what admission control spends. */
+  readonly worstCase: number;
+}
+
+export interface CountOptions {
+  readonly model?: string | undefined;
+  /**
+   * Provider-reported count for exactly this text. Present only after a
+   * response, which is why it can reconcile a budget but never enforce one.
+   */
+  readonly reported?: number | undefined;
+  /** Per-model family overrides — see {@link resolveTokenizer}. */
+  readonly families?: Readonly<Record<string, TokenizerFamily>> | undefined;
+  /**
+   * Systematic-bias correction from reconciliation: the estimate is multiplied
+   * by it before the bound is applied. 1 leaves the estimate untouched.
+   */
+  readonly correction?: number | undefined;
+}
+
+/**
+ * Count `text` through the chain: a provider count when one was reported, the
+ * model's calibrated tokenizer when the model maps to one, and the conservative
+ * walk when it does not. The tier is always reported, never inferred.
+ */
+export function countTokens(text: string, options: CountOptions = {}): TokenCount {
+  const choice = resolveTokenizer(options.model, options.families ?? {});
+  const reported = options.reported;
+  if (typeof reported === "number" && reported > 0 && Number.isFinite(reported)) {
+    const tokens = Math.ceil(reported);
+    return { tokens, source: "provider", family: choice.family, bound: 0, worstCase: tokens };
+  }
+  const correction =
+    typeof options.correction === "number" && options.correction > 0 ? options.correction : 1;
+  const tokens = Math.round(estimateTokens(text, choice.family) * correction);
+  const bound = choice.calibrated ? TOKEN_ERROR_BOUND[choice.family] : UNKNOWN_MODEL_BOUND;
+  return {
+    tokens,
+    source: choice.calibrated ? "tokenizer" : "estimate",
+    family: choice.family,
+    bound,
+    worstCase: Math.ceil(tokens * (1 + bound)),
+  };
+}
+
+/** One lowercase clause naming the tier and its bound, for a receipt or a board row. */
+export function describeCount(count: TokenCount): string {
+  const pct = `${(count.bound * 100).toFixed(0)}%`;
+  if (count.source === "provider") return "provider-reported, exact";
+  if (count.source === "tokenizer") return `${count.family} tokenizer, within ${pct}`;
+  return `model not calibrated, ${count.family} proxy within ${pct}`;
 }
