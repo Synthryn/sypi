@@ -1,0 +1,26 @@
+{
+  "name": "sypi-mysql",
+  "version": "0.0.0",
+  "private": true,
+  "keywords": [
+    "pi-package"
+  ],
+  "license": "GPL-2.0-only",
+  "type": "module",
+  "dependencies": {
+    "mysql2": "3.23.0",
+    "node-sql-parser": "5.4.0",
+    "ssh2": "^1.16.0"
+  },
+  "peerDependencies": {
+    "@synthryn/sypi-coding-agent": "*",
+    "@synthryn/sypi-tui": "*",
+    "typebox": "*"
+  },
+  "pi": {
+    "extensionApi": ">=0.1",
+    "extensions": [
+      "index.ts"
+    ]
+  }
+}

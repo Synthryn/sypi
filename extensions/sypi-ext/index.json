@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "extensions": [
+    {
+      "name": "atlassian",
+      "extension": "sypi-atlassian",
+      "summary": "jira and confluence as one tool, zero-config oauth",
+      "extensionApi": ">=0.1",
+      "source": { "kind": "bundled", "path": "extensions/sypi-atlassian" }
+    },
+    {
+      "name": "mysql",
+      "extension": "sypi-mysql",
+      "summary": "read-only mysql, production behind a human unlock",
+      "extensionApi": ">=0.1",
+      "source": { "kind": "bundled", "path": "extensions/sypi-mysql" }
+    },
+    {
+      "name": "swagger",
+      "extension": "sypi-swagger",
+      "summary": "query an openapi spec without reading the whole document",
+      "extensionApi": ">=0.1",
+      "source": { "kind": "bundled", "path": "extensions/sypi-swagger" }
+    }
+  ]
+}

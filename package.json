@@ -72,12 +72,12 @@
     "typebox": "*"
   },
   "pi": {
+    "extensionApi": ">=0.1",
     "extensions": [
       "extensions/sypi-anthropic-billing/index.ts",
       "extensions/sypi-applypatch/index.ts",
       "extensions/sypi-ask/index.ts",
       "extensions/sypi-ast-edit/index.ts",
-      "extensions/sypi-atlassian/index.ts",
       "extensions/sypi-authnote/index.ts",
       "extensions/sypi-bash-timeout/index.ts",
       "extensions/sypi-cacheaudit/index.ts",
@@ -93,6 +93,7 @@
       "extensions/sypi-drift/index.ts",
       "extensions/sypi-editor/index.ts",
       "extensions/sypi-effort/index.ts",
+      "extensions/sypi-ext/index.ts",
       "extensions/sypi-fff/index.ts",
       "extensions/sypi-goal/index.ts",
       "extensions/sypi-hashline/index.ts",
@@ -103,7 +104,6 @@
       "extensions/sypi-mcp/index.ts",
       "extensions/sypi-memory/index.ts",
       "extensions/sypi-minimax-oauth/index.ts",
-      "extensions/sypi-mysql/index.ts",
       "extensions/sypi-netpeek/index.ts",
       "extensions/sypi-notify/index.ts",
       "extensions/sypi-openrouter/index.ts",
@@ -130,7 +130,6 @@
       "extensions/sypi-stdin/index.ts",
       "extensions/sypi-subagents/index.ts",
       "extensions/sypi-survey/index.ts",
-      "extensions/sypi-swagger/index.ts",
       "extensions/sypi-tasks/index.ts",
       "extensions/sypi-telemetry/index.ts",
       "extensions/sypi-tool-pair-guard/index.ts",

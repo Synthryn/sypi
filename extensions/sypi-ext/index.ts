@@ -1,0 +1,196 @@
+/**
+ * sypi-ext — install and remove optional extensions.
+ *
+ * Core is the set a session cannot sensibly run without. Everything else is
+ * optional and costs nothing until a user asks for it: an extension that is
+ * not installed is never resolved, never imported, and contributes no tool
+ * schema and no prompt fragment to the request prefix.
+ *
+ * Installing writes one source into the host's install list. It never edits
+ * the product's own manifest, so the shipped default set and a user's chosen
+ * extras stay separate things.
+ */
+import type {
+  ExtensionAPI,
+  ExtensionCommandContext,
+  ExtensionContext,
+} from "@synthryn/sypi-coding-agent";
+import { getSelectListTheme } from "@synthryn/sypi-coding-agent";
+import type { SelectItem } from "@synthryn/sypi-tui";
+import { SelectList } from "@synthryn/sypi-tui";
+import { BOARD_LAYOUT, BOARD_MAX_VISIBLE, mountBoard } from "../../core/index.ts";
+import {
+  declarationRefusal,
+  editInstallList,
+  entrySource,
+  gatedOffInstalls,
+  gateNamesFor,
+  type IndexEntry,
+  isInstalled,
+  isRemoteSource,
+  looksLikeSource,
+  readIndex,
+  readInstallList,
+  recordChoice,
+  seedIndex,
+} from "./catalog.ts";
+
+type Notify = (message: string, level: "info" | "warning" | "error") => void;
+
+/** A row the board shows: an index entry plus whether it is installed today. */
+interface Row {
+  readonly entry: IndexEntry;
+  readonly source: string;
+  readonly installed: boolean;
+}
+
+const UNREADABLE_LIST = "ext cannot read the install list - fix settings.json, then retry";
+
+function rows(cwd: string): Row[] | undefined {
+  const list = readInstallList();
+  if (list === undefined) return undefined;
+  return readIndex(cwd).extensions.map((entry) => {
+    const source = entrySource(entry);
+    return { entry, source, installed: isInstalled(list, source) };
+  });
+}
+
+function items(all: readonly Row[]): SelectItem[] {
+  return all.map((row) => ({
+    value: row.entry.name,
+    label: `${row.installed ? "installed" : "available"}  ${row.entry.name}`,
+    description: row.entry.summary,
+  }));
+}
+
+/**
+ * Apply one install or removal. Returns the receipt to show; a refusal comes
+ * back as a warning so the remedy reaches the user rather than the log.
+ */
+function apply(source: string, install: boolean, cwd: string): { message: string; ok: boolean } {
+  if (install && !looksLikeSource(source)) {
+    return { message: `ext cannot install ${source} - not a known name or source`, ok: false };
+  }
+  const refusal = install && !isRemoteSource(source) ? declarationRefusal(source) : undefined;
+  if (refusal !== undefined) return { message: `ext ${refusal}`, ok: false };
+
+  const edit = editInstallList(source, install);
+  if (edit === undefined) return { message: UNREADABLE_LIST, ok: false };
+  if (edit === "unchanged") {
+    return {
+      message: install ? `ext already installed ${source}` : `ext has no ${source} installed`,
+      ok: false,
+    };
+  }
+  // Said out loud: a gate edit the user did not ask for is one they should
+  // hear about, and hearing it is what stops the whitelist case being silent.
+  const written = gateNamesFor(source, cwd)
+    .filter((name) => recordChoice(name, install, cwd) === "enabled")
+    .toSorted();
+  const enabled = written.length === 0 ? "" : ` and enabled ${written.join(", ")} in this profile`;
+  return { message: `ext ${edit} ${source}${enabled}`, ok: true };
+}
+
+/** Resolve a command argument to a source: an index name first, else itself. */
+function toSource(cwd: string, argument: string): string {
+  const entry = readIndex(cwd).extensions.find((candidate) => candidate.name === argument);
+  return entry === undefined ? argument : entrySource(entry);
+}
+
+async function runBoard(ctx: ExtensionCommandContext, notify: Notify): Promise<void> {
+  const all = rows(ctx.cwd);
+  if (all === undefined) {
+    notify(UNREADABLE_LIST, "error");
+    return;
+  }
+  if (all.length === 0) {
+    notify(
+      "ext lists no optional extensions - install one by source with /ext install <source>",
+      "info",
+    );
+    return;
+  }
+
+  const chosen = await mountBoard<string | undefined>(
+    ctx,
+    (done) => {
+      const list = new SelectList(
+        items(all),
+        BOARD_MAX_VISIBLE,
+        getSelectListTheme(),
+        BOARD_LAYOUT,
+      );
+      list.onSelect = (item): void => done(item.value);
+      list.onCancel = (): void => done(undefined);
+      return list;
+    },
+    {
+      height: "centered",
+      title: "extensions",
+      legend: () => ["↑↓ move · enter install/remove · q/esc close"],
+    },
+  );
+
+  const row = all.find((candidate) => candidate.entry.name === chosen);
+  if (row === undefined) return;
+  const result = apply(row.source, !row.installed, ctx.cwd);
+  notify(result.message, result.ok ? "info" : "warning");
+  if (result.ok) await ctx.reload();
+}
+
+async function runArgument(
+  ctx: ExtensionCommandContext,
+  notify: Notify,
+  args: string,
+): Promise<void> {
+  const [verb = "", target = ""] = args.trim().split(/\s+/u, 2);
+  if (verb !== "install" && verb !== "remove") {
+    notify(
+      `ext does not know ${verb} - use /ext install <name|source> or /ext remove <name>`,
+      "warning",
+    );
+    return;
+  }
+  if (target === "") {
+    notify(`ext needs something to ${verb} - name an extension or a source`, "warning");
+    return;
+  }
+  const result = apply(toSource(ctx.cwd, target), verb === "install", ctx.cwd);
+  notify(result.message, result.ok ? "info" : "warning");
+  if (result.ok) await ctx.reload();
+}
+
+/**
+ * The safety net for installs this extension did not perform — a hand-edited
+ * settings file, the host's own installer, a project settings entry. Those miss
+ * the bookkeeping above, and under a whitelist gate an install that lands
+ * disabled with no message reads as a broken install.
+ */
+export function gateWarning(cwd: string): string | undefined {
+  const { names, whitelist } = gatedOffInstalls(cwd);
+  if (names.length === 0) return undefined;
+  const why = whitelist
+    ? "this profile's extension whitelist does not name them"
+    : "this profile disables them";
+  return `ext installed but not running: ${names.join(", ")} - ${why}, edit it with /profile`;
+}
+
+export function registerExt(pi: ExtensionAPI): void {
+  seedIndex();
+  pi.on("session_start", (_payload: unknown, ctx: ExtensionContext): void => {
+    const warning = gateWarning(ctx.cwd);
+    if (warning !== undefined) ctx.ui.notify(warning, "warning");
+  });
+  pi.registerCommand("ext", {
+    description: "Install or remove optional extensions, by name or by source",
+    handler: async (args: string, ctx: ExtensionCommandContext): Promise<void> => {
+      const notify: Notify = (message, level) => ctx.ui.notify(message, level);
+      if (args.trim() === "") await runBoard(ctx, notify);
+      else await runArgument(ctx, notify, args);
+    },
+  });
+}
+
+export default function (pi: ExtensionAPI): void {
+  registerExt(pi);
+}

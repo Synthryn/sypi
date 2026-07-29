@@ -5,9 +5,12 @@ monorepo, vendored in, with 69 of my own extensions built on top. I rebuild
 the features I want _my way_ rather than installing someone else's
 extension. See [`AGENTS.md`](./AGENTS.md) for the design laws.
 
-sypi is one repo: the vendored core plus every extension, declared under
-the `pi.extensions` key in [`package.json`](./package.json). There is no
-separate host to install first.
+sypi is one repo: the vendored core plus every extension. The shipped
+default set is the `pi.extensions` key in [`package.json`](./package.json);
+everything else is optional and installed by choice with `/ext`, either by
+name from the published index or by plain git URL. An optional extension
+that is not installed is never loaded and costs nothing per request. There
+is no separate host to install first.
 
 ## Install
 
