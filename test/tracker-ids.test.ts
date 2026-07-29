@@ -23,11 +23,19 @@ const TRACKER_ID = /(^|[^A-Za-z0-9])T-[0-9]{3,}([^0-9]|$)/;
  * extensions that ship the generic id format itself (see file header). */
 const EXEMPT = ["packages/", "extensions/sypi-plan/", "extensions/sypi-tasks/"];
 
+/**
+ * This file states the rule and feeds the hook a rejectable subject, so it
+ * cannot describe what it forbids without containing it. Exempting itself is
+ * the honest resolution; spelling the ids in pieces to slip the regex would
+ * hide the fixtures from the reader to satisfy the scanner.
+ */
+const SELF = "test/tracker-ids.test.ts";
+
 function trackedFiles(): string[] {
   return execFileSync("git", ["ls-files"], { encoding: "utf8", cwd: ROOT })
     .trim()
     .split("\n")
-    .filter((f) => !EXEMPT.some((prefix) => f.startsWith(prefix)));
+    .filter((f) => f !== SELF && !EXEMPT.some((prefix) => f.startsWith(prefix)));
 }
 
 function offenders(files: readonly string[]): string[] {
