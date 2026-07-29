@@ -1,5 +1,6 @@
 {
   "title": "replace the whole contents of a short file",
+  "repo": "ts-service",
   "category": "whole-file",
   "difficulty": "easy",
   "expectedKinds": [

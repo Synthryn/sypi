@@ -1,5 +1,6 @@
 {
   "title": "create a module and register it in one call",
+  "repo": "ts-service",
   "category": "multi-file",
   "difficulty": "medium",
   "expectedKinds": [

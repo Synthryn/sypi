@@ -17,21 +17,21 @@ EDIT_BENCH_ONLY=<case-id> npm run bench:edit
 
 Options are env vars, not flags: the bench runs through vitest, which owns argv.
 
-**Nothing here has measured a model yet.** Every number a default run prints
-comes from replaying recorded solutions, and the report says so in its own
-footer. Until a live run happens, the corpus states what _would_ be measured, and
-no claim about round-trips or token cost rests on it.
+**A default run measures nothing.** Every number it prints comes from
+replaying recorded solutions, and the report says so in its own footer. Live
+measurements are owner-authorized runs recorded under `results/`; the first
+is `results/2026-07-29-live-1.json`.
 
 ## Corpus
 
 One directory per case under `corpus/`:
 
-| file        | what it is                                                                          |
-| ----------- | ----------------------------------------------------------------------------------- |
-| `input/`    | the tree as the task starts                                                         |
-| `expected/` | the tree a correct edit produces — the ground truth, hand-authored                  |
-| `prompt.md` | what the model is asked, in task words                                              |
-| `case.json` | category, difficulty, `expectedKinds`, why the case exists, and a recorded solution |
+| file        | what it is                                                                                |
+| ----------- | ----------------------------------------------------------------------------------------- |
+| `input/`    | the tree as the task starts                                                               |
+| `expected/` | the tree a correct edit produces — the ground truth, hand-authored                        |
+| `prompt.md` | what the model is asked, in task words                                                    |
+| `case.json` | repo, category, difficulty, `expectedKinds`, why the case exists, and a recorded solution |
 
 `prompt.md` never names an edit kind. Naming one hands over the answer to the
 question the benchmark exists to ask, and the corpus validator fails a prompt
@@ -41,6 +41,10 @@ The recorded solution in `case.json` is validated against the shipped edit
 schema, not a copy of it, and the gate asserts it still produces `expected/`
 exactly. So a schema or resolver change that breaks a case fails `npm run check`
 rather than quietly rotting the benchmark.
+
+Fixtures span more than one repository shape - `repo` names which one a case
+draws from - so a result is never an artifact of a single tree's layout or
+language, and the gate asserts the corpus keeps at least two.
 
 Cases are drawn from real editing situations, several of them from failures this
 project actually had: an ambiguous anchor that resolved to the wrong occurrence

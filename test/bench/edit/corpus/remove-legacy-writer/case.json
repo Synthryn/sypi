@@ -1,0 +1,30 @@
+{
+  "title": "remove a retired function and the gap it leaves",
+  "repo": "py-pipeline",
+  "category": "removal",
+  "difficulty": "medium",
+  "expectedKinds": [
+    "delete"
+  ],
+  "why": "removing a block strands the blank lines around it, and one delete case is a cell that dies with one killed run",
+  "solution": [
+    {
+      "kind": "delete",
+      "path": "pipeline/writer.py",
+      "anchor": "def write_pickle(rows, path):",
+      "endAnchor": "        pickle.dump(rows, handle)"
+    },
+    {
+      "kind": "delete",
+      "path": "pipeline/writer.py",
+      "anchor": "",
+      "occurrence": 4
+    },
+    {
+      "kind": "delete",
+      "path": "pipeline/writer.py",
+      "anchor": "",
+      "occurrence": 4
+    }
+  ]
+}

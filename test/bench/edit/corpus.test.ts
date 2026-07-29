@@ -54,6 +54,10 @@ describe("edit corpus", () => {
     expect([...EDIT_KINDS].filter((kind) => !covered.has(kind))).toEqual([]);
   });
 
+  it("draws its fixtures from more than one repository", () => {
+    expect(new Set(corpus.map((editCase) => editCase.repo)).size).toBeGreaterThan(1);
+  });
+
   it("covers the editing situations the corpus was built for", () => {
     const covered = new Set(corpus.map((editCase) => editCase.category));
     for (const category of ["single-line", "in-function", "new-file", "new-method", "multi-file"]) {

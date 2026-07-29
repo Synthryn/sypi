@@ -1,5 +1,6 @@
 {
   "title": "the same one-line change in three files",
+  "repo": "ts-service",
   "category": "multi-file",
   "difficulty": "medium",
   "expectedKinds": [

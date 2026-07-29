@@ -1,5 +1,6 @@
 {
   "title": "add a method to an existing class",
+  "repo": "ts-service",
   "category": "new-method",
   "difficulty": "medium",
   "expectedKinds": [

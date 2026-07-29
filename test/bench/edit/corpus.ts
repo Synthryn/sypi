@@ -13,7 +13,12 @@ import { dirname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { type Static, type TSchema, Type } from "typebox";
 import { Value } from "typebox/value";
-import { EDIT_PARAMETERS, type Edit, type EditKind } from "../../../extensions/sypi-edit/schema.ts";
+import {
+  EDIT_KINDS,
+  EDIT_PARAMETERS,
+  type Edit,
+  type EditKind,
+} from "../../../extensions/sypi-edit/schema.ts";
 
 export const CORPUS_DIR = join(dirname(fileURLToPath(import.meta.url)), "corpus");
 
@@ -37,6 +42,8 @@ export type Difficulty = (typeof DIFFICULTIES)[number];
 const CASE_META = Type.Object(
   {
     title: Type.String(),
+    /** The fixture repository the case draws from; the corpus spans more than one. */
+    repo: Type.String({ minLength: 1 }),
     category: Type.Unsafe<EditCategory>({ type: "string", enum: [...EDIT_CATEGORIES] }),
     difficulty: Type.Unsafe<Difficulty>({ type: "string", enum: [...DIFFICULTIES] }),
     /** The kinds a minimal correct solution uses. Anything else is a wrong kind. */
@@ -56,6 +63,7 @@ export interface EditCase {
   readonly id: string;
   readonly dir: string;
   readonly title: string;
+  readonly repo: string;
   readonly category: EditCategory;
   readonly difficulty: Difficulty;
   readonly expectedKinds: readonly EditKind[];
@@ -115,6 +123,7 @@ export function loadCase(dir: string): EditCase {
     id,
     dir,
     title: meta.title,
+    repo: meta.repo,
     category: meta.category,
     difficulty: meta.difficulty,
     expectedKinds: meta.expectedKinds as EditKind[],
@@ -153,7 +162,8 @@ export function validateCase(editCase: EditCase): string[] {
   }
 
   // A prompt that names a kind hands the model the answer the benchmark is asking for.
-  for (const kind of ["create", "rewrite", "deleteFile", "anchor", "range", "insert", "ast"]) {
+  // The list is the shipped one, so a kind added to the schema is checked without a re-edit here.
+  for (const kind of EDIT_KINDS) {
     if (new RegExp(`kind:${kind}\\b`).test(editCase.prompt)) {
       issues.push(`prompt.md names kind:${kind}, which gives away the kind selection`);
     }

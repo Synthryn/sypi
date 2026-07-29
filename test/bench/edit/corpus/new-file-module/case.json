@@ -1,5 +1,6 @@
 {
   "title": "write a file that does not exist yet",
+  "repo": "ts-service",
   "category": "new-file",
   "difficulty": "easy",
   "expectedKinds": [

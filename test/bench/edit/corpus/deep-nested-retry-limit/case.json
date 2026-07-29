@@ -1,5 +1,6 @@
 {
   "title": "change one deeply indented line in dense code",
+  "repo": "ts-service",
   "category": "single-line",
   "difficulty": "hard",
   "expectedKinds": [

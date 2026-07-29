@@ -1,0 +1,1 @@
+The pipeline declared in `config/pipeline.yaml` goes straight from transform to write. Add a validate stage between them, running the `pipeline.checks` module with 2 retries, matching the existing list's layout and indentation exactly.

@@ -1,0 +1,11 @@
+# Stage order is execution order; each stage names a module under pipeline/.
+stages:
+  - name: fetch
+    module: pipeline.fetch
+    retries: 3
+  - name: transform
+    module: pipeline.transform
+    retries: 1
+  - name: write
+    module: pipeline.writer
+    retries: 3

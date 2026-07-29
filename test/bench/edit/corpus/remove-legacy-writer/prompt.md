@@ -1,0 +1,1 @@
+The pickle writer in `pipeline/writer.py` was retired with the 2025 storage move and has to go: remove `write_pickle` entirely, including the retirement comment inside it and the extra blank lines its removal leaves behind. Keep both remaining writers exactly as they are.

@@ -1,0 +1,18 @@
+{
+  "title": "add an entry inside an indentation-significant block",
+  "repo": "py-pipeline",
+  "category": "in-function",
+  "difficulty": "medium",
+  "expectedKinds": [
+    "insert"
+  ],
+  "why": "whitespace-significant config is where a relaxed anchor match bites hardest, and the corpus had one such insert case",
+  "solution": [
+    {
+      "kind": "insert",
+      "path": "config/pipeline.yaml",
+      "anchor": "    retries: 1",
+      "text": "  - name: validate\n    module: pipeline.checks\n    retries: 2"
+    }
+  ]
+}

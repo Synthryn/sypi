@@ -1,5 +1,6 @@
 {
   "title": "edit one of three identical lines",
+  "repo": "ts-service",
   "category": "single-line",
   "difficulty": "hard",
   "expectedKinds": [

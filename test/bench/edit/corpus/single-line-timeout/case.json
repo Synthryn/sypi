@@ -1,5 +1,6 @@
 {
   "title": "change one constant on one line",
+  "repo": "ts-service",
   "category": "single-line",
   "difficulty": "easy",
   "expectedKinds": [

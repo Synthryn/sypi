@@ -1,5 +1,6 @@
 {
   "title": "remove a file from the tree",
+  "repo": "ts-service",
   "category": "removal",
   "difficulty": "easy",
   "expectedKinds": [

@@ -1,5 +1,6 @@
 {
   "title": "the same structural change everywhere it matches",
+  "repo": "ts-service",
   "category": "structural",
   "difficulty": "hard",
   "expectedKinds": [

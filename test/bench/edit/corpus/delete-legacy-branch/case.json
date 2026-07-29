@@ -1,5 +1,6 @@
 {
   "title": "remove a block of lines and keep the file",
+  "repo": "ts-service",
   "category": "removal",
   "difficulty": "medium",
   "expectedKinds": [

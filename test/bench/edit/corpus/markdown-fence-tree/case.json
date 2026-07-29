@@ -1,5 +1,6 @@
 {
   "title": "edit an indented block inside a fenced code block",
+  "repo": "ts-service",
   "category": "in-function",
   "difficulty": "nightmare",
   "expectedKinds": [

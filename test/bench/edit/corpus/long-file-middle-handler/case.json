@@ -1,5 +1,6 @@
 {
   "title": "one line in the middle of a long file of similar blocks",
+  "repo": "ts-service",
   "category": "single-line",
   "difficulty": "hard",
   "expectedKinds": [

@@ -1,5 +1,6 @@
 {
   "title": "replace a body inside one of three similar functions",
+  "repo": "ts-service",
   "category": "in-function",
   "difficulty": "hard",
   "expectedKinds": [
