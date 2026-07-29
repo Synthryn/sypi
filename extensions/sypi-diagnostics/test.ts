@@ -115,6 +115,14 @@ const SHIPPED_TOOL = "/opt/sypi/extensions/sypi-edit/index.ts";
 const BUILTIN_TOOL = "<builtin:bash>";
 const THIRD_PARTY_TOOL = `/home/jane/.pi/agent/extensions/${HOSTILE.repo}/index.ts`;
 
+/** Every released binary's basename, which is the whole path a bundled frame reports. */
+const RELEASE_BINARIES = [
+  "sypi-darwin-arm64",
+  "sypi-darwin-x64",
+  "sypi-linux-x64",
+  "sypi-linux-arm64",
+];
+
 /** An error constructed by shipped code, so only its message shape is in question. */
 function shippedError(message: string): Error {
   const error = new Error(message);
@@ -223,6 +231,15 @@ describe("the allowlist refuses", () => {
     expect(shippedPath("/home/jane/work/extensions/thing.ts")).toBeUndefined();
   });
 
+  it("a bundled build's virtual path, whose last segment is the binary itself", () => {
+    for (const name of RELEASE_BINARIES) {
+      expect(shippedPath(`/$bunfs/root/${name}`), `admitted ${name}`).toBeUndefined();
+    }
+    expect(shippedPath("/$bunfs/root/sypi-win32-x64.exe")).toBeUndefined();
+    expect(shippedPath("/$bunfs/root/sypi")).toBeUndefined();
+    expect(shippedPath("/$bunfs/root/sypi-edit/index.ts")).toBe("sypi-edit/index.ts");
+  });
+
   it("a command name a user authored, keeping only the anonymous bucket", () => {
     expect(admitCommandName("deploy-acme-prod", "/home/jane/.pi/agent/prompts/deploy.md")).toBe(
       OTHER,
@@ -309,6 +326,25 @@ describe("redaction — what cannot leave", () => {
     expect(admitMessage("just a string", ["sypi-edit/index.ts:1"])).toBeUndefined();
     expect(admitMessage(new Error("two words"), [])).toBeUndefined();
     expect(admitMessage(new Error("two words"), [EXTERNAL])).toBeUndefined();
+  });
+
+  it("never lets a bundled build's message out, however our own its frames read", () => {
+    // A released binary reports one virtual path for every module in it, so a
+    // dependency's error and ours are indistinguishable and neither is ours.
+    const bundled = new Error("apply patch contains no file sections");
+    bundled.stack = [
+      `Error: ${bundled.message}`,
+      "    at build (/$bunfs/root/sypi-darwin-arm64:1:6642)",
+      "    at /$bunfs/root/sypi-linux-x64:1:9001",
+    ].join("\n");
+
+    const frames = admitFrames(bundled.stack);
+    expect(frames).toEqual([EXTERNAL, EXTERNAL]);
+    expect(admitMessage(bundled, frames)).toBeUndefined();
+
+    const counts = new SessionCounts();
+    counts.error(bundled, "process.uncaught");
+    expect(counts.drain().errors[0]?.message).toBeUndefined();
   });
 
   it("admits our own message only when the whole of it reads as prose", () => {

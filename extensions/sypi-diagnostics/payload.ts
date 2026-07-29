@@ -95,14 +95,18 @@ export interface PayloadCounts {
 
 /**
  * A file path reduced to its shipped-code tail, or `undefined` when no shipped
- * segment appears in it. Emission starts at the first shipped segment, so no
- * directory above it — a home directory, a repository name, a customer's
- * project — can be part of the result whatever the install layout is.
+ * segment appears in it as a directory. Emission starts at the first shipped
+ * segment, so no directory above it — a home directory, a repository name, a
+ * customer's project — can be part of the result whatever the install layout
+ * is. The segment has to be a directory because shipped code is always
+ * `sypi-<domain>/<file>`, while a single-file build collapses every module
+ * into one virtual path ending at the executable's own name — which is
+ * `sypi-<platform>-<arch>`, and would otherwise admit the whole tree.
  */
 export function shippedPath(file: string): string | undefined {
   const segments = file.split(/[\\/]/u).filter((segment) => segment !== "");
   const start = segments.findIndex((segment) => SHIPPED_SEGMENT.test(segment));
-  if (start < 0) return undefined;
+  if (start < 0 || start === segments.length - 1) return undefined;
   const tail = segments.slice(start, start + MAX_PATH_SEGMENTS);
   return tail.length === 0 ? undefined : tail.join("/");
 }
