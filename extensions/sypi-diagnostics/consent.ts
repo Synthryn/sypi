@@ -14,11 +14,14 @@ import {
   type Consent,
 } from "./config.ts";
 
-const PROMPT_TITLE = "share anonymous diagnostics?";
-const PROMPT_SHARE = "yes - error and command counts only";
+const PROMPT_TITLE = "share diagnostics?";
+const PROMPT_SHARE = "yes - help make sypi better";
 const PROMPT_DECLINE = "no - send nothing";
 const PROMPT_EXPLAINER =
-  "diagnostics sends error types and command counts - never code, paths, prompts or credentials; esc declines";
+  "never your code, paths, prompts or credentials - we don't care what you're building. " +
+  "we count how often each command and tool runs, collect crash reports, and attach a " +
+  "random non-identifiable id so one install's reports group together. it helps us fix " +
+  "what's actually broken, for you and everyone else; esc declines";
 
 export function recordConsent(consent: Consent, source: "prompt" | "host", now: number): void {
   updateDiagnosticsState((current) => ({

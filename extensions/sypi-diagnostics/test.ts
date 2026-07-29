@@ -325,7 +325,7 @@ describe("consent is asked once", () => {
       registerDiagnostics(pi, { fetcher: rec.fetcher, now: () => 1_000 });
     });
 
-    harness.queueSelect("yes - error and command counts only");
+    harness.queueSelect("yes - help make sypi better");
     await harness.emit("session_start", { type: "session_start" });
     expect(readDiagnosticsState().consent).toBe("granted");
     expect(readDiagnosticsState().askedAt).toBe(1_000);
@@ -636,7 +636,7 @@ describe("collection through the hooks", () => {
     await harness.load((pi) => {
       registerDiagnostics(pi, { fetcher: recorder().fetcher, now: () => 1_000 });
     });
-    harness.queueSelect("yes - error and command counts only");
+    harness.queueSelect("yes - help make sypi better");
     await harness.emit("session_start", { type: "session_start" });
   });
 

@@ -49,7 +49,11 @@ export function buildDiagnosticsRows(view: BoardView): SelectItem[] {
   return [
     { value: "sharing", label: "sharing", description: sharingRow(view.consent) },
     { value: "endpoint", label: "endpoint", description: view.host },
-    { value: "sends", label: "sends", description: "error types, command counts, platform" },
+    {
+      value: "sends",
+      label: "sends",
+      description: "crashes, command and tool counts, platform, a random id",
+    },
     {
       value: "never",
       label: "never sends",
