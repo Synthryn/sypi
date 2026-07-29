@@ -15,6 +15,7 @@ import {
   computeUserAgent,
   resolveClaudeCodeVersion,
 } from "../../extensions/sypi-anthropic-billing/auth.ts";
+import { CLAUDE_CODE_TOOL_NAMES } from "../../extensions/sypi-anthropic-billing/convert.ts";
 import {
   ADAPTIVE_THINKING_OAUTH_BETAS,
   REQUIRED_OAUTH_BETAS,
@@ -109,6 +110,12 @@ export const IDENTITY_REGISTRY: readonly IdentitySpec[] = [
         presented: () => ADAPTIVE_THINKING_OAUTH_BETAS.join(","),
         noClientReason:
           "beta flags are only observable on a live request, not from the installed client",
+      },
+      {
+        field: "tool-names",
+        presented: () => CLAUDE_CODE_TOOL_NAMES.join(","),
+        noClientReason:
+          "the registered tool names are only observable on a live request, not from the installed client",
       },
     ],
   },

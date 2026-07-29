@@ -17,6 +17,12 @@
     "observedAt": "2026-07-29",
     "verified": false
   },
+  "anthropic/tool-names": {
+    "value": "Read,Write,Edit,Bash,Grep,Glob,AskUserQuestion,EnterPlanMode,ExitPlanMode,KillShell,NotebookEdit,Skill,Task,TaskOutput,TodoWrite,WebFetch,WebSearch",
+    "observedFrom": "the inherited core's OAuth tool-name shim, diffed byte for byte against this project's shim - a reference implementation, not the client itself",
+    "observedAt": "2026-07-29",
+    "verified": false
+  },
   "anthropic/user-agent": {
     "value": "claude-cli/0.0.0 (external, cli)",
     "observedFrom": "the user-agent the installed first-party client composes, read out of its own sources at version 2.1.220",

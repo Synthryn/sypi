@@ -60,6 +60,7 @@ import {
   type CallbackServer,
 } from "./auth.ts";
 import {
+  CLAUDE_CODE_TOOL_NAMES,
   convertPiMessagesToAnthropic,
   convertPiToolsToAnthropic,
   toClaudeCodeToolName,
@@ -738,6 +739,33 @@ describe("message and tool conversion", () => {
     expect(schema && "input_schema" in schema && schema.input_schema.required).toEqual(["path"]);
   });
 
+  it("shims the full first-party tool-name set, byte for byte", () => {
+    // The canonical names the first-party client registers; the casing is the
+    // wire contract, so the whole list is pinned verbatim.
+    expect([...CLAUDE_CODE_TOOL_NAMES]).toEqual([
+      "Read",
+      "Write",
+      "Edit",
+      "Bash",
+      "Grep",
+      "Glob",
+      "AskUserQuestion",
+      "EnterPlanMode",
+      "ExitPlanMode",
+      "KillShell",
+      "NotebookEdit",
+      "Skill",
+      "Task",
+      "TaskOutput",
+      "TodoWrite",
+      "WebFetch",
+      "WebSearch",
+    ]);
+    for (const name of CLAUDE_CODE_TOOL_NAMES) {
+      expect(toClaudeCodeToolName(name.toLowerCase())).toBe(name);
+    }
+  });
+
   it("synthesizes error tool_results for orphan tool_use blocks", () => {
     const messages: Message[] = [
       { role: "user", content: "hi", timestamp: 0 },
@@ -870,6 +898,12 @@ describe("request headers", () => {
       "claude-code-20250219,oauth-2025-04-20,interleaved-thinking-2025-05-14",
     );
     expect(ADAPTIVE_THINKING_OAUTH_BETAS.join(",")).toBe("claude-code-20250219,oauth-2025-04-20");
+    // API-key requests gate the same way: the beta header is present exactly
+    // for a non-adaptive model and absent entirely for an adaptive one.
+    expect(makeDefaultHeaders(false, undefined, false)["anthropic-beta"]).toBe(
+      "interleaved-thinking-2025-05-14",
+    );
+    expect("anthropic-beta" in makeDefaultHeaders(false, undefined, true)).toBe(false);
   });
 
   it("drops upstream auth overrides and identity leaks", () => {

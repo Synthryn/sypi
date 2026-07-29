@@ -102,7 +102,9 @@ export function makeDefaultHeaders(
     headers["anthropic-beta"] = betas.join(",");
     headers["user-agent"] = getUserAgent();
     headers["x-app"] = "cli";
-  } else {
+  } else if (!adaptiveThinking) {
+    // Adaptive-thinking models have interleaved thinking built in; the
+    // first-party path omits the beta header entirely for them.
     headers["anthropic-beta"] = API_KEY_BETAS.join(",");
   }
   for (const [name, value] of Object.entries(optionHeaders ?? {})) {
