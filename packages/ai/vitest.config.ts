@@ -2,12 +2,15 @@ import { defineConfig, mergeConfig } from "vitest/config";
 import baseConfig from "../../vitest.base.ts";
 
 /**
- * Suites that reach a real provider. They resolve credentials from the user's
- * `~/.pi/agent/auth.json` (refreshing and rewriting OAuth tokens in place) and
- * gate their cases on provider API keys in the environment, so with keys present
- * they issue live, billed requests. That fails L16 on three counts — real user
- * state, network, and wall clock — so they stay out of the default gate and run
- * only under `npm run test:packages:live` (vitest `--mode live`).
+ * Suites that reach a real provider. They gate their cases on provider API keys
+ * in the environment and on stored credentials, so with either present they
+ * issue live, billed requests — network and wall clock both, which keeps them
+ * out of the default gate and under `npm run test:packages:live` (vitest
+ * `--mode live`) alone.
+ *
+ * Stored credentials resolve out of a throwaway path unless the run sets
+ * `PI_CODING_AGENT_DIR`; see `test/oauth.ts`. A live run left unconfigured
+ * therefore reads and rewrites nobody's real credential file.
  */
 const liveProviderTests = [
 	"test/abort.test.ts",

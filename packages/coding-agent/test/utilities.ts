@@ -4,7 +4,7 @@ import { createModelRegistry, getModelRuntime } from "./model-runtime-test-utils
  */
 
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { Agent } from "@synthryn/sypi-agent-core";
 import type { OAuthCredentials } from "@synthryn/sypi-ai";
@@ -32,16 +32,25 @@ import { createCodingTools } from "../src/index.ts";
 export const API_KEY = process.env.ANTHROPIC_OAUTH_TOKEN || process.env.ANTHROPIC_API_KEY;
 
 // ============================================================================
-// OAuth API key resolution from ~/.pi/agent/auth.json
+// OAuth API key resolution from a configured agent home
 // ============================================================================
 
-/** Honours the product's agent-home override so a run can be pointed at a throwaway home. */
+/**
+ * Honours the product's agent-home override, and otherwise names a per-process
+ * path under the system temp directory — never the user's home. An expired
+ * token is refreshed and written back to whatever this resolves to, so pointing
+ * a run at real credentials has to be a deliberate act. The fallback is not
+ * created here: a missing file reads as no credentials.
+ */
 function agentDir(): string {
 	const override = process.env.PI_CODING_AGENT_DIR;
-	return override !== undefined && override !== "" ? override : join(homedir(), ".pi", "agent");
+	if (override !== undefined && override !== "") return override;
+	return join(tmpdir(), `sypi-live-auth-${process.pid}`);
 }
 
-const AUTH_PATH = join(agentDir(), "auth.json");
+function authPath(): string {
+	return join(agentDir(), "auth.json");
+}
 
 type ApiKeyCredential = {
 	type: "api_key";
@@ -57,11 +66,12 @@ type AuthCredential = ApiKeyCredential | OAuthCredentialEntry;
 type AuthStorageData = Record<string, AuthCredential>;
 
 function loadAuthStorage(): AuthStorageData {
-	if (!existsSync(AUTH_PATH)) {
+	const path = authPath();
+	if (!existsSync(path)) {
 		return {};
 	}
 	try {
-		const content = readFileSync(AUTH_PATH, "utf-8");
+		const content = readFileSync(path, "utf-8");
 		return JSON.parse(content);
 	} catch {
 		return {};
@@ -69,16 +79,17 @@ function loadAuthStorage(): AuthStorageData {
 }
 
 function saveAuthStorage(storage: AuthStorageData): void {
-	const configDir = dirname(AUTH_PATH);
+	const path = authPath();
+	const configDir = dirname(path);
 	if (!existsSync(configDir)) {
 		mkdirSync(configDir, { recursive: true, mode: 0o700 });
 	}
-	writeFileSync(AUTH_PATH, JSON.stringify(storage, null, 2), "utf-8");
-	chmodSync(AUTH_PATH, 0o600);
+	writeFileSync(path, JSON.stringify(storage, null, 2), "utf-8");
+	chmodSync(path, 0o600);
 }
 
 /**
- * Resolve API key for a provider from ~/.pi/agent/auth.json
+ * Resolve API key for a provider from the configured agent home.
  *
  * For API key credentials, returns the key directly.
  * For OAuth credentials, returns the access token (refreshing if expired and saving back).
@@ -110,22 +121,22 @@ export async function resolveApiKey(provider: string): Promise<string | undefine
 }
 
 /**
- * Check if a provider has credentials in ~/.pi/agent/auth.json
+ * Check if a provider has credentials in the configured agent home
  */
 export function hasAuthForProvider(provider: string): boolean {
 	const storage = loadAuthStorage();
 	return provider in storage;
 }
 
-/** Path to the real pi agent config directory */
+/** Agent config directory these helpers read, real only when one is configured. */
 export const PI_AGENT_DIR = agentDir();
 
 /**
- * Get an AuthStorage instance backed by ~/.pi/agent/auth.json
+ * Get an AuthStorage instance backed by the configured agent home.
  * Use this for tests that need real OAuth credentials.
  */
 export function getRealAuthStorage(): AuthStorage {
-	return AuthStorage.create(AUTH_PATH);
+	return AuthStorage.create(authPath());
 }
 
 /**

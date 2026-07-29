@@ -1,28 +1,40 @@
 /**
- * Test helper for resolving API keys from ~/.pi/agent/auth.json
+ * Test helper resolving a provider credential for the live suites.
  *
- * Supports both API key and OAuth credentials.
- * OAuth tokens are automatically refreshed if expired and saved back to auth.json.
+ * Supports both API key and OAuth credentials. An expired OAuth token is
+ * refreshed and written back to whatever credential file this resolves to,
+ * which is why the resolved path defaults to a throwaway one: pointing a live
+ * run at a developer's own credentials has to be a deliberate act, not what
+ * happens when they type the command.
  */
 
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "fs";
-import { homedir } from "os";
+import { tmpdir } from "os";
 import { dirname, join } from "path";
 import type { OAuthCredentials } from "../src/auth/types.ts";
 import { builtinProviders } from "../src/providers/all.ts";
 
 /**
- * Live suites refresh and rewrite whatever credential file this resolves to, so
- * it honours the same agent-home override the product does. Without it a
- * developer running the opt-in live command has their real credentials read and
- * rewritten with no way to point the run at a throwaway home.
+ * Honours the same agent-home override the product does, and otherwise names a
+ * per-process path under the system temp directory — never the user's home.
+ * The fallback is deliberately not created here: a missing file reads as no
+ * credentials, so an unconfigured live run resolves nothing, its provider cases
+ * skip, and nothing is written anywhere.
+ *
+ * To run the live suites against real credentials, set `PI_CODING_AGENT_DIR` to
+ * the agent home holding them. That run reads and rewrites that file, which is
+ * what was asked for.
  */
 function agentDir(): string {
 	const override = process.env.PI_CODING_AGENT_DIR;
-	return override !== undefined && override !== "" ? override : join(homedir(), ".pi", "agent");
+	if (override !== undefined && override !== "") return override;
+	return join(tmpdir(), `sypi-live-auth-${process.pid}`);
 }
 
-const AUTH_PATH = join(agentDir(), "auth.json");
+/** Resolved per call, so a suite can point a case at its own temp home. */
+export function authPath(): string {
+	return join(agentDir(), "auth.json");
+}
 
 type ApiKeyCredential = {
 	type: "api_key";
@@ -38,11 +50,12 @@ type AuthCredential = ApiKeyCredential | OAuthCredentialEntry;
 type AuthStorage = Record<string, AuthCredential>;
 
 function loadAuthStorage(): AuthStorage {
-	if (!existsSync(AUTH_PATH)) {
+	const path = authPath();
+	if (!existsSync(path)) {
 		return {};
 	}
 	try {
-		const content = readFileSync(AUTH_PATH, "utf-8");
+		const content = readFileSync(path, "utf-8");
 		return JSON.parse(content);
 	} catch {
 		return {};
@@ -50,16 +63,18 @@ function loadAuthStorage(): AuthStorage {
 }
 
 function saveAuthStorage(storage: AuthStorage): void {
-	const configDir = dirname(AUTH_PATH);
+	const path = authPath();
+	const configDir = dirname(path);
 	if (!existsSync(configDir)) {
 		mkdirSync(configDir, { recursive: true, mode: 0o700 });
 	}
-	writeFileSync(AUTH_PATH, JSON.stringify(storage, null, 2), "utf-8");
-	chmodSync(AUTH_PATH, 0o600);
+	writeFileSync(path, JSON.stringify(storage, null, 2), "utf-8");
+	chmodSync(path, 0o600);
 }
 
 /**
- * Resolve API key for a provider from ~/.pi/agent/auth.json
+ * Resolve an API key for a provider from the credential file {@link authPath}
+ * resolves to.
  *
  * For API key credentials, returns the key directly.
  * For OAuth credentials, returns the access token (refreshing if expired and saving back).
