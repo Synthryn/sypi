@@ -9,7 +9,7 @@ Vendored from `@earendil-works/pi-coding-agent` (Pi) monorepo, version 0.82.1.
 
 This is a mechanical vendor copy, not a merge. No upstream git remote is configured in this repository. Use the commit SHA above as the baseline for future changelog diffing against upstream releases.
 
-## Pruned after vendoring (T-018)
+## Pruned after vendoring
 
 The tree is no longer byte-identical to upstream 0.82.1. Diffing against a future upstream release will report these paths as deletions; that is expected, not drift.
 
@@ -22,7 +22,7 @@ The tree is no longer byte-identical to upstream 0.82.1. Diffing against a futur
 
 Their referencing rows in `coding-agent/README.md`, `coding-agent/docs/{extensions,tui}.md`, `coding-agent/examples/extensions/README.md`, `ai/README.md`, and the `files`/`scripts` entries in the affected `package.json` files were updated in the same pass.
 
-## Monorepo wiring and tooling exclusions (T-019)
+## Monorepo wiring and tooling exclusions
 
 Root `package.json` workspaces now resolve this tree (`packages/*`, `packages/storage/*`, and the five example-extension workspaces upstream also lists). Root `tsconfig.base.json` and `vitest.base.ts` were recreated from upstream (they were never vendored because they live at upstream's repo root) with package names adapted to `@synthryn/sypi-*`; `tsconfig.packages.json` is the aggregate no-emit typecheck for this tree (`npm run typecheck:packages`).
 
@@ -31,9 +31,9 @@ This tree is deliberately excluded from the repository gate, per file, until fol
 - `.oxlintrc.json` `ignorePatterns` excludes `packages` — upstream lints with a different toolchain; ~2600 findings are style drift, not defects.
 - `.oxfmtrc.json` `ignorePatterns` excludes `packages` — upstream formats with tabs via its own formatter; reformatting 127k lines would destroy diffability against upstream.
 - Root `vitest.config.ts` excludes `packages/**` — package suites run only under their own per-package vitest configs.
-- `npm run typecheck:packages` is not part of `npm run check`, though it now passes cleanly (T-169). It previously reported 722 errors from one root cause: upstream gitignores the generated model-data JSON under `ai/src/providers/data/`, so the vendor copy omitted it, and `providers/data-json.d.ts` types absent JSON as `unknown` — collapsing every generated model-id union to `never`.
+- `npm run typecheck:packages` runs as part of `npm run check` and passes cleanly. It previously reported 722 errors from one root cause: upstream gitignores the generated model-data JSON under `ai/src/providers/data/`, so the vendor copy omitted it, and `providers/data-json.d.ts` types absent JSON as `unknown` — collapsing every generated model-id union to `never`.
 
-## Vendored model data (T-169)
+## Vendored model data
 
 `ai/src/providers/data/` was hydrated with `npm --prefix packages/ai run hydrate-model-data` and is committed here, unlike upstream, which gitignores it and rehydrates during CI builds. Hydration needs live provider APIs (models.dev, OpenRouter, Vercel AI Gateway, NVIDIA), so vendoring the artifact is what keeps `typecheck:packages`, and any fresh clone, reproducible offline. `npm --prefix packages/ai run check:model-data` validates the manifest, and `build:offline` runs it as part of the gate.
 

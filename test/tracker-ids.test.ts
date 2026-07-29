@@ -24,6 +24,13 @@ const TRACKER_ID = /(^|[^A-Za-z0-9])T-[0-9]{3,}([^0-9]|$)/;
 const EXEMPT = ["packages/", "extensions/sypi-plan/", "extensions/sypi-tasks/"];
 
 /**
+ * Files we authored that happen to live inside the vendored tree. The blanket
+ * exemption above exists for inherited source, and this one is not — it is our
+ * own record of what was vendored and why, so our own rules apply to it.
+ */
+const OURS_INSIDE_INHERITED = ["packages/UPSTREAM.md"];
+
+/**
  * This file states the rule and feeds the hook a rejectable subject, so it
  * cannot describe what it forbids without containing it. Exempting itself is
  * the honest resolution; spelling the ids in pieces to slip the regex would
@@ -35,7 +42,11 @@ function trackedFiles(): string[] {
   return execFileSync("git", ["ls-files"], { encoding: "utf8", cwd: ROOT })
     .trim()
     .split("\n")
-    .filter((f) => f !== SELF && !EXEMPT.some((prefix) => f.startsWith(prefix)));
+    .filter(
+      (f) =>
+        f !== SELF &&
+        (OURS_INSIDE_INHERITED.includes(f) || !EXEMPT.some((prefix) => f.startsWith(prefix))),
+    );
 }
 
 function offenders(files: readonly string[]): string[] {
