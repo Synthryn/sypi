@@ -95,6 +95,90 @@ export function extensionGateName(path: string): string {
 	return stem === "index" ? basename(dirname(path)) : stem;
 }
 
+/** A `Record<string, string>` coerced defensively; undefined when absent or the wrong shape. */
+function stringRecord(value: unknown): Record<string, string> | undefined {
+	if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
+	const entries = Object.entries(value as Record<string, unknown>).filter(
+		([, target]) => typeof target === "string" && target !== "",
+	);
+	return entries.length > 0 ? (Object.fromEntries(entries) as Record<string, string>) : undefined;
+}
+
+/** The active profile's per-command visibility and naming rules. */
+export interface CommandRules {
+	/** Registered names dropped from every command surface. */
+	readonly hidden: ReadonlySet<string>;
+	/** Registered name -> the one name it is invoked by instead. */
+	readonly rename: ReadonlyMap<string, string>;
+	/** Extra name -> the command it resolves to. */
+	readonly alias: ReadonlyMap<string, string>;
+}
+
+/** The command surface a rule applies to: what it registered as, what it answers to. */
+export interface NamedCommand {
+	readonly name: string;
+	readonly invocationName: string;
+}
+
+/**
+ * Read the active profile's `commands` block. Undefined when no rule applies,
+ * so the common case adds no work to a command resolve. Fails open like the
+ * extension gate: a malformed block hides nothing.
+ */
+export function readCommandRules(cwd: string, agentDir: string): CommandRules | undefined {
+	const stateDir = join(agentDir, STATE_DIR);
+	const name = activeProfileName(cwd, stateDir);
+	const profile = readJsonObject(join(stateDir, PROFILES_DIR, `${name}.json`));
+	const block = profile?.["commands"];
+	if (typeof block !== "object" || block === null || Array.isArray(block)) return undefined;
+	const raw = block as Record<string, unknown>;
+	const hidden = stringArray(raw["hidden"]);
+	const rename = stringRecord(raw["rename"]);
+	const alias = stringRecord(raw["alias"]);
+	if (hidden === undefined && rename === undefined && alias === undefined) return undefined;
+	return {
+		hidden: new Set(hidden ?? []),
+		rename: new Map(Object.entries(rename ?? {})),
+		alias: new Map(Object.entries(alias ?? {})),
+	};
+}
+
+/**
+ * Apply one profile's command rules to a resolved command list: hide, then
+ * rename, then add aliases. Every step refuses a name already taken, so the
+ * result never carries two commands answering to one invocation name — a rule
+ * that would collide is dropped and the registered name stands.
+ *
+ * An alias resolves against invocation names first, then registered names, so
+ * several equivalent commands sharing a registered name are reachable through
+ * one alias (the first of them wins, deterministically).
+ */
+export function applyCommandRules<T extends NamedCommand>(commands: readonly T[], rules: CommandRules): T[] {
+	const visible = commands.filter((command) => !rules.hidden.has(command.name));
+	const taken = new Set(visible.map((command) => command.invocationName));
+	const renamed = visible.map((command) => {
+		const to = rules.rename.get(command.name);
+		if (to === undefined || to === command.invocationName || taken.has(to)) return command;
+		taken.delete(command.invocationName);
+		taken.add(to);
+		return { ...command, invocationName: to };
+	});
+
+	const byInvocation = new Map(renamed.map((command) => [command.invocationName, command]));
+	const byName = new Map<string, T>();
+	for (const command of renamed) if (!byName.has(command.name)) byName.set(command.name, command);
+
+	const aliases: T[] = [];
+	for (const [alias, target] of rules.alias) {
+		if (taken.has(alias)) continue; // a real command owns this name
+		const found = byInvocation.get(target) ?? byName.get(target);
+		if (found === undefined) continue;
+		taken.add(alias);
+		aliases.push({ ...found, invocationName: alias });
+	}
+	return [...renamed, ...aliases];
+}
+
 /**
  * Read the active profile's extension gate. Returns an open gate when no
  * profile applies, so the common case costs one `existsSync` and at most two

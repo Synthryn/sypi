@@ -5,11 +5,13 @@
 import type { AgentMessage } from "@synthryn/sypi-agent-core";
 import type { ImageContent, Model, Provider, ProviderHeaders } from "@synthryn/sypi-ai";
 import type { KeyId } from "@synthryn/sypi-tui";
+import { getAgentDir } from "../../config.ts";
 import { type Theme, theme } from "../../modes/interactive/theme/theme.ts";
 import type { ResourceDiagnostic } from "../diagnostics.ts";
 import type { KeybindingsConfig } from "../keybindings.ts";
 import type { ModelRegistry } from "../model-registry.ts";
 import type { ScopedModel } from "../model-resolver.ts";
+import { applyCommandRules, readCommandRules } from "../profile-gate.ts";
 import type { SessionManager } from "../session-manager.ts";
 import type { BuildSystemPromptOptions } from "../system-prompt.ts";
 import type {
@@ -609,7 +611,7 @@ export class ExtensionRunner {
 		const seen = new Map<string, number>();
 		const takenInvocationNames = new Set<string>();
 
-		return commands.map((command) => {
+		const resolved = commands.map((command) => {
 			const occurrence = (seen.get(command.name) ?? 0) + 1;
 			seen.set(command.name, occurrence);
 
@@ -629,6 +631,9 @@ export class ExtensionRunner {
 				invocationName,
 			};
 		});
+
+		const rules = readCommandRules(this.cwd, getAgentDir());
+		return rules === undefined ? resolved : applyCommandRules(resolved, rules);
 	}
 
 	getModelRegistry(): ModelRegistry {

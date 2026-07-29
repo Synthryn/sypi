@@ -8,6 +8,7 @@ export * from "./audit.ts";
 export * from "./authority.ts";
 export * from "./board.ts";
 export * from "./card.ts";
+export * from "./command-rules.ts";
 export * from "./context-fill.ts";
 export * from "./deliver.ts";
 export * from "./identity-witness.ts";

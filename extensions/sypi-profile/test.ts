@@ -5,9 +5,16 @@ import type { SelectItem, SelectListTheme } from "@synthryn/sypi-tui";
 import { describe, expect, it } from "vitest";
 import {
   activeProfile,
+  applyCommandRules,
+  card,
+  getProfileField,
   listProfiles,
+  profileFieldCatalog,
   profilePath,
   readProfile,
+  setProfileField,
+  span,
+  visibleWidth,
   writeProfile,
 } from "../../core/index.ts";
 import { createHarness, type Harness } from "../../test/harness.ts";
@@ -15,12 +22,21 @@ import profileExtension, {
   buildEditorRows,
   buildProfileMenu,
   bundledProfileBody,
+  commandsSummary,
+  commandState,
+  createProfileEditorBoard,
   createProfilePicker,
+  editableCommandNames,
+  fieldRows,
+  fieldValueLabel,
   groupEditorRows,
   knownExtensions,
   mcpServerOn,
+  NEW_PROFILE_ROW,
+  profileNameProblem,
   profileSummary,
   retireLegacyPresets,
+  settingsSummary,
   toggleMcpServer,
   updateProfile,
 } from "./index.ts";
@@ -30,6 +46,9 @@ import profileExtension, {
 async function flushDeferred(): Promise<void> {
   await new Promise((done) => setTimeout(done, 0));
 }
+
+/** Identity colouring function, so a board renders without an initialized theme. */
+const identityFg = (_color: string, text: string): string => text;
 
 /** Identity SelectListTheme so the picker builds without an initialized theme. */
 const FAKE_THEME: SelectListTheme = {
@@ -160,13 +179,14 @@ describe("sypi-profile", () => {
     expect(h.notifications.length).toBe(before);
   });
 
-  it("warns when no profiles exist", async () => {
-    const h = createHarness();
-    await h.load(profileExtension);
+  it("offers a first-run row instead of an error when no profiles exist", async () => {
+    createHarness();
 
-    await runProfile(h, "");
+    const menu = buildProfileMenu();
 
-    expect(h.notifications.at(-1)).toEqual({ message: "no profiles found", level: "warning" });
+    expect(menu.items).toEqual([
+      { value: NEW_PROFILE_ROW, label: "new profile", description: "start your first profile" },
+    ]);
   });
 
   it("notifies at error level on an unknown profile and keeps the active one", async () => {
@@ -545,13 +565,17 @@ describe("profile editor board layout", () => {
       "extensions",
       "skills",
       "mcp",
+      "commands",
       "model",
       "effort",
       "subagentPreset",
       "theme",
       "permissions",
       "inclean",
+      "settings",
       "use",
+      "duplicate",
+      "delete",
       "reset",
     ]);
     // Every source row survives the regrouping (nothing dropped).
@@ -640,5 +664,383 @@ describe("legacy preset retirement", () => {
     await flushDeferred();
 
     expect(existsSync(profilePath("lean"))).toBe(false);
+  });
+});
+
+describe("profile names", () => {
+  it("refuses an empty, oversized, path-escaping or already-taken name", () => {
+    expect(profileNameProblem("staging", ["work"])).toBeUndefined();
+    expect(profileNameProblem("  ", [])).toBe("give it a name");
+    expect(profileNameProblem("x".repeat(49), [])).toContain("too long");
+    expect(profileNameProblem("../escape", [])).toContain("letters, digits");
+    expect(profileNameProblem("a/b", [])).toContain("letters, digits");
+    expect(profileNameProblem("a..b", [])).toBe("no two dots in a row");
+    expect(profileNameProblem("work", ["work"])).toContain("already exists");
+  });
+});
+
+describe("create and duplicate", () => {
+  it("creates a profile from the picker's new-profile row and opens its editor", async () => {
+    const h = await setup();
+
+    // picker → new; name prompt → "staging"; editor Esc.
+    await runProfile(h, "", [NEW_PROFILE_ROW, "staging", undefined]);
+
+    expect(listProfiles()).toEqual(["personal", "staging", "work"]);
+    // A fresh profile is an empty body — every field falls back to its default.
+    expect(readProfile("staging")).toEqual({ name: "staging" });
+    expect(h.notifications.some((n) => n.message === 'profile: created "staging"')).toBe(true);
+    // Creating is not switching.
+    expect(activeProfile()).toBe("personal");
+  });
+
+  it("duplicate copies the source body under the new name and edits the copy", async () => {
+    const h = await setup();
+
+    // picker → work; editor → duplicate; name → "work-copy"; editor Esc.
+    await runProfile(h, "", ["work", "duplicate", "work-copy", undefined]);
+
+    expect(readProfile("work-copy")).toEqual({
+      name: "work-copy",
+      theme: "maple",
+      model: "anthropic/claude-x",
+    });
+    // The original is untouched.
+    expect(readProfile("work")?.theme).toBe("maple");
+    expect(
+      h.notifications.some((n) => n.message.includes('duplicated "work" to "work-copy"')),
+    ).toBe(true);
+  });
+
+  it("duplicating onto an existing name writes nothing and leaves the target alone", async () => {
+    const h = await setup();
+    const before = readProfile("personal");
+
+    // picker → work; editor → duplicate; name → "personal" (taken); editor Esc.
+    await runProfile(h, "", ["work", "duplicate", "personal", undefined]);
+
+    expect(readProfile("personal")).toEqual(before);
+    expect(listProfiles()).toEqual(["personal", "work"]);
+  });
+});
+
+describe("delete", () => {
+  it("deletes a non-active profile, backing the file up, without reloading", async () => {
+    const h = await setup();
+
+    // picker → work; editor → delete; confirm defaults true.
+    const reloads = await runProfile(h, "", ["work", "delete"]);
+
+    expect(listProfiles()).toEqual(["personal"]);
+    expect(backups(join(h.home, "sypi", "profiles"), "work.json")).toHaveLength(1);
+    expect(reloads).toBe(0);
+    expect(activeProfile()).toBe("personal");
+  });
+
+  it("deleting the ACTIVE profile hands the session to the next one and reloads", async () => {
+    const h = await setup();
+    expect(activeProfile()).toBe("personal");
+
+    const reloads = await runProfile(h, "", ["personal", "delete"]);
+
+    expect(listProfiles()).toEqual(["work"]);
+    expect(activeProfile()).toBe("work");
+    expect(reloads).toBe(1);
+    expect(h.notifications.some((n) => n.message === "profile: work")).toBe(true);
+  });
+
+  it("refuses to delete the LAST profile and keeps the file", async () => {
+    const h = createHarness();
+    writeProfile({ name: "solo" });
+    await h.load(profileExtension);
+
+    // picker → solo; editor → delete (refused); editor Esc.
+    await runProfile(h, "", ["solo", "delete", undefined]);
+
+    expect(listProfiles()).toEqual(["solo"]);
+    expect(h.notifications.some((n) => n.message.includes("cannot delete the last profile"))).toBe(
+      true,
+    );
+  });
+
+  it("a cancelled confirm deletes nothing", async () => {
+    const h = await setup();
+    h.queueConfirm(false);
+
+    await runProfile(h, "", ["work", "delete", undefined]);
+
+    expect(listProfiles()).toEqual(["personal", "work"]);
+    expect(backups(join(h.home, "sypi", "profiles"), "work.json")).toHaveLength(0);
+  });
+});
+
+describe("field catalog", () => {
+  it("flattens the registry to block.leaf with a kind and the field's own docs", () => {
+    const byPath = new Map(profileFieldCatalog().map((field) => [field.path, field]));
+
+    expect(byPath.get("compaction.autoCompact")?.kind).toBe("boolean");
+    expect(byPath.get("compaction.threshold")?.kind).toBe("number");
+    expect(byPath.get("permissions")?.kind).toBe("string");
+    expect(byPath.get("approval.autoApprove")?.kind).toBe("stringList");
+    // A record has no single editable value — the JSON owns it.
+    expect(byPath.get("codeIntel.servers")?.kind).toBe("opaque");
+    expect(byPath.get("compaction.autoCompact")?.description).toContain("auto-compact");
+    expect(byPath.get("compaction.autoCompact")?.block).toBe("compaction");
+    expect(byPath.get("compaction.autoCompact")?.leaf).toBe("autoCompact");
+  });
+
+  it("reads and writes a field by path, dropping a block that empties out", () => {
+    const base = { name: "p" };
+    const set = setProfileField(base, "compaction.autoCompact", true);
+    expect(getProfileField(set, "compaction.autoCompact")).toBe(true);
+    expect(set.compaction).toEqual({ autoCompact: true });
+
+    const cleared = setProfileField(set, "compaction.autoCompact", undefined);
+    expect(cleared.compaction).toBeUndefined();
+    expect("compaction" in cleared).toBe(false);
+
+    const top = setProfileField(base, "permissions", "work");
+    expect(top.permissions).toBe("work");
+    expect(getProfileField(top, "permissions")).toBe("work");
+    expect(setProfileField(top, "permissions", undefined).permissions).toBeUndefined();
+  });
+
+  it("renders a value for every kind, and the default when unset", () => {
+    expect(fieldValueLabel(undefined)).toBe("(default)");
+    expect(fieldValueLabel(true)).toBe("true");
+    expect(fieldValueLabel(7)).toBe("7");
+    expect(fieldValueLabel(["a", "b"])).toBe("a, b");
+    expect(fieldValueLabel([])).toBe("(empty)");
+    expect(fieldValueLabel({ a: 1 })).toBe("(set — edit in the JSON)");
+  });
+
+  it("marks a json-only field on its row rather than pretending it is editable", () => {
+    const fields = profileFieldCatalog().filter((field) => field.block === "codeIntel");
+    const rows = fieldRows({ name: "p" }, fields);
+    expect(rows[0]).toEqual({
+      value: "codeIntel.servers",
+      label: "servers",
+      description: "(json only)",
+    });
+  });
+});
+
+describe("all-settings board", () => {
+  it("sets a boolean field through the block drill-down", async () => {
+    const h = await setup();
+
+    // work → settings → compaction → autoCompact → on, then Esc out of three boards.
+    await runProfile(h, "", [
+      "work",
+      "settings",
+      "compaction",
+      "compaction.autoCompact",
+      "true",
+      undefined,
+      undefined,
+      undefined,
+    ]);
+
+    expect(readProfile("work")?.compaction).toEqual({ autoCompact: true });
+  });
+
+  it("sets a number field and clears it again with an empty value", async () => {
+    const h = await setup();
+
+    await runProfile(h, "", [
+      "work",
+      "settings",
+      "bashTimeout",
+      "bashTimeout.defaultMs",
+      "120000",
+      undefined,
+      undefined,
+      undefined,
+    ]);
+    expect(readProfile("work")?.bashTimeout).toEqual({ defaultMs: 120000 });
+
+    await runProfile(h, "", [
+      "work",
+      "settings",
+      "bashTimeout",
+      "bashTimeout.defaultMs",
+      "",
+      undefined,
+      undefined,
+      undefined,
+    ]);
+    expect(readProfile("work")?.bashTimeout).toBeUndefined();
+  });
+
+  it("counts what a profile sets against the whole catalog", () => {
+    const total = profileFieldCatalog().length;
+    expect(settingsSummary({ name: "p" })).toBe(`0 set of ${total}`);
+    expect(settingsSummary({ name: "p", permissions: "work", effort: "high" })).toBe(
+      `2 set of ${total}`,
+    );
+  });
+});
+
+describe("command hide, rename and alias", () => {
+  it("hides a command and keeps it listed so it can be shown again", async () => {
+    const h = await setup();
+
+    // work → commands → /profile → hide, then Esc out of two boards.
+    await runProfile(h, "", ["work", "commands", "profile", "hide", undefined, undefined]);
+
+    expect(readProfile("work")?.commands?.hidden).toEqual(["profile"]);
+    // The host stops reporting a hidden command; the editor must still offer it.
+    expect(editableCommandNames(readProfile("work") ?? { name: "work" }, [])).toEqual(["profile"]);
+
+    await runProfile(h, "", ["work", "commands", "profile", "show", undefined, undefined]);
+    // The block empties back out rather than lingering as `{}`.
+    expect(readProfile("work")?.commands).toBeUndefined();
+  });
+
+  it("renames and aliases a command through the board", async () => {
+    const h = await setup();
+
+    await runProfile(h, "", ["work", "commands", "profile", "rename", "pf", undefined, undefined]);
+    expect(readProfile("work")?.commands?.rename).toEqual({ profile: "pf" });
+
+    await runProfile(h, "", ["work", "commands", "profile", "alias", "prof", undefined, undefined]);
+    expect(readProfile("work")?.commands?.alias).toEqual({ prof: "profile" });
+
+    await runProfile(h, "", ["work", "commands", "profile", "clear-aliases", undefined, undefined]);
+    expect(readProfile("work")?.commands?.alias).toEqual({});
+  });
+
+  it("summarizes what a profile does to the command surface", () => {
+    expect(commandsSummary({ name: "p" })).toBe("every command as registered");
+    expect(
+      commandsSummary({
+        name: "p",
+        commands: { hidden: ["a", "b"], rename: { c: "d" }, alias: { e: "c" } },
+      }),
+    ).toBe("2 hidden · 1 renamed · 1 aliased");
+    expect(commandState({ name: "p", commands: { hidden: ["a"] } }, "a")).toBe("hidden");
+    expect(commandState({ name: "p", commands: { rename: { a: "z" } } }, "a")).toBe(
+      "renamed to /z",
+    );
+    expect(commandState({ name: "p", commands: { alias: { z: "a" } } }, "a")).toBe("also /z");
+    expect(commandState({ name: "p" }, "a")).toBe("on");
+  });
+});
+
+/** Shorthand for the command shape `applyCommandRules` operates on. */
+function named(name: string, invocationName = name): { name: string; invocationName: string } {
+  return { name, invocationName };
+}
+
+describe("applyCommandRules", () => {
+  const empty = { hidden: new Set<string>(), rename: new Map(), alias: new Map() };
+
+  it("drops a hidden command from every surface", () => {
+    const out = applyCommandRules([named("a"), named("b")], { ...empty, hidden: new Set(["a"]) });
+    expect(out.map((c) => c.invocationName)).toEqual(["b"]);
+  });
+
+  it("renames a command, keeping its registered name for later rules", () => {
+    const out = applyCommandRules([named("a"), named("b")], {
+      ...empty,
+      rename: new Map([["a", "z"]]),
+    });
+    expect(out.map((c) => c.invocationName)).toEqual(["z", "b"]);
+    expect(out[0]?.name).toBe("a");
+  });
+
+  it("ignores a rename onto a name another command already answers to", () => {
+    const out = applyCommandRules([named("a"), named("b")], {
+      ...empty,
+      rename: new Map([["a", "b"]]),
+    });
+    expect(out.map((c) => c.invocationName)).toEqual(["a", "b"]);
+  });
+
+  it("adds an alias resolving to its target", () => {
+    const out = applyCommandRules([named("a")], { ...empty, alias: new Map([["q", "a"]]) });
+    expect(out.map((c) => c.invocationName)).toEqual(["a", "q"]);
+    expect(out[1]?.name).toBe("a");
+  });
+
+  it("refuses an alias that shadows a real command, and one with no target", () => {
+    const out = applyCommandRules([named("a"), named("b")], {
+      ...empty,
+      alias: new Map([
+        ["b", "a"],
+        ["q", "ghost"],
+      ]),
+    });
+    expect(out.map((c) => c.invocationName)).toEqual(["a", "b"]);
+  });
+
+  it("resolves one alias for two equivalent commands to the first, without ambiguity", () => {
+    // Two extensions registering "search" resolve to search:1 / search:2.
+    const out = applyCommandRules([named("search", "search:1"), named("search", "search:2")], {
+      ...empty,
+      alias: new Map([["find", "search"]]),
+    });
+    const aliased = out.filter((c) => c.invocationName === "find");
+    expect(aliased).toHaveLength(1);
+    expect(aliased[0]?.invocationName).toBe("find");
+    expect(out.map((c) => c.invocationName)).toEqual(["search:1", "search:2", "find"]);
+  });
+
+  it("resolves an alias against a post-rename name too", () => {
+    const out = applyCommandRules([named("a")], {
+      ...empty,
+      rename: new Map([["a", "z"]]),
+      alias: new Map([["q", "z"]]),
+    });
+    expect(out.map((c) => c.invocationName)).toEqual(["z", "q"]);
+  });
+});
+
+describe("narrow terminals", () => {
+  /** The editor board's own body width inside a 20-column centered frame. */
+  const NARROW_CONTENT = 14;
+
+  it("renders the editor board at 20 columns without throwing or overflowing", () => {
+    const rows = buildEditorRows(
+      { name: "work", model: "anthropic/claude-x" },
+      { extensions: ["sypi-profile", "sypi-web"], skills: ["demo"] },
+    );
+    const board = createProfileEditorBoard(rows, FAKE_THEME, identityFg, () => {});
+
+    const body = board.render(NARROW_CONTENT);
+    expect(body.length).toBeGreaterThan(0);
+
+    // The frame the board mounts inside truncates every row to the card width,
+    // so no line can wrap and break the border at 20 columns.
+    const framed = card({
+      title: span("accent", "profile: work"),
+      body: body.map((line) => `  ${line}`),
+      fg: identityFg,
+      hint: "↑↓ move · click/enter edit · q/esc close",
+    })(20);
+    for (const line of framed) expect(visibleWidth(line)).toBe(20);
+  });
+});
+
+describe("mouse parity", () => {
+  it("maps a click on the editor grid to the row painted there, and misses on chrome", () => {
+    const rows = buildEditorRows({ name: "work" }, { extensions: ["sypi-profile"], skills: [] });
+    let chosen: string | undefined;
+    const board = createProfileEditorBoard(rows, FAKE_THEME, identityFg, (value) => {
+      chosen = value;
+    });
+    // hitTest reads the map the last render built.
+    board.render(60);
+    const target = board.mouseTarget;
+    if (target === undefined) throw new Error("editor board exposes no mouse target");
+
+    // Line 0 is the "modules" section title — chrome, not a row.
+    expect(target.hitTest(0)).toBeUndefined();
+    const { ordered } = groupEditorRows(rows);
+    expect(target.hitTest(1)).toBe(0);
+    expect(ordered[0]?.value).toBe("extensions");
+
+    target.activate(0);
+    expect(chosen).toBe("extensions");
   });
 });

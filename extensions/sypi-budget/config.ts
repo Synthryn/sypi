@@ -2,8 +2,8 @@
  * sypi-budget/config — the domain's tunables, read off the active profile.
  *
  * Read defensively against a local schema; anything missing or malformed falls
- * back to the default. Core's `Profile` type does not declare `budget`, so the
- * field is reached through an unknown-shaped read rather than the typed record.
+ * back to the default. The registry declares `budget` permissively, so the
+ * bounds below (integer, non-negative) are still checked here.
  */
 import { Type } from "typebox";
 import { Check } from "typebox/value";
@@ -49,7 +49,7 @@ type RawBudget = {
 export function readBudgetConfig(cwd: string): BudgetConfig {
   const profile = readProfile(activeProfile(cwd));
   if (profile === undefined) return DEFAULT_BUDGET_CONFIG;
-  const raw = (profile as unknown as { budget?: unknown }).budget;
+  const raw: unknown = profile.budget;
   if (raw === undefined) return DEFAULT_BUDGET_CONFIG;
   if (!Check(BUDGET_SCHEMA, raw)) return DEFAULT_BUDGET_CONFIG;
   const value = raw as RawBudget;

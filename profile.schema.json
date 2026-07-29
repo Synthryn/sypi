@@ -783,6 +783,68 @@
       },
       "description": "interface behaviour shared by every surface"
     },
+    "budget": {
+      "type": "object",
+      "properties": {
+        "prefixTokens": {
+          "type": "number",
+          "description": "worst-case tokens the sealed prefix may spend at session start"
+        },
+        "conversationTokens": {
+          "type": "number",
+          "description": "worst-case tokens the live conversation window may hold"
+        },
+        "reserveOutputTokens": {
+          "type": "number",
+          "description": "tokens held back from the window for the model's reply"
+        },
+        "announce": {
+          "type": "boolean",
+          "description": "surface a receipt when a prefix-invalidation event fires"
+        },
+        "values": {
+          "type": "object",
+          "patternProperties": {
+            "^.*$": {
+              "type": "number"
+            }
+          },
+          "description": "per-source value overrides for prefix ranking, keyed by source id"
+        }
+      },
+      "description": "preflight token budgeting (sypi-budget)"
+    },
+    "commands": {
+      "type": "object",
+      "properties": {
+        "hidden": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "commands hidden from the slash menu, autocomplete, and the model"
+        },
+        "rename": {
+          "type": "object",
+          "patternProperties": {
+            "^.*$": {
+              "type": "string"
+            }
+          },
+          "description": "registered command name -> the single name it is invoked by instead"
+        },
+        "alias": {
+          "type": "object",
+          "patternProperties": {
+            "^.*$": {
+              "type": "string"
+            }
+          },
+          "description": "extra name -> the command it resolves to; many aliases may point at one command"
+        }
+      },
+      "description": "per-command visibility and naming"
+    },
     "promptGuidelines": {
       "type": "boolean",
       "description": "append the standing prompt guidelines (default on)"

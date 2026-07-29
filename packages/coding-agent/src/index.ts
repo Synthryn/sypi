@@ -58,6 +58,12 @@ export {
 	setSessionPosture,
 } from "./core/tool-authority.ts";
 export { readStoredCredential } from "./core/auth-storage.ts";
+export {
+	applyCommandRules,
+	type CommandRules,
+	type NamedCommand,
+	readCommandRules,
+} from "./core/profile-gate.ts";
 // Compaction
 export {
 	type BranchPreparation,
