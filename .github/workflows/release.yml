@@ -86,6 +86,10 @@ jobs:
       # A release that skipped this would still work and would search slower,
       # so the fetch failing must fail the release rather than be tolerated.
       - run: npm run vendor:binaries -- --all
+      # The required CI gate covers a plain checkout. Run the same acceptance
+      # suite after release libraries are present so its isolated compiled
+      # probe verifies the exact native payload this artifact will carry.
+      - run: npm run acceptance:natives
       - run: npm run build:binaries
       - run: npx vitest run test/binary-smoke.test.ts
         env:

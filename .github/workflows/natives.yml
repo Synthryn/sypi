@@ -1,8 +1,7 @@
 name: natives
 
-# Separate and manual on purpose. The gate answers "does this change build and
-# pass"; this answers "do the native dependencies still work on this machine".
-# The owner chose local or VM acceptance over automatic hosted-runner spending.
+# CI runs the required Linux acceptance leg. This workflow remains the manual
+# full-platform matrix for investigating platform-specific native behavior.
 on:
   workflow_dispatch:
     inputs:

@@ -29,6 +29,7 @@ defaults:
 
 env:
   NODE_VERSION: "26"
+  BUN_VERSION: "1.3.14"
 
 jobs:
   check:
@@ -85,12 +86,19 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
       - run: npm ci
       # The whole gate is one command, identical to local development.
       # Scope — including which parts of the vendored packages/ tree are in the
       # gate yet — is decided by the tool configs this command reads, so
       # progressive adoption never touches this workflow.
       - run: npm run check
+      # This is deliberately separate from the Node-only local gate: it needs
+      # Bun and compiles an isolated binary. Every required CI leg exercises
+      # the three runtime paths before it can report green.
+      - run: npm run acceptance:natives
 
   gate:
     name: green gate
