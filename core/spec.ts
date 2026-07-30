@@ -5,7 +5,7 @@
  */
 
 /** The immutable spec set this build implements. */
-export const SPEC_SET = "0.1";
+export const SPEC_SET = "0.2";
 
 /** The extension API's version line, coupled one way to {@link SPEC_SET}. */
 export const EXTENSION_API_VERSION = "0.1";
@@ -13,15 +13,28 @@ export const EXTENSION_API_VERSION = "0.1";
 const TWO_PART = /^(0|[1-9]\d*)\.(0|[1-9]\d*)$/u;
 const COMPARATOR = /^(>=|<=|>|<|=)?(0|[1-9]\d*)\.(0|[1-9]\d*)$/u;
 
-const MINOR_SPACE = 1_000_000;
+type TwoPart = readonly [major: bigint, minor: bigint];
 
-function ordinal(major: number, minor: number): number {
-  return major * MINOR_SPACE + minor;
+function parseTwoPart(value: string): TwoPart | undefined {
+  const m = TWO_PART.exec(value);
+  const major = m?.[1];
+  const minor = m?.[2];
+  return major === undefined || minor === undefined ? undefined : [BigInt(major), BigInt(minor)];
 }
 
-function parseTwoPart(value: string): number | undefined {
-  const m = TWO_PART.exec(value);
-  return m === null ? undefined : ordinal(Number(m[1]), Number(m[2]));
+function compareTwoPart(a: TwoPart, b: TwoPart): number {
+  if (a[0] !== b[0]) return a[0] < b[0] ? -1 : 1;
+  if (a[1] !== b[1]) return a[1] < b[1] ? -1 : 1;
+  return 0;
+}
+
+/** Whether `range` uses the extension API's supported comparator grammar. */
+export function isValidExtensionApiRange(range: string): boolean {
+  const terms = range
+    .trim()
+    .split(/\s+/u)
+    .filter((term) => term !== "");
+  return terms.length > 0 && terms.every((term) => COMPARATOR.test(term));
 }
 
 /**
@@ -31,7 +44,7 @@ function parseTwoPart(value: string): number | undefined {
  */
 export function satisfiesRange(version: string, range: string): boolean {
   const target = parseTwoPart(version);
-  if (target === undefined) return false;
+  if (target === undefined || !isValidExtensionApiRange(range)) return false;
   const terms = range
     .trim()
     .split(/\s+/u)
@@ -40,22 +53,26 @@ export function satisfiesRange(version: string, range: string): boolean {
   for (const term of terms) {
     const m = COMPARATOR.exec(term);
     if (m === null) return false;
-    const bound = ordinal(Number(m[2]), Number(m[3]));
+    const major = m[2];
+    const minor = m[3];
+    if (major === undefined || minor === undefined) return false;
+    const bound: TwoPart = [BigInt(major), BigInt(minor)];
+    const order = compareTwoPart(target, bound);
     switch (m[1] ?? "=") {
       case ">=":
-        if (!(target >= bound)) return false;
+        if (order < 0) return false;
         break;
       case "<=":
-        if (!(target <= bound)) return false;
+        if (order > 0) return false;
         break;
       case ">":
-        if (!(target > bound)) return false;
+        if (order <= 0) return false;
         break;
       case "<":
-        if (!(target < bound)) return false;
+        if (order >= 0) return false;
         break;
       default:
-        if (target !== bound) return false;
+        if (order !== 0) return false;
         break;
     }
   }
