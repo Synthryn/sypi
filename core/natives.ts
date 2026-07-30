@@ -45,6 +45,8 @@ export interface NativeProbe {
   readonly detail?: string;
 }
 
+export type NativeProbeRunner = (id: string) => Promise<NativeProbe>;
+
 /**
  * Every native dependency the product carries, with its decided fallback.
  * `pure-js` and `none` entries are listed too: a dependency believed to have no
@@ -111,7 +113,7 @@ function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-/** One line a user can act on, per L16's `<what> - <action>` shape. */
+/** One line that states what happened and the next action. */
 export function degradationNotice(probe: NativeProbe): string | undefined {
   if (probe.status === "ok") return undefined;
   const dep = nativeDependency(probe.id);
@@ -452,6 +454,7 @@ interface PtyModule {
   ): {
     onData(listener: (data: string) => void): void;
     onExit(listener: () => void): void;
+    write(data: string): void;
     kill(): void;
   };
 }
@@ -470,35 +473,72 @@ async function probeNodePty(): Promise<NativeProbe> {
   try {
     const loaded: unknown = await import("node-pty");
     const pty = ((loaded as { default?: unknown }).default ?? loaded) as PtyModule;
-    const child = pty.spawn("/bin/echo", ["pty-probe"], {
-      name: "xterm-color",
-      cols: 80,
-      rows: 24,
-      cwd: process.cwd(),
-      env: process.env,
-    });
-    const output = await new Promise<string>((resolve) => {
-      let seen = "";
-      // Killing the child on timeout still fires onExit — settle exactly once.
-      let settled = false;
-      const settle = (): void => {
-        if (settled) return;
-        settled = true;
-        resolve(seen);
+    const child = pty.spawn(
+      "/bin/sh",
+      ["-c", 'IFS= read -r marker; printf "child:%s\\n" "$marker"'],
+      {
+        name: "xterm-color",
+        cols: 80,
+        rows: 24,
+        cwd: process.cwd(),
+        env: process.env,
+      },
+    );
+    const result = await new Promise<{ output: string; writeError: string | undefined }>(
+      (resolve) => {
+        const finish = (value: { output: string; writeError: string | undefined }): void =>
+          resolve(value);
+        let seen = "";
+        // Killing the child on timeout still fires onExit — settle exactly once.
+        let settled = false;
+        let input: ReturnType<typeof setImmediate> | undefined;
+        let writeError: string | undefined;
+        const settle = (): void => {
+          if (settled) return;
+          settled = true;
+          if (input !== undefined) clearImmediate(input);
+          finish({ output: seen, writeError });
+        };
+        const timer = setTimeout(() => {
+          try {
+            child.kill();
+          } catch (error) {
+            writeError = message(error);
+          }
+          settle();
+        }, 10_000);
+        child.onData((data) => (seen += data));
+        child.onExit(() => {
+          clearTimeout(timer);
+          settle();
+        });
+        input = setImmediate(() => {
+          if (settled) return;
+          try {
+            child.write("pty-probe\r");
+          } catch (error) {
+            writeError = message(error);
+            settle();
+          }
+        });
+      },
+    );
+    if (result.writeError !== undefined) {
+      return {
+        id,
+        status: "failed",
+        exercised,
+        detail: `could not write probe input: ${result.writeError}`,
       };
-      const timer = setTimeout(() => {
-        child.kill();
-        settle();
-      }, 10_000);
-      child.onData((data) => (seen += data));
-      child.onExit(() => {
-        clearTimeout(timer);
-        settle();
-      });
-    });
-    return output.includes("pty-probe")
+    }
+    return result.output.includes("child:pty-probe")
       ? { id, status: "ok", exercised }
-      : { id, status: "failed", exercised, detail: `read ${JSON.stringify(output.slice(0, 80))}` };
+      : {
+          id,
+          status: "failed",
+          exercised,
+          detail: `read ${JSON.stringify(result.output.slice(0, 80))}`,
+        };
   } catch (error) {
     const text = message(error);
     const hostRefused = /spawn|openpty|ptmx|permission|operation not permitted/i.test(text);
@@ -542,31 +582,37 @@ export interface NativeSelection {
 
 const selections = new Map<string, Promise<NativeSelection>>();
 
+function runSelection(id: string, runProbe: NativeProbeRunner): Promise<NativeSelection> {
+  return (async (): Promise<NativeSelection> => {
+    let probe: NativeProbe;
+    try {
+      probe = await runProbe(id);
+    } catch (error) {
+      probe = { id, status: "failed", exercised: "the probe itself", detail: message(error) };
+    }
+    if (probe.status === "ok") return { probe, available: true };
+    const notice = degradationNotice(probe);
+    return notice === undefined ? { probe, available: false } : { probe, available: false, notice };
+  })();
+}
+
 /**
  * Probe once per process and remember the answer, so every caller choosing
  * between the real path and the declared fallback chooses the same way. Never
  * rejects: a probe that itself blows up reads as `failed`, which selects the
  * fallback — the crash this seam exists to prevent.
  */
-export function selectNative(id: string): Promise<NativeSelection> {
+export function selectNative(
+  id: string,
+  runProbe: NativeProbeRunner = probeNative,
+): Promise<NativeSelection> {
   if (nativeDependency(id) === undefined) {
     throw new Error(`no native dependency is registered as '${id}'`);
   }
+  if (runProbe !== probeNative) return runSelection(id, runProbe);
   let selection = selections.get(id);
   if (selection === undefined) {
-    selection = (async (): Promise<NativeSelection> => {
-      let probe: NativeProbe;
-      try {
-        probe = await probeNative(id);
-      } catch (error) {
-        probe = { id, status: "failed", exercised: "the probe itself", detail: message(error) };
-      }
-      if (probe.status === "ok") return { probe, available: true };
-      const notice = degradationNotice(probe);
-      return notice === undefined
-        ? { probe, available: false }
-        : { probe, available: false, notice };
-    })();
+    selection = runSelection(id, probeNative);
     selections.set(id, selection);
   }
   return selection;
