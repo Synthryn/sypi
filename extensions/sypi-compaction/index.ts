@@ -19,7 +19,7 @@ import {
   readCompactionRules,
 } from "@synthryn/sypi-coding-agent";
 import { Type } from "typebox";
-import { activeProfile, readProfile } from "../../core/profile.ts";
+import { resolveProfile } from "../../core/profile.ts";
 import { agentDir, stateDir } from "../../core/paths.ts";
 import { contextFillPercent } from "../../core/context-fill.ts";
 import { genericToolCard, toolCardRenderers } from "../../core/toolcard.ts";
@@ -115,17 +115,18 @@ export function truncateToolResult(text: string, max: number): string {
  * when the cut cannot be sized, which suppresses nothing the host would not
  * have compacted first anyway.
  */
-export function cutPercent(contextWindow: number, modelId: string, cwd: string): number {
-  const cut = readCompactionCut(cwd, agentDir(), false).cutTokens(contextWindow, modelId);
+export function cutPercent(
+  contextWindow: number,
+  modelId: string,
+  cwd: string,
+  projectTrusted: boolean,
+): number {
+  const cut = readCompactionCut(cwd, agentDir(), projectTrusted).cutTokens(contextWindow, modelId);
   if (cut === undefined || contextWindow <= 0) return 100;
   return (cut / contextWindow) * 100;
 }
 
 export default function (pi: ExtensionAPI): void {
-  const compaction = readProfile(activeProfile())?.compaction;
-  const truncateEnabled = compaction?.truncateToolResults ?? TRUNCATE_TOOL_RESULTS_ENABLED;
-  const maxToolResultChars = compaction?.maxToolResultChars ?? MAX_TOOL_RESULT_CHARS;
-  const segmentsEnabled = compaction?.segments ?? false;
   /** True between a compaction starting and the entry landing, so the nudge holds. */
   let compactionPending = false;
   /** Whether the one-time nudge has already fired this fill cycle. */
@@ -166,10 +167,17 @@ export default function (pi: ExtensionAPI): void {
   // Before each LLM call: nudge once in the zone below the host's cut, then
   // smart-prune stale tool output and hand the pruned message list back.
   pi.on("context", (event, ctx) => {
+    const compaction = resolveProfile(ctx.cwd, ctx.isProjectTrusted())?.compaction;
+    const truncateEnabled = compaction?.truncateToolResults ?? TRUNCATE_TOOL_RESULTS_ENABLED;
     const usage = ctx.getContextUsage();
     if (usage !== undefined && usage.tokens !== null) {
       const percent = contextFillPercent(usage) ?? 0;
-      const cut = cutPercent(usage.contextWindow, ctx.model?.id ?? "", ctx.cwd);
+      const cut = cutPercent(
+        usage.contextWindow,
+        ctx.model?.id ?? "",
+        ctx.cwd,
+        ctx.isProjectTrusted(),
+      );
       if (percent < NUDGE_PERCENT) {
         nudged = false;
       } else if (percent < cut && !nudged && !compactionPending) {
@@ -195,6 +203,8 @@ export default function (pi: ExtensionAPI): void {
   // every compaction the host runs — manual, threshold, and overflow alike.
   pi.on("session_before_compact", (event, ctx) => {
     compactionPending = true;
+    const segmentsEnabled =
+      resolveProfile(ctx.cwd, ctx.isProjectTrusted())?.compaction?.segments ?? false;
     if (!segmentsEnabled) return undefined;
     const messages: SegmentMessage[] = event.preparation.messagesToSummarize.map((message) => ({
       role: typeof message.role === "string" ? message.role : "message",
@@ -229,7 +239,10 @@ export default function (pi: ExtensionAPI): void {
   // truncation instead (an ordering bug). It only fires as a safety net when
   // toolresult is absent; the primary mechanism is the aggregate smart-prune
   // in the context hook.
-  pi.on("tool_result", (event) => {
+  pi.on("tool_result", (event, ctx) => {
+    const compaction = resolveProfile(ctx.cwd, ctx.isProjectTrusted())?.compaction;
+    const truncateEnabled = compaction?.truncateToolResults ?? TRUNCATE_TOOL_RESULTS_ENABLED;
+    const maxToolResultChars = compaction?.maxToolResultChars ?? MAX_TOOL_RESULT_CHARS;
     if (!truncateEnabled) return undefined;
     if (toolresultActive()) return undefined;
     let changed = false;

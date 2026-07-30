@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { ExtensionContext } from "@synthryn/sypi-coding-agent";
@@ -132,6 +132,71 @@ describe("sypi-compaction", () => {
   });
 
   describe("per-profile config overrides", () => {
+    it("uses a project compaction layer only after project trust", async () => {
+      const custom = createHarness();
+      writeProfile({
+        name: "personal",
+        compaction: { threshold: 0.85, segments: false, truncateToolResults: true },
+      });
+      const overrideDir = join(custom.cwd, ".sypi");
+      mkdirSync(overrideDir, { recursive: true });
+      writeFileSync(
+        join(overrideDir, "profile.json"),
+        JSON.stringify({
+          compaction: { threshold: 0.95, segments: true, truncateToolResults: false },
+        }),
+      );
+      await custom.load(extension);
+
+      stubUsage(custom, 90_000, 100_000);
+      custom.projectTrusted = false;
+      await emitContext(custom);
+      expect(countOf(custom, NUDGE_TYPE)).toBe(0);
+
+      custom.projectTrusted = true;
+      await emitContext(custom);
+      expect(countOf(custom, NUDGE_TYPE)).toBe(1);
+
+      const staleMessages = [
+        userMsg("turn 1"),
+        toolMsg("bash", "S".repeat(35_000)),
+        userMsg("turn 2"),
+        userMsg("turn 3"),
+        toolMsg("read", "F".repeat(8_000)),
+      ];
+      custom.projectTrusted = false;
+      const [untrustedPrune] = await custom.emit("context", {
+        type: "context",
+        messages: staleMessages,
+      });
+      expect((untrustedPrune as { messages?: TestMsg[] } | undefined)?.messages).toBeDefined();
+
+      custom.projectTrusted = true;
+      const [trustedPrune] = await custom.emit("context", {
+        type: "context",
+        messages: staleMessages,
+      });
+      expect(trustedPrune).toBeUndefined();
+
+      const event = {
+        type: "session_before_compact" as const,
+        preparation: { messagesToSummarize: [{ role: "user", content: "hello" }] },
+        branchEntries: [],
+        reason: "threshold" as const,
+        willRetry: false,
+        signal: new AbortController().signal,
+      };
+      custom.projectTrusted = false;
+      await custom.emit("session_before_compact", event);
+      await custom.emit("session_compact", { type: "session_compact" });
+      expect(countOf(custom, SEGMENTS_TYPE)).toBe(0);
+
+      custom.projectTrusted = true;
+      await custom.emit("session_before_compact", event);
+      await custom.emit("session_compact", { type: "session_compact" });
+      expect(countOf(custom, SEGMENTS_TYPE)).toBe(1);
+    });
+
     it("does not pretruncate when a custom maxToolResultChars is configured", async () => {
       const custom = createHarness();
       writeProfile({
