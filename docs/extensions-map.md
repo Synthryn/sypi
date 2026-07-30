@@ -5,7 +5,11 @@ list is the `pi.extensions` array in [`package.json`](../package.json); this fil
 maps each shipped extension to the shared-core modules it imports, its runtime npm
 dependencies, and what it does.
 
-All 69 extensions ship. Every extension imports only `sypi-core` - the single
+Of the 74 extension directories, 58 are registered in the runtime manifest and
+ship by default, 14 more are opt-in installs listed in the `sypi-ext` catalog,
+and two are deliberately registered nowhere: diagnostics, whose client is inert
+until an endpoint exists, and the edit domain, whose registration its own design
+note defers to a later pass. Every extension imports only `sypi-core` - the single
 shared library - and never another extension, so the only build dependency any of
 them has is on core; there is no inter-extension order to track. Runtime npm deps
 install with the rest of the monorepo. The vendored core packages (`@synthryn/sypi-*`,
