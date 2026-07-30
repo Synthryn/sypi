@@ -80,7 +80,6 @@ import {
   requiresCostConfirmation,
   resolveRoleOverrides,
   resolveSpawnDef,
-  rosterAgentDefs,
   rosterDir,
   seedRoster,
   settledNoticesBlock,
@@ -119,7 +118,7 @@ export interface SubagentControlHooks {
 }
 
 export interface SubagentWiring {
-  loadDefs: (cwd: string) => Map<string, AgentDef>;
+  loadDefs: (cwd: string, projectTrusted?: boolean) => Map<string, AgentDef>;
   /** Builds a manager for `cwd`; `onPill` writes the footer pill, `report` is
    *  the shared usage accountant, `hooks` are the live-UI channel seams. */
   managerFor: (
@@ -127,11 +126,12 @@ export interface SubagentWiring {
     onPill: (text: string | undefined) => void,
     report: UsageReporter,
     hooks?: SubagentControlHooks,
+    projectTrusted?: boolean,
   ) => AgentManager;
   /** Spawn-time model resolution (auth walk + reviewer rule); string = error. */
   resolveDef?: (def: AgentDef, ctx: ExtensionContext) => AgentDef | string;
   /** Malformed user/project `.md` defs, reported as startup diagnostics. */
-  diagnostics?: (cwd: string) => AgentDefDiagnostic[];
+  diagnostics?: (cwd: string, projectTrusted?: boolean) => AgentDefDiagnostic[];
   /** "Become" an agent (the `/agents` Enter action): applies its model +
    *  effort to the live session. Returns a short note of what was applied. */
   applyPersona?: (pi: ExtensionAPI, def: AgentDef, ctx: ExtensionContext) => Promise<string>;
@@ -232,7 +232,7 @@ function settingsInputFor(
   const tools = allowedToolsFor(def, activeProfile(ctx.cwd));
   const known = knownToolSet(pi);
   return {
-    source: agentSource(ctx.cwd, def.name),
+    source: agentSource(ctx.cwd, def.name, ctx.isProjectTrusted()),
     tools,
     unknownTools: known === undefined ? [] : tools.filter((tool) => !known.has(tool)),
     modelRef: def.model ?? "",
@@ -244,9 +244,13 @@ function settingsInputFor(
  * Picker rows from the active roster: value = agent name, subtitle = the def's
  * description + its resolved model, the current `active` agent marked `*`.
  */
-export function buildAgentRows(cwd: string, active: string = DEFAULT_AGENT): SelectItem[] {
+export function buildAgentRows(
+  cwd: string,
+  active: string = DEFAULT_AGENT,
+  projectTrusted = false,
+): SelectItem[] {
   const rows: SelectItem[] = [];
-  for (const [name, def] of rosterAgentDefs(cwd)) {
+  for (const [name, def] of loadAllDefs(cwd, projectTrusted)) {
     const subtitle =
       def.model !== undefined && def.model !== ""
         ? `${def.description}  ${def.model}`
@@ -448,7 +452,11 @@ const cooldowns = createCooldownRegistry();
 
 const realWiring: SubagentWiring = {
   loadDefs: loadAllDefs,
-  diagnostics: (cwd) => loadAgentDefsFromDirs([rosterDir(), projectAgentsDir(cwd)]).diagnostics,
+  diagnostics: (cwd, projectTrusted) => {
+    const projectAgents = projectAgentsDir(cwd, projectTrusted);
+    const dirs = projectAgents === undefined ? [rosterDir()] : [rosterDir(), projectAgents];
+    return loadAgentDefsFromDirs(dirs).diagnostics;
+  },
   resolveDef: (def, ctx) =>
     resolveSpawnDef(def, {
       auth: readAuthMap(),
@@ -457,7 +465,7 @@ const realWiring: SubagentWiring = {
       quirks,
       cooldowns,
     }),
-  managerFor: (cwd, onPill, report, hooks) =>
+  managerFor: (cwd, onPill, report, hooks, projectTrusted = false) =>
     new AgentManager({
       repoRoot: cwd,
       worktreeRoot: join(projectDir("subagents", cwd), "worktrees"),
@@ -470,7 +478,7 @@ const realWiring: SubagentWiring = {
           onTail,
           onControl,
           activeProfile(cwd),
-          loadAllDefs(cwd),
+          loadAllDefs(cwd, projectTrusted),
         );
         void handle.wait.then((outcome) => noteExhaustion(cooldowns, def, outcome));
         const finished = hooks?.onFinish;
@@ -574,6 +582,9 @@ function fail(message: string): {
 /** Wire the `agent` tool + `/agents` command using injected seams. */
 export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): void {
   const managers = new Map<string, AgentManager>();
+
+  const managerKey = (ctx: ExtensionContext): string =>
+    `${ctx.cwd}\u0000${ctx.isProjectTrusted() ? "trusted" : "untrusted"}`;
   // the child-side ask channel — injected in tests, else auto-detected
   // from the channel env markers. Present ⇒ this process is a subagent that
   // can escalate an ambiguous fork to its parent via op:ask; absent ⇒ op:ask
@@ -605,6 +616,7 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
   // `/reload` invalidates the old ctx, and a late-finishing agent must not
   // write to it.
   let liveCtx: ExtensionContext | undefined;
+  let sessionGeneration = 0;
   // The belowEditor live-agent widget re-renders via `pokeWidget`, poked on
   // every record change and once a second while an agent is active.
   let pokeWidget: (() => void) | undefined;
@@ -682,10 +694,17 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
   };
   const managerFor = (ctx: ExtensionContext): AgentManager => {
     liveCtx = ctx;
-    const existing = managers.get(ctx.cwd);
+    const key = managerKey(ctx);
+    const existing = managers.get(key);
     if (existing !== undefined) return existing;
-    const created = wiring.managerFor(ctx.cwd, setPill, accountant, controlHooks);
-    managers.set(ctx.cwd, created);
+    const created = wiring.managerFor(
+      ctx.cwd,
+      setPill,
+      accountant,
+      controlHooks,
+      ctx.isProjectTrusted(),
+    );
+    managers.set(key, created);
     return created;
   };
 
@@ -700,7 +719,7 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
         };
         return {
           render(width: number): string[] {
-            const mgr = liveCtx === undefined ? undefined : managers.get(liveCtx.cwd);
+            const mgr = liveCtx === undefined ? undefined : managers.get(managerKey(liveCtx));
             const records = mgr === undefined ? [] : mgr.list();
             return clampLines(
               renderWidget(records, Date.now(), boundTheme(theme).fg, widgetPrefs),
@@ -715,7 +734,7 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
     // Advance elapsed once a second, but only while an agent is active so an
     // idle session never re-renders.
     widgetTimer ??= setInterval(() => {
-      const mgr = liveCtx === undefined ? undefined : managers.get(liveCtx.cwd);
+      const mgr = liveCtx === undefined ? undefined : managers.get(managerKey(liveCtx));
       if (mgr === undefined) return;
       const records = mgr.list();
       // Also tick while a finished row is lingering, so its TTL expires on
@@ -749,7 +768,7 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
     worktree = false,
     ticket?: string,
   ): Promise<AgentRecord | string> => {
-    const defs = wiring.loadDefs(ctx.cwd);
+    const defs = wiring.loadDefs(ctx.cwd, ctx.isProjectTrusted());
     const def = defs.get(name);
     if (def === undefined) {
       const available = [...defs.keys()].join(", ") || "none";
@@ -792,7 +811,7 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
     activeAgent = name;
     pi.appendEntry(ACTIVE_ENTRY, { name });
     let note = "";
-    const def = wiring.loadDefs(ctx.cwd).get(name);
+    const def = wiring.loadDefs(ctx.cwd, ctx.isProjectTrusted()).get(name);
     if (def !== undefined && wiring.applyPersona !== undefined) {
       let resolvedDef: AgentDef | undefined = def;
       if (wiring.resolveDef !== undefined) {
@@ -827,7 +846,7 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
   pi.on("before_agent_start", async (event, ctx) => {
     const blocks: string[] = [];
     if (activeAgent !== DEFAULT_AGENT) {
-      const def = wiring.loadDefs(ctx.cwd).get(activeAgent);
+      const def = wiring.loadDefs(ctx.cwd, ctx.isProjectTrusted()).get(activeAgent);
       if (def !== undefined && def.prompt.trim() !== "") blocks.push(personaBlock(def));
     }
     const notes = askChannel?.drain?.() ?? [];
@@ -842,6 +861,7 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
   // Refresh live ctx + reset active agent, seed the roster dir, and surface
   // malformed defs as warnings — never fatal.
   pi.on("session_start", async (_event, ctx): Promise<void> => {
+    const generation = (sessionGeneration += 1);
     liveCtx = ctx;
     activeAgent = DEFAULT_AGENT;
     explicitBecome = false;
@@ -851,31 +871,43 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
     // Deferred a tick past first paint — none of this gates the turn.
     // seedRoster runs first so the later loadDefs sees the seeded files.
     setTimeout(() => {
-      for (const notice of seedRoster()) ctx.ui.notify(notice, "warning");
-      for (const diagnostic of wiring.diagnostics?.(ctx.cwd) ?? []) {
-        ctx.ui.notify(
+      const current = liveCtx;
+      if (current === undefined || generation !== sessionGeneration) return;
+      const currentProfile = activeProfile(current.cwd);
+      for (const notice of seedRoster()) current.ui.notify(notice, "warning");
+      for (const diagnostic of wiring.diagnostics?.(current.cwd, current.isProjectTrusted()) ??
+        []) {
+        current.ui.notify(
           `subagents: skipped malformed agent def ${diagnostic.file} — ${diagnostic.reason}`,
           "warning",
         );
       }
       const knownTools = knownToolSet(pi);
-      const knownProfiles = new Set<string>([DEFAULT_PROFILE, profile, ...listProfiles()]);
-      for (const [name, def] of wiring.loadDefs(ctx.cwd)) {
-        for (const issue of lintAgentDef(`${name}.md`, def, knownTools, knownProfiles, profile)) {
-          ctx.ui.notify(issue, "warning");
+      const knownProfiles = new Set<string>([DEFAULT_PROFILE, currentProfile, ...listProfiles()]);
+      for (const [name, def] of wiring.loadDefs(current.cwd, current.isProjectTrusted())) {
+        for (const issue of lintAgentDef(
+          `${name}.md`,
+          def,
+          knownTools,
+          knownProfiles,
+          currentProfile,
+        )) {
+          current.ui.notify(issue, "warning");
         }
       }
       // A dead role key or unavailable model warns and falls back to the
       // role's `.md` default (never crashes the roster).
-      resolveRoleOverrides(profile, {
+      resolveRoleOverrides(currentProfile, {
         auth: readAuthMap(),
         now: Date.now(),
-        onBadKey: (message) => ctx.ui.notify(message, "warning"),
+        onBadKey: (message) => current.ui.notify(message, "warning"),
       });
     }, 0);
   });
 
   pi.on("session_shutdown", async (_event, _ctx): Promise<void> => {
+    sessionGeneration += 1;
+    liveCtx = undefined;
     if (widgetTimer !== undefined) {
       clearInterval(widgetTimer);
       widgetTimer = undefined;
@@ -1049,7 +1081,7 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
       // Defense-in-depth: an explicitly become'd persona without
       // delegate:true must not spawn even if the tool is still reachable.
       if (explicitBecome) {
-        const activeDef = wiring.loadDefs(ctx.cwd).get(activeAgent);
+        const activeDef = wiring.loadDefs(ctx.cwd, ctx.isProjectTrusted()).get(activeAgent);
         if (activeDef === undefined || activeDef.delegate !== true) {
           const tools =
             activeDef === undefined
@@ -1103,14 +1135,14 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
         );
         return;
       }
-      const rows = buildAgentRows(ctx.cwd, activeAgent);
+      const rows = buildAgentRows(ctx.cwd, activeAgent, ctx.isProjectTrusted());
       // The hovered row drills into a settings pane (model · tools · effort ·
       // source). `framed` drops the inner hint — the frame draws the legend
       // on its bottom rule.
       const action = await mountBoard<AgentAction | undefined>(
         ctx,
         (done) => {
-          const defs = loadAllDefs(ctx.cwd);
+          const defs = loadAllDefs(ctx.cwd, ctx.isProjectTrusted());
           const fg: Fg = boundTheme(ctx.ui.theme).fg;
           const details = new Map<string, LineBuilder>();
           for (const row of rows) {
@@ -1177,7 +1209,7 @@ export function registerSubagents(pi: ExtensionAPI, wiring: SubagentWiring): voi
       return;
     }
     // Resolve each def's settings once on open rather than on every poll tick.
-    const defs = loadAllDefs(ctx.cwd);
+    const defs = loadAllDefs(ctx.cwd, ctx.isProjectTrusted());
     const summaries = new Map<string, string>();
     for (const [name, def] of defs) {
       summaries.set(name, agentSettingsSummary(def, settingsInputFor(pi, ctx, def)));

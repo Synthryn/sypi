@@ -14,7 +14,7 @@ import { Type } from "typebox";
 import { Check } from "typebox/value";
 import { parseFrontmatter } from "@synthryn/sypi-coding-agent";
 import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
-import { agentDir, stateDir } from "../paths.ts";
+import { agentDir, projectOverrideDir, stateDir } from "../paths.ts";
 import { DEFAULT_PROFILE } from "../profile.ts";
 
 /** Pi's thinking-level union — derived from `getThinkingLevel`'s return type
@@ -301,9 +301,11 @@ export function rosterDir(): string {
   return join(stateDir("subagents"), "roster");
 }
 
-/** Project agent-def dir — `<cwd>/.pi/agents/` (project override scope). */
-export function projectAgentsDir(cwd: string): string {
-  return join(cwd, ".pi", "agents");
+/** Project agent-def dir, only while its project override is trusted. */
+export function projectAgentsDir(cwd: string, projectTrusted = false): string | undefined {
+  if (!projectTrusted) return undefined;
+  const override = projectOverrideDir(cwd);
+  return override === undefined ? undefined : join(override, "agents");
 }
 
 /** One renamed role's old bundled seed body, keyed by its OLD role id — used

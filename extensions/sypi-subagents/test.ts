@@ -390,6 +390,27 @@ function testWiring(): SubagentWiring {
 }
 
 describe("subagents tool + command", () => {
+  it("passes project trust into the definition and manager seams", async () => {
+    const h = createHarness();
+    h.projectTrusted = false;
+    const trusts: boolean[] = [];
+    const wiring: SubagentWiring = {
+      ...testWiring(),
+      loadDefs: (_cwd, trusted) => {
+        trusts.push(trusted === true);
+        return new Map([["reviewer", parseAgentDef(DEF_MD, "reviewer")]]);
+      },
+      managerFor: (cwd, onPill, _report, _hooks, trusted) => {
+        trusts.push(trusted === true);
+        return testWiring().managerFor(cwd, onPill, _report);
+      },
+    };
+    registerSubagents(h.pi, wiring);
+    await h.callTool("agent", { op: "spawn", name: "reviewer", task: "review" });
+    expect(trusts).toContain(false);
+    expect(trusts).not.toContain(true);
+  });
+
   it("spawns, lists, statuses, and drives the pill", async () => {
     const h = createHarness();
     registerSubagents(h.pi, testWiring());
@@ -1548,7 +1569,7 @@ describe("subagents .md parity", () => {
 });
 
 describe("subagents override chain (rewired to rosterDir())", () => {
-  it("rosterDir() .md shadows the repo role; project .md shadows the rosterDir() one", () => {
+  it("loads a project override only after the project is trusted", () => {
     const h = createHarness();
     // Baseline: the built-in repo reviewer role.
     expect(loadAllDefs(h.cwd).get("reviewer")?.description).toContain("Cross-vendor review gate");
@@ -1561,13 +1582,17 @@ describe("subagents override chain (rewired to rosterDir())", () => {
     );
     expect(loadAllDefs(h.cwd).get("reviewer")?.description).toBe("USER reviewer");
 
-    // Project override (<cwd>/.pi/agents/) shadows the rosterDir() one.
-    mkdirSync(projectAgentsDir(h.cwd), { recursive: true });
+    // Project override shadows the rosterDir() one.
+    mkdirSync(join(h.cwd, ".sypi"), { recursive: true });
+    const projectDir = projectAgentsDir(h.cwd, true);
+    if (projectDir === undefined) throw new Error("expected project override directory");
+    mkdirSync(projectDir, { recursive: true });
     writeFileSync(
-      join(projectAgentsDir(h.cwd), "reviewer.md"),
+      join(projectDir, "reviewer.md"),
       "---\nname: reviewer\ndescription: PROJECT reviewer\n---\nproject prompt",
     );
-    expect(loadAllDefs(h.cwd).get("reviewer")?.description).toBe("PROJECT reviewer");
+    expect(loadAllDefs(h.cwd).get("reviewer")?.description).toBe("USER reviewer");
+    expect(loadAllDefs(h.cwd, true).get("reviewer")?.description).toBe("PROJECT reviewer");
   });
 
   it("no longer loads from the retired Pi-native userAgentsDir()", () => {
@@ -1648,19 +1673,22 @@ describe("subagents roster seeding (flagship user-editable roster)", () => {
       join(rosterDir(), "reviewer.md"),
       "---\nname: reviewer\ndescription: ROSTER reviewer\n---\nroster prompt",
     );
-    mkdirSync(projectAgentsDir(h.cwd), { recursive: true });
+    mkdirSync(join(h.cwd, ".sypi"), { recursive: true });
+    const projectDir = projectAgentsDir(h.cwd, true);
+    if (projectDir === undefined) throw new Error("expected project override directory");
+    mkdirSync(projectDir, { recursive: true });
     writeFileSync(
-      join(projectAgentsDir(h.cwd), "reviewer.md"),
+      join(projectDir, "reviewer.md"),
       "---\nname: reviewer\ndescription: PROJECT reviewer\n---\nproject prompt",
     );
-    expect(loadAllDefs(h.cwd).get("reviewer")?.description).toBe("PROJECT reviewer");
+    expect(loadAllDefs(h.cwd, true).get("reviewer")?.description).toBe("PROJECT reviewer");
   });
 
   it("skips a malformed rosterDir() file as a diagnostic; load still succeeds", () => {
-    const h = createHarness();
+    createHarness();
     seedRoster();
     writeFileSync(join(rosterDir(), "x.md"), "---\nname: [unterminated\n---\nprompt");
-    const { defs, diagnostics } = loadAgentDefsFromDirs([rosterDir(), projectAgentsDir(h.cwd)]);
+    const { defs, diagnostics } = loadAgentDefsFromDirs([rosterDir()]);
     expect(diagnostics).toHaveLength(1);
     expect(diagnostics[0]?.file).toContain("x.md");
     expect(defs.get("reviewer")).toBeDefined();
@@ -1856,6 +1884,34 @@ describe("subagents malformed defs", () => {
     const note = h.notifications.at(-1);
     expect(note?.message).toContain("broken.md");
     expect(note?.level).toBe("warning");
+  });
+
+  it("runs deferred startup only for the latest live session and cancels it on shutdown", async () => {
+    const h = createHarness();
+    const diagnosed: string[] = [];
+    const wiring: SubagentWiring = {
+      ...testWiring(),
+      diagnostics: (cwd) => {
+        diagnosed.push(cwd);
+        return [];
+      },
+    };
+    registerSubagents(h.pi, wiring);
+    const firstCwd = h.cwd;
+    await h.emit("session_start", { type: "session_start", reason: "startup" });
+    const reloadedCwd = join(firstCwd, "reload");
+    h.cwd = reloadedCwd;
+    await h.emit("session_start", { type: "session_start", reason: "reload" });
+    await flushDeferred();
+    expect(diagnosed).toEqual([reloadedCwd]);
+    expect(diagnosed).not.toContain(firstCwd);
+
+    const shutdownCwd = join(firstCwd, "shutdown");
+    h.cwd = shutdownCwd;
+    await h.emit("session_start", { type: "session_start", reason: "reload" });
+    await h.emit("session_shutdown", { type: "session_shutdown", reason: "quit" });
+    await flushDeferred();
+    expect(diagnosed).toEqual([reloadedCwd]);
   });
 });
 
@@ -3477,10 +3533,13 @@ describe("subagents /agents picker", () => {
     const h = createHarness();
     expect(agentSource(h.cwd, "reviewer")).toBe("built-in"); // a roster role id
     expect(agentSource(h.cwd, "my-custom")).toBe("user"); // not a role id, no project file
-    const dir = projectAgentsDir(h.cwd);
+    mkdirSync(join(h.cwd, ".sypi"), { recursive: true });
+    const dir = projectAgentsDir(h.cwd, true);
+    if (dir === undefined) throw new Error("expected project override directory");
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, "reviewer.md"), "---\nname: reviewer\ndescription: d\n---\np");
-    expect(agentSource(h.cwd, "reviewer")).toBe("project"); // project override wins
+    expect(agentSource(h.cwd, "reviewer")).toBe("built-in");
+    expect(agentSource(h.cwd, "reviewer", true)).toBe("project"); // project override wins
   });
 
   it("use: writes the active-agent entry and applies the persona (become)", async () => {

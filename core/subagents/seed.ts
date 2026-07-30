@@ -31,9 +31,11 @@ export const SEED_EDITED = "edited";
  * (`rosterDir()`) then project overrides — later scopes win on name
  * collision. Malformed override files are dropped; the diagnostic surfaces them.
  */
-export function loadAllDefs(cwd: string): Map<string, AgentDef> {
+export function loadAllDefs(cwd: string, projectTrusted = false): Map<string, AgentDef> {
   const merged = rosterAgentDefs(cwd);
-  const { defs } = loadAgentDefsFromDirs([rosterDir(), projectAgentsDir(cwd)]);
+  const projectDir = projectAgentsDir(cwd, projectTrusted);
+  const dirs = projectDir === undefined ? [rosterDir()] : [rosterDir(), projectDir];
+  const { defs } = loadAgentDefsFromDirs(dirs);
   for (const [name, def] of defs) {
     // A stale override predating `delegate` inherits the base's delegate:true
     // rather than silently losing the spawn gate; an explicit `false` still

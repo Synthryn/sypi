@@ -25,8 +25,9 @@ export type AgentSource = "built-in" | "user" | "project";
  * built-in roster role id → "built-in"; anything else → "user". Mirrors the
  * layered load's precedence.
  */
-export function agentSource(cwd: string, name: string): AgentSource {
-  if (existsSync(join(projectAgentsDir(cwd), `${name}.md`))) return "project";
+export function agentSource(cwd: string, name: string, projectTrusted = false): AgentSource {
+  const projectDir = projectAgentsDir(cwd, projectTrusted);
+  if (projectDir !== undefined && existsSync(join(projectDir, `${name}.md`))) return "project";
   return isRoleId(name) ? "built-in" : "user";
 }
 
