@@ -41,6 +41,7 @@
     "commands": "tsx tooling/commands/scan.ts",
     "naming": "tsx tooling/naming/gen-dependencies.ts --check && tsx tooling/naming/scan.ts",
     "naming:deps": "tsx tooling/naming/gen-dependencies.ts",
+    "task-ids": "tsx tooling/task-ids/cli.ts",
     "spec:check": "tsx scripts/check-spec.ts",
     "spec:relock": "tsx scripts/spec-relock.ts",
     "model-data": "node scripts/model-data.ts",
