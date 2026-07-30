@@ -250,7 +250,7 @@ describe("AgentSession model and extension characterization", () => {
 		harnesses.push(harness);
 		harness.setResponses([
 			fauxAssistantMessage([fauxToolCall("echo", { text: "hello" })], { stopReason: "toolUse" }),
-			"done",
+			fauxAssistantMessage("done"),
 		]);
 
 		await harness.session.prompt("hi");

@@ -111,7 +111,8 @@ describe("AgentSession project-write authority", () => {
 		const result = await tool.execute("patch-1", { patch: PATCH }, undefined, undefined, undefined as never);
 
 		expect(result).toMatchObject({ isError: true });
-		expect(result.content[0]?.text).toBe("project write denied");
+		const text = result.content.find((part): part is { type: "text"; text: string } => part.type === "text");
+		expect(text?.text).toBe("project write denied");
 		expect(await readFile(target, "utf8")).toBe("before\n");
 		expect(authorize).toHaveBeenCalledOnce();
 		expect(requests[0]).toMatchObject({

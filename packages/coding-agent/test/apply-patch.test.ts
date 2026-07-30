@@ -62,7 +62,7 @@ describe("core apply_patch", () => {
 			context("openai", "gpt-5-codex"),
 		);
 
-		expect(result.isError).not.toBe(true);
+		expect(result).not.toMatchObject({ isError: true });
 		expect(result.details).toEqual({
 			changes: [
 				{ op: "add", path: "added.txt" },
@@ -102,7 +102,8 @@ describe("core apply_patch", () => {
 		);
 
 		expect(result).toMatchObject({ isError: true });
-		expect(result.content[0]?.text).toBe("write denied");
+		const text = result.content.find((part): part is { type: "text"; text: string } => part.type === "text");
+		expect(text?.text).toBe("write denied");
 		expect(await readFile(join(cwd, "existing.txt"), "utf8")).toBe("before\n");
 	});
 
