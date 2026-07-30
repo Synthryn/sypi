@@ -9,13 +9,14 @@ packages/coding-agent/vendor/lib/
 .pi-test-home/
 site/site/
 
-# AI tool cruft — NEVER commit (see AGENTS.md §1). Backstop only; do not create these.
+# Local tool files. Backstop only; do not create these in repository work.
 tasks/
 .ordna/
 .agent/
 .agents/
 .claude/
 .claude.json
+skills-lock.json
 CLAUDE.local.md
 .cursor/
 .cursorrules
@@ -35,8 +36,13 @@ __pycache__/
 # reference material and docs about it are never committed
 docs/reference-material.md
 
-# private laws - local only, never committed (see AGENTS.md L3)
-CLAUDE.md
+AGENTS.md
+
+# Local-only identity-review material. It must never name competitors in the
+# repository itself.
+tooling/naming/
+test/naming.test.ts
+docs/naming-carveouts.md
 
 # Benchmarks and performance measurement are internal-only: they name competing
 # harnesses in order to run them, and their results are not a shipped artifact.
