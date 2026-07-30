@@ -26,6 +26,7 @@ import { SelectList } from "@synthryn/sypi-tui";
 import type { Fg } from "../../core/card.ts";
 import type { MouseAwareComponent } from "../../core/tui/board.ts";
 import type { Profile, ProfileField, ToggleGate } from "../../core/profile.ts";
+import { isStaleContextError } from "../../core/stale.ts";
 import {
   activeProfile,
   blockDescription,
@@ -1621,18 +1622,26 @@ export default function (pi: ExtensionAPI): void {
     // Defer seeding a tick past first paint; it is not needed for the first
     // turn, and the tick preserves the original ordering.
     setTimeout(() => {
-      seedProfiles();
-      if (!warnedUnreadableState && stateUnreadable()) {
-        warnedUnreadableState = true;
-        ctx.ui.notify(
-          "profile: state.json unreadable — keeping last active profile, not resetting to default",
-          "warning",
-        );
-      }
-      // After seeding, so a genuine first run has a profile to diagnose.
-      if (!reportedDiagnostics) {
-        reportedDiagnostics = true;
-        reportProfileDiagnostics((message, level) => ctx.ui.notify(message, level), ctx.cwd);
+      // Seeding can end in a reload, which invalidates this captured ctx before
+      // the tick runs - and every read of it throws, taking the process with it.
+      // The replacement session fires its own session_start, so bailing here
+      // loses nothing; the flags stay unset so it reports there instead.
+      try {
+        seedProfiles();
+        if (!warnedUnreadableState && stateUnreadable()) {
+          ctx.ui.notify(
+            "profile: state.json unreadable — keeping last active profile, not resetting to default",
+            "warning",
+          );
+          warnedUnreadableState = true;
+        }
+        // After seeding, so a genuine first run has a profile to diagnose.
+        if (!reportedDiagnostics) {
+          reportProfileDiagnostics((message, level) => ctx.ui.notify(message, level), ctx.cwd);
+          reportedDiagnostics = true;
+        }
+      } catch (error) {
+        if (!isStaleContextError(error)) throw error;
       }
     }, 0);
   });
