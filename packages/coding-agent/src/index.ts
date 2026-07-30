@@ -106,6 +106,36 @@ export {
 } from "./core/compaction/index.ts";
 export { createEventBus, type EventBus, type EventBusController } from "./core/event-bus.ts";
 export { sanitizeToolPairs } from "./core/tool-pairs.ts";
+export {
+	activityMessage,
+	type ActivityDeclaration,
+	type ActivityListener,
+	type ActivityPhrase,
+	ActivityService,
+	activitySubject,
+	ACTIVITY_SUBJECT_MAX_COLUMNS,
+	backgroundSpan,
+	bindTheme,
+	type BoundTheme,
+	card,
+	type CardOptions,
+	clampLines,
+	DEFAULT_ACTIVITY,
+	type Foreground,
+	type LineBuilder,
+	type LiveActivity,
+	type ManagedComponent,
+	renderStyledText,
+	span,
+	type StyledSpan,
+	type StyledText,
+	styledWidth,
+	toolActivity,
+	truncateToWidth,
+	tuiComponent,
+	type TuiComponentOptions,
+	visibleWidth,
+} from "./core/tui/index.ts";
 // Extension system
 export type {
 	AgentEndEvent,
