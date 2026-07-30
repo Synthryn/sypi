@@ -107,7 +107,6 @@
       "extensions/sypi-goal/index.ts",
       "extensions/sypi-google-oauth/index.ts",
       "extensions/sypi-hashline/index.ts",
-      "extensions/sypi-inclean/index.ts",
       "extensions/sypi-kimi-oauth/index.ts",
       "extensions/sypi-loopguard/index.ts",
       "extensions/sypi-minimax-oauth/index.ts",

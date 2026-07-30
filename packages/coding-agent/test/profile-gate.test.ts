@@ -7,6 +7,7 @@ import {
 	extensionGateName,
 	readExtensionGate,
 	readBashTimeoutProfile,
+	readInputFillerEnabled,
 	readProfileBlock,
 	readProfileState,
 	resolveEffectiveProfile,
@@ -123,6 +124,18 @@ describe("bash timeout profile", () => {
 		writeFileSync(join(cwd, ".sypi", "profile.json"), JSON.stringify({ bashTimeout: { defaultMs: 2_000 } }));
 		expect(readBashTimeoutProfile(options())).toEqual({ defaultMs: 10_000, maxMs: 20_000 });
 		expect(readBashTimeoutProfile(options(true))).toEqual({ defaultMs: 2_000, maxMs: 20_000 });
+	});
+});
+
+describe("input cleaning profile", () => {
+	it("defaults filler compression on and respects trusted profile overrides", () => {
+		expect(readInputFillerEnabled(options())).toBe(true);
+		writeProfile("personal", { inclean: { filler: false } });
+		expect(readInputFillerEnabled(options())).toBe(false);
+		mkdirSync(join(cwd, ".sypi"), { recursive: true });
+		writeFileSync(join(cwd, ".sypi", "profile.json"), JSON.stringify({ inclean: { filler: true } }));
+		expect(readInputFillerEnabled(options())).toBe(false);
+		expect(readInputFillerEnabled(options(true))).toBe(true);
 	});
 });
 

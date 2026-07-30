@@ -51,7 +51,8 @@ import { stripFrontmatter } from "../utils/frontmatter.ts";
 import { resolvePath } from "../utils/paths.ts";
 import { sleep } from "../utils/sleep.ts";
 import { formatNoApiKeyFoundMessage, formatNoModelSelectedMessage } from "./auth-guidance.ts";
-import { readBashTimeoutProfile } from "./profile.ts";
+import { readBashTimeoutProfile, readInputFillerEnabled } from "./profile.ts";
+import { cleanInteractiveInput } from "./input-clean.ts";
 import { type BashResult, executeBashWithOperations } from "./bash-executor.ts";
 import {
 	type CompactionResult,
@@ -1297,13 +1298,24 @@ export class AgentSession {
 			}
 
 			// Emit input event for extension interception (before skill/template expansion)
-			let currentText = text;
+			const inputSource = options?.source ?? "interactive";
+			let currentText =
+				inputSource === "interactive"
+					? cleanInteractiveInput(
+							text,
+							readInputFillerEnabled({
+								cwd: this._cwd,
+								agentDir: this._agentDir,
+								projectTrusted: this.settingsManager.isProjectTrusted(),
+							}),
+						)
+					: text;
 			let currentImages = options?.images;
 			if (this._extensionRunner.hasHandlers("input")) {
 				const inputResult = await this._extensionRunner.emitInput(
 					currentText,
 					currentImages,
-					options?.source ?? "interactive",
+					inputSource,
 					this.isStreaming ? options?.streamingBehavior : undefined,
 				);
 				if (inputResult.action === "handled") {

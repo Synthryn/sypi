@@ -351,6 +351,26 @@ describe("AgentSession model and extension characterization", () => {
 		expect(extensionApi).toBeDefined();
 	});
 
+	it("cleans interactive input before extension input handlers", async () => {
+		let seen = "";
+		const harness = await createHarness({
+			extensionFactories: [
+				(pi) => {
+					pi.on("input", (event) => {
+						seen = event.text;
+						return { action: "continue" };
+					});
+				},
+			],
+		});
+		harnesses.push(harness);
+		const escape = String.fromCharCode(0x1b);
+
+		await harness.session.prompt(`${escape}[31mjust${escape}[0m fix it`);
+
+		expect(seen).toBe("fix it");
+	});
+
 	it("allows extension commands to inspect live system prompt options", async () => {
 		const seenOptions: BuildSystemPromptOptions[] = [];
 		const harness = await createHarness({

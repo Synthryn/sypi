@@ -122,6 +122,11 @@ export function readBashTimeoutProfile(options: EffectiveProfileOptions): BashTi
 	};
 }
 
+/** Read input filler-compression preference. ANSI stripping remains enabled. */
+export function readInputFillerEnabled(options: EffectiveProfileOptions): boolean {
+	return readProfileBlock(options, "inclean")?.["filler"] !== false;
+}
+
 interface ToggleGate {
 	readonly enabled?: readonly string[];
 	readonly disabled?: readonly string[];
