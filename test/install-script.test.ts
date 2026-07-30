@@ -2,13 +2,21 @@
  * CLI smoke test for install.sh, served by a local release server.
  *
  * The installer is the one artifact whose bugs land on a user's machine rather
- * than in the gate, so its two failure modes are exercised for real: a good
- * release installs a running binary, and a tampered one installs nothing.
+ * than in the gate, so releases are served and installed for real here.
  */
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createServer, type Server } from "node:http";
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -18,8 +26,10 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 const INSTALLER = join(dirname(fileURLToPath(import.meta.url)), "..", "install.sh");
 const VERSION = "v9.9.9";
 
-/** A stand-in release binary: the installer only requires that it runs. */
+/** A stand-in release binary with the expected version contract. */
 const FAKE_BINARY = "#!/bin/sh\necho 9.9.9\n";
+const STAGE_AWARE_BINARY =
+  '#!/bin/sh\ncase "$0" in\n"$SYPI_INSTALL_DIR"/.sypi.*) echo 9.9.9 ;;\n*) echo 0.0.0 ;;\nesac\n';
 
 const target = `${process.platform}-${process.arch}`;
 
@@ -29,13 +39,14 @@ interface Release {
 }
 
 /** Serve one release, optionally with a checksum that does not match. */
-function startRelease(options: { corrupt?: boolean } = {}): Promise<Release> {
-  const digest = createHash("sha256").update(FAKE_BINARY).digest("hex");
+function startRelease(options: { binary?: string; corrupt?: boolean } = {}): Promise<Release> {
+  const binary = options.binary ?? FAKE_BINARY;
+  const digest = createHash("sha256").update(binary).digest("hex");
   const recorded = options.corrupt === true ? "0".repeat(64) : digest;
   const server: Server = createServer((req, res) => {
     if (req.url === `/${VERSION}/sypi-${target}`) {
       res.writeHead(200, { "content-type": "application/octet-stream" });
-      res.end(FAKE_BINARY);
+      res.end(binary);
       return;
     }
     if (req.url === `/${VERSION}/checksums.txt`) {
@@ -88,6 +99,27 @@ function install(base: string, installDir: string): Promise<Run> {
   });
 }
 
+function installWithoutVersion(base: string, installDir: string): Promise<Run> {
+  const child = spawn("sh", [INSTALLER], {
+    env: {
+      ...process.env,
+      SYPI_VERSION: "",
+      SYPI_INSTALL_DIR: installDir,
+      SYPI_RELEASE_BASE: base,
+    },
+  });
+  let stdout = "";
+  let stderr = "";
+  child.stdout.setEncoding("utf8");
+  child.stderr.setEncoding("utf8");
+  child.stdout.on("data", (chunk: string) => (stdout += chunk));
+  child.stderr.on("data", (chunk: string) => (stderr += chunk));
+  return new Promise((resolve, reject) => {
+    child.on("error", reject);
+    child.on("close", (status) => resolve({ status, stdout, stderr }));
+  });
+}
+
 let installDir: string;
 
 beforeAll(() => {
@@ -100,6 +132,13 @@ afterAll(() => {
 
 // Sh, curl and a POSIX shell: the installer's own preconditions.
 describe.skipIf(process.platform === "win32")("install.sh", () => {
+  it("requires an explicit version for a custom release base", async () => {
+    const run = await installWithoutVersion("http://127.0.0.1:1", installDir);
+
+    expect(run.status).toBe(1);
+    expect(run.stderr).toContain("SYPI_VERSION is required when SYPI_RELEASE_BASE is set");
+  });
+
   it("installs a runnable binary under the product's name", async () => {
     const release = await startRelease();
     try {
@@ -113,6 +152,41 @@ describe.skipIf(process.platform === "win32")("install.sh", () => {
       expect(run.stdout).toContain("installed sypi 9.9.9");
     } finally {
       await release.close();
+    }
+  });
+
+  it("probes the candidate on the destination filesystem before the final rename", async () => {
+    const clean = mkdtempSync(join(tmpdir(), "sypi-install-atomic-"));
+    const release = await startRelease({ binary: STAGE_AWARE_BINARY });
+    try {
+      const run = await install(release.url, clean);
+      expect(run.status).toBe(0);
+      const installed = join(clean, "sypi");
+      expect(readFileSync(installed, "utf8")).toBe(STAGE_AWARE_BINARY);
+      expect(spawnSync(installed, [], { encoding: "utf8" }).stdout.trim()).toBe("0.0.0");
+      expect(readdirSync(clean)).toEqual(["sypi"]);
+    } finally {
+      await release.close();
+      rmSync(clean, { recursive: true, force: true });
+    }
+  });
+
+  it("refuses a directory at the binary destination without staging a binary", async () => {
+    const clean = mkdtempSync(join(tmpdir(), "sypi-install-directory-"));
+    const destination = join(clean, "sypi");
+    const marker = join(destination, "keep");
+    mkdirSync(destination);
+    writeFileSync(marker, "unchanged");
+    const release = await startRelease();
+    try {
+      const run = await install(release.url, clean);
+      expect(run.status).not.toBe(0);
+      expect(run.stderr).toContain("is a directory");
+      expect(readFileSync(marker, "utf8")).toBe("unchanged");
+      expect(readdirSync(clean)).toEqual(["sypi"]);
+    } finally {
+      await release.close();
+      rmSync(clean, { recursive: true, force: true });
     }
   });
 
@@ -161,5 +235,42 @@ describe.skipIf(process.platform === "win32")("install.sh", () => {
       await bad.close();
     }
     expect(spawnSync(stale, [], { encoding: "utf8" }).stdout.trim()).toBe("1.0.0");
+  });
+
+  it("checks the staged binary before replacing the previous install", async () => {
+    const clean = mkdtempSync(join(tmpdir(), "sypi-install-stage-"));
+    const installed = join(clean, "sypi");
+    writeFileSync(installed, "#!/bin/sh\necho 1.0.0\n");
+    chmodSync(installed, 0o755);
+    const release = await startRelease({ binary: "#!/bin/sh\nexit 1\n" });
+    try {
+      const run = await install(release.url, clean);
+      expect(run.status).not.toBe(0);
+      expect(run.stderr).toContain("downloaded binary did not run");
+      expect(readFileSync(installed, "utf8")).toBe("#!/bin/sh\necho 1.0.0\n");
+      expect(spawnSync(installed, [], { encoding: "utf8" }).stdout.trim()).toBe("1.0.0");
+      expect(readdirSync(clean)).toEqual(["sypi"]);
+    } finally {
+      await release.close();
+      rmSync(clean, { recursive: true, force: true });
+    }
+  });
+
+  it("rejects a candidate that reports the wrong version", async () => {
+    const clean = mkdtempSync(join(tmpdir(), "sypi-install-version-"));
+    const installed = join(clean, "sypi");
+    writeFileSync(installed, "#!/bin/sh\necho 1.0.0\n");
+    chmodSync(installed, 0o755);
+    const release = await startRelease({ binary: "#!/bin/sh\necho 9.9.8\n" });
+    try {
+      const run = await install(release.url, clean);
+      expect(run.status).not.toBe(0);
+      expect(run.stderr).toContain("release is v9.9.9 but the binary reports 9.9.8");
+      expect(readFileSync(installed, "utf8")).toBe("#!/bin/sh\necho 1.0.0\n");
+      expect(readdirSync(clean)).toEqual(["sypi"]);
+    } finally {
+      await release.close();
+      rmSync(clean, { recursive: true, force: true });
+    }
   });
 });

@@ -9,7 +9,7 @@
 #
 # SYPI_VERSION       release tag to install (default: the latest release)
 # SYPI_INSTALL_DIR   where the binary lands (default: $HOME/.local/bin)
-# SYPI_RELEASE_BASE  where releases are served from, for a mirror or a test
+# SYPI_RELEASE_BASE  where releases are served from, for a mirror or a test (requires SYPI_VERSION)
 set -eu
 
 REPO="jardo5/sypi"
@@ -79,17 +79,25 @@ verify_checksum() {
 
 main() {
 	need uname
+	need cp
 	need mkdir
 	need mv
 
 	asset="sypi-$(target)"
+	if [ -n "${SYPI_RELEASE_BASE:-}" ] && [ -z "${SYPI_VERSION:-}" ]; then
+		die "SYPI_VERSION is required when SYPI_RELEASE_BASE is set"
+	fi
 	version="${SYPI_VERSION:-$(latest_version)}"
 	[ -n "$version" ] || die "no published release was found - set SYPI_VERSION to install a specific tag"
 
 	base="${RELEASE_BASE}/${version}"
 	work=$(mktemp -d)
-	# Runs on every exit path, including a failed download.
-	trap 'rm -rf "$work"' EXIT INT TERM
+	stage=""
+	cleanup() {
+		rm -rf "$work"
+		[ -z "$stage" ] || rm -f "$stage"
+	}
+	trap cleanup EXIT INT TERM
 
 	echo "install: fetching sypi $version for $(target)"
 	fetch "${base}/${asset}" "${work}/${asset}" || die "could not download ${base}/${asset} - check the release and the tag"
@@ -97,17 +105,18 @@ main() {
 	verify_checksum "${work}/${asset}" "${work}/checksums.txt" "$asset"
 
 	mkdir -p "$INSTALL_DIR"
-	chmod 755 "${work}/${asset}"
-	# Rename last, so an interrupted install never leaves a partial binary in
-	# place of a working one.
-	mv -f "${work}/${asset}" "${INSTALL_DIR}/sypi"
+	[ ! -d "${INSTALL_DIR}/sypi" ] || die "${INSTALL_DIR}/sypi is a directory - move it before installing"
+	stage=$(mktemp "${INSTALL_DIR}/.sypi.XXXXXX")
+	cp "${work}/${asset}" "$stage"
+	chmod 755 "$stage"
+	candidate_output=$("$stage" --version 2>/dev/null) || die "the downloaded binary did not run - the previous install was left unchanged"
+	reported=$(printf '%s\n' "$candidate_output" | sed -n '1p')
+	[ -n "$reported" ] || die "the downloaded binary did not report a version - the previous install was left unchanged"
+	expected=${version#v}
+	[ "$reported" = "$expected" ] || die "the release is $version but the binary reports $reported - the previous install was left unchanged"
 
-	reported=$("${INSTALL_DIR}/sypi" --version 2>/dev/null | head -n 1 || true)
-	[ -n "$reported" ] || die "the installed binary did not report a version - it may not run on this machine"
-	case "$version" in
-	*"$reported"*) ;;
-	*) echo "install: warning - the release is $version but the binary reports $reported" >&2 ;;
-	esac
+	# Both paths share a directory, so this replacement is atomic.
+	mv -f "$stage" "${INSTALL_DIR}/sypi"
 
 	echo "install: installed sypi $reported to ${INSTALL_DIR}/sypi"
 	case ":${PATH}:" in

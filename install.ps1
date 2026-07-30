@@ -16,7 +16,7 @@ Release tag to install. Defaults to the latest release.
 Where the binary lands. Defaults to %LOCALAPPDATA%\Programs\sypi.
 
 .PARAMETER ReleaseBase
-Where releases are served from, for a mirror or a test.
+Where releases are served from, for a mirror or a test. Requires -Version.
 #>
 [CmdletBinding()]
 param(
@@ -49,11 +49,15 @@ function Get-LatestVersion {
 
 $target = Get-Target
 $asset = "sypi-$target.exe"
+if (($PSBoundParameters.ContainsKey('ReleaseBase') -or $env:SYPI_RELEASE_BASE) -and -not $Version) {
+    Stop-Install 'Version is required when ReleaseBase is set'
+}
 if (-not $Version) { $Version = Get-LatestVersion }
 if (-not $Version) { Stop-Install 'no published release was found - pass -Version to install a specific tag' }
 
 $base = "$ReleaseBase/$Version"
 $work = New-Item -ItemType Directory -Path (Join-Path ([System.IO.Path]::GetTempPath()) ([System.Guid]::NewGuid()))
+$stage = $null
 try {
     Write-Host "install: fetching sypi $Version for $target"
     $archive = Join-Path $work $asset
@@ -86,14 +90,31 @@ try {
 
     New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
     $destination = Join-Path $InstallDir 'sypi.exe'
-    # Move last, so an interrupted install never leaves a partial binary in
-    # place of a working one.
-    Move-Item -Force -Path $archive -Destination $destination
+    $stage = Join-Path $InstallDir ".sypi.$([System.Guid]::NewGuid().ToString('N')).exe"
+    Copy-Item -Path $archive -Destination $stage
 
-    $reported = (& $destination --version 2>$null | Select-Object -First 1)
-    if (-not $reported) { Stop-Install 'the installed binary did not report a version - it may not run on this machine' }
-    if ($Version -notlike "*$reported*") {
-        Write-Warning "install: the release is $Version but the binary reports $reported"
+    try {
+        $reported = (& $stage --version 2>$null | Select-Object -First 1)
+        if ($LASTEXITCODE -ne 0) {
+            Stop-Install 'the downloaded binary did not run - the previous install was left unchanged'
+        }
+    } catch {
+        Stop-Install 'the downloaded binary did not run - the previous install was left unchanged'
+    }
+    if (-not $reported) {
+        Stop-Install 'the downloaded binary did not report a version - the previous install was left unchanged'
+    }
+    $reported = ([string]$reported).Trim()
+    $expectedVersion = $Version -replace '^v', ''
+    if ($reported -cne $expectedVersion) {
+        Stop-Install "the release is $Version but the binary reports $reported - the previous install was left unchanged"
+    }
+
+    # Both paths share a directory, so the existing-file replacement is atomic.
+    if ([System.IO.File]::Exists($destination)) {
+        [System.IO.File]::Replace($stage, $destination, $null)
+    } else {
+        [System.IO.File]::Move($stage, $destination)
     }
 
     Write-Host "install: installed sypi $reported to $destination"
@@ -101,5 +122,8 @@ try {
         Write-Host "install: $InstallDir is not on PATH - add it to your user PATH to run sypi by name"
     }
 } finally {
+    if ($stage) {
+        Remove-Item -Force $stage -ErrorAction SilentlyContinue
+    }
     Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
 }
