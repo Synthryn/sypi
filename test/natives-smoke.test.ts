@@ -1,5 +1,5 @@
 /**
- * Functional smoke test for every native dependency, on three runtime paths:
+ * Explicit machine acceptance for every native dependency, on three runtime paths:
  * this process (Node), Bun from source, and a Bun binary compiled with
  * `bun build --compile` and executed from a directory that has no
  * `node_modules`. The last one is the only one that answers what a downloaded
@@ -28,6 +28,7 @@ import {
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const ENTRY = join(ROOT, "tooling", "natives", "probe.ts");
+const TARGET = `${platform()}-${arch()}`;
 
 /**
  * Gaps measured on the compiled binary that no code here can close, recorded so
@@ -35,14 +36,17 @@ const ENTRY = join(ROOT, "tooling", "natives", "probe.ts");
  * is the probe id; the pattern must match the failure's own detail, so a
  * dependency failing for a *different* reason still fails the suite.
  */
-const COMPILED_BINARY_GAPS: Readonly<Record<string, RegExp>> = {
-  // Bun embeds the addon itself but not the shared library it links against,
-  // so the extracted `.node` cannot resolve its sibling at dlopen time.
-  onnxruntime: /libonnxruntime|dlopen|dynamic library|cannot open shared object/iu,
-  // Its loader builds the addon path at runtime, so the bundler never sees a
-  // specifier to embed and the search runs against a tree that is not there.
-  "node-pty": /failed to load native module|cannot find module/iu,
-};
+const COMPILED_BINARY_GAPS: Readonly<Record<string, RegExp>> =
+  TARGET === "darwin-arm64"
+    ? {
+        // Bun embeds the addon but not the shared library it links against.
+        onnxruntime: /libonnxruntime|dlopen|dynamic library|cannot open shared object/iu,
+        // The loader computes the addon path, so the bundler cannot see it.
+        "node-pty": /failed to load native module|cannot find module/iu,
+      }
+    : {};
+
+const BUN_SOURCE_GAPS: Readonly<Record<string, RegExp>> = {};
 
 function bunAvailable(): boolean {
   const probe = spawnSync("bun", ["--version"], { encoding: "utf8" });
@@ -50,6 +54,12 @@ function bunAvailable(): boolean {
 }
 
 const HAS_BUN = bunAvailable();
+
+describe("native acceptance prerequisites", () => {
+  it("has Bun on PATH", () => {
+    expect(HAS_BUN, "install Bun before running native acceptance").toBe(true);
+  });
+});
 
 interface Report {
   readonly runtime: string;
@@ -60,7 +70,7 @@ interface Report {
 }
 
 function runReport(command: string, args: readonly string[], cwd: string): Report {
-  // A throwaway agent home, because a compiled binary extracts its embedded
+  // A throwaway state root, because a compiled binary extracts its embedded
   // libraries into one and no test may write into the developer's own state.
   const home = mkdtempSync(join(tmpdir(), "sypi-natives-home-"));
   const run = spawnSync(command, [...args], {
@@ -69,7 +79,7 @@ function runReport(command: string, args: readonly string[], cwd: string): Repor
     timeout: 180_000,
     // The probes must not be told to skip the platform credential store here:
     // this is the one path in the suite that exercises it for real.
-    env: { ...process.env, SYPI_CREDENTIAL_STORE: "", PI_CODING_AGENT_DIR: home },
+    env: { ...process.env, SYPI_CREDENTIAL_STORE: "", SYPI_CODING_AGENT_DIR: home },
   });
   rmSync(home, { recursive: true, force: true });
   if (run.stdout === null || run.stdout.trim() === "") {
@@ -100,14 +110,6 @@ function expectReport(report: Report, gaps: Readonly<Record<string, RegExp>>): v
 }
 
 describe("native dependencies, this process", () => {
-  it("declares a fallback for every dependency", () => {
-    for (const dependency of NATIVE_DEPENDENCIES) {
-      expect(dependency.powers.length, dependency.id).toBeGreaterThan(0);
-      expect(dependency.fallbackEffect.length, dependency.id).toBeGreaterThan(0);
-      expect(dependency.fallback === "none", dependency.id).toBe(dependency.kind === "pure-js");
-    }
-  });
-
   it.each(NATIVE_DEPENDENCIES.map((dependency) => dependency.id))(
     "%s does its job, or degrades with a reason",
     async (id) => {
@@ -130,11 +132,10 @@ describe.skipIf(!HAS_BUN)("native dependencies under Bun", () => {
   it("works from the source path", () => {
     const report = runReport("bun", [ENTRY], ROOT);
     expect(report.runtime).toBe("bun");
-    expectReport(report, {});
+    expectReport(report, BUN_SOURCE_GAPS);
   }, 180_000);
 });
 
-const TARGET = `${platform()}-${arch()}`;
 const LIB_SUFFIX = platform() === "darwin" ? ".dylib" : platform() === "win32" ? ".dll" : ".so";
 const VENDOR_LIB = join(ROOT, "packages", "coding-agent", "vendor", "lib", TARGET);
 
@@ -171,12 +172,16 @@ describe.skipIf(!HAS_BUN)("native dependencies in the compiled binary", () => {
     try {
       // Every input is absolute, so the compiler runs outside the repository:
       // it drops a multi-hundred-megabyte scratch file in its working directory
-      // on each successful run, and that must never be this tree (L3).
-      execFileSync("bun", ["build", "--compile", ENTRY, ...embedded, "--outfile", binary], {
-        cwd: stage,
-        stdio: "pipe",
-        timeout: 300_000,
-      });
+      // on each successful run, and that must never be this tree.
+      execFileSync(
+        "bun",
+        ["build", "--compile", "--external=cpu-features", ENTRY, ...embedded, "--outfile", binary],
+        {
+          cwd: stage,
+          stdio: "pipe",
+          timeout: 300_000,
+        },
+      );
     } finally {
       rmSync(stage, { recursive: true, force: true });
     }

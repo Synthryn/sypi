@@ -20,6 +20,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { requireSypiProductPackageMetadata } from "../packages/coding-agent/src/core/package-manifest.ts";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const PACKAGE = join(ROOT, "packages", "coding-agent");
@@ -86,15 +87,6 @@ interface Target {
   readonly extension?: string;
 }
 
-interface PackageMetadata {
-  readonly name: string;
-  readonly version: string;
-  readonly piConfig?: {
-    readonly name?: string;
-    readonly configDir?: string;
-  };
-}
-
 const TARGETS: readonly Target[] = [
   { name: "darwin-arm64", triple: "bun-darwin-arm64" },
   { name: "darwin-x64", triple: "bun-darwin-x64" },
@@ -158,7 +150,7 @@ function interactiveImageInputs(): string[] {
   return inputs;
 }
 
-/** Stage the canonical repository notice so copied binaries retain L1 attribution. */
+/** Stage the canonical repository notice so copied binaries retain attribution. */
 function thirdPartyNoticesInput(): string {
   copyFileSync(join(ROOT, "THIRD-PARTY-NOTICES"), join(EMBED_DIR, THIRD_PARTY_NOTICES_ASSET));
   return `./${join("dist", "embedded", THIRD_PARTY_NOTICES_ASSET)}`;
@@ -221,14 +213,9 @@ function main(): void {
   run("npm", ["--prefix", join(ROOT, "packages", "agent"), "run", "build"], ROOT);
   run("npm", ["--prefix", PACKAGE, "run", "build"], ROOT);
 
-  const manifest = JSON.parse(
+  const packageMetadata = requireSypiProductPackageMetadata(
     readFileSync(join(PACKAGE, "package.json"), "utf8"),
-  ) as PackageMetadata;
-  const packageMetadata: PackageMetadata = {
-    name: manifest.name,
-    version: manifest.version,
-    ...(manifest.piConfig === undefined ? {} : { piConfig: manifest.piConfig }),
-  };
+  );
   const buildEnv: NodeJS.ProcessEnv = {
     ...process.env,
     SYPI_BUILD_PACKAGE_METADATA: JSON.stringify(packageMetadata),
