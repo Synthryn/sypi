@@ -18,7 +18,7 @@
  * Secret files are not rejected here — sypi-redact masks them.
  *
  * A `/permissions` command views and edits the active ruleset interactively;
- * `/fuckit on|off` stands the deciders down for the session through the
+ * `/permissions off|on` stands the deciders down for the session through the
  * authority, which refuses it in a subagent and records the change either way.
  * A `project_trust` handler auto-trusts projects ONLY under the profile's
  * `approval.autoTrustProjects` opt-in; otherwise it defers to the host prompt.
@@ -609,7 +609,7 @@ interface ToolResultEvent {
 }
 
 /** Session-entry channel other extensions (e.g. the statusline) read to
- * learn the /fuckit bypass state. */
+ * learn the `/permissions off|on` bypass state. */
 const FUCKIT_ENTRY = "sypi.fuckit";
 
 interface FuckitEntry {
@@ -894,9 +894,9 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
   // child that can escalate an ask to its owner instead of self-deciding headless.
   const channel = options?.channel ?? autoChannel();
 
-  // /fuckit state belongs to the authority, which starts every session with it
-  // off and refuses it outright where the ceiling withholds it. This entry only
-  // mirrors that state out for observers (the statusline reads it).
+  // The session-wide bypass belongs to the authority, which starts every session
+  // with it off and refuses it outright where the ceiling withholds it. This
+  // entry only mirrors that state out for observers (the statusline reads it).
   const persistBypass = (): void => {
     pi.appendEntry(FUCKIT_ENTRY, { bypass: authorityBypassed() } satisfies FuckitEntry);
   };
@@ -1133,8 +1133,8 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
   });
 
   /**
-   * The session-wide bypass, reached as `/permissions off|on` and by the
-   * `/fuckit` alias. `arg` is "" for a state readout.
+   * The session-wide bypass, reached as `/permissions off|on`. `arg` is ""
+   * for a state readout.
    */
   const bypassCommand = (arg: string, c: CommandCtx): void => {
     if (arg === "on" || arg === "off") {
@@ -1164,21 +1164,6 @@ export function registerPermissions(pi: ExtensionAPI, options?: PermissionsOptio
       authorityBypassed() ? "warning" : "info",
     );
   };
-
-  pi.registerCommand("fuckit", {
-    description: "Alias of /permissions on|off — the session-wide approval bypass",
-    handler: async (args, ctx): Promise<void> => {
-      const arg = args.trim().toLowerCase();
-      // The alias inverts: `/fuckit on` means "checks off", which is what the
-      // word means to anyone who types it.
-      const mapped = arg === "on" ? "off" : arg === "off" ? "on" : arg;
-      if (mapped !== "" && mapped !== "on" && mapped !== "off") {
-        (ctx as unknown as CommandCtx).ui.notify("usage: /fuckit [on|off]", "error");
-        return;
-      }
-      bypassCommand(mapped, ctx as unknown as CommandCtx);
-    },
-  });
 
   // The authority clears its own session state before this fires, so the entry
   // written here reflects a clean session on the first frame. Seed the roster

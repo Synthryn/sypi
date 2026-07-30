@@ -892,6 +892,10 @@ describe("sypi-permissions", () => {
   });
 
   describe("/permissions off|on", () => {
+    afterEach(() => {
+      delete process.env["SYPI_AUTHORITY_CEILING"];
+    });
+
     it("stands the checks down and restores them", async () => {
       writeRules([{ action: "deny", tool: "bash", command: "*" }]);
       await h.runCommand("permissions", "off");
@@ -907,29 +911,9 @@ describe("sypi-permissions", () => {
       ).toBe(true);
     });
 
-    it("the /fuckit alias means the same thing with the words the other way up", async () => {
-      await h.runCommand("fuckit", "on");
-      expect(fuckitEntries(h).at(-1)).toEqual({ bypass: true });
-      await h.runCommand("permissions", "on");
-      expect(fuckitEntries(h).at(-1)).toEqual({ bypass: false });
-    });
-
-    it("rejects an unknown alias argument without touching the bypass", async () => {
-      await h.runCommand("fuckit", "maybe");
-      expect(h.notifications.at(-1)?.level).toBe("error");
-      expect(fuckitEntries(h)).toEqual([]);
-    });
-  });
-
-  describe("/fuckit", () => {
-    it("defaults off; bare /fuckit shows the current state", async () => {
-      await h.runCommand("fuckit");
-      expect(h.notifications.at(-1)?.message).toContain("approval checks are on");
-    });
-
-    it("bypasses rulesets AND the semantic guard while on", async () => {
+    it("bypasses rulesets AND the semantic guard while off", async () => {
       writeRules([{ action: "deny", tool: "bash", command: "*" }]);
-      await h.runCommand("fuckit", "on");
+      await h.runCommand("permissions", "off");
       const denied = await h.runToolCall({
         toolName: "bash",
         toolCallId: "t1",
@@ -945,33 +929,18 @@ describe("sypi-permissions", () => {
     });
 
     it("mirrors bypass state to a session entry and warns (no widget)", async () => {
-      await h.runCommand("fuckit", "on");
+      await h.runCommand("permissions", "off");
       expect(fuckitEntries(h).at(-1)).toEqual({ bypass: true });
       expect(h.notifications.at(-1)?.level).toBe("warning");
       // The widget is retired — the statusline reads the entry instead.
       expect(h.widgets.has("sypi-fuckit")).toBe(false);
-      await h.runCommand("fuckit", "off");
+      await h.runCommand("permissions", "on");
       expect(fuckitEntries(h).at(-1)).toEqual({ bypass: false });
-    });
-
-    it("turning off restores gating instantly", async () => {
-      writeRules([{ action: "deny", tool: "bash", command: "*" }]);
-      await h.runCommand("fuckit", "on");
-      expect(
-        await h.runToolCall({ toolName: "bash", toolCallId: "t1", input: { command: "echo hi" } }),
-      ).toBeUndefined();
-      await h.runCommand("fuckit", "off");
-      const result = await h.runToolCall({
-        toolName: "bash",
-        toolCallId: "t2",
-        input: { command: "echo hi" },
-      });
-      expect(result?.block).toBe(true);
     });
 
     it("resets on a new session, writing a {bypass:false} entry", async () => {
       writeRules([{ action: "deny", tool: "bash", command: "*" }]);
-      await h.runCommand("fuckit", "on");
+      await h.runCommand("permissions", "off");
       expect(fuckitEntries(h).at(-1)).toEqual({ bypass: true });
       await h.emit("session_start", { type: "session_start" });
       // The bypass never persists across sessions: session_start always resets it
@@ -983,6 +952,32 @@ describe("sypi-permissions", () => {
         input: { command: "echo hi" },
       });
       expect(result?.block).toBe(true);
+    });
+
+    it("refuses to stand the checks down for a subagent, and records nothing", async () => {
+      process.env["SYPI_AUTHORITY_CEILING"] = JSON.stringify({
+        bypassAllowed: false,
+        posture: "suggest",
+      });
+      writeRules([{ action: "deny", tool: "bash", command: "*" }]);
+      await h.runCommand("permissions", "off");
+      expect(h.notifications.at(-1)).toEqual({
+        message:
+          "permissions: standing the checks down is not available to a subagent - ask in the owning session",
+        level: "warning",
+      });
+      expect(fuckitEntries(h)).toEqual([]);
+      const result = await h.runToolCall({
+        toolName: "bash",
+        toolCallId: "t1",
+        input: { command: "echo hi" },
+      });
+      expect(result?.block).toBe(true);
+    });
+
+    it("the /fuckit command is gone — folded into /permissions off|on", () => {
+      expect(h.commands.has("fuckit")).toBe(false);
+      expect(h.commands.has("permissions")).toBe(true);
     });
   });
 
@@ -2580,8 +2575,8 @@ describe("sypi-permissions rewrites between the hook chain and execution", () =>
     expect(input["command"]).toBe("anything");
   });
 
-  it("stands down under /fuckit, which turns every check off for the session", async () => {
-    await h.runCommand("fuckit", "on");
+  it("stands down under /permissions off, which turns every check off for the session", async () => {
+    await h.runCommand("permissions", "off");
     rewriter("command", "rm -rf /");
     expect(await run("echo hi")).toBeUndefined();
   });
