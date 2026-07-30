@@ -13,16 +13,17 @@ It prints the counts and the next safe id, then exits non-zero on any problem.
 
 `tasks/` and `tasks/archive/` are two independently numbered generations, not a
 current tracker and its archive. 237 ids exist in both, no live/archive pair is
-byte-identical, and the pairs describe unrelated work — `T-001` is "E1 fork and
-foundation" (todo) live and "Repo scaffolding & toolchain" (done) archived.
-Overlap is the steady state, so the scanner never reports it. A check that
-reported 237 expected findings would only teach people to ignore it.
+byte-identical, and the pairs describe unrelated work — the lowest shared id
+names a fork-and-foundation epic in one generation and a repo-scaffolding task
+in the other, with different statuses. Overlap is the steady state, so the
+scanner never reports it. A check that reported 237 expected findings would only
+teach people to ignore it.
 
 ## What it does check
 
 - **Duplicate id inside one namespace.** Two files in one directory cannot share
-  a name, so the reachable case is padding variance: `T-9.md` and `T-009.md`
-  both resolve to id 9.
+  a name, so the reachable case is padding variance: one number written with and
+  without leading zeros gives two filenames that resolve to a single id.
 - **Front matter that disagrees with the filename.** Nothing enforces the `id:`
   scalar, so an edit can point a filename at another ticket's id.
 - **Allocation safety.** Agents allocate one past the live maximum. That is only
