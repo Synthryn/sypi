@@ -254,6 +254,23 @@ export class AuthStorage implements CredentialStore {
 	}
 }
 
+/** Store one credential only when the provider is still absent under the auth lock. */
+export function writeStoredCredentialIfAbsent(
+	providerId: string,
+	credential: Credential,
+	authPath: string = join(getAgentDir(), "auth.json"),
+): Promise<boolean> {
+	const storage = new FileAuthStorageBackend(authPath);
+	return storage.withLockAsync(async (content) => {
+		const current = content === undefined || content === "" ? {} : (JSON.parse(content) as AuthStorageData);
+		if (current[providerId] !== undefined) return { result: false };
+		return {
+			result: true,
+			next: JSON.stringify({ ...current, [providerId]: credential }, null, 2),
+		};
+	});
+}
+
 /**
  * One-off synchronous read of a stored credential from an auth.json file,
  * without instantiating a store or resolving configured key values.
