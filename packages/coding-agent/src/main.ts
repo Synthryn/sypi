@@ -562,12 +562,30 @@ export interface MainOptions {
 
 export async function main(args: string[], options?: MainOptions) {
 	resetTimings();
-	const extensionFactories = [...builtInExtensions, ...(options?.extensionFactories ?? [])];
 	const offlineMode = args.includes("--offline") || isTruthyEnvFlag(process.env.PI_OFFLINE);
 	if (offlineMode) {
 		process.env.PI_OFFLINE = "1";
 		process.env.PI_SKIP_VERSION_CHECK = "1";
 	}
+
+	// Standalone metadata must not initialize settings, extensions, or state.
+	if (args.length === 1) {
+		switch (args[0]) {
+			case "--version":
+			case "-v":
+				console.log(VERSION);
+				return;
+			case "--third-party-notices":
+				process.stdout.write(await readThirdPartyNotices());
+				return;
+			case "--help":
+			case "-h":
+				printHelp();
+				return;
+		}
+	}
+
+	const extensionFactories = [...builtInExtensions, ...(options?.extensionFactories ?? [])];
 
 	if (process.platform === "win32") {
 		cleanupWindowsSelfUpdateQuarantine(getPackageDir());

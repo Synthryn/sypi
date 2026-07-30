@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -26,12 +26,15 @@ function createTempDir(): string {
 	return dir;
 }
 
-async function runCli(args: string[]): Promise<{ stdout: string; stderr: string; code: number | null }> {
+async function runCli(
+	args: string[],
+	createAgentDir = true,
+): Promise<{ stdout: string; stderr: string; code: number | null; agentDir: string }> {
 	const tempRoot = createTempDir();
 	const agentDir = join(tempRoot, "agent");
 	const projectDir = join(tempRoot, "project");
 	const projectConfigDir = join(projectDir, ".pi");
-	mkdirSync(agentDir, { recursive: true });
+	if (createAgentDir) mkdirSync(agentDir, { recursive: true });
 	mkdirSync(projectConfigDir, { recursive: true });
 
 	const fakeNpmPath = join(tempRoot, "fake-npm.mjs");
@@ -58,7 +61,7 @@ async function runCli(args: string[]): Promise<{ stdout: string; stderr: string;
 		"utf-8",
 	);
 
-	return await new Promise((resolvePromise, reject) => {
+	const result = await new Promise<{ stdout: string; stderr: string; code: number | null }>((resolvePromise, reject) => {
 		const child = spawn(process.execPath, [cliPath, ...args], {
 			cwd: projectDir,
 			env: {
@@ -82,6 +85,8 @@ async function runCli(args: string[]): Promise<{ stdout: string; stderr: string;
 			resolvePromise({ stdout, stderr, code });
 		});
 	});
+
+	return { ...result, agentDir };
 }
 
 describe("stdout cleanliness in non-interactive modes", () => {
@@ -99,6 +104,13 @@ describe("stdout cleanliness in non-interactive modes", () => {
 		expect(result.code).toBe(0);
 		expect(result.stdout).toContain("Usage:");
 		expect(result.stderr).not.toContain("Usage:");
+	});
+
+	it("does not create state for plain --help", async () => {
+		const result = await runCli(["--help"], false);
+
+		expect(result.code).toBe(0);
+		expect(existsSync(result.agentDir)).toBe(false);
 	});
 
 	it("keeps stdout empty for --mode json --help while routing trusted startup chatter to stderr", async () => {
