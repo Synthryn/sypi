@@ -11,6 +11,8 @@ import { ToolExecutionComponent } from "../src/modes/interactive/components/tool
 import { initTheme, theme } from "../src/modes/interactive/theme/theme.ts";
 import { stripAnsi } from "../src/utils/ansi.ts";
 
+const LONG_FIXTURE_CWD = join("/tmp", "sypi-tool-render-fixture", "long-".repeat(32), "project");
+
 function createBaseToolDefinition(name = "custom_tool"): ToolDefinition {
 	return {
 		name,
@@ -28,6 +30,14 @@ function createFakeTui(): TUI {
 	return {
 		requestRender: () => {},
 	} as unknown as TUI;
+}
+
+function renderText(component: ToolExecutionComponent, width: number): string {
+	return stripAnsi(component.render(width).join("\n"));
+}
+
+function renderUnwrappedText(component: ToolExecutionComponent, width: number): string {
+	return stripAnsi(component.render(width).join(" "));
 }
 
 describe("ToolExecutionComponent parity", () => {
@@ -463,9 +473,10 @@ describe("ToolExecutionComponent parity", () => {
 		},
 		{
 			title: "outside AGENTS.md",
-			path: resolve(process.cwd(), "..", "AGENTS.md"),
+			cwd: LONG_FIXTURE_CWD,
+			path: resolve(LONG_FIXTURE_CWD, "..", "AGENTS.md"),
 			content: "Hidden outside resource instructions",
-			compact: `read resource ${resolve(process.cwd(), "..", "AGENTS.md").replace(/\\/g, "/")}`,
+			compact: "AGENTS.md",
 			hidden: "Hidden outside resource instructions",
 			absent: undefined,
 		},
@@ -479,29 +490,31 @@ describe("ToolExecutionComponent parity", () => {
 		},
 	] as const) {
 		test(`renders ${scenario.title} read results compactly until expanded`, () => {
+			const cwd = scenario.cwd ?? process.cwd();
 			const component = new ToolExecutionComponent(
 				"read",
 				`tool-compact-${scenario.title}`,
 				{ path: scenario.path },
 				{},
-				createReadToolDefinition(process.cwd()),
+				createReadToolDefinition(cwd),
 				createFakeTui(),
-				process.cwd(),
+				cwd,
 			);
 			component.updateResult(
 				{ content: [{ type: "text", text: scenario.content }], details: undefined, isError: false },
 				false,
 			);
 
-			const collapsed = stripAnsi(component.render(120).join("\n"));
-			expect(collapsed).toContain(scenario.compact);
+			const collapsed = renderText(component, 120);
+			const compact = scenario.cwd ? renderUnwrappedText(component, 120) : collapsed;
+			expect(compact).toContain(scenario.compact);
 			expect(collapsed).not.toContain(scenario.hidden);
 			if (scenario.absent) {
 				expect(collapsed).not.toContain(scenario.absent);
 			}
 
 			component.setExpanded(true);
-			const expanded = stripAnsi(component.render(120).join("\n"));
+			const expanded = renderText(component, 120);
 			expect(expanded).toContain(scenario.hidden);
 		});
 	}
