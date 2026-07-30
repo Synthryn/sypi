@@ -137,7 +137,6 @@
       "extensions/sypi-survey/index.ts",
       "extensions/sypi-tasks/index.ts",
       "extensions/sypi-theme/index.ts",
-      "extensions/sypi-tool-pair-guard/index.ts",
       "extensions/sypi-toolresult/index.ts",
       "extensions/sypi-tools/index.ts",
       "extensions/sypi-verify/index.ts",
