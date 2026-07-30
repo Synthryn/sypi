@@ -1,9 +1,10 @@
 /**
  * sypi-queue/store — profile-backed queue settings.
  *
- * The queue intercepts interactive input, so it is opt-in and default-off.
- * Profile keys are read per-key, so one mistyped value does not invalidate
- * the others. Lane contents are session-scoped and never persisted.
+ * The queue is armed by default, so typing while the agent works needs no
+ * command; `queue.enabled: false` disarms it. Profile keys are read per-key,
+ * so one mistyped value does not invalidate the others. Lane contents are
+ * session-scoped and never persisted.
  */
 import { join } from "node:path";
 import { Type } from "typebox";
@@ -36,11 +37,15 @@ function queueBlock(cwd?: string): Record<string, unknown> | undefined {
   return raw as Record<string, unknown>;
 }
 
-/** Armed state, default false. The profile wins; `state.json` is the fallback. */
+/**
+ * Armed state, default true — capture is the automatic behavior and disarming
+ * is the explicit choice. The profile wins; the legacy `state.json` flag is
+ * the fallback while it survives, so a persisted `false` still disarms.
+ */
 export function isQueueEnabled(cwd?: string): boolean {
   const fromProfile = queueBlock(cwd)?.["enabled"];
   if (typeof fromProfile === "boolean") return fromProfile;
-  return readJsonState(queueStatePath(), LEGACY_STATE_SCHEMA, {}).enabled === true;
+  return readJsonState(queueStatePath(), LEGACY_STATE_SCHEMA, {}).enabled ?? true;
 }
 
 /** Arms or disarms the queue, preserving every other profile field. */

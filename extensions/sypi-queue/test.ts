@@ -24,12 +24,17 @@ interface InputResult {
   action: "continue" | "handled" | "transform";
 }
 
-/** Fire an interactive input event; `streaming` mimics a mid-run submission. */
-async function typeInput(h: Harness, text: string, streaming: boolean): Promise<InputResult> {
+/** Fire an input event; `streaming` mimics a mid-run submission. */
+async function typeInput(
+  h: Harness,
+  text: string,
+  streaming: boolean,
+  source: "interactive" | "extension" = "interactive",
+): Promise<InputResult> {
   const results = await h.emit("input", {
     type: "input",
     text,
-    source: "interactive",
+    source,
     ...(streaming ? { streamingBehavior: "steer" } : {}),
   });
   return results[0] as InputResult;
@@ -60,7 +65,17 @@ describe("sypi-queue routeInput / pillText / cancelAt", () => {
     expect(cancelAt(lanes, 3)).toBe("f1");
     expect(cancelAt(lanes, 1)).toBe("s1");
     expect(cancelAt(lanes, 9)).toBeUndefined();
-    expect(listText(lanes)).toBe("1. [steer] s2");
+    expect(listText(lanes).split("\n")[0]).toBe("1. [steer] s2");
+  });
+
+  it("advertises every affordance on an empty and a populated listing", () => {
+    const empty = listText({ steer: [], followUp: [] });
+    const populated = listText({ steer: ["s1"], followUp: [] });
+    expect(empty.startsWith("queue: empty")).toBe(true);
+    for (const affordance of [">> follow-up", "<< steer", "/q cancel <n>", "/q clear", "/q off"]) {
+      expect(empty).toContain(affordance);
+      expect(populated).toContain(affordance);
+    }
   });
 });
 
@@ -71,29 +86,44 @@ describe("sypi-queue input capture", () => {
     await h.load(extension);
   });
 
-  it("passes input through when disarmed (default off)", async () => {
+  it("captures input typed during a run with no command and no arming step", async () => {
+    const result = await typeInput(h, "hello", true);
+    expect(result.action).toBe("handled");
+    // Captured, not delivered yet.
+    expect(h.sentMessages.length).toBe(0);
+  });
+
+  it("queues input typed during a run and submits it once the run settles", async () => {
+    await typeInput(h, "mid-run thought", true);
+    expect(delivered(h)).toEqual([]);
+    await h.emit("agent_settled", { type: "agent_settled" });
+    expect(delivered(h)).toEqual(["mid-run thought"]);
+  });
+
+  it("leaves idle input alone — it is a normal turn, not a queued line", async () => {
+    const result = await typeInput(h, "hello", false);
+    expect(result.action).toBe("continue");
+    expect(h.sentMessages.length).toBe(0);
+  });
+
+  it("swallows nothing that is not an interactive submission", async () => {
+    // Programmatic and overlay-driven prompts arrive as a non-interactive
+    // source; capturing those would eat an answer and recurse on delivery.
+    const result = await typeInput(h, "an answer", true, "extension");
+    expect(result.action).toBe("continue");
+  });
+
+  it("passes input through once explicitly disarmed", async () => {
+    await h.runCommand("queue", "off");
     const result = await typeInput(h, "hello", true);
     expect(result.action).toBe("continue");
   });
 
   it("answers to /q as well, so the short word keeps working", async () => {
+    await h.runCommand("q", "off");
+    expect((await typeInput(h, "passed through", true)).action).toBe("continue");
     await h.runCommand("q", "on");
-    const result = await typeInput(h, "steer this", true);
-    expect(result.action).toBe("handled");
-  });
-
-  it("passes idle input through even when armed", async () => {
-    await h.runCommand("queue", "on");
-    const result = await typeInput(h, "hello", false);
-    expect(result.action).toBe("continue");
-  });
-
-  it("captures streaming input into the steer lane when armed", async () => {
-    await h.runCommand("queue", "on");
-    const result = await typeInput(h, "steer this", true);
-    expect(result.action).toBe("handled");
-    // The captured text is not delivered yet.
-    expect(h.sentMessages.length).toBe(0);
+    expect((await typeInput(h, "steer this", true)).action).toBe("handled");
   });
 });
 
@@ -324,6 +354,11 @@ describe("sypi-queue armed-state migration (legacy state.json -> profile)", () =
   it("honors the legacy armed flag before migration runs", async () => {
     writeJsonState(queueStatePath(), { enabled: true });
     expect((await typeInput(h, "captured", true)).action).toBe("handled");
+  });
+
+  it("honors a legacy disarm, so an existing opt-out survives the new default", async () => {
+    writeJsonState(queueStatePath(), { enabled: false });
+    expect((await typeInput(h, "passed through", true)).action).toBe("continue");
   });
 
   it("folds the legacy flag into the profile on session_start, then retires it", async () => {

@@ -2,7 +2,7 @@
  * sypi-queue — a type-while-working queue, built the sypi way.
  *
  * While the agent is streaming you can keep typing; instead of the host's
- * native queue, an armed sypi-queue captures input into two FIFO lanes:
+ * native queue, sypi-queue captures input into two FIFO lanes:
  *   - steer/interrupt — delivered at the next tool boundary (`tool_result`),
  *     mid-run without killing the turn; `turn_end`/`agent_settled` are
  *     fail-safe flushes for a turn that ends with no further tools.
@@ -15,7 +15,13 @@
  * Delivery is fail-closed via the shared `sypi-core` helper: an
  * unconfirmed message is re-prepended to its lane, never silently dropped.
  * Uses only sanctioned Pi APIs — the input event seam, `sendUserMessage`,
- * and the status pill. Opt-in and default-off because it intercepts input.
+ * and the status pill.
+ *
+ * Armed by default. Safe because the `input` seam is a whole-submission seam,
+ * not a keystroke seam: the host emits it only from `AgentSession.prompt()`,
+ * after its own slash commands and `!`bash have returned and after extension
+ * commands have run, so `/q off` still lands mid-stream and an overlay prompt
+ * or picker never reaches here at all. `queue.enabled: false` disarms.
  */
 import type {
   ExtensionAPI,
@@ -73,12 +79,16 @@ export function pillText(lanes: Lanes): string | undefined {
   return parts.length === 0 ? undefined : `queue: ${parts.join(", ")}`;
 }
 
+/** Advertised on every listing, so the affordances are discoverable without docs. */
+const LEGEND = ">> follow-up · << steer · /q cancel <n> · /q clear · /q off disarms";
+
 export function listText(lanes: Lanes): string {
-  if (lanes.steer.length === 0 && lanes.followUp.length === 0) return "queue: empty";
+  if (lanes.steer.length === 0 && lanes.followUp.length === 0) return `queue: empty · ${LEGEND}`;
   const rows: string[] = [];
   let index = 1;
   for (const text of lanes.steer) rows.push(`${index++}. [steer] ${text}`);
   for (const text of lanes.followUp) rows.push(`${index++}. [follow-up] ${text}`);
+  rows.push(LEGEND);
   return rows.join("\n");
 }
 
@@ -219,11 +229,11 @@ export function registerQueue(pi: ExtensionAPI): void {
         return;
       case "on":
         setQueueEnabled(true, ctx.cwd);
-        ctx.ui.notify("queue armed — input while working is captured", "info");
+        ctx.ui.notify("queue re-armed — input while working is captured", "info");
         return;
       case "off":
         setQueueEnabled(false, ctx.cwd);
-        ctx.ui.notify("queue disarmed", "info");
+        ctx.ui.notify("queue disarmed — input while working goes to the host queue", "info");
         return;
       case "clear":
         lanes.steer.length = 0;
@@ -248,13 +258,13 @@ export function registerQueue(pi: ExtensionAPI): void {
         return;
       }
       default:
-        ctx.ui.notify(`unknown: /queue ${verb} — try on|off|clear|cancel <n>`, "warning");
+        ctx.ui.notify(`unknown: /queue ${verb} — try off|on|clear|cancel <n>`, "warning");
     }
   };
 
   pi.registerCommand("queue", {
     description:
-      "Type-while-working queue: /queue [on|off|clear|cancel <n>] — bare lists queued input",
+      "Type-while-working queue, on by default: /queue [off|on|clear|cancel <n>] — bare lists queued input",
     handler,
   });
   pi.registerCommand("q", { description: "Alias of /queue", handler });
