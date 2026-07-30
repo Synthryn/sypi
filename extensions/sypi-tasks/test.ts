@@ -6,9 +6,9 @@
  * dirs only; never the repo's real tasks/ or a real ~/.pi.
  */
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import type { ExtensionContext } from "@synthryn/sypi-coding-agent";
 import type { SelectListTheme } from "@synthryn/sypi-tui";
 import { describe, expect, it } from "vitest";
@@ -270,6 +270,18 @@ describe("config", () => {
     const nested = join(root, "a", "b");
     mkdirSync(nested, { recursive: true });
     expect(findOrdnaRoot(nested)).toBe(root);
+  });
+
+  it("rejects unsafe task directories before opening an escaped store", () => {
+    const root = makeProject();
+    const outside = `${root}-outside`;
+    writeFileSync(join(root, ".ordna", "config.yaml"), `tasksDir: ../${basename(outside)}\n`);
+
+    expect(() => openStore(root)).toThrow(/tasksDir must be a nonempty relative path/);
+    expect(existsSync(outside)).toBe(false);
+
+    writeFileSync(join(root, ".ordna", "config.yaml"), `tasksDir: ${outside}\n`);
+    expect(() => readConfig(root)).toThrow(/tasksDir must be a nonempty relative path/);
   });
 });
 

@@ -3,7 +3,7 @@
  * Only the `file` storage backend is supported (git-ref/hybrid out of scope).
  */
 import { existsSync, readFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve, win32 } from "node:path";
 import { parseYamlBlock, type YamlValue } from "./yaml.ts";
 
 export interface OrdnaConfig {
@@ -49,11 +49,33 @@ function pickStringList(record: Record<string, YamlValue>, key: string): string[
   return value.map((item) => String(item));
 }
 
+/** Reject task directories that could escape or select the project root. */
+function validateTasksDir(root: string, tasksDir: string): void {
+  const relativePath = relative(root, resolve(root, tasksDir));
+  if (
+    tasksDir === "" ||
+    isAbsolute(tasksDir) ||
+    win32.isAbsolute(tasksDir) ||
+    tasksDir.split(/[\\/]+/).includes("..") ||
+    relativePath === "" ||
+    relativePath === ".." ||
+    relativePath.startsWith("../") ||
+    relativePath.startsWith("..\\") ||
+    isAbsolute(relativePath)
+  ) {
+    throw new Error("ordna tasksDir must be a nonempty relative path below the project root");
+  }
+}
+
 export function readConfig(root: string): OrdnaConfig {
   const record = parseYamlBlock(readFileSync(join(root, ".ordna", "config.yaml"), "utf8"));
+  const configuredTasksDir = record["tasksDir"];
+  if (configuredTasksDir !== undefined && typeof configuredTasksDir !== "string") {
+    throw new Error("ordna tasksDir must be a nonempty relative path below the project root");
+  }
   const config: OrdnaConfig = {
     storage: pickString(record, "storage") ?? DEFAULT_CONFIG.storage,
-    tasksDir: pickString(record, "tasksDir") ?? DEFAULT_CONFIG.tasksDir,
+    tasksDir: configuredTasksDir ?? DEFAULT_CONFIG.tasksDir,
     statuses: pickStringList(record, "statuses") ?? DEFAULT_CONFIG.statuses,
     idPrefix: pickString(record, "idPrefix") ?? DEFAULT_CONFIG.idPrefix,
     zeroPaddedIds: pickNumber(record, "zeroPaddedIds") ?? DEFAULT_CONFIG.zeroPaddedIds,
@@ -61,5 +83,6 @@ export function readConfig(root: string): OrdnaConfig {
   if (config.storage !== "file") {
     throw new Error(`ordna storage "${config.storage}" not supported (file backend only)`);
   }
+  validateTasksDir(root, config.tasksDir);
   return config;
 }
