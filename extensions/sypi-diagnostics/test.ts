@@ -940,7 +940,12 @@ describe("collection through the hooks", () => {
       headers: {},
     });
     await harness.emit("agent_settled", { type: "agent_settled" });
-    const onDisk = readFileSync(diagnosticsStatePath(), "utf8");
+    const state = JSON.parse(readFileSync(diagnosticsStatePath(), "utf8")) as Record<
+      string,
+      unknown
+    >;
+    delete state["installId"]; // random per install; not the property under test
+    const onDisk = JSON.stringify(state);
     expect(onDisk).not.toContain("429");
     expect(onDisk).not.toContain(HOSTILE.credential);
   });
