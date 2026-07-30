@@ -15,7 +15,7 @@ import { insertRun, MAX_RUNS, pruneAll, resetTelemetryDb } from "./store.ts";
 
 /** Open the same telemetry.db the extension just wrote, for row assertions. */
 function openTelemetryDb(home: string): DatabaseSync {
-  return new DatabaseSync(join(home, "sypi", "telemetry", "telemetry.db"));
+  return new DatabaseSync(join(home, "telemetry", "telemetry.db"));
 }
 
 describe("run/turn/tool-call/provider-request lifecycle through the hooks", () => {
@@ -193,10 +193,10 @@ describe("loading without a node:sqlite builtin (store.ts)", () => {
   it("inserts are silent no-ops when the database cannot open", async () => {
     const h = createHarness();
     resetTelemetryDb();
-    const previous = process.env["PI_CODING_AGENT_DIR"];
+    const previous = process.env["SYPI_CODING_AGENT_DIR"];
     const blocker = join(h.home, "blocker");
     writeFileSync(blocker, "");
-    process.env["PI_CODING_AGENT_DIR"] = join(blocker, "nested");
+    process.env["SYPI_CODING_AGENT_DIR"] = join(blocker, "nested");
     try {
       await insertRun({
         runId: "r0",
@@ -208,11 +208,11 @@ describe("loading without a node:sqlite builtin (store.ts)", () => {
       });
       await pruneAll();
     } finally {
-      if (previous === undefined) delete process.env["PI_CODING_AGENT_DIR"];
-      else process.env["PI_CODING_AGENT_DIR"] = previous;
+      if (previous === undefined) delete process.env["SYPI_CODING_AGENT_DIR"];
+      else process.env["SYPI_CODING_AGENT_DIR"] = previous;
       resetTelemetryDb();
     }
-    expect(existsSync(join(h.home, "sypi", "telemetry", "telemetry.db"))).toBe(false);
+    expect(existsSync(join(h.home, "telemetry", "telemetry.db"))).toBe(false);
   });
 });
 

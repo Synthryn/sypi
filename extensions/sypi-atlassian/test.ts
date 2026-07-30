@@ -154,7 +154,7 @@ function fakeCredentialStore(opts?: { unavailable?: boolean }): CredentialStore 
 
 /**
  * `setup` with a fake credential store unless the test supplies one, so no
- * test ever reaches the real OS keyring (L20).
+ * test ever reaches the real OS keyring.
  */
 function setupExt(pi: Parameters<typeof setup>[0], deps: AtlassianDeps): void {
   setup(pi, { store: fakeCredentialStore(), ...deps });

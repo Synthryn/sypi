@@ -1501,17 +1501,17 @@ describe("edit kind enablement", () => {
   });
 
   it("keeps the archive out of any repository, and reads it without creating it", () => {
-    const before = process.env["PI_CODING_AGENT_DIR"];
+    const before = process.env["SYPI_CODING_AGENT_DIR"];
     const home = mkdtempSync(join(tmpdir(), "sypi-edit-home-"));
     try {
-      process.env["PI_CODING_AGENT_DIR"] = home;
+      process.env["SYPI_CODING_AGENT_DIR"] = home;
       const dir = resultsDir();
       expect(dir.startsWith(sypiHome())).toBe(true);
       expect(dir).toContain("edit");
       expect(existsSync(dir)).toBe(false);
     } finally {
-      if (before === undefined) delete process.env["PI_CODING_AGENT_DIR"];
-      else process.env["PI_CODING_AGENT_DIR"] = before;
+      if (before === undefined) delete process.env["SYPI_CODING_AGENT_DIR"];
+      else process.env["SYPI_CODING_AGENT_DIR"] = before;
       rmSync(home, { recursive: true, force: true });
     }
   });

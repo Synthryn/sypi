@@ -892,13 +892,13 @@ describe("config", () => {
   let prev: string | undefined;
 
   beforeEach(() => {
-    prev = process.env["PI_CODING_AGENT_DIR"];
+    prev = process.env["SYPI_CODING_AGENT_DIR"];
     home = mkdtempSync(join(tmpdir(), "sypi-mysql-"));
-    process.env["PI_CODING_AGENT_DIR"] = home;
+    process.env["SYPI_CODING_AGENT_DIR"] = home;
   });
   afterEach(() => {
-    if (prev === undefined) delete process.env["PI_CODING_AGENT_DIR"];
-    else process.env["PI_CODING_AGENT_DIR"] = prev;
+    if (prev === undefined) delete process.env["SYPI_CODING_AGENT_DIR"];
+    else process.env["SYPI_CODING_AGENT_DIR"] = prev;
     rmSync(home, { recursive: true, force: true });
   });
 
@@ -907,8 +907,8 @@ describe("config", () => {
   });
 
   it("throws on malformed JSON rather than degrading to permissive", () => {
-    mkdirSync(join(home, "sypi"), { recursive: true });
-    writeFileSync(join(home, "sypi", "mysql.json"), "{not json");
+    mkdirSync(home, { recursive: true });
+    writeFileSync(join(home, "mysql.json"), "{not json");
     expect(() => readConfig()).toThrow(/not valid JSON/);
   });
 
@@ -974,30 +974,30 @@ function dbRunner(databases: readonly string[], ran: string[]): Runner {
   };
 }
 
-/** Write a config into the harness's temp PI_CODING_AGENT_DIR. */
+/** Write a config into the harness's temporary state root. */
 function seedConfig(config: Config): void {
-  const dir = join(process.env["PI_CODING_AGENT_DIR"] ?? "", "sypi");
+  const dir = process.env["SYPI_CODING_AGENT_DIR"] ?? "";
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, "mysql.json"), JSON.stringify(config));
 }
 
 /** Path of the config the harness is currently pointed at. */
 function seededPath(): string {
-  return join(process.env["PI_CODING_AGENT_DIR"] ?? "", "sypi", "mysql.json");
+  return join(process.env["SYPI_CODING_AGENT_DIR"] ?? "", "mysql.json");
 }
 
 /** Seed a `personal` profile carrying the given `mysql` block into the harness's
- * temp PI_CODING_AGENT_DIR. The block is written verbatim so a test can
+ * temporary state root. The block is written verbatim so a test can
  * feed a malformed value to exercise the fail-closed path. */
 function seedProfile(mysql: unknown): void {
-  const dir = join(process.env["PI_CODING_AGENT_DIR"] ?? "", "sypi", "profiles");
+  const dir = join(process.env["SYPI_CODING_AGENT_DIR"] ?? "", "profiles");
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, "personal.json"), JSON.stringify({ mysql }));
 }
 
 /**
- * createHarness() creates its own temp dir and points PI_CODING_AGENT_DIR at
- * it, so the config must be seeded AFTER it is constructed.
+ * createHarness() creates its own temporary state root, so the config must be
+ * seeded after it is constructed.
  */
 function setup(
   options: {

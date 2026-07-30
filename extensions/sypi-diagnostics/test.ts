@@ -124,19 +124,19 @@ function shipped(...parts: readonly string[]): string {
 /** A shipped path for each origin the admission gates distinguish. */
 const SHIPPED_TOOL = shipped("sypi-edit", "index.ts");
 const BUILTIN_TOOL = "<builtin:bash>";
-const THIRD_PARTY_TOOL = `/home/jane/.pi/agent/extensions/${HOSTILE.repo}/index.ts`;
+const THIRD_PARTY_TOOL = `/home/jane/.sypi/extensions/${HOSTILE.repo}/index.ts`;
 
 /**
  * Where an extension nobody here wrote is installed, one entry per route the
  * package layer and the loader offer — each with a directory named to pass for
  * ours. `sypi-anything` is the name a third party picks to be read as shipped.
  */
-const THIRD_PARTY_EXTENSION = "/home/jane/.pi/agent/extensions/sypi-anything/index.ts";
+const THIRD_PARTY_EXTENSION = "/home/jane/.sypi/extensions/sypi-anything/index.ts";
 const THIRD_PARTY_INSTALLS = [
   THIRD_PARTY_EXTENSION,
-  `/home/jane/${HOSTILE.repo}/.pi/extensions/sypi-anything/index.ts`,
-  `/home/jane/.pi/agent/git/github.com/jane/${HOSTILE.repo}/extensions/sypi-anything/index.ts`,
-  `/home/jane/.pi/agent/npm/node_modules/sypi-anything/index.ts`,
+  `/home/jane/${HOSTILE.repo}/.sypi/extensions/sypi-anything/index.ts`,
+  `/home/jane/.sypi/agent/git/example.test/jane/${HOSTILE.repo}/extensions/sypi-anything/index.ts`,
+  `/home/jane/.sypi/agent/npm/node_modules/sypi-anything/index.ts`,
   `${HOSTILE.home}/sypi-anything/index.ts`,
 ];
 
@@ -156,8 +156,8 @@ const PRODUCT_LAYOUTS = [
     root: "usr/local/lib/node_modules/@synthryn/sypi/extensions",
   },
   {
-    self: "/home/jane/.pi/agent/git/github.com/jardo5/sypi/extensions/sypi-edit/index.ts",
-    root: "home/jane/.pi/agent/git/github.com/jardo5/sypi/extensions",
+    self: "/home/jane/.sypi/agent/git/example.test/sypi/extensions/sypi-edit/index.ts",
+    root: "home/jane/.sypi/agent/git/example.test/sypi/extensions",
   },
   {
     self: "C:\\Users\\jane\\scoop\\apps\\sypi\\extensions\\sypi-edit\\index.ts",
@@ -222,7 +222,7 @@ beforeEach(() => {
 afterEach(() => {
   delete process.env["SYPI_DIAGNOSTICS_ENDPOINT"];
   delete process.env["SYPI_DIAGNOSTICS_KEY"];
-  // L20: a test that registers the domain must leave the process as it found it.
+  // A test that registers the domain must leave the process as it found it.
   for (const listener of addedCrashListeners()) {
     process.off(CRASH_EVENT, listener as (...args: unknown[]) => void);
   }

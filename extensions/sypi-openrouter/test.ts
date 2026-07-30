@@ -28,9 +28,9 @@ import extension, {
 let home = "";
 
 beforeEach(() => {
-  // Every test gets an isolated temp PI dir (never the real ~/.pi).
+  // Every test gets an isolated product state directory.
   home = mkdtempSync(join(tmpdir(), "sypi-openrouter-"));
-  process.env["PI_CODING_AGENT_DIR"] = home;
+  process.env["SYPI_CODING_AGENT_DIR"] = home;
   resetExtConfigWarnings();
   resetProfileWatch();
 });
@@ -191,12 +191,12 @@ describe("secret handling", () => {
 });
 
 describe("legacy state scope + migration", () => {
-  it("keeps routing state under the sypi/ scope (not loose in ~/.pi/agent)", () => {
-    expect(routingPath()).toBe(join(home, "sypi", "openrouter", "routing.json"));
+  it("keeps routing state under the product state root", () => {
+    expect(routingPath()).toBe(join(home, "openrouter", "routing.json"));
   });
 
-  it("migrates a pre-scope routing file into the sypi/ scope on load", () => {
-    // A legacy install wrote directly under ~/.pi/agent/.
+  it("migrates an unscoped routing file into product state on load", () => {
+    // An earlier product state layout wrote this file at its root.
     const legacy = join(home, "openrouter.json");
     writeFileSync(legacy, `${JSON.stringify({ routing: { "deepseek/v3": "deepinfra" } })}\n`);
 

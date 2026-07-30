@@ -20,7 +20,7 @@
  *
  * Storage: pins are one config surface — `profile.openrouter.pins` in
  * the active profile. The read is profile-first via `readExtConfig`; the legacy
- * side file `~/.pi/agent/sypi/openrouter/routing.json` is a one-time migration
+ * side file is a one-time migration
  * source and the fallback store when the profile can't be written. There is no
  * env override for pins (a model→provider map has no natural single-var form);
  * the only env-sourced value is `OPENROUTER_API_KEY`, a secret read from the
@@ -144,7 +144,7 @@ const RoutingFileSchema = Type.Object({
 });
 export type RoutingFile = Static<typeof RoutingFileSchema>;
 
-/** Side-file path: `~/.pi/agent/sypi/openrouter/routing.json`. */
+/** Side-file path under product state. */
 export function routingPath(): string {
   return join(stateDir("openrouter"), "routing.json");
 }
@@ -208,7 +208,7 @@ export function applyRouting(payload: unknown, routing: Record<string, string>):
 
 const PROVIDERS_URL = "https://openrouter.ai/api/v1/providers";
 
-/** Cached providers file: `~/.pi/agent/sypi/openrouter/providers.json`. */
+/** Cached providers file under product state. */
 function providersCachePath(): string {
   return join(stateDir("openrouter"), "providers.json");
 }
@@ -305,7 +305,7 @@ export function openrouterModels(registry: AvailableModels): string[] {
 }
 
 /**
- * A printable-character test mirroring pi-tui's `Input`: reject C0/C1 control
+ * A printable-character test matching the native input behavior: reject C0/C1 control
  * bytes and DEL; everything else is filter text. Keeps arrow/enter/escape
  * sequences (all control-prefixed) out of the filter string.
  */

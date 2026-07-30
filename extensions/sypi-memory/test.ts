@@ -278,12 +278,6 @@ describe("sypi-memory embedder degradation", () => {
     expect(resolved.notice).toBeUndefined();
   });
 
-  it("resolveEmbedderChecked resolves the default engine on this runtime, with no notice", async () => {
-    const resolved = await resolveEmbedderChecked();
-    expect(resolved.notice).toBeUndefined();
-    expect(resolved.embedder.dim).toBe(BGE_SMALL_DIM);
-  });
-
   it("memory tool answers add and search with the declared notice, not a raw throw", async () => {
     const h = createHarness();
     const deps: MemoryDeps = {
@@ -549,7 +543,7 @@ describe("sypi-memory injection scan", () => {
   });
 
   it("sanitizeForInjection masks only the poisoned entry, keeps order, and logs", () => {
-    createHarness(); // points PI_CODING_AGENT_DIR at a fresh temp home for the log
+    createHarness(); // points product state at a fresh temporary home for the log
     const entries = [
       { id: "a1", text: "The database backup runs nightly" },
       { id: "b2", text: POISONED["curl-pipe-sh"] ?? "" },

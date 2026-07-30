@@ -3,13 +3,13 @@
  * restoring a draft on resume. The plan model and the approval write are
  * asserted in the core suite.
  */
-import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { basename, join } from "node:path";
 import type { ExtensionContext } from "@synthryn/sypi-coding-agent";
 import type { SelectListTheme } from "@synthryn/sypi-tui";
 import { beforeEach, describe, expect, it } from "vitest";
 import { resetProfileWatch } from "../../core/profile.ts";
-import { resolveTaskTarget } from "../../core/taskstore.ts";
+import { materializeTasks, resolveTaskTarget } from "../../core/taskstore.ts";
 import { createHarness, type Harness } from "../../test/harness.ts";
 import extension, { buildReviewBoard } from "./index.ts";
 
@@ -58,6 +58,17 @@ describe("sypi-plan", () => {
   it("op:draft rejects an empty step list", async () => {
     const result = await h.callTool("plan", { op: "draft", steps: ["   ", ""] });
     expect(result.isError).toBe(true);
+  });
+
+  it("rejects an escaped ordna task directory before creating it", () => {
+    const outside = `${h.cwd}-outside`;
+    mkdirSync(join(h.cwd, ".ordna"));
+    writeFileSync(join(h.cwd, ".ordna", "config.yaml"), `tasksDir: ../${basename(outside)}\n`);
+
+    expect(() => materializeTasks(h.cwd, ["do not escape"])).toThrow(
+      /tasksDir must be a nonempty relative path/,
+    );
+    expect(existsSync(outside)).toBe(false);
   });
 
   it("op:show reflects the current draft, else reports none", async () => {
