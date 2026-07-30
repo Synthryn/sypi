@@ -1,14 +1,24 @@
 /**
  * sypi-core/cc-seed — locate and validate local Claude Code OAuth
  * credentials so `anthropic` auth can be seeded without a native login.
- * Pure convenience: every failure here is a silent no-op by design (L4 —
- * this must never become a required login path), and the source credential
+ * Pure convenience: every failure here is a silent no-op; this must never
+ * become a required login path. The source credential
  * file/Keychain item is read-only — Claude Code owns it, and rewriting or
  * rotating it would break that tool's own login.
  */
-import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmdirSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { authPath } from "./paths.ts";
 
 export interface CcCredentials {
@@ -111,14 +121,90 @@ export function seedAnthropicAuth(
   };
 }
 
-/** Write `auth` to Pi's auth.json, owner-only (0600) — it holds OAuth tokens, never world-readable. */
-export function writeSeededAuth(auth: Record<string, unknown>): void {
-  const file = authPath();
-  writeFileSync(file, `${JSON.stringify(auth, null, 2)}\n`, { mode: 0o600 });
-  // writeFileSync's mode does not re-perm a pre-existing file, so force it.
+const AUTH_LOCK_STALE_MS = 30_000;
+const AUTH_LOCK_RETRY_MS = 20;
+const AUTH_FILE_MODE = 0o600;
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/**
+ * Match the auth store's `<auth.json>.lock` protocol so core seeding and the
+ * package auth store cannot race each other. A crashed writer's stale lock is
+ * reclaimed; a live writer is never bypassed.
+ */
+async function acquireAuthLock(file: string): Promise<() => void> {
+  const lock = `${file}.lock`;
+  const deadline = Date.now() + AUTH_LOCK_STALE_MS;
+  for (;;) {
+    try {
+      mkdirSync(lock);
+      return () => {
+        try {
+          rmdirSync(lock);
+        } catch {
+          // A stale-lock reclaimer may have removed it after a process crash.
+        }
+      };
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+      let stale = false;
+      try {
+        stale = Date.now() - statSync(lock).mtimeMs > AUTH_LOCK_STALE_MS;
+      } catch (statError) {
+        if ((statError as NodeJS.ErrnoException).code === "ENOENT") continue;
+        throw statError;
+      }
+      if (stale) {
+        try {
+          rmdirSync(lock);
+        } catch (removeError) {
+          if ((removeError as NodeJS.ErrnoException).code !== "ENOENT") throw removeError;
+        }
+        continue;
+      }
+      if (Date.now() >= deadline) {
+        throw new Error("auth credential lock remained held", { cause: error });
+      }
+      await sleep(AUTH_LOCK_RETRY_MS);
+    }
+  }
+}
+
+function writeAuthAtomically(file: string, value: Record<string, unknown>): void {
+  const temporary = `${file}.${process.pid}.${Date.now()}.tmp`;
   try {
-    chmodSync(file, 0o600);
-  } catch {
-    // Odd filesystems may reject chmod; degrade rather than fail seeding.
+    writeFileSync(temporary, `${JSON.stringify(value, null, 2)}\n`, { mode: AUTH_FILE_MODE });
+    renameSync(temporary, file);
+    chmodSync(file, AUTH_FILE_MODE);
+  } finally {
+    try {
+      rmSync(temporary, { force: true });
+    } catch {
+      // The rename owns the temporary file on success; cleanup is best effort.
+    }
+  }
+}
+
+/** Seed auth.json owner-only without overwriting an entry won by another start. */
+export async function writeSeededAuth(creds: CcCredentials): Promise<boolean> {
+  const file = authPath();
+  mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
+  const release = await acquireAuthLock(file);
+  try {
+    let current: Record<string, unknown> = {};
+    if (existsSync(file)) {
+      current =
+        asRecord(JSON.parse(readFileSync(file, "utf8"))) ??
+        (() => {
+          throw new Error("auth credential file is not an object");
+        })();
+    }
+    if (hasAnthropicAuth(current)) return false;
+    writeAuthAtomically(file, seedAnthropicAuth(current, creds));
+    return true;
+  } finally {
+    release();
   }
 }

@@ -105,16 +105,57 @@ describe("core/cc-seed", () => {
     });
   });
 
-  it("writeSeededAuth writes owner-only 0600, forcing the perm on a pre-existing world-readable file", () => {
+  it("writeSeededAuth writes owner-only 0600, forcing the perm on a pre-existing world-readable file", async () => {
     createHarness();
     writeFileSync(authPath(), "{}", { mode: 0o644 });
     chmodSync(authPath(), 0o644);
     expect(statSync(authPath()).mode & 0o777).toBe(0o644);
 
-    writeSeededAuth({ anthropic: { type: "oauth", access: "a", refresh: "r", expires: 1 } });
+    await expect(writeSeededAuth({ access: "a", refresh: "r", expires: 1 })).resolves.toBe(true);
 
     expect(statSync(authPath()).mode & 0o777).toBe(0o600);
     const raw: unknown = JSON.parse(readFileSync(authPath(), "utf8"));
     expect(raw).toEqual({ anthropic: { type: "oauth", access: "a", refresh: "r", expires: 1 } });
+  });
+
+  it("writeSeededAuth re-reads under the shared auth lock and preserves concurrent auth changes", async () => {
+    createHarness();
+    writeFileSync(authPath(), JSON.stringify({ openai: { type: "apikey", key: "keep" } }));
+
+    await expect(writeSeededAuth({ access: "a", refresh: "r", expires: 1 })).resolves.toBe(true);
+
+    const raw: unknown = JSON.parse(readFileSync(authPath(), "utf8"));
+    expect(raw).toEqual({
+      openai: { type: "apikey", key: "keep" },
+      anthropic: { type: "oauth", access: "a", refresh: "r", expires: 1 },
+    });
+  });
+
+  it("writeSeededAuth does not overwrite the winner when two starts use stale snapshots", async () => {
+    createHarness();
+    const first = { access: "first", refresh: "r1", expires: 1 };
+    const second = { access: "second", refresh: "r2", expires: 2 };
+
+    await expect(writeSeededAuth(first)).resolves.toBe(true);
+    await expect(writeSeededAuth(second)).resolves.toBe(false);
+
+    const raw: unknown = JSON.parse(readFileSync(authPath(), "utf8"));
+    expect(raw).toEqual(seedAnthropicAuth({}, first));
+  });
+
+  it("writeSeededAuth leaves an existing anthropic credential untouched", async () => {
+    createHarness();
+    const current = {
+      openai: { type: "apikey", key: "keep" },
+      anthropic: { type: "oauth", access: "winner", refresh: "winner", expires: 1 },
+    };
+    writeFileSync(authPath(), JSON.stringify(current));
+
+    await expect(writeSeededAuth({ access: "loser", refresh: "loser", expires: 2 })).resolves.toBe(
+      false,
+    );
+
+    const raw: unknown = JSON.parse(readFileSync(authPath(), "utf8"));
+    expect(raw).toEqual(current);
   });
 });
