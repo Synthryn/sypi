@@ -34,6 +34,7 @@ export {
 	type ProfileScopedStateOptions,
 	type ProfileStateMigrationResult,
 } from "./profile-state.ts";
+export { EffortPreferences, isThinkingLevel, THINKING_LEVELS, type EffortTarget } from "./effort.ts";
 // Extensions system
 export {
 	type AgentEndEvent,

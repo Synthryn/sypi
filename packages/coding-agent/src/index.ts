@@ -79,6 +79,7 @@ export {
 	type ProfileScopedStateOptions,
 	type ProfileStateMigrationResult,
 } from "./core/profile-state.ts";
+export { EffortPreferences, isThinkingLevel, THINKING_LEVELS, type EffortTarget } from "./core/effort.ts";
 // Compaction
 export {
 	type BranchPreparation,
