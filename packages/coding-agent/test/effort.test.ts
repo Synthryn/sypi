@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ThinkingLevel } from "@synthryn/sypi-agent-core";
@@ -41,6 +41,13 @@ describe("EffortPreferences", () => {
 		expect(isThinkingLevel(1)).toBe(false);
 	});
 
+	it("does not create preference state until a choice is saved", () => {
+		const preference = preferences();
+		expect(existsSync(preference.path)).toBe(false);
+		expect(preference.resolve()).toBe("medium");
+		expect(existsSync(preference.path)).toBe(false);
+	});
+
 	it("uses saved profile state before declared default without affecting another profile", () => {
 		const global = preferences();
 		expect(global.resolve()).toBe("medium");
@@ -55,6 +62,23 @@ describe("EffortPreferences", () => {
 		trusted.write("max");
 		expect(trusted.resolve()).toBe("max");
 		expect(global.resolve()).toBe("low");
+	});
+
+	it("imports the legacy flat map without taking over its file", () => {
+		writeFileSync(join(agentDir, "effort.json"), '{"personal":"low","work":"max","bad":"invalid"}\n');
+		const global = preferences();
+		expect(global.path).toBe(join(agentDir, "effort-preferences.json"));
+		expect(global.resolve()).toBe("low");
+		pin("work");
+		expect(preferences(true).resolve()).toBe("max");
+		expect(readFileSync(join(agentDir, "effort.json"), "utf-8")).toContain('"personal":"low"');
+	});
+
+	it("uses an explicit session choice before stored profile effort", () => {
+		const preference = preferences();
+		preference.write("low");
+		expect(preference.resolveFor("max")).toBe("max");
+		expect(preference.resolveFor(undefined)).toBe("low");
 	});
 
 	it("ignores untrusted project effort and invalid effective defaults", () => {

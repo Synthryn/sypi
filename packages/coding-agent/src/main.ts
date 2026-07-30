@@ -41,6 +41,7 @@ import { applyHttpProxySettings, configureHttpDispatcher } from "./core/http-dis
 import { resolveCliModel, resolveModelScope, type ScopedModel } from "./core/model-resolver.ts";
 import { ModelRuntime } from "./core/model-runtime.ts";
 import { restoreStdout, takeOverStdout } from "./core/output-guard.ts";
+import { EffortPreferences } from "./core/effort.ts";
 import { readThirdPartyNotices } from "./core/third-party-notices.ts";
 import { type AppMode, resolveProjectTrusted } from "./core/project-trust.ts";
 import type { CreateAgentSessionOptions } from "./core/sdk.ts";
@@ -825,6 +826,14 @@ export async function main(args: string[], options?: MainOptions) {
 			settingsManager,
 		);
 		diagnostics.push(...sessionOptionDiagnostics);
+		const hasExistingSession = sessionManager.buildSessionContext().messages.length > 0;
+		if (!hasExistingSession && sessionOptions.thinkingLevel === undefined) {
+			sessionOptions.thinkingLevel = new EffortPreferences({
+				cwd,
+				agentDir,
+				projectTrusted,
+			}).resolve();
+		}
 
 		if (parsed.apiKey) {
 			if (!sessionOptions.model) {
