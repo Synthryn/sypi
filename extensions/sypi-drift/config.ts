@@ -6,7 +6,7 @@
  */
 import { Type } from "typebox";
 import { Check } from "typebox/value";
-import { activeProfile, readProfile } from "../../core/profile.ts";
+import { resolveProfile } from "../../core/profile.ts";
 import type { NightWindow } from "./nag.ts";
 
 export interface DriftConfig {
@@ -70,8 +70,8 @@ export function resolveConfig(raw: RawDrift | undefined): DriftConfig {
 }
 
 /** Any read/parse/shape failure yields the safe defaults, never disarming or over-arming drift. */
-export function readDriftConfig(cwd: string): DriftConfig {
-  const profile = readProfile(activeProfile(cwd));
+export function readDriftConfig(cwd: string, projectTrusted = false): DriftConfig {
+  const profile = resolveProfile(cwd, projectTrusted);
   if (profile === undefined) return DEFAULT_CONFIG;
   const raw = (profile as unknown as { drift?: unknown }).drift;
   if (raw === undefined) return DEFAULT_CONFIG;

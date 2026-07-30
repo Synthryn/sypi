@@ -312,7 +312,10 @@ export default function (pi: ExtensionAPI): void {
         return;
       }
 
-      const paths = findMarkdownFiles(ctx.cwd, readViewConfig(ctx.cwd).maxMdFiles);
+      const paths = findMarkdownFiles(
+        ctx.cwd,
+        readViewConfig(ctx.cwd, ctx.isProjectTrusted()).maxMdFiles,
+      );
       if (paths.length === 0) {
         ctx.ui.notify("md: no markdown files found in project", "info");
         return;

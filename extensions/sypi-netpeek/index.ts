@@ -47,7 +47,7 @@ export interface NetpeekDeps {
   readFile: (path: string) => string;
   timeoutMs?: number;
   /** Tunables per cwd; the default reads the active profile's `netpeek` block. */
-  config?: (cwd: string) => NetpeekConfig;
+  config?: (cwd: string, projectTrusted: boolean) => NetpeekConfig;
 }
 
 interface NetpeekState {
@@ -57,8 +57,10 @@ interface NetpeekState {
   clients: Map<string, CdpClient>;
 }
 
-function configFor(deps: NetpeekDeps, cwd: string): NetpeekConfig {
-  return deps.config !== undefined ? deps.config(cwd) : readNetpeekConfig(cwd);
+function configFor(deps: NetpeekDeps, ctx: ExtensionContext): NetpeekConfig {
+  return deps.config !== undefined
+    ? deps.config(ctx.cwd, ctx.isProjectTrusted())
+    : readNetpeekConfig(ctx.cwd, ctx.isProjectTrusted());
 }
 
 function bufferFor(state: NetpeekState, config: NetpeekConfig): NetworkBuffer {
@@ -240,7 +242,7 @@ async function dispatch(
   params: Record<string, unknown>,
 ): Promise<ToolResult> {
   const op = readString(params, "op");
-  const config = configFor(deps, ctx.cwd);
+  const config = configFor(deps, ctx);
   const buffer = bufferFor(state, config);
   switch (op) {
     case "attach":

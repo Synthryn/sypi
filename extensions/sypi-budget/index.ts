@@ -51,7 +51,7 @@ const MAX_INVALIDATION_LOG = 20;
 const NO_LEGEND = (): string[] => [];
 
 export interface BudgetDeps {
-  readConfig?: (cwd: string) => BudgetConfig;
+  readConfig?: (cwd: string, projectTrusted: boolean) => BudgetConfig;
 }
 
 interface PrefixFingerprint {
@@ -328,7 +328,7 @@ export function registerBudget(pi: ExtensionAPI, deps: BudgetDeps = {}): void {
   };
 
   pi.on("session_start", (_event, ctx) => {
-    config = readConfig(ctx.cwd);
+    config = readConfig(ctx.cwd, ctx.isProjectTrusted());
     fingerprint = undefined;
     state.plan = undefined;
     state.ledger = undefined;

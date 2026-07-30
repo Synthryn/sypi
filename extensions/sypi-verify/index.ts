@@ -56,7 +56,11 @@ export type CommandRunner = (
 ) => Promise<{ exitCode: number; output: string }>;
 
 /** Produces diagnostics for one file, or `undefined` when none can be obtained (fail-closed). */
-export type DiagnosticsProvider = (file: string, cwd: string) => Promise<Finding[] | undefined>;
+export type DiagnosticsProvider = (
+  file: string,
+  cwd: string,
+  projectTrusted: boolean,
+) => Promise<Finding[] | undefined>;
 
 /** A compact `git diff --stat` churn summary for `files`, or `""` when git is unavailable. */
 export type GitStatProvider = (files: readonly string[], cwd: string) => Promise<string>;
@@ -79,7 +83,7 @@ export interface VerifyDeps {
   gitStat?: GitStatProvider;
   dirtySnapshot?: DirtySnapshotProvider;
   probeFile?: FileProbe;
-  readConfig?: (cwd: string) => VerifyConfig;
+  readConfig?: (cwd: string, projectTrusted: boolean) => VerifyConfig;
   now?: () => number;
   /** sypi-survey's detected repo toolchains, for the formatter suggestion. */
   surveyToolchain?: SurveyToolchainProvider;
@@ -261,7 +265,7 @@ export function registerVerify(pi: ExtensionAPI, deps: VerifyDeps = {}): void {
   // files or a repo with no typecheck gate: the "no LSP" case.
   const diagnostics: DiagnosticsProvider =
     deps.diagnostics ??
-    (async (file, cwd) => {
+    (async (file, cwd, projectTrusted) => {
       if (!TS_LIKE.test(file)) return undefined;
       // Root the typecheck at the file's nearest repo, not the session cwd, so a
       // file inside a sub-repo is diagnosed by that repo's gate.
@@ -270,7 +274,7 @@ export function registerVerify(pi: ExtensionAPI, deps: VerifyDeps = {}): void {
       const gate = discover(root);
       const typecheck = gate.commands.find((c) => /typecheck|tsc|check/i.test(c.label));
       if (!gate.found || typecheck === undefined) return undefined;
-      const timeoutMs = readConfig(cwd).gateTimeoutMs;
+      const timeoutMs = readConfig(cwd, projectTrusted).gateTimeoutMs;
       const { output } = await runCommand(typecheck.command, typecheck.args, root, timeoutMs);
       const rel = relative(root, abs);
       return parseGateOutput(output, { cwd: root }).findings.filter(
@@ -326,7 +330,7 @@ export function registerVerify(pi: ExtensionAPI, deps: VerifyDeps = {}): void {
   // "already ran" from "never ran" (commandKind() has no "format" kind).
   const ranBashCommands = new Set<string>();
   // Rate limiter is (re)built lazily so a live config change to rateLimitMs takes effect.
-  let limiterWindow = readConfig("").rateLimitMs;
+  let limiterWindow = readConfig("", false).rateLimitMs;
   let limiter = new RateLimiter(limiterWindow);
   const limiterFor = (windowMs: number): RateLimiter => {
     if (windowMs !== limiterWindow) {
@@ -521,7 +525,7 @@ export function registerVerify(pi: ExtensionAPI, deps: VerifyDeps = {}): void {
 
   // --- tool_result: feed the ledger + diagnostics-on-edit -----------
   pi.on("tool_result", async (event, ctx) => {
-    const config = readConfig(ctx.cwd);
+    const config = readConfig(ctx.cwd, ctx.isProjectTrusted());
 
     if (event.toolName === "bash") {
       const command = typeof event.input["command"] === "string" ? event.input["command"] : "";
@@ -540,7 +544,7 @@ export function registerVerify(pi: ExtensionAPI, deps: VerifyDeps = {}): void {
     if (event.toolName === "read") {
       const path = typeof event.input["path"] === "string" ? event.input["path"] : "";
       if (config.diagnosticsOnEdit && path !== "" && !knownByFile.has(absPath(path, ctx.cwd))) {
-        await seedBaseline(path, ctx.cwd, diagnostics, knownByFile);
+        await seedBaseline(path, ctx.cwd, ctx.isProjectTrusted(), diagnostics, knownByFile);
       }
       return undefined;
     }
@@ -556,14 +560,20 @@ export function registerVerify(pi: ExtensionAPI, deps: VerifyDeps = {}): void {
 
     if (!config.diagnosticsOnEdit || files.length === 0) return undefined;
 
-    const appended = await diagnoseChanged(files, ctx.cwd, diagnostics, knownByFile);
+    const appended = await diagnoseChanged(
+      files,
+      ctx.cwd,
+      ctx.isProjectTrusted(),
+      diagnostics,
+      knownByFile,
+    );
     if (appended === undefined) return undefined;
     return { content: [...event.content, { type: "text" as const, text: appended }] };
   });
 
   // --- turn_end: green-lie / done-gate / test-on-nonzero / receipt ---
   pi.on("turn_end", async (event, ctx) => {
-    const config = readConfig(ctx.cwd);
+    const config = readConfig(ctx.cwd, ctx.isProjectTrusted());
     const nowMs = now();
     const night = isNight(new Date(nowMs), config.night);
     const rate = limiterFor(config.rateLimitMs);
@@ -715,12 +725,13 @@ export function registerVerify(pi: ExtensionAPI, deps: VerifyDeps = {}): void {
 async function diagnoseChanged(
   files: string[],
   cwd: string,
+  projectTrusted: boolean,
   diagnostics: DiagnosticsProvider,
   knownByFile: Map<string, Set<string>>,
 ): Promise<string | undefined> {
   const blocks: string[] = [];
   for (const file of files) {
-    const findings = await diagnostics(file, cwd);
+    const findings = await diagnostics(file, cwd, projectTrusted);
     if (findings === undefined || findings.length === 0) continue;
     // A baseline seeded at read-time holds the file's pre-existing findings,
     // so on the first edit only edit-introduced errors are fresh. With no
@@ -750,10 +761,11 @@ async function diagnoseChanged(
 async function seedBaseline(
   file: string,
   cwd: string,
+  projectTrusted: boolean,
   diagnostics: DiagnosticsProvider,
   knownByFile: Map<string, Set<string>>,
 ): Promise<void> {
-  const findings = await diagnostics(file, cwd);
+  const findings = await diagnostics(file, cwd, projectTrusted);
   if (findings === undefined) return;
   knownByFile.set(absPath(file, cwd), new Set(findings.map((f) => f.fingerprint)));
 }

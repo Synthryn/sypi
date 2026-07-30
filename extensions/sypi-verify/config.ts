@@ -6,7 +6,7 @@
  */
 import { Type } from "typebox";
 import { Check } from "typebox/value";
-import { activeProfile, readProfile } from "../../core/profile.ts";
+import { resolveProfile } from "../../core/profile.ts";
 
 /** A local-time "don't-nag" window; `end` may wrap past midnight. */
 export interface NightWindow {
@@ -122,8 +122,8 @@ export function resolveConfig(raw: RawVerify | undefined): VerifyConfig {
  * Read the active profile's `verify` config, validated. Any read/parse/shape
  * failure yields the defaults, so a broken profile never disarms verification.
  */
-export function readVerifyConfig(cwd: string): VerifyConfig {
-  const profile = readProfile(activeProfile(cwd));
+export function readVerifyConfig(cwd: string, projectTrusted = false): VerifyConfig {
+  const profile = resolveProfile(cwd, projectTrusted);
   if (profile === undefined) return DEFAULT_CONFIG;
   const raw = (profile as unknown as { verify?: unknown }).verify;
   if (raw === undefined) return DEFAULT_CONFIG;

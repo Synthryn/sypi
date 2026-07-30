@@ -4,11 +4,10 @@
  * the default and fires a one-shot warning.
  */
 import {
-  activeProfile,
   type ConfigCoercer,
   type ConfigCoercers,
   readExtConfig,
-  readProfile,
+  resolveProfile,
 } from "../../core/profile.ts";
 
 export interface ViewConfig {
@@ -23,7 +22,7 @@ const coercePositiveInt: ConfigCoercer<number> = (raw) =>
 
 const COERCERS: ConfigCoercers<ViewConfig> = { maxMdFiles: coercePositiveInt };
 
-export function readViewConfig(cwd: string): ViewConfig {
-  const profile = readProfile(activeProfile(cwd));
+export function readViewConfig(cwd: string, projectTrusted = false): ViewConfig {
+  const profile = resolveProfile(cwd, projectTrusted);
   return readExtConfig(profile?.view, COERCERS, DEFAULT_VIEW_CONFIG, { scope: "view" });
 }

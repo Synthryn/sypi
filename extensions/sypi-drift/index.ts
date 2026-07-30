@@ -27,12 +27,13 @@ type ResultBlock =
 interface DriftCtx {
   cwd: string;
   hasUI: boolean;
+  isProjectTrusted(): boolean;
   sessionManager?: { getEntries?: () => unknown[] };
 }
 
 /** Injection seams so the extension is driven deterministically in tests. */
 export interface DriftDeps {
-  readConfig?: (cwd: string) => DriftConfig;
+  readConfig?: (cwd: string, projectTrusted: boolean) => DriftConfig;
   classify?: AskClassifier;
   now?: () => number;
   recentContext?: (ctx: DriftCtx) => string;
@@ -90,7 +91,7 @@ export function registerDrift(pi: ExtensionAPI, deps: DriftDeps = {}): void {
   // Rate limiter is (re)built lazily so a live config change to rateLimitMs takes
   // effect. The classifier and detour nudge use distinct keys, so their windows
   // are independent within the one limiter.
-  let limiterWindow = readConfig("").rateLimitMs;
+  let limiterWindow = readConfig("", false).rateLimitMs;
   let limiter = new RateLimiter(limiterWindow);
   const limiterFor = (windowMs: number): RateLimiter => {
     if (windowMs !== limiterWindow) {
@@ -104,7 +105,7 @@ export function registerDrift(pi: ExtensionAPI, deps: DriftDeps = {}): void {
   pi.on("tool_call", async (event, ctx) => {
     const typed = event as unknown as ToolEvent;
     const driftCtx = ctx as unknown as DriftCtx;
-    const config = readConfig(driftCtx.cwd);
+    const config = readConfig(driftCtx.cwd, driftCtx.isProjectTrusted());
 
     // Anti-nag gates, cheapest-first — all deterministic, BEFORE any spawn.
     if (!config.classifier) return undefined; // opt-in: off by default
@@ -137,7 +138,7 @@ export function registerDrift(pi: ExtensionAPI, deps: DriftDeps = {}): void {
   pi.on("tool_result", async (event, ctx) => {
     const typed = event as unknown as ToolEvent;
     const driftCtx = ctx as unknown as DriftCtx;
-    const config = readConfig(driftCtx.cwd);
+    const config = readConfig(driftCtx.cwd, driftCtx.isProjectTrusted());
     if (!config.detour) return undefined;
 
     const input = typed.input ?? {};

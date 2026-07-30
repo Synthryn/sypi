@@ -23,7 +23,7 @@ import { type CacheAuditConfig, readCacheAuditConfig } from "./config.ts";
 /** Injection seam so the passive path is driven deterministically in tests. */
 export interface CacheAuditDeps {
   /** Resolve the active `cacheaudit` config; defaults to the profile reader. */
-  readConfig?: (cwd: string) => CacheAuditConfig;
+  readConfig?: (cwd: string, projectTrusted: boolean) => CacheAuditConfig;
 }
 
 function messageText(content: unknown): string {
@@ -110,7 +110,7 @@ export function registerCacheAudit(pi: ExtensionAPI, deps: CacheAuditDeps = {}):
     // Strip the tail turn: volatile content in the live, uncached turn is expected.
     prefixMessages = messages.length > 0 ? messages.slice(0, -1) : [];
 
-    if (!passiveDone && readConfig(ctx.cwd).auto) {
+    if (!passiveDone && readConfig(ctx.cwd, ctx.isProjectTrusted()).auto) {
       passiveDone = true;
       // Passive path audits only system + tools (deepest region) to stay cheap;
       // the growing message list is left to the on-demand command.

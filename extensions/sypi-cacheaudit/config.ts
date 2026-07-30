@@ -7,7 +7,7 @@
  */
 import { Type } from "typebox";
 import { Check } from "typebox/value";
-import { activeProfile, readProfile } from "../../core/profile.ts";
+import { resolveProfile } from "../../core/profile.ts";
 
 export interface CacheAuditConfig {
   /** Run the passive once-per-session prefix scan and notify on high-severity hits. */
@@ -24,8 +24,8 @@ const CACHEAUDIT_SCHEMA = Type.Object({
 type RawCacheAudit = { auto?: boolean };
 
 /** Read the active profile's `cacheaudit` config; any failure yields the default. */
-export function readCacheAuditConfig(cwd: string): CacheAuditConfig {
-  const profile = readProfile(activeProfile(cwd));
+export function readCacheAuditConfig(cwd: string, projectTrusted = false): CacheAuditConfig {
+  const profile = resolveProfile(cwd, projectTrusted);
   if (profile === undefined) return DEFAULT_CACHEAUDIT_CONFIG;
   const raw = (profile as unknown as { cacheaudit?: unknown }).cacheaudit;
   if (raw === undefined) return DEFAULT_CACHEAUDIT_CONFIG;

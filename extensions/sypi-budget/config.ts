@@ -7,7 +7,7 @@
  */
 import { Type } from "typebox";
 import { Check } from "typebox/value";
-import { activeProfile, readProfile } from "../../core/profile.ts";
+import { resolveProfile } from "../../core/profile.ts";
 import { TOKENIZER_FAMILIES, type TokenizerFamily } from "../../core/tokens.ts";
 import { DEFAULT_BREAKPOINT_LIMIT } from "./breakpoints.ts";
 
@@ -90,8 +90,8 @@ function readFamilies(raw: Record<string, string> | undefined): Record<string, T
   return out;
 }
 
-export function readBudgetConfig(cwd: string): BudgetConfig {
-  const profile = readProfile(activeProfile(cwd));
+export function readBudgetConfig(cwd: string, projectTrusted = false): BudgetConfig {
+  const profile = resolveProfile(cwd, projectTrusted);
   if (profile === undefined) return DEFAULT_BUDGET_CONFIG;
   const raw: unknown = profile.budget;
   if (raw === undefined) return DEFAULT_BUDGET_CONFIG;

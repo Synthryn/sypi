@@ -4,11 +4,10 @@
  * takes the default and fires a one-shot warning.
  */
 import {
-  activeProfile,
   type ConfigCoercer,
   type ConfigCoercers,
   readExtConfig,
-  readProfile,
+  resolveProfile,
 } from "../../core/profile.ts";
 
 export interface NetpeekConfig {
@@ -35,7 +34,7 @@ const COERCERS: ConfigCoercers<NetpeekConfig> = {
   timeoutMs: coercePositiveInt,
 };
 
-export function readNetpeekConfig(cwd: string): NetpeekConfig {
-  const profile = readProfile(activeProfile(cwd));
+export function readNetpeekConfig(cwd: string, projectTrusted = false): NetpeekConfig {
+  const profile = resolveProfile(cwd, projectTrusted);
   return readExtConfig(profile?.netpeek, COERCERS, DEFAULT_NETPEEK_CONFIG, { scope: "netpeek" });
 }
