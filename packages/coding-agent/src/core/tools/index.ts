@@ -1,4 +1,23 @@
 export {
+	applyParsedPatch,
+	ApplyPatchError,
+	applyUpdatePatch,
+	createApplyPatchTool,
+	createApplyPatchToolDefinition,
+	isApplyPatchModel,
+	parseApplyPatch,
+	type AppliedPatchChange,
+	type ApplyPatchOperation,
+	type ApplyPatchOptions,
+	type ApplyPatchToolDetails,
+	type ApplyPatchToolInput,
+	type ApplyPatchToolOptions,
+	type ParsedApplyPatch,
+	type PatchLine,
+	type PatchLineKind,
+	type UpdateHunk,
+} from "./apply-patch.ts";
+export {
 	type BashOperations,
 	type BashSpawnContext,
 	type BashSpawnHook,

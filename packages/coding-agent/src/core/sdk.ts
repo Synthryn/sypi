@@ -19,6 +19,7 @@ import { time } from "./timings.ts";
 import { sanitizeToolPairs } from "./tool-pairs.ts";
 import {
 	createBashTool,
+	createApplyPatchTool,
 	createCodingTools,
 	createEditTool,
 	createFindTool,
@@ -119,6 +120,7 @@ export {
 	createReadOnlyTools,
 	createReadTool,
 	createBashTool,
+	createApplyPatchTool,
 	createEditTool,
 	createWriteTool,
 	createGrepTool,
