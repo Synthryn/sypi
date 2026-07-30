@@ -1,7 +1,8 @@
 /**
  * sypi-core/oauth-code — RFC-6749 authorization-code flow with PKCE, for
- * providers that only offer the browser grant. Redirect is captured by a
- * local loopback HTTP server (injectable, so tests run fully offline).
+ * providers that only offer the browser grant. Redirect is captured by a local
+ * loopback HTTP server, or pasted back by hand when no browser can reach it
+ * (both injectable, so tests run fully offline).
  */
 import { createHash, randomBytes } from "node:crypto";
 import { createServer } from "node:http";
@@ -50,6 +51,14 @@ export type AuthCodeCallbackWaiter = (
   expectedState: string,
 ) => Promise<AuthCodeCallbackResult>;
 
+/**
+ * Collects the authorization code by hand, for a machine whose browser cannot
+ * reach the loopback redirect. Shaped like the host's login prompt callback so a
+ * caller passes that straight through; anything but a string back means the host
+ * has no input surface, leaving the loopback the only way to finish.
+ */
+export type AuthCodePasteReader = (prompt: { message: string }) => Promise<string> | string | void;
+
 export interface AuthCodeLoginConfig {
   /** authorization_endpoint (browser consent page). */
   authUrl: string;
@@ -72,6 +81,10 @@ export interface AuthCodeLoginConfig {
   now?: () => number;
   random?: (size: number) => Buffer;
   waitForCallback?: AuthCodeCallbackWaiter;
+  /** Paste fallback for a login with no browser on this machine — a headless box,
+   * an SSH session, a container. Raced against the loopback capture, so a
+   * redirect that does arrive still finishes the login with nothing typed. */
+  promptForCode?: AuthCodePasteReader;
   /** Loopback-server timeout (default 5 minutes). */
   timeoutMs?: number;
 }
@@ -115,8 +128,73 @@ function toTokens(body: Record<string, unknown>, now: () => number): OAuthTokens
   return tokens;
 }
 
-/** Default waiter: a one-shot loopback HTTP server on the redirect URI. */
-function waitOnLoopback(redirectUri: string, timeoutMs: number): Promise<AuthCodeCallbackResult> {
+const PASTE_PROMPT =
+  "paste the authorization code, or the full redirect url your browser landed on";
+
+const CALLBACK_PARAMS = ["code", "state", "error", "error_description"] as const;
+
+function callbackFromParams(params: URLSearchParams): AuthCodeCallbackResult {
+  const result: AuthCodeCallbackResult = {};
+  const code = params.get("code");
+  if (code !== null) result.code = code;
+  const state = params.get("state");
+  if (state !== null) result.state = state;
+  const error = params.get("error");
+  if (error !== null) result.error = error;
+  const description = params.get("error_description");
+  if (description !== null) result.errorDescription = description;
+  return result;
+}
+
+/** A pasted value counts as a redirect only when it parses and carries at least
+ *  one callback param, so a bare code is never read as a URL with a scheme. */
+function asRedirectUrl(value: string): URL | undefined {
+  try {
+    const url = new URL(value);
+    return CALLBACK_PARAMS.some((name) => url.searchParams.has(name)) ? url : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Never settles, so an absent arm of a race cannot decide it. */
+function neverSettles<T>(): Promise<T> {
+  return new Promise<T>(() => undefined);
+}
+
+async function readPastedCallback(
+  prompt: AuthCodePasteReader,
+  expectedState: string,
+): Promise<AuthCodeCallbackResult> {
+  const answer = await prompt({ message: PASTE_PROMPT });
+  if (typeof answer !== "string") return neverSettles();
+  const pasted = answer.trim();
+  if (pasted === "") {
+    throw new OAuthError(
+      "no_code",
+      "no authorization code pasted - paste the code or the full redirect url from the browser",
+    );
+  }
+  const url = asRedirectUrl(pasted);
+  const result: AuthCodeCallbackResult =
+    url === undefined ? { code: pasted } : callbackFromParams(url.searchParams);
+  // A bare pasted code carries no state. This running login is already the
+  // binding that state stands in for, so adopt the value it expects.
+  if (result.state === undefined && result.error === undefined) result.state = expectedState;
+  return result;
+}
+
+/** Waiter that completes the flow from a code or redirect URL the user pastes. */
+export function pastedCallbackWaiter(prompt: AuthCodePasteReader): AuthCodeCallbackWaiter {
+  return (_redirectUri, expectedState) => readPastedCallback(prompt, expectedState);
+}
+
+/** A one-shot loopback HTTP server on the redirect URI. */
+function waitOnLoopback(
+  redirectUri: string,
+  timeoutMs: number,
+  cancel?: AbortSignal,
+): Promise<AuthCodeCallbackResult> {
   const target = new URL(redirectUri);
   return new Promise((resolve, reject) => {
     const server = createServer((request, response) => {
@@ -128,18 +206,9 @@ function waitOnLoopback(redirectUri: string, timeoutMs: number): Promise<AuthCod
       }
       response.setHeader("Content-Type", "text/html");
       response.end("<html><body>Login complete — you can close this tab.</body></html>");
-      const result: AuthCodeCallbackResult = {};
-      const code = url.searchParams.get("code");
-      if (code !== null) result.code = code;
-      const state = url.searchParams.get("state");
-      if (state !== null) result.state = state;
-      const error = url.searchParams.get("error");
-      if (error !== null) result.error = error;
-      const description = url.searchParams.get("error_description");
-      if (description !== null) result.errorDescription = description;
       clearTimeout(timer);
       server.close();
-      resolve(result);
+      resolve(callbackFromParams(url.searchParams));
     });
     const timer = setTimeout(() => {
       server.close();
@@ -150,8 +219,43 @@ function waitOnLoopback(redirectUri: string, timeoutMs: number): Promise<AuthCod
       clearTimeout(timer);
       reject(new OAuthError("callback_server", `loopback server failed: ${error.message}`));
     });
+    cancel?.addEventListener(
+      "abort",
+      () => {
+        clearTimeout(timer);
+        server.close();
+        reject(new OAuthError("cancelled", "loopback capture cancelled"));
+      },
+      { once: true },
+    );
     server.listen(target.port === "" ? 80 : Number(target.port), target.hostname);
   });
+}
+
+/** Races the loopback capture against a pasted redirect. A loopback failure — an
+ *  unbindable port in a container, or the timeout — never decides the login by
+ *  itself, because those are the machines the paste path exists for. */
+async function waitForFirstCallback(
+  redirectUri: string,
+  expectedState: string,
+  timeoutMs: number,
+  prompt: AuthCodePasteReader,
+): Promise<AuthCodeCallbackResult> {
+  const cancelLoopback = new AbortController();
+  const loopback = waitOnLoopback(redirectUri, timeoutMs, cancelLoopback.signal);
+  const pasted = readPastedCallback(prompt, expectedState);
+  try {
+    return await Promise.race([loopback.catch(() => pasted), pasted]);
+  } finally {
+    cancelLoopback.abort();
+  }
+}
+
+function defaultWaiter(config: AuthCodeLoginConfig): AuthCodeCallbackWaiter {
+  const timeoutMs = config.timeoutMs ?? 300_000;
+  const prompt = config.promptForCode;
+  if (prompt === undefined) return (uri) => waitOnLoopback(uri, timeoutMs);
+  return (uri, expectedState) => waitForFirstCallback(uri, expectedState, timeoutMs, prompt);
 }
 
 export async function authCodeLogin(config: AuthCodeLoginConfig): Promise<OAuthTokens> {
@@ -177,8 +281,7 @@ export async function authCodeLogin(config: AuthCodeLoginConfig): Promise<OAuthT
     authorize.searchParams.set(key, value);
   }
 
-  const wait =
-    config.waitForCallback ?? ((uri) => waitOnLoopback(uri, config.timeoutMs ?? 300_000));
+  const wait = config.waitForCallback ?? defaultWaiter(config);
   const pending = wait(config.redirectUri, state);
   config.onAuthUrl(authorize.toString());
   const callback = await pending;
