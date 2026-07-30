@@ -9,7 +9,7 @@ import baseConfig from "../../vitest.base.ts";
  * `--mode live`) alone.
  *
  * Stored credentials resolve out of a throwaway path unless the run sets
- * `PI_CODING_AGENT_DIR`; see `test/oauth.ts`. A live run left unconfigured
+ * `SYPI_CODING_AGENT_DIR`; see `test/oauth.ts`. A live run left unconfigured
  * therefore reads and rewrites nobody's real credential file.
  */
 const liveProviderTests = [

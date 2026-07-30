@@ -21,12 +21,12 @@ import { builtinProviders } from "../src/providers/all.ts";
  * credentials, so an unconfigured live run resolves nothing, its provider cases
  * skip, and nothing is written anywhere.
  *
- * To run the live suites against real credentials, set `PI_CODING_AGENT_DIR` to
+ * To run the live suites against real credentials, set `SYPI_CODING_AGENT_DIR` to
  * the agent home holding them. That run reads and rewrites that file, which is
  * what was asked for.
  */
 function agentDir(): string {
-	const override = process.env.PI_CODING_AGENT_DIR;
+	const override = process.env.SYPI_CODING_AGENT_DIR;
 	if (override !== undefined && override !== "") return override;
 	return join(tmpdir(), `sypi-live-auth-${process.pid}`);
 }

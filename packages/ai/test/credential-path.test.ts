@@ -1,10 +1,10 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "fs";
 import { homedir, tmpdir } from "os";
 import { join } from "path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { authPath, resolveApiKey } from "./oauth.ts";
 
-const AGENT_DIR_ENV = "PI_CODING_AGENT_DIR";
+const AGENT_DIR_ENV = "SYPI_CODING_AGENT_DIR";
 
 describe("live-suite credential path", () => {
 	let saved: string | undefined;
@@ -49,7 +49,9 @@ describe("live-suite credential path", () => {
 
 		await expect(resolveApiKey("anthropic")).resolves.toBe("access-token");
 
-		expect(JSON.parse(readFileSync(join(home, "auth.json"), "utf-8"))).toEqual({ anthropic: credential });
+		const storedPath = join(home, "auth.json");
+		expect(JSON.parse(readFileSync(storedPath, "utf-8"))).toEqual({ anthropic: credential });
+		expect(statSync(storedPath).mode & 0o777).toBe(0o600);
 		delete process.env[AGENT_DIR_ENV];
 		expect(existsSync(authPath())).toBe(false);
 	});
