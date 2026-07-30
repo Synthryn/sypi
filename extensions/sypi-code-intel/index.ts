@@ -841,15 +841,20 @@ export function registerCodeIntel(
             : `"${result.title}" has no direct edit to apply (command-only action)`;
           return ok(body, "code-actions", result.changed.length);
         }
-        const locations =
-          params.op === "defs"
-            ? await backend.definitions(path, position)
-            : await backend.references(path, position);
-        const body =
-          locations.length === 0
-            ? `no ${params.op}`
-            : locations.map((l) => formatLocation(l)).join("\n");
-        return ok(body, params.op, locations.length);
+        if (params.op === "defs" || params.op === "refs") {
+          const locations =
+            params.op === "defs"
+              ? await backend.definitions(path, position)
+              : await backend.references(path, position);
+          const body =
+            locations.length === 0
+              ? `no ${params.op}`
+              : locations.map((l) => formatLocation(l)).join("\n");
+          return ok(body, params.op, locations.length);
+        }
+        // An op added to the union without a branch must fail loudly here.
+        const never: never = params.op;
+        return fail(`unknown op: ${String(never)}`);
       } catch (error) {
         return fail(error instanceof Error ? error.message : String(error));
       }

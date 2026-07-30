@@ -313,6 +313,19 @@ describe("code-intel tool", () => {
     expect((await h.callTool("code_intel", { op: "defs", path: "a.ts" })).isError).toBe(true);
   });
 
+  it("rejects an op outside the union instead of running refs", async () => {
+    const h = createHarness();
+    registerCodeIntel(h.pi, () => fakeBackend());
+    const result = await h.callTool("code_intel", {
+      op: "callers",
+      path: "a.ts",
+      line: 0,
+      character: 6,
+    });
+    expect(result.isError).toBe(true);
+    expect(result.content[0]?.text).toBe("unknown op: callers");
+  });
+
   it("loads as an extension without throwing", async () => {
     const h = createHarness();
     await expect(h.load(extension)).resolves.toBeUndefined();
