@@ -2,13 +2,13 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { writeProfile } from "../core/profile.ts";
-import { createHarness } from "../test/harness.ts";
-import { readBudgetConfig } from "./sypi-budget/config.ts";
-import { readCacheAuditConfig } from "./sypi-cacheaudit/config.ts";
-import { readDriftConfig } from "./sypi-drift/config.ts";
-import { readNetpeekConfig } from "./sypi-netpeek/config.ts";
-import { readVerifyConfig } from "./sypi-verify/config.ts";
-import { readViewConfig } from "./sypi-view/config.ts";
+import { readBudgetConfig } from "../extensions/sypi-budget/config.ts";
+import { readCacheAuditConfig } from "../extensions/sypi-cacheaudit/config.ts";
+import { readDriftConfig } from "../extensions/sypi-drift/config.ts";
+import { readNetpeekConfig } from "../extensions/sypi-netpeek/config.ts";
+import { readVerifyConfig } from "../extensions/sypi-verify/config.ts";
+import { readViewConfig } from "../extensions/sypi-view/config.ts";
+import { createHarness } from "./harness.ts";
 
 describe("profile config trust", () => {
   it("uses a project profile layer only after project trust", () => {

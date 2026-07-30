@@ -34,7 +34,7 @@ export interface OscDeps {
   /** Detected terminal capabilities (defaults to a live env probe). */
   caps: TerminalCaps;
   /** Resolve the active profile's toggles (defaults to the profile reader). */
-  readConfig: (cwd: string) => OscConfig;
+  readConfig: (cwd: string, projectTrusted?: boolean) => OscConfig;
 }
 
 function defaultDeps(): OscDeps {
@@ -80,7 +80,7 @@ export function createOscExtension(pi: ExtensionAPI, deps: OscDeps): void {
   if (caps.hyperlinks) {
     pi.on("tool_result", (event, ctx) => {
       if (!isInteractive(ctx)) return undefined;
-      if (!readConfig(ctx.cwd).hyperlinks) return undefined;
+      if (!readConfig(ctx.cwd, ctx.isProjectTrusted()).hyperlinks) return undefined;
       let changed = false;
       const content = event.content.map((item) => {
         if (item.type !== "text") return item;
@@ -98,12 +98,12 @@ export function createOscExtension(pi: ExtensionAPI, deps: OscDeps): void {
   if (caps.marks) {
     pi.on("turn_start", (_event, ctx) => {
       if (!isInteractive(ctx)) return;
-      if (!readConfig(ctx.cwd).marks) return;
+      if (!readConfig(ctx.cwd, ctx.isProjectTrusted()).marks) return;
       write(promptMark() + outputMark());
     });
     pi.on("turn_end", (event, ctx) => {
       if (!isInteractive(ctx)) return;
-      if (!readConfig(ctx.cwd).marks) return;
+      if (!readConfig(ctx.cwd, ctx.isProjectTrusted()).marks) return;
       write(commandFinishedMark(turnFailed(event.toolResults) ? 1 : 0));
     });
   }
@@ -112,12 +112,12 @@ export function createOscExtension(pi: ExtensionAPI, deps: OscDeps): void {
   if (caps.progress) {
     pi.on("agent_start", (_event, ctx) => {
       if (!isInteractive(ctx)) return;
-      if (!readConfig(ctx.cwd).progress) return;
+      if (!readConfig(ctx.cwd, ctx.isProjectTrusted()).progress) return;
       write(progressIndeterminate());
     });
     const clear = (_event: unknown, ctx: ExtensionContext): void => {
       if (!isInteractive(ctx)) return;
-      if (!readConfig(ctx.cwd).progress) return;
+      if (!readConfig(ctx.cwd, ctx.isProjectTrusted()).progress) return;
       write(progressClear());
     };
     pi.on("agent_end", clear);

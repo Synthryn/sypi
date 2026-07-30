@@ -1,10 +1,10 @@
-import { writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Check } from "typebox/value";
 import { describe, expect, it } from "vitest";
 import { stateDir } from "../../core/paths.ts";
 import { createHarness, type Harness, type ToolResultLike } from "../../test/harness.ts";
-import { type PlaybookConfig, DEFAULT_CONFIG } from "./config.ts";
+import { type PlaybookConfig, DEFAULT_CONFIG, readPlaybookConfig } from "./config.ts";
 import { type PlaybookDeps, registerPlaybook } from "./index.ts";
 import { loadUserPlaybooks, type Playbook, PLAYBOOK_SCHEMA, SEED_PLAYBOOKS } from "./playbooks.ts";
 import {
@@ -139,6 +139,15 @@ describe("playbook injection", () => {
     const result = await toolResult(h, "read", { path: "Dockerfile" });
 
     expect(result.content.length).toBe(1);
+  });
+
+  it("honors project enablement only when trusted", () => {
+    const h = createHarness();
+    const dir = join(h.cwd, ".sypi");
+    mkdirSync(dir);
+    writeFileSync(join(dir, "profile.json"), JSON.stringify({ playbook: { enabled: true } }));
+    expect(readPlaybookConfig(h.cwd, false).enabled).toBe(false);
+    expect(readPlaybookConfig(h.cwd, true).enabled).toBe(true);
   });
 });
 

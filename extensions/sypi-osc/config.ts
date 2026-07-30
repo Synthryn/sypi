@@ -7,7 +7,7 @@
  */
 import { Type } from "typebox";
 import { Check } from "typebox/value";
-import { activeProfile, readProfile } from "../../core/profile.ts";
+import { resolveProfile } from "../../core/profile.ts";
 
 /** Resolved OSC toggles (every field defaulted). */
 export interface OscConfig {
@@ -52,8 +52,8 @@ export function resolveConfig(raw: RawOsc | undefined): OscConfig {
  * failure yields the all-off defaults: a broken profile never spontaneously
  * starts writing escapes.
  */
-export function readOscConfig(cwd: string): OscConfig {
-  const profile = readProfile(activeProfile(cwd));
+export function readOscConfig(cwd: string, projectTrusted = false): OscConfig {
+  const profile = resolveProfile(cwd, projectTrusted);
   if (profile === undefined) return DEFAULT_CONFIG;
   const raw = (profile as unknown as { osc?: unknown }).osc;
   if (raw === undefined) return DEFAULT_CONFIG;

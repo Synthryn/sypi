@@ -4,11 +4,10 @@
  * present-but-invalid takes the default and fires a one-shot warning.
  */
 import {
-  activeProfile,
   type ConfigCoercer,
   type ConfigCoercers,
   readExtConfig,
-  readProfile,
+  resolveProfile,
 } from "../../core/profile.ts";
 
 export interface ToolresultConfig {
@@ -55,8 +54,8 @@ const COERCERS: ConfigCoercers<ToolresultConfig> = {
   hardDetailsBytes: coercePositiveInt,
 };
 
-export function readToolresultConfig(cwd: string): ToolresultConfig {
-  const profile = readProfile(activeProfile(cwd));
+export function readToolresultConfig(cwd: string, projectTrusted = false): ToolresultConfig {
+  const profile = resolveProfile(cwd, projectTrusted);
   return readExtConfig(profile?.toolresult, COERCERS, DEFAULT_TOOLRESULT_CONFIG, {
     scope: "toolresult",
   });

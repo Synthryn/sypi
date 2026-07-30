@@ -5,11 +5,10 @@
  * here: cross-host refusal and hop count are SSRF hardening, not tuning.
  */
 import {
-  activeProfile,
   type ConfigCoercer,
   type ConfigCoercers,
   readExtConfig,
-  readProfile,
+  resolveProfile,
 } from "../../core/profile.ts";
 
 export interface SwaggerConfig {
@@ -40,7 +39,7 @@ const COERCERS: ConfigCoercers<SwaggerConfig> = {
   maxDepth: coercePositiveInt,
 };
 
-export function readSwaggerConfig(cwd?: string): SwaggerConfig {
-  const profile = readProfile(activeProfile(cwd));
+export function readSwaggerConfig(cwd?: string, projectTrusted = false): SwaggerConfig {
+  const profile = resolveProfile(cwd, projectTrusted);
   return readExtConfig(profile?.swagger, COERCERS, DEFAULT_SWAGGER_CONFIG, { scope: "swagger" });
 }

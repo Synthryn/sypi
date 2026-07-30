@@ -4,11 +4,10 @@
  * takes the default and fires a one-shot warning.
  */
 import {
-  activeProfile,
   type ConfigCoercer,
   type ConfigCoercers,
   readExtConfig,
-  readProfile,
+  resolveProfile,
 } from "../../core/profile.ts";
 
 export interface SessionsConfig {
@@ -30,8 +29,8 @@ const COERCERS: ConfigCoercers<SessionsConfig> = {
   nameMax: coercePositiveInt,
 };
 
-export function readSessionsConfig(cwd?: string): SessionsConfig {
-  const profile = readProfile(activeProfile(cwd));
+export function readSessionsConfig(cwd?: string, projectTrusted = false): SessionsConfig {
+  const profile = resolveProfile(cwd, projectTrusted);
   return readExtConfig(profile?.sessions, COERCERS, DEFAULT_SESSIONS_CONFIG, {
     scope: "sessions",
   });

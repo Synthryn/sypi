@@ -17,6 +17,7 @@ import {
   readExtConfig,
   type ReadExtConfigOptions,
   readProfile,
+  resolveProfile,
   writeProfile,
 } from "../../core/profile.ts";
 
@@ -94,16 +95,20 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /** The raw `notify` object off the active profile, or undefined when there is none. */
-function readNotifyBlock(cwd: string): unknown {
-  const profile = readProfile(activeProfile(cwd));
+function readNotifyBlock(cwd: string, projectTrusted = false): unknown {
+  const profile = resolveProfile(cwd, projectTrusted);
   if (profile === undefined) return undefined;
   return (profile as unknown as { notify?: unknown }).notify;
 }
 
 /** A present-but-invalid field takes the default and (when `onBadKey` is given)
  * fires a one-shot warning. Never reads the ntfy token. */
-export function readNotifyConfig(cwd: string, onBadKey?: OnBadKey): NotifyConfig {
-  const raw = readNotifyBlock(cwd);
+export function readNotifyConfig(
+  cwd: string,
+  onBadKey?: OnBadKey,
+  projectTrusted = false,
+): NotifyConfig {
+  const raw = readNotifyBlock(cwd, projectTrusted);
   const top = readExtConfig(
     raw,
     NOTIFY_TOP_COERCERS,
@@ -124,8 +129,8 @@ export function readNotifyConfig(cwd: string, onBadKey?: OnBadKey): NotifyConfig
  * This is the ONLY path that reads the token from the profile; steady-state
  * reads never do.
  */
-export function readLegacyNtfyToken(cwd: string): string | undefined {
-  const raw = readNotifyBlock(cwd);
+export function readLegacyNtfyToken(cwd: string, projectTrusted = false): string | undefined {
+  const raw = readNotifyBlock(cwd, projectTrusted);
   if (!isRecord(raw)) return undefined;
   const ntfy = raw["ntfy"];
   if (!isRecord(ntfy)) return undefined;

@@ -8,7 +8,7 @@
  */
 import { Type } from "typebox";
 import { Check } from "typebox/value";
-import { activeProfile, readProfile } from "../../core/profile.ts";
+import { resolveProfile } from "../../core/profile.ts";
 
 /** Fully-resolved playbook tunables. */
 export interface PlaybookConfig {
@@ -36,8 +36,8 @@ export function resolveConfig(raw: RawConfig | undefined): PlaybookConfig {
  * failure yields the default (injection off); a broken profile never
  * accidentally arms injection.
  */
-export function readPlaybookConfig(cwd: string): PlaybookConfig {
-  const profile = readProfile(activeProfile(cwd));
+export function readPlaybookConfig(cwd: string, projectTrusted = false): PlaybookConfig {
+  const profile = resolveProfile(cwd, projectTrusted);
   if (profile === undefined) return DEFAULT_CONFIG;
   const raw = (profile as unknown as { playbook?: unknown }).playbook;
   if (raw === undefined) return DEFAULT_CONFIG;

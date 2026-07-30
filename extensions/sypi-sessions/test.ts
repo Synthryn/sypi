@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -372,11 +372,14 @@ interface CtxOptions {
   available?: Model<Api>[];
   oauth?: (model: Model<Api>) => boolean;
   auth?: (model: Model<Api>) => Promise<unknown>;
+  projectTrusted?: boolean;
 }
 
 /** A fake ExtensionContext exposing only the surface auto-naming reads. */
 function fakeCtx(opts: CtxOptions): ExtensionContext {
   return {
+    cwd: "/project",
+    isProjectTrusted: (): boolean => opts.projectTrusted ?? false,
     sessionManager: { getBranch: (): unknown[] => opts.branch ?? [] },
     modelRegistry: {
       getAvailable: (): Model<Api>[] => opts.available ?? [],
@@ -452,6 +455,15 @@ describe("sypi-sessions auto-name", () => {
     expect(sanitizeSessionName("x".repeat(80)).length).toBe(10);
     writeProfile({ name: "personal", sessions: { nameMax: -1 } });
     expect(sanitizeSessionName("x".repeat(80)).length).toBe(60);
+  });
+
+  it("honors project title limits only when trusted", () => {
+    const h = createHarness();
+    const dir = join(h.cwd, ".sypi");
+    mkdirSync(dir);
+    writeFileSync(join(dir, "profile.json"), JSON.stringify({ sessions: { nameMax: 10 } }));
+    expect(sanitizeSessionName("x".repeat(80), h.cwd, false)).toHaveLength(60);
+    expect(sanitizeSessionName("x".repeat(80), h.cwd, true)).toHaveLength(10);
   });
 
   it("pickCheapModel prefers OAuth Haiku, then OAuth Grok, then OpenRouter", () => {

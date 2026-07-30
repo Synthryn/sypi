@@ -1,4 +1,5 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { profilePath, resetExtConfigWarnings } from "../../core/profile.ts";
 import { createHarness, type Harness } from "../../test/harness.ts";
@@ -244,6 +245,14 @@ describe("readNotifyConfig", () => {
     expect(config.ntfy.enabled).toBe(true);
     expect(config.ntfy.topic).toBe("t");
     expect(config.ntfy.server).toBe("https://ntfy.sh");
+  });
+
+  it("honors project settings only when trusted", () => {
+    const dir = join(h.cwd, ".sypi");
+    mkdirSync(dir);
+    writeFileSync(join(dir, "profile.json"), JSON.stringify({ notify: { minSeconds: 7 } }));
+    expect(readNotifyConfig(h.cwd, undefined, false).minSeconds).toBe(30);
+    expect(readNotifyConfig(h.cwd, undefined, true).minSeconds).toBe(7);
   });
 
   it("falls back to defaults on a malformed notify block", () => {

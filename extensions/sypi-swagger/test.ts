@@ -8,10 +8,13 @@
  * search, the external-$ref refusal, cache reuse, and the SSRF scheme guard.
  * The fetcher is an injected fake — no test touches a socket.
  */
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { writeProfile } from "../../core/profile.ts";
 import { createHarness, type Harness } from "../../test/harness.ts";
 import { defaultFetcher, SwaggerError } from "./net.ts";
+import { readSwaggerConfig } from "./config.ts";
 import { registerSwagger, type SwaggerDeps } from "./index.ts";
 import type { FetchedSpec, SpecFetcher } from "./net.ts";
 
@@ -226,6 +229,15 @@ describe("sypi-swagger", () => {
       returned: number;
     };
     expect(clamped.returned).toBe(2);
+  });
+
+  it("honors project limits only when trusted", () => {
+    const h = createHarness();
+    const dir = join(h.cwd, ".sypi");
+    mkdirSync(dir);
+    writeFileSync(join(dir, "profile.json"), JSON.stringify({ swagger: { maxLimit: 3 } }));
+    expect(readSwaggerConfig(h.cwd, false).maxLimit).toBe(200);
+    expect(readSwaggerConfig(h.cwd, true).maxLimit).toBe(3);
   });
 
   it("describe-endpoint returns one operation", async () => {

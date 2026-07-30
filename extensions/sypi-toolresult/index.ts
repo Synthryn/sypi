@@ -20,7 +20,7 @@ export default function (pi: ExtensionAPI): void {
     }
     if (textParts.length === 0) return undefined;
 
-    const limits = readToolresultConfig(ctx.cwd);
+    const limits = readToolresultConfig(ctx.cwd, ctx.isProjectTrusted());
     const originalText = textParts.join("\n");
     const outcome = condense({
       toolName: event.toolName,

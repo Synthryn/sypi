@@ -29,11 +29,12 @@ type ResultBlock =
 /** The slice of ExtensionContext the extension reads. */
 interface PlaybookCtx {
   cwd: string;
+  isProjectTrusted(): boolean;
 }
 
 /** Injection seams so the extension is driven deterministically in tests. */
 export interface PlaybookDeps {
-  readConfig?: (cwd: string) => PlaybookConfig;
+  readConfig?: (cwd: string, projectTrusted?: boolean) => PlaybookConfig;
   /** The corpus (seed + user playbooks); defaults to the on-disk loader. */
   loadPlaybooks?: () => readonly Playbook[];
 }
@@ -53,7 +54,7 @@ export function registerPlaybook(pi: ExtensionAPI, deps: PlaybookDeps = {}): voi
     const playbookCtx = ctx as unknown as PlaybookCtx;
 
     // Opt-in gate first, cheapest and the fail-closed default: off injects nothing.
-    if (!readConfig(playbookCtx.cwd).enabled) return undefined;
+    if (!readConfig(playbookCtx.cwd, playbookCtx.isProjectTrusted()).enabled) return undefined;
 
     const matches = matchInput(compiled, typed.input ?? {}).filter((pb) => !injected.has(pb.id));
     if (matches.length === 0) return undefined;

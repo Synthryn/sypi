@@ -7,12 +7,17 @@
  * Control bytes are built from char codes so no literal control character sits
  * in this source (glyph gate + no-control-char lint), matching sypi-inclean.
  */
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { writeProfile } from "../../core/profile.ts";
 import { createHarness } from "../../test/harness.ts";
 import { hasControl, stripControl } from "./ansi.ts";
-import { DEFAULT_TOOLRESULT_CONFIG, type ToolresultConfig } from "./config.ts";
+import {
+  DEFAULT_TOOLRESULT_CONFIG,
+  readToolresultConfig,
+  type ToolresultConfig,
+} from "./config.ts";
 import { mcpTrim, mysqlCondense, swaggerCondense, webCondense } from "./condensers.ts";
 import { EMPTY_SENTINEL, emptySentinel, oversizedDump, searchCondense } from "./hygiene.ts";
 import { readCache, resetReadLedger } from "./readcache.ts";
@@ -363,6 +368,15 @@ describe("tool_result hook", () => {
     expect(text).toContain("4 of 6 rows elided");
     expect(text).toContain("row-1");
     expect(text).not.toContain("row-2-");
+  });
+
+  it("honors project limits only when trusted", () => {
+    const h = createHarness();
+    const dir = join(h.cwd, ".sypi");
+    mkdirSync(dir);
+    writeFileSync(join(dir, "profile.json"), JSON.stringify({ toolresult: { mysqlKeepRows: 2 } }));
+    expect(readToolresultConfig(h.cwd, false).mysqlKeepRows).toBe(20);
+    expect(readToolresultConfig(h.cwd, true).mysqlKeepRows).toBe(2);
   });
 
   it("scrubs ANSI in a bash result without noting a truncation", async () => {

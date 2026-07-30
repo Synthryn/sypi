@@ -3,7 +3,7 @@
  * profile config, citation linkify) and the event wiring (per-capability
  * registration, the interactive gate, per-event profile toggles, exit status).
  */
-import { writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { isStaleContextError } from "../../core/stale.ts";
@@ -163,6 +163,15 @@ describe("config", () => {
       JSON.stringify({ osc: { marks: true, progress: true } }),
     );
     expect(readOscConfig(h.cwd)).toEqual({ hyperlinks: false, marks: true, progress: true });
+  });
+
+  it("honors project toggles only when trusted", () => {
+    const h = createHarness();
+    const dir = resolve(h.cwd, ".sypi");
+    mkdirSync(dir);
+    writeFileSync(resolve(dir, "profile.json"), JSON.stringify({ osc: { marks: true } }));
+    expect(readOscConfig(h.cwd, false)).toEqual(DEFAULT_CONFIG);
+    expect(readOscConfig(h.cwd, true).marks).toBe(true);
   });
 
   it("falls back to all-off when the profile has no osc key", () => {

@@ -294,8 +294,8 @@ const NAME_SYSTEM_PROMPT =
  * wrapping quotes, and cap the length. Pi normalizes names internally too, but
  * clean input avoids its truncation warning path.
  */
-export function sanitizeSessionName(raw: string): string {
-  const nameMax = readSessionsConfig().nameMax;
+export function sanitizeSessionName(raw: string, cwd?: string, projectTrusted = false): string {
+  const nameMax = readSessionsConfig(cwd, projectTrusted).nameMax;
   const collapsed = raw.replace(/\s+/g, " ").trim();
   const dequoted = collapsed
     .replace(/^["'`]+/, "")
@@ -391,6 +391,8 @@ export async function autoNameSession(
   ctx: ExtensionContext,
   runComplete: CompleteFn,
 ): Promise<void> {
+  const cwd = ctx.cwd;
+  const projectTrusted = ctx.isProjectTrusted();
   const existing = pi.getSessionName();
   if (existing !== undefined && existing.trim() !== "") return;
 
@@ -417,7 +419,7 @@ export async function autoNameSession(
     { systemPrompt: NAME_SYSTEM_PROMPT, messages: [userMessage] },
     options,
   );
-  const title = sanitizeSessionName(assistantText(response));
+  const title = sanitizeSessionName(assistantText(response), cwd, projectTrusted);
   if (title === "") return;
 
   // Re-check: the user may have named the session while the call was in

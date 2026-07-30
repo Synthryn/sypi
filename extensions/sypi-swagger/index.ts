@@ -241,7 +241,7 @@ export function registerSwagger(pi: ExtensionAPI, deps: SwaggerDeps): void {
       ),
     }),
     async execute(_toolCallId, params, signal, _onUpdate, ctx): Promise<ToolResult> {
-      const config = readSwaggerConfig(ctx.cwd);
+      const config = readSwaggerConfig(ctx.cwd, ctx.isProjectTrusted());
       try {
         if (params.op === "load") {
           const entry = await loadSpec(params, deps, signal ?? undefined);

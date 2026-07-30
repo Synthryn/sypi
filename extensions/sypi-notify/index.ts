@@ -50,7 +50,7 @@ export interface NotifyDeps {
   /** Environment (for `$TMUX`/`$TMUX_PANE`); defaults to `process.env`. */
   env?: Record<string, string | undefined>;
   /** Read the notify config for a cwd; defaults to the profile reader. */
-  readConfig?: (cwd: string, onBadKey?: OnBadKey) => NotifyConfig;
+  readConfig?: (cwd: string, onBadKey?: OnBadKey, projectTrusted?: boolean) => NotifyConfig;
   /** The keyring-backed ntfy token store; defaults to the real OS keyring. */
   tokenStore?: TokenStore;
 }
@@ -147,7 +147,11 @@ export function registerNotify(pi: ExtensionAPI, deps: NotifyDeps = {}): void {
     if (startMs === undefined) return; // no paired turn_start, cannot measure.
 
     // A mistyped profile key falls back to its default AND warns the user once.
-    const config = readConfig(ctx.cwd, (message) => ctx.ui.notify(message, "warning"));
+    const config = readConfig(
+      ctx.cwd,
+      (message) => ctx.ui.notify(message, "warning"),
+      ctx.isProjectTrusted(),
+    );
     if (!config.enabled) return;
     const elapsedMs = now() - startMs;
     if (elapsedMs < config.minSeconds * 1000) return; // short turn, stay silent.
