@@ -6,7 +6,11 @@
 # is the full gate. Armed by scripts/install-git-hooks.mjs.
 set -e
 
-ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+# core.hooksPath is shared, absolute, git-wide state - every worktree resolves
+# this same script file, so $0 is always the main checkout's path regardless of
+# which worktree is committing. git still invokes the hook with the committing
+# worktree as cwd, so ask git for that tree instead of deriving it from $0.
+ROOT="$(git rev-parse --show-toplevel)"
 OXLINT="$ROOT/node_modules/.bin/oxlint"
 OXFMT="$ROOT/node_modules/.bin/oxfmt"
 
