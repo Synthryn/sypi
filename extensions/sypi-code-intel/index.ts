@@ -11,12 +11,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { Type } from "typebox";
 import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
-import {
-  activeProfile,
-  type ConfigCoercers,
-  readExtConfig,
-  readProfile,
-} from "../../core/profile.ts";
+import { type ConfigCoercers, readExtConfig, resolveProfile } from "../../core/profile.ts";
 import { genericToolCard, strArg, toolCardRenderers } from "../../core/toolcard.ts";
 import {
   applyWorkspaceEdit,
@@ -258,9 +253,10 @@ export function resolveCodeIntelConfig(
 /** Read + resolve the active profile's `codeIntel` block for a workspace root. */
 function readCodeIntelConfig(
   root: string,
+  projectTrusted = false,
   onBadKey?: (message: string, key: string) => void,
 ): CodeIntelConfig {
-  const profile = readProfile(activeProfile(root));
+  const profile = resolveProfile(root, projectTrusted);
   const block: unknown =
     profile === undefined
       ? undefined
@@ -413,29 +409,35 @@ export class SpawnBackend implements CodeIntelBackend {
     private readonly connect: (server: LanguageServer, root: string) => Transport = (s, r) =>
       spawnTransport(s.command, s.args, r),
     private readonly io: FileIO = realIO,
+    private readonly projectTrusted = false,
   ) {}
 
   /** Launch commands from the active profile's `codeIntel.servers` (empty if unset/invalid). */
   private configuredServers(): Record<string, string> {
-    return readCodeIntelConfig(this.root).servers;
+    return readCodeIntelConfig(this.root, this.projectTrusted).servers;
   }
 
   private ensureClient(server: LanguageServer): Promise<LspClient> {
     const existing = this.clients.get(server.key);
     if (existing !== undefined) return existing;
-    // Cache the (possibly rejecting) promise: a failed spawn is not retried.
-    const ready = (async (): Promise<LspClient> => {
+    let created: LspClient | undefined;
+    const initializing = (async (): Promise<LspClient> => {
       const client = new LspClient(this.connect(server, this.root));
+      created = client;
       await client.initialize(pathToUri(this.root));
       this.live.set(server.key, client);
-      // Init succeeded — a later transport crash/exit must evict this entry so
-      // the next op re-spawns a fresh server instead of reusing a dead client
-      // (a failure DURING init rejects above and stays cached: not retried).
+      // A later transport crash/exit must evict this entry so the next op
+      // re-spawns a fresh server instead of reusing a dead client.
       client.onFailure(() => {
         this.evict(server.key, ready);
       });
       return client;
     })();
+    const ready = initializing.catch((error: unknown) => {
+      created?.dispose();
+      this.clients.delete(server.key);
+      throw error;
+    });
     this.clients.set(server.key, ready);
     return ready;
   }
@@ -716,14 +718,15 @@ function explicitRange(params: {
 /** Wire the `code_intel` tool, resolving a backend per workspace root. */
 export function registerCodeIntel(
   pi: ExtensionAPI,
-  makeBackend: (root: string) => CodeIntelBackend,
+  makeBackend: (root: string, projectTrusted: boolean) => CodeIntelBackend,
 ): void {
   const backends = new Map<string, CodeIntelBackend>();
-  const backendFor = (root: string): CodeIntelBackend => {
-    const existing = backends.get(root);
+  const backendFor = (root: string, projectTrusted: boolean): CodeIntelBackend => {
+    const key = `${root}\u0000${projectTrusted ? "trusted" : "untrusted"}`;
+    const existing = backends.get(key);
     if (existing !== undefined) return existing;
-    const created = makeBackend(root);
-    backends.set(root, created);
+    const created = makeBackend(root, projectTrusted);
+    backends.set(key, created);
     return created;
   };
 
@@ -757,11 +760,12 @@ export function registerCodeIntel(
       // Surface a one-shot warning if the profile's `codeIntel.servers` block is
       // malformed; the backend independently falls back to env/defaults. `ctx` is
       // only here, so the warning is raised here rather than deep in the backend.
-      readCodeIntelConfig(ctx.cwd, (message) => {
+      const projectTrusted = ctx.isProjectTrusted();
+      readCodeIntelConfig(ctx.cwd, projectTrusted, (message) => {
         ctx.ui.notify(message, "warning");
       });
       const path = isAbsolute(params.path) ? params.path : join(ctx.cwd, params.path);
-      const backend = backendFor(ctx.cwd);
+      const backend = backendFor(ctx.cwd, projectTrusted);
       try {
         if (params.op === "diagnostics" || params.op === "pull-diagnostics") {
           const result =
@@ -863,5 +867,8 @@ export function registerCodeIntel(
 }
 
 export default function (pi: ExtensionAPI): void {
-  registerCodeIntel(pi, (root) => new SpawnBackend(root));
+  registerCodeIntel(
+    pi,
+    (root, projectTrusted) => new SpawnBackend(root, undefined, undefined, projectTrusted),
+  );
 }

@@ -1,5 +1,6 @@
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createHarness } from "../../test/harness.ts";
 import { resetExtConfigWarnings, setActiveProfile, writeProfile } from "../../core/profile.ts";
 import { encodeMessage, type JsonRpcMessage, MessageBuffer } from "./rpc.ts";
@@ -192,6 +193,27 @@ describe("code-intel LspClient", () => {
     });
     const diags = await client.waitForDiagnostics(uri, 50);
     expect(diags[0]?.message).toBe("boom");
+  });
+
+  it("removes a diagnostic waiter when its timeout expires", async () => {
+    vi.useFakeTimers();
+    try {
+      const { transport } = fakeTransport(() => undefined);
+      const client = new LspClient(transport);
+      const uri = pathToUri("/proj/a.ts");
+      const pending = client.waitForDiagnostics(uri, 50);
+      const state = client as unknown as {
+        diagnosticWaiters: Map<string, Array<(diagnostics: unknown[]) => void>>;
+      };
+      expect(state.diagnosticWaiters.get(uri)).toHaveLength(1);
+
+      await vi.advanceTimersByTimeAsync(50);
+
+      await expect(pending).resolves.toEqual([]);
+      expect(state.diagnosticWaiters.has(uri)).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("rejects in-flight and future requests when the transport fails (no hang)", async () => {
@@ -637,7 +659,7 @@ describe("code-intel spawn failure (real SpawnBackend)", () => {
       expect(result.isError).toBe(true);
       expect(result.content[0]?.text).toContain("not found");
       expect(result.content[0]?.text).toContain("SYPI_TS_LSP");
-      // Failure is cached: no respawn attempt, same error again.
+      // A retry reports the same actionable error without crashing.
       const again = await h.callTool("code_intel", {
         op: "defs",
         path: "a.ts",
@@ -657,6 +679,41 @@ describe("code-intel spawn failure (real SpawnBackend)", () => {
       expect(result.isError).toBe(true);
       expect(result.content[0]?.text).toContain("exited unexpectedly");
     });
+  });
+});
+
+describe("code-intel initialization retry (real SpawnBackend)", () => {
+  it("retries a rejected initialization and shares the successful retry", async () => {
+    const files = new Map([["/proj/a.ts", "const x = 1;\n"]]);
+    let attempts = 0;
+    const backend = new SpawnBackend(
+      "/proj",
+      () => {
+        attempts++;
+        if (attempts === 1) {
+          return fakeTransport((msg) =>
+            msg.method === "initialize"
+              ? { id: msg.id, error: { code: -32_000, message: "initialization failed" } }
+              : undefined,
+          ).transport;
+        }
+        return scriptedServer({}, {});
+      },
+      mapIO(files),
+    );
+
+    await expect(backend.definitions("/proj/a.ts", { line: 0, character: 0 })).rejects.toThrow(
+      "initialization failed",
+    );
+    const [definitions, references] = await Promise.all([
+      backend.definitions("/proj/a.ts", { line: 0, character: 0 }),
+      backend.references("/proj/a.ts", { line: 0, character: 0 }),
+    ]);
+
+    expect(definitions).toEqual([]);
+    expect(references).toEqual([]);
+    expect(attempts).toBe(2);
+    backend.dispose();
   });
 });
 
@@ -860,6 +917,47 @@ describe("code-intel server config (profile-first, env override)", () => {
     expect(captured[0]?.command).toBe("my-tsserver");
     expect(captured[0]?.args).toEqual(["--stdio"]);
     backend.dispose();
+  });
+
+  it("honors a project server override only after project trust", async () => {
+    const h = createHarness();
+    const overrideDir = join(h.home, ".sypi");
+    mkdirSync(overrideDir);
+    writeFileSync(
+      join(overrideDir, "profile.json"),
+      JSON.stringify({ codeIntel: { servers: { typescript: "project-tsserver --stdio" } } }),
+    );
+    const filePath = join(h.home, "a.ts");
+    const files = new Map([[filePath, "const x = 1;\n"]]);
+    const commands: string[] = [];
+    const connect = (server: LanguageServer): Transport => {
+      commands.push(server.command);
+      return scriptedServer({}, {});
+    };
+
+    const untrusted = new SpawnBackend(h.home, connect, mapIO(files));
+    await untrusted.definitions(filePath, { line: 0, character: 0 });
+    expect(commands).toEqual(["typescript-language-server"]);
+    untrusted.dispose();
+
+    const trusted = new SpawnBackend(h.home, connect, mapIO(files), true);
+    await trusted.definitions(filePath, { line: 0, character: 0 });
+    expect(commands).toEqual(["typescript-language-server", "project-tsserver"]);
+    trusted.dispose();
+  });
+
+  it("does not reuse an untrusted backend after project trust changes", async () => {
+    const h = createHarness();
+    const trusted: boolean[] = [];
+    registerCodeIntel(h.pi, (_root, projectTrusted) => {
+      trusted.push(projectTrusted);
+      return fakeBackend();
+    });
+    h.projectTrusted = false;
+    await h.callTool("code_intel", { op: "diagnostics", path: "a.ts" });
+    h.projectTrusted = true;
+    await h.callTool("code_intel", { op: "diagnostics", path: "a.ts" });
+    expect(trusted).toEqual([false, true]);
   });
 
   it("warns the user through ctx.ui.notify when the profile block is malformed", async () => {
