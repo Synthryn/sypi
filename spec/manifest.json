@@ -1,10 +1,10 @@
 {
-  "specSet": "0.1",
+  "specSet": "0.2",
   "extensionApi": "0.1",
   "files": {
     "extension-api.md": {
-      "revision": 5,
-      "hash": "sha256:56f42948e9588205e8a28956499818459dfe9a9ae7cfdd7837db796d7ff4901c",
+      "revision": 7,
+      "hash": "sha256:bd91b9e3cf6991477816e303d1b6c08a581020f0cf72d1a4e58e40958a9aace6",
       "compat": "breaking",
       "status": "provisional",
       "editorial": [
@@ -13,6 +13,12 @@
           "from": "sha256:36ff6af9261d222b4f5682a02edc5fcfdbf89db0f4acff6e94d0836fedb4309b",
           "to": "sha256:56f42948e9588205e8a28956499818459dfe9a9ae7cfdd7837db796d7ff4901c",
           "reason": "added a cross-reference to the new extension-index spec; no normative change"
+        },
+        {
+          "revision": 7,
+          "from": "sha256:0d3791ef6f39c90591300f6d20f453c498a0cca86538708d4e5044a26bada575",
+          "to": "sha256:bd91b9e3cf6991477816e303d1b6c08a581020f0cf72d1a4e58e40958a9aace6",
+          "reason": "replace an internal tracker id with a public description"
         }
       ]
     },
@@ -24,23 +30,23 @@
       "editorial": []
     },
     "packages.md": {
-      "revision": 2,
-      "hash": "sha256:2cb4671984dfc7fe21e302bd5d8915785aedf44897c60c46c0b9cead40a0af72",
-      "compat": "breaking",
+      "revision": 3,
+      "hash": "sha256:853d5824d92e39901d03dbf64ecf07b40e91643cf165233b5159d45c6d8a223b",
+      "compat": "compatible",
       "status": "provisional",
       "editorial": []
     },
     "profile.md": {
-      "revision": 1,
-      "hash": "sha256:29c1b70ab15a3be57f9472932a18a4b78f6f3a1a3a42a2499947f665b7b7db61",
-      "compat": "compatible",
+      "revision": 2,
+      "hash": "sha256:b7e8732819d270908a510c8d4f5fc049f65537b3626ec22f4dd43e69e88112ba",
+      "compat": "breaking",
       "status": "provisional",
       "editorial": []
     },
     "state-layout.md": {
-      "revision": 6,
-      "hash": "sha256:6def90d46da37e0dde35011eecaa90b2bebbf2c83772db2edf57b347cf6b6bf0",
-      "compat": "compatible",
+      "revision": 7,
+      "hash": "sha256:0eefc0ec351a17ac85109baf7c3016ca19b8bf6fc80ae1d27531550e87a8b1bc",
+      "compat": "breaking",
       "status": "provisional",
       "editorial": []
     }

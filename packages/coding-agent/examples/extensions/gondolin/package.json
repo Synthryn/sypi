@@ -9,6 +9,7 @@
 		"check": "echo 'nothing to check'"
 	},
 	"pi": {
+		"extensionApi": "0.1",
 		"extensions": [
 			"./index.ts"
 		]

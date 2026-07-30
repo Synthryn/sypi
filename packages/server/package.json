@@ -1,6 +1,6 @@
 {
 	"name": "@synthryn/sypi-server",
-	"version": "0.1.0",
+	"version": "0.2.0",
 	"description": "experimental server package for sypi",
 	"type": "module",
 	"main": "./dist/index.js",
@@ -32,14 +32,14 @@
 	"license": "MIT",
 	"repository": {
 		"type": "git",
-		"url": "git+https://github.com/earendil-works/pi.git",
+		"url": "git+https://github.com/jardo5/sypi.git",
 		"directory": "packages/server"
 	},
 	"engines": {
 		"node": ">=22.19.0"
 	},
 	"dependencies": {
-		"@synthryn/sypi-coding-agent": "0.1.0"
+		"@synthryn/sypi-coding-agent": "0.2.0"
 	},
 	"devDependencies": {
 		"shx": "0.4.0"

@@ -1,6 +1,6 @@
 {
 	"name": "@synthryn/sypi-ai",
-	"version": "0.1.0",
+	"version": "0.2.0",
 	"description": "Unified LLM API with automatic model discovery and provider configuration",
 	"type": "module",
 	"main": "./dist/index.js",
@@ -86,7 +86,7 @@
 	"license": "MIT",
 	"repository": {
 		"type": "git",
-		"url": "git+https://github.com/earendil-works/pi.git",
+		"url": "git+https://github.com/jardo5/sypi.git",
 		"directory": "packages/ai"
 	},
 	"engines": {

@@ -1,5 +1,5 @@
 /**
- * The L5 spec-versioning gate: manifest parsing and its audit rules, the
+ * Spec-versioning checks: manifest parsing and its audit rules, the
  * both-directions release comparison, package lockstep, and a drift guard
  * tying the committed manifest to the runtime constants. Every case runs on
  * synthetic manifests in a temp dir except the drift guard, which is the
@@ -12,6 +12,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { EXTENSION_API_VERSION, extensionApiSatisfies, SPEC_SET } from "../core/spec.ts";
+import { reachableReleaseTags, selectPreviousReleaseTag } from "../scripts/check-spec.ts";
 import {
   bumpBetween,
   checkLockstep,
@@ -199,6 +200,12 @@ describe("version arithmetic", () => {
     expect(() => bumpBetween(parseVersion("0.2.0"), parseVersion("0.1.0"))).toThrow(/backwards/u);
   });
 
+  it("keeps release components exact beyond Number precision", () => {
+    expect(() =>
+      bumpBetween(parseVersion("9007199254740993.0.0"), parseVersion("9007199254740992.0.0")),
+    ).toThrow(/version went backwards: 9007199254740993\.0\.0 -> 9007199254740992\.0\.0/u);
+  });
+
   it("lets a breaking change land at a minor during 0.x but not after 1.0", () => {
     const breaking = {
       added: [],
@@ -206,9 +213,10 @@ describe("version arithmetic", () => {
       bumped: [{ file: "a.md", from: 1, to: 2, compat: "breaking" as const }],
       silent: [],
       extensionApiChanged: false,
+      extensionApiBump: "none" as const,
     };
-    expect(requiredBump(breaking, 0)).toBe("minor");
-    expect(requiredBump(breaking, 1)).toBe("major");
+    expect(requiredBump(breaking, 0n)).toBe("minor");
+    expect(requiredBump(breaking, 1n)).toBe("major");
   });
 });
 
@@ -235,6 +243,13 @@ describe("release comparison", () => {
     expect(out.required).toBe("minor");
   });
 
+  it("rejects a spec revision that went backwards", () => {
+    const before = manifest({ "a.md": record(2, HASH_A) });
+    const next = manifest({ "a.md": record(1, HASH_B) }, { specSet: "0.2" });
+    const out = compareRelease(before, parseVersion("0.1.0"), next, parseVersion("0.2.0"));
+    expect(out.problems.map((p) => p.message).join()).toMatch(/revision went backwards/u);
+  });
+
   it("requires a major once past 1.0 for a breaking revision bump", () => {
     const before = manifest({ "a.md": record(1, HASH_A) }, { specSet: "1.0" });
     const next = manifest(
@@ -250,6 +265,22 @@ describe("release comparison", () => {
     const next = manifest({ "a.md": record(1, HASH_A) }, { extensionApi: "0.2" });
     const out = compareRelease(prev, parseVersion("0.1.0"), next, parseVersion("0.1.1"));
     expect(out.problems.map((p) => p.message).join()).toMatch(/coupled one way/u);
+  });
+
+  it("forces a product major bump when the extension api major moves", () => {
+    const before = manifest({ "a.md": record(1, HASH_A) }, { extensionApi: "1.0" });
+    const next = manifest({ "a.md": record(1, HASH_A) }, { extensionApi: "2.0", specSet: "1.1" });
+    const out = compareRelease(before, parseVersion("1.0.0"), next, parseVersion("1.1.0"));
+    expect(out.required).toBe("major");
+    expect(out.problems.map((p) => p.message).join()).toMatch(/major bump is required/u);
+  });
+
+  it("rejects an extension api line that went backwards", () => {
+    const before = manifest({ "a.md": record(1, HASH_A) }, { extensionApi: "1.1" });
+    const next = manifest({ "a.md": record(2, HASH_B) }, { extensionApi: "1.0" });
+    expect(() =>
+      compareRelease(before, parseVersion("1.0.0"), next, parseVersion("2.0.0")),
+    ).toThrow(/extension API went backwards/u);
   });
 
   it("does not force the extension api line when only the product moves", () => {
@@ -289,6 +320,34 @@ describe("release comparison", () => {
     const before = manifest({ "a.md": record(1, HASH_A) }, { specSet: "1.0" });
     const out = compareRelease(before, parseVersion("1.0.0"), next, parseVersion("1.1.0"));
     expect(out.required).toBe("major");
+  });
+});
+
+describe("previous release selection", () => {
+  it("skips the current version tag only when it points at the checked-out release", () => {
+    const tags = "v0.1.0\nv0.1.1\nv0.2.0\n";
+    expect(selectPreviousReleaseTag(tags, "0.2.0", "v0.2.0\n")).toBe("v0.1.1");
+    expect(selectPreviousReleaseTag(tags, "0.2.0", "")).toBe("v0.2.0");
+  });
+
+  it("retains an older version tag even when it shares the release commit", () => {
+    const tags = "v0.1.0\nv0.2.0\n";
+    expect(selectPreviousReleaseTag(tags, "0.2.0", tags)).toBe("v0.1.0");
+  });
+
+  it("sorts release tags exactly beyond Number precision", () => {
+    const tags = "v9007199254740992.0.0\nv9007199254740993.0.0\n";
+    expect(selectPreviousReleaseTag(tags, "9007199254740994.0.0", "")).toBe(
+      "v9007199254740993.0.0",
+    );
+  });
+
+  it("discards release tags that are not ancestors of the build", () => {
+    const reachable = reachableReleaseTags(
+      "v0.1.0\nv0.2.0\nv9.0.0\nnot-a-release\n",
+      (tag) => tag !== "v9.0.0",
+    );
+    expect(selectPreviousReleaseTag(reachable, "0.3.0", "")).toBe("v0.2.0");
   });
 });
 
@@ -351,6 +410,12 @@ describe("extension api range", () => {
     expect(extensionApiSatisfies("<0.1")).toBe(false);
   });
 
+  it("compares unbounded minor components without aliasing a major line", () => {
+    expect(extensionApiSatisfies("=0.1000000")).toBe(false);
+    expect(extensionApiSatisfies("<0.1000000")).toBe(true);
+    expect(extensionApiSatisfies("<0.999999999999999999999999999999999999")).toBe(true);
+  });
+
   it("refuses an empty or malformed range rather than guessing", () => {
     expect(extensionApiSatisfies("")).toBe(false);
     expect(extensionApiSatisfies("~0.1")).toBe(false);
@@ -379,8 +444,7 @@ describe("check-spec cli", () => {
   /** Combined output and exit status; the checker exits non-zero on a finding. */
   function runChecker(): { output: string; status: number } {
     try {
-      // Local bin, not `npx` — the suite never reaches for a registry.
-      const output = execFileSync(join(ROOT, "node_modules/.bin/tsx"), ["scripts/check-spec.ts"], {
+      const output = execFileSync(process.execPath, ["--import", "tsx", "scripts/check-spec.ts"], {
         cwd: ROOT,
         encoding: "utf8",
         stdio: ["ignore", "pipe", "pipe"],

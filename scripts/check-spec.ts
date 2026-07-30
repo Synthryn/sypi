@@ -1,5 +1,5 @@
 /**
- * check-spec — the L5 gate. Verifies the spec manifest against the tree
+ * check-spec — verifies the spec manifest against the tree
  * (coverage, hash freshness, editorial-relock audit trail), against the
  * product version and the runtime constants, against package lockstep, and
  * in both directions against the previous release tag. Offline: the only
@@ -7,7 +7,7 @@
  */
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { EXTENSION_API_VERSION, SPEC_SET } from "../core/spec.ts";
 import {
@@ -40,9 +40,9 @@ const VENDORED_MEMBERS = "packages/coding-agent/examples/";
 
 const RELEASE_TAG = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/u;
 
-/** The load path's copy of the extension-API version, checked against the manifest. */
-const LOADER_GATE_PATH = "packages/coding-agent/src/core/extension-api-gate.ts";
-const LOADER_VERSION = /LOADER_EXTENSION_API_VERSION\s*=\s*"([^"]*)"/u;
+/** The package SDK's runtime extension-API version, checked against the manifest. */
+const LOADER_GATE_PATH = "packages/coding-agent/src/extension-api.ts";
+const LOADER_VERSION = /EXTENSION_API_VERSION\s*=\s*"([^"]*)"/u;
 
 function loaderExtensionApiVersion(): string | undefined {
   try {
@@ -148,36 +148,65 @@ type PreviousLookup =
   | { readonly kind: "found"; readonly release: PreviousRelease }
   | { readonly kind: "absent"; readonly reason: string };
 
-function latestReleaseTag(): string | undefined {
-  const listed = git(["tag", "--list", "v*"]);
-  if (listed === undefined) return undefined;
+export function selectPreviousReleaseTag(
+  listed: string,
+  currentVersion: string,
+  tagsAtHead: string,
+): string | undefined {
+  const currentTag = `v${currentVersion}`;
+  const head = new Set(tagsAtHead.split("\n").map((tag) => tag.trim()));
   const tags = listed
     .split("\n")
     .map((t) => t.trim())
-    .filter((t) => RELEASE_TAG.test(t));
-  let best: { tag: string; key: readonly number[] } | undefined;
+    .filter((tag) => RELEASE_TAG.test(tag) && !(tag === currentTag && head.has(tag)));
+  let best: { tag: string; key: readonly bigint[] } | undefined;
   for (const tag of tags) {
     const m = RELEASE_TAG.exec(tag);
     if (m === null) continue;
-    const key = [Number(m[1]), Number(m[2]), Number(m[3])];
+    const major = m[1];
+    const minor = m[2];
+    const patch = m[3];
+    if (major === undefined || minor === undefined || patch === undefined) continue;
+    const key = [BigInt(major), BigInt(minor), BigInt(patch)];
     if (best === undefined || compareKeys(key, best.key) > 0) best = { tag, key };
   }
   return best?.tag;
 }
 
-function compareKeys(a: readonly number[], b: readonly number[]): number {
+export function reachableReleaseTags(listed: string, isAncestor: (tag: string) => boolean): string {
+  return listed
+    .split("\n")
+    .map((tag) => tag.trim())
+    .filter((tag) => RELEASE_TAG.test(tag) && isAncestor(tag))
+    .join("\n");
+}
+
+function latestReleaseTag(currentVersion: string): string | undefined {
+  const listed = git(["tag", "--list", "v*"]);
+  if (listed === undefined) return undefined;
+  const reachable = reachableReleaseTags(
+    listed,
+    (tag) => git(["merge-base", "--is-ancestor", `${tag}^{commit}`, "HEAD"]) !== undefined,
+  );
+  const tagsAtHead = git(["tag", "--points-at", "HEAD", "--list", "v*"]) ?? "";
+  return selectPreviousReleaseTag(reachable, currentVersion, tagsAtHead);
+}
+
+function compareKeys(a: readonly bigint[], b: readonly bigint[]): number {
   for (let i = 0; i < 3; i += 1) {
-    const d = (a[i] ?? 0) - (b[i] ?? 0);
-    if (d !== 0) return d;
+    const left = a[i] ?? 0n;
+    const right = b[i] ?? 0n;
+    if (left < right) return -1;
+    if (left > right) return 1;
   }
   return 0;
 }
 
-function findPreviousRelease(): PreviousLookup {
+function findPreviousRelease(currentVersion: string): PreviousLookup {
   if (git(["rev-parse", "--git-dir"]) === undefined) {
     return { kind: "absent", reason: "not a git checkout" };
   }
-  const tag = latestReleaseTag();
+  const tag = latestReleaseTag(currentVersion);
   if (tag === undefined) {
     return { kind: "absent", reason: "no vMAJOR.MINOR.PATCH tag in this checkout" };
   }
@@ -252,7 +281,7 @@ function main(): void {
   problems.push(...checkAgreement(manifest, productVersion));
   problems.push(...checkLockstep(productVersion, collectWorkspacePackages(rootPkg)));
 
-  const previous = findPreviousRelease();
+  const previous = findPreviousRelease(productVersion);
   if (previous.kind === "absent") {
     notes.push(
       `no previous release to compare against (${previous.reason}) — release-boundary checks skipped`,
@@ -299,9 +328,11 @@ function main(): void {
   process.exit(1);
 }
 
-try {
-  main();
-} catch (err) {
-  console.error(`check-spec: ${(err as Error).message}`);
-  process.exit(1);
+if (process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  try {
+    main();
+  } catch (err) {
+    console.error(`check-spec: ${(err as Error).message}`);
+    process.exit(1);
+  }
 }
