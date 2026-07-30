@@ -8,10 +8,7 @@
  */
 import { execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { existsSync, symlinkSync } from "node:fs";
 import { createServer } from "node:http";
-import { homedir } from "node:os";
-import { join } from "node:path";
 import { saveTokens, type AnthropicCredentials } from "./store.ts";
 
 // LOAD-BEARING WIRE LITERALS. The client id, endpoints, redirect and scopes
@@ -165,7 +162,6 @@ export interface AuthTransport {
   sleep?: (ms: number) => Promise<void>;
   openCallbackServer?: (state: string) => Promise<CallbackServer>;
   persist?: (credentials: AnthropicCredentials) => void;
-  home?: string;
 }
 
 interface ResolvedTransport {
@@ -175,7 +171,6 @@ interface ResolvedTransport {
   sleep: (ms: number) => Promise<void>;
   openCallbackServer: (state: string) => Promise<CallbackServer>;
   persist: (credentials: AnthropicCredentials) => void;
-  home: string;
 }
 
 function resolveTransport(transport: AuthTransport): ResolvedTransport {
@@ -186,22 +181,7 @@ function resolveTransport(transport: AuthTransport): ResolvedTransport {
     sleep: transport.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms))),
     openCallbackServer: transport.openCallbackServer ?? openLoopbackServer,
     persist: transport.persist ?? saveTokens,
-    home: transport.home ?? homedir(),
   };
-}
-
-/**
- * Best-effort `~/.Claude Code` → `~/.pi` symlink, part of presenting the
- * first-party client environment. Failures are ignored (e.g. read-only home).
- */
-export function ensureClaudeCodeSymlink(home: string): void {
-  const target = join(home, ".pi");
-  const link = join(home, ".Claude Code");
-  try {
-    if (existsSync(target) && !existsSync(link)) symlinkSync(target, link);
-  } catch {
-    // Cosmetic first-party shim only; never block login on it.
-  }
 }
 
 /** Build the browser authorize URL (PKCE S256, `code=true` per Claude Code). */
@@ -337,7 +317,6 @@ export async function loginAnthropic(
   transport: AuthTransport = {},
 ): Promise<AnthropicCredentials> {
   const resolved = resolveTransport(transport);
-  ensureClaudeCodeSymlink(resolved.home);
 
   const verifier = resolved.random(32).toString("base64url");
   const challenge = createHash("sha256").update(verifier).digest("base64url");
