@@ -6,7 +6,7 @@
  * unchanged.
  */
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve, win32 } from "node:path";
 import { projectDir } from "./paths.ts";
 
 /** The subset of ordna config a plan needs to write a task. */
@@ -50,6 +50,48 @@ function unquote(raw: string): string {
   return value;
 }
 
+/** Read a task directory scalar with the same type boundary as sypi-tasks. */
+function readTasksDir(raw: string): string {
+  const value = raw.trim();
+  const quoted =
+    (value.length >= 2 && value.startsWith('"') && value.endsWith('"')) ||
+    (value.length >= 2 && value.startsWith("'") && value.endsWith("'"));
+  if (quoted) return unquote(value);
+
+  const comment = value.indexOf(" #");
+  const plain = comment >= 0 ? value.slice(0, comment).trimEnd() : value;
+  if (
+    plain === "null" ||
+    plain === "~" ||
+    plain === "true" ||
+    plain === "false" ||
+    /^-?\d+(?:\.\d+)?$/.test(plain)
+  ) {
+    throw new Error("ordna tasksDir must be a nonempty relative path below the project root");
+  }
+  return plain;
+}
+
+/** Resolve a configured task directory only when it remains below the project root. */
+function resolveTasksDir(root: string, tasksDir: string): string {
+  const resolved = resolve(root, tasksDir);
+  const relativePath = relative(root, resolved);
+  if (
+    tasksDir === "" ||
+    isAbsolute(tasksDir) ||
+    win32.isAbsolute(tasksDir) ||
+    tasksDir.split(/[\\/]+/).includes("..") ||
+    relativePath === "" ||
+    relativePath === ".." ||
+    relativePath.startsWith("../") ||
+    relativePath.startsWith("..\\") ||
+    isAbsolute(relativePath)
+  ) {
+    throw new Error(`ordna tasksDir must be a nonempty relative path below the project root`);
+  }
+  return resolved;
+}
+
 /** Handles block (`statuses:` + `  - x`) and flow (`[a, b]`) sequences. */
 function readOrdnaConfig(root: string): TaskConfig {
   const text = readFileSync(join(root, ".ordna", "config.yaml"), "utf8");
@@ -67,7 +109,7 @@ function readOrdnaConfig(root: string): TaskConfig {
     if (match === null) continue;
     const key = match[1] ?? "";
     const value = (match[2] ?? "").trim();
-    if (key === "tasksDir" && value !== "") config.tasksDir = unquote(value);
+    if (key === "tasksDir") config.tasksDir = readTasksDir(value);
     else if (key === "idPrefix" && value !== "") config.idPrefix = unquote(value);
     else if (key === "zeroPaddedIds" && /^\d+$/.test(value))
       config.zeroPad = Number.parseInt(value, 10);
@@ -137,7 +179,7 @@ export function resolveTaskTarget(cwd: string): TaskTarget {
   const ordnaRoot = findOrdnaRoot(cwd);
   if (ordnaRoot !== undefined) {
     const config = readOrdnaConfig(ordnaRoot);
-    return { dir: join(ordnaRoot, config.tasksDir), config };
+    return { dir: resolveTasksDir(ordnaRoot, config.tasksDir), config };
   }
   const bareRoot = findBareTasksRoot(cwd);
   if (bareRoot !== undefined) {
