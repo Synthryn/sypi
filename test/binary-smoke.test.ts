@@ -35,7 +35,7 @@ const PACKAGE_VERSION = (
 ).version;
 const THIRD_PARTY_NOTICES = readFileSync(join(ROOT, "THIRD-PARTY-NOTICES"), "utf8");
 /** Release CI must smoke the release artifact for this runner, never a stale host build. */
-const RELEASE_SMOKE = process.env.SYPI_RELEASE_SMOKE === "1";
+const RELEASE_SMOKE = process.env["SYPI_RELEASE_SMOKE"] === "1";
 const HOST_RELEASE_BINARY = join(
   DIST,
   `sypi-${process.platform}-${process.arch}${process.platform === "win32" ? ".exe" : ""}`,
