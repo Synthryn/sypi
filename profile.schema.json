@@ -956,6 +956,28 @@
       },
       "description": "per-command visibility and naming"
     },
+    "swagger": {
+      "type": "object",
+      "properties": {
+        "maxBytes": {
+          "type": "number",
+          "description": "byte cap on a fetched spec download (default 8388608)"
+        },
+        "defaultLimit": {
+          "type": "number",
+          "description": "list-endpoints page size when no limit is passed (default 50)"
+        },
+        "maxLimit": {
+          "type": "number",
+          "description": "largest list-endpoints page size a call may request (default 200)"
+        },
+        "maxDepth": {
+          "type": "number",
+          "description": "nesting depth a detail op renders before eliding (default 8)"
+        }
+      },
+      "description": "OpenAPI query tunables (sypi-swagger)"
+    },
     "netpeek": {
       "type": "object",
       "properties": {

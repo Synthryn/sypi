@@ -9,6 +9,7 @@
  * The fetcher is an injected fake — no test touches a socket.
  */
 import { describe, expect, it } from "vitest";
+import { writeProfile } from "../../core/profile.ts";
 import { createHarness, type Harness } from "../../test/harness.ts";
 import { defaultFetcher, SwaggerError } from "./net.ts";
 import { registerSwagger, type SwaggerDeps } from "./index.ts";
@@ -211,6 +212,20 @@ describe("sypi-swagger", () => {
     expect(page.total).toBe(3);
     expect(page.returned).toBe(1);
     expect(page.endpoints).toHaveLength(1);
+  });
+
+  it("honors swagger.defaultLimit and swagger.maxLimit from the profile", async () => {
+    const { h } = await setup({ "http://x/v31": V3_1 });
+    writeProfile({ name: "personal", swagger: { defaultLimit: 1, maxLimit: 2 } });
+    await h.callTool("swagger", { op: "load", url: "http://x/v31" });
+    const page = payload(await h.callTool("swagger", { op: "list-endpoints" })) as {
+      returned: number;
+    };
+    expect(page.returned).toBe(1);
+    const clamped = payload(await h.callTool("swagger", { op: "list-endpoints", limit: 50 })) as {
+      returned: number;
+    };
+    expect(clamped.returned).toBe(2);
   });
 
   it("describe-endpoint returns one operation", async () => {

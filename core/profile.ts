@@ -560,6 +560,17 @@ const PROFILE_FIELDS = {
       { description: "per-command visibility and naming" },
     ),
   ),
+  swagger: Type.Optional(
+    Type.Object(
+      {
+        maxBytes: optNum("byte cap on a fetched spec download (default 8388608)"),
+        defaultLimit: optNum("list-endpoints page size when no limit is passed (default 50)"),
+        maxLimit: optNum("largest list-endpoints page size a call may request (default 200)"),
+        maxDepth: optNum("nesting depth a detail op renders before eliding (default 8)"),
+      },
+      { description: "OpenAPI query tunables (sypi-swagger)" },
+    ),
+  ),
   netpeek: Type.Optional(
     Type.Object(
       {

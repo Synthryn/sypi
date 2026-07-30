@@ -12,6 +12,7 @@ import { readFileSync } from "node:fs";
 import { Type } from "typebox";
 import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
 import { genericToolCard, strArg, toolCardRenderers } from "../../core/toolcard.ts";
+import { readSwaggerConfig, type SwaggerConfig } from "./config.ts";
 import { discoverSpecUrl } from "./discover.ts";
 import { defaultFetcher, type SpecFetcher, SwaggerError } from "./net.ts";
 import {
@@ -58,9 +59,6 @@ export interface SwaggerDeps {
   now: () => number;
   ttlMs: number;
 }
-
-const DEFAULT_LIMIT = 50;
-const MAX_LIMIT = 200;
 
 async function loadSpec(
   params: {
@@ -148,9 +146,9 @@ function requireCurrent(): CacheEntry {
   return entry;
 }
 
-function clampLimit(limit: number | undefined): number {
-  if (limit === undefined) return DEFAULT_LIMIT;
-  return Math.max(1, Math.min(MAX_LIMIT, Math.trunc(limit)));
+function clampLimit(limit: number | undefined, config: SwaggerConfig): number {
+  if (limit === undefined) return config.defaultLimit;
+  return Math.max(1, Math.min(config.maxLimit, Math.trunc(limit)));
 }
 
 /** Register the tool. Deps are injected so tests never hit the network. */
@@ -242,7 +240,8 @@ export function registerSwagger(pi: ExtensionAPI, deps: SwaggerDeps): void {
         Type.Integer({ description: "op:'list-endpoints' — page size (default 50, max 200)." }),
       ),
     }),
-    async execute(_toolCallId, params, signal, _onUpdate, _ctx): Promise<ToolResult> {
+    async execute(_toolCallId, params, signal, _onUpdate, ctx): Promise<ToolResult> {
+      const config = readSwaggerConfig(ctx.cwd);
       try {
         if (params.op === "load") {
           const entry = await loadSpec(params, deps, signal ?? undefined);
@@ -273,7 +272,7 @@ export function registerSwagger(pi: ExtensionAPI, deps: SwaggerDeps): void {
             rows = rows.filter((r) => (r.tags ?? []).includes(tag));
           }
           const offset = Math.max(0, Math.trunc(params.offset ?? 0));
-          const limit = clampLimit(params.limit);
+          const limit = clampLimit(params.limit, config);
           const page = rows.slice(offset, offset + limit);
           return json({
             total: rows.length,
@@ -290,7 +289,7 @@ export function registerSwagger(pi: ExtensionAPI, deps: SwaggerDeps): void {
           if (method === undefined || method === "")
             return fail("op:'describe-endpoint' needs `method`");
           if (path === undefined || path === "") return fail("op:'describe-endpoint' needs `path`");
-          const result = describeEndpoint(doc, method, path);
+          const result = describeEndpoint(doc, method, path, config.maxDepth);
           if (result === undefined) return fail(`no ${method.toUpperCase()} ${path} in the spec`);
           return json(result);
         }
@@ -298,7 +297,7 @@ export function registerSwagger(pi: ExtensionAPI, deps: SwaggerDeps): void {
         if (params.op === "get-schema") {
           const name = params.name?.trim();
           if (name === undefined || name === "") return fail("op:'get-schema' needs `name`");
-          const result = getSchema(doc, name);
+          const result = getSchema(doc, name, config.maxDepth);
           if (result === undefined) return fail(`no schema named '${name}'`);
           return json({ name, schema: result });
         }

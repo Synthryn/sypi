@@ -12,6 +12,7 @@
  * link object — which is what makes circular schemas safe: a cycle can only
  * form through a `$ref`, and a link is never followed.
  */
+import { DEFAULT_SWAGGER_CONFIG } from "./config.ts";
 import { SwaggerError } from "./net.ts";
 
 /** A parsed, normalized OpenAPI 3.1 document plus ingest metadata. */
@@ -147,8 +148,6 @@ function errorLocation(path: unknown): string | undefined {
 
 // --- one-level ref resolution (circular-safe) -----------------------------
 
-const MAX_DEPTH = 8;
-
 function resolvePointer(doc: Record<string, unknown>, ref: string): unknown {
   if (!ref.startsWith("#/")) return undefined;
   let node: unknown = doc;
@@ -171,8 +170,9 @@ function project(
   doc: Record<string, unknown>,
   follow: number,
   depth: number,
+  maxDepth: number,
 ): unknown {
-  if (depth > MAX_DEPTH) return "…(depth budget reached)";
+  if (depth > maxDepth) return "…(depth budget reached)";
   const record = asRecord(node);
   if (record !== undefined) {
     const ref = asString(record["$ref"]);
@@ -181,22 +181,28 @@ function project(
       if (follow <= 0 || !isInternalRef(ref)) return { $ref: ref };
       const target = resolvePointer(doc, ref);
       if (target === undefined) return { $ref: ref, $note: "unresolved" };
-      return project(target, doc, follow - 1, depth + 1);
+      return project(target, doc, follow - 1, depth + 1, maxDepth);
     }
     const out: Record<string, unknown> = {};
     for (const key of Object.keys(record)) {
-      out[key] = project(record[key], doc, follow, depth + 1);
+      out[key] = project(record[key], doc, follow, depth + 1, maxDepth);
     }
     return out;
   }
   const array = asArray(node);
-  if (array !== undefined) return array.map((item) => project(item, doc, follow, depth + 1));
+  if (array !== undefined) {
+    return array.map((item) => project(item, doc, follow, depth + 1, maxDepth));
+  }
   return node;
 }
 
 /** Resolve `node` one ref-level deep; nested refs become link objects. */
-export function resolveOneLevel(node: unknown, doc: Record<string, unknown>): unknown {
-  return project(node, doc, 1, 0);
+export function resolveOneLevel(
+  node: unknown,
+  doc: Record<string, unknown>,
+  maxDepth: number = DEFAULT_SWAGGER_CONFIG.maxDepth,
+): unknown {
+  return project(node, doc, 1, 0, maxDepth);
 }
 
 // --- query layer ----------------------------------------------------------
@@ -248,6 +254,7 @@ export function describeEndpoint(
   doc: Record<string, unknown>,
   method: string,
   path: string,
+  maxDepth?: number,
 ): unknown {
   const item = asRecord(pathsOf(doc)[path]);
   if (item === undefined) return undefined;
@@ -257,14 +264,14 @@ export function describeEndpoint(
   const merged: Record<string, unknown> = { method: method.toUpperCase(), path, ...op };
   const shared = asArray(item["parameters"]);
   if (shared !== undefined && !("parameters" in op)) merged["parameters"] = shared;
-  return resolveOneLevel(merged, doc);
+  return resolveOneLevel(merged, doc, maxDepth);
 }
 
 /** A named schema from components, refs resolved one level. */
-export function getSchema(doc: Record<string, unknown>, name: string): unknown {
+export function getSchema(doc: Record<string, unknown>, name: string, maxDepth?: number): unknown {
   const schema = componentsSchemas(doc)[name];
   if (schema === undefined) return undefined;
-  return resolveOneLevel(schema, doc);
+  return resolveOneLevel(schema, doc, maxDepth);
 }
 
 /** Schema names with a one-line hint each (compact). */
@@ -287,7 +294,7 @@ export function listSecurity(doc: Record<string, unknown>): {
 } {
   const schemes = asRecord(asRecord(doc["components"])?.["securitySchemes"]) ?? {};
   return {
-    schemes: project(schemes, doc, 1, 0) as Record<string, unknown>,
+    schemes: resolveOneLevel(schemes, doc) as Record<string, unknown>,
     global: doc["security"] ?? [],
   };
 }

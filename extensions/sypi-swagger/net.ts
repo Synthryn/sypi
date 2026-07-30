@@ -8,6 +8,8 @@
  * a socket.
  */
 
+import { readSwaggerConfig } from "./config.ts";
+
 /** A fetched spec's bytes plus the entity tag used to key the cache. */
 export interface FetchedSpec {
   text: string;
@@ -30,8 +32,7 @@ export class SwaggerError extends Error {
   }
 }
 
-/** 8 MiB: comfortably larger than huge real specs, small enough to bound memory. */
-const MAX_BYTES = 8 * 1024 * 1024;
+/** Hop cap on same-host redirects — SSRF hardening, deliberately not a profile field. */
 const MAX_REDIRECTS = 3;
 
 function hostOf(url: string): string {
@@ -52,10 +53,10 @@ export function assertHttp(url: string): URL {
   return parsed;
 }
 
-async function readCapped(response: Response): Promise<string> {
+async function readCapped(response: Response, maxBytes: number): Promise<string> {
   const declared = response.headers.get("content-length");
-  if (declared !== null && Number(declared) > MAX_BYTES) {
-    throw new SwaggerError(`spec too large (${declared} bytes; cap ${MAX_BYTES})`);
+  if (declared !== null && Number(declared) > maxBytes) {
+    throw new SwaggerError(`spec too large (${declared} bytes; cap ${maxBytes})`);
   }
   const body = response.body;
   if (body === null) return "";
@@ -67,9 +68,9 @@ async function readCapped(response: Response): Promise<string> {
     if (done) break;
     if (value !== undefined) {
       total += value.byteLength;
-      if (total > MAX_BYTES) {
+      if (total > maxBytes) {
         await reader.cancel();
-        throw new SwaggerError(`spec exceeded ${MAX_BYTES} byte cap mid-download`);
+        throw new SwaggerError(`spec exceeded ${maxBytes} byte cap mid-download`);
       }
       chunks.push(value);
     }
@@ -93,6 +94,7 @@ function concat(chunks: readonly Uint8Array[], total: number): Uint8Array {
  * treated as an SSRF attempt and refused.
  */
 export const defaultFetcher: SpecFetcher = async (url, options) => {
+  const maxBytes = readSwaggerConfig().maxBytes;
   const pinnedHost = hostOf(assertHttp(url).href);
   let current = url;
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
@@ -123,7 +125,7 @@ export const defaultFetcher: SpecFetcher = async (url, options) => {
     }
     if (!response.ok)
       throw new SwaggerError(`fetch failed: HTTP ${response.status} for ${parsed.host}`);
-    const text = await readCapped(response);
+    const text = await readCapped(response, maxBytes);
     const etag = response.headers.get("etag");
     const link = response.headers.get("link");
     const spec: FetchedSpec = { text };
