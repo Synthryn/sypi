@@ -1,14 +1,22 @@
 /**
  * Cross-compile the shipped CLI for every supported platform. The coding-agent
- * package's own `build:binary` produces the host binary and the assets that sit
- * beside it; this driver reuses that bundle and re-compiles it once per target.
+ * package build produces the JavaScript bundle once; this driver embeds the
+ * startup metadata and themes, then compiles it once per requested target.
  *
  * Named `sypi-<platform>-<arch>` so a release can carry all five side by side,
  * with `process.platform`/`process.arch` as the naming vocabulary an installer
  * already speaks. Pass target names to build a subset.
  */
 import { execFileSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync } from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -19,6 +27,27 @@ const VENDOR_BIN = join(PACKAGE, "vendor", "bin");
 const VENDOR_LIB = join(PACKAGE, "vendor", "lib");
 /** Staging for the search binaries, named as the runtime looks them up. */
 const EMBED_DIR = join(PACKAGE, "dist", "embedded");
+
+/** HTML export runtime files a standalone binary must carry. */
+const EXPORT_HTML_ASSETS = [
+  {
+    name: "export-html-template-html.asset",
+    source: ["src", "core", "export-html", "template.html"],
+  },
+  {
+    name: "export-html-template-css.asset",
+    source: ["src", "core", "export-html", "template.css"],
+  },
+  { name: "export-html-template-js.asset", source: ["src", "core", "export-html", "template.js"] },
+  {
+    name: "export-html-marked-min-js.asset",
+    source: ["src", "core", "export-html", "vendor", "marked.min.js"],
+  },
+  {
+    name: "export-html-highlight-min-js.asset",
+    source: ["src", "core", "export-html", "vendor", "highlight.min.js"],
+  },
+] as const;
 
 /** Bundled entrypoints the host build leaves in `dist/`, compiled into each binary. */
 const ENTRYPOINTS = ["./dist/bun/cli.js", "./src/utils/image-resize-worker.ts"] as const;
@@ -46,6 +75,15 @@ interface Target {
   readonly extension?: string;
 }
 
+interface PackageMetadata {
+  readonly name: string;
+  readonly version: string;
+  readonly piConfig?: {
+    readonly name?: string;
+    readonly configDir?: string;
+  };
+}
+
 const TARGETS: readonly Target[] = [
   { name: "darwin-arm64", triple: "bun-darwin-arm64" },
   { name: "darwin-x64", triple: "bun-darwin-x64" },
@@ -54,8 +92,8 @@ const TARGETS: readonly Target[] = [
   { name: "win32-x64", triple: "bun-windows-x64", extension: ".exe" },
 ];
 
-function run(command: string, args: readonly string[], cwd: string): void {
-  execFileSync(command, [...args], { cwd, stdio: "inherit" });
+function run(command: string, args: readonly string[], cwd: string, env?: NodeJS.ProcessEnv): void {
+  execFileSync(command, [...args], { cwd, stdio: "inherit", env });
 }
 
 function outfile(target: Target): string {
@@ -85,6 +123,16 @@ function embeddedInputs(target: Target): string[] {
     const staged = join(EMBED_DIR, `${tool}-${target.name}${target.extension ?? ""}`);
     copyFileSync(from, staged);
     inputs.push(`./${join("dist", "embedded", `${tool}-${target.name}${target.extension ?? ""}`)}`);
+  }
+  return inputs;
+}
+
+/** Stage HTML export assets under stable names for Bun's embedded-file lookup. */
+function exportHtmlInputs(): string[] {
+  const inputs: string[] = [];
+  for (const asset of EXPORT_HTML_ASSETS) {
+    copyFileSync(join(PACKAGE, ...asset.source), join(EMBED_DIR, asset.name));
+    inputs.push(`./${join("dist", "embedded", asset.name)}`);
   }
   return inputs;
 }
@@ -119,22 +167,56 @@ function libraryInputs(target: Target): string[] {
 }
 
 function main(): void {
-  const requested = process.argv.slice(2);
+  const hostOnly = process.argv.includes("--host");
+  const requested = process.argv.slice(2).filter((argument) => argument !== "--host");
   const unknown = requested.filter((name) => !TARGETS.some((t) => t.name === name));
   if (unknown.length > 0) {
     throw new Error(
       `unknown target(s) ${unknown.join(", ")} - known targets are ${TARGETS.map((t) => t.name).join(", ")}`,
     );
   }
-  const targets =
-    requested.length > 0 ? TARGETS.filter((t) => requested.includes(t.name)) : TARGETS;
+  const current = TARGETS.find((target) => target.name === `${process.platform}-${process.arch}`);
+  let targets: readonly Target[];
+  if (hostOnly) {
+    if (current === undefined) {
+      throw new Error(`unsupported host target ${process.platform}-${process.arch}`);
+    }
+    targets = [current];
+  } else {
+    targets =
+      requested.length > 0 ? TARGETS.filter((target) => requested.includes(target.name)) : TARGETS;
+  }
 
-  // The host build also refreshes the bundle every target compiles from, so it
-  // runs even when only a cross target was asked for.
+  // Refresh the JavaScript bundle every target compiles from.
   console.log("binaries: building the host bundle and assets");
-  run("npm", ["--prefix", PACKAGE, "run", "build:binary"], ROOT);
+  run("npm", ["--prefix", join(ROOT, "packages", "tui"), "run", "build"], ROOT);
+  run("npm", ["--prefix", join(ROOT, "packages", "ai"), "run", "build:offline"], ROOT);
+  run("npm", ["--prefix", join(ROOT, "packages", "agent"), "run", "build"], ROOT);
+  run("npm", ["--prefix", PACKAGE, "run", "build"], ROOT);
+
+  const manifest = JSON.parse(
+    readFileSync(join(PACKAGE, "package.json"), "utf8"),
+  ) as PackageMetadata;
+  const packageMetadata: PackageMetadata = {
+    name: manifest.name,
+    version: manifest.version,
+    ...(manifest.piConfig === undefined ? {} : { piConfig: manifest.piConfig }),
+  };
+  const buildEnv: NodeJS.ProcessEnv = {
+    ...process.env,
+    SYPI_BUILD_PACKAGE_METADATA: JSON.stringify(packageMetadata),
+    SYPI_BUILD_DARK_THEME: readFileSync(
+      join(PACKAGE, "src", "modes", "interactive", "theme", "dark.json"),
+      "utf8",
+    ),
+    SYPI_BUILD_LIGHT_THEME: readFileSync(
+      join(PACKAGE, "src", "modes", "interactive", "theme", "light.json"),
+      "utf8",
+    ),
+  };
 
   mkdirSync(EMBED_DIR, { recursive: true });
+  const exportAssets = exportHtmlInputs();
   // The compiler leaves a scratch file the size of the binary in its working
   // directory on every successful run, so it is given one outside the tree and
   // every path it is handed is absolute. Basenames are unchanged, which is what
@@ -142,20 +224,28 @@ function main(): void {
   const scratch = mkdtempSync(join(tmpdir(), "sypi-compile-"));
   try {
     for (const target of targets) {
-      const out = outfile(target);
+      const out = hostOnly ? `dist/sypi${target.extension ?? ""}` : outfile(target);
       console.log(`binaries: compiling ${target.name}`);
-      const inputs = [...ENTRYPOINTS, ...embeddedInputs(target), ...libraryInputs(target)];
+      const inputs = [
+        ...ENTRYPOINTS,
+        ...exportAssets,
+        ...embeddedInputs(target),
+        ...libraryInputs(target),
+      ];
       run(
         "bun",
         [
           "build",
           "--compile",
           `--target=${target.triple}`,
+          "--loader=.asset:file",
+          "--env=SYPI_BUILD_*",
           ...inputs.map((input) => resolve(PACKAGE, input)),
           "--outfile",
           join(PACKAGE, out),
         ],
         scratch,
+        buildEnv,
       );
       const abs = join(PACKAGE, out);
       if (!existsSync(abs)) throw new Error(`${out} was not written`);
@@ -166,10 +256,11 @@ function main(): void {
     rmSync(EMBED_DIR, { recursive: true, force: true });
   }
 
-  // The asset copy puts a package.json beside the binaries, which is where each
-  // one reads its version from. The suite resolves the package root from that
-  // same file, so it reads dist/ as the package and every asset path gains a
-  // second dist/ - the gate cannot run until the tree is back in dev layout.
+  run("npm", ["--prefix", PACKAGE, "run", "copy-binary-assets"], ROOT);
+
+  // The remaining optional assets use the package layout. Their package.json
+  // makes tests resolve dist/ as the package root, so restore dev layout before
+  // running the ordinary gate.
   console.log(
     "binaries: dist/ is now in release layout - " +
       "npm --prefix packages/coding-agent run clean && npm run build:packages restores it",

@@ -1,7 +1,7 @@
 import type { AgentState } from "@synthryn/sypi-agent-core";
 import { existsSync, readFileSync, writeFileSync } from "fs";
 import { basename, join } from "path";
-import { APP_NAME, getExportTemplateDir } from "../../config.ts";
+import { APP_NAME, getExportTemplateDir, isBunBinary } from "../../config.ts";
 import { getResolvedThemeColors, getThemeExportColors } from "../../modes/interactive/theme/theme.ts";
 import { normalizePath, resolvePath } from "../../utils/paths.ts";
 import type { ToolDefinition } from "../extensions/types.ts";
@@ -137,16 +137,53 @@ interface SessionData {
 	renderedTools?: Record<string, RenderedToolHtml>;
 }
 
+interface EmbeddedExportAsset {
+	readonly name: string;
+	text(): Promise<string>;
+}
+
+const EMBEDDED_EXPORT_ASSETS = {
+	template: "export-html-template-html.asset",
+	css: "export-html-template-css.asset",
+	javascript: "export-html-template-js.asset",
+	marked: "export-html-marked-min-js.asset",
+	highlight: "export-html-highlight-min-js.asset",
+} as const;
+
+/**
+ * A compiled binary must use its compile-time HTML assets. Falling back to a
+ * neighboring directory would make a copied binary silently depend on files it
+ * did not ship with.
+ */
+async function readExportAsset(asset: keyof typeof EMBEDDED_EXPORT_ASSETS, path: string): Promise<string> {
+	if (!isBunBinary) return readFileSync(path, "utf-8");
+
+	const candidate = (globalThis as { Bun?: unknown }).Bun;
+	const files = candidate !== null && typeof candidate === "object" ? (candidate as { embeddedFiles?: unknown }).embeddedFiles : undefined;
+	if (!Array.isArray(files)) {
+		throw new Error("compiled binary is missing HTML export assets");
+	}
+	const stagedName = EMBEDDED_EXPORT_ASSETS[asset];
+	const prefix = `${stagedName.slice(0, stagedName.lastIndexOf("."))}-`;
+	const file = (files as readonly EmbeddedExportAsset[]).find((entry) => entry.name.startsWith(prefix));
+	if (file === undefined) {
+		throw new Error(`compiled binary is missing HTML export asset ${EMBEDDED_EXPORT_ASSETS[asset]}`);
+	}
+	return file.text();
+}
+
 /**
  * Core HTML generation logic shared by both export functions.
  */
-function generateHtml(sessionData: SessionData, themeName?: string): string {
+async function generateHtml(sessionData: SessionData, themeName?: string): Promise<string> {
 	const templateDir = getExportTemplateDir();
-	const template = readFileSync(join(templateDir, "template.html"), "utf-8");
-	const templateCss = readFileSync(join(templateDir, "template.css"), "utf-8");
-	const templateJs = readFileSync(join(templateDir, "template.js"), "utf-8");
-	const markedJs = readFileSync(join(templateDir, "vendor", "marked.min.js"), "utf-8");
-	const hljsJs = readFileSync(join(templateDir, "vendor", "highlight.min.js"), "utf-8");
+	const [template, templateCss, templateJs, markedJs, hljsJs] = await Promise.all([
+		readExportAsset("template", join(templateDir, "template.html")),
+		readExportAsset("css", join(templateDir, "template.css")),
+		readExportAsset("javascript", join(templateDir, "template.js")),
+		readExportAsset("marked", join(templateDir, "vendor", "marked.min.js")),
+		readExportAsset("highlight", join(templateDir, "vendor", "highlight.min.js")),
+	]);
 
 	const themeVars = generateThemeVars(themeName);
 	const colors = getResolvedThemeColors(themeName);
@@ -269,7 +306,7 @@ export async function exportSessionToHtml(
 		renderedTools,
 	};
 
-	const html = generateHtml(sessionData, opts.themeName);
+	const html = await generateHtml(sessionData, opts.themeName);
 
 	let outputPath = opts.outputPath ? normalizePath(opts.outputPath) : undefined;
 	if (!outputPath) {
@@ -303,7 +340,7 @@ export async function exportFromFile(inputPath: string, options?: ExportOptions 
 		tools: undefined,
 	};
 
-	const html = generateHtml(sessionData, opts.themeName);
+	const html = await generateHtml(sessionData, opts.themeName);
 
 	let outputPath = opts.outputPath ? normalizePath(opts.outputPath) : undefined;
 	if (!outputPath) {
