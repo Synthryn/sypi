@@ -16,6 +16,7 @@ import { DefaultResourceLoader } from "./resource-loader.ts";
 import { getDefaultSessionDir, SessionManager } from "./session-manager.ts";
 import { SettingsManager } from "./settings-manager.ts";
 import { time } from "./timings.ts";
+import { sanitizeToolPairs } from "./tool-pairs.ts";
 import {
 	createBashTool,
 	createCodingTools,
@@ -349,7 +350,7 @@ export async function createAgentSession(options: CreateAgentSessionOptions = {}
 		sessionId: sessionManager.getSessionId(),
 		transformContext: async (messages) => {
 			const runner = extensionRunnerRef.current;
-			if (!runner) return messages;
+			if (!runner) return sanitizeToolPairs(messages);
 			return runner.emitContext(messages);
 		},
 		steeringMode: settingsManager.getSteeringMode(),

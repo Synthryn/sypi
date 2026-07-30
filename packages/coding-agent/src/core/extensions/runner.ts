@@ -14,6 +14,7 @@ import type { ScopedModel } from "../model-resolver.ts";
 import { applyCommandRules, readCommandRules } from "../profile-gate.ts";
 import type { SessionManager } from "../session-manager.ts";
 import type { BuildSystemPromptOptions } from "../system-prompt.ts";
+import { sanitizeToolPairs } from "../tool-pairs.ts";
 import type {
 	BeforeAgentStartEvent,
 	BeforeAgentStartEventResult,
@@ -1010,7 +1011,7 @@ export class ExtensionRunner {
 			}
 		}
 
-		return currentMessages;
+		return sanitizeToolPairs(currentMessages);
 	}
 
 	async emitBeforeProviderRequest(payload: unknown): Promise<unknown> {

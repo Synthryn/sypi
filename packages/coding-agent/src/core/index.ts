@@ -78,3 +78,4 @@ export {
 	type WorkingIndicatorOptions,
 } from "./extensions/index.ts";
 export { createSyntheticSourceInfo } from "./source-info.ts";
+export { sanitizeToolPairs } from "./tool-pairs.ts";
