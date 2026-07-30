@@ -66,8 +66,8 @@ export function createLoopDetector(window: number, repeatLimit: number): LoopDet
 
 /**
  * Session API spend cap from the active profile's `loopguard.budgetUsd`, or
- * undefined (breaker off). The key is not in core's Profile schema, but
- * profiles carry unknown keys forward, so it is read via cast and validated here.
+ * undefined (breaker off). The block is declared in the profile registry but
+ * not strictly validated at load, so the value is validated here at the read.
  */
 export function readBudgetCap(profile: Profile | undefined): number | undefined {
   if (profile === undefined) return undefined;
