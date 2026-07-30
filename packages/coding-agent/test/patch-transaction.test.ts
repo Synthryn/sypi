@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -81,6 +81,41 @@ describe("applyPatchTransaction", () => {
 		).rejects.toThrow("write denied");
 		expect(authorizationCalls).toBe(1);
 		expect(await readFile(path, "utf8")).toBe("before\n");
+	});
+
+	it("mutates the canonical target authorized for an internal symlink", async () => {
+		const cwd = await tempDir();
+		const actualDirectory = join(cwd, "actual");
+		await mkdir(actualDirectory);
+		const canonicalPath = join(await realpath(actualDirectory), "file.txt");
+		await symlink(actualDirectory, join(cwd, "linked"), process.platform === "win32" ? "junction" : "dir");
+		const files = new Map([[canonicalPath, "before\n"]]);
+		const writes: string[] = [];
+		const fs: PatchTransactionFs = {
+			exists: async (path) => files.has(path),
+			read: async (path) => files.get(path) ?? "",
+			write: async (path, content) => {
+				writes.push(path);
+				files.set(path, content);
+			},
+			remove: async (path) => {
+				files.delete(path);
+			},
+		};
+
+		await applyPatchTransaction([{ type: "update", path: "linked/file.txt", update: () => "after\n" }], {
+			cwd,
+			fs,
+			projectWrite: {
+				authority: {
+					resolveTrust: () => ({ projectRoot: cwd, projectTrusted: true }),
+					authorize: () => ({ outcome: "allow" }),
+				},
+			},
+		});
+
+		expect(writes).toEqual([canonicalPath]);
+		expect(files.get(canonicalPath)).toBe("after\n");
 	});
 
 	it("rolls back every attempted target when a write fails", async () => {

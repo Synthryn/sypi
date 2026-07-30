@@ -202,12 +202,15 @@ export async function applyPatchTransaction(
 	}
 	const fs = options.fs ?? nodeFs;
 
-	const transact = async (): Promise<PatchTransactionChange[]> => {
+	const transact = async (mutationTargets: readonly string[]): Promise<PatchTransactionChange[]> => {
+		if (mutationTargets.length !== mutations.length) {
+			throw new PatchTransactionError("Patch transaction target count does not match mutations");
+		}
 		throwIfAborted(options.signal);
 		const prepared: PreparedMutation[] = [];
 		for (let index = 0; index < mutations.length; index += 1) {
 			const mutation = mutations[index];
-			const target = targets[index];
+			const target = mutationTargets[index];
 			if (mutation === undefined || target === undefined) continue;
 			prepared.push(await prepareMutation(mutation, target, fs));
 			throwIfAborted(options.signal);
@@ -241,6 +244,8 @@ export async function applyPatchTransaction(
 	};
 
 	return options.projectWrite === undefined
-		? withFileMutationQueues(targets, transact)
-		: withAuthorizedProjectWrites(targets, options.projectWrite, transact);
+		? withFileMutationQueues(targets, () => transact(targets))
+		: withAuthorizedProjectWrites(targets, options.projectWrite, async (requests) =>
+				transact(requests.map((request) => request.canonicalPath)),
+			);
 }
