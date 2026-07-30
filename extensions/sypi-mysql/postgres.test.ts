@@ -77,8 +77,7 @@ describe("postgres: quote handling the gate cannot model", () => {
   it("refuses a backslash, which hides a second statement from parser and scanner alike", () => {
     const payload = "SELECT 'a\\' ; DROP TABLE x --'";
     const verdict = checkRaw(payload, POSTGRES);
-    expect(verdict.ok).toBe(false);
-    if (!verdict.ok) expect(verdict.reason).toContain("backslash");
+    expect(verdict).toMatchObject({ ok: false, reason: expect.stringContaining("backslash") });
   });
 
   it("still permits a backslash on MySQL, where it really is an escape", () => {
@@ -88,8 +87,10 @@ describe("postgres: quote handling the gate cannot model", () => {
   it("refuses dollar-quoted strings, whose contents the literal scanner cannot pair", () => {
     for (const sql of ["SELECT $$x$$", "SELECT $tag$x$tag$", "SELECT $$ ; DROP TABLE x $$"]) {
       const verdict = checkRaw(sql, POSTGRES);
-      expect(verdict.ok).toBe(false);
-      if (!verdict.ok) expect(verdict.reason).toContain("dollar-quoted");
+      expect(verdict, sql).toMatchObject({
+        ok: false,
+        reason: expect.stringContaining("dollar-quoted"),
+      });
     }
   });
 
@@ -109,8 +110,7 @@ describe("postgres: writes the parser reports as reads", () => {
   it("refuses SELECT ... INTO, which creates a table", () => {
     expect(parse("SELECT * INTO newtab FROM orders").types).toEqual(["select"]);
     const verdict = checkSql("SELECT * INTO newtab FROM orders", DEV, OPEN, parse);
-    expect(verdict.ok).toBe(false);
-    if (!verdict.ok) expect(verdict.reason).toContain("INTO");
+    expect(verdict).toMatchObject({ ok: false, reason: expect.stringContaining("INTO") });
   });
 
   // The write is invisible in the top-level type and shows up only as an
@@ -122,8 +122,7 @@ describe("postgres: writes the parser reports as reads", () => {
     expect(parsed.tableList).toContain("update::null::orders");
 
     const verdict = checkSql(sql, DEV, OPEN, parse);
-    expect(verdict.ok).toBe(false);
-    if (!verdict.ok) expect(verdict.reason).toContain("update");
+    expect(verdict).toMatchObject({ ok: false, reason: expect.stringContaining("update") });
   });
 
   it("refuses an inserting CTE the same way", () => {
@@ -147,8 +146,7 @@ describe("postgres: writes the parser reports as reads", () => {
   it("refuses FROM ONLY, which the parser reads as the table name", () => {
     expect(parse("SELECT * FROM ONLY secrets").tableList).toEqual(["select::null::ONLY"]);
     const verdict = checkSql("SELECT * FROM ONLY secrets", DEV, OPEN, parse);
-    expect(verdict.ok).toBe(false);
-    if (!verdict.ok) expect(verdict.reason).toContain("ONLY");
+    expect(verdict).toMatchObject({ ok: false, reason: expect.stringContaining("ONLY") });
   });
 });
 
@@ -243,8 +241,7 @@ describe("postgres: schema qualifiers", () => {
 
   it("refuses the catalog namespace when it is not listed", () => {
     const verdict = checkSql("SELECT * FROM pg_catalog.pg_authid", DEV, OPEN, parse);
-    expect(verdict.ok).toBe(false);
-    if (!verdict.ok) expect(verdict.reason).toContain("pg_catalog");
+    expect(verdict).toMatchObject({ ok: false, reason: expect.stringContaining("pg_catalog") });
   });
 
   it("refuses a three-part name, which no single namespace entry can match", () => {

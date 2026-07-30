@@ -121,8 +121,7 @@ describe("resolution across sources", () => {
       activeCatalogSources("models-dev"),
       source,
     );
-    expect(on.found).toBe(true);
-    if (on.found) expect(on.source).toBe("models-dev");
+    expect(on).toMatchObject({ found: true, source: "models-dev" });
   });
 
   it("resolves from the user's own definitions", async () => {
@@ -346,8 +345,7 @@ describe("models.dev index", () => {
       JSON.stringify({ anthropic: { models: [{ id: "claude-fresh" }] } }),
     );
     const hit = await resolveModel("anthropic/claude-newest");
-    expect(hit.found).toBe(true);
-    if (hit.found) expect(hit.source).toBe("models-dev");
+    expect(hit).toMatchObject({ found: true, source: "models-dev" });
 
     const overlayOnly = await resolveModel("anthropic/claude-fresh");
     expect(overlayOnly.found).toBe(false);
