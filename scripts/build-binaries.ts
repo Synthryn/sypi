@@ -24,7 +24,11 @@ const EMBED_DIR = join(PACKAGE, "dist", "embedded");
 const ENTRYPOINTS = ["./dist/bun/cli.js", "./src/utils/image-resize-worker.ts"] as const;
 
 /** Vendored binaries embedded per target, matched at runtime by this name prefix. */
-const EMBEDDED_TOOLS = ["fd", "rg", "ast-grep"] as const;
+// `find` and `grep` are core, so their binaries ride in every target. ast-grep
+// serves one optional extension and weighs seven times both of these together,
+// so it is pinned in the manifest and fetched when that extension is chosen -
+// a core-only install pays nothing for a tool it will never run.
+const EMBEDDED_TOOLS = ["fd", "rg"] as const;
 
 /**
  * Loadable libraries embedded per target. `libsqlite3` is only consulted on
