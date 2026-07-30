@@ -99,6 +99,10 @@ jobs:
       # Bun and compiles an isolated binary. Every required CI leg exercises
       # the three runtime paths before it can report green.
       - run: npm run acceptance:natives
+      # The installer starts a real PowerShell process and is therefore
+      # exercised where both its shell and executable format are available.
+      - if: runner.os == 'Windows'
+        run: npx vitest run test/install-powershell.test.ts
 
   gate:
     name: green gate

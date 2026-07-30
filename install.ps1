@@ -33,13 +33,14 @@ function Stop-Install([string]$message) {
     exit 1
 }
 
-# Node's platform/arch vocabulary, because that is what the binaries are named
-# after and what the running product reports about itself.
+# The release has one Windows target. A 32-bit PowerShell process on a 64-bit
+# Windows installation reports x86 in PROCESSOR_ARCHITECTURE, so use the OS
+# capability instead of the current shell architecture.
 function Get-Target {
-    switch ($env:PROCESSOR_ARCHITECTURE) {
-        'AMD64' { return 'win32-x64' }
-        default { Stop-Install "$env:PROCESSOR_ARCHITECTURE is not a supported architecture - build from source instead" }
+    if (-not [Environment]::Is64BitOperatingSystem) {
+        Stop-Install '32-bit Windows is not supported - build from source instead'
     }
+    return 'win32-x64'
 }
 
 function Get-LatestVersion {
