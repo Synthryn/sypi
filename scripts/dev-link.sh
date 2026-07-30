@@ -1,5 +1,5 @@
 #!/usr/bin/env sh
-# Symlink one extension (and core) into ~/.pi/agent/ for live development.
+# Symlink one extension into the owned state directory for live development.
 # Usage: scripts/dev-link.sh sypi-hashline
 set -e
 EXT="$1"
@@ -8,12 +8,11 @@ if [ -z "$EXT" ]; then
   exit 1
 fi
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-AGENT_DIR="${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}"
+AGENT_DIR="${SYPI_CODING_AGENT_DIR:-$HOME/.sypi}"
 if [ ! -d "$ROOT/extensions/$EXT" ]; then
   echo "no such extension: $ROOT/extensions/$EXT" >&2
   exit 1
 fi
-mkdir -p "$AGENT_DIR/extensions" "$AGENT_DIR/sypi"
-ln -sfn "$ROOT/core" "$AGENT_DIR/sypi/core"
+mkdir -p "$AGENT_DIR/extensions"
 ln -sfn "$ROOT/extensions/$EXT" "$AGENT_DIR/extensions/$EXT"
-echo "linked: $EXT -> $AGENT_DIR/extensions/$EXT (core -> $AGENT_DIR/sypi/core)"
+echo "linked: $EXT -> $AGENT_DIR/extensions/$EXT"
