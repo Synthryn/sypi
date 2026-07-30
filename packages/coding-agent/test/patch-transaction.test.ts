@@ -120,9 +120,10 @@ describe("applyPatchTransaction", () => {
 
 	it("rolls back every attempted target when a write fails", async () => {
 		const cwd = await tempDir();
+		const canonicalCwd = await realpath(cwd);
 		const files = new Map<string, string>([
-			[join(cwd, "a.txt"), "a0"],
-			[join(cwd, "b.txt"), "b0"],
+			[join(canonicalCwd, "a.txt"), "a0"],
+			[join(canonicalCwd, "b.txt"), "b0"],
 		]);
 		let failB = true;
 		const fs: PatchTransactionFs = {
@@ -151,15 +152,15 @@ describe("applyPatchTransaction", () => {
 		).rejects.toThrow("disk full");
 		expect(files).toEqual(
 			new Map([
-				[join(cwd, "a.txt"), "a0"],
-				[join(cwd, "b.txt"), "b0"],
+				[join(canonicalCwd, "a.txt"), "a0"],
+				[join(canonicalCwd, "b.txt"), "b0"],
 			]),
 		);
 	});
 
 	it("rolls back a completed mutation when the signal aborts", async () => {
 		const cwd = await tempDir();
-		const path = join(cwd, "a.txt");
+		const path = join(await realpath(cwd), "a.txt");
 		const files = new Map([[path, "a0"]]);
 		const controller = new AbortController();
 		let firstWrite = true;
@@ -199,6 +200,35 @@ describe("applyPatchTransaction", () => {
 				{ cwd },
 			),
 		).rejects.toThrow("duplicate target paths");
+	});
+
+	it("mutates a canonical target when no project authority is supplied", async () => {
+		const cwd = await tempDir();
+		const actualDirectory = join(cwd, "actual");
+		await mkdir(actualDirectory);
+		const canonicalPath = join(await realpath(actualDirectory), "file.txt");
+		await symlink(actualDirectory, join(cwd, "linked"), process.platform === "win32" ? "junction" : "dir");
+		const files = new Map([[canonicalPath, "before\n"]]);
+		const writes: string[] = [];
+		const fs: PatchTransactionFs = {
+			exists: async (path) => files.has(path),
+			read: async (path) => files.get(path) ?? "",
+			write: async (path, content) => {
+				writes.push(path);
+				files.set(path, content);
+			},
+			remove: async (path) => {
+				files.delete(path);
+			},
+		};
+
+		await applyPatchTransaction([{ type: "update", path: "linked/file.txt", update: () => "after\n" }], {
+			cwd,
+			fs,
+		});
+
+		expect(writes).toEqual([canonicalPath]);
+		expect(files.get(canonicalPath)).toBe("after\n");
 	});
 });
 

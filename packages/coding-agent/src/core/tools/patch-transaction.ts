@@ -244,7 +244,7 @@ export async function applyPatchTransaction(
 	};
 
 	return options.projectWrite === undefined
-		? withFileMutationQueues(targets, () => transact(targets))
+		? withFileMutationQueues(targets, transact)
 		: withAuthorizedProjectWrites(targets, options.projectWrite, async (requests) =>
 				transact(requests.map((request) => request.canonicalPath)),
 			);

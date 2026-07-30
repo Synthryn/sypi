@@ -43,9 +43,13 @@ export async function withFileMutationQueue<T>(filePath: string, fn: () => Promi
  * single-file or multi-file mutation. All queue positions are reserved in one
  * registration step, so transactions cannot deadlock while acquiring paths.
  */
-export async function withFileMutationQueues<T>(filePaths: readonly string[], fn: () => Promise<T>): Promise<T> {
+export async function withFileMutationQueues<T>(
+	filePaths: readonly string[],
+	fn: (canonicalPaths: readonly string[]) => Promise<T>,
+): Promise<T> {
 	const registration = registrationQueue.then(async () => {
-		const keys = [...new Set(await Promise.all(filePaths.map(canonicalizeMutationPath)))].sort();
+		const canonicalPaths = await Promise.all(filePaths.map(canonicalizeMutationPath));
+		const keys = [...new Set(canonicalPaths)].sort();
 		const currentQueues = keys.map((key) => fileMutationQueues.get(key) ?? Promise.resolve());
 
 		let releaseNext!: () => void;
@@ -58,17 +62,17 @@ export async function withFileMutationQueues<T>(filePaths: readonly string[], fn
 			return chainedQueue;
 		});
 
-		return { keys, currentQueues, chainedQueues, releaseNext };
+		return { canonicalPaths, keys, currentQueues, chainedQueues, releaseNext };
 	});
 	registrationQueue = registration.then(
 		() => undefined,
 		() => undefined,
 	);
 
-	const { keys, currentQueues, chainedQueues, releaseNext } = await registration;
+	const { canonicalPaths, keys, currentQueues, chainedQueues, releaseNext } = await registration;
 	await Promise.all(currentQueues);
 	try {
-		return await fn();
+		return await fn(canonicalPaths);
 	} finally {
 		releaseNext();
 		for (let index = 0; index < keys.length; index += 1) {
