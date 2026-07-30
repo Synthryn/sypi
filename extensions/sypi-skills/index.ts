@@ -49,6 +49,7 @@ import {
   activeProfile,
   gateAllows,
   readProfile,
+  resolveProfile,
   setGateEntry,
   writeProfile,
 } from "../../core/profile.ts";
@@ -128,8 +129,10 @@ function migrateLegacyToggle(profile: Profile): Profile {
 
 /** Active profile's `skills` field (migrating the legacy list in on first
  * read), or the legacy list directly with no profile file at all. */
-function skillGate(cwd: string): ToggleGate {
-  const profile = readProfile(activeProfile(cwd));
+function skillGate(cwd: string, projectTrusted: boolean): ToggleGate {
+  const resolved = resolveProfile(cwd, projectTrusted)?.skills;
+  if (resolved !== undefined) return resolved;
+  const profile = readProfile(activeProfile(cwd, projectTrusted));
   if (profile !== undefined) return migrateLegacyToggle(profile).skills ?? {};
   return { disabled: [...readDisabled()].toSorted() };
 }
@@ -169,7 +172,7 @@ function loadSypiSkills(cwd: string, projectTrusted: boolean): SypiSkill[] {
 /** Enabled sypi skills: global switch on, active profile's gate allows. */
 function enabledSkills(cwd: string, projectTrusted: boolean): SypiSkill[] {
   if (!skillsGloballyOn(cwd)) return [];
-  const gate = skillGate(cwd);
+  const gate = skillGate(cwd, projectTrusted);
   return loadSypiSkills(cwd, projectTrusted).filter((entry) => gateAllows(gate, entry.skill.name));
 }
 
@@ -247,9 +250,10 @@ function formatSkillLine(entry: SypiSkill, gate: ToggleGate, projectTrusted: boo
 }
 
 /** Bare `/skills` header line: global switch + which profile toggles apply to. */
-function skillsHeader(cwd: string): string {
-  const active = activeProfile(cwd);
-  const perProfile = readProfile(active)?.skills !== undefined;
+function skillsHeader(cwd: string, projectTrusted: boolean): string {
+  const active = activeProfile(cwd, projectTrusted);
+  const resolved = resolveProfile(cwd, projectTrusted);
+  const perProfile = resolved?.skills !== undefined;
   const globalState = skillsGloballyOn(cwd) ? "on" : "off";
   const suffix = perProfile ? ` · toggles: profile "${active}"` : "";
   return `skills: ${globalState} (global — /skills on|off)${suffix}`;
@@ -283,7 +287,7 @@ export type SkillsAction =
 
 /** Picker rows: value/label = skill name, subtitle = enabled/disabled + flags. */
 export function buildSkillsMenu(cwd: string, projectTrusted: boolean): SelectItem[] {
-  const gate = skillGate(cwd);
+  const gate = skillGate(cwd, projectTrusted);
   return loadSypiSkills(cwd, projectTrusted).map((entry) => {
     const state = gateAllows(gate, entry.skill.name) ? "on" : "off";
     return {
@@ -363,9 +367,14 @@ export function createSkillsPicker(
   };
 }
 
-/** Flip one skill for the ACTIVE profile (or the legacy global list, migrating it in). */
-function persistSkillToggle(cwd: string, name: string, enable: boolean): string | undefined {
-  const active = activeProfile(cwd);
+/** Flip one skill for the active trusted-profile target (or migrate legacy global state). */
+function persistSkillToggle(
+  cwd: string,
+  projectTrusted: boolean,
+  name: string,
+  enable: boolean,
+): string | undefined {
+  const active = activeProfile(cwd, projectTrusted);
   const profile = readProfile(active);
   if (profile !== undefined) {
     const migrated = migrateLegacyToggle(profile);
@@ -420,7 +429,12 @@ async function skillsToggleLoop(
           0,
           items.findIndex((item) => item.value === action.name),
         );
-        persistSkillToggle(ctx.cwd, action.name, !gateAllows(skillGate(ctx.cwd), action.name));
+        persistSkillToggle(
+          ctx.cwd,
+          projectTrusted,
+          action.name,
+          !gateAllows(skillGate(ctx.cwd, projectTrusted), action.name),
+        );
         dirty = true;
         break;
       }
@@ -652,7 +666,7 @@ export default function (pi: ExtensionAPI): void {
     const entry = loadSypiSkills(ctx.cwd, ctx.isProjectTrusted()).find(
       (candidate) => candidate.skill.name === name,
     );
-    if (entry === undefined || !gateAllows(skillGate(ctx.cwd), name)) {
+    if (entry === undefined || !gateAllows(skillGate(ctx.cwd, ctx.isProjectTrusted()), name)) {
       ctx.ui.notify(`skills: "${name}" is not an enabled sypi skill — see /skills`, "warning");
       return { action: "handled" };
     }
@@ -681,8 +695,8 @@ export default function (pi: ExtensionAPI): void {
         const projectTrusted = ctx.isProjectTrusted();
         if (!ctx.hasUI) {
           const skills = loadSypiSkills(ctx.cwd, projectTrusted);
-          const gate = skillGate(ctx.cwd);
-          const lines = [skillsHeader(ctx.cwd)];
+          const gate = skillGate(ctx.cwd, projectTrusted);
+          const lines = [skillsHeader(ctx.cwd, projectTrusted)];
           if (skills.length === 0) lines.push("no skills found");
           for (const entry of skills) {
             lines.push(formatSkillLine(entry, gate, projectTrusted));
@@ -690,13 +704,13 @@ export default function (pi: ExtensionAPI): void {
           if (!projectTrusted) {
             const override = projectOverrideDir(ctx.cwd);
             if (override !== undefined && existsSync(join(override, "skills"))) {
-              lines.push("project skills (.pi/sypi/skills) hidden — project untrusted");
+              lines.push("project skills (.sypi/skills) hidden — project untrusted");
             }
           }
           ctx.ui.notify(lines.join("\n"), "info");
           return;
         }
-        ctx.ui.notify(skillsHeader(ctx.cwd), "info");
+        ctx.ui.notify(skillsHeader(ctx.cwd, projectTrusted), "info");
         if (await skillsToggleLoop(pi, ctx, projectTrusted)) await ctx.reload();
         return;
       }
@@ -724,7 +738,12 @@ export default function (pi: ExtensionAPI): void {
           return;
         }
         // Per-profile toggle; the first write migrates the legacy list.
-        const persistedProfile = persistSkillToggle(ctx.cwd, name, op === "enable");
+        const persistedProfile = persistSkillToggle(
+          ctx.cwd,
+          ctx.isProjectTrusted(),
+          name,
+          op === "enable",
+        );
         ctx.ui.notify(
           persistedProfile !== undefined
             ? `skills: ${name} ${op}d (profile ${persistedProfile})`
