@@ -114,6 +114,7 @@
       "extensions/sypi-loopguard/index.ts",
       "extensions/sypi-minimax-oauth/index.ts",
       "extensions/sypi-netpeek/index.ts",
+      "extensions/sypi-onboarding/index.ts",
       "extensions/sypi-openrouter/index.ts",
       "extensions/sypi-osc/index.ts",
       "extensions/sypi-outclean/index.ts",
