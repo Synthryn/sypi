@@ -1,15 +1,13 @@
 /**
- * Put the two loadable libraries a release needs into the vendor tree.
+ * Put optional extension libraries into the vendor tree.
  *
  * `libsqlite3` is compiled here from the published amalgamation rather than
  * taken from the machine: macOS ships a library built without extension
- * support, and a release may not depend on a package manager the user has not
- * installed. Only the macOS targets need it — every other platform links a
- * build that already loads extensions.
+ * support. Only the macOS targets need it — every other platform links a build
+ * that already loads extensions. Its absence never blocks a core release.
  *
- * `vec0` is copied out of whichever platform packages are installed. The one
- * matching this host is always there; the rest need their optional package
- * present before a cross-target release can carry them.
+ * `vec0` is copied out of whichever platform packages are installed. It serves
+ * an optional extension, so its absence never blocks a core release.
  *
  * The archive is pinned by version and digest, exactly as the search binaries
  * are. No digest means no build: an unverified download is an unreviewed
