@@ -23,6 +23,7 @@ import {
 import { processFileArguments } from "./cli/file-processor.ts";
 import { buildInitialMessage } from "./cli/initial-message.ts";
 import { listModels } from "./cli/list-models.ts";
+import { formatInteractivePipedStdin, readInteractivePipedStdin } from "./cli/piped-stdin.ts";
 import { createProjectTrustContext } from "./cli/project-trust.ts";
 import { selectSession } from "./cli/session-picker.ts";
 import { shouldRunFirstTimeSetup, showFirstTimeSetup, showStartupSelector } from "./cli/startup-ui.ts";
@@ -652,7 +653,8 @@ export async function main(args: string[], options?: MainOptions) {
 	let pipedStdin: string | undefined;
 	let pipedStdinConsumed = false;
 	if (shouldHandOffPipedStdin(parsed, Boolean(process.stdin.isTTY), Boolean(process.stdout.isTTY))) {
-		pipedStdin = await readPipedStdin();
+		const piped = await readInteractivePipedStdin(process.stdin);
+		pipedStdin = piped && formatInteractivePipedStdin(piped);
 		pipedStdinConsumed = true;
 		if (pipedStdin !== undefined) {
 			reopenControllingTerminalAsStdin();

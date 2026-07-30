@@ -1,0 +1,32 @@
+import { describe, expect, it } from "vitest";
+import { findUnknownSlashCommand } from "../src/core/slash-commands.ts";
+import { createHarness } from "./test-harness.ts";
+
+describe("findUnknownSlashCommand", () => {
+	it("allows builtins and registered commands", () => {
+		expect(findUnknownSlashCommand("/model", [])).toBeUndefined();
+		expect(findUnknownSlashCommand("/debug", [])).toBeUndefined();
+		expect(findUnknownSlashCommand("/review changes", ["review"])).toBeUndefined();
+	});
+
+	it("allows skill invocations and non-command text", () => {
+		for (const text of ["/skill:review diff", "hello /review", " /review", "/usr/local/bin", "/review\nnow", "/review\r\nnow"]) {
+			expect(findUnknownSlashCommand(text, [])).toBeUndefined();
+		}
+	});
+
+	it("blocks unknown commands with an honest nearest match", () => {
+		expect(findUnknownSlashCommand("/comapct", [])).toEqual({ name: "comapct", suggestion: "compact" });
+		expect(findUnknownSlashCommand("/zzzzzzzz", [])).toEqual({ name: "zzzzzzzz" });
+	});
+
+	it("does not send an unknown command to the model", async () => {
+		const harness = await createHarness();
+		try {
+			await harness.session.prompt("/comapct");
+			expect(harness.faux.callCount).toBe(0);
+		} finally {
+			harness.cleanup();
+		}
+	});
+});
