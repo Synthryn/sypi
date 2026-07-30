@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { Type } from "typebox";
 import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
 import { createHarness } from "./harness.ts";
@@ -86,5 +86,26 @@ describe("harness", () => {
     b.cleanup();
     expect(process.env["SYPI_CODING_AGENT_DIR"]).toBe(original);
     expect(existsSync(b.home)).toBe(false);
+  });
+});
+
+describe("root harness cleanup", () => {
+  let createdInExtensionTeardown: string | undefined;
+  let createDuringTeardown = false;
+
+  afterEach(() => {
+    if (!createDuringTeardown) return;
+    createdInExtensionTeardown = createHarness().home;
+    createDuringTeardown = false;
+  });
+
+  it("allows extension-style teardown to create a harness", () => {
+    createDuringTeardown = true;
+    expect(createDuringTeardown).toBe(true);
+  });
+
+  it("cleans a harness created by preceding extension teardown", () => {
+    expect(createdInExtensionTeardown).toBeDefined();
+    expect(existsSync(createdInExtensionTeardown ?? "")).toBe(false);
   });
 });
