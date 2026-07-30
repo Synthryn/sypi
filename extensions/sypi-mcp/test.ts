@@ -605,8 +605,30 @@ describe("sypi-mcp classifyServers", () => {
       { name: "personal", mcp: { remote: { url: "https://host/mcp" } } },
       "personal",
     );
+    expect(active).toEqual([{ transport: "http", name: "remote", url: "https://host/mcp" }]);
+  });
+
+  it("does not forward profile headers or environment", () => {
+    const { active } = classifyServers(
+      {
+        name: "personal",
+        mcp: {
+          local: {
+            command: "node",
+            args: ["server.js"],
+            env: { EXTERNAL_TOKEN: "not-forwarded" },
+          },
+          remote: {
+            url: "https://host/mcp",
+            headers: { Authorization: "Bearer not-forwarded" },
+          },
+        },
+      },
+      "personal",
+    );
     expect(active).toEqual([
-      { transport: "http", name: "remote", url: "https://host/mcp", headers: undefined },
+      { transport: "stdio", name: "local", command: "node", args: ["server.js"] },
+      { transport: "http", name: "remote", url: "https://host/mcp" },
     ]);
   });
 });

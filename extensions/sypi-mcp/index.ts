@@ -46,15 +46,13 @@ interface StdioServerConfig {
   name: string;
   command: string;
   args: string[];
-  env: Record<string, string> | undefined;
 }
 
-/** A remote streamable-http server (`url` + optional static `headers`). */
+/** A remote streamable-http server. */
 interface HttpServerConfig {
   transport: "http";
   name: string;
   url: string;
-  headers: Record<string, string> | undefined;
 }
 
 type ServerConfig = StdioServerConfig | HttpServerConfig;
@@ -111,15 +109,6 @@ function toStringArray(value: unknown): string[] {
   return value.filter((item): item is string => typeof item === "string");
 }
 
-function toStringRecord(value: unknown): Record<string, string> | undefined {
-  if (!isRecord(value)) return undefined;
-  const out: Record<string, string> = {};
-  for (const [key, item] of Object.entries(value)) {
-    if (typeof item === "string") out[key] = item;
-  }
-  return Object.keys(out).length > 0 ? out : undefined;
-}
-
 type ClassifiedServer =
   | { status: "active"; config: ServerConfig }
   | { status: "inactive"; inactive: InactiveServer };
@@ -152,7 +141,6 @@ function classifyServer(name: string, raw: unknown, activeName: string): Classif
         name,
         command,
         args: toStringArray(raw["args"]),
-        env: toStringRecord(raw["env"]),
       },
     };
   }
@@ -160,7 +148,7 @@ function classifyServer(name: string, raw: unknown, activeName: string): Classif
   if (typeof url === "string" && url !== "") {
     return {
       status: "active",
-      config: { transport: "http", name, url, headers: toStringRecord(raw["headers"]) },
+      config: { transport: "http", name, url },
     };
   }
   return {
@@ -399,13 +387,9 @@ function registerMcpTool(pi: ExtensionAPI, state: McpState): void {
 function openTransport(deps: McpDeps, server: ServerConfig): McpTransport {
   if (server.transport === "http") {
     const spawnHttp = deps.spawnHttp ?? createHttpTransport;
-    const config: HttpTransportConfig = { url: server.url };
-    if (server.headers !== undefined) config.headers = server.headers;
-    return spawnHttp(config);
+    return spawnHttp({ url: server.url });
   }
-  const spawnConfig: SpawnConfig = { command: server.command, args: server.args };
-  if (server.env !== undefined) spawnConfig.env = server.env;
-  return deps.spawn(spawnConfig);
+  return deps.spawn({ command: server.command, args: server.args });
 }
 
 /**
