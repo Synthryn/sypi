@@ -7,16 +7,14 @@
  * fraction of the window, an absolute token count, or both, and selects the
  * model it applies to by exact id, regex, or version bounds.
  *
- * Rules live in `<agentDir>/sypi/compaction.json`; the default fraction and the
+ * Rules live in `<agentDir>/compaction.json`; the default fraction and the
  * on/off switch come from the active profile. Every failure path falls back to
  * the host's reserve rule, so a malformed file never relaxes the cut.
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { readProfileBlock } from "../profile-gate.ts";
+import { readProfileBlock } from "../profile.ts";
 
-/** Global state root: `<agentDir>/sypi`, matching the extension gate's. */
-const STATE_DIR = "sypi";
 const RULES_FILE = "compaction.json";
 
 /** Fraction of the window at which context is compacted when no rule applies. */
@@ -188,7 +186,7 @@ export function ruleCutTokens(
 export function readCompactionRules(agentDir: string): { file: CompactionRulesFile; invalid: boolean } {
 	let raw: string;
 	try {
-		raw = readFileSync(join(agentDir, STATE_DIR, RULES_FILE), "utf-8");
+		raw = readFileSync(join(agentDir, RULES_FILE), "utf-8");
 	} catch {
 		return { file: EMPTY_RULES, invalid: false };
 	}
@@ -213,8 +211,8 @@ export interface CompactionCut {
  * Resolve the cut point for the active profile. Reads two files at most and is
  * called once per compaction check, so it stays cheap enough not to cache.
  */
-export function readCompactionCut(cwd: string, agentDir: string): CompactionCut {
-	const profile = readProfileBlock(cwd, agentDir, "compaction");
+export function readCompactionCut(cwd: string, agentDir: string, projectTrusted: boolean): CompactionCut {
+	const profile = readProfileBlock({ cwd, agentDir, projectTrusted }, "compaction");
 	const autoCompact = profile?.["autoCompact"];
 	const threshold = profile?.["threshold"];
 	const fallback =
