@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -1064,9 +1064,13 @@ interface RegisteredCommand {
   handler: (args: string, ctx: ExtensionContext) => Promise<void> | void;
 }
 
-function makeWorld(options?: { uiThemeName?: string; setThemeSuccess?: boolean }): World {
+function makeWorld(options?: {
+  uiThemeName?: string;
+  setThemeSuccess?: boolean;
+  projectTrusted?: boolean;
+}): World {
   const home = mkdtempSync(join(tmpdir(), "sypi-statusline-"));
-  process.env["PI_CODING_AGENT_DIR"] = home;
+  process.env["SYPI_CODING_AGENT_DIR"] = home;
 
   const handlers = new Map<string, Handler[]>();
   const themesSet: string[] = [];
@@ -1162,6 +1166,7 @@ function makeWorld(options?: { uiThemeName?: string; setThemeSuccess?: boolean }
       isUsingOAuth: () => false,
     },
     getContextUsage: () => ({ tokens: 3700, contextWindow: 10_000, percent: 37 }),
+    isProjectTrusted: (): boolean => options?.projectTrusted === true,
     ui: {
       theme: fakeTheme,
       setHeader: (
@@ -1228,6 +1233,18 @@ function activateStatuslineProfile(block: Record<string, unknown>): void {
   writeState({ activeProfile: "nite" });
 }
 
+function writeProjectProfile(cwd: string, body: Record<string, unknown>): void {
+  const directory = join(cwd, ".sypi");
+  mkdirSync(directory, { recursive: true });
+  writeFileSync(join(directory, "profile.json"), `${JSON.stringify(body, null, 2)}\n`);
+}
+
+function writeProjectProfilePin(cwd: string, name: string): void {
+  const directory = join(cwd, ".sypi");
+  mkdirSync(directory, { recursive: true });
+  writeFileSync(join(directory, "profile"), `${name}\n`);
+}
+
 describe("sypi-statusline extension wiring", () => {
   beforeEach(() => {
     clearDiffCache();
@@ -1245,6 +1262,48 @@ describe("sypi-statusline extension wiring", () => {
     vi.unstubAllEnvs();
     declaredActivities.clear();
     liveActivities.clear();
+  });
+
+  it("ignores a project statusline override and profile pin when the project is untrusted", async () => {
+    const world = makeWorld();
+    writeFileSync(
+      profilePath("global"),
+      `${JSON.stringify({ statusline: { contextMeter: false } })}\n`,
+    );
+    writeFileSync(
+      profilePath("pinned"),
+      `${JSON.stringify({ statusline: { contextMeter: true } })}\n`,
+    );
+    writeState({ activeProfile: "global" });
+    writeProjectProfile(world.home, { statusline: { contextMeter: true } });
+    writeProjectProfilePin(world.home, "pinned");
+
+    statusline(world.pi as Parameters<typeof statusline>[0]);
+    await world.emit("session_start", { type: "session_start", reason: "startup" });
+
+    expect((world.footer()?.render(400) ?? [])[0]).not.toContain(bar(37));
+    expect((world.header()?.render(400) ?? []).join("")).toContain("global");
+  });
+
+  it("uses a trusted project statusline override and profile pin", async () => {
+    const world = makeWorld({ projectTrusted: true });
+    writeFileSync(
+      profilePath("global"),
+      `${JSON.stringify({ statusline: { contextMeter: false } })}\n`,
+    );
+    writeFileSync(
+      profilePath("pinned"),
+      `${JSON.stringify({ statusline: { contextMeter: false } })}\n`,
+    );
+    writeState({ activeProfile: "global" });
+    writeProjectProfile(world.home, { statusline: { contextMeter: true } });
+    writeProjectProfilePin(world.home, "pinned");
+
+    statusline(world.pi as Parameters<typeof statusline>[0]);
+    await world.emit("session_start", { type: "session_start", reason: "startup" });
+
+    expect((world.footer()?.render(400) ?? [])[0]).toContain(bar(37));
+    expect((world.header()?.render(400) ?? []).join("")).toContain("pinned");
   });
 
   it("replaces Pi's footer with a themed HUD that renders below the chat", async () => {
@@ -1581,6 +1640,78 @@ describe("sypi-statusline extension wiring", () => {
     // the deferred refresh completes (flushed by the next awaited event) → branch fills in
     await world.emit("turn_end", { type: "turn_end" });
     expect((world.footer()?.render(400) ?? []).join("")).toContain("featurex");
+  });
+
+  it("discards a deferred fill from the session before reload", async () => {
+    const world = makeWorld();
+    const firstCwd = world.ctx.cwd;
+    let releaseFirst: (() => void) | undefined;
+    const firstBlocked = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    (world.pi as { exec: unknown }).exec = async (
+      _cmd: string,
+      args: string[],
+    ): Promise<{ stdout: string; stderr: string; code: number; killed: boolean }> => {
+      const cwd = args[1];
+      if (cwd === firstCwd) await firstBlocked;
+      return {
+        stdout: args.includes("rev-parse") ? (cwd === firstCwd ? "stale" : "current") : "0",
+        stderr: "",
+        code: 0,
+        killed: false,
+      };
+    };
+    statusline(world.pi as Parameters<typeof statusline>[0]);
+    await world.emit("session_start", { type: "session_start", reason: "startup" });
+
+    const nextCwd = join(world.home, "reload");
+    world.ctx = {
+      ...world.ctx,
+      cwd: nextCwd,
+      model: { name: "Reloaded Model" },
+    } as ExtensionContext;
+    await world.emit("session_start", { type: "session_start", reason: "reload" });
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect((world.footer()?.render(400) ?? []).join("")).toContain("current");
+
+    expect(releaseFirst).toBeDefined();
+    releaseFirst?.();
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    const reloaded = (world.footer()?.render(400) ?? []).join("");
+    expect(reloaded).toContain("Reloaded Model");
+    expect(reloaded).toContain("current");
+    expect(reloaded).not.toContain("stale");
+  });
+
+  it("discards deferred TUI work when the session switches to print mode", async () => {
+    const world = makeWorld();
+    let release: (() => void) | undefined;
+    const blocked = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    (world.pi as { exec: unknown }).exec = async (
+      _cmd: string,
+      args: string[],
+    ): Promise<{ stdout: string; stderr: string; code: number; killed: boolean }> => {
+      await blocked;
+      return {
+        stdout: args.includes("rev-parse") ? "stale" : "0",
+        stderr: "",
+        code: 0,
+        killed: false,
+      };
+    };
+    statusline(world.pi as Parameters<typeof statusline>[0]);
+    await world.emit("session_start", { type: "session_start", reason: "startup" });
+
+    world.ctx = { ...world.ctx, mode: "print" } as ExtensionContext;
+    await world.emit("session_start", { type: "session_start", reason: "mode_change" });
+    expect(release).toBeDefined();
+    release?.();
+    await new Promise<void>((resolve) => setImmediate(resolve));
+
+    expect((world.footer()?.render(400) ?? []).join("")).not.toContain("stale");
   });
 
   it("the 1s tick makes a SINGLE entries scan (subagent tok/s + count coalesced)", async () => {

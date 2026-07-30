@@ -24,7 +24,7 @@ import type { AutocompleteItem } from "@synthryn/sypi-tui";
 import {
   activeProfile,
   readExtConfig,
-  readProfile,
+  resolveProfile,
   type ConfigCoercer,
   type ReadExtConfigOptions,
 } from "../../core/profile.ts";
@@ -1113,7 +1113,7 @@ async function buildState(
 
   return {
     modelName,
-    profile: activeProfile(ctx.cwd),
+    profile: activeProfile(ctx.cwd, ctx.isProjectTrusted()),
     dir: tildify(ctx.cwd),
     usage: [],
     ...(surface !== undefined ? usageFields(surface, live.settings) : {}),
@@ -1452,6 +1452,7 @@ export default function (pi: ExtensionAPI): void {
   let currentTool: string | undefined;
   let workStartedAt: number | undefined;
   let lastWorking: string | undefined;
+  let sessionGeneration = 0;
   // enhancement segments. `settings` is resolved from the active profile on
   // session_start; the rest are live trackers fed by turn/tool events. follow +
   // egress are read at render time (they change on tool events between refreshes).
@@ -1559,12 +1560,14 @@ export default function (pi: ExtensionAPI): void {
 
   /** Deferred fill of the expensive probes after the cheap first paint. Merges
    *  onto the current `state` — a full refresh would race message_update. */
-  const deferredFill = async (ctx: ExtensionContext): Promise<void> => {
+  const deferredFill = async (generation: number): Promise<void> => {
+    const ctx = liveCtx;
+    if (ctx === undefined || generation !== sessionGeneration) return;
     const now = Date.now();
     const git = await gitStatus(pi, ctx.cwd, now);
     const diff = await gitDiffStat(pi, ctx.cwd, now);
     const surface = await readUsageSurface(PROVIDERS, ctx.cwd, now);
-    if (state === undefined) return;
+    if (state === undefined || generation !== sessionGeneration) return;
     state = {
       ...state,
       ...usageFields(surface, settings),
@@ -1611,11 +1614,17 @@ export default function (pi: ExtensionAPI): void {
   };
 
   pi.on("session_start", async (_event, ctx) => {
-    if (ctx.mode !== "tui") return;
+    if (ctx.mode !== "tui") {
+      sessionGeneration += 1;
+      liveCtx = undefined;
+      return;
+    }
+    const generation = (sessionGeneration += 1);
     // the tempo ledger and the enhancement-pack segments are opt-in
     // via the profile's `statusline` block (no new slash command). A mistyped
     // key falls to its default and warns once, per-key (never zeroing the block).
-    const profileStatusline = readProfile(activeProfile(ctx.cwd))?.statusline;
+    const projectTrusted = ctx.isProjectTrusted();
+    const profileStatusline = resolveProfile(ctx.cwd, projectTrusted)?.statusline;
     settings = readStatuslineSettings(profileStatusline, {
       onBadKey: (message) => ctx.ui.notify(`sypi-statusline: ${message}`, "warning"),
     });
@@ -1637,7 +1646,7 @@ export default function (pi: ExtensionAPI): void {
     const loadedSummary: LoadedSummary = {
       extensions: readManifestExtensionCount(),
       skills: countInstalledSkills(),
-      profile: activeProfile(ctx.cwd),
+      profile: activeProfile(ctx.cwd, projectTrusted),
       model: typeof ctx.model?.name === "string" ? ctx.model.name : "model",
     };
     ctx.ui.setHeader((tui, theme) => ({
@@ -1671,8 +1680,10 @@ export default function (pi: ExtensionAPI): void {
     stopTimer();
     timer = setInterval(tick, REFRESH_INTERVAL_MS);
     // Deferred fill: git + provider usage, off the first-paint critical path.
-    void deferredFill(ctx).catch((error) => {
-      ctx.ui.notify(
+    void deferredFill(generation).catch((error) => {
+      const current = liveCtx;
+      if (current === undefined || generation !== sessionGeneration) return;
+      current.ui.notify(
         `sypi-statusline: initial refresh failed (${error instanceof Error ? error.message : String(error)})`,
         "warning",
       );
@@ -1681,6 +1692,7 @@ export default function (pi: ExtensionAPI): void {
 
   pi.on("session_shutdown", (_event, _ctx) => {
     stopTimer();
+    sessionGeneration += 1;
     liveCtx = undefined;
   });
 
@@ -1811,7 +1823,7 @@ export default function (pi: ExtensionAPI): void {
 
 /**
  * `/usage` is the footer's detail view: the same ledger, spelled out. Standing
- * state, so it opens a board (L15); an argument names one provider and takes
+ * state, so it opens a board; an argument names one provider and takes
  * the one-line fast path, which is also what a host with no UI gets.
  */
 function registerUsageCommand(pi: ExtensionAPI, current: () => StatuslineSettings): void {
