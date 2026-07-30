@@ -337,6 +337,11 @@ interface BashCallEvent {
   input: Record<string, unknown>;
 }
 
+interface RedactContext {
+  readonly cwd: string;
+  isProjectTrusted(): boolean;
+}
+
 export default function (pi: ExtensionAPI): void {
   const vault = new SecretVault();
   const memory = new SecretMemory();
@@ -371,10 +376,10 @@ export default function (pi: ExtensionAPI): void {
     const command = typed.input["command"];
     if (typeof command !== "string") return undefined;
 
-    const cwd = (ctx as { cwd: string }).cwd;
+    const context = ctx as RedactContext;
 
     // (a) real .env → command env so `$VAR` resolves to the real key.
-    const realEnv = loadProjectEnv(cwd);
+    const realEnv = context.isProjectTrusted() ? loadProjectEnv(context.cwd) : {};
     if (Object.keys(realEnv).length > 0) {
       const existing = typed.input["env"];
       typed.input["env"] = {

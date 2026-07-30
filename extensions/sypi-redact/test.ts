@@ -86,6 +86,13 @@ describe("sypi-redact", () => {
     expect(input["command"]).toContain("$GOOGLE_API_KEY");
   });
 
+  it("does not inject dotenv values from an untrusted project", async () => {
+    h.projectTrusted = false;
+    const input: Record<string, unknown> = { command: 'curl -H "Bearer $GOOGLE_API_KEY" x' };
+    await h.emitToolCall({ toolName: "bash", toolCallId: "t1", input });
+    expect(input["env"]).toBeUndefined();
+  });
+
   it("swaps a pasted fake literal back to the real value at exec time only", async () => {
     // First the model 'sees' the masked value...
     const masked = await h.emitToolResult({
@@ -213,9 +220,9 @@ describe("sypi-redact", () => {
     const safePattern = "K7mP2qR9sT4vW1xY6zA3bC8dE5fG0hJ2"; // would trip entropy; matched by a rule
     const safeCore = "sk-allowlisted1234567890abcd"; // core's sk- pattern masks it → restore path
     const stillSecret = "Qw9Zx8Cv7Bn6Mk5Lj4Hg3Fd2Sa1Po0Iu2Yt4Re6"; // not allowlisted → masked
-    mkdirSync(join(h.home, "sypi"), { recursive: true });
+    mkdirSync(h.home, { recursive: true });
     writeFileSync(
-      join(h.home, "sypi", "redact-allowlist.json"),
+      join(h.home, "redact-allowlist.json"),
       JSON.stringify({ values: [safeExact, safeCore], patterns: ["^[A-Za-z0-9]{32}$"] }),
     );
     const result = await h.emitToolResult({
