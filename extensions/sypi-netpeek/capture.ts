@@ -9,6 +9,7 @@
  * formatter routes its output through `./redact.ts` first, so no captured
  * cookie/auth header/token reaches model context unmasked.
  */
+import { DEFAULT_NETPEEK_CONFIG } from "./config.ts";
 import { curlFor, redactBody, redactEntry, redactUrl } from "./redact.ts";
 
 /** One captured request/response pair. Optional fields are simply omitted until
@@ -48,9 +49,6 @@ export interface ListFilter {
   status?: number;
   limit?: number;
 }
-
-const DEFAULT_MAX_ENTRIES = 500;
-const DEFAULT_LIST_LIMIT = 50;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
@@ -94,7 +92,7 @@ export class NetworkBuffer {
   private readonly byRequest = new Map<string, string>();
   private counter = 0;
 
-  constructor(private readonly maxEntries: number = DEFAULT_MAX_ENTRIES) {}
+  constructor(private readonly maxEntries: number = DEFAULT_NETPEEK_CONFIG.maxEntries) {}
 
   get size(): number {
     return this.entries.size;
@@ -222,8 +220,12 @@ function clampPath(path: string, max = 48): string {
  * The path is scrubbed of sensitive query params before display, so even
  * this cheap view never leaks a credential.
  */
-export function formatList(entries: NetworkEntry[], filter: ListFilter): string {
-  const limit = filter.limit ?? DEFAULT_LIST_LIMIT;
+export function formatList(
+  entries: NetworkEntry[],
+  filter: ListFilter,
+  defaultLimit: number = DEFAULT_NETPEEK_CONFIG.listLimit,
+): string {
+  const limit = filter.limit ?? defaultLimit;
   const matched = entries.filter((entry) => matches(entry, filter));
   const shown = matched.slice(-limit).toReversed();
   if (shown.length === 0) {

@@ -31,6 +31,7 @@ import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent
 import { genericToolCard, strArg, toolCardRenderers } from "../../core/toolcard.ts";
 import type { ListFilter } from "./capture.ts";
 import { formatCurl, formatEntry, formatList, NetworkBuffer } from "./capture.ts";
+import { type NetpeekConfig, readNetpeekConfig } from "./config.ts";
 import type { CdpTransport } from "./cdp.ts";
 import { CdpClient, createWebSocketTransport, fetchTargets } from "./cdp.ts";
 import { redactBody, redactUrl } from "./redact.ts";
@@ -45,12 +46,24 @@ export interface NetpeekDeps {
   detect: (port: number) => BrowserInfo[];
   readFile: (path: string) => string;
   timeoutMs?: number;
+  /** Tunables per cwd; the default reads the active profile's `netpeek` block. */
+  config?: (cwd: string) => NetpeekConfig;
 }
 
 interface NetpeekState {
-  buffer: NetworkBuffer;
+  /** Created lazily on first use, sized from the profile (needs a cwd). */
+  buffer: NetworkBuffer | undefined;
   /** clientKey (CDP target id) → live client, for lazy getResponseBody + close. */
   clients: Map<string, CdpClient>;
+}
+
+function configFor(deps: NetpeekDeps, cwd: string): NetpeekConfig {
+  return deps.config !== undefined ? deps.config(cwd) : readNetpeekConfig(cwd);
+}
+
+function bufferFor(state: NetpeekState, config: NetpeekConfig): NetworkBuffer {
+  state.buffer ??= new NetworkBuffer(config.maxEntries);
+  return state.buffer;
 }
 
 type ToolResult = {
@@ -97,7 +110,9 @@ function decodeBody(body: string, base64Encoded: boolean): string {
 async function opAttach(
   deps: NetpeekDeps,
   state: NetpeekState,
+  buffer: NetworkBuffer,
   params: Record<string, unknown>,
+  config: NetpeekConfig,
 ): Promise<ToolResult> {
   const port = readNumber(params, "port") ?? DEFAULT_PORT;
   const hostname = readString(params, "hostname") ?? "127.0.0.1";
@@ -113,7 +128,7 @@ async function opAttach(
   // Fresh attach: drop any previous session's sockets + buffer.
   for (const client of state.clients.values()) client.close();
   state.clients.clear();
-  state.buffer.clear();
+  buffer.clear();
 
   const pages = targets.filter(
     (target) => target.type === "page" && target.webSocketDebuggerUrl !== "",
@@ -124,13 +139,13 @@ async function opAttach(
     );
   }
 
-  const clientOptions = deps.timeoutMs !== undefined ? { timeoutMs: deps.timeoutMs } : undefined;
+  const clientOptions = { timeoutMs: deps.timeoutMs ?? config.timeoutMs };
   const attached: string[] = [];
   for (const target of pages) {
     try {
       const client = new CdpClient(deps.connect(target.webSocketDebuggerUrl), clientOptions);
       client.onEvent((event) => {
-        state.buffer.handle(target.id, event);
+        buffer.handle(target.id, event);
       });
       await client.enableNetwork();
       state.clients.set(target.id, client);
@@ -155,9 +170,13 @@ async function opAttach(
 }
 
 /** get: full request + response for one id, fetching the live body on demand. */
-async function opGet(state: NetpeekState, id: string | undefined): Promise<ToolResult> {
+async function opGet(
+  state: NetpeekState,
+  buffer: NetworkBuffer,
+  id: string | undefined,
+): Promise<ToolResult> {
   if (id === undefined) return text('netpeek get: pass the request "id" from op:"list".', true);
-  const entry = state.buffer.get(id);
+  const entry = buffer.get(id);
   if (entry === undefined) return text(`netpeek get: no request with id "${id}".`, true);
 
   // Fetch + cache the live body once (HAR entries already carry it).
@@ -178,7 +197,7 @@ async function opGet(state: NetpeekState, id: string | undefined): Promise<ToolR
 /** har: import a DevTools HAR export into the buffer. */
 function opHar(
   deps: NetpeekDeps,
-  state: NetpeekState,
+  buffer: NetworkBuffer,
   ctx: ExtensionContext,
   file: string | undefined,
 ): ToolResult {
@@ -191,9 +210,9 @@ function opHar(
   } catch (error) {
     return text(`netpeek har: cannot read ${path}: ${describeError(error)}`, true);
   }
-  const { entries, error } = parseHar(content, () => state.buffer.nextId());
+  const { entries, error } = parseHar(content, () => buffer.nextId());
   if (error !== undefined) return text(`netpeek har: ${error}`, true);
-  for (const entry of entries) state.buffer.add(entry);
+  for (const entry of entries) buffer.add(entry);
   return text(
     `netpeek: imported ${entries.length} request(s) from ${path}. Run op:"list" to see them.`,
   );
@@ -221,23 +240,25 @@ async function dispatch(
   params: Record<string, unknown>,
 ): Promise<ToolResult> {
   const op = readString(params, "op");
+  const config = configFor(deps, ctx.cwd);
+  const buffer = bufferFor(state, config);
   switch (op) {
     case "attach":
-      return opAttach(deps, state, params);
+      return opAttach(deps, state, buffer, params, config);
     case "list":
-      return text(formatList(state.buffer.all(), buildFilter(params)));
+      return text(formatList(buffer.all(), buildFilter(params), config.listLimit));
     case "get":
-      return opGet(state, readString(params, "id"));
+      return opGet(state, buffer, readString(params, "id"));
     case "curl": {
       const id = readString(params, "id");
       if (id === undefined)
         return text('netpeek curl: pass the request "id" from op:"list".', true);
-      const entry = state.buffer.get(id);
+      const entry = buffer.get(id);
       if (entry === undefined) return text(`netpeek curl: no request with id "${id}".`, true);
       return text(formatCurl(entry));
     }
     case "har":
-      return opHar(deps, state, ctx, readString(params, "file"));
+      return opHar(deps, buffer, ctx, readString(params, "file"));
     default:
       return text("netpeek: unknown op. Use one of attach | list | get | curl | har.", true);
   }
@@ -267,7 +288,7 @@ const PARAMETERS = Type.Object({
 
 /** Wire the extension against injected deps (tests pass fakes). */
 export function activate(pi: ExtensionAPI, deps: NetpeekDeps): void {
-  const state: NetpeekState = { buffer: new NetworkBuffer(), clients: new Map() };
+  const state: NetpeekState = { buffer: undefined, clients: new Map() };
 
   pi.registerTool({
     ...toolCardRenderers(
@@ -295,7 +316,7 @@ export function activate(pi: ExtensionAPI, deps: NetpeekDeps): void {
   pi.on("session_shutdown", (): void => {
     for (const client of state.clients.values()) client.close();
     state.clients.clear();
-    state.buffer.clear();
+    state.buffer?.clear();
   });
 }
 

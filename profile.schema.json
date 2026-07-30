@@ -956,6 +956,24 @@
       },
       "description": "per-command visibility and naming"
     },
+    "netpeek": {
+      "type": "object",
+      "properties": {
+        "maxEntries": {
+          "type": "number",
+          "description": "captured requests kept in the ring buffer (default 500)"
+        },
+        "listLimit": {
+          "type": "number",
+          "description": "rows op:list shows when no limit is passed (default 50)"
+        },
+        "timeoutMs": {
+          "type": "number",
+          "description": "ceiling on one CDP command in ms (default 10000)"
+        }
+      },
+      "description": "browser network capture (sypi-netpeek)"
+    },
     "slop": {
       "type": "object",
       "properties": {

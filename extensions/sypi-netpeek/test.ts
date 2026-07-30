@@ -6,6 +6,7 @@
  * redacted before they reach model context.
  */
 import { describe, expect, it } from "vitest";
+import { writeProfile } from "../../core/profile.ts";
 import { createHarness, type Harness, type ToolResultLike } from "../../test/harness.ts";
 import { formatCurl, formatEntry, formatList, NetworkBuffer } from "./capture.ts";
 import type { NetworkEntry } from "./capture.ts";
@@ -466,6 +467,24 @@ describe("sypi-netpeek extension", () => {
     const curl = await h.callTool("netpeek", { op: "curl", id: "n1" });
     expect(firstText(curl)).toContain("-X POST");
     expect(firstText(curl)).toContain("--data-raw");
+  });
+
+  it("honors netpeek.listLimit from the profile, with an explicit limit still winning", async () => {
+    const h = createHarness();
+    writeProfile({ name: "personal", netpeek: { listLimit: 1 } });
+    const fake = makeFakeCdp();
+    activate(h.pi, baseDeps(fake));
+    await h.callTool("netpeek", { op: "attach" });
+    for (const id of ["r1", "r2"]) {
+      fake.emit({
+        method: "Network.requestWillBeSent",
+        params: { requestId: id, request: { url: `https://x/${id}`, method: "GET", headers: {} } },
+      });
+    }
+    const list = await h.callTool("netpeek", { op: "list" });
+    expect(firstText(list)).toContain("1 of 2 request(s)");
+    const all = await h.callTool("netpeek", { op: "list", limit: 10 });
+    expect(firstText(all)).toContain("2 of 2 request(s)");
   });
 
   it("turns a refused connection into a launch hint", async () => {

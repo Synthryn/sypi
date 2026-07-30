@@ -560,6 +560,16 @@ const PROFILE_FIELDS = {
       { description: "per-command visibility and naming" },
     ),
   ),
+  netpeek: Type.Optional(
+    Type.Object(
+      {
+        maxEntries: optNum("captured requests kept in the ring buffer (default 500)"),
+        listLimit: optNum("rows op:list shows when no limit is passed (default 50)"),
+        timeoutMs: optNum("ceiling on one CDP command in ms (default 10000)"),
+      },
+      { description: "browser network capture (sypi-netpeek)" },
+    ),
+  ),
   slop: Type.Optional(
     Type.Object(
       {
