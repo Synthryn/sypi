@@ -1,31 +1,50 @@
-import * as fs from "node:fs";
+import { promises as fs } from "node:fs";
 import { Container, Image, Spacer, Text } from "@synthryn/sypi-tui";
-import { getBundledInteractiveAssetPath } from "../../../config.ts";
+import { getBundledInteractiveAssetPath, isBunBinary } from "../../../config.ts";
 import { theme } from "../theme/theme.ts";
 import { DynamicBorder } from "./dynamic-border.ts";
 
 const BLOG_URL = "https://mariozechner.at/posts/2026-04-08-ive-sold-out/";
 const IMAGE_FILENAME = "clankolas.png";
 
-let cachedImageBase64: string | undefined;
-let attemptedImageLoad = false;
+const EMBEDDED_IMAGE_NAME = "interactive-clankolas-png.asset";
 
-function loadImageBase64(): string | undefined {
-	if (attemptedImageLoad) {
-		return cachedImageBase64;
-	}
+interface EmbeddedImage {
+	readonly name: string;
+	arrayBuffer(): Promise<ArrayBuffer>;
+}
 
-	attemptedImageLoad = true;
+let imageLoad: Promise<string | undefined> | undefined;
+
+async function loadImageBase64(): Promise<string | undefined> {
+	if (imageLoad !== undefined) return imageLoad;
+	imageLoad = loadImageBase64Once();
+	return imageLoad;
+}
+
+async function loadImageBase64Once(): Promise<string | undefined> {
 	try {
-		cachedImageBase64 = fs.readFileSync(getBundledInteractiveAssetPath(IMAGE_FILENAME)).toString("base64");
+		if (!isBunBinary) {
+			return (await fs.readFile(getBundledInteractiveAssetPath(IMAGE_FILENAME))).toString("base64");
+		}
+		const candidate = (globalThis as { Bun?: unknown }).Bun;
+		const files = candidate !== null && typeof candidate === "object" ? (candidate as { embeddedFiles?: unknown }).embeddedFiles : undefined;
+		if (!Array.isArray(files)) return undefined;
+		const prefix = `${EMBEDDED_IMAGE_NAME.slice(0, EMBEDDED_IMAGE_NAME.lastIndexOf("."))}-`;
+		const image = (files as readonly EmbeddedImage[]).find((file) => file.name.startsWith(prefix));
+		if (image === undefined) return undefined;
+		return Buffer.from(await image.arrayBuffer()).toString("base64");
 	} catch {
-		cachedImageBase64 = undefined;
+		return undefined;
 	}
-	return cachedImageBase64;
 }
 
 export class EarendilAnnouncementComponent extends Container {
-	constructor() {
+	static async create(): Promise<EarendilAnnouncementComponent> {
+		return new EarendilAnnouncementComponent(await loadImageBase64());
+	}
+
+	private constructor(imageBase64: string | undefined) {
 		super();
 
 		this.addChild(new DynamicBorder((text) => theme.fg("accent", text)));
@@ -35,7 +54,6 @@ export class EarendilAnnouncementComponent extends Container {
 		this.addChild(new Text(theme.fg("mdLink", BLOG_URL), 1, 0));
 		this.addChild(new Spacer(1));
 
-		const imageBase64 = loadImageBase64();
 		if (imageBase64) {
 			this.addChild(
 				new Image(

@@ -9,20 +9,34 @@
  * build binaries.
  */
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { TerminalSession } from "./bench/harness/driver.ts";
 import { mockModels, seedAgentDir, type AgentEnv } from "./bench/harness/fixtures.ts";
 import { startMockModel, type MockModel } from "./bench/harness/mock-model.ts";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const DIST = join(ROOT, "packages", "coding-agent", "dist");
+const PACKAGE_VERSION = (
+  JSON.parse(readFileSync(join(ROOT, "packages", "coding-agent", "package.json"), "utf8")) as {
+    version: string;
+  }
+).version;
 
 /** The host build's binary, and the release binary for this same platform. */
 const CANDIDATES = [
-  join(DIST, "sypi"),
+  join(DIST, process.platform === "win32" ? "sypi.exe" : "sypi"),
   join(
     DIST,
     `sypi-${process.platform}-${process.arch}${process.platform === "win32" ? ".exe" : ""}`,
@@ -81,6 +95,33 @@ function session(
   });
 }
 
+function interactiveSession(
+  binary: string,
+  env: AgentEnv,
+  extraEnv: Record<string, string> = {},
+): Promise<TerminalSession> {
+  const childEnv: Record<string, string> = {};
+  for (const [key, value] of Object.entries(process.env)) {
+    if (typeof value === "string") childEnv[key] = value;
+  }
+  childEnv["PI_CODING_AGENT_DIR"] = env.agentDir;
+  childEnv["PI_SKIP_VERSION_CHECK"] = "1";
+  childEnv["PI_OFFLINE"] = "1";
+  childEnv["TERM"] = "xterm-256color";
+  Object.assign(childEnv, extraEnv);
+  const binaryArgs = ["--model", "mock/mock-model", "--no-session"];
+  const command = process.platform === "win32" ? binary : "/bin/sh";
+  const args =
+    process.platform === "win32" ? binaryArgs : ["-c", 'exec "$@"', "sypi", binary, ...binaryArgs];
+  return TerminalSession.start({
+    command,
+    args,
+    cwd: env.projectDir,
+    env: childEnv,
+    spawnTimeoutMs: 25_000,
+  });
+}
+
 describe.skipIf(BINARIES.length === 0)("compiled binary", () => {
   let mock: MockModel;
   let env: AgentEnv;
@@ -108,7 +149,7 @@ describe.skipIf(BINARIES.length === 0)("compiled binary", () => {
   it.each(BINARIES)("%s reports its version", (binary) => {
     const probe = spawnSync(binary, ["--version"], { encoding: "utf8", timeout: 60_000 });
     expect(probe.status).toBe(0);
-    expect(probe.stdout.trim()).toMatch(/^\d+\.\d+\.\d+/u);
+    expect(probe.stdout.trim()).toBe(PACKAGE_VERSION);
   });
 
   it.each(BINARIES)("%s completes a session", async (binary) => {
@@ -117,6 +158,65 @@ describe.skipIf(BINARIES.length === 0)("compiled binary", () => {
     expect(run.code).toBe(0);
     expect(run.stdout).toContain("smoke-ok");
   });
+
+  it.each(BINARIES)("%s runs with no files beside it", async (binary) => {
+    const installDir = mkdtempSync(join(tmpdir(), "sypi-installed-"));
+    const installed = join(installDir, process.platform === "win32" ? "sypi.exe" : "sypi");
+    try {
+      copyFileSync(binary, installed);
+      if (process.platform !== "win32") chmodSync(installed, 0o755);
+      const probe = spawnSync(installed, ["--version"], { encoding: "utf8", timeout: 60_000 });
+      expect(probe.status).toBe(0);
+      expect(probe.stdout.trim()).toBe(PACKAGE_VERSION);
+
+      const run = await session(installed, env, "say something");
+      expect(run.stderr).not.toMatch(/ENOENT|not found|cannot execute/iu);
+      expect(run.code).toBe(0);
+      expect(run.stdout).toContain("smoke-ok");
+    } finally {
+      rmSync(installDir, { recursive: true, force: true });
+    }
+  });
+
+  it.each(BINARIES)("%s reaches an interactive prompt with no files beside it", async (binary) => {
+    const installDir = mkdtempSync(join(tmpdir(), "sypi-interactive-"));
+    const installed = join(installDir, process.platform === "win32" ? "sypi.exe" : "sypi");
+    let terminal: TerminalSession | undefined;
+    try {
+      copyFileSync(binary, installed);
+      if (process.platform !== "win32") chmodSync(installed, 0o755);
+      terminal = await interactiveSession(installed, env);
+      await terminal.waitForText("mock-model", { timeoutMs: 25_000 });
+      expect(terminal.hasExited).toBe(false);
+    } finally {
+      await terminal?.dispose();
+      rmSync(installDir, { recursive: true, force: true });
+    }
+  });
+
+  it.each(BINARIES)(
+    "%s renders its embedded announcement image with no files beside it",
+    async (binary) => {
+      const installDir = mkdtempSync(join(tmpdir(), "sypi-image-"));
+      const installed = join(installDir, process.platform === "win32" ? "sypi.exe" : "sypi");
+      let terminal: TerminalSession | undefined;
+      try {
+        copyFileSync(binary, installed);
+        if (process.platform !== "win32") chmodSync(installed, 0o755);
+        terminal = await interactiveSession(installed, env, { KITTY_WINDOW_ID: "sypi-test" });
+        await terminal.waitForText("mock-model", { timeoutMs: 25_000 });
+        terminal.run("/dementedelves");
+        await terminal.waitFor(() => terminal?.bytes().includes("\x1b_Ga=T") === true, {
+          timeoutMs: 25_000,
+          message: "embedded announcement image",
+        });
+        expect(terminal.bytes()).toContain("\x1b_Ga=T");
+      } finally {
+        await terminal?.dispose();
+        rmSync(installDir, { recursive: true, force: true });
+      }
+    },
+  );
 });
 
 /**

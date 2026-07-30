@@ -49,6 +49,14 @@ const EXPORT_HTML_ASSETS = [
   },
 ] as const;
 
+/** Interactive image assets a standalone binary must carry. */
+const INTERACTIVE_IMAGE_ASSETS = [
+  {
+    name: "interactive-clankolas-png.asset",
+    source: ["src", "modes", "interactive", "assets", "clankolas.png"],
+  },
+] as const;
+
 /** Bundled entrypoints the host build leaves in `dist/`, compiled into each binary. */
 const ENTRYPOINTS = ["./dist/bun/cli.js", "./src/utils/image-resize-worker.ts"] as const;
 
@@ -137,6 +145,16 @@ function exportHtmlInputs(): string[] {
   return inputs;
 }
 
+/** Stage interactive image assets under stable names for Bun's embedded-file lookup. */
+function interactiveImageInputs(): string[] {
+  const inputs: string[] = [];
+  for (const asset of INTERACTIVE_IMAGE_ASSETS) {
+    copyFileSync(join(PACKAGE, ...asset.source), join(EMBED_DIR, asset.name));
+    inputs.push(`./${join("dist", "embedded", asset.name)}`);
+  }
+  return inputs;
+}
+
 function librarySuffix(target: Target): string {
   if (target.name.startsWith("darwin-")) return ".dylib";
   return target.name.startsWith("win32-") ? ".dll" : ".so";
@@ -217,6 +235,7 @@ function main(): void {
 
   mkdirSync(EMBED_DIR, { recursive: true });
   const exportAssets = exportHtmlInputs();
+  const interactiveImages = interactiveImageInputs();
   // The compiler leaves a scratch file the size of the binary in its working
   // directory on every successful run, so it is given one outside the tree and
   // every path it is handed is absolute. Basenames are unchanged, which is what
@@ -229,6 +248,7 @@ function main(): void {
       const inputs = [
         ...ENTRYPOINTS,
         ...exportAssets,
+        ...interactiveImages,
         ...embeddedInputs(target),
         ...libraryInputs(target),
       ];

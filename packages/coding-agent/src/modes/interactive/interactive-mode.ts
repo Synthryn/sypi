@@ -2749,7 +2749,7 @@ export class InteractiveMode {
 				return;
 			}
 			if (text === "/dementedelves") {
-				this.handleDementedDelves();
+				await this.handleDementedDelves();
 				this.editor.setText("");
 				return;
 			}
@@ -5894,9 +5894,9 @@ export class InteractiveMode {
 		this.ui.requestRender();
 	}
 
-	private handleDementedDelves(): void {
+	private async handleDementedDelves(): Promise<void> {
 		this.chatContainer.addChild(new Spacer(1));
-		this.chatContainer.addChild(new EarendilAnnouncementComponent());
+		this.chatContainer.addChild(await EarendilAnnouncementComponent.create());
 		this.ui.requestRender();
 	}
 
