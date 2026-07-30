@@ -57,6 +57,9 @@ const INTERACTIVE_IMAGE_ASSETS = [
   },
 ] as const;
 
+/** Attribution is an executable surface, so it rides inside every binary. */
+const THIRD_PARTY_NOTICES_ASSET = "third-party-notices.asset";
+
 /** Bundled entrypoints the host build leaves in `dist/`, compiled into each binary. */
 const ENTRYPOINTS = ["./dist/bun/cli.js", "./src/utils/image-resize-worker.ts"] as const;
 
@@ -155,6 +158,12 @@ function interactiveImageInputs(): string[] {
   return inputs;
 }
 
+/** Stage the canonical repository notice so copied binaries retain L1 attribution. */
+function thirdPartyNoticesInput(): string {
+  copyFileSync(join(ROOT, "THIRD-PARTY-NOTICES"), join(EMBED_DIR, THIRD_PARTY_NOTICES_ASSET));
+  return `./${join("dist", "embedded", THIRD_PARTY_NOTICES_ASSET)}`;
+}
+
 function librarySuffix(target: Target): string {
   if (target.name.startsWith("darwin-")) return ".dylib";
   return target.name.startsWith("win32-") ? ".dll" : ".so";
@@ -236,6 +245,7 @@ function main(): void {
   mkdirSync(EMBED_DIR, { recursive: true });
   const exportAssets = exportHtmlInputs();
   const interactiveImages = interactiveImageInputs();
+  const thirdPartyNotices = thirdPartyNoticesInput();
   // The compiler leaves a scratch file the size of the binary in its working
   // directory on every successful run, so it is given one outside the tree and
   // every path it is handed is absolute. Basenames are unchanged, which is what
@@ -249,6 +259,7 @@ function main(): void {
         ...ENTRYPOINTS,
         ...exportAssets,
         ...interactiveImages,
+        thirdPartyNotices,
         ...embeddedInputs(target),
         ...libraryInputs(target),
       ];

@@ -33,6 +33,7 @@ const PACKAGE_VERSION = (
     version: string;
   }
 ).version;
+const THIRD_PARTY_NOTICES = readFileSync(join(ROOT, "THIRD-PARTY-NOTICES"), "utf8");
 
 /** The host build's binary, and the release binary for this same platform. */
 const CANDIDATES = [
@@ -173,6 +174,23 @@ describe.skipIf(BINARIES.length === 0)("compiled binary", () => {
       expect(run.stderr).not.toMatch(/ENOENT|not found|cannot execute/iu);
       expect(run.code).toBe(0);
       expect(run.stdout).toContain("smoke-ok");
+    } finally {
+      rmSync(installDir, { recursive: true, force: true });
+    }
+  });
+
+  it.each(BINARIES)("%s carries third-party notices with no files beside it", (binary) => {
+    const installDir = mkdtempSync(join(tmpdir(), "sypi-notices-"));
+    const installed = join(installDir, process.platform === "win32" ? "sypi.exe" : "sypi");
+    try {
+      copyFileSync(binary, installed);
+      if (process.platform !== "win32") chmodSync(installed, 0o755);
+      const probe = spawnSync(installed, ["--third-party-notices"], {
+        encoding: "utf8",
+        timeout: 60_000,
+      });
+      expect(probe.status).toBe(0);
+      expect(probe.stdout).toBe(THIRD_PARTY_NOTICES);
     } finally {
       rmSync(installDir, { recursive: true, force: true });
     }

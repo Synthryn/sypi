@@ -21,6 +21,13 @@ describe("parseArgs", () => {
 		});
 	});
 
+	describe("--third-party-notices flag", () => {
+		test("parses --third-party-notices", () => {
+			const result = parseArgs(["--third-party-notices"]);
+			expect(result.thirdPartyNotices).toBe(true);
+		});
+	});
+
 	describe("--help flag", () => {
 		test("parses --help flag", () => {
 			const result = parseArgs(["--help"]);
