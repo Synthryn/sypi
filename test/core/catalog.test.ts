@@ -26,6 +26,7 @@ import {
   refreshModelsDevIndex,
 } from "../../core/models-dev.ts";
 import { agentDir } from "../../core/paths.ts";
+import { profilePath } from "../../core/profile.ts";
 import { resetExtConfigWarnings } from "../../core/profile.ts";
 import { createHarness } from "../harness.ts";
 
@@ -36,11 +37,9 @@ function reader(
 }
 
 function selectPrimaryIndex(): void {
-  mkdirSync(join(agentDir(), "sypi", "profiles"), { recursive: true });
-  writeFileSync(
-    join(agentDir(), "sypi", "profiles", "personal.json"),
-    JSON.stringify({ catalog: { source: "index" } }),
-  );
+  const path = profilePath("personal");
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, JSON.stringify({ catalog: { source: "index" } }));
 }
 
 const bundled: CatalogEntry[] = [{ provider: "anthropic", id: "claude-shipped" }];
@@ -321,11 +320,7 @@ describe("on-disk sources", () => {
   });
 
   it("honours a profile that switches the index on", async () => {
-    mkdirSync(join(agentDir(), "sypi", "profiles"), { recursive: true });
-    writeFileSync(
-      join(agentDir(), "sypi", "profiles", "personal.json"),
-      JSON.stringify({ catalog: { source: "index" } }),
-    );
+    selectPrimaryIndex();
     writeFileSync(
       join(agentDir(), "models-store.json"),
       JSON.stringify({ anthropic: { models: [{ id: "claude-fresh" }] } }),

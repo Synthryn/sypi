@@ -1,19 +1,8 @@
 /**
- * sypi installs beside the host it loads into, never over it. Every path sypi
- * owns resolves under `<agent>/sypi/`, so removing that one subtree is the
- * whole uninstall; the host-owned paths sypi reaches are enumerated below and
- * checked for completeness against the module's exports, so a new location
- * cannot appear without showing up in the diff as a classification.
+ * Every product path resolves under its one state root. The classification
+ * makes a newly exported path visible in review before it gains persistence.
  */
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  readdirSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -29,6 +18,10 @@ interface PathExport {
 /** sypi's own state. All of it must live under {@link paths.sypiHome}. */
 const SYPI_OWNED: readonly PathExport[] = [
   { name: "sypiHome", resolve: () => paths.sypiHome() },
+  { name: "agentDir", resolve: () => paths.agentDir() },
+  { name: "extensionsDir", resolve: () => paths.extensionsDir() },
+  { name: "settingsPath", resolve: () => paths.settingsPath() },
+  { name: "authPath", resolve: () => paths.authPath() },
   { name: "statePath", resolve: () => paths.statePath() },
   { name: "transpileCacheDir", resolve: () => paths.transpileCacheDir() },
   { name: "sessionSummaryCachePath", resolve: () => paths.sessionSummaryCachePath() },
@@ -36,18 +29,6 @@ const SYPI_OWNED: readonly PathExport[] = [
   { name: "scratchRoot", resolve: () => paths.scratchRoot(), creates: true },
   { name: "scratchDir", resolve: () => paths.scratchDir("alpha"), creates: true },
   { name: "projectDir", resolve: (cwd) => paths.projectDir("checkpoints", cwd), creates: true },
-];
-
-/**
- * The host install's own files. sypi reads these and writes only the loader
- * files the host itself requires, so none of them is sypi state and an
- * uninstall must leave every one of them where it was.
- */
-const HOST_OWNED: readonly PathExport[] = [
-  { name: "agentDir", resolve: () => paths.agentDir() },
-  { name: "extensionsDir", resolve: () => paths.extensionsDir() },
-  { name: "settingsPath", resolve: () => paths.settingsPath() },
-  { name: "authPath", resolve: () => paths.authPath() },
 ];
 
 /** The one path in the user's own repository, read and never written. */
@@ -62,8 +43,8 @@ const NOT_A_LOCATION = [
 ] as const;
 
 function tempHome(): string {
-  const home = mkdtempSync(join(tmpdir(), "sypi-coexist-"));
-  process.env["PI_CODING_AGENT_DIR"] = home;
+  const home = join(mkdtempSync(join(tmpdir(), "sypi-coexist-")), ".sypi");
+  process.env["SYPI_CODING_AGENT_DIR"] = home;
   return home;
 }
 
@@ -72,38 +53,41 @@ function tempRepo(): string {
 }
 
 describe("coexistence state layout", () => {
-  const original = process.env["PI_CODING_AGENT_DIR"];
+  const originalProductHome = process.env["SYPI_CODING_AGENT_DIR"];
+  const originalLegacyHome = process.env["PI_CODING_AGENT_DIR"];
 
   afterEach(() => {
-    if (original === undefined) delete process.env["PI_CODING_AGENT_DIR"];
-    else process.env["PI_CODING_AGENT_DIR"] = original;
+    if (originalProductHome === undefined) delete process.env["SYPI_CODING_AGENT_DIR"];
+    else process.env["SYPI_CODING_AGENT_DIR"] = originalProductHome;
+    if (originalLegacyHome === undefined) delete process.env["PI_CODING_AGENT_DIR"];
+    else process.env["PI_CODING_AGENT_DIR"] = originalLegacyHome;
   });
 
   it("classifies every path core/paths exports", () => {
     const classified = [
       ...SYPI_OWNED.map((e) => e.name),
-      ...HOST_OWNED.map((e) => e.name),
       ...REPO_SCOPED,
       ...NOT_A_LOCATION,
     ].toSorted();
     expect(
       Object.keys(paths).toSorted(),
-      "a new core/paths export is a new location on disk - classify it as sypi-owned, host-owned, or repo-scoped",
+      "a new core/paths export is a new location on disk - classify it as product-owned or repo-scoped",
     ).toEqual(classified);
   });
 
-  it("adds no dotdir of its own to the user home", () => {
+  it("uses only the product dotdir when no override is set", () => {
     // Reads the home location to assert composition only; writes nothing, so
     // only the exports without a mkdir side effect may be called here.
-    delete process.env["PI_CODING_AGENT_DIR"];
-    const hostDotdir = join(homedir(), ".pi");
-    expect(paths.agentDir()).toBe(join(hostDotdir, "agent"));
-    for (const entry of [...SYPI_OWNED, ...HOST_OWNED]) {
+    delete process.env["SYPI_CODING_AGENT_DIR"];
+    process.env["PI_CODING_AGENT_DIR"] = mkdtempSync(join(tmpdir(), "legacy-agent-"));
+    const productDotdir = join(homedir(), ".sypi");
+    expect(paths.agentDir()).toBe(productDotdir);
+    for (const entry of SYPI_OWNED) {
       if (entry.creates === true) continue;
       const resolved = entry.resolve(homedir());
       expect(
-        resolved.startsWith(hostDotdir + sep),
-        `${entry.name} resolves to ${resolved}, outside the host dotdir`,
+        resolved === productDotdir || resolved.startsWith(productDotdir + sep),
+        `${entry.name} resolves to ${resolved}, outside the product dotdir`,
       ).toBe(true);
     }
   });
@@ -111,7 +95,7 @@ describe("coexistence state layout", () => {
   it("keeps every state path it owns inside its own root", () => {
     const home = tempHome();
     const root = paths.sypiHome();
-    expect(root).toBe(join(home, "sypi"));
+    expect(root).toBe(home);
     for (const entry of SYPI_OWNED) {
       const resolved = entry.resolve(home);
       expect(
@@ -121,22 +105,26 @@ describe("coexistence state layout", () => {
     }
   });
 
-  it("reaches nothing of the host's from inside its own root", () => {
+  it("keeps every product path inside its own root", () => {
     const home = tempHome();
     const root = paths.sypiHome();
-    for (const entry of HOST_OWNED) {
+    for (const entry of SYPI_OWNED) {
       const resolved = entry.resolve(home);
-      expect(resolved.startsWith(root + sep), `${entry.name} resolves to ${resolved}`).toBe(false);
+      expect(
+        resolved === root || resolved.startsWith(root + sep),
+        `${entry.name} resolves to ${resolved}`,
+      ).toBe(true);
     }
     expect(paths.settingsPath()).toBe(join(home, "settings.json"));
     expect(paths.authPath()).toBe(join(home, "auth.json"));
     expect(paths.extensionsDir()).toBe(join(home, "extensions"));
   });
 
-  it("leaves the host's files intact when its whole state root is removed", () => {
+  it("keeps all product data in the removable state root", () => {
     const home = tempHome();
     const settings = JSON.stringify({ theme: "dark", packages: ["npm:something"] });
     const auth = JSON.stringify({ anthropic: { type: "oauth", access: "x" } });
+    mkdirSync(home, { recursive: true });
     writeFileSync(paths.settingsPath(), settings);
     writeFileSync(paths.authPath(), auth);
     mkdirSync(paths.extensionsDir(), { recursive: true });
@@ -149,13 +137,12 @@ describe("coexistence state layout", () => {
     rmSync(paths.sypiHome(), { recursive: true, force: true });
 
     expect(existsSync(paths.sypiHome())).toBe(false);
-    expect(readFileSync(paths.settingsPath(), "utf8")).toBe(settings);
-    expect(readFileSync(paths.authPath(), "utf8")).toBe(auth);
-    expect(existsSync(paths.extensionsDir())).toBe(true);
-    expect(readdirSync(home).toSorted()).toEqual(["auth.json", "extensions", "settings.json"]);
+    expect(existsSync(paths.settingsPath())).toBe(false);
+    expect(existsSync(paths.authPath())).toBe(false);
+    expect(existsSync(paths.extensionsDir())).toBe(false);
   });
 
-  it("follows the host install it is loaded by, so two installs never share state", () => {
+  it("keeps two product state roots separate", () => {
     const first = tempHome();
     const firstRoot = paths.sypiHome();
     paths.stateDir("logs");
@@ -183,7 +170,7 @@ describe("coexistence state layout", () => {
     tempHome();
     const repo = tempRepo();
     expect(paths.projectOverrideDir(repo)).toBeUndefined();
-    expect(existsSync(join(repo, ".pi"))).toBe(false);
+    expect(existsSync(join(repo, ".sypi"))).toBe(false);
     expect(readdirSync(repo)).toEqual([]);
   });
 });

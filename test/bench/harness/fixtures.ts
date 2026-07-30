@@ -6,7 +6,7 @@
  * it knows it as plain paths and JSON — it imports NO project code, so the
  * driver/mock kit stays extraction-clean while the seeding stays here.
  *
- * A session runs entirely inside a throwaway `PI_CODING_AGENT_DIR`: the repo's
+ * A session runs entirely inside a throwaway `SYPI_CODING_AGENT_DIR`: the repo's
  * `core/`, `node_modules/` and the requested extensions are symlinked in (so
  * `../../core/*.ts` and npm deps resolve from the linked extension path),
  * sypi state + profile are pre-seeded (so first-run reconcile is silent), a
@@ -99,14 +99,13 @@ export function seedAgentDir(options: SeedOptions): AgentEnv {
 
   writeFileSync(join(agentDir, "models.json"), `${JSON.stringify(options.models, null, 2)}\n`);
 
-  const sypiDir = join(agentDir, "sypi");
-  mkdirSync(join(sypiDir, "profiles"), { recursive: true });
+  mkdirSync(join(agentDir, "profiles"), { recursive: true });
   writeFileSync(
-    join(sypiDir, "state.json"),
+    join(agentDir, "state.json"),
     `${JSON.stringify({ activeProfile: options.profile.name }, null, 2)}\n`,
   );
   writeFileSync(
-    join(sypiDir, "profiles", `${options.profile.name}.json`),
+    join(agentDir, "profiles", `${options.profile.name}.json`),
     `${JSON.stringify({ name: options.profile.name, model: options.profile.model }, null, 2)}\n`,
   );
 
@@ -129,7 +128,7 @@ export async function startPiSession(
   for (const [key, value] of Object.entries(process.env)) {
     if (typeof value === "string") childEnv[key] = value;
   }
-  childEnv["PI_CODING_AGENT_DIR"] = env.agentDir;
+  childEnv["SYPI_CODING_AGENT_DIR"] = env.agentDir;
   childEnv["PI_CODING_AGENT"] = "true";
   childEnv["PI_SKIP_VERSION_CHECK"] = "1";
   childEnv["TERM"] = "xterm-256color";

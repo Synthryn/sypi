@@ -123,7 +123,7 @@ function runProbe(command: string, args: readonly string[], cwd: string): Storag
     cwd,
     encoding: "utf8",
     timeout: 120_000,
-    env: { ...process.env, PI_CODING_AGENT_DIR: home },
+    env: { ...process.env, SYPI_CODING_AGENT_DIR: home },
   });
   rmSync(home, { recursive: true, force: true });
   if (run.status !== 0 || run.stdout.trim() === "") {
