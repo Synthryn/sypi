@@ -8,7 +8,7 @@
     "build": "echo 'nothing to build'",
     "check": "echo 'nothing to check'"
   },
-	"pi": {
+	"sypi": {
 		"extensionApi": "0.1",
     "extensions": [
       "./index.ts"

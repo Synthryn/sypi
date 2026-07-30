@@ -3,38 +3,38 @@
  * versions it was built against; a package whose declared range excludes this
  * build is refused before its module is imported, with the remedy stated.
  *
- * A package that declares nothing is not refused here. This fork inherits a
- * package ecosystem that predates the field, and refusing every package that
- * could not have known about it would break installs the user already has.
- * The missing declaration is refused where it can be refused fairly - at the
- * point an extension is installed into the sypi extension set.
+ * Each extension is bound to its nearest package manifest. Missing, malformed,
+ * unreadable, or incompatible declarations fail closed before module import.
  */
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-
-/**
- * Mirrors `EXTENSION_API_VERSION` in `core/spec.ts`, which mirrors
- * `spec/manifest.json`. The load path lives in the vendored tree and cannot
- * import the shared core, so the constant is copied and the spec checker
- * asserts the copy - never edit this alone.
- */
-export const LOADER_EXTENSION_API_VERSION = "0.1";
-
-/** Manifest key an extension package declares its supported range under. */
-const MANIFEST_KEY = "extensionApi";
+import { EXTENSION_API_VERSION } from "../extension-api.ts";
+import { parseSypiPackageManifest } from "./package-manifest.ts";
 
 const TWO_PART = /^(0|[1-9]\d*)\.(0|[1-9]\d*)$/u;
 const COMPARATOR = /^(>=|<=|>|<|=)?(0|[1-9]\d*)\.(0|[1-9]\d*)$/u;
 
-const MINOR_SPACE = 1_000_000;
+type TwoPart = readonly [major: bigint, minor: bigint];
 
-function ordinal(major: number, minor: number): number {
-	return major * MINOR_SPACE + minor;
+function parseTwoPart(value: string): TwoPart | undefined {
+	const m = TWO_PART.exec(value);
+	const major = m?.[1];
+	const minor = m?.[2];
+	return major === undefined || minor === undefined ? undefined : [BigInt(major), BigInt(minor)];
 }
 
-function parseTwoPart(value: string): number | undefined {
-	const m = TWO_PART.exec(value);
-	return m === null ? undefined : ordinal(Number(m[1]), Number(m[2]));
+function compareTwoPart(a: TwoPart, b: TwoPart): number {
+	if (a[0] !== b[0]) return a[0] < b[0] ? -1 : 1;
+	if (a[1] !== b[1]) return a[1] < b[1] ? -1 : 1;
+	return 0;
+}
+
+function isValidExtensionApiRange(range: string): boolean {
+	const terms = range
+		.trim()
+		.split(/\s+/u)
+		.filter((term) => term !== "");
+	return terms.length > 0 && terms.every((term) => COMPARATOR.test(term));
 }
 
 /**
@@ -46,7 +46,7 @@ function parseTwoPart(value: string): number | undefined {
  */
 export function satisfiesExtensionApi(version: string, range: string): boolean {
 	const target = parseTwoPart(version);
-	if (target === undefined) return false;
+	if (target === undefined || !isValidExtensionApiRange(range)) return false;
 	const terms = range
 		.trim()
 		.split(/\s+/u)
@@ -55,70 +55,76 @@ export function satisfiesExtensionApi(version: string, range: string): boolean {
 	for (const term of terms) {
 		const m = COMPARATOR.exec(term);
 		if (m === null) return false;
-		const bound = ordinal(Number(m[2]), Number(m[3]));
+		const major = m[2];
+		const minor = m[3];
+		if (major === undefined || minor === undefined) return false;
+		const bound: TwoPart = [BigInt(major), BigInt(minor)];
+		const order = compareTwoPart(target, bound);
 		switch (m[1] ?? "=") {
 			case ">=":
-				if (!(target >= bound)) return false;
+				if (order < 0) return false;
 				break;
 			case "<=":
-				if (!(target <= bound)) return false;
+				if (order > 0) return false;
 				break;
 			case ">":
-				if (!(target > bound)) return false;
+				if (order <= 0) return false;
 				break;
 			case "<":
-				if (!(target < bound)) return false;
+				if (order >= 0) return false;
 				break;
 			default:
-				if (target !== bound) return false;
+				if (order !== 0) return false;
 				break;
 		}
 	}
 	return true;
 }
 
-/** Declared range keyed by the directory the lookup started from. */
-const declaredCache = new Map<string, string | undefined>();
+type ExtensionApiDeclaration =
+	| { readonly status: "declared"; readonly range: string }
+	| { readonly status: "missing" }
+	| { readonly status: "invalid" };
+
+/** Owning-package declaration keyed by the directory lookup started from. */
+const declaredCache = new Map<string, ExtensionApiDeclaration>();
 
 export function clearExtensionApiCache(): void {
 	declaredCache.clear();
 }
 
-function readDeclaredRange(packageJsonPath: string): string | undefined {
+function readDeclaration(packageJsonPath: string): ExtensionApiDeclaration {
 	try {
-		const parsed: unknown = JSON.parse(readFileSync(packageJsonPath, "utf-8"));
-		if (typeof parsed !== "object" || parsed === null) return undefined;
-		const pi = (parsed as Record<string, unknown>)["pi"];
-		if (typeof pi !== "object" || pi === null) return undefined;
-		const declared = (pi as Record<string, unknown>)[MANIFEST_KEY];
-		return typeof declared === "string" && declared.trim() !== "" ? declared : undefined;
+		const parsed = parseSypiPackageManifest(readFileSync(packageJsonPath, "utf-8"));
+		if (parsed.status === "absent") return { status: "missing" };
+		if (parsed.status === "invalid") return { status: "invalid" };
+		if (parsed.manifest.kind !== "extension") return { status: "missing" };
+		return isValidExtensionApiRange(parsed.manifest.extensionApi)
+			? { status: "declared", range: parsed.manifest.extensionApi }
+			: { status: "invalid" };
 	} catch {
-		return undefined;
+		return { status: "invalid" };
 	}
 }
 
 /**
- * The range declared by the nearest package manifest at or above `dir`, or
- * undefined when no manifest above it declares one. Walking up is what lets a
- * bundled extension inherit the product's own declaration while a separately
- * installed one carries its own.
+ * The declaration from the nearest package manifest at or above `dir`.
+ * Lookup stops at that manifest even when its declaration is absent or bad, so
+ * an extension package cannot inherit compatibility from an unrelated parent.
  */
-export function declaredExtensionApiRange(dir: string): string | undefined {
+function extensionApiDeclaration(dir: string): ExtensionApiDeclaration {
 	const cached = declaredCache.get(dir);
-	if (cached !== undefined || declaredCache.has(dir)) return cached;
+	if (cached !== undefined) return cached;
 
 	const chain: string[] = [];
 	let current = dir;
-	let found: string | undefined;
+	let found: ExtensionApiDeclaration = { status: "missing" };
 	for (;;) {
 		chain.push(current);
 		const manifest = join(current, "package.json");
 		if (existsSync(manifest)) {
-			const declared = readDeclaredRange(manifest);
-			if (declared !== undefined) {
-				found = declared;
-				break;
-			}
+			found = readDeclaration(manifest);
+			break;
 		}
 		const parent = dirname(current);
 		if (parent === current) break;
@@ -133,8 +139,13 @@ export function declaredExtensionApiRange(dir: string): string | undefined {
  * undefined when it may load. `name` is the extension's display name.
  */
 export function extensionApiRefusal(entryPath: string, name: string): string | undefined {
-	const declared = declaredExtensionApiRange(dirname(entryPath));
-	if (declared === undefined) return undefined;
-	if (satisfiesExtensionApi(LOADER_EXTENSION_API_VERSION, declared)) return undefined;
-	return `${name} needs extension api ${declared} but this build is ${LOADER_EXTENSION_API_VERSION} - update the extension, or run a build in its range`;
+	const declaration = extensionApiDeclaration(dirname(entryPath));
+	if (declaration.status === "missing") {
+		return `${name} does not declare sypi.extensionApi - update the extension package for this build`;
+	}
+	if (declaration.status === "invalid") {
+		return `${name} has an invalid sypi.extensionApi declaration - set a supported major.minor range`;
+	}
+	if (satisfiesExtensionApi(EXTENSION_API_VERSION, declaration.range)) return undefined;
+	return `${name} needs extension api ${declaration.range} but this build is ${EXTENSION_API_VERSION} - update the extension, or run a build in its range`;
 }

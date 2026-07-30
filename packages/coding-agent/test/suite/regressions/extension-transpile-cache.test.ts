@@ -11,14 +11,17 @@ describe("extension transpile cache", () => {
 	const savedTmpDir = process.env["TMPDIR"];
 
 	function fixture(name: string) {
-		const root = join(tmpdir(), `pi-transpile-cache-${name}-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+		const root = join(tmpdir(), `sypi-transpile-cache-${name}-${Date.now()}-${Math.random().toString(36).slice(2)}`);
 		const cwd = join(root, "project");
 		const agentDir = join(root, "agent");
 		const tmp = join(root, "tmp");
 		mkdirSync(cwd, { recursive: true });
 		mkdirSync(agentDir, { recursive: true });
 		mkdirSync(tmp, { recursive: true });
-		writeFileSync(join(root, "package.json"), JSON.stringify({ pi: { extensionApi: "0.1" } }));
+		writeFileSync(
+			join(root, "package.json"),
+			JSON.stringify({ sypi: { extensionApi: "0.1", extensions: ["**/*.ts"] } }),
+		);
 		roots.push(root);
 		return { root, cwd, agentDir, tmp };
 	}

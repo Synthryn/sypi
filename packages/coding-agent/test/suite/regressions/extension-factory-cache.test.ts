@@ -41,12 +41,15 @@ describe("extension factory cache", () => {
 	const roots: string[] = [];
 
 	function fixture(name: string) {
-		const root = join(tmpdir(), `pi-extension-cache-${name}-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+		const root = join(tmpdir(), `sypi-extension-cache-${name}-${Date.now()}-${Math.random().toString(36).slice(2)}`);
 		const cwd = join(root, "project");
 		const agentDir = join(root, "agent");
 		mkdirSync(cwd, { recursive: true });
 		mkdirSync(agentDir, { recursive: true });
-		writeFileSync(join(root, "package.json"), JSON.stringify({ pi: { extensionApi: "0.1" } }));
+		writeFileSync(
+			join(root, "package.json"),
+			JSON.stringify({ sypi: { extensionApi: "0.1", extensions: ["**/*.ts"] } }),
+		);
 		roots.push(root);
 		return { root, cwd, agentDir };
 	}

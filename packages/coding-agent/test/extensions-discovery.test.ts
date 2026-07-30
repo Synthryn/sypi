@@ -12,10 +12,15 @@ describe("extensions discovery", () => {
 	let extensionsDir: string;
 
 	beforeEach(() => {
-		tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "pi-ext-test-"));
+		tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "sypi-ext-test-"));
 		extensionsDir = path.join(tempDir, "extensions");
 		fs.mkdirSync(extensionsDir);
-		fs.writeFileSync(path.join(tempDir, "package.json"), JSON.stringify({ pi: { extensionApi: "0.1" } }));
+		fs.writeFileSync(
+			path.join(tempDir, "package.json"),
+			JSON.stringify({
+				sypi: { extensionApi: "0.1", extensions: ["**/*.ts", "**/*.js"] },
+			}),
+		);
 	});
 
 	afterEach(() => {
@@ -136,7 +141,7 @@ describe("extensions discovery", () => {
 		expect(result.extensions[0].path).toContain("index.ts");
 	});
 
-	it("discovers subdirectory with package.json pi field", async () => {
+	it("discovers subdirectory with a package.json sypi manifest", async () => {
 		const subdir = path.join(extensionsDir, "my-package");
 		const srcDir = path.join(subdir, "src");
 		fs.mkdirSync(subdir);
@@ -146,7 +151,7 @@ describe("extensions discovery", () => {
 			path.join(subdir, "package.json"),
 			JSON.stringify({
 				name: "my-package",
-				pi: {
+				sypi: {
 					extensionApi: "0.1",
 					extensions: ["./src/main.ts"],
 				},
@@ -161,7 +166,7 @@ describe("extensions discovery", () => {
 		expect(result.extensions[0].path).toContain("main.ts");
 	});
 
-	it("keeps package.json pi extension entries with leading tilde package-relative", async () => {
+	it("keeps package.json sypi extension entries with leading tilde package-relative", async () => {
 		const subdir = path.join(extensionsDir, "tilde-package");
 		const directExtensionPath = path.join(subdir, "~entry.ts");
 		const slashExtensionPath = path.join(subdir, "~", "entry.ts");
@@ -172,7 +177,7 @@ describe("extensions discovery", () => {
 			path.join(subdir, "package.json"),
 			JSON.stringify({
 				name: "tilde-package",
-				pi: {
+				sypi: {
 					extensionApi: "0.1",
 					extensions: ["~entry.ts", "~/entry.ts"],
 				},
@@ -196,7 +201,7 @@ describe("extensions discovery", () => {
 			path.join(subdir, "package.json"),
 			JSON.stringify({
 				name: "my-package",
-				pi: {
+				sypi: {
 					extensionApi: "0.1",
 					extensions: ["./ext1.ts", "./ext2.ts"],
 				},
@@ -209,7 +214,7 @@ describe("extensions discovery", () => {
 		expect(result.extensions).toHaveLength(2);
 	});
 
-	it("package.json with pi field takes precedence over index.ts", async () => {
+	it("package.json with a sypi manifest takes precedence over index.ts", async () => {
 		const subdir = path.join(extensionsDir, "my-package");
 		fs.mkdirSync(subdir);
 		fs.writeFileSync(path.join(subdir, "index.ts"), extensionCodeWithTool("from-index"));
@@ -218,7 +223,7 @@ describe("extensions discovery", () => {
 			path.join(subdir, "package.json"),
 			JSON.stringify({
 				name: "my-package",
-				pi: {
+				sypi: {
 					extensionApi: "0.1",
 					extensions: ["./custom.ts"],
 				},
@@ -235,7 +240,7 @@ describe("extensions discovery", () => {
 		expect(result.extensions[0].tools.has("from-index")).toBe(false);
 	});
 
-	it("falls back to index.ts when the package declares no entries", async () => {
+	it("refuses an index whose nearer package does not declare the extension contract", async () => {
 		const subdir = path.join(extensionsDir, "my-package");
 		fs.mkdirSync(subdir);
 		fs.writeFileSync(path.join(subdir, "index.ts"), extensionCode);
@@ -244,15 +249,14 @@ describe("extensions discovery", () => {
 			JSON.stringify({
 				name: "my-package",
 				version: "1.0.0",
-				pi: { extensionApi: "0.1" },
 			}),
 		);
 
 		const result = await discoverAndLoadExtensions([], tempDir, tempDir);
 
-		expect(result.errors).toHaveLength(0);
-		expect(result.extensions).toHaveLength(1);
-		expect(result.extensions[0].path).toContain("index.ts");
+		expect(result.errors).toHaveLength(1);
+		expect(result.errors[0]?.error).toContain("does not declare sypi.extensionApi");
+		expect(result.extensions).toHaveLength(0);
 	});
 
 	it("ignores subdirectory without index or package.json", async () => {
@@ -296,7 +300,7 @@ describe("extensions discovery", () => {
 		fs.writeFileSync(path.join(subdir2, "entry.ts"), extensionCode);
 		fs.writeFileSync(
 			path.join(subdir2, "package.json"),
-			JSON.stringify({ pi: { extensionApi: "0.1", extensions: ["./entry.ts"] } }),
+			JSON.stringify({ sypi: { extensionApi: "0.1", extensions: ["./entry.ts"] } }),
 		);
 
 		const result = await discoverAndLoadExtensions([], tempDir, tempDir);
@@ -312,7 +316,7 @@ describe("extensions discovery", () => {
 		fs.writeFileSync(
 			path.join(subdir, "package.json"),
 			JSON.stringify({
-				pi: {
+				sypi: {
 					extensionApi: "0.1",
 					extensions: ["./exists.ts", "./missing.ts"],
 				},
