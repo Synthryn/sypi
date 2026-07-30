@@ -3,7 +3,7 @@
  * derived from it, and the resolution order every subsystem reads through.
  * Profiles are one JSON file each under `sypi/profiles/`; the active name
  * lives in `state.json`, and a project may pin or layer its own from
- * `.pi/sypi/`. See {@link resolveProfile} for the precedence. No god-extension.
+ * `.sypi/`. See {@link resolveProfile} for the precedence. No god-extension.
  */
 import {
   existsSync,
