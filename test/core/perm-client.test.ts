@@ -1,9 +1,11 @@
 import { statSync, utimesSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   check,
   evaluate,
   globToRegExp,
+  listRulesets,
   loadRuleset,
   PermissionRulesetError,
   resetRulesetCache,
@@ -28,6 +30,20 @@ describe("core/perm-client", () => {
     expect(globToRegExp("*.ts").test("dir/a.ts")).toBe(false);
     expect(globToRegExp("**/*.ts").test("dir/sub/a.ts")).toBe(true);
     expect(globToRegExp("file?.md").test("file1.md")).toBe(true);
+  });
+
+  it("rejects ruleset names that could escape product state", () => {
+    createHarness();
+    for (const name of ["../outside", "nested/rules", "nested\\rules", "/outside", ""]) {
+      expect(() => rulesetPath(name)).toThrow(/invalid permission ruleset name/);
+    }
+  });
+
+  it("does not offer malformed ruleset filenames to an interactive picker", () => {
+    createHarness();
+    writeFileSync(rulesetPath("personal"), "");
+    writeFileSync(join(dirname(rulesetPath("personal")), "bad name.jsonl"), "");
+    expect(listRulesets()).toEqual(["personal"]);
   });
 
   it("first matching rule wins; unmatched is ask", () => {

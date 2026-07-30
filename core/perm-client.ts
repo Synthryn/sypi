@@ -12,6 +12,17 @@ import { stateDir } from "./paths.ts";
 
 export type PermissionDecision = "allow" | "deny" | "ask";
 
+// A ruleset name becomes part of a state-file path. Keep it a single segment so
+// a trusted profile cannot redirect permission reads or writes outside state.
+const RULESET_NAME_PATTERN = /^[a-z0-9][a-z0-9._-]{0,47}$/i;
+
+function requireRulesetName(name: string): string {
+  if (!RULESET_NAME_PATTERN.test(name)) {
+    throw new Error(`invalid permission ruleset name ${JSON.stringify(name)}`);
+  }
+  return name;
+}
+
 const PERMISSION_RULE_SCHEMA = Type.Object(
   {
     action: Type.Union([Type.Literal("allow"), Type.Literal("deny"), Type.Literal("ask")]),
@@ -120,7 +131,7 @@ export function evaluate(
 }
 
 export function rulesetPath(name: string): string {
-  return join(stateDir("permissions"), `${name}.jsonl`);
+  return join(stateDir("permissions"), `${requireRulesetName(name)}.jsonl`);
 }
 
 type RulesetParseResult =
@@ -194,6 +205,7 @@ export function listRulesets(): string[] {
     return readdirSync(stateDir("permissions"))
       .filter((f) => f.endsWith(".jsonl"))
       .map((f) => f.slice(0, -".jsonl".length))
+      .filter((name) => RULESET_NAME_PATTERN.test(name))
       .toSorted();
   } catch {
     return [];
