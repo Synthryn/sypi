@@ -1,53 +1,103 @@
 /**
  * selectNative: the settle-once seam between a probe and its declared
- * fallback. Probes here stay on loopback or opt-out paths, so the suite
- * touches no real credential store and no network.
+ * fallback. Injected probe results keep the green gate independent of the
+ * machine's credential store, sockets, native addons, and child processes.
  */
 import { afterEach, describe, expect, it } from "vitest";
-import { resetNativeSelections, selectNative } from "../core/natives.ts";
+import {
+  degradationNotice,
+  NATIVE_DEPENDENCIES,
+  resetNativeSelections,
+  selectNative,
+  type NativeProbe,
+} from "../core/natives.ts";
+
+function result(status: NativeProbe["status"]): NativeProbe {
+  return { id: "sqlite", status, exercised: "the injected adapter" };
+}
 
 describe("core/natives selection", () => {
   afterEach(() => {
     resetNativeSelections();
   });
 
+  it("declares a fallback for every dependency", () => {
+    for (const dependency of NATIVE_DEPENDENCIES) {
+      expect(dependency.powers.length, dependency.id).toBeGreaterThan(0);
+      expect(dependency.fallbackEffect.length, dependency.id).toBeGreaterThan(0);
+      expect(dependency.fallback === "none", dependency.id).toBe(dependency.kind === "pure-js");
+    }
+  });
+
   it("selects the real path when the probe passes", async () => {
-    const selection = await selectNative("mysql2");
+    const selection = await selectNative("sqlite", async () => result("ok"));
     expect(selection.available).toBe(true);
     expect(selection.probe.status).toBe("ok");
     expect(selection.notice).toBeUndefined();
   });
 
   it("selects the fallback with the declared notice when the probe degrades", async () => {
-    // The file backend is the probe's own opt-out: deterministic degradation
-    // with no OS credential store touched.
-    const previous = process.env["SYPI_CREDENTIAL_STORE"];
-    process.env["SYPI_CREDENTIAL_STORE"] = "file";
-    try {
-      const selection = await selectNative("keyring");
-      expect(selection.available).toBe(false);
-      expect(selection.probe.status).toBe("degraded");
-      expect(selection.notice).toBe(
-        "natives: passwords in the OS credential store unavailable - " +
-          "connections that need a stored password refuse, and say why",
-      );
-    } finally {
-      if (previous === undefined) delete process.env["SYPI_CREDENTIAL_STORE"];
-      else process.env["SYPI_CREDENTIAL_STORE"] = previous;
-    }
+    const selection = await selectNative("keyring", async () => ({
+      id: "keyring",
+      status: "degraded",
+      exercised: "the injected adapter",
+    }));
+    expect(selection.available).toBe(false);
+    expect(selection.probe.status).toBe("degraded");
+    expect(selection.notice).toBe(
+      "natives: passwords in the OS credential store unavailable - " +
+        "connections that need a stored password refuse, and say why",
+    );
   });
 
-  it("settles once per dependency and re-probes only after a reset", async () => {
-    const first = selectNative("mysql2");
-    expect(selectNative("mysql2")).toBe(first);
+  it("does not cache an injected probe result", async () => {
+    let calls = 0;
+    const probe = async (): Promise<NativeProbe> => {
+      calls += 1;
+      return result(calls === 1 ? "failed" : "ok");
+    };
+    const first = selectNative("sqlite", probe);
+    expect((await first).available).toBe(false);
+    expect(calls).toBe(1);
+    const second = selectNative("sqlite", probe);
+    expect(second).not.toBe(first);
+    expect(calls).toBe(2);
+    expect((await second).available).toBe(true);
+  });
+
+  it("caches the default runner and probes again after reset", async () => {
+    const first = selectNative("sqlite");
+    expect(selectNative("sqlite")).toBe(first);
     await first;
+
     resetNativeSelections();
-    const second = selectNative("mysql2");
+
+    const second = selectNative("sqlite");
     expect(second).not.toBe(first);
     await second;
   });
 
+  it("turns a thrown probe into the declared fallback", async () => {
+    const selection = await selectNative("sqlite", async () => {
+      throw new Error("adapter failed");
+    });
+    expect(selection.available).toBe(false);
+    expect(selection.probe).toEqual({
+      id: "sqlite",
+      status: "failed",
+      exercised: "the probe itself",
+      detail: "adapter failed",
+    });
+    expect(selection.notice).toBe(
+      "natives: on-disk stores unavailable - stores that need a database refuse to open",
+    );
+  });
+
   it("refuses an unregistered id", () => {
     expect(() => selectNative("no-such-dependency")).toThrow(/no native dependency/u);
+  });
+
+  it("has no notice when the dependency worked", () => {
+    expect(degradationNotice(result("ok"))).toBeUndefined();
   });
 });
