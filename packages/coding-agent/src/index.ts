@@ -69,7 +69,16 @@ export {
 	readProfileState,
 	resolveEffectiveProfile,
 	resolveProfileName,
+	onProfileChange,
+	refreshProfileChanges,
+	setActiveProfile,
+	type ProfileChangeListener,
 } from "./core/profile.ts";
+export {
+	ProfileScopedState,
+	type ProfileScopedStateOptions,
+	type ProfileStateMigrationResult,
+} from "./core/profile-state.ts";
 // Compaction
 export {
 	type BranchPreparation,

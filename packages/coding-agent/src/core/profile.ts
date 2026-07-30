@@ -1,6 +1,7 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { basename, dirname, extname, join } from "node:path";
 import { CONFIG_DIR_NAME } from "../config.ts";
+import { updateAtomicStateObject } from "./atomic-state.ts";
 
 const DEFAULT_PROFILE = "personal";
 const PROFILE_NAME_PATTERN = /^[a-z0-9][a-z0-9._-]{0,47}$/i;
@@ -47,6 +48,32 @@ function validProfileName(value: unknown): string | undefined {
 	return typeof value === "string" && PROFILE_NAME_PATTERN.test(value) ? value : undefined;
 }
 
+export type ProfileChangeListener = (name: string) => void;
+
+interface ProfileChangeSubscription {
+	readonly options: EffectiveProfileOptions;
+	readonly listener: ProfileChangeListener;
+	lastName: string;
+}
+
+const profileChangeSubscriptions = new Set<ProfileChangeSubscription>();
+
+function notifyProfileChanges(agentDir: string): void {
+	const errors: unknown[] = [];
+	for (const subscription of [...profileChangeSubscriptions]) {
+		if (subscription.options.agentDir !== agentDir) continue;
+		const next = resolveProfileName(subscription.options);
+		if (next === subscription.lastName) continue;
+		subscription.lastName = next;
+		try {
+			subscription.listener(next);
+		} catch (error) {
+			errors.push(error);
+		}
+	}
+	if (errors.length > 0) throw new AggregateError(errors, "profile change listener failed");
+}
+
 /** Read the global profile-selection state without creating product state. */
 export function readProfileState(agentDir: string): ProfileState {
 	const activeProfile = validProfileName(readJsonObject(join(agentDir, "state.json"))?.["activeProfile"]);
@@ -65,6 +92,40 @@ function readProjectPin(options: EffectiveProfileOptions): string | undefined {
 /** Resolve the active name; project state is unreachable until trust is explicit. */
 export function resolveProfileName(options: EffectiveProfileOptions): string {
 	return readProjectPin(options) ?? readProfileState(options.agentDir).activeProfile ?? DEFAULT_PROFILE;
+}
+
+/** Subscribe to effective profile changes using the caller's fixed project-trust context. */
+export function onProfileChange(
+	options: EffectiveProfileOptions,
+	listener: ProfileChangeListener,
+): () => void {
+	const subscription: ProfileChangeSubscription = {
+		options: { ...options },
+		listener,
+		lastName: resolveProfileName(options),
+	};
+	profileChangeSubscriptions.add(subscription);
+	return (): void => {
+		profileChangeSubscriptions.delete(subscription);
+	};
+}
+
+/** Re-evaluate subscriptions after an observed external state change. */
+export function refreshProfileChanges(agentDir: string): void {
+	notifyProfileChanges(agentDir);
+}
+
+/** Atomically switch the global profile and notify listeners whose effective profile changed. */
+export function setActiveProfile(agentDir: string, name: string): void {
+	const validName = validProfileName(name);
+	if (validName === undefined) throw new Error(`invalid profile name ${JSON.stringify(name)}`);
+	const path = join(agentDir, "profiles", `${validName}.json`);
+	if (!existsSync(path)) throw new Error(`profile ${JSON.stringify(validName)} does not exist at ${path}`);
+	updateAtomicStateObject(join(agentDir, "state.json"), (state) => ({
+		...(state ?? {}),
+		activeProfile: validName,
+	}));
+	notifyProfileChanges(agentDir);
 }
 
 function profileBody(agentDir: string, name: string): Record<string, unknown> {

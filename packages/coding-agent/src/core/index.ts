@@ -29,6 +29,11 @@ export { type BashExecutorOptions, type BashResult, executeBashWithOperations } 
 export type { CompactionResult } from "./compaction/index.ts";
 export { createEventBus, type EventBus, type EventBusController } from "./event-bus.ts";
 export { areExperimentalFeaturesEnabled } from "./experimental.ts";
+export {
+	ProfileScopedState,
+	type ProfileScopedStateOptions,
+	type ProfileStateMigrationResult,
+} from "./profile-state.ts";
 // Extensions system
 export {
 	type AgentEndEvent,
