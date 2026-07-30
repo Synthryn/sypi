@@ -19,6 +19,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { Value } from "typebox/value";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { sypiHome } from "../../core/paths.ts";
 import { type ApplyDeps, applyEdits, planEdits } from "./apply.ts";
 import {
   AST_LANGUAGES,
@@ -41,6 +42,17 @@ import {
   parseAstMatches,
   resolveAstEdit,
 } from "./ast-resolve.ts";
+import {
+  enablement,
+  type Enablement,
+  enablementLines,
+  isGreen,
+  type KindResult,
+  type KindStatus,
+  readArchive,
+  resultsDir,
+  type ShipPolicy,
+} from "./enablement.ts";
 import {
   type FileEditContext,
   type ResolvedChange,
@@ -1429,6 +1441,182 @@ describe("edit batch", () => {
     if (result.ok) throw new Error("expected a refusal");
     expect(result.message).toContain("its own call");
     expect(read("src/a.ts")).toBe(source);
+  });
+});
+
+/** A kind measured correct on every case it was given. */
+function green(cases = 3): KindResult {
+  return { cases, success: cases, exact: cases, wrongKind: 0, failedCalls: 0 };
+}
+
+function statusOf(state: Enablement, kind: string): KindStatus | undefined {
+  return state.statuses.find((status) => status.kind === kind);
+}
+
+describe("edit kind enablement", () => {
+  const MODEL = "test-provider/cheap-test-model";
+  const COMMIT = "abc1234";
+  let archive: string;
+
+  const policy = (): ShipPolicy => ({ model: MODEL, dir: archive });
+
+  const record = (file: string, result: Record<string, unknown>): void => {
+    writeFileSync(join(archive, file), JSON.stringify(result));
+  };
+
+  const stamped = (
+    kinds: Record<string, unknown>,
+    over?: Record<string, unknown>,
+  ): Record<string, unknown> => ({
+    run: "run-a",
+    model: MODEL,
+    commit: COMMIT,
+    date: "2026-07-30",
+    kinds,
+    ...over,
+  });
+
+  beforeEach(() => {
+    archive = mkdtempSync(join(tmpdir(), "sypi-edit-archive-"));
+  });
+
+  afterEach(() => {
+    rmSync(archive, { recursive: true, force: true });
+  });
+
+  it("ships nothing, and says so, when nothing has been measured", () => {
+    const state = enablement(policy());
+    expect(state.enabled).toEqual([]);
+    expect(state.statuses).toHaveLength(EDIT_KINDS.length);
+    expect(state.statuses.every((status) => !status.enabled)).toBe(true);
+    const lines = enablementLines(state, policy());
+    expect(lines[0]).toContain("no archived benchmark result");
+    expect(lines[0]).toContain(archive);
+  });
+
+  it("reads a missing archive as an empty one rather than throwing", () => {
+    const absentDir = join(archive, "never-created");
+    expect(readArchive(absentDir).results).toEqual([]);
+    expect(readArchive(absentDir).diagnostics).toEqual([]);
+  });
+
+  it("keeps the archive out of any repository, and reads it without creating it", () => {
+    const before = process.env["PI_CODING_AGENT_DIR"];
+    const home = mkdtempSync(join(tmpdir(), "sypi-edit-home-"));
+    try {
+      process.env["PI_CODING_AGENT_DIR"] = home;
+      const dir = resultsDir();
+      expect(dir.startsWith(sypiHome())).toBe(true);
+      expect(dir).toContain("edit");
+      expect(existsSync(dir)).toBe(false);
+    } finally {
+      if (before === undefined) delete process.env["PI_CODING_AGENT_DIR"];
+      else process.env["PI_CODING_AGENT_DIR"] = before;
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  it("enables only the kinds an archived result measured green", () => {
+    record(
+      "run-a.json",
+      stamped({
+        anchor: green(),
+        range: { cases: 3, success: 2, exact: 2, wrongKind: 0, failedCalls: 1 },
+      }),
+    );
+    const state = enablement(policy());
+    expect(state.enabled).toEqual(["anchor"]);
+    expect(statusOf(state, "range")).toMatchObject({ enabled: false, blocked: "not-green" });
+    expect(statusOf(state, "ast")).toMatchObject({ enabled: false, blocked: "unmeasured" });
+    const lines = enablementLines(state, policy()).join("\n");
+    expect(lines).toContain(`1 of ${EDIT_KINDS.length} kinds enabled`);
+    expect(lines).toContain("ast disabled - no archived result measures this kind");
+  });
+
+  it("counts a whitespace-only pass as green and a single wrong-kind pick as not", () => {
+    expect(isGreen({ cases: 3, success: 3, exact: 1, wrongKind: 0, failedCalls: 0 })).toBe(true);
+    expect(isGreen({ cases: 3, success: 3, exact: 3, wrongKind: 1, failedCalls: 0 })).toBe(false);
+    expect(isGreen({ cases: 3, success: 2, exact: 2, wrongKind: 0, failedCalls: 0 })).toBe(false);
+  });
+
+  it("ignores a green result taken on another model", () => {
+    record("other.json", stamped({ anchor: green() }, { model: "test-provider/frontier-model" }));
+    const state = enablement(policy());
+    expect(state.enabled).toEqual([]);
+    expect(statusOf(state, "anchor")).toMatchObject({ blocked: "other-model" });
+    expect(enablementLines(state, policy()).join("\n")).toContain(
+      `measured on test-provider/frontier-model, not ${MODEL}`,
+    );
+  });
+
+  it("disables a kind measured at another commit once a commit is pinned", () => {
+    record("run-a.json", stamped({ anchor: green() }));
+    expect(enablement({ model: MODEL, dir: archive, commit: COMMIT }).enabled).toEqual(["anchor"]);
+    const stale = enablement({ model: MODEL, dir: archive, commit: "9999999" });
+    expect(stale.enabled).toEqual([]);
+    expect(statusOf(stale, "anchor")).toMatchObject({ blocked: "stale-commit" });
+  });
+
+  it("authorises nothing from a result that cannot say what it measured", () => {
+    // The shape of a run recorded before per-kind numbers existed: candidate
+    // aggregates, no commit, no date, nothing keyed by kind.
+    record("shape-only.json", {
+      run: "live-1",
+      model: MODEL,
+      aggregate: { "unified-model": { success: 0, of: 9, failedCalls: 60 } },
+    });
+    const state = enablement(policy());
+    expect(state.enabled).toEqual([]);
+    expect(state.diagnostics).toHaveLength(1);
+    expect(state.diagnostics[0]).toContain("shape-only.json");
+    expect(state.diagnostics[0]).toContain("authorises nothing");
+    expect(enablementLines(state, policy())).toContain(state.diagnostics[0]);
+  });
+
+  it("rejects counts that exceed the cases they were counted over", () => {
+    record(
+      "impossible.json",
+      stamped({ anchor: { cases: 3, success: 4, exact: 4, wrongKind: 0, failedCalls: 0 } }),
+    );
+    const state = enablement(policy());
+    expect(state.enabled).toEqual([]);
+    expect(state.diagnostics.join("\n")).toContain("impossible counts for kind:anchor");
+  });
+
+  it("reports a file it cannot read and still decides on the rest", () => {
+    writeFileSync(join(archive, "broken.json"), "{ not json");
+    record("good.json", stamped({ anchor: green() }));
+    const state = enablement(policy());
+    expect(state.enabled).toEqual(["anchor"]);
+    expect(state.diagnostics).toHaveLength(1);
+    expect(state.diagnostics[0]).toContain("broken.json");
+  });
+
+  it("lets the newest result supersede an older one, per kind", () => {
+    record(
+      "a.json",
+      stamped({ anchor: green(), insert: green() }, { run: "older", date: "2026-07-01" }),
+    );
+    record(
+      "b.json",
+      stamped(
+        { anchor: { cases: 3, success: 3, exact: 3, wrongKind: 2, failedCalls: 0 } },
+        { run: "newer", date: "2026-07-30" },
+      ),
+    );
+    const state = enablement(policy());
+    expect(state.enabled).toEqual(["insert"]);
+    expect(statusOf(state, "anchor")).toMatchObject({
+      blocked: "not-green",
+      stamp: { run: "newer" },
+    });
+    expect(statusOf(state, "insert")).toMatchObject({ enabled: true, stamp: { run: "older" } });
+  });
+
+  it("orders results by the date they record, never by file name", () => {
+    record("z-first.json", stamped({ anchor: green() }, { run: "newer", date: "2026-07-30" }));
+    record("a-second.json", stamped({ anchor: green() }, { run: "older", date: "2026-07-01" }));
+    expect(readArchive(archive).results.map((result) => result.run)).toEqual(["newer", "older"]);
   });
 });
 

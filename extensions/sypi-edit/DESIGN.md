@@ -1,7 +1,7 @@
 # sypi-edit design
 
 What this file settles: the union shape, the transaction guarantee with every
-failure path named, and the declared AST scope. Per-kind resolvers are not
+failure path named, the declared AST scope, and what evidence lets a kind ship. Per-kind resolvers are not
 designed here - they are separately ticketed, and each inherits behaviour from a
 working extension rather than being invented.
 
@@ -243,11 +243,38 @@ structural corruption, not every syntax error. Tree-sitter recovers from many
 mistakes - an unclosed block at end of file parses clean - so a file can be
 invalid to its real compiler and still pass this probe. The probe is a floor.
 
-## 4. Not in this pass
+## 4. What may ship
+
+A kind is registered only when a recorded measurement says it is correct, and
+`enablement.ts` is the only thing that decides it. It reads results archived
+under the state directory - outside any repository, never committed - and takes
+the newest one that names a kind as that kind's verdict. Green is every case
+correct with no wrong-kind pick, on the model the caller requires; `exact` is
+reported but not demanded, since the scorer counts a whitespace-only difference
+as a pass and reporting the tier is its job, not this gate's. Unmeasured,
+non-green, measured on another model, and measured at another commit all mean
+disabled, and there is deliberately no enabled-with-a-warning state - a warning
+still ships the kind.
+
+It never triggers a run. A benchmark spends credits and depends on a model, so
+putting one anywhere near the decision to ship would make shipping cost money
+and vary by weather; the archive is a record of a measurement a human chose to
+take. A malformed or impossible result authorises nothing and is reported, which
+is the fail-closed half of the seeding rule rather than the skip-and-continue
+half.
+
+Read against the one measurement recorded so far, every kind is disabled. That
+run scored the union shape rather than the kinds - it has no per-kind numbers at
+all - so it cannot authorise anything, and the gate says so instead of implying
+silence means fine.
+
+## 5. Not in this pass
 
 Tool registration and the card renderer. The domain stays out of the runtime
 manifest until they land, and `test.ts` grows its harness mock-loop assertion
-when there is a registered tool to drive.
+when there is a registered tool to drive. Registration is what calls
+`enablement.ts`; until it exists the gate is asserted by `test.ts` and by
+nothing else.
 
 Landed since: the per-kind resolvers (`resolvers.ts`, `ast-resolve.ts`), the
 batch that runs §2's phases one to four over a whole call (`apply.ts`), and the
