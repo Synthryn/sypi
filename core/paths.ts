@@ -1,7 +1,7 @@
 /**
  * sypi-core/paths — every filesystem location sypi touches. Global
- * state lives under `<agent>/sypi/`; the only in-repo path ever read
- * is the explicit `.pi/sypi/` override.
+ * state lives under `~/.sypi/`; the only in-repo path ever read
+ * is the explicit `.sypi/` override.
  */
 import { createHash } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readdirSync, rmSync } from "node:fs";
@@ -42,21 +42,21 @@ export function hostCommand(): string {
   return onPath(HOST_BINARY_FALLBACK) ? HOST_BINARY_FALLBACK : HOST_BINARY;
 }
 
-/** Pi's agent home (`~/.pi/agent` or PI_CODING_AGENT_DIR). */
+/** Product state home (`~/.sypi` or SYPI_CODING_AGENT_DIR). */
 export function agentDir(): string {
-  const override = process.env["PI_CODING_AGENT_DIR"];
+  const override = process.env["SYPI_CODING_AGENT_DIR"];
   if (override !== undefined && override !== "") return override;
-  return join(homedir(), ".pi", "agent");
+  return join(homedir(), ".sypi");
 }
 
-/** Where Pi loads extensions from. */
+/** Where product-installed extensions live. */
 export function extensionsDir(): string {
   return join(agentDir(), "extensions");
 }
 
 /** Root of all sypi global state. */
 export function sypiHome(): string {
-  return join(agentDir(), "sypi");
+  return agentDir();
 }
 
 export function projectSlug(cwd: string): string {
@@ -66,14 +66,14 @@ export function projectSlug(cwd: string): string {
   return `${name}-${hash}`;
 }
 
-/** Global state subdir, created on demand: `<home>/sypi/<sub>`. */
+/** Global state subdir, created on demand: `<home>/<sub>`. */
 export function stateDir(sub: string): string {
   const dir = join(sypiHome(), sub);
   mkdirSync(dir, { recursive: true });
   return dir;
 }
 
-/** Per-project state subdir, created on demand: `<home>/sypi/<sub>/<slug>`. */
+/** Per-project state subdir, created on demand: `<home>/<sub>/<slug>`. */
 export function projectDir(sub: string, cwd: string): string {
   const dir = join(sypiHome(), sub, projectSlug(cwd));
   mkdirSync(dir, { recursive: true });
@@ -86,7 +86,7 @@ export function scratchRoot(): string {
 
 /**
  * Per-session throwaway scratch dir, created on demand:
- * `<home>/sypi/scratch/<session>`. The session component is reduced to a
+ * `<home>/scratch/<session>`. The session component is reduced to a
  * single safe path segment so a caller can never escape the scratch root.
  */
 export function scratchDir(session: string): string {
@@ -205,20 +205,26 @@ export function sweepTranspileCache(maxMb: number): string[] {
 }
 
 /**
- * Explicit user-created project override dir (`<cwd>/.pi/sypi`) — the ONE
+ * Explicit user-created project override dir (`<cwd>/.sypi`) — the ONE
  * in-repo path sypi honors. Returns undefined when absent; never creates it.
  */
 export function projectOverrideDir(cwd: string): string | undefined {
-  const dir = join(cwd, ".pi", "sypi");
-  return existsSync(dir) ? dir : undefined;
+  const dir = join(cwd, ".sypi");
+  try {
+    // A project override is a real directory in the trusted project, not a
+    // file or a link to state elsewhere.
+    return lstatSync(dir).isDirectory() ? dir : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
-/** Pi's settings.json path (patched by the installer). */
+/** Product settings file. */
 export function settingsPath(): string {
   return join(agentDir(), "settings.json");
 }
 
-/** Pi's native OAuth store. */
+/** Product credential file. */
 export function authPath(): string {
   return join(agentDir(), "auth.json");
 }

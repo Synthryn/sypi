@@ -30,13 +30,13 @@ const THRESHOLDS = { warn: 75, critical: 90 };
 
 let previousHome: string | undefined;
 beforeEach(() => {
-  previousHome = process.env["PI_CODING_AGENT_DIR"];
-  process.env["PI_CODING_AGENT_DIR"] = mkdtempSync(join(tmpdir(), "sypi-ledger-"));
+  previousHome = process.env["SYPI_CODING_AGENT_DIR"];
+  process.env["SYPI_CODING_AGENT_DIR"] = mkdtempSync(join(tmpdir(), "sypi-ledger-"));
   resetStateCache();
 });
 afterEach(() => {
-  if (previousHome === undefined) delete process.env["PI_CODING_AGENT_DIR"];
-  else process.env["PI_CODING_AGENT_DIR"] = previousHome;
+  if (previousHome === undefined) delete process.env["SYPI_CODING_AGENT_DIR"];
+  else process.env["SYPI_CODING_AGENT_DIR"] = previousHome;
   resetStateCache();
 });
 
@@ -279,7 +279,7 @@ describe("core/usage-ledger persistence", () => {
   it("reads a ledger written by an unknown version as empty", () => {
     recordWindows("anthropic", { fiveHour: { utilization: 40 } }, T0);
     resetStateCache();
-    const path = join(process.env["PI_CODING_AGENT_DIR"] ?? "", "sypi", "usage-ledger.json");
+    const path = join(process.env["SYPI_CODING_AGENT_DIR"] ?? "", "usage-ledger.json");
     writeFileSync(path, JSON.stringify({ version: 99, providers: { anthropic: {} } }));
     expect(readLedger().providers).toEqual({});
   });

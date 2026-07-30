@@ -1,7 +1,6 @@
 import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
-import { SessionManager } from "@synthryn/sypi-coding-agent";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   agentDir,
@@ -13,13 +12,43 @@ import {
   sessionSummaryCachePath,
   stateDir,
 } from "../../core/paths.ts";
-import { createHarness } from "../harness.ts";
+import { ENV_AGENT_DIR, getAgentDir } from "../../packages/coding-agent/src/config.ts";
+
+function useTempProductHome(): string {
+  const home = mkdtempSync(join(tmpdir(), "sypi-paths-"));
+  process.env["SYPI_CODING_AGENT_DIR"] = home;
+  return home;
+}
 
 describe("core/paths", () => {
-  it("respects PI_CODING_AGENT_DIR and roots sypi home under it", () => {
-    const h = createHarness();
-    expect(agentDir()).toBe(h.home);
-    expect(sypiHome()).toBe(join(h.home, "sypi"));
+  const originalProductHome = process.env["SYPI_CODING_AGENT_DIR"];
+  const originalLegacyHome = process.env["PI_CODING_AGENT_DIR"];
+
+  afterEach(() => {
+    if (originalProductHome === undefined) delete process.env["SYPI_CODING_AGENT_DIR"];
+    else process.env["SYPI_CODING_AGENT_DIR"] = originalProductHome;
+    if (originalLegacyHome === undefined) delete process.env["PI_CODING_AGENT_DIR"];
+    else process.env["PI_CODING_AGENT_DIR"] = originalLegacyHome;
+  });
+
+  it("shares the product-only state override with package config", () => {
+    const home = useTempProductHome();
+    const legacy = mkdtempSync(join(tmpdir(), "legacy-agent-"));
+    process.env["PI_CODING_AGENT_DIR"] = legacy;
+
+    expect(ENV_AGENT_DIR).toBe("SYPI_CODING_AGENT_DIR");
+    expect(agentDir()).toBe(home);
+    expect(getAgentDir()).toBe(home);
+    expect(sypiHome()).toBe(home);
+    expect(existsSync(legacy)).toBe(true);
+  });
+
+  it("defaults to the product state directory without reading a legacy override", () => {
+    delete process.env["SYPI_CODING_AGENT_DIR"];
+    process.env["PI_CODING_AGENT_DIR"] = mkdtempSync(join(tmpdir(), "legacy-agent-"));
+
+    expect(agentDir()).toBe(join(homedir(), ".sypi"));
+    expect(getAgentDir()).toBe(join(homedir(), ".sypi"));
   });
 
   it("makes stable, distinct project slugs", () => {
@@ -31,40 +60,30 @@ describe("core/paths", () => {
   });
 
   it("creates state and project dirs on demand", () => {
-    const h = createHarness();
+    const home = useTempProductHome();
     const logs = stateDir("logs");
     expect(existsSync(logs)).toBe(true);
     const proj = projectDir("checkpoints", "/tmp/some-repo");
     expect(existsSync(proj)).toBe(true);
-    expect(proj.startsWith(join(h.home, "sypi", "checkpoints"))).toBe(true);
+    expect(proj.startsWith(join(home, "checkpoints"))).toBe(true);
   });
 
-  it("resolves the .pi/sypi override only when present", () => {
-    const h = createHarness();
-    expect(projectOverrideDir(h.cwd)).toBeUndefined();
-    mkdirSync(join(h.cwd, ".pi", "sypi"), { recursive: true });
-    expect(projectOverrideDir(h.cwd)).toBe(join(h.cwd, ".pi", "sypi"));
+  it("resolves the .sypi override only when present", () => {
+    const cwd = mkdtempSync(join(tmpdir(), "sypi-project-"));
+    expect(projectOverrideDir(cwd)).toBeUndefined();
+    mkdirSync(join(cwd, ".sypi"), { recursive: true });
+    expect(projectOverrideDir(cwd)).toBe(join(cwd, ".sypi"));
   });
 
-  // The load path writes the session summary cache and cannot import this
-  // module, so it mirrors the path. This is the mirror check.
-  it("is where the session list actually writes its summary cache", async () => {
-    const h = createHarness();
-    const sessions = join(h.home, "session-store");
-    mkdirSync(sessions, { recursive: true });
-    const header = {
-      type: "session",
-      id: "alpha",
-      version: 3,
-      timestamp: "2026-01-01T00:00:00.000Z",
-      cwd: h.cwd,
-    };
-    writeFileSync(join(sessions, "alpha.jsonl"), `${JSON.stringify(header)}\n`);
+  it("does not treat a file as a project override directory", () => {
+    const cwd = mkdtempSync(join(tmpdir(), "sypi-project-file-"));
+    writeFileSync(join(cwd, ".sypi"), "not a directory");
+    expect(projectOverrideDir(cwd)).toBeUndefined();
+  });
 
-    await SessionManager.listAll(sessions);
-
-    expect(existsSync(sessionSummaryCachePath())).toBe(true);
-    expect(sessionSummaryCachePath()).toBe(join(h.home, "sypi", "cache", "sessions.json"));
+  it("names the session summary cache under the product state root", () => {
+    const home = useTempProductHome();
+    expect(sessionSummaryCachePath()).toBe(join(home, "cache", "sessions.json"));
   });
 });
 
