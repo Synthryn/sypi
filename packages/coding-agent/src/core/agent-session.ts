@@ -103,6 +103,7 @@ import { ModelRegistry } from "./model-registry.ts";
 import type { ModelRuntime } from "./model-runtime.ts";
 import { expandPromptTemplate, type PromptTemplate } from "./prompt-templates.ts";
 import type { ResourceExtensionPaths, ResourceLoader } from "./resource-loader.ts";
+import { composeSessionPrompt, readSessionPromptSwitches } from "./session-prompt.ts";
 import type { BranchSummaryEntry, CompactionEntry, SessionEntry, SessionManager } from "./session-manager.ts";
 import { CURRENT_SESSION_VERSION, getLatestCompactionEntry, type SessionHeader } from "./session-manager.ts";
 import type { SettingsManager } from "./settings-manager.ts";
@@ -1392,11 +1393,21 @@ export class AgentSession {
 			}
 			this._pendingNextTurnMessages = [];
 
-			// Emit before_agent_start extension event
+			const coreSystemPrompt = composeSessionPrompt(
+				this._baseSystemPrompt,
+				this.model.id,
+				readSessionPromptSwitches({
+					cwd: this._cwd,
+					agentDir: this._agentDir,
+					projectTrusted: this.settingsManager.isProjectTrusted(),
+				}),
+			);
+
+			// Optional prompt hooks extend the package-owned prompt.
 			const result = await this._extensionRunner.emitBeforeAgentStart(
 				expandedText,
 				currentImages,
-				this._baseSystemPrompt,
+				coreSystemPrompt,
 				this._baseSystemPromptOptions,
 			);
 			// Add all custom messages from extensions
@@ -1413,14 +1424,13 @@ export class AgentSession {
 					});
 				}
 			}
-			// Apply extension-modified system prompt, or reset to base
+			// Apply extension-modified system prompt, or retain core policy.
 			if (result?.systemPrompt !== undefined) {
 				this._systemPromptOverride = result.systemPrompt;
 				this.agent.state.systemPrompt = result.systemPrompt;
 			} else {
-				// Ensure we're using the base prompt (in case previous turn had modifications)
-				this._systemPromptOverride = undefined;
-				this.agent.state.systemPrompt = this._baseSystemPrompt;
+				this._systemPromptOverride = coreSystemPrompt;
+				this.agent.state.systemPrompt = coreSystemPrompt;
 			}
 		} catch (error) {
 			preflightResult?.(false);
