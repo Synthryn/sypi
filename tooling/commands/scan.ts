@@ -21,7 +21,10 @@ const BUILTINS = "packages/coding-agent/src/core/slash-commands.ts";
 const TEST_FILE = /(?:^|\/|\.)test\.ts$/u;
 
 const REGISTER_COMMAND = /registerCommand\(\s*(["'`])([^"'`]+)\1/gu;
-const REGISTER_TOOL = /registerTool\s*\(/gu;
+// The type arguments are optional at the call site, so a shape that only
+// matches the bare call misses every generic registration - which is how two
+// live model-facing tools stayed out of this roster.
+const REGISTER_TOOL = /registerTool\s*(?:<[^(]*>)?\s*\(/gu;
 /** `name:` inside a tool literal, or the name `toolCardRenderers` is keyed on. */
 const TOOL_NAME = /name\s*:\s*(["'`])([^"'`]+)\1/u;
 const TOOL_CARD_NAME = /toolCardRenderers\(\s*(["'`])([^"'`]+)\1/u;

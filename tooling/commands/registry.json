@@ -694,6 +694,13 @@
   ],
   "tools": [
     {
+      "name": "<builtin overrides>",
+      "domain": "tools",
+      "surface": "extensions/sypi-tools",
+      "dynamic": true,
+      "why": "Re-registers each host built-in under its existing name purely to attach card renderers - the one exception L9 states. The name is computed from the built-in being wrapped, so no literal exists for the scan to read."
+    },
+    {
       "name": "agent",
       "domain": "subagents",
       "surface": "extensions/sypi-subagents",
@@ -718,10 +725,24 @@
       "why": "Structural search and rewrite the model drives; no human would hand-write the query."
     },
     {
+      "name": "atlassian",
+      "domain": "atlassian",
+      "optional": true,
+      "surface": "extensions/sypi-atlassian",
+      "why": "One tool over the hosted server for an optional integration."
+    },
+    {
       "name": "checkpoint",
       "domain": "checkpoint",
       "surface": "extensions/sypi-checkpoint",
       "why": "The model's half of the snapshot domain; the human half is /review and /undo, which is the split, not a duplicate."
+    },
+    {
+      "name": "code_intel",
+      "domain": "code-intel",
+      "optional": true,
+      "surface": "extensions/sypi-code-intel",
+      "why": "Rename, diagnostics, defs and refs behind one op union."
     },
     {
       "name": "codegraph",
@@ -734,6 +755,13 @@
       "domain": "compaction",
       "surface": "extensions/sypi-compaction",
       "why": "Model-driven self-compaction; the built-in /compact is the same act on the user's timing."
+    },
+    {
+      "name": "context_report",
+      "domain": "context",
+      "surface": "extensions/sypi-context",
+      "optional": true,
+      "why": "The model reads its own context budget when deciding whether to compact. Registered generically, which is why it escaped this roster until the discovery shape was widened."
     },
     {
       "name": "debug",
@@ -760,6 +788,34 @@
       "why": "The model reads and clears the goal the user set; the shared name across both surfaces is deliberate."
     },
     {
+      "name": "mcp",
+      "domain": "mcp",
+      "optional": true,
+      "surface": "extensions/sypi-mcp",
+      "why": "One dispatcher tool for the whole protocol: list for discovery, schema fetched on demand as a tool result, call to invoke. The prefix cost is one constant definition regardless of server count, and nothing registers with no spawnable server."
+    },
+    {
+      "name": "md",
+      "domain": "view",
+      "surface": "extensions/sypi-view",
+      "optional": true,
+      "why": "Renders a markdown file inline rather than spending context on its raw text. Registered generically, so it escaped this roster until the discovery shape was widened."
+    },
+    {
+      "name": "memory",
+      "domain": "memory",
+      "optional": true,
+      "surface": "extensions/sypi-memory",
+      "why": "Add and search on-device embeddings; the /memory board is the human half."
+    },
+    {
+      "name": "mysql",
+      "domain": "mysql",
+      "optional": true,
+      "surface": "extensions/sypi-mysql",
+      "why": "Read-only queries against the registry a person configured; the tool cannot add a connection."
+    },
+    {
       "name": "netpeek",
       "domain": "netpeek",
       "surface": "extensions/sypi-netpeek",
@@ -784,40 +840,6 @@
       "why": "The model files a scheduled prompt; the user reviews the standing set through /schedule."
     },
     {
-      "name": "tasks",
-      "domain": "tasks",
-      "surface": "extensions/sypi-tasks",
-      "why": "Same store as the /tasks board, reached the way a model reaches things."
-    },
-    {
-      "name": "atlassian",
-      "domain": "atlassian",
-      "optional": true,
-      "surface": "extensions/sypi-atlassian",
-      "why": "One tool over the hosted server for an optional integration."
-    },
-    {
-      "name": "code_intel",
-      "domain": "code-intel",
-      "optional": true,
-      "surface": "extensions/sypi-code-intel",
-      "why": "Rename, diagnostics, defs and refs behind one op union."
-    },
-    {
-      "name": "memory",
-      "domain": "memory",
-      "optional": true,
-      "surface": "extensions/sypi-memory",
-      "why": "Add and search on-device embeddings; the /memory board is the human half."
-    },
-    {
-      "name": "mysql",
-      "domain": "mysql",
-      "optional": true,
-      "surface": "extensions/sypi-mysql",
-      "why": "Read-only queries against the registry a person configured; the tool cannot add a connection."
-    },
-    {
       "name": "scratch",
       "domain": "scratch",
       "optional": true,
@@ -839,6 +861,12 @@
       "why": "Queries a spec without pouring the document into context."
     },
     {
+      "name": "tasks",
+      "domain": "tasks",
+      "surface": "extensions/sypi-tasks",
+      "why": "Same store as the /tasks board, reached the way a model reaches things."
+    },
+    {
       "name": "tracker",
       "domain": "tracker",
       "optional": true,
@@ -851,13 +879,6 @@
       "optional": true,
       "surface": "extensions/sypi-web",
       "why": "Key-free fetch that returns readable markdown; L4 forbids the alternative."
-    },
-    {
-      "name": "mcp",
-      "domain": "mcp",
-      "optional": true,
-      "surface": "extensions/sypi-mcp",
-      "why": "One dispatcher tool for the whole protocol: list for discovery, schema fetched on demand as a tool result, call to invoke. The prefix cost is one constant definition regardless of server count, and nothing registers with no spawnable server."
     }
   ]
 }
