@@ -51,6 +51,8 @@ import { stripFrontmatter } from "../utils/frontmatter.ts";
 import { resolvePath } from "../utils/paths.ts";
 import { sleep } from "../utils/sleep.ts";
 import { formatNoApiKeyFoundMessage, formatNoModelSelectedMessage } from "./auth-guidance.ts";
+import { formatAuthExpiryBanner, formatAuthNote, readAuthNote } from "./auth-note.ts";
+import { runSessionDigest } from "./digest.ts";
 import { readBashTimeoutProfile, readInputFillerEnabled } from "./profile.ts";
 import { cleanInteractiveInput } from "./input-clean.ts";
 import { type BashResult, executeBashWithOperations } from "./bash-executor.ts";
@@ -2440,8 +2442,37 @@ export class AgentSession {
 		// Before the handlers run, so a session never inherits the previous one's recorded
 		// rejections or a bypass someone left on.
 		resetAuthoritySession();
+		await this._surfaceAuthNote();
 		await this._extensionRunner.emit(this._sessionStartEvent);
+		await this._runSessionDigest();
 		await this.extendResourcesFromExtensions(this._sessionStartEvent.reason === "reload" ? "reload" : "startup");
+	}
+
+	private async _runSessionDigest(): Promise<void> {
+		const context = this._extensionRunner.createContext();
+		await runSessionDigest({
+			cwd: this._cwd,
+			agentDir: this._agentDir,
+			projectTrusted: this.settingsManager.isProjectTrusted(),
+			notify: (message) => context.ui.notify(message, "info"),
+		});
+	}
+
+	private async _surfaceAuthNote(): Promise<void> {
+		const report = readAuthNote(this._agentDir);
+		const note = formatAuthNote(report);
+		if (note !== undefined) {
+			await this.sendCustomMessage({
+				customType: "sypi-authnote",
+				content: note,
+				display: false,
+				details: undefined,
+			});
+		}
+		const banner = formatAuthExpiryBanner(report);
+		if (banner !== undefined && this._extensionUIContext !== undefined) {
+			this._extensionUIContext.notify(banner, "warning");
+		}
 	}
 
 	private async extendResourcesFromExtensions(reason: "startup" | "reload"): Promise<void> {
@@ -2845,6 +2876,7 @@ export class AgentSession {
 		if (hasBindings) {
 			await options?.beforeSessionStart?.();
 			await this._extensionRunner.emit({ type: "session_start", reason: "reload" });
+			await this._runSessionDigest();
 			await this.extendResourcesFromExtensions("reload");
 		}
 	}

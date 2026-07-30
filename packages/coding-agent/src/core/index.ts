@@ -35,6 +35,16 @@ export {
 	type ProfileStateMigrationResult,
 } from "./profile-state.ts";
 export { EffortPreferences, isThinkingLevel, THINKING_LEVELS, type EffortTarget } from "./effort.ts";
+export {
+	digestStatePath,
+	formatDigest,
+	readDigestConfig,
+	runSessionDigest,
+	type DigestCommit,
+	type DigestConfig,
+	type DigestState,
+	type SessionDigestOptions,
+} from "./digest.ts";
 // Extensions system
 export {
 	type AgentEndEvent,
