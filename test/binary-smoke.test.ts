@@ -34,17 +34,22 @@ const PACKAGE_VERSION = (
   }
 ).version;
 const THIRD_PARTY_NOTICES = readFileSync(join(ROOT, "THIRD-PARTY-NOTICES"), "utf8");
+/** Release CI must smoke the release artifact for this runner, never a stale host build. */
+const RELEASE_SMOKE = process.env.SYPI_RELEASE_SMOKE === "1";
+const HOST_RELEASE_BINARY = join(
+  DIST,
+  `sypi-${process.platform}-${process.arch}${process.platform === "win32" ? ".exe" : ""}`,
+);
 
 /** The host build's binary, and the release binary for this same platform. */
 const CANDIDATES = [
   join(DIST, process.platform === "win32" ? "sypi.exe" : "sypi"),
-  join(
-    DIST,
-    `sypi-${process.platform}-${process.arch}${process.platform === "win32" ? ".exe" : ""}`,
-  ),
+  HOST_RELEASE_BINARY,
 ];
 
-const BINARIES = CANDIDATES.filter((path) => existsSync(path));
+const BINARIES = RELEASE_SMOKE
+  ? [HOST_RELEASE_BINARY]
+  : CANDIDATES.filter((path) => existsSync(path));
 
 interface Run {
   readonly code: number | null;
@@ -123,7 +128,7 @@ function interactiveSession(
   });
 }
 
-describe.skipIf(BINARIES.length === 0)("compiled binary", () => {
+describe.skipIf(!RELEASE_SMOKE && BINARIES.length === 0)("compiled binary", () => {
   let mock: MockModel;
   let env: AgentEnv;
 
@@ -139,6 +144,11 @@ describe.skipIf(BINARIES.length === 0)("compiled binary", () => {
   afterAll(async () => {
     env.cleanup();
     await mock.close();
+  });
+
+  it.skipIf(!RELEASE_SMOKE)("requires this runner's release binary", () => {
+    expect(existsSync(HOST_RELEASE_BINARY)).toBe(true);
+    expect(BINARIES).toEqual([HOST_RELEASE_BINARY]);
   });
 
   it("is not named after the tree it was forked from", () => {
@@ -191,6 +201,40 @@ describe.skipIf(BINARIES.length === 0)("compiled binary", () => {
       });
       expect(probe.status).toBe(0);
       expect(probe.stdout).toBe(THIRD_PARTY_NOTICES);
+    } finally {
+      rmSync(installDir, { recursive: true, force: true });
+    }
+  });
+
+  it.each(BINARIES)("%s exports HTML using embedded assets with no files beside it", (binary) => {
+    const installDir = mkdtempSync(join(tmpdir(), "sypi-export-"));
+    const installed = join(installDir, process.platform === "win32" ? "sypi.exe" : "sypi");
+    const sessionFile = join(installDir, "session.jsonl");
+    const exported = join(installDir, "session.html");
+    try {
+      copyFileSync(binary, installed);
+      if (process.platform !== "win32") chmodSync(installed, 0o755);
+      writeFileSync(
+        sessionFile,
+        `${JSON.stringify({
+          type: "session",
+          id: "binary-smoke",
+          timestamp: "2026-01-01T00:00:00.000Z",
+          cwd: installDir,
+        })}\n`,
+      );
+      const probe = spawnSync(installed, ["--export", sessionFile, exported], {
+        encoding: "utf8",
+        timeout: 60_000,
+      });
+      expect(probe.status).toBe(0);
+      expect(probe.stdout).toContain(`Exported to: ${exported}`);
+      const html = readFileSync(exported, "utf8");
+      expect(html).toContain("<title>Session Export</title>");
+      expect(html).toContain("--sidebar-width: 400px;");
+      expect(html).toContain("const { header, entries, leafId: defaultLeafId");
+      expect(html).toContain("marked v18.0.5");
+      expect(html).toContain("Highlight.js v11.9.0");
     } finally {
       rmSync(installDir, { recursive: true, force: true });
     }

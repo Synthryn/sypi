@@ -26,6 +26,8 @@ defaults:
 
 env:
   NODE_VERSION: "26"
+  # Compiler/runtime used by the local standalone and native acceptance runs.
+  BUN_VERSION: "1.3.14"
 
 jobs:
   build:
@@ -34,14 +36,20 @@ jobs:
     timeout-minutes: 40
     outputs:
       version: ${{ steps.version.outputs.version }}
+      commit: ${{ steps.version.outputs.commit }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
       - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
       - run: npm ci
+      - run: npm run check
 
       # The version a release is named after and the version its binaries
       # report have to be one thing, so the tag is checked against the manifest
@@ -58,13 +66,30 @@ jobs:
             echo "release: tag $tag does not match the declared $declared - align them and tag again" >&2
             exit 1
           fi
+          commit="$(git rev-parse HEAD)"
+          if [ "$commit" != "$GITHUB_SHA" ]; then
+            echo "release: checked-out commit $commit does not match workflow commit $GITHUB_SHA" >&2
+            exit 1
+          fi
+          if ! tag_commit="$(git rev-parse --verify "refs/tags/$tag^{commit}")"; then
+            echo "release: required tag $tag does not exist - create it at build commit $commit" >&2
+            exit 1
+          fi
+          if [ "$tag_commit" != "$commit" ]; then
+            echo "release: tag $tag resolves to $tag_commit, not build commit $commit" >&2
+            exit 1
+          fi
           echo "version=$tag" >> "$GITHUB_OUTPUT"
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
 
       # Pinned and checksummed by packages/coding-agent/vendor/manifest.json.
       # A release that skipped this would still work and would search slower,
       # so the fetch failing must fail the release rather than be tolerated.
       - run: npm run vendor:binaries -- --all
       - run: npm run build:binaries
+      - run: npx vitest run test/binary-smoke.test.ts
+        env:
+          SYPI_RELEASE_SMOKE: "1"
 
       - name: checksum the artifacts
         working-directory: packages/coding-agent/dist
@@ -106,9 +131,30 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "${{ needs.build.outputs.version }}" \
+          set -euo pipefail
+          version="${{ needs.build.outputs.version }}"
+          commit="${{ needs.build.outputs.commit }}"
+          if gh release view "$version" >/dev/null 2>&1; then
+            IFS=$'\t' read -r target_commit is_draft < <(
+              gh release view "$version" --json targetCommitish,isDraft \
+                --jq '[.targetCommitish, .isDraft] | @tsv'
+            )
+            if [ "$target_commit" != "$commit" ]; then
+              echo "release: $version targets $target_commit, not build commit $commit" >&2
+              exit 1
+            fi
+            if [ "$is_draft" != "true" ]; then
+              echo "release: $version is already published - create a new version instead" >&2
+              exit 1
+            fi
+            gh release upload "$version" artifacts/* --clobber
+            echo "release: refreshed draft assets for $version"
+            exit 0
+          fi
+          gh release create "$version" \
+            --target "$commit" \
             --draft \
-            --title "${{ needs.build.outputs.version }}" \
+            --title "$version" \
             --generate-notes \
             artifacts/*
 
