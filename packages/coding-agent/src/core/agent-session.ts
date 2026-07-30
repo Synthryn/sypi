@@ -534,19 +534,20 @@ export class AgentSession {
 
 		this.agent.afterToolCall = async ({ toolCall, args, result, isError }) => {
 			const runner = this._extensionRunner;
+			const originalContent = Array.isArray(result.content) ? result.content : [];
 			const event = {
 				type: "tool_result",
 				toolName: toolCall.name,
 				toolCallId: toolCall.id,
 				input: args as Record<string, unknown>,
-				content: result.content,
+				content: originalContent,
 				details: result.details,
 				isError,
 				usage: result.usage,
 			} as const;
 			const hookResult = runner.hasHandlers("tool_result") ? await runner.emitToolResult(event) : undefined;
 			const extensionResult = {
-				content: hookResult?.content ?? result.content,
+				content: hookResult?.content ?? originalContent,
 				details: hookResult?.details ?? result.details,
 				isError: hookResult?.isError ?? isError,
 				usage: hookResult?.usage ?? result.usage,
@@ -555,7 +556,7 @@ export class AgentSession {
 				toolName: toolCall.name,
 				content: extensionResult.content,
 				details: extensionResult.details,
-				originalContent: result.content,
+				originalContent,
 			});
 
 			if (!hookResult && !finalResult.changed) return undefined;
