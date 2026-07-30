@@ -204,7 +204,9 @@ export default function (pi: ExtensionAPI): void {
     }
 
     if (detector === undefined) {
-      const config = readLoopguardConfig(ctx.cwd);
+      const config = readLoopguardConfig(ctx.cwd, (message) => {
+        ctx.ui.notify(`sypi-loopguard: ${message}`, "warning");
+      });
       repeatLimit = config.repeatLimit;
       detector = createLoopDetector(config.window, config.repeatLimit);
     }

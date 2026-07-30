@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { sessionCost } from "../../core/session-usage.ts";
 import { writeProfile } from "../../core/profile.ts";
 import { createHarness } from "../../test/harness.ts";
-import { DEFAULT_LOOPGUARD_CONFIG, readLoopguardConfig } from "./config.ts";
+import { DEFAULT_LOOPGUARD_CONFIG, readLoopguardConfig, resetLoopguardWarnings } from "./config.ts";
 import extension, {
   budgetBlockReason,
   createLoopDetector,
@@ -235,6 +235,35 @@ describe("sypi-loopguard tool_call wiring", () => {
     createHarness();
     writeProfile({ name: "personal", loopguard: { window: 0, repeatLimit: 1.5 } });
     expect(readLoopguardConfig()).toEqual(DEFAULT_LOOPGUARD_CONFIG);
+  });
+
+  it("clamps a repeat limit the window can never reach, and says so", () => {
+    createHarness();
+    resetLoopguardWarnings();
+    // Individually valid, jointly broken: the ring holds 4 signatures, so a
+    // limit of 20 would leave the guard permanently unreachable.
+    writeProfile({ name: "personal", loopguard: { window: 4, repeatLimit: 20 } });
+    const warnings: string[] = [];
+    const config = readLoopguardConfig(undefined, (message) => warnings.push(message));
+    expect(config).toEqual({ window: 4, repeatLimit: 5 });
+    expect(warnings[0]).toContain("could never fire - clamped to 5");
+    // One notice per session, not one per tool call.
+    expect(readLoopguardConfig(undefined, (message) => warnings.push(message)).repeatLimit).toBe(5);
+    expect(warnings.length).toBe(1);
+    resetLoopguardWarnings();
+  });
+
+  it("a clamped guard still blocks: the limit stays reachable inside the window", async () => {
+    const h = createHarness();
+    resetLoopguardWarnings();
+    writeProfile({ name: "personal", loopguard: { window: 2, repeatLimit: 99 } });
+    await h.load(extension);
+    const call = { toolName: "bash", toolCallId: "t", input: { command: "npm test" } };
+    // Clamped to window + 1 = 3, so the third identical call trips it.
+    expect(await h.emitToolCall(call)).toBeUndefined();
+    expect(await h.emitToolCall(call)).toBeUndefined();
+    expect((await h.emitToolCall(call))?.block).toBe(true);
+    resetLoopguardWarnings();
   });
 
   it("trips the budget breaker at the cap and passes under it", async () => {
