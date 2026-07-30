@@ -22,8 +22,6 @@ export const emptySentinel: Transform = {
   }),
 };
 
-/** Below this token size a grep result is shown verbatim (few matches → useful). */
-const SEARCH_MIN_TOKENS = 400;
 /** Fraction of non-empty lines that must look like `path:…` to treat as search output. */
 const SEARCH_SHAPE_RATIO = 0.7;
 
@@ -37,7 +35,7 @@ const SEARCH_LINE = /^([^:\n]+):/;
  */
 export const searchCondense: Transform = {
   name: "search-condense",
-  match: (state) => state.toolName === "grep" && state.tokens > SEARCH_MIN_TOKENS,
+  match: (state) => state.toolName === "grep" && state.tokens > state.limits.searchMinTokens,
   run: (state) => {
     const lines = state.text.split("\n").filter((line) => line.length > 0);
     if (lines.length === 0) return undefined;

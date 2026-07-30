@@ -8,32 +8,26 @@
  */
 import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
 import { boundToolResult } from "../../core/bounder.ts";
+import { readToolresultConfig } from "./config.ts";
 import { condense } from "./registry.ts";
 import { truncationNote } from "./spill.ts";
 
-/**
- * Hard byte ceilings: a deterministic safety net under the token-based
- * condensers. The text ceiling sits well above any condensed preview, so it
- * only ever fires as a last resort; the details ceiling drops an over-budget
- * structured field the text condensers never touch.
- */
-const HARD_RESULT_BYTES = 131_072;
-const HARD_DETAILS_BYTES = 16_384;
-
 export default function (pi: ExtensionAPI): void {
-  pi.on("tool_result", (event) => {
+  pi.on("tool_result", (event, ctx) => {
     const textParts: string[] = [];
     for (const item of event.content) {
       if (item.type === "text") textParts.push(item.text);
     }
     if (textParts.length === 0) return undefined;
 
+    const limits = readToolresultConfig(ctx.cwd);
     const originalText = textParts.join("\n");
     const outcome = condense({
       toolName: event.toolName,
       isError: event.isError,
       text: originalText,
       input: event.input,
+      limits,
     });
     if (!outcome.changed) return undefined;
 
@@ -42,9 +36,13 @@ export default function (pi: ExtensionAPI): void {
       : outcome.text;
 
     const images = event.content.filter((item) => item.type !== "text");
+    // The byte ceilings are a deterministic safety net under the token-based
+    // condensers: the text ceiling sits well above any condensed preview, so
+    // it only fires as a last resort; the details ceiling drops an over-budget
+    // structured field the text condensers never touch.
     const bounded = boundToolResult(
       { content: [{ type: "text" as const, text: finalText }, ...images], details: event.details },
-      { maxBytes: HARD_RESULT_BYTES, maxDetailsBytes: HARD_DETAILS_BYTES },
+      { maxBytes: limits.hardResultBytes, maxDetailsBytes: limits.hardDetailsBytes },
     );
     if (bounded.detailsDropped) return { content: bounded.content, details: bounded.details };
     return { content: bounded.content };

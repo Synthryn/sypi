@@ -6,6 +6,7 @@
  * spilling the original and appending the truncation note.
  */
 import { ansiStrip } from "./ansi.ts";
+import { DEFAULT_TOOLRESULT_CONFIG, type ToolresultConfig } from "./config.ts";
 import { mcpTrim, mysqlCondense, swaggerCondense, webCondense } from "./condensers.ts";
 import { emptySentinel, oversizedDump, searchCondense } from "./hygiene.ts";
 import { readCache } from "./readcache.ts";
@@ -24,6 +25,8 @@ export interface TransformState {
    * a transform must not mutate it.
    */
   readonly input: Readonly<Record<string, unknown>>;
+  /** The profile-resolved thresholds; transforms read these, never constants. */
+  readonly limits: ToolresultConfig;
 }
 
 export interface TransformResult {
@@ -46,6 +49,8 @@ export interface CondenseInput {
   readonly text: string;
   /** The originating tool call's input; defaults to `{}` when a caller omits it. */
   readonly input?: Readonly<Record<string, unknown>>;
+  /** Profile-resolved thresholds; defaults to the code defaults when omitted. */
+  readonly limits?: ToolresultConfig;
 }
 
 export interface CondenseOutcome {
@@ -95,6 +100,7 @@ export function condense(
   let lossy = false;
   const notes: string[] = [];
   const toolInput = input.input ?? {};
+  const limits = input.limits ?? DEFAULT_TOOLRESULT_CONFIG;
   for (const transform of transforms) {
     const state: TransformState = {
       toolName: input.toolName,
@@ -102,6 +108,7 @@ export function condense(
       text,
       tokens: estimateTokens(text),
       input: toolInput,
+      limits,
     };
     if (!transform.match(state)) continue;
     const result = transform.run(state);

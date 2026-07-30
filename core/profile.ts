@@ -560,6 +560,31 @@ const PROFILE_FIELDS = {
       { description: "per-command visibility and naming" },
     ),
   ),
+  toolresult: Type.Optional(
+    Type.Object(
+      {
+        condenserMinTokens: optNum(
+          "token size below which a verbose JSON result is left verbatim (default 400)",
+        ),
+        searchMinTokens: optNum(
+          "token size below which a grep result is left verbatim (default 400)",
+        ),
+        webMinTokens: optNum("token size below which web output is left verbatim (default 800)"),
+        mysqlKeepRows: optNum("rows kept when a big mysql result is trimmed (default 20)"),
+        mcpHeadLines: optNum(
+          "leading lines kept when non-JSON MCP output is collapsed (default 25)",
+        ),
+        mcpTailLines: optNum(
+          "trailing lines kept when non-JSON MCP output is collapsed (default 5)",
+        ),
+        hardResultBytes: optNum("hard byte ceiling on one tool result's text (default 131072)"),
+        hardDetailsBytes: optNum(
+          "hard byte ceiling on one result's structured details (default 16384)",
+        ),
+      },
+      { description: "tool-result condenser thresholds (sypi-toolresult)" },
+    ),
+  ),
   swagger: Type.Optional(
     Type.Object(
       {

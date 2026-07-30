@@ -8,12 +8,6 @@
  */
 import type { Transform, TransformResult, TransformState } from "./registry.ts";
 
-/** Below this token size a verbose-JSON result is left verbatim (few tokens → keep). */
-const CONDENSER_MIN_TOKENS = 400;
-/** Web output is chattier; only normalize once it's genuinely large. */
-const WEB_MIN_TOKENS = 800;
-const MYSQL_KEEP_ROWS = 20;
-
 function isMcpTool(name: string): boolean {
   return /^mcp[_-]/i.test(name);
 }
@@ -115,22 +109,20 @@ function emitPruned(
   return { text, lossy: true, note };
 }
 
-const MCP_HEAD_LINES = 25;
-const MCP_TAIL_LINES = 5;
-
 /**
  * Non-JSON MCP text → head + tail with the middle elided: the generic fallback
  * for any MCP tool whose output isn't JSON, since otherwise a big plain-text
  * listing could escape every condenser. Declines when it wouldn't shrink.
  */
 function collapseMcpText(state: TransformState): TransformResult | undefined {
+  const { mcpHeadLines, mcpTailLines } = state.limits;
   const lines = state.text.split("\n");
-  if (lines.length <= MCP_HEAD_LINES + MCP_TAIL_LINES + 5) return undefined;
-  const elided = lines.length - MCP_HEAD_LINES - MCP_TAIL_LINES;
+  if (lines.length <= mcpHeadLines + mcpTailLines + 5) return undefined;
+  const elided = lines.length - mcpHeadLines - mcpTailLines;
   const text = [
-    ...lines.slice(0, MCP_HEAD_LINES),
+    ...lines.slice(0, mcpHeadLines),
     `… ${elided} lines elided …`,
-    ...lines.slice(lines.length - MCP_TAIL_LINES),
+    ...lines.slice(lines.length - mcpTailLines),
   ].join("\n");
   if (text.length >= state.text.length) return undefined;
   return { text, lossy: true, note: `${elided} of ${lines.length} MCP output lines elided` };
@@ -141,7 +133,7 @@ function collapseMcpText(state: TransformState): TransformResult | undefined {
 export const mcpTrim: Transform = {
   name: "mcp-trim",
   match: (state: TransformState): boolean =>
-    isMcpTool(state.toolName) && state.tokens > CONDENSER_MIN_TOKENS,
+    isMcpTool(state.toolName) && state.tokens > state.limits.condenserMinTokens,
   run: (state): TransformResult | undefined => {
     if (looksJson(state.text)) {
       const parsed = tryParseJson(state.text);
@@ -163,18 +155,21 @@ export const mcpTrim: Transform = {
 export const mysqlCondense: Transform = {
   name: "mysql-condense",
   match: (state: TransformState): boolean =>
-    state.toolName === "mysql" && state.tokens > CONDENSER_MIN_TOKENS && looksJson(state.text),
+    state.toolName === "mysql" &&
+    state.tokens > state.limits.condenserMinTokens &&
+    looksJson(state.text),
   run: (state): TransformResult | undefined => {
+    const keepRows = state.limits.mysqlKeepRows;
     const parsed = tryParseJson(state.text);
     if (!isRecord(parsed)) return undefined;
     const rows = parsed["rows"];
-    if (!Array.isArray(rows) || rows.length <= MYSQL_KEEP_ROWS) return undefined;
+    if (!Array.isArray(rows) || rows.length <= keepRows) return undefined;
     const all: readonly unknown[] = rows;
-    const elided = all.length - MYSQL_KEEP_ROWS;
+    const elided = all.length - keepRows;
     const trimmed = {
       fields: parsed["fields"],
       rowCount: parsed["rowCount"] ?? all.length,
-      rows: all.slice(0, MYSQL_KEEP_ROWS),
+      rows: all.slice(0, keepRows),
       _elided: `${elided} of ${all.length} rows elided`,
     };
     const text = JSON.stringify(trimmed, null, 2);
@@ -182,7 +177,7 @@ export const mysqlCondense: Transform = {
     return {
       text,
       lossy: true,
-      note: `mysql result trimmed to first ${MYSQL_KEEP_ROWS} of ${all.length} rows`,
+      note: `mysql result trimmed to first ${keepRows} of ${all.length} rows`,
     };
   },
 };
@@ -210,7 +205,9 @@ function endpointLines(paths: Record<string, unknown>): string[] {
 export const swaggerCondense: Transform = {
   name: "swagger-condense",
   match: (state: TransformState): boolean =>
-    state.toolName === "swagger" && state.tokens > CONDENSER_MIN_TOKENS && looksJson(state.text),
+    state.toolName === "swagger" &&
+    state.tokens > state.limits.condenserMinTokens &&
+    looksJson(state.text),
   run: (state): TransformResult | undefined => {
     const parsed = tryParseJson(state.text);
     if (!isRecord(parsed)) return undefined;
@@ -251,7 +248,7 @@ function normalizeWeb(text: string): string {
 export const webCondense: Transform = {
   name: "web-condense",
   match: (state: TransformState): boolean =>
-    state.toolName === "web" && state.tokens > WEB_MIN_TOKENS,
+    state.toolName === "web" && state.tokens > state.limits.webMinTokens,
   run: (state): TransformResult | undefined => {
     const text = normalizeWeb(state.text);
     return text === state.text ? undefined : { text, lossy: false };

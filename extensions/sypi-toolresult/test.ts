@@ -9,8 +9,10 @@
  */
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { writeProfile } from "../../core/profile.ts";
 import { createHarness } from "../../test/harness.ts";
 import { hasControl, stripControl } from "./ansi.ts";
+import { DEFAULT_TOOLRESULT_CONFIG, type ToolresultConfig } from "./config.ts";
 import { mcpTrim, mysqlCondense, swaggerCondense, webCondense } from "./condensers.ts";
 import { EMPTY_SENTINEL, emptySentinel, oversizedDump, searchCondense } from "./hygiene.ts";
 import { readCache, resetReadLedger } from "./readcache.ts";
@@ -33,7 +35,12 @@ const CR = String.fromCharCode(0x0d);
 
 function makeState(
   text: string,
-  opts?: { toolName?: string; isError?: boolean; input?: Record<string, unknown> },
+  opts?: {
+    toolName?: string;
+    isError?: boolean;
+    input?: Record<string, unknown>;
+    limits?: ToolresultConfig;
+  },
 ): TransformState {
   return {
     toolName: opts?.toolName ?? "bash",
@@ -41,6 +48,7 @@ function makeState(
     text,
     tokens: estimateTokens(text),
     input: opts?.input ?? {},
+    limits: opts?.limits ?? DEFAULT_TOOLRESULT_CONFIG,
   };
 }
 
@@ -336,6 +344,25 @@ describe("tool_result hook", () => {
     await h.load(toolresult);
     const text = await runResult(h, { toolName: "bash", text: "hello world" });
     expect(text).toBe("hello world");
+  });
+
+  it("honors toolresult thresholds from the profile", async () => {
+    const h = createHarness();
+    writeProfile({
+      name: "personal",
+      toolresult: { condenserMinTokens: 5, mysqlKeepRows: 2 },
+    });
+    await h.load(toolresult);
+    const rows = Array.from({ length: 6 }, (_, i) => ({ id: i, name: `row-${i}-xxxxxxxxxx` }));
+    const text = await runResult(h, {
+      toolName: "mysql",
+      text: JSON.stringify({ fields: ["id", "name"], rowCount: rows.length, rows }, null, 2),
+    });
+    // Default thresholds (400 tokens, 20 rows) would leave this tiny result
+    // verbatim; the profile's lowered thresholds trim it to two rows.
+    expect(text).toContain("4 of 6 rows elided");
+    expect(text).toContain("row-1");
+    expect(text).not.toContain("row-2-");
   });
 
   it("scrubs ANSI in a bash result without noting a truncation", async () => {

@@ -956,6 +956,44 @@
       },
       "description": "per-command visibility and naming"
     },
+    "toolresult": {
+      "type": "object",
+      "properties": {
+        "condenserMinTokens": {
+          "type": "number",
+          "description": "token size below which a verbose JSON result is left verbatim (default 400)"
+        },
+        "searchMinTokens": {
+          "type": "number",
+          "description": "token size below which a grep result is left verbatim (default 400)"
+        },
+        "webMinTokens": {
+          "type": "number",
+          "description": "token size below which web output is left verbatim (default 800)"
+        },
+        "mysqlKeepRows": {
+          "type": "number",
+          "description": "rows kept when a big mysql result is trimmed (default 20)"
+        },
+        "mcpHeadLines": {
+          "type": "number",
+          "description": "leading lines kept when non-JSON MCP output is collapsed (default 25)"
+        },
+        "mcpTailLines": {
+          "type": "number",
+          "description": "trailing lines kept when non-JSON MCP output is collapsed (default 5)"
+        },
+        "hardResultBytes": {
+          "type": "number",
+          "description": "hard byte ceiling on one tool result's text (default 131072)"
+        },
+        "hardDetailsBytes": {
+          "type": "number",
+          "description": "hard byte ceiling on one result's structured details (default 16384)"
+        }
+      },
+      "description": "tool-result condenser thresholds (sypi-toolresult)"
+    },
     "swagger": {
       "type": "object",
       "properties": {
