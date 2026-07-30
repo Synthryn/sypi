@@ -25,6 +25,21 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 const INSTALLER = join(dirname(fileURLToPath(import.meta.url)), "..", "install.sh");
 const VERSION = "v9.9.9";
+const RELEASE_SMOKE = process.env["SYPI_RELEASE_SMOKE"] === "1";
+const PACKAGE_VERSION = (
+  JSON.parse(
+    readFileSync(join(dirname(INSTALLER), "packages", "coding-agent", "package.json"), "utf8"),
+  ) as {
+    version: string;
+  }
+).version;
+const HOST_RELEASE_BINARY = join(
+  dirname(INSTALLER),
+  "packages",
+  "coding-agent",
+  "dist",
+  `sypi-${process.platform}-${process.arch}`,
+);
 
 /** A stand-in release binary with the expected version contract. */
 const FAKE_BINARY = "#!/bin/sh\necho 9.9.9\n";
@@ -39,17 +54,20 @@ interface Release {
 }
 
 /** Serve one release, optionally with a checksum that does not match. */
-function startRelease(options: { binary?: string; corrupt?: boolean } = {}): Promise<Release> {
+function startRelease(
+  options: { binary?: string | Buffer; corrupt?: boolean; version?: string } = {},
+): Promise<Release> {
   const binary = options.binary ?? FAKE_BINARY;
+  const version = options.version ?? VERSION;
   const digest = createHash("sha256").update(binary).digest("hex");
   const recorded = options.corrupt === true ? "0".repeat(64) : digest;
   const server: Server = createServer((req, res) => {
-    if (req.url === `/${VERSION}/sypi-${target}`) {
+    if (req.url === `/${version}/sypi-${target}`) {
       res.writeHead(200, { "content-type": "application/octet-stream" });
       res.end(binary);
       return;
     }
-    if (req.url === `/${VERSION}/checksums.txt`) {
+    if (req.url === `/${version}/checksums.txt`) {
       res.writeHead(200, { "content-type": "text/plain" });
       res.end(`${recorded}  sypi-${target}\n`);
       return;
@@ -78,11 +96,11 @@ interface Run {
  * Async on purpose: the release server runs in this process, so a blocking
  * spawn would deadlock the request the installer makes against it.
  */
-function install(base: string, installDir: string): Promise<Run> {
+function install(base: string, installDir: string, version = VERSION): Promise<Run> {
   const child = spawn("sh", [INSTALLER], {
     env: {
       ...process.env,
-      SYPI_VERSION: VERSION,
+      SYPI_VERSION: version,
       SYPI_INSTALL_DIR: installDir,
       SYPI_RELEASE_BASE: base,
     },
@@ -132,6 +150,28 @@ afterAll(() => {
 
 // Sh, curl and a POSIX shell: the installer's own preconditions.
 describe.skipIf(process.platform === "win32")("install.sh", () => {
+  it.runIf(RELEASE_SMOKE)("installs the exact host release artifact", async () => {
+    const clean = mkdtempSync(join(tmpdir(), "sypi-install-release-"));
+    const version = `v${PACKAGE_VERSION}`;
+    const binary = readFileSync(HOST_RELEASE_BINARY);
+    const release = await startRelease({ binary, version });
+    try {
+      const run = await install(release.url, clean, version);
+      expect(run.status).toBe(0);
+      const installed = join(clean, "sypi");
+      expect(createHash("sha256").update(readFileSync(installed)).digest("hex")).toBe(
+        createHash("sha256").update(binary).digest("hex"),
+      );
+      expect(spawnSync(installed, ["--version"], { encoding: "utf8" }).stdout.trim()).toBe(
+        PACKAGE_VERSION,
+      );
+      expect(readdirSync(clean)).toEqual(["sypi"]);
+    } finally {
+      await release.close();
+      rmSync(clean, { recursive: true, force: true });
+    }
+  });
+
   it("requires an explicit version for a custom release base", async () => {
     const run = await installWithoutVersion("http://127.0.0.1:1", installDir);
 

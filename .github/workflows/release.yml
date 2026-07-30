@@ -91,7 +91,7 @@ jobs:
       # probe verifies the exact native payload this artifact will carry.
       - run: npm run acceptance:natives
       - run: npm run build:binaries
-      - run: npx vitest run test/binary-smoke.test.ts
+      - run: npx vitest run test/binary-smoke.test.ts test/install-script.test.ts
         env:
           SYPI_RELEASE_SMOKE: "1"
 
