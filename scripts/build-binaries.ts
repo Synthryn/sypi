@@ -175,7 +175,7 @@ function signDarwinBinary(target: Target, output: string): void {
 
 /**
  * Stage this target's loadable libraries. Same contract as the search binaries:
- * a missing one costs a capability, never the build. Without `libsqlite3` a
+ * every manifest-required library must be present. Without `libsqlite3` a
  * macOS binary cannot load any extension; without `vec0` vector search falls
  * back to an in-memory scan.
  */
@@ -187,8 +187,7 @@ function libraryInputs(target: Target): string[] {
     if (library === "libsqlite3" && !target.name.startsWith("darwin-")) continue;
     const from = join(source, library + suffix);
     if (!existsSync(from)) {
-      console.log(`binaries: ${target.name} has no vendored ${library} - compiling without it`);
-      continue;
+      throw new Error(`missing required vendored ${library} for ${target.name}: ${from}`);
     }
     const name = `${library}-${target.name}${suffix}`;
     copyFileSync(from, join(EMBED_DIR, name));
