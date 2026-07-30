@@ -59,6 +59,30 @@ describe("applyPatchTransaction", () => {
 		await expect(readFile(join(cwd, "new.txt"), "utf8")).rejects.toMatchObject({ code: "ENOENT" });
 	});
 
+	it("runs project authorization inside the transaction before mutation", async () => {
+		const cwd = await tempDir();
+		const path = join(cwd, "blocked.txt");
+		await writeFile(path, "before\n");
+		let authorizationCalls = 0;
+
+		await expect(
+			applyPatchTransaction([{ type: "update", path: "blocked.txt", update: () => "after\n" }], {
+				cwd,
+				projectWrite: {
+					authority: {
+						resolveTrust: () => ({ projectRoot: cwd, projectTrusted: false }),
+						authorize: () => {
+							authorizationCalls += 1;
+							return { outcome: "reject", reason: "write denied" };
+						},
+					},
+				},
+			}),
+		).rejects.toThrow("write denied");
+		expect(authorizationCalls).toBe(1);
+		expect(await readFile(path, "utf8")).toBe("before\n");
+	});
+
 	it("rolls back every attempted target when a write fails", async () => {
 		const cwd = await tempDir();
 		const files = new Map<string, string>([

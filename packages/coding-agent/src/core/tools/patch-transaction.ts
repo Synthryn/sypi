@@ -1,6 +1,10 @@
 import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
+import {
+	type AuthorizeProjectWriteOptions,
+	withAuthorizedProjectWrites,
+} from "../project-write-authority.ts";
 import { canonicalizeMutationPath, withFileMutationQueues } from "./file-mutation-queue.ts";
 
 export interface PatchModel {
@@ -106,6 +110,7 @@ export type PatchMutation = AddPatchMutation | UpdatePatchMutation | DeletePatch
 export interface PatchTransactionOptions {
 	cwd: string;
 	fs?: PatchTransactionFs;
+	projectWrite?: AuthorizeProjectWriteOptions;
 	signal?: AbortSignal;
 }
 
@@ -197,7 +202,7 @@ export async function applyPatchTransaction(
 	}
 	const fs = options.fs ?? nodeFs;
 
-	return withFileMutationQueues(targets, async () => {
+	const transact = async (): Promise<PatchTransactionChange[]> => {
 		throwIfAborted(options.signal);
 		const prepared: PreparedMutation[] = [];
 		for (let index = 0; index < mutations.length; index += 1) {
@@ -233,5 +238,9 @@ export async function applyPatchTransaction(
 		}
 
 		return prepared.map(({ mutation }) => ({ type: mutation.type, path: mutation.path }));
-	});
+	};
+
+	return options.projectWrite === undefined
+		? withFileMutationQueues(targets, transact)
+		: withAuthorizedProjectWrites(targets, options.projectWrite, transact);
 }
