@@ -26,7 +26,8 @@ const EXEMPT = [
   "extensions/sypi-plan/",
   "extensions/sypi-tasks/",
   "test/core/plan.test.ts",
-  "tooling/task-ids/",
+  "tooling/task-ids/check-ids.test.ts",
+  "tooling/task-ids/scan.test.ts",
 ];
 
 /**
