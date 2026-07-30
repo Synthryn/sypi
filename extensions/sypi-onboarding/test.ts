@@ -269,6 +269,35 @@ describe("state writes", () => {
     ]);
   });
 
+  it("does not offer checkout-relative shelf entries or write their paths", () => {
+    createHarness();
+    seedShelfIndex([
+      {
+        name: "checkout-extra",
+        extension: "sypi-checkout-extra",
+        summary: "only available from a checkout",
+        extensionApi: ">=0.1",
+        source: { kind: "bundled", path: "extensions/sypi-checkout-extra" },
+      },
+      {
+        name: "published-extra",
+        extension: "sypi-published-extra",
+        summary: "available to this build",
+        extensionApi: ">=0.1",
+        source: { kind: "remote", spec: "npm:sypi-published-extra@0.2.0" },
+      },
+    ]);
+    expect(shelfEntries()).toEqual([
+      {
+        name: "published-extra",
+        summary: "available to this build",
+        source: "npm:sypi-published-extra@0.2.0",
+      },
+    ]);
+    expect(appendInstalls(shelfEntries().map((entry) => entry.source))).toBe("written");
+    expect(readJson(settingsPath())["packages"]).toEqual(["npm:sypi-published-extra@0.2.0"]);
+  });
+
   it("reads an absent or malformed shelf index as empty", () => {
     createHarness();
     expect(shelfEntries()).toEqual([]);

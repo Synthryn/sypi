@@ -5,7 +5,6 @@
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { type Static, Type } from "typebox";
 import { Check } from "typebox/value";
 import { settingsPath, sypiHome } from "../../core/paths.ts";
@@ -104,9 +103,6 @@ const INDEX_SCHEMA = Type.Object({
   ),
 });
 
-/** This repository's root — the anchor a bundled index entry resolves against. */
-const PACKAGE_ROOT = fileURLToPath(new URL("../..", import.meta.url));
-
 /**
  * The optional-extension shelf, read from the ext domain's seeded global
  * index (seeded at load, before any session starts). Absent or malformed
@@ -120,12 +116,12 @@ export function shelfEntries(): ShelfEntry[] {
     return [];
   }
   if (!Check(INDEX_SCHEMA, parsed)) return [];
-  return parsed.extensions.map((entry) => ({
-    name: entry.name,
-    summary: entry.summary,
-    source:
-      entry.source.kind === "bundled" ? join(PACKAGE_ROOT, entry.source.path) : entry.source.spec,
-  }));
+  return parsed.extensions.flatMap((entry): ShelfEntry[] => {
+    // Bundled entries resolve only inside a checkout, which a release never
+    // ships. Do not show a choice whose selection would write a dead path.
+    if (entry.source.kind === "bundled") return [];
+    return [{ name: entry.name, summary: entry.summary, source: entry.source.spec }];
+  });
 }
 
 export type InstallOutcome = "written" | "unchanged" | "unreadable";
