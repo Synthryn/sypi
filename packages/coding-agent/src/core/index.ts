@@ -79,3 +79,9 @@ export {
 } from "./extensions/index.ts";
 export { createSyntheticSourceInfo } from "./source-info.ts";
 export { sanitizeToolPairs } from "./tool-pairs.ts";
+export type {
+	ProjectWriteAuthorityRequest,
+	ProjectWriteAuthorityVerdict,
+	ProjectWriteConsentProvider,
+	ProjectWriteTrust,
+} from "./project-write-authority.ts";

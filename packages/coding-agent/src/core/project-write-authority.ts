@@ -26,6 +26,13 @@ export interface ProjectWriteAuthority {
 	): ProjectWriteAuthorityVerdict | Promise<ProjectWriteAuthorityVerdict>;
 }
 
+/** Host-provided consent seam. AgentSession supplies the authoritative project root and trust state. */
+export interface ProjectWriteConsentProvider {
+	authorize(
+		request: ProjectWriteAuthorityRequest,
+	): ProjectWriteAuthorityVerdict | Promise<ProjectWriteAuthorityVerdict>;
+}
+
 export interface ProjectWritePathFs {
 	realpath(path: string): Promise<string>;
 	lstat(path: string): Promise<{ isSymbolicLink(): boolean }>;
