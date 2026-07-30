@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { Type } from "typebox";
 import type { ExtensionAPI } from "@synthryn/sypi-coding-agent";
@@ -70,12 +71,20 @@ describe("harness", () => {
 
     const entries = h.ctx.sessionManager.getEntries();
     expect(entries.some((e) => e.type === "custom" && e.customType === "demo.state")).toBe(true);
+    h.cleanup();
   });
 
-  it("gives each harness an isolated temp PI_CODING_AGENT_DIR", () => {
+  it("gives each harness an isolated temporary state root", () => {
+    const original = process.env["SYPI_CODING_AGENT_DIR"];
     const a = createHarness();
     const b = createHarness();
     expect(a.home).not.toBe(b.home);
-    expect(process.env["PI_CODING_AGENT_DIR"]).toBe(b.home);
+    expect(process.env["SYPI_CODING_AGENT_DIR"]).toBe(b.home);
+    a.cleanup();
+    expect(process.env["SYPI_CODING_AGENT_DIR"]).toBe(b.home);
+    expect(existsSync(a.home)).toBe(false);
+    b.cleanup();
+    expect(process.env["SYPI_CODING_AGENT_DIR"]).toBe(original);
+    expect(existsSync(b.home)).toBe(false);
   });
 });

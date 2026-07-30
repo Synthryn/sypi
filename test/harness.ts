@@ -4,7 +4,7 @@
  * filesystem state goes to a temporary owned state root, never real user state.
  */
 import { execFile } from "node:child_process";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@synthryn/sypi-coding-agent";
@@ -82,6 +82,9 @@ export interface BlockResult {
 
 type Handler = (event: unknown, ctx: unknown) => unknown;
 
+let initialAgentDir: string | undefined;
+const activeHarnesses: Harness[] = [];
+
 /** Pi's stale-ctx guard message (mirrors ExtensionRunner.invalidate's default). */
 const STALE_CTX_MESSAGE =
   "This extension ctx is stale after session replacement or reload. Do not use a " +
@@ -128,14 +131,37 @@ export class Harness {
   private readonly selectQueue: string[] = [];
   private readonly inputQueue: string[] = [];
   private readonly customQueue: unknown[] = [];
+  private cleanedUp = false;
 
   constructor(options?: { cwd?: string }) {
     this.home = mkdtempSync(join(tmpdir(), "sypi-test-"));
     this.cwd = options?.cwd ?? this.home;
+    if (activeHarnesses.length === 0) {
+      initialAgentDir = process.env["SYPI_CODING_AGENT_DIR"];
+    }
+    activeHarnesses.push(this);
     process.env["SYPI_CODING_AGENT_DIR"] = this.home;
     // The authority is process-global. Drop the previous harness's deciders,
     // ledger, and ceiling so no test inherits another's authorization state.
     resetToolAuthority();
+  }
+
+  /** Restores process state and removes this harness's owned temporary root. */
+  cleanup(): void {
+    if (this.cleanedUp) return;
+    this.cleanedUp = true;
+    const index = activeHarnesses.indexOf(this);
+    if (index !== -1) activeHarnesses.splice(index, 1);
+    const active = activeHarnesses.at(-1);
+    if (active === undefined) {
+      if (initialAgentDir === undefined) delete process.env["SYPI_CODING_AGENT_DIR"];
+      else process.env["SYPI_CODING_AGENT_DIR"] = initialAgentDir;
+      initialAgentDir = undefined;
+      resetToolAuthority();
+    } else {
+      process.env["SYPI_CODING_AGENT_DIR"] = active.home;
+    }
+    rmSync(this.home, { recursive: true, force: true });
   }
 
   /** The fake ExtensionAPI handed to extension factories. */
