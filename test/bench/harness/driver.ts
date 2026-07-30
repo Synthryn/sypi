@@ -23,6 +23,7 @@
  */
 import { spawn as ptySpawn, type IPty } from "node-pty";
 import { Terminal as Xterm } from "@xterm/headless";
+import { ensurePtyHelperExecutable } from "./pty-helper.ts";
 
 /** Named keystrokes → the raw bytes a real terminal emits. */
 export const KEYS = {
@@ -159,6 +160,7 @@ export class TerminalSession {
     for (const [key, value] of Object.entries(options.env ?? process.env)) {
       if (typeof value === "string") env[key] = value;
     }
+    ensurePtyHelperExecutable();
     const proc = ptySpawn(options.command, [...options.args], {
       name: "xterm-256color",
       cols,

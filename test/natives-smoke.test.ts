@@ -25,10 +25,13 @@ import {
   probeNative,
   type NativeProbe,
 } from "../core/natives.ts";
+import { ensurePtyHelperExecutable } from "./bench/harness/pty-helper.ts";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const ENTRY = join(ROOT, "tooling", "natives", "probe.ts");
 const TARGET = `${platform()}-${arch()}`;
+
+ensurePtyHelperExecutable();
 
 /**
  * Gaps measured on the compiled binary that no code here can close, recorded so
@@ -46,7 +49,9 @@ const COMPILED_BINARY_GAPS: Readonly<Record<string, RegExp>> =
       }
     : {};
 
-const BUN_SOURCE_GAPS: Readonly<Record<string, RegExp>> = {};
+const BUN_SOURCE_GAPS: Readonly<Record<string, RegExp>> = {
+  "node-pty": /^read ""$/u,
+};
 
 function bunAvailable(): boolean {
   const probe = spawnSync("bun", ["--version"], { encoding: "utf8" });

@@ -16,6 +16,7 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -25,6 +26,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { TerminalSession } from "./bench/harness/driver.ts";
 import { mockModels, seedAgentDir, type AgentEnv } from "./bench/harness/fixtures.ts";
 import { startMockModel, type MockModel } from "./bench/harness/mock-model.ts";
+import { ensurePtyHelperExecutable } from "./bench/harness/pty-helper.ts";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const DIST = join(ROOT, "packages", "coding-agent", "dist");
@@ -82,7 +84,7 @@ function session(
     env: {
       ...process.env,
       ...(options.path === undefined ? {} : { PATH: options.path }),
-      PI_CODING_AGENT_DIR: env.agentDir,
+      SYPI_CODING_AGENT_DIR: env.agentDir,
       PI_SKIP_VERSION_CHECK: "1",
       PI_OFFLINE: "1",
     },
@@ -110,7 +112,7 @@ function interactiveSession(
   for (const [key, value] of Object.entries(process.env)) {
     if (typeof value === "string") childEnv[key] = value;
   }
-  childEnv["PI_CODING_AGENT_DIR"] = env.agentDir;
+  childEnv["SYPI_CODING_AGENT_DIR"] = env.agentDir;
   childEnv["PI_SKIP_VERSION_CHECK"] = "1";
   childEnv["PI_OFFLINE"] = "1";
   childEnv["TERM"] = "xterm-256color";
@@ -162,6 +164,17 @@ describe.skipIf(!RELEASE_SMOKE && BINARIES.length === 0)("compiled binary", () =
     expect(probe.status).toBe(0);
     expect(probe.stdout.trim()).toBe(PACKAGE_VERSION);
   });
+
+  it.skipIf(process.platform !== "darwin").each(BINARIES)(
+    "%s has a valid macOS signature",
+    (binary) => {
+      const probe = spawnSync("codesign", ["--verify", "--deep", "--strict", binary], {
+        encoding: "utf8",
+        timeout: 60_000,
+      });
+      expect(probe.status).toBe(0);
+    },
+  );
 
   it.each(BINARIES)("%s completes a session", async (binary) => {
     const run = await session(binary, env, "say something");
@@ -279,6 +292,21 @@ describe.skipIf(!RELEASE_SMOKE && BINARIES.length === 0)("compiled binary", () =
       }
     },
   );
+});
+
+describe("PTY test harness", () => {
+  it.skipIf(process.platform === "win32")("makes a packaged helper executable", () => {
+    const directory = mkdtempSync(join(tmpdir(), "sypi-pty-helper-"));
+    const helper = join(directory, "spawn-helper");
+    try {
+      writeFileSync(helper, "");
+      chmodSync(helper, 0o644);
+      ensurePtyHelperExecutable(helper);
+      expect(statSync(helper).mode & 0o100).toBe(0o100);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
 });
 
 /**

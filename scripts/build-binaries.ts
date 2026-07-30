@@ -161,6 +161,18 @@ function librarySuffix(target: Target): string {
   return target.name.startsWith("win32-") ? ".dll" : ".so";
 }
 
+/** macOS rejects a Mach-O whose inherited Bun signature no longer matches. */
+function signDarwinBinary(target: Target, output: string): void {
+  if (!target.name.startsWith("darwin-")) return;
+  if (process.platform !== "darwin") {
+    throw new Error(
+      `cannot sign ${target.name} on ${process.platform}; build release binaries on macOS`,
+    );
+  }
+  run("codesign", ["--force", "--sign", "-", "--timestamp=none", output], ROOT);
+  run("codesign", ["--verify", "--deep", "--strict", output], ROOT);
+}
+
 /**
  * Stage this target's loadable libraries. Same contract as the search binaries:
  * a missing one costs a capability, never the build. Without `libsqlite3` a
@@ -267,6 +279,7 @@ function main(): void {
       );
       const abs = join(PACKAGE, out);
       if (!existsSync(abs)) throw new Error(`${out} was not written`);
+      signDarwinBinary(target, abs);
       console.log(`binaries: wrote ${out} (${(statSync(abs).size / 1e6).toFixed(1)} MB)`);
     }
   } finally {
