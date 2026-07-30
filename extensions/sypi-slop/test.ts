@@ -7,7 +7,8 @@
  * and a CLI smoke over the real git enumeration.
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { SelectListTheme } from "@synthryn/sypi-tui";
@@ -18,7 +19,13 @@ import type { BoardItem, SlopBoardResult } from "./board.ts";
 import { createSlopBoard, renderSlopDetail, SLOP_BOARD_HINT, SLOP_DETAIL_HINT } from "./board.ts";
 import { detectRepoFrontend, frontendGateOpen, isFrontendFile } from "./frontend.ts";
 import type { Rule } from "./rules.ts";
-import { bundledRulesDir, loadRulesFromDirs, userRulesDir, validateRule } from "./rules.ts";
+import {
+  bundledRulesDir,
+  loadRules,
+  loadRulesFromDirs,
+  userRulesDir,
+  validateRule,
+} from "./rules.ts";
 import {
   buildLineStarts,
   compileRuleRegex,
@@ -51,11 +58,7 @@ const EXAMPLE_MISMATCH_EXCEPTIONS = new Set(["placeholder-code-comments"]);
 
 const tempDirs: string[] = [];
 function tempDir(prefix: string): string {
-  const dir = join(
-    process.env["PI_CODING_AGENT_DIR"] ?? ".",
-    `${prefix}-${Math.random().toString(36).slice(2)}`,
-  );
-  mkdirSync(dir, { recursive: true });
+  const dir = mkdtempSync(join(tmpdir(), `sypi-slop-${prefix}-`));
   tempDirs.push(dir);
   return dir;
 }
@@ -332,19 +335,22 @@ describe("seeding + layered load", () => {
     expect(report.flagged.some((i) => i.ruleId === "lorem-ipsum")).toBe(false);
   });
 
-  it("a project .pi/sypi/slop file wins over the user scope", async () => {
+  it("loads project slop rules only for trusted projects", async () => {
     const h = createHarness();
     await h.load(sypiSlop);
     await h.emit("session_start", {});
 
     const cwd = tempDir("proj");
-    const projectDir = join(cwd, ".pi", "sypi", "slop");
+    const projectDir = join(cwd, ".sypi", "slop");
     mkdirSync(projectDir, { recursive: true });
     const renamed: Rule = { ...ruleById("lorem-ipsum"), name: "PROJECT-WINS" };
     writeFileSync(join(projectDir, "over.json"), JSON.stringify([renamed]));
 
-    const dirs = loadRulesFromDirs([bundledRulesDir(), userRulesDir(), projectDir]);
-    expect(dirs.rules.find((r) => r.id === "lorem-ipsum")?.name).toBe("PROJECT-WINS");
+    const untrusted = loadRules(cwd, false);
+    expect(untrusted.rules.find((r) => r.id === "lorem-ipsum")?.name).not.toBe("PROJECT-WINS");
+
+    const trusted = loadRules(cwd, true);
+    expect(trusted.rules.find((r) => r.id === "lorem-ipsum")?.name).toBe("PROJECT-WINS");
   });
 
   it("a malformed file is a diagnostic, not fatal; valid rules still load", () => {
@@ -428,7 +434,7 @@ describe("tool surface", () => {
     await h.callTool("slop", { op: "scan" });
     expect(readFileSync(file, "utf8")).toBe(before);
     // no rule files were created in the cwd
-    expect(existsSync(join(cwd, ".pi"))).toBe(false);
+    expect(existsSync(join(cwd, ".sypi"))).toBe(false);
   });
 });
 
@@ -468,6 +474,39 @@ describe("paths: directory expansion", () => {
     // An invalid cap falls back to the default, not to zero.
     writeProfile({ name: "personal", slop: { maxDirExpansionFiles: 0 } });
     expect((await runScan(deps, cwd, { op: "scan", paths: ["src"] })).scanned).toBe(3);
+  });
+
+  it("uses the trusted project's slop cap over the global profile", async () => {
+    const cwd = tempDir("project-profile");
+    const h = createHarness({ cwd });
+    writeProfile({ name: "personal", slop: { maxDirExpansionFiles: 1 } });
+    const dir = join(cwd, "src");
+    mkdirSync(join(cwd, ".sypi"), { recursive: true });
+    writeFileSync(
+      join(cwd, ".sypi", "profile.json"),
+      `${JSON.stringify({ slop: { maxDirExpansionFiles: 2 } })}\n`,
+    );
+    const deps = memDeps(
+      {
+        [join(dir, "a.ts")]: "clean file",
+        [join(dir, "b.ts")]: "clean file",
+        [join(dir, "c.ts")]: "clean file",
+      },
+      [dir],
+    );
+    await h.load(buildSlop(deps));
+
+    try {
+      h.projectTrusted = false;
+      const untrusted = await h.callTool("slop", { op: "scan", paths: ["src"] });
+      expect((untrusted.details as ScanReport).scanned).toBe(1);
+
+      h.projectTrusted = true;
+      const trusted = await h.callTool("slop", { op: "scan", paths: ["src"] });
+      expect((trusted.details as ScanReport).scanned).toBe(2);
+    } finally {
+      writeProfile({ name: "personal", slop: { maxDirExpansionFiles: 0 } });
+    }
   });
 
   it("a file path still works unchanged", async () => {

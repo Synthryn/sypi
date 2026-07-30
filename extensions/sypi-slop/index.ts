@@ -33,10 +33,10 @@ export type { Fg };
 /** Injected seams so the extension is testable without the host. */
 export interface SlopDeps {
   /** Enumerate candidate files (absolute paths): whole repo, or diff vs HEAD. */
-  listFiles(cwd: string, diff: boolean): Promise<string[]>;
+  listFiles(cwd: string, diff: boolean, projectTrusted?: boolean): Promise<string[]>;
   /** Enumerate tracked files (absolute paths) under `dir`, same gitignore
    * convention as `listFiles` — used to expand a directory `paths` entry. */
-  listDir(cwd: string, dir: string): Promise<string[]>;
+  listDir(cwd: string, dir: string, projectTrusted?: boolean): Promise<string[]>;
   /** Read a file's text, or undefined when it can't be read (binary/missing). */
   readFile(path: string): string | undefined;
   /** True when `path` is a directory (used to expand `paths` entries). */
@@ -122,37 +122,52 @@ const DESCRIPTION =
  * the git tree (or no git repo) expands to nothing, matching the existing
  * whole-repo-scan convention.
  */
-async function expandDirectory(deps: SlopDeps, cwd: string, dir: string): Promise<string[]> {
-  const files = await deps.listDir(cwd, dir);
-  return files.slice(0, readSlopConfig(cwd).maxDirExpansionFiles);
+async function expandDirectory(
+  deps: SlopDeps,
+  cwd: string,
+  dir: string,
+  projectTrusted: boolean,
+): Promise<string[]> {
+  const files = await deps.listDir(cwd, dir, projectTrusted);
+  return files.slice(0, readSlopConfig(cwd, projectTrusted).maxDirExpansionFiles);
 }
 
 /** Resolve the target file list: explicit paths (cwd-relative → absolute,
  * directories expanded to their files) or git. */
-async function resolveFiles(deps: SlopDeps, cwd: string, params: Params): Promise<string[]> {
+async function resolveFiles(
+  deps: SlopDeps,
+  cwd: string,
+  params: Params,
+  projectTrusted: boolean,
+): Promise<string[]> {
   if (params.paths !== undefined && params.paths.length > 0) {
     const files: string[] = [];
     for (const path of params.paths) {
       const absolute = isAbsolute(path) ? path : join(cwd, path);
       if (deps.isDirectory(absolute)) {
-        files.push(...(await expandDirectory(deps, cwd, absolute)));
+        files.push(...(await expandDirectory(deps, cwd, absolute, projectTrusted)));
       } else {
         files.push(absolute);
       }
     }
     return files;
   }
-  return deps.listFiles(cwd, params.diff === true);
+  return deps.listFiles(cwd, params.diff === true, projectTrusted);
 }
 
 /** Core scan orchestration (host layer: fs + git via deps; scan.ts stays pure). */
-export async function runScan(deps: SlopDeps, cwd: string, params: Params): Promise<ScanReport> {
-  const loaded = loadRules(cwd);
+export async function runScan(
+  deps: SlopDeps,
+  cwd: string,
+  params: Params,
+  projectTrusted = false,
+): Promise<ScanReport> {
+  const loaded = loadRules(cwd, projectTrusted);
   const active = loaded.rules.filter((rule) => rule.enabled !== false);
   const byId = new Map(active.map((rule) => [rule.id, rule]));
   const repoFrontend = detectRepoFrontend(cwd);
 
-  const files = await resolveFiles(deps, cwd, params);
+  const files = await resolveFiles(deps, cwd, params, projectTrusted);
   const flagged: FlaggedItem[] = [];
   let scanned = 0;
   for (const file of files) {
@@ -314,7 +329,7 @@ export function buildSlop(deps: SlopDeps): (pi: ExtensionAPI) => void {
   return function registerSlop(pi: ExtensionAPI): void {
     pi.on("session_start", (_event, ctx): void => {
       for (const notice of seedRules()) ctx.ui.notify(notice, "warning");
-      for (const diagnostic of loadRules(ctx.cwd).diagnostics) {
+      for (const diagnostic of loadRules(ctx.cwd, ctx.isProjectTrusted()).diagnostics) {
         ctx.ui.notify(
           `slop: skipped malformed rule file ${diagnostic.file} — ${diagnostic.reason}`,
           "warning",
@@ -330,7 +345,7 @@ export function buildSlop(deps: SlopDeps): (pi: ExtensionAPI) => void {
       parameters,
       async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
         try {
-          const report = await runScan(deps, ctx.cwd, params);
+          const report = await runScan(deps, ctx.cwd, params, ctx.isProjectTrusted());
           return {
             content: [{ type: "text", text: renderReportText(report) }],
             details: reportDetails(report),
@@ -351,7 +366,7 @@ export function buildSlop(deps: SlopDeps): (pi: ExtensionAPI) => void {
       handler: async (args, ctx): Promise<void> => {
         let report: ScanReport;
         try {
-          report = await runScan(deps, ctx.cwd, parseCommandArgs(args));
+          report = await runScan(deps, ctx.cwd, parseCommandArgs(args), ctx.isProjectTrusted());
         } catch (error) {
           ctx.ui.notify(`slop: ${error instanceof Error ? error.message : String(error)}`, "error");
           return;
@@ -434,10 +449,14 @@ export function buildFixTask(items: readonly BoardItem[], viaSubagent: boolean):
 }
 
 /** Enumerate the git top-level directory for `cwd`, or undefined when not a repo. */
-async function gitTopLevel(pi: ExtensionAPI, cwd: string): Promise<string | undefined> {
+async function gitTopLevel(
+  pi: ExtensionAPI,
+  cwd: string,
+  projectTrusted: boolean,
+): Promise<string | undefined> {
   try {
     const result = await pi.exec("git", ["-C", cwd, "rev-parse", "--show-toplevel"], {
-      timeout: readSlopConfig(cwd).gitTimeoutMs,
+      timeout: readSlopConfig(cwd, projectTrusted).gitTimeoutMs,
     });
     if (result.code !== 0) return undefined;
     const top = result.stdout.trim();
@@ -448,14 +467,21 @@ async function gitTopLevel(pi: ExtensionAPI, cwd: string): Promise<string | unde
 }
 
 /** Default file enumerator: tracked repo files, or changed files vs HEAD. */
-async function gitListFiles(pi: ExtensionAPI, cwd: string, diff: boolean): Promise<string[]> {
-  const root = await gitTopLevel(pi, cwd);
+async function gitListFiles(
+  pi: ExtensionAPI,
+  cwd: string,
+  diff: boolean,
+  projectTrusted: boolean,
+): Promise<string[]> {
+  const root = await gitTopLevel(pi, cwd, projectTrusted);
   if (root === undefined) return [];
   const args = diff
     ? ["-C", cwd, "diff", "--name-only", "--diff-filter=ACMR", "HEAD"]
     : ["-C", cwd, "ls-files", "--full-name"];
   try {
-    const result = await pi.exec("git", args, { timeout: readSlopConfig(cwd).gitTimeoutMs });
+    const result = await pi.exec("git", args, {
+      timeout: readSlopConfig(cwd, projectTrusted).gitTimeoutMs,
+    });
     if (result.code !== 0) return [];
     return result.stdout
       .split("\n")
@@ -471,12 +497,17 @@ async function gitListFiles(pi: ExtensionAPI, cwd: string, diff: boolean): Promi
  * scoped as a git pathspec, so gitignore/tracking is resolved by git itself
  * rather than by string-matching against a separately-resolved root (`dir`
  * may traverse a symlink `cwd` doesn't, e.g. macOS's `/tmp`). */
-async function gitListDir(pi: ExtensionAPI, cwd: string, dir: string): Promise<string[]> {
-  const root = await gitTopLevel(pi, cwd);
+async function gitListDir(
+  pi: ExtensionAPI,
+  cwd: string,
+  dir: string,
+  projectTrusted: boolean,
+): Promise<string[]> {
+  const root = await gitTopLevel(pi, cwd, projectTrusted);
   if (root === undefined) return [];
   try {
     const result = await pi.exec("git", ["-C", cwd, "ls-files", "--full-name", "--", dir], {
-      timeout: readSlopConfig(cwd).gitTimeoutMs,
+      timeout: readSlopConfig(cwd, projectTrusted).gitTimeoutMs,
     });
     if (result.code !== 0) return [];
     return result.stdout
@@ -492,8 +523,8 @@ async function gitListDir(pi: ExtensionAPI, cwd: string, dir: string): Promise<s
 /** Default export: the real extension, wiring git + fs through the host. */
 export default function sypiSlop(pi: ExtensionAPI): void {
   const deps: SlopDeps = {
-    listFiles: (cwd, diff) => gitListFiles(pi, cwd, diff),
-    listDir: (cwd, dir) => gitListDir(pi, cwd, dir),
+    listFiles: (cwd, diff, projectTrusted = false) => gitListFiles(pi, cwd, diff, projectTrusted),
+    listDir: (cwd, dir, projectTrusted = false) => gitListDir(pi, cwd, dir, projectTrusted),
     readFile: (path) => {
       try {
         return readFileSync(path, "utf8");

@@ -81,18 +81,19 @@ export function userRulesDir(): string {
   return stateDir("slop");
 }
 
-/** Project override rule dir — `<cwd>/.pi/sypi/slop/`, or undefined when the
- * user has not created the `.pi/sypi` override (the one honored in-repo path). */
+/** Trusted project override rule dir, or undefined without an override. */
 export function projectRulesDir(cwd: string): string | undefined {
   const override = projectOverrideDir(cwd);
   return override === undefined ? undefined : join(override, "slop");
 }
 
-/** The three-scope load path in precedence order (later wins on id). */
-export function ruleLoadDirs(cwd: string): string[] {
+/** The layered load path in precedence order (later wins on id). */
+export function ruleLoadDirs(cwd: string, projectTrusted = false): string[] {
   const dirs = [bundledRulesDir(), userRulesDir()];
-  const project = projectRulesDir(cwd);
-  if (project !== undefined) dirs.push(project);
+  if (projectTrusted) {
+    const project = projectRulesDir(cwd);
+    if (project !== undefined) dirs.push(project);
+  }
   return dirs;
 }
 
@@ -138,7 +139,7 @@ export function loadRulesFromDirs(dirs: readonly string[]): LoadedRules {
   return { rules: [...byId.values()], diagnostics };
 }
 
-/** Convenience: layered load for a cwd (bundled → user → project). */
-export function loadRules(cwd: string): LoadedRules {
-  return loadRulesFromDirs(ruleLoadDirs(cwd));
+/** Convenience: layered load for a cwd, with project rules only when trusted. */
+export function loadRules(cwd: string, projectTrusted = false): LoadedRules {
+  return loadRulesFromDirs(ruleLoadDirs(cwd, projectTrusted));
 }
