@@ -44,6 +44,11 @@ declare module "pg" {
     end(): Promise<void>;
   }
 
-  const pg: { Client: typeof Client };
+  /** The module shape `loadPg` returns, named so a type import can reach it. */
+  export interface PgModule {
+    Client: typeof Client;
+  }
+
+  const pg: PgModule;
   export default pg;
 }

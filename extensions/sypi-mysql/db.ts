@@ -22,7 +22,7 @@
  * from one call into the next.
  */
 import type { Duplex } from "node:stream";
-import type PgDefault from "pg";
+import type { PgModule } from "pg";
 import type PgCursorClass from "pg-cursor";
 import type { Connection } from "./config.ts";
 import { DEFAULT_ENGINE, MYSQL, POSTGRES } from "./dialect.ts";
@@ -150,12 +150,12 @@ export const liveRunner: Runner = async (conn, password, sql, options, tunnel) =
   }
 };
 
-type PgClient = InstanceType<PgDefault["Client"]>;
+type PgClient = InstanceType<PgModule["Client"]>;
 type PgCursor = PgCursorClass;
 
 /** Both are CJS with a non-analyzable `module.exports`, so only `default` is
  * reliably present however the file is loaded; see pg.d.ts for the types. */
-async function loadPg(): Promise<PgDefault> {
+async function loadPg(): Promise<PgModule> {
   return (await import("pg")).default;
 }
 
